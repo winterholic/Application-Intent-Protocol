@@ -218,8 +218,8 @@ def _valid_request_key(value: Any) -> bool:
 def _valid_json(value: object) -> bool:
     # Track only ancestors: shared subtrees are legal, cyclic containers are not.
     import math
-    active = set()
-    pending = [(False, value)]
+    active: set[int] = set()
+    pending: list[tuple[bool, Any]] = [(False, value)]
     while pending:
         leaving, item = pending.pop()
         if leaving:
@@ -235,6 +235,7 @@ def _valid_json(value: object) -> bool:
             continue
         # Container subclasses can override iteration/items during encoding;
         # only native JSON containers and native string keys are accepted.
+        children: Any
         if type(item) is list:
             children = item
         elif type(item) is dict and all(type(key) is str and _unicode_scalar_text(key) for key in item):
@@ -271,7 +272,7 @@ def _encode_request(body: Any) -> bytes:
         raise AipError("WIRE.BAD_VALUE", "Invalid request JSON") from None
 
 
-def _valid_record_descriptor(descriptor: dict, depth: int) -> bool:
+def _valid_record_descriptor(descriptor: dict[str, Any], depth: int) -> bool:
     """Validate the full bounded declaration, independent of value presence."""
     if not isinstance(descriptor, dict) or not isinstance(descriptor.get("type"), str):
         return False
@@ -290,7 +291,7 @@ def _valid_record_descriptor(descriptor: dict, depth: int) -> bool:
     return match is not None and int(match[2]) <= 8
 
 
-def _operation_scalar(value: object, descriptor: dict, wire: str, depth: int = 0) -> bool:
+def _operation_scalar(value: object, descriptor: dict[str, Any], wire: str, depth: int = 0) -> bool:
     if not isinstance(descriptor, dict):
         return False
     kind = descriptor.get("type")
@@ -372,7 +373,7 @@ def _operation_scalar(value: object, descriptor: dict, wire: str, depth: int = 0
     if kind == "Float":
         import math
         try:
-            return type(value) in (int, float) and math.isfinite(value)
+            return type(value) in (int, float) and math.isfinite(cast(float, value))
         except OverflowError:
             return False
     if kind in ("Id", "Ref"):
@@ -430,7 +431,7 @@ def _operation_scalar(value: object, descriptor: dict, wire: str, depth: int = 0
     return False
 
 
-def _validate_structured_input(snapshot: object, descriptor: Optional[dict], wire: str) -> None:
+def _validate_structured_input(snapshot: object, descriptor: Optional[dict[str, Any]], wire: str) -> None:
     # Older catalogs can omit input descriptors. Preserve legacy scalar coercion
     # and share structured preflight across sync operations and durable jobs.
     declared = descriptor.get("input") if descriptor is not None else None
@@ -446,7 +447,7 @@ def _validate_structured_input(snapshot: object, descriptor: Optional[dict], wir
             raise AipError("WIRE.BAD_VALUE", "Operation input contains invalid Unicode")
 
 
-def validate_operation_output(value: object, fields: dict, wire: str) -> dict[str, object]:
+def validate_operation_output(value: object, fields: dict[str, Any], wire: str) -> dict[str, object]:
     """Check the shared public scalar descriptors before a generated TypedDict cast.
 
     Nullable output fields are present with None; missing or extra keys are protocol errors.
@@ -472,7 +473,8 @@ def validate_read_rows(rows: object, query: Mapping[str, Any], descriptors: Mapp
     def fail() -> NoReturn:
         raise AipError("CLIENT.PROTOCOL_ERROR", "Read rows do not match the generated contract")
 
-    resource = descriptors.get(query.get("read")) if isinstance(query.get("read"), str) else None
+    name = query.get("read")
+    resource = descriptors.get(name) if isinstance(name, str) else None
     select = query.get("select")
     limit = query.get("limit")
     if (not isinstance(resource, dict) or resource.get("root") is not True or type(select) is not list or not select
@@ -527,7 +529,7 @@ def validate_read_rows(rows: object, query: Mapping[str, Any], descriptors: Mapp
 
 
 # A transport returns the body, or `(body, response_headers)` when it can also give the response headers.
-Transport = Callable[[str, dict, bytes, float], Any]
+Transport = Callable[[str, dict[str, Any], bytes, float], Any]
 
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 _RETRY_GUIDANCE = {"never", "later", "check-first", "reauthenticate"}
@@ -569,7 +571,7 @@ def _well_formed_applied_ids(row: Any, requested: Any = None, count: Optional[in
     return True
 
 
-def _well_formed_bundle_result(response: dict, request: dict) -> bool:
+def _well_formed_bundle_result(response: dict[str, Any], request: dict[str, Any]) -> bool:
     """Match the result to the requested operations before settling the pending write."""
     applied, created = response.get("applied"), response.get("created")
     if not isinstance(applied, list) or not isinstance(created, list):
@@ -584,7 +586,7 @@ def _well_formed_bundle_result(response: dict, request: dict) -> bool:
     if atomic and spans is None and any("compose" in op for op in operations):
         return False
     a = c = 0
-    created_by_operation: dict[int, dict] = {}
+    created_by_operation: dict[int, dict[str, Any]] = {}
 
     def applied_row(requested: Any = None, count: Optional[int] = None) -> bool:
         nonlocal a
@@ -659,7 +661,7 @@ def _well_formed_bundle_result(response: dict, request: dict) -> bool:
     return a == len(applied) and c == len(created)
 
 
-def _well_formed_write_success(response: dict, request: dict) -> bool:
+def _well_formed_write_success(response: dict[str, Any], request: dict[str, Any]) -> bool:
     tags = response.get("tags")
     if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
         return False
@@ -686,7 +688,7 @@ def _well_formed_write_success(response: dict, request: dict) -> bool:
     return False
 
 
-class _Body(dict):
+class _Body(dict[str, Any]):
     """A parsed JSON object that remembers the request id of its reply. The body itself is the server's, unchanged."""
 
     request_id: Optional[str] = None
@@ -776,10 +778,10 @@ def _read_bounded_response(response: Any) -> bytes:
     # invalid or absent Content-Length on the existing parser path.
     if declared_bytes is not None and not chunked and not bodyless and len(data) < declared_bytes:
         raise AipError("CLIENT.NETWORK_ERROR", "Response ended before its declared length", request_id)
-    return data
+    return cast(bytes, data)
 
 
-def _urllib_transport(url: str, headers: dict, body: bytes, timeout: float) -> Any:
+def _urllib_transport(url: str, headers: dict[str, Any], body: bytes, timeout: float) -> Any:
     _check_url(url)
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
@@ -886,7 +888,7 @@ def validate_declarations(response: Any, pinned: Optional[str] = None) -> dict[s
         raise bad("featuresInUse")
     if not isinstance(declarations.get("featureCatalog"), str):
         raise bad("featureCatalog")
-    result: dict = {"contractFingerprint": fingerprint, "idWire": id_wire, "declarations": copy.deepcopy(declarations)}
+    result: dict[str, Any] = {"contractFingerprint": fingerprint, "idWire": id_wire, "declarations": copy.deepcopy(declarations)}
     if "runtime" in response:
         runtime = response["runtime"]
         if (not isinstance(runtime, dict) or runtime.get("version") != RUNTIME_FEATURES_VERSION
@@ -928,7 +930,7 @@ class Client:
         self._principal: Any = ...
         self._pending: dict[str, Any] = {}
         self._active_writes: set[str] = set()
-        self._operations: dict[str, dict] = {}
+        self._operations: dict[str, dict[str, Any]] = {}
         self._capabilities_loaded = False
         # Pinned clients that have never requested discovery retain the older
         # untyped job receipt path. Once discovery is requested, an invalidated
@@ -1019,11 +1021,11 @@ class Client:
             valid = actor is None and "remainingMs" in response and remaining is None
         else:
             canonical = isinstance(actor, str) and len(actor) <= 36 and _ACTOR_ID.fullmatch(actor) is not None
-            if canonical and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", actor):
-                canonical = len(actor) <= 20 and -(1 << 63) <= int(actor) < (1 << 63)
+            if canonical and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", cast(str, actor)):
+                canonical = len(cast(str, actor)) <= 20 and -(1 << 63) <= int(cast(str, actor)) < (1 << 63)
             # Server milliseconds are integral; reject nonnumeric/expired metadata
             # rather than binding a client to a malformed authenticated session.
-            valid = canonical and type(remaining) in (int, float) and 0 < remaining < float("inf")
+            valid = canonical and type(remaining) in (int, float) and 0 < cast(float, remaining) < float("inf")
         if not valid:
             raise AipError("CLIENT.PROTOCOL_ERROR", "세션 응답 계약 오류", _request_id(response))
         return actor
@@ -1038,7 +1040,7 @@ class Client:
             principal = self._describe(self._token)
             self._check_scope(generation)
             self._principal = principal
-        return self._principal
+        return cast(Optional[str], self._principal)
 
     def session(self) -> dict[str, Any]:
         """Return the actor established by the AIP server, never one inferred from token claims.
@@ -1140,7 +1142,7 @@ class Client:
         response = self._managed_read("/read", {"query": snapshot}, generation)
         if not isinstance(response.get("rows"), list):
             raise AipError("CLIENT.PROTOCOL_ERROR", "읽기 응답 계약 오류", _request_id(response))
-        return response["rows"]
+        return cast(list[Any], response["rows"])
 
     def aggregate(self, aggregate: str, input: Optional[Mapping[str, Any]] = None, filter: Optional[list[Any]] = None) -> Optional[int]:
         """One integer aggregate the contract exposes (`expose aggregate`), as `int` or `None` (no visible rows). A declared Decimal
@@ -1162,7 +1164,7 @@ class Client:
     def _aggregate_rows(self, aggregate: Any, input: Optional[Mapping[str, Any]], filter: Optional[list[Any]]) -> list[Any]:
         if not isinstance(aggregate, str) or not re.fullmatch(r"[A-Z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*", aggregate):
             raise AipError("WIRE.BAD_VALUE", "aggregate 이름은 Resource.name 형식이어야 함")
-        query: dict = {"aggregate": aggregate, "input": {} if input is None else input}
+        query: dict[str, Any] = {"aggregate": aggregate, "input": {} if input is None else input}
         # An aggregate that takes no caller filter refuses the key itself, so it is sent only when the caller gives one.
         if filter is not None:
             query["filter"] = filter
@@ -1171,8 +1173,8 @@ class Client:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid aggregate response")
         return rows
 
-    def subscribe_read(self, query: dict, *, validate_rows: Callable[[dict, list], bool],
-                       cancelled: Optional[Callable[[], bool]] = None) -> Generator[dict, None, None]:
+    def subscribe_read(self, query: dict[str, Any], *, validate_rows: Callable[[dict[str, Any], list[Any]], bool],
+                       cancelled: Optional[Callable[[], bool]] = None) -> Generator[dict[str, Any], None, None]:
         """Open one synchronous query SSE subscription on the existing server route.
 
         Requires an explicitly pinned fingerprint, the default HTTP transport,
@@ -1199,9 +1201,9 @@ class Client:
         return subscribe(self, snapshot, self.contract_fingerprint, self._token,
                          self._session_generation, validate_rows, cancelled)
 
-    def subscribe_read_websocket(self, query: dict, *, origin: str, socket_factory: ReadWebSocketFactory,
-                                 validate_rows: Callable[[dict, list], bool],
-                                 cancelled: Optional[Callable[[], bool]] = None) -> Generator[dict, None, None]:
+    def subscribe_read_websocket(self, query: dict[str, Any], *, origin: str, socket_factory: ReadWebSocketFactory,
+                                 validate_rows: Callable[[dict[str, Any], list[Any]], bool],
+                                 cancelled: Optional[Callable[[], bool]] = None) -> Generator[dict[str, Any], None, None]:
         """Explicit opt-in read query WebSocket via a user-supplied adapter.
 
         No third-party transport is loaded by the SDK. Requires a pinned
@@ -1279,7 +1281,7 @@ class Client:
         finally:
             self._active_writes.remove(key)
 
-    def _send_pending_write(self, snapshot: dict, key: str, previous: Any, retries: int) -> dict[str, Any]:
+    def _send_pending_write(self, snapshot: dict[str, Any], key: str, previous: Any, retries: int) -> dict[str, Any]:
         last_request_id: Optional[str] = None
         last_retry: Optional[str] = None
         for attempt in range(retries + 1):
@@ -1297,7 +1299,7 @@ class Client:
                 continue
             # A malformed failure is not a definitive outcome. Accept future
             # WIRE codes by syntax rather than requiring a closed registry.
-            if response.get("ok") is False and _WIRE_ERROR_CODE.fullmatch(code) is None:
+            if response.get("ok") is False and _WIRE_ERROR_CODE.fullmatch(cast(str, code)) is None:
                 continue
             # A pending key may have committed in an earlier apply() invocation, not just this retry loop.
             if code in _UNSETTLED or ((previous is not None or attempt > 0) and code in _NOT_EXECUTED):
@@ -1347,7 +1349,7 @@ class Client:
         read is the same `WIRE.ALREADY_EXISTS` a create gives. The key and the lost-response recovery work as for `apply`."""
         if not isinstance(resource, str) or not resource:
             raise AipError("WIRE.BAD_REQUEST", "upsert에는 resource 이름이 필요함")
-        request: dict = {"upsert": resource, "values": values}
+        request: dict[str, Any] = {"upsert": resource, "values": values}
         if update is not None:
             request["update"] = update
         return self.apply(request, key=key, retries=retries)
@@ -1423,7 +1425,7 @@ class Client:
             if key in self._active_writes or self._pending.get(key) is not request:
                 continue
             try:
-                settled.append({**self.apply(request, key=key, retries=0), "key": key})
+                settled.append({**self.apply(cast(Mapping[str, Any], request), key=key, retries=0), "key": key})
             except WriteUnsettled:
                 pass
         return settled
@@ -1496,7 +1498,7 @@ class Client:
             raise AipError("CLIENT.PROTOCOL_ERROR", "확장 출력 누락", _request_id(response))
         return response["output"]
 
-    def stream(self, name: str, input: Mapping[str, Any]) -> "OperationStream":
+    def stream(self, name: str, input: Mapping[str, Any]) -> "OperationStream[Any, Any]":
         """Open one `operation stream`: iterate the result for typed chunks, then read `.result` for the typed output.
 
         The call is validated against the discovered operation descriptor before anything is sent. Nothing is requested from the stream
@@ -1526,12 +1528,12 @@ class Client:
         _validate_structured_input(snapshot, descriptor, self._id_wire)
         return OperationStream(self, name, snapshot, descriptor, generation)
 
-    def astream(self, name: str, input: Mapping[str, Any]) -> "AsyncOperationStream":
+    def astream(self, name: str, input: Mapping[str, Any]) -> "AsyncOperationStream[Any, Any]":
         """Like `stream`, as an async iterator (`async for chunk in client.astream(...)`). Blocking I/O runs in worker threads."""
         from ._operation_stream import AsyncOperationStream
         return AsyncOperationStream(self.stream(name, input))
 
-    def _managed(self, path: str, body: dict) -> dict[str, Any]:
+    def _managed(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         generation = self._session_generation
         credential = self._token
         self._ensure_principal()
@@ -1544,11 +1546,11 @@ class Client:
         fingerprint = self.contract_fingerprint
         return self._checked(self._post(path, body, token=credential), expect_contract=True, fingerprint=fingerprint)
 
-    def _managed_read(self, path: str, body: dict, generation: int, *, operations: bool = False) -> dict[str, Any]:
+    def _managed_read(self, path: str, body: dict[str, Any], generation: int, *, operations: bool = False) -> dict[str, Any]:
         raw = self._scoped_read_reply(path, body, generation, operations=operations)
         return self._checked(raw, expect_contract=True)
 
-    def _scoped_read_reply(self, path: str, body: dict, generation: int, *, operations: bool = False) -> dict[str, Any]:
+    def _scoped_read_reply(self, path: str, body: dict[str, Any], generation: int, *, operations: bool = False) -> dict[str, Any]:
         # Read-only requests never switch credentials mid-flight. Mutating
         # calls keep their existing outcome/reconciliation semantics.
         # Write-status queries intentionally return the original envelope,
@@ -1567,7 +1569,7 @@ class Client:
         self._check_scope(generation)
         if fingerprint != self.contract_fingerprint:
             raise AipError("WIRE.CONTRACT_MISMATCH", "Read contract changed", _request_id(raw))
-        return raw
+        return cast(dict[str, Any], raw)
 
 
 _JOB_STATES = {"QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"}
@@ -1596,7 +1598,7 @@ def _valid_rejection(value: Any) -> bool:
             and _REJECT_INVISIBLE.search(message) is None)
 
 
-def _job_run(reply: dict, expected_id: Optional[str] = None, expected_operation: Optional[str] = None,
+def _job_run(reply: dict[str, Any], expected_id: Optional[str] = None, expected_operation: Optional[str] = None,
              require_state: bool = True, require_typed_receipt: bool = False) -> JobRun:
     run = reply.get("run")
     if not isinstance(run, dict) or not _job_text(run.get("id")):
@@ -1696,7 +1698,7 @@ class _Privacy:
         reply = self._client._managed("/privacy/erase/status", {})
         if not isinstance(reply.get("request"), dict):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid erase status", _request_id(reply), _retry(reply))
-        return reply["request"]
+        return cast(dict[str, Any], reply["request"])
 
 
 class _Jobs:
@@ -1759,7 +1761,7 @@ class _Jobs:
         # Respect pinned-fingerprint clients that have not requested discovery.
         # Once descriptors are available, a receipt must bind to that catalog.
         if operations:
-            descriptor = operations.get(run.get("operation"))
+            descriptor = operations.get(cast(str, run.get("operation")))
             if descriptor is None or descriptor.get("lifetime") in ("sync", "stream"):
                 raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job operation", _request_id(reply), _retry(reply))
             if descriptor.get("lifetime") == "durable":
@@ -1959,11 +1961,11 @@ class _OAuth:
         if not isinstance(provider, str) or _OAUTH_PROVIDER.fullmatch(provider) is None:
             raise AipError("WIRE.BAD_VALUE", "Invalid OAuth provider")
 
-    def _post(self, path: str, body: dict) -> dict[str, Any]:
+    def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         return self._client._managed_read(path, body, self._client._session_generation)
 
     @staticmethod
-    def _link(value, response: dict, provider: Optional[str] = None) -> dict[str, Any]:
+    def _link(value: Any, response: dict[str, Any], provider: Optional[str] = None) -> dict[str, Any]:
         ok = (isinstance(value, dict) and set(value) == {"provider", "scopes", "expiresAt", "needsReauthorization"}
               and isinstance(value["provider"], str) and _OAUTH_PROVIDER.fullmatch(value["provider"]) is not None
               and (provider is None or value["provider"] == provider)
@@ -1972,7 +1974,7 @@ class _OAuth:
               and all(isinstance(scope, str) and len(scope) <= 128 for scope in value["scopes"]))
         if not ok:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid OAuth link", _request_id(response), _retry(response))
-        return value
+        return cast(dict[str, Any], value)
 
     def begin(self, provider: str) -> dict[str, Any]:
         self._provider(provider)
@@ -2042,10 +2044,10 @@ class _Events:
         cursor = response.get("cursor")
         if not _event_cursor(cursor):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid event head", _request_id(response), _retry(response))
-        return cursor
+        return cast(str, cursor)
 
     def consume_websocket(self, stream: str, after: str, *, origin: str,
-                          socket_factory: ReadWebSocketFactory, on_event: Callable[[dict], None],
+                          socket_factory: ReadWebSocketFactory, on_event: Callable[[dict[str, Any]], None],
                           reconnect: EventReconnectPolicy,
                           cancelled: Optional[Callable[[], bool]] = None) -> str:
         """Explicit synchronous event stream reconnect; not a query snapshot.
@@ -2059,11 +2061,11 @@ class _Events:
         from ._event_ws import consume
         return consume(self._client, stream, after, origin, socket_factory, on_event, reconnect, cancelled)
 
-    def watch(self, stream: str, after: str = "0", interval: float = 1.0) -> Iterator[dict]:
+    def watch(self, stream: str, after: str = "0", interval: float = 1.0) -> Iterator[dict[str, Any]]:
         # Bind the session when the iterator is created, not on its first next().
         return self._watch(stream, after, interval, self._client._session_generation)
 
-    def _watch(self, stream: str, after: str, interval: float, generation: int) -> Iterator[dict]:
+    def _watch(self, stream: str, after: str, interval: float, generation: int) -> Iterator[dict[str, Any]]:
         import time
         if type(interval) not in (int, float) or not 0.05 <= interval <= 30:
             raise AipError("WIRE.BAD_VALUE", "Invalid event polling interval")
@@ -2119,7 +2121,7 @@ class CompatibilityReadClient:
     """
 
     def __init__(self, base_url: str, token: str, contract_fingerprint: str, id_wire: str,
-                 operation_descriptors: dict, *, server_fingerprint: str, server_facts_digest: str,
+                 operation_descriptors: dict[str, Any], *, server_fingerprint: str, server_facts_digest: str,
                  allowed_operations: list[str], timeout: float = 30.0, transport: Optional[Transport] = None):
         _check_token(token)
         if not isinstance(token, str):
@@ -2148,7 +2150,7 @@ class CompatibilityReadClient:
         self._client = Client(base_url, token, contract_fingerprint, timeout=timeout,
                               transport=transport)
 
-    def _post(self, path: str, body: dict) -> dict[str, Any]:
+    def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         if path not in ("/capabilities", "/operation"):
             raise AipError("WIRE.NOT_EXPOSED", "Compatibility client only supports discovery and synchronous reads")
         reply = self._client._checked(self._client._post(path, body), expect_contract=True, fingerprint=self._selected)
@@ -2183,7 +2185,7 @@ class CompatibilityReadClient:
 
 
 def connect_compatibility_reads(base_url: str, token: str, contract_fingerprint: str, id_wire: str,
-                                operation_descriptors: dict, **options: Any) -> CompatibilityReadClient:
+                                operation_descriptors: dict[str, Any], **options: Any) -> CompatibilityReadClient:
     """Opt in explicitly using the local generated/catalog descriptor and operator peer pins."""
     return CompatibilityReadClient(base_url, token, contract_fingerprint, id_wire, operation_descriptors, **options)
 
@@ -2198,7 +2200,7 @@ def _compat_actions(request: Any) -> Optional[list[str]]:
             return None
         for key, suffix in (("apply", ""), ("extension", ""), ("create", ".$create"), ("compose", ".$compose"), ("upsert", ".$upsert")):
             if type(step.get(key)) is str:
-                return step[key] + suffix
+                return cast(str, step[key]) + suffix
         return None
     if type(request) is not dict:
         return None
@@ -2209,7 +2211,7 @@ def _compat_actions(request: Any) -> Optional[list[str]]:
         names = [action(step) for step in steps]
     else:
         names = [action(request)]
-    return None if any(name is None for name in names) else names
+    return None if any(name is None for name in names) else cast(list[str], names)
 
 
 class CompatibilityClient:
@@ -2219,7 +2221,7 @@ class CompatibilityClient:
     key of a write or an enqueue and decides about retries; nothing here retries, migrates keys or falls back to the default client.
     """
 
-    def __init__(self, base_url: str, token: str, contract_fingerprint: str, id_wire: str, operation_descriptors: dict, *,
+    def __init__(self, base_url: str, token: str, contract_fingerprint: str, id_wire: str, operation_descriptors: dict[str, Any], *,
                  server_fingerprint: str, server_facts_digest: str, operations: Optional[list[str]] = None,
                  resource_reads: Optional[list[str]] = None, writes: Optional[list[str]] = None, jobs: Optional[list[str]] = None,
                  timeout: float = 30.0, transport: Optional[Transport] = None):
@@ -2256,7 +2258,7 @@ class CompatibilityClient:
         self._local = local
         self._client = Client(base_url, token, contract_fingerprint, timeout=timeout, transport=transport)
 
-    def _post(self, path: str, body: dict) -> dict[str, Any]:
+    def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         reply = self._client._checked(self._client._post(path, body), expect_contract=True, fingerprint=self._selected)
         if (reply.get("idWire") != self._wire or type(reply.get("compatibility")) is not dict
                 or _compatibility_canonical(reply["compatibility"]) != _compatibility_canonical(self._identity)):
@@ -2343,7 +2345,7 @@ class CompatibilityClient:
 
 
 def connect_compatibility(base_url: str, token: str, contract_fingerprint: str, id_wire: str,
-                          operation_descriptors: dict, **options: Any) -> CompatibilityClient:
+                          operation_descriptors: dict[str, Any], **options: Any) -> CompatibilityClient:
     """Opt in explicitly using the local generated descriptors and the operator's version 2 manifest lists."""
     return CompatibilityClient(base_url, token, contract_fingerprint, id_wire, operation_descriptors, **options)
 

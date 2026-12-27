@@ -25,7 +25,7 @@ def _cursor(value: Any) -> bool:
 
 
 def consume(client: Any, stream: str, after: str, origin: str, factory: Any,
-            callback: Callable[[dict], None], policy: EventReconnectPolicy,
+            callback: Callable[[dict[str, Any]], None], policy: EventReconnectPolicy,
             cancelled: Optional[Callable[[], bool]]) -> str:
     fingerprint, credential, generation = client.contract_fingerprint, client._token, client._session_generation
     if not client._pinned or not isinstance(fingerprint, str) or not _FINGERPRINT.fullmatch(fingerprint):
@@ -73,7 +73,7 @@ def consume(client: Any, stream: str, after: str, origin: str, factory: Any,
         if result <= 0:
             guard()
             raise AipError("CLIENT.AUTH_TIMEOUT")
-        return result
+        return cast(float, result)
 
     def io_error(error: Exception, deadline: Optional[float]) -> AipError:
         guard()
@@ -114,7 +114,7 @@ def consume(client: Any, stream: str, after: str, origin: str, factory: Any,
             raise AipError(value["code"])
         return value
 
-    def send(value: dict, deadline: float) -> None:
+    def send(value: dict[str, Any], deadline: float) -> None:
         bound = timeout(deadline)
         if adapter is None:
             raise AipError("CLIENT.PROTOCOL_ERROR")
@@ -179,7 +179,7 @@ def consume(client: Any, stream: str, after: str, origin: str, factory: Any,
                     # A synchronous callback either finishes locally or fails
                     # uncertain. Never pass its errors into transport retry.
                     try:
-                        consumed = cast(Callable[[dict], Any], callback)({"cursor":current,"payload":frame["payload"]})
+                        consumed = cast(Callable[[dict[str, Any]], Any], callback)({"cursor":current,"payload":frame["payload"]})
                         if inspect.isawaitable(consumed):
                             if inspect.iscoroutine(consumed):
                                 consumed.close()

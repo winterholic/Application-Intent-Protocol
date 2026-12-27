@@ -6,7 +6,7 @@ import math
 import re
 import time
 import urllib.parse
-from typing import Any, Callable, Generator, Optional
+from typing import Any, Callable, Generator, Optional, cast
 
 from . import AipError, _FINGERPRINT, _check_url, _encode_request
 from ._read_sse import _parse_json
@@ -42,11 +42,11 @@ def socket_url(base: str, origin: str) -> str:
         raise AipError("WIRE.BAD_VALUE", "Invalid read WebSocket service URL or Origin") from None
 
 
-def subscribe(client: Any, query: dict, fingerprint: str, credential: str, generation: int,
-              url: str, origin: str, factory: Any, validate_rows: Callable[[dict, list], bool],
-              cancelled: Optional[Callable[[], bool]]) -> Generator[dict, None, None]:
+def subscribe(client: Any, query: dict[str, Any], fingerprint: str, credential: str, generation: int,
+              url: str, origin: str, factory: Any, validate_rows: Callable[[dict[str, Any], list[Any]], bool],
+              cancelled: Optional[Callable[[], bool]]) -> Generator[dict[str, Any], None, None]:
     expiry: Optional[float] = None
-    adapter = None
+    adapter: Any = None
 
     def guard() -> None:
         if cancelled is not None and cancelled():
@@ -68,7 +68,7 @@ def subscribe(client: Any, query: dict, fingerprint: str, credential: str, gener
         if remaining <= 0:
             guard()
             raise AipError("CLIENT.AUTH_TIMEOUT", "Read WebSocket deadline ended")
-        return remaining
+        return cast(float, remaining)
 
     def receive(deadline: Optional[float] = None) -> Optional[dict[str, Any]]:
         limit = bounded_timeout(deadline)

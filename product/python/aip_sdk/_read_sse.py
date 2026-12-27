@@ -136,9 +136,9 @@ def _refusal(response: Any, request_id: Optional[str], guard: Callable[[], None]
     raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid read SSE refusal", request_id)
 
 
-def subscribe(client: Any, query: dict, fingerprint: str, credential: Optional[str],
-              generation: int, validate_rows: Callable[[dict, list], bool],
-              cancelled: Optional[Callable[[], bool]]) -> Generator[dict, None, None]:
+def subscribe(client: Any, query: dict[str, Any], fingerprint: str, credential: Optional[str],
+              generation: int, validate_rows: Callable[[dict[str, Any], list[Any]], bool],
+              cancelled: Optional[Callable[[], bool]]) -> Generator[dict[str, Any], None, None]:
     def guard() -> None:
         if cancelled is not None and cancelled():
             raise _Cancelled()

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from . import AipError, _encode_request, _request_id, _retry, _unicode_scalar_text
 
@@ -82,7 +82,7 @@ def _signed_headers(value: Any, reply: Any) -> dict[str, Any]:
         return {}
     if not isinstance(value, dict) or len(value) > 32:
         raise _protocol(reply)
-    headers: dict = {}
+    headers: dict[str, Any] = {}
     for name, header in value.items():
         if (not isinstance(name, str) or not _HEADER_NAME.fullmatch(name) or not isinstance(header, str) or len(header) > 4096
                 or re.search(r"[\r\n\x00]", header)):
@@ -108,7 +108,7 @@ class _Objects:
                 raise _bad()
         elif not _uuid(id) or size is not None or content_type is not None:
             raise _bad()
-        body: dict = {"method": method}
+        body: dict[str, Any] = {"method": method}
         if size is not None:
             body["size"] = size
         if content_type is not None:
@@ -157,7 +157,7 @@ class _Objects:
             raise _protocol(reply)
         return {**body, "method": "PUT", "url": url, "headers": headers, "expiresIn": reply["expiresIn"]}
 
-    def complete(self, id: str, upload_id: str, parts: list) -> dict[str, Any]:
+    def complete(self, id: str, upload_id: str, parts: list[Any]) -> dict[str, Any]:
         if not _uuid(id) or not _text(upload_id, _MAX_UPLOAD_ID):
             raise _bad()
         if type(parts) is not list or not 1 <= len(parts) <= 10_000:
@@ -202,7 +202,7 @@ def _lease_wire(value: Any, queue: str, reply: Any = None, from_input: bool = Fa
             "token": value["token"].lower()}
 
 
-def _lease_public(wire: dict) -> dict[str, Any]:
+def _lease_public(wire: dict[str, Any]) -> dict[str, Any]:
     return {"id": wire["id"], "owner": wire["owner"], "queue": wire["queue"], "payload": wire["payload"],
             "deliveries": wire["deliveries"], "maxDeliveries": wire["max_deliveries"], "epoch": wire["epoch"],
             "token": wire["token"], "worker": wire["worker"], "leaseUntil": wire["lease_until"]}
@@ -251,7 +251,7 @@ class _Messages:
                 or (ttl_ms is not None and not _int(ttl_ms, 1, 86_400_000))
                 or (max_deliveries is not None and not _int(max_deliveries, 1, 100))):
             raise _bad()
-        body: dict = {"queue": queue, "key": key, "payload": _json_snapshot(payload)}
+        body: dict[str, Any] = {"queue": queue, "key": key, "payload": _json_snapshot(payload)}
         for name, value in (("delayMs", delay_ms), ("ttlMs", ttl_ms), ("maxDeliveries", max_deliveries)):
             if value is not None:
                 body[name] = value
@@ -262,7 +262,7 @@ class _Messages:
         _queue(queue)
         if not _text(worker, 256) or (lease_ms is not None and not _int(lease_ms, 100, 300_000)):
             raise _bad()
-        body: dict = {"queue": queue, "worker": worker}
+        body: dict[str, Any] = {"queue": queue, "worker": worker}
         if lease_ms is not None:
             body["leaseMs"] = lease_ms
         reply = self._client._managed("/messages/claim", body)
@@ -273,31 +273,31 @@ class _Messages:
             raise _protocol(reply)
         return _lease_public(lease)
 
-    def ack(self, queue: str, lease: dict) -> bool:
+    def ack(self, queue: str, lease: dict[str, Any]) -> bool:
         _queue(queue)
         wire = _lease_to_wire(lease, queue)
         reply = self._client._managed("/messages/ack", {"queue": queue, "lease": wire})
         if type(reply.get("acknowledged")) is not bool:
             raise _protocol(reply)
-        return reply["acknowledged"]
+        return cast(bool, reply["acknowledged"])
 
-    def nack(self, queue: str, lease: dict, error: Optional[str] = None) -> bool:
+    def nack(self, queue: str, lease: dict[str, Any], error: Optional[str] = None) -> bool:
         _queue(queue)
         if error is not None and not _text(error, 512):
             raise _bad()
-        body: dict = {"queue": queue, "lease": _lease_to_wire(lease, queue)}
+        body: dict[str, Any] = {"queue": queue, "lease": _lease_to_wire(lease, queue)}
         if error is not None:
             body["error"] = error
         reply = self._client._managed("/messages/nack", body)
         if type(reply.get("released")) is not bool:
             raise _protocol(reply)
-        return reply["released"]
+        return cast(bool, reply["released"])
 
     def dead(self, queue: str, limit: int = _MAX_DLQ_ITEMS, cursor: Optional[str] = None) -> dict[str, Any]:
         _queue(queue)
         if not _int(limit, 1, _MAX_DLQ_ITEMS) or (cursor is not None and not _uuid(cursor)):
             raise _bad()
-        body: dict = {"queue": queue, "limit": limit}
+        body: dict[str, Any] = {"queue": queue, "limit": limit}
         if cursor is not None:
             body["after"] = cursor.lower()
         reply = self._client._managed("/messages/dead", body)
@@ -321,13 +321,13 @@ class _Messages:
         _queue(queue)
         if not _uuid(id) or (max_deliveries is not None and not _int(max_deliveries, 1, 100)):
             raise _bad()
-        body: dict = {"queue": queue, "id": id.lower()}
+        body: dict[str, Any] = {"queue": queue, "id": id.lower()}
         if max_deliveries is not None:
             body["maxDeliveries"] = max_deliveries
         reply = self._client._managed("/messages/redrive", body)
         if type(reply.get("redriven")) is not bool:
             raise _protocol(reply)
-        return reply["redriven"]
+        return cast(bool, reply["redriven"])
 
 
 def _rag_text(value: Any, maximum: int) -> bool:
@@ -341,7 +341,7 @@ def _rag_options(top_k: Optional[int], min_score: Optional[float]) -> dict[str, 
     if min_score is not None and (type(min_score) not in (int, float) or isinstance(min_score, bool)
                                   or not -1 <= min_score <= 1):
         raise _bad()
-    options: dict = {}
+    options: dict[str, Any] = {}
     if top_k is not None:
         options["topK"] = top_k
     if min_score is not None:
@@ -357,8 +357,8 @@ def _citation(value: Any, reply: Any) -> dict[str, Any]:
             "source": value["source"]}
 
 
-def _citations(values: list, reply: Any) -> list[Any]:
-    seen: dict = {}
+def _citations(values: list[Any], reply: Any) -> list[Any]:
+    seen: dict[str, Any] = {}
     out = []
     for index, value in enumerate(values):
         item = _citation(value, reply)
@@ -374,7 +374,7 @@ def _citations(values: list, reply: Any) -> list[Any]:
 
 def _f32(value: float) -> float:
     import struct
-    return struct.unpack("f", struct.pack("f", value))[0]
+    return cast(float, struct.unpack("f", struct.pack("f", value))[0])
 
 
 class _Rag:
@@ -383,11 +383,11 @@ class _Rag:
     def __init__(self, client: Any):
         self._client = client
 
-    def _call(self, path: str, body: dict) -> dict[str, Any]:
+    def _call(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         corpus = body["corpus"]
         if not isinstance(corpus, str) or len(corpus) > 128 or not _CORPUS.fullmatch(corpus):
             raise _bad()
-        return self._client._managed(path, body)
+        return cast(dict[str, Any], self._client._managed(path, body))
 
     def search(self, corpus: str, query: str, top_k: Optional[int] = None, min_score: Optional[float] = None) -> list[Any]:
         if not _rag_text(query, 8192) or not query.strip():
@@ -399,7 +399,7 @@ class _Rag:
             raise _protocol(reply)
         previous = float("inf")
         for hit in hits:
-            score = hit.get("score") if type(hit) is dict else None
+            score: Any = hit.get("score") if type(hit) is dict else None
             if (type(hit) is not dict or not _rag_text(hit.get("text"), 8192) or len(hit["text"]) > _MAX_CHUNK_SCALARS
                     or type(score) not in (int, float) or isinstance(score, bool) or abs(score) > 1
                     or _f32(score) > _f32(previous) or (min_score is not None and _f32(score) < _f32(min_score))):
@@ -425,7 +425,7 @@ class _Rag:
         reply = self._call("/rag/index", {"corpus": corpus, "documentId": document_id, "source": source, "text": content})
         if not _int(reply.get("chunks"), 1, _MAX_CORPUS_CHUNKS):
             raise _protocol(reply)
-        return reply["chunks"]
+        return cast(int, reply["chunks"])
 
     def delete(self, corpus: str, document_id: str) -> int:
         if not _rag_text(document_id, 256):
@@ -433,4 +433,4 @@ class _Rag:
         reply = self._call("/rag/delete", {"corpus": corpus, "documentId": document_id})
         if not _int(reply.get("deleted"), 0, _MAX_CORPUS_CHUNKS):
             raise _protocol(reply)
-        return reply["deleted"]
+        return cast(int, reply["deleted"])

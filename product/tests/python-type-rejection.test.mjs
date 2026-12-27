@@ -118,3 +118,11 @@ for (const wire of ["decimal", "safe"]) {
       `missing: ${[...badLines].filter(([line]) => !reported.has(line)).map(([, name]) => name).join("; ")}\n${bad.stdout}`);
   });
 }
+
+// The runtime package itself is typed strictly too: an installed py.typed package that needs `# type: ignore` on its own
+// annotations would push its errors onto every consumer that enables --strict.
+test("mypy --strict accepts the aip_sdk package source", { timeout: 300_000 }, () => {
+  const result = run(mypy, ["--strict", "--no-incremental", "--cache-dir", join(temp, ".mypy_cache_sdk"), "--python-executable", python,
+    join(root, "product/python/aip_sdk")], { cwd: temp });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+});

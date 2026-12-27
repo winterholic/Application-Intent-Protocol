@@ -11,7 +11,7 @@ import http.client
 import socket
 import urllib.error
 import urllib.request
-from typing import Any, Generic, Iterator, Optional, TypeVar
+from typing import Any, Generator, Generic, Iterator, Optional, TypeVar, cast
 
 from . import (
     AipError, SDK_IDENTITY, _OPENER, _check_url, _encode_request, _reply_request_id, validate_operation_output,
@@ -32,7 +32,7 @@ class OperationStream(Generic[ChunkT, OutputT]):
     * `close()` (or leaving a `with` block, or garbage collecting a half-read iterator) closes the connection, which cancels the operation on the server.
     """
 
-    def __init__(self, client: Any, name: str, snapshot: dict, descriptor: dict, generation: int):
+    def __init__(self, client: Any, name: str, snapshot: dict[str, Any], descriptor: dict[str, Any], generation: int):
         self._client = client
         self._name = name
         self._snapshot = snapshot
@@ -42,9 +42,9 @@ class OperationStream(Generic[ChunkT, OutputT]):
         self._response: Any = None
         self._closed = False
         self._started = False
-        self._output: Optional[dict] = None
+        self._output: Optional[dict[str, Any]] = None
         self._chunks = 0
-        self._iterator: Optional[Iterator[ChunkT]] = None
+        self._iterator: Optional[Generator[ChunkT, None, None]] = None
 
     # -- public -------------------------------------------------------------------------------
     def __iter__(self) -> "OperationStream[ChunkT, OutputT]":
@@ -99,7 +99,7 @@ class OperationStream(Generic[ChunkT, OutputT]):
         return self._chunks
 
     # -- wire ---------------------------------------------------------------------------------
-    def _run(self) -> Iterator[ChunkT]:
+    def _run(self) -> Generator[ChunkT, None, None]:
         client = self._client
         fingerprint = client.contract_fingerprint
         descriptor = self._descriptor
@@ -144,7 +144,7 @@ class OperationStream(Generic[ChunkT, OutputT]):
                     _refusal(response, request_id, guard)
                 if response.status != 200 or media != "text/event-stream" or encoding != "identity":
                     raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid operation stream response", request_id)
-                terminal: Optional[dict] = None
+                terminal: Optional[dict[str, Any]] = None
                 for event, _event_id, payload in _frames(response, guard, request_id):
                     guard()
                     if terminal is not None:
@@ -162,7 +162,7 @@ class OperationStream(Generic[ChunkT, OutputT]):
                         except AipError as error:
                             raise AipError(error.code, "Operation stream chunk does not match the generated contract", request_id) from None
                         self._chunks = value["seq"]
-                        yield checked
+                        yield cast(ChunkT, checked)
                     elif event == "done":
                         if (value.get("ok") is not True or type(value.get("chunks")) not in (int, float)
                                 or value["chunks"] != self._chunks
