@@ -454,13 +454,7 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     let verifier = aip_auth::AuthenticatorImpl::new_explained(config.auth, "mysql".into(), config.schema.clone())
         .await
         .map_err(|failure| error("AUTH_CONFIG", &format!("인증 설정 오류: {}", failure.reason)))?;
-    let extensions = config.workers.as_ref().map(|w| spike_v6_transport::server::ReadExtensions {
-        dir: w.directory.clone(),
-        lang: match w.language {
-            Language::Node => spike_v6_transport::server::WorkerLang::Node,
-            Language::Python => spike_v6_transport::server::WorkerLang::Python,
-        },
-    });
+    let extensions = config.workers.as_ref().map(crate::read_extensions);
     let credential_service = match &config.credentials {
         None => None,
         Some(credentials) => {

@@ -969,6 +969,18 @@ pub struct CompatibilityConfig {
     pub manifest: PathBuf,
 }
 
+/// What the worker settings hand to the transport: where the extension code lives and which runtime runs it. Both adapters start
+/// workers from the same settings, so they cannot differ in how a `language` is read.
+pub(crate) fn read_extensions(workers: &Workers) -> spike_v6_transport::server::ReadExtensions {
+    spike_v6_transport::server::ReadExtensions {
+        dir: workers.directory.clone(),
+        lang: match workers.language {
+            Language::Node => spike_v6_transport::server::WorkerLang::Node,
+            Language::Python => spike_v6_transport::server::WorkerLang::Python,
+        },
+    }
+}
+
 /// The contract surface every adapter's listener serves and announces: the all-extensions fingerprint, the one `aip service gen` writes
 /// into a generated SDK. A client carries it, so an operator manifest (OPS-01) must be pinned to it too. PostgreSQL always served it;
 /// the MySQL listener chose a narrower one by configuration until FINAL-11 made it announce this one, and its manifest pin followed
@@ -3790,13 +3802,7 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     );
     let enable_writes = config.workers.as_ref().is_some_and(|w| w.enable_writes);
     let enable_file_uploads = config.workers.as_ref().is_some_and(|w| w.enable_file_uploads);
-    let extensions = config.workers.map(|w| spike_v6_transport::server::ReadExtensions {
-        dir: w.directory,
-        lang: match w.language {
-            Language::Node => spike_v6_transport::server::WorkerLang::Node,
-            Language::Python => spike_v6_transport::server::WorkerLang::Python,
-        },
-    });
+    let extensions = config.workers.as_ref().map(read_extensions);
     let options =
         spike_v6_transport::server::ServerOptions { allowed_origins: config.allowed_origins, developer_diagnostics: config.developer_diagnostics };
     #[cfg(unix)]
