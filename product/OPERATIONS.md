@@ -102,6 +102,31 @@ Redis를 TLS로 연결하려면 `workers.redis.uri_env`의 값을 `rediss://` �
 
 요청의 실제 SQL 연결은 배포 shared advisory lock을 유지한다. 마이그레이션은 같은 키의 exclusive lock을 사용하므로 진행 중 요청과 직렬화한다. 적용 뒤 이전 정의를 가진 listener는 `WIRE.DEPLOYMENT_CHANGED`로 작업을 거부한다. 새 정의로 서버를 재시작하고 생성 binding을 갱신한다. 구버전 클라이언트를 동시에 지원하는 프로토콜은 이번 구현에 포함하지 않는다.
 
+### 정의 변경의 지원 범위와 거부 범위 (PostgreSQL 17)
+
+`aip service preflight FILE --config service.json --live`는 `migrate`가 만들 계획(digest, 단계 수, 차단 여부)을 읽기 전용으로 미리 보여 주고, `migrate`의 digest와 같다. 아래 표는 실제 PostgreSQL 17과 공식 CLI로 시험한 결과다(`crates/aip-cli/tests/migration_scenarios.rs`, `crates/aip-migrate/tests`).
+
+| 변경 | 처리 | 거부·실패 코드 |
+|---|---|---|
+| nullable 필드 추가 | 검토 후 적용, 기존 행은 NULL | |
+| required 필드 추가 | `--migration`의 `backfill` 값을 검토해야 적용된다. 값이 없으면 계획이 `blocked` | 적용 시 `MIGRATION_BLOCKED` |
+| 필드 타입 변경 | `--migration`의 `convert`를 명시해야 적용된다. 변환 불가 행이 있으면 적용 전체가 되돌아간다 | 변환 없음: `blocked`, 값 실패: `MIGRATION_FAILED` |
+| 필드·resource 삭제 | Destructive로 분류되고 검토가 필요하다. AIP가 만든 table만 지운다. 데이터는 돌아오지 않으므로 먼저 백업한다 | |
+| Text 길이·enum·unique 추가 | 데이터베이스 CHECK·index로 적용. 기존 행이 어기면 DDL과 저널이 함께 되돌아가고, 데이터를 고친 뒤 같은 digest로 다시 적용된다 | `MIGRATION_FAILED` |
+| 정원(`limit`) 추가 | 기존 행이 어기면 계획 단계에서 `blocked` | |
+| Int·Decimal 범위 추가 | 새 쓰기에 적용되는 계약이다. 데이터베이스 제약이 아니므로 이미 범위를 벗어난 행은 남고 계획도 막지 않는다(검토 대상). 필요하면 적용 전에 데이터를 직접 확인한다 | |
+| actor 변경 | 계획이 `blocked`(적용 시 `MIGRATION_BLOCKED`) | |
+| principal의 actor 재배정 | 거부 | `PRINCIPAL_CONFLICT` |
+| 임의 SQL, down migration | 받지 않는다. 되돌림은 백업 복원이다 | |
+
+같은 digest를 다시 적용하면 저널이 판정한다(`alreadyApplied: true`, 아무것도 다시 실행하지 않음). 응답이 유실됐거나 커밋 결과를 모를 때 쓰는 절차다. 계획을 검토한 뒤 DB가 바뀌었으면 `PLAN_CHANGED`로 거부되므로 계획을 다시 만든다. 적용이 도중에 실패하면 DDL, 데이터, 저널이 한 트랜잭션이라 모두 되돌아가고, 같은 정의를 시작하면 이전 배포 그대로다.
+
+**버전 공존.** 적용된 뒤 이전 정의의 서버는 `/ready`가 503(`WIRE.DEPLOYMENT_CHANGED`)이 되고 요청도 같은 코드로 거부한다(`/health`는 200). 이전 정의를 새 schema에서 시작하면 `WIRE.SCHEMA_MISMATCH`로 끝난다. 새 서버는 이전 SDK가 보낸 계약 지문을 `WIRE.CONTRACT_MISMATCH`로 거부하고 데이터를 돌려주지 않는다. 이전 SDK와 새 서버를 함께 받는 경로는 `compat-plan` manifest의 좁은 범위(기존 operation을 그대로 두고 읽기 operation·durable job만 더한 쌍)뿐이고 [계약 버전 공존(OPS-01)](#계약-버전-공존ops-01)에 있다.
+
+**롤백.** 되돌림은 변경 전에 받은 백업의 복원이다([릴리스 업그레이드와 롤백](#릴리스-업그레이드와-롤백)의 `pg_dump`와 복원 절차를 정의 변경에도 똑같이 쓴다). 복원하면 이전 정의가 다시 시작되고 같은 정의는 같은 계약 지문을 내므로 이전 SDK도 다시 동작한다. 백업 이후의 쓰기는 함께 사라진다. 시험은 앱 schema 하나를 `pg_dump -n`으로 받고 복원하는 경우이며, 인프라 schema(`aip_infra_<52hex>`)는 위 절차대로 함께 받아야 한다(이 시험은 인프라 table이 없는 배포다).
+
+지원하지 않는 것: 두 정의가 한 schema를 동시에 쓰는 무중단 이행, 자동 역방향 이행, MySQL의 정의 이행(MySQL은 `adopt-external`로 기존 업무 DB를 채택하는 경로뿐이다), 대형 table의 lock 시간 보장(`large_backfill`은 측정용 ignore 시험이다).
+
 ### 기존 nullable Int의 제한된 청크 backfill (OPS-03 v1)
 
 먼저 기존 `migrate`로 소유 PostgreSQL schema를 nullable 필드까지 확장한 다음 새 정의를 기동한다. 현재 정의와 migration 역할을 사용하여 다음을 실행한다.
