@@ -67,13 +67,13 @@ worker 쪽도 대칭이었다. 서버가 보내지 않는 frame type을 Node와 
 
 ## 5. 실행하지 못한 검증
 
-- Linux Bubblewrap 안의 `abi_protocol`/`abi_contract`/`ExtensionAbiContractTest`: `worker-jobs-linux.yml`에 단계를 추가했고 run `52064703001`(SHA `1f6af235`)을 dispatch했다. 결과는 6절.
+- (없음) Linux Bubblewrap 안의 frame 시험은 run `52064703001`에서 통과했다(6절).
 - MySQL 경로(`crates/aip-service/src/mysql_jobs.rs`, `mysql_auth.rs`)는 같은 `invoke_*` 함수를 쓰지만 이번에 MySQL 시험을 돌리지 않았다. 변경은 worker crate 안에 있고 호출 시그니처는 그대로다. 컴파일은 `cargo build --tests`(v4)와 v6 시험 빌드로만 확인했다. `aip-service`는 빌드하지 않았다(`확인 필요`).
 - `durable_cancel_settlement.rs`, `job_effect_faults.rs`, `job_resource_faults.rs`, `durable.rs`는 이번 로컬에서 재실행하지 않았다. 문서는 이 시험의 이름과 기존 근거를 인용한다. 이번 변경이 `invoke_job` 읽기 루프를 건드렸으므로 `durable.rs`·`job_effect_faults.rs`·`job_breaker.rs`는 Linux 워크플로(`--test job_retry --test job_breaker --test job_effect_faults ...`)가 실행한다.
 
 ## 6. Linux CI
 
-run `52064703001`(`workflow_dispatch`, SHA `1f6af235`, `worker-jobs-linux.yml`)의 `worker-jobs` job에서 단계 13 `Prove the extension frame protocol fails closed inside Bubblewrap (FINAL-13)`가 `completed success`다(GitHub API `steps[]`, 기록 시점에 job 전체는 단계 30에서 진행 중). 이 단계는 `AIP_TEST_BWRAP=1 cargo test ... --test abi_protocol --test abi_contract`와 `python_frame_limit.py ExtensionAbiContractTest ExtensionAbiTest`를 실행한다. 원시 로그는 job이 끝나기 전에는 받을 수 없어 테스트 수 줄은 확보하지 못했다(`확인 필요`). 같은 run의 다른 단계(durable job, 스트림 등)는 이 증거의 대상이 아니다. 전체 결론은 run 종료 뒤 메인이 확인한다.
+run `52064703001`(`workflow_dispatch`, SHA `1f6af235`, `worker-jobs-linux.yml`)는 `completed success`이고 실패한 단계가 없다. `worker-jobs` job의 단계 13 `Prove the extension frame protocol fails closed inside Bubblewrap (FINAL-13)` 로그(`gh run view 52064703001 --log`): `AIP_TEST_BWRAP=1`로 `abi_contract` `test result: ok. 4 passed; 0 failed`, `abi_protocol` `test result: ok. 1 passed; 0 failed`, `python_frame_limit.py ExtensionAbiContractTest ExtensionAbiTest` `Ran 6 tests in 0.962s` `OK`. 같은 run의 나머지 단계(durable job, 스트림 등)는 이 증거의 대상이 아니다.
 
 ## 7. 결정이 필요한 사항
 
@@ -87,6 +87,5 @@ run `52064703001`(`workflow_dispatch`, SHA `1f6af235`, `worker-jobs-linux.yml`)�
 
 ## 8. 남은 일
 
-- run `52064703001` 종료 뒤 전체 결론과 해당 단계 로그 확인.
 - 메인이 등급을 확정하면 SUPPORT.md 16번 갱신(이 트랙은 고치지 않음).
 - MySQL 경로 회귀는 메인의 통합 검증(FINAL-18)에서 확인.
