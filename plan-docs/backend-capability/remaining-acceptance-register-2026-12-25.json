@@ -4,49 +4,24 @@
   "canonicalWbsBlob": "1d12d4a24128f7132e6a535d653ec14bc1de5220",
   "canonicalWbsPath": "framework-completeness-checklist-2026-12-06.md",
   "counts": {
-    "done": 116,
+    "done": 119,
     "resolvedByDesign": 1,
-    "inProgress": 8,
+    "inProgress": 5,
     "blockedEnv": 1,
     "blockedDecision": 0,
     "total": 126,
     "release": "RELEASE_BLOCKED"
   },
   "dependencyCounts": {
-    "MANAGED_RUNTIME": 7,
-    "NATIVE_TEST": 4,
+    "MANAGED_RUNTIME": 5,
+    "NATIVE_TEST": 2,
     "IMPLEMENTATION": 0,
-    "REAL_ADAPTER": 3,
+    "REAL_ADAPTER": 2,
     "HUMAN": 2,
     "DECISION": 0
   },
-  "notes": "Reconciled 2026-12-27 by ledger-reconcile-2026-12-27-claude.md and ledger-reconcile2-2026-12-27-claude.md (SEC-11, SEC-13 and JOB-12 closed). Closed rows (DONE or RESOLVED_BY_DESIGN) were removed from this map, as earlier scoped refreshes did; the exact checklist remains authoritative. Remaining rows keep their original scope and acceptance and carry the 2026-12-27 boundary and next proof. Dependencies overlap. This register is not completion, support or release approval.",
+  "notes": "Reconciled 2026-12-27 by ledger-reconcile-2026-12-27-claude.md and ledger-reconcile2-2026-12-27-claude.md (SEC-11, SEC-13 and JOB-12 closed) and ledger-reconcile3-2026-12-27-claude.md (G-02, SEC-01 and RT-12 closed on the green Verify 52043760134). Closed rows (DONE or RESOLVED_BY_DESIGN) were removed from this map, as earlier scoped refreshes did; the exact checklist remains authoritative. Remaining rows keep their original scope and acceptance and carry the 2026-12-27 boundary and next proof. Dependencies overlap. This register is not completion, support or release approval.",
   "tasks": {
-    "G-02": {
-      "title": "오늘 안정화 10묶음 검증",
-      "priority": "P0",
-      "officialStatus": "IN_PROGRESS",
-      "originalScope": "enhancement-20261206.md의 CORE/SEC/RUN/SDK/DX 잔여를 해당 정본에서 해결; formatting, build, lint, 회귀 실패부터 복구.",
-      "originalAcceptance": "고정 SHA의 fmt/build/clippy 및 해당 Rust/TS/Python/PG 회귀 결과; 실패·미실행 분리.",
-      "dependencies": [
-        "MANAGED_RUNTIME",
-        "NATIVE_TEST"
-      ],
-      "verifiedBoundary": "Prior exact full source format/build and all 13 static stages green, native direct CORE PG plus auth/error tests; latest selected portable SDK regression 566/566 twice (retained compatible codegen). 2026-12-27: every individual regression is green on hosted Linux in dispatch workflows, but `Verify` has no green run at any SHA (latest 52015460179 at 41f793c0).",
-      "nextEvidence": "One fixed SHA with a green `Verify` (fmt/build/clippy plus the Rust/TS/Python/PG regressions), failures and not-run separated."
-    },
-    "SEC-01": {
-      "title": "공개 count 가시성",
-      "priority": "P0",
-      "officialStatus": "IN_PROGRESS",
-      "originalScope": "현재 의도적 public count 계약과 row policy의 차이 검토; 명시 공개/호환 정책 대안.",
-      "originalAcceptance": "숨은 행 추론 및 caller filter 반례; 기존 공개 의미 변경 승인 필요.",
-      "dependencies": [
-        "NATIVE_TEST"
-      ],
-      "nextEvidence": "PostgreSQL `spike-v2-read aggregate_row_policy`, `aip-cli service_flow` public-count matrix and v1 advisory tests executed once in a green Linux run (hidden-row inference and caller-filter counterexamples).",
-      "verifiedBoundary": "Decision recorded (fail-closed default, explicit `release count public`, [decision](../decisions/SEC-01-public-count-visibility-2026-12-26-claude.md)). MySQL `mysql_read_http` count assertion green in Database contracts 52014651136."
-    },
     "RT-08": {
       "title": "S3/GCS 운영 지원",
       "priority": "P1",
@@ -58,19 +33,6 @@
       ],
       "verifiedBoundary": "Historical/local S3-compatible evidence only; real cloud provider unverified. MinIO and fake-gcs only (object-storage run 52003263974). Status BLOCKED_ENV since 2026-12-27.",
       "nextEvidence": "Approved disposable AWS S3/GCS IAM/CORS/expiry/multipart interruption/cleanup and exact provider receipt."
-    },
-    "RT-12": {
-      "title": "MongoDB/Redis 활용",
-      "priority": "P2",
-      "officialStatus": "IN_PROGRESS",
-      "originalScope": "기존 managed grant와 adapter, 정식 지원 및 사용 패턴 확인.",
-      "originalAcceptance": "실 서비스 read/write/권한/key prefix/장애·멱등, DB 간 원자성 과장 금지.",
-      "dependencies": [
-        "REAL_ADAPTER",
-        "MANAGED_RUNTIME"
-      ],
-      "verifiedBoundary": "Historical/portable adapter grants and prefix limits only. 2026-12-27: Redis ACL user, Redis TLS and Mongo replica-set retry green (Native store hardening 51930988190, 51937365107).",
-      "nextEvidence": "Run `native_capabilities`, `redis_fault_injection`, `mongo_fault_injection` (prefix, lost reply, idempotency) in a green non-Verify workflow."
     },
     "OPS-09": {
       "title": "장시간 부하·회복력",
@@ -108,8 +70,8 @@
         "MANAGED_RUNTIME",
         "HUMAN"
       ],
-      "verifiedBoundary": "Exact source/static build proof and capability artifact accounting, release still blocked. Scoped evidence in `ops12-scoped-evidence-2026-12-26.md`; no green `Verify`.",
-      "nextEvidence": "Green `Verify` plus a release-gate review; do not publish."
+      "verifiedBoundary": "Exact source/static build proof and capability artifact accounting, release still blocked. Scoped evidence in `ops12-scoped-evidence-2026-12-26.md`. 2026-12-27: the full `Verify` is green at d2ea5d53 (52043760134, core and head-fast) but `AIP 1.0 release gate` has no green run and `product/SUPPORT.md` is still the 2026-11-21 audit verdict (19 rows at `723fb474`, not matched to a current artifact SHA).",
+      "nextEvidence": "A release-gate run and independent review on one candidate SHA, `product/SUPPORT.md` re-matched to that SHA and its artifact; do not publish."
     },
     "DX-08": {
       "title": "시작 템플릿·문서",

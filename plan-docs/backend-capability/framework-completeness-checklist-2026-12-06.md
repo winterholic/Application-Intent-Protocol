@@ -51,7 +51,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 ### G. 기준선·통합 검증 (P0) (7개)
 
 - [x] **G-01 [P0] 기준선 고정 및 기존 105개 갭 재판정 [DONE]** — 10월 matrix 105개+additional-capabilities 전체를 최신 제품 호출 경로에 매핑하고 중복·누락·지원 증거를 기록; 물리 삭제처럼 이미 구현된 것은 재구현 금지. **수용:** 각 기존 ID의 새 ID 또는 유지 사유와 제품 소스·테스트 SHA가 존재.
-- [ ] **G-02 [P0] 오늘 안정화 10묶음 검증 [IN_PROGRESS]** — enhancement-20261206.md의 CORE/SEC/RUN/SDK/DX 잔여를 해당 정본에서 해결; formatting, build, lint, 회귀 실패부터 복구. **수용:** 고정 SHA의 fmt/build/clippy 및 해당 Rust/TS/Python/PG 회귀 결과; 실패·미실행 분리.
+- [x] **G-02 [P0] 오늘 안정화 10묶음 검증 [DONE]** — enhancement-20261206.md의 CORE/SEC/RUN/SDK/DX 잔여를 해당 정본에서 해결; formatting, build, lint, 회귀 실패부터 복구. **수용:** 고정 SHA의 fmt/build/clippy 및 해당 Rust/TS/Python/PG 회귀 결과; 실패·미실행 분리.
 - [x] **G-03 [P0] 제품 경로와 PoC 분리 [DONE]** — aip service에서 CLI→compiler→runtime→SDK→DB까지 연결된 기능과 .aipoc/feature 전용을 분류. **수용:** PoC 성공을 제품 지원으로 합산하지 않는 실행 가능한 지원표.
 - [x] **G-04 [P0] 기능 지원 문서 최신화 [DONE]** — SUPPORT/LIMITS/README/COMPATIBILITY/SDK/INFRASTRUCTURE 사이의 오래된 판정 및 상충 문구 확인. **수용:** 실제 실행 증거와 지원 정책이 일치; 정식 지원 확대는 별도 승인.
 - [x] **G-05 [P0] 제품 CI 검증 기준 [DONE]** — 수동 개발 검증(이전 rolling main 포함)과 고정 후보의 증거 분리, 필요한 workflow와 feature matrix 확인. **수용:** 동일 SHA에 결과를 연결하고 실패·취소·대기·미실행을 통과로 세지 않음.
@@ -87,7 +87,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 
 ### SEC. 인증·인가·정책 (14개)
 
-- [ ] **SEC-01 [P0] 공개 count 가시성 [IN_PROGRESS]** — 현재 의도적 public count 계약과 row policy의 차이 검토; 명시 공개/호환 정책 대안. **수용:** 숨은 행 추론 및 caller filter 반례; 기존 공개 의미 변경 승인 필요.
+- [x] **SEC-01 [P0] 공개 count 가시성 [DONE]** — 현재 의도적 public count 계약과 row policy의 차이 검토; 명시 공개/호환 정책 대안. **수용:** 숨은 행 추론 및 caller filter 반례; 기존 공개 의미 변경 승인 필요.
 - [x] **SEC-02 [P0] 테넌트 자동 격리 [DONE]** — 현재 명시적 predicate와 PoC를 대조; actor/tenant membership 및 활성 테넌트 모델 설계. **수용:** read/create/apply/bundle/compose/aggregate/job/extension/events 전 경로의 교차 tenant 공격 테스트.
 - [x] **SEC-03 [P1] 재사용 RBAC/ABAC [DONE]** — 역할/권한/조직 membership의 반복 정책을 단일 정의로 재사용. **수용:** 역할 폐기·권한 변경·동일 정책 다중 경로 검증.
 - [x] **SEC-04 [P0] 참조·위임 권한 [DONE]** — SEC-11/13 정본과 연결; literal/delegated ref, internal 전이 grant. **수용:** 권한 없는 FK 주입, 복사된 값, 관계 경로 및 race 회귀.
@@ -161,7 +161,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **RT-09 [P1] 객체 quota·대사 [DONE]** — 기존 reservation ledger와 미계상 객체/늦은 PUT 경계 보완. **수용:** 동시 업로드·만료·직접 쓰기·slow transfer; hard quota 주장 금지.
 - [x] **RT-10 [P1] RAG 정식 사용 경계 [DONE]** — 기존 RAG 엔진/pg store/provider/SDK 재사용; 권한·tenant·문서 갱신. **수용:** 검색 결과 oracle, 삭제 후 stale 방지, provider 실패 및 비용.
 - [x] **RT-11 [P2] AI 모델 호출 공통화 [DONE]** — named model provider, typed output, usage budget, HTTP-04/05 연계. **수용:** 취소·token 사용량·오류 및 비밀/데이터 범위.
-- [ ] **RT-12 [P2] MongoDB/Redis 활용 [IN_PROGRESS]** — 기존 managed grant와 adapter, 정식 지원 및 사용 패턴 확인. **수용:** 실 서비스 read/write/권한/key prefix/장애·멱등, DB 간 원자성 과장 금지.
+- [x] **RT-12 [P2] MongoDB/Redis 활용 [DONE]** — 기존 managed grant와 adapter, 정식 지원 및 사용 패턴 확인. **수용:** 실 서비스 read/write/권한/key prefix/장애·멱등, DB 간 원자성 과장 금지.
 - [x] **RT-13 [P1] MySQL 제품 범위 [DONE]** — feature 구현의 read/write/adopt/jobs와 PG 차이, MariaDB 별도 확인. **수용:** 실DB parity matrix, unsupported 기능 fail-closed, release 정책 분리.
 - [x] **RT-14 [P3] 기타 DB adapter [DONE]** — SQLite/Oracle/MSSQL의 실제 수요 및 dialect 비용 조사. **수용:** 지원 필요성·최소 adapter 계약·실DB 증거; 무조건 구현하지 않음.
 
@@ -1800,3 +1800,19 @@ Still IN_PROGRESS (single biggest blocker each, see the reconcile file): G-02 no
 **116/126 DONE (92.06%), 1 RESOLVED_BY_DESIGN, 8 IN_PROGRESS, 1 BLOCKED_ENV, RELEASE_BLOCKED**.
 
 Still IN_PROGRESS: G-02, SEC-01, RT-12, OPS-09, OPS-10, OPS-12, DX-08, APP-10 (blockers unchanged, see the first reconcile file).
+
+### 2026-12-27 third reconciliation: G-02, SEC-01, RT-12 close on the first green full `Verify` (3 DONE)
+
+[Third reconcile](ledger-reconcile3-2026-12-27-claude.md) re-read the acceptance sentences of the four rows that waited for a green `Verify` and read the run logs, not only the conclusions. The only full-gate run is `Verify` 52043760134 at d2ea5d53 (workflow_dispatch, `core` and `head-fast` success, step "Verify compiler, runtime, product, worker, transport and SDK" ran `bash tools/verify.sh` to `AIP core verification passed.`). Run 52043763140 at the same SHA and 52038239634/52038237358 at 2484a4ce are green only because their gate steps were skipped (diagnostic inputs); they are not counted.
+
+| Row | New status | Decisive proof |
+|---|---|---|
+| G-02 | DONE | 52043760134 at d2ea5d53: fmt, all clippy stages, workspace and engine Rust tests, Node/TS SDK regression, Python SDK regression, PostgreSQL tests, product CLI build; ignored/not-run tests listed in the reconcile file |
+| SEC-01 | DONE | same run: `aggregate_row_policy` (spike-v2-read), `service_policy_public_count_counterexample_matrix_http_postgres`, `service_check_public_count_definition_matrix`, `service_check_rejects_the_caller_filter_count_oracle_*`, spike-v11 `public_count` advisory, all `ok` |
+| RT-12 | DONE | same run: `native_capabilities` 6/6, `redis_fault_injection` 3/3, `mongo_fault_injection` 1/1 against Redis 7.4 and MongoDB 7.0 fixtures; ACL user, TLS and replica-set retry in Native store hardening 51930988190 and 51937365107 (8b5d3db6, no driver file changed since) |
+
+OPS-12 stays IN_PROGRESS: the green `Verify` is one of its two inputs; the release-gate run and independent review, and a `product/SUPPORT.md` matched to a candidate SHA, do not exist.
+
+**119/126 DONE (94.44%), 1 RESOLVED_BY_DESIGN, 5 IN_PROGRESS, 1 BLOCKED_ENV, RELEASE_BLOCKED**.
+
+Still IN_PROGRESS: OPS-09, OPS-10, OPS-12, DX-08, APP-10 (RT-08 is BLOCKED_ENV).

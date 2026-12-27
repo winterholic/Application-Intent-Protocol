@@ -17,7 +17,7 @@ test("real ledger reports separate denominators without inferring product suppor
 });
 
 test("a checked task without DONE or RESOLVED_BY_DESIGN fails closed", () => {
-  const checkedWithoutState = backlog.replace("- [ ] **G-02", "- [x] **G-02");
+  const checkedWithoutState = backlog.replace("- [ ] **OPS-09", "- [x] **OPS-09");
   assert.notEqual(checkedWithoutState, backlog);
   assert.throws(() => summarize(matrix, checkedWithoutState, crosswalk), /checkbox\/status mismatch/);
 });
@@ -47,12 +47,12 @@ test("group and priority breakdowns reconcile every state with canonical totals"
 });
 
 test("a design resolution is closed but remains distinct from DONE", () => {
-  const changed = backlog.replace(/^- \[ \] \*\*G-02 (.*?) \[IN_PROGRESS\]\*\*/m, "- [x] **G-02 $1 [RESOLVED_BY_DESIGN]**");
+  const changed = backlog.replace(/^- \[ \] \*\*OPS-09 (.*?) \[IN_PROGRESS\]\*\*/m, "- [x] **OPS-09 $1 [RESOLVED_BY_DESIGN]**");
   assert.notEqual(changed, backlog);
   const before = summarize(matrix, backlog, crosswalk);
   const after = summarize(matrix, changed, crosswalk);
   assert.equal(after.counts.DONE, before.counts.DONE);
   assert.equal(after.counts.RESOLVED_BY_DESIGN, before.counts.RESOLVED_BY_DESIGN + 1);
-  assert.equal(after.byGroup.G.closed, before.byGroup.G.closed + 1);
-  assert.equal(after.byPriority.P0.remaining, before.byPriority.P0.remaining - 1);
+  assert.equal(after.byGroup.OPS.closed, before.byGroup.OPS.closed + 1);
+  assert.equal(after.byPriority.P1.remaining, before.byPriority.P1.remaining - 1);
 });
