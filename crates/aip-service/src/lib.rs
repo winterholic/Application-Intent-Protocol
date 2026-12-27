@@ -117,8 +117,8 @@ pub enum Command {
         new: PathBuf,
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
-        /// The contract surface the deployments serve: `apply`, `extensions` or `all-extensions` (PostgreSQL always serves
-        /// `all-extensions`; MySQL serves the narrowest its configuration allows).
+        /// The contract surface the deployments serve: `apply`, `extensions` or `all-extensions`. Every adapter serves and announces
+        /// `all-extensions`, the fingerprint `aip service gen` writes into an SDK; the narrower scopes are for manifests of older deployments.
         #[arg(long, default_value = "all-extensions")]
         scope: String,
         /// A shared synchronous read operation both versions may answer for the other. Repeat for several.
@@ -968,6 +968,12 @@ pub struct CompatibilityConfig {
     /// Manifest made by `aip service compat-plan` (`aip-operation-compatibility/1` or `/2`, at most 2 MiB).
     pub manifest: PathBuf,
 }
+
+/// The contract surface every adapter's listener serves and announces: the all-extensions fingerprint, the one `aip service gen` writes
+/// into a generated SDK. A client carries it, so an operator manifest (OPS-01) must be pinned to it too. PostgreSQL always served it;
+/// the MySQL listener chose a narrower one by configuration until FINAL-11 made it announce this one, and its manifest pin followed
+/// the old rule (FINAL-03), which left a deployment without workers unable to load any manifest planned at the default scope.
+pub(crate) const SERVED_SCOPE: spike_v5_sdk::compatibility::Scope = spike_v5_sdk::compatibility::Scope::AllExtensions;
 
 /// OPS-01: the operator's manifest, accepted only against this database's own verified marker (`receipt`) and the contract surface
 /// this deployment serves (`serving`). `Ok(None)` when no manifest is configured.
@@ -3722,15 +3728,9 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     let broker = build_broker_with_webhooks(integrations, outbound_webhooks, models).await?;
     let db_url = database_url(&config)?;
     let receipt = aip_migrate::preflight(&db_url, &config.schema, &facts).await?;
-    if let Some(admission) = build_compatibility(
-        config.compatibility.as_ref(),
-        &config.schema,
-        config.wire.id_wire(),
-        &definition_facts,
-        &facts,
-        &receipt,
-        spike_v5_sdk::compatibility::Scope::AllExtensions,
-    )? {
+    if let Some(admission) =
+        build_compatibility(config.compatibility.as_ref(), &config.schema, config.wire.id_wire(), &definition_facts, &facts, &receipt, SERVED_SCOPE)?
+    {
         infrastructure.compatibility = Some(admission);
     }
     aip_migrate::bind_wire(&db_url, &config.schema, config.wire.deployment_label()).await?;

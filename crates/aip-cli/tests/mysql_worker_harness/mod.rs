@@ -313,7 +313,10 @@ impl Harness {
             "workers": {"directory": self.extensions, "language": language, "enable_writes": true},
         });
         for (key, value) in extra.as_object().unwrap() {
-            if key == "workers" {
+            if key == "workers" && value.is_null() {
+                // `"workers": null` starts the service without a worker runtime.
+                config.as_object_mut().unwrap().remove(key);
+            } else if key == "workers" {
                 for (name, v) in value.as_object().unwrap() {
                     config["workers"][name] = v.clone();
                 }

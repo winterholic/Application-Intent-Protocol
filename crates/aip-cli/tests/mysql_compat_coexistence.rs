@@ -318,3 +318,48 @@ async fn adjacent_versions_answer_writes_and_jobs_on_mysql_only_as_listed() {
     let replay = peer.call("owner", "/apply", json!({"key": "set-old-client--new-service", "request": set})).await;
     assert_eq!(replay["replayed"], true, "{replay}");
 }
+
+/// A deployment without a worker runtime serves the same contract fingerprint as one with workers: the one `aip service gen` writes
+/// into an SDK and the `listening` event announces. The operator manifest of OPS-01 must be pinned to that same fingerprint. It was
+/// pinned to the narrowest surface the MySQL configuration allowed (`apply` without workers), so a manifest planned like every other
+/// (`--scope all-extensions`, the default) was refused at start and one planned for `apply` never matched a client carrying the
+/// announced fingerprint.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a run-owned MySQL 8.4 (AIP_TEST_MYSQL_URL)"]
+async fn compat_without_workers_is_pinned_to_the_fingerprint_clients_carry() {
+    const LEAN: &str = r#"
+resource Member { fields { id: Id } }
+actor Member
+resource Item {
+  fields { id: Id; owner: Member; qty: Int(0..1000000) }
+  rows read when owner = actor
+  expose read { select id, qty; filter id.eq; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}
+"#;
+    let new_app = format!("{LEAN}{ADDED}");
+    let old = harness("compat_lean_old", LEAN.to_string()).await;
+    let new = harness("compat_lean_new", new_app.clone()).await;
+    let dir = old.dir.path();
+    std::fs::write(dir.join("old.aip"), LEAN).unwrap();
+    std::fs::write(dir.join("new.aip"), &new_app).unwrap();
+    let manifest = dir.join("compat.json");
+    // The default scope, as every PostgreSQL deployment plans it.
+    plan(&dir.join("old.aip"), &dir.join("new.aip"), &manifest, &["--allow-resource-read", "Item"]).expect("compat-plan");
+
+    let config = json!({"workers": null, "compatibility": {"manifest": manifest}});
+    let old_server = old.start("node", config.clone()).await;
+    let new_server = new.start("node", config).await;
+    assert_ne!(old_server.fingerprint, new_server.fingerprint);
+
+    for (label, harness, server, client_fingerprint) in [
+        ("old client, new service", &new, &new_server, &old_server.fingerprint),
+        ("new client, old service", &old, &old_server, &new_server.fingerprint),
+    ] {
+        let peer = Peer { harness, server, client_fingerprint };
+        let rows = peer.call("owner", "/read", json!({"query": {"read": "Item", "select": ["id", "qty"]}})).await;
+        assert_eq!(rows["ok"], true, "{label}: {rows}");
+        assert_eq!(rows["rows"].as_array().unwrap().len(), 2, "{label}: the server's own row policy applies");
+        let refused = peer.call("owner", "/read", json!({"query": {"read": "Member", "select": ["id"]}})).await;
+        assert_eq!(code(&refused), "WIRE.COMPAT_UNSUPPORTED", "{label}: {refused}");
+    }
+}

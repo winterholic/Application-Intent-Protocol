@@ -96,7 +96,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         adapters: PG_MYSQL,
         registry: &[],
         cargo: None,
-        support: row(13, "excluded"),
+        support: row(13, "conditional"),
         infra: &["row-level-security fence installed by `aip service tenancy enable`"],
         present: |c| c.tenancy.is_some(),
         refusals: &[(Adapter::Mariadb, "TENANCY_UNSUPPORTED", "tenancy(자동 tenant 격리)는 PostgreSQL과 MySQL 배포에서만 지원함")],
@@ -1186,16 +1186,9 @@ async fn live(config: &Config, facts: Option<&Value>, adapter: Adapter, report: 
     match aip_migrate::preflight(&runtime_url, &config.schema, &deployed).await {
         Ok(receipt) => {
             live.insert("database".into(), json!({"checked":true,"reachable":true,"deployment":"matches","factsDigest":receipt["factsDigest"]}));
-            if let Some(admission) = build_compatibility(
-                config.compatibility.as_ref(),
-                &config.schema,
-                config.wire.id_wire(),
-                facts,
-                &deployed,
-                &receipt,
-                spike_v5_sdk::compatibility::Scope::AllExtensions,
-            )
-            .err()
+            if let Some(admission) =
+                build_compatibility(config.compatibility.as_ref(), &config.schema, config.wire.id_wire(), facts, &deployed, &receipt, SERVED_SCOPE)
+                    .err()
             {
                 blocking.push(Problem::new(
                     "migration",
