@@ -281,7 +281,7 @@ async def main():
         c = Ctx(base64.b64decode(job["data"]))
         try:
             if job["op"] == "thumbnail": result = await conv.thumbnail(c, "f", max_side=job.get("maxSide", 128))
-            elif job["op"] == "image": 
+            elif job["op"] == "image":
                 w, h, rgba, alpha, fmt = m.decode_image(c.files.data, c); result = {"width": w, "height": h, "alpha": alpha, "format": fmt, "sha": hashlib.sha256(rgba).hexdigest()}
             elif job["op"] == "pdfInfo": result = await conv.pdf_info(c, "f")
             elif job["op"] == "pdfText": result = await conv.extract_pdf_text(c, "f", max_pages=job.get("maxPages", 50))

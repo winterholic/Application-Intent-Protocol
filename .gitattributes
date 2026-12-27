@@ -1,0 +1,2 @@
+# PDF cross-reference rows are fixed 20-byte lines that end in a space; treat fixtures as binary so whitespace checks skip them.
+*.pdf binary

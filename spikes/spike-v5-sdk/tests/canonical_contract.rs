@@ -106,7 +106,10 @@ fn a_cosmetic_change_of_the_generated_text_moves_the_legacy_pin_but_not_the_cano
 // ---- meaning changes -----------------------------------------------------------------------------------------------------
 
 /// (name, edits, does the legacy TypeScript-text pin also notice). Every case changes the canonical contract.
-fn meaning_changes() -> Vec<(&'static str, Vec<(&'static str, &'static str)>, bool)> {
+/// Source edits as (find, replace) pairs.
+type Edits = Vec<(&'static str, &'static str)>;
+
+fn meaning_changes() -> Vec<(&'static str, Edits, bool)> {
     vec![
         ("exposed field added", vec![("note: Text?\n  }", "note: Text?\n    extra: Int?\n  }"), ("done, level, note\n", "done, level, note, extra\n")], true),
         ("type changed Email -> Text", vec![("contact: Email?", "contact: Text?")], true),
@@ -442,7 +445,7 @@ fn workflow_signals_upsert_and_report_semantics_are_contract() {
     assert_eq!(model["resources"]["Counter"]["upsert"], json!({"key":["code","owner"],"onConflict":"bump"}));
     assert_eq!(model["operations"]["ask"]["lifetime"], "stream");
     assert!(model["resources"]["Trade"]["read"]["window"]["definition"].is_object());
-    let cases: [(&str, Vec<(&str, &str)>, &str); 6] = [
+    let cases: [(&str, Edits, &str); 6] = [
         (
             "signal payload field added",
             vec![("payload { approved: Bool }", "payload { approved: Bool; note: Text? }")],
