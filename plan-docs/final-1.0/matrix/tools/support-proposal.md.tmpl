@@ -1,0 +1,89 @@
+# AIP 1.0 공식 지원 범위 제안 (FINAL-17)
+
+평가 기준 main SHA `@@EVAL@@`. 근거 표와 run 목록은 [feature-matrix.md](feature-matrix.md)다. `product/SUPPORT.md`와 체크리스트는 수정하지 않았다. 이 문서는 main이 채택할 제안이며 지원 범위의 승인은 아니다.
+
+## 1. 단계 정의
+
+| 단계 | 뜻 | 매트릭스 분류 |
+|---|---|---|
+| 지원 | `aip service` 기본 경로에서 T1/T2 근거가 있다. 문서에 한계를 적고 회귀가 깨지면 릴리스를 막는다 | 1 |
+| 선택 | 옵트인(설정·선언·운영자 단계)으로 켜는 기능이고 PostgreSQL 제품 경로에서 T1/T2 근거가 있다. 켜는 조건 밖은 보장하지 않는다 | 2 |
+| 실험 | 한 어댑터·한 구현에서만 검증됐거나(MySQL 기능 빌드, Redis, Mongo, MinIO, 브로커), 구현은 있으나 실제 근거가 합성 provider·샘플뿐이다. 광고하지 않고 문서에 "실험"이라고 적는다 | 3, 6 |
+| 제외 | 제품이 제공하지 않는다. 앱이 확장으로 만들거나 외부 앱을 조합하거나, 설계로 뺐다 | 4, 5, 7, 8 |
+
+개수(126개 작업 기준, 프로세스 항목 G-01~G-07 제외): 지원 @@SUP_COUNT@@, 선택 @@OPT_COUNT@@, 실험 @@EXP_COUNT@@, 제외 @@EXC_COUNT@@.
+
+## 2. SUPPORT.md 19개 후보에 대한 제안
+
+| # | 후보 | SUPPORT.md | 제안 | 이유 |
+|---|---|---|---|---|
+| 1 | 정의 검사 | 지원 | 지원 | 변화 없음 |
+| 2 | 스키마·타입 | 지원 | 지원 | 저장 필드 Float·Int64 없음을 계속 명시. 확장 I/O의 List·Float·Int64는 선택 |
+| 3 | resource·relation·constraint | 조건부 | 지원 | FK 거절·참조 가시성·위조 불가가 expr-apps(T1)와 `foreign_key_refusal`·`create_ref_visibility`에 있다. 어댑터는 PostgreSQL 한정 표기 |
+| 4 | 선언형 읽기·표준 쓰기 | 지원 | 지원 | 집계 7종·윈도·보고서·filterTree·NULL cursor를 이 감사의 탐침이 T1로 확인했다. 단 CI 회귀는 엔진 수준뿐이라 탐침 편입이 조건 |
+| 5 | partial update | 지원 | 지원 | 변화 없음 |
+| 6 | 계약 HTTP | 지원 | 지원 | 변화 없음 |
+| 7 | 생성 binding | 지원 | 지원 | Python의 단위 시험 다수가 FakeServer임을 주석으로 남긴다 |
+| 8 | JWT·principal | 지원 | 지원 | RS256 at+jwt 한정 유지 |
+| 9 | row/field policy | 조건부 | 지원 | 공개 count 비상속·`sum/min/max` 상속 규칙을 문서화한 채 지원으로 올릴 수 있다(`service_flow` 4개 로컬 통과, SC run 19개 성공) |
+| 10 | server validation | 지원 | 지원 | 변화 없음 |
+| 11 | 트랜잭션 | 지원 | 지원 | 변화 없음 |
+| 12 | idempotency·COMMIT_UNKNOWN | 지원 | 지원 | 단일 DB 한정 유지 |
+| 13 | tenant 자동 격리 | **제외** | **선택** | 제품 경로에 구현과 시험이 있다: `aip service tenancy enable`, PostgreSQL RLS, runtime 역할 BYPASSRLS 금지, `tenancy_http` 22개(로컬 통과), SDK tenant 헤더. SUPPORT와 `spec/definition-syntax.md:15`가 낡았다. 단 MySQL은 기능 빌드(실험) |
+| 14 | fingerprint | 지원 | 지원 | `4f929d82`가 canonical contract 모델을 추가했다. golden 재확인(Verify 재실행) 전까지 "병행"을 적는다 |
+| 15 | 초기화·migration | 조건부 | 선택 | PostgreSQL 한정. 대량·중단 시험은 CI 밖. 역방향 migration 없음 |
+| 16 | Node/Python 확장 | 조건부 | 선택 | EXEC-01은 DONE이지만 `976b6c03`이 worker frame 계약을 바꿨고 SUPPORT는 OI-X2 미결이다. ABI 동결 결정이 먼저다 |
+| 17 | durable job | 조건부 | 선택 | PostgreSQL job store만. workflow·wait·queue·settle 포함. MySQL job store는 실험 |
+| 18 | 진단·관측 | 조건부 | 선택 | OTLP·감사·trace는 옵트인. 대시보드·SLO는 샘플뿐이므로 계속 제외(OPS-08 DONE 표기는 과장) |
+| 19 | 설치 SDK·패키지 | 조건부 | 지원 | App packages run 52064443338 @`4f929d82` 성공(node 232). Linux/macOS 한정, Windows 미지원 |
+
+## 3. 항목별 제안 표
+
+### 3-1. 지원 (@@SUP_COUNT@@)
+
+@@SUP@@
+
+### 3-2. 선택 (@@OPT_COUNT@@)
+
+@@OPT@@
+
+### 3-3. 실험 (@@EXP_COUNT@@)
+
+@@EXP@@
+
+### 3-4. 제외 (@@EXC_COUNT@@)
+
+제외는 "제품이 안 한다"는 뜻이다. 앱이 확장으로 만들 수 있는 것(4)과 외부 앱을 조합해야 하는 것(5)은 1.0 광고 문구에서 빼야 한다.
+
+@@EXC@@
+
+## 4. SUPPORT.md·관련 문서와의 차이 목록
+
+| # | 위치 | 현재 서술 | 근거가 말하는 것 | 제안 |
+|---|---|---|---|---|
+| D1 | SUPPORT.md 13행, `spec/definition-syntax.md:15` | 제품 경로에 tenant 자동 격리 구현 없음, 제외 | SEC-02가 PostgreSQL RLS로 구현. `tenancy_http` 22개 로컬 통과, 서버 시작 거절 규칙까지 `OPERATIONS.md`, `DATABASE-ROLES.md`에 있음 | 선택으로 올리고 두 문서를 고친다 |
+| D2 | SUPPORT.md 56행 (암호화) | 제품 활성화와 운영 rekey gate가 닫혀 있다 | `OPERATIONS.md` SEC-09: PostgreSQL 관리형 경로가 암호화 필드를 서빙(`encryption_e2e`, `encryption-served.test.mjs`). 클라우드 KMS·MySQL·owner scope는 제외 | 선택(옵트인)으로 올리고 위 제외 조건을 표에 적는다 |
+| D3 | SUPPORT.md 16행 | 확장 ABI 확정 전(OI-X2) | EXEC-01은 DONE이지만 `976b6c03`이 frame 계약을 바꿈. 무엇이 "확정"인지 결정이 없다 | OI-X2 결정 후 지원 승격. 그 전엔 선택 |
+| D4 | SUPPORT.md 18행 | 대시보드와 SLO는 제공하지 않는다 | 체크리스트는 OPS-08 DONE. 실제로는 샘플 파일뿐 | SUPPORT가 맞다. OPS-08을 6으로 내리는 쪽이 정합 |
+| D5 | SUPPORT.md 3·9행 | 조건부 | 근거가 보강됐다 | 지원으로 승격(조건은 유지) |
+| D6 | SUPPORT.md 17행 | PostgreSQL job store만 정식 | 일치. 단 workflow·wait·queue·fan-out 선언은 이 표에 명시돼 있지 않다 | 행에 선언 목록을 적는다 |
+| D7 | SUPPORT.md 머리 | 판정 근거는 2026-11-21 감사 | 이후 126개 작업 중 119가 DONE이 됐다고 표기, 이 감사는 그중 @@OV@@개의 범위가 과장이라고 본다 | 126개 작업 완료율을 지원 근거로 쓰지 않는다는 문구를 유지하고, 이 문서의 단계를 표에 옮긴다 |
+| D8 | SUPPORT.md 에 없는 항목 | (표에 없음) | 윈도·보고서·upsert·workflow·stream·provider 모듈·user OAuth·delegation·privacy·file scan·convert·brokers·MinIO·Redis·Mongo·MySQL이 19행에 들어 있지 않다 | 선택·실험 표를 SUPPORT에 넣는다 |
+| D9 | 107 CSV (12-25 스냅샷) | B03 제외, B06·B07·F02·K02 등 UNVERIFIED/제외 | 이후 작업으로 상태가 바뀜 | 스냅샷을 이 매트릭스로 대체 |
+| D10 | 체크리스트 126행 상태 | DONE 119 | feature-matrix §8의 재분류 표(@@OV@@개)가 과장 | DONE 문구를 "범위 한정"으로 바꾸거나 상태를 낮춘다(결정 필요) |
+
+## 5. 승격 조건
+
+| 대상 | 조건 |
+|---|---|
+| 실험 → 선택 | 실제 provider·실제 서비스 하나로 T1/T2 근거(HTTP-09 결제, SMS·푸시, RT-11 model, RT-08 실제 S3/GCS), 또는 기능 빌드를 출시 묶음에 포함(MySQL, 브로커) |
+| 선택 → 지원 | 기본 설치에서 켜짐(옵트인 제거) 또는 Verify 같은 PR 게이트에 편입, 그리고 현재 SHA 성공 run |
+| 제외 → 실험 | 제품 primitive를 만든다(승인 primitive, saga, 채널 ACL, API key 발급, CSV/Excel import) |
+| 탐침 편입 | `tools/probes/*.mjs`를 sdk-semantic-e2e에 넣어 DATA-01~06·11~14·21의 CI 회귀로 만든다 |
+
+## 6. 결정이 필요한 것
+
+1. OI-X2 확장 ABI를 동결할 것인가(D3). 추천: 동결 후 지원.
+2. 체크리스트 DONE 중 과장 @@OV@@개의 상태 문구(D10). 추천: 상태는 두고 "범위"를 수용 문장에 못박아 과장을 막는다.
+3. 탐침을 CI에 편입하는 트랙 지정(DATA 제품 경로 회귀).
+4. main이 clippy로 빨갛다(feature-matrix §9-1). 고쳐진 SHA에서 Verify·SDK semantic을 다시 돌려 이 문서의 1·2분류 근거를 현재 SHA로 올릴 것.
