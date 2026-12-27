@@ -65,4 +65,9 @@ cargo test --locked --features test-db --lib pool::
 test result: ok. 16 passed
 ```
 
-전체 `spikes/spike-v6-transport` 테스트는 아래 "전체 실행"을 참고.
+전체 `spikes/spike-v6-transport` 테스트(`--features test-db --no-fail-fast`): 581 passed 이후 spike-0-ts에 `npm ci`로 tsc를 설치해 v12-v16 5건도 통과(로컬 PostgreSQL 17).
+`db_query_lifetime`, `db_connect_lifetime`, `db_commit_lifetime`(기존 침묵 SQL/connect/commit 사례)도 통과.
+
+CI: ops-gaps.yml run 52069125883 (e3bf1a35, workflow_dispatch on main), 전 job success. `service-postgres-17`의 `db_budget` 단계 success.
+
+커밋: e3bf1a35 (main).

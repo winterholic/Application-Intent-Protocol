@@ -41,4 +41,7 @@ node --test product/tests/ops09-network-partition.test.mjs
 OPS09_PARTITION: blackhole slowest 5006 ms, reset 7 ms, closed 4 ms
 ```
 
-- CI 재검증: 아래 "dispatch 결과" 참고.
+- CI 재검증: ops-gaps.yml run 52069125883 (e3bf1a35, workflow_dispatch on main), 전 job success. `service-postgres-17`의 toxiproxy 단계
+  "Network partition between the service and PostgreSQL through toxiproxy (OPS-09)"가 success (이전 run 52053737048은 5건 모두 EADDRINUSE).
+
+커밋: b98e35ef (main).

@@ -59,4 +59,12 @@ MySQL 경로: `crates/aip-cli/tests/mysql_graceful_shutdown.rs` (로컬 MySQL 8.
 - lease 반납(grace 초과 시 lease를 즉시 풀어 인수를 앞당기는 것). 현재는 lease 만료(최대 30초)를 기다린다.
 - 두 번째 신호로 즉시 강제 종료.
 - operation stream은 grace 안에서 끝까지 drain하며 신호에서 먼저 닫지 않는다.
-- Linux bubblewrap 경로는 로컬(macOS)에서 검증하지 못했다. 아래 dispatch 결과 참고.
+
+## Linux, MySQL 검증 (CI)
+
+ops-gaps.yml run 52069125883 (e3bf1a35, workflow_dispatch on main), 전 job success.
+- `service-postgres-17` 단계 "Graceful shutdown and the request time budget ... (FINAL-06, FINAL-07)": `graceful_shutdown`, `db_budget`, `ops06-graceful-shutdown.test.mjs` success.
+- `service-mysql-84` 단계 "Graceful shutdown on MySQL ..." (Bubblewrap 아래 Node worker, 실제 `aip service serve` 프로세스 SIGTERM): `mysql_graceful_shutdown` 2건 success.
+- managed worker의 Linux 전용 경로(별도 managed-worker workflow)는 이 변경으로 직접 dispatch하지 않았다(확인 필요: 해당 workflow가 종료 경로를 다루는지).
+
+커밋: b98e35ef(FINAL-15), f2a81b38(FINAL-06), e3bf1a35(FINAL-07). 모두 main에 push됨.
