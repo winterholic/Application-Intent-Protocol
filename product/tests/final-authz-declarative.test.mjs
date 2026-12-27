@@ -107,7 +107,6 @@ test("suspension and reinstatement take effect on the next request for every dec
     bundle: await apply("bob", "s-bundle", { atomic: [{ create: "Log", values: { owner: "2", name: "l" } }, { apply: "Project.archive", target: { ids: [project] } }] }),
     compose: await apply("bob", "s-compose", { compose: "Project", targets: { ids: [project] }, steps: [{ transition: "archive" }, { create: "Log", values: { owner: { item: "owner" }, name: { item: "name" } } }] }),
   };
-  console.log("suspended writes:", JSON.stringify(Object.fromEntries(Object.entries(writes).map(([k, v]) => [k, v.ok ? "OK" : v.code]))));
   for (const [name, reply] of Object.entries(writes)) assert.equal(reply.ok, false, `${name} by a suspended member was accepted: ${JSON.stringify(reply)}`);
   assert.equal(f.sql("SELECT count(*) FROM ${S}.trade WHERE owner_id=2"), "2");
   assert.equal(f.sql("SELECT hits FROM ${S}.counter WHERE id=" + counter), "0");

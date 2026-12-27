@@ -114,8 +114,8 @@ let f;
 before(async () => {
   provider = await fakeProvider(() => ({ status: 200, body: {} }));
   f = await startFixture({
-    definition, actors: { alice: 1, bob: 2, carol: 3, dave: 4, erin: 5, frank: 6, gina: 7 }, extensions: { "life.mjs": extension }, sdkImport: sdkEntry,
-    seed: "INSERT INTO ${S}.member(id, suspended) VALUES (1,false),(2,false),(3,false),(4,false),(5,false),(6,false),(7,false);",
+    definition, actors: { alice: 1, bob: 2, carol: 3, dave: 4, erin: 5, frank: 6, gina: 7, hank: 8 }, extensions: { "life.mjs": extension }, sdkImport: sdkEntry,
+    seed: "INSERT INTO ${S}.member(id, suspended) VALUES (1,false),(2,false),(3,false),(4,false),(5,false),(6,false),(7,false),(8,false);",
     workersConfig: {
       enable_file_uploads: true,
       integrations: [{ name: "outbound", url: provider.url + "/x", method: "POST", timeout_ms: 3000, max_request_bytes: 4096, max_response_bytes: 4096, allow_loopback: true }],
@@ -193,7 +193,6 @@ test("a waiting workflow of a deactivated requester does not act with the reques
   const states = () => f.sql("SELECT operation||' '||state||' '||coalesce(error,'') FROM ${S}.aip_jobs WHERE operation IN ('approveItem','plain') ORDER BY created_at").split("\n");
   await until("the workflow to end", () => !states().some((x) => x.startsWith("approveItem RUNNING") || x.startsWith("plain RUNNING") || x.startsWith("plain QUEUED")), { tries: 150 });
   const ended = { state: states().join(" | "), error: null };
-  console.log("workflow of a revoked requester after another user's signal:", JSON.stringify({ signalled, states: states() }));
   assert.ok(!states().some((x) => x === "approveItem SUCCEEDED "), "the revoked requester's workflow completed");
   assert.equal(f.sql("SELECT marked FROM ${S}.item WHERE id=" + item), "f", "the revoked requester's authority was used after the revocation");
 });
@@ -213,7 +212,6 @@ test("withdrawing a data-level permission (suspended member) stops a queued job 
   assert.equal(a.state, "FAILED", JSON.stringify(a));
   assert.equal(b.state, "FAILED", JSON.stringify(b));
   assert.equal(f.sql("SELECT count(*) FROM ${S}.item WHERE marked AND id IN (" + queuedItem + "," + runningItem + ")"), "0");
-  console.log("suspension:", JSON.stringify({ queued: [a.state, a.error], running: [b.state, b.error] }));
 });
 
 // Every authenticated route refuses a revoked, a missing and a garbage token with the same WIRE.UNAUTHENTICATED, and none of them
@@ -273,7 +271,6 @@ test("a synchronous operation or write extension that is running when its caller
   await new Promise((r) => setTimeout(r, 700));
   revoke("bob");
   const [r, w] = await Promise.all([slowRead, slowWrite]);
-  console.log("in-flight after revoke:", JSON.stringify({ read: r.body.code ?? r.body.ok, write: w.body.code ?? w.body.ok }));
   assert.notEqual(r.body.ok, true, "the revoked caller received the operation's answer: " + JSON.stringify(r.body));
   assert.notEqual(w.body.ok, true, "the revoked caller's write extension committed: " + JSON.stringify(w.body));
   assert.equal(f.sql("SELECT marked FROM ${S}.item WHERE id=" + writeItem), "f");
@@ -365,4 +362,18 @@ test("an operator's account-state SUSPENDED ends the account's sessions and its 
   privacy("account-state", "--actor", "7", "--state", "ACTIVE", "--reason", "cleared");
   const again = await f.post("/read", { query: { read: "Item", select: ["id"] } }, { token: "gina" });
   assert.equal(again.body.code, "WIRE.UNAUTHENTICATED", JSON.stringify(again.body));
+});
+
+test("a data-level suspension that lands while a write extension runs stops its next data call and commits nothing", { timeout: 120_000 }, async () => {
+  const hank = await tsClient(f, "hank");
+  const made = await hank.bundle((b) => { b.create("Item", { owner: "8", label: "h1", marked: false }); b.create("Item", { owner: "8", label: "h2", marked: false }); }, { key: "h-items" });
+  const [slowItem, controlItem] = made.created.map((c) => c.id);
+  const ok = await f.post("/apply", { key: "h-ctl", request: { extension: "Item.slowWrite", input: { item: controlItem, ms: 0 } } }, { token: "hank" });
+  assert.equal(ok.body.ok, true, "positive control: a member in good standing commits: " + JSON.stringify(ok.body));
+  const running = f.post("/apply", { key: "h-slow", request: { extension: "Item.slowWrite", input: { item: slowItem, ms: 2000 } } }, { token: "hank" });
+  await new Promise((r) => setTimeout(r, 700));
+  f.sql("UPDATE ${S}.member SET suspended = true WHERE id = 8");
+  const reply = await running;
+  assert.notEqual(reply.body.ok, true, "a suspended member's write extension committed: " + JSON.stringify(reply.body));
+  assert.equal(f.sql("SELECT marked FROM ${S}.item WHERE id=" + slowItem), "f");
 });
