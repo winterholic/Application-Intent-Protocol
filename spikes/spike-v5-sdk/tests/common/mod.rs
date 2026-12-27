@@ -35,3 +35,21 @@ pub fn corpus() -> Vec<(String, Value)> {
         })
         .collect()
 }
+
+/// The same corpus with the SHA-256 of each source text, for pins that must hold only while the source is byte-identical.
+pub fn corpus_with_source_hash() -> Vec<(String, String, Value)> {
+    use sha2::{Digest, Sha256};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    walk(&root, &mut files);
+    files
+        .into_iter()
+        .filter_map(|path| {
+            let source = std::fs::read_to_string(&path).ok()?;
+            let facts = load_str(&source, Form::A).ok()?.execution;
+            let relative = path.strip_prefix(&root).ok()?.to_string_lossy().replace('\\', "/");
+            let hash: String = Sha256::digest(source.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+            Some((relative.trim_start_matches("../").to_owned(), hash, facts))
+        })
+        .collect()
+}
