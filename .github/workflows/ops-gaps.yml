@@ -131,7 +131,7 @@ jobs:
           docker run --detach --name aip-ops2-toxi --network host ghcr.io/shopify/toxiproxy:2.12.0
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8474/version && break; sleep 1; done
           AIP_BIN="$PWD/target/debug/aip" AIP_TEST_TOXIPROXY_API=http://127.0.0.1:8474 AIP_TEST_TOXIPROXY_UPSTREAM=127.0.0.1:5433 \
-            AIP_TEST_TOXIPROXY_BIND=127.0.0.1:55660 AIP_TEST_TOXIPROXY_LISTEN=127.0.0.1:55660 node --test product/tests/ops09-network-partition.test.mjs
+            AIP_TEST_TOXIPROXY_BIND=127.0.0.1:25660 AIP_TEST_TOXIPROXY_LISTEN=127.0.0.1:25660 node --test product/tests/ops09-network-partition.test.mjs
           docker rm -f aip-ops2-toxi
 
   # OPS-01, OPS-09 and OPS-11 on MySQL 8.4: the real `aip service serve` binary with Node workers under Bubblewrap, two instances on one meta schema.

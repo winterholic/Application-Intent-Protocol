@@ -3,19 +3,40 @@
 // with a typed code within a bounded time (nothing hangs), `/ready` reports the outage, a write that could not commit never
 // applies twice, a durable job that lost its database mid-run still settles once the link is back, and nothing is left behind.
 //   AIP_TEST_TOXIPROXY_API=http://127.0.0.1:8474 AIP_TEST_TOXIPROXY_UPSTREAM=host.docker.internal:55650 \
-//   AIP_TEST_TOXIPROXY_BIND=0.0.0.0:55660 AIP_TEST_TOXIPROXY_LISTEN=127.0.0.1:55660 AIP_BIN=<aip> node --test product/tests/ops09-network-partition.test.mjs
+//   AIP_TEST_TOXIPROXY_BIND=0.0.0.0:25660 AIP_TEST_TOXIPROXY_LISTEN=127.0.0.1:25660 AIP_BIN=<aip> node --test product/tests/ops09-network-partition.test.mjs
 // The proxy container (`ghcr.io/shopify/toxiproxy`) must be run by the caller; it is never started here.
+// The proxy port must lie outside the kernel's ephemeral (outgoing source port) range: after the earlier soak steps an idle client
+// connection can still hold a port of that range as its source port, and a listener cannot bind it (EADDRINUSE, FINAL-15).
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { cleanupTemp, startFixture, psql } from "../test-support/service-fixture.mjs";
 
 const api = process.env.AIP_TEST_TOXIPROXY_API;
 const upstream = process.env.AIP_TEST_TOXIPROXY_UPSTREAM;
-const bind = process.env.AIP_TEST_TOXIPROXY_BIND ?? "0.0.0.0:55660";
-const listen = process.env.AIP_TEST_TOXIPROXY_LISTEN ?? "127.0.0.1:55660";
+const bind = process.env.AIP_TEST_TOXIPROXY_BIND ?? "0.0.0.0:25660";
+const listen = process.env.AIP_TEST_TOXIPROXY_LISTEN ?? "127.0.0.1:25660";
 const proxyName = `aip_ops09_${process.pid}`;
 assert.ok(api && upstream, "set AIP_TEST_TOXIPROXY_API and AIP_TEST_TOXIPROXY_UPSTREAM to a run-owned toxiproxy (see the header)");
+
+// The kernel's range of automatically assigned outgoing source ports (Linux /proc, macOS sysctl); null when it cannot be read.
+const ephemeralRange = () => {
+  try {
+    if (process.platform === "linux") {
+      const [low, high] = readFileSync("/proc/sys/net/ipv4/ip_local_port_range", "utf8").trim().split(/\s+/u).map(Number);
+      return { low, high };
+    }
+    const value = (name) => Number(spawnSync("sysctl", ["-n", name], { encoding: "utf8" }).stdout.trim());
+    return { low: value("net.inet.ip.portrange.first"), high: value("net.inet.ip.portrange.last") };
+  } catch { return null; }
+};
+const range = ephemeralRange();
+for (const address of [bind, listen]) {
+  const port = Number(address.slice(address.lastIndexOf(":") + 1));
+  assert.ok(!(range && Number.isFinite(range.low) && port >= range.low && port <= range.high),
+    `${address}: port ${port} is inside the ephemeral source-port range ${range?.low}-${range?.high}; a client connection can hold it and make the proxy bind fail with EADDRINUSE. Use a port below ${range?.low}.`);
+}
 
 const definition = `
 resource Member { fields { id: Id } }

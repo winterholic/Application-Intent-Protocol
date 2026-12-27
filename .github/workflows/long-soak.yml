@@ -102,7 +102,7 @@ jobs:
           AIP_BIN: ${{ github.workspace }}/target/debug/aip
           AIP_TEST_DATABASE_URL: host=127.0.0.1 port=5433 dbname=aip_soak user=runner
           AIP_SOAK_TOXIPROXY_API: http://127.0.0.1:8474
-          AIP_SOAK_TOXIPROXY_LISTEN: 127.0.0.1:55660
+          AIP_SOAK_TOXIPROXY_LISTEN: 127.0.0.1:25660
           AIP_SOAK_TOXIPROXY_UPSTREAM: 127.0.0.1:5433
         run: |
           set -euo pipefail
@@ -173,7 +173,7 @@ jobs:
           AIP_BIN: ${{ github.workspace }}/target/debug/aip
           AIP_TEST_MYSQL_URL: mysql://root:ci_fixture_admin@127.0.0.1:34394/aip_test_admin
           AIP_SOAK_TOXIPROXY_API: http://127.0.0.1:8474
-          AIP_SOAK_TOXIPROXY_LISTEN: 127.0.0.1:55661
+          AIP_SOAK_TOXIPROXY_LISTEN: 127.0.0.1:25661
           AIP_SOAK_TOXIPROXY_UPSTREAM: 127.0.0.1:34394
         run: |
           set -euo pipefail
