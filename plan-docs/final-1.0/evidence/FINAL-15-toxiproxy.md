@@ -45,3 +45,42 @@ OPS09_PARTITION: blackhole slowest 5006 ms, reset 7 ms, closed 4 ms
   "Network partition between the service and PostgreSQL through toxiproxy (OPS-09)"가 success (이전 run 52053737048은 5건 모두 EADDRINUSE).
 
 커밋: b98e35ef (main).
+
+## 후속: 장기 soak의 principal 분할, retained job 상한, MySQL enqueue 교착
+
+### 1. 10,000 상한은 장기 운영에 맞지 않았다 (계산과 실측)
+
+기존 soak는 job principal을 5개로 나눠 `principal당 10,000` 상한을 피했다(첫 run이 약 80분 뒤 상한에 걸렸다). 이를 시험 조건의 문제로만 보지 않고 상한의 의미를 계산했다.
+
+- 결과 TTL 24시간 뒤 collector가 payload를 비우고, 행은 멱등 key만 남은 tombstone으로 30일 뒤 삭제된다. 이전 상한은 `COUNT(*)`로 tombstone까지 세었으므로 정상 상태 한계가 `10,000 / 31 = 약 322 job/일/principal`이었다. 서비스 계정 하나가 하루 수만 job을 만드는 운영은 불가능했다. (service/trigger principal은 상한 제외라서 이 경우에만 영향이 없었다.)
+- 재현: `spikes/spike-v6-transport/tests/job_retention.rs`의 tombstone 시험은 수정 전 `WIRE.QUOTA_EXCEEDED`로 실패(10,000개 만료 행 뒤 enqueue 거부).
+- 수정: 상한이 "결과를 아직 가진 job"(active 이거나 결과 TTL 안)만 세고, 값은 `limits.jobs_retained`(기본 10,000, 1 이상 10,000,000 이하)로 설정한다. PostgreSQL 수락의 3개 질의를 1개로 합쳤다. 기본 10,000은 유지하므로 비service principal의 지속 처리량은 약 10,000 job/일이고 그 이상은 설정을 올려야 한다(결정 사항으로 보고).
+- 실측(PG 17, 로컬): 수락 시 principal 행 계수 비용은 행 수에 선형(1,000행당 약 0.1 ms). 30만 행 53 -> 37 ms, 100만 행 120 -> 89 ms. collector의 payload 비우기는 테이블 전체를 훑어 100만 행에서 631 ms/분. 상세 표는 `product/MANAGED-EXECUTION.md`의 "작업 보존과 처리량".
+- 남은 한계(문서화): payload 비우기는 분당 1,000건(전체 합 약 144만 job/일), 정리 훑기는 `state`나 `result_expires_at` 인덱스가 없어 O(테이블). 수백만 행 이후 인덱스를 권장하며 스키마 변경은 하지 않았다.
+- soak는 principal 1개로 줄이고 `limits.jobs_retained: 50000`을 설정한다(2 job/s x 270분 = 32,400 보유). 단일 서비스 계정 부하를 그대로 시험하며 시험 조건을 느슨하게 한 것이 아니다.
+
+### 2. MySQL enqueue 교착: healthy DB에서 `WIRE.DB_UNAVAILABLE`
+
+run 52049899940(df441144, 수정 전)의 MySQL job이 `no_unexpected_error_codes`로 실패했다. 장애 창 밖에서 enqueue `WIRE.DB_UNAVAILABLE`가 342건(P 151, N 191), 서버 로그는 `errno 1213`(InnoDB deadlock victim).
+
+- 원인: `aip_jobs`에 `owner` 인덱스가 없어 수락의 `COUNT/SUM`이 SERIALIZABLE 트랜잭션 안에서 전체 테이블을 훑고 모든 principal 행에 공유 잠금을 걸었다. 동시 insert가 서로 교착.
+- 재현(로컬 MySQL 8.4): 5 principal, 24 동시 lane 시험 `concurrent_enqueues_of_several_principals_never_answer_db_unavailable_on_a_healthy_database`가 수정 전 960건 중 709건 `DB_UNAVAILABLE`.
+- 수정: (a) `aip_jobs_owner (owner)` 인덱스(새 배포는 생성, 기존 배포는 `adopt-external --apply` 재실행; 없어도 동작은 하나 느리고 교착이 재발), (b) 교착 희생자가 된 enqueue/cancel은 전체 롤백되고 멱등이므로 요청 안에서 최대 5번 재시도. 수정 뒤 같은 시험(lane당 15건)이 3회 연속 360/360 ok. 서버 로그에는 1213이 17~24건 남지만 모두 재시도로 흡수되어 클라이언트에는 보이지 않는다. 즉 재시도가 없으면 교착은 여전히 일어나므로 인덱스는 줄이는 수단이고 재시도가 보장 수단이다.
+- 재채용 시험 `readopting_adds_the_owner_index_to_an_older_job_table_on_mysql` 통과.
+
+### 3. run 52049899940 (수정 전, 190분, df441144)
+
+| | PostgreSQL | MySQL |
+|---|---|---|
+| 판정 | PASS | FAIL (`no_unexpected_error_codes`) |
+| 시도 / 장애 | 286,012 / 37 | 269,834 (논리 실패 2건: 확인 못한 enqueue, 허용) |
+| read p50/p95/p99 | 19/34/53 ms | p99 64 ms |
+| write p50/p95/p99 | 23/42/62 ms | p99 94 ms |
+| bundle p50/p95/p99 | 25/45/64 ms | p99 100 ms |
+| enqueue p50/p95/p99 | 35/56/196 ms | 33/53/161 ms |
+| job | 22,934 enqueue, 전부 성공, settle p50 674 / p99 3,933 ms | 22,929 enqueue, 22,927 성공 |
+| RSS 증가 | +420 KiB / -144 KiB | +996 KiB |
+| DB 연결 최대 | 23 | 확인 필요 (결과 파일 소실) |
+| 중복 효과 | 0 | 0 |
+
+(PG 쪽 backlog: 큐 깊이 최대 33, 중앙값 1. 정상 종료 18-19 ms.) 기계 정지로 원본 결과 파일(`/private/tmp`)이 지워져, 위 값은 판독 당시 기록을 옮긴 것이다.
