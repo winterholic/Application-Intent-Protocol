@@ -682,18 +682,22 @@ async function journalCheck() {
  */
 let tailing = true;
 async function eventTailer(dep) {
-  let after = "0";
+  // Events belong to the principal that published them, so each job principal's stream is followed with its own cursor.
+  const cursors = new Map(JOB_PRINCIPALS.map(([subject]) => [subject, "0"]));
   const drain = async () => {
-    for (let page = 0; page < 1000; page += 1) {
-      const instance = dep.instances.find((i) => i.up) ?? dep.instances[0];
-      const reply = await http(instance, "/events/read", { stream: "notifications", after, limit: 100 });
-      if (reply.code !== "ok") { if (reply.code === "WIRE.CURSOR_EXPIRED") { dep.eventsExpired += 1; after = "0"; } return false; }
-      const events = reply.body.events ?? [];
-      for (const event of events) { const tag = event.payload?.tag; if (tag) dep.eventTags.set(tag, (dep.eventTags.get(tag) ?? 0) + 1); dep.eventsSeen += 1; }
-      if (!events.length) return true;
-      after = String(reply.body.cursor ?? after);
+    let complete = true;
+    for (const [subject] of JOB_PRINCIPALS) {
+      for (let page = 0; page < 1000; page += 1) {
+        const instance = dep.instances.find((i) => i.up) ?? dep.instances[0];
+        const reply = await http(instance, "/events/read", { stream: "notifications", after: cursors.get(subject), limit: 100 }, subject);
+        if (reply.code !== "ok") { if (reply.code === "WIRE.CURSOR_EXPIRED") { dep.eventsExpired += 1; cursors.set(subject, "0"); } complete = false; break; }
+        const events = reply.body.events ?? [];
+        for (const event of events) { const tag = event.payload?.tag; if (tag) dep.eventTags.set(tag, (dep.eventTags.get(tag) ?? 0) + 1); dep.eventsSeen += 1; }
+        if (!events.length) break;
+        cursors.set(subject, String(reply.body.cursor ?? cursors.get(subject)));
+      }
     }
-    return true;
+    return complete;
   };
   while (tailing) { await drain().catch(() => false); await sleep(1500); }
   for (let i = 0; i < 20; i += 1) { if (await drain().catch(() => false)) return; await sleep(1000); }
