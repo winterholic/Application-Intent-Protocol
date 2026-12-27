@@ -10,14 +10,14 @@
 | --- | --- | --- |
 | clone·checkout | `git clone --no-hardlinks`, `git checkout --detach <sha>` | 커밋된 파일만으로 빌드된다. clone이 깨끗한지(`git status --porcelain`) 확인한다 |
 | npm-ci | `npm ci --prefix spikes/spike-0-ts --ignore-scripts` | 검증 안내서의 설치 절차가 새 checkout에서 통한다 |
-| full-regression | `bash tools/verify.sh` | fmt, clippy `-D warnings`, workspace·엔진 전체 Rust 시험, SDK·패키지·Python 시험 |
+| full-regression | `bash tools/verify.sh` | fmt, clippy `-D warnings`(workspace, MySQL·PoC feature, 엔진 crate 7개, crypto), workspace·엔진 전체 Rust 시험, SDK·패키지·Python 시험. FINAL 작업이 더한 시험 중 PostgreSQL만으로 도는 것(`doc-drift`, `python-type-rejection`, `wire-error-retry-parity`, `capabilities-canonical`, `final17-t1-probes`, `preflight`, `migration_scenarios`, `graceful_shutdown`, `db_budget`, `canonical_*`, `abi_contract` 등)을 포함한다. Bubblewrap이 필요한 `final-flow-*`·`final-authz-*`, MySQL이 필요한 `adapter_differential`·`mysql_graceful_shutdown`, 전용 superuser DB가 필요한 `large_backfill`·`mid_ddl_interruption`은 이 단계에 없고 각자의 workflow에서 돈다 ([FINAL-18 RC 준비](../plan-docs/final-1.0/evidence/FINAL-18-rc-prep.md)의 표) |
 | release-build·package | `cargo build --release -p aip-cli --locked`, `node product/tools/package.mjs --profile release` | release 실행 파일과 SDK tarball이 한 묶음으로 만들어진다 |
 | artifact-checksums·binary·smoke | `shasum -a 256 -c SHA256SUMS`, 묶음의 `bin/aip`, `product/tools/smoke.mjs --bin … --sdk-package … --workers python` | 묶음의 실행 파일과 SDK가 실제 서버·JWT·PostgreSQL·두 wire·Python worker로 동작한다 |
 | baseline-build·upgrade-drill | `product/tools/upgrade-drill.mjs --old-bin <이전 릴리스> --new-bin <묶음의 bin/aip>` | 이전 릴리스가 만든 schema의 업그레이드와 두 가지 롤백 |
 
 ## 수동 CI 실행 연결
 
-`.github/workflows/aip-release-gate.yml`의 `AIP 1.0 release gate` workflow가 수동 실행 또는 release-candidate 호출에서 위 게이트 스크립트를 호출한다. 일반 main push/PR은 게이트를 자동 실행하지 않는다. 전체 필수 검증은 `gh workflow run release-candidate.yml --ref main`으로 한 SHA에서 실행하며, 마지막 성공 SHA와 현재 main SHA를 구분한다. checkout은 `fetch-depth: 0`으로 이전 기준 commit을 포함하고, 검증 대상은 이벤트의 정확한 `$GITHUB_SHA`다.
+`.github/workflows/aip-release-gate.yml`의 `AIP 1.0 release gate` workflow가 수동 실행 또는 release-candidate 호출에서 위 게이트 스크립트를 호출한다. 일반 main push/PR은 게이트를 자동 실행하지 않는다. 전체 필수 검증은 `gh workflow run release-candidate.yml --ref main`으로 한 SHA에서 실행하며, 마지막 성공 SHA와 현재 main SHA를 구분한다. 필수 workflow는 `release-candidate.yml`의 job 18개(verify, release-gate, database-contracts, worker-jobs-linux, cgroup, flaskbb-parity, flaskbb-post-order, deploy-checks, dependencies, app-packages, brokers, object-storage, sdk-semantic-e2e, semantic-conformance, macos-platform-tests, independent-consumers, concurrency-contracts, ops-gaps)이고 각 workflow의 job과 검증 내용은 [FINAL-18 RC 준비](../plan-docs/final-1.0/evidence/FINAL-18-rc-prep.md)에 있다. `ops-gaps`는 FINAL 작업 전에는 필수가 아니었다. checkout은 `fetch-depth: 0`으로 이전 기준 commit을 포함하고, 검증 대상은 이벤트의 정확한 `$GITHUB_SHA`다.
 
 실행 명령은 `bash scripts/release-gate.sh --baseline 4c27040c6d4a2a2931321e1980842be79512bdb0 --ref "$GITHUB_SHA" --out "$RUNNER_TEMP/aip-release-gate"`다. 이 한 번의 명령이 새 checkout의 SDK toolchain 설치, full regression, release binary와 SDK package 생성, tarball 설치·실행 smoke, checksum 확인, 이전 binary 기준 upgrade 및 두 rollback을 순서대로 실행한다. `summary.txt`와 단계별 로그는 SHA 이름의 workflow artifact로 보존한다.
 
@@ -97,6 +97,22 @@
 | 패키징이 항상 debug 실행 파일을 묶음 | 코드 확인 | `--profile release` 추가(`cc5aa71`) |
 | 운영·역할 문서 예제의 schema `my_app`이 `BAD_SCHEMA`로 거부됨 | 시작 가이드 실행 중 발견 | `4ee67e7`: `aip_my_app` |
 
+## FINAL 이후 로컬 실행 (2026-12-27, `beef74ba`)
+
+`scripts/release-gate.sh`를 후보가 아닌 main 커밋 `beef74ba3c6008f5980d97d8243a7b75bec76bb5`에서 기준 `4c27040c`로 macOS arm64(rustc 1.98.1)에서 실행했고 모든 단계가 통과했다(`ALL STEPS PASSED`, full-regression 3125초, 업그레이드·롤백 드릴 통과). 이 결과는 그 SHA의 것이다. 후속 커밋과 RC 후보 SHA에는 적용되지 않는다. 단계별 결과, 앞선 네 번의 실행이 멈춘 이유, CI 필수 job 표는 [FINAL-18 RC 준비](../plan-docs/final-1.0/evidence/FINAL-18-rc-prep.md)에 있다.
+
+이 실행이 찾아 고친 것(모두 체크를 낮추지 않고 코드·시험을 수정):
+
+| 결함 | 수정 |
+| --- | --- |
+| MySQL all-target clippy: doc 줄 이음(`doc_lazy_continuation`), `assert_eq!(cond, true)` | `19ebdb4f`, `6a28382f` |
+| 새 clippy(1.101, CI의 `rustup update stable`)에서만 실패: 같은 값을 돌려주는 `if` 두 갈래 | `bedf11fd` |
+| 코드 배출 지점 시험이 `operator_codes::OPERATOR`를 `codes::`로 셈 | `29d54d17` |
+| macOS에서 loopback 시험 소켓이 `O_NONBLOCK`을 물려받아 간헐 실패 | `29d54d17` |
+| `write_read_in_transaction`이 macOS 기본 Python 3.9에서 결정적 실패(worker가 `python3 -P`, 3.11 필요) | `beef74ba` |
+
+이 게이트는 Linux 전용 시험(Bubblewrap, cgroup), 서비스 컨테이너가 필요한 시험(Kafka, RabbitMQ, MinIO, Keycloak, Caddy, toxiproxy), macOS 15 러너를 실행하지 않는다. 그 부분은 RC workflow가 맡는다. 로컬 rustc가 CI(최신 stable)보다 오래돼 lint가 덜 엄격하다는 점도 같은 이유로 이 게이트의 한계다.
+
 ## 게이트가 증명하지 않는 것
 
 - main 최종 커밋: 후보 결과만으로는 아니다. `a97f1b9`에서는 위 절에서 따로 통과했고, 그 뒤의 커밋은 포함하지 않는다. 독립 검증자는 자기가 고정한 SHA에서 다시 돌린다.
@@ -161,7 +177,7 @@ owner별 S3 quota는 **서명한 크기와 저장소에서 확인된 크기의 �
 | 의존성 | `bash tools/dependency-check.sh` | 처음엔 rc=1: prototype과 spike v2·v3·v4·v5·v7·v11의 `rustls 0.23.45`가 RUSTSEC-2026-0346~0349(2026-10-14 공시) 4건. root와 v1·v6는 통과. `cargo update -p rustls --precise 0.23.46`을 7개 lock에 적용(`4df44b2`) 뒤 rc=0, `npm audit` 0 |
 
 ### spike clippy
-`items after a test module`(spike-v6 `src/server.rs`)를 재현(cd915f5에서 `cargo clippy --all-targets -- -D warnings` 실패)하고 테스트 모듈을 파일 끝으로 옮겼다. 원인: `tools/verify.sh`는 루트 workspace와 일부 crate만 lint하고 workspace 밖 engine crate(`spikes/*`)는 lint하지 않아 게이트가 못 잡았다. 같은 검사를 돌리자 spike-v1(2건), spike-v2(1건 lib, 2건 테스트 `unused mut`)도 실패해 고쳤고, `tools/verify.sh`가 6개 engine crate를 `--all-targets -D warnings`로 lint하도록 했다. 6개 모두 통과, `cargo fmt --all --check` 통과, 기본·mysql·poc 루트 clippy 4개 통과, spike-v6 전체 228 passed.
+`items after a test module`(spike-v6 `src/server.rs`)를 재현(cd915f5에서 `cargo clippy --all-targets -- -D warnings` 실패)하고 테스트 모듈을 파일 끝으로 옮겼다. 원인: `tools/verify.sh`는 루트 workspace와 일부 crate만 lint하고 workspace 밖 engine crate(`spikes/*`)는 lint하지 않아 게이트가 못 잡았다. 같은 검사를 돌리자 spike-v1(2건), spike-v2(1건 lib, 2건 테스트 `unused mut`)도 실패해 고쳤고, `tools/verify.sh`가 engine crate를 `--all-targets -D warnings`로 lint하도록 했다(당시 6개, 현재 7개). 당시 6개 모두 통과, `cargo fmt --all --check` 통과, 기본·mysql·poc 루트 clippy 4개 통과, spike-v6 전체 228 passed.
 
 ### S3 quota: 늦은 PUT 보수화
 - **재현한 결함:** 65분째 `HEAD`에서 객체가 없으면 예약을 풀어, 진행 중이던 전송이 나중에 끝나도 장부에 없었다. 앞선 live 시험은 이 누락을 "있어야 통과"로 고정하고 있었다.
