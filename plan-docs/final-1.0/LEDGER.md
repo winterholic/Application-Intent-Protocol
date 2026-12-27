@@ -19,6 +19,15 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | A4 | `.github/workflows/ops-gaps.yml` run 52053737048 (a1251b5a) | `service-postgres-17`의 toxiproxy 단계 5건 모두 `listen tcp 127.0.0.1:55660: bind: address already in use`로 실패. 다른 job은 성공. | 미해결 CI 실패 (FINAL-15) |
 | A5 | CI | a1251b5a: Verify 52053734922·release gate 52053673549·macOS 52053738974 success. c65ed60f 이후 변경에는 적용하지 않는다. | 근거 경계 |
 
+## 통합 중 메인이 찾은 문제
+
+| # | 내용 | 처리 |
+| --- | --- | --- |
+| M1 | preflight 기동 경고가 listening 줄 뒤에 나가 시험이 경고 전에 프로세스를 끝내는 경합 | 6109589f, `preflight` 10 passed ×3 |
+| M2 | Verify 엔진 clippy: `spike-v5-sdk` 시험의 type_complexity 2건(Verify 52064687139 실패 원인 계열) | 882f8d1e, 엔진 clippy 7개·workspace·service·poc·mysql·crypto clippy와 fmt 로컬 통과(62657579 기준 + 수정) |
+| M3 | object-storage 공백 게이트: PDF fixture xref 줄(형식상 끝 공백)과 convert 시험 한 줄 | 882f8d1e, `*.pdf binary`, `git diff --check 921d3396...HEAD` 0줄 |
+| M4 | `plan-docs/backend-capability/` 스냅샷 보고서 시험 3개(current-capability-scope-report, g07-capability-measurement, coverage-evidence-report 1건) 실패 | c65ed60f에서도 실패하는 기존 문제, CI 게이트 밖. 체크리스트 해시를 고정한 과거 스냅샷이라 갱신 여부는 FINAL-17 체크리스트 재분류 때 결정 |
+
 ## 작업 트랙과 소유권
 
 동일 파일 동시 수정을 피하려고 트랙마다 소유 경로를 둔다. 공유 경로(이 장부, `product/SUPPORT.md`, 체크리스트)는 메인 에이전트만 고친다. 트랙 증거는 `evidence/FINAL-XX-*.md`에 쓴다.
@@ -30,7 +39,7 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | C 권한·조합 | FINAL-05, FINAL-09 | 서브에이전트 C | `product/tests/final-*`, 권한 결함 수정 시 해당 모듈(B 소유 파일 제외) | IN_PROGRESS |
 | D SDK·DX | FINAL-10, FINAL-12, FINAL-14 | 서브에이전트 D(완료) | `spikes/spike-v5-sdk/src/python.rs`, `product/python/`, TS 런타임, 템플릿·예제 | IN_PROGRESS |
 | E 배포·마이그레이션 | FINAL-04, FINAL-08, FINAL-11 | 서브에이전트 E(완료) | `crates/aip-cli/src/main.rs`, `crates/aip-migrate/`, preflight 모듈 | IN_PROGRESS |
-| F 매트릭스·독립 검증 | FINAL-16, FINAL-17 | 서브에이전트 F(+독립 구현자) | `plan-docs/final-1.0/matrix/`, `verification/final-1.0/` | IN_PROGRESS |
+| F 매트릭스·독립 검증 | FINAL-16, FINAL-17 | 서브에이전트 F(완료) + 독립 구현자(진행) | `plan-docs/final-1.0/matrix/`, `verification/final-1.0/` | IN_PROGRESS |
 | G 확장 ABI | FINAL-13 | 서브에이전트 G(완료) | `spikes/spike-v4-worker/`, worker 런타임, `product/{EXECUTION,MANAGED-EXECUTION}.md`, ABI 문서 | IN_PROGRESS |
 | H 아키텍처 | FINAL-03 | 서브에이전트 H | `crates/aip-service/` 조립·설정·facts 경계 (B·C 소유 spike-v6 파일 제외) | IN_PROGRESS |
 | 통합 | FINAL-18 | 메인 | 고정 SHA RC 검증 | TODO |
@@ -54,8 +63,8 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | FINAL-13 | 확장 ABI·관리형 실행 수명 | DONE(1.0 범위) | 결함: 모르는 worker frame을 조용히 건너뜀 → fail closed 976b6c03. `product/EXTENSION-ABI.md`, `spec/extension-abi.frames.json` 1f6af235. Linux run 52064703001(1f6af235) 전체 success, Bubblewrap 안 `abi_contract` 4·`abi_protocol` 1·Python 6 OK | 결정 채택: 안정 14개 표면, ABI 1 지원은 두 minor와 6개월 중 긴 쪽, 철자 통일은 ABI 2, mongo/redis/stream/model/webhooks 실험적. SUPPORT.md 16은 메인이 반영 |
 | FINAL-14 | 패키징·설치·템플릿 | IN_PROGRESS | `doc-drift`(명령·flag·링크·경로·코드) d08291dd·bd421878, `adopt-existing-db`, 템플릿 6개·버전 일치(에이전트 실행). 메인 재실행: 최신 바이너리로 `doc-drift` pass 7 fail 0 (stale `target/debug/aip`로는 거짓 실패) | 남음: 아카이브 다운로드 절차(첫 Release 후), Docker·Intel macOS·aarch64 Linux, Linux는 verify.yml에서 |
 | FINAL-15 | 장시간 혼합 부하·장애 복구 | IN_PROGRESS | A4 | |
-| FINAL-16 | 독립 범용성 검증 | IN_PROGRESS | | |
-| FINAL-17 | 기능 매트릭스·지원 범위 재평가 | IN_PROGRESS | | |
+| FINAL-16 | 독립 범용성 검증 | IN_PROGRESS | 비공개 키트 `/Volumes/Backup/projects/aip/final16-hidden/`(저장소 밖): set1 FacilityOps 30+15 시험, set2 LabSample 36+10 시험, 참조 구현으로 자기모순 없음·변이 검출 확인. set1 독립 구현자 착수 2026-12-27T06:22:40Z(공개 문서만 허용, 바이너리 main 6c2cb8af 무렵) | 구현 후 수용 시험·CR-1·채점, 개선 후 set2 재검증 |
+| FINAL-17 | 기능 매트릭스·지원 범위 재평가 | IN_PROGRESS | `matrix/feature-matrix.md`, `matrix/support-proposal.md`, 방법 `evidence/FINAL-17-matrix-method.md` 62657579 (평가 SHA 8eef020f). 126개: 분류1 42·2 41·3 7·4 6·5 6·6 18·7 6·8 0, 체크리스트 DONE 중 37개 범위 과장 | 남음: SUPPORT.md 반영(FINAL-05 결과 후), 체크리스트 재분류 표기, 현재 SHA 전체 Verify 근거 |
 | FINAL-18 | 1.0 RC 검증 | TODO | | RELEASE_BLOCKED 유지 |
 
 ## 실행 환경 규칙
@@ -71,3 +80,4 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 - 2026-12-27: 트랙 A 완료(메인 재검증), E·G 1차 보고 반영. 결정 기록: 지문 1.x 유지, MySQL 지문 결함 수정 승인, ABI 등급 추천안 채택.
 - 2026-12-27: 트랙 D·G 완료 반영(메인 재검증). 주의: 로컬 검증은 최신 바이너리를 `AIP_BIN`/`CARGO_TARGET_DIR`로 지정해야 한다. 오래된 `target/debug/aip`는 거짓 실패를 낸다.
 - 2026-12-27: 트랙 E 완료(메인 재검증, 기동 경고 경합 수정 6109589f), D 후속(e88c146a, 6979541a) 반영.
+- 2026-12-27: 트랙 F 완료 반영, FINAL-16 독립 구현자 착수, 통합 문제 M1..M4 기록.
