@@ -132,7 +132,8 @@ impl ConnectionPool {
     }
 
     pub async fn acquire(&self) -> Result<PooledConnection, PoolError> {
-        self.acquire_until(Instant::now() + self.0.options.acquire_timeout).await
+        // Within what is left of a bounded request, not a fresh `acquire_timeout` after the earlier steps used the time.
+        self.acquire_until(crate::budget::cap(self.0.options.acquire_timeout)).await
     }
 
     pub async fn acquire_until(&self, deadline: Instant) -> Result<PooledConnection, PoolError> {

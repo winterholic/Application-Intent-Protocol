@@ -22,6 +22,11 @@ pub(crate) fn set(deadline: Instant) {
     let _ = BUDGET.try_with(|cell| cell.set(Some(cell.get().map_or(deadline, |current| current.min(deadline)))));
 }
 
+/// Object routes answer only inside the ingress deadline (private data is never written to a connection past it), so a step that runs
+/// to the deadline leaves no time for the typed error and the client sees a bare closed connection. These routes set their budget this
+/// much earlier, so a slow database ends in `WIRE.DB_UNAVAILABLE` that can still be written.
+pub(crate) const REPLY_MARGIN: Duration = Duration::from_millis(400);
+
 /// The streaming route is not bounded by the request budget: forget it.
 pub(crate) fn clear() {
     let _ = BUDGET.try_with(|cell| cell.set(None));

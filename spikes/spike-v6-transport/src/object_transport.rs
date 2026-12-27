@@ -831,7 +831,7 @@ async fn validate_owner(rt: &Runtime, facts: &Value, wire: IdWire, session: &Ses
     if session.remaining_ms() == 0 {
         return Err("WIRE.TOKEN_EXPIRED");
     }
-    let result = tokio::time::timeout(crate::server::DB_PREFLIGHT_TIMEOUT, durable::validate_principal(rt, facts, wire, session))
+    let result = crate::budget::timeout(crate::server::DB_PREFLIGHT_TIMEOUT, durable::validate_principal(rt, facts, wire, session))
         .await
         .map_err(|_| "WIRE.DB_UNAVAILABLE")?;
     if session.remaining_ms() == 0 {

@@ -2447,6 +2447,7 @@ async fn serve_request(
         if expected_contract.as_deref() != contract_fingerprint.as_deref() || expected_contract.is_none() {
             return reply_object(&mut w, &err("WIRE.CONTRACT_MISMATCH", "object API 계약 지문 필요")).await;
         }
+        budget::set(deadline.checked_sub(budget::REPLY_MARGIN).unwrap_or(deadline));
         let result = object_transport::control(&runtime, &facts, wire, session.as_ref(), &body, &path).await;
         return reply_object(&mut w, &result.to_string()).await;
     }

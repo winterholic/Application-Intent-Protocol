@@ -71,3 +71,17 @@ test result: ok. 16 passed
 CI: ops-gaps.yml run 52069125883 (e3bf1a35, workflow_dispatch on main), 전 job success. `service-postgres-17`의 `db_budget` 단계 success.
 
 커밋: e3bf1a35 (main).
+
+## 후속 감사: 남은 독립 timeout 경로 (기계 정지 뒤 재개)
+
+`db_budget`이 다룬 직접 route 밖에서 요청마다 자기 timeout을 따로 쓰던 경로를 감사했다. 지연 proxy(모든 DB 응답 700 ms, 1200 ms)로 각 route를 접속부터 마지막 바이트까지 쟀다.
+
+| 경로 | 결과 | 조치 |
+|---|---|---|
+| durable job (`/jobs/enqueue`, `status`, `result`, `cancel`) | 5.00 s에 typed `WIRE.DB_UNAVAILABLE`, 예산 안 (바깥 5 s 한도가 이미 있음) | 회귀 `db_budget_jobs`만 추가 |
+| object control (`/objects/sign` 등) | 재현: 5.0 s에 **빈 응답으로 연결이 닫힘**. 이 route는 `budget::set` 이전에 분기하고, 단계마다(validate, register, ledger, validate) 자기 한도를 가진다. private object 응답은 ingress deadline 이후에는 쓰지 않으므로, deadline까지 간 요청은 typed 코드를 못 쓴다 | `budget::set(deadline - 400 ms)`로 예산을 응답 쓰기 여유만큼 앞당기고, `validate_owner`를 `budget::timeout`으로, `Pool::acquire()`를 남은 예산으로 제한. 수정 뒤 4.60 s에 typed `WIRE.DB_UNAVAILABLE` |
+| operation stream setup (`stream_transport.rs`) | 코드 검토: setup의 pool 획득, fence, 시계 조회가 하나의 `setup_deadline`(5 s)을 공유하므로 합쳐서 5 s. 스트림 본문은 선언된 deadline을 따르는 계약이므로 예산을 `clear()`한 현재 설계 유지. 재현 실패 | 변경 없음 |
+| object transfer (`/objects/put`, GET) | 전송은 `transfer_budget`(세션 잔여 시간)이 한도인 설계. DB 단계는 `validate_owner` 하나이고 위 수정에 포함 | 변경 없음 |
+| MySQL relational/job adapter | 요청마다 `begin()`에서 `innodb_lock_wait_timeout=2`, `max_execution_time=5000`을 건다. 예산 합산 수정은 PostgreSQL 경로만 있고 MySQL 경로의 단계별 합산은 측정하지 못했다 | 확인 필요: MySQL 지연 proxy 시험은 이번에 만들지 않았다 |
+
+회귀: `spikes/spike-v6-transport/tests/db_budget_jobs.rs`, `db_budget_objects.rs`. 둘 다 typed 코드가 없는 닫힘(`TEST.NO_BODY`)과 예산 초과를 실패로 본다. object 시험은 수정 전 코드에서 `TEST.NO_BODY`(빈 응답)를 관측했고, 수정 뒤에는 typed 코드를 받는다.

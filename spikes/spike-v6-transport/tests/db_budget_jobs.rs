@@ -220,6 +220,10 @@ operation job count {
                 "DB_BUDGET_JOBS {}",
                 json!({"delay_ms":delay_ms,"route":name,"elapsed_ms":elapsed.as_millis() as u64,"ok":reply["ok"],"code":reply["code"]})
             );
+            // A bare closed connection is not an answer: the client must get a typed code it can act on.
+            if reply["code"].as_str().is_some_and(|code| code.starts_with("TEST.")) {
+                over.push(format!("delay {delay_ms} ms {name}: no typed answer ({})", reply["code"]));
+            }
             if elapsed > budget + slack {
                 over.push(format!("delay {delay_ms} ms {name}: {} ms (code {})", elapsed.as_millis(), reply["code"]));
             }
