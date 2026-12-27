@@ -28,10 +28,10 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | A 계약 | FINAL-01, FINAL-02 | 서브에이전트 A(완료) | `spikes/spike-v5-sdk/src/{lib,public_catalog,compatibility*}.rs` 신규 canonical 모듈, 계약 golden | IN_PROGRESS |
 | B 운영 수명 | FINAL-06, FINAL-07, FINAL-15(toxiproxy) | 서브에이전트 B | `spikes/spike-v6-transport/src/{server,pool,tenancy}.rs`, `product/tests/ops09-*`, `ops-gaps.yml` | IN_PROGRESS |
 | C 권한·조합 | FINAL-05, FINAL-09 | 서브에이전트 C | `product/tests/final-*`, 권한 결함 수정 시 해당 모듈(B 소유 파일 제외) | IN_PROGRESS |
-| D SDK·DX | FINAL-10, FINAL-12, FINAL-14 | 서브에이전트 D | `spikes/spike-v5-sdk/src/python.rs`, `product/python/`, TS 런타임, 템플릿·예제 | IN_PROGRESS |
+| D SDK·DX | FINAL-10, FINAL-12, FINAL-14 | 서브에이전트 D(완료) | `spikes/spike-v5-sdk/src/python.rs`, `product/python/`, TS 런타임, 템플릿·예제 | IN_PROGRESS |
 | E 배포·마이그레이션 | FINAL-04, FINAL-08, FINAL-11 | 서브에이전트 E | `crates/aip-cli/src/main.rs`, `crates/aip-migrate/`, preflight 모듈 | IN_PROGRESS |
 | F 매트릭스·독립 검증 | FINAL-16, FINAL-17 | 서브에이전트 F(+독립 구현자) | `plan-docs/final-1.0/matrix/`, `verification/final-1.0/` | IN_PROGRESS |
-| G 확장 ABI | FINAL-13 | 서브에이전트 G | `spikes/spike-v4-worker/`, worker 런타임, `product/{EXECUTION,MANAGED-EXECUTION}.md`, ABI 문서 | IN_PROGRESS |
+| G 확장 ABI | FINAL-13 | 서브에이전트 G(완료) | `spikes/spike-v4-worker/`, worker 런타임, `product/{EXECUTION,MANAGED-EXECUTION}.md`, ABI 문서 | IN_PROGRESS |
 | 후속 | FINAL-03 | 메인 배정 예정(트랙 A..E 통합 후) | 대형 모듈 분리, 중복 판단 제거 | TODO |
 | 통합 | FINAL-18 | 메인 | 고정 SHA RC 검증 | TODO |
 
@@ -48,11 +48,11 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | FINAL-07 | Pool·Deadline·Backpressure | IN_PROGRESS | A2 | |
 | FINAL-08 | Migration·버전 공존 | IN_PROGRESS | CLI+PG17 이행 시나리오 5개 51819281, OPERATIONS.md 지원/거부 범위 | 메인 재실행 전. 한계: Int·Decimal 범위 추가는 기존 행 소급 검사 안 함 |
 | FINAL-09 | 기능 조합·업무 실행 | IN_PROGRESS | | |
-| FINAL-10 | TS/Python SDK | IN_PROGRESS | | |
+| FINAL-10 | TS/Python SDK | DONE(1.0 범위) | 생성 Python 타입(읽기 질의·결과·관계·쓰기·upsert·job) 6445fe92, 행 검사 04e24840, wheel+mypy strict 시험 ca8bc487. TS 출력·지문 불변. 메인 재실행 ddf8cf9b: `python_sdk_test`+`read_rows` `Ran 159 OK`, `python-type-rejection` pass 2 skip 2(pyright 없음), mypy 2.4.0 | 결정 채택: 생성 Python 공개 표면 변경 승인. 남음: `aip_sdk` 내부 mypy strict 오류 20개, Linux는 verify.yml에서 |
 | FINAL-11 | DB 어댑터 공통 의미 | IN_PROGRESS | PG/MySQL differential `141a9e99`, LIMITS.md E12. 결함: MySQL 서버가 workers 없을 때 gen 지문과 다른 지문 광고 | 결함 수정 승인(지문 정의 불변, PG와 같은 선택), 진행 중 |
-| FINAL-12 | DX·AI-native | IN_PROGRESS | | |
-| FINAL-13 | 확장 ABI·관리형 실행 수명 | IN_PROGRESS | 결함: 모르는 worker frame을 조용히 건너뜀 → fail closed 976b6c03. `product/EXTENSION-ABI.md`, `spec/extension-abi.frames.json` 1f6af235. Linux run 52064703001 FINAL-13 단계 success | 결정 채택: 안정 14개 표면, ABI 1 지원은 두 minor와 6개월 중 긴 쪽, Node/Python 철자 통일은 ABI 2, mongo/redis/stream/model/webhooks 실험적. 남음: run 전체 결론, SUPPORT.md 16 갱신 |
-| FINAL-14 | 패키징·설치·템플릿 | IN_PROGRESS | | |
+| FINAL-12 | DX·AI-native | IN_PROGRESS | `explain-code` 정의 밖 실패 코드 12개 fd59e043, GETTING-STARTED 기존 DB 채택·workers 안내 d08291dd | 미측정: 실제 모델로 공식 문서만 써서 개발 가능한지(FINAL-16 독립 구현자 시험으로 측정 예정). 결정: 코드 영역 재등록(D-E5)은 1.0 이후 |
+| FINAL-13 | 확장 ABI·관리형 실행 수명 | DONE(1.0 범위) | 결함: 모르는 worker frame을 조용히 건너뜀 → fail closed 976b6c03. `product/EXTENSION-ABI.md`, `spec/extension-abi.frames.json` 1f6af235. Linux run 52064703001(1f6af235) 전체 success, Bubblewrap 안 `abi_contract` 4·`abi_protocol` 1·Python 6 OK | 결정 채택: 안정 14개 표면, ABI 1 지원은 두 minor와 6개월 중 긴 쪽, 철자 통일은 ABI 2, mongo/redis/stream/model/webhooks 실험적. SUPPORT.md 16은 메인이 반영 |
+| FINAL-14 | 패키징·설치·템플릿 | IN_PROGRESS | `doc-drift`(명령·flag·링크·경로·코드) d08291dd·bd421878, `adopt-existing-db`, 템플릿 6개·버전 일치(에이전트 실행). 메인 재실행: 최신 바이너리로 `doc-drift` pass 7 fail 0 (stale `target/debug/aip`로는 거짓 실패) | 남음: 아카이브 다운로드 절차(첫 Release 후), Docker·Intel macOS·aarch64 Linux, Linux는 verify.yml에서 |
 | FINAL-15 | 장시간 혼합 부하·장애 복구 | IN_PROGRESS | A4 | |
 | FINAL-16 | 독립 범용성 검증 | IN_PROGRESS | | |
 | FINAL-17 | 기능 매트릭스·지원 범위 재평가 | IN_PROGRESS | | |
@@ -69,3 +69,4 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 
 - 2026-12-27: 장부 생성, 사전 감사 A1..A5 기록, 트랙 A..F 배정.
 - 2026-12-27: 트랙 A 완료(메인 재검증), E·G 1차 보고 반영. 결정 기록: 지문 1.x 유지, MySQL 지문 결함 수정 승인, ABI 등급 추천안 채택.
+- 2026-12-27: 트랙 D·G 완료 반영(메인 재검증). 주의: 로컬 검증은 최신 바이너리를 `AIP_BIN`/`CARGO_TARGET_DIR`로 지정해야 한다. 오래된 `target/debug/aip`는 거짓 실패를 낸다.
