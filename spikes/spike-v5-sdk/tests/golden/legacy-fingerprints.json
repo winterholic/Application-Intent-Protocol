@@ -2046,6 +2046,52 @@
       "tsModule": "711b3db5fa7aa5eadae1ec63cd268701b9096f280400e15362d40ed03fb56bd6"
     }
   },
+  "spikes/spike-v5-sdk/tests/fixtures/contract/wire-types.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "c27027b9c7817b5b697b888a8a9fc9c0c7303d9eb6e951fc6fc8d2b22b4e9acc",
+      "apply": "05e8db83dc7b64f783a9dfe6756fae04a912ee2e34bac8591c08d31b4dde479a",
+      "extensions": "c27027b9c7817b5b697b888a8a9fc9c0c7303d9eb6e951fc6fc8d2b22b4e9acc",
+      "pyModule": "a548fba0ad9b83ead49b6e4a7f44fcff7545b8efa12e194c9a4d2f3819185167",
+      "tsModule": "aeb30d91d3ab0cc721f4c4b202217ae2c6d134a6e93a69b90df8831b7d43c213"
+    },
+    "legacy": {
+      "all-extensions": "30dec1c4c4828d9f9bc49ca2c41f2e2742fa96b1a1d7b0cf77dcc7cf94f0c35a",
+      "apply": "814f91f64a1bbceb275223cb705a3f0c7427dbf332109290b0a93bb924a7b91b",
+      "extensions": "30dec1c4c4828d9f9bc49ca2c41f2e2742fa96b1a1d7b0cf77dcc7cf94f0c35a",
+      "pyModule": "80600e1802280e3dbda53603342e5113f38f06c214126f0e6d59a72b89998c10",
+      "tsModule": "cea21e8121230b3f73db9234fb9d56cdfb30cbdca7e16e9a8dbf0c05e7edae83"
+    },
+    "safe-number-v13": {
+      "all-extensions": "a08906a5d5d6211e35dc7a82a51eb63549a00adbed01729b20afbd8126a36afa",
+      "apply": "49ed5a58a109f2661d7c4ad2b2b1ae01834cc954c78f4dd3e83093a3aee9c290",
+      "extensions": "a08906a5d5d6211e35dc7a82a51eb63549a00adbed01729b20afbd8126a36afa",
+      "pyModule": "3eba759a524f75aac35ffa9a8019ead7d29905353586b5bab3098664e5442170",
+      "tsModule": "d62490d675a1ada2777364184d96686bbea3a86f5b983e30eafb5784afd20ca3"
+    }
+  },
+  "spikes/spike-v5-sdk/tests/fixtures/contract/wire-types.reordered.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "fcc142223bfaf68bd3eee9d6ce2bf2db79e5c770d77939798d87d5ffd2d46ff8",
+      "apply": "05e8db83dc7b64f783a9dfe6756fae04a912ee2e34bac8591c08d31b4dde479a",
+      "extensions": "fcc142223bfaf68bd3eee9d6ce2bf2db79e5c770d77939798d87d5ffd2d46ff8",
+      "pyModule": "edf13025643cf4ded0bd12fb657fd410bad729d985713ee056bbba0abbd1b6af",
+      "tsModule": "648cf6cbdfaab3feaadb12c72d01e92b3456dcb011a8e34aac81b785570a3eb7"
+    },
+    "legacy": {
+      "all-extensions": "b9bb769715e31bc0f4783a39cf101ee1df1a5723feeab21d1389f947bfadad11",
+      "apply": "814f91f64a1bbceb275223cb705a3f0c7427dbf332109290b0a93bb924a7b91b",
+      "extensions": "b9bb769715e31bc0f4783a39cf101ee1df1a5723feeab21d1389f947bfadad11",
+      "pyModule": "c4b0bc3a01bdb348f0b81b36b349bc017d7ec639ba91b541031138a631e2bf17",
+      "tsModule": "f55041818392553ef9ad078976a082e57dd8ff65ed1a43214699de381d2cccac"
+    },
+    "safe-number-v13": {
+      "all-extensions": "4bdef4bf8340f819e7bb0a518565465d3d75992dcd554655bb422540aea0f9ea",
+      "apply": "49ed5a58a109f2661d7c4ad2b2b1ae01834cc954c78f4dd3e83093a3aee9c290",
+      "extensions": "4bdef4bf8340f819e7bb0a518565465d3d75992dcd554655bb422540aea0f9ea",
+      "pyModule": "286b74751d08e5f5a5166bab7f3e9c6e57163dca092ef4659f6cb73fd9dcc692",
+      "tsModule": "40cbbe8d5a3ff8e0f867f6f97ab2b66a40aadf36d415bed130d049d2b408fd56"
+    }
+  },
   "spikes/spike-v6-transport/fixture/v14.aip": {
     "decimal-string-v13": {
       "all-extensions": "738da32f065a272d4350cc1339973197d52fed7cf77dce087296cb11df578c0c",

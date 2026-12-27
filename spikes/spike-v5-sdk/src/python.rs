@@ -68,41 +68,8 @@ fn value_type(facts: &Value, ty: &str) -> String {
 fn try_value_type(facts: &Value, ty: &str) -> Option<String> {
     let base = ty.trim_end_matches('?');
     let clean = if let Some((name, _)) = base.split_once('(') { name } else { base };
-    let t = if spike_v1_fixture::sema::record_type(clean).is_some() {
-        record_alias(clean)
-    } else if let Some((element, _)) = spike_v1_fixture::sema::list_type(clean) {
-        format!("list[{}]", try_value_type(facts, element)?)
-    } else if let Some(resource) = clean.strip_prefix("Ref<").or_else(|| clean.strip_prefix("Id<")).and_then(|s| s.strip_suffix('>')) {
-        if resource == "principal" {
-            if facts.get("actorMode").and_then(Value::as_str) == Some("principal") || facts.get("actor").and_then(Value::as_str) == Some("principal")
-            {
-                "principalId".to_string()
-            } else {
-                return None;
-            }
-        } else if facts.get("resources").and_then(Value::as_object).is_some_and(|r| r.contains_key(resource)) {
-            format!("{resource}Id")
-        } else {
-            return None;
-        }
-    } else if let Some(en) = clean.strip_prefix("Enum<").and_then(|s| s.strip_suffix('>')) {
-        let variants = facts.get("enums").and_then(|e| e.get(en)).and_then(Value::as_array)?;
-        format!("Literal[{}]", variants.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", "))
-    } else {
-        match clean {
-            "Text" | "Email" | "Url" | "Time" | "Date" => "str".to_string(),
-            "Int" => "int".to_string(),
-            "Int64" => "str".to_string(),
-            "Float" => "float".to_string(),
-            "Bool" => "bool".to_string(),
-            // Json is an arbitrary JSON wire value, not necessarily a mapping.
-            // Match the existing TypeScript unknown projection without changing the fingerprint.
-            "Json" => "object".to_string(),
-            d if d.starts_with("Decimal<") && d.ends_with('>') => "str".to_string(),
-            _ => return None,
-        }
-    };
-    Some(if ty.ends_with('?') { format!("Optional[{t}]") } else { t })
+    // The scalar mapping is shared with the TypeScript generator through the canonical wire type.
+    super::canonical::parse(facts, &format!("{clean}{}", if ty.ends_with('?') { "?" } else { "" })).python(facts)
 }
 
 fn record_alias(ty: &str) -> String {

@@ -3,6 +3,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use spike_v2_read::id_wire::IdWire;
 use std::fmt::Write;
+pub mod canonical;
 pub mod compatibility;
 pub mod compatibility_manifest;
 pub mod public_catalog;
@@ -389,39 +390,10 @@ pub fn contract_module_with_wire(facts: &Value, binding_import: &str, wire: IdWi
     binding_module(facts, contract_ts_with_wire(facts, wire), binding_import)
 }
 
+/// TypeScript projection of a facts type. The scalar mapping lives in [`canonical::WireType`] so the TypeScript and Python generators
+/// derive from one description of the wire meaning; the text is unchanged because the legacy fingerprint hashes it.
 fn ts_type(facts: &Value, ty: &str) -> String {
-    let nullable = ty.ends_with('?');
-    let base = ty.trim_end_matches('?');
-    let t = if let Some(fields) = spike_v1_fixture::sema::record_type(base) {
-        let fields = fields
-            .iter()
-            .map(|(name, optional, ty)| format!("readonly {name}{}: {}", if *optional { "?" } else { "" }, ts_type(facts, ty)))
-            .collect::<Vec<_>>()
-            .join("; ");
-        format!("{{ {fields} }}")
-    } else if let Some((element, _)) = spike_v1_fixture::sema::list_type(base) {
-        format!("readonly ({})[]", ts_type(facts, element))
-    } else if let Some(r) = base.strip_prefix("Id<").and_then(|x| x.strip_suffix('>')) {
-        format!("Id<\"{r}\">")
-    } else if let Some(r) = base.strip_prefix("Ref<").and_then(|x| x.strip_suffix('>')) {
-        format!("Id<\"{r}\">")
-    } else if let Some(e) = base.strip_prefix("Enum<").and_then(|x| x.strip_suffix('>')) {
-        facts["enums"][e].as_array().unwrap().iter().map(|v| format!("\"{}\"", v.as_str().unwrap())).collect::<Vec<_>>().join(" | ")
-    } else {
-        match base {
-            "Text" | "Email" | "Url" | "Time" | "Date" => "string".into(),
-            "Int" | "Float" => "number".into(),
-            "Int64" => "string".into(),
-            "Bool" => "boolean".into(),
-            decimal if decimal.starts_with("Decimal<") && decimal.ends_with('>') => "string".into(),
-            other => format!("unknown /* {other} */"),
-        }
-    };
-    if nullable {
-        format!("{t} | null")
-    } else {
-        t
-    }
+    canonical::parse(facts, ty).ts()
 }
 
 /// select 종류가 null이 될 수 있는 출력인지. 필드 읽기 정책이 있거나, 대상 행 정책으로 가려질 수 있는 참조(`refVisible*`)다.

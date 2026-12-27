@@ -4,47 +4,17 @@
 //! decision, not a refactor. Re-bless only with an approved change: `AIP_BLESS=1 cargo test --test legacy_fingerprint_golden`.
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use spike_v1_fixture::{load_str, Form};
 use spike_v2_read::id_wire::IdWire;
 use spike_v5_sdk::compatibility::Scope;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+mod common;
+use common::corpus;
 
 const GOLDEN: &str = include_str!("golden/legacy-fingerprints.json");
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let mut entries: Vec<_> = entries.flatten().collect();
-    entries.sort_by_key(|e| e.file_name());
-    for entry in entries {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if path.is_dir() {
-            if !matches!(name.as_str(), ".git" | "node_modules" | "target" | "dist" | ".venv") {
-                walk(&path, out);
-            }
-        } else if name.ends_with(".aip") {
-            out.push(path);
-        }
-    }
-}
-
 fn sha(text: &str) -> String {
     Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
-}
-
-pub fn corpus() -> Vec<(String, Value)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut files = Vec::new();
-    walk(&root, &mut files);
-    files
-        .into_iter()
-        .filter_map(|path| {
-            let source = std::fs::read_to_string(&path).ok()?;
-            let facts = load_str(&source, Form::A).ok()?.execution;
-            let relative = path.strip_prefix(&root).ok()?.to_string_lossy().replace('\\', "/");
-            Some((relative.trim_start_matches("../").to_owned(), facts))
-        })
-        .collect()
 }
 
 fn snapshot() -> Value {
@@ -77,7 +47,11 @@ fn public_fingerprints_and_generated_modules_are_unchanged() {
     }
     let expected: Value = serde_json::from_str(GOLDEN).unwrap();
     assert!(expected.as_object().unwrap().len() >= 50, "golden corpus unexpectedly small");
-    assert_eq!(actual.as_object().unwrap().len(), expected.as_object().unwrap().len(), "the set of loadable definitions changed; re-bless deliberately");
+    assert_eq!(
+        actual.as_object().unwrap().len(),
+        expected.as_object().unwrap().len(),
+        "the set of loadable definitions changed; re-bless deliberately"
+    );
     for (name, entry) in expected.as_object().unwrap() {
         assert_eq!(&actual[name.as_str()], entry, "public fingerprint or generated module of {name} changed");
     }
