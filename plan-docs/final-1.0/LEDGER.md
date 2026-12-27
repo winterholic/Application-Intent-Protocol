@@ -43,7 +43,7 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | J 패키징·플랫폼 | FINAL-14 2차 | 서브에이전트 J(완료) | Docker, 플랫폼 workflow, 오프라인 wheel, 설치 절차 | IN_PROGRESS |
 | K 부하 중 간헐 실패 | FINAL-15 | 서브에이전트 K | `mysql_managed_jobs` 등 부하 중 실패 원인 | IN_PROGRESS |
 | L RC 준비 | FINAL-18 | 서브에이전트 L | 필수 job 표, 로컬 release-gate, 새 시험 CI 편입, RELEASE 문서 대조 | IN_PROGRESS |
-| M 세트 2 후속 결함 | FINAL-16 후속 | 서브에이전트 M | set2 evidence 1~7, 게이트웨이 조합 문서 | IN_PROGRESS |
+| M 세트 2 후속 결함 | FINAL-16 후속 | 서브에이전트 M(완료) | set2 evidence 1~7, 게이트웨이 조합 문서 | IN_PROGRESS |
 | I 독립 시험 결함 | FINAL-16 후속 | 서브에이전트 I(완료) | 구현자 보고 결함 11건 검증·수정(`FINAL-16-gap-fixes.md`) | IN_PROGRESS |
 | G 확장 ABI | FINAL-13 | 서브에이전트 G(완료) | `spikes/spike-v4-worker/`, worker 런타임, `product/{EXECUTION,MANAGED-EXECUTION}.md`, ABI 문서 | IN_PROGRESS |
 | H 아키텍처 | FINAL-03 | 서브에이전트 H(완료) | `crates/aip-service/` 조립·설정·facts 경계 (B·C 소유 spike-v6 파일 제외) | IN_PROGRESS |
@@ -93,3 +93,4 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 - 2026-12-27: 컴퓨터 정지로 트랙 B·I 중단, 미커밋 작업 보존 상태로 재개. 트랙 J·K·L 추가.
 - 2026-12-27: 트랙 I 완료(메인 재검증 78145819: extension_actor·write_call_limit·read_extension_diagnostics 각 1, preflight 11, abi 4+1, doc-drift 7 통과), 트랙 J 완료. FINAL-16 set2 재검증 착수(바이너리 78145819).
 - 2026-12-27: FINAL-16 세트 2 완료(08c3252f): 1단계 34/36, 2단계 42/46(1 skip). 실패 3건은 구현자 오류 1·키트 모호성 2. HTTP 계약 표면 우회가 두 세트에 공통. 트랙 M 투입.
+- 2026-12-27: 트랙 M 완료(c851e00d 인증 실패 원인을 로그 cause에, bad_value 필드 이름; 05665b0a refIds 공개 참조만 window partition, 게이트웨이 조합 절; 8840302e 증거). 메인 재검증 8840302e: final16-set2-gaps+doc-drift 14, 지문 golden 14+1, MySQL 8.4 live mysql_read_http 1·mysql_window_read 1·mysql_write_http 21 통과. 결정: `expose create internal`은 1.0 밖(접점 15곳 안팎, 누락 시 공개 create 노출 위험). refIds window partition은 기존 지문 불변·받아들이는 정의만 늘어 유지.
