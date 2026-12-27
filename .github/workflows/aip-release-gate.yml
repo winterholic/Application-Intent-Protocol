@@ -67,7 +67,7 @@ jobs:
           rustup default stable
           rustup component add rustfmt clippy
           python3 -m venv "$RUNNER_TEMP/aip-python-checks"
-          "$RUNNER_TEMP/aip-python-checks/bin/pip" install --no-cache-dir mypy==2.4.0 setuptools wheel
+          "$RUNNER_TEMP/aip-python-checks/bin/pip" install --no-cache-dir mypy==2.4.0 jsonschema==4.26.0 setuptools wheel
           echo "$RUNNER_TEMP/aip-python-checks/bin" >> "$GITHUB_PATH"
       - name: Check release PostgreSQL toolchain guard
         shell: bash
