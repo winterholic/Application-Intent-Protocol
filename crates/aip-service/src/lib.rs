@@ -3947,6 +3947,9 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     )
     .await
     .map_err(|e| server_start_error(&e))?;
+    // The server is bound, so a warning can no longer turn into a refusal; it is written before the listening line so a reader that
+    // stops at that line has already received it.
+    preflight::emit_startup_warnings(&warnings);
     let event = json!({"ok":true,"event":"listening","address":server.address.to_string(),"fingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts,config.wire.id_wire()),"idWire":config.wire.id_wire().label(),"authentication":"jwt-access-token"});
     if report(&event).is_err() {
         server.shutdown().await.map_err(|_| error("SERVER_STOP", "출력 실패 후 종료 실패"))?;
@@ -3956,7 +3959,6 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         }
         return Err(error("OUTPUT_IO", "기동 결과 출력 실패"));
     }
-    preflight::emit_startup_warnings(&warnings);
     #[cfg(unix)]
     tokio::select! {result=tokio::signal::ctrl_c()=>{result.map_err(|_|error("SIGNAL_FAILED","종료 signal 실패"))?;server.shutdown().await.map_err(|_|error("SERVER_STOP","서버 종료 실패"))?;},_=termination.recv()=>{server.shutdown().await.map_err(|_|error("SERVER_STOP","서버 종료 실패"))?;},result=server.wait()=>{result.map_err(|_|error("SERVER_FAILED","서버 실행 실패"))?;},result=async { match broker_worker.as_mut() { Some(worker)=>worker.wait().await, None=>std::future::pending().await } }=>{server.shutdown().await.map_err(|_|error("SERVER_STOP","broker 종료 후 서버 종료 실패"))?;result.map_err(|_|error("BROKER_FAILED","broker worker 실패"))?;return Err(error("BROKER_FAILED","broker worker가 예기치 않게 종료됨"));}}
     #[cfg(not(unix))]
