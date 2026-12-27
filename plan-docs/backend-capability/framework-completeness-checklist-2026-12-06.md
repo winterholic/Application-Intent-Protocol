@@ -97,10 +97,10 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **SEC-08 [P1] 외부 IdP 호환 [DONE]** — 실계정 OIDC/JWT·issuer/JWKS rotation·audience 및 세션 복구. **수용:** 실 provider 또는 명시 fixture 증거, 실패 닫힘; 자체 로그인 서버는 목표 아님.
 - [x] **SEC-09 [P1] 저장 암호화 [DONE]** — 기존 aip-crypto/encryption 구현 재사용, 활성화 게이트와 key rotation 검증. **수용:** 암호화 필드 CRUD/검색/백업/재키/권한 및 실제 DB; 미지원 조합 명시.
 - [x] **SEC-10 [P2] 비밀 관리 [DONE]** — env 외 secret provider/Vault/KMS 어댑터 검토. **수용:** worker 및 로그 비밀 노출 차단, rotation·provider 장애.
-- [ ] **SEC-11 [P1] 감사 범위 [IN_PROGRESS]** — 전이·확장·job·보상·관리자·외부 효과의 audit 연결. **수용:** 민감 값 redaction, actor/trace/key, rollback 후 허위 기록 방지.
+- [x] **SEC-11 [P1] 감사 범위 [DONE]** — 전이·확장·job·보상·관리자·외부 효과의 audit 연결. **수용:** 민감 값 redaction, actor/trace/key, rollback 후 허위 기록 방지.
 - [x] **SEC-12 [P2] Rate limit·quota 확장 [DONE]** — 기존 fixed window 기준, tenant/route/action·분산 정책. **수용:** 다중 instance·race·revoke, 비용 상한; DDoS는 proxy 책임.
 
-- [ ] **SEC-13 [P1] 본인 확인 및 계정 수명 (K01) [IN_PROGRESS]** — 기존 JWT/IdP, ariari PoC와 제품 경로를 대조하고 일회용 확인 코드·초대/계정 연결의 반복 구현을 검토한다. **수용:** 목적/주체/대상 바인딩, 만료·단일 소진·재전송·실패 시도 보존·계정 열거 방지 및 외부 발송의 효과 경계 검증; 자체 IdP 구현을 전제하지 않음.
+- [x] **SEC-13 [P1] 본인 확인 및 계정 수명 (K01) [DONE]** — 기존 JWT/IdP, ariari PoC와 제품 경로를 대조하고 일회용 확인 코드·초대/계정 연결의 반복 구현을 검토한다. **수용:** 목적/주체/대상 바인딩, 만료·단일 소진·재전송·실패 시도 보존·계정 열거 방지 및 외부 발송의 효과 경계 검증; 자체 IdP 구현을 전제하지 않음.
 - [x] **SEC-14 [P1] 동의 및 개인 데이터 수명 (K02) [DONE]** — 기존 CMS/ariari PoC와 제품 권한·Job·파일 경계를 대조해 동의 버전/철회, 본인 export/erase 및 retention을 검토한다. **수용:** 대리·tenant 접근 차단, export 파일 만료·erase 참조/감사 충돌·외부 저장소 부분 실패와 복구 검증; 법률 적합성 보장 주장 금지.
 
 ### EXEC. 관리형 확장·업무 표현력 (12개)
@@ -131,7 +131,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **JOB-09 [P2] 스케줄 고도화 [DONE]** — cron/timezone/DST/misfire/긴 지연·중복 방지 정책. **수용:** 다중 instance 및 재시작·시계 변화.
 - [x] **JOB-10 [P1] 이벤트 전달 계약 [DONE]** — outbox/event/message handler의 순서·at-least-once·consumer dedupe·retention. **수용:** 중복/순서 역전/poison/재연결 시험; exactly-once 과장 금지.
 - [x] **JOB-11 [P2] Kafka/RabbitMQ 정식 경로 [DONE]** — 기존 external-brokers feature 재사용·패키징·인증·운영 검증. **수용:** 실 broker 및 restart/redelivery/DLQ, 지원 범위 승인 전 표기 구분.
-- [ ] **JOB-12 [P2] 분산 Job 운영 [IN_PROGRESS]** — priority/queue routing/worker pool/tenant fairness 및 수평 확장. **수용:** 다중 worker lease 경쟁/고장/자원 고갈 및 지표.
+- [x] **JOB-12 [P2] 분산 Job 운영 [DONE]** — priority/queue routing/worker pool/tenant fairness 및 수평 확장. **수용:** 다중 worker lease 경쟁/고장/자원 고갈 및 지표.
 
 ### HTTP. HTTP·외부 연동 (12개)
 
@@ -1786,3 +1786,17 @@ Original fixed business-unit denominator, same scenario conventional framework c
 Still IN_PROGRESS (single biggest blocker each, see the reconcile file): G-02 no green Verify at a fixed SHA; SEC-01 PostgreSQL hidden-row and caller-filter tests have no green Linux CI run (decision recorded); SEC-11 trace id is not an audit column; SEC-13 enumeration timing unmeasured, no real delivery; JOB-12 no queue-depth or lease-contention metric, queue routing and worker pools not built; RT-12 fault-injection suites ran only in red Verify; OPS-09 only 30 to 150 s soak; OPS-10 no release archive or container install, macOS arm64 absent from the newest run; OPS-12 needs a full green Verify and release-gate review; DX-08 independent human walkthrough; APP-10 same-SHA full matrix and independent review.
 
 **113/126 DONE (89.68%), 1 RESOLVED_BY_DESIGN, 11 IN_PROGRESS, 1 BLOCKED_ENV, RELEASE_BLOCKED**.
+
+### 2026-12-27 second reconciliation: SEC-11, SEC-13, JOB-12 close on res3 evidence (3 DONE)
+
+[Second reconcile](ledger-reconcile2-2026-12-27-claude.md) re-read the acceptance sentence of the three rows that had new evidence ([res3 evidence](res3-gaps-2026-12-27-claude.md), commits 5c25ce59, 828dc5f9, d64e794c) and checked the CI runs (`gh run view <id> --json conclusion,headSha`). The SEC-02 tenant surface work ([ten2](ten2-gaps-2026-12-27-claude.md)) changes no open row.
+
+| Row | New status | Decisive proof (CI run, short SHA) |
+|---|---|---|
+| SEC-11 | DONE | `audit_trace` (request/job/extension trace id, OTLP match, append-only column, in-place upgrade), `operator_audit_cli`, `mysql_audit_rows_carry_the_trace_of_the_request_that_wrote_them` in 52025037837 and 52025040428 (d64e794c, success) |
+| SEC-13 | DONE | `privacy_http` timing measurement with bootstrap interval and slowed control (largest pairwise median difference 0.15 ms against 81.42 ms flagged control), SMTP delivery into Mailpit with `UNKNOWN` on a refusing relay, in 52025037837 (d64e794c, success); no real provider |
+| JOB-12 | DONE | `job_queue` (five forms), `job_queues`, `job_fairness`, `mysql_managed_jobs` pools and lease metrics in 52025037837 and 52025074642 (d64e794c, success) |
+
+**116/126 DONE (92.06%), 1 RESOLVED_BY_DESIGN, 8 IN_PROGRESS, 1 BLOCKED_ENV, RELEASE_BLOCKED**.
+
+Still IN_PROGRESS: G-02, SEC-01, RT-12, OPS-09, OPS-10, OPS-12, DX-08, APP-10 (blockers unchanged, see the first reconcile file).

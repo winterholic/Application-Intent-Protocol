@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
-  "reviewedMain": "2f94bcb9a0cddc2c610dfc8f23c988a4cd6fffdd",
+  "reviewedMain": "d2ea5d530af49aee702d9e98891ce894d22cefd3",
   "canonicalWbsBlob": "1d12d4a24128f7132e6a535d653ec14bc1de5220",
   "canonicalWbsPath": "framework-completeness-checklist-2026-12-06.md",
   "counts": {
-    "done": 113,
+    "done": 116,
     "resolvedByDesign": 1,
-    "inProgress": 11,
+    "inProgress": 8,
     "blockedEnv": 1,
     "blockedDecision": 0,
     "total": 126,
     "release": "RELEASE_BLOCKED"
   },
   "dependencyCounts": {
-    "MANAGED_RUNTIME": 9,
-    "NATIVE_TEST": 5,
-    "IMPLEMENTATION": 2,
-    "REAL_ADAPTER": 4,
+    "MANAGED_RUNTIME": 7,
+    "NATIVE_TEST": 4,
+    "IMPLEMENTATION": 0,
+    "REAL_ADAPTER": 3,
     "HUMAN": 2,
     "DECISION": 0
   },
-  "notes": "Reconciled 2026-12-27 by ledger-reconcile-2026-12-27-claude.md. Closed rows (DONE or RESOLVED_BY_DESIGN) were removed from this map, as earlier scoped refreshes did; the exact checklist remains authoritative. Remaining rows keep their original scope and acceptance and carry the 2026-12-27 boundary and next proof. Dependencies overlap. This register is not completion, support or release approval.",
+  "notes": "Reconciled 2026-12-27 by ledger-reconcile-2026-12-27-claude.md and ledger-reconcile2-2026-12-27-claude.md (SEC-11, SEC-13 and JOB-12 closed). Closed rows (DONE or RESOLVED_BY_DESIGN) were removed from this map, as earlier scoped refreshes did; the exact checklist remains authoritative. Remaining rows keep their original scope and acceptance and carry the 2026-12-27 boundary and next proof. Dependencies overlap. This register is not completion, support or release approval.",
   "tasks": {
     "G-02": {
       "title": "오늘 안정화 10묶음 검증",
@@ -46,45 +46,6 @@
       ],
       "nextEvidence": "PostgreSQL `spike-v2-read aggregate_row_policy`, `aip-cli service_flow` public-count matrix and v1 advisory tests executed once in a green Linux run (hidden-row inference and caller-filter counterexamples).",
       "verifiedBoundary": "Decision recorded (fail-closed default, explicit `release count public`, [decision](../decisions/SEC-01-public-count-visibility-2026-12-26-claude.md)). MySQL `mysql_read_http` count assertion green in Database contracts 52014651136."
-    },
-    "SEC-11": {
-      "title": "감사 범위",
-      "priority": "P1",
-      "officialStatus": "IN_PROGRESS",
-      "originalScope": "전이·확장·job·보상·관리자·외부 효과의 audit 연결.",
-      "originalAcceptance": "민감 값 redaction, actor/trace/key, rollback 후 허위 기록 방지.",
-      "dependencies": [
-        "MANAGED_RUNTIME"
-      ],
-      "verifiedBoundary": "Direct mutations/compensation redaction and audit bounded. 2026-12-27: actor, request key, redaction, rollback-no-false-audit, administrator, extension, external-effect and MySQL create audit proven (`audit_scope`, `audit_create`, `mysql_write_http`; runs 52015454136, 52014651136).",
-      "nextEvidence": "Trace-id correlation: the audit tables have no trace column (migration), then a test tying an audit row to its trace."
-    },
-    "SEC-13": {
-      "title": "본인 확인 및 계정 수명 (K01)",
-      "priority": "P1",
-      "officialStatus": "IN_PROGRESS",
-      "originalScope": "기존 JWT/IdP, ariari PoC와 제품 경로를 대조하고 일회용 확인 코드·초대/계정 연결의 반복 구현을 검토한다.",
-      "originalAcceptance": "목적/주체/대상 바인딩, 만료·단일 소진·재전송·실패 시도 보존·계정 열거 방지 및 외부 발송의 효과 경계 검증; 자체 IdP 구현을 전제하지 않음.",
-      "dependencies": [
-        "IMPLEMENTATION",
-        "REAL_ADAPTER"
-      ],
-      "verifiedBoundary": "Existing JWT/IdP and bounded prototype/account lifecycle evidence; original feature admission refusal separate. 2026-12-27: purpose/subject/target binding, expiry, single consume, resend budget, attempt preservation, same-body enumeration answers and the gateway UNKNOWN effect boundary proven on PostgreSQL (`privacy_http` 11, run 52015454136).",
-      "nextEvidence": "Enumeration timing channel measured (the decision lists it as unmeasured) and authorized real gateway delivery evidence."
-    },
-    "JOB-12": {
-      "title": "분산 Job 운영",
-      "priority": "P2",
-      "officialStatus": "IN_PROGRESS",
-      "originalScope": "priority/queue routing/worker pool/tenant fairness 및 수평 확장.",
-      "originalAcceptance": "다중 worker lease 경쟁/고장/자원 고갈 및 지표.",
-      "dependencies": [
-        "IMPLEMENTATION",
-        "MANAGED_RUNTIME",
-        "NATIVE_TEST"
-      ],
-      "verifiedBoundary": "Bounded direct shared pool/lease primitives. 2026-12-27: lease contention across two instances, dead-instance reclaim, summed job caps, priority and owner-fair claim proven on PostgreSQL and MySQL (`durable_multi_instance`, `job_claim_order`, `job_fairness`).",
-      "nextEvidence": "Queue-depth and lease-contention metrics (only the finished-run counter `aip_jobs_total` exists); queue routing and worker pools stay undecided."
     },
     "RT-08": {
       "title": "S3/GCS 운영 지원",
