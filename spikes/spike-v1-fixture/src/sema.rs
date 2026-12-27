@@ -524,7 +524,14 @@ impl<'a> Ctx<'a> {
                 }
             }
             _ => match (this_field, var) {
-                (Some(_), Some(_)) => return Err(Diag::new("DEF.AMBIGUOUS_NAME", format!("`{first}`가 필드와 변수 둘 다로 해석됨"), sp)),
+                (Some(_), Some(_)) => {
+                    let why = if first == "actor" {
+                        ". `actor`는 호출자 행을 가리키는 예약 이름이라 조건식에서 늘 변수로 풀린다. 필드는 `this.actor`로 쓰거나 필드 이름을 바꾼다"
+                    } else {
+                        ". 매개변수 이름을 바꾸거나 필드를 `this.`로 적는다"
+                    };
+                    return Err(Diag::new("DEF.AMBIGUOUS_NAME", format!("`{first}`가 필드와 변수 둘 다로 해석됨{why}"), sp));
+                }
                 (Some(t), None) => ("this".to_string(), t, &segs[1..]),
                 (None, Some(t)) => (if first == "actor" { "actor".to_string() } else { format!("var.{first}") }, t, &segs[1..]),
                 (None, None) => return Err(Diag::new(UNRESOLVED, format!("`{}`를 해석할 수 없음", segs.join(".")), sp)),
@@ -1614,9 +1621,15 @@ impl<'a> Ctx<'a> {
             }
         }
         let mut seen = BTreeSet::new();
+        let transition_names: BTreeSet<&String> = r.transitions.iter().map(|t| &t.name).collect();
         for (n, sp) in r.transitions.iter().map(|t| (&t.name, t.span)).chain(r.extensions.iter().map(|x| (&x.name, x.span))) {
             if !seen.insert(n.clone()) {
-                self.d("DEF.DUPLICATE", format!("동작 이름 `{n}` 중복"), sp);
+                let clash = if r.extensions.iter().any(|x| &x.name == n) && transition_names.contains(n) {
+                    ". transition과 extension은 한 resource에서 이름 공간이 같다(`access`와 확장 목록이 둘 다 `Resource.이름`으로 부른다). 둘 중 하나의 이름을 바꾼다"
+                } else {
+                    ""
+                };
+                self.d("DEF.DUPLICATE", format!("동작 이름 `{n}` 중복{clash}"), sp);
             }
             self.reserved_name(n, sp);
         }

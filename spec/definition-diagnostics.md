@@ -361,7 +361,7 @@ resource Note {
 
 a name or key is declared twice
 
-- 원인: Names are unique in their block: declarations, fields, transitions, aggregates, invariants, parameters. A second declaration would make the first one unreachable.
+- 원인: Names are unique in their block: declarations, fields, transitions, aggregates, invariants, parameters. A second declaration would make the first one unreachable. A resource's transitions and extensions share one name space, because `access` and the extension list both spell them `Resource.name`: `transition approve` and `extension write approve` clash, and one of them is renamed.
 - 수정: Rename or remove one of the two; the first declaration is the one the message does not point to.
 
 ### `DEF.AMBIGUOUS`
@@ -375,7 +375,7 @@ a name collides with a managed capability
 
 a name reads as both a field and a variable
 
-- 원인: Inside a predicate a parameter and a field of `this` may share a spelling; the checker will not choose for you. The same holds for an `update` effect `f = f ± term` when the transition's own row also has a field `f`.
+- 원인: Inside a predicate a parameter and a field of `this` may share a spelling; the checker will not choose for you. `actor` is reserved in the same way: in a condition it always means the caller row, so a field named `actor` is reachable only as `this.actor`. The same holds for an `update` effect `f = f ± term` when the transition's own row also has a field `f`.
 - 수정: Rename the parameter, or qualify the field with `this.`. In an `update` effect, `f = f ± term` names the target row's field on the left, so a field of the same name on the transition's own row must be renamed.
 
 ### `DEF.UNKNOWN_TYPE`

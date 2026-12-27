@@ -11,7 +11,7 @@ use crate::codes::BLOCK_KEYS;
 /// `(block, key, shape, meaning)`.
 pub const NOTES: &[(&str, &str, &str, &str)] = &[
     ("선언", "enum", "enum Name { A, B }", "닫힌 값 집합. 값은 따옴표 없이 쓰고 DB에는 text CHECK로 저장된다"),
-    ("선언", "actor", "actor Resource", "호출자 행을 가리키는 resource. 조건식의 actor는 그 행이다. 정확히 하나이며 둘 이상이면 `DEF.MULTIPLE_ACTORS`"),
+    ("선언", "actor", "actor Resource", "호출자 행을 가리키는 resource. 조건식의 actor는 그 행이다. 정확히 하나이며 둘 이상이면 `DEF.MULTIPLE_ACTORS`. `actor`는 조건식에서 늘 이 변수로 풀리는 예약 이름이라, 필드나 predicate 매개변수를 `actor`라고 지으면 맨 이름 `actor`를 쓰는 조건이 `DEF.AMBIGUOUS_NAME`으로 거절된다(필드는 `this.actor`로 쓰거나 이름을 바꾼다)"),
     ("선언", "predicate", "predicate name(p: Type, ...) = condition", "이름 붙인 재사용 조건. name(args)로 부르고 서로 순환 호출할 수 없다. 같은 resource의 native 정수 Id 참조끼리는 크기를 비교할 수 있으며 UUID·다른 identity namespace는 거부한다"),
     (
         "선언",
@@ -81,7 +81,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "resource",
         "extension",
         "extension read|write|job name { input; output; access; effect; deadline; implementation; internal }",
-        "표준 밖 Node·Python 확장 호출",
+        "표준 밖 Node·Python 확장 호출. 확장 이름은 같은 resource의 transition 이름과 한 이름 공간이다(`access`와 확장 목록이 둘 다 `Resource.이름`으로 부르므로 같은 철자는 어느 쪽인지 가릴 수 없다). `transition approve`와 `extension write approve`를 함께 선언하면 `DEF.DUPLICATE`이므로 확장을 `approveWithCheck`처럼 다르게 짓는다. `__proto__`는 `DEF.RESERVED_NAME`",
     ),
     ("resource", "docs", "docs { summary \"...\"; visibility internal }", "사람이 읽는 설명. 실행·권한에 쓰이지 않는다"),
     ("expose read", "select", "select a, b", "읽을 수 있는 필드·집계 이름"),
@@ -172,7 +172,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     ("aggregate", "release", "release count  |  release count public  |  sum(f)  |  min(f)  |  max(f)  |  avg(f)  |  countDistinct(f)  |  sumProduct(a,b)", "내보내는 값. sum은 Int 또는 Decimal(동일 scale, 결과 precision >= 원본, 넘으면 `WIRE.OUTPUT_INVALID`). min·max는 groupKey가 있고 입력 Int 또는 Decimal과 같은 nullable 결과 타입(빈 집합 null). avg는 Int/Decimal의 PostgreSQL numeric 평균을 선언한 `Decimal(p,s)?` scale로 반올림(groupKey 필요, 빈 집합 null, 정밀도 초과 `WIRE.OUTPUT_INVALID`, MySQL 미지원). countDistinct는 Int/Decimal/Bool/Date/Time/Id/Ref 필드의 서로 다른 non-null 값 수(Int, 빈 집합 0); Ref는 대상 행 정책도 적용. sumProduct(a,b)는 PostgreSQL Int/Decimal 두 필드의 곱을 정확한 numeric으로 합산한다. 결과는 두 scale의 합과 같은 non-null Decimal, NULL 피연산자 제외, 빈 집합 0, 정밀도 초과 OUTPUT_INVALID; MySQL 미지원."),
     ("extension", "input", "input { x: Type }", "확장이 받는 값. main 후보 `List(Text,32)`처럼 Text·Int·Bool의 최대 1~64개 배열을 선언할 수 있다. 빈 배열 가능, 원소 null 불가, 배열 자체는 ?로 nullable 선언 가능. Text 원소는 UTF-8 4096바이트 이하·NUL 금지, Int는 JS 안전 정수 범위"),
     ("extension", "output", "output { y: Type }", "확장이 돌려주는 값. main 후보 List도 같은 원소·길이·null 계약을 적용한다. Record(name:Text,note?:Text?,detail:Record(active:Bool))도 main 후보로 지원한다. 이름 뒤 ?는 키 생략, 타입 뒤 ?는 null 허용, 미선언 키 거절. Record는 수준 2, 각 1~8개 필드, Text·Int·Bool 및 최대 8개 원소의 List, UTF-8 Text 4096바이트 이하. Int64는 부호 있는 64비트 정수의 정규 십진 문자열, Float는 유한 binary64 근사 JSON number(정밀한 금액은 Decimal). DB 열, 중첩 배열 및 참조 원소는 미지원"),
-    ("extension", "access", "access R.transition  |  R.aggregate  |  mongo.collection  |  redis \"key:prefix:*\"", "확장이 쓸 수 있는 전이·집계·Mongo 컬렉션·Redis 키"),
+    ("extension", "access", "access R.transition  |  R.aggregate  |  read.R  |  create.R  |  mongo.collection  |  redis \"key:prefix:*\"", "확장이 쓸 수 있는 전이·집계·Mongo 컬렉션·Redis 키. 확장이 `ctx.data`로 읽거나 만들 resource도 여기에 `read.R`·`create.R`로 적는다. 적지 않은 호출은 실행할 때 `ACCESS_NOT_DECLARED`이고, 모듈 소스에 문자열 상수로 쓴 호출은 `aip service preflight --config`가 미리 경고한다"),
     ("extension", "effect", "effect none | db | managed", "read는 none, write는 db"),
     ("extension", "deadline", "deadline 2s", "실행 시간 한도"),
     ("extension", "internal", "internal", "write 확장을 서버 전용으로 표시"),

@@ -457,3 +457,29 @@ fn a_second_actor_is_reported_alone_before_any_follow_on_error() {
     let ds = diagnostics(&embedded, Form::ETs);
     assert_eq!((ds.len(), text(&ds[0], "code")), (1, "DEF.MULTIPLE_ACTORS"), "{ds:?}");
 }
+
+/// FINAL-16: the two name rules an independent implementer met first as bare errors. Both messages now carry the reason and the repair.
+#[test]
+fn a_reserved_or_shared_name_says_why_and_how_to_repair() {
+    let actor_field = "actor Member\nresource Member { fields { id: Id; actor: Text } rows read when actor = \"x\" }\n";
+    let ds = diagnostics(actor_field, Form::A);
+    assert_eq!(text(&ds[0], "code"), "DEF.AMBIGUOUS_NAME");
+    assert!(text(&ds[0], "message").contains("예약 이름") && text(&ds[0], "message").contains("this.actor"), "{}", text(&ds[0], "message"));
+    // The repair the message names works.
+    let repaired = actor_field.replace("when actor =", "when this.actor =");
+    assert!(load_str(&repaired, Form::A).is_ok());
+
+    let clash = "actor Member\nresource Member { fields { id: Id } rows read when true }\nresource Item {\n  fields { id: Id; owner: Member; qty: Int(0..10) }\n  rows read when true\n  transition set { allow owner = actor; from true; patch qty }\n  extension write set { input { id: Item.Id } output { ok: Bool } access Item.set effect db deadline 3s implementation \"m.w\" }\n}\n";
+    let ds = diagnostics(clash, Form::A);
+    let duplicate = ds.iter().find(|d| text(d, "code") == "DEF.DUPLICATE").expect("DEF.DUPLICATE");
+    assert!(
+        text(duplicate, "message").contains("이름 공간") && text(duplicate, "message").contains("transition과 extension"),
+        "{}",
+        text(duplicate, "message")
+    );
+    // Two transitions of the same name keep the short message: the reason above is only for a transition against an extension.
+    let twice = "actor Member\nresource Member { fields { id: Id } rows read when true\n  transition a { from true; allow actor = this; patch id }\n  transition a { from true; allow actor = this; patch id } }\n";
+    let ds = diagnostics(twice, Form::A);
+    let duplicate = ds.iter().find(|d| text(d, "code") == "DEF.DUPLICATE").expect("DEF.DUPLICATE");
+    assert!(!text(duplicate, "message").contains("이름 공간"), "{}", text(duplicate, "message"));
+}
