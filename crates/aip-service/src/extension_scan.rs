@@ -50,19 +50,7 @@ fn blank_non_code(source: &str, lang: &Language) -> String {
         Language::Python => lex_py(bytes, &mut keep),
     }
     // Keep line breaks (and tabs) so that line structure survives.
-    bytes
-        .iter()
-        .zip(&keep)
-        .map(|(b, k)| {
-            if *k || matches!(b, b'\n' | b'\t') {
-                *b as char
-            } else if *b >= 0x80 {
-                ' '
-            } else {
-                ' '
-            }
-        })
-        .collect()
+    bytes.iter().zip(&keep).map(|(b, k)| if *k || matches!(b, b'\n' | b'\t') { *b as char } else { ' ' }).collect()
 }
 
 fn lex_js(b: &[u8], i: &mut usize, keep: &mut [bool], in_expression: bool) {
