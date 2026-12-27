@@ -38,11 +38,13 @@ pub(crate) async fn run(config: Config, command: Rollout) -> Result<Value, Value
             }
             let text = std::fs::read_to_string(&file).map_err(|_| error("ROLLOUT_INPUT", "문서 파일을 읽을 수 없음"))?;
             let document = gates::Document::parse(&text).map_err(|e| error("BAD_ROLLOUT", &e))?;
-            let facts: Value = db
-                .query_one(&format!("SELECT facts FROM {}.aip_migrate_meta WHERE singleton", config.schema), &[])
-                .await
-                .map_err(|_| error("ROLLOUT_FAILED", "배포 facts 읽기 실패"))?
-                .get(0);
+            let facts = crate::deployed::read(
+                &*db,
+                &config.schema,
+                false,
+                crate::deployed::Caller { code: "ROLLOUT_FAILED", unreadable: "배포 facts 읽기 실패" },
+            )
+            .await?;
             document.check_targets(&facts).map_err(|e| error("BAD_ROLLOUT", &e))?;
             let generation =
                 gates::append(&db, &infra, &document, expect_generation, &actor, &note, None).await.map_err(|e| error("BAD_ROLLOUT", &e))?;

@@ -93,9 +93,12 @@ async fn operator_installs_privacy_and_manages_account_states() {
         .to_string(),
     )
     .unwrap();
+    // The marker has the columns of the real one: the commands read the digest with the facts and refuse a pair that does not match.
+    let deployed = json!({"resources":{"Order":{"fields":{"id":{"ty":"Id"}},"transitions":{"pay":{}},"exposeCreate":null}}});
     db.batch_execute(&format!(
-        "CREATE TABLE {schema}.aip_migrate_meta(singleton boolean PRIMARY KEY DEFAULT true, facts jsonb NOT NULL); INSERT INTO {schema}.aip_migrate_meta(facts) VALUES('{}')",
-        json!({"resources":{"Order":{"fields":{"id":{"ty":"Id"}},"transitions":{"pay":{}},"exposeCreate":null}}})
+        "CREATE TABLE {schema}.aip_migrate_meta(singleton boolean PRIMARY KEY DEFAULT true, facts jsonb NOT NULL, facts_digest text NOT NULL); \
+         INSERT INTO {schema}.aip_migrate_meta(facts, facts_digest) VALUES('{deployed}', '{}')",
+        spike_v1_fixture::digest(&deployed)
     ))
     .await
     .unwrap();

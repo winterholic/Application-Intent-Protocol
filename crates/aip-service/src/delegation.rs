@@ -74,11 +74,13 @@ pub(crate) async fn run(config: Config, command: Delegation) -> Result<Value, Va
         }
         Delegation::Owner { resource, operation, field, remove } => {
             spike_v2_read::sqlgen::try_set_schema(&config.schema).map_err(|_| error("DELEGATION_FAILED", "schema 이름 오류"))?;
-            let facts: Value = db
-                .query_one(&format!("SELECT facts FROM {}.aip_migrate_meta WHERE singleton", config.schema), &[])
-                .await
-                .map_err(|_| error("DELEGATION_FAILED", "배포 facts 읽기 실패"))?
-                .get(0);
+            let facts = crate::deployed::read(
+                &*db,
+                &config.schema,
+                false,
+                crate::deployed::Caller { code: "DELEGATION_FAILED", unreadable: "배포 facts 읽기 실패" },
+            )
+            .await?;
             grants::bind_owner(&db, &tables, &facts, &resource, &operation, &field, remove).await.map_err(|e| error("BAD_DELEGATION", &e))?;
             Ok(json!({"ok":true,"resource":resource,"operation":operation,"ownerField":if remove { Value::Null } else { json!(field) }}))
         }

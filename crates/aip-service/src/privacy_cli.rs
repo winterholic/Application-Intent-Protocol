@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 use spike_v6_transport::privacy;
 use std::time::Duration;
 
+const DEPLOYED: crate::deployed::Caller = crate::deployed::Caller { code: "PRIVACY_FAILED", unreadable: "배포 facts 읽기 실패" };
+
 pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value, Value> {
     let infra = aip_execution::infrastructure_schema(&config.schema).map_err(|_| error("PRIVACY_FAILED", "schema 이름 오류"))?;
     let mut db = tokio::time::timeout(Duration::from_secs(5), spike_v2_read::connect_owned_with_url(&migrate_database_url(&config)?))
@@ -59,11 +61,7 @@ pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value
                 if version.as_ref().is_some_and(|v| !declared.versions.contains(v)) {
                     return Err(bad("purpose에 선언되지 않은 version"));
                 }
-                let facts: Value = db
-                    .query_one(&format!("SELECT facts FROM {}.aip_migrate_meta WHERE singleton", config.schema), &[])
-                    .await
-                    .map_err(|_| error("PRIVACY_FAILED", "배포 facts 읽기 실패"))?
-                    .get(0);
+                let facts = crate::deployed::read(&*db, &config.schema, false, DEPLOYED).await?;
                 let resource_facts = &facts["resources"][resource.as_str()];
                 let known = if operation == spike_v3_write::delegation::CREATE_OPERATION {
                     !resource_facts["exposeCreate"].is_null()
@@ -89,11 +87,7 @@ pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value
         PrivacyCommand::EraseRetry { request } => {
             let privacy_config = config.privacy.as_ref().ok_or_else(|| error("PRIVACY_UNAVAILABLE", "service.json에 privacy 설정이 없음"))?;
             spike_v2_read::sqlgen::try_set_schema(&config.schema).map_err(|_| error("PRIVACY_FAILED", "schema 이름 오류"))?;
-            let facts: Value = db
-                .query_one(&format!("SELECT facts FROM {}.aip_migrate_meta WHERE singleton", config.schema), &[])
-                .await
-                .map_err(|_| error("PRIVACY_FAILED", "배포 facts 읽기 실패"))?
-                .get(0);
+            let facts = crate::deployed::read(&*db, &config.schema, false, DEPLOYED).await?;
             // The same store the server uses, so an erase retried by the operator reaches the external objects too.
             let objects = crate::infrastructure::build_objects(&config, &|name| crate::secrets::var(name).ok())?;
             // SEC-02: under tenancy the retry also visits every tenant the account belongs to. The operator has no session, so the account

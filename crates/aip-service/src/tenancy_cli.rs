@@ -15,11 +15,13 @@ pub(crate) async fn run(config: Config, command: TenancyCommand) -> Result<Value
         .await
         .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
         .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
-    let facts: Value = db
-        .query_one(&format!("SELECT facts FROM {}.aip_migrate_meta WHERE singleton", config.schema), &[])
-        .await
-        .map_err(|_| error("TENANCY_FAILED", "배포 facts 읽기 실패(init 먼저)"))?
-        .get(0);
+    let facts = crate::deployed::read(
+        &*db,
+        &config.schema,
+        false,
+        crate::deployed::Caller { code: "TENANCY_FAILED", unreadable: "배포 facts 읽기 실패(init 먼저)" },
+    )
+    .await?;
     let model = model(&config, &facts)?;
     match command {
         TenancyCommand::Enable => {

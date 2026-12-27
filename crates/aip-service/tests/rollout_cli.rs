@@ -50,10 +50,13 @@ async fn operator_applies_validates_rolls_back_and_reads_history() {
     // Without a deployed definition there is nothing to check a gate against: fail closed.
     let no_facts = apply(r#"{"version":"aip-rollout/1"}"#, None).await.unwrap_err();
     assert_eq!(no_facts["code"], "ROLLOUT_FAILED", "{no_facts}");
+    // The marker has the columns of the real one: the commands read the digest with the facts and refuse a pair that does not match.
+    let deployed =
+        json!({"actor":"Member","operations":{"export":{}},"resources":{"Member":{"fields":{"id":{"ty":"Id"}},"extensions":{"score":{}}}}});
     db.batch_execute(&format!(
-        "CREATE SCHEMA {schema}; CREATE TABLE {schema}.aip_migrate_meta(singleton boolean PRIMARY KEY DEFAULT true, facts jsonb NOT NULL); \
-         INSERT INTO {schema}.aip_migrate_meta(facts) VALUES('{}')",
-        json!({"actor":"Member","operations":{"export":{}},"resources":{"Member":{"fields":{"id":{"ty":"Id"}},"extensions":{"score":{}}}}})
+        "CREATE SCHEMA {schema}; CREATE TABLE {schema}.aip_migrate_meta(singleton boolean PRIMARY KEY DEFAULT true, facts jsonb NOT NULL, facts_digest text NOT NULL); \
+         INSERT INTO {schema}.aip_migrate_meta(facts, facts_digest) VALUES('{deployed}', '{}')",
+        spike_v1_fixture::digest(&deployed)
     ))
     .await
     .unwrap();

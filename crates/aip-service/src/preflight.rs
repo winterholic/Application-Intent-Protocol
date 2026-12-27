@@ -1061,13 +1061,9 @@ async fn range_check(url: &str, schema: &str, facts: &Value) -> Vec<Value> {
     let Ok(Ok(db)) = tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(url)).await else {
         return out;
     };
-    let deployed: Value = db
-        .query_opt(&format!("SELECT facts FROM \"{schema}\".aip_migrate_meta"), &[])
-        .await
-        .ok()
-        .flatten()
-        .and_then(|row| row.try_get::<_, Value>(0).ok())
-        .unwrap_or(Value::Null);
+    // No baseline (not deployed yet, or a marker that cannot be used) means no existing row can be compared with a range.
+    let caller = deployed::Caller { code: "PREFLIGHT_LIVE", unreadable: "배포 marker를 읽을 수 없음" };
+    let deployed = deployed::read(&*db, schema, false, caller).await.unwrap_or(Value::Null);
     for (resource, body) in facts["resources"].as_object().into_iter().flatten() {
         for (field, desc) in body["fields"].as_object().into_iter().flatten() {
             let Some([lo, hi]) = desc["range"].as_array().map(|range| [range[0].as_i64(), range[1].as_i64()]).and_then(|range| match range {

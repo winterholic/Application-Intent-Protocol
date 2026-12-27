@@ -120,13 +120,15 @@ async fn operator_creates_revokes_and_requires_grants_and_the_audit_shows_the_su
     };
     let no_facts = owner("pay", "member", false).await.unwrap_err();
     assert_eq!(no_facts["code"], "DELEGATION_FAILED", "binding without a deployed definition fails closed: {no_facts}");
+    // The marker has the columns of the real one: the commands read the digest with the facts and refuse a pair that does not match.
+    let deployed = json!({"actor":"Member","resources":{
+        "Member":{"fields":{"id":{"ty":"Id"}}},
+        "Order":{"fields":{"id":{"ty":"Id"},"member":{"ty":"Ref<Member>"},"other":{"ty":"Ref<Order>"},"note":{"ty":"Text"}},
+                 "transitions":{"pay":{}},"exposeCreate":null}}});
     db.batch_execute(&format!(
-        "CREATE SCHEMA {schema}; CREATE TABLE {schema}.aip_migrate_meta(singleton boolean PRIMARY KEY DEFAULT true, facts jsonb NOT NULL); \
-         INSERT INTO {schema}.aip_migrate_meta(facts) VALUES('{}')",
-        json!({"actor":"Member","resources":{
-            "Member":{"fields":{"id":{"ty":"Id"}}},
-            "Order":{"fields":{"id":{"ty":"Id"},"member":{"ty":"Ref<Member>"},"other":{"ty":"Ref<Order>"},"note":{"ty":"Text"}},
-                     "transitions":{"pay":{}},"exposeCreate":null}}})
+        "CREATE SCHEMA {schema}; CREATE TABLE {schema}.aip_migrate_meta(singleton boolean PRIMARY KEY DEFAULT true, facts jsonb NOT NULL, facts_digest text NOT NULL); \
+         INSERT INTO {schema}.aip_migrate_meta(facts, facts_digest) VALUES('{deployed}', '{}')",
+        spike_v1_fixture::digest(&deployed)
     ))
     .await
     .unwrap();

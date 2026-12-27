@@ -2,6 +2,7 @@
 mod adapter;
 mod brokers;
 mod delegation;
+mod deployed;
 mod diagnostics;
 pub mod encryption_runtime;
 mod file_scan_config;
@@ -3237,12 +3238,7 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
         tx.execute("SELECT pg_advisory_xact_lock_shared(1095323725, hashtext($1))", &[&schema])
             .await
             .map_err(|_| error("JOBS_FAILED", "배포 잠금 실패"))?;
-        let facts: Value = tx
-            .query_one(&format!("SELECT facts FROM {schema}.aip_migrate_meta WHERE singleton=true FOR SHARE"), &[])
-            .await
-            .map_err(|_| error("JOBS_FAILED", "배포 정의 조회 실패"))?
-            .try_get(0)
-            .map_err(|_| error("JOBS_FAILED", "배포 정의 형식 오류"))?;
+        let facts = deployed::read(&tx, &schema, true, deployed::Caller { code: "JOBS_FAILED", unreadable: "배포 정의 조회 실패" }).await?;
         let jobs_table: bool = tx
             .query_one(
                 "SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL",
@@ -3599,12 +3595,14 @@ async fn principal(config: Config, command: Principal) -> Result<Value, Value> {
         tx.execute("SELECT pg_advisory_xact_lock_shared(1095323725, hashtext($1))", &[&config.schema])
             .await
             .map_err(|_| error("PRINCIPAL_FAILED", "배포 신원 계약 잠금 실패"))?;
-        let marker = tx
-            .query_one(&format!("SELECT facts, runtime_wire FROM {}.aip_migrate_meta WHERE singleton=true FOR SHARE", config.schema), &[])
+        let facts =
+            deployed::read(&tx, &config.schema, true, deployed::Caller { code: "PRINCIPAL_FAILED", unreadable: "배포 신원 계약 조회 실패" }).await?;
+        let stored_wire: Option<String> = tx
+            .query_one(&format!("SELECT runtime_wire FROM {}.aip_migrate_meta WHERE singleton=true", config.schema), &[])
             .await
-            .map_err(|_| error("PRINCIPAL_FAILED", "배포 신원 계약 조회 실패"))?;
-        let facts: Value = marker.try_get(0).map_err(|_| error("PRINCIPAL_FAILED", "배포 신원 계약 형식 오류"))?;
-        let stored_wire: Option<String> = marker.try_get(1).map_err(|_| error("PRINCIPAL_FAILED", "배포 wire 형식 오류"))?;
+            .map_err(|_| error("PRINCIPAL_FAILED", "배포 신원 계약 조회 실패"))?
+            .try_get(0)
+            .map_err(|_| error("PRINCIPAL_FAILED", "배포 wire 형식 오류"))?;
         if stored_wire.as_deref().is_some_and(|wire| wire != config.wire.deployment_label()) {
             return Err(error("WIRE_MODE_MISMATCH", "기존 배포 wire와 설정 wire가 다름"));
         }
