@@ -79,7 +79,7 @@ await client.apply({ apply: "Product.take", target: { ids: [productId] }, input:
 - 생성 계약의 `input` 타입(range 주석 포함)은 TypeScript `ApplyRequest`와 Python 생성 helper의 `input=` 키워드에 나온다. `input`을 선언한 전이가 있는 정의의 계약 지문은 바뀌지만, 선언하지 않은 기존 정의의 facts·지문·digest는 그대로다. 구서버는 `input` 키를 `WIRE.UNKNOWN_KEY`로 거절한다.
 - PostgreSQL 전용이다. MySQL 쓰기는 `input`·제한 산술을 `WIRE.UNSUPPORTED`로 거절한다.
 
-호환 경계 전체는 [COMPATIBILITY](../COMPATIBILITY.md#표현력-변경의-호환-경계)에, 실행 근거(주문·재고 앱의 `take`)는 [소비자 앱 실행 기록](../plan-docs/expressiveness-1.0/consumer-apps.md)에 있다. 곱셈이 필요한 계산(`Σ 수량×단가`)은 선언으로 표현하지 못하며 [표현력 한계 E3](LIMITS.md#e3-계산-집계-불가)의 확장 경로를 쓴다.
+호환 경계 전체는 [COMPATIBILITY](../COMPATIBILITY.md#표현력-변경의-호환-경계)에, 실행 근거(주문·재고 앱의 `take`)는 [소비자 앱 실행 기록](../plan-docs/expressiveness-1.0/consumer-apps.md)에 있다. 곱셈이 필요한 계산(`Σ 수량×단가`)은 선언으로 표현하지 못하며 [표현력 한계 E3](LIMITS.md#e3-계산-집계의-제한)의 확장 경로를 쓴다.
 
 다섯 작성 형식은 동일하다. 객체형 TS/Python은 `transitions: {edit: {from:"deleted = false", allow:"owner = actor", patch:["title","content"], expect:["version"], to:"version = version + 1"}}`를 쓴다. 다른 host 선언 구조는 기존과 같다. 독립 `.aip`와 TS/Python 내 선언 블록도 위 문법을 그대로 사용한다.
 

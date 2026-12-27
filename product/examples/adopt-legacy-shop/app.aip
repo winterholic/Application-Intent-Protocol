@@ -1,0 +1,17 @@
+// The reviewed form of the `aip service introspect` draft: the draft denies every read; this opens exactly what the shop needs.
+actor Customers
+resource Customers {
+  fields { id: Id; email: Text }
+  rows read when id = actor
+}
+resource Orders {
+  fields { id: Id; customer: Customers; status: Text default database; total_cents: Int }
+  rows read when customer = actor
+  transition cancel { allow customer = actor; from status = "new"; to status = "cancelled" }
+  expose read {
+    select id, status, total_cents
+    sort id
+    budget { rows 50; depth 1; deadline 1s; cost 100 }
+  }
+  expose apply cancel { target id; bulk maxRows 1 }
+}

@@ -1,6 +1,6 @@
 # 시작 가이드: 정의 하나로 서버 띄우기
 
-이 문서는 빈 디렉터리에서 시작해 정의 파일 하나를 PostgreSQL에 배포하고, 인증된 호출자가 읽기와 쓰기를 실행하기까지의 순서다. 아래 명령은 같은 순서로 실제 실행해 확인했다(2026-11-21, macOS arm64, PostgreSQL 17, 소스에서 만든 묶음 `1.0.0`). 운영 구성, 설정 전체, 마이그레이션은 [제품 서비스 실행](OPERATIONS.md)을 따른다.
+이 문서는 빈 디렉터리에서 시작해 정의 파일 하나를 PostgreSQL에 배포하고, 인증된 호출자가 읽기와 쓰기를 실행하기까지의 순서다. 아래 명령은 같은 순서로 실제 실행해 확인했다(2026-11-21, macOS arm64, PostgreSQL 17, 소스에서 만든 묶음 `1.0.0`. 2026-12-27에 release 묶음으로 1~5단계와 기존 DB 채택 절을 다시 실행했다). 운영 구성, 설정 전체, 마이그레이션은 [제품 서비스 실행](OPERATIONS.md)을 따른다.
 
 무엇이 1.0 지원 범위인지는 [1.0 지원 범위](SUPPORT.md)에, 선언만으로 표현하지 못해 확장으로 풀어야 하는 요구는 [표현력 한계와 확장 우회](LIMITS.md)에 있다. 이 문서는 지원 범위 표의 "정의 검사", "계약 HTTP", "생성 binding", "JWT·principal" 경로를 따라간다. 데이터베이스는 PostgreSQL 17만 지원한다.
 
@@ -78,6 +78,8 @@ EOF
 aip service check app.aip
 aip service init app.aip --config service.json
 ```
+
+이 예제 정의는 worker 확장(`Event.confirm`)과 job(`textLengthJob`)도 선언한다. 위 설정에는 `workers`가 없으므로 이 가이드의 읽기와 `Event.mark` 흐름은 그대로 되지만 확장과 job은 쓸 수 없다. 배포 전에 `aip service preflight app.aip --config service.json`을 실행하면 이를 `WORKERS_REQUIRED`(blocking)로 알려 준다. 확장을 켜려면 [관리형 실행](MANAGED-EXECUTION.md)의 `workers` 설정을 더한다.
 
 `schema`는 `aip_`로 시작하는 소문자 ASCII 식별자(63바이트 이하)여야 한다. 다르면 `BAD_SCHEMA`로 거부한다. `check`는 정의를 검사하고, `init`은 새 schema에 테이블과 배포 저널을 만든다. 이미 있는 schema에는 `init`을 쓰지 않는다. 정의를 바꿀 때는 `service migrate`를 쓴다.
 
@@ -200,6 +202,29 @@ print(client.apply({"apply": "Event.mark", "target": {"ids": ["11"]}}, key="mark
 ```
 
 `binding.py`가 있는 디렉터리(위 `app/`이 아니라 `demo/`)에서 `TOKEN=$TOKEN .venv/bin/python call.py`로 실행한다. 익명 호출은 토큰 자리에 `None`을 준다. 두 SDK는 같은 멱등 key 공간을 쓴다. 전체 API는 [설치 SDK](SDK.md)를 따른다.
+
+## 기존 PostgreSQL 채택하기 (introspect)
+
+이미 운영하는 앱의 테이블을 옮기지 않고 그대로 저장소로 쓰는 경로다. AIP가 업무 테이블에 DDL을 실행하지 않고(`businessDDL: []`) 별도 schema에 매핑 view와 배포 저널만 만든다. 위 1~4단계와 달리 `init` 대신 `introspect`와 `adopt-external`을 쓴다. 예제 데이터는 [`product/examples/adopt-legacy-shop/legacy.sql`](examples/adopt-legacy-shop/legacy.sql), 검토를 마친 정의는 같은 디렉터리의 `app.aip`다. 아래 순서는 `product/tests/adopt-existing-db.test.mjs`가 실제 PostgreSQL에서 그대로 실행한다.
+
+```sh
+# service.json은 2단계와 같고 "schema"만 AIP가 새로 만들 이름(예: aip_shop)이다. 기존 테이블의 schema(여기서는 shop_legacy)와 달라야 한다
+aip service introspect --config service.json --source-schema shop_legacy --out draft.aip --mapping-out mapping.json
+aip service check draft.aip
+```
+
+`draft.aip`는 테이블마다 resource를 만들지만 **모든 읽기를 거부**한다(`rows read when false`). actor 이름도 자리표시자인 `actor principal`이다. 누가 무엇을 읽고 바꿀 수 있는지는 정의를 쓰는 사람이 정한다. 초안을 고쳐 `actor`를 실제 사용자 resource(`actor Customers`)로 바꾸고, 행 정책(`rows read when customer = actor`), `expose read`, 필요한 전이를 더한다. 기존 DB가 값을 채우는 열(`status ... default database`)은 초안이 표시해 둔 대로 둔다. 완성형은 [`product/examples/adopt-legacy-shop/app.aip`](examples/adopt-legacy-shop/app.aip)다.
+
+```sh
+# service.json에 "external_mapping": "./mapping.json"을 더한다
+aip service check app.aip
+aip service adopt-external app.aip --config service.json                       # 계획만 출력한다. businessDDL이 비어 있는지 확인하고 digest를 읽는다
+aip service adopt-external app.aip --config service.json --apply <위 digest>   # 확인한 계획 그대로만 적용한다. 다시 실행하면 alreadyApplied
+aip service provision --config service.json                                    # rate limit·outbox 같은 인프라 테이블
+aip service principal --config service.json bind --subject user-1 --actor 1    # 토큰의 사용자와 customers.id = 1을 연결한다
+```
+
+이후 `gen`, `serve`, 호출은 4~5단계와 같다. `Orders.cancel`을 호출하면 `shop_legacy.orders`의 행이 직접 바뀐다. 다른 고객의 주문은 정책 때문에 읽히지도 바뀌지도 않는다. `serve`는 `adopt-external` 뒤 기존 테이블의 열 기본값이나 구조가 달라지면 기동을 거부한다. 운영에서는 `serve`가 쓰는 DB 역할과 `adopt-external`을 실행하는 migration 역할을 나눈다([DB 역할](DATABASE-ROLES.md)). 정의를 바꿔 다시 배포하는 절차는 [변경 배포](OPERATIONS.md#변경-배포와-기존-데이터-이관)를 따른다.
 
 ## 정리하고 다음으로
 
