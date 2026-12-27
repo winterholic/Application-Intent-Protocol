@@ -114,8 +114,8 @@ let f;
 before(async () => {
   provider = await fakeProvider(() => ({ status: 200, body: {} }));
   f = await startFixture({
-    definition, actors: { alice: 1, bob: 2, carol: 3, dave: 4, erin: 5, frank: 6 }, extensions: { "life.mjs": extension }, sdkImport: sdkEntry,
-    seed: "INSERT INTO ${S}.member(id, suspended) VALUES (1,false),(2,false),(3,false),(4,false),(5,false),(6,false);",
+    definition, actors: { alice: 1, bob: 2, carol: 3, dave: 4, erin: 5, frank: 6, gina: 7 }, extensions: { "life.mjs": extension }, sdkImport: sdkEntry,
+    seed: "INSERT INTO ${S}.member(id, suspended) VALUES (1,false),(2,false),(3,false),(4,false),(5,false),(6,false),(7,false);",
     workersConfig: {
       enable_file_uploads: true,
       integrations: [{ name: "outbound", url: provider.url + "/x", method: "POST", timeout_ms: 3000, max_request_bytes: 4096, max_response_bytes: 4096, allow_loopback: true }],
@@ -345,4 +345,24 @@ test("SDK: a client cannot be switched to another identity, clients do not share
   await assert.rejects(() => frank.read({ read: "Item", select: ["id", "label"] }), (e) => e.code === "WIRE.UNAUTHENTICATED");
   // erin is unaffected by frank's revocation.
   assert.ok(rowsOf(await erin.read({ read: "Item", select: ["id", "label"] })).includes("u"));
+});
+
+test("an operator's account-state SUSPENDED ends the account's sessions and its queued work like a revoke, and ACTIVE does not bring them back", { timeout: 120_000 }, async () => {
+  const gina = await tsClient(f, "gina");
+  const made = await gina.bundle((b) => { b.create("Item", { owner: "7", label: "g", marked: false }); }, { key: "g-item" });
+  const item = made.created[0].id;
+  assert.ok((await gina.read({ read: "Item", select: ["id"] })).rows.length >= 1);
+  const privacy = (...args) => run(binary, ["service", "privacy", "--config", f.configPath, ...args]);
+  privacy("enable");
+  // The job sleeps 2.5 s before it writes, so the state change lands while it runs.
+  const queued = await gina.jobs.enqueue("afterRevoke", { item, kind: "apply" }, { key: "g-job" });
+  privacy("account-state", "--actor", "7", "--state", "SUSPENDED", "--reason", "abuse report");
+  await assert.rejects(() => f.post("/read", { query: { read: "Item", select: ["id"] } }, { token: "gina" }).then((r) => { if (r.body.ok !== false) throw Object.assign(new Error("served"), { body: r.body }); throw Object.assign(new Error(r.body.code), { code: r.body.code }); }), (e) => e.code === "WIRE.UNAUTHENTICATED");
+  const end = await until("suspended account's job to settle", () => JSON.parse(run(binary, ["service", "jobs", "--config", f.configPath, "list", "--limit", "100"])).jobs.find((j) => j.id === queued.id && ["FAILED", "SUCCEEDED", "CANCELLED"].includes(j.state)), { tries: 200 });
+  assert.notEqual(end.state, "SUCCEEDED", "a suspended account's job completed: " + JSON.stringify(end));
+  assert.equal(f.sql("SELECT marked FROM ${S}.item WHERE id=" + item), "f");
+  // ACTIVE records the state but is not a re-bind: the old token stays dead until the operator binds the principal again.
+  privacy("account-state", "--actor", "7", "--state", "ACTIVE", "--reason", "cleared");
+  const again = await f.post("/read", { query: { read: "Item", select: ["id"] } }, { token: "gina" });
+  assert.equal(again.body.code, "WIRE.UNAUTHENTICATED", JSON.stringify(again.body));
 });
