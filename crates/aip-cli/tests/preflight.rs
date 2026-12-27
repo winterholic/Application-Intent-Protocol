@@ -348,6 +348,22 @@ async fn what_the_server_only_notices_at_start_or_at_the_first_request_is_blocke
     assert!(codes(&report).contains(&"SERVER_CONFIG".to_owned()), "{report}");
     let refusal = fx.serve_refusal(&job, &bad_schedule).await.expect("serve refuses an unknown schedule operation");
     assert_eq!(refusal["code"], "SERVER_CONFIG", "{refusal}");
+
+    // 6. FINAL-03: the server and the pre-flight ask one function, so the same typo gets the same words from both.
+    let typo = fx.config(
+        "file-policy.json",
+        json!({"workers": {"directory": "extensions", "language": "node"},
+               "file_policies": [{"bucket": "nobody-declares-this", "types": [{"media_type": "image/png", "extensions": ["png"]}]}]}),
+    );
+    let (code, report) = fx.preflight(&job, &["--config", typo.to_str().unwrap()]);
+    assert_eq!(code, 1, "{report}");
+    let reported = report["blocking"].as_array().unwrap().iter().find(|p| p["code"] == "SERVER_CONFIG").expect("SERVER_CONFIG is reported");
+    std::fs::write(fx.path("extensions/notify.mjs"), "export function notify() { return {}; }\n").unwrap();
+    let refusal = fx.serve_refusal(&job, &typo).await.expect("serve refuses a file policy for an undeclared bucket");
+    assert_eq!(refusal["code"], "SERVER_CONFIG", "{refusal}");
+    let said = reported["message"].as_str().unwrap().trim_start_matches("서버 시작 설정 검증 실패: ");
+    assert!(said.contains("file policy bucket must be a declared `files` bucket"), "{reported}");
+    assert!(refusal["message"].as_str().unwrap().contains(said), "serve: {refusal} preflight: {reported}");
 }
 
 #[test]

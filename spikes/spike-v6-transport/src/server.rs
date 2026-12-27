@@ -258,6 +258,51 @@ pub async fn listen_with_apply_contract(facts: Value, wire: IdWire, address: Soc
     .await
 }
 
+/// The start-time refusals that need nothing but the configured infrastructure and the definition's facts, in the order the server
+/// applies them, each with the configuration section it belongs to. `listen` stops at the first; `aip service preflight` reports all of
+/// them, so the two cannot disagree about what a start refuses. Checks that need a running runtime (authentication, workers, a pool)
+/// stay in `listen`.
+pub fn static_infrastructure_problems(
+    infrastructure: &crate::infrastructure::Infrastructure,
+    facts: &Value,
+    wire: IdWire,
+) -> Vec<(&'static str, String)> {
+    let mut problems = Vec::new();
+    if !infrastructure.triggers.is_empty() {
+        if !infrastructure.triggers.messages.is_empty() && !infrastructure.messaging {
+            problems.push(("config.triggers", "message handlers require messaging to be enabled".to_owned()));
+        }
+        let mut reserved: Vec<&str> = RESERVED_ROUTES.to_vec();
+        reserved.extend(infrastructure.mounts.iter().map(|mount| mount.prefix.as_str()));
+        reserved.extend(infrastructure.file_mounts.iter().map(|mount| mount.prefix.as_str()));
+        if let Err(message) = infrastructure.triggers.validate(facts, wire, &reserved) {
+            problems.push(("config.triggers", message.to_string()));
+        }
+    }
+    if let Err(message) = crate::triggers::validate_job_policies(&infrastructure.job_policies, facts) {
+        problems.push(("config.job_policies", message.to_string()));
+    }
+    for (bucket, policy) in &infrastructure.file_policies {
+        // A policy for a bucket no job declares would silently protect nothing; refuse the typo instead.
+        if let Err(message) = policy.validate() {
+            problems.push(("config.file_policies", message.to_string()));
+        }
+        if bucket != &policy.bucket || !crate::durable::bucket_declared(facts, bucket) {
+            problems.push(("config.file_policies", "file policy bucket must be a declared `files` bucket".to_owned()));
+        }
+    }
+    if let Some(scan) = &infrastructure.file_scan {
+        // A quarantined bucket that no job declares would silently quarantine nothing; refuse the typo instead.
+        if scan.buckets.is_empty() || scan.buckets.iter().any(|bucket| !crate::durable::bucket_declared(facts, bucket)) {
+            problems.push(("config.file_scan", "file_scan buckets must be declared `files` buckets".to_owned()));
+        }
+        if let Some(message) = scan.settings.problem() {
+            problems.push(("config.file_scan", message.to_string()));
+        }
+    }
+    problems
+}
+
 pub(crate) async fn listen_with_fingerprint(
     facts: Value,
     wire: IdWire,
@@ -296,29 +341,10 @@ pub(crate) async fn listen_with_fingerprint(
         if !ready {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "schedules and webhooks require durable jobs, workers and authentication"));
         }
-        if !runtime.infrastructure.triggers.messages.is_empty() && !runtime.infrastructure.messaging {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "message handlers require messaging to be enabled"));
-        }
-        let mut reserved: Vec<&str> = RESERVED_ROUTES.to_vec();
-        reserved.extend(runtime.infrastructure.mounts.iter().map(|mount| mount.prefix.as_str()));
-        reserved.extend(runtime.infrastructure.file_mounts.iter().map(|mount| mount.prefix.as_str()));
-        runtime.infrastructure.triggers.validate(&facts, wire, &reserved).map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
     }
-    crate::triggers::validate_job_policies(&runtime.infrastructure.job_policies, &facts)
-        .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
-    for (bucket, policy) in &runtime.infrastructure.file_policies {
-        // A policy for a bucket no job declares would silently protect nothing; refuse the typo instead.
-        policy.validate().map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
-        if bucket != &policy.bucket || !crate::durable::bucket_declared(&facts, bucket) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "file policy bucket must be a declared `files` bucket"));
-        }
-    }
-    if let Some(scan) = &runtime.infrastructure.file_scan {
-        // A quarantined bucket that no job declares would silently quarantine nothing; refuse the typo instead.
-        if scan.buckets.is_empty() || scan.buckets.iter().any(|bucket| !crate::durable::bucket_declared(&facts, bucket)) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "file_scan buckets must be declared `files` buckets"));
-        }
-        scan.settings.problem().map_or(Ok(()), |message| Err(io::Error::new(io::ErrorKind::InvalidInput, message)))?;
+    // Everything that depends only on the configured infrastructure and the definition: `aip service preflight` asks the same function.
+    if let Some((_, message)) = static_infrastructure_problems(&runtime.infrastructure, &facts, wire).into_iter().next() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
     }
     if runtime.db_pool.is_none() && runtime.infrastructure.relational.is_none() {
         let pool = match runtime.infrastructure.db_url_source.clone() {

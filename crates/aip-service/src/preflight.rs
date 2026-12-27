@@ -13,10 +13,6 @@ use std::collections::BTreeSet;
 
 pub(crate) const SCHEMA: &str = "aip-preflight/1";
 
-/// The service routes the server reserves; a schedule, webhook or mount may not take one. Kept here so the start check of the
-/// transport and the pre-flight read the same list.
-pub(crate) use spike_v6_transport::server::RESERVED_ROUTES;
-
 /// A row of SUPPORT.md (`product/SUPPORT.md`, "지원 범위 표") or a statement outside the table.
 #[derive(Clone, Copy)]
 pub(crate) struct Support {
@@ -618,45 +614,18 @@ fn static_infrastructure(config: &Config, facts: &Value) -> Vec<Problem> {
             return problems;
         }
     };
-    let triggers_configured = !infrastructure.triggers.is_empty();
-    if triggers_configured {
-        let mut reserved: Vec<&str> = RESERVED_ROUTES.to_vec();
-        reserved.extend(infrastructure.mounts.iter().map(|m| m.prefix.as_str()));
-        reserved.extend(infrastructure.file_mounts.iter().map(|m| m.prefix.as_str()));
-        if let Err(message) = infrastructure.triggers.validate(facts, config.wire.id_wire(), &reserved) {
-            problems.push(start("config.triggers", message.to_owned()));
-        }
-        if !infrastructure.triggers.messages.is_empty() && !infrastructure.messaging {
-            problems.push(start("config.triggers", "message handlers require messaging to be enabled".to_owned()));
-        }
-        if !features_in_use(facts).contains_key("operation.job") {
-            problems.push(start("config.triggers", "schedules and webhooks require durable jobs, workers and authentication".to_owned()));
-        }
+    // The server's own list of what a start refuses, not a copy of it (FINAL-03).
+    for (section, message) in spike_v6_transport::server::static_infrastructure_problems(&infrastructure, facts, config.wire.id_wire()) {
+        problems.push(start(section, message));
     }
-    if let Err(message) = spike_v6_transport::triggers::validate_job_policies(&infrastructure.job_policies, facts) {
-        problems.push(start("config.job_policies", message.to_owned()));
-    }
-    for (bucket, policy) in &infrastructure.file_policies {
-        if let Err(message) = policy.validate() {
-            problems.push(start("config.file_policies", message.to_owned()));
-        }
-        if bucket != &policy.bucket || !declares_files_bucket(facts, bucket) {
-            problems.push(start("config.file_policies", "file policy bucket must be a declared `files` bucket".to_owned()));
-        }
-    }
-    if let Some(scan) = &infrastructure.file_scan
-        && (scan.buckets.is_empty() || scan.buckets.iter().any(|bucket| !declares_files_bucket(facts, bucket)))
-    {
-        problems.push(start("config.file_scan", "file_scan buckets must be declared `files` buckets".to_owned()));
+    // The server's readiness check needs a running runtime; what the definition alone can say is whether it declares a job at all.
+    if !infrastructure.triggers.is_empty() && !features_in_use(facts).contains_key("operation.job") {
+        problems.push(start("config.triggers", "schedules and webhooks require durable jobs, workers and authentication".to_owned()));
     }
     if let Err(message) = spike_v6_transport::job_pools::plan(facts, infrastructure.job_pools.as_ref(), infrastructure.resource_limits.jobs) {
         problems.push(start("config.job_pools", message));
     }
     problems
-}
-
-fn declares_files_bucket(facts: &Value, bucket: &str) -> bool {
-    declared_grants(facts, "files.").contains(bucket)
 }
 
 /// The part of `serve` that turns the configuration into the transport's infrastructure without touching the network or the
