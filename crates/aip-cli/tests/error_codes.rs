@@ -144,3 +144,57 @@ fn no_code_of_the_old_schemes_is_left_in_the_tree() {
         offenders.iter().take(20).cloned().collect::<Vec<_>>().join("\n")
     );
 }
+
+/// A failure of `aip service` that is not a rejected definition has a bare code (`BAD_CONFIG`, `DB_CONNECT`). Before this,
+/// `explain-code BAD_CONFIG` answered "the old name of WIRE.BAD_CONFIG", the description of a Mongo/Redis setting.
+#[test]
+fn an_operator_failure_code_is_explained_as_itself_and_not_as_a_renamed_area_code() {
+    let out = aip(&["explain-code", "BAD_CONFIG"]);
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("operator failure") && text.contains("service.json") && !text.contains("old name"), "{text}");
+    assert!(text.contains("WIRE.BAD_CONFIG"), "the note that tells the two apart: {text}");
+    let out = aip(&["explain-code", "db_connect", "--json"]);
+    let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert_eq!((v["code"].as_str(), v["area"].as_str()), (Some("DB_CONNECT"), Some("operator")), "{v}");
+    assert!(v["fix"].as_str().is_some_and(|f| f.contains("PostgreSQL")), "{v}");
+    // the area codes are untouched and the listing still holds only AREA.NAME codes
+    assert!(aip(&["explain-code", "WIRE.BAD_CONFIG"]).status.success());
+    assert!(listing().iter().all(|e| e["code"].as_str().is_some_and(well_formed)));
+}
+
+/// Every code the table explains is a code some crate really emits; a renamed or removed code must leave the table.
+#[test]
+fn every_explained_operator_code_is_emitted_by_a_crate() {
+    let codes = [
+        "SOURCE_IO",
+        "UNSUPPORTED_FORM",
+        "BAD_CONFIG",
+        "BAD_SCHEMA",
+        "SCHEMA_EXISTS",
+        "DB_CONFIG",
+        "DB_CONNECT",
+        "EXTERNAL_DEFAULT_REQUIRED",
+        "EXTERNAL_MAPPING_REQUIRED",
+        "WORKERS_REQUIRED",
+        "OUTPUT_IO",
+        "BAD_ARGUMENT",
+    ];
+    let mut files = Vec::new();
+    scan(&root().join("crates"), &mut files);
+    let sources: Vec<String> = files
+        .iter()
+        .filter(|f| {
+            f.extension().is_some_and(|x| x == "rs")
+                && !f.ends_with("crates/aip-cli/src/registry.rs")
+                && !f.components().any(|c| c.as_os_str() == "tests")
+        })
+        .filter_map(|f| std::fs::read_to_string(f).ok())
+        .collect();
+    for code in codes {
+        let quoted = format!("\"{code}\"");
+        assert!(sources.iter().any(|s| s.contains(&quoted)), "{code} is explained but no crate emits it");
+        let out = aip(&["explain-code", code]);
+        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("operator failure"), "{code}");
+    }
+}

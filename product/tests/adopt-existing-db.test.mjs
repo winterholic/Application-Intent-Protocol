@@ -13,7 +13,7 @@ import { test } from "node:test";
 import { requireTestDatabase, withDatabase } from "../test-support/postgres-guard.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
-const bin = resolve(process.env.AIP_BIN ?? join(root, process.env.CARGO_TARGET_DIR ?? "target", "debug/aip"));
+const bin = resolve(process.env.AIP_BIN ?? resolve(root, process.env.CARGO_TARGET_DIR || "target", "debug/aip"));
 const example = join(root, "product/examples/adopt-legacy-shop");
 const admin = requireTestDatabase({ admin: true }).raw;
 

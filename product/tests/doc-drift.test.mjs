@@ -12,15 +12,14 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 
 const root = resolve(import.meta.dirname, "../..");
-const bin = resolve(process.env.AIP_BIN ?? join(root, process.env.CARGO_TARGET_DIR ?? "target", "debug/aip"));
+const bin = resolve(process.env.AIP_BIN ?? resolve(root, process.env.CARGO_TARGET_DIR || "target", "debug/aip"));
 
 const docs = ["README.md", ...readdirSync(join(root, "product")).filter((name) => name.endsWith(".md")).sort().map((name) => `product/${name}`)];
 const text = (doc) => readFileSync(join(root, doc), "utf8");
 
-// Links to files another track has not written yet. Each entry is removed when the file lands: the test fails if one already exists.
-const PENDING_LINKS = new Map([
-  ["product/DEVELOPER-WORKFLOW.md -> ../plan-docs/final-1.0/evidence/FINAL-01-canonical-contract.md", "FINAL-01 evidence is written by the contract track"],
-]);
+// Links to files another track has not written yet: "<doc> -> <target as written>" with the reason. Each entry is removed when the
+// file lands; the test fails if a listed link already resolves.
+const PENDING_LINKS = new Map([]);
 // VERIFICATION.md is a dated log of what was run; it quotes an external adapter's own codes.
 const FOREIGN_CODES = new Set(["product/VERIFICATION.md CLIENT.BAD_ARGUMENT"]);
 
