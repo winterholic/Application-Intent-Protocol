@@ -164,7 +164,7 @@ composed = client.compose("Project", ["11"], [{"transition": "archive"},
 | 크기 상한 | 묶음 연산 20개, 묶음·조합이 건드리는 대상 행 1000개, 조합 단계 10개. 넘으면 `WIRE.BULK_LIMIT`. 값은 생성 계약의 `bundleLimits`에도 실린다 |
 | 참조 값 | create의 Ref 값은 호출자가 읽을 수 있는 행이어야 한다(D-A17). 안 보이는 행은 없는 행과 같은 `WIRE.MISSING_TARGET`이다 |
 | 타입 | TypeScript는 생성 binding의 `CreateContract`·`ComposeContract`로 값·id·`item` 출처를 검사한다. Python SDK는 정적 타입이 없고 서버가 검사한다. 성공 결과의 모양이 틀리면 둘 다 확정으로 보지 않고 같은 키로 다시 확인한다 |
-| 한계 | 계약이 create·compose를 공개하지 않고 전이만 있으면 `retryPending()` 결과 타입은 전이 하나의 것 그대로다. 그 계약에서 `bundle()`을 쓰면 pending 결과를 `applied` 유무로 좁혀 읽는다. 단계의 결과 전달은 앞 create의 ID로 제한된다. `compose` 안쪽에서 전이의 `input`·`patch`·`expect`를 공급할 수 없다. create는 Url·Time 필드를 받지 않는다 |
+| 한계 | 계약이 create·compose를 공개하지 않고 전이만 있으면 `retryPending()` 결과 타입은 전이 하나의 것 그대로다. 그 계약에서 `bundle()`을 쓰면 pending 결과를 `applied` 유무로 좁혀 읽는다. 단계의 결과 전달은 앞 create의 ID로 제한된다. `compose` 안쪽에서 전이의 `input`·`patch`·`expect`를 공급할 수 없다. 생성 TypeScript의 create 값 타입은 Url·Time 필드를 `never`로 만든다. 서버와 생성 Python 타입은 이 필드를 받으므로(서버는 Time을 ISO 8601 오프셋 포함 형식으로, Url을 NUL 없는 문자열로 검사한다) TypeScript에서는 타입 단언(`as never`) 없이는 쓸 수 없다. 이 `never`는 타입 표기일 뿐 런타임 검사가 아니다. 1.x 동안 계약 지문을 바꾸지 않으려고 그대로 두며, 고치면 해당 필드를 create에 노출한 정의의 지문이 바뀐다 |
 
 ### 앞에서 만든 행 사용
 

@@ -9,7 +9,7 @@
 - **Core IR**: `crates/aip-ir`의 `CORE_IR_VERSION`. 정의가 의미 분석을 거쳐 만들어지는 Core IR의 직렬화 태그다. 배포 저널에 저장되므로 protocol과 따로 움직인다(아래 "올리지 않은 표지").
 - **앱 매니페스트**: `aip.app.json`의 `$schema`. 형식 번호는 정수로 독립 증가한다.
 - **패키지 형식**: 앱 패키지 `BUILD.json`의 `format`.
-- **계약 지문**: `x-aip-contract`와 `/capabilities`의 `contractFingerprint`. 앱 단위 정체성이며 SemVer와 독립이다. 배포가 바뀌면 binding을 다시 생성해야 한다.
+- **계약 지문**: `x-aip-contract`와 `/capabilities`의 `contractFingerprint`. 앱 단위 정체성이며 SemVer와 독립이다. 배포가 바뀌면 binding을 다시 생성해야 한다. 1.x 동안 이 값의 계산식과 의미는 바뀌지 않는다. `/capabilities`에는 선택 필드 `canonicalContractFingerprint`(소문자 hex 64자, 언어 독립 정본 모델의 지문)가 함께 실린다. 서버가 고정한 범위의 같은 정의에서 `aip service catalog --canonical`이 내는 값과 같고, 헤더 검사, 생성 binding, 저장된 job에는 쓰이지 않으며 SDK는 무시해도 된다. 정본 지문으로의 교체는 protocol 2.0 후보다([근거](plan-docs/final-1.0/evidence/FINAL-01-canonical-contract.md)).
 
 ## 버전 대응
 

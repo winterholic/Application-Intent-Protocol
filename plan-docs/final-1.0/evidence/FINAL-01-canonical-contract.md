@@ -103,7 +103,7 @@ COMPATIBILITY.md의 "같은 지문이 같은 정책을 뜻하지 않는다"는 �
 
 1. **병행 계산(완료)**: `canonical::fingerprint`와 `--canonical` 옵션. 저장하지도 보내지도 않는다. 위험 없음.
 2. **비교 운영(완료, 도구)**: 릴리스 전에 `diff --canonical`로 `legacy-only`와 `canonical-only` 사례를 조사한다. 현재 저장소 141개 정의 사이에서 정본 지문이 기존 지문과 다른 변화를 내는 경우는 위 표의 범주뿐이다.
-3. **선택 추가(승인 필요)**: `/capabilities`에 `canonicalFingerprint` 필드를 **추가**한다. 같은 protocol major 안의 선택 필드 추가라 COMPATIBILITY.md의 규칙 안이다. 헤더와 job 저장 값은 그대로 둔다. 생성 binding에는 주석 줄로만 싣고 지문 입력(TS 모듈 본문)에는 넣지 않는다(넣으면 기존 지문이 움직인다).
+3. **선택 추가(완료, 2026-12-27 소유자 승인)**: `/capabilities`에 `canonicalFingerprint` 필드를 **추가**한다. 같은 protocol major 안의 선택 필드 추가라 COMPATIBILITY.md의 규칙 안이다. 헤더와 job 저장 값은 그대로 둔다. 구현: `spikes/spike-v6-transport/src/lib.rs`의 `add_canonical_fingerprint`(서버가 고정한 범위의 기존 지문에서 같은 범위를 찾아 그 범위의 정본 지문을 더한다. 요청 처리와 `/capabilities` 응답 조립 두 곳에서 한 줄씩 호출). `server.rs`는 건드리지 않았다. 필드 이름은 `canonicalContractFingerprint`, 값은 소문자 hex 64자다. 생성 binding에는 넣지 않는다(넣으면 기존 지문이 움직인다). 시험: `spikes/spike-v6-transport/tests/capabilities_canonical.rs`(두 wire, 기존 필드 불변, 같은 범위의 정본 값)와 `product/tests/capabilities-canonical.test.mjs`(실제 서비스에서 `catalog --canonical`과 같은 값, 정본 값은 헤더 핀으로 거부됨, Python `discover()`와 TS 읽기는 새 필드가 있어도 동작).
 4. **이중 허용(승인 필요)**: 서버가 `x-aip-contract`에 기존 값 또는 정본 값을 모두 허용한다. 새 SDK는 정본 값을 보낸다. 오래된 SDK와 binding은 계속 동작한다. 이 기간에 호환 manifest는 `oldFingerprint`와 `newFingerprint`에 어느 쪽이든 담을 수 있게 `aip-operation-compatibility/3`으로 올려야 한다(`확인 필요`: manifest 해석 코드가 알 수 없는 값 형식을 거부하는지).
 5. **전환(승인 필요, protocol 결정)**: 고정값을 정본으로 바꾼다. 그 전에 (a) job과 workflow의 저장 열은 계속 기존 지문(또는 별도 `contractId` 열)으로 두거나 큐를 비운다, (b) 모든 골든을 한 번에 다시 만든다(한 커밋에서 같은 이유로), (c) 이전 SDK는 이중 허용 기간이 끝나기 전까지 지원한다. protocol major를 올릴지는 소유자 결정이다.
 
@@ -117,9 +117,9 @@ COMPATIBILITY.md의 "같은 지문이 같은 정책을 뜻하지 않는다"는 �
 
 모두 현재 공개 계약 지문 값을 바꾸는 결정이라 진행하지 않았다. 권고안을 함께 적는다.
 
-1. **지문을 정본으로 교체할지.** 권고: 1.0 GA에서는 **교체하지 않는다.** 이유는 현재 값이 이미 배포된 binding, manifest, 큐의 job에 박혀 있고, 거짓 양성(선언 순서)과 거짓 음성(범위 확대, signal 페이로드)이 모두 문서화되어 도구로 탐지되며, 정책 변경은 digest fence가 막기 때문이다. 정본은 1.x에서 3단계(선택 필드)까지 더하고, 5단계는 protocol 2.0 후보로 둔다.
+1. **지문을 정본으로 교체할지.** 결정(2026-12-27): 1.x 동안 기존 지문을 유지하고 교체는 protocol 2.0 후보로 둔다. 원 권고: 1.0 GA에서는 **교체하지 않는다.** 이유는 현재 값이 이미 배포된 binding, manifest, 큐의 job에 박혀 있고, 거짓 양성(선언 순서)과 거짓 음성(범위 확대, signal 페이로드)이 모두 문서화되어 도구로 탐지되며, 정책 변경은 digest fence가 막기 때문이다. 정본은 1.x에서 3단계(선택 필드)까지 더하고, 5단계는 protocol 2.0 후보로 둔다.
 2. **wire 토큰 형식.** 접두사(`c1:<64hex>`)와 64자 소문자 hex 중 무엇인가. 서버가 `x-aip-contract`를 소문자 hex 정확히 64자로만 받고(`spikes/spike-v6-transport/src/lib.rs`의 헤더 파싱) MySQL 열이 64자다. 권고: 64자 hex를 유지하고, 정본임은 별도 필드 이름(`canonicalFingerprint`)으로 표시한다.
-3. **`/capabilities`와 생성 binding에 정본 지문을 노출할지.** 권고: `/capabilities`에는 3단계로 추가, binding 본문(지문 입력)에는 넣지 않는다.
+3. **`/capabilities`와 생성 binding에 정본 지문을 노출할지.** 결정: `/capabilities` 선택 필드만 추가(완료), binding에는 넣지 않는다. 원 권고: `/capabilities`에는 3단계로 추가, binding 본문(지문 입력)에는 넣지 않는다.
 4. **계약의 범위.** 정본에서 `nativePlan`, 쓰기 확장 `access`, 호출 입력 선언 순서를 뺐고 범위·Text 종류·report 정의·signal·upsert 키를 넣었다. `budget deadline·cost`, 확장 `deadline`, operation `deadline`은 호출자가 체감하는 한도라서 operation `deadline`과 `budget rows`는 넣고 나머지는 뺐다. 이 경계가 맞는지 소유자 확인이 필요하다.
 5. **job·workflow 저장 열**의 장기 정체성(기존 지문 유지, 별도 열, 또는 비우기)은 5단계의 선행 조건이다.
 

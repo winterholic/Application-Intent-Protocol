@@ -94,6 +94,16 @@ fn capability_available(
 // Describe route availability, not permission, dependency health or every
 // feature within an operation. The generated definition fingerprint is kept
 // separate from this deployment-specific metadata.
+/// FINAL-01 step 3: `/capabilities` also reports the language-independent canonical fingerprint of the same scope, as an optional member
+/// next to the unchanged `contractFingerprint`. Nothing reads it for admission; clients may ignore it.
+fn add_canonical_fingerprint(result: &mut Value, path: &str, facts: &Value, wire: IdWire, served_legacy: &str) {
+    if path == "/capabilities" {
+        if let Some(canonical) = spike_v5_sdk::canonical::fingerprint_of_served(facts, wire, served_legacy) {
+            result["canonicalContractFingerprint"] = json!(canonical);
+        }
+    }
+}
+
 fn capability_catalog(facts: &Value, runtime: &server::Runtime, wire: IdWire, declarations: bool) -> Value {
     let relational = runtime.infrastructure.relational.as_ref();
     let durable_configured =
@@ -2966,6 +2976,7 @@ async fn serve_request(
             let mut result = capability_catalog(&facts, &runtime, wire, spike_v5_sdk::public_catalog::projection_request(&body) == Ok(true));
             if let Some(fingerprint) = contract_fingerprint.as_ref() {
                 result["contractFingerprint"] = json!(&**fingerprint);
+                add_canonical_fingerprint(&mut result, &path, &facts, wire, fingerprint);
             }
             return reply(&mut w, &result.to_string()).await;
         }
@@ -3373,6 +3384,7 @@ async fn serve_request(
             compatibility_echo(&mut result, &runtime, client, wire);
         } else if let Some(fingerprint) = contract_fingerprint {
             result["contractFingerprint"] = json!(&*fingerprint);
+            add_canonical_fingerprint(&mut result, &path, &facts, wire, &fingerprint);
         }
         // 커밋된 결과를 인증 거부로 바꾸면 클라이언트가 실제 쓰기 효과를 놓친다.
         if let Some(session) = session.as_ref().filter(|_| ["/read", "/extension", "/operation", "/capabilities"].contains(&path.as_str())) {

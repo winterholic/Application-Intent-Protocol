@@ -97,9 +97,25 @@ TS 쪽을 서버와 맞추려면 `create_value_type`의 `never` 분기를 지워
 - `cargo test --test language_compat_golden --test canonical_golden --test legacy_fingerprint_golden`(`spikes/spike-v5-sdk`): 각 1·2·1 passed.
 - `node --test --test-concurrency=1 product/tests/sdk-contract-semantics.test.mjs`(`aip-cli` 빌드 뒤, PG17): 5 pass, 0 fail(nullable, Decimal, Uuid, 입력 산술, refs, compose, 쓰기 확장, 응답 유실 복구, 계약 지문 불일치를 TS와 Python에서 같은 순서로 실행).
 
+## 5.1 Time·Url 생성 타입: 결정과 1.x에서 고칠 때의 영향
+
+결정(2026-12-27): 지문 불변을 우선해 **고치지 않는다.** `product/SDK.md`의 한계 행을 정확한 문장으로 고쳤다(TS create 값 타입은 `never`, 서버와 Python은 받음, 타입 표기일 뿐 런타임 검사가 아님, `as never` 필요).
+
+1.x에서 고칠 경우의 영향: `create_value_type`의 `never` 분기를 지우면 정의 8개의 공개 지문이 바뀐다(저장소 `.aip` 142개를 기준으로 분기를 임시로 지우고 지문 골든을 다시 만들어 센 값. 되돌렸다).
+
+- `plan-docs/backend-capability/app01-computed-native-seam/seam.aip`
+- `plan-docs/backend-capability/app01-dynamic-native-mint-reference/fixture.aip`
+- `porting/flaskbb/app.aip`
+- `product/tests/fixtures/facereview-mysql/facereview.aip`
+- `product/tests/fixtures/memoir-notes/notes.aip`
+- `verification/1.0-consumers/apps/taskshare/app.aip`
+- 이 작업의 시험 fixture 2개(`wire-types.aip`, `wire-types.reordered.aip`)
+
+영향받는 정의의 배포 데이터에서는 `aip_jobs.contract_digest`가 all-extensions 지문이라(FINAL-01 6절) 지문이 바뀌면 큐의 job과 멱등 키가 같은 문제를 겪는다. 고치려면 해당 정의를 쓰는 배포에서 큐를 비우고 binding을 다시 만들어야 한다.
+
 ## 6. 결정 필요
 
-1. **TS create 타입의 Time·Url `never`**를 서버와 Python에 맞출지(`create_value_type`의 `never` 분기 삭제). 맞추면 해당 정의의 공개 지문이 바뀐다. 권고: 지문이 바뀌는 정의가 거의 없는 지금(GA 전) 한 번에 바꾸고 골든을 다시 만들거나, 바꾸지 않고 `product/SDK.md`의 "create는 Url·Time 필드를 받지 않는다"를 "TS 타입이 `never`이며 서버는 받는다. 값은 `as never` 변환 없이는 쓸 수 없다"로 고친다. 지문 불변 원칙이 우선이면 후자.
+1. (결정 완료, 위 5.1: 고치지 않음) **TS create 타입의 Time·Url `never`**를 서버와 Python에 맞출지(`create_value_type`의 `never` 분기 삭제). 맞추면 해당 정의의 공개 지문이 바뀐다. 권고: 지문이 바뀌는 정의가 거의 없는 지금(GA 전) 한 번에 바꾸고 골든을 다시 만들거나, 바꾸지 않고 `product/SDK.md`의 "create는 Url·Time 필드를 받지 않는다"를 "TS 타입이 `never`이며 서버는 받는다. 값은 `as never` 변환 없이는 쓸 수 없다"로 고친다. 지문 불변 원칙이 우선이면 후자.
 2. **문법 버전 필드 도입 여부**(위 4절). 권고: 도입하지 않음.
 
 ## 7. 다른 트랙 파일

@@ -736,3 +736,13 @@ pub fn compare(before: &Value, after: &Value, wire: IdWire, scope: Scope) -> Val
         "changes": changes(&model_before, &model_after),
     })
 }
+
+/// The canonical fingerprint of the same scope as a served legacy fingerprint (`/capabilities.contractFingerprint`).
+/// A server pins one of three scopes depending on how it was started; the legacy value tells which. `None` when the value
+/// matches no scope (a malformed or foreign pin), in which case nothing is reported.
+pub fn fingerprint_of_served(facts: &Value, wire: IdWire, served_legacy: &str) -> Option<String> {
+    [Scope::Apply, Scope::Extensions, Scope::AllExtensions]
+        .into_iter()
+        .find(|scope| scope.fingerprint(facts, wire) == served_legacy)
+        .map(|scope| fingerprint(facts, wire, scope))
+}
