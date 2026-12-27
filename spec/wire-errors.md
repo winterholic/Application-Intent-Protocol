@@ -1017,5 +1017,5 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 `class` server, `retry` later
 
-- 원인: The official extension worker failed to run or answer. A job step is retried by the server itself.
-- 수정: Send again after a short delay; report the `x-request-id` if it persists.
+- 원인: The official extension worker failed to run or answer, or answered outside its frame protocol (a line on stdout that is not a frame, an unknown frame type, a malformed frame). A job step is retried by the server itself.
+- 수정: Send again after a short delay; report the `x-request-id` if it persists. If it keeps failing, check that the extension code writes nothing to stdout (use stderr for logs).

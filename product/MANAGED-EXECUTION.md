@@ -299,12 +299,15 @@ The relational transaction cannot include these writes, so they follow the origi
 
 ### 확장 ABI
 
+등급(안정·실험적·내부), 오류와 예산·취소·정산 계약, worker frame protocol의 정본은 [확장 ABI](EXTENSION-ABI.md)다. 아래는 ABI 선언의 동작이다.
+
 확장 모듈은 자신이 기대하는 worker ABI 버전을 선언할 수 있다. Node는 `export const aipAbi = 1;`, Python은 모듈 변수 `AIP_ABI = 1`이다. 선언하지 않은 확장은 ABI 1로 본다(기존 확장은 수정 없이 계속 동작한다). 현재 worker가 지원하는 ABI는 1이며 `ctx.abi`로 확인할 수 있다(`ctx.d.ts`, `aip_ctx.py`).
 
 - 선언이 1부터 지원 버전 사이의 정수가 아니면(더 높은 ABI, 0, 음수, 실수, 문자열, null, bool, 안전하지 않은 큰 정수) 확장 함수는 **실행되지 않고** `WIRE.EXTENSION_ABI_UNSUPPORTED`로 끝난다. retry는 `never`이고 durable job은 시도 1회로 `FAILED`가 된다. 메시지는 고정 문장이며 모듈 이름, 값, 원인을 싣지 않는다.
 - worker가 직접 이 코드를 만들어 보내도 신뢰하지 않는다. 확장이 `AipError`로 같은 코드를 위조하면 일반 `WIRE.EXTENSION_ERROR`로 처리한다.
 - 호환 정책: 같은 ABI 번호 안에서는 `ctx` 필드와 메서드를 추가만 한다. 기존 필드의 의미, 이름, 오류 코드를 바꾸거나 제거하는 변경은 ABI 번호를 올린다. 새 ABI를 지원하는 worker도 낮은 ABI 선언을 계속 받아들이는 것이 목표이며, 어느 버전을 몇 번 동안 받아들일지는 ABI를 처음 올릴 때 정한다.
 - worker 소스는 구현 digest에 들어가므로(`worker_abi_digest`) worker가 바뀐 서버로 업그레이드하면 이미 수락된 durable job이 한 번 `WIRE.IMPLEMENTATION_CHANGED`로 끝난다. 아래 Upgrade 주의와 같다.
+- 확장 코드는 stdout에 쓰지 않는다(`console.log`, `print`). stdout은 worker frame 채널이라 JSON frame이 아닌 줄과 모르는 frame type은 건너뛰지 않고 `WIRE.WORKER_FAILED`로 끝낸다. 로그는 stderr로 보낸다.
 - 검증: `spikes/spike-v4-worker/tests/python_frame_limit.py`의 `ExtensionAbiTest`(같은 선언 행렬을 Node와 Python에 적용), `spikes/spike-v6-transport/tests/extension_abi.rs`(읽기 operation, 쓰기 확장, job; 두 언어의 결과가 같음).
 - 결정 기록: [EXEC-01](../plan-docs/decisions/EXEC-01-extension-abi-2026-12-26-claude.md).
 

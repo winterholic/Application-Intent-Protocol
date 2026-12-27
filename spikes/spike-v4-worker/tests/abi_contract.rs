@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use spike_v1_fixture::{load_str, Form};
 use spike_v2_read::id_wire::IdWire;
 use spike_v2_read::plan::{Caller, Reject};
+use spike_v4_worker::write::{invoke_write_action, untag, WriteActionHost};
 use spike_v4_worker::{invoke_job, invoke_operation, Isolation, JobHost, Lang, Worker, WorkerLaunchConfig, EXTENSION_ABI};
 use std::collections::HashMap;
 use std::fs;
@@ -98,6 +99,8 @@ const SOURCE: &str = "actor principal\n\
 operation read plain { input { text: Text } output { value: Text } allow actor != null effect none deadline 3s implementation \"capture.run\" }\n\
 operation job managed { input { text: Text } output { value: Text } allow actor != null effect managed access http.echo deadline 3s implementation \"capture.run\" }\n\
 operation job flood { input { text: Text } output { value: Text } allow actor != null effect managed access http.echo deadline 20s implementation \"budget.flood\" }\n\
+operation job shape { input { text: Text } output { value: Text(1..5) } allow actor != null effect managed access http.echo deadline 5s implementation \"shape.run\" }\n\
+operation job slow { input { text: Text } output { value: Text } allow actor != null effect managed access http.echo deadline 1s implementation \"shape.slow\" }\n\
 operation job denied { input { text: Text } output { value: Text } allow actor != null effect managed access http.echo deadline 5s implementation \"budget.denied\" }\n";
 
 fn caller() -> Caller {
@@ -197,5 +200,99 @@ async fn a_job_cannot_catch_its_way_past_the_call_budget_or_a_missing_grant() {
         assert_eq!(error.code, "WIRE.ACCESS_NOT_DECLARED", "{lang:?}");
         assert_eq!(host.0, 0, "{lang:?}");
         worker.stop().await;
+    }
+}
+
+const SHAPES: &[(Lang, &str, &str)] = &[
+    (
+        Lang::Node,
+        "shape.mjs",
+        "export function run(input, ctx) {\n  switch (input.text) {\n    case 'ok': return { value: 'fine' };\n    case 'extra': return { value: 'fine', more: 1 };\n    case 'missing': return {};\n    case 'type': return { value: 7 };\n    case 'range': return { value: 'toolong' };\n    case 'null': return null;\n    case 'nan': return { value: NaN };\n    default: return 'bare';\n  }\n}\n\
+         export async function slow(input, ctx) {\n  await new Promise((resolve) => setTimeout(resolve, 4000));\n  return { value: 'late' };\n}\n",
+    ),
+    (
+        Lang::Python,
+        "shape.py",
+        "def run(input, ctx):\n    return {'ok': {'value': 'fine'}, 'extra': {'value': 'fine', 'more': 1}, 'missing': {}, 'type': {'value': 7}, 'range': {'value': 'toolong'}, 'null': None, 'nan': {'value': float('nan')}}.get(input['text'], 'bare')\n\n\
+         async def slow(input, ctx):\n    import asyncio\n    await asyncio.sleep(4)\n    return {'value': 'late'}\n",
+    ),
+];
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_job_result_must_match_its_declared_output_and_ends_at_its_deadline() {
+    let facts = load_str(SOURCE, Form::A).unwrap().execution;
+    for &(lang, file, source) in SHAPES {
+        let dir = temp_dir("shape");
+        fs::write(dir.0.join(file), source).unwrap();
+        for (text, expected) in [
+            ("ok", Ok(json!({"value": "fine"}))),
+            ("extra", Err("WIRE.OUTPUT_INVALID")),
+            ("missing", Err("WIRE.OUTPUT_INVALID")),
+            ("type", Err("WIRE.OUTPUT_INVALID")),
+            ("range", Err("WIRE.OUTPUT_INVALID")),
+            ("null", Err("WIRE.OUTPUT_INVALID")),
+            ("bare", Err("WIRE.OUTPUT_INVALID")),
+            // A value JSON cannot carry is an extension failure, never a silently changed output.
+            ("nan", Err("WIRE.EXTENSION_ERROR")),
+        ] {
+            let mut worker = Worker::start(lang, dir.0.to_str().unwrap()).await;
+            let result = invoke_job(&mut worker, &facts, "shape", &json!({"text": text}), &caller(), IdWire::Legacy, &mut Counting(0)).await;
+            worker.stop().await;
+            assert_eq!(result.as_ref().map_err(|e| e.code), expected.as_ref().map_err(|code| *code), "{lang:?} {text}");
+        }
+        // The execution budget is the declared deadline: the host stops waiting at 1s although the extension needs 4s.
+        let mut worker = Worker::start(lang, dir.0.to_str().unwrap()).await;
+        let started = std::time::Instant::now();
+        let error = invoke_job(&mut worker, &facts, "slow", &json!({"text": "a"}), &caller(), IdWire::Legacy, &mut Counting(0)).await.unwrap_err();
+        assert_eq!(error.code, "WIRE.DEADLINE_EXCEEDED", "{lang:?}");
+        assert!(started.elapsed() < std::time::Duration::from_millis(2500), "{lang:?}: {:?}", started.elapsed());
+        worker.stop().await;
+    }
+}
+
+struct CountingWrites(usize);
+impl WriteActionHost for CountingWrites {
+    fn apply<'a>(
+        &'a mut self,
+        _: &'a str,
+        _: &'a Value,
+        _: &'a Caller,
+        _: IdWire,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, Reject>> + Send + 'a>> {
+        self.0 += 1;
+        Box::pin(async { Ok(json!({"created": [{"id": "1"}]})) })
+    }
+}
+
+const WRITES: &[(Lang, &str, &str)] = &[
+    (
+        Lang::Node,
+        "w.mjs",
+        "export async function flood(input, ctx) {\n  for (let i = 0; i < 25; i++) {\n    try { await ctx.data.create('Thing', { a: i }, `k${i}`); } catch (e) { /* the refusal is already recorded by the host */ }\n  }\n  return { value: 'done' };\n}\n",
+    ),
+    (
+        Lang::Python,
+        "w.py",
+        "async def flood(input, ctx):\n    for i in range(25):\n        try:\n            await ctx.data.create('Thing', {'a': i}, f'k{i}')\n        except Exception:\n            pass\n    return {'value': 'done'}\n",
+    ),
+];
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_write_extension_is_capped_at_twenty_ctx_calls_and_cannot_catch_its_way_to_success() {
+    let facts = json!({"resources": {"Thing": {"extensions": {"flood": {
+        "kind": "write", "input": [], "output": [["value", "Text", null]], "deadlineMs": 5000,
+        "implementation": "w.flood", "access": {"create.Thing": {}}
+    }}}}});
+    for &(lang, file, source) in WRITES {
+        let dir = temp_dir("writes");
+        fs::write(dir.0.join(file), source).unwrap();
+        let mut worker = Worker::start(lang, dir.0.to_str().unwrap()).await;
+        let mut host = CountingWrites(0);
+        let error =
+            invoke_write_action(&mut host, &mut worker, &facts, "Thing.flood", &json!({}), &caller(), IdWire::Legacy).await.err().expect("poisoned");
+        worker.stop().await;
+        assert_eq!(error.code, "WIRE.EXTENSION_ERROR", "{lang:?}: success after a refused ctx call is not success");
+        assert_eq!(untag(&error.msg).map(|(cause, _)| cause), Some("ctx.create.call_limit"), "{lang:?}: {}", error.msg);
+        assert_eq!(host.0, spike_v4_worker::write::MAX_CTX_CALLS, "{lang:?}: calls beyond the cap never reach the host");
     }
 }

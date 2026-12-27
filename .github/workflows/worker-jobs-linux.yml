@@ -139,6 +139,11 @@ jobs:
       - name: Prove Linux worker sandbox boundaries with Bubblewrap
         if: ${{ !cancelled() }}
         run: AIP_TEST_BWRAP=1 cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --lib isolation::tests --locked --target-dir target
+      - name: Prove the extension frame protocol fails closed inside Bubblewrap (FINAL-13)
+        if: ${{ !cancelled() }}
+        run: |
+          AIP_TEST_BWRAP=1 cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --test abi_protocol --test abi_contract -- --nocapture
+          python3 -W error::ResourceWarning spikes/spike-v4-worker/tests/python_frame_limit.py ExtensionAbiContractTest ExtensionAbiTest -v
       - name: Run durable worker, retry, schedule, webhook and outbox jobs
         if: ${{ !cancelled() }}
         run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test job_retry --test job_breaker --test job_effect_faults --test durable_nested_recovery --test durable_multi_instance --test job_queues --test triggers --test outbox --test otlp --test audit_scope --test egress_limit --test job_convert --test job_provider --test encryption_gate --test encryption_e2e --test bundle_http --test log_line_closed_stderr

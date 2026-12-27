@@ -19,7 +19,10 @@ fn facts() -> Value {
 }
 
 fn isolation() -> Isolation {
-    if cfg!(target_os = "macos") {
+    // The Linux worker workflow sets AIP_TEST_BWRAP=1 to run the same matrix inside Bubblewrap.
+    if cfg!(target_os = "linux") && std::env::var_os("AIP_TEST_BWRAP").is_some() {
+        Isolation::LinuxBubblewrap
+    } else if cfg!(target_os = "macos") {
         Isolation::MacNetDeny
     } else {
         Isolation::None
