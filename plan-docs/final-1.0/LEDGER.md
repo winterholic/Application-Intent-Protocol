@@ -31,7 +31,8 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | D SDK·DX | FINAL-10, FINAL-12, FINAL-14 | 서브에이전트 D | `spikes/spike-v5-sdk/src/python.rs`, `product/python/`, TS 런타임, 템플릿·예제 | IN_PROGRESS |
 | E 배포·마이그레이션 | FINAL-04, FINAL-08, FINAL-11 | 서브에이전트 E | `crates/aip-cli/src/main.rs`, `crates/aip-migrate/`, preflight 모듈 | IN_PROGRESS |
 | F 매트릭스·독립 검증 | FINAL-16, FINAL-17 | 서브에이전트 F(+독립 구현자) | `plan-docs/final-1.0/matrix/`, `verification/final-1.0/` | IN_PROGRESS |
-| 후속 | FINAL-03, FINAL-13 | 메인 배정 예정 | 대형 모듈 분리, 확장 ABI 계약 | TODO |
+| G 확장 ABI | FINAL-13 | 서브에이전트 G | `spikes/spike-v4-worker/`, worker 런타임, `product/{EXECUTION,MANAGED-EXECUTION}.md`, ABI 문서 | IN_PROGRESS |
+| 후속 | FINAL-03 | 메인 배정 예정(트랙 A..E 통합 후) | 대형 모듈 분리, 중복 판단 제거 | TODO |
 | 통합 | FINAL-18 | 메인 | 고정 SHA RC 검증 | TODO |
 
 ## 항목 상태
@@ -50,7 +51,7 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | FINAL-10 | TS/Python SDK | IN_PROGRESS | | |
 | FINAL-11 | DB 어댑터 공통 의미 | IN_PROGRESS | | |
 | FINAL-12 | DX·AI-native | IN_PROGRESS | | |
-| FINAL-13 | 확장 ABI·관리형 실행 수명 | TODO | | |
+| FINAL-13 | 확장 ABI·관리형 실행 수명 | IN_PROGRESS | | |
 | FINAL-14 | 패키징·설치·템플릿 | IN_PROGRESS | | |
 | FINAL-15 | 장시간 혼합 부하·장애 복구 | IN_PROGRESS | A4 | |
 | FINAL-16 | 독립 범용성 검증 | IN_PROGRESS | | |
@@ -60,7 +61,7 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 ## 실행 환경 규칙
 
 - Rust: 트랙별 `CARGO_TARGET_DIR=/Volumes/Backup/projects/aip/aip-target-final-<트랙>`, `CARGO_INCREMENTAL=0`.
-- 임시 PostgreSQL 17/MySQL은 트랙별 포트(A 5571x, B 5572x, C 5573x, D 5574x, E 5575x, F 5576x)와 고유 데이터 디렉터리를 쓰고 끝나면 지운다.
+- 임시 PostgreSQL 17/MySQL은 트랙별 포트(A 5571x, B 5572x, C 5573x, D 5574x, E 5575x, F 5576x, G 5577x)와 고유 데이터 디렉터리를 쓰고 끝나면 지운다.
 - Linux 전용 검증은 `gh workflow run <wf>.yml --ref main`으로 개별 워크플로만 실행한다. release-candidate·release는 FINAL-18에서만, 메인이 실행한다.
 - push는 origin/main rebase 후 fast-forward만. force push 금지.
 
