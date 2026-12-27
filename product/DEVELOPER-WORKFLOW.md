@@ -45,6 +45,8 @@ aip service gen product/tests/fixtures/facereview-mysql/facereview.aip --wire de
 
 정의 변경 뒤 `aip service diff NEW_DEFINITION --against OLD_DEFINITION --wire decimal`을 실행한다. 실행 digest, 전체/읽기 전용 fingerprint, 변경 member 이름, row/field policy 및 exposure 변화가 표시된다. `impact=requires-review`는 호환/비호환을 결정하지 않았다는 뜻이다. `identical-definition`도 live DB 또는 구성의 일치를 증명하지 않는다. 실제 migration plan과 적용 전 승인·schema fence는 별도로 필요하다.
 
+`--canonical`을 더하면 언어 독립 계약 모델(`aip-canonical-contract/1`)의 지문을 현재 공개 지문 옆에 보여 준다. `aip service diff NEW --against OLD --canonical`은 두 지문이 "같음/달라짐"에 동의하는지(`agreement`: `identical`·`both-changed`·`legacy-only`·`canonical-only`)와 계약 의미가 달라진 경로를 낸다. `aip service catalog FILE --canonical`은 지문 비교와 정규화된 모델을 낸다. 클라이언트가 고정하는 값은 여전히 기존 공개 지문이고 정규 지문은 비교용이다([FINAL-01 증거](../plan-docs/final-1.0/evidence/FINAL-01-canonical-contract.md)).
+
 실제 API 실행은 [SDK](SDK.md), [EXECUTION](EXECUTION.md), [MANAGED-EXECUTION](MANAGED-EXECUTION.md)에 따라 격리된 테스트 배포에서 한다. 오류는 `aip explain-code WIRE.BAD_VALUE --json`으로 확인한다. 필수 검사를 끄거나 토큰·실제 사용자 데이터·미확정 쓰기를 새 key로 재전송하지 않는다.
 
 ## 소비자 앱 검증의 계약 일치 조건

@@ -82,8 +82,12 @@ pub enum Command {
         wire: Wire,
         /// Print only the caller-visible declarations (`aip-public-declarations/1`) and the feature registry: the exact value
         /// an authenticated `POST /capabilities` returns for the `projection` opt-in and the SDKs expose.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "canonical")]
         public: bool,
+        /// Print the language-independent canonical contract model (`aip-canonical-contract/1`) with its fingerprint next to the
+        /// legacy public fingerprint for each scope. The legacy value is still the one clients pin (FINAL-01).
+        #[arg(long)]
+        canonical: bool,
     },
     /// Compare two local definitions using normalized execution facts and SDK fingerprints
     Diff {
@@ -92,6 +96,10 @@ pub enum Command {
         against: PathBuf,
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
+        /// Also compare the canonical contract model of both definitions: canonical and legacy fingerprints side by side, whether they
+        /// agree on changed/unchanged, and the paths where the contract meaning differs.
+        #[arg(long)]
+        canonical: bool,
     },
     /// Build the operator manifest that lets two adjacent versions of one definition answer each other (OPS-01). Either definition may be
     /// any of the five authoring forms (`.aip`, `.e.ts`, `.e.py`, `.h.ts`, `.h.py`). Refuses a pair whose existing operations, policies or
@@ -2292,6 +2300,38 @@ fn public_catalog(facts: &Value, wire: Wire) -> Value {
     })
 }
 
+/// FINAL-01: the canonical contract next to the legacy fingerprint, per deployment scope. Local author tool; nothing is pinned to it yet.
+fn canonical_catalog(facts: &Value, wire: Wire) -> Value {
+    use spike_v5_sdk::compatibility::Scope;
+    let id_wire = wire.id_wire();
+    let scopes = [Scope::Apply, Scope::Extensions, Scope::AllExtensions];
+    let legacy: serde_json::Map<String, Value> =
+        scopes.iter().map(|scope| (scope.label().to_owned(), json!(scope.fingerprint(facts, id_wire)))).collect();
+    let canonical: serde_json::Map<String, Value> =
+        scopes.iter().map(|scope| (scope.label().to_owned(), json!(spike_v5_sdk::canonical::fingerprint(facts, id_wire, *scope)))).collect();
+    json!({
+        "ok":true,"catalogVersion":"aip-canonical-catalog/1","scope":"local-definition","deploymentChecked":false,
+        "canonicalVersion":spike_v5_sdk::canonical::VERSION,
+        "idWire":id_wire.label(),
+        "pinnedFingerprint":"legacy",
+        "legacyFingerprints":legacy,
+        "canonicalFingerprints":canonical,
+        "executionDigest":spike_v1_fixture::digest(facts),
+        "model":spike_v5_sdk::canonical::model(facts, id_wire, Scope::AllExtensions)
+    })
+}
+
+fn canonical_diff(before: &Value, after: &Value, wire: Wire) -> Value {
+    use spike_v5_sdk::compatibility::Scope;
+    let id_wire = wire.id_wire();
+    json!({
+        "version":spike_v5_sdk::canonical::VERSION,
+        "pinnedFingerprint":"legacy",
+        "allExtensions":spike_v5_sdk::canonical::compare(before, after, id_wire, Scope::AllExtensions),
+        "readOnly":spike_v5_sdk::canonical::compare(before, after, id_wire, Scope::Extensions)
+    })
+}
+
 fn named_changes(before: &Value, after: &Value) -> Value {
     named_changes_except(before, after, &[])
 }
@@ -2700,10 +2740,13 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             Ok(check_report(&checked, worker_extensions))
         }
         Command::Preflight { file, config, adapter, live } => preflight::run(preflight::Request { file, config, adapter, live }).await,
-        Command::Catalog { file, wire, public } => {
+        Command::Catalog { file, wire, public, canonical } => {
             let facts = load(&file, false)?.output.execution;
             if public {
                 return Ok(public_catalog(&facts, wire));
+            }
+            if canonical {
+                return Ok(canonical_catalog(&facts, wire));
             }
             Ok(definition_catalog(&facts, wire))
         }
@@ -2721,10 +2764,14 @@ async fn run_command(command: Command) -> Result<Value, Value> {
                 out: out.as_deref(),
             })
         }
-        Command::Diff { file, against, wire } => {
+        Command::Diff { file, against, wire, canonical } => {
             let before = load(&against, false)?.output.execution;
             let after = load(&file, false)?.output.execution;
-            Ok(definition_diff(&before, &after, wire))
+            let mut report = definition_diff(&before, &after, wire);
+            if canonical {
+                report["canonicalContract"] = canonical_diff(&before, &after, wire);
+            }
+            Ok(report)
         }
         Command::ExplainRead { file, request, wire, actor, now, sql } => {
             let facts = load(&file, false)?.output.execution;
@@ -5269,6 +5316,28 @@ mod binding_generation_tests {
         assert_eq!(diff["otherSections"]["added"], json!(["offline_diff_test"]));
         assert_eq!(diff["compatibilityAssessed"], false);
         assert_eq!(diff["impact"], "requires-review");
+    }
+
+    #[test]
+    fn canonical_catalog_and_diff_report_both_fingerprints_without_replacing_the_pinned_one() {
+        let facts = fixture_facts();
+        let catalog = canonical_catalog(&facts, Wire::Decimal);
+        assert_eq!(catalog["pinnedFingerprint"], "legacy");
+        assert_eq!(
+            catalog["legacyFingerprints"]["all-extensions"],
+            spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::DecimalString)
+        );
+        assert_eq!(catalog["legacyFingerprints"]["extensions"], spike_v5_sdk::contract_fingerprint_with_extensions(&facts, IdWire::DecimalString));
+        assert_eq!(catalog["canonicalVersion"], "aip-canonical-contract/1");
+        assert_ne!(catalog["canonicalFingerprints"]["all-extensions"], catalog["legacyFingerprints"]["all-extensions"]);
+        assert_eq!(catalog["model"]["version"], "aip-canonical-contract/1");
+        // The default catalog keeps its exact shape: the canonical view is opt-in.
+        assert!(definition_catalog(&facts, Wire::Decimal).get("canonicalFingerprints").is_none());
+        let same = canonical_diff(&facts, &facts, Wire::Decimal);
+        assert_eq!(same["allExtensions"]["agreement"], "identical");
+        assert_eq!(same["readOnly"]["agreement"], "identical");
+        assert_eq!(same["pinnedFingerprint"], "legacy");
+        assert!(definition_diff(&facts, &facts, Wire::Decimal).get("canonicalContract").is_none());
     }
 
     #[test]
