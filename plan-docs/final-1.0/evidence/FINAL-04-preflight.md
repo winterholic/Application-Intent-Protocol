@@ -34,6 +34,10 @@ Track E, 2026-12-27. 구현 커밋 `ed902e76`(main에 push됨).
 - `cargo test -p aip-service --features mysql --test privacy_mysql_refusal --test encryption_mysql_refusal`: 통과(기존 MySQL 거부 문구 유지).
 - `cargo build -p aip-cli --features mysql`: 오류 없음.
 
+## 후속(메인 결정 3): 시작 경고
+
+`serve`는 job 또는 worker 구현을 선언했는데 `workers`가 없는 구성을 막지 않는다. 서버가 `listening` 이벤트를 낸 뒤 stderr에 `startup_warning` JSON 한 줄(`code: WORKERS_REQUIRED`, preflight와 같은 문구와 fix)을 남긴다. 서비스 조립부(`lib.rs::serve`, `mysql_service.rs::serve`)에서 내며 `server.rs`는 건드리지 않았다. 시작을 거부할 때의 stderr 한 줄 오류 계약을 깨지 않도록 listening 이후에 낸다(처음에 시작 전에 냈다가 `mysql_adoption_flow`가 stderr 전체를 JSON으로 읽는 것을 깨서 이 순서로 바꿨다). 시험: `preflight.rs`의 `startup_warnings` 확인(경고 1줄, 정상 구성은 0줄).
+
 ## 한계와 미실행
 
 - 운영 인프라 table(rate limit, outbox, audit, privacy, 객체 ledger)이 만들어졌는지는 보지 않는다. `serve`가 권한이 있으면 만들고 없으면 거부하며 `aip service provision`이 같은 일을 한다.

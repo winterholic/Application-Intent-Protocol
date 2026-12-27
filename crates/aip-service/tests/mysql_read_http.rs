@@ -209,7 +209,7 @@ async fn mysql_read_path_serves_policy_reads_and_fences_ddl() {
     backend.check_server_profile().await.expect("MySQL 8.4 strict profile");
 
     let wire = IdWire::Legacy;
-    let contract = spike_v5_sdk::contract_fingerprint_with_apply(&facts, wire);
+    let contract = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire);
     let server = listen_relational(
         facts.clone(),
         wire,

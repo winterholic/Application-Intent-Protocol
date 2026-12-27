@@ -1246,15 +1246,8 @@ pub async fn listen_relational_with_worker_writes(
     if let Some(extensions) = &extensions {
         infrastructure.worker_launch.probe(extensions.lang, &extensions.dir).await?;
     }
-    let fingerprint = facts["resources"].is_object().then(|| {
-        if enable_write_extensions || infrastructure.relational_jobs.is_some() {
-            spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire).into()
-        } else if extensions.is_some() {
-            spike_v5_sdk::contract_fingerprint_with_extensions(&facts, wire).into()
-        } else {
-            spike_v5_sdk::contract_fingerprint_with_apply(&facts, wire).into()
-        }
-    });
+    // The same contract the PostgreSQL listeners announce and `aip service gen` writes: the adapter does not change what a client is built against.
+    let fingerprint = facts["resources"].is_object().then(|| spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire).into());
     listen_with_fingerprint(
         facts,
         wire,

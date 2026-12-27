@@ -274,11 +274,7 @@ impl Fixture {
         backend.check_server_profile().await.expect("MySQL 8.4 strict profile");
         let wire = IdWire::DecimalString;
         let deployed = deployment.facts;
-        let contract = if jobs_dir.is_some() {
-            spike_v5_sdk::contract_fingerprint_with_all_extensions(&deployed, wire)
-        } else {
-            spike_v5_sdk::contract_fingerprint_with_apply(&deployed, wire)
-        };
+        let contract = spike_v5_sdk::contract_fingerprint_with_all_extensions(&deployed, wire);
         let auth = Arc::new(StubAuth::default());
         let mut infrastructure = options.infrastructure;
         if let Some(declaration) = &tenancy {

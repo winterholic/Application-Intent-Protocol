@@ -112,6 +112,26 @@ impl Fixture {
         (out.status.code().unwrap(), report)
     }
 
+    /// The `startup_warning` lines a started server wrote to stderr (the server is stopped afterwards).
+    async fn startup_warnings(&self, definition: &Path, config: &Path) -> Vec<Value> {
+        let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_aip"))
+            .args(["service", "serve", definition.to_str().unwrap(), "--config", config.to_str().unwrap()])
+            .env("AIP_PF_DATABASE", DB)
+            .current_dir(self.dir.path())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();
+        let first = tokio::time::timeout(Duration::from_secs(60), stdout.next_line()).await.expect("serve did not start").unwrap();
+        assert!(first.is_some_and(|line| line.contains("\"listening\"")), "the first stdout line stays the listening event");
+        let _ = child.kill().await;
+        let mut text = String::new();
+        let _ = tokio::io::AsyncReadExt::read_to_string(&mut child.stderr.take().unwrap(), &mut text).await;
+        text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|v| v["event"] == "startup_warning").collect()
+    }
+
     /// What `serve` answers for this definition and configuration when it refuses to start, `None` when it starts. A started server is stopped.
     async fn serve_refusal(&self, definition: &Path, config: &Path) -> Option<Value> {
         let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_aip"))
@@ -284,6 +304,11 @@ async fn what_the_server_only_notices_at_start_or_at_the_first_request_is_blocke
     assert_eq!(feature(&report, "operation.job")["support"]["row"], 17);
     assert!(fx.aip(&["service", "check", job.to_str().unwrap()]).status.success(), "`check` cannot see this: it has no configuration");
     assert!(fx.serve_refusal(&job, &no_workers).await.is_none(), "the server starts although the job route can never work");
+    // It starts, but says so once with the preflight's own code; a configuration that is fine says nothing.
+    let warnings = fx.startup_warnings(&job, &no_workers).await;
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!((warnings[0]["code"].as_str(), warnings[0]["level"].as_str()), (Some("WORKERS_REQUIRED"), Some("warn")));
+    assert!(warnings[0]["fix"].as_str().unwrap().contains("workers"), "{warnings:?}");
 
     // 2. The directory is there and the same definition passes the offline checks.
     let workers = fx.config("workers.json", json!({"workers": {"directory": "extensions", "language": "node"}}));
@@ -368,6 +393,7 @@ async fn live_checks_the_deployed_marker_and_shows_the_read_only_migration_plan(
     assert_eq!(code, 0, "{report}");
     assert_eq!(report["live"]["database"]["deployment"], "matches");
     assert!(fx.serve_refusal(&v1, &config).await.is_none(), "preflight said ok and the server starts");
+    assert!(fx.startup_warnings(&v1, &config).await.is_empty(), "a configuration the preflight accepts starts without a warning");
 
     // A changed definition: the server would refuse with WIRE.SCHEMA_MISMATCH, the pre-flight shows the plan to apply.
     let v2 = fx.definition("v2.aip", "actor principal\nresource Item { fields { id: Id; name: Text; note: Text? } rows read when true }\n");
@@ -431,4 +457,28 @@ fn a_database_default_is_refused_early_for_the_managed_postgres_path_only() {
     assert_eq!(refusal["code"], "EXTERNAL_DEFAULT_REQUIRED", "init gives the code the pre-flight reported: {refusal}");
     let (_, report) = fx.preflight(&definition, &["--adapter", "mysql"]);
     assert!(!codes(&report).contains(&"EXTERNAL_DEFAULT_REQUIRED".to_owned()), "the MySQL adoption path accepts it: {report}");
+}
+
+/// FINAL-08: an integer range added over existing rows is not checked by `migrate`; `--live` counts the rows outside it (read only) and warns.
+#[tokio::test]
+async fn live_warns_about_existing_rows_outside_a_new_integer_range() {
+    let fx = Fixture::new();
+    let v1 = fx.definition("v1.aip", "actor principal\nresource Item { fields { id: Id; qty: Int } rows read when true }\n");
+    let config = fx.config("service.json", json!({}));
+    let cfg = config.to_str().unwrap();
+    assert!(fx.aip(&["service", "init", v1.to_str().unwrap(), "--config", cfg]).status.success());
+    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    db.batch_execute(&format!("INSERT INTO {}.item(id,qty) VALUES (1,5),(2,-3),(3,40)", fx.schema)).await.unwrap();
+    let v2 = fx.definition("v2.aip", "actor principal\nresource Item { fields { id: Id; qty: Int(0..10) } rows read when true }\n");
+    let (code, report) = fx.preflight(&v2, &["--config", cfg, "--live"]);
+    // The pending migration is the normal state before a deployment, so it blocks; the range finding is a warning next to it.
+    assert_eq!(code, 1, "{report}");
+    let range = &report["live"]["rangeCheck"];
+    assert_eq!(range, &json!([{"resource": "Item", "field": "qty", "range": [0, 10], "outOfRange": 2}]), "{report}");
+    let warning = report["warnings"].as_array().unwrap().iter().find(|w| w["code"] == "RANGE_EXISTING_ROWS").unwrap_or_else(|| panic!("{report}"));
+    assert!(warning["message"].as_str().unwrap().contains("2"), "{warning}");
+    // Without a changed range there is nothing to count.
+    let (_, same) = fx.preflight(&v1, &["--config", cfg, "--live"]);
+    assert!(same["live"].get("rangeCheck").is_none(), "{same}");
+    db.batch_execute(&format!("DROP SCHEMA {} CASCADE", fx.schema)).await.unwrap();
 }

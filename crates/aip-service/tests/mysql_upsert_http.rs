@@ -206,7 +206,7 @@ async fn harness() -> Harness {
     backend.check_server_profile().await.expect("MySQL 8.4 strict profile");
     let wire = IdWire::DecimalString;
     let deployed = deployment.facts;
-    let contract = spike_v5_sdk::contract_fingerprint_with_apply(&deployed, wire);
+    let contract = spike_v5_sdk::contract_fingerprint_with_all_extensions(&deployed, wire);
     let server =
         listen_relational(deployed, wire, "127.0.0.1:0".parse().unwrap(), backend, ServerOptions::default(), Infrastructure::default(), None)
             .await

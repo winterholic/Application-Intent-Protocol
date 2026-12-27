@@ -3854,6 +3854,7 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         aip_migrate::allow_encrypted_facts();
     }
     let definition_facts = facts.clone();
+    let warnings = preflight::startup_warnings(&config, &definition_facts);
     if let Some(mapping) = external_mapping(&config)? {
         facts = aip_migrate::external::deployment_facts(&database_url(&config)?, &config.schema, &facts, &mapping).await?;
     }
@@ -3955,6 +3956,7 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         }
         return Err(error("OUTPUT_IO", "기동 결과 출력 실패"));
     }
+    preflight::emit_startup_warnings(&warnings);
     #[cfg(unix)]
     tokio::select! {result=tokio::signal::ctrl_c()=>{result.map_err(|_|error("SIGNAL_FAILED","종료 signal 실패"))?;server.shutdown().await.map_err(|_|error("SERVER_STOP","서버 종료 실패"))?;},_=termination.recv()=>{server.shutdown().await.map_err(|_|error("SERVER_STOP","서버 종료 실패"))?;},result=server.wait()=>{result.map_err(|_|error("SERVER_FAILED","서버 실행 실패"))?;},result=async { match broker_worker.as_mut() { Some(worker)=>worker.wait().await, None=>std::future::pending().await } }=>{server.shutdown().await.map_err(|_|error("SERVER_STOP","broker 종료 후 서버 종료 실패"))?;result.map_err(|_|error("BROKER_FAILED","broker worker 실패"))?;return Err(error("BROKER_FAILED","broker worker가 예기치 않게 종료됨"));}}
     #[cfg(not(unix))]

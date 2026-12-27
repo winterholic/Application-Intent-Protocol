@@ -569,6 +569,23 @@ fn declared_grants(facts: &Value, prefix: &str) -> BTreeSet<String> {
 
 /// The requirements that tie the definition to the configuration. Each is something the server only notices at start or at the first
 /// request (`WIRE.NOT_AVAILABLE` for a route it did not enable).
+/// What `serve` does not refuse but the preflight blocks. `serve` collects these before it starts and writes them once on stderr, as one JSON
+/// line each with the preflight's own code and fix, only after the `listening` event. A refused start keeps its stderr to the single error
+/// line callers parse. Today this is the job or worker implementation declared without a `workers` section.
+pub(crate) fn startup_warnings(config: &Config, facts: &Value) -> Vec<Value> {
+    cross_checks(config, facts)
+        .into_iter()
+        .filter(|problem| problem.code == "WORKERS_REQUIRED")
+        .map(|problem| json!({"event": "startup_warning", "level": "warn", "code": problem.code, "message": problem.message, "fix": problem.fix}))
+        .collect()
+}
+
+pub(crate) fn emit_startup_warnings(warnings: &[Value]) {
+    for warning in warnings {
+        eprintln!("{warning}");
+    }
+}
+
 fn cross_checks(config: &Config, facts: &Value) -> Vec<Problem> {
     let mut problems = Vec::new();
     let used = features_in_use(facts);
@@ -1073,7 +1090,7 @@ pub(crate) async fn run(request: Request) -> Result<Value, Value> {
         blocking.append(&mut section_problems);
         blocking.append(&mut pending);
         if request.live {
-            live(config, facts.as_ref(), selected, &mut report, &mut blocking).await;
+            live(config, facts.as_ref(), selected, &mut report, &mut blocking, &mut warnings).await;
         }
     } else if request.live {
         blocking.push(Problem::new("config", "live", "CONFIG_REQUIRED", "--live는 --config가 필요함", "--config service.json을 함께 준다"));
@@ -1087,9 +1104,61 @@ pub(crate) async fn run(request: Request) -> Result<Value, Value> {
     if blocking.is_empty() { Ok(report) } else { Err(report) }
 }
 
+/// For every `Int` field whose declared range is new or different from the deployed one: how many existing rows lie outside it.
+/// A range on an integer is a rule for new writes, not a database constraint, so a migration neither checks nor changes these rows.
+/// Read only, one bounded query per field (`statement_timeout` 3s); a table too large to count in that time reports `outOfRange: null`.
+async fn range_check(url: &str, schema: &str, facts: &Value) -> Vec<Value> {
+    let simple = |name: &str| !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    let mut out = Vec::new();
+    if !simple(schema) {
+        return out;
+    }
+    let Ok(Ok(db)) = tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(url)).await else {
+        return out;
+    };
+    let deployed: Value = db
+        .query_opt(&format!("SELECT facts FROM \"{schema}\".aip_migrate_meta"), &[])
+        .await
+        .ok()
+        .flatten()
+        .and_then(|row| row.try_get::<_, Value>(0).ok())
+        .unwrap_or(Value::Null);
+    for (resource, body) in facts["resources"].as_object().into_iter().flatten() {
+        for (field, desc) in body["fields"].as_object().into_iter().flatten() {
+            let Some([lo, hi]) = desc["range"].as_array().map(|range| [range[0].as_i64(), range[1].as_i64()]).and_then(|range| match range {
+                [Some(lo), Some(hi)] => Some([lo, hi]),
+                _ => None,
+            }) else {
+                continue;
+            };
+            if desc["ty"].as_str().map(|ty| ty.trim_end_matches('?')) != Some("Int") || !simple(resource) || !simple(field) {
+                continue;
+            }
+            let before = &deployed["resources"][resource]["fields"][field];
+            if before["range"] == desc["range"] || before.is_null() {
+                continue;
+            }
+            let (table, column) = (spike_v2_read::sqlgen::snake(resource), spike_v2_read::sqlgen::snake(field));
+            let counted = async {
+                db.batch_execute("BEGIN READ ONLY; SET LOCAL statement_timeout = '3000'").await.ok()?;
+                let row = db
+                    .query_one(&format!("SELECT count(*) FROM \"{schema}\".\"{table}\" WHERE \"{column}\" < {lo} OR \"{column}\" > {hi}"), &[])
+                    .await
+                    .ok()
+                    .map(|row| row.get::<_, i64>(0));
+                let _ = db.batch_execute("ROLLBACK").await;
+                row
+            }
+            .await;
+            out.push(json!({"resource": resource, "field": field, "range": [lo, hi], "outOfRange": counted}));
+        }
+    }
+    out
+}
+
 /// Checks that touch the target environment: the worker launcher of this host, the database, the deployed marker and migration state.
 /// PostgreSQL only; the MySQL path has its own adoption checks (`adopt-external` prints the plan).
-async fn live(config: &Config, facts: Option<&Value>, adapter: Adapter, report: &mut Value, blocking: &mut Vec<Problem>) {
+async fn live(config: &Config, facts: Option<&Value>, adapter: Adapter, report: &mut Value, blocking: &mut Vec<Problem>, warnings: &mut Vec<Value>) {
     let Some(facts) = facts else {
         report["live"] = json!({"checked":false,"reason":"definition did not load"});
         return;
@@ -1226,6 +1295,20 @@ async fn live(config: &Config, facts: Option<&Value>, adapter: Adapter, report: 
                         ("`aip service migrate FILE --config CONFIG`의 오류를 먼저 확인한다", "배포된 schema와 정의가 다르고 계획을 만들 수 없음")
                     }
                 };
+                if plan.is_ok() {
+                    let found = range_check(&migrate_url, &config.schema, facts).await;
+                    for field in found.iter().filter(|field| field["outOfRange"].as_i64().is_some_and(|count| count > 0)) {
+                        warnings.push(json!({
+                            "code": "RANGE_EXISTING_ROWS",
+                            "message": format!(
+                                "{}.{}: 기존 행 {}개가 새 범위 {} 밖에 있음. 범위는 새 쓰기에만 적용되고 이 행들은 그대로 남는다",
+                                field["resource"].as_str().unwrap_or(""), field["field"].as_str().unwrap_or(""), field["outOfRange"], field["range"]
+                            ),
+                            "fix": "적용 전에 해당 행을 고치거나, 범위 밖 값이 남아도 되는지 검토한다",
+                        }));
+                    }
+                    live.insert("rangeCheck".into(), Value::Array(found));
+                }
                 blocking.push(Problem::new("migration", "migration.state", &code, message, fix));
             } else {
                 blocking.push(Problem::new(

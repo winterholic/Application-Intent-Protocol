@@ -114,7 +114,7 @@ Redis를 TLS로 연결하려면 `workers.redis.uri_env`의 값을 `rediss://` �
 | 필드·resource 삭제 | Destructive로 분류되고 검토가 필요하다. AIP가 만든 table만 지운다. 데이터는 돌아오지 않으므로 먼저 백업한다 | |
 | Text 길이·enum·unique 추가 | 데이터베이스 CHECK·index로 적용. 기존 행이 어기면 DDL과 저널이 함께 되돌아가고, 데이터를 고친 뒤 같은 digest로 다시 적용된다 | `MIGRATION_FAILED` |
 | 정원(`limit`) 추가 | 기존 행이 어기면 계획 단계에서 `blocked` | |
-| Int·Decimal 범위 추가 | 새 쓰기에 적용되는 계약이다. 데이터베이스 제약이 아니므로 이미 범위를 벗어난 행은 남고 계획도 막지 않는다(검토 대상). 필요하면 적용 전에 데이터를 직접 확인한다 | |
+| Int·Decimal 범위 추가 | 새 쓰기에 적용되는 계약이다. 데이터베이스 제약이 아니므로 이미 범위를 벗어난 행은 남고 계획도 막지 않는다(검토 대상). `aip service preflight --live`가 새 범위 밖에 있는 기존 행 수를 읽기 전용(`statement_timeout` 3초)으로 세어 `RANGE_EXISTING_ROWS` 경고로 알린다. 너무 커서 3초 안에 못 세면 `outOfRange: null`이다 | |
 | actor 변경 | 계획이 `blocked`(적용 시 `MIGRATION_BLOCKED`) | |
 | principal의 actor 재배정 | 거부 | `PRINCIPAL_CONFLICT` |
 | 임의 SQL, down migration | 받지 않는다. 되돌림은 백업 복원이다 | |

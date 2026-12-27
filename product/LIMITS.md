@@ -204,7 +204,7 @@ transition setStock { allow actor != null; from true; patch stock; expect stock 
 | `service preflight --live` | marker·계획·compat 확인 | 확인하지 않는다(`checked:false`). `adopt-external` 계획 출력이 같은 역할 |
 | MariaDB | 해당 없음 | `serve`·`adopt` 거부 |
 
-**알려진 결함(결정 필요)**: MySQL 서버는 `workers` 설정이 없으면 SDK 생성기가 쓰지 않는 apply 전용 구형 계약 지문을 알린다. 이 서버에 `aip service gen`으로 만든 SDK가 보내는 지문은 `WIRE.CONTRACT_MISMATCH`로 거부된다(차등 시험이 같은 요청이 PostgreSQL에서는 성공하고 MySQL에서는 거부됨을 고정한다). 계약 지문은 이 작업이 바꾸지 않았다. 권고: 그 분기가 `contract_fingerprint_with_extensions`를 쓰도록 바꾸고 시험의 허용 목록에서 이 항목을 지운다.
+**계약 지문**: 두 어댑터의 서버는 같은 정의에 같은 지문(`aip service gen`이 SDK에 쓰는 값)을 알리고 받는다. MySQL 서버가 `workers` 설정이 없을 때 생성 SDK가 보낼 수 없는 구형 apply 전용 지문을 쓰던 결함은 고쳤고, 차등 시험이 두 서버와 생성기의 지문이 같음을 확인한다.
 
 ## 구분자 규칙(자주 틀리는 점)
 

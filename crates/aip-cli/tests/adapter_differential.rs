@@ -56,18 +56,12 @@ resource Note {
 "#;
 
 /// `(step name, why the two adapters answer differently)`. Empty when the adapters agree on every step; a step listed here must differ.
-const ALLOWED_DIFFERENCES: &[(&str, &str)] = &[(
-    "read with the generated SDK contract",
-    "MySQL serve without a `workers` section announces the legacy apply-only fingerprint (`contract_fingerprint_with_apply`, crates/aip-service/src/mysql_service.rs), \
-     which no generator output carries, so an SDK from `aip service gen` is refused with WIRE.CONTRACT_MISMATCH. PostgreSQL always announces the \
-     all-extensions fingerprint that `gen` writes. Reported as a decision (the contract fingerprint is not changed by this track); recommended fix: use \
-     `contract_fingerprint_with_extensions` in that branch.",
-)];
+const ALLOWED_DIFFERENCES: &[(&str, &str)] = &[];
 
 /// Fields that are not part of the answer's meaning and are dropped before the comparison:
 /// `requestId` differs per request; `msg` is human-readable text whose wording is adapter specific (the `code` is the contract);
 /// `ops` is a per-operation index map that only the MySQL apply path adds to a bundle answer; `contractFingerprint` is compared on its own
-/// (the generated-SDK step above and the fingerprint line in the output).
+/// (both servers must announce the fingerprint `aip service gen` writes, and the generated-SDK step sends it to both).
 const IGNORED_FIELDS: &[&str] = &["requestId", "msg", "ops", "contractFingerprint"];
 
 /// id, title, content, amount, version, done, hits, owner.
@@ -488,6 +482,11 @@ async fn the_same_definition_and_requests_get_the_same_answers_on_both_adapters(
             .unwrap();
         assert!(generated.status.success(), "{}", String::from_utf8_lossy(&generated.stderr));
         let sdk_fingerprint = serde_json::from_slice::<Value>(&generated.stdout).unwrap()["fingerprint"].as_str().unwrap().to_owned();
+        assert_eq!(servers[0].fingerprint, sdk_fingerprint, "PostgreSQL announces the contract `aip service gen` writes");
+        assert_eq!(
+            servers[1].fingerprint, sdk_fingerprint,
+            "MySQL announces the same contract: the adapter does not change what a client is built against"
+        );
         println!("fingerprints: generated SDK {sdk_fingerprint}, postgres {}, mysql {}", servers[0].fingerprint, servers[1].fingerprint);
 
         let tokens = [("user-1", token(&private, "user-1")), ("user-2", token(&private, "user-2"))];

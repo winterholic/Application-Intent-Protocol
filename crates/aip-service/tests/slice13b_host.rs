@@ -111,7 +111,7 @@ async fn slice13b_host_serves_the_adopted_facereview_deployment_with_mongo_grant
     )
     .await
     .expect("listen");
-    let fingerprint = spike_v5_sdk::contract_fingerprint_with_extensions(&deployed, wire);
+    let fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(&deployed, wire);
     std::fs::write(env("AIP_S13B_READY_FILE"), json!({"address": server.address.to_string(), "fingerprint": fingerprint}).to_string()).unwrap();
     let stop = env("AIP_S13B_STOP_FILE");
     while !std::path::Path::new(&stop).exists() {

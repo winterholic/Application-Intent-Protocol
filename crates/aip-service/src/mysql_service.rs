@@ -435,6 +435,7 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     if let Some(problem) = preflight::facts_gate(&facts, preflight::Adapter::Mysql).into_iter().next() {
         return Err(problem.into_error());
     }
+    let warnings = preflight::startup_warnings(&config, &facts);
     let mapping: Mapping = external_mapping(&config)?.ok_or_else(|| error("EXTERNAL_MAPPING_REQUIRED", "external_mapping 설정이 필요함"))?;
     let url = database_url(&config)?;
     let deployment = aip_migrate::mysql_adopt::deployment(&url, &config.schema, &facts, &mapping, config.wire.deployment_label()).await?;
@@ -634,18 +635,13 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     )
     .await
     .map_err(|e| server_start_error(&e))?;
-    let fingerprint = if enable_worker_writes || jobs_enabled {
-        spike_v5_sdk::contract_fingerprint_with_all_extensions(&deployed, config.wire.id_wire())
-    } else if config.workers.is_some() {
-        spike_v5_sdk::contract_fingerprint_with_extensions(&deployed, config.wire.id_wire())
-    } else {
-        spike_v5_sdk::contract_fingerprint_with_apply(&deployed, config.wire.id_wire())
-    };
+    let fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(&deployed, config.wire.id_wire());
     let event = mysql_listening_event(server.address, fingerprint, config.wire.id_wire().label(), read_adapters);
     if report(&event).is_err() {
         server.shutdown().await.map_err(|_| error("SERVER_STOP", "출력 실패 후 종료 실패"))?;
         return Err(error("OUTPUT_IO", "기동 결과 출력 실패"));
     }
+    preflight::emit_startup_warnings(&warnings);
     #[cfg(unix)]
     tokio::select! {
         result = tokio::signal::ctrl_c() => { result.map_err(|_| error("SIGNAL_FAILED", "종료 signal 실패"))?; server.shutdown().await.map_err(|_| error("SERVER_STOP", "서버 종료 실패"))?; },

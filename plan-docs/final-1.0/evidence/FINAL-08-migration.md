@@ -29,7 +29,7 @@ Track E, 2026-12-27. 새 무중단 이행 기능은 만들지 않았다. 기존 
 
 ## 한계(고정된 사실)
 
-- Int·Decimal 범위는 소급 검사나 DB 제약이 아니다. 이미 범위를 벗어난 행은 남고, 계획은 blocked가 아니라 검토 대상이다. 의도된 설계인지 결함인지는 결정 필요(권고: 문서화된 한계로 두고, 적용 전 데이터 점검 절차를 안내. 소급 검사를 넣으려면 계획 단계에서 위반 행 수를 세어 blocked로 올리는 별도 작업이 필요).
+- Int 범위는 소급 검사나 DB 제약이 아니다(범위는 `Int`/`Text`에만 있고 Decimal은 scale만 선언한다). `aip service preflight --live`가 범위가 새로 생기거나 바뀐 필드마다 범위 밖 기존 행 수를 읽기 전용(`statement_timeout` 3초, 읽기 전용 트랜잭션)으로 세어 `RANGE_EXISTING_ROWS` 경고로 알린다(`preflight::live_warns_about_existing_rows_outside_a_new_integer_range`). 큰 table은 3초 안에 못 세면 `outOfRange: null`. `compat-plan`에는 넣지 않았다(DB에 접속하지 않는 도구). 이미 범위를 벗어난 행은 남고, 계획은 blocked가 아니라 검토 대상이다. 의도된 설계인지 결함인지는 결정 필요(권고: 문서화된 한계로 두고, 적용 전 데이터 점검 절차를 안내. 소급 검사를 넣으려면 계획 단계에서 위반 행 수를 세어 blocked로 올리는 별도 작업이 필요).
 - 시험의 백업은 앱 schema 하나(`pg_dump -n`)다. 인프라 schema를 가진 배포는 기존 문서 절차대로 두 schema를 함께 받는다.
 - 이전 SDK와 새 서버의 공존은 compat manifest의 좁은 범위뿐이다(SUPPORT.md 행 14).
 - 대형 table lock 시간과 mid-DDL 중단은 ignore 시험(수동 실행)이라 이번 회귀에 포함하지 않았다.
