@@ -622,6 +622,7 @@ export async function handleOrder(input, ctx) {
 - 각 instance가 1초마다 handler별로 메시지를 최대 50개 lease하고 `message:<메시지 id>` key로 job을 수락한다. job 수락과 메시지 ack가 한 transaction이다. 수락 뒤 ack 전에 process가 죽으면 lease가 만료되어 다시 전달되지만 같은 key라 job은 하나다. 여러 instance가 경쟁해도 메시지당 job은 하나다. `message:` key는 사용자가 쓸 수 없다.
 - 수락이 실패하면(서비스 주체 비활성, quota 초과 등) 메시지를 nack한다. 메시지 큐의 backoff를 거쳐 `max_deliveries`를 넘으면 DLQ(`DEAD`)로 옮기고 `last_error`에 이유를 남긴다. DLQ 조회와 redrive는 기존 메시지 API를 쓴다.
 - 이전 구현에서 job만 수락하고 ack하지 못한 레거시 메시지는 PostgreSQL/MySQL 모두 현재 주체·operation·contract·deployment의 기존 job 입력을 확인한다. 메시지 id·queue·payload가 같고 이전 배달 횟수가 유효하며 현재 권한과 lease를 검증한 경우에만 ack한다. 배달 횟수 차이만으로 다시 job을 만들지 않으며 다른 payload 또는 이미 지워진 입력은 수락 증거가 아니다.
+- tenancy(SEC-02)를 켠 배포에서는 `schedules`·`webhooks`·`outbox_handlers`·`message_handlers` 각 항목에 `"tenant":"<id>"`를 쓴다. 서비스 주체가 그 tenant의 활성 member일 때만 실행하고(아니면 메시지·행은 그대로 남고 다음 주기에 다시 확인한다), job은 그 tenant의 owner·fence 안에서 돈다. tenancy가 켜졌는데 `tenant`가 없거나 형식이 틀리면, 꺼져 있는데 `tenant`가 있으면 시작을 거절한다. 같은 topic·queue를 여러 tenant가 처리하려면 tenant마다 항목을 따로 둔다(outbox 항목의 고유 키는 topic과 tenant). 자세한 내용은 [OPERATIONS](OPERATIONS.md)의 자동 tenant 격리.
 - 이벤트 재생 페이지는 보존 범위 내 커서가 연속인지 확인한다. PostgreSQL/MySQL에서 중간 커서 누락, 중복, head를 넘는 이벤트, head 이전의 비정상 빈 페이지를 성공으로 반환하지 않는다. 정상 보존 기간 만료는 기존 `CursorExpired` 경로를 유지한다.
 - 메시지 처리 실패(확장 예외)는 메시지가 아니라 job의 재시도 정책을 따른다. 메시지는 job 수락 시점에 ack된다.
 - 시작 시 `messaging.enabled`, 정의의 `messages.<queue>` 선언, job 입력이 정확히 `{ message: Text }`인지를 확인한다. 같은 queue·owner·주체 조합은 한 번만 쓸 수 있다.
