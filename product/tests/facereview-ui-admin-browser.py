@@ -237,6 +237,17 @@ def main() -> int:
                         except Exception:
                             state["host_metrics_null"] = None
 
+            def capture_request_failure(request) -> None:
+                # The pinned console cancels a delivered query when the next mutation or navigation starts. On a loaded runner Chromium
+                # reports that cancel before it marks the body finished, so the body can never be read although the page consumed it.
+                # Only that exact case (net::ERR_ABORTED on a request whose 200 answer had arrived) is set aside; every other request
+                # must still deliver its body.
+                entry = pending_bodies.get(request)
+                if entry is not None and request.failure == "net::ERR_ABORTED" and entry[1].get("status") == 200:
+                    entry[1]["page_cancelled_after_response"] = True
+                    entry[1]["body_failure_reason"] = "request_failed_after_response"
+                    del pending_bodies[request]
+
             def settle() -> None:
                 deadline = time.monotonic() + 20
                 while pending_bodies and time.monotonic() < deadline:
@@ -260,6 +271,7 @@ def main() -> int:
 
             page.on("response", capture_response)
             page.on("requestfinished", capture_body)
+            page.on("requestfailed", capture_request_failure)
 
             try:
                 # Vite optimizes dependencies on the first load of a fresh checkout and may reload the page once; do that before any form is filled.
@@ -671,7 +683,7 @@ def main() -> int:
             browser.close()
             browser = None
 
-        uncollected = [row for row in requests if row.get("body_captured") is not True]
+        uncollected = [row for row in requests if row.get("body_captured") is not True and row.get("page_cancelled_after_response") is not True]
         if uncollected:
             raise RuntimeError("an admin API body was not collected (measurement gap): " + json.dumps(uncollected, ensure_ascii=False))
         if rest_fallback:

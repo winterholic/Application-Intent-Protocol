@@ -132,6 +132,18 @@ def main() -> int:
                     if code is not None:
                         row["code"] = code
 
+            def capture_request_failure(request) -> None:
+                # The pinned console cancels a delivered query when the next mutation or navigation starts. On a loaded runner Chromium
+                # reports that cancel before it marks the body finished, so the body can never be read although the page consumed it.
+                # Only that exact case (net::ERR_ABORTED on a request whose 200 answer had arrived) is set aside, flagged in the report;
+                # every other request must still deliver its body and be ok.
+                entry = pending_bodies.get(request)
+                if entry is not None and request.failure == "net::ERR_ABORTED" and entry[1].get("status") == 200:
+                    entry[1]["page_cancelled_after_response"] = True
+                    entry[1]["body_captured"] = False
+                    entry[1]["body_failure_reason"] = "request_failed_after_response"
+                    del pending_bodies[request]
+
             def settled_idle() -> None:
                 page.wait_for_load_state("networkidle", timeout=20000)
                 deadline = time.monotonic() + 20
@@ -159,6 +171,7 @@ def main() -> int:
 
             page.on("response", capture_response)
             page.on("requestfinished", capture_body)
+            page.on("requestfailed", capture_request_failure)
 
             try:
                 stage("warm_up")
@@ -223,7 +236,8 @@ def main() -> int:
                         raise RuntimeError("the reissue happened before any request was refused")
                     if any(row["path"] == "/auth/login" for row in window):
                         raise RuntimeError("the console signed in again instead of reissuing")
-                    after_reissue = [row for row in window[reissued[0] + 1:] if row["path"] in {"/read", "/extension", "/session", "/apply"}]
+                    after_reissue = [row for row in window[reissued[0] + 1:]
+                                     if row["path"] in {"/read", "/extension", "/session", "/apply"} and row.get("page_cancelled_after_response") is not True]
                     if not after_reissue or any(row["status"] != 200 or row.get("ok") is not True for row in after_reissue):
                         raise RuntimeError("the repeated requests after the reissue did not succeed: " + json.dumps([[row["path"], row["status"], row.get("ok")] for row in after_reissue]))
                     if re.search(r"/login$", page.url) or not signed_in():
@@ -253,13 +267,14 @@ def main() -> int:
         unknown = [row for row in requests if row["path"] not in AIP_PATHS]
         if unknown:
             raise RuntimeError("the console called an unexpected AIP path: " + json.dumps(sorted({str(row["path"]) for row in unknown})))
-        uncollected = [row for row in requests if row.get("body_captured") is not True]
+        uncollected = [row for row in requests if row.get("body_captured") is not True and row.get("page_cancelled_after_response") is not True]
         if uncollected:
             raise RuntimeError("an API body was not collected (measurement gap): " + json.dumps(uncollected, ensure_ascii=False))
         if page_errors:
             raise RuntimeError("browser reported an unhandled React page error")
         report = {
             "ui_revision": UI_REVISION, "phase": "admin_reissue", "access_ttl_secs": ttl_secs, "checks": checks, "api_requests": requests,
+            "page_cancelled_after_response": [{"stage": row["stage"], "path": row["path"]} for row in requests if row.get("page_cancelled_after_response") is True],
             "journey_stage": state["stage"], "page_error_count": len(page_errors), "page_errors": page_errors,
             "credentials_recorded": False, "tokens_recorded": False, "browser_api_mocks": False,
         }
