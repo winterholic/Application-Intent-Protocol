@@ -955,13 +955,29 @@ async fn invoke_contract(
                 let out = m["output"].clone();
                 break check_read_record(facts, &x["output"], &out, "출력", wire).map(|_| out);
             }
-            // 이미 끝난 이전 호출의 늦은 done은 버린다.
-            _ => continue,
+            // Only the late `done` of an invocation that already ended may be dropped; any other frame is a protocol violation.
+            _ => {
+                if let Err(refusal) = stray_frame(&m, invoke_id) {
+                    w.discard_protocol();
+                    break Err(refusal);
+                }
+            }
         }
     };
     // 호출이 끝나면 성공·실패와 무관하게 토큰을 폐기한다.
     w.retire(&token);
     result
+}
+
+/// The one frame outside `call` and the current `done` that a worker may legitimately send is the late `done` of an invocation that has
+/// already ended (an integer id below the current one). Everything else (an unknown or non-string `type`, a `done` whose `invoke` is not
+/// an integer or names an invocation that has not started) means the worker speaks a protocol this host does not, and the host refuses
+/// it instead of waiting for the deadline or carrying on as if the frame were absent (product/EXTENSION-ABI.md).
+pub(crate) fn stray_frame(frame: &Value, current_invoke: u64) -> Result<(), Reject> {
+    if frame["type"] == "done" && frame["invoke"].as_u64().is_some_and(|id| id < current_invoke) {
+        return Ok(());
+    }
+    rej("WIRE.WORKER_FAILED", "worker 메시지 type 또는 invoke 미지원")
 }
 
 /// ctx grant 토큰. 확장 코드가 다른 호출의 grant를 추측하지 못하도록 OS 난수 128비트를 쓴다.

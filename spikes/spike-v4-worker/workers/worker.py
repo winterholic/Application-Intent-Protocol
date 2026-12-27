@@ -379,6 +379,9 @@ async def main():
                     fut.set_result(m["value"])
             elif m["type"] == "invoke":
                 asyncio.create_task(run_invoke(m))
+            else:
+                # The host sends only `invoke` and `reply`. Anything else is a host this worker does not understand: fail closed.
+                raise ValueError("unknown host frame type")
     except Exception:
         # Record a fatal protocol error before asyncio.run tears down tasks.
         # A self-cancelled extension in an open session still reports failure.

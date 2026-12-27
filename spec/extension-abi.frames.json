@@ -1,0 +1,62 @@
+{
+  "format": "aip-extension-abi-frames/1",
+  "abi": 1,
+  "note": "Machine-readable part of product/EXTENSION-ABI.md. Checked against real serialization by spikes/spike-v4-worker/tests/abi_contract.rs (host frames) and spikes/spike-v4-worker/tests/python_frame_limit.py ExtensionAbiContractTest (worker frames, ctx surface). Field types: uint = JSON integer >= 0, string, any, object, bool. A fixed value is written as const:<text>. Every frame is one UTF-8 JSON object per line. Fields not listed are ignored by the reader (additive), except in a frame marked closed.",
+  "frames": {
+    "invoke": {
+      "direction": "host->worker",
+      "closed": false,
+      "required": { "type": "const:invoke", "invoke": "uint", "impl": "string", "input": "any", "token": "string" },
+      "optional": { "job": "any" }
+    },
+    "reply": {
+      "direction": "host->worker",
+      "closed": false,
+      "required": { "type": "const:reply", "call": "uint" },
+      "oneOf": [["value"], ["error"]],
+      "optional": { "value": "any", "error": "object" },
+      "error": { "required": { "code": "string" }, "optional": {} }
+    },
+    "call": {
+      "direction": "worker->host",
+      "closed": true,
+      "required": { "type": "const:call", "call": "uint", "token": "string", "op": "string", "name": "string", "input": "any" },
+      "optional": {}
+    },
+    "done": {
+      "direction": "worker->host",
+      "closed": false,
+      "required": { "type": "const:done", "invoke": "uint" },
+      "oneOf": [["output"], ["error"]],
+      "optional": { "output": "any", "error": "object" },
+      "error": { "required": { "code": "string" }, "optional": { "message": "string", "appCode": "string", "afterMs": "uint" } }
+    }
+  },
+  "ops": ["aggregate", "apply", "create", "read", "http", "http_stream", "model_stream", "stream", "files", "events", "messages", "jobs", "mongo", "redis"],
+  "ctx": {
+    "tiers": {
+      "stable": {
+        "node": ["abi", "data.aggregate", "data.apply", "data.create", "data.read", "events.publish", "files.get", "files.put", "http.call", "job", "jobs.run", "messages.publish", "reject", "retryLater"],
+        "python": ["abi", "data.aggregate", "data.apply", "data.create", "data.read", "events.publish", "files.get", "files.put", "http.call", "job", "jobs.run", "messages.publish", "reject", "retry_later"]
+      },
+      "experimental": {
+        "node": [
+          "http.stream", "model.stream", "stream.emit", "webhooks.deliver",
+          "mongo.countDocuments", "mongo.deleteOne", "mongo.find", "mongo.findOne", "mongo.findOneAndUpdate", "mongo.insertOne", "mongo.updateOne",
+          "redis.del", "redis.exists", "redis.expire", "redis.get", "redis.getdel", "redis.hgetall", "redis.incrExpire", "redis.lrange", "redis.mget",
+          "redis.pushTrimExpire", "redis.replaceHashEx", "redis.setEx", "redis.setNxEx"
+        ],
+        "python": [
+          "http.stream", "model.stream", "stream.emit", "webhooks.deliver",
+          "mongo.count_documents", "mongo.delete_one", "mongo.find", "mongo.find_one", "mongo.find_one_and_update", "mongo.insert_one", "mongo.update_one",
+          "redis.delete", "redis.exists", "redis.expire", "redis.get", "redis.getdel", "redis.hgetall", "redis.incr_expire", "redis.lrange", "redis.mget",
+          "redis.push_trim_expire", "redis.replace_hash_ex", "redis.set_ex", "redis.set_nx_ex"
+        ]
+      },
+      "internal": {
+        "node": ["_raw"],
+        "python": ["call", "token"]
+      }
+    }
+  }
+}

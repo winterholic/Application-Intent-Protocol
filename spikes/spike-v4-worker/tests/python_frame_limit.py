@@ -710,5 +710,268 @@ def run(input, ctx):
             self.assertEqual(done["error"]["code"], "WIRE.EXTENSION_ERROR", done)
 
 
+SCHEMA_PATH = ROOT.parents[1] / "spec" / "extension-abi.frames.json"
+
+
+def _field_ok(value, kind):
+    if kind.startswith("const:"):
+        return value == kind[len("const:"):]
+    if kind == "uint":
+        return type(value) is int and value >= 0
+    if kind == "string":
+        return type(value) is str
+    if kind == "object":
+        return type(value) is dict
+    if kind == "bool":
+        return type(value) is bool
+    return kind == "any"
+
+
+def frame_violations(frame, spec):
+    """Reasons `frame` does not match one entry of spec/extension-abi.frames.json (empty when it does)."""
+    out = []
+    if type(frame) is not dict:
+        return ["not an object"]
+    for field, kind in spec["required"].items():
+        if field not in frame:
+            out.append(f"missing {field}")
+        elif not _field_ok(frame[field], kind):
+            out.append(f"{field} is not {kind}")
+    for field, kind in spec.get("optional", {}).items():
+        if field in frame and not _field_ok(frame[field], kind):
+            out.append(f"{field} is not {kind}")
+    if spec.get("oneOf") and sum(all(k in frame for k in group) for group in spec["oneOf"]) != 1:
+        out.append(f"exactly one of {spec['oneOf']} must be present")
+    if spec.get("closed"):
+        allowed = set(spec["required"]) | set(spec.get("optional", {}))
+        out += [f"unexpected field {k}" for k in frame if k not in allowed]
+    if "error" in spec and type(frame.get("error")) is dict:
+        out += [f"error.{v}" for v in frame_violations(frame["error"], {"closed": False, **spec["error"]})]
+    return out
+
+
+class ExtensionAbiContractTest(unittest.TestCase):
+    """FINAL-13: product/EXTENSION-ABI.md against what the official workers really do. The frames the workers write must match the
+    schema in spec/extension-abi.frames.json, the `ctx` members each worker really exposes must be exactly the documented stable,
+    experimental and internal sets, and a frame the host never sends (unknown type) must stop the worker instead of being skipped,
+    while fields a newer host adds to a known frame are ignored."""
+
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    probes = {
+        "mjs": """
+export async function surface(input, ctx) {
+  const paths = [];
+  const walk = (value, prefix) => {
+    for (const key of Object.keys(value)) {
+      const v = value[key], p = prefix ? `${prefix}.${key}` : key;
+      if (v !== null && typeof v === "object") walk(v, p); else paths.push(p);
+    }
+  };
+  walk(ctx, "");
+  return { paths: paths.sort() };
+}
+export async function all_calls(input, ctx) {
+  const t = async (fn) => { try { await fn(); } catch (error) { /* only the frames matter */ } };
+  await t(() => ctx.data.aggregate("R", "n", { a: 1 }));
+  await t(() => ctx.data.apply("R", "t", [1], "k", { a: 1 }, { a: 0 }, { q: 1 }));
+  await t(() => ctx.data.read({ read: "R", select: ["id"] }));
+  await t(() => ctx.data.create("R", { a: 1 }, "k"));
+  await t(() => ctx.http.call("e", { a: 1 }, "k"));
+  await t(async () => { for await (const f of ctx.http.stream("e", { a: 1 }, "k")) { void f; } });
+  await t(async () => { for await (const f of ctx.model.stream("m", { messages: [] }, "k")) { void f; } });
+  await t(() => ctx.stream.emit({ a: 1 }));
+  await t(() => ctx.webhooks.deliver("w", "https://x.example", { a: 1 }, "k"));
+  await t(() => ctx.files.put("b", { name: "n" }, "k"));
+  await t(() => ctx.files.get("b", "i"));
+  await t(() => ctx.events.publish("s", "k", { a: 1 }));
+  await t(() => ctx.messages.publish("q", { a: 1 }, "k"));
+  await t(() => ctx.jobs.run("j", { a: 1 }, "k"));
+  await t(() => ctx.mongo.find("c", {}, undefined, 1));
+  await t(() => ctx.mongo.insertOne("c", { a: 1 }, { key: "k" }));
+  await t(() => ctx.redis.get("k"));
+  await t(() => ctx.redis.setEx("k", "v", 5, { key: "k" }));
+  return { done: true };
+}
+export function plain(input, ctx) { throw new Error("secret detail"); }
+export function business(input, ctx) { throw ctx.reject("NOT_READY", "Not ready"); }
+export function later(input, ctx) { throw ctx.retryLater("wait", { afterMs: 5 }); }
+export function ok(input, ctx) { return { echo: input.n }; }
+""",
+        "py": """
+def surface(input, ctx):
+    paths = []
+    def walk(value, prefix):
+        for key in dir(value):
+            if key.startswith("_"):
+                continue
+            v = getattr(value, key)
+            if v is ctx:
+                continue
+            p = prefix + "." + key if prefix else key
+            if callable(v) or v is None or isinstance(v, (bool, int, float, str)):
+                paths.append(p)
+            else:
+                walk(v, p)
+    walk(ctx, "")
+    return {"paths": sorted(paths)}
+
+async def all_calls(input, ctx):
+    async def t(fn):
+        try:
+            await fn()
+        except Exception:
+            pass
+    async def drain(stream):
+        async for _ in stream:
+            pass
+    await t(lambda: ctx.data.aggregate("R", "n", {"a": 1}))
+    await t(lambda: ctx.data.apply("R", "t", [1], "k", {"a": 1}, {"a": 0}, {"q": 1}))
+    await t(lambda: ctx.data.read({"read": "R", "select": ["id"]}))
+    await t(lambda: ctx.data.create("R", {"a": 1}, "k"))
+    await t(lambda: ctx.http.call("e", {"a": 1}, "k"))
+    await t(lambda: drain(ctx.http.stream("e", {"a": 1}, "k")))
+    await t(lambda: drain(ctx.model.stream("m", {"messages": []}, "k")))
+    await t(lambda: ctx.stream.emit({"a": 1}))
+    await t(lambda: ctx.webhooks.deliver("w", "https://x.example", {"a": 1}, "k"))
+    await t(lambda: ctx.files.put("b", {"name": "n"}, "k"))
+    await t(lambda: ctx.files.get("b", "i"))
+    await t(lambda: ctx.events.publish("s", "k", {"a": 1}))
+    await t(lambda: ctx.messages.publish("q", {"a": 1}, "k"))
+    await t(lambda: ctx.jobs.run("j", {"a": 1}, "k"))
+    await t(lambda: ctx.mongo.find("c", {}, None, 1))
+    await t(lambda: ctx.mongo.insert_one("c", {"a": 1}, False, "k"))
+    await t(lambda: ctx.redis.get("k"))
+    await t(lambda: ctx.redis.set_ex("k", "v", 5, False, "k"))
+    return {"done": True}
+
+def plain(input, ctx):
+    raise Exception("secret detail")
+
+def business(input, ctx):
+    raise ctx.reject("NOT_READY", "Not ready")
+
+def later(input, ctx):
+    raise ctx.retry_later("wait", after_ms=5)
+
+def ok(input, ctx):
+    return {"echo": input["n"]}
+""",
+    }
+
+    def _worker(self, lang, directory):
+        Path(directory, f"probe.{lang}").write_text(self.probes[lang], encoding="utf-8")
+        bootstrap = (ROOT / "workers" / f"worker.{lang}").read_text(encoding="utf-8")
+        argv = (["node", "--input-type=module", "-e", bootstrap, "--", directory] if lang == "mjs"
+                else [sys.executable, "-P", "-c", bootstrap, directory])
+        return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+
+    @staticmethod
+    def _send(worker, frame):
+        worker.stdin.write((json.dumps(frame) + "\n").encode())
+        worker.stdin.flush()
+
+    def _next(self, worker):
+        self.assertTrue(select.select([worker.stdout], [], [], 10)[0], "worker reply timed out")
+        line = worker.stdout.readline()
+        return json.loads(line) if line else None
+
+    def _run(self, worker, seq, fn, input_value=None, **invoke_extra):
+        """Invoke one function and answer its calls like a host; returns (call frames, done frame)."""
+        self._send(worker, {"type": "invoke", "invoke": seq, "impl": f"probe.{fn}", "input": input_value or {}, "token": "t", **invoke_extra})
+        calls = []
+        while (frame := self._next(worker)) is not None:
+            if frame.get("type") == "done":
+                return calls, frame
+            self.assertEqual(frame.get("type"), "call", frame)
+            calls.append(frame)
+            action = (frame.get("input") or {}).get("action")
+            value = {"handle": "h"} if action == "open" else {"done": True, "summary": {}} if action == "next" else {}
+            # `extra` fields on a reply are what a newer host may add: they must be ignored.
+            self._send(worker, {"type": "reply", "call": frame["call"], "value": value, "hostNote": "ignored"})
+        self.fail("worker ended without a done frame")
+
+    def test_every_frame_a_worker_writes_matches_the_documented_schema(self):
+        frames = self.schema["frames"]
+        for lang in ("mjs", "py"):
+            with self.subTest(lang=lang), tempfile.TemporaryDirectory(prefix="aip-abi-contract-") as directory:
+                with self._worker(lang, directory) as worker:
+                    try:
+                        calls, done = self._run(worker, 1, "all_calls", futureField={"ignored": True})
+                        dones = [done] + [self._run(worker, seq, fn, {"n": 1})[1] for seq, fn in enumerate(("ok", "plain", "business", "later"), start=2)]
+                    finally:
+                        worker.kill()
+                        worker.wait(timeout=5)
+                for call in calls:
+                    self.assertEqual(frame_violations(call, frames["call"]), [], f"{lang} call {call}")
+                self.assertEqual(sorted({c["op"] for c in calls}), sorted(self.schema["ops"]), f"{lang}: the ops the worker sends are the documented ops")
+                self.assertEqual([c["call"] for c in calls], list(range(1, len(calls) + 1)), f"{lang}: call ids count up from 1")
+                for frame in dones:
+                    self.assertEqual(frame_violations(frame, frames["done"]), [], f"{lang} done {frame}")
+                self.assertEqual(dones[1]["output"], {"echo": 1})
+                self.assertEqual(dones[2]["error"]["code"], "WIRE.EXTENSION_ERROR")
+                self.assertEqual((dones[3]["error"]["code"], dones[3]["error"]["appCode"], dones[3]["error"]["message"]),
+                                 ("WIRE.EXTENSION_REJECTED", "NOT_READY", "Not ready"))
+                self.assertEqual((dones[4]["error"]["code"], dones[4]["error"]["afterMs"]), ("WIRE.RETRY_LATER", 5))
+                # The schema rejects what it must: a done with both, with neither, or a call with an extra field.
+                self.assertTrue(frame_violations({"type": "done", "invoke": 1}, frames["done"]))
+                self.assertTrue(frame_violations({"type": "done", "invoke": 1, "output": 1, "error": {"code": "x"}}, frames["done"]))
+                self.assertTrue(frame_violations({**calls[0], "extra": 1}, frames["call"]))
+
+    def test_the_ctx_members_each_worker_exposes_are_exactly_the_documented_ones(self):
+        tiers = self.schema["ctx"]["tiers"]
+        for lang, key in (("mjs", "node"), ("py", "python")):
+            with self.subTest(lang=lang), tempfile.TemporaryDirectory(prefix="aip-abi-surface-") as directory:
+                with self._worker(lang, directory) as worker:
+                    try:
+                        _, done = self._run(worker, 1, "surface")
+                    finally:
+                        worker.kill()
+                        worker.wait(timeout=5)
+                actual = done["output"]["paths"]
+                documented = [path for tier in tiers.values() for path in tier[key]]
+                self.assertEqual(len(documented), len(set(documented)), f"{key}: a member is listed in two tiers")
+                self.assertEqual(sorted(actual), sorted(documented),
+                                 f"{key}: ctx changed; classify the new or removed member in spec/extension-abi.frames.json and product/EXTENSION-ABI.md")
+        # Both runtimes expose the same members under their own naming (camelCase vs snake_case; Python cannot call a method `del`).
+        def squash(name):
+            return {"redis.del": "redis.delete"}.get(name, name).replace("_", "").lower()
+        for tier in ("stable", "experimental"):
+            self.assertEqual(sorted(map(squash, tiers[tier]["node"])), sorted(map(squash, tiers[tier]["python"])),
+                             f"{tier}: Node and Python differ beyond naming")
+        # The shipped type declarations name every stable and experimental member.
+        node_types = (ROOT / "workers" / "ctx.d.ts").read_text(encoding="utf-8")
+        python_types = (ROOT / "workers" / "aip_ctx.py").read_text(encoding="utf-8")
+        for tier in ("stable", "experimental"):
+            for lang, text in (("node", node_types), ("python", python_types)):
+                for path in tiers[tier][lang]:
+                    self.assertRegex(text, r"\b" + path.split(".")[-1] + r"\b", f"{lang} type declaration does not mention {path}")
+
+    def test_the_host_never_sends_an_unknown_frame_type_and_a_worker_refuses_one(self):
+        for lang in ("mjs", "py"):
+            for bad in ({"type": "cancel", "invoke": 1}, {"call": 1}, {"type": 7}, [1, 2], None):
+                with self.subTest(lang=lang, frame=bad), tempfile.TemporaryDirectory(prefix="aip-abi-unknown-") as directory:
+                    with self._worker(lang, directory) as worker:
+                        try:
+                            self._send(worker, bad)
+                            self.assertTrue(select.select([worker.stdout], [], [], 10)[0] or worker.poll() is not None, "worker neither answered nor stopped")
+                            out = worker.stdout.read()
+                            status = worker.wait(timeout=10)
+                        finally:
+                            worker.kill()
+                    self.assertEqual(out, b"", f"a frame the worker does not know must not produce output: {out!r}")
+                    self.assertNotEqual(status, 0, "the worker must stop instead of skipping the frame")
+
+    def test_fields_a_newer_host_adds_to_known_frames_are_ignored(self):
+        for lang in ("mjs", "py"):
+            with self.subTest(lang=lang), tempfile.TemporaryDirectory(prefix="aip-abi-additive-") as directory:
+                with self._worker(lang, directory) as worker:
+                    try:
+                        _, done = self._run(worker, 1, "ok", {"n": 7}, hostVersion=2, scheduling={"priority": 1})
+                    finally:
+                        worker.kill()
+                        worker.wait(timeout=5)
+                self.assertEqual(done["output"], {"echo": 7})
+
+
 if __name__ == "__main__":
     unittest.main()

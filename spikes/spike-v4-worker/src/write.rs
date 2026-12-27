@@ -473,7 +473,12 @@ pub async fn invoke_write_action(
                 let output = message["output"].clone();
                 break validate_write_output(facts, name, &output, wire).map(|_| output);
             }
-            _ => continue,
+            _ => {
+                if let Err(refusal) = crate::stray_frame(&message, invoke_id) {
+                    w.discard_protocol();
+                    break Err(refusal);
+                }
+            }
         }
     };
     let output = result?;
@@ -790,7 +795,12 @@ async fn run_write_in(
                 let out = m["output"].clone();
                 break check_write_record(facts, &x["output"], &out, "출력", wire).map(|_| out);
             }
-            _ => continue,
+            _ => {
+                if let Err(refusal) = crate::stray_frame(&m, invoke_id) {
+                    w.discard_protocol();
+                    break Err(refusal);
+                }
+            }
         }
     };
     let output = result?;

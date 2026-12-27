@@ -252,5 +252,9 @@ rl.on("line", async (line) => {
     } catch (e) {
       sendError(m.invoke, e);
     }
+    return;
   }
+  // The host sends only `invoke` and `reply`. Anything else is a host this worker does not understand: fail closed, never skip the frame.
+  process.stderr.write("unknown host frame type\n");
+  process.exit(1);
 });

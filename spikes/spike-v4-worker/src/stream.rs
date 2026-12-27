@@ -208,7 +208,12 @@ pub async fn invoke_stream(
                 let output = m["output"].clone();
                 break check_read_record(facts, &x["output"], &output, "출력", wire).map(|_| StreamOutcome { output, chunks, bytes });
             }
-            _ => continue,
+            _ => {
+                if let Err(refusal) = crate::stray_frame(&m, invoke_id) {
+                    w.discard_protocol();
+                    break Err(refusal);
+                }
+            }
         }
     };
     w.retire(&token);
