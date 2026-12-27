@@ -40,10 +40,10 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | D SDK·DX | FINAL-10, FINAL-12, FINAL-14 | 서브에이전트 D(완료) | `spikes/spike-v5-sdk/src/python.rs`, `product/python/`, TS 런타임, 템플릿·예제 | IN_PROGRESS |
 | E 배포·마이그레이션 | FINAL-04, FINAL-08, FINAL-11 | 서브에이전트 E(완료) | `crates/aip-cli/src/main.rs`, `crates/aip-migrate/`, preflight 모듈 | IN_PROGRESS |
 | F 매트릭스·독립 검증 | FINAL-16, FINAL-17 | 서브에이전트 F(완료) + 독립 구현자(진행) | `plan-docs/final-1.0/matrix/`, `verification/final-1.0/` | IN_PROGRESS |
-| J 패키징·플랫폼 | FINAL-14 2차 | 서브에이전트 J | Docker, 플랫폼 workflow, 오프라인 wheel, 설치 절차 | IN_PROGRESS |
+| J 패키징·플랫폼 | FINAL-14 2차 | 서브에이전트 J(완료) | Docker, 플랫폼 workflow, 오프라인 wheel, 설치 절차 | IN_PROGRESS |
 | K 부하 중 간헐 실패 | FINAL-15 | 서브에이전트 K | `mysql_managed_jobs` 등 부하 중 실패 원인 | IN_PROGRESS |
 | L RC 준비 | FINAL-18 | 서브에이전트 L | 필수 job 표, 로컬 release-gate, 새 시험 CI 편입, RELEASE 문서 대조 | IN_PROGRESS |
-| I 독립 시험 결함 | FINAL-16 후속 | 서브에이전트 I | 구현자 보고 결함 11건 검증·수정(`FINAL-16-gap-fixes.md`) | IN_PROGRESS |
+| I 독립 시험 결함 | FINAL-16 후속 | 서브에이전트 I(완료) | 구현자 보고 결함 11건 검증·수정(`FINAL-16-gap-fixes.md`) | IN_PROGRESS |
 | G 확장 ABI | FINAL-13 | 서브에이전트 G(완료) | `spikes/spike-v4-worker/`, worker 런타임, `product/{EXECUTION,MANAGED-EXECUTION}.md`, ABI 문서 | IN_PROGRESS |
 | H 아키텍처 | FINAL-03 | 서브에이전트 H(완료) | `crates/aip-service/` 조립·설정·facts 경계 (B·C 소유 spike-v6 파일 제외) | IN_PROGRESS |
 | 통합 | FINAL-18 | 메인 | 고정 SHA RC 검증 | TODO |
@@ -65,7 +65,7 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | FINAL-11 | DB 어댑터 공통 의미 | DONE(1.0 범위, PG 우선) | PG/MySQL differential 요청 46개 141a9e99. 결함 수정: MySQL listener가 workers 없을 때 gen과 다른 지문 광고 → PG와 같은 all-extensions 지문 ed0237a1. 메인 재실행: `adapter_differential` 1 passed(PG17 + MySQL 8.4 컨테이너) | MySQL live preflight, MySQL job·workflow 차등은 후속. MySQL은 정식 지원 범위 밖 유지 |
 | FINAL-12 | DX·AI-native | IN_PROGRESS | `explain-code` 정의 밖 실패 코드 178개 표+소스 훑기 시험 6979541a, `aip_sdk` mypy strict 106개 정리 e88c146a, GETTING-STARTED 기존 DB 채택·workers 안내 d08291dd | 미측정: 실제 모델로 공식 문서만 써서 개발 가능한지(FINAL-16 독립 구현자 시험). 결정: 코드 영역 재등록(D-E5)은 1.0 이후 |
 | FINAL-13 | 확장 ABI·관리형 실행 수명 | DONE(1.0 범위) | 결함: 모르는 worker frame을 조용히 건너뜀 → fail closed 976b6c03. `product/EXTENSION-ABI.md`, `spec/extension-abi.frames.json` 1f6af235. Linux run 52064703001(1f6af235) 전체 success, Bubblewrap 안 `abi_contract` 4·`abi_protocol` 1·Python 6 OK | 결정 채택: 안정 14개 표면, ABI 1 지원은 두 minor와 6개월 중 긴 쪽, 철자 통일은 ABI 2, mongo/redis/stream/model/webhooks 실험적. SUPPORT.md 16은 메인이 반영 |
-| FINAL-14 | 패키징·설치·템플릿 | IN_PROGRESS | `doc-drift`(명령·flag·링크·경로·코드) d08291dd·bd421878, `adopt-existing-db`, 템플릿 6개·버전 일치(에이전트 실행). 메인 재실행: 최신 바이너리로 `doc-drift` pass 7 fail 0 (stale `target/debug/aip`로는 거짓 실패) | 남음: 아카이브 다운로드 절차(첫 Release 후), Docker·Intel macOS·aarch64 Linux, Linux는 verify.yml에서 |
+| FINAL-14 | 패키징·설치·템플릿 | DONE(1.0 범위, 첫 Release 전 항목 제외) | 1차: doc-drift·adopt-existing-db·템플릿 6개·버전 일치 d08291dd·bd421878. 2차 1d1d1e34: Docker arm64 로컬 빌드·기동·read/apply·SIGTERM·재생성 후 멱등 재생, x64 이미지 CI app-packages 52081282339, 플랫폼 ops-gaps 52081279654(ubuntu arm64·macos Intel 포함, b9fcfc84), deploy-checks 52081287581, macOS platform 52082983609(2ee240c1) 모두 success(메인이 run 결론 확인). 오프라인 wheel 두 경로, 로컬 release 묶음으로 설치 절차, check-versions 1.0.0 | 남음: 아카이브 다운로드·attestation(첫 Release 후), release.yml build-cli의 glibc 상한(FINAL-18), Intel macOS worker sandbox 미확인 |
 | FINAL-15 | 장시간 혼합 부하·장애 복구 | IN_PROGRESS | A4 원인: 55660이 Linux 임시 포트 범위 안(앞 단계 클라이언트가 출발 포트로 점유) → 25660, 범위 안이면 즉시 실패 b98e35ef. ops-gaps 52069125883 toxiproxy 단계 success | 남음: retained job 상한·retention의 장기 적합성, long-soak 1회 실행과 지표(트랙 B 후속) |
 | FINAL-16 | 독립 범용성 검증 | IN_PROGRESS | set1 1단계: 수용 시험 첫 실행 29/30, 재실행 30/30(P1-30 간헐), 38.7분·124k 토큰. 단 우회 게이트웨이 476줄(REST 변환·인증·시험 훅·스케줄·알림 전달·웹훅)이 통과에 기여해 AIP 단독 성공으로 세지 않음 `evidence/FINAL-16-independent-set1.md`. 구현자 보고 결함 11건 → 트랙 I | set1 CR-1 진행 중, 개선 후 set2 재검증 |
 | FINAL-17 | 기능 매트릭스·지원 범위 재평가 | DONE(1.0 범위) | `matrix/feature-matrix.md`, `matrix/support-proposal.md`, 방법 `evidence/FINAL-17-matrix-method.md` 62657579(평가 SHA 8eef020f). 126개: 분류1 42·2 41·3 7·4 6·5 6·6 18·7 6·8 0. 반영: SUPPORT.md 재정합 0301a2d9, 체크리스트 재분류 절(DONE 37개 범위 한정·비지원 명시, 상태 값은 보존) | 매트릭스의 CI 근거는 FINAL-18 RC SHA로 갱신 필요 |
@@ -90,3 +90,4 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 - 2026-12-27: FINAL-16 set1 1단계 채점, 트랙 I(구현자 보고 결함 검증·수정) 착수.
 - 2026-12-27: 트랙 H 완료(메인 재검증 9614f098). `job_effects_cli` 실패는 superuser DSN 환경 요구로 확정(비superuser 역할로 1 passed).
 - 2026-12-27: 컴퓨터 정지로 트랙 B·I 중단, 미커밋 작업 보존 상태로 재개. 트랙 J·K·L 추가.
+- 2026-12-27: 트랙 I 완료(메인 재검증 78145819: extension_actor·write_call_limit·read_extension_diagnostics 각 1, preflight 11, abi 4+1, doc-drift 7 통과), 트랙 J 완료. FINAL-16 set2 재검증 착수(바이너리 78145819).
