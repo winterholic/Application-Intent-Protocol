@@ -297,7 +297,7 @@ jobs:
         run: node --test product/tests/service-smoke.test.mjs
       - name: FINAL-09 composed business flows on the official CLI (job and events, external effect recovery, file and permission change, approval across a hard restart, outbox delivery) and FINAL-05 permission lifecycle (revocation and suspension in flight, route sweep, subscriptions, SDK cache)
         if: ${{ !cancelled() && steps.build_cli.outcome == 'success' }}
-        run: node --test --test-concurrency=1 product/tests/final-flow-job-events.test.mjs product/tests/final-flow-external-effect.test.mjs product/tests/final-flow-file-permission.test.mjs product/tests/final-flow-approval-restart.test.mjs product/tests/final-flow-outbox-delivery.test.mjs product/tests/final-authz-lifecycle.test.mjs
+        run: node --test --test-concurrency=1 product/tests/final-flow-job-events.test.mjs product/tests/final-flow-external-effect.test.mjs product/tests/final-flow-file-permission.test.mjs product/tests/final-flow-approval-restart.test.mjs product/tests/final-flow-outbox-delivery.test.mjs product/tests/final-authz-lifecycle.test.mjs product/tests/final-authz-declarative.test.mjs
       - name: Verify isolated FlaskBB mail delivery and connect-stage recovery
         if: ${{ !cancelled() }}
         run: |
