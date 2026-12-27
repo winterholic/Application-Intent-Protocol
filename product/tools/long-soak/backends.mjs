@@ -61,7 +61,7 @@ export class PgBackend {
     writeFileSync(this.configPath, JSON.stringify({ ...config, workers: { directory: extensionsDir, language: "node", enable_writes: true } }));
     const env = { AIP_SOAK_DATABASE: this.directUrl };
     await cli(this.bin, ["service", "init", appPath, "--config", this.configPath], { env });
-    await this.sql(`INSERT INTO ${this.schema}.member(id) VALUES (1), (2);
+    await this.sql(`INSERT INTO ${this.schema}.member(id) VALUES (1), (2), (3), (4), (5), (6);
       INSERT INTO ${this.schema}.item(id, owner_id, n) VALUES (1,1,0),(2,1,0),(3,1,0),(4,1,0),(5,1,0),(6,1,0),(7,1,0),(8,1,0),(9,2,0)`);
     return config;
   }
@@ -126,7 +126,7 @@ export class MysqlBackend {
         CONSTRAINT fk_item_owner FOREIGN KEY (owner_id) REFERENCES member (id)) ENGINE=InnoDB;
       CREATE TABLE stamp (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, owner_id BIGINT NOT NULL, tag VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
         CONSTRAINT fk_stamp_owner FOREIGN KEY (owner_id) REFERENCES member (id)) ENGINE=InnoDB;
-      INSERT INTO member (id) VALUES (1), (2);
+      INSERT INTO member (id) VALUES (1), (2), (3), (4), (5), (6);
       INSERT INTO item (id, owner_id, n) VALUES (1,1,0),(2,1,0),(3,1,0),(4,1,0),(5,1,0),(6,1,0),(7,1,0),(8,1,0),(9,2,0)`);
     await this.exec(`DROP USER IF EXISTS '${user}'@'%'; CREATE USER '${user}'@'%' IDENTIFIED BY '${password}';
       GRANT SELECT, INSERT, UPDATE, DELETE, CREATE TEMPORARY TABLES ON \`${source}\`.* TO '${user}'@'%';
