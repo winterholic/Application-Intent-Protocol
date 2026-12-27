@@ -46,3 +46,93 @@ INSTALL.md의 아카이브 다운로드 URL은 첫 Release 뒤에야 존재하�
 - `scripts/build-python.sh`의 오프라인 경로(`--wheelhouse`, `--no-isolation`)는 실행하지 않았다. wheel은 `python -m build`로 만들었다.
 - `Intel macOS`, `Linux aarch64`, Docker 이미지(`DOCKER.md`)는 확인하지 않았다.
 - 문서 안의 서술형 주장(수치, 날짜, "확인했다")은 자동 검사 대상이 아니다. 시험이 보는 것은 명령, flag, 링크, 앵커, 경로, 오류 코드다.
+
+## 2차 (2026-12-27, b9fcfc84)
+
+Track J. 1차의 "미실행·한계" 4건(Docker 이미지, Intel macOS·aarch64 Linux, 오프라인 wheel 경로, 설치 절차)을 `b9fcfc84`에서 실행했다. 코드 결함은 찾지 못했고 문서만 한 곳(`product/DOCKER.md`의 검증 기록) 고쳤다. 정식 이름 확정·registry 게시·Release는 하지 않았다.
+
+### 1. Docker 이미지 (`product/DOCKER.md`, `product/deploy`)
+
+**Linux arm64, 로컬.** 호스트는 macOS의 OrbStack(aarch64 Linux VM, Docker 29.4.0). macOS 바이너리는 못 쓰므로 `rust:1.98.1-bookworm` + Node 26 builder 컨테이너(`aip-claude-final-j-build`) 안에서 DOCKER.md가 요구하는 "같은 OS/CPU에서 생성한 패키지"를 만들었다.
+
+| 단계 | 명령(요약) | 결과 |
+|---|---|---|
+| 패키지 | 컨테이너 안 `node product/tools/package.mjs --manifest <app> --out ...` → `app-deploy.mjs install --out ...` | `BUILD.json`: `target aarch64-unknown-linux-gnu`, `profile release`, `engine_version aip 1.0.0`. `bin/aip`는 `ELF 64-bit ... ARM aarch64` |
+| 이미지 | `docker build --file deploy/Dockerfile --tag ... .` | `RUN node tools/app-deploy.mjs check`: `{"ok":true,"action":"check",...}`, 이미지 `Config.User 10001:10001`, `Architecture arm64` |
+| 사전 검사·초기화 | 일회성 컨테이너 `... image preflight|init --config /run/aip/service.json` (read-only, cap-drop ALL, no-new-privileges, host network, operator 디렉터리 read-only mount, DSN은 환경으로) | `{"ok":true,"action":"preflight",...}`, `{"ok":true,"action":"init",...,"schema":"aip_docker_final_j"}`. `principal bind` `{"affected":1,"ok":true}` |
+| 기동 | `docker run -d --init <같은 보안 옵션> image` | `/ready` `{"ok":true,"status":"ready"} [200]`, `/health` `{"ok":true,"status":"live"} [200]`, 컨테이너 `HEALTHCHECK` 몇 초 뒤 `health=healthy` |
+| 읽기·쓰기 | 개발 토큰(`dev-jwt.mjs`)으로 `/read`, `/apply` | 읽기 `"rows":[{"checked":false,"id":"11"}]` → `apply` `{"changed":["11"],"ok":true,...}` → 읽기 `"checked":true` |
+| 종료 | `docker stop` | 0.48초, `exit=0`. 로그 `{"event":"shutdown_draining","graceMs":15000,...}`, `{"drained":true,"event":"shutdown_complete",...}`, `{"event":"stopped","ok":true}` |
+| 재생성 | 같은 이미지·설정으로 새 컨테이너 | 읽기 `checked:true` 유지, 같은 key로 `apply` `"replayed":true`. DB·설정은 컨테이너 밖에서 보존 |
+| Compose | `docker compose -f deploy/compose.yaml config --quiet`, `up -d`, `stop`, `down` | `config-ok`, `/ready` 200, `mem=536870912 pids=128 log=local netmode=host`, stop `exit=0` |
+| 컨테이너 안 Bubblewrap 탐침 | `docker exec ... bwrap --unshare-user --unshare-net --ro-bind / / -- /bin/true` | `exit=1`, `No permissions to create a new namespace`. DOCKER.md의 "worker는 지원 조건 미충족" 서술과 같다 |
+
+문서와 다른 점은 없었다. 두 가지는 기록한다. (a) `--network host`가 OrbStack에서는 VM의 loopback을 쓰는 컨테이너가 macOS 쪽 `127.0.0.1`에서도 보이게 해 DB(`127.0.0.1:55811`)와 서비스(`127.0.0.1:8080`) 접근이 됐다. DOCKER.md가 Docker Desktop의 host network를 검증 범위 밖으로 둔 것과 별개의 호스트 종류이며 운영 Linux 서버 증거가 아니다. (b) Docker 29의 `docker stop --time`은 deprecated(`--timeout` 사용)이다. 문서는 `docker compose stop`만 쓰므로 고칠 것이 없다.
+
+**Linux x64, CI.** `app-packages.yml` run [52081282339](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52081282339), SHA `b9fcfc84f0b15399b32d1ef0145ebef70961966f`, job `release-packages`(ubuntu-24.04) success. 이 workflow의 마지막 단계가 `AIP_TEST_APP_DOCKER=1 node --test product/tests/app-deploy-live.test.mjs`다.
+
+```
+relocated package: init, authenticated HTTP read/apply, SIGTERM, restart, wrong digest refusal, migration, preserved row/idempotency PASS
+Container Bubblewrap namespace prerequisite only: exit=1; ... stderr=bwrap: No permissions to create a new namespace ...
+Linux app image: build, non-root/read-only/cap-drop, ready, authenticated read, SIGTERM, recreate, external DB/config preservation PASS
+ℹ pass 1 / ℹ fail 0
+```
+
+같은 run의 앞 단계: 버전·릴리스 도구 `pass 27 fail 0`, 패키징 경계 `pass 203 fail 0`, 재배치 패키지·설치 SDK `pass 1 fail 0`.
+
+### 2. 플랫폼 workflow 재실행 (`--ref main`, SHA `b9fcfc84f0b15399b32d1ef0145ebef70961966f`)
+
+| workflow | run id | 결론 | 비고 |
+|---|---|---|---|
+| `ops-gaps.yml` | [52081279654](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52081279654) | success | 7개 job 모두 success: `platform ubuntu-24.04`, **`platform ubuntu-24.04-arm`**, `platform macos-15`, **`platform macos-15-intel`**, `service-postgres-17`, `service-mysql-84`, `sdk-parity` |
+| `app-packages.yml` | [52081282339](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52081282339) | success | 위 Docker 절 |
+| `deploy-checks.yml` | [52081287581](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52081287581) | success | job `tls-proxy` |
+| `macos-platform-tests.yml` (1차) | [52081285020](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52081285020) | cancelled(인프라) | 15분 대기 뒤 `The job was not acquired by Runner of type hosted even after multiple attempts`, 어노테이션 `jobs targeting macOS arm64 runners may experience longer queue times`. 단계가 하나도 실행되지 않았으므로 코드 결과가 아니다 |
+| `macos-platform-tests.yml` (재실행) | [52082983609](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52082983609) | success | SHA는 그 사이 main이 움직여 `2ee240c12256551d3f5dc670bddefa6f1c3ceabf`. job `macos-sandbox`: Seatbelt 프로필·sandbox 시험, v4_1(네트워크 차단 Node·Python worker), operation-only service, v6 worker lifetime·transport 4개 단계 모두 success |
+
+`platform-matrix` job 단계(Intel, aarch64 Linux 모두 같은 단계): PostgreSQL 17 준비, `Build the service CLI for this target`, `Host facts`, `Platform matrix, dependency and sandbox checks`(5 tests pass), `Fresh install, upgrade by acknowledged digest, old-definition refusal and restore`, 고정 baseline 바이너리 빌드, `Engine upgrade drill`(스키마 업그레이드와 두 롤백) 전부 success. Host facts 원문 발췌:
+
+- Intel: `Darwin ... RELEASE_X86_64 x86_64`, macOS 15.8.3(24H241), Node v26.15.1, `aip 1.0.0`. 이 runner의 `psql`은 18.6이고 서버는 job이 설치한 PostgreSQL 17이다.
+- aarch64 Linux: `Linux ... aarch64 GNU/Linux`(7.0.0-1020-azure), Ubuntu GLIBC 2.39, `bubblewrap 0.9.0`, psql 17.12, `aip 1.0.0`. 이 빌드의 `objdump -T` 최댓값은 `GLIBC_2.39`다. runner(ubuntu-24.04)에서 만든 디버그 빌드이므로 INSTALL.md의 glibc 2.34 하한 표(release.yml의 bookworm 컨테이너 빌드)를 증명하지 않는다.
+
+한계: 이번 run들은 `platform-matrix.json`이 Intel macOS·aarch64 Linux에 적은 증거 중 `ops-gaps.yml#platform-matrix`만 다시 돌렸다. `release.yml#build-cli`(아카이브 빌드, glibc 상한 검사)는 지시에 따라 실행하지 않았다. aarch64 Linux에서 Docker 이미지와 worker(Bubblewrap) 경로는 CI로 실행하지 않았다(`app-packages.yml`은 x64 runner). Intel macOS에서 worker sandbox(`macos-platform-tests.yml`)는 `macos-15`(arm64) 한 곳에서만 돈다.
+
+### 3. 오프라인 wheel 빌드와 로컬 묶음으로 INSTALL.md 따라 하기
+
+macOS arm64, Python 3.14.7, Node v26.9.0, 새 디렉터리 `fresh-install/`. 아카이브 URL(`TBD`)과 `gh attestation verify`는 Release가 없어 못 따랐다. 대신 같은 소스에서 로컬로 만든 묶음을 `scripts/package-cli-archive.sh`로 `aip-1.0.0-aarch64-apple-darwin.tar.gz`로 만들고(스크립트 안의 `--version`·`service check`·`dev-jwt` 확인 통과), "다운로드한 것"으로 복사해 이후를 문서대로 했다.
+
+**wheel 빌드(두 오프라인 경로).** `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY=http://127.0.0.1:9`(죽은 프록시), `PIP_RETRIES=0`으로 인덱스 접근을 막은 상태.
+
+| 경로 | 명령 | 결과 |
+|---|---|---|
+| wheelhouse | `PYTHON=<build만 설치된 venv> scripts/build-python.sh --out <새 디렉터리> --wheelhouse <setuptools-84.2.1 wheel 하나뿐인 dir>` | `Successfully built application_intent_protocol_sdk-1.0.0.tar.gz and application_intent_protocol_sdk-1.0.0-py3-none-any.whl` |
+| 격리 없음 | `PYTHON=<build와 setuptools 84.2.1 설치 venv> scripts/build-python.sh --out <새 디렉터리> --no-isolation` | 같은 두 산출물 |
+| 음성 대조 | 같은 wheelhouse 경로에 빈 wheelhouse | `pip install ... build-requirements` 실패(`CalledProcessError`). 프록시가 죽은 상태에서 성공한 위 두 경로가 인덱스를 쓰지 않았다는 증거 |
+
+두 wheel의 sha256은 서로 다르다(`411b5307...` vs `6dcfc48f...`). 원인은 확인하지 않았다(바이트 재현성은 이 작업의 범위 밖).
+
+**설치 따라 하기.** `package.mjs --profile release --out <새 디렉터리>`가 `{"ok":true,...,"files":9,"manifest":"SHA256SUMS"}`를 냈다(release 빌드 3분 15초, 소스는 `git archive HEAD` 복사본).
+
+| 단계 | 결과 |
+|---|---|
+| INSTALL.md "CLI": `shasum -a 256 -c SHA256SUMS --ignore-missing`, `tar -xzf`, `bin/aip --version` | `aip-1.0.0-aarch64-apple-darwin.tar.gz: OK`, `aip 1.0.0`. 아카이브 내용 `bin COMPATIBILITY.md config.example.json example.aip extensions INSTALL.md LICENSE README.md tools` (문서의 목록과 일치) |
+| GETTING-STARTED 1~4(URI 형식 `postgres://postgres@127.0.0.1:55812/aip_demo`) | `check`·`init` 정상, 데이터 INSERT 2건, `principal bind` `{"affected":1,"ok":true}`, `gen`, `serve`는 `workers` 없음 경고(`WORKERS_REQUIRED`, 문서 서술과 같음) 뒤 `listening`. `/ready` `{"ok":true,"status":"ready"}`, `/read` `"rows":[{"checked":false,"id":"11","title":"First event"}]`, `/apply` `{"changed":["11"],"ok":true,...}` |
+| 5 TS SDK: `npm install --offline --ignore-scripts <tgz>`, `TOKEN=... node app.ts` | `found 0 vulnerabilities`, `[ { checked: true, id: '11', title: 'First event' } ] { changed: [], ok: true, ... unchanged: [ '11' ] }`(앞선 curl이 이미 mark했으므로 문서가 "정상"이라 적은 결과) |
+| 5 Python: 새 venv에 wheelhouse 빌드 wheel 설치 | `1.0.0 aip-protocol/1.0`, `call.py`가 `[{'checked': True, 'id': '11', 'title': 'First event'}]`, `{'changed': [], 'ok': True, ..., 'unchanged': ['11']}` |
+| 정리 `DROP SCHEMA aip_demo CASCADE` | `DROP SCHEMA` |
+
+### 4. 버전 일치(check-versions)
+
+```
+node scripts/check-versions.mjs --tag v1.0.0 --npm-tarball <package.mjs 묶음의 sdk/aip-sdk-1.0.0.tgz> \
+  --wheel <wheelhouse 빌드 wheel> --sdist <같은 sdist>
+{"ok":true,"version":"1.0.0","pythonVersion":"1.0.0","npm":"@aip/sdk","pypi":"application-intent-protocol-sdk","protocol":"aip-protocol/1.0","coreIr":"aip-core/0.11","tag":"v1.0.0"}   (exit 0)
+```
+
+`--no-isolation` wheel·sdist도 같은 결과(`"ok":true`). 풀린 아카이브의 `bin/aip --version`은 `aip 1.0.0`, Linux arm64 패키지의 `BUILD.json`은 `engine_version aip 1.0.0`, `Cargo.toml` workspace `version = "1.0.0"`. `check-versions.mjs`에는 CLI 바이너리 옵션이 없어 CLI는 `--version` 출력으로 따로 대조했다. `node --test product/tests/version-check.test.mjs product/tests/python-build-script.test.mjs`: `tests 18, pass 17, fail 0`(1개는 skip).
+
+### 남은 일
+
+- 아카이브 다운로드·`gh attestation verify`·SHA256SUMS 절차는 첫 Release 뒤에만 가능하다(로컬 묶음으로 대체했음을 위에 기록).
+- `release.yml#build-cli`의 Linux 컨테이너 빌드와 glibc 2.34 상한, Intel/aarch64 아카이브 실행은 FINAL-18 RC에서(메인).
+- aarch64 Linux에서 Docker 이미지·worker는 CI 미실행(로컬 OrbStack 한 번뿐).

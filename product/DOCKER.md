@@ -54,4 +54,10 @@ worker 앱은 `workers.directory=/opt/aip/app/<manifest extensions.directory>`�
 
 `AIP_TEST_APP_DOCKER=1 node --test product/tests/app-deploy-live.test.mjs`는 Linux에서 실제 패키지로 image를 만들고, 비root/read-only/cap-drop 설정에서 인증 조회·ready·SIGTERM 종료·재생성·외부 DB/공개 JWKS 보존을 검사한다. 현재 macOS 실행은 native 검증만 수행하며 Docker image 단계는 `NOT RUN`으로 출력한다. 최종 지원 판정에는 Linux CI 원문 결과가 필요하다.
 
-기반 runtime 출처: [Node official image](https://github.com/nodejs/docker-node). Linux arm64 Docker 실행과 운영 서버 배포는 별도 실행 증거가 필요하다.
+기반 runtime 출처: [Node official image](https://github.com/nodejs/docker-node).
+
+2026-12-27 main `b9fcfc84`에서 두 번 확인했다. 원문과 명령은 [FINAL-14 증거 2차](../plan-docs/final-1.0/evidence/FINAL-14-packaging.md#2차-2026-12-27-b9fcfc84)에 있다.
+
+- Linux x64: `app-packages.yml` run 52081282339가 위 자동 검증(`AIP_TEST_APP_DOCKER=1`)을 `ubuntu-24.04`에서 실행해 `Linux app image: build, non-root/read-only/cap-drop, ready, authenticated read, SIGTERM, recreate, external DB/config preservation PASS`를 냈다. 같은 실행에서 컨테이너 안 `bwrap --unshare-user --unshare-net` 탐침은 위와 같이 exit 1이었다.
+- Linux arm64: `rust:1.98.1-bookworm` 컨테이너(aarch64)에서 `package.mjs --manifest`로 앱 패키지를 만들어 설치하고 위 순서대로 `docker build`, 일회성 컨테이너 `preflight`·`init`, `compose.yaml` `config --quiet`·`up -d`·`stop`, 인증된 `/read`·`/apply`, SIGTERM 종료(exit 0, `shutdown_complete`), 재생성 뒤 같은 key의 `replayed:true`까지 통과했다. 실행 호스트는 macOS의 OrbStack(aarch64 Linux VM)이었고 host network로 loopback에 접근됐다. 이 호스트 종류는 위 "검증 범위"의 Docker Desktop 제외 문장과 별개이며, 운영 Linux 서버 배포 증거는 아니다.
+- 컨테이너 안 worker는 두 호스트 모두 Bubblewrap이 거절돼 지원 조건 미충족이다(위 절).
