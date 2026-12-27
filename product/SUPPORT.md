@@ -1,6 +1,6 @@
 # 1.0 지원 범위
 
-AIP 1.0이 무엇을 지원하고 무엇을 조건부로, 무엇을 지원하지 않는지 한 곳에 적은 문서다. README와 [시작 가이드](GETTING-STARTED.md)는 이 표를 가리킨다. 표의 근거는 2026-11-21 출시 감사(기준 커밋 `723fb474`)이고, 이후 반영된 변경(공개 count 오류와 경고, `actor` 중복 거부)은 아래에 맞춰 고쳤다. 감사는 제품 경로의 테스트와 실제 PostgreSQL 실행으로 판정했다. PoC 경로의 결과는 제품 지원 근거로 쓰지 않았다.
+AIP 1.0이 무엇을 지원하고 무엇을 조건부로, 무엇을 지원하지 않는지 한 곳에 적은 문서다. README와 [시작 가이드](GETTING-STARTED.md)는 이 표를 가리킨다. 표의 근거는 2026-11-21 출시 감사(기준 커밋 `723fb474`)이며, 2026-12-27에 현재 SHA `a1251b5a`에 대해 다시 대조했다(아래 "2026-12-27 재대조"). 판정 자체는 바꾸지 않았다. 이후 반영된 변경(공개 count 오류와 경고, `actor` 중복 거부)은 아래에 맞춰 고쳤다. 감사는 제품 경로의 테스트와 실제 PostgreSQL 실행으로 판정했다. PoC 경로의 결과는 제품 지원 근거로 쓰지 않았다.
 
 ## 1.0의 정식 경로
 
@@ -94,8 +94,15 @@ Core의 자동 tenant 격리, consent 및 Core 전용 publishable/search/subscri
 | 로그인, 가입, refresh | 기본 출시 묶음의 정식 경로에서는 외부 IdP가 처리한다. 별도 MySQL feature에는 선택적 password/mailbox 기반 `/auth/*` 경로와 auth store 회귀가 있으나, 이 표의 정식 지원 범위 밖이다. [RC33 실제 MySQL/MariaDB auth-store 회귀](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51580236477/job/159420232866)는 digest·single use 및 refresh 회전을 검증했으며, 실제 외부 mailbox delivery 또는 범용 인증 서버 지원을 뜻하지 않는다 |
 | 공개 Docker 이미지 | 없다. 앱 단위로 직접 빌드한다([DOCKER](DOCKER.md)) |
 
+## 2026-12-27 재대조 (`a1251b5a`)
+
+- 이 SHA에서 `AIP 1.0 release gate`(run `52053673549`), `Verify`(`52053734922`), `Operations gaps`(`52053737048`)를 dispatch했다. 결과는 증거 문서 `plan-docs/backend-capability/gate-gaps-2026-12-27-claude.md`에 기록한다. 녹색이 확인되기 전에는 이 표를 현재 SHA의 승인으로 읽지 않는다.
+- `macOS platform tests`는 이 SHA에서 성공했다(run `52053738974`). 16행의 macOS 격리 근거는 이전 run `44985825145`(`c86d6902`)에서 이 run으로 갱신된다.
+- 마지막 release-gate 실패 원인은 gate workflow가 `jsonschema`를 설치하지 않은 것이었고(`public_declarations_schema_test.py`), `a1251b5a`에서 고쳤다. 제품 코드의 결함이 아니다.
+- 독립 검토는 없다. 이 문서는 출시 승인이 아니며 후보 SHA와 artifact 일치는 release-gate 녹색과 독립 검토 후에만 주장한다.
+
 ## 이 표의 한계
 
 - 표는 2026-11-21 감사 시점의 근거를 따른다. 이후 코드가 바뀌면 [COMPATIBILITY](../COMPATIBILITY.md)와 [CHANGELOG](../CHANGELOG.md)로 변경을 확인한다.
-- 외부 IdP 실계정, 실제 AWS·GCS, macOS Seatbelt 격리는 2026-11-21 감사에서 실행하지 않았다. 이후 Run `44985825145`가 원격 main `c86d69021284d19ebf769d8f53ad41e2d2f89bb3`에서 macOS workflow를 통과했지만, 후보 `c781dbf7`과 최종 Core SHA는 아직 실행 검증하지 않았다.
+- 외부 IdP 실계정, 실제 AWS·GCS, macOS Seatbelt 격리는 2026-11-21 감사에서 실행하지 않았다. 이후 Run `44985825145`가 원격 main `c86d69021284d19ebf769d8f53ad41e2d2f89bb3`에서 macOS workflow를 통과했지만, 후보 `c781dbf7`과 최종 Core SHA는 아직 실행 검증하지 않았다. 2026-12-27에는 `a1251b5a`에서 macOS workflow가 다시 성공했다(`52053738974`).
 - 1.0 이후의 문법 추가가 기존 `.aip`를 깨지 않는다는 자동 보장 장치(문법 버전 필드, 호환 골든)는 감사에서 확인하지 못했다. 업그레이드 전에는 새 binary로 `aip service check`를 먼저 실행한다.
