@@ -98,9 +98,11 @@ exec(sys.stdin.read(), scope)
 assert scope["UserEmotionDnaRow"].__annotations__["dna_data"] is object
 assert scope["ID_WIRE"] == sys.argv[2]
 class Stub:
-    def read(self, query): return [{"dna_data": query["value"]}]
+    def __init__(self, value): self.value = value
+    def read(self, query): return [{"dna_data": self.value}]
+# A Json field is any JSON value; the generated read checks the row against the descriptor and keeps the value as is.
 for value in (None, True, 1, "text", [1], {"nested": [False]}):
-    assert scope["read_user_emotion_dna"](Stub(), {"value": value}) == [{"dna_data": value}]
+    assert scope["read_user_emotion_dna"](Stub(value), {"read": "UserEmotionDna", "select": ["dna_data"]}) == [{"dna_data": value}]
 "#;
         let sdk = concat!(env!("CARGO_MANIFEST_DIR"), "/../../product/python");
         let mut child =

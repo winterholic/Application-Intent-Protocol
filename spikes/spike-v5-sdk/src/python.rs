@@ -178,6 +178,27 @@ fn add_row_key(row: &mut Vec<(String, Vec<String>)>, key: &str, ty: String) {
     }
 }
 
+/// The read descriptors the generated `read_<resource>` helpers validate rows against (the part of the TypeScript `readDescriptors` a
+/// row check needs: scalar types, relations and limits; the report and window definitions stay out).
+fn push_read_descriptors(s: &mut String, desc: &Value) {
+    let reads: serde_json::Map<String, Value> = desc
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(res, d)| {
+            let kept: serde_json::Map<String, Value> = ["root", "maxRows", "fields", "traverse", "traverseMany", "traverseDepth"]
+                .iter()
+                .filter_map(|k| Some((k.to_string(), d.get(*k)?.clone())))
+                .collect();
+            (res.clone(), Value::Object(kept))
+        })
+        .collect();
+    if reads.values().any(|d| d["root"] == true) {
+        let encoded = serde_json::to_string(&Value::Object(reads).to_string()).unwrap();
+        writeln!(s, "READ_DESCRIPTORS: dict[str, Any] = _json.loads({encoded})\n").unwrap();
+    }
+}
+
 /// The typed read surface of one resource: the row (with relation rows), the query (select, filter, sort, limit, offset, cursor) and
 /// `read_<resource>`. TypeScript infers the row from the literal `select`; Python cannot, so every key of the row is optional and a
 /// caller narrows it (`row.get(...)`, `in`) or reads the keys it selected.
@@ -343,7 +364,7 @@ fn push_read_surface(s: &mut String, facts: &Value, desc: &Value, res: &str, rf:
     writeln!(s, "{res}Query = TypedDict({:?}, {{{}}})", format!("{res}Query"), query.join(", ")).unwrap();
     writeln!(
         s,
-        "\ndef read_{}(client: Client, query: {res}Query) -> list[{res}Row]:\n    \"\"\"One exposed read. Each key of a row is optional because the query chooses the selected fields; a relation key is `None` when the target row is hidden.\"\"\"\n    return client.read(query)\n",
+        "\ndef read_{}(client: Client, query: {res}Query) -> list[{res}Row]:\n    \"\"\"One exposed read. Each key of a row is optional because the query chooses the selected fields; a relation key is `None` when the target row is hidden.\"\"\"\n    return cast(list[{res}Row], validate_read_rows(client.read(query), query, READ_DESCRIPTORS, ID_WIRE))\n",
         snake(res)
     )
     .unwrap();
@@ -380,6 +401,7 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
     let mut all_read_results = Vec::new();
     let mut all_apply_inputs = Vec::new();
     let desc = super::read_descriptors(facts);
+    push_read_descriptors(&mut s, &desc);
     for (res, rf) in facts["resources"].as_object().unwrap() {
         if rf["exposeRead"]["select"].is_object() {
             if let Some(result) = push_read_surface(&mut s, facts, &desc, res, rf) {
@@ -633,7 +655,7 @@ fn assemble(body: String) -> String {
     // The job types live in the SDK; they are re-exported so that `binding.JobRun` keeps working.
     let mut names =
         vec!["Client".to_string(), "JobRejection as JobRejection".to_string(), "JobRun as JobRun".to_string(), "JobState as JobState".to_string()];
-    for name in ["AsyncOperationStream", "OperationStream", "WriteFailure", "validate_operation_output"] {
+    for name in ["AsyncOperationStream", "OperationStream", "WriteFailure", "validate_operation_output", "validate_read_rows"] {
         if uses(&body, name) {
             names.push(name.to_string());
         }

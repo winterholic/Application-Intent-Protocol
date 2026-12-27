@@ -20,14 +20,14 @@ import urllib.parse
 import urllib.request
 import uuid
 import warnings
-from typing import Any, Callable, Generator, Iterator, Literal, Mapping, Optional, Protocol, TypedDict, Union, cast
+from typing import Any, Callable, Generator, Iterator, Literal, Mapping, NoReturn, Optional, Protocol, TypedDict, Union, cast
 
 __all__ = [
     "connect", "Client", "AipError", "ExtensionRejected", "WriteUnsettled", "ScopeConflict", "extension_rejection", "validate_operation_output", "PROTOCOL",
     "SDK_IDENTITY", "created", "AipProtocolWarning", "connect_compatibility_reads", "CompatibilityReadClient", "connect_compatibility", "CompatibilityClient",
     "ReadWebSocketAdapter", "ReadWebSocketFactory", "EventReconnectPolicy", "EventResumeError",
     "OperationStream", "AsyncOperationStream", "validate_declarations", "DECLARATIONS_VERSION",
-    "JobState", "JobRejection", "JobRun", "RetryGuidance", "WriteFailure",
+    "JobState", "JobRejection", "JobRun", "RetryGuidance", "WriteFailure", "validate_read_rows",
 ]
 __version__ = "1.0.0"
 # 이 SDK가 말하는 wire protocol. 호환 경계는 major다. scripts/sync-version.mjs가 crates/aip-contract의 PROTOCOL_VERSION에서 쓴다.
@@ -460,6 +460,70 @@ def validate_operation_output(value: object, fields: dict, wire: str) -> dict[st
             or any(not _operation_scalar(value[name], descriptor, wire) for name, descriptor in fields.items())):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Operation output does not match the generated contract")
     return dict(value)
+
+
+def validate_read_rows(rows: object, query: Mapping[str, Any], descriptors: Mapping[str, Any], wire: str) -> list[dict[str, Any]]:
+    """Check the rows of a generated `read_<resource>` against the read descriptors of the binding before they are typed.
+
+    The same rules as the TypeScript client: the rows fit the limit, every row has exactly the keys the query selected (a relation key
+    holds `None` or one record for a to-one relation and a list for a to-many relation), and every scalar fits its descriptor
+    (type, range, nullability, id wire). A mismatch is `CLIENT.PROTOCOL_ERROR`; the values are never put in the error.
+    """
+    def fail() -> NoReturn:
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Read rows do not match the generated contract")
+
+    resource = descriptors.get(query.get("read")) if isinstance(query.get("read"), str) else None
+    select = query.get("select")
+    limit = query.get("limit")
+    if (not isinstance(resource, dict) or resource.get("root") is not True or type(select) is not list or not select
+            or (limit is not None and (type(limit) is not int or not 1 <= limit <= resource["maxRows"]))
+            or type(rows) is not list or len(rows) > min(limit if limit is not None else resource["maxRows"], resource["maxRows"])):
+        fail()
+    depth = resource.get("traverseDepth", 2)
+
+    def record(value: object, description: dict[str, Any], selection: list[Any], allowed: Optional[list[Any]], remaining: int) -> None:
+        if type(value) is not dict:
+            fail()
+        selected: set[str] = set()
+        for item in selection:
+            key = item if isinstance(item, str) else next(iter(item)) if isinstance(item, dict) and len(item) == 1 else fail()
+            if key in selected or key not in value:
+                fail()
+            selected.add(key)
+            if isinstance(item, str):
+                field = description["fields"].get(key)
+                if (allowed is not None and key not in allowed) or field is None or not _operation_scalar(value[key], field, wire):
+                    fail()
+                continue
+            sub = item[key]
+            names = sub.get("select") if isinstance(sub, dict) else None
+            if remaining < 1 or type(names) is not list or len(set(map(str, names))) != len(names):
+                fail()
+            to_one = description["traverse"].get(key)
+            if to_one is not None:
+                target = descriptors.get(to_one["target"])
+                if target is None or len(sub) != 1 or (allowed is not None and key not in allowed):
+                    fail()
+                if value[key] is not None:
+                    record(value[key], target, names, to_one["select"], remaining - 1)
+                continue
+            to_many = description.get("traverseMany", {}).get(key)
+            target = descriptors.get(to_many["target"]) if to_many is not None else None
+            if to_many is None or target is None or allowed is not None or not names or any(name not in ("select", "limit") for name in sub):
+                fail()
+            child_limit = sub.get("limit", to_many["maxLimit"])
+            children = value[key]
+            if (type(child_limit) is not int or not 1 <= child_limit <= to_many["maxLimit"] or type(children) is not list
+                    or len(children) > child_limit or any(type(name) is not str or name not in to_many["select"] for name in names)):
+                fail()
+            for child in children:
+                record(child, target, names, to_many["select"], 0)
+        if len(value) != len(selected):
+            fail()
+
+    for row in rows:
+        record(row, resource, select, None, depth - 1)
+    return [dict(row) for row in rows]
 
 
 # A transport returns the body, or `(body, response_headers)` when it can also give the response headers.
