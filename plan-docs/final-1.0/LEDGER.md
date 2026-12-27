@@ -64,7 +64,7 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | FINAL-14 | 패키징·설치·템플릿 | IN_PROGRESS | `doc-drift`(명령·flag·링크·경로·코드) d08291dd·bd421878, `adopt-existing-db`, 템플릿 6개·버전 일치(에이전트 실행). 메인 재실행: 최신 바이너리로 `doc-drift` pass 7 fail 0 (stale `target/debug/aip`로는 거짓 실패) | 남음: 아카이브 다운로드 절차(첫 Release 후), Docker·Intel macOS·aarch64 Linux, Linux는 verify.yml에서 |
 | FINAL-15 | 장시간 혼합 부하·장애 복구 | IN_PROGRESS | A4 원인: 55660이 Linux 임시 포트 범위 안(앞 단계 클라이언트가 출발 포트로 점유) → 25660, 범위 안이면 즉시 실패 b98e35ef. ops-gaps 52069125883 toxiproxy 단계 success | 남음: retained job 상한·retention의 장기 적합성, long-soak 1회 실행과 지표(트랙 B 후속) |
 | FINAL-16 | 독립 범용성 검증 | IN_PROGRESS | 비공개 키트 `/Volumes/Backup/projects/aip/final16-hidden/`(저장소 밖): set1 FacilityOps 30+15 시험, set2 LabSample 36+10 시험, 참조 구현으로 자기모순 없음·변이 검출 확인. set1 독립 구현자 착수 2026-12-27T06:22:40Z(공개 문서만 허용, 바이너리 main 6c2cb8af 무렵) | 구현 후 수용 시험·CR-1·채점, 개선 후 set2 재검증 |
-| FINAL-17 | 기능 매트릭스·지원 범위 재평가 | IN_PROGRESS | `matrix/feature-matrix.md`, `matrix/support-proposal.md`, 방법 `evidence/FINAL-17-matrix-method.md` 62657579 (평가 SHA 8eef020f). 126개: 분류1 42·2 41·3 7·4 6·5 6·6 18·7 6·8 0, 체크리스트 DONE 중 37개 범위 과장 | 남음: SUPPORT.md 반영(FINAL-05 결과 후), 체크리스트 재분류 표기, 현재 SHA 전체 Verify 근거 |
+| FINAL-17 | 기능 매트릭스·지원 범위 재평가 | DONE(1.0 범위) | `matrix/feature-matrix.md`, `matrix/support-proposal.md`, 방법 `evidence/FINAL-17-matrix-method.md` 62657579(평가 SHA 8eef020f). 126개: 분류1 42·2 41·3 7·4 6·5 6·6 18·7 6·8 0. 반영: SUPPORT.md 재정합 0301a2d9, 체크리스트 재분류 절(DONE 37개 범위 한정·비지원 명시, 상태 값은 보존) | 매트릭스의 CI 근거는 FINAL-18 RC SHA로 갱신 필요 |
 | FINAL-18 | 1.0 RC 검증 | TODO | | RELEASE_BLOCKED 유지 |
 
 ## 실행 환경 규칙
