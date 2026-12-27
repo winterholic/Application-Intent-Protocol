@@ -160,6 +160,8 @@ pub struct Worker {
     next_invoke: u64,
     tokens: HashMap<String, Grant>,
     retired_tokens: VecDeque<String>,
+    /// From `WorkerLaunchConfig::max_write_ctx_calls`: how many ctx calls a write extension call may make.
+    max_write_ctx_calls: usize,
 }
 
 /// ctx 토큰 하나가 허락하는 것. worker가 보낸 값이 아니라 서버가 정한다.
@@ -331,6 +333,9 @@ impl Worker {
         if limits.stdout_frame_bytes == 0 || limits.stderr_frame_bytes == 0 {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "worker frame limits must be positive"));
         }
+        if config.max_write_ctx_calls == 0 || config.max_write_ctx_calls > write::MAX_CTX_CALLS_CEILING {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "max_write_ctx_calls must be 1..=200"));
+        }
         cgroup::validate_config(config.cgroup_root.as_deref(), config.resource_limits)?;
         config.isolation.validate_available()?;
         let prog = isolation::runtime_path(lang, &config)?;
@@ -395,7 +400,18 @@ impl Worker {
                 }
             }
         });
-        Ok(Worker { child, cgroup, stderr_tail, stdin, lines, stderr_task, next_invoke: 0, tokens: HashMap::new(), retired_tokens: VecDeque::new() })
+        Ok(Worker {
+            child,
+            cgroup,
+            stderr_tail,
+            stdin,
+            lines,
+            stderr_task,
+            next_invoke: 0,
+            tokens: HashMap::new(),
+            retired_tokens: VecDeque::new(),
+            max_write_ctx_calls: config.max_write_ctx_calls,
+        })
     }
 
     fn remember_expired(&mut self, token: String) {

@@ -245,6 +245,9 @@ pub struct ResourceLimitsConfig {
     pub jobs: usize,
     /// How many ctx calls (reads, effects, nested jobs) one durable job run may make.
     pub job_calls: usize,
+    /// How many ctx calls one transactional write extension call may make (default 20, at most 200). One call is one statement
+    /// inside the single open transaction of the extension call; the extension's `deadline` bounds the total either way.
+    pub write_calls: usize,
     pub uploads: usize,
     pub per_principal_realtime: usize,
     pub per_principal_workers: usize,
@@ -282,6 +285,7 @@ impl Default for ResourceLimitsConfig {
             workers: limits.workers,
             jobs: limits.jobs,
             job_calls: limits.job_calls,
+            write_calls: limits.write_calls,
             uploads: limits.uploads,
             per_principal_realtime: limits.per_principal_realtime,
             per_principal_workers: limits.per_principal_workers,
@@ -528,6 +532,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
                     (Some(root), Some(limits)) if root.is_absolute() => Some(limits.build()?),
                     _ => return Err(configuration_error()),
                 },
+                ..Default::default()
             }
         }
         None => spike_v6_transport::server::WorkerLaunchConfig::default(),
@@ -538,12 +543,14 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
             workers: limits.workers,
             jobs: limits.jobs,
             job_calls: limits.job_calls,
+            write_calls: limits.write_calls,
             uploads: limits.uploads,
             per_principal_realtime: limits.per_principal_realtime,
             per_principal_workers: limits.per_principal_workers,
             per_principal_uploads: limits.per_principal_uploads,
         }
     });
+    let worker_launch = spike_v6_transport::server::WorkerLaunchConfig { max_write_ctx_calls: resource_limits.write_calls, ..worker_launch };
     let shutdown_grace =
         config.limits.as_ref().map_or(spike_v6_transport::shutdown::DEFAULT_GRACE, |limits| Duration::from_millis(limits.shutdown_grace_ms));
     if shutdown_grace > spike_v6_transport::shutdown::MAX_GRACE {

@@ -10,7 +10,10 @@ use spike_v3_write::{
 use std::time::{Duration, Instant};
 use tokio_postgres::{Client, Transaction};
 
+/// How many ctx calls one write extension call may make unless the operator raises it (`limits.write_calls`).
 pub const MAX_CTX_CALLS: usize = 20;
+/// The most `limits.write_calls` may allow. Every call is a statement inside the one open transaction of the extension call.
+pub const MAX_CTX_CALLS_CEILING: usize = 200;
 const COMMIT_MARGIN_MS: u64 = 300;
 
 /// A business code an extension hands to the caller with `ctx.reject`: upper-case ASCII, digits and `_`, so it can never look like an
@@ -238,6 +241,10 @@ async fn require_transaction_isolation(tx: &Transaction<'_>, serializable: bool)
 /// a Node/Python runtime.
 pub trait WriteWorker: Send {
     fn next_invoke_id(&mut self) -> u64;
+    /// How many ctx calls this peer's extension call may make (`WIRE.CALL_LIMIT` beyond it).
+    fn max_ctx_calls(&self) -> usize {
+        MAX_CTX_CALLS
+    }
     /// A corrupt frame invalidates a real process-backed peer.
     fn discard_protocol(&mut self) {}
     fn read_line<'a>(&'a mut self) -> crate::host::HostFuture<'a, std::io::Result<Option<String>>>;
@@ -248,6 +255,10 @@ impl WriteWorker for Worker {
     fn next_invoke_id(&mut self) -> u64 {
         self.next_invoke += 1;
         self.next_invoke
+    }
+
+    fn max_ctx_calls(&self) -> usize {
+        self.max_write_ctx_calls
     }
 
     fn discard_protocol(&mut self) {
@@ -307,6 +318,7 @@ pub async fn invoke_write_action(
     let mut poisoned: Option<&'static str> = None;
     let mut poison: Option<Poison> = None;
     let mut calls = 0usize;
+    let max_calls = w.max_ctx_calls();
     let result: Result<Value, Reject> = loop {
         if Instant::now() >= expires {
             break rej("WIRE.DEADLINE_EXCEEDED", "쓰기 worker 기한 초과");
@@ -338,8 +350,8 @@ pub async fn invoke_write_action(
                 }
                 let reply = if !mine {
                     rej("WIRE.TOKEN_EXPIRED", "이 worker 호출의 ctx가 아님")
-                } else if calls > MAX_CTX_CALLS {
-                    rej("WIRE.CALL_LIMIT", format!("ctx 쓰기는 호출당 {MAX_CTX_CALLS}번까지"))
+                } else if calls > max_calls {
+                    rej("WIRE.CALL_LIMIT", format!("ctx 쓰기는 호출당 {max_calls}번까지"))
                 } else if message
                     .as_object()
                     .is_some_and(|object| object.keys().any(|key| !["type", "call", "token", "op", "name", "input"].contains(&key.as_str())))
@@ -664,6 +676,7 @@ async fn run_write_in(
     let mut poisoned: Option<&'static str> = None;
     let mut poison: Option<Poison> = None;
     let mut calls = 0usize;
+    let max_calls = w.max_ctx_calls();
     let knobs = Knobs {
         audit_via: Some("extension"),
         audit_key,
@@ -705,8 +718,8 @@ async fn run_write_in(
                 let reply: Result<Value, Reject> = if !mine {
                     // 이 호출의 토큰이 아니면(끝난 호출의 ctx 등) 아무것도 쓰지 않는다. 현재 호출의 실패로 세지도 않는다(r6 F03).
                     rej("WIRE.TOKEN_EXPIRED", "이 쓰기 트랜잭션의 ctx가 아님")
-                } else if calls > MAX_CTX_CALLS {
-                    rej("WIRE.CALL_LIMIT", format!("ctx 쓰기는 호출당 {MAX_CTX_CALLS}번까지"))
+                } else if calls > max_calls {
+                    rej("WIRE.CALL_LIMIT", format!("ctx 쓰기는 호출당 {max_calls}번까지"))
                 } else if let Some(k) =
                     m.as_object().unwrap().keys().find(|k| !["type", "call", "token", "op", "name", "input"].contains(&k.as_str()))
                 {

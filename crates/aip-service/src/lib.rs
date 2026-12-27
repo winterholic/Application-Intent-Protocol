@@ -4576,6 +4576,19 @@ mod managed_config_tests {
         .unwrap();
         assert_eq!(infrastructure::build(&calls).unwrap().resource_limits.job_calls, 500);
         assert_eq!(defaults.resource_limits.job_calls, 64, "a job keeps 64 ctx calls unless the operator raises it");
+        let write_calls: Config = serde_json::from_value(json!({
+            "schema":"aip_test",
+            "auth":{"issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}},
+            "limits":{"write_calls":120}
+        }))
+        .unwrap();
+        let raised = infrastructure::build(&write_calls).unwrap();
+        assert_eq!((raised.resource_limits.write_calls, raised.worker_launch.max_write_ctx_calls), (120, 120));
+        assert_eq!(
+            (defaults.resource_limits.write_calls, defaults.worker_launch.max_write_ctx_calls),
+            (20, 20),
+            "a write extension keeps 20 ctx calls unless the operator raises it"
+        );
         let per_principal: Config = serde_json::from_value(json!({
             "schema":"aip_test",
             "auth":{"issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}},
@@ -4591,6 +4604,8 @@ mod managed_config_tests {
             json!({"jobs":0}),
             json!({"job_calls":0}),
             json!({"job_calls":2001}),
+            json!({"write_calls":0}),
+            json!({"write_calls":201}),
             json!({"uploads":0}),
             json!({"per_principal_realtime":0}),
             json!({"per_principal_workers":0}),

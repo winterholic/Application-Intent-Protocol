@@ -123,6 +123,9 @@ pub struct WorkerLaunchConfig {
     pub cgroup_root: Option<std::path::PathBuf>,
     /// Per-worker hard limits. Requires `cgroup_root`; unsupported outside Linux.
     pub resource_limits: Option<crate::WorkerResourceLimits>,
+    /// How many ctx calls one write extension call may make, 1..=200. The default is `write::MAX_CTX_CALLS` (20); a deployment raises it
+    /// with `limits.write_calls`.
+    pub max_write_ctx_calls: usize,
 }
 
 impl Default for WorkerLaunchConfig {
@@ -134,6 +137,7 @@ impl Default for WorkerLaunchConfig {
             read_only_paths: Vec::new(),
             cgroup_root: None,
             resource_limits: None,
+            max_write_ctx_calls: crate::write::MAX_CTX_CALLS,
         }
     }
 }
