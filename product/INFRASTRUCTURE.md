@@ -281,7 +281,7 @@ Python 공급 경로도 같은 구조다. 호출자 SDK는 TypeScript `@aip/sdk`
 
 ### DB 어댑터 선택 구조와 PostgreSQL 분리 제안
 
-Spring처럼 PostgreSQL과 MySQL 모두 선택한 라이브러리 의존성으로 붙이는 구조로 점진적 이행을 계획한다. 현재는 PostgreSQL이 기본 빌드에 포함되어 있으나, 향후 `postgres` feature(`tokio-postgres` 의존성 분리)로 감싸고 드라이버를 완전히 대칭적인 선택 구조로 전환하는 방안을 제안한다. 기존 프로덕션 테스트 300여 개의 안정성을 고려하여 대규모 PG 분리는 이번에 강행하지 않고 제안 상태로 유지하며, MySQL 어댑터의 실DB 계약 안착 후 진행한다.
+Spring처럼 PostgreSQL과 MySQL 모두 선택한 라이브러리 의존성으로 붙이는 구조로 점진적 이행을 계획한다. 현재는 PostgreSQL이 기본 빌드에 포함되어 있으나, 향후 `postgres` feature(`tokio-postgres` 의존성 분리)로 감싸고 드라이버를 완전히 대칭적인 선택 구조로 전환하는 방안을 제안한다. 기존 프로덕션 테스트 300여 개의 안정성을 고려하여 대규모 PG 분리는 이번에 강행하지 않고 제안 상태로 유지하며, MySQL 어댑터의 실DB 계약 안착 후 진행한다. 어댑터가 지원하지 않는 기능은 `aip service preflight --adapter <postgres|mysql|mariadb>`가 정의와 설정만으로 시작 전에 같은 코드로 알리고, 두 어댑터의 결과 차이는 [LIMITS E12](LIMITS.md#e12-db-어댑터-간-차이)에 있다.
 
 ### 배포 전 사전 검사 (`aip service preflight`)
 

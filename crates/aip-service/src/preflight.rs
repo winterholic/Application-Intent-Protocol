@@ -678,10 +678,10 @@ fn static_infrastructure(config: &Config, facts: &Value) -> Vec<Problem> {
             problems.push(start("config.file_policies", "file policy bucket must be a declared `files` bucket".to_owned()));
         }
     }
-    if let Some(scan) = &infrastructure.file_scan {
-        if scan.buckets.is_empty() || scan.buckets.iter().any(|bucket| !declares_files_bucket(facts, bucket)) {
-            problems.push(start("config.file_scan", "file_scan buckets must be declared `files` buckets".to_owned()));
-        }
+    if let Some(scan) = &infrastructure.file_scan
+        && (scan.buckets.is_empty() || scan.buckets.iter().any(|bucket| !declares_files_bucket(facts, bucket)))
+    {
+        problems.push(start("config.file_scan", "file_scan buckets must be declared `files` buckets".to_owned()));
     }
     if let Err(message) = spike_v6_transport::job_pools::plan(facts, infrastructure.job_pools.as_ref(), infrastructure.resource_limits.jobs) {
         problems.push(start("config.job_pools", message));

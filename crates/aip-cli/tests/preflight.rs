@@ -415,3 +415,20 @@ fn the_report_never_contains_a_connection_string() {
     assert!(!text.contains("pw-secret-77") && !text.contains("127.0.0.1:1"), "{text}");
     assert_eq!(out.status.code(), Some(1));
 }
+
+/// FINAL-11: `default database` belongs to external adoption (MySQL here). The PostgreSQL managed `init` refuses it, and the pre-flight says
+/// so for the definition alone, before any database exists, with the code `init` would give.
+#[test]
+fn a_database_default_is_refused_early_for_the_managed_postgres_path_only() {
+    let fx = Fixture::new();
+    let definition =
+        fx.definition("default.aip", "actor principal\nresource Item { fields { id: Id; hits: Int(0..5) default database } rows read when true }\n");
+    let (code, report) = fx.preflight(&definition, &["--adapter", "postgres"]);
+    assert_eq!(code, 1, "{report}");
+    assert!(codes(&report).contains(&"EXTERNAL_DEFAULT_REQUIRED".to_owned()), "{report}");
+    let init = fx.aip(&["service", "init", definition.to_str().unwrap(), "--config", fx.config("service.json", json!({})).to_str().unwrap()]);
+    let refusal: Value = serde_json::from_slice(&init.stderr).unwrap();
+    assert_eq!(refusal["code"], "EXTERNAL_DEFAULT_REQUIRED", "init gives the code the pre-flight reported: {refusal}");
+    let (_, report) = fx.preflight(&definition, &["--adapter", "mysql"]);
+    assert!(!codes(&report).contains(&"EXTERNAL_DEFAULT_REQUIRED".to_owned()), "the MySQL adoption path accepts it: {report}");
+}

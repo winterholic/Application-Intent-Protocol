@@ -21,6 +21,10 @@ name = "mysql_adoption_flow"
 required-features = ["mysql"]
 
 [[test]]
+name = "adapter_differential"
+required-features = ["mysql"]
+
+[[test]]
 name = "mysql_managed_jobs"
 required-features = ["mysql"]
 

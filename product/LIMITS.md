@@ -15,6 +15,7 @@ AIP 1.0의 선언(`.aip`)은 읽기, 필터·정렬·페이지, 관계, 행·필
 | E7 | PostgreSQL 쓰기 확장의 원자 생성 | `access create.<Resource>`와 `ctx.data.create` | HTTP·PostgreSQL |
 | E8 | 일반 배열·저장 배열은 미지원; 확장 입출력은 제한된 primitive List만 추가 | `List(Int,32)` 등 선언된 한정 목록; 그 밖의 형태는 `Json`과 확장 검증 | 기존 일반 배열 거부 및 소비자 앱 변형 B 실행; DATA-17/18/19 실제 제한된 worker/HTTP/SDK 회귀 |
 | E9 | `target.where`·효과가 잠그는 행은 연산 순서가 잠금 순서다 | `target.ids`·compose 대상은 서버가 순서를 정리하므로 그대로 둔다. `where` 대상은 모든 호출자가 같은 순서로 쓴다 | PostgreSQL 동시 시험 |
+| E12 | DB 어댑터 간 차이: PostgreSQL 관리형과 MySQL 외부 채택은 같은 정의와 요청에 같은 `code`, 행, 변경 id를 낸다. 남은 차이는 아래 표다 | 정의를 쓸 때 `aip service preflight --adapter mysql`로 확인한다 | 실제 PostgreSQL 17과 MySQL 8.4 차등 시험 |
 
 ## 우회에 쓰는 확장의 모양
 
@@ -188,6 +189,22 @@ transition setStock { allow actor != null; from true; patch stock; expect stock 
 ## E11. `Int`의 정확한 범위는 JavaScript 안전 정수까지다
 
 범위를 쓰지 않은 `Int`는 int64 값을 저장하고 서버는 정확히 돌려주지만, TypeScript SDK는 안전 정수(±(2^53-1))를 넘는 값을 `CLIENT.PROTOCOL_ERROR`로 거부하고 쓰기로도 정확히 보낼 수 없다. Python SDK의 일반 `read`는 정확한 정수를 보존하지만 생성 계약을 검증하는 operation/extension의 Int는 JavaScript 안전 정수 범위로 제한된다. `aip service check --dev-checks`는 명시한 Int 범위가 안전 정수를 벗어나면 `DEF.ADVISORY_INT_JS_PRECISION`을 안내한다(정의와 wire는 변경하지 않는다). 앱 전체에서 큰 정수를 쓰려면 안전 정수 범위를 선언하거나 정확한 문자열 타입을 검토한다. 일반 저장 필드의 int64 전용 wire/SDK 타입과 기존 Int 변경은 별도 결정 대기다. 제한된 확장 I/O·operation output의 `Int64` 정규 십진 문자열과 유한 binary64 `Float` 근사 숫자 계약은 main 후보로 존재하며, 실제 worker/HTTP/SDK 근거는 DATA-17/18/19와 [정의 문법](../spec/definition-syntax.md)을 따른다. 저장 필드나 일반 정책 입력으로 확장하지 않는다.
+
+## E12. DB 어댑터 간 차이
+
+같은 정의와 같은 요청 46개를 PostgreSQL 관리형 배포와 MySQL 8.4 외부 채택 배포에 보내 응답과 결과 행을 비교했다(`crates/aip-cli/tests/adapter_differential.rs`, 공식 `aip service` 바이너리와 실제 DB). 생성·부분 수정·기대값 충돌·전이와 반복 무변경·벌크 한도·범위 한도·정원·commit 시점 check·멱등 재생과 key 재사용·번들·미공개 필터·익명·계약 불일치가 모두 같은 `code`와 같은 변경 id를 냈고, 요청이 끝난 뒤 note 행(id, 제목, Decimal 값, 버전, 플래그, 소유자)도 같았다. 비교에서 뺀 응답 필드는 `requestId`, 사람이 읽는 `msg`(문구는 어댑터마다 다르고 `code`가 계약이다), MySQL 번들 응답에만 붙는 `ops`, `contractFingerprint`(아래 별도 항목)다.
+
+설계상의 차이(어댑터 선택 시 알아야 하는 것):
+
+| 항목 | PostgreSQL 관리형 | MySQL 8.4 |
+|---|---|---|
+| 스키마 소유 | AIP가 `init`·`migrate`로 만들고 바꾼다 | 기존 업무 DB를 `adopt-external`로 채택만 한다. 정의 이행(`migrate`)은 없다 |
+| `default database` | `init`이 `EXTERNAL_DEFAULT_REQUIRED`로 거부한다. `aip service preflight --adapter postgres`가 DB 없이 같은 코드로 먼저 알린다 | 허용(실제 DB default가 있어야 채택된다) |
+| 개인정보 보호·객체 저장·broker·RAG·정적/파일 mount·저장 암호화 | 지원 범위 안 | 시작 전에 거부된다(`PRIVACY_UNSUPPORTED`, `DB_ADAPTER_UNSUPPORTED`, `ENCRYPTION_ADAPTER_UNSUPPORTED`). `preflight`가 같은 코드를 낸다 |
+| `service preflight --live` | marker·계획·compat 확인 | 확인하지 않는다(`checked:false`). `adopt-external` 계획 출력이 같은 역할 |
+| MariaDB | 해당 없음 | `serve`·`adopt` 거부 |
+
+**알려진 결함(결정 필요)**: MySQL 서버는 `workers` 설정이 없으면 SDK 생성기가 쓰지 않는 apply 전용 구형 계약 지문을 알린다. 이 서버에 `aip service gen`으로 만든 SDK가 보내는 지문은 `WIRE.CONTRACT_MISMATCH`로 거부된다(차등 시험이 같은 요청이 PostgreSQL에서는 성공하고 MySQL에서는 거부됨을 고정한다). 계약 지문은 이 작업이 바꾸지 않았다. 권고: 그 분기가 `contract_fingerprint_with_extensions`를 쓰도록 바꾸고 시험의 허용 목록에서 이 항목을 지운다.
 
 ## 구분자 규칙(자주 틀리는 점)
 
