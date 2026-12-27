@@ -41,7 +41,7 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | E 배포·마이그레이션 | FINAL-04, FINAL-08, FINAL-11 | 서브에이전트 E(완료) | `crates/aip-cli/src/main.rs`, `crates/aip-migrate/`, preflight 모듈 | IN_PROGRESS |
 | F 매트릭스·독립 검증 | FINAL-16, FINAL-17 | 서브에이전트 F(완료) + 독립 구현자(진행) | `plan-docs/final-1.0/matrix/`, `verification/final-1.0/` | IN_PROGRESS |
 | J 패키징·플랫폼 | FINAL-14 2차 | 서브에이전트 J(완료) | Docker, 플랫폼 workflow, 오프라인 wheel, 설치 절차 | IN_PROGRESS |
-| K 부하 중 간헐 실패 | FINAL-15 | 서브에이전트 K | `mysql_managed_jobs` 등 부하 중 실패 원인 | IN_PROGRESS |
+| K 부하 중 간헐 실패 | FINAL-15 | 서브에이전트 K(완료) | `mysql_managed_jobs` 등 부하 중 실패 원인 | IN_PROGRESS |
 | L RC 준비 | FINAL-18 | 서브에이전트 L(완료) | 필수 job 표, 로컬 release-gate, 새 시험 CI 편입, RELEASE 문서 대조 | IN_PROGRESS |
 | N RC 구성 결정 | FINAL-18 | 서브에이전트 N | Python 버전 정합·worker 3.11 진단, exec-resources·user-oauth RC 편입, 툴체인 고정, release/** 자동 실행 제거 | IN_PROGRESS |
 | M 세트 2 후속 결함 | FINAL-16 후속 | 서브에이전트 M(완료) | set2 evidence 1~7, 게이트웨이 조합 문서 | IN_PROGRESS |
@@ -96,3 +96,4 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 - 2026-12-27: FINAL-16 세트 2 완료(08c3252f): 1단계 34/36, 2단계 42/46(1 skip). 실패 3건은 구현자 오류 1·키트 모호성 2. HTTP 계약 표면 우회가 두 세트에 공통. 트랙 M 투입.
 - 2026-12-27: 트랙 M 완료(c851e00d 인증 실패 원인을 로그 cause에, bad_value 필드 이름; 05665b0a refIds 공개 참조만 window partition, 게이트웨이 조합 절; 8840302e 증거). 메인 재검증 8840302e: final16-set2-gaps+doc-drift 14, 지문 golden 14+1, MySQL 8.4 live mysql_read_http 1·mysql_window_read 1·mysql_write_http 21 통과. 결정: `expose create internal`은 1.0 밖(접점 15곳 안팎, 누락 시 공개 create 노출 위험). refIds window partition은 기존 지문 불변·받아들이는 정의만 늘어 유지.
 - 2026-12-27: 트랙 L 완료(19ebdb4f RC에 ops-gaps·adapter_differential·migration-large·pyright 필수 편입, pipefail 구멍, bedf11fd·6a28382f·29d54d17·beef74ba main 결함 6건, c6f36a7b 증거·RELEASE 문서 정정). 로컬 release-gate beef74ba ALL STEPS PASSED(Rust 2825/0/50 ignored, Node 797/0). 결정(메인): Python은 SDK 3.9+·worker 3.11+로 문서 정정(실제 요구와 일치시키는 정정), exec-resources·user-oauth RC 편입, RC 동안 툴체인 고정, release/** 자동 RC 제거 → 트랙 N.
+- 2026-12-27: 트랙 K 완료(d26a4aa5). 제품 결함 없음. 원인: job_claim_order가 worker 기동 순서를 claim 순서로 읽음(부하 6/12 실패→20/20), MySQL 하네스 관리자 UPDATE가 교착 희생(1213 재시도), ops09 connection refused 4건은 외부 SIGTERM. 서비스가 SIGTERM 수신 시 stop_cause 로그를 남기도록 추가. 외부 SIGTERM 4건의 시각(09:03~09:23Z)은 FINAL-16 set2 구현자의 넓은 `pkill -f "aip service serve"` 사용 구간(08:52~09:23Z)과 겹친다(발신자 직접 확인은 못함). 메인 재검증 d26a4aa5: job_claim_order 2 passed ×3, mysql 빌드 OK. 운영 규칙: 트랙 지시문에 넓은 pkill 금지를 넣음.
