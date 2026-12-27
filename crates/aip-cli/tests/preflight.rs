@@ -367,10 +367,13 @@ async fn what_the_server_only_notices_at_start_or_at_the_first_request_is_blocke
 }
 
 /// A runtime that only answers `--version`, as `python3 --version` does. The worker would run `python3 -P`, which Python before 3.11 rejects.
+/// It lives at `<name>/bin/python3` like a venv: Linux isolation mounts the runtime's root (two levels up), which must not be a broad
+/// directory such as the temp dir itself.
 #[cfg(unix)]
 fn fake_python(fx: &Fixture, name: &str, banner: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
-    let path = fx.path(name);
+    std::fs::create_dir_all(fx.path(&format!("{name}/bin"))).unwrap();
+    let path = fx.path(&format!("{name}/bin/python3"));
     std::fs::write(&path, format!("#!/bin/sh\nprintf '{banner}\\n'\n")).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     path
