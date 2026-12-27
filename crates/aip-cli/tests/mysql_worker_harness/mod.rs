@@ -456,9 +456,20 @@ impl Harness {
         self.admin.pool().get_conn().await.unwrap()
     }
 
+    /// Runs one statement as the admin account. A statement that scans a table the service is claiming from (`UPDATE aip_jobs ... WHERE
+    /// state='RUNNING'`) can be chosen as the deadlock victim by InnoDB (error 1213). MySQL documents that outcome as "restart the
+    /// transaction", the statement rolled back completely, and the service's own paths retry it the same way, so the harness does too.
     pub async fn exec(&self, sql: &str) -> u64 {
         let mut conn = self.conn().await;
-        conn.query_drop(sql).await.unwrap_or_else(|e| panic!("{sql}: {e}"));
+        for attempt in 1.. {
+            match conn.query_drop(sql).await {
+                Ok(()) => break,
+                Err(mysql_async::Error::Server(ref server)) if server.code == 1213 && attempt < 8 => {
+                    tokio::time::sleep(Duration::from_millis(50 * attempt)).await;
+                }
+                Err(e) => panic!("{sql}: {e}"),
+            }
+        }
         conn.affected_rows()
     }
 

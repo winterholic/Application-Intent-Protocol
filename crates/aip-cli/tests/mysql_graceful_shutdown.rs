@@ -57,14 +57,17 @@ async fn state(h: &Harness, id: &str) -> String {
     .remove(0)
 }
 
-async fn running(h: &Harness, id: &str) {
-    for _ in 0..300 {
-        if state(h, id).await.starts_with("RUNNING") {
+/// Waits until the job's body is executing in its worker. `RUNNING` in `aip_jobs` only says the run was claimed: the worker process
+/// is launched after the claim, and on a busy host that gap is long enough for a SIGTERM to land before there is any worker to drain
+/// or any child process to count. The body publishes its effect first thing, so the event is the proof that the worker is up.
+async fn running(h: &Harness, id: &str, effect: i64) {
+    for _ in 0..600 {
+        if state(h, id).await.starts_with("RUNNING") && h.events("notifications").await.iter().any(|e| e["effect"] == effect) {
             return;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    panic!("job {id} never started: {}", state(h, id).await);
+    panic!("job {id} never started its body: {}", state(h, id).await);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -72,8 +75,8 @@ async fn running(h: &Harness, id: &str) {
 async fn sigterm_lets_a_running_job_finish_and_the_service_exit_cleanly_on_mysql() {
     let h = harness().await;
     let server = h.start("node", json!({})).await;
-    let id = h.enqueue_id(&server, OWNER, "hold", json!({"n":1,"holdMs":2500}), "stop-finish").await;
-    running(&h, &id).await;
+    let id = h.enqueue_id(&server, OWNER, "hold", json!({"n":1,"holdMs":6000}), "stop-finish").await;
+    running(&h, &id, 1).await;
     let (status, took) = server.terminate(Duration::from_secs(30)).await;
     assert!(status.success(), "a drained stop exits 0: {status:?}");
     assert!(took >= Duration::from_millis(1200), "the stop waited for the job instead of aborting it: {took:?}");
@@ -88,7 +91,7 @@ async fn a_job_past_a_short_grace_is_aborted_and_taken_over_on_mysql() {
     let a = h.start("node", json!({"limits":{"shutdown_grace_ms":800}})).await;
     let pid = a.pid();
     let id = h.enqueue_id(&a, OWNER, "hold", json!({"n":2,"holdMs":30000}), "stop-takeover").await;
-    running(&h, &id).await;
+    running(&h, &id, 2).await;
     assert!(children(pid) > 0, "the job runs in a worker process");
     let (status, took) = a.terminate(Duration::from_secs(20)).await;
     assert!(status.success(), "{status:?}");

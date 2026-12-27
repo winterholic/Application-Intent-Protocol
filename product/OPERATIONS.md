@@ -196,7 +196,7 @@ PostgreSQL 읽기의 선언 기한이 2초 이하이면 해당 읽기 트랜잭�
 5. 장기 SSE·WebSocket·Socket.IO 연결은 즉시 닫는다. SSE는 `: close: server shutdown` 주석 줄 뒤에 끝나고, WebSocket·Socket.IO는 close code 1001(going away)이다. 클라이언트는 마지막 cursor로 다른 인스턴스에 다시 연결하면 된다.
 6. 제한 시간이 지나도 끝나지 않은 요청과 job은 중단하고 worker process를 정리한 뒤 DB pool을 닫고 프로세스가 끝난다.
 
-제한 시간은 `limits.shutdown_grace_ms`(기본 15000, 0이면 바로 중단, 최대 300000)이다. 오케스트레이터의 강제 종료 시간(Kubernetes `terminationGracePeriodSeconds` 기본 30초)보다 짧게 둔다. drain 상태와 결과는 stderr JSON 줄 `shutdown_draining`(남은 요청 수, job loop 수, 제한 시간)과 `shutdown_complete`(`drained`, 중단한 요청·job loop 수, 걸린 시간)로 남는다. 연결이 하나도 없으면 바로 끝난다.
+제한 시간은 `limits.shutdown_grace_ms`(기본 15000, 0이면 바로 중단, 최대 300000)이다. 오케스트레이터의 강제 종료 시간(Kubernetes `terminationGracePeriodSeconds` 기본 30초)보다 짧게 둔다. 종료 신호가 SIGTERM이나 SIGINT면 그 직전에 `{"event":"stop_cause","cause":"SIGTERM"}` 줄이 남아, 서비스가 스스로 멈춘 것이 아니라 밖에서 신호를 받았음을 구분할 수 있다. drain 상태와 결과는 stderr JSON 줄 `shutdown_draining`(남은 요청 수, job loop 수, 제한 시간)과 `shutdown_complete`(`drained`, 중단한 요청·job loop 수, 걸린 시간)로 남는다. 연결이 하나도 없으면 바로 끝난다.
 
 정상 종료와 비정상 종료의 보장 범위는 다르다.
 

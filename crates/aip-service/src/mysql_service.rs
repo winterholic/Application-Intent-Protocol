@@ -637,8 +637,8 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     }
     #[cfg(unix)]
     tokio::select! {
-        result = tokio::signal::ctrl_c() => { result.map_err(|_| error("SIGNAL_FAILED", "종료 signal 실패"))?; server.shutdown().await.map_err(|_| error("SERVER_STOP", "서버 종료 실패"))?; },
-        _ = termination.recv() => { server.shutdown().await.map_err(|_| error("SERVER_STOP", "서버 종료 실패"))?; },
+        result = tokio::signal::ctrl_c() => { result.map_err(|_| error("SIGNAL_FAILED", "종료 signal 실패"))?; spike_v6_transport::log_line!("{}", json!({"event":"stop_cause","cause":"SIGINT"})); server.shutdown().await.map_err(|_| error("SERVER_STOP", "서버 종료 실패"))?; },
+        _ = termination.recv() => { spike_v6_transport::log_line!("{}", json!({"event":"stop_cause","cause":"SIGTERM"})); server.shutdown().await.map_err(|_| error("SERVER_STOP", "서버 종료 실패"))?; },
         result = server.wait() => { result.map_err(|_| error("SERVER_FAILED", "서버 실행 실패"))?; },
     }
     #[cfg(not(unix))]
