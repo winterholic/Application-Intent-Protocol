@@ -99,6 +99,7 @@ def main() -> int:
     requests: list[dict[str, object]] = []
     pending_bodies: dict[object, tuple[object, dict[str, object]]] = {}
     request_started: dict[object, float] = {}
+    request_failures: list[dict[str, object]] = []
     page_errors: list[str] = []
     stage = "startup"
     profile_fields: dict[str, object] = {}
@@ -211,6 +212,22 @@ def main() -> int:
                         row["read_request"] = {"read_resource": "unrecognized"}
                 requests.append(row)
                 pending_bodies[response.request] = (response, row)
+
+            def capture_request_failure(request) -> None:
+                # A request the browser gave up on never reaches `requestfinished`. Record it (path, allowlisted error class and
+                # whether its response had already arrived) so a body that is never collected is explained instead of timing out
+                # silently; the entry stays pending so the journey is judged exactly as before.
+                parsed = urlsplit(request.url)
+                if parsed.port != urlsplit(args.api).port:
+                    return
+                error_text = request.failure or ""
+                request_failures.append({
+                    "path": parsed.path,
+                    "method": request.method,
+                    "error": error_text if re.fullmatch(r"net::ERR_[A-Z_]{1,40}", error_text) else "other",
+                    "response_had_arrived": request in pending_bodies,
+                    "at_ms": time.monotonic() * 1000,
+                })
 
             def capture_body(request) -> None:
                 # `requestfinished` fires after the body is complete; the response event precedes it and
@@ -376,6 +393,7 @@ def main() -> int:
             page.on("request", capture_request)
             page.on("response", capture_response)
             page.on("requestfinished", capture_body)
+            page.on("requestfailed", capture_request_failure)
             stage = "login"
             page.goto(f"http://localhost:{ui_port}/auth/1", wait_until="domcontentloaded")
             page.locator("#authEmail").fill(email)
@@ -621,14 +639,21 @@ def main() -> int:
                 auth_trace = auth_trace_evidence()
             except Exception:
                 pass
+        try:
+            final_path = urlsplit(page.url).path if page is not None else None
+        except Exception:
+            final_path = None
         report = {
             "ui_revision": "2e7c021fa5abebd72278d841b8066a33d45cfbb3",
+            "final_path": final_path,
             "phase": "profile_after_save" if args.journey == "profile" else "member_reissue",
             "fixture": {"name": PROFILE_NAME, "favorite_genres": sorted(PROFILE_GENRES), "other_member_marker": "vlog"} if args.journey == "profile" else {},
             "profile_ui": profile_fields,
             "member_reissue": member_reissue_fields,
             "auth_transport_trace": auth_trace if args.journey == "reissue" else None,
             "api_requests": requests,
+            "request_failures": request_failures,
+            "pending_body_paths": sorted({str(row.get("path")) for _, row in pending_bodies.values()}),
             "journey_stage": stage,
             "failure_type": failure_type,
             "assertion": failure_assertion,
