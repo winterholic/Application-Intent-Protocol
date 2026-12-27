@@ -5,7 +5,9 @@
 //   - a code the SDK treats as "not executed" is never one whose registry retry is `check-first` (unknown outcome);
 //   - a code the SDK treats as an unsettled write names the idempotency key in the registry entry, so the documented recovery is the
 //     one the client performs;
-//   - the codes the job engine retries by itself are `later` in the registry.
+//   - the codes the job engine retries by itself are `later` in the registry;
+//   - no code of the 1.0 registry disappears and none changes its class or retry (COMPATIBILITY.md: removing a code or changing its
+//     meaning is a protocol major; adding a code is a minor). The 1.0 set is frozen in fixtures/wire-error-codes-1.0.json.
 //
 //   node --test product/tests/wire-error-retry-parity.test.mjs
 import assert from "node:assert/strict";
@@ -91,4 +93,14 @@ test("the codes the job engine retries by itself are retry `later` in the regist
     assert.equal(registry.get(code)?.retry, "later", `${code} is retried by the job engine but the registry does not say later`);
   }
   assert.equal(registry.get("WIRE.EXTENSION_ERROR").retry, "never");
+});
+
+test("the 1.0 registry only grows: no code is removed and none changes class or retry", () => {
+  const frozen = JSON.parse(read("product/tests/fixtures/wire-error-codes-1.0.json"));
+  assert.ok(Object.keys(frozen).length >= 100, "frozen 1.0 set unexpectedly small");
+  for (const [code, was] of Object.entries(frozen)) {
+    const now = registry.get(code);
+    assert.ok(now, `${code} was removed from the registry; that is a protocol major (COMPATIBILITY.md)`);
+    assert.deepEqual({ class: now.class, retry: now.retry }, was, `${code} changed class or retry; that is a change of meaning and a protocol major`);
+  }
 });
