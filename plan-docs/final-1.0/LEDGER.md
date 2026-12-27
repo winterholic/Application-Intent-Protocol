@@ -63,7 +63,7 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | FINAL-13 | 확장 ABI·관리형 실행 수명 | DONE(1.0 범위) | 결함: 모르는 worker frame을 조용히 건너뜀 → fail closed 976b6c03. `product/EXTENSION-ABI.md`, `spec/extension-abi.frames.json` 1f6af235. Linux run 52064703001(1f6af235) 전체 success, Bubblewrap 안 `abi_contract` 4·`abi_protocol` 1·Python 6 OK | 결정 채택: 안정 14개 표면, ABI 1 지원은 두 minor와 6개월 중 긴 쪽, 철자 통일은 ABI 2, mongo/redis/stream/model/webhooks 실험적. SUPPORT.md 16은 메인이 반영 |
 | FINAL-14 | 패키징·설치·템플릿 | IN_PROGRESS | `doc-drift`(명령·flag·링크·경로·코드) d08291dd·bd421878, `adopt-existing-db`, 템플릿 6개·버전 일치(에이전트 실행). 메인 재실행: 최신 바이너리로 `doc-drift` pass 7 fail 0 (stale `target/debug/aip`로는 거짓 실패) | 남음: 아카이브 다운로드 절차(첫 Release 후), Docker·Intel macOS·aarch64 Linux, Linux는 verify.yml에서 |
 | FINAL-15 | 장시간 혼합 부하·장애 복구 | IN_PROGRESS | A4 원인: 55660이 Linux 임시 포트 범위 안(앞 단계 클라이언트가 출발 포트로 점유) → 25660, 범위 안이면 즉시 실패 b98e35ef. ops-gaps 52069125883 toxiproxy 단계 success | 남음: retained job 상한·retention의 장기 적합성, long-soak 1회 실행과 지표(트랙 B 후속) |
-| FINAL-16 | 독립 범용성 검증 | IN_PROGRESS | 비공개 키트 `/Volumes/Backup/projects/aip/final16-hidden/`(저장소 밖): set1 FacilityOps 30+15 시험, set2 LabSample 36+10 시험, 참조 구현으로 자기모순 없음·변이 검출 확인. set1 독립 구현자 착수 2026-12-27T06:22:40Z(공개 문서만 허용, 바이너리 main 6c2cb8af 무렵) | 구현 후 수용 시험·CR-1·채점, 개선 후 set2 재검증 |
+| FINAL-16 | 독립 범용성 검증 | IN_PROGRESS | set1 1단계: 수용 시험 첫 실행 29/30, 재실행 30/30(P1-30 간헐), 38.7분·124k 토큰. 단 우회 게이트웨이 476줄(REST 변환·인증·시험 훅·스케줄·알림 전달·웹훅)이 통과에 기여해 AIP 단독 성공으로 세지 않음 `evidence/FINAL-16-independent-set1.md`. 구현자 보고 결함 11건 → 트랙 I | set1 CR-1 진행 중, 개선 후 set2 재검증 |
 | FINAL-17 | 기능 매트릭스·지원 범위 재평가 | DONE(1.0 범위) | `matrix/feature-matrix.md`, `matrix/support-proposal.md`, 방법 `evidence/FINAL-17-matrix-method.md` 62657579(평가 SHA 8eef020f). 126개: 분류1 42·2 41·3 7·4 6·5 6·6 18·7 6·8 0. 반영: SUPPORT.md 재정합 0301a2d9, 체크리스트 재분류 절(DONE 37개 범위 한정·비지원 명시, 상태 값은 보존) | 매트릭스의 CI 근거는 FINAL-18 RC SHA로 갱신 필요 |
 | FINAL-18 | 1.0 RC 검증 | TODO | | RELEASE_BLOCKED 유지 |
 
@@ -83,3 +83,4 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 - 2026-12-27: 트랙 F 완료 반영, FINAL-16 독립 구현자 착수, 통합 문제 M1..M4 기록.
 - 2026-12-27: 트랙 C 완료(메인 재검증), SUPPORT.md 재정합 0301a2d9(지원 11, 조건부 8, 제외 0).
 - 2026-12-27: 트랙 B·H 1차 완료 반영(메인 재검증). 사고: 공유 scratchpad env.sh 덮어쓰기와 git stash 공유(worktree 간)로 트랙 간 변경·DB가 잠시 섞임, 각 트랙이 전용 env로 재검증 후 push.
+- 2026-12-27: FINAL-16 set1 1단계 채점, 트랙 I(구현자 보고 결함 검증·수정) 착수.
