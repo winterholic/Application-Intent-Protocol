@@ -210,9 +210,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let verifier = verifier(&trusted_jwk, &dir).await;
         let forged = LocalIssuer::from_pem(other_pem.as_bytes(), "local-1", ISSUER, AUDIENCE, 60).unwrap().issue("u", "s").unwrap();
-        assert_eq!(verifier.verify_token(&forged.token).await, Err(AuthError::Invalid), "same kid, different key");
+        assert_eq!(verifier.verify_token(&forged.token).await, Err(AuthError::Rejected("auth.bad_signature")), "same kid, different key");
         let wrong_kid = LocalIssuer::from_pem(other_pem.as_bytes(), "rogue", ISSUER, AUDIENCE, 60).unwrap().issue("u", "s").unwrap();
-        assert_eq!(verifier.verify_token(&wrong_kid.token).await, Err(AuthError::Invalid), "unknown kid");
+        assert_eq!(verifier.verify_token(&wrong_kid.token).await, Err(AuthError::Rejected("auth.unknown_kid")), "unknown kid");
     }
 
     #[tokio::test]

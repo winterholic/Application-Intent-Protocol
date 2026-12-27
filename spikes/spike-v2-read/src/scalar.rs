@@ -84,7 +84,15 @@ pub fn validate_range(field: &Value, value: &Value, code: &'static str) -> Resul
         _ => None,
     };
     if !matches!((bounds, measured), (Some((lo, hi)), Some(measured)) if lo <= measured && measured <= hi) {
-        return Err(Reject { code, msg: "선언한 값 범위 초과".into() });
+        // The field name and the declared range come from the definition, never from the value the caller sent.
+        let name = field[0].as_str().filter(|name| !name.is_empty());
+        let what = if value.is_string() { "길이" } else { "값" };
+        let msg = match (name, bounds) {
+            (Some(name), Some((lo, hi))) => format!("필드 `{name}`: 선언한 값 범위 초과({what} {lo}..{hi})"),
+            (Some(name), None) => format!("필드 `{name}`: 선언한 값 범위 초과"),
+            (None, _) => "선언한 값 범위 초과".to_string(),
+        };
+        return Err(Reject { code, msg });
     }
     Ok(())
 }

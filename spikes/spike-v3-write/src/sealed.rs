@@ -417,7 +417,7 @@ fn revalidate(facts: &Value, res: &str, field: &str, value: &str) -> Result<(), 
     let ty = facts["resources"][res]["fields"][field]["ty"].as_str().ok_or_else(|| internal(format!("`{res}.{field}` 타입 없음")))?;
     let base = ty.trim_end_matches('?');
     let literal = Value::String(value.to_string());
-    spike_v2_read::scalar::parse(facts, base, &literal)?;
+    spike_v2_read::scalar::parse(facts, base, &literal).map_err(|error| error.in_field(field))?;
     spike_v2_read::scalar::validate_range(&json!([field, base, facts["resources"][res]["fields"][field]["range"]]), &literal, "WIRE.BAD_VALUE")
 }
 

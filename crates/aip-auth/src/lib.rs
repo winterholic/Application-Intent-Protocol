@@ -89,9 +89,25 @@ pub enum JwksSource {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AuthError {
+    /// Refused without a more specific class.
     Invalid,
+    /// Refused for a named reason (`auth.bad_signature`, `auth.principal_unbound`, ...). The caller of the service still sees only the
+    /// generic `WIRE.UNAUTHENTICATED`; the class goes to the request log and to `developer_diagnostics` responses.
+    Rejected(&'static str),
     Expired,
     Unavailable,
+}
+
+impl AuthError {
+    /// The error as the transport sees it, keeping the named reason.
+    pub fn into_transport(self) -> spike_v6_transport::auth::AuthError {
+        match self {
+            AuthError::Invalid => spike_v6_transport::auth::AuthError::BadSignature,
+            AuthError::Rejected(cause) => spike_v6_transport::auth::AuthError::Rejected(cause),
+            AuthError::Expired => spike_v6_transport::auth::AuthError::Expired,
+            AuthError::Unavailable => spike_v6_transport::auth::AuthError::Unavailable,
+        }
+    }
 }
 
 /// Safe operational metadata returned after a read-only OIDC discovery and JWKS check.
@@ -598,7 +614,7 @@ impl AuthenticatorImpl {
             state.loaded = Instant::now();
             state.file_stamp = Some(loaded_stamp);
         }
-        state.keys.get(kid).cloned().ok_or(AuthError::Invalid)
+        state.keys.get(kid).cloned().ok_or(AuthError::Rejected("auth.unknown_kid"))
     }
 
     /// Decides whether `kid` can be answered from the cache or needs a fetch. Never touches the network.
@@ -618,7 +634,7 @@ impl AuthenticatorImpl {
         }
         if known.is_none() && state.last_attempt.is_some_and(|at| at.elapsed() < UNKNOWN_KID_REFRESH) {
             // Unauthenticated senders choose the kid, so unknown kids may trigger a fetch only every few seconds.
-            return CacheDecision::Reject(AuthError::Invalid);
+            return CacheDecision::Reject(AuthError::Rejected("auth.unknown_kid"));
         }
         CacheDecision::Refresh
     }
@@ -644,7 +660,7 @@ impl AuthenticatorImpl {
                 state.keys = fresh;
                 state.loaded = Instant::now();
                 state.failed_until = None;
-                state.keys.get(kid).cloned().ok_or(AuthError::Invalid)
+                state.keys.get(kid).cloned().ok_or(AuthError::Rejected("auth.unknown_kid"))
             }
             Err(error) => {
                 state.failed_until = Some(Instant::now() + UNKNOWN_KID_REFRESH);
@@ -658,12 +674,16 @@ impl AuthenticatorImpl {
 
     pub async fn verify_token(&self, token: &str) -> Result<VerifiedClaims, AuthError> {
         if token.is_empty() || token.len() > MAX_TOKEN_BYTES {
-            return Err(AuthError::Invalid);
+            return Err(AuthError::Rejected("auth.malformed"));
         }
-        let header = decode_header(token).map_err(|_| AuthError::Invalid)?;
-        if header.alg != Algorithm::RS256
-            || header.typ.as_deref() != Some("at+jwt")
-            || header.jku.is_some()
+        let header = decode_header(token).map_err(|_| AuthError::Rejected("auth.malformed"))?;
+        if header.alg != Algorithm::RS256 {
+            return Err(AuthError::Rejected("auth.algorithm"));
+        }
+        if header.typ.as_deref() != Some("at+jwt") {
+            return Err(AuthError::Rejected("auth.token_type"));
+        }
+        if header.jku.is_some()
             || header.jwk.is_some()
             || header.x5u.is_some()
             || header.x5c.is_some()
@@ -672,13 +692,13 @@ impl AuthenticatorImpl {
             || header.cty.is_some()
             || !header.extras.inner().is_empty()
         {
-            return Err(AuthError::Invalid);
+            return Err(AuthError::Rejected("auth.header_rejected"));
         }
         let kid = header
             .kid
             .as_deref()
             .filter(|kid| !kid.is_empty() && kid.len() <= 128 && !kid.bytes().any(|b| b.is_ascii_control()))
-            .ok_or(AuthError::Invalid)?;
+            .ok_or(AuthError::Rejected("auth.kid_missing"))?;
         let key = self.key_for(kid).await?;
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_issuer(&[&self.config.issuer]);
@@ -691,7 +711,12 @@ impl AuthenticatorImpl {
         validation.leeway = 0;
         let decoded = decode::<Claims>(token, &key, &validation).map_err(|error| match error.kind() {
             ErrorKind::ExpiredSignature => AuthError::Expired,
-            _ => AuthError::Invalid,
+            ErrorKind::InvalidSignature => AuthError::Rejected("auth.bad_signature"),
+            ErrorKind::InvalidIssuer => AuthError::Rejected("auth.issuer_mismatch"),
+            ErrorKind::InvalidAudience => AuthError::Rejected("auth.audience_mismatch"),
+            ErrorKind::ImmatureSignature => AuthError::Rejected("auth.not_yet_valid"),
+            ErrorKind::MissingRequiredClaim(_) => AuthError::Rejected("auth.claim_missing"),
+            _ => AuthError::Rejected("auth.malformed"),
         })?;
         let claims = decoded.claims;
         let now = now_secs()?;
@@ -706,7 +731,7 @@ impl AuthenticatorImpl {
             || claims.exp <= now
             || !matches!(claims.exp.checked_sub(claims.iat), Some(1..=900))
         {
-            return Err(if claims.exp <= now { AuthError::Expired } else { AuthError::Invalid });
+            return Err(if claims.exp <= now { AuthError::Expired } else { AuthError::Rejected("auth.claims_invalid") });
         }
         Ok(VerifiedClaims { issuer: claims.iss, subject: claims.sub, issued_at: claims.iat, expires_at: claims.exp, claims: claims.claims })
     }
@@ -726,7 +751,7 @@ impl AuthenticatorImpl {
             .map_err(|_| AuthError::Unavailable)?
             .map_err(|_| AuthError::Unavailable)?;
         lookup.finish().await;
-        let row = row.ok_or(AuthError::Invalid)?;
+        let row = row.ok_or(AuthError::Rejected("auth.principal_unbound"))?;
         self.session_from_principal_row(&row, &claims, None)
     }
 
@@ -739,22 +764,27 @@ impl AuthenticatorImpl {
         if self.config.provisioning.require_email_verified {
             let email_verified = claims.claims.get("email_verified").and_then(Value::as_bool);
             if email_verified != Some(true) {
-                return Err(AuthError::Invalid);
+                return Err(AuthError::Rejected("auth.email_unverified"));
             }
         }
 
-        let username = claims.claims.get(&self.config.provisioning.username_claim).and_then(Value::as_str).ok_or(AuthError::Invalid)?;
+        let username = claims
+            .claims
+            .get(&self.config.provisioning.username_claim)
+            .and_then(Value::as_str)
+            .ok_or(AuthError::Rejected("auth.provision_claims"))?;
         if username.is_empty() || username.len() > 200 || username.trim() != username || username.chars().any(char::is_control) {
-            return Err(AuthError::Invalid);
+            return Err(AuthError::Rejected("auth.provision_claims"));
         }
 
-        let email = claims.claims.get(&self.config.provisioning.email_claim).and_then(Value::as_str).ok_or(AuthError::Invalid)?;
+        let email =
+            claims.claims.get(&self.config.provisioning.email_claim).and_then(Value::as_str).ok_or(AuthError::Rejected("auth.provision_claims"))?;
         if email.len() < 3
             || email.len() > 200
             || !spike_v2_read::scalar::valid_email(email)
             || email.chars().any(|c| c.is_control() || c.is_whitespace())
         {
-            return Err(AuthError::Invalid);
+            return Err(AuthError::Rejected("auth.provision_claims"));
         }
 
         let lookup = self.lookup_connection(true).await?;
@@ -917,11 +947,17 @@ impl AuthenticatorImpl {
         let actor_id: i64 = row.try_get(0).map_err(|_| AuthError::Unavailable)?;
         let enabled: bool = row.try_get(1).map_err(|_| AuthError::Unavailable)?;
         let min_iat: i64 = row.try_get(2).map_err(|_| AuthError::Unavailable)?;
-        if !enabled || claims.issued_at < min_iat || expected_actor.is_some_and(|expected| expected != actor_id) {
+        if !enabled {
+            return Err(AuthError::Rejected("auth.principal_revoked"));
+        }
+        if claims.issued_at < min_iat {
+            return Err(AuthError::Rejected("auth.token_revoked"));
+        }
+        if expected_actor.is_some_and(|expected| expected != actor_id) {
             return Err(AuthError::Invalid);
         }
         let public_id = if self.actor_resource_sql.is_some() {
-            Some(row.try_get::<_, Option<String>>(3).map_err(|_| AuthError::Unavailable)?.ok_or(AuthError::Invalid)?)
+            Some(row.try_get::<_, Option<String>>(3).map_err(|_| AuthError::Unavailable)?.ok_or(AuthError::Rejected("auth.actor_missing"))?)
         } else {
             None
         };
@@ -1044,13 +1080,7 @@ impl spike_v6_transport::auth::Authenticator for AuthenticatorImpl {
         &'a self,
         token: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<spike_v6_transport::auth::Session, spike_v6_transport::auth::AuthError>> + Send + 'a>> {
-        Box::pin(async move {
-            self.session_for(token).await.map_err(|error| match error {
-                AuthError::Invalid => spike_v6_transport::auth::AuthError::BadSignature,
-                AuthError::Expired => spike_v6_transport::auth::AuthError::Expired,
-                AuthError::Unavailable => spike_v6_transport::auth::AuthError::Unavailable,
-            })
-        })
+        Box::pin(async move { self.session_for(token).await.map_err(AuthError::into_transport) })
     }
 
     fn actor_resource<'a>(
@@ -1080,26 +1110,14 @@ impl spike_v6_transport::auth::Authenticator for AuthenticatorImpl {
         &'a self,
         token: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<spike_v6_transport::auth::Session, spike_v6_transport::auth::AuthError>> + Send + 'a>> {
-        Box::pin(async move {
-            self.session_for_with_pool(token, false).await.map_err(|error| match error {
-                AuthError::Invalid => spike_v6_transport::auth::AuthError::BadSignature,
-                AuthError::Expired => spike_v6_transport::auth::AuthError::Expired,
-                AuthError::Unavailable => spike_v6_transport::auth::AuthError::Unavailable,
-            })
-        })
+        Box::pin(async move { self.session_for_with_pool(token, false).await.map_err(AuthError::into_transport) })
     }
 
     fn provision_or_verify_session<'a>(
         &'a self,
         token: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<spike_v6_transport::auth::Session, spike_v6_transport::auth::AuthError>> + Send + 'a>> {
-        Box::pin(async move {
-            self.provision_or_session_for(token).await.map_err(|error| match error {
-                AuthError::Invalid => spike_v6_transport::auth::AuthError::BadSignature,
-                AuthError::Expired => spike_v6_transport::auth::AuthError::Expired,
-                AuthError::Unavailable => spike_v6_transport::auth::AuthError::Unavailable,
-            })
-        })
+        Box::pin(async move { self.provision_or_session_for(token).await.map_err(AuthError::into_transport) })
     }
 
     fn verify_durable_in<'a>(
@@ -1107,26 +1125,14 @@ impl spike_v6_transport::auth::Authenticator for AuthenticatorImpl {
         grant: &'a spike_v6_transport::auth::DurablePrincipal,
         tx: &'a tokio_postgres::Transaction<'_>,
     ) -> Pin<Box<dyn Future<Output = Result<(), spike_v6_transport::auth::AuthError>> + Send + 'a>> {
-        Box::pin(async move {
-            self.verify_durable_in_transaction(grant, tx).await.map_err(|error| match error {
-                AuthError::Invalid => spike_v6_transport::auth::AuthError::BadSignature,
-                AuthError::Expired => spike_v6_transport::auth::AuthError::Expired,
-                AuthError::Unavailable => spike_v6_transport::auth::AuthError::Unavailable,
-            })
-        })
+        Box::pin(async move { self.verify_durable_in_transaction(grant, tx).await.map_err(AuthError::into_transport) })
     }
 
     fn verify_durable<'a>(
         &'a self,
         grant: &'a spike_v6_transport::auth::DurablePrincipal,
     ) -> Pin<Box<dyn Future<Output = Result<(), spike_v6_transport::auth::AuthError>> + Send + 'a>> {
-        Box::pin(async move {
-            self.verify_durable_principal(grant).await.map_err(|error| match error {
-                AuthError::Invalid => spike_v6_transport::auth::AuthError::BadSignature,
-                AuthError::Expired => spike_v6_transport::auth::AuthError::Expired,
-                AuthError::Unavailable => spike_v6_transport::auth::AuthError::Unavailable,
-            })
-        })
+        Box::pin(async move { self.verify_durable_principal(grant).await.map_err(AuthError::into_transport) })
     }
 }
 
@@ -1494,9 +1500,11 @@ mod tests {
         assert!(auth.session_from_principal_row(&row, &claims, Some(42)).is_ok());
         assert!(matches!(auth.session_from_principal_row(&row, &claims, Some(43)), Err(AuthError::Invalid)));
         let disabled = db.query_one("SELECT 42::bigint,false,0::bigint", &[]).await.expect("fixture operation");
-        assert!(matches!(auth.session_from_principal_row(&disabled, &claims, None), Err(AuthError::Invalid)));
+        assert!(matches!(auth.session_from_principal_row(&disabled, &claims, None), Err(AuthError::Rejected("auth.principal_revoked"))));
+        let stale = db.query_one("SELECT 42::bigint,true,9999999999::bigint", &[]).await.expect("fixture operation");
+        assert!(matches!(auth.session_from_principal_row(&stale, &claims, None), Err(AuthError::Rejected("auth.token_revoked"))));
         auth.actor_resource_sql = Some("SELECT 1".into());
-        assert!(matches!(auth.session_from_principal_row(&row, &claims, Some(42)), Err(AuthError::Invalid)));
+        assert!(matches!(auth.session_from_principal_row(&row, &claims, Some(42)), Err(AuthError::Rejected("auth.actor_missing"))));
         auth.actor_resource_sql = None;
         claims.expires_at = now;
         assert!(matches!(auth.session_from_principal_row(&row, &claims, Some(42)), Err(AuthError::Expired)));

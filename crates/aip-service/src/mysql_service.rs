@@ -132,11 +132,7 @@ struct ActorResource {
 }
 
 fn map_auth(error: aip_auth::AuthError) -> spike_v6_transport::auth::AuthError {
-    match error {
-        aip_auth::AuthError::Invalid => spike_v6_transport::auth::AuthError::BadSignature,
-        aip_auth::AuthError::Expired => spike_v6_transport::auth::AuthError::Expired,
-        aip_auth::AuthError::Unavailable => spike_v6_transport::auth::AuthError::Unavailable,
-    }
+    error.into_transport()
 }
 
 impl MysqlAuthenticator {
@@ -163,8 +159,14 @@ impl MysqlAuthenticator {
         .await
         .map_err(|_| AuthError::Unavailable)?
         .map_err(|_| AuthError::Unavailable)?;
-        let (actor_id, enabled, min_iat, issuer, subject) = row.ok_or(AuthError::BadSignature)?;
-        if enabled != 1 || claims.issued_at < min_iat || issuer != claims.issuer || subject != claims.subject {
+        let (actor_id, enabled, min_iat, issuer, subject) = row.ok_or(AuthError::Rejected("auth.principal_unbound"))?;
+        if enabled != 1 {
+            return Err(AuthError::Rejected("auth.principal_revoked"));
+        }
+        if claims.issued_at < min_iat {
+            return Err(AuthError::Rejected("auth.token_revoked"));
+        }
+        if issuer != claims.issuer || subject != claims.subject {
             return Err(AuthError::BadSignature);
         }
         let mut login_session = None;
@@ -196,7 +198,7 @@ impl MysqlAuthenticator {
                     .await
                     .map_err(|_| AuthError::Unavailable)?
                     .map_err(|_| AuthError::Unavailable)?;
-                Some(found.ok_or(AuthError::BadSignature)?)
+                Some(found.ok_or(AuthError::Rejected("auth.actor_missing"))?)
             }
         };
         let grant = spike_v6_transport::auth::DurablePrincipal {

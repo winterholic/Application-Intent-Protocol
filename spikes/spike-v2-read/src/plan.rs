@@ -12,6 +12,17 @@ pub struct Reject {
     pub msg: String,
 }
 
+impl Reject {
+    /// Names the field a refused value belonged to. A caller that sends several values cannot otherwise tell which one failed.
+    /// Only the field name (the caller sent it) is added, never the value; a message that already names a field is kept.
+    pub fn in_field(mut self, field: &str) -> Reject {
+        if !self.msg.starts_with("필드 `") {
+            self.msg = format!("필드 `{field}`: {}", self.msg);
+        }
+        self
+    }
+}
+
 fn rej<T>(code: &'static str, msg: impl Into<String>) -> Result<T, Reject> {
     Err(Reject { code, msg: msg.into() })
 }
@@ -329,6 +340,11 @@ fn aggregate_query_expr(facts: &Value, cx: &mut Ctx<'_>, res: &str, alias: &str,
     Ok(format!("(CASE WHEN {row} THEN {value} END)"))
 }
 
+/// `check_value` for a value that belongs to a named field or input, so a refusal says which one.
+fn check_field_value(facts: &Value, field: &str, ty: &str, v: &Value, wire: crate::id_wire::IdWire) -> Result<(String, &'static str), Reject> {
+    check_value(facts, ty, v, wire).map_err(|error| if error.code == "WIRE.BAD_VALUE" { error.in_field(field) } else { error })
+}
+
 fn check_value(facts: &Value, ty: &str, v: &Value, wire: crate::id_wire::IdWire) -> Result<(String, &'static str), Reject> {
     let base = ty.trim_end_matches('?');
     if (wire != crate::id_wire::IdWire::Legacy || crate::id_wire::id_cast(facts, base) == "uuid")
@@ -419,7 +435,7 @@ pub fn plan_operation_authorization_for(
         let bound = if value.is_null() && ty.ends_with('?') {
             "NULL".to_string()
         } else {
-            let (value, cast) = check_value(facts, ty, value, wire)?;
+            let (value, cast) = check_field_value(facts, name, ty, value, wire)?;
             cx.params.bind(Some(value), cast)
         };
         let handle = match sqlgen::ref_target(ty) {
@@ -463,7 +479,7 @@ pub fn plan_native_keyed_operation(facts: &Value, name: &str, input: &Value, cal
     if sqlgen::ref_target(ty) != Some(source) || ty.ends_with('?') {
         return rej("WIRE.INTERNAL", "native key 타입과 source 불일치");
     }
-    let (bound, cast) = check_value(facts, ty, &input_object[key_name], wire)?;
+    let (bound, cast) = check_field_value(facts, key_name, ty, &input_object[key_name], wire)?;
     let mut cx = Ctx::new(facts, caller.actor_id, &caller.now);
     let key_param = cx.params.bind(Some(bound), cast);
     let alias = cx.alias("m");
@@ -629,7 +645,7 @@ fn relation_many_eq(
             return rej("WIRE.UNSUPPORTED", "unsupported relation field type");
         }
         let col = column(facts, target, field).ok_or_else(|| internal("relation target column missing".into()))?;
-        let (value, cast) = check_value(facts, ty, value, wire)?;
+        let (value, cast) = check_field_value(facts, field, ty, value, wire)?;
         let param = cx.params.bind(Some(value), cast);
         terms.push(format!("{} = {param}", cx.qualified(&ta, &col)));
     }
@@ -675,7 +691,7 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
                 return rej("WIRE.FILTER_NOT_ALLOWED", "relation text search requires Text");
             }
             let raw = fo.get("value").unwrap_or(&Value::Null);
-            let (value, cast) = check_value(facts, &ty, raw, *wire)?;
+            let (value, cast) = check_field_value(facts, field, &ty, raw, *wire)?;
             if op == "contains" && value.is_empty() {
                 return rej("WIRE.BAD_VALUE", "contains 값은 비울 수 없음");
             }
@@ -699,7 +715,7 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
             },
             _ => return rej("WIRE.FILTER_NOT_ALLOWED", "unsupported relation filter operator"),
         };
-        let (value, cast) = check_value(facts, &ty, fo.get("value").unwrap_or(&Value::Null), *wire)?;
+        let (value, cast) = check_field_value(facts, field, &ty, fo.get("value").unwrap_or(&Value::Null), *wire)?;
         let param = cx.params.bind(Some(value), cast);
         *aggregate_filters += 1;
         return Ok((key, format!("({expr} {sop} {param})")));
@@ -738,7 +754,7 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
         };
         let expr = aggregate_query_expr(facts, cx, res, t, field)?;
         let ty = rf["aggregates"][field]["ty"].as_str().unwrap_or("");
-        let (value, cast) = check_value(facts, ty, fo.get("value").unwrap_or(&Value::Null), *wire)?;
+        let (value, cast) = check_field_value(facts, field, ty, fo.get("value").unwrap_or(&Value::Null), *wire)?;
         let param = cx.params.bind(Some(value), cast);
         *aggregate_filters += 1;
         return Ok((key, format!("({expr} {sop} {param})")));
@@ -787,7 +803,7 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
         let encrypted = rf["fields"][field].get("encrypted").is_some();
         let mut tags = vec![];
         for item in items {
-            let (v, cast) = check_value(facts, fty, item, *wire)?;
+            let (v, cast) = check_field_value(facts, field, fty, item, *wire)?;
             if encrypted {
                 if let Some(index) = encrypted_tags(res, field, fty, &v)? {
                     tags.extend(index);
@@ -806,7 +822,7 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
         }
         return Ok((key, and_visible(format!("({tcol} IN ({}))", marks.join(", ")))));
     }
-    let (v, cast) = check_value(facts, fty, raw, *wire)?;
+    let (v, cast) = check_field_value(facts, field, fty, raw, *wire)?;
     if op == "eq" && rf["fields"][field].get("encrypted").is_some() {
         if let Some(tags) = encrypted_tags(res, field, fty, &v)? {
             let marks: Vec<String> = tags.into_iter().map(|tag| cx.params.bind(Some(tag), "text")).collect();
@@ -1322,7 +1338,7 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
                 // DESC NULLS FIRST: every non-null value follows NULL.
                 (format!("{col} IS NULL"), if *desc { format!("{col} IS NOT NULL") } else { "FALSE".into() })
             } else {
-                let (v, cast) = check_value(facts, fty, raw, wire)?;
+                let (v, cast) = check_field_value(facts, f, fty, raw, wire)?;
                 let p = cx.params.bind(Some(v), cast);
                 let cmp = format!("{col} {} {p}", if *desc { "<" } else { ">" });
                 let later = if nullable && !*desc { format!("({cmp} OR {col} IS NULL)") } else { cmp };
@@ -1708,7 +1724,7 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
     for d in declared {
         let (n, ty) = (d[0].as_str().unwrap(), d[1].as_str().unwrap());
         let v = given.get(n).ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: format!("입력 `{n}` 필요") })?;
-        let (s, cast) = check_value(facts, ty, v, wire)?;
+        let (s, cast) = check_field_value(facts, n, ty, v, wire)?;
         let p = cx.params.bind(Some(s), cast);
         let h = match crate::sqlgen::ref_target(ty) {
             Some(t) => Handle::Id { sql: p, res: t.to_string() },

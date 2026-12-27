@@ -53,6 +53,15 @@ function mintToken(dir, subjects) {
     const input = `${header}.${claims}`;
     tokens[subject] = `${input}.${sign("RSA-SHA256", Buffer.from(input), privateKey).toString("base64url")}`;
   }
+  // 정상 토큰이 아닌 변형(만료, 다른 issuer·audience, 다른 키의 서명)을 시험이 만들 수 있게 서명 도구를 열어 둔다. 열거되지 않는다.
+  Object.defineProperty(tokens, "forge", {
+    enumerable: false,
+    value: (claims = {}, { key = privateKey, header = {} } = {}) => {
+      const head = encode({ alg: "RS256", kid: jwk.kid, typ: "at+jwt", ...header });
+      const body = encode({ iss: "https://issuer.example", aud: "aip-api", sub: "user", iat: now, nbf: now, exp: now + 600, ...claims });
+      return `${head}.${body}.${sign("RSA-SHA256", Buffer.from(`${head}.${body}`), key).toString("base64url")}`;
+    },
+  });
   return tokens;
 }
 
@@ -63,6 +72,7 @@ function mintToken(dir, subjects) {
  * @param {string} [spec.appFile]    정의 파일 이름. 확장자가 작성 형식을 정한다(app.e.ts, app.h.py 등), 기본 app.aip
  * @param {string} [spec.seed]       `${S}`를 schema 이름으로 치환하는 SQL
  * @param {Record<string, number>} [spec.actors]  JWT subject → actor id (기본 {user: 1})
+ * @param {string[]} [spec.unboundSubjects]  토큰만 만들고 principal bind는 하지 않는 subject(미바인딩 사용자 시험용)
  * @param {Record<string, string>} [spec.extensions]  확장 파일 이름 → 소스. 있으면 worker와 쓰기 확장을 켠다
  * @param {"node" | "python"} [spec.workerLanguage]  worker 언어, 기본 node
  * @param {string} [spec.wire]       "decimal"(기본) | "safe"
@@ -82,7 +92,7 @@ export async function startFixture(spec) {
     const appPath = join(dir, spec.appFile ?? "app.aip");
     const configPath = join(dir, "service.json");
     writeFileSync(appPath, spec.definition);
-    const tokens = mintToken(dir, actors);
+    const tokens = mintToken(dir, { ...actors, ...Object.fromEntries((spec.unboundSubjects ?? []).map((subject) => [subject, 0])) });
     const config = {
       schema, database_url_env: "AIP_TEST_DATABASE", listen: "127.0.0.1:0", wire,
       auth: { issuer: "https://issuer.example", audience: "aip-api", jwks: { kind: "file", path: join(dir, "jwks.json") } },
@@ -115,7 +125,7 @@ export async function startFixture(spec) {
     const listening = spec.serve === false ? undefined : await serve(owned, appPath, configPath);
     const base = listening ? `http://${listening.address}` : undefined;
     const fixture = {
-      ...owned, checked: true, appPath, configPath, tokens, fingerprint, base, address: listening?.address,
+      ...owned, checked: true, appPath, configPath, tokens, forge: tokens.forge, fingerprint, base, address: listening?.address,
       serviceFingerprint: listening?.fingerprint,
       /** 계약 헤더를 기본으로 붙이는 원시 HTTP 호출. `contract: false`면 헤더를 뺀다. */
       async post(path, body, { token = "user", contract = fingerprint, headers = {} } = {}) {
@@ -157,6 +167,8 @@ export async function startFixture(spec) {
       },
       stop: () => closeFixture(owned),
     };
+    // 서버 stderr(요청당 JSON 로그 한 줄)를 계속 읽을 수 있게 한다. 위의 펼침은 시작 시점의 빈 값만 복사한다.
+    Object.defineProperty(fixture, "stderr", { enumerable: true, get: () => owned.stderr });
     return fixture;
   } catch (error) {
     await closeFixture(owned);

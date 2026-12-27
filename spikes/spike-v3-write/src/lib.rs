@@ -522,7 +522,7 @@ pub fn parse_target(facts: &Value, res: &str, ex: &Value, tg: &Value, wire: IdWi
                 let (val, cast) = if ty.starts_with("Id<") || ty.starts_with("Ref<") {
                     parse_typed_id(facts, ty, value, wire)?
                 } else {
-                    spike_v2_read::scalar::parse(facts, ty, value)?
+                    spike_v2_read::scalar::parse(facts, ty, value).map_err(|error| error.in_field(field))?
                 };
                 v.push((column(facts, res, field).unwrap(), val, cast));
             }
@@ -847,14 +847,18 @@ async fn update(
     // Int ranges are enforced by the write engine, not a managed DDL CHECK. Check every
     // declarative assignment, including copied values, not just arithmetic.
     let mut ranged = vec![];
+    // The statement returns one flag for all checks, so the refusal names the fields it checked rather than the one that failed.
+    let mut ranged_fields = std::collections::BTreeSet::<String>::new();
     for (f, v) in t["to"].as_object().unwrap() {
         // 정의는 대상·항을 non-null로 고정하지만 물리 컬럼이 사후에 nullable이 되면(외부 DB 채택, 스키마 드리프트) `NULL ± n`이 NULL로
         // 남고 `NOT BETWEEN`도 NULL이라 조용히 통과한다. 계산 결과가 NULL이면 BAD_VALUE로 전체를 롤백한다.
         if v.get("increment").is_some() || v.get("arith").is_some() {
             ranged.push(format!("t.{} IS NULL", column(facts, res, f).unwrap()));
+            ranged_fields.insert(f.clone());
         }
         if let Some(check) = integer_range_violation(facts, res, f, "t")? {
             ranged.push(check);
+            ranged_fields.insert(f.clone());
         }
     }
     let ip = cx.params.bind(Some(id_array(change)), id_array_cast(facts, res));
@@ -922,7 +926,7 @@ async fn update(
     let rows = typed_query(tx, up.as_str(), &params).await.map_err(|e| write_err("변경", e))?;
     // RETURNING은 갱신 뒤 값을 본다. 하나라도 범위를 벗어나면 전체 트랜잭션이 롤백된다.
     if rows.iter().any(|r| r.get::<_, bool>(1)) {
-        return rej("WIRE.BAD_VALUE", "변경 결과가 필드 범위를 벗어나거나 NULL임");
+        return rej("WIRE.BAD_VALUE", format!("변경 결과가 필드 범위를 벗어나거나 NULL임(검사한 필드: {})", field_list(&ranged_fields)));
     }
     let returned = rows.iter().map(|r| r.get::<_, EntityId>(0)).collect::<Vec<_>>();
     require_mutated_targets(change, &returned)
@@ -1063,6 +1067,10 @@ pub async fn send_commit(tx: Transaction<'_>, on_send: impl FnOnce()) -> Result<
     }
 }
 
+fn field_list(fields: &std::collections::BTreeSet<String>) -> String {
+    fields.iter().map(|field| format!("`{field}`")).collect::<Vec<_>>().join(", ")
+}
+
 fn write_err(stage: &str, e: tokio_postgres::Error) -> Reject {
     match e.code().map(|c| c.code()) {
         Some("23505") => Reject { code: "WIRE.ALREADY_EXISTS", msg: format!("{stage}: 유일 제약 위반") },
@@ -1070,7 +1078,12 @@ fn write_err(stage: &str, e: tokio_postgres::Error) -> Reject {
         Some("23P01") => Reject { code: "WIRE.INVARIANT_VIOLATED", msg: format!("{stage}: 불변식 위반") },
         // 정의의 값 제약(길이·범위·필수)은 호출자 값 오류다. 내부 오류로 보고하지 않는다.
         Some("23514") => Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 값 제약 위반") },
-        Some("23502") => Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 필수 값 누락") },
+        Some("23502") => {
+            // The column is a name the definition gave the field (`<field>`, or `<field>_id` for a reference).
+            let column = e.as_db_error().and_then(|d| d.column()).filter(|c| c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+            let which = column.map_or(String::new(), |column| format!(" (열 `{column}`)"));
+            Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 필수 값 누락{which}") }
+        }
         Some("22003") => Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 숫자 범위 초과") },
         Some("22012") => Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 0으로 나눌 수 없음") },
         // SEC-02: the tenant fence refused a row (foreign owner, owner change, reference into another tenant).
@@ -1183,12 +1196,15 @@ async fn effects(
             let mut sets = vec![];
             // Check the declared Int ranges of all changed fields in the same statement.
             let mut ranged = vec![];
+            let mut ranged_fields = std::collections::BTreeSet::<String>::new();
             for (f, v) in e["values"].as_object().unwrap() {
                 let col = column(facts, target, f).unwrap();
                 if let Some(check) = integer_range_violation(facts, target, f, "u")? {
                     ranged.push(check);
+                    ranged_fields.insert(f.clone());
                 }
                 if let Some(arith) = v.get("arith") {
+                    ranged_fields.insert(f.clone());
                     // 앞의 열은 효과 대상 행(`u`)의 현재 값이고 항의 `this`는 전이 대상 행이다.
                     // 대상이나 항이 실행 시 NULL이면(사후 nullable 컬럼) 결과가 NULL이라 전이와 같이 BAD_VALUE로 거절한다.
                     ranged.push(format!("u.{col} IS NULL"));
@@ -1255,7 +1271,10 @@ async fn effects(
             let updated = typed_query(tx, sql.as_str(), &params).await.map_err(|e| write_err("전이 효과", e))?;
             // 하나라도 범위를 벗어나면 전체 트랜잭션이 롤백된다.
             if updated.iter().any(|r| r.get::<_, bool>(2)) {
-                return rej("WIRE.BAD_VALUE", "갱신 효과 결과가 필드 범위를 벗어나거나 NULL임");
+                return rej(
+                    "WIRE.BAD_VALUE",
+                    format!("갱신 효과 결과가 필드 범위를 벗어나거나 NULL임(`{target}`에서 검사한 필드: {})", field_list(&ranged_fields)),
+                );
             }
             let returned: Vec<(EntityId, EntityId)> = updated.iter().map(|row| (row.get(0), row.get(1))).collect();
             if effect_child_parents(&returned, effect_change, max_rows)? != children {
@@ -2218,7 +2237,7 @@ fn transition_args(facts: &Value, res: &str, tr: &str, request: &Map<String, Val
     for field in declared {
         let (name, ty) = (field[0].as_str().unwrap_or(""), field[1].as_str().unwrap_or(""));
         let value = given.get(name).ok_or_else(|| Reject { code: "WIRE.BAD_VALUE", msg: format!("input `{name}` 누락") })?;
-        let (text, cast) = spike_v2_read::scalar::parse(facts, ty, value)?;
+        let (text, cast) = spike_v2_read::scalar::parse(facts, ty, value).map_err(|error| error.in_field(name))?;
         spike_v2_read::scalar::validate_range(field, value, "WIRE.BAD_VALUE")?;
         // 증감 항은 양수만 받는다. Int는 정의가 range 하한 1 이상을 요구하지만 Decimal에는 범위 문법이 없어 여기서 거른다.
         // 음수·0이면 `-`가 더하기가 되어 호출자가 잔액·재고를 늘릴 수 있다. DB를 만지기 전에 거절한다.
@@ -2398,7 +2417,7 @@ pub fn literal(facts: &Value, res: &str, field: &str, v: &Value, wire: IdWire) -
             }
         }
     }
-    let (s, cast) = spike_v2_read::scalar::parse(facts, base, v)?;
+    let (s, cast) = spike_v2_read::scalar::parse(facts, base, v).map_err(|error| error.in_field(field))?;
     let range = &facts["resources"][res]["fields"][field]["range"];
     spike_v2_read::scalar::validate_range(&json!([field, base, range]), v, "WIRE.BAD_VALUE")?;
     Ok(Src::Lit(s, cast))

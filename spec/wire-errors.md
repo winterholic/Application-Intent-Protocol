@@ -933,8 +933,8 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 `class` authentication, `retry` reauthenticate
 
-- 원인: No valid access token was sent.
-- 수정: Send `authorization: Bearer <token>` with a valid token.
+- 원인: No valid access token was sent: the token did not verify (signature, issuer, audience, lifetime, unknown key), its subject is not bound to a principal, or the route needs a session and the request had none. The reply is the same for every cause, so a forged token learns nothing. The request log line carries `cause` (`auth.bad_signature`, `auth.issuer_mismatch`, `auth.audience_mismatch`, `auth.unknown_kid`, `auth.principal_unbound`, ...), and development mode (`developer_diagnostics`) also returns `cause` and `detail` in the response.
+- 수정: Send `authorization: Bearer <token>` with a valid token. If the token is valid, bind its subject with `aip service principal bind`. Find the `x-request-id` in the server log to see which check failed.
 
 ### `WIRE.UNKNOWN_FIELD`
 

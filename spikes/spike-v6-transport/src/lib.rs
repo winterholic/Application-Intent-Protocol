@@ -325,6 +325,23 @@ fn err(e: Reject) -> Value {
     json!({ "ok": false, "code": e.code, "msg": e.msg })
 }
 
+/// The reply for a token that did not verify. The caller always gets the one generic `WIRE.UNAUTHENTICATED` (or `WIRE.TOKEN_EXPIRED`):
+/// telling an attacker which check failed (signature, issuer, audience, unbound subject) helps the attacker. The cause class is kept
+/// for the request log, and is added to the body only under `developer_diagnostics`, which is a development setting.
+fn token_refused(trace: &mut trace::Trace, developer: bool, error: &auth::AuthError) -> String {
+    let mut body = json!({ "ok": false, "code": "WIRE.UNAUTHENTICATED", "msg": "토큰 검증 실패" });
+    if let Some(cause) = error.cause() {
+        trace.set_cause(cause);
+        if developer && !matches!(error, auth::AuthError::Expired) {
+            body["cause"] = json!(cause);
+            if let Some(detail) = auth::explain_cause(cause) {
+                body["detail"] = json!(detail);
+            }
+        }
+    }
+    body.to_string()
+}
+
 /// PostgreSQL pins the manifest to the deployment fence of this request; a relational adapter (MySQL) pins it to the digest the
 /// service verified at startup, and every adapter call still runs its own per-statement deployment fence.
 fn compatibility_configured(runtime: &server::Runtime) -> bool {
@@ -2269,9 +2286,15 @@ async fn serve_request(
     if let Some(mount) = mount {
         let session = match verify_session(token.as_deref(), &keys, &runtime, deadline).await {
             Ok(session) => session,
-            Err(auth::AuthError::Expired) => return reply(&mut w, &err("WIRE.TOKEN_EXPIRED", "세션 만료")).await,
+            Err(auth::AuthError::Expired) => {
+                w.trace.set_cause("auth.expired");
+                return reply(&mut w, &err("WIRE.TOKEN_EXPIRED", "세션 만료")).await;
+            }
             Err(auth::AuthError::Unavailable) => return reply(&mut w, &err("WIRE.DB_UNAVAILABLE", "인증 제공자 또는 사용자 연결 조회 실패")).await,
-            Err(_) => return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "토큰 검증 실패")).await,
+            Err(error) => {
+                let body = token_refused(&mut w.trace, runtime.options.developer_diagnostics, &error);
+                return reply(&mut w, &body).await;
+            }
         };
         if mount.access == hosting::MountAccess::Authenticated && session.is_none() {
             return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "인증된 정적 mount입니다")).await;
@@ -2293,11 +2316,17 @@ async fn serve_request(
         }
         let session = match verify_session(token.as_deref(), &keys, &runtime, deadline).await {
             Ok(session) => session,
-            Err(auth::AuthError::Expired) => return reply_object(&mut w, &err("WIRE.TOKEN_EXPIRED", "세션 만료")).await,
+            Err(auth::AuthError::Expired) => {
+                w.trace.set_cause("auth.expired");
+                return reply_object(&mut w, &err("WIRE.TOKEN_EXPIRED", "세션 만료")).await;
+            }
             Err(auth::AuthError::Unavailable) => {
                 return reply_object(&mut w, &err("WIRE.DB_UNAVAILABLE", "인증 제공자 또는 사용자 연결 조회 실패")).await
             }
-            Err(_) => return reply_object(&mut w, &err("WIRE.UNAUTHENTICATED", "토큰 검증 실패")).await,
+            Err(error) => {
+                let body = token_refused(&mut w.trace, runtime.options.developer_diagnostics, &error);
+                return reply_object(&mut w, &body).await;
+            }
         };
         // SEC-02: the raw transfer path authenticates on its own, so it names its tenant here, before any ledger or store is touched.
         // The object owner (`durable::owner`) then carries the tenant, so the local store directory, the ledger rows and the S3
@@ -2414,9 +2443,15 @@ async fn serve_request(
     let session = match verification {
         None => None,
         Some(Ok(s)) => Some(s),
-        Some(Err(auth::AuthError::Expired)) => return reply(&mut w, &err("WIRE.TOKEN_EXPIRED", "세션 만료")).await,
+        Some(Err(auth::AuthError::Expired)) => {
+            w.trace.set_cause("auth.expired");
+            return reply(&mut w, &err("WIRE.TOKEN_EXPIRED", "세션 만료")).await;
+        }
         Some(Err(auth::AuthError::Unavailable)) => return reply(&mut w, &err("WIRE.DB_UNAVAILABLE", "인증 제공자 또는 사용자 연결 조회 실패")).await,
-        Some(Err(_)) => return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "토큰 검증 실패")).await,
+        Some(Err(error)) => {
+            let body = token_refused(&mut w.trace, runtime.options.developer_diagnostics, &error);
+            return reply(&mut w, &body).await;
+        }
     };
     // SEC-05: remember who authenticated, so a write commits only while that principal's row still allows it.
     if let Some(grant) = session.as_ref().and_then(|s| s.durable.as_ref()) {

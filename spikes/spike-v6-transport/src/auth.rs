@@ -22,6 +22,50 @@ pub enum AuthError {
     BadSignature,
     Expired,
     Unavailable,
+    /// Refused for a reason the authenticator can name (`auth.bad_signature`, `auth.issuer_mismatch`, `auth.principal_unbound`, ...).
+    /// The caller still gets the one generic `WIRE.UNAUTHENTICATED` (a reply that told a forger which check failed would help the
+    /// forger); the class goes to the request log, and to the response only when `developer_diagnostics` is on.
+    Rejected(&'static str),
+}
+
+impl AuthError {
+    /// The cause class for the request log, when the failure has one.
+    pub fn cause(&self) -> Option<&'static str> {
+        match self {
+            AuthError::Rejected(cause) => Some(cause),
+            AuthError::Expired => Some("auth.expired"),
+            _ => None,
+        }
+    }
+}
+
+/// What a developer should check for a refused-token cause class. Static text: it names the configuration entry or the command, never
+/// a value from the token.
+pub fn explain_cause(cause: &str) -> Option<&'static str> {
+    Some(match cause {
+        "auth.malformed" => "the bearer value is not a well-formed compact JWT (empty, over the size limit, or an undecodable header)",
+        "auth.algorithm" => "the token header alg is not RS256",
+        "auth.token_type" => "the token header typ is not at+jwt (RFC 9068 access token profile)",
+        "auth.kid_missing" => "the token header has no usable kid",
+        "auth.header_rejected" => "the token header carries a parameter the profile refuses (jku, jwk, x5u, x5c, crit, zip, cty or an unknown one)",
+        "auth.unknown_kid" => {
+            "the token kid is not in the configured JWKS (auth.jwks); the key may have rotated or the token comes from another issuer"
+        }
+        "auth.bad_signature" => "the signature does not verify with the JWKS key that kid names",
+        "auth.issuer_mismatch" => "the token iss does not equal auth.issuer",
+        "auth.audience_mismatch" => "the token aud does not contain auth.audience",
+        "auth.not_yet_valid" => "the token nbf is in the future",
+        "auth.claim_missing" => "a required claim is missing (iss, aud, sub, exp, iat)",
+        "auth.claims_invalid" => "sub, iat or exp are outside the accepted profile (lifetime 1 to 900 seconds, iat not in the future)",
+        "auth.expired" => "the token has expired",
+        "auth.principal_unbound" => "the token is valid but no principal is bound to its issuer and subject; run `aip service principal bind`",
+        "auth.principal_revoked" => "the principal bound to this subject is disabled (principal revoke)",
+        "auth.token_revoked" => "the token was issued before the principal's not-before time; request a new token",
+        "auth.actor_missing" => "the principal is bound to an actor row that no longer exists",
+        "auth.email_unverified" => "auto-provisioning requires an email_verified claim that is true",
+        "auth.provision_claims" => "the username or email claim that auto-provisioning reads is missing or malformed",
+        _ => return None,
+    })
 }
 
 pub trait Authenticator: Send + Sync {

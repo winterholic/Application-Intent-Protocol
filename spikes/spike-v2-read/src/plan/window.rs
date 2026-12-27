@@ -4,7 +4,7 @@
 //! Rows are policy-filtered first, so a hidden row cannot change a rank, running sum or moving average.
 //! The input is bounded by the declared `windowRows`: the source CTE reads at most that many rows plus one,
 //! and a probe row beyond the bound fails the whole read instead of returning a partial window.
-use super::{check_value, deps_of_in, estimate, internal, json_object, keys, order_term, out_ty, rej, Caller, Plan, Reject};
+use super::{check_field_value, deps_of_in, estimate, internal, json_object, keys, order_term, out_ty, rej, Caller, Plan, Reject};
 use crate::sqlgen::{column, Ctx, Dialect, Env};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
@@ -159,7 +159,7 @@ pub(super) fn plan_request(
                 }
                 source_where.push(format!("{col} IS NULL"));
             } else {
-                let (text, cast) = check_value(facts, ty, value, wire)?;
+                let (text, cast) = check_field_value(facts, field, ty, value, wire)?;
                 source_where.push(format!("{col} = {}", cx.params.bind(Some(text), cast)));
             }
         }

@@ -273,7 +273,7 @@ async fn a_new_signing_key_is_picked_up_without_a_restart_and_the_retired_key_st
         auth.keys.lock().await.last_attempt = Instant::now().checked_sub(UNKNOWN_KID_REFRESH);
     }
     assert!(auth.verify_token(&c.token()).await.is_ok(), "key-c arrives with the refresh that also drops key-a");
-    assert_eq!(auth.verify_token(&a.token()).await, Err(AuthError::Invalid), "a retired kid is rejected after the refresh");
+    assert_eq!(auth.verify_token(&a.token()).await, Err(AuthError::Rejected("auth.unknown_kid")), "a retired kid is rejected after the refresh");
 }
 
 #[tokio::test]
@@ -282,10 +282,10 @@ async fn a_forged_token_for_an_unknown_kid_is_rejected_and_never_accepts_the_att
     let idp = Idp::start(jwks(&[&a]));
     let auth = idp.authenticator(&format!("https://localhost:{}/jwks", idp.port)).await;
     // The attacker signs with their own key under a kid the IdP never published.
-    assert_eq!(auth.verify_token(&attacker.token()).await, Err(AuthError::Invalid));
+    assert_eq!(auth.verify_token(&attacker.token()).await, Err(AuthError::Rejected("auth.unknown_kid")));
     // Reusing a published kid with the wrong key must fail the signature check, not select the attacker key.
     let impostor = SigningKey { kid: "key-a", private: attacker.private.clone() };
-    assert_eq!(auth.verify_token(&impostor.token()).await, Err(AuthError::Invalid));
+    assert_eq!(auth.verify_token(&impostor.token()).await, Err(AuthError::Rejected("auth.bad_signature")));
     assert!(auth.verify_token(&a.token()).await.is_ok(), "legitimate tokens are unaffected");
 }
 
@@ -355,13 +355,17 @@ async fn file_jwks_is_parsed_once_until_the_file_changes() {
     // Same size and same mtime: the file is considered unchanged, so the cached keys are used and the file is not parsed again.
     std::fs::write(&path, &doc_b).expect("rewrite JWKS");
     std::fs::File::options().write(true).open(&path).expect("open").set_modified(original).expect("restore mtime");
-    assert_eq!(auth.verify_token(&b.token()).await, Err(AuthError::Invalid), "an unchanged file stamp must not trigger a re-read");
+    assert_eq!(
+        auth.verify_token(&b.token()).await,
+        Err(AuthError::Rejected("auth.unknown_kid")),
+        "an unchanged file stamp must not trigger a re-read"
+    );
     assert!(auth.verify_token(&a.token()).await.is_ok(), "the cached key is still in use");
 
     // A new mtime is a change: the next token reloads the file.
     std::fs::File::options().write(true).open(&path).expect("open").set_modified(original + Duration::from_secs(5)).expect("bump mtime");
     assert!(auth.verify_token(&b.token()).await.is_ok(), "a changed file is picked up");
-    assert_eq!(auth.verify_token(&a.token()).await, Err(AuthError::Invalid), "and the removed key stops working");
+    assert_eq!(auth.verify_token(&a.token()).await, Err(AuthError::Rejected("auth.unknown_kid")), "and the removed key stops working");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -388,7 +392,7 @@ async fn file_jwks_rotation_and_failed_reload_do_not_publish_stale_keys() {
     std::fs::write(&replacement, &doc_b).expect("fixture file operation");
     std::fs::rename(&replacement, &path).expect("fixture file operation");
     assert!(auth.verify_token(&b.token()).await.is_ok());
-    assert_eq!(auth.verify_token(&a.token()).await, Err(AuthError::Invalid));
+    assert_eq!(auth.verify_token(&a.token()).await, Err(AuthError::Rejected("auth.unknown_kid")));
     assert_eq!(auth.keys.lock().await.file_stamp, file_stamp(&path));
     std::fs::remove_file(&path).expect("fixture file operation");
     assert_eq!(auth.verify_token(&b.token()).await, Err(AuthError::Unavailable));
