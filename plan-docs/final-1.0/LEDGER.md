@@ -36,7 +36,7 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | --- | --- | --- | --- | --- |
 | A 계약 | FINAL-01, FINAL-02 | 서브에이전트 A(완료) | `spikes/spike-v5-sdk/src/{lib,public_catalog,compatibility*}.rs` 신규 canonical 모듈, 계약 golden | IN_PROGRESS |
 | B 운영 수명 | FINAL-06, FINAL-07, FINAL-15(toxiproxy) | 서브에이전트 B | `spikes/spike-v6-transport/src/{server,pool,tenancy}.rs`, `product/tests/ops09-*`, `ops-gaps.yml` | IN_PROGRESS |
-| C 권한·조합 | FINAL-05, FINAL-09 | 서브에이전트 C | `product/tests/final-*`, 권한 결함 수정 시 해당 모듈(B 소유 파일 제외) | IN_PROGRESS |
+| C 권한·조합 | FINAL-05, FINAL-09 | 서브에이전트 C(완료) | `product/tests/final-*`, 권한 결함 수정 시 해당 모듈(B 소유 파일 제외) | IN_PROGRESS |
 | D SDK·DX | FINAL-10, FINAL-12, FINAL-14 | 서브에이전트 D(완료) | `spikes/spike-v5-sdk/src/python.rs`, `product/python/`, TS 런타임, 템플릿·예제 | IN_PROGRESS |
 | E 배포·마이그레이션 | FINAL-04, FINAL-08, FINAL-11 | 서브에이전트 E(완료) | `crates/aip-cli/src/main.rs`, `crates/aip-migrate/`, preflight 모듈 | IN_PROGRESS |
 | F 매트릭스·독립 검증 | FINAL-16, FINAL-17 | 서브에이전트 F(완료) + 독립 구현자(진행) | `plan-docs/final-1.0/matrix/`, `verification/final-1.0/` | IN_PROGRESS |
@@ -52,11 +52,11 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | FINAL-02 | 선언·타입·Wire 호환 | DONE(1.0 범위) | 값 169개 서버·TS·Python 대조 불일치 0, 언어 호환 골든, 오류 코드 142개 고정 b5e71318·3957d6c6·cc4e7359 | 제한: TS create Time·Url `never`(SDK.md 기록, 고치면 정의 6개 지문 변경). MySQL 값 대조 미실행 |
 | FINAL-03 | 아키텍처·책임 정리 | IN_PROGRESS | | |
 | FINAL-04 | 통합 배포 사전 검사 | DONE(1.0 범위) | `aip service preflight`(JSON, 기능별 선언·빌드·어댑터·설정·지원 행·해결 방향), 지원 표 하나를 serve와 공유 ed902e76, `--live` Int 범위 밖 기존 행 경고·workers 없음 기동 경고 ed0237a1. 메인 수정: 기동 경고를 listening 줄 앞으로(경합 실패 재현 후) 6109589f. 메인 재실행 6109589f: `preflight` 10 passed ×3, `service` 14 passed | `--live`는 PostgreSQL 한정, 인프라 schema 존재 확인은 안 함 |
-| FINAL-05 | 권한 불변 조건 전 경로 | IN_PROGRESS | | |
+| FINAL-05 | 권한 불변 조건 전 경로 | DONE(1.0 범위) | 실행 경로 10×시나리오 4 표, 재현된 우회 없음, 빈 칸 회귀 추가 a623df6a·47039243·31a81c12·02a2721a·be42f894·e470ec63, 증거 `FINAL-05-authz-matrix.md`. Linux run 52065010763 success. 메인 재실행 0b847b96: final-authz 2파일 포함 17 pass(PG17), `encryption-served` 8 pass 1 skip(Vault). SUPPORT.md 13·12·16·암호화 행 재정합 0301a2d9 | 결정 채택: 이벤트·파일 접근은 owner·revocation generation 기준 유지(구독 ACL은 1.0 밖, 한계 명시), Socket.IO는 다음 프레임에서 거절·종료(능동 종료 없음, 문서화). MySQL 열 미실행 |
 | FINAL-06 | Graceful shutdown | IN_PROGRESS | A3 | |
 | FINAL-07 | Pool·Deadline·Backpressure | IN_PROGRESS | A2 | |
 | FINAL-08 | Migration·버전 공존 | DONE(1.0 범위) | CLI+PG17 이행 시나리오 5개 51819281, OPERATIONS.md 지원/거부 범위. 메인 재실행 6109589f: `migration_scenarios` 5 passed | 한계: Int·Decimal 범위 추가는 기존 행 소급 차단 안 함(preflight --live가 Int만 경고), 무중단 대형 변경 범위 밖, 롤백은 백업 복원 |
-| FINAL-09 | 기능 조합·업무 실행 | IN_PROGRESS | | |
+| FINAL-09 | 기능 조합·업무 실행 | DONE(1.0 범위) | 공식 CLI·설치 SDK·관리형 worker로 다섯 흐름(job→전이→이벤트, 외부 효과→반영→복구, 파일→job→권한 변경, 승인→담당 변경→재시작→재개, 트랜잭션→outbox→전달→중복 방지) da87735c, 증거 `FINAL-09-composition.md`. Linux Bubblewrap 단계 success(52065010763). 메인 재실행 0b847b96: 17 pass | 마찰(결함 아님): effect journal은 5xx도 key에 확정(재시도는 새 key), TS SDK 단독 `create` 없음, 이벤트 payload에 종류 없음. 외부 제공자는 fake |
 | FINAL-10 | TS/Python SDK | DONE(1.0 범위) | 생성 Python 타입(읽기 질의·결과·관계·쓰기·upsert·job) 6445fe92, 행 검사 04e24840, wheel+mypy strict 시험 ca8bc487. TS 출력·지문 불변. 메인 재실행 ddf8cf9b: `python_sdk_test`+`read_rows` `Ran 159 OK`, `python-type-rejection` pass 2 skip 2(pyright 없음), mypy 2.4.0 | 결정 채택: 생성 Python 공개 표면 변경 승인. 남음: `aip_sdk` 내부 mypy strict 오류 20개, Linux는 verify.yml에서 |
 | FINAL-11 | DB 어댑터 공통 의미 | DONE(1.0 범위, PG 우선) | PG/MySQL differential 요청 46개 141a9e99. 결함 수정: MySQL listener가 workers 없을 때 gen과 다른 지문 광고 → PG와 같은 all-extensions 지문 ed0237a1. 메인 재실행: `adapter_differential` 1 passed(PG17 + MySQL 8.4 컨테이너) | MySQL live preflight, MySQL job·workflow 차등은 후속. MySQL은 정식 지원 범위 밖 유지 |
 | FINAL-12 | DX·AI-native | IN_PROGRESS | `explain-code` 정의 밖 실패 코드 178개 표+소스 훑기 시험 6979541a, `aip_sdk` mypy strict 106개 정리 e88c146a, GETTING-STARTED 기존 DB 채택·workers 안내 d08291dd | 미측정: 실제 모델로 공식 문서만 써서 개발 가능한지(FINAL-16 독립 구현자 시험). 결정: 코드 영역 재등록(D-E5)은 1.0 이후 |
@@ -81,3 +81,4 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 - 2026-12-27: 트랙 D·G 완료 반영(메인 재검증). 주의: 로컬 검증은 최신 바이너리를 `AIP_BIN`/`CARGO_TARGET_DIR`로 지정해야 한다. 오래된 `target/debug/aip`는 거짓 실패를 낸다.
 - 2026-12-27: 트랙 E 완료(메인 재검증, 기동 경고 경합 수정 6109589f), D 후속(e88c146a, 6979541a) 반영.
 - 2026-12-27: 트랙 F 완료 반영, FINAL-16 독립 구현자 착수, 통합 문제 M1..M4 기록.
+- 2026-12-27: 트랙 C 완료(메인 재검증), SUPPORT.md 재정합 0301a2d9(지원 11, 조건부 8, 제외 0).
