@@ -1584,38 +1584,31 @@ enum Gate {
 
 fn configuration_with_mode(path: &Path, gate: Gate) -> Result<Config, Value> {
     let source = read_bounded(path, CONFIG_BYTES, "CONFIG_IO")?;
-    let mut config: Config = serde_json::from_str(&source).map_err(|e| json_error("BAD_CONFIG", "제품 설정 형식 오류", &e))?;
+    let mut config = parse_configuration(&source)?;
+    anchor_paths(&mut config, path.parent().unwrap_or(Path::new(".")));
+    validate_configuration(&config)?;
+    match gate {
+        Gate::CatalogOnly => require_built_features_for_introspection(&config)?,
+        Gate::Preflight => {}
+        #[cfg(feature = "mysql")]
+        Gate::MysqlRuntime => require_built_features_mode(&config, adapter::Surface::Runtime)?,
+        Gate::Standard => require_built_features(&config)?,
+    }
+    Ok(config)
+}
+
+/// The file's text as a `Config`; the only step that reads the document's syntax.
+fn parse_configuration(source: &str) -> Result<Config, Value> {
+    serde_json::from_str(source).map_err(|e| json_error("BAD_CONFIG", "제품 설정 형식 오류", &e))
+}
+
+/// Relative file settings are relative to the configuration file, not to wherever the command runs.
+fn anchor_paths(config: &mut Config, parent: &Path) {
     if let Some(mapping) = &mut config.external_mapping
         && mapping.is_relative()
     {
-        *mapping = path.parent().unwrap_or(Path::new(".")).join(&*mapping);
+        *mapping = parent.join(&*mapping);
     }
-    aip_migrate::configure_schema(&config.schema)?;
-    if !config.listen.ip().is_loopback() {
-        return Err(error("BAD_LISTEN", "TLS reverse proxy 뒤의 loopback listener가 필요함"));
-    }
-    if config.database_url_env.is_empty() || !config.database_url_env.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-        return Err(error("BAD_CONFIG", "database_url_env는 영문자·숫자·'_'로 된 환경 변수 이름이어야 함(DB URL 자체가 아님)"));
-    }
-    if config.migrate_database_url_env.as_deref().is_some_and(|name| name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
-    {
-        return Err(error("BAD_CONFIG", "migrate_database_url_env는 영문자·숫자·'_'로 된 환경 변수 이름이어야 함(DB URL 자체가 아님)"));
-    }
-    if config.database_adapter_env.as_deref().is_some_and(|name| name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')) {
-        return Err(error("BAD_CONFIG", "database_adapter_env는 영문자·숫자·'_'로 된 환경 변수 이름이어야 함"));
-    }
-    if config.database_adapter.as_deref().is_some_and(|adapter| Adapter::parse_setting(adapter).is_none()) {
-        return Err(error("BAD_CONFIG", "database_adapter는 postgres, mysql 또는 mariadb여야 함"));
-    }
-    spike_v6_transport::server::ServerOptions { allowed_origins: config.allowed_origins.clone(), ..Default::default() }.validate_product().map_err(
-        |_| {
-            error(
-                "BAD_ORIGIN",
-                "allowed_origins는 정규화된 HTTPS origin(또는 로컬 HTTP origin)이어야 함: 경로·끝 슬래시·와일드카드 없이 scheme://host[:port]",
-            )
-        },
-    )?;
-    let parent = path.parent().unwrap_or(Path::new("."));
     if let aip_auth::JwksSource::File { path } = &mut config.auth.jwks
         && path.is_relative()
     {
@@ -1641,6 +1634,35 @@ fn configuration_with_mode(path: &Path, gate: Gate) -> Result<Config, Value> {
     {
         credentials.signing_key_file = parent.join(&credentials.signing_key_file);
     }
+}
+
+/// Every rule a configuration must satisfy on its own, before any gate asks what this build or adapter supports. It reads nothing but
+/// the in-memory `Config`, so a rule is testable without a file, a database or a feature build.
+fn validate_configuration(config: &Config) -> Result<(), Value> {
+    aip_migrate::configure_schema(&config.schema)?;
+    if !config.listen.ip().is_loopback() {
+        return Err(error("BAD_LISTEN", "TLS reverse proxy 뒤의 loopback listener가 필요함"));
+    }
+    if !plain_env_name(&config.database_url_env) {
+        return Err(error("BAD_CONFIG", "database_url_env는 영문자·숫자·'_'로 된 환경 변수 이름이어야 함(DB URL 자체가 아님)"));
+    }
+    if config.migrate_database_url_env.as_deref().is_some_and(|name| !plain_env_name(name)) {
+        return Err(error("BAD_CONFIG", "migrate_database_url_env는 영문자·숫자·'_'로 된 환경 변수 이름이어야 함(DB URL 자체가 아님)"));
+    }
+    if config.database_adapter_env.as_deref().is_some_and(|name| !plain_env_name(name)) {
+        return Err(error("BAD_CONFIG", "database_adapter_env는 영문자·숫자·'_'로 된 환경 변수 이름이어야 함"));
+    }
+    if config.database_adapter.as_deref().is_some_and(|adapter| Adapter::parse_setting(adapter).is_none()) {
+        return Err(error("BAD_CONFIG", "database_adapter는 postgres, mysql 또는 mariadb여야 함"));
+    }
+    spike_v6_transport::server::ServerOptions { allowed_origins: config.allowed_origins.clone(), ..Default::default() }.validate_product().map_err(
+        |_| {
+            error(
+                "BAD_ORIGIN",
+                "allowed_origins는 정규화된 HTTPS origin(또는 로컬 HTTP origin)이어야 함: 경로·끝 슬래시·와일드카드 없이 scheme://host[:port]",
+            )
+        },
+    )?;
     if let Some(worker) = &config.workers {
         validate_integrations_shape(&worker.integrations)?;
         validate_models_shape(&worker.models, &worker.integrations)?;
@@ -1678,14 +1700,12 @@ fn configuration_with_mode(path: &Path, gate: Gate) -> Result<Config, Value> {
             return Err(error("WORKER_ENVIRONMENT", "worker subprocess 환경에는 DB 주소·자격증명·secret을 전달할 수 없음"));
         }
     }
-    match gate {
-        Gate::CatalogOnly => require_built_features_for_introspection(&config)?,
-        Gate::Preflight => {}
-        #[cfg(feature = "mysql")]
-        Gate::MysqlRuntime => require_built_features_mode(&config, adapter::Surface::Runtime)?,
-        Gate::Standard => require_built_features(&config)?,
-    }
-    Ok(config)
+    Ok(())
+}
+
+/// A name that can be an environment variable: letters, digits and `_`. The stricter rule for names the workers read is `valid_env_name`.
+fn plain_env_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 fn valid_env_name(name: &str) -> bool {
@@ -3908,6 +3928,62 @@ mod managed_config_tests {
             let message = config_error(&text);
             assert!(!message.contains(secret), "{text}: {message}");
         }
+    }
+
+    fn parsed(extra: Value) -> Config {
+        let mut config = json!({"schema": "aip_demo", "auth": {"issuer": "i", "audience": "a", "jwks": {"kind": "file", "path": "jwks.json"}}});
+        config.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        parse_configuration(&config.to_string()).expect("the document parses")
+    }
+
+    fn rejection(extra: Value) -> Option<(String, String)> {
+        validate_configuration(&parsed(extra))
+            .err()
+            .map(|e| (e["code"].as_str().unwrap_or("").to_owned(), e["message"].as_str().unwrap_or("").to_owned()))
+    }
+
+    /// FINAL-03: the rules a configuration must satisfy by itself run on an in-memory `Config`, with no file, database or feature build,
+    /// so each rule is a one-line test and a new rule cannot hide behind the gate that happens to load the file.
+    #[test]
+    fn configuration_rules_run_on_an_in_memory_config() {
+        assert_eq!(rejection(json!({})), None);
+        for (extra, code) in [
+            (json!({"schema": "demo"}), "BAD_SCHEMA"),
+            (json!({"listen": "0.0.0.0:8080"}), "BAD_LISTEN"),
+            (json!({"database_url_env": "DATABASE URL"}), "BAD_CONFIG"),
+            (json!({"database_url_env": ""}), "BAD_CONFIG"),
+            (json!({"migrate_database_url_env": "A=B"}), "BAD_CONFIG"),
+            (json!({"database_adapter_env": ""}), "BAD_CONFIG"),
+            (json!({"database_adapter": "oracle"}), "BAD_CONFIG"),
+            (json!({"allowed_origins": ["https://example.com/"]}), "BAD_ORIGIN"),
+            (json!({"workers": {"directory": "w", "language": "node", "environment": {"STRIPE_API_KEY": "x"}}}), "WORKER_ENVIRONMENT"),
+            (json!({"workers": {"directory": "w", "language": "node", "mongo": {"uri_env": "lower", "database": "d"}}}), "MONGO_CAPABILITY_CONFIG"),
+            (
+                json!({"workers": {"directory": "w", "language": "node", "redis": {"uri_env": "REDIS_URI", "prefixes": []}}}),
+                "REDIS_CAPABILITY_CONFIG",
+            ),
+        ] {
+            let found = rejection(extra.clone());
+            assert_eq!(found.as_ref().map(|(code, _)| code.as_str()), Some(code), "{extra}: {found:?}");
+        }
+        // The lenient rule of the three database settings, and the stricter one of the names the workers read.
+        assert!(plain_env_name("my_Url1") && !plain_env_name("") && !plain_env_name("a-b"));
+        assert!(valid_env_name("MONGO_URI") && !valid_env_name("my_Url1"));
+    }
+
+    /// Relative file settings follow the configuration file; an absolute one stays where it is.
+    #[test]
+    fn relative_file_settings_follow_the_configuration_file() {
+        let mut config = parsed(json!({
+            "external_mapping": "mapping.json",
+            "database_ca_file": "/etc/ssl/ca.pem",
+            "workers": {"directory": "workers", "language": "node"}
+        }));
+        anchor_paths(&mut config, Path::new("/srv/app"));
+        assert_eq!(config.external_mapping.as_deref(), Some(Path::new("/srv/app/mapping.json")));
+        assert_eq!(config.database_ca_file.as_deref(), Some(Path::new("/etc/ssl/ca.pem")));
+        assert_eq!(config.workers.as_ref().map(|w| w.directory.as_path()), Some(Path::new("/srv/app/workers")));
+        assert!(matches!(&config.auth.jwks, aip_auth::JwksSource::File { path } if path == Path::new("/srv/app/jwks.json")));
     }
 
     #[test]
