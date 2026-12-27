@@ -902,19 +902,9 @@ async fn durable_objects_belong_to_the_tenant_that_stored_them() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn rag_corpora_are_per_tenant_for_index_search_and_delete() {
-    use aip_execution::rag::{CorpusSpec, EmbeddingProvider, MemoryVectorStore, OwnerAuthorizer, RagEngine, RagFuture};
-    struct Embed;
-    impl EmbeddingProvider for Embed {
-        fn profile_id(&self) -> String {
-            "test-v1".into()
-        }
-        fn embed<'a>(&'a self, inputs: &'a [String]) -> RagFuture<'a, Vec<Vec<f32>>> {
-            Box::pin(async move { Ok(inputs.iter().map(|_| vec![1.0, 0.0]).collect()) })
-        }
-    }
-    let engine = RagEngine::new(
+fn rag_engine(embed: Arc<dyn aip_execution::rag::EmbeddingProvider>) -> aip_execution::rag::RagEngine {
+    use aip_execution::rag::{CorpusSpec, MemoryVectorStore, OwnerAuthorizer, RagEngine};
+    RagEngine::new(
         vec![CorpusSpec {
             name: "manuals".into(),
             embedding_provider: "embed".into(),
@@ -932,12 +922,27 @@ async fn rag_corpora_are_per_tenant_for_index_search_and_delete() {
             max_answer_tokens: 128,
             timeout_ms: 1000,
         }],
-        std::collections::HashMap::from([("embed".to_owned(), Arc::new(Embed) as Arc<dyn EmbeddingProvider>)]),
+        std::collections::HashMap::from([("embed".to_owned(), embed)]),
         std::collections::HashMap::new(),
         Arc::new(MemoryVectorStore::default()),
         Arc::new(OwnerAuthorizer),
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rag_corpora_are_per_tenant_for_index_search_and_delete() {
+    use aip_execution::rag::{EmbeddingProvider, RagFuture};
+    struct Embed;
+    impl EmbeddingProvider for Embed {
+        fn profile_id(&self) -> String {
+            "test-v1".into()
+        }
+        fn embed<'a>(&'a self, inputs: &'a [String]) -> RagFuture<'a, Vec<Vec<f32>>> {
+            Box::pin(async move { Ok(inputs.iter().map(|_| vec![1.0, 0.0]).collect()) })
+        }
+    }
+    let engine = rag_engine(Arc::new(Embed));
     let f = start(Setup::with(move |infrastructure, _| {
         infrastructure.rag = Some(Arc::new(engine));
         infrastructure.rag_client_index = true;
@@ -1135,5 +1140,52 @@ async fn a_socketio_connect_binds_its_tenant_in_the_auth_packet_and_refuses_a_st
         let answer = connect(json!({"token": "u3", "tenant": tenant})).await;
         assert!(answer.starts_with("44") && answer.contains("WIRE.BAD_REQUEST"), "{answer}");
     }
+    f.server.shutdown().await.unwrap();
+}
+
+/// A member who leaves while a RAG call is running gets no result: the call is checked again before its answer is delivered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rag_call_whose_member_leaves_while_it_runs_delivers_no_result() {
+    use aip_execution::rag::{EmbeddingProvider, RagFuture};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct Gated {
+        entered: Arc<tokio::sync::Notify>,
+        release: Arc<tokio::sync::Notify>,
+        armed: Arc<AtomicBool>,
+    }
+    impl EmbeddingProvider for Gated {
+        fn profile_id(&self) -> String {
+            "test-v1".into()
+        }
+        fn embed<'a>(&'a self, inputs: &'a [String]) -> RagFuture<'a, Vec<Vec<f32>>> {
+            Box::pin(async move {
+                if self.armed.load(Ordering::SeqCst) {
+                    self.entered.notify_one();
+                    self.release.notified().await;
+                }
+                Ok(inputs.iter().map(|_| vec![1.0, 0.0]).collect())
+            })
+        }
+    }
+    let (entered, release, armed) = (Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new()), Arc::new(AtomicBool::new(false)));
+    let engine = rag_engine(Arc::new(Gated { entered: entered.clone(), release: release.clone(), armed: armed.clone() }));
+    let f = start(Setup::with(move |infrastructure, _| {
+        infrastructure.rag = Some(Arc::new(engine));
+        infrastructure.rag_client_index = true;
+    }))
+    .await
+    .unwrap();
+    let index = |text: &'static str| {
+        f.call("u3", "/rag/index", json!({"corpus": "manuals", "documentId": "doc", "source": "manual", "text": text}), Some("1"))
+    };
+    assert_eq!(index("before the member leaves").await["chunks"], 1);
+    armed.store(true, Ordering::SeqCst);
+    let (reply, ()) = tokio::join!(index("while the member leaves"), async {
+        entered.notified().await;
+        f.revoke(3, 1).await;
+        release.notify_one();
+    });
+    assert_eq!(reply["code"], "WIRE.TENANT_FORBIDDEN", "no result reaches a member who left mid-call: {reply}");
+    assert!(reply.get("chunks").is_none(), "{reply}");
     f.server.shutdown().await.unwrap();
 }
