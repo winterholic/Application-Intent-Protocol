@@ -67,6 +67,7 @@ function mintToken(dir, subjects) {
  * @param {"node" | "python"} [spec.workerLanguage]  worker 언어, 기본 node
  * @param {string} [spec.wire]       "decimal"(기본) | "safe"
  * @param {boolean} [spec.serve]     false면 check·gen·init까지만 한다
+ * @param {object} [spec.workersConfig]  `workers`에 덧붙일 설정(integrations, outbound_webhooks 등). directory와 language는 이 픽스처가 정한다
  * @param {object} [spec.config]     service.json에 덧붙일 설정(rollout 등)
  * @param {(context: object) => void | Promise<void>} [spec.beforeServe]  principal 바인딩 뒤, 서버를 띄우기 전에 한 번 호출한다
  */
@@ -90,7 +91,7 @@ export async function startFixture(spec) {
       const extDir = join(dir, "extensions");
       mkdirSync(extDir);
       for (const [name, source] of Object.entries(spec.extensions)) writeFileSync(join(extDir, name), source);
-      config.workers = { directory: extDir, language: spec.workerLanguage ?? "node", enable_writes: true };
+      config.workers = { directory: extDir, language: spec.workerLanguage ?? "node", enable_writes: true, ...(spec.workersConfig ?? {}) };
     }
     Object.assign(config, spec.config ?? {});
     writeFileSync(configPath, JSON.stringify(config));
@@ -122,13 +123,38 @@ export async function startFixture(spec) {
         const bearer = tokens[token] ?? token;
         if (bearer) h.authorization = `Bearer ${bearer}`;
         if (contract) h["x-aip-contract"] = contract;
-        const response = await fetch(base + path, { method: "POST", headers: h, body: JSON.stringify(body) });
+        const response = await fetch(fixture.base + path, { method: "POST", headers: h, body: JSON.stringify(body) });
         const text = await response.text();
         let json;
         try { json = JSON.parse(text); } catch { json = { notJson: text }; }
         return { status: response.status, headers: response.headers, body: json };
       },
       sql: (statement) => psql(statement.replaceAll("${S}", schema)),
+      /** 서비스 프로세스만 SIGTERM(또는 SIGKILL)으로 끝내고 같은 정의·설정·schema로 다시 띄운다. 주소(`base`)는 새 포트로 바뀐다. */
+      async restart({ signal = "SIGTERM" } = {}) {
+        const child = owned.child;
+        if (child && child.exitCode === null && child.signalCode === null) {
+          await new Promise((done) => { child.once("exit", done); child.kill(signal); });
+        }
+        owned.child = null;
+        owned.stderr = "";
+        const again = await serve(owned, appPath, configPath);
+        fixture.base = `http://${again.address}`;
+        fixture.address = again.address;
+        return again;
+      },
+      /** 같은 schema와 설정으로 서비스 프로세스를 하나 더 띄운다(다중 인스턴스). `stop()`은 그 프로세스만 끝낸다. */
+      async addInstance() {
+        const extra = { child: null, stderr: "" };
+        const again = await serve(extra, appPath, configPath);
+        return {
+          base: `http://${again.address}`, address: again.address,
+          async stop() {
+            const child = extra.child;
+            if (child && child.exitCode === null && child.signalCode === null) await new Promise((done) => { child.once("exit", done); child.kill("SIGTERM"); });
+          },
+        };
+      },
       stop: () => closeFixture(owned),
     };
     return fixture;
