@@ -4,6 +4,8 @@
 
 엔진이 지원하는 기능 전체 목록(`aip-feature-catalog/1`)이다. 배포가 무엇을 켰는지가 아니라 엔진이 무엇을 할 수 있는지를 적는다. 정의 하나가 쓰는 기능은 `aip service catalog FILE --public`의 `declarations.featuresInUse`, 실행 중인 서버가 관측하는 설정 여부는 인증된 `POST /capabilities {"projection":"aip-public-declarations/1"}`의 `runtime.configured`에 있다(관측할 수 없는 운영자 설정은 목록에 없다. 없다는 말이 꺼짐은 아니다). 스키마는 [`spec/feature-catalog.schema.json`](../spec/feature-catalog.schema.json), 호출자에게 보이는 선언의 스키마는 [`spec/public-declarations.schema.json`](../spec/public-declarations.schema.json)이다.
 
+정기 실행, webhook 수신, 후속 알림, 멱등, 동시성 충돌, 파일, 실시간처럼 **하려는 일**에서 시작해 쓸 기능을 찾으려면 [시작 가이드의 요구사항에서 기능 찾기](GETTING-STARTED.md#요구사항에서-기능-찾기)를 먼저 본다. 스케줄(`schedules`), webhook(`webhooks`), outbox 핸들러(`outbox_handlers`)는 정의 선언이 아니라 서비스 설정이라 이 레지스트리에 항목이 없다.
+
 지원 adapter에 없는 DB에서 기능을 쓰려 하면 에뮬레이션하지 않고 `WIRE.ADAPTER_UNSUPPORTED` 또는 시작 거부로 닫힌다.
 
 ## 데이터

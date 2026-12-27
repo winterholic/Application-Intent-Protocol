@@ -76,6 +76,16 @@ npm install @aip/sdk            # 이름 잠정(TBD)
 npm install --offline ./aip-sdk-1.0.0.tgz
 ```
 
+저장소 checkout만 있고 Release 파일이 없으면 tarball을 직접 만든다. tarball은 저장소에 없고 빌드 산출물이다(`product/sdk/`는 진입점 소스일 뿐이다). 저장소 루트에서 실행한다.
+
+```sh
+npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund    # SDK 빌드 도구(컴파일러)
+node product/tools/package.mjs --out ./artifact --profile release           # 새 디렉터리여야 한다. ./artifact/sdk/aip-sdk-<version>.tgz가 생긴다
+npm install --offline ./artifact/sdk/aip-sdk-1.0.0.tgz                     # 소비할 앱 디렉터리에서
+```
+
+`package.mjs`는 `target/release/aip`가 먼저 필요하다(`cargo build -p aip-cli --release`). SDK 소스만 빌드하려면 `node product/tools/build-sdk.mjs --out <새 디렉터리>` 뒤 그 디렉터리에서 `npm pack`을 쓴다. SDK 없이 HTTP로 직접 호출하는 방법은 [SDK](SDK.md#sdk-없이-http로-직접-호출하기-wire-요약)에 있다.
+
 `connect(baseUrl, accessToken, generatedBinding)`와 생성 binding 사용법은 [SDK](SDK.md)를 본다. binding은 `aip service gen ... --sdk-import <패키지 이름>`으로 만들며 기본 import 이름은 `@aip/sdk`다. 이름이 바뀌면 이 인자도 바꾼다. SDK와 binding은 같은 배포(계약 지문)에서 만든 것을 쓴다.
 
 ## Python SDK

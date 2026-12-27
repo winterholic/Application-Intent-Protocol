@@ -8,6 +8,39 @@ AIP는 백엔드를 없애지 않는다. 컨트롤러·DTO·검증·권한·트�
 
 기능별로 실행되는 작은 앱(비공개 노트, 재고 원장, upsert 카운터, window, compose, 쓰기 확장)을 바로 돌려 보려면 [쿡북](COOKBOOK.md)을 본다. 각 템플릿은 정의, 매니페스트, 시드, 시나리오 단계를 한 디렉터리에 두고 `node product/tools/templates.mjs run <이름>`으로 격리 PostgreSQL에서 실행한다.
 
+## 요구사항에서 기능 찾기
+
+직접 만들기 전에 아래 표를 먼저 본다. 같은 일을 하는 기능이 이미 있는 경우가 많다. 별도 스케줄러, webhook 서버, 알림 큐를 따로 세우지 않아도 되는 이유다. 전체 기능 목록은 [기능 카탈로그](FEATURE-CATALOG.md)이고 정의 하나가 쓰는 기능은 `aip service catalog app.aip --public`의 `declarations.featuresInUse`에 나온다.
+
+| 하려는 일 | 쓰는 것 | 설명 |
+| --- | --- | --- |
+| 정해진 시각에 반복 실행(정산, 정리, 만료 처리) | 서비스 설정 `schedules`(cron 5필드, IANA 시간대)가 `operation job`을 연다 | [스케줄과 웹훅 수신](MANAGED-EXECUTION.md#스케줄과-웹훅-수신). 여러 instance와 재시작이 있어도 한 slot은 job 하나로 수렴한다 |
+| 시간이 지나면 상태를 바꾼다(기한 지난 예약 취소 등) | 같은 `schedules` + job이 `ctx.data.apply`로 정의의 전이를 부른다 | 만료 조건은 전이의 `from`에, 부를 수 있는 전이는 job의 `access`에 선언한다. 스케줄러 프로세스는 따로 만들지 않는다 |
+| 외부 서비스의 webhook 받기(결제, Git 호스트) | 서비스 설정 `webhooks`(서명 검증, 같은 delivery는 같은 job으로 수렴) | [웹훅 수신](MANAGED-EXECUTION.md#스케줄과-웹훅-수신). 받은 본문은 job이 처리하고 응답은 고정 `202`다 |
+| 전이가 커밋된 뒤 후속 작업(메일, 재고 반영) | 전이의 `notify` 효과 + 서비스 설정 `outbox_handlers` | 전이와 같은 transaction에 행이 남아 프로세스가 죽어도 후속 job을 잃지 않는다. 같은 절의 "전이 commit 뒤 후속 job" |
+| 외부 시스템으로 알림·요청 보내기와 재시도 | job의 `ctx.http.call`(서버 설정 `workers.integrations`), 구독자 URL은 `ctx.webhooks.deliver` | 재시도 횟수와 대기는 [재시도 정책](MANAGED-EXECUTION.md#재시도-정책), 메일·SMS·결제 모듈은 [알림과 결제 모듈](MANAGED-EXECUTION.md#알림과-결제-모듈) |
+| 같은 요청이 두 번 와도 한 번만 처리 | 쓰기 호출의 멱등 `key` | 같은 key와 같은 요청은 `replayed:true`로 저장된 결과를 돌려주고, 같은 key에 다른 요청은 `WIRE.IDEMPOTENCY_MISMATCH`다. job과 webhook도 각자 key로 수렴한다 |
+| 동시에 고치는 충돌 막기, 중복·범위 위반 막기 | 전이의 `expect version`(낙관적 잠금, 어긋나면 `WIRE.CONFLICT`), `unique`, `Int(0..N)` 범위, `check` | [일반 update](GENERAL-UPDATE.md)와 [표현력 한계](LIMITS.md). 재고 증감은 입력량 전이(`input`)로 한 문장에 처리한다 |
+| 파일 올리기와 내려받기 | `objects` 저장소와 `files` capability, 관리 파일 내용 정책 | [파일과 대용량 객체](INFRASTRUCTURE.md#파일과-대용량-객체) |
+| 화면을 실시간으로 갱신 | SSE와 WebSocket 연결, 읽기 결과 구독 | [SSE와 WebSocket](INFRASTRUCTURE.md#sse와-websocket) |
+| 선언만으로 안 되는 계산·외부 호출 | worker 확장(Node, Python) | [관리형 실행](MANAGED-EXECUTION.md), 막혔을 때 우회는 [표현력 한계](LIMITS.md) |
+| 기본 한도, 실패 원인, 자주 틀리는 점 | 한 곳에 모은 절 | [기본 한도와 자주 만나는 함정](OPERATIONS.md#기본-한도와-자주-만나는-함정) |
+
+**시험용 시계와 초기화 명령은 없다.** 서버의 "지금"은 DB 시계이고, 시계를 앞당기거나 데이터를 되돌리는 명령(`aip service reset` 같은)은 제품에 없다. 시간 조건은 이렇게 시험한다. 조건이 걸리는 시각 값(기한, 만료일)을 시드 데이터에서 과거나 미래로 직접 정해 넣고, cron을 기다리지 않고 job의 `allow`를 통과하는 주체로 같은 operation을 직접 수락해 한 번 돌려 본다. 결과는 행과 job 상태로 확인한다. 데이터를 비울 때는 개발 DB의 schema를 `DROP SCHEMA ... CASCADE`로 지우고 `init`을 다시 하거나, 시험 전용 schema를 시험마다 새로 만든다.
+
+## 정의를 바꿀 때(개발 흐름)
+
+정의를 고칠 때마다 DB를 지우고 다시 만들 필요가 없다. 변경은 `service migrate`가 계획과 적용 두 단계로 처리하고, 데이터는 그대로 둔다.
+
+```sh
+aip service check app.aip                                              # 1. 정의 검사
+aip service migrate app.aip --config service.json                      # 2. 읽기 전용 계획: 변경 분류와 digest를 읽는다
+aip service migrate app.aip --config service.json --apply <위 digest>  # 3. 검토한 계획 그대로 적용
+aip service gen app.aip --wire decimal --out binding.ts --sdk-import @aip/sdk   # 4. binding 갱신, 서버 재시작
+```
+
+계획은 변경이 데이터에 닿는지, `backfill`·`convert` 값이 더 필요한지(없으면 계획이 `blocked`), 삭제처럼 되돌릴 수 없는 변경인지를 적용 전에 알려 준다. 기존 행이 새 제약을 어기면 적용이 DDL째 되돌아가고 데이터를 고친 뒤 같은 digest로 다시 적용한다. 적용 뒤 이전 정의로 떠 있던 서버는 `WIRE.DEPLOYMENT_CHANGED`로 거부하므로 새 정의로 다시 시작한다. 지원 범위와 거부 범위는 [변경 배포와 기존 데이터 이관](OPERATIONS.md#변경-배포와-기존-데이터-이관)에 있다. `init`은 새 schema를 만들 때만 쓴다.
+
 ## 준비
 
 이미 만든 앱을 서버로 옮길 때는 [앱 매니페스트와 패키징](APP-MANIFEST.md#53-앱별-빌드패키징-wbs-92)을 따른다. 아래는 정의부터 직접 준비하는 개발 흐름이다.

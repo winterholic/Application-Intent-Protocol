@@ -53,6 +53,79 @@ DB 연결 문자열은 설정의 환경 변수로 전달한다. 서비스는 `.e
 
 listener는 loopback HTTP에 한정된다. 외부 HTTPS는 reverse proxy를 구성한다. `allowed_origins`는 정규화된 정확한 HTTPS origin 또는 로컬 HTTP origin만 받는다. 알려지지 않은 설정 키는 오류다. 토큰·개인키·실제 DB 비밀번호를 설정 예제나 로그에 남기지 않는다.
 
+## 기본 한도와 자주 만나는 함정
+
+흩어져 있는 기본값과, 독립 구현에서 처음 막혔던 점을 한 곳에 모았다. 값은 서비스 설정(`service.json`)에서 바꾸고, 자세한 의미는 각 항목의 링크를 따른다.
+
+### 기본 한도
+
+| 한도 | 기본값 | 설정 | 초과하면 |
+| --- | --- | --- | --- |
+| HTTP 연결(프로세스별) | 64 | `limits.connections` | `WIRE.SERVER_BUSY` |
+| 동기 worker 동시 실행 | 4 | `limits.workers` | `WIRE.WORKER_BUSY` |
+| 한 principal의 동기 worker 동시 실행 | 2 | `limits.per_principal_workers` | `WIRE.WORKER_BUSY` |
+| durable job 동시 실행 | 2 | `limits.jobs`(또는 `job_pools`) | 큐에서 기다린다 |
+| principal당 활성 job | 100 | 고정 | `WIRE.QUOTA_EXCEEDED` |
+| principal당 결과를 가진 job(실행 중이거나 24시간 안에 끝난 것) | 10,000 | `limits.jobs_retained`(최대 10,000,000, [작업 보존과 처리량](MANAGED-EXECUTION.md#작업-보존과-처리량)) | `WIRE.QUOTA_EXCEEDED` |
+| 실시간 연결, 한 principal | 전체 32(`realtime.max_connections`), principal당 4 | `limits.per_principal_realtime` | `WIRE.SERVER_BUSY` |
+| 업로드·object 전송 | 4, principal당 2 | `limits.uploads`, `limits.per_principal_uploads` | `WIRE.OBJECT_CAPACITY` |
+| 인바운드 요청 속도 | principal·route class별 **분당 600회** | `rate_limit`(`null`이면 끔) | `429 WIRE.RATE_LIMITED`와 `Retry-After` |
+| DB pool | 16 | `db_pool.max_size` | 대기 후 거부 |
+| 읽기 확장 한 호출의 ctx 호출 | 64 | 고정 | `WIRE.CALL_LIMIT` |
+| 쓰기 확장 한 호출의 ctx 호출 | 20 | `limits.write_calls`(1 이상 200 이하) | `WIRE.CALL_LIMIT`, `cause` `ctx.apply.call_limit` |
+| durable job 한 attempt의 ctx 호출 | 64 | `limits.job_calls`(1 이상 2000 이하) | `WIRE.COST_EXCEEDED` |
+| job 시도 횟수 | 3(최대 10), 사이 대기 1초에서 두 배씩 최대 30초 | `job_policies[].max_attempts` | `FAILED` |
+
+한도는 프로세스별이고 instance를 늘리면 합계가 늘어난다. 인바운드 `rate_limit`은 outbound integration 한도(`workers.integrations[].rate_limit`)와 독립이다. 설정 항목의 전체 모양은 [서버 인프라](INFRASTRUCTURE.md#기본값과-서버-설정), 읽기·쓰기 확장의 호출 수는 [확장 ABI](EXTENSION-ABI.md)를 본다.
+
+### 확장 호출 한 번의 지연 구조
+
+확장 호출마다 새 Node 또는 Python worker 프로세스를 띄우고 끝나면 없앤다. 호출자 사이에 모듈 전역 상태가 넘어가지 않게 하려는 **격리 요구**라서 worker를 호출 사이에 재사용하지 않는다. 한 호출의 지연(개발 머신 macOS arm64, Node 26.9, Python 3.14, 부하가 있는 상태의 중앙값, `python3 tools/measure_worker_boot.py`)은 거의 전부 런타임 부팅이다.
+
+| 구간 | 시간 | 설명 |
+| --- | --- | --- |
+| Node 런타임 기본 부팅(`node -e ''`) | 약 100 ms | worker 부트스트랩(`worker.mjs`)을 더해도 약 102 ms. 우리 코드가 더하는 시간은 몇 ms다 |
+| Python 기본 부팅 | 약 26 ms | worker 부트스트랩이 약 69 ms. 차이 대부분이 `import asyncio`(약 67 ms)다 |
+| 샌드박스(`sandbox-exec`) | 약 5 ms(Node), 약 10 ms(Python) | 격리는 지연의 작은 부분이다 |
+
+서버는 읽기 확장(`/extension`)에서 worker를 DB 사전 조회(`now()`, 배포 fence)보다 **먼저** 띄워 둘을 겹친다. 쓰기 확장은 멱등 key 확인 뒤에 띄우는데, 그 확인은 몇 ms라 앞당겨도 얻는 시간이 작고 재생 응답일 때 worker를 버려야 해서 하지 않았다. `node --no-experimental-fetch` 같은 부팅 단축 flag는 Node 26에서 거부되어(실제로 worker가 뜨지 않는다) 쓰지 못했다. 안전하게 더 줄일 방법은 호출 **전에** 미리 띄워 두는 대기용 worker 풀뿐인데, 호출에 배정되기 전까지 어떤 호출자의 상태도 갖지 않게 만들 수 있지만 프로세스 수와 메모리(`limits.workers`와의 관계)를 정해야 해서 운영자 결정 사항으로 남겼다. 지연이 중요한 경로는 읽기 확장 대신 선언 읽기·집계로 풀면 worker를 아예 거치지 않는다.
+
+### 함정 1: ctx 오류를 잡아 업무 거절로 바꾸면 `WIRE.EXTENSION_ERROR`가 된다
+
+쓰기 확장에서 `ctx.data.apply`·`read`·`create`가 한 번 거부되면(권한, 선언하지 않은 `access`, 충돌 등) 그 transaction은 이미 무효다. 확장이 그 오류를 `catch`로 잡고 `throw ctx.reject("OUT_OF_STOCK", ...)`로 바꾸거나 정상 값을 돌려줘도 호출자는 업무 거절이 아니라 `WIRE.EXTENSION_ERROR`를 받는다(첫 거부가 원인이다). 업무 거절로 가장하지 못하게 한 서버 규칙이다.
+
+```js
+// 잘못: apply가 거부된 뒤 거절로 바꿔 던지면 EXTENSION_ERROR가 된다
+try { await ctx.data.apply("Item", "take", [input.id]); }
+catch { throw ctx.reject("OUT_OF_STOCK", "재고가 없습니다"); }
+
+// 바른 방법: ctx를 부르기 전에 업무 조건을 읽어 판단해 거절한다
+const { rows } = await ctx.data.read({ read: "Item", select: ["qty"], filter: [{ field: "id", op: "eq", value: input.id }] });
+if (rows[0].qty < 1) throw ctx.reject("OUT_OF_STOCK", "재고가 없습니다");
+await ctx.data.apply("Item", "take", [input.id]);
+```
+
+충돌(`WIRE.CONFLICT`)이나 중복(`WIRE.ALREADY_EXISTS`)은 잡지 않고 그대로 내보내면 서버가 그 코드로 호출자에게 돌려준다. 호출자가 어떤 거부였는지는 서버 로그의 `cause`와 개발 모드 응답(`developer_diagnostics`)으로 본다([확장 실패의 원인](MANAGED-EXECUTION.md#확장-실패의-원인)). durable job은 호스트가 소유한 거절을 `catch`로 삼켜도 run 전체를 끝낸다. 업무 거절은 [`ctx.reject`](MANAGED-EXECUTION.md#업무-거절-ctxreject)의 규칙을 따른다.
+
+### 함정 2: 웹훅 수신 응답의 모양은 고정이다
+
+`webhooks`로 받은 요청의 응답은 처리 결과가 아니라 **접수 영수증**이다. job은 응답 뒤에 따로 돈다. 응답을 handler가 정할 수 없다.
+
+| 결과 | 상태 | 본문 |
+| --- | --- | --- |
+| 접수(처음 받은 delivery) | `202` | `{"ok":true,"id":"<job run id>","state":"QUEUED"}` |
+| 같은 delivery의 재전송 | `202` | 같은 `id`(job이 하나로 수렴한다) |
+| 서명 실패, 허용 시간 초과 | `401` | `{"ok":false,"code":"WIRE.SIGNATURE_INVALID"}`, `WIRE.SIGNATURE_EXPIRED` |
+| 같은 `webhook-id`에 다른 본문 | `409` | `WIRE.IDEMPOTENCY_MISMATCH` |
+| 형식·입력 오류, 본문 상한 초과, quota 초과 | `400`, `413`, `429` | `WIRE.BAD_VALUE` 등 |
+| DB·주체·배포 문제 | `503` | `Retry-After` 포함 |
+
+`state`는 접수 시점의 job 상태다(재전송이면 그 시점의 현재 상태일 수 있다). 처리 결과가 필요하면 job 상태 조회나 업무 데이터에서 읽는다. provider가 응답 본문을 요구하면 AIP 앞의 proxy에서 맞춘다. 근거: `spikes/spike-v6-transport/tests/triggers.rs`, 설명은 [웹훅 수신](MANAGED-EXECUTION.md#스케줄과-웹훅-수신).
+
+### 함정 3: 확장의 `access`는 실행할 때만 검사되었다
+
+선언하지 않은 `access`로 `ctx.data.*`를 부르면 첫 요청이 `WIRE.EXTENSION_ERROR`(`cause: ctx.<op>.access_not_declared`)로 끝난다. `aip service preflight FILE --config service.json`은 worker 디렉터리의 모듈을 읽어, 함수 본문에 문자열 상수로 쓴 `ctx.data.read({ read: "X" })`, `ctx.data.apply("R", "t", ...)`, `ctx.data.create("R", ...)`가 정의의 `access`에 없으면 `EXTENSION_ACCESS_UNDECLARED` **경고**를 낸다. 확실한 호출만 보고한다. 이름을 변수로 만들거나 헬퍼 함수에서 부르는 호출, 주석과 문자열 안의 글은 보지 않으므로 경고가 없다는 말이 모든 호출이 선언되었다는 뜻은 아니다. 읽기 확장은 `access read.X`를 하나라도 선언했을 때만 목록 밖 읽기를 거부하므로 그때만 검사한다.
+
 ## 초기 배포와 호출
 
 저장소 루트에서 다음 순서로 실행한다. 아래 예시는 인증 제공자와 DB 연결 환경 변수를 구성한 뒤 사용한다.

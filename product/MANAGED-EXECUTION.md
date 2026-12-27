@@ -323,6 +323,14 @@ The relational transaction cannot include these writes, so they follow the origi
 - Linux에서 `cgroup_root`와 `resource_limits`를 설정하면 메모리 폭주(Python/Node), 스레드 폭탄, 비정상 종료 후에도 이미 커밋한 효과가 정확히 한 번 남고, worker 프로세스·cgroup 하위 디렉터리·DB 연결이 남지 않고, 오류가 반복돼도 worker 슬롯이 새지 않는다. 검증: `spikes/spike-v6-transport/tests/job_resource_faults.rs`, 실제 cgroup v2는 `.github/workflows/exec-resources.yml`의 `cgroup-managed`가 systemd 위임 scope에서 실행한다.
 - 패키지 내용은 구현 digest에 들어가지 않으므로(위 digest 설명) 배포자가 lockfile과 immutable 배포로 고정한다. 내용 digest 검증은 도입하지 않았다([EXEC-12 결정](../plan-docs/decisions/EXEC-12-package-isolation-2026-12-27-claude.md)).
 
+### 외부 HTTP 호출의 HTTPS, 멱등 key, 재시도
+
+`ctx.http.call`이 실제로 하는 일과 하지 않는 일이다. 일부는 설정으로 바꿀 수 없는 의도된 고정값이다(FINAL-16 독립 구현에서 처음 막혔던 점이라 한곳에 적는다).
+
+- **HTTPS는 필수이고 기본값을 낮추는 설정은 없다.** integration `url`은 `https`여야 한다. 예외는 `allow_loopback: true`인 endpoint가 loopback 주소(`localhost`, `127.0.0.1`, `::1`)로 향할 때의 `http`뿐이며 개발용이다. 사설 주소는 `allow_private_networks`를 따로 켜지 않으면 막힌다. 사내 평문 HTTP 서비스를 부르려면 그 앞에 TLS를 두거나 loopback 중계를 둔다.
+- **`ctx.http.call`은 스스로 재시도하지 않는다.** 한 번 보내고 결과(또는 `WIRE.EFFECT_UNKNOWN` 등)를 돌려준다. 재시도는 job 단위다. 확장이 `throw ctx.retryLater(...)`하거나 job이 인프라 실패로 끝나면 같은 run이 다시 돌고, 이미 기록된 HTTP 효과는 재생된다. 대기는 [재시도 정책](#재시도-정책)의 기본 backoff(1초에서 두 배씩 최대 30초)이거나 확장이 고른 `afterMs`(1초 이상 1시간 이하)다. 1초보다 짧은 간격이나 호출 단위 backoff 설정은 없다.
+- **`Idempotency-Key` 헤더는 서버가 만든다.** 값은 `sha256("aip-effect:<endpoint 이름>:<run id>:<effect key>")`의 16진수이며 확장이 값을 고르지 못한다(헤더 이름도 `Idempotency-Key`로 고정이다). 같은 run의 재시도는 같은 값을 보내므로 provider가 이 헤더로 중복을 걸러 주면 한 번만 처리된다. provider가 자기 쪽 id(원본 메시지 id 등)를 요구하면 그 id는 요청 본문이나 header 설정이 아니라 **업무 데이터 안의 키**로 넣는다. 값 계산은 `provider_idempotency_key`(`crates/aip-execution/src/integrations.rs`)이고 운영자가 이 값으로 provider 쪽 기록을 찾을 수 있다([운영: effects settle](OPERATIONS.md#실패-job-조회와-재처리)).
+
 ### Circuit breaker
 
 endpoint마다 `circuit_breaker`를 설정하면 Resilience4j·opossum과 같은 방식으로 장애 provider에 요청을 계속 보내지 않는다.

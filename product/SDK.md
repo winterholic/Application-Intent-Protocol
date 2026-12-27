@@ -195,6 +195,32 @@ TypeScript의 `discardPending(key)`는 해당 키의 모든 전송 시도가 종
 
 근거 테스트: `spikes/spike-v6-transport/tests/error_body.rs`, `tests/v13_headers.rs`, `client/request-id.test.ts`, `product/tests/python_sdk_test.py`.
 
+## SDK 없이 HTTP로 직접 호출하기 (wire 요약)
+
+SDK를 쓰지 않는 언어에서도 호출할 수 있다. 서버는 JSON POST만 받고, SDK가 하는 일은 이 요약과 같은 요청을 만드는 것이다. 전체 오류 코드는 [`spec/wire-errors.md`](../spec/wire-errors.md)에 있다.
+
+공통 헤더: `authorization: Bearer <access token>`(익명 호출은 생략), `content-type: application/json`, `x-aip-contract: <계약 지문>`. 지문은 `aip service gen`이 만든 binding의 `contractFingerprint`(소문자 16진수 64자리)이거나 `POST /capabilities`(본문 `{}`)의 응답에서 얻는다.
+
+| 경로 | 본문 | 용도 |
+| --- | --- | --- |
+| `POST /read` | `{"query":{"read":"Event","select":["id","title"]}}` | 읽기. 응답 `{"ok":true,"rows":[...]}` |
+| `POST /apply` | `{"key":"<멱등 key>","request":{"apply":"Event.mark","target":{"ids":["11"]}}}` | 전이, create, 묶음. 같은 `key` 재전송은 `"replayed":true` |
+| `POST /apply` | `{"key":"...","request":{"extension":"Event.confirm","input":{...}}}` | 쓰기 확장 호출 |
+| `POST /extension` | `{"extension":"Event.stats","input":{...}}` | 읽기 확장 호출 |
+| `POST /operation` | `{"operation":"textLength","input":{...}}` | resource 없는 동기 operation |
+| `POST /status` | 쓰기 때 보낸 `{"key":"...","request":{...}}` 그대로 | 응답을 잃은 쓰기의 결과 확인 |
+| `POST /capabilities` | `{}` | 계약 지문과 공개 operation 목록 |
+| `GET /health`, `GET /ready` | 없음 | 살아 있음, 정의·DB 검사 통과 |
+
+실패 본문은 `{"ok":false,"code":"WIRE...","retry":"never|later|check-first|reauthenticate","requestId":"..."}`다. 위 "계약 헤더와 실패 응답"의 `retry` 표대로 처리한다. 첫 호출 예제는 [시작 가이드](GETTING-STARTED.md#4-서버-시작과-호출)의 curl이다.
+
+## TypeScript SDK를 처음 받는 방법
+
+registry에 게시되기 전에는 `npm install @aip/sdk`가 동작하지 않는다(게시 여부는 릴리스 노트가 말한다). 방법은 두 가지다.
+
+- **릴리스 묶음.** 같은 Release의 `aip-sdk-<version>.tgz`를 `npm install --offline ./aip-sdk-<version>.tgz`로 설치한다. 릴리스 아카이브(`aip-<version>-<target>.tar.gz`)에는 SDK가 없고 Release에 따로 있다.
+- **저장소 checkout.** tarball은 저장소에 커밋되어 있지 않고 빌드해서 만든다. 저장소 루트에서 `npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund`로 빌드 도구를 설치한 뒤, `node product/tools/package.mjs --out ./artifact`가 `./artifact/sdk/aip-sdk-<version>.tgz`를 만든다(`--out`은 새 디렉터리여야 한다). SDK만 필요하면 `node product/tools/build-sdk.mjs --out <새 디렉터리>`가 package 디렉터리를 만들고 그 안에서 `npm pack`을 실행한다. `product/sdk/`는 진입점 소스이고 그 자체로는 설치하지 못한다. 자세한 순서는 [시작 가이드](GETTING-STARTED.md#준비)와 [설치 안내](INSTALL.md#typescript-sdk)에 있다.
+
 ## durable Job, file, event API
 
 `operation job`이 생성 binding에 있으면 `connect` 결과가 `jobs`, `files`, `events`를 제공한다. API 호출 예시와 제한, 오류 경계는 [관리형 durable execution](MANAGED-EXECUTION.md)을 따른다.
