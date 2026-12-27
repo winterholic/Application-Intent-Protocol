@@ -306,3 +306,28 @@ async fn the_real_socketio_client_connects_emits_watch_frame_and_disconnects() {
     assert_eq!(seen["disconnectReason"], "io client disconnect");
     server.shutdown().await.unwrap();
 }
+
+// FINAL-05: the Socket.IO connection authenticates once at CONNECT and may live until the token expires, so a principal revoked
+// afterwards must be refused at its next frame, with the refusal acknowledged and the transport closed.
+#[tokio::test]
+async fn a_frame_sent_after_the_principal_was_revoked_is_refused_and_ends_the_connection() {
+    let _schema_lock = SCHEMA_LOCK.lock().await;
+    let (server, cleanup) = start_server(Some(options()), 1).await;
+    let (mut socket, _) = tokio_tungstenite::connect_async(request(server.address, TARGET, true)).await.unwrap();
+    assert!(next_text(&mut socket).await.starts_with("0{"));
+    socket.send(Message::Text(r#"40{"token":"watcher"}"#.into())).await.unwrap();
+    assert!(next_text(&mut socket).await.starts_with("40{\"sid\":\""));
+    // Control: while the principal is live the frame reaches the handler (the PostgreSQL path then declines it as unsupported).
+    socket.send(Message::Text(frame_event(1, json!({})).into())).await.unwrap();
+    let live = next_text(&mut socket).await;
+    assert!(live.starts_with("431") && live.contains("WIRE.ADAPTER_UNSUPPORTED"), "{live}");
+
+    let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    db.batch_execute(&format!("UPDATE {}.aip_principals SET enabled = false WHERE subject = 'watcher'", cleanup.0)).await.unwrap();
+    socket.send(Message::Text(frame_event(2, json!({})).into())).await.unwrap();
+    let refused = next_text(&mut socket).await;
+    assert!(refused.starts_with("432") && refused.contains("WIRE.UNAUTHENTICATED"), "a revoked principal's frame was handled: {refused}");
+    assert!(!refused.contains("ADAPTER_UNSUPPORTED"), "the refusal must come from authentication, before the handler's own checks: {refused}");
+    assert_eq!(next_close(&mut socket).await, Some(CloseCode::Policy));
+    server.shutdown().await.unwrap();
+}
