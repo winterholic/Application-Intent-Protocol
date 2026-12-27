@@ -48,7 +48,7 @@ async fn expired_tombstones_free_the_retained_cap_and_live_results_fill_it_on_my
         .await;
     let again = h.enqueue(&server, OWNER, "count", json!({"text":"fourth"}), "ret-3").await;
     assert_eq!(again["ok"], true, "expired tombstones no longer count against the cap: {again}");
-    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM {}", h.meta_table("aip_jobs"))).await >= 4, true, "the tombstones are still there");
+    assert!(h.count(&format!("SELECT COUNT(*) FROM {}", h.meta_table("aip_jobs"))).await >= 4, "the tombstones are still there");
 }
 
 /// Many enqueues at once, several principals, jobs running meanwhile: InnoDB may pick one transaction as a deadlock victim (errno 1213).
