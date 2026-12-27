@@ -443,7 +443,7 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 `class` server, `retry` never
 
-- 원인: An extension raised an error, or a call it made to its context was refused and execution ended anyway. A transactional write extension rolls back its relational transaction; durable jobs can have earlier committed effects. The public response does not expose arbitrary worker diagnostics. For write extensions, the request log carries `cause` (for example `ctx.read.filter_not_exposed`, `ctx.apply.access_not_declared`, `ctx.apply.key_format`, `extension.exception`); development mode (`developer_diagnostics`) may also return `cause` and `detail`.
+- 원인: An extension raised an error, or a call it made to its context was refused and execution ended anyway. A transactional write extension rolls back its relational transaction; durable jobs can have earlier committed effects. The public response does not expose arbitrary worker diagnostics. For write and read extensions, the request log carries `cause` (for example `ctx.read.filter_not_exposed`, `ctx.apply.access_not_declared`, `ctx.apply.key_format`, `extension.exception`); development mode (`developer_diagnostics`) may also return `cause` and `detail`.
 - 수정: Operator or extension author: use the `x-request-id` to inspect server diagnostics and correct the extension or definition. Check committed job effects before attempting another run. An intentional business refusal uses `ctx.reject` and is classified as `WIRE.EXTENSION_REJECTED`.
 
 ### `WIRE.EXTENSION_ABI_UNSUPPORTED`

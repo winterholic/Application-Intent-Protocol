@@ -56,12 +56,12 @@ pub fn untag(msg: &str) -> Option<(&str, &str)> {
 }
 
 /// A refused `ctx` call of a write extension, kept so that the caller of the extension can be told why the whole call failed.
-struct Poison {
-    cause: String,
-    detail: String,
+pub(crate) struct Poison {
+    pub(crate) cause: String,
+    pub(crate) detail: String,
 }
 
-fn op_label(message: &Value) -> &'static str {
+pub(crate) fn op_label(message: &Value) -> &'static str {
     match message["op"].as_str() {
         Some("apply") => "apply",
         Some("read") => "read",
@@ -74,7 +74,7 @@ fn op_label(message: &Value) -> &'static str {
 
 /// The class of a refused ctx call, named for what the extension author has to change. The codes are the server's own, never text the
 /// extension wrote, so the class is safe to log.
-fn ctx_cause(op: &str, error: &Reject) -> String {
+pub(crate) fn ctx_cause(op: &str, error: &Reject) -> String {
     let reason = match error.code {
         "WIRE.ACCESS_NOT_DECLARED" => "access_not_declared".to_string(),
         "WIRE.FILTER_NOT_ALLOWED" => "filter_not_exposed".to_string(),
@@ -88,13 +88,13 @@ fn ctx_cause(op: &str, error: &Reject) -> String {
     format!("ctx.{op}.{reason}")
 }
 
-fn clip_detail(text: &str) -> String {
+pub(crate) fn clip_detail(text: &str) -> String {
     text.chars().filter(|c| !c.is_control() && !invisible_format(*c)).take(MAX_REJECT_MESSAGE_CHARS).collect()
 }
 
 /// The `EXTENSION_ERROR` of an extension that ended after a refused ctx call, or by raising: tagged with the class of the first cause.
 /// The `msg` reads `[cause] detail | base`: `base` stays the last segment, as it was before the tag existed.
-fn extension_error(base: String, poison: Option<&Poison>, raised: Option<&Value>) -> Reject {
+pub(crate) fn extension_error(base: String, poison: Option<&Poison>, raised: Option<&Value>) -> Reject {
     let (cause, detail) = match (poison, raised) {
         (Some(poison), _) => (poison.cause.as_str(), poison.detail.clone()),
         (None, Some(error)) => ("extension.exception", clip_detail(error["message"].as_str().unwrap_or(""))),

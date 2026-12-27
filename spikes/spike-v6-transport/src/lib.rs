@@ -243,6 +243,27 @@ pub(crate) fn read_extension_failure(error: Reject, generic: &str) -> Value {
     result
 }
 
+/// `read_extension_failure` plus what a developer needs to repair a failed read extension: the cause class of an `EXTENSION_ERROR`
+/// (`ctx.data.read.field_not_exposed`, `extension.exception`) for the request log, and, only on a server that runs with
+/// `developer_diagnostics`, `cause` and `detail` in the response, as a write extension does. A production response is unchanged.
+pub(crate) fn read_extension_failure_diagnosed(error: Reject, generic: &str, developer: bool) -> (Value, Option<String>) {
+    let tagged = (error.code == "WIRE.EXTENSION_ERROR").then(|| error.msg.clone());
+    let mut result = read_extension_failure(error, generic);
+    let mut cause = None;
+    if result["code"] == "WIRE.EXTENSION_ERROR" {
+        if let Some((tag, text)) = tagged.as_deref().and_then(spike_v4_worker::write::untag) {
+            if developer {
+                result["cause"] = json!(tag);
+                if let (Some(detail), _) = spike_v4_worker::write::split_detail(text) {
+                    result["detail"] = json!(detail);
+                }
+            }
+            cause = Some(tag.to_string());
+        }
+    }
+    (result, cause)
+}
+
 /// What the caller is told when external effects could not be undone after a failed write: the effects may still be in place.
 fn compensation_failed(steps: &[String]) -> Value {
     json!({"ok": false, "code": "WIRE.COMPENSATION_FAILED", "msg": format!("쓰기가 실패했고 외부 효과를 되돌리지 못한 단계가 있음: {}", steps.join(", "))})
@@ -3103,7 +3124,13 @@ async fn serve_request(
             }
             let mut result = match output {
                 Ok(Ok(output)) => json!({ "ok": true, "output": output }),
-                Ok(Err(e)) => read_extension_failure(e, "공식 읽기 확장 호출 거부"),
+                Ok(Err(e)) => {
+                    let (result, cause) = read_extension_failure_diagnosed(e, "공식 읽기 확장 호출 거부", runtime.options.developer_diagnostics);
+                    if let Some(cause) = cause {
+                        w.trace.set_cause(&cause);
+                    }
+                    result
+                }
                 Err(_) => json!({ "ok": false, "code": "WIRE.DEADLINE_EXCEEDED", "msg": "공식 읽기 확장 기한 초과" }),
             };
             if result["ok"] == true {
@@ -3347,7 +3374,13 @@ async fn serve_request(
         }
         match output {
             Ok(Ok(output)) => json!({"ok":true,"output":output}),
-            Ok(Err(e)) => read_extension_failure(e, "공식 읽기 확장 호출 거부"),
+            Ok(Err(e)) => {
+                let (result, cause) = read_extension_failure_diagnosed(e, "공식 읽기 확장 호출 거부", runtime.options.developer_diagnostics);
+                if let Some(cause) = cause {
+                    w.trace.set_cause(&cause);
+                }
+                result
+            }
             Err(_) => json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED","msg":"공식 읽기 확장 기한 초과"}),
         }
     } else {

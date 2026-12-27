@@ -833,6 +833,10 @@ async fn invoke_contract(
 
     let mut managed_calls = 0;
     let mut db_calls = 0usize;
+    // A read extension keeps the class of its first refused ctx call, so that a developer is told why it ended in `EXTENSION_ERROR`
+    // (the write path does the same; see `write::extension_error`). The tag is text of the server's own codes, never of the extension.
+    let read_extension = host.is_some() && job_host.is_none();
+    let mut poison: Option<write::Poison> = None;
     let result = loop {
         if Instant::now() >= expires {
             break rej("WIRE.DEADLINE_EXCEEDED", format!("확장이 {}ms 안에 끝나지 않음", deadline.as_millis()));
@@ -920,6 +924,10 @@ async fn invoke_contract(
                 if job_host.is_some() && reply.as_ref().is_err_and(|e| fatal_job_host_error(e.code)) {
                     break reply;
                 }
+                if let (true, Err(e)) = (read_extension, &reply) {
+                    poison
+                        .get_or_insert_with(|| write::Poison { cause: write::ctx_cause(write::op_label(&m), e), detail: write::clip_detail(&e.msg) });
+                }
                 let msg = match reply {
                     Ok(v) => json!({ "type": "reply", "call": m["call"], "value": v }),
                     Err(e) => json!({ "type": "reply", "call": m["call"], "error": { "code": e.code } }),
@@ -950,7 +958,11 @@ async fn invoke_contract(
                     }
                     // Preserve the internal diagnostic code for existing Rust callers.
                     // HTTP response shaping never exposes this worker-supplied text.
-                    break rej("WIRE.EXTENSION_ERROR", format!("확장 실패: {}", e["code"].as_str().unwrap_or("?")));
+                    let base = format!("확장 실패: {}", e["code"].as_str().unwrap_or("?"));
+                    if read_extension {
+                        break Err(write::extension_error(base, poison.as_ref(), Some(e)));
+                    }
+                    break rej("WIRE.EXTENSION_ERROR", base);
                 }
                 let out = m["output"].clone();
                 break check_read_record(facts, &x["output"], &out, "출력", wire).map(|_| out);

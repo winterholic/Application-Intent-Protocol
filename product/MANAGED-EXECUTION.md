@@ -171,7 +171,7 @@ Job dispatcher와 유지보수는 분리되어 있다. PostgreSQL·MySQL 모두 
 }
 ```
 
-`developer_diagnostics`(기본 `false`)는 개발용이다. 켜면 실패한 쓰기 확장의 응답에 원인 분류 `cause`와 `detail`이 붙는다. 운영 설정에는 켜지 않는다. 요청 로그 줄의 `cause`는 이 설정과 무관하게 항상 남는다("확장 실패의 원인" 절).
+`developer_diagnostics`(기본 `false`)는 개발용이다. 켜면 실패한 쓰기 확장과 읽기 확장(`/extension`)의 응답에 원인 분류 `cause`와 `detail`이 붙는다. 운영 설정에는 켜지 않는다. 요청 로그 줄의 `cause`는 이 설정과 무관하게 항상 남는다("확장 실패의 원인" 절).
 
 secret은 명시한 process environment variable에서만 읽고 `.env`는 불러오지 않는다. startup은 DNS를 최대 2초 동안 조회하고 결과 주소를 고정한다. 호스트 이름 endpoint는 `dns_refresh_seconds`(기본 300, 0은 끔, 최대 86400)마다 다시 조회하며, 새 답은 startup과 똑같이 검증한다(공개 주소 아니면 거부, `allow_private_networks`·`allow_loopback`은 endpoint 설정 그대로, 주소 1~32개, URL 포트 일치). 한 주소라도 규칙을 어기면 그 답 전체를 버리고 직전에 검증한 주소 집합을 유지하며, 조회 실패·2초 초과도 같다. 갱신은 이후 호출에만 적용되고 진행 중인 호출은 시작할 때의 주소 집합을 끝까지 쓴다. IP literal URL은 조회 대상이 아니다. OAuth token endpoint도 같은 주기와 규칙이다. HTTPS를 사용하며 기본적으로 private/special-use 주소와 redirect, proxy를 차단한다. 서버 endpoint별 `allow_private_networks:true`는 사설 unicast HTTPS 연동을 허용하지만 link-local 등 특수 주소는 계속 거부한다. 명시적으로 `allow_loopback:true`인 개발 설정만 loopback HTTP를 쓸 수 있다. endpoint URL(호스트 이름 포함), method, 제한값, secret의 digest가 implementation bundle fingerprint에 포함되고(2026-12-26부터 broker ABI `aip-http-broker-v2`, 해석된 주소는 제외: DNS 갱신이나 provider 이전이 진행 중인 job을 막지 않는다. 이 변경으로 업그레이드 시점에 이미 수락된 durable job은 EXEC-09 digest 변경과 함께 한 번 `WIRE.IMPLEMENTATION_CHANGED`가 된다) 값이 바뀐 worker 설정으로 기존 job을 이어 실행하지 않는다. 설정 오류 출력은 endpoint URL이나 secret 값을 노출하지 않는다.
 
@@ -227,6 +227,8 @@ key를 지원하되 쓰지 않는 이유(선택과 근거):
 - **개발 모드 호출자 응답(선택).** 서비스 설정 `"developer_diagnostics": true`이면 응답에 `cause`와 `detail`이 더 붙는다. `detail`은 거부된 ctx 호출이 한 말(예: member.eq 필터는 계약에 없음, 허용: id.eq) 또는 확장이 던진 예외 문장이고 200자까지 잘린다. 기본값은 `false`이며 **운영 설정에 켜지 않는다**. 켜지 않으면 응답은 `{"ok":false,"code":"WIRE.EXTENSION_ERROR","msg":"공식 WRITE 확장 호출 거부","retry":"never","requestId":"..."}`뿐이다.
 
 `ctx` 거부 하나 뒤 확장이 계속 진행해 다른 예외를 던져도 첫 거부가 원인이다(뒤의 예외는 증상이다). 재현·회귀: `spikes/spike-v4-worker/tests/write_ctx_key_and_rejection.rs`, `spikes/spike-v6-transport/tests/write_extension_dx_http.rs`.
+
+읽기 확장(`extension read`, `/extension`)도 같은 `cause` 분류를 쓴다(FINAL-16). 응답의 `msg`는 `공식 읽기 확장 호출 거부`다. 읽기 확장은 트랜잭션이 없어서 ctx 호출이 거부된 뒤 확장이 오류를 잡고 정상 값을 돌려주면 호출은 성공이고(쓰기 확장의 poison 규칙이 없다), 거부된 호출을 던진 채 끝낸 경우에만 `cause`가 붙는다. 읽기 확장의 `ctx.read.access_not_declared`는 확장이 `access read.<Resource>`를 하나라도 선언했는데 목록에 없는 resource를 읽을 때다(하나도 선언하지 않으면 `expose read`가 있는 resource는 모두 읽힌다). 재현·회귀: `spikes/spike-v6-transport/tests/read_extension_diagnostics_http.rs`. operation(`operation read`)은 ctx 호출이 없어 분류하지 않는다.
 
 ### 업무 거절: `ctx.reject`
 
