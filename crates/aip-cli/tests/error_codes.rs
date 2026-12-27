@@ -163,38 +163,79 @@ fn an_operator_failure_code_is_explained_as_itself_and_not_as_a_renamed_area_cod
     assert!(listing().iter().all(|e| e["code"].as_str().is_some_and(well_formed)));
 }
 
-/// Every code the table explains is a code some crate really emits; a renamed or removed code must leave the table.
+/// Every failure code a command of `aip service` can print is explained, and every explained code is still emitted. The codes are the
+/// first argument of the failure helpers (`error`, `error_with_reason`, `json_error`, `failed`, `err`) in `aip-service` and
+/// `aip-migrate`, plus the codes preflight and the encryption refusals name. A new code without an entry fails here.
 #[test]
-fn every_explained_operator_code_is_emitted_by_a_crate() {
-    let codes = [
-        "SOURCE_IO",
-        "UNSUPPORTED_FORM",
-        "BAD_CONFIG",
-        "BAD_SCHEMA",
-        "SCHEMA_EXISTS",
-        "DB_CONFIG",
-        "DB_CONNECT",
-        "EXTERNAL_DEFAULT_REQUIRED",
-        "EXTERNAL_MAPPING_REQUIRED",
-        "WORKERS_REQUIRED",
-        "OUTPUT_IO",
-        "BAD_ARGUMENT",
-    ];
+fn every_failure_code_the_service_commands_emit_is_explained_and_every_explained_code_is_emitted() {
     let mut files = Vec::new();
-    scan(&root().join("crates"), &mut files);
-    let sources: Vec<String> = files
-        .iter()
-        .filter(|f| {
-            f.extension().is_some_and(|x| x == "rs")
-                && !f.ends_with("crates/aip-cli/src/registry.rs")
-                && !f.components().any(|c| c.as_os_str() == "tests")
-        })
-        .filter_map(|f| std::fs::read_to_string(f).ok())
-        .collect();
-    for code in codes {
-        let quoted = format!("\"{code}\"");
-        assert!(sources.iter().any(|s| s.contains(&quoted)), "{code} is explained but no crate emits it");
-        let out = aip(&["explain-code", code]);
-        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("operator failure"), "{code}");
+    scan(&root().join("crates/aip-service/src"), &mut files);
+    scan(&root().join("crates/aip-migrate/src"), &mut files);
+    let sources: Vec<String> =
+        files.iter().filter(|f| f.extension().is_some_and(|x| x == "rs")).filter_map(|f| std::fs::read_to_string(f).ok()).collect();
+    let call = regex_lite_codes(&sources);
+    // Codes that reach the output through a table or a tuple, not through a helper call.
+    let named = [
+        "WORKERS_REQUIRED",
+        "BROKER_FEATURE_DISABLED",
+        "CONFIG_REQUIRED",
+        "CREDENTIALS_UNSUPPORTED",
+        "DB_ADAPTER_FEATURE_DISABLED",
+        "ENCRYPTION_ADAPTER_UNSUPPORTED",
+        "FEATURE_ADAPTER_UNSUPPORTED",
+        "FEATURE_DISABLED",
+        "INTEGRATION_NOT_CONFIGURED",
+        "MODEL_NOT_CONFIGURED",
+        "PRIVACY_UNSUPPORTED",
+        "SDK_GENERATION_FAILED",
+        "TENANCY_UNSUPPORTED",
+        "WORKER_LAUNCHER_UNAVAILABLE",
+        "WORKERS_DIRECTORY_MISSING",
+        "ENCRYPTION_CONFIG_REQUIRED",
+        "ENCRYPTION_INDEX_KEY_REQUIRED",
+        "ENCRYPTION_OWNER_SCOPE_UNSUPPORTED",
+        "INVALID_ENCRYPTION_CONFIG",
+    ];
+    assert!(call.len() > 100, "the scan found only {} codes", call.len());
+    let mut emitted: BTreeSet<String> = call.into_iter().collect();
+    for code in named {
+        assert!(sources.iter().any(|s| s.contains(&format!("\"{code}\""))), "{code} is listed but no source names it");
+        emitted.insert(code.to_string());
     }
+    let mut unexplained = Vec::new();
+    for code in &emitted {
+        let out = aip(&["explain-code", code]);
+        let text = String::from_utf8_lossy(&out.stdout);
+        if !(out.status.success() && text.contains("operator failure") && text.contains("fix:")) {
+            unexplained.push(code.clone());
+        }
+    }
+    assert!(unexplained.is_empty(), "failure codes without an explanation in crates/aip-cli/src/operator_codes.rs: {unexplained:?}");
+    // The other direction: an explained code that nothing emits any more is removed from the table.
+    let table = std::fs::read_to_string(root().join("crates/aip-cli/src/operator_codes.rs")).expect("table");
+    let listed: Vec<&str> = table.lines().filter_map(|l| l.trim().strip_prefix("(\"")?.split('"').next()).collect();
+    assert!(listed.len() >= emitted.len());
+    let stale: Vec<&&str> = listed.iter().filter(|c| !emitted.contains(**c)).collect();
+    assert!(stale.is_empty(), "explained but no longer emitted: {stale:?}");
+}
+
+/// The upper-case codes that are the first argument of a failure helper call.
+fn regex_lite_codes(sources: &[String]) -> Vec<String> {
+    let mut found = BTreeSet::new();
+    for source in sources {
+        for helper in ["error(", "error_with_reason(", "json_error(", "failed(", "err("] {
+            for (at, _) in source.match_indices(helper) {
+                if source[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                    continue;
+                }
+                let rest = source[at + helper.len()..].trim_start();
+                let Some(rest) = rest.strip_prefix('"') else { continue };
+                let code: String = rest.chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect();
+                if code.len() > 2 && rest[code.len()..].starts_with('"') {
+                    found.insert(code);
+                }
+            }
+        }
+    }
+    found.into_iter().collect()
 }

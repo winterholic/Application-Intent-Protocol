@@ -12,6 +12,9 @@
 
 use serde_json::{Value, json};
 
+#[path = "operator_codes.rs"]
+mod operator_codes;
+
 pub const AREAS: [&str; 4] = ["poc", "def", "wire", "client"];
 
 /// One registry entry as JSON, tagged with its area. The fields besides `code`, `area`, `explain` and `fix` depend
@@ -109,81 +112,16 @@ pub fn renamed_from(code: &str) -> Vec<String> {
     candidates
 }
 
-/// A failure `aip service` reports that is not a rejected definition: `{"ok":false,"code":"BAD_CONFIG","message":..}`.
-/// These codes carry no area prefix and stay outside the `AREA.NAME` registries (decision D-E5 is still open), so they are
-/// not listed by `aip diagnostics`. Only the codes a developer meets in the first run are explained here; the code a
-/// command prints is unchanged.
+/// A failure `aip service` reports that is not a rejected definition: `{"ok":false,"code":"BAD_CONFIG","message":..}`. See
+/// `operator_codes.rs`; these codes stay outside the `AREA.NAME` registries and the `aip diagnostics` listing.
 struct Operator {
     code: &'static str,
     why: &'static str,
     fix: &'static str,
 }
 
-const OPERATOR: &[Operator] = &[
-    Operator {
-        code: "SOURCE_IO",
-        why: "A definition file, option file or other input could not be read: it does not exist, is not a regular file, is not UTF-8 or is larger than the limit. The `reason` field of the output (`OPEN_FAILED`, `NOT_A_REGULAR_FILE`, `NOT_UTF8`, ...) names which.",
-        fix: "Check the path and permissions, and that the file is a regular UTF-8 text file.",
-    },
-    Operator {
-        code: "UNSUPPORTED_FORM",
-        why: "The definition file's name does not end in one of the five authoring forms: `.aip`, `.e.ts`, `.e.py`, `.h.ts` or `.h.py`.",
-        fix: "Rename the file. A PoC program (`.aipoc`) is read by `aip check`, not by `aip service`.",
-    },
-    Operator {
-        code: "BAD_CONFIG",
-        why: "The service configuration file (`service.json`) is not valid: a required field such as `auth` is missing, a value has the wrong shape, or an environment variable name was given where a name is required. The message names the field and, for a JSON error, the line and column. This is an `aip service` operator failure, not the wire code `WIRE.BAD_CONFIG` (a Mongo or Redis capability setting).",
-        fix: "Fix the setting the message names. `database_url_env` is the NAME of an environment variable, never the connection string; the field list is in product/OPERATIONS.md. `aip service preflight DEFINITION --config service.json` reports configuration problems without a database.",
-    },
-    Operator {
-        code: "BAD_SCHEMA",
-        why: "The `schema` of the configuration is not a lowercase ASCII identifier of at most 63 bytes starting with `aip_`.",
-        fix: "Use a name such as `aip_demo`. It must be a new schema; for existing tables use `aip service introspect` and `adopt-external` (product/GETTING-STARTED.md).",
-    },
-    Operator {
-        code: "SCHEMA_EXISTS",
-        why: "`aip service init` found the schema (or an object in it) already present. `init` only creates a fresh schema.",
-        fix: "Use a new schema name, or change a deployed definition with `aip service migrate` (product/OPERATIONS.md).",
-    },
-    Operator {
-        code: "DB_CONFIG",
-        why: "The environment variable named by `database_url_env` (or `migrate_database_url_env`) is not set or is empty, or its value is not a PostgreSQL connection string. The service never reads `.env` files.",
-        fix: "Export the variable in the shell that runs the command, for example `export AIP_DATABASE_URL='postgres://user:password@127.0.0.1:5432/aip_demo'`.",
-    },
-    Operator {
-        code: "DB_CONNECT",
-        why: "The database did not accept a connection in time or refused it. The message never includes the address or the password.",
-        fix: "Check that PostgreSQL 17 is running, the host, port, user, password and database in the variable are right, and the role may connect.",
-    },
-    Operator {
-        code: "EXTERNAL_DEFAULT_REQUIRED",
-        why: "The definition uses `default database` (a column the existing database fills) but is being initialized as a new AIP-owned schema. That form belongs to adopted external tables only.",
-        fix: "Adopt the existing tables with `aip service adopt-external` (set `external_mapping`), or remove `default database` for an AIP-owned schema.",
-    },
-    Operator {
-        code: "EXTERNAL_MAPPING_REQUIRED",
-        why: "The command works on adopted external tables but the configuration has no `external_mapping`.",
-        fix: "Create the mapping with `aip service introspect --config service.json --source-schema <schema> --out draft.aip --mapping-out mapping.json` and set `\"external_mapping\": \"./mapping.json\"` in the configuration.",
-    },
-    Operator {
-        code: "WORKERS_REQUIRED",
-        why: "`aip service preflight` found a durable job or worker implementation in the definition but no `workers` section in the configuration. The service still starts, and the worker routes answer `WIRE.NOT_AVAILABLE`.",
-        fix: "Add `workers` (directory, language) to `service.json` (product/MANAGED-EXECUTION.md), or remove the job or extension.",
-    },
-    Operator {
-        code: "OUTPUT_IO",
-        why: "A file the command had to write (a generated binding, a draft, a manifest) could not be created or replaced.",
-        fix: "Check the output directory exists and is writable. `aip service introspect` refuses to overwrite either of its two outputs.",
-    },
-    Operator {
-        code: "BAD_ARGUMENT",
-        why: "A combination of command-line options is not allowed (for example one that must be given together with another).",
-        fix: "Read the message; `aip service <command> --help` lists the options.",
-    },
-];
-
-fn operator(code: &str) -> Option<&'static Operator> {
-    OPERATOR.iter().find(|o| o.code == code)
+fn operator(code: &str) -> Option<Operator> {
+    operator_codes::OPERATOR.iter().find(|(c, _, _)| *c == code).map(|&(code, why, fix)| Operator { code, why, fix })
 }
 
 /// The same-named codes of the areas, for the note that tells them apart from the operator code.
@@ -209,7 +147,7 @@ fn operator_json(o: &Operator) -> Value {
 pub fn explain(code: &str, json: bool) -> Option<String> {
     let code = code.to_uppercase();
     if let Some(o) = operator(&code) {
-        return if json { serde_json::to_string_pretty(&operator_json(o)).ok().map(|s| s + "\n") } else { Some(operator_text(o)) };
+        return if json { serde_json::to_string_pretty(&operator_json(&o)).ok().map(|s| s + "\n") } else { Some(operator_text(&o)) };
     }
     let (note, found): (Option<String>, Vec<String>) = if render_text(&code).is_some() {
         (None, vec![code.clone()])
