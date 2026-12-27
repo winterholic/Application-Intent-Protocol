@@ -31,6 +31,27 @@ fn reject(code: &'static str, msg: &str) -> Reject {
     Reject { code, msg: msg.into() }
 }
 
+/// A failed read statement as the wire reports it. A broken connection (killed backend, reset or cut link) is not a server error:
+/// it is `DB_UNAVAILABLE`, which the caller may retry, as the write path already reports it; before this, such a read ended in `INTERNAL`.
+fn read_error(error: &mysql_async::Error, deadline_ms: u64) -> Reject {
+    let code = match error {
+        mysql_async::Error::Server(server) => server.code,
+        _ => return reject("WIRE.DB_UNAVAILABLE", "DB 연결이 끊김"),
+    };
+    match code {
+        // ER_QUERY_TIMEOUT
+        3024 => Reject { code: "WIRE.DEADLINE_EXCEEDED", msg: format!("{deadline_ms}ms 안에 끝나지 않음") },
+        // plan::window probes one row past `windowRows` with an invalid JSON cast (ER_INVALID_JSON_TEXT_IN_PARAM).
+        3141 => reject("WIRE.WINDOW_INPUT_EXCEEDED", "window 입력 행이 선언한 windowRows 상한을 넘음"),
+        // truncated/invalid value, out of range, data too long
+        1292 | 1366 | 1264 | 1265 | 1406 => reject("WIRE.BAD_VALUE", "값 변환 실패"),
+        1146 | 1054 | 1412 => reject("WIRE.DEPLOYMENT_CHANGED", "배포 정의 또는 외부 업무 schema가 바뀜"),
+        // ER_QUERY_INTERRUPTED, ER_CONNECTION_KILLED, ER_SERVER_SHUTDOWN: the statement was cut by a KILL or a shutdown.
+        1317 | 1927 | 1053 => reject("WIRE.DB_UNAVAILABLE", "DB 연결이 끊김"),
+        _ => Reject { code: "WIRE.INTERNAL", msg: format!("실행 실패(mysql errno {code})") },
+    }
+}
+
 /// Both direct and transactional worker reads must distinguish SQL NULL
 /// from a missing cell or conversion failure and enforce the same output cap.
 pub(crate) fn decode_read_rows(rows: Vec<Row>, plan: &Plan) -> Result<Vec<Value>, Reject> {
@@ -252,33 +273,50 @@ impl RelationalBackend for MysqlBackend {
             let rows: Vec<Row> = {
                 let conn = tx.as_mut().map_err(|_| reject("WIRE.INTERNAL", "트랜잭션 없음"))?;
                 // TIMESTAMP columns are rendered in the session zone; the read contract is UTC.
-                conn.query_drop(format!("SET SESSION time_zone = '+00:00', SESSION max_execution_time = {}", plan.deadline_ms))
-                    .await
-                    .map_err(|_| reject("WIRE.INTERNAL", "세션 설정 실패"))?;
+                conn.query_drop(format!("SET SESSION time_zone = '+00:00', SESSION max_execution_time = {}", plan.deadline_ms)).await.map_err(
+                    |error| match error {
+                        mysql_async::Error::Server(_) => reject("WIRE.INTERNAL", "세션 설정 실패"),
+                        // A connection that was killed or cut while the session was set up is the database being unavailable.
+                        _ => reject("WIRE.DB_UNAVAILABLE", "DB 연결이 끊김"),
+                    },
+                )?;
                 let params: Vec<mysql_async::Value> =
                     plan.params.iter().map(|value| value.as_ref().map_or(mysql_async::Value::NULL, |text| text.as_str().into())).collect();
                 match conn.exec(plan.sql.as_str(), params).await {
                     Ok(rows) => rows,
-                    Err(error) => {
-                        let code = match &error {
-                            mysql_async::Error::Server(server) => server.code,
-                            _ => 0,
-                        };
-                        return Err(match code {
-                            // ER_QUERY_TIMEOUT
-                            3024 => Reject { code: "WIRE.DEADLINE_EXCEEDED", msg: format!("{}ms 안에 끝나지 않음", plan.deadline_ms) },
-                            // plan::window probes one row past `windowRows` with an invalid JSON cast (ER_INVALID_JSON_TEXT_IN_PARAM).
-                            3141 => reject("WIRE.WINDOW_INPUT_EXCEEDED", "window 입력 행이 선언한 windowRows 상한을 넘음"),
-                            // truncated/invalid value, out of range, data too long
-                            1292 | 1366 | 1264 | 1265 | 1406 => reject("WIRE.BAD_VALUE", "값 변환 실패"),
-                            1146 | 1054 | 1412 => reject("WIRE.DEPLOYMENT_CHANGED", "배포 정의 또는 외부 업무 schema가 바뀜"),
-                            _ => Reject { code: "WIRE.INTERNAL", msg: format!("실행 실패(mysql errno {code})") },
-                        });
-                    }
+                    Err(error) => return Err(read_error(&error, plan.deadline_ms)),
                 }
             };
             let _ = tx.commit().await;
             decode_read_rows(rows, plan)
         })
+    }
+}
+
+#[cfg(test)]
+mod read_error_tests {
+    use super::read_error;
+    use mysql_async::{Error, ServerError};
+
+    fn server(code: u16) -> Error {
+        Error::Server(ServerError { code, message: "x".into(), state: "HY000".into() })
+    }
+
+    #[test]
+    fn a_broken_connection_is_unavailable_not_internal() {
+        let reset = Error::from(std::io::Error::from(std::io::ErrorKind::ConnectionReset));
+        assert_eq!(read_error(&reset, 2000).code, "WIRE.DB_UNAVAILABLE");
+        // KILL CONNECTION while the statement runs, and a server shutdown, cut the statement with a server error.
+        for code in [1317, 1927, 1053] {
+            assert_eq!(read_error(&server(code), 2000).code, "WIRE.DB_UNAVAILABLE", "errno {code}");
+        }
+    }
+
+    #[test]
+    fn the_other_statement_failures_keep_their_codes() {
+        assert_eq!(read_error(&server(3024), 2000).code, "WIRE.DEADLINE_EXCEEDED");
+        assert_eq!(read_error(&server(1292), 2000).code, "WIRE.BAD_VALUE");
+        assert_eq!(read_error(&server(1146), 2000).code, "WIRE.DEPLOYMENT_CHANGED");
+        assert_eq!(read_error(&server(1064), 2000).code, "WIRE.INTERNAL");
     }
 }
