@@ -184,6 +184,26 @@ test("every relative link, anchor and repo-rooted path in the docs exists", () =
   assert.deepEqual(failures, []);
 });
 
+test("every repo path a documented shell command names exists", () => {
+  const failures = [];
+  let checked = 0;
+  for (const doc of docs) {
+    for (const { line, text: command } of shellCommands(scan(text(doc)).fenced)) {
+      for (const token of command.split(/\s+/)) {
+        const path = token.replace(/^["'`(]+|["'`);,]+$/g, "").replace(/^\.\//, "");
+        if (!/^(?:product|spec|docs|plan-docs|crates|spikes|scripts|prototype|examples|\.github)\/[A-Za-z0-9_./@-]+$/.test(path)) continue; // `tools/` is relative to a packaged bundle, not the repo
+        if (path.endsWith("/") || /(?:^|\/)(?:target|node_modules)(?:\/|$)/.test(path)) continue;
+        // Arguments that name something the command creates (--out, a new directory) are not inputs.
+        if (/\s(?:--out|--mapping-out|--pack-destination|-w)\s+\S*$/.test(command.slice(0, command.indexOf(token) + token.length))) continue;
+        checked += 1;
+        if (!existsSync(join(root, path))) failures.push(`${doc}:${line}: ${path} does not exist`);
+      }
+    }
+  }
+  assert.ok(checked >= 30, `only ${checked} paths found; the extractor stopped matching`);
+  assert.deepEqual(failures, []);
+});
+
 test("every error code the docs mention is in the code table", () => {
   const listing = spawnSync(bin, ["diagnostics", "--json"], { encoding: "utf8", maxBuffer: 1 << 26 });
   assert.equal(listing.status, 0, listing.stderr);
