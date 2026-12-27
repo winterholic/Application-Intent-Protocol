@@ -32,6 +32,24 @@ rows = client.read({"read": "Event", "select": ["id", "checked"]})
 초과할 수 없습니다. `None`, 불리언, 0, 음수, NaN, 무한대 및 상한 초과는
 클라이언트 생성 시 `WIRE.BAD_VALUE`로 거부됩니다. 요청 전체의 마감 시간은 아닙니다.
 
+`aip service gen --lang python`으로 만든 binding은 읽기 질의, 쓰기 입력과 결과를 TypedDict로 타입 검사합니다
+(설치한 이 패키지에 대해 `mypy --strict`와 pyright strict를 통과). 쓰기는 값으로 결과를 돌려주며 `ok`로 좁힙니다.
+
+```python
+import binding
+from aip_sdk import WriteUnsettled
+
+rows = binding.read_event(client, {"read": "Event", "select": ["id", "title"], "limit": 10})
+try:
+    result = binding.apply_event_mark(client, {"ids": [binding.EventId("11")]}, key="mark-11")
+except WriteUnsettled as pending:  # 커밋 여부를 확인하지 못함: 같은 key로 다시 보낸다
+    result = binding.apply_event_mark(client, {"ids": [binding.EventId("11")]}, key=pending.key)
+if result["ok"] is True:
+    print(result["changed"])
+else:
+    print(result["code"], result.get("retry"))
+```
+
 전체 설명은 저장소의 `product/SDK.md`를 보십시오.
 
 ## 실험적 읽기 SSE helper

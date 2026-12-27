@@ -206,6 +206,7 @@ node --test \
   product/tests/memoir-folder-rename.test.mjs \
   product/tests/sdk-package.test.mjs \
   product/tests/sdk-type-rejection.test.mjs \
+  product/tests/python-type-rejection.test.mjs \
   prototype/tests/sdk-package.test.mjs \
   prototype/tests/read-decoder.test.mjs \
   product/tests/package-boundaries.test.mjs \
