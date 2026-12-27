@@ -109,7 +109,8 @@ Python은 `await ctx.data.read({...})`, `await ctx.data.apply("Order", "pay", [i
 - `apply`에는 다른 managed effect처럼 안정 key가 필요하다. 같은 run에서 같은 key를 다시 부르거나 worker가 commit 뒤에 죽어 재시도되면, 전이를 다시 실행하지 않고 journal의 결과를 그대로 돌려준다. 외부 HTTP와 달리 `WIRE.EFFECT_UNKNOWN`은 없다. 다만 COMMIT을 보낸 뒤 응답을 잃거나 해석하지 못하면 전이가 커밋됐는지 이 연결로는 알 수 없다. 이때 job은 확장 오류가 아니라 `WIRE.COMMIT_UNKNOWN`으로 끝나고 자동으로 다시 실행하지 않는다. 커밋됐다면 journal 행도 함께 남아 있으므로 데이터 상태를 먼저 확인한다. COMMIT을 보내기 전에 연결을 잃은 경우는 아무것도 커밋되지 않았고 `WIRE.DB_UNAVAILABLE`로 job이 다시 시도된다.
 - 전이가 `WIRE.MISSING_TARGET`, `WIRE.ACCESS_DENIED`, `WIRE.INVARIANT_VIOLATED`처럼 업무 규칙으로 거부되면 그 결과를 journal에 남겨 재시도에서도 같은 오류를 재생한다. 확장은 이 오류를 잡아 분기·보상할 수 있다. `WIRE.CONFLICT`(교착·직렬화)와 DB 장애는 아무것도 commit하지 않았으므로 기록하지 않고 다시 시도할 수 있다.
 - 각 `apply`는 자체 transaction이다. job 전체를 한 transaction으로 묶지 않으므로 여러 전이 사이의 원자성이 필요하면 하나의 전이 effects나 동기 쓰기 확장으로 표현한다. attempt당 managed 호출 64회 상한과 `expose apply`의 bulk 상한이 함께 적용된다.
-- `ctx.data.read`의 질의 키는 `/read`와 같다. `limit`은 budget의 `rows` 이하여야 하고(초과는 `WIRE.ROWS_EXCEEDED`), `offset`과 `after`는 `expose read` budget에 `offset N`, `cursor`를 선언한 resource에서만 열린다. 응답은 `rows`만 담고 다음 쪽 표지는 없다. 다음 쪽은 마지막 행의 정렬 필드와 `id`로 `after`를 직접 만들어 요청한다(정렬은 선언된 그대로 쓰고 `id`로 마무리한다). 노출되지 않은 필드는 `WIRE.FIELD_NOT_EXPOSED`로 거절되고 확장이 잡을 수 있다. `ctx.data.aggregate`는 같은 resource의 `read.<Resource>` 선언으로 열리며 `{ "value": 값 }` 하나를 돌려준다(빈 집합의 sum은 `null`). 같은 `rows read` 정책과 aggregate의 `sourceAccess`가 job 주체에 적용된다.
+- `ctx.data.read`의 질의 키는 `/read`와 같다. `limit`은 budget의 `rows` 이하여야 하고(초과는 `WIRE.ROWS_EXCEEDED`, 예: `limit 4 > budget rows 3`. `limit`을 생략하면 `rows`가 쓰인다), `offset`과 `after`는 `expose read` budget에 `offset N`, `cursor`를 선언한 resource에서만 열린다. 응답은 `rows`만 담고 다음 쪽 표지는 없다. 다음 쪽은 마지막 행의 정렬 필드와 `id`로 `after`를 직접 만들어 요청한다. `after`는 객체이고 키는 **요청의 `sort`에 쓴 필드 전부와 `id`**여야 한다(`sort: [{"field":"rank","dir":"ASC"}]`이면 `after: {"rank": 30, "id": "3"}`, `sort`를 생략하면 `after: {"id": "3"}`). 키가 모자라거나 남으면 `WIRE.BAD_CURSOR`다.
+- **`id`로 행 하나를 찾으려면 `id.eq`를 열어야 한다.** `ctx.data.read({ read: "Member", filter: [{ field: "id", op: "eq", value: id }] })`는 필터 규칙이 `/read`와 똑같아서, `expose read`에 `filter id.eq`가 없으면 `WIRE.FILTER_NOT_ALLOWED`(`cause`는 `ctx.read.filter_not_exposed`, 메시지는 "`id.eq` 필터는 계약에 없음(선택 가능 여부와 별개). 허용: ...")다. `select`에 `id`가 있다는 것은 필터가 열렸다는 뜻이 아니다. 필터 선언은 resource 단위라서 확장에서만 쓰려고 열어도 공개 `/read`에서 같은 필터가 열린다(행 정책은 그대로 적용된다). 노출되지 않은 필드는 `WIRE.FIELD_NOT_EXPOSED`로 거절되고 확장이 잡을 수 있다. `ctx.data.aggregate`는 같은 resource의 `read.<Resource>` 선언으로 열리며 `{ "value": 값 }` 하나를 돌려준다(빈 집합의 sum은 `null`). 같은 `rows read` 정책과 aggregate의 `sourceAccess`가 job 주체에 적용된다.
 - 호스트가 소유한 거절은 확장이 `catch`로 삼켜도 run 전체를 끝낸다. 선언하지 않은 resource·전이 호출은 `WIRE.ACCESS_NOT_DECLARED`, 읽기 grant 안에서 aggregate/report 진입점을 섞거나 안정 key 규칙(1~100자, 영숫자와 `_-.:`)을 어긴 호출은 `WIRE.BAD_VALUE`다. 이때 effect journal에는 아무것도 남지 않는다. 검증은 `spikes/spike-v6-transport/tests/job_ctx_capabilities.rs`(Node·Python, 실제 PostgreSQL)다.
 - 이 capability가 있는 job의 descriptor는 `dependencies.worker`에 `database`를 표시한다.
 
@@ -171,7 +172,19 @@ Job dispatcher와 유지보수는 분리되어 있다. PostgreSQL·MySQL 모두 
 }
 ```
 
-`developer_diagnostics`(기본 `false`)는 개발용이다. 켜면 실패한 쓰기 확장과 읽기 확장(`/extension`)의 응답에 원인 분류 `cause`와 `detail`이 붙는다. 운영 설정에는 켜지 않는다. 요청 로그 줄의 `cause`는 이 설정과 무관하게 항상 남는다("확장 실패의 원인" 절).
+`developer_diagnostics`(기본 `false`)는 개발용이다. **`service.json`의 최상위 키**이며 `workers` 안이 아니다(`workers` 안에 쓰면 알 수 없는 키로 거절된다).
+
+```json
+{
+  "schema": "aip_my_app",
+  "database_url_env": "AIP_DATABASE_URL",
+  "auth": { "issuer": "https://issuer.example.com", "audience": "aip-api", "jwks": { "kind": "file", "path": "./jwks.json" } },
+  "developer_diagnostics": true,
+  "workers": { "directory": "./extensions", "language": "node", "enable_writes": true }
+}
+```
+
+켜면 실패한 쓰기 확장과 읽기 확장(`/extension`)의 응답에 원인 분류 `cause`와 `detail`이 붙고, 거절된 토큰(`WIRE.UNAUTHENTICATED`)의 응답에도 `auth.*` 분류가 붙는다([인증이 거절될 때](OPERATIONS.md)). 운영 설정에는 켜지 않는다. 요청 로그 줄의 `cause`는 이 설정과 무관하게 항상 남는다("확장 실패의 원인" 절).
 
 secret은 명시한 process environment variable에서만 읽고 `.env`는 불러오지 않는다. startup은 DNS를 최대 2초 동안 조회하고 결과 주소를 고정한다. 호스트 이름 endpoint는 `dns_refresh_seconds`(기본 300, 0은 끔, 최대 86400)마다 다시 조회하며, 새 답은 startup과 똑같이 검증한다(공개 주소 아니면 거부, `allow_private_networks`·`allow_loopback`은 endpoint 설정 그대로, 주소 1~32개, URL 포트 일치). 한 주소라도 규칙을 어기면 그 답 전체를 버리고 직전에 검증한 주소 집합을 유지하며, 조회 실패·2초 초과도 같다. 갱신은 이후 호출에만 적용되고 진행 중인 호출은 시작할 때의 주소 집합을 끝까지 쓴다. IP literal URL은 조회 대상이 아니다. OAuth token endpoint도 같은 주기와 규칙이다. HTTPS를 사용하며 기본적으로 private/special-use 주소와 redirect, proxy를 차단한다. 서버 endpoint별 `allow_private_networks:true`는 사설 unicast HTTPS 연동을 허용하지만 link-local 등 특수 주소는 계속 거부한다. 명시적으로 `allow_loopback:true`인 개발 설정만 loopback HTTP를 쓸 수 있다. endpoint URL(호스트 이름 포함), method, 제한값, secret의 digest가 implementation bundle fingerprint에 포함되고(2026-12-26부터 broker ABI `aip-http-broker-v2`, 해석된 주소는 제외: DNS 갱신이나 provider 이전이 진행 중인 job을 막지 않는다. 이 변경으로 업그레이드 시점에 이미 수락된 durable job은 EXEC-09 digest 변경과 함께 한 번 `WIRE.IMPLEMENTATION_CHANGED`가 된다) 값이 바뀐 worker 설정으로 기존 job을 이어 실행하지 않는다. 설정 오류 출력은 endpoint URL이나 secret 값을 노출하지 않는다.
 

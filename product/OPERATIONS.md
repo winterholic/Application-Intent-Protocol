@@ -147,6 +147,33 @@ SDK는 `npm install --offline <aip-sdk.tgz>`로 별도 소비자에 설치한다
 
 PostgreSQL 읽기의 선언 기한이 2초 이하이면 해당 읽기 트랜잭션에서만 `jit=off`를 설정한다. 복잡한 행 정책이 한 행 조회에도 LLVM 함수 수백 개를 만들 수 있어 짧은 응답 예산을 컴파일에 쓰지 않도록 한다. `SET LOCAL`이라 성공·오류 뒤 연결의 기존 설정으로 돌아가고, 더 긴 읽기는 운영자가 정한 JIT 설정을 따른다. 읽기 전용·행 정책·statement timeout은 유지한다. [PostgreSQL의 JIT 적용 기준](https://www.postgresql.org/docs/17/jit-decision.html)과 같은 짧은 질의의 컴파일 비용을 고려한 실행 설정이다.
 
+### 인증이 거절될 때: 같은 응답, 다른 원인 (FINAL-16)
+
+토큰이 있는데 검증되지 않으면 호출은 익명으로 낮아지지 않고 거절된다. 호출자가 받는 응답은 원인과 상관없이 같다: `WIRE.UNAUTHENTICATED`("토큰 검증 실패"), 만료만 `WIRE.TOKEN_EXPIRED`다. 서명·issuer·audience·모르는 키·바인딩 여부를 응답에서 가려야 위조 토큰을 만드는 쪽이 어느 검사에서 막혔는지 알 수 없다. 원인은 서버가 두 곳에 남긴다.
+
+- **서버 로그(항상).** 요청당 한 줄의 JSON 로그에 `cause`가 붙는다: `{"event":"request","requestId":"req_...","route":"read","status":200,"code":"WIRE.UNAUTHENTICATED","cause":"auth.principal_unbound","ms":3}`. 신고에 적힌 `x-request-id`로 줄을 찾는다. 토큰 값, issuer 문자열, subject는 로그에 없고 분류 코드만 있다.
+- **개발 모드 응답(선택).** `service.json` **최상위**의 `"developer_diagnostics": true`(`workers` 아래가 아니다)이면 `WIRE.UNAUTHENTICATED` 응답에 `cause`와 정해진 문장 `detail`이 붙는다. 확장 실패의 `cause`·`detail`과 같은 설정이다. 운영 설정에는 켜지 않는다.
+
+| `cause` | 뜻 | 고칠 곳 |
+|---|---|---|
+| `auth.principal_unbound` | 토큰은 올바르지만 그 issuer·subject에 연결된 principal이 없다 | `aip service principal bind --subject <sub> --actor <id>` |
+| `auth.principal_revoked` | 연결된 principal이 `revoke`로 비활성이다 | 운영자가 다시 `bind`한다 |
+| `auth.token_revoked` | 토큰이 principal의 `not-before`(폐기·`bind --not-before`) 이전에 발급됐다 | 새 토큰을 받는다 |
+| `auth.actor_missing` | principal이 가리키는 actor 행이 없다 | actor 행을 만들거나 다시 `bind`한다 |
+| `auth.bad_signature` | JWKS의 해당 `kid` 키로 서명이 맞지 않는다 | 토큰을 발급한 키와 `auth.jwks`가 같은 쌍인지 확인한다 |
+| `auth.unknown_kid` | 토큰의 `kid`가 JWKS에 없다(키 회전, 다른 발급자) | `auth.jwks`와 발급자를 확인한다 |
+| `auth.issuer_mismatch` | `iss`가 `auth.issuer`와 다르다 | 설정의 issuer를 토큰과 글자 단위로 맞춘다(끝 슬래시 포함) |
+| `auth.audience_mismatch` | `aud`에 `auth.audience`가 없다 | 발급 쪽 audience 설정 |
+| `auth.algorithm`, `auth.token_type`, `auth.kid_missing`, `auth.header_rejected` | 헤더가 프로필(RS256, `typ=at+jwt`, `kid` 있음, `jku`·`jwk`·`x5u`·`x5c`·`crit`·`zip`·`cty` 없음)과 다르다 | 발급 쪽 토큰 형식 |
+| `auth.claims_invalid`, `auth.claim_missing`, `auth.not_yet_valid` | `sub`·`iat`·`exp`가 프로필 밖이거나(수명 1~900초, `iat`가 미래) 필수 claim이 없거나 `nbf`가 미래다 | 발급 쪽 claim과 시계 |
+| `auth.malformed` | JWT 모양이 아니다(빈 값, 크기 초과, 헤더 해독 불가) | 호출하는 쪽이 `Bearer` 뒤에 토큰만 보내는지 |
+| `auth.expired` | 토큰이 만료됐다(응답은 `WIRE.TOKEN_EXPIRED`) | 새 토큰 |
+| `auth.email_unverified`, `auth.provision_claims` | 자동 provisioning을 켠 서비스에서 `email_verified`가 true가 아니거나 username·email claim이 없거나 모양이 틀리다 | IdP claim 설정 |
+
+**바인딩되지 않은 subject는 `/capabilities`도 거절한다.** 의도된 동작이다. AIP는 서명이 맞는 토큰만으로 호출자를 정하지 않고 서버 DB의 `bind`가 정한 actor로만 호출자를 정한다(토큰의 role이나 actor id는 권한이 아니다). 그래서 `bind`하기 전의 사용자는 `/read`·`/apply`·`/capabilities` 어디서든 `WIRE.UNAUTHENTICATED`이고, 서명이 맞다고 익명으로 낮춰 주지도 않는다. 토큰이 없는 `/capabilities`는 별개의 거절이다("capability 탐색은 검증된 세션이 필요함"): 이 경로는 익명을 받지 않는다. 가입 직후 사용자의 첫 호출이 실패한다면 먼저 `bind`했는지, 앱이 가입 시 `bind`를 부르는지(또는 `auth.provisioning`을 쓰는지)를 확인한다.
+
+재현·회귀: `product/tests/final16-set2-gaps.test.mjs`(실제 서비스, 토큰 9종 × `/capabilities`·`/read` × 운영·개발 모드).
+
 ### 상태 확인 probe
 
 `GET /health`와 `GET /ready`는 인증 없이 응답한다(HEAD도 허용). load balancer·Kubernetes probe에 쓴다.
@@ -682,6 +709,32 @@ aip service jobs --config service.json retry --id 7f3c...
 
 **MySQL 8.4 배포.** `jobs effects list|history|settle`과 `jobs retry`를 같은 명령으로 쓴다(`jobs list`는 아직 PostgreSQL만). 다른 점은 하나다. MySQL journal은 effect path의 SHA-256만 저장하므로 journal만으로는 그 effect가 어느 endpoint의 HTTP 호출인지, HTTP 호출이 맞는지(Mongo·Redis 쓰기도 같은 방식으로 기록된다) 알 수 없다. 그래서 `settle`에 `--endpoint <integration 이름> --effect-name <extension이 ctx.http.call에 준 key>`(중첩 job이면 `--prefix`)를 함께 주면 서버가 해시를 다시 계산하고 `--key`(목록에 나온 해시)와 같을 때만 진행한다. 다르면 `EFFECT_NOT_SETTLEABLE`이라 데이터·Mongo·Redis effect에 HTTP 영수증을 붙일 수 없다. 정산 기록 `aip_effect_settlements`는 meta schema에 있고 UPDATE·DELETE를 거부하는 trigger를 가진다. 명령이 migration 역할로 처음 실행될 때 만들며, 만들 수 없는 역할이면 `EFFECTS_UNAVAILABLE`로 거부한다. `status_lookup`은 같은 설정을 쓴다. `jobs retry`는 PostgreSQL과 같이 미확정 effect가 있으면 `WIRE.EFFECT_UNKNOWN`으로 거부하고, 정산이 끝난 뒤 같은 run을 `QUEUED`로 되돌린다. 증거: `plan-docs/backend-capability/job07-effect-settlement-impl-2026-12-26-claude.md`.
 - 재처리는 owner의 active job 상한(100)을 다시 검사하지 않는다. 대량 재처리는 운영자가 나눠서 실행한다.
+
+## AIP 앞에 게이트웨이를 두는 경우
+
+AIP의 HTTP 표면은 고정이다: `/read`, `/apply`, `/extension`, `/operation`, `/capabilities`와 `x-aip-contract`, 베어러 토큰. 기존 REST 경로(`GET /orders/{id}`)를 그대로 받아야 하거나, 서버가 인증 방식을 여러 개 받아야 하거나, 받은 요청에 업무가 정한 모양의 응답을 동기로 돌려줘야 하거나, 외부로 업무 규격에 맞는 요청을 보내야 한다면 AIP 앞에 얇은 게이트웨이(애플리케이션 서버, BFF)를 둔다. 1.0 기능 매트릭스는 외부 REST 경로, 응답 형태 변환, multipart, OpenAPI 생성(HTTP-01·02·03·07)을 "5 외부 앱 조합 필요"로 분류한다([기능 매트릭스](../plan-docs/final-1.0/matrix/feature-matrix.md)). 제품이 그 기능을 갖고 있지 않다는 뜻이지, 그 요구사항을 AIP로 만들 수 없다는 뜻이 아니다. 아래가 그 조합 방법이다.
+
+| 요구 | 게이트웨이가 맡는 것 | AIP가 맡는 것 |
+| --- | --- | --- |
+| 기존 REST 경로·메서드·오류 모양 | 경로·쿼리·헤더를 `/read` 질의나 `/apply` 요청으로 바꾸고, `WIRE.*` 오류와 `retry` 값을 앱의 상태 코드·오류 본문으로 옮긴다. 오류 코드 표는 [`spec/wire-errors.md`](../spec/wire-errors.md) | 읽기 계약, 행·필드 정책, 입력 검증, 예산. 게이트웨이가 질의를 잘못 만들어도 정책은 AIP가 적용한다 |
+| 인증 방식이 여럿(세션 쿠키, API key, 파트너 서명) | 각 방식을 검증하고 **사용자마다 AIP가 받는 베어러 토큰**(RS256 `at+jwt`, 최대 900초)으로 바꿔 부른다. 서명 키와 JWKS는 게이트웨이(또는 앞단 IdP)가 소유한다 | 토큰 검증과 `principal bind`로 정한 actor. 토큰의 role·actor id는 권한이 아니다. 게이트웨이가 모든 사용자에게 하나의 공용 토큰을 쓰면 AIP의 사용자별 정책이 의미를 잃으므로 그렇게 하지 않는다 |
+| 받은 webhook에 업무 규격의 응답을 동기로 | 서명을 검증하고 응답 본문·상태를 만든 뒤, 처리는 `/apply`(멱등 `key` = 전달 ID)나 AIP의 `webhooks` 수신으로 넘긴다 | AIP의 `webhooks` 수신은 응답이 고정 `202`다([웹훅 수신](MANAGED-EXECUTION.md#스케줄과-웹훅-수신)). 응답 본문을 업무가 정해야 하면 게이트웨이가 받는다 |
+| 외부 시스템으로 업무 규격의 요청 전송, 재시도·멱등 규칙이 업무마다 다름 | 규격 변환, 업무별 재시도·보상·수신 확인 | `notify` 효과와 `outbox_handlers`, job의 `ctx.http.call`(서버 설정 endpoint, HTTPS, 멱등 key, 재시도 정책의 범위 안). 전이와 같은 transaction에 남는 outbox가 필요하면 AIP, 규격이 이 범위를 벗어나면 게이트웨이가 outbox 행을 읽어 보낸다 |
+
+**권장 구조.**
+
+```text
+클라이언트 → 게이트웨이(경로·인증·응답 변환) → AIP(고정 wire, 사용자별 베어러 토큰, x-aip-contract)
+                                                  → DB / worker / job
+```
+
+- 업무 규칙(재고 부족, 상태 전이 순서, 한도, 중복)은 **AIP의 정의에** 둔다. 게이트웨이에는 규칙을 복제하지 않는다. 게이트웨이의 `if`가 늘어나면 그 규칙은 `invariant`, `unique`, 전이의 `from`·`expect version`, `limit`으로 옮길 후보다. 정의 하나가 같은 규칙을 모든 클라이언트와 job에 적용한다.
+- 게이트웨이는 `x-aip-contract`를 생성 binding에서 고정해 보낸다([SDK](SDK.md)). 계약이 바뀌면 `WIRE.CONTRACT_MISMATCH`로 드러난다. TypeScript·Python SDK를 게이트웨이 안에서 쓰면 미확정 쓰기 복구(`/status`)와 캐시를 그대로 쓴다.
+- 쓰기에는 클라이언트 요청마다 안정적인 멱등 `key`를 만든다(재시도가 같은 key로 가야 한다). 게이트웨이가 요청 하나에 대해 `/apply`를 두 번 보내면 두 번 실행될 수 있으므로, 응답을 잃은 쓰기는 `/status`로 확인한 뒤 재시도한다.
+- 응답을 변환할 때 `WIRE.*` 코드의 `retry` 값(`never`, `later`, `check-first`, `reauthenticate`)을 앱의 재시도 의미로 옮긴다. 거절 원인(`cause`)은 운영 로그에만 두고 외부 응답에 그대로 싣지 않는다.
+- 게이트웨이와 AIP 사이는 같은 사설 네트워크의 TLS 또는 loopback으로 둔다. 서비스는 loopback HTTP만 열고 TLS는 앞단 프록시가 종단한다(아래 "TLS reverse proxy 검증").
+
+**하지 않는 것.** 이 구조는 AIP에 새 라우트나 DSL을 더하지 않는다. 게이트웨이를 제품이 생성하거나 OpenAPI를 만들어 주지 않으며, 게이트웨이의 정확성은 AIP 시험이 보증하지 않는다. 응답 모양이 AIP의 고정 wire로 충분하면 게이트웨이를 두지 않는 편이 단순하다(위 [요구사항에서 기능 찾기](GETTING-STARTED.md#요구사항에서-기능-찾기)).
 
 ## TLS reverse proxy 검증
 

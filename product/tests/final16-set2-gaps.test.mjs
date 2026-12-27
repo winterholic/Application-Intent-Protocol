@@ -2,6 +2,11 @@
 // 근거 문서: plan-docs/final-1.0/evidence/FINAL-16-set2-gap-fixes.md. 환경: AIP_BIN, AIP_TEST_DATABASE_URL(`product/test-support/postgres-guard.mjs`).
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { cleanupTemp, startFixture } from "../test-support/service-fixture.mjs";
 
 after(() => cleanupTemp());
@@ -161,3 +166,167 @@ for (const developer of [false, true]) {
     }
   });
 }
+
+// 항목 2: window의 참조 partition. `refIds`로 원시 id를 이미 공개한 참조만 묶음 키가 된다.
+const WINDOW_DEFINITION = (refIds) => `
+resource Member { fields { id: Id } rows read when true }
+actor Member
+resource Project {
+  fields { id: Id; owner: Member; name: Text(1..20) }
+  rows read when owner = actor
+  expose read { select id, name; sort id; budget { rows 20; depth 1; deadline 1s; cost 100 } }
+}
+resource Sample {
+  fields { id: Id; owner: Member; project: Project; qty: Int(0..1000) }
+  rows read when owner = actor
+  expose read {
+    select id, project, qty
+    ${refIds ? "refIds project" : ""}
+    sort id
+    window seq = rowNumber partition project order qty
+    window running = sum qty partition project order qty rows unbounded preceding
+    budget { rows 20; depth 1; deadline 1s; cost 1000; windowRows 100 }
+  }
+}`;
+
+test("item 2: a window partitions by a reference only when refIds already publishes its raw id", { timeout: 180_000 }, async () => {
+  // refIds 없이 partition에 참조를 쓰면 정의 검사가 이유와 고치는 법을 말한다(원시 id를 가린 참조는 묶음으로 숨은 대상이 드러난다).
+  const refused = await startFixture({ definition: WINDOW_DEFINITION(false), serve: false, allowCheckFailure: true });
+  try {
+    assert.equal(refused.checked, false);
+    const report = JSON.parse(refused.check.stdout || refused.check.stderr);
+    const message = report.diagnostics.find((d) => d.code === "DEF.UNSUPPORTED")?.message ?? "";
+    assert.match(message, /refIds/u, message);
+  } finally {
+    await refused.stop();
+  }
+
+  const f = await startFixture({
+    definition: WINDOW_DEFINITION(true),
+    actors: { user: 1 },
+    seed: "INSERT INTO ${S}.member(id) VALUES (1),(2); INSERT INTO ${S}.project(id, owner_id, name) VALUES (1,1,'a'),(2,1,'b'),(3,2,'hidden'); " +
+      "INSERT INTO ${S}.sample(id, owner_id, project_id, qty) VALUES (1,1,1,10),(2,1,1,20),(3,1,2,5),(4,2,3,7)",
+  });
+  try {
+    const read = async (query) => (await f.post("/read", { query })).body;
+    const all = await read({ read: "Sample", window: ["seq", "running"], select: ["id", "project"] });
+    assert.equal(all.ok, true, JSON.stringify(all));
+    // 순번은 프로젝트마다 1부터, 다른 사용자의 행(4번)은 순번에도 합계에도 영향이 없다.
+    assert.deepEqual(all.rows.map((r) => [r.id, r.project, r.seq, r.running]), [["1", "1", 1, "10"], ["2", "1", 2, "30"], ["3", "2", 1, "5"]]);
+    const one = await read({ read: "Sample", window: ["seq"], select: ["id"], partition: { project: "1" } });
+    assert.deepEqual(one.rows, [{ id: "1", seq: 1 }, { id: "2", seq: 2 }]);
+    const bad = await read({ read: "Sample", window: ["seq"], partition: { project: "x1" } });
+    assert.equal(bad.code, "WIRE.BAD_VALUE");
+    assert.match(bad.msg, /`project`/u, bad.msg);
+    // 생성 binding의 partition 타입은 Id다. 값을 줄 수 없는 키는 타입이 없다.
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const ts = readFileSync(join(f.dir, "binding.ts"), "utf8");
+    assert.match(ts, /partition: \{\s*project: Id<"Project">;/u, "the TypeScript contract types the reference partition as an id");
+  } finally {
+    await f.stop();
+  }
+});
+
+// 항목 4: access guard가 막은 집계는 오류가 아니라 null(행별), 단독 집계는 WIRE.ACCESS_DENIED다. 의도된 동작이며 문서에 적었다.
+const GUARD_DEFINITION = `
+resource Member { fields { id: Id; suspended: Bool } rows read when true }
+actor Member
+access workingOnly(a: Member) = not a.suspended
+resource Project {
+  fields { id: Id; owner: Member }
+  rows read when owner = actor
+  expose read { select id, total; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+  aggregate total: Int { source Sample; sourceAccess workingOnly(actor); groupKey project; callerFilter none; rowOutput none; release count public }
+}
+resource Sample {
+  fields { id: Id; project: Project; owner: Member; volume: Int(0..1000) }
+  rows read when owner = actor
+  aggregate totalVolume: Int { source Sample; sourceAccess workingOnly(actor); where volume >= 0; callerFilter none; rowOutput none; release sum(volume) }
+  expose aggregate totalVolume
+  expose read { select id; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}`;
+
+test("item 4: a blocked access guard answers null per row and ACCESS_DENIED for a standalone aggregate", { timeout: 180_000 }, async () => {
+  const f = await startFixture({
+    definition: GUARD_DEFINITION,
+    actors: { bob: 2 },
+    seed: "INSERT INTO ${S}.member(id, suspended) VALUES (1,false),(2,true); INSERT INTO ${S}.project(id, owner_id) VALUES (1,2); " +
+      "INSERT INTO ${S}.sample(id, project_id, owner_id, volume) VALUES (1,1,2,30)",
+  });
+  try {
+    const perRow = (await f.post("/read", { query: { read: "Project", select: ["id", "total"] } }, { token: "bob" })).body;
+    assert.deepEqual(perRow.rows, [{ id: "1", total: null }], JSON.stringify(perRow));
+    const standalone = (await f.post("/read", { query: { aggregate: "Sample.totalVolume" } }, { token: "bob" })).body;
+    assert.equal(standalone.code, "WIRE.ACCESS_DENIED");
+    assert.match(standalone.msg, /집계 접근 권한 없음/u);
+    // guard가 열리면 같은 요청이 값을 준다. null은 0이 아니라 "알려 주지 않음"이다.
+    f.sql("UPDATE ${S}.member SET suspended = false WHERE id = 2");
+    const open = (await f.post("/read", { query: { read: "Project", select: ["id", "total"] } }, { token: "bob" })).body;
+    assert.deepEqual(open.rows, [{ id: "1", total: 1 }], JSON.stringify(open));
+    const value = (await f.post("/read", { query: { aggregate: "Sample.totalVolume" } }, { token: "bob" })).body;
+    assert.equal(value.ok, true, JSON.stringify(value));
+  } finally {
+    await f.stop();
+  }
+});
+
+// 항목 7: 문서가 말한 읽기 한도와 cursor 모양이 실제와 같다.
+test("item 7: limit above budget rows is ROWS_EXCEEDED and after needs every sort field plus id", { timeout: 180_000 }, async () => {
+  const f = await startFixture({
+    definition: `
+resource Member { fields { id: Id } rows read when true }
+actor Member
+resource Item {
+  fields { id: Id; owner: Member; rank: Int(0..1000) }
+  rows read when owner = actor
+  expose read { select id, rank; sort id, rank; budget { rows 3; depth 1; deadline 1s; cost 100; cursor } }
+}`,
+    actors: { user: 1 },
+    seed: "INSERT INTO ${S}.member(id) VALUES (1); INSERT INTO ${S}.item(id, owner_id, rank) VALUES (1,1,10),(2,1,20),(3,1,30),(4,1,40),(5,1,50)",
+  });
+  try {
+    const read = async (query) => (await f.post("/read", { query: { read: "Item", select: ["id", "rank"], ...query } })).body;
+    const tooMany = await read({ limit: 4 });
+    assert.equal(tooMany.code, "WIRE.ROWS_EXCEEDED");
+    assert.match(tooMany.msg, /limit 4 > budget rows 3/u, tooMany.msg);
+    assert.equal((await read({})).rows.length, 3, "no limit means budget rows");
+    const sort = [{ field: "rank", dir: "asc" }];
+    const next = await read({ sort, after: { rank: 30, id: "3" } });
+    assert.deepEqual(next.rows.map((r) => r.id), ["4", "5"], JSON.stringify(next));
+    assert.equal((await read({ sort, after: { id: "3" } })).code, "WIRE.BAD_CURSOR");
+    assert.equal((await read({ after: { rank: 30, id: "3" } })).code, "WIRE.BAD_CURSOR");
+    const plain = await read({ after: { id: "3" } });
+    assert.deepEqual(plain.rows.map((r) => r.id), ["4", "5"], JSON.stringify(plain));
+  } finally {
+    await f.stop();
+  }
+});
+
+// 항목 7: GETTING-STARTED의 "시험에서 사용자마다 토큰 만들기" 예제를 문서에서 그대로 꺼내 실행하고, 그 토큰이 실제 서비스에서 사용자별로 통하는지 본다.
+test("item 7: the documented per-user token snippet mints tokens a real service accepts", { timeout: 180_000 }, async () => {
+  const guide = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../GETTING-STARTED.md"), "utf8");
+  const block = guide.match(/```js\n(\/\/ make-test-tokens\.mjs\n[\s\S]*?)```/u)?.[1];
+  assert.ok(block, "GETTING-STARTED.md carries the make-test-tokens.mjs example");
+  const work = mkdtempSync(join(tmpdir(), "aip-doc-tokens-"));
+  const program = `${block.replace("https://issuer.example.com", "https://issuer.example")}\nconsole.log(JSON.stringify({ alice: tokenFor("alice"), bob: tokenFor("bob"), expired: tokenFor("alice", -1) }));\n`;
+  writeFileSync(join(work, "make-test-tokens.mjs"), program);
+  const ran = spawnSync(process.execPath, ["make-test-tokens.mjs"], { cwd: work, encoding: "utf8" });
+  assert.equal(ran.status, 0, ran.stderr);
+  const tokens = JSON.parse(ran.stdout);
+  const f = await startFixture({
+    definition: VALUE_DEFINITION,
+    actors: { alice: 1, bob: 2 },
+    // 문서 예제가 쓴 JWKS로 서비스의 JWKS를 바꿔 끼운다(서버는 시작할 때 읽는다).
+    beforeServe: ({ dir }) => copyFileSync(join(work, "jwks.json"), join(dir, "jwks.json")),
+    seed: "INSERT INTO ${S}.member(id) VALUES (1),(2); INSERT INTO ${S}.sample(id, owner_id, qty, label) VALUES (1,1,5,'a'),(2,2,6,'b'),(3,2,7,'c')",
+  });
+  try {
+    const rows = async (token) => (await f.post("/read", { query: { read: "Sample", select: ["id"] } }, { token })).body;
+    assert.deepEqual((await rows(tokens.alice)).rows, [{ id: "1" }]);
+    assert.deepEqual((await rows(tokens.bob)).rows, [{ id: "2" }, { id: "3" }]);
+    assert.equal((await rows(tokens.expired)).code, "WIRE.TOKEN_EXPIRED");
+  } finally {
+    await f.stop();
+  }
+});

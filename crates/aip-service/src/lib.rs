@@ -876,9 +876,10 @@ pub struct Config {
     pub auth: aip_auth::Config,
     #[serde(default)]
     pub allowed_origins: Vec<String>,
-    /// Development only. A failed write extension then also answers with `cause` (the class of its first failure) and `detail`;
-    /// the request log line names the `cause` in every mode. Leave it off in production: the response then says no more than
-    /// `WIRE.EXTENSION_ERROR`.
+    /// Development only. A failed write or read extension then also answers with `cause` (the class of its first failure) and `detail`,
+    /// and a refused token answers `WIRE.UNAUTHENTICATED` with the `cause` (`auth.*`) and a static `detail`. The request log line names
+    /// the `cause` in every mode. Leave it off in production: the responses then say no more than `WIRE.EXTENSION_ERROR` or
+    /// `WIRE.UNAUTHENTICATED`. A top-level key of the service config (not under `workers`).
     #[serde(default)]
     pub developer_diagnostics: bool,
     pub workers: Option<Workers>,

@@ -23,6 +23,7 @@ AIP는 백엔드를 없애지 않는다. 컨트롤러·DTO·검증·권한·트�
 | 동시에 고치는 충돌 막기, 중복·범위 위반 막기 | 전이의 `expect version`(낙관적 잠금, 어긋나면 `WIRE.CONFLICT`), `unique`, `Int(0..N)` 범위, `check` | [일반 update](GENERAL-UPDATE.md)와 [표현력 한계](LIMITS.md). 재고 증감은 입력량 전이(`input`)로 한 문장에 처리한다 |
 | 파일 올리기와 내려받기 | `objects` 저장소와 `files` capability, 관리 파일 내용 정책 | [파일과 대용량 객체](INFRASTRUCTURE.md#파일과-대용량-객체) |
 | 화면을 실시간으로 갱신 | SSE와 WebSocket 연결, 읽기 결과 구독 | [SSE와 WebSocket](INFRASTRUCTURE.md#sse와-websocket) |
+| 기존 REST 경로, 여러 인증 방식, webhook에 업무 규격의 동기 응답 | AIP 앞의 게이트웨이(제품 기능이 아님) | 무엇을 게이트웨이에, 무엇을 AIP에 두는지는 [AIP 앞에 게이트웨이를 두는 경우](OPERATIONS.md#aip-앞에-게이트웨이를-두는-경우) |
 | 선언만으로 안 되는 계산·외부 호출 | worker 확장(Node, Python) | [관리형 실행](MANAGED-EXECUTION.md), 막혔을 때 우회는 [표현력 한계](LIMITS.md) |
 | 기본 한도, 실패 원인, 자주 틀리는 점 | 한 곳에 모은 절 | [기본 한도와 자주 만나는 함정](OPERATIONS.md#기본-한도와-자주-만나는-함정) |
 
@@ -156,6 +157,43 @@ aip service principal --config service.json bind --subject user-42 --actor 42
 ```
 
 토큰의 role이나 actor id는 권한으로 쓰이지 않는다. 연결은 서버 DB의 `bind`가 정한다.
+
+**`bind`하지 않은 사용자의 호출은 모두 거절된다.** 서명이 맞는 토큰이어도 연결된 actor가 없으면 `/read`, `/apply`, `/capabilities` 어디서든 `WIRE.UNAUTHENTICATED`("토큰 검증 실패")이고 익명으로 낮춰 주지 않는다. 의도된 동작이다(토큰만으로 호출자를 정하지 않는다). 원인이 `bind` 누락인지 서명·issuer 불일치인지는 응답만으로 구별되지 않으며, 서버 로그의 `cause`(`auth.principal_unbound` 등)나 개발 모드의 `developer_diagnostics`가 알려 준다([인증이 거절될 때](OPERATIONS.md)).
+
+### 시험에서 사용자마다 토큰 만들기
+
+사용자별 권한(행 정책)을 시험하려면 사용자마다 다른 `sub`의 토큰이 필요하고, 각 `sub`를 서로 다른 actor에 `bind`해야 한다. 방법은 둘이다.
+
+**개발 도구로.** 같은 `--dir`에 `--subject`만 바꿔 여러 번 부른다. 키는 한 번만 만들어 재사용하므로 JWKS가 그대로이고 서비스를 다시 띄울 필요가 없다.
+
+```sh
+ALICE=$(node "$AIP_HOME/tools/dev-jwt.mjs" --dir ./dev-idp --subject alice)
+BOB=$(node "$AIP_HOME/tools/dev-jwt.mjs" --dir ./dev-idp --subject bob)
+aip service principal --config service.json bind --subject alice --actor 1
+aip service principal --config service.json bind --subject bob --actor 2
+```
+
+**시험 코드 안에서.** 프로세스 안에서 키를 만들고 JWKS 파일을 써서 `service.json`의 `auth.jwks.path`로 가리킨다. Node 내장 모듈만 쓰는 예다. issuer·audience는 `service.json`의 `auth`와 글자 그대로 같아야 하고, 수명은 900초 이하다. 운영 토큰은 인증 제공자가 발급하므로 이 코드는 시험 환경 전용이다.
+
+```js
+// make-test-tokens.mjs
+import { generateKeyPairSync, sign } from "node:crypto";
+import { writeFileSync } from "node:fs";
+
+const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const jwk = { ...publicKey.export({ format: "jwk" }), kid: "test-idp", use: "sig", alg: "RS256" };
+writeFileSync("jwks.json", JSON.stringify({ keys: [jwk] })); // service.json: "jwks": {"kind": "file", "path": "jwks.json"}
+
+const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+export function tokenFor(subject, seconds = 600) {
+  const now = Math.floor(Date.now() / 1000);
+  const head = encode({ alg: "RS256", typ: "at+jwt", kid: jwk.kid });
+  const body = encode({ iss: "https://issuer.example.com", aud: "aip-api", sub: subject, iat: now, nbf: now, exp: now + seconds });
+  return `${head}.${body}.${sign("RSA-SHA256", Buffer.from(`${head}.${body}`), privateKey).toString("base64url")}`;
+}
+```
+
+`tokenFor("alice")`의 결과를 `Authorization: Bearer ...`로 보낸다. 만료·다른 issuer 같은 거절 경로를 시험하려면 `seconds`나 `iss`를 바꿔 만든다. 이 예는 `product/tests/final16-set2-gaps.test.mjs`가 실제 서비스에 대해 실행한다.
 
 **열 이름 규칙.** 테이블과 열 이름은 정의의 이름에서 정해진다. resource와 필드 이름은 camelCase 대문자 앞에 `_`를 붙여 소문자로 바꾼다(`OrderLine`은 `order_line`, `dueAt`은 `due_at`). **다른 resource를 가리키는 참조 필드(`member: Member`)의 열 이름은 `<필드 이름>_id`다.** 그래서 위 INSERT는 `member`가 아니라 `member_id`다. `member`로 쓰면 다음 오류가 난다.
 

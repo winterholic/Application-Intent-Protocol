@@ -2828,9 +2828,22 @@ impl<'a> Ctx<'a> {
                 if !keys.insert(("p", field.clone())) {
                     self.d("DEF.DUPLICATE", format!("window partition `{field}` 중복"), *sp);
                 }
-                let ok = matches!(self.field_tt(&r.name, field).map(|t| t.ty), Some(Ty::Int | Ty::Bool | Ty::Text | Ty::Date | Ty::Enum(_)));
+                // A reference partitions by its raw foreign-key id, so it is allowed only where the read already publishes that id
+                // (`refIds`; `exposed_plain` requires the unguarded kind). A guarded reference shows null when its target is hidden, and a
+                // partition by the raw id would let the caller see which rows share a hidden target.
+                let ty = self.field_tt(&r.name, field).map(|t| t.ty);
+                let ok = matches!(ty, Some(Ty::Int | Ty::Bool | Ty::Text | Ty::Date | Ty::Enum(_) | Ty::Ref(_)));
                 if !ok || !exposed_plain(self, field) {
-                    self.d("DEF.UNSUPPORTED", format!("window partition `{field}`는 노출된 비보호 Int·Bool·Text·Date·enum 필드여야 함"), *sp);
+                    let hint = if matches!(ty, Some(Ty::Ref(_))) {
+                        ". 참조 필드는 `expose read`의 `refIds`로 원시 id를 공개한 경우에만 partition에 쓸 수 있음(공개하지 않은 참조는 대상 행이 안 보이면 null이라 묶음으로 숨은 대상이 드러남)"
+                    } else {
+                        ""
+                    };
+                    self.d(
+                        "DEF.UNSUPPORTED",
+                        format!("window partition `{field}`는 노출된 비보호 Int·Bool·Text·Date·enum 필드이거나 `refIds`로 공개한 참조여야 함{hint}"),
+                        *sp,
+                    );
                 }
                 partition.push(json!(field));
             }
