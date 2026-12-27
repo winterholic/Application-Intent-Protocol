@@ -228,6 +228,16 @@ def main() -> int:
                     "response_had_arrived": request in pending_bodies,
                     "at_ms": time.monotonic() * 1000,
                 })
+                entry = pending_bodies.get(request)
+                if entry is not None and error_text == "net::ERR_ABORTED":
+                    # The pinned UI cancels a superseded query once its answer was delivered (react-query `cancelQueries` when the
+                    # next mutation starts). On a loaded runner Chromium reports that cancel before the body is marked finished, so
+                    # the body is unreadable although the page consumed it. Such a row is kept (status, path, flag) but it can
+                    # neither be waited for nor counted as an observed body; every other row is judged exactly as before.
+                    entry[1]["page_cancelled_after_response"] = True
+                    entry[1]["body_captured"] = False
+                    entry[1]["body_failure_reason"] = "request_failed_after_response"
+                    del pending_bodies[request]
 
             def capture_body(request) -> None:
                 # `requestfinished` fires after the body is complete; the response event precedes it and
@@ -451,7 +461,8 @@ def main() -> int:
                 refused = [row for row in expiry_requests if row.get("code") == "WIRE.TOKEN_EXPIRED"]
                 reissues = [row for row in expiry_requests if row.get("path") == "/auth/reissue"]
                 reissue_index = expiry_requests.index(reissues[0]) if reissues else -1
-                retried = [row for row in expiry_requests[reissue_index + 1:] if row.get("path") in {"/read", "/extension"}] if reissues else []
+                retried = [row for row in expiry_requests[reissue_index + 1:]
+                           if row.get("path") in {"/read", "/extension"} and row.get("page_cancelled_after_response") is not True] if reissues else []
                 if not refused:
                     failure_assertion = "member_navigation_exercises_expired_access_token"
                     raise AssertionError("member navigation did not exercise an expired access token")

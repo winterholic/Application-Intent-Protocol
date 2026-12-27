@@ -244,6 +244,23 @@ class BrowserEvidenceTests(unittest.TestCase):
             self.assertFalse(gate(rows, expected, True)['verified'])
         self.assertFalse(gate([row], expected, False)['verified'])
         self.assertFalse(gate([row], [], True)['verified'])
+        # A delivered query the page cancelled before Chromium marked its body finished has no readable body: it is judged by the
+        # rendered fixture, and only for that exact terminal failure on an otherwise accepted 200 answer.
+        cancelled = {**row, 'body_captured': False, 'ok': None, 'recent_video_ids': None, 'recent_emotions': None,
+                     'recent_percentages': None, 'recent_timelines_complete': False, 'recent_total': None,
+                     'recent_has_next': None, 'body_failure_reason': 'request_failed_after_response',
+                     'terminal_failure': {'reason': 'net::ERR_ABORTED'}}
+        got = gate([cancelled], expected, True)
+        self.assertTrue(got['verified'])
+        self.assertTrue(got['page_cancelled_after_response'])
+        self.assertFalse(gate([row], expected, True)['page_cancelled_after_response'])
+        self.assertFalse(gate([cancelled], expected, False)['verified'])
+        self.assertFalse(gate([cancelled], [], True)['verified'])
+        for changed in [{'status': 500}, {'recent_input_matches': False}, {'contract_matches_runtime': False},
+                        {'terminal_failure': {'reason': 'net::ERR_CONNECTION_RESET'}}, {'terminal_failure': None},
+                        {'body_failure_reason': 'json_decode_error'}]:
+            self.assertFalse(gate([{**cancelled, **changed}], expected, True)['verified'], changed)
+        self.assertFalse(gate([cancelled, cancelled], expected, True)['verified'])
 
     def test_member_read_names_cover_detail_recent_related_and_bookmark_without_values(self):
         for name in ('Video.watchDetail', 'User.myRecentVideos',
