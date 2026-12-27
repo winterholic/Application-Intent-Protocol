@@ -33,7 +33,7 @@
 }
 ```
 
-알 수 없는 설정 필드는 거부하며, `limits`는 프로세스별 제한이다. 여러 인스턴스의 합계 제한은 배포 환경에서 별도로 관리한다. `connections` 기본 64, 동기 worker 4, durable job 2, object transfer/control 4다. 실시간 연결도 전체 HTTP 연결 수에 포함된다. 실시간 연결 상한은 일반 요청을 위한 연결 한 개를 남기도록 전체 연결 수보다 작게 제한한다. 설정값 0이나 허용 상한을 넘긴 값은 시작 시 거부한다.
+알 수 없는 설정 필드는 거부하며, `limits`는 프로세스별 제한이다. 여러 인스턴스의 합계 제한은 배포 환경에서 별도로 관리한다. `connections` 기본 64, 동기 worker 4, durable job 2, object transfer/control 4다. 실시간 연결도 전체 HTTP 연결 수에 포함된다. 실시간 연결 상한은 일반 요청을 위한 연결 한 개를 남기도록 전체 연결 수보다 작게 제한한다. 설정값 0이나 허용 상한을 넘긴 값은 시작 시 거부한다. `jobs_retained`(기본 10,000, 1~10,000,000)는 한 principal이 결과를 아직 가진 job(실행 중이거나 24시간 결과 보존 안에 끝난 job)을 동시에 몇 개까지 둘 수 있는지를 정한다. 결과가 만료된 job의 30일 멱등 기록은 세지 않는다. 설정된 service 주체(trigger)는 이 상한이 없다. 하루 N개를 지속하는 principal은 N 이상으로 올린다([작업 보존과 처리량](MANAGED-EXECUTION.md#작업-보존과-처리량)).
 
 `per_principal_realtime`(기본 4)·`per_principal_workers`(기본 2)·`per_principal_uploads`(기본 2)는 한 principal이 동시에 쥘 수 있는 실시간 연결·동기 worker(RAG 포함)·object 전송 수다. 전역 상한과 함께 적용되므로 인증된 한 사용자가 전역 슬롯을 모두 차지해 다른 사용자를 막을 수 없다. 0은 시작 시 거부한다. 초과하면 `WIRE.SERVER_BUSY`/`WIRE.WORKER_BUSY`/`WIRE.OBJECT_CAPACITY`다. durable job 실행 슬롯(`jobs`)은 principal별로 나누지 않으며 principal당 활성 job 100개 상한만 있다.
 

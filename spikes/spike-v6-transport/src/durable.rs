@@ -503,49 +503,47 @@ async fn submit(
     // Admission is bounded per principal, independently of HTTP and worker slots.
     let owner = owner(grant);
     db.query_one("SELECT pg_advisory_xact_lock(hashtext($1))", &[&format!("aip-jobs:{s}:{owner}")]).await.map_err(db_error)?;
-    let active: i64 = db
-        .query_one(&format!("SELECT count(*) FROM {s}.aip_jobs WHERE owner=$1 AND state IN ('QUEUED','RUNNING','CANCEL_REQUESTED')"), &[&owner])
+    // One pass over the principal's rows (the statements run under the per-principal lock, so their cost bounds enqueue throughput):
+    // active jobs, jobs that still hold a result, retained payload bytes and every row including the idempotency tombstones.
+    let counts = db
+        .query_one(
+            &format!(
+                "SELECT count(*) FILTER (WHERE state IN ('QUEUED','RUNNING','CANCEL_REQUESTED')), \
+                        count(*) FILTER (WHERE state IN ('QUEUED','RUNNING','CANCEL_REQUESTED') OR result_expires_at>clock_timestamp()), \
+                        coalesce(sum(octet_length(input::text)+coalesce(octet_length(output::text),0)) \
+                                 FILTER (WHERE state IN ('QUEUED','RUNNING','CANCEL_REQUESTED') OR result_expires_at>clock_timestamp()),0)::bigint, \
+                        count(*) \
+                 FROM {s}.aip_jobs WHERE owner=$1"
+            ),
+            &[&owner],
+        )
         .await
-        .map_err(db_error)?
-        .try_get(0)
         .map_err(db_error)?;
+    let (active, held, retained, total): (i64, i64, i64, i64) = (
+        counts.try_get(0).map_err(db_error)?,
+        counts.try_get(1).map_err(db_error)?,
+        counts.try_get(2).map_err(db_error)?,
+        counts.try_get(3).map_err(db_error)?,
+    );
     let contract = spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire);
     let deployment = &rt.deployment.as_ref().unwrap().expected_digest;
     let replay:bool=db.query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_jobs WHERE owner=$1 AND operation=$2 AND idempotency_key=$3 AND contract_digest=$4 AND deployment_digest=$5)"),&[&owner,&name,&key,&contract,&deployment]).await.map_err(db_error)?.try_get(0).map_err(db_error)?;
-    let total: i64 = db
-        .query_one(&format!("SELECT count(*) FROM {s}.aip_jobs WHERE owner=$1"), &[&owner])
-        .await
-        .map_err(db_error)?
-        .try_get(0)
-        .map_err(db_error)?;
-    if active < 0 || total < active || (replay && total == 0) {
+    if active < 0 || held < active || total < held || retained < 0 || (replay && total == 0) {
         return Err("WIRE.DB_UNAVAILABLE");
     }
     // Trigger traffic is unbounded over time; a retained-history cap would silently stop every trigger
     // sharing the service principal. The active bound still limits concurrent load.
-    if (active >= 100 || (!service && total >= 10_000)) && !replay {
+    // The row cap counts the jobs that still hold a result. Finished jobs whose result expired stay for 30 days as tombstones that
+    // only remember idempotency keys; counting them would cap a principal at cap/31 jobs a day in steady state.
+    let jobs_retained = i64::try_from(rt.infrastructure.resource_limits.jobs_retained).unwrap_or(i64::MAX);
+    if (active >= 100 || (!service && held >= jobs_retained)) && !replay {
         return Err("WIRE.QUOTA_EXCEEDED");
     }
     // Retained payload bytes (queued and unexpired inputs and outputs) are bounded like managed files and messages. Unlike the
     // row cap this applies to trigger principals too: payloads are cleared when a result expires, so the bound does not stall
     // triggers for long, and it stops one principal from filling the database with 1 MiB inputs.
     if !replay {
-        let retained: i64 = db
-            .query_one(
-                &format!(
-                    "SELECT coalesce(sum(octet_length(input::text)+coalesce(octet_length(output::text),0)),0)::bigint FROM {s}.aip_jobs \
-                     WHERE owner=$1 AND (state IN ('QUEUED','RUNNING','CANCEL_REQUESTED') OR result_expires_at>clock_timestamp())"
-                ),
-                &[&owner],
-            )
-            .await
-            .map_err(db_error)?
-            .try_get(0)
-            .map_err(db_error)?;
         let incoming = serde_json::to_vec(input).map_or(i64::MAX, |bytes| bytes.len() as i64);
-        if retained < 0 {
-            return Err("WIRE.DB_UNAVAILABLE");
-        }
         if retained.saturating_add(incoming) > MAX_RETAINED_JOB_BYTES {
             return Err("WIRE.QUOTA_EXCEEDED");
         }

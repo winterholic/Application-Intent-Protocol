@@ -297,9 +297,11 @@ const bundles = new Map();
 let running = true;
 const rng = (seed) => () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const aliceIds = [1, 2, 3, 4, 5, 6, 7, 8];
-// The service keeps at most 10,000 retained job rows per principal (`WIRE.QUOTA_EXCEEDED`, by design), and the first full run met that cap
-// after about 80 minutes with one job principal. Jobs are therefore spread over several principals, each far below the cap for the run.
-const JOB_PRINCIPALS = [["alice", 1], ["carol", 3], ["dave", 4], ["erin", 5], ["frank", 6]];
+// One job principal, like a service account that enqueues everything. A principal may hold `limits.jobs_retained` jobs that still have a
+// result (a finished job's result stays 24 hours); the default 10,000 is reached after 10,000 / 2 per second = 83 minutes at this rate, which
+// is what the first full run met. The deployments below raise the cap to JOBS_RETAINED, sized from the rate: 2 jobs/s for the whole run
+// (at most 270 minutes) is 32,400 jobs, plus margin. Spreading the load over five principals to stay under the default hid this.
+const JOB_PRINCIPALS = [["alice", 1]];
 const readAlice = (body) => (Array.isArray(body.rows) && body.rows.length === 8 && body.rows.every((r) => aliceIds.includes(Number(r.id))) ? true : `alice rows ${JSON.stringify(body.rows ?? body).slice(0, 120)}`);
 const readBob = (body) => (Array.isArray(body.rows) && body.rows.length === 1 && Number(body.rows[0].id) === 9 ? true : `bob rows ${JSON.stringify(body.rows ?? body).slice(0, 120)}`);
 const pickDep = (random) => (random() < 0.75 ? deployments[0] : deployments[1]);

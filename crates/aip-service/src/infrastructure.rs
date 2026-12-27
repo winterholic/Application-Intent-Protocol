@@ -248,6 +248,10 @@ pub struct ResourceLimitsConfig {
     /// How many ctx calls one transactional write extension call may make (default 20, at most 200). One call is one statement
     /// inside the single open transaction of the extension call; the extension's `deadline` bounds the total either way.
     pub write_calls: usize,
+    /// How many jobs of one principal may hold a result at once (queued or running, or finished less than a day ago), 1 to 10,000,000.
+    /// A finished job whose result expired is only an idempotency tombstone for 30 days and does not count. A configured service
+    /// (trigger) principal is exempt. Default 10,000.
+    pub jobs_retained: usize,
     pub uploads: usize,
     pub per_principal_realtime: usize,
     pub per_principal_workers: usize,
@@ -286,6 +290,7 @@ impl Default for ResourceLimitsConfig {
             jobs: limits.jobs,
             job_calls: limits.job_calls,
             write_calls: limits.write_calls,
+            jobs_retained: limits.jobs_retained,
             uploads: limits.uploads,
             per_principal_realtime: limits.per_principal_realtime,
             per_principal_workers: limits.per_principal_workers,
@@ -544,6 +549,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
             jobs: limits.jobs,
             job_calls: limits.job_calls,
             write_calls: limits.write_calls,
+            jobs_retained: limits.jobs_retained,
             uploads: limits.uploads,
             per_principal_realtime: limits.per_principal_realtime,
             per_principal_workers: limits.per_principal_workers,

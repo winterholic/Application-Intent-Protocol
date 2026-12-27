@@ -272,6 +272,15 @@ impl Harness {
     }
 
     /// Environment variables the next `start` passes to the service (replaces the previous set).
+    /// Runs the adoption again (`adopt-external` plan, then `--apply`), as an operator does to pick up additive meta-schema upgrades.
+    pub async fn readopt(&self) -> Result<Value, Value> {
+        let config = self.config("node", json!({}));
+        let file = self.app_file.to_str().unwrap().to_string();
+        let plan = self.cli(&["adopt-external", &file], &config, None).output_json().await?;
+        let digest = plan["digest"].as_str().unwrap().to_string();
+        self.cli(&["adopt-external", &file, "--apply", &digest], &config, None).output_json().await
+    }
+
     pub fn set_env(&self, vars: &[(&str, &str)]) {
         *self.extra_env.lock().unwrap() = vars.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect();
     }
@@ -459,6 +468,10 @@ impl Harness {
 
     pub async fn strings(&self, sql: &str) -> Vec<String> {
         self.conn().await.query::<String, _>(sql).await.unwrap_or_else(|e| panic!("{sql}: {e}"))
+    }
+
+    pub fn meta_name(&self) -> &str {
+        &self.meta
     }
 
     pub fn meta_table(&self, name: &str) -> String {

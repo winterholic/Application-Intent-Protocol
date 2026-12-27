@@ -744,6 +744,34 @@ metrics(`/metrics`, 이름과 의미는 [OPERATIONS.md](OPERATIONS.md#job-queue-
 - MySQL 8.4(조건부 지원 범위)도 같은 계약이다. 신호 요청은 서명자의 fenced transaction, orchestrator는 인스턴스당 read-committed fenced transaction으로 돈다. 저장소 계약은 MySQL 8.4와 MariaDB 11.4에서, 서비스 종단은 MySQL 8.4에서 검증했다.
 - 근거 테스트: `spikes/spike-v6-transport/tests/workflow_jobs.rs`·`workflow_signals.rs`·`job_claim_order.rs`, `crates/aip-execution/tests/workflow_store.rs`·`job_fairness.rs`, `crates/aip-migrate/tests/mysql_workflows.rs`, `crates/aip-cli/tests/mysql_workflow_e2e.rs`. 결정 기록은 `plan-docs/decisions/JOB-02-03-workflow-graph-2026-12-26-claude.md`, `JOB-04-wait-signal-2026-12-26-claude.md`, `JOB-12-fair-claim-priority-2026-12-26-claude.md`.
 
+### 작업 보존과 처리량
+
+한 principal이 오래 쓰는 서비스(예: 하루 수만 job을 만드는 서비스 계정)에서 job 행이 어떻게 쌓이고 치워지는지, 그리고 어디서 한계가 생기는지다.
+
+**보존 기간(고정).** job이 끝나면 결과(output)와 입력이 24시간 남는다. 이 기간이 지나면 collector가 입력·출력·grant를 비우고(분당 최대 1,000건), 행은 멱등 key만 기억하는 빈 기록으로 30일 더 남은 뒤 삭제된다(분당 최대 10,000건). 보존 기간은 설정으로 바꾸지 않는다.
+
+**상한 세 가지(owner, 곧 principal별).**
+
+| 상한 | 값 | 무엇을 세는가 |
+|---|---|---|
+| active | 100 | 대기·실행·취소 요청 중인 job |
+| 결과 보유 job | `limits.jobs_retained`, 기본 10,000, 최대 10,000,000 | active 이거나 결과 보존 24시간 안에 끝난 job. 만료된 빈 기록은 세지 않는다. 설정된 service 주체(trigger)는 제외 |
+| 보존 payload | 64 MiB | 위 job의 입력과 출력 JSON 바이트 합 (설정 불가) |
+
+따라서 한 principal이 지속할 수 있는 처리량은 하루에 `min(jobs_retained, 64 MiB / (job당 입력+출력 바이트))`개다. 예를 들어 job당 입력·출력이 합쳐 2 KiB이면 하루 약 32,000개가 바이트 상한이고, 200 B이면 `jobs_retained`가 먼저 닿는다. 하루 수만 건을 넘기는 principal은 `jobs_retained`를 그 값 이상으로 올린다. 이전에는 빈 기록 30일치까지 같은 10,000개에 세어서 지속 한계가 하루 약 320개(10,000 / 31)였다. 이 점이 바뀌었다(`job_retention` 테스트가 재현).
+
+**행 수와 비용.** 결과 보유 job 하루치에 빈 기록 30일치가 더해져 principal당 행은 정상 상태에서 `일일 job 수 x 31`개다(하루 10,000개이면 약 31만 행). job을 받을 때마다 principal별 잠금 안에서 그 principal의 행을 한 번 훑는다. PostgreSQL 17(로컬, 캐시 데운 상태)에서 잰 값이다.
+
+| 한 principal의 행 수 | 수락 시 계수 (이전, 3문장) | 수락 시 계수 (지금, 1문장) | 분당 collector 훑기 (payload 비우기 / 만료 삭제) |
+|---|---|---|---|
+| 3만 | 15 ms | 12 ms | 8 ms / 7 ms |
+| 30만 | 53 ms | 37 ms | 51 ms / 43 ms |
+| 100만 | 120 ms | 89 ms | 631 ms / 258 ms |
+
+principal 한 명의 수락은 직렬이므로 30만 행에서 대략 초당 25건(37 ms에 1건)이 한 principal의 상한이다. 계수 비용은 행 수에 거의 선형이다(1,000행당 약 0.1 ms). 표의 마지막 열은 테이블 전체를 훑는 비용이라 principal 수가 아니라 전체 행 수에 비례한다. 수백만 행을 넘기면 인덱스(`state, result_expires_at`)가 필요하고, 현재는 이를 더하지 않았다(스키마 변경이 필요하다).
+
+**MySQL.** `aip_jobs`에 `owner` 인덱스(`aip_jobs_owner`)가 없었고 수락이 SERIALIZABLE 안에서 전체 테이블을 훑으며 모든 principal의 행에 공유 잠금을 걸었다. 동시 수락이 서로 교착(errno 1213)해 healthy한 DB에서 `WIRE.DB_UNAVAILABLE`을 돌려줬다(24개 동시 클라이언트, 5 principal, 960건 중 709건). 지금은 인덱스를 쓰고, 교착 희생자가 된 enqueue와 cancel은(전체 롤백되고 멱등이다) 요청 안에서 최대 5번 다시 시도한다. 인덱스는 새 배포가 만들고, 이전 배포는 `aip service adopt-external --apply`를 다시 실행해야 생긴다. 실행하지 않아도 동작은 하지만 느리고 교착이 다시 난다.
+
 ## 재시도 정책
 
 job은 다음 경우에만 같은 run을 다시 시도한다. 시도 사이는 1초부터 두 배씩 늘려 최대 30초를 기다린다(exponential backoff).
@@ -770,7 +798,7 @@ job은 다음 경우에만 같은 run을 다시 시도한다. 시도 사이는 1
 
 ## 저장과 운영 경계
 
-- Job 수락, 상태, lease, 실행 결과와 effect journal은 PostgreSQL에 영속화된다. 입력·출력 JSON은 각각 최대 1MiB, 선언 deadline은 최대 1시간, 요청 지연은 최대 24시간이다. 기본 최대 시도는 3회(설정으로 1회에서 10회, [재시도 정책](#재시도-정책))이고 시도별 lease는 30초 단위 heartbeat를 사용한다. 선언 deadline과 전체 run deadline을 넘긴 실행은 완료로 기록할 수 없다. active job은 owner당 100개, 보존 job metadata는 owner당 10,000개로 제한된다.
+- Job 수락, 상태, lease, 실행 결과와 effect journal은 PostgreSQL에 영속화된다. 입력·출력 JSON은 각각 최대 1MiB, 선언 deadline은 최대 1시간, 요청 지연은 최대 24시간이다. 기본 최대 시도는 3회(설정으로 1회에서 10회, [재시도 정책](#재시도-정책))이고 시도별 lease는 30초 단위 heartbeat를 사용한다. 선언 deadline과 전체 run deadline을 넘긴 실행은 완료로 기록할 수 없다. active job은 owner당 100개로 제한된다. 결과를 아직 가진 job(실행 중이거나 24시간 결과 보존 기간 안에 끝난 job)은 owner당 `limits.jobs_retained`개(기본 10,000, 최대 10,000,000)로 제한되고, 넘으면 `WIRE.QUOTA_EXCEEDED`다. 결과가 만료된 job은 멱등 key만 기억하는 빈 기록으로 30일 더 남지만 이 상한에 세지 않는다(세면 owner당 하루 약 320개가 지속 한계가 된다). 한 owner가 하루에 N개를 지속하려면 `jobs_retained`는 N 이상이어야 하고, owner 한 명의 admission은 행 수에 비례해 느려진다(아래 표). 설정된 service 주체(trigger)에는 이 상한이 없다.
 - 성공/실패 결과와 effect result는 완료 후 24시간 보존한다. 60초마다 collector가 advisory lock을 얻은 한 인스턴스만 GC를 실행한다. 만료 job payload·effect result·파일을 종류별 최대 1,000개씩, 완료 job metadata는 최대 100개씩 지우며 해당 job의 effect metadata도 함께 정리한다. 결과 만료 30일 뒤 metadata를 제거하며 그 후 같은 Job key는 새 수락에 재사용될 수 있다.
 - 기존 `/files/*` 관리 파일 bytes는 PostgreSQL `bytea`에 보관한다. 별도 `/objects/*` 대용량 저장은 [서버 인프라](INFRASTRUCTURE.md)를 따른다. owner당 live object 최대 100개·총 10MiB, object 상한 767KiB다. 같은 effect의 재실행은 안정 key, run/effect scope와 이름을 이용해 같은 content를 복구한다. 만료 시각은 실행 중 생성 파일의 경우 run deadline + 24시간, 직접 SDK 업로드의 경우 생성 시각 + 24시간이다. 이 기능은 대용량 업로드 저장소를 대체하지 않는다.
 - Event는 owner+stream 순서의 append-only cursor를 제공하고 payload는 최대 64KiB, page aggregate는 최대 1MiB다. stream당 최근 1,000개 payload만 재생할 수 있으며 key ledger는 재생 구간 밖의 추가 10,000 cursor까지 중복 발행을 막는다(기본값, 100 event마다 정리). 더 오래된 key가 정리되면 같은 key로 새 event가 생성될 수 있다. 시간만으로 key를 만료시키지는 않으며 비활성 stream은 정리 시점이 도래하지 않을 수 있다. 만료된 cursor에 대해 빈 성공을 반환하지 않는다. 손상된 stream head/floor는 일반적인 cursor 만료와 구분해 거절한다. SSE/WebSocket 전송을 지원한다. 외부 broker relay와 일반 webhook delivery는 아직 없다.

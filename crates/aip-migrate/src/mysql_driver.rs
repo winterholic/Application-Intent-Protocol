@@ -626,6 +626,7 @@ pub(crate) async fn create_meta_tables<Q: Queryable>(conn: &mut Q, meta_schema: 
            created_at DATETIME(6) NOT NULL, result_expires_at DATETIME(6) NULL, trace_id VARCHAR(64) NULL, \
            reject_code VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL, reject_message VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL, \
            UNIQUE KEY aip_jobs_key (key_digest), KEY aip_jobs_claim (state, next_run_at, created_at), KEY aip_jobs_lease (state, lease_until), \
+           KEY aip_jobs_owner (owner), \
            CONSTRAINT aip_jobs_state CHECK (state IN ('QUEUED', 'RUNNING', 'CANCEL_REQUESTED', 'SUCCEEDED', 'FAILED', 'CANCELLED')), \
            CONSTRAINT aip_jobs_actor CHECK (actor_id > 0), CONSTRAINT aip_jobs_attempts CHECK (attempt >= 0 AND max_attempts > 0), \
            CONSTRAINT aip_jobs_timeout CHECK (timeout_ms > 0 AND result_ttl_ms > 0 AND initial_delay_ms >= 0)) ENGINE=InnoDB"
@@ -700,7 +701,7 @@ pub(crate) async fn upgrade_audit_columns<Q: Queryable>(conn: &mut Q, meta_schem
 
 /// Columns added to `aip_jobs` after a deployment may have created it. `CREATE TABLE IF NOT EXISTS` leaves an older table untouched, and
 /// MySQL has no `ADD COLUMN IF NOT EXISTS`, so each one is looked up and added once; re-adopting (`aip service adopt-external --apply`) is safe.
-/// A deployment that skipped the re-run fails closed: the job settle statement names the column and the run stays unsettled.
+/// A deployment that skipped the re-run fails closed: the job settle statement names the column and the run stays unsettled. The `owner` index is the exception: without it the service works, only slower, and enqueues contend again.
 pub(crate) async fn upgrade_job_columns<Q: Queryable>(conn: &mut Q, meta_schema: &str) -> Result<(), CatalogError> {
     const ADDED: [(&str, &str); 2] = [
         ("reject_code", "VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL"),
@@ -719,6 +720,21 @@ pub(crate) async fn upgrade_job_columns<Q: Queryable>(conn: &mut Q, meta_schema:
                 .await
                 .map_err(|err| CatalogError::new(format!("job column upgrade failed: {err}")))?;
         }
+    }
+    // FINAL-15: the admission counts of one principal (retained rows, active jobs, payload bytes) filter on `owner`. Without this index
+    // every enqueue read the whole table, and under SERIALIZABLE took shared locks on every row of every principal, so concurrent
+    // enqueues deadlocked (errno 1213) and the cost grew with the table, not with the principal.
+    let indexed: Option<u64> = conn
+        .exec_first(
+            "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = ? AND table_name = 'aip_jobs' AND index_name = 'aip_jobs_owner'",
+            (meta_schema,),
+        )
+        .await
+        .map_err(|err| CatalogError::new(format!("job index lookup failed: {err}")))?;
+    if indexed.unwrap_or(0) == 0 {
+        conn.query_drop(format!("ALTER TABLE `{meta_schema}`.`aip_jobs` ADD KEY aip_jobs_owner (owner)"))
+            .await
+            .map_err(|err| CatalogError::new(format!("job index upgrade failed: {err}")))?;
     }
     Ok(())
 }

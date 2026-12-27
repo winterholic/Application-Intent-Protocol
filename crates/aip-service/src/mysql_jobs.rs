@@ -55,6 +55,8 @@ pub(crate) struct MysqlJobs {
     membership: Option<Arc<dyn spike_v6_transport::tenancy::Membership>>,
     /// ctx calls one job run may make, across its nested jobs.
     job_calls: usize,
+    /// Jobs of one principal that may hold a result at once (`limits.jobs_retained`); expired tombstones do not count.
+    jobs_retained: i64,
     /// The server's OTLP exporter, installed after the listener has started it. Absent means no spans, never a different outcome.
     otlp: std::sync::OnceLock<Arc<spike_v6_transport::otlp::OtlpExporter>>,
     /// Set by a graceful stop (FINAL-06): nothing new is claimed or fired, the runs already started finish.
@@ -125,12 +127,22 @@ async fn bounded_heartbeat(deadline: tokio::time::Instant, beat: impl std::futur
 fn db<T: std::fmt::Debug>(error: T) -> &'static str {
     unavailable(&format!("{error:?}"))
 }
+tokio::task_local! {
+    /// The MySQL error number of the last database failure inside one `request`, so the caller can tell a deadlock victim (1213) from
+    /// an outage. Unset outside a request.
+    static LAST_ERRNO: std::cell::Cell<Option<u32>>;
+}
+/// How many times a deadlock victim of an idempotent request is tried again before the client sees the failure.
+const DEADLOCK_RETRIES: u32 = 5;
+/// InnoDB picked this transaction as the victim of a deadlock and rolled all of it back.
+const ER_LOCK_DEADLOCK: u32 = 1213;
 fn unavailable(detail: &str) -> &'static str {
     let errno = ["code: ", "errno "]
         .iter()
         .find_map(|marker| detail.split_once(marker))
         .map(|(_, rest)| rest.chars().take_while(char::is_ascii_digit).collect::<String>())
         .filter(|digits| !digits.is_empty());
+    let _ = LAST_ERRNO.try_with(|cell| cell.set(errno.as_deref().and_then(|digits| digits.parse().ok())));
     spike_v6_transport::log_line!("{}", json!({"event":"mysql_job_db_unavailable","errno":errno}));
     "WIRE.DB_UNAVAILABLE"
 }
@@ -278,6 +290,7 @@ impl MysqlJobs {
             tenancy: infrastructure.tenancy.clone(),
             membership: infrastructure.tenant_membership.clone(),
             job_calls: infrastructure.resource_limits.job_calls,
+            jobs_retained: i64::try_from(infrastructure.resource_limits.jobs_retained).unwrap_or(i64::MAX),
             otlp: std::sync::OnceLock::new(),
             draining: std::sync::atomic::AtomicBool::new(false),
         })
@@ -908,25 +921,30 @@ impl MysqlJobs {
         let replay: Option<i64> =
             tx.exec_first(format!("SELECT 1 FROM {} WHERE key_digest=?", self.table("aip_jobs")), (&key_digest,)).await.map_err(db)?;
         if replay.is_none() {
-            let counts: Option<(i64, i64, i64)> = tx
+            let counts: Option<(i64, i64, i64, i64)> = tx
                 .exec_first(
                     format!(
                         "SELECT COUNT(*),COALESCE(SUM(state IN ('QUEUED','RUNNING','CANCEL_REQUESTED')),0), \
+                         COALESCE(SUM(state IN ('QUEUED','RUNNING','CANCEL_REQUESTED') OR result_expires_at>UTC_TIMESTAMP(6)),0), \
                          COALESCE(SUM(CASE WHEN state IN ('QUEUED','RUNNING','CANCEL_REQUESTED') OR result_expires_at>UTC_TIMESTAMP(6) \
-                         THEN OCTET_LENGTH(CAST(input AS CHAR))+COALESCE(OCTET_LENGTH(CAST(output AS CHAR)),0) ELSE 0 END),0) FROM {} WHERE CAST(owner AS BINARY)=CAST(? AS BINARY)",
+                         THEN OCTET_LENGTH(CAST(input AS CHAR))+COALESCE(OCTET_LENGTH(CAST(output AS CHAR)),0) ELSE 0 END),0) FROM {} WHERE owner = ? AND CAST(owner AS BINARY)=CAST(? AS BINARY)",
                         self.table("aip_jobs")
                     ),
-                    (&owner,),
+                    (&owner, &owner),
                 )
                 .await
                 .map_err(db)?;
-            let (total, active, bytes) = counts.ok_or("WIRE.DB_UNAVAILABLE")?;
-            if active < 0 || total < active || bytes < 0 {
+            let (total, active, held, bytes) = counts.ok_or("WIRE.DB_UNAVAILABLE")?;
+            if active < 0 || held < active || total < held || bytes < 0 {
                 return Err("WIRE.DB_UNAVAILABLE");
             }
             // Trigger traffic is unbounded over time. A retained-history cap would silently stop every trigger that shares the
-            // service principal, while the active and payload bounds still limit its load.
-            if (trigger.is_none() && total >= 10_000) || active >= 100 || bytes.saturating_add(input.to_string().len() as i64) > 64 * 1024 * 1024 {
+            // service principal, while the active and payload bounds still limit its load. The row cap counts the jobs that still hold a
+            // result: finished jobs whose result expired stay 30 days as tombstones that only remember idempotency keys.
+            if (trigger.is_none() && held >= self.jobs_retained)
+                || active >= 100
+                || bytes.saturating_add(input.to_string().len() as i64) > 64 * 1024 * 1024
+            {
                 return Err("WIRE.QUOTA_EXCEEDED");
             }
         }
@@ -1347,9 +1365,26 @@ impl MysqlJobs {
 impl RelationalJobs for MysqlJobs {
     fn handle<'a>(&'a self, path: &'a str, body: &'a Value, grant: &'a DurablePrincipal) -> BackendFuture<'a, Value> {
         Box::pin(async move {
-            match self.request(path, body, grant).await {
-                Ok(value) => value,
-                Err(code) => json!({"ok":false,"code":code}),
+            // A deadlock victim was rolled back as a whole. Enqueue and cancel are idempotent (a replayed key returns the stored run), so
+            // they are tried again a few times instead of handing a healthy database's deadlock to the client as `DB_UNAVAILABLE`.
+            let retryable = matches!(path, "/jobs/enqueue" | "/jobs/cancel");
+            let mut attempt = 0u32;
+            loop {
+                let (outcome, errno) = LAST_ERRNO
+                    .scope(std::cell::Cell::new(None), async { (self.request(path, body, grant).await, LAST_ERRNO.with(std::cell::Cell::get)) })
+                    .await;
+                // `errno` is read after the request returned, so it is the error that ended it.
+                match outcome {
+                    Ok(value) => return value,
+                    Err("WIRE.DB_UNAVAILABLE") if retryable && errno == Some(ER_LOCK_DEADLOCK) && attempt < DEADLOCK_RETRIES => {
+                        attempt += 1;
+                        // Jitter, so two victims do not collide again in step.
+                        let jitter =
+                            u64::from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos()) % 9);
+                        tokio::time::sleep(std::time::Duration::from_millis(5 * u64::from(attempt) + jitter)).await;
+                    }
+                    Err(code) => return json!({"ok":false,"code":code}),
+                }
             }
         })
     }

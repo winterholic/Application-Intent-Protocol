@@ -9,6 +9,8 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 const TAB = "\t";
+// Sized for the soak's single job principal (see JOB_PRINCIPALS in soak.mjs): 2 jobs/s for at most 270 minutes is 32,400 results held at once.
+export const JOBS_RETAINED = 50_000;
 
 export async function cli(bin, args, { env = {}, cwd, allowFail = false } = {}) {
   try {
@@ -56,6 +58,7 @@ export class PgBackend {
       schema: this.schema, database_url_env: "AIP_SOAK_DATABASE", listen: "127.0.0.1:0", wire: "safe", rate_limit: null,
       auth: { issuer, audience, jwks: { kind: "file", path: jwksPath } },
       db_pool: { max_size: poolMax, acquire_timeout_ms: 3000, idle_timeout_ms: 60_000 },
+      limits: { jobs_retained: JOBS_RETAINED },
     };
     this.configPath = join(dir, `service-provision-${this.tag}.json`);
     writeFileSync(this.configPath, JSON.stringify({ ...config, workers: { directory: extensionsDir, language: "node", enable_writes: true } }));
@@ -140,6 +143,7 @@ export class MysqlBackend {
       schema: meta, external_mapping: join(dir, `mapping-${this.tag}.json`), database_adapter: "mysql", database_url_env: "AIP_SOAK_RUNTIME_URL",
       migrate_database_url_env: "AIP_SOAK_ADOPT_URL", listen: "127.0.0.1:0", wire: "safe", rate_limit: null,
       auth: { issuer, audience, jwks: { kind: "file", path: jwksPath } },
+      limits: { jobs_retained: JOBS_RETAINED },
     };
     this.configPath = join(dir, `service-provision-${this.tag}.json`);
     writeFileSync(this.configPath, JSON.stringify({ ...config, workers: { directory: extensionsDir, language: "node", enable_writes: true } }));

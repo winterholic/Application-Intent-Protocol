@@ -15,6 +15,9 @@ pub struct ResourceLimits {
     pub job_calls: usize,
     /// How many ctx calls one transactional write extension call may make (`WIRE.CALL_LIMIT` beyond it). 1..=200.
     pub write_calls: usize,
+    /// How many jobs of one principal may hold a result at once: queued or running, or finished less than a result TTL ago. Finished
+    /// jobs whose result expired are only idempotency tombstones and do not count. Service principals (triggers) are exempt.
+    pub jobs_retained: usize,
     pub uploads: usize,
     /// How many realtime connections, workers and uploads one principal may hold at once. Without these a single
     /// authenticated principal could occupy every shared slot and lock the others out (O-05).
@@ -31,6 +34,7 @@ impl Default for ResourceLimits {
             jobs: 2,
             job_calls: 64,
             write_calls: spike_v4_worker::write::MAX_CTX_CALLS,
+            jobs_retained: 10_000,
             uploads: 4,
             per_principal_realtime: 4,
             per_principal_workers: 2,
@@ -56,6 +60,8 @@ impl ResourceLimits {
             || self.job_calls > 2000
             || self.write_calls == 0
             || self.write_calls > spike_v4_worker::write::MAX_CTX_CALLS_CEILING
+            || self.jobs_retained == 0
+            || self.jobs_retained > 10_000_000
             || self.uploads == 0
             || self.uploads > 32
             || self.per_principal_realtime == 0

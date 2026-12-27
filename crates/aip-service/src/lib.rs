@@ -4590,6 +4590,14 @@ mod managed_config_tests {
             (20, 20),
             "a write extension keeps 20 ctx calls unless the operator raises it"
         );
+        let retained: Config = serde_json::from_value(json!({
+            "schema":"aip_test",
+            "auth":{"issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}},
+            "limits":{"jobs_retained":250000}
+        }))
+        .unwrap();
+        assert_eq!(infrastructure::build(&retained).unwrap().resource_limits.jobs_retained, 250_000);
+        assert_eq!(defaults.resource_limits.jobs_retained, 10_000, "10,000 results per principal unless the operator raises it");
         let per_principal: Config = serde_json::from_value(json!({
             "schema":"aip_test",
             "auth":{"issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}},
@@ -4607,6 +4615,8 @@ mod managed_config_tests {
             json!({"job_calls":2001}),
             json!({"write_calls":0}),
             json!({"write_calls":201}),
+            json!({"jobs_retained":0}),
+            json!({"jobs_retained":10_000_001}),
             json!({"uploads":0}),
             json!({"per_principal_realtime":0}),
             json!({"per_principal_workers":0}),
