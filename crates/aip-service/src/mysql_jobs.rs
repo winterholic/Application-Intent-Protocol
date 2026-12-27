@@ -118,7 +118,18 @@ async fn bounded_heartbeat(deadline: tokio::time::Instant, beat: impl std::futur
     tokio::time::timeout_at(deadline, beat).await.unwrap_or(Err("WIRE.DB_UNAVAILABLE"))
 }
 
-fn db<T>(_: T) -> &'static str {
+/// The refusal a client sees for any database failure, plus one operator log line that names the MySQL error number (never the
+/// message, which can quote row data) so a transient `retry: later` such as a deadlock victim is attributable afterwards.
+fn db<T: std::fmt::Debug>(error: T) -> &'static str {
+    unavailable(&format!("{error:?}"))
+}
+fn unavailable(detail: &str) -> &'static str {
+    let errno = ["code: ", "errno "]
+        .iter()
+        .find_map(|marker| detail.split_once(marker))
+        .map(|(_, rest)| rest.chars().take_while(char::is_ascii_digit).collect::<String>())
+        .filter(|digits| !digits.is_empty());
+    spike_v6_transport::log_line!("{}", json!({"event":"mysql_job_db_unavailable","errno":errno}));
     "WIRE.DB_UNAVAILABLE"
 }
 fn store_error(error: aip_execution::Error) -> &'static str {
@@ -126,7 +137,7 @@ fn store_error(error: aip_execution::Error) -> &'static str {
         aip_execution::Error::InvalidRun => "WIRE.BAD_VALUE",
         aip_execution::Error::IdempotencyConflict => "WIRE.IDEMPOTENCY_MISMATCH",
         aip_execution::Error::PayloadTooLarge => "WIRE.PAYLOAD_TOO_LARGE",
-        _ => "WIRE.DB_UNAVAILABLE",
+        other => unavailable(&format!("{other:?}")),
     }
 }
 fn fence_error(error: aip_migrate::mysql_catalog::CatalogError) -> &'static str {
