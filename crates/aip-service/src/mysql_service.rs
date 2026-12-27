@@ -11,10 +11,6 @@ use spike_v2_read::external::Mapping;
 
 const DB_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
-fn unsupported(setting: &str, why: &str) -> Value {
-    error("DB_ADAPTER_UNSUPPORTED", &format!("MySQL adapter는 `{setting}` 설정을 아직 지원하지 않음: {why}"))
-}
-
 fn catalog_error(error_value: CatalogError) -> Value {
     error(&error_value.code, &error_value.message)
 }
@@ -32,30 +28,15 @@ pub(crate) fn selected(config: &Config) -> Result<bool, Value> {
 }
 
 /// Settings whose infrastructure lives in PostgreSQL today. A configuration that asks for one is rejected instead of being
-/// served without it.
+/// served without it. The list and the sentences are the adapter table of `preflight`, shared with `serve` and `aip service preflight`.
 fn reject_unsupported_infrastructure(config: &Config) -> Result<(), Value> {
     if external_mapping(config)?.is_none() {
         return Err(error("EXTERNAL_MAPPING_REQUIRED", "MySQL adapter는 기존 업무 DB 채택만 지원하므로 external_mapping 설정이 필요함"));
     }
-    // Refused with its own documented code, before anything else is looked at: a `privacy` section on MySQL used to be dropped
-    // silently, which would leave an operator believing erase and consent were running.
-    if config.privacy.is_some() {
-        return Err(error("PRIVACY_UNSUPPORTED", "privacy(본인 확인·동의·export·erase)는 PostgreSQL 배포에서만 지원함"));
-    }
-    spike_v6_transport::admission::validate_policies(&config.rate_policies)
-        .map_err(|e| error("BAD_CONFIG", &format!("rate_policies 설정 오류: {e}")))?;
-    if config.tenancy.is_none() && config.rate_policies.iter().any(|policy| policy.scope == spike_v6_transport::admission::PolicyScope::Tenant) {
-        return Err(error("BAD_CONFIG", "rate_policies의 tenant scope는 tenancy 설정이 있어야 함"));
-    }
-    let checks: [(&str, bool, &str); 5] = [
-        ("objects", config.objects.is_some(), "객체 저장소 metadata가 PostgreSQL에 있음"),
-        ("broker", config.broker.is_some(), "broker offset·outbox가 PostgreSQL에 있음"),
-        ("rag", config.rag.is_some(), "RAG 색인이 PostgreSQL JSONB vector 저장소에 있음"),
-        ("static_mounts", !config.static_mounts.is_empty(), "정적 mount는 아직 연결하지 않음"),
-        ("file_mounts", !config.file_mounts.is_empty(), "MySQL 관리 파일 mount 경로는 아직 연결하지 않음"),
-    ];
-    match checks.iter().find(|(_, present, _)| *present) {
-        Some((setting, _, why)) => Err(unsupported(setting, why)),
+    // `privacy` is first in that table on purpose: a section on MySQL used to be dropped silently, which would leave an operator
+    // believing erase and consent were running.
+    match preflight::config_gate(config, preflight::Adapter::Mysql).into_iter().next() {
+        Some(problem) => Err(problem.into_error()),
         None => Ok(()),
     }
 }
@@ -451,7 +432,9 @@ pub(crate) async fn principal(config: Config, command: Principal) -> Result<Valu
 pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     reject_unsupported_infrastructure(&config)?;
     let facts = load(file, false)?.output.execution;
-    require_supported_runtime(&facts)?;
+    if let Some(problem) = preflight::facts_gate(&facts, preflight::Adapter::Mysql).into_iter().next() {
+        return Err(problem.into_error());
+    }
     let mapping: Mapping = external_mapping(&config)?.ok_or_else(|| error("EXTERNAL_MAPPING_REQUIRED", "external_mapping 설정이 필요함"))?;
     let url = database_url(&config)?;
     let deployment = aip_migrate::mysql_adopt::deployment(&url, &config.schema, &facts, &mapping, config.wire.deployment_label()).await?;

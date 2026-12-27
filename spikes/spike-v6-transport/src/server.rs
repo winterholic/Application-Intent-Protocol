@@ -15,6 +15,26 @@ pub const MAX_CONNECTIONS: usize = 64;
 pub const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 pub const DB_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 pub const DB_PREFLIGHT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// Paths the server owns. A schedule, webhook or mount may not take one; `aip service preflight` checks against this same list.
+pub const RESERVED_ROUTES: &[&str] = &[
+    "/session",
+    "/read",
+    "/apply",
+    "/status",
+    "/extension",
+    "/operation",
+    "/capabilities",
+    "/jobs",
+    "/files",
+    "/events",
+    "/rag",
+    "/objects",
+    "/messages",
+    "/auth",
+    "/health",
+    "/ready",
+    "/metrics",
+];
 
 #[derive(Clone)]
 pub struct ReadExtensions {
@@ -279,25 +299,7 @@ pub(crate) async fn listen_with_fingerprint(
         if !runtime.infrastructure.triggers.messages.is_empty() && !runtime.infrastructure.messaging {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "message handlers require messaging to be enabled"));
         }
-        let mut reserved: Vec<&str> = vec![
-            "/session",
-            "/read",
-            "/apply",
-            "/status",
-            "/extension",
-            "/operation",
-            "/capabilities",
-            "/jobs",
-            "/files",
-            "/events",
-            "/rag",
-            "/objects",
-            "/messages",
-            "/auth",
-            "/health",
-            "/ready",
-            "/metrics",
-        ];
+        let mut reserved: Vec<&str> = RESERVED_ROUTES.to_vec();
         reserved.extend(runtime.infrastructure.mounts.iter().map(|mount| mount.prefix.as_str()));
         reserved.extend(runtime.infrastructure.file_mounts.iter().map(|mount| mount.prefix.as_str()));
         runtime.infrastructure.triggers.validate(&facts, wire, &reserved).map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;

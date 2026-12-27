@@ -7,6 +7,7 @@ mod file_scan_config;
 mod infrastructure;
 mod oauth_cli;
 mod objects_cli;
+mod preflight;
 mod privacy_cli;
 mod rag;
 mod rollout_cli;
@@ -57,6 +58,22 @@ pub enum Command {
         /// Also validate the definition against the PostgreSQL owned-schema init path (no database connection).
         #[arg(long)]
         for_postgres_init: bool,
+    },
+    /// Deployment pre-flight: report, as one machine-readable document (`aip-preflight/1`), whether this definition, configuration,
+    /// binary and database adapter can be served, which feature each part needs and how SUPPORT.md classifies it, what is unmet and
+    /// how to fix it. Offline unless `--live`. Exit 0 when nothing blocks, 1 otherwise; the document is on stdout either way.
+    Preflight {
+        file: PathBuf,
+        /// The service configuration to check the definition against. Without it only the definition and the adapter matrix are checked.
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// The adapter to check when there is no configuration (`postgres`, `mysql` or `mariadb`).
+        #[arg(long)]
+        adapter: Option<String>,
+        /// Also check what only the target environment can answer: the worker launcher of this host, the database, the deployed
+        /// marker and the pending migration plan (PostgreSQL). Read only.
+        #[arg(long, requires = "config")]
+        live: bool,
     },
     /// List caller-facing capabilities declared in a local definition (no database or deployment checks)
     Catalog {
@@ -1430,19 +1447,6 @@ pub fn load(file: &Path, dev_checks: bool) -> Result<spike_v11_dev_checks::Check
     spike_v11_dev_checks::load_checked(&source, form, &json!({"devChecks":dev_checks})).map_err(|ds| definition_rejected(&ds))
 }
 
-/// MySQL/MariaDB cannot serve encrypted fields: sealing, blind-index search, key metadata and rekey are PostgreSQL features.
-/// The refusal is explicit and happens before any connection, instead of storing plaintext or failing on the first request.
-#[cfg(feature = "mysql")]
-fn require_supported_runtime(facts: &Value) -> Result<(), Value> {
-    if encryption_runtime::requirements(facts).encrypted {
-        return Err(error(
-            "ENCRYPTION_ADAPTER_UNSUPPORTED",
-            "암호화 필드는 PostgreSQL adapter에서만 지원함. MySQL/MariaDB 배포는 encrypted 필드를 서빙하지 않음",
-        ));
-    }
-    Ok(())
-}
-
 /// The encryption boundary a PostgreSQL deployment serves with, or `None` when no field is encrypted. Every configuration
 /// problem is a typed refusal before the listener binds.
 fn encryption_boundary(
@@ -1554,6 +1558,8 @@ fn configuration_for_runtime(path: &Path) -> Result<Config, Value> {
 enum Gate {
     Standard,
     CatalogOnly,
+    /// `preflight` loads the configuration to report on it; the gates are part of what it reports.
+    Preflight,
     /// The runtime commands the MySQL adapter implements; the variant only exists in builds that have the adapter.
     #[cfg(feature = "mysql")]
     MysqlRuntime,
@@ -1660,6 +1666,7 @@ fn configuration_with_mode(path: &Path, gate: Gate) -> Result<Config, Value> {
     }
     match gate {
         Gate::CatalogOnly => require_built_features_for_introspection(&config)?,
+        Gate::Preflight => {}
         #[cfg(feature = "mysql")]
         Gate::MysqlRuntime => require_built_features_mode(&config, Gate::MysqlRuntime)?,
         Gate::Standard => require_built_features(&config)?,
@@ -2692,6 +2699,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             let worker_extensions = worker_extensions(&checked.output.execution);
             Ok(check_report(&checked, worker_extensions))
         }
+        Command::Preflight { file, config, adapter, live } => preflight::run(preflight::Request { file, config, adapter, live }).await,
         Command::Catalog { file, wire, public } => {
             let facts = load(&file, false)?.output.execution;
             if public {
@@ -3729,20 +3737,17 @@ fn require_built_features_for_introspection(config: &Config) -> Result<(), Value
 }
 
 fn require_built_features_mode(config: &Config, gate: Gate) -> Result<(), Value> {
-    #[cfg(not(feature = "external-brokers"))]
-    if config.broker.is_some() {
-        return Err(error("BROKER_FEATURE_DISABLED", "broker 설정을 사용하려면 external-brokers feature로 빌드해야 함"));
+    // A section that needs a cargo feature this binary lacks (broker routes) is refused before the adapter is even resolved.
+    if let Some(problem) = preflight::build_gate(config, preflight::Adapter::Postgres).filter(|p| p.id != "adapter.mysql") {
+        return Err(problem.into_error());
     }
     let adapter = resolve_database_adapter(config)?;
 
     // Resolution already checked both configured connection strings.
     let wants_mysql = adapter == "mysql" || adapter == "mariadb";
 
-    #[cfg(not(feature = "mysql"))]
-    {
-        if wants_mysql {
-            return Err(error("DB_ADAPTER_FEATURE_DISABLED", "MySQL/MariaDB adapter를 사용하려면 mysql feature로 빌드해야 함"));
-        }
+    if wants_mysql && let Some(problem) = preflight::build_gate(config, preflight::Adapter::of(&adapter)) {
+        return Err(problem.into_error());
     }
 
     #[cfg(feature = "mysql")]
@@ -3778,26 +3783,13 @@ fn require_built_features_mode(config: &Config, gate: Gate) -> Result<(), Value>
 
 async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     require_built_features(&config)?;
-    if config.credentials.is_some() {
-        return Err(error(
-            "CREDENTIALS_UNSUPPORTED",
-            "credentials(비밀번호 로그인)는 MySQL adapter에서만 지원하며 PostgreSQL 배포는 외부 IdP를 사용함",
-        ));
-    }
     let adapter = resolve_database_adapter(&config)?;
-    if config.privacy.is_some() && adapter != "postgres" {
-        return Err(error("PRIVACY_UNSUPPORTED", "privacy(본인 확인·동의·export·erase)는 PostgreSQL 배포에서만 지원함"));
+    // The adapter table (`preflight::SECTIONS`) is the one place that says which configuration an adapter serves; `preflight` reports the same list.
+    if let Some(problem) = preflight::config_gate(&config, preflight::Adapter::of(&adapter)).into_iter().next() {
+        return Err(problem.into_error());
     }
     if let Some(privacy) = &config.privacy {
         privacy.validate().map_err(|e| error("BAD_CONFIG", &format!("privacy 설정 오류: {e}")))?;
-    }
-    if config.tenancy.is_some() && adapter != "postgres" && adapter != "mysql" {
-        return Err(error("TENANCY_UNSUPPORTED", "tenancy(자동 tenant 격리)는 PostgreSQL과 MySQL 배포에서만 지원함"));
-    }
-    spike_v6_transport::admission::validate_policies(&config.rate_policies)
-        .map_err(|e| error("BAD_CONFIG", &format!("rate_policies 설정 오류: {e}")))?;
-    if config.tenancy.is_none() && config.rate_policies.iter().any(|policy| policy.scope == spike_v6_transport::admission::PolicyScope::Tenant) {
-        return Err(error("BAD_CONFIG", "rate_policies의 tenant scope는 tenancy 설정이 있어야 함"));
     }
     if adapter == "mysql" || adapter == "mariadb" {
         return Err(error(
@@ -3818,20 +3810,12 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     if let Some(mapping) = external_mapping(&config)? {
         facts = aip_migrate::external::deployment_facts(&database_url(&config)?, &config.schema, &facts, &mapping).await?;
     }
-    let mut infrastructure = infrastructure::build(&config)?;
+    let mut infrastructure = preflight::build_static_infrastructure(&config)?;
     infrastructure.encryption = boundary;
     if config.tenancy.is_some() {
         let model = tenancy_cli::model(&config, &facts)?;
         infrastructure.tenancy = Some(Arc::new(spike_v6_transport::tenancy::TenancyRuntime { model, schema: config.schema.clone() }));
     }
-    let mut built =
-        triggers::build(&config.schedules, &config.webhooks, &config.outbox_handlers, &config.auth.issuer, &|name| secrets::var(name).ok())
-            .map_err(|message| error("TRIGGER_CONFIG", message))?;
-    built.messages = triggers::build_message_handlers(&config.message_handlers, &config.auth.issuer);
-    infrastructure.triggers = Arc::new(built);
-    infrastructure.job_policies = triggers::build_job_policies(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
-    infrastructure.file_policies = build_file_policies(&config.file_policies)?;
-    infrastructure.file_scan = file_scan_config::build(config.file_scan.as_ref())?;
     infrastructure.user_oauth = user_oauth_config::build(config.user_oauth.as_ref(), &config.schema).await?;
     let integrations = config.workers.as_ref().map(|workers| workers.integrations.as_slice()).unwrap_or_default();
     let outbound_webhooks = config.workers.as_ref().map(|workers| workers.outbound_webhooks.as_slice()).unwrap_or_default();
@@ -3958,7 +3942,18 @@ pub fn execute(command: Command) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    finish(runtime.block_on(run(command)))
+    // A pre-flight is a report: the document goes to stdout whether or not something blocks, and only the exit code differs.
+    let report_command = matches!(command, Command::Preflight { .. });
+    let result = runtime.block_on(run(command));
+    if report_command
+        && let Err(value) = &result
+        && value["schema"] == preflight::SCHEMA
+    {
+        return match self::report(value) {
+            Ok(()) | Err(_) => ExitCode::FAILURE,
+        };
+    }
+    finish(result)
 }
 
 #[cfg(test)]

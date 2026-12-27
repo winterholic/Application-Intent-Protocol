@@ -283,6 +283,18 @@ Python 공급 경로도 같은 구조다. 호출자 SDK는 TypeScript `@aip/sdk`
 
 Spring처럼 PostgreSQL과 MySQL 모두 선택한 라이브러리 의존성으로 붙이는 구조로 점진적 이행을 계획한다. 현재는 PostgreSQL이 기본 빌드에 포함되어 있으나, 향후 `postgres` feature(`tokio-postgres` 의존성 분리)로 감싸고 드라이버를 완전히 대칭적인 선택 구조로 전환하는 방안을 제안한다. 기존 프로덕션 테스트 300여 개의 안정성을 고려하여 대규모 PG 분리는 이번에 강행하지 않고 제안 상태로 유지하며, MySQL 어댑터의 실DB 계약 안착 후 진행한다.
 
+### 배포 전 사전 검사 (`aip service preflight`)
+
+정의가 맞아도 서버가 시작하지 못하거나, 시작은 하지만 어떤 경로가 첫 요청에서 `WIRE.NOT_AVAILABLE`로 거부되는 경우가 있다(예: durable job을 선언했는데 `workers`가 없다). `aip service preflight FILE [--config service.json] [--adapter postgres|mysql|mariadb] [--live]`는 그런 오류를 작성·배포 준비 단계에서 하나의 문서(`aip-preflight/1`)로 보여 준다. `aip service check`의 의미와 출력은 바뀌지 않았고 `preflight`는 별도 명령이다.
+
+- 출력은 항상 stdout의 JSON이다. 막는 문제가 없으면 종료 코드 0, 하나라도 있으면 1이다(`ok`와 `blocking`이 같은 말을 한다). 정의 오류, 설정 오류, 어댑터 미지원, 빌드 미포함은 하나씩 멈추지 않고 한 번에 모아 낸다.
+- `--config`가 없으면 정의와 어댑터만 본다. 이때 설정이 필요한 기능은 `ready`가 아니라 `declared`로 표시하고 `activatable`은 `null`이다. 설정을 읽지 않고 준비됐다고 말하지 않기 위해서다.
+- `--live`는 대상 환경만 아는 것을 읽기 전용으로 확인한다: 이 호스트의 worker 실행기(격리 도구와 node/python 런타임), PostgreSQL 연결과 배포 marker(`serve`의 기동 검사와 같은 함수), 정의가 바뀌었을 때 `migrate`가 만들 계획의 digest·단계 수·차단 여부, `compatibility` manifest와 marker의 일치. DB 주소와 비밀 값은 출력하지 않는다. MySQL은 `adopt-external`의 계획 출력이 같은 역할이라 live 확인을 하지 않고 `checked:false`로 알린다.
+- 기능마다 `status`(`ready`·`blocked`·`declared`·`unused`), `adapterSupported`, `builtIn`(cargo feature), `requires`(설정 키와 외부 인프라), `activatable`, `unmet`(코드, 메시지, 해결 방향), `support`(SUPPORT.md 행 번호와 분류: `supported`·`conditional`·`excluded`·`not-classified`)이 있다. `not-classified`는 SUPPORT.md가 그 기능을 따로 다루지 않는다는 뜻이며 지원한다는 뜻이 아니다.
+- 한 출처: 정의가 쓰는 기능의 어댑터 지원은 공개 기능 레지스트리(`aip service catalog --public`의 `featureCatalog`, `spikes/spike-v5-sdk/src/public_catalog.rs`)를, 운영 설정 섹션의 어댑터 지원과 거부 문구는 `crates/aip-service/src/preflight.rs`의 `SECTIONS` 표를 쓴다. `serve`(PostgreSQL), MySQL의 `serve`, 암호화 필드 거부는 이 표를 그대로 읽으므로 사전 검사와 기동이 같은 코드(`PRIVACY_UNSUPPORTED`, `CREDENTIALS_UNSUPPORTED`, `ENCRYPTION_ADAPTER_UNSUPPORTED`, `DB_ADAPTER_UNSUPPORTED` 등)를 낸다. 표의 SUPPORT.md 분류는 단위 시험이 `product/SUPPORT.md`의 행과 대조한다.
+- 사전 검사가 재현하는 기동 검사: 어댑터와 cargo feature, 트리거(schedule·webhook·outbox)·job 정책·file policy·file scan·job pool 설정(`aip-service`가 만드는 객체와 서버 `listen`의 정적 검증을 같은 함수로), 예약 경로 목록(`RESERVED_ROUTES`), 암호화 설정, 정의의 `http.<name>`·`model.<name>` grant와 `workers.integrations`·`models`의 이름 일치, `workers`와 그 디렉터리, SDK(TypeScript·Python) 생성 가능 여부, PostgreSQL 관리형 init 호환성.
+- 하지 않는 것: 운영 인프라 테이블(rate limit, outbox, audit, privacy, 객체 ledger)이 만들어져 있는지는 보지 않는다. `serve`는 권한이 있으면 만들고 없으면 거부하며, `aip service provision`이 같은 일을 한다. 외부 IdP, S3/GCS, broker, Redis/Mongo의 실제 접속도 확인하지 않는다.
+
 ### OpenTelemetry (OTLP/HTTP) exporter
 
 무거운 서드파티 SDK 대신 표준 `reqwest` 기반의 OTLP/HTTP JSON v1 프로토콜(`/v1/traces`, `/v1/metrics`)로 구현했다. `otlp` 설정이 없으면 꺼져 있으며(단일 `Option` 검사로 비용 없음), 설정 시 활성화된다.
