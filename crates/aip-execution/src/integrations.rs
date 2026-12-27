@@ -1728,6 +1728,9 @@ mod outbound_boundary_tests {
             while Instant::now() < deadline {
                 match listener.accept() {
                     Ok((mut socket, _)) => {
+                        // macOS gives the accepted socket the listener's O_NONBLOCK, so the read below failed with EAGAIN whenever the request
+                        // had not arrived yet (seen under load); Linux does not inherit it. Read with the timeout instead.
+                        socket.set_nonblocking(false).unwrap();
                         socket.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
                         socket.set_write_timeout(Some(Duration::from_secs(1))).unwrap();
                         let mut request = Vec::new();

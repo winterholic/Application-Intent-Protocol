@@ -171,7 +171,9 @@ fn emission_sites() -> String {
         while let Some(i) = rest.find("codes::") {
             let after = &rest[i + 7..];
             let end = after.find(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')).unwrap_or(after.len());
-            if end > 0 {
+            // `operator_codes::OPERATOR` ends in `codes::` too; only the registry module path counts, so the match must start a path segment.
+            let starts_segment = !rest[..i].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+            if end > 0 && starts_segment {
                 *per.entry(after[..end].to_string()).or_default().entry(file.clone()).or_default() += 1;
             }
             rest = after;
