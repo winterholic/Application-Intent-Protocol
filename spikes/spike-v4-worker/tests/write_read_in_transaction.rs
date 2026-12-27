@@ -174,7 +174,9 @@ async fn ctx_data_read_runs_in_the_write_transaction_under_the_callers_read_poli
         .await?;
         let caller = Caller { actor_id: Some(1), now: "2026-10-05T00:00:00Z".into() };
         let isolation = if cfg!(target_os = "macos") { Isolation::MacNetDeny } else { Isolation::None };
-        let launch = WorkerLaunchConfig { isolation, runtime_executable: Some("/usr/bin/python3".into()), ..WorkerLaunchConfig::default() };
+        // The worker starts with `python3 -P` (Python 3.11+). macOS ships /usr/bin/python3 as 3.9, which rejects `-P`, so use the `python3` on PATH
+        // like the other worker tests; Linux CI's PATH python3 is the system 3.12.
+        let launch = WorkerLaunchConfig { isolation, ..WorkerLaunchConfig::default() };
         let mut worker = Worker::try_start_configured(Lang::Python, owned.0.to_str().unwrap(), launch).await.expect("official Python worker");
         let checked = |id: i64| format!("SELECT checked FROM {schema}.event WHERE id={id}");
 
