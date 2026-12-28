@@ -1,8 +1,8 @@
 {
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
-  "canonical_main": "f5cf84cf111d59381efc84b17fc2e252775ad460",
-  "canonical_checklist_sha256": "5e7947b2aa8af0c596c4ce115f8129149ba7d0f52bdedbfc79eb43777578db08",
+  "canonical_main": "eea129ef0ba42ae433010b111cac8adcd2fd75e0",
+  "canonical_checklist_sha256": "7d652bd0745ef7e5e709fdfd291e9e8ade5f0922b8a3068c51692167ce9272f6",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
     "A": [
@@ -180,16 +180,17 @@
       "previous_ids": [
         "APP-11"
       ],
-      "next": "Independent founder/UX and FINAL crosswalk audit available; second reviewer and exact acceptance assertions pending.",
+      "next": "Independent historical-closure disposition audit 126 unique/FINAL18, all37 flags+DATA22, mapped targets open at exact stage. Independent second reviewer verified source pins and recommends document-only acceptance after exact stage; no new owner decisions or runtime completion.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "20722ce",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
         "evidence/PHI-RC-01-independent-review-2026-12-28.md",
-        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
+        "evidence/PHI-03-historical-closure-disposition-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -271,19 +272,19 @@
         "CLEAN-03"
       ],
       "previous_ids": [],
-      "next": "Maintain exact inventory and positive independent coverage; distinguish retired app-specific interface from stable generic contract, verify remaining mandatory old gates.",
+      "next": "Current literal inventory and provenance evidence in CLEAN-01-baseline.md and current checkpoint: 35 named residual paths spanning required gates, historical frozen pins/receipts, test and runtime coupling. Keep historical provenance, no history rewrite, no raw private/binary source disclosure, no cosmetic renaming. Remaining current path/content/license and binary provenance/derivative review; exact documented exceptions and old required-gate replacements require independent equivalent proof.",
       "lease": {
         "owner": "purification supervisor and independent acceptance review",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "1ba554bc7e506964b68eda92fc0b6184c067fe10",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
-        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
-        "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
+        "evidence/CLEAN-01-baseline.md",
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
+      "blocker": "DECISION: explicit retirement/compatibility of experimental domain-bound interfaces and legacy required-gate equivalence; retain frozen pins/history and current release block."
     },
     "ARCH-01": {
       "package": "A",
@@ -525,7 +526,7 @@
         "EXEC-06",
         "EXEC-09"
       ],
-      "next": "Use already documented predicate in two fresh ordinary domains, compare declared read/apply/create paths on disposable PG after one business-rule change. Count only application-authored rule changes. Keep broader policy semantics/worker pending, no access model change.",
+      "next": "Existing typed named predicates selected real native historical CLI88621be two-domain PG/HTTP rule edit2/2 plus current compiler2/2. Actual latest CLI replay pending; broader multi-path rule reuse remains open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -533,7 +534,8 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -681,7 +683,7 @@
       "previous_ids": [
         "EXEC-03"
       ],
-      "next": "Document actual existing internal create support by approved paths and limitation; exercise existing normal internal apply/compose creation in owned DB with persisted oracle; use maintained contract regressions only for other surfaces. Worker/MySQL remain blocked, no new exposure/grant.",
+      "next": "Existing ordinary internal transition effect create through direct and compose invocation without dependent public create declaration, actual historical PG88621be1/1 persisted/restart replay. Latest CLI replay and other declared applicable paths pending, no broad new exposure.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -689,7 +691,8 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -704,15 +707,19 @@
       "previous_ids": [
         "SEC-04"
       ],
-      "next": "Ordinary MySQL durable event watermark test source type-compiled on real mysql/external-broker feature configuration, actual MySQL runtime unavailable. No native acceptance or SSE/WS claim.",
+      "next": "Existing reference semantics: product/SUPPORT.md, aip-read/src/plan.rs and historical plan-docs/backend-capability/sec04-native-transport-acceptance-2026-12-25.md. Current relation-only native read parity proves nested/null/ordinary read shape, not separate reference-use versus read-visibility policy. Need explicit decision on intended ordinary reference-use semantics and actual existing approved PG/MySQL policy/contract regression; event watermark is unrelated.",
       "lease": {
         "owner": "ordinary native provider feasibility",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "0b624d1e09c0c306e0f2c96c106712a2ae228eff",
-      "evidence_refs": [],
-      "blocker": "Need actual supported MySQL8.4/worker runtime, exact current manual hosted execution."
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
+      "evidence_refs": [
+        "evidence/RC-01-crosswalk.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
+      "blocker": "DECISION: existing reference visibility contract preserved; new public reference-use policy separation requires narrow owner review. ENV: actual MySQL8.4 and current hosted regression unavailable."
     },
     "DATA-06": {
       "package": "C",
@@ -727,18 +734,19 @@
         "DATA-20",
         "DATA-21"
       ],
-      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
+      "next": "Existing declared atomic bundle/compose/upsert, aip-write/src/lib.rs. Prior actual selected SDK atomic compose/replay, current native measurement reassignment and compose destination range rollback, latest current adopted Text effects 1/1. These cover scoped ordinary PG atomicity, not complete combined typed output/upsert/concurrency/replay across adapters. Need current exact PG and native MySQL supported-path regression, ordinary combined operations and persisted result.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
+        "evidence/RC-01-crosswalk.md",
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: current actual MySQL8.4 and hosted full adapter matrix unavailable; continue available PG."
     },
     "DATA-07": {
       "package": "C",
@@ -777,17 +785,18 @@
         "DATA-20",
         "RT-07"
       ],
-      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
+      "next": "Existing ordinary bundle/compose atomic mode, product/LIMITS.md and aip-write/src/lib.rs. Actual native compose/measurement rollback and selected ordinary SDK write are evidence for atomic mode only. Native item-wise partial success, mixed outcome/limit/typed retry/settlement contract not established; draft minimal explicit alternative if ordinary app need proves it. Neither S04/S06 observation success nor generic app loop supplies this product capability.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
+        "evidence/RC-01-crosswalk.md",
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: explicit non-atomic/partial-success public contract, error and retry semantics needed before introducing it; existing atomic mode unchanged."
     },
     "AUTH-01": {
       "package": "C",
@@ -1230,7 +1239,7 @@
         "EXEC-06",
         "EXEC-08"
       ],
-      "next": "Existing shared typed predicates and native consumers actual compiler2/2; typed business rejection and job/native reuse are not yet established. Non-normative proposal and actual positive DB scenarios pending.",
+      "next": "Existing ordinary shared predicates reused native read and write in two neutral domains, exact historic PG2/2 and current compiler2/2; latest CLI replay pending. Typed generic business rejection/job reuse needs separate contract and real native proof.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -1238,7 +1247,8 @@
       },
       "checkpoint_sha": "2776dc938ae75e8c78047ca03c178049bd1d9768",
       "evidence_refs": [
-        "proposals/BIZ-01-03-ordinary-conditions-draft.md"
+        "proposals/BIZ-01-03-ordinary-conditions-draft.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -1254,17 +1264,19 @@
         "SEC-05",
         "EXEC-07"
       ],
-      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
+      "next": "Existing server-owned transaction/atomic composition, aip-write/src/lib.rs. Native ordinary compose+nullable+measurement 3/3 on earlier exact PG stage, latest adopted Text atomic rollback 1/1 and current selected SDK compose/replay. Need exact current ordinary multi-step transaction/rollback/retry and adapter parity; do not interpret old exclusion as approval of unrestricted savepoint or custom isolation.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/RC-01-crosswalk.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: full exact current native MySQL adapter transaction/restart proof unavailable."
     },
     "FLOW-01": {
       "package": "D",
@@ -1281,17 +1293,19 @@
         "JOB-03",
         "JOB-04"
       ],
-      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
+      "next": "Existing declared durable graph/wait/signal in aip-execution/src/workflow.rs and workflow_plan.rs. Current shared planner stable index 12/12 + 8,000 complete plan comparisons and current execution library136/136 internal scope. Earlier historical managed workflows distinct. Need current real worker/native durable graph using existing approved nodes, normal wait/result/restart/failure behavior; arbitrary new typed branch/native action proposal belongs separate design decision.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/RC-01-crosswalk.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual managed worker runtime and current hosted execution unavailable."
     },
     "FLOW-02": {
       "package": "D",
@@ -1420,17 +1434,19 @@
       "previous_ids": [
         "JOB-09"
       ],
-      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
+      "next": "Existing scheduler source aip-transport/src/schedule.rs and current UTC latest-minute optimization: independent actual 10/10 and 770 reference comparison plus 144 boundary inputs; local CPU lookup only; original non-UTC/DST behavior unchanged. Need actual scheduler runtime with ordinary cron/timezone/misfire/multi-instance/restart and due transition behavior under documented clock; no new time grammar.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/RC-01-crosswalk.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual managed worker, native scheduled-runtime and current hosted multi-environment verification unavailable."
     },
     "JOB-04": {
       "package": "D",
@@ -1492,15 +1508,19 @@
         "DATA-22",
         "RT-12"
       ],
-      "next": "Inspect authorized disposable native MySQL/Redis and actual positive ordinary provider/worker/event scope; no substitute provider claim.",
+      "next": "Existing DATA-22 design (plan-docs/decisions/DATA-22-server-query-cache-2026-12-26-claude.md): no server result cache, private/no-store and per-client opt-in. Historical real MySQL ordinary worker cache producer/consumer 1/1 at adc4b691 run52199483062 is distinct, not server query cache. Need agreed scoped provider/invalidation contract and proof of ordinary DB/SDK/cache lifecycle; preserve existing design until actual safety and measured need.",
       "lease": {
         "owner": "ordinary native provider feasibility",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
-      "blocker": "Exact supported MySQL/native provider and hosted current worker receipt remain outstanding."
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
+      "evidence_refs": [
+        "evidence/RC-01-crosswalk.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
+      "blocker": "DECISION: server query-cache reconsideration requires explicit new scope/invalidation contract. ENV: actual MySQL/Redis/provider worker runtime unavailable."
     },
     "CACHE-03": {
       "package": "D",
@@ -1585,15 +1605,19 @@
         "HTTP-04",
         "HTTP-05"
       ],
-      "next": "Ordinary MySQL durable event watermark test source type-compiled on real mysql/external-broker feature configuration, actual MySQL runtime unavailable. No native acceptance or SSE/WS claim.",
+      "next": "Existing stream/event/realtime transport boundaries in aip-transport/src/realtime.rs, budget.rs, tests/realtime.rs, operation_stream.rs and event_resume.rs. Compiled MySQL ordinary watermark test is adjacent only; no live slow-consumer or multi-client backpressure proof. Need ordinary supported stream lifecycle with real multiple consumers, bounded cancellation and existing error/termination contract; no raw provider or generalized stream claim.",
       "lease": {
         "owner": "ordinary native provider feasibility",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "0b624d1e09c0c306e0f2c96c106712a2ae228eff",
-      "evidence_refs": [],
-      "blocker": "Need actual supported MySQL8.4/worker runtime, exact current manual hosted execution."
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
+      "evidence_refs": [
+        "evidence/RC-01-crosswalk.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
+      "blocker": "ENV: actual supported native isolated worker and relevant current hosted/live transport environment unavailable."
     },
     "RT-04": {
       "package": "D",
@@ -1634,19 +1658,20 @@
         "RT-05",
         "RT-07"
       ],
-      "next": "Exact current actual SDK suites154+7+6 and NodeGCS injected5, current stable read/provider fixes. Broader typed storage, actual native provider/migration and public semantic decisions remain.",
+      "next": "Current exact PG managed file store6/6 and execution136/136; shared metadata 10 callsites byte-identical80 variants (aip-execution/src/files.rs, aip-transport/src/durable.rs, aip-service/src/mysql_jobs.rs). Earlier ordinary SDK file/provider examples do not establish actual worker or all HTTP upload/download lifecycle. Need full current real supported file HTTP/SDK/worker ordinary positive and expiry/receipt lifecycle; keep existing scan/access tests unchanged.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
+        "evidence/RC-01-crosswalk.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/46"
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: current supported worker and live MySQL/object/provider environment unavailable."
     },
     "FILE-02": {
       "package": "D",
@@ -1659,17 +1684,19 @@
       "previous_ids": [
         "RT-08"
       ],
-      "next": "Exact current actual SDK suites154+7+6 and NodeGCS injected5, current stable read/provider fixes. Broader typed storage, actual native provider/migration and public semantic decisions remain.",
+      "next": "Existing local/object provider boundaries in product/SUPPORT.md and product/OPERATIONS.md. Current PG file store6/6 actual, injected GCS metadata Node5/Python6 only; existing max/upload distinctions preserved. Need real supported local/object provider ordinary selection, same typed result contract and lifecycle, adapter error/availability and no hidden app glue; don't claim generic cloud from injected tests.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/RC-01-crosswalk.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported object provider/managed worker runtime and MySQL unavailable; current provider scope remains conditional."
     },
     "FILE-03": {
       "package": "D",
@@ -1705,19 +1732,19 @@
         "DEFAULT-01"
       ],
       "previous_ids": [],
-      "next": "Exact current actual SDK suites154+7+6 and NodeGCS injected5, current stable read/provider fixes. Broader typed storage, actual native provider/migration and public semantic decisions remain.",
+      "next": "Existing configured named integration/provider and typed worker capability in product/MANAGED-EXECUTION.md and product/EXTENSION-ABI.md. Current injected GCS shape tests and earlier actual scoped MySQL ordinary cache1/1 do not establish two interchangeable provider contracts. Need real ordinary controlled adapters with same domain input/output/budget/timeout/result ownership and documented compatible replacement; preserve stable capability boundary, no broadening.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
+        "evidence/RC-01-crosswalk.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/46"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual worker/real provider unavailable. DECISION: retirement or replacement of domain-bound experimental provider public behavior remains open; do not silently relabel."
     },
     "INT-02": {
       "package": "D",
@@ -1733,15 +1760,20 @@
         "HTTP-11",
         "HTTP-12"
       ],
-      "next": "Ordinary MySQL durable event watermark test source type-compiled on real mysql/external-broker feature configuration, actual MySQL runtime unavailable. No native acceptance or SSE/WS claim.",
+      "next": "Existing named managed HTTP/effect journal and reconciliation in product/MANAGED-EXECUTION.md, aip-execution/src/effect_settlement.rs, historical job07-bounded-external-effect-reconciliation-2026-12-25.md. Prior controlled effect receipts scoped historical; current ordinary notification fixture and event watermark not actual external HTTP effect recovery. Need real controlled provider, durable ordinary result/retry/uncertain-case reconciliation through documented behavior and current worker restart; retain existing errors and policy.",
       "lease": {
         "owner": "ordinary native provider feasibility",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "0b624d1e09c0c306e0f2c96c106712a2ae228eff",
-      "evidence_refs": [],
-      "blocker": "Need actual supported MySQL8.4/worker runtime, exact current manual hosted execution."
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
+      "evidence_refs": [
+        "evidence/RC-01-crosswalk.md",
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
+      "blocker": "ENV: actual supported managed worker and controlled provider runtime unavailable locally; current exact hosted verification unavailable."
     },
     "INT-03": {
       "package": "D",
@@ -2051,15 +2083,17 @@
         "DX-05",
         "DX-07"
       ],
-      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
+      "next": "Actual ordinary authoring11/11 on current-source checkpoints, existing catalog/check/explain/preflight and known-stage worker launcher diagnostic in aip-service/src/preflight.rs; bounded diagnostic text only. Need independent agent diagnose/correct representative ordinary incorrect declaration/runtime configuration from public docs with fixed raw observations; current actual worker error/environment separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2076,15 +2110,17 @@
         "DX-03",
         "DX-04"
       ],
-      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
+      "next": "Existing catalog/diff/explain declared-only plan (aip-sdk-gen/src/public_catalog.rs, product/DEVELOPER-WORKFLOW.md). Actual independent offline authoring and diff checks11/11; DEFAULT-03 proves visibility gap and non-normative explanation proposal. Need explicit actual changed-definition scenario with meaningful compatibility/plan/cost boundaries, safe redacted output and independently verified correct interpretation. Offline plan does not authorize execution or prove actual cost.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/DEFAULT-03-preflight-visibility.md",
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2266,17 +2302,20 @@
         "OPS-07",
         "OPS-08"
       ],
-      "next": "Pure shared planner index equivalent over 8,000 complete comparisons and local CPU evidence; current product build/DB/runtime/RC remain separate.",
+      "next": "Existing readiness/preflight/diagnostics and deployment operations docs, current corrected known-stage worker diagnostic and actual bounded offline DEFAULT-03 reports (aip-service/src/preflight.rs, product/OPERATIONS.md). Prior scheduler/planner local CPU evidence is unrelated. Need actual current ordinary service restart/degraded readiness, trace/queue/budget/log evidence and operator recovery using documented controls; actual production load/worker provider unverified.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "d60598e26211d1ae18068af3ffbbde77cd5de72f",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/RC-01-crosswalk.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/DEFAULT-03-preflight-visibility.md",
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: supported managed worker and current hosted full operational environment unavailable; available PG diagnostics can continue."
     },
     "OPS-04": {
       "package": "E",
@@ -2365,18 +2404,17 @@
         "APP-05",
         "APP-06"
       ],
-      "next": "Two neutral exploratory product pilots verified; separate conventional FastAPI baseline implementation/reviewer, do not claim comparison until registered conditions and actual measured repeat evidence.",
+      "next": "Public ten-domain registry (tools/benchmark_kit/domain_registry.json, controlled-comparison-draft) and exploratory S04/S06 packets; actual kit tests/public pins but current draft unresolved, actual controlled attempts0 at receipt. Need frozen representative ordinary/variant/special scenarios with two changes, public/heldout provenance and mutation controls before scoring; no hidden material or outcome-based denominator edits.",
       "lease": {
         "owner": "independent baseline implementer and separate reviewer",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "f8167449c59fdb121338800789d5104e0af5f7c2",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/40",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/41",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/42",
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/BENCH-preparation-and-exploratory-s04-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2396,18 +2434,17 @@
         "APP-07",
         "APP-08"
       ],
-      "next": "Two neutral exploratory product pilots verified; separate conventional FastAPI baseline implementation/reviewer, do not claim comparison until registered conditions and actual measured repeat evidence.",
+      "next": "Actual exploratory AIP S04 independent native 6/6 cases58/58 and S06 native/integration joint12/12 116/116 on prior fixed CLI, scope explicit app expiry, response, catalogue/migration glue and fixture stores. These are independent exploratory observations not full ten-domain official installed runtime/native-vs-integration comparison. Need actual registered native and integration implementations/changes against current official product and fixed observable cases.",
       "lease": {
         "owner": "independent baseline implementer and separate reviewer",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "f8167449c59fdb121338800789d5104e0af5f7c2",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/40",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/41",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/42",
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/BENCH-preparation-and-exploratory-s04-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2422,15 +2459,17 @@
         "G-06",
         "APP-09"
       ],
-      "next": "Actual independent exploratory FastAPI+PG baseline S04 116/116 holdout, AIP prior native 58/58 with app glue. Matched integration/registered framework model repeated sample and cost/time measurement conditions still required.",
+      "next": "Actual exploratory independent FastAPI+PG S04 and S06 each joint12/12 cases116/116 observations, ASGI TestClient and local fixture providers as recorded, not registered comparable real transport or same conditions. Current controlled comparison draft tools/benchmark_kit/pilots/controlled-comparison-draft/proposal.json unresolved/unapproved. Need actual fair Spring/FastAPI/NestJS sample with fixed same requirements/model/environment/quality, exact raw time/token/code evidence. No superiority claim.",
       "lease": {
         "owner": "independent baseline implementer and separate reviewer",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": null,
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/BENCH-preparation-and-exploratory-s04-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2448,18 +2487,17 @@
         "DX-06",
         "APP-09"
       ],
-      "next": "Actual independent exploratory FastAPI+PG baseline S04 116/116 holdout, AIP prior native 58/58 with app glue. Matched integration/registered framework model repeated sample and cost/time measurement conditions still required.",
+      "next": "Current exploratory AIP/FastAPI direct LOC receipts and actual app gateway/expiry/catalogue/migration glue counted separately; no comparable timing/token/registered population distribution. Use tools/benchmark_kit/measure.py and actual frozen sample to compare total app code (declaration/config/extension/gateway/operations/changes), UX levels, failure costs, median/spread and independent reviewer. Not a model-repeat or functional-rate proxy.",
       "lease": {
         "owner": "independent baseline implementer and separate reviewer",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "f8167449c59fdb121338800789d5104e0af5f7c2",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/40",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/41",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/42",
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/BENCH-preparation-and-exploratory-s04-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2473,18 +2511,17 @@
       "previous_ids": [
         "APP-10"
       ],
-      "next": "Actual independent exploratory FastAPI+PG baseline S04 116/116 holdout, AIP prior native 58/58 with app glue. Matched integration/registered framework model repeated sample and cost/time measurement conditions still required.",
+      "next": "Exploratory sealed reviewer observations on earlier S04/S06 are real but not a new unseen registered holdout after absorbing ordinary app workaround into product. Current compatible fixes and independent generic runtime regression are not benchmark requalification. After specific feature fixes, rerun old fixed assertions then new independently sealed ordinary requirements with fixed denominator/conditions, no hidden material exposed, report actual remaining glue. G6 unverified.",
       "lease": {
         "owner": "independent baseline implementer and separate reviewer",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "f8167449c59fdb121338800789d5104e0af5f7c2",
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/40",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/41",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/42",
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/BENCH-preparation-and-exploratory-s04-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2498,7 +2535,7 @@
         "G-07",
         "APP-10"
       ],
-      "next": "Independent crosswalk of all 50 previously generic gaps now mapped to exact path/evidence or concrete remaining acceptance, alongside prior 126+FINAL crosswalk and current proof. Full assertion-level consistency / final independent review of all 103 and historical FINAL dispositions pending; no RC pass.",
+      "next": "Concrete 50 previously empty rows and 22 old mismatched routes reviewed with exact mapped references; final independent 103/126/FINAL documentary crosswalk acceptance recheck pending. Product/hosted RC not inferred.",
       "lease": {
         "owner": "purification supervisor and independent acceptance review",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
@@ -2530,17 +2567,20 @@
         "G-05",
         "APP-10"
       ],
-      "next": "Maintain exact inventory and positive independent coverage; distinguish retired app-specific interface from stable generic contract, verify remaining mandatory old gates.",
+      "next": "Exact current required RC not run; prior adc4b691 run52199483062 3/6 and old required workflows still invoke removed porting tree. Historical 7262182b RC success is historical only. Use current full fixed SHA manual workflow and actual required jobs, preserve exact gates until reviewed equivalent independent assertions/approved historical scope. Offline receipt consistency validates shape only, not truth. No full RC or skip waiver claimed.",
       "lease": {
         "owner": "purification supervisor and independent acceptance review",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": null,
+      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
-        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
+        "evidence/RC-01-crosswalk.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
       ],
-      "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
+      "blocker": "ENV: manual hosted dispatch unavailable and real Chromium/Docker/MySQL/worker environment unavailable. DECISION: old mandatory gate equivalence/experimental retired scope pending."
     },
     "RC-03": {
       "package": "G",
@@ -2619,11 +2659,14 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T03:25:00Z",
+  "updated_utc": "2026-12-28T03:33:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "fb40b2f93bd12002e570ce243d378e1d1db57fbd",
+  "source_checkpoint": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
-  "latest_main_checkpoint": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
+  "latest_main_checkpoint": "eea129ef0ba42ae433010b111cac8adcd2fd75e0",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
-  "canonical_status_note": "Candidate statuses mark started/audited/implemented-partial work only. No DONE, acceptance criteria and priorities unchanged; main baseline retained separately until verified integration."
+  "canonical_status_note": "Candidate: one specific documentation-only PHI-01 DONE, 48 IN_PROGRESS, 2 VERIFIED_PENDING_REVIEW (ARCH-01/PHI-03), 52 BASELINE_REVIEW; main: one documentation-only DONE, 18 IN_PROGRESS, 84 BASELINE_REVIEW. No product feature or RC acceptance inferred; all 103 IDs, acceptance criteria and priorities unchanged.",
+  "canonical_main_baseline": "f5cf84cf111d59381efc84b17fc2e252775ad460",
+  "canonical_checklist_prior_routing_sha256": "5e7947b2aa8af0c596c4ce115f8129149ba7d0f52bdedbfc79eb43777578db08",
+  "canonical_main_checklist_sha256": "297fa0e8021441c1791c333716b44ae93878ea96ec5fd549378ea1948ae70509"
 }
