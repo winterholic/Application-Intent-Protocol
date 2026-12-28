@@ -1,0 +1,20 @@
+actor Curator
+
+resource Curator {
+  fields { id: Id }
+  rows read when id = actor
+}
+
+resource Tool {
+  fields { id: Id; owner: Curator; label: Text(1..48); condition: Int(1..5); reviewed: Bool }
+  rows read when owner = actor
+  expose create { allow owner = actor; fields owner, label, condition, reviewed }
+  expose read {
+    select id, label, condition, reviewed
+    filter reviewed.eq
+    sort id
+    budget { rows 5; depth 1; deadline 2s; cost 1000 }
+  }
+  transition review { allow owner = actor; from reviewed = false; to reviewed = true }
+  expose apply review { target id; bulk maxRows 1 }
+}

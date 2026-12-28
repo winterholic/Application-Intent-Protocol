@@ -1100,26 +1100,7 @@ impl Parser {
     fn extension_with_policy(&mut self, span: Span, operation: bool) -> R<Extension> {
         let kind = self.ident()?;
         let name = self.ident()?;
-        let mut x = Extension {
-            kind,
-            name,
-            input: vec![],
-            output: vec![],
-            access: vec![],
-            effect: String::new(),
-            deadline_ms: None,
-            implementation: String::new(),
-            allow: None,
-            native_keyed: None,
-            internal: false,
-            chunk: vec![],
-            max_chunks: None,
-            max_bytes: None,
-            priority: None,
-            queue: None,
-            workflow: None,
-            span,
-        };
+        let mut x = Extension::new(kind, name, span);
         let mut xseen = BTreeSet::new();
         self.expect_sym("{")?;
         loop {
@@ -1250,7 +1231,7 @@ impl Parser {
     }
 
     fn workflow(&mut self, span: Span) -> R<Workflow> {
-        let mut w = Workflow { expire_ms: None, failure: None, steps: vec![], result: vec![], span };
+        let mut w = Workflow::new(span);
         let mut seen = BTreeSet::new();
         let mut names = BTreeSet::new();
         self.expect_sym("{")?;
@@ -1286,8 +1267,7 @@ impl Parser {
     }
 
     fn workflow_step(&mut self, name: String, span: Span) -> R<WorkflowStep> {
-        let mut step =
-            WorkflowStep { name, after: vec![], operation: None, each: None, with: vec![], wait: None, payload: vec![], allow: None, span };
+        let mut step = WorkflowStep::new(name, span);
         let mut seen = BTreeSet::new();
         self.expect_sym("{")?;
         loop {

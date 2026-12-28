@@ -286,6 +286,34 @@ pub struct Extension {
     pub span: Span,
 }
 
+impl Extension {
+    /// Start an authoring surface with only declared identity. Optional fields
+    /// remain absent until parsed; semantic defaults belong to the analyzer,
+    /// not the text or host frontends.
+    pub(crate) fn new(kind: String, name: String, span: Span) -> Self {
+        Self {
+            kind,
+            name,
+            input: vec![],
+            output: vec![],
+            access: vec![],
+            effect: String::new(),
+            deadline_ms: None,
+            implementation: String::new(),
+            allow: None,
+            native_keyed: None,
+            internal: false,
+            chunk: vec![],
+            max_chunks: None,
+            max_bytes: None,
+            priority: None,
+            queue: None,
+            workflow: None,
+            span,
+        }
+    }
+}
+
 /// A server-owned workflow declared on an `operation job`. Every step runs as an independent durable job (or waits for a
 /// signal); the parent has no worker of its own.
 #[derive(Debug, Clone)]
@@ -299,6 +327,13 @@ pub struct Workflow {
     pub span: Span,
 }
 
+impl Workflow {
+    /// Omission is represented identically across all five authoring forms.
+    pub(crate) fn new(span: Span) -> Self {
+        Self { expire_ms: None, failure: None, steps: vec![], result: vec![], span }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct WorkflowStep {
     pub name: String,
@@ -310,6 +345,12 @@ pub struct WorkflowStep {
     pub payload: Params,
     pub allow: Option<Expr>,
     pub span: Span,
+}
+
+impl WorkflowStep {
+    pub(crate) fn new(name: String, span: Span) -> Self {
+        Self { name, after: vec![], operation: None, each: None, with: vec![], wait: None, payload: vec![], allow: None, span }
+    }
 }
 
 #[derive(Debug, Clone)]

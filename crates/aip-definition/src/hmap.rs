@@ -539,26 +539,8 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
         allowed.extend(["allow", "native", "chunk", "maxChunks", "maxBytes", "priority", "queue", "workflow"]);
     }
     keys(eo, &allowed, "extension")?;
-    let mut ext = Extension {
-        kind: s(req(eo, "kind", span, "extension")?.0, span, "kind")?.to_string(),
-        name: name.to_string(),
-        input: vec![],
-        output: vec![],
-        access: vec![],
-        effect: String::new(),
-        deadline_ms: None,
-        implementation: String::new(),
-        allow: None,
-        native_keyed: None,
-        internal: false,
-        chunk: vec![],
-        max_chunks: None,
-        max_bytes: None,
-        priority: None,
-        queue: None,
-        workflow: None,
-        span,
-    };
+    let kind = s(req(eo, "kind", span, "extension")?.0, span, "kind")?.to_string();
+    let mut ext = Extension::new(kind, name.to_string(), span);
     if let Some((p, ps)) = get(eo, "input") {
         ext.input = params(p, ps)?;
     }
@@ -626,7 +608,7 @@ fn bindings(l: &Lit, sp: Span, what: &str) -> R<Vec<(String, Binding)>> {
 fn workflow(value: &Lit, span: Span) -> R<Workflow> {
     let wo = obj(value, span, "workflow")?;
     keys(wo, &["expire", "failure", "steps", "result"], "workflow")?;
-    let mut w = Workflow { expire_ms: None, failure: None, steps: vec![], result: vec![], span };
+    let mut w = Workflow::new(span);
     if let Some((v, vs)) = get(wo, "expire") {
         w.expire_ms = Some(parse_workflow_duration_str(s(v, vs, "expire")?, inner(vs))?);
     }
@@ -637,17 +619,7 @@ fn workflow(value: &Lit, span: Span) -> R<Workflow> {
     for (name, step, st) in obj(steps, ss, "steps")? {
         let so = obj(step, *st, "workflow step")?;
         keys(so, &["after", "operation", "each", "with", "wait", "payload", "allow"], "workflow step")?;
-        let mut out = WorkflowStep {
-            name: name.clone(),
-            after: vec![],
-            operation: None,
-            each: None,
-            with: vec![],
-            wait: None,
-            payload: vec![],
-            allow: None,
-            span: *st,
-        };
+        let mut out = WorkflowStep::new(name.clone(), *st);
         if let Some((v, vs)) = get(so, "after") {
             out.after = strs(v, vs, "after")?;
         }

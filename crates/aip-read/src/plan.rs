@@ -1262,10 +1262,14 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
             if !rf["fieldRead"][f].is_null() {
                 return rej("WIRE.POLICY_FIELD_NOT_FILTERABLE", format!("`{f}`에는 field read 정책이 있어 sort에 쓸 수 없음"));
             }
-            let dir = match so.get("dir").and_then(Value::as_str).unwrap_or("asc") {
-                "asc" => "ASC",
-                "desc" => "DESC",
-                d => return rej("WIRE.BAD_REQUEST", format!("정렬 방향 `{d}`")),
+            // Omission selects the documented default; an explicit invalid value
+            // must not silently change the requested ordering.
+            let descending = match so.get("dir") {
+                None => false,
+                Some(Value::String(d)) if d == "asc" => false,
+                Some(Value::String(d)) if d == "desc" => true,
+                Some(Value::String(d)) => return rej("WIRE.BAD_REQUEST", format!("정렬 방향 `{d}`")),
+                _ => return rej("WIRE.BAD_REQUEST", "sort.dir must be asc or desc"),
             };
             let sort_value = if relation_sort {
                 if dialect.is_mysql() || (cursor_on && budget["nullableCursor"] != true) {
@@ -1286,13 +1290,14 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
             } else {
                 cx.qualified(&t, &column(facts, res, f).ok_or_else(|| internal("sort 필드 없음".into()))?)
             };
-            order.push(order_term(dialect, &sort_value, dir == "DESC"));
-            sort_keys.push((f.to_string(), dir == "DESC"));
+            order.push(order_term(dialect, &sort_value, descending));
+            sort_keys.push((f.to_string(), descending));
         }
     }
-    // 같은 값이 많을 때 페이지가 흔들리지 않게 항상 id를 마지막 정렬 키로 둔다.
-    order.push(format!("{} ASC", cx.qualified(&t, "id")));
+    // An explicitly sorted id already determines a unique order. Append the
+    // same implicit tie-breaker to the ordering and cursor only when absent.
     if !sort_keys.iter().any(|(f, _)| f == "id") {
+        order.push(format!("{} ASC", cx.qualified(&t, "id")));
         sort_keys.push(("id".to_string(), false));
     }
 

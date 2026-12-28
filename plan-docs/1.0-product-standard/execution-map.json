@@ -1,0 +1,2431 @@
+{
+  "schema": "aip.1.0.derived-execution-queue.v1",
+  "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
+  "canonical_main": "284b44bd2c5c8a4ffd2a61b1e59b56c5376c240d",
+  "canonical_checklist_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
+  "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
+  "packages": {
+    "A": [
+      "PHI-01",
+      "PHI-02",
+      "PHI-03",
+      "CLEAN-01",
+      "CLEAN-02",
+      "CLEAN-03",
+      "CLEAN-04",
+      "ARCH-01",
+      "ARCH-02",
+      "ARCH-03",
+      "ARCH-04",
+      "ARCH-05",
+      "RC-01"
+    ],
+    "B": [
+      "LANG-01",
+      "LANG-02",
+      "LANG-03",
+      "LANG-04",
+      "DEFAULT-01",
+      "DEFAULT-02",
+      "DEFAULT-03",
+      "DEFAULT-04",
+      "SEC-01",
+      "SEC-02",
+      "SEC-03",
+      "SEC-04",
+      "SDK-01",
+      "SDK-02",
+      "SDK-03",
+      "SDK-04"
+    ],
+    "C": [
+      "DATA-01",
+      "DATA-02",
+      "DATA-03",
+      "DATA-04",
+      "DATA-05",
+      "DATA-06",
+      "DATA-07",
+      "DATA-08",
+      "AUTH-01",
+      "AUTH-02",
+      "AUTH-03",
+      "AUTH-04",
+      "AUTH-05",
+      "HTTP-01",
+      "HTTP-02",
+      "HTTP-03",
+      "HTTP-04",
+      "HTTP-05",
+      "HTTP-06",
+      "HTTP-07",
+      "BIZ-01",
+      "BIZ-02",
+      "BIZ-03",
+      "BIZ-04"
+    ],
+    "D": [
+      "FLOW-01",
+      "FLOW-02",
+      "FLOW-03",
+      "FLOW-04",
+      "JOB-01",
+      "JOB-02",
+      "JOB-03",
+      "JOB-04",
+      "CACHE-01",
+      "CACHE-02",
+      "CACHE-03",
+      "RT-01",
+      "RT-02",
+      "RT-03",
+      "RT-04",
+      "FILE-01",
+      "FILE-02",
+      "FILE-03",
+      "INT-01",
+      "INT-02",
+      "INT-03",
+      "INT-04",
+      "INT-05",
+      "EXT-01",
+      "EXT-02",
+      "EXT-03",
+      "EXT-04"
+    ],
+    "E": [
+      "AI-01",
+      "AI-02",
+      "AI-03",
+      "AI-04",
+      "DX-01",
+      "DX-02",
+      "DX-03",
+      "DX-04",
+      "OPS-01",
+      "OPS-02",
+      "OPS-03",
+      "OPS-04",
+      "OPS-05",
+      "OPS-06"
+    ],
+    "F": [
+      "BENCH-01",
+      "BENCH-02",
+      "BENCH-03",
+      "BENCH-04",
+      "BENCH-05"
+    ],
+    "G": [
+      "RC-02",
+      "RC-03",
+      "RC-04",
+      "RC-05"
+    ]
+  },
+  "items": {
+    "PHI-01": {
+      "package": "A",
+      "priority": "P0",
+      "canonical_row": "PHI-01",
+      "acceptance_dependencies": [],
+      "previous_ids": [
+        "G-01"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "PHI-02": {
+      "package": "A",
+      "priority": "P0",
+      "canonical_row": "PHI-02",
+      "acceptance_dependencies": [
+        "PHI-01"
+      ],
+      "previous_ids": [
+        "G-07"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "PHI-03": {
+      "package": "A",
+      "priority": "P0",
+      "canonical_row": "PHI-03",
+      "acceptance_dependencies": [
+        "PHI-01",
+        "PHI-02",
+        "RC-01"
+      ],
+      "previous_ids": [
+        "APP-11"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "CLEAN-01": {
+      "package": "A",
+      "priority": "P0",
+      "canonical_row": "CLEAN-01",
+      "acceptance_dependencies": [],
+      "previous_ids": [],
+      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "lease": {
+        "owner": "purification / independent verification",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+    },
+    "CLEAN-02": {
+      "package": "A",
+      "priority": "P0",
+      "canonical_row": "CLEAN-02",
+      "acceptance_dependencies": [
+        "CLEAN-01"
+      ],
+      "previous_ids": [
+        "APP-01",
+        "APP-02",
+        "APP-05",
+        "APP-06"
+      ],
+      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "lease": {
+        "owner": "purification / independent verification",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+    },
+    "CLEAN-03": {
+      "package": "A",
+      "priority": "P0",
+      "canonical_row": "CLEAN-03",
+      "acceptance_dependencies": [
+        "CLEAN-02"
+      ],
+      "previous_ids": [
+        "G-03"
+      ],
+      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "lease": {
+        "owner": "purification / independent verification",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+    },
+    "CLEAN-04": {
+      "package": "A",
+      "priority": "P0",
+      "canonical_row": "CLEAN-04",
+      "acceptance_dependencies": [
+        "CLEAN-03"
+      ],
+      "previous_ids": [],
+      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "lease": {
+        "owner": "purification / independent verification",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+    },
+    "ARCH-01": {
+      "package": "A",
+      "priority": "P0",
+      "canonical_row": "ARCH-01",
+      "acceptance_dependencies": [],
+      "previous_ids": [
+        "G-03"
+      ],
+      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "lease": {
+        "owner": "purification / independent verification",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+    },
+    "ARCH-02": {
+      "package": "A",
+      "priority": "P0",
+      "canonical_row": "ARCH-02",
+      "acceptance_dependencies": [
+        "ARCH-01"
+      ],
+      "previous_ids": [],
+      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "lease": {
+        "owner": "purification / independent verification",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+    },
+    "ARCH-03": {
+      "package": "A",
+      "priority": "P0",
+      "canonical_row": "ARCH-03",
+      "acceptance_dependencies": [
+        "ARCH-01"
+      ],
+      "previous_ids": [
+        "EXEC-10"
+      ],
+      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "lease": {
+        "owner": "purification / independent verification",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+    },
+    "ARCH-04": {
+      "package": "A",
+      "priority": "P0",
+      "canonical_row": "ARCH-04",
+      "acceptance_dependencies": [
+        "ARCH-01",
+        "ARCH-02"
+      ],
+      "previous_ids": [
+        "G-03"
+      ],
+      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "lease": {
+        "owner": "purification / independent verification",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+    },
+    "ARCH-05": {
+      "package": "A",
+      "priority": "P0",
+      "canonical_row": "ARCH-05",
+      "acceptance_dependencies": [
+        "ARCH-01",
+        "ARCH-03"
+      ],
+      "previous_ids": [
+        "RT-13",
+        "RT-14"
+      ],
+      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "lease": {
+        "owner": "purification / independent verification",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+    },
+    "LANG-01": {
+      "package": "B",
+      "priority": "P0",
+      "canonical_row": "LANG-01",
+      "acceptance_dependencies": [
+        "ARCH-01"
+      ],
+      "previous_ids": [
+        "OPS-02"
+      ],
+      "next": "Focused five-form default/partial behavior candidate; compile and review integrated candidate before acceptance.",
+      "lease": {
+        "owner": "definition and independent reviewer",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "0f0e8b84a9d50474f855a320134bdff8ee19ea56",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": null
+    },
+    "LANG-02": {
+      "package": "B",
+      "priority": "P0",
+      "canonical_row": "LANG-02",
+      "acceptance_dependencies": [
+        "LANG-01"
+      ],
+      "previous_ids": [
+        "EXEC-02",
+        "EXEC-08",
+        "OPS-02",
+        "DX-02"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "LANG-03": {
+      "package": "B",
+      "priority": "P0",
+      "canonical_row": "LANG-03",
+      "acceptance_dependencies": [
+        "LANG-01",
+        "ARCH-03"
+      ],
+      "previous_ids": [
+        "DATA-16",
+        "EXEC-04"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "LANG-04": {
+      "package": "B",
+      "priority": "P1",
+      "canonical_row": "LANG-04",
+      "acceptance_dependencies": [
+        "LANG-01",
+        "LANG-03"
+      ],
+      "previous_ids": [],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "DEFAULT-01": {
+      "package": "B",
+      "priority": "P0",
+      "canonical_row": "DEFAULT-01",
+      "acceptance_dependencies": [
+        "LANG-01"
+      ],
+      "previous_ids": [
+        "OPS-11"
+      ],
+      "next": "Focused five-form default/partial behavior candidate; compile and review integrated candidate before acceptance.",
+      "lease": {
+        "owner": "definition and independent reviewer",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "0f0e8b84a9d50474f855a320134bdff8ee19ea56",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": null
+    },
+    "DEFAULT-02": {
+      "package": "B",
+      "priority": "P0",
+      "canonical_row": "DEFAULT-02",
+      "acceptance_dependencies": [
+        "DEFAULT-01"
+      ],
+      "previous_ids": [
+        "SEC-03",
+        "EXEC-06",
+        "EXEC-09"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "DEFAULT-03": {
+      "package": "B",
+      "priority": "P0",
+      "canonical_row": "DEFAULT-03",
+      "acceptance_dependencies": [
+        "DEFAULT-01"
+      ],
+      "previous_ids": [
+        "OPS-11"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "DEFAULT-04": {
+      "package": "B",
+      "priority": "P0",
+      "canonical_row": "DEFAULT-04",
+      "acceptance_dependencies": [
+        "DEFAULT-01",
+        "LANG-01"
+      ],
+      "previous_ids": [],
+      "next": "Focused five-form default/partial behavior candidate; compile and review integrated candidate before acceptance.",
+      "lease": {
+        "owner": "definition and independent reviewer",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "0f0e8b84a9d50474f855a320134bdff8ee19ea56",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": null
+    },
+    "DATA-01": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "DATA-01",
+      "acceptance_dependencies": [
+        "LANG-02"
+      ],
+      "previous_ids": [
+        "DATA-07",
+        "DATA-17",
+        "DATA-18",
+        "DATA-19",
+        "DATA-23"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "DATA-02": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "DATA-02",
+      "acceptance_dependencies": [
+        "DATA-01",
+        "ARCH-03"
+      ],
+      "previous_ids": [
+        "DATA-06",
+        "DATA-08",
+        "DATA-09",
+        "DATA-10",
+        "DATA-11",
+        "DATA-12",
+        "DATA-15"
+      ],
+      "next": "Verify plan defaults, typed sort compatibility, PG/MySQL semantic parity; actual integrated database verification.",
+      "lease": {
+        "owner": "read planner and independent reviewer",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "71bdefe966780e2802cea7d9ca9e90b0158a0e30",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": null
+    },
+    "DATA-03": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "DATA-03",
+      "acceptance_dependencies": [
+        "DATA-01",
+        "LANG-03"
+      ],
+      "previous_ids": [
+        "DATA-01",
+        "DATA-02",
+        "DATA-03",
+        "DATA-04",
+        "DATA-05",
+        "DATA-06",
+        "DATA-07",
+        "DATA-14",
+        "DATA-15",
+        "DATA-16",
+        "SEC-01"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "DATA-04": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "DATA-04",
+      "acceptance_dependencies": [
+        "ARCH-03",
+        "LANG-02"
+      ],
+      "previous_ids": [
+        "EXEC-03"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "DATA-05": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "DATA-05",
+      "acceptance_dependencies": [
+        "ARCH-03",
+        "SEC-01"
+      ],
+      "previous_ids": [
+        "SEC-04"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "DATA-06": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "DATA-06",
+      "acceptance_dependencies": [
+        "DATA-04",
+        "LANG-03",
+        "BIZ-04"
+      ],
+      "previous_ids": [
+        "DATA-20",
+        "DATA-21"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "DATA-07": {
+      "package": "C",
+      "priority": "P1",
+      "canonical_row": "DATA-07",
+      "acceptance_dependencies": [
+        "DATA-02",
+        "DATA-03"
+      ],
+      "previous_ids": [
+        "DATA-05",
+        "DATA-13"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "DATA-08": {
+      "package": "C",
+      "priority": "P1",
+      "canonical_row": "DATA-08",
+      "acceptance_dependencies": [
+        "DATA-06"
+      ],
+      "previous_ids": [
+        "DATA-20",
+        "RT-07"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "AUTH-01": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "AUTH-01",
+      "acceptance_dependencies": [
+        "ARCH-03",
+        "DEFAULT-01"
+      ],
+      "previous_ids": [
+        "SEC-02",
+        "SEC-08"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "AUTH-02": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "AUTH-02",
+      "acceptance_dependencies": [
+        "AUTH-01",
+        "DEFAULT-02"
+      ],
+      "previous_ids": [],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "AUTH-03": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "AUTH-03",
+      "acceptance_dependencies": [
+        "AUTH-01",
+        "DEFAULT-02"
+      ],
+      "previous_ids": [
+        "SEC-13",
+        "HTTP-06"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "AUTH-04": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "AUTH-04",
+      "acceptance_dependencies": [
+        "AUTH-01"
+      ],
+      "previous_ids": [
+        "SEC-06"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "AUTH-05": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "AUTH-05",
+      "acceptance_dependencies": [
+        "AUTH-01",
+        "AUTH-02",
+        "AUTH-03",
+        "AUTH-04"
+      ],
+      "previous_ids": [
+        "SEC-07",
+        "SEC-08",
+        "HTTP-06"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "SEC-01": {
+      "package": "B",
+      "priority": "P0",
+      "canonical_row": "SEC-01",
+      "acceptance_dependencies": [
+        "ARCH-03",
+        "AUTH-01"
+      ],
+      "previous_ids": [
+        "SEC-01",
+        "SEC-03"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "SEC-02": {
+      "package": "B",
+      "priority": "P0",
+      "canonical_row": "SEC-02",
+      "acceptance_dependencies": [
+        "SEC-01"
+      ],
+      "previous_ids": [
+        "SEC-02",
+        "SEC-04",
+        "SEC-05",
+        "SEC-07",
+        "APP-04"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "SEC-03": {
+      "package": "B",
+      "priority": "P0",
+      "canonical_row": "SEC-03",
+      "acceptance_dependencies": [
+        "SEC-01",
+        "DEFAULT-01"
+      ],
+      "previous_ids": [
+        "SEC-11",
+        "SEC-12"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "SEC-04": {
+      "package": "B",
+      "priority": "P1",
+      "canonical_row": "SEC-04",
+      "acceptance_dependencies": [
+        "SEC-01",
+        "SEC-03"
+      ],
+      "previous_ids": [
+        "SEC-09",
+        "SEC-10",
+        "SEC-13",
+        "SEC-14"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "HTTP-01": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "HTTP-01",
+      "acceptance_dependencies": [
+        "ARCH-03",
+        "LANG-02",
+        "AUTH-01"
+      ],
+      "previous_ids": [
+        "HTTP-01"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "HTTP-02": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "HTTP-02",
+      "acceptance_dependencies": [
+        "HTTP-01"
+      ],
+      "previous_ids": [
+        "HTTP-02"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "HTTP-03": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "HTTP-03",
+      "acceptance_dependencies": [
+        "HTTP-01",
+        "SEC-03"
+      ],
+      "previous_ids": [
+        "SEC-12",
+        "EXEC-10"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "HTTP-04": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "HTTP-04",
+      "acceptance_dependencies": [
+        "HTTP-02",
+        "INT-02"
+      ],
+      "previous_ids": [
+        "HTTP-12"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "HTTP-05": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "HTTP-05",
+      "acceptance_dependencies": [
+        "HTTP-01",
+        "FILE-01"
+      ],
+      "previous_ids": [
+        "HTTP-03"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "HTTP-06": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "HTTP-06",
+      "acceptance_dependencies": [
+        "HTTP-01",
+        "HTTP-02"
+      ],
+      "previous_ids": [
+        "HTTP-07"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "HTTP-07": {
+      "package": "C",
+      "priority": "P2",
+      "canonical_row": "HTTP-07",
+      "acceptance_dependencies": [
+        "HTTP-01",
+        "ARCH-05"
+      ],
+      "previous_ids": [
+        "HTTP-08"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "BIZ-01": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "BIZ-01",
+      "acceptance_dependencies": [
+        "LANG-03",
+        "ARCH-03"
+      ],
+      "previous_ids": [
+        "DATA-16",
+        "EXEC-04",
+        "EXEC-05"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "BIZ-02": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "BIZ-02",
+      "acceptance_dependencies": [
+        "BIZ-01"
+      ],
+      "previous_ids": [
+        "EXEC-05",
+        "JOB-03"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "BIZ-03": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "BIZ-03",
+      "acceptance_dependencies": [
+        "BIZ-01",
+        "SEC-01"
+      ],
+      "previous_ids": [
+        "DATA-23",
+        "EXEC-06",
+        "EXEC-08"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "BIZ-04": {
+      "package": "C",
+      "priority": "P0",
+      "canonical_row": "BIZ-04",
+      "acceptance_dependencies": [
+        "ARCH-03",
+        "BIZ-01"
+      ],
+      "previous_ids": [
+        "SEC-05",
+        "EXEC-07"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "FLOW-01": {
+      "package": "D",
+      "priority": "P0",
+      "canonical_row": "FLOW-01",
+      "acceptance_dependencies": [
+        "BIZ-01",
+        "BIZ-02",
+        "JOB-01"
+      ],
+      "previous_ids": [
+        "JOB-01",
+        "JOB-02",
+        "JOB-03",
+        "JOB-04"
+      ],
+      "next": "Focused five-form default/partial behavior candidate; compile and review integrated candidate before acceptance.",
+      "lease": {
+        "owner": "definition and independent reviewer",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "0f0e8b84a9d50474f855a320134bdff8ee19ea56",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": null
+    },
+    "FLOW-02": {
+      "package": "D",
+      "priority": "P0",
+      "canonical_row": "FLOW-02",
+      "acceptance_dependencies": [
+        "FLOW-01",
+        "INT-02",
+        "JOB-02"
+      ],
+      "previous_ids": [
+        "JOB-06"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "FLOW-03": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "FLOW-03",
+      "acceptance_dependencies": [
+        "FLOW-01",
+        "SEC-01"
+      ],
+      "previous_ids": [
+        "JOB-05",
+        "APP-04"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "FLOW-04": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "FLOW-04",
+      "acceptance_dependencies": [
+        "FLOW-01",
+        "FLOW-02"
+      ],
+      "previous_ids": [],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "JOB-01": {
+      "package": "D",
+      "priority": "P0",
+      "canonical_row": "JOB-01",
+      "acceptance_dependencies": [
+        "ARCH-03"
+      ],
+      "previous_ids": [
+        "JOB-01",
+        "JOB-12"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "JOB-02": {
+      "package": "D",
+      "priority": "P0",
+      "canonical_row": "JOB-02",
+      "acceptance_dependencies": [
+        "JOB-01",
+        "DEFAULT-02"
+      ],
+      "previous_ids": [
+        "JOB-07",
+        "JOB-08"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "JOB-03": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "JOB-03",
+      "acceptance_dependencies": [
+        "JOB-01",
+        "JOB-02"
+      ],
+      "previous_ids": [
+        "JOB-09"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "JOB-04": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "JOB-04",
+      "acceptance_dependencies": [
+        "JOB-01",
+        "JOB-02"
+      ],
+      "previous_ids": [
+        "JOB-12",
+        "OPS-09"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "CACHE-01": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "CACHE-01",
+      "acceptance_dependencies": [
+        "DEFAULT-01",
+        "SEC-01",
+        "DATA-02"
+      ],
+      "previous_ids": [
+        "DATA-22"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "CACHE-02": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "CACHE-02",
+      "acceptance_dependencies": [
+        "CACHE-01",
+        "DEFAULT-02"
+      ],
+      "previous_ids": [
+        "DATA-22",
+        "RT-12"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "CACHE-03": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "CACHE-03",
+      "acceptance_dependencies": [
+        "CACHE-02",
+        "ARCH-05"
+      ],
+      "previous_ids": [
+        "DATA-22"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "RT-01": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "RT-01",
+      "acceptance_dependencies": [
+        "SEC-02",
+        "ARCH-03"
+      ],
+      "previous_ids": [
+        "RT-01",
+        "RT-03",
+        "APP-07"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "RT-02": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "RT-02",
+      "acceptance_dependencies": [
+        "RT-01"
+      ],
+      "previous_ids": [
+        "JOB-10",
+        "RT-02"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "RT-03": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "RT-03",
+      "acceptance_dependencies": [
+        "RT-01",
+        "RT-02"
+      ],
+      "previous_ids": [
+        "HTTP-04",
+        "HTTP-05"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "RT-04": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "RT-04",
+      "acceptance_dependencies": [
+        "RT-01",
+        "FLOW-01"
+      ],
+      "previous_ids": [
+        "JOB-10",
+        "RT-04",
+        "APP-07"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "FILE-01": {
+      "package": "D",
+      "priority": "P0",
+      "canonical_row": "FILE-01",
+      "acceptance_dependencies": [
+        "ARCH-03",
+        "DEFAULT-02",
+        "SEC-01"
+      ],
+      "previous_ids": [
+        "HTTP-03",
+        "RT-05",
+        "RT-07"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "FILE-02": {
+      "package": "D",
+      "priority": "P0",
+      "canonical_row": "FILE-02",
+      "acceptance_dependencies": [
+        "FILE-01",
+        "ARCH-05"
+      ],
+      "previous_ids": [
+        "RT-08"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "FILE-03": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "FILE-03",
+      "acceptance_dependencies": [
+        "FILE-01",
+        "FILE-02"
+      ],
+      "previous_ids": [
+        "RT-05",
+        "RT-06",
+        "RT-09"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "INT-01": {
+      "package": "D",
+      "priority": "P0",
+      "canonical_row": "INT-01",
+      "acceptance_dependencies": [
+        "ARCH-05",
+        "DEFAULT-01"
+      ],
+      "previous_ids": [],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "INT-02": {
+      "package": "D",
+      "priority": "P0",
+      "canonical_row": "INT-02",
+      "acceptance_dependencies": [
+        "INT-01",
+        "JOB-01"
+      ],
+      "previous_ids": [
+        "JOB-07",
+        "HTTP-04",
+        "HTTP-11",
+        "HTTP-12"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "INT-03": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "INT-03",
+      "acceptance_dependencies": [
+        "INT-02",
+        "FLOW-02"
+      ],
+      "previous_ids": [
+        "HTTP-09",
+        "HTTP-10"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "INT-04": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "INT-04",
+      "acceptance_dependencies": [
+        "INT-01"
+      ],
+      "previous_ids": [
+        "SEC-10",
+        "JOB-11",
+        "RT-10",
+        "RT-11",
+        "RT-12",
+        "APP-08"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "INT-05": {
+      "package": "D",
+      "priority": "P2",
+      "canonical_row": "INT-05",
+      "acceptance_dependencies": [
+        "INT-01"
+      ],
+      "previous_ids": [],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "EXT-01": {
+      "package": "D",
+      "priority": "P0",
+      "canonical_row": "EXT-01",
+      "acceptance_dependencies": [
+        "LANG-02",
+        "ARCH-03"
+      ],
+      "previous_ids": [
+        "DATA-15",
+        "EXEC-01",
+        "EXEC-02",
+        "EXEC-03",
+        "EXEC-12",
+        "RT-06",
+        "RT-07",
+        "RT-10",
+        "OPS-02",
+        "APP-08"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "EXT-02": {
+      "package": "D",
+      "priority": "P0",
+      "canonical_row": "EXT-02",
+      "acceptance_dependencies": [
+        "EXT-01"
+      ],
+      "previous_ids": [
+        "EXEC-11",
+        "EXEC-12"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "EXT-03": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "EXT-03",
+      "acceptance_dependencies": [
+        "EXT-02"
+      ],
+      "previous_ids": [
+        "EXEC-11"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "EXT-04": {
+      "package": "D",
+      "priority": "P1",
+      "canonical_row": "EXT-04",
+      "acceptance_dependencies": [
+        "EXT-01"
+      ],
+      "previous_ids": [
+        "EXEC-09"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "SDK-01": {
+      "package": "B",
+      "priority": "P0",
+      "canonical_row": "SDK-01",
+      "acceptance_dependencies": [
+        "LANG-02",
+        "DATA-01"
+      ],
+      "previous_ids": [
+        "DATA-17",
+        "DATA-18",
+        "DATA-19"
+      ],
+      "next": "Preserve documented current fingerprint; develop compatibility decision and exact proof before changing public scalar API.",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": "Public type/fingerprint compatibility decision; continue unrelated work."
+    },
+    "SDK-02": {
+      "package": "B",
+      "priority": "P0",
+      "canonical_row": "SDK-02",
+      "acceptance_dependencies": [
+        "SDK-01",
+        "LANG-01"
+      ],
+      "previous_ids": [
+        "HTTP-05",
+        "RT-01",
+        "OPS-06"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "SDK-03": {
+      "package": "B",
+      "priority": "P0",
+      "canonical_row": "SDK-03",
+      "acceptance_dependencies": [
+        "SDK-01",
+        "LANG-01"
+      ],
+      "previous_ids": [
+        "EXEC-01",
+        "OPS-02"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "SDK-04": {
+      "package": "B",
+      "priority": "P1",
+      "canonical_row": "SDK-04",
+      "acceptance_dependencies": [
+        "SDK-03",
+        "EXT-01"
+      ],
+      "previous_ids": [
+        "OPS-01"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "AI-01": {
+      "package": "E",
+      "priority": "P0",
+      "canonical_row": "AI-01",
+      "acceptance_dependencies": [
+        "LANG-01",
+        "DEFAULT-03"
+      ],
+      "previous_ids": [
+        "DX-01",
+        "DX-02",
+        "DX-06"
+      ],
+      "next": "Verify progressive example with exact new CLI/SDK; distinguish ordinary native journey and managed extension.",
+      "lease": {
+        "owner": "independent developer experience",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "7666b2020907b2fcd0ea3d8d363651738ed034dd",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": null
+    },
+    "AI-02": {
+      "package": "E",
+      "priority": "P0",
+      "canonical_row": "AI-02",
+      "acceptance_dependencies": [
+        "LANG-02",
+        "AI-01"
+      ],
+      "previous_ids": [
+        "DX-05",
+        "DX-07"
+      ],
+      "next": "Verify progressive example with exact new CLI/SDK; distinguish ordinary native journey and managed extension.",
+      "lease": {
+        "owner": "independent developer experience",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "7666b2020907b2fcd0ea3d8d363651738ed034dd",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": null
+    },
+    "AI-03": {
+      "package": "E",
+      "priority": "P1",
+      "canonical_row": "AI-03",
+      "acceptance_dependencies": [
+        "AI-01",
+        "DEFAULT-03"
+      ],
+      "previous_ids": [
+        "DATA-24",
+        "DX-03",
+        "DX-04"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "AI-04": {
+      "package": "E",
+      "priority": "P0",
+      "canonical_row": "AI-04",
+      "acceptance_dependencies": [
+        "AI-01",
+        "AI-02",
+        "BENCH-02"
+      ],
+      "previous_ids": [
+        "DX-07"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "DX-01": {
+      "package": "E",
+      "priority": "P0",
+      "canonical_row": "DX-01",
+      "acceptance_dependencies": [
+        "SDK-01"
+      ],
+      "previous_ids": [
+        "DX-08"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "DX-02": {
+      "package": "E",
+      "priority": "P1",
+      "canonical_row": "DX-02",
+      "acceptance_dependencies": [
+        "ARCH-03"
+      ],
+      "previous_ids": [],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "DX-03": {
+      "package": "E",
+      "priority": "P0",
+      "canonical_row": "DX-03",
+      "acceptance_dependencies": [
+        "AI-01",
+        "DX-01"
+      ],
+      "previous_ids": [
+        "G-04",
+        "OPS-12"
+      ],
+      "next": "Verify progressive example with exact new CLI/SDK; distinguish ordinary native journey and managed extension.",
+      "lease": {
+        "owner": "independent developer experience",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "7666b2020907b2fcd0ea3d8d363651738ed034dd",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": null
+    },
+    "DX-04": {
+      "package": "E",
+      "priority": "P1",
+      "canonical_row": "DX-04",
+      "acceptance_dependencies": [
+        "DX-03"
+      ],
+      "previous_ids": [
+        "DX-08"
+      ],
+      "next": "Verify progressive example with exact new CLI/SDK; distinguish ordinary native journey and managed extension.",
+      "lease": {
+        "owner": "independent developer experience",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "7666b2020907b2fcd0ea3d8d363651738ed034dd",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": null
+    },
+    "OPS-01": {
+      "package": "E",
+      "priority": "P0",
+      "canonical_row": "OPS-01",
+      "acceptance_dependencies": [
+        "ARCH-01"
+      ],
+      "previous_ids": [
+        "OPS-05",
+        "OPS-11",
+        "DX-05"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "OPS-02": {
+      "package": "E",
+      "priority": "P1",
+      "canonical_row": "OPS-02",
+      "acceptance_dependencies": [
+        "DATA-01",
+        "SDK-03"
+      ],
+      "previous_ids": [
+        "OPS-03",
+        "OPS-04",
+        "OPS-05"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "OPS-03": {
+      "package": "E",
+      "priority": "P1",
+      "canonical_row": "OPS-03",
+      "acceptance_dependencies": [
+        "SEC-03",
+        "JOB-01"
+      ],
+      "previous_ids": [
+        "DATA-24",
+        "SEC-11",
+        "OPS-07",
+        "OPS-08"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "OPS-04": {
+      "package": "E",
+      "priority": "P0",
+      "canonical_row": "OPS-04",
+      "acceptance_dependencies": [
+        "SDK-02",
+        "OPS-01",
+        "ARCH-04"
+      ],
+      "previous_ids": [
+        "OPS-04",
+        "OPS-10"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "OPS-05": {
+      "package": "E",
+      "priority": "P1",
+      "canonical_row": "OPS-05",
+      "acceptance_dependencies": [
+        "OPS-01",
+        "OPS-04"
+      ],
+      "previous_ids": [
+        "RT-08",
+        "RT-13",
+        "OPS-10"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "OPS-06": {
+      "package": "E",
+      "priority": "P2",
+      "canonical_row": "OPS-06",
+      "acceptance_dependencies": [
+        "ARCH-05"
+      ],
+      "previous_ids": [
+        "RT-14"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "BENCH-01": {
+      "package": "F",
+      "priority": "P0",
+      "canonical_row": "BENCH-01",
+      "acceptance_dependencies": [
+        "PHI-02"
+      ],
+      "previous_ids": [
+        "APP-01",
+        "APP-02",
+        "APP-03",
+        "APP-04",
+        "APP-05",
+        "APP-06"
+      ],
+      "next": "Prepare fixed preregistration and validated accounting on synthetic data; no comparative result until real independent runs.",
+      "lease": {
+        "owner": "comparison kit",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "BENCH-02": {
+      "package": "F",
+      "priority": "P0",
+      "canonical_row": "BENCH-02",
+      "acceptance_dependencies": [
+        "BENCH-01"
+      ],
+      "previous_ids": [
+        "APP-01",
+        "APP-02",
+        "APP-03",
+        "APP-05",
+        "APP-06",
+        "APP-07",
+        "APP-08"
+      ],
+      "next": "Prepare fixed preregistration and validated accounting on synthetic data; no comparative result until real independent runs.",
+      "lease": {
+        "owner": "comparison kit",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "BENCH-03": {
+      "package": "F",
+      "priority": "P0",
+      "canonical_row": "BENCH-03",
+      "acceptance_dependencies": [
+        "BENCH-01"
+      ],
+      "previous_ids": [
+        "G-06",
+        "APP-09"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "BENCH-04": {
+      "package": "F",
+      "priority": "P0",
+      "canonical_row": "BENCH-04",
+      "acceptance_dependencies": [
+        "BENCH-02",
+        "BENCH-03"
+      ],
+      "previous_ids": [
+        "G-06",
+        "G-07",
+        "DX-06",
+        "APP-09"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "BENCH-05": {
+      "package": "F",
+      "priority": "P0",
+      "canonical_row": "BENCH-05",
+      "acceptance_dependencies": [
+        "BENCH-04"
+      ],
+      "previous_ids": [
+        "APP-10"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "RC-01": {
+      "package": "A",
+      "priority": "P0",
+      "canonical_row": "RC-01",
+      "acceptance_dependencies": [],
+      "previous_ids": [
+        "G-01",
+        "G-07",
+        "APP-10"
+      ],
+      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "lease": {
+        "owner": "purification / independent verification",
+        "heartbeat_utc": "2026-12-28T01:13:00Z",
+        "expires_utc": "2026-12-28T01:43:00Z"
+      },
+      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
+      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+    },
+    "RC-02": {
+      "package": "G",
+      "priority": "P0",
+      "canonical_row": "RC-02",
+      "acceptance_dependencies": [
+        "CLEAN-03",
+        "ARCH-02",
+        "ARCH-04",
+        "SEC-02",
+        "SDK-03"
+      ],
+      "previous_ids": [
+        "G-02",
+        "G-05",
+        "APP-10"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "RC-03": {
+      "package": "G",
+      "priority": "P0",
+      "canonical_row": "RC-03",
+      "acceptance_dependencies": [
+        "RC-02"
+      ],
+      "previous_ids": [
+        "G-02",
+        "OPS-08",
+        "OPS-09"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "RC-04": {
+      "package": "G",
+      "priority": "P0",
+      "canonical_row": "RC-04",
+      "acceptance_dependencies": [
+        "OPS-04",
+        "CLEAN-04",
+        "RC-02"
+      ],
+      "previous_ids": [
+        "G-04",
+        "OPS-12"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    },
+    "RC-05": {
+      "package": "G",
+      "priority": "P0",
+      "canonical_row": "RC-05",
+      "acceptance_dependencies": [
+        "RC-01",
+        "RC-02",
+        "RC-03",
+        "RC-04",
+        "BENCH-05",
+        "AI-04"
+      ],
+      "previous_ids": [
+        "APP-11"
+      ],
+      "next": "inspect canonical row and correlate current evidence before implementation",
+      "lease": {
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
+      },
+      "checkpoint_sha": null,
+      "evidence_refs": [],
+      "blocker": null
+    }
+  },
+  "updated_utc": "2026-12-28T01:13:00Z",
+  "checkpoint_branch": "integrate/aip-purification-recovery-1228",
+  "source_checkpoint": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+  "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance."
+}
