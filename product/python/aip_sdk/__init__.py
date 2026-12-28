@@ -463,6 +463,26 @@ def validate_operation_output(value: object, fields: dict[str, Any], wire: str) 
     return dict(value)
 
 
+def _read_scalar(value: object, descriptor: dict[str, Any], wire: str) -> bool:
+    if _operation_scalar(value, descriptor, wire):
+        return True
+    if not isinstance(descriptor, dict) or descriptor.get("type") != "Time" or not isinstance(value, str):
+        return False
+    # PostgreSQL can normalize a valid four-digit AD Time input across a UTC
+    # year boundary. These are read results only, not valid worker input forms.
+    match = re.fullmatch(
+        r"(10000|0001)-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]{1,6})?\+00:00( BC)?",
+        value,
+    )
+    if match is None or (match[1] == "0001") != (match[7] == " BC"):
+        return False
+    month, day, hour, minute, second = map(int, match.groups()[1:6])
+    # 1 BC is astronomical year zero; both boundary years are leap years.
+    days = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+    return (1 <= month <= 12 and 1 <= day <= days[month - 1]
+            and hour <= 23 and minute <= 59 and second <= 60)
+
+
 def validate_read_rows(rows: object, query: Mapping[str, Any], descriptors: Mapping[str, Any], wire: str) -> list[dict[str, Any]]:
     """Check the rows of a generated `read_<resource>` against the read descriptors of the binding before they are typed.
 
@@ -494,7 +514,7 @@ def validate_read_rows(rows: object, query: Mapping[str, Any], descriptors: Mapp
             selected.add(key)
             if isinstance(item, str):
                 field = description["fields"].get(key)
-                if (allowed is not None and key not in allowed) or field is None or not _operation_scalar(value[key], field, wire):
+                if (allowed is not None and key not in allowed) or field is None or not _read_scalar(value[key], field, wire):
                     fail()
                 continue
             sub = item[key]
