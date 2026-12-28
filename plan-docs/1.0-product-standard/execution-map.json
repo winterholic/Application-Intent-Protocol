@@ -1,7 +1,7 @@
 {
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
-  "canonical_main": "e873cf642ef09cae280482122e17e3ca250cecf3",
+  "canonical_main": "829d02d87d0079cdf2e584bcd22971b72daf3601",
   "canonical_checklist_sha256": "022bd49432fa19c16b112898d8f5f8f6c5a784fd26a6fef333cbca26f3f135d4",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
@@ -155,13 +155,13 @@
       "previous_ids": [
         "G-07"
       ],
-      "next": "Specific documentary representative classification DONE: fixed prereg12 cases before two independent same-snapshot classifications, actual comparison agreement status/attainment12/12 and explicit infrastructure/app/candidate disagreements resolved on pinned evidence. All original four artifacts verified remote. Strict UNKNOWN12, PARTIAL8, UNSUPPORTED4; no product or G6 acceptance.",
+      "next": "Documentary fixed prereg and two independent same-snapshot classifications accepted with 12 UNKNOWN/8 partial/4 unsupported. Later separate native tool-loan and reading-room evidence does not rescore frozen sample or establish product/G6 completion.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "8275c6be03f6936a78447d8070a94e39c03169a0",
+      "checkpoint_sha": "23199d9de7b9d92d35bf9216f15f992a17282c59",
       "evidence_refs": [
         "evidence/PHI-RC-01-independent-review-2026-12-28.md",
         "evidence/PHI-02-second-independent-review-2026-12-28.md",
@@ -639,13 +639,13 @@
         "DATA-12",
         "DATA-15"
       ],
-      "next": "Current actual native relation-only nested/to-many/null and window comparisons6/6, persisted oracle; general other adapters and full support/RC remain open.",
+      "next": "Current actual ordinary ordered to-one relation+conditional count after normal declared update native PG/TS/Py2/2 independent and root, earlier current relation/window6/6. Other adapter and broad complex query/freshness acceptance open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "2776dc938ae75e8c78047ca03c178049bd1d9768",
+      "checkpoint_sha": "23199d9de7b9d92d35bf9216f15f992a17282c59",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -672,13 +672,13 @@
         "DATA-16",
         "SEC-01"
       ],
-      "next": "Native conditional grouped all six callable measures plus standalone totals; current PG/TS/Python2/2 independent and root replay, old pin2/2. No new function or full all-adapter acceptance.",
+      "next": "Current native conditional all-six callable grouped measures and standalone totals, exact Decimal/null; additional ordinary joint relation-dependent conditional count and normal release2/2 current/root. Existing runtime capability evidence, not all calculations/other adapter support.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "cbbb461b45132e6035e8f3b33e61d7c11b0faa74",
+      "checkpoint_sha": "23199d9de7b9d92d35bf9216f15f992a17282c59",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
@@ -747,13 +747,13 @@
         "DATA-20",
         "DATA-21"
       ],
-      "next": "Existing declared atomic bundle/compose/upsert, aip-write/src/lib.rs. Prior actual selected SDK atomic compose/replay, current native measurement reassignment and compose destination range rollback, latest current adopted Text effects 1/1. These cover scoped ordinary PG atomicity, not complete combined typed output/upsert/concurrency/replay across adapters. Need current exact PG and native MySQL supported-path regression, ordinary combined operations and persisted result.",
+      "next": "Actual current ordinary numeric stock decrement+dependent create via declared transition, native both SDK/ID modes2/2 repeated, persisted/restart/replay proof. Typed receipt changed parent only, no returned dependent ID, broad atomic upsert/rollback/cross-adapter current acceptance open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
+      "checkpoint_sha": "23199d9de7b9d92d35bf9216f15f992a17282c59",
       "evidence_refs": [
         "evidence/RC-01-crosswalk.md",
         "evidence/execution-checkpoint-2026-12-28.md",
@@ -1276,13 +1276,13 @@
         "SEC-05",
         "EXEC-07"
       ],
-      "next": "Existing server-owned transaction/atomic composition, aip-write/src/lib.rs. Native ordinary compose+nullable+measurement 3/3 on earlier exact PG stage, latest adopted Text atomic rollback 1/1 and current selected SDK compose/replay. Need exact current ordinary multi-step transaction/rollback/retry and adapter parity; do not interpret old exclusion as approval of unrestricted savepoint or custom isolation.",
+      "next": "Actual current stock decrement and dependent creation in ordinary native declaration2/2 both wires, exact persisted rows and restart/replay; no custom return/forced failure-injection proof. Other composite transaction semantics/cross-adapter full acceptance open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
+      "checkpoint_sha": "23199d9de7b9d92d35bf9216f15f992a17282c59",
       "evidence_refs": [
         "evidence/RC-01-crosswalk.md",
         "evidence/execution-checkpoint-2026-12-28.md",
@@ -2681,14 +2681,14 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T03:52:00Z",
+  "updated_utc": "2026-12-28T03:57:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "8275c6be03f6936a78447d8070a94e39c03169a0",
+  "source_checkpoint": "23199d9de7b9d92d35bf9216f15f992a17282c59",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
-  "latest_main_checkpoint": "e873cf642ef09cae280482122e17e3ca250cecf3",
+  "latest_main_checkpoint": "829d02d87d0079cdf2e584bcd22971b72daf3601",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
-  "canonical_status_note": "Candidate: PHI-01/02/03 and RC-01 documentary plus ARCH-01 specific integrated graph/build DONE (5), 47 IN_PROGRESS, 51 BASELINE_REVIEW; main: two documentary DONE,17 IN_PROGRESS,84 BASELINE_REVIEW. No other product feature or full RC acceptance inferred; all 103 IDs, priority and acceptance unchanged.",
+  "canonical_status_note": "Candidate: PHI-01/02/03 and RC-01 documentary plus ARCH-01 integrated graph/build DONE (5), 47 IN_PROGRESS, 51 BASELINE_REVIEW; main: three documentary DONE,18 IN_PROGRESS,82 BASELINE_REVIEW. No other product feature or full RC acceptance inferred; all 103 IDs, priorities, acceptance unchanged.",
   "canonical_main_baseline": "f5cf84cf111d59381efc84b17fc2e252775ad460",
   "canonical_checklist_prior_routing_sha256": "5e7947b2aa8af0c596c4ce115f8129149ba7d0f52bdedbfc79eb43777578db08",
-  "canonical_main_checklist_sha256": "dc86ad1265c3e34baf1fb7727fd19842fcfc2e9f22882eb014c9e2576457ce04"
+  "canonical_main_checklist_sha256": "001d8bc2029d587562854ef254fe7ff926d383caf6cd2215e647f82b7eb70a10"
 }
