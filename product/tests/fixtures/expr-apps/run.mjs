@@ -2,7 +2,7 @@
 // 소비자 앱 표현력 검증 실행기. 한 명령으로 PG 17 컨테이너를 띄우고, 앱마다 새 schema를 init하고,
 // `aip service serve`를 띄운 뒤 TypeScript·Python SDK 시나리오를 실행하고 PASS/FAIL 표를 낸다.
 //
-//   node product/tests/fixtures/expr-apps/run.mjs [--app saas|community|orders|teamdocs|storefront] [--lang ts|py] [--keep-pg] [--require-clean-build] [--json out.json]
+//   node product/tests/fixtures/expr-apps/run.mjs [--app saas|community|orders|teamdocs|storefront|calibration] [--lang ts|py] [--keep-pg] [--require-clean-build] [--json out.json]
 //
 // 환경 변수
 //   AIP_BIN                  aip 바이너리(기본: $CARGO_TARGET_DIR/debug/aip 또는 <repo>/target/debug/aip, 없으면 cargo build)
@@ -45,6 +45,7 @@ const subjects = {
   orders: [["olga", 1], ["pavel", 2]],
   storefront: [["olga", 1], ["pavel", 2], ["sam", 3], ["gate", 4]],
   teamdocs: [["ann", 1], ["ben", 2], ["cat", 3], ["dan", 4], ["eve", 5], ["fay", 6]],
+  calibration: [["lina", 1], ["omar", 2], ["rae", 3], ["sol", 4]],
 };
 
 // 한 단위 = (앱, 언어). 단위마다 새 schema·새 serve 프로세스를 쓴다.
@@ -61,6 +62,7 @@ const units = [
   // 주문→결제 대역→발송·취소 상태 머신, 재고 반환, 동시 주문·취소·결제 콜백. 서버 계산 합계와 취소 시 재고 반환은 확장(C3).
   { app: "storefront", lang: "ts", definition: "storefront.aip", scenario: "scenario.ts", workers: true },
   { app: "orders", lang: "ts", label: "orders/target-b", definition: "orders.target-b.aip", scenario: "scenario.target-b.ts", workers: true },
+  { app: "calibration", lang: "ts", definition: "calibration.aip", scenario: "scenario.ts" },
 ];
 
 function run(program, args, { cwd = root, env = {}, timeout = 180_000, allowFail = false } = {}) {

@@ -53,13 +53,14 @@ test("every required scenario must be executed and unexpected results fail", () 
   assert.throws(() => scenarioResults("test", "", 0, ["first", "first"]), /invalid required scenario manifest/);
 });
 
-test("pinned scenario manifest matches the nine real fixture sources", () => {
+test("pinned scenario manifest matches all real fixture sources", () => {
   const fixtures = {
     "saas/ts": "saas/scenario.ts", "saas/py": "saas/scenario.py",
     "community/ts": "community/scenario.ts", "community/py": "community/scenario.py",
     "orders/ts": "orders/scenario.current.ts", "orders/target-a": "orders/scenario.target-a.ts",
     "teamdocs/ts": "teamdocs/scenario.ts", "storefront/ts": "storefront/scenario.ts",
     "orders/target-b": "orders/scenario.target-b.ts",
+    "calibration/ts": "calibration/scenario.ts",
   };
   assert.deepEqual(Object.keys(requiredScenarios).sort(), Object.keys(fixtures).sort());
   for (const [unit, path] of Object.entries(fixtures)) {
