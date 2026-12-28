@@ -81,6 +81,20 @@ test("streams bounded objects through official SDK options and generation-safe c
   assert.ok(storage.selected.some(({ options }) => options.generation === "7"), "reads and deletes must target an inspected generation");
 });
 
+test("object HEAD distinguishes legitimate zero size from unavailable or malformed metadata", async () => {
+  let size;
+  const storage = { bucket: () => ({ file: () => ({ getMetadata: async () => [{ size, generation: "7", contentType: "text/plain", etag: "e" }] }) }) };
+  const adapter = createGoogleStorageAdapter({ storage, bucket: "bucket-a", maxBytes: 1024 });
+  for (const [raw, expected] of [[0, 0], ["0", 0], [9, 9], ["42", 42], [5 * 1024 ** 4, 5 * 1024 ** 4], [String(5 * 1024 ** 4), 5 * 1024 ** 4]]) {
+    size = raw;
+    assert.deepEqual(await adapter.head(uuid), { size: expected, contentType: "text/plain", generation: "7", etag: "e" });
+  }
+  for (const raw of [undefined, null, false, -1, 1.5, "1.5", "", " ", "7\n", 5 * 1024 ** 4 + 1]) {
+    size = raw;
+    await assert.rejects(adapter.head(uuid), { name: "RangeError", message: "object metadata has invalid size" });
+  }
+});
+
 test("rejects invalid IDs and streams whose byte count violates declared size", async () => {
   const storage = fakeStorage();
   const provider = createGoogleStorageAdapter({ storage, bucket: "bucket-a", maxBytes: 1024 });
