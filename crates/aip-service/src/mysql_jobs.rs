@@ -171,17 +171,6 @@ fn file_error(error: aip_execution::files::Error) -> &'static str {
         _ => "WIRE.DB_UNAVAILABLE",
     }
 }
-/// A stored file with its quarantine state when its bucket is scanned (RT-05).
-fn stored_json(file: &aip_execution::files::ManagedFile, scan: Option<&'static str>) -> Value {
-    let mut out = file_json(file);
-    if let Some(state) = scan {
-        out["scan"] = state.into();
-    }
-    out
-}
-fn file_json(file: &aip_execution::files::ManagedFile) -> Value {
-    json!({"id":file.handle.to_string(),"bucket":file.bucket,"name":file.name,"mediaType":file.media_type,"size":file.bytes.len()})
-}
 /// The canonical base64 of a body that fits a request, or the error a client should see.
 fn decode_base64(body: &Value) -> Result<Vec<u8>> {
     use base64::Engine as _;
@@ -780,7 +769,7 @@ impl MysqlJobs {
                     return Err("WIRE.NOT_EXPOSED");
                 }
                 let (file, scan) = self.put_file(tx, &owner, bucket, body, None, "").await?;
-                json!({"ok":true,"file":stored_json(&file, scan)})
+                json!({"ok":true,"file":file.wire_metadata(scan)})
             }
             "/files/get" | "/files/delete" => {
                 use base64::Engine as _;
@@ -800,7 +789,7 @@ impl MysqlJobs {
                     files.delete(tx, &owner, &id).await.map_err(file_error)?;
                     json!({"ok":true,"deleted":true})
                 } else {
-                    json!({"ok":true,"file":file_json(&file),"base64":base64::engine::general_purpose::STANDARD.encode(&file.bytes)})
+                    json!({"ok":true,"file":file.wire_metadata(None),"base64":base64::engine::general_purpose::STANDARD.encode(&file.bytes)})
                 }
             }
             path if path.starts_with("/messages/") => self.messages_request(tx, &owner, path, body).await?,
@@ -2212,7 +2201,7 @@ impl JobHost {
             let id = text(input, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
             let file = rt.files()?.get(tx, &self.lease.owner, &id, Some(name)).await.map_err(file_error)?.ok_or("WIRE.NOT_FOUND")?;
             self.commit_active_read(fenced).await?;
-            return Ok(json!({"file":file_json(&file),"base64":base64::engine::general_purpose::STANDARD.encode(&file.bytes)}));
+            return Ok(json!({"file":file.wire_metadata(None),"base64":base64::engine::general_purpose::STANDARD.encode(&file.bytes)}));
         }
         let external = matches!(op, "redis" | "mongo");
         let external_write = external && spike_v4_worker::is_external_write(op, input);
@@ -2433,7 +2422,7 @@ impl JobHost {
             }
             // The bytes and the journal row commit together with the lease check, so a retry sees one file.
             let (file, scan) = rt.put_file(tx, &self.lease.owner, name, input, Some(&self.lease), &effect).await?;
-            let output = stored_json(&file, scan);
+            let output = file.wire_metadata(scan);
             tx.exec_drop(
                 format!(
                     "UPDATE {} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'",
