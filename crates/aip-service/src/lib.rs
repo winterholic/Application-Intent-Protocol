@@ -5200,7 +5200,7 @@ resource GaugeReading {
   extension write record {
     input { reading: GaugeReading.Id; note: Text(3..80) }
     output { reading: GaugeReading.Id }
-    access GaugeReading.annotate
+    access create.GaugeReading
     effect db
     deadline 12s
     implementation "measurement.record"
