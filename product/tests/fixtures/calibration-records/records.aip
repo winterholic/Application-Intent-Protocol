@@ -1,0 +1,43 @@
+// Independently authored service records for calibration inspections.
+// Versioned patch and event replay are independent of any UI or source application.
+resource Technician { fields { id: Id } }
+actor Technician
+resource Instrument {
+  fields { id: Id; serial: Text(1..30); laboratory: Text(1..80) }
+  rows read when true
+  expose read { select id, serial, laboratory; sort id }
+}
+resource Inspection {
+  fields {
+    id: Id
+    owner: Technician
+    instrument: Instrument
+    label: Text(1..160)?
+    remarks: Text?
+    version: Int(0..1000000)
+    flagged: Bool
+    archived: Bool
+  }
+  rows read when owner = actor
+  transition revise { allow owner = actor; from archived = false; patch label, remarks; expect version; to version = version + 1; notify owner "inspection.revised" }
+  transition flag { allow owner = actor; from flagged = false; to flagged = true }
+  transition unflag { allow owner = actor; from flagged = true; to flagged = false }
+  transition archive { allow owner = actor; from archived = false; to archived = true }
+  transition reopen { allow owner = actor; from archived = true; to archived = false }
+  expose read {
+    select id, owner, instrument, label, remarks, version, flagged, archived
+    filter label.prefix
+    sort id
+    traverse instrument { select id, serial }
+    budget { rows 100; depth 2; deadline 1s; cost 300 }
+  }
+  expose create {
+    allow owner = actor and flagged = false and archived = false
+    fields owner, instrument, label, remarks, version, flagged, archived
+  }
+  expose apply revise { target id; bulk maxRows 1 }
+  expose apply flag { target id; bulk maxRows 1 }
+  expose apply unflag { target id; bulk maxRows 1 }
+  expose apply archive { target id; bulk maxRows 1 }
+  expose apply reopen { target id; bulk maxRows 1 }
+}

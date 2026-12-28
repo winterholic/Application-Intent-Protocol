@@ -1,0 +1,25 @@
+// Independent synthetic survey inventory, authored for relational relabel verification.
+resource Surveyor { fields { id: Uuid } }
+actor Surveyor
+resource District {
+  fields { id: Uuid; label: Text(1..80) }
+  rows read when true
+  expose read { select id, label }
+}
+resource SurveyZone {
+  fields { id: Uuid; owner: Surveyor; district: District; displayName: Text(1..120); priority: Int(0..20); closed: Bool }
+  rows read when owner = actor and closed = false
+  transition relabel {
+    allow owner = actor
+    from closed = false
+    patch displayName, priority
+  }
+  expose read {
+    select id, owner, district, displayName, priority, closed
+    refIds owner, district
+    filter id.eq
+    sort id
+    budget { rows 20; depth 1; deadline 1s; cost 100 }
+  }
+  expose apply relabel { target id; bulk maxRows 1 }
+}

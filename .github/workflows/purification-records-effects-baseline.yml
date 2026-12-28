@@ -1,0 +1,90 @@
+name: Independent records and cache proof
+
+# Additive product-only regression; the existing RC's required suites are not removed.
+on:
+  push:
+    branches: ['verify/aip-records-effects-1228']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: independent-records-effects-${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push-main' || github.event_name == 'pull_request' && format('pr-{0}', github.ref) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+jobs:
+  contracts:
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [records, cache]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=5433 dbname=aip_test_ci user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=5433 dbname=postgres user=runner
+      AIP_TEST_REDIS_URL: redis://:local_fixture_only_13a@127.0.0.1:15442/
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: runner
+          POSTGRES_DB: aip_test_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - '127.0.0.1:5433:5432'
+        options: >-
+          --health-cmd "pg_isready -U runner -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+      - name: Install managed runtime fixture tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client bubblewrap apparmor python3 python3-venv
+          scripts/rust-toolchain.sh install
+      - name: Use the existing CI worker isolation setup
+        if: matrix.gate == 'cache'
+        run: |
+          set -euo pipefail
+          if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]; then
+            sandbox_bin="$RUNNER_TEMP/aip-ci-bwrap"
+            mkdir -p "$sandbox_bin"
+            cp "$(command -v bwrap)" "$sandbox_bin/bwrap"
+            sudo tee /etc/apparmor.d/aip-ci-bwrap >/dev/null <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile aip-ci-bwrap "$sandbox_bin/bwrap" flags=(unconfined) {
+            userns,
+          }
+          EOF
+            sudo apparmor_parser -r /etc/apparmor.d/aip-ci-bwrap
+            echo "$sandbox_bin" >> "$GITHUB_PATH"
+          fi
+      - name: Start run-owned Redis fixture
+        if: matrix.gate == 'cache'
+        run: docker compose --project-name aip-ci-ordinary-effects -f spikes/spike-v4-worker/tests/fixtures/native-stores/compose.yaml up --wait --wait-timeout 120 redis
+      - name: Verify ordinary relational write, cache projection, consumer and replay
+        if: matrix.gate == 'cache'
+        run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --test ordinary_external_effects -- --ignored
+      - name: Stop run-owned Redis fixture
+        if: always() && matrix.gate == 'cache'
+        run: docker compose --project-name aip-ci-ordinary-effects -f spikes/spike-v4-worker/tests/fixtures/native-stores/compose.yaml down --volumes
+      - name: Verify independent record and zone update behavior
+        if: matrix.gate == 'records'
+        env:
+          AIP_BINARY: ${{ github.workspace }}/target/debug/aip
+          AIP_BIN: ${{ github.workspace }}/target/debug/aip
+        run: |
+          npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+          python3 -m venv "$RUNNER_TEMP/aip-python-checks"
+          "$RUNNER_TEMP/aip-python-checks/bin/pip" install --no-cache-dir mypy==2.4.0 setuptools wheel
+          export PATH="$RUNNER_TEMP/aip-python-checks/bin:$PATH"
+          cargo build -p aip-cli --locked
+          node --test product/tests/inventory-zone-edit.test.mjs product/tests/calibration-record-edit.test.mjs
