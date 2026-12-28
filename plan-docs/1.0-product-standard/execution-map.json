@@ -1,7 +1,7 @@
 {
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
-  "canonical_main": "59311a56ffffbfbaf6028e014cdeda42f4be3b67",
+  "canonical_main": "5e0d3ca07fa4c94b7a12ba2ff5bc9329bdd0e6ea",
   "canonical_checklist_sha256": "d44e0dbebb4e923254d1c2ef266948a1a5c08eda49e4d6ee62fed4f2410f8f4e",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
@@ -2751,11 +2751,11 @@
       "blocker": "DEPENDENCY: actual G1–G9 independent fixed-SHA evidence. DECISION: owner release approval separate."
     }
   },
-  "updated_utc": "2026-12-28T04:34:30Z",
+  "updated_utc": "2026-12-28T04:36:13Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
   "source_checkpoint": "63b6a23d6d6d4d9cbe4ee7545fa2b94ad14f0978",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
-  "latest_main_checkpoint": "59311a56ffffbfbaf6028e014cdeda42f4be3b67",
+  "latest_main_checkpoint": "5e0d3ca07fa4c94b7a12ba2ff5bc9329bdd0e6ea",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
   "canonical_status_note": "Candidate: PHI-01/02/03 and RC-01 documentary plus ARCH-01 integrated graph/build DONE (5), 48 IN_PROGRESS, 50 BASELINE_REVIEW; main: three documentary DONE,19 IN_PROGRESS,81 BASELINE_REVIEW. No other product feature or full RC acceptance inferred; all 103 IDs/priorities/acceptance unchanged.",
   "canonical_main_baseline": "f5cf84cf111d59381efc84b17fc2e252775ad460",
