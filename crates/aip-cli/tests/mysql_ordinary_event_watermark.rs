@@ -3,8 +3,8 @@
 //! The public /events/read cursor is persisted independently of any consumer state.
 mod mysql_worker_harness;
 
-use mysql_worker_harness::{post, Harness, Spec};
-use serde_json::{json, Value};
+use mysql_worker_harness::{Harness, Spec, post};
+use serde_json::{Value, json};
 use std::time::Duration;
 
 const APP: &str = r#"
