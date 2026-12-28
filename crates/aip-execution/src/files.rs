@@ -44,6 +44,19 @@ pub struct ManagedFile {
     pub expires_at: Option<i64>,
 }
 
+impl ManagedFile {
+    /// Common internal wire metadata for relational adapter and managed-operation responses.
+    /// The caller already selected the optional label; this projection makes no scan decision.
+    #[doc(hidden)]
+    pub fn wire_metadata(&self, scan: Option<&'static str>) -> serde_json::Value {
+        let mut out = serde_json::json!({"id":self.handle.to_string(),"bucket":self.bucket,"name":self.name,"mediaType":self.media_type,"size":self.bytes.len()});
+        if let Some(state) = scan {
+            out["scan"] = state.into();
+        }
+        out
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Store {
     schema: String,
@@ -286,7 +299,67 @@ pub fn valid_media_type(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::valid_media_type;
+    use super::{ManagedFile, valid_media_type};
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    // These are the former two independent adapter response projections.
+    fn previous_mysql_file_json(file: &ManagedFile) -> Value {
+        json!({"id":file.handle.to_string(),"bucket":file.bucket,"name":file.name,"mediaType":file.media_type,"size":file.bytes.len()})
+    }
+    fn previous_mysql_stored_json(file: &ManagedFile, scan: Option<&'static str>) -> Value {
+        let mut out = previous_mysql_file_json(file);
+        if let Some(state) = scan {
+            out["scan"] = state.into();
+        }
+        out
+    }
+    fn previous_pg_file_json(f: &ManagedFile) -> Value {
+        json!({"id":f.handle.to_string(),"bucket":f.bucket,"name":f.name,"mediaType":f.media_type,"size":f.bytes.len()})
+    }
+    fn previous_pg_stored_json(f: &ManagedFile, scan: Option<&'static str>) -> Value {
+        let mut out = previous_pg_file_json(f);
+        if let Some(state) = scan {
+            out["scan"] = state.into();
+        }
+        out
+    }
+
+    #[test]
+    fn shared_wire_metadata_matches_both_previous_adapter_projections() {
+        for (id, bucket, name, media_type) in [
+            ("00000000-0000-0000-0000-000000000001", "notes", "draft.txt", "text/plain"),
+            ("12345678-9abc-def0-1234-56789abcdef0", "reports", "summary-2.pdf", "application/pdf"),
+        ] {
+            for len in [0, 1, 17, 4096, 1024 * 1024] {
+                for expires_at in [None, Some(1_800_000_000)] {
+                    let file = ManagedFile {
+                        handle: Uuid::parse_str(id).unwrap(),
+                        bucket: bucket.into(),
+                        name: name.into(),
+                        media_type: media_type.into(),
+                        bytes: vec![42; len],
+                        expires_at,
+                    };
+                    for scan in [None, Some("PENDING"), Some("ACCEPTED"), Some("REJECTED")] {
+                        let current = file.wire_metadata(scan);
+                        let wire = serde_json::to_vec(&current).unwrap();
+                        assert_eq!(wire, serde_json::to_vec(&previous_mysql_stored_json(&file, scan)).unwrap());
+                        assert_eq!(wire, serde_json::to_vec(&previous_pg_stored_json(&file, scan)).unwrap());
+                        assert_eq!(current["size"], len);
+                        assert_eq!(current["id"], id);
+                        assert_eq!(current.as_object().unwrap().len(), if scan.is_some() { 6 } else { 5 });
+                        assert_eq!(current.get("scan").and_then(Value::as_str), scan);
+                        assert!(current.get("bytes").is_none());
+                        assert!(current.get("expiresAt").is_none());
+                    }
+                    assert_eq!(file.wire_metadata(None), previous_mysql_file_json(&file));
+                    assert_eq!(file.wire_metadata(None), previous_pg_file_json(&file));
+                }
+            }
+        }
+    }
+
 
     #[test]
     fn media_type_requires_exactly_two_nonempty_tokens() {
