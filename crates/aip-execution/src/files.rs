@@ -360,7 +360,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn media_type_requires_exactly_two_nonempty_tokens() {
         for valid in ["text/plain", "application/vnd.example+json", "image/svg+xml", "APPLICATION/PDF"] {
