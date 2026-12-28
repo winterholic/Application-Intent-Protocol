@@ -45,6 +45,18 @@ pub struct Page {
     pub next_cursor: String,
 }
 
+impl Page {
+    /// The common successful polling response, after the adapter has obtained a valid page.
+    #[doc(hidden)]
+    pub fn wire_success(&self) -> Value {
+        serde_json::json!({
+            "ok": true,
+            "events": self.events.iter().map(|e| serde_json::json!({"cursor":e.cursor,"payload":e.payload})).collect::<Vec<_>>(),
+            "cursor": self.next_cursor
+        })
+    }
+}
+
 /// Persisted stream bounds must describe a possible replay window. A fully
 /// pruned stream may have its floor exactly one past the head.
 pub fn validate_stream_bounds(head: i64, floor: i64) -> Result<(), Error> {
@@ -388,5 +400,36 @@ mod replay_page_tests {
         assert_eq!(validate_replay_page(i64::MAX, i64::MAX, &[]), Ok(()));
         assert_eq!(validate_replay_page(6, 5, &[]), Err(Error::InvalidEvent));
         assert_eq!(validate_replay_page(-1, 0, &[]), Err(Error::InvalidEvent));
+    }
+}
+
+#[cfg(test)]
+mod wire_projection_tests {
+    use super::{Event, Page};
+    use serde_json::{Value, json};
+
+    fn previous_projection(page: &Page) -> Value {
+        json!({"ok":true,"events":page.events.iter().map(|e|json!({"cursor":e.cursor,"payload":e.payload})).collect::<Vec<_>>(),"cursor":page.next_cursor})
+    }
+
+    #[test]
+    fn successful_page_preserves_previous_adapter_wire_bytes() {
+        let empty = Page { events: vec![], next_cursor: "0".into() };
+        let populated = Page {
+            events: vec![
+                Event { cursor: "9007199254740993".into(), idempotency_key: "one".into(), payload: json!({"label":"café","values":[1,null]}) },
+                Event { cursor: "9007199254740994".into(), idempotency_key: "two".into(), payload: json!(["next", {"n":2}]) },
+            ],
+            next_cursor: "9007199254740994".into(),
+        };
+        for page in [empty, populated] {
+            let actual = page.wire_success();
+            assert_eq!(serde_json::to_vec(&actual).unwrap(), serde_json::to_vec(&previous_projection(&page)).unwrap());
+            assert_eq!(actual["events"].as_array().unwrap().len(), page.events.len());
+            assert_eq!(actual["cursor"], page.next_cursor);
+            for (value, event) in actual["events"].as_array().unwrap().iter().zip(&page.events) {
+                assert_eq!(value, &json!({"cursor":event.cursor,"payload":event.payload}));
+            }
+        }
     }
 }

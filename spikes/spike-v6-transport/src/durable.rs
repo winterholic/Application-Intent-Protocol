@@ -1139,7 +1139,7 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                         return Err("WIRE.DEPLOYMENT_CHANGED");
                     }
                     authorize(&tx, facts, &result.operation, &row.try_get::<_, Value>(0).map_err(db_error)?, grant.actor_id, wire).await?;
-                    json!({"ok":true,"id":result.id,"operation":result.operation,"output":result.output})
+                    result.wire_success()
                 } else {
                     let mut run = if path == "/jobs/cancel" { store.cancel(&tx, id, &owner).await } else { store.status(&tx, id, &owner).await }
                         .map_err(store_error)?
@@ -1226,7 +1226,7 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                             _ => "WIRE.DB_UNAVAILABLE",
                         },
                     )?;
-                json!({"ok":true,"events":page.events.iter().map(|e|json!({"cursor":e.cursor,"payload":e.payload})).collect::<Vec<_>>(),"cursor":page.next_cursor})
+                page.wire_success()
             }
             "/events/head" => {
                 if !exact(body, &["stream"]) {
