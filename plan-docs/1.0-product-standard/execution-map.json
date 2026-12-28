@@ -2200,13 +2200,13 @@
         "OPS-04",
         "OPS-10"
       ],
-      "next": "Current actual offline product SDK pack/install JS/declarations strict5/5, actual current native platform/adoption/restore3/3. CLI package full target archive/checksums/platform and RC separate.",
+      "next": "Actual current debug product package with exact linked binary, 9 checksums/source manifest/relocated check pass; SDK package5/5, package/manifest/graph17/17, native platform3/3. Release profile, target archives, actual complete RC and official release remain pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "2776dc938ae75e8c78047ca03c178049bd1d9768",
+      "checkpoint_sha": "f8416b47fce6bce9c6c4686e7931a7c0dedbc086",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/pull/44"
       ],
@@ -2403,13 +2403,13 @@
         "G-07",
         "APP-10"
       ],
-      "next": "Maintain exact inventory and positive independent coverage; distinguish retired app-specific interface from stable generic contract, verify remaining mandatory old gates.",
+      "next": "Current actual packaging/graph17/17, SDK5/5, debug linked product package9 checksums, native relation/window6/6 and adoption3/3. Long-soak synthetic harness14/14, not actual full soak. Exact new manual CI no runs; legacy required gate equivalence and actual full current RC remain pending.",
       "lease": {
         "owner": "purification supervisor and independent acceptance review",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "20722ce",
+      "checkpoint_sha": "f8416b47fce6bce9c6c4686e7931a7c0dedbc086",
       "evidence_refs": [
         "evidence/PHI-RC-01-independent-review-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
@@ -2515,9 +2515,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T03:00:00Z",
+  "updated_utc": "2026-12-28T03:03:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "2776dc938ae75e8c78047ca03c178049bd1d9768",
+  "source_checkpoint": "f8416b47fce6bce9c6c4686e7931a7c0dedbc086",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
