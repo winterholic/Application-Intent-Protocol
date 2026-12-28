@@ -3126,8 +3126,9 @@ pub async fn compose_in(
 }
 
 /// A compose source allowlist is not a perpetual row visibility grant.
-/// Resolve copied references as validated literals under the current policy;
-/// other declared projections keep their existing SQL expression semantics.
+/// Resolve copied references as validated literals under the current policy.
+/// Also resolve ordinary ranged Int/Text values once, so the target range is
+/// checked against exactly the copied value. Other projections keep their SQL semantics.
 #[allow(clippy::too_many_arguments)] // Explicit authorization and execution context; do not reconstruct it at the callee.
 async fn compose_create_row_values(
     tx: &Transaction<'_>,
@@ -3145,12 +3146,15 @@ async fn compose_create_row_values(
     let env = Env { this: Some(("s".into(), res.to_string())), ..Default::default() };
     let vis = cx.cond(&facts["resources"][res]["rowRead"], &env).map_err(internal)?;
     let mut cols = vec!["1".to_owned()];
-    let mut references = BTreeMap::new();
+    let mut resolved = BTreeMap::new();
     for (field, _, source) in vals {
-        let ty = facts["resources"][target]["fields"][field]["ty"].as_str().ok_or_else(|| internal("compose target field type missing"))?;
-        if ty.trim_end_matches('?').starts_with("Ref<") {
-            let path = source.as_ref().ok_or_else(|| internal("compose reference source missing"))?;
-            references.insert(field.as_str(), cols.len());
+        let descriptor = &facts["resources"][target]["fields"][field];
+        let ty = descriptor["ty"].as_str().ok_or_else(|| internal("compose target field type missing"))?;
+        let base = ty.trim_end_matches('?');
+        let ranged = source.is_some() && descriptor.get("encrypted").is_none() && !descriptor["range"].is_null() && matches!(base, "Int" | "Text");
+        if base.starts_with("Ref<") || ranged {
+            let path = source.as_ref().ok_or_else(|| internal("compose item source missing"))?;
+            resolved.insert(field.as_str(), (cols.len(), base));
             cols.push(format!("({})::text", cx.value(path, &env).map_err(internal)?));
         }
     }
@@ -3163,9 +3167,15 @@ async fn compose_create_row_values(
     }
     let mut result = Vec::with_capacity(vals.len());
     for (field, constant, source) in vals {
-        let src = if let Some(index) = references.get(field.as_str()) {
-            let value: Option<String> = rows[0].try_get(*index).map_err(|_| internal("compose reference result malformed"))?;
-            literal(facts, target, field, &value.map_or(Value::Null, Value::String), IdWire::DecimalString)?
+        let src = if let Some((index, base)) = resolved.get(field.as_str()) {
+            let text: Option<String> = rows[0].try_get(*index).map_err(|_| internal("compose item result malformed"))?;
+            let value = match (text, *base) {
+                (None, _) => Value::Null,
+                (Some(text), "Int") => json!(text.parse::<i64>().map_err(|_| internal("compose integer result malformed"))?),
+                (Some(text), _) => Value::String(text),
+            };
+            let source_wire = if base.starts_with("Ref<") { IdWire::DecimalString } else { wire };
+            literal(facts, target, field, &value, source_wire)?
         } else if let Some(path) = source {
             Src::Item { res: res.to_string(), id, path: path.clone() }
         } else {
