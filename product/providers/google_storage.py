@@ -173,8 +173,15 @@ def _generation(value):
 
 
 def _metadata(blob):
-    size = int(blob.size)
-    if size < 0:
+    raw_size = getattr(blob, "size", None)
+    if isinstance(raw_size, str) and re.fullmatch(r"[0-9]+", raw_size):
+        try:
+            size = int(raw_size)
+        except ValueError:
+            raise ValueError("object metadata has invalid size") from None
+    else:
+        size = raw_size
+    if not isinstance(size, int) or isinstance(size, bool) or not 0 <= size <= MAX_GCS_OBJECT_BYTES:
         raise ValueError("object metadata has invalid size")
     return {
         "size": size,
