@@ -644,13 +644,13 @@
         "DATA-16",
         "SEC-01"
       ],
-      "next": "Independent positive adopted external archive/order/restart/next allocation E3 1/1; not general native importer or installed SDK closure; exact latest post-compose CLI replay pending.",
+      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "705a209832583cc7823531f19ff5513472ee4b82",
+      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
@@ -712,13 +712,13 @@
         "DATA-20",
         "DATA-21"
       ],
-      "next": "Independent positive adopted external archive/order/restart/next allocation E3 1/1; not general native importer or installed SDK closure; exact latest post-compose CLI replay pending.",
+      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "705a209832583cc7823531f19ff5513472ee4b82",
+      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
@@ -758,14 +758,16 @@
         "DATA-20",
         "RT-07"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
       "checkpoint_sha": null,
-      "evidence_refs": [],
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "AUTH-01": {
@@ -1195,13 +1197,13 @@
         "SEC-05",
         "EXEC-07"
       ],
-      "next": "Independently reproduced ordinary compose exact destination-range correction, native candidate 2/2; integrated source regression and full acceptance remain.",
+      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "71dfec8fb0b9e67b6cfa31a9a68ada7fa47e6558",
+      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1551,14 +1553,16 @@
         "RT-05",
         "RT-07"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
       "checkpoint_sha": null,
-      "evidence_refs": [],
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "FILE-02": {
@@ -1572,14 +1576,16 @@
       "previous_ids": [
         "RT-08"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
       "checkpoint_sha": null,
-      "evidence_refs": [],
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "FILE-03": {
@@ -1614,14 +1620,16 @@
         "DEFAULT-01"
       ],
       "previous_ids": [],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
       "checkpoint_sha": null,
-      "evidence_refs": [],
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "INT-02": {
@@ -1842,13 +1850,13 @@
         "RT-01",
         "OPS-06"
       ],
-      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
+      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
+      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1866,13 +1874,13 @@
         "EXEC-01",
         "OPS-02"
       ],
-      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
+      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
+      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1912,13 +1920,13 @@
         "DX-02",
         "DX-06"
       ],
-      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
+      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
+      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1936,13 +1944,13 @@
         "DX-05",
         "DX-07"
       ],
-      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
+      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
+      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1961,13 +1969,13 @@
         "DX-03",
         "DX-04"
       ],
-      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
+      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
+      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2045,13 +2053,13 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
+      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
+      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2067,13 +2075,13 @@
       "previous_ids": [
         "DX-08"
       ],
-      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
+      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
+      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2114,13 +2122,13 @@
         "OPS-04",
         "OPS-05"
       ],
-      "next": "Independent positive adopted external archive/order/restart/next allocation E3 1/1; not general native importer or installed SDK closure; exact latest post-compose CLI replay pending.",
+      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "705a209832583cc7823531f19ff5513472ee4b82",
+      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
@@ -2232,7 +2240,7 @@
         "APP-05",
         "APP-06"
       ],
-      "next": "Public S04/S06 prep merged. S04 actual native-mode heldout observations 58/58 with substantial app glue; actual other-framework/integration/registered model experiments and G6 remain unverified.",
+      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -2263,7 +2271,7 @@
         "APP-07",
         "APP-08"
       ],
-      "next": "Public S04/S06 prep merged. S04 actual native-mode heldout observations 58/58 with substantial app glue; actual other-framework/integration/registered model experiments and G6 remain unverified.",
+      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -2313,7 +2321,7 @@
         "DX-06",
         "APP-09"
       ],
-      "next": "Public S04/S06 prep merged. S04 actual native-mode heldout observations 58/58 with substantial app glue; actual other-framework/integration/registered model experiments and G6 remain unverified.",
+      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -2338,7 +2346,7 @@
       "previous_ids": [
         "APP-10"
       ],
-      "next": "Public S04/S06 prep merged. S04 actual native-mode heldout observations 58/58 with substantial app glue; actual other-framework/integration/registered model experiments and G6 remain unverified.",
+      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -2475,9 +2483,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T01:44:00Z",
+  "updated_utc": "2026-12-28T01:48:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "1e368f1b904fc81c93ee8e8885cbd06ce8e8da43",
+  "source_checkpoint": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "f5cf84cf111d59381efc84b17fc2e252775ad460",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
