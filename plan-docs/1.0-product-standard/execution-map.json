@@ -408,13 +408,13 @@
       "previous_ids": [
         "OPS-02"
       ],
-      "next": "Integrated contextual parser and canonical/legacy/language pin regression 8/8; all other canonical requirements remain separately verified.",
+      "next": "Current compiled canonical/legacy/language golden4/4 without blessing; ordinary aggregate five-form whitespace mismatch reproduced, compatible repair under independent development.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "051ecb9e32a848ac602bdc7b4e513e67e9cfb311",
+      "checkpoint_sha": "4daf954114bddfe73bacf7beb79697c5d94f4bcf",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -455,13 +455,13 @@
         "DATA-16",
         "EXEC-04"
       ],
-      "next": "Combined focused native 8/8 and independent ordinary aggregate red→green review; verify remaining canonical feature coverage, exact live MySQL and full RC. No automatic acceptance.",
+      "next": "Ordinary aggregate host-object release whitespace parity mismatch reproduced in both H forms; independent compatible repair and actual focused tests in progress. Full five-form contract remains open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "dda268be84e77e9e0b3ef4ed0fc328f0f51ef14c",
+      "checkpoint_sha": "4daf954114bddfe73bacf7beb79697c5d94f4bcf",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -585,15 +585,16 @@
         "DATA-19",
         "DATA-23"
       ],
-      "next": "Combined focused native 8/8 and independent ordinary aggregate red→green review; verify remaining canonical feature coverage, exact live MySQL and full RC. No automatic acceptance.",
+      "next": "Non-normative opt-in typed storage proposal prepared; explicit public syntax and new type semantics remain owner decision. Existing native positive evidence retained, no new storage implementation or acceptance. Continue unrelated compatible work.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "dda268be84e77e9e0b3ef4ed0fc328f0f51ef14c",
+      "checkpoint_sha": "4daf954114bddfe73bacf7beb79697c5d94f4bcf",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "proposals/DATA-01-typed-storage-draft.md"
       ],
       "blocker": null
     },
@@ -1891,13 +1892,13 @@
         "EXEC-01",
         "OPS-02"
       ],
-      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
+      "next": "Actual current window Time read parity native PG/TS/Python 4/4 both wires, compiled codegen4/4, canonical/legacy/language unblessed4/4; independent TS3/3 and Python2/2. More canonical coverage, full RC and actual other adapters pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
+      "checkpoint_sha": "4daf954114bddfe73bacf7beb79697c5d94f4bcf",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1937,13 +1938,13 @@
         "DX-02",
         "DX-06"
       ],
-      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
+      "next": "Actual current codegen/window native SDK consistency and independent CLI help repair underway; full AI development experiment and product-standard acceptance remain open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
+      "checkpoint_sha": "4daf954114bddfe73bacf7beb79697c5d94f4bcf",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2070,13 +2071,13 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "Actual native worker preflight known-stage redacted diagnostic green and fail-closed isolation preserved. Rust unit blocked by stale promoted test alias, correction and full latest native/RC ongoing.",
+      "next": "Existing worker diagnostic test and service full unit109/109; independent help-only gen discovery mismatch reproduced and narrow candidate staged for coordinated build. Actual worker launcher remains blocked; no RC.",
       "lease": {
-        "owner": "developer workflow independent reviewer",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
-      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
+      "checkpoint_sha": "4daf954114bddfe73bacf7beb79697c5d94f4bcf",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/44"
@@ -2508,9 +2509,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T02:23:00Z",
+  "updated_utc": "2026-12-28T02:45:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "e33f2d0466784d931153baa3fc31de92ea903cba",
+  "source_checkpoint": "4daf954114bddfe73bacf7beb79697c5d94f4bcf",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
