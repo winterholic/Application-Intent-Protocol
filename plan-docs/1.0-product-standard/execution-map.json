@@ -302,20 +302,21 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Candidate-specific graph/build boundary DONE: default+combined linked actual, current graph8/8+TS16, exact refreshed SDK52/169 and feature-linked native PG11/11, independent review and remote exact evidence verified. Main old graph, cleanup, native MySQL/brokers/worker and pinned full RC open. Fresh exact default linked CLI and graph8/8, library compile21 + consolidated829/0/3; existing scoped graph DONE remains, no full RC.",
+      "next": "Candidate-specific graph/build boundary DONE: default+combined linked actual, current graph8/8+TS16, exact refreshed SDK52/169 and feature-linked native PG11/11, independent review and remote exact evidence verified. Main old graph, cleanup, native MySQL/brokers/worker and pinned full RC open. Fresh exact default linked CLI and graph8/8, library compile21 + consolidated829/0/3; existing scoped graph DONE remains, no full RC. Fresh exact current same product source combined mysql+external-brokers CLI linked actual2m57 and ordinary PG/offline31/31 identical to default including logged records; offline default MySQL refusal vs combined declaration preflight ready. No real optional provider runtime or pinned/hosted gate claim.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "b0d4158c6b4bbc12255b9047bb0e1c80a1252f08",
+      "checkpoint_sha": "8bf6baf906da4c914cb34cccc15f4e4c02824085",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/ARCH-01-independent-current-graph-2026-12-28.md",
         "evidence/ARCH-01-current-linked-feature-and-SDK-proof-2026-12-28.md",
         "evidence/ARCH-01-graph-build-acceptance-2026-12-28.md",
         "evidence/fresh-exact-candidate-2026-12-28/current-default-receipt.json",
-        "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json"
+        "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json",
+        "evidence/fresh-exact-candidate-2026-12-28/combined-feature-receipt.json"
       ],
       "blocker": null
     },
@@ -327,18 +328,19 @@
         "ARCH-01"
       ],
       "previous_ids": [],
-      "next": "Shared ManagedFile wire metadata projection replaces two duplicate relational adapters, 10 callsites, independent byte-equivalence 80 cases and actual full execution136/136; default linked current CLI, native PG files6/6. Alternate feature/current full RC remain open. Fresh exact candidate whole library compile21, consolidated829 pass/0 fail/3 ignored after real DB setup correction; actual default CLI and ordinary31/31, not required hosted gate equivalence.",
+      "next": "Shared ManagedFile wire metadata projection replaces two duplicate relational adapters, 10 callsites, independent byte-equivalence 80 cases and actual full execution136/136; default linked current CLI, native PG files6/6. Alternate feature/current full RC remain open. Fresh exact candidate whole library compile21, consolidated829 pass/0 fail/3 ignored after real DB setup correction; actual default CLI and ordinary31/31, not required hosted gate equivalence. Fresh exact current same product source combined mysql+external-brokers CLI linked actual2m57 and ordinary PG/offline31/31 identical to default including logged records; offline default MySQL refusal vs combined declaration preflight ready. No real optional provider runtime or pinned/hosted gate claim.",
       "lease": {
-        "owner": "root exact alternate CLI feature link",
-        "heartbeat_utc": "2026-12-28T05:02:09Z",
-        "expires_utc": "2026-12-28T05:32:09Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
-      "checkpoint_sha": "b0d4158c6b4bbc12255b9047bb0e1c80a1252f08",
+      "checkpoint_sha": "8bf6baf906da4c914cb34cccc15f4e4c02824085",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/ARCH-01-independent-current-graph-2026-12-28.md",
         "evidence/fresh-exact-candidate-2026-12-28/current-default-receipt.json",
-        "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json"
+        "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json",
+        "evidence/fresh-exact-candidate-2026-12-28/combined-feature-receipt.json"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
     },
@@ -378,18 +380,19 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Independent current graph and SDK strict import closure verified; fresh exact current Rust/SDK package and actual alternate feature build still required, not DONE. Actual exact current registry renderer standalone output 3 docs restored, only promoted source paths, independent exact byte review. Product module fixture doc path repaired; full Cargo registry test separate. Three JSON note/description path updates and Python docstring-only active reference cleanup; executable AST and all other JSON fields identical. Actual public declarations schema5/5 before and after. No worker ABI test. Actual current official diagnostics and registry integration30+16/16, fresh default graph8/8 and package5/5 + Python154. No real alternate/provider runtime or full RC.",
+      "next": "Independent current graph and SDK strict import closure verified; fresh exact current Rust/SDK package and actual alternate feature build still required, not DONE. Actual exact current registry renderer standalone output 3 docs restored, only promoted source paths, independent exact byte review. Product module fixture doc path repaired; full Cargo registry test separate. Three JSON note/description path updates and Python docstring-only active reference cleanup; executable AST and all other JSON fields identical. Actual public declarations schema5/5 before and after. No worker ABI test. Actual current official diagnostics and registry integration30+16/16, fresh default graph8/8 and package5/5 + Python154. No real alternate/provider runtime or full RC. Fresh exact current same product source combined mysql+external-brokers CLI linked actual2m57 and ordinary PG/offline31/31 identical to default including logged records; offline default MySQL refusal vs combined declaration preflight ready. No real optional provider runtime or pinned/hosted gate claim.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "b0d4158c6b4bbc12255b9047bb0e1c80a1252f08",
+      "checkpoint_sha": "8bf6baf906da4c914cb34cccc15f4e4c02824085",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/ARCH-01-independent-current-graph-2026-12-28.md",
         "evidence/fresh-exact-candidate-2026-12-28/current-default-receipt.json",
-        "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json"
+        "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json",
+        "evidence/fresh-exact-candidate-2026-12-28/combined-feature-receipt.json"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
     },
@@ -405,20 +408,21 @@
         "RT-13",
         "RT-14"
       ],
-      "next": "Actual two relational adapters shared file metadata10 call sites, execution136/136, native PG store6/6, default/alternate actual linked, no real managed-file HTTP/MySQL runtime; SDK private bounded List descriptor parser duplicated callsites consolidated both languages, exact ordinary parity and current SDK52/169. Further adapter responsibility/runtime scope remains. Fresh exact local library verification and ordinary PostgreSQL/default SDK current package; actual alternate/provider runtime and legacy gate equivalence separate.",
+      "next": "Actual two relational adapters shared file metadata10 call sites, execution136/136, native PG store6/6, default/alternate actual linked, no real managed-file HTTP/MySQL runtime; SDK private bounded List descriptor parser duplicated callsites consolidated both languages, exact ordinary parity and current SDK52/169. Further adapter responsibility/runtime scope remains. Fresh exact local library verification and ordinary PostgreSQL/default SDK current package; actual alternate/provider runtime and legacy gate equivalence separate. Fresh exact current same product source combined mysql+external-brokers CLI linked actual2m57 and ordinary PG/offline31/31 identical to default including logged records; offline default MySQL refusal vs combined declaration preflight ready. No real optional provider runtime or pinned/hosted gate claim.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "b0d4158c6b4bbc12255b9047bb0e1c80a1252f08",
+      "checkpoint_sha": "8bf6baf906da4c914cb34cccc15f4e4c02824085",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/ARCH-01-current-linked-feature-and-SDK-proof-2026-12-28.md",
         "evidence/execution-lease-reconciliation-2026-12-28.md",
         "evidence/fresh-exact-candidate-2026-12-28/current-default-receipt.json",
-        "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json"
+        "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json",
+        "evidence/fresh-exact-candidate-2026-12-28/combined-feature-receipt.json"
       ],
       "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
@@ -2469,16 +2473,17 @@
         "RT-13",
         "OPS-10"
       ],
-      "next": "Local native PG/CLI scopes and alternate MySQL feature typecheck pending at this exact checkpoint. Historical hosted macOS run 52053738974 @a1251b5a and older remote/DB receipts remain historical. No current clean independent Linux+TLS, Node/Python real isolated worker or target-specific macOS runs; local worker launcher unavailable, Docker/Mailpit absent. MySQL8.4/Redis live ordinary cases authored but unavailable locally, no compile-only substitution. Missing: exact candidate independent Linux operational TLS run, actual supported Mac target sandbox/install checks, real MySQL8.4 declared experimental scoped operations plus explicit omissions, clean pinned toolchain evidence. Keep IN_PROGRESS without expanding support.",
+      "next": "Local native PG/CLI scopes and alternate MySQL feature typecheck pending at this exact checkpoint. Historical hosted macOS run 52053738974 @a1251b5a and older remote/DB receipts remain historical. No current clean independent Linux+TLS, Node/Python real isolated worker or target-specific macOS runs; local worker launcher unavailable, Docker/Mailpit absent. MySQL8.4/Redis live ordinary cases authored but unavailable locally, no compile-only substitution. Missing: exact candidate independent Linux operational TLS run, actual supported Mac target sandbox/install checks, real MySQL8.4 declared experimental scoped operations plus explicit omissions, clean pinned toolchain evidence. Keep IN_PROGRESS without expanding support. Fresh exact current same product source combined mysql+external-brokers CLI linked actual2m57 and ordinary PG/offline31/31 identical to default including logged records; offline default MySQL refusal vs combined declaration preflight ready. No real optional provider runtime or pinned/hosted gate claim.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "checkpoint_sha": "8bf6baf906da4c914cb34cccc15f4e4c02824085",
       "evidence_refs": [
         "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/fresh-exact-candidate-2026-12-28/combined-feature-receipt.json"
       ],
       "blocker": "ENV: actual clean independent Linux/TLS, supported isolated worker and target-specific platform/multi-adapter environment."
     },
@@ -2690,13 +2695,13 @@
         "G-05",
         "APP-10"
       ],
-      "next": "Exact current required RC not run; prior adc4b691 run52199483062 3/6 and old required workflows still invoke removed porting tree. Historical 7262182b RC success is historical only. Use current full fixed SHA manual workflow and actual required jobs, preserve exact gates until reviewed equivalent independent assertions/approved historical scope. Offline receipt consistency validates shape only, not truth. No full RC or skip waiver claimed. Actual offline structural RC and receipt consistency tests62/62; mocked/shape-only, not real hosted RC. Exact complete semantic matrix13/13 and contract5/5 scoped proof only. Fresh exact candidate local compile21, consolidated library829/0/3, default linked ordinary31/31 native/offline and integration71/71; local independent scope only, exact current required hosted RC still not executed. Fresh exact default CLI independent ordinary supported worker preflight failed closed on refreshed environment and real PG17.12; no invocation/retry/bypass. Actual worker environment remains unavailable.",
+      "next": "Exact current required RC not run; prior adc4b691 run52199483062 3/6 and old required workflows still invoke removed porting tree. Historical 7262182b RC success is historical only. Use current full fixed SHA manual workflow and actual required jobs, preserve exact gates until reviewed equivalent independent assertions/approved historical scope. Offline receipt consistency validates shape only, not truth. No full RC or skip waiver claimed. Actual offline structural RC and receipt consistency tests62/62; mocked/shape-only, not real hosted RC. Exact complete semantic matrix13/13 and contract5/5 scoped proof only. Fresh exact candidate local compile21, consolidated library829/0/3, default linked ordinary31/31 native/offline and integration71/71; local independent scope only, exact current required hosted RC still not executed. Fresh exact default CLI independent ordinary supported worker preflight failed closed on refreshed environment and real PG17.12; no invocation/retry/bypass. Actual worker environment remains unavailable. Fresh exact current same product source combined mysql+external-brokers CLI linked actual2m57 and ordinary PG/offline31/31 identical to default including logged records; offline default MySQL refusal vs combined declaration preflight ready. No real optional provider runtime or pinned/hosted gate claim.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "b0d4158c6b4bbc12255b9047bb0e1c80a1252f08",
+      "checkpoint_sha": "8bf6baf906da4c914cb34cccc15f4e4c02824085",
       "evidence_refs": [
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
         "evidence/RC-01-crosswalk.md",
@@ -2704,7 +2709,8 @@
         "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
         "evidence/execution-lease-reconciliation-2026-12-28.md",
         "evidence/fresh-exact-candidate-2026-12-28/current-default-receipt.json",
-        "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json"
+        "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json",
+        "evidence/fresh-exact-candidate-2026-12-28/combined-feature-receipt.json"
       ],
       "blocker": "ENV: manual hosted dispatch unavailable and real Chromium/Docker/MySQL/worker environment unavailable. DECISION: old mandatory gate equivalence/experimental retired scope pending."
     },
@@ -2788,7 +2794,7 @@
       "blocker": "DEPENDENCY: actual G1–G9 independent fixed-SHA evidence. DECISION: owner release approval separate."
     }
   },
-  "updated_utc": "2026-12-28T05:02:26Z",
+  "updated_utc": "2026-12-28T05:05:18Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
   "source_checkpoint": "63b6a23d6d6d4d9cbe4ee7545fa2b94ad14f0978",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",

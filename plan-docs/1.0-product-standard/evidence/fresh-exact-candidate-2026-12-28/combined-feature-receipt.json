@@ -1,0 +1,73 @@
+{
+  "source_candidate": "b0d4158c6b4bbc12255b9047bb0e1c80a1252f08",
+  "source_tree": "109151eaaf465a5daca10d30aa8af3d186d26708",
+  "scope": "exact product code unchanged while evidence/map docs committed; available Rust1.98.1 debug0 locked offline, not pinned release",
+  "features": [
+    "mysql",
+    "external-brokers"
+  ],
+  "build_seconds_reported": 177,
+  "binary_sha256": "4317f2a6dd5fed0e1313a64e6ad8efa7e486039d81183135c6b44e420af313d4",
+  "version": "1.0.0",
+  "build_log_sha256": "375c48cc3aff2bec35f7aa39e7fe832812f60c8b1766fe1e59a4af35827ef035",
+  "ordinary_suite": {
+    "passed": 31,
+    "failed": 0,
+    "skipped": 0,
+    "native_pg17_12": 27,
+    "offline": 4,
+    "same_ordered_case_names_as_default": true,
+    "same_all_14_logged_json_records_as_default": true,
+    "log_sha256": "fbf4c9c0088cab67786bfa79bf17865e662ed693fedc5cbc6d0ad25fe7b3c015",
+    "db_stopped": true
+  },
+  "preflight": {
+    "default-postgres": {
+      "ok": true,
+      "blocking_codes": [],
+      "binary_features": {
+        "external-brokers": false,
+        "mysql": false
+      },
+      "receipt_sha256": "6e653f825cf09a38cdaa4e912c722d89705126d6bff00ddbb823de91d22433e2",
+      "scope": "offline no configuration/live service"
+    },
+    "default-mysql": {
+      "ok": false,
+      "blocking_codes": [
+        "DB_ADAPTER_FEATURE_DISABLED"
+      ],
+      "binary_features": {
+        "external-brokers": false,
+        "mysql": false
+      },
+      "receipt_sha256": "2f4808af0161bfc1a2192f603737e4c40f5da80d2c96bb6fb9be8a652ce9cd53",
+      "scope": "offline no configuration/live service"
+    },
+    "combined-postgres": {
+      "ok": true,
+      "blocking_codes": [],
+      "binary_features": {
+        "external-brokers": true,
+        "mysql": true
+      },
+      "receipt_sha256": "d1abc9e2d1b2b2d3edf57a138b7ef6c8981517b65164645eb83fcc1cac14c5a2",
+      "scope": "offline no configuration/live service"
+    },
+    "combined-mysql": {
+      "ok": true,
+      "blocking_codes": [],
+      "binary_features": {
+        "external-brokers": true,
+        "mysql": true
+      },
+      "receipt_sha256": "38407f90bc114277932c9354157093fcd51bd1894ebac08cd24bf9eeb299dbbc",
+      "scope": "offline no configuration/live service"
+    }
+  },
+  "actual_live_mysql": false,
+  "actual_live_brokers": false,
+  "actual_managed_worker": false,
+  "full_rc": false,
+  "independent_review": "exact combined binary hash, case order, logged fingerprints and preflight scope separately verified; root compares all 14 logged JSON records, actual test persisted oracles on both builds"
+}
