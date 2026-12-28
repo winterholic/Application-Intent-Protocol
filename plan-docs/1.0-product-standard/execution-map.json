@@ -154,7 +154,7 @@
       "previous_ids": [
         "G-07"
       ],
-      "next": "Independent founder/UX and FINAL crosswalk audit available; second reviewer and exact acceptance assertions pending.",
+      "next": "Independent reviewers agree on six disclosed retrospective classifications; preregistered representative case scoring and managed path proof remain. Not a benchmark success ratio.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -162,7 +162,8 @@
       },
       "checkpoint_sha": "20722ce",
       "evidence_refs": [
-        "evidence/PHI-RC-01-independent-review-2026-12-28.md"
+        "evidence/PHI-RC-01-independent-review-2026-12-28.md",
+        "evidence/PHI-02-second-independent-review-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -641,13 +642,13 @@
         "DATA-16",
         "SEC-01"
       ],
-      "next": "Enhanced independent record/zone 2/2 actual pre-aggregate/parser CLI; verify current source and separate provisioning and old gate equivalence.",
+      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "868e32734ac97fa0e19ab15ccedd71e610adf3ba",
+      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -708,13 +709,13 @@
         "DATA-20",
         "DATA-21"
       ],
-      "next": "Enhanced independent record/zone 2/2 actual pre-aggregate/parser CLI; verify current source and separate provisioning and old gate equivalence.",
+      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "868e32734ac97fa0e19ab15ccedd71e610adf3ba",
+      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1837,13 +1838,13 @@
         "RT-01",
         "OPS-06"
       ],
-      "next": "154/154 current-source Python SDK actual suite green; TS strict compile and ordinary SDK journey green; exact full SDK/browser/RC and canonical conditions remain.",
+      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "4d595eceace88798699eea8499fcd109afa5bcc9",
+      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1861,13 +1862,13 @@
         "EXEC-01",
         "OPS-02"
       ],
-      "next": "Integrated contextual parser and canonical/legacy/language pin regression 8/8; all other canonical requirements remain separately verified.",
+      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "051ecb9e32a848ac602bdc7b4e513e67e9cfb311",
+      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1907,13 +1908,13 @@
         "DX-02",
         "DX-06"
       ],
-      "next": "Current-source CLI authored tests 11/11 and ordinary SDK/PG journeys 3/3; confirm corresponding acceptance mapping and remaining managed/independent consumer proofs.",
+      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "4d595eceace88798699eea8499fcd109afa5bcc9",
+      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1931,13 +1932,13 @@
         "DX-05",
         "DX-07"
       ],
-      "next": "Current-source CLI authored tests 11/11 and ordinary SDK/PG journeys 3/3; confirm corresponding acceptance mapping and remaining managed/independent consumer proofs.",
+      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "4d595eceace88798699eea8499fcd109afa5bcc9",
+      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1956,14 +1957,16 @@
         "DX-03",
         "DX-04"
       ],
-      "next": "Current-source CLI authored tests 11/11 and ordinary SDK/PG journeys 3/3; confirm corresponding acceptance mapping and remaining managed/independent consumer proofs.",
+      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "4d595eceace88798699eea8499fcd109afa5bcc9",
-      "evidence_refs": [],
+      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "AI-04": {
@@ -2038,13 +2041,13 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "Current-source CLI authored tests 11/11 and ordinary SDK/PG journeys 3/3; confirm corresponding acceptance mapping and remaining managed/independent consumer proofs.",
+      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "4d595eceace88798699eea8499fcd109afa5bcc9",
+      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2060,13 +2063,13 @@
       "previous_ids": [
         "DX-08"
       ],
-      "next": "Current-source CLI authored tests 11/11 and ordinary SDK/PG journeys 3/3; confirm corresponding acceptance mapping and remaining managed/independent consumer proofs.",
+      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "4d595eceace88798699eea8499fcd109afa5bcc9",
+      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2222,15 +2225,16 @@
         "APP-05",
         "APP-06"
       ],
-      "next": "Verified preparation tool merged, independently reproduce actual domain/reference/hidden scenario executions, do not claim comparative acceptance.",
+      "next": "Public S04 pilot preparation merged with independent controls. Exploratory product implementation using public requirement underway. Actual independent framework comparisons, model repeats and registered target approval remain pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "09a13b7425ee620b5835b7ea8bbcbb2a2284067f",
+      "checkpoint_sha": "69c1774fe1ebd3c872f899ee89cb2020caf03032",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/pull/40",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/41",
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
       "blocker": null
@@ -2251,15 +2255,16 @@
         "APP-07",
         "APP-08"
       ],
-      "next": "Verified preparation tool merged, independently reproduce actual domain/reference/hidden scenario executions, do not claim comparative acceptance.",
+      "next": "Public S04 pilot preparation merged with independent controls. Exploratory product implementation using public requirement underway. Actual independent framework comparisons, model repeats and registered target approval remain pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "09a13b7425ee620b5835b7ea8bbcbb2a2284067f",
+      "checkpoint_sha": "69c1774fe1ebd3c872f899ee89cb2020caf03032",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/pull/40",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/41",
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
       "blocker": null
@@ -2448,9 +2453,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T01:30:00Z",
+  "updated_utc": "2026-12-28T01:34:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "3681dfc9ce7dbceae59048e813f6fe8bd04bff5a",
+  "source_checkpoint": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
-  "latest_main_checkpoint": "09a13b7425ee620b5835b7ea8bbcbb2a2284067f"
+  "latest_main_checkpoint": "69c1774fe1ebd3c872f899ee89cb2020caf03032"
 }
