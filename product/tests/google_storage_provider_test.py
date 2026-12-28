@@ -1,6 +1,7 @@
 import io
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from product.providers.google_storage import create_google_storage_adapter, create_google_storage_provider
@@ -90,6 +91,23 @@ class GoogleStorageProviderTest(unittest.TestCase):
         self.assertEqual(metadata["generation"], "7")
         self.assertEqual(owner.head("7de0de57-f817-43f6-9de0-715e92310acd")["etag"], "etag-7")
         self.assertTrue(owner.delete("7de0de57-f817-43f6-9de0-715e92310acd"))
+
+    def test_head_distinguishes_zero_size_from_unavailable_or_malformed_metadata(self):
+        blob = SimpleNamespace(size=None, generation=7, content_type="text/plain", etag="e", reload=lambda **kwargs: None)
+        storage = SimpleNamespace(bucket=lambda name: SimpleNamespace(blob=lambda object_name: blob))
+        adapter = create_google_storage_adapter(storage=storage, bucket="bucket-a", max_bytes=1024)
+        object_id = "7de0de57-f817-43f6-9de0-715e92310acd"
+        maximum = 5 * 1024**4
+        for raw, expected in ((0, 0), ("0", 0), (9, 9), ("42", 42), (maximum, maximum), (str(maximum), maximum)):
+            blob.size = raw
+            self.assertEqual(adapter.head(object_id), {"size": expected, "contentType": "text/plain", "generation": "7", "etag": "e"})
+        for raw in (None, False, -1, 1.5, "1.5", "", " ", "7\n", maximum + 1):
+            blob.size = raw
+            with self.assertRaisesRegex(ValueError, "^object metadata has invalid size$"):
+                adapter.head(object_id)
+        del blob.size
+        with self.assertRaisesRegex(ValueError, "^object metadata has invalid size$"):
+            adapter.head(object_id)
 
     def test_rejects_invalid_ids_size_and_content_type(self):
         provider = create_google_storage_adapter(storage=FakeStorage(), bucket="bucket-a", max_bytes=16)

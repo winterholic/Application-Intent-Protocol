@@ -1071,6 +1071,25 @@ async fn range_check(url: &str, schema: &str, facts: &Value) -> Vec<Value> {
     out
 }
 
+// This caller already knows which startup stage failed: it ran the worker
+// launcher probe, not the database or listener setup. Keep the public
+// diagnostic shape, but do not send raw runtime output to the operator.
+fn worker_launcher_problem(e: &std::io::Error) -> Problem {
+    let message = if e.kind() == std::io::ErrorKind::Other {
+        "격리된 worker 런타임 실행 점검 실패(io other error): 이 호스트에서 설정한 OS 격리 실행기와 언어 런타임을 함께 실행할 수 있는지 확인"
+            .to_owned()
+    } else {
+        server_start_error(e)["message"].as_str().unwrap_or("worker 실행 환경을 쓸 수 없음").to_owned()
+    };
+    Problem::new(
+        "environment",
+        "config.workers",
+        "WORKER_LAUNCHER_UNAVAILABLE",
+        message,
+        "격리 실행기(Linux bwrap, macOS sandbox-exec)와 node 또는 python3를 설치하고 호스트가 해당 OS 격리 실행을 지원하는지 확인한다. 필요한 경우 workers.runtime_executable을 지정한다(Python worker는 python3 3.11 이상이 필요하다)",
+    )
+}
+
 /// Checks that touch the target environment: the worker launcher of this host, the database, the deployed marker and migration state.
 /// PostgreSQL only; the MySQL path has its own adoption checks (`adopt-external` prints the plan).
 async fn live(config: &Config, facts: Option<&Value>, adapter: Adapter, report: &mut Value, blocking: &mut Vec<Problem>, warnings: &mut Vec<Value>) {
@@ -1092,15 +1111,10 @@ async fn live(config: &Config, facts: Option<&Value>, adapter: Adapter, report: 
             match launch.probe(lang, &workers.directory).await {
                 Ok(()) => live.insert("workerLauncher".into(), json!({"ok":true})),
                 Err(e) => {
-                    let problem = server_start_error(&e);
-                    blocking.push(Problem::new(
-                        "environment",
-                        "config.workers",
-                        "WORKER_LAUNCHER_UNAVAILABLE",
-                        problem["message"].as_str().unwrap_or("worker 실행 환경을 쓸 수 없음").to_owned(),
-                        "격리 실행기(Linux bwrap, macOS sandbox-exec)와 node 또는 python3를 이 호스트에 설치하거나 workers.runtime_executable을 지정한다(Python worker는 python3 3.11 이상이 필요하다)",
-                    ));
-                    live.insert("workerLauncher".into(), json!({"ok":false,"message":problem["message"]}))
+                    let problem = worker_launcher_problem(&e);
+                    let status = live.insert("workerLauncher".into(), json!({"ok":false,"message":problem.message.clone()}));
+                    blocking.push(problem);
+                    status
                 }
             };
         }
@@ -1252,6 +1266,26 @@ mod tests {
                 Some((row, level.to_owned()))
             })
             .collect()
+    }
+
+    #[test]
+    fn worker_probe_failure_names_known_stage_without_echoing_runtime_output() {
+        let problem = worker_launcher_problem(&std::io::Error::other("synthetic-runtime-output-sentinel"));
+        let report = problem.json();
+        assert_eq!(report["scope"], "environment");
+        assert_eq!(report["id"], "config.workers");
+        assert_eq!(report["code"], "WORKER_LAUNCHER_UNAVAILABLE");
+        assert!(problem.message.contains("worker 런타임 실행 점검 실패"));
+        assert!(problem.message.contains("OS 격리"));
+        assert!(!problem.message.contains("DB") && !problem.message.contains("listener"));
+        assert!(!report.to_string().contains("synthetic-runtime-output-sentinel"));
+        assert!(problem.fix.contains("Linux bwrap") && problem.fix.contains("macOS sandbox-exec"));
+        assert!(problem.fix.contains("3.11"));
+
+        // Preserve the existing fixed validation text, including the required
+        // Python version, rather than guessing a cause from the error kind.
+        let known = std::io::Error::new(std::io::ErrorKind::InvalidInput, "Python 3.11 or newer required");
+        assert_eq!(worker_launcher_problem(&known).message, server_start_error(&known)["message"].as_str().unwrap());
     }
 
     #[test]

@@ -2,7 +2,7 @@
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
   "canonical_main": "f5cf84cf111d59381efc84b17fc2e252775ad460",
-  "canonical_checklist_sha256": "5b1238aefbcb42dc17c5b42942d86a7642794e8299c8c65aef9f8e5af095bb55",
+  "canonical_checklist_sha256": "034af72e0637774d2d02498665d2c1013e497ec458ba266c73403e850b7d18e7",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
     "A": [
@@ -292,18 +292,18 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Independent current graph and SDK strict import closure verified; fresh exact current Rust/SDK package and actual alternate feature build still required, not DONE.",
+      "next": "Current independent actual default CLI/SDK and alternate feature compile graph verified; VERIFIED_PENDING_REVIEW, actual alternate linked executable/package proof still required.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "6bf1ced80e4e453960635e2329e20e49281002c3",
+      "checkpoint_sha": "0b624d1e09c0c306e0f2c96c106712a2ae228eff",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/ARCH-01-independent-current-graph-2026-12-28.md"
       ],
-      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+      "blocker": "Alternate linked artifact not executed; local space limited. Provider runtime separate."
     },
     "ARCH-02": {
       "package": "A",
@@ -692,15 +692,15 @@
       "previous_ids": [
         "SEC-04"
       ],
-      "next": "Inspect authorized disposable native MySQL/Redis and actual positive ordinary provider/worker/event scope; no substitute provider claim.",
+      "next": "Ordinary MySQL durable event watermark test source type-compiled on real mysql/external-broker feature configuration, actual MySQL runtime unavailable. No native acceptance or SSE/WS claim.",
       "lease": {
         "owner": "ordinary native provider feasibility",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": null,
+      "checkpoint_sha": "0b624d1e09c0c306e0f2c96c106712a2ae228eff",
       "evidence_refs": [],
-      "blocker": "Exact supported MySQL/native provider and hosted current worker receipt remain outstanding."
+      "blocker": "Need actual supported MySQL8.4/worker runtime, exact current manual hosted execution."
     },
     "DATA-06": {
       "package": "C",
@@ -740,14 +740,18 @@
         "DATA-05",
         "DATA-13"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Independent compatible runtime/read/provider metadata parity actual positive/injected tests merged, broader scalar/storage semantics, native provider and canonical acceptance remain separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/46",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "DATA-08": {
@@ -1511,15 +1515,15 @@
         "HTTP-04",
         "HTTP-05"
       ],
-      "next": "Inspect authorized disposable native MySQL/Redis and actual positive ordinary provider/worker/event scope; no substitute provider claim.",
+      "next": "Ordinary MySQL durable event watermark test source type-compiled on real mysql/external-broker feature configuration, actual MySQL runtime unavailable. No native acceptance or SSE/WS claim.",
       "lease": {
         "owner": "ordinary native provider feasibility",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": null,
+      "checkpoint_sha": "0b624d1e09c0c306e0f2c96c106712a2ae228eff",
       "evidence_refs": [],
-      "blocker": "Exact supported MySQL/native provider and hosted current worker receipt remain outstanding."
+      "blocker": "Need actual supported MySQL8.4/worker runtime, exact current manual hosted execution."
     },
     "RT-04": {
       "package": "D",
@@ -1558,15 +1562,17 @@
         "RT-05",
         "RT-07"
       ],
-      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
+      "next": "Independent compatible runtime/read/provider metadata parity actual positive/injected tests merged, broader scalar/storage semantics, native provider and canonical acceptance remain separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
+      "checkpoint_sha": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/46"
       ],
       "blocker": null
     },
@@ -1625,15 +1631,17 @@
         "DEFAULT-01"
       ],
       "previous_ids": [],
-      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
+      "next": "Independent compatible runtime/read/provider metadata parity actual positive/injected tests merged, broader scalar/storage semantics, native provider and canonical acceptance remain separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
+      "checkpoint_sha": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/46"
       ],
       "blocker": null
     },
@@ -1651,15 +1659,15 @@
         "HTTP-11",
         "HTTP-12"
       ],
-      "next": "Inspect authorized disposable native MySQL/Redis and actual positive ordinary provider/worker/event scope; no substitute provider claim.",
+      "next": "Ordinary MySQL durable event watermark test source type-compiled on real mysql/external-broker feature configuration, actual MySQL runtime unavailable. No native acceptance or SSE/WS claim.",
       "lease": {
         "owner": "ordinary native provider feasibility",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": null,
+      "checkpoint_sha": "0b624d1e09c0c306e0f2c96c106712a2ae228eff",
       "evidence_refs": [],
-      "blocker": "Exact supported MySQL/native provider and hosted current worker receipt remain outstanding."
+      "blocker": "Need actual supported MySQL8.4/worker runtime, exact current manual hosted execution."
     },
     "INT-03": {
       "package": "D",
@@ -1830,15 +1838,17 @@
         "DATA-18",
         "DATA-19"
       ],
-      "next": "Preserve documented current fingerprint; develop compatibility decision and exact proof before changing public scalar API.",
+      "next": "Independent compatible runtime/read/provider metadata parity actual positive/injected tests merged, broader scalar/storage semantics, native provider and canonical acceptance remain separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "checkpoint_sha": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/46"
       ],
       "blocker": "Public type/fingerprint compatibility decision; continue unrelated work."
     },
@@ -1855,15 +1865,17 @@
         "RT-01",
         "OPS-06"
       ],
-      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
+      "next": "Independent compatible runtime/read/provider metadata parity actual positive/injected tests merged, broader scalar/storage semantics, native provider and canonical acceptance remain separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
+      "checkpoint_sha": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/46"
       ],
       "blocker": null
     },
@@ -2496,11 +2508,11 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T02:09:00Z",
+  "updated_utc": "2026-12-28T02:20:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
+  "source_checkpoint": "0b624d1e09c0c306e0f2c96c106712a2ae228eff",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
-  "latest_main_checkpoint": "0321f5059d07d02ccf938bd51ce4b11954b17512",
+  "latest_main_checkpoint": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
   "canonical_status_note": "Candidate statuses mark started/audited/implemented-partial work only. No DONE, acceptance criteria and priorities unchanged; main baseline retained separately until verified integration."
 }

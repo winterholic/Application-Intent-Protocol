@@ -94,6 +94,7 @@ jobs:
           cargo test --locked -p aip-transport --lib schedule::tests
           cargo test --locked -p aip-execution --lib workflow::tests
           cargo test --locked -p aip-execution --lib job_timing::tests
+          cargo test --locked -p aip-service --lib worker_probe_failure_names_known_stage_without_echoing_runtime_output
       - name: Verify independent developer authoring and actual SDK journeys
         run: |
           node --test product/tests/independent-authoring-contracts.test.mjs product/tests/independent-inventory-authoring.test.mjs

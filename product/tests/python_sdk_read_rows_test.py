@@ -106,5 +106,43 @@ class ReadRowValidationTest(unittest.TestCase):
             self.decimal.read_product(Stub([{"id": 7, "stock": 3, "price": "1.50"}]), query)
 
 
+class ReadTimeResultValidationTest(unittest.TestCase):
+    """The typed read consumer must accept the exact native UTC result, not reinterpret it as worker input."""
+
+    descriptors = {
+        "Clock": {"root": True, "maxRows": 5, "fields": {
+            "at": {"type": "Time", "nullable": False},
+            "checked": {"type": "Time", "nullable": True},
+        }, "traverse": {}}
+    }
+
+    def read(self, values, field="at"):
+        from aip_sdk import validate_read_rows
+        rows = [{field: value} for value in values]
+        query = {"read": "Clock", "select": [field]}
+        return validate_read_rows(rows, query, self.descriptors, "decimal-string-v13")
+
+    def test_native_utc_normalized_year_boundaries_are_valid_read_results(self):
+        # PostgreSQL 17 to_json/json_build_object converts these four-digit inputs:
+        # 9999-12-31T23:59:59-14:00, 0001-01-01T00:00:00+14:00.
+        values = ["10000-01-01T13:59:59+00:00", "0001-12-31T10:00:00+00:00 BC",
+                  "2026-12-28T01:15:02.345678+00:00"]
+        self.assertEqual(self.read(values), [{"at": value} for value in values])
+        self.assertEqual(self.read([None, values[0]], "checked"), [{"checked": None}, {"checked": values[0]}])
+
+    def test_read_only_exception_does_not_change_worker_scalar_or_calendar_rules(self):
+        from aip_sdk import validate_operation_output
+        for value in ["10000-01-01T13:59:59+00:00", "0001-12-31T10:00:00+00:00 BC"]:
+            with self.subTest(worker_output=value), self.assertRaises(AipError) as caught:
+                validate_operation_output({"at": value}, {"at": {"type": "Time", "nullable": False}}, "decimal-string-v13")
+            self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+        for value in [None, "0000-12-31T10:00:00+00:00", "10000-02-30T00:00:00+00:00",
+                      "10000-01-01T00:00:00+00:00 BC", "0001-12-31T25:00:00+00:00 BC",
+                      "0001-12-31T10:00:00+01:00 BC", "2026-02-29T00:00:00Z"]:
+            with self.subTest(read=value), self.assertRaises(AipError) as caught:
+                self.read([value])
+            self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -124,8 +124,15 @@ function objectName(prefix, id) {
 }
 
 function metadataView(metadata) {
+  const rawSize = metadata?.size;
+  // The SDK returns object size as a decimal string or an integer. Missing
+  // metadata must not be confused with a valid zero-byte object.
+  const size = typeof rawSize === "string" && rawSize.length > 0 && !/[^0-9]/u.test(rawSize) ? Number(rawSize) : rawSize;
+  if (!Number.isSafeInteger(size) || size < 0 || size > MAX_GCS_OBJECT_BYTES) {
+    throw new RangeError("object metadata has invalid size");
+  }
   return {
-    size: Number(metadata.size),
+    size,
     contentType: metadata.contentType ?? "application/octet-stream",
     generation: String(metadata.generation),
     etag: metadata.etag,
