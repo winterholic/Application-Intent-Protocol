@@ -2,7 +2,7 @@
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
   "canonical_main": "e873cf642ef09cae280482122e17e3ca250cecf3",
-  "canonical_checklist_sha256": "cfc74653f4daf04c8fab49797a7c94a664d8eb486a4887064616878b59b5a0fd",
+  "canonical_checklist_sha256": "022bd49432fa19c16b112898d8f5f8f6c5a784fd26a6fef333cbca26f3f135d4",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
     "A": [
@@ -155,13 +155,13 @@
       "previous_ids": [
         "G-07"
       ],
-      "next": "Fixed public prereg12 cases, two independent sealed reviewers agree all family/attainment/evidence status (12 UNKNOWN,8 PARTIAL/4 UNSUPPORTED), differences infrastructure/app/candidate preserved and reconciled on same pinned evidence. Specific documentary classification acceptance pending exact staged proof only; no product/benchmark claim.",
+      "next": "Specific documentary representative classification DONE: fixed prereg12 cases before two independent same-snapshot classifications, actual comparison agreement status/attainment12/12 and explicit infrastructure/app/candidate disagreements resolved on pinned evidence. All original four artifacts verified remote. Strict UNKNOWN12, PARTIAL8, UNSUPPORTED4; no product or G6 acceptance.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "854316fdc7c49e5c887bf2dbc7dc7e3a60292c0f",
+      "checkpoint_sha": "8275c6be03f6936a78447d8070a94e39c03169a0",
       "evidence_refs": [
         "evidence/PHI-RC-01-independent-review-2026-12-28.md",
         "evidence/PHI-02-second-independent-review-2026-12-28.md",
@@ -169,7 +169,8 @@
         "evidence/PHI-02-representative-sample-preregistration-2026-12-28.md",
         "evidence/PHI-02-independent-review-A-2026-12-28.md",
         "evidence/PHI-02-independent-review-B-2026-12-28.md",
-        "evidence/PHI-02-independent-comparison-2026-12-28.md"
+        "evidence/PHI-02-independent-comparison-2026-12-28.md",
+        "evidence/PHI-02-document-acceptance-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2680,13 +2681,13 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T03:51:00Z",
+  "updated_utc": "2026-12-28T03:52:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "8d1119060cf09327e4d22b719c5e67c744dba4bb",
+  "source_checkpoint": "8275c6be03f6936a78447d8070a94e39c03169a0",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "e873cf642ef09cae280482122e17e3ca250cecf3",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
-  "canonical_status_note": "Candidate: four specific DONE (PHI-01/PHI-03/RC-01 documentary, ARCH-01 integrated graph/build), 47 IN_PROGRESS, 1 VERIFIED_PENDING_REVIEW (PHI-02), 51 BASELINE_REVIEW; main: two documentary DONE,17 IN_PROGRESS,84 BASELINE_REVIEW. No other product feature or full RC acceptance inferred; 103 IDs, priority and acceptance unchanged.",
+  "canonical_status_note": "Candidate: PHI-01/02/03 and RC-01 documentary plus ARCH-01 specific integrated graph/build DONE (5), 47 IN_PROGRESS, 51 BASELINE_REVIEW; main: two documentary DONE,17 IN_PROGRESS,84 BASELINE_REVIEW. No other product feature or full RC acceptance inferred; all 103 IDs, priority and acceptance unchanged.",
   "canonical_main_baseline": "f5cf84cf111d59381efc84b17fc2e252775ad460",
   "canonical_checklist_prior_routing_sha256": "5e7947b2aa8af0c596c4ce115f8129149ba7d0f52bdedbfc79eb43777578db08",
   "canonical_main_checklist_sha256": "dc86ad1265c3e34baf1fb7727fd19842fcfc2e9f22882eb014c9e2576457ce04"
