@@ -2,7 +2,7 @@
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
   "canonical_main": "e873cf642ef09cae280482122e17e3ca250cecf3",
-  "canonical_checklist_sha256": "d0ecc9dd510ee4498655086b0bb57d25c028685b94673a5372a52dca6d1c7176",
+  "canonical_checklist_sha256": "cfc74653f4daf04c8fab49797a7c94a664d8eb486a4887064616878b59b5a0fd",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
     "A": [
@@ -155,7 +155,7 @@
       "previous_ids": [
         "G-07"
       ],
-      "next": "Public 12 neutral cases (6 ordinary/4 variant/2 special) frozen prior to independent reviewers, exact common evidence snapshot; two separate reviews in progress, no formal benchmark or classification outcome yet.",
+      "next": "Fixed public prereg12 cases, two independent sealed reviewers agree all family/attainment/evidence status (12 UNKNOWN,8 PARTIAL/4 UNSUPPORTED), differences infrastructure/app/candidate preserved and reconciled on same pinned evidence. Specific documentary classification acceptance pending exact staged proof only; no product/benchmark claim.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -166,7 +166,10 @@
         "evidence/PHI-RC-01-independent-review-2026-12-28.md",
         "evidence/PHI-02-second-independent-review-2026-12-28.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/PHI-02-representative-sample-preregistration-2026-12-28.md"
+        "evidence/PHI-02-representative-sample-preregistration-2026-12-28.md",
+        "evidence/PHI-02-independent-review-A-2026-12-28.md",
+        "evidence/PHI-02-independent-review-B-2026-12-28.md",
+        "evidence/PHI-02-independent-comparison-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -1966,7 +1969,7 @@
         "DATA-18",
         "DATA-19"
       ],
-      "next": "Current generated ordinary patch values shape admits empty/absent while existing native declared patch rejects, explicit null succeeds. Actual two fresh authored neutral native phases2/2 and current existing SDK semantic E2E4/4. D2 frozen type correction choice; do not normalize empty to null or change public identity silently.",
+      "next": "Existing generated nullable patch values shape mismatches native required nonempty; documented exact ordinary absent/empty refusal and explicit nullable accepted behavior, no type/fingerprint/runtime change. D2 compatibility decision still pending. Current independent native workshop2/2 and existing semantic4/4.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -2216,7 +2219,7 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "Actual public-doc fresh authoring and compatible from-blank guidance, independently verified snippet4/4. Current promoted syntax generator path fixed; old main header stays until integration. Current existing optional patch nonempty server vs generated shape mismatch held for compatibility; docs clarification separate.",
+      "next": "Compatible from-blank docs and SDK nonempty patch/type limit and per-client cache behavior clarified with actual proof, no new default/grammar/runtime. Fresh offline author8/8, current native2/2, snippet4/4; full doc support completeness ongoing.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -2677,13 +2680,13 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T03:47:00Z",
+  "updated_utc": "2026-12-28T03:51:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "854316fdc7c49e5c887bf2dbc7dc7e3a60292c0f",
+  "source_checkpoint": "8d1119060cf09327e4d22b719c5e67c744dba4bb",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "e873cf642ef09cae280482122e17e3ca250cecf3",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
-  "canonical_status_note": "Candidate: PHI-01/PHI-03/RC-01 documentary and integrated ARCH-01 graph/build DONE (4 specific), 48 IN_PROGRESS, 51 BASELINE_REVIEW; main: two documentary DONE, 17 IN_PROGRESS, 84 BASELINE_REVIEW. No other feature or full RC acceptance inferred; all 103 IDs/priorities/acceptance unchanged.",
+  "canonical_status_note": "Candidate: four specific DONE (PHI-01/PHI-03/RC-01 documentary, ARCH-01 integrated graph/build), 47 IN_PROGRESS, 1 VERIFIED_PENDING_REVIEW (PHI-02), 51 BASELINE_REVIEW; main: two documentary DONE,17 IN_PROGRESS,84 BASELINE_REVIEW. No other product feature or full RC acceptance inferred; 103 IDs, priority and acceptance unchanged.",
   "canonical_main_baseline": "f5cf84cf111d59381efc84b17fc2e252775ad460",
   "canonical_checklist_prior_routing_sha256": "5e7947b2aa8af0c596c4ce115f8129149ba7d0f52bdedbfc79eb43777578db08",
   "canonical_main_checklist_sha256": "dc86ad1265c3e34baf1fb7727fd19842fcfc2e9f22882eb014c9e2576457ce04"

@@ -134,6 +134,22 @@ if (rejected := extension_rejection(result)):     # 업무 거절이면 Extensio
 - TypeScript의 `WriteExtensionResult` 실패 변형에는 `appCode`와 개발 모드의 `cause`·`detail`이 있고, Python은 실패 결과 dict의 같은 키와 `ExtensionRejected`(`app_code`)·`AipError.app_code`가 있다.
 - 확장이 실패했을 때 원인은 운영에서는 서버 로그 줄의 `cause`(`x-request-id`로 찾는다)에, 개발 모드 서버에서는 응답의 `cause`·`detail`에도 있다. 설정은 [관리형 실행](MANAGED-EXECUTION.md)의 "확장 실패의 원인" 절이다.
 
+## 부분 수정의 값 (`patch`)
+
+`patch`를 선언한 전이에는 **비어 있지 않은 `values` 객체**가 필요하다. 개별 patch 필드는 생략할 수 있지만 전체 객체를 생략하거나 빈 객체를 보내는 것은 no-op을 요청하는 방법이 아니다. 예를 들어 `Checkout.returnEquipment`가 nullable `returnNote`를 patch로 선언했다면:
+
+```ts
+await client.apply({
+  apply: "Checkout.returnEquipment",
+  target: { ids: [checkoutId] },
+  values: { returnNote: "정상 반납" },
+}, { key: "return-checkout-42" });
+```
+
+nullable 필드를 비우려면 해당 키에 TypeScript의 `null` 또는 Python의 `None`을 명시한다. 그 값을 담은 객체는 빈 객체가 아니다. 다른 patch 필드의 생략은 그 필드를 유지한다. 모든 키를 생략하면 서버에서 `values` 누락(또는 객체가 아닌 값)은 `WIRE.BAD_REQUEST`, 빈 객체는 `WIRE.BAD_VALUE`로 거절하며 수정하지 않는다.
+
+현재 생성 TypeScript 타입은 `values` 객체 안의 patch 키를 선택적으로 표현하므로 빈 객체를 타입 검사만으로 막지 못한다. Python의 생성 요청 TypedDict는 `values`도 `NotRequired`로 표현하지만 생성 helper의 `values` 인자는 필수다. 두 언어 모두 서버의 비어 있지 않은 객체 조건이 최종 계약이다. 이는 현재 타입 표기의 한계이며, 런타임 계약이나 지문 변경을 뜻하지 않는다. 자세한 수정 규칙과 예제는 [일반·부분 수정](GENERAL-UPDATE.md)을 따른다.
+
 ## 묶음(bundle)과 조합(compose)
 
 서버가 공개한 동작(`expose apply` 전이, `expose create`, `expose compose`)을 호출자가 골라 한 요청에 묶어 원자적으로 실행한다. 일반 필드 수정은 전이에 명시한 patch 목록으로 열며 [일반·부분 수정](GENERAL-UPDATE.md)을 따른다. 선언 없는 update나 물리 delete는 열리지 않는다. 같은 `/apply` 경로를 쓰므로 멱등 키, 응답 유실 복구, `x-aip-contract` 지문 검사, 커밋 시점 `check`·불변식 재검사가 전이 하나와 같다. 전부 성공하거나 아무것도 바뀌지 않으며, 실패한 묶음은 멱등 결과를 남기지 않는다.
@@ -395,4 +411,4 @@ The neutral `Record.publicVoteCount` in `crates/aip-cli/tests/service_flow.rs` d
 
 자연키 쓰기(DATA-21, 결정 기록 `plan-docs/decisions/DATA-21-composite-upsert-2026-12-26-claude.md`)는 resource에 `unique a, b`와 `expose create`, 전이 `T`와 `expose apply T { target id }`를 두고 `expose upsert { key a, b; onConflict T }`를 선언하면 열린다. TS `client.upsert({ upsert: "Counter", values: {...}, update: {...} }, { key })`와 Python `client.upsert("Counter", values, update, key=...)` 및 생성 helper `upsert_counter(client, values, update)`는 같은 key의 행이 없으면 `values`로 만들고(`outcome: "created"`) 호출자에게 보이는 행이 있으면 `T`를 `update` 입력(`values`/`expect`/`input`)으로 적용한다(`outcome: "updated"`). 충돌 키와 전이는 서버 정의가 정하며 요청에 담으면 `WIRE.UNKNOWN_KEY`다. 삽입은 `expose create`의 allow, 갱신은 `T` 자신의 정책으로 각각 인가하고, 보이지 않는 행이나 다른 unique 제약과 충돌하면 만들기와 같은 `WIRE.ALREADY_EXISTS`이며 아무것도 바뀌지 않는다. 같은 키의 동시 요청은 unique 제약이 중재해 하나만 `created`가 되고 나머지는 같은 행을 갱신한다. 요청은 항상 SERIALIZABLE이라 경합이 심하면 `WIRE.CONFLICT`(retry: later)가 나올 수 있으며 같은 멱등 키로 다시 보내면 안전하다. PostgreSQL은 관리형·비암호화 저장소, MySQL은 채택한 업무 DB에서만 지원하고 MySQL은 create allow가 요청에 없는 필드를 읽으면 거절한다. 미확정 응답은 `retryPending()`으로 같은 키로 복구한다. 최신 전체 SDK/runtime E2E 성공을 뜻하지 않는다.
 
-조회 캐시(DATA-22, 결정 기록 `plan-docs/decisions/DATA-22-server-query-cache-2026-12-26-claude.md`): 서버는 조회 결과 캐시를 두지 않는다. 채택한 DB의 외부 쓰기, 다른 인스턴스, 정책이 읽는 다른 표의 권한 변경, `now`를 쓰는 정책은 서버가 무효화 시점을 알 수 없어 다른 actor 유출과 stale을 배제할 수 없기 때문이다. 모든 JSON 응답은 `cache-control: private, no-store`이고 `cache` 선언은 정의에서 거절된다. 캐시가 필요하면 SDK의 `client.cache.read`를 호출마다 선택한다. `/read` 응답의 `deps`(결과가 의존하는 resource)와 `maxAgeMs`(최대 1초, `now` 정책은 0, 토큰 잔여 수명 이하)를 따르며, 같은 클라이언트의 쓰기 태그와 actor 전환으로 무효화된다. 외부 쓰기는 알 수 없으므로 최신성이 필요한 화면은 캐시를 쓰지 않는다.
+조회 캐시(DATA-22, 결정 기록 `plan-docs/decisions/DATA-22-server-query-cache-2026-12-26-claude.md`): 서버는 조회 결과 캐시를 두지 않는다. 채택한 DB의 외부 쓰기, 다른 인스턴스, 정책이 읽는 다른 표의 권한 변경, `now`를 쓰는 정책은 서버가 무효화 시점을 알 수 없어 다른 actor 유출과 stale을 배제할 수 없기 때문이다. 모든 JSON 응답은 `cache-control: private, no-store`이고 `cache` 선언은 정의에서 거절된다. TypeScript의 일반 `client.read`는 클라이언트 인스턴스별 SDK 캐시를 사용한다. `/read` 응답의 `deps`(결과가 의존하는 resource)와 `maxAgeMs`(최대 1초, `now` 정책은 0, 토큰 잔여 수명 이하)를 따르며, 같은 클라이언트의 쓰기 태그와 actor 전환으로 무효화된다. 다른 SDK 인스턴스나 외부 쓰기는 알 수 없다. 직전에 다른 클라이언트가 변경한 결과를 확인할 때는 새 `connect(...)`로 만든 TypeScript 클라이언트에서 읽으면 이전 인스턴스의 로컬 캐시를 사용하지 않는다. 이는 서버가 반환한 읽기 결과를 얻는 방법이며 분산 캐시 무효화나 모든 동시 쓰기에 대한 최신성 보장은 아니다.
