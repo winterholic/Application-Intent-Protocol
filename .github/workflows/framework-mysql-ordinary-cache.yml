@@ -70,3 +70,5 @@ jobs:
           fi
       - name: Verify ordinary MySQL worker cache producer and consumer
         run: cargo test -p aip-cli --features mysql --test mysql_ordinary_cache --locked -- --ignored --nocapture --test-threads=1
+      - name: Verify ordinary MySQL event watermark and committed replay
+        run: cargo test -p aip-cli --features mysql --test mysql_ordinary_event_watermark --locked -- --ignored --nocapture --test-threads=1
