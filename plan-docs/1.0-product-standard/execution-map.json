@@ -132,15 +132,16 @@
       "previous_ids": [
         "G-01"
       ],
-      "next": "Independent founder/UX and FINAL crosswalk audit available; second reviewer and exact acceptance assertions pending.",
+      "next": "All 23 canonical areas sampled across packages A–G and prior conflict map, independent quality audit and second reviewer confirmed specific document requirement; final staged supervisor acceptance record pending. This does not prove product runtime or full release.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "20722ce",
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/PHI-RC-01-independent-review-2026-12-28.md"
+        "evidence/PHI-RC-01-independent-review-2026-12-28.md",
+        "evidence/PHI-01-all-area-sampled-audit-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -433,14 +434,16 @@
         "OPS-02",
         "DX-02"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Build ordinary matrix of already declared supported scalar/nullable/list/record types and stable error descriptors; verify exact compiler/catalog/installed TS/Python, real ordinary PG read/write. Keep worker row pending until existing isolated harness available. Freeze fingerprint inputs.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "LANG-03": {
@@ -476,14 +479,16 @@
         "LANG-03"
       ],
       "previous_ids": [],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Author same ordinary catalog, measurement and inventory intent in five existing forms; compare facts/digest, declaration LOC and repeated fields. Document real equivalence and unnecessary repeated settings; any grammar removal/change needs separate decision and compatibility analysis.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "DEFAULT-01": {
@@ -520,14 +525,16 @@
         "EXEC-06",
         "EXEC-09"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Use already documented predicate in two fresh ordinary domains, compare declared read/apply/create paths on disposable PG after one business-rule change. Count only application-authored rule changes. Keep broader policy semantics/worker pending, no access model change.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "DEFAULT-03": {
@@ -674,14 +681,16 @@
       "previous_ids": [
         "EXEC-03"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Document actual existing internal create support by approved paths and limitation; exercise existing normal internal apply/compose creation in owned DB with persisted oracle; use maintained contract regressions only for other surfaces. Worker/MySQL remain blocked, no new exposure/grant.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "DATA-05": {
@@ -792,14 +801,16 @@
         "SEC-02",
         "SEC-08"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Inventory supported principal and lifecycle behavior by current adapter, run existing signed test issuer and ordinary declared business positive paths in isolated DB; replay maintained credential lifetime tests without changing policies. No real credentials or new auth mechanism.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "AUTH-02": {
@@ -811,14 +822,16 @@
         "DEFAULT-02"
       ],
       "previous_ids": [],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Record actual current session/API contract and compare historical supported external-IdP vs optional MySQL docs. Author nonnormative decision matrix for minimal safe session selection/default overrides; use existing browser normal login journey only when actual approved provider fixture exists. No new session/storage policy.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "AUTH-03": {
@@ -833,14 +846,16 @@
         "SEC-13",
         "HTTP-06"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Existing authorized controlled account lifecycle fixture normal journeys and maintained expiration tests where matching IdP/MySQL available; capture aggregate receipt and supported/unsupported matrix. No new account rules or real provider calls.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "AUTH-04": {
@@ -853,14 +868,16 @@
       "previous_ids": [
         "SEC-06"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Compare supported existing machine principal flows and documented provider contract; nonnormative gap/requirements with owner decision boundary, normal synthetic machine-principal evidence only under existing approved identity. Do not add key issuance/access rights.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "AUTH-05": {
@@ -878,14 +895,16 @@
         "SEC-08",
         "HTTP-06"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Re-run existing controlled test IdP normal principal lifecycle in supported isolated environment, compare ordinary business outputs for documented principal mapping. Record no actual external provider claim absent actual approved service. No auth combination change.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "SEC-01": {
@@ -900,14 +919,16 @@
         "SEC-01",
         "SEC-03"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Inventory existing approved policy surfaces and corresponding maintained tests; run unchanged regression suite on authorized disposable native harness. Record aggregate by declared interface/adapter; preserve unsupported/blocked cells. No new access-policy or offensive cases.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "SEC-02": {
@@ -924,14 +945,16 @@
         "SEC-07",
         "APP-04"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Re-run existing maintained tenant lifecycle/surface regression against owned isolated PG; alternate adapter/worker only in authorized supported environment. Record per adapter unchanged assertions and runtime status, no widening membership or policy.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "SEC-03": {
@@ -946,14 +969,16 @@
         "SEC-11",
         "SEC-12"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Run existing bounded nominal admission/audit/trace positive and maintained limit tests in controlled fixture, capture only aggregate counts and sanitized traces. Keep concurrent multi-adapter native/current evidence separate from unit. No default/security changes.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "SEC-04": {
@@ -970,14 +995,16 @@
         "SEC-13",
         "SEC-14"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Map existing support/limits to maintained approved lifecycle and provider boundary tests, replay only disposable synthetic-data tests when matching infrastructure available. Record provider-backed vs synthetic vs unavailable; no real private data/key handling or new provider access.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "HTTP-01": {
@@ -992,14 +1019,16 @@
       "previous_ids": [
         "HTTP-01"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Independent ordinary catalog and workshop example using existing native APIs establishes baseline request/result/LOC. First-class typed mapping only after public schema/contract decision; no duplicate route engine or broadened access.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "HTTP-02": {
@@ -1012,14 +1041,16 @@
       "previous_ids": [
         "HTTP-02"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Document one ordinary existing native read/write descriptor and response mapping baseline with actual consumer, count bespoke glue. Approved later manifest/projection decision required before adding first-class mapping; no public wire repurposing.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "HTTP-03": {
@@ -1034,14 +1065,16 @@
         "SEC-12",
         "EXEC-10"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Inventory each supported normal route's existing common policy application and maintained tests; verify ordinary positive read/write/operation trace and configured limits using owned fixture. Do not add middleware/hook or modify policies; mapped route remains future dependency.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "HTTP-04": {
@@ -1055,14 +1088,16 @@
       "previous_ids": [
         "HTTP-12"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Re-run unchanged maintained async ordinary queued/delivery receipt test when supported worker available. Record baseline acknowledgment/result/replay contract only; synchronous model requires explicit public decision, no external send.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "HTTP-05": {
@@ -1076,14 +1111,16 @@
       "previous_ids": [
         "HTTP-03"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Real supported owned fixture small normal file upload/download and metadata oracle through documented native APIs; preserve size/type limits and existing tests. Report external parser glue separately. First-class multipart requires public contract decision and native streaming acceptance.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "HTTP-06": {
@@ -1097,14 +1134,16 @@
       "previous_ids": [
         "HTTP-07"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Reuse existing catalog to audit ordinary native operation/field descriptor completeness, record existing generator gap. After HTTP-01/02 approved schema, derive actual OpenAPI from same route descriptors and test independent installed consumer; no hand-maintained contract duplication.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "HTTP-07": {
@@ -1118,14 +1157,16 @@
       "previous_ids": [
         "HTTP-08"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Record compatibility/transport interface feasibility and representative documented use cases; assess existing adapter boundary using native contract without adding gRPC code or unsupported promises. Keep defer explicit.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "BIZ-01": {
@@ -1164,14 +1205,16 @@
         "EXEC-05",
         "JOB-03"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Independent neutral compiler→plan positive bounded list fixture with known existing workflow each semantics, pure deterministic plan oracle now; actual managed worker existing tests later in supported isolated environment. No new grammar/parallel semantics, no scope expansion.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "BIZ-03": {
@@ -1262,14 +1305,16 @@
       "previous_ids": [
         "JOB-06"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "No general declared reusable durable compensation graph or automatic undo of external effects. A known-definite inventory failure and release can be shown in a second neutral domain with existing explicit transition/unique accounting receipt; verify one persisted release and conservation after ordinary replay/restart in native PG. A reusable compensation contract with separate reconciliation semantics and cross-provider proof remains a product/compatibility decision; do not substitute old experimental application-specific cross-store compensation or resolve uncertain outcomes automatically. Worker-enabled external reconciliation repeats existing approved gate only.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "FLOW-03": {
@@ -1284,14 +1329,16 @@
         "JOB-05",
         "APP-04"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "No first-class arbitrary quorum/reassignment rule established. Use a neutral sample review process with declared fixed two-stage waits and normal assigned reviewers, successful review/rejection/expiry and resume after restart; prove exact stored step counts and result under supported real worker environment, distinguish manually modelled reassignment from product primitive. Variable quorum/reusable reassignment semantics require design before new declaration/contract.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "FLOW-04": {
@@ -1303,14 +1350,16 @@
         "FLOW-02"
       ],
       "previous_ids": [],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Existing pin-and-restore is not migration of live graph, compatible upgrade or version translator. On owned disposable service, exercise a normal waiting workflow across supported old→different deployment→restore-old, asserting existing committed step identity, no duplicate outputs, ordinary resumed completion and preserved original deadline. Worker-ready exact native PG first; MySQL 8.4 separate. An intentional old-to-new resumable mapping/upgrade contract needs owner design decision and separate acceptance, not pin weakening.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "JOB-01": {
@@ -1324,14 +1373,16 @@
         "JOB-01",
         "JOB-12"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Combine neutral ordinary queue jobs under declared priority, separate bounded pools, two authorized fixture owners and two instances; prove correct result/order within documented advisory fairness, one logical terminal result, lease release on normal cancellation/restart, and observed queue metrics. Requires actual current Linux/macOS supported worker launch/DB; current isolated environment blocked. Strict priority starvation/aging and weighted policy remain decision if requested, not assumed implemented.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "JOB-02": {
@@ -1346,14 +1397,16 @@
         "JOB-07",
         "JOB-08"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Native fixed-stage ordinary retryable job with declared policy, eventual success and exact effect/receipt under stable key; separate existing ordinary operator reconciliation and message DLQ/redrive tests in supported owned runner with controlled provider double. No automatic resending uncertain external result; generic unified job-DLQ semantics not established by message DLQ. Actual MySQL worker/redrive parity separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "JOB-03": {
@@ -1391,14 +1444,16 @@
         "JOB-12",
         "OPS-09"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Exact-stage comparable 190-min actual owned PG17 and MySQL8.4 native service workload with configured worker isolation, ordinary read/write/job mix, retained row counts, queue drain and sampled RSS/FD/connection/latency stability, cleanup/retention oracle and recovery verdict using existing approved long-soak workflow. No current full live run or exact-current hosted dispatch accessible. Do not elevate historical self-test or failed long run.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "CACHE-01": {
@@ -1413,14 +1468,16 @@
       "previous_ids": [
         "DATA-22"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Requirement asks re-evaluation, not automatic implementation. Existing ordinary positive two-client catalogue edit, uncached read immediately reflects persisted value while opted-in cache obeys TTL/declared write tags; normal client cache count and headers. Need documented owner decision on server cache scope/invalidation and privacy default before new provider or cache declaration. Client cache and MySQL managed Redis effects do not establish native server query cache.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "CACHE-02": {
@@ -1456,14 +1513,16 @@
       "previous_ids": [
         "DATA-22"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Add neutral ordinary catalogue repeated read/overwrite, bounded in-flight refresh, expected fresh result and cache size after service restart/network recovery, compare persisted row; current no-server-cache behavior remains fail-closed and normal uncached fallback is caller choice. Real cache provider outage/observability acceptance requires selected approved server-cache contract and actual provider; don't treat Redis job helper as server fallback.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "RT-01": {
@@ -1479,14 +1538,16 @@
         "RT-03",
         "APP-07"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Ordinary owner report notification + existing query snapshot over actual supported PG HTTP/SSE/WS, committed event cursor paired to stored report; use supported worker environment for retained streams. Generic room/group/membership model requires contract decision; do not present owner/independent query paths as room subscriptions. Separate approved existing authorization tests remain required.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "RT-02": {
@@ -1500,14 +1561,16 @@
         "JOB-10",
         "RT-02"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Actual supported PG real event stream with normal caller, clean reconnect using last consumed cursor, persisted event order/checkpoint and two-instance service restart; ordinary read/status of retained current head persists. Repeat existing bounded retention/recovery gate with worker runner. MySQL polling watermark needs real MySQL 8.4; no SSE/WS claim. No universal exactly-once or implicit expired cursor reset.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "RT-03": {
@@ -1545,14 +1608,16 @@
         "RT-04",
         "APP-07"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Independent neutral calibration report transition→declared job→owned file and event→normal subscriber reread, ordinary replay and stored business row + event/file bytes correlation. Requires actual supported worker startup for direct uploads and retained events, no no-worker shortcut; latest native store6/6 not this combined flow.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "FILE-01": {
@@ -1619,14 +1684,16 @@
         "RT-06",
         "RT-09"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "On approved worker+scanner runner, ordinary clean text document progresses through configured scan to downloadable bytes, metadata and exact digest matched, ordinary delete/retention/cleanup with recorded quota accounting and recovery of a normal interrupted scan via existing supported policy. ClamAV/provider/worker env required; do not equate store proof or scan omission metadata with real scanner/route behavior.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "INT-01": {
@@ -1688,14 +1755,16 @@
         "HTTP-09",
         "HTTP-10"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Run existing supported neutral notification through actual Mailpit with exact one accepted delivery and persisted receipt, plus local synthetic checkout/return lifecycle with exact known outcome and duplicate receipt under normal provider-double interface. Real vendor sandbox SMTP/SMS/push/payment/refund/settlement needs separately authorized environment and documented adapter; no live money/messages or external provider claims. Modules are integration glue, not a first-class universal product contract.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "INT-04": {
@@ -1713,14 +1782,16 @@
         "RT-12",
         "APP-08"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Exact current optional packaged binary plus actual supported disposable Kafka/RabbitMQ and neutral message publish/consume persisted count; controlled local model provider ordinary usage-receipt concordance, actual independently approved provider sandbox for billing/inference evidence; Vault existing fixture ordinary configured value rotation/restart with no secrets exposed. Worker/broker/DB/provider environments currently missing; separate outcomes, no broad all-provider qualification.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "INT-05": {
@@ -1731,14 +1802,16 @@
         "INT-01"
       ],
       "previous_ids": [],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Compare two existing sanctioned storage adapters on same neutral content receipt/metadata operation, independently count provider-specific extension vs core edits, actual adapter/provider setup and same result; repeat ordinary provider conformance on fixed release artifact. New generic provider interface/registry design and approved additional provider need explicit bounds and product contract review; no external provider generated.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "EXT-01": {
@@ -1761,14 +1834,16 @@
         "OPS-02",
         "APP-08"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Neutral declared sync/stream/managed operation using ordinary typed fields and one sanctioned existing ctx action; compare exact outputs/log/result receipts of generated TS and Python SDK against actual Node/Python workers with supported isolation. Actual current startup gate blocks worker; no substitute portable frame or app-owned script as native ABI acceptance. Existing security regressions remain separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "EXT-02": {
@@ -1782,14 +1857,16 @@
         "EXEC-11",
         "EXEC-12"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "On approved supported worker platform, ordinary finite and waiting operation under existing deadline/cancellation/resource config; observe clean terminal results and quiescent process/resource counts, separate Node/Python and supported platform gates. No weakening or alternate unsandboxed worker; isolation acceptance remains existing approved tests.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "EXT-03": {
@@ -1802,14 +1879,16 @@
       "previous_ids": [
         "EXEC-11"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "The next proof is actual isolated service normal empty/light typed operation and representative bounded data read on Node/Python, measure cold/warm distribution, RSS and process quiescence with ordinary repeated legal calls. Include controlled cancellation on existing runner; distinguish bootstrap script vs full service latency. Any standby pool/reuse design requires explicit isolation/resource decision and equivalence, not optimization by relaxing isolation.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "EXT-04": {
@@ -1822,14 +1901,16 @@
       "previous_ids": [
         "EXEC-09"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "On a clean supported worker checkout, immutable dependency package installed locally without broad access, two independent neutral ordinary app consumers use same module and return typed expected values; verify documented accepted-job implementation pin over normal deploy/restart and ordinary new-job completion with new module. Actual old/new runtime package compatibility and migration/queue-draining policy remain required, not stable ABI assumed from caller wheel.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "SDK-01": {
@@ -1921,14 +2002,16 @@
       "previous_ids": [
         "OPS-01"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Pin shipped/current SDK versions, compatible ordinary additive declaration and existing approved rollout sequence. Run positive same-contract operations before/during/after against owned PG using both clients and persisted oracle; document existing version refusal and limitations from maintained suite. Preserve current fingerprint policy.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "AI-01": {
@@ -2017,14 +2100,16 @@
       "previous_ids": [
         "DX-07"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Historical author-loop 12/12 across Haiku and Sonnet variants, 11 first-check successes, same provider family; docs explicitly say reference visibility was instruction-only and difficulty insufficient. Current exploratory heldout functional observations (S04/S06) and accounting/proposal validation are separately useful but not a registered family comparison. Draft: 48 proposed attempts/144 phases, 43 unresolved fields, two model family slots unselected, actual 0. Missing: separately authorized, preregistered fixed conditions (at least two genuinely different families and independent repeat cells), equal public inputs and sealed independent oracle, all attempt/failure denominators, raw reproducible traces/versions and actual convergence/result analysis. G6 unverified.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "DX-01": {
@@ -2037,14 +2122,16 @@
       "previous_ids": [
         "DX-08"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Current prepared local debug package real 160MB, 9 checksum entries verified, relocated binary version and example check from outside repo. Actual offline npm tarball install/type checks 5/5 and current Python wheel clean venv install/import; separate real PG17.12 native authenticated install/upgrade/restore and generated SDK journeys. These are split scoped proofs, not an independent docs-only clean machine using the final CLI+TS/Python artifacts end-to-end. Historical DX-08 fresh-clone reader reported issues; fixes were not retested by those independent readers. Missing: exact candidate release-profile archive and both installed SDKs, clean independent Linux (and supported Mac target where applicable), doc-only setup with real normal service/auth/call, direct artifact checksum/provenance and independent reader transcript. No npm/PyPI publication required before approval.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "DX-02": {
@@ -2055,14 +2142,16 @@
         "ARCH-03"
       ],
       "previous_ids": [],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Current package/graph boundary suite 17/17 and default production graph separation support test-only dependencies; normal disposable PG setup already used by several native tests. Fixture-local seeds/reset and offline explain-clock are not a reusable product developer execution contract. No comprehensive product-facing dev seed/reset/controlled clock bundle, isolation scope/production refusal contract or independent same-seed repeat evidence found in audited canonical/public files. Missing: explicitly opt-in isolated development environment with documented seed transaction/clock/reset semantics, repeatable state and time outputs, no production endpoint or data access, independent refusal and clean restart tests. This is a new/overlapping requirement; old direct WBS crosswalk has none.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "DX-03": {
@@ -2125,14 +2214,16 @@
         "OPS-11",
         "DX-05"
       ],
-      "next": "Current PG17.12 fresh install/adopt/ordinary archive/acknowledged upgrade/restore3/3 plus offline preflight6/6. Platform worker/browser/MySQL and full candidate/RC remain open.",
+      "next": "Current selected offline preflight 6/6, service unit preflight 5/5 in exact local build, native PG fresh deploy/adopt/upgrade/restore grouped 3/3; current receipt also records a real managed service startup refusal when isolation prerequisite unavailable, not worker success. Preflight describes readiness, not every effective default (DEFAULT-03 separate), live DB read limited to PG. Missing: final pinned-SHA clean package deployment with real configured worker and Linux TLS/platform prerequisites, actual supported adapter rejection/readiness assertions and runtime report vs real route availability, current hosted required gates; MySQL separately experimental. Keep IN_PROGRESS.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "2776dc938ae75e8c78047ca03c178049bd1d9768",
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "OPS-02": {
@@ -2225,14 +2316,16 @@
         "RT-13",
         "OPS-10"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Local native PG/CLI scopes and alternate MySQL feature typecheck pending at this exact checkpoint. Historical hosted macOS run 52053738974 @a1251b5a and older remote/DB receipts remain historical. No current clean independent Linux+TLS, Node/Python real isolated worker or target-specific macOS runs; local worker launcher unavailable, Docker/Mailpit absent. MySQL8.4/Redis live ordinary cases authored but unavailable locally, no compile-only substitution. Missing: exact candidate independent Linux operational TLS run, actual supported Mac target sandbox/install checks, real MySQL8.4 declared experimental scoped operations plus explicit omissions, clean pinned toolchain evidence. Keep IN_PROGRESS without expanding support.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "OPS-06": {
@@ -2245,14 +2338,16 @@
       "previous_ids": [
         "RT-14"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Existing recorded support decision is PG17 formal; MySQL8.4 optional experimental feature, MariaDB limited tests, Windows/WSL not supported/verified. Four declared platform targets have proof-job requirements; current document tier is not a new execution receipt. Windows decision has no then-recorded demand and no isolation implementation; no promise implied by compiler availability. Missing: explicit reassessment of demand and approved scope for any expansion; if none, independently confirm exclusion and docs/toolchain/support matrix alignment, no expansion test credit. If selected later, actual clean isolated platform compatibility, installation and upgrade tests. No need to implement Windows or promote MySQL solely to increase completion.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "BENCH-01": {
@@ -2403,7 +2498,7 @@
         "G-07",
         "APP-10"
       ],
-      "next": "Current package, native and SDK evidence recorded. Additive offline receipt structure validator13/13 independently repeated; no log authenticity, actual execution or equivalence claim. Legacy required gate and real worker/browser/MySQL/long soak/full hosted RC remain open.",
+      "next": "Independent crosswalk of all 50 previously generic gaps now mapped to exact path/evidence or concrete remaining acceptance, alongside prior 126+FINAL crosswalk and current proof. Full assertion-level consistency / final independent review of all 103 and historical FINAL dispositions pending; no RC pass.",
       "lease": {
         "owner": "purification supervisor and independent acceptance review",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
@@ -2412,7 +2507,10 @@
       "checkpoint_sha": "886df2739a69ce06b896957038d62f32e97750f9",
       "evidence_refs": [
         "evidence/PHI-RC-01-independent-review-2026-12-28.md",
-        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
       ],
       "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
@@ -2456,14 +2554,16 @@
         "OPS-08",
         "OPS-09"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Actual current harness verdict tests 14/14 (synthetic); distinct local scheduler/workflow microbenchmarks and ordinary PG tests are not product-wide load proof. Historical 190-minute run 52025307956 @d64e794c had failures; separate historical PG soak 52109438384 @7262182b green per recorded crosswalk, not current. Full current fixed-SHA PG soak and applicable experimental MySQL soak/worker fault run unexecuted in receipt. Missing: comparable actual pinned workload, time, environment, latency percentiles/throughput/RSS/FD/error/fault recovery and persisted invariant evidence vs prior baseline, including newly affected functionality; record artifacts, actual durations, counts, skips/failures and independent review. No aggregate average excuses failed mandatory safety/data guarantees.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "RC-04": {
@@ -2479,14 +2579,16 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Real locally relocated debug package 9 checksums/pass; real SDK clean offline install/import, source-scoped package suites 17/17 + app packager 83/83 (fixture engine; not live release artifact). Real disposable same-current-PG install/upgrade/restore proof; older pinned baseline full gate/consumer receipts separate. Current `release.yml` describes four native platform release builds and manifest/attestation, not an executed proof. Missing: nonpublishing exact candidate release-profile binaries and SDK artifacts from exact pinned toolchain, checksums plus verified provenance/attestation (distinct), independent clean consumer install/run and older-baseline upgrade/restore on supported targets, current required RC consumer and platform runs. Retain provenance for each artifact; public release-only steps deferred pending owner authorization.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     },
     "RC-05": {
@@ -2504,20 +2606,22 @@
       "previous_ids": [
         "APP-11"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Historical RC 52109405033 @7262182b passed; candidate adc4b691 3/6 scoped proof and subsequent repairs are not final RC. Exact new local receipt consistency validator 13/13 + independent 13/13 validates synthetic receipt metadata only, not execution/provenance or legacy gate equivalence. Current official old 20-job gate retained, new G1–G9 additional; unresolved project-coupled legacy gate replacements, public contract/product features, G6 comparator, G7 soak and G8 artifact proof remain. G9 owner approval plus package names, public/transfer scope and release decisions is separate and absent. No new tag, registry publish, Release or implicit approval. Keep RELEASE_BLOCKED; all active P0 individually accepted or explicitly narrow approved exception, mandatory safety/data requirements never averaged away.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "evidence_refs": [
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+      ],
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T03:15:00Z",
+  "updated_utc": "2026-12-28T03:24:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "cbbb461b45132e6035e8f3b33e61d7c11b0faa74",
+  "source_checkpoint": "2646f662ebddef390020b574439b7ec3dbaa26d9",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
