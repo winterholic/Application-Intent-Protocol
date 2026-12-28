@@ -379,17 +379,6 @@ fn allowed(facts: &Value, domain: &str, name: &str) -> bool {
 pub(crate) fn bucket_declared(facts: &Value, bucket: &str) -> bool {
     allowed(facts, "files", bucket)
 }
-fn file_json(f: &aip_execution::files::ManagedFile) -> Value {
-    json!({"id":f.handle.to_string(),"bucket":f.bucket,"name":f.name,"mediaType":f.media_type,"size":f.bytes.len()})
-}
-/// A stored file with its quarantine state when its bucket is scanned (RT-05): `scan` is `PENDING`, `ACCEPTED` or `REJECTED`.
-fn stored_json(f: &aip_execution::files::ManagedFile, scan: Option<&'static str>) -> Value {
-    let mut out = file_json(f);
-    if let Some(state) = scan {
-        out["scan"] = state.into();
-    }
-    out
-}
 /// A file read refused by quarantine says so; anything else is a database failure.
 fn file_read_error(error: aip_execution::files::Error) -> &'static str {
     match error {
@@ -1186,7 +1175,7 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                 }
                 let (file, scan) =
                     put_file(&tx, s, &owner, bucket, body, None, "", rt.infrastructure.file_policies.get(bucket), quarantined(rt, bucket)).await?;
-                json!({"ok":true,"file":stored_json(&file, scan)})
+                json!({"ok":true,"file":file.wire_metadata(scan)})
             }
             "/files/get" | "/files/delete" => {
                 if !exact(body, &["id"]) {
@@ -1205,7 +1194,7 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                     files.delete(&tx, &owner, &id).await.map_err(db_error)?;
                     json!({"ok":true,"deleted":true})
                 } else {
-                    json!({"ok":true,"file":file_json(&file),"base64":B64.encode(&file.bytes)})
+                    json!({"ok":true,"file":file.wire_metadata(None),"base64":B64.encode(&file.bytes)})
                 }
             }
             "/files/mount-get" => {
@@ -1218,7 +1207,7 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                 }
                 let id = text(body, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
                 let file = file_store(rt, s)?.get_in_bucket(&tx, &owner, &id, bucket).await.map_err(file_read_error)?.ok_or("WIRE.NOT_FOUND")?;
-                json!({"ok":true,"file":file_json(&file),"base64":B64.encode(&file.bytes)})
+                json!({"ok":true,"file":file.wire_metadata(None),"base64":B64.encode(&file.bytes)})
             }
             "/events/read" => {
                 if !exact(body, &["stream", "after", "limit"]) {
@@ -2524,7 +2513,7 @@ impl Host {
             let id = text(input, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
             let f =
                 file_store(&self.rt, &s)?.get_in_bucket(&tx, &self.lease.owner, &id, name).await.map_err(file_read_error)?.ok_or("WIRE.NOT_FOUND")?;
-            let output = json!({"file":file_json(&f),"base64":B64.encode(&f.bytes)});
+            let output = json!({"file":f.wire_metadata(None),"base64":B64.encode(&f.bytes)});
             commit_active_read(tx, &s, &self.lease).await?;
             // A completed read must not become a failure due to pool maintenance.
             let _ = db.release().await;
@@ -2712,12 +2701,12 @@ impl Host {
                             quarantined(&self.rt, name),
                         )
                         .await?;
-                        stored_json(&file, scan)
+                        file.wire_metadata(scan)
                     }
                     "get" => {
                         let id = text(input, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
                         let f = files.get_in_bucket(&tx, &self.lease.owner, &id, name).await.map_err(file_read_error)?.ok_or("WIRE.NOT_FOUND")?;
-                        json!({"file":file_json(&f),"base64":B64.encode(&f.bytes)})
+                        json!({"file":f.wire_metadata(None),"base64":B64.encode(&f.bytes)})
                     }
                     _ => return Err("WIRE.BAD_REQUEST"),
                 }
