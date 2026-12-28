@@ -270,11 +270,11 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| BENCH-01 | P0 | 독립 도메인 키트 | 10개 대표 도메인 요구/변경/hidden tests, 참조 구현·변이 검증 | 키트 자체 오류 검사·분모 고정 | BASELINE_REVIEW |
-| BENCH-02 | P0 | native/integration 실험 | AIP 고유 wire와 외부 계약 필요 사례 분리 | 공식 설치 제품으로 실제 수용 시험 | BASELINE_REVIEW |
+| BENCH-01 | P0 | 독립 도메인 키트 | 10개 대표 도메인 요구/변경/hidden tests, 참조 구현·변이 검증 | 키트 자체 오류 검사·분모 고정 | IN_PROGRESS |
+| BENCH-02 | P0 | native/integration 실험 | AIP 고유 wire와 외부 계약 필요 사례 분리 | 공식 설치 제품으로 실제 수용 시험 | IN_PROGRESS |
 | BENCH-03 | P0 | 기존 프레임워크 대조 | 공정한 Spring/FastAPI/NestJS 표본 및 baseline 확정 | 동일 요구/환경/품질·토큰/시간/코드 원자료 | BASELINE_REVIEW |
-| BENCH-04 | P0 | 공수·표현력 분석 | 전체 직접 코드·gateway·확장·변경량, UX 등급 및 실패 분류 | 표본/중앙값/분산·독립 재검토 | BASELINE_REVIEW |
-| BENCH-05 | P0 | holdout 및 재검증 | 공통 우회를 프레임워크로 흡수 후 새로운 holdout 검증 | 기존 regression + 미노출 요구 결과 | BASELINE_REVIEW |
+| BENCH-04 | P0 | 공수·표현력 분석 | 전체 직접 코드·gateway·확장·변경량, UX 등급 및 실패 분류 | 표본/중앙값/분산·독립 재검토 | IN_PROGRESS |
+| BENCH-05 | P0 | holdout 및 재검증 | 공통 우회를 프레임워크로 흡수 후 새로운 holdout 검증 | 기존 regression + 미노출 요구 결과 | IN_PROGRESS |
 
 ### RC — 출시 통합
 
