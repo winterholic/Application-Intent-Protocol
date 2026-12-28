@@ -1523,11 +1523,11 @@
       ],
       "next": "Requirement asks re-evaluation, not automatic implementation. Existing ordinary positive two-client catalogue edit, uncached read immediately reflects persisted value while opted-in cache obeys TTL/declared write tags; normal client cache count and headers. Need documented owner decision on server cache scope/invalidation and privacy default before new provider or cache declaration. Client cache and MySQL managed Redis effects do not establish native server query cache.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "independent ordinary native client-cache verification",
+        "heartbeat_utc": "2026-12-28T04:27:18Z",
+        "expires_utc": "2026-12-28T04:57:18Z"
       },
-      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "checkpoint_sha": "26a838b30fddb35decba6c219f7e0d2cf3fe1798",
       "evidence_refs": [
         "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
       ],
@@ -1573,11 +1573,11 @@
       ],
       "next": "Add neutral ordinary catalogue repeated read/overwrite, bounded in-flight refresh, expected fresh result and cache size after service restart/network recovery, compare persisted row; current no-server-cache behavior remains fail-closed and normal uncached fallback is caller choice. Real cache provider outage/observability acceptance requires selected approved server-cache contract and actual provider; don't treat Redis job helper as server fallback.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "independent ordinary native client-cache verification",
+        "heartbeat_utc": "2026-12-28T04:27:18Z",
+        "expires_utc": "2026-12-28T04:57:18Z"
       },
-      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "checkpoint_sha": "26a838b30fddb35decba6c219f7e0d2cf3fe1798",
       "evidence_refs": [
         "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
       ],
@@ -2163,11 +2163,11 @@
       ],
       "next": "Existing catalog/diff/explain declared-only plan (aip-sdk-gen/src/public_catalog.rs, product/DEVELOPER-WORKFLOW.md). Actual independent offline authoring and diff checks11/11; DEFAULT-03 proves visibility gap and non-normative explanation proposal. Need explicit actual changed-definition scenario with meaningful compatibility/plan/cost boundaries, safe redacted output and independently verified correct interpretation. Offline plan does not authorize execution or prove actual cost.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "independent ordinary changed-definition reviewer",
+        "heartbeat_utc": "2026-12-28T04:27:18Z",
+        "expires_utc": "2026-12-28T04:57:18Z"
       },
-      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
+      "checkpoint_sha": "26a838b30fddb35decba6c219f7e0d2cf3fe1798",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/DEFAULT-03-preflight-visibility.md",
@@ -2726,7 +2726,7 @@
       "blocker": "DEPENDENCY: actual G1–G9 independent fixed-SHA evidence. DECISION: owner release approval separate."
     }
   },
-  "updated_utc": "2026-12-28T04:25:03Z",
+  "updated_utc": "2026-12-28T04:27:18Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
   "source_checkpoint": "63b6a23d6d6d4d9cbe4ee7545fa2b94ad14f0978",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
