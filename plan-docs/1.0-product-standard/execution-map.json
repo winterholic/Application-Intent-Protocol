@@ -1872,13 +1872,13 @@
         "RT-01",
         "OPS-06"
       ],
-      "next": "Current real generated TS/Python native relationship and window6/6, offline product package5/5, current read_extensions4/4. Entire job/file/event/stream and adapter coverage remains open.",
+      "next": "Actual current Python167/167 with strict mypy and wheel installation, Node injected GCS5/5, canned TS/Python parity40/40; native current relation/window6/6 and package5/5. Real provider/job/worker/browser/multi-adapter full coverage pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "2776dc938ae75e8c78047ca03c178049bd1d9768",
+      "checkpoint_sha": "886df2739a69ce06b896957038d62f32e97750f9",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
@@ -2200,13 +2200,13 @@
         "OPS-04",
         "OPS-10"
       ],
-      "next": "Actual current debug product package with exact linked binary, 9 checksums/source manifest/relocated check pass; SDK package5/5, package/manifest/graph17/17, native platform3/3. Release profile, target archives, actual complete RC and official release remain pending.",
+      "next": "Current debug product package nine artifact hashes/source, relocated check; SDK5/5, package/manifest/graph17/17, controlled app-package83/83, current Python wheel and consumer; native adoption3/3. Actual release profile/platform archives, complete RC and official release remain pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "f8416b47fce6bce9c6c4686e7931a7c0dedbc086",
+      "checkpoint_sha": "886df2739a69ce06b896957038d62f32e97750f9",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/pull/44"
       ],
@@ -2403,13 +2403,13 @@
         "G-07",
         "APP-10"
       ],
-      "next": "Current actual packaging/graph17/17, SDK5/5, debug linked product package9 checksums, native relation/window6/6 and adoption3/3. Long-soak synthetic harness14/14, not actual full soak. Exact new manual CI no runs; legacy required gate equivalence and actual full current RC remain pending.",
+      "next": "Current package, native and SDK evidence recorded. Additive offline receipt structure validator13/13 independently repeated; no log authenticity, actual execution or equivalence claim. Legacy required gate and real worker/browser/MySQL/long soak/full hosted RC remain open.",
       "lease": {
         "owner": "purification supervisor and independent acceptance review",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "f8416b47fce6bce9c6c4686e7931a7c0dedbc086",
+      "checkpoint_sha": "886df2739a69ce06b896957038d62f32e97750f9",
       "evidence_refs": [
         "evidence/PHI-RC-01-independent-review-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
@@ -2515,9 +2515,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T03:03:00Z",
+  "updated_utc": "2026-12-28T03:07:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "f8416b47fce6bce9c6c4686e7931a7c0dedbc086",
+  "source_checkpoint": "886df2739a69ce06b896957038d62f32e97750f9",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
