@@ -206,7 +206,7 @@
       "canonical_row": "CLEAN-01",
       "acceptance_dependencies": [],
       "previous_ids": [],
-      "next": "Exact current bounded audit still 35 residual paths (11 gate/dependency,1 historical refresh,9 frozen evidence,11 app-derived tests,3 runtime coupling), 36 content skips with no key/cert reads; no safe name-only removal.",
+      "next": "Exact current bounded audit still 35 residual paths (11 gate/dependency,1 historical refresh,9 frozen evidence,11 app-derived tests,3 runtime coupling), 36 content skips with no key/cert reads; no safe name-only removal. Fresh targeted owner-specified named text scan: 26 tracked text matches / two path-name matches; app-shaped experimental fixtures, historical evidence and old required gate paths remain distinct. No raw private data, no deletion or clean claim.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -258,7 +258,7 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Exact current residual mandatory/app-specific boundaries unchanged; current generic package/DB/SDK proofs refreshed, explicit owner scope and actual gate equivalence remain. No old gate deletion. Scoped current actual relational/sequence generic target refresh36/36; old required workflow selectors remain, no full port gate replacement or deletion permission.",
+      "next": "Exact current residual mandatory/app-specific boundaries unchanged; current generic package/DB/SDK proofs refreshed, explicit owner scope and actual gate equivalence remain. No old gate deletion. Scoped current actual relational/sequence generic target refresh36/36; old required workflow selectors remain, no full port gate replacement or deletion permission. Fresh targeted owner-specified named text scan: 26 tracked text matches / two path-name matches; app-shaped experimental fixtures, historical evidence and old required gate paths remain distinct. No raw private data, no deletion or clean claim.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -2803,7 +2803,7 @@
       "blocker": "DEPENDENCY: actual G1–G9 independent fixed-SHA evidence. DECISION: owner release approval separate."
     }
   },
-  "updated_utc": "2026-12-28T05:21:47Z",
+  "updated_utc": "2026-12-28T05:23:23Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
   "source_checkpoint": "63b6a23d6d6d4d9cbe4ee7545fa2b94ad14f0978",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
