@@ -5,10 +5,15 @@
 This file governs repository-wide execution cadence; it does not authorize new product semantics, scope expansion or release. Follow narrower agent instructions where present. Read the current main and the relevant code before editing.
 
 - [Founder principles and design gates](docs/PRINCIPLES.md)
-- [Framework completeness checklist and evidence ledger](plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md) (canonical backlog and acceptance state)
-- [CORE/SEC/RUN/SDK/DX enhancement plan](plan-docs/enhancement-20261206.md) (canonical stabilization work)
+- [1.0 product standard and execution checklist](plan-docs/1.0-product-standard/README.md) (current product target and implementation acceptance)
+- [Framework completeness checklist and evidence ledger](plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md) and [FINAL-01~18](plan-docs/final-1.0/LEDGER.md) (historical backlog and reusable evidence; not automatic acceptance under the new standard)
+- [CORE/SEC/RUN/SDK/DX enhancement plan](plan-docs/enhancement-20261206.md) (previous stabilization work and evidence)
 - [Release gate](product/RELEASE-GATE.md) and [support policy](product/SUPPORT.md)
 - Product path: `aip service`; do not count PoC or adapter-specific work as formal support.
+
+## Product-standard guard (2026-12-28)
+
+The founder's clarified goal is to maximize requirement expressiveness while minimizing unjustified implementation choices, repeated application code and development/maintenance effort. These goals are complementary, not competing. Read the new product vision, capability standard, checklist, validation and release gates before work. Strong defaults, partial overrides, composition and managed extension are required evaluation axes. External infrastructure is legitimate; app-specific gateway or extension code for ordinary requirements is a product gap, not automatic DONE. Never turn a design target, proposed syntax or unmeasured benchmark threshold into a current support claim. Preserve founder decision boundaries.
 
 ## Mandatory execution cadence (founder instruction, 2026-12-11 to 2026-12-13)
 
@@ -16,21 +21,15 @@ A request to continue AIP work authorizes continuous work on the remaining appro
 
 1. Refresh main; read current acceptance rows and recent evidence, inspect overlapping changes, and choose the next cross-layer outcome. Group related defects across compiler/facts, planners, both relevant relational adapters, runtime, SDK and regression evidence. Do not mechanically change unaffected layers.
 2. Execute a substantial vertical package, including independent related fixes and regression sources, rather than presenting one isolated fix as the result. Use small safe commits internally, push each coherent checkpoint to main, then refresh main and continue immediately. Preserve concurrent edits; never force-push or reset another worker's work.
-3. At a checkpoint, distinguish implementation, executed verification, unexecuted regression source and actual acceptance. Update the existing ledger with source SHA, commands/results or precise environment blocker. Do not duplicate the backlog, reimplement finished work or inflate DONE counts.
+3. At a checkpoint, distinguish implementation, executed verification, unexecuted regression source and actual acceptance. Update the current checklist and relevant historical evidence references with source SHA, commands/results or precise environment blocker. Do not duplicate the backlog, reimplement finished work or inflate DONE counts.
 4. Continue through the next package without requesting approval unless there is a genuinely new public DSL/wire/fingerprint, authorization model, schema migration, ABI, release or production decision. Isolate blocked decisions and keep working on independent approved paths. No release, tags, package publication or production DB changes.
 5. End a session only when all feasible approved work is exhausted, the user stops it, or an actual execution/tool/session limitation prevents continuing. Report the exact stopping reason, last pushed SHA, remaining package, files/tests and concrete next step. Never claim an agent was launched, a test passed or a commit was pushed without evidence. No arbitrary cap on number of commits.
 
-## Current execution queue (2026-12-13; re-read live checklist before use)
+## Current execution queue (2026-12-28)
 
-This is a work grouping, not a new backlog or a change to acceptance criteria. Snapshot: 126 tracked items, 24 DONE, 98 IN_PROGRESS, 4 BLOCKED_DECISION (G-05 evidence standard and bounded RT-09 reconciliation accepted; release gate remains blocked). Recent work through `56f66b7` includes MySQL scalar/session/effect identity and exact metadata comparisons, compose source authorization, and worker callback grants/deadlines. Do not redo those fixes. The latest evidence ledger reports Rust compilation, formatting, actual PostgreSQL/MySQL and CI as unexecuted; verify this against the current main and environment, not an earlier success.
+Use the [new implementation checklist](plan-docs/1.0-product-standard/04-IMPLEMENTATION-CHECKLIST.md) as the current work queue. First priority is the founder-requested existing repository cleanup and spike/product architecture refinement (PHI/CLEAN/ARCH); independently establish baseline crosswalk (RC-01) and independent test kit without waiting on unrelated work. Continue through shared semantics/defaults, core capabilities, managed execution, AI/DX/operations, benchmark and release packages according to dependencies. Existing 126-item and FINAL ledgers are preserved as evidence. Do not reimplement previously verified features; verify them against new acceptance criteria.
 
-| Package | Existing IDs | Outcome / execution scope |
-| --- | --- | --- |
-| A — security + managed execution | SEC-02/03/04/05, EXEC-03/04/08/11, related SEC-11/13/12/14/15 and RUN-09/12/13 in enhancement plan | Audit caller/subject/resource identity and grants from request through direct read/apply, compose, worker callbacks and durable execution; align existing PostgreSQL/MySQL authorization, deadline, cancellation and error contracts; regress cross-tenant attempts, grant substitution, revoke races, malformed results and unknown commits. Distinguish current explicit policies from unapproved implicit tenancy/RBAC changes. |
-| B — durable effects + communications | JOB-01/07 then related JOB, HTTP, RT; RUN-10/11 | End-to-end journal/lease/retry/unknown outcome and external-effect recovery; ensure replay does not create duplicate effects, authorization remains enforced, cancellation/settlement remain honest; use provider fixtures and existing contracts. |
-| C — remaining capability + developer workflow | remaining SEC/EXEC/JOB/HTTP/RT, OPS, DX, APP plus G | Reuse implemented features, audit actual product paths and adapters, close gaps with source/test evidence, update support claims only when justified, run representative application scenarios, validate generated bindings and documentation parity. Do not turn decision-gated features into implicit implementations. |
-
-DATA has 21 DONE and three decision-blocked items (DATA-14/21/22); SEC-01 is also decision-blocked. Recheck the canonical rows rather than treating this snapshot as mutable progress. Independent CORE/SDK defects may be grouped into any package when directly relevant. G/P0 verification is a cross-cutting obligation, not a reason to halt independent safe implementation.
+Assign one owner to shared paths, use independent implementation and review tracks, and keep a queue of blocked decisions/environment issues, remaining acceptance and next executable task. Supervisor review must check fidelity to the product vision, not just task liveness. Do not claim agents were started or tests run without evidence. No new repository, migration to another repository, history rewrite, deletion of repository, visibility change or publication before explicit founder instruction.
 
 ## Verification throughput and release safety
 
@@ -42,4 +41,4 @@ DATA has 21 DONE and three decision-blocked items (DATA-14/21/22); SEC-01 is als
 
 ## Checkpoint report format
 
-Report a whole package: outcome, IDs addressed, changed layers, checkpoint SHA(s), verification actually run, remaining acceptance/decision/environment blockers, next package. Counts are read from the canonical checklist; code changes alone do not imply DONE. Avoid a separate user turn just to announce an intermediate commit.
+Report a whole package: outcome, IDs addressed, changed layers, checkpoint SHA(s), verification actually run, remaining acceptance/decision/environment blockers, next package. Counts are read from the new canonical checklist; code changes alone do not imply DONE. Report UX changes, verification and release gate state separately. Avoid a separate user turn just to announce an intermediate commit.
