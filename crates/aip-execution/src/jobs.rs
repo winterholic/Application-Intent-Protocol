@@ -723,6 +723,12 @@ pub struct JobResult {
 }
 
 impl JobResult {
+    /// The common successful result response, after the adapter has obtained a valid result.
+    #[doc(hidden)]
+    pub fn wire_success(&self) -> Value {
+        serde_json::json!({"ok":true,"id":self.id,"operation":self.operation,"output":self.output})
+    }
+
     fn from_row(row: tokio_postgres::Row) -> Result<Self, Error> {
         let id: Uuid = row.try_get(0)?;
         Ok(Self { id: id.to_string(), operation: row.try_get(1)?, output: row.try_get(2)? })
@@ -883,5 +889,27 @@ mod state_tests {
     fn stored_job_states_are_the_fixed_wire_values() {
         assert_eq!(STATES, ["QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"]);
         assert_eq!(JOB_STATE_QUEUED, "QUEUED");
+    }
+}
+
+#[cfg(test)]
+mod wire_projection_tests {
+    use super::JobResult;
+    use serde_json::{Value, json};
+
+    fn previous_projection(result: &JobResult) -> Value {
+        json!({"ok":true,"id":result.id,"operation":result.operation,"output":result.output})
+    }
+
+    #[test]
+    fn successful_job_result_preserves_previous_adapter_wire_bytes() {
+        for output in [json!(null), json!({}), json!({"label":"café","values":[1,null,{"n":"2.50"}]})] {
+            let result = JobResult { id: "12345678-9abc-def0-1234-56789abcdef0".into(), operation: "measure".into(), output };
+            let actual = result.wire_success();
+            assert_eq!(serde_json::to_vec(&actual).unwrap(), serde_json::to_vec(&previous_projection(&result)).unwrap());
+            assert_eq!(actual["output"], result.output);
+            assert_eq!(actual["id"], result.id);
+            assert_eq!(actual["operation"], result.operation);
+        }
     }
 }
