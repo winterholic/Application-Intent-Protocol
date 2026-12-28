@@ -42,6 +42,7 @@ fn window_codegen_is_opt_in_and_fingerprint_tracks_declarations() {
     assert!(!contract_ts_with_all_extensions(&old, wire).contains("    window:"));
     let py = contract_module_python(&facts, wire);
     assert!(py.contains("def window_trade(") && py.contains("TradeWindowRow = TypedDict("), "{py}");
+    assert!(!py.contains("validate_read_rows(rows, read_query, read_descriptors, ID_WIRE)"));
     assert!(!contract_module_python(&old, wire).contains("def window_"));
     let changed = load_str(&SOURCE.replace("rows 2 preceding", "rows 3 preceding"), Form::A).unwrap().execution;
     // The frame is server-owned but changes the numbers a caller receives, so the fingerprint tracks it.
@@ -182,4 +183,66 @@ export {{ a, b, row, roots }};
         assert!(out.contains("error TS"), "{name}: {out}");
     }
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn generated_window_time_projection_uses_read_domain_not_operation_domain() {
+    let source = SOURCE
+        .replace("day: Date; volume", "day: Date; observed: Time?; checked: Time; volume")
+        .replace("select id, market, symbol, day, volume", "select id, market, symbol, day, observed, checked, volume");
+    let facts = load_str(&source, Form::A).unwrap().execution;
+    for wire in [IdWire::DecimalString, IdWire::SafeNumber] {
+        let generated = contract_module_python(&facts, wire);
+        let fingerprint = contract_fingerprint_with_all_extensions(&facts, wire);
+        assert!(generated.contains(&format!("CONTRACT_FINGERPRINT = {fingerprint:?}")));
+        assert!(generated.contains("validate_read_rows(rows, read_query, read_descriptors, ID_WIRE)"));
+        let script = r#"
+import sys
+sys.path.insert(0, sys.argv[1])
+from aip_sdk import AipError, validate_operation_output
+scope = {}
+exec(sys.stdin.read(), scope)
+window = scope['window_trade']
+class Stub:
+    def __init__(self, rows):
+        self.rows = rows
+    def read(self, query):
+        return self.rows
+values = ['10000-01-01T13:59:59+00:00', '0001-12-31T10:00:00+00:00 BC',
+          '2026-12-28T01:15:02.345678+00:00']
+rows = [dict(top=i+1, observed=value, checked=value) for i, value in enumerate(values)]
+rows.append(dict(top=4, observed=None, checked=values[2]))
+assert window(Stub(rows), window=['top'], select=['observed', 'checked']) == rows
+for row in [dict(top=1, observed='10000-02-30T00:00:00+00:00', checked=values[0]),
+            dict(top=1, observed='0001-12-31T25:00:00+00:00 BC', checked=values[0]),
+            dict(top=1, observed=values[0], checked=None),
+            dict(top='1', observed=values[0], checked=values[1]),
+            dict(top=1, observed=values[0]),
+            dict(top=1, observed=values[0], checked=values[1], extra='ordinary')]:
+    try:
+        window(Stub([row]), window=['top'], select=['observed', 'checked'])
+    except AipError as error:
+        assert error.code == 'CLIENT.PROTOCOL_ERROR'
+    else:
+        raise AssertionError('invalid ordinary window row accepted')
+for value in values[:2]:
+    try:
+        validate_operation_output({'at':value}, {'at':{'type':'Time','nullable':False}}, scope['ID_WIRE'])
+    except AipError as error:
+        assert error.code == 'CLIENT.PROTOCOL_ERROR'
+    else:
+        raise AssertionError('operation Time domain widened')
+"#;
+        let sdk = concat!(env!("CARGO_MANIFEST_DIR"), "/../../product/python");
+        let mut child = Command::new("python3")
+            .args(["-c", script, sdk])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("python3 available");
+        child.stdin.take().unwrap().write_all(generated.as_bytes()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
 }
