@@ -100,6 +100,12 @@ function writeIdentity(snapshot: unknown): string {
     : value);
 }
 
+// Parse the same bounded List descriptor for shape validation and value validation.
+function boundedListDescriptor(type: string, maximum: number): RegExpExecArray | null {
+  const match = /^List<(Text|Int|Bool),([1-9][0-9]?)>$/.exec(type);
+  return match && match[0] === type && Number(match[2]) <= maximum ? match : null;
+}
+
 // Validate the whole bounded descriptor even when a nullable or optional value is absent.
 // This mirrors the compiler's two Record levels, eight fields and nested List cap.
 function validRecordDescriptor(d: ScalarDescriptor, depth: number): boolean {
@@ -113,8 +119,7 @@ function validRecordDescriptor(d: ScalarDescriptor, depth: number): boolean {
       validRecordDescriptor(d.fields![key], depth + 1));
   }
   if (["Text", "Int", "Bool"].includes(d.type)) return true;
-  const list = /^List<(Text|Int|Bool),([1-9][0-9]?)>$/.exec(d.type);
-  return !!list && list[0] === d.type && Number(list[2]) <= 8;
+  return boundedListDescriptor(d.type, 8) !== null;
 }
 
 export function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKind, depth = 0): boolean {
@@ -137,8 +142,8 @@ export function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKin
     return typeof value === "string" && !value.includes("\0") && new TextEncoder().encode(value).length <= 4096;
   }
   if (d.type.startsWith("List<")) {
-    const match = /^List<(Text|Int|Bool),([1-9][0-9]?)>$/.exec(d.type);
-    if (!match || match[0] !== d.type || Number(match[2]) > (depth > 0 ? 8 : 64)) return false;
+    const match = boundedListDescriptor(d.type, depth > 0 ? 8 : 64);
+    if (!match) return false;
     if (value === null) return d.nullable === true;
     if (!Array.isArray(value) || value.length > Number(match[2]) || Object.keys(value).length !== value.length) return false;
     for (let i = 0; i < value.length; i++) if (!Object.hasOwn(value, i)) return false;
