@@ -271,14 +271,32 @@ enum Class {
     Broken,
 }
 
-fn instances<'a>(insts: &'a [Inst], step: &str) -> Vec<&'a Inst> {
-    let mut found: Vec<&Inst> = insts.iter().filter(|inst| inst.step == step).collect();
-    found.sort_by_key(|inst| inst.idx);
-    found
+/// One ordered view of the locked snapshot for an entire pure planning pass.
+/// Grouping once prevents repeated full-snapshot scans and preserves the former
+/// stable index order, including input order for equal indices.
+struct InstanceIndex<'a> {
+    by_step: BTreeMap<&'a str, Vec<&'a Inst>>,
 }
 
-fn classify(spec: &Spec, step: &StepSpec, insts: &[Inst]) -> Class {
-    let found = instances(insts, &step.name);
+impl<'a> InstanceIndex<'a> {
+    fn new(insts: &'a [Inst]) -> Self {
+        let mut by_step: BTreeMap<&str, Vec<&Inst>> = BTreeMap::new();
+        for inst in insts {
+            by_step.entry(inst.step.as_str()).or_default().push(inst);
+        }
+        for rows in by_step.values_mut() {
+            rows.sort_by_key(|inst| inst.idx);
+        }
+        Self { by_step }
+    }
+
+    fn get(&self, step: &str) -> &[&'a Inst] {
+        self.by_step.get(step).map(Vec::as_slice).unwrap_or_default()
+    }
+}
+
+fn classify(spec: &Spec, step: &StepSpec, index: &InstanceIndex<'_>) -> Class {
+    let found = index.get(&step.name);
     let each = matches!(&step.kind, Kind::Job { each: Some(_), .. });
     if each {
         let Some(n) = found.first().and_then(|inst| inst.fan_n) else {
@@ -313,12 +331,12 @@ fn classify(spec: &Spec, step: &StepSpec, insts: &[Inst]) -> Class {
 }
 
 /// The first recorded refusal of a broken step in declared order, `EFFECT_UNKNOWN` first when any outcome is uncertain.
-fn failure_code(spec: &Spec, insts: &[Inst]) -> String {
+fn failure_code(spec: &Spec, insts: &[Inst], index: &InstanceIndex<'_>) -> String {
     if insts.iter().any(|inst| inst.state == State::Unknown) {
         return "WIRE.EFFECT_UNKNOWN".into();
     }
     for step in &spec.steps {
-        for inst in instances(insts, &step.name) {
+        for inst in index.get(&step.name) {
             if matches!(inst.state, State::Failed | State::Cancelled) {
                 return match inst.error.as_deref() {
                     Some(code) if code.starts_with("WIRE.") => code.to_string(),
@@ -363,13 +381,13 @@ pub fn stop_plan(insts: &[Inst], mode: Mode, run_failure: impl FnOnce() -> Strin
     plan
 }
 
-struct Ctx<'a> {
+struct Ctx<'a, 'inst> {
     spec: &'a Spec,
     input: &'a Value,
-    insts: &'a [Inst],
+    index: &'a InstanceIndex<'inst>,
 }
 
-impl Ctx<'_> {
+impl Ctx<'_, '_> {
     fn eval(&self, source: &Source, var: Option<&Value>) -> Result<Value, &'static str> {
         match source {
             Source::Literal(value) => Ok(value.clone()),
@@ -377,11 +395,11 @@ impl Ctx<'_> {
             Source::Var(_) => var.cloned().ok_or("WIRE.BAD_VALUE"),
             Source::Step { step, field } => {
                 let spec = self.spec.step(step).ok_or("WIRE.BAD_VALUE")?;
-                let mut found = instances(self.insts, step);
+                let mut found = self.index.get(step);
                 if matches!(&spec.kind, Kind::Job { each: Some(_), .. }) {
                     // An empty list is stored as one settled placeholder row; it is not an item.
                     if found.first().and_then(|inst| inst.fan_n) == Some(0) {
-                        found.clear();
+                        found = &[];
                     }
                     let succeeded = found.iter().filter(|inst| inst.state == State::Succeeded);
                     return match field.as_str() {
@@ -417,8 +435,9 @@ impl Ctx<'_> {
 /// same transaction that locked the instance.
 pub fn plan(spec: &Spec, input: &Value, insts: &[Inst], mode: Mode) -> Plan {
     let mut plan = Plan::default();
-    let ctx = Ctx { spec, input, insts };
-    let classes: BTreeMap<&str, Class> = spec.steps.iter().map(|step| (step.name.as_str(), classify(spec, step, insts))).collect();
+    let index = InstanceIndex::new(insts);
+    let ctx = Ctx { spec, input, index: &index };
+    let classes: BTreeMap<&str, Class> = spec.steps.iter().map(|step| (step.name.as_str(), classify(spec, step, &index))).collect();
     // One failed, cancelled or uncertain instance trips failFast at once, even inside a fan-out that still has running items.
     let broken = classes.values().any(|class| *class == Class::Broken)
         || insts.iter().any(|inst| matches!(inst.state, State::Failed | State::Cancelled | State::Unknown));
@@ -434,7 +453,7 @@ pub fn plan(spec: &Spec, input: &Value, insts: &[Inst], mode: Mode) -> Plan {
     }
 
     if stopping {
-        return stop_plan(insts, mode, || failure_code(spec, insts));
+        return stop_plan(insts, mode, || failure_code(spec, insts, &index));
     }
 
     // Steps that can no longer run because an ancestor is broken are skipped (collect mode).
@@ -443,11 +462,11 @@ pub fn plan(spec: &Spec, input: &Value, insts: &[Inst], mode: Mode) -> Plan {
     for step in &spec.steps {
         let blocked = step.after.iter().any(|dep| effective[dep.as_str()] == Class::Broken);
         if blocked && effective[step.name.as_str()] == Class::Active {
-            let started = instances(insts, &step.name).iter().any(|inst| inst.state != State::Pending);
+            let started = index.get(&step.name).iter().any(|inst| inst.state != State::Pending);
             if !started {
                 effective.insert(step.name.as_str(), Class::Broken);
                 skipped.insert(step.name.as_str());
-                for inst in instances(insts, &step.name) {
+                for inst in index.get(&step.name) {
                     plan.mark.push((step.name.clone(), inst.idx, State::Skipped, None));
                 }
             }
@@ -462,7 +481,7 @@ pub fn plan(spec: &Spec, input: &Value, insts: &[Inst], mode: Mode) -> Plan {
         if !step.after.iter().all(|dep| effective[dep.as_str()] == Class::Done) {
             continue;
         }
-        let found = instances(insts, &step.name);
+        let found = index.get(&step.name);
         match &step.kind {
             Kind::Wait { .. } => {
                 if let Some(inst) = found.first().filter(|inst| inst.state == State::Pending) {
@@ -536,7 +555,7 @@ pub fn plan(spec: &Spec, input: &Value, insts: &[Inst], mode: Mode) -> Plan {
                 Some(_) => Finish::Failed("WIRE.OUTPUT_INVALID".into()),
             }
         } else {
-            Finish::Failed(failure_code(spec, insts))
+            Finish::Failed(failure_code(spec, insts, &index))
         });
     }
     plan
@@ -1270,6 +1289,46 @@ mod tests {
         ];
         let plan = plan(&spec, &json!({"urls":["a"]}), &insts, Mode::Run);
         assert_eq!(plan.dispatch[0].input, Err("WIRE.BAD_VALUE"));
+    }
+
+    #[test]
+    fn ordered_fan_in_at_the_instance_limit_preserves_original_input_indices() {
+        let steps = (0..4)
+            .map(|n| StepSpec {
+                name: format!("measure{n}"),
+                after: vec![],
+                kind: Kind::Job {
+                    operation: "measure".into(),
+                    with: vec![("item".into(), Source::Var("item".into()))],
+                    each: Some(Each { over: Source::Input("items".into()), var: "item".into(), max: 16, bound: 64 }),
+                },
+            })
+            .collect::<Vec<_>>();
+        let spec = Spec {
+            expire_ms: 60_000,
+            fail_fast: false,
+            result: vec![("readings".into(), Source::Step { step: "measure0".into(), field: "reading".into() })],
+            steps,
+        };
+        // Four independent 64-item steps fill the compiler's 256-instance
+        // limit. The persisted snapshot need not arrive in index order.
+        let mut rows = vec![];
+        for n in 0..4 {
+            for idx in 0..64 {
+                rows.push(inst(&format!("measure{n}"), idx, (idx == 0).then_some(64), State::Succeeded, Some(json!({"reading":idx}))));
+            }
+        }
+        rows.reverse();
+        let input = json!({"items": (0..64).collect::<Vec<_>>()});
+        let result = plan(&spec, &input, &rows, Mode::Run);
+        assert_eq!(result.finish, Some(Finish::Succeeded(json!({"readings": (0..64).collect::<Vec<_>>()}))));
+        assert!(result.dispatch.is_empty());
+        // Equal indices preserve source order even for a defensive snapshot
+        // that the database's primary key would ordinarily prohibit.
+        rows.push(inst("measure0", 0, Some(64), State::Succeeded, Some(json!({"reading":999}))));
+        let found = InstanceIndex::new(&rows);
+        assert_eq!(found.get("measure0")[0].output, Some(json!({"reading":0})));
+        assert_eq!(found.get("measure0")[1].output, Some(json!({"reading":999})));
     }
 
     #[test]

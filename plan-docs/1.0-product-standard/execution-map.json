@@ -292,7 +292,7 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Exact selected production path dependency graph 8/8; full pinned candidate RC and domain-specific experimental boundaries still unresolved.",
+      "next": "Independent current graph and SDK strict import closure verified; fresh exact current Rust/SDK package and actual alternate feature build still required, not DONE.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -300,7 +300,8 @@
       },
       "checkpoint_sha": "6bf1ced80e4e453960635e2329e20e49281002c3",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/ARCH-01-independent-current-graph-2026-12-28.md"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
     },
@@ -312,7 +313,7 @@
         "ARCH-01"
       ],
       "previous_ids": [],
-      "next": "Exact selected production path dependency graph 8/8; full pinned candidate RC and domain-specific experimental boundaries still unresolved.",
+      "next": "Independent current graph and SDK strict import closure verified; fresh exact current Rust/SDK package and actual alternate feature build still required, not DONE.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -320,7 +321,8 @@
       },
       "checkpoint_sha": "6bf1ced80e4e453960635e2329e20e49281002c3",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/ARCH-01-independent-current-graph-2026-12-28.md"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
     },
@@ -358,7 +360,7 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Exact selected production path dependency graph 8/8; full pinned candidate RC and domain-specific experimental boundaries still unresolved.",
+      "next": "Independent current graph and SDK strict import closure verified; fresh exact current Rust/SDK package and actual alternate feature build still required, not DONE.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -366,7 +368,8 @@
       },
       "checkpoint_sha": "6bf1ced80e4e453960635e2329e20e49281002c3",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/ARCH-01-independent-current-graph-2026-12-28.md"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
     },
@@ -1224,13 +1227,13 @@
         "JOB-03",
         "JOB-04"
       ],
-      "next": "Integrated focused native Rust/PG proof passed; review actual acceptance gaps and fixed pinned hosted release checks; no automatic DONE.",
+      "next": "Pure shared planner index equivalent over 8,000 complete comparisons and local CPU evidence; current product build/DB/runtime/RC remain separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "7ffa61f2c6171838ad8ddcad00fe836bc3bd9d69",
+      "checkpoint_sha": "d60598e26211d1ae18068af3ffbbde77cd5de72f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1353,13 +1356,13 @@
       "previous_ids": [
         "JOB-09"
       ],
-      "next": "UTC schedule slot lookup exact differential source verification; no new trigger or scheduling semantics, full integrated product and pinned RC still required.",
+      "next": "Pure shared planner index equivalent over 8,000 complete comparisons and local CPU evidence; current product build/DB/runtime/RC remain separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "3871933cbf4666c604362a613f1cb6b37e18f598",
+      "checkpoint_sha": "d60598e26211d1ae18068af3ffbbde77cd5de72f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2153,13 +2156,13 @@
         "OPS-07",
         "OPS-08"
       ],
-      "next": "UTC schedule slot lookup exact differential source verification; no new trigger or scheduling semantics, full integrated product and pinned RC still required.",
+      "next": "Pure shared planner index equivalent over 8,000 complete comparisons and local CPU evidence; current product build/DB/runtime/RC remain separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "3871933cbf4666c604362a613f1cb6b37e18f598",
+      "checkpoint_sha": "d60598e26211d1ae18068af3ffbbde77cd5de72f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2493,9 +2496,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T01:56:00Z",
+  "updated_utc": "2026-12-28T02:03:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "3871933cbf4666c604362a613f1cb6b37e18f598",
+  "source_checkpoint": "a3758454318d39989b76b02aef471cb7ddb811a2",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "0321f5059d07d02ccf938bd51ce4b11954b17512",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
