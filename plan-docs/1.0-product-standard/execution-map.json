@@ -2,7 +2,7 @@
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
   "canonical_main": "eea129ef0ba42ae433010b111cac8adcd2fd75e0",
-  "canonical_checklist_sha256": "7d652bd0745ef7e5e709fdfd291e9e8ade5f0922b8a3068c51692167ce9272f6",
+  "canonical_checklist_sha256": "7f30935a6bd18072ad95572256ddae641c397748b5cde3fcf0cb336a9af5405d",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
     "A": [
@@ -180,17 +180,17 @@
       "previous_ids": [
         "APP-11"
       ],
-      "next": "Independent historical-closure disposition audit 126 unique/FINAL18, all37 flags+DATA22, mapped targets open at exact stage. Independent second reviewer verified source pins and recommends document-only acceptance after exact stage; no new owner decisions or runtime completion.",
+      "next": "Specific historical closure document audit accepted after exact staged 126+FINAL18, 37 flags+DATA22, 47 flagged target status/dispositions and independent second review. All mapped actual feature/owner decisions, RC-05 and release gates remain open; this is documentary DONE only.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
+      "checkpoint_sha": "b407dfe1be3fad3a1d807b6c8a77b52e00c2b465",
       "evidence_refs": [
-        "evidence/PHI-RC-01-independent-review-2026-12-28.md",
-        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
-        "evidence/PHI-03-historical-closure-disposition-2026-12-28.md"
+        "evidence/RC-01-crosswalk.md",
+        "evidence/PHI-03-historical-closure-disposition-2026-12-28.md",
+        "evidence/PHI-03-document-acceptance-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -338,15 +338,15 @@
       "previous_ids": [
         "EXEC-10"
       ],
-      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "next": "Existing common service/transport execution entry, admission and operation boundaries in crates/aip-transport/src/{server,admission,operation}.rs and service/mysql_service.rs. Current scoped pure service109/109, execution136/136, not multi-path full equivalence. Next ordinary existing supported read/write/operation paths with one maintained contract on isolated PG and existing approved policy regression; MySQL/worker native pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "checkpoint_sha": "b407dfe1be3fad3a1d807b6c8a77b52e00c2b465",
       "evidence_refs": [
-        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
+        "evidence/ARCH-01-independent-current-graph-2026-12-28.md",
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
@@ -459,15 +459,16 @@
         "DATA-16",
         "EXEC-04"
       ],
-      "next": "All six ordinary callable aggregate releases: five form 35 compact+30 spaced positive equal facts/digest, 30 malformed controls; locked root3/3 +19/19 semantics, independent replay. No new grammar; main path backport under review.",
+      "next": "Existing five-form ordinary aggregate token parity3/3+19/19 and neutral conditional shared rule compiler2/2, actual native inventory compose2/2. Historical new native two-domain rule test2/2 and internal-create1/1 latest replay pending. Next actual static named reference/order/type and workflow/compose condition combinations using existing syntax; worker/runtime full proof separate. Main PR49 merged.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "17a17283a692c9c4919c18f13600d31f6fa9508f",
+      "checkpoint_sha": "b407dfe1be3fad3a1d807b6c8a77b52e00c2b465",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "proposals/BIZ-01-03-ordinary-conditions-draft.md"
       ],
       "blocker": null
     },
@@ -760,17 +761,16 @@
         "DATA-05",
         "DATA-13"
       ],
-      "next": "Current native ordinary catalogue search CRUD/restart and adopted Text assignment range proof; broader timezone/search language and other adapters remain.",
+      "next": "Current native catalogue substring CRUD/restart1/1 and ordinary adopted Text native1/1 are scoped; current UTC scheduler internal comparison only. Business timezone/DST, relative period and actual search language/ranking oracle remain. Time-lifecycle opt-in proposal is nonnormative; no unrelated provider or stored-read-only proof.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "cbbb461b45132e6035e8f3b33e61d7c11b0faa74",
+      "checkpoint_sha": "b407dfe1be3fad3a1d807b6c8a77b52e00c2b465",
       "evidence_refs": [
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/46",
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "proposals/TIME-ordinary-lifecycle-draft.md"
       ],
       "blocker": null
     },
@@ -2059,15 +2059,17 @@
         "DX-02",
         "DX-06"
       ],
-      "next": "Actual CLI clear gen discovery and neutral authoring11/11, no new API changes. Full AI developer experience experiments/current RC still pending.",
+      "next": "CLI check/gen/catalog/explain/preflight declared-only capability discovery and actual current neutral authoring11/11 + help3/3; preflight readiness visibility limit documented. Next independent public-doc-only agent discovery of actual default/infra versus routine app glue and explicit unsupported feature (no hidden benchmark), full registered AI comparison remains separately approval-gated.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "17a17283a692c9c4919c18f13600d31f6fa9508f",
+      "checkpoint_sha": "b407dfe1be3fad3a1d807b6c8a77b52e00c2b465",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/DEFAULT-03-preflight-visibility.md",
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2225,16 +2227,16 @@
       "previous_ids": [
         "DX-08"
       ],
-      "next": "Actual native worker preflight known-stage redacted diagnostic green and fail-closed isolation preserved. Rust unit blocked by stale promoted test alias, correction and full latest native/RC ongoing.",
+      "next": "Existing neutral independent-authoring-contracts and independent-inventory-authoring CLI tests11/11 and ordinary native workshop inventory baseline/partial override and compose2/2. Need independent official-doc small example start/change, same purpose through basic→variant→compose→existing managed extension; real worker execution remains blocked, not old launcher diagnostic.",
       "lease": {
-        "owner": "developer workflow independent reviewer",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
-      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
+      "checkpoint_sha": "b407dfe1be3fad3a1d807b6c8a77b52e00c2b465",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/44"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2659,13 +2661,13 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T03:33:00Z",
+  "updated_utc": "2026-12-28T03:34:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
+  "source_checkpoint": "b407dfe1be3fad3a1d807b6c8a77b52e00c2b465",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "eea129ef0ba42ae433010b111cac8adcd2fd75e0",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
-  "canonical_status_note": "Candidate: one specific documentation-only PHI-01 DONE, 48 IN_PROGRESS, 2 VERIFIED_PENDING_REVIEW (ARCH-01/PHI-03), 52 BASELINE_REVIEW; main: one documentation-only DONE, 18 IN_PROGRESS, 84 BASELINE_REVIEW. No product feature or RC acceptance inferred; all 103 IDs, acceptance criteria and priorities unchanged.",
+  "canonical_status_note": "Candidate: two specific documentation-only PHI-01/PHI-03 DONE, 48 IN_PROGRESS, 1 VERIFIED_PENDING_REVIEW (ARCH-01), 52 BASELINE_REVIEW; main: one documentation-only DONE, 18 IN_PROGRESS, 84 BASELINE_REVIEW. No product feature or RC acceptance inferred; all 103 IDs, acceptance criteria and priorities unchanged.",
   "canonical_main_baseline": "f5cf84cf111d59381efc84b17fc2e252775ad460",
   "canonical_checklist_prior_routing_sha256": "5e7947b2aa8af0c596c4ce115f8129149ba7d0f52bdedbfc79eb43777578db08",
   "canonical_main_checklist_sha256": "297fa0e8021441c1791c333716b44ae93878ea96ec5fd549378ea1948ae70509"
