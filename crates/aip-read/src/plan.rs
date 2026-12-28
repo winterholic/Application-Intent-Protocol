@@ -1729,6 +1729,7 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
     for d in declared {
         let (n, ty) = (d[0].as_str().unwrap(), d[1].as_str().unwrap());
         let v = given.get(n).ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: format!("입력 `{n}` 필요") })?;
+        crate::scalar::validate_range(d, v, "WIRE.BAD_VALUE")?;
         let (s, cast) = check_field_value(facts, n, ty, v, wire)?;
         let p = cx.params.bind(Some(s), cast);
         let h = match crate::sqlgen::ref_target(ty) {
