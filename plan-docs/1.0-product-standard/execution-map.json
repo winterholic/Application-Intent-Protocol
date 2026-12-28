@@ -198,11 +198,11 @@
       "canonical_row": "CLEAN-01",
       "acceptance_dependencies": [],
       "previous_ids": [],
-      "next": "Document residue reduced; continue independently authored functional replacement and actual verification; do not change legacy required gates.",
+      "next": "Maintain exact inventory and positive independent coverage; distinguish retired app-specific interface from stable generic contract, verify remaining mandatory old gates.",
       "lease": {
-        "owner": "purification / independent verification",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": "purification supervisor and independent acceptance review",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": "1ba554bc7e506964b68eda92fc0b6184c067fe10",
       "evidence_refs": [
@@ -210,7 +210,7 @@
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
-      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+      "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
     "CLEAN-02": {
       "package": "A",
@@ -225,18 +225,18 @@
         "APP-05",
         "APP-06"
       ],
-      "next": "Independent positive adopted external archive/order/restart/next allocation E3 1/1; not general native importer or installed SDK closure; exact latest post-compose CLI replay pending.",
+      "next": "Maintain exact inventory and positive independent coverage; distinguish retired app-specific interface from stable generic contract, verify remaining mandatory old gates.",
       "lease": {
-        "owner": "purification / independent verification",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": "purification supervisor and independent acceptance review",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": "705a209832583cc7823531f19ff5513472ee4b82",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
-      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+      "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
     "CLEAN-03": {
       "package": "A",
@@ -248,11 +248,11 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Document residue reduced; continue independently authored functional replacement and actual verification; do not change legacy required gates.",
+      "next": "Maintain exact inventory and positive independent coverage; distinguish retired app-specific interface from stable generic contract, verify remaining mandatory old gates.",
       "lease": {
-        "owner": "purification / independent verification",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": "purification supervisor and independent acceptance review",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": "1ba554bc7e506964b68eda92fc0b6184c067fe10",
       "evidence_refs": [
@@ -260,7 +260,7 @@
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
-      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+      "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
     "CLEAN-04": {
       "package": "A",
@@ -270,11 +270,11 @@
         "CLEAN-03"
       ],
       "previous_ids": [],
-      "next": "Document residue reduced; continue independently authored functional replacement and actual verification; do not change legacy required gates.",
+      "next": "Maintain exact inventory and positive independent coverage; distinguish retired app-specific interface from stable generic contract, verify remaining mandatory old gates.",
       "lease": {
-        "owner": "purification / independent verification",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": "purification supervisor and independent acceptance review",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": "1ba554bc7e506964b68eda92fc0b6184c067fe10",
       "evidence_refs": [
@@ -282,7 +282,7 @@
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
-      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+      "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
     "ARCH-01": {
       "package": "A",
@@ -294,9 +294,9 @@
       ],
       "next": "Exact selected production path dependency graph 8/8; full pinned candidate RC and domain-specific experimental boundaries still unresolved.",
       "lease": {
-        "owner": "purification / independent verification",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "6bf1ced80e4e453960635e2329e20e49281002c3",
       "evidence_refs": [
@@ -314,9 +314,9 @@
       "previous_ids": [],
       "next": "Exact selected production path dependency graph 8/8; full pinned candidate RC and domain-specific experimental boundaries still unresolved.",
       "lease": {
-        "owner": "purification / independent verification",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "6bf1ced80e4e453960635e2329e20e49281002c3",
       "evidence_refs": [
@@ -336,9 +336,9 @@
       ],
       "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
       "lease": {
-        "owner": "purification / independent verification",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
       "evidence_refs": [
@@ -360,9 +360,9 @@
       ],
       "next": "Exact selected production path dependency graph 8/8; full pinned candidate RC and domain-specific experimental boundaries still unresolved.",
       "lease": {
-        "owner": "purification / independent verification",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "6bf1ced80e4e453960635e2329e20e49281002c3",
       "evidence_refs": [
@@ -382,18 +382,18 @@
         "RT-13",
         "RT-14"
       ],
-      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "next": "Maintain exact inventory and positive independent coverage; distinguish retired app-specific interface from stable generic contract, verify remaining mandatory old gates.",
       "lease": {
-        "owner": "purification / independent verification",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": "purification supervisor and independent acceptance review",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+      "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
     "LANG-01": {
       "package": "B",
@@ -407,9 +407,9 @@
       ],
       "next": "Integrated contextual parser and canonical/legacy/language pin regression 8/8; all other canonical requirements remain separately verified.",
       "lease": {
-        "owner": "definition and independent reviewer",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "051ecb9e32a848ac602bdc7b4e513e67e9cfb311",
       "evidence_refs": [
@@ -495,9 +495,9 @@
       ],
       "next": "Independently reproduced ordinary compose exact destination-range correction, native candidate 2/2; integrated source regression and full acceptance remain.",
       "lease": {
-        "owner": "definition and independent reviewer",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "71dfec8fb0b9e67b6cfa31a9a68ada7fa47e6558",
       "evidence_refs": [
@@ -558,9 +558,9 @@
       "previous_ids": [],
       "next": "Integrated focused native Rust/PG proof passed; review actual acceptance gaps and fixed pinned hosted release checks; no automatic DONE.",
       "lease": {
-        "owner": "definition and independent reviewer",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "7ffa61f2c6171838ad8ddcad00fe836bc3bd9d69",
       "evidence_refs": [
@@ -613,9 +613,9 @@
       ],
       "next": "Combined focused native 8/8 and independent ordinary aggregate red→green review; verify remaining canonical feature coverage, exact live MySQL and full RC. No automatic acceptance.",
       "lease": {
-        "owner": "read planner and independent reviewer",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "dda268be84e77e9e0b3ef4ed0fc328f0f51ef14c",
       "evidence_refs": [
@@ -689,15 +689,15 @@
       "previous_ids": [
         "SEC-04"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Inspect authorized disposable native MySQL/Redis and actual positive ordinary provider/worker/event scope; no substitute provider claim.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "ordinary native provider feasibility",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": null,
       "evidence_refs": [],
-      "blocker": null
+      "blocker": "Exact supported MySQL/native provider and hosted current worker receipt remain outstanding."
     },
     "DATA-06": {
       "package": "C",
@@ -1226,9 +1226,9 @@
       ],
       "next": "Integrated focused native Rust/PG proof passed; review actual acceptance gaps and fixed pinned hosted release checks; no automatic DONE.",
       "lease": {
-        "owner": "definition and independent reviewer",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "7ffa61f2c6171838ad8ddcad00fe836bc3bd9d69",
       "evidence_refs": [
@@ -1353,14 +1353,16 @@
       "previous_ids": [
         "JOB-09"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "UTC schedule slot lookup exact differential source verification; no new trigger or scheduling semantics, full integrated product and pinned RC still required.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "3871933cbf4666c604362a613f1cb6b37e18f598",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "JOB-04": {
@@ -1419,15 +1421,15 @@
         "DATA-22",
         "RT-12"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Inspect authorized disposable native MySQL/Redis and actual positive ordinary provider/worker/event scope; no substitute provider claim.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "ordinary native provider feasibility",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": null,
       "evidence_refs": [],
-      "blocker": null
+      "blocker": "Exact supported MySQL/native provider and hosted current worker receipt remain outstanding."
     },
     "CACHE-03": {
       "package": "D",
@@ -1506,15 +1508,15 @@
         "HTTP-04",
         "HTTP-05"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Inspect authorized disposable native MySQL/Redis and actual positive ordinary provider/worker/event scope; no substitute provider claim.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "ordinary native provider feasibility",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": null,
       "evidence_refs": [],
-      "blocker": null
+      "blocker": "Exact supported MySQL/native provider and hosted current worker receipt remain outstanding."
     },
     "RT-04": {
       "package": "D",
@@ -1646,15 +1648,15 @@
         "HTTP-11",
         "HTTP-12"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Inspect authorized disposable native MySQL/Redis and actual positive ordinary provider/worker/event scope; no substitute provider claim.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "ordinary native provider feasibility",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": null,
       "evidence_refs": [],
-      "blocker": null
+      "blocker": "Exact supported MySQL/native provider and hosted current worker receipt remain outstanding."
     },
     "INT-03": {
       "package": "D",
@@ -1922,9 +1924,9 @@
       ],
       "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
       "lease": {
-        "owner": "independent developer experience",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
       "evidence_refs": [
@@ -1946,9 +1948,9 @@
       ],
       "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
       "lease": {
-        "owner": "independent developer experience",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
       "evidence_refs": [
@@ -2053,15 +2055,16 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
+      "next": "Independent actual npm consumer installation doc fix merged, existing immutable package verifier preserved. Full clean product artifact/consumer and other canonical DX conditions still open.",
       "lease": {
-        "owner": "independent developer experience",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": "developer workflow independent reviewer",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
+      "checkpoint_sha": "0321f5059d07d02ccf938bd51ce4b11954b17512",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/44"
       ],
       "blocker": null
     },
@@ -2075,15 +2078,16 @@
       "previous_ids": [
         "DX-08"
       ],
-      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
+      "next": "Independent actual npm consumer installation doc fix merged, existing immutable package verifier preserved. Full clean product artifact/consumer and other canonical DX conditions still open.",
       "lease": {
-        "owner": "independent developer experience",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": "developer workflow independent reviewer",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
+      "checkpoint_sha": "0321f5059d07d02ccf938bd51ce4b11954b17512",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/44"
       ],
       "blocker": null
     },
@@ -2149,14 +2153,16 @@
         "OPS-07",
         "OPS-08"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "UTC schedule slot lookup exact differential source verification; no new trigger or scheduling semantics, full integrated product and pinned RC still required.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "3871933cbf4666c604362a613f1cb6b37e18f598",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "OPS-04": {
@@ -2172,14 +2178,16 @@
         "OPS-04",
         "OPS-10"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Independent actual npm consumer installation doc fix merged, existing immutable package verifier preserved. Full clean product artifact/consumer and other canonical DX conditions still open.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "developer workflow independent reviewer",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "0321f5059d07d02ccf938bd51ce4b11954b17512",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/44"
+      ],
       "blocker": null
     },
     "OPS-05": {
@@ -2240,11 +2248,11 @@
         "APP-05",
         "APP-06"
       ],
-      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
+      "next": "Two neutral exploratory product pilots verified; separate conventional FastAPI baseline implementation/reviewer, do not claim comparison until registered conditions and actual measured repeat evidence.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "independent baseline implementer and separate reviewer",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": "f8167449c59fdb121338800789d5104e0af5f7c2",
       "evidence_refs": [
@@ -2271,11 +2279,11 @@
         "APP-07",
         "APP-08"
       ],
-      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
+      "next": "Two neutral exploratory product pilots verified; separate conventional FastAPI baseline implementation/reviewer, do not claim comparison until registered conditions and actual measured repeat evidence.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "independent baseline implementer and separate reviewer",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": "f8167449c59fdb121338800789d5104e0af5f7c2",
       "evidence_refs": [
@@ -2297,14 +2305,16 @@
         "G-06",
         "APP-09"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Actual independent exploratory FastAPI+PG baseline S04 116/116 holdout, AIP prior native 58/58 with app glue. Matched integration/registered framework model repeated sample and cost/time measurement conditions still required.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "independent baseline implementer and separate reviewer",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": null,
-      "evidence_refs": [],
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "BENCH-04": {
@@ -2321,11 +2331,11 @@
         "DX-06",
         "APP-09"
       ],
-      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
+      "next": "Actual independent exploratory FastAPI+PG baseline S04 116/116 holdout, AIP prior native 58/58 with app glue. Matched integration/registered framework model repeated sample and cost/time measurement conditions still required.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "independent baseline implementer and separate reviewer",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": "f8167449c59fdb121338800789d5104e0af5f7c2",
       "evidence_refs": [
@@ -2346,11 +2356,11 @@
       "previous_ids": [
         "APP-10"
       ],
-      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
+      "next": "Actual independent exploratory FastAPI+PG baseline S04 116/116 holdout, AIP prior native 58/58 with app glue. Matched integration/registered framework model repeated sample and cost/time measurement conditions still required.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "independent baseline implementer and separate reviewer",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": "f8167449c59fdb121338800789d5104e0af5f7c2",
       "evidence_refs": [
@@ -2371,18 +2381,18 @@
         "G-07",
         "APP-10"
       ],
-      "next": "Independent founder/UX and FINAL crosswalk audit available; second reviewer and exact acceptance assertions pending.",
+      "next": "Maintain exact inventory and positive independent coverage; distinguish retired app-specific interface from stable generic contract, verify remaining mandatory old gates.",
       "lease": {
-        "owner": "purification / independent verification",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": "purification supervisor and independent acceptance review",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": "20722ce",
       "evidence_refs": [
         "evidence/PHI-RC-01-independent-review-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
-      "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
+      "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
     "RC-02": {
       "package": "G",
@@ -2400,17 +2410,17 @@
         "G-05",
         "APP-10"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Maintain exact inventory and positive independent coverage; distinguish retired app-specific interface from stable generic contract, verify remaining mandatory old gates.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "purification supervisor and independent acceptance review",
+        "heartbeat_utc": "2026-12-28T01:55:00Z",
+        "expires_utc": "2026-12-28T02:25:00Z"
       },
       "checkpoint_sha": null,
       "evidence_refs": [
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
     "RC-03": {
       "package": "G",
@@ -2483,11 +2493,11 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T01:48:00Z",
+  "updated_utc": "2026-12-28T01:56:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
+  "source_checkpoint": "3871933cbf4666c604362a613f1cb6b37e18f598",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
-  "latest_main_checkpoint": "f5cf84cf111d59381efc84b17fc2e252775ad460",
+  "latest_main_checkpoint": "0321f5059d07d02ccf938bd51ce4b11954b17512",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
   "canonical_status_note": "Candidate statuses mark started/audited/implemented-partial work only. No DONE, acceptance criteria and priorities unchanged; main baseline retained separately until verified integration."
 }
