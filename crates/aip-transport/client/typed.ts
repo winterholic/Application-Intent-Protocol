@@ -353,7 +353,22 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
     const fields: Record<string, ScalarDescriptor> = {};
     for (const name of (request.select as string[] | undefined) ?? []) fields[name] = descriptor.fields[name];
     for (const name of request.window as string[]) fields[name] = descriptor.windows[name].type;
-    for (const row of rows) validateRecord(row, fields, wire, "CLIENT.PROTOCOL_ERROR");
+    const hasTime = Object.values(fields).some(d => d.type === "Time");
+    for (const row of rows) {
+      // Window projections are database reads, not worker outputs. Keep the
+      // ordinary flat record checks, admitting only the existing read Time domain.
+      if (!hasTime) {
+        validateRecord(row, fields, wire, "CLIENT.PROTOCOL_ERROR");
+        continue;
+      }
+      if (!row || typeof row !== "object" || Array.isArray(row)) reject();
+      const value = row as Record<string, unknown>;
+      if ((Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) ||
+          Object.getOwnPropertySymbols(value).length !== 0 || Object.keys(value).length !== Object.keys(fields).length ||
+          !Object.entries(fields).every(([key, d]) => Object.hasOwn(value, key) &&
+            (validScalar(value[key], d, wire) || (d.type === "Time" && d.range === undefined &&
+              typeof value[key] === "string" && validReadTime(value[key]))))) reject();
+    }
     return;
   }
   // A standalone aggregate (`expose aggregate`) answers one scalar row; the server decides who may ask and for which input.
