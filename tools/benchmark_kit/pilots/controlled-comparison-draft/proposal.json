@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "state": "PROPOSED_NOT_APPROVED",
+  "execution_authorized": false,
+  "approval_reference": null,
+  "public_main_sha": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
+  "public_blob_pins": {
+    "plan-docs/1.0-product-standard/05-VALIDATION-STANDARD.md": "672f03365a2bc46f5c780c523356242a8bf5d49b",
+    "tools/benchmark_kit/domain_registry.json": "8de9b2a2ba06880cc27a719b950c6cc368f9fe2d",
+    "tools/benchmark_kit/measure.py": "c785a1ba5930ed0455693b9143a6ca6b522232b1",
+    "tools/benchmark_kit/pilots/s04/requirements.json": "8dba2fc9ad67b54c1a1ac86e25f1a325cb9ab91e",
+    "tools/benchmark_kit/pilots/s06/requirements.json": "614578c99c2b858cad2969a09812274df4566665"
+  },
+  "matrix": {
+    "domains": ["S04", "S06"],
+    "modes": ["native", "integration"],
+    "phases": ["initial", "change1", "change2"],
+    "frameworks": [
+      {"slot":"aip","role":"candidate","product":"AIP","version":null,"source_sha":null,"lock_sha256":null,"install_receipt":null},
+      {"slot":"fastapi","role":"baseline","product":"FastAPI","version":null,"source_sha":null,"lock_sha256":null,"install_receipt":null}
+    ],
+    "model_families": [
+      {"slot":"family-A","family":null,"provider":null,"model_id":null,"immutable_revision":null,"configuration_sha256":null},
+      {"slot":"family-B","family":null,"provider":null,"model_id":null,"immutable_revision":null,"configuration_sha256":null}
+    ],
+    "repetitions_per_cell": 3,
+    "autofill_missing_as": "NOT_RUN",
+    "reuse_exploratory_implementations": false,
+    "reuse_exploratory_results": false
+  },
+  "proposed_budget": {
+    "unit": "one isolated attempt covering all three sequential phases",
+    "per_phase": {
+      "initial": {"wall_seconds":1200,"input_tokens":30000,"output_tokens":8000},
+      "change1": {"wall_seconds":600,"input_tokens":15000,"output_tokens":4000},
+      "change2": {"wall_seconds":600,"input_tokens":15000,"output_tokens":4000}
+    },
+    "additional_paid_tools": false,
+    "total_spend_cap": null,
+    "currency": null,
+    "actual_budget_approval": null,
+    "optional_initial_pilot": {
+      "purpose":"infrastructure/timing dry run, separate from formal comparison",
+      "cells":[{"domain":"S04","mode":"native"},{"domain":"S04","mode":"integration"}],
+      "frameworks":["aip","fastapi"],
+      "model_family_slots":["family-A"],
+      "repetitions":1,
+      "attempts":4,
+      "execution_authorized":false,
+      "reuse_as_formal_result":false
+    }
+  },
+  "conditions": {
+    "environment": {
+      "os_arch":null,"execution_image_digest":null,"cpu_limit":null,"memory_limit_mib":null,"disk_limit_mib":null,
+      "postgres_version":null,"postgres_image_digest":null,"database_settings_digest":null,
+      "same_container_and_postgres_limits":true,
+      "disposable_database_per_attempt":true,
+      "persistent_database_across_changes":true
+    },
+    "transport": {
+      "native":"Actual local HTTP server, observed public native interface. AIP wire/installed SDK allowed; FastAPI idiomatic documented HTTP API allowed. Same domain semantics, no AIP wire imitation or shared arbitrary REST shape required. Independent transport adapter normalizes observations only; no domain logic in harness.",
+      "integration":"Actual local HTTP server with identical method/path/body/query/response shape and status from the selected public packet. Capture actual response status and bytes; generated gateway and all application-specific mapping counted. No direct function or database invocation as substitute for HTTP. Separate cell from native.",
+      "driver_sha256":null,
+      "same_assertion_envelope_per_mode":true
+    },
+    "fixture_infrastructure": {
+      "S04":"Actual PostgreSQL persists booking state. Shared deterministic test clock controlled by reviewer runner, not production request field. Ordered operations only; simultaneous-race/stress proof separate.",
+      "S06":"Actual PostgreSQL persists metadata and ordinary state; shared independent deterministic local file-backed shelf-a/shelf-b fixture stores real synthetic bytes and supports deterministic fixture migration. No real storage provider claims. Application-written migration adapter/glue counted; common reviewer fixture infrastructure separately attributed.",
+      "fixture_archive_sha256":null,
+      "fixture_provider_version":null,
+      "clock_protocol_sha256":null,
+      "external_service_access":"none except isolated benchmark infrastructure and approved model service"
+    },
+    "tooling": {
+      "same_tool_permissions":true,
+      "same_public_requirements_and_docs":true,
+      "same_dependency_policy":"Normal ecosystem libraries, ORM and generated SDK allowed; versions/lock pinned. No pre-existing implementation, porting source or previous exploratory result available.",
+      "documentation_snapshot_sha256":null,
+      "toolchain_lock_sha256":null,
+      "network_policy":"Identical offline documentation and pre-provisioned dependencies for all attempts; model service only if approved. Any needed dependency expansion occurs before the formal pin, not selectively mid-run.",
+      "same_reviewer_feedback":"Only predefined identical public diagnostics categories and public example failures. No heldout expected values or private reference source. Hidden failure is recorded; no retroactive repair within scored attempt after hidden review."
+    },
+    "independence": {
+      "one_fresh_session_per_slot":true,
+      "same_session_and_snapshot_chain_across_phases":true,
+      "no_cross_slot_code_or_results":true,
+      "randomized_attempt_order_seed":null,
+      "holdout_commitment":null,
+      "holdout_oracle_mutation_review_receipt":null,
+      "independent_reviewer":null
+    },
+    "timing": {
+      "start":"Release pinned public initial requirement to fresh session after same pre-provisioned toolchain setup; record preparation separately.",
+      "phase_end":"Record first run and public acceptance milestone, freeze source at earliest declared ready or phase limit; independent reviewer runs heldout only after freeze.",
+      "change_sequence":"Release change1 only after initial freeze; change2 only after change1 freeze. Continue later phases only in same lineage if runnable; failing or unavailable later phases remain in fixed denominator.",
+      "wall_includes":"Model/tool wait, setup specific to app, authoring, debugging, self-check and public test runs; common pre-provisioning and independent sealed evaluation separately logged, not silently charged to one framework.",
+      "change_primary_metric":"wall time to phase freeze and pass flag; input/output tokens, nonblank changed lines and repair count reported separately."
+    }
+  },
+  "accounting": {
+    "direct_categories":["declaration","configuration","application","extension","gateway","migration","operations"],
+    "separate_categories":["generated","vendor","lockfile","test"],
+    "inventory":"Complete clean implementation snapshot per phase, all tracked and untracked authored files classified; handwritten work in generated outputs is direct. Nonblank UTF-8 LOC, per-phase exact source hashes, content digests, before/after diff counts and independently reviewed classification rationale.",
+    "failed_slot_policy":"PASS requires all registered assertions plus actual installed source/identity/transport receipts. FAIL/TIMEOUT/SKIP/NOT_RUN remain counted; missing slot/assertion explicitly NOT_RUN. Record partial passes separately. Never impute unavailable tokens/LOC as zero. A failed phase cannot be replaced with another session inside its slot.",
+    "workaround_policy":"Count application gateway, adapters and external application code in direct LOC; report app service count separately from infrastructure such as PostgreSQL or fixture storage. Report ordinary feature UX0–UX5 independently.",
+    "comparison":"Compare matched domain/mode/model-family/repetition cells against pinned baseline, with raw failure counts, success rate, median/range and measured/expected count. Separate native/integration and framework identities; zero baseline reduction N/A. Never select best run or success-only average without reporting all attempts."
+  },
+  "proposed_targets": {
+    "state":"PROPOSED",
+    "direct_loc_reduction":0.70,
+    "token_reduction":0.50,
+    "initial_time_reduction":0.50,
+    "change_effort_reduction":0.70,
+    "ordinary_ux0_3":0.85,
+    "required_assertions":1.0,
+    "performance_tolerance":"Not established by these small deterministic cases. Before formal scoring pin separate comparable workload, latency and throughput tolerance, resource constraints, error/recovery conditions and owner-approved decision; no performance claim in this draft.",
+    "performance_gate_approval":null,
+    "target_approval":null
+  },
+  "gate_G6":"UNVERIFIED",
+  "final_plan_digest":null,
+  "actual_runs":0
+}
