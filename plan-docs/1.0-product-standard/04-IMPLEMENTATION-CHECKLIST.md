@@ -282,7 +282,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| RC-01 | P0 | 근거 crosswalk 및 상태 | 126개/FINAL-18 기존 증거와 신규 ID 매핑, 누락/중복/미검증 식별 | 독립 감사 및 상태 보고 | IN_PROGRESS |
+| RC-01 | P0 | 근거 crosswalk 및 상태 | 126개/FINAL-18 기존 증거와 신규 ID 매핑, 누락/중복/미검증 식별 | 독립 감사 및 상태 보고 | DONE |
 | RC-02 | P0 | 고정 SHA 전체 RC | 필수 workflow·full regression·허용 skip 근거; 테스트 의미 유지 | Actions 원본 및 후보 diff | BASELINE_REVIEW |
 | RC-03 | P0 | 성능·장시간 장애 회복 | 이전 PG soak 수준 및 새 기능의 부하·장애·데이터 보장 | 고정 조건 비교·실제 run | BASELINE_REVIEW |
 | RC-04 | P0 | 지원·배포·독립 소비자 | 설치 artifact, 지원표, 실제 실행·업그레이드 일치 | clean environment, 독립 audit | BASELINE_REVIEW |
