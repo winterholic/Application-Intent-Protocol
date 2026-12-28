@@ -1,0 +1,12 @@
+actor Curator
+resource Curator { fields { id: Id } }
+resource SampleTray {
+  fields { id: Id; label: Text(1..40); available: Int(0..100) }
+  rows read when true
+  expose read {
+    select id, available
+    sort id
+    filter label.eq
+    budget { rows 20; depth 1; deadline 2s; cost 500 }
+  }
+}

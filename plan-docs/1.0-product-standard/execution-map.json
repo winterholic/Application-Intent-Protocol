@@ -714,7 +714,7 @@
         "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported worker ingress/ctx create and other applicable adapters; existing ordinary native compose scoped."
     },
     "DATA-05": {
       "package": "C",
@@ -792,7 +792,7 @@
         "evidence/execution-checkpoint-2026-12-28.md",
         "proposals/TIME-ordinary-lifecycle-draft.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: broader business timezone/DST/relative period language contract; actual search ranking gates separate."
     },
     "DATA-08": {
       "package": "C",
@@ -1036,9 +1036,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: matching supported lifecycle/provider test infrastructure; existing maintained tests and policy unchanged."
     },
     "HTTP-01": {
       "package": "C",
@@ -1203,9 +1204,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: explicit supported transport scope or approved defer; no new gRPC implementation assumed."
     },
     "BIZ-01": {
       "package": "C",
@@ -1386,9 +1388,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: generic quorum/reassignment declaration; ENV: actual supported fixed workflow waits/expiration/restart."
     },
     "FLOW-04": {
       "package": "D",
@@ -1407,9 +1410,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: live graph/version translation contract; ENV: supported worker/DB runtime old/new deployment proof."
     },
     "JOB-01": {
       "package": "D",
@@ -1505,9 +1509,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: exact current real 190-minute supported worker/PG/MySQL long-soak; earlier observations not current proof."
     },
     "CACHE-01": {
       "package": "D",
@@ -1521,17 +1526,18 @@
       "previous_ids": [
         "DATA-22"
       ],
-      "next": "Requirement asks re-evaluation, not automatic implementation. Existing ordinary positive two-client catalogue edit, uncached read immediately reflects persisted value while opted-in cache obeys TTL/declared write tags; normal client cache count and headers. Need documented owner decision on server cache scope/invalidation and privacy default before new provider or cache declaration. Client cache and MySQL managed Redis effects do not establish native server query cache.",
+      "next": "Requirement asks re-evaluation, not automatic implementation. Existing ordinary positive two-client catalogue edit, uncached read immediately reflects persisted value while opted-in cache obeys TTL/declared write tags; normal client cache count and headers. Need documented owner decision on server cache scope/invalidation and privacy default before new provider or cache declaration. Client cache and MySQL managed Redis effects do not establish native server query cache. Actual related projection client baseline native PG both wires2/2, declared dependencies and private/no-store/maxAgeMs1000, same-client write tag and TTL refresh, generated TS/Python reads and persisted oracle. Historical exact old-main sources+old CLI2/2; no server/distributed cache, explicit opt-in/uncached knob or cross-client invalidation.",
       "lease": {
-        "owner": "independent ordinary native client-cache verification",
-        "heartbeat_utc": "2026-12-28T04:27:18Z",
-        "expires_utc": "2026-12-28T04:57:18Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
-      "checkpoint_sha": "26a838b30fddb35decba6c219f7e0d2cf3fe1798",
+      "checkpoint_sha": "68663ff05a84e97da9cd94da9c5ae94388869315",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: server-side cache scope/invalidation/default contract distinct from current per-client cache; do not implement server cache by assumption."
     },
     "CACHE-02": {
       "package": "D",
@@ -1571,17 +1577,18 @@
       "previous_ids": [
         "DATA-22"
       ],
-      "next": "Add neutral ordinary catalogue repeated read/overwrite, bounded in-flight refresh, expected fresh result and cache size after service restart/network recovery, compare persisted row; current no-server-cache behavior remains fail-closed and normal uncached fallback is caller choice. Real cache provider outage/observability acceptance requires selected approved server-cache contract and actual provider; don't treat Redis job helper as server fallback.",
+      "next": "Add neutral ordinary catalogue repeated read/overwrite, bounded in-flight refresh, expected fresh result and cache size after service restart/network recovery, compare persisted row; current no-server-cache behavior remains fail-closed and normal uncached fallback is caller choice. Real cache provider outage/observability acceptance requires selected approved server-cache contract and actual provider; don't treat Redis job helper as server fallback. Actual native related projection per-client cache expiry/invalidation2/2, 3 read calls with expected hits/refresh, persisted oracle, historical exact old-main sources+old CLI2/2. Actual distributed provider/recovery and server-cache decision remain.",
       "lease": {
-        "owner": "independent ordinary native client-cache verification",
-        "heartbeat_utc": "2026-12-28T04:27:18Z",
-        "expires_utc": "2026-12-28T04:57:18Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
-      "checkpoint_sha": "26a838b30fddb35decba6c219f7e0d2cf3fe1798",
+      "checkpoint_sha": "68663ff05a84e97da9cd94da9c5ae94388869315",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: server cache policy; ENV: actual cache provider/outage/recovery on supported infrastructure. Current per-client behavior scoped native proof."
     },
     "RT-01": {
       "package": "D",
@@ -1604,9 +1611,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: supported retained event/worker runtime; DECISION: general room/group/membership product contract."
     },
     "RT-02": {
       "package": "D",
@@ -1627,9 +1635,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: supported retained event/worker restart, real MySQL polling if applicable; no implicit cursor reset."
     },
     "RT-03": {
       "package": "D",
@@ -1679,9 +1688,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported worker/file/retained event compound lifecycle."
     },
     "FILE-01": {
       "package": "D",
@@ -1758,9 +1768,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: supported worker and scanner/provider lifecycle, actual file cleanup/retention."
     },
     "INT-01": {
       "package": "D",
@@ -1835,9 +1846,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual local Mailpit/approved provider sandbox and worker; no real money or recipient messages."
     },
     "INT-04": {
       "package": "D",
@@ -1862,9 +1874,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported broker/worker/DB and approved provider sandbox; linked features alone insufficient."
     },
     "INT-05": {
       "package": "D",
@@ -1882,9 +1895,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: generic provider interface/new provider scope; ENV: actual supported adapter/provider conformance."
     },
     "EXT-01": {
       "package": "D",
@@ -1961,9 +1975,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual isolated Node/Python runner and runtime performance proof; DECISION: any standby/pool reuse design."
     },
     "EXT-04": {
       "package": "D",
@@ -1983,9 +1998,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: supported clean worker dependency package and old/new runtime; DECISION: module compatibility/drain policy."
     },
     "SDK-01": {
       "package": "B",
@@ -2040,7 +2056,7 @@
         "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/46"
       ],
-      "blocker": null
+      "blocker": "ENV: actual provider/job/worker/browser/multi-adapter parity; existing strict SDK/source native scoped evidence."
     },
     "SDK-03": {
       "package": "B",
@@ -2066,7 +2082,7 @@
         "proposals/SDK-D2-corrected-caller-projection-draft.md",
         "evidence/SDK-D2-standalone-types/receipt.txt"
       ],
-      "blocker": null
+      "blocker": "DECISION: D2 corrected caller projection; ENV: supported other adapter and full current RC. Existing fingerprints unchanged."
     },
     "SDK-04": {
       "package": "B",
@@ -2092,7 +2108,7 @@
         "proposals/SDK-D2-corrected-caller-projection-draft.md",
         "evidence/SDK-D2-standalone-types/receipt.txt"
       ],
-      "blocker": null
+      "blocker": "DEPENDENCY/DECISION: explicit compatible changed-schema/rollout/SDK projection scope; actual installed historic/release packages and full rollout."
     },
     "AI-01": {
       "package": "E",
@@ -2120,7 +2136,7 @@
         "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
         "evidence/AI-DX-independent-workshop-offline-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV/DECISION: clean release artifact independent authoring and registered model/scope comparison; current offline/native ordinary proof retained."
     },
     "AI-02": {
       "package": "E",
@@ -2146,7 +2162,7 @@
         "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
         "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported worker/deployment diagnostic and full final product verification; ordinary offline repair current proof complete in its scope."
     },
     "AI-03": {
       "package": "E",
@@ -2161,19 +2177,20 @@
         "DX-03",
         "DX-04"
       ],
-      "next": "Existing catalog/diff/explain declared-only plan (aip-sdk-gen/src/public_catalog.rs, product/DEVELOPER-WORKFLOW.md). Actual independent offline authoring and diff checks11/11; DEFAULT-03 proves visibility gap and non-normative explanation proposal. Need explicit actual changed-definition scenario with meaningful compatibility/plan/cost boundaries, safe redacted output and independently verified correct interpretation. Offline plan does not authorize execution or prove actual cost.",
+      "next": "Existing catalog/diff/explain declared-only plan (aip-sdk-gen/src/public_catalog.rs, product/DEVELOPER-WORKFLOW.md). Actual independent offline authoring and diff checks11/11; DEFAULT-03 proves visibility gap and non-normative explanation proposal. Need explicit actual changed-definition scenario with meaningful compatibility/plan/cost boundaries, safe redacted output and independently verified correct interpretation. Offline plan does not authorize execution or prove actual cost. Actual ordinary changed-definition check4/diff3/explain8, execution-only deadline vs contract-changing maxRows/select, correct refusal and no bound value in outputs; root and independent dual-wire regression2/2, historical2/2. Cost/authorization/deployment actual remain unverified.",
       "lease": {
-        "owner": "independent ordinary changed-definition reviewer",
-        "heartbeat_utc": "2026-12-28T04:27:18Z",
-        "expires_utc": "2026-12-28T04:57:18Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
-      "checkpoint_sha": "26a838b30fddb35decba6c219f7e0d2cf3fe1798",
+      "checkpoint_sha": "68663ff05a84e97da9cd94da9c5ae94388869315",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/DEFAULT-03-preflight-visibility.md",
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/AI-03-ordinary-definition-impact/compact-receipt.json"
       ],
-      "blocker": null
+      "blocker": "ENV: actual product/adapter, authorization and measured plan cost on final supported runtime; scope offline evidence retained, no new measured-cost claim."
     },
     "AI-04": {
       "package": "E",
@@ -2222,7 +2239,7 @@
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/AI-DX-independent-workshop-offline-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: clean independently installed supported final release artifacts and full author workflow."
     },
     "DX-02": {
       "package": "E",
@@ -2240,9 +2257,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: reusable product developer seed/reset/clock contract distinct from existing test fixture helpers."
     },
     "DX-03": {
       "package": "E",
@@ -2292,7 +2310,7 @@
         "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
         "evidence/AI-DX-independent-workshop-offline-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported managed extension/worker and independent clean release artifact authoring."
     },
     "OPS-01": {
       "package": "E",
@@ -2314,9 +2332,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported worker/deployment isolation and final clean pinned build; current native PG/preflight scoped evidence retained."
     },
     "OPS-02": {
       "package": "E",
@@ -2342,7 +2361,7 @@
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: larger/interrupted/backfill and cross-adapter actual migration tests in sufficient dedicated resources; current scoped PG cases retained."
     },
     "OPS-03": {
       "package": "E",
@@ -2394,9 +2413,10 @@
       },
       "checkpoint_sha": "886df2739a69ce06b896957038d62f32e97750f9",
       "evidence_refs": [
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/44"
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/44",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: pinned release-profile/platform artifact installation and actual complete RC, not debug package."
     },
     "OPS-05": {
       "package": "E",
@@ -2419,9 +2439,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual clean independent Linux/TLS, supported isolated worker and target-specific platform/multi-adapter environment."
     },
     "OPS-06": {
       "package": "E",
@@ -2441,9 +2462,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: explicit platform/provider support expansion/reassessment; ENV: actual target-specific proof jobs."
     },
     "BENCH-01": {
       "package": "F",
@@ -2473,7 +2495,7 @@
         "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
         "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: freeze registered representative scenarios, independent model/targets/budget and approval; exploratory kit retained."
     },
     "BENCH-02": {
       "package": "F",
@@ -2504,7 +2526,7 @@
         "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
         "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DEPENDENCY: registered comparator conditions and final product feature packages; actual controlled runs not authorized. Exploratory trials distinct."
     },
     "BENCH-03": {
       "package": "F",
@@ -2559,7 +2581,7 @@
         "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
         "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DEPENDENCY/DECISION: approved frozen trial inputs, comparator models/targets, actual measurements and budget."
     },
     "BENCH-05": {
       "package": "F",
@@ -2584,7 +2606,7 @@
         "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
         "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DEPENDENCY: final feature changes and registered independent unseen holdout/approval; historical exploratory proof only."
     },
     "RC-01": {
       "package": "A",
@@ -2726,7 +2748,7 @@
       "blocker": "DEPENDENCY: actual G1–G9 independent fixed-SHA evidence. DECISION: owner release approval separate."
     }
   },
-  "updated_utc": "2026-12-28T04:27:18Z",
+  "updated_utc": "2026-12-28T04:30:27Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
   "source_checkpoint": "63b6a23d6d6d4d9cbe4ee7545fa2b94ad14f0978",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",

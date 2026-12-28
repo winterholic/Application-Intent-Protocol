@@ -1,0 +1,1 @@
+{"read":"SampleTray","select":["id","label","available"],"sort":[{"field":"id"}],"filter":{"label":{"eq":"tray-amber"}},"limit":4}

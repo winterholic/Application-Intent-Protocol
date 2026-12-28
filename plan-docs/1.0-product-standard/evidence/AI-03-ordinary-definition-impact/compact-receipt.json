@@ -1,0 +1,586 @@
+{
+  "classification": "offline ordinary declaration impact only",
+  "checks": {
+    "before": {
+      "advisories": [],
+      "executionDigest": "dfc5651c630aabbc6bc517ca67a73f491f549d0a4f87ba3ef31fa8b0c46cef91",
+      "ok": true,
+      "workers": {
+        "extensions": [],
+        "required": false
+      }
+    },
+    "after-deadline": {
+      "advisories": [],
+      "executionDigest": "428265874eb96b461d41789d386aa038dfa5aa657b7519cdd9f8cb8aa27a195b",
+      "ok": true,
+      "workers": {
+        "extensions": [],
+        "required": false
+      }
+    },
+    "after-budget": {
+      "advisories": [],
+      "executionDigest": "fa15dba99202faa961c9afee79abd0923e13ee0cc888225e460ce46e2d3bc55e",
+      "ok": true,
+      "workers": {
+        "extensions": [],
+        "required": false
+      }
+    },
+    "after-select": {
+      "advisories": [],
+      "executionDigest": "8ff8c0961fca74745dc979d5cf2404e36d4f3b50f4d8f7616a73e37a58b1d6cd",
+      "ok": true,
+      "workers": {
+        "extensions": [],
+        "required": false
+      }
+    }
+  },
+  "diffs": {
+    "after-deadline": {
+      "ok": true,
+      "before": {
+        "contractFingerprint": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+        "executionDigest": "dfc5651c630aabbc6bc517ca67a73f491f549d0a4f87ba3ef31fa8b0c46cef91",
+        "readOnlyContractFingerprint": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44"
+      },
+      "after": {
+        "contractFingerprint": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+        "executionDigest": "428265874eb96b461d41789d386aa038dfa5aa657b7519cdd9f8cb8aa27a195b",
+        "readOnlyContractFingerprint": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44"
+      },
+      "impact": "requires-review",
+      "executionChanged": true,
+      "contractChanged": false,
+      "readOnlyContractChanged": false,
+      "canonicalContract": {
+        "allExtensions": {
+          "agreement": "identical",
+          "canonical": {
+            "after": "513525d739fc61ccc6eac1f54568212f2ccb3fb454cfc207e2abb2209d69c969",
+            "before": "513525d739fc61ccc6eac1f54568212f2ccb3fb454cfc207e2abb2209d69c969",
+            "changed": false
+          },
+          "changes": [],
+          "idWire": "decimal-string-v13",
+          "legacy": {
+            "after": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+            "before": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+            "changed": false
+          },
+          "scope": "all-extensions",
+          "version": "aip-canonical-contract/1"
+        },
+        "pinnedFingerprint": "legacy",
+        "readOnly": {
+          "agreement": "identical",
+          "canonical": {
+            "after": "6e21e62b8882f30af3dd815f895c9416e77632ffab6e71d89d697c1b89ef208f",
+            "before": "6e21e62b8882f30af3dd815f895c9416e77632ffab6e71d89d697c1b89ef208f",
+            "changed": false
+          },
+          "changes": [],
+          "idWire": "decimal-string-v13",
+          "legacy": {
+            "after": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+            "before": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+            "changed": false
+          },
+          "scope": "extensions",
+          "version": "aip-canonical-contract/1"
+        },
+        "version": "aip-canonical-contract/1"
+      }
+    },
+    "after-budget": {
+      "ok": true,
+      "before": {
+        "contractFingerprint": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+        "executionDigest": "dfc5651c630aabbc6bc517ca67a73f491f549d0a4f87ba3ef31fa8b0c46cef91",
+        "readOnlyContractFingerprint": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44"
+      },
+      "after": {
+        "contractFingerprint": "cd4f195a6bb7c1a2fb28d219a17293fe564fa0110cfd35a6b9137d6b017f2c1f",
+        "executionDigest": "fa15dba99202faa961c9afee79abd0923e13ee0cc888225e460ce46e2d3bc55e",
+        "readOnlyContractFingerprint": "cd4f195a6bb7c1a2fb28d219a17293fe564fa0110cfd35a6b9137d6b017f2c1f"
+      },
+      "impact": "requires-review",
+      "executionChanged": true,
+      "contractChanged": true,
+      "readOnlyContractChanged": true,
+      "canonicalContract": {
+        "allExtensions": {
+          "agreement": "both-changed",
+          "canonical": {
+            "after": "40174cb6a96c70c47d3f91d8000c103cb816711617aefe9f08b8222a478c8efb",
+            "before": "513525d739fc61ccc6eac1f54568212f2ccb3fb454cfc207e2abb2209d69c969",
+            "changed": true
+          },
+          "changes": [
+            {
+              "change": "changed",
+              "path": "resources.SampleTray.read.maxRows"
+            }
+          ],
+          "idWire": "decimal-string-v13",
+          "legacy": {
+            "after": "cd4f195a6bb7c1a2fb28d219a17293fe564fa0110cfd35a6b9137d6b017f2c1f",
+            "before": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+            "changed": true
+          },
+          "scope": "all-extensions",
+          "version": "aip-canonical-contract/1"
+        },
+        "pinnedFingerprint": "legacy",
+        "readOnly": {
+          "agreement": "both-changed",
+          "canonical": {
+            "after": "0cdbf614af0d743b573bb826e343f1ffabc7d8ef1af11de4f8dc3a71d565c5a3",
+            "before": "6e21e62b8882f30af3dd815f895c9416e77632ffab6e71d89d697c1b89ef208f",
+            "changed": true
+          },
+          "changes": [
+            {
+              "change": "changed",
+              "path": "resources.SampleTray.read.maxRows"
+            }
+          ],
+          "idWire": "decimal-string-v13",
+          "legacy": {
+            "after": "cd4f195a6bb7c1a2fb28d219a17293fe564fa0110cfd35a6b9137d6b017f2c1f",
+            "before": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+            "changed": true
+          },
+          "scope": "extensions",
+          "version": "aip-canonical-contract/1"
+        },
+        "version": "aip-canonical-contract/1"
+      }
+    },
+    "after-select": {
+      "ok": true,
+      "before": {
+        "contractFingerprint": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+        "executionDigest": "dfc5651c630aabbc6bc517ca67a73f491f549d0a4f87ba3ef31fa8b0c46cef91",
+        "readOnlyContractFingerprint": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44"
+      },
+      "after": {
+        "contractFingerprint": "4eec74e546cc85bbfef51a7713852b332b8f28001fefffdd6257d71f594a58e9",
+        "executionDigest": "8ff8c0961fca74745dc979d5cf2404e36d4f3b50f4d8f7616a73e37a58b1d6cd",
+        "readOnlyContractFingerprint": "4eec74e546cc85bbfef51a7713852b332b8f28001fefffdd6257d71f594a58e9"
+      },
+      "impact": "requires-review",
+      "executionChanged": true,
+      "contractChanged": true,
+      "readOnlyContractChanged": true,
+      "canonicalContract": {
+        "allExtensions": {
+          "agreement": "both-changed",
+          "canonical": {
+            "after": "3a90528905312924aa310b6fb5f3b5ebeee50451d6a058df784c1fb94b67e5db",
+            "before": "513525d739fc61ccc6eac1f54568212f2ccb3fb454cfc207e2abb2209d69c969",
+            "changed": true
+          },
+          "changes": [
+            {
+              "change": "removed",
+              "path": "resources.SampleTray.read.fields.label"
+            }
+          ],
+          "idWire": "decimal-string-v13",
+          "legacy": {
+            "after": "4eec74e546cc85bbfef51a7713852b332b8f28001fefffdd6257d71f594a58e9",
+            "before": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+            "changed": true
+          },
+          "scope": "all-extensions",
+          "version": "aip-canonical-contract/1"
+        },
+        "pinnedFingerprint": "legacy",
+        "readOnly": {
+          "agreement": "both-changed",
+          "canonical": {
+            "after": "d6e6715f17e098bbd2bb7da93fb958afb9c47b12ac72388e0c10442457697c4f",
+            "before": "6e21e62b8882f30af3dd815f895c9416e77632ffab6e71d89d697c1b89ef208f",
+            "changed": true
+          },
+          "changes": [
+            {
+              "change": "removed",
+              "path": "resources.SampleTray.read.fields.label"
+            }
+          ],
+          "idWire": "decimal-string-v13",
+          "legacy": {
+            "after": "4eec74e546cc85bbfef51a7713852b332b8f28001fefffdd6257d71f594a58e9",
+            "before": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+            "changed": true
+          },
+          "scope": "extensions",
+          "version": "aip-canonical-contract/1"
+        },
+        "version": "aip-canonical-contract/1"
+      }
+    }
+  },
+  "filteredPlans": {
+    "before-normal": {
+      "adapterChecked": false,
+      "authorizationChecked": false,
+      "contractFingerprint": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+      "costEstimate": 4,
+      "costMeasured": false,
+      "deadlineMs": 2000,
+      "dependencies": [
+        "SampleTray"
+      ],
+      "deploymentChecked": false,
+      "dialect": "postgres",
+      "executed": false,
+      "executionDigest": "dfc5651c630aabbc6bc517ca67a73f491f549d0a4f87ba3ef31fa8b0c46cef91",
+      "idWire": "decimal-string-v13",
+      "indexDiagnostics": {
+        "candidates": [
+          {
+            "field": "label",
+            "kind": "btree",
+            "reason": "root scalar predicate",
+            "requiresMeasurement": true,
+            "resource": "SampleTray"
+          }
+        ],
+        "catalogChecked": false,
+        "measured": false,
+        "source": "definition-only"
+      },
+      "nullIsDenied": false,
+      "ok": true,
+      "outputType": {
+        "maxRows": 4,
+        "rows": {
+          "available": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Int"
+          },
+          "id": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Id<SampleTray>"
+          },
+          "label": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Text"
+          }
+        }
+      },
+      "parameterCount": 2,
+      "reportVersion": "aip-read-plan/1",
+      "runtimePreparationChecked": false,
+      "sqlIncluded": false,
+      "exampleLiteralOmitted": true
+    },
+    "before-sql": {
+      "adapterChecked": false,
+      "authorizationChecked": false,
+      "contractFingerprint": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+      "costEstimate": 4,
+      "costMeasured": false,
+      "deadlineMs": 2000,
+      "dependencies": [
+        "SampleTray"
+      ],
+      "deploymentChecked": false,
+      "dialect": "postgres",
+      "executed": false,
+      "executionDigest": "dfc5651c630aabbc6bc517ca67a73f491f549d0a4f87ba3ef31fa8b0c46cef91",
+      "idWire": "decimal-string-v13",
+      "indexDiagnostics": {
+        "candidates": [
+          {
+            "field": "label",
+            "kind": "btree",
+            "reason": "root scalar predicate",
+            "requiresMeasurement": true,
+            "resource": "SampleTray"
+          }
+        ],
+        "catalogChecked": false,
+        "measured": false,
+        "source": "definition-only"
+      },
+      "nullIsDenied": false,
+      "ok": true,
+      "outputType": {
+        "maxRows": 4,
+        "rows": {
+          "available": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Int"
+          },
+          "id": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Id<SampleTray>"
+          },
+          "label": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Text"
+          }
+        }
+      },
+      "parameterCount": 2,
+      "reportVersion": "aip-read-plan/1",
+      "runtimePreparationChecked": false,
+      "sqlIncluded": true,
+      "exampleLiteralOmitted": true
+    },
+    "after-deadline-normal": {
+      "adapterChecked": false,
+      "authorizationChecked": false,
+      "contractFingerprint": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+      "costEstimate": 4,
+      "costMeasured": false,
+      "deadlineMs": 1000,
+      "dependencies": [
+        "SampleTray"
+      ],
+      "deploymentChecked": false,
+      "dialect": "postgres",
+      "executed": false,
+      "executionDigest": "428265874eb96b461d41789d386aa038dfa5aa657b7519cdd9f8cb8aa27a195b",
+      "idWire": "decimal-string-v13",
+      "indexDiagnostics": {
+        "candidates": [
+          {
+            "field": "label",
+            "kind": "btree",
+            "reason": "root scalar predicate",
+            "requiresMeasurement": true,
+            "resource": "SampleTray"
+          }
+        ],
+        "catalogChecked": false,
+        "measured": false,
+        "source": "definition-only"
+      },
+      "nullIsDenied": false,
+      "ok": true,
+      "outputType": {
+        "maxRows": 4,
+        "rows": {
+          "available": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Int"
+          },
+          "id": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Id<SampleTray>"
+          },
+          "label": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Text"
+          }
+        }
+      },
+      "parameterCount": 2,
+      "reportVersion": "aip-read-plan/1",
+      "runtimePreparationChecked": false,
+      "sqlIncluded": false,
+      "exampleLiteralOmitted": true
+    },
+    "after-deadline-sql": {
+      "adapterChecked": false,
+      "authorizationChecked": false,
+      "contractFingerprint": "e965a894c762b133518a04402879d600d0f7ed30a1029c2961557e2e45e69b44",
+      "costEstimate": 4,
+      "costMeasured": false,
+      "deadlineMs": 1000,
+      "dependencies": [
+        "SampleTray"
+      ],
+      "deploymentChecked": false,
+      "dialect": "postgres",
+      "executed": false,
+      "executionDigest": "428265874eb96b461d41789d386aa038dfa5aa657b7519cdd9f8cb8aa27a195b",
+      "idWire": "decimal-string-v13",
+      "indexDiagnostics": {
+        "candidates": [
+          {
+            "field": "label",
+            "kind": "btree",
+            "reason": "root scalar predicate",
+            "requiresMeasurement": true,
+            "resource": "SampleTray"
+          }
+        ],
+        "catalogChecked": false,
+        "measured": false,
+        "source": "definition-only"
+      },
+      "nullIsDenied": false,
+      "ok": true,
+      "outputType": {
+        "maxRows": 4,
+        "rows": {
+          "available": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Int"
+          },
+          "id": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Id<SampleTray>"
+          },
+          "label": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Text"
+          }
+        }
+      },
+      "parameterCount": 2,
+      "reportVersion": "aip-read-plan/1",
+      "runtimePreparationChecked": false,
+      "sqlIncluded": true,
+      "exampleLiteralOmitted": true
+    },
+    "after-budget-normal": {
+      "adapterChecked": false,
+      "authorizationChecked": false,
+      "contractFingerprint": "cd4f195a6bb7c1a2fb28d219a17293fe564fa0110cfd35a6b9137d6b017f2c1f",
+      "costEstimate": 4,
+      "costMeasured": false,
+      "deadlineMs": 2000,
+      "dependencies": [
+        "SampleTray"
+      ],
+      "deploymentChecked": false,
+      "dialect": "postgres",
+      "executed": false,
+      "executionDigest": "fa15dba99202faa961c9afee79abd0923e13ee0cc888225e460ce46e2d3bc55e",
+      "idWire": "decimal-string-v13",
+      "indexDiagnostics": {
+        "candidates": [
+          {
+            "field": "label",
+            "kind": "btree",
+            "reason": "root scalar predicate",
+            "requiresMeasurement": true,
+            "resource": "SampleTray"
+          }
+        ],
+        "catalogChecked": false,
+        "measured": false,
+        "source": "definition-only"
+      },
+      "nullIsDenied": false,
+      "ok": true,
+      "outputType": {
+        "maxRows": 4,
+        "rows": {
+          "available": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Int"
+          },
+          "id": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Id<SampleTray>"
+          },
+          "label": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Text"
+          }
+        }
+      },
+      "parameterCount": 2,
+      "reportVersion": "aip-read-plan/1",
+      "runtimePreparationChecked": false,
+      "sqlIncluded": false,
+      "exampleLiteralOmitted": true
+    },
+    "after-budget-sql": {
+      "adapterChecked": false,
+      "authorizationChecked": false,
+      "contractFingerprint": "cd4f195a6bb7c1a2fb28d219a17293fe564fa0110cfd35a6b9137d6b017f2c1f",
+      "costEstimate": 4,
+      "costMeasured": false,
+      "deadlineMs": 2000,
+      "dependencies": [
+        "SampleTray"
+      ],
+      "deploymentChecked": false,
+      "dialect": "postgres",
+      "executed": false,
+      "executionDigest": "fa15dba99202faa961c9afee79abd0923e13ee0cc888225e460ce46e2d3bc55e",
+      "idWire": "decimal-string-v13",
+      "indexDiagnostics": {
+        "candidates": [
+          {
+            "field": "label",
+            "kind": "btree",
+            "reason": "root scalar predicate",
+            "requiresMeasurement": true,
+            "resource": "SampleTray"
+          }
+        ],
+        "catalogChecked": false,
+        "measured": false,
+        "source": "definition-only"
+      },
+      "nullIsDenied": false,
+      "ok": true,
+      "outputType": {
+        "maxRows": 4,
+        "rows": {
+          "available": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Int"
+          },
+          "id": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Id<SampleTray>"
+          },
+          "label": {
+            "nullable": false,
+            "redactable": false,
+            "ty": "Text"
+          }
+        }
+      },
+      "parameterCount": 2,
+      "reportVersion": "aip-read-plan/1",
+      "runtimePreparationChecked": false,
+      "sqlIncluded": true,
+      "exampleLiteralOmitted": true
+    },
+    "after-select-normal": {
+      "code": "WIRE.FIELD_NOT_EXPOSED",
+      "message": "Read planning rejected the request",
+      "ok": false,
+      "sqlIncluded": false,
+      "exampleLiteralOmitted": true
+    },
+    "after-select-sql": {
+      "code": "WIRE.FIELD_NOT_EXPOSED",
+      "message": "Read planning rejected the request",
+      "ok": false,
+      "sqlIncluded": false,
+      "exampleLiteralOmitted": true
+    }
+  }
+}
