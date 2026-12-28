@@ -98,3 +98,4 @@ jobs:
           node --test product/tests/independent-authoring-contracts.test.mjs product/tests/independent-inventory-authoring.test.mjs
           node --test --test-concurrency=1 product/tests/independent-inventory-journey.test.mjs product/tests/independent-catalog-search.test.mjs
           node --test product/tests/ordinary-archive-adoption-order.test.mjs
+          node --test product/tests/ordinary-external-text-range.test.mjs
