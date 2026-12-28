@@ -132,13 +132,13 @@
       "previous_ids": [
         "G-01"
       ],
-      "next": "All 23 canonical areas sampled across packages A–G and prior conflict map, independent quality audit and second reviewer confirmed specific document requirement; final staged supervisor acceptance record pending. This does not prove product runtime or full release.",
+      "next": "Specific documentation acceptance completed: existing conflict map and exact staged all-area independent audit, all 23 headings/A–G sampled, two reviewers and supervisor exact blob verification. Audit-only DONE; PHI-02/03/product runtime/RC/G1–G9 remain separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "checkpoint_sha": "fb40b2f93bd12002e570ce243d378e1d1db57fbd",
       "evidence_refs": [
         "evidence/PHI-RC-01-independent-review-2026-12-28.md",
         "evidence/PHI-01-all-area-sampled-audit-2026-12-28.md"
@@ -2619,9 +2619,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T03:24:00Z",
+  "updated_utc": "2026-12-28T03:25:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "2646f662ebddef390020b574439b7ec3dbaa26d9",
+  "source_checkpoint": "fb40b2f93bd12002e570ce243d378e1d1db57fbd",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
