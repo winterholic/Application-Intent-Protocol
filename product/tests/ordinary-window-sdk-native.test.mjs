@@ -48,10 +48,16 @@ const expected = [
 ];
 
 after(cleanupTemp);
-for (const wire of ["decimal", "safe"]) test(`native ordinary window result parity (${wire} wire)`, { timeout: 120_000 }, async () => {
-  const f = await startFixture({ definition, seed, sdkImport: sdk, wire });
+for (const wire of ["decimal", "safe"]) for (const boundary of [false, true]) test(`native ordinary window result parity (${wire} wire, ${boundary ? "UTC boundary" : "ordinary UTC"})`, { timeout: 120_000 }, async () => {
+  const suppliedSeed = boundary ? seed.replace("2026-12-28T02:00:00Z", "9999-12-31T23:59:59-14:00")
+    .replace("2026-12-28T03:00:00Z", "0001-01-01T00:00:00+14:00") : seed;
+  const f = await startFixture({ definition, seed: suppliedSeed, sdkImport: sdk, wire });
   try {
-    const rows = expected.map(row => ({ ...row, id: wire === "safe" ? Number(row.id) : row.id }));
+    const rows = expected.map(row => ({ ...row,
+      observed: boundary && row.id === "2" ? "10000-01-01T13:59:59+00:00"
+        : boundary && row.id === "3" ? "0001-12-31T10:00:00+00:00 BC" : row.observed,
+      id: wire === "safe" ? Number(row.id) : row.id,
+    }));
     const wanted = { all: rows, filtered: rows.slice(0, 2), spruce: rows.slice(4, 5) };
     assert.equal(f.serviceFingerprint, f.fingerprint);
     writeFileSync(join(f.dir, "package.json"), '{"private":true,"type":"module"}');
@@ -77,13 +83,14 @@ filtered = window_observation(client, **base, partition={"batch":"cedar"}, rank_
 spruce = window_observation(client, **base, partition={"batch":"spruce"}, limit=1)
 print(json.dumps({"all":all_rows,"filtered":filtered,"spruce":spruce}))
 `);
-    const ts = JSON.parse(run(process.execPath, [join(f.dir, "run.ts")], { cwd: f.dir }));
-    const py = JSON.parse(run("python3", [join(f.dir, "run.py")], { cwd: f.dir, env: { PYTHONDONTWRITEBYTECODE: "1" } }));
-    assert.deepEqual(ts, wanted);
-    assert.deepEqual(py, wanted);
     const native = await f.post("/read", { query: { read: "Observation", ...input } });
     assert.equal(native.body.ok, true);
     assert.deepEqual(native.body.rows, rows);
+    const ts = run(process.execPath, [join(f.dir, "run.ts")], { cwd: f.dir, allowFail: true });
+    const py = run("python3", [join(f.dir, "run.py")], { cwd: f.dir, allowFail: true, env: { PYTHONDONTWRITEBYTECODE: "1" } });
+    assert.deepEqual([ts.status, py.status], [0, 0], `TypeScript: ${ts.stderr}\nPython: ${py.stderr}`);
+    assert.deepEqual(JSON.parse(ts.stdout), wanted);
+    assert.deepEqual(JSON.parse(py.stdout), wanted);
     // Independent persisted-row oracle: input values, not a second copy of the runtime's window SQL.
     assert.deepEqual(JSON.parse(f.sql(`SELECT json_agg(json_build_array(id,batch,sequence,score,charge::text,sample::text) ORDER BY id) FROM \${S}.observation`)), [
       [1,"cedar",1,8,"1.10",null], [2,"cedar",2,9,"2.20","2.00"], [3,"cedar",3,9,"0.30","4.00"],
