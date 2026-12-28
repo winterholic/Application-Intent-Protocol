@@ -198,13 +198,13 @@
       "canonical_row": "CLEAN-01",
       "acceptance_dependencies": [],
       "previous_ids": [],
-      "next": "Maintain exact inventory and positive independent coverage; distinguish retired app-specific interface from stable generic contract, verify remaining mandatory old gates.",
+      "next": "Exact current bounded audit still 35 residual paths (11 gate/dependency,1 historical refresh,9 frozen evidence,11 app-derived tests,3 runtime coupling), 36 content skips with no key/cert reads; no safe name-only removal.",
       "lease": {
         "owner": "purification supervisor and independent acceptance review",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "1ba554bc7e506964b68eda92fc0b6184c067fe10",
+      "checkpoint_sha": "cbbb461b45132e6035e8f3b33e61d7c11b0faa74",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md",
@@ -248,13 +248,13 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Current promoted product CLI linked and SDK package5/5; generic adoption3/3, no old required gate removal. Legacy workflow references and full hosted exact RC/worker remain open.",
+      "next": "Exact current residual mandatory/app-specific boundaries unchanged; current generic package/DB/SDK proofs refreshed, explicit owner scope and actual gate equivalence remain. No old gate deletion.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "2776dc938ae75e8c78047ca03c178049bd1d9768",
+      "checkpoint_sha": "cbbb461b45132e6035e8f3b33e61d7c11b0faa74",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md",
@@ -313,13 +313,13 @@
         "ARCH-01"
       ],
       "previous_ids": [],
-      "next": "Independent current graph and SDK strict import closure verified; fresh exact current Rust/SDK package and actual alternate feature build still required, not DONE.",
+      "next": "Shared ManagedFile wire metadata projection replaces two duplicate relational adapters, 10 callsites, independent byte-equivalence 80 cases and actual full execution136/136; default linked current CLI, native PG files6/6. Alternate feature/current full RC remain open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "6bf1ced80e4e453960635e2329e20e49281002c3",
+      "checkpoint_sha": "cbbb461b45132e6035e8f3b33e61d7c11b0faa74",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/ARCH-01-independent-current-graph-2026-12-28.md"
@@ -385,13 +385,13 @@
         "RT-13",
         "RT-14"
       ],
-      "next": "Maintain exact inventory and positive independent coverage; distinguish retired app-specific interface from stable generic contract, verify remaining mandatory old gates.",
+      "next": "Shared relational file metadata responsibility, existing wire/scan decision/access unchanged. Current default linked CLI and actual PG store6/6, alternative feature compile pending, no MySQL runtime claim.",
       "lease": {
         "owner": "purification supervisor and independent acceptance review",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "checkpoint_sha": "cbbb461b45132e6035e8f3b33e61d7c11b0faa74",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md"
@@ -650,13 +650,13 @@
         "DATA-16",
         "SEC-01"
       ],
-      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
+      "next": "Native conditional grouped all six callable measures plus standalone totals; current PG/TS/Python2/2 independent and root replay, old pin2/2. No new function or full all-adapter acceptance.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
+      "checkpoint_sha": "cbbb461b45132e6035e8f3b33e61d7c11b0faa74",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
@@ -743,13 +743,13 @@
         "DATA-05",
         "DATA-13"
       ],
-      "next": "Exact current actual SDK suites154+7+6 and NodeGCS injected5, current stable read/provider fixes. Broader typed storage, actual native provider/migration and public semantic decisions remain.",
+      "next": "Current native ordinary catalogue search CRUD/restart and adopted Text assignment range proof; broader timezone/search language and other adapters remain.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
+      "checkpoint_sha": "cbbb461b45132e6035e8f3b33e61d7c11b0faa74",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/46",
@@ -2515,9 +2515,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T03:07:00Z",
+  "updated_utc": "2026-12-28T03:15:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "886df2739a69ce06b896957038d62f32e97750f9",
+  "source_checkpoint": "cbbb461b45132e6035e8f3b33e61d7c11b0faa74",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
