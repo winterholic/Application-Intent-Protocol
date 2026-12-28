@@ -287,15 +287,14 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "next": "Exact selected production path dependency graph 8/8; full pinned candidate RC and domain-specific experimental boundaries still unresolved.",
       "lease": {
         "owner": "purification / independent verification",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "checkpoint_sha": "6bf1ced80e4e453960635e2329e20e49281002c3",
       "evidence_refs": [
-        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
@@ -308,15 +307,14 @@
         "ARCH-01"
       ],
       "previous_ids": [],
-      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "next": "Exact selected production path dependency graph 8/8; full pinned candidate RC and domain-specific experimental boundaries still unresolved.",
       "lease": {
         "owner": "purification / independent verification",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "checkpoint_sha": "6bf1ced80e4e453960635e2329e20e49281002c3",
       "evidence_refs": [
-        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
@@ -355,15 +353,14 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "next": "Exact selected production path dependency graph 8/8; full pinned candidate RC and domain-specific experimental boundaries still unresolved.",
       "lease": {
         "owner": "purification / independent verification",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "checkpoint_sha": "6bf1ced80e4e453960635e2329e20e49281002c3",
       "evidence_refs": [
-        "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
@@ -2225,16 +2222,17 @@
         "APP-05",
         "APP-06"
       ],
-      "next": "Public S04 pilot preparation merged with independent controls. Exploratory product implementation using public requirement underway. Actual independent framework comparisons, model repeats and registered target approval remain pending.",
+      "next": "Public S04/S06 prep merged. S04 actual native-mode heldout observations 58/58 with substantial app glue; actual other-framework/integration/registered model experiments and G6 remain unverified.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "69c1774fe1ebd3c872f899ee89cb2020caf03032",
+      "checkpoint_sha": "f8167449c59fdb121338800789d5104e0af5f7c2",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/pull/40",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/41",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/42",
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
       "blocker": null
@@ -2255,16 +2253,17 @@
         "APP-07",
         "APP-08"
       ],
-      "next": "Public S04 pilot preparation merged with independent controls. Exploratory product implementation using public requirement underway. Actual independent framework comparisons, model repeats and registered target approval remain pending.",
+      "next": "Public S04/S06 prep merged. S04 actual native-mode heldout observations 58/58 with substantial app glue; actual other-framework/integration/registered model experiments and G6 remain unverified.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "69c1774fe1ebd3c872f899ee89cb2020caf03032",
+      "checkpoint_sha": "f8167449c59fdb121338800789d5104e0af5f7c2",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/pull/40",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/41",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/42",
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
       "blocker": null
@@ -2304,14 +2303,19 @@
         "DX-06",
         "APP-09"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Public S04/S06 prep merged. S04 actual native-mode heldout observations 58/58 with substantial app glue; actual other-framework/integration/registered model experiments and G6 remain unverified.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "f8167449c59fdb121338800789d5104e0af5f7c2",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/40",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/41",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/42",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "BENCH-05": {
@@ -2324,14 +2328,19 @@
       "previous_ids": [
         "APP-10"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Public S04/S06 prep merged. S04 actual native-mode heldout observations 58/58 with substantial app glue; actual other-framework/integration/registered model experiments and G6 remain unverified.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "f8167449c59fdb121338800789d5104e0af5f7c2",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/40",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/41",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/42",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "RC-01": {
@@ -2453,9 +2462,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T01:36:00Z",
+  "updated_utc": "2026-12-28T01:40:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "c2bbab98376bad38b8ec910fb6457c35f9e5372f",
+  "source_checkpoint": "6bf1ced80e4e453960635e2329e20e49281002c3",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
-  "latest_main_checkpoint": "69c1774fe1ebd3c872f899ee89cb2020caf03032"
+  "latest_main_checkpoint": "f8167449c59fdb121338800789d5104e0af5f7c2"
 }

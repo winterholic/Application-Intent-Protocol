@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "case_id": "public-example",
+      "phase": "initial",
+      "mode": "native",
+      "observations": [
+        {
+          "request_id": "p1",
+          "code": "CREATED",
+          "record": {
+            "id": "public-shell",
+            "title": "Shell model",
+            "tags": [
+              "shell",
+              "study"
+            ],
+            "content_b64": "YWJj",
+            "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "provider": "shelf-a",
+            "status": "published"
+          },
+          "matches": null,
+          "http_status": null
+        },
+        {
+          "request_id": "p2",
+          "code": "SEARCHED",
+          "record": null,
+          "matches": [
+            "public-shell"
+          ],
+          "http_status": null
+        }
+      ]
+    },
+    {
+      "case_id": "public-example",
+      "phase": "initial",
+      "mode": "integration",
+      "observations": [
+        {
+          "request_id": "p1",
+          "code": "CREATED",
+          "record": {
+            "id": "public-shell",
+            "title": "Shell model",
+            "tags": [
+              "shell",
+              "study"
+            ],
+            "content_b64": "YWJj",
+            "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "provider": "shelf-a",
+            "status": "published"
+          },
+          "matches": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "p2",
+          "code": "SEARCHED",
+          "record": null,
+          "matches": [
+            "public-shell"
+          ],
+          "http_status": 200
+        }
+      ]
+    }
+  ]
+}
