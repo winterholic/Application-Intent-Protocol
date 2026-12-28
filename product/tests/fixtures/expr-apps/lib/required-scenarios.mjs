@@ -96,6 +96,15 @@ export const requiredScenarios = {
     "S11-unreserved-lines-cannot-mint-stock-and-zero-total-checkout-is-sealed",
     "S12-cancelled-order-late-payment-is-atomic-and-private"
   ],
+  "calibration/ts": [
+    "C1-principal-and-reference-boundary",
+    "C2-row-and-field-visibility",
+    "C3-concurrent-unique-slot-one-winner",
+    "C4-atomic-bundle-rolls-back-before-duplicate",
+    "C5-idempotent-create-replay-and-body-mismatch",
+    "C6-partial-edit-and-stale-version",
+    "C7-role-and-state-guarded-lifecycle"
+  ],
   "orders/target-b": [
     "B1-server-priced-total-and-atomic-create-take",
     "B2-insufficient-stock-rejected-nothing-left",

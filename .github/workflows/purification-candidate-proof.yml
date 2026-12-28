@@ -1,8 +1,6 @@
 name: AIP purification candidate proof
 # Candidate-only validation; it does not modify or replace the existing RC requirements.
 on:
-  push:
-    branches: ['integrate/aip-purification-recovery-1228']
   workflow_dispatch:
 permissions:
   contents: read
