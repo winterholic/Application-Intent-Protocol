@@ -81,6 +81,60 @@ aip --version                                      # aip 1.0.0
 
 서비스는 `.env`를 읽지 않는다. 연결 문자열은 설정에 적은 환경 변수 이름으로만 받는다.
 
+## 선택: 복사 없이 빈 정의부터 작성하기 (오프라인)
+
+위의 `app.aip`는 이어지는 서버 실행 예제용이다. 기존 예제를 복사하지 않고 직접 정의하는 법을 익히려면 별도 빈 디렉터리에 `workshop.aip`를 만들고 다음을 입력한다. 이 작은 장비 대여 예제는 공개 문법과 CLI 도움말만 사용한 독립 작성 점검에서 만든 정의다.
+
+```aip
+enum CheckoutStatus { OUT, RETURNED }
+resource Member {
+  fields { id: Id }
+}
+actor Member
+
+resource Checkout {
+  fields {
+    id: Id
+    borrower: Member
+    equipmentLabel: Text(1..100)
+    status: CheckoutStatus
+  }
+  rows read when borrower = actor
+  expose read {
+    select id, equipmentLabel, status
+    filter status.eq
+    sort id
+    budget { rows 40; depth 1; deadline 1s; cost 100 }
+  }
+  transition returnEquipment {
+    from status = OUT
+    to status = RETURNED
+    allow borrower = actor
+  }
+  expose apply returnEquipment {
+    target id
+    bulk maxRows 1
+  }
+}
+```
+
+- 업무 데이터와 상태를 `resource`, `fields`, `enum`으로 선언하고 호출 주체를 `actor`로 정한다.
+- `rows read`와 `expose read`는 각각 읽기 대상과 공개 필드·필터·정렬을 정한다. 루트 읽기의 `budget`에는 rows, depth, deadline, cost 네 값이 모두 필요하다. 위 숫자는 이 예제의 명시적 선택이지 언어의 기본값이 아니다.
+- `transition`에서 허용한 상태 변화와 `allow`를 표현하고, `expose apply`에서 호출 계약을 공개한다. 대상이 id 하나여도 `bulk maxRows`를 적는다. 이 예제는 한 번에 한 행만 대상으로 한다.
+
+PostgreSQL에 연결하지 않고 정의와 생성 계약을 확인할 수 있다.
+
+```sh
+aip service check workshop.aip --for-postgres-init
+aip service catalog workshop.aip --public --wire decimal
+aip service gen workshop.aip --wire decimal --lang ts --out workshop.ts
+aip service gen workshop.aip --wire decimal --lang python --out workshop.py
+```
+
+`check`는 정의와 PostgreSQL 초기화에 필요한 정의 조건을 검사한다. 공개 `catalog`는 선언된 계약(`declared-only`)을 보여 주고, `gen`은 그 계약의 TypeScript/Python binding을 생성한다. 같은 정의·wire의 full binding과 카탈로그 지문은 일치한다. 실제 배포 가능 여부, 인증·인가, 실제 DB 변경 또는 SDK 실행을 이 네 명령만으로 검증한 것은 아니다. 오류의 문법과 진단은 [작성 카드](../spec/definition-syntax.md)와 [정의 진단](../spec/definition-diagnostics.md)을 참고하고, 생성 binding 사용법은 [SDK](SDK.md)를 본다.
+
+이 절은 오프라인 작성 연습이다. 아래 1~5단계의 데이터 입력과 호출은 장비 대여 정의가 아니라 처음 준비한 `app.aip`(Event 예제)를 사용한다.
+
 ## 1. 개발용 토큰 만들기
 
 운영에서는 외부 인증 제공자가 RS256 access token을 발급한다. `aip service`는 토큰을 발급하지 않고 개발용 우회도 없다. 로컬에서는 제공자 대역을 하는 스크립트가 키를 만들고 토큰을 찍는다. 서비스가 검사하는 서명·issuer·audience·수명(최대 900초)은 그대로 적용된다. **운영에 쓰지 않는다.**
