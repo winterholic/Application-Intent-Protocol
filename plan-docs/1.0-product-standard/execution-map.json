@@ -1,7 +1,7 @@
 {
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
-  "canonical_main": "898fabd8821b660739861c82c811527f1ec6b5d6",
+  "canonical_main": "20e8aa312865d90e57acef5a6e55df309ed7235d",
   "canonical_checklist_sha256": "d44e0dbebb4e923254d1c2ef266948a1a5c08eda49e4d6ee62fed4f2410f8f4e",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
@@ -330,19 +330,21 @@
         "ARCH-01"
       ],
       "previous_ids": [],
-      "next": "Shared ManagedFile wire metadata projection replaces two duplicate relational adapters, 10 callsites, independent byte-equivalence 80 cases and actual full execution136/136; default linked current CLI, native PG files6/6. Alternate feature/current full RC remain open. Fresh exact candidate whole library compile21, consolidated829 pass/0 fail/3 ignored after real DB setup correction; actual default CLI and ordinary31/31, not required hosted gate equivalence. Fresh exact current same product source combined mysql+external-brokers CLI linked actual2m57 and ordinary PG/offline31/31 identical to default including logged records; offline default MySQL refusal vs combined declaration preflight ready. No real optional provider runtime or pinned/hosted gate claim.",
+      "next": "Shared ManagedFile wire metadata projection replaces two duplicate relational adapters, 10 callsites, independent byte-equivalence 80 cases and actual full execution136/136; default linked current CLI, native PG files6/6. Alternate feature/current full RC remain open. Fresh exact candidate whole library compile21, consolidated829 pass/0 fail/3 ignored after real DB setup correction; actual default CLI and ordinary31/31, not required hosted gate equivalence. Fresh exact current same product source combined mysql+external-brokers CLI linked actual2m57 and ordinary PG/offline31/31 identical to default including logged records; offline default MySQL refusal vs combined declaration preflight ready. No real optional provider runtime or pinned/hosted gate claim. Shared ordinary JobResult/Event Page successful projection four callsites centralized; actual exact stage and main unit2/2 each and MySQL-feature service compile in both, independent exact byte/source review (PR63). Not actual provider/worker or full RC; broad acceptance unchanged.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "8bf6baf906da4c914cb34cccc15f4e4c02824085",
+      "checkpoint_sha": "1ddfd55baaaff00867bdb110ab604b2b659a7e5f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/ARCH-01-independent-current-graph-2026-12-28.md",
         "evidence/fresh-exact-candidate-2026-12-28/current-default-receipt.json",
         "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json",
-        "evidence/fresh-exact-candidate-2026-12-28/combined-feature-receipt.json"
+        "evidence/fresh-exact-candidate-2026-12-28/combined-feature-receipt.json",
+        "evidence/ordinary-success-projection-2026-12-28/receipt.json",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/63"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
     },
@@ -410,13 +412,13 @@
         "RT-13",
         "RT-14"
       ],
-      "next": "Actual two relational adapters shared file metadata10 call sites, execution136/136, native PG store6/6, default/alternate actual linked, no real managed-file HTTP/MySQL runtime; SDK private bounded List descriptor parser duplicated callsites consolidated both languages, exact ordinary parity and current SDK52/169. Further adapter responsibility/runtime scope remains. Fresh exact local library verification and ordinary PostgreSQL/default SDK current package; actual alternate/provider runtime and legacy gate equivalence separate. Fresh exact current same product source combined mysql+external-brokers CLI linked actual2m57 and ordinary PG/offline31/31 identical to default including logged records; offline default MySQL refusal vs combined declaration preflight ready. No real optional provider runtime or pinned/hosted gate claim.",
+      "next": "Actual two relational adapters shared file metadata10 call sites, execution136/136, native PG store6/6, default/alternate actual linked, no real managed-file HTTP/MySQL runtime; SDK private bounded List descriptor parser duplicated callsites consolidated both languages, exact ordinary parity and current SDK52/169. Further adapter responsibility/runtime scope remains. Fresh exact local library verification and ordinary PostgreSQL/default SDK current package; actual alternate/provider runtime and legacy gate equivalence separate. Fresh exact current same product source combined mysql+external-brokers CLI linked actual2m57 and ordinary PG/offline31/31 identical to default including logged records; offline default MySQL refusal vs combined declaration preflight ready. No real optional provider runtime or pinned/hosted gate claim. Shared ordinary JobResult/Event Page successful projection four callsites centralized; actual exact stage and main unit2/2 each and MySQL-feature service compile in both, independent exact byte/source review (PR63). Not actual provider/worker or full RC; broad acceptance unchanged.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "8bf6baf906da4c914cb34cccc15f4e4c02824085",
+      "checkpoint_sha": "1ddfd55baaaff00867bdb110ab604b2b659a7e5f",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md",
@@ -424,7 +426,9 @@
         "evidence/execution-lease-reconciliation-2026-12-28.md",
         "evidence/fresh-exact-candidate-2026-12-28/current-default-receipt.json",
         "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json",
-        "evidence/fresh-exact-candidate-2026-12-28/combined-feature-receipt.json"
+        "evidence/fresh-exact-candidate-2026-12-28/combined-feature-receipt.json",
+        "evidence/ordinary-success-projection-2026-12-28/receipt.json",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/63"
       ],
       "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
@@ -2803,11 +2807,11 @@
       "blocker": "DEPENDENCY: actual G1–G9 independent fixed-SHA evidence. DECISION: owner release approval separate."
     }
   },
-  "updated_utc": "2026-12-28T05:23:23Z",
+  "updated_utc": "2026-12-28T06:04:16Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "63b6a23d6d6d4d9cbe4ee7545fa2b94ad14f0978",
+  "source_checkpoint": "1ddfd55baaaff00867bdb110ab604b2b659a7e5f",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
-  "latest_main_checkpoint": "898fabd8821b660739861c82c811527f1ec6b5d6",
+  "latest_main_checkpoint": "20e8aa312865d90e57acef5a6e55df309ed7235d",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
   "canonical_status_note": "Candidate: PHI-01/02/03 and RC-01 documentary plus ARCH-01 integrated graph/build DONE (5), 48 IN_PROGRESS, 50 BASELINE_REVIEW; main: three documentary DONE,19 IN_PROGRESS,81 BASELINE_REVIEW. No other product feature or full RC acceptance inferred; all 103 IDs/priorities/acceptance unchanged.",
   "canonical_main_baseline": "f5cf84cf111d59381efc84b17fc2e252775ad460",

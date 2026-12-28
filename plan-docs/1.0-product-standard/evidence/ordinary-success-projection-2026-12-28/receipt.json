@@ -1,0 +1,39 @@
+{
+  "scope": "ARCH-02/05: compatible shared ordinary successful JobResult and event Page projection; four callsites replaced; no new public semantics, control or event ordering change.",
+  "stage": {
+    "base": "570f6f9979cc8fafdbb693a3de9f67ea8619a3f0",
+    "source_commit": "1ddfd55baaaff00867bdb110ab604b2b659a7e5f",
+    "tree": "0e98e092beff038ccbad6cc8f303dba85803fc20",
+    "unit_pass": 2,
+    "unit_fail": 0,
+    "filtered": 136,
+    "unit_log_sha256": "f0708457354a71519befa539c9565a12f386074135278afea92d1e2f499dae5a",
+    "mysql_feature_check_exit": 0,
+    "mysql_feature_log_sha256": "ee456ab8288d08173fd01c18870b1287e7190b3632b13a2a9861e811ece85c1e",
+    "fmt_exit": 0,
+    "fmt_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "main": {
+    "base": "898fabd8821b660739861c82c811527f1ec6b5d6",
+    "pr": 63,
+    "source_commit": "827a14db1b034bdd23d7850d69b9a93c426c8a50",
+    "merged": "20e8aa312865d90e57acef5a6e55df309ed7235d",
+    "tree": "5720d89a0bcfd0c5010e2453e8d5e2a139b84cc7",
+    "unit_pass": 2,
+    "unit_fail": 0,
+    "filtered": 132,
+    "unit_log_sha256": "e7a483d5bff65e74d8d7483679aac32ee252918f0014474611b500e98125d335",
+    "mysql_feature_check_exit": 0,
+    "mysql_feature_log_sha256": "091d22eb587097df9ab544a6f0162c9e3c725e2ec3fe992eb862d8aaa3b06c30"
+  },
+  "verification": {
+    "toolchain": "Rust 1.98.1, locked offline; owned disposable PostgreSQL 17.12 strict test guard satisfied. Initial stage build without test DSN failed closed; retry with actual owned DB succeeded. Both clusters stopped/removed.",
+    "commands": [
+      "cargo fmt --all -- --check (stage only)",
+      "cargo test --locked --offline -p aip-execution --lib wire_projection_tests (stage and main)",
+      "cargo check --locked --offline -p aip-service --features mysql (stage and main)"
+    ],
+    "independent": "Exact stage four paths and old-main line-equivalent backport, extracted Rust source test 2/2 independently re-executed; explicit exact old byte projection compared with new.",
+    "limits": "Not actual HTTP worker/job or MySQL provider execution. Not full pinned Rust 1.101.0, hosted RC, or replacement of legacy gates; checklist status unchanged."
+  }
+}
