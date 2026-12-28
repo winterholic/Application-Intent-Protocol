@@ -99,7 +99,7 @@ MIT. [LICENSE](LICENSE)를 따른다(D-A27).
 | `docs/PRINCIPLES.md` | 최신 창시자 원칙과 설계 관문. 원문은 plan-docs/sources |
 | `docs/DECISIONS.md` | 결정 기록 (Accepted / Proposed / Open / Rejected) |
 | `docs/design/00-strategy.md` | 진단, 방침, 포지셔닝, 전제와 뒤집을 신호 |
-| `docs/design/01-reality-test.md` | 실제 케이스 15개(아리아리 운영 코드 12 + 커머스 3), 확인된 결함 |
+| `docs/design/01-reality-test.md` | 독립 검증 대상으로 재정리된 15개 설계 요구사항(실행 증거 아님) |
 | `docs/design/02-language.md` | 의미 하강 탑(L3→L2→L1→L0), Core 구성요소, 도메인 형식 |
 | `docs/design/03-ir.md` | Core IR 설계, 효과 서명, 분석 의무 |
 | `docs/design/04-safety-matrix.md` | 정적/부팅/런타임/보장 불가 분류 45항목 |

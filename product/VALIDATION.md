@@ -72,7 +72,7 @@ node --test product/tests/service-smoke.test.mjs
 cargo test --manifest-path crates/aip-transport/Cargo.toml --locked
 ```
 
-첫 명령은 재배치한 binary와 설치한 SDK로 decimal/safe 두 wire를 검사하고 Node/Python worker도 실행한다. Linux에서는 기본 Bubblewrap, macOS에서는 `sandbox-exec`가 적용된다. Ttakkari sandbox가 macOS `sandbox-exec`를 막는 경우 일반 macOS Terminal에서 [worker smoke 스크립트](../scripts/verify-macos-worker-smoke.sh)를 실행한다. Core 검증 뒤 실행할 때는 마지막 build의 제품 binary를 사용한다.
+첫 명령은 재배치한 binary와 설치한 SDK로 decimal/safe 두 wire를 검사하고 Node/Python worker도 실행한다. Linux에서는 기본 Bubblewrap, macOS에서는 `sandbox-exec`가 적용된다. 현재 지원 플랫폼의 격리 도구가 실행 환경 정책으로 제한될 경우 일반 macOS Terminal에서 [worker smoke 스크립트](../scripts/verify-macos-worker-smoke.sh)를 실행한다. Core 검증 뒤 실행할 때는 마지막 build의 제품 binary를 사용한다.
 
 v1~v6과 `spike-v11-dev-checks`의 전체 독립 suite와 prototype CLI는 `tools/verify.sh`에서도 실행한다(clippy와 test 두 루프). root target 디렉터리를 공유해 이미 빌드한 의존성을 재사용한다. `spike-v11-dev-checks`는 `crates/aip-service`가 `load` 경로에서 호출하는 제품 엔진이라 목록에 넣었다(감사 P1-1).
 

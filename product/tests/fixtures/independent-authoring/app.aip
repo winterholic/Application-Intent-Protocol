@@ -1,0 +1,44 @@
+// Standalone offline authoring fixture for a museum's label inventory.
+// No external service or private application is needed.
+actor Curator
+
+resource Curator {
+  fields { id: Id }
+  rows read when id = actor
+}
+
+resource Exhibit {
+  fields { id: Id; owner: Curator; caption: Text(1..80); printed: Bool }
+  rows read when owner = actor
+  expose create { allow owner = actor; fields owner, caption, printed }
+  expose read { select id, caption, printed; sort id; budget { rows 12; depth 1; deadline 1s; cost 200 } }
+  transition markPrinted { allow owner = actor; from printed = false; to printed = true }
+  expose apply markPrinted { target id; bulk maxRows 1 }
+  expose compose { bulk maxRows 1; sameScope owner; transitions markPrinted; create LabelRecord from this.owner, this.caption }
+
+  // Only the typed contract is inspected here. This specialized label-layout
+  // estimator is not executed by the offline authoring commands.
+  extension read layoutEstimate {
+    input { exhibit: Exhibit.Id }
+    output { lines: Int(1..12) }
+    access read.Exhibit
+    effect none
+    deadline 2s
+    implementation "labels.estimate"
+  }
+}
+
+resource LabelRecord {
+  fields { id: Id; owner: Curator; caption: Text(1..80) }
+  rows read when owner = actor
+  expose create { allow owner = actor; fields owner, caption }
+}
+
+operation job catalogueFormat {
+  input {}
+  output { format: Text(1..30) }
+  allow actor != null
+  effect none
+  deadline 10s
+  implementation "labels.format"
+}

@@ -1,7 +1,7 @@
 # aip-crypto
 
 Product encryption building blocks for WBS 8.18.1. This crate does not connect encryption to product reads,
-writes, migrations, journals, CLI configuration or Infisical. Those remain separate gates in
+writes, migrations, journals, CLI configuration or any application-specific integration. Those remain separate gates in
 [the design](../../docs/design/13-field-encryption.md).
 
 - `cell`: AES-256-GCM v2 frames with length-prefixed AAD binding schema, resource, field, row, scope and

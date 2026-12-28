@@ -1,10 +1,10 @@
 //! Ordinary query defaults and partial composition across the supported read planners.
-use aip_definition::{Form, load_str};
+use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
-use aip_read::plan::{Caller, Plan, plan_read_in};
+use aip_read::plan::{plan_read_in, Caller, Plan};
 use aip_read::sqlgen::{self, Dialect};
 use aip_read::{connect, execute};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::sync::Once;
 
 const SOURCE: &str = r#"

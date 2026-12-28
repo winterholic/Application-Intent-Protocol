@@ -190,13 +190,13 @@
       "canonical_row": "CLEAN-01",
       "acceptance_dependencies": [],
       "previous_ids": [],
-      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "next": "Document residue reduced; continue independently authored functional replacement and actual verification; do not change legacy required gates.",
       "lease": {
         "owner": "purification / independent verification",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "checkpoint_sha": "1ba554bc7e506964b68eda92fc0b6184c067fe10",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md"
@@ -216,13 +216,13 @@
         "APP-05",
         "APP-06"
       ],
-      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "next": "Document residue reduced; continue independently authored functional replacement and actual verification; do not change legacy required gates.",
       "lease": {
         "owner": "purification / independent verification",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "checkpoint_sha": "1ba554bc7e506964b68eda92fc0b6184c067fe10",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md"
@@ -239,13 +239,13 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "next": "Document residue reduced; continue independently authored functional replacement and actual verification; do not change legacy required gates.",
       "lease": {
         "owner": "purification / independent verification",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "checkpoint_sha": "1ba554bc7e506964b68eda92fc0b6184c067fe10",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md"
@@ -260,13 +260,13 @@
         "CLEAN-03"
       ],
       "previous_ids": [],
-      "next": "Continue residual inventory and independent coverage crosswalk; validate exact candidate with manual CI; preserve old required gates.",
+      "next": "Document residue reduced; continue independently authored functional replacement and actual verification; do not change legacy required gates.",
       "lease": {
         "owner": "purification / independent verification",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+      "checkpoint_sha": "1ba554bc7e506964b68eda92fc0b6184c067fe10",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md"
@@ -397,13 +397,13 @@
       "previous_ids": [
         "OPS-02"
       ],
-      "next": "Focused five-form default/partial behavior candidate; compile and review integrated candidate before acceptance.",
+      "next": "Integrated focused native Rust/PG proof passed; review actual acceptance gaps and fixed pinned hosted release checks; no automatic DONE.",
       "lease": {
         "owner": "definition and independent reviewer",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "0f0e8b84a9d50474f855a320134bdff8ee19ea56",
+      "checkpoint_sha": "7ffa61f2c6171838ad8ddcad00fe836bc3bd9d69",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -483,13 +483,13 @@
       "previous_ids": [
         "OPS-11"
       ],
-      "next": "Focused five-form default/partial behavior candidate; compile and review integrated candidate before acceptance.",
+      "next": "Integrated focused native Rust/PG proof passed; review actual acceptance gaps and fixed pinned hosted release checks; no automatic DONE.",
       "lease": {
         "owner": "definition and independent reviewer",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "0f0e8b84a9d50474f855a320134bdff8ee19ea56",
+      "checkpoint_sha": "7ffa61f2c6171838ad8ddcad00fe836bc3bd9d69",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -546,13 +546,13 @@
         "LANG-01"
       ],
       "previous_ids": [],
-      "next": "Focused five-form default/partial behavior candidate; compile and review integrated candidate before acceptance.",
+      "next": "Integrated focused native Rust/PG proof passed; review actual acceptance gaps and fixed pinned hosted release checks; no automatic DONE.",
       "lease": {
         "owner": "definition and independent reviewer",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "0f0e8b84a9d50474f855a320134bdff8ee19ea56",
+      "checkpoint_sha": "7ffa61f2c6171838ad8ddcad00fe836bc3bd9d69",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -599,13 +599,13 @@
         "DATA-12",
         "DATA-15"
       ],
-      "next": "Verify plan defaults, typed sort compatibility, PG/MySQL semantic parity; actual integrated database verification.",
+      "next": "Integrated focused native Rust/PG proof passed; review actual acceptance gaps and fixed pinned hosted release checks; no automatic DONE.",
       "lease": {
         "owner": "read planner and independent reviewer",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "71bdefe966780e2802cea7d9ca9e90b0158a0e30",
+      "checkpoint_sha": "7ffa61f2c6171838ad8ddcad00fe836bc3bd9d69",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1202,13 +1202,13 @@
         "JOB-03",
         "JOB-04"
       ],
-      "next": "Focused five-form default/partial behavior candidate; compile and review integrated candidate before acceptance.",
+      "next": "Integrated focused native Rust/PG proof passed; review actual acceptance gaps and fixed pinned hosted release checks; no automatic DONE.",
       "lease": {
         "owner": "definition and independent reviewer",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "0f0e8b84a9d50474f855a320134bdff8ee19ea56",
+      "checkpoint_sha": "7ffa61f2c6171838ad8ddcad00fe836bc3bd9d69",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1888,13 +1888,13 @@
         "DX-02",
         "DX-06"
       ],
-      "next": "Verify progressive example with exact new CLI/SDK; distinguish ordinary native journey and managed extension.",
+      "next": "Independent author workflow source exists and historical CLI groups passed; current source CLI/SDK proof required.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "7666b2020907b2fcd0ea3d8d363651738ed034dd",
+      "checkpoint_sha": "c0e5c038920489af99fd35b7a1c95c5bdd63b51d",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1912,13 +1912,13 @@
         "DX-05",
         "DX-07"
       ],
-      "next": "Verify progressive example with exact new CLI/SDK; distinguish ordinary native journey and managed extension.",
+      "next": "Independent author workflow source exists and historical CLI groups passed; current source CLI/SDK proof required.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "7666b2020907b2fcd0ea3d8d363651738ed034dd",
+      "checkpoint_sha": "c0e5c038920489af99fd35b7a1c95c5bdd63b51d",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1937,13 +1937,13 @@
         "DX-03",
         "DX-04"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Independent author workflow source exists and historical CLI groups passed; current source CLI/SDK proof required.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
+      "checkpoint_sha": "c0e5c038920489af99fd35b7a1c95c5bdd63b51d",
       "evidence_refs": [],
       "blocker": null
     },
@@ -2019,13 +2019,13 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "Verify progressive example with exact new CLI/SDK; distinguish ordinary native journey and managed extension.",
+      "next": "Independent author workflow source exists and historical CLI groups passed; current source CLI/SDK proof required.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "7666b2020907b2fcd0ea3d8d363651738ed034dd",
+      "checkpoint_sha": "c0e5c038920489af99fd35b7a1c95c5bdd63b51d",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2041,13 +2041,13 @@
       "previous_ids": [
         "DX-08"
       ],
-      "next": "Verify progressive example with exact new CLI/SDK; distinguish ordinary native journey and managed extension.",
+      "next": "Independent author workflow source exists and historical CLI groups passed; current source CLI/SDK proof required.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "7666b2020907b2fcd0ea3d8d363651738ed034dd",
+      "checkpoint_sha": "c0e5c038920489af99fd35b7a1c95c5bdd63b51d",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2203,13 +2203,13 @@
         "APP-05",
         "APP-06"
       ],
-      "next": "Prepare fixed preregistration and validated accounting on synthetic data; no comparative result until real independent runs.",
+      "next": "Synthetic accounting 16/16 independently verified; reviewer requires comparator and integral metrics plus provenance binding corrections before main experiment; no real comparison.",
       "lease": {
         "owner": "comparison kit",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": null,
+      "checkpoint_sha": "37936456cf7782ddae4ae66c46caa0c220f1524c",
       "evidence_refs": [],
       "blocker": null
     },
@@ -2229,13 +2229,13 @@
         "APP-07",
         "APP-08"
       ],
-      "next": "Prepare fixed preregistration and validated accounting on synthetic data; no comparative result until real independent runs.",
+      "next": "Synthetic accounting 16/16 independently verified; reviewer requires comparator and integral metrics plus provenance binding corrections before main experiment; no real comparison.",
       "lease": {
         "owner": "comparison kit",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": null,
+      "checkpoint_sha": "37936456cf7782ddae4ae66c46caa0c220f1524c",
       "evidence_refs": [],
       "blocker": null
     },
@@ -2424,8 +2424,8 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T01:13:00Z",
+  "updated_utc": "2026-12-28T01:18:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "2f275ece4a343bedb55592730361b26ef1edb0ba",
+  "source_checkpoint": "99fbad09033bb988a170b9e6cc1713ad24c1bc71",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance."
 }
