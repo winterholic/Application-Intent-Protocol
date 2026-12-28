@@ -1,0 +1,14 @@
+Reconstructed from exact prior final sources after disposable temp cleanup; new independent rerun.
+Version 7.0.2
+TS 7 accept, 6 expected reject; exit0
+mypy 2.4.0 (compiled: yes)
+Success: no issues found in 1 source file
+Python 7 accept, 6 expected reject; exit0
+Python3.9 grammar only, not runtime
+TS strict accepts undefined sibling; exit0
+sibling.ts(3,8): error TS2379: Argument of type '{ heading: string; note: undefined; }' is not assignable to parameter of type 'Patch' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Type '{ heading: string; note: undefined; }' is not assignable to type '{ heading?: string; note: string | null; }'.
+    Types of property 'note' are incompatible.
+      Type 'undefined' is not assignable to type 'string | null'.
+TS exact option rejects undefined sibling as expected
+No product files, approved syntax, runtime or fingerprint tested.

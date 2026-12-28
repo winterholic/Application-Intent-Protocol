@@ -17,7 +17,7 @@ that uses all four, as Node and as Python, is `crates/aip-service/tests/fixtures
 modules (no integration, no network): a job reads the source with `ctx.files.get`, converts in memory and writes the result
 with `ctx.files.put`, so owner scoping, quota, the bucket `file_policies` and the effect journal apply unchanged and a retry of
 the same run replays the stored output. Copy the file into the worker directory (`lib/`) like the others; the extension digest
-pins it. A complete app is `spikes/spike-v6-transport/tests/fixtures/convert-module*`.
+pins it. A complete app is `crates/aip-transport/tests/fixtures/convert-module*`.
 
 - `createConverter({source, output, limits})` (Node) / `create_converter(source, output, **limits)` (Python) returns
   `thumbnail(ctx, fileId, {maxSide, name, key})`, `normalizeText(...)` / `normalize_text(...)`, `summarizeCsv(...)` /

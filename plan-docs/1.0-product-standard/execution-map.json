@@ -208,15 +208,16 @@
       "previous_ids": [],
       "next": "Exact current bounded audit still 35 residual paths (11 gate/dependency,1 historical refresh,9 frozen evidence,11 app-derived tests,3 runtime coupling), 36 content skips with no key/cert reads; no safe name-only removal.",
       "lease": {
-        "owner": "purification supervisor and independent acceptance review",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "cbbb461b45132e6035e8f3b33e61d7c11b0faa74",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
       "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
@@ -280,15 +281,16 @@
       "previous_ids": [],
       "next": "Current literal inventory and provenance evidence in CLEAN-01-baseline.md and current checkpoint: 35 named residual paths spanning required gates, historical frozen pins/receipts, test and runtime coupling. Keep historical provenance, no history rewrite, no raw private/binary source disclosure, no cosmetic renaming. Remaining current path/content/license and binary provenance/derivative review; exact documented exceptions and old required-gate replacements require independent equivalent proof.",
       "lease": {
-        "owner": "purification supervisor and independent acceptance review",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
         "evidence/CLEAN-01-baseline.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
       "blocker": "DECISION: explicit retirement/compatibility of experimental domain-bound interfaces and legacy required-gate equivalence; retain frozen pins/history and current release block."
     },
@@ -370,13 +372,13 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Independent current graph and SDK strict import closure verified; fresh exact current Rust/SDK package and actual alternate feature build still required, not DONE.",
+      "next": "Independent current graph and SDK strict import closure verified; fresh exact current Rust/SDK package and actual alternate feature build still required, not DONE. Actual exact current registry renderer standalone output 3 docs restored, only promoted source paths, independent exact byte review. Product module fixture doc path repaired; full Cargo registry test separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "6bf1ced80e4e453960635e2329e20e49281002c3",
+      "checkpoint_sha": "ce4c34569e36fe7df6546d59b36867b9d6329119",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/ARCH-01-independent-current-graph-2026-12-28.md"
@@ -397,15 +399,16 @@
       ],
       "next": "Actual two relational adapters shared file metadata10 call sites, execution136/136, native PG store6/6, default/alternate actual linked, no real managed-file HTTP/MySQL runtime; SDK private bounded List descriptor parser duplicated callsites consolidated both languages, exact ordinary parity and current SDK52/169. Further adapter responsibility/runtime scope remains.",
       "lease": {
-        "owner": "purification supervisor and independent acceptance review",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "30fb7dcdda17caa8730111ac111392633aea417b",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/ARCH-01-current-linked-feature-and-SDK-proof-2026-12-28.md"
+        "evidence/ARCH-01-current-linked-feature-and-SDK-proof-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
       "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
@@ -517,13 +520,13 @@
       "previous_ids": [
         "OPS-11"
       ],
-      "next": "Actual no-worker native two-field ordinary nonempty patch subset and explicit nullable null both wires/SDKs2/2 plus root replay, persisted unchanged omitted fields; actual external database-default and generated empty/absent type mismatch still require D2 compatibility review.",
+      "next": "Actual no-worker native two-field ordinary nonempty patch subset and explicit nullable null both wires/SDKs2/2 plus root replay, persisted unchanged omitted fields; actual external database-default and generated empty/absent type mismatch still require D2 compatibility review. Actual native adopted nullable PG omission/default vs explicit null/value including compose linked source6/6 and managed required-field1/1; exact guarded rerun2/2. Raw decimal HTTP/generated descriptor only, nonnullable D2 default type mismatch still pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "0bfee9173a6154a13648bc8c6dd5eec840c8aff2",
+      "checkpoint_sha": "ce4c34569e36fe7df6546d59b36867b9d6329119",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/AI-DX-independent-workshop-offline-2026-12-28.md"
@@ -586,13 +589,13 @@
         "LANG-01"
       ],
       "previous_ids": [],
-      "next": "Same actual native external default omission vs generated required type mismatch; compatibility migration remains owner decision. Both current gate and existing behavior preserved.",
+      "next": "Same actual native external default omission vs generated required type mismatch; compatibility migration remains owner decision. Both current gate and existing behavior preserved. Actual native adopted nullable DB default omitted/null/value parity for direct/compose6/6, separate managed missing required refusal1/1; exact guarded rerun2/2. Other type/default/provider acceptance and D2 decision remain.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "17a17283a692c9c4919c18f13600d31f6fa9508f",
+      "checkpoint_sha": "ce4c34569e36fe7df6546d59b36867b9d6329119",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -621,9 +624,10 @@
       "checkpoint_sha": "4daf954114bddfe73bacf7beb79697c5d94f4bcf",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
-        "proposals/DATA-01-typed-storage-draft.md"
+        "proposals/DATA-01-typed-storage-draft.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: additive typed storage public contract; actual provider/runtime/migration acceptance after scope decision."
     },
     "DATA-02": {
       "package": "C",
@@ -725,15 +729,16 @@
       ],
       "next": "Existing reference semantics: product/SUPPORT.md, aip-read/src/plan.rs and historical plan-docs/backend-capability/sec04-native-transport-acceptance-2026-12-25.md. Current relation-only native read parity proves nested/null/ordinary read shape, not separate reference-use versus read-visibility policy. Need explicit decision on intended ordinary reference-use semantics and actual existing approved PG/MySQL policy/contract regression; event watermark is unrelated.",
       "lease": {
-        "owner": "ordinary native provider feasibility",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
         "evidence/RC-01-crosswalk.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
       "blocker": "DECISION: existing reference visibility contract preserved; new public reference-use policy separation requires narrow owner review. ENV: actual MySQL8.4 and current hosted regression unavailable."
     },
@@ -854,9 +859,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: common session lifecycle/default/public model; compatible existing documentation and ordinary regression may continue."
     },
     "AUTH-03": {
       "package": "C",
@@ -878,9 +884,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: matching controlled supported IdP/MySQL lifecycle environment; keep existing normal regressions separate."
     },
     "AUTH-04": {
       "package": "C",
@@ -900,9 +907,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: common machine principal lifecycle model; only existing supported normal contract in current scope."
     },
     "AUTH-05": {
       "package": "C",
@@ -927,9 +935,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: matching controlled supported external IdP environment; no real external provider claim."
     },
     "SEC-01": {
       "package": "B",
@@ -1051,9 +1060,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: first-class typed route manifest/projection; ordinary native baseline may continue independently."
     },
     "HTTP-02": {
       "package": "C",
@@ -1073,9 +1083,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: typed response/route projection public contract; ordinary native baseline retained."
     },
     "HTTP-03": {
       "package": "C",
@@ -1120,9 +1131,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported async managed worker. DECISION: first-class synchronous model/contract."
     },
     "HTTP-05": {
       "package": "C",
@@ -1143,9 +1155,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: first-class multipart contract; ENV: actual applicable native file storage/worker path."
     },
     "HTTP-06": {
       "package": "C",
@@ -1166,9 +1179,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DEPENDENCY: approved HTTP-01/02 common route/response descriptors, then generated OpenAPI and actual consumer."
     },
     "HTTP-07": {
       "package": "C",
@@ -1206,7 +1220,7 @@
         "EXEC-04",
         "EXEC-05"
       ],
-      "next": "Existing compiler declared predicates reused across two domains, actual2/2 and one-rule fact change; native business arithmetic conditions and durable conditional branches require new public contract decision. No DB/runtime acceptance.",
+      "next": "Existing compiler declared predicates reused across two domains, actual2/2 and one-rule fact change; native business arithmetic conditions and durable conditional branches require new public contract decision. Actual existing native PG two-domain named shared-rule2/2 evidence retained; no new typed condition or full runtime acceptance.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -1214,9 +1228,10 @@
       },
       "checkpoint_sha": "2776dc938ae75e8c78047ca03c178049bd1d9768",
       "evidence_refs": [
-        "proposals/BIZ-01-03-ordinary-conditions-draft.md"
+        "proposals/BIZ-01-03-ordinary-conditions-draft.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: general typed conditional business expressions/durable branching. Existing ordinary native named predicate proof retained."
     },
     "BIZ-02": {
       "package": "C",
@@ -1239,9 +1254,10 @@
       "evidence_refs": [
         "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/BIZ-02-ordinary-bounded-workflow/compact-receipt.json"
+        "evidence/BIZ-02-ordinary-bounded-workflow/compact-receipt.json",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported managed worker required for bounded per-item execution, output/order/concurrency and failure semantics; offline graph21/21 only."
     },
     "BIZ-03": {
       "package": "C",
@@ -1265,9 +1281,10 @@
       "checkpoint_sha": "30fb7dcdda17caa8730111ac111392633aea417b",
       "evidence_refs": [
         "proposals/BIZ-01-03-ordinary-conditions-draft.md",
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: general typed business rejection and job reuse beyond existing named predicates."
     },
     "BIZ-04": {
       "package": "C",
@@ -1412,9 +1429,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported isolated worker/provider, multi-instance runtime proof; no substitute planner-only claim."
     },
     "JOB-02": {
       "package": "D",
@@ -1436,9 +1454,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported isolated worker and delivery/reconciliation environment; existing pure proof only."
     },
     "JOB-03": {
       "package": "D",
@@ -1527,15 +1546,16 @@
       ],
       "next": "Existing DATA-22 design (plan-docs/decisions/DATA-22-server-query-cache-2026-12-26-claude.md): no server result cache, private/no-store and per-client opt-in. Historical real MySQL ordinary worker cache producer/consumer 1/1 at adc4b691 run52199483062 is distinct, not server query cache. Need agreed scoped provider/invalidation contract and proof of ordinary DB/SDK/cache lifecycle; preserve existing design until actual safety and measured need.",
       "lease": {
-        "owner": "ordinary native provider feasibility",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
         "evidence/RC-01-crosswalk.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
       "blocker": "DECISION: server query-cache reconsideration requires explicit new scope/invalidation contract. ENV: actual MySQL/Redis/provider worker runtime unavailable."
     },
@@ -1624,15 +1644,16 @@
       ],
       "next": "Existing stream/event/realtime transport boundaries in aip-transport/src/realtime.rs, budget.rs, tests/realtime.rs, operation_stream.rs and event_resume.rs. Compiled MySQL ordinary watermark test is adjacent only; no live slow-consumer or multi-client backpressure proof. Need ordinary supported stream lifecycle with real multiple consumers, bounded cancellation and existing error/termination contract; no raw provider or generalized stream claim.",
       "lease": {
-        "owner": "ordinary native provider feasibility",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
         "evidence/RC-01-crosswalk.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
       "blocker": "ENV: actual supported native isolated worker and relevant current hosted/live transport environment unavailable."
     },
@@ -1779,16 +1800,17 @@
       ],
       "next": "Existing named managed HTTP/effect journal and reconciliation in product/MANAGED-EXECUTION.md, aip-execution/src/effect_settlement.rs, historical job07-bounded-external-effect-reconciliation-2026-12-25.md. Prior controlled effect receipts scoped historical; current ordinary notification fixture and event watermark not actual external HTTP effect recovery. Need real controlled provider, durable ordinary result/retry/uncertain-case reconciliation through documented behavior and current worker restart; retain existing errors and policy.",
       "lease": {
-        "owner": "ordinary native provider feasibility",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
         "evidence/RC-01-crosswalk.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
       "blocker": "ENV: actual supported managed worker and controlled provider runtime unavailable locally; current exact hosted verification unavailable."
     },
@@ -1891,9 +1913,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported Node/Python worker on approved isolated platform; declared and installation proof is separate."
     },
     "EXT-02": {
       "package": "D",
@@ -1914,9 +1937,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported isolated worker lifecycle and bounded resource/deadline observation."
     },
     "EXT-03": {
       "package": "D",
@@ -2038,7 +2062,8 @@
       "checkpoint_sha": "5e0e29c8b90de064b2b422d84b9c4849777aa00a",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
-        "proposals/SDK-D2-corrected-caller-projection-draft.md"
+        "proposals/SDK-D2-corrected-caller-projection-draft.md",
+        "evidence/SDK-D2-standalone-types/receipt.txt"
       ],
       "blocker": null
     },
@@ -2063,7 +2088,8 @@
       "evidence_refs": [
         "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "proposals/SDK-D2-corrected-caller-projection-draft.md"
+        "proposals/SDK-D2-corrected-caller-projection-draft.md",
+        "evidence/SDK-D2-standalone-types/receipt.txt"
       ],
       "blocker": null
     },
@@ -2168,9 +2194,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: registered independent model/budget/target conditions and approval for actual comparison; existing authoring trials exploratory."
     },
     "DX-01": {
       "package": "E",
@@ -2228,13 +2255,13 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "Compatible from-blank docs and SDK nonempty patch/type limit and per-client cache behavior clarified with actual proof, no new default/grammar/runtime. Fresh offline author8/8, current native2/2, snippet4/4; full doc support completeness ongoing.",
+      "next": "Compatible from-blank docs and SDK nonempty patch/type limit and per-client cache behavior clarified with actual proof, no new default/grammar/runtime. Fresh offline author8/8, current native2/2, snippet4/4; full doc support completeness ongoing. Actual standalone render three existing registries, exact generated docs with path-only changes and existing module example path; independent byte review, no new semantics.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "854316fdc7c49e5c887bf2dbc7dc7e3a60292c0f",
+      "checkpoint_sha": "ce4c34569e36fe7df6546d59b36867b9d6329119",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/44",
@@ -2434,15 +2461,16 @@
       ],
       "next": "Public ten-domain registry (tools/benchmark_kit/domain_registry.json, controlled-comparison-draft) and exploratory S04/S06 packets; actual kit tests/public pins but current draft unresolved, actual controlled attempts0 at receipt. Need frozen representative ordinary/variant/special scenarios with two changes, public/heldout provenance and mutation controls before scoring; no hidden material or outcome-based denominator edits.",
       "lease": {
-        "owner": "independent baseline implementer and separate reviewer",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
         "evidence/BENCH-preparation-and-exploratory-s04-2026-12-28.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2464,15 +2492,16 @@
       ],
       "next": "Actual exploratory AIP S04 independent native 6/6 cases58/58 and S06 native/integration joint12/12 116/116 on prior fixed CLI, scope explicit app expiry, response, catalogue/migration glue and fixture stores. These are independent exploratory observations not full ten-domain official installed runtime/native-vs-integration comparison. Need actual registered native and integration implementations/changes against current official product and fixed observable cases.",
       "lease": {
-        "owner": "independent baseline implementer and separate reviewer",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
         "evidence/BENCH-preparation-and-exploratory-s04-2026-12-28.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2489,17 +2518,18 @@
       ],
       "next": "Actual exploratory independent FastAPI+PG S04 and S06 each joint12/12 cases116/116 observations, ASGI TestClient and local fixture providers as recorded, not registered comparable real transport or same conditions. Current controlled comparison draft tools/benchmark_kit/pilots/controlled-comparison-draft/proposal.json unresolved/unapproved. Need actual fair Spring/FastAPI/NestJS sample with fixed same requirements/model/environment/quality, exact raw time/token/code evidence. No superiority claim.",
       "lease": {
-        "owner": "independent baseline implementer and separate reviewer",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
         "evidence/BENCH-preparation-and-exploratory-s04-2026-12-28.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: registered comparable baseline implementation/model/budget/target and independent conditions."
     },
     "BENCH-04": {
       "package": "F",
@@ -2517,15 +2547,16 @@
       ],
       "next": "Current exploratory AIP/FastAPI direct LOC receipts and actual app gateway/expiry/catalogue/migration glue counted separately; no comparable timing/token/registered population distribution. Use tools/benchmark_kit/measure.py and actual frozen sample to compare total app code (declaration/config/extension/gateway/operations/changes), UX levels, failure costs, median/spread and independent reviewer. Not a model-repeat or functional-rate proxy.",
       "lease": {
-        "owner": "independent baseline implementer and separate reviewer",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
         "evidence/BENCH-preparation-and-exploratory-s04-2026-12-28.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2541,15 +2572,16 @@
       ],
       "next": "Exploratory sealed reviewer observations on earlier S04/S06 are real but not a new unseen registered holdout after absorbing ordinary app workaround into product. Current compatible fixes and independent generic runtime regression are not benchmark requalification. After specific feature fixes, rerun old fixed assertions then new independently sealed ordinary requirements with fixed denominator/conditions, no hidden material exposed, report actual remaining glue. G6 unverified.",
       "lease": {
-        "owner": "independent baseline implementer and separate reviewer",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
       "evidence_refs": [
         "evidence/BENCH-preparation-and-exploratory-s04-2026-12-28.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2599,16 +2631,17 @@
       ],
       "next": "Exact current required RC not run; prior adc4b691 run52199483062 3/6 and old required workflows still invoke removed porting tree. Historical 7262182b RC success is historical only. Use current full fixed SHA manual workflow and actual required jobs, preserve exact gates until reviewed equivalent independent assertions/approved historical scope. Offline receipt consistency validates shape only, not truth. No full RC or skip waiver claimed. Actual offline structural RC and receipt consistency tests62/62; mocked/shape-only, not real hosted RC. Exact complete semantic matrix13/13 and contract5/5 scoped proof only.",
       "lease": {
-        "owner": "purification supervisor and independent acceptance review",
-        "heartbeat_utc": "2026-12-28T01:55:00Z",
-        "expires_utc": "2026-12-28T02:25:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "38aea61289eac3021a185069b640b028b8cd77bb",
       "evidence_refs": [
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
         "evidence/RC-01-crosswalk.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
       "blocker": "ENV: manual hosted dispatch unavailable and real Chromium/Docker/MySQL/worker environment unavailable. DECISION: old mandatory gate equivalence/experimental retired scope pending."
     },
@@ -2632,9 +2665,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: exact pinned actual long-running load/soak environment; synthetic harness not runtime proof."
     },
     "RC-04": {
       "package": "G",
@@ -2657,9 +2691,10 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "ENV: pinned release toolchain and supported platform artifacts/runtime; debug package proof distinct."
     },
     "RC-05": {
       "package": "G",
@@ -2684,12 +2719,13 @@
       },
       "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
       "evidence_refs": [
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-lease-reconciliation-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DEPENDENCY: actual G1–G9 independent fixed-SHA evidence. DECISION: owner release approval separate."
     }
   },
-  "updated_utc": "2026-12-28T04:15:11Z",
+  "updated_utc": "2026-12-28T04:21:12Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
   "source_checkpoint": "63b6a23d6d6d4d9cbe4ee7545fa2b94ad14f0978",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",

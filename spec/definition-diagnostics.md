@@ -1,6 +1,6 @@
 # 제품 정의 진단 코드
 
-> 이 문서는 `spikes/spike-v1-fixture/src/codes.rs`의 레지스트리에서 생성된다. 손으로 고치지 않는다. 다시 만들려면 `AIP_UPDATE_GOLDEN=1 cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --test diagnostics`를 실행한다.
+> 이 문서는 `crates/aip-definition/src/codes.rs`의 레지스트리에서 생성된다. 손으로 고치지 않는다. 다시 만들려면 `AIP_UPDATE_GOLDEN=1 cargo test --manifest-path crates/aip-definition/Cargo.toml --test diagnostics`를 실행한다.
 
 `aip service check`(와 정의를 읽는 모든 제품 명령)가 `DEF.INVALID_DEFINITION`과 함께 돌려주는 진단의 코드다. 각 진단은 도구가 분기에 쓸 수 있는 기계 필드 `code`, `severity`, `line`, `column`과, 사람을 위한 설명 필드 `message`, `help`, `scope`, `explain`(`aip explain-code <CODE>`)을 가진다. 위치가 있으면 `located: true`와 `anchor`(`line:<줄>:col:<열>`)가, 위치가 없는 진단(정의 전체에서 나온 것)에는 `located: false`와 좌표 0:0이 붙는다. `scopePath`는 `scope`를 선언 경로의 조각 배열로 준 것이다. 메시지 문장은 계약이 아니고 코드가 계약이다. 한 번 공개된 코드는 의미를 바꾸지 않고, 삭제하지 않는다(더 내지 않는 코드는 `status: retired`로 레지스트리에 남는다). 필드별 명세는 `plan-docs/stabilization-20261122/diagnostics-fields.md`다.
 
@@ -151,14 +151,14 @@ the definition has errors
 the definition file is larger than the product limit
 
 - 원인: A definition above the byte ceiling is rejected before it is read, so that checking cannot be used to exhaust memory.
-- 수정: Split the application into resources of a smaller definition, or remove generated or commented-out text. The limits are listed in spikes/spike-v1-fixture/PRODUCTION-LIMITS.md.
+- 수정: Split the application into resources of a smaller definition, or remove generated or commented-out text. The limits are listed in crates/aip-definition/PRODUCTION-LIMITS.md.
 
 ### `DEF.TOKEN_LIMIT`
 
 the definition has more tokens than the product limit
 
 - 원인: A definition with more tokens than the ceiling is rejected at the position of the first token over the limit.
-- 수정: Remove repetition: share a condition with a `predicate`, a visibility rule with `access`. The limits are listed in spikes/spike-v1-fixture/PRODUCTION-LIMITS.md.
+- 수정: Remove repetition: share a condition with a `predicate`, a visibility rule with `access`. The limits are listed in crates/aip-definition/PRODUCTION-LIMITS.md.
 
 ### `DEF.POLICY_EXPANSION_LIMIT`
 
@@ -263,7 +263,7 @@ an expression is nested or large beyond the limit
 the definition is not bound the official way in the host file
 
 - 원인: In the embedded forms the block must be written with the official import and exactly one `aip` tagged template (TypeScript) or `aip("""...""")` call (Python).
-- 수정: Import the official module and write one block: `export const app = aip` followed by the template. The fixtures spikes/spike-v1-fixture/fixture/recruitment.e.ts and recruitment.e.py show the shape.
+- 수정: Import the official module and write one block: `export const app = aip` followed by the template. The fixtures crates/aip-definition/fixture/recruitment.e.ts and recruitment.e.py show the shape.
 
 ### `DEF.NON_LITERAL`
 
@@ -319,7 +319,7 @@ a host literal is nested beyond the limit
 a host-literal value has the wrong shape
 
 - 원인: In the host-literal form each key expects an object, string, integer, boolean or list. The message names the key and the shape expected.
-- 수정: Replace the value with the shape the message names. The fixtures spikes/spike-v1-fixture/fixture/recruitment.h.ts and recruitment.h.py show every key.
+- 수정: Replace the value with the shape the message names. The fixtures crates/aip-definition/fixture/recruitment.h.ts and recruitment.h.py show every key.
 
 ### `DEF.WRONG_LANGUAGE`
 

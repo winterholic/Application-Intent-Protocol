@@ -23,3 +23,9 @@
 이전 [126개 장부](../backend-capability/framework-completeness-checklist-2026-12-06.md), [FINAL-01~18](../final-1.0/LEDGER.md), [최종 보고](../final-1.0/FINAL-REPORT.md), [지원표](../../product/SUPPORT.md)는 과거 증거와 현재 제품 상태의 정본이다. 신규 체크리스트의 DONE으로 자동 이월하지 않는다. 이미 충족한 기능은 증거를 연결해 재사용하고 재구현하지 않는다.
 
 제품 기능의 현재 지원 여부와 목표 수준은 별개다. 이 문서의 목표, 가상 문법, 성능 수치 및 우선순위는 현행 구현이나 출시 승인으로 홍보하지 않는다. 기존 제품 문서는 코드 및 실제 검증과 함께 갱신한다.
+
+## 실행 맵과 감독
+
+[execution-map.json](execution-map.json)은 103개 정본 행의 파생 작업 맵이다. 작업 선택 전 해당 정본 행·의존성·최신 main·실제 작업자 상태를 확인하고, 작업별 증거와 차단 사유 및 다음 작업을 갱신한다. 작업 완료와 별도로 소유권의 heartbeat/만료를 관리한다.
+
+`python3 scripts/validate-product-execution-map.py`는 로컬 맵의 구조, 정본 digest, 작업 ID와 분류, 의존성 참조, 증거 파일 포인터, 작업 소유권 만료를 확인한다. 종료 코드 2는 만료 lease를 실제 작업자와 대조해야 한다는 뜻이다. 맵 검사가 성공해도 작업 완료나 출시 준비를 의미하지 않으며, 자동 할당·상태 변경·원격 CI 실행은 하지 않는다. [감독 점검 증거](evidence/execution-lease-reconciliation-2026-12-28.md)를 참고한다.
