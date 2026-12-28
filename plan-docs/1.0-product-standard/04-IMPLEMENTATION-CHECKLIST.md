@@ -76,7 +76,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | --- | --- | --- | --- | --- | --- |
 | DEFAULT-01 | P0 | 공통 해석 모델 | 생략/명시/null, 병합/교체/상속, 보안 하한을 명시 | 기본/부분 변경/충돌/알 수 없는 키 시험 | IN_PROGRESS |
 | DEFAULT-02 | P0 | 정책 재사용 | 동일 정책을 리소스·동작 간 참조, 불필요한 복제 방지 | 두 도메인 및 다경로 조합 시험 | BASELINE_REVIEW |
-| DEFAULT-03 | P0 | 최종 설정 가시성 | default와 override의 최종 의미/출처 조회, 비밀 redaction | CLI machine output 및 docs parity | BASELINE_REVIEW |
+| DEFAULT-03 | P0 | 최종 설정 가시성 | default와 override의 최종 의미/출처 조회, 비밀 redaction | CLI machine output 및 docs parity | IN_PROGRESS |
 | DEFAULT-04 | P0 | 기본값 변경 호환 | 기본값의 버전·변경 영향·보안 정책을 검증 | 구·신 설정 동작 차이 및 거부 시험 | IN_PROGRESS |
 
 ### DATA — 데이터·영속성
@@ -137,9 +137,9 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| BIZ-01 | P0 | 조건·분기 | 기존 동작을 typed 조건과 중간 결과로 재사용; 일반 분기에 extension 강제하지 않음 | 두 도메인 및 오류/권한·정적 거부 | BASELINE_REVIEW |
+| BIZ-01 | P0 | 조건·분기 | 기존 동작을 typed 조건과 중간 결과로 재사용; 일반 분기에 extension 강제하지 않음 | 두 도메인 및 오류/권한·정적 거부 | IN_PROGRESS |
 | BIZ-02 | P0 | bounded 반복 | 목록·일괄 처리에 실행 상한 및 실패 의미 | 경계/부분 실패/동시성 검증 | BASELINE_REVIEW |
-| BIZ-03 | P0 | 재사용 업무 규칙 | 읽기·쓰기·job에서 하나의 규칙과 typed 업무 오류 | 규칙 변경 1곳 및 다경로 회귀 | BASELINE_REVIEW |
+| BIZ-03 | P0 | 재사용 업무 규칙 | 읽기·쓰기·job에서 하나의 규칙과 typed 업무 오류 | 규칙 변경 1곳 및 다경로 회귀 | IN_PROGRESS |
 | BIZ-04 | P0 | transaction 경계 | 일반 원자 조합·격리·충돌·재시도 의미 통일; 특수 제어의 필요성 재평가 | 실DB 복합 업무 및 rollback | IN_PROGRESS |
 
 ### FLOW — 업무 워크플로
@@ -257,8 +257,8 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| OPS-01 | P0 | 배포 및 preflight | 환경·기능·adapter·지원 표·실행 구성 일치 | clean deploy 및 거부 조건 | BASELINE_REVIEW |
-| OPS-02 | P1 | migration 데이터 안전 | 범위 축소·기존 행 검사, backfill·대형 변경·복원 정책 | 실DB interruption/rollback/데이터 대조 | BASELINE_REVIEW |
+| OPS-01 | P0 | 배포 및 preflight | 환경·기능·adapter·지원 표·실행 구성 일치 | clean deploy 및 거부 조건 | IN_PROGRESS |
+| OPS-02 | P1 | migration 데이터 안전 | 범위 축소·기존 행 검사, backfill·대형 변경·복원 정책 | 실DB interruption/rollback/데이터 대조 | IN_PROGRESS |
 | OPS-03 | P1 | 운영 관측 | 건강·ready·trace·audit·queue·budget·로그와 비밀 경계 | 실제 장애 진단 및 복구 | IN_PROGRESS |
 | OPS-04 | P0 | 패키징·업그레이드 | 지원 target의 source/CLI/SDK archive·checksum·provenance/설치 | 비게시 artifact, clean install/upgrade/rollback | IN_PROGRESS |
 | OPS-05 | P1 | 운영 환경 재현 | 독립 Linux 배포·TLS·지원 macOS sandbox 및 최신 MySQL 실험 범위 검증 | 외부 환경 및 fixed SHA 실행 | IN_PROGRESS |

@@ -228,6 +228,8 @@ Redis를 TLS로 연결하려면 `workers.redis.uri_env`의 값을 `rediss://` �
 
 ### 정의 변경의 지원 범위와 거부 범위 (PostgreSQL 17)
 
+**오프라인 preflight의 범위.** `aip service preflight FILE --config service.json`의 `aip-preflight/1` JSON은 정의·설정·빌드·adapter의 배포 가능성 및 차단 사유를 점검한다. `target.source`의 `default`/`flag`/`config`는 adapter를 선택한 경로이며, 개별 설정값의 기본값/명시값/환경 변수 출처를 보여 주는 필드가 아니다. `target.configChecked`가 참이어도 모든 최종 설정값을 출력하지 않는다. 예를 들어 top-level `rate_limit` 생략은 principal·route class별 기본 분당 600회(60,000ms), 명시적 `null`은 그 기본 limiter 비활성화(별도 계층 한도는 유지)이며 둘의 preflight 결과가 같을 수 있다. `sdk`의 fingerprint는 선택된 ID wire의 binding 계약을 검사한 결과이지 서버 전체 설정의 지문이 아니다. 따라서 readiness를 실제 정책 및 최종 설정의 출처 증명으로 해석하지 않는다. `--live`를 붙여도 per-field 설정 설명 기능으로 바뀌지 않는다. 최종 설정 가시성의 별도 검토안과 실행 근거는 [DEFAULT-03 검토](../plan-docs/1.0-product-standard/evidence/DEFAULT-03-preflight-visibility.md)에 기록한다.
+
 `aip service preflight FILE --config service.json --live`는 `migrate`가 만들 계획(digest, 단계 수, 차단 여부)을 읽기 전용으로 미리 보여 주고, `migrate`의 digest와 같다. 아래 표는 실제 PostgreSQL 17과 공식 CLI로 시험한 결과다(`crates/aip-cli/tests/migration_scenarios.rs`, `crates/aip-migrate/tests`).
 
 | 변경 | 처리 | 거부·실패 코드 |
