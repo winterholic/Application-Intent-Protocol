@@ -246,7 +246,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| DX-01 | P0 | 최초 설치·실행 | 빈 환경에서 공식 문서로 제품 시작·인증·SDK 호출 | 독립 소비자 clean install | BASELINE_REVIEW |
+| DX-01 | P0 | 최초 설치·실행 | 빈 환경에서 공식 문서로 제품 시작·인증·SDK 호출 | 독립 소비자 clean install | IN_PROGRESS |
 | DX-02 | P1 | 개발 테스트 | 시드·격리·시간 제어·reset의 개발 전용 계약 | 운영 접근 거부 및 재현 시험 | BASELINE_REVIEW |
 | DX-03 | P0 | 문서 정본 | 지원/문법/SDK/CLI·예제가 actual behavior와 일치 | 문서 snippet·schema·catalog 대조 | IN_PROGRESS |
 | DX-04 | P1 | 작은 사용 예 | 기본→변형→조합→확장을 일관된 범용 예제로 설명 | 독립 사용자 최초 구현 및 변경 | IN_PROGRESS |

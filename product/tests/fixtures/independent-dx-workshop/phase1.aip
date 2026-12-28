@@ -1,0 +1,30 @@
+enum CheckoutStatus { OUT, RETURNED }
+resource Member {
+  fields { id: Id }
+}
+actor Member
+
+resource Checkout {
+  fields {
+    id: Id
+    borrower: Member
+    equipmentLabel: Text(1..100)
+    status: CheckoutStatus
+  }
+  rows read when borrower = actor
+  expose read {
+    select id, equipmentLabel, status
+    filter status.eq
+    sort id
+    budget { rows 40; depth 1; deadline 1s; cost 100 }
+  }
+  transition returnEquipment {
+    from status = OUT
+    to status = RETURNED
+    allow borrower = actor
+  }
+  expose apply returnEquipment {
+    target id
+    bulk maxRows 1
+  }
+}

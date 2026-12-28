@@ -2,7 +2,7 @@
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
   "canonical_main": "e873cf642ef09cae280482122e17e3ca250cecf3",
-  "canonical_checklist_sha256": "a49e07ab4b991c9fa145bc6137d6e92bba8092baf33e0db9b103f5b8fe92b0b0",
+  "canonical_checklist_sha256": "d0ecc9dd510ee4498655086b0bb57d25c028685b94673a5372a52dca6d1c7176",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
     "A": [
@@ -155,16 +155,18 @@
       "previous_ids": [
         "G-07"
       ],
-      "next": "Independent reviewers agree on six disclosed retrospective classifications; preregistered representative case scoring and managed path proof remain. Not a benchmark success ratio.",
+      "next": "Public 12 neutral cases (6 ordinary/4 variant/2 special) frozen prior to independent reviewers, exact common evidence snapshot; two separate reviews in progress, no formal benchmark or classification outcome yet.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "20722ce",
+      "checkpoint_sha": "854316fdc7c49e5c887bf2dbc7dc7e3a60292c0f",
       "evidence_refs": [
         "evidence/PHI-RC-01-independent-review-2026-12-28.md",
-        "evidence/PHI-02-second-independent-review-2026-12-28.md"
+        "evidence/PHI-02-second-independent-review-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/PHI-02-representative-sample-preregistration-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -508,15 +510,16 @@
       "previous_ids": [
         "OPS-11"
       ],
-      "next": "Native existing external database default omission accepted (7) and override (3), yet TS/Python generated type requires field. Correction changes frozen legacy and canonical fingerprints; explicit compatibility decision required, preserve stable existing default. Independent other work continues.",
+      "next": "Existing generated nullable patch optionality does not imply entire declared patch no-op; native ordinary absent/empty refusal vs explicit null actual. Other earlier database-default omission mismatch affects frozen contract. Separate D2 public identity decision; ordinary existing behavior maintained.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "17a17283a692c9c4919c18f13600d31f6fa9508f",
+      "checkpoint_sha": "854316fdc7c49e5c887bf2dbc7dc7e3a60292c0f",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/AI-DX-independent-workshop-offline-2026-12-28.md"
       ],
       "blocker": "Existing generated legacy and canonical fingerprint compatibility decision; do not change frozen public default without review."
     },
@@ -1963,17 +1966,18 @@
         "DATA-18",
         "DATA-19"
       ],
-      "next": "Current relation-only Python actual generated test1/1 both wires, real native PG/HTTP SDK2/2 plus window4/4, package5/5 and nonbless4/4. Separate frozen Time/Url and database-default type decision still open.",
+      "next": "Current generated ordinary patch values shape admits empty/absent while existing native declared patch rejects, explicit null succeeds. Actual two fresh authored neutral native phases2/2 and current existing SDK semantic E2E4/4. D2 frozen type correction choice; do not normalize empty to null or change public identity silently.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "2776dc938ae75e8c78047ca03c178049bd1d9768",
+      "checkpoint_sha": "854316fdc7c49e5c887bf2dbc7dc7e3a60292c0f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/46"
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/46",
+        "evidence/AI-DX-independent-workshop-offline-2026-12-28.md"
       ],
       "blocker": "Public type/fingerprint compatibility decision; continue unrelated work."
     },
@@ -2064,17 +2068,18 @@
         "DX-02",
         "DX-06"
       ],
-      "next": "CLI check/gen/catalog/explain/preflight declared-only capability discovery and actual current neutral authoring11/11 + help3/3; preflight readiness visibility limit documented. Next independent public-doc-only agent discovery of actual default/infra versus routine app glue and explicit unsupported feature (no hidden benchmark), full registered AI comparison remains separately approval-gated.",
+      "next": "Fresh independent doc-only agent ordinary authoring8/8 no repairs, exact authored two phases then independent current native verification2/2 and root2/2. From-blank documentation compatible improvement4/4; declared-only discovery limits and generated optional patch mismatch recorded. Formal independent model comparison remains separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "b407dfe1be3fad3a1d807b6c8a77b52e00c2b465",
+      "checkpoint_sha": "854316fdc7c49e5c887bf2dbc7dc7e3a60292c0f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/DEFAULT-03-preflight-visibility.md",
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/AI-DX-independent-workshop-offline-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2165,15 +2170,17 @@
       "previous_ids": [
         "DX-08"
       ],
-      "next": "Current prepared local debug package real 160MB, 9 checksum entries verified, relocated binary version and example check from outside repo. Actual offline npm tarball install/type checks 5/5 and current Python wheel clean venv install/import; separate real PG17.12 native authenticated install/upgrade/restore and generated SDK journeys. These are split scoped proofs, not an independent docs-only clean machine using the final CLI+TS/Python artifacts end-to-end. Historical DX-08 fresh-clone reader reported issues; fixes were not retested by those independent readers. Missing: exact candidate release-profile archive and both installed SDKs, clean independent Linux (and supported Mac target where applicable), doc-only setup with real normal service/auth/call, direct artifact checksum/provenance and independent reader transcript. No npm/PyPI publication required before approval.",
+      "next": "Actual fresh doc-only authored ordinary phases8/8 and current native TS/Python2/2 independent/root, docs snippet offline4/4. Prior installed SDK actual package/wheel and native migration4/4. No final independent docs-only clean release artifact environment install from scratch, full product RC separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "checkpoint_sha": "854316fdc7c49e5c887bf2dbc7dc7e3a60292c0f",
       "evidence_refs": [
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/AI-DX-independent-workshop-offline-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2209,16 +2216,17 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "Fresh CLI help3/3 after terminal punctuation fixture correction, neutral authoring11/11, existing service unit109/109. Existing worker launcher remains environment-blocked; no change authorization or gen behavior.",
+      "next": "Actual public-doc fresh authoring and compatible from-blank guidance, independently verified snippet4/4. Current promoted syntax generator path fixed; old main header stays until integration. Current existing optional patch nonempty server vs generated shape mismatch held for compatibility; docs clarification separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "17a17283a692c9c4919c18f13600d31f6fa9508f",
+      "checkpoint_sha": "854316fdc7c49e5c887bf2dbc7dc7e3a60292c0f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/44"
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/44",
+        "evidence/AI-DX-independent-workshop-offline-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2232,16 +2240,17 @@
       "previous_ids": [
         "DX-08"
       ],
-      "next": "Existing neutral independent-authoring-contracts and independent-inventory-authoring CLI tests11/11 and ordinary native workshop inventory baseline/partial override and compose2/2. Need independent official-doc small example start/change, same purpose through basic→variant→compose→existing managed extension; real worker execution remains blocked, not old launcher diagnostic.",
+      "next": "Fresh doc-driven authored basic plus ordinary nullable change8/8; actual two native phases2/2 current plus prior ordinary basic/override/compose positive. Real managed extension/worker and broader doc-only author experience separate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "b407dfe1be3fad3a1d807b6c8a77b52e00c2b465",
+      "checkpoint_sha": "854316fdc7c49e5c887bf2dbc7dc7e3a60292c0f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "evidence/AI-DX-independent-workshop-offline-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2668,13 +2677,13 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T03:44:00Z",
+  "updated_utc": "2026-12-28T03:47:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "df8d358f3bea8a5bb9511434a2d39b009b307f62",
+  "source_checkpoint": "854316fdc7c49e5c887bf2dbc7dc7e3a60292c0f",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "e873cf642ef09cae280482122e17e3ca250cecf3",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
-  "canonical_status_note": "Candidate: PHI-01/PHI-03/RC-01 document audits and integrated graph/build ARCH-01 DONE (4 specific rows), 47 IN_PROGRESS, 52 BASELINE_REVIEW; main: two documentary DONE, 17 IN_PROGRESS, 84 BASELINE_REVIEW. No other product feature or full RC acceptance inferred; all 103 IDs, priorities and acceptance text unchanged.",
+  "canonical_status_note": "Candidate: PHI-01/PHI-03/RC-01 documentary and integrated ARCH-01 graph/build DONE (4 specific), 48 IN_PROGRESS, 51 BASELINE_REVIEW; main: two documentary DONE, 17 IN_PROGRESS, 84 BASELINE_REVIEW. No other feature or full RC acceptance inferred; all 103 IDs/priorities/acceptance unchanged.",
   "canonical_main_baseline": "f5cf84cf111d59381efc84b17fc2e252775ad460",
   "canonical_checklist_prior_routing_sha256": "5e7947b2aa8af0c596c4ce115f8129149ba7d0f52bdedbfc79eb43777578db08",
   "canonical_main_checklist_sha256": "dc86ad1265c3e34baf1fb7727fd19842fcfc2e9f22882eb014c9e2576457ce04"
