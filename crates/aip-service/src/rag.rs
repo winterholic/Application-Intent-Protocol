@@ -178,12 +178,7 @@ pub async fn build(
 }
 
 /// Creates the RAG storage with the connection's role, for a deployment whose server role may not create tables.
-pub async fn provision(
-    _config: &Config,
-    database_url: &str,
-    schema: &str,
-    pool_options: aip_transport::pool::PoolOptions,
-) -> Result<(), String> {
+pub async fn provision(_config: &Config, database_url: &str, schema: &str, pool_options: aip_transport::pool::PoolOptions) -> Result<(), String> {
     let factory = Arc::new(
         aip_transport::rag_transport::RagConnectionFactory::new(database_url.to_owned(), pool_options)
             .map_err(|_| "RAG 저장소 연결 풀 설정 오류".to_owned())?,

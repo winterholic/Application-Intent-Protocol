@@ -1,7 +1,7 @@
-use serde_json::Value;
 use aip_definition::{load_str, Form};
 use aip_read::{connect, id_wire::IdWire, sqlgen};
 use aip_sdk_gen::contract_module_with_wire;
+use serde_json::Value;
 use std::{fs, process::Command};
 
 const FIXTURE: &str = "

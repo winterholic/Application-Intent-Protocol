@@ -8,10 +8,10 @@
 //! fingerprint function and the TypeScript generator changing for the same facts do. Any such drift is a change of the public
 //! fingerprint, which is a design decision, not a refactor. Re-bless only with an approved change:
 //! `AIP_BLESS=1 cargo test --test legacy_fingerprint_golden`.
-use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 use aip_read::id_wire::IdWire;
 use aip_sdk_gen::compatibility::Scope;
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::path::Path;
 
 mod common;

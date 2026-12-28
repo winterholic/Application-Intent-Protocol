@@ -3,16 +3,16 @@
 //! 버려지면 job은 lease가 끝날 때까지 `CANCEL_REQUESTED`로 남고, 그 뒤 `CANCELLATION_UNCONFIRMED`로 실패한다.
 //! worker는 이미 멈췄고 걸린 효과도 없었는데도 그렇게 된다(plan-docs/stabilization-20261122/track-b.md B2).
 //! 장애는 `aip-test-fault-proxy`로 job의 DB 연결에만 건다. 인증 조회는 proxy를 거치지 않는다.
-use aip_test_fault_proxy::{start, start_after, Fault};
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
-use aip_worker::{Isolation, WorkerLaunchConfig};
+use aip_test_fault_proxy::{start, start_after, Fault};
 use aip_transport::{
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     infrastructure::Infrastructure,
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use aip_worker::{Isolation, WorkerLaunchConfig};
+use serde_json::{json, Value};
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

@@ -1,5 +1,7 @@
 # SEC-02/05/10/12 MySQL·tenant 바인딩·슬라이딩 창·hot reload 마감 점검 (secmy)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 작성: 2026-12-27. secgap(`secgap-gaps-2026-12-27-claude.md`)이 남긴 미충족을 창시자 승인(2026-12-26)에 따라 구현한 결과다. 공유 원장(framework-completeness-checklist, remaining-acceptance-register, backend-capability/README, STATUS)은 수정하지 않았다. 상태 판정은 원장 소유자가 이 파일을 근거로 한다.
 설계 문서: `plan-docs/decisions/SEC-02-mysql-tenancy-2026-12-26-claude.md`(MySQL fence와 tenant 바인딩 durable 저장소), `SEC-05-mysql-lease-and-actor-row-2026-12-26-claude.md`, `SEC-10-hot-reload-2026-12-26-claude.md`, `SEC-12-sliding-window-mysql-2026-12-26-claude.md`.
 
@@ -71,17 +73,17 @@
 | run | 워크플로 | SHA | 결과 |
 | --- | --- | --- | --- |
 | 52011700652 | Database contracts | 0592175d | failure: `mysql_adoption_flow`가 기본 rate_limit 거절을 기대(SEC-12 MySQL 의도 변경, 366bbde8로 조정) |
-| 52011697767 | Linux worker jobs | 0592175d | failure: `rate_limit` 타이밍 의존 시험(d1edcb0f로 수정), Infisical 시험 2건(아래) |
+| 52011697767 | Linux worker jobs | 0592175d | failure: `rate_limit` 타이밍 의존 시험(d1edcb0f로 수정), historical application evidence (retired; not current proof) 시험 2건(아래) |
 | 52014651136 | Database contracts | ee72ad44 | success(`mysql-and-mariadb-fences`, `postgres-runtime-role`; MySQL tenancy 이전 단계 포함) |
-| 52014648422 | Linux worker jobs | ee72ad44 | worker-jobs failure는 Infisical 2건만. SEC-02 tenant fence·SEC-05·SEC-12, SEC-10 Vault, SEC-09 단계 success. mysql-managed-workers success |
+| 52014648422 | Linux worker jobs | ee72ad44 | worker-jobs failure는 historical application evidence (retired; not current proof) 2건만. SEC-02 tenant fence·SEC-05·SEC-12, SEC-10 Vault, SEC-09 단계 success. mysql-managed-workers success |
 | 52015856353 | Verify | 2c7fb9fe | failure: Rust 서식(`tenancy_http.rs` 서식은 a8fe7e51, `job_convert_module.rs`는 2f94bcb9로 정리) |
-| 52016944713 | Linux worker jobs | 2f94bcb9 | **success**(worker-jobs, mysql-managed-workers 모두. Infisical 단계 포함 통과) |
+| 52016944713 | Linux worker jobs | 2f94bcb9 | **success**(worker-jobs, mysql-managed-workers 모두. historical application evidence (retired; not current proof) 단계 포함 통과) |
 | 52016933322 | Database contracts | 2f94bcb9 | failure: Node worker가 없는 job에서 `mysql_tenancy_http`의 job 시험이 FAILED(5f50ca68에서 시험을 Node가 있는 worker-jobs-linux 단계로 옮김) |
 | 52017859150 | Database contracts | 5f50ca68 | **success**(`mysql-and-mariadb-fences`, `postgres-runtime-role`) |
 | 52017856331 | Linux worker jobs | 5f50ca68 | worker-jobs **success**(신규 단계 "MySQL tenant-bound durable jobs, files and events with a real Node worker" success). mysql-managed-workers는 무관한 Docker 네트워킹 오류(`failed to set up container networking`, Redis 컨테이너, exit 125)로 한 번 failure, 실패한 job만 재실행해 **success**. 전체 conclusion **success** |
-| 52016930329 | Verify | 2f94bcb9 | head-fast success, core failure: `product/tests/test_facereview_write_deployments.py`(다른 작업자의 b6bd22c7 가드)가 `mysql_compat_coexistence.rs`, `mysql_exec_contracts.rs`, `mysql_extension_abi.rs`, `mysql_ops09_resilience.rs`의 `enable_writes` 누락을 지적. 내 변경 파일이 아님 |
+| 52016930329 | Verify | 2f94bcb9 | head-fast success, core failure: [historical source retired](다른 작업자의 b6bd22c7 가드)가 `mysql_compat_coexistence.rs`, `mysql_exec_contracts.rs`, `mysql_extension_abi.rs`, `mysql_ops09_resilience.rs`의 `enable_writes` 누락을 지적. 내 변경 파일이 아님 |
 
-- 내 변경과 무관한 실패: Infisical `test_runtime_init_refuses_encrypted_facts_with_bad_facts_error`, `test_runtime_serve_refuses_encrypted_facts_with_unavailable_error`는 다른 작업자의 SEC-09(암호화 `ENCRYPTION_CONFIG_REQUIRED`) 변경 이후의 기대 차이이며 main에서 이미 실패 중이다(내 SHA 이전 run 52011697767에서도 동일).
+- 내 변경과 무관한 실패: historical application evidence (retired; not current proof) `test_runtime_init_refuses_encrypted_facts_with_bad_facts_error`, `test_runtime_serve_refuses_encrypted_facts_with_unavailable_error`는 다른 작업자의 SEC-09(암호화 `ENCRYPTION_CONFIG_REQUIRED`) 변경 이후의 기대 차이이며 main에서 이미 실패 중이다(내 SHA 이전 run 52011697767에서도 동일).
 - 이전 secgap의 알려진 불안정 시험 `absence_serializable_http`는 verify.yml에서 그대로다.
 
 ## 미충족 정리

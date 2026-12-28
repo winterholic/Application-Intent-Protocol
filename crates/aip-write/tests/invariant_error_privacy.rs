@@ -2,10 +2,10 @@
 //! colliding row exists (that is what the invariant means), but the error body must never carry the id or any field
 //! value of a row the caller cannot read. This test plants distinctive tokens in the hidden rows and checks every
 //! serialized error for them.
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};
 use aip_write::{apply, bundle, Knobs};
+use serde_json::json;
 
 const SOURCE: &str = r#"
 resource Member { fields { id: Id } }

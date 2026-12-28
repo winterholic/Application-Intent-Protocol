@@ -1,10 +1,10 @@
 //! V4-3 쓰기 확장: 위임을 JS/Python 확장으로. 커밋은 서버가 조건을 모두 확인한 뒤에만 한다.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::Caller;
 use aip_read::{connect, sqlgen};
 use aip_worker::write::invoke_write;
 use aip_worker::{Lang, Worker};
+use serde_json::{json, Value};
 use std::time::Duration;
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");

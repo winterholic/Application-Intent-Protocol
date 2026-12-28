@@ -1,6 +1,6 @@
+use aip_definition::{Form, load_str};
 use aip_migrate::{apply, creation, init, plan, preflight};
 use serde_json::{Value, json};
-use aip_definition::{Form, load_str};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const DB: &str = aip_test_support::test_database_url!();

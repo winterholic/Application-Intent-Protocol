@@ -1,11 +1,13 @@
 # 외부 인프라 연결 통로와 우선순위
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 2026-10-14 코드 기준. 사용자 원칙: 권장 기본을 유지하되 실제 앱의 흔한 선택과 외부 인프라 연결 통로를 제공한다. 이번 구현은 UUID·PostgreSQL 채택까지다. 이 표의 나머지는 구현 상태 조사와 제안이며 신규 공급자를 구현했다는 뜻이 아니다. 기존 capability-gap의 2026-10-13 집계 수치를 다시 계산하지 않는다.
 
 | 통로 | 현재 제품 지원 | 부재·경계 | 우선순위 |
 |---|---|---|---|
 | PostgreSQL | URL 환경변수, TLS/CA, pool, migration/runtime 역할 분리. 이번에 UUID·외부 schema introspect/mapping/DDL 비소유 모드·drift 검사 추가 | PG15+, 단일 숫자/UUID PK. 자동 introspect의 enum/numeric/JSONB·복합키·cross-schema FK 보완 필요 | P0 구현·검증, 타입/부분 schema 선택은 P1 |
-| 기타 업무 DB | `mysql` feature에 optional `mysql_async` 드라이버와 MySQL 8.4 INFORMATION_SCHEMA introspection draft 경로 추가. 격리된 2-table synthetic schema read 검증 | 쓰기·transaction·작업, 전체 FaceReview schema 대조, MariaDB 서빙 미지원. 2026-10-18: 정책 read·adopt-external·principal·serve(읽기 전용)를 실제 MySQL 8.4에서 검증. SQLite/MongoDB adapter 없음 | P1: 전체 FaceReview read/write/transaction 포팅 검증; MariaDB는 별도 gate |
+| 기타 업무 DB | `mysql` feature에 optional `mysql_async` 드라이버와 MySQL 8.4 INFORMATION_SCHEMA introspection draft 경로 추가. 격리된 2-table synthetic schema read 검증 | 쓰기·transaction·작업, 전체 historical application evidence (retired; not current proof) schema 대조, MariaDB 서빙 미지원. 2026-10-18: 정책 read·adopt-external·principal·serve(읽기 전용)를 실제 MySQL 8.4에서 검증. SQLite/MongoDB adapter 없음 | P1: 전체 historical application evidence (retired; not current proof) read/write/transaction 포팅 검증; MariaDB는 별도 gate |
 | 외부 IdP | issuer/audience + RS256 access token, HTTPS/file JWKS, 영속 subject→actor bind/revoke. 숫자와 UUID 업무 actor | OIDC 로그인 UI·authorization-code/PKCE는 앱/IdP 책임. 실제 외부 IdP 계정으로 smoke는 별도 | P1: 대표 IdP 운영 예제와 테스트, 임의 claim→actor 매핑은 명시적 정책 유지 |
 | 메시지 브로커 | `external-brokers` feature의 Kafka(TLS/SASL)·RabbitMQ, PG managed queue/inbox/outbox relay | NATS·SQS/SNS·Redis Streams 없음. feature 없이 설정하면 거부. 실제 브로커 환경 검증은 이번 범위 밖 | P1: 설치/운영·오류/재시도 검증; 추가 공급자는 P2 |
 | Object storage | local filesystem, S3-compatible endpoint/bucket/region·서명 요청, GCS HMAC | Azure Blob, GCS native OAuth·workload identity 없음. 이번에는 실제 cloud bucket을 호출하지 않음 | P1: 공급자 운영 smoke/최소 권한; Azure·workload identity는 P2 |

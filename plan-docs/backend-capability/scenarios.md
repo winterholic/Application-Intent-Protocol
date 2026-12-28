@@ -1,11 +1,13 @@
 # 여섯 백엔드 시나리오 대조
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 2026-10-09 역사적 시나리오 분석. 이후 durable job·managed file/event·named HTTP broker의 제품 구현이 추가됐다. 현재 지원 경계는 [관리형 durable execution](../../product/MANAGED-EXECUTION.md)과 [제품 검증](../../product/VALIDATION.md)을 본다. 아래의 `가상 제안`은 당시 설명용 문법이며 현재 SDK 문법을 나타내지 않는다. 외부 코드 근거는 [sources](sources.md).
 
 | 시나리오 | 현재 제품으로 가능한 부분 | PoC 실행 근거 | 아직 제품에서 증명 못한 핵심 |
 |---|---|---|---|
 | A 전자상거래 | 재고/전이·관계·불변조건·멱등 쓰기 | shop_e2e, Saleor 파생 제품 probe | 실제 결제·알림 delivery·durable 보상 |
-| B 승인 | 상태 전이·권한·bounded bulk | ariari_approval | 승인 전문 계약·예약 만료·감사·전달 |
+| B 승인 | 상태 전이·권한·bounded bulk | [historical source retired] | 승인 전문 계약·예약 만료·감사·전달 |
 | C SaaS | predicate·집계·정수 건수 제한 | saas_e2e/negative controls | 모든 executor의 tenant pin·계량 quota·초대 발송 |
 | D 연동 | 타입 검사·로컬 변환·DB 저장 | outbound_e2e | 일반 HTTP/OAuth/secret broker·전체 sync flow |
 | E 협업 | 표준 조회·SDK 캐시 | subscribe_e2e | 제품 subscription·reconnect/replay |

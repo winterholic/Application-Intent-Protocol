@@ -1,6 +1,6 @@
+use aip_definition::{Form, load_str};
 use aip_migrate::external::{Mapping, plan_external};
 use serde_json::json;
-use aip_definition::{Form, load_str};
 
 #[tokio::test]
 async fn encrypted_deployment_requires_aead_and_key_readiness_before_database_access() {

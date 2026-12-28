@@ -1,5 +1,7 @@
 # FINAL-02 선언 언어, 타입, Wire 호환성
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 Track A, 2026-12-27. 세 층(서버 검증, 생성 TypeScript client, 생성 Python client)이 같은 타입을 같은 의미로 읽는지 같은 값 표로 대조했다. 값 검증에서는 **실제 불일치를 찾지 못했다.** 실제로 확인된 불일치는 타입 표기 하나(Time·Url 생성)이고 지문 값을 바꿔야 해서 `BLOCKED_DECISION`으로 남긴다. 호환성 장치가 없던 두 곳(1.x 선언 언어 호환 골든, 오류 레지스트리의 의미 고정)에는 시험을 더했다.
 
 ## 1. 다섯 작성 형식의 의미 동등성
@@ -56,7 +58,7 @@ Track A, 2026-12-27. 세 층(서버 검증, 생성 TypeScript client, 생성 Pyt
 | 생성 Python 타입 | `str`로 받는다 |
 | 생성 TypeScript 타입 | `never`(`create_value_type`, 커밋 `01767f55`부터). `product/SDK.md`가 "create는 Url·Time 필드를 받지 않는다"고 적어 두었지만 서버는 받는다 |
 
-TS 쪽을 서버와 맞추려면 `create_value_type`의 `never` 분기를 지워야 하고, 그러면 **Time·Url 필드를 create에 노출한 정의의 TS 모듈 텍스트, 곧 기존 공개 지문이 바뀐다.** 이 작업의 제한(공개 지문 값 불변)과 충돌하므로 고치지 않았다. 영향 범위는 그 분기를 임시로 지우고 지문 골든을 다시 만들어 세었다(커밋하지 않고 되돌렸다). 저장소의 정의 142개 중 8개의 공개 지문이 바뀐다. 이 시험용 fixture 2개를 빼면 6개이고, 그중에는 `verification/1.0-consumers/apps/taskshare/app.aip`와 `porting/flaskbb/app.aip`가 있다. 현재 시험은 서버의 실제 동작(`create_time_url_http`)과 정본 모델의 `acceptsValue:false`로 이 차이를 사실로 고정한다.
+TS 쪽을 서버와 맞추려면 `create_value_type`의 `never` 분기를 지워야 하고, 그러면 **Time·Url 필드를 create에 노출한 정의의 TS 모듈 텍스트, 곧 기존 공개 지문이 바뀐다.** 이 작업의 제한(공개 지문 값 불변)과 충돌하므로 고치지 않았다. 영향 범위는 그 분기를 임시로 지우고 지문 골든을 다시 만들어 세었다(커밋하지 않고 되돌렸다). 저장소의 정의 142개 중 8개의 공개 지문이 바뀐다. 이 시험용 fixture 2개를 빼면 6개이고, 그중에는 `verification/1.0-consumers/apps/taskshare/app.aip`와 [historical source retired]가 있다. 현재 시험은 서버의 실제 동작(`create_time_url_http`)과 정본 모델의 `acceptsValue:false`로 이 차이를 사실로 고정한다.
 
 ## 3. 오류 코드 레지스트리와 재시도·복구 의미
 
@@ -105,9 +107,9 @@ TS 쪽을 서버와 맞추려면 `create_value_type`의 `never` 분기를 지워
 
 - `plan-docs/backend-capability/app01-computed-native-seam/seam.aip`
 - `plan-docs/backend-capability/app01-dynamic-native-mint-reference/fixture.aip`
-- `porting/flaskbb/app.aip`
-- `product/tests/fixtures/facereview-mysql/facereview.aip`
-- `product/tests/fixtures/memoir-notes/notes.aip`
+- [historical source retired]
+- [historical source retired]
+- [historical source retired]
 - `verification/1.0-consumers/apps/taskshare/app.aip`
 - 이 작업의 시험 fixture 2개(`wire-types.aip`, `wire-types.reordered.aip`)
 

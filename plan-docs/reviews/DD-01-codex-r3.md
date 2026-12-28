@@ -1,5 +1,7 @@
 # DD-01 독립 비판 검토 — Codex 3라운드
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 검토 대상: `plan-docs/decisions/DD-01-read-composition.md` v3
 > 대조: `plan-docs/reviews/DD-01-codex-r2.md`의 잔여 수정 제안 13개
 > 판정 성격: 창시자 승인 전 에이전트 간 합의 확인이다.
@@ -49,7 +51,7 @@ I2의 “집계에도 간선 정책 적용”(`DD-01:141`)과 I7의 공개 집�
 | F3 첫 출시 호출자 | **답할 수 있음** | 자사 프론트부터 불특정 서드파티까지 구체적인 대상과 단계 도입 가능성을 보여 준다(`DD-01:211-213`). |
 | F4 특수 조회 확장 | **답할 수 있음** | `타입·권한·비용 한도`가 있는 JS/Python 확장이라는 안전 경계를 제시하고, 표준 조합과 중복하지 않는 규칙을 함께 설명한다(`DD-01:215-216`). |
 
-네 질문 모두 제품 철학·지원 범위·보안 기본값에 관한 선택이며, 내부 구현 세부를 창시자에게 떠넘기지 않는다. 비전문가도 앞의 실제 아리아리 예시와 함께 읽으면 선택의 결과를 판단할 수 있는 수준이다.
+네 질문 모두 제품 철학·지원 범위·보안 기본값에 관한 선택이며, 내부 구현 세부를 창시자에게 떠넘기지 않는다. 비전문가도 앞의 실제 historical application evidence (retired; not current proof) 예시와 함께 읽으면 선택의 결과를 판단할 수 있는 수준이다.
 
 ## 4. 결론
 

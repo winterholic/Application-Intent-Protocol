@@ -57,9 +57,7 @@ fn scan() -> (BTreeSet<String>, BTreeSet<String>) {
 /// Exempt only known non-code expressions in their actual source file, not the same literal elsewhere.
 fn scan_source_literals(layer: &str, name: &str, text: &str, found: &mut BTreeSet<String>, bare: &mut BTreeSet<String>) {
     let text = match (layer, name) {
-        ("aip-read", "mysql_rows.rs") => {
-            text.replace("malformed(\"UUID\")", "malformed(\"uuid\")").replace("json!(\"OPEN\")", "json!(\"open\")")
-        }
+        ("aip-read", "mysql_rows.rs") => text.replace("malformed(\"UUID\")", "malformed(\"uuid\")").replace("json!(\"OPEN\")", "json!(\"open\")"),
         ("aip-transport", "durable.rs") => text.replace(
             "matches!(state.as_str(), \"FAILED\" | \"PENDING\" | \"UNKNOWN\")",
             "matches!(state.as_str(), \"FAILED\" | \"PENDING\" | \"unknown\")",
@@ -81,11 +79,9 @@ fn scan_source_literals(layer: &str, name: &str, text: &str, found: &mut BTreeSe
                 r#"["WIRE.EFFECT_UNKNOWN", "WIRE.COMMIT_UNKNOWN", "WIRE.ADAPTER_UNAVAILABLE", "WIRE.OUTPUT_INVALID", "future_error"]"#,
             ),
         // Account, consent and delivery states of the privacy tables are stored data, not error codes.
-        ("aip-transport", "privacy.rs") => {
-            ["ACTIVE", "CLOSED", "DONE", "GIVE", "REFUSED", "RETAINED", "SENT", "SUSPENDED", "UNKNOWN", "WITHDRAW"]
-                .iter()
-                .fold(text.to_owned(), |t, state| t.replace(&format!("\"{state}\""), &format!("\"{}\"", state.to_lowercase())))
-        }
+        ("aip-transport", "privacy.rs") => ["ACTIVE", "CLOSED", "DONE", "GIVE", "REFUSED", "RETAINED", "SENT", "SUSPENDED", "UNKNOWN", "WITHDRAW"]
+            .iter()
+            .fold(text.to_owned(), |t, state| t.replace(&format!("\"{state}\""), &format!("\"{}\"", state.to_lowercase()))),
         _ => text.to_owned(),
     };
     scan_literals(&text, found, bare);

@@ -5,9 +5,9 @@ use super::*;
 use aip_migrate::mysql_backend::MysqlBackend;
 use aip_migrate::mysql_catalog::CatalogError;
 use aip_migrate::mysql_driver::{MysqlDeploymentFence, MysqlDriver, mysql_async};
+use aip_read::external::Mapping;
 use mysql_async::TxOpts;
 use mysql_async::prelude::Queryable;
-use aip_read::external::Mapping;
 
 const DB_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -201,13 +201,8 @@ impl MysqlAuthenticator {
                 Some(found.ok_or(AuthError::Rejected("auth.actor_missing"))?)
             }
         };
-        let grant = aip_transport::auth::DurablePrincipal {
-            issuer: claims.issuer,
-            subject: claims.subject,
-            actor_id,
-            issued_at: claims.issued_at,
-            min_iat,
-        };
+        let grant =
+            aip_transport::auth::DurablePrincipal { issuer: claims.issuer, subject: claims.subject, actor_id, issued_at: claims.issued_at, min_iat };
         aip_transport::auth::Session::new_durable(grant, claims.expires_at).map(|mut session| {
             session.actor_resource_id = public_id;
             (session, login_session)
@@ -231,9 +226,7 @@ impl aip_transport::auth::Authenticator for MysqlAuthenticator {
     fn verify_session<'a>(
         &'a self,
         token: &'a str,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<aip_transport::auth::Session, aip_transport::auth::AuthError>> + Send + 'a>,
-    > {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<aip_transport::auth::Session, aip_transport::auth::AuthError>> + Send + 'a>> {
         Box::pin(self.session(token))
     }
 }

@@ -16,8 +16,8 @@
 //!
 //! 이 파일의 Appointment overlap 기대는 미지원 진단이다. 이를 지원 기능으로 세지 않는다.
 
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
+use serde_json::{json, Value};
 
 const DOMAINS: &str = include_str!("../fixture/oss-business-domains.aip");
 

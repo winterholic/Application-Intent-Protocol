@@ -1,9 +1,9 @@
 //! P0-B in a PostgreSQL write extension: `ctx.data.apply(resource, transition, ids, key, values, expect, input)` forwards `input`
 //! to the server (Node `worker.mjs` and Python `worker.py`). The transition subtracts the amount from the locked row.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, id_wire::IdWire, plan::Caller, sqlgen};
 use aip_worker::{write::prepare_write_in_with_wire, Isolation, Lang, Worker, WorkerLimits};
+use serde_json::{json, Value};
 use std::{fs, path::PathBuf};
 
 const DB: &str = aip_test_support::test_database_url!();

@@ -1,11 +1,11 @@
 //! Liveness answers without dependencies; readiness follows the database and the deployment fence.
-use serde_json::Value;
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     server::{listen_with_apply_contract, listen_with_managed, DeploymentFence, ServerOptions},
 };
+use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

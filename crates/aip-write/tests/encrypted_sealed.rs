@@ -2,12 +2,12 @@
 //! transaction, after authorization and ID/scope determination. Reads, migration/adopt
 //! and durable rekey are not implied; the listener gate stays fenced.
 use aip_crypto::provider::LocalProvider;
+use aip_definition::{load_str, Form};
 use aip_execution::encryption::{CellLocation, DekStore, Scope};
 use aip_execution::write_sealer::StoreSealer;
-use serde_json::{json, Value};
-use aip_definition::{load_str, Form};
 use aip_read::{connect, plan::Caller, sqlgen};
 use aip_write::{apply, bundle, Knobs};
+use serde_json::{json, Value};
 use std::sync::Arc;
 
 const VALUE: &str = "project-secret-plaintext-9f2c";

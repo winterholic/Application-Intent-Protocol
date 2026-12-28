@@ -1,9 +1,9 @@
 //! The policy-writing advisories (tenant condition missing, write wider than read, public read of tenant rows) are
 //! reported with the development checks off, like the public-count notice, and never change the execution facts.
 
-use serde_json::{json, Value};
-use aip_definition_checks::load_checked;
 use aip_definition::{digest, Form};
+use aip_definition_checks::load_checked;
+use serde_json::{json, Value};
 
 const APP: &str = r#"
 actor Member

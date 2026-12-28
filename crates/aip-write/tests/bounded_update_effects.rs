@@ -1,7 +1,7 @@
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};
 use aip_write::{apply, bundle, compose, Knobs};
+use serde_json::{json, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DB: &str = aip_test_support::test_database_url!();
@@ -78,12 +78,7 @@ async fn order_state(db: &tokio_postgres::Client, schema: &str, id: i64) -> (Str
     (row.get(0), row.get(1))
 }
 
-async fn cancel(
-    db: &mut tokio_postgres::Client,
-    facts: &Value,
-    ids: &[&str],
-    actor: i64,
-) -> Result<aip_write::Applied, aip_read::plan::Reject> {
+async fn cancel(db: &mut tokio_postgres::Client, facts: &Value, ids: &[&str], actor: i64) -> Result<aip_write::Applied, aip_read::plan::Reject> {
     apply(db, facts, &json!({"apply":"SalesOrder.cancel","target":{"ids":ids}}), &caller(actor), &Knobs::default()).await
 }
 

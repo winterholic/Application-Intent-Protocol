@@ -1,6 +1,8 @@
 # UUID·외부 PostgreSQL 구현 검증 (2026-10-14)
 
-UUID와 기존 DB 채택을 구현했다. 권장 숫자 Id/owned schema와 기존 prototype marker 채택은 유지했다. 구현은 `/tmp/aip-wt-uuid` detached worktree에서 작은 커밋으로 나누고, 다른 작업자의 일반 수정 입력·Python 생성 기능과 rebase로 통합했다. 운영 DB·원본 Memoir·.env·저장된 비밀은 읽거나 변경하지 않았다.
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
+UUID와 기존 DB 채택을 구현했다. 권장 숫자 Id/owned schema와 기존 prototype marker 채택은 유지했다. 구현은 `/tmp/aip-wt-uuid` detached worktree에서 작은 커밋으로 나누고, 다른 작업자의 일반 수정 입력·Python 생성 기능과 rebase로 통합했다. 운영 DB·원본 [historical source retired] 비밀은 읽거나 변경하지 않았다.
 
 ## 실제 PostgreSQL·SDK
 
@@ -36,7 +38,7 @@ SDK 음성 대조는 숫자 resource의 성공응답에 UUID를 주면 pending�
 | V4 library 중 환경에서 실행 가능한 경로 | 34 passed, 1 ignored, 격리/프로세스 관리 8개 제외 |
 | V6 integration 62개 target 전수 시도 | 35 target 통과. 24 target은 sandbox 오류 직접 확인. 3 target은 격리 worker 시작/종료 실패로 실동작 미확인 |
 
-`bash tools/verify.sh` 전체는 로컬 worker 시작 테스트에서 중단됐다. 미실행: 이 Ttakkari 실행 환경에서 `sandbox-exec -p '(version 1)(allow default)' /usr/bin/true`조차 `sandbox_apply: Operation not permitted`(exit 71)로 거부된다. 프로세스 조회/종료 권한을 요구하는 정리 경로도 로컬에서 보증하지 않는다. V6의 `extension_unix`, `read_extensions`, `write_isolation`은 로그가 일반 worker 실패로 축약되므로 환경과의 연관은 source/probe에 따른 추론이며 해당 테스트를 통과로 합산하지 않았다.
+`bash tools/verify.sh` 전체는 로컬 worker 시작 테스트에서 중단됐다. 미실행: 이 historical application evidence (retired; not current proof) 실행 환경에서 `sandbox-exec -p '(version 1)(allow default)' /usr/bin/true`조차 `sandbox_apply: Operation not permitted`(exit 71)로 거부된다. 프로세스 조회/종료 권한을 요구하는 정리 경로도 로컬에서 보증하지 않는다. V6의 `extension_unix`, `read_extensions`, `write_isolation`은 로그가 일반 worker 실패로 축약되므로 환경과의 연관은 source/probe에 따른 추론이며 해당 테스트를 통과로 합산하지 않았다.
 
 SDK 패키징의 npm cache 쓰기는 환경 제한에 걸렸고, 프로젝트 코드를 바꾸지 않고 `/tmp` cache를 사용하는 npm wrapper로 재검증했다. HOME이나 비밀을 바꾸지 않았다. 기존 SDK 회귀 126개와 신규 실 DB 통합 1개가 포함된 최종 127개는 통과했다.
 

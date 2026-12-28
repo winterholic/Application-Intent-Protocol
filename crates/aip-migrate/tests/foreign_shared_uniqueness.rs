@@ -1,6 +1,6 @@
+use aip_definition::{Form, load_str};
 use aip_migrate::external::{Mapping, Table, plan_external};
 use futures_util::FutureExt;
-use aip_definition::{Form, load_str};
 use std::{
     collections::BTreeMap,
     panic::AssertUnwindSafe,

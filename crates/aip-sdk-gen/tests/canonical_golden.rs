@@ -2,11 +2,11 @@
 //! reference definitions. A diff here is a change of the canonical contract meaning of some definition, which must be deliberate.
 //! Like the legacy golden, the pin is keyed by the execution digest: a definition whose facts changed or that was added later is not
 //! compared, so editing a fixture elsewhere never fails this test. Re-bless with `AIP_BLESS=1 cargo test --test canonical_golden`.
-use serde_json::{json, Map, Value};
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_sdk_gen::canonical;
 use aip_sdk_gen::compatibility::Scope;
+use serde_json::{json, Map, Value};
 use std::path::Path;
 
 mod common;

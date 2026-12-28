@@ -2,13 +2,13 @@
 //! plaintext into an encrypted column without a sealer, and no caller control over ids, index values or sealed-looking text.
 use aip_crypto::fingerprint::Keys;
 use aip_crypto::provider::LocalProvider;
+use aip_definition::{load_str, Form};
 use aip_execution::blind_index::{BlindIndexer, BlindTagger};
 use aip_execution::encryption::DekStore;
 use aip_execution::write_sealer::StoreSealer;
-use serde_json::json;
-use aip_definition::{load_str, Form};
 use aip_read::{connect, plan::Caller, sqlgen};
 use aip_write::{apply, bundle, Knobs};
+use serde_json::json;
 use std::sync::Arc;
 
 const SOURCE: &str = r#"

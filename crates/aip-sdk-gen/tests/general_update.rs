@@ -187,11 +187,7 @@ operation read measure {
                 aip_sdk_gen::contract_ts_with_all_extensions(&baseline, wire),
                 "{form:?} {wire:?}"
             );
-            assert_eq!(
-                aip_sdk_gen::contract_module_python(&actual, wire),
-                aip_sdk_gen::contract_module_python(&baseline, wire),
-                "{form:?} {wire:?}"
-            );
+            assert_eq!(aip_sdk_gen::contract_module_python(&actual, wire), aip_sdk_gen::contract_module_python(&baseline, wire), "{form:?} {wire:?}");
         }
         for (valid, invalid) in [("List(Text,4)", "List(Text,65)"), ("note?:Text?", "name:Text")] {
             let malformed = text.replace(valid, invalid);

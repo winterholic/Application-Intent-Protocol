@@ -5,11 +5,11 @@
 //! 안전하게 수행할 수 있도록 추상화한다.
 
 use crate::capability::{CapabilityPrincipal, MongoCapability, RedisCapability};
-use serde_json::Value;
 use aip_read::backend::RelationalBackend;
 use aip_read::id_wire::IdWire;
 use aip_read::plan::{Plan, Reject};
 use aip_read::sqlgen::Dialect;
+use serde_json::Value;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -150,10 +150,8 @@ mod tests {
             let err = host.mongo(&principal, collection, &request).await.unwrap_err();
             assert_eq!(err.code, "WIRE.ADAPTER_UNAVAILABLE");
         }
-        for (key, request) in [
-            ("catalog:version", serde_json::json!({"command":"exists"})),
-            ("queue:pending", serde_json::json!({"command":"get"})),
-        ] {
+        for (key, request) in [("catalog:version", serde_json::json!({"command":"exists"})), ("queue:pending", serde_json::json!({"command":"get"}))]
+        {
             let err = host.redis(&principal, key, &request).await.unwrap_err();
             assert_eq!(err.code, "WIRE.ADAPTER_UNAVAILABLE");
         }

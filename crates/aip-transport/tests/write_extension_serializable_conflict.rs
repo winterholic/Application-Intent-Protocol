@@ -1,7 +1,6 @@
 //! A SERIALIZABLE write extension that loses a race must say `WIRE.CONFLICT` (retryable), never `WIRE.INTERNAL`.
 //! PostgreSQL reports a serialization failure on whichever statement notices the read/write dependency first, and one of
 //! them is the `UPDATE aip_idem SET result` that records the extension's result before COMMIT.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, id_wire::IdWire, sqlgen};
 use aip_sdk_gen::contract_fingerprint_with_all_extensions;
@@ -11,6 +10,7 @@ use aip_transport::{
         listen_with_prototype_deployment_launch, DeploymentFence, ReadExtensions, ServerOptions, WorkerIsolation, WorkerLang, WorkerLaunchConfig,
     },
 };
+use serde_json::{json, Value};
 use std::{fs, net::SocketAddr, path::PathBuf, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

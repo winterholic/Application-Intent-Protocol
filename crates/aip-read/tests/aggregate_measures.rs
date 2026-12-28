@@ -1,8 +1,8 @@
 //! sum/min/max 집계. 값을 드러내는 집계는 정책 필드를 거부하고, 빈 집합 규칙(sum 0, min/max null)을 지킨다.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller};
 use aip_read::{connect, execute, sqlgen};
+use serde_json::{json, Value};
 
 const DEF: &str = "
 resource Member { fields { id: Id } }

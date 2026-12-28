@@ -3,9 +3,9 @@
 //! meta schema's `aip_rate_limits` over a sliding window, shared by every server instance on the database. Run with `-- --ignored`
 //! against a run-owned container.
 mod support;
-use serde_json::{Value, json};
 use aip_transport::admission::RatePolicy;
 use aip_transport::infrastructure::Infrastructure;
+use serde_json::{Value, json};
 use std::time::Duration;
 use support::{Fixture, Options, SERIAL};
 

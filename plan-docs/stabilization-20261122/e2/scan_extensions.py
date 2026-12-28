@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """Compare what a definition declares for each extension (`access`) with what the extension code calls on `ctx`.
 
-Usage (from the repository root, after `cargo build --manifest-path spikes/spike-v1-fixture/Cargo.toml`):
+Usage (from the repository root, after `cargo build --manifest-path crates/aip-definition/Cargo.toml`):
     python3 plan-docs/stabilization-20261122/e2/scan_extensions.py [--bin PATH] [--json] [DEFINITION ...]
 
-With no definition it takes every `.aip` under the repository that has an `extension`, `operation` or job block, except the
-legacy copy under porting/infisical/tests/legacy. The scan is textual: a call with a computed resource name is reported as
+With no definition it takes every `.aip` under the repository that has an `extension`, `operation` or job block, within the current working tree. The scan is textual: a call with a computed resource name is reported as
 `dynamic`, and code outside the named function is not attributed to it. It is evidence for the table in `e2-extension-access.md`,
 not a verifier. A read extension that never states `read.<Resource>` is expected to show `undeclared read`: that is the R1 gap.
 """
 import json, os, re, subprocess, sys
 
 ROOT = os.getcwd()
-SKIP = ("node_modules", "/target/", "/.git/", "porting/infisical/tests/legacy")
+SKIP = ("node_modules", "/target/", "/.git/")
 CALL = re.compile(r"ctx\.data\.(read|aggregate|apply|create)\(\s*(?:[\"']([A-Za-z_][\w.]*)[\"'](?:\s*,\s*[\"']([A-Za-z_]\w*)[\"'])?)?")
 READ_NAME = re.compile(r"[\"']?read[\"']?\s*[:=]\s*[\"']([A-Za-z_]\w*)[\"']")
 MONGO = re.compile(r"ctx\.mongo\.(\w+)\(\s*[\"']([\w.:*-]+)[\"']")

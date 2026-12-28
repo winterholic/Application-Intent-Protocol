@@ -6,8 +6,8 @@
 //! Run-owned Redis only. `AIP_TEST_REDIS_TLS_PORT` is the loopback TLS port, `AIP_TEST_REDIS_TLS_DIR` the directory that holds
 //! `ca.crt` and `other.crt`, and the password is `fixture-tls-only`. Ignored by default (fixture of
 //! `.github/workflows/native-store-hardening.yml`).
-use serde_json::json;
 use aip_worker::{CapabilityPrincipal, RedisCapability, RedisDriverCapability};
+use serde_json::json;
 use std::{collections::HashSet, path::PathBuf, time::Duration};
 
 const PASSWORD: &str = "fixture-tls-only";

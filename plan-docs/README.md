@@ -1,5 +1,7 @@
 # AIP plan-docs
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 상태: 2026-10-03 통합 지침과 2026-10-09 백엔드 기능 포괄성 지침을 따른다. 창시자가 밝힌 목적·제품 구조와 에이전트의 미검증 상세 설계를 구분한다. 지침 보관이나 감사 착수가 설계안 전체 승인인 것은 아니다.
 
 이 폴더는 AIP 설계와 실행 근거를 기록한다. 작은 실험의 실행 결과는 최종 설계 승인이 아니다. 2026-10-05 사용자가 운영 인증·일반 마이그레이션·제품 통합을 명시적으로 요청했으므로, 기존 `crates/` 보존 범위에서 새 `aip service` 조립층을 추가했다. 현재 경로와 한계는 [제품 서비스](../crates/aip-service/README.md), [진행 현황](STATUS.md)을 따른다.
@@ -25,7 +27,7 @@
 | A | [창시자 의도 반영표](alignment/A-founder-intent-matrix.md) | 7가지 원칙·각 FOUNDER 항목의 코드/설계 대응과 누락 |
 | B | [결정 상태 재분류](alignment/B-decision-reclassification.md) | 질문 25개·Q0~Q9·14개 의제, 확정 목적과 미정 상세 |
 | C | [문법 고도화 제안](alignment/C-syntax-proposal.md) | A/E/H 서버 작성, 프론트 read/apply, 조합·공식 확장·metadata |
-| D | [개발 경험 비교](alignment/D-development-experience.md) | 실제 아리아리 소스 근거, 10개 시나리오와 측정 방법 |
+| D | [개발 경험 비교](alignment/D-development-experience.md) | 실제 historical application evidence (retired; not current proof) 소스 근거, 10개 시나리오와 측정 방법 |
 | E | [기술적 이견·검증](alignment/E-technical-risks.md) | 반례·실험 관문·미실행 범위와 Claude 미참여 한계 |
 
 이 문서 세트는 **설계와 소스 대조 결과**다. 신규 문법/SDK/planner/worker가 실행된 결과는 아니다. [독립 대조 기록](reviews/INTEGRATED-codex-luna-r1.md)에 실제 발견과 반영을 남겼다.

@@ -1,9 +1,9 @@
 //! Internal natural-key write reuses the same transaction and journal as direct SQL writes.
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, id_wire::IdWire, plan::Caller, sqlgen};
-use aip_write::conflict::UpsertSpec;
 use aip_transport::{handle, handle_internal_upsert};
+use aip_write::conflict::UpsertSpec;
+use serde_json::json;
 
 const DB: &str = aip_test_support::test_database_url!();
 const SPEC: &str = r#"

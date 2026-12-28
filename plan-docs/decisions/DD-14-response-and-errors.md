@@ -1,5 +1,7 @@
 # DD-14. 응답과 오류는 어떤 모양으로 돌려주는가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 결정 상태: **검증 필요** (새 기준: [B §5](../alignment/B-decision-reclassification.md#5-dd-문서의-현재-처리-상태))
 > 기존 에이전트 리뷰·추천은 이전 지침 아래 작성된 검토 이력이다. 제안 본문은 보존하되 새 원문과 B의 확정 기준에 충돌하면 그 기준을 우선한다.
 > 출처: DD-07(위반 응답), DD-08(응답 형식 후속), DD-11(태그), DD-13(S3·S4·S8·S9·S12가 응답 형식에 의존)이 넘긴 것.
@@ -18,7 +20,7 @@
 
 ## B. 실제 개발 시나리오
 
-### B.1 아리아리 (`기존 코드`)
+### B.1 historical application evidence (retired; not current proof) (`기존 코드`)
 
 `commons/exception/ExceptionControllerAdvice.java`, `dto/ExceptionRes.java`(`{code, message, occurredDateTime}`), 커스텀 예외 62개:
 - **안정된 오류 식별자가 없다.** 사람 문장과 숫자뿐이다.
@@ -67,7 +69,7 @@
 
 ### C.1 형식
 
-| | R1 안정 코드 + 구조화 세부(위 B.3) | R2 HTTP 상태 + 사람 문장(지금 아리아리) | R3 표준 문제 형식(RFC 9457 problem+json) |
+| | R1 안정 코드 + 구조화 세부(위 B.3) | R2 HTTP 상태 + 사람 문장(지금 historical application evidence (retired; not current proof)) | R3 표준 문제 형식(RFC 9457 problem+json) |
 |---|---|---|---|
 | AI 처리 | 코드로 분기 | 문장 해석 필요 | 코드로 분기(확장 필드) |
 | 보안 | C.3 규칙이 서면 안전 | 내부 메시지 노출(B.1) | R1과 같음 |
@@ -111,7 +113,7 @@ B.3 모양과 R3는 최상위 구조가 달라 함께 고를 수 없다. **R1을
 
 | # | 실험 | 상태 |
 |---|---|---|
-| E1 | 아리아리 커스텀 예외 62개를 안정 코드로 옮기면 몇 개가 되나 | Sonnet 추정 25~35개(분류 기준이 판단이라 근거 약함, 확인 필요) |
+| E1 | historical application evidence (retired; not current proof) 커스텀 예외 62개를 안정 코드로 옮기면 몇 개가 되나 | Sonnet 추정 25~35개(분류 기준이 판단이라 근거 약함, 확인 필요) |
 | E2 | 존재 오라클 공격(볼 수 없는 id, 다른 테넌트 행, 닫힌 필드, 유일 위반으로 숨은 행 추측, 일괄 위반 응답)이 RE-2로 막히는지 | 미수행 |
 | E3 | PoC 레지스트리 재사용 범위 | 미수행 |
 | E4 | PoC에서 외부 메시지가 응답에 합성되는 지점 전수 조사(B.2의 `db.message()` 등) | 미수행 |

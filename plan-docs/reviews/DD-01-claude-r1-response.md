@@ -1,5 +1,7 @@
 # DD-01 Codex 1라운드에 대한 Claude 응답
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 대상: `DD-01-codex-r1.md`. 사실 지적은 코드로 직접 재확인했다(2026-10-03). 수용한 것은 DD-01 v2에 반영했다.
 
 ## 1. 사실 지적 재확인
@@ -25,7 +27,7 @@
 | 3.3 | 대안 2 비용 과소평가 | 수용하되 **반론 하나** | 아래 §3 |
 | 4.1 | 결과 행 상한은 비용 통제가 아님 | 수용 | 실행 비용 예산으로 교체 |
 | 4.3 | 관계 간선 자체가 비밀일 수 있음(북마크) | 수용 | 좋은 지적. 간선 정책 추가 |
-| 4.4 | count 기본 허용은 차분 공격 | 수용 | 기본 거부 + 관계별 허용. 아리아리 화면의 북마크 수처럼 공개 집계는 명시적으로 연다 |
+| 4.4 | count 기본 허용은 차분 공격 | 수용 | 기본 거부 + 관계별 허용. historical application evidence (retired; not current proof) 화면의 북마크 수처럼 공개 집계는 명시적으로 연다 |
 | 4.5 | 존재 오라클은 행 이외에도 | 수용 | 오류 shape·목록 메타데이터까지 |
 | 4.6 | 테넌트 누락, OR 폭발, plan cache 키 | 수용 | |
 | F1 | 상위 방향과 기술 기본값을 분리해 물어야 | 수용 | |

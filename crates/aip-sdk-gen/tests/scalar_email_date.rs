@@ -1,7 +1,7 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_sdk_gen::contract_ts_with_wire;
+use serde_json::json;
 
 const SOURCE: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
 

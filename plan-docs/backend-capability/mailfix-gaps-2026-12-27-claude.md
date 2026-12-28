@@ -1,11 +1,13 @@
 # mailfix 잔여 3건 증거 (2026-12-27)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 범위: Linux CI 회귀 1건, EXEC-08 잔여, EXEC-01 잔여. 공용 ledger는 고치지 않았다. 이 문서는 실행한 증거만 적고 수용 판정은 하지 않는다.
 
-## 1. Linux CI 회귀: FlaskBB 메일 connect-stage 복구 (met)
+## 1. Linux CI 회귀: historical application evidence (retired; not current proof) 메일 connect-stage 복구 (met)
 
-- 증상: `worker-jobs-linux.yml` run 51992337593(SHA 37a44af9), 단계 "Verify isolated FlaskBB mail delivery and connect-stage recovery", `porting/flaskbb/tests/mail-jobs.test.mjs:188`이 `fetch failed ... ECONNREFUSED`로 실패.
-- 원인(제품 회귀, 테스트 가정 아님): f17e8721이 PostgreSQL job settle 경로에 `eprintln!("job_attempt_finished ...")`를 넣었다. FlaskBB harness(`porting/flaskbb/tests/harness.mjs`)는 서버 기동 뒤 `server.stdout.destroy(); server.stderr.destroy()`로 파이프를 닫는다. 첫 job attempt가 settle될 때 `eprintln!`이 닫힌 파이프에서 panic해 서버 프로세스가 exit 1로 죽었고 SDK는 서버 포트에 ECONNREFUSED를 받았다. 로컬에서 이전 바이너리는 job 완료 약 2.2초 뒤 서버가 `SRVEXIT 1`(other side closed)로 죽고 수정 바이너리는 살아 있음을 재현했다.
+- 증상: `worker-jobs-linux.yml` run 51992337593(SHA 37a44af9), 단계 "Verify isolated historical application evidence (retired; not current proof) mail delivery and connect-stage recovery", [historical source retired]이 `fetch failed ... ECONNREFUSED`로 실패.
+- 원인(제품 회귀, 테스트 가정 아님): f17e8721이 PostgreSQL job settle 경로에 `eprintln!("job_attempt_finished ...")`를 넣었다. historical application evidence (retired; not current proof) harness([historical source retired])는 서버 기동 뒤 `server.stdout.destroy(); server.stderr.destroy()`로 파이프를 닫는다. 첫 job attempt가 settle될 때 `eprintln!`이 닫힌 파이프에서 panic해 서버 프로세스가 exit 1로 죽었고 SDK는 서버 포트에 ECONNREFUSED를 받았다. 로컬에서 이전 바이너리는 job 완료 약 2.2초 뒤 서버가 `SRVEXIT 1`(other side closed)로 죽고 수정 바이너리는 살아 있음을 재현했다.
 - 수정(7501ae84): `spike_v6_transport::log_line!`(닫힌 stderr에서 panic하지 않는 `let _ = writeln!`)을 만들고 런타임의 모든 `eprintln!`을 바꿨다(spike-v6-transport, aip-service의 mysql_jobs·brokers). 테스트는 약화하지 않았다.
 - 회귀 테스트: `spikes/spike-v6-transport/tests/log_line_closed_stderr.rs::log_line_survives_a_closed_stderr_pipe`(자식 프로세스를 stderr 읽기 끝을 닫은 채 실행). 매크로를 `eprintln!`으로 되돌린 대조 실행은 FAILED였다. CI 단계 "Run durable worker, retry, schedule, webhook and outbox jobs"에 `--test log_line_closed_stderr`를 추가했다.
 - CI: run 51995663493(SHA 7501ae84) 전체 success이고 mail 단계 success. 이후 SHA 3ba22bab의 run 51999092042와 c963440f의 51999349548에서도 mail 단계 success, 최종 5458c5a5의 run 52002290774 전체 success.

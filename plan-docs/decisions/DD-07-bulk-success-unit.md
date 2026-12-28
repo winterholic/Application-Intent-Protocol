@@ -1,5 +1,7 @@
 # DD-07. 같은 동작을 여러 건에 한 번에 적용하다 일부가 안 되면 어떻게 하는가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 결정 상태: **검증 필요** (새 기준: [B §5](../alignment/B-decision-reclassification.md#5-dd-문서의-현재-처리-상태))
 > 기존 에이전트 리뷰·추천은 이전 지침 아래 작성된 검토 이력이다. 제안 본문은 보존하되 새 원문과 B의 확정 기준에 충돌하면 그 기준을 우선한다.
 > 범위: DD-02의 **bulk capability**(같은 capability를 여러 대상에 적용)의 성공 단위. DD-02 W-I4·W-I7이 "T11 `[미정]`"으로 넘긴 질문이다. **C'(묶음)는 범위 밖**이다. C'의 성공 단위는 DD-02가 이미 "함께 성공 또는 함께 실패"로 정의했다. "실행 전에 미리 확인하는 기능"도 이 문서에서 뺐다(C.4, 후속 후보).
@@ -19,11 +21,11 @@
 
 ---
 
-## B. 실제 개발 시나리오: 아리아리 지원자 일괄 승인
+## B. 실제 개발 시나리오: historical application evidence (retired; not current proof) 지원자 일괄 승인
 
 ### B.1 기존 코드 (`기존 코드`)
 
-`ariari-backend/.../domain/recruitment/apply/ApplyService.java` 94~124행 `approveApplies`(요약):
+[historical source retired] 94~124행 `approveApplies`(요약):
 
 ```java
 @Transactional
@@ -52,11 +54,11 @@ public void approveApplies(Long reqMemberId, List<Long> applyIds) {
 3. **빈 목록은 컨트롤러가 막는다**(`ApplyController.java` 62~64행 `InvalidListParamException`). 진짜 결함은 **보낸 id가 모두 존재하지 않을 때** `applies.get(0)`에서 500이 나는 것, 그리고 일부 id가 없으면 `findAllBy...`가 조용히 빼 버려 호출자가 몇 건이 처리됐는지 모르는 것이다(회원 상태 일괄 변경 `ClubMemberService.modifyStatusTypes`도 같음).
 4. **권한 검사 앞의 동아리 검사.** 같은 동아리 검사(99~104행)가 권한 검사(106~107행)보다 먼저 와서, 권한 없는 사람도 응답 차이(`NotSameClubsAppliesException` / 500 / `NotBelongInClubException`)로 id의 존재와 소속을 추측할 수 있다(코드 읽기로 추정, 실행 확인 안 함). 기존 코드를 정답으로 보면 안 되는 사례다.
 5. **확인 후 쓰기.** 이미 회원인지 확인(114행) 뒤 저장(121행)이라, 같은 지원자를 두 요청이 동시에 승인하면 중복 회원이 생길 수 있다(ClubMember 유일 제약 여부는 확인 필요). DD-02 W-I5가 선행 조건이다.
-6. 프론트는 실패 시 항목 구분 없이 고정 문구만 보여 준다(`ariari-frontend/.../applicationStatus/content/mainSection.tsx` 101~103행, Sonnet 확인).
+6. 프론트는 실패 시 항목 구분 없이 고정 문구만 보여 준다([historical source retired] 101~103행, Sonnet 확인).
 
 ### B.2 지난 AIP PoC (`기존 코드`)
 
-- `ApproveApplies`(`examples/ariari/app.aip` 604~612행)는 이미 **전체 단위**이고 대상 상한 `max 100`이 있다.
+- `ApproveApplies`([historical source retired] 604~612행)는 이미 **전체 단위**이고 대상 상한 `max 100`이 있다.
 - 항목별 처리 `each … partial`은 구현돼 있다(`crates/aip-runtime/src/exec.rs` 245~261행, 항목마다 `SAVEPOINT`). 결과 형식은 `{index, ok}` / `{index, ok:false, error}`이고 `value`는 없다(253·257행). 실제 쓰임은 이미지 업로드다(`app.aip` 686행 근처). 롤백된 항목의 업로드 스테이징 정리는 확인 필요.
 
 ### B.3 대안별 응답 (`개념 예시`)
@@ -82,7 +84,7 @@ await aip.apply("Apply", "approve", { ids: thirty })
 
 | | 전체 단위 | 항목별 단위 |
 |---|---|---|
-| 첫 위반에서 멈춤 | U1 (현 아리아리) | 해당 없음 |
+| 첫 위반에서 멈춤 | U1 (현 historical application evidence (retired; not current proof)) | 해당 없음 |
 | 모든 위반 수집 | **U4** | U2 |
 
 | 누가 정하나 | 내용 |
@@ -120,7 +122,7 @@ await aip.apply("Apply", "approve", { ids: thirty })
 - 점검과 실행 사이에 상태가 바뀌면 "된다고 했는데 실패"가 남는다. 실패 확률을 줄일 뿐 실패 모드를 없애지 않는다.
 - 점검은 잠금 없이 읽으므로 집합 불변식은 근사값이다.
 - 점검 응답이 대상의 상태를 알려 주는 새 노출 표면이 된다(반복 호출로 집계 정보 획득 가능).
-- 아리아리에 앱별 사전 검사가 있었다는 증거가 없어, "앱마다 쓰던 사전 검사가 사라진다"는 근거가 없었다.
+- historical application evidence (retired; not current proof)에 앱별 사전 검사가 있었다는 증거가 없어, "앱마다 쓰던 사전 검사가 사라진다"는 근거가 없었다.
 
 U4가 같은 정보(어느 항목이 왜 안 되는지)를 새 호출 없이 준다. 다만 U4가 "한 번에 모두" 모으는 것은 쓰기 전에 검사할 수 있는 위반이고, 집합 불변식처럼 커밋 시점에만 판정되는 위반은 그때 따로 보고된다. 화면이 실행 전에 "승인 가능한 지원자"만 보여 주고 싶다면, DD-01 읽기 조합에서 행마다 "전이 가능 여부"를 파생 값으로 돌려주는 방법(U5)이 먼저 검토 대상이다. 이 값은 정책 평가 결과를 읽기 값으로 노출하는 것이라 DD-10(소유 관계에서 나오는 값)의 범위 밖이고, 담당 문서가 아직 없다(후속 결정 문서 후보). 그것도 부족하다고 E1에서 확인되면 별도 결정 문서로 연다.
 
@@ -130,7 +132,7 @@ U4가 같은 정보(어느 항목이 왜 안 되는지)를 새 호출 없이 준
 
 | 원칙 | 관계 |
 |---|---|
-| 반복 흡수 | 아리아리 일괄 쓰기 4개(`approveApplies`·`refuseApply`·`processApply`·`modifyStatusTypes`)가 같은 "조회 → 첫 위반 throw" 패턴이다. 결과 형식과 위반 수집을 표준으로 흡수 |
+| 반복 흡수 | historical application evidence (retired; not current proof) 일괄 쓰기 4개(`approveApplies`·`refuseApply`·`processApply`·`modifyStatusTypes`)가 같은 "조회 → 첫 위반 throw" 패턴이다. 결과 형식과 위반 수집을 표준으로 흡수 |
 | 한 의도 한 구조 | U4 기본 + U7(서버 선언 예외)이면 호출자 선택지가 없다 |
 | 서버 최종 통제(W-I6) | 순서·잠금·성공 단위를 서버가 정한다 |
 | 정보 노출(W-I9) | C.3-1·3으로 위반 응답과 판정 순서가 오라클이 되지 않게 |
@@ -141,7 +143,7 @@ U4가 같은 정보(어느 항목이 왜 안 되는지)를 새 호출 없이 준
 
 | # | 실험 | 확인하는 것 |
 |---|---|---|
-| E1 | 아리아리 일괄 쓰기 전체를 모아 업무별로 "항목별 처리가 꼭 필요한가"와 "실행 전에 가능 여부를 보여 줘야만 하는가" 판정 | U7 예외의 실제 빈도, U5·점검 필요성 |
+| E1 | historical application evidence (retired; not current proof) 일괄 쓰기 전체를 모아 업무별로 "항목별 처리가 꼭 필요한가"와 "실행 전에 가능 여부를 보여 줘야만 하는가" 판정 | U7 예외의 실제 빈도, U5·점검 필요성 |
 | E2 | 집합 불변식이 있는 일괄(관리자 일괄 강등 등)에서 U4와 U2의 결과 차이 | 항목별의 순서 의존 문제 |
 | E3 | 동시에 같은 지원자를 승인하는 두 요청(W-I5 선행 조건) | 동시성 |
 | E4 | PoC `each partial`에서 실패 항목의 업로드 스테이징이 정리되는지 코드 추적 | 항목별 재사용 가능성 |

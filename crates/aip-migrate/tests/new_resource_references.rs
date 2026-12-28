@@ -1,6 +1,6 @@
+use aip_definition::{Form, load_str};
 use aip_migrate::{apply, init, plan, preflight};
 use serde_json::json;
-use aip_definition::{Form, load_str};
 
 const DB: &str = aip_test_support::test_database_url!();
 

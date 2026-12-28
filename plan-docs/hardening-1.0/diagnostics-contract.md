@@ -1,5 +1,7 @@
 # 진단 JSON 최소 기계 판독 계약 (설계안)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 - 상태: 초안. 소유자 검토 전이며 최종 범위는 소유자가 확정한다.
 - 기준: `origin/main` 0c5d108d, 측정일 2026-11-21.
 - 범위: 설계 문서만이다. 진단 출력 코드, 시험, `COMPATIBILITY.md`의 호환 약속은 이 작업에서 바꾸지 않았다. 4절의 "보장"은 이 문서가 제안하는 후보이고 현재 약속이 아니다.
@@ -13,7 +15,7 @@
 3. 변경 가능으로 두는 것은 `message`의 문구, `help`, `scope`, `explain`, `anchor`의 비 line 형식, `executionDigest`의 값, 키 순서와 공백, 배열 순서다.
 4. 위치는 1 기준이고 열은 Unicode 코드 포인트(scalar value) 단위다. 현재 구현이 이미 이렇게 동작하며(5.2절 측정) 바꿀 필요가 없다.
 5. 현재 구현은 이 계약을 일부 만족하지 못한다. 가장 큰 차이는 위치 없는 진단이 `line: 0, column: 0`을 내는 점, 경고에 `line`·`column`이 없고 `anchor` 문자열뿐인 점, 키 집합 정확 비교 시험이 가산 변경을 막는 점, 버전 표지가 없는 점, 레지스트리에 폐기 상태를 둘 수 없는 점이다(7절, G1부터 G10).
-6. 저장소 안의 실제 소비자가 이미 메시지 문구를 매칭한다(`flaskbb-post-order.yml`의 `"expose apply" in d["message"]`). 문구를 고정하지 않으려면 이 소비자가 코드만 보고 판정할 수 있게 코드 입도를 먼저 조정해야 한다(G9).
+6. 저장소 안의 실제 소비자가 이미 메시지 문구를 매칭한다([historical source retired]의 `"expose apply" in d["message"]`). 문구를 고정하지 않으려면 이 소비자가 코드만 보고 판정할 수 있게 코드 입도를 먼저 조정해야 한다(G9).
 
 ## 2. 현재 출력 전수
 
@@ -26,7 +28,7 @@
 | ok_min | `actor`와 `resource` 하나뿐인 정의 | 정상(경고 없음) | 0 | 158B JSON | 0B |
 | recruitment | `spikes/spike-v1-fixture/fixture/recruitment.aip` | 정상 + 경고 1건 | 0 | 660B JSON | 0B |
 | recruitment_dev | 같은 파일, `--dev-checks` | 정상 + 경고 1건 | 0 | 660B JSON | 0B |
-| flaskbb, facereview | `porting/flaskbb/app.aip`, `facereview.aip` | 경고 1건, 5건 | 0 | JSON | 0B |
+| historical application evidence (retired; not current proof), historical application evidence (retired; not current proof) | [historical source retired], [historical source retired] | 경고 1건, 5건 | 0 | JSON | 0B |
 | unused_pred_dev | 쓰이지 않는 predicate, `--dev-checks` | 경고(비 line anchor) | 0 | 323B JSON | 0B |
 | unreachable_dev | budget 없는 `expose read`, `--dev-checks` | 경고(비 line anchor) | 0 | 417B JSON | 0B |
 | f1_unknown_key | recruitment에서 `sort`를 `sorts`로 바꿈 | 실패, 진단 1건 | 1 | 0B | 497B JSON |
@@ -62,7 +64,7 @@
 | `workers.extensions[].implementation` | string | 항상 | `recruitment.stats` | |
 | `workers.extensions[].kind` | string | 항상 | `read` | 다른 값의 전체 집합은 확인 필요 |
 
-`anchor`의 형식은 코드로 확인한 다섯 가지다. `line:<n>:col:<m>`(컴파일러가 낸 경고), `predicate:<이름>`, `resource:<이름>`, `transition:<resource>.<전이>`, `create:<resource>`(나머지 넷은 `--dev-checks`로 켜지는 경고, `spikes/spike-v11-dev-checks/src/lib.rs:65,91,154,160`). 기본 실행에서 나오는 경고는 `ALWAYS_ON` 네 코드이고 모두 `line:` 형식이다(같은 파일 `ALWAYS_ON`, 관측: recruitment, flaskbb, facereview).
+`anchor`의 형식은 코드로 확인한 다섯 가지다. `line:<n>:col:<m>`(컴파일러가 낸 경고), `predicate:<이름>`, `resource:<이름>`, `transition:<resource>.<전이>`, `create:<resource>`(나머지 넷은 `--dev-checks`로 켜지는 경고, `spikes/spike-v11-dev-checks/src/lib.rs:65,91,154,160`). 기본 실행에서 나오는 경고는 `ALWAYS_ON` 네 코드이고 모두 `line:` 형식이다(같은 파일 `ALWAYS_ON`, 관측: recruitment, historical application evidence (retired; not current proof), historical application evidence (retired; not current proof)).
 
 실패 출력, 정의 오류(stderr, 종료 1). 근거는 `crates/aip-service/src/lib.rs:566-587`과 `spikes/spike-v1-fixture/src/diag.rs:65-83`이다.
 
@@ -100,7 +102,7 @@
 | 명령행 사용법 오류(clap) | 2 | stderr에 평문. JSON 아님 |
 | stdout이 닫힌 경우(`BrokenPipe`) | 0 | 출력이 전달되지 않았어도 성공 처리(`lib.rs:1787`, 추론) |
 
-경고는 종료 코드를 바꾸지 않는다(flaskbb 경고 1건에서 종료 0).
+경고는 종료 코드를 바꾸지 않는다(historical application evidence (retired; not current proof) 경고 1건에서 종료 0).
 
 ### 2.4 위치 필드가 실제로 세는 것 (측정)
 
@@ -126,8 +128,8 @@
 
 | 소비자 | 읽는 것 | 위치 | 이 문서에 주는 의미 |
 | --- | --- | --- | --- |
-| flaskbb CI 단계 | 종료 코드 1, `ok is False`, `diagnostics[].code == "DEF.UNKNOWN_SYMBOL"`, 같은 항목의 `message`에 `"expose apply"` 부분 문자열(`2>&1`로 합쳐 읽음) | `.github/workflows/flaskbb-post-order.yml:208-213` | 코드와 종료 코드뿐 아니라 메시지 문구를 이미 매칭한다. 한 코드가 여러 상황을 덮어 문구로 구분하고 있다 |
-| infisical 계약 시험 | 성공 시 stdout JSON의 `ok`와 `advisories[].code`, 실패 시 종료 코드 비영과 stderr 텍스트 안의 코드 문자열 | `porting/infisical/tests/test_encryption_contract.py:32-81` | `code`와 경고 코드 집합에 의존한다. `--dev-checks`의 경고 코드도 읽는다 |
+| historical application evidence (retired; not current proof) CI 단계 | 종료 코드 1, `ok is False`, `diagnostics[].code == "DEF.UNKNOWN_SYMBOL"`, 같은 항목의 `message`에 `"expose apply"` 부분 문자열(`2>&1`로 합쳐 읽음) | [historical source retired] | 코드와 종료 코드뿐 아니라 메시지 문구를 이미 매칭한다. 한 코드가 여러 상황을 덮어 문구로 구분하고 있다 |
+| historical application evidence (retired; not current proof) 계약 시험 | 성공 시 stdout JSON의 `ok`와 `advisories[].code`, 실패 시 종료 코드 비영과 stderr 텍스트 안의 코드 문자열 | [historical source retired] | `code`와 경고 코드 집합에 의존한다. `--dev-checks`의 경고 코드도 읽는다 |
 | 앱 패키저 | 성공 stdout JSON의 `workers.required`, `workers.extensions[].name`, `.implementation` | `product/tools/app-package.mjs:32-47,156` | `workers`는 진단이 아니지만 같은 JSON의 소비자다. JSON 파싱 실패 시 조용히 검증을 건너뛴다(fail-open) |
 | 아카이브·패키지 스크립트 | 종료 코드만 | `scripts/package-cli-archive.sh:40`, `product/tests/app-package-e2e.test.mjs:55` | 종료 코드 의미가 가장 값싸고 가장 널리 쓰인다 |
 | CLI 시험 | 키 집합, 타입, `line` 56, `column` 5, 코드, severity, 종료 코드 | `crates/aip-cli/tests/service.rs:21-63` | 현재 고정의 범위 |
@@ -160,7 +162,7 @@
 | --- | --- | --- | --- |
 | 종료 코드 | 보장 | 0은 정의 수용, 1은 보고된 실패(JSON이 stderr), 2는 명령행 사용법 오류(JSON 아님) | 모든 소비자가 읽는다. 비용이 가장 낮다 |
 | 스트림 위치 | 보장 | 성공 JSON은 stdout, 실패 JSON은 stderr에 한 줄. 실패 시 stdout은 비어 있다 | 시험이 이미 고정(`service.rs:47`). 성공 시 stderr 비어 있음은 보장하지 않는다(미래 사용 중단 안내용 여지) |
-| `ok` | 보장 | bool. 종료 0이면 `true`, 아니면 `false` | 시험, infisical, flaskbb가 읽는다 |
+| `ok` | 보장 | bool. 종료 0이면 `true`, 아니면 `false` | 시험, historical application evidence (retired; not current proof), historical application evidence (retired; not current proof)가 읽는다 |
 | 실패 `code` | 조건부 보장 | string. 정의 오류 봉투는 `DEF.INVALID_DEFINITION` 고정. 그 밖의 값(`SOURCE_IO` 등)은 영역 접두가 없는 잠정 값이며 보장하지 않는다 | G5 |
 | `diagnostics` | 보장 | 정의 오류 봉투에서 비어 있지 않은 배열 | 추론: `Err(Vec<Diag>)` |
 | `diagnostics[].code`, `advisories[].code` | 보장 | `DEF.`로 시작하는 레지스트리 코드 문자열. 의미는 5.1절 규칙에 따라 고정 | CI·시험이 매칭한다. 이 문서의 중심 보장 |
@@ -192,7 +194,7 @@
 5. 폐기. 폐기는 "더 이상 내지 않음"이고 "레지스트리에서 삭제"가 아니다. 폐기된 코드는 `status: retired`와 `since`, 가능하면 `replacedBy`를 달고 레지스트리에 영구히 남는다. 내지 않게 되는 사유가 (가) 입력이 이제 수용됨이면 minor에서 허용한다. (나) 같은 입력이 다른 코드로 거부됨이면 코드를 매칭하는 소비자가 깨지므로 major다. 레지스트리에서의 삭제와 코드 문자열 재사용은 하지 않는다.
 6. 심각도 변경. 경고에서 오류로 올리는 것은 3번(새 거부)으로 다룬다. 오류에서 경고로 내리는 것은 minor에서 허용한다.
 7. 문구. `message`, `help`, `scope`의 변경은 patch에서도 허용한다. 문구 변경으로 알리는 별도 약속은 하지 않는다.
-8. 코드 입도. 한 코드가 서로 다른 조치를 요구하는 상황을 덮고 있어 소비자가 문구로 구분하고 있다면(3.1절의 flaskbb CI) 코드를 나누는 것이 문구를 고정하는 것보다 싸다. 나누기는 4번의 의미 변경이므로 새 코드를 추가하는 방식으로 하고, 이 전환은 한 번만 major에서 한다(G9).
+8. 코드 입도. 한 코드가 서로 다른 조치를 요구하는 상황을 덮고 있어 소비자가 문구로 구분하고 있다면(3.1절의 historical application evidence (retired; not current proof) CI) 코드를 나누는 것이 문구를 고정하는 것보다 싸다. 나누기는 4번의 의미 변경이므로 새 코드를 추가하는 방식으로 하고, 이 전환은 한 번만 major에서 한다(G9).
 
 ### 5.2 위치의 기준
 
@@ -271,7 +273,7 @@
 | G6 | 레지스트리에 `severity`, `status`, `since`가 없고 "발생지 없는 코드가 있으면 시험 실패"라서 폐기 코드를 레지스트리에 남길 수 없다. 경고 코드인지는 이름 접두로만 안다 | `codes.rs`의 `Info`, `aip diagnostics --json` 키(`area, code, example, explain, fix, kind, title`), `diagnostics.rs`의 `every_code_is_registered_and_none_is_dead` | `Info`에 `severity`, `status`(active/retired), `since`, `replacedBy`를 더하고 시험을 retired 허용으로 바꾼다. 코드 삭제를 막는 목록 비교 시험을 둔다 | 가산(레지스트리 출력), 시험 변경 |
 | G7 | DEF 코드 안정성 규칙이 문서 한 문장뿐이고 `COMPATIBILITY.md`는 `wire-errors.md`만 지목한다. 또 `COMPATIBILITY.md`의 진단 JSON 표는 항목 키에 `scope`, `help`, `explain`이 늘 있는 것처럼 읽히는데 실제로는 없는 경우가 있다 | `COMPATIBILITY.md` 8행(읽는 법의 protocol 항)과 진단 JSON 형식 절, 관측 `g3.h.ts`, `wrong_lang` | 소유자 승인 후 5절의 규칙을 `COMPATIBILITY.md`에 옮기고 표를 "선택"으로 고친다. 이번 작업에서는 고치지 않았다 | 문서 |
 | G8 | `DEF.SOURCE_TOO_LARGE`는 레지스트리에 있지만 `service check`가 파일을 읽을 때 같은 1 MiB 상한이 먼저 걸려 `INPUT_TOO_LARGE`(접두 없음)가 나온다. 파일 경로로는 도달하지 않는 것으로 보인다 | 관측: 1048579B 파일이 `INPUT_TOO_LARGE`. 상한 상수가 같다(`lib.rs:21`, `limits.rs:3`). 도달 불가는 추론 | 읽기 단계에서 `DEF.SOURCE_TOO_LARGE`를 진단 봉투로 내거나 레지스트리 항목의 상태를 정한다 | 동작 변화 |
-| G9 | 저장소 안 소비자가 `message` 부분 문자열로 구분한다 | `.github/workflows/flaskbb-post-order.yml:213`. `DEF.UNKNOWN_SYMBOL`은 최소 두 곳에서 다른 뜻으로 난다(`sema.rs:281`의 actor 대상, `sema.rs:520`의 enum 값). 이 CI가 보려는 `expose apply` 경우의 정확한 발생지는 확인하지 않았다(확인 필요) | `expose apply` 경우에 전용 코드를 추가하고 CI를 코드 비교로 옮긴다(5.1절 8번) | 소비자 변경 + 코드 추가 |
+| G9 | 저장소 안 소비자가 `message` 부분 문자열로 구분한다 | [historical source retired]. `DEF.UNKNOWN_SYMBOL`은 최소 두 곳에서 다른 뜻으로 난다(`sema.rs:281`의 actor 대상, `sema.rs:520`의 enum 값). 이 CI가 보려는 `expose apply` 경우의 정확한 발생지는 확인하지 않았다(확인 필요) | `expose apply` 경우에 전용 코드를 추가하고 CI를 코드 비교로 옮긴다(5.1절 8번) | 소비자 변경 + 코드 추가 |
 | G10 | `BrokenPipe`를 성공(종료 0)으로 처리하므로 "종료 0이면 JSON이 전달됨"이 깨질 수 있다 | `lib.rs:1787` | 계약에서 "종료 0은 정의 수용"만 약속하고 전달 보장은 하지 않는다고 적거나 EPIPE에서 비영 종료로 바꾼다 | 문서 또는 동작 변화(낮음) |
 
 > 2026-11-22 갱신(Track E, `plan-docs/stabilization-20261122/track-e.md`): G2, G3은 구현됐고, G1은 0:0을 유지하고 선택 필드 `located`를 더하는 방식으로 표현했으며(1:1 변경은 소유자 결정), G6은 `severity`·`status`를 더했다. G4, G5, G7, G9, G10은 `stabilization-20261122/decisions/e.md`로 넘겼다. 구현된 필드는 `stabilization-20261122/diagnostics-fields.md`에 있다. 위 표는 작성 당시(2026-11-21) 상태다.

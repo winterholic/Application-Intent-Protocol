@@ -2,11 +2,11 @@
 //! The idempotency key covers the whole bundle and stores the request with the symbols as sent, so a resend replays the stored
 //! result including the ids it made (test-plan A-S1, I-1, I-2, I-3, R-1, V-3 request side), also when the response was lost
 //! after COMMIT and while the same key races itself.
-use aip_test_fault_proxy::Fault;
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_owned_with_url, id_wire::IdWire, sqlgen};
+use aip_test_fault_proxy::Fault;
 use aip_transport::server::listen_with_apply_contract;
+use serde_json::{json, Value};
 use std::{net::SocketAddr, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

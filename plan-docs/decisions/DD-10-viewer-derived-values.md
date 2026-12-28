@@ -1,11 +1,13 @@
 # DD-10. "내가 북마크했나", "내 동아리인가" 같은 보는 사람 기준 값을 어떻게 표현하는가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 결정 상태: **검증 필요** (새 기준: [B §5](../alignment/B-decision-reclassification.md#5-dd-문서의-현재-처리-상태))
 > 기존 에이전트 리뷰·추천은 이전 지침 아래 작성된 검토 이력이다. 제안 본문은 보존하되 새 원문과 B의 확정 기준에 충돌하면 그 기준을 우선한다.
 > 출처: DD-01 E1에서 발견한 요구.
 > 분석 전제: 호출자 읽기 조합 방향은 확인됐다. DD-04의 정의 문법과 본 문서의 파생 값/정책·캐시 상세는 기술 검증 중이다.
 > 범위: 읽기 결과의 각 행에 붙는, **요청한 사람(행위자)과 그 행 사이의 도메인 관계에서 나오는 값.** 보는 사람 자신의 속성(내 학교 등)은 행마다 붙일 값이 아니라 세션 정보 후보라 범위 밖.
-> 이전 지침 토론 기록: `../reviews/DD-10-sonnet-r1.md`(아리아리 응답 DTO 전수 조사 포함), `../reviews/DD-10-sonnet-r2.md`, `../reviews/DD-10-sonnet-r3.md` (이전 지침 아래 에이전트 검토 이력; 새 기준은 B)
+> 이전 지침 토론 기록: `../reviews/DD-10-sonnet-r1.md`(historical application evidence (retired; not current proof) 응답 DTO 전수 조사 포함), `../reviews/DD-10-sonnet-r2.md`, `../reviews/DD-10-sonnet-r3.md` (이전 지침 아래 에이전트 검토 이력; 새 기준은 B)
 > 관련: `DD-01`(I1~I7, 공개 집계, 간선 정책), `DD-03`(plan cache, T-I2), `DD-09`(HTTP 캐시 열린 점)
 
 ---
@@ -18,7 +20,7 @@
 
 ## B. 실제 개발 시나리오
 
-### B.1 아리아리 응답 DTO 전수 조사 (`기존 코드`, Sonnet E1)
+### B.1 historical application evidence (retired; not current proof) 응답 DTO 전수 조사 (`기존 코드`, Sonnet E1)
 
 보는 사람 기준 값 11개를 찾았다(예: `RecruitmentData.isMyBookmark`, 상세 `isMyClub`·`isMyApply`·`myRecentApplyTempId`, 동아리 `isMyBookmark`, 댓글 `isMine`, 차단 `isBlocked`, 동아리 회원의 내 역할·상태 등). 계산 방식은 리소스마다 4종으로 갈리고 계산 위치는 11곳 안팎이다. "목록 DTO마다 같은 처리"라기보다 **리소스 종류와 계산 방식 사이에 흩어져 있다.**
 
@@ -36,7 +38,7 @@
 
 K1~K5(9개, 82%)가 "내가 소유하거나 내가 주체인 관계에서 나오는 값"이라는 한 가족이다. K6은 남이 소유한 간선이라 정책 문제, K7은 세션 정보다.
 
-### B.2 지난 AIP PoC (`기존 코드`, `examples/ariari/app.aip`)
+### B.2 지난 AIP PoC (`기존 코드`, [historical source retired])
 
 `RecruitmentList`·`RecruitmentDetail`의 `select` 안 식으로 썼다(`exists RecruitmentBookmark b where b.recruitment = r and b.member = actor`, `exists membership(actor, r.club)`, `latest ApplyDraft d … by d.createdAt`). `relation` 선언(88·139~144행 근처)과 `ClubDetail.myMembership`(207행 근처)도 선례다. 차단은 행 정책으로 처리했다(672행 근처).
 
@@ -107,7 +109,7 @@ aip.read("Recruitment", { select: { title: true, bookmarks: { mine: { exists: tr
 
 | 원칙 | 관계 |
 |---|---|
-| 반복 흡수 | 아리아리의 계산 방식 4종·계산 위치 11곳이 리소스 선언으로 |
+| 반복 흡수 | historical application evidence (retired; not current proof)의 계산 방식 4종·계산 위치 11곳이 리소스 선언으로 |
 | 호출자 표현 | 이름 고르기(V1) 또는 관계 select(V5)로 충족 |
 | 한 의도 한 구조 | 호출자 표면을 하나로(V2 제외) |
 | 서버 최종 통제 | VV-1~VV-7 |
@@ -118,9 +120,9 @@ aip.read("Recruitment", { select: { title: true, bookmarks: { mine: { exists: tr
 
 | # | 실험 | 상태 |
 |---|---|---|
-| E1 | 아리아리 응답 DTO 전수 조사 | **완료**(Sonnet). 11개, 7종류, K1~K5가 82% |
+| E1 | historical application evidence (retired; not current proof) 응답 DTO 전수 조사 | **완료**(Sonnet). 11개, 7종류, K1~K5가 82% |
 | E2 | K6 같은 "남이 쥔 간선"을 viewer 값으로 쓰려는 공격 요청이 VV-1로 막히는지, 소유 컬럼 누락이 정적 검사로 잡히는지 | 미수행 |
-| E3 | 아리아리 프론트가 `isBlocked`·`isMyBookmark`를 실제로 어떻게 쓰는지 | 미수행 |
+| E3 | historical application evidence (retired; not current proof) 프론트가 `isBlocked`·`isMyBookmark`를 실제로 어떻게 쓰는지 | 미수행 |
 
 ---
 
@@ -153,7 +155,7 @@ aip.read("Recruitment", { select: { title: true, bookmarks: { mine: { exists: tr
 
 - 2026-10-03 창시자 통합 지침 및 B §2·§5 대조: 선행 질문 대기를 제거하고 파생값 표현을 기술 제안으로 분류.
 - 2026-10-03 초안(추천 V1 + V2 일부)
-- 2026-10-03 v2: Sonnet 1라운드 반영. 아리아리 전수 조사(11개, K1~K7) 반영, V2 제외(표면 셋·의미 검사 영구 과제), V5(소유 컬럼 + mine) 추가, V1 범위를 K1~K5로, 안전 조건 VV-1~VV-7을 층 1로(소유 간선만, 행 정책 먼저, plan 매개변수·공유 캐시 금지, 만료 인증은 오류), F를 "신규 질문 없음, 종속 있음"으로, 범위에서 세션 정보(K7) 분리
+- 2026-10-03 v2: Sonnet 1라운드 반영. historical application evidence (retired; not current proof) 전수 조사(11개, K1~K7) 반영, V2 제외(표면 셋·의미 검사 영구 과제), V5(소유 컬럼 + mine) 추가, V1 범위를 K1~K5로, 안전 조건 VV-1~VV-7을 층 1로(소유 간선만, 행 정책 먼저, plan 매개변수·공유 캐시 금지, 만료 인증은 오류), F를 "신규 질문 없음, 종속 있음"으로, 범위에서 세션 정보(K7) 분리
 - 2026-10-03 v2.1: Sonnet 2라운드 미합의 3 반영. VV-1을 "소유 관계"(간선 또는 행 자체의 소유 컬럼)로 정의해 K5와 정합, VV-1a(소유 선언 전제 + 구문 검사 가능 조건, V1·V5가 같은 소유 선언 위의 표기 차이), 파생 값 종류를 서버가 행위자 참조 여부로 추론
 - 2026-10-03 v2.2: Sonnet 3라운드 합의 확인. 다듬기 3건(V1도 소유 선언 필요 표기, 구문 검사는 최상위 AND 항 제한, 간접 참조도 viewer로 판정)
 - 2026-10-03 교차 검토(`../reviews/CROSS-sonnet-r1.md`) 반영: 소유 선언이 간선 행 정책 기본값이 되게 해 중복 선언 제거(VV-1-0)

@@ -1,8 +1,10 @@
 # DD-11 독립 비판 (Sonnet, 1라운드)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 검토 대상: `plan-docs/decisions/DD-11-client-cache-invalidation.md` (초안, 미결정)
 > 기준: `docs/PRINCIPLES.md`(§2, §4 관문), 창시자 인계 의제 14(`founder-intent-handoff-2026-10-03.md` 691~710행), PART I §1(34~79행), 운영 규칙(`design-operating-rules-2026-10-03.md`)
-> 근거 코드: 아리아리 프론트 `app/` 전체, 아리아리 백엔드 `domain/` 서비스, AIP PoC `crates/aip-pg/src/writes.rs`, `crates/aip-runtime/src/subscribe.rs`
+> 근거 코드: historical application evidence (retired; not current proof) 프론트 `app/` 전체, historical application evidence (retired; not current proof) 백엔드 `domain/` 서비스, AIP PoC `crates/aip-pg/src/writes.rs`, `crates/aip-runtime/src/subscribe.rs`
 > 표기: 사실 주장 뒤 괄호에 파일:행. 직접 확인하지 못한 것은 "확인 못함".
 
 ---
@@ -16,7 +18,7 @@
 | 1-3 | `useClubFinanceMutation.tsx` 13~22행 예시 | 맞음 | `useClubFinanceMutation.tsx:13~22`. 문서 코드는 줄바꿈만 다듬은 요약 |
 | 1-4 | "34곳이 사라진다"(이탈 방지 점검 124행) | **과소 서술** | 아래 1-5 |
 | 1-5 | 조회 키는 `queryKeys.ts`와 각 훅에서 정한다 | 부분적으로 맞음 | `constants/queryKeys.ts`에는 8개뿐. 나머지는 리터럴(`["club", clubId, "finance-records"]` 등)이 훅 파일에 흩어져 있음 |
-| 1-6 | "아리아리의 쓰기 뒤 무효화가 34곳에 손으로 적혀 있다" | **범위가 좁게 잡힘** | 아래 1-7 |
+| 1-6 | "historical application evidence (retired; not current proof)의 쓰기 뒤 무효화가 34곳에 손으로 적혀 있다" | **범위가 좁게 잡힘** | 아래 1-7 |
 | 1-7 | (문서에 없음, 누락) 캐시를 안 거치는 쓰기·읽기 | 중요 누락 | 아래 |
 | 1-8 | PoC 쓰기 분석 `writes.rs`가 변경 집합 수집의 선례(C.2 71행, E3) | **틀림** | 1-9 |
 | 1-9 | PoC 구독은 매 재조회마다 권한 재평가(C.2 70행) | 맞음 | `subscribe.rs:8~11`, `refresh` 430~462행 |
@@ -27,7 +29,7 @@
 - `useMutation` 밖에서 컴포넌트가 API 쓰기를 직접 부르는 곳이 많다. 회원 역할 변경·위임·삭제(`(club)/club/management/members/content/ClubMemberContent.tsx:101,116,155`), 활동 삭제·좋아요(`components/dropdown/postBox.tsx:81,122`), 동아리 정보 수정(`components/bottomSheet/modifyClubInfoBottomSheet.tsx`의 `updateClubWithFiles`). 이들은 React Query 캐시를 쓰지 않고 `.then`으로 목록을 다시 불러온다(`ClubMemberContent.tsx:187`, `components/card/clubWithdrawalCard.tsx:113`). 쓰기 응답이 곧 새 목록이기도 하다(`api/member/api.ts:132~150`이 `ClubMemberListRes`를 돌려줌).
 - `useQuery`가 있는 파일은 9개뿐이고(`grep -rln "useQuery\b"`), 그 안의 고유 키는 약 20개다.
 
-**함의.** (1) "프론트 무효화 34곳이 사라진다"는 약속은 **이미 React Query를 쓰는 부분**에 대해서만 성립한다. 나머지 읽기·쓰기는 로컬 state와 직접 재호출이라 M2의 SDK가 가져가려면 아리아리가 SDK 캐시로 읽기 전체를 옮겨야 한다. 이것은 이탈 방지 점검의 "JS/Python 생태계" 항목에 걸린 비용이다. (2) 반대로 낡음 문제의 실제 규모는 34곳보다 크다(2장의 "빠짐").
+**함의.** (1) "프론트 무효화 34곳이 사라진다"는 약속은 **이미 React Query를 쓰는 부분**에 대해서만 성립한다. 나머지 읽기·쓰기는 로컬 state와 직접 재호출이라 M2의 SDK가 가져가려면 historical application evidence (retired; not current proof)가 SDK 캐시로 읽기 전체를 옮겨야 한다. 이것은 이탈 방지 점검의 "JS/Python 생태계" 항목에 걸린 비용이다. (2) 반대로 낡음 문제의 실제 규모는 34곳보다 크다(2장의 "빠짐").
 
 **1-8 `writes.rs`는 변경 집합 수집기가 아니다.** `crates/aip-pg/src/writes.rs`는 "프로그램 전체에서 어떤 엔티티 필드가 절대값으로 대입되는지"를 정적 분석해 버전 트리거의 동시성 판단에 쓴다(`writes.rs:1~5` 모듈 주석, `absolute_fields`/`delta_fields` 11~18행). 실행 시 어떤 행이 바뀌었는지가 아니라 **선언된 command 본문의 대입 구문**만 훑는다. DD-11이 "선례"라고 쓴 C.2 71행과 E3는 근거가 약하다. 실제로 PoC에서 "무엇이 바뀌었나"에 가장 가까운 장치는 `crates/aip-pg/src/plan/subscribe.rs:73~91`의 **테이블 단위 문장 트리거**(`AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ... FOR EACH STATEMENT` → `pg_notify('aip_changed', TG_TABLE_NAME)`)다. 페이로드는 테이블 이름뿐이고 행 id·필드는 없다. 구독이 읽는 테이블 집합은 컴파일된 질의에서 뽑는다(`aip-pg/src/plan/subscribe.rs:20` `tables_in(&query)`). 즉 PoC의 선례는 "읽기가 어느 테이블을 보는가"(읽기 쪽 의존)이며 "쓰기가 어느 행·필드를 바꿨나"가 아니다.
 
@@ -41,7 +43,7 @@
 
 ## 2. E1: 무효화 호출 대조 표
 
-방법: 34개 호출을 쓰기 단위 22묶음으로 묶고(같은 훅의 연속 호출은 한 줄), 백엔드 서비스를 읽어 그 쓰기가 실제로 바꾸는 행·파생 값·부수 효과를 대조했다. 백엔드 경로 접두는 `ariari-backend/.../domain/`. 프론트 접두는 `ariari-frontend/app/`.
+방법: 34개 호출을 쓰기 단위 22묶음으로 묶고(같은 훅의 연속 호출은 한 줄), 백엔드 서비스를 읽어 그 쓰기가 실제로 바꾸는 행·파생 값·부수 효과를 대조했다. 백엔드 경로 접두는 [historical source retired]. 프론트 접두는 [historical source retired].
 
 캐시 정책 참고: 전역 `staleTime`은 60초, `refetchOnWindowFocus: false`(`providers/QueryClientProvider.tsx:19,21`). 알림·동아리 정보·공지는 `staleTime: 0`(`useNotificationQuery.tsx:29,65`, `useClubInfoQuery.tsx:14`, `useClubNoticeQuery.tsx:15`), 지원서 총수는 `Infinity`(`useApplicationQuery.tsx:48`). 따라서 "빠짐"의 실제 증상은 `staleTime 0` 읽기는 다음 마운트에서 회복되고, 전역 기본(60초) 읽기는 최대 60초 낡은 채 남는다.
 
@@ -86,7 +88,7 @@
 
 M2가 맞히려면 엔진이 다음을 알아야 한다.
 1. 8·9: 쓰기가 삭제한 행이 어느 *파생 읽기*(`MAX(createdDateTime)`)의 입력인가. 이 의존은 쓰기 쪽에 적혀 있지 않고 **읽기 쪽 식**에 있다.
-2. 13·25: 선언된 작업의 연쇄 UPDATE(작성자 NULL 처리). 아리아리는 서비스 메서드 안의 JPQL 4개다. AIP에서는 FK 동작으로 선언되거나 확장 동작 안의 SQL이 된다.
+2. 13·25: 선언된 작업의 연쇄 UPDATE(작성자 NULL 처리). historical application evidence (retired; not current proof)는 서비스 메서드 안의 JPQL 4개다. AIP에서는 FK 동작으로 선언되거나 확장 동작 안의 SQL이 된다.
 3. 12: 쓰기가 *다른 리소스의 행을 지움*(알림). 변경 집합에 `delete` 연산이 필요하다.
 4. 6·18·19: 알림 생성은 `@TransactionalEventListener` + `REQUIRES_NEW`로 **본 쓰기와 별개 트랜잭션**에서 일어난다(`club/alarm/ClubAlarmService.java:50~51`, `member/alarm/MemberAlarmService.java:36~37`). 요청 트랜잭션에서 수집한 변경 집합은 이 행을 보지 못할 수 있다(확인 못함: 이벤트 리스너 실행이 응답 직렬화 전에 끝나는지는 Spring 설정 의존이며 이번에 확인하지 않음).
 
@@ -98,13 +100,13 @@ M2가 맞히려면 엔진이 다음을 알아야 한다.
 
 - DD-10 VV-5: "viewer 값이 든 응답은 HTTP·CDN 공유 캐시에 넣지 않는다(`private`). **viewer 값 결과 캐시는 T13 설계 전에는 쓰지 않는다**"(`DD-10-viewer-derived-values.md:98`). T13의 최신 결정 문서가 DD-11이라고 `T13-frontend-sync.md:4`가 말한다.
 - 그런데 DD-11 본문에는 viewer 값, `VV-5`, 행위자별 캐시 분리에 대한 언급이 **한 줄도 없다**(DD-11 전체 133행에서 DD-10은 참조 목록에도 빠짐. 6행 "관련"에 DD-01·02·07·08만 있음). 결과적으로 DD-10이 걸어 둔 조건("T13이 설계되면 viewer 값 캐시 허용")이 **어느 문서에서도 닫히지 않는다**.
-- 아리아리의 실제 비중: DD-10 B.1은 보는 사람 기준 값이 11개라고 했고 K1~K5가 9개다(`DD-10:20~35`). 모집 상세·목록, 동아리 정보, 댓글 등 **화면 핵심 읽기에 들어 있다**. viewer 값을 뺀 M2는 아리아리 읽기 상당수를 설명하지 못한다.
+- historical application evidence (retired; not current proof)의 실제 비중: DD-10 B.1은 보는 사람 기준 값이 11개라고 했고 K1~K5가 9개다(`DD-10:20~35`). 모집 상세·목록, 동아리 정보, 댓글 등 **화면 핵심 읽기에 들어 있다**. viewer 값을 뺀 M2는 historical application evidence (retired; not current proof) 읽기 상당수를 설명하지 못한다.
 
 viewer 값이 든 읽기에서 M2가 깨지는 구체 경로:
 
 1. **의존이 읽기 정의 안에 숨는다.** DD-10은 `isBookmarked: "exists bookmarks b where b.member = actor"`처럼 viewer 값을 *서버 리소스 선언*에 두고 호출자는 이름만 고르게 한다(`DD-10:B.3`). 그러면 "모집 목록" 읽기의 canonical 형태에는 `isBookmarked`라는 이름만 있고, 이 값이 `RecruitmentBookmark` 테이블에 의존한다는 사실은 **서버 정의에만 있다**. DD-11 C.2 71행이 "SDK: 읽기의 canonical 형태가 어느 리소스·필드를 보는지 알아야 함"이라 했지만, canonical 형태만으로는 알 수 없다. 북마크 쓰기의 변경 집합(`RecruitmentBookmark`)은 `Recruitment` 읽기와 대조되지 않아 **낡은 `isBookmarked`가 남는다**. 해결은 **읽기 응답에 서버가 계산한 의존 집합(footprint)을 실어 보내는 것**뿐이다. PoC도 이미 그렇게 한다(구독의 `reads`를 컴파일된 질의에서 뽑음, `aip-pg/src/plan/subscribe.rs:20`). 즉 M2는 "쓰기 응답에 변경 집합"만으로 서지 않고 **읽기 응답에도 의존 집합이 필요**하다. DD-11은 한쪽만 설계했다.
 2. **의존 집합 자체가 존재를 새게 할 수 있다(I5).** footprint에 행위자가 열람할 수 없는 리소스(예: viewer 식이 참조하는 소유 간선, 행 정책이 참조하는 리소스)가 그대로 나오면 "열리지 않은 관계는 없는 것과 같은 모양"(DD-01 I5, `DD-01:145`)을 어긴다. 열린 리소스 이름만 노출하거나, 불투명 태그로 접어야 한다.
-3. **행위자 전환.** 로그아웃, 토큰 만료(VV-6: 무효·만료 인증은 오류, 조용한 비로그인 전환 금지, `DD-10:99`), 대리 접속(DD-02 W-I11 감사 대상)에서 클라이언트 캐시를 비워야 한다. 캐시 키가 행위자를 포함하는지, 전환 시 폐기하는지가 문서에 없다. 아리아리에서는 `useMyClubListQuery`가 `enabled: isSignIn`으로만 막는다(`hooks/club/my/useMyClubListQuery.tsx:12~15`)이며 로그아웃 시 캐시 폐기는 확인 못함(이번 범위 밖).
+3. **행위자 전환.** 로그아웃, 토큰 만료(VV-6: 무효·만료 인증은 오류, 조용한 비로그인 전환 금지, `DD-10:99`), 대리 접속(DD-02 W-I11 감사 대상)에서 클라이언트 캐시를 비워야 한다. 캐시 키가 행위자를 포함하는지, 전환 시 폐기하는지가 문서에 없다. historical application evidence (retired; not current proof)에서는 `useMyClubListQuery`가 `enabled: isSignIn`으로만 막는다(`hooks/club/my/useMyClubListQuery.tsx:12~15`)이며 로그아웃 시 캐시 폐기는 확인 못함(이번 범위 밖).
 4. **남의 쓰기로 낡는 공개 집계.** F1 (가)가 남의 쓰기를 범위 밖으로 두는 것은 의도된 선택이다. 다만 DD-01 I7의 공개 집계(북마크 수 등)는 *남의 쓰기*로 계속 낡는다. 내가 북마크를 누르면 내 `isBookmarked`와 집계는 재조회로 서버 값에 맞춰지지만, 화면을 열어 둔 사이 다른 사람의 변경은 반영되지 않는다. 이것은 오류가 아니라 (가)의 귀결이다. 문서가 "자기 쓰기로 낡는 viewer 값"과 "남의 쓰기로 낡는 공개 집계"를 구분해 (가)가 무엇을 포기하는지 적어야 창시자가 (가)를 고를 때 근거가 된다.
 
 ---
@@ -118,11 +120,11 @@ DD-11 C.2는 "불변식·전이·연쇄 삭제로 바뀐 것까지 포함 가능
 | 표준 create/update/delete/transition | 안다 | 엔진이 대상 행을 고른다(DD-02 W-I1·W-I3) |
 | bulk, 전체 단위 U4 | 안다. 실패 시 빈 집합 | `DD-07` U4 |
 | **bulk, 항목별 U7** | **일부만 성공** | DD-11 C.3-3 "전부 아니면 전무이므로 무효화할 것이 없다"는 U4에서만 참. U7 예외(예: 이미지 업로드, `DD-07:B.2`)에서는 항목별 `ok`에 따라 변경 집합이 나뉜다 |
-| 연쇄 삭제·`ON DELETE SET NULL` 대용 | 선언했다면 안다. 아니면 모른다 | 아리아리 탈퇴·회원 삭제가 작성자 참조를 일괄 UPDATE(2장 13·25번, `ClubMemberService.java:170~175`). AIP에서 FK 동작으로 선언되면 엔진이 알고, 확장 동작 안의 SQL이면 엔진이 SQL을 해석하지 않는 한 모른다 |
+| 연쇄 삭제·`ON DELETE SET NULL` 대용 | 선언했다면 안다. 아니면 모른다 | historical application evidence (retired; not current proof) 탈퇴·회원 삭제가 작성자 참조를 일괄 UPDATE(2장 13·25번, `ClubMemberService.java:170~175`). AIP에서 FK 동작으로 선언되면 엔진이 알고, 확장 동작 안의 SQL이면 엔진이 SQL을 해석하지 않는 한 모른다 |
 | 불변식 repair(W-I5의 "복구 규칙") | 엔진이 실행하면 안다 | `DD-02:W-I5`. repair가 만든 변경도 같은 변경 집합에 합쳐야 한다는 말이 DD-11에 없다 |
 | 확장 동작(JS/Python) | **DD-06 선택에 달림** | 확장이 DB 자격 증명을 갖지 않고 엔진 API로만 쓰면 안다. DD-06 F2 (나)(엔진이 앱 프로세스 안, 확장이 DB 직접 접근 가능)는 "개발 규약과 감사로" 막는다고 했다(`DD-06:133`). 그 경우 **변경 집합 보장이 없다**. DD-11이 DD-06 F2 답에 종속됨을 적지 않았다 |
 | DB 트리거·직접 SQL 마이그레이션 | 모른다 | DB 수준 캡처만 본다 |
-| **반응(reaction)·outbox가 만드는 변경** | **응답 시점에 모른다** | DD-02 W-I7은 알림 같은 외부 효과를 outbox로 두고 DD-06 백그라운드 루프가 처리한다(`DD-06:33`: outbox 디스패치, 스케줄, 잡 워커). 아리아리 알림도 별도 트랜잭션(`REQUIRES_NEW`)으로 생성된다. 응답에 담긴 변경 집합은 이 행을 포함할 수 없다 |
+| **반응(reaction)·outbox가 만드는 변경** | **응답 시점에 모른다** | DD-02 W-I7은 알림 같은 외부 효과를 outbox로 두고 DD-06 백그라운드 루프가 처리한다(`DD-06:33`: outbox 디스패치, 스케줄, 잡 워커). historical application evidence (retired; not current proof) 알림도 별도 트랜잭션(`REQUIRES_NEW`)으로 생성된다. 응답에 담긴 변경 집합은 이 행을 포함할 수 없다 |
 | **시간 경과** | 쓰기가 없다 | `Recruitment.isRecruiting()`과 `getRecruitmentStatusType()`이 `LocalDateTime.now()`로 SCHEDULED→OPEN→CLOSED를 정한다(`commons/entity/Recruitment.java:108~120`). 아무 쓰기도 없이 모집 상태가 바뀐다. 변경 집합 방식은 원리상 못 잡는다 |
 | 불확실한 결과(타임아웃, 5xx 뒤 재시도) | **모른다** | 쓰기가 커밋됐는지 모르는데 응답이 없다. W-I8 재시도 안전(`DD-02`)과 함께 "응답을 못 받은 쓰기의 보수적 무효화"가 필요. DD-11은 "실패 응답은 비어 있다"만 있고 *응답 없음*이 없다 |
 
@@ -142,8 +144,8 @@ C.3-1은 "볼 수 없는 행·필드는 뭉뚱그리거나 빼라"고만 했다.
 
 ### 3-4. DD-11 C.3-4, B.3 예시의 사실 오류
 
-- **C.3-4 "처음에는 리소스·행 단위로 시작해도 정확성은 같다"는 틀렸다.** 행 단위는 *수정·삭제된 행이 이미 캐시에 있을 때*만 맞는다. **생성**은 id가 어떤 캐시에도 없으므로 행 id 대조로는 목록·집계에 닿지 못한다. 필터에 새로 들어오거나 나가는 행, 정렬 때문에 다른 쪽 페이지로 밀리는 행도 마찬가지다. 아리아리의 회계 목록은 최신순 페이지에 "페이지 마지막 기록 이전 누계"를 싣는다(`FinancialRecordService.java:73`). 새 기록이 한 건 들어오면 *모든 페이지의 누계*가 달라진다. 정확한 하한은 **리소스 단위(+ 파티션 키 예: 동아리)**이고, 행·필드 단위는 *상세(id로 읽기) 읽기에서만 안전한 선택적 최적화*다. 문서 순서(행 단위 먼저, 필드 단위는 선택)를 뒤집어야 한다.
-- **B.3 `Club.balance`.** 아리아리 잔액은 컬럼이 아니라 합계 질의다(`FinancialRecordService.java:42`). AIP에서도 집계(DD-01 aggregate capability)일 것이다. 변경 집합이 `{resource:"Club", fields:["balance"]}`를 내려면 엔진이 "FinancialRecord가 바뀌면 Club.balance가 바뀐다"는 역방향 의존을 *모든 파생 필드에 대해* 유지해야 한다(물질화 뷰 유지와 같은 복잡도). 자연스러운 설계는 변경 집합에는 `FinancialRecord`만 싣고, 읽기의 footprint에 `FinancialRecord`가 있어서 잔액 읽기가 낡는 것이다. 예시가 설계를 잘못 유도한다.
+- **C.3-4 "처음에는 리소스·행 단위로 시작해도 정확성은 같다"는 틀렸다.** 행 단위는 *수정·삭제된 행이 이미 캐시에 있을 때*만 맞는다. **생성**은 id가 어떤 캐시에도 없으므로 행 id 대조로는 목록·집계에 닿지 못한다. 필터에 새로 들어오거나 나가는 행, 정렬 때문에 다른 쪽 페이지로 밀리는 행도 마찬가지다. historical application evidence (retired; not current proof)의 회계 목록은 최신순 페이지에 "페이지 마지막 기록 이전 누계"를 싣는다(`FinancialRecordService.java:73`). 새 기록이 한 건 들어오면 *모든 페이지의 누계*가 달라진다. 정확한 하한은 **리소스 단위(+ 파티션 키 예: 동아리)**이고, 행·필드 단위는 *상세(id로 읽기) 읽기에서만 안전한 선택적 최적화*다. 문서 순서(행 단위 먼저, 필드 단위는 선택)를 뒤집어야 한다.
+- **B.3 `Club.balance`.** historical application evidence (retired; not current proof) 잔액은 컬럼이 아니라 합계 질의다(`FinancialRecordService.java:42`). AIP에서도 집계(DD-01 aggregate capability)일 것이다. 변경 집합이 `{resource:"Club", fields:["balance"]}`를 내려면 엔진이 "FinancialRecord가 바뀌면 Club.balance가 바뀐다"는 역방향 의존을 *모든 파생 필드에 대해* 유지해야 한다(물질화 뷰 유지와 같은 복잡도). 자연스러운 설계는 변경 집합에는 `FinancialRecord`만 싣고, 읽기의 footprint에 `FinancialRecord`가 있어서 잔액 읽기가 낡는 것이다. 예시가 설계를 잘못 유도한다.
 - **8·9번(2장)은 "파생 읽기 의존"의 증거다.** `myClubList`는 `findFirstByClub...CreatedDateTimeDesc`(최신 공지·활동 시각)이라 *삭제*가 낡음을 낳는다(`ClubListService.java:86~87`). 변경 집합에 `ClubNotice delete`가 있어도 SDK가 `myClubList` 읽기의 footprint(`ClubNotice`, `ClubActivity`)를 모르면 소용없다. 이 사례는 읽기 쪽 footprint가 M2의 *필수 절반*임을 보여 준다.
 
 ### 3-5. DD-01 canonical과의 정합
@@ -152,7 +154,7 @@ C.3-2 "SDK의 캐시 키는 읽기의 canonical 형태에서 만든다"는 DD-01
 
 ### 3-6. 그 밖의 불일치·누락
 
-- **범위 자기모순.** 4행은 범위에서 "실시간 구독(서버 푸시), 낙관적 업데이트, 오프라인은 후속"이라 했는데, 정작 C의 M3와 F1이 실시간을 결정에 올린다. 또 낙관적 업데이트는 아리아리가 이미 두 곳에서 쓴다(`setQueryData`, 1장). 범위 밖이라면 M2와 어떻게 공존하는지(손으로 고친 캐시를 변경 집합이 덮는 순서) 최소한 한 줄이 필요하다.
+- **범위 자기모순.** 4행은 범위에서 "실시간 구독(서버 푸시), 낙관적 업데이트, 오프라인은 후속"이라 했는데, 정작 C의 M3와 F1이 실시간을 결정에 올린다. 또 낙관적 업데이트는 historical application evidence (retired; not current proof)가 이미 두 곳에서 쓴다(`setQueryData`, 1장). 범위 밖이라면 M2와 어떻게 공존하는지(손으로 고친 캐시를 변경 집합이 덮는 순서) 최소한 한 줄이 필요하다.
 - **DD-01 층 2의 위치.** DD-01은 "조합 결과 캐시 무효화와 실시간 동기화 범위(T13)"를 *필요해질 때 가장 단순한 것부터* 하는 층 2에 뒀다(`DD-01:C.3 층 2`). DD-11은 엔진 수집 + SDK 대조 + 의존 집합 공유를 가진 가장 *무거운* 안을 기본으로 삼았다. "가장 단순한 것부터"와 맞지 않는다. 4장의 C안(활성 읽기 전체 재조회)이 단순한 기준선이다.
 - **DD-02 W-I8 재시도.** 같은 멱등 키로 재전송했을 때 재생된 응답이 같은 변경 집합을 싣는지가 정해져야 한다. 안 싣는다면 첫 응답을 못 받은 클라이언트는 영원히 무효화하지 못한다.
 - **자기 쓰기 읽기 일관성.** 무효화 뒤 재조회가 방금 커밋한 쓰기를 반드시 보는가(읽기 복제본, 지연). DD-06 배포에서 단일 DB로 시작한다면 문제 없으나 문서에 한 줄 필요.
@@ -166,7 +168,7 @@ C.3-2 "SDK의 캐시 키는 읽기의 canonical 형태에서 만든다"는 DD-01
 | 2 호출자 표현 범위 | 답 없음 | M2는 호출자가 *무효화를 표현하지 않게* 한다. 표현을 잃는 지점(시간 경과, 외부 변경, 수동 재조회)에 탈출구가 필요한데 없음 |
 | 3 서버 쪽 작성 | "엔진에 변경 집합 수집, SDK에 대조" | 앱 개발자의 서버 작성은 늘지 않는다고 했으나 확장 동작이 건드리는 리소스를 선언해야 한다면 늘어난다(3-2). 확인 필요 |
 | 4 서버 최종 권한 | C.3-1 | 노출 규칙의 상세는 3-3 |
-| 5 JS/Python 사용성 | 이탈 방지 점검 한 줄 "확인 필요" | 아리아리는 React Query. SDK가 자체 캐시를 갖는지, React Query 어댑터인지 정하지 않으면 5번이 비어 있음 |
+| 5 JS/Python 사용성 | 이탈 방지 점검 한 줄 "확인 필요" | historical application evidence (retired; not current proof)는 React Query. SDK가 자체 캐시를 갖는지, React Query 어댑터인지 정하지 않으면 5번이 비어 있음 |
 | 6 같은 의도 여러 방식 | 답 없음 | M2 자동 무효화, 수동 `invalidate`, `setQueryData`가 병존하면 한 의도 세 구조. 규칙 필요 |
 | 7 수단을 목적처럼? | 답 없음 | 변경 집합 포맷(`changed[]`)이 목적이 되지 않게 읽기 의존 집합과 한 쌍으로 설계 |
 | 8 창시자 결정 임의 확정 | "SDK가 있다"를 전제 | 인계 의제 14는 "프론트엔드 라이브러리까지 포함하는 통합 개발 체계를 **지향**"이며 상태 "미확정"(`founder-intent-handoff:691~710`). 전제로 적고 F를 달아야 함 |
@@ -185,8 +187,8 @@ M1은 *누가 정하나*(사람), M2·M3는 *변경 정보를 어떻게 전달�
 |---|---|---|---|
 | **A. 재검증(조건부 재조회)** | 읽기 응답에 서버가 검증 값(결과 해시 또는 의존 집합 버전)을 싣는다. 쓰기 뒤 SDK가 활성 읽기에 조건부 요청을 보내 변하지 않았으면 본문 없이 응답 | 변경 집합 노출 없음(I5). viewer 값·파생 값·연쇄·확장·repair 모두 서버가 알아서 포함. 시간 경과도 `validUntil`로 같은 장치. PoC 구독이 이미 "재실행 + 비교"(`subscribe.rs:430~455`) | 왕복 증가, 서버가 질의를 돌리거나 버전을 유지해야 함. 버전 카운터는 숨은 행 오라클(3-3의 7) |
 | **B. 리소스+파티션 태그** | 읽기 응답에 의존 `tags`(예: `FinancialRecord@club_1`), 쓰기 응답에 `invalidates` 태그. 행·필드 대조 없음 | M2를 *정확한 하한*에서 시작. 서버가 계산하므로 viewer 의존·연쇄가 포함됨. 열린 리소스 이름만 노출하면 I5 | 과잉 무효화(쓰기 한 건에 그 리소스 목록 전체). 파티션 키 설계(테넌트) 필요 |
-| **C. 활성 읽기 전체 재조회** | 쓰기 성공 뒤 화면에 떠 있는 읽기를 전부 다시 가져옴 | 정보 노출 0, 구현 최소, 빠짐 0(시간 경과 제외), 이중 유지보수 0 | 불필요 왕복. 활성 읽기 수가 작은 화면에서는 현실적일 수 있음(확인 못함: 아리아리 화면당 활성 쿼리 수는 이번에 세지 않음) |
-| **D. 쓰기가 다시 읽기를 함께 반환** | 쓰기 호출에 "끝나고 이 읽기를 돌려 줘"를 붙임 | 아리아리가 이미 한다(`api/member/api.ts:132~150`이 갱신된 `ClubMemberListRes`를 반환). 왕복 1회 | 읽기 하나만. 다른 화면 캐시는 못 고침. DD-01 "읽기에 딸린 쓰기"의 역방향이라 DD-01·02에 새 요구를 만든다 |
+| **C. 활성 읽기 전체 재조회** | 쓰기 성공 뒤 화면에 떠 있는 읽기를 전부 다시 가져옴 | 정보 노출 0, 구현 최소, 빠짐 0(시간 경과 제외), 이중 유지보수 0 | 불필요 왕복. 활성 읽기 수가 작은 화면에서는 현실적일 수 있음(확인 못함: historical application evidence (retired; not current proof) 화면당 활성 쿼리 수는 이번에 세지 않음) |
+| **D. 쓰기가 다시 읽기를 함께 반환** | 쓰기 호출에 "끝나고 이 읽기를 돌려 줘"를 붙임 | historical application evidence (retired; not current proof)가 이미 한다(`api/member/api.ts:132~150`이 갱신된 `ClubMemberListRes`를 반환). 왕복 1회 | 읽기 하나만. 다른 화면 캐시는 못 고침. DD-01 "읽기에 딸린 쓰기"의 역방향이라 DD-01·02에 새 요구를 만든다 |
 | **E. 수동 탈출구만 표준화** | `aip.refetch(readHandle)`를 타입 있는 핸들로 제공 | M1의 키 문자열 오류는 사라지고, 판단은 남는다 | 이중 유지보수는 그대로(DD-11이 지우려는 목적 미달) |
 
 **추천 방향(8장에 반복):** B를 기본 형식으로 하고 읽기에도 같은 태그를 실어 정확도의 양쪽 절반을 서버가 책임지게 한다. 안전 우선 시기에는 C를 기준선으로 병행(태그가 비었거나 불확실할 때 폴백). A는 시간 경과·반응이 만든 변경·확장 우회의 보완으로 `validUntil`만 먼저 둔다.
@@ -194,7 +196,7 @@ M1은 *누가 정하나*(사람), M2·M3는 *변경 정보를 어떻게 전달�
 ### 4-3. M2의 이중 유지보수 감소 주장 점검
 
 문서는 "프론트의 무효화 34곳이 사라진다"(124행)고 했다. 반대 방향 비용을 같은 표로 세면 다음과 같다.
-- 사라지는 것: 훅 26개의 `onSuccess` 무효화 코드 33줄(+ 컴포넌트 1줄). 아리아리 2장 표의 1·2·7·11·15·19·20·22·24 등.
+- 사라지는 것: 훅 26개의 `onSuccess` 무효화 코드 33줄(+ 컴포넌트 1줄). historical application evidence (retired; not current proof) 2장 표의 1·2·7·11·15·19·20·22·24 등.
 - 안 사라지는 것: 시간 경과(17번, `Recruitment.isRecruiting`), 반응이 만든 변경(6·12·18번의 알림), `setQueryData` 직접 갱신 2곳, 로컬 state 복제(26번), 컴포넌트 직접 호출 쓰기(9·25번)는 *SDK 캐시로 옮겨야만* 무효화 대상이 됨.
 - 새로 생기는 것: 서버의 변경 집합 수집(DB 수준 또는 엔진 수준), 읽기의 의존 집합, 노출 규칙 필터, SDK의 대조기와 캐시 키 직렬화, 행위자 전환 시 캐시 폐기.
 - **순감소 여부는 이 상태로 단정 불가.** DD-02의 이탈 방지가 이미 "순감소를 단정하지 않는다"고 쓴 것과 같은 기준을 DD-11에도 적용해야 한다. 이탈 방지 점검의 "예. 프론트의 무효화 34곳이 사라진다"는 **"조건부 예"**로 낮춰야 한다.
@@ -206,14 +208,14 @@ M1은 *누가 정하나*(사람), M2·M3는 *변경 정보를 어떻게 전달�
 **판정: 창시자 질문이 될 자격은 있으나 현재 문장으로는 답하기 어렵고, 지금 막혀 있는 결정도 아니다.**
 
 1. **사용자 경험 질문이라 자격은 있다.** 운영 규칙 F는 "제품 철학이나 사용자 경험에 영향을 미치는 선택만" 묻는다. 남의 변경이 화면에 언제 보이는가는 사용자 경험이다. 또 실시간을 고르면 DD-06이 말한 상시 프로세스가 필요해져 배포 선택(DD-06 F1 서버리스 여부, `DD-06:126`)과 엮인다. 이 연결은 DD-11에 적혀 있지 않다.
-2. **그러나 근거가 없다.** 아리아리에는 실시간 데이터 화면이 없다. 백엔드 `src/main`에 WebSocket·SSE 사용이 없고(`grep -rnlE "WebSocket|SseEmitter|SimpMessaging|@EnableWebSocket"` 결과 없음), 프론트에도 `refetchInterval`·`WebSocket`·`EventSource`가 없다(`setInterval` 5곳은 `dayFloatinBar.tsx:35` 등 UI 타이머로 보이나 각 파일 목적은 확인 못함). 문서는 "실시간이 필요한 화면은 E1로 찾는다"(110행)고 했지만 **E1은 무효화 호출 대 서버 변경 대조이므로 실시간 필요를 찾아낼 수 없다**. 근거가 필요하면 별도 실험(화면 목록에서 "여러 사람이 같은 데이터를 동시에 열어 두는" 화면 찾기)이 필요하다.
-3. **비전문가가 답하기 어려운 문장이다.** "자동으로 반영", "화면을 다시 열거나 새로고침할 때"는 몇 초 안에인지, 어떤 화면에서인지 정하지 않았다. (가)의 설명도 부정확하다. 지금 아리아리에서 다른 사람의 변경이 보이는 시점은 React Query의 `staleTime`과 재마운트에 달려 있어 새로고침 없이도 보이는 경우가 있다(전역 60초, `providers/QueryClientProvider.tsx:19`). 창시자가 "새로고침해야 보이는 화면"을 상상하고 (가)를 고르면 실제 동작과 달라질 수 있다.
+2. **그러나 근거가 없다.** historical application evidence (retired; not current proof)에는 실시간 데이터 화면이 없다. 백엔드 `src/main`에 WebSocket·SSE 사용이 없고(`grep -rnlE "WebSocket|SseEmitter|SimpMessaging|@EnableWebSocket"` 결과 없음), 프론트에도 `refetchInterval`·`WebSocket`·`EventSource`가 없다(`setInterval` 5곳은 `dayFloatinBar.tsx:35` 등 UI 타이머로 보이나 각 파일 목적은 확인 못함). 문서는 "실시간이 필요한 화면은 E1로 찾는다"(110행)고 했지만 **E1은 무효화 호출 대 서버 변경 대조이므로 실시간 필요를 찾아낼 수 없다**. 근거가 필요하면 별도 실험(화면 목록에서 "여러 사람이 같은 데이터를 동시에 열어 두는" 화면 찾기)이 필요하다.
+3. **비전문가가 답하기 어려운 문장이다.** "자동으로 반영", "화면을 다시 열거나 새로고침할 때"는 몇 초 안에인지, 어떤 화면에서인지 정하지 않았다. (가)의 설명도 부정확하다. 지금 historical application evidence (retired; not current proof)에서 다른 사람의 변경이 보이는 시점은 React Query의 `staleTime`과 재마운트에 달려 있어 새로고침 없이도 보이는 경우가 있다(전역 60초, `providers/QueryClientProvider.tsx:19`). 창시자가 "새로고침해야 보이는 화면"을 상상하고 (가)를 고르면 실제 동작과 달라질 수 있다.
 4. **중간 선택지가 빠졌다.** "화면이 열려 있는 동안 몇십 초마다 다시 가져오기"(주기적 재조회)가 (가)와 (나) 사이에 있다. 비용은 거의 없다.
 5. **형식이 같다면 지금 안 물어도 된다.** 4-1처럼 변경 정보의 형식을 하나로 두면 M3는 *채널 추가*이고 기본값 (가)를 그대로 두고 화면 요구가 생길 때 열면 된다. 즉 F1은 "지금 필요한 제품 결정"이 아니라 "미룰 수 있는 범위 질문"이다. 에이전트가 기본값 (가)로 가고 근거를 달아 제안하는 쪽이 운영 규칙의 "내부 구현 세부 사항은 근거를 제시한 뒤 기술적으로 제안"에 맞다.
 
-**수정안.** F1을 지금 묻는다면 아리아리의 실제 화면으로 바꾼다. 예: "운영진 두 명이 같은 지원자 목록을 열어 두었습니다. 한 명이 한 지원자를 승인했을 때, 다른 운영진의 화면은 (가) 그 사람이 화면을 다시 열 때까지 그대로여도 된다 (나) 몇십 초 안에 저절로 바뀌어야 한다 (다) 즉시 바뀌어야 한다." 지원자 목록은 2장 23번에 있는 실제 화면이다. 기본값은 (가), 에이전트 근거는 "아리아리에 실시간 화면이 없음(위 2번)".
+**수정안.** F1을 지금 묻는다면 historical application evidence (retired; not current proof)의 실제 화면으로 바꾼다. 예: "운영진 두 명이 같은 지원자 목록을 열어 두었습니다. 한 명이 한 지원자를 승인했을 때, 다른 운영진의 화면은 (가) 그 사람이 화면을 다시 열 때까지 그대로여도 된다 (나) 몇십 초 안에 저절로 바뀌어야 한다 (다) 즉시 바뀌어야 한다." 지원자 목록은 2장 23번에 있는 실제 화면이다. 기본값은 (가), 에이전트 근거는 "historical application evidence (retired; not current proof)에 실시간 화면이 없음(위 2번)".
 
-**더 중요한, 아직 묻지 않은 질문 후보 하나(필수 아님, 확정 아님).** "AIP가 프론트 캐시까지 직접 제공해야 하는가, 아니면 아리아리가 이미 쓰는 React Query 같은 도구와 연결하는 어댑터면 되는가." 이것은 인계 의제 14의 "프론트엔드 라이브러리와 통신 규약까지 포함하는 통합 개발 체계"를 어느 범위로 읽는지에 걸린다. 1장 근거(읽기 상당수가 이미 React Query 밖)를 보면 어느 쪽이든 아리아리 이전 비용이 다르다. 비전문가에게는 "지금 앱이 쓰는 도구 위에서 돕는 것인가, 새 도구로 바꾸게 하는 것인가"로 풀어 쓸 수 있다.
+**더 중요한, 아직 묻지 않은 질문 후보 하나(필수 아님, 확정 아님).** "AIP가 프론트 캐시까지 직접 제공해야 하는가, 아니면 historical application evidence (retired; not current proof)가 이미 쓰는 React Query 같은 도구와 연결하는 어댑터면 되는가." 이것은 인계 의제 14의 "프론트엔드 라이브러리와 통신 규약까지 포함하는 통합 개발 체계"를 어느 범위로 읽는지에 걸린다. 1장 근거(읽기 상당수가 이미 React Query 밖)를 보면 어느 쪽이든 historical application evidence (retired; not current proof) 이전 비용이 다르다. 비전문가에게는 "지금 앱이 쓰는 도구 위에서 돕는 것인가, 새 도구로 바꾸게 하는 것인가"로 풀어 쓸 수 있다.
 
 ---
 
@@ -256,9 +258,9 @@ DD-11 120~129행의 점검을 같은 6문항으로 다시 쓴다.
 | P1-1 | **변경 정보 형식과 채널을 분리해 서술**한다. M2는 응답 채널, M3는 구독 채널. 형식(태그)은 하나. M3는 변경 집합 푸시가 아니라 PoC처럼 구독자 권한으로 재실행해 값이 다를 때만 보내는 방식으로 쓴다(`subscribe.rs:8~11`) | 4-1, 3-3의 6 |
 | P1-2 | **노출 규칙을 구체화**한다. 응답과 읽기 태그에는 행위자가 열람 가능한 리소스 이름과 파티션 키만. 필드 이름은 열람 가능한 필드만. 행 id는 같은 행위자가 이미 볼 수 있는 상세 읽기에 한해서만. bulk의 개수·U7 항목 결과는 정책 필터 이후 값. 쓰기 후 정책으로 볼 수 없게 된 행은 "무언가 바뀜" 처리 | 3-3 |
 | P1-3 | **대안 목록에 빠진 안을 넣는다**: 4-2의 A(재검증), B(리소스+파티션 태그), C(활성 읽기 전체 재조회), D(쓰기가 읽기를 함께 반환). 특히 C를 "가장 단순한 기준선"으로 놓고 B가 C보다 얼마나 이득인지 따진다 | 4장, DD-01 층 2 |
-| P1-4 | **E를 고친다.** E1은 이번 대조로 대체(26개 쓰기 경로 중 7개 빠짐, 1개 과잉, 2장). E2는 "아리아리 쓰기 API 약 70곳(`api/`의 post/put/patch/delete 71행)을 DD-02 E1 분류(표준 쓰기/transfer/확장)에 맞추고 *분류별로 변경 정보를 엔진이 아는가*"로 재정의(연쇄 13·25번, 반응 6·12·18번을 필수 사례로). E3는 `writes.rs`가 아니라 `subscribe.rs`의 트리거·`reads` 추출 재사용성으로. 신규 E4: 2장의 빠짐 7건이 B(태그)로 잡히는지 표로 확인. 신규 E5: 3-3의 노출 경로 7개에 공격 시나리오(DD-02 E3와 합침). 신규 E6: 아리아리 화면당 활성 `useQuery` 수 세기(C안 타당성) | 1~4장 |
+| P1-4 | **E를 고친다.** E1은 이번 대조로 대체(26개 쓰기 경로 중 7개 빠짐, 1개 과잉, 2장). E2는 "historical application evidence (retired; not current proof) 쓰기 API 약 70곳(`api/`의 post/put/patch/delete 71행)을 DD-02 E1 분류(표준 쓰기/transfer/확장)에 맞추고 *분류별로 변경 정보를 엔진이 아는가*"로 재정의(연쇄 13·25번, 반응 6·12·18번을 필수 사례로). E3는 `writes.rs`가 아니라 `subscribe.rs`의 트리거·`reads` 추출 재사용성으로. 신규 E4: 2장의 빠짐 7건이 B(태그)로 잡히는지 표로 확인. 신규 E5: 3-3의 노출 경로 7개에 공격 시나리오(DD-02 E3와 합침). 신규 E6: historical application evidence (retired; not current proof) 화면당 활성 `useQuery` 수 세기(C안 타당성) | 1~4장 |
 | P1-5 | **종속을 명시**: DD-06 F2(확장의 DB 접근), DD-08 후속 응답 형식, DD-02 W-I8(재생 응답에 변경 정보 포함 여부), DD-10 VV-5·VV-6 | 3-1, 3-2, 3-5 |
-| P1-6 | **F1을 아리아리 실제 화면 문장으로 교체**하고 중간 선택지(주기적 재조회)를 추가. 근거는 "아리아리에 실시간 화면이 없음". 선택적으로 "AIP가 캐시를 직접 제공할지, 기존 도구의 어댑터일지" 질문 후보를 올림(5장) | 5장 |
+| P1-6 | **F1을 historical application evidence (retired; not current proof) 실제 화면 문장으로 교체**하고 중간 선택지(주기적 재조회)를 추가. 근거는 "historical application evidence (retired; not current proof)에 실시간 화면이 없음". 선택적으로 "AIP가 캐시를 직접 제공할지, 기존 도구의 어댑터일지" 질문 후보를 올림(5장) | 5장 |
 | P1-7 | **캐시 키는 클라이언트가 결정적으로 직렬화한 요청**으로 하고 서버 canonical을 클라이언트에 복제하지 않는다고 적는다. 의미 동등성 중복은 허용 | 3-5 |
 
 ### P2 (후속 가능)
@@ -276,7 +278,7 @@ DD-11 120~129행의 점검을 같은 6문항으로 다시 쓴다.
 
 ## 8. 결론과 추천
 
-**방향은 맞고 형식이 덜 익었다.** 서버가 아는 변경 지식을 프론트가 손으로 다시 적지 않게 하자는 DD-11의 목표는 PRINCIPLES §2의 존재 목적(이중 유지보수 최소화)과 의제 14의 "통합 개발 체계"에 맞는다. 아리아리 코드도 M1의 실패를 확인해 준다. 확인한 26개 쓰기 경로 중 7개에서 낡은 읽기가 생기고, 1개는 과잉 무효화다(2장). 프론트가 서버의 파생 상태를 재구현하는 곳(`"CLOSED"` 직접 대입, 북마크 로컬 복제)도 나왔다.
+**방향은 맞고 형식이 덜 익었다.** 서버가 아는 변경 지식을 프론트가 손으로 다시 적지 않게 하자는 DD-11의 목표는 PRINCIPLES §2의 존재 목적(이중 유지보수 최소화)과 의제 14의 "통합 개발 체계"에 맞는다. historical application evidence (retired; not current proof) 코드도 M1의 실패를 확인해 준다. 확인한 26개 쓰기 경로 중 7개에서 낡은 읽기가 생기고, 1개는 과잉 무효화다(2장). 프론트가 서버의 파생 상태를 재구현하는 곳(`"CLOSED"` 직접 대입, 북마크 로컬 복제)도 나왔다.
 
 **그러나 초안의 M2는 지금 상태로 추천하기 어렵다.** 이유 셋.
 1. DD-10 VV-5가 "T13 전에는 viewer 값 캐시를 쓰지 않는다"고 걸어 둔 조건을 DD-11이 닫지 않았다. 그리고 viewer 값과 파생 값은 쓰기의 변경 집합만으로는 맞히지 못하고, **읽기가 의존하는 리소스 집합(읽기 쪽 footprint)**이 있어야 맞다. 문서는 쓰기 쪽만 설계했다.
@@ -286,7 +288,7 @@ DD-11 120~129행의 점검을 같은 6문항으로 다시 쓴다.
 **추천.**
 - 결정 상태는 **미결정 유지**. 창시자에게 바로 올릴 새 결정은 없다.
 - 설계 방향은 **B(리소스+파티션 태그를 쓰기 응답과 읽기 응답 양쪽에 서버가 계산해 싣는 방식)를 기본, C(활성 읽기 전체 재조회)를 폴백·기준선, 시간·반응은 `validUntil`**로 수정한다. 행·필드 단위, 구독 푸시는 후속 최적화로 둔다.
-- F1은 아리아리 실제 화면 문장으로 바꾸고 기본값 (가)로 비차단 처리한다. 창시자 질문으로 가치가 더 큰 것은 "AIP가 프론트 캐시를 직접 제공하나, 기존 도구의 어댑터인가"이며 필수는 아니다(5장).
+- F1은 historical application evidence (retired; not current proof) 실제 화면 문장으로 바꾸고 기본값 (가)로 비차단 처리한다. 창시자 질문으로 가치가 더 큰 것은 "AIP가 프론트 캐시를 직접 제공하나, 기존 도구의 어댑터인가"이며 필수는 아니다(5장).
 - 다음 라운드 전에 P0-1~P0-8을 반영하고 E4(빠짐 7건이 태그로 잡히는지)를 돌려 B의 실효를 숫자로 확인한다.
 
 **확인 못함(이번 검토의 한계).** (1) `ApplyFormService`와 임시 지원 목록 DTO의 필드를 읽지 않아 2장 5·21번은 판정 보류. (2) 알림 리스너가 응답 직렬화 전에 끝나는지(3-2) 스프링 설정 미확인. (3) 로그아웃 시 React Query 캐시 폐기 여부, 화면당 활성 쿼리 수. (4) `setInterval` 5곳의 목적. (5) PoC에서 문장 트리거 외에 행 단위 변경 캡처가 있는지는 `aip-pg`·`aip-runtime` 전체를 훑지 않음(확인한 범위는 `subscribe.rs`, `plan/subscribe.rs`, `writes.rs`).

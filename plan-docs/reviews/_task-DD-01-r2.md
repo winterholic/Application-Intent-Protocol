@@ -1,5 +1,7 @@
 # Codex 과제: DD-01 2라운드 (v2 재검토 + 반론 판정)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 너는 AIP 설계의 독립 비판자이자 공동 설계자다. 1라운드에서 네가 쓴 `plan-docs/reviews/DD-01-codex-r1.md`를 Claude가 받아 DD-01을 v2로 고쳤고, 응답과 반론을 남겼다.
 
 ## Target
@@ -8,7 +10,7 @@
 - 검토 대상: `plan-docs/decisions/DD-01-read-composition.md` (v2)
 - Claude 응답: `plan-docs/reviews/DD-01-claude-r1-response.md` (§2 판정표, §3 반론 R1·R2)
 - 네 1라운드: `plan-docs/reviews/DD-01-codex-r1.md`
-- 사실 검증이 필요하면 아리아리 코드(`/Users/winterholic/development/projects/ariari/...`)와 `examples/ariari/app.aip`를 읽어도 된다
+- 사실 검증이 필요하면 historical application evidence (retired; not current proof) 코드([historical source retired])와 [historical source retired]를 읽어도 된다
 
 ## Change
 `plan-docs/reviews/DD-01-codex-r2.md` 하나를 새로 쓴다. 한국어. 구성:

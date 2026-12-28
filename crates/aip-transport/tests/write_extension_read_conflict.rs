@@ -4,7 +4,6 @@
 //! (a failing extension, nothing to retry) instead of the retryable `WIRE.CONFLICT` that `ctx.data.apply` already reports for the same
 //! SQLSTATEs. The failure is injected the way `apply_idem_lookup_error` does it: the read target is replaced by a view whose filter
 //! raises a chosen SQLSTATE, so the read statement fails and nothing else does.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, id_wire::IdWire, sqlgen};
 use aip_sdk_gen::contract_fingerprint_with_all_extensions;
@@ -14,6 +13,7 @@ use aip_transport::{
         listen_with_prototype_deployment_launch, DeploymentFence, ReadExtensions, ServerOptions, WorkerIsolation, WorkerLang, WorkerLaunchConfig,
     },
 };
+use serde_json::{json, Value};
 use std::{fs, net::SocketAddr, path::PathBuf, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

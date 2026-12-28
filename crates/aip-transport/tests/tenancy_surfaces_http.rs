@@ -3,7 +3,6 @@
 //! real PostgreSQL, an unprivileged runtime role: the row-level-security fence plus the tenant-bound owner string are the only things
 //! separating the tenants, so every test below is an attack from one tenant (or from no tenant, or from a member who just left) on the
 //! data of another.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -13,6 +12,7 @@ use aip_transport::{
     tenancy::{TenancyConfig, TenancyRuntime},
     triggers::{MessageHandler, OutboxHandler, Schedule, ServicePrincipal, Signature, Triggers, Webhook},
 };
+use serde_json::{json, Value};
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -1107,8 +1107,7 @@ async fn a_socketio_connect_binds_its_tenant_in_the_auth_packet_and_refuses_a_st
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
     let f = start(Setup::with(|infrastructure, _| {
-        infrastructure.socketio =
-            Some(aip_transport::socketio::SocketIoOptions { connect_timeout: Duration::from_secs(3), ..Default::default() });
+        infrastructure.socketio = Some(aip_transport::socketio::SocketIoOptions { connect_timeout: Duration::from_secs(3), ..Default::default() });
     }))
     .await
     .unwrap();

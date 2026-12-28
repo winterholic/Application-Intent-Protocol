@@ -1,12 +1,12 @@
 use crate::job_spans::{effect_span_data, job_span_data, provider_span_data};
 use crate::{auth::DurablePrincipal, server::Runtime};
 use aip_execution::{Lease, NewRun, Store};
-use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use serde_json::{json, Value};
 use aip_read::{
     id_wire::IdWire,
     plan::{Caller, Reject},
 };
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 use tokio_postgres::{types::ToSql, Client, GenericClient};
 
@@ -1769,8 +1769,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
     }
     let config = rt.extensions.as_ref().unwrap();
     let mut worker =
-        match aip_worker::Worker::try_start_configured(config.lang, config.dir.to_str().unwrap(), rt.infrastructure.worker_launch.clone()).await
-        {
+        match aip_worker::Worker::try_start_configured(config.lang, config.dir.to_str().unwrap(), rt.infrastructure.worker_launch.clone()).await {
             Ok(w) => w,
             Err(_) => {
                 settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err("WIRE.WORKER_FAILED"), None, None, started).await;
@@ -2838,12 +2837,9 @@ impl Host {
                 commit_active_effect(tx, &s, &self.lease).await?;
                 let _ = db.release().await;
                 let config = self.rt.extensions.as_ref().unwrap();
-                let worker = aip_worker::Worker::try_start_configured(
-                    config.lang,
-                    config.dir.to_str().unwrap(),
-                    self.rt.infrastructure.worker_launch.clone(),
-                )
-                .await;
+                let worker =
+                    aip_worker::Worker::try_start_configured(config.lang, config.dir.to_str().unwrap(), self.rt.infrastructure.worker_launch.clone())
+                        .await;
                 let mut nested_authorizations = self.nested_authorizations.clone();
                 nested_authorizations.push((name.to_owned(), input["input"].clone()));
                 let mut child = Host {

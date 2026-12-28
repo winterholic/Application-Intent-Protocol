@@ -1,9 +1,9 @@
 //! Codex r3(plan-docs/reviews/codex-v3-r3.md) R3-01·R3-03·R3-05 재발 방지.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::Caller;
 use aip_read::{connect, sqlgen};
 use aip_write::{apply, bundle, compose, Knobs};
+use serde_json::{json, Value};
 use std::time::Duration;
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");

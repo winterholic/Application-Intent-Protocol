@@ -2,9 +2,9 @@
 //! Node worker. `holdJob` declares `queue slow`; `fanChild` declares none, so it is in the `default` queue.
 mod nested_support;
 
+use aip_transport::{infrastructure::Infrastructure, server::WorkerLang};
 use nested_support::{post, Harness, SCHEMA_LOCK};
 use serde_json::json;
-use aip_transport::{infrastructure::Infrastructure, server::WorkerLang};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

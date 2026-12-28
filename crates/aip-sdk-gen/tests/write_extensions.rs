@@ -1,7 +1,7 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_sdk_gen::*;
+use serde_json::json;
 
 const APP: &str = include_str!("../../../prototype/example/app.aip");
 

@@ -1,6 +1,6 @@
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller};
+use serde_json::{json, Value};
 
 const SOURCE: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
 
@@ -335,14 +335,8 @@ fn read_wire_or_with_mysql_dialect() {
             {"field": "title", "op": "like", "value": "dog"}
         ]}]
     });
-    let plan = aip_read::plan::plan_read_in(
-        aip_read::sqlgen::Dialect::MySql,
-        &facts,
-        &disjunction,
-        &caller,
-        aip_read::id_wire::IdWire::Legacy,
-    )
-    .expect("MySQL OR plan");
+    let plan = aip_read::plan::plan_read_in(aip_read::sqlgen::Dialect::MySql, &facts, &disjunction, &caller, aip_read::id_wire::IdWire::Legacy)
+        .expect("MySQL OR plan");
     assert!(plan.sql.contains("LIKE") && plan.sql.contains(" OR "), "MySQL must use LIKE for contains in OR: {}", plan.sql);
     assert!(plan.params.contains(&Some("%cat%".to_string())));
     assert!(plan.params.contains(&Some("%dog%".to_string())));
@@ -362,10 +356,8 @@ fn independent_instrument_search_and_count_plans_mysql() {
         json!({"read": "Instrument", "select": ["id", "label", "serial"], "filter": filters, "limit": 10}),
         json!({"aggregate": "Instrument.activeCount", "input": {}, "filter": filters}),
     ] {
-        let plan = aip_read::plan::plan_read_in(
-            aip_read::sqlgen::Dialect::MySql, &facts, &request, &caller,
-            aip_read::id_wire::IdWire::Legacy,
-        ).expect("instrument query plan");
+        let plan = aip_read::plan::plan_read_in(aip_read::sqlgen::Dialect::MySql, &facts, &request, &caller, aip_read::id_wire::IdWire::Legacy)
+            .expect("instrument query plan");
         assert!(plan.sql.contains("LIKE") && plan.sql.contains(" OR "));
         assert!(plan.params.contains(&Some("%micrometer%".to_string())));
         assert!(plan.params.contains(&Some("%GX%".to_string())));
@@ -374,14 +366,11 @@ fn independent_instrument_search_and_count_plans_mysql() {
     for actor_id in [None, Some(1)] {
         let caller = Caller { actor_id, now: "2026-10-18T00:00:00Z".into() };
         let request = json!({"aggregate": "Instrument.activeCount", "input": {}});
-        let plan = aip_read::plan::plan_read_in(
-            aip_read::sqlgen::Dialect::MySql, &facts, &request, &caller,
-            aip_read::id_wire::IdWire::Legacy,
-        ).expect("unfiltered instrument count");
+        let plan = aip_read::plan::plan_read_in(aip_read::sqlgen::Dialect::MySql, &facts, &request, &caller, aip_read::id_wire::IdWire::Legacy)
+            .expect("unfiltered instrument count");
         assert!(plan.sql.to_ascii_lowercase().contains("count("));
         assert_eq!(plan.output_type["value"]["ty"], "Int");
     }
-
 }
 
 #[test]
@@ -448,14 +437,8 @@ fn contains_keeps_literal_substring_semantics_per_dialect() {
         assert!(pg.sql.contains("strpos("), "contains must use literal PostgreSQL substring: {}", pg.sql);
         assert!(pg.params.contains(&Some(needle.to_string())), "needle must be bound literally: {:?}", pg.params);
 
-        let mysql = aip_read::plan::plan_read_in(
-            aip_read::sqlgen::Dialect::MySql,
-            &facts,
-            &request,
-            &caller,
-            aip_read::id_wire::IdWire::Legacy,
-        )
-        .expect("MySQL contains plan");
+        let mysql = aip_read::plan::plan_read_in(aip_read::sqlgen::Dialect::MySql, &facts, &request, &caller, aip_read::id_wire::IdWire::Legacy)
+            .expect("MySQL contains plan");
         assert!(mysql.sql.contains("LOCATE("), "contains must use literal MySQL substring: {}", mysql.sql);
         assert!(mysql.params.contains(&Some(needle.to_string())), "needle must be bound literally: {:?}", mysql.params);
     }
@@ -474,14 +457,8 @@ fn like_is_separate_wildcard_substring_operator() {
         assert!(pg.sql.contains("ILIKE"), "PG like follows source MySQL case-insensitive collation: {}", pg.sql);
         assert!(pg.params.contains(&Some(format!("%{needle}%"))));
 
-        let mysql = aip_read::plan::plan_read_in(
-            aip_read::sqlgen::Dialect::MySql,
-            &facts,
-            &request,
-            &caller,
-            aip_read::id_wire::IdWire::Legacy,
-        )
-        .expect("MySQL like plan");
+        let mysql = aip_read::plan::plan_read_in(aip_read::sqlgen::Dialect::MySql, &facts, &request, &caller, aip_read::id_wire::IdWire::Legacy)
+            .expect("MySQL like plan");
         assert!(mysql.sql.contains(" LIKE "), "MySQL like must use native collation: {}", mysql.sql);
         assert!(mysql.params.contains(&Some(format!("%{needle}%"))));
     }

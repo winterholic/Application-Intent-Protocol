@@ -1,5 +1,7 @@
 # EXEC-01/03/08/11/12 간극 종결 증거 (2026-12-27)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 원칙: 아래 "met"은 이 문서의 테스트가 실제로 실행되어 통과한 것만이다. 공유 원장(checklist, register, STATUS)은 수정하지 않았다. 결정 기록은 `plan-docs/decisions/EXEC-{01,03,08,11,12}-*`다.
 
 체크포인트 SHA: a0ba57e2 (패키지 격리, cgroup 결함 주입), fa02c521 (ABI), f17e8721 (접근, 오류 부류, job 로그 줄), 37a44af9 (MySQL 쌍둥이). 문서와 결정 기록 커밋은 이어서 push했다.
@@ -83,4 +85,4 @@
 ## 최종: worker-jobs-linux.yml 51992337593 (SHA 37a44af9)
 
 - `mysql-managed-workers`: success. 새 단계 `mysql_exec_contracts`(MySQL 8.4 서비스 컨테이너, 실제 Node/Python worker, Bubblewrap)를 포함한다.
-- `worker-jobs`: 전체 conclusion은 failure다. "Run extension capability, shared-module and failure-shape tests under Bubblewrap" 단계(여기에 `extension_abi`, `exec03_extension_access`, `exec08_error_classes`를 추가했다)는 success다. 실패한 단계는 "Verify isolated FlaskBB mail delivery and connect-stage recovery" 하나이고 로그가 `TypeError: fetch failed`다. 이번 변경과 무관한 FlaskBB 외부 fetch 단계이며 수정하지 않았다.
+- `worker-jobs`: 전체 conclusion은 failure다. "Run extension capability, shared-module and failure-shape tests under Bubblewrap" 단계(여기에 `extension_abi`, `exec03_extension_access`, `exec08_error_classes`를 추가했다)는 success다. 실패한 단계는 "Verify isolated historical application evidence (retired; not current proof) mail delivery and connect-stage recovery" 하나이고 로그가 `TypeError: fetch failed`다. 이번 변경과 무관한 historical application evidence (retired; not current proof) 외부 fetch 단계이며 수정하지 않았다.

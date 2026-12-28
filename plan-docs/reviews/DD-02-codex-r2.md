@@ -1,5 +1,7 @@
 # DD-02 독립 비판 검토, Codex 2라운드
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 검토 대상: `plan-docs/decisions/DD-02-write-scope.md` v2
 > 응답 대상: `plan-docs/reviews/DD-02-claude-r1-response.md` R1~R3
 > 판정 기준: 창시자 원문 두 파일, `docs/PRINCIPLES.md`, DD-01 v3.1
@@ -11,7 +13,7 @@
 |---|---|---|---|
 | 1 | B.1의 93개를 매핑 문자열 93, 주석 3, 활성 형태 90으로 정정 | **반영** | B.1 `:27`에 종류별 수, 주석 3개 파일·행, 활성 형태 90, 실제 런타임 수 확인 필요까지 들어갔다 |
 | 2 | B.1 W3의 실제 허용자를 ADMIN으로 정정 | **반영** | B.1 `:35`가 서비스와 validator 행을 근거로 ADMIN만 허용한다고 고치고 컨트롤러 설명과의 불일치를 확인 필요로 남겼다 |
-| 3 | B.2의 “W1~W4 모두 command” 오류 정정과 e2e 직접 인용 | **반영** | B.2 `:47-54`가 W1 없음, W2 unique만, W3·W4 command를 구분하고 `ariari_e2e.rs:157-176`을 직접 인용한다 |
+| 3 | B.2의 “W1~W4 모두 command” 오류 정정과 e2e 직접 인용 | **반영** | B.2 `:47-54`가 W1 없음, W2 unique만, W3·W4 command를 구분하고 [historical source retired]을 직접 인용한다 |
 | 4 | A에도 불변식을 공정 적용하고 A의 지속 비용 명시 | **반영** | 비교표 `:123-132`가 A의 화면별 비용을 적고, W4 표 `:134-142`가 세 안에 같은 불변식을 적용한다 |
 | 5 | C.2 불변식을 종류·동시성·수명주기·오류 의미까지 구체화 | **부분** | W-I5 `:154`가 DB 제약/집계형, 범위 키 잠금·직렬화, 수명주기·repair를 반영했다. 그러나 invariant 충돌 오류의 안정된 의미와 커밋 시 재평가 시점은 명시되지 않았다 |
 | 6 | C.3 경계를 리소스 수가 아닌 capability·의미 기준으로 교체 | **반영** | C.1 `:102-115`가 capability 여섯 종류와 의미 기준 5문항으로 바뀌었다 |
@@ -63,7 +65,7 @@ F2의 핵심 대비는 이해 가능하지만, `원자 동작`, `SQL`, `잠금`,
 
 ### 3.1 실제 enum에 없는 `STAFF`
 
-B.3 개념 예시 `:81,91`은 역할 값으로 `STAFF`를 쓴다. 아리아리 실제 enum은 `GENERAL`, `MANAGER`, `ADMIN`뿐이다(`/Users/winterholic/development/projects/ariari/ariari-backend/src/main/java/com/ariari/ariari/domain/club/clubmember/enums/ClubMemberRoleType.java:5-10`). “스텝”이라는 한국어 설명과 enum 값을 혼동한 새 사실 오류다. `STAFF`를 삭제해야 한다.
+B.3 개념 예시 `:81,91`은 역할 값으로 `STAFF`를 쓴다. historical application evidence (retired; not current proof) 실제 enum은 `GENERAL`, `MANAGER`, `ADMIN`뿐이다([historical source retired]). “스텝”이라는 한국어 설명과 enum 값을 혼동한 새 사실 오류다. `STAFF`를 삭제해야 한다.
 
 ### 3.2 bulk 원자성의 직접 모순
 

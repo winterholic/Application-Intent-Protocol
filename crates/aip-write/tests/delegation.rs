@@ -1,6 +1,5 @@
 //! SEC-07: a delegated write needs an exact, unexpired, unrevoked grant; the audit row keeps the original actor and the subject.
 //! One test body: the delegation and audit tables are process-wide settings, like the audit table itself.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};
 use aip_write::{
@@ -8,6 +7,7 @@ use aip_write::{
     delegation::{self, DelegationCtx, DelegationTables, NewGrant},
     set_audit_table, Knobs,
 };
+use serde_json::{json, Value};
 
 const SOURCE: &str = r#"
 resource Member { fields { id: Id } }

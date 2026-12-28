@@ -1,10 +1,10 @@
 //! Equality filters on an encrypted `lookup: eq` field are planned over the blind index: the plaintext never reaches the
 //! statement, a value is checked against the field's type first, and every other operator on an encrypted field is refused.
 use aip_crypto::fingerprint::Keys;
-use aip_execution::blind_index::{BlindIndexer, BlindTagger};
-use serde_json::json;
 use aip_definition::{load_str, Form};
+use aip_execution::blind_index::{BlindIndexer, BlindTagger};
 use aip_read::plan::{plan_read, Caller};
+use serde_json::json;
 use std::sync::Arc;
 
 const SOURCE: &str = r#"

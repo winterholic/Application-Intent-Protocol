@@ -1,5 +1,7 @@
 # DD-04 Codex 독립 비판 검토 (1라운드)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 검토 대상: `plan-docs/decisions/DD-04-authoring-model.md` 초안  
 > 기준: 창시자 원문, `docs/PRINCIPLES.md`, DD-01~03 v3.1, 지정된 PoC 코드  
 > 이 문서는 결정문이 아니다. 아래 대안과 추천은 창시자 승인 전까지 확정이 아니다.
@@ -14,9 +16,9 @@
 
 ### 1.2 Recruitment PoC 인용
 
-**맞음.** `app.aip`의 `Recruitment`는 필드, 기간 중복 제약, lifecycle, `open` predicate, 가시성을 한 블록에 둔다(`examples/ariari/app.aip:331-355`). DD-04 B.1은 일부 필드를 생략했다고 밝혔으므로(`DD-04:25-45`) 인용 왜곡은 아니다.
+**맞음.** `app.aip`의 `Recruitment`는 필드, 기간 중복 제약, lifecycle, `open` predicate, 가시성을 한 블록에 둔다([historical source retired]). DD-04 B.1은 일부 필드를 생략했다고 밝혔으므로(`DD-04:25-45`) 인용 왜곡은 아니다.
 
-다만 “DD-01·DD-02 이전 모델이라 연산별 capability 선언이 없다”는 설명도 맞다(`DD-04:45`). 현재 `RecruitmentList`는 이름 붙은 query 안에서 필터·정렬한다(`examples/ariari/app.aip:425-439`). 이것은 DD-01의 리소스별 select/filter/sort/traverse/aggregate 공개 계약과 다르다. 따라서 C.2의 “문법·예제 4개 그대로”라는 기존 자산 평가는 과장이다(`DD-04:134`). 예제 파일은 실제로 네 개지만(`examples/ariari/app.aip`, `examples/cms/app.aip`, `examples/saas/app.aip`, `examples/shop/app.aip`), DD-01·DD-02 모델을 담으려면 문법·AST·예제를 바꿔야 한다.
+다만 “DD-01·DD-02 이전 모델이라 연산별 capability 선언이 없다”는 설명도 맞다(`DD-04:45`). 현재 `RecruitmentList`는 이름 붙은 query 안에서 필터·정렬한다([historical source retired]). 이것은 DD-01의 리소스별 select/filter/sort/traverse/aggregate 공개 계약과 다르다. 따라서 C.2의 “문법·예제 4개 그대로”라는 기존 자산 평가는 과장이다(`DD-04:134`). 예제 파일은 실제로 네 개지만([historical source retired], `examples/cms/app.aip`, `examples/saas/app.aip`, `examples/shop/app.aip`), DD-01·DD-02 모델을 담으려면 문법·AST·예제를 바꿔야 한다.
 
 ### 1.3 파서·문법·도구 자산
 

@@ -2,8 +2,8 @@
 //! and per-child authorization, against real PostgreSQL with Node and Python workers.
 mod workflow_support;
 
-use serde_json::{json, Value};
 use aip_transport::{infrastructure::Infrastructure, server::WorkerLang};
+use serde_json::{json, Value};
 use std::time::Duration;
 use workflow_support::{post, Harness, SCHEMA_LOCK};
 

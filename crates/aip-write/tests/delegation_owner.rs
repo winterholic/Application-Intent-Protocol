@@ -1,7 +1,6 @@
 //! SEC-07: an operator may bind a transition or `$create` to row ownership. A delegated request then changes or creates only rows
 //! whose owner field is the subject; without the binding the grantee's own policy is the only data scope (the documented default).
 //! One test body: the delegation and audit tables are process-wide settings.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};
 use aip_write::{
@@ -9,6 +8,7 @@ use aip_write::{
     delegation::{self, DelegationCtx, DelegationTables, NewGrant},
     set_audit_table, Knobs,
 };
+use serde_json::{json, Value};
 
 // The administrator may close any ticket by policy; the owner field is what ties a ticket to a person.
 const SOURCE: &str = r#"

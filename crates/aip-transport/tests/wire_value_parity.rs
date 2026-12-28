@@ -3,9 +3,9 @@
 //! `operation_descriptors` the generator writes into the binding, so a disagreement is a real DSL -> facts -> descriptor -> SDK mismatch.
 //!
 //! Each case carries the JSON text (not a parsed value), so every language parses the same bytes with its own parser.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
+use serde_json::{json, Value};
 use std::process::Command;
 
 struct Case {

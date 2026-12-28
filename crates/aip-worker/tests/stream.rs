@@ -1,9 +1,9 @@
 //! `operation stream` at the worker boundary: typed chunks, terminal outcome, limits, backpressure and the refusals that end a stream.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_read::plan::{Caller, Reject};
 use aip_worker::{invoke_stream, Isolation, Lang, StreamSink, Worker};
+use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -78,13 +78,7 @@ impl StreamSink for Recorder {
     }
 }
 
-async fn run(
-    lang: Lang,
-    facts: &Value,
-    name: &str,
-    n: i64,
-    mut sink: Recorder,
-) -> (Result<aip_worker::StreamOutcome, Reject>, Vec<(u64, Value)>) {
+async fn run(lang: Lang, facts: &Value, name: &str, n: i64, mut sink: Recorder) -> (Result<aip_worker::StreamOutcome, Reject>, Vec<(u64, Value)>) {
     let facts = for_lang(facts.clone(), lang);
     let mut worker = Worker::start_with(lang, EXT, Isolation::None).await;
     let caller = Caller { actor_id: Some(1), now: "2026-12-26T00:00:00Z".into() };

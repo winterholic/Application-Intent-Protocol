@@ -230,8 +230,8 @@ fn a_default_count_over_a_source_without_row_policy_says_it_is_always_zero() {
 
 #[test]
 fn count_public_is_the_same_fact_in_every_authoring_form() {
-    use serde_json::json;
     use aip_definition::digest;
+    use serde_json::json;
     let text = OPEN_AGGREGATE.replace("callerFilter read", "where owner = actor or name = \"x\"\n    callerFilter none");
     let expected = load_str(&text, Form::A).expect("A form").execution;
     assert_eq!(expected["resources"]["Member"]["aggregates"]["nameCount"]["countScope"], "public");

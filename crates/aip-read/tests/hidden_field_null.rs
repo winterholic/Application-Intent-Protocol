@@ -2,13 +2,13 @@
 //! row nor does it make the request fail. On a row where `cond` is false the caller gets `null`, and the output type is
 //! nullable even when the column is `NOT NULL`. This is the same rule as O-01 (`ref_select_visibility.rs`).
 //! The cases cover the root, a to-one traverse and a 1:N traverse, all in one result that mixes visible and hidden rows.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{
     connect_with_url, execute,
     plan::{plan_read, Caller},
     sqlgen,
 };
+use serde_json::{json, Value};
 
 const DB: &str = aip_test_support::test_database_url!();
 

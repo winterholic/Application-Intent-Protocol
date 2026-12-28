@@ -1,9 +1,9 @@
 //! Audit rows carry the before and after of every field a transition sets, for counters and for wide transitions.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::Caller;
 use aip_read::{connect, sqlgen};
 use aip_write::{apply, audit_ddl, set_audit_table, Knobs};
+use serde_json::{json, Value};
 
 const WIDE: usize = 60;
 

@@ -1,8 +1,8 @@
 //! DX-01 / DX-02: the public declaration projection and the feature registry.
-use serde_json::{json, Value};
 use aip_definition::{digest, load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_sdk_gen::public_catalog::{feature_registry, features_in_use, public_declarations, registry_ids, VERSION};
+use serde_json::{json, Value};
 
 const SOURCE: &str = include_str!("../../aip-transport/tests/fixtures/public-catalog.aip");
 

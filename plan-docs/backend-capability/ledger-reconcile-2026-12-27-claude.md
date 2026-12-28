@@ -1,5 +1,7 @@
 # 원장 정산: 2026-12-26/27 증거 대 수용 기준 (2026-12-27, claude)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 대상: `framework-completeness-checklist-2026-12-06.md`의 비 DONE 44행. 정산 전 82 DONE / 40 IN_PROGRESS / 4 BLOCKED_DECISION, 정산 후 **113 DONE / 1 RESOLVED_BY_DESIGN / 11 IN_PROGRESS / 1 BLOCKED_ENV / 0 BLOCKED_DECISION** (`node plan-docs/backend-capability/status-report.mjs`). 출시 상태는 RELEASE_BLOCKED 그대로다.
 
 ## 판정 규칙
@@ -14,9 +16,9 @@
 
 | 약칭 | run id | 워크플로 | SHA | 결론 |
 |---|---|---|---|---|
-| W1 | 52015454136 | Linux worker jobs | 41f793c0 | success (worker-jobs, mysql-managed-workers 전 단계, Infisical 포함) |
-| W2 | 52014648422 | Linux worker jobs | ee72ad44 | failure, Infisical 단계만. SEC-09 served, tenancy_http 22, rate_limit 10 단계 success |
-| W3 | 52011876177 | Linux worker jobs | 8f3b1d97 | failure, Infisical 단계만. 나머지 SEC/RT/HTTP 단계 success |
+| W1 | 52015454136 | Linux worker jobs | 41f793c0 | success (worker-jobs, mysql-managed-workers 전 단계, historical application evidence (retired; not current proof) 포함) |
+| W2 | 52014648422 | Linux worker jobs | ee72ad44 | failure, historical application evidence (retired; not current proof) 단계만. SEC-09 served, tenancy_http 22, rate_limit 10 단계 success |
+| W3 | 52011876177 | Linux worker jobs | 8f3b1d97 | failure, historical application evidence (retired; not current proof) 단계만. 나머지 SEC/RT/HTTP 단계 success |
 | W4 | 52003236399, 52002290774, 51996169385 | Linux worker jobs | d1cca428, 5458c5a5, d3651f03 | success |
 | D1 | 52014651136, 52013918149, 52004144453 | Database contracts | ee72ad44, 5c4e8da9, 7fd214f8 | success |
 | F1 | 51999103343 | Focused recovery evidence | 3ba22bab | success |
@@ -83,7 +85,7 @@ W1에서 SEC-02/05/12 단계가 처음으로 green이 됐다. 그 전 ee72ad44(5
 
 **SEC-09 저장 암호화.** 수용: 암호화 필드 CRUD/검색/백업/재키/권한 및 실제 DB, 미지원 조합 명시. 충족: `product/tests/encryption-served.test.mjs` 서빙 경로 전체(실제 바이너리, TypeScript SDK, rekey, 실제 pg_dump/pg_restore, Vault 키 출처, W1과 W2에서 9 시험 pass), `encrypted_backup_restore`, `encryption_gate`. 미지원 조합은 `product/OPERATIONS.md` 표에 명시(MySQL과 채택 DB는 `ENCRYPTION_ADAPTER_UNSUPPORTED`, owner scope, 범위·정렬·집계, 클라우드 KMS 없음). 잔여: 위 비지원 목록.
 
-**SEC-10 비밀 관리.** 수용: worker와 로그의 비밀 노출 차단, rotation과 provider 장애. 충족: 실제 Vault dev server `secrets_vault` 4(W1), 비밀 redaction. 결정: `decisions/SEC-10-secret-provider-2026-12-26-claude.md`가 클라우드 KMS 대신 Vault 호환 provider를 지원 범위로 정했다. 잔여: 클라우드 KMS 어댑터(범위 밖). Infisical 단계는 W1에서 처음으로 success.
+**SEC-10 비밀 관리.** 수용: worker와 로그의 비밀 노출 차단, rotation과 provider 장애. 충족: 실제 Vault dev server `secrets_vault` 4(W1), 비밀 redaction. 결정: `decisions/SEC-10-secret-provider-2026-12-26-claude.md`가 클라우드 KMS 대신 Vault 호환 provider를 지원 범위로 정했다. 잔여: 클라우드 KMS 어댑터(범위 밖). historical application evidence (retired; not current proof) 단계는 W1에서 처음으로 success.
 
 **SEC-12 Rate limit·quota.** 수용: 다중 instance·race·revoke, 비용 상한, DDoS는 proxy 책임. 충족: `separate_connections_share_an_atomic_limit_and_expired_windows_reset`, `check_all_counts_every_scope_or_none_and_serializes_racing_connections`, `weighted_spend_is_atomic_across_scopes_and_an_oversized_weight_never_touches_a_window`, `a_second_burst_inside_one_window_is_refused_whatever_the_clock_boundary`(`rate_limit` 10/10, W1), `mysql_rate_http` 3(D1), revoke는 `principal_lease`. 잔여: 없음. `rate_limit`이 흔들린 이력이 있어 W1(수정 후 첫 run)을 근거로 삼았다.
 

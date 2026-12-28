@@ -4,13 +4,13 @@
 //! structural facts: the service recovers, no request fails after the recovery window, no worker process or database
 //! connection is left behind. Duration and lanes are capped so the run cannot saturate a shared machine; numbers are
 //! measurements of one machine, not a service-level claim.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     server::{listen_with_managed, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{
     process::Command,
     sync::{Arc, Mutex},

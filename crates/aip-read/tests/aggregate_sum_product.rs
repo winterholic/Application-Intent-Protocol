@@ -1,8 +1,8 @@
 //! Two-field exact numeric aggregate; no app-side arithmetic or hidden-row contributions.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller};
 use aip_read::{connect, execute, sqlgen};
+use serde_json::{json, Value};
 
 const DEF: &str = "
 resource Member { fields { id: Id } }

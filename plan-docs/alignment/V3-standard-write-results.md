@@ -1,5 +1,7 @@
 # V3. 표준 쓰기 실험 결과
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 상태: 검증 필요 (2026-10-04). [V3 실험 설계](V3-standard-write-plan.md)의 V3-1(단일 표준 전이 쓰기, Codex r2b 반영), V3-2(일괄 승인 W0/W1/W2 비교, Codex r3 반영), V3-3(관리자 위임 W2/W0 비교) 결과다. 쓰기 모델 결정이 아니다.
 > 위치: `../../spikes/spike-v3-write/`. V1 facts와 V2 정책 SQL 생성기를 재사용한다. 로컬 PostgreSQL의 `aip_v3_spike`·`aip_v3_r2b` schema를 테스트 시작에 만들고 끝에 지운다.
 
@@ -56,7 +58,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ## 3. 드러난 것
 
-- **전이 결과가 행 정책 밖으로 나가면 재시도가 unchanged가 아니라 MISSING_TARGET이 된다.** C B.1의 모집 행 정책은 `active(this)`(게시 중)를 요구한다. 마감하면 관리자에게도 안 보인다. 실제 아리아리는 관리자가 자기 동아리의 마감 모집을 관리 화면에서 본다. 읽기 행 정책에 관리자 분기가 필요하고, `repeat unchanged`는 전이 뒤에도 보이는 행에서만 의미가 있다.
+- **전이 결과가 행 정책 밖으로 나가면 재시도가 unchanged가 아니라 MISSING_TARGET이 된다.** C B.1의 모집 행 정책은 `active(this)`(게시 중)를 요구한다. 마감하면 관리자에게도 안 보인다. 실제 historical application evidence (retired; not current proof)는 관리자가 자기 동아리의 마감 모집을 관리 화면에서 본다. 읽기 행 정책에 관리자 분기가 필요하고, `repeat unchanged`는 전이 뒤에도 보이는 행에서만 의미가 있다.
 - where 대상 쓰기에 읽기 filter 허용 목록을 요구하자 MemberAlarm에 expose read가 필요해졌다. 쓰기 계약이 읽기 계약에 기대는 구조다.
 - 잠금 없이도 UPDATE의 from 재검사만으로 이중 변경은 막힌다(from과 to가 겹치지 않는 전이 한정). 잠금은 결과를 CONFLICT 대신 unchanged로 만들어 재시도 경험을 낫게 한다.
 
@@ -86,7 +88,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ## 6. V3-2 일괄 승인: W0·W1·W2 비교
 
-아리아리 `approveApplies`(설계 §4.1)의 요구를 세 후보로 표현하고 같은 반례 표에 돌렸다. 엔진은 판정(잠금·정책·상태·같은 범위) → 변경 → 전이 효과 → 생성 → 커밋 검사 → 커밋 순서이고 전부 한 트랜잭션이다.
+historical application evidence (retired; not current proof) `approveApplies`(설계 §4.1)의 요구를 세 후보로 표현하고 같은 반례 표에 돌렸다. 엔진은 판정(잠금·정책·상태·같은 범위) → 변경 → 전이 효과 → 생성 → 커밋 검사 → 커밋 순서이고 전부 한 트랜잭션이다.
 
 ### 6.1 서버 정의
 
@@ -196,7 +198,7 @@ W0 호출자는 지원자의 회원 id와 동아리 id를 알아야 생성 값�
 
 ## 7. V3-3 관리자 위임: W2·W0·W1 비교
 
-아리아리 `ClubMemberService.entrustAdmin`(코드 읽기): 대상에게 ADMIN, 요청자는 GENERAL. 권한 검사는 요청자 ADMIN 여부뿐이고, 자기 자신에게 위임하면 ADMIN을 줬다가 바로 GENERAL로 바꿔 동아리에 관리자가 없어질 것으로 보인다. 잠금·유일 제약이 없어 동시 위임 시 관리자 2명이 될 수 있어 보인다(둘 다 실행 확인 안 함).
+historical application evidence (retired; not current proof) `ClubMemberService.entrustAdmin`(코드 읽기): 대상에게 ADMIN, 요청자는 GENERAL. 권한 검사는 요청자 ADMIN 여부뿐이고, 자기 자신에게 위임하면 ADMIN을 줬다가 바로 GENERAL로 바꿔 동아리에 관리자가 없어질 것으로 보인다. 잠금·유일 제약이 없어 동시 위임 시 관리자 2명이 될 수 있어 보인다(둘 다 실행 확인 안 함).
 
 `tests/v3_3.rs`. 공통 선언: ClubMember에 `id`, 행 정책 `member = actor or managerOf(actor, club)`, `invariant oneAdmin per club deferred`(동아리당 관리자 최대 1명, 커밋 시점 검사), `check keepsAdmin when hasAdmin(club)`.
 
@@ -228,7 +230,7 @@ transition resignAdmin { allow member = actor; from role = ADMIN; to role = MEMB
 고장 주입: 지연 제약을 즉시 유일 인덱스로 바꾸면 정상 위임이 W2·W0 모두 실패했다(교대 중 잠시 관리자 2명). `keepsAdmin`을 빼면 관리자 0명이 허용됐다.
 
 관찰:
-- 교대형 불변식은 **커밋 시점 제약**이 필요했다. 즉시 제약은 정당한 교대를 막는다. 아리아리 원본은 이 불변식 자체가 DB에 없다.
+- 교대형 불변식은 **커밋 시점 제약**이 필요했다. 즉시 제약은 정당한 교대를 막는다. historical application evidence (retired; not current proof) 원본은 이 불변식 자체가 DB에 없다.
 - W0은 순서에 민감하다. 먼저 내려놓으면 자신의 권한이 사라져 임명이 실패한다. 호출자(또는 AI)가 순서를 알아야 한다. W2는 순서를 서버 정의 안에 둔다.
 - 자기 위임 방지는 W2에서 명시 조건(`member != actor`)으로, W0에서는 상태 조건(이미 ADMIN)으로 우연히 막혔다.
 - 동시 위임은 대상 행 잠금, 정책 의존 행 공유 잠금, 갱신 효과의 배타 잠금이 엇갈려 교착이 났고 PostgreSQL이 한쪽을 끊었다. 결과는 안전하지만 실패한 쪽은 재시도가 필요하다. 교착 없이 직렬화하려면 actor 행을 처음부터 배타 잠금하는 등 다른 순서가 필요하다(미실험).

@@ -1,5 +1,5 @@
-use serde_json::{json, Value};
 use aip_definition::{digest, load_str, Form};
+use serde_json::{json, Value};
 
 const TEXT: &str = r#"
 resource Member { fields { id: Id }; rows read when true; expose read { select id } }

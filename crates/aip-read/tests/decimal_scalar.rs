@@ -1,9 +1,9 @@
-use serde_json::json;
 use aip_read::{
     id_wire::IdWire,
     plan::{plan_read_with_wire, Caller},
     sqlgen,
 };
+use serde_json::json;
 
 fn parse(ty: &str, input: serde_json::Value) -> Result<(String, &'static str), aip_read::plan::Reject> {
     aip_read::scalar::parse(&json!({"enums":{}}), ty, &input)

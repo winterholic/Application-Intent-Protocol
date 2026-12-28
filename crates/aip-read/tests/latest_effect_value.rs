@@ -1,5 +1,5 @@
-use serde_json::json;
 use aip_read::sqlgen::{Ctx, Dialect, Env};
+use serde_json::json;
 
 fn facts() -> serde_json::Value {
     json!({"resources":{

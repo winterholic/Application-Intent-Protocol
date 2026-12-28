@@ -1,5 +1,7 @@
 # Product-path, security and extension boundary review
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 2026-12-08. Current source inspection; not release authorization. The 11/21 audited 19-feature support table, historical 105-feature matrix, and 126-task execution backlog are distinct denominators.
 
 ## G-03/G-04: route and evidence classification
@@ -51,4 +53,4 @@ For special algorithms keep L4 code in approved server-controlled dependency pat
 
 ## Evidence
 
-4234e233: 13/16 workflows completed successfully (FlaskBB remaining/PostOrder, service, SDK, DB, object, brokers, concurrency, Linux/macOS, cgroup, deployment, packages). Dependencies failed; Verify and release gate cancelled. Current auth and matrix changes require new CI. No release, encryption activation, delegation or SDK wire changes.
+4234e233: 13/16 workflows completed successfully (historical application evidence (retired; not current proof) remaining/PostOrder, service, SDK, DB, object, brokers, concurrency, Linux/macOS, cgroup, deployment, packages). Dependencies failed; Verify and release gate cancelled. Current auth and matrix changes require new CI. No release, encryption activation, delegation or SDK wire changes.

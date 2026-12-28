@@ -1,5 +1,7 @@
 # HTTP-04/05/09/10/11, JOB-07, JOB-11 communication package, 2026-12-26 (claude)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 Scope: IDs HTTP-04, HTTP-05, HTTP-09, HTTP-10, HTTP-11, JOB-07, JOB-11. HTTP-12 was not touched. No checklist, register, README or STATUS edit; no status or DONE count changes. All IDs stay IN_PROGRESS.
 Base: main `87509b88` at start. Pushed: `e1546e9a` (JOB-11), `ce4cb8e7` (JOB-07/HTTP-11), `211bf8b9` (HTTP-11). Only synthetic loopback providers and disposable local containers (Kafka 4.1.0, RabbitMQ 4.2, PostgreSQL 17 on port 55613) were used; no real account, provider or billed service.
 Environment: macOS arm64, rustc/cargo 1.98.1, shared target `/Volumes/Backup/projects/aip/aip-target`, Docker (OrbStack) for brokers. Unlike the earlier standalone-`rustc` receipts for these IDs, everything below ran under real Cargo with `--locked` against the actual workspace.
@@ -52,7 +54,7 @@ No product defect found. Remaining for HTTP-11: see D4 (DNS is pinned at startup
 
 ## HTTP-09 / HTTP-10: payment and mail/SMS/push modules
 
-No code change. The product has no generic payment, mail, SMS or push module; the evidence is application-level (synthetic checkout/ledger fixture, FlaskBB mail through the named `mail` integration to Mailpit). The Linux workflow step "Verify isolated FlaskBB mail delivery and connect-stage recovery" in `worker-jobs-linux.yml` reruns the Mailpit fixture on current main (see CI section). A provider module (typed template and recipient authorization, provider-authenticated capture/refund, status reconciliation) needs a new typed contract and an authorization model for recipients, so it is a decision item (D2) and not implemented.
+No code change. The product has no generic payment, mail, SMS or push module; the evidence is application-level (synthetic checkout/ledger fixture, historical application evidence (retired; not current proof) mail through the named `mail` integration to Mailpit). The Linux workflow step "Verify isolated historical application evidence (retired; not current proof) mail delivery and connect-stage recovery" in `worker-jobs-linux.yml` reruns the Mailpit fixture on current main (see CI section). A provider module (typed template and recipient authorization, provider-authenticated capture/refund, status reconciliation) needs a new typed contract and an authorization model for recipients, so it is a decision item (D2) and not implemented.
 
 ## HTTP-04 / HTTP-05: outbound streaming and streaming operations
 
@@ -86,7 +88,7 @@ Current: endpoints resolve DNS once at startup with a 2 s deadline and pin up to
 ## CI evidence
 
 - `brokers.yml` run `51920212794`, SHA `e1546e9a11e235d8505bd1919966189c53d459d2`: completed, success (all steps including the new restart step).
-- `worker-jobs-linux.yml` run `51920781679`, SHA `211bf8b99c18c52afcb5218c5d5104ef530d66e8`: the steps "Run durable worker, retry, schedule, webhook and outbox jobs" (contains `job_breaker` and the new `job_effect_faults`, Bubblewrap Linux), "Run extension capability, shared-module and failure-shape tests under Bubblewrap", "Run installed product SDK smoke with Node and Python workers", "Verify isolated FlaskBB mail delivery and connect-stage recovery" (Mailpit, HTTP-10 fixture) and "Verify FlaskBB fixture guard and mailbox uniqueness" completed with success. The run was still in progress (later unrelated FlaskBB/Infisical steps) when this file was written; its final conclusion is not recorded here.
+- `worker-jobs-linux.yml` run `51920781679`, SHA `211bf8b99c18c52afcb5218c5d5104ef530d66e8`: the steps "Run durable worker, retry, schedule, webhook and outbox jobs" (contains `job_breaker` and the new `job_effect_faults`, Bubblewrap Linux), "Run extension capability, shared-module and failure-shape tests under Bubblewrap", "Run installed product SDK smoke with Node and Python workers", "Verify isolated historical application evidence (retired; not current proof) mail delivery and connect-stage recovery" (Mailpit, HTTP-10 fixture) and "Verify historical application evidence (retired; not current proof) fixture guard and mailbox uniqueness" completed with success. The run was still in progress (later unrelated [historical source retired] steps) when this file was written; its final conclusion is not recorded here.
 
 ## Unverified remainder
 

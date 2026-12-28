@@ -1,5 +1,7 @@
 # P1 sema 구현 노트 (진단 문구, 정책 작성 경고, Decimal sum)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 기준: `feat/expr-p0b-arith-20261121` 16819e3c에서 갈라진 `feat/expr-p1-sema-20261121`. 결정은 [decisions.md](decisions.md) "P1 후보 분류"(Decimal `sum` 1.0, 정책 실수 감지 1.0)다. 소비자 앱 정의와 마찰 기록은 `test/expr-consumer-apps-20261121`의 `consumer-apps.md`(F4, F10, P-3)를 근거로 했다.
 
 P0-D(bundle 안 compose)와 나중에 합칠 때를 위해 `spike-v3-write/src/lib.rs`, `spike-v6-transport/src/lib.rs`, `spike-v5-sdk/sdk/generic.ts`는 건드리지 않았다. v6에서는 오류 코드 문서 문자열(`wire_codes.rs` 한 줄)만 고쳤다.
@@ -26,7 +28,7 @@ P0-D(bundle 안 compose)와 나중에 합칠 때를 위해 `spike-v3-write/src/l
 
 ### 판정 규칙과 오탐을 줄인 장치
 
-- **테넌트 필드** = actor resource가 가진 참조 필드와 이름·대상이 같은 참조 필드(`Member.org: Org`와 `Task.org: Org`). 그리고 이 정의의 어떤 정책이 그 쌍을 실제로 actor와 묶고 있어야 한다(다른 resource의 `rows read when org = actor.org`, 또는 테넌트 resource의 `rows read when id = actor.org`). 이 "관례 증거" 조건이 없으면 flaskbb의 `primary_group: Group`, `UserGroup.group`, `ForumGroupAccess.group`이 모두 공개 읽기 경고를 받는다(권한 그룹이지 테넌트가 아니다. 먼저 이 단순 규칙으로 돌려 세 건이 나온 것을 보고 조건을 넣었다).
+- **테넌트 필드** = actor resource가 가진 참조 필드와 이름·대상이 같은 참조 필드(`Member.org: Org`와 `Task.org: Org`). 그리고 이 정의의 어떤 정책이 그 쌍을 실제로 actor와 묶고 있어야 한다(다른 resource의 `rows read when org = actor.org`, 또는 테넌트 resource의 `rows read when id = actor.org`). 이 "관례 증거" 조건이 없으면 historical application evidence (retired; not current proof)의 `primary_group: Group`, `UserGroup.group`, `ForumGroupAccess.group`이 모두 공개 읽기 경고를 받는다(권한 그룹이지 테넌트가 아니다. 먼저 이 단순 규칙으로 돌려 세 건이 나온 것을 보고 조건을 넣었다).
 - 행을 caller에 묶는 `owner = actor`, `id = actor.id`도 "묶임"으로 본다(단일 소유자 앱이 경고받지 않게).
 - `exists`가 든 정책은 판정하지 않는다(멤버십 표로 테넌트를 표현하는 경우를 구조 비교로 따라갈 수 없다).
 - (2)의 create 판정에서 다음 항은 보고하지 않는다. ① 호출자가 `expose create fields`로 값을 정하지 않는 항(DB·서버가 채우거나 caller 자신만 읽는 항). ② 참조 가시성이 이미 보장하는 항: 생성 값의 참조는 호출자가 읽을 수 있어야 하므로(`ensure_refs_readable`, v3 lib.rs:1124) `org = actor.org`는 `Org`의 `rows read`가 `id = actor.org`면 보장되고, `video.is_deleted = false`는 `Video`의 `rows read`에 같은 항이 있으면 보장된다.
@@ -35,7 +37,7 @@ P0-D(bundle 안 compose)와 나중에 합칠 때를 위해 `spike-v3-write/src/l
 ### 알려진 한계 (놓치는 것)
 
 - 모든 정책에서 테넌트 조건을 한꺼번에 뺀 정의는 관례 증거가 없어 경고가 없다. 이 경우 AIP는 테넌트 개념이 없는 정의로 본다.
-- 필드 이름이 달라도(`organization`과 `org`) 같은 쌍으로 보지 않는다. 대상은 같고 이름만 다른 쌍을 잡으려면 오탐이 늘었다(위 flaskbb).
+- 필드 이름이 달라도(`organization`과 `org`) 같은 쌍으로 보지 않는다. 대상은 같고 이름만 다른 쌍을 잡으려면 오탐이 늘었다(위 historical application evidence (retired; not current proof)).
 - `exists` 정책, 술어 호출이 순환·미해결인 정책은 판정하지 않는다.
 - allow와 `rows read`가 같은 뜻을 다르게 쓰면(예: `a != b` 대 `not a = b`) 구조 비교라 (2)가 오탐을 낼 수 있다.
 
@@ -45,11 +47,11 @@ P0-D(bundle 안 compose)와 나중에 합칠 때를 위해 `spike-v3-write/src/l
 
 | 정의 | 경고 | 분류 | 근거 |
 | --- | --- | --- | --- |
-| `porting/flaskbb/app.aip:716` `Message` create | WIDER: allow가 `conversation.user = actor`를 요구하지 않음 | **의도(경고 수용)** | 주석이 밝히듯 보내는 사람이 상대 우편함 행에 메시지를 쓴다(allow의 `conversation.user = from_user or to_user`). 보낸 사람이 상대 우편함 메시지를 읽지 못하는 것이 설계다 |
-| `facereview-mysql/facereview.aip:265` `Video` create | WIDER: allow가 `is_deleted = false`를 요구하지 않음 | **실제(낮은 위험)** | `is_deleted`가 `expose create fields`에 있어 관리자가 삭제된 Video를 만들 수 있고 그 행은 만든 관리자에게도 안 보인다. 관리자 전용이라 위험은 낮다 |
-| `facereview-mysql/facereview.aip:417` `Comment` create | WIDER: allow가 `is_deleted = false ...` 읽기 조건을 요구하지 않음 | **실제(정의 가정 노출)** | `is_deleted`는 `Bool?`에 기본값 표시가 없고 `fields`에도 없어 정의상 NULL로 생성되며 비관리자에게는 안 보인다. 운영 DB의 기본값(db-defaults.sql)이 메우는 가정에 기댄다. `is_deleted: Bool default database`로 적으면 사라지는 사안(`facereview-comments`는 그렇게 적어 경고가 없다) |
+| [historical source retired] `Message` create | WIDER: allow가 `conversation.user = actor`를 요구하지 않음 | **의도(경고 수용)** | 주석이 밝히듯 보내는 사람이 상대 우편함 행에 메시지를 쓴다(allow의 `conversation.user = from_user or to_user`). 보낸 사람이 상대 우편함 메시지를 읽지 못하는 것이 설계다 |
+| [historical source retired] `Video` create | WIDER: allow가 `is_deleted = false`를 요구하지 않음 | **실제(낮은 위험)** | `is_deleted`가 `expose create fields`에 있어 관리자가 삭제된 Video를 만들 수 있고 그 행은 만든 관리자에게도 안 보인다. 관리자 전용이라 위험은 낮다 |
+| [historical source retired] `Comment` create | WIDER: allow가 `is_deleted = false ...` 읽기 조건을 요구하지 않음 | **실제(정의 가정 노출)** | `is_deleted`는 `Bool?`에 기본값 표시가 없고 `fields`에도 없어 정의상 NULL로 생성되며 비관리자에게는 안 보인다. 운영 DB의 기본값(db-defaults.sql)이 메우는 가정에 기댄다. `is_deleted: Bool default database`로 적으면 사라지는 사안([historical source retired]는 그렇게 적어 경고가 없다) |
 
-오탐으로 분류한 건은 없다. `facereview-comments`의 `video.is_deleted = false`는 처음에 경고가 났으나 `Video`의 `rows read`에 같은 항이 있어 참조 가시성이 보장하는 항이므로 "참조 가시성" 면제를 넣었다(그때가 유일한 오탐이었다).
+오탐으로 분류한 건은 없다. [historical source retired]의 `video.is_deleted = false`는 처음에 경고가 났으나 `Video`의 `rows read`에 같은 항이 있어 참조 가시성이 보장하는 항이므로 "참조 가시성" 면제를 넣었다(그때가 유일한 오탐이었다).
 
 ### 소비자 앱 변형 (테넌트 조건을 뺀 정의)
 
@@ -106,12 +108,12 @@ P0-D(bundle 안 compose)와 나중에 합칠 때를 위해 `spike-v3-write/src/l
 
 | 정의 | 차이 |
 | --- | --- |
-| `porting/flaskbb/app.aip` | 경고 +1: `DEF.ADVISORY_WRITE_WIDER_THAN_READ`(`Message` create) |
-| `product/tests/fixtures/facereview-mysql/facereview.aip` | 경고 +2: `DEF.ADVISORY_WRITE_WIDER_THAN_READ`(`Video`, `Comment` create). `ok: true`, 종료 코드 0 |
+| [historical source retired] | 경고 +1: `DEF.ADVISORY_WRITE_WIDER_THAN_READ`(`Message` create) |
+| [historical source retired] | 경고 +2: `DEF.ADVISORY_WRITE_WIDER_THAN_READ`(`Video`, `Comment` create). `ok: true`, 종료 코드 0 |
 | `plan-docs/expressiveness-1.0/fixtures/s07a_decimal_sum.aip` | 기준에서도 거부되던 정의. 오류 3개(`TYPE_MISMATCH` 2, `ACCESS_MISMATCH`)에서 `ACCESS_MISMATCH` 하나로 줄었다(Decimal sum이 열려 타입 오류 둘이 사라짐). 남은 하나는 groupKey 없는 집계에 `totalOfVisible`을 쓴 것으로 새 문구로 나온다 |
-| `facereview-mysql` python 생성 | 기준과 같은 `python.rs:56` panic이며 로그의 스레드 번호만 다르다(이 묶음 이전부터) |
+| [historical source retired] python 생성 | 기준과 같은 `python.rs:56` panic이며 로그의 스레드 번호만 다르다(이 묶음 이전부터) |
 
-기존 시험이 새 경고를 고정한 곳 하나를 고쳤다: `spike-v1-fixture/tests/advisories.rs`의 FaceReview 시험이 "공개 count 세 건뿐"이라고 단정하고 있어 WIDER 두 건을 목록에 더했다.
+기존 시험이 새 경고를 고정한 곳 하나를 고쳤다: `spike-v1-fixture/tests/advisories.rs`의 historical application evidence (retired; not current proof) 시험이 "공개 count 세 건뿐"이라고 단정하고 있어 WIDER 두 건을 목록에 더했다.
 
 ## 5. 검증 명령(2026-11-21, `CARGO_TARGET_DIR=/tmp/aip-target-p1sema`, PG 17.11 전용 컨테이너 `aip-p1sema-20261121-pg` 포트 59317, DB `aip_test_p1sema`)
 

@@ -1,5 +1,7 @@
 # FINAL-16 독립 구현에서 나온 결함·빈틈 처리 (Track I)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 원천: `/Volumes/Backup/projects/aip/wt/final16-set1-notes.md` 3, 4절. 각 후보를 코드와 문서로 먼저 확인하고, 재현 시험을 쓴 뒤 처리했다. 환경: macOS arm64, PostgreSQL 17(임시, 포트 55791), `CARGO_TARGET_DIR=/Volumes/Backup/projects/aip/aip-target-final-d`. 머신 부하가 높았다(load average 50~80).
 
 | # | 항목 | 결과 | 근거(시험·명령, 커밋) |
@@ -26,4 +28,4 @@
 - Linux(bubblewrap) 격리 경로의 worker 부팅 시간: macOS에서만 측정. 확인 필요.
 - MySQL 어댑터에서 `ctx.actor`·읽기 확장 `cause`: PostgreSQL 경로만 시험했다. MySQL 어댑터 코드는 같은 `Worker` 함수를 쓰는 지점만 바꿨고 MySQL 통합 시험은 실행하지 않았다.
 - `release-candidate.yml` 등 금지된 워크플로, 전체 workspace 시험: 실행하지 않았다.
-- `plan-docs/check_plan_docs.py`의 기존 외부 링크 오류(`ariari` 경로)는 이 작업과 무관한 선재 오류다.
+- `plan-docs/check_plan_docs.py`의 기존 외부 링크 오류([historical source retired] 경로)는 이 작업과 무관한 선재 오류다.

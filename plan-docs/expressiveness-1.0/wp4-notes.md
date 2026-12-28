@@ -1,5 +1,7 @@
 # WP4 (P0-D bundle 안 compose) 구현 노트
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 새 대화로 이어받아도 되도록 작업 중에 바로 적는다. 결정은 [decisions.md](decisions.md) P0-D, 독립 검토는 `review-decisions.md` 5절(D-1~D-5, 설계 브랜치 50f2bc27)이다. 앞 단계는 [wp1-notes.md](wp1-notes.md), [wp2-notes.md](wp2-notes.md).
 
 ## 변경 경로
@@ -37,7 +39,7 @@
 - v3 `tests/expr_compose_bundle.rs`(7개): D-S1(apply → compose → apply와 구간), 대표 시나리오(input 차감 + compose, 어느 단계 실패든 전체 롤백), D-2(표지와 실제 `transaction_isolation`), D-3(계획 오류와 합산 행 수가 앞 연산 전에), D-F1·D-F2·A-F3(중첩·compose 참조·입력 전이), 반대 순서 묶음 경합, compose 없는 묶음의 구간.
 - v6 `tests/expr_compose_bundle_http.rs`(1개, 안에 TS 실행 포함): 구간·tags·재생·`IDEMPOTENCY_MISMATCH`·`ops` 없음(compose 없는 묶음)·롤백·계획 오류 코드·격리·TS 빌더.
 - RED(각각 해당 시험만 실패): D-2 분기 제거, 계획 오류 무시(D-3), compose를 1행으로 세기, 구간 기록 제거, compose 연산 건너뛰기, `bundle_tags`의 compose 분기 제거(D-1), 응답 `ops` 제거, 암호화 거절 제거(D-5).
-- V-1: 기존 정의 46개의 check·core·digest·gen 출력이 기준 바이너리와 동일(차이는 `facereview-mysql` python 생성 panic 로그의 스레드 번호 하나).
+- V-1: 기존 정의 46개의 check·core·digest·gen 출력이 기준 바이너리와 동일(차이는 [historical source retired] python 생성 panic 로그의 스레드 번호 하나).
 
 ## 남은 것 / 참고
 

@@ -1,9 +1,9 @@
 //! 카운터·재고 증감 전이. 값은 정의의 상수만큼만 바뀌고, 동시 요청이 서로를 덮어쓰지 않는다.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::Caller;
 use aip_read::{connect, sqlgen};
 use aip_write::{apply, Knobs};
+use serde_json::{json, Value};
 
 const DEF: &str = "
 resource Member { fields { id: Id } }

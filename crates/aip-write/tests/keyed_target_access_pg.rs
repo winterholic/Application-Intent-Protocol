@@ -1,9 +1,9 @@
 //! `targetAccess allow` on a keyed one-row delete: the transition's own `allow` decides who may delete a row that
 //! `rows read` hides. Without the option the same row stays invisible to the write path.
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};
 use aip_write::{apply, bundle, Knobs};
+use serde_json::json;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DB: &str = aip_test_support::test_database_url!();

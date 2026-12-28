@@ -1,5 +1,5 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
+use serde_json::json;
 
 #[test]
 fn references_require_an_explicit_target_identity_in_every_definition_form() {

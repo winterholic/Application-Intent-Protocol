@@ -1,10 +1,10 @@
 //! PostgreSQL repro of the specific InvenTree stale cancellation rule:
 //! one order status changes, its single active allocation is released, and a stale
 //! repeated cancel is rejected without repeating the notification effect.
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};
 use aip_write::{apply, Knobs};
+use serde_json::json;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DB: &str = aip_test_support::test_database_url!();

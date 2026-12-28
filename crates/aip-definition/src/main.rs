@@ -1,5 +1,5 @@
-use serde_json::json;
 use aip_definition::{digest, form_of, load_str};
+use serde_json::json;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {

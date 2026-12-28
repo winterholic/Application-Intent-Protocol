@@ -1,5 +1,7 @@
 # FINAL-14 패키징·설치·템플릿 검증
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 Track D, 2026-12-27. 구현 커밋 `d08291dd`, `fd59e043`와 뒤따른 doc-drift 확장 커밋(모두 main에 push됨). 정식 패키지 이름 확정과 외부 registry 게시는 하지 않았다.
 
 ## 원래 문제와 재현
@@ -38,7 +40,7 @@ INSTALL.md의 아카이브 다운로드 URL은 첫 Release 뒤에야 존재하�
 - `node --test product/tests/doc-drift.test.mjs`: pass 7, fail 0. `doc-aip-examples`: 통과.
 - `node --test product/tests/adopt-existing-db.test.mjs`(PG17): pass 1, fail 0(만든 DB는 시험이 지운다. 남은 `aip_test_adopt%` 없음).
 - 같은 묶음: `package-boundaries`, `templates`, `author-workflow`, `author-loop`, `sdk-package`, `sdk-type-rejection`, `fresh-checkout`(새 clone에서 모든 템플릿 README 명령 실행): 29 pass, 0 fail.
-- `examples/*/app.aipoc`: README의 `aip check examples/ariari/app.aipoc`, `aip core ... --digest`가 실제로 동작(`0 error(s)`, `sha256:...`)하고, 네 예제는 `aip-cli`의 `golden`, `codes`, `conformance`, `core_ir` 시험이 읽는다(`cargo test -p aip-cli` 통과). 제품 경로 예제는 `product/templates/`와 `product/examples/`다.
+- `examples/*/app.aipoc`: README의 [historical source retired], `aip core ... --digest`가 실제로 동작(`0 error(s)`, `sha256:...`)하고, 네 예제는 `aip-cli`의 `golden`, `codes`, `conformance`, `core_ir` 시험이 읽는다(`cargo test -p aip-cli` 통과). 제품 경로 예제는 `product/templates/`와 `product/examples/`다.
 
 ## 미실행·한계
 

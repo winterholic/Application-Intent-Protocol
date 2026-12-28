@@ -1,5 +1,7 @@
 # D. 핵심 개발 경험 비교와 검증 범위
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 비교표는 초기 PoC와 독립 spike의 검증 이력이다. 현재 제품의 호출자 read·공개 동작 apply와 별개로 읽는다. 현재 SDK 계약은 [SDK](../../product/SDK.md), 제품 검증은 [VERIFICATION](../../product/VERIFICATION.md)을 따른다. 생산성 절감 수치는 이 기록으로 입증되지 않는다.
 
 > 기준: [통합 지침](../sources/founder-integrated-directive-2026-10-03.md) §1.3·13.
@@ -7,19 +9,19 @@
 
 ## 1. 비교 기준과 실제 표본
 
-표본 서비스는 동아리 모집 목록·지원 승인·알림 읽음·관리자 위임·외부 OAuth 인증을 다룬다. 모집 조회에는 학교·인증 상태·행 가시성이 함께 적용되고, 승인과 위임은 여러 행을 한 트랜잭션에서 바꾼다. 출처는 `ariari/ariari` 원본 트리다. TEST·backup 복제본은 측정에 포함하지 않았으며 기존 endpoint·줄 수 총계는 당시 기록을 유지한다.
+표본 서비스는 동아리 모집 목록·지원 승인·알림 읽음·관리자 위임·외부 OAuth 인증을 다룬다. 모집 조회에는 학교·인증 상태·행 가시성이 함께 적용되고, 승인과 위임은 여러 행을 한 트랜잭션에서 바꾼다. 출처는 [historical source retired] 원본 트리다. TEST·backup 복제본은 측정에 포함하지 않았으며 기존 endpoint·줄 수 총계는 당시 기록을 유지한다.
 
 | 근거 | 이번에 확인한 내용 |
 |---|---|
-| [RecruitmentController](../../../../ariari/ariari/ariari-backend/src/main/java/com/ariari/ariari/domain/recruitment/recruitment/RecruitmentController.java) 72행, [RecruitmentListService](../../../../ariari/ariari/ariari-backend/src/main/java/com/ariari/ariari/domain/recruitment/recruitment/RecruitmentListService.java) 34행 | 요청 조건·페이지 전달, 사용자 학교 조회·교내 인증 |
-| [RecruitmentRepositoryImpl](../../../../ariari/ariari/ariari-backend/src/main/java/com/ariari/ariari/domain/recruitment/recruitment/RecruitmentRepositoryImpl.java) 38·50·59행 | 가시성 조건·count 조건, 호출자 sort 문자열의 PathBuilder 사용 |
-| [RecruitmentData](../../../../ariari/ariari/ariari-backend/src/main/java/com/ariari/ariari/domain/recruitment/recruitment/dto/RecruitmentData.java) 31·75행, [프론트 api](../../../../ariari/ariari/ariari-frontend/app/api/recruitment/api.ts), [프론트 타입](../../../../ariari/ariari/ariari-frontend/app/types/recruitment.ts) | 평면 응답 DTO·명시적 호출 래퍼·대응 TS 타입. 동아리 로고/총 북마크 수 필드는 해당 DTO에 없음 |
-| [MemberAlarmService](../../../../ariari/ariari/ariari-backend/src/main/java/com/ariari/ariari/domain/member/alarm/MemberAlarmService.java) 68행 | ID+소유자 조회, 미읽음만 읽음 변경. [mutation hook](../../../../ariari/ariari/ariari-frontend/app/hooks/notification/useNotificationMutation.tsx) 27행에서 알림 읽기 캐시 무효화 |
-| [ApplyService](../../../../ariari/ariari/ariari-backend/src/main/java/com/ariari/ariari/domain/recruitment/apply/ApplyService.java) 94행 | 트랜잭션, 같은 동아리·MANAGER 이상·거절 상태·기존 회원 검사, 회원 생성·알림 이벤트 |
-| [승인 mutation hook](../../../../ariari/ariari/ariari-frontend/app/hooks/apply/useApplicationMutation.tsx) 30행 | 지원 목록·각 상세 무효화. 이 hook에서는 새 회원으로 인한 회원 목록 갱신을 찾지 못함. 앱 전체의 최종 UI 오동작은 미재현 |
-| [ClubMemberService](../../../../ariari/ariari/ariari-backend/src/main/java/com/ariari/ariari/domain/club/clubmember/ClubMemberService.java) 74행 | 위임 대상 ADMIN, 요청자 GENERAL 두 쓰기. 자기 위임의 실제 오류는 미재현 |
-| [KakaoAuthManager](../../../../ariari/ariari/ariari-backend/src/main/java/com/ariari/ariari/commons/auth/oauth/KakaoAuthManager.java) 58·87·121행 | 외부 OAuth HTTP 연동 코드 경로 존재. 외부 호출 성공·보안·성능은 미검증 |
-| [당시 PoC 모집 query](../../examples/ariari/app.aipoc) 425행, [tsgen](../../crates/aip-contract/src/tsgen.rs) 238행 | 서버 select 고정·정렬 enum·이름 호출. 당시 PoC에는 호출자가 select를 조합하는 경로가 없었음 |
+| [historical source retired] 72행, [historical source retired] 34행 | 요청 조건·페이지 전달, 사용자 학교 조회·교내 인증 |
+| [historical source retired] 38·50·59행 | 가시성 조건·count 조건, 호출자 sort 문자열의 PathBuilder 사용 |
+| [historical source retired] 31·75행, [historical source retired], [historical source retired] | 평면 응답 DTO·명시적 호출 래퍼·대응 TS 타입. 동아리 로고/총 북마크 수 필드는 해당 DTO에 없음 |
+| [historical source retired] 68행 | ID+소유자 조회, 미읽음만 읽음 변경. [historical source retired] 27행에서 알림 읽기 캐시 무효화 |
+| [historical source retired] 94행 | 트랜잭션, 같은 동아리·MANAGER 이상·거절 상태·기존 회원 검사, 회원 생성·알림 이벤트 |
+| [historical source retired] 30행 | 지원 목록·각 상세 무효화. 이 hook에서는 새 회원으로 인한 회원 목록 갱신을 찾지 못함. 앱 전체의 최종 UI 오동작은 미재현 |
+| [historical source retired] 74행 | 위임 대상 ADMIN, 요청자 GENERAL 두 쓰기. 자기 위임의 실제 오류는 미재현 |
+| [historical source retired] 58·87·121행 | 외부 OAuth HTTP 연동 코드 경로 존재. 외부 호출 성공·보안·성능은 미검증 |
+| [historical source retired] 425행, [tsgen](../../crates/aip-contract/src/tsgen.rs) 238행 | 서버 select 고정·정렬 enum·이름 호출. 당시 PoC에는 호출자가 select를 조합하는 경로가 없었음 |
 
 ‘파일 수정 필요’는 검토해야 할 계층과 구분한다. 현재 요청·결과·정책으로 충분하면 controller나 service가 반드시 바뀌는 것은 아니다. 기존 코드가 허용하는 임의 sort는 AIP가 새로 만든 유연성으로 계산하지 않는다.
 
@@ -74,14 +76,14 @@ DB bulk 상한을 넘으면 성공으로 잘라 처리하지 않는다. atomic �
 
 ### 4.1 작성량 원자료 (2026-10-04, 부분)
 
-같은 업무에 대해 아리아리 백엔드에서 손으로 쓴 메서드와, spike에서 서버에 쓴 선언을 나란히 적는다. 줄 수는 보조 지표다. 아리아리 쪽은 해당 메서드 본문만 셌고 DTO·예외 클래스·인증 공통·테스트·프론트 래퍼는 세지 않았다. AIP 쪽은 엔진·SDK·마이그레이션 비용을 세지 않았다. 어느 쪽도 유지보수 시간 측정이 아니다.
+같은 업무에 대해 historical application evidence (retired; not current proof) 백엔드에서 손으로 쓴 메서드와, spike에서 서버에 쓴 선언을 나란히 적는다. 줄 수는 보조 지표다. historical application evidence (retired; not current proof) 쪽은 해당 메서드 본문만 셌고 DTO·예외 클래스·인증 공통·테스트·프론트 래퍼는 세지 않았다. AIP 쪽은 엔진·SDK·마이그레이션 비용을 세지 않았다. 어느 쪽도 유지보수 시간 측정이 아니다.
 
-| 업무 | 아리아리(손으로 쓴 것) | AIP spike(서버에 쓴 것) | 호출자 |
+| 업무 | historical application evidence (retired; not current proof)(손으로 쓴 것) | AIP spike(서버에 쓴 것) | 호출자 |
 |---|---|---|---|
 | 내 알림 읽음 | 컨트롤러 메서드 5줄 + 서비스 메서드 9줄 + 저장소 메서드 1줄 + 엔티티 메서드 3줄 | 전이 6줄 + `expose apply` 1줄(조건 대상까지 쓰려면 `expose read` filter 1줄) | `apply(MemberAlarm.read, {ids})` |
 | 일괄 승인 | 컨트롤러 메서드 약 11줄 + 서비스 메서드 30줄(`ApplyService` 95~124행) + 저장소 쿼리 2줄 | W2: 전이 6줄 + 공개 1줄 + unique 1줄 | `apply(Apply.approve, {ids})` |
 
-차이가 나는 곳은 줄 수보다 **같이 따라오는 보장**이다. AIP spike 쪽 선언만으로 누락 id 전체 실패, 권한 먼저, 잠금, 회원 중복 DB 제약, 커밋과 함께 남는 알림이 생겼다(V3 §6). 아리아리는 이 중 일부를 직접 구현하지 않았다. 반대로 AIP 쪽은 그 보장을 만드는 엔진 코드(spike 기준 수천 줄)가 있어야 하며, 그 비용은 프레임워크 쪽으로 옮겨진 것이다.
+차이가 나는 곳은 줄 수보다 **같이 따라오는 보장**이다. AIP spike 쪽 선언만으로 누락 id 전체 실패, 권한 먼저, 잠금, 회원 중복 DB 제약, 커밋과 함께 남는 알림이 생겼다(V3 §6). historical application evidence (retired; not current proof)는 이 중 일부를 직접 구현하지 않았다. 반대로 AIP 쪽은 그 보장을 만드는 엔진 코드(spike 기준 수천 줄)가 있어야 하며, 그 비용은 프레임워크 쪽으로 옮겨진 것이다.
 
 비교는 초기 계약 작성과 일상 화면 변경을 따로 기록한다. 프레임워크 개발자가 부담하는 compiler·planner·adapter 비용도 별도 기록한다. 앱 코드 감소가 비용을 다른 팀으로 옮겼을 뿐인지 판단할 수 있어야 한다.
 
@@ -97,6 +99,6 @@ DB bulk 상한을 넘으면 성공으로 잘라 처리하지 않는다. atomic �
 
 ## 변경 이력
 
-- 2026-10-03 아리아리 원본 표본과 현재 AIP source 대조, 요청된 10개 시나리오·9개 측정 축 정리. 런타임·생산성 수치 미측정 명시.
+- 2026-10-03 historical application evidence (retired; not current proof) 원본 표본과 현재 AIP source 대조, 요청된 10개 시나리오·9개 측정 축 정리. 런타임·생산성 수치 미측정 명시.
 - 2026-10-04 SC-01~05 확인 수준에 V2·V3-1 spike 실행 결과 연결. 생산성·성능 수치는 여전히 미측정.
 - 2026-10-04 V3~V7·V9·V10 기능 실행 근거와 DX 비교 미측정 상태를 분리. SDK/worker 미실행이라는 낡은 설명 갱신.

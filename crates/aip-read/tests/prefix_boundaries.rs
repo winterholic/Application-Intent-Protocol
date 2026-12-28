@@ -1,9 +1,9 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::{
     id_wire::IdWire,
     plan::{plan_read_with_wire, Caller},
 };
+use serde_json::json;
 
 #[test]
 fn prefix_limits_count_characters_and_reject_invalid_values_before_sql() {

@@ -1,5 +1,7 @@
 # DD-06 독립 비판 R1 (Sonnet)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 대상: `plan-docs/decisions/DD-06-engine-and-runtime.md` (초안 2026-10-03, 148행)
 > 기준: 창시자 원문(`plan-docs/sources/founder-intent-handoff-2026-10-03.md`), `docs/PRINCIPLES.md`, `plan-docs/sources/design-operating-rules-2026-10-03.md`
 > 방식: 코드·문서는 직접 sed/grep으로 확인했다. N-API/PyO3/서버리스 등 외부 기술 주장은 웹 확인을 하지 않았으므로 "확인 필요"로 표시한다.
@@ -11,8 +13,8 @@
 
 | # | DD-06 주장 | 판정 | 근거 |
 |---|---|---|---|
-| 1 | 아리아리 프론트 Next.js 14 (`package.json` 21행) | 맞음 | ariari-frontend/package.json 21행 `"next": "^14.2.21"` |
-| 2 | 아리아리 백엔드 Spring Boot(Java), 별도 배포 | 부분 | `ariari-backend/build.gradle` 3행 `org.springframework.boot 3.3.4`, 디렉터리에 `Dockerfile` 있음. "화면 하나를 바꾸면 두 배포물이 함께 바뀌는 일이 잦다"(DD-06 24행)는 이 파일들로 확인 못함: 근거 코드 없음 |
+| 1 | historical application evidence (retired; not current proof) 프론트 Next.js 14 (`package.json` 21행) | 맞음 | [historical source retired] 21행 `"next": "^14.2.21"` |
+| 2 | historical application evidence (retired; not current proof) 백엔드 Spring Boot(Java), 별도 배포 | 부분 | [historical source retired] 3행 `org.springframework.boot 3.3.4`, 디렉터리에 `Dockerfile` 있음. "화면 하나를 바꾸면 두 배포물이 함께 바뀌는 일이 잦다"(DD-06 24행)는 이 파일들로 확인 못함: 근거 코드 없음 |
 | 3 | `crates/aip-runtime` 약 4.5천 줄 | 맞음 | `wc -l crates/aip-runtime/src/*.rs` 합계 4524 |
 | 4 | 엔진(`engine.rs`·`exec.rs`), HTTP(`http.rs`, axum), outbox·job·타이머·웹훅·구독이 한 크레이트 | 맞음 | `lib.rs` 4~21행 모듈 목록, `Cargo.toml`에 axum 0.8 |
 | 5 | 진입점 `run(program, opts)` (`lib.rs` 99행) | 맞음 | `lib.rs` 99행 `pub async fn run(program: Program, opts: Options)` |
@@ -159,7 +161,7 @@ DD-06은 버전 호환을 다루지 않는다(원문 의제 12는 "버전 호환
 ### 5.1 F1·F2가 창시자 결정이 맞는가
 
 - F1: **맞다.** 원문이 "아직 확정하지 않았다"고 명시한 것이고(원문 167~169행), 운영 규칙 F절의 "제품 철학이나 사용자 경험에 영향을 미치는 선택"에 해당한다. 한편 바인딩·FFI 구조(원문 171행)는 창시자가 아니라 기술 제안으로 처리하는 것이 맞는데 DD-06도 그렇게 처리했다.
-- F2: **부분적으로만 맞다.** "첫 출시 배포 대상"은 제품 범위 결정이라 창시자 몫이지만, 서버리스 포함 여부는 창시자의 원문에 근거가 전혀 없다(`grep` 결과: 원문·PRINCIPLES에 서버리스/Vercel/Lambda 언급 없음). 그리고 F2를 묻기 전에 먼저 확인할 사실이 있다: 아리아리 현재 배포는 컨테이너 기반으로 보인다(`ariari-backend/Dockerfile` 존재). 프론트의 배포 위치는 확인 못함. 이 사실로 F2의 기본 답을 "일반 서버·컨테이너"로 제안하고 변경하고 싶을 때만 묻는 편이 규칙 F("내부 구현 세부는 근거를 제시한 뒤 기술적으로 제안")에 맞다.
+- F2: **부분적으로만 맞다.** "첫 출시 배포 대상"은 제품 범위 결정이라 창시자 몫이지만, 서버리스 포함 여부는 창시자의 원문에 근거가 전혀 없다(`grep` 결과: 원문·PRINCIPLES에 서버리스/Vercel/Lambda 언급 없음). 그리고 F2를 묻기 전에 먼저 확인할 사실이 있다: historical application evidence (retired; not current proof) 현재 배포는 컨테이너 기반으로 보인다([historical source retired] 존재). 프론트의 배포 위치는 확인 못함. 이 사실로 F2의 기본 답을 "일반 서버·컨테이너"로 제안하고 변경하고 싶을 때만 묻는 편이 규칙 F("내부 구현 세부는 근거를 제시한 뒤 기술적으로 제안")에 맞다.
 
 ### 5.2 비전문가가 답할 수 있는가
 
@@ -187,12 +189,7 @@ F1. 앱을 운영할 때 AIP 엔진이 어디에서 돌길 원하나요?
 (다)는 DD-06이 올리지 않은 대안 H를 반영한 것이고, 이 문장이 창시자 의사에 맞는지는 창시자가 판단한다.
 
 F2 제안:
-```
-F2. 첫 출시에서 아래 환경에 올릴 수 있어야 하나요?
- (가) 일반 서버·컨테이너(예: 지금 아리아리 백엔드처럼 Docker로 올리는 방식)만
- (나) 요청이 올 때만 잠깐 켜지는 서비스(예: Vercel 함수, AWS Lambda)까지
- (나)를 고르면 예약 작업이나 실시간 구독 같은 상시 일을 돌릴 별도 서버가 한 대는 반드시 필요해집니다.
-```
+> Historical application-specific example retired; current verification must use an independent fixture.
 위 (나)의 마지막 문장은 §3.1 확장성 행의 일반 지식 기반이며 확인 필요. F2는 F1의 앞에 두거나 묶어서 묻기를 권한다.
 
 
@@ -235,7 +232,7 @@ F2. 첫 출시에서 아래 환경에 올릴 수 있어야 하나요?
 
 - **P2-1.** C.2의 "철학 정합성" 행 "E가 가장 가깝다"(75행)를 "개발자가 설치하는 과정은 E가 가깝고, 사용하는 표준 인터페이스는 S에서도 JS 클라이언트로 제공 가능"으로 중립화. 근거: 원문 159행, §2.2-2.
 - **P2-2.** E3 스파이크 범위에 "tokio 워커 루프가 호스트 종료 시 정리되는지, WebSocket 구독이 호스트 라우트에서 되는지"를 추가(코드 승인 사항).
-- **P2-3.** E4(확장 호출 빈도)를 "아리아리 확장 후보"로 한정한 이유를 한 줄: 확장 호출이 드문 앱에서는 IPC 비용이 선택 기준이 아니다.
+- **P2-3.** E4(확장 호출 빈도)를 "historical application evidence (retired; not current proof) 확장 후보"로 한정한 이유를 한 줄: 확장 호출이 드문 앱에서는 IPC 비용이 선택 기준이 아니다.
 - **P2-4.** 127.0.0.1 고정 바인드(`lib.rs` 126행)를 S의 구현 난이도 행에 한 줄.
 - **P2-5.** 사실 2번(B.1 "두 배포물이 함께 바뀌는 일이 잦다")은 코드·기록 근거가 없으므로 "(창시자 전언, 확인 못함)" 같은 출처 표기, 또는 삭제.
 
@@ -262,5 +259,5 @@ F2. 첫 출시에서 아래 환경에 올릴 수 있어야 하나요?
 ### 한계 표기
 
 - 확인 못함: 외부 기술(N-API/napi-rs, PyO3, tokio 연동, Node permission 모델, 서버리스 장수 프로세스 지원, Next.js WebSocket 지원, 네이티브 모듈 플랫폼 배포, Node 동기 루프 영향)은 웹 확인 없이 일반 지식으로만 썼다. 모두 "확인 필요"이며 결정 근거로 쓰기 전에 E2에서 공식 문서로 확인해야 한다.
-- 확인 못함: 아리아리 프론트의 실제 배포 위치. 감사 원본(`docs/design/11-*`)은 지시상 철학 근거로 쓰지 않아 열지 않았다.
+- 확인 못함: historical application evidence (retired; not current proof) 프론트의 실제 배포 위치. 감사 원본(`docs/design/11-*`)은 지시상 철학 근거로 쓰지 않아 열지 않았다.
 - 이 검토에서 "문제가 없음"으로 판정한 항목: 사실 검증표의 1, 3~7번(코드·패키지 사실은 모두 정확), C.3-1·C.3-2·C.3-5의 방향(DD-04 C.3과 모순 없음), D 표의 "독립 서버를 승인 없이 택했다"(원문과 일치).

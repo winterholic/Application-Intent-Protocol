@@ -1,6 +1,5 @@
 //! JOB-07: every way a provider can fail after a mutation reached it leaves the durable effect UNKNOWN and is never
 //! sent again by the job runtime. Faults are synthetic loopback provider behaviours; no real provider is used.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -8,6 +7,7 @@ use aip_transport::{
     infrastructure::Infrastructure,
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

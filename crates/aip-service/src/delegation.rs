@@ -2,8 +2,8 @@
 //! (the role that owns the infrastructure tables), so the runtime role of a deployed server cannot create grants.
 use crate::diagnostics::error;
 use crate::{Config, Delegation, migrate_database_url};
-use serde_json::{Value, json};
 use aip_write::delegation as grants;
+use serde_json::{Value, json};
 use std::time::Duration;
 
 pub(crate) async fn run(config: Config, command: Delegation) -> Result<Value, Value> {

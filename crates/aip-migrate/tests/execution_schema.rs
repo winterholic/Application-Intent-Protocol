@@ -1,5 +1,5 @@
-use serde_json::json;
 use aip_definition::{Form, load_str};
+use serde_json::json;
 
 #[test]
 fn job_declarations_add_managed_storage_without_changing_sync_schemas() {

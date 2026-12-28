@@ -1,10 +1,10 @@
 use aip_auth::{AuthenticatorImpl, Config, JwksSource};
+use aip_transport::auth::Authenticator;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use rand::thread_rng;
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 use serde_json::json;
-use aip_transport::auth::Authenticator;
 use std::process::Command;
 
 struct SchemaGuard(String);

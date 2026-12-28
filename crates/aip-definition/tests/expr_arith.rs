@@ -1,6 +1,6 @@
 //! P0-B 제한 산술: `input` 블록과 `f = f ± 항` 한 형태(test-plan B-S1~S5, B-F1~F8).
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
+use serde_json::{json, Value};
 
 const DEF: &str = "
 resource Member { fields { id: Id } }

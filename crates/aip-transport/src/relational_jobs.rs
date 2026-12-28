@@ -2,8 +2,8 @@
 //! the provider owns its database transactions, leases and worker lifetime.
 use crate::auth::DurablePrincipal;
 use crate::triggers::ServicePrincipal;
-use serde_json::Value;
 use aip_read::backend::BackendFuture;
+use serde_json::Value;
 use std::sync::Arc;
 
 /// Adapter requests use the transport's key grammar, including Unicode and invisible-character rejection.

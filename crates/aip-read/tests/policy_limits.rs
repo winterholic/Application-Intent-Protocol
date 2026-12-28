@@ -1,6 +1,6 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::sqlgen::{Ctx, Env};
+use serde_json::json;
 
 #[test]
 fn accepted_definition_depth_is_executable() {

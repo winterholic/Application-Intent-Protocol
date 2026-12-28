@@ -1,5 +1,7 @@
 # T01. 호출자 표현 모델
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > **2026-10-03 기준 정본:** [창시자 통합 지침](../sources/founder-integrated-directive-2026-10-03.md)과 [B 결정 상태 재분류](../alignment/B-decision-reclassification.md)가 우선한다. 아래 초안·후보·미정·자료 요청은 이전 기준의 기록이며 전체 승인으로 보지 않는다. 이전 기준의 질문이 B에서 해결·대체된 경우 재질문하지 않는다.
 > 이전 기준의 초안 상태: v0 (2026-10-03). 기준 원문: PART I §1, PART VII §13, 의제 7·8. 당시 창시자 결정 필요(질문 Q1)로 표시했으며, 현재 답과 남은 세부는 B를 따른다. 이 문서는 AIP 존재 목적의 중심이고, 다른 topics 대부분이 이 결정에 의존한다.
 > **관련 기술 기록:** `../decisions/DD-01-read-composition.md`, `../decisions/DD-02-write-scope.md` — 기존 리뷰는 이전 지침의 검토 이력이다. 현재 결정 상태는 [B](../alignment/B-decision-reclassification.md)를 따른다.
@@ -81,7 +83,7 @@ C는 아직 형태가 없다. 아래 §5에서 C를 구체화한 후보 하나(C
 
 ## 7. 결정 전 검증 실험 `[추천]`
 
-1. 아리아리 프론트 API 호출 약 115곳과 백엔드 엔드포인트 159개를 하나씩 대응시킨다.
+1. historical application evidence (retired; not current proof) 프론트 API 호출 약 115곳과 백엔드 엔드포인트 159개를 하나씩 대응시킨다.
 2. 각 호출을 A, B, C1에서 "서버 추가 없음 / 정책 추가 / Command 추가 / 확장 필요"로 분류한다.
 3. 안마다 서버 추가량(지표 S1)을 집계한다.
 4. §3 불변식을 깨려는 요청 예를 안마다 만들어 막히는지 따진다(T07 위협 모델).

@@ -1,5 +1,5 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
+use serde_json::json;
 
 const BASE: &str = include_str!("../fixture/recruitment.aip");
 

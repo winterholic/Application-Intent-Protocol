@@ -1,5 +1,7 @@
 # Track A 결과: 권한·보안·테넌트 (2026-11-22)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 브랜치 `stab/a-20261122`(origin/main에 직접 병합, PR 없음). 환경은 Homebrew `postgresql@17`(17.11), 포트 55421, 데이터 `/tmp/aip-stab-a-pg17`, `deadlock_timeout=1s`, **`timezone=UTC`**(아래 "환경 주의"), `CARGO_TARGET_DIR=/tmp/aip-stab-a-target`, `PGHOST`·`PGPORT` 해제. 소유자 결정이 필요한 항목은 [decisions/a.md](decisions/a.md)에 있다.
 
 **`sema.rs` 변경은 `b292a880` 한 번이고 main에 병합됐다.** 이후 A의 변경은 `sema.rs`를 건드리지 않았다(E·D가 이어서 `sema.rs`를 수정해도 된다). `spikes/spike-v1-fixture/src/codes.rs`에는 레지스트리 항목 2개를 추가만 했다.
@@ -113,7 +115,7 @@ RED→GREEN: 위 두 기능을 끄면 `tenant_advice_matrix`가 `case 3b`, `case
 
 - 저장소 `.aip` 67개 중 59개가 `Form::A`로 로드됨(8개는 의도적 오류 반례·조각). count 28개: 정책 함의 14, `where` 없음 8, 상수 `where` 5, `input` `where` 1.
 - 경고 신규 발생(저장소 정의): `ADVISORY_PUBLIC_COUNT_INPUT` 0, `TENANT_UNSCOPED_COUNT` 0. 오류 신규 0.
-- `default database` 필드가 있는 정의 5개 중 create allow가 생략한 기본값 필드를 읽는 resource는 1개(MySQL fixture `facereview-comments`). D-A6.
+- `default database` 필드가 있는 정의 5개 중 create allow가 생략한 기본값 필드를 읽는 resource는 1개(MySQL fixture [historical source retired]). D-A6.
 - `policy-probes.mjs` 26개 시나리오: 수정 전후 차이는 K4 한 줄뿐(`forbidden+existing`이 `ALREADY_EXISTS`에서 `FORBIDDEN`으로).
 
 ## 7. 환경 주의

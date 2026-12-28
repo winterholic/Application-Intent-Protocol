@@ -1,8 +1,8 @@
 use super::{invoke, invoke_operation, serve_call, Isolation, Lang, Worker, MAX_RETIRED_TOKENS};
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::connect_with_url;
 use aip_read::plan::{Caller, Reject};
+use serde_json::{json, Value};
 use std::collections::HashSet;
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
@@ -293,8 +293,7 @@ async fn explicitly_unisolated_busy_workers_are_reaped_by_stop_and_drop() {
                 worker.stop().await;
                 continue;
             };
-            let result =
-                invoke_operation(&mut worker, &facts, "spin", &json!({"value":"busy"}), &caller(), aip_read::id_wire::IdWire::Legacy).await;
+            let result = invoke_operation(&mut worker, &facts, "spin", &json!({"value":"busy"}), &caller(), aip_read::id_wire::IdWire::Legacy).await;
             if result.as_ref().err().map(|error| error.code) != Some("WIRE.DEADLINE_EXCEEDED") || !wait_for(&marker).await {
                 failures.push(format!("{lang:?} {cleanup}: expected a started busy extension and deadline, got {result:?}"));
             }

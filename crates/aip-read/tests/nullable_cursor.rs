@@ -1,8 +1,8 @@
 //! A cursor walk must equal a full ordered query even at NULL boundaries and tied mixed keys.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller};
 use aip_read::{connect, execute, sqlgen};
+use serde_json::{json, Value};
 
 const DEF: &str = "
 actor principal

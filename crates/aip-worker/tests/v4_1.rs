@@ -1,8 +1,8 @@
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::Caller;
 use aip_read::{connect, sqlgen};
 use aip_worker::{invoke, Isolation, Lang, Worker};
+use serde_json::{json, Value};
 use std::time::Instant;
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");

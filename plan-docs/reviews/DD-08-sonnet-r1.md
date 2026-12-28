@@ -1,5 +1,7 @@
 # DD-08 Sonnet 1라운드 비판
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 대상: `plan-docs/decisions/DD-08-request-wire-format.md`(초안, 149행). 기준: `sources/founder-intent-handoff-2026-10-03.md` PART I §2(99~141행), 의제 10(619~640행), `docs/PRINCIPLES.md`, `sources/design-operating-rules-2026-10-03.md`.
 > 읽은 일관성 문서: DD-01(I1~I7), DD-02(W-I1~W-I11), DD-03(T-I1~T-I5), DD-04, DD-07, T06, `docs/DECISIONS.md`.
 > 태도: 틀린 곳을 찾으려고 읽었다. 문제를 억지로 만들지는 않았고, 맞는 부분은 "맞음"으로 표시한다.
@@ -12,7 +14,7 @@
 |---|---|---|---|
 | 1 | `POST /aip/{intent}`가 `http.rs` 50~52행 (DD-08 29~31행) | `http.rs` 50행 `/aip/{intent}`, 51행 `/aip/query/{intent}`, 52행 `/aip/command/{intent}`, 모두 `post(invoke)` | 맞음. 단 **50~52행은 세 라우트**인데 DD-08은 `POST /aip/{intent}` 하나만 적었다. PoC가 이미 읽기(`query`)/쓰기(`command`) 별칭 경로를 가졌다는 사실이 빠졌다. 아래 3.5의 "쓰기·읽기 같은 진입점" 논점과 직결 |
 | 2 | `/aip/describe`(45행) | 45행 `.route("/aip/describe", get(describe))` | 맞음 |
-| 3 | `aip-protocol/0.1` | `crates/aip-contract/src/lib.rs` 20행 `PROTOCOL_VERSION = "aip-protocol/0.1"`, `examples/ariari/client/aip.ts` 1행 헤더 | 맞음 |
+| 3 | `aip-protocol/0.1` | `crates/aip-contract/src/lib.rs` 20행 `PROTOCOL_VERSION = "aip-protocol/0.1"`, [historical source retired] 1행 헤더 | 맞음 |
 | 4 | 정렬은 문자열이고 서버가 그대로 정렬 경로로 쓴다, `RecruitmentRepositoryImpl.java` 50~53행 | 50~53행 `for (Sort.Order o : pageable.getSort()) { ... pathBuilder.get(o.getProperty()) ... }`. 호출자 문자열을 속성 경로로 직접 쓴다 | 맞음 |
 | 5 | "엔드포인트는 의도별로 늘리지 않는다 ... 하나의 진입점" (C.2-2, 90~91행) | 같은 `http.rs` 45~52행에 **GET** `describe`, `health`, `objects/{*key}`, `subscribe`와 **POST** `webhooks/{name}`이 따로 있다 | 부분 맞음. "하나의 진입점"은 "조합 읽기·쓰기 요청의 진입점"으로 좁혀 써야 한다. describe·구독·객체·웹훅은 별 경로로 남는 것이 사실이고, 이것까지 합치려는 건 아닌지 문서가 말하지 않는다 |
 | 6 | 클라이언트 SDK 모양 (B.3 63~67행) | 생성 클라이언트는 `client.queries.ClubList(input, page)`처럼 이름 있는 함수(`aip.ts` 1030~1050행대)이고 내부는 `fetch(.../aip/${intent}, POST)` (1031행). **select에서 결과 타입을 추론하는 생성 코드는 없다**. 출력 타입은 intent별 고정(`ClubListOutput`) | DD-08의 `aip.read("Recruitment", {...})`는 `개념 예시` 표기가 있어 허위는 아니다. 단 "결과 타입은 select에서 추론"은 현 자산에 없는 **새 기능**이다(3.4) |
@@ -120,7 +122,7 @@ DD-08의 보안 서술은 "주입 표면이 작다"(C.1 78행, D표 105행) 한 
 
 ### 4.3 값 주입
 - C.2-3 "값을 문자열로 이어 붙이지 않는다"는 **SDK를 쓸 때의 규칙**이다. 서버는 SDK를 신뢰할 수 없다. 서버가 보장해야 하는 것은 "어떤 입력이 오더라도 값은 SQL 문자열이 아니라 바인딩 파라미터로만 간다"이다. 이건 DD-01 I3(raw SQL 금지)과 같은 층이며, 와이어 문서가 서버 쪽 보장으로 쓰지 않고 *프론트 규칙*으로 쓰면 책임이 잘못 놓인다. **PRINCIPLES §4-4 "호출자가 보낸 것 중 무엇을 신뢰하고 무엇을 검증하는가"에 대한 답이 와이어 문서에 없다.**
-- **필드 이름·정렬 키가 값이 되는 경우.** 이 문제의 *현 실물 증거*가 이미 아리아리에 있다. `RecruitmentRepositoryImpl.java` 50~53행은 정렬 속성명을 문자열 그대로 `pathBuilder.get(o.getProperty())`에 넣는다. W1의 `"orderBy": [{ "periodEnd": "asc" }]`에서 키 `periodEnd`가 같은 구조(필드명이 데이터)다. 필드명은 *식별자*이므로 반드시 계약의 열린 목록(sort capability)과 대조해야 하고, 값 바인딩 규칙으로는 막히지 않는다. 문서는 "값 주입"만 말하고 **식별자 주입(필드명·관계명·연산자명)** 을 말하지 않았다.
+- **필드 이름·정렬 키가 값이 되는 경우.** 이 문제의 *현 실물 증거*가 이미 historical application evidence (retired; not current proof)에 있다. `RecruitmentRepositoryImpl.java` 50~53행은 정렬 속성명을 문자열 그대로 `pathBuilder.get(o.getProperty())`에 넣는다. W1의 `"orderBy": [{ "periodEnd": "asc" }]`에서 키 `periodEnd`가 같은 구조(필드명이 데이터)다. 필드명은 *식별자*이므로 반드시 계약의 열린 목록(sort capability)과 대조해야 하고, 값 바인딩 규칙으로는 막히지 않는다. 문서는 "값 주입"만 말하고 **식별자 주입(필드명·관계명·연산자명)** 을 말하지 않았다.
 - **`$` 접두 규약.** `$today` 같은 서버 해석 토큰이 일반 문자열 값과 섞이면, 사용자 입력 문자열 `"$today"`가 토큰으로 오해되는 혼동이 생길 수 있다(NoSQL 연산자 주입류). 연산자와 리터럴 값이 같은 JSON 위치에 올 수 있는 설계(`{"gte": {"$today": true}}` vs `{"gte": "2026-10-03"}`)는 값 슬롯 안에서 *객체=연산자, 스칼라=리터럴*이라는 규칙이 필요하고, 사용자 데이터가 객체일 때(JSON 컬럼 값) 충돌한다. 확인 필요: 이 프로젝트에 JSON 컬럼 타입이 있는지.
 
 ### 4.4 캐시 키·로그

@@ -1,5 +1,7 @@
 # 원장 정산 3차: G-02, SEC-01, RT-12 닫음, OPS-12 유지 (2026-12-27, claude)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 대상: 녹색 `Verify`를 기다리던 4행. 정산 전 116 DONE / 8 IN_PROGRESS / 1 BLOCKED_ENV, 정산 후 **119 DONE / 1 RESOLVED_BY_DESIGN / 5 IN_PROGRESS / 1 BLOCKED_ENV** (`node plan-docs/backend-capability/status-report.mjs`). RELEASE_BLOCKED 그대로.
 
 기준은 1·2차와 같다. 행의 수용 문장만 기준이고, 조항마다 origin/main에 있는 시험과 그것을 실행해 성공한 GitHub-hosted Linux run을 요구한다. run은 `gh run view <id> -R winterholic/Application-Intent-Protocol --json conclusion,headSha,jobs`로 직접 확인했고, 이번에는 `gh run view <id> --log`로 로그까지 읽었다.
@@ -14,7 +16,7 @@
 
 `d2ea5d53`은 origin/main의 조상이다. 시험 함수 이름이 로그에 그대로 나온다.
 
-`Verify`가 실제로 무엇을 실행하는지(`.github/workflows/verify.yml`, `tools/verify.sh`): 안전 locator 초기화, probe leader 소유권 mutation control(의도된 FAILED 후 단계는 success), bwrap 격리, native 드라이버 fixture(Mongo 7.0, Redis 7.4, UUID Mongo)와 PostgreSQL 17 서비스, 그 위에서 `cargo fmt --check`, 모든 clippy 단계(workspace, aip-auth/migrate/service, PoC, MySQL feature, 엔진 7개, crypto), `cargo test --workspace --no-fail-fast`, 엔진 7개 시험, Socket.IO 실서버 시험, Node/TS SDK 회귀 약 60개 파일, Python SDK 회귀, 제품 CLI 빌드, expr-apps PostgreSQL 소비자 앱, FaceReview 브라우저 여정, MySQL worker E2E.
+`Verify`가 실제로 무엇을 실행하는지(`.github/workflows/verify.yml`, `tools/verify.sh`): 안전 locator 초기화, probe leader 소유권 mutation control(의도된 FAILED 후 단계는 success), bwrap 격리, native 드라이버 fixture(Mongo 7.0, Redis 7.4, UUID Mongo)와 PostgreSQL 17 서비스, 그 위에서 `cargo fmt --check`, 모든 clippy 단계(workspace, aip-auth/migrate/service, PoC, MySQL feature, 엔진 7개, crypto), `cargo test --workspace --no-fail-fast`, 엔진 7개 시험, Socket.IO 실서버 시험, Node/TS SDK 회귀 약 60개 파일, Python SDK 회귀, 제품 CLI 빌드, expr-apps PostgreSQL 소비자 앱, historical application evidence (retired; not current proof) 브라우저 여정, MySQL worker E2E.
 
 ## G-02: DONE
 

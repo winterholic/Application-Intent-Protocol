@@ -1,5 +1,7 @@
 # 소비자 앱 3유형 표현력 검증 (협업형 SaaS, 콘텐츠·커뮤니티, 주문·재고)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 측정: 2026-11-21, 브랜치 `test/expr-consumer-apps-20261121`(1차 기준 `design/expressiveness-1.0-20261121` 50f2bc27, 주문·재고 2차는 P0-A·B·C 통합 2e94daa0을 merge한 b719bb42 이후), aip 1.0.0 debug 빌드(`CARGO_TARGET_DIR=/tmp/aip-target-apps`), PostgreSQL 17.11 전용 컨테이너, Node v26.9.0, Python 3.14.7, TypeScript 7.0.2.
 
 목표: AIP가 일반 백엔드 업무를 얼마나 적은 반복 코드로, 안전하고 예측 가능하게 구현하게 해 주는지를 소비자 앱 세 유형으로 본다. 문법 통과가 아니라 실제 HTTP(`aip service serve`)·PostgreSQL·SDK 경로 실행을 근거로 쓴다. 협업형 SaaS와 콘텐츠·커뮤니티는 현재 기능으로 끝까지 실행했다. 주문·재고는 1차에서 현재 문법의 우회만 실행하고 P0 목표 정의를 미실행으로 남겼으며, 2차(2e94daa0 merge 뒤)에 목표 정의를 실제로 실행해 이 문서의 1절과 8절에 반영했다.
@@ -37,8 +39,8 @@ revision: f90a000112fd, aip 1.0.0, HTTP=aip service serve, SDK=@aip/sdk(tarball 
 
 | 기존 자산 | 판단 | 근거 |
 | --- | --- | --- |
-| `memoir-notes`, `memoir-folder-rename` | 문법만 참고 | 단일 소유자(`owner = actor`) 앱이라 테넌트·역할·집계가 없다. `patch`·`expect version` 전이 문법을 가져왔다 |
-| `facereview-comments`, `facereview-auth`, `facereview-mysql` | 문법만 참고 | 외부(MySQL) 스키마 포팅용이다. `default database` 필드는 신규 스키마에서 못 쓴다(`EXTERNAL_DEFAULT_REQUIRED`, 5절 F1). `traverse`·`refIds` 패턴을 참고 |
+| [historical source retired], [historical source retired] | 문법만 참고 | 단일 소유자(`owner = actor`) 앱이라 테넌트·역할·집계가 없다. `patch`·`expect version` 전이 문법을 가져왔다 |
+| [historical source retired], [historical source retired], [historical source retired] | 문법만 참고 | 외부(MySQL) 스키마 포팅용이다. `default database` 필드는 신규 스키마에서 못 쓴다(`EXTERNAL_DEFAULT_REQUIRED`, 5절 F1). `traverse`·`refIds` 패턴을 참고 |
 | `external-effects`, `mysql-worker-*`, `password-auth` | 사용 안 함 | 외부 효과·MySQL worker·비밀번호 검증 범위라 이 검증과 겹치지 않는다 |
 | `examples/*/app.aipoc` | 사용 안 함 | PoC 언어(`.aipoc`)이고 제품 경로(`.aip`)가 아니다 |
 | `product/tests/sdk-semantic-e2e.test.mjs` | 패턴 재사용, 파일은 재사용 안 함 | 정의를 파일 안에 한 개만 박은 `node:test`다. service 기동, JWT, principal 바인딩, SDK tarball 설치, Python 생성 binding 방식을 `run.mjs`로 일반화했다. `product/tools/build-sdk.mjs`와 `product/test-support/postgres-guard.mjs`는 그대로 호출한다 |

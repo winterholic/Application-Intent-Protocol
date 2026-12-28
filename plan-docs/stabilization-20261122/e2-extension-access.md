@@ -1,5 +1,7 @@
 # 확장의 권한 선언과 실제 `ctx.data.*` 접근 (Track E2)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 - 기준: `stab/e-20261122`, 최종 통합 때 `origin/main` `0e3f0c80` 위로 rebase; 측정일 2026-11-22. 근거 문서: `plan-docs/hardening-1.0/policy.md`의 R1(커밋 `f0b1b31b`, 프로브 C7·C8), baseline E-02·E-03.
 - **이 문서는 확장 ABI(ctx 호출 형태, `access` 키 규칙, 응답 모양)를 1.0 안정 계약으로 정하지 않는다.** 현재 구현이 무엇을 강제하는지의 기록이고, 확장 ABI는 확정 전이다(OI-X2).
 - 결과 요약: 쓰기 확장과 job은 `ctx` 호출을 선언한 grant로 강제한다. 읽기 확장의 `ctx.data.read`는 선언 문법이 없어 `expose read`가 있는 어느 resource든 읽었다(우회는 아니다, 호출자 정책이 그대로 적용된다, R1·C7). **호환을 유지하는 opt-in 선언 `access read.<Resource>`를 구현했다**(3절): 선언하지 않은 확장은 그대로 동작하고, 하나라도 선언한 확장만 목록 밖 읽기가 거부된다. 필수로 만들지는 않았다.
@@ -30,12 +32,12 @@
 
 | 관찰 | 건수 | 대상 |
 |---|---|---|
-| 읽기 확장이 선언 없이 `ctx.data.read` | 4 | FaceReview(`product/tests/fixtures/facereview-mysql/facereview.aip`)의 `homeSearch`(Video), `watchDetail`(Video, VideoLike), `watchRecommended`(Video), `pipeline`(VideoRequest). R1이 든 `homeSearch`·`myRecentVideos` 중 `myRecentVideos`는 이번 스캔에서 `ctx.data.read` 호출을 찾지 못했다(공용 모듈 경유일 수 있어 확인 필요) |
-| 선언되지 않은 접근을 쓰는 쓰기 확장 | 2 | 의도한 음성 시험: `mysql-worker-e2e/app.aip`의 `undeclared`(`Video.reset`), `porting/flaskbb/tests/fixtures/topic-move-internal-grant-repro.aip`의 `moveToForum`. 서버가 `ACCESS_NOT_DECLARED`로 막는 것을 보이는 고정물이다 |
+| 읽기 확장이 선언 없이 `ctx.data.read` | 4 | historical application evidence (retired; not current proof)([historical source retired])의 `homeSearch`(Video), `watchDetail`(Video, VideoLike), `watchRecommended`(Video), `pipeline`(VideoRequest). R1이 든 `homeSearch`·`myRecentVideos` 중 `myRecentVideos`는 이번 스캔에서 `ctx.data.read` 호출을 찾지 못했다(공용 모듈 경유일 수 있어 확인 필요) |
+| 선언되지 않은 접근을 쓰는 쓰기 확장 | 2 | 의도한 음성 시험: `mysql-worker-e2e/app.aip`의 `undeclared`(`Video.reset`), [historical source retired]의 `moveToForum`. 서버가 `ACCESS_NOT_DECLARED`로 막는 것을 보이는 고정물이다 |
 | 선언되지 않은 집계를 부르는 읽기 operation | 1 | 의도한 음성 시험: `spike-v6-transport/tests/fixtures/operations.aip`의 `ctxProbe`(`Hidden.total`) |
 | 선언했지만 코드에서 못 본 grant | 6 | 쓰기 확장의 mongo·redis grant 4건(`effects.track`, `myEmotionSummary`, `recordFrame`, `startWatching`)과 `verification/1.0-consumers/apps/stockdesk{,-1.1.0-src}`의 `place`의 `read.Order`. 공용 모듈이나 계산된 이름일 수 있다 |
 
-해석: 쓰기 확장과 job은 선언이 곧 실행 권한이고 선언 밖 호출은 실제로 막힌다(음성 시험 3건이 그것을 고정한다). 읽기 확장의 `ctx.data.read`는 FaceReview 4건이 모두 선언 없이 읽는다. 권한 확대는 아니지만 "이 확장이 무엇을 읽는가"가 정의에 적히지 않는다.
+해석: 쓰기 확장과 job은 선언이 곧 실행 권한이고 선언 밖 호출은 실제로 막힌다(음성 시험 3건이 그것을 고정한다). 읽기 확장의 `ctx.data.read`는 historical application evidence (retired; not current proof) 4건이 모두 선언 없이 읽는다. 권한 확대는 아니지만 "이 확장이 무엇을 읽는가"가 정의에 적히지 않는다.
 
 ## 3. 읽기 확장 무선언 읽기(R1, E-02)
 
@@ -58,7 +60,7 @@
 
 ### 3.3 아직 하지 않은 것
 
-- 선언을 필수로 만드는 일((b), FaceReview 4건이 깨진다)과 FaceReview 정의가 `read.Video` 등을 선언하게 고치는 일. 후자는 `product/tests/fixtures/facereview-mysql/`(다른 Track과 겹칠 수 있는 고정물)라 하지 않았다. 선언을 더한 FaceReview 정의가 통과하는 것은 임시 파일로 확인했다(`service check` ok).
+- 선언을 필수로 만드는 일((b), historical application evidence (retired; not current proof) 4건이 깨진다)과 historical application evidence (retired; not current proof) 정의가 `read.Video` 등을 선언하게 고치는 일. 후자는 [historical source retired](다른 Track과 겹칠 수 있는 고정물)라 하지 않았다. 선언을 더한 historical application evidence (retired; not current proof) 정의가 통과하는 것은 임시 파일로 확인했다(`service check` ok).
 - `spec/definition-syntax.md`(문법 카드)에 `read.<R>`/`create.<R>`를 적는 일. 카드는 쓰기 확장의 두 형태도 아직 적지 않았고, 카드를 바꾸면 생성 문서 골든이 다시 바뀐다.
 - 공용 SDK 문서·`product/` 문서의 설명. 이번에는 `ctx.d.ts` 주석만 고쳤다.
 

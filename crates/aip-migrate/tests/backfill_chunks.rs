@@ -1,12 +1,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! Native PostgreSQL acceptance of the actual bounded product chunk path.
+use aip_definition::{Form, load_str};
 use aip_migrate::{
     apply,
     backfill_chunks::{self as chunk, Request},
     init, plan, preflight,
 };
 use serde_json::{Value, json};
-use aip_definition::{Form, load_str};
 use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::Duration,

@@ -3,10 +3,10 @@
 //! exception, because an actor resource often has no `rows read` at all (`author = actor`).
 //! Compose creates take Ref values from server-read rows (`WIRE.VALUE_SOURCE_NOT_ALLOWED` for constants), so they are
 //! covered by the existing compose tests and are not touched by this rule.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};
 use aip_write::{bundle, Knobs};
+use serde_json::{json, Value};
 
 const SOURCE: &str = r#"
 resource Member { fields { id: Id; org: Int } }

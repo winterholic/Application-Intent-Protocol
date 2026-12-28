@@ -1,9 +1,9 @@
 //! FINAL-02: the generated TypeScript create type marks Time and Url fields `never`, while the generated Python create type and the
 //! server accept them. This test pins what the server really does over HTTP, so the difference is a measured fact and not a reading
 //! of the type text.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
+use serde_json::{json, Value};
 use std::{net::SocketAddr, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

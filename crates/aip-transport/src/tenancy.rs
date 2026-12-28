@@ -83,11 +83,7 @@ fn tbl(schema: &str, snake: &str) -> String {
 
 fn col_of(facts: &Value, resource: &str, field: &str) -> String {
     let ty = facts["resources"][resource]["fields"][field]["ty"].as_str().unwrap_or("");
-    quote(&if field != "id" && ty.starts_with("Ref<") {
-        format!("{}_id", aip_read::sqlgen::snake(field))
-    } else {
-        aip_read::sqlgen::snake(field)
-    })
+    quote(&if field != "id" && ty.starts_with("Ref<") { format!("{}_id", aip_read::sqlgen::snake(field)) } else { aip_read::sqlgen::snake(field) })
 }
 
 fn field_ty<'a>(facts: &'a Value, resource: &str, field: &str) -> Option<&'a str> {
@@ -203,12 +199,7 @@ impl TenancyConfig {
             }
             scoped.insert(
                 name.clone(),
-                ScopedTable {
-                    table: aip_read::sqlgen::snake(name),
-                    owner_col: col_of(facts, name, owner),
-                    refs: Vec::new(),
-                    ref_fields: Vec::new(),
-                },
+                ScopedTable { table: aip_read::sqlgen::snake(name), owner_col: col_of(facts, name, owner), refs: Vec::new(), ref_fields: Vec::new() },
             );
         }
         // References between resources: scoped -> scoped must stay inside the tenant (checked by the fence), scoped -> global is

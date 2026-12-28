@@ -1,8 +1,8 @@
 //! 정의 식에 쓰이지 않은 매개변수(예: 상수 guard `= true`)가 42P18로 실행 실패하던 문제.
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller};
 use aip_read::{connect, execute, sqlgen};
+use serde_json::json;
 
 const DEF: &str = "
 enum S { DRAFT, PUBLISHED }

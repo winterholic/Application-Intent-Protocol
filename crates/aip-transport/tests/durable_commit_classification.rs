@@ -1,13 +1,13 @@
 //! 내구 쓰기 요청(`/jobs/enqueue`)의 COMMIT 분류(WBS 8.9). COMMIT을 보내기 전에 끊기면 DB_UNAVAILABLE(커밋 없음),
 //! 보낸 뒤 끊기거나 응답을 해석할 수 없으면 COMMIT_UNKNOWN. COMMIT 호출 시점에 이미 닫힌 연결은 `durable.rs`의 단위 테스트가 본다.
-use aip_test_fault_proxy::{start_after, Fault};
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
+use aip_test_fault_proxy::{start_after, Fault};
 use aip_transport::{
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

@@ -3,10 +3,10 @@
 //! deadlocked; every victim cost `deadlock_timeout` (1s) and the 2s write deadline ended most races as `WIRE.DEADLINE_EXCEEDED`.
 //! `lock_bundle_targets` now locks the named rows in `(resource, id)` order when the bundle starts. These tests pin both halves:
 //! the deadlock is gone, and nothing a caller can observe about operation order, error order, visibility or rollback changed.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect, connect_with_url, plan::Caller, sqlgen};
 use aip_write::{bundle, Knobs};
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Instant};
 
 const DB: &str = aip_test_support::test_database_url!();

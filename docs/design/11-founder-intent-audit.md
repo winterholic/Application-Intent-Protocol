@@ -1,5 +1,7 @@
 # 11. 창시자 의도 정합성 감사 (2026-10-02)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 상태: 감사 보고. 코드는 수정하지 않았다.
 > 기준: 사용자가 2026-10-02에 다시 정리한 원칙표(아래 §0). 이전 기준 문서들(`docs/origin/design_draft.md`, `full_context_handoff.md`, `philosophy_handoff_2026-10-01.md`)은 모두 GPT와의 대화를 정리한 것이며, 그 과정에서 원래 의도가 일부 흐려졌다는 것이 사용자의 판단이다.
 > 검증 못함: 사용자가 처음 제시한 "7가지"의 원문은 저장소에 없다. 이 감사는 §0 표를 원래 의도의 최선 근사로 사용한다.
@@ -32,9 +34,9 @@
   → aip-contract 공개 계약(/aip/describe), 생성 TS 클라이언트
 ```
 
-- 실행할 수 있는 것: `.aip`에 **서버 쪽에서 미리 선언된** query/command와 L3 형식(approval, job, grant link, verification, webhook, rule, tenant, publishable, consent, impersonate, search, outbound webhooks, subscribe, migration). 네 예제(ariari, shop, saas, cms)가 실제 PostgreSQL에서 e2e로 돈다. `cargo test -q --workspace` → passed 182 failed 0 (2026-10-02 감사 시점).
+- 실행할 수 있는 것: `.aip`에 **서버 쪽에서 미리 선언된** query/command와 L3 형식(approval, job, grant link, verification, webhook, rule, tenant, publishable, consent, impersonate, search, outbound webhooks, subscribe, migration). 네 예제(historical application evidence (retired; not current proof), shop, saas, cms)가 실제 PostgreSQL에서 e2e로 돈다. `cargo test -q --workspace` → passed 182 failed 0 (2026-10-02 감사 시점).
 - 호출자(클라이언트)가 할 수 있는 것: 선언된 intent 이름 + 입력 값을 보내는 것뿐이다. 조회 필드·조건·정렬은 서버 선언(`select`, `where`, `sort`)이 정한다. 생성 TS 클라이언트는 `aip.queries.X(input)` 형태의 타입 있는 호출 함수다.
-- 개발자가 쓰는 백엔드 코드: Java/Spring 계층 코드는 없다. 대신 **기능마다 `.aip` 선언을 서버 쪽에 추가**한다. 아리아리 대조: 원본 Java 478파일 21,552줄(테스트 포함 여부 미구분, 확인 필요) ↔ `.aip` 1,075줄. 프런트 호출 코드는 생성(1,142줄 생성물).
+- 개발자가 쓰는 백엔드 코드: Java/Spring 계층 코드는 없다. 대신 **기능마다 `.aip` 선언을 서버 쪽에 추가**한다. historical application evidence (retired; not current proof) 대조: 원본 Java 478파일 21,552줄(테스트 포함 여부 미구분, 확인 필요) ↔ `.aip` 1,075줄. 프런트 호출 코드는 생성(1,142줄 생성물).
 - JS/Python: 저장소에 작성 코드 없음. TS는 생성된 클라이언트뿐이고 Python 관련 코드는 0.
 - 확장: extension 효과는 런타임 `dispatch.rs`의 `match`에 하드코딩된 개발용 제공자다(`mail.*` → `_aip_mail` 테이블에 기록, `auth.*`/`export.*` → 로그만). Extension ABI 없음. `fn … wasm`은 파싱·IR까지만 가고 실행 경로 없음.
 - CI 없음(`.github` 없음).
@@ -43,7 +45,7 @@
 
 | 원칙 | 현재 상태 | 근거 | 판정 |
 |---|---|---|---|
-| 존재 목적: 백엔드 개발·유지보수 최소화 | 계층 코드는 사라졌지만 새 화면·기능이 필요하면 서버 명세에 intent를 추가해야 한다. 유지보수 대상이 Java에서 `.aip`로 옮겨 갔다. 스키마 진화·계약 호환 검사·진단이 유지보수 비용을 낮춘다 | `examples/ariari/app.aipoc`, `aip-pg/src/evolve.rs`, `aip-contract/src/compat.rs` | **부분 일치**. 양은 크게 줄었으나(측정 M6 미완) "매번 API를 추가하지 않는다"는 아니다 |
+| 존재 목적: 백엔드 개발·유지보수 최소화 | 계층 코드는 사라졌지만 새 화면·기능이 필요하면 서버 명세에 intent를 추가해야 한다. 유지보수 대상이 Java에서 `.aip`로 옮겨 갔다. 스키마 진화·계약 호환 검사·진단이 유지보수 비용을 낮춘다 | [historical source retired], `aip-pg/src/evolve.rs`, `aip-contract/src/compat.rs` | **부분 일치**. 양은 크게 줄었으나(측정 M6 미완) "매번 API를 추가하지 않는다"는 아니다 |
 | 작동 모델: 호출자가 원하는 데이터·동작을 표현 | 호출자는 서버가 이름 붙인 intent만 호출. 결정 D-P8 "클라이언트 임의 쿼리(GraphQL식 포함) 없음"이 이를 명시적으로 막는다 | `docs/DECISIONS.md` D-P8, `docs/design/00-strategy.md` §5, `aip-runtime/src/http.rs`, 생성 TS | **충돌 (가장 중대)** |
 | 보안: 서버가 최종 권한·실행 통제 | 강하게 구현. allow/requires, 가시성 기반 NOT_FOUND, 필드 가시성, 테넌트 격리(트리거 고정), 대리 접속 매 호출 재확인, SSRF·DNS rebinding 차단, 멱등, 서명 토큰 | `aip-pg/src/plan.rs`, `ddl.rs`, `aip-runtime/src/engine.rs`, `outbound.rs`, e2e의 negative control | 일치 |
 | 요청의 자유와 실행 권한의 분리 | 실행 권한은 서버에 있다. 그러나 요청의 자유가 거의 없다(이름+입력만). 분리가 아니라 자유 쪽을 없애는 방식으로 안전을 얻었다 | 위와 같음 | **불일치** |

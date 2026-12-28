@@ -1,6 +1,4 @@
 //! O-05: one principal must not be able to take every shared realtime slot.
-use futures_util::{SinkExt, StreamExt};
-use serde_json::{json, Value};
 use aip_definition::{digest, load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -8,6 +6,8 @@ use aip_transport::{
     infrastructure::{Infrastructure, ResourceLimits},
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 

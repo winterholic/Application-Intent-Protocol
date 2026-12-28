@@ -1,7 +1,7 @@
 //! JOB-02/03/04/12 definition syntax: `workflow { ... }` and `priority` on `operation job`, one contract in all five forms,
 //! and fail-closed diagnostics for every malformed graph.
-use serde_json::json;
 use aip_definition::{load_str, Form};
+use serde_json::json;
 
 const CHILDREN: &str = r#"
 actor principal

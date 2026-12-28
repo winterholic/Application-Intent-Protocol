@@ -4,15 +4,15 @@
 //! SDK consumers and the service so the test can drop every connection, refuse new ones for a while and observe how often and how
 //! fast the SDK retries. The TypeScript consumer (`consumeEventWebSocket`) and the Python consumer
 //! (`client.events.consume_websocket`, with a stdlib RFC 6455 adapter) run as child processes driven by one shared scenario.
-use aip_execution::events::Store as EventStore;
-use serde_json::{json, Value};
 use aip_definition::{digest, load_str, Form};
+use aip_execution::events::Store as EventStore;
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     infrastructure::Infrastructure,
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{
     io::{BufRead, BufReader, Write},
     net::SocketAddr,

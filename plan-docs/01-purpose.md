@@ -1,5 +1,7 @@
 # 01. 존재 목적
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 상태: 통합 지침 반영 (2026-10-03). 기준: [창시자 통합 지침](sources/founder-integrated-directive-2026-10-03.md) §1~3·13. 상세 설계/지표는 제안이다.
 
 ## 1. 한 문장
@@ -18,7 +20,7 @@ AIP는 프론트엔드와 백엔드의 개발 경계를 다시 설계한다. 호
 
 문제는 코드 양 자체가 아니라 **화면의 요구가 바뀔 때마다 서버 변경이 따라붙는 구조**다. 서버 쪽 작업의 대부분은 비즈니스 판단이 아니라 "이 화면이 이 모양의 데이터를 원한다"를 옮겨 적는 일이다.
 
-아리아리 실측(10-02, 어노테이션 개수 기준, 확인 필요: 공유 경로 중복 미제거): 컨트롤러 41개, 엔드포인트 159개(GET 63, POST 55, DELETE 22, PUT 13, PATCH 6), 프론트 API 호출 약 115곳. GET 63개 중 상당수가 화면 단위로 추가된 조회라는 것이 가설이다. 엔드포인트별 분류는 아직 하지 않았다(T01 §7 실험).
+historical application evidence (retired; not current proof) 실측(10-02, 어노테이션 개수 기준, 확인 필요: 공유 경로 중복 미제거): 컨트롤러 41개, 엔드포인트 159개(GET 63, POST 55, DELETE 22, PUT 13, PATCH 6), 프론트 API 호출 약 115곳. GET 63개 중 상당수가 화면 단위로 추가된 조회라는 것이 가설이다. 엔드포인트별 분류는 아직 하지 않았다(T01 §7 실험).
 
 ## 3. AIP가 하려는 것과 하지 않으려는 것
 
@@ -45,10 +47,10 @@ AIP는 프론트엔드와 백엔드의 개발 경계를 다시 설계한다. 호
 
 | 지표 | 정의 | 재는 법 | 상태 |
 |---|---|---|---|
-| S1 서버 추가량 | 새 화면이나 기능을 만들 때 서버 쪽에 추가해야 하는 정의의 양 | 아리아리 프론트 호출 115곳을 하나씩 "서버 추가 없음 / 정책 추가 / command 추가"로 분류 | `[추천]` 핵심 지표로 제안 |
+| S1 서버 추가량 | 새 화면이나 기능을 만들 때 서버 쪽에 추가해야 하는 정의의 양 | historical application evidence (retired; not current proof) 프론트 호출 115곳을 하나씩 "서버 추가 없음 / 정책 추가 / command 추가"로 분류 | `[추천]` 핵심 지표로 제안 |
 | S2 보안 불변식 | 조합 요청이 권한, 가시성, 테넌트를 우회하지 못함 | 위협 모델(T07)의 공격 요청을 선택지마다 만들어 막히는지 확인 | `[추천]` |
 | S3 AI 작성 일관성 | 같은 요구에 대해 AI가 만드는 정의가 같은 모양으로 수렴하는 정도 | 같은 요구를 여러 번 생성해 정규화 후 비교 | `[추천]`, 측정 방법 미정 |
-| S4 확장 비율 | 표준 기능으로 못 덮어 JS/Python 확장으로 빠진 비율 | 아리아리 재구현 시 집계 | `[추천]` |
+| S4 확장 비율 | 표준 기능으로 못 덮어 JS/Python 확장으로 빠진 비율 | historical application evidence (retired; not current proof) 재구현 시 집계 | `[추천]` |
 | S5 실서비스 성능 | 원본 대비 p50/p95 | 부하 측정 | `[추천]`, 우선순위 미정 |
 
 옛 전략 문서(`../docs/design/00-strategy.md` §7)의 "뒤집을 신호" 수치는 그대로 쓰지 않는다. 핵심 측정 대상은 이번 지침으로 확인됐고 목표값은 아직 없다. [D](alignment/D-development-experience.md)에서 초기 설정 비용·실제 변경 파일·계약 중복·AI 선택·실행 성능을 함께 측정하는 방법을 정리했다.

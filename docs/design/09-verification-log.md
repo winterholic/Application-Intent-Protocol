@@ -1,5 +1,7 @@
 # 09. 검증 로그
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 검증-보충 루프(`07` 4절)의 기록. 회차마다 **무엇을 검사했고, 무엇이 나왔고, 어느 쪽을 고쳤는지**를 남긴다. 판정 근거가 된 명령과 출력은 그대로 적는다.
 
 ## Pass 1 (2026-09-30)
@@ -119,7 +121,7 @@ rows 190 ok 95 new 76 ext 12 open 9 out 3
 ## Pass 2 (2026-09-30)
 
 ### 범위
-아리아리 백엔드 중 Pass 1에서 보지 않은 서비스: `ClubActivityService`(활동, 댓글, 좋아요, 차단), `AttendanceService`, `InviteService`, `ClubNoticeService`, `ApplyTempService`, `ClubService`. 목적은 카탈로그에 없는 케이스와 AIP가 막아야 할 결함 유형을 찾는 것.
+historical application evidence (retired; not current proof) 백엔드 중 Pass 1에서 보지 않은 서비스: `ClubActivityService`(활동, 댓글, 좋아요, 차단), `AttendanceService`, `InviteService`, `ClubNoticeService`, `ApplyTempService`, `ClubService`. 목적은 카탈로그에 없는 케이스와 AIP가 막아야 할 결함 유형을 찾는 것.
 
 ### 새로 확인한 결함 (코드 대조)
 
@@ -138,7 +140,7 @@ rows 190 ok 95 new 76 ext 12 open 9 out 3
 | D11 | `ApplyTempService.modifyApplyTemp` | 운영 코드에 `System.out.println` | 사용자 코드가 없으므로 해당 없음. 구조화 로그는 런타임 소유 |
 | D12 | `AttendanceService.findAttendees` | 동아리 전체 멤버를 로딩(`findAllByClub`) 후 페이지 응답 구성 | 선택 모양 기반 계획, 무제한 로딩 표현 불가 |
 
-Pass 1과 합쳐 아리아리에서 확인한 결함 유형:
+Pass 1과 합쳐 historical application evidence (retired; not current proof)에서 확인한 결함 유형:
 
 | 유형 | 건수 | AIP의 대응 범주 |
 |---|---|---|
@@ -195,32 +197,23 @@ ADR-001 결정: Rust. `rustup`으로 Rust 1.98.1 설치 후 워크스페이스 �
 | crate | 역할 | 검증 |
 |---|---|---|
 | `aip-syntax` | lexer, AST, 재귀 하강 파서 (명세 전체 문법) | 단위 테스트 13, `aip check-docs`로 문서 예제 29개 파싱 |
-| `aip-sema` | 심볼 테이블, 타입 검사, 정적 규칙 | conformance 24건(기대 진단 코드 일치), 아리아리 정의 오류 0 |
+| `aip-sema` | 심볼 테이블, 타입 검사, 정적 규칙 | conformance 24건(기대 진단 코드 일치), historical application evidence (retired; not current proof) 정의 오류 0 |
 | `aip-ir` | 실행 계획(IR), 계약(describe) | - |
-| `aip-pg` | DDL 생성, 식→SQL 컴파일러, intent→계획 | 아리아리 DDL 158문장이 PostgreSQL 17에 적용됨 |
+| `aip-pg` | DDL 생성, 식→SQL 컴파일러, intent→계획 | historical application evidence (retired; not current proof) DDL 158문장이 PostgreSQL 17에 적용됨 |
 | `aip-runtime` | 실행기, 멱등, 재시도, 감사, 페이지네이션, outbox 디스패처, 스케줄러, HTTP | 단위 테스트 4 |
-| `aip-cli` | `aip parse/check/check-docs/ddl/ir/explain/contract/migrate/run/token` | 아리아리 end-to-end 테스트 1 (단언 60여 개) |
+| `aip-cli` | `aip parse/check/check-docs/ddl/ir/explain/contract/migrate/run/token` | historical application evidence (retired; not current proof) end-to-end 테스트 1 (단언 60여 개) |
 
 ### 기계 검증 명령과 결과
 
-```
-$ cargo test -q --workspace
-test result: ok. 13 passed   (aip-syntax)
-test result: ok. 2 passed    (aip-sema conformance + ariari clean)
-test result: ok. 4 passed    (aip-runtime units)
-test result: ok. 1 passed    (aip-pg)
-test result: ok. 1 passed    (ariari end-to-end on PostgreSQL)
-$ aip check-docs docs spec
-36 blocks: 29 parsed, 0 failed, 7 skipped (fragments with '...')
-```
+> Historical application-specific example retired; current verification must use an independent fixture.
 
 ### 파서가 문서에서 찾은 불일치 (정규식 검사기가 놓친 것 8건)
 
 `;` 구분자, `do {}` 단독 조각, 옛 `repair on erase:` 문법, 옛 `emit` 조각, extension 형식 정의(`form`)를 앱 문법으로 표기, `use auth-oidc`의 하이픈, 엔티티 멤버로 쓴 `slug/position`, 최상위 `toggle`. 전부 문서 쪽을 고쳤다. `form` 정의는 별도 언어(extension manifest)로 분리 표기(`aip-form` 펜스).
 
-### 검사기와 백엔드가 아리아리 정의에서 찾은 **정의 쪽 실수**
+### 검사기와 백엔드가 historical application evidence (retired; not current proof) 정의에서 찾은 **정의 쪽 실수**
 
-컴파일러가 사람(이번에는 설계자 자신)의 실수를 실제로 잡는지가 AIP의 핵심 가설이다. 아리아리를 옮기면서 쓴 정의에서 다음이 걸렸다.
+컴파일러가 사람(이번에는 설계자 자신)의 실수를 실제로 잡는지가 AIP의 핵심 가설이다. historical application evidence (retired; not current proof)를 옮기면서 쓴 정의에서 다음이 걸렸다.
 
 | 발견 | 잡은 곳 | 내용 |
 |---|---|---|
@@ -246,15 +239,15 @@ $ aip check-docs docs spec
 
 ### 새로 드러난 설계 이슈
 
-- **OI-16 `grants` 설탕의 한계**: `grants: membership(holder, club) as GENERAL`은 멤버십 엔티티의 다른 필수 필드(아리아리 `ClubMember.name`)를 채울 방법이 없다. 링크 사용 시 입력을 받는 `redeem with (params)`가 필요하다.
+- **OI-16 `grants` 설탕의 한계**: `grants: membership(holder, club) as GENERAL`은 멤버십 엔티티의 다른 필수 필드(historical application evidence (retired; not current proof) `ClubMember.name`)를 채울 방법이 없다. 링크 사용 시 입력을 받는 `redeem with (params)`가 필요하다.
 
 ---
 
 ## 다음 회차 계획 (Pass 3, 원래 계획 — 일부 Pass 4로 이월)
 
 1. 카탈로그 🆕 83건 각각의 **하강 결과 스케치**를 작성하고, 하강 결과가 L2만 쓰는지 확인한다(L2 밖이 필요하면 그 형식은 설계 결함).
-2. 아리아리 남은 영역(Q&A, FAQ, 후기, 합격 후기, 알림, 신고, 시스템 공지, 백오피스)을 대조한다.
-3. 아리아리 외 도메인 하나(예약/부킹 또는 SaaS 멀티테넌트)로 카탈로그 편향을 점검한다.
+2. historical application evidence (retired; not current proof) 남은 영역(Q&A, FAQ, 후기, 합격 후기, 알림, 신고, 시스템 공지, 백오피스)을 대조한다.
+3. historical application evidence (retired; not current proof) 외 도메인 하나(예약/부킹 또는 SaaS 멀티테넌트)로 카탈로그 편향을 점검한다.
 4. doccheck에 문장 첫 토큰 검사를 추가한다.
 5. 남은 OI 중 설계로 닫을 수 있는 것(OI-03, 04, 14)을 닫는다.
 
@@ -313,12 +306,12 @@ $ aip check-docs docs spec
 
 | 형식 | 하강 결과 | 검증 |
 |---|---|---|
-| `versioned` | 파라미터로 받은 행을 **절대값으로** 고치거나(`set x.f = v`) 지우는 명령에 `<param>Version` 입력이 자동으로 붙고, 잠금 뒤 버전을 비교한다. 불일치는 `409 POC.CONFLICT.STALE_VERSION` | 아리아리 공지(누락 400, 낡은 버전 409, 재조회 후 성공), Shop 상품 가격 |
+| `versioned` | 파라미터로 받은 행을 **절대값으로** 고치거나(`set x.f = v`) 지우는 명령에 `<param>Version` 입력이 자동으로 붙고, 잠금 뒤 버전을 비교한다. 불일치는 `409 POC.CONFLICT.STALE_VERSION` | historical application evidence (retired; not current proof) 공지(누락 400, 낡은 버전 409, 재조회 후 성공), Shop 상품 가격 |
 | `webhook` | 검증(HMAC-SHA256 또는 Stripe `t=,v1=` + 5분 창) → `_aip_webhook_seen`으로 중복 제거 → outbox `webhook` 행 → 즉시 2xx. 디스패처가 `_aip_processed`로 한 번만 적용 | 위조·재전송 거부(저장 전), 확인 응답 후 디스패치 전 미적용, 재전달 no-op, 핸들러 없는 이벤트 확인 후 폐기, 이미 결제된 주문에 늦게 온 실패 이벤트는 무변경 |
 
 Stripe 서명 규칙은 공식 문서(docs.stripe.com/webhooks, 2026-10-01 확인)로 검증했다: 헤더 `t=…,v1=…`(v1 여러 개 가능, v0 무시), 서명 대상 `"{t}.{body}"`, HMAC-SHA256, 상수 시간 비교, 기본 허용 오차 5분.
 
-**Shop 예제**(`examples/shop`)를 추가했다. 아리아리에 없는 모양(공유 재고, 결제 웹훅, 여러 직원의 가격 편집)으로 카탈로그 편향을 점검하는 두 번째 도메인이다.
+**Shop 예제**(`examples/shop`)를 추가했다. historical application evidence (retired; not current proof)에 없는 모양(공유 재고, 결제 웹훅, 여러 직원의 가격 편집)으로 카탈로그 편향을 점검하는 두 번째 도메인이다.
 
 ### 설계 결정
 
@@ -350,7 +343,7 @@ Stripe 서명 규칙은 공식 문서(docs.stripe.com/webhooks, 2026-10-01 확�
 | 새 `aip-ir` = Core Semantic IR v0 → 0.2 | 언어 독립 의미 계약이 코드에 없었다(10 §3.1) | 아래 |
 | `aip-sema/src/to_core.rs`: `.aipoc` → Core IR 하강 | 첫 프런트엔드 | 두 예제 validate 진단 0, Unknown 타입 0, 미해석 이름 0 |
 | `aip-ir/src/validate.rs`: 프런트엔드 독립 구조 검증 `POC.I101`~`I119` | 다른 프런트엔드가 만든 IR도 같은 검사를 받는다 | 규칙마다 negative 테스트 |
-| `aip core <file> [--digest]` | 기계가 읽는 의미 계약 출력 | ariari `sha256:…`, shop `sha256:…` 출력 |
+| `aip core <file> [--digest]` | 기계가 읽는 의미 계약 출력 | historical application evidence (retired; not current proof) `sha256:…`, shop `sha256:…` 출력 |
 
 Core IR 성질 검증(`crates/aip-sema/tests/core_ir.rs`): JSON 왕복 동일, 두 번 하강한 digest 동일, **공백·주석만 다른 소스의 digest 동일**(위치 정보가 IR에 새지 않음), enum 값 하나 추가하면 digest 다름. Shape는 aip-pg의 계약 output과 두 예제 84개 intent에서 구조 일치(일회성 비교, 스크립트 미보존).
 
@@ -359,7 +352,7 @@ Core IR 성질 검증(`crates/aip-sema/tests/core_ir.rs`): JSON 왕복 동일, �
 ### 결함 수정: Decimal/Money (D-P4)
 - 재현: 수정 전 Money 입력 `"NaN"`이 검증을 통과(단위 테스트로 확인). PostgreSQL `numeric`은 NaN·Infinity를 저장한다.
 - 수정: 입력은 10진 문자열 `^-?(0|[1-9][0-9]*)(\.[0-9]+)?$` 또는 |n| ≤ 2^53-1 정수 number만. 응답은 `to_jsonb` 4곳을 문자열 직렬화로 바꿈. TS 타입 `string`. 계약에 `wire`/`format` 표기.
-- e2e: 아리아리 회계 금액을 문자열로, `"12345678901234567.89"` 저장·조회 왕복 정확, 거부 5건. 출력 수정을 되돌리면 이 테스트가 실패함을 확인(negative control).
+- e2e: historical application evidence (retired; not current proof) 회계 금액을 문자열로, `"12345678901234567.89"` 저장·조회 왕복 정확, 거부 5건. 출력 수정을 되돌리면 이 테스트가 실패함을 확인(negative control).
 - 남음: `Decimal(p,s)` 자릿수 초과 거부(실행 계획 `TypeSpec::Decimal`에 정밀도 없음).
 
 ### S3: 백엔드가 Core IR만 읽는다
@@ -429,7 +422,7 @@ Core IR 성질 검증(`crates/aip-sema/tests/core_ir.rs`): JSON 왕복 동일, �
 ### `search`, `outbound webhooks` 실행 (E602 해제)
 - search: tsvector 생성 컬럼 + GIN, 가중치 A~D, `websearch_to_tsquery`, rank 정렬(동률 id). 일치도는 엔티티 필드가 아닌 IR 노드 `SearchRank`(Decimal). 길이 0 질의는 입력 오류, 불용어·구두점만이면 빈 결과. 한국어는 `simple` + 단어 접두 일치 근사이며 W603 경고와 계약 `guarantees.search`로 형태소 검색이 아님을 밝힌다(OI-08 유지). e2e: 가중치 순서, 다중어, 숨은 행 제외, 테넌트 격리, 페이지 도중 행 추가 시 중복·누락 0.
 - outbound webhooks: outbox 비동기, `AIP-Signature: t=,v1=`(inbound Stripe와 대칭, 타임스탬프로 재전송 방지), 이벤트 id 헤더, 두 배씩 늘어 마지막이 `over`에 닿는 재시도, `disable after` 초과 시 비활성 기록. 엔드포인트 비밀은 저장하지 않고 `AIP_SECRET`과 엔드포인트 id로 파생(평문 저장 문제 W602 회피), 등록 응답에서 한 번만 노출. SSRF: http(s)만, 전달 직전 DNS 해석 결과가 사설·루프백·링크로컬이면 거부, 검사한 주소로 연결 고정(DNS rebinding 차단), 리다이렉트 미추종. 사설 대상은 `--allow-private-webhook-targets`로만.
-- 검증: `search_e2e.rs` 2개, `outbound_e2e.rs` 5개. 상시 negative control 8건, 구현 변이 16건 전부 e2e 실패로 잡힘. 실서버 스모크에서 서명을 별도 Python 구현으로 재검증. ariari/shop 실행 계획 골든 불변. IR `aip-core/0.9`. 새 의존성 reqwest 0.12(rustls), url 2.
+- 검증: `search_e2e.rs` 2개, `outbound_e2e.rs` 5개. 상시 negative control 8건, 구현 변이 16건 전부 e2e 실패로 잡힘. 실서버 스모크에서 서명을 별도 Python 구현으로 재검증. [historical source retired] 실행 계획 골든 불변. IR `aip-core/0.9`. 새 의존성 reqwest 0.12(rustls), url 2.
 - 남음: 비활성 엔드포인트 재활성화, 비밀 회전, 전달 행 정리, https 대상 e2e, 다중 프로세스 러너 경합.
 
 ### `subscribe`, `migration` 실행 (E602 해제)
@@ -453,7 +446,7 @@ Core IR 성질 검증(`crates/aip-sema/tests/core_ir.rs`): JSON 왕복 동일, �
 
 ### `publishable`, `consent`, `impersonate` 실행 (E602 해제, D-P19~D-P21)
 
-- 새 예제 `examples/cms`(Site 테넌트, Article `publishable by editorOf(actor, site)`, `consent Terms`, `impersonate Member`). ariari, shop, saas의 실행 계획 골든은 바이트 불변이고 계약과 클라이언트 골든은 `core_ir` 버전 문자열(`aip-core/0.7`)만 바뀌었다.
+- 새 예제 `examples/cms`(Site 테넌트, Article `publishable by editorOf(actor, site)`, `consent Terms`, `impersonate Member`). historical application evidence (retired; not current proof), shop, saas의 실행 계획 골든은 바이트 불변이고 계약과 클라이언트 골든은 `core_ir` 버전 문자열(`aip-core/0.7`)만 바뀌었다.
 - 저장 방식: 같은 테이블에 초안 JSON 컬럼을 두는 안과 `<table>_draft` 섀도 테이블 안을 버리고, **엔티티 테이블을 작업본, `<table>_published`를 게시본**으로 두었다. 이유는 모든 command, 제약, 트리거, rule, FK, 테넌트 고정이 지금 그대로 작업본에서 도는 것이다. query만 `Schema::published()`(같은 컬럼, 테이블 이름만 게시본)로 컴파일하므로 읽기 쪽 변경은 한 곳이다. 비용은 게시본 테이블 하나와 게시 때 행 복사다.
 - 새 런타임 코드 `POC.CONSENT.REQUIRED`(403). 409(PRECONDITION)가 아닌 이유는 호출 상태가 아니라 사용자가 할 일이 남은 거부여서다. `reason`은 동의 이름.
 - 대리 토큰은 같은 형식 `aip1.<b64>.<서명>`에 본문 `<target>.<exp>.<session>`을 싣는다(일반 토큰은 두 부분 그대로). 세션 id가 서명에 들어가므로 세션을 바꾸거나 떼면 서명이 깨진다. 토큰 서명은 HTTP 계층이 하고(엔진은 비밀을 모른다), 세션 유효성(종료, ttl, target 일치)은 엔진이 호출마다 DB에서 확인한다.
@@ -462,14 +455,14 @@ Core IR 성질 검증(`crates/aip-sema/tests/core_ir.rs`): JSON 왕복 동일, �
 
 ### `search`, `outbound webhooks` 실행 (E602 해제, D-P22, D-P23)
 
-- 예제 `examples/saas`에 추가: `Task.notes`, `search TaskSearch`(english, 제목 A와 노트 B), `search ProjectSearch`(korean), `SearchTasks`(keyset), `SearchProjects`(offset), `Endpoint` 엔티티와 `AddEndpoint`, `outbound webhooks for Endpoint`. ariari와 shop의 실행 계획 골든은 바이트 불변이고 그 계약과 클라이언트 골든은 `core_ir`(`aip-core/0.9`) 한 줄만 바뀌었다. IR은 `0.8`(검색)과 `0.9`(`SigningSecret`)로 올렸다.
+- 예제 `examples/saas`에 추가: `Task.notes`, `search TaskSearch`(english, 제목 A와 노트 B), `search ProjectSearch`(korean), `SearchTasks`(keyset), `SearchProjects`(offset), `Endpoint` 엔티티와 `AddEndpoint`, `outbound webhooks for Endpoint`. historical application evidence (retired; not current proof)와 shop의 실행 계획 골든은 바이트 불변이고 그 계약과 클라이언트 골든은 `core_ir`(`aip-core/0.9`) 한 줄만 바뀌었다. IR은 `0.8`(검색)과 `0.9`(`SigningSecret`)로 올렸다.
 - `search`: 인덱스는 생성 tsvector 컬럼 + GIN. 트리거 대신 생성 컬럼을 택한 이유는 행이 바뀌는 모든 경로(raw SQL 포함)에서 색인이 뒤처질 수 없어서다. history 엔티티의 버전 스냅숏과 `versioned` 변경 판정에서는 이 컬럼을 뺀다. 한국어는 PG에 형태소 분석이 없어(OI-08) `simple` 설정과 질의 단어 접두 일치(`'단어':*`)로 근사하고 `pg_trgm`(로컬 사용 가능 확인)은 쓰지 않았다: 확장 의존이 없고 가중치와 일치도 순위가 tsvector에서만 되기 때문이다. 대가로 단어 중간 일치와 합성어는 못 찾으며 POC.W603과 계약에 적었다. 검증: `search_e2e.rs`(가중치, 다중어/or/구절/제외, 어간, 빈 질의, 숨은 행과 다른 테넌트, keyset 도중 행 추가, 한국어, 계약), 상시 negative control 5건과 구현 변이 6건 모두 실패로 잡힘.
 - `outbound webhooks`: 전달은 outbox 뒤 러너(`aip-runtime/src/outbound.rs`)가 reqwest(rustls)로 보낸다. 서버는 해석한 주소가 전부 공개일 때만 그 주소로 연결하고 리다이렉트와 프록시를 쓰지 않는다. 검증: `outbound_e2e.rs` 5개(로컬 수신 서버에서 서명 검증과 변조/타 엔드포인트/재전송 거부, 5xx 재시도 스케줄 1s, 3s, 7s 후 성공, 계속 실패 시 비활성, 사설 주소 7종 거부, where와 테넌트, 비밀이 DB 어디에도 없음)와 실서버 스모크(python 수신, 서명을 별도 구현으로 재검증). 구현 변이 10건 모두 e2e 실패.
 - 남음: 비활성 엔드포인트를 다시 켜는 방법(새로 등록만 가능), 전달 행 보관 정리, 비밀 회전, 엔드포인트 URL의 등록 시점 DNS 검사(전달 때 검사), 한국어 형태소 검색(OI-08), 수신자 쪽 상태를 앱이 읽는 방법(비활성 여부 노출).
 
 ### `subscribe`, `migration` 실행 (E602 해제, D-P24, D-P25)
 
-- 예제 `examples/saas`에 추가: `subscribe LiveProjectTasks`(allow가 멤버십), `subscribe LiveWorkspaceTasks`(allow authenticated, 행 가시성에 기댐), `migration backfill_done_notes`. ariari, shop, cms의 실행 계획 골든은 바이트 불변이고 계약과 클라이언트 골든은 `core_ir`(`aip-core/0.10`) 두 줄만 바뀌었다. saas 골든은 구독, 마이그레이션, 알림 트리거 DDL이 더해졌다. 새 conformance `ok_subscribe_migration`, `tenant_subscribe_without_anchor`(POC.E314).
+- 예제 `examples/saas`에 추가: `subscribe LiveProjectTasks`(allow가 멤버십), `subscribe LiveWorkspaceTasks`(allow authenticated, 행 가시성에 기댐), `migration backfill_done_notes`. historical application evidence (retired; not current proof), shop, cms의 실행 계획 골든은 바이트 불변이고 계약과 클라이언트 골든은 `core_ir`(`aip-core/0.10`) 두 줄만 바뀌었다. saas 골든은 구독, 마이그레이션, 알림 트리거 DDL이 더해졌다. 새 conformance `ok_subscribe_migration`, `tenant_subscribe_without_anchor`(POC.E314).
 - IR `aip-core/0.10`: `Subscribe.output`(목록 Shape)와 `Subscribe::as_query()`(구독이 뜻하는 list query), `Migration::digest()`. 구독은 pg에서 그 query의 계획을 재사용하고(allow, 가시성, 필드 가시성, 테넌트 필터가 query와 같은 코드), 읽는 테이블은 계획 SQL에서 `"table"`로 나타나는 이름(별칭의 컬럼 `x."table"`은 제외)을 뽑아 정한다. IR에서 따로 도출하지 않은 이유는 관계, 가시성, 테넌트 경로가 닿는 테이블을 SQL이 이미 전부 담고 있어서다. 과대 추정은 불필요한 재조회뿐이고(결과가 같으면 전송 없음) 누락은 없다.
 - e2e `subscribe_e2e.rs` 5개(실서버와 tokio-tungstenite): 스냅숏과 다른 사용자의 변경 뒤 갱신(전체 결과), 구독이 읽지 않는 테이블 변경에는 재조회 없음, 다른 워크스페이스 변경은 재조회하되 메시지 없음, 보이지 않는 행 미포함(allow는 열려 있지만 가시성이 막는 구독, 타 워크스페이스 프로젝트 구독은 NOT_FOUND), 두 워크스페이스 멤버의 구독에 다른 테넌트 행이 섞이지 않음, 멤버십 삭제로 권한이 철회되면 error 후 구독 종료(가시성에 기댄 구독은 빈 목록으로 계속), 인증 없는 연결, 잘못된 토큰 3종, 인증 전 subscribe, 선언되지 않은 이름 3종, 상한(연결, 연결당 구독, 결과 크기), 대리 세션 종료 뒤 갱신에서 IMPERSONATION_ENDED. 같은 파일의 `a_change_wakes_only_the_subscriptions_that_read_it`는 두 구독 중 읽는 쪽만 다시 조회됨을 `Hub::reruns()`로 센다.
 - e2e `migration_e2e.rs` 4개: 스키마만 있던 DB에서 첫 기동 실행과 기록(digest), 재기동 시 미실행, 서식 변경은 digest 불변, 본문 변경 시 `POC.MIGRATION.CHANGED`(그 기동에서 아무것도 실행되지 않음), 선언 순서 실행, 실패하면 롤백과 미기록과 중단(고친 뒤 이어서 실행), 15만 행에서 동시 기동 2개 중 1회만 실행, saas의 migration이 두 워크스페이스를 한 트랜잭션에서 고침.

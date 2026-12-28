@@ -1,8 +1,8 @@
 //! V5-2 캐시 무효화 태그(RK-09). 읽기 deps가 결과에 영향을 주는 모든 resource를 포함하는지(건전성) DB 변경으로 확인한다.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller};
 use aip_read::{connect, execute, sqlgen};
+use serde_json::{json, Value};
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
 const ALARM: &str = "

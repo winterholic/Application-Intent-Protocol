@@ -1,7 +1,6 @@
 //! SEC-02 automatic tenant isolation over real HTTP and a real PostgreSQL. The definition's own policies say `rows read when true`:
 //! the row-level-security fence installed by `Model::enable` is the only thing that separates the tenants, so every path below is an
 //! attack on that fence (read, create, apply, bundle, compose, aggregate, extension-free replay, revocation, startup).
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -11,6 +10,7 @@ use aip_transport::{
     server::{listen_with_infrastructure, DeploymentFence, ServerOptions},
     tenancy::{TenancyConfig, TenancyRuntime},
 };
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

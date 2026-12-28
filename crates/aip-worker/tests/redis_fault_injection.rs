@@ -2,8 +2,8 @@
 //! reported as success, a driver must not resend a non-idempotent command on its own, a dead or silent endpoint
 //! must fail inside the configured budget instead of returning empty data, and the same driver must recover once
 //! the endpoint is back. The store is a run-owned Redis addressed by `AIP_TEST_REDIS_URL` (loopback only).
-use serde_json::json;
 use aip_worker::{CapabilityPrincipal, RedisCapability, RedisDriverCapability};
+use serde_json::json;
 use std::{
     collections::HashSet,
     net::SocketAddr,

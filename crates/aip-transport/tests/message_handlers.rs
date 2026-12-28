@@ -1,5 +1,4 @@
 //! Configured message handlers turn managed queue messages into durable jobs, acking with the job acceptance.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::triggers::{MessageHandler, ServicePrincipal, Triggers};
@@ -8,6 +7,7 @@ use aip_transport::{
     infrastructure::Infrastructure,
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

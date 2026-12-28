@@ -3,8 +3,8 @@
 //! no caching); the adapter that implements [`CredentialAuth`] owns the credential store, the password check and the token
 //! minting. Nothing in a request names the actor, role or owner of what it creates: a body that carries such a key is the
 //! adapter's to refuse.
-use serde_json::Value;
 use aip_read::backend::BackendFuture;
+use serde_json::Value;
 
 /// The only paths served here. Every one is a POST.
 pub const ROUTES: [&str; 9] = [

@@ -1,5 +1,7 @@
 # MySQL/MariaDB adapter 조사 — WBS 5.2.4
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 2026-10-15 조사에서 시작한 구현 작업의 현재 기록이다. 원본 앱이 MySQL에서 실행되는 것과 AIP가 MySQL을 지원하는 것은 다른 판정이다.
 
 ## 2026-12-23 고정 SHA 제품 범위 대조 (RT-13)
@@ -32,7 +34,7 @@
 
 실제 CLI 회귀는 단일 키 계획 허용 → 복합 FK 추가 → 계획/적용/초안 거부 → 복합 PK로 교체 → 같은 거부 → 단일 키 복원 후 계획/초안 허용을 실행한다. 거부 뒤 업무 행 보존·AIP schema 미생성·출력 파일 미생성도 검사한다. `cargo test -p aip-cli --features mysql --test mysql_adoption_flow --locked -- --ignored --nocapture --test-threads=1`은 MySQL 8.4 실DB에서 2 passed다. HTTP 읽기 1건·쓰기 9건, catalog 18건, 초안 단위 2건도 통과했다. 원시 RED/GREEN·회귀 로그는 Run `43571658-180b-4a19-895f-3fd7feea8256` outbox에 보존한다. Linux CI 결과는 해당 커밋 실행으로 별도 확인한다.
 
-아래 날짜별 절의 미지원·미실행 표시는 당시 이력이며 현재 제품 범위는 문서 첫머리와 이 절을 따른다. MySQL 비동기 job 실행과 전체 FaceReview 포팅은 계속 미완이다.
+아래 날짜별 절의 미지원·미실행 표시는 당시 이력이며 현재 제품 범위는 문서 첫머리와 이 절을 따른다. MySQL 비동기 job 실행과 전체 historical application evidence (retired; not current proof) 포팅은 계속 미완이다.
 
 후속 완료 기준 대조에서 실제 HTTP 커서 페이지 시험이 빠져 있어 `mysql_read_http`를 보강했다. `cursor`를 켠 fixture의 DECIMAL 정렬값을 동률로 만들고, 페이지 크기 1로 오름차순 `[2,1,3]`·내림차순 `[1,3,2]`·Bool 필터 `[1,3]`를 끝까지 읽었다. id tie-break·누락/중복 부재·빈 마지막 페이지·누락된 정렬 키의 `WIRE.BAD_CURSOR`를 실제 MySQL에서 확인했다(`mysql-pagination-http.log`: 1 passed). 제품 실행 코드는 바꾸지 않았다.
 
@@ -48,7 +50,7 @@
 
 후속 순수 변환 단위에서 `aip_migrate::mysql_catalog::normalize_table`을 추가했다. INFORMATION_SCHEMA COLUMNS/STATISTICS에서 온 typed row를 driver 없이 받으며, 컬럼 순서·정규화 타입·부호/표시 폭·null/default/generated·PK/unique index 순서를 반환한다. 중복/비연속 column ordinal, 없는 column을 참조하는 index, index 멤버 간 `NON_UNIQUE` 불일치는 오류다. `CHAR`/`VARCHAR` 길이는 현재 `Text`로 축약되므로 길이 비보존 진단을 남긴다. 작은 현재 manifest 경계 밖인 collation, generation expression, on-update, auto_increment, functional index expression, 미지원 타입은 diagnostics에 남긴다. `tinyint(1)`은 값이 0/1로 제한됐다는 뜻으로 단정하지 않고 정수 metadata와 alias 표식·진단을 함께 보존한다.
 
-`normalize_foreign_keys`는 future driver가 `KEY_COLUMN_USAGE`와 `REFERENTIAL_CONSTRAINTS`를 결합해 제공하는 driver 비의존 row를 받아 constraint 단위 manifest를 만든다. constraint/source schema·table·이름을 분리 키로 유지하고 ordered source/target column pairs, referenced schema/table, `ON DELETE`/`ON UPDATE` actions를 보존한다. 비연속 순서·누락 source/target/action·action 또는 대상 불일치는 오류로 닫는다. 현재 인식하는 action은 `CASCADE`, `SET NULL`, `RESTRICT`, `NO ACTION`; `SET DEFAULT`와 알 수 없는 값은 unsupported 오류다. 원본 11개 RDB 모델의 선언 기준은 [FK manifest](facereview-fk-manifest.json)다. 기존 댓글 PostgreSQL fixture는 이 중 Comment의 두 참조만 담는다. 이름과 실제 참조 schema는 원본 선언에 없으므로 manifest 예상치에서 만들지 않고, catalog 입력/출력에서만 보존한다.
+`normalize_foreign_keys`는 future driver가 `KEY_COLUMN_USAGE`와 `REFERENTIAL_CONSTRAINTS`를 결합해 제공하는 driver 비의존 row를 받아 constraint 단위 manifest를 만든다. constraint/source schema·table·이름을 분리 키로 유지하고 ordered source/target column pairs, referenced schema/table, `ON DELETE`/`ON UPDATE` actions를 보존한다. 비연속 순서·누락 source/target/action·action 또는 대상 불일치는 오류로 닫는다. 현재 인식하는 action은 `CASCADE`, `SET NULL`, `RESTRICT`, `NO ACTION`; `SET DEFAULT`와 알 수 없는 값은 unsupported 오류다. 원본 11개 RDB 모델의 선언 기준은 [historical source retired]다. 기존 댓글 PostgreSQL fixture는 이 중 Comment의 두 참조만 담는다. 이름과 실제 참조 schema는 원본 선언에 없으므로 manifest 예상치에서 만들지 않고, catalog 입력/출력에서만 보존한다.
 
 `COLUMN_DEFAULT = NULL`은 MySQL 8.4에서 명시적 `DEFAULT NULL`과 DEFAULT 절 부재 양쪽에 쓰이므로 `NullOrAbsent`로 표현하고 모호성 진단을 남긴다. 드라이버 연결 시 `SHOW CREATE TABLE` 등으로 구분해야 한다 ([MySQL 8.4 COLUMNS](https://dev.mysql.com/doc/refman/8.4/en/information-schema-columns-table.html)).
 
@@ -57,10 +59,10 @@
 - `crates/aip-migrate/Cargo.toml`의 `mysql` feature가 선택 의존성 `mysql_async = 0.37.1`을 활성화한다. 기본 빌드에서는 해당 드라이버가 제외되며, TLS backend는 `default-rustls-ring`이다. 라이선스는 MIT OR Apache-2.0이다.
 - `MysqlDriverConfig`는 `mysql://`와 `mariadb://` URL, pool min/max, TLS mode, connect timeout을 읽는다. TLS를 요구하면 인증서 검증을 켜고, 추가 CA bundle은 `AIP_MYSQL_CA_CERT`로 지정한다. 이 CA 환경변수는 DB 연결 설정이며 Cargo crate 다운로드 설정과 별개다.
 - feature build의 `aip_migrate::external::introspect`는 `mysql_driver`를 통해 INFORMATION_SCHEMA의 table/column/index/FK row를 조회하고 기존 normalizer에 연결해 introspection definition/mapping을 반환한다. `service introspect`만 이 설정을 통과하며 MySQL 서빙·정책 read/write·migration/adopt 경로는 지원하지 않는다.
-- 새 격리 MySQL 8.4 컨테이너의 `aip_mysql_test` schema에서 `users`와 `posts` 두 테이블, unique/ordinary index, FK action을 조회해 CLI draft mapping에 담는 live test가 통과했다. 이는 FaceReview 원본 schema 검증이 아니다.
+- 새 격리 MySQL 8.4 컨테이너의 `aip_mysql_test` schema에서 `users`와 `posts` 두 테이블, unique/ordinary index, FK action을 조회해 CLI draft mapping에 담는 live test가 통과했다. 이는 historical application evidence (retired; not current proof) 원본 schema 검증이 아니다.
 - 다중 URL error sanitizer의 두 비밀번호 누락 회귀를 테스트 우선으로 재현(exit 101)한 뒤 수정하고 같은 targeted test를 통과시켰다. 호출자/운영 로그에서 이 helper가 실제 사용됐는지는 확인하지 않았다.
 - `mysql_wire.rs`는 과거 parser 실험으로 파일에 보존되어 있으나 모듈 export가 없고 테스트도 compile 대상에서 제외한다. 제품 driver로 계산하지 않는다.
-- FaceReview 11개 모델/81개 컬럼/13개 FK 검사는 기존 synthetic fixture와 manifest 범위다. 원본 MySQL DDL과 live catalog를 대조하지 않았다.
+- historical application evidence (retired; not current proof) 11개 모델/81개 컬럼/13개 FK 검사는 기존 synthetic fixture와 manifest 범위다. 원본 MySQL DDL과 live catalog를 대조하지 않았다.
 
 ### 2026-10-17 요청 시점 catalog fence increment
 
@@ -89,7 +91,7 @@
   - `live_begin_fenced_transaction_validates_meta_marker_status_and_digest`: 두 엔진 모두 PASS. (`facts_digest` 불일치 및 non-READY status 즉시 거부).
   - `crates/aip-migrate/tests/mysql_fence_verification.rs` (8개: 오프라인 3개는 항상 실행, 라이브 5개는 `#[ignore]`라 `-- --ignored`로 명시 실행. 실행 전 `AIP_TEST_MYSQL_URL` 또는 `AIP_TEST_MARIADB_URL`이 없거나 `aip_test_support::validate_mysql_admin_url`을 통과하지 못하면 panic으로 실패하며 `SKIPPED` 통과 경로는 없다. 두 URL의 스킴은 각각 `mysql://`, `mariadb://`여야 한다): `live_fence_rejects_incomplete_bound_table_set`(일부 테이블 누락 3종과 부분 목록으로 만든 fence 모두 거부, 완전한 fence는 모든 소스 테이블의 외부 ALTER를 1205로 차단), `live_fence_detects_dropped_and_created_source_tables_before_returning`, `live_readwrite_fence_commits_rolls_back_and_runs_with_dml_only_grants`(DML 전용 계정), `live_cancelled_fenced_transaction_rolls_back_before_connection_reuse`(`pool_max=1`에서 drop과 task abort 모두 미커밋 행 0건), `live_interrupted_meta_migration_rejects_entry_until_ready_again`(`MIGRATING`·행 없음 거부, 재실행 후 `READY`), 그리고 `MysqlDeploymentFence` 오프라인 3개. Step 2c를 끄면 첫 테스트가 실패함을 확인했다.
   - `schema_wide_introspect_produces_identical_catalog_to_sequential_introspect`: 단위 테스트 PASS (광역 4-쿼리 결과가 순차 `introspect_schema`와 바이트 단위 일치).
-  - `facereview_11_models_synthetic_fixture_matches_fk_manifest`: 11개 모델 전체 광역 4-쿼리 일치 검증 PASS.
+  - [historical source retired]: 11개 모델 전체 광역 4-쿼리 일치 검증 PASS.
 
 | Stage 6 gate | 결과 | 상세 / 미실행 항목 |
 |---|---|---|
@@ -102,16 +104,16 @@
 | 복합 FK 명시 거부 | PASS | `introspection_draft_rejects_composite_foreign_keys_instead_of_dropping_them` 통과 |
 | WBS 7.2.1.2: Policy Read Compiler | 미실행 (후속) | MySQL/MariaDB SQL 쿼리 컴파일러, 식별자 쿼팅, pagination, relational joins |
 | WBS 7.2.1.3: Apply/Write Transaction 어댑터 | 미실행 (후속) | journal/audit/outbox 트랜잭션 수명주기, HTTP serve `/ready`·`/read`·`/apply` 연동 |
-| FaceReview 전체 11개 스키마 실앱 E2E | 미실행 (후속) | 전체 SQLAlchemy 11개 모델 실DB DDL 및 E2E 테스트 |
+| historical application evidence (retired; not current proof) 전체 11개 스키마 실앱 E2E | 미실행 (후속) | 전체 SQLAlchemy 11개 모델 실DB DDL 및 E2E 테스트 |
 
 | 이번 단계 (Stage 6) | 확인 결과 | 아직 확인하지 않은 것 |
 |---|---|---|
 | optional driver 조달 및 feature build | `mysql_async 0.37.1` 조달 성공, `aip-migrate --features mysql` 검사 | production TLS CA configuration |
 | sanitizer multi-URL regression | 이전 code에서 두 번째 비밀번호 누출 RED, 수정 후 targeted test PASS | operational callers/logging exposure |
-| introspection draft renderer | synthetic fixture test PASS | 모든 FaceReview 타입/PK/FK를 draft로 변환 |
-| live MySQL catalog read / request-time fingerprint | 격리 MySQL 8.4의 `aip_mysql_test` 2-table schema에서 draft·drift 차단 test PASS | FaceReview 전체 schema, HTTP boot/auth/DeploymentFence 연결, policy read, write, transaction, rollback |
-| live MariaDB catalog read / request-time fingerprint | 격리 MariaDB 11.4의 `aip_mysql_test` 2-table schema에서 draft·drift 차단 test PASS | FaceReview 전체 schema, 모든 INFORMATION_SCHEMA 차이·functional index, HTTP boot/auth/DeploymentFence 연결, policy read/write/transaction/rollback |
-| 일반 adapter 지원 판정 | **미지원 유지** | read/write/runtime/transaction과 FaceReview 포팅 완료 |
+| introspection draft renderer | synthetic fixture test PASS | 모든 historical application evidence (retired; not current proof) 타입/PK/FK를 draft로 변환 |
+| live MySQL catalog read / request-time fingerprint | 격리 MySQL 8.4의 `aip_mysql_test` 2-table schema에서 draft·drift 차단 test PASS | historical application evidence (retired; not current proof) 전체 schema, HTTP boot/auth/DeploymentFence 연결, policy read, write, transaction, rollback |
+| live MariaDB catalog read / request-time fingerprint | 격리 MariaDB 11.4의 `aip_mysql_test` 2-table schema에서 draft·drift 차단 test PASS | historical application evidence (retired; not current proof) 전체 schema, 모든 INFORMATION_SCHEMA 차이·functional index, HTTP boot/auth/DeploymentFence 연결, policy read/write/transaction/rollback |
+| 일반 adapter 지원 판정 | **미지원 유지** | read/write/runtime/transaction과 historical application evidence (retired; not current proof) 포팅 완료 |
 
 ### 2026-10-18 읽기 경로: adopt-external·principal·serve·/read·/ready (WBS 7.2.1.1)
 
@@ -245,8 +247,8 @@ MySQL은 `UPDATE`의 `SET`을 왼쪽에서 오른쪽으로 평가하고 뒤의 �
 - 전용 checkout: `/Users/winterholic/development/aip-mysql-driver-20261017`, branch `feat/mysql-adapter`, base/HEAD `30f1a159b225958cfc4cf3c08ef3bd13f7881b77`. 이 checkout은 원본 scratch와 별개이며 현재 변경은 아직 commit하지 않았다.
 - 구현 변경은 optional `mysql_async` feature와 MySQL live catalog introspection이다. PostgreSQL 기본 빌드 회귀와 MySQL feature 전체 `aip-migrate` test suite를 실행했다. MySQL feature suite의 마지막으로 수집된 출력은 앞선 통합 테스트 `3 passed; 0 failed`, `online_backfill` 3, `reference_cycles` 3, `typed_id_columns` 1, `uuid_migration` 1 모두 통과, doc-tests 0건이다. 세션이 종료된 뒤 exit code를 다시 조회할 수 없어 전체 feature suite의 최종 exit status는 기록하지 않는다.
 - 별도 확인: `cargo check -p aip-migrate --features mysql`, `cargo test -p aip-migrate --test mysql_catalog` (feature, 15 passed), 격리 MySQL live catalog test (1 passed), MySQL CLI `service introspect`와 생성 draft의 `service check` (둘 다 `ok:true`), 기본/feature dependency tree, 기본 PostgreSQL `cargo test -p aip-migrate --offline`, `git diff --check`, 새 driver 파일 `rustfmt --check`가 통과했다. 전체 workspace fmt 검사는 기존 포맷 차이로 통과하지 않아 성공 근거로 쓰지 않는다.
-- 실제 MySQL 컨테이너는 임시 tmpfs/loopback으로 띄워 시험 후 중지·제거한다. 이 시험은 `aip_mysql_test`의 두 테이블 catalog 읽기다. FaceReview 스키마·MariaDB·일반 정책 read/write·실제 트랜잭션/rollback은 아직 검증되지 않았다.
-- 다음 단계: AIP service의 MySQL read/write/transaction adapter 계약을 구현하고 PostgreSQL 회귀를 유지한 뒤, MariaDB와 원본 FaceReview 전체 스키마를 별도 실DB로 대조한다. 그 gate들이 통과하기 전에는 MySQL/MariaDB 저장 어댑터 지원 완료로 판정하지 않는다.
+- 실제 MySQL 컨테이너는 임시 tmpfs/loopback으로 띄워 시험 후 중지·제거한다. 이 시험은 `aip_mysql_test`의 두 테이블 catalog 읽기다. historical application evidence (retired; not current proof) 스키마·MariaDB·일반 정책 read/write·실제 트랜잭션/rollback은 아직 검증되지 않았다.
+- 다음 단계: AIP service의 MySQL read/write/transaction adapter 계약을 구현하고 PostgreSQL 회귀를 유지한 뒤, MariaDB와 원본 historical application evidence (retired; not current proof) 전체 스키마를 별도 실DB로 대조한다. 그 gate들이 통과하기 전에는 MySQL/MariaDB 저장 어댑터 지원 완료로 판정하지 않는다.
 
 ### PostgreSQL 선택 구조(postgres feature) 전환 제안과 영향 범위
 
@@ -267,7 +269,7 @@ MySQL은 `UPDATE`의 `SET`을 왼쪽에서 오른쪽으로 평가하고 뒤의 �
 | `mysql_adapter` 통합 테스트 (기본 및 feature 빌드) | 둘 다 1 passed (`DB_ADAPTER_UNSUPPORTED`) | 실제 라이브 드라이버 연결 |
 | MySQL 8.4 Wire Protocol Framing & Packet 처리기 (`mysql_wire`) | `mysql_wire` 5 passed (HandshakeV10/Response41/Cmd/OK/ERR) | 실제 네트워크 소켓 I/O |
 | INFORMATION_SCHEMA reader & introspect 파이프라인 | `mysql_catalog` 16 passed | 실제 MySQL 8.4 라이브 DB 행 |
-| FaceReview 11개 모델 synthetic fixture 구조 & 13 FK 대조 | `facereview_11_models_synthetic_fixture_matches_fk_manifest` passed (합성 범위 명시) | 실제 MySQL 8.4 라이브 DB DDL/서버 default |
+| historical application evidence (retired; not current proof) 11개 모델 synthetic fixture 구조 & 13 FK 대조 | [historical source retired] passed (합성 범위 명시) | 실제 MySQL 8.4 라이브 DB DDL/서버 default |
 | MySQL Driver Config 파싱 & Error Code 정규화 | `mysql_catalog` passed (Debug/Error 비밀번호 마스킹, IPv6, `%40`, edge cases) | 실제 네트워크 드라이버 I/O |
 | 실제 MySQL 8.4 / MariaDB 컨테이너 실행 | 당시 **미실행** (아래 과거 sandbox 관측 참조; 상단 2026-10-17 후속 실행에서 두 엔진 catalog를 검증함) | service policy write |
 | adapter 지원 판정 | **미지원 (adapter 계약·와이어 드라이버 기초 및 fail-closed 확립)** | 실제 MySQL·MariaDB 완결 호환성 |
@@ -296,12 +298,12 @@ MySQL은 `UPDATE`의 `SET`을 왼쪽에서 오른쪽으로 평가하고 뒤의 �
 - disposable MySQL 8.4에서는 설정 `database_ca_file`을 사용한 단일 FK `service introspect`가 성공했다. 복합 FK 두 컬럼을 포함한 live schema는 같은 명령에서 exit 1 및 명시 진단으로 거부됐다. 별도 TLS handshake는 구성 CA 성공, CA 미설정 실패, SAN과 다른 `localhost` host 검증 실패를 확인했다.
 - 최소 회귀: 기본 및 `mysql` feature의 `aip-migrate` 테스트 전체, `aip-service` 테스트, 실제 MySQL 8.4 catalog live test와 TLS live test를 실행했다. 상세 원시 명령/exit/log는 Run 증거 파일에 둔다.
 
-이 교정은 catalog/introspection 경로의 성공·거부 동작만 보강한다. production CA 배포 구성, MariaDB, FaceReview 원본 전체 스키마, 일반 service policy read/write, transaction/rollback은 여기서 검증하지 않았다. MySQL/MariaDB 저장 어댑터와 전체 FaceReview 포팅은 계속 미완료다.
+이 교정은 catalog/introspection 경로의 성공·거부 동작만 보강한다. production CA 배포 구성, MariaDB, historical application evidence (retired; not current proof) 원본 전체 스키마, 일반 service policy read/write, transaction/rollback은 여기서 검증하지 않았다. MySQL/MariaDB 저장 어댑터와 전체 historical application evidence (retired; not current proof) 포팅은 계속 미완료다.
 
 ## 원본과 현재 엔진의 접점
 
-페이스리뷰 원본은 `new-facereview@7948b7e721837fdb73c427cb54e12cad4ec2d5af`.
-정확한 열·키·관계 선언은 [추적표 JSON](facereview-inventory.json)의 `models`에 있다.
+historical application evidence (retired; not current proof) 원본은 [historical source retired].
+정확한 열·키·관계 선언은 [historical source retired]의 `models`에 있다.
 11개 SQLAlchemy 모델이 String(36) UUID PK, Enum, Boolean, TIMESTAMP, Text, Integer/BigInteger,
 FK cascade, unique, nullable와 Python default/onupdate를 쓴다. Python default는 DB default가 아니다.
 

@@ -1,5 +1,7 @@
 # AIP 1.0 공식 지원 범위 제안 (FINAL-17)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 평가 기준 main SHA `8eef020f`. 근거 표와 run 목록은 [feature-matrix.md](feature-matrix.md)다. `product/SUPPORT.md`와 체크리스트는 수정하지 않았다. 이 문서는 main이 채택할 제안이며 지원 범위의 승인은 아니다.
 
 ## 1. 단계 정의
@@ -78,7 +80,7 @@
 | DX-03 | 실행 설명 | 1 | 정적 설명이며 실행·인가 결과가 아니다. 비용 추정은 planner 기반 추정치. |
 | DX-04 | 변경 영향 분석 | 1 | operator-only advisory. 실제 migration plan과의 비교는 확인 필요. |
 | DX-05 | 실행 전 검증 | 1 | 필수 보안 검사는 끌 수 없음을 시험. 비용 추정과 실제 비용 구분. |
-| APP-01 | 커뮤니티/Merrivoo 유형 | 1 | 대표 fixture 수용이다. 원 Merrivoo의 게스트 티켓·선물 점수·북마크·잠금 등은 구현하지 않았다(app01 문서가 'not a port' 명시). 수용 문구의 '기존 동작 비교'는 미충족. |
+| APP-01 | [historical source retired] 유형 | 1 | 대표 fixture 수용이다. 원 historical application evidence (retired; not current proof)의 게스트 티켓·선물 점수·북마크·잠금 등은 구현하지 않았다(app01 문서가 'not a port' 명시). 수용 문구의 '기존 동작 비교'는 미충족. |
 | APP-03 | 전자상거래 | 1 | 결제는 내부 장부와 payload 일치까지이고 PSP 연동·환불·정산은 시나리오에 없다. 수용 문구(환불/정산/통계)는 일부 미충족. |
 | APP-04 | 업무 승인·멀티테넌트 SaaS | 1 | 승인 흐름(JOB-05)은 제품 primitive가 아니다. 멀티테넌트는 SEC-02 옵트인. |
 
@@ -148,9 +150,9 @@
 | DX-06 | 반복 확장 탐지 | 6 | 탐지 도구가 제품에 있는지 확인되지 않음. 보고서 수준(CANDIDATE_OR_TOOL_ONLY). |
 | DX-07 | AI 작성·수정 루프 | 6 | harness는 CI에서 돌지만 에이전트 실행 12회는 기록물이다. 토큰은 Agent 도구 subagent_tokens 합계뿐(입출력 구분 없음), 정답 가림은 지시이며 강제가 아니다. |
 | DX-08 | 시작 템플릿·문서 | 6 | IN_PROGRESS. 독립 사람 walkthrough 부재. 템플릿 자동 시험만. |
-| APP-02 | FaceReview 유형 | 3 | FaceReview 이식은 MySQL 기능 빌드. 기존 데이터 이관·실제 범위 밖 흐름은 분리 기록. PG 기본 경로 이식 근거는 아님. |
-| APP-05 | Stock-gosu 유형 | 6 | 주기 수집·시계열·검색 시나리오는 CI에서 돌지 않는다. 확인 필요. |
-| APP-06 | 따까리 유형 | 6 | AI streaming·RAG·세션은 각 항목(HTTP-05, RT-10, RT-11)의 근거를 합친 것이다. 결합 시나리오의 CI 근거 없음. |
+| APP-02 | historical application evidence (retired; not current proof) 유형 | 3 | historical application evidence (retired; not current proof) 이식은 MySQL 기능 빌드. 기존 데이터 이관·실제 범위 밖 흐름은 분리 기록. PG 기본 경로 이식 근거는 아님. |
+| APP-05 | historical application evidence (retired; not current proof) 유형 | 6 | 주기 수집·시계열·검색 시나리오는 CI에서 돌지 않는다. 확인 필요. |
+| APP-06 | historical application evidence (retired; not current proof) 유형 | 6 | AI streaming·RAG·세션은 각 항목(HTTP-05, RT-10, RT-11)의 근거를 합친 것이다. 결합 시나리오의 CI 근거 없음. |
 | APP-09 | 생산성 측정 | 6 | 코드량 비교 문서. 실행으로 재현되는 시험 아님. |
 | APP-10 | 통합 회귀·독립 리뷰 | 6 | IN_PROGRESS. 독립 교차 리뷰 부재. |
 | APP-11 | 최종 포괄성 판정 | 6 | 12-25 스냅샷이라 이후 DONE 변경(SEC-06/07 등)이 반영 안 됨. 이 문서가 대체한다. |

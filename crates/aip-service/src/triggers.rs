@@ -3,12 +3,12 @@
 //! Both run as an operator-bound principal named by `principal` (the subject registered with
 //! `aip service principal bind`) under the configured token issuer. Secrets come only from the named
 //! process environment variable.
-use serde::Deserialize;
-use serde_json::Value;
 use aip_transport::triggers::{
     JobPolicy, MAX_MISFIRE_GRACE, MIN_MISFIRE_GRACE, MessageHandler, OutboxHandler, Schedule, ServicePrincipal, Signature, Triggers, Webhook,
     decode_secret,
 };
+use serde::Deserialize;
+use serde_json::Value;
 use std::time::Duration;
 
 fn default_grace_ms() -> u64 {

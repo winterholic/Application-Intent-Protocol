@@ -1,8 +1,8 @@
 //! V3-1 단일 표준 전이 쓰기. 대상 판정과 변경을 한 트랜잭션에서 하고, 일부만 바꾼 성공 응답을 만들지 않는다.
-use serde_json::{json, Map, Value};
 use aip_read::id_wire::{id_array_cast, id_kind, parse_entity_id, parse_typed_id, EntityId, IdWire};
 use aip_read::plan::{Caller, Reject};
 use aip_read::sqlgen::{self, table, Ctx, Env, Handle};
+use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
 use tokio_postgres::{types::ToSql, Client, Transaction};

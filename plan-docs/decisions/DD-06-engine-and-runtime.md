@@ -1,5 +1,7 @@
 # DD-06. Rust 엔진과 JS/Python 애플리케이션은 어떤 관계로 실행되는가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 결정 상태: **잠정 합의** (새 기준: [B §5](../alignment/B-decision-reclassification.md#5-dd-문서의-현재-처리-상태))
 > 기존 에이전트 리뷰·추천은 이전 지침 아래 작성된 검토 이력이다. 제안 본문은 보존하되 새 원문과 B의 확정 기준에 충돌하면 그 기준을 우선한다.
 > 범위: 엔진이 **어떤 프로세스 형태로 실행되고, 백그라운드 작업이 어디서 돌며, JS/Python 확장 코드를 어떻게 부르는가.** 정의를 쓰는 방식은 DD-04(운영은 정의 모듈을 실행하지 않고 검증된 Core IR만 받는다)를 따른다.
@@ -22,9 +24,9 @@
 
 ## B. 실제 개발 시나리오
 
-### B.1 지금 아리아리 (`기존 코드`)
+### B.1 지금 historical application evidence (retired; not current proof) (`기존 코드`)
 
-프론트 Next.js 14(`ariari-frontend/package.json` 21행)와 백엔드 Spring Boot를 따로 배포한다.
+프론트 Next.js 14([historical source retired] 21행)와 백엔드 Spring Boot를 따로 배포한다.
 
 ### B.2 지난 AIP PoC (`기존 코드`)
 
@@ -115,7 +117,7 @@ E에서 호스트를 N개로 늘리면 백그라운드 워커도 N개가 된다.
 | E1 | `aip-runtime`에서 엔진·HTTP·구독·백그라운드 루프의 의존을 코드로 그림 | 분리 비용(B.2의 "크지 않을 것" 확인) | 불필요 |
 | E2 | napi-rs·PyO3에서 비동기 엔진과 상시 루프를 호스트 이벤트 루프·GIL과 함께 돌리는 제약(공식 문서) | E 현실성 | 불필요 |
 | E3 | 플랫폼별 네이티브 바이너리를 npm·pip 패키지에 동봉하는 방식 조사 | H 현실성 | 불필요 |
-| E4 | 아리아리 확장 후보의 호출 빈도·지연 허용치, 확장 쓰기의 트랜잭션 참여 필요성 | S의 IPC·트랜잭션 비용이 문제인지 | 불필요 |
+| E4 | historical application evidence (retired; not current proof) 확장 후보의 호출 빈도·지연 허용치, 확장 쓰기의 트랜잭션 참여 필요성 | S의 IPC·트랜잭션 비용이 문제인지 | 불필요 |
 | E5 | `spikes/`에서 엔진 함수 하나를 Node에서 부르는 최소 바인딩 | E 실제 비용 | 후속 코드 검증; 현재 문서 대조 범위 밖 |
 
 ---

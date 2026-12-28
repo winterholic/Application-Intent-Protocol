@@ -4682,8 +4682,10 @@ mod managed_config_tests {
     #[test]
     fn mysql_scheme_in_url_is_rejected_when_the_feature_is_not_built() {
         let env_var = "TEST_AIP_DB_URL_REJECT_TEST";
-        for url in ["mysql://baseline:synthetic-secret@127.0.0.1:23306/synthetic_inventory", "mariadb://baseline:synthetic-secret@127.0.0.1:23306/synthetic_inventory"]
-        {
+        for url in [
+            "mysql://baseline:synthetic-secret@127.0.0.1:23306/synthetic_inventory",
+            "mariadb://baseline:synthetic-secret@127.0.0.1:23306/synthetic_inventory",
+        ] {
             unsafe { std::env::set_var(env_var, url) };
             let config: Config = serde_json::from_value(json!({
                 "schema": "aip_test",

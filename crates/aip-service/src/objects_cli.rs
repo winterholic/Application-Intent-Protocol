@@ -5,8 +5,8 @@ use crate::infrastructure::{ObjectsConfig, build_objects};
 use crate::{Config, ObjectsCommand};
 use aip_execution::objects::{S3Config, S3Store};
 use aip_execution::provider_probe::{self, Options};
-use serde_json::{Value, json};
 use aip_transport::infrastructure::ObjectStorage;
+use serde_json::{Value, json};
 
 pub(crate) async fn run(config: Config, command: ObjectsCommand) -> Result<Value, Value> {
     run_with_environment(config, command, &|name| crate::secrets::var(name).ok()).await

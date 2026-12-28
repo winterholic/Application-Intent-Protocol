@@ -1,6 +1,8 @@
 # JOB-05 — direct scoped multi-review/expiry/reopen regression (2026-12-25)
 
-Canonical WBS JOB-05 P1 IN_PROGRESS: "다단계 승인, quorum, 기한, 사람 입력의 표준화 검토. 수용: 권한 없는 승인, 중복 승인, 반려/만료/재개 회귀." Original G01 reconciliation and actual previous APP04 exact s06 fixture cover single-stage approval, same-tenant role predicate, direct restart with role removal, same-key and two-approver race. This run is distinct: new synthetic explicit local application model using only existing supported declarations, not the unchanged standard fixture or real FaceReview managed worker.
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
+Canonical WBS JOB-05 P1 IN_PROGRESS: "다단계 승인, quorum, 기한, 사람 입력의 표준화 검토. 수용: 권한 없는 승인, 중복 승인, 반려/만료/재개 회귀." Original G01 reconciliation and actual previous APP04 exact s06 fixture cover single-stage approval, same-tenant role predicate, direct restart with role removal, same-key and two-approver race. This run is distinct: new synthetic explicit local application model using only existing supported declarations, not the unchanged standard fixture or real historical application evidence (retired; not current proof) managed worker.
 
 Exact cd1f3c232e620185a0d6318a6f7f15a67c8586b6 native CLI 1.0.0; binary SHA256 0f94d0e738ef6f98ddafe4be3adea7c12bc6cfb8c63c9d1fa166b343eff0d251 unchanged before/after. Actual fresh PG17.12 UTF8 fsync and synchronous commit on own loopback 55491, signed synthetic actor JWTs, no workers (service check reports required=false), no real user/production/provider. Source pins and definition included. No product source change. PG stopped and removed. Start guard ≥3GiB, observed during live >3GB and final available 3,408,580,608 bytes.
 

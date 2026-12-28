@@ -1,5 +1,7 @@
 # 08. 커버리지 카탈로그: 백엔드에서 개발하는 모든 케이스
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 상태: Living document · 검증-보충 루프(`07` 4절)의 입력이자 출력
 > 목표: 백엔드 개발에서 반복적으로 나오는 케이스를 전수 열거하고, 각각을 AIP 문법의 어느 구성요소가 담당하는지 판정한다. 담당자가 없으면 새 형식을 정의한다.
 
@@ -588,62 +590,4 @@ fn pickWinners(entries: Set<Entry>, n: Int): Set<Entry> = sample(entries, n, see
 
 ### Pass 2 추가 형식
 
-```aipoc
-actor Member via auth.oidc(kakao) superuser when role = SUPER_ADMIN audited   // C20
-// 모든 allow와 visible to에 "or actor is superuser"가 일관되게 붙고, 사용 시 감사 기록이 남는다.
-// 아리아리에서 공지 상세는 시스템 관리자를 허용하고 고정 공지 목록은 허용하지 않던 불일치가 사라진다.
-
-entity Apply {
-  form: Snapshot<ApplyForm>                          // A27: 제출 시점 양식 버전에 고정
-  answers: Json validated by form
-}
-
-entity ActivityComment {
-  activity: ClubActivity
-  parent: ActivityComment?  tree max depth 2
-  invariant same_activity: parent = null or parent.activity = activity   // G10
-  // 하강: (parent_id, activity_id) → (id, activity_id) 복합 FK. 경쟁 없이 DB가 강제
-}
-
-entity Block {
-  blocker: Member  on erase cascade
-  blocked: Member  on erase cascade
-  unique (blocker, blocked) else ALREADY_BLOCKED
-  invariant not_self: blocker != blocked            // G11
-}
-
-entity Club {
-  profile: s3.Object?                                // H13: 필드가 객체를 소유
-}
-command ChangeClubProfile(club: Club, file: Upload(max 5MB, types [png, jpg])) {
-  allow managerOf(actor, club)
-  do { s3.put(file, bucket: "club") into club.profile }
-  // 하강: 새 객체 staged 업로드 → 커밋 → 이전 객체 deferred 삭제. 커밋 전에 이전 파일을 지우는 순서는 표현 불가
-}
-
-command CancelOrder(order: Order) idempotent by order {
-  allow order.customer = actor
-  do {
-    payments.refund(order.paymentRef, order.total, key: order.id) on failure do {   // H14
-      set order.refundStatus = FAILED
-    }
-    set order.status = CANCELLED
-  }
-}
-
-grant link AttendanceCode {                          // B13: 관계를 부여하지 않고 행위만 허용
-  scope: event: ClubEvent
-  issued by managerOf(actor, event.club)
-  expires 2h
-  require exists membership(holder, event.club) else NOT_CLUB_MEMBER
-  on redeem do { insert Attendance { event, member: holder } }   // unique(event, member)로 중복 출석 차단
-}
-
-grant link DirectInvite {                            // C19: 특정 회원 전용 초대
-  grants: membership(holder, club) as GENERAL
-  scope: club: Club, invitee: Member
-  issued by managerOf(actor, club)
-  to invitee
-  expires 7d  uses 1
-}
-```
+> Historical application-specific example retired; current verification must use an independent fixture.

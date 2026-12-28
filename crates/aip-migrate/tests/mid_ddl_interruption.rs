@@ -2,9 +2,9 @@
 //! The test-only ddl_command_end hook is reached after PostgreSQL has rewritten the table,
 //! but before the ALTER returns or the migration transaction commits. This is not a claim
 //! of interruption midway through physical copying or resumable/chunked migration.
+use aip_definition::{Form, load_str};
 use aip_migrate::{apply, init, plan, preflight};
 use serde_json::json;
-use aip_definition::{Form, load_str};
 use std::time::Duration;
 
 const DB: &str = aip_test_support::test_database_url!();

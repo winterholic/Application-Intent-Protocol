@@ -1,5 +1,7 @@
 # 13. 제품 서비스 방언의 필드 암호화 설계
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > Rev.3 — 2026-10-19. 상태: **Proposed**. 제품 암호화 구현·출시·창시자 승인을 뜻하지 않는다.
 > 정본은 이 문서다. Rev.1은 git `a257b8d`에 보존한다. 과거 Rev.2 보완 보고의 내용은 실제 main 문서에 없었으며 이번에 재대조했다.
 > 원칙: [PRINCIPLES](../PRINCIPLES.md), [DECISIONS](../DECISIONS.md). 구현 작업은 PMS 8.18.1~8.18.6.
@@ -17,7 +19,7 @@
 - PoC `crates/aip-runtime/src/crypto.rs`의 AES-GCM/v1과 `rekey.rs`는 제품 엔진에 연결돼 있지 않다. 제품을 평문 `valueCiphertext: Text`로 우회하면 암호화 지원으로 세지 않는다.
 - `spikes/spike-v2-read/src/scalar.rs::parse`는 Text/Email/Decimal 문자열을 검증하되 원문 문자열을 반환한다. Email 소문자화·Text NFC·Decimal 정규화를 이미 수행한다고 보지 않는다.
 - `aip service serve`가 현재 명령이다. 기존 문서의 `service run`과 실제 CLI를 혼동하지 않는다.
-- [Infisical 키 모델](../../plan-docs/porting/INFISICAL-KEYMODEL.md)의 기본 로컬 KMS+프로젝트 DEK는 env/file KEK 봉투 암호화로 표현할 수 있다. 벤더별 원격 KMS는 별도 구현이다.
+- [historical source retired]의 기본 로컬 KMS+프로젝트 DEK는 env/file KEK 봉투 암호화로 표현할 수 있다. 벤더별 원격 KMS는 별도 구현이다.
 
 2026-10-28 구현 증분: `DekStore`에 별도 연결에서 먼저 commit하는 `reserve_for_write`(키당 2^20회, 배치 최대 500셀), 업무 transaction의 `seal_in`, 전체 DEK identity로 조회하는 `open_cell`, 이전 키를 READABLE로 보존하며 epoch를 올리는 `promote_in`을 추가했다. rollback·동시 상한·구 epoch·KEK rewrap·RETIRED 읽기 거부를 전용 PostgreSQL 17의 `encryption_cells` 7개로 검사했다. 이 API는 호출자에게 행/필드 인가·scalar 검증을 요구하며 아직 제품 resource writer/read 호출자가 사용하지 않는다. 회전 실행기·전수 adopt·최종 RETIRED 판정도 미완이다. 설계 상태와 실행 readiness gate는 유지한다.
 
@@ -29,7 +31,7 @@
 
 2026-10-29 Durable Rekey 증분: `crates/aip-execution::rekey`에 `RekeyContext`, `rekey_target_column`, `rekey_scope` 및 `RekeyLease`를 구현했다. `READABLE` 구 키 세대를 keyset pagination(`LIMIT 100`)으로 순회하며 원자적 CAS(`WHERE col = <old_frame>`)로 `ACTIVE` 키 세대로 재암호화한다. 레이스 행 재스캔(multi-pass)과 잔여 구 셀 전수 검증(`final 0`)을 거쳐 `DekStore::retire_dek_in`으로 안전하게 `RETIRED` 상태로 전이한다. infrastructure 스키마의 `aip_rekey_leases` 테이블과 epoch 검증으로 동시 rekey 작업자 및 stale writer를 차단한다. 단위 테스트 3건 통과. Proposed 상태와 배포 게이트는 유지한다.
 
-2026-11-06 Infisical 경계 교정: 암호화 값·버전 초안은 활성 앱의 init/serve를 거부시키므로 `porting/infisical/tests/fixtures/encrypted-app.aip`의 정적 compile/gate fixture로 격리했다. `porting/infisical/app.aip`는 기존 구조·권한 정의를 유지한다. 활성 정의의 runtime advisory 부재 회귀는 RED에서 GREEN으로 바뀌었고 `test_encryption_contract.py` 9건은 현 바이너리에서 통과했다. 신규 Rust source 빌드·실DB 저장/읽기·회전·원자적 버전 이력·원본 세부 권한의 성공 증거가 아니며, Proposed와 WBS 8.18.6 미완을 유지한다.
+2026-11-06 historical application evidence (retired; not current proof) 경계 교정: 암호화 값·버전 초안은 활성 앱의 init/serve를 거부시키므로 [historical source retired]의 정적 compile/gate fixture로 격리했다. [historical source retired]는 기존 구조·권한 정의를 유지한다. 활성 정의의 runtime advisory 부재 회귀는 RED에서 GREEN으로 바뀌었고 `test_encryption_contract.py` 9건은 현 바이너리에서 통과했다. 신규 Rust source 빌드·실DB 저장/읽기·회전·원자적 버전 이력·원본 세부 권한의 성공 증거가 아니며, Proposed와 WBS 8.18.6 미완을 유지한다.
 
 `aip-execution::encrypted_journal`은 create/apply/atomic/compose의 values·expect·target(s).where 및 compose `{const}`를 같은 방문자로 처리한다. `/apply`·`/status`·확장 멱등 저장/재생과 durable 효과 marker에 연결했다. 지문 오류의 평문 fallback, 구 지문 키 부재를 mismatch로 취급하는 처리, 저장된 marker와 caller 입력의 문자열 같음만으로 replay하던 처리를 제거했다. 이 증분도 8경로 전체·worker 실제 실행·암호화 제품 통합 완료를 뜻하지 않는다.
 
@@ -44,7 +46,7 @@
 5. 읽기·쓰기 셀 수, 입력 길이, 키 캐시·키링 크기, 작업 기한을 제한하고 키 미설정은 시작 단계에서 거부한다.
 6. 선언은 타입 뒤 `encrypted(scope: ...)` 하나다. scope는 명시하며 별도 resource 절을 만들지 않는다.
 7. 파서는 단일 typed facts를 만들고 Rust 서버가 인가·암호화 경계를 소유한다. 워커는 키를 받지 않는다.
-8. 안전한 v2 전환·백업/복원·회전 검증 전에는 Infisical 완전 포팅이나 제품 완료를 선언하지 않는다.
+8. 안전한 v2 전환·백업/복원·회전 검증 전에는 historical application evidence (retired; not current proof) 완전 포팅이나 제품 완료를 선언하지 않는다.
 
 ## 1. 선언 문법과 진단 코드
 
@@ -246,7 +248,7 @@ B를 기술 구현 후보로 둔다. 이는 창시자 확정으로 바꾸는 선
 ### 6.3 단계
 
 1. PostgreSQL+Text+명시 service/ref scope, read/create/patch, 감사/멱등/효과 저널 평문 차단.
-2. 동치·scope-bound lookup/unique·회전, owner/추가 scalar, Infisical 전환.
+2. 동치·scope-bound lookup/unique·회전, owner/추가 scalar, historical application evidence (retired; not current proof) 전환.
 3. 원격 KMS/MySQL 연동/E2EE/job 입력 암호화는 별도 작업이며 구현되지 않았다고 표시한다.
 
 ## 7. 구현 WBS와 실행 gate
@@ -258,7 +260,7 @@ B를 기술 구현 후보로 둔다. 이는 창시자 확정으로 바꾸는 선
 | 8.18.3 | migrate/provision/adopt | DDL·변경 Blocked·전수 adopt(100번째 뒤 변조 포함)·동시 활성화·구 바이너리/snapshot 복원 |
 | 8.18.4 | v2/v3/v6 | root/traverse field 인가·ID 선확정·8경로 평문0·atomic/compose/worker·지문키 회전 후 같은 요청 replay/변조 거부 |
 | 8.18.5 | service rekey | 잠긴 낮은 ID 재스캔·cursor 원자성·stale worker와 stale writer 차단·최종0 확인·dual-column unique·실행 중단/재시작 |
-| 8.18.6 | Infisical | 원본 의미·키 경계·권한·실DB/HTTP negative·저널 전수 검사와 실제 재현 runbook |
+| 8.18.6 | historical application evidence (retired; not current proof) | 원본 의미·키 경계·권한·실DB/HTTP negative·저널 전수 검사와 실제 재현 runbook |
 
 P1 반례를 먼저 실패로 재현한다: 회전 중 중복 입력, 낮은 ID 잠금 누락, 원문 sentinel 잔존, fp 키 교체 후 replay 실패, 구 바이너리 rollback. 추가로 KEK-only rewrap 후 모든 이전 데이터 복호화와 구 epoch writer의 승격 후 commit 차단을 검사한다. 문서 토큰 검색만으로 이 실행 gate를 통과시키지 않는다.
 

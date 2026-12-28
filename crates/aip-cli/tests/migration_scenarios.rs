@@ -460,7 +460,8 @@ async fn independent_preference_upgrade_preserves_operator_values_and_replays_ap
         "preferences-v2.aip",
         "actor principal\nresource Preference { fields { id: Id; locale: Text(1..20); compact: Bool; digest: Text(1..20) } rows read when true expose read { select id, locale, compact, digest; sort id; budget { rows 20; depth 1; deadline 2s; cost 100 } } }",
     );
-    let approved = fx.write("preferences-backfill.json", &json!({"backfill":[{"resource":"Preference","field":"digest","value":"weekly"}]}).to_string());
+    let approved =
+        fx.write("preferences-backfill.json", &json!({"backfill":[{"resource":"Preference","field":"digest","value":"weekly"}]}).to_string());
     let proposal = fx.plan(&upgraded, Some(&approved));
     assert_eq!(proposal["blocked"], false, "{proposal}");
     assert_eq!(proposal["requiresReview"], true, "{proposal}");

@@ -1,12 +1,14 @@
 # Bounded synthetic application references
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 These declarations are reproducible examples, **not** new public product features or support classifications. Their separately archived reports contain actual native/synthetic HTTP, SQL oracle and explicitly external L4 behavior; running this lightweight compiler check alone does not reproduce those runtime results or promote WBS/release status.
 
 | Declaration | Exact evidence and open boundary |
 | --- | --- |
-| app01-merrivoo-ranking.aip | [Source-derived ranking](../app01-merrivoo-public-ranking-reference-2026-12-25.md); actual 39 native assertions; distinct public count/order, not the original application or private ranking. |
-| app01-merrivoo-ticket-delete.aip | [Ticket/delete reference](../app01-merrivoo-ticket-delete-reference-2026-12-25.md); actual 73 native assertions; prebound synthetic actor, source replay/auth non-parity. |
-| app02-facereview-ranking-admin.aip | [Ranking/admin reference](../app02-facereview-ranking-admin-reference-2026-12-25.md); actual 40+95; original ranking comparator L4 only, no real managed recommendations. |
+| [historical source retired] | [historical source retired]; actual 39 native assertions; distinct public count/order, not the original application or private ranking. |
+| [historical source retired] | [historical source retired]; actual 73 native assertions; prebound synthetic actor, source replay/auth non-parity. |
+| [historical source retired] | [historical source retired]; actual 40+95; original ranking comparator L4 only, no real managed recommendations. |
 | app04-invite-role-plan.aip | [Invite/role/plan reference](../app04-invitation-role-plan-native-reference-2026-12-25.md); actual 83+89; no real billing, invitation delivery or managed wait. |
 | app05-synthetic-collector.aip | [Collector reference](../app05-bounded-synthetic-collector-reference-2026-12-25.md); actual external L4 recovery/guard, no generic scheduler. |
 | app06-observed-stream.aip | [Observed stream reference](../app06-observed-stream-reference-2026-12-25.md); actual 31 synthetic stream checks, no real AI or managed worker. |

@@ -1,8 +1,8 @@
 //! Additive aggregate contracts: value visibility, nullable grouped results, and exact decimal wire values.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller};
 use aip_read::{connect, execute, sqlgen};
+use serde_json::{json, Value};
 
 const DEF: &str = "
 resource Member { fields { id: Id } }
@@ -74,16 +74,12 @@ fn new_measures_validate_output_and_hidden_fields() {
     assert!(plan.deps.iter().any(|d| d == "Buyer"));
     let standalone = json!({"aggregate":"Order.allDistinct"});
     for dialect in [sqlgen::Dialect::Postgres, sqlgen::Dialect::MySql] {
-        let plan =
-            aip_read::plan::plan_read_in(dialect, &f, &standalone, &caller(Some(1)), aip_read::id_wire::IdWire::DecimalString).unwrap();
+        let plan = aip_read::plan::plan_read_in(dialect, &f, &standalone, &caller(Some(1)), aip_read::id_wire::IdWire::DecimalString).unwrap();
         assert!(plan.deps.iter().any(|d| d == "Item"), "standalone totals must invalidate on Item writes");
         for invalid in [Value::Null, json!([]), json!("{}"), json!(1)] {
             let query = json!({"aggregate":"Order.allDistinct","input":invalid});
             assert_eq!(
-                aip_read::plan::plan_read_in(dialect, &f, &query, &caller(Some(1)), aip_read::id_wire::IdWire::DecimalString)
-                    .err()
-                    .unwrap()
-                    .code,
+                aip_read::plan::plan_read_in(dialect, &f, &query, &caller(Some(1)), aip_read::id_wire::IdWire::DecimalString).err().unwrap().code,
                 "WIRE.BAD_VALUE"
             );
         }

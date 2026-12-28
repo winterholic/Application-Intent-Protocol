@@ -1,5 +1,7 @@
 # 00. 문서 작성 규칙
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 상태: 통합 지침 반영 (2026-10-03). 최상위 기준은 [새 원문](sources/founder-integrated-directive-2026-10-03.md).
 > [FOUNDER]는 직접 밝힌 목적/원칙, [DIRECTION]은 확인된 방향의 검증 대상, [OPEN]은 미정 사항이다. 에이전트 합의와 실행 결과는 별도 축이다.
 
@@ -25,7 +27,7 @@ AIP 설계를 구현 전에 완성하는 것이 목적이다. 지난 설계가 �
 
 1. **관문 먼저.** topics 문서는 첫 절에 `../docs/PRINCIPLES.md` §4 관문 8문항의 답을 쓴다.
 2. **실제 파일만 근거로.** 코드 사실은 파일 경로를 붙인다. 감사 보고서의 수치도 다시 재기 전에는 "감사 시점 값"으로 적는다.
-3. **추상 예제보다 실제 서비스.** 판단 자료는 아리아리(`../../ariari`) 실제 프론트·백엔드 코드다.
+3. **추상 예제보다 실제 서비스.** 판단 자료는 historical application evidence (retired; not current proof)([historical source retired]) 실제 프론트·백엔드 코드다.
 4. **선택지는 최소 2개.** 각 선택지에 원칙 정합성, 서버 쪽 작성량, 보안 위험, 비즈니스 규칙 처리, 구현 난이도, 확장성, 디버깅, AI 작성 편의를 적는다(원문 PART VII §13의 8개 축).
 5. **한 결정은 한 곳에.** 같은 결정을 두 문서에 쓰지 않는다. 다른 문서는 링크만 건다.
 6. **수단은 목적으로 정당화한다.** IR, 파서, 플래너 같은 수단을 다룰 때는 원문 PART V의 여섯 질문(왜 필요한가, 호출자 중심 실행에 어떤 도움, 보안 통제에 어떤 도움, JS/Python과 어떻게 연결, 없으면 무엇이 실제로 문제인가, 더 단순한 대안은)에 답한다.
@@ -59,7 +61,7 @@ AIP 설계를 구현 전에 완성하는 것이 목적이다. 지난 설계가 �
 ## 6. 에이전트가 승인 없이 할 수 있는 것
 
 - 문서 초안 작성, 사실 확인, 선택지 비교, 추천
-- 아리아리 실제 코드를 이용한 분류 실험(코드 변경 없음)
+- historical application evidence (retired; not current proof) 실제 코드를 이용한 분류 실험(코드 변경 없음)
 - `../spikes/` 안의 작은 실험(본 구현과 섞지 않음). 통합 지침은 기술적으로 해결 가능한 문제를 먼저 검증하도록 했다. 대규모 구현의 자동 승인으로 해석하지 않는다.
 
 ## 7. 설계 토론 운영 규칙 (2026-10-03 창시자 지시)

@@ -1,9 +1,9 @@
 //! Delegated decision CD-5 (security audit O-26): a write whose condition needs another row to be absent is correct
 //! but expensive (SERIALIZABLE plus retries). The development check says that uniqueness and capacity are cheaper as
 //! `unique` or `limit`/`invariant`. The definition stays valid and the contract does not change.
-use serde_json::json;
-use aip_definition_checks::load_checked;
 use aip_definition::{digest, Form};
+use aip_definition_checks::load_checked;
+use serde_json::json;
 
 const SPEC: &str = r#"
 enum BookingStatus { REQUESTED, CONFIRMED }

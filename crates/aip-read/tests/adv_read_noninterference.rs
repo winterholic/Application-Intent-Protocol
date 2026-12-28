@@ -7,10 +7,10 @@
 //! The definition is deliberately generous: every readable field of every resource is filterable and sortable, and
 //! offset and cursor paging are open, so anything the engine refuses or hides is refused by the engine and not by a
 //! careful definition author.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller};
 use aip_read::{connect, execute, sqlgen};
+use serde_json::{json, Value};
 
 const DEF: &str = "
 enum Level { LOW, HIGH }

@@ -1,5 +1,7 @@
 # FINAL-18 1.0 릴리스 후보 검증 (고정 SHA)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 **이 문서는 출시 승인이 아니다.** 상태는 `RELEASE_BLOCKED`로 유지한다. 정식 패키지 이름 확정, 외부 registry 게시, 태그, 공개 출시는 소유자 승인 전 하지 않는다.
 
 ## 후보
@@ -21,7 +23,7 @@
 
 최종(시도 3) 37 job: 36 success, 1 skipped(`worker-jobs-linux / crypto-compile-repair`, 집계 규칙이 정확한 이름으로만 허용하는 예외).
 
-워크플로별 job 수: verify 2, release-gate 1, sdk-semantic-e2e 1, semantic-conformance 1, worker-jobs-linux 3, ops-gaps 7(service-postgres-17, service-mysql-84 + adapter_differential, sdk-parity, 플랫폼 ubuntu x64·arm64, macos-15, macos-15-intel), database-contracts 3(migration-large 포함), macos-platform-tests 1, cgroup 5, exec-resources 2, user-oauth 1, object-storage 1, brokers 1, concurrency-contracts 1, dependencies 1, deploy-checks 1, app-packages 1, flaskbb-parity 1, flaskbb-post-order 1, independent-consumers 1, 집계 1.
+워크플로별 job 수: verify 2, release-gate 1, sdk-semantic-e2e 1, semantic-conformance 1, worker-jobs-linux 3, ops-gaps 7(service-postgres-17, service-mysql-84 + adapter_differential, sdk-parity, 플랫폼 ubuntu x64·arm64, macos-15, macos-15-intel), database-contracts 3(migration-large 포함), macos-platform-tests 1, cgroup 5, exec-resources 2, user-oauth 1, object-storage 1, brokers 1, concurrency-contracts 1, dependencies 1, deploy-checks 1, app-packages 1, historical application evidence (retired; not current proof)-parity 1, historical application evidence (retired; not current proof)-post-order 1, independent-consumers 1, 집계 1.
 
 release-gate job은 커밋된 ref의 새 clone에서 full regression(fmt, clippy `-D warnings`, 전체 Rust·Node·Python 시험, pyright 필수), release 빌드와 SDK 묶음, checksum, 묶음 실행 smoke, 이전 릴리스(`4c27040`) 기준 업그레이드와 두 롤백을 실행한다.
 

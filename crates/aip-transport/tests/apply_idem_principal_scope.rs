@@ -2,9 +2,9 @@
 //! The journal key is `(principal, key)`: two callers may use the same key string, each runs its own write once, and each replay
 //! returns only that caller's own result. A caller who reuses its key for a different request is refused, while another
 //! caller's identical key is unaffected.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, id_wire::IdWire, plan::Caller, sqlgen};
+use serde_json::{json, Value};
 
 const DB: &str = aip_test_support::test_database_url!();
 const SPEC: &str = r#"

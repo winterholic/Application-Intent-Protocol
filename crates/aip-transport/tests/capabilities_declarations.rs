@@ -1,9 +1,9 @@
 //! DX-01 / DX-02: the opt-in `aip-public-declarations/1` projection of `POST /capabilities` (PostgreSQL adapter path).
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_sdk_gen::public_catalog::{public_declarations, VERSION};
 use aip_transport::server::listen_with_extensions;
+use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

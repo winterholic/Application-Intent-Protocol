@@ -1,5 +1,7 @@
 # V3. 표준 쓰기 실험 설계
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 상태: 실험 설계 (2026-10-04). [E §4](E-technical-risks.md#4-작은-실험의-선후-관계) V3를 두 단계로 나눈 계획이다. 문법·쓰기 모델 결정이 아니다. 결과는 별도 결과 문서에 적는다.
 
 ## 1. 왜 두 단계로 나누나
@@ -9,7 +11,7 @@ E §4 V3 범위는 "알림 read, 승인/위임 W0/W1/W2 대조"다. 한 번에 �
 | 단계 | 범위 | 확인할 것 |
 |---|---|---|
 | V3-1 | 단일 표준 전이 쓰기. 내 알림 읽음(C B.5), 모집 마감(EQ-08) | target id/where, bulk 상한, atomic, 누락·중복 ID, 이미 바뀐 행, read 가시성 ≠ write 권한, 동시 실행 잠금 |
-| V3-2 | 아리아리 일괄 승인을 W0/W1/W2로 각각 표현 | 대상 전부 존재, 같은 동아리, 운영진 권한, 중복 회원 금지, 회원 생성 값의 출처, 알림 시점, rollback |
+| V3-2 | historical application evidence (retired; not current proof) 일괄 승인을 W0/W1/W2로 각각 표현 | 대상 전부 존재, 같은 동아리, 운영진 권한, 중복 회원 금지, 회원 생성 값의 출처, 알림 시점, rollback |
 
 ## 2. V3-1 실험 문법 (spike 가정)
 
@@ -52,7 +54,7 @@ V1 문법에 더하는 것: Bool 리터럴, `repeat unchanged|reject`, `expose a
 
 ## 4. V3-2 승인 시나리오
 
-아리아리 일괄 승인 요구(C B.6): 상태 변경, 회원 생성, 같은 동아리, 운영진 권한, 중복 회원 금지, 알림.
+historical application evidence (retired; not current proof) 일괄 승인 요구(C B.6): 상태 변경, 회원 생성, 같은 동아리, 운영진 권한, 중복 회원 금지, 알림.
 
 | 후보 | 표현 | 서버가 막아야 할 반례 |
 |---|---|---|
@@ -60,9 +62,9 @@ V1 문법에 더하는 것: Bool 리터럴, `repeat unchanged|reject`, `expose a
 | W1 | 대상 Apply 목록 + 항목별 단계(require, create from item, transition) | 생성 값이 호출자 리터럴이 아니라 서버가 읽은 대상 행에서 오는지. 호출자가 require를 빼도 서버 필수 조건이 적용되는지 |
 | W2 | 서버 정의 `transition approve { … create ClubMember {…}; notify … }` + `expose apply approve { sameScope recruitment.club }` | 다른 동아리 지원 섞기, 이미 회원, 권한 없는 운영진, 일부 누락 ID |
 
-### 4.1 아리아리 원본 동작 (코드 읽기, 실행 안 함)
+### 4.1 historical application evidence (retired; not current proof) 원본 동작 (코드 읽기, 실행 안 함)
 
-`ariari-backend/.../recruitment/apply/ApplyService.java` 95~124행 `approveApplies`와 `MemberAlarmService.saveAlarms`를 읽었다.
+[historical source retired] 95~124행 `approveApplies`와 `MemberAlarmService.saveAlarms`를 읽었다.
 
 | 요구 | 원본 동작 | V3-2에서 볼 것 |
 |---|---|---|

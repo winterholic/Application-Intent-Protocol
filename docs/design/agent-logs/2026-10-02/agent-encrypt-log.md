@@ -1,7 +1,9 @@
 # agent-encrypt log
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 ## 0. 조사 (읽기)
-- 아리아리: `examples/ariari/app.aip:70` Member.email `personal encrypted visible to self`가 유일한 encrypted 사용. 다른 예제(shop/saas/cms)는 encrypted 없음(grep).
+- historical application evidence (retired; not current proof): [historical source retired] Member.email `personal encrypted visible to self`가 유일한 encrypted 사용. 다른 예제(shop/saas/cms)는 encrypted 없음(grep).
 - 현재: IR `Field.encrypted`는 이미 있음(CORE_IR 0.11). aip-pg/src/lib.rs `unsupported_entity_features`가 W602 발행, 평문 저장.
 - SQL은 전부 컴파일 시점 고정, 읽기는 `jsonb_build_object`로 응답 JSON을 DB가 만듦(select.rs). 쓰기는 `$n::text::type` 파라미터 바인딩(Env 문자열).
 - 읽기 위치 표식 방식 결정 근거: JSON 내 임의 키를 런타임이 일괄 스캔하면 사용자 Json/Text 값이 마커를 흉내 내 다른 행 암호문을 복호화시키는 공격이 가능 -> 계획에 경로 목록(DecryptPath)을 두고 그 경로에서만 복호화.

@@ -1,7 +1,7 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_sdk_gen::*;
+use serde_json::json;
 const APP: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
 #[test]
 fn read_extensions_add_public_types_and_descriptors_without_changing_old_contracts() {

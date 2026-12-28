@@ -1,7 +1,6 @@
 //! FINAL-15: the per-principal retained-job cap counts the jobs that still hold a result (active, or finished less than a result TTL ago),
 //! not the tombstones the collector keeps for 30 days afterwards only to remember idempotency keys. Counting tombstones capped a principal
 //! at about 10,000 / 31 = 322 jobs a day in steady state. The cap is also an operator setting (`limits.jobs_retained`).
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -9,6 +8,7 @@ use aip_transport::{
     infrastructure::{Infrastructure, ResourceLimits},
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, Server, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

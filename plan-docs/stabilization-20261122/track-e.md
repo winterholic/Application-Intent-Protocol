@@ -1,5 +1,7 @@
 # Track E 결과: 진단·확장·구조 (2026-11-22)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 브랜치 `stab/e-20261122`. 최종 통합 기준은 fetch한 `origin/main` `0e3f0c80`; G9·G1 커밋을 이 기준 위로 재적용(rebase)하고 미커밋 R1 변경을 복원했다. 통합 SHA와 D 인계 시점은 7절. 환경: `CARGO_TARGET_DIR=/tmp/aip-stab-e-target`, 이번 Run에서는 PostgreSQL을 초기화하거나 DB 테스트를 시도하지 않았다. 이전 작업 카드가 기록한 별도 Codex 검증 샌드박스의 PG17 `shmget` 권한 거부는 재시도·우회하지 않았다.
 
 ## 한눈에
@@ -8,7 +10,7 @@
 |---|---|
 | E1 기계 필드와 설명 필드 구분 명세, 가산 변경(G2·G3·G6, G1은 선택 필드로 표현) | 완료. 명세는 [`diagnostics-fields.md`](diagnostics-fields.md) |
 | E1 G4 `schema` 필드, 장기 호환성 약속, G5, G10 | 구현하지 않음. 소유자 결정으로 분리 → [`decisions/e.md`](decisions/e.md) D-E1, D-E2, D-E5, D-E6 |
-| E1 G9와 문구로만 갈리는 코드 | 완료: 쓰기 확장·job의 비공개 전이 접근을 `DEF.ACCESS_TARGET_NOT_EXPOSED`로 분리. FlaskBB workflow 전환은 F1에 요청(7절) |
+| E1 G9와 문구로만 갈리는 코드 | 완료: 쓰기 확장·job의 비공개 전이 접근을 `DEF.ACCESS_TARGET_NOT_EXPOSED`로 분리. historical application evidence (retired; not current proof) workflow 전환은 F1에 요청(7절) |
 | E2 권한 선언과 `ctx.data.*` 비교표, R1 | 비교표 완료. 읽기 확장 `access read.<Resource>` 옵트인과 v4 worker 제한 구현. 무선언 확장은 기존 계약·동작 유지 |
 | E3 큰 모듈 4개 분석, 진단 출력 분리 | 분석은 아래 3절. 분리는 `crates/aip-service/src/diagnostics.rs`만. 나머지는 후보로만 |
 | E-08 진단 시험이 PG 없이 | 완료(`AIP_TEST_NO_DB=1`) |
@@ -47,7 +49,7 @@
 
 | 측정 | 값 |
 |---|---|
-| 호환: 이전 바이너리(`4f44ca87`)와 이후 바이너리의 `service check` 출력 비교 | 입력 10종(빈 `.aip`, 오류 정의, 경고 정의, `.aipoc`, 없는 파일, actor 없는 정의, flaskbb, prototype, facereview, stockdesk)에 `--dev-checks` 유무를 더한 15개 호출에서 이전 출력의 모든 필드를 이후 출력과 비교. `old fields compared: 125 differences: 0`, 종료 코드 15개 모두 같음. 새 키는 `anchor`, `column`, `explain`, `line`, `located`, `scopePath`뿐(경고와 오류에서 각각). `executionDigest` 불변(`3801434d…`) |
+| 호환: 이전 바이너리(`4f44ca87`)와 이후 바이너리의 `service check` 출력 비교 | 입력 10종(빈 `.aip`, 오류 정의, 경고 정의, `.aipoc`, 없는 파일, actor 없는 정의, historical application evidence (retired; not current proof), prototype, historical application evidence (retired; not current proof), stockdesk)에 `--dev-checks` 유무를 더한 15개 호출에서 이전 출력의 모든 필드를 이후 출력과 비교. `old fields compared: 125 differences: 0`, 종료 코드 15개 모두 같음. 새 키는 `anchor`, `column`, `explain`, `line`, `located`, `scopePath`뿐(경고와 오류에서 각각). `executionDigest` 불변(`3801434d…`) |
 | 리팩터 동일성 | 모듈 분리 전후 `empty`, `unknown_key`, `recruitment` 출력이 바이트 단위로 같음(`cmp`) |
 | 파일 크기 | `crates/aip-service/src/lib.rs` 2790 → 2710줄, 새 `diagnostics.rs` 137줄 |
 | PG 없이 도는 진단 시험 | `diagnostic_fields` 9개 0.02초, `diagnostics` 29개 0.01초(엔진 크레이트는 처음부터 PG 의존이 없었다) |
@@ -101,12 +103,12 @@ E 소유라 다음에 할 수 있는 것: 설정 구조체와 검증(`lib.rs:30-
 
 - `cargo test --locked --manifest-path spikes/spike-v1-fixture/Cargo.toml`은 PostgreSQL 없이 전체 컴파일러 시험을 돈다. `tools/verify.sh`의 엔진 루프는 정상 CI에서 같은 크레이트를 실행한다.
 - v4 표적 `read_extension_declared_reads`는 PG 없이 실제 Node·Python worker IPC와 DB 계획 전 거부를 확인한다. v4 전체 DB 시험은 아래 7절에 기록한 CI 경로에서 확인한다.
-- F1은 `.github/workflows/flaskbb-post-order.yml:183`의 `d["code"] == "DEF.UNKNOWN_SYMBOL" and "expose apply" in d["message"]` 검사를 `d["code"] == "DEF.ACCESS_TARGET_NOT_EXPOSED"`로 바꾸고, 출력 sentinel도 새 코드를 반영해야 한다. workflow 소유자는 F1이므로 이 브랜치에서는 수정하지 않았다(D-E4).
+- F1은 [historical source retired]의 `d["code"] == "DEF.UNKNOWN_SYMBOL" and "expose apply" in d["message"]` 검사를 `d["code"] == "DEF.ACCESS_TARGET_NOT_EXPOSED"`로 바꾸고, 출력 sentinel도 새 코드를 반영해야 한다. workflow 소유자는 F1이므로 이 브랜치에서는 수정하지 않았다(D-E4).
 - `plan-docs/stabilization-20261122/e2/scan_extensions.py`는 선택 도구다(필수 아님).
 
 ## 7. 통합 SHA와 소유권 인계
 
 - 최종 main 기준: fetch 결과 `origin/main` = `0e3f0c80bc3b24a3b35b31e0655048fc13c30365`. 원래 G9 `c649603f`와 G1 `7e4684e8`을 이 기준 위로 자기 변경만 rebase해 각각 `4fbe131b`, `06e5f2d8`이 됐다.
 - R1·표적 시험·E 결정·명세 변경을 포함한 **통합 SHA: `753be26fbc9e8f576169e7fce3ffbdfe5e3cb417`**. 이 브랜치가 원격에 push된 시점부터 `sema.rs`의 G9·G1·읽기 확장 구역은 D가 이어서 수정할 수 있다. 본 문서는 이 SHA를 기록한 별도 후속 문서 커밋이다.
-- F1 연동 요청은 6절과 같다. `.github/workflows/flaskbb-post-order.yml`은 현재 line 183에서 메시지 부분 문자열과 `DEF.UNKNOWN_SYMBOL`을 함께 비교한다. G9 적용 후 해당 fixture의 기대 코드는 `DEF.ACCESS_TARGET_NOT_EXPOSED`; workflow 파일은 F1 소유라 건드리지 않았다.
+- F1 연동 요청은 6절과 같다. [historical source retired]은 현재 line 183에서 메시지 부분 문자열과 `DEF.UNKNOWN_SYMBOL`을 함께 비교한다. G9 적용 후 해당 fixture의 기대 코드는 `DEF.ACCESS_TARGET_NOT_EXPOSED`; workflow 파일은 F1 소유라 건드리지 않았다.
 - 로컬에서 확인한 DB 비사용 검사·빌드: `AIP_TEST_NO_DB=1 cargo test --locked --manifest-path spikes/spike-v1-fixture/Cargo.toml` 통과; v4 표적 시험 2개 통과; 양 크레이트 `cargo build --locked` 통과. v4 전체 시험은 DB URL compile-time 요구로 미실행. `.github/workflows/verify.yml` `core` job은 disposable PostgreSQL 17을 제공하고 `bash tools/verify.sh`에서 v1/v4 전체 엔진 시험을 실행한다. CI 결과는 이 문서 작성 시점에 미확인이다.

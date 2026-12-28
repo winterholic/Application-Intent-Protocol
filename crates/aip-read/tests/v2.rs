@@ -1,7 +1,7 @@
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller, Reject};
 use aip_read::{connect, execute, sqlgen};
+use serde_json::{json, Value};
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
 const HPY: &str = include_str!("../../aip-definition/fixture/recruitment.h.py");

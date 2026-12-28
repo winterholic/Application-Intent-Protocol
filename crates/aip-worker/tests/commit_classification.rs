@@ -1,12 +1,12 @@
 //! `invoke_write`의 연결 오류 분류(WBS 8.9). COMMIT을 보내기 전에 끊기면 DB_UNAVAILABLE(커밋 없음),
 //! 보낸 뒤 끊기거나 응답을 해석할 수 없으면 COMMIT_UNKNOWN, 서버가 거절한 오류는 기존 코드를 유지한다.
-use aip_test_fault_proxy::{start, Fault};
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::{Caller, Reject};
 use aip_read::{connect_owned_with_url, sqlgen, OwnedConnection};
+use aip_test_fault_proxy::{start, Fault};
 use aip_worker::write::invoke_write;
 use aip_worker::{Isolation, Lang, Worker, WorkerLimits};
+use serde_json::{json, Value};
 use std::{fs, path::PathBuf, sync::LazyLock, time::Duration};
 use tokio::sync::oneshot;
 

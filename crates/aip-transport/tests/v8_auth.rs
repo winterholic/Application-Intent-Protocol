@@ -1,10 +1,10 @@
 //! V8 인증: 서명 토큰만 actor를 정한다. 위조·변조·만료·다른 키·옛 헤더로는 다른 사람이 될 수 없다.
-use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use base64::Engine;
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect, sqlgen};
 use aip_transport::auth::{AuthError, Keyring};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+use base64::Engine;
+use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");

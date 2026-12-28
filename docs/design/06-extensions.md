@@ -1,5 +1,7 @@
 # 06. Extension 모델
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 상태: Proposed · 목표: 각 의존성이 자기 **문법, 타입, 효과 서명, 검증 규칙, 계획 훅, 런타임 어댑터**를 함께 가져오되, Core의 안전 모델은 우회할 수 없게 한다.
 
 ## 1. Extension이 제공하는 것
@@ -64,22 +66,7 @@ PG마다 결제 모델이 다르다는 점은 **서명을 다르게 선언**해�
 
 ## 5. 선언 예시 (사용자 관점)
 
-```toml
-# aip.toml
-[app]
-name = "ariari"
-definition = "app.aipoc"
-
-[extensions]
-postgres = "0.1"
-redis = "0.1"
-s3 = "0.1"
-mail = "0.1"
-auth-oidc = { version = "0.1", providers = ["kakao"] }
-
-[runtime]
-trusted_proxies = ["10.0.0.0/8"]
-```
+> Historical application-specific example retired; current verification must use an independent fixture.
 
 ```aipoc
 use postgres

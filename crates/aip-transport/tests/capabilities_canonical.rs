@@ -1,11 +1,11 @@
 //! FINAL-01 step 3: `/capabilities` reports `canonicalContractFingerprint` (64 lowercase hex) next to the unchanged `contractFingerprint`.
 //! The pinned member keeps its legacy value and meaning; the canonical one is the same value `aip service catalog --canonical` prints for
 //! the scope the server pinned. Nothing reads it for admission.
-use serde_json::Value;
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_sdk_gen::{canonical, compatibility::Scope};
 use aip_transport::server::listen_with_extensions;
+use serde_json::Value;
 use std::time::Duration;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

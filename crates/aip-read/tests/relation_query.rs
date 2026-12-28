@@ -1,7 +1,7 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller};
 use aip_read::{connect, execute, sqlgen};
+use serde_json::json;
 
 const DEF: &str = "
 resource Member { fields { id: Id } }

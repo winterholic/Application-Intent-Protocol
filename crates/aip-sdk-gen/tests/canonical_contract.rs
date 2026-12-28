@@ -1,10 +1,10 @@
 //! FINAL-01: the canonical contract model is independent of authoring form, declaration order and code-generation text, and
 //! changes exactly when the caller-visible wire meaning changes. FINAL-02 reuses the five-form fixtures.
-use serde_json::{json, Value};
 use aip_definition::{digest, load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_sdk_gen::canonical;
 use aip_sdk_gen::compatibility::Scope;
+use serde_json::{json, Value};
 
 const A: &str = include_str!("fixtures/contract/wire-types.aip");
 const ETS: &str = include_str!("fixtures/contract/wire-types.e.ts");

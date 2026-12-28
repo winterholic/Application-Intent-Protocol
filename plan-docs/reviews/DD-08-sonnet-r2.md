@@ -1,5 +1,7 @@
 # DD-08 Sonnet 2라운드 (v2 재검토, 합의 확인)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 검토 대상: `plan-docs/decisions/DD-08-request-wire-format.md` (v2, 163행). 1라운드: `DD-08-sonnet-r1.md` §7 (194~216행). 행 번호는 직접 읽어 확인했다.
 
 ## 1. 1라운드 제안 16개 반영 여부
@@ -44,7 +46,7 @@ P0 4건 전부 반영, P1 7건 중 6건 반영 1건 부분. 반영 안 된 것�
 - bulk 키가 `targets`(43행)인데 DD-07은 SDK 호출에서 `ids`를 쓴다(DD-07 65행). 와이어와 SDK 이름이 달라도 되지만 같은 뜻을 두 이름으로 쓰는 인상을 준다. DD-02 91행은 `id`.
 - WI-3의 "계약 허용 목록"이 호출자(actor)가 볼 수 있는 계약인지 전체 계약인지 불명확하다. 전체이면 존재 노출(I5)과 어긋날 수 있다. 문서가 I5와 연결해 한 줄로 못 박으면 좋다.
 - C.1 표 W7 열(83~88행)에 빈 칸이 있다.
-- B.1의 `RecruitmentRepositoryImpl.java` 50~53행: 실제 파일(`ariari/ariari-backend/.../RecruitmentRepositoryImpl.java`) 49~52행이 `pathBuilder.get(o.getProperty())`로 정렬 속성을 그대로 쓴다. 한 행 차이이며 의미는 맞다.
+- B.1의 `RecruitmentRepositoryImpl.java` 50~53행: 실제 파일([historical source retired]) 49~52행이 `pathBuilder.get(o.getProperty())`로 정렬 속성을 그대로 쓴다. 한 행 차이이며 의미는 맞다.
 
 ## 3. 잔여 수정 제안
 

@@ -2,12 +2,12 @@
 //! and every bound fails closed. The MySQL 8 twin is `crates/aip-service/tests/mysql_window_read.rs`.
 mod window_oracle;
 
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_read::plan::{plan_read_in, plan_read_with_wire, Caller};
 use aip_read::sqlgen::{self, Dialect};
 use aip_read::{connect, execute};
+use serde_json::{json, Value};
 use window_oracle::{expected, insert_sql, DEF};
 
 static SCHEMA: std::sync::Once = std::sync::Once::new();

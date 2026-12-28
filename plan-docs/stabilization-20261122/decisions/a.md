@@ -1,5 +1,7 @@
 # Track A 소유자 결정 항목 (공개 count, 잔여 추론 K1~K4, 테넌트 조언)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 작성: 2026-11-22, 브랜치 `stab/a-20261122`. 여기 있는 항목은 응답 값, 응답 코드, 기존 정의가 받아들여지는 범위를 바꾸므로 Track A가 확정하지 않았다. 결정 대기로 독립 작업을 멈추지 않았고, 호환 유지형 경고와 판정 순서 수정은 이미 들어갔다(`track-a.md`). 근거 문서는 `plan-docs/hardening-1.0/policy.md`, `plan-docs/expressiveness-1.0/decisions.md`(공개 count O1~O5).
 
 | ID | 주제 | 지금 상태 | 추천 |
@@ -29,7 +31,7 @@
 | `callerFilter read` | `where owner = actor`가 원본 정책을 함의 | 호출자 filter로도 읽을 수 있는 행 안에서만 센다(`secretkind`=0). 함의하지 않으면 정의 오류 `DEF.CALLER_FILTER_POLICY_REQUIRED` |
 | 다른 호출자 | 같은 데이터 | count는 호출자와 무관하게 4, sum은 호출자의 행만 |
 
-**선택지 비교.** "저장소 영향"은 저장소의 `.aip` 67개 가운데 정의 오류인 8개(의도적 반례·조각)를 뺀 59개(같은 정의의 `.e/.h` 변형은 같은 정의라 한 번만 센다)에서 `release count` 28개를 `where`가 원본 `rows read`를 함의하는지로 나눈 값이다(측정: 임시 시험으로 facts를 읽음). 함의함 14개(FaceReview 7, FlaskBB 4, 표현력 앱 community·saas 각 1, 표현력 fixture 1)는 어느 안에서도 값이 안 변한다. 함의하지 않는 14개가 값이 바뀔 수 있는 대상이다: `where` 없음 8개, 상수 `where` 5개, `input` `where` 1개(`recruitment.aip` `approvedCount`). 파일로는 9개이고 그 가운데 독립 소비자 앱 3개(`taskshare` 1, `stockdesk` 1, `stockdesk-1.1.0-src` 1)가 들어 있다.
+**선택지 비교.** "저장소 영향"은 저장소의 `.aip` 67개 가운데 정의 오류인 8개(의도적 반례·조각)를 뺀 59개(같은 정의의 `.e/.h` 변형은 같은 정의라 한 번만 센다)에서 `release count` 28개를 `where`가 원본 `rows read`를 함의하는지로 나눈 값이다(측정: 임시 시험으로 facts를 읽음). 함의함 14개(historical application evidence (retired; not current proof) 7, historical application evidence (retired; not current proof) 4, 표현력 앱 community·saas 각 1, 표현력 fixture 1)는 어느 안에서도 값이 안 변한다. 함의하지 않는 14개가 값이 바뀔 수 있는 대상이다: `where` 없음 8개, 상수 `where` 5개, `input` `where` 1개(`recruitment.aip` `approvedCount`). 파일로는 9개이고 그 가운데 독립 소비자 앱 3개(`taskshare` 1, `stockdesk` 1, `stockdesk-1.1.0-src` 1)가 들어 있다.
 
 | | 1안 현행 유지 + 선언적 공개 의도 요구 | 2안 count에 `rows read` 기본 상속 | 3안 공개 집계와 호출자 가시 집계를 표기로 구분(추가형) |
 |---|---|---|---|
@@ -88,9 +90,9 @@
 
 **남은 노출.** `member = actor`는 채우고 `status = "open"`만 거짓인 호출자(DB 기본값이 `closed`)는 INSERT까지 가서 유일 충돌이 `FORBIDDEN`보다 먼저 나온다. 시험 `K4 residual`이 이 줄을 고정한다. 이 호출자는 allow의 다른 항을 만족한 호출자라 노출 대상이 좁다.
 
-**선택지.** (a) 외부 resource의 `expose create allow`가 create 필드에 없는 `default database` 필드를 읽으면 정의 오류로 거부(남은 노출까지 닫음, 응답 코드 불변). 새 거부라 기존 정의 호환 영향이 있어 FaceReview·uuid 입양 정의 조사가 필요하다. (b) 그 경우 유일 제약 위반을 `FORBIDDEN`으로 합친다(권한 있는 호출자의 `ALREADY_EXISTS` 진단이 사라짐). (c) 현행 유지와 문서화.
+**선택지.** (a) 외부 resource의 `expose create allow`가 create 필드에 없는 `default database` 필드를 읽으면 정의 오류로 거부(남은 노출까지 닫음, 응답 코드 불변). 새 거부라 기존 정의 호환 영향이 있어 historical application evidence (retired; not current proof)·uuid 입양 정의 조사가 필요하다. (b) 그 경우 유일 제약 위반을 `FORBIDDEN`으로 합친다(권한 있는 호출자의 `ALREADY_EXISTS` 진단이 사라짐). (c) 현행 유지와 문서화.
 
-**저장소 영향(측정).** `default database` 필드가 있는 정의 5개(`external-effects`, `facereview-comments`, `facereview-mysql`, `mysql-worker-action`, `mysql-worker-e2e`)에서 create `allow`가 create 필드에 없는 기본값 필드를 읽는 resource를 임시 시험으로 찾았다(실행 `cargo test --test zz_tmp_k4`, 결과는 이 문서에만 옮김). 해당은 1개다: `product/tests/fixtures/facereview-comments/comments.aip`의 `Comment`(MySQL fixture, 1.0 범위 밖). 나머지 4개는 0이다. (a)를 택하면 그 fixture 하나가 새로 거부된다. 외부 저장소 PostgreSQL 정의 중에는 해당이 없다.
+**저장소 영향(측정).** `default database` 필드가 있는 정의 5개(`external-effects`, [historical source retired], [historical source retired], `mysql-worker-action`, `mysql-worker-e2e`)에서 create `allow`가 create 필드에 없는 기본값 필드를 읽는 resource를 임시 시험으로 찾았다(실행 `cargo test --test zz_tmp_k4`, 결과는 이 문서에만 옮김). 해당은 1개다: [historical source retired]의 `Comment`(MySQL fixture, 1.0 범위 밖). 나머지 4개는 0이다. (a)를 택하면 그 fixture 하나가 새로 거부된다. 외부 저장소 PostgreSQL 정의 중에는 해당이 없다.
 
 **추천.** (a). 새 거부가 저장소 안에서는 MySQL fixture 하나뿐이다. 저장소 밖 정의는 확인할 수 없으므로 CHANGELOG에 호환 변경으로 적고 소유자가 확정한다. (c)는 지금 상태(좁혀진 뒤)다.
 

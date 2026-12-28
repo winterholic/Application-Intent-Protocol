@@ -1,5 +1,7 @@
 # 실행 검증과 미검증 경계
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 후속(2026-10-11): 이 검증 기록은 `ecf3369` 기준의 과거 실행 증거다. 당시 미실행으로 적힌 기능 중 일부가 이후 제품에 연결됐다. 현재 구현 범위는 [관리형 durable execution](../../product/MANAGED-EXECUTION.md)과 [제품 검증](../../product/VALIDATION.md)을 본다. 아래 과거 결과를 새 경로의 검증 증거로 합산하지 않는다.
 
 
@@ -58,18 +60,14 @@ cargo test --offline --manifest-path spikes/spike-v3-write/Cargo.toml \
 
 ## 별도 root PoC 시나리오 재실행
 
-```sh
-cargo test --offline -p aip-cli \
-  --test shop_e2e --test ariari_e2e --test saas_e2e \
-  --test outbound_e2e --test subscribe_e2e --test cms_e2e
-```
+> Historical application-specific example retired; current verification must use an independent fixture.
 
-[원시 출력](evidence/poc-scenarios.txt).
+The historical raw PoC output was retired; the independently authored current suite must be rerun for acceptance.
 
 | binary | 결과 | 감사에 쓰는 근거 |
 |---|---|---|
 | shop_e2e | 1 passed / 0 failed | 재고 경합/멱등/권한/version/웹훅 서명·중복 |
-| ariari_e2e | 4 / 0 | 승인/quorum·기한, 파일·CSV Job/status·가시성·결과 삭제 예약(실제 expiry 미실행) |
+| [historical source retired] | 4 / 0 | 승인/quorum·기한, 파일·CSV Job/status·가시성·결과 삭제 예약(실제 expiry 미실행) |
 | saas_e2e | 2 / 0 | tenant 격리와 해당 층을 제거한 negative control |
 | outbound_e2e | 5 / 0 | 서명/retry/실패 endpoint·주소·tenant·negative control |
 | subscribe_e2e | 5 / 0 | WS 인증/권한·가시성·영향 table wakeup·상한 |

@@ -1,4 +1,3 @@
-use serde_json::Value;
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -7,6 +6,7 @@ use aip_transport::{
     infrastructure::Infrastructure,
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use serde_json::Value;
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -130,8 +130,7 @@ fn managed_file_mount_requires_a_safe_prefix_and_bucket_and_does_not_publish_hos
 
     let mut static_overlap = Infrastructure::default();
     static_overlap.mounts.push(
-        aip_transport::hosting::StaticMount::new("/reports".into(), std::env::temp_dir(), aip_transport::hosting::MountAccess::Public)
-            .unwrap(),
+        aip_transport::hosting::StaticMount::new("/reports".into(), std::env::temp_dir(), aip_transport::hosting::MountAccess::Public).unwrap(),
     );
     static_overlap.file_mounts.push(ManagedFileMount::new("/reports/downloads".into(), "reports".into()).unwrap());
     assert!(static_overlap.validate().is_err());

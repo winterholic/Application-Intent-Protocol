@@ -1,5 +1,7 @@
 # 07. 아키텍처와 로드맵
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 상태: Proposed · 구현 언어는 사용자 결정 대기(ADR-001)
 
 ## 1. ADR-001: Core 구현 언어
@@ -26,32 +28,7 @@
 
 ## 2. 저장소 구조 (목표)
 
-```
-aip/
-  spec/                   언어 명세 (grammar, IR 스키마, 진단 코드 목록)
-  conformance/            케이스별 .aipoc + 기대 진단(.expect.json) + 기대 런타임 시나리오
-  crates/
-    aip-syntax/           lexer, parser, CST(rowan), formatter
-    aip-hir/              이름 해석, L3 하강, 타입 검사
-    aip-ir/               Core IR 타입, 직렬화, 버전
-    aip-analyze/          정적 규칙, obligations, authority graph
-    aip-plan/             query/command planner, explain
-    aip-runtime/          HTTP(axum), 실행기, dispatcher, saga, 타이머, 스케줄
-    aip-ext-api/          extension trait, 효과 서명, WIT 인터페이스
-    aip-contract/         계약 생성, diff, 클라이언트 코드 생성기
-    aip-cli/              aip check/lower/plan/explain/verify/migrate/run/diff/gen
-    aip-lsp/              에디터 지원
-  extensions/
-    postgres/ redis/ kafka/ s3/ http/ mail/ payments/ auth-oidc/ notify/
-  clients/
-    ts/core/  ts/react/   @aip/client, @aip/react
-  examples/
-    ariari/               아리아리 전체 포팅 (M6)
-    commerce/             Case 13-15
-  spikes/
-    spike-0-ts/           iteration 1 TypeScript 스파이크 (보존)
-  docs/
-```
+> Historical application-specific example retired; current verification must use an independent fixture.
 
 ## 3. 마일스톤
 
@@ -88,8 +65,8 @@ aip/
 - 계약 v1(보장 목록 포함), `aip diff --against deployed`, `@aip/client`, `@aip/react`(`useQuery`, `useCommand`, 구독)
 - 종료 조건: 생성 클라이언트만으로 커머스 예제 프런트 시나리오 동작. breaking change 탐지 케이스 통과.
 
-### M6. 증명: 아리아리 전체 포팅
-- 아리아리 백엔드 전 기능을 AIP로 재구현, 원본 프런트(Next.js)를 생성 클라이언트로 연결
+### M6. 증명: historical application evidence (retired; not current proof) 전체 포팅
+- historical application evidence (retired; not current proof) 백엔드 전 기능을 AIP로 재구현, 원본 프런트(Next.js)를 생성 클라이언트로 연결
 - 측정: 코드량(원본 Java vs AIP 정의 + escape hatch), 결함(원본에서 확인된 결함의 AIP 검출/차단 여부), 성능(k6로 동일 시나리오 p50/p95), LLM 생성 실험(요구사항 → .aipoc 생성 → 진단 → 자가수정 성공률)
 - 종료 조건: `00-strategy.md` 7절 전제들을 판정하고 결과를 문서로 남긴다. 전제가 틀렸으면 그것도 결과다.
 

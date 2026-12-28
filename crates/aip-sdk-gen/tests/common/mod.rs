@@ -1,7 +1,7 @@
 //! Shared by the golden tests: every loadable `.aip` definition in the repository.
 #![allow(dead_code)]
-use serde_json::Value;
 use aip_definition::{load_str, Form};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {

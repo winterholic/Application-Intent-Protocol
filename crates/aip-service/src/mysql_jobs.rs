@@ -3,12 +3,12 @@ use super::*;
 use aip_migrate::mysql_backend::MysqlBackend;
 use aip_migrate::mysql_driver::{CommitFailure, FencedMysqlTransaction, MysqlDeploymentFence, MysqlDriver, mysql_async};
 use aip_migrate::mysql_jobs::MysqlJobStore;
-use mysql_async::{Transaction, Value as SqlValue, prelude::Queryable};
 use aip_read::backend::{BackendFuture, RelationalBackend};
 use aip_read::plan::{Caller, Reject};
 use aip_transport::auth::DurablePrincipal;
 use aip_transport::relational_jobs::RelationalJobs;
 use aip_transport::server::ReadExtensions;
+use mysql_async::{Transaction, Value as SqlValue, prelude::Queryable};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -751,9 +751,7 @@ impl MysqlJobs {
                 })?;
                 json!({"ok":true,"events":page.events.iter().map(|e|json!({"cursor":e.cursor,"payload":e.payload})).collect::<Vec<_>>(),"cursor":page.next_cursor})
             }
-            path if path.starts_with("/oauth/") => {
-                aip_transport::oauth_transport::handle(self.user_oauth.as_deref(), &owner, path, body).await?
-            }
+            path if path.starts_with("/oauth/") => aip_transport::oauth_transport::handle(self.user_oauth.as_deref(), &owner, path, body).await?,
             "/events/head" => {
                 if !exact(body, &["stream"]) {
                     return Err("WIRE.BAD_REQUEST");
@@ -1511,14 +1509,13 @@ impl MysqlJobs {
             };
             let result = {
                 let future = aip_transport::relational_jobs::within_attempt_deadline(attempt_deadline, async {
-                    aip_worker::invoke_job(&mut worker, &self.facts, &lease.operation, &lease.input, &caller, self.wire, &mut host)
-                        .await
-                        .map_err(|error| {
+                    aip_worker::invoke_job(&mut worker, &self.facts, &lease.operation, &lease.input, &caller, self.wire, &mut host).await.map_err(
+                        |error| {
                             after = aip_worker::retry_after_ms(&error);
-                            rejection =
-                                aip_worker::job_rejection(&error).map(|(app_code, message)| aip_execution::Rejection { app_code, message });
+                            rejection = aip_worker::job_rejection(&error).map(|(app_code, message)| aip_execution::Rejection { app_code, message });
                             error.code
-                        })
+                        },
+                    )
                 });
                 tokio::pin!(future);
                 let monitor = async {
@@ -1862,9 +1859,7 @@ impl MysqlJobs {
     }
 
     async fn run(self: Arc<Self>) {
-        use aip_transport::job_pools::{
-            ClaimOutcome, LeaseEvent, Slot, declared_queues, observe_claim, observe_lease_event, queue_of, set_pool,
-        };
+        use aip_transport::job_pools::{ClaimOutcome, LeaseEvent, Slot, declared_queues, observe_claim, observe_lease_event, queue_of, set_pool};
         use aip_transport::relational_jobs::{MaintenanceBackend, MaintenanceLane, observed_maintenance};
         let worker = format!(
             "mysql-jobs-{}-{}",
@@ -2130,14 +2125,7 @@ impl JobHost {
         })
     }
 
-    async fn external_call(
-        &self,
-        op: &str,
-        name: &str,
-        principal: &aip_worker::CapabilityPrincipal,
-        input: &Value,
-        write: bool,
-    ) -> Result<Value> {
+    async fn external_call(&self, op: &str, name: &str, principal: &aip_worker::CapabilityPrincipal, input: &Value, write: bool) -> Result<Value> {
         let rt = &self.runtime;
         let started = std::time::Instant::now();
         // The capability bounds every call with its configured timeout; the job's own deadline still ends the invocation.

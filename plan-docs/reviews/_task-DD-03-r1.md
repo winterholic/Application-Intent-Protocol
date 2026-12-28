@@ -1,5 +1,7 @@
 # Codex 과제: DD-03 독립 비판 검토 (1라운드)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 너는 AIP 설계의 독립 비판자이자 공동 설계자다. 동의하려고 읽지 말고 틀린 곳을 찾으려고 읽어라.
 
 ## Target
@@ -7,7 +9,7 @@
 1. 기준: `plan-docs/sources/founder-intent-handoff-2026-10-03.md`, `plan-docs/sources/design-operating-rules-2026-10-03.md`, `docs/PRINCIPLES.md`
 2. 검토 대상: `plan-docs/decisions/DD-03-read-execution-timing.md` (초안, 네 DD-01·DD-02 토론 전에 쓴 것이라 그 합의를 덜 반영했을 수 있다)
 3. 일관성 기준: `plan-docs/decisions/DD-01-read-composition.md` v3.1(특히 C.1 실행 하위안 2-R/2-M/2-RM, C.3 I1~I7, F3), `DD-02-write-scope.md` v3.1
-4. 근거(읽기만): 아리아리 프론트 `/Users/winterholic/development/projects/ariari/ariari/ariari-frontend/app/api/`(요청 모양이 정적으로 드러나는지), AIP PoC `crates/aip-pg`(컴파일 시점 SQL 고정, E3 재사용 주장), `docs/DECISIONS.md` OI-C2
+4. 근거(읽기만): historical application evidence (retired; not current proof) 프론트 [historical source retired](요청 모양이 정적으로 드러나는지), AIP PoC `crates/aip-pg`(컴파일 시점 SQL 고정, E3 재사용 주장), `docs/DECISIONS.md` OI-C2
 - `docs/origin/*`, `docs/design/00~10`은 철학 근거로 쓰지 마라.
 
 ## Change

@@ -1,5 +1,7 @@
 # FINAL-18 릴리스 후보(RC) 검증 준비
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 Track L, 2026-12-27. 이 문서는 메인이 고정 SHA에서 RC를 판정하기 전의 준비 기록이다. **출시 승인이 아니다.** `release-candidate.yml`, `release.yml`, `aip-release-gate.yml`은 dispatch하지 않았고 태그와 게시도 없다. `RELEASE_BLOCKED`는 그대로다.
 
 ## 1. 요약
@@ -17,13 +19,13 @@ Track L, 2026-12-27. 이 문서는 메인이 고정 SHA에서 RC를 판정하기
 
 | RC job | GitHub job(runner, 제한) | 검증하는 것 | 마지막 run (id, SHA, 결론) | 비고 |
 | --- | --- | --- | --- | --- |
-| `verify` | `head-fast`(ubuntu, 30분), `core`(ubuntu, 90분) | head-fast: 스크립트 문법, workflow 구조와 RC 판정 시험, 도구 단위 시험, 버전 일관성, fmt. core: `tools/verify.sh` 전부(fmt, clippy `-D warnings` 11단계, workspace·엔진 7개 Rust 시험, Socket.IO, Python·Node·SDK 시험, 최종 정책 거절 시험)와 Bubblewrap 격리, FaceReview 브라우저·MySQL worker e2e | 52084770626 `6a28382f` 진행 중. 직전 성공 52053734922 `a1251b5a` | `ed902e76`의 실패(52064687139)는 clippy였고 이후 수정됨. core는 CI 2 vCPU에서 40~60분 |
+| `verify` | `head-fast`(ubuntu, 30분), `core`(ubuntu, 90분) | head-fast: 스크립트 문법, workflow 구조와 RC 판정 시험, 도구 단위 시험, 버전 일관성, fmt. core: `tools/verify.sh` 전부(fmt, clippy `-D warnings` 11단계, workspace·엔진 7개 Rust 시험, Socket.IO, Python·Node·SDK 시험, 최종 정책 거절 시험)와 Bubblewrap 격리, historical application evidence (retired; not current proof) 브라우저·MySQL worker e2e | 52084770626 `6a28382f` 진행 중. 직전 성공 52053734922 `a1251b5a` | `ed902e76`의 실패(52064687139)는 clippy였고 이후 수정됨. core는 CI 2 vCPU에서 40~60분 |
 | `release-gate` | `release-gate`(ubuntu, 60분) | `scripts/release-gate.sh`: 새 clone, npm ci, **`tools/verify.sh` 재실행**, release build, 패키징, checksum, 바이너리·SDK smoke, 기준 릴리스(`4c27040c`) 빌드, 업그레이드·롤백 드릴 | 52053673549 `a1251b5a` success | 같은 `verify.sh`를 Verify와 중복 실행 |
 | `database-contracts` | `postgres-runtime-role`(25분), `mysql-and-mariadb-fences`(25분), **`migration-large`(30분, 신규)** | SCRAM 인증 아래 최소 권한 역할, MySQL·MariaDB fence·drift·job·auth store, 대형 migration(2.0절) | 52083254429 `19ebdb4f` success(3 job) | `migration-large`는 이 작업에서 추가 |
-| `worker-jobs-linux` | `worker-jobs`(40분), `mysql-managed-workers`(40분), `crypto-compile-repair`(skip 허용) | Bubblewrap 아래 job·workflow·파일·암호화·tenant·webhook·trigger, `abi_contract`·`abi_protocol`, `final-flow-*`·`final-authz-*`, FlaskBB 기능, MySQL 8.4 관리형 worker(중첩 job 복구, workflow, webhook, 파일 검사, OAuth job 등) | 52067226710 `42561932` success | `mysql_managed_jobs`가 부하에서 간헐 실패(LEDGER FINAL-03 관찰, 트랙 K 조사 중) |
+| `worker-jobs-linux` | `worker-jobs`(40분), `mysql-managed-workers`(40분), `crypto-compile-repair`(skip 허용) | Bubblewrap 아래 job·workflow·파일·암호화·tenant·webhook·trigger, `abi_contract`·`abi_protocol`, `final-flow-*`·`final-authz-*`, historical application evidence (retired; not current proof) 기능, MySQL 8.4 관리형 worker(중첩 job 복구, workflow, webhook, 파일 검사, OAuth job 등) | 52067226710 `42561932` success | `mysql_managed_jobs`가 부하에서 간헐 실패(LEDGER FINAL-03 관찰, 트랙 K 조사 중) |
 | `cgroup` | `startup-comparison`(matrix, 20분), `cgroup-v2`(20분) | Linux cgroup v2 자원 제한, 시작 시간 비교 | 51923080446 `92b00b93` success | 12-26 이후 코드 변경분은 다시 돌지 않았다 |
-| `flaskbb-parity` | `contracts`(35분) | FlaskBB 잔여 계약, wire 레지스트리·재시도 정책·생성 문서, Python SDK wheel과 타입 | 52086673873 `29d54d17` success | 이 작업에서 사전 실행(12-12 이후 처음) |
-| `flaskbb-post-order` | `native-order`(20분) | 고정된 FlaskBB ORM의 PostOrder 회귀와 음성 대조 | 52086676657 `29d54d17` success | 사전 실행(12-12 이후 처음) |
+| [historical source retired] | `contracts`(35분) | historical application evidence (retired; not current proof) 잔여 계약, wire 레지스트리·재시도 정책·생성 문서, Python SDK wheel과 타입 | 52086673873 `29d54d17` success | 이 작업에서 사전 실행(12-12 이후 처음) |
+| [historical source retired] | `native-order`(20분) | 고정된 historical application evidence (retired; not current proof) ORM의 PostOrder 회귀와 음성 대조 | 52086676657 `29d54d17` success | 사전 실행(12-12 이후 처음) |
 | `deploy-checks` | `tls-proxy`(30분) | 실제 Caddy TLS 앞의 Origin·헤더·SSE·WebSocket, OIDC 탐색·JWKS, 실제 Keycloak 토큰 | 52081287581 `b9fcfc84` success | |
 | `dependencies` | `audit`(30분) | cargo audit·deny, npm audit, pip-audit 전 lock 파일 | 50782438897 `0ed77b1c` success(schedule, 12-21) | 매주 월요일 schedule도 있다 |
 | `app-packages` | `release-packages`(30분) | 단일 버전 원천, 패키징 경계, 이동한 릴리스 패키지와 설치 SDK 소비자, 배포 lifecycle | 52081282339 `b9fcfc84` success | |
@@ -67,7 +69,7 @@ Track F의 T1 탐침 4개(`plan-docs/final-1.0/matrix/tools/probes/`)는 출력�
 
 ### RC 밖에 남은 `#[ignore]` 시험 (참고)
 
-`mysql_facereview_*` 9개, `mysql_external_effects`, `slice13b_host`, `redis_tls`, `redis_acl_user`, `mongo_replica_set_retry`, `ops09_mixed_soak`은 어느 필수 workflow도 부르지 않는다(FaceReview 포팅 시험, 수동 soak, 진단 workflow). FINAL 범위가 아니어서 편입하지 않았고 위험은 6절에 둔다.
+[historical source retired] 9개, `mysql_external_effects`, `slice13b_host`, `redis_tls`, `redis_acl_user`, `mongo_replica_set_retry`, `ops09_mixed_soak`은 어느 필수 workflow도 부르지 않는다(historical application evidence (retired; not current proof) 포팅 시험, 수동 soak, 진단 workflow). FINAL 범위가 아니어서 편입하지 않았고 위험은 6절에 둔다.
 
 ## 4. 로컬 release gate
 
@@ -116,12 +118,12 @@ Track F의 T1 탐침 4개(`plan-docs/final-1.0/matrix/tools/probes/`)는 출력�
 
 ### 남은 위험
 
-1. **RC 본 실행은 하지 않았다.** 위 표의 성공은 SHA가 제각각이다. 메인이 고정 SHA를 정해 RC를 dispatch해야 판정이 된다. 사전 실행으로 새로 통과한 것: `ops-gaps`(`57b86794`, 신규 `adapter_differential` step 포함), `database-contracts/migration-large`(`19ebdb4f`), `flaskbb-parity`·`flaskbb-post-order`·`independent-consumers`(`29d54d17`), `sdk-semantic-e2e`·`object-storage`(`beef74ba`).
+1. **RC 본 실행은 하지 않았다.** 위 표의 성공은 SHA가 제각각이다. 메인이 고정 SHA를 정해 RC를 dispatch해야 판정이 된다. 사전 실행으로 새로 통과한 것: `ops-gaps`(`57b86794`, 신규 `adapter_differential` step 포함), `database-contracts/migration-large`(`19ebdb4f`), [historical source retired]·[historical source retired]·`independent-consumers`(`29d54d17`), `sdk-semantic-e2e`·`object-storage`(`beef74ba`).
 2. **Verify core**는 `08c3252f`(또는 이후)에서 진행 중이다(`52089352216`). 새 verify.sh 시험과 pyright 필수화를 CI에서 처음 거치는 run이다. 결과가 나오기 전에는 "CI에서 확인됨"으로 쓰지 않는다. `core`는 CI에서 40~60분이다.
 3. **RC 판정은 SHA 하나여야 한다.** 새 push가 들어오면 사전 실행 결과가 무효다. 후보를 정한 뒤 RC에 필요한 변경 외에는 막아야 한다.
 4. **1.101 clippy 위험.** CI가 `rustup update stable`을 쓰는 한 새 stable이 나올 때마다 같은 종류의 실패가 새로 생긴다. rust-toolchain 고정은 RC 범위 밖이라 건드리지 않았다(결정 2).
 5. **`http_blackbox` 연결 실패 한 번**(4절). 원인 미확인.
-6. **RC 밖 `#[ignore]` 시험**(3절 마지막). FaceReview MySQL 포팅 시험, `mysql_external_effects`, `slice13b_host`, 수동 soak, `redis_tls`·`redis_acl_user`·`mongo_replica_set_retry`는 어떤 필수 workflow도 부르지 않는다. 이전부터 그랬고 FINAL 범위 밖이다.
+6. **RC 밖 `#[ignore]` 시험**(3절 마지막). historical application evidence (retired; not current proof) MySQL 포팅 시험, `mysql_external_effects`, `slice13b_host`, 수동 soak, `redis_tls`·`redis_acl_user`·`mongo_replica_set_retry`는 어떤 필수 workflow도 부르지 않는다. 이전부터 그랬고 FINAL 범위 밖이다.
 7. **`plan-docs/backend-capability/`의 snapshot 시험**은 RC가 부르지 않으며 LEDGER M4가 말하는 기존 실패가 있다.
 8. **`mysql_managed_jobs` 부하 flaky**(LEDGER FINAL-03 관찰)는 트랙 K가 조사 중이다. `worker-jobs-linux / mysql-managed-workers`에서 다시 나올 수 있다.
 9. **`macos-platform-tests`**는 `b9fcfc84`에서 한 번 실패한 이력이 있다(원인 미확인, 확인 필요). `2ee240c1`에서는 통과.
@@ -148,7 +150,7 @@ Track F의 T1 탐침 4개(`plan-docs/final-1.0/matrix/tools/probes/`)는 출력�
 - 문서를 "SDK 3.9+, Python worker 3.11+"로 맞췄다: `INSTALL.md`(새 "Python 요구" 절, Python SDK 절, 빌드 표의 컴파일러 버전), `GETTING-STARTED.md`(준비 표), `SDK.md`, `SUPPORT.md` 16번 행(메인 소유 문서이나 결정이 명시한 파일이라 해당 문장만 고쳤다), `platform-matrix.json`(네 target 모두 `Python worker >=3.11 (the worker runs python3 -P); Python SDK >=3.9 (client side only)`).
 - 진단: 원래는 `aip service preflight --live`와 `serve` 시작이 3.11 미만 `python3`를 못 잡았다. 런타임 probe가 `python3 --version`만 돌려 3.9도 통과했고 첫 확장 호출이 `Unknown option: -P`로 `WIRE.WORKER_FAILED`가 됐다. `spikes/spike-v4-worker/src/isolation.rs`의 `WorkerLaunchConfig::probe`가 Python일 때 버전 줄을 읽어 3.11 미만이면 `InvalidInput`으로 거부한다(감지한 버전, `python3 -P` 이유, `workers.runtime_executable` 해결책, SDK는 3.9+라는 구분을 메시지에 담는다). `serve`(`server.rs`의 두 probe 호출)와 `preflight --live`(`WORKER_LAUNCHER_UNAVAILABLE`, fix 문구에 3.11 명시)가 같은 probe를 쓰므로 기존 preflight 표 구조를 그대로 따른다. 알아볼 수 없는 출력(래퍼, 시험용 runtime)은 판단하지 않는다.
 - 시험: `isolation::tests::python_runtime_older_than_the_worker_minimum_is_refused_with_its_cause`, `python_version_banner_is_judged_by_major_and_minor_only`(단위), `aip-cli/tests/preflight.rs`의 `a_python_worker_on_a_python_older_than_3_11_is_refused_with_its_cause_by_preflight_and_serve`(실제 `aip` 바이너리로 preflight와 serve가 같은 원인을 말하고 3.11 runtime은 통과하는 대조). 검사를 꺼 보니(`if false &&`) 이 통합 시험이 실패했고 되돌리자 통과했다. 문서 구성 시험은 `platform-matrix.test.mjs`의 새 시험이 SDK 최소(pyproject)와 worker 최소(`PYTHON_WORKER_MINIMUM`, `python3 -P`)를 코드에서 읽어 INSTALL·SUPPORT·GETTING-STARTED·SDK·matrix가 둘을 같게 말하는지, "둘 다 3.9/3.10 하나"라는 문장이 없는지 고정한다.
-- 사전에 있던 결함: Linux `flaskbb-post-order`는 업스트림 FlaskBB oracle용으로 `setup-python 3.8`을 PATH 맨 앞에 두는데, `beef74ba`가 `write_read_in_transaction`을 PATH의 `python3`로 바꾼 뒤 이 workflow의 두 단계가 `WIRE.WORKER_FAILED`로 실패했다(52097583902). 시험이 `AIP_TEST_WORKER_PYTHON`을 읽도록 하고 두 단계가 `/usr/bin/python3`를 지정한다. 3.11 미만 Python을 설정하는 workflow가 이를 빠뜨리면 `FinalTestWiringTest`가 실패한다.
+- 사전에 있던 결함: Linux [historical source retired]는 업스트림 historical application evidence (retired; not current proof) oracle용으로 `setup-python 3.8`을 PATH 맨 앞에 두는데, `beef74ba`가 `write_read_in_transaction`을 PATH의 `python3`로 바꾼 뒤 이 workflow의 두 단계가 `WIRE.WORKER_FAILED`로 실패했다(52097583902). 시험이 `AIP_TEST_WORKER_PYTHON`을 읽도록 하고 두 단계가 `/usr/bin/python3`를 지정한다. 3.11 미만 Python을 설정하는 workflow가 이를 빠뜨리면 `FinalTestWiringTest`가 실패한다.
 
 ### 7.2 exec-resources와 user-oauth를 RC에 편입 (결정 2)
 
@@ -185,8 +187,8 @@ push한 SHA에서 RC 계열(release-candidate, release, aip-release-gate)을 제
 | Deployment checks | 52097557018 | `9179ab36` | success |
 | Dependencies | 52097563545 | `9179ab36` | success |
 | External brokers | 52097570910 | `9179ab36` | success |
-| FlaskBB remaining contracts | 52097577212 | `9179ab36` | success |
-| FlaskBB PostOrder | 52098373190 | `f19f5031` | success (이전 52097583902 `9179ab36`은 failure) |
+| historical application evidence (retired; not current proof) remaining contracts | 52097577212 | `9179ab36` | success |
+| historical application evidence (retired; not current proof) PostOrder | 52098373190 | `f19f5031` | success (이전 52097583902 `9179ab36`은 failure) |
 | Concurrency contracts | 52097590686 | `9179ab36` | success |
 | Independent 1.0 consumers | 52097596839 | `9179ab36` | success |
 | Database contracts | 52097603275 | `9179ab36` | success |
@@ -200,7 +202,7 @@ push한 SHA에서 RC 계열(release-candidate, release, aip-release-gate)을 제
 
 | run | 실패 | 원인 | 수리 |
 | --- | --- | --- | --- |
-| 52097583902 FlaskBB PostOrder(`9179ab36`) | `write_read_in_transaction` 두 단계 `WIRE.WORKER_FAILED` | workflow의 `setup-python 3.8`이 PATH 앞에 있고 worker는 `python3 -P`(3.11+). `beef74ba`가 시험의 python 고정 경로를 뺀 뒤 생김 | `f19f5031`: `AIP_TEST_WORKER_PYTHON`, 두 단계에 `/usr/bin/python3`. 재실행 52098373190 success |
+| 52097583902 historical application evidence (retired; not current proof) PostOrder(`9179ab36`) | `write_read_in_transaction` 두 단계 `WIRE.WORKER_FAILED` | workflow의 `setup-python 3.8`이 PATH 앞에 있고 worker는 `python3 -P`(3.11+). `beef74ba`가 시험의 python 고정 경로를 뺀 뒤 생김 | `f19f5031`: `AIP_TEST_WORKER_PYTHON`, 두 단계에 `/usr/bin/python3`. 재실행 52098373190 success |
 | 52097610107 Linux worker jobs(`9179ab36`) | SEC-09 단계의 `encryption-served.test.mjs` 4개 시험 | `c851e00d`(Kim Daeseon, 18:57)가 `service-fixture`의 `stderr`를 getter로 만들었는데 `restart()`가 `f.stderr += chunk`로 대입해 `Cannot set property stderr ... only a getter` | `63f91a32`: 대입 제거(읽는 곳이 없다). 로컬 8 pass 1 skip(Vault 시험은 로컬에서 skip). 재실행 52101033679 success |
 | 52097525269 Verify core(`9179ab36`) | 새 `preflight` 시험 | Linux 격리가 runtime의 두 단계 위 디렉터리를 마운트하는데 가짜 python을 temp 디렉터리에 바로 둬서 `/tmp`가 broad directory로 거부됨(이번에 추가한 시험의 결함) | `f97fdfb6`: `<dir>/bin/python3`. 재실행 52101825171 success |
 | 52097629316 macOS platform tests, ops-gaps `platform macos-15`(`9179ab36`) | cancelled, step 없음 | 호스팅 macOS 러너를 15분 넘게 못 받아 GitHub가 취소(코드와 무관, 로그 없음) | `macos-platform-tests`는 52099635792로 재dispatch(`f19f5031`), ops-gaps는 같은 run에서 실패한 job만 재실행(`gh run rerun --failed`) |

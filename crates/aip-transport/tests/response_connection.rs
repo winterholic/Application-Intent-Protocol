@@ -1,6 +1,5 @@
 //! O-10: a pooled database connection must go back to the pool before the response is written. A client that
 //! stops reading its response must not keep a connection (and with a deployment fence, the shared migration lock).
-use serde_json::Value;
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
     auth::{AuthError, Authenticator, Session},
@@ -8,6 +7,7 @@ use aip_transport::{
     pool::PoolOptions,
     server::{listen_with_infrastructure, ServerOptions},
 };
+use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

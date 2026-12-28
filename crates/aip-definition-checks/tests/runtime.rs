@@ -1,11 +1,11 @@
-use serde_json::{json, Value};
-use aip_definition_checks::load_checked;
 use aip_definition::{digest, Form};
+use aip_definition_checks::load_checked;
 use aip_read::{
     connect, execute,
     plan::{plan_read, Caller},
     sqlgen,
 };
+use serde_json::{json, Value};
 
 const SOURCE: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
 const DOCS: &str = "docs { summary \"모집 정보\"; visibility internal }";

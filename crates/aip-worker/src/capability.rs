@@ -3,17 +3,17 @@
 //! 워커는 DB 연결 DSN이나 운영 자격증명을 직접 받지 않으며, 서버가 확정한 principal과 화이트리스트 정책 아래에서만
 //! 데이터베이스/컬렉션/키/명령어에 접근한다. 허용되지 않은 컬렉션, 키 패턴, 쓰기 명령은 즉시 `WIRE.CAPABILITY_DENIED`로 거부된다.
 
-use serde_json::{json, Value};
 use aip_read::id_wire::{parse_uuid, EntityId};
 use aip_read::plan::Reject;
+use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-mod write;
 mod host_metrics;
+mod write;
 pub use write::{write_fields, EffectOutcome, SAGA_COLLECTION};
 
 pub type CapabilityFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;

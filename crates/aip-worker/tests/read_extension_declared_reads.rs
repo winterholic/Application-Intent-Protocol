@@ -1,7 +1,6 @@
 //! A read extension may declare the resources its `ctx.data.read` calls with `access read.<Resource>` (opt-in). One that
 //! declares none keeps reading any resource with `expose read`; one that declares some reads only those.
 //! Real Node/Python IPC with a host that records the plans it is asked to run: no database is needed.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{
     id_wire::IdWire,
@@ -9,6 +8,7 @@ use aip_read::{
     sqlgen::Dialect,
 };
 use aip_worker::{host::HostFuture, invoke_with_host, Isolation, Lang, Worker, WorkerHost};
+use serde_json::{json, Value};
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
 const STATS: &str = "    access Apply.approvedCount\n    effect none\n    deadline 2s\n    implementation \"recruitment.stats\"";

@@ -1,5 +1,7 @@
 # DX-01 / DX-02: 호출자에게 보이는 선언 카탈로그와 기능 레지스트리 (2026-12-26, claude)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 상태: 구현됨(PostgreSQL, MySQL 8.4). 승인: 창시자 2026-12-26(권장 설계 구현 승인, 열린 선택은 담당 에이전트가 결정). 증거: `plan-docs/backend-capability/dxgap-gaps-2026-12-27-claude.md`.
 
 ## 문제
@@ -29,4 +31,4 @@
 
 ## 보안
 
-허용 목록 구성이라 새 facts 키가 자동으로 새지 않는다. 음성 오라클: private 메타데이터(access 이름, implementation, 행 정책, 필드 정책)만 바꾼 정의는 같은 projection과 fingerprint를 낸다(Rust, HTTP, 실제 서비스 CLI 테스트). 익명과 만료 세션은 거절한다. 응답 크기는 정의 크기에 비례하고 기존 1 MiB 전송 한도 안이다. 가장 큰 저장소 정의(FaceReview)의 projection은 27,015바이트(작성자용 전체 카탈로그는 46,775바이트)다. 한도를 넘는 정의는 만들어 보지 않았다.
+허용 목록 구성이라 새 facts 키가 자동으로 새지 않는다. 음성 오라클: private 메타데이터(access 이름, implementation, 행 정책, 필드 정책)만 바꾼 정의는 같은 projection과 fingerprint를 낸다(Rust, HTTP, 실제 서비스 CLI 테스트). 익명과 만료 세션은 거절한다. 응답 크기는 정의 크기에 비례하고 기존 1 MiB 전송 한도 안이다. 가장 큰 저장소 정의(historical application evidence (retired; not current proof))의 projection은 27,015바이트(작성자용 전체 카탈로그는 46,775바이트)다. 한도를 넘는 정의는 만들어 보지 않았다.

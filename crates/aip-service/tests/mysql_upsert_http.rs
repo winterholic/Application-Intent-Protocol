@@ -2,17 +2,17 @@
 //! DATA-21 over a real MySQL 8.4: the public `{"upsert": ..}` request through `/apply` on an adopted schema. Concurrent
 //! requests, cross-tenant conflicts, authorization of both paths and rollback are checked against the database.
 //! Run with `-- --ignored` against a run-owned container (`scripts/mysql-live-fixture.sh`).
+use aip_definition::{Form, load_str};
 use aip_migrate::mysql_adopt;
 use aip_migrate::mysql_backend::MysqlBackend;
 use aip_migrate::mysql_driver::mysql_async::{Row, prelude::Queryable};
 use aip_migrate::mysql_driver::{MysqlDeploymentFence, MysqlDriver};
-use serde_json::{Value, json};
-use aip_definition::{Form, load_str};
 use aip_read::external::{Mapping, Table};
 use aip_read::id_wire::IdWire;
 use aip_read::sqlgen;
 use aip_transport::infrastructure::Infrastructure;
 use aip_transport::server::{ServerOptions, listen_relational};
+use serde_json::{Value, json};
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;

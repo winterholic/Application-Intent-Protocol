@@ -4,21 +4,21 @@
 //!
 //! The deployment is built through the library calls the CLI uses (`adopt_external`, `deployment`), then served in
 //! process. Run with `-- --ignored` against a run-owned container (`scripts/mysql-live-fixture.sh`).
+use aip_definition::{Form, load_str};
 use aip_migrate::mysql_adopt;
 use aip_migrate::mysql_backend::MysqlBackend;
 use aip_migrate::mysql_driver::mysql_async::{Row, prelude::Queryable};
 use aip_migrate::mysql_driver::{MysqlDeploymentFence, MysqlDriver};
-use serde_json::{Value, json};
-use aip_definition::{Form, load_str};
 use aip_read::backend::{RelationalBackend, RelationalWorkerWrite};
 use aip_read::external::{Mapping, Table};
 use aip_read::id_wire::IdWire;
 use aip_read::plan::{Caller, Reject};
 use aip_read::sqlgen;
-use aip_worker::host::HostFuture;
-use aip_worker::write::{WriteActionHost, WriteWorker, invoke_write_action};
 use aip_transport::infrastructure::Infrastructure;
 use aip_transport::server::{ServerOptions, listen_relational};
+use aip_worker::host::HostFuture;
+use aip_worker::write::{WriteActionHost, WriteWorker, invoke_write_action};
+use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -635,9 +635,7 @@ async fn mysql_write_action_coupling_commits_or_rolls_back_same_transaction() {
         let total_before = harness.count(&total_audit).await;
         let key_session = format!("couple-prefix-sess-{}", name.replace('.', "-").replace('*', "wild"));
         let start = harness.backend.begin_worker_write(&harness.facts, &key_session, &request, &caller, wire).await.unwrap();
-        let aip_read::backend::RelationalWorkerWriteStart::New(mut session) = start else {
-            panic!("prefix session case must start a transaction")
-        };
+        let aip_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("prefix session case must start a transaction") };
         let forged_transition = json!({"apply": name, "target": {"ids": ["10"]}});
         let err = session.apply(name, &forged_transition, &caller, wire).await.unwrap_err();
         assert_eq!(err.code, "WIRE.ACCESS_NOT_DECLARED", "{name} session grant expansion");
@@ -1989,8 +1987,7 @@ async fn mysql_job_ctx_writes_obey_declared_checks_and_audit_created_rows() {
     let refusal = direct["code"].as_str().unwrap_or_else(|| panic!("the check did not refuse a direct apply: {direct}")).to_string();
     assert_eq!(title(10).await[0][0].as_deref(), Some("before"));
     let job_apply = |id: &str, new_title: &str| {
-        aip_worker::write::job_apply_request("Note.edit", &json!({"ids":[id],"values":{"title":new_title},"expect":{"version":0}}), wire)
-            .unwrap()
+        aip_worker::write::job_apply_request("Note.edit", &json!({"ids":[id],"values":{"title":new_title},"expect":{"version":0}}), wire).unwrap()
     };
     let refused = effect(job_apply("10", "blocked"), "run-1:blocked").await.unwrap_err();
     assert_eq!(refused.code, refusal, "the same refusal code for the job path and the direct path");

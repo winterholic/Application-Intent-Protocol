@@ -1,5 +1,7 @@
 # 진단 JSON 필드 명세: 기계 필드와 설명 필드 (Track E1)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 - 기준: `origin/main`에서 분기한 `stab/e-20261122`, 측정일 2026-11-22. 구현은 `spikes/spike-v1-fixture/src/diag.rs`, `crates/aip-service/src/diagnostics.rs`, `spikes/spike-v11-dev-checks/src/lib.rs`, `spikes/spike-v1-fixture/src/codes.rs`.
 - 상태: **구현이 하는 일의 기술이다. 호환 약속이 아니다.** 어느 필드를 1.x 동안 보장할지, 버전 표지를 둘지는 소유자 결정이다(`decisions/e.md` D-E1, D-E2). 이 문서가 "기계 필드"라 부르는 것은 "시험이 고정하고 문구와 무관하게 읽을 수 있게 만든 필드"라는 뜻이다.
 - 방향: 코드와 의미는 안정, 문구는 개선 가능, 위치는 일관된 좌표 규칙. 설계 근거는 `plan-docs/hardening-1.0/diagnostics-contract.md`(G1~G10).
@@ -95,4 +97,4 @@
 | `DEF.UNKNOWN_FIELD` | 22(sema) | 철자 제안은 `help`에 있다 |
 | `DEF.H_SHAPE` | 22(hmap) | 호스트 리터럴 형식. 소비자 없음 |
 
-저장소 안에서 문구로 분기하던 소비자는 `.github/workflows/flaskbb-post-order.yml`(`"expose apply" in d["message"]`) 하나였다. 그 발생지(쓰기 확장과 job의 access가 `expose apply`로 공개되지 않은 전이를 가리킴) 두 곳은 전용 코드 `DEF.ACCESS_TARGET_NOT_EXPOSED`를 낸다(2라운드, D-E4(a)). `DEF.UNKNOWN_SYMBOL`은 나머지 발생지에서 의미가 같다. workflow 전환은 F1 몫이다(`track-e.md` 7절의 diff). 소비자가 없는 나머지(`DEF.NON_LITERAL`, `DEF.H_SHAPE` 등)에 코드를 새로 쪼개지는 않았다. 소비자 없이 코드 공간을 늘리면 의미 고정 비용만 늘기 때문이다.
+저장소 안에서 문구로 분기하던 소비자는 [historical source retired](`"expose apply" in d["message"]`) 하나였다. 그 발생지(쓰기 확장과 job의 access가 `expose apply`로 공개되지 않은 전이를 가리킴) 두 곳은 전용 코드 `DEF.ACCESS_TARGET_NOT_EXPOSED`를 낸다(2라운드, D-E4(a)). `DEF.UNKNOWN_SYMBOL`은 나머지 발생지에서 의미가 같다. workflow 전환은 F1 몫이다(`track-e.md` 7절의 diff). 소비자가 없는 나머지(`DEF.NON_LITERAL`, `DEF.H_SHAPE` 등)에 코드를 새로 쪼개지는 않았다. 소비자 없이 코드 공간을 늘리면 의미 고정 비용만 늘기 때문이다.

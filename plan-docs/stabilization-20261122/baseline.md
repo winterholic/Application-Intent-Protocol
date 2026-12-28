@@ -1,5 +1,7 @@
 # AIP 안정화 공유 기준선 (S0)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 - **기준 HEAD**: `origin/main` = `596ab5dd23b9e1aa7bd0b63b48dd7c3f37821003` (2026-11-21 21:39 +0900, "ci: fix the v6 probe clippy lint and run the upgrade-drill unit tests in Verify"). 작성일 2026-11-22.
 - 목적: 후속 Track A~F 작업자가 저장소 전체를 다시 조사하지 않고 쓰는 단일 기준선이다. 감사·hardening 문서의 항목을 **현재 코드·테스트·커밋**으로 재분류했다. 이미 해결된 것은 작업 대상에서 뺐다.
 - 이 문서는 1.0 출시 승인이 아니다. `v1.0.0` 태그, GitHub Release, npm, PyPI 게시는 이번 안정화 범위에서 금지다. `aip --version`이 `1.0.0`인 것은 문자열 정합일 뿐 안정 릴리스 선언이 아니다.
@@ -29,7 +31,7 @@
    - 진단 JSON의 `line:0, column:0` 등 G1~G10 전부 미해결(E-01).
    - 어떤 workflow에서도 안 도는 테스트 파일이 있다(F-05).
 3. **결정 필요**: 공개 count 기본 의미(O1~O5)와 F1(`where`+`input` count), K1~K4, R1(읽기 확장 무선언 읽기), E9 잠금 계약(A~D), 단독 집계 budget, 진단 JSON 장기 호환, 확장 ABI. 선택지는 각 문서에 있고 3절은 그 위치를 가리킨다.
-4. **현재 HEAD 상태**: Verify, release gate, App packages, External brokers, Linux cgroup, Object storage, Linux worker jobs, macOS platform tests는 `596ab5dd`에서 success다. Database contracts, Deployment checks, Dependencies, FlaskBB 2종, SDK semantic e2e, Semantic conformance는 **이 SHA에서 실행되지 않았다**(경로 필터). `Release candidate`는 `596ab5dd`에서 실행된 적이 없다(마지막 `be94d064`, 2026-11-21 03:49Z). main 브랜치 보호는 없다(API 404).
+4. **현재 HEAD 상태**: Verify, release gate, App packages, External brokers, Linux cgroup, Object storage, Linux worker jobs, macOS platform tests는 `596ab5dd`에서 success다. Database contracts, Deployment checks, Dependencies, historical application evidence (retired; not current proof) 2종, SDK semantic e2e, Semantic conformance는 **이 SHA에서 실행되지 않았다**(경로 필터). `Release candidate`는 `596ab5dd`에서 실행된 적이 없다(마지막 `be94d064`, 2026-11-21 03:49Z). main 브랜치 보호는 없다(API 404).
 
 ## 2. 분류표
 
@@ -41,8 +43,8 @@
 |---|---|---|---|
 | P0-1 | 버전 0.1.0 | **해결됨** | `Cargo.toml:17 version = "1.0.0"`. 실행(이번) `aip --version` → `aip 1.0.0`. 버전 일치 검사 `scripts/check-versions.mjs`는 `app-packages.yml:58` |
 | P0-2 | `callerFilter read` count로 숨은 행 값 추정, 기본 `check`가 침묵 | **해결됨**(오라클). 공개 count **기본 의미는 결정 필요**(A-02) | 커밋 `9db9905c` 공개 count 오라클 차단·경고. `sema.rs:2368` `DEF.CALLER_FILTER_POLICY_REQUIRED`, `sema.rs:2386` `DEF.ADVISORY_PUBLIC_COUNT`. 테스트 `spikes/spike-v1-fixture/tests/advisories.rs::a_where_that_does_not_imply_the_row_policy_is_rejected` 외 7개, 실행(이번) 8 passed. 경고가 `--dev-checks` 없이 나오는 것은 `spike-v11-dev-checks/src/lib.rs:19` `ALWAYS_ON`, `crates/aip-cli/tests/extensions.rs:135` |
-| P0-3 | 필수 CI가 출시 후보 SHA에서 안 돎, flaskbb workflow에 dispatch 없음 | **부분 해결**. 집계 workflow는 생겼고 경로 필터·보호·소비자 누락은 남음 | 해결: `release-candidate.yml`(`needs` 15개, `required` job이 전부 `success`만 통과), `flaskbb-parity.yml`·`flaskbb-post-order.yml`에 `workflow_dispatch` 있음. 미해결: F-01~F-04 |
-| P0-4 | main `Verify` 실패(step 17 MySQL FaceReview 브라우저, `reload_main`) | **미해결 결함**(간헐, 원인 미확정) | `596ab5dd`의 Verify는 success. `cb37868b`의 Verify는 failure이고 로그의 실패 테스트는 `isolation::tests::runtime_probe_timeout_keeps_leader_identity_owned_until_cleanup`(`spikes/spike-v4-worker/src/isolation.rs:1296` panic, Run `44904438206`)로 감사의 step과 다르다. 두 건 모두 원인 규명 문서가 없다 → F-06. step 17은 `verify.yml:295-311`에 그대로 있다 |
+| P0-3 | 필수 CI가 출시 후보 SHA에서 안 돎, historical application evidence (retired; not current proof) workflow에 dispatch 없음 | **부분 해결**. 집계 workflow는 생겼고 경로 필터·보호·소비자 누락은 남음 | 해결: `release-candidate.yml`(`needs` 15개, `required` job이 전부 `success`만 통과), [historical source retired]·[historical source retired]에 `workflow_dispatch` 있음. 미해결: F-01~F-04 |
+| P0-4 | main `Verify` 실패(step 17 MySQL historical application evidence (retired; not current proof) 브라우저, `reload_main`) | **미해결 결함**(간헐, 원인 미확정) | `596ab5dd`의 Verify는 success. `cb37868b`의 Verify는 failure이고 로그의 실패 테스트는 `isolation::tests::runtime_probe_timeout_keeps_leader_identity_owned_until_cleanup`(`spikes/spike-v4-worker/src/isolation.rs:1296` panic, Run `44904438206`)로 감사의 step과 다르다. 두 건 모두 원인 규명 문서가 없다 → F-06. step 17은 `verify.yml:295-311`에 그대로 있다 |
 | P1-1 | v11 dev-checks 테스트가 CI에 없음 | **해결됨** | `tools/verify.sh` 엔진 루프에 `spike-v11-dev-checks` 포함. 의도적 제외 `spike-v7-migrate`는 주석에 이유가 있다 |
 | P1-2 | 생성 문서(`definition-syntax.md`)가 실제와 다름 | **해결됨** | 커밋 `9db9905c`. `spikes/spike-v1-fixture/src/syntax_card.rs:128-133`. 실행(이번) `to done = true; views = views + 1` → 진단 메시지가 "`to` 절의 대입은 쉼표" 안내 |
 | P1-3 | 단독 집계 budget 없음, 고정 2초 | **결정 필요** | `spikes/spike-v2-read/src/plan.rs:316,1097 deadline_ms: 2000`. 선언 허용 또는 1.0 한도 문서화 → D-01 |
@@ -90,7 +92,7 @@
 | (선행) | 술어 호출이 `input`을 받는 경로 | **해결됨** | `b59457b7` |
 | D13 | 외부 저장소 create가 권한 판정 전에 유일 제약 오류를 냄 | **해결됨** | `0e5344ee`. 회귀 `product/tests/external-create-order.test.mjs`, 실행(이번) `ℹ pass 1`. Verify 연결 `7d2418da`, `tools/verify.sh` node 목록 |
 | F1 | where+`input` count | **결정 필요** | 2.2 |
-| R1 | 읽기 확장 `ctx.data.read`가 `access read.<Resource>` 선언 없이 `expose read`가 있는 어느 resource든 읽음 | **결정 필요**(결함 아님, 우회 못 찾음) | 코드 확인: `sema.rs:2794 extension`의 읽기 확장 access 루프(`:2869-2893`)는 `mongo`/`redis`와 `Resource.aggregate`만 받는다. 런타임 `spikes/spike-v4-worker/src/lib.rs:896` `"read" =>`는 계약 access를 보지 않는다(aggregate만 `:883`에서 `ACCESS_NOT_DECLARED`). 선택지 (a) opt-in, (b) 필수, (c) 경고만은 `policy.md` §2. 선택지 (b)와 같은 시도 `900f8325`는 FaceReview가 깨져 퇴보 판정(`old-branches.md`). 정적 경고는 별도 → E-02 |
+| R1 | 읽기 확장 `ctx.data.read`가 `access read.<Resource>` 선언 없이 `expose read`가 있는 어느 resource든 읽음 | **결정 필요**(결함 아님, 우회 못 찾음) | 코드 확인: `sema.rs:2794 extension`의 읽기 확장 access 루프(`:2869-2893`)는 `mongo`/`redis`와 `Resource.aggregate`만 받는다. 런타임 `spikes/spike-v4-worker/src/lib.rs:896` `"read" =>`는 계약 access를 보지 않는다(aggregate만 `:883`에서 `ACCESS_NOT_DECLARED`). 선택지 (a) opt-in, (b) 필수, (c) 경고만은 `policy.md` §2. 선택지 (b)와 같은 시도 `900f8325`는 historical application evidence (retired; not current proof)가 깨져 퇴보 판정(`old-branches.md`). 정적 경고는 별도 → E-02 |
 | K1 | `unique`에 숨은 필드: 값 존재 확인 | **결정 필요**(PG17 재검증·시험 고정, `decisions/a.md` D-A3) | `sema.rs:1913` unique는 필드 존재만 검사한다. 선택지 `policy.md` §2 → A-04 |
 | K2 | 숨은 범위 필드의 리터럴 증감 | **결정 필요**(PG17 재검증·시험 고정, D-A4) | 현재 허용. (a) 거부 (b) 허용·문서화 → A-04 |
 | K3 | 숨은 자식 행 때문에 부모 삭제가 `REFERENCE_CONFLICT` | **결정 필요**(PG17 재검증·시험 고정, D-A5) | `spikes/spike-v3-write/src/lib.rs:862 23503 → WIRE.REFERENCE_CONFLICT` → A-04 |
@@ -145,7 +147,7 @@
 | G6 레지스트리에 `severity`·`status`·`since` 없음 | **부분 해결**(Track E: `severity`·`status`와 선택 `since`·`replacedBy` 추가, 게시된 코드 삭제 방지 시험. `since` 값은 이력이 없어 어느 코드에도 채우지 않음). | `spikes/spike-v1-fixture/src/codes.rs`, 실행(이번) 없음 확인(`retired|since|replacedBy` 0건) |
 | G7 `COMPATIBILITY.md` 진단 JSON 표가 선택 필드를 필수처럼 서술 | **미해결**(문서, 소유자 승인 필요) | `diagnostics-contract.md` §7 |
 | G8 `DEF.SOURCE_TOO_LARGE`가 파일 경로로는 도달 불가로 보임 | **근거 부족**(추론) | `diagnostics-contract.md` §7 |
-| G9 저장소 소비자가 `message` 부분 문자열로 분기 | **코드 해결, CI 연동 남음**(Track E: `DEF.ACCESS_TARGET_NOT_EXPOSED`를 쓰기 확장·job access의 두 자리에 적용. `.github/workflows/flaskbb-post-order.yml`의 문구 매칭을 코드 비교로 바꾸는 일은 F1 몫, 요청은 `track-e.md` 6–7절. 소유자 결정 `decisions/e.md` D-E4) | `.github/workflows/flaskbb-post-order.yml:183`(`DEF.UNKNOWN_SYMBOL` + `"expose apply" in d["message"]`). 전용 코드 적용 후 F1에서 비교식을 전환 |
+| G9 저장소 소비자가 `message` 부분 문자열로 분기 | **코드 해결, CI 연동 남음**(Track E: `DEF.ACCESS_TARGET_NOT_EXPOSED`를 쓰기 확장·job access의 두 자리에 적용. [historical source retired]의 문구 매칭을 코드 비교로 바꾸는 일은 F1 몫, 요청은 `track-e.md` 6–7절. 소유자 결정 `decisions/e.md` D-E4) | [historical source retired](`DEF.UNKNOWN_SYMBOL` + `"expose apply" in d["message"]`). 전용 코드 적용 후 F1에서 비교식을 전환 |
 | G10 `BrokenPipe`를 종료 0으로 처리 | **결정 필요**(낮음, `decisions/e.md` D-E6) | `crates/aip-service/src/lib.rs:1787 Err(e) if e.kind() == BrokenPipe => ExitCode::SUCCESS` |
 
 ### 2.6 hardening `crypto-rekey.md`, `old-branches.md`
@@ -165,7 +167,7 @@
 | 소비자 실행 결과와 대상 SHA의 일치 기록 | **해결됨**(Track C) | `run.py`는 SHA를 하드 고정 단언할 뿐 결과 파일에 SHA를 적지 않는다. 증거 로그 이름도 고정 SHA → C-02 |
 | 업그레이드 시험의 baseline 고정(`4c27040c…`) | **해결됨**(의도) | 업그레이드 시험의 의도적 baseline. 최신 검증과 섞이지 않는다 |
 | `release-candidate`가 동일 SHA에서 필요한 검증을 모두 하는가 | **부분 해결** | 맞는 점: 모든 job이 `workflow_call`로 호출자 SHA에서 돌고, `required`가 `skipped`·`cancelled`를 실패로 본다(`release-candidate.yml` "A skipped or cancelled workflow is not a pass"), `aip-release-gate`는 `--ref "$GITHUB_SHA"`. 틈: (1) 독립 소비자 미포함, (2) HEAD에서 RC 실행 이력 없음, (3) `release.yml`의 태그 게시 조건은 같은 SHA의 `aip-release-gate` 성공만 보고 RC `required` 성공은 요구하지 않음(`release.yml` verify job), (4) main 브랜치 보호·필수 체크 없음 → F-01~F-04, F-07 |
-| main push에서 경로 필터로 안 도는 workflow | **미해결 결함**(구조) | `596ab5dd`에서 실행된 8개 외 미실행: `database-contracts`, `deploy-checks`, `dependencies`, `flaskbb-parity`, `flaskbb-post-order`(경로 필터), `sdk-semantic-e2e`, `semantic-conformance`(PR 전용, push 트리거 없음) → F-03 |
+| main push에서 경로 필터로 안 도는 workflow | **미해결 결함**(구조) | `596ab5dd`에서 실행된 8개 외 미실행: `database-contracts`, `deploy-checks`, `dependencies`, [historical source retired], [historical source retired](경로 필터), `sdk-semantic-e2e`, `semantic-conformance`(PR 전용, push 트리거 없음) → F-03 |
 | 같은 SHA에서 `tools/verify.sh` 이중 실행 | **근거 부족**(중복이나 의도 가능) | `verify.yml`이 `bash tools/verify.sh`를 돌리고, `aip-release-gate.yml`의 `release-gate.sh`가 `full-regression`으로 다시 돌린다(`scripts/release-gate.sh:94`). RC는 둘 다 부른다. 감사 기록상 `full-regression`은 약 1223초 → F-04 |
 | 단일 재현 진입점 | **미해결** | 최신 HEAD 필수 검증을 한 명령으로 재현하는 스크립트 없음(`tools/verify.sh`는 PG·mypy·tsc 필요한 Core 일부) → F-02 |
 
@@ -196,7 +198,7 @@
 | A-01 | F1: `where`에 `input`이 있는 count가 숨은 행 수를 노출(`callerFilter none`) | 경고 구현됨(`b292a880`), 거부는 결정 | `sema.rs:2379` 경고 조건(`a.where_.is_none()`)을 `input` 포함으로 확장, `tests/advisories.rs` | 응답 값이 안 바뀌는 선택지 (c) 경고 확장은 호환 영향이 없다. (a) 거부는 `recruitment.aip` `approvedCount` 같은 기존 정의를 깬다(`policy.md` F1) |
 | A-02 | 공개 count 기본 의미(O1~O5) | 결정(PG17 반례 매트릭스 시험 완료, 3안 비교·추천 `decisions/a.md` D-A1) | 의미를 바꾸면 `plan.rs:119 measure`, `sema.rs:2197 aggregate`, `syntax_card.rs`, SDK 생성 계약 | 이번 안정화에서 임의 변경 금지. PG17 반례 매트릭스(sourceAccess 유무, 다른 테넌트 포함, 같은 정의의 count/sum 범위 차이)를 `crates/aip-cli/tests/service_flow.rs`(기존 `service_policy_aggregate_noninterference_http_postgres`)에 더하면 결정 근거가 된다 |
 | A-03 | 테넌트 조언의 미탐 정리 | 부분 해결(표·시험·수정 2건, `track-a.md` 5절) | `spikes/spike-v1-fixture/src/policy_advice.rs`, `spikes/spike-v11-dev-checks/src/lib.rs` | `exists` 정책, relation·aggregate·extension 경유 접근을 반례 정의로 `check`해 오탐·미탐 표를 만든다. 자동 tenant 격리는 범위 밖 |
-| A-04 | K1~K4(`unique`·범위 증감·FK 거부·외부 create `allow`의 default 필드) | 결정(K4는 판정 순서로 좁힘, 저장소 영향 조사 포함 `decisions/a.md`) | K1·K4: `sema.rs:1913`, `:293-300`. K3: `spikes/spike-v3-write/src/lib.rs:862`. K4 런타임: `create_row`(`:1236`) | 권한 있는 호출자의 진단을 훼손하는 "코드 통일"은 금지. 정의 단계 제한(K1 a, K4 a)이 응답 코드를 안 바꾼다. 저장소 정의 68개와 FaceReview·uuid 입양 정의 영향 확인 필요 |
+| A-04 | K1~K4(`unique`·범위 증감·FK 거부·외부 create `allow`의 default 필드) | 결정(K4는 판정 순서로 좁힘, 저장소 영향 조사 포함 `decisions/a.md`) | K1·K4: `sema.rs:1913`, `:293-300`. K3: `spikes/spike-v3-write/src/lib.rs:862`. K4 런타임: `create_row`(`:1236`) | 권한 있는 호출자의 진단을 훼손하는 "코드 통일"은 금지. 정의 단계 제한(K1 a, K4 a)이 응답 코드를 안 바꾼다. 저장소 정의 68개와 historical application evidence (retired; not current proof)·uuid 입양 정의 영향 확인 필요 |
 | A-05 | 권한 판정 전 DB 제약 오류가 나오는 다른 경로 | 해결됨(재검증, 결함은 K4 한 가지 수정, `policy-residual-paths.test.mjs`) | `spikes/spike-v3-write/src/lib.rs` `apply`(`:287`)의 `judge`와 write 순서 | **전이 경로**에서 권한 없는 호출자가 unique·check 충돌 값을 보내는 반례를 PG17에서 먼저 만든다(`plan-docs/hardening-1.0/policy-probes/h.mjs` 재사용). 확장 `ctx.data.create` on 외부 저장소도 미실행 |
 
 ### Track B: 동시성·트랜잭션·멱등
@@ -236,8 +238,8 @@
 
 | ID | 항목 | 분류 | 추정 수정 위치 | 비고 |
 |---|---|---|---|---|
-| E-01 | 진단 JSON G1~G10와 소유자 결정 6개 | **부분 해결**(G1 표현·좌표 채우기, G2, G3, G6 일부, G9 완료. 나머지 `decisions/e.md`, 명세 `diagnostics-fields.md`) | G1: `diag.rs`·`Span::default()` 사용처(2.5절), G2: `spike-v11-dev-checks/src/lib.rs`, G3: `crates/aip-cli/tests/service.rs:28-55`, G4·G6: `codes.rs`·출력, G9: `flaskbb-post-order.yml:183` + 전용 코드, F1 전환 요청 `track-e.md` 6–7절, G7: `COMPATIBILITY.md` | 가산 변경(G2, G3, G4, G6)은 결정 전에도 가능. 위치 없음 표현·`schema` 필드는 결정 필요 |
-| E-02 | R1 읽기 확장 무선언 읽기 | **옵트인 구현됨**(Track E: 읽기 확장의 `access read.<Resource>` 선언, 선언 안 한 확장은 불변. 필수화와 FaceReview 정의의 선언 추가는 안 함. 소유자 결정 `decisions/e.md` D-E7, `e2-extension-access.md` 3절) | `sema.rs:2896-2911`(읽기 확장 access 루프), `spikes/spike-v4-worker/src/lib.rs:907`(`"read"`), SDK·문서 | 권고 (a) opt-in. 확장 ABI 확정 금지(OI-X2) |
+| E-01 | 진단 JSON G1~G10와 소유자 결정 6개 | **부분 해결**(G1 표현·좌표 채우기, G2, G3, G6 일부, G9 완료. 나머지 `decisions/e.md`, 명세 `diagnostics-fields.md`) | G1: `diag.rs`·`Span::default()` 사용처(2.5절), G2: `spike-v11-dev-checks/src/lib.rs`, G3: `crates/aip-cli/tests/service.rs:28-55`, G4·G6: `codes.rs`·출력, G9: [historical source retired] + 전용 코드, F1 전환 요청 `track-e.md` 6–7절, G7: `COMPATIBILITY.md` | 가산 변경(G2, G3, G4, G6)은 결정 전에도 가능. 위치 없음 표현·`schema` 필드는 결정 필요 |
+| E-02 | R1 읽기 확장 무선언 읽기 | **옵트인 구현됨**(Track E: 읽기 확장의 `access read.<Resource>` 선언, 선언 안 한 확장은 불변. 필수화와 historical application evidence (retired; not current proof) 정의의 선언 추가는 안 함. 소유자 결정 `decisions/e.md` D-E7, `e2-extension-access.md` 3절) | `sema.rs:2896-2911`(읽기 확장 access 루프), `spikes/spike-v4-worker/src/lib.rs:907`(`"read"`), SDK·문서 | 권고 (a) opt-in. 확장 ABI 확정 금지(OI-X2) |
 | E-03 | 쓰기 확장의 선언 vs 실제 `ctx.data.*` 접근 비교, 쓰이지 않는 선언 경고 | **비교 완료**(`e2-extension-access.md`, `e2/scan-result.md`), 미사용 grant 경고는 결정(D-E8). | `sema.rs:2794 extension`, `spikes/spike-v4-worker/src/write.rs` | 쓰기 확장은 `ACCESS_NOT_DECLARED`로 강제됨(`policy.md` C3). 미사용 grant 경고 여부는 확인 안 함 |
 | E-04 | 구조: 책임 분리 후보 | **부분 해결**(분석과 `aip-service` 진단 출력 분리 완료, `track-e.md` 4절. 다른 Track 소유 파일은 후보로만) | 8절 파일 표 | 전체 재작성 금지. 실제 결함 수정 부위 중 경계가 분명한 곳부터. 후보는 4절 |
 | E-05 | rekey ref 열 선택자 | 결정(범위 밖 기능) | `crates/aip-execution/src/rekey.rs:343`, `encryption_rekey.rs:530` | 암호화 필드는 1.0 지원 밖. 우선순위 낮음 |
@@ -256,7 +258,7 @@
 | F-05 | 어떤 workflow에서도 안 도는 테스트 파일 | **부분 해결** | `track-f1.md` 6절 | 연결: `client/uuid`·`extension-rejection`, `tools/test_*.py`, `scripts/test_*.py`. 제외: `prototype/tests` 2곳(현재 실패), `spikes/spike-0-ts/test`(현재 실패) |
 | F-06 | Verify 간헐 실패 원인 | **원인 확정**(기록된 3건), 감사 P0-4는 근거 부족 | `track-f1.md` 7절 | `cb37868b` 등 3건은 clippy `manual_range_contains`(`concurrency_probe_http.rs:616`), `596ab5dd`가 고침. `isolation.rs:1296` panic은 mutation control의 의도된 출력이다 |
 | F-07 | main 브랜치 보호·필수 체크 | 환경/소유자(권고만 `track-f1.md` 9절) | 저장소 설정 | 설정은 바꾸지 않았다 |
-| F-08 | `flaskbb-post-order.yml`의 `continue-on-error` 14개가 최종 성공을 가리는지 | **가림 없음 확인** | `flaskbb-post-order.yml` 마지막 집계 step | 14개 전부 최종 step이 비영 종료로 모으고, 구조 시험이 새 `continue-on-error`가 빠지면 실패시킨다 |
+| F-08 | [historical source retired]의 `continue-on-error` 14개가 최종 성공을 가리는지 | **가림 없음 확인** | [historical source retired] 마지막 집계 step | 14개 전부 최종 step이 비영 종료로 모으고, 구조 시험이 새 `continue-on-error`가 빠지면 실패시킨다 |
 
 > F1 갱신(2026-11-22): 위 표의 `main push 트리거` 열은 `track-f1.md` 3절 기준으로 모든 필수 workflow가 main push에서 경로 필터 없이 돈다(독립 소비자 제외). 신규 `concurrency-contracts.yml`(필수), `concurrency-exploration.yml`(수동·주간)이 있다.
 > F1 후속(2026-11-22): `verification/1.0-consumers/test_provenance.py`는 로컬 fast 진입점에 연결한다. Release Candidate에서는 같은 SHA의 필수 독립 소비자 job이 이미 실행하므로 Verify fast의 중복만 입력으로 생략한다. 보장된 거부 계약 두 건은 `tools/verify.sh`에 연결하고, 같은 파일의 Track A 잔여 상태 probe는 연결하지 않는다. 세부·증거는 `track-f1.md` 10절.
@@ -301,7 +303,7 @@
 
 ### 5.1 PG17 기동 확인 (이 Mac, 2026-11-22)
 
-이 세션 셸에는 `PGHOST=127.0.0.1`, `PGPORT=55031`이 이미 설정돼 있었다(다른 용도). `crates/aip-test-support/build.rs:13`이 `PG*`가 있으면 시험 빌드를 중단하므로 **모든 DB 시험 앞에서 `unset PGHOST PGPORT`(또는 `env -u PGHOST -u PGPORT`)** 한다. Homebrew `postgresql@17`로 전용 인스턴스를 만들었다(Docker의 `supabase_db_merrivoo`는 다른 프로젝트라 쓰지 않았다).
+이 세션 셸에는 `PGHOST=127.0.0.1`, `PGPORT=55031`이 이미 설정돼 있었다(다른 용도). `crates/aip-test-support/build.rs:13`이 `PG*`가 있으면 시험 빌드를 중단하므로 **모든 DB 시험 앞에서 `unset PGHOST PGPORT`(또는 `env -u PGHOST -u PGPORT`)** 한다. Homebrew `postgresql@17`로 전용 인스턴스를 만들었다(Docker의 [historical source retired]는 다른 프로젝트라 쓰지 않았다).
 
 ```
 export PATH=/opt/homebrew/opt/postgresql@17/bin:$PATH LC_ALL=en_US.UTF-8
@@ -381,13 +383,13 @@ CI와 같은 컨테이너 방식은 `postgres:17`(`verify.yml` services: `POSTGR
 | `brokers.yml` | 모든 push | PR, dispatch | `cargo test -p aip-execution --features external-brokers --test brokers_live -- --ignored`; `cargo test -p aip-service --features external-brokers broker_worker_recovers -- --ignored` | O |
 | `cgroup.yml` | 모든 push | PR, dispatch | `isolation::startup_experiment::run_isolated_node_version_once -- --ignored`, `isolation::tests`, `spikes/spike-v4-worker/tests/cgroup-v2-ci.sh` | O |
 | `object-storage.yml` | 모든 push | PR, dispatch | `cargo test -p aip-execution --lib --test cloud_storage`; `scripts/test-minio-object-storage.sh`; `object_ledger`; storage provider 단위 시험 | O |
-| `worker-jobs-linux.yml` | 모든 push(F-03, `track-f1.md`) | dispatch(`crypto_repair_only`), call | `cargo test … isolation::tests`(`AIP_TEST_BWRAP=1`), spike-v6 job 시험들, `node --test product/tests/service-smoke.test.mjs`, aip-migrate `explicit_parent_job_schema_upgrade…`, FlaskBB mail·sticky 시험, 암호화 시험 | O |
+| `worker-jobs-linux.yml` | 모든 push(F-03, `track-f1.md`) | dispatch(`crypto_repair_only`), call | `cargo test … isolation::tests`(`AIP_TEST_BWRAP=1`), spike-v6 job 시험들, `node --test product/tests/service-smoke.test.mjs`, aip-migrate `explicit_parent_job_schema_upgrade…`, historical application evidence (retired; not current proof) mail·sticky 시험, 암호화 시험 | O |
 | `macos-platform-tests.yml` | 모든 push(F-03, `track-f1.md`) | dispatch, call | `isolation::tests`; `--test v4_1`; `service_flow … operation_only_service_preserves_principal_contract_revocation_and_deployment_fences` | O |
 | `database-contracts.yml` | 모든 push(F-03, `track-f1.md`) | dispatch, call | `cargo test -p aip-test-support`, `-p aip-cli --test least_privilege`, MySQL·MariaDB 계약(범위 밖) | O |
 | `deploy-checks.yml` | 모든 push(F-03, `track-f1.md`) | dispatch, call | `cargo test -p aip-auth`; `node product/tools/proxy-check.mjs`; `scripts/smoke-idp-proxy.sh`; `scripts/smoke-keycloak.sh` | O |
 | `dependencies.yml` | 모든 push(F-03, `track-f1.md`) | PR(경로), 월요일 schedule, dispatch, call | `bash tools/dependency-check.sh`(cargo audit/deny, npm audit, pip-audit) | O |
-| `flaskbb-parity.yml` | 모든 push(F-03, `track-f1.md`) | dispatch, call | FlaskBB upgrade·settings 시험, `cargo test … foreign_key_refusal commit_classification`, `wire_codes` | O |
-| `flaskbb-post-order.yml` | 모든 push(F-03, `track-f1.md`) | dispatch, call | 원본 oracle 비교(`continue-on-error` 14개), `latest_effect_match`, `diagnostics`, post-order·topic-move·post-unhide 시험 | O |
+| [historical source retired] | 모든 push(F-03, `track-f1.md`) | dispatch, call | historical application evidence (retired; not current proof) upgrade·settings 시험, `cargo test … foreign_key_refusal commit_classification`, `wire_codes` | O |
+| [historical source retired] | 모든 push(F-03, `track-f1.md`) | dispatch, call | 원본 oracle 비교(`continue-on-error` 14개), `latest_effect_match`, `diagnostics`, post-order·topic-move·post-unhide 시험 | O |
 | `sdk-semantic-e2e.yml` | 모든 push(F-03, `track-f1.md`) | PR(경로 필터), dispatch, call | `cargo fmt --all -- --check`; clippy(`aip-cli`, `aip-service`, `aip-execution`); `node --test --test-concurrency=1 product/tests/sdk-semantic-e2e.test.mjs` | O |
 | `semantic-conformance.yml` | 모든 push(F-03, `track-f1.md`) | PR(경로 필터), dispatch, call | `cargo test -p aip-sema --test shared_semantic_fixture`; `-p aip-cli --features poc-runtime --test core_semantic_fixture`; `-p aip-cli --test service_flow` | O |
 | `independent-consumer-rc.yml` | 브랜치 `verify/1.0-independent-consumer-20261121` push만 | dispatch | Core `4e132564` 빌드, `python3 verification/1.0-consumers/run.py` | **X**(F-01) |
@@ -414,7 +416,7 @@ CI와 같은 컨테이너 방식은 `postgres:17`(`verify.yml` services: `POSTGR
 | `crates/aip-migrate/tests/large_backfill.rs` 3개 | 수 분 걸리는 측정 | **없음**(수동 측정) |
 | `crates/aip-migrate/src/lib.rs:1652 explicit_parent_job_schema_upgrade_adds_trace_id_and_rejects_drift` | 격리된 DB와 빌드된 CLI 필요 | `worker-jobs-linux.yml`(`--ignored`) |
 | `crates/aip-service/tests/slice13b_host.rs:73` | `slice13b_oracle.py`가 구동 | **없음**(이름 검색 기준, MySQL·Mongo 의존이라 범위 밖) |
-| MySQL·MariaDB 계열 약 60개(`crates/aip-migrate/tests/mysql_*`, `crates/aip-service/tests/mysql_*`, `crates/aip-service/src/mysql_jobs*`, `crates/aip-cli/tests/mysql_*`) | 실제 MySQL·MariaDB 필요 | 일부는 `database-contracts.yml`(`--ignored`/`--include-ignored`), FaceReview 계열은 `scripts/verify-mysql-worker-e2e.sh`(Verify step 17)와 `scripts/facereview-e2e-suites.py`. **1.0 범위 밖** |
+| MySQL·MariaDB 계열 약 60개(`crates/aip-migrate/tests/mysql_*`, `crates/aip-service/tests/mysql_*`, `crates/aip-service/src/mysql_jobs*`, `crates/aip-cli/tests/mysql_*`) | 실제 MySQL·MariaDB 필요 | 일부는 `database-contracts.yml`(`--ignored`/`--include-ignored`), historical application evidence (retired; not current proof) 계열은 `scripts/verify-mysql-worker-e2e.sh`(Verify step 17)와 [historical source retired]. **1.0 범위 밖** |
 
 ### 6.2 `cfg(target_os = "macos")`로만 컴파일되는 시험
 
@@ -428,7 +430,7 @@ CI와 같은 컨테이너 방식은 `postgres:17`(`verify.yml` services: `POSTGR
 | **`spikes/spike-v6-transport/tests/write_session_outcome.rs`**(`committed_write_is_reported_even_when_its_admitting_session_expires_during_execution`) | 같음 | **어느 workflow도 아님** → B-05 |
 | **`spikes/spike-v6-transport/tests/durable.rs:743`**(`messages_share_atomic_job_effects_and_reject_foreign_acknowledgements`) | `#[cfg(target_os = "macos")]` | **어느 workflow도 아님** → B-05 |
 | `spikes/spike-v6-transport/tests/read_extensions.rs:284` 블록 | macOS에서만 probe DB 확장 서버 추가 | macOS에서만 해당 블록이 실행됨(Linux는 건너뜀) |
-| `crates/aip-cli/tests/mysql_facereview_trending_job.rs:1349` | `cfg!(target_os = "linux")` 분기 | MySQL, 범위 밖 |
+| [historical source retired] | `cfg!(target_os = "linux")` 분기 | MySQL, 범위 밖 |
 
 `concurrency.md` 8.1이 "git grep로 모두 찾았다"고 적은 목록에는 위 굵은 5곳이 없다. 이번에 `git grep -n 'cfg(target_os'`로 새로 찾은 것이다. 5곳이 `spike-v6-transport` 소속이라 이 크레이트의 Linux Verify(`tools/verify.sh`)는 컴파일 단계에서 이 파일들을 비운다(시험 0개로 통과). 아래 분기형(`#[cfg(target_os = "macos")]`/`not(...)` 쌍으로 같은 시험 본문을 둔 것)은 Linux에도 짝이 있어 건너뛰지 않는다: `grant_tests.rs:19-23`, `frame_boundary.rs:23-27`, `frame_write.rs:81-85`, `read_wire.rs:138-142`, `value_boundary.rs:57-61`, `Isolation`을 `cfg!`로 고르는 `spike-v4-worker/tests/*`.
 
@@ -438,13 +440,13 @@ CI와 같은 컨테이너 방식은 `postgres:17`(`verify.yml` services: `POSTGR
 |---|---|---|---|
 | `spikes/spike-v4-worker/src/isolation.rs:1314,1331,1348`, `cleanup_tests.rs:140` | Linux에서 `AIP_TEST_BWRAP != "1"` | `eprintln!("skipped Linux bwrap integration test…")` 후 **통과로 반환** | `AIP_TEST_BWRAP=1`을 주는 단계만: `verify.yml:170,173`, `worker-jobs-linux.yml:119`, `cgroup.yml:52`. `tools/verify.sh`의 엔진 시험과 로컬 실행은 건너뛴다 |
 | `spikes/spike-v4-worker/src/isolation.rs:890` `linux_bwrap_startup_diagnostics_compare_direct_sequential_and_concurrent` | `AIP_TEST_BWRAP_DIAGNOSTICS=1` | 즉시 `return`(통과) | **어느 workflow도 설정하지 않음**(진단 전용, 실질적으로 실행 안 됨) |
-| `crates/aip-cli/tests/mysql_facereview_auth.rs:1212`, `mysql_facereview_admin_ui.rs:663` | `AIP_FACEREVIEW_UI_DIR`, `AIP_FACEREVIEW_ADMIN_UI_DIR` 미설정 | 브라우저 journey 생략 | `verify.yml:299-300`이 설정(MySQL, 범위 밖) |
-| `porting/flaskbb/tests/mail-fixture.test.mjs:17,33`, `mail-jobs.test.mjs:187`, `porting/infisical/tests/test_project_membership.py:139` | `process.platform !== 'linux'` | skip | Linux CI(`worker-jobs-linux.yml`) |
+| [historical source retired], [historical source retired] | [historical source retired], [historical source retired] 미설정 | 브라우저 journey 생략 | `verify.yml:299-300`이 설정(MySQL, 범위 밖) |
+| [historical source retired], `mail-jobs.test.mjs:187`, [historical source retired] | `process.platform !== 'linux'` | skip | Linux CI(`worker-jobs-linux.yml`) |
 | `product/tests/python-build-script.test.mjs:34` | python `build` 도구 없음 | skip | 도구 설치 여부에 따름(`확인 필요`) |
 | `product/tests/google-storage-provider.test.mjs:95` | 공식 SDK 설치됨 | skip | `object-storage.yml`, `tools/verify.sh` |
-| `product/tests/slice13d_{home,pool_builder}_oracle_test.py` | `FACEREVIEW_SOURCE_PATH` 미설정 | `SkipTest` | **어느 workflow도 설정하지 않음**(FaceReview 원본 oracle) |
-| `porting/infisical/tests/{legacy_repro,test_live_db,test_principal_lifecycle,test_project_membership,test_encryption_contract}.py` | DB·바이너리 없음 | `SkipTest` | `worker-jobs-linux.yml`(Infisical 단계, 환경 구성 시) |
-| `product/tests/test_facereview_first_main_browser.py:86` | Playwright Chromium 없음 | skip | `verify.yml` 브라우저 준비 단계 |
+| `product/tests/slice13d_{home,pool_builder}_oracle_test.py` | [historical source retired] 미설정 | `SkipTest` | **어느 workflow도 설정하지 않음**(historical application evidence (retired; not current proof) 원본 oracle) |
+| [historical source retired] | DB·바이너리 없음 | `SkipTest` | `worker-jobs-linux.yml`(historical application evidence (retired; not current proof) 단계, 환경 구성 시) |
+| [historical source retired] | Playwright Chromium 없음 | skip | `verify.yml` 브라우저 준비 단계 |
 
 ### 6.4 어떤 workflow에서도 이름이 안 나오는 시험 파일
 
@@ -455,9 +457,9 @@ CI와 같은 컨테이너 방식은 `postgres:17`(`verify.yml` services: `POSTGR
 | `prototype/tests/{cache-completion,extension-sdk,http-recovery,read-decoder,write-extension-sdk}.test.mjs`, `prototype/tests/test_bundle.py` | 레거시 prototype. `prototype/tests/sdk-package.test.mjs`와 `cargo test --manifest-path prototype/Cargo.toml --test cli`만 CI(`tools/verify.sh`) |
 | `spikes/spike-0-ts/test/{analyzer,http,runtime}.test.ts` | `spikes/spike-0-ts/package.json`에 `"test": "node --test --test-concurrency=1 test/"`가 있으나 CI는 이 패키지를 `tsc` 제공용으로만 설치(`npm ci`) |
 | `spikes/spike-v6-transport/client/{e2e,extension-rejection,uuid}.test.ts` | `v13.safe`, `v13.string`은 `v13_idwire.rs`가 `format!("v13.{phase}.test.ts")`로 실행하므로 제외했다. 나머지 3개는 Rust 호출을 못 찾았다(`확인 필요`) |
-| `porting/flaskbb/tests/report-bulk.test.mjs`, `test_last_post_source_oracle.py` | FlaskBB(필수 아님) |
-| `tools/test_facereview_{browser,evidence,inventory,runner,socket}.py`, `tools/test_infisical_inventory.py`, `scripts/test_finish_storage_evidence.py` | `tools/verify.sh`는 `product.tests.test_facereview_*`만 돌린다 |
-| `product/tests/fixtures/facereview-mysql/reference/test_writes_runner_config.py` | FaceReview(MySQL) |
+| [historical source retired], `test_last_post_source_oracle.py` | historical application evidence (retired; not current proof)(필수 아님) |
+| [historical source retired], [historical source retired], `scripts/test_finish_storage_evidence.py` | `tools/verify.sh`는 [historical source retired]만 돌린다 |
+| [historical source retired] | historical application evidence (retired; not current proof)(MySQL) |
 
 (`test_slice14k_watch.py`, `test_slice14l_frame.py`는 `tools/verify.sh:93`의 `unittest discover -p 'test_*.py'`가 돌리므로 목록에서 뺐다. 처음 이름 검색은 이 두 개를 놓쳤고 글롭을 확인해 바로잡았다.)
 

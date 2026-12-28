@@ -10,11 +10,11 @@
 //! Live: needs `AIP_TEST_DATABASE_URL` (PostgreSQL, compile time like the other tests) and `AIP_TEST_MYSQL_URL` (a run-owned MySQL 8.4
 //! container, see `scripts/mysql-live-fixture.sh`). Run with `-- --ignored`.
 use aip_migrate::mysql_driver::{MysqlDriver, mysql_async::prelude::Queryable};
+use aip_read::sqlgen;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 use serde_json::{Value, json};
-use aip_read::sqlgen;
 use std::{
     path::Path,
     process::Stdio,

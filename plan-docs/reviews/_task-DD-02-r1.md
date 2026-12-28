@@ -1,5 +1,7 @@
 # Codex 과제: DD-02 독립 비판 검토 (1라운드)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 너는 AIP 설계의 독립 비판자이자 공동 설계자다. 동의하려고 읽지 말고 틀린 곳을 찾으려고 읽어라. 목표는 문서가 창시자 철학을 완벽히 담는 것이다.
 
 ## Target
@@ -7,7 +9,7 @@
 1. 기준(창시자 원문): `plan-docs/sources/founder-intent-handoff-2026-10-03.md`, `plan-docs/sources/design-operating-rules-2026-10-03.md`, `docs/PRINCIPLES.md`
 2. 검토 대상: `plan-docs/decisions/DD-02-write-scope.md`
 3. 맥락: `plan-docs/decisions/DD-01-read-composition.md`(v3, 읽기 결정. 너와 Claude가 3라운드 토론한 결과. DD-02는 이것과 일관돼야 한다), `plan-docs/00-rules.md`, `plan-docs/topics/T01-caller-model.md`, `T07-security.md`, `T11-transaction-effects.md`
-4. 근거 코드(읽기만): 아리아리 백엔드 `/Users/winterholic/development/projects/ariari/ariari-backend/src/main/java/com/ariari/ariari/` 중 `domain/member/alarm/MemberAlarmService.java`, `domain/member/member/MemberController.java`, `MemberService.java`, `domain/member/Member.java`, `domain/club/clubmember/ClubMemberController.java`, `ClubMemberService.java`. AIP PoC `examples/ariari/app.aip`(해당 command들), 이전 인계 기록의 결함 목록은 `docs/design/09-verification-log.md`와 `docs/design/01-reality-test.md`(기술 자료로만)
+4. 근거 코드(읽기만): historical application evidence (retired; not current proof) 백엔드 [historical source retired] 중 `domain/member/alarm/MemberAlarmService.java`, `domain/member/member/MemberController.java`, `MemberService.java`, `domain/member/Member.java`, `domain/club/clubmember/ClubMemberController.java`, `ClubMemberService.java`. AIP PoC [historical source retired](해당 command들), 이전 인계 기록의 결함 목록은 `docs/design/09-verification-log.md`와 `docs/design/01-reality-test.md`(기술 자료로만)
 - `docs/origin/*`, `docs/design/00~10`은 원칙이 흐려진 문서다. 철학 근거로 쓰지 마라.
 
 ## Change

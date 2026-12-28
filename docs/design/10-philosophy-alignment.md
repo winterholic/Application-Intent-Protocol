@@ -1,5 +1,7 @@
 # 10. 철학 정합성 검토 (2026-10-01)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 2026-10-02: 이 검토의 기준(`philosophy_handoff_2026-10-01.md`)은 창시자가 원래 의도에서 흐려졌다고 판단한 문서다. 이후 기준은 `docs/PRINCIPLES.md`, 재검토 결과는 `11-founder-intent-audit.md`. 특히 §8 질문 1의 선택지 (a)(`.aip` 정본)는 기각됐다(D-R6).
 
 > 상태: 검토 보고. 기준 문서는 `docs/origin/philosophy_handoff_2026-10-01.md`(이하 "철학 문서", §번호는 그 문서의 절). 결정 상태는 `docs/DECISIONS.md`가 정본이다.
@@ -14,7 +16,7 @@
 | 실행 계획 | SQL을 컴파일 시점에 고정한 계획. 기존 이름 `aip-ir`을 실제 역할대로 `aip-plan`으로 바꿨다 | `crates/aip-plan`, `crates/aip-pg` |
 | 런타임 | axum HTTP, 트랜잭션, 잠금 순서, outbox, 멱등, 타이머, job, webhook, rule | `crates/aip-runtime` |
 | Presentation | `/aip/describe` 계약, TS 클라이언트 생성 | `aip-plan/src/contract.rs`, `tsgen.rs` |
-| 실증 | 아리아리(70+ intent), Shop 두 도메인을 실제 PostgreSQL에서 e2e | `crates/aip-cli/tests` |
+| 실증 | historical application evidence (retired; not current proof)(70+ intent), Shop 두 도메인을 실제 PostgreSQL에서 e2e | `crates/aip-cli/tests` |
 
 ## 2. 철학과의 일치 여부
 
@@ -22,7 +24,7 @@
 |---|---|---|
 | §1 의도 선언, 런타임이 검증·실행 | 일치 | 권한, 상태 전이, 불변식, 멱등, 효과 등급을 선언하고 런타임이 강제한다 |
 | §2.1 AI-native, §2.2 하나의 정규 표현 | 대체로 일치 | 문법이 표현을 하나로 묶고(`02-language.md`), 진단이 코드·도움말을 낸다. 단 "비표준 표현 → 표준 표현 제안"은 일부 진단에만 있다 |
-| §2.3 표현 제한, 능력 보존 | 일치(검증 진행 중) | 커버리지 카탈로그 203건, 아리아리 전체 포팅 |
+| §2.3 표현 제한, 능력 보존 | 일치(검증 진행 중) | 커버리지 카탈로그 203건, historical application evidence (retired; not current proof) 전체 포팅 |
 | §3 SPR | 부분 일치 | Specification(`.aip`)과 Runtime은 분리돼 있다. 그러나 Presentation 산출물(계약, TS 타입)이 **실행 계획에서** 파생된다(§3.2) |
 | §4 공통 Semantic IR | **불일치 → 이번 회차에 착수** | §3.1 |
 | §4.2 TypeScript DSL 우선 | **충돌** | 현재 작성 언어는 `.aip`. §5 질문 1 |

@@ -1,5 +1,7 @@
 # 04. Safety Matrix: 무엇을 언제 보장하는가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 상태: Proposed · 과장하지 않기 위한 문서. `aip verify`의 출력과 계약(contract)의 `guarantees` 필드는 이 표에서 생성된다.
 
 ## 1. 보장 등급
@@ -63,7 +65,7 @@
 | 43 | 비즈니스 규칙 자체의 오류 (잘못된 요구사항) | | | | | ● | AIP는 선언된 규칙을 지킬 뿐, 규칙이 옳은지는 모른다 |
 | 44 | escape hatch 함수의 논리 오류 | | | | | ● | 순수성과 자원 한도만 보장 |
 | 45 | 외부 시스템의 서명 위반 (멱등이라더니 아님) | | | | | ● | extension conformance 테스트가 줄이지만 보장은 못 함 |
-| 46 | 같은 식을 비교 양변에 사용 (자기 비교) | | ● | | | | W-SELF-COMPARE. 아리아리 `isHigherRoleTypeThan(m, m)` 유형 |
+| 46 | 같은 식을 비교 양변에 사용 (자기 비교) | | ● | | | | W-SELF-COMPARE. historical application evidence (retired; not current proof) `isHigherRoleTypeThan(m, m)` 유형 |
 | 47 | 참조 경로 불일치 (대댓글 부모가 다른 글) | | | | ● | | 복합 FK |
 | 48 | 커밋 전 외부 객체 삭제, 고아 객체 | ● | | | | | 필드 소유권 + deferred 정리 |
 | 49 | 전역 관리자 우회의 불일치 적용 | ● | | | | | `superuser` 선언은 하나, 전 intent에 일관 적용 |

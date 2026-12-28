@@ -3,11 +3,10 @@
 //! are never opened. Lives in the write crate tests because the write side seals the rows
 //! and the read crate cannot depend back on it.
 use aip_crypto::provider::LocalProvider;
+use aip_definition::{load_str, Form};
 use aip_execution::encryption::{CellLocation, DekStore, Scope};
 use aip_execution::read_opener::StoreOpener;
 use aip_execution::write_sealer::StoreSealer;
-use serde_json::json;
-use aip_definition::{load_str, Form};
 use aip_read::{
     connect,
     opened::execute_opened,
@@ -15,6 +14,7 @@ use aip_read::{
     sqlgen,
 };
 use aip_write::{bundle, Knobs};
+use serde_json::json;
 use std::sync::Arc;
 
 const VALUE: &str = "project-secret-plaintext-9f2c";

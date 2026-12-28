@@ -1,10 +1,10 @@
 //! O-28: a write is judged at the time it is allowed to run, not at the time it was received. A request that
 //! waited for a row lock and so passed its deadline must not be admitted because `now` was read before the wait.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::Caller;
 use aip_read::{connect, sqlgen};
 use aip_write::{apply, Knobs};
+use serde_json::{json, Value};
 use std::time::Duration;
 
 const DEFINITION: &str = "resource Member { fields { id: Id } }

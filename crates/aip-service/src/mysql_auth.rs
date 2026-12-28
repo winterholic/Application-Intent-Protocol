@@ -10,12 +10,12 @@ use crate::credentials::CredentialsConfig;
 use aip_auth::issuer::LocalIssuer;
 use aip_migrate::mysql_auth_sessions::{Consume, MysqlAuthChallenges, MysqlAuthSessions, Purpose, SessionPolicy, Verdict};
 use aip_migrate::mysql_driver::{CommitFailure, FencedMysqlTransaction, MysqlDeploymentFence, MysqlDriver, mysql_async};
-use mysql_async::prelude::Queryable;
-use mysql_async::{Transaction, Value as SqlValue};
 use aip_read::external::Mapping;
 use aip_read::plan::Caller;
 use aip_transport::credential_auth::{AuthReply, AuthRequest, CredentialAuth};
 use aip_transport::server::ReadExtensions;
+use mysql_async::prelude::Queryable;
+use mysql_async::{Transaction, Value as SqlValue};
 use std::time::Duration;
 
 /// At most this many password checks run at once: hashing is deliberately expensive, so unbounded concurrency is a way to
@@ -727,12 +727,7 @@ impl CredentialService {
     /// Lock the current login family, account and principal before consuming
     /// a challenge or mutating the account. Do not trust an earlier bearer
     /// observation across password hashing or a wait for the deployment fence.
-    async fn lock_caller(
-        &self,
-        tx: &mut Transaction<'static>,
-        session: &aip_transport::auth::Session,
-        family: &str,
-    ) -> Outcome<(String, String)> {
+    async fn lock_caller(&self, tx: &mut Transaction<'static>, session: &aip_transport::auth::Session, family: &str) -> Outcome<(String, String)> {
         let denied = || Fail::Status(401, "WIRE.UNAUTHENTICATED", "account_inactive");
         Self::live_token(session)?;
         let grant = session.durable.as_ref().ok_or_else(denied)?;

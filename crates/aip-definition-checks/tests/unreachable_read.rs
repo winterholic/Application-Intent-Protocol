@@ -1,8 +1,8 @@
 //! An `expose read` without `budget` that no resource traverses cannot be read by anyone. The development
 //! check says so before the first read fails with NOT_ROOT_QUERYABLE; the definition itself stays valid.
-use serde_json::json;
-use aip_definition_checks::load_checked;
 use aip_definition::{digest, Form};
+use aip_definition_checks::load_checked;
+use serde_json::json;
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
 

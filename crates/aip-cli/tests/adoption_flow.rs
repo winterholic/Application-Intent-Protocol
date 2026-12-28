@@ -5,9 +5,9 @@ use futures_util::FutureExt;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 
-use serde_json::{Value, json};
 use aip_read::id_wire::IdWire;
 use aip_transport::server::{ServerOptions, listen_with_prototype_options};
+use serde_json::{Value, json};
 use std::{
     panic::AssertUnwindSafe,
     path::{Path, PathBuf},

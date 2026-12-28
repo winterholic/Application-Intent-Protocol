@@ -1,9 +1,9 @@
 //! PostgreSQL full-text filters are declared, parameterized and subject to row visibility.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_read::plan::{plan_read, plan_read_in, Caller};
 use aip_read::{connect, execute, sqlgen};
+use serde_json::{json, Value};
 
 const DEF: &str = "
 actor principal

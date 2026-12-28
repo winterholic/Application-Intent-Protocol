@@ -32,12 +32,12 @@ I("DX-08", 6, "product/tests/templates.test.mjs, fresh-checkout.test.mjs (S)", "
 
 # ---- APP
 I("APP-01", 1, "expr-apps community/ts 13, community/py 3 (V), 로컬 L:expr-apps 92 PASS 0 FAIL",
-  "대표 fixture 수용이다. 원 Merrivoo의 게스트 티켓·선물 점수·북마크·잠금 등은 구현하지 않았다(app01 문서가 'not a port' 명시). 수용 문구의 '기존 동작 비교'는 미충족.", ov=True)
-I("APP-02", 3, "crates/aip-cli/tests/mysql_facereview_*(10여 개, W/D), FaceReview 브라우저 여정 (V verify.sh)", "FaceReview 이식은 MySQL 기능 빌드. 기존 데이터 이관·실제 범위 밖 흐름은 분리 기록. PG 기본 경로 이식 근거는 아님.")
+  "대표 fixture의 범위는 제한된다. 독립 회원·권한·북마크·원자 편집·랭킹 비교를 재검증해야 한다.", ov=True)
+I("APP-02", 6, "Historical application evidence retired; independent account/profile/admin and migration runtime proof pending", "No current release or independent native parity claim.")
 I("APP-03", 1, "expr-apps storefront/ts 16, orders/ts 9, orders/target-a 9, target-b 7 (V)", "결제는 내부 장부와 payload 일치까지이고 PSP 연동·환불·정산은 시나리오에 없다. 수용 문구(환불/정산/통계)는 일부 미충족.", ov=True)
 I("APP-04", 1, "expr-apps saas/ts 17, saas/py 7, teamdocs/ts 11 (V)", "승인 흐름(JOB-05)은 제품 primitive가 아니다. 멀티테넌트는 SEC-02 옵트인.")
-I("APP-05", 6, "executor 아카이브(stock-gosu 유형 fixture), main 시험 없음", "주기 수집·시계열·검색 시나리오는 CI에서 돌지 않는다. 확인 필요.", ov=True)
-I("APP-06", 6, "executor 아카이브(따까리 유형 fixture), main 시험 없음", "AI streaming·RAG·세션은 각 항목(HTTP-05, RT-10, RT-11)의 근거를 합친 것이다. 결합 시나리오의 CI 근거 없음.", ov=True)
+I("APP-05", 6, "executor 아카이브(historical market-data fixture), main 시험 없음", "주기 수집·시계열·검색 시나리오는 CI에서 돌지 않는다. 확인 필요.", ov=True)
+I("APP-06", 6, "executor 아카이브(historical assisted-workflow fixture), main 시험 없음", "AI streaming·RAG·세션은 각 항목(HTTP-05, RT-10, RT-11)의 근거를 합친 것이다. 결합 시나리오의 CI 근거 없음.", ov=True)
 I("APP-07", 4, "executor 대화 fixture, 제품 구독 {V/data_subscription}", "presence/typing/방 권한은 제품에 없음(RT-03/04). 앱이 조합.", ov=True)
 I("APP-08", 2, "{X/job_convert_module}, {W/job_convert_module}, {W/file_scan}", "업무 resource 없이 변환·검사 job 사용. 관리형 계약·비용·권한 유지는 job 경로 시험.")
 I("APP-09", 6, "plan-docs/backend-capability 의 app09 측정 문서", "코드량 비교 문서. 실행으로 재현되는 시험 아님.", ov=True)

@@ -1,5 +1,7 @@
 # 원장 정산 2차: SEC-11, SEC-13, JOB-12 (2026-12-27, claude)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 대상: 1차 정산([ledger-reconcile-2026-12-27-claude.md](ledger-reconcile-2026-12-27-claude.md)) 뒤에도 IN_PROGRESS였던 11행 중 새 증거(`5c25ce59`, `828dc5f9`, `d64e794c`, 증거 문서 `a48f058f`의 [res3-gaps](res3-gaps-2026-12-27-claude.md))가 생긴 3행, 그리고 SEC-02 tenant 작업([ten2-gaps](ten2-gaps-2026-12-27-claude.md), `35826a04`..`7f529790`)이 열린 행을 바꾸는지 여부. 정산 전 113 DONE / 11 IN_PROGRESS, 정산 후 **116 DONE / 1 RESOLVED_BY_DESIGN / 8 IN_PROGRESS / 1 BLOCKED_ENV** (`node plan-docs/backend-capability/status-report.mjs`). RELEASE_BLOCKED 그대로.
 
 기준은 1차와 같다. 행의 수용 문장만 기준이고, 조항마다 main에 있는 시험과 그것을 실행해 성공한 GitHub-hosted Linux run을 요구한다. `Verify`는 증거로 쓰지 않는다. 확인한 것: 인용한 커밋 4개와 `7f529790`이 모두 origin/main의 조상이다. run은 `gh run view <id> -R winterholic/Application-Intent-Protocol --json conclusion,headSha`로 직접 확인했다. 인용한 시험 함수 이름이 모두 main 소스에 존재함도 grep으로 확인했다.
@@ -66,7 +68,7 @@
 
 ## SEC-02 tenant 작업(ten2)이 열린 행을 바꾸는가: 아니오
 
-SEC-02는 이미 DONE이다. ten2는 objects, RAG, 실시간, stream, privacy, 파일 mount, trigger의 tenant 결속(PostgreSQL `tenancy_surfaces_http` 17 passed, Linux worker jobs 52029883788)과 MySQL 메시지/trigger/UUID tenant(`mysql_tenancy_uuid_http` 3, Database contracts 52029886354)를 추가해 SEC-02를 강화했을 뿐이다. 열린 8행의 어느 수용 문장도 tenant 경로를 요구하지 않으며 register에도 tenant 잔여가 없다. 같은 SHA의 `Verify` 52029889067은 failure(`mysql_facereview_auth`의 한 단계)이고, 이는 G-02를 계속 열어 둔다. ten2 문서가 스스로 적은 미확인(기존 MySQL UUID 배포의 view 재정의, 정수 tenant `EXISTS`)은 SEC-02 보강 사항이며 열린 행의 근거가 아니다.
+SEC-02는 이미 DONE이다. ten2는 objects, RAG, 실시간, stream, privacy, 파일 mount, trigger의 tenant 결속(PostgreSQL `tenancy_surfaces_http` 17 passed, Linux worker jobs 52029883788)과 MySQL 메시지/trigger/UUID tenant(`mysql_tenancy_uuid_http` 3, Database contracts 52029886354)를 추가해 SEC-02를 강화했을 뿐이다. 열린 8행의 어느 수용 문장도 tenant 경로를 요구하지 않으며 register에도 tenant 잔여가 없다. 같은 SHA의 `Verify` 52029889067은 failure([historical source retired]의 한 단계)이고, 이는 G-02를 계속 열어 둔다. ten2 문서가 스스로 적은 미확인(기존 MySQL UUID 배포의 view 재정의, 정수 tenant `EXISTS`)은 SEC-02 보강 사항이며 열린 행의 근거가 아니다.
 
 ## 변경 없는 행
 

@@ -1,7 +1,7 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};
 use aip_write::{apply, Knobs};
+use serde_json::json;
 
 const SOURCE: &str = r#"
 enum Status { PENDING, APPROVED }

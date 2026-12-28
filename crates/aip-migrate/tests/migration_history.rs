@@ -1,8 +1,8 @@
 //! O-24: a deployment may go A -> B -> A -> B (a rollback followed by a second roll-out), and a Time <-> Date
 //! conversion must not depend on the TimeZone of whichever session happens to run the migration.
+use aip_definition::{Form, load_str};
 use aip_migrate::{apply, init, plan};
 use serde_json::{Value, json};
-use aip_definition::{Form, load_str};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const DB: &str = aip_test_support::test_database_url!();

@@ -1,5 +1,5 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
+use serde_json::json;
 
 const TEXT: &str = "resource Member { fields { id: Id } } actor Member\nresource Note { fields { id: Id; owner: Member; title: Text(1..40); content: Text?; version: Int } rows read when owner = actor transition edit { from true; allow owner = actor; patch title, content; expect version; to version = version + 1 } expose apply edit { target id; bulk maxRows 1 } }";
 

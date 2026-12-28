@@ -1,11 +1,11 @@
 //! 감사 결함 회귀: facts가 sema를 거치지 않고 들어와도 정책 필드 filter/sort를 계획에서 거부하고,
 //! Int 범위를 DDL CHECK로 집행한다.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{
     plan::{plan_read, Caller},
     sqlgen,
 };
+use serde_json::{json, Value};
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
 

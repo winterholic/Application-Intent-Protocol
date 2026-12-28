@@ -110,10 +110,10 @@ mod stable_key_tests {
     }
 }
 
-use framing::BoundedLines;
-use serde_json::{json, Map, Value};
 use aip_read::id_wire::IdWire;
 use aip_read::plan::{Caller, Reject};
+use framing::BoundedLines;
+use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -620,9 +620,7 @@ fn check_read_value(facts: &Value, ty: &str, value: &Value, wire: IdWire, output
                 rej(code, format!("값이 {ty} 형식과 다름"))
             };
         }
-        return aip_read::id_wire::parse_id(value, wire)
-            .map(|_| ())
-            .map_err(|error| if output { Reject { code, msg: error.msg } } else { error });
+        return aip_read::id_wire::parse_id(value, wire).map(|_| ()).map_err(|error| if output { Reject { code, msg: error.msg } } else { error });
     }
     if matches!(base, "Int64" | "Float") {
         let valid = if base == "Int64" { aip_read::scalar::valid_int64(value) } else { aip_read::scalar::valid_float(value) };
@@ -1321,8 +1319,7 @@ async fn serve_call(host: &mut dyn WorkerHost, w: &mut Worker, facts: &Value, m:
                 return rej("WIRE.INPUT_BINDING", "집계 입력은 확장 입력에 묶인 값과 같아야 함");
             }
             let caller = Caller { actor_id: g.actor_id, now: g.now.clone() };
-            let mut plan =
-                aip_read::plan::plan_read_in(host.dialect(), facts, &json!({ "aggregate": name, "input": fixed }), &caller, g.id_wire)?;
+            let mut plan = aip_read::plan::plan_read_in(host.dialect(), facts, &json!({ "aggregate": name, "input": fixed }), &caller, g.id_wire)?;
             // DB 문장 기한도 확장 호출의 남은 시간 이하로 줄인다.
             plan.deadline_ms = plan.deadline_ms.min(left);
             let v = host.execute(&plan, g.id_wire).await?;

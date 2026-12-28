@@ -1,5 +1,7 @@
 # APP-09..11 — productivity baseline and integration evidence review
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 This is a provisional review, not the final product coverage verdict or release authorization. Source baseline 845ec6f973a42dd5067d24a5f3bc28810bd3d4de.
 
 ## APP-09: freeze comparison units
@@ -20,7 +22,7 @@ At the pinned baseline, counted nonblank lines (including comments) from exact G
 | Storefront | 84 | 272 | not counted | 64 | 13/— |
 | Total of selected files | 312 | 806 | 181 | 64 | 48/10 |
 
-Files: saas/workspace.aip, community/community.aip, teamdocs/teamdocs.aip, storefront/storefront.aip; each selected scenario.ts/scenario.py; storefront/extensions/storefront.mjs. This deliberately excludes generated bindings, runner, seed.sql and shared fixtures. Not total backend LOC. Existing framework-specific source apps (Merrivoo, FaceReview, Stock-gosu, Ttakkari) have different scopes, so their raw LOC cannot be the denominator for an AIP savings claim. No matched Spring/Django/FastAPI/Nest implementation or author timing was executed here. Next benchmark must compare the same acceptance fixtures, including failures; no percentage reduction or productivity claim.
+Files: saas/workspace.aip, community/community.aip, teamdocs/teamdocs.aip, storefront/storefront.aip; each selected scenario.ts/scenario.py; storefront/extensions/storefront.mjs. This deliberately excludes generated bindings, runner, seed.sql and shared fixtures. Not total backend LOC. Existing framework-specific source apps (historical application evidence (retired; not current proof), historical application evidence (retired; not current proof), historical application evidence (retired; not current proof), historical application evidence (retired; not current proof)) have different scopes, so their raw LOC cannot be the denominator for an AIP savings claim. No matched Spring/Django/FastAPI/Nest implementation or author timing was executed here. Next benchmark must compare the same acceptance fixtures, including failures; no percentage reduction or productivity claim.
 
 ## APP-10: regression evidence integrity
 

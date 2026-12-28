@@ -1,6 +1,8 @@
 # S3 진행 로그 (aip-pg -> Core IR)
+
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
 - [시작] 구조 파악: aip-cli main.rs compile() = parse->expand->analyze->aip_pg::compile. 'aip ir' 이 Program 전체 출력.
-- [Step 0] 골든 고정. crates/aip-cli/tests/golden.rs + common::compile_source(src). 입력: ariari, shop, conformance/sema 중 프런트엔드 오류 없는 3개(ok_ariari_style, self_compare, unbounded_list; 나머지는 sema 오류). 출력 crates/aip-pg/tests/golden/<name>.plan.json = {diagnostics:[severity,code,message,line,col], program}. 재생성은 AIP_UPDATE_GOLDEN=1 만. 골든 5개, 재실행 결정적(두 번째 실행 통과). ariari 에 AIP-W602 line70 col25 진단 포함.
+- [Step 0] 골든 고정. crates/aip-cli/tests/golden.rs + common::compile_source(src). 입력: historical application evidence (retired; not current proof), shop, conformance/sema 중 프런트엔드 오류 없는 3개([historical source retired], self_compare, unbounded_list; 나머지는 sema 오류). 출력 crates/aip-pg/tests/golden/<name>.plan.json = {diagnostics:[severity,code,message,line,col], program}. 재생성은 AIP_UPDATE_GOLDEN=1 만. 골든 5개, 재실행 결정적(두 번째 실행 통과). historical application evidence (retired; not current proof) 에 AIP-W602 line70 col25 진단 포함.
 - [Step 0 negative control] shop.plan.json 의 첫 'SELECT'를 'SELECt' 로 1글자 변경 -> `compiled_plans_match_golden` 실패 확인(아래), 원복 후 통과. (첫 시도는 BSD sed 가 변경을 못 해 무효였고 python 으로 다시 수행.)
 - [check-docs 전]
     
@@ -13,13 +15,13 @@
 - to_core/validate/core_ir 테스트를 함께 맞춤(aip-ir, aip-sema 빌드 통과).
 - [Step 1~N 전환] aip-pg 전 모듈을 Core IR 입력으로 재작성: ty.rs(신규: 백엔드 Ty + type_spec), schema.rs, writes.rs, sqlexpr.rs, select.rs, shape.rs(IR Shape -> 계약 JSON), ddl.rs, plan.rs + plan/{approval,job,rule,webhook}.rs, lib.rs(`compile(core, map)`). aip-plan 에 백엔드 진단 타입(Diagnostic{severity,code,message,path,line,col}, Severity) 추가, aip-cli 가 `analyze -> to_core -> validate -> compile` 순서 + 기존 `render` 형식으로 출력. aip-pg/Cargo.toml 에서 aip-syntax/aip-sema 제거.
   * 절차상 편차: Compiler/Schema/Planner 가 모듈 간 서로 물려 있어 모듈 하나씩 빌드+골든을 돌릴 수 없었음(한 모듈만 IR 로 바꾸면 나머지가 컴파일 안 됨). 전 모듈을 옮긴 뒤 한 번에 빌드하고 골든으로 불일치를 하나씩 확인했다.
-- [골든 1차 결과] shop + conformance 3개 바이트 동일, ariari 만 불일치 2건:
+- [골든 1차 결과] shop + conformance 3개 바이트 동일, historical application evidence (retired; not current proof) 만 불일치 2건:
   1) jobs[0].export.bucket: 기대 'exports', 실제 's3'. 원인 = 하강 버그. to_core 가 `produce csv to s3 bucket "exports"` 튜플 (format, store, bucket, exp) 을 (format, bucket, template, exp) 로 받아 store 를 bucket 에, 실제 bucket 을 template 에 넣고 있었음. 수정: ir::JobProduce { format, store, bucket, expires_seconds } (template 필드 삭제, store 추가), to_core 교정. [IR 수정/추가: JobProduce.store — 이유: 하강이 이름을 잘못 붙여 bucket 이 'exports' 대신 's3' 가 됨]
   2) intents.GetClubEvent.variants[0].main: 기존 SQL 이 `FROM "club_faq" ... 'title', NULL, 'at', NULL` 인 것을 이번엔 `FROM "club_event" ... to_jsonb(t6."title")` 로 생성. 원인 = 기존 aip-pg 버그. `from <param>` 쿼리의 파라미터 타입을 `lookup_param` 이 '이름이 같은 파라미터를 가진 첫 번째 query 선언'에서 찾았고(expose 로 생긴 GetClubFaq 의 `item`), 그래서 GetClubEvent 가 엉뚱한 엔티티(ClubFaq) 테이블에서 읽고 이벤트 컬럼을 NULL 로 내보냈음. IR 은 쿼리마다 자기 params 를 가지므로 자연히 올바른 ClubEvent 가 됨. 골든 바이트 동일 요건에서 의도적으로 벗어나는 유일한 항목: 기존 골든(버그를 박제)을 갱신했고, 갱신 diff 는 이 1줄뿐임을 확인(shop/sema_* 는 변화 없음). 
-- [진단 확인] 기존 출력 형식(`severity CODE file:line:col  message`)을 aip_plan::Diagnostic::render 가 그대로 낸다. E602/W602 는 줄·열이 기존과 같음: ariari W602 70:25 골든 동일, 수동 케이스(tenant/publishable 27:3,28:3, encrypted 26:16, search/consent/migration 이름 위치 32:8,34:9,35:11)가 기존 span 과 같은 위치. E601 `fetch`·"command without allow" 는 intent 이름 위치(SourceMap `intents.<X>.name` 추가, 24:7)로 기존과 같음.
+- [진단 확인] 기존 출력 형식(`severity CODE file:line:col  message`)을 aip_plan::Diagnostic::render 가 그대로 낸다. E602/W602 는 줄·열이 기존과 같음: historical application evidence (retired; not current proof) W602 70:25 골든 동일, 수동 케이스(tenant/publishable 27:3,28:3, encrypted 26:16, search/consent/migration 이름 위치 32:8,34:9,35:11)가 기존 span 과 같은 위치. E601 `fetch`·"command without allow" 는 intent 이름 위치(SourceMap `intents.<X>.name` 추가, 24:7)로 기존과 같음.
   * 위치가 바뀌는 부분: E600(식 컴파일 실패)과 그 밖의 E601 은 기존에 실패한 식/절의 span 이었으나 IR 엔 식 span 이 없어 선언 시작 위치(`intents.X`/`reactions[i]`/`forms[i]`)로 나온다. 예: `where x.name = notify.weird()` -> 기존 식 위치, 지금은 24:1(query 선언). 이유: IR 은 위치를 갖지 않는 규칙. 메시지·코드·종료코드(FAILURE)는 동일.
   * 진단 순서는 기존과 같게 유지: planner 오류는 선언 위치순(안정 정렬), 그다음 엔티티 E602/W602, 그다음 선언 E602.
-- [최종 골든] 5개 모두 일치(`compiled_plans_match_golden` ok). negative control 재수행: ariari.plan.json 의 첫 'INSERT INTO'를 'INSERT INTo' 로 1글자 변경 -> 실패 확인, 원복 후 통과.
+- [최종 골든] 5개 모두 일치(`compiled_plans_match_golden` ok). negative control 재수행: [historical source retired] 의 첫 'INSERT INTO'를 'INSERT INTo' 로 1글자 변경 -> 실패 확인, 원복 후 통과.
 
 ## 알려진 동작 차이 / 근사 (골든이 덮지 못하는 입력에서의 차이 포함)
 1. GetClubEvent 버그 교정(위 2번): 골든 1줄 갱신.
@@ -33,7 +35,7 @@
 9. 문서 `docs/design/10-philosophy-alignment.md` 의 'S3 남은 단계' 서술은 갱신하지 않았음(요청 범위 밖).
 
 ## 변경 파일
-- 신규: crates/aip-pg/src/ty.rs, crates/aip-cli/tests/golden.rs, crates/aip-pg/tests/golden/{ariari,shop,sema_ok_ariari_style,sema_self_compare,sema_unbounded_list}.plan.json
+- 신규: crates/aip-pg/src/ty.rs, crates/aip-cli/tests/golden.rs, crates/aip-pg/tests/golden/{historical application evidence (retired; not current proof),shop,[historical source retired],sema_self_compare,sema_unbounded_list}.plan.json
 - aip-pg: Cargo.toml(aip-syntax/aip-sema 제거, aip-ir 추가), src/{lib,schema,writes,sqlexpr,select,shape,ddl,plan}.rs, src/plan/{approval,job,rule,webhook}.rs
 - aip-plan: src/lib.rs(Diagnostic, Severity)
 - aip-ir: src/lib.rs(Dur/DurUnit, Literal::Duration, Retain keep/before, Constraint.ordinal), src/forms.rs(JobProduce), src/validate.rs(AIP-I120 + 테스트, Constraint 테스트 인자)
@@ -62,5 +64,5 @@ $ ./target/debug/aip check-docs   (전: 36 blocks: 29 parsed, 0 failed, 7 skippe
 $ cargo fmt --all && cargo clippy -q --workspace --all-targets
 (경고 0, 출력 없음)
 $ cargo test -q --workspace
-합계 85 passed, 0 failed (기준 83 + golden 1 + aip-ir I120 1 = 85; ariari_e2e 4, shop_e2e 1 포함)
+합계 85 passed, 0 failed (기준 83 + golden 1 + aip-ir I120 1 = 85; [historical source retired] 4, shop_e2e 1 포함)
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s

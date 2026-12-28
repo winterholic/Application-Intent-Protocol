@@ -1,12 +1,12 @@
 //! EXEC-09: one extension module (with a nested dependency) serves two separate app contracts. Each app's own `access` list
 //! decides what the module may do there, and a module whose dependency is missing fails closed without leaking its path.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     server::{listen_with_managed, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

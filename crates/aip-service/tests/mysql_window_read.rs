@@ -9,16 +9,16 @@
 #[path = "../../../crates/aip-read/tests/window_oracle/mod.rs"]
 mod window_oracle;
 
+use aip_definition::{Form, load_str};
 use aip_migrate::mysql_backend::MysqlBackend;
 use aip_migrate::mysql_driver::{MysqlDeploymentFence, MysqlDriver, mysql_async::prelude::Queryable};
 use aip_migrate::mysql_external::view_statements;
-use serde_json::{Value, json};
-use aip_definition::{Form, load_str};
 use aip_read::backend::RelationalBackend;
 use aip_read::external::{Mapping, Table};
 use aip_read::id_wire::IdWire;
 use aip_read::plan::{Caller, Reject, plan_read_in};
 use aip_read::sqlgen::{self, Dialect};
+use serde_json::{Value, json};
 use window_oracle::{DEF, expected, insert_sql};
 
 const META: &str = "aip_t_mysql_window_meta";

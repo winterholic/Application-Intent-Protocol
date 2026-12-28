@@ -1,5 +1,7 @@
 # DD-12 독립 비판 (Sonnet, 1라운드)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 대상: `plan-docs/decisions/DD-12-schema-evolution.md` (초안, 미결정). 기준: 창시자 인계 의제 11, PART I §1, 운영 규칙 6, `docs/PRINCIPLES.md`.
 > 표기: 행 번호는 직접 sed/grep으로 확인한 것. 확인하지 못한 것은 "확인 못함"으로 적는다. 창시자 결정은 확정하지 않는다.
 
@@ -9,7 +11,7 @@
 
 | # | DD-12 주장 | 판정 | 근거 |
 |---|---|---|---|
-| 1-1 | `application.yml` 16행 `ddl-auto: none` | 맞음 | `ariari-backend/src/main/resources/application.yml` 16행 |
+| 1-1 | `application.yml` 16행 `ddl-auto: none` | 맞음 | [historical source retired] 16행 |
 | 1-2 | Flyway·Liquibase가 `build.gradle`에 없다 | 맞음 | `build.gradle`에서 flyway·liquibase·hibernate grep 결과는 29행 `spring-boot-starter-data-jpa`, 74행 `querydsl-jpa`뿐 |
 | 1-3 | `evolve.rs` 883줄 | 맞음 | `wc -l` 883 |
 | 1-4 | 원칙 "저장된 데이터를 프로그램이 말하지 않은 채 없애거나 다르게 해석할 수 있는 변경은 단계가 아니라 거부" | 거의 맞음 | `evolve.rs` 5~6행 원문은 "Anything that could destroy or reinterpret stored data without the program saying so is not a step but a Rejection". 따옴표 안은 번역이므로 인용 표기를 의역으로 바꾸는 편이 정확하다 |
@@ -17,8 +19,8 @@
 | 1-6 | "e2e로 검증됐다(인계 기록)" | 부분 확인 | `crates/aip-cli/tests/evolve_e2e.rs`에 시험 14개(`additions_keep_the_data...`, `a_rename_declared_with_was...`, `rules_the_rows_already_break_are_refused` 등). 테스트를 이번에 실행하지는 않았다: 확인 못함(실행 안 함) |
 | 1-7 | "PoC에 expand/contract 설계가 있음, 구현 범위 확인 필요" (C.3-5) | **확인함: 자동 구현 없음** | 아래 1-8 |
 | 1-8 | (위 확인 결과) | | `crates/` 아래 expand와 contract가 함께 나오는 코드가 없다(grep). 실체는 두 가지뿐이다. (a) 거부 메시지의 `fix` 문장이 "새 이름으로 더하고, `migration`으로 복사하고, 다음 배포에서 `removed field`"를 안내(`evolve.rs` 20행, 480행, 503행, 649행). (b) `spec/grammar.md` 222행이 "migration 결과에 기대는 더 엄격한 규칙은 그 다음 배포에 둔다"고 규약으로 적음. `docs/DECISIONS.md` D-P19(59행)의 "조임은 expand/contract로 배포를 나눈다"는 이 규약의 이름이다. 단계 분리를 계산·추적·강제하는 기능은 없다. 이름 변경은 한 배포에서 `RENAME COLUMN` 한 방이다(`evolve.rs` 431행 `RENAME COLUMN`). T12 24행도 "설계, 구현 범위 확인 필요"로 같은 상태 |
-| 1-9 | 아리아리가 이 PoC에 올라올 수 있다는 암묵 전제 | **빠진 사실** | `application.yml` 6행 `driver-class-name: org.mariadb.jdbc.Driver`. 아리아리는 MariaDB다. `evolve.rs`는 PostgreSQL 전용(`pg_trigger`, `RENAME CONSTRAINT`, advisory lock `aip-runtime/src/lib.rs` 50행). DD-06 40·45행도 PostgreSQL이 전제. DD-12 B.1은 DB 종류를 적지 않았다. 기록 없는 기존 DB는 "스키마가 프로그램과 맞으면 기록만 남기고 아니면 `AIP.SCHEMA.UNRECORDED`"(`grammar.md` 199행)인데, MariaDB 운영 DB를 AIP로 옮기는 일 자체는 이 문서 어디에도 없다 |
-| 1-10 | "아리아리 엔티티 변경 이력(git 로그가 있으면)" (E2) | 수행 가능 | `ariari-backend`에 git 로그가 있다(`git log --oneline` 589줄). E2는 지금 바로 할 수 있다. 이번 검토에서는 수행하지 않았다 |
+| 1-9 | historical application evidence (retired; not current proof)가 이 PoC에 올라올 수 있다는 암묵 전제 | **빠진 사실** | `application.yml` 6행 `driver-class-name: org.mariadb.jdbc.Driver`. historical application evidence (retired; not current proof)는 MariaDB다. `evolve.rs`는 PostgreSQL 전용(`pg_trigger`, `RENAME CONSTRAINT`, advisory lock `aip-runtime/src/lib.rs` 50행). DD-06 40·45행도 PostgreSQL이 전제. DD-12 B.1은 DB 종류를 적지 않았다. 기록 없는 기존 DB는 "스키마가 프로그램과 맞으면 기록만 남기고 아니면 `AIP.SCHEMA.UNRECORDED`"(`grammar.md` 199행)인데, MariaDB 운영 DB를 AIP로 옮기는 일 자체는 이 문서 어디에도 없다 |
+| 1-10 | "historical application evidence (retired; not current proof) 엔티티 변경 이력(git 로그가 있으면)" (E2) | 수행 가능 | [historical source retired]에 git 로그가 있다(`git log --oneline` 589줄). E2는 지금 바로 할 수 있다. 이번 검토에서는 수행하지 않았다 |
 | 1-11 | "계약 호환성은 `aip diff`로 판정" | 맞으나 범위 제한 | `aip-contract/src/compat.rs` 386~410행: `allow`·`requires` 변경은 `Level::Warning`이다. 종료코드 1이 되는 것은 "깨짐"뿐(`grammar.md` 247행) |
 
 보안 메모(범위 밖이지만 사실): `application.yml`에 DB 비밀번호와 메일 비밀번호가 평문으로 커밋돼 있다. 이 검토에서 값은 옮기지 않았다.
@@ -31,7 +33,7 @@
 ### 2-1. 유지보수 최소화 대 데이터 안전
 
 - C.3-1·2(의도 선언 없으면 거부, 같은 정의 = 같은 DB)는 운영 규칙 6과 PRINCIPLES §2(보안·서버 통제)에 맞다. 이 두 줄은 유지해도 된다.
-- D절 표의 "S1이 가장 직접. 아리아리의 손 DDL이 사라진다"는 맞지만, 사라지는 것은 DDL 작성이지 **검토 책임**이 아니다. S1에서도 `removed field`를 쓰는 순간 사람이 데이터 삭제를 결정한다. DD-12는 이 책임이 누구에게 있는지(앱 개발자, 리뷰어, 배포 담당)를 적지 않았다. PRINCIPLES §4-3("서버 쪽에 써야 할 것이 늘어나는가 줄어드는가")에 대한 답이 "줄어든다"로만 돼 있고, `was`/`removed` 선언이 소스에 남는 비용(`grammar.md` 220행: 배포 뒤에도 남겨도 됨)은 언급이 없다.
+- D절 표의 "S1이 가장 직접. historical application evidence (retired; not current proof)의 손 DDL이 사라진다"는 맞지만, 사라지는 것은 DDL 작성이지 **검토 책임**이 아니다. S1에서도 `removed field`를 쓰는 순간 사람이 데이터 삭제를 결정한다. DD-12는 이 책임이 누구에게 있는지(앱 개발자, 리뷰어, 배포 담당)를 적지 않았다. PRINCIPLES §4-3("서버 쪽에 써야 할 것이 늘어나는가 줄어드는가")에 대한 답이 "줄어든다"로만 돼 있고, `was`/`removed` 선언이 소스에 남는 비용(`grammar.md` 220행: 배포 뒤에도 남겨도 됨)은 언급이 없다.
 - F1의 에이전트 의견("개발은 (가), 운영은 (나), 낮은 위험은 (가) 허용")은 아래 3절에서 보듯 **기준 없는 혼합**이다. 운영 규칙 6을 지키는 것인지 판정할 수 없다.
 
 ### 2-2. 개발 S1 / 운영 S2 분리는 DD-03의 "로컬과 운영 일치"와 부딪친다
@@ -72,7 +74,7 @@ DD-12 E1이 "대조"를 미뤘고 본문에는 capability 축소 한 줄(C.3-3, 
 
 ### 3-1. S1 / S2 / S3 (C.1)
 
-1. **S3는 비교 대상이 아니다.** "지금 아리아리"는 AIP가 DB를 정의에서 파생한다는 전제(PRINCIPLES §1)와 양립하지 않는다. 손으로 바꾼 DB는 "같은 정의 = 같은 DB"(C.3-2)를 깨고, PoC는 이를 `AIP.SCHEMA.UNRECORDED` 또는 불일치로 거부하거나 기록만 남긴다(`grammar.md` 199행). S3를 대안 열에 두면 S1/S2의 우월함이 부풀려 보인다. 기준선(현재 상태)으로 옮기고 대안은 S1/S2 둘로 줄이는 편이 정직하다.
+1. **S3는 비교 대상이 아니다.** "지금 historical application evidence (retired; not current proof)"는 AIP가 DB를 정의에서 파생한다는 전제(PRINCIPLES §1)와 양립하지 않는다. 손으로 바꾼 DB는 "같은 정의 = 같은 DB"(C.3-2)를 깨고, PoC는 이를 `AIP.SCHEMA.UNRECORDED` 또는 불일치로 거부하거나 기록만 남긴다(`grammar.md` 199행). S3를 대안 열에 두면 S1/S2의 우월함이 부풀려 보인다. 기준선(현재 상태)으로 옮기고 대안은 S1/S2 둘로 줄이는 편이 정직하다.
 2. **S2의 "변경 파일(SQL 또는 계획)"이 둘로 갈린다.** 이 둘은 안전 성질이 정반대다.
    - **SQL 파일을 사람이 고칠 수 있는 형태**로 두면 정의 외의 두 번째 서술이 생긴다. `evolve.rs` 9~11행은 바로 이것을 피하려고 "두 번째 서술을 따라가지 않고" 옛/새 DDL을 생성기로 다시 만들어 비교한다. 손으로 고친 SQL은 C.3-2의 불변식(기존 DB + 단계 = 새로 만든 DB)을 깨뜨린다. PoC e2e는 카탈로그 덤프 비교로 이 불변식을 검증한다(`evolve_e2e.rs` 45~80행). 손으로 고친 파일에도 같은 검사가 가능한지 DD-12는 말하지 않는다.
    - **계획 파일(기반 digest + 새 digest에 묶인 읽기 전용 산출물)** 이면 위 문제는 없다. 단 데이터 검사(`DataCheck`)는 검토 시점과 적용 시점 사이 데이터가 바뀌면 결과가 달라진다. 계획 파일에는 "적용 시 검사 재실행, 배포 기록 digest 불일치면 거부"가 들어가야 한다. PoC는 적용 시 같은 트랜잭션에서 검사를 돌린다(`grammar.md` 245행)는 점에서 이미 반쯤 갖췄다.
@@ -158,7 +160,7 @@ DD-12는 **축소만** 본다(범위 4행 "capability 축소", C.3-3, DD-03 T-I4
 ### 4-6. 그 밖의 운영 사실
 
 - **암호화 필드 이름 변경은 거부**된다(`evolve.rs` 20행, 365·420·469행 `SCHEMA_ENCRYPTION_CHANGE`; 암호문이 엔티티·필드 이름에 묶임). `was`는 만능이 아니다. DD-12 B.3 예시(`externalUrl` → `applyUrl`)가 암호화 필드가 아닌 것은 다행이지만 "이름 변경은 데이터 보존"이라는 서술(B.3)은 조건부다.
-- **기존 DB 채택**(아리아리는 MariaDB, 1-9)은 DD-12 밖이지만 "스키마 진화"의 첫 번째 실제 사례다. 이를 T12 또는 별도 DD로 분리해 기록하지 않으면 E2(아리아리 변경 이력 분석)가 PostgreSQL 전제로만 해석될 위험이 있다.
+- **기존 DB 채택**(historical application evidence (retired; not current proof)는 MariaDB, 1-9)은 DD-12 밖이지만 "스키마 진화"의 첫 번째 실제 사례다. 이를 T12 또는 별도 DD로 분리해 기록하지 않으면 E2(historical application evidence (retired; not current proof) 변경 이력 분석)가 PostgreSQL 전제로만 해석될 위험이 있다.
 
 ---
 
@@ -204,7 +206,7 @@ DD-12는 **축소만** 본다(범위 4행 "capability 축소", C.3-3, DD-03 T-I4
 
 | # | DD-12의 답 | 재평가 | 근거 |
 |---|---|---|---|
-| 1 | "예. 손 DDL과 엔티티-DB 어긋남이 사라진다" | **조건부 예.** PostgreSQL 신규 프로젝트에 한함 | 아리아리는 MariaDB(1-9). 기존 운영 DB 채택 경로는 DD-12에 없다. 또 새로 생기는 유지보수가 있다: `was`/`removed` 선언 관리, 승인 절차, 롤백 수동 절차(4-2). 줄어드는 양을 E2(아리아리 변경 이력, git 로그 가용)로 재기 전까지 "예"는 가설이다 |
+| 1 | "예. 손 DDL과 엔티티-DB 어긋남이 사라진다" | **조건부 예.** PostgreSQL 신규 프로젝트에 한함 | historical application evidence (retired; not current proof)는 MariaDB(1-9). 기존 운영 DB 채택 경로는 DD-12에 없다. 또 새로 생기는 유지보수가 있다: `was`/`removed` 선언 관리, 승인 절차, 롤백 수동 절차(4-2). 줄어드는 양을 E2(historical application evidence (retired; not current proof) 변경 이력, git 로그 가용)로 재기 전까지 "예"는 가설이다 |
 | 2 | "호출자를 깨는 변경을 미리 보여 준다" | **부분 예** | 등록 기능이 꺼진 R 경로에서는 "깨지는 요청 목록"이 없다(DD-03 78행). 계약 diff 수준 경고만 가능. 사용량 관측이 대안(3-3) |
 | 3 | "해당 적음. 데이터 보존 규칙은 서버가" | **틀렸다. 해당 있음, 현재는 미충족(검증 필요)** | 권한 확대 무통제(4-4), DDL 계정 분리 없음(4-5), 이름 재사용(2-3), 감사 컬럼 없음(4-2-3). 서버가 최종 권한을 통제하는지는 스키마 진화에서 가장 중요한 점검 중 하나다 |
 | 4 | "예. 의도 선언 형식이 하나" | **오히려 위험.** 아래 설명 | 선택지(S1/S2/혼합, 별칭/버전)가 늘었다. 더 중요하게는 AI가 거부 메시지의 `fix` 문장대로 `removed field`를 써 넣으면 거부가 풀린다(`evolve.rs` 460행 근처 메시지: "Removed (its values are deleted): write `removed field ...`"). 즉 **의도 선언은 실수 방지이지 사람의 승인이 아니다.** AI가 소스를 쓰는 전제(AI First)에서는 선언문 존재가 "사람이 데이터 삭제를 원했다"의 증거가 되지 못한다 |
@@ -245,7 +247,7 @@ DD-12는 **축소만** 본다(범위 4행 "capability 축소", C.3-3, DD-03 T-I4
 
 | # | 제안 |
 |---|---|
-| P2-1 | E2 수행(아리아리 `git log` 589줄 확인됨)과 E3 추가("정의 변경 유형 × 데이터 상태" 매트릭스 시험, 트리거형 불변식 포함) |
+| P2-1 | E2 수행(historical application evidence (retired; not current proof) `git log` 589줄 확인됨)과 E3 추가("정의 변경 유형 × 데이터 상태" 매트릭스 시험, 트리거형 불변식 포함) |
 | P2-2 | DD-12를 DD-12a(DB 적용)와 DD-12b(호출자 호환·공존, OI-P2)로 분리 |
 | P2-3 | 기존 DB(MariaDB) 채택 경로를 T12 또는 별도 DD로 분리 |
 | P2-4 | 점진 강제(`NOT VALID` 방식) 도입 여부, 삭제 2단계 분리(4-2-4)는 창시자 판단 후보로 기록 |

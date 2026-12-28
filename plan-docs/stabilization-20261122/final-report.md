@@ -1,5 +1,7 @@
 # AIP 안정화 최종 보고서 (원 요청 10절 형식)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 - 작성일: 2026-11-22. 상태: **최종 보고**.
 - 안정화 코드 기준: Core `d3acc39376cdd5277df8a7ea241cb3bfb23f05f6`(이전 통합 후보 `720b9b25`에 두 교정을 반영). 이 SHA의 K4 개별 PG17 검증과 Verify 결과는 아래 CI 기록에 연결한다.
 - RC 출시 후보: 문서 커밋 `f7b0c225bb0405c77d174e621c3a6753049a07a6`에서 의존성 감사가 실패했고, Cargo.lock만 교정한 `1eda239c28a8399d62f88360ebd654dbbeee6f53`에서 전체 RC가 성공했다. 문서 커밋은 RC 검증 SHA가 아니다.
@@ -221,7 +223,7 @@ SDK Run 45002420780이 실행하는 시험에는 D의 PG17 시험 5개(`sdk-sema
 | K1 `unique`에 숨은 필드 | (a) 정의 거부 (b) 현행 유지와 문서화 (c) 경고 | (c)를 다음 단계로. 권한 없는 호출자는 이미 `FORBIDDEN`이고 권한 있는 호출자의 `ALREADY_EXISTS`는 진단이라 코드 통일은 권하지 않음 |
 | K2 숨은 범위 필드 증감 | (a) range 있는 숨은 필드의 `f ± 리터럴` 거부 (b) 허용과 문서화 | (b). 호출 횟수가 범위 크기에 비례하는 비용이고 값이 파괴됨. (a)는 숨은 카운터 패턴을 깸 |
 | K3 숨은 자식 때문에 부모 삭제 실패 | (a) 현행 유지와 문서화 (b) 거부 사유를 일반 코드로 합침 | (a). 진단 훼손 없이 닫는 정의 단계 방법이 없음. (b)는 `REFERENCE_CONFLICT`에 의존하는 SDK 오류 처리를 깸 |
-| K4 잔여(allow가 기본값 필드를 읽는 외부 create) | (a) 정의 오류로 거부 (b) 유일 위반을 `FORBIDDEN`으로 합침 (c) 현행 유지 | (a). 저장소 안 영향은 MySQL fixture 1개(`facereview-comments`)뿐. 저장소 밖 정의는 확인할 수 없어 CHANGELOG에 호환 변경으로 기록 |
+| K4 잔여(allow가 기본값 필드를 읽는 외부 create) | (a) 정의 오류로 거부 (b) 유일 위반을 `FORBIDDEN`으로 합침 (c) 현행 유지 | (a). 저장소 안 영향은 MySQL fixture 1개([historical source retired])뿐. 저장소 밖 정의는 확인할 수 없어 CHANGELOG에 호환 변경으로 기록 |
 | 테넌트 경고의 구조적 한계(D-A7) | 관계 경로 테넌트, `exists`, 근거 없는 정의 | 현행 유지. 근거 없이 추측해 경고하지 않는 것이 불변 조건 |
 
 지원 범위에 대한 권고: 권한 있는 호출자의 진단(`ALREADY_EXISTS`, `REFERENCE_CONFLICT`, `BAD_VALUE`)은 유지하고, 권한 없는 호출자 경로는 판정 순서로 닫는다는 현재 방침을 1.0의 "지원하는 노출 한계"로 문서화한다.
@@ -261,12 +263,12 @@ SDK Run 45002420780이 실행하는 시험에는 D의 PG17 시험 5개(`sdk-sema
 
 | 선택지 | 범위 | 장단점 |
 |---|---|---|
-| A. 1.0에서 ABI 전체를 비확정으로 유지 | 선언 문법 `access`, `ctx` 호출 형태, 응답 모양, 오류 전달 모두 변경 가능 | 부담 없음. 소비자(FaceReview 등)가 변경에 노출됨 |
+| A. 1.0에서 ABI 전체를 비확정으로 유지 | 선언 문법 `access`, `ctx` 호출 형태, 응답 모양, 오류 전달 모두 변경 가능 | 부담 없음. 소비자(historical application evidence (retired; not current proof) 등)가 변경에 노출됨 |
 | B. 권한 선언 규칙과 오류 계약만 "조건부 안정" | `access` 키 규칙(쓰기 확장의 `R.t`, `create.R`, `read.R`, 읽기 확장의 opt-in `read.R`), `WIRE.ACCESS_NOT_DECLARED`, `WIRE.EXTENSION_ERROR`/`EXTENSION_REJECTED` 의미. ctx 호출 형태와 응답 모양은 비확정 | 보안 관련 규칙만 고정. 안쪽 거절이 `EXTENSION_ERROR` 하나로만 보이는 한계(C-D4)를 계약에 넣게 됨 |
 | C. ABI 전체 안정화 | | 불확실한 공개 API를 안정 계약에 편입하는 것이라 원 요청 0절 금지와 충돌 |
 
 - **추천: A를 기본으로 하고, B의 선언 규칙만 별도 문서로 "현재 동작 기록"에 남긴다.** C는 하지 않는다.
-- 관련 하위 결정: D-E7 읽기 확장 무선언 읽기는 **(a) opt-in을 유지**(구현됨). 필수화는 FaceReview 4건이 `WIRE.ACCESS_NOT_DECLARED`로 깨져 반대. D-E8 미사용 grant 경고는 실행 중 관측으로 낮은 우선순위. D-DEC-6 안쪽 거절 노출은 현행 유지(구분이 새면 존재 오라클).
+- 관련 하위 결정: D-E7 읽기 확장 무선언 읽기는 **(a) opt-in을 유지**(구현됨). 필수화는 historical application evidence (retired; not current proof) 4건이 `WIRE.ACCESS_NOT_DECLARED`로 깨져 반대. D-E8 미사용 grant 경고는 실행 중 관측으로 낮은 우선순위. D-DEC-6 안쪽 거절 노출은 현행 유지(구분이 새면 존재 오라클).
 
 ### 5.6 그 밖에 D 문서에 남은 결정(참고)
 
@@ -293,7 +295,7 @@ D-DEC-1(`Int` 범위): 문서화하고 무범위 `Int`에 advisory를 검토, �
 | 5 | 5.1 확정 후 count `visible` 표기 구현(3안) | 대. `sema.rs`, `plan.rs`, 문법 카드, SDK 생성, 문서 | 공개 총계와 호출자 가시 집계의 명시적 구분. 기존 정의 영향 0 |
 | 6 | 5.4 확정 후 `schema` 필드 추가와 `COMPATIBILITY.md` 진단 JSON 절 수정 | 소(코드 약 10줄 + 문서) | 저장된 진단 JSON의 버전 식별, 호환 약속 명문화 |
 | 7 | K1 경고 추가, K4 잔여 정의 거부 | 소(K1: `policy_advice.rs` 한 항), 중(K4: 호환 영향 기록 포함) | 권한 있는 호출자가 보는 숨은 값 존재 노출 감소 |
-| 8 | 읽기 확장 `read.<R>`를 문법 카드와 공용 문서에 반영, FaceReview 정의에 선언 추가 | 소~중(문법 카드를 바꾸면 생성 문서 골든 갱신) | 읽기 확장이 무엇을 읽는지 정의에 드러남 |
+| 8 | 읽기 확장 `read.<R>`를 문법 카드와 공용 문서에 반영, historical application evidence (retired; not current proof) 정의에 선언 추가 | 소~중(문법 카드를 바꾸면 생성 문서 골든 갱신) | 읽기 확장이 무엇을 읽는지 정의에 드러남 |
 | 9 | `aip --version --verbose`에 빌드 커밋 노출 | 소(Core 가산 변경) | 소비자 E2E의 "엔진 SHA" 확인이 간접 추정에서 직접 확인으로 |
 | 10 | 줄 합계 롤업, 줄 단위 효과 등 반복 패턴 후보 설계 | 대(공개 의미 추가, 소유자 결정 선행) | 표현력 C 등급 항목을 확장 없이 선언으로 처리 |
 | 11 | 큰 모듈 점진 분리(`sema.rs` 숨은 필드 검사, 정책 확장 한도, bundle·compose 실행, `serve_request` 라우팅) | 대 | 유지보수 비용 감소. 결함 수정과 겹칠 때만 진행하는 것을 권함 |

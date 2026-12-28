@@ -1,9 +1,9 @@
 //! A definite PostgreSQL FK refusal must not be reported as an unsettled write.
 //! Simulates deployment metadata such as aip_principals, outside the resource definition.
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};
 use aip_write::{apply, bundle, compose, is_retryable, Knobs};
+use serde_json::json;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DB: &str = aip_test_support::test_database_url!();

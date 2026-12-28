@@ -1,8 +1,5 @@
 //! O-31: a webhook body that fits the configured limit but is too large once it becomes a job input (JSON escaping
 //! doubles every quote) can never succeed. The provider must get a permanent 4xx, not a 503 it will retry forever.
-use hmac::{Hmac, Mac};
-use serde_json::Value;
-use sha2::Sha256;
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -11,6 +8,9 @@ use aip_transport::{
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
     triggers::{ServicePrincipal, Signature, Triggers, Webhook},
 };
+use hmac::{Hmac, Mac};
+use serde_json::Value;
+use sha2::Sha256;
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

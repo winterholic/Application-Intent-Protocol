@@ -7,10 +7,10 @@
 //! table, so requests for different rooms also abort each other and the bounded retries can run out. The contract then
 //! answers `WIRE.CONFLICT` (`retry: later`, nothing committed) and the caller sends the same key again; the test asserts that
 //! path still ends with one winner per room, no duplicate and one stored result per success.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::server::listen_with_apply_contract;
+use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     net::SocketAddr,

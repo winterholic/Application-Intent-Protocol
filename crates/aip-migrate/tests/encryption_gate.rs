@@ -1,6 +1,6 @@
 use aip_crypto::cell::{Context, DataKey};
-use serde_json::json;
 use aip_definition::{Form, load_str};
+use serde_json::json;
 
 #[test]
 fn encrypted_ddl_builder_is_a_preview_and_does_not_enable_deployment() {

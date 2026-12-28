@@ -1,5 +1,7 @@
 # 12. 설계 재개 계획 (2026-10-02)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 상태: 계획. 결정이 아니다. 기준은 `docs/PRINCIPLES.md`, 배경은 `11-founder-intent-audit.md`.
 
 ## 1. 무엇을 되돌렸나
@@ -22,8 +24,8 @@
 
 1. **관문 먼저.** 모든 설계 문서는 첫 절에 `PRINCIPLES.md` §4 관문 8문항의 답을 쓴다.
 2. **한 문서에 한 결정.** 결정마다 `docs/design/decisions/<id>.md`: 문제, 선택지(최소 2개), 원칙별 영향, 보안 영향, 실험 또는 근거, 추천, 창시자 승인 여부.
-3. **실제 자료로 검증.** 추상 예제가 아니라 아리아리 실제 코드로 판단한다. 기준 자료: 프론트엔드(`ariari/ariari/ariari-frontend/app`, API 호출 약 115곳), 백엔드(컨트롤러 41개, 엔드포인트 159개: GET 63, POST 55, DELETE 22, PUT 13, PATCH 6 — 어노테이션 개수 기준, 확인 필요: 공유 경로 중복 미제거).
-4. **측정 가능한 성공 기준.** 핵심 지표: "새 화면·기능을 만들 때 서버 쪽에 추가해야 하는 것의 양". 아리아리의 각 API 호출이 새 모델에서 서버 추가 없이 처리되는지 하나씩 분류한다.
+3. **실제 자료로 검증.** 추상 예제가 아니라 historical application evidence (retired; not current proof) 실제 코드로 판단한다. 기준 자료: 프론트엔드([historical source retired], API 호출 약 115곳), 백엔드(컨트롤러 41개, 엔드포인트 159개: GET 63, POST 55, DELETE 22, PUT 13, PATCH 6 — 어노테이션 개수 기준, 확인 필요: 공유 경로 중복 미제거).
+4. **측정 가능한 성공 기준.** 핵심 지표: "새 화면·기능을 만들 때 서버 쪽에 추가해야 하는 것의 양". historical application evidence (retired; not current proof)의 각 API 호출이 새 모델에서 서버 추가 없이 처리되는지 하나씩 분류한다.
 5. **창시자 승인 지점을 미리 표시.** Open 항목을 임의로 닫지 않는다. 추천은 하되 결정은 하지 않는다.
 6. **구현은 설계 승인 뒤.** 실험용 스파이크는 허용하되 `spikes/`에 두고 본 구현과 섞지 않는다.
 
@@ -45,7 +47,7 @@
 ## 4. D2 착수안: 호출자 표현 모델
 
 ### 4.1 문제
-아리아리 백엔드 엔드포인트 159개 중 GET이 63개다. 대부분 "어떤 화면이 어떤 데이터를 어떤 모양으로 필요로 하는가"에 따라 하나씩 추가된 것이다(확인 필요: 엔드포인트별 분류 전). 현재 AIP PoC도 같은 구조다. 화면이 새 데이터를 원하면 서버 명세에 query를 추가해야 한다. 이것이 없애야 할 반복이다.
+historical application evidence (retired; not current proof) 백엔드 엔드포인트 159개 중 GET이 63개다. 대부분 "어떤 화면이 어떤 데이터를 어떤 모양으로 필요로 하는가"에 따라 하나씩 추가된 것이다(확인 필요: 엔드포인트별 분류 전). 현재 AIP PoC도 같은 구조다. 화면이 새 데이터를 원하면 서버 명세에 query를 추가해야 한다. 이것이 없애야 할 반복이다.
 
 ### 4.2 어떤 선택을 하든 지켜야 하는 불변식
 1. 서버는 호출자가 보낸 요청을 매번 정책(allow, 행 가시성, 필드 가시성, 테넌트)으로 다시 판단한다. 호출자가 보낸 권한 규칙이나 실행 계획은 신뢰하지 않는다.
@@ -77,7 +79,7 @@
 현재 판단(추천 아님, 실험 대상): W-B가 원칙에 가장 가깝다. PoC의 `expose`(생성·수정·삭제 + 정책 + 필드 목록)가 W-B의 씨앗이다. W-C는 기본 제외 후보.
 
 ### 4.5 검증 실험 (결정 전에 수행)
-1. 아리아리 프론트 API 호출 115곳과 백엔드 엔드포인트 159개를 하나씩 대응시킨다.
+1. historical application evidence (retired; not current proof) 프론트 API 호출 115곳과 백엔드 엔드포인트 159개를 하나씩 대응시킨다.
 2. 각 호출을 R-B/R-C/R-D × W-A/W-B 조합별로 "서버 추가 없이 처리 가능 / 서버 정책 추가 필요 / 서버 command 필요"로 분류한다.
 3. 결과표로 선택지별 "서버 쪽 추가량"을 비교한다. 이것이 존재 목적의 직접 지표다.
 4. 보안 불변식(§4.2)을 깨는 요청 예를 선택지마다 만들어 막히는지 따져 본다(설계 단계의 위협 모델링).
@@ -94,7 +96,7 @@
 | 승인 없이 진행 | 창시자 답을 기다림 |
 |---|---|
 | D1 용어 정의 초안 | OI-C1 최종 선택 |
-| D2 검증 실험(아리아리 대응표, 선택지별 분류) | OI-N1 의미 |
+| D2 검증 실험(historical application evidence (retired; not current proof) 대응표, 선택지별 분류) | OI-N1 의미 |
 | 위협 모델 초안 | OI-L1 정의 형식 최종 선택 |
 | 기존 PoC crate별 재사용 가능성 조사(D8 자료) | OI-R1 독립/임베드 |
 | | OI-DB1 DB 범위 |

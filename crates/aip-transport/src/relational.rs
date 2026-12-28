@@ -4,10 +4,10 @@
 //! cache hint) with the adapter's SQL dialect. Everything else the adapter has not implemented is refused by name rather
 //! than answered with a PostgreSQL-shaped substitute.
 use crate::{server, READ_CACHE_MS};
-use serde_json::{json, Value};
 use aip_read::backend::RelationalBackend;
 use aip_read::id_wire::{encode_rows, IdWire};
 use aip_read::plan::{plan_read_in, Caller, Reject};
+use serde_json::{json, Value};
 
 fn err(e: Reject) -> Value {
     json!({ "ok": false, "code": e.code, "msg": e.msg })

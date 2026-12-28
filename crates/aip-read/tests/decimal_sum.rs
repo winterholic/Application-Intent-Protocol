@@ -1,9 +1,9 @@
 //! Decimal `sum` (P1 sema): exact total in `Decimal(p', s)`, `rows read` applied, `WIRE.OUTPUT_INVALID` when the total
 //! does not fit, no rounding. Runs on a real PostgreSQL (`AIP_TEST_DATABASE_URL`).
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller};
 use aip_read::{connect, execute, sqlgen};
+use serde_json::{json, Value};
 
 const DEF: &str = "
 resource Member { fields { id: Id } }

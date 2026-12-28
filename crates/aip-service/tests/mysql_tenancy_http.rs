@@ -7,8 +7,8 @@
 //! against a run-owned container.
 mod support;
 use aip_migrate::mysql_driver::mysql_async::prelude::Queryable;
-use serde_json::{Value, json};
 use aip_transport::infrastructure::Infrastructure;
+use serde_json::{Value, json};
 use support::{Fixture, Options, SERIAL};
 
 const META: &str = "aip_t_mysql_tenancy";
@@ -340,8 +340,7 @@ async fn hand_written_statements_on_the_runtime_account_stay_inside_the_active_t
 async fn a_server_start_refuses_a_fence_that_is_missing_changed_or_unreadable() {
     let _serial = SERIAL.lock().await;
     let f = start().await;
-    let model =
-        aip_transport::tenancy::TenancyConfig::clone(&serde_json::from_value(declaration()).unwrap()).validate_external(&f.facts).unwrap();
+    let model = aip_transport::tenancy::TenancyConfig::clone(&serde_json::from_value(declaration()).unwrap()).validate_external(&f.facts).unwrap();
     let fence = aip_service::mysql_tenancy::fence(&model);
     let check = || aip_service::mysql_tenancy::verify(&f.runtime, META, &f.facts, &f.mapping, &fence);
     check().await.unwrap();

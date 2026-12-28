@@ -1,10 +1,10 @@
 //! DATA-21 on PostgreSQL: the public `{"upsert": ..}` request through the real /apply handler. Concurrent requests,
 //! cross-tenant conflicts, authorization of both paths and rollback are checked against the database.
-use futures_util::future::join_all;
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, id_wire::IdWire, plan::Caller, sqlgen};
 use aip_transport::handle;
+use futures_util::future::join_all;
+use serde_json::{json, Value};
 
 const DB: &str = aip_test_support::test_database_url!();
 const SPEC: &str = r#"

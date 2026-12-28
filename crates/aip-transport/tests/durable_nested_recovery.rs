@@ -6,9 +6,9 @@
 mod nested_support;
 
 use aip_test_fault_proxy::{start_after, Fault};
+use aip_transport::{infrastructure::Infrastructure, server::WorkerLang};
 use nested_support::{post, Harness, SCHEMA_LOCK};
 use serde_json::{json, Value};
-use aip_transport::{infrastructure::Infrastructure, server::WorkerLang};
 use std::{path::PathBuf, time::Duration};
 
 /// Attempt numbers in which a leaf body actually executed.

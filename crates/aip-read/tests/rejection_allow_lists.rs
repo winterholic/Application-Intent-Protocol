@@ -1,7 +1,7 @@
 //! 읽기 거부가 허용 목록을 함께 알린다. 목록은 계약(정의)에서 계산하며 계약에 없는 이름은 담지 않는다.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller, Reject};
+use serde_json::{json, Value};
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
 

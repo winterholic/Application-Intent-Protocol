@@ -42,10 +42,9 @@ async fn operator_lists_failed_jobs_without_payloads_and_redrives_only_safe_ones
     let schema = format!("aip_jobs_cli_{}", std::process::id());
     let config = std::env::temp_dir().join(format!("{schema}.json"));
     let _cleanup = Cleanup(schema.clone(), config.clone());
-    let facts =
-        aip_definition::load_str(include_str!("../../../crates/aip-transport/tests/fixtures/job-retry.aip"), aip_definition::Form::A)
-            .unwrap()
-            .execution;
+    let facts = aip_definition::load_str(include_str!("../../../crates/aip-transport/tests/fixtures/job-retry.aip"), aip_definition::Form::A)
+        .unwrap()
+        .execution;
     aip_migrate::init_with_wire(DB, &schema, &facts, "safe").await.unwrap();
     // SAFETY: this test binary sets one variable no other test reads, before any thread reads it.
     unsafe { std::env::set_var(DB_ENV, DB) };

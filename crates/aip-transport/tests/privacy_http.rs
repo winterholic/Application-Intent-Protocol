@@ -1,6 +1,5 @@
 //! SEC-13 / SEC-14 over HTTP: purpose- and target-bound verification codes with signed delivery, consent ledger, expiring owner-scoped
 //! export, and per-target erase with an honest partial failure.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -9,6 +8,7 @@ use aip_transport::{
     privacy::{self, PrivacyConfig, PrivacyRuntime},
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -305,13 +305,9 @@ async fn try_fixture_with(setup: Setup) -> std::io::Result<Fixture> {
     let facts = load_str(setup.source, Form::A).unwrap().execution;
     aip_migrate::init_with_wire(aip_test_support::test_database_url!(), &schema, &facts, "safe").await.unwrap();
     let db = aip_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
-    db.batch_execute(&format!(
-        "{} CREATE SCHEMA IF NOT EXISTS {infra}; {}",
-        setup.seed.replace("{schema}", &schema),
-        aip_write::audit_ddl(&infra)
-    ))
-    .await
-    .unwrap();
+    db.batch_execute(&format!("{} CREATE SCHEMA IF NOT EXISTS {infra}; {}", setup.seed.replace("{schema}", &schema), aip_write::audit_ddl(&infra)))
+        .await
+        .unwrap();
     if setup.install != Install::Nothing {
         db.batch_execute(&privacy::privacy_ddl(&infra)).await.unwrap();
     }
@@ -992,8 +988,7 @@ async fn live_erase_removes_the_accounts_objects_from_minio_and_waits_for_upload
     .unwrap();
     let client =
         reqwest::Client::builder().https_only(true).no_proxy().add_root_certificate(reqwest::Certificate::from_pem(&ca).unwrap()).build().unwrap();
-    let f = fixture_with(Setup { objects: Some(aip_transport::infrastructure::ObjectStorage::S3(Arc::new(base.clone()))), ..Setup::default() })
-        .await;
+    let f = fixture_with(Setup { objects: Some(aip_transport::infrastructure::ObjectStorage::S3(Arc::new(base.clone()))), ..Setup::default() }).await;
     let infra = f.infra.clone();
     f.db.batch_execute(&aip_execution::object_ledger::ObjectLedger::ddl(&infra).unwrap()).await.unwrap();
     // The server derives the owner from the principal. The fixture bucket is created per run, so no earlier run's objects exist.

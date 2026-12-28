@@ -9,9 +9,9 @@
 //!   (the primary key is the backstop), and `--expect-generation` refuses a write over someone else's append.
 use super::*;
 use aip_migrate::mysql_driver::{MysqlDriver, mysql_async};
+use aip_transport::rollout as gates;
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Row};
-use aip_transport::rollout as gates;
 use std::time::Duration;
 
 const MAX_ACTOR: usize = 128;

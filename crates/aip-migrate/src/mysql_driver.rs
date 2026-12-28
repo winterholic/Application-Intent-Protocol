@@ -1363,9 +1363,10 @@ mod tests {
 
     #[test]
     fn mysql_driver_config_uses_optional_tls_and_pool_settings() {
-        let config =
-            MysqlDriverConfig::parse_url("mysql://reader:secret@db.example/synthetic_inventory?sslmode=verify-full&pool_min=2&pool_max=7&connect_timeout=3")
-                .unwrap();
+        let config = MysqlDriverConfig::parse_url(
+            "mysql://reader:secret@db.example/synthetic_inventory?sslmode=verify-full&pool_min=2&pool_max=7&connect_timeout=3",
+        )
+        .unwrap();
         let constraints = PoolConstraints::new(config.pool_min, config.pool_max).unwrap();
         let opts: Opts = OptsBuilder::default()
             .ip_or_hostname(config.host)

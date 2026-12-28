@@ -1,8 +1,10 @@
 # DD-07 독립 비판 (Sonnet r2, 합의 확인)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 대상: `plan-docs/decisions/DD-07-bulk-success-unit.md` (v2, 180행). 1라운드: `DD-07-sonnet-r1.md`. 기준: `docs/PRINCIPLES.md`, 운영 규칙, DD-02 C.3, DD-01 I5.
-> 행 번호는 이번에 직접 열어 확인했다. 약칭 BE = `/Users/winterholic/development/projects/ariari/ariari-backend/src/main/java/com/ariari/ariari/`.
-> 사실 재확인: `ApplyService.java` 94·95(메서드), 99~107(동아리 검사 뒤 권한 검사), 111·115(throw) / `ApplyController.java` 62~64(빈 목록 차단) / `exec.rs` 245~261(`{index, ok}`·`{index, ok:false, error}`, value 없음) / `app.aip` 604~612(`ApproveApplies` 전체 단위, `max 100`), 686·702·808(`each … partial`은 이미지) / `mainSection.tsx` 101~103(고정 문구 "지원 상태를 변경할 수 없습니다.", 경로 `ariari/ariari-frontend/app/(club)/club/management/recruitment/applicationStatus/content/`). 모두 v2 서술과 일치.
+> 행 번호는 이번에 직접 열어 확인했다. 약칭 BE = [historical source retired].
+> 사실 재확인: `ApplyService.java` 94·95(메서드), 99~107(동아리 검사 뒤 권한 검사), 111·115(throw) / `ApplyController.java` 62~64(빈 목록 차단) / `exec.rs` 245~261(`{index, ok}`·`{index, ok:false, error}`, value 없음) / `app.aip` 604~612(`ApproveApplies` 전체 단위, `max 100`), 686·702·808(`each … partial`은 이미지) / `mainSection.tsx` 101~103(고정 문구 "지원 상태를 변경할 수 없습니다.", 경로 [historical source retired]). 모두 v2 서술과 일치.
 
 ---
 

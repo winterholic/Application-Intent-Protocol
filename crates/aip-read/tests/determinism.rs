@@ -4,10 +4,10 @@
 //! Every `HashMap` instance gets its own random seed, so loading and planning many times in one process would
 //! show an iteration order that leaks into an output. The CLI-level check across processes is in
 //! `plan-docs/reviews/2026-10-13-ai-friendliness-runtime-reliability-audit.md` (F12).
-use serde_json::{json, Value};
 use aip_definition::{digest, load_str, Form};
 use aip_read::plan::{plan_read, Caller};
 use aip_read::sqlgen;
+use serde_json::{json, Value};
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
 const NOW: &str = "2026-10-04T00:00:00Z";

@@ -2,8 +2,8 @@
 //! decided on the server; timeout, redeploy and restart behave as documented.
 mod workflow_support;
 
-use serde_json::{json, Value};
 use aip_transport::{infrastructure::Infrastructure, server::WorkerLang};
+use serde_json::{json, Value};
 use std::time::Duration;
 use workflow_support::{post, post_as, Harness, SCHEMA_LOCK};
 
@@ -130,8 +130,7 @@ async fn a_wait_survives_restart_and_a_changed_contract_holds_it() {
     let mut changed = harness.facts.clone();
     changed["operations"]["wfApprove"]["output"] = json!([["doc", "Text", [1, 50]], ["approved", "Bool", null], ["extra", "Bool", null]]);
     let held = harness.start_with(changed, WorkerLang::Node, url(), Infrastructure::default()).await;
-    let fp_changed =
-        aip_sdk_gen::contract_fingerprint_with_all_extensions(&harness.facts_with_extra_output(), aip_read::id_wire::IdWire::SafeNumber);
+    let fp_changed = aip_sdk_gen::contract_fingerprint_with_all_extensions(&harness.facts_with_extra_output(), aip_read::id_wire::IdWire::SafeNumber);
     let refused =
         post_as(held.address, "/jobs/signal", &fp_changed, "approver", json!({"id":id,"signal":"approve","key":"k","payload":{"approved":true}}))
             .await;

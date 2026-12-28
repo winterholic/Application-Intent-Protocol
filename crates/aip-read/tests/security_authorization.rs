@@ -1,11 +1,11 @@
 //! Security regression: the origin reference policy also applies to relation traversal.
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::{
     connect, execute,
     plan::{plan_read, Caller},
     sqlgen,
 };
+use serde_json::json;
 
 const DEF: &str = "
 resource Member { fields { id: Id } }

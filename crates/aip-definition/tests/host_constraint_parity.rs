@@ -1,5 +1,5 @@
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
+use serde_json::{json, Value};
 
 const TEXT: &str = r#"
 enum State { DRAFT, LIVE }

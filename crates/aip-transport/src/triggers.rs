@@ -3,10 +3,10 @@
 //! Both schedules and inbound webhooks run as an operator-bound principal (`service principal bind`).
 //! The job then passes the same deployment fence, principal check, operation `allow` and capability
 //! limits as a job a user enqueued, so a trigger never widens what the server may execute.
+use aip_read::id_wire::IdWire;
 use hmac::{Hmac, Mac};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use aip_read::id_wire::IdWire;
 use std::time::Duration;
 
 #[derive(Clone, Debug)]

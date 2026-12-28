@@ -1,5 +1,7 @@
 # 코드·오픈소스 근거 목록
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 2026-10-09 조사. 제품 코드 기준 `ecf3369`(원문 보관 커밋 `69cbaaa`는 코드 변경 없음). 경로는 저장소 루트 기준이다. `[P]` 제품 경로, `[Q]` 별도 root PoC, `[T]` 이번 실행 실험이다. 문서의 부재 판정은 열거된 parser/HTTP 경로/worker capability에서 확인한 범위다. 저장소 어디에도 비슷한 코드가 없다는 주장이 아니다.
 
 ## 제품과 PoC
@@ -17,10 +19,10 @@
 | P09 | `spikes/spike-v2-read/src/sqlgen.rs:598`, `spikes/spike-v4-worker/src/outbox.rs` | 제품 outbox는 id/topic/recipient_id/source/source_id/created_at 6열. 소비 실험은 MockProvider와 별도 ALTER로 delivery 열을 추가. 제품 serve는 이를 기동하지 않음 |
 | P11 | `crates/aip-service/src/lib.rs:376–385`, `spikes/spike-v6-transport/src/server.rs` | 기동·정지 report와 요청 panic 로그가 있음. 요청 전체 구조화 로그/metrics/trace/health와 구분 |
 | Q01 | `crates/aip-cli/src/main.rs:248–293`, `crates/aip-runtime/src/{lib,http,engine,exec,crypto}.rs`, `crates/aip-plan/src/lib.rs:304–407` | root `aip run`은 별도 Core IR/PG engine. Step 모두 SQL이라는 주장은 틀림: NewId/Encrypt/Upload/Fail 등은 SQL 필드 없음. 단 상당수 Let/Check/When/ForEach는 SQL 의미에 결합 |
-| Q02 | `crates/aip-cli/tests/{shop,ariari,saas,cms}_e2e.rs` | 재고 경합, 다단계 승인·만료, tenant 참조·transaction pin, 파일/CSV Job 등. 이번 재실행 근거는 validation 참조 |
+| Q02 | [historical source retired] | 재고 경합, 다단계 승인·만료, tenant 참조·transaction pin, 파일/CSV Job 등. 이번 재실행 근거는 validation 참조 |
 | Q03 | `crates/aip-runtime/src/{jobs,schedule}.rs` | 영속 Job claim/SKIP LOCKED/heartbeat/backoff와 scheduler advisory lock. 업무 항목 스냅샷과 PG/Engine 결합 존재 |
 | Q04 | `crates/aip-runtime/src/{dispatch,outbound,webhook}.rs`, `crates/aip-cli/tests/outbound_e2e.rs` | 별도 이벤트/서명·재시도/공개 주소 검사 구현. outbound의 signing_secret/signature_header/retry_offset_ms/is_public는 재사용 검토 후보. 전달 순서 보장 없음 |
-| Q05 | `crates/aip-runtime/src/objects.rs`, `http.rs:136–172`, `ariari_e2e.rs:389–445,460–546` | 개발용 local store, multipart·staging, CSV 결과/삭제 예약 시각(실제 만료 미실행). multipart field.bytes는 통째로 적재하므로 대용량 streaming 검증 아님 |
+| Q05 | `crates/aip-runtime/src/objects.rs`, `http.rs:136–172`, [historical source retired] | 개발용 local store, multipart·staging, CSV 결과/삭제 예약 시각(실제 만료 미실행). multipart field.bytes는 통째로 적재하므로 대용량 streaming 검증 아님 |
 | Q06 | `crates/aip-runtime/src/subscribe.rs`, `crates/aip-cli/tests/subscribe_e2e.rs` | WS·LISTEN/NOTIFY 후 subscriber로 전체 재조회, bounds와 가시성 재검사. durable event cursor/replay는 이번에 확인 못함 |
 | T01 | [SQL 없는 계산·시간 제한 실험](validation.md), `probes/sql-free-boundary.rs` | 실제 parser/V5 지문/V6 listener/격리 Node·Python worker. 순수 계산 가능, DB 불가시 DB_UNAVAILABLE, 6초 동기 실행 가능, 선언 1초 deadline 거부 |
 

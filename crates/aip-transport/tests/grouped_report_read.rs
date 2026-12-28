@@ -1,8 +1,8 @@
 //! Exercises the existing /read handler, including output encoding for both identity wires.
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, id_wire::IdWire, plan::Caller, sqlgen};
 use aip_transport::handle;
+use serde_json::json;
 
 const DEF: &str = "
 resource Member { fields { id: Id } }

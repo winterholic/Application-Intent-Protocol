@@ -1,11 +1,11 @@
 //! Security regression: `not <Bool path>` must fail closed when the path is NULL (anonymous caller has no actor row).
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::{
     connect, execute,
     plan::{plan_read, Caller},
     sqlgen,
 };
+use serde_json::json;
 
 const DEF: &str = "
 resource Member { fields { id: Id; suspended: Bool } }

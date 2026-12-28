@@ -1,5 +1,7 @@
 # Track E 소유자 결정 항목 (진단 JSON, 확장 접근)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 작성: 2026-11-22, 브랜치 `stab/e-20261122`. 여기 있는 항목은 공개 의미·호환성·지원 범위를 바꾸므로 Track E가 확정하지 않았다. 결정 대기로 독립 작업을 멈추지 않았고, 호환 유지형 가산 구현은 이미 들어갔다(`diagnostics-fields.md`). 근거 문서는 `plan-docs/hardening-1.0/diagnostics-contract.md`(G1~G10), `policy.md` R1.
 
 | ID | 주제 | 지금 상태 | 추천 |
@@ -7,7 +9,7 @@
 | D-E1 | 진단 JSON 장기 호환성 약속의 범위 | 약속 없음. 기계 필드는 시험으로 고정 | A(최소 계약) |
 | D-E2 | `schema` 버전 필드(G4) | 넣지 않음 | 약속 범위(D-E1)가 정해지면 같이 결정. A면 1.0 전에 추가 |
 | D-E3 | 위치 없는 진단의 표현(G1) | 0:0 유지 + `located:false` 추가. 위치를 알 수 있는 사용처는 실제 좌표로 채움(결정 불필요 범위) | 현행 유지 |
-| D-E4 | 문구로 갈리는 코드의 분리(G9) | `DEF.ACCESS_TARGET_NOT_EXPOSED` 적용됨(2라운드). flaskbb workflow 전환은 F1 | (a) 새 코드 추가(적용된 방식) |
+| D-E4 | 문구로 갈리는 코드의 분리(G9) | `DEF.ACCESS_TARGET_NOT_EXPOSED` 적용됨(2라운드). historical application evidence (retired; not current proof) workflow 전환은 F1 | (a) 새 코드 추가(적용된 방식) |
 | D-E5 | 정의 오류가 아닌 실패 코드 62종(G5) | `reason`만 추가 | (나) 잠정 유지 + 후속 (가) |
 | D-E6 | `BrokenPipe`를 종료 0으로 처리(G10) | 그대로 | 문서화만 |
 | D-E7 | 읽기 확장 무선언 읽기(R1) | (a) opt-in `access read.<Resource>` 구현됨(선언 안 한 확장은 불변) | (a) opt-in |
@@ -71,17 +73,17 @@
 
 **문제.** 저장소 안 소비자가 `message` 부분 문자열로 오류 종류를 가른다. `DEF.UNKNOWN_SYMBOL`은 서로 다른 조치를 요구하는 여러 상황을 덮는다.
 
-**재현 근거.** `.github/workflows/flaskbb-post-order.yml:183`에서 `DEF.UNKNOWN_SYMBOL`과 `"expose apply" in d["message"]`를 함께 검사한다. 발생지는 `sema.rs`의 쓰기 extension/job access이며 현재 둘 다 `DEF.ACCESS_TARGET_NOT_EXPOSED`를 낸다. 같은 코드 `DEF.UNKNOWN_SYMBOL`은 actor 대상(`sema.rs:281`), enum 값(`sema.rs:520`) 등에서 계속 사용된다(G9). 남은 코드별 발생지 수는 `diagnostics-fields.md` 7절.
+**재현 근거.** [historical source retired]에서 `DEF.UNKNOWN_SYMBOL`과 `"expose apply" in d["message"]`를 함께 검사한다. 발생지는 `sema.rs`의 쓰기 extension/job access이며 현재 둘 다 `DEF.ACCESS_TARGET_NOT_EXPOSED`를 낸다. 같은 코드 `DEF.UNKNOWN_SYMBOL`은 actor 대상(`sema.rs:281`), enum 값(`sema.rs:520`) 등에서 계속 사용된다(G9). 남은 코드별 발생지 수는 `diagnostics-fields.md` 7절.
 
 **선택지.**
 
-- (a) 새 코드를 추가하되(`DEF.ACCESS_TARGET_NOT_EXPOSED`) 그 자리의 출력 코드를 새 코드로 바꾸고 flaskbb CI를 코드 비교로 옮긴다. **적용했다**(2라운드). 장점은 문구 의존이 사라진다. 단점은 그 자리에서 `DEF.UNKNOWN_SYMBOL`을 매칭하던 소비자가 깨진다(저장소 안에는 이 CI 하나).
+- (a) 새 코드를 추가하되(`DEF.ACCESS_TARGET_NOT_EXPOSED`) 그 자리의 출력 코드를 새 코드로 바꾸고 historical application evidence (retired; not current proof) CI를 코드 비교로 옮긴다. **적용했다**(2라운드). 장점은 문구 의존이 사라진다. 단점은 그 자리에서 `DEF.UNKNOWN_SYMBOL`을 매칭하던 소비자가 깨진다(저장소 안에는 이 CI 하나).
 - (b) 기존 진단은 그대로 두고 새 선택 필드 `reason`(`ACCESS_TARGET_NOT_EXPOSED`)을 더해 CI가 그 필드를 본다. 장점은 코드 값이 안 바뀐다. 단점은 코드가 두 겹(코드와 reason)이고 `explain-code`가 reason을 설명하지 못한다.
 - (c) 하지 않는다.
 
 **추천.** (a). `diagnostics-contract.md` 5.1절 8번이 이 방식(새 코드 추가 후 소비자 전환, 한 번만)을 정하고 있다. (b)는 `reason`이 이미 비정의 실패에서 같은 역할을 하는 것과 일관되지만, 정의 오류는 코드 레지스트리가 설명의 중심이라 코드가 맞다.
 
-**코드 변경 범위.** `sema.rs`의 두 자리(쓰기 확장 access, job access), `codes.rs`(항목 추가), 생성 문서 골든 1회. 적용 결과: 저장소 정의 195개를 `--dev-checks` 유무로 이전·이후 바이너리에 먹인 390회 호출에서 달라진 것은 `porting/flaskbb/tests/fixtures/topic-move-private-grant-repro.aip`의 `code`, `explain`, `help`뿐이다(`message`는 그대로). `.github/workflows/flaskbb-post-order.yml`은 F1 소유라 바꾸지 않았다. 필요한 diff는 `track-e.md` 7절.
+**코드 변경 범위.** `sema.rs`의 두 자리(쓰기 확장 access, job access), `codes.rs`(항목 추가), 생성 문서 골든 1회. 적용 결과: 저장소 정의 195개를 `--dev-checks` 유무로 이전·이후 바이너리에 먹인 390회 호출에서 달라진 것은 [historical source retired]의 `code`, `explain`, `help`뿐이다(`message`는 그대로). [historical source retired]은 F1 소유라 바꾸지 않았다. 필요한 diff는 `track-e.md` 7절.
 
 **기존 소비자 영향.** (a)는 위 단점. 다른 소비자는 코드가 `DEF.UNKNOWN_SYMBOL`일 때 그 자리를 구분하지 않고 쓰는 경우뿐이며 저장소에서는 찾지 못했다(`grep` 기준).
 
@@ -117,11 +119,11 @@
 
 **문제.** 읽기 확장의 `ctx.data.read`는 `access read.<Resource>` 선언 없이 `expose read`가 있는 어느 resource든 읽는다(호출자 정책은 적용된다). 정의만 봐서는 그 확장이 무엇을 읽는지 알 수 없다.
 
-**재현 근거.** `policy.md` R1과 프로브 C7·C8(우회 없음). 이번 스캔에서 FaceReview 읽기 확장 4개가 선언 없이 읽는다(`e2-extension-access.md` 2절, `e2/scan-result.md`).
+**재현 근거.** `policy.md` R1과 프로브 C7·C8(우회 없음). 이번 스캔에서 historical application evidence (retired; not current proof) 읽기 확장 4개가 선언 없이 읽는다(`e2-extension-access.md` 2절, `e2/scan-result.md`).
 
 **선택지.** `policy.md` R1과 같다. (a) 읽기 확장에서도 `access read.<Resource>`를 허용하고 하나라도 선언한 확장에서만 목록 밖 읽기를 거부(opt-in). (b) 선언을 필수로. (c) 정의 검사 경고만.
 
-**추천.** (a). (b)는 FaceReview 4건이 `WIRE.ACCESS_NOT_DECLARED`로 깨져 호환이 깨진다(이전 시도 브랜치가 퇴보로 판정된 이유). (c)는 선언 문법 없이는 조치할 수 없는 경고다. 확장 ABI를 안정 계약으로 확정하는 결정이 아니다(OI-X2는 그대로).
+**추천.** (a). (b)는 historical application evidence (retired; not current proof) 4건이 `WIRE.ACCESS_NOT_DECLARED`로 깨져 호환이 깨진다(이전 시도 브랜치가 퇴보로 판정된 이유). (c)는 선언 문법 없이는 조치할 수 없는 경고다. 확장 ABI를 안정 계약으로 확정하는 결정이 아니다(OI-X2는 그대로).
 
 **코드 변경 범위.** 구현했다(2라운드): `sema.rs`의 읽기 확장 분기, `spike-v4-worker/src/lib.rs`의 `Grant.reads`와 `serve_call` `"read"`, `ctx.d.ts` 주석. 시험과 회귀는 `e2-extension-access.md` 3.2절. `--dev-checks` 경고와 문법 카드는 하지 않았다(같은 문서 3.2·3.3절).
 

@@ -1,8 +1,8 @@
 //! opt-in keyset cursor(`after`). 동률이 있어도 누락·중복이 없고, 행 정책을 우회하지 않으며, 값은 전부 바인딩된다.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller, Plan, Reject};
 use aip_read::{connect, execute, sqlgen};
+use serde_json::{json, Value};
 use std::sync::Once;
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");

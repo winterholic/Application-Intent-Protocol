@@ -1,8 +1,8 @@
 //! What a caller (a person or an AI) gets back from a wrong definition: where, why and how to repair it.
 //! The samples are the fixture with one deliberate mistake each, the way a generated definition is wrong.
 
-use serde_json::Value;
 use aip_definition::{codes, load_str, Form};
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 

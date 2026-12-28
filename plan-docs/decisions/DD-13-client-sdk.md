@@ -1,5 +1,7 @@
 # DD-13. 프론트 개발자가 쓰는 AIP 클라이언트 SDK는 무엇을 맡는가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 결정 상태: **잠정 합의** (새 기준: [B §5](../alignment/B-decision-reclassification.md#5-dd-문서의-현재-처리-상태))
 > 기존 에이전트 리뷰·추천은 이전 지침 아래 작성된 검토 이력이다. 제안 본문은 보존하되 새 원문과 B의 확정 기준에 충돌하면 그 기준을 우선한다.
 > 출처: 교차 정합성 검토(`../reviews/CROSS-sonnet-r1.md` 3-4). DD-03(등록 산출물), DD-06(코드 생성), DD-08(결과 타입), DD-11(캐시·무효화)이 각각 "SDK가 한다"고 넘겼는데 맡은 문서가 없었다.
@@ -23,7 +25,7 @@
 
 ## B. 실제 개발 시나리오
 
-### B.1 아리아리 프론트 (`기존 코드`, 10-03 재측정, 하위 폴더 포함)
+### B.1 historical application evidence (retired; not current proof) 프론트 (`기존 코드`, 10-03 재측정, 하위 폴더 포함)
 
 | 층 | 위치 | 규모 | 하는 일 |
 |---|---|---|---|
@@ -35,7 +37,7 @@
 
 ### B.2 지난 AIP PoC (`기존 코드`)
 
-`aip gen-ts`가 계약에서 TS 클라이언트를 생성한다(`examples/ariari/client/aip.ts`, 선언 query/command마다 함수와 입출력 타입, 멱등 키·업로드 처리 포함). 선언 Intent 모델이라 "이름 + 입력" 함수였다.
+`aip gen-ts`가 계약에서 TS 클라이언트를 생성한다([historical source retired], 선언 query/command마다 함수와 입출력 타입, 멱등 키·업로드 처리 포함). 선언 Intent 모델이라 "이름 + 입력" 함수였다.
 
 ### B.3 AIP라면 (`개념 예시`)
 
@@ -98,9 +100,9 @@ S3(위반 처리), S4(변경 태그), S8(인증), S9(멱등 키), S12(오류 분
 | S5 | 자사 프론트 등록 산출물 생성(빌드 플러그인). **DD-03 F1이 등록을 쓰는 쪽일 때만** | DD-03 |
 | S6 | 개발 도구의 정확한 진단 표시(운영 응답은 존재를 감춤) | DD-01 I5 |
 | S7 | 서버 파생 상태를 프론트가 직접 써 넣지 않게 유도(C2에서는 린트) | DD-11 CI-6 |
-| S8 | 인증 토큰 전달·갱신 | 아리아리 `axiosInstance.ts` 인터셉터 |
+| S8 | 인증 토큰 전달·갱신 | historical application evidence (retired; not current proof) `axiosInstance.ts` 인터셉터 |
 | S9 | 멱등 키 생성·재전송 | DD-02 W-I8, PoC gen-ts |
-| S10 | 파일 업로드 | PoC gen-ts(multipart), 아리아리 다수 화면 |
+| S10 | 파일 업로드 | PoC gen-ts(multipart), historical application evidence (retired; not current proof) 다수 화면 |
 | S11 | 페이지 넘김(커서) | DD-01, DD-09(바뀌는 정렬 키) |
 | S12 | 오류 분류: DD-14 RE-9의 `category` 집합(auth, forbidden, not_found, violation, input, limit, conflict, server)을 그대로 쓴다 | DD-14 RE-9 |
 | S13 | 프로토콜 버전 확인(서버와 클라이언트 버전 맞추기) | DD-08 C.3-4, DD-12 F3 |
@@ -113,7 +115,7 @@ SDK는 권한 판단을 하지 않는다. 클라이언트 쪽 검사는 편의�
 
 | 원칙 | 관계 |
 |---|---|
-| 이중 유지보수 감소 | 아리아리 프론트의 래퍼·응답 타입·무효화(약 6,000줄 중 상당 부분)가 생성·추론으로. 타입 표류(`number`/`string` 공존)가 구조적으로 사라진다 |
+| 이중 유지보수 감소 | historical application evidence (retired; not current proof) 프론트의 래퍼·응답 타입·무효화(약 6,000줄 중 상당 부분)가 생성·추론으로. 타입 표류(`number`/`string` 공존)가 구조적으로 사라진다 |
 | 통합 개발 체계(의제 14) | 엔진·계약·SDK가 같은 정보(타입, 태그, 위반 사유)를 공유 |
 | JS 생태계 우선 | 코어 + C2 어댑터 |
 | 서버 최종 통제 | SDK는 판단하지 않고, 생성 타입은 공개 계약만 |
@@ -124,7 +126,7 @@ SDK는 권한 판단을 하지 않는다. 클라이언트 쪽 검사는 편의�
 
 | # | 실험 | 상태 |
 |---|---|---|
-| E1 | 아리아리 `app/types` 분류 | **완료**(Sonnet). 서버 모양 약 83%(그중 응답 봉투는 요청 방식 변경으로 소멸), 화면 전용 약 17% |
+| E1 | historical application evidence (retired; not current proof) `app/types` 분류 | **완료**(Sonnet). 서버 모양 약 83%(그중 응답 봉투는 요청 방식 변경으로 소멸), 화면 전용 약 17% |
 | E2 | TS select 기반 결과 타입 추론의 중첩 깊이 한계(공식 문서·알려진 라이브러리 사례) | 미수행(확인 필요) |
 | E3 | React Query 5.x 무효화 API로 DD-11 태그 대조를 표현할 수 있는지 | 미수행(확인 필요) |
 

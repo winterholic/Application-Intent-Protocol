@@ -1,10 +1,10 @@
 //! O-25: commit-time `check` and capacity enforcement must only look at resources the transaction changed.
 //! The scan is `xmin = pg_current_xact_id()`, which no index can serve, so running it for every resource on every
 //! `/apply` made unrelated writes pay for the size of the largest checked table.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};
 use aip_write::{apply, Knobs};
+use serde_json::{json, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DB: &str = aip_test_support::test_database_url!();

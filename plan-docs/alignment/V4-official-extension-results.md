@@ -1,5 +1,7 @@
 # V4. 공식 확장 worker 실험 결과
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 상태: 검증 필요 (2026-10-04). [E §4](E-technical-risks.md#4-작은-실험의-선후-관계) V4 중 V4-1(읽기 확장), V4-2(외부 효과 outbox 전달), V4-3(쓰기 확장) 실행 기록이다. Extension ABI·worker·전달 구조 결정이 아니다.
 > 위치: `../../spikes/spike-v4-worker/`. V1 facts와 V2 집계 실행기를 재사용한다. 로컬 PostgreSQL의 `aip_v4` schema를 테스트 시작에 만들고 끝에 지운다.
 
@@ -97,7 +99,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 고장 주입: 행 잠금을 빼면 두 소비자가 같은 행을 보내 호출 80·효과 40(멱등 키가 효과 중복만 막음). 멱등 키를 호출마다 바꾸면 중단 뒤 재전달이 효과 2가 된다. 복원 후 통과.
 
-보장 범위: DB 커밋과 외부 효과는 원자적이지 않다. 이 구조가 보장하는 것은 "커밋된 outbox만 전달을 시도, 커밋된 실패 3회까지 자동 재시도 뒤 격리(dead), 전달에 성공하면 같은 멱등 키의 중복 효과 억제"다(r4b F06으로 좁힘). 격리된 행은 공급자가 회복돼도 자동으로 다시 보내지 않는다. 시도 횟수는 커밋된 소비 트랜잭션 기준이라, 공급자 호출 뒤 기록 전에 중단된 시도는 세지 않는다(4번 중단해도 attempts 0). 공급자가 멱등 키를 지원하지 않으면 중단 뒤 재전달은 중복 효과가 된다. 아리아리 원본(커밋 뒤 별도 트랜잭션에서 알림 저장, 실패 시 재시도 없음)과 비교하면 유실이 재시도로 바뀌고 중복은 공급자 계약에 의존한다.
+보장 범위: DB 커밋과 외부 효과는 원자적이지 않다. 이 구조가 보장하는 것은 "커밋된 outbox만 전달을 시도, 커밋된 실패 3회까지 자동 재시도 뒤 격리(dead), 전달에 성공하면 같은 멱등 키의 중복 효과 억제"다(r4b F06으로 좁힘). 격리된 행은 공급자가 회복돼도 자동으로 다시 보내지 않는다. 시도 횟수는 커밋된 소비 트랜잭션 기준이라, 공급자 호출 뒤 기록 전에 중단된 시도는 세지 않는다(4번 중단해도 attempts 0). 공급자가 멱등 키를 지원하지 않으면 중단 뒤 재전달은 중복 효과가 된다. historical application evidence (retired; not current proof) 원본(커밋 뒤 별도 트랜잭션에서 알림 저장, 실패 시 재시도 없음)과 비교하면 유실이 재시도로 바뀌고 중복은 공급자 계약에 의존한다.
 
 | ID | 규칙 | 열린 점 |
 |---|---|---|

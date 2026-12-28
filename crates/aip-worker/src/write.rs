@@ -1,12 +1,12 @@
 //! V4 쓰기 확장. 서버가 소유한 트랜잭션에서만 공개 전이를 실행한다.
 use crate::{check_read_record, rej, Worker};
-use serde_json::{json, Value};
 use aip_read::id_wire::{emit_entity_id, emit_id, encode_rows, parse_id, IdWire, MAX_SAFE_ID};
 use aip_read::plan::{plan_read_with_wire, Caller, Reject};
 use aip_write::{
     apply_in_with_wire, before_commit_rejection, bundle_in, checks_in, classify_write_error, connection_failed, isolation_sql, lost_before_commit,
     send_commit, CommitFailure, Knobs,
 };
+use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 use tokio_postgres::{Client, Transaction};
 
@@ -1054,8 +1054,8 @@ mod passed_on_refusal_tests {
 #[cfg(test)]
 mod ctx_request_tests {
     use super::{ctx_request, job_apply_request};
-    use serde_json::json;
     use aip_read::id_wire::IdWire;
+    use serde_json::json;
 
     #[test]
     fn a_patch_transition_carries_values_and_expect_next_to_its_target() {
@@ -1130,9 +1130,9 @@ mod ctx_request_tests {
 mod duplicate_create_conflict_tests {
     use super::{invoke_write_action, WriteActionHost, WriteWorker};
     use crate::host::HostFuture;
-    use serde_json::{json, Value};
     use aip_read::id_wire::IdWire;
     use aip_read::plan::{Caller, Reject};
+    use serde_json::{json, Value};
     use std::{collections::VecDeque, time::Instant};
 
     struct Peer {
@@ -1205,9 +1205,9 @@ mod duplicate_create_conflict_tests {
 mod rejection_on_the_action_path_tests {
     use super::{invoke_write_action, untag, WriteActionHost, WriteWorker};
     use crate::host::HostFuture;
-    use serde_json::{json, Value};
     use aip_read::id_wire::IdWire;
     use aip_read::plan::{Caller, Reject};
+    use serde_json::{json, Value};
     use std::{collections::VecDeque, time::Instant};
 
     /// A worker that first makes one ctx call (`first`) and then ends with `done`.

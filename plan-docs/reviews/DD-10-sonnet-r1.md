@@ -1,16 +1,18 @@
 # DD-10 독립 비판 (Sonnet, 1라운드)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 대상: `plan-docs/decisions/DD-10-viewer-derived-values.md` (초안, 133행)
 > 기준: `docs/PRINCIPLES.md`, `plan-docs/sources/founder-intent-handoff-2026-10-03.md`, `design-operating-rules-2026-10-03.md`
 > 일관성 대조: DD-01(I1~I7, 공개 집계, 간선 정책), DD-03(plan cache, T-I2), DD-04(정의 문법)
-> 표기: 사실 주장은 `파일:행`. 아리아리 경로는 `.../ariari/` = `/Users/winterholic/development/projects/ariari/ariari-backend/src/main/java/com/ariari/ariari/` 의 약칭이다. 직접 `sed`/`grep`으로 확인했다.
+> 표기: 사실 주장은 `파일:행`. historical application evidence (retired; not current proof) 경로는 [historical source retired] = [historical source retired] 의 약칭이다. 직접 `sed`/`grep`으로 확인했다.
 > 이 문서는 지적과 제안이다. 창시자 미결정 사항을 확정하지 않는다.
 
 ---
 
 ## 1. 사실 검증 (DD-10 B.1, B.2)
 
-### 1.1 B.1 아리아리
+### 1.1 B.1 historical application evidence (retired; not current proof)
 
 | # | DD-10 주장 | 판정 | 근거와 정정 |
 |---|---|---|---|
@@ -23,7 +25,7 @@
 | 7 | (DD-10 75행, C.1 비즈니스 규칙 행) "내 동아리"의 정의(활성 회원만인가)가 서버 한 곳이 되는 장점 | **예시가 현재 코드와 다름** | 원본 `isMyClub`은 상태를 보지 않는다. 같은 파일 81행과 `club/clubmember/ClubMemberRepository.java` 20행 `findByClubAndMember`에 `ClubMemberStatusType`(ACTIVE/INACTIVE/WITHDRAWN, `enums/ClubMemberStatusType.java` 6~10행) 조건이 없다. `ClubMember`는 소프트 삭제(`commons/entity/ClubMember.java` 20~21행 `@SQLRestriction`)라 탈퇴가 상태 변경인지 삭제인지는 **확인 못함: 탈퇴 서비스 경로를 읽지 않았다**. 따라서 V1로 옮길 때 "활성만"으로 정하면 동작이 바뀐다. 장점 자체는 타당하나, 전환 시 결정이 필요한 사실로 적어야 한다 |
 | 8 | 비로그인 처리 (C.2-3의 근거 암시) | **DD-10에 없음, 확인함** | 비로그인이면 `isMyBookmark=false`(`RecruitmentData.java` 135~136행 빈 집합), `isMyClub/isMyApply=FALSE`, `myRecentApplyTempId=null`(`RecruitmentService.java` 78~85행). 교내 모집이면 값 이전에 `NoProperSchoolAuthException`(`commons/validator/GlobalValidator.java` 39~51행). 즉 불리언은 false, id는 null이라는 구분이 이미 있다. DD-10은 "false/null"로만 쓴다(C.2-3) |
 
-### 1.2 B.2 지난 AIP PoC (`examples/ariari/app.aip`)
+### 1.2 B.2 지난 AIP PoC ([historical source retired])
 
 | # | DD-10 주장 | 판정 | 근거와 정정 |
 |---|---|---|---|
@@ -43,12 +45,12 @@
 
 ---
 
-## 2. E1 수행: 아리아리 응답 DTO의 보는 사람 기준 값 전체 목록
+## 2. E1 수행: historical application evidence (retired; not current proof) 응답 DTO의 보는 사람 기준 값 전체 목록
 
 ### 2.1 수집 방법과 한계
 
 - `domain/` 아래 모든 `private (Boolean|boolean)` 필드를 훑고, `reqMember`/`reqMemberId`를 받는 `*Data`/`*Res`를 전부 열었고, `my*` 접두 필드와 스키마 설명의 "내가·본인·나의"를 grep했다. 서비스에서 불리언을 만들어 DTO로 넘기는 곳과 MyBatis 매퍼(`src/main/resources/mapper/ClubActivity.xml`)도 봤다.
-- **확인 못함:** 불리언이 아닌 보는 사람 기준 값을 이 패턴 밖에서 만드는 곳이 있을 수 있다(예: 이름이 `is`/`my`로 시작하지 않는 파생 값). 아리아리 전 코드를 정독하지는 않았다. 아래 숫자는 "찾은 것"의 하한이다.
+- **확인 못함:** 불리언이 아닌 보는 사람 기준 값을 이 패턴 밖에서 만드는 곳이 있을 수 있다(예: 이름이 `is`/`my`로 시작하지 않는 파생 값). historical application evidence (retired; not current proof) 전 코드를 정독하지는 않았다. 아래 숫자는 "찾은 것"의 하한이다.
 - `isChecked`(알림 3종, `ClubAlarmData.java` 27행, `MemberAlarmData.java` 27행)와 `isFixed`(`ClubNoticeData.java` 28행)는 **제외**했다. 알림 행은 본인 소유 행의 저장 필드이고, `isFixed`는 보는 사람과 무관하다.
 
 ### 2.2 전체 목록 (11개 필드)
@@ -114,7 +116,7 @@ DD-10 B.3 V1의 문법은 `exists ... where b.member = actor` 형태의 **불리
 
 1. **무엇이 `viewer:` 블록에 들어갈 수 있는지의 경계가 없다.** 블록이 열려 있으면 `canApplyNow`, `showManagerBanner` 같은 **화면 모양의 값**이 리소스 선언으로 들어와 "화면별 서버 작업"이 이름만 바꿔 되살아난다(DD-03 74행이 승인 절차에 대해 한 경고와 같은 구조). E1의 11개는 모두 "내가 이 대상과 맺은 간선/행"에서 나왔다(2.3절). 경계 후보: "actor와 리소스 사이의 도메인 관계(간선, 소속, 소유)에서만 파생, 화면 이름이 아니라 관계 이름". 이 경계를 불변식으로 쓰지 않으면 V1은 DD-01이 경계한 대안 1(서버가 조회를 하나씩 선언)의 필드 수준 재현이 된다.
 2. **새 viewer 값마다 서버 수정이 생긴다.** E1 값 중 `isMyClub`(3)과 `myRecentApplyTempId`(5)는 상세 한 화면에서만 쓰인다. 처음 필요가 생기는 순간은 항상 "화면 하나의 요구"다. V1은 그때마다 리소스 선언을 고치는 구조라, DD-01 E2의 지표(서버 수정 횟수, 정의 종류, 계약 동시 변경 수. DD-01 195행)로 대안 1·3 대비 실제로 적은지 재야 한다. DD-10 E절에는 이 지표가 없다(E1은 비율, E2는 공격뿐).
-3. **viewer 값을 `filter`/`sort`에 쓸 수 있는지가 비어 있다.** DD-01 I1은 select, filter, sort를 별도 capability로 기본 거부한다(DD-01 141행). 아리아리에는 viewer 값으로 거르는 엔드포인트가 이미 있다. `/recruitments/my-bookmarks`(`RecruitmentController.java` 108~114행), 동아리 `my-bookmarks`(`ClubController.java` 76행, `hasActiveRecruitment` 파라미터 79행). 모집 쪽은 DD-01 E1이 "북마크 행 정책 = 본인 + 모집 traverse"로 풀었다(DD-01 211행). 즉 **viewer 값으로 거르는 일은 값이 아니라 간선 traverse로** 가는 것이 DD-01에서 이미 정해진 길인데, DD-10은 이를 언급하지 않아 V1에서 `where: { isBookmarked: true }`가 되는지 `select`만인지가 비어 있다. `select`만 열면 이 길과 일관되고, `filter`까지 열면 행마다 서브쿼리로 걸러야 해서 I4 비용 문제가 생긴다.
+3. **viewer 값을 `filter`/`sort`에 쓸 수 있는지가 비어 있다.** DD-01 I1은 select, filter, sort를 별도 capability로 기본 거부한다(DD-01 141행). historical application evidence (retired; not current proof)에는 viewer 값으로 거르는 엔드포인트가 이미 있다. `/recruitments/my-bookmarks`(`RecruitmentController.java` 108~114행), 동아리 `my-bookmarks`(`ClubController.java` 76행, `hasActiveRecruitment` 파라미터 79행). 모집 쪽은 DD-01 E1이 "북마크 행 정책 = 본인 + 모집 traverse"로 풀었다(DD-01 211행). 즉 **viewer 값으로 거르는 일은 값이 아니라 간선 traverse로** 가는 것이 DD-01에서 이미 정해진 길인데, DD-10은 이를 언급하지 않아 V1에서 `where: { isBookmarked: true }`가 되는지 `select`만인지가 비어 있다. `select`만 열면 이 길과 일관되고, `filter`까지 열면 행마다 서브쿼리로 걸러야 해서 I4 비용 문제가 생긴다.
 
 ### 3.2 V2와 "한 의도 한 구조"
 
@@ -188,7 +190,7 @@ aip.read("Recruitment", { select: { title: true, mine: { bookmarks: { id: true }
 DD-10 C.1은 V3의 성능을 "요청 두 번 + 클라이언트 결합. 목록이 크면 비효율"로 접는다(74행 근방). 두 가지를 바로잡는다.
 
 - **캐시 면에서는 V3가 가장 유리하다.** 공용 모집 목록은 행위자와 무관해 공유 캐시가 가능하고, 내 북마크는 작은 별도 요청이다. V1은 목록 응답 전체가 행위자별이 된다(5절). DD-10은 V3의 장점을 표의 한 칸에만 적었다.
-- 반대로 V3의 안전 근거인 "간선 정책이 본인 것만 보여 준다"는 DD-10 61행의 주석처럼 `RecruitmentBookmark`에서만 성립한다(4.1절 한계 2). 그리고 호출자가 "내 북마크 id 전체"를 페이지네이션 없이 받으면 I4(결과 크기 상한)에 걸리거나 잘린다. 잘리면 하트가 틀린다. **확인 못함:** 아리아리에서 회원당 북마크 수의 실제 분포는 코드로 알 수 없다.
+- 반대로 V3의 안전 근거인 "간선 정책이 본인 것만 보여 준다"는 DD-10 61행의 주석처럼 `RecruitmentBookmark`에서만 성립한다(4.1절 한계 2). 그리고 호출자가 "내 북마크 id 전체"를 페이지네이션 없이 받으면 I4(결과 크기 상한)에 걸리거나 잘린다. 잘리면 하트가 틀린다. **확인 못함:** historical application evidence (retired; not current proof)에서 회원당 북마크 수의 실제 분포는 코드로 알 수 없다.
 
 ### 4.3 C.2-1 "본인 간선만" 규칙의 구멍
 
@@ -204,7 +206,7 @@ C.2-1 원문(DD-10 82행): "행위자 자신과 관련된 간선(내 북마크, 
 | H4 | **본인 간선을 출발점으로 남의 행을 조건으로 쓰기** | `exists membership(actor, club) and exists club.members m where m.role = ADMIN and m.name = "홍길동"` (내 동아리의 회장 이름 추측) | "본인 간선을 근거로"는 출발점만 본인이면 통과한다. 두 번째 hop은 `ClubMember`의 일반 행 정책에 맡겨지는데, 동아리 구성원끼리는 서로 보이는 정책이면 막지 못한다. 구성원에게는 정당한 정보일 수 있으나 **값으로 부울 오라클화**하면 filter 없는 select보다 추측 통로가 넓다 | viewer 값은 **간선 한 단계**(actor-소유 간선과 그 대상)까지만. 이후 traverse는 일반 select/filter 규칙(I1, I2) 소관이며 viewer 식 안에 두 번째 hop을 쓰지 못하게 함 |
 | H5 | **V1 작성 실수가 조용한 오류** | `isMyApply: "exists applies a"` (owner 조건 누락) | 서버가 식을 정하므로 안전하다는 DD-10 C.1 보안 칸(73행)과 달리, 일반 회원에게는 정책이 본인으로 줄여 우연히 맞고 **운영진에게는 "누군가 지원했나"**가 된다. 필드명은 `isMy…`인데 역할에 따라 의미가 변한다 | 엔진이 viewer 식의 모든 간선 참조가 `owner == actor`를 함의하는지 **선언 시점**에 정적 검사. 못 하면 선언 거부 |
 | H6 | **집계 클래스 충돌 (I7)** | `exists bookmarks where member = $actor` | DD-10 73행은 `exists`를 집계로 보고 I7을 받아야 한다고 쓴다. 그런데 DD-01 95행·147행은 공개 집계에 **호출자 임의 필터를 금지**한다. V2는 호출자가 where를 쓰는 집계이므로 별도 집계 클래스("정책 통과 집계")가 DD-01에 정의돼야 한다 | DD-01에 그 클래스를 추가하든지, V2를 포기하고 V1/V5로 간다 |
-| H7 | **남의 간선을 경유한 추측은 이미 현행 코드에 있다** | 아리아리 `isBlocked` 플래그 | 현행: `blockSet`이 내가 차단한 사람과 **나를 차단한 사람**을 합친다(`ClubActivityUtils.java` 37~44행). 내가 차단한 적 없는 작성자의 `isBlocked`가 true면 나는 "그가 나를 차단했다"를 추론한다. 실제 노출은 프론트가 이 플래그를 어떻게 쓰는지에 달려 **확인 필요**(프론트 미확인) | C.2-1의 의도가 옳다는 증거. 보완책: "내가 차단함"은 K1 값(`Block.blocker = actor`), "나를 차단함"은 값으로 내보내지 않고 **행 정책으로 숨김**(PoC `app.aip` 672행). 표시 방식(접기/숨기기)은 앱 개발자의 제품 결정 |
+| H7 | **남의 간선을 경유한 추측은 이미 현행 코드에 있다** | historical application evidence (retired; not current proof) `isBlocked` 플래그 | 현행: `blockSet`이 내가 차단한 사람과 **나를 차단한 사람**을 합친다(`ClubActivityUtils.java` 37~44행). 내가 차단한 적 없는 작성자의 `isBlocked`가 true면 나는 "그가 나를 차단했다"를 추론한다. 실제 노출은 프론트가 이 플래그를 어떻게 쓰는지에 달려 **확인 필요**(프론트 미확인) | C.2-1의 의도가 옳다는 증거. 보완책: "내가 차단함"은 K1 값(`Block.blocker = actor`), "나를 차단함"은 값으로 내보내지 않고 **행 정책으로 숨김**(PoC `app.aip` 672행). 표시 방식(접기/숨기기)은 앱 개발자의 제품 결정 |
 | H8 | **actor 표기 불일치** | `member: "$actor"` (DD-10 58행) vs DD-01 209행 `actor.school` | 한 요청 문법 안에 `$actor`와 `actor`가 공존한다. 요청 문법은 T06 미정이지만, 호출자가 보낸 값을 서버가 신뢰하지 않는다는 점(서버가 credential에서 해석, PRINCIPLES §4 4번)을 문서가 명시해야 한다. 호출자가 다른 사람 id를 직접 넣는 요청은 I2가 막아야 한다 | 표기를 하나로, "actor는 항상 서버가 credential에서 해석"을 불변식 문장으로 |
 
 이 표의 H3와 H6이 가장 중요하다. **C.2-1은 호출자에게 where를 쓰게 하는 한 영원히 의미 검사 문제를 안고, 소유 컬럼을 선언하는 쪽(V1/V5)으로 가면 구조로 사라진다.**
@@ -228,15 +230,15 @@ DD-10 C.2-2는 "결과 캐시는 행위자별, plan은 공유"만 쓴다(DD-10 8
 
 ### 5.2 비로그인 기본값(C.2-3)이 존재를 노출하는가
 
-존재 노출이라는 좁은 의미에서는 **새로운 노출이 없다.** 근거: 값은 행이 정책(I5)을 통과해 보이게 된 뒤에 붙는다. 아리아리에서도 교내 모집이면 비로그인은 값 이전에 `NoProperSchoolAuthException`으로 막힌다(`GlobalValidator.java` 39~51행, 1.1절 8번). 행이 보이는 상황에서 `isBookmarked=false`는 새 정보가 아니다.
+존재 노출이라는 좁은 의미에서는 **새로운 노출이 없다.** 근거: 값은 행이 정책(I5)을 통과해 보이게 된 뒤에 붙는다. historical application evidence (retired; not current proof)에서도 교내 모집이면 비로그인은 값 이전에 `NoProperSchoolAuthException`으로 막힌다(`GlobalValidator.java` 39~51행, 1.1절 8번). 행이 보이는 상황에서 `isBookmarked=false`는 새 정보가 아니다.
 
 그러나 C.2-3에는 존재 노출과 별개로 **틀릴 수 있는 곳이 셋 있다.**
 
 | # | 문제 | 설명 | 보완 |
 |---|---|---|---|
 | N1 | **만료·변조된 credential이 조용히 "비로그인"으로 강등된다** | C.2-3은 "로그인하지 않은 사람"과 "로그인했는데 credential이 무효한 사람"을 가르지 않는다. 후자에게 기본값 false를 주면, 토큰이 만료된 사용자는 자기 북마크가 모두 사라진 화면을 본다. 다시 하트를 누르면 쓰기 쪽에서 인증 오류가 나는데, 읽기는 성공했으니 원인을 알 수 없다. 클라이언트가 만료를 감지할 신호가 읽기에서 사라진다 | 기본값은 **credential 자체가 없을 때만.** 무효하면 인증 오류. 이 구분을 불변식 문장으로 |
-| N2 | **false와 "알 수 없음"이 같은 값이다** | 비로그인의 `isMyClub=false`는 "내 동아리가 아님"이 아니라 "판정 불가"다. 화면이 "로그인하면 지원할 수 있어요"와 "이 동아리 소속이라 지원 불가"를 가르려면 둘이 달라야 한다. 아리아리도 같은 구분이 없다(`RecruitmentService.java` 78~85행은 비로그인에 FALSE). 다만 DD-10은 "false/null"로만 적어(C.2-3) 불리언과 id의 규칙이 다르다는 사실을 계약으로 올리지 않았다 | 선택지 둘. (가) 비로그인은 viewer 값을 **생략**(필드 없음). (나) 모양은 유지하되 세션 정보(`viewer.authenticated`)를 응답에 하나 둔다. 둘 중 무엇이 나은지는 앱 개발자·프론트 계약 문제라 확정하지 않는다 |
-| N3 | **로그인했지만 아직 자격이 없는 경우** | 아리아리는 교내 모집에 학교 인증이 없으면 예외를 던진다. viewer 값 평가 전에 행 정책이 이를 걸러야 한다. 정책 평가와 viewer 평가의 **순서**("행 정책 통과 후 viewer 값 평가")가 DD-10에 없다. 순서가 뒤집히면 `exists membership(actor, club)`의 서브쿼리가 행 정책을 우회해 존재 오라클이 된다(I2가 서브쿼리에도 걸리므로 구현 결함이지 설계 결함은 아니나, 문장이 없으면 구현자가 모른다) | "viewer 값은 행·필드 정책을 통과한 행에 대해서만 평가한다"를 C.2에 추가 |
+| N2 | **false와 "알 수 없음"이 같은 값이다** | 비로그인의 `isMyClub=false`는 "내 동아리가 아님"이 아니라 "판정 불가"다. 화면이 "로그인하면 지원할 수 있어요"와 "이 동아리 소속이라 지원 불가"를 가르려면 둘이 달라야 한다. historical application evidence (retired; not current proof)도 같은 구분이 없다(`RecruitmentService.java` 78~85행은 비로그인에 FALSE). 다만 DD-10은 "false/null"로만 적어(C.2-3) 불리언과 id의 규칙이 다르다는 사실을 계약으로 올리지 않았다 | 선택지 둘. (가) 비로그인은 viewer 값을 **생략**(필드 없음). (나) 모양은 유지하되 세션 정보(`viewer.authenticated`)를 응답에 하나 둔다. 둘 중 무엇이 나은지는 앱 개발자·프론트 계약 문제라 확정하지 않는다 |
+| N3 | **로그인했지만 아직 자격이 없는 경우** | historical application evidence (retired; not current proof)는 교내 모집에 학교 인증이 없으면 예외를 던진다. viewer 값 평가 전에 행 정책이 이를 걸러야 한다. 정책 평가와 viewer 평가의 **순서**("행 정책 통과 후 viewer 값 평가")가 DD-10에 없다. 순서가 뒤집히면 `exists membership(actor, club)`의 서브쿼리가 행 정책을 우회해 존재 오라클이 된다(I2가 서브쿼리에도 걸리므로 구현 결함이지 설계 결함은 아니나, 문장이 없으면 구현자가 모른다) | "viewer 값은 행·필드 정책을 통과한 행에 대해서만 평가한다"를 C.2에 추가 |
 
 ### 5.3 "본인 간선만" 규칙(C.2-1)의 구멍: 4.3절에 더해
 
@@ -336,7 +338,7 @@ DD-10 C.2-2는 "결과 캐시는 행위자별, plan은 공유"만 쓴다(DD-10 8
 
 ### 이 라운드에서 확인하지 못한 것
 
-- 아리아리 프론트가 `isBlocked`·`isMyBookmark`를 어떻게 쓰는지 (H7의 실제 노출). 확인 못함: 프론트 코드 미열람.
+- historical application evidence (retired; not current proof) 프론트가 `isBlocked`·`isMyBookmark`를 어떻게 쓰는지 (H7의 실제 노출). 확인 못함: 프론트 코드 미열람.
 - 회원당 북마크 수의 실제 분포 (V3 비용). 확인 못함: 데이터 없음.
 - 연관 컬렉션의 실제 SQL (1.1절 2번). 확인 못함: 미실행.
 - handoff 핵심 문제 B의 본문 (6절 4번). 확인 못함: A절 744~751행만 직접 열었다.

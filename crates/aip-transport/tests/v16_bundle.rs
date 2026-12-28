@@ -1,10 +1,10 @@
 //! V16 (decision CD-6, 2026-10-13): the generated TypeScript client sends atomic bundles and composes over real HTTP.
 //! Rust generates the typed modules, runs `tsc` over the positive and negative type cases, starts the server per Id
 //! wire, runs the Node client tests and then checks the database for what must and must not have been committed.
-use serde_json::Value;
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_sdk_gen::{contract_fingerprint_with_apply, contract_module_with_apply};
+use serde_json::Value;
 use std::{fs, process::Command};
 
 const SOURCE: &str = include_str!("../fixture/v16.aip");

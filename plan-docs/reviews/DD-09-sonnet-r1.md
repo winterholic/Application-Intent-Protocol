@@ -1,15 +1,17 @@
 # DD-09 Sonnet 1라운드 비판
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 대상: `plan-docs/decisions/DD-09-read-side-effects.md` (미결정 초안, 131행)
 > 기준: `docs/PRINCIPLES.md`, 창시자 인계 PART I §1·§4, 설계 운영 규칙
 > 표기: 직접 확인한 사실은 `파일:행`. 코드를 실행하지 않았고 읽기만 했다. 실행 결과가 필요한 주장은 `확인 못함`으로 남긴다.
-> 경로 약칭: `AR` = `ariari/ariari-backend/src/main/java/com/ariari/ariari`, `PoC` = `aip/`
+> 경로 약칭: `AR` = [historical source retired], `PoC` = `aip/`
 
 ---
 
 ## 1. 사실 검증 (DD-09 B.1, B.2)
 
-### 1.1 B.1 아리아리 주장
+### 1.1 B.1 historical application evidence (retired; not current proof) 주장
 
 | DD 주장 | 판정 | 근거 |
 |---|---|---|
@@ -26,7 +28,7 @@ DD가 빠뜨린 사실 두 가지.
 - 클라이언트 식별자는 `x-forwarded-for` 헤더 원문 전체다(`ViewsManager.java:90-92`). 첫 번째 값만 자르지도, 신뢰할 프록시를 가리지도 않는다. 호출자가 마음대로 쓸 수 있는 값이다.
 - 두 서비스 클래스는 `@Transactional(readOnly = true)`(`ClubService.java:35`, `RecruitmentService.java:42`)인데, 상세 메서드만 `@Transactional`로 그것을 덮어쓴다(`ClubService.java:48`, `RecruitmentService.java:60`). 조회수 한 줄 때문에 읽기 서비스에서 이 두 메서드만 쓰기 트랜잭션이 된다. DD가 말한 "읽기 전용 연결로 보내면 깨진다"의 구체 증거다.
 
-### 1.2 DD가 놓친 아리아리 결함: 14일 창이 동작하지 않을 가능성
+### 1.2 DD가 놓친 historical application evidence (retired; not current proof) 결함: 14일 창이 동작하지 않을 가능성
 
 `resolveViewsKey`는 키를 `content.getViews().toString() + content.getId() + '_' + date`로 만든다(`ViewsManager.java:86-88`). 키 앞부분이 id가 아니라 **현재 누적 조회수(views) 값**이다. `views`는 엔티티의 `Long` 필드이고(`commons/entity/Recruitment.java:49`, `Club.java:54`) `addViews(1)`로 계속 변한다(`ViewsManager.java:63`).
 
@@ -42,26 +44,26 @@ DD가 빠뜨린 사실 두 가지.
 
 | DD 주장 | 판정 | 근거 |
 |---|---|---|
-| `views: Int counter via redis dedupe by client within 1d window 14d` | 맞음 | `PoC/examples/ariari/app.aip:113`(Club), `:345`(Recruitment) |
+| `views: Int counter via redis dedupe by client within 1d window 14d` | 맞음 | [historical source retired](Club), `:345`(Recruitment) |
 | `touch r.views`가 422행 근처 | 맞음 | `app.aip:422`. Club 상세는 `:210`(`touch club.views`) |
 | 런타임에 Redis 코드가 없고 PostgreSQL로 대체 동작 | 맞음 | `PoC/crates/aip-runtime/src/engine.rs:323-347`이 `_aip_counter_seen`과 `UPDATE ... SET col = col + 1`을 쓴다. 표는 `crates/aip-pg/src/ddl.rs:52-55`. `crates`에서 `redis`는 IR 이름 목록과 테스트 문자열뿐(`aip-ir/src/analyze.rs:99`, `validate.rs:1218`) |
 | 근거 "인계 문서 §2" | **인용이 틀림** | 인계 §2는 "새로운 통신 규약"(`founder-intent-handoff:99`). PostgreSQL 중심이라는 감사 언급은 §6 말미 `:549` 한 줄뿐이고 counter·Redis 언급이 아니다. 대체 동작 자체는 코드로 확인되므로 근거를 코드 행으로 바꿔야 한다 |
-| 아리아리 수십 줄과 스케줄러가 선언 한 줄과 `touch`로 흡수됐다 | **절반만 맞음** | 아래 |
+| historical application evidence (retired; not current proof) 수십 줄과 스케줄러가 선언 한 줄과 `touch`로 흡수됐다 | **절반만 맞음** | 아래 |
 
 "흡수됐다"의 실제 범위(코드 확인):
 
-1. **중복 제거(dedupe)는 구현됨.** 원자적이다. `INSERT ... ON CONFLICT ... WHERE expires_at < now() RETURNING 1`이 한 문장이라 아리아리의 "확인 후 기록" 경쟁이 없다(`engine.rs:331-342`). DD C.3-3은 이미 PoC에 있는 성질이다.
+1. **중복 제거(dedupe)는 구현됨.** 원자적이다. `INSERT ... ON CONFLICT ... WHERE expires_at < now() RETURNING 1`이 한 문장이라 historical application evidence (retired; not current proof)의 "확인 후 기록" 경쟁이 없다(`engine.rs:331-342`). DD C.3-3은 이미 PoC에 있는 성질이다.
 2. **`window 14d`는 구현되지 않음.** `window_seconds`는 IR 정의(`aip-ir/src/lib.rs:304`)와 파서 변환 외에 plan·runtime 어디에서도 읽히지 않는다(`grep window_seconds`가 정의 한 곳). 14일 창 집계, 즉 스케줄러에 해당하는 절반이 흡수되지 않았다. 선언은 있고 의미는 없다.
 3. **`_aip_counter_seen` 청소가 없음.** 만료된 행은 같은 키가 다시 올 때만 덮어쓴다. `DELETE FROM "_aip_counter_seen"`은 `crates` 전체에 없다(`grep DELETE FROM`에서 해당 테이블 없음). 표가 계속 자란다. 키에 클라이언트 값이 평문으로 들어가므로 3번은 5절의 개인정보 문제와 이어진다.
 4. **touch는 동기 인라인.** 응답을 만든 뒤 `await`하고 나서 돌려준다(`engine.rs:316-319`). 실패는 삼키지만(`:323-347`, 풀을 못 얻으면 조용히 return) 큐·outbox가 아니다. DD C.3-2는 "별도 경로(큐·outbox)"를 추천하는데 PoC 선례는 별도 연결로 동기 실행이다. 읽기 트랜잭션 안에서 쓰지 않는다는 점만 선례와 같다.
-5. **PoC의 클라이언트 값은 호출자 입력이다.** `http.rs:104-111`의 `client_of`는 신뢰 프록시 설정이 있으면 `x-forwarded-for` 첫 값을, 없으면 `x-aip-client` 헤더를 쓰고 둘 다 없으면 `None`이다. `touch`는 `None`이면 빈 문자열을 키에 넣는다(`engine.rs:331`). 따라서 (a) 호출자가 헤더 값만 바꾸면 중복 제거를 우회하고, (b) 헤더가 없는 모든 호출자가 같은 하루 키 하나를 공유해 **엔티티당 하루 1회만** 센다. (b)는 코드를 읽은 추론이다(`확인 못함: 실행 안 함`). 테스트 `ariari_e2e.rs:73-78`은 같은 클라이언트가 한 번만 센다는 것만 보여준다.
+5. **PoC의 클라이언트 값은 호출자 입력이다.** `http.rs:104-111`의 `client_of`는 신뢰 프록시 설정이 있으면 `x-forwarded-for` 첫 값을, 없으면 `x-aip-client` 헤더를 쓰고 둘 다 없으면 `None`이다. `touch`는 `None`이면 빈 문자열을 키에 넣는다(`engine.rs:331`). 따라서 (a) 호출자가 헤더 값만 바꾸면 중복 제거를 우회하고, (b) 헤더가 없는 모든 호출자가 같은 하루 키 하나를 공유해 **엔티티당 하루 1회만** 센다. (b)는 코드를 읽은 추론이다(`확인 못함: 실행 안 함`). 테스트 [historical source retired]은 같은 클라이언트가 한 번만 센다는 것만 보여준다.
 6. 읽기에 `rate_limit`이 이미 있다(`engine.rs:235`). 조회수 남용 방어에 쓸 수 있는 기존 부품이다.
 
 PoC 보고를 정리하면 "중복 제거는 되고, 창 집계는 선언만 있고, 청소가 없고, 식별자는 호출자가 정한다"이다. DD B.2의 낙관적 요약은 정정이 필요하다.
 
 ---
 
-## 2. 읽기에 딸린 쓰기의 전체 목록 (아리아리 전체 탐색, DD E1 대체)
+## 2. 읽기에 딸린 쓰기의 전체 목록 (historical application evidence (retired; not current proof) 전체 탐색, DD E1 대체)
 
 탐색 방법: `domain`·`commons` 아래에서 (a) 클래스 전체 `readOnly=true`를 방법 단위로 덮어쓰는 `find/get/search/read` 메서드를 모두 나열, (b) `views`·`isChecked`·`MarkRead`·`recent`·`history`·`LocalDateTime.now`·`lastLogin` 계열 grep, (c) `@GetMapping` 총수 확인.
 
@@ -89,7 +91,7 @@ PoC 보고를 정리하면 "중복 제거는 되고, 창 집계는 선언만 있
 
 ### 2.2 읽음 표시는 이미 V2 방식이다
 
-알림 읽음은 읽기 요청에 딸리지 않는다. `PATCH /alarm/{id}/read`(`MemberAlarmController.java:32-35`), `PATCH /{clubId}/alarm/{id}/read`(`ClubAlarmController.java:34-37`)가 별도 쓰기이고, 목록 조회(`getAlarms`)는 읽음을 바꾸지 않는다. 즉 아리아리 자체가 "열었더니 읽음 처리"를 서버 자동이 아니라 화면이 보내는 쓰기로 풀었다. DD-09 E1이 예로 든 "읽음 표시"의 아리아리 답은 V2다.
+알림 읽음은 읽기 요청에 딸리지 않는다. `PATCH /alarm/{id}/read`(`MemberAlarmController.java:32-35`), `PATCH /{clubId}/alarm/{id}/read`(`ClubAlarmController.java:34-37`)가 별도 쓰기이고, 목록 조회(`getAlarms`)는 읽음을 바꾸지 않는다. 즉 historical application evidence (retired; not current proof) 자체가 "열었더니 읽음 처리"를 서버 자동이 아니라 화면이 보내는 쓰기로 풀었다. DD-09 E1이 예로 든 "읽음 표시"의 historical application evidence (retired; not current proof) 답은 V2다.
 
 ### 2.3 없는 것
 
@@ -100,8 +102,8 @@ PoC 보고를 정리하면 "중복 제거는 되고, 창 집계는 선언만 있
 ### 2.4 이 결과가 DD에 주는 의미
 
 1. **패턴 빈도: 한 종류, 두 리소스.** DD E1이 묻던 "표준 형식이 몇 종류면 충분한가"의 답은 "익명 카운터 한 종류"다. 동일 코드 두 벌이라는 반복은 실재하지만, "읽기 부수 효과"라는 일반 범주의 근거는 사례 1개다.
-2. DD C.2 확장성 칸의 "다른 기록(최근 본 항목, 열람 감사)도 같은 형식"은 **아리아리에 근거가 없는 추정**이다. 게다가 개인별 열람 기록은 익명 카운터와 성질이 다르다(5절).
-3. 아리아리에서 "읽기에 쓰기가 붙은 것"은 **통계 숫자 하나**이고, 사용자 행위를 기록하는 부수 효과는 없다. V1이 푸는 문제가 DD가 말하는 것보다 좁다.
+2. DD C.2 확장성 칸의 "다른 기록(최근 본 항목, 열람 감사)도 같은 형식"은 **historical application evidence (retired; not current proof)에 근거가 없는 추정**이다. 게다가 개인별 열람 기록은 익명 카운터와 성질이 다르다(5절).
+3. historical application evidence (retired; not current proof)에서 "읽기에 쓰기가 붙은 것"은 **통계 숫자 하나**이고, 사용자 행위를 기록하는 부수 효과는 없다. V1이 푸는 문제가 DD가 말하는 것보다 좁다.
 4. 이 요구는 새 범주 "읽기 부수 효과"가 아니라 **이미 있는 `counter` 필드 종류 + 그것을 올리는 트리거 정의** 하나로 줄일 수 있다.
 
 ---
@@ -132,7 +134,7 @@ CQRS식으로 보면 조회수는 **읽기 모델이 읽기 이벤트에서 파�
 **충분하지 않다.** 현재 DD가 내세운 근거는 (a) 반복 흡수, (b) V2는 화면마다 호출을 빠뜨리기 쉽다, 두 가지다.
 
 - (a)는 사례 2개(2절)이고, V2도 서버 선언으로 흡수 가능하다. 흡수 여부가 V1/V2를 가르는 것이 아니다.
-- (b)는 약하다. 상세 화면은 리소스당 보통 한 곳이고 아리아리 프런트의 호출도 한 곳씩이다(`확인 못함: 프런트 호출 위치를 이번에 세지 않음`). "빠뜨리기 쉽다"는 증거 없는 가정이다.
+- (b)는 약하다. 상세 화면은 리소스당 보통 한 곳이고 historical application evidence (retired; not current proof) 프런트의 호출도 한 곳씩이다(`확인 못함: 프런트 호출 위치를 이번에 세지 않음`). "빠뜨리기 쉽다"는 증거 없는 가정이다.
 - 반대로 V1의 비용은 DD가 적게 썼다: 판정 규칙 오작동(4.2), HTTP GET 안전성(4.3), 개인정보(4.5), 호출자 식별 위조(5.1).
 
 V1이 맞을 수는 있다. 하지만 맞는 이유는 "읽기가 쓰기를 해도 된다"가 아니라 **"조회수는 읽기 결과가 아니라 서버가 쌓는 파생 통계라서, 사용자 의도의 쓰기가 아니고 정확성 요구가 낮다"** 이다. 이 구분이 DD에 없다. 이 구분이 있어야 "최근 본 항목"처럼 사용자가 의도한 기록과 선을 그을 수 있다.
@@ -157,11 +159,11 @@ V1이 맞을 수는 있다. 하지만 맞는 이유는 "읽기가 쓰기를 해�
 
 DD-01은 조합 읽기를 허용한다. 이 세계에서 "id 하나로 읽는 요청"은 열람을 뜻하지 않는다.
 
-1. **프리페치·미리보기·호버 카드.** 같은 모양(id 하나, 필드 일부)이 카드 미리보기나 링크 프리페치로도 온다. 아리아리 `GET /recruitments/{id}`는 어디서 호출되든 센다(`RecruitmentController.java:33-40`). 이것은 의도가 아니라 우연이다(엔드포인트가 하나라서).
-2. **자기 자신의 관리 화면.** 동아리 관리자가 수정 화면에서 같은 모집을 id로 읽으면 센다. 아리아리도 같다(DD가 이를 문제로 인식하지 않았다).
+1. **프리페치·미리보기·호버 카드.** 같은 모양(id 하나, 필드 일부)이 카드 미리보기나 링크 프리페치로도 온다. historical application evidence (retired; not current proof) `GET /recruitments/{id}`는 어디서 호출되든 센다(`RecruitmentController.java:33-40`). 이것은 의도가 아니라 우연이다(엔드포인트가 하나라서).
+2. **자기 자신의 관리 화면.** 동아리 관리자가 수정 화면에서 같은 모집을 id로 읽으면 센다. historical application evidence (retired; not current proof)도 같다(DD가 이를 문제로 인식하지 않았다).
 3. **파생 읽기.** 모집 상세 안에 `club { id name ... }`이 들어 있다(`app.aip:410-422`, `RecruitmentService.java:60-90`). 이것은 동아리 열람인가? 모양 규칙만으로는 중첩 선택과 직접 선택을 구별해야 하고, 구별 기준이 새 선택 규칙이 된다.
 4. **같은 의도를 여러 방식으로 쓸 여지.** `Recruitment(id:)`, `Recruitments(filter: id=...)`, `list take 1`은 모두 같은 행 한 개를 읽는다. 어느 것이 열람인가? 설계 관문 6(같은 의도를 여러 방식으로 쓰지 않는가, `PRINCIPLES.md:44`) 위반이다. AI는 매번 "어느 모양이 조회수를 올리나"를 외워야 한다. DD가 V1의 장점이라 한 "AI 개발 경험: 화면 쪽은 할 일 없음"이 오히려 **보이지 않는 규칙**이 된다. 반대로 V2는 화면 쪽에 한 줄이 보인다.
-5. **SSR/서버 렌더링, 봇, 크롤러.** 프런트가 SSR이면 서버가 렌더링하며 읽기를 보낸다. 사용자가 보지 않아도 센다. 검색 엔진 크롤러와 링크 미리보기 봇도 센다. 아리아리는 `x-forwarded-for` 중복 제거만 있고 봇 구분이 없다(`ViewsManager.java:90-92`). `확인 못함: 아리아리 프런트의 SSR 사용 여부를 이번에 확인하지 않음`.
+5. **SSR/서버 렌더링, 봇, 크롤러.** 프런트가 SSR이면 서버가 렌더링하며 읽기를 보낸다. 사용자가 보지 않아도 센다. 검색 엔진 크롤러와 링크 미리보기 봇도 센다. historical application evidence (retired; not current proof)는 `x-forwarded-for` 중복 제거만 있고 봇 구분이 없다(`ViewsManager.java:90-92`). [historical source retired].
 6. **캐시.** 4.3 참조.
 
 **제안.** 판정을 모양에서 추측하지 말고 **선언한다.** 열람은 "리소스가 선언한 이름 있는 읽기 형태(상세 형태)가 id 하나로 호출되었고, 그 결과로 행이 한 개 이상 돌려졌을 때"로 한다. 형태 선언은 DD-03의 등록 요청 또는 리소스의 `detail` 같은 서버 정의 이름으로 한다. 선언이 없는 임의 조합 읽기는 센 적이 없는 것으로 한다. 이러면 판정은 보이고 기계 검증 가능해진다(인계 §4 핵심 6번). 이 선택은 DD-01 조합 읽기와의 접점이라 DD-01 쪽 합의가 필요하다.
@@ -178,7 +180,7 @@ DD-08은 W7(읽기 GET, `DD-08:72,145`)을 대안으로 두고 진입점 수·GE
 
 | 대안 | 내용 | 장점 | 단점 |
 |---|---|---|---|
-| **V5. 접근 기록에서 사후 집계** | 읽기는 순수하게 읽는다. 엔진이 이미 남기는 읽기 로그/감사 이벤트(디버깅·감사 목적)를 비동기 작업이 집계해 카운터 필드를 갱신한다 | 읽기 경로에서 쓰기가 없어 DD-03 캐시·읽기 전용 연결과 충돌 없음. **창(14일)이 쿼리로 해결**돼 "스케줄러로 빼기"가 사라지고 아리아리의 키 결함(1.2)이 구조적으로 불가능. 정의(dedupe, 봇 제외)를 사후에 바꿔 재계산 가능. 3.2의 CQRS 투영과 일치 | 읽기 로그에 클라이언트 식별자가 남는다(개인정보, 5.2). 집계 지연. 로그 보관·인덱스 비용 |
+| **V5. 접근 기록에서 사후 집계** | 읽기는 순수하게 읽는다. 엔진이 이미 남기는 읽기 로그/감사 이벤트(디버깅·감사 목적)를 비동기 작업이 집계해 카운터 필드를 갱신한다 | 읽기 경로에서 쓰기가 없어 DD-03 캐시·읽기 전용 연결과 충돌 없음. **창(14일)이 쿼리로 해결**돼 "스케줄러로 빼기"가 사라지고 historical application evidence (retired; not current proof)의 키 결함(1.2)이 구조적으로 불가능. 정의(dedupe, 봇 제외)를 사후에 바꿔 재계산 가능. 3.2의 CQRS 투영과 일치 | 읽기 로그에 클라이언트 식별자가 남는다(개인정보, 5.2). 집계 지연. 로그 보관·인덱스 비용 |
 | **V2'. 표준 신호 쓰기** | 정책 없는 표준 `signal view` 쓰기. 서버가 키를 파생(행위자 또는 해시된 클라이언트), 속도 제한, 읽기 권한 검사 | 프리페치·봇·SSR이 자동으로 안 센다(화면이 실제로 렌더링하고 보냈을 때만). 판정 규칙(4.2)이 필요 없다 | 화면이 호출해야 한다. 조작은 같은 수준 |
 | **V1 선언 + V5 구현** | 선언은 V1 모양(`counter ... on view of detail`), 실행은 엔진이 정한다(인라인, 큐, 로그 집계) | 선언과 구현을 분리해 "서버가 실행 방법을 정한다"에 가장 부합. DD-06(엔진)에서 구현을 고를 수 있음 | 선언 문법이 구현에 새지 않도록 관리 필요 |
 
@@ -186,10 +188,10 @@ DD C.3는 이미 "기록은 별도 경로"라 했으므로 V1과 V5의 차이는
 
 ### 4.5 중복 제거 기준: IP는 개인정보인가
 
-- 아리아리: 키는 `<타입><id>_<x-forwarded-for 값>`으로 Redis에 평문, TTL 1일(`ViewsManager.java:40-43,82-84`, `application.yml:67`). 보관은 하루로 제한된다.
+- historical application evidence (retired; not current proof): 키는 `<타입><id>_<x-forwarded-for 값>`으로 Redis에 평문, TTL 1일(`ViewsManager.java:40-43,82-84`, `application.yml:67`). 보관은 하루로 제한된다.
 - PoC: 키는 `<entity>:<field>:<id>:<client>`로 Postgres에 평문(`engine.rs:331`), `expires_at`만 있고 **삭제가 없다**(1.3의 3번). IP를 식별자로 쓰면 하루 TTL이 의미를 잃고 영구 보관된다. 이것은 PoC의 구현 결함이지만 DD의 "중복 제거 저장소" 요구에 보관·삭제 요건이 없는 것이 원인이다.
 - IP가 개인정보인가: 한국 개인정보보호 맥락에서 다른 정보와 쉽게 결합되면 개인정보로 보는 것이 일반적이라는 설명이 많다. `확인 필요: 법률 판단은 이 리뷰의 범위가 아니며 창시자/법무가 확인해야 함`. 설계는 **개인정보일 수 있다고 가정**하는 편이 안전하다.
-- 기준의 한계: 아리아리는 학교 동아리 서비스라 캠퍼스 NAT·기숙사 공유 IP에서 여러 학생이 한 명으로 센다. 반대로 모바일 IP 순환은 한 명을 여러 번 센다. 즉 IP는 "사람"의 대리 지표로 약하다. DD F1 (가)의 예시문 "같은 사람은 하루 한 번"은 엔진이 줄 수 없는 약속이다(6절).
+- 기준의 한계: historical application evidence (retired; not current proof)는 학교 동아리 서비스라 캠퍼스 NAT·기숙사 공유 IP에서 여러 학생이 한 명으로 센다. 반대로 모바일 IP 순환은 한 명을 여러 번 센다. 즉 IP는 "사람"의 대리 지표로 약하다. DD F1 (가)의 예시문 "같은 사람은 하루 한 번"은 엔진이 줄 수 없는 약속이다(6절).
 - 제안: (1) 로그인 행위자가 있으면 행위자 id, 없으면 일 단위 키로 회전하는 해시(HMAC(비밀, 날짜+클라이언트))를 중복 제거 키로. 원본 IP는 저장하지 않는다. (2) 키 저장소는 TTL 삭제를 필수로. (3) 중복 제거 기준을 선언에 `by actor else client`처럼 명시.
 
 ---
@@ -200,7 +202,7 @@ DD C.3는 이미 "기록은 별도 경로"라 했으므로 V1과 V5의 차이는
 
 | 공격 | 현재 상태 | 필요한 보호 |
 |---|---|---|
-| 중복 제거 키 위조(헤더 값 바꿔 반복) | 아리아리는 `x-forwarded-for` 원문을 키로 쓴다(`ViewsManager.java:90-92`). PoC는 신뢰 프록시가 아니면 `x-aip-client`를 호출자가 정한다(`http.rs:104-111`). 둘 다 값만 바꾸면 하루 1회 제한이 풀린다 | 중복 제거 기준을 호출자 입력이 아닌 서버 파생 값(인증 행위자, 신뢰 프록시의 연결 주소)으로. 신뢰할 수 없으면 읽기 단위 속도 제한(`engine.rs:235`의 `rate_limit`)을 카운터 증가 조건에 적용 |
+| 중복 제거 키 위조(헤더 값 바꿔 반복) | historical application evidence (retired; not current proof)는 `x-forwarded-for` 원문을 키로 쓴다(`ViewsManager.java:90-92`). PoC는 신뢰 프록시가 아니면 `x-aip-client`를 호출자가 정한다(`http.rs:104-111`). 둘 다 값만 바꾸면 하루 1회 제한이 풀린다 | 중복 제거 기준을 호출자 입력이 아닌 서버 파생 값(인증 행위자, 신뢰 프록시의 연결 주소)으로. 신뢰할 수 없으면 읽기 단위 속도 제한(`engine.rs:235`의 `rate_limit`)을 카운터 증가 조건에 적용 |
 | 익명 호출자 전체가 한 슬롯 공유 | PoC는 `client`가 없으면 빈 문자열 키라 엔티티당 하루 1회만 센다(`engine.rs:331`). 과소 계수. 코드 추론, `확인 못함: 실행` | 클라이언트 식별 불가 시 정책을 선언에 명시(세지 않음 / 행위자 없이 센다 / 요청별 센다) |
 | 존재하지 않는 행/안 보이는 행으로 증가 | `touch`는 `t.id` 쿼리로 id를 얻어 갱신한다(`engine.rs:326-328`). 이 id 쿼리가 행 정책(DD-01 I2)을 거친 결과인지 이번에 확인하지 않았다(`확인 못함`) | **불변식: 읽기가 실제로 돌려준 행에 대해서만 센다.** 정책에 막힌 읽기, 오류 응답은 세지 않는다 |
 | 봇·크롤러·SSR | 구분 없음 | 선언에 `exclude bots`는 AI 추측이 필요한 새 표준이라 P2로 두고, 우선은 V5(사후 집계)로 재계산 가능하게 |
@@ -215,7 +217,7 @@ DD C.3는 이미 "기록은 별도 경로"라 했으므로 V1과 V5의 차이는
 ### 5.3 랭킹에 미치는 영향
 
 - 랭킹 4곳이 `views.desc()`로 정렬한다(`ClubRepositoryImpl.java:211,222`, `RecruitmentRepositoryImpl.java:167,178`). 조작 가능한 카운터가 곧 노출 순위다. 조작 방어 수준은 "정확한 숫자"가 아니라 "순위 조작 비용"으로 정해야 한다. 이것이 V1의 정확도 요구를 정한다: 낮은 정확도 허용, 높은 조작 저항.
-- 창이 없으면(PoC 현재, 아리아리 현재 추정) 오래된 항목이 순위를 선점한다. 클럽 랭킹은 `isActivated` 같은 활성 조건이 없다(`ClubRepositoryImpl.java:205-212`는 학교/분야 조건만 보임). 따라서 14일 창의 구현은 "있으면 좋은 기능"이 아니라 랭킹의 의미를 만드는 핵심이다. DD가 `window 14d`를 구현 부담으로만 적고(C.2 구현 난이도) 의미 요건으로 쓰지 않았다.
+- 창이 없으면(PoC 현재, historical application evidence (retired; not current proof) 현재 추정) 오래된 항목이 순위를 선점한다. 클럽 랭킹은 `isActivated` 같은 활성 조건이 없다(`ClubRepositoryImpl.java:205-212`는 학교/분야 조건만 보임). 따라서 14일 창의 구현은 "있으면 좋은 기능"이 아니라 랭킹의 의미를 만드는 핵심이다. DD가 `window 14d`를 구현 부담으로만 적고(C.2 구현 난이도) 의미 요건으로 쓰지 않았다.
 - 변하는 카운터로 정렬하면 DD-01의 커서/키셋 페이지네이션과 상호작용한다(커서 사이에 값이 변해 중복·누락). 현재 랭킹은 limit 9 단일 페이지라 문제가 없지만, 조합 읽기가 일반 정렬을 허용하면 `sort by views`에 페이지네이션이 붙는다. DD C.3-4(최종 일관성)에 "조회수 정렬 페이지는 스냅샷 커서 또는 개별 페이지 일관성만 약속"을 추가해야 한다. 이 지점의 우선순위는 낮다(P2).
 - C.3-4 "최종 일관성으로 공개"는 PoC가 동기 `touch`라서 사실 즉시 일관적이다. 이 추천이 PoC에 불필요한 약속을 만들 수 있다. 큐를 쓰는 구현에서만 의미가 있으므로 "구현이 허용하면 최종 일관성"으로 표현을 낮추는 쪽이 방어적이다.
 
@@ -251,14 +253,14 @@ DD C.3는 이미 "기록은 별도 경로"라 했으므로 V1과 V5의 차이는
 
 | 질문 | DD 답 | 재평가 |
 |---|---|---|
-| 백엔드 개발·이중 유지보수를 줄이는가 | 예 | **예, 단 범위는 익명 카운터 한 종류.** 아리아리에서 줄어드는 것은 두 서비스의 같은 3줄과 스케줄러 하나(`ClubService.java:59-61` 등). 다만 아리아리 구현은 창 집계가 사실상 동작하지 않을 가능성이 있어(1.2) "줄어든다"의 기준선이 낮다. PoC는 창 집계 의미를 구현하지 않았다(1.3의 2번) |
+| 백엔드 개발·이중 유지보수를 줄이는가 | 예 | **예, 단 범위는 익명 카운터 한 종류.** historical application evidence (retired; not current proof)에서 줄어드는 것은 두 서비스의 같은 3줄과 스케줄러 하나(`ClubService.java:59-61` 등). 다만 historical application evidence (retired; not current proof) 구현은 창 집계가 사실상 동작하지 않을 가능성이 있어(1.2) "줄어든다"의 기준선이 낮다. PoC는 창 집계 의미를 구현하지 않았다(1.3의 2번) |
 | 호출자 표현에 도움이 되는가 | 예 | **조건부.** 호출자가 읽기만 표현하는 건 맞지만, 모양 추측 판정(4.2)이면 호출자가 표현하지 않은 의도를 서버가 만든다. 선언된 형태 기준이면 예 |
 | 서버가 최종 권한을 통제하는가 | 예 | **부분적.** 기록 규칙은 서버가 쥐지만 중복 제거 키는 호출자 입력이다(5.1). 서버 파생 키여야 "예" |
 | AI의 불필요한 선택을 줄이는가 | 예 | **조건부.** 판정 규칙이 보이지 않으면 AI는 "이 요청이 조회수를 올리나"를 추측해야 한다. 선언 기반이면 예 |
 | JS/Python 생태계·사람 사용성 | 판정 보류 | 동의. `확인 필요`를 유지 |
 | 복잡성을 옮기기만 했나 | 엔진으로 옮겼지만 앱마다 반복되지 않는다 | **복잡성은 엔진에 남아 있다.** 판정·키 보관/삭제·창 집계·봇·캐시 상호작용. 반복을 줄인 것은 맞지만 엔진 쪽 비용 목록에 "개인정보 저장소 수명", "HTTP 캐시와의 상호작용"이 빠져 있다 |
 
-설계 관문(`PRINCIPLES.md:35-46`) 대조: 관문 4(서버 최종 권한: 호출자가 보낸 것 중 무엇을 신뢰하고 검증하는가)에 DD가 답하지 않았다. 호출자 식별 값이 그것이다. 관문 6(같은 의도를 여러 방식으로)은 4.2의 문제다. 관문 8(창시자 결정 임의 확정): DD는 미결정으로 표기해 통과하지만 "아리아리 수십 줄이 한 줄로 흡수됐다"(`DD-09:46`)는 문장은 창 집계 미구현 사실(1.3)과 어긋나 읽는 사람에게 PoC가 검증됐다는 인상을 준다.
+설계 관문(`PRINCIPLES.md:35-46`) 대조: 관문 4(서버 최종 권한: 호출자가 보낸 것 중 무엇을 신뢰하고 검증하는가)에 DD가 답하지 않았다. 호출자 식별 값이 그것이다. 관문 6(같은 의도를 여러 방식으로)은 4.2의 문제다. 관문 8(창시자 결정 임의 확정): DD는 미결정으로 표기해 통과하지만 "historical application evidence (retired; not current proof) 수십 줄이 한 줄로 흡수됐다"(`DD-09:46`)는 문장은 창 집계 미구현 사실(1.3)과 어긋나 읽는 사람에게 PoC가 검증됐다는 인상을 준다.
 
 ---
 
@@ -283,7 +285,7 @@ DD C.3는 이미 "기록은 별도 경로"라 했으므로 V1과 V5의 차이는
 ### P2 (후속)
 
 11. 창(14일) 집계를 의미 요건으로 격상(랭킹의 의미, 5.3). 구현은 DD-06에서 V5식 사후 집계와 비교.
-12. 봇·크롤러·SSR 제외 규칙은 표준 문법으로 만들기 전에 아리아리 프런트의 SSR 사용과 실제 봇 비율을 `확인 필요`로 조사.
+12. 봇·크롤러·SSR 제외 규칙은 표준 문법으로 만들기 전에 historical application evidence (retired; not current proof) 프런트의 SSR 사용과 실제 봇 비율을 `확인 필요`로 조사.
 13. 변하는 카운터 정렬과 커서 페이지네이션 상호작용(5.3)을 DD-01 정렬 항목에 기록.
 14. PoC 보완 후보(코드 변경은 이 리뷰 범위 밖): `_aip_counter_seen` 청소, `window` 의미 구현, `client` 없음 정책, 키 해시. DD에는 `[PoC 부채]`로만 적는다.
 
@@ -291,8 +293,8 @@ DD C.3는 이미 "기록은 별도 경로"라 했으므로 V1과 V5의 차이는
 
 **DD-09의 방향(V1 계열)은 막을 이유가 없고 반복 흡수 논리도 맞다.** 그러나 현재 문서는 세 가지 이유로 창시자에게 올릴 상태가 아니다.
 
-1. 사실 기반이 약하다: 아리아리 14일 창은 코드상 동작하지 않을 가능성이 있고, PoC의 `window`는 미구현이며 키 저장소는 청소되지 않는다. "흡수됐다"는 서술이 과하다.
+1. 사실 기반이 약하다: historical application evidence (retired; not current proof) 14일 창은 코드상 동작하지 않을 가능성이 있고, PoC의 `window`는 미구현이며 키 저장소는 청소되지 않는다. "흡수됐다"는 서술이 과하다.
 2. V1의 핵심 장치인 "상세 열람" 판정이 모양 추측이라 설계 관문 6과 호출자 표현 원칙과 충돌한다. 선언 기반으로 바꿔야 한다.
 3. 중복 제거 기준이 호출자 입력이라 "서버 최종 통제"를 못 채우고, 식별자 저장은 개인정보 문제가 된다.
 
-정리하면 F1의 답이 (가)여도, 승인 대상은 "읽기가 통계를 남긴다"가 아니라 **"서버가 선언한 상세 읽기에 한해 익명 카운터를 서버 파생 키로 올린다, 읽기 정책을 통과한 행에 대해서만, 해시된 키로 짧게 보관한다"** 까지여야 한다. E1·E3 결과는 본 리뷰로 채워졌고, E2(판정 규칙 정확성)는 아리아리 프런트 호출 목록이 필요해 `확인 못함`으로 남는다.
+정리하면 F1의 답이 (가)여도, 승인 대상은 "읽기가 통계를 남긴다"가 아니라 **"서버가 선언한 상세 읽기에 한해 익명 카운터를 서버 파생 키로 올린다, 읽기 정책을 통과한 행에 대해서만, 해시된 키로 짧게 보관한다"** 까지여야 한다. E1·E3 결과는 본 리뷰로 채워졌고, E2(판정 규칙 정확성)는 historical application evidence (retired; not current proof) 프런트 호출 목록이 필요해 `확인 못함`으로 남는다.

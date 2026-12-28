@@ -1,7 +1,7 @@
 //! Six callers race for four units of stock. Creating the line before taking stock also reads the product price under a policy lock.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
+use serde_json::{json, Value};
 use std::{
     net::SocketAddr,
     time::{Duration, Instant},

@@ -1,5 +1,7 @@
 # 진단 코드 레지스트리 작업 로그
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 ## 1. 전수 조사 (관찰)
 
 방법: 변경 전 소스 grep(`AIP-[EWI][0-9]{3}`, `AIP\.[A-Z_.]+`)로 수집한 뒤, 상수화 후 첫 발생 지점을 다시 뽑았다. 줄 번호는 상수화 후 기준이다. 발생 조건은 레지스트리 `explain`과 같다. 심각도: E/I/런타임 = error, W = warning.
@@ -143,7 +145,7 @@
 - (b) registry_codes_are_unique, entries_are_well_formed(접두/kind, title 한 줄, runtime만 http_status/retryable, severity).
 - 추가: every_registered_code_is_used_outside_the_registry(죽은 항목 탐지), removing_a_code_from_the_registry_is_detected(내장 negative control), http_status_and_retry_follow_the_registry, scanner_reads_both_families.
 - (c) conformance_codes_are_registered: crates/aip-cli/tests/codes.rs (conformance/sema/*.expect의 코드 21종 전부 레지스트리에 있음).
-- 6번: contract_error_codes_are_registered(ariari, shop 계약의 intent별 errors 코드, 12종이 레지스트리의 런타임 코드). contract_golden은 바꾸지 않았고 통과.
+- 6번: contract_error_codes_are_registered(historical application evidence (retired; not current proof), shop 계약의 intent별 errors 코드, 12종이 레지스트리의 런타임 코드). contract_golden은 바꾸지 않았고 통과.
 - negative control(수동): 레지스트리에서 AIP-W404 항목을 제거하고 실행 -> `codes used in sources but missing from crates/aip-ir/src/codes.rs: ["AIP-W404"] test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.02s ` (복원 후 7개 통과).
 
 ## 4. CLI

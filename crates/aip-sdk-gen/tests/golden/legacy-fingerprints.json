@@ -1,4 +1,130 @@
 {
+  "crates/aip-definition/fixture/oss-business-domains.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "4ed63482ba4e10f1c0c901e372d1109bcdc19bcc00bcd705f303b02ff023ade0",
+      "apply": "af7218a8e65f43a206e13c5236af82b64049128352a658245a35db765fac684b",
+      "extensions": "4ed63482ba4e10f1c0c901e372d1109bcdc19bcc00bcd705f303b02ff023ade0",
+      "tsModule": "e1d0ed28a8d6bd4c97e1015c021d3dbddb0bcd1d34a751ff494fd3651d0d62af"
+    },
+    "executionDigest": "160d60b438d380ff8270c72632d51e94b539fede28a0ce1541ebbe6196da85e1",
+    "legacy": {
+      "all-extensions": "fab7669ffdd48568d9da077a2a940897eb280b96f636c02f412e72e7232b64d4",
+      "apply": "7c88d6b94c1e9cbf7da43688d6e8e5ba5e7233bd1e00572dc717a34c42c0fe17",
+      "extensions": "fab7669ffdd48568d9da077a2a940897eb280b96f636c02f412e72e7232b64d4",
+      "tsModule": "5eff1a9a3b175e37ae5c26b79dc0a6040adef996ddef4789e55a52b520f94246"
+    },
+    "safe-number-v13": {
+      "all-extensions": "dc0e210176adc5143afd23b5bb595ca3cb88b31ce9d420918f0165ed35a0279e",
+      "apply": "40d5f98e357be5412d0e9118ef684ec5166ed69b12c6d148c65bea187e2611ff",
+      "extensions": "dc0e210176adc5143afd23b5bb595ca3cb88b31ce9d420918f0165ed35a0279e",
+      "tsModule": "2a3617dc8f187991a822066c77d09b55316dfa47ef57bd1d11a8aaa12350b366"
+    }
+  },
+  "crates/aip-definition/fixture/recruitment.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "183ed955e9c1df2f25b42e9c42e29da73a9c05f0c73b50a4aea4e7303502e757",
+      "apply": "636d53828f1caddec8dd68c6a15f20976a4c9e610806440c7d779dd5548ffdc7",
+      "extensions": "183ed955e9c1df2f25b42e9c42e29da73a9c05f0c73b50a4aea4e7303502e757",
+      "tsModule": "90bdd454e093b7e4de1aa634eb62b4ef5047616914b404262e962aed238de1e4"
+    },
+    "executionDigest": "0a26b2cfb94eb7c504a26768932a677c06ba67c96327aa56688e59dd18e007f1",
+    "legacy": {
+      "all-extensions": "14007b8b4df53e128af40a7f24d50aa94f82be99a05f8b35b390ab48e60240eb",
+      "apply": "65c63a9d3e0e97557ff109287efe59fe6b06076c9c68593779f45f0d0dc485d4",
+      "extensions": "14007b8b4df53e128af40a7f24d50aa94f82be99a05f8b35b390ab48e60240eb",
+      "tsModule": "d8939492b7b920cfc07e232c01ea9d112905887c1c526ae3fe9ed1524b881072"
+    },
+    "safe-number-v13": {
+      "all-extensions": "c753a507f8f21fb01adefe489b991387d760c860443e1054bf350c20e02086a6",
+      "apply": "034546bcff390f41e48f8c0fce9f0c068cd0ac3bc0da71a2af90403b52e9e87a",
+      "extensions": "c753a507f8f21fb01adefe489b991387d760c860443e1054bf350c20e02086a6",
+      "tsModule": "711b3db5fa7aa5eadae1ec63cd268701b9096f280400e15362d40ed03fb56bd6"
+    }
+  },
+  "crates/aip-migrate/tests/aggregate_read_plan.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "19433417320df3efb0365aa293840b132e917ee69869dd8c2d4b012999f48e61",
+      "apply": "cc434db11ec3bead4edca1a5723e672be033662c396d7276f44f0552c11d812e",
+      "extensions": "19433417320df3efb0365aa293840b132e917ee69869dd8c2d4b012999f48e61",
+      "tsModule": "efb9519d73017437884170368ab22e846eafc3590aee96b8c468b588925a4a40"
+    },
+    "executionDigest": "dad1b15a9d161a81159b8445b436f29da03ae58e1a77c048e66b6f2f9489ecb1",
+    "legacy": {
+      "all-extensions": "eb885ef8a1f4ba12641d61ea8b07da504ee055912a967e02b6be50e7de3613a2",
+      "apply": "e5d1fcd4bf2e3e240a647629ad2c32675c2152a466e8ddacf7b92c406d91c3ae",
+      "extensions": "eb885ef8a1f4ba12641d61ea8b07da504ee055912a967e02b6be50e7de3613a2",
+      "tsModule": "809c06de15afc696030dc327a4ae51f51cb76127bfa4973e4a2055a88951e747"
+    },
+    "safe-number-v13": {
+      "all-extensions": "61b2b76287c1921eb6086b0d4657ce26ef7e381e9dd00ab0ca8e8f0af8eee90e",
+      "apply": "24248fa92eb979864b3da21f4b304721625c6ce33aa1be918abef74f6f556a90",
+      "extensions": "61b2b76287c1921eb6086b0d4657ce26ef7e381e9dd00ab0ca8e8f0af8eee90e",
+      "tsModule": "9af90d4df2c671ac91ae332c7a879d140311d3de17bf28d13e742f69790533f4"
+    }
+  },
+  "crates/aip-sdk-gen/tests/fixtures/contract/recruitment-reference.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "183ed955e9c1df2f25b42e9c42e29da73a9c05f0c73b50a4aea4e7303502e757",
+      "apply": "636d53828f1caddec8dd68c6a15f20976a4c9e610806440c7d779dd5548ffdc7",
+      "extensions": "183ed955e9c1df2f25b42e9c42e29da73a9c05f0c73b50a4aea4e7303502e757",
+      "tsModule": "90bdd454e093b7e4de1aa634eb62b4ef5047616914b404262e962aed238de1e4"
+    },
+    "executionDigest": "0a26b2cfb94eb7c504a26768932a677c06ba67c96327aa56688e59dd18e007f1",
+    "legacy": {
+      "all-extensions": "14007b8b4df53e128af40a7f24d50aa94f82be99a05f8b35b390ab48e60240eb",
+      "apply": "65c63a9d3e0e97557ff109287efe59fe6b06076c9c68593779f45f0d0dc485d4",
+      "extensions": "14007b8b4df53e128af40a7f24d50aa94f82be99a05f8b35b390ab48e60240eb",
+      "tsModule": "d8939492b7b920cfc07e232c01ea9d112905887c1c526ae3fe9ed1524b881072"
+    },
+    "safe-number-v13": {
+      "all-extensions": "c753a507f8f21fb01adefe489b991387d760c860443e1054bf350c20e02086a6",
+      "apply": "034546bcff390f41e48f8c0fce9f0c068cd0ac3bc0da71a2af90403b52e9e87a",
+      "extensions": "c753a507f8f21fb01adefe489b991387d760c860443e1054bf350c20e02086a6",
+      "tsModule": "711b3db5fa7aa5eadae1ec63cd268701b9096f280400e15362d40ed03fb56bd6"
+    }
+  },
+  "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "c27027b9c7817b5b697b888a8a9fc9c0c7303d9eb6e951fc6fc8d2b22b4e9acc",
+      "apply": "05e8db83dc7b64f783a9dfe6756fae04a912ee2e34bac8591c08d31b4dde479a",
+      "extensions": "c27027b9c7817b5b697b888a8a9fc9c0c7303d9eb6e951fc6fc8d2b22b4e9acc",
+      "tsModule": "aeb30d91d3ab0cc721f4c4b202217ae2c6d134a6e93a69b90df8831b7d43c213"
+    },
+    "executionDigest": "25b2f0ffd331cb0c64693760465acbc4cc4336b950ef147fa9d4b465fc5aae56",
+    "legacy": {
+      "all-extensions": "30dec1c4c4828d9f9bc49ca2c41f2e2742fa96b1a1d7b0cf77dcc7cf94f0c35a",
+      "apply": "814f91f64a1bbceb275223cb705a3f0c7427dbf332109290b0a93bb924a7b91b",
+      "extensions": "30dec1c4c4828d9f9bc49ca2c41f2e2742fa96b1a1d7b0cf77dcc7cf94f0c35a",
+      "tsModule": "cea21e8121230b3f73db9234fb9d56cdfb30cbdca7e16e9a8dbf0c05e7edae83"
+    },
+    "safe-number-v13": {
+      "all-extensions": "a08906a5d5d6211e35dc7a82a51eb63549a00adbed01729b20afbd8126a36afa",
+      "apply": "49ed5a58a109f2661d7c4ad2b2b1ae01834cc954c78f4dd3e83093a3aee9c290",
+      "extensions": "a08906a5d5d6211e35dc7a82a51eb63549a00adbed01729b20afbd8126a36afa",
+      "tsModule": "d62490d675a1ada2777364184d96686bbea3a86f5b983e30eafb5784afd20ca3"
+    }
+  },
+  "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.reordered.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "fcc142223bfaf68bd3eee9d6ce2bf2db79e5c770d77939798d87d5ffd2d46ff8",
+      "apply": "05e8db83dc7b64f783a9dfe6756fae04a912ee2e34bac8591c08d31b4dde479a",
+      "extensions": "fcc142223bfaf68bd3eee9d6ce2bf2db79e5c770d77939798d87d5ffd2d46ff8",
+      "tsModule": "648cf6cbdfaab3feaadb12c72d01e92b3456dcb011a8e34aac81b785570a3eb7"
+    },
+    "executionDigest": "676f4ff9c846d28fed519951ed0d914f432996ca6bf84ffdbe7e55bf54ab3324",
+    "legacy": {
+      "all-extensions": "b9bb769715e31bc0f4783a39cf101ee1df1a5723feeab21d1389f947bfadad11",
+      "apply": "814f91f64a1bbceb275223cb705a3f0c7427dbf332109290b0a93bb924a7b91b",
+      "extensions": "b9bb769715e31bc0f4783a39cf101ee1df1a5723feeab21d1389f947bfadad11",
+      "tsModule": "f55041818392553ef9ad078976a082e57dd8ff65ed1a43214699de381d2cccac"
+    },
+    "safe-number-v13": {
+      "all-extensions": "4bdef4bf8340f819e7bb0a518565465d3d75992dcd554655bb422540aea0f9ea",
+      "apply": "49ed5a58a109f2661d7c4ad2b2b1ae01834cc954c78f4dd3e83093a3aee9c290",
+      "extensions": "4bdef4bf8340f819e7bb0a518565465d3d75992dcd554655bb422540aea0f9ea",
+      "tsModule": "40cbbe8d5a3ff8e0f867f6f97ab2b66a40aadf36d415bed130d049d2b408fd56"
+    }
+  },
   "crates/aip-service/tests/fixtures/encrypted-owner-scope.aip": {
     "decimal-string-v13": {
       "all-extensions": "94b0e3b1b8d37e50579c5f5469aba66298ced47d954aa59e35c2ed75c779cd94",
@@ -104,25 +230,949 @@
       "tsModule": "7fb81f82cb4eab9075a1336231489bbd0b4346622246011910fd7ffe47c4eac6"
     }
   },
-  "plan-docs/backend-capability/app01-binary-like-reference/like.aip": {
+  "crates/aip-transport/fixture/v14.aip": {
     "decimal-string-v13": {
-      "all-extensions": "8cc4b945bc3b4179f201780bc4d34eb51c1226ac45a4cba22fc4c7c0dac8219d",
-      "apply": "616da27abcf2ae70adc58296c854770604141a4527c615d37344d433adababc1",
-      "extensions": "8cc4b945bc3b4179f201780bc4d34eb51c1226ac45a4cba22fc4c7c0dac8219d",
-      "tsModule": "f73efaaa2eef05df28d8a3e4cfc8f4d2ba185b5d7210e716695a9ebd993c5ef4"
+      "all-extensions": "738da32f065a272d4350cc1339973197d52fed7cf77dce087296cb11df578c0c",
+      "apply": "ffed6cacc9c64d402f71ee7de5f261828b60f8280ca6f282bb4e0d8a055172c8",
+      "extensions": "738da32f065a272d4350cc1339973197d52fed7cf77dce087296cb11df578c0c",
+      "tsModule": "e515e0b2c6ed32453ca7d81403205e95b286c9e4e2f92cca3c6460814805dd13"
     },
-    "executionDigest": "d82c58513732db0a645065f9ecdcbba19afd415cc05354b3196d0970fb5f0323",
+    "executionDigest": "1195190fc06dca609a4bab0b19deeef4a17e26fa3c10eb92670271b46df66c47",
     "legacy": {
-      "all-extensions": "4ef039192f39213913f5372da47531852480d02ab60b06d87248bcc7a926ab1b",
-      "apply": "e44daf206cafd5154db04016250ecd11986b4b496d0ecec46a28e647d5d8b6cc",
-      "extensions": "4ef039192f39213913f5372da47531852480d02ab60b06d87248bcc7a926ab1b",
-      "tsModule": "d315bb2f02b7d020c9f6e173709c38eb3f55c892a7298732ab60913226cb06f4"
+      "all-extensions": "746daf536e2c6b669b97dd643a6fd6cadb352bc9c37df3aa97baeb1d4fb75905",
+      "apply": "d13f9a414b43772a669b6fbd98b241a38dbc4c7fc6760cce783783e3274925f2",
+      "extensions": "746daf536e2c6b669b97dd643a6fd6cadb352bc9c37df3aa97baeb1d4fb75905",
+      "tsModule": "e0f9fe0586c857135aaf328e49d3961fb4be44dc6098a02d3becdc54ec497cb3"
     },
     "safe-number-v13": {
-      "all-extensions": "3d68e9ee3249b7f7b8f19a5a426cbe41c5f473b9191e8f07411bc9e6ae330fb0",
-      "apply": "91e46e0a18111f60576acf64a28e60020c4e1b42179cef9c21f252830938a2b9",
-      "extensions": "3d68e9ee3249b7f7b8f19a5a426cbe41c5f473b9191e8f07411bc9e6ae330fb0",
-      "tsModule": "7e063aa85b3cda658486cacd1c16302c239d2b9307fe62500eb7dd62f5471ef1"
+      "all-extensions": "b39fd84c2da442790c72fda4170301fc221db6d328283dfb8e9245f2f54fece2",
+      "apply": "89ead106f317d37a7cf5fb5d2063e2cd3b53890591040cac1492bdd080affdd1",
+      "extensions": "b39fd84c2da442790c72fda4170301fc221db6d328283dfb8e9245f2f54fece2",
+      "tsModule": "81835c2524616425729835309eb3802c3c4b5aa097a63dc441cfd31d99b127a5"
+    }
+  },
+  "crates/aip-transport/fixture/v16.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "44d53a0cd6aae002dd018489ffd18678c5ccd5fb4261c845bd0a4145e86ef4cb",
+      "apply": "6c5cef48eeb0fb9a230aa9aadd05370d46f9326a169344b19b0c74ef620b4fed",
+      "extensions": "44d53a0cd6aae002dd018489ffd18678c5ccd5fb4261c845bd0a4145e86ef4cb",
+      "tsModule": "d5bd949370339f605dd7cac8493fe0471ab0602a245472b4494e3fb9f6ef8263"
+    },
+    "executionDigest": "a08a4916fc3bfba02eac4538fda377b4d296d04b3ceff17246b7ab98c2b6556a",
+    "legacy": {
+      "all-extensions": "b4c9b7402a545b5c82ceaafeeacdb570c170afca523cb1db2cad1566c7dac1af",
+      "apply": "bd18952625829d9a1e52bea2fe53c13b4403a212f87be207f4551ddeb199243c",
+      "extensions": "b4c9b7402a545b5c82ceaafeeacdb570c170afca523cb1db2cad1566c7dac1af",
+      "tsModule": "899b91844cf2263997484257dec9f7ba3ed9d3c51a3c2783530846954405c94f"
+    },
+    "safe-number-v13": {
+      "all-extensions": "afc0def087c1e9481cfaa4499983a3f7aa46c1034369a3ba95628935570f80ae",
+      "apply": "7443d0dfaceeb1df00108ee1bb1663d54ac5239a5e5ae222a728c6e3fb3200a7",
+      "extensions": "afc0def087c1e9481cfaa4499983a3f7aa46c1034369a3ba95628935570f80ae",
+      "tsModule": "5cc6ee4f9184406a6efbb1d5a3f41f6eafe68174d20a7713cc5f8ea7b35affda"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/audit-scope.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "002618c95692c6fe4c3321cfe57bde3f8bea90493939ca98127831d9365b1e50",
+      "apply": "d3e922208ec17548a45811017323cf42c66af1e02f5945f97e0f601e2f881e0f",
+      "extensions": "1566af77e0c1106c8dde443131a1ba9fd10efc0f062b6ba0584a254e5dcaa334",
+      "tsModule": "f62ee8b1851c43c42b2d1340936ac67cf2a6925e96132f6104cc7d8b6a36c416"
+    },
+    "executionDigest": "d47d800f969643f1d742c47b90b8be71eb235e5f497788f6978045fe2ca12372",
+    "legacy": {
+      "all-extensions": "86d50a4c791dc7ce77424bd92fd63084f16fb1ab00316d8ca82de8761389e3f9",
+      "apply": "c706e67f66b323547dfc5d3d3fe19c3feeb968e4ffd5aebf60d8bef37fbcfe86",
+      "extensions": "3116e8be3da585f4f2efef1bd9464c56346b9759c164f34b00e6f3b20551f0b8",
+      "tsModule": "261f528bf4fb4b53cafcf1faaa2526bf94e21be7a54d6b0a49a52122f4aeebde"
+    },
+    "safe-number-v13": {
+      "all-extensions": "ea21e87099e34d46ce0aebdb3d1c1c23030b09f7603beeb63c8d6c87447083be",
+      "apply": "d197079ed792edc3bb1d123ac2c84a47ffc438d2b2fe1287a61ef982c53b8105",
+      "extensions": "cfee334469d4f78807bf4552f5e855f9aae9a1490a686c01832d492eeaf4a26d",
+      "tsModule": "2abcee9f02f6e13c12ff0ac1d198b63129be9ca15e9ed918ca8ca37aeee1207e"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/audit.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "86513264176e430d2782eead86baa5ac5c1d5d41bfa7ea6740b871fd99b1e7f3",
+      "apply": "12f2f7d86165ab2a6c37592658dc7e4b7c8db3b27996fd3dbd1a10a9ccd34c08",
+      "extensions": "c5617d00300c648284dd80fb857fa004475fc9852e8b2455fb018663970acee8",
+      "tsModule": "ca930176699f98142823a3bbdd733de9f7683f648854711d3e9547fb027423f5"
+    },
+    "executionDigest": "1d828e107d2734cd7eb4be4bed49d86d306cfe377d08043a0e5349660d5eae1e",
+    "legacy": {
+      "all-extensions": "a1fbcda3815f778d724ff41d6fca5f3b051bf5a9cc1c1aee723bda81647dd463",
+      "apply": "f62a053e6b3459b12f6b3102f6129c7c06fffba0993c6eb3f01bf1fea35d1c74",
+      "extensions": "620d5d055925ac939d7b16a78a75c6f22e89b1abef19c010a5ea97f8b86e904f",
+      "tsModule": "bd9250768300433147537cae4019b4fe2d9a024e48eec76839867919ed51fadc"
+    },
+    "safe-number-v13": {
+      "all-extensions": "b964c2518cdb945a0e998f2336216c886a528e45f005e63441acff04e8e60413",
+      "apply": "a4b371bd5dca918b4b3fea3a3126840ec36a909b480de818f7cefe5c99019196",
+      "extensions": "bf04ad3b19b2dd707076808abe660d6ffcd807b0d641b806c636034a8176900a",
+      "tsModule": "bd25c8f2f562f83d4a4b7b953dbb60794df0884c12ddf5f6bb7f624f8e15010a"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/convert-module.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "112a8bb490f322defba52351590f748cba6efba7f41dec7e57df734e629bf4d2",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "112a8bb490f322defba52351590f748cba6efba7f41dec7e57df734e629bf4d2",
+      "tsModule": "f518d8093c507625c138a84b7a58fd2747a119e712e1c798b38ace4eaeba4e15"
+    },
+    "executionDigest": "bd48c26b088322e5b6e5965f8a81fe726f30ee0d4166f5f25f97d285266682b4",
+    "legacy": {
+      "all-extensions": "fd978207911cc5820324a2c98f291d0ee0a2903f557624cf4bd594b5ea11cd6e",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "fd978207911cc5820324a2c98f291d0ee0a2903f557624cf4bd594b5ea11cd6e",
+      "tsModule": "e56d4425a084b8525e26bd4292b852f51ce0748cc3c6809a38a94ddd42b0c982"
+    },
+    "safe-number-v13": {
+      "all-extensions": "2249fd360defd8ee2838f4d76661292c878568ca786e24a4039a4cfb6dde720a",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "2249fd360defd8ee2838f4d76661292c878568ca786e24a4039a4cfb6dde720a",
+      "tsModule": "e0901a614e9ac8c6f761d43cd10cca08031bfbf5e40eecee880e7f1dd1ab6ac3"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/data-subscription.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "16c5f73458af1b5133524331238b6f1b4add686ef799e3f94e438d8906ba7508",
+      "apply": "12f2f7d86165ab2a6c37592658dc7e4b7c8db3b27996fd3dbd1a10a9ccd34c08",
+      "extensions": "16c5f73458af1b5133524331238b6f1b4add686ef799e3f94e438d8906ba7508",
+      "tsModule": "035c1151616addad37709fd66698cf8a92fb8d3aa50f489a37c9d61944e4c942"
+    },
+    "executionDigest": "067146d8a7047587d13825fb6141e4c76ee02b154899ae3e790b86c30b916093",
+    "legacy": {
+      "all-extensions": "600ac71f495e8c567ed96af9d7a4ef2b16149e0f988b0b85f5e44e6b8f95cfc5",
+      "apply": "f62a053e6b3459b12f6b3102f6129c7c06fffba0993c6eb3f01bf1fea35d1c74",
+      "extensions": "600ac71f495e8c567ed96af9d7a4ef2b16149e0f988b0b85f5e44e6b8f95cfc5",
+      "tsModule": "2d7c70876359779be24626fe6ff4600d8633e613e65016ff1549def7bdc2ac0f"
+    },
+    "safe-number-v13": {
+      "all-extensions": "e768b29dcf86160f59432bb5226eb56ce42a947d16ab1db2da12d5a0e32e0122",
+      "apply": "a4b371bd5dca918b4b3fea3a3126840ec36a909b480de818f7cefe5c99019196",
+      "extensions": "e768b29dcf86160f59432bb5226eb56ce42a947d16ab1db2da12d5a0e32e0122",
+      "tsModule": "fa3c180127102ef0092c171a0e11c5bdf610bf46983f9f4af56f2dde0dd553f2"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/exec-contract.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "725e06a1317b96a4455563b9803d214362aa5711e7870751e017368c97ea4b64",
+      "apply": "cfadb55d09b635364a88d365654711f2667357642853a8afc4ececa066041b99",
+      "extensions": "01086206699a8da09ced69f377bc1fae671ceddf5173dd7c28ce33b946d8d144",
+      "tsModule": "28c45fe5141f33567c87a1403b7e6dd6124051873590a48f9309f5a0115b4b1f"
+    },
+    "executionDigest": "db8becf019517f9243f40f3bd96de54691f2a4e0d7246ab1ab5ed049b3ebe20e",
+    "legacy": {
+      "all-extensions": "ca80315b47f26c4ed22718080905eb6fd0c8602224018eebf6bb3082b61e8065",
+      "apply": "ad53b5844ea8c9ab9401bf851b59fa4ec86fde3b61abb4a20bda4579936bc95b",
+      "extensions": "0011a4c9a6a22ccd6353c84bcfe590240b300d34a86b30fa9b77e697d5efffb5",
+      "tsModule": "b40b9fdd471c41a03b3d6bdd9932a5951606a8a0c1baf5572e015703b5cf469c"
+    },
+    "safe-number-v13": {
+      "all-extensions": "1de799c722d5761404585ed95c1da4522214d48ac7c365fcf531093d85c23fbf",
+      "apply": "87e569a26a9528033874bf1a1aba1993f442dfffbdac6dfb15a57535744370d7",
+      "extensions": "693378760970f4e54a4c5fcebc080b98fe0d4721d8821816860b5152a1cfd919",
+      "tsModule": "6eb2e714864b9ef98387c647697ef46d8357c83a9627b1a920a650295e19a0b7"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/extension-actor.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "2aa317dc7e00159643bb689951dff554e5dce5c2e30e5a981256320fb212b431",
+      "apply": "fe7b204332c34723700f0c5a9b8e7828198d3d5ea3366c1305282d36a80f320d",
+      "extensions": "127a3fd8d52b615479ef75cb4873894fc74bebac671f07e071c2087ca771be69",
+      "tsModule": "78e366265d8a767762fd4adde82d70622091550d593a87b32ba9e4f3901ae156"
+    },
+    "executionDigest": "1a632a9918bf5dcaa351b84af2269416cbee82caa7c75cdc94aa8961a2b28267",
+    "legacy": {
+      "all-extensions": "ebb588f37b2064dfda040a9e4ca1bb09aa41323738a7f23ff8adb4852683cc97",
+      "apply": "18afb5f809d1c1381c8fdb58267d531a82067aaabd84cd4a37484868ed4a2c9f",
+      "extensions": "76ac9e0f72796e13677f824e599d9e256b8a70e138af902cbc3969b89bbd51a8",
+      "tsModule": "c712164fd758e6e094b43beee9ccfde29192229e7b124da7e505687b3d5ac4be"
+    },
+    "safe-number-v13": {
+      "all-extensions": "cda64b0e45347f542dbd70b32900d1f7393d09dfcd868a4c954f8538b0346a1a",
+      "apply": "72f60440fb291bf36b8347a15c77d2b1ec3827dadf5c8757b91636114bcfc07d",
+      "extensions": "81b8f5bc10cf7bc38d2de6b280013aed1aac9328d79b2a9650310947076004a4",
+      "tsModule": "d64ea58f06ea71ec4fc3b0b23ef3efa50442229e666283bf1333999010582aa2"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/file-scan.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "c0529266dee067d2bc22b63e56a0d184c4ea3e3d4fa67fd75bbd2cb7b2f4dcff",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "c0529266dee067d2bc22b63e56a0d184c4ea3e3d4fa67fd75bbd2cb7b2f4dcff",
+      "tsModule": "7efdf98512a67e87fbd197efbd1fcab9c2ed8241a62cc0191e00ef7690ad355d"
+    },
+    "executionDigest": "288d32238aab8a1cc7c91eacc6403dfb1961c5ed818965d9ee45b113f3fac4fe",
+    "legacy": {
+      "all-extensions": "da805a99fc9cad9fca01628ea382513020437dccf77b88ff6b9af18c9336efdb",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "da805a99fc9cad9fca01628ea382513020437dccf77b88ff6b9af18c9336efdb",
+      "tsModule": "aaecd68956b89e3fdfefe1f8f9fe0582e29bb7da3f4bf21960ad12a9ca31ab78"
+    },
+    "safe-number-v13": {
+      "all-extensions": "e895a689a1481dc0c14c96cc55ad32e3c2a495f5f8540d345765c3f2f3c06d16",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "e895a689a1481dc0c14c96cc55ad32e3c2a495f5f8540d345765c3f2f3c06d16",
+      "tsModule": "524950d5fefc7bfbf78a0700f497c70167649e03e9e9d3b741b401f181747235"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/generic-stock-plan.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "62a15219b0f43d9721b72744a7cb45b4a8bf1c4ed71d1ac6c040731f11f70beb",
+      "apply": "d0a276d75ce80dd83e3fa65a791523c1be828f075b364337fedd8883d348eb37",
+      "extensions": "62a15219b0f43d9721b72744a7cb45b4a8bf1c4ed71d1ac6c040731f11f70beb",
+      "tsModule": "c72274cfdef03e4e5efa1ac60b70ed77b35b559c921bb80e7ef42c3a5a66a7ed"
+    },
+    "executionDigest": "8f2067931228e078849651447d39a036c25323fa304d8fa7d5c18eb5e2689800",
+    "legacy": {
+      "all-extensions": "a26183214e7e66f322312c52ecea708c6444a9331c82a8965edb3f04040fe6fa",
+      "apply": "604414763341633ef73e3d0aa3a74bebccc11df94f63172e30cbfc9c9e4c58ea",
+      "extensions": "a26183214e7e66f322312c52ecea708c6444a9331c82a8965edb3f04040fe6fa",
+      "tsModule": "c669a7f82f9d5be98b332c60d8a9fd71fc39f8a7b9e57e793f2bd13dfa4c78af"
+    },
+    "safe-number-v13": {
+      "all-extensions": "8b8f7f0baa82f74a37505f93f463e270ef7906fe11a8b702155c7130be4f2b9b",
+      "apply": "5309848b12d25afbdd2654933bb85980c5d742f86e26f593aef3d71027e4b38e",
+      "extensions": "8b8f7f0baa82f74a37505f93f463e270ef7906fe11a8b702155c7130be4f2b9b",
+      "tsModule": "5c53ab34f39e4bd6aa6cc6c496af9f5a683da228416366783dc38d7e655772f5"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/job-breaker.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "50b82192986a7e810babfccfdb80d3d925a5945008a254bf089d8433ccb066da",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "50b82192986a7e810babfccfdb80d3d925a5945008a254bf089d8433ccb066da",
+      "tsModule": "38eceebd4696783310e09f4b270f286ab0227a7f11d796f56b61259403ac04ff"
+    },
+    "executionDigest": "8f98b762bd9a9ee4f1a94ed8d43b9e2465115909cda4622fb13231a8ea3a3d5d",
+    "legacy": {
+      "all-extensions": "51511d62b00a7cd9f0779338a0fc41851deab8cdf687a5d0cb1ec8c62e2a6363",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "51511d62b00a7cd9f0779338a0fc41851deab8cdf687a5d0cb1ec8c62e2a6363",
+      "tsModule": "b74d481b08b145d84ff4e492d451aeb2b0cc678dd10a0a02f570535ad7d0bf84"
+    },
+    "safe-number-v13": {
+      "all-extensions": "c6555bc33a968c5512008d6261053a731074ffeebb4e4d48782baf7aca801d3f",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "c6555bc33a968c5512008d6261053a731074ffeebb4e4d48782baf7aca801d3f",
+      "tsModule": "ff2531db439ad1f9314a08012535158374776bdbbfa78042b5ceda5eb3df2471"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/job-convert.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "7e94c81f96a9721a9cd706d493d815b5a45035e9a0057e9ee29856764f998504",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "7e94c81f96a9721a9cd706d493d815b5a45035e9a0057e9ee29856764f998504",
+      "tsModule": "ed118925e8bbffdb1ccfae4b4e59d1f64e2b33e40c6721d88cc3cf6c4d0b8801"
+    },
+    "executionDigest": "b26d689b34f1954a50840283b9f43ed5aaea6b8cff2435b66e66842a837e3548",
+    "legacy": {
+      "all-extensions": "cd6f29fea3654eac0a45d360b7654a2de9f3e966b779d89a96ac9485927cad6d",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "cd6f29fea3654eac0a45d360b7654a2de9f3e966b779d89a96ac9485927cad6d",
+      "tsModule": "ab45a793bb4774dc87feda752fadcfd4c1d17b77713ee3922cc03feca7fdf211"
+    },
+    "safe-number-v13": {
+      "all-extensions": "3a60c90edb2e547561784ec366ba19927b22967fa3ac13fba29210c77c32cdfc",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "3a60c90edb2e547561784ec366ba19927b22967fa3ac13fba29210c77c32cdfc",
+      "tsModule": "4505dcf474585df807d9649883b8eb89249be458d0e9fcedcf40bbec3812a81a"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/job-ctx.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "8ccb7e7ac9cbff23a50d5457c1f5159fe6a0b20c9c26b9ec8f6aca909d9f4f88",
+      "apply": "ef72c30a92ab56a3cb80a5eb923b14ca17cea289996d6363c99dd3b817174157",
+      "extensions": "8ccb7e7ac9cbff23a50d5457c1f5159fe6a0b20c9c26b9ec8f6aca909d9f4f88",
+      "tsModule": "e2b1cefbb6da21d2e0eb50a5559d7c8502e67a760817bcedfaa7585cb4ee8d6e"
+    },
+    "executionDigest": "99f8be3f10966e2c4215509a1a6f0773c68584fc732b45364997aff2a56d5353",
+    "legacy": {
+      "all-extensions": "81587a44e4ed0429cd1eac4fa3b8e16c7ccb48f002a9a190b7f202cd346aa065",
+      "apply": "32ca793d4c2c81c93633ecf6bafce0462eaf2a669b2f7585b3b4dd7cde364f94",
+      "extensions": "81587a44e4ed0429cd1eac4fa3b8e16c7ccb48f002a9a190b7f202cd346aa065",
+      "tsModule": "cb1aa74973432e1fc9d9bb0515a424f98becf6d7c9e1106711048ab6116182c1"
+    },
+    "safe-number-v13": {
+      "all-extensions": "fada96f5e4a611eb04cde71574cb217e11145316835e8a6e822fc745647b5d58",
+      "apply": "c192c077ee885c014a59881a3443cd3d1019afa03daedeacd88bd66046715397",
+      "extensions": "fada96f5e4a611eb04cde71574cb217e11145316835e8a6e822fc745647b5d58",
+      "tsModule": "5522dbc054c7fb73a281f610670ac8b8da2999335a679dffaf9faf15058699d6"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/job-data.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "c3dd5bc653f267efb23ea0b75dfa98423e6fffed28a78e4e0f6aa05672a4f94a",
+      "apply": "11ce7ff62e0c7e0e7772b2b9c544a99dbe339d6cac5dd1e099f0404221d14f82",
+      "extensions": "c3dd5bc653f267efb23ea0b75dfa98423e6fffed28a78e4e0f6aa05672a4f94a",
+      "tsModule": "28269e7ea1f71eb49b9ca58dcbe98e90adffe23caffc0c073795b4da42cadcc8"
+    },
+    "executionDigest": "04fa4a7984bf95f3c99974e5c92598d646e9d814b6a20a1285264f0fe9bcf8f3",
+    "legacy": {
+      "all-extensions": "3ce69bb5914877c473653b273954973c7cc05ec475055c1ef4afe020fa25452f",
+      "apply": "44dabcd811e3fb5ee8f01279d561829c4f5b833f865cef21ce6c24ccdf824d87",
+      "extensions": "3ce69bb5914877c473653b273954973c7cc05ec475055c1ef4afe020fa25452f",
+      "tsModule": "db119a5bdd3132f715c2f5ea586b5943756c1a87f9b10d9235b17ba26883b55d"
+    },
+    "safe-number-v13": {
+      "all-extensions": "7707ae1ace432b3924647ec686fe72a38e21bbf0c20e06c299d1e44ee4e4dc31",
+      "apply": "e04ad06cf4f699dd97cc40813172b974b5f4a67d3755425874a1a62d6c260e71",
+      "extensions": "7707ae1ace432b3924647ec686fe72a38e21bbf0c20e06c299d1e44ee4e4dc31",
+      "tsModule": "82bb4b9abe8a0b732b3b1d75bb792530c8cd5265dbafd1de7eb8586601da7c4f"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/job-egress.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "185ae0a1cacc9835e7693405b4932bdc22f37587c649236ce3d581fde037dcfc",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "185ae0a1cacc9835e7693405b4932bdc22f37587c649236ce3d581fde037dcfc",
+      "tsModule": "5911780fc43176e7b0d2644161750a0aa0daf9dbb31708789927a32923450829"
+    },
+    "executionDigest": "e8021689bbd63fbd4736445fb848b430b2db9f4acd2afee3d12ed24de0807229",
+    "legacy": {
+      "all-extensions": "4a64fa6d1f4d46c82ead20e6b95ac7a1f9b47a9259b20257d23f8c55ff25600a",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "4a64fa6d1f4d46c82ead20e6b95ac7a1f9b47a9259b20257d23f8c55ff25600a",
+      "tsModule": "405253576b637ee8227b012f06c33fb61959a7ad05814afd69d683a63e29e448"
+    },
+    "safe-number-v13": {
+      "all-extensions": "fc1229c2186e224b831d17bf6932e64f5c3a8085f390c51e77622acf66d161bd",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "fc1229c2186e224b831d17bf6932e64f5c3a8085f390c51e77622acf66d161bd",
+      "tsModule": "296ad5d077f142878322885b41d191328315a138e7ca0cb843525bb75ecaa0f4"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/job-provider.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "36f22de6f3905141770ba56e741fe1e13ed6871704633c156189b228e91c7fa0",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "36f22de6f3905141770ba56e741fe1e13ed6871704633c156189b228e91c7fa0",
+      "tsModule": "711b2799079aaf1157953a2ca6f9884d536f2e88f6e24f1b7277160c9d108d59"
+    },
+    "executionDigest": "be790e6ad780bd55ed4d2135cca8c7370bb27e9416f66ad1bb95fa0d53bf66c1",
+    "legacy": {
+      "all-extensions": "58b810bb743349ba52a753b095084987bcf567a6e6e8a7cafa660fce24b4a99f",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "58b810bb743349ba52a753b095084987bcf567a6e6e8a7cafa660fce24b4a99f",
+      "tsModule": "ed35a5ea12e3fc87d7a891bb20c87e4e8ced09e1d6acc964d50bbb747da2be85"
+    },
+    "safe-number-v13": {
+      "all-extensions": "6d2bc40e5569a5f12029cfee8550fcfc91dc7d127b38e8dd83e71ddeec70b6d7",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "6d2bc40e5569a5f12029cfee8550fcfc91dc7d127b38e8dd83e71ddeec70b6d7",
+      "tsModule": "8eaa9e2c7e74b22299433093e25e0987acf1fd63638423213eb4a495685cb5bb"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/job-retry.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "10acb7ae485820d0e4b2e5445e6829a0eaa03791ac982210252ee012c6195336",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "10acb7ae485820d0e4b2e5445e6829a0eaa03791ac982210252ee012c6195336",
+      "tsModule": "5b44003ec198d225370af5fadf494fd2f850b9271ed9294ca9b96e3af29101f9"
+    },
+    "executionDigest": "28ae285ee004f72580e175c61774887c716b879d312196adc35bac846def705c",
+    "legacy": {
+      "all-extensions": "5a8e381184b2d14643b7f7e6c02ffe861db20d91e743e422a97ea607b72c13e9",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "5a8e381184b2d14643b7f7e6c02ffe861db20d91e743e422a97ea607b72c13e9",
+      "tsModule": "dfc801610197d9faf8a65aacde2e368fd1ad200476ba6371dcd263998d67ff8f"
+    },
+    "safe-number-v13": {
+      "all-extensions": "6f733a3c2643a58d80ccce79a1ea8eca0628a0c8503bbe6fa4f6457f802b0bd3",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "6f733a3c2643a58d80ccce79a1ea8eca0628a0c8503bbe6fa4f6457f802b0bd3",
+      "tsModule": "2406763bed5b8253f1f57f8161e23020a847f756980c67ac6e4abff409dcbfab"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/jobs.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "9b4520c4a88e4b3f2d4c08c9e51a284b6cc4a9f44606204d13bc42996e901b12",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "9b4520c4a88e4b3f2d4c08c9e51a284b6cc4a9f44606204d13bc42996e901b12",
+      "tsModule": "417009180343c9d8f7b52a077c728b16e6520130a1603a0744805ac20874c56b"
+    },
+    "executionDigest": "f91288534665ec7a303d8db859a37e56914c9519976b973365cb62fd0f8c5739",
+    "legacy": {
+      "all-extensions": "e5e06f994e49b3ddd7218f36f8151a0ebd23fb2032143941146f2f236e4fd98f",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "e5e06f994e49b3ddd7218f36f8151a0ebd23fb2032143941146f2f236e4fd98f",
+      "tsModule": "153c97212509eb6401664b3323855bb7eeb5e3333ae1901b2a0b60cc9db7ba76"
+    },
+    "safe-number-v13": {
+      "all-extensions": "a0c9770ebc432d27e2a0753793537e15ac032c8ba3d2c813af0818edff58a562",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "a0c9770ebc432d27e2a0753793537e15ac032c8ba3d2c813af0818edff58a562",
+      "tsModule": "1c9c13a95ea6a65b560f66cc499489e54f71bf8a737b185e40510974641e5983"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/message-handlers.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "76c984af8523317192c3fa0a4e01533beea23463a90792b1fbff43ce8b621ea8",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "76c984af8523317192c3fa0a4e01533beea23463a90792b1fbff43ce8b621ea8",
+      "tsModule": "8db342c255fa2a9d2274b2165ca51004866f3502f5a65d899dc9c9ad2ff07639"
+    },
+    "executionDigest": "e89dc2eefa834d634617206fec0dfc15b7da642dd8ce0cf6cd3287e19257ab95",
+    "legacy": {
+      "all-extensions": "7642c7093b03747c4228ac4ff914aeab7df3cac97da9a3ff108d23f85c390e12",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "7642c7093b03747c4228ac4ff914aeab7df3cac97da9a3ff108d23f85c390e12",
+      "tsModule": "8670db5315429855a897a7a7ede87576fefc77b75a759a3e6451d2c554b10cd9"
+    },
+    "safe-number-v13": {
+      "all-extensions": "050c107842a8e3c7853e2c0d8e7986d995cb776f3ecf5c6f48c9114db5c8e339",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "050c107842a8e3c7853e2c0d8e7986d995cb776f3ecf5c6f48c9114db5c8e339",
+      "tsModule": "6330764e034e49f0bf7e2132f7b18bea802d181d2f8db1088867ecf721547ce6"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/nested-recovery.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "c9fa5cab80897bdbe0f7711dc03c04239c0722514ae8a99b68b358a2f8fcd8ff",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "c9fa5cab80897bdbe0f7711dc03c04239c0722514ae8a99b68b358a2f8fcd8ff",
+      "tsModule": "6df7a5ef468fbd0ec8ed9c234d8bc0a888cee1c7f65020759582fed2175b3fa4"
+    },
+    "executionDigest": "b95c1dd9e420bef4bc08d242628bcdf12a25a07e312820466e2064774f8ee9fd",
+    "legacy": {
+      "all-extensions": "1d0312af0b58c711e07ab951548132980ba733f736bfc0d8fa7602187249b89b",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "1d0312af0b58c711e07ab951548132980ba733f736bfc0d8fa7602187249b89b",
+      "tsModule": "31fd2f6e7744704af92b420aa4d089f91fb645a32c8de389d6380d75d709ce89"
+    },
+    "safe-number-v13": {
+      "all-extensions": "05f37a50181229dfbf9ee4c1049c75c05e9457c0e4bcc3c9260e6d7d9444815a",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "05f37a50181229dfbf9ee4c1049c75c05e9457c0e4bcc3c9260e6d7d9444815a",
+      "tsModule": "0ad68c6afbe9ca3fa2cf8654a41e0687b33f03829433ef2b836b6c9ea644167b"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/operations.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "8399454886360746fec7d8a4a8f6a7f2d5f88f6cfa2ddef1efdd1c9741eb3fb5",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "8399454886360746fec7d8a4a8f6a7f2d5f88f6cfa2ddef1efdd1c9741eb3fb5",
+      "tsModule": "dc30132f1b292a2a3035223efbde78b2a65bd3682bc058bc3d4dca3e9d974e11"
+    },
+    "executionDigest": "d27076758b4fc3e2f931967b7a2d6a21e9f9575f5d19130063cdadf62b60c2f1",
+    "legacy": {
+      "all-extensions": "ff47c94ff7b952b56f5b586c537b521f0ac07e5862e16504fcf01f593ca64c1b",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "ff47c94ff7b952b56f5b586c537b521f0ac07e5862e16504fcf01f593ca64c1b",
+      "tsModule": "d774af22a89e37b022209b53d67a7cf8e0ae070968c33e2af4b44ea2c2ef5c69"
+    },
+    "safe-number-v13": {
+      "all-extensions": "d6474c0d6092879e0d6f8d1326df5007c79babe63d5364c10289deafdd0bd2c4",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "d6474c0d6092879e0d6f8d1326df5007c79babe63d5364c10289deafdd0bd2c4",
+      "tsModule": "293a44b0c951321c0e72088fe18f3e91f37a0f4a993fb1b9ec4610cdbf3162bf"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/outbound-webhook.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "6b5a2fbbcc4140c9fbcdfcea186eb63dd3fefed32d18a21fff7ad70091047021",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "6b5a2fbbcc4140c9fbcdfcea186eb63dd3fefed32d18a21fff7ad70091047021",
+      "tsModule": "cdb679c34f4c06bb89fc08de35394d13d1c410a99d129acef0fae0e6af3d321e"
+    },
+    "executionDigest": "d8f6e426bfb9fcadc234428d9a238528e78f9318ddfae1d2a7eec6494f52fa39",
+    "legacy": {
+      "all-extensions": "45cfbe2df68d4e212d28938b94f28813d05b56af5522be6ba6f197a8b163ee17",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "45cfbe2df68d4e212d28938b94f28813d05b56af5522be6ba6f197a8b163ee17",
+      "tsModule": "f5ce023193895cbf40f7ba816c0a429b418a8aa0b8ae042af6010aa045c7eadf"
+    },
+    "safe-number-v13": {
+      "all-extensions": "0725f4d9a53239e21d39d5607f2edf4b3295efe983f95264eaf0a9e36e3ec074",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "0725f4d9a53239e21d39d5607f2edf4b3295efe983f95264eaf0a9e36e3ec074",
+      "tsModule": "99f5d37747d196d91cd33876bd13e63ef550f1dc9ec1140c0ab6aaebf3cf2caf"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/outbox.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "2817810becbb582fb0c88ff9038dbd4fb3fa60e8ae80528d24f730569fbc8667",
+      "apply": "5f728fb307b7c76579ed69f5524285dfb23ab5a8bb7fb9d7643c2d0337301d68",
+      "extensions": "2817810becbb582fb0c88ff9038dbd4fb3fa60e8ae80528d24f730569fbc8667",
+      "tsModule": "0e2efa8d7f72ecbb7fac73192739c335d947b0d0f67444a78c6f07d23a37e4c8"
+    },
+    "executionDigest": "2b704d036e56440ba64f3174e41d2462c635ad93847ccb3311a2406bd1e55bcc",
+    "legacy": {
+      "all-extensions": "70c7803a930843f6b8d1766d923c835cb39e2f6cf499236a3d5dedd3b7b9c2ba",
+      "apply": "950e5ed37075e7cd63e3c61588c257687a1b8e2aedf5563308dc39885a2ea0d7",
+      "extensions": "70c7803a930843f6b8d1766d923c835cb39e2f6cf499236a3d5dedd3b7b9c2ba",
+      "tsModule": "17b27692bd9b1234f820c97fd7144a77bff3395ae0bf77788547e1093113bb92"
+    },
+    "safe-number-v13": {
+      "all-extensions": "14fc0a07edb3d8f9a273e57b34513df925fcf16264586ce35f151c2581998de5",
+      "apply": "696df364037996d44b22958fc1837218083429b61ec403f2286e698ca891e5b8",
+      "extensions": "14fc0a07edb3d8f9a273e57b34513df925fcf16264586ce35f151c2581998de5",
+      "tsModule": "5b9fc4ffa19319297f94ec93c18ea46808ed16f3762a10c407477f6aad3ec4fd"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/package-algorithm.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "dce2c8e701d40ecc604cb4d200a153516627890a1f5a4ca2eea3378f30daf898",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "dce2c8e701d40ecc604cb4d200a153516627890a1f5a4ca2eea3378f30daf898",
+      "tsModule": "33c33083a905c17ab40743f6476ef2d3336f4be575c52887af3eac77925c1c2c"
+    },
+    "executionDigest": "25253e6bd295f4b1a5567edf2db758c08d0a1877094b971ff1b3087e6934b951",
+    "legacy": {
+      "all-extensions": "f2684062e3452bdea59b1e9db9557363c89fb206013148b6643543f4afabac45",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "f2684062e3452bdea59b1e9db9557363c89fb206013148b6643543f4afabac45",
+      "tsModule": "fc0f4a37b125f10dacd3e9af694f3db99e103b564659dda2db2444fb699dbfeb"
+    },
+    "safe-number-v13": {
+      "all-extensions": "ef82699fe5b84b874a73a0ffc5af4f9dde5f1206c58ab841526d6aa0384912e6",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "ef82699fe5b84b874a73a0ffc5af4f9dde5f1206c58ab841526d6aa0384912e6",
+      "tsModule": "46f43138e83a755165a0b9c7e143ec271d22366835c4b429153231610db150ff"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/privacy_dispositions.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "418f26fd5d3e6eeb0e24be583298f8e9c201e865821ce2ba67d149b2322f62f9",
+      "apply": "6293f3d147a16eb99ddbbb3b9acf5a7442243660d9fee135bab9d434028f1144",
+      "extensions": "418f26fd5d3e6eeb0e24be583298f8e9c201e865821ce2ba67d149b2322f62f9",
+      "tsModule": "90b3ce97634896642a4c1eaf69f7434115fc6db07f063cb93212ac77c7ff23a3"
+    },
+    "executionDigest": "b82c42e592540ec954d01841d508cd1baa010ed3f569ead71d1e44290a014818",
+    "legacy": {
+      "all-extensions": "c0339cc96a286cfd0bba48ee64b9476f032bc6e6fb8f6ec48866f519e89e99a8",
+      "apply": "7c8a0c2b9c0ec3ea4b23f6f9fdb1c3907731de123c8278a0c39b4c39cc15aab6",
+      "extensions": "c0339cc96a286cfd0bba48ee64b9476f032bc6e6fb8f6ec48866f519e89e99a8",
+      "tsModule": "ba6135dff052c59adc7c23e713865f22051dc08b1d7dd8e618ed5c1e4071364d"
+    },
+    "safe-number-v13": {
+      "all-extensions": "c47717d09231bea54e6bcc35dfaffe9ecd01bd3622ff75f41d735c2947ffef30",
+      "apply": "faff1b4738feef104c10f83c358159e0ba6d6ace6aa20c872a113e77083843b2",
+      "extensions": "c47717d09231bea54e6bcc35dfaffe9ecd01bd3622ff75f41d735c2947ffef30",
+      "tsModule": "472b1a556fad578a9b7c6395c65798900726f9f91037b2aaac567718265aa9e5"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/public-catalog.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "75421dfbae55b69ad74b6743738c2bb2c5bbcfed04f2d4ba2be3d1dab9a102ae",
+      "apply": "9efab8cd5532b0665f09f59fa5729d6b9d203b63ed2b20ba9b9138a6e2cc8767",
+      "extensions": "75421dfbae55b69ad74b6743738c2bb2c5bbcfed04f2d4ba2be3d1dab9a102ae",
+      "tsModule": "d7c549e6c452f69899324c56c0df32a1b798a95c2d45f447c17023a65126d380"
+    },
+    "executionDigest": "df243df417808ae7d19b84ce53cb46be02e99123a147e121f216b9348f004df2",
+    "legacy": {
+      "all-extensions": "e67104e4ef39f7e55af78c7900e9abee01f37fbddfb47484675f8b9984eff3d1",
+      "apply": "944b8c0274ea19da3088caaaff892c7dd32614b820b0f174fa9bda3ac1618bed",
+      "extensions": "e67104e4ef39f7e55af78c7900e9abee01f37fbddfb47484675f8b9984eff3d1",
+      "tsModule": "25409885296a542f74a42cf19bca72872bd373966e7800fd06cd7208592aa9dd"
+    },
+    "safe-number-v13": {
+      "all-extensions": "b963f316017a722a410f3875b69e367b08fc49e0ff1de73e14f20ca38c715953",
+      "apply": "f83c55dfe833aa3ed8bdeaa8f8ac454224b2fd9677c6c4d927a9c35f6009a295",
+      "extensions": "b963f316017a722a410f3875b69e367b08fc49e0ff1de73e14f20ca38c715953",
+      "tsModule": "ea2cc1a1aab6f518781b378d998b44fe4d01451c9e4a175d272ccd8248244ea9"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/read-extension-dx.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "1bec8d3e85eafb2003bdf7578fc238faa982a42830d9fdcffbac86587b88f6fc",
+      "apply": "a820ae320823b77dd9f6f84fd909ad1e5957a5d6ee4cf738b44c1d80c9fec843",
+      "extensions": "1bec8d3e85eafb2003bdf7578fc238faa982a42830d9fdcffbac86587b88f6fc",
+      "tsModule": "20fdc10bf8b68df29746f3f22583c3235a2780d4b4c7761383c34a6d175404a0"
+    },
+    "executionDigest": "77ee965f79d5cc0f7f310b7304a044d432896e06ee18ba2dcccbbfa07aefb17e",
+    "legacy": {
+      "all-extensions": "1c65a404cdd60c654ea5e46730e3df89d53864249cce31df0df0f870779e26b0",
+      "apply": "44ecef1bde5f6ae9b421bc22043170abedc19b996cae54449576d2a67417c06a",
+      "extensions": "1c65a404cdd60c654ea5e46730e3df89d53864249cce31df0df0f870779e26b0",
+      "tsModule": "c3efc089bca560d28762a5b46e35904147a2897c77c3c15d8e23095bc6cdfd77"
+    },
+    "safe-number-v13": {
+      "all-extensions": "af7e7b20e98e194228b6c4dc481c0eedfb2a544791f77be4b8ee0c3793863a2c",
+      "apply": "7ceb6771404152aab4f5c9fc2000e91ed8ff86cfe4bd6fae2b6874f6569bdcbe",
+      "extensions": "af7e7b20e98e194228b6c4dc481c0eedfb2a544791f77be4b8ee0c3793863a2c",
+      "tsModule": "6ff87147d86ce512c97067647743a8bf07223e0d7d7463d0a35bcf8d41b47367"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/resource-faults.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "c032c7a04e48e7d8aad1f339d8430b71a3ea0ed8b3999a77715b910253019c28",
+      "apply": "409e275536092e95aef8fd4363c301ecfe1d97da58ac5f5707a99071f32b21e3",
+      "extensions": "c032c7a04e48e7d8aad1f339d8430b71a3ea0ed8b3999a77715b910253019c28",
+      "tsModule": "acb67f0dae7ba9c0c2049ad3e4d8589eb171c4adecd8886c6926d71e87da4557"
+    },
+    "executionDigest": "092af1b4743fbc4ac0b5e87b04d3a69667d572aa858406d13b6db10425c2da7b",
+    "legacy": {
+      "all-extensions": "ff3a351347609b3144fda96208142181fa60820f0e81fd67bc3548a09b67ad07",
+      "apply": "0d3b8309d4246cb5896046b02bf75e55bd8036b803fac0c0843fef2d1a665cf5",
+      "extensions": "ff3a351347609b3144fda96208142181fa60820f0e81fd67bc3548a09b67ad07",
+      "tsModule": "91f92d06cf3ddfb2be2baaa1cc30b69c47af76a49ebfc1c58ae9d0fa8cb2028c"
+    },
+    "safe-number-v13": {
+      "all-extensions": "ba8a89677d01f5d89f7be11f4884d0f6c210f6f5be7a6e3c2ab9f8f703eaa9b8",
+      "apply": "0655fa79bfa9fb564384e830ed4a0e161d8d07fd85118506e28347eb289e7aef",
+      "extensions": "ba8a89677d01f5d89f7be11f4884d0f6c210f6f5be7a6e3c2ab9f8f703eaa9b8",
+      "tsModule": "6a561dd1502687bcf57d608e754bb5dc4d7b8fc254c1b3eeabc4ea9df4fcaffd"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/shared-module-app-a.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "5a4dd79b8524f83eb2628ae0268945fe7da4d4766c7af155b116ea7f2b2918d7",
+      "apply": "72250a19efe869de911f413d783614de8b35af8daa1ca01c50c98c2d41fb4f38",
+      "extensions": "5a4dd79b8524f83eb2628ae0268945fe7da4d4766c7af155b116ea7f2b2918d7",
+      "tsModule": "a0dcbf6aeaae8e4fd7537d7794b275c5ca4c0bfa8cbb636d645a6c3e9e177f95"
+    },
+    "executionDigest": "7c19eba790f6ffd7eae83bcf189576b0af7ab397600482e34ef0d876744c87b0",
+    "legacy": {
+      "all-extensions": "9ad56ab84e0ac9aeff64679b8fec919bf72492533f204079fd1fb86040af3575",
+      "apply": "080efbb778074ca678724db3d22542f62b1e53fca561371665ba1896525a8137",
+      "extensions": "9ad56ab84e0ac9aeff64679b8fec919bf72492533f204079fd1fb86040af3575",
+      "tsModule": "561be96443d68dec4662349b686be64376c2ce358c95ba07d7d924dfd585ebec"
+    },
+    "safe-number-v13": {
+      "all-extensions": "d102b5f9418a079b5e95dbc6bd2eb636d2364a49b58498095ef079ed19dbe6c5",
+      "apply": "252e57c727747a9107910c1355ad842f6a91c941e32da15e5a27ba2e68060b77",
+      "extensions": "d102b5f9418a079b5e95dbc6bd2eb636d2364a49b58498095ef079ed19dbe6c5",
+      "tsModule": "192a8e0403f926c3ab1df0e7c57539f90b1626ca2f5c7f2e5e8c27a3a5c1fa73"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/shared-module-app-b.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "ea892af2ec10d39d5a395eaf085fb9bb8332eb63fb5e724e77a04e651e25f712",
+      "apply": "5f811532749430ffaa6aa745ee3a2bb0bcaf709132dfa4fea0d4466b2d2794d9",
+      "extensions": "ea892af2ec10d39d5a395eaf085fb9bb8332eb63fb5e724e77a04e651e25f712",
+      "tsModule": "571901d4e5bf1b38070e1cc67631713e7ef440e36409cf74a20b14c6753bf9a5"
+    },
+    "executionDigest": "4dab39d224d8ef0a83e0864c668e02791fb2a718b6dffe846c754183faef3230",
+    "legacy": {
+      "all-extensions": "f453595529a5e45a9c875f89219754231ed5da6d4c757080f0d5aecce40013c6",
+      "apply": "3d74aa5dedf1b461e717217383b0e3a9eda13ddf503e5f25e1f0c61b66557dc0",
+      "extensions": "f453595529a5e45a9c875f89219754231ed5da6d4c757080f0d5aecce40013c6",
+      "tsModule": "f36fee4beb19b43307c049b35d5565cd721320f826c380c33d5f48029789294e"
+    },
+    "safe-number-v13": {
+      "all-extensions": "171e909faa866d87e314df86fcab92d5c9563d33123032284d4838964f77389f",
+      "apply": "bb1eacf9ab597e822b7478e280c31e85befe53593a73b229ed28de2397e267fd",
+      "extensions": "171e909faa866d87e314df86fcab92d5c9563d33123032284d4838964f77389f",
+      "tsModule": "f60a21662067ca5d021cee07c2bd6ed01605b0c50f46b99ae0191d1027a57958"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/shutdown.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "db2f2fb9b7ace6a7404ceeb7f593966e7f6b63e6588187cb92f220a57b818878",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "db2f2fb9b7ace6a7404ceeb7f593966e7f6b63e6588187cb92f220a57b818878",
+      "tsModule": "674b7d1df5b0d52c997193fd6b0226831ac05ee7d144a6cf91446f32c8f52949"
+    },
+    "executionDigest": "f0ce33b0ab8553f500c15129ba8324eaab5c446f7d1492e7d37cf837c8125f5a",
+    "legacy": {
+      "all-extensions": "5d5c17d1b75b7ff79ae2c67b3c90304c079aac14d32e6479a34f66043748449e",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "5d5c17d1b75b7ff79ae2c67b3c90304c079aac14d32e6479a34f66043748449e",
+      "tsModule": "f3b0007fdb1f0da7b3136a2996f87ff6cf7d8fcfa131304b9d29d2c5a87b8e8d"
+    },
+    "safe-number-v13": {
+      "all-extensions": "e639247c27e6776cfd13f91ce86bdecd55e0751758cd1e56fdec284f16ae8097",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "e639247c27e6776cfd13f91ce86bdecd55e0751758cd1e56fdec284f16ae8097",
+      "tsModule": "8f72b209bd4f1cd4bc06914082ed84f425c867a4929099ee948a320ddad19f3e"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/special-algorithm.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "e774ee0210a69a734eaef9c3c7b053c4a4648013c39f7b127345fa289365eebb",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "e774ee0210a69a734eaef9c3c7b053c4a4648013c39f7b127345fa289365eebb",
+      "tsModule": "7241407c315a7fe622c2922c139cdb31f034d228d7153623b1483277c0763702"
+    },
+    "executionDigest": "58532cf69699888c0d4e05c66f0dd55a7bcf9b73a7ee3dd63ce9e35d2363b6ba",
+    "legacy": {
+      "all-extensions": "d14a1ce9ec486312beadb567c3c0166c3393dad32966ea26bbd5a8b753300dd2",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "d14a1ce9ec486312beadb567c3c0166c3393dad32966ea26bbd5a8b753300dd2",
+      "tsModule": "24bbb6b900f4c0eecf85e6a498cbaefe5a2c1e7b82f5793dc330556adf02ee0b"
+    },
+    "safe-number-v13": {
+      "all-extensions": "f2e48343ee8c09f24f79a37f25c201d2af0180978a7613c747c8d73f151e03ee",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "f2e48343ee8c09f24f79a37f25c201d2af0180978a7613c747c8d73f151e03ee",
+      "tsModule": "3792511a635ae70b67ffff9dfba02e504bf08ab59f00c72f78ec7b4fbd7935c5"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/streams.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "fea88b6878093be906ab5c352329eea61ea2e6d51f5b5580507b13abea80cc4c",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "fea88b6878093be906ab5c352329eea61ea2e6d51f5b5580507b13abea80cc4c",
+      "tsModule": "f1d8d029c4b4b2427ce00268a14fe31d9fb998770cf884f6a768173c076e3bd1"
+    },
+    "executionDigest": "daa868f451ed47cdd26735eb94470daedf0a4d0ff7671bb66abc06c4c43bf921",
+    "legacy": {
+      "all-extensions": "8017ae2e57a8fa250ffef397987ac06d893105feefc329025e47f0adef34491f",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "8017ae2e57a8fa250ffef397987ac06d893105feefc329025e47f0adef34491f",
+      "tsModule": "5125d0dc0c5fa43136d5401de25ba994aeceb19de181c0484d672b96ab116278"
+    },
+    "safe-number-v13": {
+      "all-extensions": "efbace7aad69016ef068713029dbb7740e000efbc90ce671bff5be4a6a869c05",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "efbace7aad69016ef068713029dbb7740e000efbc90ce671bff5be4a6a869c05",
+      "tsModule": "9c719488b2419c14c3a27c0f36f15dc95ff8d8d87a8de0aefbae29c379d6cfb0"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/tenancy-surfaces.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "05b7fc422e6db980ad3cb63982a1fd7d65d6eb025b864ef2cbe389f734b670ba",
+      "apply": "63524880dbd42e8bcb8317ef81d7c160ac1df6dec1ee3f636dab4ccd08445cce",
+      "extensions": "898d29812117759ba92dc12cb9a4f24d2b0d45069e428663d2a82676a7c88830",
+      "tsModule": "c859978b5c69f1acc3a34c872e7ac204546d372ff660006d96d9a9e392346c6d"
+    },
+    "executionDigest": "3d5cd4a0e176a596292dd63edc38a54c7227dc35e7ef7a76eccef015dd954fa9",
+    "legacy": {
+      "all-extensions": "3b3a1ebf200889685722b28c520ae9e2748080c3bb8063bdc6d6eae61636a7c9",
+      "apply": "5feb1476f23c2ccbe41bbce6c49f2b0d3a1b04d8adf9e74fb1f1e1f146dec70e",
+      "extensions": "c060cfc52f447cbcec83a3099d97601370533546cb753fd00b11cf2258fe256c",
+      "tsModule": "a01fd8e45dfebfb85d7c7756d6a07eed0d20f79d52eeff47b1dafa9a58c36100"
+    },
+    "safe-number-v13": {
+      "all-extensions": "eb40ca2638e2db02b863f154a1fd0e873329c39a527927aa17adadbf41ae3724",
+      "apply": "324b1097037f3a7bbcb07ec3b94c84176b82fb9476c2aa87489b94b59dabfb12",
+      "extensions": "e9b1254e386bbbd76770065bd11da9d70d05b50be22cfaef2912800e2763dfc6",
+      "tsModule": "819aff9ac285da27ffa3b3f9465c94ce8ac195d7deda04ddc8a8339f98d63324"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/tenancy.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "be8db682d64f31b32cdb55f5e42185bb7cb545be15173478cbac5450f2ac5119",
+      "apply": "72d079f3d70e9a165f63d0cd99889ee2ae4817d0ab6f8d225194bfe71b551be3",
+      "extensions": "b7cf245bc82ed512ae4d749980782f3930658c0ae0b8a6d7138ef1ff7d59185c",
+      "tsModule": "daedd8baebeda218960607b78898b36e4844ad62c255d1f6718c11dde752d45f"
+    },
+    "executionDigest": "05004804d9a46bb66d6700fac70c7ee5a77ad0721dc4018e9b7d8f4583ea0eb4",
+    "legacy": {
+      "all-extensions": "607b0922fb14a06d88dd0e27e1ac09d26e13958a588ba2bd07c6f00f8301fccd",
+      "apply": "fac2b3a3da7064b0c5fdfab600a57a5d05d10a6b8920a765ae236018387a69e6",
+      "extensions": "498892cba1e30bf1c3ce058d4b6c41bf3df4cc4c12452272fa6b42a461c66033",
+      "tsModule": "caabd1b24f493aedefd6f2e93dbaf1691176ea560126d0bb16afcbca4a06c56b"
+    },
+    "safe-number-v13": {
+      "all-extensions": "31580a2056dd5499973583e573d197e778939f9afd57804f57e29c780e183c84",
+      "apply": "201ffc6c09cfedfddc06118475cad10c3f7579df40658cc5fe8e654e7432ba21",
+      "extensions": "624ded4ce350ccacdbcb0057400a129af6a4f4a30de05d56ae761af147853417",
+      "tsModule": "3b576d1430eb7f46981387016abd11304b83fae11856fd7e334291164557c188"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/triggers.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "5848d4a7bcdae2d59cde1f683f1a1a11e66a9f1ef59e858054ebd27abc12aeb5",
+      "apply": "12f2f7d86165ab2a6c37592658dc7e4b7c8db3b27996fd3dbd1a10a9ccd34c08",
+      "extensions": "5848d4a7bcdae2d59cde1f683f1a1a11e66a9f1ef59e858054ebd27abc12aeb5",
+      "tsModule": "1cc39f208721e1189bf996d876dafb3147216d36893c8aa0cbb9eee6f114e03e"
+    },
+    "executionDigest": "ed78a27764ddaf3437b5a92e738826d408f51781b02371a163f40dfcf26839e9",
+    "legacy": {
+      "all-extensions": "940666c4af3f6207a3bf1cacaf4f3225f480dfcf99299da55e189a41d8304f04",
+      "apply": "f62a053e6b3459b12f6b3102f6129c7c06fffba0993c6eb3f01bf1fea35d1c74",
+      "extensions": "940666c4af3f6207a3bf1cacaf4f3225f480dfcf99299da55e189a41d8304f04",
+      "tsModule": "f2524346f60d77e68ad5246c9670287b99db206e1091075e356d9325cfa4849f"
+    },
+    "safe-number-v13": {
+      "all-extensions": "b7f2eaa0552efdcdffc27d68413b9e18bca1a85b9ba4a5241e13ed84dba7d89d",
+      "apply": "a4b371bd5dca918b4b3fea3a3126840ec36a909b480de818f7cefe5c99019196",
+      "extensions": "b7f2eaa0552efdcdffc27d68413b9e18bca1a85b9ba4a5241e13ed84dba7d89d",
+      "tsModule": "914d6d7720937839e1b38b9c0ebbb6f0c055d1d69e16c565e9514db7879ad122"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/user-oauth.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "5d121e095b26265a3efef79c5399ebd805db876fb17b25249c1e756d025d472a",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "5d121e095b26265a3efef79c5399ebd805db876fb17b25249c1e756d025d472a",
+      "tsModule": "e3a0f671b0e9d1b50a2f6ba945ac9351f676485b6700166dc60cf9d50ac40fe0"
+    },
+    "executionDigest": "2b5cab4ceb16edde31ff3d3d318b534c86a2468cd5395a60a80f60e482b7265e",
+    "legacy": {
+      "all-extensions": "37b2dad930ef52d7b9b9235e0c36940dfc41f90f06aa75e86f9857cd644568c7",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "37b2dad930ef52d7b9b9235e0c36940dfc41f90f06aa75e86f9857cd644568c7",
+      "tsModule": "72998992f0bd87f6bdd1d2d6050a0cee66d3eebce8c6a31e29450bcc3ffaac49"
+    },
+    "safe-number-v13": {
+      "all-extensions": "860712b8cde4284748c186fab39be87c3f07232086cbb166d9bf55fa48c3b044",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "860712b8cde4284748c186fab39be87c3f07232086cbb166d9bf55fa48c3b044",
+      "tsModule": "1a5011899985e19c2e9b01d97163e36453277b6d5e5395abb1a6b5f7b209f5a5"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/webhook-big.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "9607a71d942a9861d34896437e840ea2d33a930e7b137d04a1184403c3ba6b85",
+      "apply": "12f2f7d86165ab2a6c37592658dc7e4b7c8db3b27996fd3dbd1a10a9ccd34c08",
+      "extensions": "9607a71d942a9861d34896437e840ea2d33a930e7b137d04a1184403c3ba6b85",
+      "tsModule": "e4e22349a906f18234e1fe307b48cd867f9351362794638e53336efed87055e6"
+    },
+    "executionDigest": "99ab81f0414fd763b91100133660d013411f153cf1c26742ed8e34beeb0efc88",
+    "legacy": {
+      "all-extensions": "a62fc9fb3f1c18ebfd9560ae0e33283eff584ea7f8f1be92df8830df369dd0f8",
+      "apply": "f62a053e6b3459b12f6b3102f6129c7c06fffba0993c6eb3f01bf1fea35d1c74",
+      "extensions": "a62fc9fb3f1c18ebfd9560ae0e33283eff584ea7f8f1be92df8830df369dd0f8",
+      "tsModule": "b1ce9526d854009fd7db9c60217b997987dbf18fadfcd3ae718624ddf364d006"
+    },
+    "safe-number-v13": {
+      "all-extensions": "861e0e4e7da30ad8afd90320a27f68e60ecdc0c4c2db847b0a8e9d5db20c40eb",
+      "apply": "a4b371bd5dca918b4b3fea3a3126840ec36a909b480de818f7cefe5c99019196",
+      "extensions": "861e0e4e7da30ad8afd90320a27f68e60ecdc0c4c2db847b0a8e9d5db20c40eb",
+      "tsModule": "35ed106289949645c0d9766633bf051f9bd70c2255ce52dc88a20b773823304a"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/webhook-lifecycle.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "0c0d05d38fa9364886b8e0dcfe5988c3dae28ca8c2736d7272c24ae923acaa36",
+      "apply": "6f1cddf74309b1033ba4a52e6acf7dbd85bf16ac12cb646eadbf4730249c18a6",
+      "extensions": "0c0d05d38fa9364886b8e0dcfe5988c3dae28ca8c2736d7272c24ae923acaa36",
+      "tsModule": "a90a2c2ac9115a69b18e2744df4c81f7248744377a1b9e9d2f44ea3b5e2810e4"
+    },
+    "executionDigest": "fbdc5cd55da70bf140446c170d48e5195afd076fce8dcfedb54590d053fda54c",
+    "legacy": {
+      "all-extensions": "298bb141e889a06e72bdb6ebb0b573d664cef3b7e6b04378a031e14e6c7650c5",
+      "apply": "fad4adec9168acad3d928f73b0f258f85e7fe2f5f243d70e344a19728120f499",
+      "extensions": "298bb141e889a06e72bdb6ebb0b573d664cef3b7e6b04378a031e14e6c7650c5",
+      "tsModule": "2b95b9fe63dfc3564a5d7a0893cd4e3d1f9218907f3bce2415b99e6acc4e180b"
+    },
+    "safe-number-v13": {
+      "all-extensions": "2ccf248d5ae0e7882b60f79c06671533964227d6ad863344819e9e9ad0814304",
+      "apply": "6d3a23e670bc02c22971eec603668dba5794583a0c9cb1d26d04d9fe9d1da8a6",
+      "extensions": "2ccf248d5ae0e7882b60f79c06671533964227d6ad863344819e9e9ad0814304",
+      "tsModule": "e25d0fd10e564d2b783d17e4c143a84cf10d741a9e2a39b34cd417e2bc00eef5"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/webhook-subscriptions.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "2e3def71374615e31f8cc0a70cd0393a4a0b8edd7cb5c0855fdc69de8b74e6aa",
+      "apply": "ded73483a810736b66636d2c60ead81a5c6d37197ebfba481549df2cd7dd1261",
+      "extensions": "2e3def71374615e31f8cc0a70cd0393a4a0b8edd7cb5c0855fdc69de8b74e6aa",
+      "tsModule": "18f37d007dc290c4e369cb800938f7e6a9352e14bb1994f79b8c51fcfbb1aad1"
+    },
+    "executionDigest": "62c7f30a8f5a9ca9ca0c14cd92ce42ad6915cd3b6e34260b17353e3658f21917",
+    "legacy": {
+      "all-extensions": "0de75854c671fef02b5abc9d2fa04cb95e58659d58bbbf98d215feb0a043b1f2",
+      "apply": "e36e2325ad488b6c7ed0b62b3249041c1c616a523c2b3fab96efeeee680a7d40",
+      "extensions": "0de75854c671fef02b5abc9d2fa04cb95e58659d58bbbf98d215feb0a043b1f2",
+      "tsModule": "6631f4e0c7a4590aea95d8c1b30c84394a0e735fa96ae4ccc1d968973f668bf1"
+    },
+    "safe-number-v13": {
+      "all-extensions": "01ad40709ee13f7e0fcc8431a2163231de509f006770782d624b7a51dc9e62c9",
+      "apply": "6ef63a76dcce5106ecde420ce53214fed40a3c51c14f592d5e621e15f45ec5b6",
+      "extensions": "01ad40709ee13f7e0fcc8431a2163231de509f006770782d624b7a51dc9e62c9",
+      "tsModule": "9b1354b8dbb28f7ce25748354427996d10ac2706593594266e0905d5c2f02b87"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/workflow.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "7fc897e8bab56eccdfc7692b40ab4d58a206fa5de287ac3dd7fe566b469c74b1",
+      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
+      "extensions": "7fc897e8bab56eccdfc7692b40ab4d58a206fa5de287ac3dd7fe566b469c74b1",
+      "tsModule": "488920b5f9ab9fe0af8d9765f096b9a85a1e4ed59e9d95230b7ecd7c0e928c95"
+    },
+    "executionDigest": "1e4553b85dcea718dd40b0af840b5e200007e47fac731384cb13c8acfd4e2d87",
+    "legacy": {
+      "all-extensions": "d58b4cb5809900e1ea5642ecc9d339188bc24d49465d24b0efee6807f9e996a9",
+      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
+      "extensions": "d58b4cb5809900e1ea5642ecc9d339188bc24d49465d24b0efee6807f9e996a9",
+      "tsModule": "24abbb90cfcfecb50fb6ef014396270568589cebc5a137bacb8882c93177924e"
+    },
+    "safe-number-v13": {
+      "all-extensions": "9c5814fa33fc561f26f0f8f4058f21b5a662b0acbe3382aac0da76dd5bda0bd0",
+      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
+      "extensions": "9c5814fa33fc561f26f0f8f4058f21b5a662b0acbe3382aac0da76dd5bda0bd0",
+      "tsModule": "9157b83d0b23b82b8b599043a56995b3135fc7eceaf77795b818ddfeaf2c720b"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/write-extension-calls.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "70127cc7120622f07344fda0af14534f9b08ed6daa2d2131b600ba1a41fc236f",
+      "apply": "34ade3fd63dcfaa091cd7c187e53649a8708add4df7c6932bbeb5b4cc83e71a7",
+      "extensions": "b673a5d51289037d84f3084dacaa4b0b681144b39328c23e85a4029c8ce8a1f2",
+      "tsModule": "ddd0a384dd2b77d2db0103175e1b5390b3503c7894f767332567677bf48d2a63"
+    },
+    "executionDigest": "ab79e28509e3ad41f8a0ad296da3c1a30859782fb453e0c639b60b86e74811f2",
+    "legacy": {
+      "all-extensions": "787913fe53a154854a1a07db596058cc3756fd3553817285325937c13bd9a899",
+      "apply": "8ad3337a6dbb28ac2c8836e5767b69edd6b289ffd3309029a165451b2703a9a8",
+      "extensions": "26a348458e3d87dfd68518e2bf1b57c5b11cebd5361501d9cc6eaeb897395ccc",
+      "tsModule": "f5fe373365f747570ac83f1cfe033697d083a89f591f79fd27e3539eaa852866"
+    },
+    "safe-number-v13": {
+      "all-extensions": "6297522c6af626bc8524451f565ad0201dd5dd53ed18f3e6d8738a37fb27405a",
+      "apply": "510e6d81cca70206c60175b96120bb8a19b406a5e9fde034abc667b75468541e",
+      "extensions": "513093361bfdb071f438bf8338257b718f25e29820036a7121440da6ce5ceda1",
+      "tsModule": "e1373332c471dfacad0069c225a1da1dade7e87f0af90070ef99000ed09659d8"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/write-extension-dx.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "1a956ffce251a619aeeb8c8cb08c92781ef7c4680a313fae4fbf451303ca4c9b",
+      "apply": "34ade3fd63dcfaa091cd7c187e53649a8708add4df7c6932bbeb5b4cc83e71a7",
+      "extensions": "b673a5d51289037d84f3084dacaa4b0b681144b39328c23e85a4029c8ce8a1f2",
+      "tsModule": "91d0cc549efebb564d25bed53e75f1df44d4b0aa9c250d7a1cfb4d8ae03268a0"
+    },
+    "executionDigest": "754712e5214ac3bbe486382d981efcca59ec67de7de54f185c06fd4a100a0167",
+    "legacy": {
+      "all-extensions": "559243a6d67a836384f9c4225afa596c153fbcbc52451c31a29ba7187a1e2d26",
+      "apply": "8ad3337a6dbb28ac2c8836e5767b69edd6b289ffd3309029a165451b2703a9a8",
+      "extensions": "26a348458e3d87dfd68518e2bf1b57c5b11cebd5361501d9cc6eaeb897395ccc",
+      "tsModule": "e719d0b47ee2552982eb455be4ac42b8d88ef645541ae1df5ed39c688ca3ed53"
+    },
+    "safe-number-v13": {
+      "all-extensions": "25d4162aa26fd4efe63adc39eeca41205cc58628b78164b774a519748aa28f76",
+      "apply": "510e6d81cca70206c60175b96120bb8a19b406a5e9fde034abc667b75468541e",
+      "extensions": "513093361bfdb071f438bf8338257b718f25e29820036a7121440da6ce5ceda1",
+      "tsModule": "6d9bf31fd3e91c8f45f70544b53644df326fb6ba60b00ac4ca8458db26b85141"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/write-extension-serializable.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "0f25e4d27c0f8997811bfb6d14f61a74b8a08821bc0a317946907fa7cdca423d",
+      "apply": "b3755108a7862192d8efca2e22b4dfbe22050385d23ecc67a65826ba421c0960",
+      "extensions": "b4a678b135ebe8d733e430c5013060535924eb326bec3c1e702f7a63bb262e91",
+      "tsModule": "7b300ac71cc28fa2fc2a115276544a1f2f045385c6d701535b7aaa276a191b0a"
+    },
+    "executionDigest": "1acacd02a447c2e587d39fa795dffb4f7eb8671573de21f2aa06f11272010704",
+    "legacy": {
+      "all-extensions": "96131681231ffcfc257e519f977f98019f796f488b9bee42fc8b8814233a55ad",
+      "apply": "d137f0ddcc44310b983e8d324bd8976de28b05da71972e0bdd10dac1ebee9180",
+      "extensions": "1b373d95fd22ce318b4d690eeceec2de236ee851625322ebcb71b3f46fb17c64",
+      "tsModule": "d90fb4520d882297ce9afb59a2c1ace6bf9a1b61ff42c551713044d2be14e08f"
+    },
+    "safe-number-v13": {
+      "all-extensions": "4826c40728952621ab839623ee9e1761269f1a8d2535b01f84faff6e8c652165",
+      "apply": "61b3d759d65003864dd30c1e43c84346639830c6adb2428fb798ed97fbd75fcf",
+      "extensions": "0facd2a4b1982dd43ecd3452b667eeca98427d7a09b86f435da17fa855c6cb2c",
+      "tsModule": "95c5df84c6b82da64679407c67304d98e53ee9a89be2fd23b52583c604641a60"
+    }
+  },
+  "crates/aip-transport/tests/fixtures/write-extension.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "0f25e4d27c0f8997811bfb6d14f61a74b8a08821bc0a317946907fa7cdca423d",
+      "apply": "b3755108a7862192d8efca2e22b4dfbe22050385d23ecc67a65826ba421c0960",
+      "extensions": "b4a678b135ebe8d733e430c5013060535924eb326bec3c1e702f7a63bb262e91",
+      "tsModule": "7b300ac71cc28fa2fc2a115276544a1f2f045385c6d701535b7aaa276a191b0a"
+    },
+    "executionDigest": "c76631e82e3a68f90582439402c383cfb34dac01e75c3a8d6bd8834d9549117d",
+    "legacy": {
+      "all-extensions": "96131681231ffcfc257e519f977f98019f796f488b9bee42fc8b8814233a55ad",
+      "apply": "d137f0ddcc44310b983e8d324bd8976de28b05da71972e0bdd10dac1ebee9180",
+      "extensions": "1b373d95fd22ce318b4d690eeceec2de236ee851625322ebcb71b3f46fb17c64",
+      "tsModule": "d90fb4520d882297ce9afb59a2c1ace6bf9a1b61ff42c551713044d2be14e08f"
+    },
+    "safe-number-v13": {
+      "all-extensions": "4826c40728952621ab839623ee9e1761269f1a8d2535b01f84faff6e8c652165",
+      "apply": "61b3d759d65003864dd30c1e43c84346639830c6adb2428fb798ed97fbd75fcf",
+      "extensions": "0facd2a4b1982dd43ecd3452b667eeca98427d7a09b86f435da17fa855c6cb2c",
+      "tsModule": "95c5df84c6b82da64679407c67304d98e53ee9a89be2fd23b52583c604641a60"
     }
   },
   "plan-docs/backend-capability/app01-bookmark-cascade-fixture/community-delete-bookmark.aip": {
@@ -144,90 +1194,6 @@
       "apply": "58f641df1e97dd6f6532a8eb044aa692f461fbd391bfb5cfb1cdb68ae032a551",
       "extensions": "8742487c85021143d545805bdca9a771fdeefc416dd0ea3a990995c7aea5464e",
       "tsModule": "45e646fe0d6b7952d01857030016b7cd10e62835587636e6d1967f2547a5363f"
-    }
-  },
-  "plan-docs/backend-capability/app01-computed-native-seam/seam.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "0dc37c6360d8a0fc0d6960b98bd0169c3645e1cb3d106fa1329d2c57536bfbce",
-      "apply": "6f2ed9cc18d3aed8a398a1c7dc5ead999d0daec9ef34351e6ba82ffa3b791ca2",
-      "extensions": "0dc37c6360d8a0fc0d6960b98bd0169c3645e1cb3d106fa1329d2c57536bfbce",
-      "tsModule": "08a7982bed4ada44a2deee62c85a6293fe28cbc8a2a90aeb289f4d8f92feaa28"
-    },
-    "executionDigest": "38b8611d57e396aaf6c71b5d069c60592333dac68cec5f9c6ce36907877ea798",
-    "legacy": {
-      "all-extensions": "3cfb645ed7fe982fef7948c7ffbc92d559d5a9a5efb03d9b9db0ef146716ac3a",
-      "apply": "433a6375f6cd7100b43b6d548b2e945bf9a67b4ff17545d32d5bcfd7eeccd6f8",
-      "extensions": "3cfb645ed7fe982fef7948c7ffbc92d559d5a9a5efb03d9b9db0ef146716ac3a",
-      "tsModule": "93c47ee824ed096b9a3872685b0e9bc5c54341af79791109029e8290288d4e01"
-    },
-    "safe-number-v13": {
-      "all-extensions": "5ce04e97c18d464a736a2cb5b0928774886a73b0d5cc37acaa4749267ac037ba",
-      "apply": "5caf70235b6f7869650fccd9dc1130b5da3db1a9312cf83f220665a894832324",
-      "extensions": "5ce04e97c18d464a736a2cb5b0928774886a73b0d5cc37acaa4749267ac037ba",
-      "tsModule": "30c118d01abb84535f4c1d604e5b733770420583a9c00452655641ff57a9405e"
-    }
-  },
-  "plan-docs/backend-capability/app01-dynamic-native-mint-reference/fixture.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "9eb9b35bbf8d89db955a6f90236318b2b76714796d3c39c475fba36cedda54e7",
-      "apply": "9aac8eb36320b10700577730d556c99828c8d4c644842012da43808ea8369607",
-      "extensions": "9eb9b35bbf8d89db955a6f90236318b2b76714796d3c39c475fba36cedda54e7",
-      "tsModule": "3fe7853f334ee2a6ae1c36471fdb421dbce732a12366eba45213cf1b6a5345c7"
-    },
-    "executionDigest": "c392f63cc587f19eb08d80ee6615840c389e5f92a8bfca8b21faace53646bdd3",
-    "legacy": {
-      "all-extensions": "087c76dea177ed42055eace5e8aa80b119de255da2efc0f0151f77474c1a76d9",
-      "apply": "df9b76209d6ee2f3acfc3c724f1d766068ca046f1d45d42915a8a8a5d0d5ef5f",
-      "extensions": "087c76dea177ed42055eace5e8aa80b119de255da2efc0f0151f77474c1a76d9",
-      "tsModule": "8a8bf11a058250a978e7b48c22969e03609036b58281a1577b4b7893e3108138"
-    },
-    "safe-number-v13": {
-      "all-extensions": "cb18d0e63af27c0cbf4f39732687b7591dc1dfe1e62b7811b2a318f25e9a68af",
-      "apply": "70384514ea676eea8c62035a4b7ce380f4fbdee9184c9d490c6f7e135c0ca770",
-      "extensions": "cb18d0e63af27c0cbf4f39732687b7591dc1dfe1e62b7811b2a318f25e9a68af",
-      "tsModule": "fae7d43306d065e8d8a7550e369c677b9b256792ac17487c90353199fed9dc1e"
-    }
-  },
-  "plan-docs/backend-capability/app02-videolike-bookmark-reference/app.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "0e411f65ef61d8d6a9cc2db0f52563afaccafe2d379e8edf92b5f1c5b01a4f54",
-      "apply": "9d628aab0b9b8a89edb293b275c830cff58d2fe93f77e4b3fd70647f09d50fdb",
-      "extensions": "0e411f65ef61d8d6a9cc2db0f52563afaccafe2d379e8edf92b5f1c5b01a4f54",
-      "tsModule": "6ceacc4be0ae91a48a7c1980e3b047c4a153d1f55c245bb47b97e56aa157850a"
-    },
-    "executionDigest": "5b8d979dfa1faad50655175008c68b8a91c0322be38fcb08fb10eea7050ecfa6",
-    "legacy": {
-      "all-extensions": "fb5d147277ff047dd0a6ef4d690ccd1cdaf5b1c36b8ecde4d775e7f11f8c4df4",
-      "apply": "29e5dc0a58a15ad0bb82552d28147eb30a931dc94eb530a61983f45a8b1b17c0",
-      "extensions": "fb5d147277ff047dd0a6ef4d690ccd1cdaf5b1c36b8ecde4d775e7f11f8c4df4",
-      "tsModule": "69dbf7ce41332d36db42a9211b9ae5c8423c4c8508eea897c81a5c553b15a66e"
-    },
-    "safe-number-v13": {
-      "all-extensions": "54d5377068e54a544e9711b90af1188cafb1713e85a224181179254a08eba42f",
-      "apply": "ae953d8018f01c949d08af001c2745d78b353281ddd6460cf89375be1672a441",
-      "extensions": "54d5377068e54a544e9711b90af1188cafb1713e85a224181179254a08eba42f",
-      "tsModule": "760b5240546686189a042882913c7caa587822b740d03c509ff8a64988ea9e91"
-    }
-  },
-  "plan-docs/backend-capability/app02-videolike-bookmark-reference/enum-probe.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "022c24753f448c49d242fe6b59a79984442e126ed3eb71923756c16c66f79743",
-      "apply": "4e800fc3b70663fdd989cd6d80e3eb394b85f304285723555183ed52ffd88048",
-      "extensions": "022c24753f448c49d242fe6b59a79984442e126ed3eb71923756c16c66f79743",
-      "tsModule": "bf567b71246705790115fd206902a5be1ea48118469a8a024cb438dc4717c32c"
-    },
-    "executionDigest": "6ce6e820e26284d92bf90002bb78311d096bf819c7f862ca47475063732c5459",
-    "legacy": {
-      "all-extensions": "476b2e3cd98f959fbb42a38e32e63edac5b0586279347396bdb680cf70ba120f",
-      "apply": "ec35389f58eb1f4ae3c25e4ddefb0ba34becacfef2ce6d0f39d5ab2018a5d712",
-      "extensions": "476b2e3cd98f959fbb42a38e32e63edac5b0586279347396bdb680cf70ba120f",
-      "tsModule": "f11a88de7d336f94351117173e346c0d4db9f14e090b09f1408ca85e66888b2c"
-    },
-    "safe-number-v13": {
-      "all-extensions": "3f63169e6d6397561c9b828e0fd539752ee67d07f8252eb56ff83dcd976500b5",
-      "apply": "36e905d20cf6908cc161f3b6d05542cbb0a0c6a88d5294ffc3030b69e0bfcf2e",
-      "extensions": "3f63169e6d6397561c9b828e0fd539752ee67d07f8252eb56ff83dcd976500b5",
-      "tsModule": "f9b141cfd128a0622171867b5da3890421fbabded6b44456a4709cceb39f0a44"
     }
   },
   "plan-docs/backend-capability/app03-atomic-quote-reference/fixture.aip": {
@@ -648,69 +1614,6 @@
       "apply": "5ac3b79eb2defa297b84e0fde81a74081279eb1096e65921f1143b64c96fadcc",
       "extensions": "db386ce9cdf100d940c10fff831dff6624d4f405d56f989ca73a486be26cbb6f",
       "tsModule": "b87cd0426e5415df6d7f43805b0e9f897b511e6ec6150d928588599544f1ba06"
-    }
-  },
-  "plan-docs/backend-capability/reference-fixtures/app01-merrivoo-ranking.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "102deccb0d805863795dd886e68fd1c73583e4e742dd384cec522071687022f7",
-      "apply": "9e69845d0ab4bc3004bdae3098db39b6490b7cc1416f2482c28feb6beb1b3256",
-      "extensions": "102deccb0d805863795dd886e68fd1c73583e4e742dd384cec522071687022f7",
-      "tsModule": "a94c19e038afd33a9ae1784d3a72eea200991f8e8f7cd17bd0fa3dc397dc07ac"
-    },
-    "executionDigest": "442c9355a9231eb486f474cdb24855ec85c29e506c6311ba2e053500108fd8f3",
-    "legacy": {
-      "all-extensions": "1789907816deac02fe20326a2c7617c1550f4e52d621bfe13d612dd56edf5612",
-      "apply": "f2e3a9f3ebf495f6e1d44a8369ab2f78bb19ee1199cf4a726502548f871d05b5",
-      "extensions": "1789907816deac02fe20326a2c7617c1550f4e52d621bfe13d612dd56edf5612",
-      "tsModule": "04b12507ca6280ce77fb4b9f115d36016fef88dd1c12dba195d9bc6a023a29f5"
-    },
-    "safe-number-v13": {
-      "all-extensions": "a30eecc9974926d232b01170db020fe8b30e6bc5e1434e48994cbc561d3610ea",
-      "apply": "a03b7e748a6d8fa67de9677c95e9ff175e91f1752550688a7f9eab2d34701bd5",
-      "extensions": "a30eecc9974926d232b01170db020fe8b30e6bc5e1434e48994cbc561d3610ea",
-      "tsModule": "2d3ccba1567e1433290c4122058366f48fdc0ece77d16fce3831bd4f5e998f86"
-    }
-  },
-  "plan-docs/backend-capability/reference-fixtures/app01-merrivoo-ticket-delete.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "dfa87b7d7b3d3c7de26519579f17b45994da736355e1a4e843c107bfe022a4f3",
-      "apply": "55d0add3d7ed3444289f736f147d766f8796b8eb5faa9eb39a7fe6caf7a962bb",
-      "extensions": "dfa87b7d7b3d3c7de26519579f17b45994da736355e1a4e843c107bfe022a4f3",
-      "tsModule": "7bfeb7a3ada725c8ff62c74c26a101a9ba9c4c7e3dd44df19e9b0865ee1ebcaf"
-    },
-    "executionDigest": "2850a990c6a11226126c061d1a373682ea72596f8b028b9053b0af75267658e5",
-    "legacy": {
-      "all-extensions": "dccfee827151924bce0bc1be8508252c43fa87ff43722f7c58b9ff17e9be1a4a",
-      "apply": "6356b6d568eccabb32848117da5203f176e48d208200a53d35b181efb306707d",
-      "extensions": "dccfee827151924bce0bc1be8508252c43fa87ff43722f7c58b9ff17e9be1a4a",
-      "tsModule": "7ae2775b9c0ec79f0f4ece8934e4e455ff80d6ba2a4497844d9d0ae05a29c2d0"
-    },
-    "safe-number-v13": {
-      "all-extensions": "38b49c7da6f850f62f5ef6a2d3bc6a4e018e3d0a610d75fbbb613c495152aa6a",
-      "apply": "640d85ca701657101a5d1a02177346b61237db1f0e39c009f767c0ad5cb2a1ff",
-      "extensions": "38b49c7da6f850f62f5ef6a2d3bc6a4e018e3d0a610d75fbbb613c495152aa6a",
-      "tsModule": "e716438882131d678ab9bb6228273b93cc766e628c95e8a799decfe7ad2e8861"
-    }
-  },
-  "plan-docs/backend-capability/reference-fixtures/app02-facereview-ranking-admin.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "ca59d4f3b79db62530531ddee572e61f81aa93a3db1dd57b628861c868e7b712",
-      "apply": "d5cfcada7a365e2a4e011b1087cbc8d19d8db09d8593a4d719ca582e4ab49a6e",
-      "extensions": "ca59d4f3b79db62530531ddee572e61f81aa93a3db1dd57b628861c868e7b712",
-      "tsModule": "0b6e3b5360bce63ea38b054f70856fefb12d2403ddef2ffdc7b32e1197dd6a8e"
-    },
-    "executionDigest": "0f3030cff7fa40d7740a314aeb9dc55fd69ad1b44b9767e643fd6c52c515e4f8",
-    "legacy": {
-      "all-extensions": "6d3910284ee3b0ad3fece6e65b24400208c6ac84a059fb6481ec17f04133b6bf",
-      "apply": "afe0af2ae4e2f72c297dacffd56d5e8caa69fb681be5fc8c582118d7960a292e",
-      "extensions": "6d3910284ee3b0ad3fece6e65b24400208c6ac84a059fb6481ec17f04133b6bf",
-      "tsModule": "c8395ba8c1dff40692ec5aa62d1e39fdbf5d8d801cd41a952aa16ff45afe0277"
-    },
-    "safe-number-v13": {
-      "all-extensions": "30129d023c35c46ab33e252dcc567519811748036e311b7c32ed857278217a83",
-      "apply": "8eaae5ad955ddd4e8bbbd761161d1390ee4bb6bc3b5811e6e71fb1d1c2f73c86",
-      "extensions": "30129d023c35c46ab33e252dcc567519811748036e311b7c32ed857278217a83",
-      "tsModule": "ef84bdc3edbd7b11fb9ccf0ecca5ff83f40e950ad9d8f0eae933acb298b8dfe9"
     }
   },
   "plan-docs/backend-capability/reference-fixtures/app04-invite-role-plan.aip": {
@@ -1154,109 +2057,25 @@
       "tsModule": "d69a11be73dce76638531cc39fcdf2addaf99d840068ce0e703e357a16586b00"
     }
   },
-  "porting/flaskbb/app.aip": {
+  "product/examples/adopt-legacy-shop/app.aip": {
     "decimal-string-v13": {
-      "all-extensions": "759bdc3d6c26c04259cf7c2db2a304537389716782d55cef1c7ef93f0c8720f2",
-      "apply": "d01b9f62f546900fee78b1101fb0945a99fbd71f479d585ed08253d495f7d7a6",
-      "extensions": "44ec4c22f5e8ea37bad1d795e4504b564e373fa76107c3bb19d927e55e89a083",
-      "tsModule": "59739a9830bbcf4a5e7136c110e72f167ea9a9045f4d1007cba4e381609dcf8d"
+      "all-extensions": "a7d8087a659d8a7bb7ea60a7cce0ee9c7d8084e64e2628e4768d494ed3a36fe7",
+      "apply": "ab5401da2d008de19a89667dc7ced7ae8d56fca1a1b5c8823ff62032ef7a6717",
+      "extensions": "a7d8087a659d8a7bb7ea60a7cce0ee9c7d8084e64e2628e4768d494ed3a36fe7",
+      "tsModule": "9130a9fd69545eb278ca258872e02572c54c97671821241d889e4a888ef6daa2"
     },
-    "executionDigest": "35add866690b752166caa356dd30b7a7edbb9e014a198388cb6a7abcfed4444c",
+    "executionDigest": "503d3fde137f2cd39b660cc6329e31b505e7fabc2cb632a3bbd22d79a3638b14",
     "legacy": {
-      "all-extensions": "43c9553f6e47608723a8e0ce3eb316dfeaa08e43316ac843b400f18484879f59",
-      "apply": "bfbc91b2696166c2c346dd68fa02b2388b2012f1adda7a1230ae26c95f9c4957",
-      "extensions": "4ca15562145f8a12c5bb628485e2f9f5b87a7ab06a694a5ffe58c8fb98958ef0",
-      "tsModule": "d54c6c7e4a08c7e5b21c73720f7dcf7a0f81e80b811cfd8a65253f0683e20a9a"
+      "all-extensions": "7c498d0c51623b4316bf78adc92dcea917f30b7025dd99fcf1df748aecb7d9ba",
+      "apply": "140a5491561af143add9889fb9363c72a845b814b4eaed12bff967ad9ee13890",
+      "extensions": "7c498d0c51623b4316bf78adc92dcea917f30b7025dd99fcf1df748aecb7d9ba",
+      "tsModule": "170c76732bc0e80cad173f321bf22c70692dc4feed883cac545d5b82d95df9ad"
     },
     "safe-number-v13": {
-      "all-extensions": "7753d032f23a2b3edad26c0b09c0ae562008f2b541e7c05150152dea0a2f13df",
-      "apply": "538ddc87d4749ba0246895d375af91b2ecabb54baa5d12adc4fb0ef0deeed189",
-      "extensions": "0f0f0da110a570a1c78739ad000cc5b8bd46efcd4960bb9f298e72bc8dc1f07d",
-      "tsModule": "54a6d008a13edd87245cec17bf8642de4630ce68eca568d1429d91265182000d"
-    }
-  },
-  "porting/flaskbb/tests/fixtures/topic-move-internal-grant-repro.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "5524d2794ff88e73618a6896ef3b5fc8b6c10b4a69af109fe09efc4ef79cf71b",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "f9c46b0ec243b82d2f8b97634dffd96936825b30b2a3ea3ce0c02fb92c743da4",
-      "tsModule": "5a3a7bfaa399b741012d92b53987c8e0fb0b07176047402f27d23208b97118eb"
-    },
-    "executionDigest": "bfe3bc8eef199da287e907ce329ca83fa3517d0e830f376a2fb050666bfc3f83",
-    "legacy": {
-      "all-extensions": "8503668dde9b1b84bca02968095406d408571a3cdd2d1db4b6a0fffc6e45ce15",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "02b47b8730e84f482a5ad612c9f4c0b7fbb808b6416a9482d8aab74f59be2778",
-      "tsModule": "7d89456a267cc3fc03ff82c61f561bb426540f757e9cff8af25908296d91d9d3"
-    },
-    "safe-number-v13": {
-      "all-extensions": "4e7a7705a7883c8907e7415f6c26650052e80498958f945a7681a88ceaa1fb87",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "f24c5226c85e045af7793f2c1fa253b4547e6b3a598cd910ab022b39e11f99cb",
-      "tsModule": "2a51ea9e61c0fe404fab9cb421f34b72abca41f4528892748c702a1869a2f2d3"
-    }
-  },
-  "porting/infisical/app.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "67f807e796674beb41d6447b0ccddcba211a7f03a1ad70c35fe296c6866ef227",
-      "apply": "dbad296ba445dc6b337755616437a391756f03d4293837ced0ab48caf92ebf3b",
-      "extensions": "67f807e796674beb41d6447b0ccddcba211a7f03a1ad70c35fe296c6866ef227",
-      "tsModule": "f9f1e902cc82dcb2a490f3259da4970cd06cf8aeb7f210efa36580c1ded124f9"
-    },
-    "executionDigest": "c307cb881b31e5452c7d63014b4438d94b6a11bf1ab802d353ba76fa1167d56e",
-    "legacy": {
-      "all-extensions": "d8c875954053fdf135e6904acc62b633da2daef77c42fc8dd7996c680564bb42",
-      "apply": "88d5fcc61b5333da050923e6f49c4eeec1ae7865125f7e10d043121b660b2e21",
-      "extensions": "d8c875954053fdf135e6904acc62b633da2daef77c42fc8dd7996c680564bb42",
-      "tsModule": "74b69efba9fcf2b07335d879be087adb94cf05d5489a44b4b2fb3ac581c36761"
-    },
-    "safe-number-v13": {
-      "all-extensions": "b902481f3aac3687a124c89e30047765bf98b5e2d30be288cbd9ac6b9da0f746",
-      "apply": "82befad7d52afadfd9accea9f0b74d1d55cb026ddb27948136b16d8a7b065221",
-      "extensions": "b902481f3aac3687a124c89e30047765bf98b5e2d30be288cbd9ac6b9da0f746",
-      "tsModule": "4dce284a9983b7ec7b8ac1dc887e23a36b5b65e5027ef54719c60d7abef606f5"
-    }
-  },
-  "porting/infisical/tests/fixtures/encrypted-app.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "02f88529b298b244757f35c9b35844b8b252099c49f69fae7279826ccb0d71b8",
-      "apply": "4bacff94e37d3408bddabd86f6e7d216545c66789727a61a4597223c498b4b11",
-      "extensions": "02f88529b298b244757f35c9b35844b8b252099c49f69fae7279826ccb0d71b8",
-      "tsModule": "95e0694279b6c1c6e7360af48c2dcb7c68210e65c9abda1fd41ac0dc49caa528"
-    },
-    "executionDigest": "82cc1571f78b226ee0558860b256a4e6165b51a692ae1430df74dfdb312b2c9c",
-    "legacy": {
-      "all-extensions": "1afa86e2a9cbffd90055749a8d40d40c13359a17eda8ced9a9a68557d0e48044",
-      "apply": "99e0e8874ef37885af4712363a1efb8cd027d8dd72ddc7fa0ff98620bd54e148",
-      "extensions": "1afa86e2a9cbffd90055749a8d40d40c13359a17eda8ced9a9a68557d0e48044",
-      "tsModule": "65b4d75c08b45574d765ba00bbe73d17d71ee0b6adc99ea87387bc3a80aec227"
-    },
-    "safe-number-v13": {
-      "all-extensions": "ec5bcbac7d5ec1e3584a97d0954eb315efe5844bbb25d5e08bff3fdc0006dbbc",
-      "apply": "28b02e2d9f16a8ff84f80da65e3b8da6b72d175fc70a18233c32f849ae035df3",
-      "extensions": "ec5bcbac7d5ec1e3584a97d0954eb315efe5844bbb25d5e08bff3fdc0006dbbc",
-      "tsModule": "ced64f9c820f1f95f0111772de8ac239694d37077e71e6ea8ab93d451018a652"
-    }
-  },
-  "porting/infisical/tests/legacy/app-53b1537.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "978481a36461cc0bd990c0a35af6de061bd8a88c8b494ea4206d2a3b87decfee",
-      "apply": "d1df511d19319d377d4e4aa6a32e28876e684723341eaa883db23fb00ec9e657",
-      "extensions": "978481a36461cc0bd990c0a35af6de061bd8a88c8b494ea4206d2a3b87decfee",
-      "tsModule": "e2cc811a762417c8ef78c89f35e177ff55c69abd6773a6651ecee36d5c4af488"
-    },
-    "executionDigest": "b3d75e31bacde3e83c4f6f98b13492b44ce39c9416d5c88e8686dcaa59e835f3",
-    "legacy": {
-      "all-extensions": "d2d635ea4b03120832ccdcbf26977373e41f47be947b00ce838a8381a8c5509b",
-      "apply": "702f35de52d49f017fbdc9e7cbbe76e2f5ce4bd8c01cd3b58bd47e9ad69dd933",
-      "extensions": "d2d635ea4b03120832ccdcbf26977373e41f47be947b00ce838a8381a8c5509b",
-      "tsModule": "cd734b060b83c0db709d65a220e13f7b10ac25a616c61033bebe4cfc21124942"
-    },
-    "safe-number-v13": {
-      "all-extensions": "db11945ccc31a16ca4472a2afe9d8f82d065f973566003fa650856e8f7ef930a",
-      "apply": "27b780f8af7592ce5856c5576a4fbc36dddac5af7038d596e1074ab32ad1ff09",
-      "extensions": "db11945ccc31a16ca4472a2afe9d8f82d065f973566003fa650856e8f7ef930a",
-      "tsModule": "422f2dc07cda2164f776c482ef6478fa62a948b8058ad2b19fe3ca001bfb9136"
+      "all-extensions": "c351d2f190db857f70df0d857b3ec530cee44e90d51f7ca434d2e8b9b7d3b4a5",
+      "apply": "150972a4b9596aa89ee6ccb522b4b9ac9b3f0a435bd6893ae24aa232e3421494",
+      "extensions": "c351d2f190db857f70df0d857b3ec530cee44e90d51f7ca434d2e8b9b7d3b4a5",
+      "tsModule": "f7e4bc2108bfb9f2204b772a15e2bf91a6afd9c47be803629495a3817ef4fd09"
     }
   },
   "product/examples/event-checkin/app.aip": {
@@ -1425,6 +2244,48 @@
       "apply": "ecf31e4dcf3adad0638deafc55dcd174b4cbe4608f044542c4716079418c09c5",
       "extensions": "3be5078eb1581a986eec90020f4236374534a5f1e5ab9415fc833c62f43b0c71",
       "tsModule": "9e30ad167312598a68bd54a88e005ff62a30e374902a7392458c041d92f726d4"
+    }
+  },
+  "product/tests/fixtures/calibration-ledger/ledger.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "3c9d1c4ebfa8d7e7211b6952d92ca93f4ee933997a840f8552ec62951d0b5f0b",
+      "apply": "b1c3feaf31bea9a938e9060152bbbd70792d1ddedfb9a5977a33e76c85914e9f",
+      "extensions": "3c9d1c4ebfa8d7e7211b6952d92ca93f4ee933997a840f8552ec62951d0b5f0b",
+      "tsModule": "e9a11b7d1e350e2772ab06844c47575afe1be6928ae27c0add00e9b8674933fa"
+    },
+    "executionDigest": "ab43cd49c5ba85db236e8aabb6879df6d05a9495d68a6b6c702b18f056041f09",
+    "legacy": {
+      "all-extensions": "355d5e54caab6cbc0782b17609263daab6593d864ce71418b2465446ea01d678",
+      "apply": "0b35bdf2251706f29498c5650f4bd7094612c2c5aba0021ff8c1bda033a3b94d",
+      "extensions": "355d5e54caab6cbc0782b17609263daab6593d864ce71418b2465446ea01d678",
+      "tsModule": "6c21f9cb10d785843f0a037b828959dda1c0ea9fcde0112bdf885dc17b1ff247"
+    },
+    "safe-number-v13": {
+      "all-extensions": "a0077f0e18e29b6a605de51809490cb65804ab134f2e4a6092ff13eb56e3b6e6",
+      "apply": "7f111ba7905519fb81f140d209f349af59b6b4404742dd99291e500ac6483480",
+      "extensions": "a0077f0e18e29b6a605de51809490cb65804ab134f2e4a6092ff13eb56e3b6e6",
+      "tsModule": "60ec9e789b4e18eb5bc0a259c3b9c286beba24e4f713f348b04634ef19d3dcbc"
+    }
+  },
+  "product/tests/fixtures/calibration-records/records.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "3b65b7c72d4a269f73d2e39b6f6a54298fd3be9effbe65efebfebcf598698bb7",
+      "apply": "b112de2d1b8fd320d54232f191eff32b21d6c11fae80ba9efcee71c78f7f8cf5",
+      "extensions": "3b65b7c72d4a269f73d2e39b6f6a54298fd3be9effbe65efebfebcf598698bb7",
+      "tsModule": "d74b1dea6c9e86cb33d814f0a0fa964767302505881963d4b34b333d424c47b6"
+    },
+    "executionDigest": "28b53d67ca56781fd3654096a767356baba5faf3c28935f7f530d63d3a188da6",
+    "legacy": {
+      "all-extensions": "ad91e13199ab8a956eda87e2dd4cee36213d66f4040c929c52aa4cafb365bdfc",
+      "apply": "73fe0b4c6c84cf6cbe24f76568f38923e2386f897b0d56d78804c9ddeca8b232",
+      "extensions": "ad91e13199ab8a956eda87e2dd4cee36213d66f4040c929c52aa4cafb365bdfc",
+      "tsModule": "381cb352859925785466c9ef21cc2c339ad3ba955e4f068c597e1b0c1bac7e6a"
+    },
+    "safe-number-v13": {
+      "all-extensions": "1e2c930c107a4ea9d45fa0213c019205dbee5cc3e4e90830db1732f5f4134cf7",
+      "apply": "3c73de23add1b19ee2d83b5575a5e9f2b5d2d65a6d9656b126d2dea9ecfa82d6",
+      "extensions": "1e2c930c107a4ea9d45fa0213c019205dbee5cc3e4e90830db1732f5f4134cf7",
+      "tsModule": "0385c3e6034211bf9d5b6627b93c491286b5443c6ed54563120a0824d01009de"
     }
   },
   "product/tests/fixtures/encryption-served/app.aip": {
@@ -1616,46 +2477,25 @@
       "tsModule": "c887a2acea7d200ffe5d7043f030519c8fd810f2aec4a501ac3f8a27e701b0e0"
     }
   },
-  "product/tests/fixtures/facereview-comments/comments.aip": {
+  "product/tests/fixtures/independent-browser/app.aip": {
     "decimal-string-v13": {
-      "all-extensions": "2a83f43b60d25712e435e384558fb4578935926f6ee5b2b568798fd28822782e",
-      "apply": "177b95575c9d20914f135b08d17944aa2cfd40ef2164ba78facaec153ef792b1",
-      "extensions": "2a83f43b60d25712e435e384558fb4578935926f6ee5b2b568798fd28822782e",
-      "tsModule": "c2077108b24037e209a05ff984bceaa98f9f8abf811c0afb24e93c8a0b274264"
+      "all-extensions": "e6b66944124a81e697ed2add8b8be5b5f3906c445bdb05d7be10ca26f1417d19",
+      "apply": "33af4cacfdd9c5c1bd7db89342bdcd27c6b00e5868327f39e28ace4176fb2d36",
+      "extensions": "e6b66944124a81e697ed2add8b8be5b5f3906c445bdb05d7be10ca26f1417d19",
+      "tsModule": "dc6b97cf9cebca925b61a83fbf6a5defaa6eb1f5618031c75747f4e84de78d78"
     },
-    "executionDigest": "1bb4f5b338c3500d3c4a81782efca69732a24008c85021b567763c624c3ea3db",
+    "executionDigest": "9f719b9999d5a2f211a39abeb7a1da0ef4fc66e7be2e190bab856cc14dbca09d",
     "legacy": {
-      "all-extensions": "fc80e3acb6d114e4b34d37f662cb53d6f0f8334cad7d70e0f5511bae97602ddc",
-      "apply": "fd4d880d1090280376c278d8e3dba746335ad4306ff8d589ef2e999efcadbecc",
-      "extensions": "fc80e3acb6d114e4b34d37f662cb53d6f0f8334cad7d70e0f5511bae97602ddc",
-      "tsModule": "24ee19155d3541e77a825b1afeb481b18b56bc76335b842145dd0ebac54c90b2"
+      "all-extensions": "31a42ee897c7b5c8ba36d3330f3a7d9adeb5bfcd5f24c86b8e7d72feafbec2cc",
+      "apply": "4cb460a1597aaa8d09b1121bddbf1bef60e3927774049033bb46bb39ba3db89d",
+      "extensions": "31a42ee897c7b5c8ba36d3330f3a7d9adeb5bfcd5f24c86b8e7d72feafbec2cc",
+      "tsModule": "4c6296b61c0d7d0086f95785356a8bca9adec098189c36e302d2a4d54d8fe206"
     },
     "safe-number-v13": {
-      "all-extensions": "97df13a428a32c9267e0ffc9f846af95d98a69fb69e16fda9989ab53d28d224e",
-      "apply": "bb607d19d1b713001fdc528f29968ed1776415b2f09276bda3bb7205ba03bc97",
-      "extensions": "97df13a428a32c9267e0ffc9f846af95d98a69fb69e16fda9989ab53d28d224e",
-      "tsModule": "b9537017321706c878a128cbac2a311cc198a516b286f56cbbf91069f065c149"
-    }
-  },
-  "product/tests/fixtures/facereview-mysql/facereview.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "56ebc1b52afc0cb0de70f523c96b2831ceaa2fe15de433ed54319b8295bce471",
-      "apply": "e2125cc7bc73a2a8ef17826d382182ebcefbbe4664294ecf23b856897fe3b0bd",
-      "extensions": "597a55b3d12253a3b6de480fdba6858409844289fd1c7211820c3644c0e34bce",
-      "tsModule": "1c13c17a04fc36665f2a3d7add02dd8016ab888ae710d2ac92437a71ad73a19c"
-    },
-    "executionDigest": "ceb6ff46536343e0266a8bbaf03ae1a4ed5c1ebd85ce81c2733b5fea47e3572b",
-    "legacy": {
-      "all-extensions": "de76c0bdf7067e2789b18cea4ac35940ebbd6c01ee714d1bb148b15ff413e0bd",
-      "apply": "deb0123b205cca853a1fe134d815c7a937ea001469719ee9868f2f8d90d64c27",
-      "extensions": "b8b02ef7f699f0d9b3ff21aa45b5bde452fdbd454d365a024d5389845edcab7a",
-      "tsModule": "75299c5c9e760133510bae50996e057c7b5b97a2cdc93f9ca31b58a7ef81faea"
-    },
-    "safe-number-v13": {
-      "all-extensions": "5425148b41cd1fcf1b6fe68a7acc447bc37dd116ffbfb19fb47a39fabe61a9a6",
-      "apply": "6af7fc16465ee1f877e9e561474b18c483c977b3e713f061ce1627f28fc6363a",
-      "extensions": "480454f5cd427cfeb03ced0a49dc56b227cc74932c786d25305df38ac27dcfd6",
-      "tsModule": "33089ed1d48abb284202cc975399f1ebf17d6afb8c929c7d58504eed541c3de5"
+      "all-extensions": "dbe405c283be25ba3e2f97288a72ad00fff04bc70d0758d66563fc2ef97ff4ae",
+      "apply": "198a9e190c356055bb830be0e2e573eaed902bfd05b2ccdfd39f7d144978624e",
+      "extensions": "dbe405c283be25ba3e2f97288a72ad00fff04bc70d0758d66563fc2ef97ff4ae",
+      "tsModule": "e7a5450dd34d825ab8c5513c4425e4cbe03ac64815008a3032c92298fa60ba1a"
     }
   },
   "product/tests/fixtures/job-native-spans/spans.aip": {
@@ -1784,6 +2624,27 @@
       "tsModule": "26065781a0355b7550441707cf20f81c44a9b2a01762b5403fb79178bc2a2ec8"
     }
   },
+  "product/tests/fixtures/ordinary-cache-native/instrument.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "bcc19c77b4dcbbfe6b628c87197086520877c35cf09748cb6a558d69b9a07c31",
+      "apply": "8e1478ff6b9d97ac9c7069c86cafca9e7ce5047ed8dbf2e0fd2c61622f43c432",
+      "extensions": "bcc19c77b4dcbbfe6b628c87197086520877c35cf09748cb6a558d69b9a07c31",
+      "tsModule": "050a89b307be22e3268de3b78570b5aa76dc4115d75af272f31e4d7357960d38"
+    },
+    "executionDigest": "6ec698c178113e49a43a8674dbc09dff8f989411528b87db46c1f00e54651821",
+    "legacy": {
+      "all-extensions": "890b5e28a848c1901b0b17f016dff8c602611c3d0be9675f1b5d7a9e9e6de250",
+      "apply": "391e7cc7fcd100786b1df11b28152d1a8e22ebc02bd81f215a20a2b59a048182",
+      "extensions": "890b5e28a848c1901b0b17f016dff8c602611c3d0be9675f1b5d7a9e9e6de250",
+      "tsModule": "16c1d7b1c51ac2dd231865a67fdbe998967dbb46ac5b2ef7682d2ca087bd1250"
+    },
+    "safe-number-v13": {
+      "all-extensions": "e24832dd43751d391eee5cda53e9388f17b638d143cced3f1b8014cb2e5a6764",
+      "apply": "75e3e98fb4ebd9f9334a980678e67976d01fc458a42c6125aad6be0c01883c71",
+      "extensions": "e24832dd43751d391eee5cda53e9388f17b638d143cced3f1b8014cb2e5a6764",
+      "tsModule": "db70196ba1708fc4b7824a439d145d1cf6e77dc5b900a5be13e2e1727f59b640"
+    }
+  },
   "product/tests/fixtures/sdk-semantics/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "5a7d6be6e9bf9a2caa99cbdf7bca8b8121e2633c8e767b0e35529ce109cf296b",
@@ -1805,6 +2666,27 @@
       "tsModule": "3b8f1872015ef941b57aed5444a1800b82d0b34468f383394cd7a5e4757bf84b"
     }
   },
+  "product/tests/fixtures/survey-zones/zones.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "7d69c3fbfd6c8a298794579a8961b72db0c4e229ec9df84584651bc307e307c9",
+      "apply": "cf729068d5768097d2868acfea1dc155b64c8c529056415ce7cb6c11f5a22874",
+      "extensions": "7d69c3fbfd6c8a298794579a8961b72db0c4e229ec9df84584651bc307e307c9",
+      "tsModule": "3fbe487eed59b7d514f2b1ff8938e25e8fbd96cb6cf3eea9d49ae38d4c8b0620"
+    },
+    "executionDigest": "403d0804e820fbfaefe1c2e529f70816acddc98eec2b82f50f4a8012fe8b80e1",
+    "legacy": {
+      "all-extensions": "f0510ad4968e3e4c4f330b0300dd254301330c7eb6b04c4fe28f7e70b8260304",
+      "apply": "04bf4de2ff1914109fa95b0686b0c9bb8e8fced85a05f4bd79b4487dd5f5b9bd",
+      "extensions": "f0510ad4968e3e4c4f330b0300dd254301330c7eb6b04c4fe28f7e70b8260304",
+      "tsModule": "b32d5c5e17b37a95d1e3efd7dec1776c4f483d16233f3afb946f8104454c4571"
+    },
+    "safe-number-v13": {
+      "all-extensions": "0b990036130c110dd3fee738b1d75323978d37b50d53ea99dd6b93526d0f6dad",
+      "apply": "6b1c716d6f76644254d170a2e8dddb3448e078c8ef9a784a0db78f9c1787d27b",
+      "extensions": "0b990036130c110dd3fee738b1d75323978d37b50d53ea99dd6b93526d0f6dad",
+      "tsModule": "54190c76634f125e6a9b319d3675551eeaa453e310b4d8af3bd7d0a003d1ee98"
+    }
+  },
   "prototype/example/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "dd1f7ed7f94d15b99a041c074e22b08c79fa678f3d1fa7376f7ea39d81336626",
@@ -1824,930 +2706,6 @@
       "apply": "bc569b3cd06684dbc893fc41d8b84e8d72bc28422de3993d0de6924275cd7ad4",
       "extensions": "b33bc5e4a7bbc00f2001054598e7d924cfad732a8d812656fe2317de6813fc0f",
       "tsModule": "64b524a0cf8eb8fb8a637f5f8358f403b056e19021d23082d140426b6346a08a"
-    }
-  },
-  "crates/aip-definition/fixture/oss-business-domains.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "4ed63482ba4e10f1c0c901e372d1109bcdc19bcc00bcd705f303b02ff023ade0",
-      "apply": "af7218a8e65f43a206e13c5236af82b64049128352a658245a35db765fac684b",
-      "extensions": "4ed63482ba4e10f1c0c901e372d1109bcdc19bcc00bcd705f303b02ff023ade0",
-      "tsModule": "e1d0ed28a8d6bd4c97e1015c021d3dbddb0bcd1d34a751ff494fd3651d0d62af"
-    },
-    "executionDigest": "160d60b438d380ff8270c72632d51e94b539fede28a0ce1541ebbe6196da85e1",
-    "legacy": {
-      "all-extensions": "fab7669ffdd48568d9da077a2a940897eb280b96f636c02f412e72e7232b64d4",
-      "apply": "7c88d6b94c1e9cbf7da43688d6e8e5ba5e7233bd1e00572dc717a34c42c0fe17",
-      "extensions": "fab7669ffdd48568d9da077a2a940897eb280b96f636c02f412e72e7232b64d4",
-      "tsModule": "5eff1a9a3b175e37ae5c26b79dc0a6040adef996ddef4789e55a52b520f94246"
-    },
-    "safe-number-v13": {
-      "all-extensions": "dc0e210176adc5143afd23b5bb595ca3cb88b31ce9d420918f0165ed35a0279e",
-      "apply": "40d5f98e357be5412d0e9118ef684ec5166ed69b12c6d148c65bea187e2611ff",
-      "extensions": "dc0e210176adc5143afd23b5bb595ca3cb88b31ce9d420918f0165ed35a0279e",
-      "tsModule": "2a3617dc8f187991a822066c77d09b55316dfa47ef57bd1d11a8aaa12350b366"
-    }
-  },
-  "crates/aip-definition/fixture/recruitment.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "183ed955e9c1df2f25b42e9c42e29da73a9c05f0c73b50a4aea4e7303502e757",
-      "apply": "636d53828f1caddec8dd68c6a15f20976a4c9e610806440c7d779dd5548ffdc7",
-      "extensions": "183ed955e9c1df2f25b42e9c42e29da73a9c05f0c73b50a4aea4e7303502e757",
-      "tsModule": "90bdd454e093b7e4de1aa634eb62b4ef5047616914b404262e962aed238de1e4"
-    },
-    "executionDigest": "0a26b2cfb94eb7c504a26768932a677c06ba67c96327aa56688e59dd18e007f1",
-    "legacy": {
-      "all-extensions": "14007b8b4df53e128af40a7f24d50aa94f82be99a05f8b35b390ab48e60240eb",
-      "apply": "65c63a9d3e0e97557ff109287efe59fe6b06076c9c68593779f45f0d0dc485d4",
-      "extensions": "14007b8b4df53e128af40a7f24d50aa94f82be99a05f8b35b390ab48e60240eb",
-      "tsModule": "d8939492b7b920cfc07e232c01ea9d112905887c1c526ae3fe9ed1524b881072"
-    },
-    "safe-number-v13": {
-      "all-extensions": "c753a507f8f21fb01adefe489b991387d760c860443e1054bf350c20e02086a6",
-      "apply": "034546bcff390f41e48f8c0fce9f0c068cd0ac3bc0da71a2af90403b52e9e87a",
-      "extensions": "c753a507f8f21fb01adefe489b991387d760c860443e1054bf350c20e02086a6",
-      "tsModule": "711b3db5fa7aa5eadae1ec63cd268701b9096f280400e15362d40ed03fb56bd6"
-    }
-  },
-  "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "c27027b9c7817b5b697b888a8a9fc9c0c7303d9eb6e951fc6fc8d2b22b4e9acc",
-      "apply": "05e8db83dc7b64f783a9dfe6756fae04a912ee2e34bac8591c08d31b4dde479a",
-      "extensions": "c27027b9c7817b5b697b888a8a9fc9c0c7303d9eb6e951fc6fc8d2b22b4e9acc",
-      "tsModule": "aeb30d91d3ab0cc721f4c4b202217ae2c6d134a6e93a69b90df8831b7d43c213"
-    },
-    "executionDigest": "25b2f0ffd331cb0c64693760465acbc4cc4336b950ef147fa9d4b465fc5aae56",
-    "legacy": {
-      "all-extensions": "30dec1c4c4828d9f9bc49ca2c41f2e2742fa96b1a1d7b0cf77dcc7cf94f0c35a",
-      "apply": "814f91f64a1bbceb275223cb705a3f0c7427dbf332109290b0a93bb924a7b91b",
-      "extensions": "30dec1c4c4828d9f9bc49ca2c41f2e2742fa96b1a1d7b0cf77dcc7cf94f0c35a",
-      "tsModule": "cea21e8121230b3f73db9234fb9d56cdfb30cbdca7e16e9a8dbf0c05e7edae83"
-    },
-    "safe-number-v13": {
-      "all-extensions": "a08906a5d5d6211e35dc7a82a51eb63549a00adbed01729b20afbd8126a36afa",
-      "apply": "49ed5a58a109f2661d7c4ad2b2b1ae01834cc954c78f4dd3e83093a3aee9c290",
-      "extensions": "a08906a5d5d6211e35dc7a82a51eb63549a00adbed01729b20afbd8126a36afa",
-      "tsModule": "d62490d675a1ada2777364184d96686bbea3a86f5b983e30eafb5784afd20ca3"
-    }
-  },
-  "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.reordered.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "fcc142223bfaf68bd3eee9d6ce2bf2db79e5c770d77939798d87d5ffd2d46ff8",
-      "apply": "05e8db83dc7b64f783a9dfe6756fae04a912ee2e34bac8591c08d31b4dde479a",
-      "extensions": "fcc142223bfaf68bd3eee9d6ce2bf2db79e5c770d77939798d87d5ffd2d46ff8",
-      "tsModule": "648cf6cbdfaab3feaadb12c72d01e92b3456dcb011a8e34aac81b785570a3eb7"
-    },
-    "executionDigest": "676f4ff9c846d28fed519951ed0d914f432996ca6bf84ffdbe7e55bf54ab3324",
-    "legacy": {
-      "all-extensions": "b9bb769715e31bc0f4783a39cf101ee1df1a5723feeab21d1389f947bfadad11",
-      "apply": "814f91f64a1bbceb275223cb705a3f0c7427dbf332109290b0a93bb924a7b91b",
-      "extensions": "b9bb769715e31bc0f4783a39cf101ee1df1a5723feeab21d1389f947bfadad11",
-      "tsModule": "f55041818392553ef9ad078976a082e57dd8ff65ed1a43214699de381d2cccac"
-    },
-    "safe-number-v13": {
-      "all-extensions": "4bdef4bf8340f819e7bb0a518565465d3d75992dcd554655bb422540aea0f9ea",
-      "apply": "49ed5a58a109f2661d7c4ad2b2b1ae01834cc954c78f4dd3e83093a3aee9c290",
-      "extensions": "4bdef4bf8340f819e7bb0a518565465d3d75992dcd554655bb422540aea0f9ea",
-      "tsModule": "40cbbe8d5a3ff8e0f867f6f97ab2b66a40aadf36d415bed130d049d2b408fd56"
-    }
-  },
-  "crates/aip-transport/fixture/v14.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "738da32f065a272d4350cc1339973197d52fed7cf77dce087296cb11df578c0c",
-      "apply": "ffed6cacc9c64d402f71ee7de5f261828b60f8280ca6f282bb4e0d8a055172c8",
-      "extensions": "738da32f065a272d4350cc1339973197d52fed7cf77dce087296cb11df578c0c",
-      "tsModule": "e515e0b2c6ed32453ca7d81403205e95b286c9e4e2f92cca3c6460814805dd13"
-    },
-    "executionDigest": "1195190fc06dca609a4bab0b19deeef4a17e26fa3c10eb92670271b46df66c47",
-    "legacy": {
-      "all-extensions": "746daf536e2c6b669b97dd643a6fd6cadb352bc9c37df3aa97baeb1d4fb75905",
-      "apply": "d13f9a414b43772a669b6fbd98b241a38dbc4c7fc6760cce783783e3274925f2",
-      "extensions": "746daf536e2c6b669b97dd643a6fd6cadb352bc9c37df3aa97baeb1d4fb75905",
-      "tsModule": "e0f9fe0586c857135aaf328e49d3961fb4be44dc6098a02d3becdc54ec497cb3"
-    },
-    "safe-number-v13": {
-      "all-extensions": "b39fd84c2da442790c72fda4170301fc221db6d328283dfb8e9245f2f54fece2",
-      "apply": "89ead106f317d37a7cf5fb5d2063e2cd3b53890591040cac1492bdd080affdd1",
-      "extensions": "b39fd84c2da442790c72fda4170301fc221db6d328283dfb8e9245f2f54fece2",
-      "tsModule": "81835c2524616425729835309eb3802c3c4b5aa097a63dc441cfd31d99b127a5"
-    }
-  },
-  "crates/aip-transport/fixture/v16.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "44d53a0cd6aae002dd018489ffd18678c5ccd5fb4261c845bd0a4145e86ef4cb",
-      "apply": "6c5cef48eeb0fb9a230aa9aadd05370d46f9326a169344b19b0c74ef620b4fed",
-      "extensions": "44d53a0cd6aae002dd018489ffd18678c5ccd5fb4261c845bd0a4145e86ef4cb",
-      "tsModule": "d5bd949370339f605dd7cac8493fe0471ab0602a245472b4494e3fb9f6ef8263"
-    },
-    "executionDigest": "a08a4916fc3bfba02eac4538fda377b4d296d04b3ceff17246b7ab98c2b6556a",
-    "legacy": {
-      "all-extensions": "b4c9b7402a545b5c82ceaafeeacdb570c170afca523cb1db2cad1566c7dac1af",
-      "apply": "bd18952625829d9a1e52bea2fe53c13b4403a212f87be207f4551ddeb199243c",
-      "extensions": "b4c9b7402a545b5c82ceaafeeacdb570c170afca523cb1db2cad1566c7dac1af",
-      "tsModule": "899b91844cf2263997484257dec9f7ba3ed9d3c51a3c2783530846954405c94f"
-    },
-    "safe-number-v13": {
-      "all-extensions": "afc0def087c1e9481cfaa4499983a3f7aa46c1034369a3ba95628935570f80ae",
-      "apply": "7443d0dfaceeb1df00108ee1bb1663d54ac5239a5e5ae222a728c6e3fb3200a7",
-      "extensions": "afc0def087c1e9481cfaa4499983a3f7aa46c1034369a3ba95628935570f80ae",
-      "tsModule": "5cc6ee4f9184406a6efbb1d5a3f41f6eafe68174d20a7713cc5f8ea7b35affda"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/audit-scope.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "002618c95692c6fe4c3321cfe57bde3f8bea90493939ca98127831d9365b1e50",
-      "apply": "d3e922208ec17548a45811017323cf42c66af1e02f5945f97e0f601e2f881e0f",
-      "extensions": "1566af77e0c1106c8dde443131a1ba9fd10efc0f062b6ba0584a254e5dcaa334",
-      "tsModule": "f62ee8b1851c43c42b2d1340936ac67cf2a6925e96132f6104cc7d8b6a36c416"
-    },
-    "executionDigest": "d47d800f969643f1d742c47b90b8be71eb235e5f497788f6978045fe2ca12372",
-    "legacy": {
-      "all-extensions": "86d50a4c791dc7ce77424bd92fd63084f16fb1ab00316d8ca82de8761389e3f9",
-      "apply": "c706e67f66b323547dfc5d3d3fe19c3feeb968e4ffd5aebf60d8bef37fbcfe86",
-      "extensions": "3116e8be3da585f4f2efef1bd9464c56346b9759c164f34b00e6f3b20551f0b8",
-      "tsModule": "261f528bf4fb4b53cafcf1faaa2526bf94e21be7a54d6b0a49a52122f4aeebde"
-    },
-    "safe-number-v13": {
-      "all-extensions": "ea21e87099e34d46ce0aebdb3d1c1c23030b09f7603beeb63c8d6c87447083be",
-      "apply": "d197079ed792edc3bb1d123ac2c84a47ffc438d2b2fe1287a61ef982c53b8105",
-      "extensions": "cfee334469d4f78807bf4552f5e855f9aae9a1490a686c01832d492eeaf4a26d",
-      "tsModule": "2abcee9f02f6e13c12ff0ac1d198b63129be9ca15e9ed918ca8ca37aeee1207e"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/audit.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "86513264176e430d2782eead86baa5ac5c1d5d41bfa7ea6740b871fd99b1e7f3",
-      "apply": "12f2f7d86165ab2a6c37592658dc7e4b7c8db3b27996fd3dbd1a10a9ccd34c08",
-      "extensions": "c5617d00300c648284dd80fb857fa004475fc9852e8b2455fb018663970acee8",
-      "tsModule": "ca930176699f98142823a3bbdd733de9f7683f648854711d3e9547fb027423f5"
-    },
-    "executionDigest": "1d828e107d2734cd7eb4be4bed49d86d306cfe377d08043a0e5349660d5eae1e",
-    "legacy": {
-      "all-extensions": "a1fbcda3815f778d724ff41d6fca5f3b051bf5a9cc1c1aee723bda81647dd463",
-      "apply": "f62a053e6b3459b12f6b3102f6129c7c06fffba0993c6eb3f01bf1fea35d1c74",
-      "extensions": "620d5d055925ac939d7b16a78a75c6f22e89b1abef19c010a5ea97f8b86e904f",
-      "tsModule": "bd9250768300433147537cae4019b4fe2d9a024e48eec76839867919ed51fadc"
-    },
-    "safe-number-v13": {
-      "all-extensions": "b964c2518cdb945a0e998f2336216c886a528e45f005e63441acff04e8e60413",
-      "apply": "a4b371bd5dca918b4b3fea3a3126840ec36a909b480de818f7cefe5c99019196",
-      "extensions": "bf04ad3b19b2dd707076808abe660d6ffcd807b0d641b806c636034a8176900a",
-      "tsModule": "bd25c8f2f562f83d4a4b7b953dbb60794df0884c12ddf5f6bb7f624f8e15010a"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/convert-module.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "112a8bb490f322defba52351590f748cba6efba7f41dec7e57df734e629bf4d2",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "112a8bb490f322defba52351590f748cba6efba7f41dec7e57df734e629bf4d2",
-      "tsModule": "f518d8093c507625c138a84b7a58fd2747a119e712e1c798b38ace4eaeba4e15"
-    },
-    "executionDigest": "bd48c26b088322e5b6e5965f8a81fe726f30ee0d4166f5f25f97d285266682b4",
-    "legacy": {
-      "all-extensions": "fd978207911cc5820324a2c98f291d0ee0a2903f557624cf4bd594b5ea11cd6e",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "fd978207911cc5820324a2c98f291d0ee0a2903f557624cf4bd594b5ea11cd6e",
-      "tsModule": "e56d4425a084b8525e26bd4292b852f51ce0748cc3c6809a38a94ddd42b0c982"
-    },
-    "safe-number-v13": {
-      "all-extensions": "2249fd360defd8ee2838f4d76661292c878568ca786e24a4039a4cfb6dde720a",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "2249fd360defd8ee2838f4d76661292c878568ca786e24a4039a4cfb6dde720a",
-      "tsModule": "e0901a614e9ac8c6f761d43cd10cca08031bfbf5e40eecee880e7f1dd1ab6ac3"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/data-subscription.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "16c5f73458af1b5133524331238b6f1b4add686ef799e3f94e438d8906ba7508",
-      "apply": "12f2f7d86165ab2a6c37592658dc7e4b7c8db3b27996fd3dbd1a10a9ccd34c08",
-      "extensions": "16c5f73458af1b5133524331238b6f1b4add686ef799e3f94e438d8906ba7508",
-      "tsModule": "035c1151616addad37709fd66698cf8a92fb8d3aa50f489a37c9d61944e4c942"
-    },
-    "executionDigest": "067146d8a7047587d13825fb6141e4c76ee02b154899ae3e790b86c30b916093",
-    "legacy": {
-      "all-extensions": "600ac71f495e8c567ed96af9d7a4ef2b16149e0f988b0b85f5e44e6b8f95cfc5",
-      "apply": "f62a053e6b3459b12f6b3102f6129c7c06fffba0993c6eb3f01bf1fea35d1c74",
-      "extensions": "600ac71f495e8c567ed96af9d7a4ef2b16149e0f988b0b85f5e44e6b8f95cfc5",
-      "tsModule": "2d7c70876359779be24626fe6ff4600d8633e613e65016ff1549def7bdc2ac0f"
-    },
-    "safe-number-v13": {
-      "all-extensions": "e768b29dcf86160f59432bb5226eb56ce42a947d16ab1db2da12d5a0e32e0122",
-      "apply": "a4b371bd5dca918b4b3fea3a3126840ec36a909b480de818f7cefe5c99019196",
-      "extensions": "e768b29dcf86160f59432bb5226eb56ce42a947d16ab1db2da12d5a0e32e0122",
-      "tsModule": "fa3c180127102ef0092c171a0e11c5bdf610bf46983f9f4af56f2dde0dd553f2"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/exec-contract.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "725e06a1317b96a4455563b9803d214362aa5711e7870751e017368c97ea4b64",
-      "apply": "cfadb55d09b635364a88d365654711f2667357642853a8afc4ececa066041b99",
-      "extensions": "01086206699a8da09ced69f377bc1fae671ceddf5173dd7c28ce33b946d8d144",
-      "tsModule": "28c45fe5141f33567c87a1403b7e6dd6124051873590a48f9309f5a0115b4b1f"
-    },
-    "executionDigest": "db8becf019517f9243f40f3bd96de54691f2a4e0d7246ab1ab5ed049b3ebe20e",
-    "legacy": {
-      "all-extensions": "ca80315b47f26c4ed22718080905eb6fd0c8602224018eebf6bb3082b61e8065",
-      "apply": "ad53b5844ea8c9ab9401bf851b59fa4ec86fde3b61abb4a20bda4579936bc95b",
-      "extensions": "0011a4c9a6a22ccd6353c84bcfe590240b300d34a86b30fa9b77e697d5efffb5",
-      "tsModule": "b40b9fdd471c41a03b3d6bdd9932a5951606a8a0c1baf5572e015703b5cf469c"
-    },
-    "safe-number-v13": {
-      "all-extensions": "1de799c722d5761404585ed95c1da4522214d48ac7c365fcf531093d85c23fbf",
-      "apply": "87e569a26a9528033874bf1a1aba1993f442dfffbdac6dfb15a57535744370d7",
-      "extensions": "693378760970f4e54a4c5fcebc080b98fe0d4721d8821816860b5152a1cfd919",
-      "tsModule": "6eb2e714864b9ef98387c647697ef46d8357c83a9627b1a920a650295e19a0b7"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/file-scan.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "c0529266dee067d2bc22b63e56a0d184c4ea3e3d4fa67fd75bbd2cb7b2f4dcff",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "c0529266dee067d2bc22b63e56a0d184c4ea3e3d4fa67fd75bbd2cb7b2f4dcff",
-      "tsModule": "7efdf98512a67e87fbd197efbd1fcab9c2ed8241a62cc0191e00ef7690ad355d"
-    },
-    "executionDigest": "288d32238aab8a1cc7c91eacc6403dfb1961c5ed818965d9ee45b113f3fac4fe",
-    "legacy": {
-      "all-extensions": "da805a99fc9cad9fca01628ea382513020437dccf77b88ff6b9af18c9336efdb",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "da805a99fc9cad9fca01628ea382513020437dccf77b88ff6b9af18c9336efdb",
-      "tsModule": "aaecd68956b89e3fdfefe1f8f9fe0582e29bb7da3f4bf21960ad12a9ca31ab78"
-    },
-    "safe-number-v13": {
-      "all-extensions": "e895a689a1481dc0c14c96cc55ad32e3c2a495f5f8540d345765c3f2f3c06d16",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "e895a689a1481dc0c14c96cc55ad32e3c2a495f5f8540d345765c3f2f3c06d16",
-      "tsModule": "524950d5fefc7bfbf78a0700f497c70167649e03e9e9d3b741b401f181747235"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/job-breaker.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "50b82192986a7e810babfccfdb80d3d925a5945008a254bf089d8433ccb066da",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "50b82192986a7e810babfccfdb80d3d925a5945008a254bf089d8433ccb066da",
-      "tsModule": "38eceebd4696783310e09f4b270f286ab0227a7f11d796f56b61259403ac04ff"
-    },
-    "executionDigest": "8f98b762bd9a9ee4f1a94ed8d43b9e2465115909cda4622fb13231a8ea3a3d5d",
-    "legacy": {
-      "all-extensions": "51511d62b00a7cd9f0779338a0fc41851deab8cdf687a5d0cb1ec8c62e2a6363",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "51511d62b00a7cd9f0779338a0fc41851deab8cdf687a5d0cb1ec8c62e2a6363",
-      "tsModule": "b74d481b08b145d84ff4e492d451aeb2b0cc678dd10a0a02f570535ad7d0bf84"
-    },
-    "safe-number-v13": {
-      "all-extensions": "c6555bc33a968c5512008d6261053a731074ffeebb4e4d48782baf7aca801d3f",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "c6555bc33a968c5512008d6261053a731074ffeebb4e4d48782baf7aca801d3f",
-      "tsModule": "ff2531db439ad1f9314a08012535158374776bdbbfa78042b5ceda5eb3df2471"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/job-convert.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "7e94c81f96a9721a9cd706d493d815b5a45035e9a0057e9ee29856764f998504",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "7e94c81f96a9721a9cd706d493d815b5a45035e9a0057e9ee29856764f998504",
-      "tsModule": "ed118925e8bbffdb1ccfae4b4e59d1f64e2b33e40c6721d88cc3cf6c4d0b8801"
-    },
-    "executionDigest": "b26d689b34f1954a50840283b9f43ed5aaea6b8cff2435b66e66842a837e3548",
-    "legacy": {
-      "all-extensions": "cd6f29fea3654eac0a45d360b7654a2de9f3e966b779d89a96ac9485927cad6d",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "cd6f29fea3654eac0a45d360b7654a2de9f3e966b779d89a96ac9485927cad6d",
-      "tsModule": "ab45a793bb4774dc87feda752fadcfd4c1d17b77713ee3922cc03feca7fdf211"
-    },
-    "safe-number-v13": {
-      "all-extensions": "3a60c90edb2e547561784ec366ba19927b22967fa3ac13fba29210c77c32cdfc",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "3a60c90edb2e547561784ec366ba19927b22967fa3ac13fba29210c77c32cdfc",
-      "tsModule": "4505dcf474585df807d9649883b8eb89249be458d0e9fcedcf40bbec3812a81a"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/job-ctx.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "8ccb7e7ac9cbff23a50d5457c1f5159fe6a0b20c9c26b9ec8f6aca909d9f4f88",
-      "apply": "ef72c30a92ab56a3cb80a5eb923b14ca17cea289996d6363c99dd3b817174157",
-      "extensions": "8ccb7e7ac9cbff23a50d5457c1f5159fe6a0b20c9c26b9ec8f6aca909d9f4f88",
-      "tsModule": "e2b1cefbb6da21d2e0eb50a5559d7c8502e67a760817bcedfaa7585cb4ee8d6e"
-    },
-    "executionDigest": "99f8be3f10966e2c4215509a1a6f0773c68584fc732b45364997aff2a56d5353",
-    "legacy": {
-      "all-extensions": "81587a44e4ed0429cd1eac4fa3b8e16c7ccb48f002a9a190b7f202cd346aa065",
-      "apply": "32ca793d4c2c81c93633ecf6bafce0462eaf2a669b2f7585b3b4dd7cde364f94",
-      "extensions": "81587a44e4ed0429cd1eac4fa3b8e16c7ccb48f002a9a190b7f202cd346aa065",
-      "tsModule": "cb1aa74973432e1fc9d9bb0515a424f98becf6d7c9e1106711048ab6116182c1"
-    },
-    "safe-number-v13": {
-      "all-extensions": "fada96f5e4a611eb04cde71574cb217e11145316835e8a6e822fc745647b5d58",
-      "apply": "c192c077ee885c014a59881a3443cd3d1019afa03daedeacd88bd66046715397",
-      "extensions": "fada96f5e4a611eb04cde71574cb217e11145316835e8a6e822fc745647b5d58",
-      "tsModule": "5522dbc054c7fb73a281f610670ac8b8da2999335a679dffaf9faf15058699d6"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/job-data.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "c3dd5bc653f267efb23ea0b75dfa98423e6fffed28a78e4e0f6aa05672a4f94a",
-      "apply": "11ce7ff62e0c7e0e7772b2b9c544a99dbe339d6cac5dd1e099f0404221d14f82",
-      "extensions": "c3dd5bc653f267efb23ea0b75dfa98423e6fffed28a78e4e0f6aa05672a4f94a",
-      "tsModule": "28269e7ea1f71eb49b9ca58dcbe98e90adffe23caffc0c073795b4da42cadcc8"
-    },
-    "executionDigest": "04fa4a7984bf95f3c99974e5c92598d646e9d814b6a20a1285264f0fe9bcf8f3",
-    "legacy": {
-      "all-extensions": "3ce69bb5914877c473653b273954973c7cc05ec475055c1ef4afe020fa25452f",
-      "apply": "44dabcd811e3fb5ee8f01279d561829c4f5b833f865cef21ce6c24ccdf824d87",
-      "extensions": "3ce69bb5914877c473653b273954973c7cc05ec475055c1ef4afe020fa25452f",
-      "tsModule": "db119a5bdd3132f715c2f5ea586b5943756c1a87f9b10d9235b17ba26883b55d"
-    },
-    "safe-number-v13": {
-      "all-extensions": "7707ae1ace432b3924647ec686fe72a38e21bbf0c20e06c299d1e44ee4e4dc31",
-      "apply": "e04ad06cf4f699dd97cc40813172b974b5f4a67d3755425874a1a62d6c260e71",
-      "extensions": "7707ae1ace432b3924647ec686fe72a38e21bbf0c20e06c299d1e44ee4e4dc31",
-      "tsModule": "82bb4b9abe8a0b732b3b1d75bb792530c8cd5265dbafd1de7eb8586601da7c4f"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/job-egress.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "185ae0a1cacc9835e7693405b4932bdc22f37587c649236ce3d581fde037dcfc",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "185ae0a1cacc9835e7693405b4932bdc22f37587c649236ce3d581fde037dcfc",
-      "tsModule": "5911780fc43176e7b0d2644161750a0aa0daf9dbb31708789927a32923450829"
-    },
-    "executionDigest": "e8021689bbd63fbd4736445fb848b430b2db9f4acd2afee3d12ed24de0807229",
-    "legacy": {
-      "all-extensions": "4a64fa6d1f4d46c82ead20e6b95ac7a1f9b47a9259b20257d23f8c55ff25600a",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "4a64fa6d1f4d46c82ead20e6b95ac7a1f9b47a9259b20257d23f8c55ff25600a",
-      "tsModule": "405253576b637ee8227b012f06c33fb61959a7ad05814afd69d683a63e29e448"
-    },
-    "safe-number-v13": {
-      "all-extensions": "fc1229c2186e224b831d17bf6932e64f5c3a8085f390c51e77622acf66d161bd",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "fc1229c2186e224b831d17bf6932e64f5c3a8085f390c51e77622acf66d161bd",
-      "tsModule": "296ad5d077f142878322885b41d191328315a138e7ca0cb843525bb75ecaa0f4"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/job-provider.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "36f22de6f3905141770ba56e741fe1e13ed6871704633c156189b228e91c7fa0",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "36f22de6f3905141770ba56e741fe1e13ed6871704633c156189b228e91c7fa0",
-      "tsModule": "711b2799079aaf1157953a2ca6f9884d536f2e88f6e24f1b7277160c9d108d59"
-    },
-    "executionDigest": "be790e6ad780bd55ed4d2135cca8c7370bb27e9416f66ad1bb95fa0d53bf66c1",
-    "legacy": {
-      "all-extensions": "58b810bb743349ba52a753b095084987bcf567a6e6e8a7cafa660fce24b4a99f",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "58b810bb743349ba52a753b095084987bcf567a6e6e8a7cafa660fce24b4a99f",
-      "tsModule": "ed35a5ea12e3fc87d7a891bb20c87e4e8ced09e1d6acc964d50bbb747da2be85"
-    },
-    "safe-number-v13": {
-      "all-extensions": "6d2bc40e5569a5f12029cfee8550fcfc91dc7d127b38e8dd83e71ddeec70b6d7",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "6d2bc40e5569a5f12029cfee8550fcfc91dc7d127b38e8dd83e71ddeec70b6d7",
-      "tsModule": "8eaa9e2c7e74b22299433093e25e0987acf1fd63638423213eb4a495685cb5bb"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/job-retry.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "10acb7ae485820d0e4b2e5445e6829a0eaa03791ac982210252ee012c6195336",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "10acb7ae485820d0e4b2e5445e6829a0eaa03791ac982210252ee012c6195336",
-      "tsModule": "5b44003ec198d225370af5fadf494fd2f850b9271ed9294ca9b96e3af29101f9"
-    },
-    "executionDigest": "28ae285ee004f72580e175c61774887c716b879d312196adc35bac846def705c",
-    "legacy": {
-      "all-extensions": "5a8e381184b2d14643b7f7e6c02ffe861db20d91e743e422a97ea607b72c13e9",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "5a8e381184b2d14643b7f7e6c02ffe861db20d91e743e422a97ea607b72c13e9",
-      "tsModule": "dfc801610197d9faf8a65aacde2e368fd1ad200476ba6371dcd263998d67ff8f"
-    },
-    "safe-number-v13": {
-      "all-extensions": "6f733a3c2643a58d80ccce79a1ea8eca0628a0c8503bbe6fa4f6457f802b0bd3",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "6f733a3c2643a58d80ccce79a1ea8eca0628a0c8503bbe6fa4f6457f802b0bd3",
-      "tsModule": "2406763bed5b8253f1f57f8161e23020a847f756980c67ac6e4abff409dcbfab"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/jobs.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "9b4520c4a88e4b3f2d4c08c9e51a284b6cc4a9f44606204d13bc42996e901b12",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "9b4520c4a88e4b3f2d4c08c9e51a284b6cc4a9f44606204d13bc42996e901b12",
-      "tsModule": "417009180343c9d8f7b52a077c728b16e6520130a1603a0744805ac20874c56b"
-    },
-    "executionDigest": "f91288534665ec7a303d8db859a37e56914c9519976b973365cb62fd0f8c5739",
-    "legacy": {
-      "all-extensions": "e5e06f994e49b3ddd7218f36f8151a0ebd23fb2032143941146f2f236e4fd98f",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "e5e06f994e49b3ddd7218f36f8151a0ebd23fb2032143941146f2f236e4fd98f",
-      "tsModule": "153c97212509eb6401664b3323855bb7eeb5e3333ae1901b2a0b60cc9db7ba76"
-    },
-    "safe-number-v13": {
-      "all-extensions": "a0c9770ebc432d27e2a0753793537e15ac032c8ba3d2c813af0818edff58a562",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "a0c9770ebc432d27e2a0753793537e15ac032c8ba3d2c813af0818edff58a562",
-      "tsModule": "1c9c13a95ea6a65b560f66cc499489e54f71bf8a737b185e40510974641e5983"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/message-handlers.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "76c984af8523317192c3fa0a4e01533beea23463a90792b1fbff43ce8b621ea8",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "76c984af8523317192c3fa0a4e01533beea23463a90792b1fbff43ce8b621ea8",
-      "tsModule": "8db342c255fa2a9d2274b2165ca51004866f3502f5a65d899dc9c9ad2ff07639"
-    },
-    "executionDigest": "e89dc2eefa834d634617206fec0dfc15b7da642dd8ce0cf6cd3287e19257ab95",
-    "legacy": {
-      "all-extensions": "7642c7093b03747c4228ac4ff914aeab7df3cac97da9a3ff108d23f85c390e12",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "7642c7093b03747c4228ac4ff914aeab7df3cac97da9a3ff108d23f85c390e12",
-      "tsModule": "8670db5315429855a897a7a7ede87576fefc77b75a759a3e6451d2c554b10cd9"
-    },
-    "safe-number-v13": {
-      "all-extensions": "050c107842a8e3c7853e2c0d8e7986d995cb776f3ecf5c6f48c9114db5c8e339",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "050c107842a8e3c7853e2c0d8e7986d995cb776f3ecf5c6f48c9114db5c8e339",
-      "tsModule": "6330764e034e49f0bf7e2132f7b18bea802d181d2f8db1088867ecf721547ce6"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/nested-recovery.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "c9fa5cab80897bdbe0f7711dc03c04239c0722514ae8a99b68b358a2f8fcd8ff",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "c9fa5cab80897bdbe0f7711dc03c04239c0722514ae8a99b68b358a2f8fcd8ff",
-      "tsModule": "6df7a5ef468fbd0ec8ed9c234d8bc0a888cee1c7f65020759582fed2175b3fa4"
-    },
-    "executionDigest": "b95c1dd9e420bef4bc08d242628bcdf12a25a07e312820466e2064774f8ee9fd",
-    "legacy": {
-      "all-extensions": "1d0312af0b58c711e07ab951548132980ba733f736bfc0d8fa7602187249b89b",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "1d0312af0b58c711e07ab951548132980ba733f736bfc0d8fa7602187249b89b",
-      "tsModule": "31fd2f6e7744704af92b420aa4d089f91fb645a32c8de389d6380d75d709ce89"
-    },
-    "safe-number-v13": {
-      "all-extensions": "05f37a50181229dfbf9ee4c1049c75c05e9457c0e4bcc3c9260e6d7d9444815a",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "05f37a50181229dfbf9ee4c1049c75c05e9457c0e4bcc3c9260e6d7d9444815a",
-      "tsModule": "0ad68c6afbe9ca3fa2cf8654a41e0687b33f03829433ef2b836b6c9ea644167b"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/operations.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "8399454886360746fec7d8a4a8f6a7f2d5f88f6cfa2ddef1efdd1c9741eb3fb5",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "8399454886360746fec7d8a4a8f6a7f2d5f88f6cfa2ddef1efdd1c9741eb3fb5",
-      "tsModule": "dc30132f1b292a2a3035223efbde78b2a65bd3682bc058bc3d4dca3e9d974e11"
-    },
-    "executionDigest": "d27076758b4fc3e2f931967b7a2d6a21e9f9575f5d19130063cdadf62b60c2f1",
-    "legacy": {
-      "all-extensions": "ff47c94ff7b952b56f5b586c537b521f0ac07e5862e16504fcf01f593ca64c1b",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "ff47c94ff7b952b56f5b586c537b521f0ac07e5862e16504fcf01f593ca64c1b",
-      "tsModule": "d774af22a89e37b022209b53d67a7cf8e0ae070968c33e2af4b44ea2c2ef5c69"
-    },
-    "safe-number-v13": {
-      "all-extensions": "d6474c0d6092879e0d6f8d1326df5007c79babe63d5364c10289deafdd0bd2c4",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "d6474c0d6092879e0d6f8d1326df5007c79babe63d5364c10289deafdd0bd2c4",
-      "tsModule": "293a44b0c951321c0e72088fe18f3e91f37a0f4a993fb1b9ec4610cdbf3162bf"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/outbound-webhook.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "6b5a2fbbcc4140c9fbcdfcea186eb63dd3fefed32d18a21fff7ad70091047021",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "6b5a2fbbcc4140c9fbcdfcea186eb63dd3fefed32d18a21fff7ad70091047021",
-      "tsModule": "cdb679c34f4c06bb89fc08de35394d13d1c410a99d129acef0fae0e6af3d321e"
-    },
-    "executionDigest": "d8f6e426bfb9fcadc234428d9a238528e78f9318ddfae1d2a7eec6494f52fa39",
-    "legacy": {
-      "all-extensions": "45cfbe2df68d4e212d28938b94f28813d05b56af5522be6ba6f197a8b163ee17",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "45cfbe2df68d4e212d28938b94f28813d05b56af5522be6ba6f197a8b163ee17",
-      "tsModule": "f5ce023193895cbf40f7ba816c0a429b418a8aa0b8ae042af6010aa045c7eadf"
-    },
-    "safe-number-v13": {
-      "all-extensions": "0725f4d9a53239e21d39d5607f2edf4b3295efe983f95264eaf0a9e36e3ec074",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "0725f4d9a53239e21d39d5607f2edf4b3295efe983f95264eaf0a9e36e3ec074",
-      "tsModule": "99f5d37747d196d91cd33876bd13e63ef550f1dc9ec1140c0ab6aaebf3cf2caf"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/outbox.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "2817810becbb582fb0c88ff9038dbd4fb3fa60e8ae80528d24f730569fbc8667",
-      "apply": "5f728fb307b7c76579ed69f5524285dfb23ab5a8bb7fb9d7643c2d0337301d68",
-      "extensions": "2817810becbb582fb0c88ff9038dbd4fb3fa60e8ae80528d24f730569fbc8667",
-      "tsModule": "0e2efa8d7f72ecbb7fac73192739c335d947b0d0f67444a78c6f07d23a37e4c8"
-    },
-    "executionDigest": "2b704d036e56440ba64f3174e41d2462c635ad93847ccb3311a2406bd1e55bcc",
-    "legacy": {
-      "all-extensions": "70c7803a930843f6b8d1766d923c835cb39e2f6cf499236a3d5dedd3b7b9c2ba",
-      "apply": "950e5ed37075e7cd63e3c61588c257687a1b8e2aedf5563308dc39885a2ea0d7",
-      "extensions": "70c7803a930843f6b8d1766d923c835cb39e2f6cf499236a3d5dedd3b7b9c2ba",
-      "tsModule": "17b27692bd9b1234f820c97fd7144a77bff3395ae0bf77788547e1093113bb92"
-    },
-    "safe-number-v13": {
-      "all-extensions": "14fc0a07edb3d8f9a273e57b34513df925fcf16264586ce35f151c2581998de5",
-      "apply": "696df364037996d44b22958fc1837218083429b61ec403f2286e698ca891e5b8",
-      "extensions": "14fc0a07edb3d8f9a273e57b34513df925fcf16264586ce35f151c2581998de5",
-      "tsModule": "5b9fc4ffa19319297f94ec93c18ea46808ed16f3762a10c407477f6aad3ec4fd"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/package-algorithm.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "dce2c8e701d40ecc604cb4d200a153516627890a1f5a4ca2eea3378f30daf898",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "dce2c8e701d40ecc604cb4d200a153516627890a1f5a4ca2eea3378f30daf898",
-      "tsModule": "33c33083a905c17ab40743f6476ef2d3336f4be575c52887af3eac77925c1c2c"
-    },
-    "executionDigest": "25253e6bd295f4b1a5567edf2db758c08d0a1877094b971ff1b3087e6934b951",
-    "legacy": {
-      "all-extensions": "f2684062e3452bdea59b1e9db9557363c89fb206013148b6643543f4afabac45",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "f2684062e3452bdea59b1e9db9557363c89fb206013148b6643543f4afabac45",
-      "tsModule": "fc0f4a37b125f10dacd3e9af694f3db99e103b564659dda2db2444fb699dbfeb"
-    },
-    "safe-number-v13": {
-      "all-extensions": "ef82699fe5b84b874a73a0ffc5af4f9dde5f1206c58ab841526d6aa0384912e6",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "ef82699fe5b84b874a73a0ffc5af4f9dde5f1206c58ab841526d6aa0384912e6",
-      "tsModule": "46f43138e83a755165a0b9c7e143ec271d22366835c4b429153231610db150ff"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/privacy_dispositions.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "418f26fd5d3e6eeb0e24be583298f8e9c201e865821ce2ba67d149b2322f62f9",
-      "apply": "6293f3d147a16eb99ddbbb3b9acf5a7442243660d9fee135bab9d434028f1144",
-      "extensions": "418f26fd5d3e6eeb0e24be583298f8e9c201e865821ce2ba67d149b2322f62f9",
-      "tsModule": "90b3ce97634896642a4c1eaf69f7434115fc6db07f063cb93212ac77c7ff23a3"
-    },
-    "executionDigest": "b82c42e592540ec954d01841d508cd1baa010ed3f569ead71d1e44290a014818",
-    "legacy": {
-      "all-extensions": "c0339cc96a286cfd0bba48ee64b9476f032bc6e6fb8f6ec48866f519e89e99a8",
-      "apply": "7c8a0c2b9c0ec3ea4b23f6f9fdb1c3907731de123c8278a0c39b4c39cc15aab6",
-      "extensions": "c0339cc96a286cfd0bba48ee64b9476f032bc6e6fb8f6ec48866f519e89e99a8",
-      "tsModule": "ba6135dff052c59adc7c23e713865f22051dc08b1d7dd8e618ed5c1e4071364d"
-    },
-    "safe-number-v13": {
-      "all-extensions": "c47717d09231bea54e6bcc35dfaffe9ecd01bd3622ff75f41d735c2947ffef30",
-      "apply": "faff1b4738feef104c10f83c358159e0ba6d6ace6aa20c872a113e77083843b2",
-      "extensions": "c47717d09231bea54e6bcc35dfaffe9ecd01bd3622ff75f41d735c2947ffef30",
-      "tsModule": "472b1a556fad578a9b7c6395c65798900726f9f91037b2aaac567718265aa9e5"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/public-catalog.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "75421dfbae55b69ad74b6743738c2bb2c5bbcfed04f2d4ba2be3d1dab9a102ae",
-      "apply": "9efab8cd5532b0665f09f59fa5729d6b9d203b63ed2b20ba9b9138a6e2cc8767",
-      "extensions": "75421dfbae55b69ad74b6743738c2bb2c5bbcfed04f2d4ba2be3d1dab9a102ae",
-      "tsModule": "d7c549e6c452f69899324c56c0df32a1b798a95c2d45f447c17023a65126d380"
-    },
-    "executionDigest": "df243df417808ae7d19b84ce53cb46be02e99123a147e121f216b9348f004df2",
-    "legacy": {
-      "all-extensions": "e67104e4ef39f7e55af78c7900e9abee01f37fbddfb47484675f8b9984eff3d1",
-      "apply": "944b8c0274ea19da3088caaaff892c7dd32614b820b0f174fa9bda3ac1618bed",
-      "extensions": "e67104e4ef39f7e55af78c7900e9abee01f37fbddfb47484675f8b9984eff3d1",
-      "tsModule": "25409885296a542f74a42cf19bca72872bd373966e7800fd06cd7208592aa9dd"
-    },
-    "safe-number-v13": {
-      "all-extensions": "b963f316017a722a410f3875b69e367b08fc49e0ff1de73e14f20ca38c715953",
-      "apply": "f83c55dfe833aa3ed8bdeaa8f8ac454224b2fd9677c6c4d927a9c35f6009a295",
-      "extensions": "b963f316017a722a410f3875b69e367b08fc49e0ff1de73e14f20ca38c715953",
-      "tsModule": "ea2cc1a1aab6f518781b378d998b44fe4d01451c9e4a175d272ccd8248244ea9"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/resource-faults.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "c032c7a04e48e7d8aad1f339d8430b71a3ea0ed8b3999a77715b910253019c28",
-      "apply": "409e275536092e95aef8fd4363c301ecfe1d97da58ac5f5707a99071f32b21e3",
-      "extensions": "c032c7a04e48e7d8aad1f339d8430b71a3ea0ed8b3999a77715b910253019c28",
-      "tsModule": "acb67f0dae7ba9c0c2049ad3e4d8589eb171c4adecd8886c6926d71e87da4557"
-    },
-    "executionDigest": "092af1b4743fbc4ac0b5e87b04d3a69667d572aa858406d13b6db10425c2da7b",
-    "legacy": {
-      "all-extensions": "ff3a351347609b3144fda96208142181fa60820f0e81fd67bc3548a09b67ad07",
-      "apply": "0d3b8309d4246cb5896046b02bf75e55bd8036b803fac0c0843fef2d1a665cf5",
-      "extensions": "ff3a351347609b3144fda96208142181fa60820f0e81fd67bc3548a09b67ad07",
-      "tsModule": "91f92d06cf3ddfb2be2baaa1cc30b69c47af76a49ebfc1c58ae9d0fa8cb2028c"
-    },
-    "safe-number-v13": {
-      "all-extensions": "ba8a89677d01f5d89f7be11f4884d0f6c210f6f5be7a6e3c2ab9f8f703eaa9b8",
-      "apply": "0655fa79bfa9fb564384e830ed4a0e161d8d07fd85118506e28347eb289e7aef",
-      "extensions": "ba8a89677d01f5d89f7be11f4884d0f6c210f6f5be7a6e3c2ab9f8f703eaa9b8",
-      "tsModule": "6a561dd1502687bcf57d608e754bb5dc4d7b8fc254c1b3eeabc4ea9df4fcaffd"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/shared-module-app-a.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "5a4dd79b8524f83eb2628ae0268945fe7da4d4766c7af155b116ea7f2b2918d7",
-      "apply": "72250a19efe869de911f413d783614de8b35af8daa1ca01c50c98c2d41fb4f38",
-      "extensions": "5a4dd79b8524f83eb2628ae0268945fe7da4d4766c7af155b116ea7f2b2918d7",
-      "tsModule": "a0dcbf6aeaae8e4fd7537d7794b275c5ca4c0bfa8cbb636d645a6c3e9e177f95"
-    },
-    "executionDigest": "7c19eba790f6ffd7eae83bcf189576b0af7ab397600482e34ef0d876744c87b0",
-    "legacy": {
-      "all-extensions": "9ad56ab84e0ac9aeff64679b8fec919bf72492533f204079fd1fb86040af3575",
-      "apply": "080efbb778074ca678724db3d22542f62b1e53fca561371665ba1896525a8137",
-      "extensions": "9ad56ab84e0ac9aeff64679b8fec919bf72492533f204079fd1fb86040af3575",
-      "tsModule": "561be96443d68dec4662349b686be64376c2ce358c95ba07d7d924dfd585ebec"
-    },
-    "safe-number-v13": {
-      "all-extensions": "d102b5f9418a079b5e95dbc6bd2eb636d2364a49b58498095ef079ed19dbe6c5",
-      "apply": "252e57c727747a9107910c1355ad842f6a91c941e32da15e5a27ba2e68060b77",
-      "extensions": "d102b5f9418a079b5e95dbc6bd2eb636d2364a49b58498095ef079ed19dbe6c5",
-      "tsModule": "192a8e0403f926c3ab1df0e7c57539f90b1626ca2f5c7f2e5e8c27a3a5c1fa73"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/shared-module-app-b.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "ea892af2ec10d39d5a395eaf085fb9bb8332eb63fb5e724e77a04e651e25f712",
-      "apply": "5f811532749430ffaa6aa745ee3a2bb0bcaf709132dfa4fea0d4466b2d2794d9",
-      "extensions": "ea892af2ec10d39d5a395eaf085fb9bb8332eb63fb5e724e77a04e651e25f712",
-      "tsModule": "571901d4e5bf1b38070e1cc67631713e7ef440e36409cf74a20b14c6753bf9a5"
-    },
-    "executionDigest": "4dab39d224d8ef0a83e0864c668e02791fb2a718b6dffe846c754183faef3230",
-    "legacy": {
-      "all-extensions": "f453595529a5e45a9c875f89219754231ed5da6d4c757080f0d5aecce40013c6",
-      "apply": "3d74aa5dedf1b461e717217383b0e3a9eda13ddf503e5f25e1f0c61b66557dc0",
-      "extensions": "f453595529a5e45a9c875f89219754231ed5da6d4c757080f0d5aecce40013c6",
-      "tsModule": "f36fee4beb19b43307c049b35d5565cd721320f826c380c33d5f48029789294e"
-    },
-    "safe-number-v13": {
-      "all-extensions": "171e909faa866d87e314df86fcab92d5c9563d33123032284d4838964f77389f",
-      "apply": "bb1eacf9ab597e822b7478e280c31e85befe53593a73b229ed28de2397e267fd",
-      "extensions": "171e909faa866d87e314df86fcab92d5c9563d33123032284d4838964f77389f",
-      "tsModule": "f60a21662067ca5d021cee07c2bd6ed01605b0c50f46b99ae0191d1027a57958"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/special-algorithm.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "e774ee0210a69a734eaef9c3c7b053c4a4648013c39f7b127345fa289365eebb",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "e774ee0210a69a734eaef9c3c7b053c4a4648013c39f7b127345fa289365eebb",
-      "tsModule": "7241407c315a7fe622c2922c139cdb31f034d228d7153623b1483277c0763702"
-    },
-    "executionDigest": "58532cf69699888c0d4e05c66f0dd55a7bcf9b73a7ee3dd63ce9e35d2363b6ba",
-    "legacy": {
-      "all-extensions": "d14a1ce9ec486312beadb567c3c0166c3393dad32966ea26bbd5a8b753300dd2",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "d14a1ce9ec486312beadb567c3c0166c3393dad32966ea26bbd5a8b753300dd2",
-      "tsModule": "24bbb6b900f4c0eecf85e6a498cbaefe5a2c1e7b82f5793dc330556adf02ee0b"
-    },
-    "safe-number-v13": {
-      "all-extensions": "f2e48343ee8c09f24f79a37f25c201d2af0180978a7613c747c8d73f151e03ee",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "f2e48343ee8c09f24f79a37f25c201d2af0180978a7613c747c8d73f151e03ee",
-      "tsModule": "3792511a635ae70b67ffff9dfba02e504bf08ab59f00c72f78ec7b4fbd7935c5"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/streams.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "fea88b6878093be906ab5c352329eea61ea2e6d51f5b5580507b13abea80cc4c",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "fea88b6878093be906ab5c352329eea61ea2e6d51f5b5580507b13abea80cc4c",
-      "tsModule": "f1d8d029c4b4b2427ce00268a14fe31d9fb998770cf884f6a768173c076e3bd1"
-    },
-    "executionDigest": "daa868f451ed47cdd26735eb94470daedf0a4d0ff7671bb66abc06c4c43bf921",
-    "legacy": {
-      "all-extensions": "8017ae2e57a8fa250ffef397987ac06d893105feefc329025e47f0adef34491f",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "8017ae2e57a8fa250ffef397987ac06d893105feefc329025e47f0adef34491f",
-      "tsModule": "5125d0dc0c5fa43136d5401de25ba994aeceb19de181c0484d672b96ab116278"
-    },
-    "safe-number-v13": {
-      "all-extensions": "efbace7aad69016ef068713029dbb7740e000efbc90ce671bff5be4a6a869c05",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "efbace7aad69016ef068713029dbb7740e000efbc90ce671bff5be4a6a869c05",
-      "tsModule": "9c719488b2419c14c3a27c0f36f15dc95ff8d8d87a8de0aefbae29c379d6cfb0"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/tenancy-surfaces.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "05b7fc422e6db980ad3cb63982a1fd7d65d6eb025b864ef2cbe389f734b670ba",
-      "apply": "63524880dbd42e8bcb8317ef81d7c160ac1df6dec1ee3f636dab4ccd08445cce",
-      "extensions": "898d29812117759ba92dc12cb9a4f24d2b0d45069e428663d2a82676a7c88830",
-      "tsModule": "c859978b5c69f1acc3a34c872e7ac204546d372ff660006d96d9a9e392346c6d"
-    },
-    "executionDigest": "3d5cd4a0e176a596292dd63edc38a54c7227dc35e7ef7a76eccef015dd954fa9",
-    "legacy": {
-      "all-extensions": "3b3a1ebf200889685722b28c520ae9e2748080c3bb8063bdc6d6eae61636a7c9",
-      "apply": "5feb1476f23c2ccbe41bbce6c49f2b0d3a1b04d8adf9e74fb1f1e1f146dec70e",
-      "extensions": "c060cfc52f447cbcec83a3099d97601370533546cb753fd00b11cf2258fe256c",
-      "tsModule": "a01fd8e45dfebfb85d7c7756d6a07eed0d20f79d52eeff47b1dafa9a58c36100"
-    },
-    "safe-number-v13": {
-      "all-extensions": "eb40ca2638e2db02b863f154a1fd0e873329c39a527927aa17adadbf41ae3724",
-      "apply": "324b1097037f3a7bbcb07ec3b94c84176b82fb9476c2aa87489b94b59dabfb12",
-      "extensions": "e9b1254e386bbbd76770065bd11da9d70d05b50be22cfaef2912800e2763dfc6",
-      "tsModule": "819aff9ac285da27ffa3b3f9465c94ce8ac195d7deda04ddc8a8339f98d63324"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/tenancy.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "be8db682d64f31b32cdb55f5e42185bb7cb545be15173478cbac5450f2ac5119",
-      "apply": "72d079f3d70e9a165f63d0cd99889ee2ae4817d0ab6f8d225194bfe71b551be3",
-      "extensions": "b7cf245bc82ed512ae4d749980782f3930658c0ae0b8a6d7138ef1ff7d59185c",
-      "tsModule": "daedd8baebeda218960607b78898b36e4844ad62c255d1f6718c11dde752d45f"
-    },
-    "executionDigest": "05004804d9a46bb66d6700fac70c7ee5a77ad0721dc4018e9b7d8f4583ea0eb4",
-    "legacy": {
-      "all-extensions": "607b0922fb14a06d88dd0e27e1ac09d26e13958a588ba2bd07c6f00f8301fccd",
-      "apply": "fac2b3a3da7064b0c5fdfab600a57a5d05d10a6b8920a765ae236018387a69e6",
-      "extensions": "498892cba1e30bf1c3ce058d4b6c41bf3df4cc4c12452272fa6b42a461c66033",
-      "tsModule": "caabd1b24f493aedefd6f2e93dbaf1691176ea560126d0bb16afcbca4a06c56b"
-    },
-    "safe-number-v13": {
-      "all-extensions": "31580a2056dd5499973583e573d197e778939f9afd57804f57e29c780e183c84",
-      "apply": "201ffc6c09cfedfddc06118475cad10c3f7579df40658cc5fe8e654e7432ba21",
-      "extensions": "624ded4ce350ccacdbcb0057400a129af6a4f4a30de05d56ae761af147853417",
-      "tsModule": "3b576d1430eb7f46981387016abd11304b83fae11856fd7e334291164557c188"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/triggers.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "5848d4a7bcdae2d59cde1f683f1a1a11e66a9f1ef59e858054ebd27abc12aeb5",
-      "apply": "12f2f7d86165ab2a6c37592658dc7e4b7c8db3b27996fd3dbd1a10a9ccd34c08",
-      "extensions": "5848d4a7bcdae2d59cde1f683f1a1a11e66a9f1ef59e858054ebd27abc12aeb5",
-      "tsModule": "1cc39f208721e1189bf996d876dafb3147216d36893c8aa0cbb9eee6f114e03e"
-    },
-    "executionDigest": "ed78a27764ddaf3437b5a92e738826d408f51781b02371a163f40dfcf26839e9",
-    "legacy": {
-      "all-extensions": "940666c4af3f6207a3bf1cacaf4f3225f480dfcf99299da55e189a41d8304f04",
-      "apply": "f62a053e6b3459b12f6b3102f6129c7c06fffba0993c6eb3f01bf1fea35d1c74",
-      "extensions": "940666c4af3f6207a3bf1cacaf4f3225f480dfcf99299da55e189a41d8304f04",
-      "tsModule": "f2524346f60d77e68ad5246c9670287b99db206e1091075e356d9325cfa4849f"
-    },
-    "safe-number-v13": {
-      "all-extensions": "b7f2eaa0552efdcdffc27d68413b9e18bca1a85b9ba4a5241e13ed84dba7d89d",
-      "apply": "a4b371bd5dca918b4b3fea3a3126840ec36a909b480de818f7cefe5c99019196",
-      "extensions": "b7f2eaa0552efdcdffc27d68413b9e18bca1a85b9ba4a5241e13ed84dba7d89d",
-      "tsModule": "914d6d7720937839e1b38b9c0ebbb6f0c055d1d69e16c565e9514db7879ad122"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/user-oauth.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "5d121e095b26265a3efef79c5399ebd805db876fb17b25249c1e756d025d472a",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "5d121e095b26265a3efef79c5399ebd805db876fb17b25249c1e756d025d472a",
-      "tsModule": "e3a0f671b0e9d1b50a2f6ba945ac9351f676485b6700166dc60cf9d50ac40fe0"
-    },
-    "executionDigest": "2b5cab4ceb16edde31ff3d3d318b534c86a2468cd5395a60a80f60e482b7265e",
-    "legacy": {
-      "all-extensions": "37b2dad930ef52d7b9b9235e0c36940dfc41f90f06aa75e86f9857cd644568c7",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "37b2dad930ef52d7b9b9235e0c36940dfc41f90f06aa75e86f9857cd644568c7",
-      "tsModule": "72998992f0bd87f6bdd1d2d6050a0cee66d3eebce8c6a31e29450bcc3ffaac49"
-    },
-    "safe-number-v13": {
-      "all-extensions": "860712b8cde4284748c186fab39be87c3f07232086cbb166d9bf55fa48c3b044",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "860712b8cde4284748c186fab39be87c3f07232086cbb166d9bf55fa48c3b044",
-      "tsModule": "1a5011899985e19c2e9b01d97163e36453277b6d5e5395abb1a6b5f7b209f5a5"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/webhook-big.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "9607a71d942a9861d34896437e840ea2d33a930e7b137d04a1184403c3ba6b85",
-      "apply": "12f2f7d86165ab2a6c37592658dc7e4b7c8db3b27996fd3dbd1a10a9ccd34c08",
-      "extensions": "9607a71d942a9861d34896437e840ea2d33a930e7b137d04a1184403c3ba6b85",
-      "tsModule": "e4e22349a906f18234e1fe307b48cd867f9351362794638e53336efed87055e6"
-    },
-    "executionDigest": "99ab81f0414fd763b91100133660d013411f153cf1c26742ed8e34beeb0efc88",
-    "legacy": {
-      "all-extensions": "a62fc9fb3f1c18ebfd9560ae0e33283eff584ea7f8f1be92df8830df369dd0f8",
-      "apply": "f62a053e6b3459b12f6b3102f6129c7c06fffba0993c6eb3f01bf1fea35d1c74",
-      "extensions": "a62fc9fb3f1c18ebfd9560ae0e33283eff584ea7f8f1be92df8830df369dd0f8",
-      "tsModule": "b1ce9526d854009fd7db9c60217b997987dbf18fadfcd3ae718624ddf364d006"
-    },
-    "safe-number-v13": {
-      "all-extensions": "861e0e4e7da30ad8afd90320a27f68e60ecdc0c4c2db847b0a8e9d5db20c40eb",
-      "apply": "a4b371bd5dca918b4b3fea3a3126840ec36a909b480de818f7cefe5c99019196",
-      "extensions": "861e0e4e7da30ad8afd90320a27f68e60ecdc0c4c2db847b0a8e9d5db20c40eb",
-      "tsModule": "35ed106289949645c0d9766633bf051f9bd70c2255ce52dc88a20b773823304a"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/webhook-lifecycle.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "0c0d05d38fa9364886b8e0dcfe5988c3dae28ca8c2736d7272c24ae923acaa36",
-      "apply": "6f1cddf74309b1033ba4a52e6acf7dbd85bf16ac12cb646eadbf4730249c18a6",
-      "extensions": "0c0d05d38fa9364886b8e0dcfe5988c3dae28ca8c2736d7272c24ae923acaa36",
-      "tsModule": "a90a2c2ac9115a69b18e2744df4c81f7248744377a1b9e9d2f44ea3b5e2810e4"
-    },
-    "executionDigest": "fbdc5cd55da70bf140446c170d48e5195afd076fce8dcfedb54590d053fda54c",
-    "legacy": {
-      "all-extensions": "298bb141e889a06e72bdb6ebb0b573d664cef3b7e6b04378a031e14e6c7650c5",
-      "apply": "fad4adec9168acad3d928f73b0f258f85e7fe2f5f243d70e344a19728120f499",
-      "extensions": "298bb141e889a06e72bdb6ebb0b573d664cef3b7e6b04378a031e14e6c7650c5",
-      "tsModule": "2b95b9fe63dfc3564a5d7a0893cd4e3d1f9218907f3bce2415b99e6acc4e180b"
-    },
-    "safe-number-v13": {
-      "all-extensions": "2ccf248d5ae0e7882b60f79c06671533964227d6ad863344819e9e9ad0814304",
-      "apply": "6d3a23e670bc02c22971eec603668dba5794583a0c9cb1d26d04d9fe9d1da8a6",
-      "extensions": "2ccf248d5ae0e7882b60f79c06671533964227d6ad863344819e9e9ad0814304",
-      "tsModule": "e25d0fd10e564d2b783d17e4c143a84cf10d741a9e2a39b34cd417e2bc00eef5"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/webhook-subscriptions.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "2e3def71374615e31f8cc0a70cd0393a4a0b8edd7cb5c0855fdc69de8b74e6aa",
-      "apply": "ded73483a810736b66636d2c60ead81a5c6d37197ebfba481549df2cd7dd1261",
-      "extensions": "2e3def71374615e31f8cc0a70cd0393a4a0b8edd7cb5c0855fdc69de8b74e6aa",
-      "tsModule": "18f37d007dc290c4e369cb800938f7e6a9352e14bb1994f79b8c51fcfbb1aad1"
-    },
-    "executionDigest": "62c7f30a8f5a9ca9ca0c14cd92ce42ad6915cd3b6e34260b17353e3658f21917",
-    "legacy": {
-      "all-extensions": "0de75854c671fef02b5abc9d2fa04cb95e58659d58bbbf98d215feb0a043b1f2",
-      "apply": "e36e2325ad488b6c7ed0b62b3249041c1c616a523c2b3fab96efeeee680a7d40",
-      "extensions": "0de75854c671fef02b5abc9d2fa04cb95e58659d58bbbf98d215feb0a043b1f2",
-      "tsModule": "6631f4e0c7a4590aea95d8c1b30c84394a0e735fa96ae4ccc1d968973f668bf1"
-    },
-    "safe-number-v13": {
-      "all-extensions": "01ad40709ee13f7e0fcc8431a2163231de509f006770782d624b7a51dc9e62c9",
-      "apply": "6ef63a76dcce5106ecde420ce53214fed40a3c51c14f592d5e621e15f45ec5b6",
-      "extensions": "01ad40709ee13f7e0fcc8431a2163231de509f006770782d624b7a51dc9e62c9",
-      "tsModule": "9b1354b8dbb28f7ce25748354427996d10ac2706593594266e0905d5c2f02b87"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/workflow.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "7fc897e8bab56eccdfc7692b40ab4d58a206fa5de287ac3dd7fe566b469c74b1",
-      "apply": "fcf8d9a526f0c9248d97d2c6da2e50cff31dd9ceed50f524b737fa245e92a36c",
-      "extensions": "7fc897e8bab56eccdfc7692b40ab4d58a206fa5de287ac3dd7fe566b469c74b1",
-      "tsModule": "488920b5f9ab9fe0af8d9765f096b9a85a1e4ed59e9d95230b7ecd7c0e928c95"
-    },
-    "executionDigest": "1e4553b85dcea718dd40b0af840b5e200007e47fac731384cb13c8acfd4e2d87",
-    "legacy": {
-      "all-extensions": "d58b4cb5809900e1ea5642ecc9d339188bc24d49465d24b0efee6807f9e996a9",
-      "apply": "c25a1b995efa10a3e64b52f929f4e25b2fe4fb95ec7c75daea6429b998aca9fd",
-      "extensions": "d58b4cb5809900e1ea5642ecc9d339188bc24d49465d24b0efee6807f9e996a9",
-      "tsModule": "24abbb90cfcfecb50fb6ef014396270568589cebc5a137bacb8882c93177924e"
-    },
-    "safe-number-v13": {
-      "all-extensions": "9c5814fa33fc561f26f0f8f4058f21b5a662b0acbe3382aac0da76dd5bda0bd0",
-      "apply": "ae2e59f26fb91900761399025e3892dc9fe06eea71ac419271729c43d1162e2c",
-      "extensions": "9c5814fa33fc561f26f0f8f4058f21b5a662b0acbe3382aac0da76dd5bda0bd0",
-      "tsModule": "9157b83d0b23b82b8b599043a56995b3135fc7eceaf77795b818ddfeaf2c720b"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/write-extension-dx.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "1a956ffce251a619aeeb8c8cb08c92781ef7c4680a313fae4fbf451303ca4c9b",
-      "apply": "34ade3fd63dcfaa091cd7c187e53649a8708add4df7c6932bbeb5b4cc83e71a7",
-      "extensions": "b673a5d51289037d84f3084dacaa4b0b681144b39328c23e85a4029c8ce8a1f2",
-      "tsModule": "91d0cc549efebb564d25bed53e75f1df44d4b0aa9c250d7a1cfb4d8ae03268a0"
-    },
-    "executionDigest": "754712e5214ac3bbe486382d981efcca59ec67de7de54f185c06fd4a100a0167",
-    "legacy": {
-      "all-extensions": "559243a6d67a836384f9c4225afa596c153fbcbc52451c31a29ba7187a1e2d26",
-      "apply": "8ad3337a6dbb28ac2c8836e5767b69edd6b289ffd3309029a165451b2703a9a8",
-      "extensions": "26a348458e3d87dfd68518e2bf1b57c5b11cebd5361501d9cc6eaeb897395ccc",
-      "tsModule": "e719d0b47ee2552982eb455be4ac42b8d88ef645541ae1df5ed39c688ca3ed53"
-    },
-    "safe-number-v13": {
-      "all-extensions": "25d4162aa26fd4efe63adc39eeca41205cc58628b78164b774a519748aa28f76",
-      "apply": "510e6d81cca70206c60175b96120bb8a19b406a5e9fde034abc667b75468541e",
-      "extensions": "513093361bfdb071f438bf8338257b718f25e29820036a7121440da6ce5ceda1",
-      "tsModule": "6d9bf31fd3e91c8f45f70544b53644df326fb6ba60b00ac4ca8458db26b85141"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/write-extension-serializable.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "0f25e4d27c0f8997811bfb6d14f61a74b8a08821bc0a317946907fa7cdca423d",
-      "apply": "b3755108a7862192d8efca2e22b4dfbe22050385d23ecc67a65826ba421c0960",
-      "extensions": "b4a678b135ebe8d733e430c5013060535924eb326bec3c1e702f7a63bb262e91",
-      "tsModule": "7b300ac71cc28fa2fc2a115276544a1f2f045385c6d701535b7aaa276a191b0a"
-    },
-    "executionDigest": "1acacd02a447c2e587d39fa795dffb4f7eb8671573de21f2aa06f11272010704",
-    "legacy": {
-      "all-extensions": "96131681231ffcfc257e519f977f98019f796f488b9bee42fc8b8814233a55ad",
-      "apply": "d137f0ddcc44310b983e8d324bd8976de28b05da71972e0bdd10dac1ebee9180",
-      "extensions": "1b373d95fd22ce318b4d690eeceec2de236ee851625322ebcb71b3f46fb17c64",
-      "tsModule": "d90fb4520d882297ce9afb59a2c1ace6bf9a1b61ff42c551713044d2be14e08f"
-    },
-    "safe-number-v13": {
-      "all-extensions": "4826c40728952621ab839623ee9e1761269f1a8d2535b01f84faff6e8c652165",
-      "apply": "61b3d759d65003864dd30c1e43c84346639830c6adb2428fb798ed97fbd75fcf",
-      "extensions": "0facd2a4b1982dd43ecd3452b667eeca98427d7a09b86f435da17fa855c6cb2c",
-      "tsModule": "95c5df84c6b82da64679407c67304d98e53ee9a89be2fd23b52583c604641a60"
-    }
-  },
-  "crates/aip-transport/tests/fixtures/write-extension.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "0f25e4d27c0f8997811bfb6d14f61a74b8a08821bc0a317946907fa7cdca423d",
-      "apply": "b3755108a7862192d8efca2e22b4dfbe22050385d23ecc67a65826ba421c0960",
-      "extensions": "b4a678b135ebe8d733e430c5013060535924eb326bec3c1e702f7a63bb262e91",
-      "tsModule": "7b300ac71cc28fa2fc2a115276544a1f2f045385c6d701535b7aaa276a191b0a"
-    },
-    "executionDigest": "c76631e82e3a68f90582439402c383cfb34dac01e75c3a8d6bd8834d9549117d",
-    "legacy": {
-      "all-extensions": "96131681231ffcfc257e519f977f98019f796f488b9bee42fc8b8814233a55ad",
-      "apply": "d137f0ddcc44310b983e8d324bd8976de28b05da71972e0bdd10dac1ebee9180",
-      "extensions": "1b373d95fd22ce318b4d690eeceec2de236ee851625322ebcb71b3f46fb17c64",
-      "tsModule": "d90fb4520d882297ce9afb59a2c1ace6bf9a1b61ff42c551713044d2be14e08f"
-    },
-    "safe-number-v13": {
-      "all-extensions": "4826c40728952621ab839623ee9e1761269f1a8d2535b01f84faff6e8c652165",
-      "apply": "61b3d759d65003864dd30c1e43c84346639830c6adb2428fb798ed97fbd75fcf",
-      "extensions": "0facd2a4b1982dd43ecd3452b667eeca98427d7a09b86f435da17fa855c6cb2c",
-      "tsModule": "95c5df84c6b82da64679407c67304d98e53ee9a89be2fd23b52583c604641a60"
     }
   },
   "tools/author-loop/tasks/notes-archive/reference/app.aip": {

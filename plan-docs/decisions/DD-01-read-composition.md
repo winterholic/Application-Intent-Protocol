@@ -1,5 +1,7 @@
 # DD-01. 화면이 새 데이터를 원할 때, 서버에 조회를 추가해야 하는가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 결정 상태: **잠정 합의** (새 기준: [B §5](../alignment/B-decision-reclassification.md#5-dd-문서의-현재-처리-상태))
 > 기존 에이전트 리뷰·추천은 이전 지침 아래 작성된 검토 이력이다. 제안 본문은 보존하되 새 원문과 B의 확정 기준에 충돌하면 그 기준을 우선한다.
 > 범위: **읽기만.** 쓰기는 DD-02, 실행 시점(런타임 / 빌드 승인) 최종 선택은 DD-03, 작성 방식은 DD-04, 자연어 문법화의 의미는 DD-05.
@@ -13,18 +15,18 @@
 
 화면이 새로운 모양의 데이터를 원할 때 **호출자가 어떤 읽기 Intent를 표현할 수 있고, 서버는 무엇을 쥐고 있는가**를 정한다.
 
-- 지금까지(Spring 아리아리, AIP PoC 모두): 서버 개발자가 조회를 화면 단위로 하나씩 정의한다. 화면이 바뀌면 서버도 바뀐다.
+- 지금까지(Spring historical application evidence (retired; not current proof), AIP PoC 모두): 서버 개발자가 조회를 화면 단위로 하나씩 정의한다. 화면이 바뀌면 서버도 바뀐다.
 - 바꾸려는 방향: 호출자는 서버가 공개한 계약 안에서 필요한 데이터를 조합해 표현한다. 서버는 그 요청의 의미를 검증하고, 정책(행·필드·관계·연산별 권한, 테넌트, 무결성)을 끼워 넣고, 실행 방법을 정하고, 비용을 통제한다. 서버가 가시성만 쥐는 것이 아니다.
 
 원문의 A/B/C 세 안은 모두 "읽기 조합"을 포함하고 쓰기에서만 갈린다. 그래서 읽기를 먼저 떼어 결정한다.
 
 ---
 
-## B. 실제 개발 시나리오: 아리아리 모집 목록
+## B. 실제 개발 시나리오: historical application evidence (retired; not current proof) 모집 목록
 
 ### B.1 기존 방식 (`기존 코드`)
 
-`ariari-backend/.../domain/recruitment/recruitment/RecruitmentController.java`에는 GET이 **11개** 있다(10-03 `grep -c` 확인). 상세 1개(32~40행)를 빼면 10개이고, 그중 `RecruitmentListRes`를 돌려주는 목록형이 **8개**, 나머지 둘은 존재 여부 `boolean`(138~143행)과 진행 중 단건(145~150행)이다.
+[historical source retired]에는 GET이 **11개** 있다(10-03 `grep -c` 확인). 상세 1개(32~40행)를 빼면 10개이고, 그중 `RecruitmentListRes`를 돌려주는 목록형이 **8개**, 나머지 둘은 존재 여부 `boolean`(138~143행)과 진행 중 단건(145~150행)이다.
 
 | 목록형 엔드포인트 | 하는 일 |
 |---|---|
@@ -37,7 +39,7 @@
 | `/recruitments/external/ranking` | 활성 + 교외, 조회수 상위 9 |
 | `/recruitments/internal/ranking` | 활성 + 내 학교, 조회수 상위 9 |
 
-프론트 `ariari-frontend/app/api/recruitment/api.ts`는 이 대부분을 함수 하나씩으로 감싼다. 같은 URL 래퍼가 두 개인 경우(243~253, 292~302행)와 래퍼를 찾지 못한 경우(존재 여부 GET)가 있어 일대일 대응은 아니다.
+프론트 [historical source retired]는 이 대부분을 함수 하나씩으로 감싼다. 같은 URL 래퍼가 두 개인 경우(243~253, 292~302행)와 래퍼를 찾지 못한 경우(존재 여부 GET)가 있어 일대일 대응은 아니다.
 
 관찰 1. **가시성 규칙이 흩어져 있다.** 정확히 같은 합성식 "활성 && (교외 || 내 학교)"는 2개 메서드의 본 조회·count 조회 4곳(`RecruitmentRepositoryImpl.java` 41~43, 59~61, 136~138, 152~154행)에 있다. 변형("활성 && 교외", "활성 && 내 학교")까지 포함하면 6개 목록 메서드에 흩어져 있다(74~75, 91~92, 105~106, 122~123, 165~166, 176~177행). 서비스 계층에도 학교 인증·일치 검사가 따로 있다(`RecruitmentListService.java` 59~65, 82~93, 106~112행). 새 조회를 만들 때 이 중 하나를 빠뜨리면 다른 학교의 교내 모집이 보인다.
 
@@ -47,7 +49,7 @@
 
 ### B.2 지난 AIP PoC (`기존 코드`, `.aip`)
 
-`aip/examples/ariari/app.aip` 425~444행 `RecruitmentList`는 하나의 선언 쿼리로 여러 필터·정렬을 받는다. 필터 레코드(`RecruitmentFilter`, 53~58행)와 정렬 enum(`LATEST VIEWS SCRAPS OLDEST DEADLINE`, 31행)을 서버가 선언하고, 결과 모양(`select`, 438~443행: `club.name`, `club.affiliation`만, 로고 없음)도 서버가 고정한다.
+[historical source retired] 425~444행 `RecruitmentList`는 하나의 선언 쿼리로 여러 필터·정렬을 받는다. 필터 레코드(`RecruitmentFilter`, 53~58행)와 정렬 enum(`LATEST VIEWS SCRAPS OLDEST DEADLINE`, 31행)을 서버가 선언하고, 결과 모양(`select`, 438~443행: `club.name`, `club.affiliation`만, 로고 없음)도 서버가 고정한다.
 
 남은 점: 화면이 "동아리 로고도 같이"를 원하면 서버 `select`를 고쳐야 한다. 새 정렬 기준이 필요하면 enum을 고쳐야 한다. 기존 엔드포인트 8개가 모두 이 쿼리와 동등하게 대체되는지에 대한 대응표는 아직 없다(E1에서 만든다).
 
@@ -57,7 +59,7 @@
 
 | 방식 | 서버 쪽에서 해야 하는 일 |
 |---|---|
-| Spring 아리아리 | 응답 DTO에 로고·북마크 수가 없으면 DTO 수정. 정렬은 무정책 임의 정렬 경로로 될 수도 있음(관찰 3). 아니면 새 엔드포인트, 서비스, 리포지토리. 가시성 규칙 복사 |
+| Spring historical application evidence (retired; not current proof) | 응답 DTO에 로고·북마크 수가 없으면 DTO 수정. 정렬은 무정책 임의 정렬 경로로 될 수도 있음(관찰 3). 아니면 새 엔드포인트, 서비스, 리포지토리. 가시성 규칙 복사 |
 | AIP PoC | `RecruitmentList`의 `select` 수정 또는 새 query 선언 |
 | 수정 대안 2 | **전제:** `periodEnd`의 filter·sort, `club.logo`의 select, 모집별 북마크 총수 집계가 리소스 계약에 이미 열려 있으면 **화면별 서버 작업 없음.** 하나라도 닫혀 있으면 그 capability를 리소스에 한 번 연다(화면이 아니라 리소스 단위) |
 
@@ -193,15 +195,15 @@ aip.read("Recruitment", {
 
 | # | 실험 | 확인하는 것 |
 |---|---|---|
-| E1 | 아리아리 모집 GET 11개를 대안 1, 수정 대안 2, 대안 3으로 각각 표현(개념 예시). PoC `RecruitmentList`가 목록형 8개를 실제로 대체하는지 대응표 | 대안별 서버 정의, 표준 조합으로 안 되는 조회(확장 읽기 후보) |
-| E2 | E1을 아리아리 프론트 API 호출 약 115곳 전체로 확장. 화면 요구를 하나씩 따라가며 대안별로 센다: **서버 수정 횟수, 수정되는 정의의 종류, 중복 정책 수, 프론트·서버 계약 동시 변경 수, 검토해야 할 권한 확대 수.** capability·preset 선언 줄 수는 보조 지표 | 지표 S1. 존재 목적의 직접 근거. 운영 비용은 문서 실험으로 잴 수 없어 `확인 필요`로 따로 남긴다 |
+| E1 | historical application evidence (retired; not current proof) 모집 GET 11개를 대안 1, 수정 대안 2, 대안 3으로 각각 표현(개념 예시). PoC `RecruitmentList`가 목록형 8개를 실제로 대체하는지 대응표 | 대안별 서버 정의, 표준 조합으로 안 되는 조회(확장 읽기 후보) |
+| E2 | E1을 historical application evidence (retired; not current proof) 프론트 API 호출 약 115곳 전체로 확장. 화면 요구를 하나씩 따라가며 대안별로 센다: **서버 수정 횟수, 수정되는 정의의 종류, 중복 정책 수, 프론트·서버 계약 동시 변경 수, 검토해야 할 권한 확대 수.** capability·preset 선언 줄 수는 보조 지표 | 지표 S1. 존재 목적의 직접 근거. 운영 비용은 문서 실험으로 잴 수 없어 `확인 필요`로 따로 남긴다 |
 | E3 | 공격 요청 모음으로 I1~I7 판정: 숨은 필드 필터·정렬, 관계 경유, 관계 간선(북마크), 공개 집계에 필터 끼우기, count 차분, 오류·메타데이터 오라클, 인덱스 없는 스캔, OR 폭발, 테넌트 서브쿼리, 확장 읽기 경유 우회, plan 힌트 주입. 거부 여부와 함께 오류 모양 동일성, 상한 작동 확인 | 층 1 불변식이 서는지 |
-| E4 | Spring 임의 정렬 경로(관찰 3)의 실제 허용 범위를 코드 읽기로 판정, 필요하면 아리아리 로컬 실행으로 확인 | 현재 방식이 이미 무정책 조합을 허용하는지 |
+| E4 | Spring 임의 정렬 경로(관찰 3)의 실제 허용 범위를 코드 읽기로 판정, 필요하면 historical application evidence (retired; not current proof) 로컬 실행으로 확인 | 현재 방식이 이미 무정책 조합을 허용하는지 |
 | E5 (승인 후) | `spikes/`에서 PoC 정책·가시성 코드로 수정 대안 2 요청 하나 실행 | 기존 자산 재사용 가능성 |
 
 ### E1 결과 (2026-10-03, 에이전트, 개념 수준)
 
-아리아리 모집 GET 11개(`RecruitmentController.java`)를 세 대안으로 표현해 봤다. 서비스 코드(`RecruitmentService.java`, `RecruitmentListService.java`)를 함께 읽었다.
+historical application evidence (retired; not current proof) 모집 GET 11개(`RecruitmentController.java`)를 세 대안으로 표현해 봤다. 서비스 코드(`RecruitmentService.java`, `RecruitmentListService.java`)를 함께 읽었다.
 
 | GET | 대안 1(조회 선언) | 수정 대안 2(조합) | 대안 3(틀 + 필드 선택) | 비고 |
 |---|---|---|---|---|
@@ -222,7 +224,7 @@ aip.read("Recruitment", {
 - **대안 3**: 조건이 바뀌는 조회마다 틀이 필요해 틀 7~9개(정확한 수는 틀 설계에 따름, 확인 필요). 대안 1보다 적지만 화면별 서버 작업이 남는다.
 
 새로 생긴 질문(추가 결정 문서 후보):
-- 읽기에 딸린 부수 효과(조회수, 열람 기록)를 표준으로 둘 것인가. 지난 PoC에는 `touch r.views`(`examples/ariari/app.aip` 422행 근처)와 `counter via redis dedupe`가 있었다.
+- 읽기에 딸린 부수 효과(조회수, 열람 기록)를 표준으로 둘 것인가. 지난 PoC에는 `touch r.views`([historical source retired] 422행 근처)와 `counter via redis dedupe`가 있었다.
 - 행위자 기준 파생 값(`exists membership(actor, r.club)` 같은 것)을 읽기 조합에서 어떻게 표현하고 어떤 정책을 적용할 것인가. PoC `RecruitmentDetail`의 `isMyClub`·`isMyApply`가 선례.
 - (DD-09 통지) 조회수를 올리는 "열람 지점"을 선언하려면 저장된 조회(새 의미 없음)와 별개로 "효과가 붙은 읽기"가 필요할 수 있다(DD-09 C.4). 이 문서 C.1의 저장된 조회 정의를 바꿀지 재토론 필요.
 - (DD-09 통지) 값이 계속 바뀌는 카운터로 정렬할 때 커서 페이지가 흔들리는 문제, 14일 같은 집계 창이 랭킹 의미 요건이라는 점.

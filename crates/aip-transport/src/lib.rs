@@ -62,12 +62,12 @@ pub mod triggers;
 pub mod user_oauth_store;
 pub mod wire_codes;
 pub mod write_extension;
-use serde_json::{json, Value};
 use aip_read::backend::{RelationalWorkerWrite, RelationalWorkerWriteStart};
 use aip_read::id_wire::{emit_entity_id, IdWire};
 use aip_read::plan::{plan_read_with_wire, Caller, Reject};
 use aip_read::{execute, sqlgen};
 use aip_write::{apply_in_with_wire, checks_in, classify_write_error, Knobs};
+use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -184,12 +184,7 @@ impl aip_worker::write::WriteActionHost for RelationalWriteActionHost {
         self.session.apply(transition, request, caller, wire)
     }
 
-    fn external<'a>(
-        &'a mut self,
-        kind: &'a str,
-        resource: &'a str,
-        input: &'a Value,
-    ) -> aip_worker::host::HostFuture<'a, Result<Value, Reject>> {
+    fn external<'a>(&'a mut self, kind: &'a str, resource: &'a str, input: &'a Value) -> aip_worker::host::HostFuture<'a, Result<Value, Reject>> {
         Box::pin(self.effects.call(kind, resource, input))
     }
 }
@@ -936,26 +931,15 @@ async fn prepare_apply_attempt(
         Err(error) => return Break(err(error)),
     };
     if let Err(error) = tx
-        .batch_execute(&format!(
-            "{}; SET LOCAL statement_timeout = '{ms}ms'; SET LOCAL TimeZone = 'UTC'",
-            aip_write::isolation_sql(serializable)
-        ))
+        .batch_execute(&format!("{}; SET LOCAL statement_timeout = '{ms}ms'; SET LOCAL TimeZone = 'UTC'", aip_write::isolation_sql(serializable)))
         .await
     {
-        return Break(if aip_write::connection_failed(&error) {
-            lost_before_commit()
-        } else {
-            err(classify_write_error("세션 설정", error))
-        });
+        return Break(if aip_write::connection_failed(&error) { lost_before_commit() } else { err(classify_write_error("세션 설정", error)) });
     }
     // 같은 키가 이미 커밋됐으면 다시 실행하지 않고 저장된 결과를 준다. 같은 키에 다른 요청이면 거부.
     // 동시에 같은 키가 오면 키 행 잠금으로 하나씩 처리한다.
     if let Err(error) = tx.execute("SELECT pg_advisory_xact_lock(hashtext($1))", &[&format!("{principal}:{key}")]).await {
-        return Break(if aip_write::connection_failed(&error) {
-            lost_before_commit()
-        } else {
-            err(classify_write_error("멱등 잠금", error))
-        });
+        return Break(if aip_write::connection_failed(&error) { lost_before_commit() } else { err(classify_write_error("멱등 잠금", error)) });
     }
     // 조회 오류를 버리면 이미 중단된 트랜잭션에서 다음 문장이 25P02로 실패해 재시도 가능한 충돌이 WIRE.INTERNAL로 바뀐다.
     if let Err(error) = aip_write::refresh_write_timeout(tx, started).await {
@@ -1821,8 +1805,7 @@ async fn run_relational_write_extension(
     );
     let mut host = RelationalWriteActionHost { session: session_write, effects };
     let mut worker =
-        match aip_worker::Worker::try_start_configured(config.lang, config.dir.to_str().unwrap(), runtime.infrastructure.worker_launch.clone())
-            .await
+        match aip_worker::Worker::try_start_configured(config.lang, config.dir.to_str().unwrap(), runtime.infrastructure.worker_launch.clone()).await
         {
             Ok(worker) => worker,
             Err(_) => return err("WIRE.WORKER_FAILED", "공식 worker 실행 실패"),
@@ -3391,19 +3374,16 @@ async fn serve_request(
         result
     } else if path == "/extension" {
         let config = runtime.extensions.as_ref().unwrap();
-        let mut worker = match aip_worker::Worker::try_start_configured(
-            config.lang,
-            config.dir.to_str().unwrap(),
-            runtime.infrastructure.worker_launch.clone(),
-        )
-        .await
-        {
-            Ok(worker) => worker,
-            Err(_) => {
-                std::mem::drop(db);
-                return reply(&mut w, &err("WIRE.WORKER_FAILED", "공식 worker 실행 실패")).await;
-            }
-        };
+        let mut worker =
+            match aip_worker::Worker::try_start_configured(config.lang, config.dir.to_str().unwrap(), runtime.infrastructure.worker_launch.clone())
+                .await
+            {
+                Ok(worker) => worker,
+                Err(_) => {
+                    std::mem::drop(db);
+                    return reply(&mut w, &err("WIRE.WORKER_FAILED", "공식 worker 실행 실패")).await;
+                }
+            };
         if let Err(error) = worker.set_actor(caller.actor_id, session.as_ref().and_then(|s| s.actor_resource_id.as_deref()), wire) {
             std::mem::drop(db);
             worker.stop().await;

@@ -6,9 +6,9 @@
 //! The field-by-field contract of the diagnostics is `plan-docs/stabilization-20261122/diagnostics-fields.md`.
 //! The values are built here and `finish` writes them and picks the exit code.
 
-use serde_json::{Value, json};
 use aip_definition::diag::Diag;
 use aip_definition_checks::{Advisory, Checked};
+use serde_json::{Value, json};
 use std::{io::Write, process::ExitCode};
 
 /// A failure that is not a rejected definition. `code` has no area prefix (`SOURCE_IO`, `UNSUPPORTED_FORM`).

@@ -2,8 +2,8 @@
 //! deployed server can read generations but cannot write one, and no wire route can.
 use crate::diagnostics::error;
 use crate::{Config, Rollout, migrate_database_url};
-use serde_json::{Value, json};
 use aip_transport::rollout as gates;
+use serde_json::{Value, json};
 use std::time::Duration;
 
 pub(crate) async fn run(config: Config, command: Rollout) -> Result<Value, Value> {

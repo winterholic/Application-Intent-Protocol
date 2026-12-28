@@ -2,19 +2,19 @@
 //! extensions against synthetic loopback providers, real PostgreSQL and real workers. Row policies are the ownership
 //! authorization; a lost reply goes through the JOB-07 operator settlement. Real providers are not claimed: see
 //! `plan-docs/backend-capability/http09-10-provider-modules-impl-2026-12-26-claude.md`.
-use aip_execution::integrations::{Broker, EndpointConfig, QueryConfig};
-use aip_service::{Command, Effects, Jobs, SettleEffect};
-use hmac::{Hmac, Mac};
-use serde_json::{Value, json};
-use sha2::Sha256;
 use aip_definition::{Form, load_str};
+use aip_execution::integrations::{Broker, EndpointConfig, QueryConfig};
 use aip_read::id_wire::IdWire;
+use aip_service::{Command, Effects, Jobs, SettleEffect};
 use aip_transport::{
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     infrastructure::Infrastructure,
     server::{DeploymentFence, ReadExtensions, ServerOptions, WorkerLang, listen_with_infrastructure},
     triggers::{ServicePrincipal, Signature, Triggers, Webhook},
 };
+use hmac::{Hmac, Mac};
+use serde_json::{Value, json};
+use sha2::Sha256;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

@@ -1,10 +1,12 @@
-# APP-01/02 — community and FaceReview case review (2026-12-08)
+# APP-01/02 — community and historical application evidence (retired; not current proof) case review (2026-12-08)
 
-Source inspection and targeted FaceReview bridge hardening. Not a migration of Merrivoo, not a full parity claim.
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
 
-## APP-01 Merrivoo
+Source inspection and targeted historical application evidence (retired; not current proof) bridge hardening. Not a migration of historical application evidence (retired; not current proof), not a full parity claim.
 
-Source baseline: winterholic/Merrivoo f4d9340ba6c8c1df8617380e58c7b61ea3d70fdc, src/server/repo.ts and tests/e2e/flows.spec.ts. Actual backend uses PostgreSQL through the postgres package, Next.js and Supabase auth. Keep original repo unchanged. Classification below is a candidate, not a measured coverage score.
+## APP-01 historical application evidence (retired; not current proof)
+
+Source baseline: [historical source retired] f4d9340ba6c8c1df8617380e58c7b61ea3d70fdc, src/server/repo.ts and tests/e2e/flows.spec.ts. Actual backend uses PostgreSQL through the postgres package, Next.js and Supabase auth. Keep original repo unchanged. Classification below is a candidate, not a measured coverage score.
 
 | Source business unit | Candidate AIP mapping | Required evidence / remaining gap |
 |---|---|---|
@@ -21,9 +23,9 @@ Preserve public guest flow: a port cannot silently require a signed user for eve
 
 Acceptance fixture design: same owner/other owner/guest, shared public vs link-only vs stopped sharing, visible/hidden/private message; repeated and concurrent nonce, cap boundary, daily limit, owner self-gift, duplicate guest contribution, flagged message, rank ties, replacement failure. Compare normalized DB state, HTTP outcome and user-visible result against the source. No fixture execution or L1-L4 line count in this review.
 
-## APP-02 FaceReview
+## APP-02 historical application evidence (retired; not current proof)
 
-Existing AIP evidence is extensive but slice-specific: product/VERIFICATION.md, product/tests/fixtures/facereview-mysql, porting/facereview/ui-overlay. The historical real MySQL watch-detail gate at 71b0bbdb and trending job at 58e1fdb are not evidence for current main or all member/admin journeys. Keep guest/auth, profile, watch, summary, recommendations, ranking, moderation and source DB migration as distinct units.
+Existing AIP evidence is extensive but slice-specific: product/VERIFICATION.md, [historical source retired], [historical source retired] The historical real MySQL watch-detail gate at 71b0bbdb and trending job at 58e1fdb are not evidence for current main or all member/admin journeys. Keep guest/auth, profile, watch, summary, recommendations, ranking, moderation and source DB migration as distinct units.
 
 Current bridge encodes structured legacy responses into scalar JSON text. Syntactically valid JSON is not enough to validate that shape. 6369d4dc checks object/list containers, page scalars, nested category list, recent list, emotion summary and timeline root. It retains intentional null/missing-to-empty behavior for the original recent videos and null categories, and does not perform full field/schema validation. It does not attach malformed raw text to the protocol error. d2862e27 adds malformed container and page metadata regressions, including no view write on invalid detail. The existing documented difference (view count write failure returns detail with warning) is unchanged. This is app adapter validation, not a new wire/DSL capability or full UI parity.
 

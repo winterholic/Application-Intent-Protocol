@@ -1,7 +1,6 @@
 //! FINAL-16 gap 1: a failed READ extension names its cause the way a failed write extension does. The cause class is always in the
 //! request log and, only on a server that runs with `developer_diagnostics`, in the response (`cause`, `detail`); a production
 //! response is the generic one, unchanged. Real PostgreSQL and the official Node and Python workers.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, id_wire::IdWire, sqlgen};
 use aip_sdk_gen::contract_fingerprint_with_all_extensions;
@@ -9,6 +8,7 @@ use aip_transport::{
     idempotency_ddl,
     server::{listen_with_prototype_options, ReadExtensions, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{fs, net::SocketAddr, path::PathBuf, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

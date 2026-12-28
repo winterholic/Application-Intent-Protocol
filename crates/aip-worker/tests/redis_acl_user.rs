@@ -5,8 +5,8 @@
 //!
 //! Run-owned Redis only. `AIP_TEST_REDIS_ACL_URL` is the restricted user, `AIP_TEST_REDIS_ADMIN_URL` the administrator that prepares and
 //! checks it; both must be loopback. Ignored by default (needs the fixture of `.github/workflows/native-store-hardening.yml`).
-use serde_json::json;
 use aip_worker::{CapabilityPrincipal, RedisCapability, RedisDriverCapability};
+use serde_json::json;
 use std::{collections::HashSet, time::Duration};
 
 fn url_of(name: &str) -> String {

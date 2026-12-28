@@ -1,8 +1,8 @@
-use serde_json::{json, Value};
 use aip_read::{
     id_wire::{emit_id, encode_rows, parse_id, IdWire, MAX_SAFE_ID},
     plan::{Reject, MAX_OUTPUT_BYTES},
 };
+use serde_json::{json, Value};
 
 fn error_code<T>(result: Result<T, Reject>) -> &'static str {
     match result {

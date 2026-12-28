@@ -9,10 +9,10 @@
 //! are connected on the same boundary.
 use aip_execution::blind_index::{BlindError, BlindTagger};
 use aip_execution::write_sealer::{SealCell, WriteCellSealer};
-use serde_json::{json, Map, Value};
 use aip_read::id_wire::{id_array_cast, id_kind, EntityId};
 use aip_read::plan::Reject;
 use aip_read::sqlgen::{column, table, Ctx, Dialect};
+use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use tokio_postgres::Transaction;
 

@@ -99,7 +99,10 @@ mod tests {
     #[test]
     fn absent_and_partial_samples_preserve_stable_wire_shape() {
         assert_eq!(HostMetrics::default().into_wire(), json!({"cpu_usage": null, "memory_usage": null, "memory_total_mb": null, "disk_usage": null}));
-        assert_eq!(HostMetrics { cpu: Some(25.0), memory: None, disk: Some(0.0) }.into_wire(), json!({"cpu_usage": 25.0, "memory_usage": null, "memory_total_mb": null, "disk_usage": 0.0}));
+        assert_eq!(
+            HostMetrics { cpu: Some(25.0), memory: None, disk: Some(0.0) }.into_wire(),
+            json!({"cpu_usage": 25.0, "memory_usage": null, "memory_total_mb": null, "disk_usage": 0.0})
+        );
     }
 
     #[test]

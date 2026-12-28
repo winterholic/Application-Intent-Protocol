@@ -1,10 +1,12 @@
 # DD-11. 쓰기 뒤에 화면의 어떤 데이터를 다시 불러올지, 누가 정하는가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 결정 상태: **검증 필요** (새 기준: [B §5](../alignment/B-decision-reclassification.md#5-dd-문서의-현재-처리-상태))
 > 기존 에이전트 리뷰·추천은 이전 지침 아래 작성된 검토 이력이다. 제안 본문은 보존하되 새 원문과 B의 확정 기준에 충돌하면 그 기준을 우선한다.
 > 범위: 프론트 캐시의 **무효화**(쓰기가 끝난 뒤 어떤 읽기 결과가 낡았는지 알아내는 일). 실시간 구독(서버 푸시), 낙관적 업데이트, 오프라인은 후속. DD-11이 결정되면 DD-10 VV-5("viewer 값 결과 캐시는 T13 설계 전에는 쓰지 않는다")의 조건을 CI-2가 대체한다. M3(실시간 푸시)는 채널 추가라 실시간 화면이 확정되면 후속 문서로.
 > 기준 원문: 창시자 인계 의제 14("AIP는 프론트엔드 라이브러리와 통신 규약까지 포함하는 통합 개발 체계"), PART I §1(이중 유지보수 감소)
-> 이전 지침 토론 기록: `../reviews/DD-11-sonnet-r1.md`(아리아리 무효화 34곳 대조 포함), `../reviews/DD-11-sonnet-r2.md`, `../reviews/DD-11-sonnet-r3.md` (이전 지침 아래 에이전트 검토 이력; 새 기준은 B). Codex 1라운드는 사용량 한도로 실행되지 않아 Sonnet으로 진행
+> 이전 지침 토론 기록: `../reviews/DD-11-sonnet-r1.md`(historical application evidence (retired; not current proof) 무효화 34곳 대조 포함), `../reviews/DD-11-sonnet-r2.md`, `../reviews/DD-11-sonnet-r3.md` (이전 지침 아래 에이전트 검토 이력; 새 기준은 B). Codex 1라운드는 사용량 한도로 실행되지 않아 Sonnet으로 진행
 > 관련: `DD-13`(SDK가 태그 대조·캐시 어댑터 구현, S4), `DD-14`(응답 봉투의 `depends`·`changed`·`validUntil` 자리), `../topics/T13-frontend-sync.md`, `DD-01`(I5, canonical), `DD-02`(불변식, 확장 동작, W-I8 재생), `DD-06`(F2 엔진 위치), `DD-07`, `DD-08`(전송 형식), `DD-09`, `DD-10`(viewer 값)
 
 ---
@@ -17,7 +19,7 @@
 
 ## B. 실제 개발 시나리오
 
-### B.1 아리아리 프론트 (`기존 코드`, Sonnet E1)
+### B.1 historical application evidence (retired; not current proof) 프론트 (`기존 코드`, Sonnet E1)
 
 React Query(`@tanstack/react-query` 5.x)를 쓴다. `invalidateQueries`는 **34곳**(재확인). `useMutation` 31곳 중 26곳이 무효화하고, 나머지 읽기·쓰기 일부는 React Query 밖에서 직접 호출한다. 전역 `staleTime` 60초.
 
@@ -67,7 +69,7 @@ const r = await aip.apply("ClubNotice", "delete", { target: "n_9" })
 | 축 | M1 | B | C | M3 |
 |---|---|---|---|---|
 | 이중 유지보수 | 그대로 | 사라짐 | 사라짐 | 사라짐 |
-| 정확도 | 빠뜨림(아리아리 26경로 중 7) | 동기 경로에서 정확. 파생 값(최근 공지 시각, 잔액)도 읽기 의존 태그로 잡힘 | 항상 정확(과잉) | 같음 + 남의 쓰기 |
+| 정확도 | 빠뜨림(historical application evidence (retired; not current proof) 26경로 중 7) | 동기 경로에서 정확. 파생 값(최근 공지 시각, 잔액)도 읽기 의존 태그로 잡힘 | 항상 정확(과잉) | 같음 + 남의 쓰기 |
 | 비용 | 없음 | 엔진이 읽기마다 의존 태그 계산, 쓰기마다 변경 태그 계산 | 활성 읽기 수만큼 재요청 | 연결 유지·팬아웃(DD-06) |
 | 보안 | 해당 없음 | 태그가 볼 수 없는 리소스의 존재를 드러내면 안 됨(C.3-1) | 낮음 | 구독마다 권한 재평가(PoC 선례) |
 | AI 개발 경험 | 쓰기마다 판단 | 판단 없음 | 판단 없음 | 판단 없음 |
@@ -91,7 +93,7 @@ const r = await aip.apply("ClubNotice", "delete", { target: "n_9" })
 
 | 원칙 | 관계 |
 |---|---|
-| 이중 유지보수 감소 | B가 "쓰기가 무엇을 바꾸나 / 읽기가 무엇에 의존하나"를 프론트에서 다시 적는 일을 없앤다. 아리아리 7곳의 누락이 구조적으로 사라진다 |
+| 이중 유지보수 감소 | B가 "쓰기가 무엇을 바꾸나 / 읽기가 무엇에 의존하나"를 프론트에서 다시 적는 일을 없앤다. historical application evidence (retired; not current proof) 7곳의 누락이 구조적으로 사라진다 |
 | 통합 개발 체계(의제 14) | 엔진과 프론트 SDK가 같은 태그 정보를 공유하는 것이 "백엔드 프레임워크"와의 차이 |
 | 서버 최종 통제 | 태그 노출 범위를 서버가(CI-1) |
 | AI First | 쓰기마다 무효화 대상을 판단하는 선택이 사라진다 |
@@ -102,12 +104,12 @@ const r = await aip.apply("ClubNotice", "delete", { target: "n_9" })
 
 | # | 실험 | 상태 |
 |---|---|---|
-| E1 | 아리아리 무효화 34곳 대조 | **완료**(Sonnet). 26경로 중 빠짐 7, 과잉 1 |
+| E1 | historical application evidence (retired; not current proof) 무효화 34곳 대조 | **완료**(Sonnet). 26경로 중 빠짐 7, 과잉 1 |
 | E2 | 34개 쓰기를 DD-02 모델로 썼을 때 엔진이 변경 태그를 정확히 계산하는지(연쇄·불변식 복구·확장 동작 포함) | 미수행 |
 | E3 | PoC 구독의 테이블 변경 알림이 태그 계산에 재사용 가능한지 | 미수행 |
 | E4 | B.1의 빠짐 7건이 B의 태그 대조로 실제로 잡히는지 | 미수행 |
 | E5 | 읽기 태그의 크기 상한과 접는 규칙, 파티션 키를 plan에서 어떻게 뽑는지 | 미수행 |
-| E6 | 아리아리 화면당 활성 읽기 수. C(전체 재조회)로 충분하면 B는 후속으로 미룰 수 있다 | 미수행 |
+| E6 | historical application evidence (retired; not current proof) 화면당 활성 읽기 수. C(전체 재조회)로 충분하면 B는 후속으로 미룰 수 있다 | 미수행 |
 
 ---
 
@@ -140,7 +142,7 @@ const r = await aip.apply("ClubNotice", "delete", { target: "n_9" })
 
 - 2026-10-03 창시자 통합 지침 및 B §2·§5 대조: 재조회 기본 방향을 반영하고 즉시성 질문을 구체 사례·비용 검증으로 정리.
 - 2026-10-03 초안(추천 M2: 쓰기 응답 변경 집합만)
-- 2026-10-03 v2: Sonnet 1라운드 반영. 아리아리 대조 결과(빠짐 7·과잉 1, 서버 파생 상태를 프론트가 재구현) 반영, 사실 정정(잔액은 합계 질의, writes.rs는 정적 분석, PoC 선례는 구독의 테이블 알림), "행 단위로도 정확"은 틀림(생성된 행이 닿지 않음) → 리소스+파티션 태그, 쓰기만이 아니라 **읽기 의존 태그도**(B), 정확도는 동기 경로 한정과 보완(CI-5), DD-10 VV-5를 닫는 CI-2, F1을 실제 화면 예로
+- 2026-10-03 v2: Sonnet 1라운드 반영. historical application evidence (retired; not current proof) 대조 결과(빠짐 7·과잉 1, 서버 파생 상태를 프론트가 재구현) 반영, 사실 정정(잔액은 합계 질의, writes.rs는 정적 분석, PoC 선례는 구독의 테이블 알림), "행 단위로도 정확"은 틀림(생성된 행이 닿지 않음) → 리소스+파티션 태그, 쓰기만이 아니라 **읽기 의존 태그도**(B), 정확도는 동기 경로 한정과 보완(CI-5), DD-10 VV-5를 닫는 CI-2, F1을 실제 화면 예로
 - 2026-10-03 v2.1: Sonnet 2라운드 미합의 3(P0) 반영. CI-1 볼 수 없는 의존은 리소스 전체 태그로 접음(과잉 무효화 명시), CI-3 캐시 키는 요청의 결정적 직렬화(서버 canonical 복제 안 함), VV-5는 "결정 시 대체"로 어조 정정. P1: 이탈 점검 하향, E5·E6 추가, F1 3지선다·약어 제거, CI-7 재생 응답 미정
 - 2026-10-03 v2.2: Sonnet 3라운드 합의 확인. 다듬기(CI 번호 순서, 관련 항목 보강)
 - 2026-10-03 2차 교차 검토(`../reviews/CROSS-sonnet-r2.md`) 반영: validUntil 필드 정의 연결, DD-13·DD-14 참조

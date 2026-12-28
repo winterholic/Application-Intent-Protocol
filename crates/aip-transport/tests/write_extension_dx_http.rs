@@ -1,7 +1,6 @@
 //! A PostgreSQL write extension over HTTP, against a real PostgreSQL and the official Node and Python workers:
 //! C1 the string key of `ctx.data.apply`, X1 the cause of a failed extension (log class always, response only in development mode),
 //! X2 `ctx.reject` as `WIRE.EXTENSION_REJECTED` with the business code, rolled back, and no idempotency record.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, id_wire::IdWire, sqlgen};
 use aip_sdk_gen::contract_fingerprint_with_all_extensions;
@@ -9,6 +8,7 @@ use aip_transport::{
     idempotency_ddl,
     server::{listen_with_prototype_options, ReadExtensions, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{fs, net::SocketAddr, path::PathBuf, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

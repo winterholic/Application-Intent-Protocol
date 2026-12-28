@@ -4,9 +4,9 @@
 //! an instance dies its leased jobs are reclaimed by a survivor under a new epoch without losing or repeating work.
 mod nested_support;
 
+use aip_transport::{infrastructure::Infrastructure, server::WorkerLang};
 use nested_support::{post, Harness, SCHEMA_LOCK};
 use serde_json::{json, Value};
-use aip_transport::{infrastructure::Infrastructure, server::WorkerLang};
 use std::time::Duration;
 
 async fn running(harness: &Harness) -> Vec<(String, String)> {

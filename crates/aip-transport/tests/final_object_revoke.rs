@@ -1,14 +1,14 @@
 // FINAL-05: a download that is already streaming re-asks the principal check, so a principal revoked mid-transfer stops receiving bytes.
 // Kept apart from object_transport.rs because a test process may use one schema only.
-use aip_execution::objects::{LocalConfig, LocalStore};
-use serde_json::Value;
 use aip_definition::{digest, load_str, Form};
+use aip_execution::objects::{LocalConfig, LocalStore};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     infrastructure::{Infrastructure, ObjectStorage},
     server::{listen_with_infrastructure, DeploymentFence, ServerOptions},
 };
+use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::{

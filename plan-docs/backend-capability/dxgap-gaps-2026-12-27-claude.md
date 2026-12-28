@@ -1,5 +1,7 @@
 # DX-01, DX-02, DX-07, DX-08, APP-08: 남은 수용 기준 닫기 (2026-12-27, claude)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 창시자 승인(2026-12-26): 권고 설계를 새 공개 계약으로 구현하고 열린 선택은 담당 에이전트가 정한다. 공유 원장(framework-completeness-checklist, remaining-acceptance-register, backend-capability/README.md, STATUS.md)은 고치지 않았다. 항목 상태 변경은 원장 담당이 이 문서를 근거로 한다.
 
 원칙 검사(docs/PRINCIPLES.md §4): 새 문법이나 wire 필드는 없다. DX-01/02는 기본 응답을 바꾸지 않는 opt-in 투영(`aip-public-declarations/1`)과 정적 레지스트리를 더했고, 기존 앱의 facts와 digest는 같다. 나머지 세 항목은 도구와 시험만 더했다.
@@ -100,7 +102,7 @@
 | --- | --- | --- | --- | --- |
 | SDK semantic end-to-end (PG 17) | 51999460370 | `f7e13450` | success | `public-declarations-parity`, `author-loop`, `templates`, `fresh-checkout` 시험 13개 통과(3+5+4+1), 기존 semantic 30개도 통과. DX-01/02 CLI=HTTP=TS=Python, DX-07, DX-08 |
 | Database contracts | 51996033893 | `59197e60` | success | MySQL 8.4 `mysql_read_http`의 투영 단언(DX-01/02 MySQL) |
-| Linux worker jobs | 51993373921 | `54e2b594` | failure(단계 하나) | `job_provider`와 `job_convert`를 포함한 "durable worker, retry, schedule, webhook and outbox jobs" 단계 success, `mysql-managed-workers` success. 실패한 단계는 "Verify isolated FlaskBB mail delivery and connect-stage recovery"(`fetch failed ECONNREFUSED`)로 이번 변경과 무관하다. 재실행하지 않았다 |
+| Linux worker jobs | 51993373921 | `54e2b594` | failure(단계 하나) | `job_provider`와 `job_convert`를 포함한 "durable worker, retry, schedule, webhook and outbox jobs" 단계 success, `mysql-managed-workers` success. 실패한 단계는 "Verify isolated historical application evidence (retired; not current proof) mail delivery and connect-stage recovery"(`fetch failed ECONNREFUSED`)로 이번 변경과 무관하다. 재실행하지 않았다 |
 | Verify | 51992042164 | `0741d0c3` | failure | `spike-v6-transport/src/tenancy.rs` clippy `type_complexity`(다른 에이전트의 SEC-02 시험). `308bcad3`에서 고침 |
 | Verify | 51995320620 | `59197e60` | failure | 두 실패 모두 이번 변경 밖: `aip-service --test job_effects_cli` stack overflow(로컬에서는 통과, 불안정 `확인 필요`), `spike-v6-transport --test metrics`가 HTTP-12 도움말 문구 "secret"에 걸림. 후자는 `34b0861b`에서 고침. 이 로그에서 내 Node 시험 이름은 나타나지 않았다(게이트가 그 단계까지 가지 못한 것으로 보이며 `확인 필요`). 그래서 위 SDK semantic 워크플로에 같은 시험을 추가해 따로 증명했다 |
 | Verify | 52000256967 | `34b0861b` | failure | 남은 실패는 모두 이번 변경 밖: `aip-execution` 격리 시험 `runtime_probe_timeout_keeps_leader_identity_owned_until_cleanup`(`src/isolation.rs:1377`), `aip-cli --test service_boundaries`의 FIFO 시험. 앞선 두 실패(clippy, metrics)는 사라졌고 spike-v6-transport 시험은 통과했다. 게이트가 첫 실패 묶음에서 멈춰 verify.sh의 Node 단계(내 시험 포함)에는 이르지 못했다. 이 시험들의 Linux 증거는 위 SDK semantic 실행이다 |

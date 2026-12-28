@@ -1,5 +1,7 @@
 # Codex 과제: DD-11 독립 비판 검토 (1라운드)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 너는 AIP 설계의 독립 비판자이자 공동 설계자다. 동의하려고 읽지 말고 틀린 곳을 찾으려고 읽어라. 억지로 문제를 만들지는 마라.
 
 ## Target
@@ -7,7 +9,7 @@
 1. 기준: `plan-docs/sources/founder-intent-handoff-2026-10-03.md`(의제 14, PART I §1), `plan-docs/sources/design-operating-rules-2026-10-03.md`, `docs/PRINCIPLES.md`
 2. 검토 대상: `plan-docs/decisions/DD-11-client-cache-invalidation.md`
 3. 일관성(에이전트 합의 문서): `plan-docs/decisions/DD-01-read-composition.md`(I5, canonical), `DD-02-write-scope.md`(불변식, 전이), `DD-07-bulk-success-unit.md`, `DD-08-request-wire-format.md`, `DD-06-engine-and-runtime.md`
-4. 근거(읽기만): 아리아리 프론트 `/Users/winterholic/development/projects/ariari/ariari/ariari-frontend/app/`에서 `invalidateQueries` 전체(34곳으로 적었으나 미검증, 다시 세어라)와 해당 쓰기의 백엔드 서비스 코드(`/Users/winterholic/development/projects/ariari/ariari-backend/src/main/java/com/ariari/ariari/domain/`), AIP PoC `crates/aip-pg/src/writes.rs`, `crates/aip-runtime/src/subscribe.rs`
+4. 근거(읽기만): historical application evidence (retired; not current proof) 프론트 [historical source retired]에서 `invalidateQueries` 전체(34곳으로 적었으나 미검증, 다시 세어라)와 해당 쓰기의 백엔드 서비스 코드([historical source retired]), AIP PoC `crates/aip-pg/src/writes.rs`, `crates/aip-runtime/src/subscribe.rs`
 
 ## Change
 `plan-docs/reviews/DD-11-codex-r1.md` 하나. 한국어:

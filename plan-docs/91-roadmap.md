@@ -1,5 +1,7 @@
 # 91. 설계 진행 순서
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 현재 기준: [통합 지침](sources/founder-integrated-directive-2026-10-03.md). 승인된 목적을 기술 검증으로 구체화한다. 과거 Q0/Q3/Q5 자료 대기를 현재 선행조건으로 사용하지 않는다.
 
 ## 현재 진행 순서
@@ -58,7 +60,7 @@ T11 트랜잭션: T01(조합 쓰기 여부), T09(확장 트랜잭션) 뒤
 | 단계 | 할 일 | 산출물 | 필요한 창시자 입력 |
 |---|---|---|---|
 | 1 | plan-docs 초안 검토, 원칙 원문 확인 | 00~05 문서 "검토 중" | Q0, 이 초안에 대한 의견 |
-| 2 | 아리아리 호출 분류 실험 | T01 §7 결과표, T07 위협 모델 결과 | Q1-c 착수 여부 |
+| 2 | historical application evidence (retired; not current proof) 호출 분류 실험 | T01 §7 결과표, T07 위협 모델 결과 | Q1-c 착수 여부 |
 | 3 | 호출자 모델 결정 | T01 승인 | Q1 |
 | 4 | 작성 방식과 자연어 문법화 | T02, T04 승인 | Q2, Q3, Q5 |
 | 5 | 엔진 형태와 확장 | T03, T09 승인 | Q4, Q7 |
@@ -70,9 +72,9 @@ T11 트랜잭션: T01(조합 쓰기 여부), T09(확장 트랜잭션) 뒤
 
 ## 3. 지금 바로 할 수 있는 것 (승인 불필요, 착수 여부만 확인)
 
-- 아리아리 프론트 호출 115곳 × 백엔드 엔드포인트 159개 대응표 작성
+- historical application evidence (retired; not current proof) 프론트 호출 115곳 × 백엔드 엔드포인트 159개 대응표 작성
 - T07 위협 모델의 공격 요청 예시 구체화
-- `04-current-state.md`의 미확인 사실 재확인(테스트 실행, 아리아리 줄 수의 테스트 포함 여부)
+- `04-current-state.md`의 미확인 사실 재확인(테스트 실행, historical application evidence (retired; not current proof) 줄 수의 테스트 포함 여부)
 
 ## 4. 후순위로 미룬 것
 

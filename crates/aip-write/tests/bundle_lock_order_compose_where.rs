@@ -3,10 +3,10 @@
 //! reserved the write lock only for a later `target.ids` apply. A later `compose` (ids known up front) and a later `target.where` apply
 //! (ids found by the query) were missed, so N racing callers each held a shared lock while waiting for the update lock; every deadlock
 //! victim costs `deadlock_timeout` (1s) and the 2s write deadline ended most of them as `WIRE.DEADLINE_EXCEEDED`.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect, connect_with_url, plan::Caller, sqlgen};
 use aip_write::{bundle, Knobs};
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Instant};
 
 const DB: &str = aip_test_support::test_database_url!();

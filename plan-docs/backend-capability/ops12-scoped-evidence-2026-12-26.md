@@ -1,5 +1,7 @@
 # 2026-12-26 G-02 / EXEC-06 / SEC-11 / OPS-07 / HTTP-11 / RT-12 / OPS-12 scoped evidence reconciliation (IN_PROGRESS)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 기준 소스 [`7c27a8843e3a0a6161209d1b3d5ad30d7c3ebaae`](https://github.com/winterholic/Application-Intent-Protocol/commit/7c27a8843e3a0a6161209d1b3d5ad30d7c3ebaae). 아래는 각각 고정된 변경 시점의 실제 실행 결과이며 합산 테스트 수·현재 전체 실행 통과·정식 지원 확대를 의미하지 않는다. Rust 1.98.1의 기존 잠금 의존성 산출물을 재사용한 직접 컴파일/단위·계획 검증과 실제 네이티브 DB/관리형 제품 실행을 구분한다.
 
 | 작업 / 정확한 변경 | 실제 회귀 증거 | 미검증 경계 |
@@ -55,7 +57,7 @@ OPS-12: `7c27a884`의 정확한 GitHub Actions head 조회에서 push, pull_requ
 
 ### 동시 개발 이후 실제 전송·마이그레이션·빌드 근거 (16:50 KST)
 
-다른 개발 세션이 main에 여러 native keyed-operation·FlaskBB·FaceReview 변경을 반영했으므로 아래 실행의 기준 SHA는 각각 고정한다. 이전 테스트 통과를 새 V1/V2/V3/V6 실행의 전체 통과로 승계하지 않는다.
+다른 개발 세션이 main에 여러 native keyed-operation·historical application evidence (retired; not current proof)·historical application evidence (retired; not current proof) 변경을 반영했으므로 아래 실행의 기준 SHA는 각각 고정한다. 이전 테스트 통과를 새 V1/V2/V3/V6 실행의 전체 통과로 승계하지 않는다.
 
 | 고정 SHA 또는 변경 | 실제 결과 | 한계 |
 |---|---|---|
@@ -67,9 +69,9 @@ OPS-12: `7c27a884`의 정확한 GitHub Actions head 조회에서 push, pull_requ
 
 현재까지 이 문서에 열거한 선택 원본 메인 그룹은 393/393이다(268 +22 +22 +22 +19 +40). 원본 관리형 테스트 5개 필터링 및 기타 원본 target 미실행 범위는 분모에 숨기지 않고 위의 각 절에 분리한다. 검증 시점의 정확한 소스에서 실제 실행한 결과이며, 새 코드 전체의 회귀 또는 공식 WBS 완료 건수로 합산하지 않는다.
 
-- G-02 실제 workspace `cargo fmt --all -- --check` 및 기본 feature `cargo check --offline --locked -j2 --workspace --all-targets`가 100352ba에서 통과했다(980 exact input pins). 최초 EXIT101 두 건(원래 strict test DB guard에 실제 시험 DSN 미지정, 원본 FaceReview include fixture의 stage 누락)을 보존했고 시험용 명시적 compile-only DSN과 실제 Git blob 재조립 후 최종 EXIT0. 이는 compile-only이며 모든 원본 test 실행이 아니다. 제품 libs/bins strict Clippy도 실제 통과.
-- 기존 all-target strict Clippy의 unwrap_used 세 건을 test-only 변경으로 수정: [167bfe9dc633f8b15c213b9e421912d8178462f0](https://github.com/winterholic/Application-Intent-Protocol/commit/167bfe9dc633f8b15c213b9e421912d8178462f0), `aggregate_empty_nullability.rs` 원본 blob 461c18c3→78e78098. 모든 assert·panic 의미 유지, 린트 억제 없음. 정확한 동시 업데이트 a7a40a63 기준 996 pin 재검증, actual all-target strict Clippy EXIT0, original semantic target 5/5, 해당 파일 fmt EXIT0. 당시에 전체 fmt는 별도의 외부 FlaskBB test formatting에서 EXIT1.
-- 해당 FlaskBB 파일의 오직 줄바꿈/공백 한 곳만 수정: [68a2536f3eacc548cab2281199a815342a3dbcdf](https://github.com/winterholic/Application-Intent-Protocol/commit/68a2536f3eacc548cab2281199a815342a3dbcdf), 원본 93c3ffe9→7c97f71f. pinned 167bfe9 및 5f72bed candidate에서 full workspace fmt/check/strict Clippy EXIT0, root가 4ba3846 최신 원본 파일과 exact rustfmt config를 재확인하고 실제 해당 파일 standalone fmt EXIT0 및 변경 1개만 확인하여 fast-forward. 4ba3846의 새 핵심 source 모두까지 통과한 것으로 주장하지 않는다.
+- G-02 실제 workspace `cargo fmt --all -- --check` 및 기본 feature `cargo check --offline --locked -j2 --workspace --all-targets`가 100352ba에서 통과했다(980 exact input pins). 최초 EXIT101 두 건(원래 strict test DB guard에 실제 시험 DSN 미지정, 원본 historical application evidence (retired; not current proof) include fixture의 stage 누락)을 보존했고 시험용 명시적 compile-only DSN과 실제 Git blob 재조립 후 최종 EXIT0. 이는 compile-only이며 모든 원본 test 실행이 아니다. 제품 libs/bins strict Clippy도 실제 통과.
+- 기존 all-target strict Clippy의 unwrap_used 세 건을 test-only 변경으로 수정: [167bfe9dc633f8b15c213b9e421912d8178462f0](https://github.com/winterholic/Application-Intent-Protocol/commit/167bfe9dc633f8b15c213b9e421912d8178462f0), `aggregate_empty_nullability.rs` 원본 blob 461c18c3→78e78098. 모든 assert·panic 의미 유지, 린트 억제 없음. 정확한 동시 업데이트 a7a40a63 기준 996 pin 재검증, actual all-target strict Clippy EXIT0, original semantic target 5/5, 해당 파일 fmt EXIT0. 당시에 전체 fmt는 별도의 외부 historical application evidence (retired; not current proof) test formatting에서 EXIT1.
+- 해당 historical application evidence (retired; not current proof) 파일의 오직 줄바꿈/공백 한 곳만 수정: [68a2536f3eacc548cab2281199a815342a3dbcdf](https://github.com/winterholic/Application-Intent-Protocol/commit/68a2536f3eacc548cab2281199a815342a3dbcdf), 원본 93c3ffe9→7c97f71f. pinned 167bfe9 및 5f72bed candidate에서 full workspace fmt/check/strict Clippy EXIT0, root가 4ba3846 최신 원본 파일과 exact rustfmt config를 재확인하고 실제 해당 파일 standalone fmt EXIT0 및 변경 1개만 확인하여 fast-forward. 4ba3846의 새 핵심 source 모두까지 통과한 것으로 주장하지 않는다.
 
 공식 WBS는 동일한 원본 blob의 72 DONE/50 IN_PROGRESS/4 BLOCKED_DECISION, RELEASE_BLOCKED. 제품 support와 실제 managed worker 및 provider/CI 경계는 그대로 유지한다.
 
@@ -102,7 +104,7 @@ JOB-11 기존 original selected native broker tests 7개를 실제 run-owned Kaf
 - 같은 92b00b93 정확한 원본 바이너리의 RabbitMQ direct confirm/import/ID-conflict quarantine 1/1(3.73s) 및 실제 mixed provider service isolation 1/1(2.82s). Rabbit mandatory unroutable 실패 두 번에도 bad row READY/epoch1→2, good Kafka ACKED/epoch1, healthy backend PID2591 유지 및 독립 Kafka offset1/payload 확인. 17개 전용 포트 해제·합성 schema0. 서명 관련 첫 mixed fixture 준비 중단은 보존, 이후 official detached VALIDSIG 검증 및 fresh mixed-only 실행.
 - Root는 네 개 원본 증적 아카이브의 SHA256 및 원본 source blob, 실행/독립 observer/정리 로그를 확인했다. 실제 graceful restart·로컬 synthetic fixture 및 위 version에 한정; 실제 외부 TLS/SASL provider, hard power loss, 관리형 실행, CI version parity, 지원범위 출시 승인을 의미하지 않는다. 위 7개는 앞의 416 selected 원본 수와 별도로 집계한다.
 
-외부에서 수동 trigger한 Linux worker jobs 최신 exact [8160e28e3f747eb4dee17dfdff611c9d06d30135](https://github.com/winterholic/Application-Intent-Protocol/commit/8160e28e3f747eb4dee17dfdff611c9d06d30135) [run 51924727647](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51924727647), job 160539981617 전체 성공. Root가 raw checkout SHA 및 이전 실패한 FlaskBB CLI lifecycle/conversation purge/report purge 3개 실제 PASS와 final FlaskBB 19/19를 확인했다. 직전 92b00b93 run 51922797555은 앞선 실제 managed tests pass에도 최종 FlaskBB16/19로 전체 실패였으며 최신 외부 테스트 수정으로 해결되었다. Root의 별도 겹치는 후보는 main에 합치지 않았다. 92b00b93 actual Linux cgroup v2 [run 51923080446](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51923080446) 5 jobs 성공; 실제 delegated cgroup2/2와 반복 isolation suite 각각22/22. 최신 CI는 실제 nested recovery, shared named rule read/write/job 테스트도 통과했지만 cross-language nested child/hard-crash와 일반화된 rule scope 등 기존 명시 residual은 별도로 유지한다. 현재 WBS 72/126 및 RELEASE_BLOCKED 변경 없음.
+외부에서 수동 trigger한 Linux worker jobs 최신 exact [8160e28e3f747eb4dee17dfdff611c9d06d30135](https://github.com/winterholic/Application-Intent-Protocol/commit/8160e28e3f747eb4dee17dfdff611c9d06d30135) [run 51924727647](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51924727647), job 160539981617 전체 성공. Root가 raw checkout SHA 및 이전 실패한 historical application evidence (retired; not current proof) CLI lifecycle/conversation purge/report purge 3개 실제 PASS와 final historical application evidence (retired; not current proof) 19/19를 확인했다. 직전 92b00b93 run 51922797555은 앞선 실제 managed tests pass에도 최종 [historical source retired] 전체 실패였으며 최신 외부 테스트 수정으로 해결되었다. Root의 별도 겹치는 후보는 main에 합치지 않았다. 92b00b93 actual Linux cgroup v2 [run 51923080446](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51923080446) 5 jobs 성공; 실제 delegated cgroup2/2와 반복 isolation suite 각각22/22. 최신 CI는 실제 nested recovery, shared named rule read/write/job 테스트도 통과했지만 cross-language nested child/hard-crash와 일반화된 rule scope 등 기존 명시 residual은 별도로 유지한다. 현재 WBS 72/126 및 RELEASE_BLOCKED 변경 없음.
 
 ### 23:40 KST 운영 증거 정합성 (OPS-12 IN_PROGRESS)
 

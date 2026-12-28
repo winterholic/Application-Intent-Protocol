@@ -1,5 +1,7 @@
 # DD-04. 서버 쪽 정의(리소스·정책·전이·불변식)를 무엇으로 쓰는가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 결정 상태: **검증 필요** (새 기준: [B §5](../alignment/B-decision-reclassification.md#5-dd-문서의-현재-처리-상태))
 > 기존 에이전트 리뷰·추천은 이전 지침 아래 작성된 검토 이력이다. 제안 본문은 보존하되 새 원문과 B의 확정 기준에 충돌하면 그 기준을 우선한다.
 > 범위: 애플리케이션 개발자(사람과 AI)가 **서버 쪽 정의**를 쓰는 수단과 그 신뢰 경계. 호출자 요청을 쓰는 방식(T06)과 엔진 실행 형태(DD-06 예정)는 다루지 않는다.
@@ -26,7 +28,7 @@
 
 ### B.0 비교용 내용 (모든 예시가 이 항목을 빠짐없이 담는다)
 
-아리아리 모집(Recruitment)을 DD-01·DD-02 합의안 모델로 쓴다.
+historical application evidence (retired; not current proof) 모집(Recruitment)을 DD-01·DD-02 합의안 모델로 쓴다.
 
 | # | 항목 |
 |---|---|
@@ -37,7 +39,7 @@
 | 5 | 읽기 preset `publicList`: select 제목·기간·조회수, filter 기간, sort 기간·생성 시각 |
 | 6 | 공개 집계: 모집별 북마크 총수 |
 | 7 | 쓰기 전이 `close`: PUBLISHED → CLOSED, 동아리 MANAGER 이상만 |
-| 8 | 불변식: 동아리마다 PUBLISHED 상태 모집은 최대 1개 (예시용 가정 규칙. 아리아리 실제 규칙 아님) |
+| 8 | 불변식: 동아리마다 PUBLISHED 상태 모집은 최대 1개 (예시용 가정 규칙. historical application evidence (retired; not current proof) 실제 규칙 아님) |
 | 9 | 확장 읽기 참조: `recruitmentStats` (JS/Python으로 구현한 통계, 타입 있는 기호 참조) |
 | 10 | 필드 정책: 운영진 메모는 그 동아리 MANAGER 이상만 읽을 수 있다 |
 | 11 | 간선 정책: 북마크 행(누가 북마크했나)은 본인 것만 보인다(공개 집계 6과 별개) |
@@ -278,7 +280,7 @@ E와 A는 별도 파서·블록 안 진단·에디터 지원과 AIP 문법 학�
 
 | # | 실험 | 확인하는 것 |
 |---|---|---|
-| E1 | 아리아리 리소스 5개(Club, ClubMember, Recruitment, RecruitmentBookmark, MemberAlarm)를 B.0 체크리스트에 **이후 문서의 선언 종류**(쓰기 capability 6종·bulk·`audited`(DD-02), 열람 지점(DD-09), 소유 컬럼·viewer 값(DD-10), `was`·`removed`(DD-12))를 더해 A·B-run·B-data·E 각각 작성 | 작성·검토 부담. 줄 수는 보조 |
+| E1 | historical application evidence (retired; not current proof) 리소스 5개(Club, ClubMember, Recruitment, RecruitmentBookmark, MemberAlarm)를 B.0 체크리스트에 **이후 문서의 선언 종류**(쓰기 capability 6종·bulk·`audited`(DD-02), 열람 지점(DD-09), 소유 컬럼·viewer 값(DD-10), `was`·`removed`(DD-12))를 더해 A·B-run·B-data·E 각각 작성 | 작성·검토 부담. 줄 수는 보조 |
 | E2 | 같은 요구 문서·같은 참고 자료로 AI 세션 여러 개(모델·버전·프롬프트·샘플 수 기록)에 각 형식으로 쓰게 하고 측정: 첫 시도 검증 통과율, 체크리스트 대비 누락·과잉(특히 과다 공개 capability), DD-01 I1~I7·DD-02 W-I1~W-I11 위반 수, 진단을 받고 고치는 반복 횟수, 정규화 결과 동일성, 사람이 오류를 찾는 시간 | 형식별 AI 작성 정확도(지표 S3) |
 | E3 | 재사용 경계를 코드로 나눈다: `aip-syntax` AST·이름·타입 해석(새 프런트엔드가 채워야 할 부분) / `aip-ir` 검증·분석·백엔드(재사용) | 새 프런트엔드가 메워야 할 간극 |
 | E4 | Core IR → 사람이 읽는 표기 출력의 의미 보존·안정된 diff·소스 위치 연결. 설계 검토만으로는 확인할 수 없어, 작은 출력기 시제품(승인 후 `spikes/`)이 필요하다. 그 전까지 리뷰 표기 비용은 검증 못함 | 리뷰 표기 비용 |

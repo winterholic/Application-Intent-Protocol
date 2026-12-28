@@ -1,6 +1,5 @@
 //! The host's budget failure is terminal; an extension-supplied error code is untrusted.
 //! Real Node/Python IPC, deterministic host errors, no database or timing race required.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{
     id_wire::IdWire,
@@ -8,6 +7,7 @@ use aip_read::{
     sqlgen::Dialect,
 };
 use aip_worker::{host::HostFuture, invoke_with_host, Isolation, Lang, Worker, WorkerHost};
+use serde_json::{json, Value};
 
 struct BudgetHost {
     code: &'static str,

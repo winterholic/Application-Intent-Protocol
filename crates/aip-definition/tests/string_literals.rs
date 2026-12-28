@@ -1,6 +1,6 @@
-use serde_json::{json, Value};
 use aip_definition::extract::{extract, Host};
 use aip_definition::{load_str, Form};
+use serde_json::{json, Value};
 use std::process::Command;
 
 const A: &str = r#"

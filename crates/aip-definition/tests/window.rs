@@ -1,6 +1,6 @@
 //! DATA-14: declared window projections. Facts are identical in all five authoring forms and the checker fails closed.
-use serde_json::{json, Value};
 use aip_definition::{digest, load_str, Form};
+use serde_json::{json, Value};
 
 const TEXT: &str = r#"
 resource Member { fields { id: Id } }

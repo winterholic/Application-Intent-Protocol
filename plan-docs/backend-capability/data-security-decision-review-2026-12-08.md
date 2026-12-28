@@ -1,5 +1,7 @@
 # DATA / SEC decision review (2026-12-08)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 Status: recommendation and code audit, not an approval or evidence of execution. Base: 84cce2d4. Canonical tracking: [framework checklist](framework-completeness-checklist-2026-12-06.md). Do not duplicate the existing engine or change the default protocol.
 
 ## DATA-14/15 — reporting, window functions, correlated queries
@@ -8,8 +10,8 @@ Existing product path: [grouped report planner](../../spikes/spike-v2-read/src/p
 
 | Case | Existing route | Remaining need / oracle |
 |---|---|---|
-| Stock-gosu daily trading value ranking by market | Grouped sum with descending sort can return one global top-N report | Top-N *per market*, equal totals with dense rank, deterministic secondary order; independent PostgreSQL oracle over only readable records |
-| Stock-gosu seven-day moving average | Date bucket sums plus bounded SDK/extension postprocessing | Exact calendar-day versus seven observations, missing dates, no lookahead, Decimal scale; compare bounded history to explicit window oracle |
+| historical application evidence (retired; not current proof) daily trading value ranking by market | Grouped sum with descending sort can return one global top-N report | Top-N *per market*, equal totals with dense rank, deterministic secondary order; independent PostgreSQL oracle over only readable records |
+| historical application evidence (retired; not current proof) seven-day moving average | Date bucket sums plus bounded SDK/extension postprocessing | Exact calendar-day versus seven observations, missing dates, no lookahead, Decimal scale; compare bounded history to explicit window oracle |
 | Commerce seller monthly paid revenue | Server report with permitted source fields and row policy | Multiple measures, explicit filtered population and partitioning; hidden seller rows must not affect result |
 | Approval inbox with visible outstanding child requests | Correlated measure or declared relation path | Arbitrary to-many existence predicates and multi-stage filtering are not automatically authorized; compare visible child row predicate with SQL EXISTS oracle |
 
@@ -29,7 +31,7 @@ C. Generic ON CONFLICT DO UPDATE without policy gate is unacceptable. Recommend 
 
 [Existing count contract](../../product/SDK.md#public-count-contract-공개-count-계약) and [support table](../../product/SUPPORT.md) intentionally preserve public scalar count. Current compiler rejects unsafe callerFilter read where it cannot prove the declared population implies row policy. Grouped reports have a different, visible-row-only contract. Do not unify these silently.
 
-SEC-01 options already documented: preserve the existing explicit advisory and callerFilter restriction, or introduce opt-in explicit public semantics in a new contract version (default visible-only would shrink FaceReview watch/like/comment counts and recruitment bookmark counts). Require hidden-row addition and caller-filter noninterference tests for both contracts. No default change without owner decision.
+SEC-01 options already documented: preserve the existing explicit advisory and callerFilter restriction, or introduce opt-in explicit public semantics in a new contract version (default visible-only would shrink historical application evidence (retired; not current proof) watch/like/comment counts and recruitment bookmark counts). Require hidden-row addition and caller-filter noninterference tests for both contracts. No default change without owner decision.
 
 SEC-02: existing explicit row/field/transition predicates and [managed authorization](../../spikes/spike-v6-transport/src/durable.rs) are not automatic tenant isolation. A declared tenant membership model could reduce repeated policy (opt-in, active tenant resolved server-side, ownership derived from verified identity rather than caller JSON); injecting a global filter into every existing query would be breaking and would miss indirect effects. Require a two-tenant same-natural-key fixture for read/relation/report, create and reference injection, apply/atomic/compose, nested job/extension, events/files, revocation mid-run. Distinguish global public resources and service principals; no tenant claim is trusted without membership check. Existing policy semantics remain unchanged.
 

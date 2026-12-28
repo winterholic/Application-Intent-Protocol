@@ -1,5 +1,7 @@
 # DD-13 Sonnet 3라운드 합의 확인
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 대상: `../decisions/DD-13-client-sdk.md` v2.1(173줄). 비교: `DD-13-sonnet-r2.md` §5의 미합의 4개. 행 번호는 이번에 직접 읽은 것이다. 창시자 결정은 확정하지 않는다.
 
 ## 1. 미합의 4개 해소 여부
@@ -9,7 +11,7 @@
 | 1 | 진단용 계약 산출물(N1) | 해소 | `:71`은 공개 계약만 생성 입력으로, `:73`은 진단 계약을 개발 환경 인증 개발자 전용 별도 산출물이며 프론트 번들에 안 들어간다고 적음. S6(`:98`)의 진단이 닫힌 필드를 아는 문제와 `:71`의 번들 비노출이 더는 충돌하지 않음. 두 항목 모두 [추천] 표기 |
 | 2 | 응답 형식·오류 코드 의존(N2) | 해소 | `:75~77` C.2-1이 S3/S4/S8/S9/S12의 와이어 모양을 DD-08 후속 문서 확정 후로 미룸 |
 | 3 | T2·C2 잠정 표기(N3) | 해소 | `:64` T2 "잠정: E2", `:87` C2 "잠정: E3", `:153` G에 둘 다 표기. 확정 문장은 없음 |
-| 4 | F1·F2 장면·비용·기본값 | 해소 | F1 `:137` 모집 목록 장면, `:140` 비용, `:141` 기본값 (가). F2 `:144` 아리아리 사례, `:145` 시험 비용, `:147` 기본값 (가) |
+| 4 | F1·F2 장면·비용·기본값 | 해소 | F1 `:137` 모집 목록 장면, `:140` 비용, `:141` 기본값 (가). F2 `:144` historical application evidence (retired; not current proof) 사례, `:145` 시험 비용, `:147` 기본값 (가) |
 
 ## 2. 새 모순·임의 확정
 

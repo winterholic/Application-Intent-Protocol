@@ -1,5 +1,7 @@
 # forms3 log
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 ## 0. 시작 관찰 (코드 읽기)
 - 기준선 골든은 scratchpad/base3 에 보관 예정(diff 요약용).
 - 문법 정본(spec/grammar.md:370,373)은 지시문과 다르다: `consent X version N required for [..]`, `impersonate E by <expr> audited reason required ttl <dur>`. 정본과 파서를 따른다. 따라서 Start...Impersonation 은 `reason` 파라미터가 필수.
@@ -13,7 +15,7 @@
 ## 1. 진행
 - [IR] CORE_IR_VERSION aip-core/0.6 -> 0.7, 단언 테스트 ir_version_is_0_7. 새 런타임 코드 AIP.CONSENT.REQUIRED(403, 비재시도). IR에 Traits.publish_by, Query.drafts 추가. form_intents 에 consent/impersonation_intents/publishable 정의. analyze: consent 버전/대상, impersonate 대상=actor 엔티티/ttl/중복, publishable 규칙, drafts 규칙(기존 코드 E101,E110,E208,E210,E301 재사용).
 - [구현 1차] aip-plan(CheckKind::Consent, Program.impersonation), aip-pg(schema::published, ddl published/consent/impersonation 표, plan/{consent,impersonate,publish}.rs, superuser_sql 세션 가드, 개인정보 command 가드), runtime(auth Identity+세션 토큰, engine open_session/감사/__imp, http 토큰 서명, exec CONSENT_REQUIRED), contract(forms.rs), sema(check/to_core/impersonate). 새 예제 examples/cms/app.aip.
-- 골든 diff(기존): ariari/shop/saas plan 골든 바이트 불변(diff 확인). 계약/클라이언트 골든은 core_ir 버전 문자열만 변경. 신규: cms.plan.json, cms 계약/클라이언트 골든.
+- 골든 diff(기존): [historical source retired] plan 골든 바이트 불변(diff 확인). 계약/클라이언트 골든은 core_ir 버전 문자열만 변경. 신규: cms.plan.json, cms 계약/클라이언트 골든.
 - [e2e] crates/aip-cli/tests/cms_e2e.rs 6개 통과: publishable_end_to_end, consent_end_to_end, impersonation_end_to_end, impersonation_ttl_runs_out(ttl 1s로 재컴파일, 실제 대기), impersonation_tokens_over_http(실제 소켓, 서명 위조 5종 + 유령 세션), cms_negative_controls(플랜에서 검사 단계를 제거하면 공격이 성공함을 단언).
 - 테스트 작성 중 발견: sql_one 의 `WITH x AS (q) SELECT to_jsonb(x)` 는 컬럼 별칭이 x 이면 스칼라가 되어 Null 로 보임(별칭을 val 로). nested 검사는 target-privileged 검사와 겹쳐서(대리 대상은 by 를 만족할 수 없음) 단독으로는 공격 재현이 안 됨 -> 두 검사를 같이 끄는 경우로 negative control 구성.
 
@@ -72,7 +74,7 @@
 - 계획/백엔드: crates/aip-plan/src/lib.rs, crates/aip-pg/src/{lib,schema,ddl,sqlexpr}.rs, crates/aip-pg/src/plan.rs, crates/aip-pg/src/plan/{consent,impersonate,publish,job,approval}.rs
 - 런타임: crates/aip-runtime/src/{auth,engine,exec,http}.rs
 - 계약: crates/aip-contract/src/{lib,forms}.rs
-- 예제: examples/cms/app.aip (신규), examples/{cms,ariari,shop,saas}/client/aip.ts(버전 문자열, cms 신규)
+- 예제: examples/cms/app.aip (신규), examples/{cms,historical application evidence (retired; not current proof),shop,saas}/client/aip.ts(버전 문자열, cms 신규)
 - 테스트: crates/aip-cli/tests/cms_e2e.rs (신규), crates/aip-cli/Cargo.toml(dev-dep base64), crates/aip-cli/tests/{golden,contract_golden,codes}.rs(cms 추가), crates/aip-sema/tests/core_ir.rs(0.7), conformance/sema/ 12건 신규(publishable_unowned, ok_publishable, drafts_not_publishable, drafts_public, publish_by_not_bool, consent_version_zero, consent_unknown_intent, consent_internal_intent, consent_clashes_with_intent, impersonate_not_the_actor, impersonate_declared_twice, impersonate_without_ttl), crates/aip-pg/tests/golden/{cms,sema_ok_publishable}.plan.json 신규, crates/aip-cli/tests/golden/{cms.*,*.contract.json(version), *.client.ts(version)}, crates/aip-ir/tests/code_sites.snap
 - 문서: spec/grammar.md, spec/diagnostics.md(재생성), docs/DECISIONS.md(D-P19~21), docs/design/09-verification-log.md
 
@@ -88,5 +90,5 @@
 - `cargo fmt --all && cargo clippy -q --workspace --all-targets` -> 출력        0 줄(경고 0)
 - `cargo test -q --workspace` -> passed 119 failed 0 (기존 111 + cms_e2e 7 + auth 단위 1)
 - `./target/debug/aip check-docs docs spec README.md` -> 67 blocks: 60 parsed, 0 failed, 7 skipped (fragments with '...')
-- tsc(`npx tsc --ignoreConfig --noEmit --strict --target es2022 --lib es2022,dom ../../examples/<app>/client/aip.ts`, app = cms ariari shop saas) -> 출력 없음(오류 0)
+- tsc(`npx tsc --ignoreConfig --noEmit --strict --target es2022 --lib es2022,dom ../../examples/<app>/client/aip.ts`, app = cms historical application evidence (retired; not current proof) shop saas) -> 출력 없음(오류 0)
 - 실서버 스모크(aip run + curl, 포트 4177): Start -> token, 토큰으로 RenameMe 200, ExportMyData 403 IMPERSONATION_FORBIDDEN, 위조 401, Stop ended=1, Stop 뒤 401 IMPERSONATION_ENDED, 감사에 RenameMe(impersonated_by 있음) 기록. 끝에 pkill 했고 서버 없음.

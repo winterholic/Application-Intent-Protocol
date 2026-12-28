@@ -3,9 +3,9 @@
 //! Views are `SQL SECURITY INVOKER`, so they cannot raise privileges: the runtime account needs the business table
 //! grants itself.
 use crate::mysql_catalog::CatalogError;
-use serde_json::Value;
 use aip_read::external::Mapping;
 use aip_read::sqlgen;
+use serde_json::Value;
 use std::collections::BTreeMap;
 
 fn quote(name: &str) -> String {

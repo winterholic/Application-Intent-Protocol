@@ -1,10 +1,10 @@
 //! V3-3: 아리아리 관리자 위임(entrustAdmin)을 W2(서버 정의 전이 + 갱신 효과)와 W0(공개 전이 묶음)로 비교한다.
 //! W1은 compose에 selfRow(대상과 같은 범위의 요청자 자신 행)를 더해 표현한다.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::Caller;
 use aip_read::{connect, sqlgen};
 use aip_write::{apply, bundle, compose, Knobs};
+use serde_json::{json, Value};
 use std::time::Duration;
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");

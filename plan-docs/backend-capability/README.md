@@ -1,5 +1,7 @@
 # AIP 백엔드 기능 포괄성 감사
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 2026-12-06 실행 백로그: [범용 백엔드 기능 포괄성 고도화 체크리스트](framework-completeness-checklist-2026-12-06.md) — 최신 제품 경로 기준 126개 작업·수용 조건·검증 및 진행 장부. 기존 105개 감사와 12월 안정화 계획을 연결하며 기존 구현을 중복 개발하지 않는다. 체크리스트는 정식 지원 판정이나 설계 승인 자체가 아니다.
 
 > 2026-12-26 범위별 실행 근거: [G-02·EXEC-06·SEC-11·OPS-07·HTTP-11·RT-12·OPS-12 검증 장부](ops12-scoped-evidence-2026-12-26.md). 정확한 변경 SHA, 실제 회귀 및 미검증 경계를 분리한다. 체크리스트 72/126, RELEASE_BLOCKED는 변경하지 않았다.
@@ -53,4 +55,4 @@
 
 ### 확장 중복 후보 조회 (DX-06)
 
-[2026-12-24 실행 근거](dx06-projection-reuse-evidence-2026-12-24.md)는 실제 FaceReview 읽기/Job projection 중복 제거 및 FlaskBB 효과 순서의 부정 대조를 기록한다. 범위를 고정한 Python AST 후보 보고서와 offline 회귀를 추가했으며 생산성 및 공식 제품 지원은 추정하지 않는다.
+[2026-12-24 실행 근거](dx06-projection-reuse-evidence-2026-12-24.md)는 실제 historical application evidence (retired; not current proof) 읽기/Job projection 중복 제거 및 historical application evidence (retired; not current proof) 효과 순서의 부정 대조를 기록한다. 범위를 고정한 Python AST 후보 보고서와 offline 회귀를 추가했으며 생산성 및 공식 제품 지원은 추정하지 않는다.

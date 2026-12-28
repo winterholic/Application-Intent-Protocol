@@ -1,5 +1,7 @@
 # AIP 의미론 안정화 결과 — 수정·회귀 검증 및 잔여 위험
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 - 작성 기준일: 2026-11-16 (KST)
 - 상태: main bd54d919dad3a1a83b79220b207d9e37cc0d5510의 Verify43820299403와 release43820299455는 completed/success다. release 원문은 full-regression·release-build·package·checksums·binary·artifact-smoke·baseline-build·upgrade-drill을 포함한 13단계 PASS와 ALL STEPS PASSED를 기록한다. 교정된 upgrade-drill은 기존 job 저장 보존·다른 배포 결과 비노출·새 job 결과 조회·binary-only rollback의 안전 거부·백업 복원 뒤 이전 job 결과 조회를 실제 PG17에서 검증했다. 아래 미검증 범위는 그대로 남고, 공식 1.0 출시나 모든 포팅 앱의 동등성을 뜻하지 않는다.
 - 근거: A 데이터 감사(audit/semantic-a-data-20261116의 commit c1059eaa8d25e4ac6fc05e5880c7f06db7be536a에서 plan-docs/reviews/2026-11-16-semantic-audit-a-data.md를 git show로 읽음), C 정책 감사, B/D 트랜잭션·확장 감사, 원본 .aip-harness/state/aggregate-empty-nullability-20261116.json 및 task handoff.
@@ -10,7 +12,7 @@
 
 이번 범위의 구현 수정·회귀 보강·main 통합은 실행 근거를 확보했다. main bd54d91의 full-regression 말미는 `AIP core verification passed.`이며, package smoke는 설치된 Node SDK와 Python SDK를 decimal/safe 두 wire에서 사용해 read·write·replay·revoke·operation·job 결과를 확인했다. 이 smoke는 이번 서비스 정책 matrix의 generated SDK 직접 검증이나 세 원본 앱의 차등 시험을 대신하지 않는다.
 
-가장 위험한 미검증 경계는 서비스 /read 집계가 row visibility를 자동 상속하지 않는 점과 hidden row 변경이 aggregate·to-many·filter/sort/page 결과를 바꾸지 않는지에 대한 실제 서비스 비간섭 검증이다. tenant 불변식과 운영 FaceReview 정의/인가/facts 일치도 확인하지 않았다.
+가장 위험한 미검증 경계는 서비스 /read 집계가 row visibility를 자동 상속하지 않는 점과 hidden row 변경이 aggregate·to-many·filter/sort/page 결과를 바꾸지 않는지에 대한 실제 서비스 비간섭 검증이다. tenant 불변식과 운영 historical application evidence (retired; not current proof) 정의/인가/facts 일치도 확인하지 않았다.
 
 ## 기준 revision과 실행 경로
 
@@ -132,9 +134,9 @@ S-01/S-17 성공은 spike-v2-read 엔진과 PostgreSQL fixture 범위다.
 
 | 앱 | 선언형 | 공식 확장 | 미검증/호환 경계 |
 |---|---|---|---|
-| FaceReview | fixture read/transition/bundle로 CRUD·관계; TS SDK read/apply/bundle. 운영 .aip 정의 미확인. | JSON DTO read extension, myEmotionSummary write extension, 추천 extension, admin job. Video.watchDetail 뒤 Video.view apply는 별도 요청. worker fixture는 Python. | GET detail 실패 때 view apply를 warning 처리하는 동작의 원본 parity 미검증. EmotionSummary의 checkpoint/new session/concurrency oracle 미실행. generic JSON envelope DSL 표준화 근거 부족. |
-| FlaskBB | app.aip policy/transition/aggregate 및 Python SDK; caller ID로 Topic/Post bundle 생성·publish 가능. | activation/password email durable job. 외부 SMTP는 DB와 원자적이지 않음. production UI enqueue 미확인. | G-6 PostOrder/projection/latest parity 열림. graph-create 필요 입증 없음. exactly-once email 보장 없음. |
-| Infisical | Org/Project/Environment/Folder/Secret 관계, policy, uniqueness, CRUD, bounded multi-delete, projection, secretReminder. | Python reminder worker는 DB/outbox 기록이며 mail/Slack 전송 안 함. 암호화는 별도 data-plane capability. | G2 encryption/version/rotation 미구현·runtime gate 차단. G14 recursive delete, G16 time/position gap. G11 Environment+root Folder 요청 간 중간 상태 후보. gate를 열지 않는다. |
+| historical application evidence (retired; not current proof) | fixture read/transition/bundle로 CRUD·관계; TS SDK read/apply/bundle. 운영 .aip 정의 미확인. | JSON DTO read extension, myEmotionSummary write extension, 추천 extension, admin job. Video.watchDetail 뒤 Video.view apply는 별도 요청. worker fixture는 Python. | GET detail 실패 때 view apply를 warning 처리하는 동작의 원본 parity 미검증. EmotionSummary의 checkpoint/new session/concurrency oracle 미실행. generic JSON envelope DSL 표준화 근거 부족. |
+| historical application evidence (retired; not current proof) | app.aip policy/transition/aggregate 및 Python SDK; caller ID로 Topic/Post bundle 생성·publish 가능. | activation/password email durable job. 외부 SMTP는 DB와 원자적이지 않음. production UI enqueue 미확인. | G-6 PostOrder/projection/latest parity 열림. graph-create 필요 입증 없음. exactly-once email 보장 없음. |
+| historical application evidence (retired; not current proof) | Org/Project/Environment/Folder/Secret 관계, policy, uniqueness, CRUD, bounded multi-delete, projection, secretReminder. | Python reminder worker는 DB/outbox 기록이며 mail/Slack 전송 안 함. 암호화는 별도 data-plane capability. | G2 encryption/version/rotation 미구현·runtime gate 차단. G14 recursive delete, G16 time/position gap. G11 Environment+root Folder 요청 간 중간 상태 후보. gate를 열지 않는다. |
 
 관계·권한·상태 전이·요청 단위 SQL atomicity는 선언형 조합을 우선한다. 비관계 계산·외부 provider·장기 작업·legacy DTO는 선언된 input/output/access/effect/deadline을 가진 extension/job에서 처리한다. spike-* service dependency는 제품 경로이고 poc-runtime/Core tests는 service 실행 증거가 아니다. 이번 초안은 SDK/wire schema나 앱 선언을 바꾸지 않아 호환 변경이 없다.
 
@@ -142,10 +144,10 @@ S-01/S-17 성공은 spike-v2-read 엔진과 PostgreSQL fixture 범위다.
 
 | 분류 | 대표 사례 |
 |---|---|
-| Implementation Defect — 재현·수정 | Core 빈 aggregate NULL 검사/IR shape 누락(6917e476), 제품 owned READ COMMITTED 40P01 retry 누락(341208c). 각각 위 재현·원인·영향·검증 항목에 연결한다. Infisical 암호화 미구현 자체를 이번에 재현한 구현 버그로 세지 않는다. |
-| Semantic Defect — 포팅 자산의 과거 사례/후보 | FlaskBB G7: nullable hidden을 생략하고 hidden != true를 평가할 때 SQL UNKNOWN과 원본 ORM 기본값이 달라진다. 명시 false 대응은 기존 자산이다. FaceReview GET summary/view 부수 효과의 원본 비교는 후보이며 이번에 동등성을 실행하지 않았다. |
-| Expressiveness Gap — 문서·소스 기반 후보 | Infisical G14 recursive folder delete/G16 time arithmetic. 제한 깊이 삭제로 대체하면 원래 업무 의미와 달라진다. 기존 조합과 공식 확장을 먼저 검토하며 DSL 추가는 하지 않았다. |
-| Abstraction Defect — 동등성 미검증 후보 | FlaskBB G6 UUID/PostOrder mapping과 Infisical G11 Environment/root Folder ID 전달. 내부 id를 원본 순서나 복합 생성 원자성으로 간주하면 안 된다. 전체 oracle 실행 전에는 확정 제품 결함으로 올리지 않는다. |
+| Implementation Defect — 재현·수정 | Core 빈 aggregate NULL 검사/IR shape 누락(6917e476), 제품 owned READ COMMITTED 40P01 retry 누락(341208c). 각각 위 재현·원인·영향·검증 항목에 연결한다. historical application evidence (retired; not current proof) 암호화 미구현 자체를 이번에 재현한 구현 버그로 세지 않는다. |
+| Semantic Defect — 포팅 자산의 과거 사례/후보 | historical application evidence (retired; not current proof) G7: nullable hidden을 생략하고 hidden != true를 평가할 때 SQL UNKNOWN과 원본 ORM 기본값이 달라진다. 명시 false 대응은 기존 자산이다. historical application evidence (retired; not current proof) GET summary/view 부수 효과의 원본 비교는 후보이며 이번에 동등성을 실행하지 않았다. |
+| Expressiveness Gap — 문서·소스 기반 후보 | historical application evidence (retired; not current proof) G14 recursive folder delete/G16 time arithmetic. 제한 깊이 삭제로 대체하면 원래 업무 의미와 달라진다. 기존 조합과 공식 확장을 먼저 검토하며 DSL 추가는 하지 않았다. |
+| Abstraction Defect — 동등성 미검증 후보 | historical application evidence (retired; not current proof) G6 UUID/PostOrder mapping과 historical application evidence (retired; not current proof) G11 Environment/root Folder ID 전달. 내부 id를 원본 순서나 복합 생성 원자성으로 간주하면 안 된다. 전체 oracle 실행 전에는 확정 제품 결함으로 올리지 않는다. |
 | Verification Gap — 직접 확인 | Core 첫 수정의 합성 표현식/Boolean 반례 누락, 교착의 raw SQLSTATE 누락, exact 필터의 0 tests 가능성, baseline revision/명령 누락, service와 generated SDK/원본 oracle의 공백. Core 15개 회귀·SQLSTATE 서버 로그·실행 건수 점검으로 일부 보완하고 나머지는 잔여 위험으로 둔다. |
 
 ## 실행 검증 기록 — 과거 실패와 후속 결과
@@ -184,14 +186,14 @@ S-01/S-17 성공은 spike-v2-read 엔진과 PostgreSQL fixture 범위다.
 | P1 | generated SDK에서 service 정책 wire 보존 및 고위험 조합 | CI43810795517의 service HTTP/PG 직접 검증은 확보했다. generated TS/Python SDK 호출과 모든 조합은 아직 미검증이다. |
 | P1 | hidden-only row 비간섭: to-many, aggregate, filter/sort/page 및 callerFilter | aggregate source policy 자동 상속 없음. where/sourceAccess와 aggregate access가 선택한 실제 집합 확인 필요. |
 | 확인 종료 | mainbd54d91의 교정된 upgrade/rollback gate | Verify43820299403/release43820299455 success와 실제 summary/drill/smoke 원문을 확인했다. 추가 실행을 요구하는 잔여 항목으로 두지 않는다. |
-| P2 | FaceReview production definition/facts/actor/access 및 GET detail/view 실패, EmotionSummary repeat/new-session/concurrency parity | 원본 oracle 비교·실행 전. |
-| P2 | Infisical G11 중간 실패; FlaskBB G6 order/projection parity | source/DB oracle 재현 전에는 제품 결함으로 승격하지 않는다. |
+| P2 | historical application evidence (retired; not current proof) production definition/facts/actor/access 및 GET detail/view 실패, EmotionSummary repeat/new-session/concurrency parity | 원본 oracle 비교·실행 전. |
+| P2 | historical application evidence (retired; not current proof) G11 중간 실패; historical application evidence (retired; not current proof) G6 order/projection parity | source/DB oracle 재현 전에는 제품 결함으로 승격하지 않는다. |
 | P2 | worker/service actor와 role/tenant/ownership race | 적용 시점과 actor semantics가 열려 있다. |
 | P3 | generic JSON envelope/graph-create/새 DSL primitive | 두 번째 독립 앱 수요 및 호환 영향 입증 전 보류. |
 
 **현재 신뢰할 수 있는 범위:** Core 6917e476의 NULL 의미 회귀, 서비스 PG17 HTTP+DB identity/data/policy 3건, owned retry와 인접 회귀 18건, engine latest·12연결 멱등 replay의 명시 assertion은 실행 증거가 있고 관련 변경은 main에 반영됐다. 같은 소스의 기존 검증은 재사용하되 서로 다른 revision의 결과를 현 main 전체 성공으로 합산하지 않는다. mainbd54d91 Verify와 release full-regression·release package·실제 SDK 설치 smoke·upgrade/rollback도 통과했다. 이 판정은 검증한 선언·assertion·fixture 경계다. 모든 앱 parity, 모든 transaction 조합 및 이번 정책 회귀의 generated SDK 전체 검증은 남아 있다.
 
-**가장 위험한 미검증 의미 경계:** hidden row가 aggregate·to-many·sort·page를 통해 결과에 영향을 주지 않는다는 service policy 비간섭이다. aggregate source policy가 자동 상속되지 않아 명시 where/sourceAccess와 public access가 실제 /read/SDK에서 의도한 집합을 선택하는지 확인해야 한다. tenant 자동 보증 및 FaceReview 운영 definition parity도 열려 있다.
+**가장 위험한 미검증 의미 경계:** hidden row가 aggregate·to-many·sort·page를 통해 결과에 영향을 주지 않는다는 service policy 비간섭이다. aggregate source policy가 자동 상속되지 않아 명시 where/sourceAccess와 public access가 실제 /read/SDK에서 의도한 집합을 선택하는지 확인해야 한다. tenant 자동 보증 및 historical application evidence (retired; not current proof) 운영 definition parity도 열려 있다.
 
 ## 범위·자원 기록
 
@@ -201,7 +203,7 @@ S-01/S-17 성공은 spike-v2-read 엔진과 PostgreSQL fixture 범위다.
 
 발견 결함의 최소 회귀를 먼저 RED로 재현하고 기존 suite를 재사용했다. Core에서는 required assignment·합성 산술·binding·insert·grouped shape·Boolean SQL 호환성을 15개 회귀로 고정했다. 서비스에서는 입력 삽입 순서 불변, 거부 후 DB 불변, 동일 JWT 다음 요청의 정책 변경을 deterministic assertion으로 넣었다. 병렬 요청의 동일 key 단일 효과/11회 replay와 실제 교착 후 원자 상태는 조합 검증이다. 이를 임의 생성 property suite나 원본 앱 차등 시험으로 부르지 않는다.
 
-FaceReview·FlaskBB·Infisical 원본과 동일 시나리오의 HTTP+DB+인가+부수 효과 차등 실행은 이번에 수행하지 않았다. 정책 비간섭의 생성형 property, 조건부 효과의 경합 시점, Money·field deletion·service actor 등 미검증 항목은 위 matrix와 우선순위에 그대로 남긴다. 새 DSL이나 특수 업무를 추가하지 않고 재현된 공통 결함과 기존 제품 release gate를 우선했다. 세 원본 앱을 동시에 실행해 같은 fixture로 비교하는 차등 시험과 임의 생성 property suite는 수행하지 않았으며 이번 완료 근거에 넣지 않는다. 이 두 방법론의 부재를 환경 실패나 원본과의 동등성으로 포장하지 않는다. 후속은 위 P1 권한 비간섭·SDK 정책 경로부터 시작하고 원본 parity/조건 경합을 P2로 검증한다.
+historical application evidence (retired; not current proof)·historical application evidence (retired; not current proof)·historical application evidence (retired; not current proof) 원본과 동일 시나리오의 HTTP+DB+인가+부수 효과 차등 실행은 이번에 수행하지 않았다. 정책 비간섭의 생성형 property, 조건부 효과의 경합 시점, Money·field deletion·service actor 등 미검증 항목은 위 matrix와 우선순위에 그대로 남긴다. 새 DSL이나 특수 업무를 추가하지 않고 재현된 공통 결함과 기존 제품 release gate를 우선했다. 세 원본 앱을 동시에 실행해 같은 fixture로 비교하는 차등 시험과 임의 생성 property suite는 수행하지 않았으며 이번 완료 근거에 넣지 않는다. 이 두 방법론의 부재를 환경 실패나 원본과의 동등성으로 포장하지 않는다. 후속은 위 P1 권한 비간섭·SDK 정책 경로부터 시작하고 원본 parity/조건 경합을 P2로 검증한다.
 
 ## P0-1 시도 — 2026-11-17, e48ee7a
 
@@ -213,11 +215,11 @@ FaceReview·FlaskBB·Infisical 원본과 동일 시나리오의 HTTP+DB+인가+�
 
 **분리된 경로 판정.** 서비스 경로는 `crates/aip-cli/tests/service_flow.rs`의 `SERVICE_POLICY_APP` 및 `service_policy_default_deny_redaction_and_hidden_target_invariants`이고, 제품 service 실행이 `aip-cli`/service runtime을 통해 HTTP와 PostgreSQL을 함께 사용한다. 필수 명령은 `cargo test -p aip-cli --test service_flow --locked -- --nocapture`; 이번에는 실제 실행하지 않았다. compile-only 명령 `env -u PGHOST -u PGPORT -u PGDATABASE -u PGUSER -u PGPASSWORD -u PGSERVICE -u PGSERVICEFILE AIP_TEST_DATABASE_URL='postgres://winterholic@127.0.0.1:58567/aip_test_p0_policy_20261117' AIP_TEST_ADMIN_URL='postgres://winterholic@127.0.0.1:58567/postgres' CARGO_TARGET_DIR=.aip-harness/tmp/p0-policy-20261117/target CARGO_INCREMENTAL=0 cargo test -p aip-cli --test service_flow --locked --no-run`은 exit 0, test executable 생성으로 끝났다. 이 compile 결과는 HTTP/DB assertions 실행 증거가 아니다.
 
-Core PoC 경로는 독립 `spikes/spike-v1-fixture` sema이며 service 제품 엔진과 구별했다. `CARGO_TARGET_DIR=.aip-harness/tmp/p0-policy-20261117/target CARGO_INCREMENTAL=0 cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --test advisories --locked -- --nocapture`는 `2 passed; 0 failed; 0 ignored`였다. 확인된 회귀는 `callerFilter read` + source rows policy + aggregate where 누락 경고, 그리고 explicit where 및 FaceReview fixture에서 해당 경고가 사라지는 경우다. 이는 Core DSL 검사이며 service 결과의 증거가 아니다.
+Core PoC 경로는 독립 `spikes/spike-v1-fixture` sema이며 service 제품 엔진과 구별했다. `CARGO_TARGET_DIR=.aip-harness/tmp/p0-policy-20261117/target CARGO_INCREMENTAL=0 cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --test advisories --locked -- --nocapture`는 `2 passed; 0 failed; 0 ignored`였다. 확인된 회귀는 `callerFilter read` + source rows policy + aggregate where 누락 경고, 그리고 explicit where 및 historical application evidence (retired; not current proof) fixture에서 해당 경고가 사라지는 경우다. 이는 Core DSL 검사이며 service 결과의 증거가 아니다.
 
 `cargo fmt --all --check`는 exit 0, `env -u PGHOST ... CARGO_TARGET_DIR=.aip-harness/tmp/p0-policy-20261117/target CARGO_INCREMENTAL=0 cargo clippy -p aip-cli --all-targets --locked -- -D warnings`는 exit 0이었다. lint는 컴파일/정적 검사이며 PostgreSQL 실행을 의미하지 않는다.
 
-**집계 계약과 호환성.** `spikes/spike-v1-fixture/src/parser.rs`, `ast.rs`, `sema.rs:1641-1665,1715-1766`, `syntax_card.rs:113-127`, `codes.rs:630-645` 및 `product/tests/fixtures/facereview-mysql/facereview.aip`를 확인했다. 선언의 `sourceAccess`는 필수이며 source 행 접근을 결정한다. `where`는 집계 원본 행을 별도로 제한한다. `callerFilter none`은 caller filter를 받지 않고 `read`는 요청 filter를 허용하며, `groupKey`는 per-row 결과를 만든다. standalone aggregate는 source `rows read`를 자동 상속하지 않는 기존 계약이다. 따라서 숨김 행 변화가 결과에 영향을 주지 않아야 하는 집계는 aggregate 자체의 `sourceAccess`/`where`가 그 불변식을 명시해야 한다. `callerFilter read` + 정책 source + 빠진 `where`는 현재 advisory이지 rejection이 아니다. 데이터 집합 전체에 의도적으로 공개한 aggregate는 `sourceAccess` 정책이 이를 허용할 때 의도된 예외이며, 모두 차단하면 FaceReview의 guest/user 공개 Video `watchCount`·`commentCount`와 기존 extension aggregate 경로가 호환성 영향을 받는다. 이 영향은 코드 선언으로 확인했으며 실제 HTTP 결과는 미검증이다.
+**집계 계약과 호환성.** `spikes/spike-v1-fixture/src/parser.rs`, `ast.rs`, `sema.rs:1641-1665,1715-1766`, `syntax_card.rs:113-127`, `codes.rs:630-645` 및 [historical source retired]를 확인했다. 선언의 `sourceAccess`는 필수이며 source 행 접근을 결정한다. `where`는 집계 원본 행을 별도로 제한한다. `callerFilter none`은 caller filter를 받지 않고 `read`는 요청 filter를 허용하며, `groupKey`는 per-row 결과를 만든다. standalone aggregate는 source `rows read`를 자동 상속하지 않는 기존 계약이다. 따라서 숨김 행 변화가 결과에 영향을 주지 않아야 하는 집계는 aggregate 자체의 `sourceAccess`/`where`가 그 불변식을 명시해야 한다. `callerFilter read` + 정책 source + 빠진 `where`는 현재 advisory이지 rejection이 아니다. 데이터 집합 전체에 의도적으로 공개한 aggregate는 `sourceAccess` 정책이 이를 허용할 때 의도된 예외이며, 모두 차단하면 historical application evidence (retired; not current proof)의 guest/user 공개 Video `watchCount`·`commentCount`와 기존 extension aggregate 경로가 호환성 영향을 받는다. 이 영향은 코드 선언으로 확인했으며 실제 HTTP 결과는 미검증이다.
 
 **미검증.** 실제 서비스 baseline, 다른 사용자/조직 숨김, count/min/max/avg, 필드 은닉과 filter/sort side channel, page count/cursor/order, to-one/to-many 조합, row+field 숨김 교차, 정책 변경 다음 요청 재평가, 응답과 DB snapshot 및 hidden-only mutation 불변, 변경 후 제품 회귀·fmt·clippy·RED/GREEN은 모두 미실행이다. DB-backed tests는 skip되거나 성공 처리되지 않았으며 신규 test assertion도 없다. 서비스와 aggregate 경계에 대한 위 판정은 소스 코드 검토이고 실행 결과를 뜻하지 않는다.
 

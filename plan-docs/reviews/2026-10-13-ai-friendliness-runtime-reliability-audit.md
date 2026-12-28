@@ -1,5 +1,7 @@
 # AI 친화성·런타임 신뢰성(결정성·추적성) 감사 (2026-10-13)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 기준: [창시자 심층 감사 지침](../sources/founder-deep-audit-directive-2026-10-13.md)의 "4. AI 친화성"과 "3. 런타임 신뢰성" 중 선언 해석·실행 결과의 결정성, 오류의 추적·재현 가능성.
 > 범위 밖: 설계 의도·문법 완전성·내장 동작·누락 기능(백엔드 포괄성 작업자), 보안·권한·테넌트 격리(보안 작업자). 겹치는 사안은 각 항목의 "겹침"에 메모만 남겼다.
 > 방법: 실제로 잘못된 선언 샘플을 만들어 출력을 관찰하고, 같은 입력을 여러 프로세스·여러 순서로 실행해 비교했다. 실행하지 않은 것은 "미실행"으로 적었다.
@@ -128,7 +130,7 @@
 
 ## F10. 계약 크기
 
-- 측정(`aip contract`, 4개 예제; 바이트): shop 소스 3.1KB → 출력 9.8KB(compact 5.2KB), cms 4.5KB → 35.6KB(19.1KB), saas 12.5KB → 55.3KB(29.9KB), ariari 34.8KB → 173.4KB(90.4KB). 들여쓰기가 compact 대비 87~92%를 더하고, 각 intent의 `errors` 배열이 compact 크기의 24~35%를 차지한다(shop 9종, cms 22종, saas 21종, ariari 76종의 서로 다른 항목이 intent마다 반복).
+- 측정(`aip contract`, 4개 예제; 바이트): shop 소스 3.1KB → 출력 9.8KB(compact 5.2KB), cms 4.5KB → 35.6KB(19.1KB), saas 12.5KB → 55.3KB(29.9KB), historical application evidence (retired; not current proof) 34.8KB → 173.4KB(90.4KB). 들여쓰기가 compact 대비 87~92%를 더하고, 각 intent의 `errors` 배열이 compact 크기의 24~35%를 차지한다(shop 9종, cms 22종, saas 21종, historical application evidence (retired; not current proof) 76종의 서로 다른 항목이 intent마다 반복).
 - 영향: 생성 계약을 그대로 AI 컨텍스트에 넣는 경우에만 문제다. AI가 읽는 정상 경로는 타입이 있는 클라이언트(`gen-ts`: shop 6.1KB, cms 17.2KB)이고, 제품 경로의 `service gen` 결과는 정의(2.9KB) 대비 2.4KB로 작다. 그래서 낮음으로 두었다.
 - 제안(미적용, 공개 계약 형식): `aip contract --compact`, 공통 `errors`를 한 번만 두고 intent는 차이만 기록. 후자는 계약 형식을 바꾼다.
 
@@ -141,7 +143,7 @@
 ## F12. 선언 해석과 실행 결과의 결정성
 
 - 방법과 결과(실행함):
-  - 프로세스 25회 반복: `aip core/ir/ddl/contract/gen-ts/check`를 네 예제(ariari·shop·saas·cms)에, `aip service check`를 정상·오류 샘플 4개에. 출력 SHA가 모두 하나였다(24+4개 조합, 각 distinct=1). Rust `HashMap`의 프로세스별 난수 시드가 출력에 새지 않는다는 근거다.
+  - 프로세스 25회 반복: `aip core/ir/ddl/contract/gen-ts/check`를 네 예제(historical application evidence (retired; not current proof)·shop·saas·cms)에, `aip service check`를 정상·오류 샘플 4개에. 출력 SHA가 모두 하나였다(24+4개 조합, 각 distinct=1). Rust `HashMap`의 프로세스별 난수 시드가 출력에 새지 않는다는 근거다.
   - 선언 순서: 제품 정의는 최상위 선언 블록을 8번 섞어도 `executionDigest`가 같았다(0/8 차이). PoC는 `shop`, `saas`, `cms`에서 섞을 때마다 Core IR digest가 달랐다. 원인을 찾아 보니 차이는 `reactions`(rule·이벤트 처리기·스케줄·webhook) 배열 하나뿐이었다(IR 헤더의 규약: 맵은 `BTreeMap`, 목록은 선언 순서).
 - 판단: 선언 순서가 digest를 바꾸는 것은 `reactions`가 선언 순서를 의미로 삼기 때문이다. 이것이 의도인지는 문서에 없다. 그래서 F7로 이어졌다.
 - 테스트(`spikes/spike-v2-read/tests/determinism.rs`, 4개): 한 프로세스 안에서 40번 로드·계획해도 digest, 읽기 계획 SQL·매개변수·비용, DDL이 같다(`HashMap` 인스턴스마다 시드가 달라 순회 순서가 새면 드러난다). 선언 블록을 뒤집기·회전·고정 시드 섞기로 바꿔도 digest·SQL·DDL이 같다. 필드·멤버·select·filter 순서와 주석·공백도 digest 불변이다. 결함은 찾지 못했다.

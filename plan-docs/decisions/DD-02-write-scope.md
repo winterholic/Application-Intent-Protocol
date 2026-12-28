@@ -1,5 +1,7 @@
 # DD-02. 쓰기에서 호출자는 무엇을 표현하고, 서버는 무엇을 쥐는가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 결정 상태: **잠정 합의** (새 기준: [B §5](../alignment/B-decision-reclassification.md#5-dd-문서의-현재-처리-상태))
 > 기존 에이전트 리뷰·추천은 이전 지침 아래 작성된 검토 이력이다. 제안 본문은 보존하되 새 원문과 B의 확정 기준에 충돌하면 그 기준을 우선한다.
 > 범위: 쓰기(생성·수정·삭제·관계·상태 전이·일괄). 읽기는 DD-01, 작성 방식은 DD-04, 트랜잭션·외부 효과의 세부 의미는 T11.
@@ -21,13 +23,13 @@
 
 ---
 
-## B. 실제 개발 시나리오: 아리아리의 쓰기 네 가지
+## B. 실제 개발 시나리오: historical application evidence (retired; not current proof)의 쓰기 네 가지
 
 ### B.1 기존 코드 (`기존 코드`)
 
-아리아리 백엔드의 쓰기 매핑 어노테이션(`@Post/Put/Patch/DeleteMapping`) 문자열은 93개다(POST 52, PUT 13, PATCH 6, DELETE 22). 그중 3개는 주석 처리돼 있어(`domain/club/financial/FinancialRecordController.java` 52·62행, `domain/club/clubmember/ClubMemberController.java` 64행) 활성 형태는 90개다. 실제 런타임 엔드포인트 수는 확인 필요.
+historical application evidence (retired; not current proof) 백엔드의 쓰기 매핑 어노테이션(`@Post/Put/Patch/DeleteMapping`) 문자열은 93개다(POST 52, PUT 13, PATCH 6, DELETE 22). 그중 3개는 주석 처리돼 있어(`domain/club/financial/FinancialRecordController.java` 52·62행, `domain/club/clubmember/ClubMemberController.java` 64행) 활성 형태는 90개다. 실제 런타임 엔드포인트 수는 확인 필요.
 
-난이도가 다른 넷을 골랐다. 경로는 `ariari-backend/src/main/java/com/ariari/ariari/` 기준.
+난이도가 다른 넷을 골랐다. 경로는 [historical source retired] 기준.
 
 | # | 동작 | 위치 | 코드상 규칙 |
 |---|---|---|---|
@@ -45,14 +47,14 @@
 
 ### B.2 지난 AIP PoC (`기존 코드`, `.aip`)
 
-| # | PoC (`aip/examples/ariari/app.aip`) |
+| # | PoC ([historical source retired]) |
 |---|---|
 | W1 | 없음. 알림 리소스 자체가 없다 |
 | W2 | `Member.nickname`과 `unique (nickname) else NICKNAME_TAKEN` 선언(71·76행)은 있으나 닉네임 변경 command는 없다 |
 | W3 | `ChangeMemberRole` command(253~259행): ADMIN만(`adminOf`), ADMIN으로 변경 금지(255행), 자기 역할 변경 금지(256행) |
 | W4 | `EntrustAdmin` command(261~269행): 자기 위임 금지(263행), 활성 대상만(264행) |
 
-불변식 "동아리마다 ADMIN 정확히 1명"은 `ClubMember`에 선언돼 있고(130행 `exactly one where role = ADMIN per club`, 탈퇴 시 승계 `repair` 131행~), e2e가 두 번째 ADMIN을 SQL로 직접 만들 때 DB가 거부하는 것과 승계를 검증한다(`crates/aip-cli/tests/ariari_e2e.rs` 157~176행). **불변식을 데이터 쪽에 두는 방식은 PoC에 이미 있다.**
+불변식 "동아리마다 ADMIN 정확히 1명"은 `ClubMember`에 선언돼 있고(130행 `exactly one where role = ADMIN per club`, 탈퇴 시 승계 `repair` 131행~), e2e가 두 번째 ADMIN을 SQL로 직접 만들 때 DB가 거부하는 것과 승계를 검증한다([historical source retired] 157~176행). **불변식을 데이터 쪽에 두는 방식은 PoC에 이미 있다.**
 
 ### B.3 새 요구가 들어왔을 때
 
@@ -184,10 +186,10 @@ DD-01 v3의 I1~I7에 대응하는 쓰기 쪽 층 1. 관찰 가능한 성질로 �
 
 | # | 실험 | 확인하는 것 |
 |---|---|---|
-| E1 | 아리아리 활성 쓰기 매핑 90개를 C.1 판정 규칙으로 "표준 쓰기(capability 종류별) / 표준 transfer 형식 후보 / 확장 동작"으로 분류. 대안별로 **서버 변경 수(capability·정책·불변식·확장 동작별로 나눠서), 같은 의도의 중복 표현 수, 권한 확대 검토 수**를 센다. C'로만 줄어드는 경우(단독으로 안전한 동작들의 묶음)의 빈도도 센다. 판정 규칙의 반례 수집 | B+와 C'의 실제 차이, 판정 규칙이 기계적인지 |
+| E1 | historical application evidence (retired; not current proof) 활성 쓰기 매핑 90개를 C.1 판정 규칙으로 "표준 쓰기(capability 종류별) / 표준 transfer 형식 후보 / 확장 동작"으로 분류. 대안별로 **서버 변경 수(capability·정책·불변식·확장 동작별로 나눠서), 같은 의도의 중복 표현 수, 권한 확대 검토 수**를 센다. C'로만 줄어드는 경우(단독으로 안전한 동작들의 묶음)의 빈도도 센다. 판정 규칙의 반례 수집 | B+와 C'의 실제 차이, 판정 규칙이 기계적인지 |
 | E2 | W1~W4를 A·B+·C' 개념 예시로 쓰고, 관찰 2~4의 결함(닉네임 경쟁, W3 경로 규칙, W4 자기 위임)과 동시 위임 write skew가 재현되는지 판정 | 불변식(W-I5)이 대안과 무관하게 막는지 |
 | E3 | 공격 요청 모음으로 W-I1~W-I11 판정: 필드 확대, 전이 우회, 일괄 범위 폭발, 묶음 부분 실패, 동시 위임, 재전송, 거부 사유 오라클, 확장 경유 우회, 감사 대상 동작을 감사 기록 없이 커밋 시도 | 층 1이 서는지 |
-| E4 | 아리아리 원본 결함 목록 중 쓰기 관련 결함이 어느 대안·어느 불변식에서 구조적으로 사라지는지 | 결함 예방력 |
+| E4 | historical application evidence (retired; not current proof) 원본 결함 목록 중 쓰기 관련 결함이 어느 대안·어느 불변식에서 구조적으로 사라지는지 | 결함 예방력 |
 
 ---
 

@@ -1,5 +1,7 @@
 # WP1 (P0-B 제한 산술) 구현 노트
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 WP2를 같은 브랜치에서 이어 받는 작업자를 위한 메모다. 결정은 [decisions.md](decisions.md) P0-B, 시험은 [test-plan.md](test-plan.md)가 기준이다. 아래는 코드에서 확인한 변경 경로와 함정이다.
 
 ## 변경 경로 (한 줄 요약)
@@ -30,7 +32,7 @@ WP2를 같은 브랜치에서 이어 받는 작업자를 위한 메모다. 결�
 4. **tsc 시험**: 새 worktree에는 `node_modules`가 없다. `spikes/spike-0-ts`에서 `npm ci`를 하거나 `AIP_TSC`로 tsc 경로를 준다.
 5. **PG 시험 환경**: `unset PGHOST PGPORT`, `AIP_TEST_DATABASE_URL`·`AIP_TEST_ADMIN_URL`을 작업 전용 PG 17 컨테이너로 준다. 시험 스키마 이름은 프로세스마다 하나다.
 6. **V-1 비교는 기준 바이너리가 필요하다**: 기준 SHA를 별도 worktree와 별도 `CARGO_TARGET_DIR`로 빌드해 `service check`·`core --digest`·`core`·`service gen`(ts, python)을 저장소 정의 전부에 돌려 `diff -r` 한다. 이번 결과는 기존 정의 46개 출력이 동일했고, 차이는 이 묶음이 일부러 바꾼 것(새 문법 fixture 4개, compose 진단 문구 `patch/expect/input`)과 python 생성 panic 로그의 스레드 번호뿐이었다.
-7. `facereview-mysql` fixture는 python 생성이 기준과 같은 이유로 panic한다(`python.rs:56`, 이 묶음 이전부터).
+7. [historical source retired] fixture는 python 생성이 기준과 같은 이유로 panic한다(`python.rs:56`, 이 묶음 이전부터).
 
 ## 독립 검토(review-decisions.md 3절, 설계 브랜치 50f2bc27) 반영
 

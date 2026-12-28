@@ -1,5 +1,7 @@
 # SEC-07 / SEC-10 / SEC-11 / SEC-13 / SEC-14: audit completeness, secret Debug redaction, and decision memos
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 2026-12-26. Base main `87509b88`. Statuses are unchanged: all five IDs stay IN_PROGRESS. This file does not edit the shared ledger and does not promote any DONE count. No release, production DB, real provider or real account was touched. Verification used a disposable PostgreSQL 17 cluster on loopback port 55614 (own scratch directory, removed at the end).
 
 ## Gate (docs/PRINCIPLES.md section 4) for the implemented changes
@@ -53,13 +55,13 @@ Compatibility: opt-in; absent table or no grants means behavior is identical. Ne
 
 Current: PostgreSQL product path relies on the external IdP; a MySQL-only feature has a mailbox challenge store with digest at rest, attempts, single use and replacement (`mysql_auth_sessions.rs`). Known store gaps recorded in `sec13-account-lifetime-boundary-2026-12-25.md`: one code serves both confirmation and reset, a resend resets the attempt budget, no cross-issue frequency cap, same-value collision in stale cleanup, unknown provider delivery outcome.
 
-Options. A: IdP only (status quo). B: server-owned challenge store for PostgreSQL mirroring the MySQL store, with purpose, subject and target-digest binding, expiry, single consume, attempt counter committed outside the rolling-back business transaction, resend floor, uniform responses against enumeration, and delivery through the existing outbox/external-effect path (provider is an adapter, not built in). C: a DSL `verification` form (PoC `ariari` style).
+Options. A: IdP only (status quo). B: server-owned challenge store for PostgreSQL mirroring the MySQL store, with purpose, subject and target-digest binding, expiry, single consume, attempt counter committed outside the rolling-back business transaction, resend floor, uniform responses against enumeration, and delivery through the existing outbox/external-effect path (provider is an adapter, not built in). C: a DSL `verification` form (PoC [historical source retired] style).
 
 Recommendation: B first, as infrastructure with HTTP routes only when configured, bind purpose separately for confirmation and reset, carry a generation counter so a resend invalidates the earlier code and keeps the attempt budget, and treat delivery as an at-least-once effect with an unknown outcome state. Needs approval for the new routes (wire) and the new infra table; no custom IdP implied. Real delivery proof needs an authorized provider; a local fixture can prove everything else.
 
 ### SEC-14 consent and personal data lifecycle (K02)
 
-Current: native owner-scoped job/file stores with expiry; logical encrypted-row deletion; PoC CMS/ariari consent, export and erase are historical evidence only (`sec14-native-owner-retention-boundary-2026-12-25.md`).
+Current: native owner-scoped job/file stores with expiry; logical encrypted-row deletion; PoC [historical source retired] consent, export and erase are historical evidence only (`sec14-native-owner-retention-boundary-2026-12-25.md`).
 
 Options. A: apps compose consent with ordinary resources and policies. B: server ledger of (subject, purpose, version, given, withdrawn) plus a policy predicate to check it, an export job producing an expiring owner-scoped file, and an erase operation with a per-resource disposition (delete, anonymize, retain by invariant). C: full privacy DSL.
 

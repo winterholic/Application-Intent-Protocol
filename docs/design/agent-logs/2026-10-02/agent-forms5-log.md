@@ -1,5 +1,7 @@
 # forms5 log
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 ## 0. 시작 관찰
 - 골든 기준선 사본: scratchpad/base5/{pg,cli}.
 - 로컬 PG 17.11, pg_trgm/unaccent 확장 사용 가능(pg_available_extensions 확인).
@@ -13,7 +15,7 @@
 - 색인: 엔티티 테이블에 `__search_<이름>` tsvector 생성 컬럼(STORED) + GIN. 트리거가 아니라 생성 컬럼인 이유: raw SQL을 포함해 행이 바뀌는 모든 경로에서 색인이 뒤처질 수 없다. 가중치 생략은 D(PG 기본). history 엔티티는 버전 스냅숏(to_jsonb)과 versioned 변경 판정에서 이 컬럼을 뺐다(임시 DB로 확인: history data에 컬럼 없음, 편집당 version 1 증가).
 - 질의: `websearch_to_tsquery`(단어 AND, or, "구절", -제외). 정렬 `rank desc, id`(id 방향은 기존 keyset 규칙대로 마지막 키 방향을 따라 desc). 명시한 `sort by`가 있으면 그것 + id.
 - 일치도(rank) 표현: 엔티티 필드로 만들면 엔티티 스키마가 검색마다 달라지고 `rank` 필드를 가진 엔티티(08:358 `rank: Text position`)와 충돌한다. 그래서 IR에 `QuerySource::Search{search, query, alias}`와 `Node::SearchRank{alias}`(타입 Decimal)를 추가했다(SQL 개념 없음: 일치도는 "클수록 좋은 Decimal"). `r.rank`는 엔티티에 `rank` 필드가 있어도 일치도로 읽힌다(문법에 명시). `ts_rank`(float4)를 `round(..::numeric, 6)`로 반올림해 Decimal로 낸다: Decimal은 문자열로 전달되고(예: "0.607927"), 커서 비교가 정확하다. 검증은 validate I122(미존재 검색, 별칭 밖의 rank), analyze E316/E314, sema E103/E104/E201. CORE_IR_VERSION 0.7 -> 0.8, 단언 테스트 ir_version_is_0_8 (이후 Part C로 0.9, ir_version_is_0_9).
-- keyset: 커서는 (일치도, id). 커서가 JSON 숫자로 오가며 후행 0이 사라지므로 일치도 동률 비교만 numeric 비교로 했다(기존 키 타입은 text 비교 그대로: ariari/shop 골든 불변). 일치도는 행 자신과 질의에만 의존해(ts_rank는 컬렉션 통계를 쓰지 않음) 행이 추가돼도 기존 행의 키가 안 바뀐다. e2e: 25행 동률 + 첫 페이지 뒤 4행 추가(동률 3행, 더 높은 일치도 1행) -> 중복 0, 누락 0.
+- keyset: 커서는 (일치도, id). 커서가 JSON 숫자로 오가며 후행 0이 사라지므로 일치도 동률 비교만 numeric 비교로 했다(기존 키 타입은 text 비교 그대로: [historical source retired] 골든 불변). 일치도는 행 자신과 질의에만 의존해(ts_rank는 컬렉션 통계를 쓰지 않음) 행이 추가돼도 기존 행의 키가 안 바뀐다. e2e: 25행 동률 + 첫 페이지 뒤 4행 추가(동률 3행, 더 높은 일치도 1행) -> 중복 0, 누락 0.
 - 빈 질의: 파라미터 타입 `Text(1..100, trim)`이 ""와 공백을 INPUT.INVALID로 거부(검증 오류). 구두점뿐("!!!")이거나 불용어뿐("the")은 tsquery가 비어 빈 결과(오류 아님, has_more false). 근거: 사용자가 입력은 했고 검색어로서 의미가 없을 뿐이다. 모든 행을 돌려주는 쪽이 위험(데이터 노출).
 - 가시성/테넌트/총계: list_sql 공용 경로라 visible to, 소프트 삭제, 앵커 테넌트 필터가 그대로 걸린다. 쿼리 페이지 응답에는 총계가 없고 `has_more`/`next_cursor`만 있다. 모르는 사람의 검색은 `has_more=false`로 e2e 확인. 테넌트 범위 엔티티의 검색은 앵커 파라미터가 없으면 E314. `publishable` 엔티티의 검색은 E316으로 거부(읽는 쪽이 게시본 테이블이고 색인은 작업본에 있음).
 - 한국어: `simple` 설정 + 질의를 `websearch_to_tsquery('simple', q)`로 만든 뒤 각 단어를 접두 일치(`'단어':*`)로 바꾼다. pg_trgm은 로컬에 있으나(확인) 쓰지 않았다: 확장 의존이 생기고 가중치와 순위는 tsvector에서만 되기 때문. DB 로케일 영향 확인: en_US.UTF-8과 C 로케일 둘 다 한글이 단어로 분리됨. 한계(e2e로 고정): "개발"로 "자바개발자"를 못 찾음(합성어), 질의 단어 AND, 어간 변화 못 찾음. 경고 AIP-W603(레지스트리 title/explain/fix), 계약 `queries.<Q>.guarantees.search`에 {language, query_syntax, order, match, approximate} 노출. 영어 등은 PG 어간 처리.
@@ -40,9 +42,9 @@
 - 실서버 스모크(aip run --dev-auth --allow-private-webhook-targets, DB aip_smoke5, 포트 4177, python 수신 4991): SearchTasks rank "0.668720", SearchProjects(한국어) 응답, AddEndpoint의 secret으로 수신된 AIP-Signature를 별도 파이썬 hmac으로 검증 True, 전달 상태 DELIVERED/1. 끝에 pkill 했고 서버, DB, 임시 파일 모두 정리.
 
 ## 골든 diff 요약 (기준선 scratchpad/base5)
-- ariari.plan.json, shop.plan.json, cms.plan.json: 바이트 불변(diff -q 확인). 기존 sema_ok_* 플랜 골든도 불변. 신규: sema_ok_search.plan.json, sema_ok_outbound.plan.json.
+- [historical source retired], shop.plan.json, cms.plan.json: 바이트 불변(diff -q 확인). 기존 sema_ok_* 플랜 골든도 불변. 신규: sema_ok_search.plan.json, sema_ok_outbound.plan.json.
 - saas.plan.json: 의도된 변경만(검색 생성 컬럼/GIN DDL, W603 진단, notes 컬럼과 CreateTask notes 파라미터, SearchTasks/SearchProjects/AddEndpoint/ProjectEndpoints 신규 intent, Endpoint 테이블/CHECK/_aip_outbound_* 테이블, 핸들러 outbound_Endpoint_TaskCompleted, program.outbound).
-- 계약/클라이언트 골든: ariari, shop, cms는 core_ir 버전 문자열 한 줄(0.7 -> 0.9)만. saas는 위 intent들과 guarantees.search, outbound_webhooks(describe) 추가.
+- 계약/클라이언트 골든: historical application evidence (retired; not current proof), shop, cms는 core_ir 버전 문자열 한 줄(0.7 -> 0.9)만. saas는 위 intent들과 guarantees.search, outbound_webhooks(describe) 추가.
 - spec/diagnostics.md, code_sites.snap 재생성(E316, E317, W603, I122 추가, E208/E314 설명 갱신). examples/*/client/aip.ts 4개 재생성.
 
 ## 변경 파일
@@ -51,7 +53,7 @@
 - 계획/백엔드: crates/aip-plan/src/lib.rs, crates/aip-pg/src/{lib,schema,ddl,plan,sqlexpr}.rs, crates/aip-pg/src/plan/outbound.rs(신규)
 - 런타임: crates/aip-runtime/src/{outbound(신규),engine,dispatch,lib}.rs, crates/aip-runtime/Cargo.toml, crates/aip-cli/src/main.rs
 - 계약: crates/aip-contract/src/{lib,forms}.rs
-- 예제: examples/saas/app.aip, examples/{ariari,shop,saas,cms}/client/aip.ts
+- 예제: examples/saas/app.aip, examples/{historical application evidence (retired; not current proof),shop,saas,cms}/client/aip.ts
 - 테스트: crates/aip-cli/tests/{search_e2e,outbound_e2e}.rs(신규), common/mod.rs, unavailable.rs, cms_e2e.rs(Engine 필드), crates/aip-cli/Cargo.toml(axum dev-dep), crates/aip-sema/tests/core_ir.rs(0.9), conformance/sema 신규 29개 파일(ok_search, ok_outbound, search_*, outbound_*, signing_secret_*), crates/aip-pg/tests/golden/*, crates/aip-cli/tests/golden/*
 - 문서: spec/grammar.md(search, outbound webhooks 의미 절), spec/diagnostics.md(재생성), docs/DECISIONS.md(D-P22, D-P23), docs/design/09-verification-log.md
 
@@ -70,5 +72,5 @@
 - cargo fmt --all && cargo clippy -q --workspace --all-targets -> 출력        0 줄(경고 0)
 - cargo test -q --workspace --no-fail-fast -> passed 131 failed 0
 - ./target/debug/aip check-docs docs spec README.md -> 69 blocks: 62 parsed, 0 failed, 7 skipped (fragments with '...')
-- tsc(--ignoreConfig --noEmit --strict --target es2022 --lib es2022,dom) examples/{ariari,shop,saas,cms}/client/aip.ts -> 4개 모두 exit 0
+- tsc(--ignoreConfig --noEmit --strict --target es2022 --lib es2022,dom) examples/{historical application evidence (retired; not current proof),shop,saas,cms}/client/aip.ts -> 4개 모두 exit 0
 - pkill -f "aip run" -> 서버 없음(pgrep 0건)

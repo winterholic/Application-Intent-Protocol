@@ -1,8 +1,8 @@
-use serde_json::{json, Value};
-use aip_definition_checks::load_checked;
 use aip_definition::{digest, Form};
+use aip_definition_checks::load_checked;
 use aip_read::plan::{plan_read, Caller};
 use aip_sdk_gen::contract_ts;
+use serde_json::{json, Value};
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
 const ETS: &str = include_str!("../../aip-definition/fixture/recruitment.e.ts");

@@ -11,9 +11,9 @@ use super::*;
 use crate::mysql_catalog::{CatalogDefault, CatalogError, LogicalType};
 use crate::mysql_driver::{META_TABLE, MysqlDriver, begin_meta_bootstrap, catalog_fingerprint_on_conn, pin_bound_tables_on_conn, validate_ident};
 use crate::mysql_external::view_statements;
+use aip_read::external::Mapping;
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Row, TxOpts, from_row_opt};
-use aip_read::external::Mapping;
 
 const MODE: &str = "mysql-external-v1";
 const JOURNAL_TABLE: &str = "aip_journal";

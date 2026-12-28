@@ -2,13 +2,12 @@
 //! This tests logical PostgreSQL row deletion, never physical erasure, KEK destruction,
 //! backup removal or listener/operational activation.
 use aip_crypto::{cell::parse_header, provider::LocalProvider};
+use aip_definition::{load_str, Form};
 use aip_execution::{
     encryption::{DekStore, Scope},
     read_opener::StoreOpener,
     write_sealer::StoreSealer,
 };
-use serde_json::{json, Value};
-use aip_definition::{load_str, Form};
 use aip_read::{
     connect,
     opened::execute_opened,
@@ -16,6 +15,7 @@ use aip_read::{
     sqlgen,
 };
 use aip_write::{apply, audit_ddl, bundle, set_audit_table, Knobs};
+use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio_postgres::Client;
 

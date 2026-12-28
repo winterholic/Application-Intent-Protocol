@@ -2,7 +2,6 @@
 //! `PROBE` tally line per round. They are `#[ignore]`d because the schema name is a process-wide setting: run one per process,
 //! `cargo test --features test-db --test concurrency_probe_http -- --ignored --nocapture --exact <name>`, and `PROBE_ROUNDS=<n>`
 //! sets the repetitions (default 5). Assertions cover only invariants that must always hold (no partial commit, bounds, one winner).
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, id_wire::IdWire, sqlgen};
 use aip_sdk_gen::contract_fingerprint_with_all_extensions;
@@ -13,6 +12,7 @@ use aip_transport::{
         WorkerLaunchConfig,
     },
 };
+use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     fs,

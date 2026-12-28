@@ -68,7 +68,7 @@ I("DATA-22", 7, "L:server_cache_none(1 passed), {V/no_server_cache}",
   "서버 결과 캐시가 없다는 설계로 RESOLVED_BY_DESIGN. SDK 로컬 캐시는 별개. 기능이 아니라 의도적 제외.")
 I("DATA-23", 1, "{V/value_boundary}{V/scalar_email_date}, product/tests/sdk-contract-semantics.test.mjs (S)",
   "공통 경계값·정규화(Time/Date/Decimal)만. 자동 trim·Unicode 정규화·이메일 정규화는 없다.")
-I("DATA-24", 6, "{V/diagnostics}{V/flaskbb_read_plan}, 정의 수준 index 조언(DX-05 dev-checks)",
+I("DATA-24", 6, "{V/diagnostics}historical application-specific planner trial retired, 정의 수준 index 조언(DX-05 dev-checks)",
   "수용 문장은 '실제 DB 측정'이지만 근거는 정의 기반 조언과 EXPLAIN 시험까지다(체크리스트가 '라이브 advisor 아님'이라 적음). 실 부하 측정 근거는 확인 필요.", ov=True)
 
 # ---- SEC

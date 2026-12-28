@@ -1,8 +1,8 @@
-use serde_json::{json, Value};
 use aip_read::{
     id_wire::IdWire,
     plan::{Caller, Reject},
 };
+use serde_json::{json, Value};
 use tokio_postgres::{types::ToSql, Client};
 
 pub(crate) async fn authorize(db: &Client, facts: &Value, name: &str, input: &Value, caller: &Caller, wire: IdWire) -> Result<(), Reject> {

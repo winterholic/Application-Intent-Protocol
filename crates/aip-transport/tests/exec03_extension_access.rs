@@ -3,9 +3,9 @@
 //! the actor policy (`working` and ownership) binds every ctx call; a synchronous write extension rolls back everything on failure
 //! while a durable job keeps each committed effect exactly once; paging shows only the caller's own rows.
 mod exec_support;
+use aip_transport::{infrastructure::Infrastructure, server::WorkerLang};
 use exec_support::*;
 use serde_json::{json, Value};
-use aip_transport::{infrastructure::Infrastructure, server::WorkerLang};
 
 const SETUP: &str = "INSERT INTO {schema}.member(id,suspended) VALUES(1,false),(2,false),(3,true);
     INSERT INTO {schema}.tally(id,owner_id,total,version) VALUES(11,1,0,0),(12,1,0,0),(13,1,0,0),(14,1,0,0),(15,1,0,0),(16,1,0,0),(17,1,0,0),(18,1,0,0),(21,2,0,0),(31,3,0,0)";

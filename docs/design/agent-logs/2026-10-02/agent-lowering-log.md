@@ -1,5 +1,7 @@
 # agent-lowering-log (to_core / validate / aip core)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 ## 단계 1: 명세 읽기 (aip-ir lib.rs, forms.rs, ast.rs, model.rs, check.rs, lower.rs, shape.rs, schema.rs)
 관찰:
 - check.rs::name(): 이름 해석 순서는 (1) scopes 의 vars (param/let/bind/alias/event binding), (2) row 필드 (scope.row, 안쪽 스코프부터), (3) 대문자 이름이면 enum 값, (4) 그 외는 AIP-E104. config/flag 이름을 expression 에서 해석하는 분기는 없음 (flag(X) 인자도 같은 경로로 E104).
@@ -26,7 +28,7 @@
 ## 단계 5: 테스트 crates/aip-sema/tests/core_ir.rs (13개)
 - (a) 두 예제: validate 0, Unknown 타입 0, Unresolved 노트 0. (b) JSON 왕복 == 원본. (c) 두 번 하강 digest 동일. (d) 주석/빈 줄만 다른 소스 digest 동일 + 대조(소스맵은 달라야 함). (e) enum 값 추가 / Text 범위 변경 -> digest 다름.
 - 추가: 이름 종류(Param/Local/RowField/EnumValue/Pred/Field.entity), 설탕 제거(spread 펼침, shorthand), 선언 타입 refinement 유지, Idempotency/Shape::None, 탐지기 negative control, 정합 conformance 케이스 하강 후 validate 0.
-- Unknown 타입 식: ariari 0, shop 0 (위치 목록 없음).
+- Unknown 타입 식: historical application evidence (retired; not current proof) 0, shop 0 (위치 목록 없음).
 
 ## 관찰 (판정 아님)
 - aip-pg shape.rs 출력과 비교: 두 예제 intent 84개의 output 구조(필드 집합, 중첩, nullable)가 IR Shape 와 모두 일치 (ad hoc 스크립트, 커밋 안 함; json 타입은 pg 쪽이 `other` 로 표기해서 동일 취급).
@@ -43,7 +45,7 @@
 
 ## 하강하지 못했거나 근사한 구문
 1. `actor X via auth.oidc(kakao)`: 식별자 인자(kakao, google)는 Text 리터럴로 근사 (Callee 인자에 symbol 표현 없음).
-2. `RichText(policy: basic)` (ariari 45:9, 335:9): 옵션 policy 는 IR Type::RichText 에 필드가 없어 버려짐 (노트 Proposal).
+2. `RichText(policy: basic)` (historical application evidence (retired; not current proof) 45:9, 335:9): 옵션 policy 는 IR Type::RichText 에 필드가 없어 버려짐 (노트 Proposal).
 3. `update ... via path alias`: 앞선 Let 로 근사.
 4. `Is` 타입 테스트(`x is Entity`, 액터 엔티티): Pred{name=엔티티명} 로 근사 + 노트. (예제에는 없음.)
 5. `x in <Range 값>`: InSet 로 하강 (InRange 는 `[lo, hi)` 리터럴 전용). (예제 사용 여부 확인 못함.)
@@ -67,4 +69,4 @@
 - Node::InSet 과 Range 멤버십의 구분 (필요하면 InRangeValue).
 
 ## 미해석 이름 목록
-없음 (ariari, shop, 정합 conformance 케이스 전부 Unresolved 노트 0).
+없음 (historical application evidence (retired; not current proof), shop, 정합 conformance 케이스 전부 Unresolved 노트 0).

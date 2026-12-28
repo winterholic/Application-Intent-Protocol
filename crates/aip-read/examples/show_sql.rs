@@ -1,6 +1,6 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller};
+use serde_json::json;
 
 fn main() {
     let f = load_str(include_str!("../../aip-definition/fixture/recruitment.aip"), Form::A).unwrap().execution;

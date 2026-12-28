@@ -6,13 +6,13 @@
 //! TTL, and DDL that arrives mid-request waits on the metadata lock until the transaction ends.
 use crate::mysql_catalog::CatalogError;
 use crate::mysql_driver::{MysqlDeploymentFence, MysqlDriver};
-use mysql_async::Row;
-use mysql_async::prelude::Queryable;
-use serde_json::Value;
 use aip_read::backend::{BackendFuture, RelationalBackend, RelationalWorkerWriteStart};
 use aip_read::id_wire::IdWire;
 use aip_read::plan::{Caller, MAX_OUTPUT_BYTES, Plan, Reject};
 use aip_read::sqlgen::Dialect;
+use mysql_async::Row;
+use mysql_async::prelude::Queryable;
+use serde_json::Value;
 
 pub struct MysqlBackend {
     driver: MysqlDriver,

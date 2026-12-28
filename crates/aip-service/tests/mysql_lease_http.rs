@@ -5,8 +5,8 @@
 //! accepting the token, so every refusal below is the lease and not an earlier check. Run with `-- --ignored` against a run-owned
 //! container.
 mod support;
-use serde_json::{Value, json};
 use aip_transport::infrastructure::Infrastructure;
+use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 use support::{Fixture, Options, SERIAL};

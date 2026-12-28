@@ -1,9 +1,9 @@
 //! V3-2: 아리아리 일괄 승인을 W2(서버 정의 전이)·W0(공개 동작 묶음)·W1(서버 선언 범위의 조합)로 같은 반례 표에 돌린다.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::Caller;
 use aip_read::{connect, sqlgen};
 use aip_write::{apply, bundle, compose, Knobs};
+use serde_json::{json, Value};
 use std::time::Duration;
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");

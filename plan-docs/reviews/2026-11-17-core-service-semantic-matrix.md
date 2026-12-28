@@ -1,5 +1,7 @@
 # Core · Product Service 의미 지원 매트릭스
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 - 기준 revision: 86c8d381474ae4bff01025a851f39b4a0a5ddaac (origin/main, 2026-11-17)
 - 검토 경로: Core .aipoc → syntax → sema → Core IR → plan → PG; Service .aip → checked service facts → V6 HTTP → V3 write / V2 read → PostgreSQL
 - 목적: 공통 의미가 다르게 구현되는 회귀를 막고, 범위가 다른 기능은 unsupported로 고정한다. 이 문서는 설계 문서만으로 실행 지원을 주장하지 않는다.
@@ -17,7 +19,7 @@
 | 부분 수정 · 값 보존 | Core의 선언형 command 실행은 지원하지만 Service patch wire 요청과 같은 부분 patch contract는 fixture 지원 목록에 없다. | 지원. HTTP /apply에서 생략한 필드는 보존하고 explicit null은 nullable 필드를 비운다. | 아니오. API별 의미다. | 예. Service는 transition patch 입력, Core는 선언형 effect 실행이다. | Core transaction 경계 `crates/aip-runtime/src/engine.rs:392-395,444-458`; Service `crates/aip-cli/tests/service_flow.rs:531-545` |
 | 타입 검증 · 출력 계약 | 지원. runtime에서 Decimal(10,2) 경계 값을 정확한 문자열로 반환한다. | 지원. HTTP wire와 저장소에서 경계 문자열을 유지한다. | 이 fixture의 Decimal 경계 값은 동일하다. 다른 precision/scale 전체 호환성은 범위 밖이다. | 부분적으로 예. Decimal aggregate는 Service unsupported이며 공통 필드 wire 비교에서 제외한다. | Core `crates/aip-cli/tests/core_semantic_fixture.rs:106-110`; Service `crates/aip-cli/tests/service_flow.rs:506-509,539-544` |
 | 정책 평가 | Core query/command allow는 지원하지만 field 단위 read redaction과 이 fixture의 `policyNull`/`policyVisible` 출력 의미는 지원하지 않는다. | 지원. fieldRead predicate가 UNKNOWN일 때 null redaction, TRUE일 때 값을 반환한다. | 이 두 expected 키는 Core에서 unsupported로 표시한다. 이를 row visibility로 바꾸면 행 자체가 사라져 field redaction과 다른 결과다. | 예. 제품 DSL의 fieldRead와 Core query allow/row visibility는 다른 정책 계약이다. | Core fixture 경로 선언과 unsupported 이유 `conformance/semantic-v1.json:22-41`, 경로 검증 `crates/aip-sema/tests/shared_semantic_fixture.rs:35-51`; Service `crates/aip-cli/tests/service_flow.rs:91,514-515` |
-| 트랜잭션 원자성 · 실패 | 지원. Core command는 SQL transaction 경계에서 효과를 수행하고 실패하면 rollback한다. | Service owned SQL write는 transaction을 사용하며 확정/불확실한 commit 실패를 구분한다. | 단일 DB transaction의 all-or-nothing 의미는 같다. 재시도/외부 효과 경계는 별도 계약이다. | 예. 소유권·재실행 안전성에 따라 retry 범위가 다르다. | Core `crates/aip-cli/tests/ariari_e2e.rs:499-510`, `crates/aip-runtime/src/engine.rs:392-395,444-458`; Service `spikes/spike-v3-write/tests/commit_classification.rs:133-160`, `spikes/spike-v6-transport/src/lib.rs:246-277` |
+| 트랜잭션 원자성 · 실패 | 지원. Core command는 SQL transaction 경계에서 효과를 수행하고 실패하면 rollback한다. | Service owned SQL write는 transaction을 사용하며 확정/불확실한 commit 실패를 구분한다. | 단일 DB transaction의 all-or-nothing 의미는 같다. 재시도/외부 효과 경계는 별도 계약이다. | 예. 소유권·재실행 안전성에 따라 retry 범위가 다르다. | Core [historical source retired], `crates/aip-runtime/src/engine.rs:392-395,444-458`; Service `spikes/spike-v3-write/tests/commit_classification.rs:133-160`, `spikes/spike-v6-transport/src/lib.rs:246-277` |
 
 ## `semantic-v1.json` expected 키별 실행 커버리지
 

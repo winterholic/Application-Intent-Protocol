@@ -2,10 +2,10 @@
 //! (`allow not exists Booking ... status = CONFIRMED`) cannot stop two requests that change two different rows at the
 //! same time. The scenario is the audit's double booking. Transitions whose `allow`/`from`/`check` read other rows run
 //! in SERIALIZABLE and the server retries a serialization failure (40001) or a deadlock (40P01) up to 3 times.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};
 use aip_write::{apply, Knobs};
+use serde_json::{json, Value};
 
 const DB: &str = aip_test_support::test_database_url!();
 const SPEC: &str = r#"

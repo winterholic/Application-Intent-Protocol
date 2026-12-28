@@ -4,9 +4,9 @@
 //! cover what the single-transition route already guarantees, now for bundles: all-or-nothing, an idempotency key that
 //! replays one stored result, recovery from a lost response, commit-time `check` re-evaluation, the create Ref
 //! visibility rule (D-A17), the size caps, the contract fingerprint, and that no error names a hidden row.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
+use serde_json::{json, Value};
 use std::{net::SocketAddr, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

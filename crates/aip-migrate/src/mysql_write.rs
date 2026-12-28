@@ -17,15 +17,15 @@
 //! Unsupported shapes are refused by name. A policy that reads the table being updated is refused because
 //! MySQL rejects it (error 1093) instead of guessing a rewrite.
 use crate::mysql_driver::{CommitFailure, FencedMysqlTransaction, MysqlDeploymentFence, MysqlDriver};
-use mysql_async::prelude::Queryable;
-use mysql_async::{Row, Transaction, Value as MyValue};
-use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 use aip_read::backend::{BackendFuture, RelationalWorkerWrite, RelationalWorkerWriteStart};
 use aip_read::id_wire::{EntityId, IdWire, emit_entity_id, id_kind, parse_uuid};
 use aip_read::plan::{Caller, Reject};
 use aip_read::sqlgen::{self, Ctx, Dialect, Env, Handle, Params, column};
 use aip_write::{Applied, ApplyInput, BundleResult, ComposePlan, Knobs, OpSpan, Src, Step, TargetSpec};
+use mysql_async::prelude::Queryable;
+use mysql_async::{Row, Transaction, Value as MyValue};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// One fenced transaction shared by all declared `ctx.apply` calls and the validated worker result.
@@ -231,8 +231,7 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
                 return Err(error);
             }
             let mut fenced = self.tx.take().ok_or_else(|| Reject { code: "WIRE.INTERNAL", msg: "write transaction 없음".into() })?;
-            if self.expires.saturating_duration_since(std::time::Instant::now()) < std::time::Duration::from_millis(aip_write::COMMIT_MARGIN_MS)
-            {
+            if self.expires.saturating_duration_since(std::time::Instant::now()) < std::time::Duration::from_millis(aip_write::COMMIT_MARGIN_MS) {
                 return Err(Reject { code: "WIRE.DEADLINE_EXCEEDED", msg: "worker write commit 여유 시간 부족".into() });
             }
             let tx = fenced.as_mut().map_err(|_| Reject { code: "WIRE.INTERNAL", msg: "write transaction 없음".into() })?;
@@ -1932,8 +1931,7 @@ impl Session<'_> {
                 after.insert((*field).clone(), marker);
             }
         }
-        self.record_audit(target, aip_write::AUDIT_CREATE_TRANSITION, caller, &BTreeMap::new(), &BTreeMap::from([(id, Value::Object(after))]))
-            .await
+        self.record_audit(target, aip_write::AUDIT_CREATE_TRANSITION, caller, &BTreeMap::new(), &BTreeMap::from([(id, Value::Object(after))])).await
     }
 }
 

@@ -1,10 +1,10 @@
 // The fixtures run with `Isolation::None` and only read PIDs through `kill -0`, so nothing here needs a macOS sandbox (B-05).
 mod worker_lifetime {
-    use serde_json::{json, Value};
     use aip_definition::{load_str, Form};
     use aip_read::id_wire::IdWire;
     use aip_sdk_gen::contract_fingerprint_with_extensions;
     use aip_transport::server::{listen_with_prototype_launch, ReadExtensions, ServerOptions, WorkerLang};
+    use serde_json::{json, Value};
     use std::fs;
     use std::net::SocketAddr;
     use std::path::{Path, PathBuf};

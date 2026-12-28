@@ -1,5 +1,7 @@
 # Codex 과제: DD-04 독립 비판 검토 (1라운드)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 너는 AIP 설계의 독립 비판자이자 공동 설계자다. 동의하려고 읽지 말고 틀린 곳을 찾으려고 읽어라. 같은 방식으로 DD-01~03을 3라운드씩 토론해 합의했다. 이번은 정의 작성 방식이다.
 
 ## Target
@@ -7,7 +9,7 @@
 1. 기준: `plan-docs/sources/founder-intent-handoff-2026-10-03.md`(특히 PART I §3·§5, PART II §9.1·§9.4, PART VII §14), `plan-docs/sources/design-operating-rules-2026-10-03.md`, `docs/PRINCIPLES.md`(10-02 "새 프로그래밍 언어가 아니다"), `plan-docs/00-rules.md` §4(10-02와 10-03 기록 차이)
 2. 검토 대상: `plan-docs/decisions/DD-04-authoring-model.md`
 3. 일관성 기준: `plan-docs/decisions/DD-01-read-composition.md`, `DD-02-write-scope.md`, `DD-03-read-execution-timing.md`(모두 v3.1)
-4. 근거(읽기만): `examples/ariari/app.aip`, `spec/grammar.md`, `crates/aip-syntax`, `crates/aip-sema`, `crates/aip-ir`(파서 이후 재사용 가능성)
+4. 근거(읽기만): [historical source retired], `spec/grammar.md`, `crates/aip-syntax`, `crates/aip-sema`, `crates/aip-ir`(파서 이후 재사용 가능성)
 - `docs/origin/*`, `docs/design/00~10`은 철학 근거로 쓰지 마라.
 
 ## Change

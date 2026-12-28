@@ -4,10 +4,10 @@
 //! point. `WIRE.CONFLICT` alone is not a deadlock signal: only V3's retryable SQL-conflict marker is counted below.
 //! The public result does not retain the raw SQLSTATE, so PostgreSQL log evidence remains necessary for diagnosis.
 //! Expected business result: one bundle wins both rows and the other receives `WIRE.INVALID_STATE` on the claimed row.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};
 use aip_write::{bundle, Knobs};
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 
 const DB: &str = aip_test_support::test_database_url!();

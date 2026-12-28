@@ -1,8 +1,8 @@
 //! V5-3 SDK 캐시 런타임. 실제 facts에서 읽기 deps·쓰기 태그를 만들고 node 테스트로 캐시 동작을 확인한다.
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller};
 use aip_sdk_gen::write_tags;
+use serde_json::json;
 use std::process::Command;
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");

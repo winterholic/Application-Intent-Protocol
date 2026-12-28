@@ -1,5 +1,7 @@
 # Track F1 결과: CI 동일 SHA 검증과 단일 진입점 (2026-11-22)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 기준: `origin/main` b292a880 위에서 시작, 검증 중 다른 Track 병합분(`b818613d` 독립 소비자 연결 등)에 rebase했다. 실행 환경은 이 Mac Studio(Darwin arm64, PostgreSQL 17.11 Homebrew, 포트 55426, `CARGO_TARGET_DIR=/tmp/aip-stab-f1-target`)와 GitHub Actions다. 태그, GitHub Release, npm, PyPI 게시는 하지 않았고 게시 단계가 있는 `release.yml`은 건드리지도 실행하지도 않았다.
 
 ## 1. 변경 요약
@@ -40,8 +42,8 @@
 | `database-contracts.yml` | 경로 필터 | **모든 push** | 같음 |
 | `deploy-checks.yml` | 경로 필터 | **모든 push** | 같음 |
 | `dependencies.yml` | 경로 필터 | **모든 push**(PR 경로·월요일 schedule 유지) | 같음 |
-| `flaskbb-parity.yml` | 경로 필터 | **모든 push**(개별 브랜치 목록 유지) | 같음 |
-| `flaskbb-post-order.yml` | 경로 필터 | **모든 push**(개별 브랜치 목록 유지) | 같음 |
+| [historical source retired] | 경로 필터 | **모든 push**(개별 브랜치 목록 유지) | 같음 |
+| [historical source retired] | 경로 필터 | **모든 push**(개별 브랜치 목록 유지) | 같음 |
 | `macos-platform-tests.yml` | 경로 필터 | **모든 push** | 같음 |
 | `worker-jobs-linux.yml` | 경로 필터 | **모든 push** | 같음 |
 | `sdk-semantic-e2e.yml` | push 트리거 없음 | **`push: main` 추가** | 같음 |
@@ -57,16 +59,7 @@
 
 **RED→GREEN**: 시험을 먼저 쓰고 workflow를 고치기 전에 돌렸다.
 
-```
-$ python3 -m unittest product.tests.test_release_candidate_required      # workflow 수정 전
-Ran 20 tests ... FAILED (failures=27)
-  FAIL ...runs_on_every_main_push_without_a_path_filter  (file=aip-release-gate.yml, database-contracts.yml, deploy-checks.yml, dependencies.yml,
-       flaskbb-parity.yml, flaskbb-post-order.yml, macos-platform-tests.yml, worker-jobs-linux.yml, sdk-semantic-e2e.yml, semantic-conformance.yml)
-  FAIL ...concurrency_never_cancels_another_sha  (16개 workflow + release-candidate.yml)
-  FAIL ...required_uses_the_gate_script_with_the_run_sha_and_the_api_job_list
-$ python3 -m unittest product.tests.test_release_candidate_required      # 수정 후
-Ran 20 tests ... OK
-```
+> Historical application-specific example retired; current verification must use an independent fixture.
 
 (처음 시험은 `re.M` 누락으로 경로 필터 10개 중 8개를 못 잡았다. 그 결함을 고친 뒤의 27건이 위 값이다. 출력 원본 `red-workflow-structure.txt`는 /tmp/aip-f1-evidence에 있고 저장소에는 넣지 않았다.)
 
@@ -162,8 +155,8 @@ probe 함수는 17개다(기준선 6.1의 "18개"는 오기. 시험이 `#[ignore
 | `prototype/tests/test_bundle.py` | 실행 안 해봄(레거시) |
 | `spikes/spike-0-ts/test/*.test.ts` | 현재 실패(PoC, 전부 ✖). 이 패키지는 CI에서 `tsc` 제공용이다 |
 | `crates/aip-execution/tests/encryption_rekey.rs:530`, `crates/aip-migrate/tests/large_backfill.rs`, GCS 실자격 시험, `slice13b_host.rs` | 의도된 ignore(알려진 공백, 수동 측정, 자격 증명, 범위 밖) |
-| `porting/flaskbb/tests/report-bulk.test.mjs`, `test_last_post_source_oracle.py`, `product/tests/fixtures/facereview-mysql/reference/test_writes_runner_config.py` | FlaskBB·FaceReview(MySQL), 필수 아님 |
-| `AIP_TEST_BWRAP_DIAGNOSTICS=1` 진단 시험, `FACEREVIEW_SOURCE_PATH` oracle | 진단 전용, 외부 원본 필요 |
+| [historical source retired], `test_last_post_source_oracle.py`, [historical source retired] | historical application evidence (retired; not current proof)·historical application evidence (retired; not current proof)(MySQL), 필수 아님 |
+| `AIP_TEST_BWRAP_DIAGNOSTICS=1` 진단 시험, [historical source retired] oracle | 진단 전용, 외부 원본 필요 |
 
 ## 7. F-04, F-06, F-08
 
@@ -172,10 +165,10 @@ probe 함수는 17개다(기준선 6.1의 "18개"는 오기. 시험이 `#[ignore
 **F-06 (Verify 간헐 실패)**: 기준선 2.1절 P0-4의 귀속이 틀렸다.
 - 기록된 실패 3건(`bfa12e50`, `f0b1b31b`, `cb37868b`, Run `44902640861`, `44903513877`, `44904438206`)의 실패 step은 모두 "rust engine clippy: spike-v6-transport"(`Verification failed: ... (exit 101)`)이고 원인은 `tests/concurrency_probe_http.rs:616 error: manual RangeInclusive::contains implementation`(`-D clippy::manual-range-contains`)다. 결정적 실패이며 간헐이 아니다. `596ab5dd`가 고쳤다.
 - 기준선이 지목한 `isolation.rs:1296` panic(`leader ownership observation missing`)은 같은 로그에서 Verify step "probe leader ownership and early-wait mutation control"이 **일부러** 일으키는 실패(mutation을 주고 실패와 `grep`을 기대)의 출력이다. 실패 원인이 아니다.
-- 감사 P0-4의 다른 실패(Run `44117223558`, `723fb474`, 2026-11-17): 실패 step은 "Verify real HTTP to Node and Python workers to MySQL"이고 로그에 `FaceReview suites: 10 passed; 1 failed/blocked`와 `server: {"code":"WIRE.DB_UNAVAILABLE","event":"mysql_job_claim_failed"}`가 있다. 원인 후보: MySQL 잡 claim이 DB_UNAVAILABLE을 낸 시점의 브라우저 journey 시간 초과. **확인 필요**(해당 run은 이후 재현되지 않았고 MySQL은 1.0 범위 밖이라 더 파지 않았다).
+- 감사 P0-4의 다른 실패(Run `44117223558`, `723fb474`, 2026-11-17): 실패 step은 "Verify real HTTP to Node and Python workers to MySQL"이고 로그에 [historical source retired]와 `server: {"code":"WIRE.DB_UNAVAILABLE","event":"mysql_job_claim_failed"}`가 있다. 원인 후보: MySQL 잡 claim이 DB_UNAVAILABLE을 낸 시점의 브라우저 journey 시간 초과. **확인 필요**(해당 run은 이후 재현되지 않았고 MySQL은 1.0 범위 밖이라 더 파지 않았다).
 - 같은 기간 Verify 200회 중 cancelled가 67회라서 "간헐 실패"로 보이던 것의 상당수는 cancelled(2절)다. SHA 단위 concurrency로 줄인다.
 
-**F-08 (`continue-on-error` 14개)**: 가림 없음. 14개 step(`fixture-tools`, `setup-upstream-python`, `upstream-venv`, `upstream-installer`, `upstream-requirements`, `upstream-install`, `upstream-import`, `oracle-schema`, `oracle-regression`, `negative-date`, `negative-topic-visibility`, `oracle-schema-cleanup`, `topic-move-http`, `unhide-http`)의 outcome이 모두 마지막 step "Preserve ORM and fixture failures as a nonzero workflow result"(`if: always()`)의 `keys`에 있고, 하나라도 `success`가 아니면 `sys.exit(1)`이다. `record_command.py`는 종료 코드를 전달한다(`return 0 if matched else exit_code`). `continue-on-error`는 이 workflow에만 있다. 다른 workflow의 `set +e`(cgroup, flaskbb-post-order, object-storage)와 `|| true`(deploy-checks 정리 한 줄, release.yml 로그 출력)도 읽었고 상태를 모아 끝에서 `exit`하거나(`cgroup`, `finish-storage-evidence.py`) 판정과 무관하다. 고칠 것은 없었고, 새 `continue-on-error` step이 `id`나 최종 재확인 없이 추가되면 `test_every_continue_on_error_step_is_aggregated_into_a_failing_final_step`이 실패한다.
+**F-08 (`continue-on-error` 14개)**: 가림 없음. 14개 step(`fixture-tools`, `setup-upstream-python`, `upstream-venv`, `upstream-installer`, `upstream-requirements`, `upstream-install`, `upstream-import`, `oracle-schema`, `oracle-regression`, `negative-date`, `negative-topic-visibility`, `oracle-schema-cleanup`, `topic-move-http`, `unhide-http`)의 outcome이 모두 마지막 step "Preserve ORM and fixture failures as a nonzero workflow result"(`if: always()`)의 `keys`에 있고, 하나라도 `success`가 아니면 `sys.exit(1)`이다. `record_command.py`는 종료 코드를 전달한다(`return 0 if matched else exit_code`). `continue-on-error`는 이 workflow에만 있다. 다른 workflow의 `set +e`(cgroup, historical application evidence (retired; not current proof)-post-order, object-storage)와 `|| true`(deploy-checks 정리 한 줄, release.yml 로그 출력)도 읽었고 상태를 모아 끝에서 `exit`하거나(`cgroup`, `finish-storage-evidence.py`) 판정과 무관하다. 고칠 것은 없었고, 새 `continue-on-error` step이 `id`나 최종 재확인 없이 추가되면 `test_every_continue_on_error_step_is_aggregated_into_a_failing_final_step`이 실패한다.
 
 ## 8. CI 결과
 

@@ -1,6 +1,5 @@
 //! SEC-11: every audit row names the W3C trace of the request or job that made the change, and that trace is the one the OTLP
 //! spans of the same request carry, so an operator can walk from a span to the row (and back) with one id.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -9,6 +8,7 @@ use aip_transport::{
     otlp::OtlpConfig,
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{collections::HashMap, net::SocketAddr, sync::Mutex};
 use std::{sync::Arc, time::Duration};
 use tokio::net::TcpListener;

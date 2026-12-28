@@ -1,7 +1,6 @@
 //! Shared fixture harness for the workflow suites (`fixtures/workflow.aip`). Four principals: owner (actor 1), approver (2),
 //! outsider (3) and other (4); the bearer token is the subject.
 #![allow(dead_code)]
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -9,6 +8,7 @@ use aip_transport::{
     infrastructure::Infrastructure,
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, Server, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

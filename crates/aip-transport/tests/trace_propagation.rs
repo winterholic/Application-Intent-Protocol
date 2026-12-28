@@ -1,14 +1,14 @@
 //! A request's `traceparent` reaches the outbound calls its handler makes: the embedding provider of a RAG search sees the
 //! caller's trace id with a fresh span, and a request without the header gets a trace that starts at the server.
-use aip_execution::rag::{CorpusSpec, EmbeddingProvider, OwnerAuthorizer, PgJsonVectorStore, RagEngine, RagFuture};
-use serde_json::json;
 use aip_definition::{digest, load_str, Form};
+use aip_execution::rag::{CorpusSpec, EmbeddingProvider, OwnerAuthorizer, PgJsonVectorStore, RagEngine, RagFuture};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     infrastructure::Infrastructure,
     server::{listen_with_infrastructure, DeploymentFence, ServerOptions},
 };
+use serde_json::json;
 use std::{collections::HashMap, sync::Arc, sync::Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -101,8 +101,7 @@ async fn the_trace_of_a_request_reaches_its_outbound_calls() {
     let store = Arc::new(
         PgJsonVectorStore::with_factory(
             Arc::new(
-                aip_transport::rag_transport::RagConnectionFactory::new(aip_test_support::test_database_url!(), Default::default())
-                    .expect("factory"),
+                aip_transport::rag_transport::RagConnectionFactory::new(aip_test_support::test_database_url!(), Default::default()).expect("factory"),
             ),
             &storage_schema,
         )

@@ -1,8 +1,8 @@
 //! `actor_id`가 없는 principal(guest)은 `actor_uuid`가 있어도 비공개 문서의 소유자로 인정되지 않는다.
 //! 메모리 fake와 실제 mongod(`AIP_TEST_MONGO_UUID_URL`, 전용 loopback 고포트)에 같은 조합표를 적용한다.
-use serde_json::{json, Value};
 use aip_read::id_wire::{parse_uuid, EntityId};
 use aip_worker::{CapabilityPrincipal, MemoryMongoCapability, MongoCapability, MongoDriverCapability};
+use serde_json::{json, Value};
 use std::{collections::HashSet, time::Duration};
 
 const ALICE: &str = "0b1f4c7e-52a1-4d3e-9c1a-7f2b8d6e4a10";

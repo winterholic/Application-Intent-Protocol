@@ -4,10 +4,10 @@
 //! (1s) and N racing callers need N-1 victims, so nothing converged inside the 2s write deadline (`WIRE.DEADLINE_EXCEEDED`).
 //! The transition's row lock is now `FOR NO KEY UPDATE` unless it changes a key column or deletes, which does not conflict with the
 //! `FOR KEY SHARE` an FK insert takes, so both orders converge: exactly the callers the stock can cover succeed, in milliseconds.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect, connect_with_url, plan::Caller, sqlgen};
 use aip_write::{bundle, Knobs};
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Instant};
 
 const DB: &str = aip_test_support::test_database_url!();

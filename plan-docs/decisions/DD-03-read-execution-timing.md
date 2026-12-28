@@ -1,5 +1,7 @@
 # DD-03. 조합 읽기 요청을 운영 서버가 언제부터 받아 주는가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 결정 상태: **검증 필요** (새 기준: [B §5](../alignment/B-decision-reclassification.md#5-dd-문서의-현재-처리-상태))
 > 기존 에이전트 리뷰·추천은 이전 지침 아래 작성된 검토 이력이다. 제안 본문은 보존하되 새 원문과 B의 확정 기준에 충돌하면 그 기준을 우선한다.
 > 전제: DD-01 수정 대안 2(호출자가 capability 계약 안에서 조합, 서버가 I1~I7로 매 요청 통제). DD-01이 다른 안으로 결정되면 다시 쓴다.
@@ -19,7 +21,7 @@
 
 ## B. 실제 개발 시나리오
 
-### B.1 자사 프론트: 아리아리 홈 화면 카드 (DD-01 B.3의 요청)
+### B.1 자사 프론트: historical application evidence (retired; not current proof) 홈 화면 카드 (DD-01 B.3의 요청)
 
 | 단계 | 런타임 입장 | 등록된 것만 입장(registered-only) |
 |---|---|---|
@@ -28,9 +30,9 @@
 | 운영 | 계약에 맞으면 처음 보는 모양도 실행 | 활성 목록에 있는 모양만 입장. 입장 뒤에는 런타임과 같은 정책 평가·자원 상한 |
 | 화면이 바뀔 때 | 프론트만 배포 | 프론트와 함께 새 등록분이 자동 활성화. 사람 검토는 요청 모양마다가 아니라 capability 확대나 예외 한도에만 |
 
-### B.2 지금 아리아리 요청은 정적으로 드러나는가 (`기존 코드`)
+### B.2 지금 historical application evidence (retired; not current proof) 요청은 정적으로 드러나는가 (`기존 코드`)
 
-부분적으로만 그렇다. 경로 상수는 `ariari-frontend/app/api/apiUrl.ts` 16~23행처럼 정적이고 모집 목록 호출의 필드도 코드에 보인다(`api/recruitment/api.ts` 45~75행). 그러나 정렬 파라미터는 조건부로 붙고(63~68행), 지원 상태 변경은 상태에 따라 본문 모양과 URL이 바뀐다(`api/apply/api.ts` 271~289행). 그래서 "소스를 분석해 요청을 뽑아낸다"를 필수 전제로 두기는 어렵다. 호출자 요청 작성 API(DD-13 S1·S5)가 정해지면 그 API가 등록 산출물을 직접 내게 하는 쪽이 현실적이다(확인 필요).
+부분적으로만 그렇다. 경로 상수는 [historical source retired] 16~23행처럼 정적이고 모집 목록 호출의 필드도 코드에 보인다(`api/recruitment/api.ts` 45~75행). 그러나 정렬 파라미터는 조건부로 붙고(63~68행), 지원 상태 변경은 상태에 따라 본문 모양과 URL이 바뀐다(`api/apply/api.ts` 271~289행). 그래서 "소스를 분석해 요청을 뽑아낸다"를 필수 전제로 두기는 어렵다. 호출자 요청 작성 API(DD-13 S1·S5)가 정해지면 그 API가 등록 산출물을 직접 내게 하는 쪽이 현실적이다(확인 필요).
 
 ### B.3 동적 호출자: 사내 AI 에이전트
 
@@ -108,7 +110,7 @@ T-I1·T-I5는 언제나 적용된다. T-I2~T-I4는 등록 기능을 켠 경우�
 
 | # | 실험 | 확인하는 것 |
 |---|---|---|
-| E1 | 아리아리 화면 변경 사례 몇 개를 따라가며 R·M·S별로 **프론트 수정 외 작업 수, 중앙 검토 횟수, 등록·배포 단계 수, 롤백 절차, 구버전 동시 지원량**을 비교(문서 실험). 프론트 API 호출 수는 집계 기준을 정해 다시 센다(현재 "약 115곳"은 확인 필요) | M·`registered-only`의 실제 한계비용 |
+| E1 | historical application evidence (retired; not current proof) 화면 변경 사례 몇 개를 따라가며 R·M·S별로 **프론트 수정 외 작업 수, 중앙 검토 횟수, 등록·배포 단계 수, 롤백 절차, 구버전 동시 지원량**을 비교(문서 실험). 프론트 API 호출 수는 집계 기준을 정해 다시 센다(현재 "약 115곳"은 확인 필요) | M·`registered-only`의 실제 한계비용 |
 | E2 | 호출자 요청 작성 API(DD-13) 후보로 요청 10~20개를 써 보고 등록 산출물 생성 가능성, 동적으로 조립되는 요청 비율을 잰다. DD-04 미정이면 후보 둘을 비교하고 결과는 확인 필요로 둔다 | 명시 등록의 현실성 |
 | E3 | 공격 모음: 등록 식별자 위조·치환, 오래된 등록분 재생, 권한 철회 뒤 호출, 테넌트 치환, 버전 엇갈림, `runtime` 경로 주장, plan cache 교차 문맥. R은 I1~I7과 T-I1·T-I5, 등록을 쓰는 S는 I1~I7과 T-I1~T-I5로 판정 | 등록이 권한을 대신하지 않는지 |
 | E4 | PoC 재사용 범위를 컴파일러·IR·SQL 생성기·plan 타입·런타임 가드별로 코드 읽기 | 계획기 신규 개발 비용 |

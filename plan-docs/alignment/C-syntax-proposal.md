@@ -1,5 +1,7 @@
 # C. 서버 정의와 프론트 표현의 문법 고도화 제안
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 상태: 검증 필요. 아래 신규 문법·패키지명·CLI 옵션은 전부 **개념 예시·미구현**이다. 현재 PoC에서 실행 가능한 코드로 취급하지 않는다.
 > 기준: [통합 지침](../sources/founder-integrated-directive-2026-10-03.md) §2~7·9·13. 목적·서버/SDK 구조는 창시자 기준, 정확한 키워드·공통 의미 모델은 제안이다.
 
@@ -11,7 +13,7 @@
 
 ## B. 실제 개발 시나리오와 동등성 기준
 
-아리아리에서 ‘마감 가까운 모집 카드에 동아리 이름·로고·북마크 총수를 표시’, ‘내 알림 읽음’, ‘지원자 승인’을 고른다. 기존 코드 근거와 검토 계층은 [D](D-development-experience.md) §1·2에 있다.
+historical application evidence (retired; not current proof)에서 ‘마감 가까운 모집 카드에 동아리 이름·로고·북마크 총수를 표시’, ‘내 알림 읽음’, ‘지원자 승인’을 고른다. 기존 코드 근거와 검토 계층은 [D](D-development-experience.md) §1·2에 있다.
 
 모집 읽기 정의의 비교 기준:
 
@@ -25,7 +27,7 @@
 | EQ-06 | 북마크 개인 행은 본인만; 총수는 별도 비식별 집계 capability |
 | EQ-07 | 결과 행·관계 확장·시간·비용 제한의 위치 |
 | EQ-08 | 공개 close 전이의 이전 상태·허용자·목표 상태 |
-| EQ-09 | 동일 동아리의 게시 모집 개수 불변식과 DB 집행. 이 규칙은 비교용 가정이며 아리아리 원본 사실 아님 |
+| EQ-09 | 동일 동아리의 게시 모집 개수 불변식과 DB 집행. 이 규칙은 비교용 가정이며 historical application evidence (retired; not current proof) 원본 사실 아님 |
 | EQ-10 | 공식 확장 읽기의 입력·출력·데이터 scope·효과·자원 계약 |
 | EQ-11 | 선언에 귀속되는 선택적 설명, 공개 여부. 설명 삭제가 실행 의미를 바꾸지 않음 |
 
@@ -231,7 +233,7 @@ SDK 역할: select 결과 타입 추론·요청 트리 작성·별도 값 바인
 
 ### B.5 표준 쓰기: 내 알림 읽음
 
-**개념 예시·미구현**. 실제 아리아리 서비스의 소유자 확인과 미읽음→읽음 의미를 정형화한다.
+**개념 예시·미구현**. 실제 historical application evidence (retired; not current proof) 서비스의 소유자 확인과 미읽음→읽음 의미를 정형화한다.
 
 ```text
 resource MemberAlarm {
@@ -259,7 +261,7 @@ target는 서버 write 정책과 교차한다. read 가시성이 곧 write 권�
 
 ### B.6 업무 동작·조건·컬렉션 처리의 경계
 
-아리아리 일괄 승인은 상태 변경·회원 생성·같은 동아리 검사·운영진 권한·중복 회원 금지·알림을 함께 요구한다. 단순 UPDATE로 대체하지 않는다.
+historical application evidence (retired; not current proof) 일괄 승인은 상태 변경·회원 생성·같은 동아리 검사·운영진 권한·중복 회원 금지·알림을 함께 요구한다. 단순 UPDATE로 대체하지 않는다.
 
 | 후보 | 프론트 표현 | 서버에 필요한 것 | 제거할 반복과 새 비용 |
 |---|---|---|---|

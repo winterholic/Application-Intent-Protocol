@@ -1,5 +1,7 @@
 # DD-14 Sonnet 2라운드 재검토
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 대상: `plan-docs/decisions/DD-14-response-and-errors.md` v2 (143행). 행 번호는 이 파일 기준. 1라운드는 `DD-14-sonnet-r1.md` §7.
 
 ## 1. 1라운드 제안 17개 반영 여부
@@ -37,7 +39,7 @@
 ## 3. F1을 비전문가 창시자가 답할 수 있는가
 
 대체로 가능하다. 장면("마감" 버튼, 115행)이 구체적이고 선택지가 두 문장이며, 볼 수 없는 대상은 질문 밖이라고 선을 그었다. 보강할 점이 셋 있다.
-1. 118행 "역할 이름은 대개 화면에 이미 보이는 정보다"는 근거 없는 일반화다. 확인 못함: 아리아리 화면이 역할명을 노출하는지 직접 보지 않았다.
+1. 118행 "역할 이름은 대개 화면에 이미 보이는 정보다"는 근거 없는 일반화다. 확인 못함: historical application evidence (retired; not current proof) 화면이 역할명을 노출하는지 직접 보지 않았다.
 2. (나)의 비용이 없다. 거부 사유가 역할이 아닌 경우(본인만, 기간 지남)가 많을 텐데 (나)가 어떻게 되는지, 규칙마다 필요한 역할을 선언해야 하는 작성량이 늘어나는지 적혀 있지 않다. 이는 역할 구조를 호출자에게 보이는 일이라 OI-P3(DECISIONS.md 90행)와도 닿는다.
 3. 창시자가 답하지 않을 때의 기본값이 없다. DD-11·DD-13이 쓰는 "기본값" 형식을 따르면 된다.
 

@@ -1,6 +1,6 @@
 use aip_execution::rag::{CorpusSpec, EmbeddingProvider, MemoryVectorStore, OwnerAuthorizer, RagEngine, RagFuture};
-use serde_json::{json, Value};
 use aip_transport::rag_transport::handle;
+use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc};
 
 struct Embed;
@@ -152,9 +152,7 @@ async fn real_http_rag_rechecks_principal_after_provider_work() {
     let storage_schema = aip_execution::infrastructure_schema(&schema).unwrap();
     let store = Arc::new(
         aip_execution::rag::PgJsonVectorStore::with_factory(
-            Arc::new(
-                aip_transport::rag_transport::RagConnectionFactory::new(aip_test_support::test_database_url!(), Default::default()).unwrap(),
-            ),
+            Arc::new(aip_transport::rag_transport::RagConnectionFactory::new(aip_test_support::test_database_url!(), Default::default()).unwrap()),
             &storage_schema,
         )
         .unwrap(),

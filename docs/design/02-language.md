@@ -1,5 +1,7 @@
 # 02. 언어 설계: 반복 코드를 문법으로 승격하는 탑(tower)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 2026-10-02: 이 문서는 `.aip`를 독자 작성 언어로 전제한다. 창시자 정정으로 AIP는 새 프로그래밍 언어가 아니며 JS/Python 생태계에서 정의를 쓴다(`docs/PRINCIPLES.md`, D-R6). 의미 하강 탑과 형식 목록은 의미 설계 자료로만 참고한다.
 
 > 상태: Proposed · 문법은 v0.1 스케치이며 IR(`03-ir.md`)이 우선한다.
@@ -33,7 +35,7 @@ L0  Effect Kernel (실행 대상)         SQL 문, Redis 명령, Kafka 레코드
 | 구성요소 | 의미 | 왜 필요한가 (다른 것으로 대체 불가 이유) |
 |---|---|---|
 | `entity` | 저장되는 사실과 관계, 필드 수준 제약 | 모든 것의 기반 |
-| `relation` | 이름 붙은 관계 술어. 권한과 조회에서 재사용 | 권한 규칙의 90%가 "이 사람과 이 자원의 관계"다. 관계를 1급으로 두지 않으면 권한이 명령마다 복붙된다 (아리아리의 `findByClubAndMember` + `isClubManagerOrHigher` 반복) |
+| `relation` | 이름 붙은 관계 술어. 권한과 조회에서 재사용 | 권한 규칙의 90%가 "이 사람과 이 자원의 관계"다. 관계를 1급으로 두지 않으면 권한이 명령마다 복붙된다 (historical application evidence (retired; not current proof)의 `findByClubAndMember` + `isClubManagerOrHigher` 반복) |
 | `query` | 상태를 바꾸지 않는 Intent. 관찰형 효과(조회수)만 허용 | 읽기/쓰기 분리 |
 | `command` | 상태를 바꾸는 Intent | 원자성, 권한, 효과 계획의 단위 |
 | `allow` | 권한. Intent마다 필수 | 누락을 구조적으로 불가능하게 |
@@ -41,7 +43,7 @@ L0  Effect Kernel (실행 대상)         SQL 문, Redis 명령, Kafka 레코드
 | `do` | 관계 연산(집합 단위 insert/update/delete)과 효과 호출 | 변경의 유일한 통로 |
 | `emit` | 도메인 이벤트(과거형 사실) | 부작용을 소비자에게 위임 |
 | `invariant` | 항상 참이어야 하는 조건 | 명령과 독립된 보장 |
-| `schedule` | 시간 트리거 Intent | 아리아리 배치 4종이 전부 스케줄 |
+| `schedule` | 시간 트리거 Intent | historical application evidence (retired; not current proof) 배치 4종이 전부 스케줄 |
 | `fn` | 순수 함수 (L2 식으로 작성) 또는 샌드박스 함수(escape hatch) | 계산 로직의 재사용 |
 
 L2에 **없는** 것: 루프, 재귀, 가변 변수, 예외 처리, 임의 조건 분기(단 입력 존재 여부나 불리언에 대한 `when`은 허용), 사용자 정의 제어 흐름.
@@ -65,7 +67,7 @@ do {
 - 종료가 보장되고 항상 단일 SQL(집합 UPDATE)로 내려간다. N+1이 구조적으로 없다.
 - 집계 없이 여러 행이 한 대상에 대입되면(`set p.name = i.label`) "대입값이 여럿" 오류다(E-SET-AMBIG). spike-0의 E207을 일반화한 것.
 
-집합 입력도 1급이다. 아리아리 `approveApplies`는 id 목록을 받아 `get(0)`로 동아리를 추정하고, 없는 id는 조용히 무시했다.
+집합 입력도 1급이다. historical application evidence (retired; not current proof) `approveApplies`는 id 목록을 받아 `get(0)`로 동아리를 추정하고, 없는 id는 조용히 무시했다.
 
 ```aipoc
 command ApproveApplies(applies: Set<Apply> max 100) {
@@ -105,7 +107,7 @@ command ChangeMemberStatus(target: ClubMember, newStatus: MemberStatus) {
 ```
 
 - `relation`은 권한 전용 언어가 아니라 조회에서도 쓰는 관계 술어다(Zanzibar류 ReBAC와 같은 계열).
-- 권한식은 명령의 문맥 조회(context fetch) SQL 안에 `EXISTS`/`JOIN`으로 들어간다. 아리아리에서 단건 `modifyStatusType`은 대량 버전과 달리 `isHigherRoleTypeThan` 검사가 빠져 있었다. 관계 술어가 1급이면 같은 규칙을 두 번 쓸 일이 없다.
+- 권한식은 명령의 문맥 조회(context fetch) SQL 안에 `EXISTS`/`JOIN`으로 들어간다. historical application evidence (retired; not current proof)에서 단건 `modifyStatusType`은 대량 버전과 달리 `isHigherRoleTypeThan` 검사가 빠져 있었다. 관계 술어가 1급이면 같은 규칙을 두 번 쓸 일이 없다.
 
 ### 3.3 `transaction` 블록의 의미가 약하다 → 트랜잭션은 암묵, 일관성 등급이 명시
 
@@ -131,7 +133,7 @@ command Unregister() {
 }
 ```
 
-`kakao.unlink`의 서명이 `deferred, idempotent`이므로 커밋 이후 outbox로 배치된다. 아리아리 원본처럼 DB 트랜잭션 중간에 외부 호출이 실행되는 구조는 표현 자체가 불가능하다. 서명이 `irreversible, non-idempotent`인 효과를 커밋 전에 두려고 하면 E-EFFECT-ORDER 오류다.
+`kakao.unlink`의 서명이 `deferred, idempotent`이므로 커밋 이후 outbox로 배치된다. historical application evidence (retired; not current proof) 원본처럼 DB 트랜잭션 중간에 외부 호출이 실행되는 구조는 표현 자체가 불가능하다. 서명이 `irreversible, non-idempotent`인 효과를 커밋 전에 두려고 하면 E-EFFECT-ORDER 오류다.
 
 ### 3.4 존재 여부 노출 → 정책을 로딩 조건에 넣는다
 
@@ -145,7 +147,7 @@ command Unregister() {
 
 ## 4. L3 도메인 형식: 반복 코드의 문법화
 
-아래는 아리아리와 커머스 도메인에서 반복되던 코드가 어떤 형식이 되는지다. 각 형식은 L2/L1로의 하강 규칙을 갖는다.
+아래는 historical application evidence (retired; not current proof)와 커머스 도메인에서 반복되던 코드가 어떤 형식이 되는지다. 각 형식은 L2/L1로의 하강 규칙을 갖는다.
 
 ### 4.1 `lifecycle` (상태 기계)
 
@@ -165,7 +167,7 @@ entity Apply {
 
 - 하강: `set x.status = S`마다 `require x.status in 전이원(S) else APPLY_STATUS_INVALID_TRANSITION`이 자동 삽입된다.
 - 정적 검사: 도달 불가 상태, 어떤 명령도 일으키지 않는 전이(dead transition), 선언에 없는 전이를 일으키는 명령.
-- 아리아리 원본은 전이 규칙이 세 메서드의 if 문에 흩어져 있었다(`approve`는 REFUSAL만 막아 PENDING에서 면접 없이 합격 가능, `refuse`는 APPROVE만 막음). 의도였는지는 확인 필요지만, lifecycle로 쓰면 의도가 선언으로 드러난다.
+- historical application evidence (retired; not current proof) 원본은 전이 규칙이 세 메서드의 if 문에 흩어져 있었다(`approve`는 REFUSAL만 막아 PENDING에서 면접 없이 합격 가능, `refuse`는 APPROVE만 막음). 의도였는지는 확인 필요지만, lifecycle로 쓰면 의도가 선언으로 드러난다.
 
 ### 4.2 기수 불변식 (`unique`, `exactly one`, `no overlap`)
 
@@ -194,7 +196,7 @@ entity Recruitment {
 | `at least one where role = ADMIN per club` | 커밋 시점 지연 검사(deferred constraint trigger). 변경된 club에 대해서만 |
 | `no overlap (period) per club` | `EXCLUDE USING gist (club_id WITH =, period WITH &&)` (btree_gist 확장 필요, 확인 필요) |
 
-`exactly one` = at most + at least. 그러면 아리아리의 자기 위임 버그는 커밋 시점에 "관리자 0명" 위반으로 거절된다. 더 나아가 컴파일러는 **이 불변식을 깰 수 있는 모든 명령**(role을 쓰거나 ClubMember를 지우는 명령)을 나열하고, 각 명령이 불변식을 보존하는지 정적으로 판정하거나(위임 명령은 승격과 강등을 같은 트랜잭션에서 하므로 보존), 판정 불가면 경고한다.
+`exactly one` = at most + at least. 그러면 historical application evidence (retired; not current proof)의 자기 위임 버그는 커밋 시점에 "관리자 0명" 위반으로 거절된다. 더 나아가 컴파일러는 **이 불변식을 깰 수 있는 모든 명령**(role을 쓰거나 ClubMember를 지우는 명령)을 나열하고, 각 명령이 불변식을 보존하는지 정적으로 판정하거나(위임 명령은 승격과 강등을 같은 트랜잭션에서 하므로 보존), 판정 불가면 경고한다.
 
 ### 4.3 `erase` (개인정보 삭제 완결성)
 
@@ -210,7 +212,7 @@ entity Apply      { member: Member   on erase cascade }
 ```
 
 - `personal` 엔티티를 참조하는 모든 필드는 `on erase` 정책(`cascade`, `anonymize`, `restrict`, `reassign <rule>`)을 **반드시** 가져야 한다. 하나라도 없으면 컴파일 오류(E-ERASE-INCOMPLETE).
-- `erase actor`는 참조 그래프 전체의 처리 계획으로 하강한다. 아리아리 `UnregisterService`가 8개 저장소에 수동으로 `updateMemberNull`을 호출하고 `em.flush/clear`로 영속성 컨텍스트를 맞추던 코드가 선언 몇 줄이 된다. 새 엔티티가 Member를 참조하면서 정책을 빼먹는 실수는 컴파일되지 않는다.
+- `erase actor`는 참조 그래프 전체의 처리 계획으로 하강한다. historical application evidence (retired; not current proof) `UnregisterService`가 8개 저장소에 수동으로 `updateMemberNull`을 호출하고 `em.flush/clear`로 영속성 컨텍스트를 맞추던 코드가 선언 몇 줄이 된다. 새 엔티티가 Member를 참조하면서 정책을 빼먹는 실수는 컴파일되지 않는다.
 - 불변식과 결합: `erase`가 `exactly one ADMIN`을 깨면 복구 규칙이 필요하다.
 
 ```aipoc
@@ -230,7 +232,7 @@ entity ClubMember {
 }
 ```
 
-  이것은 아리아리 `entrustClubAdmin`의 "MANAGER 우선, 없으면 GENERAL, 아무도 없으면 동아리 삭제"를 그대로 옮긴 것이다. 복구 블록 안에서 `per` 필드 이름(`club`)은 불변식이 깨진 그 그룹의 값에 바인딩된다. `first ... order by`와 블록 안의 `let`은 이 요구 때문에 추가됐다(09 Pass 3, OI-04).
+  이것은 historical application evidence (retired; not current proof) `entrustClubAdmin`의 "MANAGER 우선, 없으면 GENERAL, 아무도 없으면 동아리 삭제"를 그대로 옮긴 것이다. 복구 블록 안에서 `per` 필드 이름(`club`)은 불변식이 깨진 그 그룹의 값에 바인딩된다. `first ... order by`와 블록 안의 `let`은 이 요구 때문에 추가됐다(09 Pass 3, OI-04).
 
 ### 4.4 `retain` (보존 기한)
 
@@ -240,7 +242,7 @@ retain Apply for 6mo after recruitment.endsAt
   notify member 7d before via mail.template("apply-expiring")
 ```
 
-하강: 내구성 타이머를 가진 `schedule` + 집합 delete + deferred 메일 효과. 아리아리 기획의 "지원서 6개월 보관 후 영구삭제, 삭제 전 이메일"과 "신고 처리 3개월 후 물리 삭제"가 이 형식이다.
+하강: 내구성 타이머를 가진 `schedule` + 집합 delete + deferred 메일 효과. historical application evidence (retired; not current proof) 기획의 "지원서 6개월 보관 후 영구삭제, 삭제 전 이메일"과 "신고 처리 3개월 후 물리 삭제"가 이 형식이다.
 
 ### 4.5 파생 값 (`counter`, `aggregate`)
 
@@ -252,7 +254,7 @@ entity Recruitment {
 ```
 
 - `counter`는 redis extension이 제공하는 L3 형식이다. 원자적 INCR, `SET NX EX` 중복 방지, 창(window) 만료, DB 동기화 주기를 extension이 구현한다.
-- 아리아리 `ViewsManager`는 이 기능을 손으로 구현하면서 키 생성에 콘텐츠 타입 대신 조회수 값을 넣는 버그가 있었고, 읽기 후 쓰기(get→set)로 원자성이 없었고, `x-forwarded-for` 헤더를 그대로 믿었다. 형식으로 쓰면 이 세 가지를 개별 서비스가 다시 구현할 일이 없다. `client`의 정의(신뢰할 프록시 목록 기반 IP, 또는 세션)는 런타임 설정이다.
+- historical application evidence (retired; not current proof) `ViewsManager`는 이 기능을 손으로 구현하면서 키 생성에 콘텐츠 타입 대신 조회수 값을 넣는 버그가 있었고, 읽기 후 쓰기(get→set)로 원자성이 없었고, `x-forwarded-for` 헤더를 그대로 믿었다. 형식으로 쓰면 이 세 가지를 개별 서비스가 다시 구현할 일이 없다. `client`의 정의(신뢰할 프록시 목록 기반 IP, 또는 세션)는 런타임 설정이다.
 
 ### 4.6 `cached` (읽기 캐시와 자동 무효화)
 
@@ -274,7 +276,7 @@ on RecruitmentOpened e
     via alarm.template("club-recruitment-opened")
 ```
 
-아리아리 서비스 곳곳의 `memberAlarmManger.sendXxx(...)` 호출이 이벤트 구독으로 바뀐다. 알림은 deferred이므로 커밋 이후에만 나가고, 트랜잭션이 롤백되면 알림도 없다.
+historical application evidence (retired; not current proof) 서비스 곳곳의 `memberAlarmManger.sendXxx(...)` 호출이 이벤트 구독으로 바뀐다. 알림은 deferred이므로 커밋 이후에만 나가고, 트랜잭션이 롤백되면 알림도 없다.
 
 ## 5. Intent 문법
 

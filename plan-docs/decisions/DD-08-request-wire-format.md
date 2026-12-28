@@ -1,5 +1,7 @@
 # DD-08. 호출자의 요청을 서버에 어떤 형태로 보내는가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 결정 상태: **검증 필요** (새 기준: [B §5](../alignment/B-decision-reclassification.md#5-dd-문서의-현재-처리-상태))
 > 기존 에이전트 리뷰·추천은 이전 지침 아래 작성된 검토 이력이다. 제안 본문은 보존하되 새 원문과 B의 확정 기준에 충돌하면 그 기준을 우선한다.
 > 분석 전제: 조합 읽기·표준 쓰기 목적은 창시자 기준이다. DD-01·02의 capability 상세, DD-03의 파이프라인/등록, DD-07의 오류 수집은 검증 중인 기술 후보이며 전체 승인 전제가 아니다.
@@ -19,13 +21,13 @@
 
 ## B. 실제 개발 시나리오
 
-### B.1 지금 아리아리 (`기존 코드`)
+### B.1 지금 historical application evidence (retired; not current proof) (`기존 코드`)
 
 REST 경로 + 쿼리 파라미터. 정렬은 `sort=createdAt,desc` 같은 문자열이고 서버가 그 필드 이름을 그대로 정렬 경로로 쓴다(`RecruitmentRepositoryImpl.java` 50~53행). 값이 아니라 **필드 이름(식별자)이 주입되는** 경로다.
 
 ### B.2 지난 AIP PoC (`기존 코드`)
 
-`POST /aip/{intent}`와 별칭 `/aip/query/{intent}`, `/aip/command/{intent}`(`crates/aip-runtime/src/http.rs` 50~52행)에 JSON 입력. 계약은 `/aip/describe`(45행)와 생성된 TS 타입(`examples/ariari/client/aip.ts`, `aip-protocol/0.1`).
+`POST /aip/{intent}`와 별칭 `/aip/query/{intent}`, `/aip/command/{intent}`(`crates/aip-runtime/src/http.rs` 50~52행)에 JSON 입력. 계약은 `/aip/describe`(45행)와 생성된 TS 타입([historical source retired], `aip-protocol/0.1`).
 
 ### B.3 같은 요청들을 여러 형식으로 (`개념 예시`)
 

@@ -2,7 +2,6 @@
 //! worker limiter, a killed worker process, loss of one of two instances sharing a schema, and bounded memory growth.
 //! Each phase prints one `OPS09_RESILIENCE {...}` line with p50/p95/p99 and throughput of this machine; the assertions are
 //! structural (no hang, no lost or duplicated job, no worker or connection left behind, recovery after each fault).
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -11,6 +10,7 @@ use aip_transport::{
     pool::PoolOptions,
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, Server, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{
     process::Command,
     sync::Arc,

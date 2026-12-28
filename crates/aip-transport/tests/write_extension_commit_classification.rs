@@ -1,14 +1,14 @@
 //! `write_extension::apply`의 연결 오류 분류(WBS 8.9). COMMIT을 보내기 전에 끊기면 DB_UNAVAILABLE(커밋 없음, 같은 키 재시도 안전),
 //! 보낸 뒤 끊기거나 응답을 해석할 수 없으면 COMMIT_UNKNOWN(같은 키로 확정), 서버가 거절한 오류는 기존 코드를 유지한다.
-use aip_test_fault_proxy::{start, Fault};
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_owned_with_url, id_wire::IdWire, plan::Caller, sqlgen, OwnedConnection};
+use aip_test_fault_proxy::{start, Fault};
 use aip_transport::{
     idempotency_ddl,
     server::{ReadExtensions, WorkerLang},
     write_extension,
 };
+use serde_json::{json, Value};
 use std::{fs, path::PathBuf, sync::LazyLock, time::Duration};
 use tokio::sync::oneshot;
 

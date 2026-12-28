@@ -1,5 +1,5 @@
-use serde_json::Value;
 use aip_definition::{digest, load_str, Form};
+use serde_json::Value;
 
 const BASE: &str = r#"
 resource Member { fields { id: Id } }

@@ -3,13 +3,13 @@
 //! author who wants the raw foreign-key id public regardless of target visibility declares it with `refIds`.
 //! Scenario from the audit: `Task.team: Team?`, `Team rows read when owner = actor`, member 1 reads task 2 whose team 11
 //! belongs to member 2.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{
     connect_with_url, execute,
     plan::{plan_read, Caller},
     sqlgen,
 };
+use serde_json::{json, Value};
 
 const DB: &str = aip_test_support::test_database_url!();
 

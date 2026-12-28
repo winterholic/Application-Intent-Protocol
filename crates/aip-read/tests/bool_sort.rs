@@ -1,9 +1,9 @@
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_read::plan::{plan_read, plan_read_in, Caller};
 use aip_read::sqlgen::{self, Dialect};
 use aip_read::{connect, execute};
+use serde_json::{json, Value};
 use std::sync::Once;
 
 const SOURCE: &str = "actor principal resource Topic { fields { id: Id; important: Bool; archived: Bool?; visible: Bool } \

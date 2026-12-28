@@ -1,9 +1,9 @@
 //! PostgreSQL execution probe for independent ticketing, booking, e-sign, and inventory rules.
 //! The fixture is owned by this task and does not reuse the recruitment example.
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};
 use aip_write::{apply, Knobs};
+use serde_json::json;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DB: &str = aip_test_support::test_database_url!();

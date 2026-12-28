@@ -1,5 +1,7 @@
 # DD-12. 서버 정의가 바뀔 때, 무엇을 사람이 확인한 뒤에만 반영하는가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 결정 상태: **검증 필요** (새 기준: [B §5](../alignment/B-decision-reclassification.md#5-dd-문서의-현재-처리-상태))
 > 기존 에이전트 리뷰·추천은 이전 지침 아래 작성된 검토 이력이다. 제안 본문은 보존하되 새 원문과 B의 확정 기준에 충돌하면 그 기준을 우선한다.
 > 범위: 정의 변경(필드 추가·이름 변경·삭제, 타입 변경, 제약·불변식 추가, capability·정책 확대·축소)을 **운영 DB에 반영하는 관문**과 롤백. 구버전 호출자를 얼마나 오래 받을지(공존)는 `docs/DECISIONS.md` OI-P2(Open)로 남기고 F3에서 묻는다. DB 종류 범위는 OI-DB1.
@@ -23,7 +25,7 @@ AI가 정의를 쓰는 시대에는 "정의에 의도를 적었다"가 곧 "사�
 
 ## B. 실제 개발 시나리오
 
-### B.1 아리아리 (`기존 코드`)
+### B.1 historical application evidence (retired; not current proof) (`기존 코드`)
 
 `application.yml` 16행 `ddl-auto: none`, `build.gradle`에 Flyway·Liquibase 없음. 엔티티를 바꾸면 운영 DB는 사람이 따로 손으로 바꾼다(방법은 저장소로 알 수 없음, 확인 필요). DB는 MariaDB(`application.yml` 12~13행)이고, PoC의 스키마 진화는 PostgreSQL 전용이다.
 
@@ -98,7 +100,7 @@ G2라면 세 축이 **모두 낮을 때만** 자동 반영한다.
 | # | 실험 | 상태 |
 |---|---|---|
 | E1 | PoC `evolve.rs` 거부 규칙과 DD-01·02의 새 개념(capability, preset, 전이, 불변식, 소유 선언) 변경 대조 | 미수행 |
-| E2 | 아리아리 엔티티 변경 이력에서 실제 스키마 변경 유형 집계 | 미수행 |
+| E2 | historical application evidence (retired; not current proof) 엔티티 변경 이력에서 실제 스키마 변경 유형 집계 | 미수행 |
 | E3 | 불변식 종류별로 "기존 데이터 검사 가능 여부" 표. PoC에서 트리거형 불변식을 새로 추가할 때 기존 행을 검사하는지 실제 DB로 확인 | 미수행(실제 DB 확인은 코드 실행이 필요해 승인 후) |
 | E4 | 추가만 한 배포 뒤 옛 버전으로 되돌릴 때 PoC가 기동하는지 | 미수행(실행 필요) |
 
@@ -134,7 +136,7 @@ G2라면 세 축이 **모두 낮을 때만** 자동 반영한다.
 
 - 2026-10-03 창시자 통합 지침 및 B §2·§5 대조: 승인·롤백 방향을 반영하고 호환 기간은 근거 준비 뒤 가치 판단으로 재분류.
 - 2026-10-03 초안
-- 2026-10-03 v2: Sonnet 1라운드 반영. 범위를 반영 관문·롤백으로 좁히고 구버전 공존은 OI-P2 질문으로, 위험 등급을 데이터·운영·권한 세 축으로 정의, 권한 확대를 1급 검토 대상으로(PoC compat는 경고만), "의도 선언 ≠ 사람 승인", 새 불변식의 기존 데이터 검사, 롤백 질문 추가, 사실 정정(`was` 문법 행, expand/contract 미구현, PoC 단계 분류는 데이터 기준뿐, 아리아리 MariaDB), F를 일상어 3문항으로, 별칭 유예 추천 철회
+- 2026-10-03 v2: Sonnet 1라운드 반영. 범위를 반영 관문·롤백으로 좁히고 구버전 공존은 OI-P2 질문으로, 위험 등급을 데이터·운영·권한 세 축으로 정의, 권한 확대를 1급 검토 대상으로(PoC compat는 경고만), "의도 선언 ≠ 사람 승인", 새 불변식의 기존 데이터 검사, 롤백 질문 추가, 사실 정정(`was` 문법 행, expand/contract 미구현, PoC 단계 분류는 데이터 기준뿐, historical application evidence (retired; not current proof) MariaDB), F를 일상어 3문항으로, 별칭 유예 추천 철회
 - 2026-10-03 v2.1: Sonnet 2라운드 미합의 2 반영. C.3-1(사람 확인)을 층 1에서 빼고 F1 답에 따르게(선취 제거), F2에 이름 변경 되돌림 한계와 단계 배포 비용 명시, 후속 항목 4개 기록
 - 2026-10-03 v2.2: Sonnet 3라운드 합의 확인. 다듬기(G의 층 1 범위 문구, F3 기간 수치 제거)
 - 2026-10-03 교차 검토(`../reviews/CROSS-sonnet-r1.md`) 반영: C.3-5를 등록 기능 사용 시로 한정, F1(2)에서 확장 추가 제외(원문 승인 절차 금지)

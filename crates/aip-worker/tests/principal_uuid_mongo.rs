@@ -1,9 +1,9 @@
 //! `User.id: Uuid` actor가 native Mongo capability에서 자기 원본 UUID 문서를 읽는지 실제 mongod로 확인한다.
 //! 공유 fixture(15441/15442)는 쓰지 않고, 이 테스트 전용 loopback 고포트 mongod를 `AIP_TEST_MONGO_UUID_URL`로 받는다.
-use serde_json::json;
 use aip_read::id_wire::{parse_uuid, EntityId};
 use aip_worker::capability::resolve_actor_uuid;
 use aip_worker::{CapabilityPrincipal, MongoCapability, MongoDriverCapability};
+use serde_json::json;
 use std::{collections::HashSet, time::Duration};
 
 const ALICE: &str = "0b1f4c7e-52a1-4d3e-9c1a-7f2b8d6e4a10";

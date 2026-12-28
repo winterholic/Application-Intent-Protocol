@@ -1,4 +1,6 @@
 # G-06 canonical acceptance audit — 2026-12-25
+
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
 **Bounded normalized comparison: 20/20 workload-framework cells actually passed; full original G-06 acceptance not established.** This is an evidence audit, not a WBS edit, new test run, release support decision, or speed/LOC ranking.
 
 ## Canonical scope
@@ -55,7 +57,7 @@ Separate from 268/framework:
 
 ## Actual native AIP evidence (different denominator / incomplete matched adapter)
 - SaaS: native original unmodified Python seven named scenario groups PASS on 63f80f64/PG17.12; original runner steps manually reproduced due tsc prerequisite. Not 19 normalized operations exactly; omitted source parity includes transitions, aggregate/cursor/delete cascade. Archived with SaaS FastAPI receipt.
-- Community: exact retained d0088ad actual native canonical TS12/Py3 two runs + strict TS, independent DB25/25, APP01 libfile_26a7df6f175081919d4f2c56936f47fb. Native groups not 68 normalized cases and original app Merrivoo parity not demonstrated.
+- Community: exact retained d0088ad actual native canonical TS12/Py3 two runs + strict TS, independent DB25/25, APP01 libfile_26a7df6f175081919d4f2c56936f47fb. Native groups not 68 normalized cases and original app historical application evidence (retired; not current proof) parity not demonstrated.
 - Teamdocs: original strict typecheck RED on d0088ad (brand union), scenario-only checked resource narrowing candidate c2e4e92a295bed3e39926b61644ae0b9b3649a61 with actual native strict compile + D1–D10 10/10 and exact full final rows 5/5, libfile_55d4397ca51c8191a84a6f2f8927e973. Candidate test source only, not latest rebuilt original binary; no 84 normalized AIP adapter run.
 - Orders target-A: native exact canonical8/8+strict TS, actual PG 6 buyers per group2/4 and DB10/10, APP03 libfile_85009b7f16f481919b8c16d972c91742. Intended forged total limitation replicated. Separate analytics27/27 not part of common corpus.
 - Storefront native managed extension and orders target-B **NOT_RUN in this comparison**; no claim from target-A, no native AIP matched 76-case execution. User's production source app/worker/payment/provider/compensation parity absent.

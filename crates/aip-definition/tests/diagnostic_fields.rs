@@ -4,8 +4,8 @@
 //! The old fields keep their meaning; everything added here is optional, so a reader of the old fields only must still
 //! work (`a_reader_of_the_old_fields_only_still_reads_every_diagnostic`).
 
-use serde_json::Value;
 use aip_definition::{codes, load_str, Form};
+use serde_json::Value;
 use std::collections::BTreeSet;
 
 const A: &str = include_str!("../fixture/recruitment.aip");

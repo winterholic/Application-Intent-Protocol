@@ -1,5 +1,7 @@
 # DD-10 독립 비판 (Sonnet, 2라운드)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 대상: `plan-docs/decisions/DD-10-viewer-derived-values.md` v2 (148행). 1라운드: `DD-10-sonnet-r1.md` §8.
 > 표기: `v2:행`은 DD-10 v2 행. 직접 열어 확인했다. 이 문서는 지적과 제안이며 창시자 결정을 확정하지 않는다.
 
@@ -59,4 +61,4 @@
 2. P1-b: V1에서 VV-1 정적 검사가 성립하는 방식 미기재(N-2)
 3. P1-c: 파생 값 종류 추론 미반영(P1-5)
 
-세 개 모두 문서에 문장 몇 개를 더하면 닫히는 수정이다. 방향(단일 표면, V2 제외, VV-1~7 층 1)에는 이견이 없다. P0는 전부 반영됐고 남은 보안·캐시 쟁점은 없다. 확인 못함: 엔진이 없어 E2 공격 요청과 VV-1 정적 검사 가능성은 종이 분석이다. 아리아리 코드의 1라운드 사실(11개 필드)은 이번에 재열람하지 않고 1라운드 값을 인용했다.
+세 개 모두 문서에 문장 몇 개를 더하면 닫히는 수정이다. 방향(단일 표면, V2 제외, VV-1~7 층 1)에는 이견이 없다. P0는 전부 반영됐고 남은 보안·캐시 쟁점은 없다. 확인 못함: 엔진이 없어 E2 공격 요청과 VV-1 정적 검사 가능성은 종이 분석이다. historical application evidence (retired; not current proof) 코드의 1라운드 사실(11개 필드)은 이번에 재열람하지 않고 1라운드 값을 인용했다.

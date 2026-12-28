@@ -1,9 +1,9 @@
 //! Audit B (2026-11-16): the same idempotency key raced from twelve connections through the `/apply` handler, on real PostgreSQL.
 //! Coverage the suite lacked: `commit_unknown_wire` and `v14_apply` replay a key one request at a time. Exactly one request may
 //! execute, the other eleven must replay its stored result, in READ COMMITTED and in SERIALIZABLE (isolation marker from `not exists`).
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, id_wire::IdWire, plan::Caller, sqlgen};
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 
 const DB: &str = aip_test_support::test_database_url!();

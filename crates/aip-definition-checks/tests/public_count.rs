@@ -1,9 +1,9 @@
 //! The public-count advisory is a contract notice: it is reported with the development checks off or on.
 //! The caller-filter oracle is a definition error and never depends on the options.
 
-use serde_json::{json, Value};
-use aip_definition_checks::load_checked;
 use aip_definition::{digest, Form};
+use aip_definition_checks::load_checked;
+use serde_json::{json, Value};
 
 const OPEN_COUNT: &str = r#"
 actor Member

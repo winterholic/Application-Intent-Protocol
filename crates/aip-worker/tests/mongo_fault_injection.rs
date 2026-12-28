@@ -2,8 +2,8 @@
 //! unavailable and not resent by the driver (so a non-idempotent `$inc` is never counted twice), a down or silent endpoint fails
 //! inside the budget instead of returning empty data, and the same driver serves again after the endpoint returns.
 //! The store is the run-owned MongoDB addressed by `AIP_TEST_MONGO_URL` (loopback only).
-use serde_json::json;
 use aip_worker::{CapabilityPrincipal, MongoCapability, MongoDriverCapability};
+use serde_json::json;
 use std::{
     collections::HashSet,
     net::SocketAddr,

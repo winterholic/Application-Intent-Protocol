@@ -1,5 +1,7 @@
 # Local native PostgreSQL and CLI verification — 2026-12-24
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 Scope: exact main `db7aae2fabd5c44fc2bfd192487218a1cfff9a18`. Partial execution evidence for OPS-05, OPS-03, and SEC-04. No WBS acceptance promotion, release, deployment, or production database access.
 
 ## Environment
@@ -36,7 +38,7 @@ The full locked product CLI also built successfully: `cargo build -p aip-cli --l
 
 ## Remaining acceptance
 
-OPS-05: the previous RC33 MySQL adoption/drift/fence execution evidence and these PostgreSQL migration results are complementary but do not replace current external PostgreSQL product adoption tests. Execute `node --test --test-concurrency=1 product/tests/uuid-external.test.mjs product/tests/facereview-comments.test.mjs` with the actual built CLI, pinned SDK toolchain and a guarded isolated database. Verify external permissions, original data, explicit no-business-DDL adoption, constraints, and drift/fence refusal. Do not infer support for every schema shape.
+OPS-05: the previous RC33 MySQL adoption/drift/fence execution evidence and these PostgreSQL migration results are complementary but do not replace current external PostgreSQL product adoption tests. Execute [historical source retired] with the actual built CLI, pinned SDK toolchain and a guarded isolated database. Verify external permissions, original data, explicit no-business-DDL adoption, constraints, and drift/fence refusal. Do not infer support for every schema shape.
 
 OPS-03: real large concurrent fixture, interrupted/restarted migration and compatibility-window proof remain separate. SEC-04: copied/delegated references and relation-race acceptance remain separate.
 

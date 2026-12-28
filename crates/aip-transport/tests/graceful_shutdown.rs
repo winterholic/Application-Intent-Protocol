@@ -2,7 +2,6 @@
 //! streams close in a way a client can reconnect from, and what is still running at the end is recoverable: a job past the grace is
 //! aborted with its lease still held, and another instance takes it over without repeating its journaled effect.
 //! No test here claims exactly-once for an external effect.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -10,6 +9,7 @@ use aip_transport::{
     infrastructure::Infrastructure,
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, Server, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{
     process::Command,
     sync::Arc,

@@ -1,8 +1,8 @@
 //! `aip service privacy`: operator administration of SEC-13 / SEC-14 state. Runs with the migration role.
 use crate::diagnostics::error;
 use crate::{Config, PrivacyCommand, migrate_database_url};
-use serde_json::{Value, json};
 use aip_transport::privacy;
+use serde_json::{Value, json};
 use std::time::Duration;
 
 const DEPLOYED: crate::deployed::Caller = crate::deployed::Caller { code: "PRIVACY_FAILED", unreadable: "배포 facts 읽기 실패" };
@@ -24,9 +24,7 @@ pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value
             return Err(error("PRIVACY_UNAVAILABLE", "감사 테이블이 없음: aip service provision 또는 서버 시작이 먼저 필요함"));
         }
         // Refreshes the audit trigger too (idempotent), so a table made by an earlier build accepts the redaction the erase functions do.
-        db.batch_execute(&aip_write::audit_ddl(&infra))
-            .await
-            .map_err(|_| error("PRIVACY_FAILED", "audit trigger 갱신 실패(migration 역할 확인)"))?;
+        db.batch_execute(&aip_write::audit_ddl(&infra)).await.map_err(|_| error("PRIVACY_FAILED", "audit trigger 갱신 실패(migration 역할 확인)"))?;
         db.batch_execute(&privacy::privacy_ddl(&infra))
             .await
             .map_err(|_| error("PRIVACY_FAILED", "privacy 테이블 생성 실패(migration 역할의 CREATE 권한 확인)"))?;

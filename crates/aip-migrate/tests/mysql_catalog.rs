@@ -185,15 +185,14 @@ fn rejects_malformed_or_unsupported_foreign_key_metadata() {
 #[test]
 fn synthetic_multitable_catalog_matches_sequential_normalization() {
     use std::collections::BTreeMap;
-    let tables: Vec<String> = std::iter::once("facility".to_string())
-        .chain((1..=10).map(|n| format!("equipment_station_{n}"))).collect();
+    let tables: Vec<String> = std::iter::once("facility".to_string()).chain((1..=10).map(|n| format!("equipment_station_{n}"))).collect();
     let mut all_columns = Vec::new();
     let mut all_indexes = Vec::new();
     let mut all_fks = Vec::new();
     let mut expected = BTreeMap::new();
     for (i, table) in tables.iter().enumerate() {
-        let mut cols = vec![column("site_code", "int", "int unsigned"),column("record_id", "bigint", "bigint unsigned")];
-        let mut index = vec![IndexRow::column("PRIMARY",0,1,"site_code"), IndexRow::column("PRIMARY",0,2,"record_id")];
+        let mut cols = vec![column("site_code", "int", "int unsigned"), column("record_id", "bigint", "bigint unsigned")];
+        let mut index = vec![IndexRow::column("PRIMARY", 0, 1, "site_code"), IndexRow::column("PRIMARY", 0, 2, "record_id")];
         let mut fks = Vec::new();
         if i != 0 {
             cols.extend([
@@ -204,35 +203,43 @@ fn synthetic_multitable_catalog_matches_sequential_normalization() {
                 column("parent_record", "bigint", "bigint unsigned"),
                 column("payload", "json", "json"),
             ]);
-            index.push(IndexRow::column("label_search",1,1,"label"));
-            for (order, source, target) in [(2,"parent_record","record_id"), (1,"parent_site","site_code")] {
+            index.push(IndexRow::column("label_search", 1, 1, "label"));
+            for (order, source, target) in [(2, "parent_record", "record_id"), (1, "parent_site", "site_code")] {
                 fks.push(ForeignKeyRow {
-                    constraint_schema:"calibration".into(), table_name:table.clone(),
-                    constraint_name:"facility_link".into(), ordinal_position:order, column_name:source.into(),
-                    referenced_table_schema:Some("calibration".into()), referenced_table_name:Some("facility".into()),
-                    referenced_column_name:Some(target.into()), delete_rule:Some("RESTRICT".into()), update_rule:Some("CASCADE".into()),
+                    constraint_schema: "calibration".into(),
+                    table_name: table.clone(),
+                    constraint_name: "facility_link".into(),
+                    ordinal_position: order,
+                    column_name: source.into(),
+                    referenced_table_schema: Some("calibration".into()),
+                    referenced_table_name: Some("facility".into()),
+                    referenced_column_name: Some(target.into()),
+                    delete_rule: Some("RESTRICT".into()),
+                    update_rule: Some("CASCADE".into()),
                 });
             }
         }
-        for (position,col) in cols.iter_mut().enumerate() { col.ordinal_position = (position+1) as _; }
-        let names = cols.iter().map(|c|c.name.clone()).collect::<Vec<_>>();
-        let manifest = normalize_table(table,cols.clone(),index.clone()).unwrap();
-        let keys = normalize_foreign_keys("calibration",table,&names,fks.clone()).unwrap();
-        if i != 0 {
-            assert_eq!(keys[0].columns, ["parent_site","parent_record"]);
-            assert_eq!(keys[0].referenced_columns, ["site_code","record_id"]);
-            assert_eq!(keys[0].on_delete.to_string(),"RESTRICT");
-            assert_eq!(keys[0].on_update.to_string(),"CASCADE");
+        for (position, col) in cols.iter_mut().enumerate() {
+            col.ordinal_position = (position + 1) as _;
         }
-        expected.insert(table.clone(),(manifest,keys));
-        all_columns.extend(cols.into_iter().map(|column|SchemaColumnRow{table_name:table.clone(),column}));
-        all_indexes.extend(index.into_iter().map(|index|SchemaIndexRow{table_name:table.clone(),index}));
+        let names = cols.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+        let manifest = normalize_table(table, cols.clone(), index.clone()).unwrap();
+        let keys = normalize_foreign_keys("calibration", table, &names, fks.clone()).unwrap();
+        if i != 0 {
+            assert_eq!(keys[0].columns, ["parent_site", "parent_record"]);
+            assert_eq!(keys[0].referenced_columns, ["site_code", "record_id"]);
+            assert_eq!(keys[0].on_delete.to_string(), "RESTRICT");
+            assert_eq!(keys[0].on_update.to_string(), "CASCADE");
+        }
+        expected.insert(table.clone(), (manifest, keys));
+        all_columns.extend(cols.into_iter().map(|column| SchemaColumnRow { table_name: table.clone(), column }));
+        all_indexes.extend(index.into_iter().map(|index| SchemaIndexRow { table_name: table.clone(), index }));
         all_fks.extend(fks);
     }
-    assert_eq!(all_columns.len(),82);
-    assert_eq!(all_fks.len(),20);
-    let bulk = introspect_schema_from_schema_rows("calibration",tables,all_columns,all_indexes,all_fks).unwrap();
-    assert_eq!(bulk,expected);
+    assert_eq!(all_columns.len(), 82);
+    assert_eq!(all_fks.len(), 20);
+    let bulk = introspect_schema_from_schema_rows("calibration", tables, all_columns, all_indexes, all_fks).unwrap();
+    assert_eq!(bulk, expected);
 }
 
 use aip_migrate::mysql_catalog::{

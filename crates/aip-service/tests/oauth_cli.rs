@@ -109,10 +109,9 @@ async fn operator_lists_rekeys_and_unlinks_user_oauth_links_on_postgresql() {
         std::env::set_var("AIP_OAUTH_CLI_KEY_1", STANDARD.encode([7u8; 32]));
         std::env::set_var("AIP_OAUTH_CLI_KEY_2", STANDARD.encode([8u8; 32]));
     }
-    let facts =
-        aip_definition::load_str(include_str!("../../../crates/aip-transport/tests/fixtures/user-oauth.aip"), aip_definition::Form::A)
-            .unwrap()
-            .execution;
+    let facts = aip_definition::load_str(include_str!("../../../crates/aip-transport/tests/fixtures/user-oauth.aip"), aip_definition::Form::A)
+        .unwrap()
+        .execution;
     aip_migrate::init_with_wire(DB, &schema, &facts, "safe").await.unwrap();
     // The server provisions the tables at startup (`user_oauth_store::ddl`).
     let db = aip_read::connect_owned_with_url(DB).await.unwrap();
@@ -135,8 +134,7 @@ async fn operator_lists_rekeys_and_unlinks_user_oauth_links_on_postgresql() {
     // The server side makes three links (the owner is the digest the server derives from the verified principal).
     let owner = |subject: &str| aip_definition::digest(&json!(["test", subject, 1, 0]));
     let pool = Arc::new(
-        aip_transport::pool::ConnectionPool::new(DB.to_owned(), aip_transport::pool::PoolOptions { max_size: 2, ..Default::default() })
-            .unwrap(),
+        aip_transport::pool::ConnectionPool::new(DB.to_owned(), aip_transport::pool::PoolOptions { max_size: 2, ..Default::default() }).unwrap(),
     );
     let provider_config = ProviderConfig {
         name: "acme".into(),

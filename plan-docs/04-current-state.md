@@ -1,5 +1,7 @@
 # 04. 현재 구현과 재사용 가능성
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 상태: 초안 v0 (2026-10-03). 원문 PART IV를 저장소 파일로 대조했다. 테스트 수치는 다시 돌리지 않았다(감사 시점 값).
 > 현재 재검토 기준: [A 창시자 의도 반영표](alignment/A-founder-intent-matrix.md). 아래 감사 수치는 당시 기록이며, ‘일치/구현·테스트’ 표기는 새 조합 경로 안전성 보장이 아니다. 이번 source 대조에서는 보편 비용/시간 상한·공식 host 확장·metadata를 미확인으로 구분했다.
 
@@ -20,12 +22,12 @@
 | 사실 | 근거 | 확인 |
 |---|---|---|
 | crate 8개 | `ls crates` | 10-03 확인 |
-| 예제 4개: ariari 1,075줄, saas 369줄, cms 150줄, shop 115줄 | `examples/*/app.aip` | 10-03 `grep -c` 확인 |
+| 예제 4개: historical application evidence (retired; not current proof) 1,075줄, saas 369줄, cms 150줄, shop 115줄 | `examples/*/app.aip` | 10-03 `grep -c` 확인 |
 | JS/TS 코드는 생성된 클라이언트(`examples/*/client/aip.ts`, 골든 파일)뿐 | 저장소 검색 | 10-03 확인 |
 | Python 코드는 문서 검사 도구(`tools/doccheck.py`)뿐. Python 연동 없음 | 저장소 검색 | 10-03 확인 |
 | extension 효과는 런타임에 하드코딩(`mail.*`, `auth.*`, `export.*`) | `crates/aip-runtime/src/dispatch.rs` 223·230행 | 10-03 확인 |
 | 테스트 182 passed | 감사 보고 | 감사 시점 값, 재실행 안 함 |
-| 아리아리 원본 Java 478파일 21,552줄 | 감사 보고 | 확인 필요: 테스트 포함 여부 미구분 |
+| historical application evidence (retired; not current proof) 원본 Java 478파일 21,552줄 | 감사 보고 | 확인 필요: 테스트 포함 여부 미구분 |
 | CI 없음 | 감사 보고 | 재확인 안 함 |
 
 ## 2. 원칙과 맞는 곳, 어긋난 곳
@@ -68,13 +70,13 @@
 | 생성 TS 클라이언트 | `aip-contract` tsgen | 호출 방식이 "이름 + 입력"에 고정 | 수정 필요(T01·T06) |
 | 단일 서버 런타임 | `aip-cli` `aip run` | 자체 포트 AIP 서버+프론트SDK 제품 구조에 부합 | 유지 후보. 설치·기동·worker·배포 재검증 |
 | e2e 검증 방식 (실제 PG, 골든 비교, negative control) | `crates/aip-cli/tests` | 설계와 무관하게 유효 | 유지 |
-| 아리아리 재구현 정의 | `examples/ariari/app.aip` | 실서비스 시나리오 자료로 가치. 원본 결함 목록과 함께 회귀 기준 | 유지(자료로) |
+| historical application evidence (retired; not current proof) 재구현 정의 | [historical source retired] | 실서비스 시나리오 자료로 가치. 원본 결함 목록과 함께 회귀 기준 | 유지(자료로) |
 
 ## 5. 다시 확인해야 할 것
 
 - `cargo test -q --workspace` 현재 결과 (설계 단계라 급하지 않음)
 - 필드 암호화: 작업 중 사용량 한도로 멈췄고 검증 로그가 없다. 인용 전에 재검증
-- 아리아리 Java 줄 수의 테스트 포함 여부
+- historical application evidence (retired; not current proof) Java 줄 수의 테스트 포함 여부
 
 ## 변경 이력
 

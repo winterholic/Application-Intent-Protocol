@@ -1,9 +1,9 @@
 //! Codex r2b(plan-docs/reviews/codex-v2v3-r2b.md) 쓰기 쪽 반례 재발 방지.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::Caller;
 use aip_read::{connect, sqlgen};
 use aip_write::{apply, Applied, Knobs};
+use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");

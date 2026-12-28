@@ -35,9 +35,8 @@ async fn operator_reads_audit_rows_newest_first_with_filters_and_a_cursor() {
     let infra = aip_execution::infrastructure_schema(&schema).unwrap();
     let config = std::env::temp_dir().join(format!("{schema}.json"));
     let _cleanup = Cleanup(vec![schema.clone(), infra.clone()], config.clone());
-    let facts = aip_definition::load_str(include_str!("../../../crates/aip-transport/tests/fixtures/audit.aip"), aip_definition::Form::A)
-        .unwrap()
-        .execution;
+    let facts =
+        aip_definition::load_str(include_str!("../../../crates/aip-transport/tests/fixtures/audit.aip"), aip_definition::Form::A).unwrap().execution;
     aip_migrate::init_with_wire(DB, &schema, &facts, "safe").await.unwrap();
     // SAFETY: this test binary sets one variable no other test reads, before any thread reads it.
     unsafe { std::env::set_var(DB_ENV, DB) };

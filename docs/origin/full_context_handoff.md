@@ -1,5 +1,7 @@
 # AIP 전체 대화 맥락 인계 문서
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 2026-10-02: 원문 보존. "GraphQL 비슷한 query language로 이해하면 잘못"이라는 문장은 호출자 표현을 배제하는 뜻으로 읽으면 창시자 원칙(`docs/PRINCIPLES.md`)과 충돌한다. AIP는 GraphQL 복제가 아니지만 호출자가 데이터·동작을 표현하는 것은 핵심이다.
 
 ## Application Intent Protocol --- Context Handoff for Codex / Claude / Coding Agents
@@ -142,7 +144,7 @@ Java/Spring은 불편하고 boilerplate가 많지만 잘 설계하면 다음을 
 -   performance 추적
 -   복잡한 예외 케이스 표현
 
-실제 프로젝트, 특히 아리아리 같은 서비스에는 AI가 단순 구현하면 실수하기
+실제 프로젝트, 특히 historical application evidence (retired; not current proof) 같은 서비스에는 AI가 단순 구현하면 실수하기
 쉬운 로직이 있었다.
 
 ``` text

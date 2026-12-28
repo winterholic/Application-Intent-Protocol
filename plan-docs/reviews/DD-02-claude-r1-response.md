@@ -1,5 +1,7 @@
 # DD-02 Codex 1라운드에 대한 Claude 응답
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 사실 지적은 코드로 재확인했다(2026-10-03). 수용한 것은 DD-02 v2에 반영했다.
 
 ## 1. 사실 재확인
@@ -8,7 +10,7 @@
 | 쓰기 매핑 93개 중 주석 3개 | `FinancialRecordController.java` 52·62행, `ClubMemberController.java` 64행이 `//` | 수용 |
 | W3 허용자는 코드상 ADMIN만 | `ClubMemberService.java` 67행 `isClubAdmin`, `GlobalValidator.java` 69~72행 | 수용. 내 초안 오류 |
 | PoC에 W1·W2 command 없음 | `app.aip`에 `MemberAlarm`·닉네임 변경 command 없음, `ChangeMemberRole` 253~259행, `EntrustAdmin` 261~269행 | 수용. 내 초안 오류 |
-| ADMIN 정확히 1명 선언과 e2e | `app.aip` 130행, `ariari_e2e.rs` 157~176행 | 수용 |
+| ADMIN 정확히 1명 선언과 e2e | `app.aip` 130행, [historical source retired] 157~176행 | 수용 |
 
 ## 2. 판정
 P0 8개, P1 5개, P2 2개 모두 수용. 특히 "동작 표현 = 원하는 업무 결과"(2.1)는 F2의 핵심으로 삼았다.

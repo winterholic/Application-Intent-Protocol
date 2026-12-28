@@ -1,7 +1,9 @@
 # DD-11 독립 비판 (Sonnet, 2라운드)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 대상: `plan-docs/decisions/DD-11-client-cache-invalidation.md` v2 (이하 "v2 N행"). 1라운드: `plan-docs/reviews/DD-11-sonnet-r1.md` (이하 "r1 N행"). 기준: `docs/PRINCIPLES.md`, DD-10 VV-5(`DD-10:98`), DD-01 I5(`DD-01:145`), DD-02 W-I7(`DD-02:156`), DD-07 U4(`DD-07:85`).
-> 아리아리 코드는 이번에 다시 열지 않았다. 사실 주장은 r1의 인용(1~2장)을 승계했다: 확인 못함(재검증 생략).
+> historical application evidence (retired; not current proof) 코드는 이번에 다시 열지 않았다. 사실 주장은 r1의 인용(1~2장)을 승계했다: 확인 못함(재검증 생략).
 
 ## 1. 1라운드 제안 반영 여부
 
@@ -51,7 +53,7 @@ DD-01의 canonical은 서버 내부 정리 수단이다(r1 3-5, `DD-01:158`). �
 
 대체로 답할 수 있다. 예시가 실제 화면(공지 알림, 지원 상태)이고, "답이 없으면 (가)로 진행해도 막지 않는다"(115행)가 비차단임을 말한다. 남은 문제 셋은 P1이다.
 1. (나)의 "실시간 반영(M3)"에 내부 약어 M3가 노출된다. 약어를 빼야 한다.
-2. (가)의 "화면을 다시 열 때 보이면"은 사실과 다를 수 있다. 아리아리는 `staleTime` 60초와 재마운트로 새로고침 없이도 보이는 경우가 있다(r1 5장의 3, `providers/QueryClientProvider.tsx:19`; 이번에 재확인 안 함: 확인 못함).
+2. (가)의 "화면을 다시 열 때 보이면"은 사실과 다를 수 있다. historical application evidence (retired; not current proof)는 `staleTime` 60초와 재마운트로 새로고침 없이도 보이는 경우가 있다(r1 5장의 3, `providers/QueryClientProvider.tsx:19`; 이번에 재확인 안 함: 확인 못함).
 3. 중간 선택지(열려 있는 동안 몇십 초마다 다시 가져오기)가 없다. 창시자가 "즉시까지는 아니어도 곧 보여야 한다"를 고를 선택지가 없어 (나)로 과대 선택하거나 (가)로 과소 선택할 수 있다. r1 P1-6은 이를 요구했다.
 
 "AIP가 캐시를 직접 제공하나"는 v2가 후속(G)으로 미뤘고 r1도 필수는 아니라고 했으므로 이번 라운드에서는 요구하지 않는다.

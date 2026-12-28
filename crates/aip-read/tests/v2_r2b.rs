@@ -1,8 +1,8 @@
 //! Codex r2b(plan-docs/reviews/codex-v2v3-r2b.md) 읽기 쪽 반례 재발 방지.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller};
 use aip_read::{connect, execute, sqlgen};
+use serde_json::{json, Value};
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
 const NOW: &str = "2026-10-04T00:00:00Z";

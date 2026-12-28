@@ -1,9 +1,9 @@
 //! Internal and opt-in grouped report planner regression.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::grouped_report::{plan, Bucket, Dimension, Order, Report, Sum};
 use aip_read::plan::Caller;
 use aip_read::{connect, execute, sqlgen};
+use serde_json::{json, Value};
 
 const DEF: &str = "
 resource Member { fields { id: Id } }

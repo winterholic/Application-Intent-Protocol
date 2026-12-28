@@ -1,5 +1,7 @@
 # 오래된 원격 브랜치 정리 기록 (2026-11-21)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 2026-10월부터 11월 초까지 만들어진 원격 브랜치 중 `origin/main`(0c5d108d)에 없는 수정·기능이 남았는지 하나씩 대조한 기록이다. 브랜치를 merge하지 않았고, 삭제하지도 않았다. main에 아직 없고 현재 구현보다 나쁘지 않은 것만 골라 옮겼다.
 
 ## 결론
@@ -28,7 +30,7 @@
 
 | 브랜치 | main에 없는 변경 요약 | 판정 | 근거 |
 |---|---|---|---|
-| work/sprint728-emotion-summary | 마이페이지 감정 요약을 원본과 대조하는 Python oracle 시험(1239줄), `slice728_summary.py` 포팅, 당시 언어가 Mongo access를 못 선언하던 공백을 보이는 시험 | 이미 대체됨 | main은 쓰기 확장 `User.myEmotionSummary`로 구현했다(`docs/DECISIONS.md` D-P-EMOSUMMARY, `slice14e_mypage.py`, `facereview.aip`의 `access ... mongo.user_watch_stats`). 브랜치가 보이려던 언어 공백이 이미 닫혔다. 추가 1463줄 중 main에 같은 줄 0%(다른 구현) |
+| work/sprint728-emotion-summary | 마이페이지 감정 요약을 원본과 대조하는 Python oracle 시험(1239줄), `slice728_summary.py` 포팅, 당시 언어가 Mongo access를 못 선언하던 공백을 보이는 시험 | 이미 대체됨 | main은 쓰기 확장 `User.myEmotionSummary`로 구현했다(`docs/DECISIONS.md` D-P-EMOSUMMARY, `slice14e_mypage.py`, [historical source retired]의 `access ... mongo.user_watch_stats`). 브랜치가 보이려던 언어 공백이 이미 닫혔다. 추가 1463줄 중 main에 같은 줄 0%(다른 구현) |
 | work/wbs723-slice13c-python-frame | Slice13-C watch 포팅 4커밋과 Python worker 입력 프레임 한도 정렬(84fb1f5a) | 이미 대체됨 | 프레임 한도 수정은 main에 있다: `spikes/spike-v4-worker/workers/worker.py`의 `MAX_FRAME_BYTES = 1024 * 1024`, `StreamReader(limit=MAX_FRAME_BYTES - 1)`, `tests/python_frame_limit.py`가 브랜치와 같은 blob. watch 포팅은 main의 `slice13f_watch.watchDetail`, `slice13d_recommend.watchRecommended`, `slice14k_watch`가 대체 |
 | work/wbs723-sprint13c-watch | 위와 같은 Slice13-C watch 포팅 4커밋(프레임 수정 제외) | 이미 대체됨 | 위 행과 같은 근거. 추가 1841줄이 main에 0%이지만 같은 화면을 main의 다른 확장이 구현 |
 | work/sprint-uuid-guest-guard | 3커밋. 256a9013(Uuid actor가 자기 비공개 Mongo 문서 읽기), f4270062(guest가 `actor_uuid`로 소유권을 얻지 못하게 함), 900f8325(읽기 확장 `ctx.data.read`에 `read.<Resource>` 선언 강제) | 앞 둘은 이미 대체됨, 셋째는 퇴보 | 앞 둘은 main에 같은 내용이 있다: `capability.rs`의 `actor_uuid`·`private_user_id`·`resolve_actor_uuid`, `lib.rs`의 `invoke_with_host_as`, 시험 `uuid_guest_guard.rs`·`principal_uuid_mongo.rs`. 셋째가 퇴보인 이유는 아래 "퇴보 상세" |
@@ -43,9 +45,9 @@
 | audit/semantic-c-policy-20261116 | 감사 C 정책 문서, PostgreSQL 정책 시험 CI 변경, 교착 재시도 수정, `audit_bd_idem_race.rs` | 반영(시험 1건) | 위와 같은 시험의 원본 커밋(b91f80dc)이 이 브랜치에 있다. `database-contracts.yml` 변경(194줄)은 main의 워크플로가 이후 재구성돼 대체됨. 서비스 시험은 main `service_flow.rs`에 203/210줄 포함 |
 | audit/semantic-policy-service-pg-20261116 | 위 브랜치와 같은 커밋 11개 | 반영(시험 1건)·나머지 이미 대체됨 | 커밋 목록이 `audit/semantic-c-policy`의 부분집합(2ecb9371·6a4019e5·85371aa5 등 동일) |
 | fix/otlp-status-code-standard | OTLP `SpanStatusCode`(UNSET=0, OK=1, ERROR=2) 도입과 시험 | 이미 대체됨 | main `spikes/spike-v6-transport/src/otlp.rs`에 `SpanStatusCode`, `from_http_status`, `from_job_state`가 있다. 시험 파일은 202줄 중 199줄 포함 |
-| porting/flaskbb-full-2019 | FlaskBB 이식 34커밋(인증 nbf, 대화 발신자 바인딩, exists 범위, 메일 HTTP 통합 등) | 이미 대체됨 | 추가 59358줄 중 98%가 main에 있다. 확인한 수정: 대화 발신자·작성자 바인딩이 main `porting/flaskbb/app.aip` 642~646행과 716~719행에 같은 문구로 있다. `nbf` 선택 처리는 main `aip-auth`의 `present_integer`와 `jwt.rs`의 null nbf 거부 시험으로 있다. 남은 `aip-auth/tests/common/mod.rs`·`db_guard.rs`는 main의 `aip_test_support::test_database_url!`이 대체 |
+| [historical source retired] | historical application evidence (retired; not current proof) 이식 34커밋(인증 nbf, 대화 발신자 바인딩, exists 범위, 메일 HTTP 통합 등) | 이미 대체됨 | 추가 59358줄 중 98%가 main에 있다. 확인한 수정: 대화 발신자·작성자 바인딩이 main [historical source retired] 642~646행과 716~719행에 같은 문구로 있다. `nbf` 선택 처리는 main `aip-auth`의 `present_integer`와 `jwt.rs`의 null nbf 거부 시험으로 있다. 남은 `aip-auth/tests/common/mod.rs`·`db_guard.rs`는 main의 `aip_test_support::test_database_url!`이 대체 |
 | verify/crypto-429f377-20261106 | 독립 검증 시험(KEK 평문 노출 확인, 일부 대상만 rekey하면 DEK가 폐기되는 반례)과 워크플로 | 이미 대체됨 | main은 `kek_spec_debug_and_serialization_never_leak_key_material`로 노출을 막았고, 대상 목록 누락은 `metadata_inventory_*` 시험(`feat/crypto-inventory-20261107`은 main과 트리 동일)으로 막았다. 브랜치 시험은 옛 후보의 결함을 고정하던 것이라 지금은 맞지 않는다 |
-| verify/flaskbb-orm-oracle-20261107 | ORM 순서 oracle 시험, 삭제 물리 cascade 계약 시험, CI 보정 | 이미 대체됨 | 추가 907줄 중 60%가 main에 있다. 남은 `post-order-delete-contract.test.mjs`를 main에 올려 `node --test`를 돌리면 `update Topic when this.topic.last_post = this` 단언이 실패한다(main이 다른 삭제 투영 설계로 바뀜: 881ae11a 등). 옛 설계를 고정하는 시험이라 반영하지 않았다 |
+| [historical source retired] | ORM 순서 oracle 시험, 삭제 물리 cascade 계약 시험, CI 보정 | 이미 대체됨 | 추가 907줄 중 60%가 main에 있다. 남은 `post-order-delete-contract.test.mjs`를 main에 올려 `node --test`를 돌리면 `update Topic when this.topic.last_post = this` 단언이 실패한다(main이 다른 삭제 투영 설계로 바뀜: 881ae11a 등). 옛 설계를 고정하는 시험이라 반영하지 않았다 |
 | verify/storage-list-scan-20261107 | MinIO 목록 스캔 PG 검증 시험 | 이미 대체됨 | `object_ledger_scan_minio.rs` 133줄 중 130줄이 main에 있다(96%) |
 | work/sprint-mongo-principal-uuid | 256a9013 하나 | 이미 대체됨 | 추가 320줄이 100% main에 있다(sprint-uuid-guest-guard 행 참조) |
 | work/sprint-read-access-declared | 256a9013와 900f8325 | 앞 커밋은 이미 대체됨, 900f8325는 퇴보 | 아래 "퇴보 상세" |
@@ -59,7 +61,7 @@
 
 | 브랜치 | main에 없는 변경 요약 | 판정 | 근거 |
 |---|---|---|---|
-| archive/tmp-aip-auth-verify-20261017 | FlaskBB 인증 포팅 11커밋(nbf 허용) | 이미 대체됨 | 추가 53651줄 중 99% main 포함. nbf는 main `aip-auth` 구현 |
+| archive/tmp-aip-auth-verify-20261017 | historical application evidence (retired; not current proof) 인증 포팅 11커밋(nbf 허용) | 이미 대체됨 | 추가 53651줄 중 99% main 포함. nbf는 main `aip-auth` 구현 |
 | archive/tmp-aip-nbf-before-verify-20261017 | 위와 같은 11커밋 | 이미 대체됨 | 위와 같음 |
 | archive/tmp-aip-nbf-after-verify-20261017 | 위 + null nbf 거부(86b30754) 16커밋 | 이미 대체됨 | main `Claims.nbf`가 `present_integer`로 null을 거부하고, `jwt.rs`가 `null_nbf`를 `is_err()`로 검증 |
 | archive/tmp-aip-pool13d-20261018 | 추천 풀 Slice13-D 8커밋 | 이미 대체됨 | work/wbs723-sprint13d-pool-builder와 같다 |
@@ -69,8 +71,8 @@
 | archive/tmp-aip-sprint13c-20261018 | Slice13-C watch | 이미 대체됨 | work/wbs723-sprint13c-watch와 같다 |
 | archive/tmp-aip-sprint13d-20261018 | Slice13-D 홈 10커밋 | 이미 대체됨 | work/wbs723-sprint13d-home과 같다 |
 | archive/tmp-aip-sprint728-summary-20261018 | 감정 요약 oracle 2커밋 | 이미 대체됨 | work/sprint728-emotion-summary와 같다 |
-| porting/flaskbb-full-2019 | (표 2 참조) | 이미 대체됨 | 표 2 참조 |
-| archive/tmp-aip-flaskbb-independent-20261018 | porting/flaskbb-full-2019 + 1커밋 | 이미 대체됨 | 98% main 포함 |
+| [historical source retired] | (표 2 참조) | 이미 대체됨 | 표 2 참조 |
+| [historical source retired] | [historical source retired] + 1커밋 | 이미 대체됨 | 98% main 포함 |
 | work/sprint-arm-linux-hosting | ARM 리눅스 hosting 1커밋 | 이미 대체됨 | `merge-tree` 결과가 main과 트리 동일 |
 | archive/tmp-aip-diagnose-cbaa401 | worker 런타임 점검 실패 시 stderr를 3개 분류(`permission_or_sandbox_denial` 등)로 줄여 시작 오류에 싣는 WIP | 불필요 | 시험이 없는 WIP다. main `server_start_error`는 io 오류를 종류만 보이게 하는 것을 의도했다(주석: 런타임 출력에 비밀이 있을 수 있음). 분류 문구는 진단 편의일 뿐 결함 수정이 아니다 |
 | archive/tmp-aip-flash-verify-4e8e212 | 일회성 검증 시험(`AIP_FLASH_VERIFY_DATABASE_URL` 필요) | 불필요 | 특정 리비전 검토용 임시 시험 |
@@ -95,15 +97,15 @@
 | cycle/p0-conformance-20261117 | 의미 적합성 9커밋 | 이미 대체됨 | 추가 334줄 중 96%. 남은 10줄은 `core-service-semantic-matrix.md`의 문서 문구 |
 | cycle/p0-conformance-20261117-rebased | 위의 rebase 12커밋 | 이미 대체됨 | 342줄 모두 main에 있음 |
 | cycle/p0-policy-noninterference-20261117 | 정책 비간섭 14커밋 | 이미 대체됨 | 99%. 남은 1줄은 `product/SDK.md` |
-| cycle/p1-flaskbb-g6-20261117 | FlaskBB G6 10커밋 | 이미 대체됨 | 98%, 남은 줄은 STATUS·GAPS 문구와 이전 이관 스크립트 4줄 |
+| [historical source retired] | historical application evidence (retired; not current proof) G6 10커밋 | 이미 대체됨 | 98%, 남은 줄은 STATUS·GAPS 문구와 이전 이관 스크립트 4줄 |
 | cycle/p1-sdk-e2e-20261117 | SDK 의미 E2E 7커밋 | 이미 대체됨 | 97% |
 | cycle/security-rustix-20261117 | rustix 보안 갱신 | 이미 대체됨 | `merge-tree` 결과 EMPTY |
 | cycle/worker-probe-20261117 | worker probe 10커밋 | 이미 대체됨 | 96%. 남은 줄은 `isolation.rs` 15줄 |
 | docs/1.0-cycle-report-20261117 | 주기 보고서 | 이미 대체됨 | EMPTY |
 | fix/worker-probe-budget-20261117 | probe 예산 수정 | 이미 대체됨 | EMPTY |
 | test/sdk-schema-migration-20261117 | SDK 스키마 이관 시험 | 이미 대체됨 | EMPTY |
-| verify/post-unhide-flaskbb-20261117 | FlaskBB unhide 검증 6커밋 | 이미 대체됨 | 99% |
-| verify/topic-move-flaskbb-20261117 | FlaskBB topic move 검증 29커밋 | 이미 대체됨 | 99% |
+| [historical source retired] | historical application evidence (retired; not current proof) unhide 검증 6커밋 | 이미 대체됨 | 99% |
+| [historical source retired] | historical application evidence (retired; not current proof) topic move 검증 29커밋 | 이미 대체됨 | 99% |
 | ci/1.0-required-checks-20261121 | 1.0 필수 검사 CI | 이미 대체됨 | 99%. 남은 3줄은 CHANGELOG |
 | docs/1.0-contract-20261121 | 1.0 지원 범위·호환 계약 문서 | 이미 대체됨 | main에 같은 제목의 PR #23 squash(4e132564)가 있고 이후 문서가 더 갱신됐다 |
 | feat/expr-p0c-ext-create-20261121 | 확장 create 1커밋 | 이미 대체됨 | EMPTY |
@@ -112,7 +114,7 @@
 | release/1.0-packaging-20261121 | 패키징 | 이미 대체됨 | 99% |
 | release/1.0-packaging-followup-20261121 | 패키징 후속 | 이미 대체됨 | 99% |
 | release/rc-dryrun-20261121 | RC 리허설 | 이미 대체됨 | 98%. 남은 줄은 CHANGELOG·검토 문서 |
-| (표 2의) verify/crypto-429f377-20261106, codex/crypto-target-binding-red-20261107, verify/flaskbb-orm-oracle-20261107, verify/storage-list-scan-20261107, audit/semantic-* 4개 | | | 표 2 참조 |
+| (표 2의) verify/crypto-429f377-20261106, codex/crypto-target-binding-red-20261107, [historical source retired], verify/storage-list-scan-20261107, audit/semantic-* 4개 | | | 표 2 참조 |
 
 ## 반영: audit_bd_idem_race.rs
 
@@ -128,7 +130,7 @@
 900f8325는 읽기 확장의 `ctx.data.read`를 확장 계약에 `read.<Resource>`가 있을 때만 허용한다. main에서는 다음 때문에 이 검사를 넣으면 실제 앱이 깨진다(정적 대조, 실행 안 함).
 
 - 현재 언어는 읽기 확장에서 `read.<Resource>`를 선언할 수 없다. `spikes/spike-v1-fixture/src/sema.rs`의 읽기 확장 access 처리는 `mongo`·`redis`가 아니면 `Resource.aggregate`만 찾아서 `access read.Video`는 `DEF.UNKNOWN_SYMBOL`이 된다. 브랜치 자신의 시험 머리말도 "현재 언어는 읽기 확장에서 `read.<Resource>`를 선언할 수 없으므로 수동 facts의 표기만 허용"이라고 적었다.
-- main의 FaceReview 읽기 확장은 선언 없이 `ctx.data.read`를 부른다. `extension read homeSearch`(access는 `mongo.video_distribution`뿐)는 `slice13b_lists.py` 36행 `_read_rows`로, `extension read myRecentVideos`는 `slice14e_mypage.py` 66행 `_videos`로 읽는다. 검사가 들어가면 이 확장들이 `WIRE.ACCESS_NOT_DECLARED`로 실패한다.
+- main의 historical application evidence (retired; not current proof) 읽기 확장은 선언 없이 `ctx.data.read`를 부른다. `extension read homeSearch`(access는 `mongo.video_distribution`뿐)는 `slice13b_lists.py` 36행 `_read_rows`로, `extension read myRecentVideos`는 `slice14e_mypage.py` 66행 `_videos`로 읽는다. 검사가 들어가면 이 확장들이 `WIRE.ACCESS_NOT_DECLARED`로 실패한다.
 
 따라서 이 검사를 넣으려면 읽기 확장에 `read.<Resource>` 선언 문법을 먼저 더해야 한다. 이건 범위 밖이라 하지 않았다. 읽기 확장의 `ctx.data.read`가 무선언인 지금 상태는 행·필드 정책이 호출자 기준으로 적용되는 한 권한 확대는 아니지만, 설계상 선언 없는 접근이라는 점을 남긴다.
 

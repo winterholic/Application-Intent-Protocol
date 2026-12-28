@@ -1,4 +1,6 @@
 # forms6 log
+
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
 ## 진행
 - [탐색] 구조 파악: Subscribe/Migration은 IR 폼으로만 존재, aip-pg/lib.rs에서 E602. Engine::query가 QueryPlan 실행을 담당. 계획: Subscribe를 pg에서 ir::Query로 바꿔 기존 query 계획 재사용(SubscriptionPlan{query, reads}), 런타임 Hub(LISTEN/NOTIFY + WS), Migration은 plan.migrations + _aip_migration.
 - [A/B 컴파일 쪽 완료] IR: Subscribe.output(Shape), Subscribe::as_query(), Migration::digest(), CORE_IR 0.10. aip-plan: Program.subscriptions/migrations. aip-pg: plan/subscribe.rs(구독=내부 list query + SQL에서 읽는 테이블 도출, NOTIFY 트리거 DDL, migration은 pin cross). 계약 subscriptions 절 + TS subscribe. 레지스트리 코드 4개(MIGRATION_CHANGED/FAILED, SUBSCRIPTION_LIMIT/TOO_LARGE). saas에 LiveProjectTasks, backfill_done_notes 추가. tsc 4개 예제 통과.
@@ -40,7 +42,7 @@
 - CLI: crates/aip-cli/src/main.rs(출력 문구), tests/{subscribe_e2e,migration_e2e}.rs(신규), tests/{cms_e2e,unavailable}.rs(AppState::new), Cargo.toml(dev: tokio-tungstenite, futures-util), tests/golden/*(계약, 클라이언트), crates/aip-pg/tests/golden/{saas,sema_ok_subscribe_migration}.plan.json
 - 예제/적합성: examples/saas/app.aip, examples/*/client/aip.ts(4개 재생성), conformance/sema/{ok_subscribe_migration,tenant_subscribe_without_anchor}.{aip,expect}
 - 문서: spec/grammar.md, spec/diagnostics.md(재생성), docs/DECISIONS.md(D-P24, D-P25), docs/design/09-verification-log.md
-- 골든 diff 요약: ariari/shop/cms 실행 계획 골든 바이트 불변(diff -rq 확인, 변경은 saas.plan.json과 신규 1개). ariari/shop/cms 계약과 클라이언트 골든은 core_ir 두 줄만. saas는 subscriptions 절, transport.subscribe, TS subscribe 런타임 추가.
+- 골든 diff 요약: [historical source retired] 실행 계획 골든 바이트 불변(diff -rq 확인, 변경은 saas.plan.json과 신규 1개). [historical source retired] 계약과 클라이언트 골든은 core_ir 두 줄만. saas는 subscriptions 절, transport.subscribe, TS subscribe 런타임 추가.
 
 ## 남은 TODO
 - 클라이언트 자동 재연결과 백오프(문서화만).
@@ -55,5 +57,5 @@
 - `cargo fmt --all && cargo clippy -q --workspace --all-targets` -> 출력 0줄(경고 0)
 - `cargo test -q --workspace --no-fail-fast` -> passed=142 failed=0
 - `./target/debug/aip check-docs docs spec README.md` -> 69 blocks: 62 parsed, 0 failed, 7 skipped (fragments with '...')
-- `npx tsc --ignoreConfig --noEmit --strict --target es2022 --lib es2022,dom ../../examples/<app>/client/aip.ts` -> ariari cms saas shop 모두 tsc=0
+- `npx tsc --ignoreConfig --noEmit --strict --target es2022 --lib es2022,dom ../../examples/<app>/client/aip.ts` -> historical application evidence (retired; not current proof) cms saas shop 모두 tsc=0
 - `pkill -f "aip run"` 후 `pgrep -f "aip run" | wc -l` -> 0

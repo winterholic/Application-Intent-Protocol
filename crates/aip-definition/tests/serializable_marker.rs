@@ -3,8 +3,8 @@
 //! (`not exists`, directly, nested or through a predicate), or when a commit-time `check` on a resource it writes
 //! does. Conditions that need rows to be present (`exists`, a reference hop, the actor's row) stay on the current
 //! isolation level because the write path already takes `FOR SHARE` on the rows they read.
-use serde_json::Value;
 use aip_definition::{load_str, Form};
+use serde_json::Value;
 
 fn facts(body: &str) -> Value {
     let src = format!(

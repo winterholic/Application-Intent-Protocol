@@ -1,5 +1,7 @@
 # HTTP/RT residual closure evidence (round 2, 2026-12-27, Claude)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 Closes the "unmet" column of [httprt-gaps-2026-12-27-claude.md](httprt-gaps-2026-12-27-claude.md) for RT-05, RT-06, HTTP-06 and
 HTTP-12. Status values: met, met with stated residual, unmet. Test names are exact. CI means `workflow_dispatch` runs on
 GitHub-hosted Linux; run ids and the SHA they ran are listed per item.
@@ -22,8 +24,8 @@ Design: [RT-05 decision](../decisions/RT-05-file-quarantine-scan-2026-12-26-clau
 
 CI: `worker-jobs-linux.yml` run 52011876177 on 8f3b1d97. Steps "RT-05 quarantine and asynchronous scan with a real ClamAV ..." and
 (job `mysql-managed-workers`) "Verify MySQL file quarantine with a real ClamAV ..." both conclusion success. The job's overall
-conclusion was failure because of an unrelated step, "Verify Infisical port", two failing tests in
-`porting/infisical/tests/test_encryption_contract.py` (another worker's SEC-09 area).
+conclusion was failure because of an unrelated step, "Verify historical application evidence (retired; not current proof) port", two failing tests in
+[historical source retired] (another worker's SEC-09 area).
 
 ## RT-06 image and document conversion
 
@@ -95,6 +97,6 @@ these items. Steps that belong to these items, all success:
 
 Failing steps in that run, not touched by these items: "SEC-02 tenant fence, SEC-05 reauthorization, SEC-12 policies ..."
 (`crates/aip-execution/tests/rate_limit.rs:235`, `a_second_burst_inside_one_window_is_refused_whatever_the_clock_boundary`) and
-"Verify Infisical port" (`test_encryption_contract.py`, `ENCRYPTION_CONFIG_REQUIRED` instead of `BAD_FACTS`). They belong to the SEC
+"Verify historical application evidence (retired; not current proof) port" (`test_encryption_contract.py`, `ENCRYPTION_CONFIG_REQUIRED` instead of `BAD_FACTS`). They belong to the SEC
 workers' commits. Also noted: `crates/aip-cli/tests/mysql_adoption_flow.rs:427` fails locally after the SEC-12 `rate_limit`
 removal (not mine).

@@ -25,15 +25,7 @@ AIP는 **백엔드의 의미(semantics)를 언어로 선언하면 컴파일러�
 
 핵심 진단: **AIP의 적은 "코드량"이 아니라 "신뢰"다.** 사람이 짠 백엔드보다 더 많은 것을 실행 전에 증명하고, 증명하지 못하는 것은 정직하게 말해야 이긴다.
 
-근거는 사용자의 실제 운영 코드에 있다. 아리아리 백엔드(Spring, Java 477파일, 1년 운영)에서 이번에 확인한 결함 몇 가지다. 전부 "사람이 매번 기억해야 하는 규칙"이 한 곳에서 빠진 경우다. 상세는 `01-reality-test.md`.
-
-- 동아리 관리자가 자기 자신에게 관리자 위임(`entrustAdmin`)을 호출하면 같은 엔티티에 ADMIN을 넣었다가 GENERAL로 덮어써 **관리자 0명인 동아리**가 된다. "동아리당 관리자는 정확히 1명"이라는 규칙은 README와 컨트롤러 한 곳에만 있다.
-- 회계 기록 수정/삭제(`modifyFinancialRecord`, `removeFinancialRecord`)는 기록이 요청한 동아리 소속인지 확인하지 않는다. 다른 동아리의 관리자가 id만 알면 수정할 수 있다(IDOR). 해당 기능은 코드상 "비활성화" 구간이라 운영 노출 여부는 확인 필요.
-- 조회수 Redis 키(`resolveViewsKey`)가 콘텐츠 타입이 아니라 **현재 조회수 값**으로 만들어져, 조회수가 바뀔 때마다 키가 달라지고 14일 창 차감이 동작하지 않는다.
-- 지원서 제출은 "이미 지원했는지 조회 후 저장"인데 unique 제약이 없어 동시 요청 시 중복 지원이 생길 수 있다.
-- 회원 탈퇴는 DB 트랜잭션 안에서 카카오 연결 해제(외부, 되돌릴 수 없음)를 먼저 호출한다. 이후 DB 삭제가 실패하면 상태가 갈라진다.
-
-이 결함들은 개발자가 부주의해서가 아니라, 규칙이 코드 여러 층에 흩어져 있고 그 규칙을 아는 주체가 사람뿐이기 때문에 생긴다. AIP는 규칙을 아는 주체를 컴파일러로 바꾼다.
+The motivating requirements are independent of any application: declarative invariants, policy consistency, bounded reads, atomic relational changes, and honest external-effect settlement. Validate them with independent fixtures rather than a private implementation. The earlier source-specific observations are retired in Git history.
 
 ## 3. 방침 (Guiding Policy)
 
@@ -50,7 +42,7 @@ AIP는 **백엔드의 의미(semantics)를 언어로 선언하면 컴파일러�
 
 | 행동 | 방침과의 연결 |
 |---|---|
-| 아리아리 전체를 AIP로 옮겨 원본 Spring과 코드량, 결함 검출, 성능(k6)을 나란히 비교 | 신뢰 격차를 숫자로 닫는다 |
+| 독립적으로 설계된 대표 애플리케이션으로 코드량, 진단, 성능을 동일 조건에서 비교 | 신뢰 격차를 숫자로 닫는다 |
 | Reality Test 케이스를 실행 가능한 conformance suite로 만든다 (진단 코드와 런타임 동작 기대값) | 언어가 팽창해도 의미가 흔들리지 않는다 |
 | 1st-party extension 7종을 Core와 동시에 개발 (postgres, redis, kafka, s3, http, mail, payments) | 표현력 절벽을 CRUD 다음 단계에서 넘는다 |
 | 컴파일러 진단을 LLM이 읽고 고칠 수 있는 구조(JSON, 고칠 위치, 제안 패치)로 설계하고 자가수정률을 측정 | AI-native 주장을 검증한다 |
@@ -89,8 +81,8 @@ AIP는 **백엔드의 의미(semantics)를 언어로 선언하면 컴파일러�
 
 | 전제 | 틀렸다는 신호 | 그때 바꿀 것 |
 |---|---|---|
-| 아리아리 로직의 85% 이상이 escape hatch 없이 표현된다 | M6 포팅에서 escape hatch 코드 줄 수가 AIP 정의의 30% 초과 | primitive 재설계, 또는 "AIP = 검증 계층 + 기존 코드" 하이브리드로 방향 전환 |
-| 컴파일러가 잡는 결함이 실제로 의미 있다 | 아리아리 결함 목록 중 정적 검출 비율 50% 미만 | 분석기 투자 축소, 런타임 가드 중심으로 |
+| 대표 범용 업무 로직의 85% 이상이 escape hatch 없이 표현된다는 목표 | 독립 비교 실험에서 escape hatch 코드 줄 수가 AIP 정의의 30% 초과 | primitive 재설계, 또는 "AIP = 검증 계층 + 기존 코드" 하이브리드로 방향 전환 |
+| 컴파일러가 잡는 결함이 실제로 의미 있다 | 독립 검증 사례의 정적 검출 비율 50% 미만 | 분석기 투자 축소, 런타임 가드 중심으로 |
 | 생성된 실행 계획이 손으로 짠 것에 크게 밀리지 않는다 | 동일 시나리오 p95 지연이 원본 Spring 대비 1.5배 초과 | planner 전략 hint를 1급으로, 필요 시 SQL escape 허용 |
 | LLM이 canonical 정의를 안정적으로 생성한다 | 같은 요구사항 10회 생성 시 구조 편차가 Spring 코드 생성 대비 줄지 않음 | 문법을 더 좁히거나 IR 직접 생성으로 전환 |
 | Rust 단일 런타임이 개발 속도를 감당한다 | M2 종료 시점이 계획 대비 2배 지연 | 컴파일러는 Rust 유지, 런타임 일부를 TS로 선검증 |
@@ -98,5 +90,5 @@ AIP는 **백엔드의 의미(semantics)를 언어로 선언하면 컴파일러�
 ## 8. 비전과 단계
 
 - **3년 비전**: AIP 정의 파일과 환경변수만으로 운영 가능한 백엔드가 뜨고, 사람과 AI가 같은 언어로 백엔드를 작성하며, 백엔드 "유지보수"의 대부분이 컴파일러 진단 해결로 바뀐다.
-- **올해의 집중**: 아리아리 한 서비스를 완전히 AIP로 재구현하고 원본보다 결함이 적고 성능이 뒤지지 않음을 증명한다. 나머지는 이 증명을 위해서만 한다.
+- **올해의 집중**: 독립적으로 설계한 충분히 복잡한 대표 앱에서 개발공수와 성능·검증 품질을 비교한다. 나머지는 이 증명을 위해서만 한다.
 - 단계별 산출물과 종료 조건은 `07-architecture-and-roadmap.md`.

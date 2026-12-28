@@ -1,13 +1,13 @@
 //! 내구 job의 데이터 쓰기 COMMIT 손실(WBS 8.9). COMMIT을 보낸 뒤 응답을 잃거나 해석하지 못하면 job은 확장 오류(`EXTENSION_ERROR`)가
 //! 아니라 `WIRE.COMMIT_UNKNOWN`으로 끝난다. 쓰기가 커밋됐을 수 있기 때문이고, 자동으로 다시 실행하지 않는다.
-use aip_test_fault_proxy::{start_after, Fault};
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
+use aip_test_fault_proxy::{start_after, Fault};
 use aip_transport::{
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     server::{listen_with_managed, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

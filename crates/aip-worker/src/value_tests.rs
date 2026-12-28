@@ -1,6 +1,6 @@
 use super::{check_read_record, check_record};
-use serde_json::{json, Value};
 use aip_read::id_wire::IdWire;
+use serde_json::{json, Value};
 
 fn check(field: &str, ty: &str, value: Value, what: &str) -> Result<(), aip_read::plan::Reject> {
     let facts = json!({ "enums": { "Role": ["ADMIN", "MEMBER"] } });

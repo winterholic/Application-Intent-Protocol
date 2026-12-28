@@ -1,8 +1,10 @@
 # APP-04 standard approval direct native lifecycle — 2026-12-25
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 Canonical current WBS APP-04 [P1] IN_PROGRESS: 업무 승인·멀티테넌트 SaaS — 초대/역할/조직/승인/사용량/요금제. 수용: 타 tenant 공격, 장기 승인·재개·권한 변경.
 
-Current remote main 49e1384c5e288a4b3173cea080dd3d74d4a914b2, canonical standard s06 definition from plan-docs/expressiveness-1.0/fixtures/s06_approval_flow.aip, exact remote+actual Git blob 56f5d742f0d846224b74cb89abd8be265bae6b2e. No source adaptations. Earlier G01 approval receipt was definition admission only; separate historical MySQL worker and Ariari PoC are not current direct lifecycle evidence. Separate G06 actual SaaS and Teamdocs work retained; this is independent standard approval path, not rerunning those earlier scenarios.
+Current remote main 49e1384c5e288a4b3173cea080dd3d74d4a914b2, canonical standard s06 definition from plan-docs/expressiveness-1.0/fixtures/s06_approval_flow.aip, exact remote+actual Git blob 56f5d742f0d846224b74cb89abd8be265bae6b2e. No source adaptations. Earlier G01 approval receipt was definition admission only; separate historical MySQL worker and historical application evidence (retired; not current proof) PoC are not current direct lifecycle evidence. Separate G06 actual SaaS and Teamdocs work retained; this is independent standard approval path, not rerunning those earlier scenarios.
 
 Native retained current-compatible CLI source d0088adde91d7bcf629fe1287ba9f261b3ab5436 version 1.0.0 SHA256 943990adb92189ec3b8cb8ca149ee5f40028ee693f4e647adb29216eb180bce5, not fresh current main build. Latest native source comparison 637/639 Rust/Cargo file pins match (only unrelated object cleanup source/test differ); see included native source comparison from immediately preceding SEC11 exact current pin. Actual managed PostgreSQL17.12 high loopback port 55494 isolated database, UTF8, fsync/synchronous_commit on; Node24.24, real signed ephemeral JWT fixture, explicit two-organization Member/Approver/Doc declarations. All synthetic records, no real app/production data/provider/worker. Start >=3GiB available. Own PG stopped and data removed.
 

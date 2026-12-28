@@ -1,8 +1,8 @@
 //! Runs the keyed native operation SQL against PostgreSQL. It lives in its own test binary because the SQL schema name
 //! is fixed once per process and the planner-only tests in `native_keyed_operation.rs` use the default schema.
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_native_keyed_operation, Caller};
+use serde_json::json;
 
 const DB: &str = aip_test_support::test_database_url!();
 

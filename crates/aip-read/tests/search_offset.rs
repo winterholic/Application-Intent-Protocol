@@ -1,8 +1,8 @@
 //! 부분일치 `contains`/`like`와 opt-in `offset`. 허용 목록·값 바인딩·행 정책 유지·상한을 확인한다.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::plan::{plan_read, Caller, Plan, Reject, MAX_CONTAINS_CHARS};
 use aip_read::{connect, execute, sqlgen};
+use serde_json::{json, Value};
 use std::sync::Once;
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");

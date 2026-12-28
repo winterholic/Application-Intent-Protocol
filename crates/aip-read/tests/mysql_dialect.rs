@@ -1,12 +1,12 @@
 //! Offline checks of the MySQL dialect of the read planner. Live behaviour is covered by
 //! `crates/aip-service/tests/mysql_read_http.rs`; here the generated SQL, the `?` ordering and the
 //! result normalization are pinned without a database, and the PostgreSQL output is pinned byte for byte.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_read::mysql_rows::normalize;
 use aip_read::plan::{plan_operation_authorization_in, plan_read, plan_read_in, Caller, Plan};
 use aip_read::sqlgen::{self, Dialect};
+use serde_json::{json, Value};
 use std::sync::Once;
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");

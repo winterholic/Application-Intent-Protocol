@@ -1,4 +1,3 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::{
     execute,
@@ -7,6 +6,7 @@ use aip_read::{
     sqlgen,
 };
 use aip_write::{apply_in_with_wire, bundle_in, Knobs};
+use serde_json::json;
 #[tokio::test]
 async fn uuid_default_ref_cursor_and_transition_use_native_pg_uuid() {
     sqlgen::set_schema("aip_uuid_engine_test");

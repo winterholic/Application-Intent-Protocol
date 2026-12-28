@@ -1,5 +1,7 @@
 # DD-01 독립 비판 검토 — Codex 1라운드
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 검토 대상: `plan-docs/decisions/DD-01-read-composition.md`
 > 기준: `plan-docs/sources/founder-intent-handoff-2026-10-03.md`, `plan-docs/sources/design-operating-rules-2026-10-03.md`, `docs/PRINCIPLES.md`
 > 판정 성격: 창시자 승인 전 비판·추천이며 확정 설계가 아니다.
@@ -8,18 +10,18 @@
 
 이 절의 코드 경로는 다음과 같다.
 
-- `RecruitmentController.java`: `/Users/winterholic/development/projects/ariari/ariari-backend/src/main/java/com/ariari/ariari/domain/recruitment/recruitment/RecruitmentController.java`
-- `RecruitmentRepositoryImpl.java`: `/Users/winterholic/development/projects/ariari/ariari-backend/src/main/java/com/ariari/ariari/domain/recruitment/recruitment/RecruitmentRepositoryImpl.java`
-- `RecruitmentListService.java`: `/Users/winterholic/development/projects/ariari/ariari-backend/src/main/java/com/ariari/ariari/domain/recruitment/recruitment/RecruitmentListService.java`
-- `ariari-frontend/app/api/recruitment/api.ts`: `/Users/winterholic/development/projects/ariari/ariari/ariari-frontend/app/api/recruitment/api.ts`
-- `examples/ariari/app.aip`: `/Users/winterholic/development/projects/aip/examples/ariari/app.aip`
+- `RecruitmentController.java`: [historical source retired]
+- `RecruitmentRepositoryImpl.java`: [historical source retired]
+- `RecruitmentListService.java`: [historical source retired]
+- [historical source retired]: [historical source retired]
+- [historical source retired]: [historical source retired]
 
 ### 1.1 “모집 목록을 돌려주는 GET 10개” — **틀림**
 
 - `RecruitmentController` 전체에는 GET 매핑이 **11개** 있다. 상세 1개가 `RecruitmentController.java:32-40`, DD-01이 표에 넣은 나머지 10개가 `RecruitmentController.java:72-150`에 있다.
 - 그러나 표의 10개가 모두 “모집 목록”은 아니다. `RecruitmentListRes`를 반환하는 목록형 GET은 8개다: `RecruitmentController.java:72-79`, `81-88`, `90-97`, `99-106`, `108-114`, `116-122`, `124-129`, `131-136`. 나머지 둘은 존재 여부 `boolean`인 `RecruitmentController.java:138-143`과 단건 `RecruitmentRes`인 `RecruitmentController.java:145-150`이다.
 - 따라서 정확한 표현은 “상세 조회를 제외한 모집 도메인 GET 10개” 또는 “목록형 GET 8개와 존재·활성 단건 GET 2개”다.
-- 프론트가 엔드포인트별 래퍼를 여럿 둔다는 진술은 맞다. 랭킹 래퍼는 `ariari-frontend/app/api/recruitment/api.ts:22-42`, 전체·교내·교외·검색은 `:44-188`, 북마크 목록은 `:218-241`, 동아리 목록은 `:243-253`과 `:292-302`, 상세는 `:276-291`, 활성 단건은 `:360-370`에 있다. 다만 동아리 목록 래퍼가 같은 URL에 두 개이고(`:243-253`, `:292-302`), 존재 여부 GET 래퍼는 이 파일에서 확인되지 않는다. “하나씩 감싸 부른다”는 경향은 맞지만 일대일 대응은 아니다.
+- 프론트가 엔드포인트별 래퍼를 여럿 둔다는 진술은 맞다. 랭킹 래퍼는 [historical source retired], 전체·교내·교외·검색은 `:44-188`, 북마크 목록은 `:218-241`, 동아리 목록은 `:243-253`과 `:292-302`, 상세는 `:276-291`, 활성 단건은 `:360-370`에 있다. 다만 동아리 목록 래퍼가 같은 URL에 두 개이고(`:243-253`, `:292-302`), 존재 여부 GET 래퍼는 이 파일에서 확인되지 않는다. “하나씩 감싸 부른다”는 경향은 맞지만 일대일 대응은 아니다.
 
 ### 1.2 “같은 가시성 규칙이 5곳에 복사” — **부분적으로 맞지만 수치와 규칙 정의가 부정확**
 
@@ -30,14 +32,14 @@
 
 ### 1.3 `50~53행` 임의 정렬 — **코드 구조는 맞고 실제 허용 범위는 확인 필요**
 
-- 컨트롤러가 `Pageable`을 그대로 서비스로 전달한다(`RecruitmentController.java:72-79`). 프론트는 `pageable.sort`를 쿼리 파라미터에 싣는다(`ariari-frontend/app/api/recruitment/api.ts:62-68`). 리포지토리는 각 정렬 속성 문자열을 명시적 허용 목록 없이 `pathBuilder.get(o.getProperty())`에 전달한다(`RecruitmentRepositoryImpl.java:50-53`). “호출자가 보낸 필드 이름에 대한 서버 정책이 이 경로에 보이지 않는다”는 사실은 맞다.
+- 컨트롤러가 `Pageable`을 그대로 서비스로 전달한다(`RecruitmentController.java:72-79`). 프론트는 `pageable.sort`를 쿼리 파라미터에 싣는다([historical source retired]). 리포지토리는 각 정렬 속성 문자열을 명시적 허용 목록 없이 `pathBuilder.get(o.getProperty())`에 전달한다(`RecruitmentRepositoryImpl.java:50-53`). “호출자가 보낸 필드 이름에 대한 서버 정책이 이 경로에 보이지 않는다”는 사실은 맞다.
 - 같은 패턴은 교외, 교내, 검색에도 반복된다(`RecruitmentRepositoryImpl.java:82-85`, `:113-116`, `:143-146`). DD-01이 한 곳만 든 것은 대표 예로는 충분하지만 현재 표면을 축소한다.
 - 다만 존재하지 않는 속성, 연관 경로, 노출하면 안 되는 속성이 실제로 어디까지 정렬되는지는 정적 코드만으로 확인하지 못했다. Querydsl/JPA의 런타임 타입 해석과 예외 처리를 실행해 봐야 한다. 이 부분에 `확인 필요`를 붙인 DD-01의 태도는 맞다.
 
 ### 1.4 PoC `RecruitmentList` 형태 — **대체로 맞음**
 
-- `RecruitmentSort`는 `LATEST`, `VIEWS`, `SCRAPS`, `OLDEST`, `DEADLINE` 다섯 값을 가진다(`examples/ariari/app.aip:31`). `RecruitmentFilter`는 분야·지역·대상·소속 목록으로 고정된다(`:53-58`).
-- `RecruitmentList`는 하나의 선언 쿼리이며 필터 조건, 정렬 후보, 페이지 크기, 결과 선택을 서버 쪽 선언에 모두 고정한다(`examples/ariari/app.aip:425-444`). 현재 선택에는 `club.name`과 `club.affiliation`만 있고 로고는 없다(`:438-443`). 따라서 로고를 결과에 추가하거나 새 정렬 기준을 추가하려면 이 선언 또는 관련 타입을 고쳐야 한다는 DD-01의 설명은 맞다.
+- `RecruitmentSort`는 `LATEST`, `VIEWS`, `SCRAPS`, `OLDEST`, `DEADLINE` 다섯 값을 가진다([historical source retired]). `RecruitmentFilter`는 분야·지역·대상·소속 목록으로 고정된다(`:53-58`).
+- `RecruitmentList`는 하나의 선언 쿼리이며 필터 조건, 정렬 후보, 페이지 크기, 결과 선택을 서버 쪽 선언에 모두 고정한다([historical source retired]). 현재 선택에는 `club.name`과 `club.affiliation`만 있고 로고는 없다(`:438-443`). 따라서 로고를 결과에 추가하거나 새 정렬 기준을 추가하려면 이 선언 또는 관련 타입을 고쳐야 한다는 DD-01의 설명은 맞다.
 - 다만 “여러 목록 엔드포인트를 하나로 합쳤다”는 것은 설계 의도에 대한 해석이다. 이 파일은 하나의 `RecruitmentList` 선언이 여러 필터·정렬을 수용한다는 사실만 입증한다(`:425-444`). 기존 각 엔드포인트가 모두 이 쿼리와 동등하게 대체됐다는 대응표는 DD-01에 없다.
 
 ## 2. 철학 정합성 비판

@@ -1,7 +1,7 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_transport::server::listen_with_apply_contract;
+use serde_json::json;
 
 #[tokio::test]
 async fn encryption_metadata_is_rejected_before_a_listener_can_serve_plaintext() {

@@ -779,10 +779,7 @@ impl AuthenticatorImpl {
 
         let email =
             claims.claims.get(&self.config.provisioning.email_claim).and_then(Value::as_str).ok_or(AuthError::Rejected("auth.provision_claims"))?;
-        if email.len() < 3
-            || email.len() > 200
-            || !aip_read::scalar::valid_email(email)
-            || email.chars().any(|c| c.is_control() || c.is_whitespace())
+        if email.len() < 3 || email.len() > 200 || !aip_read::scalar::valid_email(email) || email.chars().any(|c| c.is_control() || c.is_whitespace())
         {
             return Err(AuthError::Rejected("auth.provision_claims"));
         }

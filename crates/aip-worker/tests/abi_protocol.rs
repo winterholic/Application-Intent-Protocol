@@ -1,11 +1,11 @@
 //! FINAL-13: how the host reads a worker that steps outside the frame protocol (product/EXTENSION-ABI.md "worker frame protocol").
 //! No database: a read operation (`effect none`, no `access`) needs none. The extension modules write frames to stdout themselves,
 //! which is exactly what a buggy or newer worker would do; the official Node and Python workers are the peers in both languages.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_read::plan::{Caller, Reject};
 use aip_worker::{invoke_operation, Isolation, Lang, Worker, WorkerLimits};
+use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};

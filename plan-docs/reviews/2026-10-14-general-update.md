@@ -1,5 +1,7 @@
 # 일반·부분 수정 구현 기록
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 2026-10-14. 작업 위치 `/tmp/aip-wt-update`, 시작 `origin/main` 9de48e4. 다른 작업자의 UUID Id·DB 채택·검증 복구와 분리한다.
 
 ## 설계 관문
@@ -29,7 +31,7 @@ values는 비어 있지 않은 객체이며 patch allowlist의 부분집합이�
 - 생성 계약 1개: values 타입 누락 실패 뒤 구현. patch/expect 타입·range 변경 지문 민감도 확인.
 - 제품 포팅 1개: Python --lang 미지원 실패 뒤 구현. 원본 notes 복사본에 version/patch/expect 추가. 설치 @aip/sdk strict tsc 양성·음성, JWT 실제 서비스, 전체/부분/null·거부·conflict·멱등 재생·응답 유실 복구·계약 불일치·Python 생성 helper 통과. DB version/outbox는 `4|4`.
 - 마지막 broad regression/rebase/push 전 checkpoint. 최신 원격에는 검증 복구·rate-limit 후속 변경이 들어와 있으므로 commit 뒤 `git pull --rebase origin main`으로 합친 뒤 전체 검증한다. UUID 작업은 아직 원격 main에 없는 상태였음(조회 시점).
-- 지원 한계: compose parameter 입력 슬롯은 확장하지 않는다(bundle.apply 사용). expect Ref/field read 가림 필드는 비교 금지. Python 생성은 공개 apply TypedDict/helper 범위. 실제 운영 Memoir DB·worker sandbox 경로는 이 기능 시험의 대상이 아니다.
+- 지원 한계: compose parameter 입력 슬롯은 확장하지 않는다(bundle.apply 사용). expect Ref/field read 가림 필드는 비교 금지. Python 생성은 공개 apply TypedDict/helper 범위. 실제 운영 historical application evidence (retired; not current proof) DB·worker sandbox 경로는 이 기능 시험의 대상이 아니다.
 
 ## 로컬 회귀 기록
 
@@ -39,13 +41,13 @@ values는 비어 있지 않은 객체이며 patch allowlist의 부분집합이�
 - 정본 verify.sh의 Node 목록(새 포팅 포함) 125개, Python 24개: 실패 0. npm의 기존 root-owned 캐시 대신 `/tmp` 전용 cache를 쓰는 임시 npm wrapper로 실행했다(제품 코드·HOME 권한은 변경하지 않음).
 - PoC와 제품 CLI는 같은 target binary를 쓰므로 순차 실행해야 한다. 처음 겹친 실행의 `RUNTIME_FEATURE_DISABLED`를 확인하고 PoC를 순차 재실행해 위 결과를 얻었다. Rust 통합 harness가 서버 주소를 주는 Node fixture들은 직접 wildcard로 실행할 목록이 아니므로 정본 목록으로 재실행했다.
 - root verify의 fmt/clippy 관문은 통과했다. 추가 V5 lib clippy 통과. V1 단독 clippy는 기존 hmap.rs/enrich.rs 경고 2개, V3 단독은 기존 needless_borrow 경고 1개가 있어 별도 기록한다(새 update 함수의 인자 수 경고는 기존 judge와 같은 국소 allow로 정리). V3는 기존 경고만 제외한 `-D warnings -A clippy::needless_borrow`로 통과.
-- 생성 문법 카드 21개·wire registry 6개 테스트 통과. plan-docs 검사기는 `/tmp` worktree에서 외부 AriAri 상대 링크 12개를 못 찾으므로 원래 폴더 깊이·읽기 전용 원본 링크를 복원한 임시 문서 복사본에서 다시 검사했다.
+- 생성 문법 카드 21개·wire registry 6개 테스트 통과. plan-docs 검사기는 `/tmp` worktree에서 외부 historical application evidence (retired; not current proof) 상대 링크 12개를 못 찾으므로 원래 폴더 깊이·읽기 전용 원본 링크를 복원한 임시 문서 복사본에서 다시 검사했다.
 - 원격에 후속 Kafka 진단 커밋이 들어와 있으므로 마지막 rebase 후 기능 시험을 다시 실행하고 요청한 `git push origin HEAD:main`으로 올린다. 전체 Linux CI는 push된 commit의 결과를 별도로 확인한다.
 
 ## 최종 결과
 
 코드 commit `749527f1f8a222f9b91b4c1831be665e356586fa`를 main에 push했다. 마지막 rebase에서 다른 작업자의 Kafka 진단 변경까지 보존했고 충돌은 없었다. rebase 뒤 실제 PG CRUD와 설치 SDK/Python 포팅 시험을 다시 실행해 모두 통과했다.
 
-[Verify #38512660261](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/38512660261): `completed / success`. Ubuntu·PostgreSQL 17에서 Linux worker 격리·후손 정리와 **전체 `bash tools/verify.sh`**를 제외 없이 통과했다. 마지막 출력은 `AIP core verification passed.`이며 새로운 memoir TS/Python 시험도 포함한다. 로컬 macOS sandbox 제한을 Linux 검증으로 구분해 닫았다. macOS Seatbelt 자체는 이번 환경에서 미실행이다.
+[Verify #38512660261](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/38512660261): `completed / success`. Ubuntu·PostgreSQL 17에서 Linux worker 격리·후손 정리와 **전체 `bash tools/verify.sh`**를 제외 없이 통과했다. 마지막 출력은 `AIP core verification passed.`이며 새로운 historical application evidence (retired; not current proof) TS/Python 시험도 포함한다. 로컬 macOS sandbox 제한을 Linux 검증으로 구분해 닫았다. macOS Seatbelt 자체는 이번 환경에서 미실행이다.
 
-다운로드용 포팅 복사본·TS/Python binding·설치 SDK tarball·검증 증거는 이번 세션 outbox의 `memoir-update-copy.zip`에 둔다. 원본 포팅 notes와 기존 DB는 보존했다. 초기 RED 시험이 남긴 본인 시험 schema도 정리했다.
+다운로드용 포팅 복사본·TS/Python binding·설치 SDK tarball·검증 증거는 이번 세션 outbox의 [historical source retired]에 둔다. 원본 포팅 notes와 기존 DB는 보존했다. 초기 RED 시험이 남긴 본인 시험 schema도 정리했다.

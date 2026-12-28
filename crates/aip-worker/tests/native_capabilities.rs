@@ -1,5 +1,5 @@
-use serde_json::json;
 use aip_worker::{CapabilityPrincipal, MongoCapability, MongoDriverCapability, RedisCapability, RedisDriverCapability};
+use serde_json::json;
 
 use std::{collections::HashSet, time::Duration};
 

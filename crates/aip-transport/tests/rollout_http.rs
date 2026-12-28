@@ -2,7 +2,6 @@
 //!
 //! One server pair serves one schema. The tests drive the operator API (the code behind `aip service rollout`) and observe what a
 //! caller sees on `/operation` and `/jobs/enqueue`.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -11,6 +10,7 @@ use aip_transport::{
     rollout::{self, Document, Options, Rollout},
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, Server, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

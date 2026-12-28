@@ -2,7 +2,6 @@
 //! https://github.com/saleor/saleor/blob/bb75f87973abe24056a5d0dff1708ca097e95599/saleor/product/models.py#L203-L209
 //! https://github.com/saleor/saleor/blob/bb75f87973abe24056a5d0dff1708ca097e95599/saleor/product/models.py#L355-L360
 //! Ownership, publication and activation policies below are AIP probe rules, not a Saleor API port.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{
     connect_with_url, execute,
@@ -10,6 +9,7 @@ use aip_read::{
     sqlgen,
 };
 use aip_write::{apply, Knobs};
+use serde_json::{json, Value};
 
 const SOURCE: &str = r#"
 enum VariantStatus { DRAFT, ACTIVE }

@@ -1,5 +1,7 @@
 # ten2: SEC-02 tenant 격리의 나머지 경로 증거 (2026-12-27)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 범위: `secmy-gaps-2026-12-27-claude.md`의 "미충족 정리" 1, 2번(tenant 바인딩 미완 경로, MySQL UUID tenant, 메시지 교차 tenant 시험). 설계: `plan-docs/decisions/SEC-02-tenant-surfaces-2026-12-27-claude.md`. 원장(checklist, register, README, STATUS)은 수정하지 않았다.
 
 구현 SHA: `35826a04`(구현과 첫 시험), `f2b53a0b`(공격 행렬, MySQL 시험, UUID fence 수정, CI 단계), `cadc2a92`(RAG 처리 중 폐기 시험), `df1a56f9`(문서). 환경: PostgreSQL 17 로컬 클러스터(포트 55662, 55652는 다른 작업자가 사용 중), MySQL 8.4.11 컨테이너(호스트 포트 55672), Node, macOS 로컬과 Linux CI.
@@ -79,7 +81,7 @@ SHA `df1a56f9`(main)에서 수동 실행.
 | --- | --- | --- |
 | 52029886354 | Database contracts | success(`mysql_tenancy_uuid_http` 3개, 갱신된 `mysql_tenancy_http` 포함) |
 | 52029883788 | Linux worker jobs | success(`worker-jobs`: `tenancy_surfaces_http` `17 passed`; `mysql-managed-workers`: 메시지·trigger 시험 `ok`) |
-| 52029889067 | Verify | failure: `head-fast` success, `core`의 한 단계 "Verify real HTTP to Node and Python workers to MySQL"만 실패(`mysql_facereview_auth`의 `member_profile_returns_after_expired_save`, `FaceReview suites: 10 passed; 1 failed/blocked`). 같은 단언이 이 작업 이전 SHA `f16f6bf2`의 run 51990070391에서도 실패했다(`independent member journeys failed: member reissue browser journey failed`). 내 변경과 무관한 기존 실패이며 수정하지 않았다 |
+| 52029889067 | Verify | failure: `head-fast` success, `core`의 한 단계 "Verify real HTTP to Node and Python workers to MySQL"만 실패([historical source retired]의 `member_profile_returns_after_expired_save`, [historical source retired]). 같은 단언이 이 작업 이전 SHA `f16f6bf2`의 run 51990070391에서도 실패했다(`independent member journeys failed: member reissue browser journey failed`). 내 변경과 무관한 기존 실패이며 수정하지 않았다 |
 
 ## 미충족 / 한계
 

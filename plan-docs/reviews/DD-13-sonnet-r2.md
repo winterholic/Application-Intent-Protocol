@@ -1,5 +1,7 @@
 # DD-13 Sonnet 2라운드 재검토
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 대상: `../decisions/DD-13-client-sdk.md` v2(161줄). 비교: `DD-13-sonnet-r1.md` §7(P1 7-1~7-7, P2 7-8~7-16). 기준: `docs/PRINCIPLES.md`, 운영 규칙, 의제 14(`founder-intent-handoff-2026-10-03.md:695~703`).
 > 이 문서는 창시자 결정을 확정하지 않는다. 표기 "파일:행"은 이번에 직접 읽은 것이다.
 
@@ -35,14 +37,14 @@
 - **N3 (P1) C2 추천이 E3 없이 서 있다.** 7-6 참고. 상태가 "미결정"이라 확정 위반은 아니다. 다만 DD-11:73이 확인 필요로 남긴 전제를 `:81`이 [추천]으로 올렸으므로 "E2·E3 전 잠정" 한 줄이 필요하다.
 - **N4 (P2) F2 (다)와 G의 C2 추천이 어긋난다.** F2 (다) "프레임워크와 무관한 기본 라이브러리만"을 고르면 어댑터가 첫 출시에 없고, 그러면 S4(무효화, 어댑터 경유 `:90`)와 C2가 첫 출시에서 비어 있다. `:137` "어느 답이든 구조는 같다"는 구조는 맞지만 첫 출시에 어떤 S가 되는지는 답에 따라 달라진다.
 - **임의 확정 점검:** 창시자 결정을 확정한 곳은 발견하지 못했다. 상태 "미결정"(`:3`, `:143`), 모든 선택이 [추천]. OI-P3·DD-01 F3 종속을 명시(`:71`). 이 항목은 합의에 걸림 없음.
-- **과잉 설계:** S1~S13 13개는 많지만 S8~S13은 PoC(`tsgen.rs`)와 아리아리(`axiosInstance.ts`)에 실재하는 필요라 r1에서 요구한 것이다. 과잉은 아니다. S5만 조건부라 부담이 없다. 코어+어댑터+생성기+추론 4면(r1 6절 지적)은 `:156`이 "옮김"을 인정하나 지원 표면 수를 센 문장은 없다. P2.
+- **과잉 설계:** S1~S13 13개는 많지만 S8~S13은 PoC(`tsgen.rs`)와 historical application evidence (retired; not current proof)(`axiosInstance.ts`)에 실재하는 필요라 r1에서 요구한 것이다. 과잉은 아니다. S5만 조건부라 부담이 없다. 코어+어댑터+생성기+추론 4면(r1 6절 지적)은 `:156`이 "옮김"을 인정하나 지원 표면 수를 센 문장은 없다. P2.
 
 ## 3. F1·F2: 비전문가 창시자가 답할 수 있는가
 
 방향은 맞다. 운영 규칙 F("제품 철학·UX에 영향을 주는 선택만")에 맞게 소유 범위와 지원 프레임워크가 질문으로 남았고, 캐시 도구 선택은 기술 제안으로 내려갔다(`:128`). 다만 문구는 아직 답하기 어렵다.
 
 - **F1 (`:130~133`)**: "데이터 계층", "캐시 연결", "UI 컴포넌트"가 정의 없이 쓰인다. 운영 규칙 9(기술 개념을 AIP 사용 예시와 연결)와 4(시나리오 먼저)를 충족하지 못했다. 선택이 바뀌면 달라지는 장면이 없다. 예: "(가) 프론트 개발자가 모집 목록 화면의 로딩·에러 표시는 직접 만든다. (나) AIP가 목록·페이지 넘김 화면 조각을 같이 준다." 두 안의 비용(나는 AIP가 UI까지 책임져 유지보수 표면이 커짐)도 한 줄 필요하다. "답이 없으면 (가)로 진행"도 없다.
-- **F2 (`:135~137`)**: "React(Next.js 포함)", "Vue"는 창시자에게 의미가 약하다. 아리아리 프론트가 React이고 React Query 5.66을 쓴다는 사실(`ariari-frontend/package.json:12`, `:22`)을 붙이면 (가)가 "지금 아리아리가 그대로 쓰는 환경"임이 보인다. 에이전트 의견 줄이 F1에는 있고 F2에는 없다. N4도 주석 필요.
+- **F2 (`:135~137`)**: "React(Next.js 포함)", "Vue"는 창시자에게 의미가 약하다. historical application evidence (retired; not current proof) 프론트가 React이고 React Query 5.66을 쓴다는 사실([historical source retired], `:22`)을 붙이면 (가)가 "지금 historical application evidence (retired; not current proof)가 그대로 쓰는 환경"임이 보인다. 에이전트 의견 줄이 F1에는 있고 F2에는 없다. N4도 주석 필요.
 - 결론: 두 질문 모두 창시자가 "알겠다"고 답하기엔 한 장면과 비용 한 줄이 부족하다. 구조 변경이 아니라 문구 보강이다(P1, 4절).
 
 ## 4. 잔여 수정 제안

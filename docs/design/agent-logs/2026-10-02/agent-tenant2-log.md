@@ -1,5 +1,7 @@
 # agent-tenant2 log
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 ## 0. 시작 관찰
 - 이전 로그 읽음. 기준선: 골든 사본을 scratchpad/base 에 보관(diff 요약용).
 - 현 구조: 트리거는 `<table>__tenant`(참조 무결성, AFTER INSERT OR UPDATE OF 참조컬럼). 앵커 있는 intent는 c.tenant 스캔 필터 + 검사 Step. 시스템 문맥(webhook/retain/consume)은 필터 없음.
@@ -8,7 +10,7 @@
 ## 1. 구현 진행
 - 문법/IR: `cross tenant`를 `on Event`, `schedule`, `rule`, `consume` 앞 수식어와 웹훅 핸들러(`cross tenant on "evt"(p) do`)에 허용. IR `cross_tenant`(기본 false 생략) on Reaction::{Event,Rule,Consume}, Schedule, WebhookOn. CORE_IR_VERSION aip-core/0.5 -> 0.6.
 - DB: `<table>__tenant_pin` AFTER INSERT/UPDATE/DELETE 트리거(테넌트 범위 엔티티 + 루트) + 공용 함수 `_aip_tenant_pin(t)`. `aip.tenant`, `aip.tenant_cross`(트랜잭션 로컬 set_config).
-- 플랜: 컨텍스트 시작 Step `tenant: pin|reset|cross`(Step::Exec, SQL은 플랜에 고정). 테넌트가 하나도 없는 프로그램에는 안 붙음(ariari/shop 골든 불변).
+- 플랜: 컨텍스트 시작 Step `tenant: pin|reset|cross`(Step::Exec, SQL은 플랜에 고정). 테넌트가 하나도 없는 프로그램에는 안 붙음([historical source retired] 골든 불변).
 - 예제 saas 확장 후 e2e 1차 통과(saas_end_to_end).
 
 ## 2. 실행 문맥별 테넌트 처리 표
@@ -40,7 +42,7 @@
 - 핀 대상 테이블은 테넌트 범위 엔티티와 루트(Workspace). 루트를 빼면 핀된 문맥이 다른 테넌트의 루트 행을 지우거나 고치고, 하위 행은 cascade로 사라진다. 루트의 테넌트는 자기 id.
 - UPDATE는 NEW 테넌트뿐 아니라 떠나는 OLD 테넌트도 검사(경로 첫 참조 컬럼이 바뀐 경우만 계산). NEW만 보면 A에 핀된 문맥이 B의 행을 A로 끌어오는 UPDATE가 통과한다. 결과로 이전 로그의 "raw clean move"(아무도 참조하지 않는 프로젝트를 다른 워크스페이스로 raw 이동)는 이제 MISMATCH이고 `cross tenant` 트랜잭션에서만 된다. 테스트 기대를 그렇게 바꿨다.
 - DELETE에서 부모가 같은 문장 안에서 이미 사라져 테넌트를 계산할 수 없으면(NULL) 검사를 건너뛴다. 루트 삭제 자체가 핀 대상이므로 cascade 자식은 이미 루트에서 걸러진다.
-- 핀 Step은 `Step::Exec`(SQL은 플랜에 고정, 새 Step 종류 없음). 테넌트가 하나도 없는 프로그램에는 붙이지 않아 ariari/shop 플랜 골든이 바이트 불변.
+- 핀 Step은 `Step::Exec`(SQL은 플랜에 고정, 새 Step 종류 없음). 테넌트가 하나도 없는 프로그램에는 붙이지 않아 [historical source retired] 플랜 골든이 바이트 불변.
 - 앵커 있는 command만 Load 뒤에 pin을 둔다. query는 쓰기가 없고 앵커 필터가 있어 두지 않는다. 기존 첫 경로 필드 쓰기 가드(Check)는 남겼다: 핀 트리거와 겹치지만 DB 왕복 전에 실패하고, 트리거만 끈 negative control(Layer::Triggers)의 기존 단언을 보존한다.
 - 읽기: actor 없는 문맥의 필터는 "고정된 aip.tenant 동적 필터"를 택하지 않았다. 근거: (1) 노출 대상 actor가 없어 읽은 값이 호출자에게 가지 않는다. (2) 첫 쓰기로 느슨하게 고정되는 문맥에서는 읽기 시점에 핀이 아직 비어 있을 수 있어 필터가 문맥마다 의미가 달라진다. (3) 읽은 값으로 쓰는 것은 핀 트리거가 묶는다. 남는 경로: 웹훅/핸들러가 다른 테넌트 값을 읽어 outbox 이벤트나 notify 수신자 목록으로 내보내는 것(쓰기 아님)은 막히지 않는다. 앵커가 있는 문맥(이벤트, schedule 항목, rule 행, job)은 이미 정적 필터를 받는다.
 - cross tenant 문법은 앞 수식어 `cross tenant on|schedule|rule|consume`, 웹훅은 핸들러 앞. `internal`과 같이 쓰면 오류(파서가 'internal' 뒤에 query/command만 허용). IR 키는 `cross_tenant`(false는 직렬화 생략, 기존 프로그램 직렬화 불변). `CORE_IR_VERSION` aip-core/0.6, `ir_version_is_0_6`로 단언 갱신.
@@ -59,13 +61,13 @@
 - 문맥 시작 Step(항목별 reset)을 뺀 구성(`Layer::Reset`): 핀은 켜져 있어 섞인 웹훅은 여전히 거부, 그러나 두 테넌트를 훑는 schedule 스윕이 실패하고, 항목이 두 테넌트인 job 배치가 `AIP.TENANT.MISMATCH`로 실패(커밋된 welcome 태스크 0개).
 - 둘 다 끈 구성(`Layer::Both`): 웹훅 침투, job이 B 태스크까지 걸어 archived, 다른 워크스페이스 리뷰어의 승인 성공, 기존 probe 전부 성공.
 - 구현 변이 확인(코드를 잠시 망가뜨리고 saas_end_to_end 실패 확인 후 원복): (1) `pin_ddl` 호출 제거 -> 웹훅 단언 실패, (2) job의 앵커 필터 제거 -> `the job walked only the tasks of its own workspace` 실패, (3) approval 앵커 제거 -> `a reviewer of another workspace cannot sign off` 실패. 원복 후 2 passed.
-- 골든 diff 요약: ariari/shop 실행 계획 골든 바이트 불변(`diff -q` 확인). 변경: saas.plan.json(+핀 DDL, 핀 Step, 신규 intent), sema_ok_tenant_anchored / sema_ok_tenant_cross_internal(핀 DDL과 Step만), 신규 sema_ok_tenant_forms / sema_ok_tenant_cross_reactions. 계약 골든: ariari/shop은 `core_ir` 버전 한 줄만, saas는 새 intent와 `AIP.TENANT.MISMATCH`가 폼 intent에 붙은 것. 클라이언트 골든은 버전 문자열(ariari/shop)과 saas 신규 함수.
+- 골든 diff 요약: [historical source retired] 실행 계획 골든 바이트 불변(`diff -q` 확인). 변경: saas.plan.json(+핀 DDL, 핀 Step, 신규 intent), sema_ok_tenant_anchored / sema_ok_tenant_cross_internal(핀 DDL과 Step만), 신규 sema_ok_tenant_forms / sema_ok_tenant_cross_reactions. 계약 골든: [historical source retired] `core_ir` 버전 한 줄만, saas는 새 intent와 `AIP.TENANT.MISMATCH`가 폼 intent에 붙은 것. 클라이언트 골든은 버전 문자열([historical source retired])과 saas 신규 함수.
 
 ## 6. 변경 파일
 - 문법/AST/IR: crates/aip-syntax/src/{ast,parser}.rs, crates/aip-sema/src/to_core.rs, crates/aip-ir/src/{lib,analyze,facts,form_intents,tenant,codes,validate}.rs
 - 플랜/DB: crates/aip-pg/src/{lib,tenant}.rs, crates/aip-pg/src/plan.rs, crates/aip-pg/src/plan/{approval,job,rule,webhook}.rs
 - 런타임: crates/aip-runtime/src/schedule.rs (run_now, run_body)
-- 예제: examples/saas/app.aip, examples/{saas,ariari,shop}/client/aip.ts(버전 문자열, saas는 신규 함수)
+- 예제: examples/saas/app.aip, examples/{saas,historical application evidence (retired; not current proof),shop}/client/aip.ts(버전 문자열, saas는 신규 함수)
 - 테스트: crates/aip-cli/tests/saas_e2e.rs, crates/aip-sema/tests/core_ir.rs, conformance/sema/{ok_tenant_cross_reactions,ok_tenant_forms,tenant_schedule_scan_without_cross}.{aip,expect}, crates/aip-pg/tests/golden/*.plan.json(saas, sema_ok_tenant_*, 신규 2), crates/aip-cli/tests/golden/*(contract, client), crates/aip-ir/tests/code_sites.snap
 - 문서: spec/grammar.md, spec/diagnostics.md(재생성), docs/DECISIONS.md, docs/design/09-verification-log.md
 

@@ -1,8 +1,8 @@
 //! P0-B 제한 산술의 PostgreSQL 실행: `input` 바인딩, 잠근 행에서의 계산, 오버플로 롤백, 동시 차감(test-plan B-S1~S4, B-F9~F12, K-1, K-2).
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect, connect_with_url, plan::Caller, sqlgen};
 use aip_write::{apply, bundle, Knobs};
+use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::sync::OnceCell;
 

@@ -1,7 +1,7 @@
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect, id_wire::IdWire, sqlgen};
 use aip_sdk_gen::{contract_fingerprint_with_apply, contract_module_with_apply};
+use serde_json::{json, Value};
 use std::{fs, process::Command};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

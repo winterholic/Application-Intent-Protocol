@@ -4,9 +4,9 @@
 //! declares a malformed value is refused before its code runs, with one fixed code on every path, nothing written, no retry, and
 //! no module name or declared value in any public body.
 mod exec_support;
+use aip_transport::{infrastructure::Infrastructure, server::WorkerLang};
 use exec_support::*;
 use serde_json::{json, Value};
-use aip_transport::{infrastructure::Infrastructure, server::WorkerLang};
 
 const VARIANTS: [(&str, Option<&str>, bool); 4] =
     [("legacy", None, true), ("one", Some("1"), true), ("future", Some("2"), false), ("malformed", Some("\"1\""), false)];

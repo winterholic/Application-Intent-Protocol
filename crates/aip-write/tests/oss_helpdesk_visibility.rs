@@ -1,7 +1,6 @@
 //! Source rule: django-helpdesk FollowUp public/private visibility and persisted comment.
 //! https://github.com/django-helpdesk/django-helpdesk/blob/5c2808dec2ba3b63d107b715d7d5b326feda666f/src/helpdesk/models.py#L948-L999
 //! Canned replies exercise server-defined effects; arbitrary caller-supplied comments remain outside this probe.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{
     connect_with_url, execute,
@@ -9,6 +8,7 @@ use aip_read::{
     sqlgen,
 };
 use aip_write::{apply, Knobs};
+use serde_json::{json, Value};
 
 const DB: &str = aip_test_support::test_database_url!();
 const SOURCE: &str = r#"

@@ -1,9 +1,9 @@
-use serde_json::Value;
 use aip_definition::{load_str, Form};
 use aip_read::id_wire::IdWire;
 use aip_sdk_gen::{
     contract_fingerprint, contract_fingerprint_with_wire, contract_module, contract_module_with_wire, contract_ts, contract_ts_with_wire,
 };
+use serde_json::Value;
 
 const A: &str = include_str!("../../aip-definition/fixture/recruitment.aip");
 const GENERIC_IMPORT: &str = "../../aip-sdk-gen/sdk/generic.ts";

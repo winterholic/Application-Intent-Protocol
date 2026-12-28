@@ -3,10 +3,10 @@
 //! Real PostgreSQL, one connection per concurrent caller. The attacker's tools are racing the same request from many
 //! identities, racing a transition against the one that revokes its precondition, overlapping bulk targets in opposite
 //! orders, and racing a capacity limit. Each scenario repeats so a lucky interleaving does not pass it.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};
 use aip_write::{apply, Knobs};
+use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 const DB: &str = aip_test_support::test_database_url!();

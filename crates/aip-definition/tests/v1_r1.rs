@@ -1,6 +1,6 @@
 //! Codex V1 r1 검토(plan-docs/reviews/codex-v1-r1.md) 반례 재발 방지와 독립 기대 facts 대조.
-use serde_json::{json, Value};
 use aip_definition::{digest, load_str, Form};
+use serde_json::{json, Value};
 
 const A: &str = include_str!("../fixture/recruitment.aip");
 const ETS: &str = include_str!("../fixture/recruitment.e.ts");

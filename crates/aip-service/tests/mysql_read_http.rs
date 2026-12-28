@@ -5,16 +5,16 @@
 //! The business tables are plain MySQL tables the test creates; the AIP schema holds only the adoption views and the
 //! deployment marker, as an external adoption would leave it. Run with `-- --ignored` against a run-owned container
 //! (`scripts/mysql-live-fixture.sh`).
+use aip_definition::{Form, load_str};
 use aip_migrate::mysql_backend::MysqlBackend;
 use aip_migrate::mysql_driver::{MysqlDeploymentFence, MysqlDriver, mysql_async::prelude::Queryable};
 use aip_migrate::mysql_external::view_statements;
-use serde_json::{Value, json};
-use aip_definition::{Form, load_str};
 use aip_read::external::{Mapping, Table};
 use aip_read::id_wire::IdWire;
 use aip_read::sqlgen;
 use aip_transport::infrastructure::Infrastructure;
 use aip_transport::server::{ServerOptions, listen_relational};
+use serde_json::{Value, json};
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;

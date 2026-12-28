@@ -1,9 +1,9 @@
 //! P0-A: bundle 단계 간 타입 검증 참조. create 연산의 `refs:{field:{created:i}}`와 apply 대상 `target:{created:i}`는
 //! 같은 묶음 앞 create가 만든 행의 id를 서버가 풀어 넣는다(test-plan A-S1~S4, A-F1~F8, R-1, K-3, 종단 시나리오).
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect, connect_with_url, id_wire::IdWire, plan::Caller, sqlgen};
 use aip_write::{bundle, bundle_plan, Knobs};
+use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::sync::OnceCell;
 
@@ -699,22 +699,19 @@ async fn internal_upsert_preserves_both_authorization_gates_and_conflict_target(
     }
     // The owning helper must use the same authorization path and commit checks.
     let candidate = create("owned-key", "owned-label");
-    let result =
-        aip_write::conflict::upsert_owned(&mut conn, &facts, &spec, candidate.as_object().unwrap(), &update, &caller, IdWire::DecimalString)
-            .await
-            .unwrap();
+    let result = aip_write::conflict::upsert_owned(&mut conn, &facts, &spec, candidate.as_object().unwrap(), &update, &caller, IdWire::DecimalString)
+        .await
+        .unwrap();
     assert!(matches!(result, UpsertOutcome::Created(_)));
     let candidate = create("owned-key", "denied");
-    let error =
-        aip_write::conflict::upsert_owned(&mut conn, &facts, &spec, candidate.as_object().unwrap(), &update, &caller, IdWire::DecimalString)
-            .await
-            .unwrap_err();
+    let error = aip_write::conflict::upsert_owned(&mut conn, &facts, &spec, candidate.as_object().unwrap(), &update, &caller, IdWire::DecimalString)
+        .await
+        .unwrap_err();
     assert_eq!(error.code, "WIRE.FORBIDDEN");
     let candidate = create("new-key", "owned-candidate");
-    let result =
-        aip_write::conflict::upsert_owned(&mut conn, &facts, &spec, candidate.as_object().unwrap(), &update, &caller, IdWire::DecimalString)
-            .await
-            .unwrap();
+    let result = aip_write::conflict::upsert_owned(&mut conn, &facts, &spec, candidate.as_object().unwrap(), &update, &caller, IdWire::DecimalString)
+        .await
+        .unwrap();
     assert!(matches!(result, UpsertOutcome::Updated(_)));
 
     let rows = conn.query(&format!("SELECT code, label FROM {schema}.upsert_record WHERE owner_id = 36 ORDER BY code"), &[]).await.unwrap();

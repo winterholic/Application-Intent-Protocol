@@ -1,9 +1,9 @@
 //! 식에 쓰이지 않은 매개변수(인자를 쓰지 않는 predicate)가 쓰기 SQL을 42P18로 깨뜨리지 않는다.
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::plan::Caller;
 use aip_read::{connect, sqlgen};
 use aip_write::{apply, Knobs};
+use serde_json::json;
 
 const DEF: &str = "
 resource Member { fields { id: Id } }

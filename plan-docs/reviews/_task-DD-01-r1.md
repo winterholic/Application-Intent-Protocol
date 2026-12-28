@@ -1,5 +1,7 @@
 # Codex 과제: DD-01 독립 비판 검토 (1라운드)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 너는 AIP 설계의 **독립 비판자이자 공동 설계자**다. 다른 에이전트(Claude, coordinator)가 쓴 설계 결정 문서를 창시자의 철학 기준으로 반박하고 개선안을 낸다. 목표는 문서를 "창시자 철학을 완벽히 담은" 상태로 만드는 것이다. 동의하려고 읽지 말고, 틀린 곳을 찾으려고 읽어라.
 
 ## Target (읽을 것)
@@ -8,7 +10,7 @@
 2. 원칙 정본: `docs/PRINCIPLES.md`
 3. 검토 대상: `plan-docs/decisions/DD-01-read-composition.md`
 4. 맥락: `plan-docs/00-rules.md`, `plan-docs/01-purpose.md`, `plan-docs/02-principles.md`, `plan-docs/topics/T01-caller-model.md`, `plan-docs/topics/T07-security.md`
-5. 근거 코드(사실 검증용, 읽기만): 아리아리 백엔드 `/Users/winterholic/development/projects/ariari/ariari-backend/src/main/java/com/ariari/ariari/domain/recruitment/recruitment/` (`RecruitmentController.java`, `RecruitmentRepositoryImpl.java`, `RecruitmentListService.java`), 프론트 `/Users/winterholic/development/projects/ariari/ariari/ariari-frontend/app/api/recruitment/api.ts`, AIP PoC `examples/ariari/app.aip`(425행 근처 `RecruitmentList`)
+5. 근거 코드(사실 검증용, 읽기만): historical application evidence (retired; not current proof) 백엔드 [historical source retired] (`RecruitmentController.java`, `RecruitmentRepositoryImpl.java`, `RecruitmentListService.java`), 프론트 [historical source retired], AIP PoC [historical source retired](425행 근처 `RecruitmentList`)
 - `docs/origin/*`, `docs/design/00~10`은 원칙이 흐려진 문서다. 근거로 쓰지 마라.
 
 ## Change (만들 것)

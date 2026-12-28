@@ -1,5 +1,7 @@
 # DD-02 독립 비판 검토, Codex 1라운드
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 검토 대상: `plan-docs/decisions/DD-02-write-scope.md` 초안
 > 판정 기준: `plan-docs/sources/founder-intent-handoff-2026-10-03.md`, `plan-docs/sources/design-operating-rules-2026-10-03.md`, `docs/PRINCIPLES.md`
 > 주의: 아래 대안과 규칙은 비판자의 추천이며 창시자 승인 사항을 확정하지 않는다.
@@ -8,50 +10,50 @@
 
 경로를 짧게 쓰기 위해 이 절에서만 다음 두 루트를 쓴다.
 
-- `$ARIARI` = `/Users/winterholic/development/projects/ariari/ariari-backend/src/main/java/com/ariari/ariari`
+- [historical source retired] = [historical source retired]
 - `$AIP` = `/Users/winterholic/development/projects/aip`
 
 ### 1.1 쓰기 엔드포인트 93개
 
-**판정: 부분.** `$ARIARI/**/*.java`에서 `@(Post|Put|Patch|Delete)Mapping` 문자열을 다시 세면 93개가 맞다. 종류별로는 POST 52, PUT 13, PATCH 6, DELETE 22다. 그러나 그중 적어도 3개는 주석이다.
+**판정: 부분.** [historical source retired]에서 `@(Post|Put|Patch|Delete)Mapping` 문자열을 다시 세면 93개가 맞다. 종류별로는 POST 52, PUT 13, PATCH 6, DELETE 22다. 그러나 그중 적어도 3개는 주석이다.
 
-- `$ARIARI/domain/club/financial/FinancialRecordController.java:52`, `:62`
-- `$ARIARI/domain/club/clubmember/ClubMemberController.java:64`
+- [historical source retired], `:62`
+- [historical source retired]
 
 따라서 DD-02 B.1의 “어노테이션 개수 93”은 맞지만, 이를 곧바로 “쓰기 엔드포인트 93개”라고 부르는 것은 부정확하다. 단순히 `//` 처리된 세 행을 제외한 활성 형태의 매핑은 90개다. 조건부 빈이나 중복 라우트까지 반영한 실제 런타임 엔드포인트 수는 **확인 필요**다.
 
 ### 1.2 W1, 알림 읽음 표시
 
-**판정: 맞음.** `$ARIARI/domain/member/alarm/MemberAlarmService.java:68-77`에서 `readAlarm`은 `alarmId`와 요청자 `memberId`를 함께 사용해 행을 찾고(`:71-72`), 현재 `isChecked == false`일 때만 읽음으로 바꾼다(`:74-75`). “내 알림만”, “안 읽은 것만 읽음으로”라는 요약은 코드와 일치한다.
+**판정: 맞음.** [historical source retired]에서 `readAlarm`은 `alarmId`와 요청자 `memberId`를 함께 사용해 행을 찾고(`:71-72`), 현재 `isChecked == false`일 때만 읽음으로 바꾼다(`:74-75`). “내 알림만”, “안 읽은 것만 읽음으로”라는 요약은 코드와 일치한다.
 
 ### 1.3 W2, 닉네임 변경과 DB unique
 
-**판정: 부분.** `$ARIARI/domain/member/member/MemberController.java:31-37`은 인증 주체의 ID만 서비스에 넘긴다. `$ARIARI/domain/member/member/MemberService.java:31-40`은 그 회원을 찾고(`:33`), `existsByNickName`으로 먼저 확인한 뒤(`:35-37`) 엔티티를 변경한다(`:39`). `$ARIARI/domain/member/Member.java:54-56`에는 닉네임 열의 `unique = true` 선언도 있다. 따라서 자기 것만 변경하고 “확인 후 쓰기”를 하는 코드 사실은 맞다.
+**판정: 부분.** [historical source retired]은 인증 주체의 ID만 서비스에 넘긴다. [historical source retired]은 그 회원을 찾고(`:33`), `existsByNickName`으로 먼저 확인한 뒤(`:35-37`) 엔티티를 변경한다(`:39`). [historical source retired]에는 닉네임 열의 `unique = true` 선언도 있다. 따라서 자기 것만 변경하고 “확인 후 쓰기”를 하는 코드 사실은 맞다.
 
 다만 저장소의 실제 운영 DB 스키마와 예외 변환 경로는 이번 검토 범위에서 실행 확인하지 않았다. “동시 요청은 DB unique가 막는다”는 JPA 선언이 스키마에 반영됐다는 전제에서 타당하고, 실제 응답이 일반 DB 오류라는 문장은 DD-02가 이미 적었듯 **확인 필요**다.
 
 ### 1.4 W3, 동아리 회원 권한 변경
 
-**판정: 부분이며 중요한 오류가 있음.** ADMIN 값 금지가 컨트롤러에만 있다는 주장은 맞다. `$ARIARI/domain/club/clubmember/ClubMemberController.java:46-50`이 요청 역할을 읽고 ADMIN이면 거부하며, 서비스는 전달받은 역할을 그대로 설정한다(`$ARIARI/domain/club/clubmember/ClubMemberService.java:60-71`, 특히 `:70`). 따라서 다른 호출 경로가 서비스를 직접 사용하면 이 금지가 빠질 수 있다는 관찰도 맞다.
+**판정: 부분이며 중요한 오류가 있음.** ADMIN 값 금지가 컨트롤러에만 있다는 주장은 맞다. [historical source retired]이 요청 역할을 읽고 ADMIN이면 거부하며, 서비스는 전달받은 역할을 그대로 설정한다([historical source retired], 특히 `:70`). 따라서 다른 호출 경로가 서비스를 직접 사용하면 이 금지가 빠질 수 있다는 관찰도 맞다.
 
-그러나 “스텝 이상만 남의 권한 변경”이라는 표의 규칙은 실행 코드와 다르다. 컨트롤러 설명은 그렇게 적혀 있지만(`ClubMemberController.java:40`), 서비스는 `GlobalValidator.isClubAdmin`을 호출한다(`ClubMemberService.java:67`). 이 검사는 ADMIN이 아니면 거부한다(`$ARIARI/commons/validator/GlobalValidator.java:69-72`). 즉 현재 코드 기준 허용자는 “스텝/매니저 이상”이 아니라 **ADMIN만**이다. 문서 설명과 구현 중 어느 쪽이 의도인지는 **확인 필요**다.
+그러나 “스텝 이상만 남의 권한 변경”이라는 표의 규칙은 실행 코드와 다르다. 컨트롤러 설명은 그렇게 적혀 있지만(`ClubMemberController.java:40`), 서비스는 `GlobalValidator.isClubAdmin`을 호출한다(`ClubMemberService.java:67`). 이 검사는 ADMIN이 아니면 거부한다([historical source retired]). 즉 현재 코드 기준 허용자는 “스텝/매니저 이상”이 아니라 **ADMIN만**이다. 문서 설명과 구현 중 어느 쪽이 의도인지는 **확인 필요**다.
 
 ### 1.5 W4, 최고 관리자 위임과 자기 위임
 
-**판정: 부분.** ADMIN만 위임할 수 있다는 것은 `$ARIARI/domain/club/clubmember/ClubMemberService.java:74-85`의 ADMIN 검사(`:81`)와 동일 동아리 검사(`:82`)로 확인된다. 대상에게 ADMIN을 주고 요청자를 GENERAL로 내리는 것도 `:84-85`와 일치한다.
+**판정: 부분.** ADMIN만 위임할 수 있다는 것은 [historical source retired]의 ADMIN 검사(`:81`)와 동일 동아리 검사(`:82`)로 확인된다. 대상에게 ADMIN을 주고 요청자를 GENERAL로 내리는 것도 `:84-85`와 일치한다.
 
-반면 “동아리의 ADMIN은 정확히 1명”은 기존 코드가 강제하는 사실이 아니라 요구사항이다. `$ARIARI/commons/entity/ClubMember.java:17-45`에는 역할 필드는 있지만 클럽별 ADMIN 기수 제약은 없다. 자기 자신을 대상으로 하면 같은 트랜잭션 안에서 같은 회원 행을 먼저 ADMIN, 이어 GENERAL로 쓰는 코드(`ClubMemberService.java:77-85`)라 최종 역할이 GENERAL이 된다. 기존 기술 기록도 이 결함을 명시한다(`$AIP/docs/design/01-reality-test.md:70-76`). 따라서 “자기 위임 시 ADMIN 0명”은 단독 ADMIN이라는 시나리오에서 코드로 확인되는 결함이다. 다만 기존 Spring 앱을 실제 실행한 회귀 테스트 증거는 이번 검토에서 만들지 않았다.
+반면 “동아리의 ADMIN은 정확히 1명”은 기존 코드가 강제하는 사실이 아니라 요구사항이다. [historical source retired]에는 역할 필드는 있지만 클럽별 ADMIN 기수 제약은 없다. 자기 자신을 대상으로 하면 같은 트랜잭션 안에서 같은 회원 행을 먼저 ADMIN, 이어 GENERAL로 쓰는 코드(`ClubMemberService.java:77-85`)라 최종 역할이 GENERAL이 된다. 기존 기술 기록도 이 결함을 명시한다(`$AIP/docs/design/01-reality-test.md:70-76`). 따라서 “자기 위임 시 ADMIN 0명”은 단독 ADMIN이라는 시나리오에서 코드로 확인되는 결함이다. 다만 기존 Spring 앱을 실제 실행한 회귀 테스트 증거는 이번 검토에서 만들지 않았다.
 
 ### 1.6 PoC의 W1~W4 command와 “ADMIN 2명 DB 거부”
 
 **판정: 앞부분은 틀림, 뒷부분은 맞음.** DD-02 B.2의 “W1~W4를 모두 command로 썼다”는 사실이 아니다.
 
-- W1: `$AIP/examples/ariari/app.aip` 전체에 `MemberAlarm`이나 알림 읽기 command가 없다. 회원 영역은 `Member` 다음에 `Block`으로 이어진다(`:68-88`).
+- W1: [historical source retired] 전체에 `MemberAlarm`이나 알림 읽기 command가 없다. 회원 영역은 `Member` 다음에 `Block`으로 이어진다(`:68-88`).
 - W2: `Member.nickname`과 unique는 선언돼 있다(`:68-77`). 그러나 닉네임 변경 command는 없다. 따라서 중복 불변식의 일부만 있고 W2 동작은 없다.
 - W3: `ChangeMemberRole` command가 있다(`:253-259`). ADMIN 직접 변경 금지(`:255`)와 자기 역할 변경 금지(`:256`)도 기존 코드보다 명시적이다.
 - W4: `EntrustAdmin` command가 있다(`:261-269`). 자기 위임 금지(`:263`)와 활성 대상 조건(`:264`)을 둔다.
 
-클럽마다 ADMIN 정확히 한 명인 선언은 `$AIP/examples/ariari/app.aip:120-136`, 특히 `:130`에 있다. 실제 PoC e2e는 두 번째 ADMIN을 SQL로 직접 만들려는 시도를 하고 DB가 거부함을 단언한다(`$AIP/crates/aip-cli/tests/ariari_e2e.rs:157-171`). ADMIN 탈퇴 후 승계도 같은 테스트 `:173-176`에서 확인한다. 따라서 “ADMIN 2명 DB 거부”와 승계 e2e는 맞다. 다만 DD-02의 “인계 문서 §6” 대신 이 직접 근거를 인용해야 한다.
+클럽마다 ADMIN 정확히 한 명인 선언은 [historical source retired], 특히 `:130`에 있다. 실제 PoC e2e는 두 번째 ADMIN을 SQL로 직접 만들려는 시도를 하고 DB가 거부함을 단언한다([historical source retired]). ADMIN 탈퇴 후 승계도 같은 테스트 `:173-176`에서 확인한다. 따라서 “ADMIN 2명 DB 거부”와 승계 e2e는 맞다. 다만 DD-02의 “인계 문서 §6” 대신 이 직접 근거를 인용해야 한다.
 
 ## 2. 철학 정합성 비판
 
@@ -103,7 +105,7 @@ DD-01 v3가 연산별 capability 기본 거부, canonical 정리, 표준·확장
 ### 3.3 C.2 불변식 선언의 구멍
 
 - “커밋 직전 검사”만으로 동시성은 해결되지 않는다. 두 트랜잭션이 같은 클럽을 각자 유효한 스냅샷으로 검사한 뒤 함께 커밋하는 write skew를 막으려면 클럽 같은 불변식 범위 키를 잠그거나, 직렬화 가능한 격리, 지연 DB 제약/트리거 등 실제 강제 수단이 필요하다.
-- `exactly one ADMIN`은 클럽 생성 중, 마지막 회원 탈퇴, 클럽 삭제 중에도 무조건 참인지 수명주기 범위가 필요하다. PoC는 ADMIN 삭제 시 승계하거나 클럽을 삭제한다(`examples/ariari/app.aip:130-136`). 단순 count 식만 복사하면 정상 생성·삭제가 막힐 수 있다.
+- `exactly one ADMIN`은 클럽 생성 중, 마지막 회원 탈퇴, 클럽 삭제 중에도 무조건 참인지 수명주기 범위가 필요하다. PoC는 ADMIN 삭제 시 승계하거나 클럽을 삭제한다([historical source retired]). 단순 count 식만 복사하면 정상 생성·삭제가 막힐 수 있다.
 - “at most one”과 “at least one”은 강제 방식이 다르다. 전자는 부분 unique로 가능하지만 후자는 일반 unique로 보장되지 않는다. 오류 코드와 복구/repair의 원자성도 계약이어야 한다.
 - W3의 ADMIN 금지는 불변식이라기보다 특정 capability의 전이 정책이다. DD-02 `:108`은 W3과 W4를 모두 불변식 문제로 묶어 정책과 불변식을 혼동한다.
 - 확장 쓰기와 직접 DB 작업, migration이 같은 불변식을 우회하지 않는 범위를 밝혀야 한다. 모두 막는다는 확정이 아니라, 최소한 보장 범위를 결정 의제로 드러내야 한다.
@@ -238,7 +240,7 @@ retry 같은 요청: toggle bookmark / create payment / append event / send mail
 
 1. **B.1**: “쓰기 엔드포인트 93개”를 “쓰기 매핑 문자열 93개, 주석 3개를 제외하면 활성 형태 90개, 실제 런타임 수는 확인 필요”로 고친다. 세 주석 파일·행을 붙인다.
 2. **B.1 W3**: “스텝 이상”을 코드상 ADMIN만으로 바로잡고, 컨트롤러 설명과 서비스 구현 중 어느 쪽이 요구사항인지는 확인 필요로 분리한다.
-3. **B.2**: “W1~W4 모두 command”를 삭제한다. W1 없음, W2 unique 선언만 있음, W3/W4 command 있음으로 표를 만든다. ADMIN 2명 거부와 승계는 `ariari_e2e.rs:157-176`을 직접 인용한다.
+3. **B.2**: “W1~W4 모두 command”를 삭제한다. W1 없음, W2 unique 선언만 있음, W3/W4 command 있음으로 표를 만든다. ADMIN 2명 거부와 승계는 [historical source retired]을 직접 인용한다.
 4. **C.1 표와 W4 비교표**: A에도 C.2 불변식을 동일하게 적용해 비교한다. A의 새 비용을 “새 공통 엔진 비용은 작을 수 있으나 화면별 Command 한계비용 지속”으로 고친다.
 5. **C.2**: 불변식을 DB 제약 가능/집계형으로 나누고, 범위 키·잠금 순서·격리·커밋 재검사·수명주기·오류 의미를 최소 계약으로 추가한다. W3 전이 정책과 W4 불변식을 구분한다.
 6. **C.3**: 리소스 개수 기준을 폐기하고 `create/update/delete/link/transition/bulk` capability, before/after 정책, 표준 의미 완결성, 값 의존·외부 효과 기준으로 교체한다.
@@ -262,6 +264,6 @@ retry 같은 요청: toggle bookmark / create payment / append event / send mail
 
 추천은 **capability 분리형 B+ + 데이터 불변식 + 타입 있는 확장 동작**이다. 단순 쓰기는 화면마다 Command를 추가하지 않되 create/update/delete/link/transition/bulk를 별도 capability로 기본 거부하고, 호출자는 열린 계약 안에서 원하는 결과를 canonical Intent로 표현해야 한다. 서버는 before/after 정책, 불변식, 대상 범위, 잠금·격리, 멱등, 감사, 외부 효과와 실행 계획을 최종 통제해야 한다.
 
-C의 조합 모델은 폐기할 필요는 없지만, 임의 순서와 절차를 프론트에 넘기는 현재 모습으로 채택해서는 안 된다. 공개된 원자 capability의 제한된 묶음이 아리아리의 실제 Command를 유의미하게 줄이고도 “한 의도 한 구조”를 유지한다는 증거가 나온 뒤 다시 판단하는 것이 맞다.
+C의 조합 모델은 폐기할 필요는 없지만, 임의 순서와 절차를 프론트에 넘기는 현재 모습으로 채택해서는 안 된다. 공개된 원자 capability의 제한된 묶음이 historical application evidence (retired; not current proof)의 실제 Command를 유의미하게 줄이고도 “한 의도 한 구조”를 유지한다는 증거가 나온 뒤 다시 판단하는 것이 맞다.
 
 Claude의 “B + 불변식 선언”이라는 큰 방향에는 동의한다. 차이는 현재 B를 그대로 충분하다고 보지 않는다는 점이다. 일반 field update와 “한 리소스/여러 리소스” 경계만으로는 상태 전이, bulk, 동시성, 멱등, 감사, 확장을 안전하고 기계적으로 나눌 수 없다. 또한 불변식은 모든 대안에 공정하게 적용해야 하며, Command가 있다는 사실 자체를 창시자 철학의 실패로 보아서는 안 된다.

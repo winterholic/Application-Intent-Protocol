@@ -4,12 +4,12 @@ use super::{
     apply_in_with_wire, apply_input, column, create_literals, create_row_with_conflict, ensure_refs_readable, exposed, internal, keys, literal, rej,
     typed_query, write_err, Applied, CreateAttempt, Knobs, Src,
 };
-use serde_json::{json, Map, Value};
 use aip_read::{
     id_wire::{emit_entity_id, EntityId, IdWire},
     plan::{Caller, Reject},
     sqlgen::{Ctx, Env},
 };
+use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 use tokio_postgres::Transaction;
 

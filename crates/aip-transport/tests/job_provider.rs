@@ -3,8 +3,6 @@
 //! and what it leaves behind: provider calls per attempt (one effect key per attempt, journaled), the output file stored once under
 //! its stable key, the principal's file quota charged once, no output after a refusal, no output readable by another principal, and
 //! what stays behind when the job finally gives up.
-use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -12,6 +10,8 @@ use aip_transport::{
     infrastructure::Infrastructure,
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},

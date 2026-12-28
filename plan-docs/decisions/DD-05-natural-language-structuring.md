@@ -1,10 +1,12 @@
 # DD-05. "자연어의 문법화"를 AIP에서 무엇으로 만들 것인가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 결정 상태: **잠정 합의** (새 기준: [B §5](../alignment/B-decision-reclassification.md#5-dd-문서의-현재-처리-상태))
 > 기존 에이전트 리뷰·추천은 이전 지침 아래 작성된 검토 이력이다. 제안 본문은 보존하되 새 원문과 B의 확정 기준에 충돌하면 그 기준을 우선한다.
 > 성격: **목적과 경계는 창시자 확인 완료.** 구조화·선택성·실행 판단과의 분리는 확정 기준이며, 이 문서는 스키마와 문법 위치를 설계·검증한다.
 > 기준 원문: 창시자 인계 PART I §6, PART II §9.6, PART VII §16. `docs/PRINCIPLES.md` §2("자연어의 구조화·문법화. 단순 주석과 구별된다")
-> 이전 지침 토론 기록: `../reviews/DD-05-sonnet-r1.md`(아리아리 설명 문장 36개 전체 대조 포함), `../reviews/DD-05-sonnet-r2.md`, `../reviews/DD-05-sonnet-r3.md` (이전 지침 아래 에이전트 검토 이력; 새 기준은 위 B §5)
+> 이전 지침 토론 기록: `../reviews/DD-05-sonnet-r1.md`(historical application evidence (retired; not current proof) 설명 문장 36개 전체 대조 포함), `../reviews/DD-05-sonnet-r2.md`, `../reviews/DD-05-sonnet-r3.md` (이전 지침 아래 에이전트 검토 이력; 새 기준은 위 B §5)
 > 관련: `../topics/T04-natural-language.md`, `DD-04`(어떤 문법에 담을지, C.3-6)
 
 ---
@@ -19,9 +21,9 @@
 
 ---
 
-## B. 실제 개발 시나리오: 아리아리의 자연어 설명
+## B. 실제 개발 시나리오: historical application evidence (retired; not current proof)의 자연어 설명
 
-아리아리 백엔드의 Swagger `@Operation(summary, description)`은 148개다. 개발자가 각 API의 목적과 규칙을 자연어로 적은 것이다. 그중 권한·제약을 말하는 문장(키워드 "만이·만 가능·이상·관리자만·본인·작성자")은 36개다.
+historical application evidence (retired; not current proof) 백엔드의 Swagger `@Operation(summary, description)`은 148개다. 개발자가 각 API의 목적과 규칙을 자연어로 적은 것이다. 그중 권한·제약을 말하는 문장(키워드 "만이·만 가능·이상·관리자만·본인·작성자")은 36개다.
 
 ### B.1 사례 1: 설명보다 코드가 엄격 (`기존 코드`)
 
@@ -77,7 +79,7 @@ SystemNotice systemNotice = saveReq.toEntity(...);
 
 후보들은 서로 다른 질문에 답하므로 하나를 고르는 대안이 아니라 조합할 수 있는 효과다. **원문 §16에 있는 방향**과 **에이전트가 구체화한 후보**를 구분해 표시한다.
 
-| 효과 | 후보 | 출처 | 아리아리 사례에서 잡는 것 | 한계·비용 |
+| 효과 | 후보 | 출처 | historical application evidence (retired; not current proof) 사례에서 잡는 것 | 한계·비용 |
 |---|---|---|---|---|
 | ① 목적·전제·기대 결과·맥락을 정해진 자리에 적고 AI·사람이 찾기 쉽게 | N-A1 자유 서술 칸 / N-A2 타입 있는 칸(목적 분류, 기대 결과는 효과 선언과 대조 가능, 사유·상태 칸 포함) | 원문 §16 "목적·전제·기대 결과의 구조화", "AI가 탐색 가능한 의미 정보" | 개발 메모가 설명에 섞이는 것(사유·상태 칸), Index → Contract 탐색 | N-A1만으로는 주석과의 차이가 약하다. N-A2는 칸 설계가 필요 |
 | ② 실행되는 규칙과 설명을 분리하고, 설명이 규칙과 어긋나면 도구가 경고 | N-B 설명 문장 ↔ 규칙 연결 | 원문 §16 "실행 가능한 계약과 설명적 정보의 분리" + 에이전트 구체화 | 연결된 규칙이 없는 문장(B.2의 8개처럼 규칙 자체가 없는 경우), 규칙이 바뀐 뒤 낡은 문장 | **의미 차이는 못 잡는다.** "스텝 이상"처럼 규칙은 있으나 문장이 다르게 말하면 연결만 보고는 모른다 |
@@ -120,7 +122,7 @@ SystemNotice systemNotice = saveReq.toEntity(...);
 
 | # | 실험 | 상태 |
 |---|---|---|
-| E1 | 아리아리 권한 설명 36개를 코드와 대조 | 이전 Sonnet 검토 이력(B.3). 이번 실행/보안 재현 결과 아님 |
+| E1 | historical application evidence (retired; not current proof) 권한 설명 36개를 코드와 대조 | 이전 Sonnet 검토 이력(B.3). 이번 실행/보안 재현 결과 아님 |
 | E2 | 36개 문장을 효과 ①~⑥으로 다시 쓰면 각 불일치가 어디서 잡히는지 | 이전 탐색 계획. 현재 기본 검증 대상 아님 |
 | E3 | 같은 자연어 요구를 AI에게 주고 ⑤ 방식으로 정형 규칙을 생성시켜 정확도 확인 | 이전 탐색 계획. 현재 기본 검증 대상 아님 |
 | E4 | metadata 생략·수정 시 실행 facts 불변, 소속·타입·공개 투영 보존 | 미실행. 현재 문법 fixture 검증 후보(C SY-5) |

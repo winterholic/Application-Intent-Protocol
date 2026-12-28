@@ -1,4 +1,3 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
 use aip_read::{
     connect_with_url, execute,
@@ -6,6 +5,7 @@ use aip_read::{
     plan::{plan_read_with_wire, Caller},
     sqlgen,
 };
+use serde_json::json;
 
 const DB: &str = aip_test_support::test_database_url!();
 

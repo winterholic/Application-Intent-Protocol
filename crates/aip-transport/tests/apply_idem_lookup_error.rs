@@ -3,9 +3,9 @@
 //! transaction PostgreSQL had already aborted. The caller saw a retry-less `WIRE.INTERNAL` instead of the retryable
 //! `WIRE.CONFLICT`. The journal is replaced by a view whose filter raises a chosen SQLSTATE, which injects the failure at
 //! the lookup and nowhere else (a superuser would bypass row-level security, so a policy cannot be used here).
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, id_wire::IdWire, plan::Caller, sqlgen};
+use serde_json::{json, Value};
 
 const DB: &str = aip_test_support::test_database_url!();
 const SPEC: &str = r#"

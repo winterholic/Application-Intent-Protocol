@@ -15,10 +15,10 @@ use aip_migrate::mysql_driver::{MysqlDriver, mysql_async};
 use aip_migrate::mysql_external::{
     ACTOR_FUNCTION, MembershipFence, SEAL_FUNCTION, ScopedFence, TENANT_FUNCTION, TenantFence, plain_scoped_view_statements, scoped_view_statements,
 };
-use mysql_async::prelude::Queryable;
-use sha2::{Digest, Sha256};
 use aip_read::external::Mapping;
 use aip_transport::tenancy::{Membership, Model};
+use mysql_async::prelude::Queryable;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::time::Duration;
 

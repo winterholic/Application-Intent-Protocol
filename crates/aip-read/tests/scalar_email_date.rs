@@ -1,10 +1,10 @@
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{
     id_wire::IdWire,
     plan::{plan_read_with_wire, Caller},
     sqlgen,
 };
+use serde_json::{json, Value};
 use std::sync::Once;
 
 const SOURCE: &str = include_str!("../../aip-definition/fixture/recruitment.aip");

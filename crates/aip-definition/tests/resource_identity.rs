@@ -1,5 +1,5 @@
-use serde_json::json;
 use aip_definition::{load_str, Form};
+use serde_json::json;
 
 fn assert_rejected(source: &str, code: &str) {
     for (form, wrapper) in [

@@ -2,7 +2,6 @@
 //! Verifies trace span propagation, durable job trace linking, metrics export,
 //! and that sensitive parameters are never recorded in span attributes.
 
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
@@ -11,6 +10,7 @@ use aip_transport::{
     otlp::OtlpConfig,
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     net::SocketAddr,

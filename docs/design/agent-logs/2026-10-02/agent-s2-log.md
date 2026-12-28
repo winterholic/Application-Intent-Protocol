@@ -1,4 +1,6 @@
 # 진행 로그 (agent-s2)
+
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
 - 단계1: IrDiagnostic에 help/related/is_warning 추가, ir::locate 추가(aip-pg locate는 위임)
 - 단계2: analyze.rs 작성, check.rs/model.rs에서 S 규칙 제거, to_core 마킹(SourceMap) 추가, aip-sema pipeline.rs + CLI 통합
 
@@ -411,17 +413,4 @@ analyze.rs 의 개수에는 `CODES` 목록 항목 1개씩이 포함됨(그래서
 - docs/design/04-safety-matrix.md 가 규칙의 위치(check.rs)를 말하는지는 확인하지 않음 (확인 못함: 이번 범위는 코드·테스트).
 
 ## 10. 최종 명령 출력
-```
-$ cargo fmt --all && cargo clippy -q --workspace --all-targets
-0 lines of output (경고 0)
-$ cargo test -q --workspace
-합계 passed 108, failed 0
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
-$ ./target/debug/aip check-docs
-62 blocks: 55 parsed, 0 failed, 7 skipped (fragments with '...')
-$ diff spec/diagnostics.md (변경 전 사본)
-identical
-$ aip check examples/{ariari,shop}/app.aip
-0 error(s), 0 warning(s)
-0 error(s), 0 warning(s)
-```
+> Historical application-specific example retired; current verification must use an independent fixture.

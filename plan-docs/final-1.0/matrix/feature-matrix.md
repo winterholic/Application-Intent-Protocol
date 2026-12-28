@@ -1,5 +1,7 @@
 # FINAL-17 전체 기능 매트릭스와 공식 지원 범위 재평가
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 평가 기준 main SHA: `8eef020f` (작성 시점). main은 다른 트랙이 계속 바꾸므로 항목마다 "근거 run의 head SHA"를 따로 적었고, 그 SHA 이후 바뀐 파일은 아래 실행 목록에 센다. 과거 SHA의 결과를 현재 SHA의 결과로 쓰지 않는다. 방법과 한계는 [FINAL-17-matrix-method.md](../evidence/FINAL-17-matrix-method.md), 지원 범위 제안은 [support-proposal.md](support-proposal.md).
 
 ## 1. 세 분모와 정본 경로
@@ -184,7 +186,7 @@ PostgreSQL 17.11, `127.0.0.1:55760`, 빌드 기준 `425ebfd9`(워크트리 HEAD)
 | DATA-21 | 복합 upsert 및 uniqueness | DONE | 1 기본 경로 실검증 | L:final17-upsert-probe(24 동시 요청 → 1행, hits=15=성공-1, 타 주체는 MISSING_TARGET), L:upsert_public(1 passed, 핸들러 수준), mysql_upsert_http (D) | CI의 제품 경로 근거는 호환 공존 시험 일부뿐이고 upsert 자체의 HTTP 회귀는 핸들러 수준(T3). 탐침은 CI 미편입. 한 행에 동시 요청이 몰리면 재시도 가능한 WIRE.CONFLICT가 나온다(클라이언트 재시도 필요). |
 | DATA-22 | 조회 캐시 | RESOLVED_BY_DESIGN | 7 의도적 제외 | L:server_cache_none(1 passed), `no_server_cache` 1 ok [V] | 서버 결과 캐시가 없다는 설계로 RESOLVED_BY_DESIGN. SDK 로컬 캐시는 별개. 기능이 아니라 의도적 제외. |
 | DATA-23 | 검증·정규화 | DONE | 1 기본 경로 실검증 | `value_boundary` 2 ok [V], `scalar_email_date` 5 ok [V], product/tests/sdk-contract-semantics.test.mjs (S) | 공통 경계값·정규화(Time/Date/Decimal)만. 자동 trim·Unicode 정규화·이메일 정규화는 없다. |
-| DATA-24 | 인덱스·쿼리 진단 | DONE | 6 구현됐으나 미검증 ⚠ | `diagnostics` 29 ok [V], `flaskbb_read_plan` 3 ok [V], 정의 수준 index 조언(DX-05 dev-checks) | 수용 문장은 '실제 DB 측정'이지만 근거는 정의 기반 조언과 EXPLAIN 시험까지다(체크리스트가 '라이브 advisor 아님'이라 적음). 실 부하 측정 근거는 확인 필요. |
+| DATA-24 | 인덱스·쿼리 진단 | DONE | 6 구현됐으나 미검증 ⚠ | `diagnostics` 29 ok [V], [historical source retired] 3 ok [V], 정의 수준 index 조언(DX-05 dev-checks) | 수용 문장은 '실제 DB 측정'이지만 근거는 정의 기반 조언과 EXPLAIN 시험까지다(체크리스트가 '라이브 advisor 아님'이라 적음). 실 부하 측정 근거는 확인 필요. |
 | SEC-01 | 공개 count 가시성 | DONE | 1 기본 경로 실검증 | L:service_flow 4 passed(service_policy_public_count, service_check_public_count, service_policy_aggregate_noninterference, service_policy_caller_filter; 실제 aip 바이너리+HTTP+PG17), `service_flow` 12 ok [V] |  |
 | SEC-02 | 테넌트 자동 격리 | DONE | 2 선택 기능 실검증 | L:tenancy_http 22 passed(spike-v6, HTTP 서버+PG17), `tenancy_http` 22 ok [W2], `tenancy_surfaces_http` 17 ok [W2], product/tests/sdk-tenant.test.ts (W) | `aip service tenancy enable`(마이그레이션 역할)과 runtime 역할 BYPASSRLS 금지가 필요한 옵트인. MySQL은 `mysql_tenancy_http` 7 ok [D2](기능 빌드). SUPPORT.md 13행은 아직 '제외, 구현 없음'이라 상충. |
 | SEC-03 | 재사용 RBAC/ABAC | DONE | 1 기본 경로 실검증 | expr-apps teamdocs D1~D10(멤버십 폐기·강등·다중 조직, V), saas role-negatives, community moderation-hide-restore | 범용 RBAC 엔진이 아니라 재사용 가능한 `access` 선언 술어. 근거는 대표 앱 시나리오(T1)이고 SEC-03 전용 시험 이름은 없다. |
@@ -269,12 +271,12 @@ PostgreSQL 17.11, `127.0.0.1:55760`, 빌드 기준 `425ebfd9`(워크트리 HEAD)
 | DX-06 | 반복 확장 탐지 | DONE | 6 구현됐으나 미검증 ⚠ | plan-docs/backend-capability 의 dx06 분석 기록(앱 2개 비교) | 탐지 도구가 제품에 있는지 확인되지 않음. 보고서 수준(CANDIDATE_OR_TOOL_ONLY). |
 | DX-07 | AI 작성·수정 루프 | DONE | 6 구현됐으나 미검증 ⚠ | product/tests/author-loop.test.mjs(S: harness), plan-docs/backend-capability/dxgap-evidence/author-loop-*.json (12회 기록) | harness는 CI에서 돌지만 에이전트 실행 12회는 기록물이다. 토큰은 Agent 도구 subagent_tokens 합계뿐(입출력 구분 없음), 정답 가림은 지시이며 강제가 아니다. |
 | DX-08 | 시작 템플릿·문서 | IN_PROGRESS | 6 구현됐으나 미검증 | product/tests/templates.test.mjs, fresh-checkout.test.mjs (S) | IN_PROGRESS. 독립 사람 walkthrough 부재. 템플릿 자동 시험만. |
-| APP-01 | 커뮤니티/Merrivoo 유형 | DONE | 1 기본 경로 실검증 ⚠ | expr-apps community/ts 13, community/py 3 (V), 로컬 L:expr-apps 92 PASS 0 FAIL | 대표 fixture 수용이다. 원 Merrivoo의 게스트 티켓·선물 점수·북마크·잠금 등은 구현하지 않았다(app01 문서가 'not a port' 명시). 수용 문구의 '기존 동작 비교'는 미충족. |
-| APP-02 | FaceReview 유형 | DONE | 3 특정 어댑터만 | crates/aip-cli/tests/mysql_facereview_*(10여 개, W/D), FaceReview 브라우저 여정 (V verify.sh) | FaceReview 이식은 MySQL 기능 빌드. 기존 데이터 이관·실제 범위 밖 흐름은 분리 기록. PG 기본 경로 이식 근거는 아님. |
+| APP-01 | [historical source retired] 유형 | DONE | 1 기본 경로 실검증 ⚠ | expr-apps community/ts 13, community/py 3 (V), 로컬 L:expr-apps 92 PASS 0 FAIL | 대표 fixture 수용이다. 원 historical application evidence (retired; not current proof)의 게스트 티켓·선물 점수·북마크·잠금 등은 구현하지 않았다(app01 문서가 'not a port' 명시). 수용 문구의 '기존 동작 비교'는 미충족. |
+| APP-02 | historical application evidence (retired; not current proof) 유형 | DONE | 3 특정 어댑터만 | [historical source retired](10여 개, W/D), historical application evidence (retired; not current proof) 브라우저 여정 (V verify.sh) | historical application evidence (retired; not current proof) 이식은 MySQL 기능 빌드. 기존 데이터 이관·실제 범위 밖 흐름은 분리 기록. PG 기본 경로 이식 근거는 아님. |
 | APP-03 | 전자상거래 | DONE | 1 기본 경로 실검증 ⚠ | expr-apps storefront/ts 16, orders/ts 9, orders/target-a 9, target-b 7 (V) | 결제는 내부 장부와 payload 일치까지이고 PSP 연동·환불·정산은 시나리오에 없다. 수용 문구(환불/정산/통계)는 일부 미충족. |
 | APP-04 | 업무 승인·멀티테넌트 SaaS | DONE | 1 기본 경로 실검증 | expr-apps saas/ts 17, saas/py 7, teamdocs/ts 11 (V) | 승인 흐름(JOB-05)은 제품 primitive가 아니다. 멀티테넌트는 SEC-02 옵트인. |
-| APP-05 | Stock-gosu 유형 | DONE | 6 구현됐으나 미검증 ⚠ | executor 아카이브(stock-gosu 유형 fixture), main 시험 없음 | 주기 수집·시계열·검색 시나리오는 CI에서 돌지 않는다. 확인 필요. |
-| APP-06 | 따까리 유형 | DONE | 6 구현됐으나 미검증 ⚠ | executor 아카이브(따까리 유형 fixture), main 시험 없음 | AI streaming·RAG·세션은 각 항목(HTTP-05, RT-10, RT-11)의 근거를 합친 것이다. 결합 시나리오의 CI 근거 없음. |
+| APP-05 | historical application evidence (retired; not current proof) 유형 | DONE | 6 구현됐으나 미검증 ⚠ | executor 아카이브(historical application evidence (retired; not current proof) 유형 fixture), main 시험 없음 | 주기 수집·시계열·검색 시나리오는 CI에서 돌지 않는다. 확인 필요. |
+| APP-06 | historical application evidence (retired; not current proof) 유형 | DONE | 6 구현됐으나 미검증 ⚠ | executor 아카이브(historical application evidence (retired; not current proof) 유형 fixture), main 시험 없음 | AI streaming·RAG·세션은 각 항목(HTTP-05, RT-10, RT-11)의 근거를 합친 것이다. 결합 시나리오의 CI 근거 없음. |
 | APP-07 | 실시간 채팅 | DONE | 4 확장으로 구현 가능 ⚠ | executor 대화 fixture, 제품 구독 `data_subscription` 4 ok [V] | presence/typing/방 권한은 제품에 없음(RT-03/04). 앱이 조합. |
 | APP-08 | SQL 없는 업무 | DONE | 2 선택 기능 실검증 | `job_convert_module` 1 ok [X], `job_convert_module` 1 ok [W2], `file_scan` 1 ok [W2] | 업무 resource 없이 변환·검사 job 사용. 관리형 계약·비용·권한 유지는 job 경로 시험. |
 | APP-09 | 생산성 측정 | DONE | 6 구현됐으나 미검증 ⚠ | plan-docs/backend-capability 의 app09 측정 문서 | 코드량 비교 문서. 실행으로 재현되는 시험 아님. |
@@ -477,10 +479,10 @@ PostgreSQL 17.11, `127.0.0.1:55760`, 빌드 기준 `425ebfd9`(워크트리 HEAD)
 | OPS-08 | 운영 대시보드 및 SLO | DONE | 6 구현됐으나 미검증 | 샘플 파일만 있다. Grafana·Prometheus에 올려 지표가 나오는지 실행한 근거가 없다. SUPPORT 18행은 '대시보드와 SLO는 제공하지 않는다'. |
 | DX-06 | 반복 확장 탐지 | DONE | 6 구현됐으나 미검증 | 탐지 도구가 제품에 있는지 확인되지 않음. 보고서 수준(CANDIDATE_OR_TOOL_ONLY). |
 | DX-07 | AI 작성·수정 루프 | DONE | 6 구현됐으나 미검증 | harness는 CI에서 돌지만 에이전트 실행 12회는 기록물이다. 토큰은 Agent 도구 subagent_tokens 합계뿐(입출력 구분 없음), 정답 가림은 지시이며 강제가 아니다. |
-| APP-01 | 커뮤니티/Merrivoo 유형 | DONE | 1 기본 경로 실검증 | 대표 fixture 수용이다. 원 Merrivoo의 게스트 티켓·선물 점수·북마크·잠금 등은 구현하지 않았다(app01 문서가 'not a port' 명시). 수용 문구의 '기존 동작 비교'는 미충족. |
+| APP-01 | [historical source retired] 유형 | DONE | 1 기본 경로 실검증 | 대표 fixture 수용이다. 원 historical application evidence (retired; not current proof)의 게스트 티켓·선물 점수·북마크·잠금 등은 구현하지 않았다(app01 문서가 'not a port' 명시). 수용 문구의 '기존 동작 비교'는 미충족. |
 | APP-03 | 전자상거래 | DONE | 1 기본 경로 실검증 | 결제는 내부 장부와 payload 일치까지이고 PSP 연동·환불·정산은 시나리오에 없다. 수용 문구(환불/정산/통계)는 일부 미충족. |
-| APP-05 | Stock-gosu 유형 | DONE | 6 구현됐으나 미검증 | 주기 수집·시계열·검색 시나리오는 CI에서 돌지 않는다. 확인 필요. |
-| APP-06 | 따까리 유형 | DONE | 6 구현됐으나 미검증 | AI streaming·RAG·세션은 각 항목(HTTP-05, RT-10, RT-11)의 근거를 합친 것이다. 결합 시나리오의 CI 근거 없음. |
+| APP-05 | historical application evidence (retired; not current proof) 유형 | DONE | 6 구현됐으나 미검증 | 주기 수집·시계열·검색 시나리오는 CI에서 돌지 않는다. 확인 필요. |
+| APP-06 | historical application evidence (retired; not current proof) 유형 | DONE | 6 구현됐으나 미검증 | AI streaming·RAG·세션은 각 항목(HTTP-05, RT-10, RT-11)의 근거를 합친 것이다. 결합 시나리오의 CI 근거 없음. |
 | APP-07 | 실시간 채팅 | DONE | 4 확장으로 구현 가능 | presence/typing/방 권한은 제품에 없음(RT-03/04). 앱이 조합. |
 | APP-09 | 생산성 측정 | DONE | 6 구현됐으나 미검증 | 코드량 비교 문서. 실행으로 재현되는 시험 아님. |
 | APP-11 | 최종 포괄성 판정 | DONE | 6 구현됐으나 미검증 | 12-25 스냅샷이라 이후 DONE 변경(SEC-06/07 등)이 반영 안 됨. 이 문서가 대체한다. |

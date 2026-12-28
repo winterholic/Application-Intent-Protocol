@@ -1,5 +1,7 @@
 # agent-tenant log
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 ## 0. 관찰 (구현 전)
 - `internal` intent는 현재 어디서도 호출할 수 없다: `Engine::call`이 internal을 REQUEST_UNKNOWN_INTENT로 거부하고, `dispatch.rs`의 `timer.run`(at ... run)도 `engine.call`을 거치므로 internal 대상이면 실패한다. cross tenant intent를 실제로 돌리려면 신뢰된 진입점이 필요하다 -> `Engine::call_internal` 추가 + timer.run이 그것을 쓰도록 변경 예정.
 - 엔티티 집합 스캔은 `aip-pg/src/sqlexpr.rs::begin_set` 한 곳(+ `plan.rs::list_sql`이 query main FROM을 직접 만듦)으로 모인다. 필터 삽입 지점으로 적합.
@@ -11,7 +13,7 @@
 - 문법: `internal cross tenant query|command ...` (`cross`는 예약어 추가). internal 없이 `cross tenant`만 쓰면 파싱은 되고 E315로 거부.
 - pg: `aip-pg/src/tenant.rs`(행/아이디의 테넌트 SQL, 참조 무결성 트리거 DDL). `sqlexpr.rs::begin_set`와 `plan.rs::list_sql`에 필터 삽입, `tenant_steps`(Load 뒤 일치 검사 Step, `CheckKind::Tenant`), 첫 경로 필드 쓰기 가드. E602에서 tenant 제거.
 - 런타임: `Engine::call_internal`(신뢰 진입점) 추가, `timer.run`이 사용. `CheckKind::Tenant` -> AIP.TENANT.MISMATCH.
-- 기존 골든(ariari/shop plan, sema_* plan)은 diff 없음 확인(`diff -rq`로 비교, 신규 파일만 추가됨).
+- 기존 골든([historical source retired] plan, sema_* plan)은 diff 없음 확인(`diff -rq`로 비교, 신규 파일만 추가됨).
 
 ## 2. 검증 (e2e + 변이 확인)
 - `crates/aip-cli/tests/saas_e2e.rs`: `saas_end_to_end`(정상 흐름, A 사용자의 B id 접근 거부와 행 수 불변, 양쪽 소속자의 침투 probe 전부 거부) / `saas_negative_controls`(같은 probe를 계층별로 끄고 공격이 성공함을 단언).
@@ -39,7 +41,7 @@
 
 ## 4. 변경 파일
 - 신규: crates/aip-ir/src/tenant.rs, crates/aip-pg/src/tenant.rs, crates/aip-cli/tests/saas_e2e.rs, examples/saas/app.aip, examples/saas/client/aip.ts, conformance/sema/{tenant_scan_without_anchor,tenant_path_not_required,tenant_cross_not_internal,ok_tenant_anchored,ok_tenant_cross_internal}.{aip,expect}, 골든: crates/aip-pg/tests/golden/{saas,sema_ok_tenant_anchored,sema_ok_tenant_cross_internal}.plan.json, crates/aip-cli/tests/golden/saas.{contract.json,client.ts}
-- 수정: crates/aip-ir/src/{lib,analyze,codes,facts}.rs, crates/aip-syntax/src/{parser,ast}.rs, crates/aip-sema/src/{to_core,lower}.rs, crates/aip-ir/src/validate.rs, crates/aip-pg/src/{lib,ddl,plan,sqlexpr}.rs, crates/aip-pg/src/plan/rule.rs, crates/aip-plan/src/lib.rs, crates/aip-runtime/src/{engine,exec,dispatch}.rs, crates/aip-contract/src/lib.rs, crates/aip-cli/tests/{common/mod,golden,contract_golden,codes}.rs, crates/aip-sema/tests/core_ir.rs, crates/aip-ir/tests/code_sites.snap(재생성), spec/grammar.md, spec/diagnostics.md(재생성), 버전 문자열만: crates/aip-cli/tests/golden/{ariari,shop}.{contract.json,client.ts}, examples/{ariari,shop}/client/aip.ts
+- 수정: crates/aip-ir/src/{lib,analyze,codes,facts}.rs, crates/aip-syntax/src/{parser,ast}.rs, crates/aip-sema/src/{to_core,lower}.rs, crates/aip-ir/src/validate.rs, crates/aip-pg/src/{lib,ddl,plan,sqlexpr}.rs, crates/aip-pg/src/plan/rule.rs, crates/aip-plan/src/lib.rs, crates/aip-runtime/src/{engine,exec,dispatch}.rs, crates/aip-contract/src/lib.rs, crates/aip-cli/tests/{common/mod,golden,contract_golden,codes}.rs, crates/aip-sema/tests/core_ir.rs, crates/aip-ir/tests/code_sites.snap(재생성), spec/grammar.md, spec/diagnostics.md(재생성), 버전 문자열만: crates/aip-cli/tests/golden/{historical application evidence (retired; not current proof),shop}.{contract.json,client.ts}, examples/{historical application evidence (retired; not current proof),shop}/client/aip.ts
 
 ## 5. 남은 TODO / 한계
 - L3 폼(approval, job, grant link, verification, subscribe, projection)에서 만든 intent는 테넌트 필터·검사를 받지 않는다(Compiler.tenant 없음, analyze도 forms에는 앵커 규칙 미적용).

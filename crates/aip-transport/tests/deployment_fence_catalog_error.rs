@@ -2,15 +2,15 @@
 //! fails (the connection drops, the query times out) says nothing about the schema, so it must be reported as the retryable
 //! `WIRE.DB_UNAVAILABLE`. It used to be reported as `WIRE.DEPLOYMENT_CHANGED`, which tells the operator to restart the service
 //! and tells a saturated server's callers something other than `WORKER_BUSY`. Real drift must keep `DEPLOYMENT_CHANGED`.
-use aip_test_fault_proxy::{start, Fault};
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, id_wire::IdWire, sqlgen};
 use aip_sdk_gen::contract_fingerprint_with_all_extensions;
+use aip_test_fault_proxy::{start, Fault};
 use aip_transport::{
     idempotency_ddl,
     server::{listen_with_prototype_deployment_launch, DeploymentFence, ServerOptions, WorkerIsolation, WorkerLaunchConfig},
 };
+use serde_json::{json, Value};
 use std::{net::SocketAddr, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

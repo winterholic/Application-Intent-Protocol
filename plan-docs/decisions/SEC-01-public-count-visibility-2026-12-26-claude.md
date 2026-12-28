@@ -1,5 +1,7 @@
 # SEC-01 public count visibility: fail-closed default, explicit `release count public`
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 2026-12-26. Authority: founder approval of the recommended designs of the 2026-12-26 decision memos, with instruction to decide the remaining choices without asking. Status of SEC-01 in the ledgers is not changed by this file (the orchestrator updates the ledgers from the evidence file).
 
 ## Problem
@@ -36,7 +38,7 @@
 
 ## Compatibility
 
-Breaking for response values only where a where-less (or non-policy-implying) count crossed hidden rows. A definition whose `where` already implies the source policy returns the same value. Repository fixtures were migrated (FaceReview, recruitment fixtures, aip-cli service_flow public-count matrix). `verification/1.0-consumers` apps are pinned consumer evidence of the 1.0 draft and are not migrated. Documented in CHANGELOG, COMPATIBILITY, product/SDK.md and product/SUPPORT.md; the generated spec files were regenerated from the registry.
+Breaking for response values only where a where-less (or non-policy-implying) count crossed hidden rows. A definition whose `where` already implies the source policy returns the same value. Repository fixtures were migrated (historical application evidence (retired; not current proof), recruitment fixtures, aip-cli service_flow public-count matrix). `verification/1.0-consumers` apps are pinned consumer evidence of the 1.0 draft and are not migrated. Documented in CHANGELOG, COMPATIBILITY, product/SDK.md and product/SUPPORT.md; the generated spec files were regenerated from the registry.
 
 ## Security notes
 

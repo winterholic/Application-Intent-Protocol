@@ -2,8 +2,8 @@
 //! owner that holds the fewest slots, then age. Real PostgreSQL and Node workers.
 mod workflow_support;
 
-use serde_json::json;
 use aip_transport::{infrastructure::Infrastructure, server::WorkerLang};
+use serde_json::json;
 use std::time::Duration;
 use workflow_support::{Harness, SCHEMA_LOCK};
 

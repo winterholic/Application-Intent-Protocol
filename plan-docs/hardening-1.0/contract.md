@@ -1,5 +1,7 @@
 # 1.0 계약 정합성 대조
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 기준은 `origin/main` `0c5d108d`다. 명세, 의미 분석, 런타임, wire 오류 코드, TypeScript·Python SDK, 생성 binding, 문서의 지원 범위 표가 서로 같은 말을 하는지 **실행해서** 대조했다. 실행 환경은 소스에서 만든 `aip 1.0.0`(debug), PostgreSQL 17 컨테이너 하나, 개발 JWT, Node 26.9, Python 3.14다. 재현 스크립트는 [`probes/`](probes/README.md)에 있다.
 
 ## 요약
@@ -50,7 +52,7 @@
 | 항목 | 명세/문서 내용 | 실제 동작 | 판정 | 근거 명령 |
 | --- | --- | --- | --- | --- |
 | DEF 레지스트리 ↔ 소스 | 레지스트리의 99개 코드는 모두 소스가 낸다. 소스가 내는 코드는 모두 등록 | 소스에서 쓰는 `DEF.*` 문자열 집합과 레지스트리 집합이 같다(양방향 차집합 0) | 일치 | `python3 plan-docs/hardening-1.0/probes/codes.py` |
-| 문서가 부르는 코드 ↔ 레지스트리 | 문서가 쓰는 코드는 존재 | 미등록 3개: `DEF.ADVISORY_CALLER_FILTER_POLICY`(COMPATIBILITY가 "이전 binary의 조언"이라 설명, 의도), `DEF.ADVISORY_WEAK_BLIND_INDEX`(`docs/design/13-field-encryption.md`의 **계획**, 제품 문서 아님), `CLIENT.BAD_ARGUMENT`(`product/VERIFICATION.md`가 부르는 FaceReview 앱 어댑터의 자체 코드이고 SDK 레지스트리에 없음) | 일치(설명 있는 2건) / 보고만 1건 | `python3 plan-docs/hardening-1.0/probes/doccodes.py` |
+| 문서가 부르는 코드 ↔ 레지스트리 | 문서가 쓰는 코드는 존재 | 미등록 3개: `DEF.ADVISORY_CALLER_FILTER_POLICY`(COMPATIBILITY가 "이전 binary의 조언"이라 설명, 의도), `DEF.ADVISORY_WEAK_BLIND_INDEX`(`docs/design/13-field-encryption.md`의 **계획**, 제품 문서 아님), `CLIENT.BAD_ARGUMENT`(`product/VERIFICATION.md`가 부르는 historical application evidence (retired; not current proof) 앱 어댑터의 자체 코드이고 SDK 레지스트리에 없음) | 일치(설명 있는 2건) / 보고만 1건 | `python3 plan-docs/hardening-1.0/probes/doccodes.py` |
 | 상시 경고 4종 | `PUBLIC_COUNT`, `TENANT_UNSCOPED_READ`, `PUBLIC_READ_TENANT_FIELD`, `WRITE_WIDER_THAN_READ`만 `--dev-checks` 없이 나온다 | `ALWAYS_ON` 4개와 같고, `ADVISORY_EFFECT_NO_LOWER_BOUND`는 dev 전용 | 일치(문서 1곳 어김: C6). 이번에 실행으로 본 것은 `PUBLIC_COUNT`(상시)와 `EFFECT_NO_LOWER_BOUND`(dev 전용)이고 나머지 3종은 기존 시험(`p1_sema.rs` 등, 248개 통과)에 맡겼다 | `syn4.py`의 마지막 줄, `syn5.py` |
 | 문법 카드가 부르는 코드 | `DEF.MISSING_ITEM`, `DEF.BAD_VALUE`, `DEF.BAD_RANGE`, `DEF.ARITH_NOT_ALLOWED`, `DEF.OP_TYPE_MISMATCH` 등 | 각각 설명한 입력에서 그 코드가 난다(위 1절) | 일치 | `syn1.py`~`syn4.py` |
 | `aip explain-code`·`diagnostics` | 세 영역을 함께 조회, 모르는 코드는 안내 | `WIRE.CONFLICT`, `CLIENT.WRITE_UNSETTLED`, `DEF.ADVISORY_PUBLIC_COUNT` 설명이 나오고 `DEF.NOPE`는 "unknown code", `--json`은 334개 | 일치 | `aip explain-code WIRE.CONFLICT`, `aip diagnostics --json` |
@@ -148,7 +150,7 @@ C11의 제안(적용하지 않음):
 | 계약 지문 대문자 | 서버·SDK·binding이 소문자만 받는다 | (가) 지금처럼 문서를 정확히 한다(이번 조치). (나) 서버가 대소문자를 구분하지 않고 받는다 | (나)는 거부하던 요청을 받는 완화라 기존 호출자에 영향이 없지만, 지문 비교를 대소문자 무시로 바꾸는 일이라 `realtime.rs`·`lib.rs`·SDK 두 곳의 정규식을 함께 바꿔야 한다. 실익이 작다 |
 | TS `ScopeConflict` | `connect`의 `replaceSession`이 던지지만 패키지 루트에서 export하지 않는다. `e.name`과 `e.code`로만 구분한다 | 루트에서 export한다 | 공개 API 추가라 호환 영향은 없다. Python은 이미 `ScopeConflict`를 export한다 |
 | 문서 예제 시험의 CI 연결 | `doc-aip-examples.test.mjs`는 로컬에서만 돈다. 기존 워크플로에는 바이너리를 빌드한 뒤 상시 도는 Node 시험 단계가 없다 | `verify.yml`의 제품 빌드 단계 뒤에 한 줄을 더한다 | 워크플로 변경이라 이번 범위 밖으로 두었다 |
-| `CLIENT.BAD_ARGUMENT`, `DEF.ADVISORY_WEAK_BLIND_INDEX` | 레지스트리에 없는 이름을 문서가 쓴다 | 앞의 것은 FaceReview 어댑터 이름을 `CLIENT.` 아닌 앱 접두로 바꾸고, 뒤의 것은 구현될 때 등록한다 | 앞의 것은 앱 코드, 뒤의 것은 계획 문서라 제품 계약에 영향이 없다 |
+| `CLIENT.BAD_ARGUMENT`, `DEF.ADVISORY_WEAK_BLIND_INDEX` | 레지스트리에 없는 이름을 문서가 쓴다 | 앞의 것은 historical application evidence (retired; not current proof) 어댑터 이름을 `CLIENT.` 아닌 앱 접두로 바꾸고, 뒤의 것은 구현될 때 등록한다 | 앞의 것은 앱 코드, 뒤의 것은 계획 문서라 제품 계약에 영향이 없다 |
 
 ## 하지 않은 것
 

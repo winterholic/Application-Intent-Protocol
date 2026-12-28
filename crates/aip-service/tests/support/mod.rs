@@ -1,18 +1,18 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 //! A MySQL 8.4 deployment served in process through the library calls the CLI uses, for the adapter's HTTP tests. One schema per
 //! test process (the planner's namespace is process-wide), so a test file takes the `SERIAL` lock around each scenario.
+use aip_definition::{Form, load_str};
 use aip_migrate::mysql_adopt;
 use aip_migrate::mysql_backend::MysqlBackend;
 use aip_migrate::mysql_driver::mysql_async::{Row, prelude::Queryable};
 use aip_migrate::mysql_driver::{MysqlDeploymentFence, MysqlDriver};
-use serde_json::Value;
-use aip_definition::{Form, load_str};
 use aip_read::external::{Mapping, Table};
 use aip_read::id_wire::IdWire;
 use aip_read::sqlgen;
 use aip_transport::auth::{AuthError, Authenticator, DurablePrincipal, Session};
 use aip_transport::infrastructure::Infrastructure;
 use aip_transport::server::ServerOptions;
+use serde_json::Value;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -290,8 +290,7 @@ impl Fixture {
             infrastructure.rate_store = Some(Arc::new(aip_migrate::mysql_rate::MysqlRateStore::new(runtime.clone(), meta).unwrap()));
         }
         // A trigger needs the same worker configuration the served binary hands the listener.
-        let extensions =
-            jobs_dir.clone().map(|dir| aip_transport::server::ReadExtensions { lang: aip_transport::server::WorkerLang::Node, dir });
+        let extensions = jobs_dir.clone().map(|dir| aip_transport::server::ReadExtensions { lang: aip_transport::server::WorkerLang::Node, dir });
         if let Some(dir) = jobs_dir {
             aip_service::mysql_tenancy::attach_jobs_for_tests(
                 &mut infrastructure,

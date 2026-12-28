@@ -1,8 +1,8 @@
 //! P0-B over real HTTP: the caller sends only an amount (`input`), the server computes from the locked row, and the idempotency key
 //! keeps a resend from deducting twice (test-plan I-1, I-2), also while the same key races itself and while many keys race one row.
-use serde_json::{json, Value};
 use aip_definition::{load_str, Form};
 use aip_read::{id_wire::IdWire, sqlgen};
+use serde_json::{json, Value};
 use std::{net::SocketAddr, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

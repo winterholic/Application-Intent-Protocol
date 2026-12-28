@@ -1,8 +1,8 @@
 //! PostgreSQL identifier quoting must keep two promises at once: names that are PostgreSQL keywords still work in the migration
 //! SQL, and deployments created before keywords were quoted keep verifying because their stored DDL digest is unchanged.
+use aip_definition::{Form, load_str};
 use aip_migrate::{apply, creation, init, plan, preflight};
 use serde_json::{Value, json};
-use aip_definition::{Form, load_str};
 
 const DB: &str = aip_test_support::test_database_url!();
 

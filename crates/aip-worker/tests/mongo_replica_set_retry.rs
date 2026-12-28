@@ -5,8 +5,8 @@
 //!
 //! Run-owned replica set only: `AIP_TEST_MONGO_RS_URL` is its loopback URI (no credentials needed). Ignored by default (needs the fixture of
 //! `.github/workflows/native-store-hardening.yml`).
-use serde_json::json;
 use aip_worker::{CapabilityPrincipal, MongoCapability, MongoDriverCapability};
+use serde_json::json;
 use std::{collections::HashSet, net::SocketAddr, time::Duration};
 
 #[path = "support/tcp_fault_proxy.rs"]

@@ -1,14 +1,16 @@
 # DD-03 Codex 독립 비판 검토 (1라운드)
 
+> Repository purification note: historical application-specific references were retired. Retained assertions describe historical design or evidence at the old revision, not current independent acceptance.
+
 > 검토 대상: `plan-docs/decisions/DD-03-read-execution-timing.md` 초안  
 > 판정 기준: 창시자 원문, `docs/PRINCIPLES.md`, DD-01·DD-02 v3.1  
 > 이 문서는 결정문이 아니라 비판 검토다. 아래 추천은 창시자 승인 전까지 확정이 아니다.
 
 ## 1. 사실 검증
 
-### 1.1 아리아리 프론트의 요청 모양은 정적으로 드러나는가
+### 1.1 historical application evidence (retired; not current proof) 프론트의 요청 모양은 정적으로 드러나는가
 
-**부분.** REST 경로 상수는 `apiUrl.ts`에 다수 정적으로 선언돼 있다. 예를 들어 모집 경로는 `/recruitments`부터 랭킹까지 상수다(`/Users/winterholic/development/projects/ariari/ariari/ariari-frontend/app/api/apiUrl.ts:16-23`). 모집 목록 호출도 필드 이름과 엔드포인트가 코드에 보인다(`.../app/api/recruitment/api.ts:45-75`, `:164-183`). 그러나 요청은 완전한 고정 리터럴이 아니다. 정렬 파라미터가 조건부 spread로 붙고(`recruitment/api.ts:63-68`, `:170-175`), 상태에 따라 본문 형태와 URL이 바뀌는 호출도 있다(`.../app/api/apply/api.ts:271-289`).
+**부분.** REST 경로 상수는 `apiUrl.ts`에 다수 정적으로 선언돼 있다. 예를 들어 모집 경로는 `/recruitments`부터 랭킹까지 상수다([historical source retired]). 모집 목록 호출도 필드 이름과 엔드포인트가 코드에 보인다(`.../app/api/recruitment/api.ts:45-75`, `:164-183`). 그러나 요청은 완전한 고정 리터럴이 아니다. 정렬 파라미터가 조건부 spread로 붙고(`recruitment/api.ts:63-68`, `:170-175`), 상태에 따라 본문 형태와 URL이 바뀌는 호출도 있다(`.../app/api/apply/api.ts:271-289`).
 
 따라서 DD-03 E1의 “요청 모양이 코드에 정적으로 드러나는 비율” 측정 제안(`DD-03:92`)은 타당하지만, 현재 REST 래퍼를 세는 것만으로 아직 정해지지 않은 JS/Python AIP 작성 방식에서 canonical 읽기 요청을 정적으로 추출할 수 있다고 입증할 수는 없다. “약 115곳”도 문서에는 집계 기준과 결과가 없어 **확인 필요**다. 단순 텍스트 검색은 주석과 공통 래퍼를 포함하므로 호출 수의 근거가 될 수 없다.
 

@@ -3,17 +3,17 @@
 //! what a real one does: exact redirect URI, client authentication, single-use codes, S256 PKCE, rotating refresh tokens.
 //! The test plays the browser and attacks: replayed, foreign, expired and malformed states, a refused code, an outage, a refused
 //! refresh, concurrent refreshes and two users whose tokens must never mix.
-use aip_execution::user_oauth::{ProviderConfig, UserOAuth};
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64URL, Engine as _};
-use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use aip_definition::{load_str, Form};
+use aip_execution::user_oauth::{ProviderConfig, UserOAuth};
 use aip_read::{id_wire::IdWire, sqlgen};
 use aip_transport::{
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     infrastructure::Infrastructure,
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64URL, Engine as _};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
