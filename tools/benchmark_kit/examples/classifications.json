@@ -1,0 +1,13 @@
+{
+  "declaration.txt": "declaration",
+  "configuration.txt": "configuration",
+  "application.txt": "application",
+  "extension.txt": "extension",
+  "gateway.txt": "gateway",
+  "migration.txt": "migration",
+  "operations.txt": "operations",
+  "generated.txt": "generated",
+  "vendor.txt": "vendor",
+  "lockfile.txt": "lockfile",
+  "test.txt": "test"
+}

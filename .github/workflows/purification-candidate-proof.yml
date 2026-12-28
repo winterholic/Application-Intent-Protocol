@@ -83,3 +83,12 @@ jobs:
           cargo test -p aip-cli --locked --test migration_scenarios independent_preference_upgrade_preserves_operator_values_and_replays_approval
           cargo test -p aip-cli --locked --features poc-runtime --test equipment_e2e
           node --test product/tests/inventory-zone-edit.test.mjs product/tests/calibration-record-edit.test.mjs product/tests/independent-notification-delivery.test.mjs
+      - name: Verify shared authoring defaults and native ordinary data composition
+        run: |
+          cargo test --locked -p aip-definition --test workflow_surface_defaults
+          cargo test --locked -p aip-read --test ordinary_query_defaults -- --test-threads=1
+          cargo test --locked -p aip-write --test ordinary_measurement_reassignment -- --test-threads=1
+      - name: Verify independent developer authoring and actual SDK journeys
+        run: |
+          node --test product/tests/independent-authoring-contracts.test.mjs product/tests/independent-inventory-authoring.test.mjs
+          node --test --test-concurrency=1 product/tests/independent-inventory-journey.test.mjs product/tests/independent-catalog-search.test.mjs

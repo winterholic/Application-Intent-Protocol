@@ -1822,14 +1822,16 @@
         "RT-01",
         "OPS-06"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "154/154 current-source Python SDK actual suite green; TS strict compile and ordinary SDK journey green; exact full SDK/browser/RC and canonical conditions remain.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "4d595eceace88798699eea8499fcd109afa5bcc9",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "SDK-03": {
@@ -1844,14 +1846,16 @@
         "EXEC-01",
         "OPS-02"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "154/154 current-source Python SDK actual suite green; TS strict compile and ordinary SDK journey green; exact full SDK/browser/RC and canonical conditions remain.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "4d595eceace88798699eea8499fcd109afa5bcc9",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "SDK-04": {
@@ -1888,13 +1892,13 @@
         "DX-02",
         "DX-06"
       ],
-      "next": "Independent author workflow source exists and historical CLI groups passed; current source CLI/SDK proof required.",
+      "next": "Current-source CLI authored tests 11/11 and ordinary SDK/PG journeys 3/3; confirm corresponding acceptance mapping and remaining managed/independent consumer proofs.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "c0e5c038920489af99fd35b7a1c95c5bdd63b51d",
+      "checkpoint_sha": "4d595eceace88798699eea8499fcd109afa5bcc9",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1912,13 +1916,13 @@
         "DX-05",
         "DX-07"
       ],
-      "next": "Independent author workflow source exists and historical CLI groups passed; current source CLI/SDK proof required.",
+      "next": "Current-source CLI authored tests 11/11 and ordinary SDK/PG journeys 3/3; confirm corresponding acceptance mapping and remaining managed/independent consumer proofs.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "c0e5c038920489af99fd35b7a1c95c5bdd63b51d",
+      "checkpoint_sha": "4d595eceace88798699eea8499fcd109afa5bcc9",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1937,13 +1941,13 @@
         "DX-03",
         "DX-04"
       ],
-      "next": "Independent author workflow source exists and historical CLI groups passed; current source CLI/SDK proof required.",
+      "next": "Current-source CLI authored tests 11/11 and ordinary SDK/PG journeys 3/3; confirm corresponding acceptance mapping and remaining managed/independent consumer proofs.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "c0e5c038920489af99fd35b7a1c95c5bdd63b51d",
+      "checkpoint_sha": "4d595eceace88798699eea8499fcd109afa5bcc9",
       "evidence_refs": [],
       "blocker": null
     },
@@ -2019,13 +2023,13 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "Independent author workflow source exists and historical CLI groups passed; current source CLI/SDK proof required.",
+      "next": "Current-source CLI authored tests 11/11 and ordinary SDK/PG journeys 3/3; confirm corresponding acceptance mapping and remaining managed/independent consumer proofs.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "c0e5c038920489af99fd35b7a1c95c5bdd63b51d",
+      "checkpoint_sha": "4d595eceace88798699eea8499fcd109afa5bcc9",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2041,13 +2045,13 @@
       "previous_ids": [
         "DX-08"
       ],
-      "next": "Independent author workflow source exists and historical CLI groups passed; current source CLI/SDK proof required.",
+      "next": "Current-source CLI authored tests 11/11 and ordinary SDK/PG journeys 3/3; confirm corresponding acceptance mapping and remaining managed/independent consumer proofs.",
       "lease": {
         "owner": "independent developer experience",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "c0e5c038920489af99fd35b7a1c95c5bdd63b51d",
+      "checkpoint_sha": "4d595eceace88798699eea8499fcd109afa5bcc9",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2203,14 +2207,17 @@
         "APP-05",
         "APP-06"
       ],
-      "next": "Synthetic accounting 16/16 independently verified; reviewer requires comparator and integral metrics plus provenance binding corrections before main experiment; no real comparison.",
+      "next": "Verified preparation tool merged, independently reproduce actual domain/reference/hidden scenario executions, do not claim comparative acceptance.",
       "lease": {
-        "owner": "comparison kit",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
-      "checkpoint_sha": "37936456cf7782ddae4ae66c46caa0c220f1524c",
-      "evidence_refs": [],
+      "checkpoint_sha": "09a13b7425ee620b5835b7ea8bbcbb2a2284067f",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/40",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "BENCH-02": {
@@ -2229,14 +2236,17 @@
         "APP-07",
         "APP-08"
       ],
-      "next": "Synthetic accounting 16/16 independently verified; reviewer requires comparator and integral metrics plus provenance binding corrections before main experiment; no real comparison.",
+      "next": "Verified preparation tool merged, independently reproduce actual domain/reference/hidden scenario executions, do not claim comparative acceptance.",
       "lease": {
-        "owner": "comparison kit",
-        "heartbeat_utc": "2026-12-28T01:13:00Z",
-        "expires_utc": "2026-12-28T01:43:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
-      "checkpoint_sha": "37936456cf7782ddae4ae66c46caa0c220f1524c",
-      "evidence_refs": [],
+      "checkpoint_sha": "09a13b7425ee620b5835b7ea8bbcbb2a2284067f",
+      "evidence_refs": [
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/40",
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "BENCH-03": {
@@ -2424,8 +2434,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T01:18:00Z",
+  "updated_utc": "2026-12-28T01:22:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "99fbad09033bb988a170b9e6cc1713ad24c1bc71",
-  "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance."
+  "source_checkpoint": "71eb4d17419635428514a282f31421dd2e17b0f8",
+  "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
+  "latest_main_checkpoint": "09a13b7425ee620b5835b7ea8bbcbb2a2284067f"
 }
