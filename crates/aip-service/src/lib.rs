@@ -191,18 +191,21 @@ pub enum Command {
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
     },
-    /// Generate a caller read/apply binding for the shared product SDK
+    /// Generate caller contract bindings for the shared product SDK (declared read/apply/operation/extensions)
     Gen {
         file: PathBuf,
+        /// Integer ID wire format: decimal strings or safe JSON numbers. Match the deployment.
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
         #[arg(long)]
         out: PathBuf,
+        /// TypeScript SDK module specifier. Python always imports aip_sdk.
         #[arg(long, default_value = "@aip/sdk")]
         sdk_import: String,
+        /// Binding language: TypeScript or Python.
         #[arg(long, value_enum, default_value = "ts")]
         lang: BindingLanguage,
-        /// Generate the deployed read/apply contract without worker write-extension descriptors (TypeScript only).
+        /// TypeScript legacy binding scope: omit worker write-extension descriptors, retaining ordinary read/apply/operation descriptors. Not an authorization mode.
         #[arg(long)]
         read_only: bool,
     },

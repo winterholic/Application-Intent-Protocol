@@ -3,7 +3,8 @@ use crate::ast::*;
 use crate::diag::{Diag, Span};
 use crate::hlit::Lit;
 use crate::parser::{
-    parse_assignments_str, parse_binding_str, parse_duration_str, parse_expr_str, parse_type_str, parse_window_str, parse_workflow_duration_str,
+    parse_aggregate_release_call_str, parse_assignments_str, parse_binding_str, parse_duration_str, parse_expr_str, parse_type_str, parse_window_str,
+    parse_workflow_duration_str,
 };
 use std::collections::BTreeSet;
 
@@ -479,7 +480,12 @@ fn aggregate(name: &str, l: &Lit, span: Span) -> R<Aggregate> {
         where_: get(o, "where").map(|(v, vs)| expr(v, vs, "where")).transpose()?,
         caller_filter: opt("callerFilter")?,
         row_output: opt("rowOutput")?,
-        release: opt("release")?,
+        release: get(o, "release")
+            .map(|(v, vs)| {
+                let release = s(v, vs, "release")?;
+                if release.contains('(') { parse_aggregate_release_call_str(release, inner(vs)) } else { Ok(release.to_string()) }
+            })
+            .transpose()?,
         span,
     })
 }

@@ -69,3 +69,25 @@ fn a_poc_command_still_answers_its_own_help() {
         assert!(String::from_utf8_lossy(&out.stdout).contains("[PoC]"), "`aip {command} --help` does not say it is a PoC command");
     }
 }
+
+#[test]
+fn product_gen_help_describes_language_wire_and_legacy_binding_scope() {
+    let out = aip(&["service", "gen", "--help"]);
+    assert!(out.status.success());
+    let help = String::from_utf8_lossy(&out.stdout).split_whitespace().collect::<Vec<_>>().join(" ");
+    for description in [
+        "caller contract bindings for the shared product SDK",
+        "declared read/apply/operation/extensions",
+        "Integer ID wire format: decimal strings or safe JSON numbers. Match the deployment.",
+        "TypeScript SDK module specifier. Python always imports aip_sdk.",
+        "Binding language: TypeScript or Python.",
+        "TypeScript legacy binding scope: omit worker write-extension descriptors, retaining ordinary read/apply/operation descriptors. Not an authorization mode.",
+    ] {
+        assert!(help.contains(description), "missing help description: {description}; {help}");
+    }
+    let service = aip(&["service", "--help"]);
+    assert!(service.status.success());
+    let text = String::from_utf8_lossy(&service.stdout);
+    let listed = commands(&text);
+    assert!(listed.iter().any(|(name, description)| name == "gen" && description.contains("caller contract bindings")));
+}

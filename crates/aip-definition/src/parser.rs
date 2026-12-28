@@ -42,6 +42,20 @@ pub fn parse_type_str(src: &str, span: Span) -> R<TypeRef> {
     Ok(t)
 }
 
+/// A callable H-form aggregate release uses the textual token rules and consumes
+/// the entire string. Only whitespace differences are normalized; the legacy
+/// non-call release spellings are not interpreted here.
+pub(crate) fn parse_aggregate_release_call_str(src: &str, span: Span) -> R<String> {
+    let mut p = Parser::from_str(src, span)?;
+    let name = p.ident()?;
+    let release = p.aggregate_release_call(name)?;
+    p.expect_eof()?;
+    if !src.chars().filter(|c| !c.is_whitespace()).eq(release.chars()) {
+        return Err(Diag::new("DEF.PARSE_EXPECTED", "집계 release 호출 필요", span));
+    }
+    Ok(release)
+}
+
 pub fn parse_assignments_str(src: &str, span: Span) -> R<Vec<(String, Expr)>> {
     let mut p = Parser::from_str(src, span)?;
     let values = p.assignments()?;
@@ -1077,23 +1091,24 @@ impl Parser {
                         a.release = Some("count public".to_string());
                         continue;
                     }
-                    a.release = Some(if self.eat_sym("(") {
-                        let field = self.ident()?;
-                        let fields = if f == "sumProduct" {
-                            self.expect_sym(",")?;
-                            format!("{field},{}", self.ident()?)
-                        } else {
-                            field
-                        };
-                        self.expect_sym(")")?;
-                        format!("{f}({fields})")
-                    } else {
-                        f
-                    });
+                    a.release = Some(if self.is_sym("(") { self.aggregate_release_call(f)? } else { f });
                 }
                 o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("aggregate 안 알 수 없는 키 `{o}`"), sp)),
             }
         }
+    }
+
+    fn aggregate_release_call(&mut self, name: String) -> R<String> {
+        self.expect_sym("(")?;
+        let field = self.ident()?;
+        let fields = if name == "sumProduct" {
+            self.expect_sym(",")?;
+            format!("{field},{}", self.ident()?)
+        } else {
+            field
+        };
+        self.expect_sym(")")?;
+        Ok(format!("{name}({fields})"))
     }
 
     fn extension(&mut self, span: Span) -> R<Extension> {
