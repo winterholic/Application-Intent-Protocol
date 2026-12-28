@@ -647,13 +647,13 @@
         "DATA-16",
         "SEC-01"
       ],
-      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
+      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
+      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
@@ -715,13 +715,13 @@
         "DATA-20",
         "DATA-21"
       ],
-      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
+      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
+      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
@@ -1200,13 +1200,13 @@
         "SEC-05",
         "EXEC-07"
       ],
-      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
+      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
+      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1227,13 +1227,13 @@
         "JOB-03",
         "JOB-04"
       ],
-      "next": "Pure shared planner index equivalent over 8,000 complete comparisons and local CPU evidence; current product build/DB/runtime/RC remain separate.",
+      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "d60598e26211d1ae18068af3ffbbde77cd5de72f",
+      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1356,13 +1356,13 @@
       "previous_ids": [
         "JOB-09"
       ],
-      "next": "Pure shared planner index equivalent over 8,000 complete comparisons and local CPU evidence; current product build/DB/runtime/RC remain separate.",
+      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "d60598e26211d1ae18068af3ffbbde77cd5de72f",
+      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1855,13 +1855,13 @@
         "RT-01",
         "OPS-06"
       ],
-      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
+      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
+      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1879,13 +1879,13 @@
         "EXEC-01",
         "OPS-02"
       ],
-      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
+      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
+      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1925,13 +1925,13 @@
         "DX-02",
         "DX-06"
       ],
-      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
+      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
+      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1949,13 +1949,13 @@
         "DX-05",
         "DX-07"
       ],
-      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
+      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
+      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1974,13 +1974,13 @@
         "DX-03",
         "DX-04"
       ],
-      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
+      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
+      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2058,13 +2058,13 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "Independent actual npm consumer installation doc fix merged, existing immutable package verifier preserved. Full clean product artifact/consumer and other canonical DX conditions still open.",
+      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
       "lease": {
         "owner": "developer workflow independent reviewer",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "0321f5059d07d02ccf938bd51ce4b11954b17512",
+      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/44"
@@ -2081,13 +2081,13 @@
       "previous_ids": [
         "DX-08"
       ],
-      "next": "Independent actual npm consumer installation doc fix merged, existing immutable package verifier preserved. Full clean product artifact/consumer and other canonical DX conditions still open.",
+      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
       "lease": {
         "owner": "developer workflow independent reviewer",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "0321f5059d07d02ccf938bd51ce4b11954b17512",
+      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/44"
@@ -2129,13 +2129,13 @@
         "OPS-04",
         "OPS-05"
       ],
-      "next": "Latest post-compose actual CLI Python SDK 154/154, authoring 11/11, native PG/SDK ordinary 5/5 plus separate HTTP adoption 1/1. Product-wide acceptance/hosted RC and remaining feature proof still open.",
+      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a6c996d1e7cd06ab80ea3e00c1630d7f4030cf4c",
+      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
@@ -2496,9 +2496,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T02:03:00Z",
+  "updated_utc": "2026-12-28T02:09:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "a3758454318d39989b76b02aef471cb7ddb811a2",
+  "source_checkpoint": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "0321f5059d07d02ccf938bd51ce4b11954b17512",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
