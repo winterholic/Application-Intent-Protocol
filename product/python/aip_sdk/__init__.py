@@ -272,6 +272,12 @@ def _encode_request(body: Any) -> bytes:
         raise AipError("WIRE.BAD_VALUE", "Invalid request JSON") from None
 
 
+def _bounded_list_descriptor(kind: str, maximum: int) -> re.Match[str] | None:
+    """Parse the same bounded list descriptor for shape and value validation."""
+    match = re.fullmatch(r"List<(Text|Int|Bool),([1-9][0-9]?)>", kind)
+    return match if match is not None and int(match[2]) <= maximum else None
+
+
 def _valid_record_descriptor(descriptor: dict[str, Any], depth: int) -> bool:
     """Validate the full bounded declaration, independent of value presence."""
     if not isinstance(descriptor, dict) or not isinstance(descriptor.get("type"), str):
@@ -287,8 +293,7 @@ def _valid_record_descriptor(descriptor: dict[str, Any], depth: int) -> bool:
                    for key, field in fields.items())
     if kind in ("Text", "Int", "Bool"):
         return True
-    match = re.fullmatch(r"List<(Text|Int|Bool),([1-9][0-9]?)>", kind)
-    return match is not None and int(match[2]) <= 8
+    return _bounded_list_descriptor(kind, 8) is not None
 
 
 def _operation_scalar(value: object, descriptor: dict[str, Any], wire: str, depth: int = 0) -> bool:
@@ -321,8 +326,8 @@ def _operation_scalar(value: object, descriptor: dict[str, Any], wire: str, dept
         except UnicodeEncodeError:
             return False
     if kind.startswith("List<"):
-        match = re.fullmatch(r"List<(Text|Int|Bool),([1-9][0-9]?)>", kind)
-        if match is None or int(match[2]) > (8 if depth > 0 else 64):
+        match = _bounded_list_descriptor(kind, 8 if depth > 0 else 64)
+        if match is None:
             return False
         if value is None:
             return descriptor.get("nullable") is True
