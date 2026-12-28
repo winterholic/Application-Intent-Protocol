@@ -6,7 +6,7 @@ const fingerprint = "c".repeat(64);
 const scalar = (type: string, nullable = false) => ({ type, nullable });
 const windowDescriptor = {
   maxRows: 5,
-  fields: { id: scalar("Id"), market: scalar("Text"), symbol: scalar("Text"), volume: scalar("Int"), price: scalar("Decimal<10,2>", true) },
+  fields: { id: scalar("Id"), market: scalar("Text"), symbol: scalar("Text"), volume: scalar("Int"), price: scalar("Decimal<10,2>", true), observed: scalar("Time", true), checked: scalar("Time") },
   windows: {
     top: { ranking: true, partition: ["market"], type: scalar("Int") },
     run: { ranking: false, partition: ["symbol"], type: scalar("Decimal<38,0>") },
@@ -17,7 +17,7 @@ type Base = { root: true; maxRows: 5; fields: {}; traverse: {}; filterFields: {}
 type Contract = {
   Trade: Base & {
     window: {
-      fields: { id: number; market: string; symbol: string; volume: number; price: string | null };
+      fields: { id: number; market: string; symbol: string; volume: number; price: string | null; observed: string | null; checked: string };
       windows: { top: number; run: string; avg3: string | null };
       partition: { market: string; symbol: string };
       ranking: "top";
@@ -60,6 +60,21 @@ test("window reuses read transport, sends only declared names and validates exac
     await assert.rejects(clientFor(bad).window("Trade", { window: ["top", "run", "avg3"], select: ["id", "market"], limit: 3 }), { code: "CLIENT.PROTOCOL_ERROR" });
   }
   assert.deepEqual((await clientFor([]).window("Trade", { window: ["top"] })).rows, []);
+});
+
+test("window Time projections accept native UTC normalization and keep exact ordinary row validation", async () => {
+  const values = ["10000-01-01T13:59:59+00:00", "0001-12-31T10:00:00+00:00 BC", "2026-12-28T01:15:02.345678+00:00"];
+  const rows: { top: number; observed: string | null; checked: string }[] = values.map((value, i) => ({ top: i + 1, observed: value, checked: value }));
+  rows.push({ top: 4, observed: null, checked: values[2] });
+  const options = { window: ["top"], select: ["observed", "checked"] } as const;
+  assert.deepEqual((await clientFor(rows).window("Trade", options)).rows, rows);
+  for (const value of ["10000-02-30T00:00:00+00:00", "0001-12-31T25:00:00+00:00 BC", "2026-02-29T00:00:00Z"]) {
+    await assert.rejects(clientFor([{ top: 1, observed: value, checked: values[0] }]).window("Trade", options), { code: "CLIENT.PROTOCOL_ERROR" });
+  }
+  for (const row of [{ top: 1, observed: values[0], checked: null }, { top: "1", observed: values[0], checked: values[1] },
+    { top: 1, observed: values[0] }, { top: 1, observed: values[0], checked: values[1], extra: "ordinary" }]) {
+    await assert.rejects(clientFor([row]).window("Trade", options), { code: "CLIENT.PROTOCOL_ERROR" });
+  }
 });
 
 test("undeclared windows and caller-chosen shapes fail before the read", async () => {
