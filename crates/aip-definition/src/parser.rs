@@ -390,11 +390,14 @@ impl Parser {
             t.nullable = true;
         }
         loop {
-            if self.is_kw("default") && !t.database_default {
+            // Type modifiers are contextual: a following identifier and colon
+            // begin the next field or parameter, even without a semicolon.
+            let next_is_field = self.toks.get(self.pos + 1).is_some_and(|next| next.tok == Tok::Sym(":"));
+            if self.is_kw("default") && !t.database_default && !next_is_field {
                 self.next();
                 self.expect_kw("database")?;
                 t.database_default = true;
-            } else if self.is_kw("encrypted") && !self.toks.get(self.pos + 1).is_some_and(|next| next.tok == Tok::Sym(":")) {
+            } else if self.is_kw("encrypted") && !next_is_field {
                 let span = self.span();
                 self.next();
                 if t.encrypted.is_some() {

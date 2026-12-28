@@ -469,7 +469,7 @@
   },
   "product/tests/fixtures/external-effects/effects.aip": {
     "executionDigest": "7dcc58dc71ef3fc729b120261bcc0ad9fe7400cde118c7b5bacd110fed29179b",
-    "sourceSha256": "3bb90b723119fea3afd49a1df3b92d1048d638494c9fd0f5e15074681d309bbf"
+    "sourceSha256": "223afccc00b4e87d85fd623e7d06aabb326ca51a481cea0272a9e6900a44c36b"
   },
   "product/tests/fixtures/independent-browser/app.aip": {
     "executionDigest": "9f719b9999d5a2f211a39abeb7a1da0ef4fc66e7be2e190bab856cc14dbca09d",
