@@ -1,0 +1,18 @@
+resource Member { fields { id: Id } }
+actor Member
+resource StockBin {
+  fields { id: Id; owner: Member; on_hand: Int(0..1000); target: Int(0..1000); planned: Bool }
+  rows read when owner = actor
+  expose read { select id, on_hand, target, planned; sort id; budget { rows 12; depth 1; deadline 1s; cost 100 } }
+  transition plan { allow owner = actor; from planned = false; to planned = true }
+  expose apply plan { target id; bulk maxRows 2; internal }
+}
+operation job planStock {
+  input { limit: Int(1..2) }
+  output { selected: List(Int,2); shortage: Int; changed: Int; cursor: Text }
+  allow actor != null
+  access read.StockBin, StockBin.plan, events.stockPlan
+  effect managed
+  deadline 10s
+  implementation "plan.stock"
+}

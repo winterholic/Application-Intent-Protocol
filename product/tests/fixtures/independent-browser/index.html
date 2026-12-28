@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><title>Community workshop</title>
+<script type="importmap">{"imports":{"@aip/sdk":"/sdk/product/sdk/index.js"}}</script>
+<h1>Community workshop</h1>
+<label>Local test session credential <input id="credential" type="password"></label>
+<button id="login">Open session</button><button id="refresh">Refresh view</button><button id="logout">Sign out</button>
+<p id="session">Signed out</p><p id="status" role="status">Ready</p>
+<section id="workspace" hidden>
+<label>Steward name <input id="profile"></label><button id="save-profile">Save profile</button>
+<label>Category <select id="filter"><option value="">All</option><option>wood</option><option>metal</option></select></label>
+<button id="first">First page</button><button id="next">Next page</button>
+<table aria-label="Equipment"><thead><tr><th>Label</th><th>Category</th><th>Quantity</th></tr></thead><tbody id="rows"></tbody></table>
+<h2>Summary</h2><ul id="summary"></ul>
+<label>Equipment label <input id="label"></label>
+<label>Category <select id="category"><option>wood</option><option>metal</option></select></label>
+<label>Quantity <input id="quantity" type="number" min="0" max="100"></label>
+<button id="create">Add equipment</button><button id="update">Update selected</button><button id="retire">Retire selected</button>
+<p id="selected">No selection</p>
+</section>
+<script type="module" src="/app.js"></script>
+</html>

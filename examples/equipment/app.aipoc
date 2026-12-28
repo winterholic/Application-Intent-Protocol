@@ -1,0 +1,51 @@
+// Synthetic equipment inventory: track inspection intervals and lendable tools.
+use postgres
+use auth
+actor Operator via auth.oidc(google)
+entity Operator {
+  name: Text(1..80)
+  email: Email
+  unique(email) else EMAIL_IN_USE
+}
+enum InspectionState { DUE PASSED RETIRED }
+entity Equipment {
+  track created, updated
+  versioned
+  serial: Text(1..40)
+  label: Text(1..120)
+  inspection: InspectionState = DUE
+  unique(serial) else SERIAL_IN_USE
+}
+entity Checkpoint {
+  track created
+  equipment: Equipment on delete restrict
+  inspector: Operator
+  note: Text(1..300)
+}
+command RegisterEquipment(serial: Text(1..40), label: Text(1..120)) idempotent {
+  allow authenticated
+  do { insert Equipment { serial, label } as equipment }
+  returns equipment { id serial label inspection }
+}
+command RecordInspection(equipment: Equipment, note: Text(1..300)) idempotent {
+  allow authenticated
+  do {
+    insert Checkpoint { equipment, inspector: actor, note }
+    set equipment.inspection = PASSED
+  }
+}
+query EquipmentList() {
+  allow authenticated
+  from Equipment e
+  sort by e.serial asc
+  page 20 by keyset
+  select { id serial label inspection }
+}
+query RecentInspections(equipment: Equipment) {
+  allow authenticated
+  from Checkpoint c
+  where c.equipment = equipment
+  sort by c.createdAt desc
+  page 10 by keyset
+  select { id note createdAt }
+}
