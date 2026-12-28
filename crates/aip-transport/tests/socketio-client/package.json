@@ -1,0 +1,12 @@
+{
+  "name": "aip-socketio-client-check",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Runs the real socket.io-client version 4.8.3 against the AIP transport.",
+  "dependencies": {
+    "socket.io-client": "4.8.3"
+  },
+  "overrides": {
+    "ws": "^8.22.3"
+  }
+}

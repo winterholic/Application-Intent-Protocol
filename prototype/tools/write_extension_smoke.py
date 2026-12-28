@@ -74,7 +74,7 @@ def exercise(db_url, binary, tsc, shared, sdk_mode, wire, lang):
     try:
         with tempfile.TemporaryDirectory(prefix="write-case-", dir=shared) as temp:
             directory = Path(temp)
-            source = ROOT.parent / "spikes/spike-v6-transport/tests/fixtures/write-extension.aip"
+            source = ROOT.parent / "crates/aip-transport/tests/fixtures/write-extension.aip"
             worker_dir = directory / "workers"
             worker_dir.mkdir()
             (worker_dir / "write.mjs").write_text(NODE)

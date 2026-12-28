@@ -4,14 +4,14 @@ use crate::{Config, TenancyCommand, migrate_database_url};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-pub(crate) fn model(config: &Config, facts: &Value) -> Result<spike_v6_transport::tenancy::Model, Value> {
+pub(crate) fn model(config: &Config, facts: &Value) -> Result<aip_transport::tenancy::Model, Value> {
     let declared = config.tenancy.as_ref().ok_or_else(|| error("TENANCY_UNAVAILABLE", "service.json에 tenancy 설정이 없음"))?;
     declared.validate(facts).map_err(|message| error("BAD_TENANCY", &format!("tenancy 설정 오류: {message}")))
 }
 
 pub(crate) async fn run(config: Config, command: TenancyCommand) -> Result<Value, Value> {
     let infra = aip_execution::infrastructure_schema(&config.schema).map_err(|_| error("TENANCY_FAILED", "schema 이름 오류"))?;
-    let mut db = tokio::time::timeout(Duration::from_secs(5), spike_v2_read::connect_owned_with_url(&migrate_database_url(&config)?))
+    let mut db = tokio::time::timeout(Duration::from_secs(5), aip_read::connect_owned_with_url(&migrate_database_url(&config)?))
         .await
         .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
         .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;

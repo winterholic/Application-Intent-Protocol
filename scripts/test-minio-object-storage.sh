@@ -109,7 +109,7 @@ run_test() {
 if [[ -z "${AIP_MINIO_ONLY:-}" ]]; then
   run_test tls-minio-contract cargo test -p aip-execution --test cloud_storage minio_https_actual_object_and_multipart_contract --locked -- --ignored --nocapture
   # Per-owner quota and expired-upload cleanup through the real server (needs the dedicated test PostgreSQL).
-  run_test pg-minio-ledger cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --test object_ledger_s3 --locked -- --ignored --nocapture
+  run_test pg-minio-ledger cargo test --manifest-path crates/aip-transport/Cargo.toml --test object_ledger_s3 --locked -- --ignored --nocapture
   # Independent WBS 8.20 probe: real PG ledger and TLS MinIO listing boundary.
   run_test pg-minio-list-scan cargo test -p aip-execution --test object_ledger_scan_minio --locked -- --ignored --nocapture
 fi
@@ -124,7 +124,7 @@ fi
 # SEC-14: erase removes an account's objects and unfinished multipart uploads from the real store and waits out signed uploads in flight.
 # Selected with AIP_MINIO_ONLY=erase so the ListScan evidence run above keeps its exact set of labels.
 if [[ "${AIP_MINIO_ONLY:-}" == erase ]]; then
-  run_test pg-minio-erase cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --test privacy_http live_erase --locked -- --ignored --nocapture
+  run_test pg-minio-erase cargo test --manifest-path crates/aip-transport/Cargo.toml --test privacy_http live_erase --locked -- --ignored --nocapture
 fi
 
 exit "$failed"

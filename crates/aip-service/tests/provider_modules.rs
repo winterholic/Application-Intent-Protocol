@@ -7,9 +7,9 @@ use aip_service::{Command, Effects, Jobs, SettleEffect};
 use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
-use spike_v1_fixture::{Form, load_str};
-use spike_v2_read::id_wire::IdWire;
-use spike_v6_transport::{
+use aip_definition::{Form, load_str};
+use aip_read::id_wire::IdWire;
+use aip_transport::{
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     infrastructure::Infrastructure,
     server::{DeploymentFence, ReadExtensions, ServerOptions, WorkerLang, listen_with_infrastructure},
@@ -77,7 +77,7 @@ impl Authenticator for Auth {
         g: &'a DurablePrincipal,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AuthError>> + Send + 'a>> {
         Box::pin(async move {
-            let db = spike_v2_read::connect_owned_with_url(DB).await.map_err(|_| AuthError::Unavailable)?;
+            let db = aip_read::connect_owned_with_url(DB).await.map_err(|_| AuthError::Unavailable)?;
             let row = db
                 .query_opt(
                     &format!("SELECT enabled,min_iat FROM {}.aip_principals WHERE issuer=$1 AND subject=$2 AND actor_id=$3", self.schema),
@@ -263,8 +263,8 @@ struct World {
     addr: std::net::SocketAddr,
     provider: Arc<Provider>,
     config: PathBuf,
-    db: spike_v2_read::OwnedConnection,
-    server: spike_v6_transport::server::Server,
+    db: aip_read::OwnedConnection,
+    server: aip_transport::server::Server,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -304,10 +304,10 @@ async fn world(lang: WorkerLang, tag: &str, mail: Option<(std::net::SocketAddr, 
     let dir = extension_dir(&format!("modimpl-{tag}"));
     let config = std::env::temp_dir().join(format!("{schema}.json"));
     let cleanup = Cleanup { schema: schema.clone(), infra: infra.clone(), paths: vec![dir.clone(), config.clone()] };
-    spike_v2_read::sqlgen::try_set_schema(&schema).unwrap();
+    aip_read::sqlgen::try_set_schema(&schema).unwrap();
     let facts = load_str(include_str!("fixtures/provider-modules/app.aip"), Form::A).unwrap().execution;
     aip_migrate::init_with_wire(DB, &schema, &facts, "safe").await.unwrap();
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     db.batch_execute(&format!(
         "INSERT INTO {schema}.member(id,service,staff) VALUES(1,false,false),(2,false,false),(3,true,false),(4,false,true);
          INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','alice',1),('test','bob',2),('test','svc',3),('test','staff',4);
@@ -321,8 +321,8 @@ async fn world(lang: WorkerLang, tag: &str, mail: Option<(std::net::SocketAddr, 
     .unwrap();
     let iat = db.query_one("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint", &[]).await.unwrap().get(0);
     let auth = Arc::new(Auth { schema: schema.clone(), iat });
-    let digest = spike_v1_fixture::digest(&facts);
-    let fp = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
+    let digest = aip_definition::digest(&facts);
+    let fp = aip_sdk_gen::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
     // SAFETY: set before any other thread of this test binary reads it; the same value for every test.
     unsafe {
         std::env::set_var(DB_ENV, DB);

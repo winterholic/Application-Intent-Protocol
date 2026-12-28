@@ -103,11 +103,11 @@ dependencies = [
  "aip-test-support",
  "clap",
  "serde_json",
- "spike-v1-fixture",
- "spike-v11-dev-checks",
- "spike-v2-read",
- "spike-v5-sdk",
- "spike-v6-transport",
+ "aip-definition",
+ "aip-definition-checks",
+ "aip-read",
+ "aip-sdk-gen",
+ "aip-transport",
  "tokio",
  "tokio-postgres",
 ]
@@ -2550,35 +2550,35 @@ dependencies = [
 ]
 
 [[package]]
-name = "spike-v1-fixture"
-version = "0.0.0"
+name = "aip-definition"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
 ]
 
 [[package]]
-name = "spike-v11-dev-checks"
-version = "0.0.0"
+name = "aip-definition-checks"
+version = "1.0.0"
 dependencies = [
  "serde_json",
- "spike-v1-fixture",
- "spike-v2-read",
- "spike-v5-sdk",
+ "aip-definition",
+ "aip-read",
+ "aip-sdk-gen",
  "tokio",
  "tokio-postgres",
 ]
 
 [[package]]
-name = "spike-v2-read"
-version = "0.0.0"
+name = "aip-read"
+version = "1.0.0"
 dependencies = [
  "aip-execution",
  "chrono",
  "rustls",
  "serde",
  "serde_json",
- "spike-v1-fixture",
+ "aip-definition",
  "tokio",
  "tokio-postgres",
  "tokio-postgres-rustls",
@@ -2586,20 +2586,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "spike-v3-write"
-version = "0.0.0"
+name = "aip-write"
+version = "1.0.0"
 dependencies = [
  "aip-execution",
  "serde_json",
- "spike-v1-fixture",
- "spike-v2-read",
+ "aip-definition",
+ "aip-read",
  "tokio",
  "tokio-postgres",
 ]
 
 [[package]]
-name = "spike-v4-worker"
-version = "0.0.0"
+name = "aip-worker"
+version = "1.0.0"
 dependencies = [
  "futures-util",
  "libc",
@@ -2607,30 +2607,30 @@ dependencies = [
  "redis",
  "rustls",
  "serde_json",
- "spike-v1-fixture",
- "spike-v2-read",
- "spike-v3-write",
+ "aip-definition",
+ "aip-read",
+ "aip-write",
  "tokio",
  "tokio-postgres",
  "url",
 ]
 
 [[package]]
-name = "spike-v5-sdk"
-version = "0.0.0"
+name = "aip-sdk-gen"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "spike-v1-fixture",
- "spike-v2-read",
+ "aip-definition",
+ "aip-read",
  "tokio",
  "tokio-postgres",
 ]
 
 [[package]]
-name = "spike-v6-transport"
-version = "0.0.0"
+name = "aip-transport"
+version = "1.0.0"
 dependencies = [
  "aip-crypto",
  "aip-execution",
@@ -2644,11 +2644,11 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "spike-v1-fixture",
- "spike-v2-read",
- "spike-v3-write",
- "spike-v4-worker",
- "spike-v5-sdk",
+ "aip-definition",
+ "aip-read",
+ "aip-write",
+ "aip-worker",
+ "aip-sdk-gen",
  "tokio",
  "tokio-postgres",
  "tokio-tungstenite",

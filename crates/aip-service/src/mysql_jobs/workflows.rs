@@ -64,7 +64,7 @@ impl MysqlJobs {
                 Ok(worked)
             }
             Err(code) => {
-                spike_v6_transport::log_line!("{}", json!({"event":"workflow_pass_failed","code":code}));
+                aip_transport::log_line!("{}", json!({"event":"workflow_pass_failed","code":code}));
                 // The pass rolled back, so the instance is exactly as before. Back off instead of retrying at once.
                 let _ = fenced.rollback().await;
                 if let (Some(run_id), Ok(mut conn)) = (run_id, self.driver.get_conn_with_timeout().await) {
@@ -213,7 +213,7 @@ impl MysqlJobs {
                 }
             }
             if let Some(finish) = plan.finish {
-                let finish = spike_v6_transport::relational_jobs::checked_workflow_finish(&self.facts, self.wire, &due.operation, finish);
+                let finish = aip_transport::relational_jobs::checked_workflow_finish(&self.facts, self.wire, &due.operation, finish);
                 store.finish(tx, &due.run_id, &finish).await.map_err(store_error)?;
                 return Ok(());
             }
@@ -246,7 +246,7 @@ impl MysqlJobs {
         if self.triggers.targets_operation(operation) {
             return Ok(Some("WIRE.ACCESS_DENIED"));
         }
-        if let Err(reject) = spike_v4_worker::validate_job(&self.facts, operation, input, self.wire) {
+        if let Err(reject) = aip_worker::validate_job(&self.facts, operation, input, self.wire) {
             return Ok(Some(reject.code));
         }
         match self.authorize(tx, operation, input, actor).await {
@@ -285,7 +285,7 @@ impl MysqlJobs {
             .ok_or("WIRE.NOT_FOUND")?;
         let step_name = step["name"].as_str().ok_or("WIRE.NOT_FOUND")?;
         // The payload contract comes first so that a malformed body is a request error, but it reveals nothing about the run.
-        spike_v4_worker::validate_record(&self.facts, &step["payload"], payload, self.wire).map_err(|reject| reject.code)?;
+        aip_worker::validate_record(&self.facts, &step["payload"], payload, self.wire).map_err(|reject| reject.code)?;
         let mut merged = target.input.as_object().cloned().ok_or("WIRE.DB_UNAVAILABLE")?;
         for (field, value) in payload.as_object().ok_or("WIRE.BAD_VALUE")? {
             merged.insert(field.clone(), value.clone());
@@ -294,7 +294,7 @@ impl MysqlJobs {
         let now: String =
             tx.query_first("SELECT DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m-%dT%H:%i:%s.%fZ')").await.map_err(db)?.ok_or("WIRE.DB_UNAVAILABLE")?;
         let caller = Caller { actor_id: Some(grant.actor_id), now };
-        let plan = spike_v2_read::plan::plan_operation_authorization_for(
+        let plan = aip_read::plan::plan_operation_authorization_for(
             sqlgen::Dialect::MySql,
             &self.facts,
             &contract,

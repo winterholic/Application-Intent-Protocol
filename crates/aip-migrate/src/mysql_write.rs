@@ -1,7 +1,7 @@
 //! MySQL 8.4 write path (WBS 7.2.1.2): `/apply` for transitions, `atomic` bundles and creates, in one InnoDB transaction
 //! behind the deployment fence.
 //!
-//! The PostgreSQL engine (`spike-v3-write`) leans on `RETURNING`, `xmin`, advisory locks and `INSERT ... SELECT` over a
+//! The PostgreSQL engine (`aip-write`) leans on `RETURNING`, `xmin`, advisory locks and `INSERT ... SELECT` over a
 //! typed `NULL`. None of those exist in MySQL, so the same contract is rebuilt from what InnoDB offers:
 //!
 //! * Rows a transition may change are locked with `SELECT ... FOR UPDATE` in id order, then changed by an `UPDATE` whose
@@ -21,11 +21,11 @@ use mysql_async::prelude::Queryable;
 use mysql_async::{Row, Transaction, Value as MyValue};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use spike_v2_read::backend::{BackendFuture, RelationalWorkerWrite, RelationalWorkerWriteStart};
-use spike_v2_read::id_wire::{EntityId, IdWire, emit_entity_id, id_kind, parse_uuid};
-use spike_v2_read::plan::{Caller, Reject};
-use spike_v2_read::sqlgen::{self, Ctx, Dialect, Env, Handle, Params, column};
-use spike_v3_write::{Applied, ApplyInput, BundleResult, ComposePlan, Knobs, OpSpan, Src, Step, TargetSpec};
+use aip_read::backend::{BackendFuture, RelationalWorkerWrite, RelationalWorkerWriteStart};
+use aip_read::id_wire::{EntityId, IdWire, emit_entity_id, id_kind, parse_uuid};
+use aip_read::plan::{Caller, Reject};
+use aip_read::sqlgen::{self, Ctx, Dialect, Env, Handle, Params, column};
+use aip_write::{Applied, ApplyInput, BundleResult, ComposePlan, Knobs, OpSpan, Src, Step, TargetSpec};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// One fenced transaction shared by all declared `ctx.apply` calls and the validated worker result.
@@ -49,24 +49,24 @@ fn validate_worker_request(transition: &str, request: &Value) -> Result<(), Reje
     let (resource, action) = transition.split_once('.').ok_or_else(|| bad("worker access name malformed"))?;
     let object = request.as_object().ok_or_else(|| bad("worker request must be an object"))?;
     if resource == "read" {
-        if !spike_v2_read::backend::worker_read_request_matches(action, request) {
+        if !aip_read::backend::worker_read_request_matches(action, request) {
             return rej("WIRE.ACCESS_NOT_DECLARED", "worker read request does not match declared resource");
         }
     } else if resource == "create" {
-        spike_v3_write::keys(object, &["atomic"], "worker create request")?;
+        aip_write::keys(object, &["atomic"], "worker create request")?;
         let ops = request["atomic"].as_array().filter(|ops| ops.len() == 1).ok_or_else(|| bad("worker create requires one operation"))?;
         let op = ops[0].as_object().ok_or_else(|| bad("worker create operation malformed"))?;
-        spike_v3_write::keys(op, &["create", "values"], "worker create operation")?;
+        aip_write::keys(op, &["create", "values"], "worker create operation")?;
         if ops[0]["create"].as_str() != Some(action) {
             return rej("WIRE.ACCESS_NOT_DECLARED", "worker create request does not match declared resource");
         }
     } else {
-        spike_v3_write::keys(object, &["apply", "target", "values", "expect", "input"], "worker apply request")?;
+        aip_write::keys(object, &["apply", "target", "values", "expect", "input"], "worker apply request")?;
         if request["apply"].as_str() != Some(transition) {
             return rej("WIRE.ACCESS_NOT_DECLARED", "worker apply request does not match declared transition");
         }
         let target = request["target"].as_object().ok_or_else(|| bad("worker target must be an object"))?;
-        spike_v3_write::keys(target, &["ids"], "worker target")?;
+        aip_write::keys(target, &["ids"], "worker target")?;
         if request["target"]["ids"].as_array().is_none_or(Vec::is_empty) {
             return Err(bad("worker apply requires explicit ids"));
         }
@@ -119,7 +119,7 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
                 if resource == "read" {
                     // `ctx.data.read`: the public read under the caller's row policies, run in this transaction so it sees the same snapshot
                     // the following patch is checked against. It writes nothing, so a refusal does not poison the transaction.
-                    let plan = spike_v2_read::plan::plan_read_in(Dialect::MySql, &self.facts, request, &authoritative_caller, wire)?;
+                    let plan = aip_read::plan::plan_read_in(Dialect::MySql, &self.facts, request, &authoritative_caller, wire)?;
                     let tx = self
                         .tx
                         .as_mut()
@@ -146,7 +146,7 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
                         Ok(out) => out,
                         Err(error) => return Err(error),
                     };
-                    return Ok(json!({"rows": spike_v2_read::id_wire::encode_rows(out, &plan.output_type, wire)?}));
+                    return Ok(json!({"rows": aip_read::id_wire::encode_rows(out, &plan.output_type, wire)?}));
                 }
                 if resource == "create" {
                     // `ctx.data.create`: the request is a one-operation atomic bundle of an exposed create.
@@ -231,7 +231,7 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
                 return Err(error);
             }
             let mut fenced = self.tx.take().ok_or_else(|| Reject { code: "WIRE.INTERNAL", msg: "write transaction 없음".into() })?;
-            if self.expires.saturating_duration_since(std::time::Instant::now()) < std::time::Duration::from_millis(spike_v3_write::COMMIT_MARGIN_MS)
+            if self.expires.saturating_duration_since(std::time::Instant::now()) < std::time::Duration::from_millis(aip_write::COMMIT_MARGIN_MS)
             {
                 return Err(Reject { code: "WIRE.DEADLINE_EXCEEDED", msg: "worker write commit 여유 시간 부족".into() });
             }
@@ -249,7 +249,7 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
                 touched: std::mem::take(&mut self.touched),
             };
             let result = if output.get("ok").is_some() { output } else { json!({"ok": true, "output": output, "tags": []}) };
-            let prepare_deadline = tokio::time::Instant::from_std(self.expires - std::time::Duration::from_millis(spike_v3_write::COMMIT_MARGIN_MS));
+            let prepare_deadline = tokio::time::Instant::from_std(self.expires - std::time::Duration::from_millis(aip_write::COMMIT_MARGIN_MS));
             let receipt = [Some(self.principal.clone()), Some(self.key.clone()), Some(self.request_text.clone()), Some(result.to_string())];
             tokio::time::timeout_at(prepare_deadline, async {
                 session.run_checks(&self.caller).await?;
@@ -267,13 +267,13 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
             .map_err(|_| worker_deadline())??;
             drop(session);
             let left = self.expires.saturating_duration_since(std::time::Instant::now());
-            if left < std::time::Duration::from_millis(spike_v3_write::COMMIT_MARGIN_MS) {
+            if left < std::time::Duration::from_millis(aip_write::COMMIT_MARGIN_MS) {
                 return Err(Reject { code: "WIRE.DEADLINE_EXCEEDED", msg: "worker write commit 여유 시간 부족".into() });
             }
             let commit_sent = std::sync::atomic::AtomicBool::new(false);
             match tokio::time::timeout(left, fenced.commit_classified(|| commit_sent.store(true, std::sync::atomic::Ordering::SeqCst))).await {
                 Ok(Ok(())) => {}
-                Ok(Err(CommitFailure::NotSent)) => return Err(spike_v3_write::lost_before_commit()),
+                Ok(Err(CommitFailure::NotSent)) => return Err(aip_write::lost_before_commit()),
                 Ok(Err(CommitFailure::Unknown)) => {
                     return Err(Reject { code: "WIRE.COMMIT_UNKNOWN", msg: "worker write commit outcome unknown".into() });
                 }
@@ -315,7 +315,7 @@ pub async fn begin_worker_write(
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(name, marker)| spike_v2_read::backend::write_grant_enabled(name, marker))
+        .filter(|(name, marker)| aip_read::backend::write_grant_enabled(name, marker))
         .map(|(name, _)| name.clone())
         .collect();
     if allowed.is_empty() {
@@ -379,7 +379,7 @@ pub async fn begin_worker_write(
     }).await.map_err(|_| worker_deadline())?
 }
 
-const WRITE_DEADLINE_MS: u64 = spike_v3_write::WRITE_DEADLINE_MS;
+const WRITE_DEADLINE_MS: u64 = aip_write::WRITE_DEADLINE_MS;
 const LOCK_BUCKETS: u64 = 1000;
 
 #[derive(Clone, Copy)]
@@ -451,7 +451,7 @@ fn is_temporal_field(facts: &Value, resource: &str, field: &str) -> bool {
 fn temporal_sql_value(facts: &Value, resource: &str, field: &str, value: Value) -> Result<Src, Reject> {
     let ty = facts["resources"][resource]["fields"][field]["ty"].as_str().ok_or_else(|| internal("temporal projection type missing"))?;
     let descriptor = json!({"value":{"ty":ty.trim_end_matches('?'),"nullable":ty.ends_with('?')}});
-    let normalized = spike_v2_read::mysql_rows::normalize(value, &descriptor)?;
+    let normalized = aip_read::mysql_rows::normalize(value, &descriptor)?;
     snapshot_literal(facts, resource, field, &normalized)
 }
 
@@ -545,7 +545,7 @@ struct Session<'a> {
 fn classify(stage: &str, error: &mysql_async::Error) -> Reject {
     match error {
         mysql_async::Error::Server(server) => classify_code(stage, server.code),
-        _ => spike_v3_write::lost_before_commit(),
+        _ => aip_write::lost_before_commit(),
     }
 }
 
@@ -561,7 +561,7 @@ fn classify_code(stage: &str, code: u16) -> Reject {
             Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 값 형식 또는 범위 오류") }
         }
         // A deadlock victim is rolled back as a whole and can be run again.
-        1213 => spike_v3_write::serialization_conflict(stage),
+        1213 => aip_write::serialization_conflict(stage),
         // The row lock wait ran out; the write deadline is the same bound the PostgreSQL path has.
         1205 | 3024 => Reject { code: "WIRE.DEADLINE_EXCEEDED", msg: format!("{stage}: {WRITE_DEADLINE_MS}ms 안에 끝나지 않음") },
         1093 => Reject {
@@ -611,7 +611,7 @@ impl<'a> Session<'a> {
     /// the write. InnoDB locking reads see the latest committed row at every isolation level, so there is no snapshot case.
     /// Without a bound principal (anonymous, development token, jobs that carry their own lease) this is a no-op.
     async fn principal_lease(&mut self) -> Result<(), Reject> {
-        let Some(lease) = spike_v3_write::lease::current() else { return Ok(()) };
+        let Some(lease) = aip_write::lease::current() else { return Ok(()) };
         let gone = || Reject { code: "WIRE.UNAUTHENTICATED", msg: "principal이 더 이상 유효하지 않음".into() };
         let rows = self
             .rows(
@@ -748,7 +748,7 @@ impl Session<'_> {
         let row = &rows[0];
         let fresh = vtruth(row.as_ref(1)).ok_or_else(|| internal("시각 재판정 결과 오류"))?;
         let now = vtext(row.as_ref(0)).ok_or_else(|| internal("시각 조회 결과 없음"))?;
-        let (normalized, _) = spike_v2_read::scalar::parse(self.facts, "Time", &json!(now))?;
+        let (normalized, _) = aip_read::scalar::parse(self.facts, "Time", &json!(now))?;
         Ok(fresh.then_some(normalized))
     }
 
@@ -780,7 +780,7 @@ impl Session<'_> {
             let (again, again_params) = self.judge_query(res, tr, target, bulk, scope, caller.actor_id, &fresh, false, input)?;
             let refreshed = self.rows("대상 재판정", &again, &again_params).await?;
             let refreshed_ids = refreshed.iter().map(|row| entity(self.facts, res, row.as_ref(0))).collect::<Result<Vec<_>, _>>()?;
-            spike_v3_write::ensure_rejudged_targets_locked(&locked, &refreshed_ids)?;
+            aip_write::ensure_rejudged_targets_locked(&locked, &refreshed_ids)?;
             rows = refreshed;
             now_used = fresh;
         }
@@ -938,7 +938,7 @@ impl Session<'_> {
             pairs.push(format!("'{field}', {}", cx.json_scalar(ty, &col)));
             out_type.insert(
                 field.clone(),
-                spike_v2_read::mysql_rows::scalar_output_type(self.facts, ty, json!({"ty": ty.trim_end_matches('?'), "nullable": true})),
+                aip_read::mysql_rows::scalar_output_type(self.facts, ty, json!({"ty": ty.trim_end_matches('?'), "nullable": true})),
             );
         }
         let list = self.ids(&mut cx, res, ids);
@@ -955,11 +955,11 @@ impl Session<'_> {
             let id = entity(self.facts, res, row.as_ref(0))?;
             let text = vtext(row.as_ref(1)).ok_or_else(|| internal("스냅숏 JSON 없음"))?;
             let value: Value = serde_json::from_str(&text).map_err(|_| internal("스냅숏 JSON 해석 실패"))?;
-            if out.insert(id, spike_v2_read::mysql_rows::normalize(value, &json!({"rows": out_type}))?).is_some() {
+            if out.insert(id, aip_read::mysql_rows::normalize(value, &json!({"rows": out_type}))?).is_some() {
                 return rej("WIRE.CONFLICT", "audit snapshot returned duplicate identity");
             }
         }
-        spike_v3_write::require_mutated_targets(ids, &out.keys().copied().collect::<Vec<_>>())?;
+        aip_write::require_mutated_targets(ids, &out.keys().copied().collect::<Vec<_>>())?;
         Ok(out)
     }
 
@@ -977,7 +977,7 @@ impl Session<'_> {
         let via = self.knobs.audit_via.unwrap_or("apply").to_string();
         let key = self.knobs.audit_key.clone();
         // SEC-11: the W3C trace of the request or job, so the audit row joins the OTLP spans of the same trace.
-        let trace = spike_v3_write::audit_trace_id();
+        let trace = aip_write::audit_trace_id();
         let mut params: Vec<Option<String>> = vec![];
         let mut tuples = vec![];
         for (id, after_values) in after {
@@ -1337,7 +1337,7 @@ impl Session<'_> {
             .iter()
             .map(|row| Ok((entity(facts, res, row.as_ref(0))?, entity(facts, target, row.as_ref(1))?)))
             .collect::<Result<Vec<_>, Reject>>()?;
-        let child_parent = spike_v3_write::effect_child_parents(&pairs, change, limit)?;
+        let child_parent = aip_write::effect_child_parents(&pairs, change, limit)?;
         let children: Vec<EntityId> = child_parent.keys().copied().collect();
         if children.is_empty() {
             return Ok(());
@@ -1502,7 +1502,7 @@ impl Session<'_> {
             .iter()
             .map(|row| Ok((entity(facts, source.resource, row.as_ref(0))?, entity(facts, target, row.as_ref(1))?)))
             .collect::<Result<Vec<_>, Reject>>()?;
-        let children: Vec<EntityId> = spike_v3_write::effect_child_parents(&pairs, change, limit)?.into_keys().collect();
+        let children: Vec<EntityId> = aip_write::effect_child_parents(&pairs, change, limit)?.into_keys().collect();
         if children.is_empty() {
             return Ok(());
         }
@@ -1733,7 +1733,7 @@ impl Session<'_> {
             let Src::Lit(id, _) = src else { continue };
             let ty = facts["resources"][target]["fields"][field.as_str()]["ty"].as_str().unwrap_or("");
             let Some(referenced) = ty.trim_end_matches('?').strip_prefix("Ref<").and_then(|t| t.strip_suffix('>')) else { continue };
-            let id = spike_v2_read::id_wire::parse_entity_id(facts, referenced, &json!(id), IdWire::DecimalString)?;
+            let id = aip_read::id_wire::parse_entity_id(facts, referenced, &json!(id), IdWire::DecimalString)?;
             if facts["actor"].as_str() == Some(referenced) && caller.actor_id.map(EntityId::Number) == Some(id) {
                 continue;
             }
@@ -1932,7 +1932,7 @@ impl Session<'_> {
                 after.insert((*field).clone(), marker);
             }
         }
-        self.record_audit(target, spike_v3_write::AUDIT_CREATE_TRANSITION, caller, &BTreeMap::new(), &BTreeMap::from([(id, Value::Object(after))]))
+        self.record_audit(target, aip_write::AUDIT_CREATE_TRANSITION, caller, &BTreeMap::new(), &BTreeMap::from([(id, Value::Object(after))]))
             .await
     }
 }
@@ -1943,11 +1943,11 @@ enum MysqlCreate {
 }
 
 fn require_compose_identities(expected: &[EntityId], selected: &[EntityId]) -> Result<(), Reject> {
-    spike_v3_write::require_visible_targets(expected, selected)
+    aip_write::require_visible_targets(expected, selected)
 }
 
 fn parse_entity(facts: &Value, res: &str, text: &str) -> Result<EntityId, Reject> {
-    spike_v2_read::id_wire::parse_entity_id(facts, res, &json!(text), IdWire::DecimalString)
+    aip_read::id_wire::parse_entity_id(facts, res, &json!(text), IdWire::DecimalString)
 }
 
 enum ApplyTarget {
@@ -1994,15 +1994,15 @@ fn plan_apply<'a>(
     wire: IdWire,
     preceding: Option<(&[Value], usize)>,
 ) -> Result<ApplyPlan<'a>, Reject> {
-    spike_v3_write::keys(o, &["apply", "target", "values", "expect", "input"], "apply 요청")?;
-    let (res, tr, ex) = spike_v3_write::exposed(facts, o.get("apply").and_then(Value::as_str).unwrap_or(""))?;
+    aip_write::keys(o, &["apply", "target", "values", "expect", "input"], "apply 요청")?;
+    let (res, tr, ex) = aip_write::exposed(facts, o.get("apply").and_then(Value::as_str).unwrap_or(""))?;
     validate_conditional_update_effects(facts, res, tr)?;
     refuse_limited_arithmetic(facts, res, tr)?;
-    spike_v3_write::refuse_internal(ex, knobs, o)?;
-    let input = spike_v3_write::apply_input(facts, res, tr, o, wire)?;
+    aip_write::refuse_internal(ex, knobs, o)?;
+    let input = aip_write::apply_input(facts, res, tr, o, wire)?;
     let target = match (preceding, o.get("target").and_then(Value::as_object).filter(|t| t.contains_key("created"))) {
-        (Some((ops, at)), Some(target)) => ApplyTarget::Created(spike_v3_write::created_target_index(facts, ops, at, res, ex, target)?),
-        _ => ApplyTarget::Explicit(spike_v3_write::parse_target(facts, res, ex, o.get("target").unwrap_or(&Value::Null), wire)?),
+        (Some((ops, at)), Some(target)) => ApplyTarget::Created(aip_write::created_target_index(facts, ops, at, res, ex, target)?),
+        _ => ApplyTarget::Explicit(aip_write::parse_target(facts, res, ex, o.get("target").unwrap_or(&Value::Null), wire)?),
     };
     Ok(ApplyPlan { res, tr, ex, input, target })
 }
@@ -2016,7 +2016,7 @@ fn direct_compose_field(path: &Value) -> Option<&str> {
 }
 
 fn plan_mysql_compose<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Result<ComposePlan<'a>, Reject> {
-    let plan = spike_v3_write::compose_plan(facts, req, wire)?;
+    let plan = aip_write::compose_plan(facts, req, wire)?;
     for step in &plan.steps {
         match step {
             Step::Tr(tr, on_self) => {
@@ -2054,7 +2054,7 @@ fn plan_mysql_compose<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Res
 }
 
 fn plan_bundle<'a>(facts: &'a Value, req: &'a Value, knobs: &Knobs, wire: IdWire) -> Result<Vec<BundleOp<'a>>, Reject> {
-    let ops = spike_v3_write::bundle_ops(req)?;
+    let ops = aip_write::bundle_ops(req)?;
     // The row cap is checked before the database is touched; a where target counts by its declared cap.
     let mut rows = 0usize;
     let mut composes = Vec::with_capacity(ops.len());
@@ -2079,8 +2079,8 @@ fn plan_bundle<'a>(facts: &'a Value, req: &'a Value, knobs: &Knobs, wire: IdWire
         };
         composes.push(compose);
     }
-    if rows > spike_v3_write::BUNDLE_MAX_ROWS {
-        return rej("WIRE.BULK_LIMIT", format!("묶음의 대상 행 {rows}개 > 상한 {}", spike_v3_write::BUNDLE_MAX_ROWS));
+    if rows > aip_write::BUNDLE_MAX_ROWS {
+        return rej("WIRE.BULK_LIMIT", format!("묶음의 대상 행 {rows}개 > 상한 {}", aip_write::BUNDLE_MAX_ROWS));
     }
     let mut plans = Vec::with_capacity(ops.len());
     for (at, (op, compose)) in ops.iter().zip(composes).enumerate() {
@@ -2093,7 +2093,7 @@ fn plan_bundle<'a>(facts: &'a Value, req: &'a Value, knobs: &Knobs, wire: IdWire
             plans.push(BundleOp::Compose(plan));
             continue;
         }
-        spike_v3_write::keys(m, &["create", "values", "refs"], "create 연산")?;
+        aip_write::keys(m, &["create", "values", "refs"], "create 연산")?;
         let res = m.get("create").and_then(Value::as_str).unwrap_or("");
         let ec = &facts["resources"][res]["exposeCreate"];
         if ec.is_null() {
@@ -2107,10 +2107,10 @@ fn plan_bundle<'a>(facts: &'a Value, req: &'a Value, knobs: &Knobs, wire: IdWire
             if !allowed.contains(&f.as_str()) {
                 return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{res}.{f}`는 생성 계약에 없음"));
             }
-            row.push((f.clone(), spike_v3_write::literal(facts, res, f, v, wire)?));
+            row.push((f.clone(), aip_write::literal(facts, res, f, v, wire)?));
         }
         let refs = match m.get("refs") {
-            Some(refs) => spike_v3_write::created_ref_fields(facts, ops, at, res, vals, refs)?,
+            Some(refs) => aip_write::created_ref_fields(facts, ops, at, res, vals, refs)?,
             None => vec![],
         };
         plans.push(BundleOp::Create { res, row, refs });
@@ -2124,26 +2124,26 @@ impl Session<'_> {
     /// hidden conflicting row (ALREADY_EXISTS) from a refusal, and the update path is authorized by the transition itself.
     async fn upsert(&mut self, req: &Value, caller: &Caller, wire: IdWire) -> Result<Value, Reject> {
         let facts = self.facts;
-        let up = spike_v3_write::conflict::parse_public_upsert(facts, req)?;
+        let up = aip_write::conflict::parse_public_upsert(facts, req)?;
         let res = up.resource.as_str();
         let key: Vec<&str> = up.key.iter().map(String::as_str).collect();
         let ec = &facts["resources"][res]["exposeCreate"];
         if facts["externalStorage"].is_null() || ec.is_null() {
             return rej("WIRE.ADAPTER_UNSUPPORTED", "upsert requires an adopted MySQL schema with a declared create");
         }
-        spike_v3_write::conflict::conflict_values(facts, res, &key, &up.candidate, wire)?;
+        aip_write::conflict::conflict_values(facts, res, &key, &up.candidate, wire)?;
         let allowed: Vec<&str> = ec["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let mut row = vec![];
         for (field, value) in &up.candidate {
             if !allowed.contains(&field.as_str()) {
                 return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{res}.{field}`는 생성 계약에 없음"));
             }
-            row.push((field.clone(), spike_v3_write::literal(facts, res, field, value, wire)?));
+            row.push((field.clone(), aip_write::literal(facts, res, field, value, wire)?));
         }
         let name = format!("{res}.{}", up.transition);
-        let (_, tr, ex) = spike_v3_write::exposed(facts, &name)?;
-        spike_v3_write::keys(&up.update, &["values", "expect", "input"], "upsert update")?;
-        spike_v3_write::apply_input(facts, res, tr, &up.update, wire)?;
+        let (_, tr, ex) = aip_write::exposed(facts, &name)?;
+        aip_write::keys(&up.update, &["values", "expect", "input"], "upsert update")?;
+        aip_write::apply_input(facts, res, tr, &up.update, wire)?;
         validate_conditional_update_effects(facts, res, tr)?;
         refuse_limited_arithmetic(facts, res, tr)?;
         if ex["internal"] == true || !ex["target"].as_array().is_some_and(|forms| forms.iter().any(|form| form == "id")) {
@@ -2184,8 +2184,8 @@ impl Session<'_> {
             .map(|(field, _)| field.as_str())
             .filter(|field| *field != "id" && !row.iter().any(|(given, _)| given == field))
             .collect();
-        let reads_id = spike_v3_write::allow_reads_omitted(allow, &["id"]);
-        if reads_id || spike_v3_write::allow_reads_omitted(allow, &omitted) {
+        let reads_id = aip_write::allow_reads_omitted(allow, &["id"]);
+        if reads_id || aip_write::allow_reads_omitted(allow, &omitted) {
             return rej("WIRE.UNSUPPORTED", format!("`{res}` upsert의 create allow가 요청에 없는 필드를 읽음. 그 필드를 값으로 보내야 함"));
         }
         let mut cx = self.ctx(caller.actor_id, &caller.now, !self.knobs.skip_policy_lock);
@@ -2340,7 +2340,7 @@ impl Session<'_> {
                         let mut row = Vec::with_capacity(values.len());
                         for (field, constant, source) in &values {
                             let literal = match source {
-                                None => spike_v3_write::literal(facts, target, field, constant, wire)?,
+                                None => aip_write::literal(facts, target, field, constant, wire)?,
                                 Some(path) => {
                                     let source = direct_compose_field(path).ok_or_else(|| internal("compose source not validated"))?;
                                     let value = snapshots
@@ -2499,7 +2499,7 @@ impl Session<'_> {
                 }
                 let mut cx = self.ctx(None, "", false);
                 let cond = cx.cond(&enf["where"], &env).map_err(internal)?;
-                let kind = spike_v2_read::id_wire::id_cast(facts, rf["fields"][per]["ty"].as_str().unwrap_or(""));
+                let kind = aip_read::id_wire::id_cast(facts, rf["fields"][per]["ty"].as_str().unwrap_or(""));
                 let marks: Vec<String> = groups.iter().map(|g| cx.params.bind(Some(g.clone()), kind)).collect();
                 let group = cx.qualified("t", &per_col);
                 let sql = format!(
@@ -2550,7 +2550,7 @@ fn arithmetic_domain(ty: &str) -> Option<(u8, i128, i128)> {
     if ty == "Int" {
         return Some((0, i128::from(i64::MIN), i128::from(i64::MAX)));
     }
-    let (precision, scale) = spike_v2_read::scalar::decimal_type(ty)?;
+    let (precision, scale) = aip_read::scalar::decimal_type(ty)?;
     if precision > 35 || scale > 18 {
         return None;
     }
@@ -2639,9 +2639,9 @@ fn snapshot_literal(facts: &Value, target: &str, field: &str, value: &Value) -> 
     let ty = facts["resources"][target]["fields"][field]["ty"].as_str().ok_or_else(|| internal("snapshot type missing"))?.trim_end_matches('?');
     if (ty.starts_with("Ref<") || ty.starts_with("Id<")) && value.is_i64() {
         let id = value.as_i64().ok_or_else(|| internal("snapshot id missing"))?;
-        return spike_v3_write::literal(facts, target, field, &json!(id.to_string()), IdWire::DecimalString);
+        return aip_write::literal(facts, target, field, &json!(id.to_string()), IdWire::DecimalString);
     }
-    spike_v3_write::literal(facts, target, field, value, IdWire::DecimalString)
+    aip_write::literal(facts, target, field, value, IdWire::DecimalString)
 }
 
 fn references_changed_field(value: &Value, assignments: &Map<String, Value>, same_actor_resource: bool) -> bool {
@@ -2744,7 +2744,7 @@ fn refuse_limited_arithmetic(facts: &Value, res: &str, tr: &str) -> Result<(), R
                 let decimal = !int_only
                     && term["lit"]
                         .as_str()
-                        .is_some_and(|s| spike_v2_read::scalar::parse(facts, ty, &json!(s)).is_ok() && scaled_units(s, scale).is_some_and(|n| n > 0));
+                        .is_some_and(|s| aip_read::scalar::parse(facts, ty, &json!(s)).is_ok() && scaled_units(s, scale).is_some_and(|n| n > 0));
                 let argument = term["input"].as_str().is_some_and(|name| {
                     inputs.is_some_and(|items| {
                         items.iter().any(|field| {
@@ -2855,7 +2855,7 @@ fn err(e: Reject) -> Value {
 fn principal_key(actor: Option<i64>, wire: IdWire) -> String {
     let mut principal = actor.map_or_else(|| "anonymous".to_string(), |id| format!("actor:{id}"));
     // SEC-02: a receipt of one active tenant must never replay under another.
-    principal.push_str(&spike_v3_write::tenant_ctx::namespace());
+    principal.push_str(&aip_write::tenant_ctx::namespace());
     if wire == IdWire::Legacy { principal } else { format!("{principal}:ids:{}", wire.label()) }
 }
 
@@ -3014,17 +3014,17 @@ async fn attempt(
             .await
         {
             // The key lock serializes a key, so a duplicate means another writer used a different lock path: run it again.
-            return err(if e.code == "WIRE.ALREADY_EXISTS" { spike_v3_write::serialization_conflict("멱등 기록") } else { e });
+            return err(if e.code == "WIRE.ALREADY_EXISTS" { aip_write::serialization_conflict("멱등 기록") } else { e });
         }
         result
     };
-    if started.elapsed().as_millis() + u128::from(spike_v3_write::COMMIT_MARGIN_MS) >= u128::from(WRITE_DEADLINE_MS) {
+    if started.elapsed().as_millis() + u128::from(aip_write::COMMIT_MARGIN_MS) >= u128::from(WRITE_DEADLINE_MS) {
         let _ = fenced.rollback().await;
         return json!({"ok": false, "code": "WIRE.DEADLINE_EXCEEDED"});
     }
     match fenced.commit_classified(|| commit_sent.store(true, std::sync::atomic::Ordering::SeqCst)).await {
         Ok(()) => committed,
-        Err(CommitFailure::NotSent) => json!({"ok": false, "code": spike_v3_write::lost_before_commit().code}),
+        Err(CommitFailure::NotSent) => json!({"ok": false, "code": aip_write::lost_before_commit().code}),
         // COMMIT left and the connection then failed: whether the server committed cannot be known from here.
         Err(CommitFailure::Unknown) => json!({"ok": false, "code": "WIRE.COMMIT_UNKNOWN"}),
         Err(CommitFailure::Rejected { code }) => {
@@ -3042,7 +3042,7 @@ fn retryable_owned_write(result: &Value, tries: usize) -> bool {
     result["code"] == "WIRE.CONFLICT"
         && result["msg"]
             .as_str()
-            .is_some_and(|msg| spike_v3_write::retry_owned_transaction(&Reject { code: "WIRE.CONFLICT", msg: msg.to_string() }, tries))
+            .is_some_and(|msg| aip_write::retry_owned_transaction(&Reject { code: "WIRE.CONFLICT", msg: msg.to_string() }, tries))
 }
 
 /// `/apply` over MySQL: validation, the deadline, the bounded retry loop and the COMMIT classification are the
@@ -3055,7 +3055,7 @@ pub async fn handle_apply(driver: &MysqlDriver, fence: &MysqlDeploymentFence, fa
     let req_text = req.to_string();
     let principal = principal_key(caller.actor_id, wire);
     // A transition whose policy reads other rows runs SERIALIZABLE, and a serialization failure is run again by the server.
-    let serializable = spike_v3_write::write_needs_serializable(facts, req);
+    let serializable = aip_write::write_needs_serializable(facts, req);
     let started = std::time::Instant::now();
     let commit_sent = std::sync::atomic::AtomicBool::new(false);
     let operation = async {
@@ -3067,7 +3067,7 @@ pub async fn handle_apply(driver: &MysqlDriver, fence: &MysqlDeploymentFence, fa
                 return result;
             }
             tries += 1;
-            spike_v3_write::retry_backoff(tries).await;
+            aip_write::retry_backoff(tries).await;
         }
     };
     match tokio::time::timeout(std::time::Duration::from_millis(WRITE_DEADLINE_MS), operation).await {
@@ -3134,7 +3134,7 @@ mod conditional_effect_tests {
         use super::{classify_code, err, retryable_owned_write};
         let deadlock = err(classify_code("update", 1213));
         assert!(retryable_owned_write(&deadlock, 0));
-        assert!(!retryable_owned_write(&deadlock, spike_v3_write::SERIALIZATION_RETRIES));
+        assert!(!retryable_owned_write(&deadlock, aip_write::SERIALIZATION_RETRIES));
         for result in [
             json!({"code":"WIRE.CONFLICT","msg":"optimistic expectation failed"}),
             json!({"code":"WIRE.COMMIT_UNKNOWN","msg":deadlock["msg"]}),
@@ -3148,8 +3148,8 @@ mod conditional_effect_tests {
     #[test]
     fn explicit_bundle_targets_merge_compose_and_apply_in_stable_order() {
         use super::{ApplyPlan, ApplyTarget, BundleOp, ComposePlan, TargetSpec, explicit_bundle_targets};
-        use spike_v2_read::id_wire::EntityId;
-        use spike_v3_write::ApplyInput;
+        use aip_read::id_wire::EntityId;
+        use aip_write::ApplyInput;
         let ex = json!({});
         let apply = |res, ids| {
             BundleOp::Apply(ApplyPlan {

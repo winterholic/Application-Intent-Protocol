@@ -1,7 +1,6 @@
 """Password hashing that reads and writes the Werkzeug 3.0.2 layout (`method$salt$hexdigest`).
 
-The original FaceReview stores `werkzeug.security.generate_password_hash` output, and its requirements pin
-Werkzeug==3.0.2 (bcrypt is listed but never imported by the service). Only the standard library is used so the same
+Compatible with the documented Werkzeug 3.0.2 password hash layout. Only the standard library is used so the same
 file can run inside the network-less extension sandbox. Unlike Werkzeug it refuses parameters outside fixed bounds,
 because a stored hash is data: an oversized scrypt `n` or pbkdf2 iteration count must not become a memory or CPU bomb.
 """

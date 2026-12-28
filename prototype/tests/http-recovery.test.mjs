@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {connectTypedApply} from '../../spikes/spike-v6-transport/client/typed.ts';
-import {WriteUnsettled} from '../../spikes/spike-v6-transport/client/transport.ts';
+import {connectTypedApply} from '../../crates/aip-transport/client/typed.ts';
+import {WriteUnsettled} from '../../crates/aip-transport/client/transport.ts';
 
 const binding = {fingerprint: 'a'.repeat(64), idWire: 'decimal-string-v13'};
 const request = {apply: 'Event.check', target: {ids: ['11']}};

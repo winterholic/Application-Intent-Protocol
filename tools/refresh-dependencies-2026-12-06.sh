@@ -16,14 +16,14 @@ fi
 manifests=(
   Cargo.toml
   prototype/Cargo.toml
-  spikes/spike-v1-fixture/Cargo.toml
-  spikes/spike-v2-read/Cargo.toml
-  spikes/spike-v3-write/Cargo.toml
-  spikes/spike-v4-worker/Cargo.toml
-  spikes/spike-v5-sdk/Cargo.toml
-  spikes/spike-v6-transport/Cargo.toml
+  crates/aip-definition/Cargo.toml
+  crates/aip-read/Cargo.toml
+  crates/aip-write/Cargo.toml
+  crates/aip-worker/Cargo.toml
+  crates/aip-sdk-gen/Cargo.toml
+  crates/aip-transport/Cargo.toml
   spikes/spike-v7-migrate/Cargo.toml
-  spikes/spike-v11-dev-checks/Cargo.toml
+  crates/aip-definition-checks/Cargo.toml
 )
 
 for manifest in "${manifests[@]}"; do
@@ -40,7 +40,7 @@ done
 # (which proposed a downgrade of socket.io-client). Only override the vulnerable ws
 # transitive dependency within major 8. Registry resolution and audit must succeed.
 (
-  cd spikes/spike-v6-transport/tests/socketio-client
+  cd crates/aip-transport/tests/socketio-client
   npm pkg set 'overrides.ws=^8.22.3'
   npm install --package-lock-only --ignore-scripts
   npm ci --ignore-scripts

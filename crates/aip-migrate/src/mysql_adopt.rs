@@ -13,7 +13,7 @@ use crate::mysql_driver::{META_TABLE, MysqlDriver, begin_meta_bootstrap, catalog
 use crate::mysql_external::view_statements;
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Row, TxOpts, from_row_opt};
-use spike_v2_read::external::Mapping;
+use aip_read::external::Mapping;
 
 const MODE: &str = "mysql-external-v1";
 const JOURNAL_TABLE: &str = "aip_journal";
@@ -111,7 +111,7 @@ fn type_problem(facts: &Value, field: &Value, column: &ColumnInfo) -> Option<Str
     let base = ty.trim_end_matches('?');
     let is_id_like = base.starts_with("Id<") || base.starts_with("Ref<");
     if is_id_like {
-        return match spike_v2_read::id_wire::id_cast(facts, base) {
+        return match aip_read::id_wire::id_cast(facts, base) {
             "uuid" => {
                 let fits = match column.data_type.as_str() {
                     "char" => column.max_chars == Some(36),
@@ -153,7 +153,7 @@ fn type_problem(facts: &Value, field: &Value, column: &ColumnInfo) -> Option<Str
             _ => Some(format!("enum은 ENUM·CHAR·VARCHAR 컬럼이어야 함(실제 {})", column.column_type)),
         };
     }
-    if let Some((precision, scale)) = spike_v2_read::scalar::decimal_type(base) {
+    if let Some((precision, scale)) = aip_read::scalar::decimal_type(base) {
         let expected = format!("decimal({precision},{scale})");
         return (column.column_type != expected).then(|| format!("{expected} 컬럼이어야 함(실제 {})", column.column_type));
     }
@@ -194,14 +194,14 @@ async fn validate<Q: Queryable>(
     catalog: &crate::mysql_catalog::CanonicalSchemaCatalog,
 ) -> Result<(), Value> {
     let resources = facts["resources"].as_object().ok_or_else(|| failure("facts에 resources가 없음"))?;
-    if !spike_v2_read::external::valid_name(&mapping.schema) || mapping.schema == meta_schema || mapping.tables.len() != resources.len() {
+    if !aip_read::external::valid_name(&mapping.schema) || mapping.schema == meta_schema || mapping.tables.len() != resources.len() {
         return Err(failure("원본/인프라 schema는 서로 달라야 하며 모든 resource 매핑이 필요함"));
     }
     let footprint = crate::write_footprint::WriteFootprint::from_facts(facts);
     let mut used = BTreeSet::new();
     for (res, rf) in resources {
         let table = mapping.tables.get(res).ok_or_else(|| failure("resource 테이블 매핑 누락"))?;
-        if !spike_v2_read::external::valid_name(&table.table) || !used.insert(&table.table) || sqlgen::snake(res).starts_with("aip_") {
+        if !aip_read::external::valid_name(&table.table) || !used.insert(&table.table) || sqlgen::snake(res).starts_with("aip_") {
             return Err(failure("테이블 매핑 충돌·식별자 오류"));
         }
         let (manifest, foreign_keys) = catalog.get(&table.table).ok_or_else(|| failure(&format!("매핑 테이블이 원본 schema에 없음: {res}")))?;
@@ -222,7 +222,7 @@ async fn validate<Q: Queryable>(
         let mut mapped = BTreeSet::new();
         for (field, fd) in fields {
             let physical = table.columns.get(field).ok_or_else(|| failure("컬럼 매핑 누락"))?;
-            if !spike_v2_read::external::valid_name(physical) || !mapped.insert(physical.clone()) {
+            if !aip_read::external::valid_name(physical) || !mapped.insert(physical.clone()) {
                 return Err(failure("컬럼 매핑 중복·식별자 오류"));
             }
             let column = live.iter().find(|column| &column.name == physical).ok_or_else(|| failure("매핑 컬럼이 없음"))?;

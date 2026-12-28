@@ -102,7 +102,7 @@ def exercise(db_url, binary, tsc, shared, sdk_mode, wire, lang):
         with tempfile.TemporaryDirectory(prefix="case-", dir=shared) as temp:
             directory = Path(temp)
             source = directory / "recruitment.aip"
-            canonical = ROOT.parent / "spikes/spike-v1-fixture/fixture/recruitment.aip"
+            canonical = ROOT.parent / "crates/aip-definition/fixture/recruitment.aip"
             source.write_text(canonical.read_text())
             init = json.loads(run([binary, "init", str(source), "--schema", schema, "--db-url", db_url]))
             if not init.get("ok") or init.get("schema") != schema:
@@ -160,7 +160,7 @@ def exercise(db_url, binary, tsc, shared, sdk_mode, wire, lang):
                 else:
                     raise RuntimeError("type negative control unexpectedly compiled: " + expression)
 
-            extensions = ROOT.parent / "spikes/spike-v4-worker/extensions"
+            extensions = ROOT.parent / "crates/aip-worker/extensions"
             process = subprocess.Popen([
                 binary, "serve", str(source), "--schema", schema, "--db-url", db_url,
                 "--listen", "127.0.0.1:0", "--wire", wire, "--dev-actor", "1", "--dev-token-ttl", "60",

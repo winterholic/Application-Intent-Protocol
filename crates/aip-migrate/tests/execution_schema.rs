@@ -1,5 +1,5 @@
 use serde_json::json;
-use spike_v1_fixture::{Form, load_str};
+use aip_definition::{Form, load_str};
 
 #[test]
 fn job_declarations_add_managed_storage_without_changing_sync_schemas() {

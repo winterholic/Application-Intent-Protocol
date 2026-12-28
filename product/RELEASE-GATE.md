@@ -49,7 +49,7 @@
 
 후보 `4e78ddb`는 `99dd719`(main의 한 시점)에 이 트랙의 수정 두 개(`b8da233`, `f896f72`)를 cherry-pick한 **로컬 커밋**이다. 같은 날 main에 들어온 MySQL 7.2.1 트랙의 진행 중 커밋 때문에 main(`f896f72` 시점)에서는 게이트의 앞 단계가 실패한다. 이 트랙의 파일이 아니어서 고치지 않았다.
 
-- `cargo fmt --all --check`: `spikes/spike-v6-transport/src/lib.rs`, `crates/aip-migrate/src/lib.rs`(mod 순서), `mysql_driver.rs`, `crates/aip-service/src/lib.rs`에서 diff.
+- `cargo fmt --all --check`: `crates/aip-transport/src/lib.rs`, `crates/aip-migrate/src/lib.rs`(mod 순서), `mysql_driver.rs`, `crates/aip-service/src/lib.rs`에서 diff.
 - `cargo clippy --workspace --lib --bins -- -D warnings`: `aip-service`의 `Gate::MysqlRuntime` variant가 기본 빌드에서 생성되지 않아 `dead_code` 오류.
 
 따라서 **main의 최종 커밋에 대해 게이트를 다시 실행해야 한다.** 위 표는 "main에서 MySQL 트랙의 미완 커밋을 뺀 트리"의 결과다.

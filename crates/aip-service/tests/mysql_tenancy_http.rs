@@ -8,7 +8,7 @@
 mod support;
 use aip_migrate::mysql_driver::mysql_async::prelude::Queryable;
 use serde_json::{Value, json};
-use spike_v6_transport::infrastructure::Infrastructure;
+use aip_transport::infrastructure::Infrastructure;
 use support::{Fixture, Options, SERIAL};
 
 const META: &str = "aip_t_mysql_tenancy";
@@ -144,7 +144,7 @@ async fn start_jobs() -> Fixture {
 }
 
 async fn start_jobs_with(infrastructure: Infrastructure) -> Fixture {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/spike-v6-transport/tests/fixtures/tenancy-surfaces").into();
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/aip-transport/tests/fixtures/tenancy-surfaces").into();
     principals(Fixture::start_tenant_jobs(Options { infrastructure, ..options() }, declaration(), dir).await).await
 }
 
@@ -341,7 +341,7 @@ async fn a_server_start_refuses_a_fence_that_is_missing_changed_or_unreadable() 
     let _serial = SERIAL.lock().await;
     let f = start().await;
     let model =
-        spike_v6_transport::tenancy::TenancyConfig::clone(&serde_json::from_value(declaration()).unwrap()).validate_external(&f.facts).unwrap();
+        aip_transport::tenancy::TenancyConfig::clone(&serde_json::from_value(declaration()).unwrap()).validate_external(&f.facts).unwrap();
     let fence = aip_service::mysql_tenancy::fence(&model);
     let check = || aip_service::mysql_tenancy::verify(&f.runtime, META, &f.facts, &f.mapping, &fence);
     check().await.unwrap();
@@ -399,7 +399,7 @@ async fn a_tenant_header_sent_to_a_server_without_tenancy_is_refused_not_ignored
 #[ignore = "requires a run-owned MySQL 8.4 fixture on AIP_TEST_MYSQL_URL"]
 async fn a_tenant_rate_policy_is_shared_by_its_members_and_not_by_other_tenants() {
     let _serial = SERIAL.lock().await;
-    let policy: spike_v6_transport::admission::RatePolicy =
+    let policy: aip_transport::admission::RatePolicy =
         serde_json::from_value(json!({"name": "tenant-reads", "scope": "tenant", "routes": ["read"], "actions": [], "limit": 4, "window_ms": 60000}))
             .unwrap();
     let f = start_with(Infrastructure { rate_policies: vec![policy], ..Default::default() }).await;
@@ -544,8 +544,8 @@ async fn surfaces_a_mysql_deployment_does_not_have_keep_their_adapter_refusal_un
     f.server.shutdown().await.unwrap();
 }
 
-fn principal(subject: &str, tenant: &str) -> spike_v6_transport::triggers::ServicePrincipal {
-    spike_v6_transport::triggers::ServicePrincipal { issuer: "https://issuer.test".into(), subject: subject.into(), tenant: Some(tenant.into()) }
+fn principal(subject: &str, tenant: &str) -> aip_transport::triggers::ServicePrincipal {
+    aip_transport::triggers::ServicePrincipal { issuer: "https://issuer.test".into(), subject: subject.into(), tenant: Some(tenant.into()) }
 }
 
 /// What a handler's job saw, from the events it left in the tenant it ran in (read as the principal itself, `user-N`, through `tN`).
@@ -593,7 +593,7 @@ async fn wait_for_events(f: &Fixture, actor: i64, tenant: &str, count: usize) ->
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires a run-owned MySQL 8.4 fixture on AIP_TEST_MYSQL_URL and node"]
 async fn triggers_run_in_their_tenant_and_fail_closed_without_the_membership() {
-    use spike_v6_transport::triggers::{MessageHandler, OutboxHandler, Schedule, Triggers};
+    use aip_transport::triggers::{MessageHandler, OutboxHandler, Schedule, Triggers};
     let _serial = SERIAL.lock().await;
     let outbox = |tenant: &str| OutboxHandler { topic: "note.sealed".into(), operation: "onSealed".into(), principal: principal("user-3", tenant) };
     let messages = |tenant: &str| MessageHandler {
@@ -606,7 +606,7 @@ async fn triggers_run_in_their_tenant_and_fail_closed_without_the_membership() {
         schedules: vec![Schedule {
             name: "tick".into(),
             operation: "tick".into(),
-            cron: spike_v6_transport::schedule::Cron::parse("* * * * *", "Asia/Seoul").unwrap(),
+            cron: aip_transport::schedule::Cron::parse("* * * * *", "Asia/Seoul").unwrap(),
             input: json!({}),
             principal: principal("user-1", "1"),
             misfire_grace: std::time::Duration::from_secs(120),
@@ -643,7 +643,7 @@ async fn triggers_run_in_their_tenant_and_fail_closed_without_the_membership() {
     assert!(owners.iter().all(|row| row[0].as_deref().is_some_and(|o| o.contains("|tenant="))), "{owners:?}");
     // The principal leaves tenant 2. What it has in tenant 2's scope waits, because the handler fails closed; tenant 1 is unaffected.
     f.sql(&format!("UPDATE `{SOURCE}`.membership SET active = 0 WHERE user_id = 3 AND org_id = 2")).await;
-    let owner = spike_v1_fixture::digest(&json!(["https://issuer.test", "user-3", 3, 0]));
+    let owner = aip_definition::digest(&json!(["https://issuer.test", "user-3", 3, 0]));
     let waiting = aip_migrate::mysql_messages::MysqlMessageStore::new(META).unwrap();
     let mut conn = f.admin.pool().get_conn().await.unwrap();
     waiting

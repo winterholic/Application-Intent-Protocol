@@ -39,12 +39,12 @@ jobs:
           # Never include unrelated files or credentials in a candidate.
           while IFS= read -r file; do
             case "$file" in
-              Cargo.lock|prototype/Cargo.lock|spikes/*/Cargo.lock|spikes/spike-v6-transport/tests/socketio-client/package.json|spikes/spike-v6-transport/tests/socketio-client/package-lock.json) ;;
+              Cargo.lock|prototype/Cargo.lock|spikes/*/Cargo.lock|crates/aip-transport/tests/socketio-client/package.json|crates/aip-transport/tests/socketio-client/package-lock.json) ;;
               *) echo "Unexpected changed file: $file" >&2; exit 1 ;;
             esac
           done < <(git diff --name-only HEAD)
           git diff --check HEAD
-          git diff --binary HEAD -- Cargo.lock prototype/Cargo.lock 'spikes/*/Cargo.lock' spikes/spike-v6-transport/tests/socketio-client/package.json spikes/spike-v6-transport/tests/socketio-client/package-lock.json > "$out/dependencies.patch"
+          git diff --binary HEAD -- Cargo.lock prototype/Cargo.lock 'spikes/*/Cargo.lock' crates/aip-transport/tests/socketio-client/package.json crates/aip-transport/tests/socketio-client/package-lock.json > "$out/dependencies.patch"
           printf 'source_sha=%s\nresolution_and_audit=%s\n' "$(git rev-parse HEAD)" "$RESOLUTION_OUTCOME" > "$out/status.txt"
           sha256sum "$out/dependencies.patch" > "$out/sha256.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -97,87 +97,87 @@ jobs:
           echo "$RUNNER_TEMP/aip-focused-python/bin" >> "$GITHUB_PATH"
       - name: DATA-01 through DATA-13 focused PostgreSQL tests
         run: >-
-          cargo test --manifest-path spikes/spike-v2-read/Cargo.toml --locked --target-dir target
+          cargo test --manifest-path crates/aip-read/Cargo.toml --locked --target-dir target
           --test aggregate_extended --test aggregate_sum_product --test grouped_report
           --test relation_query --test nested_traverse --test nullable_cursor
           --test filter_tree --test full_text --test aggregate_order_filter --test window --no-fail-fast -- --test-threads=1
       - name: DATA-14 window declarations, five-form facts and refusals
         if: success() || failure()
-        run: cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test window
+        run: cargo test --manifest-path crates/aip-definition/Cargo.toml --locked --target-dir target --test window
       - name: DATA-21 upsert declarations, five-form facts and refusals
         if: success() || failure()
-        run: cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test upsert
+        run: cargo test --manifest-path crates/aip-definition/Cargo.toml --locked --target-dir target --test upsert
       - name: DATA-21 natural-key upsert on PostgreSQL (concurrency, cross-tenant, rollback)
         if: success() || failure()
         run: >-
-          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target
+          cargo test --manifest-path crates/aip-transport/Cargo.toml --locked --target-dir target
           --test upsert_public --test internal_upsert_journal -- --test-threads=1
       - name: DATA-22 no server query cache (freshness, actor isolation, no-store replies)
         if: success() || failure()
         run: |
-          cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test no_server_cache
-          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test server_cache_none
+          cargo test --manifest-path crates/aip-definition/Cargo.toml --locked --target-dir target --test no_server_cache
+          cargo test --manifest-path crates/aip-transport/Cargo.toml --locked --target-dir target --test server_cache_none
       - name: DATA-14 window projections through the HTTP read handler
         if: success() || failure()
-        run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test window_read -- --test-threads=1
+        run: cargo test --manifest-path crates/aip-transport/Cargo.toml --locked --target-dir target --test window_read -- --test-threads=1
       - name: DATA-16 compiler arithmetic
         if: success() || failure()
-        run: cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test expr_arith
+        run: cargo test --manifest-path crates/aip-definition/Cargo.toml --locked --target-dir target --test expr_arith
       - name: DATA-16 PostgreSQL write arithmetic and rollback
         if: success() || failure()
-        run: cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --test expr_arith -- --test-threads=1
+        run: cargo test --manifest-path crates/aip-write/Cargo.toml --locked --target-dir target --test expr_arith -- --test-threads=1
       - name: DATA-20 atomic bundle preflight
         if: success() || failure()
         run: >-
-          cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --lib bundle_preflight_tests::
+          cargo test --manifest-path crates/aip-write/Cargo.toml --locked --target-dir target --lib bundle_preflight_tests::
       - name: DATA-20 and DATA-21 PostgreSQL bundle and uniqueness contracts
         if: success() || failure()
         run: >-
-          cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target
+          cargo test --manifest-path crates/aip-write/Cargo.toml --locked --target-dir target
           --test expr_refs --test expr_compose_bundle --no-fail-fast -- --test-threads=1
       - name: DATA-17 through DATA-19 worker value boundaries
         if: success() || failure()
         run: |
           set -euo pipefail
           for test in list_domains_match_at_legacy_and_typed_worker_boundaries nested_records_reject_missing_required_and_extra_fields_on_both_wires int64_and_float_are_distinct_on_legacy_and_typed_wires; do
-            cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --lib "$test"
+            cargo test --manifest-path crates/aip-worker/Cargo.toml --locked --target-dir target --lib "$test"
           done
           # Scalar literal and nullable-key parity also matter for structured worker outputs.
-          cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --lib value_tests::
+          cargo test --manifest-path crates/aip-worker/Cargo.toml --locked --target-dir target --lib value_tests::
       - name: DATA-17 through DATA-19 real Node and Python worker round trips
         if: success() || failure()
         run: >-
-          cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target
+          cargo test --manifest-path crates/aip-worker/Cargo.toml --locked --target-dir target
           --test value_boundary -- --test-threads=1
       - name: Focused Rust formatting
         if: success() || failure()
         run: |
           set -euo pipefail
-          cargo fmt --manifest-path spikes/spike-v3-write/Cargo.toml -- --check
-          cargo fmt --manifest-path spikes/spike-v2-read/Cargo.toml -- --check
-          cargo fmt --manifest-path spikes/spike-v4-worker/Cargo.toml -- --check
-          cargo fmt --manifest-path spikes/spike-v5-sdk/Cargo.toml -- --check
-          cargo fmt --manifest-path spikes/spike-v1-fixture/Cargo.toml -- --check
+          cargo fmt --manifest-path crates/aip-write/Cargo.toml -- --check
+          cargo fmt --manifest-path crates/aip-read/Cargo.toml -- --check
+          cargo fmt --manifest-path crates/aip-worker/Cargo.toml -- --check
+          cargo fmt --manifest-path crates/aip-sdk-gen/Cargo.toml -- --check
+          cargo fmt --manifest-path crates/aip-definition/Cargo.toml -- --check
           cargo fmt -p aip-migrate -- --check
       - name: DATA-23 shared scalar literal domains
         if: success() || failure()
         run: >-
-          cargo test --manifest-path spikes/spike-v2-read/Cargo.toml --locked --target-dir target --lib scalar_domain_tests
+          cargo test --manifest-path crates/aip-read/Cargo.toml --locked --target-dir target --lib scalar_domain_tests
       - name: DATA-21 and DATA-24 migration unique key and relation names
         if: success() || failure()
         run: |
           set -euo pipefail
           cargo test --locked -p aip-migrate --lib imported_unique_keys_follow_compiler_member_and_declaration_rules
           cargo test --locked -p aip-migrate --lib generated_relation_namespace_detects_conditional_tables_and_explicit_indexes
-          cargo test --manifest-path spikes/spike-v2-read/Cargo.toml --locked --target-dir target --lib explicit_index_names_fail_before_sql_generation_on_collision_or_truncation
+          cargo test --manifest-path crates/aip-read/Cargo.toml --locked --target-dir target --lib explicit_index_names_fail_before_sql_generation_on_collision_or_truncation
       - name: Generated TS and Python contract regressions
         if: success() || failure()
         run: >-
           npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund &&
-          cargo test --manifest-path spikes/spike-v5-sdk/Cargo.toml --locked --target-dir target
+          cargo test --manifest-path crates/aip-sdk-gen/Cargo.toml --locked --target-dir target
           --test relation_query_codegen --test grouped_report_codegen --test window_codegen --test upsert_codegen --test general_update --no-fail-fast
       - name: SDK and harness regression evidence
         if: success() || failure()
         run: |
-          node --test prototype/tests/read-decoder.test.mjs spikes/spike-v5-sdk/sdk/cache.test.ts spikes/spike-v6-transport/client/grouped-report.test.ts spikes/spike-v6-transport/client/window.test.ts spikes/spike-v6-transport/client/upsert.test.ts spikes/spike-v6-transport/client/scalar-validation.test.ts spikes/spike-v6-transport/client/traverse-many.test.ts product/tests/fixtures/expr-apps/lib/results.test.mjs product/tests/fixtures/expr-apps/lib/service-process.test.mjs plan-docs/backend-capability/check-crosswalk.test.mjs plan-docs/backend-capability/status-report.test.mjs product/tests/sdk-compatibility-reads.test.ts spikes/spike-v6-transport/client/query-websocket.test.ts spikes/spike-v6-transport/client/read-sse-refusal.test.ts spikes/spike-v6-transport/client/operation-stream.test.ts spikes/spike-v6-transport/client/websocket.test.ts spikes/spike-v6-transport/client/infrastructure.test.ts spikes/spike-v6-transport/client/privacy.test.ts product/tests/sdk-on-behalf-of.test.ts
+          node --test prototype/tests/read-decoder.test.mjs crates/aip-sdk-gen/sdk/cache.test.ts crates/aip-transport/client/grouped-report.test.ts crates/aip-transport/client/window.test.ts crates/aip-transport/client/upsert.test.ts crates/aip-transport/client/scalar-validation.test.ts crates/aip-transport/client/traverse-many.test.ts product/tests/fixtures/expr-apps/lib/results.test.mjs product/tests/fixtures/expr-apps/lib/service-process.test.mjs plan-docs/backend-capability/check-crosswalk.test.mjs plan-docs/backend-capability/status-report.test.mjs product/tests/sdk-compatibility-reads.test.ts crates/aip-transport/client/query-websocket.test.ts crates/aip-transport/client/read-sse-refusal.test.ts crates/aip-transport/client/operation-stream.test.ts crates/aip-transport/client/websocket.test.ts crates/aip-transport/client/infrastructure.test.ts crates/aip-transport/client/privacy.test.ts product/tests/sdk-on-behalf-of.test.ts
           python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_test product.tests.python_sdk_contract_test product.tests.python_sdk_compatibility_reads_test product.tests.python_sdk_read_sse_test product.tests.python_sdk_operation_stream_test product.tests.python_sdk_read_ws_test product.tests.python_sdk_event_ws_test product.tests.python_sdk_on_behalf_of_test product.tests.python_sdk_privacy_test

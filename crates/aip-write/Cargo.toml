@@ -1,0 +1,20 @@
+[package]
+name = "aip-write"
+version.workspace = true
+edition = "2021"
+publish = false
+license.workspace = true
+
+[dependencies]
+aip-execution = { path = "../aip-execution" }
+aip-definition = { path = "../aip-definition" }
+aip-read = { path = "../aip-read" }
+serde_json = "1.0.151"
+tokio = { version = "1.53.1", features = ["rt", "rt-multi-thread", "macros", "time"] }
+tokio-postgres = "0.7.18"
+
+[dev-dependencies]
+aip-read = { path = "../aip-read", features = ["test-db"] }
+aip-crypto = { path = "../aip-crypto" }
+aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+aip-test-fault-proxy = { path = "../aip-test-fault-proxy" }

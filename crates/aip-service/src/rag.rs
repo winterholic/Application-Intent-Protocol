@@ -96,7 +96,7 @@ pub async fn build(
     config: &Config,
     database_url: &str,
     schema: &str,
-    pool_options: spike_v6_transport::pool::PoolOptions,
+    pool_options: aip_transport::pool::PoolOptions,
 ) -> Result<(Arc<RagEngine>, bool), String> {
     // With client indexing every principal writes into the corpus, so without a per-owner share the first one to fill the
     // corpus makes indexing fail for everyone else. The share is a capacity decision, so it has to be stated.
@@ -164,7 +164,7 @@ pub async fn build(
         })
         .collect();
     let factory = Arc::new(
-        spike_v6_transport::rag_transport::RagConnectionFactory::new(database_url.to_owned(), pool_options)
+        aip_transport::rag_transport::RagConnectionFactory::new(database_url.to_owned(), pool_options)
             .map_err(|_| "RAG 저장소 연결 풀 설정 오류(db_pool 한계 확인)".to_owned())?,
     );
     let storage_schema = aip_execution::infrastructure_schema(schema).map_err(|_| "배포 schema 이름이 RAG 저장소 schema로 쓸 수 없음".to_owned())?;
@@ -182,10 +182,10 @@ pub async fn provision(
     _config: &Config,
     database_url: &str,
     schema: &str,
-    pool_options: spike_v6_transport::pool::PoolOptions,
+    pool_options: aip_transport::pool::PoolOptions,
 ) -> Result<(), String> {
     let factory = Arc::new(
-        spike_v6_transport::rag_transport::RagConnectionFactory::new(database_url.to_owned(), pool_options)
+        aip_transport::rag_transport::RagConnectionFactory::new(database_url.to_owned(), pool_options)
             .map_err(|_| "RAG 저장소 연결 풀 설정 오류".to_owned())?,
     );
     let storage_schema = aip_execution::infrastructure_schema(schema).map_err(|_| "배포 schema 이름 오류".to_owned())?;
@@ -230,7 +230,7 @@ mod tests {
 
     #[tokio::test]
     async fn client_indexing_requires_an_owner_share_for_every_corpus() {
-        let pool = spike_v6_transport::pool::PoolOptions::default();
+        let pool = aip_transport::pool::PoolOptions::default();
         let config: Config = serde_json::from_value(json!({"client_index":true,"corpora":[corpus("a",Some(20)),corpus("b",None)]})).unwrap();
         let failure = build(&config, "host=unused", "aip_app", pool).await.err().expect("must be rejected before any connection");
         assert!(failure.contains("'b'") && failure.contains("max_owner_chunks"), "{failure}");

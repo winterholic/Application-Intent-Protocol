@@ -253,18 +253,18 @@ impl PolicyHttpFixture {
 
     async fn cleanup(mut self) {
         self.stop_server().await;
-        let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+        let db = aip_read::connect_owned_with_url(DB).await.unwrap();
         db.batch_execute(&format!("DROP SCHEMA IF EXISTS {} CASCADE", self.schema)).await.unwrap();
     }
 }
 
 async fn policy_db_execute(schema: &str, statement: &str) {
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     db.batch_execute(&format!("SET search_path TO {schema}; {statement}")).await.unwrap();
 }
 
 async fn policy_vote_metrics(schema: &str) -> (i64, i64, i64, f64) {
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     let row = db
         .query_one(&format!("SELECT count(*), min(amount), max(amount), avg(amount)::float8 FROM {schema}.vote WHERE record_id=1"), &[])
         .await
@@ -316,7 +316,7 @@ async fn service_policy_http_fixture_with(app: &str, seed: &str) -> PolicyHttpFi
     )
     .unwrap();
     command(&config, &["init", file.to_str().unwrap()]).await;
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     db.batch_execute(&seed.replace("{schema}", &schema)).await.unwrap();
     command(&config, &["principal", "bind", "--subject", "policy-user", "--actor", "42"]).await;
     command(&config, &["principal", "bind", "--subject", "policy-peer", "--actor", "99"]).await;
@@ -363,19 +363,19 @@ async fn operation_only_service_preserves_principal_contract_revocation_and_depl
             let file = directory.join("app.aip");
             let source = format!(
                 "{}\noperation read waiting {{ input {{}} output {{ length: Int }} allow actor != null effect none deadline 2s implementation \"compute.waiting\" }}",
-                include_str!("../../../spikes/spike-v6-transport/tests/fixtures/operations.aip")
+                include_str!("../../../crates/aip-transport/tests/fixtures/operations.aip")
             );
             let workers = directory.join("workers");
             std::fs::create_dir(&workers).unwrap();
             let marker = directory.join("worker-started");
             let marker_literal = serde_json::to_string(marker.to_str().unwrap()).unwrap();
-            std::fs::write(workers.join("compute.mjs"), format!("{}\nimport {{ writeFileSync }} from 'node:fs';\nexport async function waiting() {{ writeFileSync({marker_literal}, 'started'); await new Promise(resolve => setTimeout(resolve, 800)); return {{length:1}}; }}", include_str!("../../../spikes/spike-v6-transport/tests/fixtures/operations/compute.mjs"))).unwrap();
-            std::fs::write(workers.join("compute.py"), format!("{}\nfrom pathlib import Path\nasync def waiting(input, ctx):\n    Path({marker_literal}).write_text('started')\n    await asyncio.sleep(0.8)\n    return {{'length': 1}}\n", include_str!("../../../spikes/spike-v6-transport/tests/fixtures/operations/compute.py"))).unwrap();
+            std::fs::write(workers.join("compute.mjs"), format!("{}\nimport {{ writeFileSync }} from 'node:fs';\nexport async function waiting() {{ writeFileSync({marker_literal}, 'started'); await new Promise(resolve => setTimeout(resolve, 800)); return {{length:1}}; }}", include_str!("../../../crates/aip-transport/tests/fixtures/operations/compute.mjs"))).unwrap();
+            std::fs::write(workers.join("compute.py"), format!("{}\nfrom pathlib import Path\nasync def waiting(input, ctx):\n    Path({marker_literal}).write_text('started')\n    await asyncio.sleep(0.8)\n    return {{'length': 1}}\n", include_str!("../../../crates/aip-transport/tests/fixtures/operations/compute.py"))).unwrap();
             std::fs::write(&file, &source).unwrap();
             std::fs::write(directory.join("jwks.json"), jwks.to_string()).unwrap();
             std::fs::write(&config, json!({"schema":schema,"database_url_env":"AIP_TEST_DATABASE","listen":"127.0.0.1:0","wire":wire,"allowed_origins":["https://app.example.com"],"auth":{"issuer":"https://issuer.example","audience":"aip-api","jwks":{"kind":"file","path":"jwks.json"}},"workers":{"directory":workers,"language":lang,"isolation":if cfg!(target_os = "macos") { "mac_net_deny" } else { "auto" }}}).to_string()).unwrap();
             command(&config, &["init", file.to_str().unwrap()]).await;
-            let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+            let db = aip_read::connect_owned_with_url(DB).await.unwrap();
             let outcome = AssertUnwindSafe(async {
                 if wire == "safe" {
                     let mismatched_config = directory.join("decimal.json");
@@ -452,7 +452,7 @@ async fn product_identity_migration_and_restart_use_the_same_contract() {
     std::fs::write(dir.path().join("jwks.json"),json!({"keys":[{"kty":"RSA","kid":"current","alg":"RS256","use":"sig","n":URL_SAFE_NO_PAD.encode(public.n().to_bytes_be()),"e":URL_SAFE_NO_PAD.encode(public.e().to_bytes_be())}]}).to_string()).unwrap();
     std::fs::write(&config,json!({"schema":schema,"database_url_env":"AIP_TEST_DATABASE","listen":"127.0.0.1:0","wire":"decimal","allowed_origins":["https://app.example.com"],"auth":{"issuer":"https://issuer.example","audience":"aip-api","jwks":{"kind":"file","path":"jwks.json"}}}).to_string()).unwrap();
     command(&config, &["init", file.to_str().unwrap()]).await;
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     let outcome=AssertUnwindSafe(async{
         db.batch_execute(&format!("INSERT INTO {schema}.member(id) VALUES(42),(99); INSERT INTO {schema}.event(id,member_id,checked,title,link,phase,date) VALUES(11,42,false,'owned','https://example.com','READY','2026-10-05Z'),(12,99,false,'other','https://example.com','READY','2026-10-05Z')")).await.unwrap();
         command(&config,&["principal","bind","--subject","user-42","--actor","42"]).await;
@@ -551,7 +551,7 @@ async fn service_data_semantics_hold_across_http_and_database_state() {
     std::fs::write(dir.path().join("jwks.json"), json!({"keys":[{"kty":"RSA","kid":"current","alg":"RS256","use":"sig","n":URL_SAFE_NO_PAD.encode(public.n().to_bytes_be()),"e":URL_SAFE_NO_PAD.encode(public.e().to_bytes_be())}]}).to_string()).unwrap();
     std::fs::write(&config, json!({"schema":schema,"database_url_env":"AIP_TEST_DATABASE","listen":"127.0.0.1:0","wire":"decimal","allowed_origins":["https://app.example.com"],"auth":{"issuer":"https://issuer.example","audience":"aip-api","jwks":{"kind":"file","path":"jwks.json"}}}).to_string()).unwrap();
     command(&config, &["init", file.to_str().unwrap()]).await;
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     let outcome = AssertUnwindSafe(async {
         db.batch_execute(&format!("INSERT INTO {schema}.member(id,name) VALUES(42,'Ada'); INSERT INTO {schema}.event(id,member_id,title,note,amount,phase,score,checked) VALUES {}; INSERT INTO {schema}.vote(id,event_id) VALUES {}", event_values.join(","), vote_values.join(","))).await.unwrap();
         command(&config, &["principal","bind","--subject","semantic-user","--actor","42"]).await;
@@ -666,7 +666,7 @@ async fn service_policy_default_deny_redaction_and_hidden_target_invariants() {
     )
     .unwrap();
     command(&config, &["init", file.to_str().unwrap()]).await;
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     let outcome = AssertUnwindSafe(async {
         db.batch_execute(&format!(
             "INSERT INTO {schema}.member(id,org) VALUES (42,'red'),(99,'red'),(100,'blue'); \
@@ -1262,7 +1262,7 @@ async fn decimal_sum_is_preserved_by_generated_typescript_and_python_sdks_over_p
     )
     .unwrap();
     command(&config, &["init", file.to_str().unwrap()]).await;
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     db.batch_execute(&format!(
         "INSERT INTO {schema}.member(id) VALUES (42);
          INSERT INTO {schema}.order(id,title) VALUES (1,'visible'),(2,'empty'),(3,'hidden-only'),(4,'overflow');
@@ -1416,7 +1416,7 @@ else:
     if let Some(child) = running.take() {
         stop(child).await;
     }
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     db.batch_execute(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE")).await.unwrap();
     if let Err(panic) = outcome {
         std::panic::resume_unwind(panic);

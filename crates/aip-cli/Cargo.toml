@@ -53,18 +53,6 @@ name = "mysql_job_ctx_capabilities"
 required-features = ["mysql"]
 
 [[test]]
-name = "mysql_facereview_reads"
-required-features = ["mysql"]
-
-[[test]]
-name = "mysql_facereview_recommend"
-required-features = ["mysql"]
-
-[[test]]
-name = "mysql_facereview_watch"
-required-features = ["mysql"]
-
-[[test]]
 name = "mysql_user_oauth_jobs"
 required-features = ["mysql"]
 
@@ -77,19 +65,7 @@ name = "mysql_external_effects"
 required-features = ["mysql"]
 
 [[test]]
-name = "mysql_facereview_admin"
-required-features = ["mysql"]
-
-[[test]]
-name = "mysql_facereview_admin_ui"
-required-features = ["mysql"]
-
-[[test]]
 name = "field_policy_e2e"
-required-features = ["poc-runtime"]
-
-[[test]]
-name = "ariari_e2e"
 required-features = ["poc-runtime"]
 
 [[test]]
@@ -163,14 +139,14 @@ clap = { version = "4", features = ["derive"] }
 workspace = true
 
 [dev-dependencies]
-spike-v6-transport = { path = "../../spikes/spike-v6-transport" }
-spike-v1-fixture = { path = "../../spikes/spike-v1-fixture" }
+aip-transport = { path = "../aip-transport" }
+aip-definition = { path = "../aip-definition" }
 aip-migrate = { path = "../aip-migrate" }
 jsonwebtoken = { version = "11.1", default-features = false, features = ["aws_lc_rs"] }
 rsa = { version = "0.9", features = ["pem", "sha2"] }
 rand = "0.8"
 tempfile = "3"
-spike-v2-read = { path = "../../spikes/spike-v2-read" }
+aip-read = { path = "../aip-read" }
 chrono = "0.4"
 bytes = "1"
 hmac = "0.12"
@@ -184,3 +160,11 @@ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
 mongodb = { version = "3.9.1", default-features = false, features = ["bson-3", "compat-3-3-0", "rustls-tls", "dns-resolver"] }
 url = "2"
 redis = { version = "1.7.1", default-features = false, features = ["tokio-comp"] }
+
+[[test]]
+name = "equipment_e2e"
+required-features = ["poc-runtime"]
+
+[[test]]
+name = "mysql_ordinary_cache"
+required-features = ["mysql"]

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connectCompatibilityReads } from "../sdk/index.ts";
-import { connect as rawConnect, WriteUnsettled } from "../../spikes/spike-v6-transport/client/transport.ts";
+import { connect as rawConnect, WriteUnsettled } from "../../crates/aip-transport/client/transport.ts";
 
 const old = "a".repeat(64), newer = "b".repeat(64), digest = "c".repeat(64), wire = "decimal-string-v13" as const;
 const version = "aip-operation-compatibility/1";

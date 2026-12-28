@@ -170,7 +170,7 @@ fn excessive_definition_nesting_is_a_diagnostic_instead_of_a_process_abort() {
     ];
     for (suffix, key) in [("ts", "nestedTest"), ("py", "\"nestedTest\"")] {
         let source =
-            fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../spikes/spike-v1-fixture/fixture/recruitment.h.{suffix}")))
+            fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../crates/aip-definition/fixture/recruitment.h.{suffix}")))
                 .unwrap();
         let index = source.rfind("})").unwrap();
         for (kind, value) in [

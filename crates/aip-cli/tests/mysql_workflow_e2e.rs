@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! JOB-02/03/04 on MySQL 8.4 end to end: managed workflows (fan-out, fan-in, partial-failure policy, per-child authorization,
 //! cancel propagation, durable wait and signal, restart recovery) through the real `aip service serve` binary, a real worker
-//! subprocess and a real MySQL. The PostgreSQL host has the same suites in `spikes/spike-v6-transport/tests/workflow_*.rs`.
+//! subprocess and a real MySQL. The PostgreSQL host has the same suites in `crates/aip-transport/tests/workflow_*.rs`.
 //!
 //! Run with `-- --ignored` against a run-owned MySQL 8.4 container named by `AIP_TEST_MYSQL_URL` (a loopback, non-default port
 //! is required). The test only creates and drops the `aip_wf_*` schemas and the `aip_wf_rt` account.

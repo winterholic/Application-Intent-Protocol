@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {connect} from '../sdk/index.ts';
-import {createCache,ScopeChanged} from '../../spikes/spike-v5-sdk/sdk/cache.ts';
+import {createCache,ScopeChanged} from '../../crates/aip-sdk-gen/sdk/cache.ts';
 
 const fp='a'.repeat(64);
 const turn=()=>new Promise(resolve=>setImmediate(resolve));

@@ -1,7 +1,7 @@
 //! Explicit adoption of a PostgreSQL schema that AIP does not own.
 //! Physical names are translated through security-invoker, automatically updatable views.
 use super::*;
-pub use spike_v2_read::external::{Mapping, Table, quote, snapshot};
+pub use aip_read::external::{Mapping, Table, quote, snapshot};
 
 fn failure(msg: &str) -> Value {
     err("EXTERNAL_SCHEMA", msg)
@@ -49,7 +49,7 @@ pub async fn introspect(url: &str, source: &str) -> Result<Value, Value> {
 
 /// Read-only discovery with the configured database CA forwarded to the selected driver.
 pub async fn introspect_with_ca(url: &str, source: &str, _database_ca_file: Option<&std::path::Path>) -> Result<Value, Value> {
-    if !spike_v2_read::external::valid_name(source) {
+    if !aip_read::external::valid_name(source) {
         return Err(failure("원본 schema 식별자 오류"));
     }
     if let Some((scheme, _)) = url.split_once("://") {
@@ -134,7 +134,7 @@ pub async fn introspect_with_ca(url: &str, source: &str, _database_ca_file: Opti
         }
         definition.push_str("  }\n  rows read when false\n}\n");
     }
-    spike_v1_fixture::load_str(&definition, spike_v1_fixture::Form::A)
+    aip_definition::load_str(&definition, aip_definition::Form::A)
         .map_err(|_| failure("생성 정의가 유효하지 않음; 수동 resource/필드 이름 매핑 필요"))?;
     let cat = snapshot(&tx, source).await.map_err(|_| failure("구조 snapshot 실패"))?;
     tx.commit().await.map_err(|_| failure("introspection 종료 실패"))?;
@@ -183,7 +183,7 @@ async fn validate_encrypted_rows(
 }
 
 async fn validate(db: &impl GenericClient, target: &str, facts: &Value, mapping: &Mapping) -> Result<(), Value> {
-    if !spike_v2_read::external::valid_name(&mapping.schema)
+    if !aip_read::external::valid_name(&mapping.schema)
         || mapping.schema == target
         || mapping.tables.len() != facts["resources"].as_object().unwrap().len()
     {
@@ -193,7 +193,7 @@ async fn validate(db: &impl GenericClient, target: &str, facts: &Value, mapping:
     let mut used = BTreeSet::new();
     for (res, rf) in facts["resources"].as_object().unwrap() {
         let t = mapping.tables.get(res).ok_or_else(|| failure("resource 테이블 매핑 누락"))?;
-        if !spike_v2_read::external::valid_name(&t.table) || !used.insert(&t.table) || sqlgen::snake(res).starts_with("aip_") {
+        if !aip_read::external::valid_name(&t.table) || !used.insert(&t.table) || sqlgen::snake(res).starts_with("aip_") {
             return Err(failure("테이블 매핑 충돌·식별자 오류"));
         }
         let cols = columns(db, &mapping.schema, &t.table).await?;
@@ -208,13 +208,13 @@ async fn validate(db: &impl GenericClient, target: &str, facts: &Value, mapping:
         let mut mapped = BTreeSet::new();
         for (field, fd) in rf["fields"].as_object().unwrap() {
             let physical = t.columns.get(field).ok_or_else(|| failure("컬럼 매핑 누락"))?;
-            if !spike_v2_read::external::valid_name(physical) || !mapped.insert(physical) {
+            if !aip_read::external::valid_name(physical) || !mapped.insert(physical) {
                 return Err(failure("컬럼 매핑 중복·식별자 오류"));
             }
             let col = cols.iter().find(|c| &c.name == physical).ok_or_else(|| failure("매핑 컬럼이 없음"))?;
             let ty = fd["ty"].as_str().unwrap();
             let base = ty.trim_end_matches('?');
-            let expected = if field == "id" || sqlgen::ref_target(base).is_some() { spike_v2_read::id_wire::id_cast(facts, base) } else { base };
+            let expected = if field == "id" || sqlgen::ref_target(base).is_some() { aip_read::id_wire::id_cast(facts, base) } else { base };
             let ok = match expected {
                 "uuid" => col.ty == "uuid",
                 "bigint" => matches!(col.ty.as_str(), "bigint" | "integer" | "smallint"),
@@ -377,7 +377,7 @@ async fn derive_external(db: &impl GenericClient, schema: &str, facts: &Value, m
     )
 }
 fn source_lock_order(mapping: &Mapping) -> Result<Vec<&str>, Value> {
-    if !spike_v2_read::external::valid_name(&mapping.schema) || mapping.tables.values().any(|t| !spike_v2_read::external::valid_name(&t.table)) {
+    if !aip_read::external::valid_name(&mapping.schema) || mapping.tables.values().any(|t| !aip_read::external::valid_name(&t.table)) {
         return Err(failure("매핑 식별자 오류"));
     }
     let mut names: Vec<_> = mapping.tables.values().map(|t| t.table.as_str()).collect();

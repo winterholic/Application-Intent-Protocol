@@ -20,14 +20,14 @@ Node와 Python 확장이 서버와 맺는 계약을 실제 코드와 시험 기�
 | 서버 보장 | 입출력 검증, 호출 예산, 취소, 정산, worker 수명 | 7, 8절 |
 | worker와 서버의 frame protocol | stdin/stdout JSON 줄 4종 | **내부** (9절) |
 
-서버는 worker 소스를 실행 파일에 포함하고 `-e`/`-c` 인자로 interpreter에 넘긴다(`spikes/spike-v4-worker/src/lib.rs`의 `NODE_WORKER`, `PYTHON_WORKER`). `workers.runtime_executable`은 interpreter만 바꾸므로 구버전 worker와 신버전 엔진이 섞이는 설정은 없다. 호환 약속이 필요한 쪽은 **확장 모듈과 서버** 사이다.
+서버는 worker 소스를 실행 파일에 포함하고 `-e`/`-c` 인자로 interpreter에 넘긴다(`crates/aip-worker/src/lib.rs`의 `NODE_WORKER`, `PYTHON_WORKER`). `workers.runtime_executable`은 interpreter만 바꾸므로 구버전 worker와 신버전 엔진이 섞이는 설정은 없다. 호환 약속이 필요한 쪽은 **확장 모듈과 서버** 사이다.
 
 ## 3. 확장 모듈 계약 (1.0 안정)
 
 - 모듈은 `workers.directory` 아래 `<module>.mjs`(Node) 또는 `<module>.py`(Python)이고 정의의 `implementation "<module>.<function>"`이 함수를 고른다. 서버 하나는 `workers.language` 하나만 쓴다.
 - 함수는 `(input, ctx)`를 받는다. Node는 동기 또는 `async`, Python은 동기 함수 또는 `async def`다. 반환값은 JSON으로 직렬화되는 값이어야 하고 선언한 `output`과 맞아야 한다(7절).
 - **stdout은 frame 채널이다. 확장 코드는 stdout에 쓰지 않는다.** Node의 `console.log`, Python의 `print`는 stdout에 쓰므로 그 호출은 `WIRE.WORKER_FAILED`로 끝난다. 로그는 stderr(`console.error`, `print(..., file=sys.stderr)`)로 보낸다. 서버는 stderr 마지막 20줄을 진단용으로만 보관하고 호출자에게 보내지 않는다.
-- worker는 호출마다 새로 시작해 호출이 끝나면 멈춘다(`spikes/spike-v6-transport/src/operation.rs`, `write_extension.rs`, `durable.rs`, `stream_transport.rs`의 `try_start_configured`와 `stop_checked`). 모듈 전역 상태는 한 호출 안에서만 산다. 호출 사이에 남는 상태에 의존하지 않는다.
+- worker는 호출마다 새로 시작해 호출이 끝나면 멈춘다(`crates/aip-transport/src/operation.rs`, `write_extension.rs`, `durable.rs`, `stream_transport.rs`의 `try_start_configured`와 `stop_checked`). 모듈 전역 상태는 한 호출 안에서만 산다. 호출 사이에 남는 상태에 의존하지 않는다.
 - Python worker는 `python -P`로 시작하므로 확장 폴더가 `sys.path`에 없다. 형제 모듈은 파일 경로로 직접 읽는다([설명](MANAGED-EXECUTION.md#저장과-운영-경계)).
 
 ### ABI 선언과 호환 정책
@@ -62,8 +62,8 @@ Node와 Python 확장이 서버와 맺는 계약을 실제 코드와 시험 기�
 
 등급을 이렇게 나눈 근거:
 
-- 안정: 두 worker가 같은 frame을 보내는지 `spikes/spike-v4-worker/tests/worker_ctx_types.rs`(`the_declared_calls_are_what_the_workers_send_and_return`)와 `python_frame_limit.py`의 `WorkerAbiParityTest`가 비교한다. 입력, 정산, 오류 계약이 7과 8절의 시험에 걸려 있고 타입 선언(`workers/ctx.d.ts`, `workers/aip_ctx.py`)이 있다.
-- 실험적 `actor`(FINAL-16): `ctx.actor`는 서버가 검증한 세션의 호출자 id를 `{id}`로 준다(Node `ctx.actor.id`, Python `ctx.actor["id"]`). 값은 읽기 결과의 `Id`와 같은 id wire 표기(decimal wire는 문자열)이고 Uuid actor는 공개 uuid다. 읽기 확장과 쓰기 확장에서만 값이 있고 호출자가 없거나(익명) job·operation·stream에서는 `null`/`None`이다. 서버가 이미 아는 값을 읽기 전용으로 알려 줄 뿐 권한을 늘리지 않는다: 모든 `ctx.data` 호출은 이 호출자의 행·필드 정책으로 실행되고 확장은 다른 actor로 행동할 수 없다. 행 정책을 우회하는 상승 권한(서비스 계정으로 읽기 등)은 인가 모델 변경이라 넣지 않았다. frame 쪽은 `invoke`의 선택 필드 `actor`(additive). 시험: `spikes/spike-v6-transport/tests/extension_actor_http.rs`(두 언어, 읽기·쓰기·operation, 정책 유지).
+- 안정: 두 worker가 같은 frame을 보내는지 `crates/aip-worker/tests/worker_ctx_types.rs`(`the_declared_calls_are_what_the_workers_send_and_return`)와 `python_frame_limit.py`의 `WorkerAbiParityTest`가 비교한다. 입력, 정산, 오류 계약이 7과 8절의 시험에 걸려 있고 타입 선언(`workers/ctx.d.ts`, `workers/aip_ctx.py`)이 있다.
+- 실험적 `actor`(FINAL-16): `ctx.actor`는 서버가 검증한 세션의 호출자 id를 `{id}`로 준다(Node `ctx.actor.id`, Python `ctx.actor["id"]`). 값은 읽기 결과의 `Id`와 같은 id wire 표기(decimal wire는 문자열)이고 Uuid actor는 공개 uuid다. 읽기 확장과 쓰기 확장에서만 값이 있고 호출자가 없거나(익명) job·operation·stream에서는 `null`/`None`이다. 서버가 이미 아는 값을 읽기 전용으로 알려 줄 뿐 권한을 늘리지 않는다: 모든 `ctx.data` 호출은 이 호출자의 행·필드 정책으로 실행되고 확장은 다른 actor로 행동할 수 없다. 행 정책을 우회하는 상승 권한(서비스 계정으로 읽기 등)은 인가 모델 변경이라 넣지 않았다. frame 쪽은 `invoke`의 선택 필드 `actor`(additive). 시험: `crates/aip-transport/tests/extension_actor_http.rs`(두 언어, 읽기·쓰기·operation, 정책 유지).
 - 실험적 `stream.*`, `http.stream`, `model.stream`: PostgreSQL 전용이고 [지원 범위](SUPPORT.md)에 항목이 없다. model 호출은 실제 provider로 증명하지 않았다([한계](MANAGED-EXECUTION.md#한계)).
 - 실험적 `webhooks.deliver`: durable job 전용이고 서버 설정 `outbound_webhooks`와 묶여 있다.
 - 실험적 `mongo.*`, `redis.*`: 허용 collection과 key prefix, 파생 collection 이름이 서버 설정과 구현 안의 목록에 묶여 있어 범용 약속으로 보기 이르다([관리형 Mongo·Redis](MANAGED-EXECUTION.md#서비스-설정)).
@@ -73,7 +73,7 @@ Node와 Python 확장이 서버와 맺는 계약을 실제 코드와 시험 기�
 
 ## 6. 오류 계약
 
-확장이 던진 것이 호출자에게 어떤 코드로 가는지 서버가 정한다. worker가 보낸 오류 코드는 **신뢰하지 않는다.** 아래 셋만 의미를 갖고 그 밖의 코드는 모두 `WIRE.EXTENSION_ERROR`다(`spikes/spike-v4-worker/tests/abi_protocol.rs`가 `done` frame에 위조 코드를 실어 확인한다).
+확장이 던진 것이 호출자에게 어떤 코드로 가는지 서버가 정한다. worker가 보낸 오류 코드는 **신뢰하지 않는다.** 아래 셋만 의미를 갖고 그 밖의 코드는 모두 `WIRE.EXTENSION_ERROR`다(`crates/aip-worker/tests/abi_protocol.rs`가 `done` frame에 위조 코드를 실어 확인한다).
 
 | 확장이 한 일 | 서버가 보는 코드 | 호출자 | job |
 |---|---|---|---|
@@ -151,8 +151,8 @@ reply에는 코드만 실린다. 확장이 받는 오류의 `message`는 코드�
 
 | 검사 | 무엇을 막는가 | 어디서 도는가 |
 |---|---|---|
-| `spec/extension-abi.frames.json` + `spikes/spike-v4-worker/tests/python_frame_limit.py` `ExtensionAbiContractTest` | worker가 쓰는 `call`/`done`이 문서의 schema와 다름, `ctx` 멤버의 추가·삭제가 등급 표에 반영되지 않음, 모르는 host frame을 건너뜀, 호스트가 더한 필드가 무시되지 않음 | `tools/verify.sh --portable`, 전체 Verify, Linux worker 워크플로 |
-| `spikes/spike-v4-worker/tests/abi_contract.rs` | 서버가 쓰는 `invoke`/`reply`가 schema와 다름, job 64회·쓰기 20회 예산, 선언하지 않은 capability, job 출력 검증과 기한 | `cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml` (Verify) |
-| `spikes/spike-v4-worker/tests/abi_protocol.rs` | 서버가 모르는 worker frame을 조용히 건너뜀, 위조된 `done` 코드, stdout 오염 | 같은 명령. Linux는 `AIP_TEST_BWRAP=1`로 Bubblewrap 안에서 (`worker-jobs-linux.yml`) |
-| `spikes/spike-v6-transport/tests/extension_abi.rs`, `python_frame_limit.py` `ExtensionAbiTest` | ABI 선언 행렬이 읽기, 쓰기, job에서 같은 결과 | Verify |
-| `spikes/spike-v4-worker/tests/worker_ctx_types.rs` | 타입 선언과 worker가 실제로 보내는 호출의 불일치 | Verify |
+| `spec/extension-abi.frames.json` + `crates/aip-worker/tests/python_frame_limit.py` `ExtensionAbiContractTest` | worker가 쓰는 `call`/`done`이 문서의 schema와 다름, `ctx` 멤버의 추가·삭제가 등급 표에 반영되지 않음, 모르는 host frame을 건너뜀, 호스트가 더한 필드가 무시되지 않음 | `tools/verify.sh --portable`, 전체 Verify, Linux worker 워크플로 |
+| `crates/aip-worker/tests/abi_contract.rs` | 서버가 쓰는 `invoke`/`reply`가 schema와 다름, job 64회·쓰기 20회 예산, 선언하지 않은 capability, job 출력 검증과 기한 | `cargo test --manifest-path crates/aip-worker/Cargo.toml` (Verify) |
+| `crates/aip-worker/tests/abi_protocol.rs` | 서버가 모르는 worker frame을 조용히 건너뜀, 위조된 `done` 코드, stdout 오염 | 같은 명령. Linux는 `AIP_TEST_BWRAP=1`로 Bubblewrap 안에서 (`worker-jobs-linux.yml`) |
+| `crates/aip-transport/tests/extension_abi.rs`, `python_frame_limit.py` `ExtensionAbiTest` | ABI 선언 행렬이 읽기, 쓰기, job에서 같은 결과 | Verify |
+| `crates/aip-worker/tests/worker_ctx_types.rs` | 타입 선언과 worker가 실제로 보내는 호출의 불일치 | Verify |

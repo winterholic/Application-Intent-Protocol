@@ -110,13 +110,13 @@ async fn operator_lists_rekeys_and_unlinks_user_oauth_links_on_postgresql() {
         std::env::set_var("AIP_OAUTH_CLI_KEY_2", STANDARD.encode([8u8; 32]));
     }
     let facts =
-        spike_v1_fixture::load_str(include_str!("../../../spikes/spike-v6-transport/tests/fixtures/user-oauth.aip"), spike_v1_fixture::Form::A)
+        aip_definition::load_str(include_str!("../../../crates/aip-transport/tests/fixtures/user-oauth.aip"), aip_definition::Form::A)
             .unwrap()
             .execution;
     aip_migrate::init_with_wire(DB, &schema, &facts, "safe").await.unwrap();
     // The server provisions the tables at startup (`user_oauth_store::ddl`).
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
-    db.batch_execute(&spike_v6_transport::user_oauth_store::ddl(&infra)).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
+    db.batch_execute(&aip_transport::user_oauth_store::ddl(&infra)).await.unwrap();
     let (address, revoked) = provider();
     let write = |name: &str, section: Value| {
         let path = dir.join(name);
@@ -133,9 +133,9 @@ async fn operator_lists_rekeys_and_unlinks_user_oauth_links_on_postgresql() {
     let alone = write("alone.json", user_oauth(address, ("AIP_OAUTH_CLI_KEY_2", 2), None));
 
     // The server side makes three links (the owner is the digest the server derives from the verified principal).
-    let owner = |subject: &str| spike_v1_fixture::digest(&json!(["test", subject, 1, 0]));
+    let owner = |subject: &str| aip_definition::digest(&json!(["test", subject, 1, 0]));
     let pool = Arc::new(
-        spike_v6_transport::pool::ConnectionPool::new(DB.to_owned(), spike_v6_transport::pool::PoolOptions { max_size: 2, ..Default::default() })
+        aip_transport::pool::ConnectionPool::new(DB.to_owned(), aip_transport::pool::PoolOptions { max_size: 2, ..Default::default() })
             .unwrap(),
     );
     let provider_config = ProviderConfig {
@@ -158,7 +158,7 @@ async fn operator_lists_rekeys_and_unlinks_user_oauth_links_on_postgresql() {
         dns_refresh: Duration::ZERO,
     };
     let server = UserOAuth::new(vec![provider_config], aip_crypto::cell::DataKey::new("user-oauth", 1, [7u8; 32]).unwrap(), &schema).unwrap();
-    server.install_store(Arc::new(spike_v6_transport::user_oauth_store::PgUserOAuthStore::new(pool, &infra).unwrap()));
+    server.install_store(Arc::new(aip_transport::user_oauth_store::PgUserOAuthStore::new(pool, &infra).unwrap()));
     for subject in ["alice", "bob", "carol"] {
         let (url, _) = server.begin(&owner(subject), "acme").await.unwrap();
         let state = url::Url::parse(&url).unwrap().query_pairs().find(|(k, _)| k == "state").unwrap().1.into_owned();

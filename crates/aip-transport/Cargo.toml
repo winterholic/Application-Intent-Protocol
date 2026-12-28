@@ -1,0 +1,42 @@
+[package]
+name = "aip-transport"
+version.workspace = true
+edition = "2021"
+publish = false
+license.workspace = true
+
+[features]
+default = []
+external-brokers = ["aip-execution/external-brokers"]
+# 시험용 서버 기동 helper(start*)와 테스트 DB 안전장치. 제품 그래프에는 들어가지 않는다.
+test-db = ["aip-read/test-db"]
+
+[dependencies]
+aip-crypto = { path = "../aip-crypto" }
+aip-execution = { path = "../aip-execution" }
+serde = { version = "1", features = ["derive"] }
+aip-worker = { path = "../aip-worker" }
+aip-definition = { path = "../aip-definition" }
+aip-read = { path = "../aip-read" }
+aip-write = { path = "../aip-write" }
+aip-sdk-gen = { path = "../aip-sdk-gen" }
+serde_json = "1.0.151"
+tokio = { version = "1.53.1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+tokio-postgres = "0.7.18"
+hmac = "0.12.1"
+sha2 = "0.10.9"
+base64 = "0.22.1"
+getrandom = "0.2.17"
+url = "2"
+chrono = { version = "0.4", default-features = false, features = ["now", "std"] }
+chrono-tz = "0.10"
+futures-util = "0.3.34"
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "handshake"] }
+uuid = { version = "1", features = ["v4"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+
+[dev-dependencies]
+aip-migrate = { path = "../aip-migrate" }
+aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+aip-test-fault-proxy = { path = "../aip-test-fault-proxy" }
+aip-transport = { path = ".", features = ["test-db"] }

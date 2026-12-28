@@ -1,5 +1,5 @@
 use aip_migrate::{apply, init, plan};
-use spike_v1_fixture::{Form, load_str};
+use aip_definition::{Form, load_str};
 
 const DB: &str = aip_test_support::test_database_url!();
 

@@ -1,7 +1,7 @@
 use crate::{error, load, Wire};
 use serde_json::{json, Value};
-use spike_v2_read::sqlgen;
-use spike_v2_read::OwnedConnection;
+use aip_read::sqlgen;
+use aip_read::OwnedConnection;
 use std::{net::SocketAddr, path::Path};
 
 fn configure_schema(schema: &str) -> Result<(), Value> {
@@ -28,7 +28,7 @@ async fn connect(url: &str) -> Result<OwnedConnection, Value> {
     if !local || config.get_ssl_mode() == SslMode::Require {
         return Err(error("DB_CONFIG", "현재 DB adapter는 로컬 개발 DB만 지원하며 TLS 필수 연결은 지원하지 않음"));
     }
-    tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(url))
+    tokio::time::timeout(std::time::Duration::from_secs(5), aip_read::connect_owned_with_url(url))
         .await
         .map_err(|_| error("DB_CONNECT", "DB 연결 시간 초과"))?
         .map_err(|_| error("DB_CONNECT", "지정한 DB에 연결할 수 없음"))
@@ -36,8 +36,8 @@ async fn connect(url: &str) -> Result<OwnedConnection, Value> {
 
 fn creation(facts: &Value) -> Result<(Vec<String>, String), Value> {
     let mut statements = sqlgen::create_ddl(facts).map_err(|_| error("UNSUPPORTED_SCHEMA", "이 정의의 DB 구조를 생성할 수 없음"))?;
-    statements.push(spike_v6_transport::idempotency_ddl());
-    let digest = spike_v1_fixture::digest(&json!(statements));
+    statements.push(aip_transport::idempotency_ddl());
+    let digest = aip_definition::digest(&json!(statements));
     Ok((statements, digest))
 }
 
@@ -47,7 +47,7 @@ async fn structure_digest(db: &impl tokio_postgres::GenericClient, schema: &str)
     let row = db.query_one(include_str!("schema_catalog.sql"), &[&schema]).await.map_err(|_| error("DB_CATALOG", "DB 구조를 확인할 수 없음"))?;
     let text = row.try_get::<_, String>(0).map_err(|_| error("DB_CATALOG", "DB 구조 결과 형식 오류"))?;
     let value: Value = serde_json::from_str(&text).map_err(|_| error("DB_CATALOG", "DB 구조 결과 형식 오류"))?;
-    Ok(spike_v1_fixture::digest(&json!({"format":"prototype-catalog-v1","catalog":value})))
+    Ok(aip_definition::digest(&json!({"format":"prototype-catalog-v1","catalog":value})))
 }
 
 pub async fn init(file: &Path, schema: &str, db_url: &str) -> Result<Value, Value> {
@@ -120,12 +120,12 @@ pub async fn serve(args: Serve) -> Result<Value, Value> {
     if args.dev_actor.is_some() && (!(1..=300).contains(&args.dev_token_ttl) || args.dev_actor.is_some_and(|id| id <= 0)) {
         return Err(error("BAD_DEV_SESSION", "개발 actor는 양의 Id, 토큰 수명은 1~300초여야 함"));
     }
-    let options = spike_v6_transport::server::ServerOptions { allowed_origins: args.allow_origin, ..Default::default() };
+    let options = aip_transport::server::ServerOptions { allowed_origins: args.allow_origin, ..Default::default() };
     options.validate().map_err(|_| error("BAD_ORIGIN", "허용 출처는 정규화한 HTTP loopback origin이어야 함"))?;
     let facts = load(&args.file, false)?.output.execution;
     let extensions = match (args.worker_dir, args.worker_lang) {
         (Some(dir), Some(lang)) => {
-            use spike_v6_transport::server::{ReadExtensions, WorkerLang};
+            use aip_transport::server::{ReadExtensions, WorkerLang};
             let config = ReadExtensions {
                 dir,
                 lang: match lang {
@@ -191,7 +191,7 @@ pub async fn serve(args: Serve) -> Result<Value, Value> {
     drop(db);
     let wire = args.wire.id_wire();
     let mut signals = StopSignals::new()?;
-    let mut server = spike_v6_transport::server::listen_with_prototype_options(
+    let mut server = aip_transport::server::listen_with_prototype_options(
         facts.clone(),
         wire,
         args.listen,
@@ -202,7 +202,7 @@ pub async fn serve(args: Serve) -> Result<Value, Value> {
     )
     .await
     .map_err(|_| error("LISTEN_FAILED", "지정한 서버 주소를 사용할 수 없음"))?;
-    let mut event = json!({"ok":true,"event":"listening","address":server.address.to_string(),"fingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts,wire),"idWire":wire.label()});
+    let mut event = json!({"ok":true,"event":"listening","address":server.address.to_string(),"fingerprint":aip_sdk_gen::contract_fingerprint_with_all_extensions(&facts,wire),"idWire":wire.label()});
     if let Some(actor) = args.dev_actor {
         event["devToken"] = json!(server.keys.issue(actor, args.dev_token_ttl));
     }

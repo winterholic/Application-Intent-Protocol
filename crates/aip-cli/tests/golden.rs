@@ -18,7 +18,7 @@ fn golden_dir() -> PathBuf {
 /// `(golden name, source)` of every input that passes the frontend without errors.
 fn inputs() -> Vec<(String, String)> {
     let mut out = Vec::new();
-    for app in ["ariari", "shop", "saas", "cms"] {
+    for app in ["equipment", "shop", "saas", "cms"] {
         let src = std::fs::read_to_string(root().join(format!("examples/{app}/app.aipoc"))).expect("example source");
         out.push((app.to_string(), src));
     }

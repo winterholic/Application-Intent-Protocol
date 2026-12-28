@@ -63,7 +63,7 @@ fn contract_codes(v: &Value, out: &mut BTreeSet<String>) {
 
 #[test]
 fn contract_error_codes_are_registered() {
-    for app in ["ariari", "shop", "saas", "cms"] {
+    for app in ["equipment", "shop", "saas", "cms"] {
         let src = root().join(format!("examples/{app}/app.aipoc"));
         let out = aip(&["contract", &src.to_string_lossy()]);
         assert!(out.status.success(), "aip contract {app} failed");
@@ -208,7 +208,7 @@ fn a_misspelled_name_gets_the_close_spelling() {
 fn a_file_whose_text_is_the_other_language_is_named_as_such() {
     let dir = std::env::temp_dir().join(format!("aip-lang-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("tmp dir");
-    let product_text = std::fs::read_to_string(root().join("spikes/spike-v1-fixture/fixture/recruitment.aip")).expect("fixture");
+    let product_text = std::fs::read_to_string(root().join("crates/aip-definition/fixture/recruitment.aip")).expect("fixture");
     let product_as_poc = dir.join("definition.aipoc");
     std::fs::write(&product_as_poc, product_text).expect("write");
     let out = aip(&["check", &product_as_poc.to_string_lossy(), "--json"]);
@@ -240,7 +240,7 @@ fn a_file_whose_text_is_the_other_language_is_named_as_such() {
 fn product_definition_errors_carry_scope_help_and_an_explanation() {
     let dir = std::env::temp_dir().join(format!("aip-product-diag-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("tmp dir");
-    let fixture = std::fs::read_to_string(root().join("spikes/spike-v1-fixture/fixture/recruitment.aip")).expect("fixture");
+    let fixture = std::fs::read_to_string(root().join("crates/aip-definition/fixture/recruitment.aip")).expect("fixture");
     let file = dir.join("app.aip");
     std::fs::write(&file, fixture.replacen("sort periodEnd, views, id", "sorts periodEnd, views, id", 1)).expect("write");
     let out = aip(&["service", "check", &file.to_string_lossy()]);

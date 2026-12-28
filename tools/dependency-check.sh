@@ -16,14 +16,14 @@ done
 manifests=(
   Cargo.toml
   prototype/Cargo.toml
-  spikes/spike-v1-fixture/Cargo.toml
-  spikes/spike-v2-read/Cargo.toml
-  spikes/spike-v3-write/Cargo.toml
-  spikes/spike-v4-worker/Cargo.toml
-  spikes/spike-v5-sdk/Cargo.toml
-  spikes/spike-v6-transport/Cargo.toml
+  crates/aip-definition/Cargo.toml
+  crates/aip-read/Cargo.toml
+  crates/aip-write/Cargo.toml
+  crates/aip-worker/Cargo.toml
+  crates/aip-sdk-gen/Cargo.toml
+  crates/aip-transport/Cargo.toml
   spikes/spike-v7-migrate/Cargo.toml
-  spikes/spike-v11-dev-checks/Cargo.toml
+  crates/aip-definition-checks/Cargo.toml
 )
 
 failed=0
@@ -38,8 +38,8 @@ done
 printf '== npm audit (spikes/spike-0-ts)\n'
 npm audit --prefix spikes/spike-0-ts --audit-level=low || failed=1
 
-printf '== npm audit (spikes/spike-v6-transport/tests/socketio-client)\n'
-npm audit --prefix spikes/spike-v6-transport/tests/socketio-client --audit-level=low || failed=1
+printf '== npm audit (crates/aip-transport/tests/socketio-client)\n'
+npm audit --prefix crates/aip-transport/tests/socketio-client --audit-level=low || failed=1
 
 # The FlaskBB UI host pins its own dependencies, so a fix needs a pin bump here.
 # Not audited on purpose: porting/flaskbb/upstream/requirements*.txt (the unmodified upstream FlaskBB oracle, pinned to the

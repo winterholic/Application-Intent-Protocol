@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {connectTypedExtensions} from '../../spikes/spike-v6-transport/client/typed.ts';
+import {connectTypedExtensions} from '../../crates/aip-transport/client/typed.ts';
 
 const fp = 'a'.repeat(64);
 const scalar = (type, nullable=false, values=undefined) => ({type, nullable, ...(values ? {values} : {})});

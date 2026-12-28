@@ -94,7 +94,7 @@ jobs:
       - name: Start native-store test fixtures
         id: native-fixtures
         shell: bash
-        run: docker compose --project-name aip-ci-native -f spikes/spike-v4-worker/tests/fixtures/native-stores/compose.yaml up --wait --wait-timeout 120
+        run: docker compose --project-name aip-ci-native -f crates/aip-worker/tests/fixtures/native-stores/compose.yaml up --wait --wait-timeout 120
       - name: Run the original 1.0 package, install, upgrade and rollback gate
         shell: bash
         run: |
@@ -111,7 +111,7 @@ jobs:
             --out "$RUNNER_TEMP/aip-release-gate"
       - name: Show native-store logs on failure
         if: failure() && steps.native-fixtures.outcome != '' && steps.native-fixtures.outcome != 'skipped'
-        run: docker compose --project-name aip-ci-native -f spikes/spike-v4-worker/tests/fixtures/native-stores/compose.yaml logs --no-color mongo mongo-uuid redis
+        run: docker compose --project-name aip-ci-native -f crates/aip-worker/tests/fixtures/native-stores/compose.yaml logs --no-color mongo mongo-uuid redis
       - name: Preserve release-gate summary and logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -125,4 +125,4 @@ jobs:
           retention-days: 7
       - name: Stop native-store test fixtures
         if: always() && steps.native-fixtures.outcome != '' && steps.native-fixtures.outcome != 'skipped'
-        run: docker compose --project-name aip-ci-native -f spikes/spike-v4-worker/tests/fixtures/native-stores/compose.yaml down --volumes
+        run: docker compose --project-name aip-ci-native -f crates/aip-worker/tests/fixtures/native-stores/compose.yaml down --volumes

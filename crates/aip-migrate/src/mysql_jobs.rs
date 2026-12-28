@@ -885,7 +885,7 @@ mod state_tests {
         assert!(attempt(Some(&MyValue::UInt(i32::MAX as u64 + 1))).is_err());
     }
 
-    /// Same wire contract as `aip-execution`'s PostgreSQL store; `spikes/spike-v5-sdk/tests/operations.rs` pins the generated clients to it.
+    /// Same wire contract as `aip-execution`'s PostgreSQL store; `crates/aip-sdk-gen/tests/operations.rs` pins the generated clients to it.
     #[test]
     fn stored_job_states_are_the_fixed_wire_values() {
         assert_eq!(STATES, ["QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"]);

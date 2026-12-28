@@ -8,6 +8,7 @@ mod forms;
 mod shape;
 pub mod tsgen;
 mod ty;
+pub mod wire_types;
 
 use aip_ir as ir;
 use aip_ir::facts::{self, ErrorFact};

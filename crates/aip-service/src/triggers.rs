@@ -5,7 +5,7 @@
 //! process environment variable.
 use serde::Deserialize;
 use serde_json::Value;
-use spike_v6_transport::triggers::{
+use aip_transport::triggers::{
     JobPolicy, MAX_MISFIRE_GRACE, MIN_MISFIRE_GRACE, MessageHandler, OutboxHandler, Schedule, ServicePrincipal, Signature, Triggers, Webhook,
     decode_secret,
 };
@@ -169,7 +169,7 @@ pub fn build(
         triggers.schedules.push(Schedule {
             name: schedule.name.clone(),
             operation: schedule.operation.clone(),
-            cron: spike_v6_transport::schedule::Cron::parse(&schedule.cron, &schedule.timezone)
+            cron: aip_transport::schedule::Cron::parse(&schedule.cron, &schedule.timezone)
                 .map_err(|_| "schedule cron or timezone is invalid or never fires")?,
             input: schedule.input.clone(),
             principal: principal(&schedule.principal, &schedule.tenant),

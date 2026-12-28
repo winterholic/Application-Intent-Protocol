@@ -452,7 +452,7 @@ class ContractWiringTest(unittest.TestCase):
         return lists
 
     def test_every_ignored_concurrency_probe_is_classified_stable_or_exploratory_exactly_once(self):
-        source = (ROOT / "spikes/spike-v6-transport/tests/concurrency_probe_http.rs").read_text()
+        source = (ROOT / "crates/aip-transport/tests/concurrency_probe_http.rs").read_text()
         ignored = re.findall(r"#\[ignore[^\n]*\]\nasync fn (\w+)", source)
         lists = self.probe_lists()
         self.assertTrue(ignored, "no ignored probes detected; the source selector may have drifted")
@@ -474,7 +474,7 @@ class ContractWiringTest(unittest.TestCase):
 
     def test_macos_only_test_files_run_in_the_macos_workflow(self):
         macos = read("macos-platform-tests.yml")
-        test_files = list((ROOT / "spikes/spike-v6-transport/tests").glob("*.rs"))
+        test_files = list((ROOT / "crates/aip-transport/tests").glob("*.rs"))
         gated = {path.stem for path in test_files if path.read_text().lstrip().startswith("#![cfg(target_os = \"macos\")]")}
         gated |= {path.stem for path in test_files if re.search(r"#\[cfg\(target_os = \"macos\"\)\]", path.read_text())}
         self.assertTrue(gated, "no macOS-only test target or in-file macOS cfg test detected")
@@ -489,8 +489,8 @@ class ContractWiringTest(unittest.TestCase):
         core = workflow.split("  core:\n", 1)[1]
         self.assertIn("bash tools/verify.sh", core)
         verify = (ROOT / "tools/verify.sh").read_text()
-        self.assertRegex(verify, r'for engine in [^\n]*spike-v6-transport')
-        self.assertIn('cargo test --manifest-path "spikes/$engine/Cargo.toml" --locked --target-dir target --no-fail-fast', verify)
+        self.assertRegex(verify, r'for engine in [^\n]*aip-transport')
+        self.assertIn('cargo test --manifest-path "crates/$engine/Cargo.toml" --locked --target-dir target --no-fail-fast', verify)
 
 
 class FinalTestWiringTest(unittest.TestCase):
@@ -500,9 +500,9 @@ class FinalTestWiringTest(unittest.TestCase):
     RUST_TESTS = {
         "crates/aip-cli/tests": ["adapter_differential", "deployed_facts", "migration_scenarios", "preflight", "mysql_graceful_shutdown"],
         "crates/aip-migrate/tests": ["large_backfill", "mid_ddl_interruption"],
-        "spikes/spike-v4-worker/tests": ["abi_contract", "abi_protocol"],
-        "spikes/spike-v5-sdk/tests": ["canonical_contract", "canonical_golden", "language_compat_golden", "legacy_fingerprint_golden"],
-        "spikes/spike-v6-transport/tests": ["capabilities_canonical", "create_time_url_http", "db_budget", "extension_actor_http",
+        "crates/aip-worker/tests": ["abi_contract", "abi_protocol"],
+        "crates/aip-sdk-gen/tests": ["canonical_contract", "canonical_golden", "language_compat_golden", "legacy_fingerprint_golden"],
+        "crates/aip-transport/tests": ["capabilities_canonical", "create_time_url_http", "db_budget", "extension_actor_http",
                                             "final_object_revoke", "graceful_shutdown", "read_extension_diagnostics_http",
                                             "wire_value_parity", "write_extension_call_limit_http"],
     }
@@ -548,7 +548,7 @@ class FinalTestWiringTest(unittest.TestCase):
             if not match or (int(match.group(1)), int(match.group(2))) >= (3, 11):
                 continue
             for step in re.split(r"(?m)^      - ", text):
-                if "spikes/spike-v4-worker" in step and re.search(r"cargo test[^\n]*--test write_read_in_transaction", step):
+                if "crates/aip-worker" in step and re.search(r"cargo test[^\n]*--test write_read_in_transaction", step):
                     with self.subTest(file=file, step=step.splitlines()[0]):
                         self.assertIn("AIP_TEST_WORKER_PYTHON:", step)
 
@@ -704,8 +704,8 @@ class EntryPointTest(unittest.TestCase):
 
     def test_verify_sh_runs_the_tests_that_no_gate_ran_before(self):
         text = (ROOT / "tools/verify.sh").read_text()
-        for needle in ("spikes/spike-v6-transport/client/uuid.test.ts", "spikes/spike-v6-transport/client/extension-rejection.test.ts",
-                       "spikes/spike-v6-transport/client/bundle-result-ids.test.ts", "spikes/spike-v6-transport/client/unsettled-codes.test.ts",
+        for needle in ("crates/aip-transport/client/uuid.test.ts", "crates/aip-transport/client/extension-rejection.test.ts",
+                       "crates/aip-transport/client/bundle-result-ids.test.ts", "crates/aip-transport/client/unsettled-codes.test.ts",
                        "product/tests/sdk-type-rejection.test.mjs", "product.tests.python_sdk_contract_test",
                        "discover -s tools -p 'test_*.py'", "discover -s scripts -p 'test_*.py'", "product.tests.test_release_candidate_required",
                        "AIP_BIN=target/debug/aip node --test --test-name-pattern='^(a transition the caller may not make|a create the caller may not make)' product/tests/policy-residual-paths.test.mjs"):

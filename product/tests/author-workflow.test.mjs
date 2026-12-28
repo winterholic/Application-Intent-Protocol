@@ -8,9 +8,9 @@ import { test } from "node:test";
 
 const root = resolve(import.meta.dirname, "../..");
 const binary = resolve(root, process.env.CARGO_TARGET_DIR || "target", "debug/aip");
-const recruitment = join(root, "spikes/spike-v1-fixture/fixture/recruitment.aip");
+const recruitment = join(root, "crates/aip-definition/fixture/recruitment.aip");
 const cart = join(root, "plan-docs/expressiveness-1.0/fixtures/s17_compose_copy.aip");
-const face = join(root, "product/tests/fixtures/facereview-mysql/facereview.aip");
+const ledger = join(root, "product/tests/fixtures/calibration-ledger/ledger.aip");
 
 // No inherited service configuration, credentials or database URLs.
 const env = Object.fromEntries(["PATH", "HOME", "TMPDIR", "LANG"].filter((key) => process.env[key] !== undefined).map((key) => [key, process.env[key]]));
@@ -104,24 +104,24 @@ for (const wire of ["decimal", "safe"]) {
       writeFileSync(writeInput, '{"private-marker":invalid}');
       run(["explain-write", cart, "--request", writeInput, "--wire", wire], "BAD_REQUEST");
 
-      const faceCatalog = run(["catalog", face, "--wire", wire]);
-      writeFileSync(operationInput, "{}");
-      const operation = run(["explain-operation", face, "--name", "rebuildRecommendationPool", "--input", operationInput, "--wire", wire]);
-      assertOffline(operation, faceCatalog);
+      const ledgerCatalog = run(["catalog", ledger, "--wire", wire]);
+      writeFileSync(operationInput, JSON.stringify({ windowDays: 7 }));
+      const operation = run(["explain-operation", ledger, "--name", "summarizeCalibration", "--input", operationInput, "--wire", wire]);
+      assertOffline(operation, ledgerCatalog);
       assert.equal(operation.idempotencyKeyRequired, true);
       assert.equal(operation.inputValidated, true);
-      assert.deepEqual(operation.contract, faceCatalog.operations.rebuildRecommendationPool);
+      assert.deepEqual(operation.contract, ledgerCatalog.operations.summarizeCalibration);
       for (const [lang, filename, extra, fingerprint] of [
-        ["ts", "full.ts", [], faceCatalog.contractFingerprint],
-        ["python", "full.py", [], faceCatalog.contractFingerprint],
-        ["ts", "read-only.ts", ["--read-only"], faceCatalog.readOnlyContractFingerprint],
+        ["ts", "full.ts", [], ledgerCatalog.contractFingerprint],
+        ["python", "full.py", [], ledgerCatalog.contractFingerprint],
+        ["ts", "read-only.ts", ["--read-only"], ledgerCatalog.readOnlyContractFingerprint],
       ]) {
         const out = join(dir, filename);
-        const generated = run(["gen", face, "--lang", lang, "--out", out, "--wire", wire, ...extra]);
+        const generated = run(["gen", ledger, "--lang", lang, "--out", out, "--wire", wire, ...extra]);
         assert.equal(generated.fingerprint, fingerprint);
         assert.ok(readFileSync(out, "utf8").includes(fingerprint), filename);
       }
-      run(["gen", face, "--lang", "python", "--read-only", "--out", join(dir, "unsupported.py"), "--wire", wire], "BINDING_SCOPE");
+      run(["gen", ledger, "--lang", "python", "--read-only", "--out", join(dir, "unsupported.py"), "--wire", wire], "BINDING_SCOPE");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

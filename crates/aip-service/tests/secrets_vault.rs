@@ -195,7 +195,7 @@ async fn an_unavailable_provider_stops_the_command_without_falling_back_to_the_e
     let service = config(&env, &proxy.url(), mapped(), json!({}));
     let init = |env: &Env, service: &std::path::PathBuf| aip_service::run(Command::Init { file: env.definition.clone(), config: service.clone() });
     let schema_exists = || async {
-        let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+        let db = aip_read::connect_owned_with_url(DB).await.unwrap();
         db.query_one("SELECT to_regnamespace($1) IS NOT NULL", &[&env.schema]).await.unwrap().get::<_, bool>(0)
     };
 

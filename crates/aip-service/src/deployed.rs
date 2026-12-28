@@ -52,7 +52,7 @@ pub(crate) fn check_shape(facts: &Value) -> Result<(), String> {
 /// Shape first (a document that is not a facts document has no meaningful digest), then the recorded digest.
 pub(crate) fn check(facts: &Value, recorded_digest: &str) -> Result<(), String> {
     check_shape(facts)?;
-    if spike_v1_fixture::digest(facts) != recorded_digest {
+    if aip_definition::digest(facts) != recorded_digest {
         return Err("the recorded facts_digest is not the digest of the stored facts".into());
     }
     Ok(())
@@ -129,12 +129,12 @@ mod tests {
     #[test]
     fn the_recorded_digest_must_belong_to_the_stored_facts() {
         let facts = facts();
-        let digest = spike_v1_fixture::digest(&facts);
+        let digest = aip_definition::digest(&facts);
         assert_eq!(check(&facts, &digest), Ok(()));
         let mut changed = facts.clone();
         changed["actor"] = json!("Someone");
         assert!(check(&changed, &digest).unwrap_err().contains("facts_digest"));
         // A document that is not facts is rejected for its shape even when its own digest is recorded.
-        assert!(check(&json!({}), &spike_v1_fixture::digest(&json!({}))).unwrap_err().contains("resources"));
+        assert!(check(&json!({}), &aip_definition::digest(&json!({}))).unwrap_err().contains("resources"));
     }
 }

@@ -6,5 +6,5 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/.." && pwd)"
 
-echo "==> [WBS 8.3] Running actual Rust spike-v6-transport OTLP integration tests..."
-cargo test --manifest-path "$repo_root/spikes/spike-v6-transport/Cargo.toml" --test otlp --locked --target-dir "${CARGO_TARGET_DIR:-$repo_root/target}"
+echo "==> [WBS 8.3] Running actual Rust aip-transport OTLP integration tests..."
+cargo test --manifest-path "$repo_root/crates/aip-transport/Cargo.toml" --test otlp --locked --target-dir "${CARGO_TARGET_DIR:-$repo_root/target}"

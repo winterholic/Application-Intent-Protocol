@@ -34,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 --version
-          node --test product/tests/sdk-parity-matrix.test.mjs product/tests/sdk-parity-wire.test.mjs spikes/spike-v6-transport/client/status-wait.test.ts
+          node --test product/tests/sdk-parity-matrix.test.mjs product/tests/sdk-parity-wire.test.mjs crates/aip-transport/client/status-wait.test.ts
           if ! python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_infrastructure_test product.tests.python_sdk_test product.tests.python_sdk_contract_test -v > "$RUNNER_TEMP/python-sdk.log" 2>&1; then
             grep -E "^(FAIL|ERROR):" -A30 "$RUNNER_TEMP/python-sdk.log" | head -150
             exit 1
@@ -46,7 +46,7 @@ jobs:
           npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
           spikes/spike-0-ts/node_modules/.bin/tsc --noEmit --strict --target esnext --module nodenext --moduleResolution nodenext \
             --allowImportingTsExtensions --skipLibCheck --types node --typeRoots spikes/spike-0-ts/node_modules/@types \
-            product/sdk/index.ts spikes/spike-v6-transport/client/status-wait.test.ts
+            product/sdk/index.ts crates/aip-transport/client/status-wait.test.ts
 
   # OPS-01 and OPS-11 run the real `aip service` binary and CLI against PostgreSQL 17 with JWT identities.
   service-postgres-17:
@@ -110,12 +110,12 @@ jobs:
       - name: Rollout gates (OPS-11) transport and operator tests
         run: |
           set -euo pipefail
-          cargo test --locked --manifest-path spikes/spike-v6-transport/Cargo.toml --features test-db --test rollout_http --test wire_codes
-          cargo test --locked --manifest-path spikes/spike-v6-transport/Cargo.toml --features test-db --lib rollout
+          cargo test --locked --manifest-path crates/aip-transport/Cargo.toml --features test-db --test rollout_http --test wire_codes
+          cargo test --locked --manifest-path crates/aip-transport/Cargo.toml --features test-db --lib rollout
           cargo test --locked -p aip-service --test rollout_cli
           cargo test --locked -p aip-service --lib rollout
       - name: Contract pair manifest (OPS-01) unit tests
-        run: cargo test --locked --manifest-path spikes/spike-v5-sdk/Cargo.toml --lib compatibility
+        run: cargo test --locked --manifest-path crates/aip-sdk-gen/Cargo.toml --lib compatibility
       - name: Build the service CLI
         run: cargo build --locked -p aip-cli
       - name: Real service, SDK clients and operator CLI (OPS-01 contract coexistence, OPS-11 rollout gates)
@@ -126,11 +126,11 @@ jobs:
         # Without pipefail the step's status is grep's, which matches `test result: FAILED`, so a failing test would pass.
         run: |
           set -euo pipefail
-          cargo test --locked --manifest-path spikes/spike-v6-transport/Cargo.toml --features test-db --test ops09_resilience -- --nocapture 2>&1 | grep -E "OPS09_RESILIENCE|test result|panicked"
+          cargo test --locked --manifest-path crates/aip-transport/Cargo.toml --features test-db --test ops09_resilience -- --nocapture 2>&1 | grep -E "OPS09_RESILIENCE|test result|panicked"
       - name: Graceful shutdown and the request time budget on a slow or severed database (FINAL-06, FINAL-07)
         run: |
           set -euo pipefail
-          cargo test --locked --manifest-path spikes/spike-v6-transport/Cargo.toml --features test-db --test graceful_shutdown --test db_budget
+          cargo test --locked --manifest-path crates/aip-transport/Cargo.toml --features test-db --test graceful_shutdown --test db_budget
           AIP_BIN="$PWD/target/debug/aip" node --test product/tests/ops06-graceful-shutdown.test.mjs
       - name: Native service soak with a database fault (OPS-09)
         run: AIP_SOAK_SECONDS=30 AIP_BIN="$PWD/target/debug/aip" node --test product/tests/ops09-native-soak.test.mjs

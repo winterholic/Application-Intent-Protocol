@@ -171,7 +171,7 @@ mod tests {
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, pkcs8::LineEnding, traits::PublicKeyParts};
 
-    const ISSUER: &str = "https://login.facereview.example";
+    const ISSUER: &str = "https://login.synthetic_inventory.example";
     const AUDIENCE: &str = "aip-api";
 
     fn key_pair() -> (String, serde_json::Value) {

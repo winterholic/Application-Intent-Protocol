@@ -1,5 +1,5 @@
 //! OPS-11 rollout gates on MySQL 8.4: the same `aip-rollout/1` document, the same append-only generation history and the same
-//! restrict-only, fail-closed runtime as PostgreSQL (`spike_v6_transport::rollout`). Only the storage differs:
+//! restrict-only, fail-closed runtime as PostgreSQL (`aip_transport::rollout`). Only the storage differs:
 //!
 //! - two InnoDB tables in the deployment's meta schema (`aip_rollout_generation`, `aip_rollout_instances`);
 //! - the history is made append-only by `BEFORE UPDATE` and `BEFORE DELETE` triggers that `SIGNAL`. MySQL has no `TRUNCATE`
@@ -11,7 +11,7 @@ use super::*;
 use aip_migrate::mysql_driver::{MysqlDriver, mysql_async};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Row};
-use spike_v6_transport::rollout as gates;
+use aip_transport::rollout as gates;
 use std::time::Duration;
 
 const MAX_ACTOR: usize = 128;
@@ -128,7 +128,7 @@ fn valid_text(value: &str, max: usize) -> bool {
 }
 
 fn lock_name(meta: &str) -> String {
-    format!("aip_rollout_{}", &spike_v1_fixture::digest(&json!(meta))[..24])
+    format!("aip_rollout_{}", &aip_definition::digest(&json!(meta))[..24])
 }
 
 async fn newest_generation(conn: &mut Conn, meta: &str) -> Result<i64, Value> {

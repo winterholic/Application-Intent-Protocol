@@ -37,8 +37,8 @@ stage() {
 
 if [[ "$mode" != sdk ]]; then
   stage 'workspace formatting' cargo fmt --all --check
-  for engine in spike-v1-fixture spike-v2-read spike-v3-write spike-v4-worker spike-v5-sdk spike-v6-transport spike-v11-dev-checks; do
-    stage "engine formatting: $engine" cargo fmt --manifest-path "spikes/$engine/Cargo.toml" --all --check
+  for engine in aip-definition aip-read aip-write aip-worker aip-sdk-gen aip-transport aip-definition-checks; do
+    stage "engine formatting: $engine" cargo fmt --manifest-path "crates/$engine/Cargo.toml" --all --check
   done
   stage 'workspace all-target compile' cargo check --workspace --all-targets --locked
   stage 'PoC runtime all-target compile' cargo check -p aip-cli --features poc-runtime --all-targets --locked
@@ -47,30 +47,30 @@ if [[ "$mode" != sdk ]]; then
   stage 'crypto all-feature all-target compile' cargo check -p aip-crypto --all-features --all-targets --locked
   # Independent workspaces are not covered by the root Cargo check.
   # Check test targets without executing the DB/worker fixtures.
-  for engine in spike-v1-fixture spike-v2-read spike-v3-write spike-v4-worker spike-v5-sdk spike-v6-transport spike-v11-dev-checks; do
-    stage "engine all-target compile: $engine" cargo check --manifest-path "spikes/$engine/Cargo.toml" --all-targets --locked --target-dir target
+  for engine in aip-definition aip-read aip-write aip-worker aip-sdk-gen aip-transport aip-definition-checks; do
+    stage "engine all-target compile: $engine" cargo check --manifest-path "crates/$engine/Cargo.toml" --all-targets --locked --target-dir target
   done
   stage 'prototype CLI test compile' cargo check --manifest-path prototype/Cargo.toml --test cli --locked --target-dir target
 fi
 if [[ "$mode" != compile ]]; then
   stage 'TypeScript transport unit contracts' node --experimental-strip-types --test \
-    spikes/spike-v6-transport/client/json-validation.test.ts \
-    spikes/spike-v6-transport/client/session.test.ts \
-    spikes/spike-v6-transport/client/recovery.test.ts \
-    spikes/spike-v6-transport/client/operations.test.ts \
-    spikes/spike-v6-transport/client/operation-stream.test.ts \
-    spikes/spike-v6-transport/client/jobs.test.ts \
-    spikes/spike-v6-transport/client/infrastructure.test.ts \
-    spikes/spike-v6-transport/client/rag.test.ts \
-    spikes/spike-v6-transport/client/scalar-validation.test.ts \
-    spikes/spike-v6-transport/client/aggregate.test.ts \
-    spikes/spike-v6-transport/client/job-cache.test.ts \
-    spikes/spike-v6-transport/client/websocket.test.ts \
-    spikes/spike-v6-transport/client/hardening.test.ts \
-    spikes/spike-v6-transport/client/request-id.test.ts \
-    spikes/spike-v6-transport/client/unsettled-codes.test.ts \
-    spikes/spike-v6-transport/client/v14-envelope.test.ts \
-    spikes/spike-v6-transport/client/bundle-result-ids.test.ts
+    crates/aip-transport/client/json-validation.test.ts \
+    crates/aip-transport/client/session.test.ts \
+    crates/aip-transport/client/recovery.test.ts \
+    crates/aip-transport/client/operations.test.ts \
+    crates/aip-transport/client/operation-stream.test.ts \
+    crates/aip-transport/client/jobs.test.ts \
+    crates/aip-transport/client/infrastructure.test.ts \
+    crates/aip-transport/client/rag.test.ts \
+    crates/aip-transport/client/scalar-validation.test.ts \
+    crates/aip-transport/client/aggregate.test.ts \
+    crates/aip-transport/client/job-cache.test.ts \
+    crates/aip-transport/client/websocket.test.ts \
+    crates/aip-transport/client/hardening.test.ts \
+    crates/aip-transport/client/request-id.test.ts \
+    crates/aip-transport/client/unsettled-codes.test.ts \
+    crates/aip-transport/client/v14-envelope.test.ts \
+    crates/aip-transport/client/bundle-result-ids.test.ts
   stage 'Python injected transport and boundary contracts' python3 -W error::ResourceWarning -m unittest \
     product.tests.python_sdk_test.PythonSdkTest \
     product.tests.python_sdk_test.RequestIdTest \

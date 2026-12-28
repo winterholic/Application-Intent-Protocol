@@ -1,7 +1,7 @@
 #![cfg(feature = "mysql")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! FINAL-06 on MySQL 8.4 through the real `aip service serve` process (the twin of
-//! `spike-v6-transport/tests/graceful_shutdown.rs`): SIGTERM drains instead of aborting.
+//! `aip-transport/tests/graceful_shutdown.rs`): SIGTERM drains instead of aborting.
 //!  - a running job finishes inside the grace and the process exits 0;
 //!  - a job still running when a short grace ends is left RUNNING with its lease, its worker is gone, and a second instance takes it
 //!    over after the lease expires without repeating the journaled effect.

@@ -100,12 +100,12 @@ pub enum AuthError {
 
 impl AuthError {
     /// The error as the transport sees it, keeping the named reason.
-    pub fn into_transport(self) -> spike_v6_transport::auth::AuthError {
+    pub fn into_transport(self) -> aip_transport::auth::AuthError {
         match self {
-            AuthError::Invalid => spike_v6_transport::auth::AuthError::BadSignature,
-            AuthError::Rejected(cause) => spike_v6_transport::auth::AuthError::Rejected(cause),
-            AuthError::Expired => spike_v6_transport::auth::AuthError::Expired,
-            AuthError::Unavailable => spike_v6_transport::auth::AuthError::Unavailable,
+            AuthError::Invalid => aip_transport::auth::AuthError::BadSignature,
+            AuthError::Rejected(cause) => aip_transport::auth::AuthError::Rejected(cause),
+            AuthError::Expired => aip_transport::auth::AuthError::Expired,
+            AuthError::Unavailable => aip_transport::auth::AuthError::Unavailable,
         }
     }
 }
@@ -245,8 +245,8 @@ fn file_stamp(path: &std::path::Path) -> Option<FileStamp> {
 }
 
 enum Lookup<'a> {
-    Pooled(spike_v6_transport::pool::PooledConnection),
-    Private(spike_v2_read::OwnedConnection, #[allow(dead_code)] tokio::sync::SemaphorePermit<'a>),
+    Pooled(aip_transport::pool::PooledConnection),
+    Private(aip_read::OwnedConnection, #[allow(dead_code)] tokio::sync::SemaphorePermit<'a>),
 }
 
 impl Lookup<'_> {
@@ -304,7 +304,7 @@ pub struct AuthenticatorImpl {
     refresh: Mutex<()>,
     lookups: tokio::sync::Semaphore,
     /// The server's own pool, handed over by `use_pool`; principal lookups prefer it to private connections.
-    pool: std::sync::OnceLock<Arc<spike_v6_transport::pool::ConnectionPool>>,
+    pool: std::sync::OnceLock<Arc<aip_transport::pool::ConnectionPool>>,
 }
 
 /// A COMMIT that the database answered with an error did not persist the provisioned actor, exactly like one that timed out.
@@ -460,9 +460,9 @@ impl AuthenticatorImpl {
     /// Configure from checked server facts, never from a request. Infrastructure handles stay numeric.
     pub fn with_resource_actor(mut self, facts: &serde_json::Value) -> Self {
         let actor = facts["actor"].as_str().unwrap_or("principal");
-        let uuid = spike_v2_read::id_wire::id_kind(facts, actor) == "uuid";
+        let uuid = aip_read::id_wire::id_kind(facts, actor) == "uuid";
         if uuid || (!facts["externalStorage"].is_null() && facts["actorMode"] != "principal") {
-            let table = spike_v2_read::sqlgen::snake(actor);
+            let table = aip_read::sqlgen::snake(actor);
             let lookup = if uuid {
                 format!("SELECT i.resource_id FROM \"{}\".aip_actor_identities i WHERE i.id=p.actor_id", self.schema)
             } else {
@@ -586,7 +586,7 @@ impl AuthenticatorImpl {
             return Ok(Lookup::Pooled(connection));
         }
         let permit = before_lookup_deadline(deadline, self.lookups.acquire()).await?;
-        let db = before_lookup_deadline(deadline, spike_v2_read::connect_owned_with_url(&self.db_url)).await?;
+        let db = before_lookup_deadline(deadline, aip_read::connect_owned_with_url(&self.db_url)).await?;
         Ok(Lookup::Private(db, permit))
     }
 
@@ -736,11 +736,11 @@ impl AuthenticatorImpl {
         Ok(VerifiedClaims { issuer: claims.iss, subject: claims.sub, issued_at: claims.iat, expires_at: claims.exp, claims: claims.claims })
     }
 
-    pub async fn session_for(&self, token: &str) -> Result<spike_v6_transport::auth::Session, AuthError> {
+    pub async fn session_for(&self, token: &str) -> Result<aip_transport::auth::Session, AuthError> {
         self.session_for_with_pool(token, true).await
     }
 
-    async fn session_for_with_pool(&self, token: &str, shared_pool: bool) -> Result<spike_v6_transport::auth::Session, AuthError> {
+    async fn session_for_with_pool(&self, token: &str, shared_pool: bool) -> Result<aip_transport::auth::Session, AuthError> {
         let claims = self.verify_token(token).await?;
         let lookup = self.lookup_connection(shared_pool).await?;
         let db = lookup.client();
@@ -755,7 +755,7 @@ impl AuthenticatorImpl {
         self.session_from_principal_row(&row, &claims, None)
     }
 
-    pub async fn provision_or_session_for(&self, token: &str) -> Result<spike_v6_transport::auth::Session, AuthError> {
+    pub async fn provision_or_session_for(&self, token: &str) -> Result<aip_transport::auth::Session, AuthError> {
         if !self.config.provisioning.enabled {
             return self.session_for(token).await;
         }
@@ -781,7 +781,7 @@ impl AuthenticatorImpl {
             claims.claims.get(&self.config.provisioning.email_claim).and_then(Value::as_str).ok_or(AuthError::Rejected("auth.provision_claims"))?;
         if email.len() < 3
             || email.len() > 200
-            || !spike_v2_read::scalar::valid_email(email)
+            || !aip_read::scalar::valid_email(email)
             || email.chars().any(|c| c.is_control() || c.is_whitespace())
         {
             return Err(AuthError::Rejected("auth.provision_claims"));
@@ -866,7 +866,7 @@ impl AuthenticatorImpl {
             }
         };
 
-        let actor_table = spike_v2_read::sqlgen::snake(&self.config.provisioning.actor_resource);
+        let actor_table = aip_read::sqlgen::snake(&self.config.provisioning.actor_resource);
         let user_sql = format!(
             "INSERT INTO \"{}\".\"{}\" (username, email, date_joined, primary_group_id, activated) VALUES ($1, $2, NOW(), $3, $4) RETURNING id",
             self.schema, actor_table
@@ -943,7 +943,7 @@ impl AuthenticatorImpl {
         row: &tokio_postgres::Row,
         claims: &VerifiedClaims,
         expected_actor: Option<i64>,
-    ) -> Result<spike_v6_transport::auth::Session, AuthError> {
+    ) -> Result<aip_transport::auth::Session, AuthError> {
         let actor_id: i64 = row.try_get(0).map_err(|_| AuthError::Unavailable)?;
         let enabled: bool = row.try_get(1).map_err(|_| AuthError::Unavailable)?;
         let min_iat: i64 = row.try_get(2).map_err(|_| AuthError::Unavailable)?;
@@ -961,25 +961,25 @@ impl AuthenticatorImpl {
         } else {
             None
         };
-        let grant = spike_v6_transport::auth::DurablePrincipal {
+        let grant = aip_transport::auth::DurablePrincipal {
             issuer: claims.issuer.clone(),
             subject: claims.subject.clone(),
             actor_id,
             issued_at: claims.issued_at,
             min_iat,
         };
-        spike_v6_transport::auth::Session::new_durable(grant, claims.expires_at)
+        aip_transport::auth::Session::new_durable(grant, claims.expires_at)
             .map(|mut session| {
                 session.actor_resource_id = public_id;
                 session
             })
             .map_err(|error| match error {
-                spike_v6_transport::auth::AuthError::Expired => AuthError::Expired,
+                aip_transport::auth::AuthError::Expired => AuthError::Expired,
                 _ => AuthError::Invalid,
             })
     }
 
-    fn validate_durable_grant(&self, grant: &spike_v6_transport::auth::DurablePrincipal) -> Result<(), AuthError> {
+    fn validate_durable_grant(&self, grant: &aip_transport::auth::DurablePrincipal) -> Result<(), AuthError> {
         if grant.issuer != self.config.issuer
             || grant.subject.is_empty()
             || grant.subject.len() > 256
@@ -993,7 +993,7 @@ impl AuthenticatorImpl {
         Ok(())
     }
 
-    pub async fn verify_durable_principal(&self, grant: &spike_v6_transport::auth::DurablePrincipal) -> Result<(), AuthError> {
+    pub async fn verify_durable_principal(&self, grant: &aip_transport::auth::DurablePrincipal) -> Result<(), AuthError> {
         self.validate_durable_grant(grant)?;
         let lookup = self.lookup_connection(false).await?;
         let result = self.verify_durable_row(lookup.client(), grant).await;
@@ -1003,7 +1003,7 @@ impl AuthenticatorImpl {
 
     async fn verify_durable_in_transaction(
         &self,
-        grant: &spike_v6_transport::auth::DurablePrincipal,
+        grant: &aip_transport::auth::DurablePrincipal,
         tx: &tokio_postgres::Transaction<'_>,
     ) -> Result<(), AuthError> {
         self.validate_durable_grant(grant)?;
@@ -1028,7 +1028,7 @@ impl AuthenticatorImpl {
     async fn verify_durable_row(
         &self,
         db: &impl tokio_postgres::GenericClient,
-        grant: &spike_v6_transport::auth::DurablePrincipal,
+        grant: &aip_transport::auth::DurablePrincipal,
     ) -> Result<(), AuthError> {
         let extra = self.actor_resource_sql.as_ref().map_or(String::new(), |sql| format!(",({sql})"));
         let sql = format!(
@@ -1071,24 +1071,24 @@ fn present_integer<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<
     i64::deserialize(deserializer).map(Some)
 }
 
-impl spike_v6_transport::auth::Authenticator for AuthenticatorImpl {
-    fn use_pool(&self, pool: Arc<spike_v6_transport::pool::ConnectionPool>) {
+impl aip_transport::auth::Authenticator for AuthenticatorImpl {
+    fn use_pool(&self, pool: Arc<aip_transport::pool::ConnectionPool>) {
         let _ = self.pool.set(pool);
     }
 
     fn verify_session<'a>(
         &'a self,
         token: &'a str,
-    ) -> Pin<Box<dyn Future<Output = Result<spike_v6_transport::auth::Session, spike_v6_transport::auth::AuthError>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<aip_transport::auth::Session, aip_transport::auth::AuthError>> + Send + 'a>> {
         Box::pin(async move { self.session_for(token).await.map_err(AuthError::into_transport) })
     }
 
     fn actor_resource<'a>(
         &'a self,
-        grant: &'a spike_v6_transport::auth::DurablePrincipal,
-    ) -> Pin<Box<dyn Future<Output = Result<Option<String>, spike_v6_transport::auth::AuthError>> + Send + 'a>> {
+        grant: &'a aip_transport::auth::DurablePrincipal,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<String>, aip_transport::auth::AuthError>> + Send + 'a>> {
         Box::pin(async move {
-            let unavailable = || spike_v6_transport::auth::AuthError::Unavailable;
+            let unavailable = || aip_transport::auth::AuthError::Unavailable;
             let Some(sql) = self.actor_resource_sql.as_ref() else { return Ok(None) };
             let lookup = self.lookup_connection(true).await.map_err(|_| unavailable())?;
             let query = format!("SELECT ({sql}) FROM \"{}\".aip_principals p WHERE issuer=$1 AND subject=$2", self.schema);
@@ -1098,40 +1098,40 @@ impl spike_v6_transport::auth::Authenticator for AuthenticatorImpl {
                 .map_err(|_| unavailable());
             lookup.finish().await;
             // A bound principal whose actor row is gone has no resource id: the caller refuses it.
-            row?.ok_or(spike_v6_transport::auth::AuthError::BadSignature)?
+            row?.ok_or(aip_transport::auth::AuthError::BadSignature)?
                 .try_get::<_, Option<String>>(0)
                 .map_err(|_| unavailable())?
                 .map(Some)
-                .ok_or(spike_v6_transport::auth::AuthError::BadSignature)
+                .ok_or(aip_transport::auth::AuthError::BadSignature)
         })
     }
 
     fn verify_session_for_result<'a>(
         &'a self,
         token: &'a str,
-    ) -> Pin<Box<dyn Future<Output = Result<spike_v6_transport::auth::Session, spike_v6_transport::auth::AuthError>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<aip_transport::auth::Session, aip_transport::auth::AuthError>> + Send + 'a>> {
         Box::pin(async move { self.session_for_with_pool(token, false).await.map_err(AuthError::into_transport) })
     }
 
     fn provision_or_verify_session<'a>(
         &'a self,
         token: &'a str,
-    ) -> Pin<Box<dyn Future<Output = Result<spike_v6_transport::auth::Session, spike_v6_transport::auth::AuthError>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<aip_transport::auth::Session, aip_transport::auth::AuthError>> + Send + 'a>> {
         Box::pin(async move { self.provision_or_session_for(token).await.map_err(AuthError::into_transport) })
     }
 
     fn verify_durable_in<'a>(
         &'a self,
-        grant: &'a spike_v6_transport::auth::DurablePrincipal,
+        grant: &'a aip_transport::auth::DurablePrincipal,
         tx: &'a tokio_postgres::Transaction<'_>,
-    ) -> Pin<Box<dyn Future<Output = Result<(), spike_v6_transport::auth::AuthError>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<(), aip_transport::auth::AuthError>> + Send + 'a>> {
         Box::pin(async move { self.verify_durable_in_transaction(grant, tx).await.map_err(AuthError::into_transport) })
     }
 
     fn verify_durable<'a>(
         &'a self,
-        grant: &'a spike_v6_transport::auth::DurablePrincipal,
-    ) -> Pin<Box<dyn Future<Output = Result<(), spike_v6_transport::auth::AuthError>> + Send + 'a>> {
+        grant: &'a aip_transport::auth::DurablePrincipal,
+    ) -> Pin<Box<dyn Future<Output = Result<(), aip_transport::auth::AuthError>> + Send + 'a>> {
         Box::pin(async move { self.verify_durable_principal(grant).await.map_err(AuthError::into_transport) })
     }
 }
@@ -1170,8 +1170,8 @@ mod tests {
     fn local_tls_response_with_body(body: Vec<u8>) -> (u16, std::thread::JoinHandle<bool>) {
         use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 
-        let cert = CertificateDer::from(include_bytes!("../../../spikes/spike-v2-read/tests/certs/server.der").to_vec());
-        let key = PrivateKeyDer::try_from(include_bytes!("../../../spikes/spike-v2-read/tests/certs/server-key.der").to_vec()).expect("test key");
+        let cert = CertificateDer::from(include_bytes!("../../../crates/aip-read/tests/certs/server.der").to_vec());
+        let key = PrivateKeyDer::try_from(include_bytes!("../../../crates/aip-read/tests/certs/server-key.der").to_vec()).expect("test key");
         let config = rustls::ServerConfig::builder().with_no_client_auth().with_single_cert(vec![cert], key).expect("test TLS server config");
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind TLS test server");
         let port = listener.local_addr().expect("bound TLS address").port();
@@ -1282,7 +1282,7 @@ mod tests {
     #[tokio::test]
     async fn remote_jwks_accepts_trusted_tls_with_matching_hostname() {
         let (port, worker) = local_tls_response();
-        let ca = include_bytes!("../../../spikes/spike-v2-read/tests/certs/test-ca.pem");
+        let ca = include_bytes!("../../../crates/aip-read/tests/certs/test-ca.pem");
         let url = format!("https://localhost:{port}/keys");
         let result = read_jwks(&JwksSource::Https { url }, &tls_client(ca, port)).await;
         assert_eq!(result, Ok(br#"{"keys":[]}"#.to_vec()));
@@ -1292,7 +1292,7 @@ mod tests {
     #[tokio::test]
     async fn remote_jwks_rejects_mismatched_tls_hostname() {
         let (port, worker) = local_tls_response();
-        let ca = include_bytes!("../../../spikes/spike-v2-read/tests/certs/test-ca.pem");
+        let ca = include_bytes!("../../../crates/aip-read/tests/certs/test-ca.pem");
         let url = format!("https://127.0.0.1:{port}/keys");
         let result = read_jwks(&JwksSource::Https { url }, &tls_client(ca, port)).await;
         assert_eq!(result, Err(AuthError::Unavailable));
@@ -1302,7 +1302,7 @@ mod tests {
     #[tokio::test]
     async fn remote_jwks_rejects_untrusted_tls_root() {
         let (port, worker) = local_tls_response();
-        let ca = include_bytes!("../../../spikes/spike-v2-read/tests/certs/untrusted-ca.pem");
+        let ca = include_bytes!("../../../crates/aip-read/tests/certs/untrusted-ca.pem");
         let url = format!("https://localhost:{port}/keys");
         let result = read_jwks(&JwksSource::Https { url }, &tls_client(ca, port)).await;
         assert_eq!(result, Err(AuthError::Unavailable));
@@ -1313,7 +1313,7 @@ mod tests {
     async fn remote_jwks_accepts_ca_from_environment() {
         let (port, worker) = local_tls_response_with_body(valid_jwks());
         let ca_file = tempfile::NamedTempFile::new().expect("create temp CA file");
-        std::fs::write(ca_file.path(), include_bytes!("../../../spikes/spike-v2-read/tests/certs/test-ca.pem")).expect("write test CA");
+        std::fs::write(ca_file.path(), include_bytes!("../../../crates/aip-read/tests/certs/test-ca.pem")).expect("write test CA");
         let ca_path = ca_file.path().to_str().expect("valid CA path").to_owned();
 
         let config = Config {
@@ -1334,11 +1334,11 @@ mod tests {
     #[tokio::test]
     async fn remote_jwks_ca_environment_fallback_and_rejections() {
         let ca_file = tempfile::NamedTempFile::new().expect("create temp CA file");
-        std::fs::write(ca_file.path(), include_bytes!("../../../spikes/spike-v2-read/tests/certs/test-ca.pem")).expect("write test CA");
+        std::fs::write(ca_file.path(), include_bytes!("../../../crates/aip-read/tests/certs/test-ca.pem")).expect("write test CA");
         let ca_path = ca_file.path().to_str().expect("valid CA path").to_owned();
 
         let untrusted_ca_file = tempfile::NamedTempFile::new().expect("create temp untrusted CA file");
-        std::fs::write(untrusted_ca_file.path(), include_bytes!("../../../spikes/spike-v2-read/tests/certs/untrusted-ca.pem"))
+        std::fs::write(untrusted_ca_file.path(), include_bytes!("../../../crates/aip-read/tests/certs/untrusted-ca.pem"))
             .expect("write untrusted CA");
         let untrusted_path = untrusted_ca_file.path().to_str().expect("valid untrusted CA path").to_owned();
 
@@ -1455,12 +1455,12 @@ mod tests {
         // A deliberately unusable independent connection string proves that
         // this path does not open a second connection.
         let auth = AuthenticatorImpl::new(config, "host=127.0.0.1 port=1".into(), schema.clone()).await.expect("fixture operation");
-        let mut db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.expect("fixture operation");
+        let mut db = aip_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.expect("fixture operation");
         let tx = db.transaction().await.expect("fixture operation");
         tx.batch_execute(&format!(
             "SET TRANSACTION ISOLATION LEVEL READ COMMITTED; CREATE SCHEMA {schema}; CREATE TABLE {schema}.aip_principals(issuer text,subject text,actor_id bigint,enabled boolean,min_iat bigint); INSERT INTO {schema}.aip_principals VALUES ('https://issuer.example','subject',42,true,0)"
         )).await.expect("fixture operation");
-        let grant = spike_v6_transport::auth::DurablePrincipal {
+        let grant = aip_transport::auth::DurablePrincipal {
             issuer: "https://issuer.example".into(),
             subject: "subject".into(),
             actor_id: 42,
@@ -1468,7 +1468,7 @@ mod tests {
             min_iat: 0,
         };
         assert!(auth.verify_durable_in_transaction(&grant, &tx).await.is_ok());
-        let future = spike_v6_transport::auth::DurablePrincipal { issued_at: i64::MAX, ..grant.clone() };
+        let future = aip_transport::auth::DurablePrincipal { issued_at: i64::MAX, ..grant.clone() };
         assert!(matches!(auth.verify_durable_in_transaction(&future, &tx).await, Err(AuthError::Invalid)));
         tx.batch_execute(&format!("UPDATE {schema}.aip_principals SET min_iat=2")).await.expect("fixture operation");
         assert!(matches!(auth.verify_durable_in_transaction(&grant, &tx).await, Err(AuthError::Invalid)));
@@ -1487,7 +1487,7 @@ mod tests {
             provisioning: Default::default(),
         };
         let mut auth = AuthenticatorImpl::new(config, "host=unused".into(), "aip_app".into()).await.expect("fixture operation");
-        let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.expect("fixture operation");
+        let db = aip_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.expect("fixture operation");
         let now = now_secs().expect("current time");
         let mut claims = VerifiedClaims {
             issuer: "https://issuer.example".into(),

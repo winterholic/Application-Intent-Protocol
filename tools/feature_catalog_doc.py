@@ -4,7 +4,7 @@
     python3 tools/feature_catalog_doc.py --write   # regenerate after a registry change
     python3 tools/feature_catalog_doc.py           # exit 1 when the committed document is stale
 
-The registry is `aip service catalog --public`'s featureCatalog, produced by spikes/spike-v5-sdk/src/public_catalog.rs, so a
+The registry is `aip service catalog --public`'s featureCatalog, produced by crates/aip-sdk-gen/src/public_catalog.rs, so a
 feature added to the engine without a documented entry (or a doc entry the engine no longer has) fails the check.
 """
 import json
@@ -30,7 +30,7 @@ def render(catalog):
     lines = [
         "# 기능 카탈로그",
         "",
-        "<!-- 생성 문서: `python3 tools/feature_catalog_doc.py --write`. 직접 고치지 않는다. 원천은 `spikes/spike-v5-sdk/src/public_catalog.rs`의 레지스트리다. -->",
+        "<!-- 생성 문서: `python3 tools/feature_catalog_doc.py --write`. 직접 고치지 않는다. 원천은 `crates/aip-sdk-gen/src/public_catalog.rs`의 레지스트리다. -->",
         "",
         f"엔진이 지원하는 기능 전체 목록(`{catalog['version']}`)이다. 배포가 무엇을 켰는지가 아니라 엔진이 무엇을 할 수 있는지를 적는다. "
         "정의 하나가 쓰는 기능은 `aip service catalog FILE --public`의 `declarations.featuresInUse`, 실행 중인 서버가 관측하는 설정 여부는 "

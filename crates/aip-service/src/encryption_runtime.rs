@@ -247,7 +247,7 @@ pub fn build_boundary(
     let url = runtime_url.to_owned();
     let connector: aip_execution::write_sealer::BudgetConnector = Arc::new(move || {
         let url = url.clone();
-        Box::pin(async move { tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_with_url(&url)).await.ok()?.ok() })
+        Box::pin(async move { tokio::time::timeout(std::time::Duration::from_secs(5), aip_read::connect_with_url(&url)).await.ok()?.ok() })
     });
     let keys = if lookup_eq { index.map(|index| IndexKeys { key: index.key.clone(), next: index.next.clone() }) } else { None };
     EncryptionBoundary::new(schema, provider, connector, keys).map_err(|e| match e {
@@ -398,7 +398,7 @@ async fn load_verified_facts(db: &Client, schema: &str) -> Result<Value, Error> 
         .ok_or_else(|| Error::Database(format!("deployment metadata {schema}.aip_migrate_meta 누락")))?;
     let facts: Value = row.try_get(0).map_err(|_| Error::Database("deployment facts 형식 오류".into()))?;
     let recorded_digest: String = row.try_get(1).map_err(|_| Error::Database("deployment facts digest 누락".into()))?;
-    if spike_v1_fixture::digest(&facts) != recorded_digest {
+    if aip_definition::digest(&facts) != recorded_digest {
         return Err(Error::Database("deployment facts digest 불일치".into()));
     }
     Ok(facts)
@@ -467,7 +467,7 @@ pub async fn verify_rekey_inventory(db: &Client, schema: &str, options: &RekeyOp
                 let target_id_type = facts["resources"][target]["idKind"].as_str().unwrap_or("bigint");
                 let target_pg_type = if target_id_type == "uuid" { "uuid" } else { "bigint" };
                 require_pg_column(db, schema, table, scope_column, target_pg_type, true, &format!("{}.{} scope", column.resource, target)).await?;
-                require_pg_reference(db, schema, table, scope_column, &spike_v2_read::sqlgen::snake(target)).await?;
+                require_pg_reference(db, schema, table, scope_column, &aip_read::sqlgen::snake(target)).await?;
                 let id = if options.scope_id == "*" { "0" } else { &options.scope_id };
                 Scope::reference(target, id).map_err(|error| Error::InvalidConfig(format!("선언 ref scope 오류: {error:?}")))?
             }

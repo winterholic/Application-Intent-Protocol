@@ -7,7 +7,7 @@ license.workspace = true
 
 [features]
 default = []
-external-brokers = ["aip-execution/external-brokers", "spike-v6-transport/external-brokers"]
+external-brokers = ["aip-execution/external-brokers", "aip-transport/external-brokers"]
 mysql = ["aip-execution/mysql", "aip-migrate/mysql"]
 
 [dependencies]
@@ -24,13 +24,13 @@ tokio-postgres = "0.7"
 url = "2"
 sha2 = "0.10.9"
 base64 = "0.22.1"
-spike-v1-fixture = { path = "../../spikes/spike-v1-fixture" }
-spike-v2-read = { path = "../../spikes/spike-v2-read" }
-spike-v3-write = { path = "../../spikes/spike-v3-write" }
-spike-v4-worker = { path = "../../spikes/spike-v4-worker" }
-spike-v5-sdk = { path = "../../spikes/spike-v5-sdk" }
-spike-v6-transport = { path = "../../spikes/spike-v6-transport" }
-spike-v11-dev-checks = { path = "../../spikes/spike-v11-dev-checks" }
+aip-definition = { path = "../aip-definition" }
+aip-read = { path = "../aip-read" }
+aip-write = { path = "../aip-write" }
+aip-worker = { path = "../aip-worker" }
+aip-sdk-gen = { path = "../aip-sdk-gen" }
+aip-transport = { path = "../aip-transport" }
+aip-definition-checks = { path = "../aip-definition-checks" }
 
 uuid = { version = "1", features = ["v4"] }
 

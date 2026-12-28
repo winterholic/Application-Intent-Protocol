@@ -483,7 +483,7 @@ async fn live_checks_the_deployed_marker_and_shows_the_read_only_migration_plan(
     assert_eq!(code, 0, "{report}");
 
     // A change the migration library refuses (a new required field over existing rows) is `blocked` in the pre-flight, with its fix.
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     db.batch_execute(&format!("INSERT INTO {}.item(id,name) VALUES (1,'a')", fx.schema)).await.unwrap();
     let v3 =
         fx.definition("v3.aip", "actor principal\nresource Item { fields { id: Id; name: Text; note: Text?; owner: Text } rows read when true }\n");
@@ -536,7 +536,7 @@ async fn live_warns_about_existing_rows_outside_a_new_integer_range() {
     let config = fx.config("service.json", json!({}));
     let cfg = config.to_str().unwrap();
     assert!(fx.aip(&["service", "init", v1.to_str().unwrap(), "--config", cfg]).status.success());
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     db.batch_execute(&format!("INSERT INTO {}.item(id,qty) VALUES (1,5),(2,-3),(3,40)", fx.schema)).await.unwrap();
     let v2 = fx.definition("v2.aip", "actor principal\nresource Item { fields { id: Id; qty: Int(0..10) } rows read when true }\n");
     let (code, report) = fx.preflight(&v2, &["--config", cfg, "--live"]);

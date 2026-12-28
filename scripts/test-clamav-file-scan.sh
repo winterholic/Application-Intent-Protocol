@@ -20,7 +20,7 @@ for _ in $(seq 1 120); do
 done
 [ "${ready:-0}" = 1 ] || { docker logs "$name" | tail -30 >&2; echo "ERROR: clamd did not become ready" >&2; exit 1; }
 export AIP_TEST_CLAMD="127.0.0.1:$port"
-cargo test --manifest-path "$repo_root/spikes/spike-v6-transport/Cargo.toml" ${AIP_CARGO_LOCKED:---locked} --test file_scan -- --ignored --nocapture
+cargo test --manifest-path "$repo_root/crates/aip-transport/Cargo.toml" ${AIP_CARGO_LOCKED:---locked} --test file_scan -- --ignored --nocapture
 if [ -n "${AIP_TEST_MYSQL_URL:-}" ]; then
   cargo test --manifest-path "$repo_root/Cargo.toml" -p aip-cli --features mysql --test mysql_file_scan -- --ignored --nocapture --test-threads=1
 fi

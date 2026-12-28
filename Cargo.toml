@@ -2,13 +2,6 @@
 resolver = "3"
 members = ["crates/*"]
 exclude = [
-    "spikes/spike-v1-fixture",
-    "spikes/spike-v11-dev-checks",
-    "spikes/spike-v2-read",
-    "spikes/spike-v3-write",
-    "spikes/spike-v4-worker",
-    "spikes/spike-v5-sdk",
-    "spikes/spike-v6-transport",
     "spikes/spike-v7-migrate",
     "prototype",
 ]

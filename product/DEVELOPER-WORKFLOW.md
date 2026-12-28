@@ -8,9 +8,8 @@
 
 ```sh
 aip --version --verbose
-aip service check product/tests/fixtures/facereview-mysql/facereview.aip
-aip service catalog product/tests/fixtures/facereview-mysql/facereview.aip --wire decimal
-aip service explain-operation product/tests/fixtures/facereview-mysql/facereview.aip --name rebuildRecommendationPool --wire decimal
+aip service check product/examples/event-checkin/app.aip
+aip service catalog product/examples/event-checkin/app.aip --wire decimal
 ```
 
 `catalog`는 local-definition의 공개 read/apply/create/compose/aggregate/extension/operation 범위를 보여 준다. `readDescriptors`는 TypeScript 생성기와 같은 projector에서 가져온다. `contractFingerprint`와 `readOnlyContractFingerprint`는 서로 다른 binding scope다. 로컬 결과는 로그인한 호출자의 권한이나 실제 배포 상태를 증명하지 않는다. 실행 시 /capabilities와 고정 지문을 비교한다.
@@ -32,15 +31,15 @@ aip service explain-write plan-docs/expressiveness-1.0/fixtures/s17_compose_copy
 
 ```sh
 printf '%s\n' '{"clubId":"1"}' > /tmp/aip-author-extension.json
-aip service explain-extension spikes/spike-v1-fixture/fixture/recruitment.aip --name Recruitment.stats --input /tmp/aip-author-extension.json
+aip service explain-extension crates/aip-definition/fixture/recruitment.aip --name Recruitment.stats --input /tmp/aip-author-extension.json
 ```
 
 생성 계약은 출력 경로를 분리해서 생성한다(기존 파일은 교체될 수 있으므로 작업용 디렉터리를 선택한다).
 
 ```sh
 mkdir -p /tmp/aip-author-example
-aip service gen product/tests/fixtures/facereview-mysql/facereview.aip --wire decimal --lang ts --out /tmp/aip-author-example/bindings.ts
-aip service gen product/tests/fixtures/facereview-mysql/facereview.aip --wire decimal --lang python --out /tmp/aip-author-example/bindings.py
+aip service gen product/examples/event-checkin/app.aip --wire decimal --lang ts --out /tmp/aip-author-example/bindings.ts
+aip service gen product/examples/event-checkin/app.aip --wire decimal --lang python --out /tmp/aip-author-example/bindings.py
 ```
 
 정의 변경 뒤 `aip service diff NEW_DEFINITION --against OLD_DEFINITION --wire decimal`을 실행한다. 실행 digest, 전체/읽기 전용 fingerprint, 변경 member 이름, row/field policy 및 exposure 변화가 표시된다. `impact=requires-review`는 호환/비호환을 결정하지 않았다는 뜻이다. `identical-definition`도 live DB 또는 구성의 일치를 증명하지 않는다. 실제 migration plan과 적용 전 승인·schema fence는 별도로 필요하다.

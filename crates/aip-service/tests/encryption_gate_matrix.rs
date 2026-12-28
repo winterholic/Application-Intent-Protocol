@@ -76,7 +76,7 @@ async fn encrypted_definitions_need_their_key_configuration_and_unsupported_comb
         &schema,
         json!({"encryption": {"kind": "env", "name": KEK_ENV, "active": "k1"}, "encryption_index": {"key": "k1"}}),
     );
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     let code = |reply: &Value| reply["diagnostics"][0]["code"].as_str().or(reply["code"].as_str()).unwrap_or("").to_owned();
 
     // The definition is valid and carries the encryption facts.

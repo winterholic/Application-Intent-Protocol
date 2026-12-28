@@ -5,7 +5,7 @@ use aip_sema::to_core::{LowerNote, NoteKind, to_core_with_notes};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
-const EXAMPLES: [&str; 2] = ["examples/ariari/app.aipoc", "examples/shop/app.aipoc"];
+const EXAMPLES: [&str; 2] = ["examples/equipment/app.aipoc", "examples/shop/app.aipoc"];
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")

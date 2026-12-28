@@ -9,10 +9,10 @@ use crate::mysql_driver::{MysqlDeploymentFence, MysqlDriver};
 use mysql_async::Row;
 use mysql_async::prelude::Queryable;
 use serde_json::Value;
-use spike_v2_read::backend::{BackendFuture, RelationalBackend, RelationalWorkerWriteStart};
-use spike_v2_read::id_wire::IdWire;
-use spike_v2_read::plan::{Caller, MAX_OUTPUT_BYTES, Plan, Reject};
-use spike_v2_read::sqlgen::Dialect;
+use aip_read::backend::{BackendFuture, RelationalBackend, RelationalWorkerWriteStart};
+use aip_read::id_wire::IdWire;
+use aip_read::plan::{Caller, MAX_OUTPUT_BYTES, Plan, Reject};
+use aip_read::sqlgen::Dialect;
 
 pub struct MysqlBackend {
     driver: MysqlDriver,
@@ -73,7 +73,7 @@ pub(crate) fn decode_read_rows(rows: Vec<Row>, plan: &Plan) -> Result<Vec<Value>
             None if plan.null_is_denied => return Err(reject("WIRE.ACCESS_DENIED", "집계 접근 권한 없음")),
             None => Value::Null,
         };
-        out.push(spike_v2_read::mysql_rows::normalize(value, &plan.output_type)?);
+        out.push(aip_read::mysql_rows::normalize(value, &plan.output_type)?);
     }
     Ok(out)
 }

@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! EXEC-03 / EXEC-06 on MySQL 8.4: a durable job reaches data only through its declared grants and the caller's policies, and
 //! the one named rule `working` decides read rows, the public transition, the standalone aggregate, a synchronous operation
-//! and the job alike. This is the MySQL twin of `spike-v6-transport/tests/job_ctx_capabilities.rs` and runs the same
+//! and the job alike. This is the MySQL twin of `aip-transport/tests/job_ctx_capabilities.rs` and runs the same
 //! definition (`tests/fixtures/job-ctx.aip`) and the same worker files, through the real `aip service serve` binary with real
 //! Node and Python workers (see `mysql_worker_harness`).
 //!
@@ -12,9 +12,9 @@ mod mysql_worker_harness;
 use mysql_worker_harness::{Harness, Server, Spec, post};
 use serde_json::{Value, json};
 
-const APP: &str = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/job-ctx.aip");
-const TICKET_MJS: &str = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/job-ctx/ticket.mjs");
-const TICKET_PY: &str = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/job-ctx/ticket.py");
+const APP: &str = include_str!("../../../crates/aip-transport/tests/fixtures/job-ctx.aip");
+const TICKET_MJS: &str = include_str!("../../../crates/aip-transport/tests/fixtures/job-ctx/ticket.mjs");
+const TICKET_PY: &str = include_str!("../../../crates/aip-transport/tests/fixtures/job-ctx/ticket.py");
 const SOURCE_SQL: &str = "CREATE TABLE member (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, suspended TINYINT(1) NOT NULL DEFAULT 0) ENGINE=InnoDB;
 CREATE TABLE ticket (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, owner_id BIGINT NOT NULL, seq BIGINT NOT NULL,

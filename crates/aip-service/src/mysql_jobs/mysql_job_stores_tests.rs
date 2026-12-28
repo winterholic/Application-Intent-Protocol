@@ -42,7 +42,7 @@ impl Fixture {
     }
 
     /// Like `start`, with the infrastructure the service would be configured with.
-    pub(super) async fn start_with(tag: &str, access: &str, configure: impl FnOnce(&mut spike_v6_transport::infrastructure::Infrastructure)) -> Self {
+    pub(super) async fn start_with(tag: &str, access: &str, configure: impl FnOnce(&mut aip_transport::infrastructure::Infrastructure)) -> Self {
         Self::start_full(tag, access, "", false, configure).await
     }
 
@@ -52,7 +52,7 @@ impl Fixture {
         access: &str,
         extra_definition: &str,
         file_uploads: bool,
-        configure: impl FnOnce(&mut spike_v6_transport::infrastructure::Infrastructure),
+        configure: impl FnOnce(&mut aip_transport::infrastructure::Infrastructure),
     ) -> Self {
         let (meta, source) = (format!("aip_t_{tag}"), format!("aip_t_{tag}_src"));
         let url = std::env::var("AIP_TEST_MYSQL_URL").unwrap();
@@ -76,9 +76,9 @@ impl Fixture {
         let definition = format!(
             "{PREAMBLE}operation job storeJob {{\n input {{ id: Video.Id }}\n output {{ count: Int }}\n allow actor != null\n access {access}\n effect managed\n deadline 5s\n implementation \"worker.jobView\"\n}}\n{extra_definition}"
         );
-        let facts = spike_v1_fixture::load_str(&definition, spike_v1_fixture::Form::A).unwrap().execution;
+        let facts = aip_definition::load_str(&definition, aip_definition::Form::A).unwrap().execution;
         sqlgen::try_set_schema(&meta).unwrap();
-        let digest = spike_v1_fixture::digest(&facts);
+        let digest = aip_definition::digest(&facts);
         let fingerprint = admin.ensure_meta_schema_bootstrap(&meta, &source, &digest).await.unwrap();
         setup.query_drop(format!("CREATE VIEW `{meta}`.member AS SELECT * FROM `{source}`.member")).await.unwrap();
         setup.query_drop(format!("CREATE VIEW `{meta}`.video AS SELECT * FROM `{source}`.video")).await.unwrap();
@@ -99,8 +99,8 @@ impl Fixture {
         let dir = Dir(std::env::temp_dir().join(format!("aip-jobs-store-{tag}-{}", std::process::id())));
         std::fs::create_dir_all(&dir.0).unwrap();
         std::fs::write(dir.0.join("worker.py"), "async def jobView(input, ctx):\n return {'count': 1}\n").unwrap();
-        let workers = ReadExtensions { lang: spike_v6_transport::server::WorkerLang::Python, dir: dir.0.clone() };
-        let mut infra = spike_v6_transport::infrastructure::Infrastructure::default();
+        let workers = ReadExtensions { lang: aip_transport::server::WorkerLang::Python, dir: dir.0.clone() };
+        let mut infra = aip_transport::infrastructure::Infrastructure::default();
         configure(&mut infra);
         let runtime = Arc::new(
             MysqlJobs::new(driver.clone(), fence, meta.clone(), digest, Arc::new(facts), IdWire::DecimalString, backend, workers, None, &infra)
@@ -372,7 +372,7 @@ async fn mysql_message_queues_publish_from_jobs_and_serve_the_client_routes() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires a run-owned MySQL 8.4 fixture; message handlers turn ready messages into jobs, at least once"]
 async fn mysql_message_handlers_turn_messages_into_jobs_and_ack_with_the_acceptance() {
-    use spike_v6_transport::triggers::Triggers;
+    use aip_transport::triggers::Triggers;
     let handler_job = "operation job handleMessage {\n input { message: Text }\n output { count: Int }\n allow actor != null\n access messages.orders\n effect managed\n \
                        deadline 5s\n implementation \"worker.jobView\"\n}\n";
     let mut fixture = Fixture::start_full("job_msg_handler", "messages.orders", handler_job, false, |infra| {
@@ -930,7 +930,7 @@ async fn mysql_job_runtime_requires_exact_grant_lease_and_replay_identity() {
     ] {
         let denied = rt.handle("/jobs/status", &json!({"id":host.lease.run_id.to_string()}), &alias).await;
         assert_eq!(denied["code"], "WIRE.UNAUTHENTICATED", "{denied}");
-        let service = spike_v6_transport::triggers::ServicePrincipal { issuer: alias.issuer, subject: alias.subject, tenant: None };
+        let service = aip_transport::triggers::ServicePrincipal { issuer: alias.issuer, subject: alias.subject, tenant: None };
         assert!(matches!(rt.service_grant(&service).await, Err("WIRE.PRINCIPAL_UNAVAILABLE")));
     }
 

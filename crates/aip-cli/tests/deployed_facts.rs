@@ -60,10 +60,10 @@ impl Fixture {
     }
 
     async fn marker(&self, facts: Option<&Value>) -> Value {
-        let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+        let db = aip_read::connect_owned_with_url(DB).await.unwrap();
         let schema = &self.schema;
         if let Some(facts) = facts {
-            let digest = spike_v1_fixture::digest(facts);
+            let digest = aip_definition::digest(facts);
             db.execute(&format!("UPDATE {schema}.aip_migrate_meta SET facts=$1, facts_digest=$2"), &[facts, &digest]).await.unwrap();
         }
         db.query_one(&format!("SELECT facts FROM {schema}.aip_migrate_meta"), &[]).await.unwrap().get(0)
@@ -71,13 +71,13 @@ impl Fixture {
 
     /// The facts keep their recorded digest but are no longer what produced it.
     async fn tamper_without_updating_the_digest(&self) {
-        let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+        let db = aip_read::connect_owned_with_url(DB).await.unwrap();
         let schema = &self.schema;
         db.execute(&format!("UPDATE {schema}.aip_migrate_meta SET facts = facts || '{{\"actor\":\"Someone\"}}'::jsonb"), &[]).await.unwrap();
     }
 
     async fn drop_schema(&self) {
-        let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+        let db = aip_read::connect_owned_with_url(DB).await.unwrap();
         db.batch_execute(&format!("DROP SCHEMA IF EXISTS {0} CASCADE; DROP SCHEMA IF EXISTS {0}_aip CASCADE", self.schema)).await.ok();
     }
 }

@@ -1,0 +1,72 @@
+name: framework-mysql-ordinary-cache
+# Additive ordinary MySQL/Redis regression. Existing RC required gates remain unchanged.
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      # aip-test-support's build script requires the PostgreSQL variables to be set; no PostgreSQL is used by these tests.
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=55473 dbname=aip_test_ci user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=55473 dbname=postgres user=runner
+      AIP_TEST_MYSQL_URL: mysql://root:ci_fixture_admin@127.0.0.1:34393/aip_test_admin
+      AIP_TEST_REDIS_URL: redis://127.0.0.1:34394/
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci_fixture_admin
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: aip_test_admin
+        ports:
+          - '127.0.0.1:34393:3306'
+        options: >-
+          --health-cmd "mysqladmin ping -h127.0.0.1 -uroot -pci_fixture_admin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+      redis:
+        image: redis:7.4
+        ports:
+          - '127.0.0.1:34394:6379'
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+      - name: Install Bubblewrap and the pinned Rust toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap apparmor python3-venv
+          scripts/rust-toolchain.sh install
+      - name: Configure scoped Bubblewrap user namespace profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]; then
+            sandbox_bin="$RUNNER_TEMP/aip-ci-bwrap"
+            mkdir -p "$sandbox_bin"
+            cp "$(command -v bwrap)" "$sandbox_bin/bwrap"
+            sudo tee /etc/apparmor.d/aip-ci-bwrap >/dev/null <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile aip-ci-bwrap "$sandbox_bin/bwrap" flags=(unconfined) {
+            userns,
+          }
+          EOF
+            sudo apparmor_parser -r /etc/apparmor.d/aip-ci-bwrap
+            echo "$sandbox_bin" >> "$GITHUB_PATH"
+          fi
+      - name: Verify ordinary MySQL worker cache producer and consumer
+        run: cargo test -p aip-cli --features mysql --test mysql_ordinary_cache --locked -- --ignored --nocapture --test-threads=1

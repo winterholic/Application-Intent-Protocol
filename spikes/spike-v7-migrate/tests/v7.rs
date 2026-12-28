@@ -1,11 +1,11 @@
 //! V7 마이그레이션 사전 검사: 같은 데이터에서 계약 변경 9가지를 분류한다.
 use serde_json::{json, Value};
-use spike_v1_fixture::{load_str, Form};
-use spike_v2_read::plan::{plan_read, Caller};
-use spike_v2_read::{connect, sqlgen};
+use aip_definition::{load_str, Form};
+use aip_read::plan::{plan_read, Caller};
+use aip_read::{connect, sqlgen};
 use spike_v7_migrate::check;
 
-const A: &str = include_str!("../../spike-v1-fixture/fixture/recruitment.aip");
+const A: &str = include_str!("../../../crates/aip-definition/fixture/recruitment.aip");
 const NOW: &str = "2026-10-04T00:00:00Z";
 fn facts(src: &str) -> Value {
     load_str(src, Form::A).unwrap_or_else(|e| panic!("{e:?}")).execution

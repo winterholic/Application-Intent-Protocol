@@ -15,7 +15,7 @@ fn aip(args: &[&str]) -> std::process::Output {
 }
 
 fn product_file() -> String {
-    root().join("spikes/spike-v1-fixture/fixture/recruitment.aip").to_string_lossy().into_owned()
+    root().join("crates/aip-definition/fixture/recruitment.aip").to_string_lossy().into_owned()
 }
 
 fn poc_file() -> String {

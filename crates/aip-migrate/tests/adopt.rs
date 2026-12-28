@@ -8,14 +8,14 @@ use std::{
 
 const DB: &str = aip_test_support::test_database_url!();
 fn facts() -> Value {
-    spike_v1_fixture::load_str(include_str!("../../../prototype/example/app.aip"), spike_v1_fixture::Form::A).unwrap().execution
+    aip_definition::load_str(include_str!("../../../prototype/example/app.aip"), aip_definition::Form::A).unwrap().execution
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn adoption_preserves_data_and_committed_idempotency() {
     let schema = format!("aip_adopt_{}_{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos());
     let facts = facts();
-    let mut db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let mut db = aip_read::connect_owned_with_url(DB).await.unwrap();
     let tx = db.transaction().await.unwrap();
     let (mut statements, _) = creation(&schema, &facts).unwrap();
     statements.push(format!("CREATE TABLE {schema}.aip_idem (principal text NOT NULL, key text, request text NOT NULL, result jsonb NOT NULL, PRIMARY KEY (principal, key))"));
@@ -26,8 +26,8 @@ async fn adoption_preserves_data_and_committed_idempotency() {
     tx.batch_execute("SET LOCAL search_path TO pg_catalog").await.unwrap();
     let catalog: String = tx.query_one(include_str!("../../../prototype/src/schema_catalog.sql"), &[&schema]).await.unwrap().get(0);
     let catalog: Value = serde_json::from_str(&catalog).unwrap();
-    let ddl = spike_v1_fixture::digest(&json!(statements));
-    let structure = spike_v1_fixture::digest(&json!({"format":"prototype-catalog-v1","catalog":catalog}));
+    let ddl = aip_definition::digest(&json!(statements));
+    let structure = aip_definition::digest(&json!({"format":"prototype-catalog-v1","catalog":catalog}));
     tx.execute(&format!("INSERT INTO {schema}.aip_proto_meta VALUES(true,$1,$2)"), &[&ddl, &structure]).await.unwrap();
     tx.batch_execute(&format!(
         "INSERT INTO {schema}.member(id) VALUES(42); INSERT INTO {schema}.aip_idem VALUES('actor:42:ids:decimal-string-v13','saved','request','{{\"saved\":true}}')"

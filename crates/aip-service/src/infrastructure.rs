@@ -1,6 +1,6 @@
 use serde::Deserialize;
 use serde_json::Value;
-use spike_v6_transport::{
+use aip_transport::{
     hosting::{MountAccess, StaticMount},
     infrastructure::{Infrastructure, ObjectStorage},
     realtime::RealTimeOptions,
@@ -21,11 +21,11 @@ impl Default for DbPoolConfig {
     }
 }
 impl DbPoolConfig {
-    pub(super) fn build(&self) -> Result<spike_v6_transport::pool::PoolOptions, Value> {
+    pub(super) fn build(&self) -> Result<aip_transport::pool::PoolOptions, Value> {
         if self.max_size > 1024 || self.acquire_timeout_ms > 30_000 || self.idle_timeout_ms > 3_600_000 {
             return Err(configuration_error());
         }
-        let options = spike_v6_transport::pool::PoolOptions {
+        let options = aip_transport::pool::PoolOptions {
             max_size: self.max_size,
             acquire_timeout: Duration::from_millis(self.acquire_timeout_ms),
             idle_timeout: Duration::from_millis(self.idle_timeout_ms),
@@ -173,7 +173,7 @@ pub struct RetentionConfig {
 
 impl Default for RetentionConfig {
     fn default() -> Self {
-        let defaults = spike_v6_transport::infrastructure::Retention::default();
+        let defaults = aip_transport::infrastructure::Retention::default();
         Self { outbox_dispatched_days: defaults.outbox_dispatched_days, outbox_unhandled_days: None, events_days: None }
     }
 }
@@ -194,7 +194,7 @@ impl Default for RealtimeConfig {
         Self { enabled: true, max_connections: 32, max_lifetime_ms: 900_000, heartbeat_ms: 15_000, poll_ms: 250, query_poll_ms: 5_000 }
     }
 }
-/// The Socket.IO-compatible endpoint of the FaceReview watch player. An object here turns it on (`enabled: false` keeps it off).
+/// The Socket.IO-compatible endpoint of a configured Socket.IO client. An object here turns it on (`enabled: false` keeps it off).
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SocketIoConfig {
@@ -270,8 +270,8 @@ pub struct WorkerResourceLimitsConfig {
     pub cpu_period_micros: u64,
 }
 impl WorkerResourceLimitsConfig {
-    fn build(&self) -> Result<spike_v6_transport::server::WorkerResourceLimits, Value> {
-        let limits = spike_v6_transport::server::WorkerResourceLimits {
+    fn build(&self) -> Result<aip_transport::server::WorkerResourceLimits, Value> {
+        let limits = aip_transport::server::WorkerResourceLimits {
             memory_bytes: self.memory_bytes,
             pids_max: self.pids_max,
             cpu_quota_micros: self.cpu_quota_micros,
@@ -283,7 +283,7 @@ impl WorkerResourceLimitsConfig {
 }
 impl Default for ResourceLimitsConfig {
     fn default() -> Self {
-        let limits = spike_v6_transport::infrastructure::ResourceLimits::default();
+        let limits = aip_transport::infrastructure::ResourceLimits::default();
         Self {
             connections: limits.connections,
             workers: limits.workers,
@@ -295,7 +295,7 @@ impl Default for ResourceLimitsConfig {
             per_principal_realtime: limits.per_principal_realtime,
             per_principal_workers: limits.per_principal_workers,
             per_principal_uploads: limits.per_principal_uploads,
-            shutdown_grace_ms: spike_v6_transport::shutdown::DEFAULT_GRACE.as_millis() as u64,
+            shutdown_grace_ms: aip_transport::shutdown::DEFAULT_GRACE.as_millis() as u64,
         }
     }
 }
@@ -310,8 +310,8 @@ pub enum WorkerIsolation {
     LinuxBubblewrap,
 }
 impl WorkerIsolation {
-    pub fn runtime(&self) -> spike_v6_transport::server::WorkerIsolation {
-        use spike_v6_transport::server::WorkerIsolation as I;
+    pub fn runtime(&self) -> aip_transport::server::WorkerIsolation {
+        use aip_transport::server::WorkerIsolation as I;
         match self {
             Self::Auto => I::Auto,
             Self::MacNetDeny => I::MacNetDeny,
@@ -348,7 +348,7 @@ fn credential_header_name(name: &str) -> bool {
 }
 
 impl OtlpServiceConfig {
-    fn resolve(&self, lookup: &impl Fn(&str) -> Option<String>) -> Result<spike_v6_transport::otlp::OtlpConfig, Value> {
+    fn resolve(&self, lookup: &impl Fn(&str) -> Option<String>) -> Result<aip_transport::otlp::OtlpConfig, Value> {
         if self.headers.keys().any(|name| credential_header_name(name)) {
             return Err(configuration_error());
         }
@@ -361,7 +361,7 @@ impl OtlpServiceConfig {
             }
             headers.insert(header.clone(), value);
         }
-        let resolved = spike_v6_transport::otlp::OtlpConfig { endpoint: self.endpoint.clone(), headers, timeout_ms: self.timeout_ms };
+        let resolved = aip_transport::otlp::OtlpConfig { endpoint: self.endpoint.clone(), headers, timeout_ms: self.timeout_ms };
         resolved.validate().map_err(|_| configuration_error())?;
         Ok(resolved)
     }
@@ -389,9 +389,9 @@ fn metrics_token(name: &str, lookup: &impl Fn(&str) -> Option<String>) -> Result
 }
 
 fn privacy_runtime(
-    config: &spike_v6_transport::privacy::PrivacyConfig,
+    config: &aip_transport::privacy::PrivacyConfig,
     lookup: &impl Fn(&str) -> Option<String>,
-) -> Result<std::sync::Arc<spike_v6_transport::privacy::PrivacyRuntime>, Value> {
+) -> Result<std::sync::Arc<aip_transport::privacy::PrivacyRuntime>, Value> {
     config.validate().map_err(|e| super::error("BAD_CONFIG", &format!("privacy 설정 오류: {e}")))?;
     let delivery_secret = match config.verification.as_ref().and_then(|v| v.delivery.as_ref()) {
         Some(delivery) => {
@@ -402,7 +402,7 @@ fn privacy_runtime(
         }
         None => None,
     };
-    Ok(std::sync::Arc::new(spike_v6_transport::privacy::PrivacyRuntime { config: config.clone(), delivery_secret }))
+    Ok(std::sync::Arc::new(aip_transport::privacy::PrivacyRuntime { config: config.clone(), delivery_secret }))
 }
 
 fn credential(name: &str, lookup: &impl Fn(&str) -> Option<String>) -> Result<String, Value> {
@@ -494,7 +494,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
     let file_mounts = config
         .file_mounts
         .iter()
-        .map(|mount| spike_v6_transport::hosting::ManagedFileMount::new(mount.prefix.clone(), mount.bucket.clone()))
+        .map(|mount| aip_transport::hosting::ManagedFileMount::new(mount.prefix.clone(), mount.bucket.clone()))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| configuration_error())?;
     let objects = build_objects(config, lookup)?;
@@ -502,7 +502,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
         Some(
             ObjectsConfig::S3 { scan_interval_secs, scan_page_keys, scan_max_pages_per_tick, scan_lease_secs, .. }
             | ObjectsConfig::GcsHmac { scan_interval_secs, scan_page_keys, scan_max_pages_per_tick, scan_lease_secs, .. },
-        ) => scan_interval_secs.map(|interval| spike_v6_transport::infrastructure::ObjectScan {
+        ) => scan_interval_secs.map(|interval| aip_transport::infrastructure::ObjectScan {
             interval: Duration::from_secs(interval),
             page_keys: *scan_page_keys,
             max_pages_per_tick: *scan_max_pages_per_tick,
@@ -526,7 +526,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
             {
                 return Err(configuration_error());
             }
-            spike_v6_transport::server::WorkerLaunchConfig {
+            aip_transport::server::WorkerLaunchConfig {
                 isolation: w.isolation.runtime(),
                 runtime_executable: w.runtime_executable.clone(),
                 environment: w.environment.clone(),
@@ -540,10 +540,10 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
                 ..Default::default()
             }
         }
-        None => spike_v6_transport::server::WorkerLaunchConfig::default(),
+        None => aip_transport::server::WorkerLaunchConfig::default(),
     };
-    let resource_limits = config.limits.as_ref().map_or_else(spike_v6_transport::infrastructure::ResourceLimits::default, |limits| {
-        spike_v6_transport::infrastructure::ResourceLimits {
+    let resource_limits = config.limits.as_ref().map_or_else(aip_transport::infrastructure::ResourceLimits::default, |limits| {
+        aip_transport::infrastructure::ResourceLimits {
             connections: limits.connections,
             workers: limits.workers,
             jobs: limits.jobs,
@@ -556,14 +556,14 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
             per_principal_uploads: limits.per_principal_uploads,
         }
     });
-    let worker_launch = spike_v6_transport::server::WorkerLaunchConfig { max_write_ctx_calls: resource_limits.write_calls, ..worker_launch };
+    let worker_launch = aip_transport::server::WorkerLaunchConfig { max_write_ctx_calls: resource_limits.write_calls, ..worker_launch };
     let shutdown_grace =
-        config.limits.as_ref().map_or(spike_v6_transport::shutdown::DEFAULT_GRACE, |limits| Duration::from_millis(limits.shutdown_grace_ms));
-    if shutdown_grace > spike_v6_transport::shutdown::MAX_GRACE {
+        config.limits.as_ref().map_or(aip_transport::shutdown::DEFAULT_GRACE, |limits| Duration::from_millis(limits.shutdown_grace_ms));
+    if shutdown_grace > aip_transport::shutdown::MAX_GRACE {
         return Err(configuration_error());
     }
     if let Some(pools) = &config.job_pools {
-        spike_v6_transport::job_pools::validate_config(pools).map_err(|_| configuration_error())?;
+        aip_transport::job_pools::validate_config(pools).map_err(|_| configuration_error())?;
     }
     let db_pool = config.db_pool.build()?;
     let rate_limit = config
@@ -621,7 +621,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
         tenancy: None,
         compatibility: None,
         rollout: config.rollout.as_ref().map(|rollout| rollout.build(&config.schema)).transpose()?,
-        retention: spike_v6_transport::infrastructure::Retention {
+        retention: aip_transport::infrastructure::Retention {
             outbox_dispatched_days: config.retention.outbox_dispatched_days,
             outbox_unhandled_days: config.retention.outbox_unhandled_days,
             events_days: config.retention.events_days,
@@ -633,7 +633,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
     Ok(result)
 }
 
-/// Operator rollout gates (OPS-11). See `spike_v6_transport::rollout`.
+/// Operator rollout gates (OPS-11). See `aip_transport::rollout`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RolloutConfig {
@@ -654,7 +654,7 @@ fn default_rollout_staleness() -> u64 {
 }
 
 impl RolloutConfig {
-    pub fn build(&self, schema: &str) -> Result<std::sync::Arc<spike_v6_transport::rollout::Rollout>, serde_json::Value> {
+    pub fn build(&self, schema: &str) -> Result<std::sync::Arc<aip_transport::rollout::Rollout>, serde_json::Value> {
         self.build_with(schema, None)
     }
 
@@ -663,26 +663,26 @@ impl RolloutConfig {
     pub fn build_with_store(
         &self,
         schema: &str,
-        store: std::sync::Arc<dyn spike_v6_transport::rollout::RolloutStore>,
-    ) -> Result<std::sync::Arc<spike_v6_transport::rollout::Rollout>, serde_json::Value> {
+        store: std::sync::Arc<dyn aip_transport::rollout::RolloutStore>,
+    ) -> Result<std::sync::Arc<aip_transport::rollout::Rollout>, serde_json::Value> {
         self.build_with(schema, Some(store))
     }
 
     fn build_with(
         &self,
         schema: &str,
-        store: Option<std::sync::Arc<dyn spike_v6_transport::rollout::RolloutStore>>,
-    ) -> Result<std::sync::Arc<spike_v6_transport::rollout::Rollout>, serde_json::Value> {
+        store: Option<std::sync::Arc<dyn aip_transport::rollout::RolloutStore>>,
+    ) -> Result<std::sync::Arc<aip_transport::rollout::Rollout>, serde_json::Value> {
         if !(1..=300).contains(&self.refresh_secs) || self.max_staleness_secs < self.refresh_secs * 2 || self.max_staleness_secs > 3600 {
             return Err(super::error("BAD_CONFIG", "rollout: refresh_secs는 1..=300, max_staleness_secs는 refresh_secs의 2배 이상 3600 이하"));
         }
-        let options = spike_v6_transport::rollout::Options {
+        let options = aip_transport::rollout::Options {
             refresh: Duration::from_secs(self.refresh_secs),
             max_staleness: Duration::from_secs(self.max_staleness_secs),
         };
         match store {
-            Some(store) => spike_v6_transport::rollout::Rollout::with_store(schema, options, store),
-            None => spike_v6_transport::rollout::Rollout::new(schema, options),
+            Some(store) => aip_transport::rollout::Rollout::with_store(schema, options, store),
+            None => aip_transport::rollout::Rollout::new(schema, options),
         }
         .map(std::sync::Arc::new)
         .map_err(|message| super::error("BAD_CONFIG", &format!("rollout: {message}")))

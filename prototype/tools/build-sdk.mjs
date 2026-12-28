@@ -29,7 +29,7 @@ async function build(args) {
       name:"@aip/prototype-sdk",version:"0.0.0",private:true,type:"module",
       types:"./prototype/sdk/index.d.ts",
       exports:{".":{types:"./prototype/sdk/index.d.ts",import:"./prototype/sdk/index.js"}},
-      files:["prototype/sdk","spikes/spike-v5-sdk/sdk","spikes/spike-v6-transport/client"],
+      files:["prototype/sdk","crates/aip-sdk-gen/sdk","crates/aip-transport/client"],
     },null,2)+"\n");
   } catch {
     await rm(out,{recursive:true,force:true});

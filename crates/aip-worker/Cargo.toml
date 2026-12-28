@@ -1,0 +1,25 @@
+[package]
+name = "aip-worker"
+version.workspace = true
+edition = "2021"
+publish = false
+license.workspace = true
+
+[dependencies]
+aip-definition = { path = "../aip-definition" }
+aip-read = { path = "../aip-read" }
+serde_json = "1.0.151"
+futures-util = "0.3.34"
+url = "2.5.8"
+libc = "0.2"
+tokio = { version = "1.53.1", features = ["rt", "rt-multi-thread", "macros", "time", "process", "io-util", "sync"] }
+tokio-postgres = "0.7.18"
+mongodb = { version = "3.9.1", default-features = false, features = ["bson-3", "compat-3-3-0", "rustls-tls", "dns-resolver"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+redis = { version = "1.7.1", default-features = false, features = ["tokio-comp", "tokio-rustls-comp", "connection-manager"] }
+aip-write = { path = "../aip-write" }
+
+[dev-dependencies]
+aip-read = { path = "../aip-read", features = ["test-db"] }
+aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+aip-test-fault-proxy = { path = "../aip-test-fault-proxy" }

@@ -31,7 +31,7 @@ AIP는 백엔드 서버를 없애려는 것이 아니다. 기능마다 반복되
 - [검증 절차와 보완 목록](product/VALIDATION.md): 새 checkout 준비, 반복 검증 명령, 자동 검증 범위와 남은 확인 항목.
 - [1.0 릴리스 게이트 증거](product/RELEASE-GATE.md): 새 clone 전체 회귀, 묶음 smoke, 이전 릴리스 업그레이드·롤백 실행 기록과 한계.
 - [제품 검증 결과](product/VERIFICATION.md)와 [최신 macOS 실행 묶음](product/dist/2026-10-06T11-19-25-091Z/README.md): 실제 JWT·PostgreSQL·설치 SDK·두 wire·Node/Python 확장 실행.
-- [정의 한계](spikes/spike-v1-fixture/PRODUCTION-LIMITS.md)와 [정책 실행 한계](spikes/spike-v2-read/PRODUCTION-RUNTIME.md): 입력·AST·predicate 확장·SQL·복제 payload의 상한을 함께 검사한다.
+- [정의 한계](crates/aip-definition/PRODUCTION-LIMITS.md)와 [정책 실행 한계](crates/aip-read/PRODUCTION-RUNTIME.md): 입력·AST·predicate 확장·SQL·복제 payload의 상한을 함께 검사한다.
 - [제품 문법 보완](plan-docs/reviews/2026-10-07-syntax-completion.md): 다섯 작성 형식의 선언 일치, Date·Email·정밀 Decimal, 정원 제약과 공식 SDK 연결. [공개 백엔드 규칙 대조](plan-docs/reviews/2026-10-07-oss-pattern-survey.md#실제-소스에서-추출한-규칙의-실행-대조)는 실행한 범위와 남은 제약을 구분한다.
 - [백엔드 기능 포괄성 감사 기준](plan-docs/sources/founder-backend-capability-directive-2026-10-09.md): SQL 외 비동기·이벤트·외부 연동·파일·실시간·운영까지 후속 보완의 원문 기준. 최초 감사·고도화 계획의 기준이며, 이후 제한된 구현과 실제 검증은 현재 범위 보고를 따른다. 기존 PoC 기능을 제품 지원으로 합산하지 않는다.
 - [백엔드 기능 포괄성 감사 A~F](plan-docs/backend-capability/README.md): 105개 최소 항목·SQL 밖 여섯 시나리오·독립 상호 검토·실행 반례. 최초 분석·고도화 제안과 현재 126개 작업의 진행·실행 증거를 구분한다. [현재 범위 보고](plan-docs/backend-capability/current-capability-scope.json)는 정식 지원 확대를 뜻하지 않는다.
@@ -62,7 +62,6 @@ Core 검증은 GitHub Actions의 Ubuntu workflow와 macOS platform-tests workflo
 
 아래는 날짜별 개발 이력이며 현재 1.0 상태는 문서 맨 위를 따른다.
 
-2026-10-15 후속: [페이스리뷰 댓글 적용 시험](product/tests/fixtures/facereview-comments/README.md)을 기존 PostgreSQL 채택·설치 TS SDK·Python helper 경로에 추가했다. 시험에서 발견한 생성 입력의 range 누락을 수정하고 생성·patch·expect의 scalar 검증을 통합했다. 페이스리뷰 원본 MySQL/Mongo 서비스 이식과는 구분한다. 이번 실행 결과는 [제품 검증](product/VERIFICATION.md#페이스리뷰-댓글-적용-시험-2026-10-15)에 있다.
 
 2026-10-14 후속: [일반·부분 수정](product/GENERAL-UPDATE.md)을 공개 전이의 `patch`로 표현한다. 기존 필드 타입·검증·행 인가를 적용하고, `expect` 조건·서버 version 증감으로 동시 편집 충돌을 검출한다. 기존 `/apply`의 transaction·effect·notify·멱등 복구·TS 생성 계약을 공유하며 `service gen --lang python`은 공개 apply 입력 TypedDict와 helper를 생성한다.
 
@@ -78,14 +77,14 @@ Core 검증은 GitHub Actions의 Ubuntu workflow와 macOS platform-tests workflo
 
 별도 `spikes/`에서 V1부터 V15까지 후보를 실행했다. 최신 [V15 결과](plan-docs/alignment/V15-filter-value-results.md)는 공개 Url·Enum·Time 필터와 리터럴 접두어 검색을 실제 읽기·쓰기 검사에 연결한다. [V14 결과](plan-docs/alignment/V14-typed-apply-results.md)는 공개 전이의 입력/결과를 생성 타입에 연결하고 잘못된 성공 응답을 pending으로 보존한다. [V13 결과](plan-docs/alignment/V13-id-boundary-results.md)는 큰 Id 반올림으로 다른 행을 변경하는 반례를 재현하고 숫자 제한·십진 문자열 후보를 비교했다. 처음부터 쓰기를 호출하는 계약 불일치도 DB 전에 거부한다. [V12 결과](plan-docs/alignment/V12-typed-transport-results.md)는 앱별 생성 계약의 선택형 타입을 실제 HTTP·캐시 SDK에 연결하고 계약 불일치를 저장 전에 검사한다. [V11](plan-docs/alignment/V11-optional-checks-results.md)의 선택적 개발 조언·필수 검사 분리도 유지한다. [V10](plan-docs/alignment/V10-session-recovery-results.md)의 같은 사용자 세션 복구도 유지한다. [V9](plan-docs/alignment/V9-cache-lifetime-results.md)의 캐시 수명·시간 의존 조회 경계도 유지한다. 최종 계약 결정은 남아 있다.
 
-PoC 현황: Rust 구현이 네 예제(`examples/ariari`, `shop`, `saas`, `cms`)를 실제 PostgreSQL에서 e2e로 실행한다. 정의는 PoC용 임시 프런트엔드인 `.aipoc` 텍스트로 쓰고, 백엔드는 언어 독립 의미 표현(`aip-ir`)만 읽는다. 진행 기록은 `docs/design/09-verification-log.md`, 결정 상태는 `docs/DECISIONS.md`.
+PoC 현황: Rust 구현이 범용 예제(`examples/shop`, `saas`, `cms`)를 실제 PostgreSQL에서 e2e로 실행한다. 정의는 PoC용 임시 프런트엔드인 `.aipoc` 텍스트로 쓰고, 백엔드는 언어 독립 의미 표현(`aip-ir`)만 읽는다. 진행 기록은 `docs/design/09-verification-log.md`, 결정 상태는 `docs/DECISIONS.md`.
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
 cargo test -q --workspace            # AIP_TEST_DATABASE_URL / AIP_TEST_ADMIN_URL 필수 (전용 고포트 PostgreSQL)
 cargo test -q -p aip-cli --features poc-runtime   # PoC runtime e2e(run/migrate 등)는 이 feature가 필요
-./target/debug/aip check examples/ariari/app.aipoc
-./target/debug/aip core examples/ariari/app.aipoc --digest
+./target/debug/aip check examples/shop/app.aipoc
+./target/debug/aip core examples/shop/app.aipoc --digest
 ```
 
 ## 라이선스

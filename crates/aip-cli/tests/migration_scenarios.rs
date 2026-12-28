@@ -124,12 +124,12 @@ impl Fixture {
     }
 
     async fn sql(&self, statement: &str) {
-        let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+        let db = aip_read::connect_owned_with_url(DB).await.unwrap();
         db.batch_execute(&format!("SET search_path TO {}; {statement}", self.schema)).await.unwrap();
     }
 
     async fn rows(&self, statement: &str) -> Vec<Vec<Option<String>>> {
-        let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+        let db = aip_read::connect_owned_with_url(DB).await.unwrap();
         db.batch_execute(&format!("SET search_path TO {}", self.schema)).await.unwrap();
         let rows = db.query(statement, &[]).await.unwrap();
         rows.iter().map(|row| (0..row.len()).map(|i| row.try_get::<_, Option<String>>(i).unwrap()).collect()).collect()
@@ -442,4 +442,54 @@ async fn an_integer_range_added_over_existing_rows_is_not_retroactive() {
     assert_eq!(plan["requiresReview"], true, "the change is still reviewed: {plan}");
     fx.apply(&v2, None, plan["digest"].as_str().unwrap()).expect("apply");
     assert_eq!(fx.rows("SELECT qty::text FROM item ORDER BY id").await, vec![vec![Some("5".into())], vec![Some("-3".into())]]);
+}
+
+/// An independent versioned preference store: a new required setting is
+/// introduced by reviewed backfill, without resetting existing operator values.
+/// The old approval's replay cannot overwrite a subsequent customization.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn independent_preference_upgrade_preserves_operator_values_and_replays_approval() {
+    let fx = Fixture::new();
+    let old = fx.write(
+        "preferences-v1.aip",
+        "actor principal\nresource Preference { fields { id: Id; locale: Text(1..20); compact: Bool } rows read when true expose read { select id, locale, compact; sort id; budget { rows 20; depth 1; deadline 2s; cost 100 } } }",
+    );
+    fx.cli(&["init", old.to_str().unwrap()]).expect("init preferences");
+    fx.sql("INSERT INTO preference(id,locale,compact) VALUES (1,'ko-KR',true),(2,'en-GB',false)").await;
+    let upgraded = fx.write(
+        "preferences-v2.aip",
+        "actor principal\nresource Preference { fields { id: Id; locale: Text(1..20); compact: Bool; digest: Text(1..20) } rows read when true expose read { select id, locale, compact, digest; sort id; budget { rows 20; depth 1; deadline 2s; cost 100 } } }",
+    );
+    let approved = fx.write("preferences-backfill.json", &json!({"backfill":[{"resource":"Preference","field":"digest","value":"weekly"}]}).to_string());
+    let proposal = fx.plan(&upgraded, Some(&approved));
+    assert_eq!(proposal["blocked"], false, "{proposal}");
+    assert_eq!(proposal["requiresReview"], true, "{proposal}");
+    let journal_before = fx.journal().await;
+    let digest = proposal["digest"].as_str().unwrap();
+    fx.apply(&upgraded, Some(&approved), digest).expect("upgrade");
+    assert_eq!(fx.preflight(&upgraded)["ok"], true);
+    assert_eq!(fx.journal().await, journal_before + 1);
+    let query = "SELECT id::text,locale,compact::text,digest FROM preference ORDER BY id";
+    assert_eq!(
+        fx.rows(query).await,
+        vec![
+            vec![Some("1".into()), Some("ko-KR".into()), Some("true".into()), Some("weekly".into())],
+            vec![Some("2".into()), Some("en-GB".into()), Some("false".into()), Some("weekly".into())],
+        ]
+    );
+    fx.sql("UPDATE preference SET digest='daily' WHERE id=1").await;
+    let replay = fx.apply(&upgraded, Some(&approved), digest).expect("replay the approved migration");
+    assert_eq!(replay["alreadyApplied"], true, "{replay}");
+    assert_eq!(fx.journal().await, journal_before + 1);
+    let after = fx.rows(query).await;
+    assert_eq!(
+        after,
+        vec![
+            vec![Some("1".into()), Some("ko-KR".into()), Some("true".into()), Some("daily".into())],
+            vec![Some("2".into()), Some("en-GB".into()), Some("false".into()), Some("weekly".into())],
+        ]
+    );
+    let service = fx.serve(&upgraded).await.expect("upgraded service starts");
+    service.stop().await;
+    assert_eq!(fx.rows(query).await, after, "service startup does not reset upgraded preferences");
 }

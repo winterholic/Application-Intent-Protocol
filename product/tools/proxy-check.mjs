@@ -194,13 +194,13 @@ async function main() {
     const token = jwt(jwk, privateKey);
 
     const appPath = join(work, "app.aip");
-    await writeFile(appPath, await readFile(join(repoDir, "spikes", "spike-v6-transport", "tests", "fixtures", "jobs.aip")));
+    await writeFile(appPath, await readFile(join(repoDir, "spikes", "aip-transport", "tests", "fixtures", "jobs.aip")));
     const configPath = join(work, "service.json");
     await writeFile(configPath, JSON.stringify({
       schema, database_url_env: "AIP_TEST_DATABASE", listen: "127.0.0.1:0", wire: "safe", allowed_origins: [allowedOrigin],
       auth: { issuer, audience, jwks: { kind: "file", path: jwksPath } },
       realtime: { heartbeat_ms: 400, poll_ms: 100 },
-      workers: { directory: join(repoDir, "spikes", "spike-v6-transport", "tests", "fixtures", "jobs"), language: "node" },
+      workers: { directory: join(repoDir, "spikes", "aip-transport", "tests", "fixtures", "jobs"), language: "node" },
     }));
     const env = { ...process.env, AIP_TEST_DATABASE: testDatabase };
     run(binary, ["service", "init", appPath, "--config", configPath], { env });

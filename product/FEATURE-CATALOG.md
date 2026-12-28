@@ -1,6 +1,6 @@
 # 기능 카탈로그
 
-<!-- 생성 문서: `python3 tools/feature_catalog_doc.py --write`. 직접 고치지 않는다. 원천은 `spikes/spike-v5-sdk/src/public_catalog.rs`의 레지스트리다. -->
+<!-- 생성 문서: `python3 tools/feature_catalog_doc.py --write`. 직접 고치지 않는다. 원천은 `crates/aip-sdk-gen/src/public_catalog.rs`의 레지스트리다. -->
 
 엔진이 지원하는 기능 전체 목록(`aip-feature-catalog/1`)이다. 배포가 무엇을 켰는지가 아니라 엔진이 무엇을 할 수 있는지를 적는다. 정의 하나가 쓰는 기능은 `aip service catalog FILE --public`의 `declarations.featuresInUse`, 실행 중인 서버가 관측하는 설정 여부는 인증된 `POST /capabilities {"projection":"aip-public-declarations/1"}`의 `runtime.configured`에 있다(관측할 수 없는 운영자 설정은 목록에 없다. 없다는 말이 꺼짐은 아니다). 스키마는 [`spec/feature-catalog.schema.json`](../spec/feature-catalog.schema.json), 호출자에게 보이는 선언의 스키마는 [`spec/public-declarations.schema.json`](../spec/public-declarations.schema.json)이다.
 

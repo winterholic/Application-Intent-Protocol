@@ -6,7 +6,7 @@
 //! container.
 mod support;
 use serde_json::{Value, json};
-use spike_v6_transport::infrastructure::Infrastructure;
+use aip_transport::infrastructure::Infrastructure;
 use std::sync::Arc;
 use std::time::Duration;
 use support::{Fixture, Options, SERIAL};

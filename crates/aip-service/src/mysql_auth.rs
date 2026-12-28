@@ -1,12 +1,10 @@
 //! Password login for a MySQL deployment (WBS 7.2.2): `/auth/check-email`, `signup`, `login`, `reissue` and `logout`.
 //!
-//! The original FaceReview checks a Werkzeug password hash in a Flask controller and signs an HS256 token with a shared secret.
 //! Here the service owns the whole path and nothing in a request names an identity: the subject is the account row the service
 //! itself looked up, the role of a new account is the configured default, and the actor behind a token is the principal the
 //! service bound, never a claim. The password is checked by the official Python extension (`product/providers/password_auth.py`)
 //! in the sandboxed worker, with the stored hash read by the server from a column no resource exposes; the extension answers
-//! with a verdict only. Refresh tokens are single use (`aip_migrate::mysql_auth_sessions`); the original accepted a used one
-//! again, and this port does not.
+//! with a verdict only. Refresh tokens are single use (`aip_migrate::mysql_auth_sessions`).
 use super::*;
 use crate::credentials::CredentialsConfig;
 use aip_auth::issuer::LocalIssuer;
@@ -14,10 +12,10 @@ use aip_migrate::mysql_auth_sessions::{Consume, MysqlAuthChallenges, MysqlAuthSe
 use aip_migrate::mysql_driver::{CommitFailure, FencedMysqlTransaction, MysqlDeploymentFence, MysqlDriver, mysql_async};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Transaction, Value as SqlValue};
-use spike_v2_read::external::Mapping;
-use spike_v2_read::plan::Caller;
-use spike_v6_transport::credential_auth::{AuthReply, AuthRequest, CredentialAuth};
-use spike_v6_transport::server::ReadExtensions;
+use aip_read::external::Mapping;
+use aip_read::plan::Caller;
+use aip_transport::credential_auth::{AuthReply, AuthRequest, CredentialAuth};
+use aip_transport::server::ReadExtensions;
 use std::time::Duration;
 
 /// At most this many password checks run at once: hashing is deliberately expensive, so unbounded concurrency is a way to
@@ -81,7 +79,7 @@ pub(crate) struct CredentialService {
     issuer: LocalIssuer,
     sessions: MysqlAuthSessions,
     workers: ReadExtensions,
-    launch: spike_v4_worker::WorkerLaunchConfig,
+    launch: aip_worker::WorkerLaunchConfig,
     verify_operation: String,
     hash_operation: String,
     cookie: String,
@@ -112,7 +110,7 @@ pub(crate) trait BearerVerifier: Send + Sync {
     fn verify<'a>(
         &'a self,
         token: &'a str,
-    ) -> spike_v2_read::backend::BackendFuture<'a, Result<(spike_v6_transport::auth::Session, String), spike_v6_transport::auth::AuthError>>;
+    ) -> aip_read::backend::BackendFuture<'a, Result<(aip_transport::auth::Session, String), aip_transport::auth::AuthError>>;
 }
 
 struct Limits {
@@ -156,7 +154,7 @@ impl CredentialService {
         fence: MysqlDeploymentFence,
         meta: &str,
         workers: ReadExtensions,
-        launch: spike_v4_worker::WorkerLaunchConfig,
+        launch: aip_worker::WorkerLaunchConfig,
         issuer_name: &str,
         audience: &str,
         broker: Option<Arc<aip_execution::integrations::Broker>>,
@@ -401,10 +399,10 @@ impl CredentialService {
         let dir = self.workers.dir.to_str().ok_or(Fail::Status(503, "WIRE.WORKER_FAILED", "worker_failed"))?;
         let caller = Caller { actor_id: None, now: "1970-01-01T00:00:00.000000Z".into() };
         let work = async {
-            let mut worker = spike_v4_worker::Worker::try_start_configured(self.workers.lang, dir, self.launch.clone())
+            let mut worker = aip_worker::Worker::try_start_configured(self.workers.lang, dir, self.launch.clone())
                 .await
                 .map_err(|_| Fail::Status(503, "WIRE.WORKER_FAILED", "worker_failed"))?;
-            let result = spike_v4_worker::invoke_operation(&mut worker, &self.facts, operation, &input, &caller, self.wire).await;
+            let result = aip_worker::invoke_operation(&mut worker, &self.facts, operation, &input, &caller, self.wire).await;
             worker.stop().await;
             result.map_err(|_| Fail::Status(503, "WIRE.WORKER_FAILED", "worker_failed"))
         };
@@ -710,16 +708,16 @@ impl CredentialService {
     }
 
     /// The logged-in account of a request: its subject and the login session. A token that does not verify is not an identity.
-    async fn caller(&self, bearer: Option<&str>) -> Outcome<(spike_v6_transport::auth::Session, String)> {
+    async fn caller(&self, bearer: Option<&str>) -> Outcome<(aip_transport::auth::Session, String)> {
         let verifier = self.bearer.get().ok_or(Fail::Status(503, "WIRE.DB_UNAVAILABLE", "verifier_unavailable"))?;
         let token = bearer.ok_or(Fail::Status(401, "WIRE.UNAUTHENTICATED", "token_invalid"))?;
         verifier.verify(token).await.map_err(|error| match error {
-            spike_v6_transport::auth::AuthError::Unavailable => db(()),
+            aip_transport::auth::AuthError::Unavailable => db(()),
             _ => Fail::Status(401, "WIRE.UNAUTHENTICATED", "token_invalid"),
         })
     }
 
-    fn live_token(session: &spike_v6_transport::auth::Session) -> Outcome<()> {
+    fn live_token(session: &aip_transport::auth::Session) -> Outcome<()> {
         if session.remaining_ms() == 0 {
             return Err(Fail::Status(401, "WIRE.UNAUTHENTICATED", "token_invalid"));
         }
@@ -732,7 +730,7 @@ impl CredentialService {
     async fn lock_caller(
         &self,
         tx: &mut Transaction<'static>,
-        session: &spike_v6_transport::auth::Session,
+        session: &aip_transport::auth::Session,
         family: &str,
     ) -> Outcome<(String, String)> {
         let denied = || Fail::Status(401, "WIRE.UNAUTHENTICATED", "account_inactive");
@@ -943,7 +941,7 @@ pub(crate) fn valid_email(email: &str) -> bool {
 }
 
 impl CredentialAuth for CredentialService {
-    fn handle<'a>(&'a self, request: AuthRequest<'a>) -> spike_v2_read::backend::BackendFuture<'a, AuthReply> {
+    fn handle<'a>(&'a self, request: AuthRequest<'a>) -> aip_read::backend::BackendFuture<'a, AuthReply> {
         Box::pin(async move {
             let result = match request.route {
                 "/auth/check-email" => self.check_email(&request.body).await,

@@ -282,7 +282,7 @@ fn provider_groups(config: aip_execution::brokers::BrokerConfig) -> Result<Vec<a
 }
 
 #[cfg(feature = "external-brokers")]
-type RelayConnection = (aip_execution::brokers::Relay, spike_v2_read::OwnedConnection);
+type RelayConnection = (aip_execution::brokers::Relay, aip_read::OwnedConnection);
 
 #[cfg(feature = "external-brokers")]
 pub struct Worker {
@@ -404,7 +404,7 @@ async fn run_provider(
                 Ok(connected) => connection = Some(connected),
                 Err(_) => {
                     retry_ms = retry_ms.saturating_mul(2).min(30_000);
-                    spike_v6_transport::log_line!("aip broker provider reconnect failed; provider={provider_name} retry_in_ms={retry_ms}");
+                    aip_transport::log_line!("aip broker provider reconnect failed; provider={provider_name} retry_in_ms={retry_ms}");
                     continue;
                 }
             }
@@ -436,7 +436,7 @@ async fn run_provider(
             Err(error) => {
                 connection.take();
                 retry_ms = retry_ms.saturating_mul(2).min(30_000);
-                spike_v6_transport::log_line!("aip broker provider disconnected; provider={provider_name} reason={error:?} retry_in_ms={retry_ms}");
+                aip_transport::log_line!("aip broker provider disconnected; provider={provider_name} reason={error:?} retry_in_ms={retry_ms}");
             }
         }
     }
@@ -448,7 +448,7 @@ async fn connect_relay(config: aip_execution::brokers::BrokerConfig, database_ur
         .await
         .map_err(|_| "broker connection deadline exceeded")?
         .map_err(|_| "broker connection failed")?;
-    let db = tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(database_url))
+    let db = tokio::time::timeout(std::time::Duration::from_secs(5), aip_read::connect_owned_with_url(database_url))
         .await
         .map_err(|_| "broker database connection deadline exceeded")?
         .map_err(|_| "broker database connection failed")?;
@@ -599,7 +599,7 @@ mod tests {
         let bootstrap = std::env::var("AIP_TEST_KAFKA_BOOTSTRAP").expect("live Kafka bootstrap required");
         let topic = std::env::var("AIP_TEST_KAFKA_OUT_TOPIC").expect("live Kafka topic required");
         let database_url = aip_test_support::database_url();
-        let db = spike_v2_read::connect_owned_with_url(&database_url).await.unwrap();
+        let db = aip_read::connect_owned_with_url(&database_url).await.unwrap();
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         let schema = format!("aip_relay_recovery_{suffix}");
         db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
@@ -658,7 +658,7 @@ mod tests {
         let topic = std::env::var("AIP_TEST_KAFKA_OUT_TOPIC").expect("live Kafka topic required");
         let restart = std::env::var("AIP_TEST_KAFKA_RESTART_COMMAND").expect("Kafka restart command required");
         let database_url = aip_test_support::database_url();
-        let db = spike_v2_read::connect_owned_with_url(&database_url).await.unwrap();
+        let db = aip_read::connect_owned_with_url(&database_url).await.unwrap();
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         let schema = format!("aip_relay_restart_{suffix}");
         db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
@@ -717,7 +717,7 @@ mod tests {
         let bootstrap = std::env::var("AIP_TEST_KAFKA_BOOTSTRAP").expect("live Kafka bootstrap required");
         let topic = std::env::var("AIP_TEST_KAFKA_OUT_TOPIC").expect("live Kafka topic required");
         let database_url = aip_test_support::database_url();
-        let db = spike_v2_read::connect_owned_with_url(&database_url).await.unwrap();
+        let db = aip_read::connect_owned_with_url(&database_url).await.unwrap();
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         let schema = format!("aip_relay_isolation_{suffix}");
         db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();

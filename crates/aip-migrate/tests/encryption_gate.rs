@@ -1,6 +1,6 @@
 use aip_crypto::cell::{Context, DataKey};
 use serde_json::json;
-use spike_v1_fixture::{Form, load_str};
+use aip_definition::{Form, load_str};
 
 #[test]
 fn encrypted_ddl_builder_is_a_preview_and_does_not_enable_deployment() {
@@ -26,7 +26,7 @@ resource Secret {
     let facts = load_str(source, Form::A).unwrap().execution;
     // The SQL builder is preparation only; the deployment layer must still refuse these facts.
     assert_eq!(aip_migrate::creation("aip_enc_fixture", &facts).unwrap_err()["code"], "BAD_FACTS");
-    let ddl = spike_v2_read::sqlgen::create_ddl_in("aip_enc_fixture", &facts).unwrap();
+    let ddl = aip_read::sqlgen::create_ddl_in("aip_enc_fixture", &facts).unwrap();
 
     // Check that Secret table was generated with text column (no range check for encrypted values)
     let secret_ddl = ddl.iter().find(|s| s.contains("CREATE TABLE aip_enc_fixture.secret")).expect("secret table must be created");

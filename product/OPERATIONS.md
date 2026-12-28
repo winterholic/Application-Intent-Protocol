@@ -120,7 +120,7 @@ await ctx.data.apply("Item", "take", [input.id]);
 | 형식·입력 오류, 본문 상한 초과, quota 초과 | `400`, `413`, `429` | `WIRE.BAD_VALUE` 등 |
 | DB·주체·배포 문제 | `503` | `Retry-After` 포함 |
 
-`state`는 접수 시점의 job 상태다(재전송이면 그 시점의 현재 상태일 수 있다). 처리 결과가 필요하면 job 상태 조회나 업무 데이터에서 읽는다. provider가 응답 본문을 요구하면 AIP 앞의 proxy에서 맞춘다. 근거: `spikes/spike-v6-transport/tests/triggers.rs`, 설명은 [웹훅 수신](MANAGED-EXECUTION.md#스케줄과-웹훅-수신).
+`state`는 접수 시점의 job 상태다(재전송이면 그 시점의 현재 상태일 수 있다). 처리 결과가 필요하면 job 상태 조회나 업무 데이터에서 읽는다. provider가 응답 본문을 요구하면 AIP 앞의 proxy에서 맞춘다. 근거: `crates/aip-transport/tests/triggers.rs`, 설명은 [웹훅 수신](MANAGED-EXECUTION.md#스케줄과-웹훅-수신).
 
 ### 함정 3: 확장의 `access`는 실행할 때만 검사되었다
 
@@ -328,7 +328,7 @@ pg_restore --no-owner --dbname "$AIP_DATABASE_URL" pre-upgrade.dump
 | 생성 행 | `transition`이 `$create`이고 `before`는 JSON `null`, `after`는 새 행의 모든 필드다(암호화 필드는 값 대신 `$encrypted` 표지와 키 버전만). `/apply`의 create·묶음·compose, 쓰기 확장과 job의 `ctx.data.create`, 내부 upsert의 삽입이 같은 문장에서 기록하고, 거절·rollback·키 충돌로 삽입되지 않은 행은 기록하지 않는다. `id` 열이 없는 비공개 관계 테이블 행은 대상 이름이 없어 기록하지 않는다. MySQL 어댑터(기존 업무 DB 채택 배포의 create)도 같은 형태로 기록한다. 삽입과 정책 검사를 통과한 뒤 같은 transaction의 `aip_audit`에 쓰므로 거절·rollback된 create는 행도 감사 행도 없다. 암호화 필드는 설정 여부만 `$encrypted` 표지로 남기고 `keyVersion`은 `null`이다. MySQL에는 내부 upsert 삽입 경로가 없고 전이 효과가 만든 행(`create` 효과)은 PostgreSQL과 같이 기록하지 않는다. 근거 테스트는 `crates/aip-service/tests/mysql_write_http.rs`의 `mysql_created_rows_are_audited_and_refused_or_rolled_back_creates_are_not`다 |
 | `before`, `after` | 전이의 `to`가 바꾸는 필드만 `{필드: 값}`으로. 다른 필드는 남기지 않는다 |
 
-테이블은 배포 schema가 아니라 서버가 시작할 때 만드는 infra schema(`aip_infra_<hash>.aip_audit`)에 있어 기존 배포를 migrate하지 않아도 된다. `UPDATE`는 trigger가 거부한다. 보존 기한 정리는 운영자가 `DELETE`로 한다. 이 trigger는 실수 방지이지 변조 방지가 아니다. 테이블 소유 role은 trigger를 끄거나 행을 지울 수 있으므로, 규제 감사에는 서비스 실행 role과 소유 role을 나누고 외부 보관소로 복제한다. `target_id`와 Ref 값은 내부 bigint id이며 `wire: decimal` 같은 API 표현으로 바꾸지 않는다. 멱등 재생, 안 보이는 대상, 일부 대상 실패로 전체가 취소된 bulk는 아무것도 바꾸지 않았으므로 기록하지 않는다. 전이의 선언 효과(`update`·`create` 효과가 바꾼 다른 행, `notify` outbox 행)는 따로 기록하지 않는다. 호출자가 쓰는 조회 API는 없다. 운영자는 CLI로 읽는다. 근거 테스트는 `spikes/spike-v6-transport/tests/audit.rs`와 `crates/aip-service/tests/audit_cli.rs`다.
+테이블은 배포 schema가 아니라 서버가 시작할 때 만드는 infra schema(`aip_infra_<hash>.aip_audit`)에 있어 기존 배포를 migrate하지 않아도 된다. `UPDATE`는 trigger가 거부한다. 보존 기한 정리는 운영자가 `DELETE`로 한다. 이 trigger는 실수 방지이지 변조 방지가 아니다. 테이블 소유 role은 trigger를 끄거나 행을 지울 수 있으므로, 규제 감사에는 서비스 실행 role과 소유 role을 나누고 외부 보관소로 복제한다. `target_id`와 Ref 값은 내부 bigint id이며 `wire: decimal` 같은 API 표현으로 바꾸지 않는다. 멱등 재생, 안 보이는 대상, 일부 대상 실패로 전체가 취소된 bulk는 아무것도 바꾸지 않았으므로 기록하지 않는다. 전이의 선언 효과(`update`·`create` 효과가 바꾼 다른 행, `notify` outbox 행)는 따로 기록하지 않는다. 호출자가 쓰는 조회 API는 없다. 운영자는 CLI로 읽는다. 근거 테스트는 `crates/aip-transport/tests/audit.rs`와 `crates/aip-service/tests/audit_cli.rs`다.
 
 ```sh
 aip service audit --config service.json list --resource Order --target-id 11   # 한 행의 이력
@@ -342,7 +342,7 @@ aip service audit --config service.json list --before-id 3411                  #
 
 #### 운영자 유지보수 쓰기의 감사와 trace(SEC-11)
 
-`aip service rekey`와 `backfill-start`·`backfill-step`은 요청 밖에서 migration role로 돌지만 감사에 남는다. `rekey`는 실행 전에 `$rekey.begin`, 끝난 뒤(실패해도) `$rekey.end` 행을 쓴다. 시작 행을 쓸 수 없으면(테이블은 있는데 운영자 열이 없다) 배포를 건드리지 않고 `AUDIT_FAILED`로 멈춘다. `backfill`은 provisioning(`$backfill.provision`), 실행 시작(`$backfill.start`, 이미 시작된 같은 승인 재실행은 기록하지 않는다), 각 chunk(`$backfill.step`, `request_key`는 step key, 영수증 재생은 기록하지 않는다)를 데이터를 바꾸는 같은 transaction에서 기록한다. rollback된 chunk는 감사 행도 없다. `after`에는 개수·digest·scope 종류만 있고 키, 비밀, 행 값은 없다. 명령의 trace id는 환경 변수 `TRACEPARENT`가 유효하면 그것, 아니면 새로 만든 id이고 `rekey` 출력의 `traceId`로 나온다. 감사 테이블이 아직 없는 배포(서버가 한 번도 시작되지 않았고 `provision`도 안 한 배포)에서는 기록할 곳이 없으므로 명령이 그대로 실행되고 `rekey` 출력은 `"audited": false`다. MySQL은 `rekey`와 `backfill`을 지원하지 않으므로 운영자 행이 없다. MySQL의 감사 행은 요청·job의 `trace_id`만 갖는다. 근거 테스트: `spikes/spike-v6-transport/tests/audit_trace.rs`, `crates/aip-cli/tests/operator_audit_cli.rs`, `product/tests/encryption-served.test.mjs`(rekey), MySQL `mysql_audit_rows_carry_the_trace_of_the_request_that_wrote_them`와 `mysql_audit_table_made_before_the_trace_column_gains_it_on_adopt`.
+`aip service rekey`와 `backfill-start`·`backfill-step`은 요청 밖에서 migration role로 돌지만 감사에 남는다. `rekey`는 실행 전에 `$rekey.begin`, 끝난 뒤(실패해도) `$rekey.end` 행을 쓴다. 시작 행을 쓸 수 없으면(테이블은 있는데 운영자 열이 없다) 배포를 건드리지 않고 `AUDIT_FAILED`로 멈춘다. `backfill`은 provisioning(`$backfill.provision`), 실행 시작(`$backfill.start`, 이미 시작된 같은 승인 재실행은 기록하지 않는다), 각 chunk(`$backfill.step`, `request_key`는 step key, 영수증 재생은 기록하지 않는다)를 데이터를 바꾸는 같은 transaction에서 기록한다. rollback된 chunk는 감사 행도 없다. `after`에는 개수·digest·scope 종류만 있고 키, 비밀, 행 값은 없다. 명령의 trace id는 환경 변수 `TRACEPARENT`가 유효하면 그것, 아니면 새로 만든 id이고 `rekey` 출력의 `traceId`로 나온다. 감사 테이블이 아직 없는 배포(서버가 한 번도 시작되지 않았고 `provision`도 안 한 배포)에서는 기록할 곳이 없으므로 명령이 그대로 실행되고 `rekey` 출력은 `"audited": false`다. MySQL은 `rekey`와 `backfill`을 지원하지 않으므로 운영자 행이 없다. MySQL의 감사 행은 요청·job의 `trace_id`만 갖는다. 근거 테스트: `crates/aip-transport/tests/audit_trace.rs`, `crates/aip-cli/tests/operator_audit_cli.rs`, `product/tests/encryption-served.test.mjs`(rekey), MySQL `mysql_audit_rows_carry_the_trace_of_the_request_that_wrote_them`와 `mysql_audit_table_made_before_the_trace_column_gains_it_on_adopt`.
 
 #### 위임 접근(SEC-07)
 
@@ -548,18 +548,18 @@ PostgreSQL 관리형 경로(`aip service init/migrate/serve/rekey`)는 암호화
 
 | 항목 | 상태 | 근거 |
 | --- | --- | --- |
-| 정의의 `encrypted(scope, lookup)` 선언, 5개 작성 형식 동일 facts | 지원 | `spikes/spike-v1-fixture/tests/encrypted_types.rs` |
+| 정의의 `encrypted(scope, lookup)` 선언, 5개 작성 형식 동일 facts | 지원 | `crates/aip-definition/tests/encrypted_types.rs` |
 | `init`/`migrate`/`serve`의 암호화 정의(PostgreSQL) | 지원. 키 출처 설정·키 값·저장된 데이터 키와의 일치를 시작 전에 확인하고, 실패는 `ENCRYPTION_CONFIG_REQUIRED`, `ENCRYPTION_INDEX_KEY_REQUIRED`, `ENCRYPTION_INDEX_KEY_UNKNOWN`, `ENCRYPTION_KEY_UNAVAILABLE`, `ENCRYPTION_KEY_MISSING`, `ENCRYPTION_KEY_MISMATCH`로 닫힘 | `crates/aip-service/tests/encryption_gate_matrix.rs`, `product/tests/encryption-served.test.mjs` |
-| 암호화 값의 create·읽기·patch·삭제·묶음·compose | 지원. 값은 같은 transaction에서 봉인되고 행·필드 정책 뒤에 열림. id는 서버가 정하며 호출자가 id·`*__bidx`·`v2:` 프레임을 정할 수 없음 | `product/tests/encryption-served.test.mjs`, `spikes/spike-v3-write/tests/encrypted_blind_writer.rs` |
-| 암호화 값 동등 검색 | `lookup: eq`로 선언한 필드의 `eq`·`in`·`isNull`만(blind index, `unique` 포함). 그 밖의 필드·연산은 거절 | `spikes/spike-v2-read/tests/blind_filter.rs` |
+| 암호화 값의 create·읽기·patch·삭제·묶음·compose | 지원. 값은 같은 transaction에서 봉인되고 행·필드 정책 뒤에 열림. id는 서버가 정하며 호출자가 id·`*__bidx`·`v2:` 프레임을 정할 수 없음 | `product/tests/encryption-served.test.mjs`, `crates/aip-write/tests/encrypted_blind_writer.rs` |
+| 암호화 값 동등 검색 | `lookup: eq`로 선언한 필드의 `eq`·`in`·`isNull`만(blind index, `unique` 포함). 그 밖의 필드·연산은 거절 | `crates/aip-read/tests/blind_filter.rs` |
 | 암호화 값 정렬·범위·집계·`like` | 지원하지 않음. 정의 시점에 `DEF.ENCRYPTED_*`로 거절하고 호출 시점은 `WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE` | `product/tests/encryption-served.test.mjs`(거절 시험) |
 | 감사·멱등 journal | 암호화 필드는 `$encrypted` 표지와 키 버전만 남음. 평문 없음 | 같은 시험 |
-| 논리 백업·복원 | 실제 `pg_dump -Fc`/`pg_restore`로 검증: 백업에는 프레임과 tag뿐이고, 복원본은 키 출처 없이는 시작하지 않음. PITR·ACL·키 escrow는 범위 밖 | 같은 시험, `spikes/spike-v3-write/tests/encrypted_backup_restore.rs` |
-| 논리 삭제 | 지원. 저장소의 물리적 소거나 오래된 백업의 파기는 아님 | `spikes/spike-v3-write/tests/encrypted_delete.rs` |
+| 논리 백업·복원 | 실제 `pg_dump -Fc`/`pg_restore`로 검증: 백업에는 프레임과 tag뿐이고, 복원본은 키 출처 없이는 시작하지 않음. PITR·ACL·키 escrow는 범위 밖 | 같은 시험, `crates/aip-write/tests/encrypted_backup_restore.rs` |
+| 논리 삭제 | 지원. 저장소의 물리적 소거나 오래된 백업의 파기는 아님 | `crates/aip-write/tests/encrypted_delete.rs` |
 | 키 회전: 데이터 키 승격·sweep, KEK rewrap, index 키 회전 | `aip service rekey --options`로 서빙 중 실행. `action`은 `sweep`(기본), `promote`, `rewrap`, `reindex`, `flip`. ref scope는 `scope_id: "*"` 허용 | `product/tests/encryption-served.test.mjs`, `crates/aip-service/tests/encryption_runtime_test.rs` |
 | 외부(채택한) 업무 DB와 MySQL의 암호화 필드 | 지원하지 않음. MySQL 서빙은 시작 시 `ENCRYPTION_ADAPTER_UNSUPPORTED`로 거절 | `crates/aip-service/tests/encryption_mysql_refusal.rs`(`--features mysql`) |
 | `owner` scope | 지원하지 않음. `ENCRYPTION_OWNER_SCOPE_UNSUPPORTED` | `crates/aip-service/tests/encryption_gate_matrix.rs` |
-| durable job과 worker 쓰기 확장이 암호화 resource에 쓰는 평문 | 봉인기를 거치지 않는 쓰기는 `WIRE.ENCRYPTION_UNAVAILABLE`로 거절하고 평문을 저장하지 않음(봉인된 서빙 경로의 `/apply`만 암호화 필드에 씀) | `spikes/spike-v3-write/tests/encrypted_blind_writer.rs` |
+| durable job과 worker 쓰기 확장이 암호화 resource에 쓰는 평문 | 봉인기를 거치지 않는 쓰기는 `WIRE.ENCRYPTION_UNAVAILABLE`로 거절하고 평문을 저장하지 않음(봉인된 서빙 경로의 `/apply`만 암호화 필드에 씀) | `crates/aip-write/tests/encrypted_blind_writer.rs` |
 | 키 provider | env 또는 SEC-10 Vault 매핑의 KEK 봉투. 클라우드 KMS 어댑터는 없음 | `product/tests/encryption-served.test.mjs`(Vault 시험은 `AIP_TEST_VAULT_ADDR` 필요) |
 
 알려진 잔여: (1) index 키 회전은 `encryption_index.next`로 이중 기록을 시작하고 `reindex`로 채운 뒤, 쓰기를 멈추고 `flip`한 다음 `key`를 바꿔 재시작한다. 이중 기록 구간에 한쪽 index 서버만 보는 롤링 재시작이 있으면 그 사이의 유일성은 보장하지 않는다. (2) RETIRED 상태의 데이터 키는 rewrap하지 않는다(셀이 남아 있지 않은 세대). (3) 데이터 키를 잃은 백업은 복구할 수 없다.
@@ -570,7 +570,7 @@ CI 시간 안에서 도는 시험 둘이 서비스의 부하·복원 성질을 �
 
 | 시험 | 확인하는 것 |
 | --- | --- |
-| `spikes/spike-v6-transport/tests/ops09_resilience.rs` | DB pool 크기 1·4·16에서 동시 클라이언트 8개가 모두 완료되고 동시 SQL이 pool 크기를 넘지 않음. worker 한도(2)를 넘는 24개 동시 요청은 `WIRE.WORKER_BUSY`로 빠르게 거부되고 멈추는 요청이 없으며 이후 정상 복귀. 실행 중 worker 프로세스를 SIGKILL하면 run이 멈추지 않고 다음 시도에서 끝나며 이후 job이 정상 실행. 두 인스턴스가 한 schema를 공유하다 한 쪽을 잃어도 job이 유실·중복 행 없이 끝나고, 잃은 인스턴스에서 실행 중이던 run만 lease 이후 2번째 시도로 넘어감(at-least-once). 워밍업 뒤 2000회 요청에서 프로세스 메모리 증가가 64 MiB 미만. 끝난 뒤 worker 프로세스와 미정산 job이 없음 |
+| `crates/aip-transport/tests/ops09_resilience.rs` | DB pool 크기 1·4·16에서 동시 클라이언트 8개가 모두 완료되고 동시 SQL이 pool 크기를 넘지 않음. worker 한도(2)를 넘는 24개 동시 요청은 `WIRE.WORKER_BUSY`로 빠르게 거부되고 멈추는 요청이 없으며 이후 정상 복귀. 실행 중 worker 프로세스를 SIGKILL하면 run이 멈추지 않고 다음 시도에서 끝나며 이후 job이 정상 실행. 두 인스턴스가 한 schema를 공유하다 한 쪽을 잃어도 job이 유실·중복 행 없이 끝나고, 잃은 인스턴스에서 실행 중이던 run만 lease 이후 2번째 시도로 넘어감(at-least-once). 워밍업 뒤 2000회 요청에서 프로세스 메모리 증가가 64 MiB 미만. 끝난 뒤 worker 프로세스와 미정산 job이 없음 |
 | `product/tests/ops09-native-soak.test.mjs` | 실제 `aip service serve`(JWT)에 worker 기반 operation과 직접 read를 4개 lane으로 보내는 도중 모든 idle DB 연결을 한 번 끊음. 복구 창 이후 실패 0, 전체 실패 5% 이하, worker 한도 초과분은 `WIRE.WORKER_BUSY` 거부로 따로 센다. 서버 프로세스 RSS 증가(결함 이후), 남은 worker 자식과 DB 연결을 확인 |
 
 `AIP_SOAK_SECONDS`(기본 20, 최대 300)와 `AIP_SOAK_LANES`로 길이를 조절한다. 오래 도는 수동 측정은 `ops09_mixed_soak.rs`(`-- --ignored`)다.
@@ -658,7 +658,7 @@ Collector 인증 값은 설정 파일에 쓰지 않는다. `header_envs`에 헤�
 - `/v1/metrics`: 요청·operation·job 카운터 및 지연 histogram 데이터를 2초 간격으로 OTLP JSON 규격으로 전송한다.
 - Collector의 2xx 응답도 최대 64KiB의 확인 본문을 검사한다. OTLP `partialSuccess`에서 거부된 span/data point가 있거나 확인 본문이 잘못됐으면 `aip_otlp_export_failures_total`에 실패 batch를 기록한다. 거부 수가 없는 경고와 기존 빈 2xx 응답은 허용한다. Collector 본문은 로그에 넣지 않으며 자동 재전송이나 유실 복구를 보장하지 않는다.
 - 민감값 배제: span 속성에는 `http.method`, `http.route`, `http.status_code`, `job.operation`, `job.id`, `job.epoch`, `job.state`, `aip.code`, `aip.effect.kind`, `aip.effect.name`(선언된 capability 이름만), `aip.provider.mode` 등 사전에 정해진 안전한 식별자만 포함하며, 인증 토큰·query string·요청/응답 payload는 절대 포함하지 않는다.
-- 검증: `spikes/spike-v6-transport/tests/otlp.rs`(mock OTLP 수신기를 통한 trace/metrics 수신 확인), `tests/metrics.rs`, `tests/trace_propagation.rs`.
+- 검증: `crates/aip-transport/tests/otlp.rs`(mock OTLP 수신기를 통한 trace/metrics 수신 확인), `tests/metrics.rs`, `tests/trace_propagation.rs`.
 
 ## 확장과 검증 범위
 

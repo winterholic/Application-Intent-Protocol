@@ -13,8 +13,8 @@ const execute = promisify(execFile);
 // 진입점 경로(product/sdk/index.js)는 이미 설치된 소비자와 기존 시험이 쓰므로 바꾸지 않는다.
 const RELOCATIONS = [
   ["product/sdk/", "product/sdk/"],
-  ["spikes/spike-v5-sdk/sdk/", "product/sdk/engine/"],
-  ["spikes/spike-v6-transport/client/", "product/sdk/transport/"],
+  ["crates/aip-sdk-gen/sdk/", "product/sdk/engine/"],
+  ["crates/aip-transport/client/", "product/sdk/transport/"],
 ];
 const SPECIFIER = /((?:\bfrom\s*|\bimport\s*\(?\s*)["'])(\.{1,2}\/[^"']+)(["'])/gu;
 

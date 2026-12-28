@@ -4,8 +4,8 @@
 //! grants itself.
 use crate::mysql_catalog::CatalogError;
 use serde_json::Value;
-use spike_v2_read::external::Mapping;
-use spike_v2_read::sqlgen;
+use aip_read::external::Mapping;
+use aip_read::sqlgen;
 use std::collections::BTreeMap;
 
 fn quote(name: &str) -> String {

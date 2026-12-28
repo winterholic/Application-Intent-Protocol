@@ -17,8 +17,8 @@ use aip_migrate::mysql_external::{
 };
 use mysql_async::prelude::Queryable;
 use sha2::{Digest, Sha256};
-use spike_v2_read::external::Mapping;
-use spike_v6_transport::tenancy::{Membership, Model};
+use aip_read::external::Mapping;
+use aip_transport::tenancy::{Membership, Model};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -248,17 +248,17 @@ pub(crate) async fn run(config: Config, command: TenancyCommand) -> Result<Value
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
 pub async fn attach_jobs_for_tests(
-    infrastructure: &mut spike_v6_transport::infrastructure::Infrastructure,
+    infrastructure: &mut aip_transport::infrastructure::Infrastructure,
     driver: MysqlDriver,
     fence: aip_migrate::mysql_driver::MysqlDeploymentFence,
     meta: &str,
     facts_digest: String,
     facts: &Value,
-    wire: spike_v2_read::id_wire::IdWire,
+    wire: aip_read::id_wire::IdWire,
     backend: std::sync::Arc<aip_migrate::mysql_backend::MysqlBackend>,
     dir: std::path::PathBuf,
 ) -> Result<(), Value> {
-    let workers = spike_v6_transport::server::ReadExtensions { lang: spike_v6_transport::server::WorkerLang::Node, dir };
+    let workers = aip_transport::server::ReadExtensions { lang: aip_transport::server::WorkerLang::Node, dir };
     let jobs = super::mysql_jobs::MysqlJobs::new(
         driver,
         fence,

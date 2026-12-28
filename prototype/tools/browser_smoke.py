@@ -295,7 +295,7 @@ def exercise(db_url, binary, tsc, shared, wire, lang, extension_app):
         with tempfile.TemporaryDirectory(prefix="case-", dir=shared) as temp:
             directory = Path(temp)
             source = directory / "app.aip"
-            original = ROOT.parent / ("spikes/spike-v1-fixture/fixture/recruitment.aip" if extension_app else "prototype/example/app.aip")
+            original = ROOT.parent / ("crates/aip-definition/fixture/recruitment.aip" if extension_app else "prototype/example/app.aip")
             source.write_text(original.read_text())
             (directory / "node_modules").symlink_to(shared / "node_modules", target_is_directory=True)
             init = json.loads(run([binary, "init", str(source), "--schema", schema, "--db-url", db_url]))
@@ -319,7 +319,7 @@ def exercise(db_url, binary, tsc, shared, wire, lang, extension_app):
             contract_js, fingerprint = compile_for_wire(tsc, directory, source, wire)
             if not contract_js.is_file() or not (directory / "browser.js").parent.is_dir():
                 raise RuntimeError("compiled browser modules are missing")
-            extensions = ROOT.parent / "spikes/spike-v4-worker/extensions"
+            extensions = ROOT.parent / "crates/aip-worker/extensions"
             command = [binary, "serve", str(source), "--schema", schema, "--db-url", db_url,
                        "--listen", "127.0.0.1:0", "--wire", wire, "--dev-actor", "1", "--dev-token-ttl", "60",
                        "--allow-origin", allowed_origin]

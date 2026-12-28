@@ -48,18 +48,18 @@ jobs:
           # without the sandbox, so the network-denied run below has something real to be blocked from.
           nohup python3 -c "import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', 5432)); s.listen(16); time.sleep(3000)" >/dev/null 2>&1 &
       - name: Seatbelt profile and sandbox tests
-        run: cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --lib isolation::tests --locked --target-dir target
+        run: cargo test --manifest-path crates/aip-worker/Cargo.toml --lib isolation::tests --locked --target-dir target
       - name: Network-denied workers on Node and Python (v4_1)
-        run: cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --test v4_1 --locked --target-dir target
+        run: cargo test --manifest-path crates/aip-worker/Cargo.toml --test v4_1 --locked --target-dir target
       - name: Operation-only service with the macOS worker sandbox
         run: cargo test -p aip-cli --test service_flow operation_only_service_preserves_principal_contract_revocation_and_deployment_fences --locked -- --nocapture
       - name: v6 worker lifetime and platform-specific transport tests
         # extension_unix is macOS-only; read_extensions contains a macOS-only MacNetDeny probe. The lifetime and settlement
         # regressions are cross-platform and also run in the default Verify engine suite on Linux.
         run: |
-          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target \
+          cargo test --manifest-path crates/aip-transport/Cargo.toml --locked --target-dir target \
             --test extension_lifetime --test extension_unix --test read_extensions --test write_extension_lifetime --test write_session_outcome
-          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test durable \
+          cargo test --manifest-path crates/aip-transport/Cargo.toml --locked --target-dir target --test durable \
             messages_share_atomic_job_effects_and_reject_foreign_acknowledgements
       - name: Show PostgreSQL log on failure
         if: failure()

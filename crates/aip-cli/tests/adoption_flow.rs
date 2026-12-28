@@ -6,8 +6,8 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 
 use serde_json::{Value, json};
-use spike_v2_read::id_wire::IdWire;
-use spike_v6_transport::server::{ServerOptions, listen_with_prototype_options};
+use aip_read::id_wire::IdWire;
+use aip_transport::server::{ServerOptions, listen_with_prototype_options};
 use std::{
     panic::AssertUnwindSafe,
     path::{Path, PathBuf},
@@ -163,11 +163,11 @@ async fn adoption_preserves_legacy_decimal_idempotency_and_fences_wire_mode() {
     std::fs::write(&wrong_wire_config, safe_config.to_string()).expect("write mismatched wire config");
 
     let facts = aip_service::load(&file, false).expect("load prototype definition").output.execution;
-    spike_v2_read::sqlgen::set_schema(&schema);
-    let mut prototype_ddl = spike_v2_read::sqlgen::create_ddl(&facts).expect("prototype schema DDL");
-    prototype_ddl.push(spike_v6_transport::idempotency_ddl());
-    let prototype_ddl_digest = spike_v1_fixture::digest(&json!(prototype_ddl));
-    let mut database = spike_v2_read::connect_owned_with_url(DB).await.expect("local PostgreSQL");
+    aip_read::sqlgen::set_schema(&schema);
+    let mut prototype_ddl = aip_read::sqlgen::create_ddl(&facts).expect("prototype schema DDL");
+    prototype_ddl.push(aip_transport::idempotency_ddl());
+    let prototype_ddl_digest = aip_definition::digest(&json!(prototype_ddl));
+    let mut database = aip_read::connect_owned_with_url(DB).await.expect("local PostgreSQL");
     let mut legacy_server = None;
     let mut schema_created = false;
     let operation = AssertUnwindSafe(async {
@@ -184,7 +184,7 @@ async fn adoption_preserves_legacy_decimal_idempotency_and_fences_wire_mode() {
         tx.batch_execute("SET LOCAL search_path TO pg_catalog").await.expect("catalog search path");
         let catalog: String = tx.query_one(include_str!("../../../prototype/src/schema_catalog.sql"), &[&schema]).await.expect("prototype catalog").get(0);
         let structure: Value = serde_json::from_str(&catalog).expect("prototype catalog JSON");
-        let structure_digest = spike_v1_fixture::digest(&json!({"format":"prototype-catalog-v1","catalog":structure}));
+        let structure_digest = aip_definition::digest(&json!({"format":"prototype-catalog-v1","catalog":structure}));
         tx.execute(&format!("INSERT INTO {schema}.aip_proto_meta VALUES (true,$1,$2)"), &[&prototype_ddl_digest, &structure_digest])
             .await
             .expect("write verified prototype marker");

@@ -192,14 +192,14 @@ jobs:
       - name: Verify server-selected effect target contract
         id: latest-effect-contract
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
-        run: cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test latest_effect_match
+        run: cargo test --manifest-path crates/aip-definition/Cargo.toml --locked --target-dir target --test latest_effect_match
       - name: Verify generated language reference
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
-        run: cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test diagnostics
+        run: cargo test --manifest-path crates/aip-definition/Cargo.toml --locked --target-dir target --test diagnostics
       - name: Verify selected target transactions
         id: selected-target
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
-        run: cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --test latest_effect_match
+        run: cargo test --manifest-path crates/aip-write/Cargo.toml --locked --target-dir target --test latest_effect_match
       - name: Reject the legacy PostgreSQL write-extension read refusal negative control
         id: negative-write-read
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
@@ -208,21 +208,21 @@ jobs:
           AIP_TEST_WORKER_PYTHON: /usr/bin/python3
         run: |
           set -euo pipefail
-          source=spikes/spike-v4-worker/src/write.rs
+          source=crates/aip-worker/src/write.rs
           cp "$source" "$RUNNER_TEMP/write.rs.restore"
           trap 'cp "$RUNNER_TEMP/write.rs.restore" "$source"' EXIT
           sed -i 's/} else if m\["op"\] == "read" {/} else if m["op"] == "read-disabled" {/' "$source"
           ! cmp -s "$source" "$RUNNER_TEMP/write.rs.restore"
-          python3 porting/flaskbb/tests/record_command.py --name negative-write-extension-read --expect-failure-marker 'peek refused: WIRE.EXTENSION_ERROR' -- cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --test write_read_in_transaction
+          python3 porting/flaskbb/tests/record_command.py --name negative-write-extension-read --expect-failure-marker 'peek refused: WIRE.EXTENSION_ERROR' -- cargo test --manifest-path crates/aip-worker/Cargo.toml --locked --target-dir target --test write_read_in_transaction
       - name: Verify PostgreSQL write-extension ctx.data.read policy inside the owned transaction
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
         env:
           AIP_TEST_WORKER_PYTHON: /usr/bin/python3
         run: |
           set -euo pipefail
-          git diff --exit-code -- spikes/spike-v4-worker/src/write.rs
-          python3 porting/flaskbb/tests/record_command.py --name write-extension-read -- cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --test write_read_in_transaction
-          cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --lib ctx_read_tests
+          git diff --exit-code -- crates/aip-worker/src/write.rs
+          python3 porting/flaskbb/tests/record_command.py --name write-extension-read -- cargo test --manifest-path crates/aip-worker/Cargo.toml --locked --target-dir target --test write_read_in_transaction
+          cargo test --manifest-path crates/aip-worker/Cargo.toml --locked --target-dir target --lib ctx_read_tests
       - name: Verify native FlaskBB delete metadata on the official SDK
         id: native-delete-metadata
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}

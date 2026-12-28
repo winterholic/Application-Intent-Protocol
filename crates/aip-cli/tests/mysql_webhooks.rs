@@ -1,6 +1,6 @@
 #![cfg(feature = "mysql")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-//! HTTP-12 on MySQL 8.4: the MySQL twin of `webhook_rotation.rs` and `webhook_lifecycle.rs` of `spike-v6-transport`, through the
+//! HTTP-12 on MySQL 8.4: the MySQL twin of `webhook_rotation.rs` and `webhook_lifecycle.rs` of `aip-transport`, through the
 //! real `aip service serve` binary and Node and Python workers (see `mysql_worker_harness`).
 //!
 //! Inbound: three schemes (generic HMAC, Stripe, Standard Webhooks) with a retired secret, signed by independent Node and Python

@@ -1,24 +1,24 @@
 #![cfg(feature = "mysql")]
 //! DATA-14 on MySQL 8.4: the declared window projections return exactly what the independent Rust oracle computes from the
 //! policy-visible rows, hidden rows never move a rank or a running value, and the `windowRows` probe fails the read whole.
-//! The PostgreSQL twin is `spikes/spike-v2-read/tests/window.rs`; both share `window_oracle`.
+//! The PostgreSQL twin is `crates/aip-read/tests/window.rs`; both share `window_oracle`.
 //! Run with `-- --ignored` against a run-owned MySQL container (`scripts/mysql-live-fixture.sh`).
-// The oracle file is also compiled by the standalone spike-v2-read crate, whose default rustfmt style differs from
+// The oracle file is also compiled by the standalone aip-read crate, whose default rustfmt style differs from
 // this workspace's rustfmt.toml; formatting it from both sides never converges, so only the spike's style owns it.
 #[rustfmt::skip]
-#[path = "../../../spikes/spike-v2-read/tests/window_oracle/mod.rs"]
+#[path = "../../../crates/aip-read/tests/window_oracle/mod.rs"]
 mod window_oracle;
 
 use aip_migrate::mysql_backend::MysqlBackend;
 use aip_migrate::mysql_driver::{MysqlDeploymentFence, MysqlDriver, mysql_async::prelude::Queryable};
 use aip_migrate::mysql_external::view_statements;
 use serde_json::{Value, json};
-use spike_v1_fixture::{Form, load_str};
-use spike_v2_read::backend::RelationalBackend;
-use spike_v2_read::external::{Mapping, Table};
-use spike_v2_read::id_wire::IdWire;
-use spike_v2_read::plan::{Caller, Reject, plan_read_in};
-use spike_v2_read::sqlgen::{self, Dialect};
+use aip_definition::{Form, load_str};
+use aip_read::backend::RelationalBackend;
+use aip_read::external::{Mapping, Table};
+use aip_read::id_wire::IdWire;
+use aip_read::plan::{Caller, Reject, plan_read_in};
+use aip_read::sqlgen::{self, Dialect};
 use window_oracle::{DEF, expected, insert_sql};
 
 const META: &str = "aip_t_mysql_window_meta";
@@ -66,7 +66,7 @@ async fn mysql_windows_match_the_oracle_and_fail_closed() {
             definition["fields"].as_object().unwrap().keys().map(|field| (field.clone(), sqlgen::column(&facts, resource, field).unwrap())).collect();
         mapping.tables.insert(resource.clone(), Table { table: sqlgen::snake(resource), columns, shared_pk_without_fk: false });
     }
-    let facts_digest = spike_v1_fixture::digest(&facts);
+    let facts_digest = aip_definition::digest(&facts);
     let fingerprint = admin.ensure_meta_schema_bootstrap(META, SOURCE, &facts_digest).await.expect("meta bootstrap");
     for statement in view_statements(META, &facts, &mapping).unwrap() {
         setup.query_drop(statement).await.unwrap_or_else(|e| panic!("view: {e}"));

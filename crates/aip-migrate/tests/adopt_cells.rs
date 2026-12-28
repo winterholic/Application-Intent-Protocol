@@ -34,7 +34,7 @@ fn provider() -> LocalProvider {
 }
 
 fn facts() -> Value {
-    spike_v1_fixture::load_str(SOURCE, spike_v1_fixture::Form::A).unwrap().execution
+    aip_definition::load_str(SOURCE, aip_definition::Form::A).unwrap().execution
 }
 
 fn schema(tag: &str) -> String {
@@ -46,9 +46,9 @@ fn fenced_creation_still_refuses_encrypted_facts_and_owner_columns_are_not_verif
     let facts = facts();
     assert_eq!(creation("aip_enc_fixture", &facts).unwrap_err()["code"], "BAD_FACTS");
     assert!(creation_for_verified_adopt("aip_enc_fixture", &facts).is_ok());
-    let owner = spike_v1_fixture::load_str(
+    let owner = aip_definition::load_str(
         "actor Member resource Member {fields {id: Id}} resource Profile {fields {id: Id; owner: Member; bio: Text encrypted(scope: owner)}}",
-        spike_v1_fixture::Form::A,
+        aip_definition::Form::A,
     )
     .unwrap()
     .execution;
@@ -56,7 +56,7 @@ fn fenced_creation_still_refuses_encrypted_facts_and_owner_columns_are_not_verif
 }
 
 async fn proto_setup(schema: &str, facts: &Value) {
-    let mut db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let mut db = aip_read::connect_owned_with_url(DB).await.unwrap();
     let tx = db.transaction().await.unwrap();
     let (mut statements, _) = creation_for_verified_adopt(schema, facts).unwrap();
     statements.push(format!("CREATE TABLE {schema}.aip_idem (principal text NOT NULL, key text, request text NOT NULL, result jsonb NOT NULL, PRIMARY KEY (principal, key))"));
@@ -69,16 +69,16 @@ async fn proto_setup(schema: &str, facts: &Value) {
     tx.batch_execute("SET LOCAL search_path TO pg_catalog").await.unwrap();
     let catalog: String = tx.query_one(include_str!("../../../prototype/src/schema_catalog.sql"), &[&schema]).await.unwrap().get(0);
     let catalog: Value = serde_json::from_str(&catalog).unwrap();
-    let ddl = spike_v1_fixture::digest(&json!(statements));
-    let structure = spike_v1_fixture::digest(&json!({"format":"prototype-catalog-v1","catalog":catalog}));
+    let ddl = aip_definition::digest(&json!(statements));
+    let structure = aip_definition::digest(&json!({"format":"prototype-catalog-v1","catalog":catalog}));
     tx.execute(&format!("INSERT INTO {schema}.aip_proto_meta VALUES(true,$1,$2)"), &[&ddl, &structure]).await.unwrap();
     tx.commit().await.unwrap();
 }
 
 async fn seal_cells(schema: &str, store: &DekStore, tamper: bool) {
     let kek = provider();
-    let mut db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
-    let mut budget = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let mut db = aip_read::connect_owned_with_url(DB).await.unwrap();
+    let mut budget = aip_read::connect_owned_with_url(DB).await.unwrap();
     let service = Scope::service();
     let project = Scope::reference("Project", "1").unwrap();
     let provision = db.transaction().await.unwrap();
@@ -110,7 +110,7 @@ async fn verified_adopt_opens_every_cell_before_removing_the_marker() {
     let schema = schema("ok");
     let facts = facts();
     let store = DekStore::new(&schema).unwrap();
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     db.batch_execute(&store.ddl()).await.unwrap();
     proto_setup(&schema, &facts).await;
     seal_cells(&schema, &store, false).await;
@@ -146,7 +146,7 @@ async fn verified_adopt_refuses_tampered_cells_with_the_marker_intact() {
     let schema = schema("bad");
     let facts = facts();
     let store = DekStore::new(&schema).unwrap();
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     db.batch_execute(&store.ddl()).await.unwrap();
     proto_setup(&schema, &facts).await;
     seal_cells(&schema, &store, true).await;

@@ -1,7 +1,7 @@
 use serde_json::Value;
 use std::process::{Command, Output};
 
-const APP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../spikes/spike-v1-fixture/fixture/recruitment.aip");
+const APP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/aip-definition/fixture/recruitment.aip");
 const UNREACHABLE_DB: &str = "host=127.0.0.1 port=1 dbname=postgres connect_timeout=1";
 
 fn serve_command() -> Command {

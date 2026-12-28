@@ -18,13 +18,13 @@ AIP = os.environ.get("AIP_BIN", os.path.join(ROOT, "target", "debug", "aip"))
 DECLARATIONS = json.load(open(os.path.join(ROOT, "spec", "public-declarations.schema.json"), encoding="utf-8"))
 FEATURES = json.load(open(os.path.join(ROOT, "spec", "feature-catalog.schema.json"), encoding="utf-8"))
 DEFINITIONS = [
-    "spikes/spike-v6-transport/tests/fixtures/public-catalog.aip",
-    "spikes/spike-v6-transport/tests/fixtures/workflow.aip",
-    "spikes/spike-v6-transport/tests/fixtures/streams.aip",
-    "spikes/spike-v6-transport/tests/fixtures/job-convert.aip",
+    "crates/aip-transport/tests/fixtures/public-catalog.aip",
+    "crates/aip-transport/tests/fixtures/workflow.aip",
+    "crates/aip-transport/tests/fixtures/streams.aip",
+    "crates/aip-transport/tests/fixtures/job-convert.aip",
     "product/examples/folder-notes/app.aip",
     "product/examples/event-checkin/app.aip",
-    "product/tests/fixtures/facereview-mysql/facereview.aip",
+    "product/tests/fixtures/calibration-ledger/ledger.aip",
     "plan-docs/expressiveness-1.0/fixtures/s17_compose_copy.aip",
 ]
 
@@ -57,7 +57,7 @@ class PublicDeclarationsSchemaTest(unittest.TestCase):
             self.assertLessEqual(set(result["declarations"]["featuresInUse"]), known)
 
     def test_the_schema_rejects_leaks_and_malformed_shapes(self):
-        base = self.catalogs[("spikes/spike-v6-transport/tests/fixtures/public-catalog.aip", "decimal")]["declarations"]
+        base = self.catalogs[("crates/aip-transport/tests/fixtures/public-catalog.aip", "decimal")]["declarations"]
         validator = jsonschema.Draft202012Validator(DECLARATIONS)
         self.assertEqual(list(validator.iter_errors(base)), [])
 

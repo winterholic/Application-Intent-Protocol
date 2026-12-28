@@ -43,7 +43,7 @@ async fn operator_lists_failed_jobs_without_payloads_and_redrives_only_safe_ones
     let config = std::env::temp_dir().join(format!("{schema}.json"));
     let _cleanup = Cleanup(schema.clone(), config.clone());
     let facts =
-        spike_v1_fixture::load_str(include_str!("../../../spikes/spike-v6-transport/tests/fixtures/job-retry.aip"), spike_v1_fixture::Form::A)
+        aip_definition::load_str(include_str!("../../../crates/aip-transport/tests/fixtures/job-retry.aip"), aip_definition::Form::A)
             .unwrap()
             .execution;
     aip_migrate::init_with_wire(DB, &schema, &facts, "safe").await.unwrap();
@@ -56,9 +56,9 @@ async fn operator_lists_failed_jobs_without_payloads_and_redrives_only_safe_ones
     )
     .unwrap();
 
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     let store = Store::new(&schema).unwrap();
-    let deployment = spike_v1_fixture::digest(&facts);
+    let deployment = aip_definition::digest(&facts);
     let mut ids = Vec::new();
     for (key, deployment) in [("current", deployment.as_str()), ("older", "older-deployment"), ("uncertain", deployment.as_str())] {
         let accepted = store.enqueue(&*db, run("boom", deployment, key)).await.unwrap();

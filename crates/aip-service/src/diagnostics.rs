@@ -7,8 +7,8 @@
 //! The values are built here and `finish` writes them and picks the exit code.
 
 use serde_json::{Value, json};
-use spike_v1_fixture::diag::Diag;
-use spike_v11_dev_checks::{Advisory, Checked};
+use aip_definition::diag::Diag;
+use aip_definition_checks::{Advisory, Checked};
 use std::{io::Write, process::ExitCode};
 
 /// A failure that is not a rejected definition. `code` has no area prefix (`SOURCE_IO`, `UNSUPPORTED_FORM`).
@@ -36,7 +36,7 @@ pub(crate) fn advisory_json(advisory: &Advisory) -> Value {
         m["line"] = json!(span.line);
         m["column"] = json!(span.col);
     }
-    if spike_v1_fixture::codes::lookup(advisory.code).is_some() {
+    if aip_definition::codes::lookup(advisory.code).is_some() {
         m["explain"] = json!(format!("aip explain-code {}", advisory.code));
     }
     m
@@ -46,7 +46,7 @@ pub(crate) fn advisory_json(advisory: &Advisory) -> Value {
 pub(crate) fn check_report(checked: &Checked, workers: Vec<Value>) -> Value {
     json!({
         "ok": true,
-        "executionDigest": spike_v1_fixture::digest(&checked.output.execution),
+        "executionDigest": aip_definition::digest(&checked.output.execution),
         "advisories": checked.advisories.iter().map(advisory_json).collect::<Vec<_>>(),
         "workers": {"required": !workers.is_empty(), "extensions": workers},
     })

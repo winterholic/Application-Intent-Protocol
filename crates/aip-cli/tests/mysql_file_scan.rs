@@ -43,8 +43,8 @@ operation job keep {
   implementation "scan.keep"
 }
 "#;
-const SCAN_MJS: &str = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/file-scan/scan.mjs");
-const SCAN_PY: &str = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/file-scan/scan.py");
+const SCAN_MJS: &str = include_str!("../../../crates/aip-transport/tests/fixtures/file-scan/scan.mjs");
+const SCAN_PY: &str = include_str!("../../../crates/aip-transport/tests/fixtures/file-scan/scan.py");
 const KEEP_MJS: &str = "\nexport async function keep(input, ctx) { const f = await ctx.files.put(\"plain\", {name:\"p.txt\",mediaType:\"text/plain\",base64:btoa(input.text)}, \"keep\"); return {file: f.id}; }\n";
 const KEEP_PY: &str = "\n\nasync def keep(input, ctx):\n    f = await ctx.files.put(\"plain\", {\"name\": \"p.txt\", \"mediaType\": \"text/plain\", \"base64\": base64.b64encode(input[\"text\"].encode()).decode()}, \"keep\")\n    return {\"file\": f[\"id\"]}\n";
 

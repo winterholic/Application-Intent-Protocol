@@ -3,12 +3,12 @@
 use crate::diagnostics::error;
 use crate::{Config, Rollout, migrate_database_url};
 use serde_json::{Value, json};
-use spike_v6_transport::rollout as gates;
+use aip_transport::rollout as gates;
 use std::time::Duration;
 
 pub(crate) async fn run(config: Config, command: Rollout) -> Result<Value, Value> {
     let infra = aip_execution::infrastructure_schema(&config.schema).map_err(|_| error("ROLLOUT_FAILED", "schema 이름 오류"))?;
-    let db = tokio::time::timeout(Duration::from_secs(5), spike_v2_read::connect_owned_with_url(&migrate_database_url(&config)?))
+    let db = tokio::time::timeout(Duration::from_secs(5), aip_read::connect_owned_with_url(&migrate_database_url(&config)?))
         .await
         .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
         .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;

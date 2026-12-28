@@ -17,7 +17,7 @@ from jsonschema import Draft202012Validator
 ROOT = Path(__file__).resolve().parents[1]
 AP = ROOT / "scripts/generate-operation-openapi.py"
 BIN = (ROOT / os.environ.get("CARGO_TARGET_DIR", "target") / "debug/aip").resolve()
-FIX = ROOT / "spikes/spike-v6-transport/tests/fixtures/operations.aip"
+FIX = ROOT / "crates/aip-transport/tests/fixtures/operations.aip"
 ENV = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "LANG", "SystemRoot") if k in os.environ}
 ENV["PYTHONDONTWRITEBYTECODE"] = "1"
 REQUIRE_REAL_CLI = os.environ.get("AIP_REQUIRE_REAL_CLI") == "1"

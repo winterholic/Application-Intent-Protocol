@@ -1,0 +1,274 @@
+{
+  "diagnostics": [],
+  "program": {
+    "actor": {
+      "entity": "Inspector",
+      "provider": "auth.oidc",
+      "superuser": null,
+      "table": "inspector"
+    },
+    "constraint_errors": {
+      "_aip_approval_pending": {
+        "code": "POC.CONFLICT.UNIQUE",
+        "reason": "APPROVAL_ALREADY_PENDING"
+      },
+      "_aip_approval_vote_once": {
+        "code": "POC.CONFLICT.UNIQUE",
+        "reason": "ALREADY_VOTED"
+      }
+    },
+    "ddl": [
+      "CREATE EXTENSION IF NOT EXISTS btree_gist",
+      "CREATE EXTENSION IF NOT EXISTS pgcrypto",
+      "CREATE TABLE \"inspector\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"name\" text NOT NULL\n)",
+      "CREATE TABLE \"workshop\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"name\" text NOT NULL\n)",
+      "CREATE TABLE \"inspection\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"workshop_id\" uuid NOT NULL,\n  \"state\" text NOT NULL DEFAULT 'WAITING',\n  CONSTRAINT \"inspection__state_enum\" CHECK (\"state\" IN ('COMPLETE', 'WAITING'))\n)",
+      "ALTER TABLE \"inspection\" ADD CONSTRAINT \"inspection__workshop_id_fk\" FOREIGN KEY (\"workshop_id\") REFERENCES \"workshop\"(\"id\") DEFERRABLE INITIALLY IMMEDIATE",
+      "CREATE INDEX IF NOT EXISTS \"inspection__workshop_id_idx\" ON \"inspection\" (\"workshop_id\")",
+      "CREATE TABLE IF NOT EXISTS \"_aip_outbox\" (\n  \"id\" bigserial PRIMARY KEY,\n  \"kind\" text NOT NULL,\n  \"name\" text NOT NULL,\n  \"intent\" text,\n  \"key\" text,\n  \"payload\" jsonb NOT NULL,\n  \"available_at\" timestamptz NOT NULL DEFAULT now(),\n  \"attempts\" int NOT NULL DEFAULT 0,\n  \"last_error\" text,\n  \"done_at\" timestamptz,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+      "CREATE INDEX IF NOT EXISTS \"_aip_outbox_pending\" ON \"_aip_outbox\" (\"available_at\") WHERE \"done_at\" IS NULL",
+      "CREATE TABLE IF NOT EXISTS \"_aip_idempotency\" (\n  \"intent\" text NOT NULL,\n  \"actor\" text NOT NULL,\n  \"key\" text NOT NULL,\n  \"request_hash\" text NOT NULL,\n  \"response\" jsonb,\n  \"created_at\" timestamptz NOT NULL DEFAULT now(),\n  PRIMARY KEY (\"intent\", \"actor\", \"key\")\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_audit\" (\n  \"id\" bigserial PRIMARY KEY,\n  \"intent\" text NOT NULL,\n  \"actor\" uuid,\n  \"superuser\" boolean NOT NULL DEFAULT false,\n  \"input\" jsonb NOT NULL,\n  \"at\" timestamptz NOT NULL DEFAULT now()\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_counter_seen\" (\n  \"key\" text PRIMARY KEY,\n  \"expires_at\" timestamptz NOT NULL\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_rate\" (\n  \"key\" text NOT NULL,\n  \"window_start\" timestamptz NOT NULL,\n  \"count\" int NOT NULL,\n  PRIMARY KEY (\"key\", \"window_start\")\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_schedule_run\" (\n  \"name\" text PRIMARY KEY,\n  \"last_run\" timestamptz NOT NULL\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_processed\" (\n  \"handler\" text NOT NULL,\n  \"outbox_id\" bigint NOT NULL,\n  PRIMARY KEY (\"handler\", \"outbox_id\")\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_notification\" (\n  \"id\" bigserial PRIMARY KEY,\n  \"recipient\" uuid NOT NULL,\n  \"template\" text NOT NULL,\n  \"data\" jsonb NOT NULL,\n  \"category\" text,\n  \"read_at\" timestamptz,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+      "CREATE INDEX IF NOT EXISTS \"_aip_notification_recipient\" ON \"_aip_notification\" (\"recipient\", \"created_at\" DESC)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_mail\" (\n  \"id\" bigserial PRIMARY KEY,\n  \"template\" text NOT NULL,\n  \"to\" text,\n  \"data\" jsonb NOT NULL,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_grant\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"link\" text NOT NULL,\n  \"token_hash\" text NOT NULL UNIQUE,\n  \"scope\" jsonb NOT NULL,\n  \"to_member\" uuid,\n  \"issued_by\" uuid,\n  \"expires_at\" timestamptz NOT NULL,\n  \"uses_left\" int NOT NULL,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_verification\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"name\" text NOT NULL,\n  \"subject\" uuid NOT NULL,\n  \"target\" text NOT NULL,\n  \"code_hash\" text NOT NULL,\n  \"expires_at\" timestamptz NOT NULL,\n  \"attempts_left\" int NOT NULL,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_approval\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"name\" text NOT NULL,\n  \"subject\" uuid NOT NULL,\n  \"requested_by\" uuid,\n  \"status\" text NOT NULL DEFAULT 'PENDING' CHECK (\"status\" IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED')),\n  \"required\" int NOT NULL,\n  \"expires_at\" timestamptz,\n  \"created_at\" timestamptz NOT NULL DEFAULT now(),\n  \"decided_at\" timestamptz\n)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS \"_aip_approval_pending\" ON \"_aip_approval\" (\"name\", \"subject\") WHERE \"status\" = 'PENDING'",
+      "CREATE TABLE IF NOT EXISTS \"_aip_approval_vote\" (\n  \"approval\" uuid NOT NULL REFERENCES \"_aip_approval\" (\"id\") ON DELETE CASCADE,\n  \"voter\" uuid NOT NULL,\n  \"decision\" text NOT NULL CHECK (\"decision\" IN ('APPROVE', 'REJECT')),\n  \"comment\" text,\n  \"at\" timestamptz NOT NULL DEFAULT now(),\n  CONSTRAINT \"_aip_approval_vote_once\" PRIMARY KEY (\"approval\", \"voter\")\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_job\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"name\" text NOT NULL,\n  \"params\" jsonb NOT NULL,\n  \"requested_by\" uuid NOT NULL,\n  \"status\" text NOT NULL DEFAULT 'QUEUED' CHECK (\"status\" IN ('QUEUED', 'RUNNING', 'DONE', 'FAILED')),\n  \"items\" jsonb,\n  \"total\" int,\n  \"done\" int NOT NULL DEFAULT 0,\n  \"file\" text,\n  \"error\" text,\n  \"attempts\" int NOT NULL DEFAULT 0,\n  \"available_at\" timestamptz NOT NULL DEFAULT now(),\n  \"heartbeat\" timestamptz,\n  \"created_at\" timestamptz NOT NULL DEFAULT now(),\n  \"started_at\" timestamptz,\n  \"finished_at\" timestamptz\n)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS \"_aip_job_active\" ON \"_aip_job\" (\"name\", \"requested_by\", \"params\") WHERE \"status\" IN ('QUEUED', 'RUNNING')",
+      "CREATE INDEX IF NOT EXISTS \"_aip_job_queue\" ON \"_aip_job\" (\"available_at\") WHERE \"status\" IN ('QUEUED', 'RUNNING')",
+      "CREATE TABLE IF NOT EXISTS \"_aip_webhook_seen\" (\n  \"webhook\" text NOT NULL,\n  \"event_id\" text NOT NULL,\n  \"received_at\" timestamptz NOT NULL DEFAULT now(),\n  PRIMARY KEY (\"webhook\", \"event_id\")\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_rule_pending\" (\n  \"rule\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  PRIMARY KEY (\"rule\", \"id\")\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_rule_state\" (\n  \"rule\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  PRIMARY KEY (\"rule\", \"id\")\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_sequence\" (\n  \"scope\" text PRIMARY KEY,\n  \"n\" bigint NOT NULL\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_object\" (\n  \"key\" text PRIMARY KEY,\n  \"bucket\" text NOT NULL,\n  \"content_type\" text,\n  \"size\" bigint NOT NULL,\n  \"state\" text NOT NULL DEFAULT 'staged',\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)"
+    ],
+    "entities": {
+      "Inspection": {
+        "columns": [
+          {
+            "column": "id",
+            "field": "id",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "uuid"
+            }
+          },
+          {
+            "column": "workshop_id",
+            "field": "workshop",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "entity": "Workshop",
+              "kind": "entity"
+            }
+          },
+          {
+            "column": "state",
+            "field": "state",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "enum",
+              "name": "CheckState"
+            }
+          }
+        ],
+        "personal": false,
+        "table": "inspection"
+      },
+      "Inspector": {
+        "columns": [
+          {
+            "column": "id",
+            "field": "id",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "uuid"
+            }
+          },
+          {
+            "column": "name",
+            "field": "name",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "text",
+              "lower": false,
+              "max": null,
+              "min": null,
+              "pattern": null,
+              "trim": false
+            }
+          }
+        ],
+        "personal": false,
+        "table": "inspector"
+      },
+      "Workshop": {
+        "columns": [
+          {
+            "column": "id",
+            "field": "id",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "uuid"
+            }
+          },
+          {
+            "column": "name",
+            "field": "name",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "text",
+              "lower": false,
+              "max": null,
+              "min": null,
+              "pattern": null,
+              "trim": false
+            }
+          }
+        ],
+        "personal": false,
+        "table": "workshop"
+      }
+    },
+    "enums": {
+      "CheckState": [
+        "COMPLETE",
+        "WAITING"
+      ]
+    },
+    "events": {},
+    "extensions": [
+      "auth",
+      "postgres"
+    ],
+    "handlers": [],
+    "intents": {
+      "CompleteInspections": {
+        "audited": false,
+        "effects": [],
+        "emits": [],
+        "errors": [
+          {
+            "code": "POC.AUTH.FORBIDDEN",
+            "reason": null
+          },
+          {
+            "code": "POC.AUTH.UNAUTHENTICATED",
+            "reason": null
+          },
+          {
+            "code": "POC.CONCURRENCY.CONFLICT",
+            "reason": null
+          },
+          {
+            "code": "POC.INPUT.INVALID",
+            "reason": null
+          },
+          {
+            "code": "POC.NOT_FOUND",
+            "reason": "INSPECTION_NOT_FOUND"
+          },
+          {
+            "code": "POC.PRECONDITION.FAILED",
+            "reason": "DIFFERENT_WORKSHOPS"
+          }
+        ],
+        "idempotency_key": null,
+        "idempotent": false,
+        "internal": false,
+        "kind": "command",
+        "name": "CompleteInspections",
+        "output": null,
+        "params": [
+          {
+            "default": null,
+            "name": "targets",
+            "optional": false,
+            "ty": {
+              "kind": "set",
+              "max": 30,
+              "of": {
+                "entity": "Inspection",
+                "kind": "entity"
+              }
+            }
+          }
+        ],
+        "rate_limits": [],
+        "returns": null,
+        "steps": [
+          {
+            "entity": "Inspection",
+            "lock": true,
+            "many": true,
+            "op": "load",
+            "param": "targets",
+            "sql": {
+              "params": [
+                "targets"
+              ],
+              "text": "SELECT t1.\"id\" FROM \"inspection\" t1 WHERE t1.\"id\" IN (SELECT (jsonb_array_elements_text(($1::text)::jsonb))::uuid) ORDER BY t1.\"id\" FOR UPDATE OF t1"
+            }
+          },
+          {
+            "code": "DIFFERENT_WORKSHOPS",
+            "name": "workshop",
+            "op": "let",
+            "sql": {
+              "params": [
+                "targets"
+              ],
+              "text": "SELECT (((SELECT CASE WHEN count(DISTINCT (t2.\"workshop_id\")) = 1 AND count(*) = count(t2.\"workshop_id\") THEN min((t2.\"workshop_id\")::text) END FROM \"inspection\" t2 WHERE t2.\"id\" IN (SELECT (jsonb_array_elements_text(($1::text)::jsonb))::uuid)))::uuid)::text"
+            }
+          },
+          {
+            "code": null,
+            "kind": "allow",
+            "op": "check",
+            "sql": {
+              "params": [
+                "__actor"
+              ],
+              "text": "SELECT coalesce(((($1::text)::uuid IS NOT NULL)), false)"
+            }
+          },
+          {
+            "bind": null,
+            "label": "update Inspection",
+            "op": "exec",
+            "sql": {
+              "params": [
+                "targets"
+              ],
+              "text": "UPDATE \"inspection\" t3 SET \"state\" = 'COMPLETE' WHERE t3.\"id\" IN (SELECT (jsonb_array_elements_text(($1::text)::jsonb))::uuid)"
+            }
+          }
+        ],
+        "writes": [
+          "Inspection"
+        ]
+      }
+    },
+    "ir_version": "0.1",
+    "jobs": [],
+    "records": {},
+    "rules": [],
+    "schedules": [],
+    "webhooks": []
+  }
+}

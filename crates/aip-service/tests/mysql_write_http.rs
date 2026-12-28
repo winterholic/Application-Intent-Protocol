@@ -9,16 +9,16 @@ use aip_migrate::mysql_backend::MysqlBackend;
 use aip_migrate::mysql_driver::mysql_async::{Row, prelude::Queryable};
 use aip_migrate::mysql_driver::{MysqlDeploymentFence, MysqlDriver};
 use serde_json::{Value, json};
-use spike_v1_fixture::{Form, load_str};
-use spike_v2_read::backend::{RelationalBackend, RelationalWorkerWrite};
-use spike_v2_read::external::{Mapping, Table};
-use spike_v2_read::id_wire::IdWire;
-use spike_v2_read::plan::{Caller, Reject};
-use spike_v2_read::sqlgen;
-use spike_v4_worker::host::HostFuture;
-use spike_v4_worker::write::{WriteActionHost, WriteWorker, invoke_write_action};
-use spike_v6_transport::infrastructure::Infrastructure;
-use spike_v6_transport::server::{ServerOptions, listen_relational};
+use aip_definition::{Form, load_str};
+use aip_read::backend::{RelationalBackend, RelationalWorkerWrite};
+use aip_read::external::{Mapping, Table};
+use aip_read::id_wire::IdWire;
+use aip_read::plan::{Caller, Reject};
+use aip_read::sqlgen;
+use aip_worker::host::HostFuture;
+use aip_worker::write::{WriteActionHost, WriteWorker, invoke_write_action};
+use aip_transport::infrastructure::Infrastructure;
+use aip_transport::server::{ServerOptions, listen_relational};
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -157,7 +157,7 @@ struct Harness {
     /// The runtime account's driver and the deployment fence, for tests that run the managed-job write path in their own transaction.
     runtime: MysqlDriver,
     fence: MysqlDeploymentFence,
-    _server: spike_v6_transport::server::Server,
+    _server: aip_transport::server::Server,
 }
 
 impl Harness {
@@ -236,7 +236,7 @@ async fn harness_with(definition: &str, seed: &[String], source_grants: &str, pr
     backend.check_server_profile().await.expect("MySQL 8.4 strict profile");
     let wire = IdWire::DecimalString;
     let deployed = deployment.facts;
-    let contract = spike_v5_sdk::contract_fingerprint_with_all_extensions(&deployed, wire);
+    let contract = aip_sdk_gen::contract_fingerprint_with_all_extensions(&deployed, wire);
     let server = listen_relational(
         deployed.clone(),
         wire,
@@ -269,12 +269,12 @@ async fn mysql_worker_action_uses_one_fenced_idempotent_transaction() {
     .await;
     let wire = IdWire::DecimalString;
     let now = harness.backend.now().await.unwrap();
-    let caller = spike_v2_read::plan::Caller { actor_id: Some(1), now };
+    let caller = aip_read::plan::Caller { actor_id: Some(1), now };
     let request = json!({"extension":"Video.view","input":{"id":"10"}});
     let transition = json!({"apply":"Video.increment","target":{"ids":["10"]}});
-    let forged_caller = spike_v2_read::plan::Caller { actor_id: Some(2), now: caller.now.clone() };
+    let forged_caller = aip_read::plan::Caller { actor_id: Some(2), now: caller.now.clone() };
     let start = harness.backend.begin_worker_write(&harness.facts, "action-ok", &request, &caller, wire).await.unwrap();
-    let spike_v2_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new key must start a transaction") };
+    let aip_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new key must start a transaction") };
     let applied = session.apply("Video.increment", &transition, &forged_caller, wire).await.unwrap();
     assert_eq!(applied["changed"], json!(["10"]));
     let committed = session.commit(json!({"ok":true,"output":{"count":1},"tags":["Video"]})).await.unwrap();
@@ -289,7 +289,7 @@ async fn mysql_worker_action_uses_one_fenced_idempotent_transaction() {
     assert_eq!(harness.count(&format!("SELECT views FROM `{SOURCE}`.`video` WHERE id=10")).await, 1);
 
     let replay = harness.backend.begin_worker_write(&harness.facts, "action-ok", &request, &caller, wire).await.unwrap();
-    let spike_v2_read::backend::RelationalWorkerWriteStart::Replay(replay) = replay else { panic!("same request must replay") };
+    let aip_read::backend::RelationalWorkerWriteStart::Replay(replay) = replay else { panic!("same request must replay") };
     assert_eq!(replay["replayed"], true);
     assert_eq!(harness.count(&format!("SELECT views FROM `{SOURCE}`.`video` WHERE id=10")).await, 1);
     assert_eq!(harness.count(&format!("SELECT COUNT(*) FROM `{META}`.`aip_audit` WHERE request_key = 'action-ok'")).await, 1);
@@ -298,13 +298,13 @@ async fn mysql_worker_action_uses_one_fenced_idempotent_transaction() {
     let conflict = harness.backend.begin_worker_write(&harness.facts, "action-ok", &conflicting_request, &caller, wire).await;
     assert_eq!(conflict.err().unwrap().code, "WIRE.IDEMPOTENCY_MISMATCH");
     assert_eq!(
-        spike_v4_worker::write::validate_write(&harness.facts, "Video.view", &json!({"id":"10","actor":2}), wire).unwrap_err().code,
+        aip_worker::write::validate_write(&harness.facts, "Video.view", &json!({"id":"10","actor":2}), wire).unwrap_err().code,
         "WIRE.BAD_VALUE"
     );
 
     let other_owner_request = json!({"apply":"Video.increment","target":{"ids":["11"]}});
     let start = harness.backend.begin_worker_write(&harness.facts, "action-denied", &request, &caller, wire).await.unwrap();
-    let spike_v2_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new denial case") };
+    let aip_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new denial case") };
     assert_eq!(session.apply("Video.increment", &other_owner_request, &forged_caller, wire).await.unwrap_err().code, "WIRE.FORBIDDEN");
     drop(session);
     assert_eq!(harness.count(&format!("SELECT views FROM `{SOURCE}`.`video` WHERE id=11")).await, 0);
@@ -314,20 +314,20 @@ async fn mysql_worker_action_uses_one_fenced_idempotent_transaction() {
     // the already-open session. A 10ms deadline races ordinary CI database latency.
     deadline_facts["resources"]["Video"]["extensions"]["view"]["deadlineMs"] = json!(3_000);
     let start = harness.backend.begin_worker_write(&deadline_facts, "action-deadline", &request, &caller, wire).await.unwrap();
-    let spike_v2_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new rollback case") };
+    let aip_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new rollback case") };
     session.apply("Video.increment", &transition, &caller, wire).await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(3_100)).await;
     assert_eq!(session.commit(json!({"ok":true})).await.unwrap_err().code, "WIRE.DEADLINE_EXCEEDED");
     assert_eq!(harness.count(&format!("SELECT views FROM `{SOURCE}`.`video` WHERE id=10")).await, 1);
     assert_eq!(harness.count(&format!("SELECT COUNT(*) FROM `{META}`.`aip_audit` WHERE request_key = 'action-deadline'")).await, 0);
     let retry = harness.backend.begin_worker_write(&harness.facts, "action-deadline", &request, &caller, wire).await.unwrap();
-    assert!(matches!(retry, spike_v2_read::backend::RelationalWorkerWriteStart::New(_)));
+    assert!(matches!(retry, aip_read::backend::RelationalWorkerWriteStart::New(_)));
     drop(retry);
 
     let start = harness.backend.begin_worker_write(&harness.facts, "action-invalid-output", &request, &caller, wire).await.unwrap();
-    let spike_v2_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new invalid output case") };
+    let aip_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new invalid output case") };
     session.apply("Video.increment", &transition, &caller, wire).await.unwrap();
-    let invalid_output = spike_v4_worker::write::validate_write_output(&harness.facts, "Video.view", &json!({"count":11}), wire);
+    let invalid_output = aip_worker::write::validate_write_output(&harness.facts, "Video.view", &json!({"count":11}), wire);
     assert_eq!(invalid_output.unwrap_err().code, "WIRE.OUTPUT_INVALID");
     // The transport returns this validation error without calling commit, so dropping the owned session rolls back.
     drop(session);
@@ -337,11 +337,11 @@ async fn mysql_worker_action_uses_one_fenced_idempotent_transaction() {
 // --- P2 supplement: the real `invoke_write_action` entry decides commit vs rollback ---
 //
 // The test above drives `session.apply`/`session.commit` by hand and never enters
-// `spike_v4_worker::write::invoke_write_action`, so the callback -> output-validation ->
+// `aip_worker::write::invoke_write_action`, so the callback -> output-validation ->
 // commit coupling was unverified. The tests below enter the real function with a scripted
 // in-process worker peer (no Node/Python subprocess, no HTTP): the peer only replays fixed
 // protocol lines, while callback auth, the real validator and the real DB transaction stay.
-// Transport (`spike-v6-transport`) calls `session.commit` only when `invoke_write_action`
+// Transport (`aip-transport`) calls `session.commit` only when `invoke_write_action`
 // returns `Ok`; on `Err` the owned session is dropped and MySQL rolls back. Both tests
 // below mirror that decision one-to-one.
 
@@ -563,7 +563,7 @@ async fn mysql_write_action_coupling_commits_or_rolls_back_same_transaction() {
 
     // Success through the real entry point: the validated output commits the same transaction.
     let start = harness.backend.begin_worker_write(&harness.facts, "couple-ok", &request, &caller, wire).await.unwrap();
-    let spike_v2_read::backend::RelationalWorkerWriteStart::New(session) = start else { panic!("new key must start a transaction") };
+    let aip_read::backend::RelationalWorkerWriteStart::New(session) = start else { panic!("new key must start a transaction") };
     let mut host = CouplingHost { session };
     let mut peer = play(vec![("Video.increment".to_string(), json!({"ids":["10"]}))], Some(json!({"count":1})));
     let prepared = invoke_write_action(&mut host, &mut peer, &harness.facts, "Video.view", &request["input"], &caller, wire).await.unwrap();
@@ -579,7 +579,7 @@ async fn mysql_write_action_coupling_commits_or_rolls_back_same_transaction() {
     // First callback applied, second forbidden: dropping the session undoes both writes.
     let total_before = harness.count(&total_audit).await;
     let start = harness.backend.begin_worker_write(&harness.facts, "couple-poison", &request, &caller, wire).await.unwrap();
-    let spike_v2_read::backend::RelationalWorkerWriteStart::New(session) = start else { panic!("poison case must start a transaction") };
+    let aip_read::backend::RelationalWorkerWriteStart::New(session) = start else { panic!("poison case must start a transaction") };
     let mut host = CouplingHost { session };
     let mut peer = play(
         vec![("Video.increment".to_string(), json!({"ids":["10"]})), ("Video.increment".to_string(), json!({"ids":["11"]}))],
@@ -598,7 +598,7 @@ async fn mysql_write_action_coupling_commits_or_rolls_back_same_transaction() {
     // The real validator rejects the worker output before commit: nothing is kept.
     let total_before = harness.count(&total_audit).await;
     let start = harness.backend.begin_worker_write(&harness.facts, "couple-invalid", &request, &caller, wire).await.unwrap();
-    let spike_v2_read::backend::RelationalWorkerWriteStart::New(session) = start else { panic!("invalid case must start a transaction") };
+    let aip_read::backend::RelationalWorkerWriteStart::New(session) = start else { panic!("invalid case must start a transaction") };
     let mut host = CouplingHost { session };
     let mut peer = play(vec![("Video.increment".to_string(), json!({"ids":["10"]}))], Some(json!({"count":11})));
     let invalid = invoke_write_action(&mut host, &mut peer, &harness.facts, "Video.view", &request["input"], &caller, wire).await;
@@ -618,7 +618,7 @@ async fn mysql_write_action_coupling_commits_or_rolls_back_same_transaction() {
         let total_before = harness.count(&total_audit).await;
         let key_entry = format!("couple-prefix-entry-{}", name.replace('.', "-").replace('*', "wild"));
         let start = harness.backend.begin_worker_write(&harness.facts, &key_entry, &request, &caller, wire).await.unwrap();
-        let spike_v2_read::backend::RelationalWorkerWriteStart::New(session) = start else { panic!("prefix entry case must start a transaction") };
+        let aip_read::backend::RelationalWorkerWriteStart::New(session) = start else { panic!("prefix entry case must start a transaction") };
         let mut host = CouplingHost { session };
         let mut peer = play(vec![(name.to_string(), json!({"ids":["10"]}))], Some(json!({"count":1})));
         let denied = invoke_write_action(&mut host, &mut peer, &harness.facts, "Video.view", &request["input"], &caller, wire).await;
@@ -635,7 +635,7 @@ async fn mysql_write_action_coupling_commits_or_rolls_back_same_transaction() {
         let total_before = harness.count(&total_audit).await;
         let key_session = format!("couple-prefix-sess-{}", name.replace('.', "-").replace('*', "wild"));
         let start = harness.backend.begin_worker_write(&harness.facts, &key_session, &request, &caller, wire).await.unwrap();
-        let spike_v2_read::backend::RelationalWorkerWriteStart::New(mut session) = start else {
+        let aip_read::backend::RelationalWorkerWriteStart::New(mut session) = start else {
             panic!("prefix session case must start a transaction")
         };
         let forged_transition = json!({"apply": name, "target": {"ids": ["10"]}});
@@ -1807,7 +1807,7 @@ resource Receipt {
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.receipt WHERE label='accepted'")).await, 2);
 }
 
-/// A created row leaves a `$create` audit row in the same transaction as the insert, like PostgreSQL (`spike-v3-write` `audit_create`).
+/// A created row leaves a `$create` audit row in the same transaction as the insert, like PostgreSQL (`aip-write` `audit_create`).
 /// A refused create, a bundle that rolls back and an extension run that never commits leave neither the row nor an audit row.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
@@ -1875,13 +1875,13 @@ resource Draft {
     let request = json!({"extension":"Note.make","input":{"title":"from-ext"}});
     let ext_create = |title: &str| json!({"atomic":[{"create":"Note","values":{"owner":"1","title":title}}]});
     let start = h.backend.begin_worker_write(&h.facts, "k-ext", &request, &caller, wire).await.unwrap();
-    let spike_v2_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new key must start a transaction") };
+    let aip_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new key must start a transaction") };
     let created = session.apply("create.Note", &ext_create("from-ext"), &caller, wire).await.unwrap();
     assert_eq!(created["created"].as_array().map(Vec::len), Some(1), "{created}");
     session.commit(json!({"ok":true,"output":{"count":1},"tags":["Note"]})).await.unwrap();
     // A refused `ctx.data.create` poisons the session; dropping it undoes the earlier create and its audit row.
     let start = h.backend.begin_worker_write(&h.facts, "k-ext-poison", &request, &caller, wire).await.unwrap();
-    let spike_v2_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new key must start a transaction") };
+    let aip_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new key must start a transaction") };
     session.apply("create.Note", &ext_create("undone"), &caller, wire).await.unwrap();
     assert_eq!(session.apply("create.Note", &ext_create("denied"), &caller, wire).await.unwrap_err().code, "WIRE.FORBIDDEN");
     drop(session);
@@ -1989,7 +1989,7 @@ async fn mysql_job_ctx_writes_obey_declared_checks_and_audit_created_rows() {
     let refusal = direct["code"].as_str().unwrap_or_else(|| panic!("the check did not refuse a direct apply: {direct}")).to_string();
     assert_eq!(title(10).await[0][0].as_deref(), Some("before"));
     let job_apply = |id: &str, new_title: &str| {
-        spike_v4_worker::write::job_apply_request("Note.edit", &json!({"ids":[id],"values":{"title":new_title},"expect":{"version":0}}), wire)
+        aip_worker::write::job_apply_request("Note.edit", &json!({"ids":[id],"values":{"title":new_title},"expect":{"version":0}}), wire)
             .unwrap()
     };
     let refused = effect(job_apply("10", "blocked"), "run-1:blocked").await.unwrap_err();
@@ -2009,7 +2009,7 @@ async fn mysql_job_ctx_writes_obey_declared_checks_and_audit_created_rows() {
 
     // A created row of a job is audited as `$create` under the job's effect key; a refused one leaves neither row nor audit row.
     let create = |owner: &str, new_title: &str| {
-        spike_v4_worker::write::job_create_request("Note", &json!({"values":{"owner":owner,"title":new_title,"content":"c"}})).unwrap()
+        aip_worker::write::job_create_request("Note", &json!({"values":{"owner":owner,"title":new_title,"content":"c"}})).unwrap()
     };
     let made = effect(create("1", "from-job"), "run-2:create").await.unwrap();
     let id = made["created"][0]["id"].as_str().unwrap().to_string();
@@ -2254,7 +2254,7 @@ resource ClockLog {
 #[tokio::test]
 #[ignore = "requires a run-owned MySQL 8.4 fixture on AIP_TEST_MYSQL_URL"]
 async fn a_worker_write_commits_only_while_the_principal_that_started_it_is_valid() {
-    use spike_v3_write::lease::{self, PrincipalLease};
+    use aip_write::lease::{self, PrincipalLease};
     let _turn = SERIAL.lock().await;
     let harness = harness_with(
         WORKER_ACTION,
@@ -2294,7 +2294,7 @@ async fn a_worker_write_commits_only_while_the_principal_that_started_it_is_vali
         async move {
             let caller = Caller { actor_id: Some(1), now };
             match backend.begin_worker_write(&facts, key, &request, &caller, wire).await.unwrap() {
-                spike_v2_read::backend::RelationalWorkerWriteStart::New(session) => session,
+                aip_read::backend::RelationalWorkerWriteStart::New(session) => session,
                 _ => panic!("a new key starts a transaction"),
             }
         }

@@ -56,7 +56,7 @@ GRANT EXECUTE ON FUNCTION <infra>.aip_privacy_erase_consent(bigint, bigint),
                           <infra>.aip_privacy_redact_audit(bigint, bigint, text, text[], text[]) TO <runtime>;
 ```
 
-이 권한 구성이 `spikes/spike-v6-transport/tests/privacy_http.rs`의 `only_the_erase_path_can_remove_consent_or_redact_audit_...` 시험이 실제 PostgreSQL에서 쓰는 구성이다. 한계: (1) runtime 역할은 자기 계정의 erase 요청을 만들 수 있고 이는 erase route가 본인에게 허용하는 것과 같다. (2) 테이블 소유자와 superuser는 두 조건(GUC와 열린 요청)을 직접 맞추면 같은 일을 할 수 있다. (3) 업무 resource 테이블은 응용이 자기 전이로 삭제하므로 보호하지 않는다. DELETE는 erase 경로만 허용한다는 보장은 동의 기록과 감사 행에만 있다.
+이 권한 구성이 `crates/aip-transport/tests/privacy_http.rs`의 `only_the_erase_path_can_remove_consent_or_redact_audit_...` 시험이 실제 PostgreSQL에서 쓰는 구성이다. 한계: (1) runtime 역할은 자기 계정의 erase 요청을 만들 수 있고 이는 erase route가 본인에게 허용하는 것과 같다. (2) 테이블 소유자와 superuser는 두 조건(GUC와 열린 요청)을 직접 맞추면 같은 일을 할 수 있다. (3) 업무 resource 테이블은 응용이 자기 전이로 삭제하므로 보호하지 않는다. DELETE는 erase 경로만 허용한다는 보장은 동의 기록과 감사 행에만 있다.
 
 `migrate`로 테이블이 늘거나 `provision`으로 새 테이블이 생기면 `GRANT ... ON ALL TABLES`를 다시 실행한다. 자동으로 주려면 migration 역할에 `ALTER DEFAULT PRIVILEGES IN SCHEMA <app> GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO <runtime>`를 설정한다. 인프라 schema도 같게 하되 `aip_audit`의 REVOKE는 테이블이 생긴 뒤 한 번 더 필요하다.
 
@@ -72,7 +72,6 @@ MySQL에서 `tenancy`(SEC-02)를 켠 배포는 runtime 역할에 AIP schema의 `
 
 외부 테이블을 채택할 때는 AIP view의 권한 외에 원본 테이블 권한도 필요하다. 쓰기 인가는 참조·정책 근거 행을 `FOR SHARE`로 잠근다. 그래서 생성·수정 API를 공개하지 않은 참조 테이블도 `SELECT`만 주면 쓰기 요청에서 SQLSTATE `42501`이 발생한다. PostgreSQL 행 잠금에는 잠그는 테이블의 컬럼 하나 이상에 `UPDATE` 권한이 필요하다.
 
-[페이스리뷰 댓글 시험](tests/fixtures/facereview-comments/README.md)은 원본 사용자·영상 테이블에 `SELECT`와 `UPDATE(user_id)`·`UPDATE(video_id)`만 주고 댓글을 작성한다. 이름·영상 삭제 상태 컬럼의 UPDATE는 허용하지 않는다. 이는 DB 역할의 권한이며 호출자에게 ID 수정 API를 공개하는 것은 아니다. 변경 대상 댓글 테이블에는 `SELECT, INSERT, UPDATE`가 필요하다. 실제 원본 schema에 맞는 컬럼으로 권한을 설정하고, AIP view·metadata·인프라 권한도 함께 준다.
 
 - `serve`는 시작할 때 배포 digest와 구조를 읽어 검사하고 `runtime_wire`를 한 번 고정한다. 둘 다 위 권한 안에서 동작한다. 앱 schema의 `aip_migrate_meta` 같은 관리 테이블에도 DML이 열리므로 runtime 역할이 침해되면 배포 metadata는 바꿀 수 있다. 이를 막으려면 PostgreSQL 컬럼 권한으로 해당 테이블의 쓰기를 줄여야 하며 이 가이드는 그 구성을 검증하지 않았다.
 - 트리거는 테이블 소유자만 끌 수 있다. 역할 하나로 운영하면 서버가 소유자이지만 역할을 나누면 runtime 역할은 소유자가 아니므로 감사 테이블의 트리거를 끄지 못한다. 다만 `aip_audit`에 DELETE·TRUNCATE를 막는 트리거는 아직 없고(보안 감사 O-32), 이 가이드는 권한으로 막는다.

@@ -36,11 +36,11 @@ async fn operator_installs_privacy_and_manages_account_states() {
     let early = run(PrivacyCommand::Enable).await.unwrap_err();
     assert_eq!(early["code"], "PRIVACY_UNAVAILABLE", "{early}");
 
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     db.batch_execute(&format!(
         "CREATE SCHEMA {schema}; CREATE TABLE {schema}.aip_principals(issuer text, subject text, actor_id bigint NOT NULL, enabled boolean NOT NULL DEFAULT true, min_iat bigint NOT NULL DEFAULT 0); \
          INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','a',7); CREATE SCHEMA {infra}; {}",
-        spike_v3_write::audit_ddl(&infra)
+        aip_write::audit_ddl(&infra)
     ))
     .await
     .unwrap();
@@ -98,7 +98,7 @@ async fn operator_installs_privacy_and_manages_account_states() {
     db.batch_execute(&format!(
         "CREATE TABLE {schema}.aip_migrate_meta(singleton boolean PRIMARY KEY DEFAULT true, facts jsonb NOT NULL, facts_digest text NOT NULL); \
          INSERT INTO {schema}.aip_migrate_meta(facts, facts_digest) VALUES('{deployed}', '{}')",
-        spike_v1_fixture::digest(&deployed)
+        aip_definition::digest(&deployed)
     ))
     .await
     .unwrap();

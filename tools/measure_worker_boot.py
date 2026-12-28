@@ -3,7 +3,7 @@
 
 Each extension call starts a fresh Node or Python worker on purpose: reusing one across callers would carry module-global state from
 one caller to the next. This script separates the boot cost into its parts by starting the real worker bootstraps
-(`spikes/spike-v4-worker/workers/worker.{mjs,py}`) with empty stdin, interleaved so machine load hits every variant alike:
+(`crates/aip-worker/workers/worker.{mjs,py}`) with empty stdin, interleaved so machine load hits every variant alike:
 
     python3 tools/measure_worker_boot.py [rounds]
 
@@ -17,7 +17,7 @@ import sys
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-WORKERS = os.path.join(ROOT, "spikes", "spike-v4-worker", "workers")
+WORKERS = os.path.join(ROOT, "spikes", "aip-worker", "workers")
 
 
 def main():

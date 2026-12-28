@@ -4,8 +4,8 @@
 //! against a run-owned container.
 mod support;
 use serde_json::{Value, json};
-use spike_v6_transport::admission::RatePolicy;
-use spike_v6_transport::infrastructure::Infrastructure;
+use aip_transport::admission::RatePolicy;
+use aip_transport::infrastructure::Infrastructure;
 use std::time::Duration;
 use support::{Fixture, Options, SERIAL};
 

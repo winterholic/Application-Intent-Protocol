@@ -6,13 +6,13 @@ use aip_migrate::mysql_backend::MysqlBackend;
 use aip_migrate::mysql_driver::mysql_async::{Row, prelude::Queryable};
 use aip_migrate::mysql_driver::{MysqlDeploymentFence, MysqlDriver};
 use serde_json::Value;
-use spike_v1_fixture::{Form, load_str};
-use spike_v2_read::external::{Mapping, Table};
-use spike_v2_read::id_wire::IdWire;
-use spike_v2_read::sqlgen;
-use spike_v6_transport::auth::{AuthError, Authenticator, DurablePrincipal, Session};
-use spike_v6_transport::infrastructure::Infrastructure;
-use spike_v6_transport::server::ServerOptions;
+use aip_definition::{Form, load_str};
+use aip_read::external::{Mapping, Table};
+use aip_read::id_wire::IdWire;
+use aip_read::sqlgen;
+use aip_transport::auth::{AuthError, Authenticator, DurablePrincipal, Session};
+use aip_transport::infrastructure::Infrastructure;
+use aip_transport::server::ServerOptions;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -178,7 +178,7 @@ pub struct Fixture {
     pub meta: &'static str,
     pub source: &'static str,
     pub admin_url: String,
-    pub server: spike_v6_transport::server::Server,
+    pub server: aip_transport::server::Server,
 }
 
 impl Fixture {
@@ -274,24 +274,24 @@ impl Fixture {
         backend.check_server_profile().await.expect("MySQL 8.4 strict profile");
         let wire = IdWire::DecimalString;
         let deployed = deployment.facts;
-        let contract = spike_v5_sdk::contract_fingerprint_with_all_extensions(&deployed, wire);
+        let contract = aip_sdk_gen::contract_fingerprint_with_all_extensions(&deployed, wire);
         let auth = Arc::new(StubAuth::default());
         let mut infrastructure = options.infrastructure;
         if let Some(declaration) = &tenancy {
-            let declared: spike_v6_transport::tenancy::TenancyConfig = serde_json::from_value(declaration.clone()).unwrap();
+            let declared: aip_transport::tenancy::TenancyConfig = serde_json::from_value(declaration.clone()).unwrap();
             let model = declared.validate_external(&deployed).unwrap_or_else(|e| panic!("tenancy declaration: {e}"));
             let tenant_fence = aip_service::mysql_tenancy::fence(&model);
             aip_service::mysql_tenancy::verify(&runtime, meta, &deployed, &mapping, &tenant_fence).await.unwrap_or_else(|e| panic!("verify: {e}"));
             infrastructure.tenant_membership =
                 Some(Arc::new(aip_service::mysql_tenancy::MysqlMembership::new(runtime.clone(), meta, &deployed, &model)));
-            infrastructure.tenancy = Some(Arc::new(spike_v6_transport::tenancy::TenancyRuntime { model, schema: meta.to_owned() }));
+            infrastructure.tenancy = Some(Arc::new(aip_transport::tenancy::TenancyRuntime { model, schema: meta.to_owned() }));
         }
         if infrastructure.rate_limit.is_some() || !infrastructure.rate_policies.is_empty() {
             infrastructure.rate_store = Some(Arc::new(aip_migrate::mysql_rate::MysqlRateStore::new(runtime.clone(), meta).unwrap()));
         }
         // A trigger needs the same worker configuration the served binary hands the listener.
         let extensions =
-            jobs_dir.clone().map(|dir| spike_v6_transport::server::ReadExtensions { lang: spike_v6_transport::server::WorkerLang::Node, dir });
+            jobs_dir.clone().map(|dir| aip_transport::server::ReadExtensions { lang: aip_transport::server::WorkerLang::Node, dir });
         if let Some(dir) = jobs_dir {
             aip_service::mysql_tenancy::attach_jobs_for_tests(
                 &mut infrastructure,
@@ -307,7 +307,7 @@ impl Fixture {
             .await
             .unwrap_or_else(|e| panic!("jobs: {e}"));
         }
-        let server = spike_v6_transport::server::listen_relational_with_extensions(
+        let server = aip_transport::server::listen_relational_with_extensions(
             deployed.clone(),
             wire,
             "127.0.0.1:0".parse().unwrap(),

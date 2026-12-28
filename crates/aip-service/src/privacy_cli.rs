@@ -2,14 +2,14 @@
 use crate::diagnostics::error;
 use crate::{Config, PrivacyCommand, migrate_database_url};
 use serde_json::{Value, json};
-use spike_v6_transport::privacy;
+use aip_transport::privacy;
 use std::time::Duration;
 
 const DEPLOYED: crate::deployed::Caller = crate::deployed::Caller { code: "PRIVACY_FAILED", unreadable: "배포 facts 읽기 실패" };
 
 pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value, Value> {
     let infra = aip_execution::infrastructure_schema(&config.schema).map_err(|_| error("PRIVACY_FAILED", "schema 이름 오류"))?;
-    let mut db = tokio::time::timeout(Duration::from_secs(5), spike_v2_read::connect_owned_with_url(&migrate_database_url(&config)?))
+    let mut db = tokio::time::timeout(Duration::from_secs(5), aip_read::connect_owned_with_url(&migrate_database_url(&config)?))
         .await
         .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
         .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
@@ -24,7 +24,7 @@ pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value
             return Err(error("PRIVACY_UNAVAILABLE", "감사 테이블이 없음: aip service provision 또는 서버 시작이 먼저 필요함"));
         }
         // Refreshes the audit trigger too (idempotent), so a table made by an earlier build accepts the redaction the erase functions do.
-        db.batch_execute(&spike_v3_write::audit_ddl(&infra))
+        db.batch_execute(&aip_write::audit_ddl(&infra))
             .await
             .map_err(|_| error("PRIVACY_FAILED", "audit trigger 갱신 실패(migration 역할 확인)"))?;
         db.batch_execute(&privacy::privacy_ddl(&infra))
@@ -63,7 +63,7 @@ pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value
                 }
                 let facts = crate::deployed::read(&*db, &config.schema, false, DEPLOYED).await?;
                 let resource_facts = &facts["resources"][resource.as_str()];
-                let known = if operation == spike_v3_write::delegation::CREATE_OPERATION {
+                let known = if operation == aip_write::delegation::CREATE_OPERATION {
                     !resource_facts["exposeCreate"].is_null()
                 } else {
                     !resource_facts["transitions"][operation.as_str()].is_null()
@@ -72,11 +72,11 @@ pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value
                     return Err(bad("배포된 정의에 없는 resource 또는 operation"));
                 }
             }
-            let tables = spike_v3_write::consent_gate::ConsentTables {
+            let tables = aip_write::consent_gate::ConsentTables {
                 required: format!("{infra}.aip_consent_required"),
                 events: format!("{infra}.aip_consent_events"),
             };
-            let changed = spike_v3_write::consent_gate::require(&db, &tables, &resource, &operation, &purpose, version.as_deref(), remove)
+            let changed = aip_write::consent_gate::require(&db, &tables, &resource, &operation, &purpose, version.as_deref(), remove)
                 .await
                 .map_err(|e| bad(&e))?;
             Ok(json!({"ok":true,"resource":resource,"operation":operation,"purpose":purpose,"version":version,"required":!remove,"changed":changed}))
@@ -86,7 +86,7 @@ pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value
         }
         PrivacyCommand::EraseRetry { request } => {
             let privacy_config = config.privacy.as_ref().ok_or_else(|| error("PRIVACY_UNAVAILABLE", "service.json에 privacy 설정이 없음"))?;
-            spike_v2_read::sqlgen::try_set_schema(&config.schema).map_err(|_| error("PRIVACY_FAILED", "schema 이름 오류"))?;
+            aip_read::sqlgen::try_set_schema(&config.schema).map_err(|_| error("PRIVACY_FAILED", "schema 이름 오류"))?;
             let facts = crate::deployed::read(&*db, &config.schema, false, DEPLOYED).await?;
             // The same store the server uses, so an erase retried by the operator reaches the external objects too.
             let objects = crate::infrastructure::build_objects(&config, &|name| crate::secrets::var(name).ok())?;

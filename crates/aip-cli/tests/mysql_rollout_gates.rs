@@ -1,7 +1,7 @@
 #![cfg(feature = "mysql")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! OPS-11 rollout gates on MySQL 8.4 through the real `aip service serve` and `aip service rollout` binaries, with two service
-//! instances on one meta schema. It is the MySQL twin of `spike-v6-transport/tests/rollout_http.rs`: same document, same
+//! instances on one meta schema. It is the MySQL twin of `aip-transport/tests/rollout_http.rs`: same document, same
 //! restrict-only semantics, same fail-closed behaviour, same operator history.
 //!
 //! Run with `-- --ignored --test-threads=1` against a run-owned MySQL 8.4 (`AIP_TEST_MYSQL_URL`).
@@ -18,7 +18,7 @@ actor Member
 operation job count { input { text: Text(1..1000) } output { length: Int } allow actor != null effect none deadline 10s implementation "jobs.count" }
 operation job other { input { text: Text(1..1000) } output { length: Int } allow actor != null effect none deadline 10s implementation "jobs.count" }
 "#;
-const WORKER: &str = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/jobs/jobs.mjs");
+const WORKER: &str = include_str!("../../../crates/aip-transport/tests/fixtures/jobs/jobs.mjs");
 
 fn rollout_config() -> Value {
     json!({"rollout": {"refresh_secs": 1, "max_staleness_secs": 3}})

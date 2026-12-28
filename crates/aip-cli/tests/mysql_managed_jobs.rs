@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! JOB-01 / JOB-12 on MySQL 8.4: nested durable job recovery and two service instances on one meta schema, through the real
 //! `aip service serve` binary with real Node and Python workers (see `mysql_worker_harness`). These are the MySQL twins of the
-//! PostgreSQL suites `durable_nested_recovery.rs` and `durable_multi_instance.rs` of `spike-v6-transport`; they use the same
+//! PostgreSQL suites `durable_nested_recovery.rs` and `durable_multi_instance.rs` of `aip-transport`; they use the same
 //! definition and the same worker files (`tests/fixtures/nested-recovery*`), so both adapters run one contract.
 //!
 //! Differences from the PostgreSQL suites that are real product differences, not shortcuts:
@@ -18,9 +18,9 @@ use mysql_worker_harness::{CommitFault, FaultProxy, Harness, Server, Spec};
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
 
-const NESTED_APP: &str = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/nested-recovery.aip");
-const NESTED_MJS: &str = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/nested-recovery/nested.mjs");
-const NESTED_PY: &str = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/nested-recovery/nested.py");
+const NESTED_APP: &str = include_str!("../../../crates/aip-transport/tests/fixtures/nested-recovery.aip");
+const NESTED_MJS: &str = include_str!("../../../crates/aip-transport/tests/fixtures/nested-recovery/nested.mjs");
+const NESTED_PY: &str = include_str!("../../../crates/aip-transport/tests/fixtures/nested-recovery/nested.py");
 const LANGUAGES: [&str; 2] = ["node", "python"];
 const OWNER: &str = "owner";
 

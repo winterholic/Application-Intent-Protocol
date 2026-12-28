@@ -86,10 +86,10 @@ fn ir_json_alone_yields_the_semantic_codes() {
 }
 
 #[test]
-fn ariari_is_clean() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/ariari/app.aipoc");
-    let src = std::fs::read_to_string(path).expect("ariari");
+fn equipment_is_clean() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/equipment/app.aipoc");
+    let src = std::fs::read_to_string(path).expect("equipment");
     let checked = aip_sema::pipeline::check_source(&src);
-    let rendered: Vec<String> = checked.diagnostics.iter().map(|d| d.render("ariari")).collect();
+    let rendered: Vec<String> = checked.diagnostics.iter().map(|d| d.render("equipment")).collect();
     assert!(rendered.is_empty(), "{}", rendered.join("\n"));
 }

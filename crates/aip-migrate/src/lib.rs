@@ -38,8 +38,8 @@ mod physical_domain;
 pub mod verify;
 mod write_footprint;
 use serde_json::{Value, json};
-use spike_v1_fixture::digest;
-use spike_v2_read::{id_wire::IdWire, sqlgen};
+use aip_definition::digest;
+use aip_read::{id_wire::IdWire, sqlgen};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio_postgres::GenericClient;
@@ -88,7 +88,7 @@ fn valid_field_type(ty: &str) -> bool {
     false
 }
 
-use spike_v2_read::scalar::decimal_type;
+use aip_read::scalar::decimal_type;
 
 fn validate_facts(facts: &Value) -> Result<(), Value> {
     validate_inner(facts, true)?;
@@ -103,8 +103,8 @@ fn validate_shared_identity_kinds(facts: &Value) -> Result<(), Value> {
         let Some(target) = resource["fields"]["id"]["ty"].as_str().and_then(|ty| ty.strip_prefix("Ref<")).and_then(|ty| ty.strip_suffix('>')) else {
             continue;
         };
-        let actual = spike_v2_read::id_wire::id_kind(facts, name);
-        let expected = spike_v2_read::id_wire::id_kind(facts, target);
+        let actual = aip_read::id_wire::id_kind(facts, name);
+        let expected = aip_read::id_wire::id_kind(facts, target);
         if actual != expected {
             return Err(err("BAD_FACTS", &format!("{name}.id 공유 기본키 종류가 {target}.id와 다름 ({actual} / {expected})")));
         }
@@ -131,7 +131,7 @@ fn validate_inner(facts: &Value, fenced: bool) -> Result<(), Value> {
     if fenced && !ENCRYPTED_FACTS_ALLOWED.load(std::sync::atomic::Ordering::SeqCst) {
         // Header inspection and DDL generation do not authenticate existing cells or make a runtime
         // safe to deploy. Keep initialization, adoption and migrations closed for encrypted facts.
-        spike_v1_fixture::sema::require_supported_runtime(facts)
+        aip_definition::sema::require_supported_runtime(facts)
             .map_err(|_| err("BAD_FACTS", "암호화 배포는 키·AEAD 전수 검증·저장 경계가 준비될 때까지 지원하지 않음"))?;
     }
     let resources = facts["resources"].as_object().ok_or_else(|| err("BAD_FACTS", "resources 객체 누락"))?;
@@ -369,7 +369,7 @@ fn validate_generated_relation_names(schema: &str, facts: &Value, ddl: &[String]
         reserve(name)?;
     }
     let actor = facts["actor"].as_str().unwrap_or("");
-    if spike_v2_read::id_wire::id_kind(facts, actor) == "uuid" {
+    if aip_read::id_wire::id_kind(facts, actor) == "uuid" {
         reserve("aip_actor_identities")?;
     } else if facts["actorMode"] == "principal" || !facts["externalStorage"].is_null() {
         reserve("aip_actors")?;
@@ -406,8 +406,8 @@ fn has_message_access(facts: &Value) -> bool {
     })
 }
 
-async fn connect(db_url: &str) -> Result<spike_v2_read::OwnedConnection, Value> {
-    tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(db_url))
+async fn connect(db_url: &str) -> Result<aip_read::OwnedConnection, Value> {
+    tokio::time::timeout(std::time::Duration::from_secs(5), aip_read::connect_owned_with_url(db_url))
         .await
         .map_err(|_| err("DB_CONNECT", "DB 연결 시간 초과"))?
         .map_err(|_| err("DB_CONNECT", "DB 연결 실패"))
@@ -493,7 +493,7 @@ fn metadata_sql(schema: &str, facts: &Value) -> Result<String, Value> {
     if !managed && (!facts["actorMode"].is_null() || !facts["resources"].get(actor).is_some_and(Value::is_object)) {
         return Err(err("UNSUPPORTED_SCHEMA", "actor resource 누락"));
     }
-    let uuid = spike_v2_read::id_wire::id_kind(facts, actor) == "uuid";
+    let uuid = aip_read::id_wire::id_kind(facts, actor) == "uuid";
     let external = !facts["externalStorage"].is_null();
     let actor_table = if uuid {
         "aip_actor_identities".to_string()
@@ -790,7 +790,7 @@ async fn preflight_inner(db_url: &str, schema: &str, facts: &Value) -> Result<Va
         .await
         .map_err(|_| err("DB_PREFLIGHT", "snapshot 설정 실패"))?;
     let m = verified_marker(&tx, schema).await?;
-    if !spike_v2_read::external::matches(&tx, facts).await.map_err(|_| err("DB_CATALOG", "외부 catalog 조회 실패"))? {
+    if !aip_read::external::matches(&tx, facts).await.map_err(|_| err("DB_CATALOG", "외부 catalog 조회 실패"))? {
         return Err(err("WIRE.SCHEMA_MISMATCH", "외부 업무 schema에 drift가 있음"));
     }
     validate_facts(facts)?;
@@ -949,19 +949,19 @@ fn parse_directives(migration: &Option<Value>) -> Result<Directives, Value> {
 fn typed_literal(facts: &Value, value: Value, ty: &str) -> Result<String, Value> {
     let base = ty.trim_end_matches('?');
     if decimal_type(base).is_some() {
-        return spike_v2_read::scalar::parse(&json!({"enums":{}}), base, &value)
+        return aip_read::scalar::parse(&json!({"enums":{}}), base, &value)
             .map(|(value, _)| value)
             .map_err(|_| err("BAD_MIGRATION", "backfill 값이 Decimal precision/scale과 맞지 않음"));
     }
     match base {
         "Text" | "Url" | "Time" => value.as_str().map(str::to_string),
-        "Email" | "Date" => spike_v2_read::scalar::parse(&json!({"enums":{}}), base, &value).ok().map(|(value, _)| value),
+        "Email" | "Date" => aip_read::scalar::parse(&json!({"enums":{}}), base, &value).ok().map(|(value, _)| value),
         "Int" => value.as_i64().map(|n| n.to_string()),
         "Bool" => value.as_bool().map(|b| b.to_string()),
         t if t.starts_with("Enum<") && t.ends_with('>') => value.as_str().map(str::to_string),
         t if t.starts_with("Ref<") && t.ends_with('>') => {
-            if spike_v2_read::id_wire::id_cast(facts, t) == "uuid" {
-                value.as_str().and_then(|s| spike_v2_read::id_wire::parse_uuid(s).ok().map(|v| v.to_string()))
+            if aip_read::id_wire::id_cast(facts, t) == "uuid" {
+                value.as_str().and_then(|s| aip_read::id_wire::parse_uuid(s).ok().map(|v| v.to_string()))
             } else {
                 value.as_i64().map(|n| n.to_string())
             }
@@ -983,7 +983,7 @@ fn backfill_cast(facts: &Value, ty: &str) -> Option<String> {
         "Date" => Some("date".into()),
         "Json" => Some("jsonb".into()),
         t if t.starts_with("Enum<") && t.ends_with('>') => Some("text".into()),
-        t if (t.starts_with("Ref<") || t.starts_with("Id<")) && t.ends_with('>') => Some(spike_v2_read::id_wire::id_cast(facts, t).into()),
+        t if (t.starts_with("Ref<") || t.starts_with("Id<")) && t.ends_with('>') => Some(aip_read::id_wire::id_cast(facts, t).into()),
         _ => None,
     }
 }
@@ -1000,7 +1000,7 @@ fn physical_type(facts: &Value, ty: &str) -> Option<String> {
         "Date" => Some("date".into()),
         "Json" => Some("jsonb".into()),
         t if t.starts_with("Enum<") && t.ends_with('>') => Some("text".into()),
-        t if (t.starts_with("Ref<") || t.starts_with("Id<")) && t.ends_with('>') => Some(spike_v2_read::id_wire::id_cast(facts, t).into()),
+        t if (t.starts_with("Ref<") || t.starts_with("Id<")) && t.ends_with('>') => Some(aip_read::id_wire::id_cast(facts, t).into()),
         _ => None,
     }
 }
@@ -1365,7 +1365,7 @@ async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migrat
                                 .map_err(|_| err("DB_CHECK", "Email 기존 값 검사 실패"))?;
                             let invalid = rows.iter().any(|row| {
                                 let value: String = row.get(0);
-                                spike_v2_read::scalar::parse(new_facts, "Email", &Value::String(value)).is_err()
+                                aip_read::scalar::parse(new_facts, "Email", &Value::String(value)).is_err()
                             });
                             if invalid {
                                 blocked = true;
@@ -1450,7 +1450,7 @@ async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migrat
                                                     .map_err(|_| err("DB_CHECK", "Decimal 기존 값 검사 실패"))?;
                                                 let invalid = rows.iter().any(|row| {
                                                     let value: String = row.get(0);
-                                                    spike_v2_read::scalar::parse(new_facts, target_ty, &Value::String(value)).is_err()
+                                                    aip_read::scalar::parse(new_facts, target_ty, &Value::String(value)).is_err()
                                                 });
                                                 if invalid {
                                                     blocked = true;
@@ -1941,7 +1941,7 @@ mod old_journal_tests {
     async fn a_deployment_with_the_old_unique_journal_digest_can_cycle() {
         let url = aip_test_support::test_database_url!();
         let schema = format!("aip_oldjournal_{}", std::process::id());
-        let a = spike_v1_fixture::load_str(include_str!("../../../prototype/example/app.aip"), spike_v1_fixture::Form::A).unwrap().execution;
+        let a = aip_definition::load_str(include_str!("../../../prototype/example/app.aip"), aip_definition::Form::A).unwrap().execution;
         let mut b = a.clone();
         b["resources"]["Member"]["fields"]["nickname"] = json!({"ty":"Text?"});
         init(url, &schema, &a).await.unwrap();
@@ -1983,8 +1983,8 @@ mod trace_id_upgrade_tests {
     }
 
     fn job_facts() -> Value {
-        let source = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/operations.aip").replace("operation read", "operation job");
-        spike_v1_fixture::load_str(&source, spike_v1_fixture::Form::A).unwrap().execution
+        let source = include_str!("../../../crates/aip-transport/tests/fixtures/operations.aip").replace("operation read", "operation job");
+        aip_definition::load_str(&source, aip_definition::Form::A).unwrap().execution
     }
 
     fn service_command(cli: &str, args: &[String]) -> Value {
@@ -2123,7 +2123,7 @@ mod trace_id_upgrade_tests {
         fs::create_dir_all(&temp).unwrap();
         let app = temp.join("jobs.aip");
         let config = temp.join("service.json");
-        let app_source = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/operations.aip").replace("operation read", "operation job");
+        let app_source = include_str!("../../../crates/aip-transport/tests/fixtures/operations.aip").replace("operation read", "operation job");
         fs::write(&app, app_source).unwrap();
         fs::write(
             &config,
@@ -2285,9 +2285,9 @@ mod shared_primary_key_upgrade_tests {
     use super::*;
 
     fn facts() -> Value {
-        spike_v1_fixture::load_str(
+        aip_definition::load_str(
             "resource Member { fields { id: Id } rows read when id = actor }\nactor Member\nresource Profile { fields { id: Member; bio: Text? } rows read when id = actor }",
-            spike_v1_fixture::Form::A,
+            aip_definition::Form::A,
         )
         .unwrap()
         .execution

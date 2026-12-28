@@ -12,8 +12,8 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const sourceDirectories = [
   "crates/aip-execution", "crates/aip-cli", "crates/aip-service", "crates/aip-auth", "crates/aip-migrate", "crates/aip-contract",
   "crates/aip-syntax", "crates/aip-sema", "crates/aip-ir", "crates/aip-pg", "crates/aip-plan", "crates/aip-runtime",
-  "spikes/spike-v1-fixture", "spikes/spike-v2-read", "spikes/spike-v3-write", "spikes/spike-v4-worker",
-  "spikes/spike-v5-sdk", "spikes/spike-v6-transport", "spikes/spike-v11-dev-checks",
+  "crates/aip-definition", "crates/aip-read", "crates/aip-write", "crates/aip-worker",
+  "crates/aip-sdk-gen", "crates/aip-transport", "crates/aip-definition-checks",
 ];
 
 function fixture(t, mutation = "none", realBuilder = false) {
@@ -46,8 +46,8 @@ writeFileSync(join(out, "package.json"), JSON.stringify({ name: ${JSON.stringify
 writeFileSync(join(out, "index.js"), "export const source = " + JSON.stringify(readFileSync("product/sdk/index.ts", "utf8")) + ";\\n");
 const mutation = ${JSON.stringify(mutation)};
 if (mutation === "edit") writeFileSync("product/sdk/index.ts", "export const changed = true;\\n");
-if (mutation === "add") writeFileSync("spikes/spike-v5-sdk/sdk/added.ts", "export const added = true;\\n");
-if (mutation === "remove") rmSync("spikes/spike-v5-sdk/sdk/cache.ts");
+if (mutation === "add") writeFileSync("crates/aip-sdk-gen/sdk/added.ts", "export const added = true;\\n");
+if (mutation === "remove") rmSync("crates/aip-sdk-gen/sdk/cache.ts");
 if (mutation === "example") writeFileSync("prototype/example/app.aip", "changed example\\n");
 if (mutation === "binary") writeFileSync("target/debug/aip", "replacement executable\\n");
 `);
@@ -123,8 +123,8 @@ test("an unknown --profile is rejected before anything is created", (t) => {
 
 for (const [mutation, culprit] of [
   ["edit", "product/sdk/index.ts"],
-  ["add", "spikes/spike-v5-sdk/sdk/added.ts"],
-  ["remove", "spikes/spike-v5-sdk/sdk/cache.ts"],
+  ["add", "crates/aip-sdk-gen/sdk/added.ts"],
+  ["remove", "crates/aip-sdk-gen/sdk/cache.ts"],
   ["example", "prototype/example/app.aip"],
   ["binary", "target/debug/aip"],
 ]) {

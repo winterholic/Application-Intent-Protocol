@@ -3,7 +3,7 @@
 //!      / SecurityReview(권한 범위 변화) / Blocked(기존 데이터가 새 규칙을 어김).
 //! 판정은 기술 분류다. 사람 승인 절차 자체는 범위 밖이다.
 use serde_json::{json, Value};
-use spike_v2_read::sqlgen::{column, table, Ctx, Env};
+use aip_read::sqlgen::{column, table, Ctx, Env};
 use std::collections::BTreeSet;
 use tokio_postgres::Client;
 

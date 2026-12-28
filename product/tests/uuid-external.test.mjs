@@ -20,7 +20,7 @@ function run(bin,args,env={},cwd=root) {const p=spawnSync(bin,args,{cwd,env:{...
 test('UUID owned and external PostgreSQL: introspect, adopt, restricted role, installed TS/Python SDK, drift refusal',{timeout:240000},async()=>{
  const stop=async(proc)=>{if(proc.exitCode!==null||proc.signalCode!==null)return;const ended=once(proc,'exit');proc.kill('SIGTERM');await ended;};
  const temp=mkdtempSync(join(tmpdir(),'aip-uuid-sdk-'));
- const dbname=`aip_uuid_trial_${process.pid}`; const source='memoir_existing';
+ const dbname=`aip_uuid_trial_${process.pid}`; const source='synthetic_existing';
  const role=`aip_uuid_runtime_${process.pid}`;
  const adopter=`aip_uuid_adopter_${process.pid}`;
  const owner=randomUUID(),other=randomUUID();

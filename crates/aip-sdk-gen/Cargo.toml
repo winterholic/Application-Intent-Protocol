@@ -1,0 +1,19 @@
+[package]
+name = "aip-sdk-gen"
+version.workspace = true
+edition = "2021"
+publish = false
+license.workspace = true
+
+[dependencies]
+aip-definition = { path = "../aip-definition" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.151"
+sha2 = "0.10.9"
+aip-contract = { path = "../aip-contract" }
+
+# 전체 DWARF 대신 줄 정보만 남겨 target 용량을 줄인다.
+[dev-dependencies]
+tokio-postgres = "0.7.18"
+tokio = { version = "1.53.1", features = ["rt", "macros"] }
+aip-read = { path = "../aip-read", features = ["test-db"] }

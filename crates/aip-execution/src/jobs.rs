@@ -879,7 +879,7 @@ mod state_tests {
     }
 
     /// The compiled state values are the public wire contract of `JobRun.state`; the generated Python and TypeScript types
-    /// (`spikes/spike-v5-sdk/tests/operations.rs`) are checked against this same list.
+    /// (`crates/aip-sdk-gen/tests/operations.rs`) are checked against this same list.
     #[test]
     fn stored_job_states_are_the_fixed_wire_values() {
         assert_eq!(STATES, ["QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"]);

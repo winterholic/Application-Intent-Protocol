@@ -1,9 +1,7 @@
 //! MySQL 8.4 / MariaDB 11.4 login sessions with rotating refresh tokens (WBS 7.2.2).
 //!
-//! The original FaceReview reissues a refresh token without ever invalidating the one presented, so a stolen cookie keeps
-//! minting access tokens until it expires. This store does not copy that defect: every refresh token is single use. A token
-//! that was already used is a replay, which revokes its whole session (family) so the thief and the owner both have to log in
-//! again. Only the SHA-256 of a token is stored. Every decision uses the database clock.
+//! Every refresh token is single use. Reuse revokes the session family. Only the SHA-256 of a token is stored.
+//! Every decision uses the database clock.
 //!
 //! The store never decides who a subject is: the service passes the subject it resolved from its own credential check, and
 //! checks the subject is still allowed to log in between `consume` and `issue_next`.

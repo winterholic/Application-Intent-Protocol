@@ -7,21 +7,21 @@ cd "$(dirname "$0")/.."
 # AIP binary, npm installation, credentials, database or network service.
 # Keep one source of truth for the portable subset and the full manual gate.
 portable_node_tests=(
-  spikes/spike-v6-transport/client/json-validation.test.ts
-  spikes/spike-v6-transport/client/websocket.test.ts
-  spikes/spike-v5-sdk/sdk/cache.test.ts
-  spikes/spike-v5-sdk/sdk/lifetime.test.ts
+  crates/aip-transport/client/json-validation.test.ts
+  crates/aip-transport/client/websocket.test.ts
+  crates/aip-sdk-gen/sdk/cache.test.ts
+  crates/aip-sdk-gen/sdk/lifetime.test.ts
   product/tests/fixtures/expr-apps/lib/results.test.mjs
   product/tests/fixtures/expr-apps/lib/evidence.test.mjs
   product/tests/fixtures/expr-apps/lib/service-process.test.mjs
-  spikes/spike-v6-transport/tests/fixtures/job-data/data.test.mjs
+  crates/aip-transport/tests/fixtures/job-data/data.test.mjs
   plan-docs/backend-capability/check-crosswalk.test.mjs
   plan-docs/backend-capability/status-report.test.mjs
 )
 verify_portable_python() {
   local status=0 rc first_stage='' first_command=''
-  local -a data_command=(python3 -m unittest discover -s spikes/spike-v6-transport/tests/fixtures/job-data -p 'test_data.py')
-  local -a worker_command=(python3 -W error::ResourceWarning spikes/spike-v4-worker/tests/python_frame_limit.py -v)
+  local -a data_command=(python3 -m unittest discover -s crates/aip-transport/tests/fixtures/job-data -p 'test_data.py')
+  local -a worker_command=(python3 -W error::ResourceWarning crates/aip-worker/tests/python_frame_limit.py -v)
   # Portable mode has no locator dependency; the full gate has sourced it.
   if declare -F aip_verify_stage >/dev/null; then aip_verify_stage "portable Python job-data fixtures"; fi
   if "${data_command[@]}"; then :; else
@@ -125,10 +125,10 @@ verify_independent "PoC runtime all-target clippy" cargo clippy -p aip-cli --fea
 # The MySQL adapter is an optional package too: its code and live tests (ignored without a container) must stay lint-clean and compile.
 verify_independent "MySQL migrate service CLI all-target clippy" cargo clippy -p aip-migrate -p aip-service -p aip-cli --features mysql,aip-cli/mysql --all-targets --locked -- -D warnings
 # The excluded engine crates were not linted before; a clippy regression in one (spike-v6 server.rs) reached main unnoticed.
-# spike-v11-dev-checks is a product engine too: aip-service calls it on the `load` path. spike-v7-migrate is deliberately absent:
+# aip-definition-checks is a product engine too: aip-service calls it on the `load` path. spike-v7-migrate is deliberately absent:
 # nothing in the product depends on it (aip-migrate is a separate implementation), see product/VALIDATION.md.
-for engine in spike-v1-fixture spike-v2-read spike-v3-write spike-v4-worker spike-v5-sdk spike-v6-transport spike-v11-dev-checks; do
-  verify_independent "rust engine clippy: $engine" cargo clippy --manifest-path "spikes/$engine/Cargo.toml" --all-targets --locked --target-dir target -- -D warnings
+for engine in aip-definition aip-read aip-write aip-worker aip-sdk-gen aip-transport aip-definition-checks; do
+  verify_independent "rust engine clippy: $engine" cargo clippy --manifest-path "crates/$engine/Cargo.toml" --all-targets --locked --target-dir target -- -D warnings
 done
 # Legacy import is isolated from runtime builds but remains part of the migration gate.
 verify_independent "crypto all-feature clippy" cargo clippy -p aip-crypto --all-targets --all-features --locked -- -D warnings
@@ -144,8 +144,8 @@ verify_independent "crypto all-feature tests" cargo test -p aip-crypto --all-fea
 verify_independent "PoC runtime tests" cargo test -p aip-cli --features poc-runtime --locked --no-fail-fast
 # These product engines are path dependencies excluded from the root workspace.
 # v4 (worker) and v6 (transport) are included because their regressions (S-24) were otherwise caught only by CI.
-for engine in spike-v1-fixture spike-v2-read spike-v3-write spike-v4-worker spike-v5-sdk spike-v6-transport spike-v11-dev-checks; do
-  verify_independent "rust engine tests: $engine" cargo test --manifest-path "spikes/$engine/Cargo.toml" --locked --target-dir target --no-fail-fast
+for engine in aip-definition aip-read aip-write aip-worker aip-sdk-gen aip-transport aip-definition-checks; do
+  verify_independent "rust engine tests: $engine" cargo test --manifest-path "crates/$engine/Cargo.toml" --locked --target-dir target --no-fail-fast
 done
 if (( first_check_status != 0 )); then
   aip_verify_stage "$first_check_stage"
@@ -154,9 +154,9 @@ fi
 # The Socket.IO-compatible transport (WBS 7.2.6) is also run with the real socket.io-client the FaceReview player locks
 # (4.8.3, pinned by package-lock.json). Lifecycle scripts stay off: only the library files are installed.
 aip_verify_stage "install Socket.IO integration fixture"
-npm ci --ignore-scripts --no-audit --no-fund --prefix spikes/spike-v6-transport/tests/socketio-client
+npm ci --ignore-scripts --no-audit --no-fund --prefix crates/aip-transport/tests/socketio-client
 aip_verify_stage "Socket.IO live transport tests"
-cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test socketio_transport -- --ignored
+cargo test --manifest-path crates/aip-transport/Cargo.toml --locked --target-dir target --test socketio_transport -- --ignored
 # Pure-Python checks of the FaceReview extensions (the first-frame session setup of WBS 7.2.6 has no server in this step).
 aip_verify_stage "FaceReview Python extension fixtures"
 python3 -m unittest discover -s product/tests/fixtures/facereview-mysql/extensions -p 'test_*.py'
@@ -181,28 +181,28 @@ node --test \
   porting/facereview/ui-overlay/tests/readAdapter.test.ts \
   porting/facereview/ui-overlay/tests/sessionClient.test.ts \
   porting/facereview/ui-overlay/tests/writeAdapter.test.ts \
-  spikes/spike-v6-transport/client/aggregate.test.ts \
-  spikes/spike-v6-transport/client/grouped-report.test.ts \
-  spikes/spike-v6-transport/client/window.test.ts \
-  spikes/spike-v6-transport/client/upsert.test.ts \
-  spikes/spike-v6-transport/client/job-cache.test.ts \
-  spikes/spike-v6-transport/client/recovery.test.ts \
-  spikes/spike-v6-transport/client/session.test.ts \
-  spikes/spike-v6-transport/client/v12-contract.test.ts \
-  spikes/spike-v6-transport/client/v13-binding.test.ts \
-  spikes/spike-v6-transport/client/v14-envelope.test.ts \
-  spikes/spike-v6-transport/client/scalar-validation.test.ts \
-  spikes/spike-v6-transport/client/operations.test.ts \
-  spikes/spike-v6-transport/client/operation-stream.test.ts \
-  spikes/spike-v6-transport/client/declarations.test.ts \
-  spikes/spike-v6-transport/client/bundle-result-ids.test.ts \
-  spikes/spike-v6-transport/client/unsettled-codes.test.ts \
-  spikes/spike-v6-transport/client/jobs.test.ts \
-  spikes/spike-v6-transport/client/infrastructure.test.ts \
-  spikes/spike-v6-transport/client/rag.test.ts \
-  spikes/spike-v6-transport/client/traverse-many.test.ts \
-  spikes/spike-v6-transport/client/request-id.test.ts \
-  spikes/spike-v6-transport/client/hardening.test.ts \
+  crates/aip-transport/client/aggregate.test.ts \
+  crates/aip-transport/client/grouped-report.test.ts \
+  crates/aip-transport/client/window.test.ts \
+  crates/aip-transport/client/upsert.test.ts \
+  crates/aip-transport/client/job-cache.test.ts \
+  crates/aip-transport/client/recovery.test.ts \
+  crates/aip-transport/client/session.test.ts \
+  crates/aip-transport/client/v12-contract.test.ts \
+  crates/aip-transport/client/v13-binding.test.ts \
+  crates/aip-transport/client/v14-envelope.test.ts \
+  crates/aip-transport/client/scalar-validation.test.ts \
+  crates/aip-transport/client/operations.test.ts \
+  crates/aip-transport/client/operation-stream.test.ts \
+  crates/aip-transport/client/declarations.test.ts \
+  crates/aip-transport/client/bundle-result-ids.test.ts \
+  crates/aip-transport/client/unsettled-codes.test.ts \
+  crates/aip-transport/client/jobs.test.ts \
+  crates/aip-transport/client/infrastructure.test.ts \
+  crates/aip-transport/client/rag.test.ts \
+  crates/aip-transport/client/traverse-many.test.ts \
+  crates/aip-transport/client/request-id.test.ts \
+  crates/aip-transport/client/hardening.test.ts \
   product/tests/general-update.test.mjs \
   product/tests/postgres-guard.test.mjs \
   product/tests/uuid-external.test.mjs \
@@ -231,8 +231,8 @@ node --test \
   product/tests/external-create-order.test.mjs \
   product/tests/upgrade-drill.test.mjs \
   product/tests/google-storage-provider.test.mjs \
-  spikes/spike-v6-transport/client/uuid.test.ts \
-  spikes/spike-v6-transport/client/extension-rejection.test.ts \
+  crates/aip-transport/client/uuid.test.ts \
+  crates/aip-transport/client/extension-rejection.test.ts \
   product/tests/version-input.test.mjs \
   product/tests/wire-error-retry-parity.test.mjs \
   product/tests/capabilities-canonical.test.mjs \

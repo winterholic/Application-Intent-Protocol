@@ -1,0 +1,33 @@
+// Independent, synthetic fixture: periodically summarize instrument calibration measurements.
+actor Operator
+resource Operator {
+  fields { id: Id }
+}
+access allInstruments(a: Operator) = true
+resource Instrument {
+  fields { id: Id; label: Text(1..80); serial: Text(1..32); retired: Bool; calibrationCount: Int(0..9999) default database; metadata: Json }
+  rows read when retired = false
+  aggregate activeCount: Int {
+    source Instrument
+    sourceAccess allInstruments(actor)
+    where retired = false
+    callerFilter read
+    rowOutput none
+    release count
+  }
+  expose aggregate activeCount
+  expose read {
+    select id, label, serial, calibrationCount, metadata
+    filter label.like, serial.like
+    sort id
+    budget { rows 100; depth 1; cost 1000; deadline 2s }
+  }
+}
+operation job summarizeCalibration {
+  input { windowDays: Int(1..31) }
+  output { instruments: Int(0..9999) }
+  allow actor != null
+  effect none
+  deadline 10s
+  implementation "calibration.summarize"
+}

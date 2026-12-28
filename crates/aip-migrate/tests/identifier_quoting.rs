@@ -2,7 +2,7 @@
 //! SQL, and deployments created before keywords were quoted keep verifying because their stored DDL digest is unchanged.
 use aip_migrate::{apply, creation, init, plan, preflight};
 use serde_json::{Value, json};
-use spike_v1_fixture::{Form, load_str};
+use aip_definition::{Form, load_str};
 
 const DB: &str = aip_test_support::test_database_url!();
 
@@ -26,7 +26,7 @@ const LEGACY_FIXTURE_DDL_DIGEST: &str = "1c7684a2ac974f1f05de5a0749f5586129557ae
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_deployment_stored_by_the_release_before_keyword_quoting_still_verifies() {
     let schema = "aip_ref_baseline";
-    let facts = facts(include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip"));
+    let facts = facts(include_str!("../../../crates/aip-definition/fixture/recruitment.aip"));
     let db = connect().await;
     db.batch_execute(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE")).await.unwrap();
 

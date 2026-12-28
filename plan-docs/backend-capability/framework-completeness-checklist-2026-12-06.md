@@ -104,8 +104,8 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **SEC-11 [P1] 감사 범위 [DONE]** — 전이·확장·job·보상·관리자·외부 효과의 audit 연결. **수용:** 민감 값 redaction, actor/trace/key, rollback 후 허위 기록 방지.
 - [x] **SEC-12 [P2] Rate limit·quota 확장 [DONE]** — 기존 fixed window 기준, tenant/route/action·분산 정책. **수용:** 다중 instance·race·revoke, 비용 상한; DDoS는 proxy 책임.
 
-- [x] **SEC-13 [P1] 본인 확인 및 계정 수명 (K01) [DONE]** — 기존 JWT/IdP, ariari PoC와 제품 경로를 대조하고 일회용 확인 코드·초대/계정 연결의 반복 구현을 검토한다. **수용:** 목적/주체/대상 바인딩, 만료·단일 소진·재전송·실패 시도 보존·계정 열거 방지 및 외부 발송의 효과 경계 검증; 자체 IdP 구현을 전제하지 않음.
-- [x] **SEC-14 [P1] 동의 및 개인 데이터 수명 (K02) [DONE]** — 기존 CMS/ariari PoC와 제품 권한·Job·파일 경계를 대조해 동의 버전/철회, 본인 export/erase 및 retention을 검토한다. **수용:** 대리·tenant 접근 차단, export 파일 만료·erase 참조/감사 충돌·외부 저장소 부분 실패와 복구 검증; 법률 적합성 보장 주장 금지.
+- [ ] **SEC-13 [P1] 본인 확인 및 계정 수명 (K01) [IN_PROGRESS]** — Independent account lifecycle acceptance pending; historical application evidence is not current proof.
+- [ ] **SEC-14 [P1] 동의 및 개인 데이터 수명 (K02) [IN_PROGRESS]** — Independent consent, export, erasure and retention acceptance pending.
 
 ### EXEC. 관리형 확장·업무 표현력 (12개)
 
@@ -197,8 +197,8 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 
 ### APP. 실서비스 동등성·생산성 검증 (11개)
 
-- [x] **APP-01 [P1] 커뮤니티/Merrivoo 유형 [DONE]** — CRUD·댓글·좋아요·북마크·랭킹·공개 권한·삭제·검색. **수용:** 기존 동작과 DB/권한/오류 비교; 앱별 L4 코드와 우회 수 기록.
-- [x] **APP-02 [P1] FaceReview 유형 [DONE]** — 가입/프로필/평가/추천/랭킹/관리자 및 기존 데이터 이관. **수용:** 기존 FaceReview 검증 자산 재사용, 실제 범위·미도달 흐름 분리.
+- [ ] **APP-01 [P1] 커뮤니티 유형 [IN_PROGRESS]** — Independent CRUD, comments, ranking, authorization and deletion acceptance pending.
+- [ ] **APP-02 [P1] 회원, 프로필 및 데이터 워크플로 [IN_PROGRESS]** — Independent account, admin, migration and bounded selection acceptance pending.
 - [x] **APP-03 [P1] 전자상거래 [DONE]** — 주문/재고/결제/webhook/환불/정산/통계. **수용:** 동시 구매·중복 결제·보상 실패·결과 불명 비교.
 - [x] **APP-04 [P1] 업무 승인·멀티테넌트 SaaS [DONE]** — 초대/역할/조직/승인/사용량/요금제. **수용:** 타 tenant 공격, 장기 승인·재개·권한 변경.
 - [x] **APP-05 [P1] Stock-gosu 유형 [DONE]** — 주기 수집/시계열·계산 집계/검색/대량 조회. **수용:** 실제 DB 집계 oracle, Job 재시도·중복 수집·비용.

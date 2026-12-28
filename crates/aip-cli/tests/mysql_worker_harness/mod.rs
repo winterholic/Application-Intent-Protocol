@@ -508,8 +508,8 @@ impl Harness {
 
     /// The effect-journal key of a nested `ctx.jobs.run(operation, input, key)` made directly by the root job.
     pub fn nested_effect_key(operation: &str, key: &str) -> String {
-        let path = format!("jobs.{operation}:{}", spike_v1_fixture::digest(&json!(key)));
-        spike_v1_fixture::digest(&json!(path))
+        let path = format!("jobs.{operation}:{}", aip_definition::digest(&json!(key)));
+        aip_definition::digest(&json!(path))
     }
 
     /// (state, result) of the root's own nested journal row for this child.

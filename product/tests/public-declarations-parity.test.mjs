@@ -12,7 +12,7 @@ import { after, test } from "node:test";
 import { startFixture, cleanupTemp, root, run, binary } from "../test-support/service-fixture.mjs";
 
 // Outbound and model streams need a deployment fence the plain fixture does not configure; the grant names are what matters here.
-const source = readFileSync(join(root, "spikes/spike-v6-transport/tests/fixtures/public-catalog.aip"), "utf8")
+const source = readFileSync(join(root, "crates/aip-transport/tests/fixtures/public-catalog.aip"), "utf8")
   .replace("  effect managed\n  access http.billingProviderSecretName\n", "  effect none\n")
   .replace("  effect managed\n  access model.assistantSecretName\n", "  effect none\n");
 const sdkEntry = join(root, "product/sdk/index.ts");

@@ -69,7 +69,7 @@ bash tools/verify-contract-preflight.sh           # 두 묶음 모두
 
 ```sh
 node --test product/tests/service-smoke.test.mjs
-cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked
+cargo test --manifest-path crates/aip-transport/Cargo.toml --locked
 ```
 
 첫 명령은 재배치한 binary와 설치한 SDK로 decimal/safe 두 wire를 검사하고 Node/Python worker도 실행한다. Linux에서는 기본 Bubblewrap, macOS에서는 `sandbox-exec`가 적용된다. Ttakkari sandbox가 macOS `sandbox-exec`를 막는 경우 일반 macOS Terminal에서 [worker smoke 스크립트](../scripts/verify-macos-worker-smoke.sh)를 실행한다. Core 검증 뒤 실행할 때는 마지막 build의 제품 binary를 사용한다.
@@ -110,7 +110,7 @@ V6의 별도 `operations` 테스트는 Node/Python × safe/decimal에서 계약�
 
 ## 관리형 durable execution 회차
 
-이 회차는 durable enqueue/status/cancel/result, lease reclaim과 worker restart, owner 및 operation scope 재검사, managed file quota/expiry, event replay cursor와 pruning, named outbound HTTP configuration 및 outcome journal 경계를 추가 검증 대상으로 삼는다. 구체적인 테스트 경로는 `spikes/spike-v6-transport/tests/durable.rs`, `crates/aip-execution/tests/{jobs,files,events,integrations}.rs`, `crates/aip-service/src/lib.rs` unit tests, `spikes/spike-v6-transport/client/jobs.test.ts`, 그리고 `product/tests/service-smoke.test.mjs`다.
+이 회차는 durable enqueue/status/cancel/result, lease reclaim과 worker restart, owner 및 operation scope 재검사, managed file quota/expiry, event replay cursor와 pruning, named outbound HTTP configuration 및 outcome journal 경계를 추가 검증 대상으로 삼는다. 구체적인 테스트 경로는 `crates/aip-transport/tests/durable.rs`, `crates/aip-execution/tests/{jobs,files,events,integrations}.rs`, `crates/aip-service/src/lib.rs` unit tests, `crates/aip-transport/client/jobs.test.ts`, 그리고 `product/tests/service-smoke.test.mjs`다.
 
 2026-10-11에는 core, 전체 v4 worker 및 v6 transport suite를 실행해 exit 0을 확인했다. 별도 artifact의 설치 SDK smoke도 Node/Python × decimal/safe 네 조합에서 Job 성공·멱등 재생과 기존 read/write 경로를 검사했다. 실제 명령·결과와 환경은 [VERIFICATION의 해당 회차](VERIFICATION.md#관리형-durable-execution-2026-10-11)에 기록했다. v12 타입 회귀 테스트의 개발자 절대 경로도 제거해 이동한 저장소에서 재실행했다.
 
@@ -125,7 +125,7 @@ V6의 별도 `operations` 테스트는 Node/Python × safe/decimal에서 계약�
 
 ```sh
 bash tools/verify.sh
-cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target
+cargo test --manifest-path crates/aip-transport/Cargo.toml --locked --target-dir target
 cargo clippy -p aip-service -p aip-execution --features external-brokers --all-targets --locked -- -D warnings
 cargo test -p aip-execution --features external-brokers --test brokers --locked
 node --test product/tests/google-storage-provider.test.mjs

@@ -1,6 +1,6 @@
 use aip_migrate::{apply, bind_wire, init, init_with_wire, plan, preflight};
 use serde_json::json;
-use spike_v1_fixture::{Form, load_str};
+use aip_definition::{Form, load_str};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const DB: &str = aip_test_support::test_database_url!();
@@ -31,7 +31,7 @@ fn facts() -> serde_json::Value {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operation_only_deployments_use_managed_identity_without_application_tables() {
     let schema = OwnedSchema::new();
-    let facts = load_str(include_str!("../../../spikes/spike-v6-transport/tests/fixtures/operations.aip"), Form::A).unwrap().execution;
+    let facts = load_str(include_str!("../../../crates/aip-transport/tests/fixtures/operations.aip"), Form::A).unwrap().execution;
     init_with_wire(DB, &schema.0, &facts, "safe").await.unwrap();
     preflight(DB, &schema.0, &facts).await.unwrap();
     let (db, connection) = tokio_postgres::connect(DB, tokio_postgres::NoTls).await.unwrap();
@@ -541,7 +541,7 @@ async fn competing_apply_calls_write_one_deployment() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn managed_identity_cannot_replace_a_same_named_actor_resource() {
     let schema = OwnedSchema::new();
-    let source = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/operations.aip");
+    let source = include_str!("../../../crates/aip-transport/tests/fixtures/operations.aip");
     let before = load_str(&format!("resource principal {{ fields {{ id: Id }} }}\n{source}"), Form::A).unwrap().execution;
     assert!(before.get("actorMode").is_none());
     init_with_wire(DB, &schema.0, &before, "safe").await.unwrap();

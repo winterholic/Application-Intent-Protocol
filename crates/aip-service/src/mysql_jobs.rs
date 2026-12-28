@@ -4,11 +4,11 @@ use aip_migrate::mysql_backend::MysqlBackend;
 use aip_migrate::mysql_driver::{CommitFailure, FencedMysqlTransaction, MysqlDeploymentFence, MysqlDriver, mysql_async};
 use aip_migrate::mysql_jobs::MysqlJobStore;
 use mysql_async::{Transaction, Value as SqlValue, prelude::Queryable};
-use spike_v2_read::backend::{BackendFuture, RelationalBackend};
-use spike_v2_read::plan::{Caller, Reject};
-use spike_v6_transport::auth::DurablePrincipal;
-use spike_v6_transport::relational_jobs::RelationalJobs;
-use spike_v6_transport::server::ReadExtensions;
+use aip_read::backend::{BackendFuture, RelationalBackend};
+use aip_read::plan::{Caller, Reject};
+use aip_transport::auth::DurablePrincipal;
+use aip_transport::relational_jobs::RelationalJobs;
+use aip_transport::server::ReadExtensions;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -43,22 +43,22 @@ pub(crate) struct MysqlJobs {
     file_scan: Option<aip_execution::file_scan::Quarantine>,
     user_oauth: Option<Arc<aip_execution::user_oauth::UserOAuth>>,
     /// MongoDB and Redis capabilities a job may use through mongo.<collection> and redis "<key>"; writes are journaled per effect.
-    mongo: Option<Arc<dyn spike_v4_worker::MongoCapability>>,
-    redis: Option<Arc<dyn spike_v4_worker::RedisCapability>>,
-    launch: spike_v4_worker::WorkerLaunchConfig,
-    policies: std::collections::HashMap<String, spike_v6_transport::triggers::JobPolicy>,
-    triggers: Arc<spike_v6_transport::triggers::Triggers>,
+    mongo: Option<Arc<dyn aip_worker::MongoCapability>>,
+    redis: Option<Arc<dyn aip_worker::RedisCapability>>,
+    launch: aip_worker::WorkerLaunchConfig,
+    policies: std::collections::HashMap<String, aip_transport::triggers::JobPolicy>,
+    triggers: Arc<aip_transport::triggers::Triggers>,
     /// The pools this instance runs, one claim loop per queue it serves (JOB-12).
-    pools: Vec<spike_v6_transport::job_pools::Pool>,
+    pools: Vec<aip_transport::job_pools::Pool>,
     /// SEC-02: the tenant model and the membership answer a trigger firing is bound to (both set together, or neither).
-    tenancy: Option<Arc<spike_v6_transport::tenancy::TenancyRuntime>>,
-    membership: Option<Arc<dyn spike_v6_transport::tenancy::Membership>>,
+    tenancy: Option<Arc<aip_transport::tenancy::TenancyRuntime>>,
+    membership: Option<Arc<dyn aip_transport::tenancy::Membership>>,
     /// ctx calls one job run may make, across its nested jobs.
     job_calls: usize,
     /// Jobs of one principal that may hold a result at once (`limits.jobs_retained`); expired tombstones do not count.
     jobs_retained: i64,
     /// The server's OTLP exporter, installed after the listener has started it. Absent means no spans, never a different outcome.
-    otlp: std::sync::OnceLock<Arc<spike_v6_transport::otlp::OtlpExporter>>,
+    otlp: std::sync::OnceLock<Arc<aip_transport::otlp::OtlpExporter>>,
     /// Set by a graceful stop (FINAL-06): nothing new is claimed or fired, the runs already started finish.
     draining: std::sync::atomic::AtomicBool,
 }
@@ -143,7 +143,7 @@ fn unavailable(detail: &str) -> &'static str {
         .map(|(_, rest)| rest.chars().take_while(char::is_ascii_digit).collect::<String>())
         .filter(|digits| !digits.is_empty());
     let _ = LAST_ERRNO.try_with(|cell| cell.set(errno.as_deref().and_then(|digits| digits.parse().ok())));
-    spike_v6_transport::log_line!("{}", json!({"event":"mysql_job_db_unavailable","errno":errno}));
+    aip_transport::log_line!("{}", json!({"event":"mysql_job_db_unavailable","errno":errno}));
     "WIRE.DB_UNAVAILABLE"
 }
 fn store_error(error: aip_execution::Error) -> &'static str {
@@ -159,7 +159,7 @@ fn fence_error(error: aip_migrate::mysql_catalog::CatalogError) -> &'static str 
 }
 fn owner(grant: &DurablePrincipal) -> String {
     // SEC-02: under an active tenant every durable object of the principal belongs to that tenant only.
-    spike_v3_write::tenant_ctx::bind_owner(spike_v1_fixture::digest(&json!([grant.issuer, grant.subject, grant.actor_id, 0])))
+    aip_write::tenant_ctx::bind_owner(aip_definition::digest(&json!([grant.issuer, grant.subject, grant.actor_id, 0])))
 }
 fn file_error(error: aip_execution::files::Error) -> &'static str {
     use aip_execution::files::Error;
@@ -221,7 +221,7 @@ fn text<'a>(body: &'a Value, key: &str) -> Result<&'a str> {
     body[key].as_str().ok_or("WIRE.BAD_REQUEST")
 }
 fn valid_key(key: &str) -> bool {
-    spike_v6_transport::relational_jobs::valid_key(key)
+    aip_transport::relational_jobs::valid_key(key)
 }
 
 impl MysqlJobs {
@@ -236,7 +236,7 @@ impl MysqlJobs {
         backend: Arc<MysqlBackend>,
         workers: ReadExtensions,
         broker: Option<Arc<aip_execution::integrations::Broker>>,
-        infrastructure: &spike_v6_transport::infrastructure::Infrastructure,
+        infrastructure: &aip_transport::infrastructure::Infrastructure,
     ) -> std::result::Result<Self, Value> {
         let workers = workers.validate_with_writes(&facts, wire).map_err(|_| error("JOB_CONFIG", "job worker 구현 파일을 확인해야 함"))?;
         // Storage-backed capabilities are opened only as their MySQL adapters are connected. Refuse the contract up front.
@@ -261,7 +261,7 @@ impl MysqlJobs {
         }
         // The server validated the plan before it started; an unusable plan here serves nothing instead of everything.
         let pools =
-            spike_v6_transport::job_pools::plan(&facts, infrastructure.job_pools.as_ref(), infrastructure.resource_limits.jobs).unwrap_or_default();
+            aip_transport::job_pools::plan(&facts, infrastructure.job_pools.as_ref(), infrastructure.resource_limits.jobs).unwrap_or_default();
         Ok(Self {
             driver,
             fence,
@@ -372,12 +372,12 @@ impl MysqlJobs {
 
     /// True when a job of the contract declares a capability with this prefix, so its infrastructure must exist.
     fn declares(&self, prefix: &str) -> bool {
-        spike_v1_fixture::jobs::job_holds_domain(&self.facts, prefix)
+        aip_definition::jobs::job_holds_domain(&self.facts, prefix)
     }
 
     /// True when a job declares exactly this capability.
     fn exposes(&self, capability: &str) -> bool {
-        spike_v1_fixture::jobs::job_holds(&self.facts, capability)
+        aip_definition::jobs::job_holds(&self.facts, capability)
     }
 
     fn messages(&self) -> Result<aip_migrate::mysql_messages::MysqlMessageStore> {
@@ -398,7 +398,7 @@ impl MysqlJobs {
         ttl_ms: i64,
         max_deliveries: i32,
     ) -> Result<Value> {
-        let digest = spike_v1_fixture::digest(&json!(["aip-messages", self.schema, owner]));
+        let digest = aip_definition::digest(&json!(["aip-messages", self.schema, owner]));
         let bucket = u64::from_str_radix(&digest[..8], 16).map_err(db)? % 1000;
         let locked: Option<u64> =
             tx.exec_first(format!("SELECT bucket FROM {} WHERE bucket=? FOR UPDATE", self.table("aip_tx_locks")), (bucket,)).await.map_err(db)?;
@@ -453,7 +453,7 @@ impl MysqlJobs {
     /// Per-owner file quota under a bucket lock: 100 files and 10 MiB, expired files not counted, and a re-put of a name that
     /// already exists never counts as a new file.
     async fn file_budget(&self, tx: &mut Transaction<'static>, owner: &str, bucket: &str, name: &str, size: i64, object_key: &str) -> Result<()> {
-        let digest = spike_v1_fixture::digest(&json!(["aip-files", self.schema, owner]));
+        let digest = aip_definition::digest(&json!(["aip-files", self.schema, owner]));
         let slot = u64::from_str_radix(&digest[..8], 16).map_err(db)? % 1000;
         let locked: Option<u64> =
             tx.exec_first(format!("SELECT bucket FROM {} WHERE bucket=? FOR UPDATE", self.table("aip_tx_locks")), (slot,)).await.map_err(db)?;
@@ -485,7 +485,7 @@ impl MysqlJobs {
         if let Some(policy) = self.file_policies.get(bucket) {
             policy.check(name, text(input, "mediaType")?, &bytes).map_err(|_| "WIRE.FILE_REJECTED")?;
         }
-        let object_key = run.map(|run| spike_v1_fixture::digest(&json!([run.run_id.to_string(), key_scope]))).unwrap_or_default();
+        let object_key = run.map(|run| aip_definition::digest(&json!([run.run_id.to_string(), key_scope]))).unwrap_or_default();
         self.file_budget(tx, owner, bucket, name, bytes.len() as i64, &object_key).await?;
         let expires = match run {
             Some(run) => {
@@ -533,18 +533,18 @@ impl MysqlJobs {
         format!("`{}`.`{table}`", self.schema)
     }
     fn contract(&self) -> String {
-        spike_v5_sdk::contract_fingerprint_with_all_extensions(&self.facts, self.wire)
+        aip_sdk_gen::contract_fingerprint_with_all_extensions(&self.facts, self.wire)
     }
-    fn policy(&self, name: &str) -> spike_v6_transport::triggers::JobPolicy {
+    fn policy(&self, name: &str) -> aip_transport::triggers::JobPolicy {
         self.policies.get(name).copied().unwrap_or_default()
     }
 
     fn bundle(&self) -> Result<String> {
-        let files = spike_v6_transport::relational_jobs::extension_file_digests(&self.workers.dir)?;
-        Ok(spike_v1_fixture::digest(&json!([
+        let files = aip_transport::relational_jobs::extension_file_digests(&self.workers.dir)?;
+        Ok(aip_definition::digest(&json!([
             "aip-mysql-managed-execution/2",
             format!("{:?}", self.workers.lang),
-            spike_v4_worker::worker_abi_digest(),
+            aip_worker::worker_abi_digest(),
             files,
             format!("{:?}", self.launch.isolation),
             self.launch.runtime_executable,
@@ -590,7 +590,7 @@ impl MysqlJobs {
         if self.facts["actorMode"] != "principal" {
             let actor = self.facts["actor"].as_str().ok_or("WIRE.BAD_CONFIGURATION")?;
             let view = self.table(&sqlgen::snake(actor));
-            let sql = if spike_v2_read::id_wire::id_kind(&self.facts, actor) == "uuid" {
+            let sql = if aip_read::id_wire::id_kind(&self.facts, actor) == "uuid" {
                 format!("SELECT 1 FROM {view} a JOIN {} i ON i.resource_id=a.id WHERE i.id=? FOR SHARE", self.table("aip_actor_identities"))
             } else {
                 format!("SELECT 1 FROM {view} WHERE id=? FOR SHARE")
@@ -607,7 +607,7 @@ impl MysqlJobs {
         let now: String =
             tx.query_first("SELECT DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m-%dT%H:%i:%s.%fZ')").await.map_err(db)?.ok_or("WIRE.DB_UNAVAILABLE")?;
         let caller = Caller { actor_id: Some(actor), now };
-        let plan = spike_v2_read::plan::plan_operation_authorization_in(sqlgen::Dialect::MySql, &self.facts, operation, input, &caller, self.wire)
+        let plan = aip_read::plan::plan_operation_authorization_in(sqlgen::Dialect::MySql, &self.facts, operation, input, &caller, self.wire)
             .map_err(|error| error.code)?;
         let params: Vec<SqlValue> = plan.params.into_iter().map(|value| value.map_or(SqlValue::NULL, Into::into)).collect();
         let allowed: Option<i64> = tx.exec_first(plan.sql, params).await.map_err(db)?;
@@ -674,7 +674,7 @@ impl MysqlJobs {
                 // Replaying an enqueue must not return a terminal receipt
                 // that contradicts the effect journal.
                 if matches!(run.state.as_str(), "FAILED" | "CANCELLED" | "SUCCEEDED") && self.pending(tx, &run.id).await? {
-                    spike_v6_transport::relational_jobs::project_unsettled_run(&mut run, false);
+                    aip_transport::relational_jobs::project_unsettled_run(&mut run, false);
                 }
                 json!({"ok":true,"run":run})
             }
@@ -723,7 +723,7 @@ impl MysqlJobs {
                                 return Err("WIRE.DB_UNAVAILABLE");
                             }
                         }
-                        spike_v6_transport::relational_jobs::project_unsettled_run(&mut run, path == "/jobs/cancel");
+                        aip_transport::relational_jobs::project_unsettled_run(&mut run, path == "/jobs/cancel");
                     }
                     if path == "/jobs/cancel" && self.workflows_declared() {
                         // A cancelled workflow stops its children at the next look, not after the idle sleep.
@@ -752,7 +752,7 @@ impl MysqlJobs {
                 json!({"ok":true,"events":page.events.iter().map(|e|json!({"cursor":e.cursor,"payload":e.payload})).collect::<Vec<_>>(),"cursor":page.next_cursor})
             }
             path if path.starts_with("/oauth/") => {
-                spike_v6_transport::oauth_transport::handle(self.user_oauth.as_deref(), &owner, path, body).await?
+                aip_transport::oauth_transport::handle(self.user_oauth.as_deref(), &owner, path, body).await?
             }
             "/events/head" => {
                 if !exact(body, &["stream"]) {
@@ -891,14 +891,14 @@ impl MysqlJobs {
         delay: i64,
         trigger: Option<&Trigger>,
     ) -> Result<aip_execution::Run> {
-        spike_v4_worker::validate_job(&self.facts, name, input, self.wire).map_err(|error| error.code)?;
+        aip_worker::validate_job(&self.facts, name, input, self.wire).map_err(|error| error.code)?;
         if !valid_key(key) || !(0..=86_400_000).contains(&delay) {
             return Err("WIRE.BAD_VALUE");
         }
         if trigger.is_none() {
             // Trigger keys are minted by the server, and a trigger's operation trusts input the server verified (signed body,
             // configured schedule input, committed outbox row). A user who passes the operation's `allow` may do neither.
-            if spike_v6_transport::triggers::RESERVED_KEY_PREFIXES.iter().any(|prefix| key.starts_with(prefix)) {
+            if aip_transport::triggers::RESERVED_KEY_PREFIXES.iter().any(|prefix| key.starts_with(prefix)) {
                 return Err("WIRE.BAD_VALUE");
             }
             if self.triggers.targets_operation(name) {
@@ -907,7 +907,7 @@ impl MysqlJobs {
         }
         self.authorize(tx, name, input, grant.actor_id).await?;
         let owner = owner(grant);
-        let digest = spike_v1_fixture::digest(&json!(["aip-jobs", self.schema, owner]));
+        let digest = aip_definition::digest(&json!(["aip-jobs", self.schema, owner]));
         let bucket = u64::from_str_radix(&digest[..8], 16).map_err(db)? % 1000;
         let locked: Option<u64> =
             tx.exec_first(format!("SELECT bucket FROM {} WHERE bucket=? FOR UPDATE", self.table("aip_tx_locks")), (bucket,)).await.map_err(db)?;
@@ -1038,7 +1038,7 @@ impl MysqlJobs {
     }
 
     /// The service principal's grant as of now. A disabled or unbound principal accepts nothing.
-    async fn service_grant(&self, principal: &spike_v6_transport::triggers::ServicePrincipal) -> Result<DurablePrincipal> {
+    async fn service_grant(&self, principal: &aip_transport::triggers::ServicePrincipal) -> Result<DurablePrincipal> {
         let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
         let row: Option<(i64, i64, i64, i64, String, String)> = conn
             .exec_first(
@@ -1061,12 +1061,12 @@ impl MysqlJobs {
     /// queues is owned by that tenant and actor. Without tenancy this is the identity; steps of one firing nest.
     async fn in_trigger_tenant<T>(
         &self,
-        principal: &spike_v6_transport::triggers::ServicePrincipal,
+        principal: &aip_transport::triggers::ServicePrincipal,
         work: impl std::future::Future<Output = Result<T>>,
     ) -> Result<T> {
-        use spike_v3_write::tenant_ctx::{TenantContext, current, run_in};
+        use aip_write::tenant_ctx::{TenantContext, current, run_in};
         let Some(tenancy) = self.tenancy.as_ref() else { return work.await };
-        let tenant = spike_v6_transport::tenancy::trigger_tenant(Some(tenancy.model.root_kind()), principal.tenant.as_deref())
+        let tenant = aip_transport::tenancy::trigger_tenant(Some(tenancy.model.root_kind()), principal.tenant.as_deref())
             .ok()
             .flatten()
             .ok_or("WIRE.TENANT_FORBIDDEN")?;
@@ -1075,7 +1075,7 @@ impl MysqlJobs {
         }
         let grant = self.service_grant(principal).await?;
         let actor = match self.facts["actorMode"] == "principal"
-            || spike_v2_read::id_wire::id_kind(&self.facts, self.facts["actor"].as_str().unwrap_or_default()) != "uuid"
+            || aip_read::id_wire::id_kind(&self.facts, self.facts["actor"].as_str().unwrap_or_default()) != "uuid"
         {
             true => grant.actor_id.to_string(),
             false => {
@@ -1121,7 +1121,7 @@ impl MysqlJobs {
     /// revoked after `service_grant` is still refused.
     async fn submit_trigger(
         &self,
-        principal: &spike_v6_transport::triggers::ServicePrincipal,
+        principal: &aip_transport::triggers::ServicePrincipal,
         name: &str,
         input: &Value,
         key: &str,
@@ -1132,7 +1132,7 @@ impl MysqlJobs {
 
     async fn submit_trigger_in_tenant(
         &self,
-        principal: &spike_v6_transport::triggers::ServicePrincipal,
+        principal: &aip_transport::triggers::ServicePrincipal,
         name: &str,
         input: &Value,
         key: &str,
@@ -1151,18 +1151,18 @@ impl MysqlJobs {
     /// message commit together; a refused acceptance nacks the message, which ends in the dead letters after its budget.
     async fn relay_messages(&self, worker: &str, start: usize) -> Result<()> {
         let mut first_error = None;
-        for handler in spike_v6_transport::relational_jobs::sweep_order(&self.triggers.messages, start) {
+        for handler in aip_transport::relational_jobs::sweep_order(&self.triggers.messages, start) {
             let route_result: Result<()> = self
                 .in_trigger_tenant(
                     &handler.principal,
                     Box::pin(async {
                         let owner = match &handler.owner {
                             // Under tenancy an explicit scope is still the tenant's own: an unbound publisher's messages are not consumed here.
-                            Some(owner) => spike_v3_write::tenant_ctx::bind_owner(owner.clone()),
+                            Some(owner) => aip_write::tenant_ctx::bind_owner(owner.clone()),
                             None => match self.service_grant(&handler.principal).await {
                                 Ok(grant) => owner(&grant),
                                 Err(code) => {
-                                    spike_v6_transport::log_line!("{}", json!({"event":"message_relay_failed","queue":handler.queue,"code":code}));
+                                    aip_transport::log_line!("{}", json!({"event":"message_relay_failed","queue":handler.queue,"code":code}));
                                     return Err(code);
                                 }
                             },
@@ -1177,7 +1177,7 @@ impl MysqlJobs {
                             };
                             let Some(lease) = lease else { break };
                             let message = json!({"id":lease.id,"queue":lease.queue,"payload":lease.payload,"deliveries":lease.deliveries});
-                            let key = spike_v6_transport::triggers::message_key(&lease.id);
+                            let key = aip_transport::triggers::message_key(&lease.id);
                             let trigger = Trigger { outbox_id: None, message: Some(lease.clone()) };
                             if let Err(code) = self
                                 .submit_trigger(&handler.principal, &handler.operation, &json!({"message":message.to_string()}), &key, trigger)
@@ -1192,7 +1192,7 @@ impl MysqlJobs {
                                     continue;
                                 }
                                 let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
-                                spike_v6_transport::log_line!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
+                                aip_transport::log_line!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
                                 let _ = self.messages()?.nack(&mut conn, &lease, code).await;
                                 return Err(code);
                             }
@@ -1202,9 +1202,9 @@ impl MysqlJobs {
                 )
                 .await;
             if let Err(code) = route_result {
-                spike_v6_transport::log_line!("{}", json!({"event":"message_route_failed","queue":handler.queue,"code":code}));
+                aip_transport::log_line!("{}", json!({"event":"message_route_failed","queue":handler.queue,"code":code}));
             }
-            spike_v6_transport::relational_jobs::remember_route_failure(&mut first_error, route_result);
+            aip_transport::relational_jobs::remember_route_failure(&mut first_error, route_result);
         }
         first_error.map_or(Ok(()), Err)
     }
@@ -1213,7 +1213,7 @@ impl MysqlJobs {
     /// exactly this immutable message. ACK and authorization share a fence.
     async fn recover_message_ack(
         &self,
-        principal: &spike_v6_transport::triggers::ServicePrincipal,
+        principal: &aip_transport::triggers::ServicePrincipal,
         operation: &str,
         key: &str,
         lease: &aip_execution::messages::MessageLease,
@@ -1241,7 +1241,7 @@ impl MysqlJobs {
             return Err("WIRE.IDEMPOTENCY_MISMATCH");
         }
         let input: Value = serde_json::from_str(&input).map_err(db)?;
-        if !spike_v6_transport::triggers::message_input_matches(&input, lease) {
+        if !aip_transport::triggers::message_input_matches(&input, lease) {
             return Ok(false);
         }
         self.authorize(tx, operation, &input, grant.actor_id).await?;
@@ -1256,11 +1256,11 @@ impl MysqlJobs {
     /// job key makes concurrent instances and restarts converge on one run.
     async fn fire_schedules(&self, start: usize) -> Result<()> {
         let mut first_error = None;
-        for schedule in spike_v6_transport::relational_jobs::sweep_order(&self.triggers.schedules, start) {
+        for schedule in aip_transport::relational_jobs::sweep_order(&self.triggers.schedules, start) {
             let Some(slot) = schedule.due_slot() else { continue };
-            let key = spike_v6_transport::triggers::schedule_key(&schedule.name, slot);
+            let key = aip_transport::triggers::schedule_key(&schedule.name, slot);
             if let Err(code) = self.submit_trigger(&schedule.principal, &schedule.operation, &schedule.input, &key, Trigger::default()).await {
-                spike_v6_transport::log_line!("{}", json!({"event":"schedule_submit_failed","schedule":schedule.name,"code":code}));
+                aip_transport::log_line!("{}", json!({"event":"schedule_submit_failed","schedule":schedule.name,"code":code}));
                 first_error.get_or_insert(code);
             }
         }
@@ -1271,7 +1271,7 @@ impl MysqlJobs {
     /// failing cannot starve the others; each row becomes exactly one job through its key and one dispatch receipt.
     async fn relay_outbox(&self, start: usize) -> Result<()> {
         let mut first_error = None;
-        for handler in spike_v6_transport::relational_jobs::sweep_order(&self.triggers.outbox, start) {
+        for handler in aip_transport::relational_jobs::sweep_order(&self.triggers.outbox, start) {
             let route_result: Result<()> = self.in_trigger_tenant(&handler.principal, Box::pin(async {
                 let rows: Vec<OutboxRow> = {
                     let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
@@ -1293,7 +1293,7 @@ impl MysqlJobs {
                 for (id, source, source_id, recipient_id, created_at, created_us) in rows {
                     let event = json!({"id":id.to_string(),"topic":handler.topic,"source":source,"sourceId":source_id,
                         "recipientId":recipient_id,"createdAt":created_at});
-                    let key = spike_v6_transport::triggers::outbox_key(id, created_us);
+                    let key = aip_transport::triggers::outbox_key(id, created_us);
                     if let Err(code) = self
                         .submit_trigger(
                             &handler.principal,
@@ -1304,16 +1304,16 @@ impl MysqlJobs {
                         )
                         .await
                     {
-                        spike_v6_transport::log_line!("{}", json!({"event":"outbox_dispatch_failed","topic":handler.topic,"code":code}));
+                        aip_transport::log_line!("{}", json!({"event":"outbox_dispatch_failed","topic":handler.topic,"code":code}));
                         return Err(code);
                     }
                 }
                 Ok(())
             })).await;
             if let Err(code) = route_result {
-                spike_v6_transport::log_line!("{}", json!({"event":"outbox_route_failed","topic":handler.topic,"code":code}));
+                aip_transport::log_line!("{}", json!({"event":"outbox_route_failed","topic":handler.topic,"code":code}));
             }
-            spike_v6_transport::relational_jobs::remember_route_failure(&mut first_error, route_result);
+            aip_transport::relational_jobs::remember_route_failure(&mut first_error, route_result);
         }
         first_error.map_or(Ok(()), Err)
     }
@@ -1325,7 +1325,7 @@ impl MysqlJobs {
                     "SELECT EXISTS(SELECT 1 FROM {} e JOIN {} j ON j.id=e.run_id WHERE e.run_id=? AND {})",
                     self.table("aip_effects"),
                     self.table("aip_jobs"),
-                    spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT
+                    aip_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT
                 ),
                 (id,),
             )
@@ -1348,7 +1348,7 @@ impl MysqlJobs {
                     "SELECT e.state,CAST(e.result AS CHAR) FROM {} e JOIN {} j ON j.id=e.run_id WHERE e.run_id=? AND {}",
                     self.table("aip_effects"),
                     self.table("aip_jobs"),
-                    spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT
+                    aip_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT
                 ),
                 (id,),
             )
@@ -1388,7 +1388,7 @@ impl RelationalJobs for MysqlJobs {
             }
         })
     }
-    fn install_otlp(&self, exporter: Arc<spike_v6_transport::otlp::OtlpExporter>) {
+    fn install_otlp(&self, exporter: Arc<aip_transport::otlp::OtlpExporter>) {
         let _ = self.otlp.set(exporter);
     }
     fn supervise(self: Arc<Self>) -> BackendFuture<'static, ()> {
@@ -1402,7 +1402,7 @@ impl RelationalJobs for MysqlJobs {
     }
     fn submit_service<'a>(
         &'a self,
-        principal: &'a spike_v6_transport::triggers::ServicePrincipal,
+        principal: &'a aip_transport::triggers::ServicePrincipal,
         operation: &'a str,
         input: &'a Value,
         key: &'a str,
@@ -1413,7 +1413,7 @@ impl RelationalJobs for MysqlJobs {
 
 impl MysqlJobs {
     async fn admission(&self, lease: &aip_execution::Lease, grant: &DurablePrincipal) -> Result<(Caller, Option<String>, tokio::time::Instant)> {
-        spike_v6_transport::relational_jobs::check_job_grant_identity(grant, lease.actor, &lease.owner)?;
+        aip_transport::relational_jobs::check_job_grant_identity(grant, lease.actor, &lease.owner)?;
         let mut fenced = self.begin(grant).await?;
         let tx = fenced.as_mut().map_err(db)?;
         self.locked_lease(tx, lease).await?;
@@ -1432,7 +1432,7 @@ impl MysqlJobs {
             .await
             .map_err(db)?
             .ok_or("WIRE.LEASE_LOST")?;
-        let attempt_deadline = spike_v6_transport::relational_jobs::attempt_deadline_from_sample(sample, remaining)?;
+        let attempt_deadline = aip_transport::relational_jobs::attempt_deadline_from_sample(sample, remaining)?;
         Self::commit(fenced).await?;
         Ok((caller, public_id, attempt_deadline))
     }
@@ -1444,7 +1444,7 @@ impl MysqlJobs {
             return Ok(None);
         }
         let name = self.facts["actor"].as_str().ok_or("WIRE.BAD_CONFIGURATION")?;
-        if spike_v2_read::id_wire::id_kind(&self.facts, name) != "uuid" {
+        if aip_read::id_wire::id_kind(&self.facts, name) != "uuid" {
             return Ok(None);
         }
         let found: Option<String> =
@@ -1453,7 +1453,7 @@ impl MysqlJobs {
     }
 
     async fn beat(&self, lease: &aip_execution::Lease, grant: &DurablePrincipal, admitted_public_id: Option<&str>) -> Result<()> {
-        spike_v6_transport::relational_jobs::check_job_grant_identity(grant, lease.actor, &lease.owner)?;
+        aip_transport::relational_jobs::check_job_grant_identity(grant, lease.actor, &lease.owner)?;
         let mut fenced = self.begin(grant).await?;
         let tx = fenced.as_mut().map_err(db)?;
         self.locked_lease(tx, lease).await?;
@@ -1470,7 +1470,7 @@ impl MysqlJobs {
     async fn execute(self: Arc<Self>, lease: aip_execution::Lease) {
         // SEC-02: a run queued under a tenant executes inside that tenant's fence (and finds its own owner string again).
         let owner = lease.owner.clone();
-        spike_v3_write::tenant_ctx::run_as_owner(&owner, Box::pin(self.execute_in_tenant(lease))).await;
+        aip_write::tenant_ctx::run_as_owner(&owner, Box::pin(self.execute_in_tenant(lease))).await;
     }
 
     async fn execute_in_tenant(self: Arc<Self>, lease: aip_execution::Lease) {
@@ -1491,7 +1491,7 @@ impl MysqlJobs {
             }
             let dir = self.workers.dir.to_str().ok_or("WIRE.BAD_CONFIGURATION")?;
             let mut worker =
-                spike_v4_worker::Worker::try_start_configured(self.workers.lang, dir, self.launch.clone()).await.map_err(|_| "WIRE.WORKER_FAILED")?;
+                aip_worker::Worker::try_start_configured(self.workers.lang, dir, self.launch.clone()).await.map_err(|_| "WIRE.WORKER_FAILED")?;
             let mut host = JobHost {
                 runtime: self.clone(),
                 lease: lease.clone(),
@@ -1510,13 +1510,13 @@ impl MysqlJobs {
                     .collect(),
             };
             let result = {
-                let future = spike_v6_transport::relational_jobs::within_attempt_deadline(attempt_deadline, async {
-                    spike_v4_worker::invoke_job(&mut worker, &self.facts, &lease.operation, &lease.input, &caller, self.wire, &mut host)
+                let future = aip_transport::relational_jobs::within_attempt_deadline(attempt_deadline, async {
+                    aip_worker::invoke_job(&mut worker, &self.facts, &lease.operation, &lease.input, &caller, self.wire, &mut host)
                         .await
                         .map_err(|error| {
-                            after = spike_v4_worker::retry_after_ms(&error);
+                            after = aip_worker::retry_after_ms(&error);
                             rejection =
-                                spike_v4_worker::job_rejection(&error).map(|(app_code, message)| aip_execution::Rejection { app_code, message });
+                                aip_worker::job_rejection(&error).map(|(app_code, message)| aip_execution::Rejection { app_code, message });
                             error.code
                         })
                 });
@@ -1546,7 +1546,7 @@ impl MysqlJobs {
             // Settlement must not claim a successful run or safe retry when
             // the worker exit (or configured cgroup cleanup) is unconfirmed.
             let stopped = worker.stop_checked().await.is_ok();
-            spike_v6_transport::relational_jobs::stopped_worker_outcome(result, stopped)
+            aip_transport::relational_jobs::stopped_worker_outcome(result, stopped)
         }
         .await;
         let code = result.as_ref().err().copied();
@@ -1564,7 +1564,7 @@ impl MysqlJobs {
         };
         let settled = self.settle(&lease, result, retry, after, rejection.as_ref(), admitted_public_id.as_deref()).await;
         if let Err(code) = settled {
-            spike_v6_transport::log_line!("{}", json!({"event":"mysql_job_outcome_rejected","id":lease.run_id.to_string(),"code":code}));
+            aip_transport::log_line!("{}", json!({"event":"mysql_job_outcome_rejected","id":lease.run_id.to_string(),"code":code}));
         }
         if let Some(exporter) = self.otlp.get() {
             // A settlement that could not be confirmed has no decided state; say so with its code rather than claiming the attempt's.
@@ -1573,7 +1573,7 @@ impl MysqlJobs {
                 Err(rejected) => ("UNSETTLED", Some(rejected)),
             };
             let context = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
-            exporter.export_span(spike_v6_transport::job_spans::job_span_data(
+            exporter.export_span(aip_transport::job_spans::job_span_data(
                 &context,
                 &lease.operation,
                 &lease.run_id.to_string(),
@@ -1584,7 +1584,7 @@ impl MysqlJobs {
                 started,
             ));
         }
-        spike_v6_transport::log_line!(
+        aip_transport::log_line!(
             "{}",
             json!({"event":"mysql_job_attempt_finished","id":lease.run_id.to_string(),"attempt":lease.attempt,
             "elapsedMs":started.elapsed().as_millis(),"code":code})
@@ -1600,7 +1600,7 @@ impl MysqlJobs {
         rejection: Option<&aip_execution::Rejection>,
         admitted_public_id: Option<&str>,
     ) -> Result<()> {
-        use spike_v6_transport::relational_jobs::{MaintenanceBackend, SettlementEvent, observe_abandoned_settlement, observe_settlement};
+        use aip_transport::relational_jobs::{MaintenanceBackend, SettlementEvent, observe_abandoned_settlement, observe_settlement};
         let backend = MaintenanceBackend::Mysql;
         let mut expected = None;
         let mut last = "WIRE.DB_UNAVAILABLE";
@@ -1634,7 +1634,7 @@ impl MysqlJobs {
                 Ok(Err(code)) => {
                     let event = if code == "WIRE.LEASE_LOST" { SettlementEvent::LeaseLost } else { SettlementEvent::PrecommitError };
                     if code == "WIRE.LEASE_LOST" {
-                        use spike_v6_transport::job_pools::{LeaseEvent, declared_queues, observe_lease_event, queue_of};
+                        use aip_transport::job_pools::{LeaseEvent, declared_queues, observe_lease_event, queue_of};
                         observe_lease_event(backend, queue_of(&declared_queues(&self.facts), &lease.operation), LeaseEvent::Lost);
                     }
                     observe_settlement(backend, event);
@@ -1701,7 +1701,7 @@ impl MysqlJobs {
         let pending = self.pending(tx, &lease.run_id.to_string()).await?;
         let store = self.store()?;
         let updated = if state.as_deref() == Some("CANCEL_REQUESTED") {
-            if spike_v6_transport::relational_jobs::cancellation_can_be_confirmed(&output, pending) {
+            if aip_transport::relational_jobs::cancellation_can_be_confirmed(&output, pending) {
                 store.acknowledge_cancel(tx, lease).await
             } else {
                 store.reject_cancel(tx, lease, "WIRE.CANCELLATION_UNCONFIRMED").await
@@ -1713,7 +1713,7 @@ impl MysqlJobs {
             if output.is_ok() || retry {
                 let checked = async {
                     let grant = serde_json::from_value::<DurablePrincipal>(lease.grant.clone()).map_err(|_| "WIRE.UNAUTHENTICATED")?;
-                    spike_v6_transport::relational_jobs::check_job_grant_identity(&grant, lease.actor, &lease.owner)?;
+                    aip_transport::relational_jobs::check_job_grant_identity(&grant, lease.actor, &lease.owner)?;
                     self.check_grant(tx, &grant).await?;
                     self.locked_lease(tx, lease).await?;
                     self.authorize(tx, &lease.operation, &lease.input, lease.actor).await?;
@@ -1772,7 +1772,7 @@ impl MysqlJobs {
     }
 
     async fn maintenance(&self, worker: &str) {
-        use spike_v6_transport::relational_jobs::{MaintenanceBackend, MaintenanceLane, next_sweep_start, observed_maintenance};
+        use aip_transport::relational_jobs::{MaintenanceBackend, MaintenanceLane, next_sweep_start, observed_maintenance};
         let messages = async {
             let mut cursor = 0;
             loop {
@@ -1783,7 +1783,7 @@ impl MysqlJobs {
                     observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Message, self.relay_messages(worker, start)).await
                 };
                 if let Err(code) = result {
-                    spike_v6_transport::log_line!("{}", json!({"event":"message_relay_failed","code":code}));
+                    aip_transport::log_line!("{}", json!({"event":"message_relay_failed","code":code}));
                 }
                 tokio::time::sleep(OUTBOX_TICK).await;
             }
@@ -1798,7 +1798,7 @@ impl MysqlJobs {
                     observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Outbox, self.relay_outbox(start)).await
                 };
                 if let Err(code) = result {
-                    spike_v6_transport::log_line!("{}", json!({"event":"outbox_relay_failed","code":code}));
+                    aip_transport::log_line!("{}", json!({"event":"outbox_relay_failed","code":code}));
                 }
                 tokio::time::sleep(OUTBOX_TICK).await;
             }
@@ -1812,7 +1812,7 @@ impl MysqlJobs {
                         .await
                         .is_err()
                 {
-                    spike_v6_transport::log_line!("{{\"event\":\"schedule_sweep_failed\"}}");
+                    aip_transport::log_line!("{{\"event\":\"schedule_sweep_failed\"}}");
                 }
                 tokio::time::sleep(SCHEDULE_TICK).await;
             }
@@ -1844,7 +1844,7 @@ impl MysqlJobs {
                 })
                 .await;
                 if let Err(code) = sweep {
-                    spike_v6_transport::log_line!("{}", json!({"event":"mysql_job_gc_failed","code":code}));
+                    aip_transport::log_line!("{}", json!({"event":"mysql_job_gc_failed","code":code}));
                 }
             }
         };
@@ -1853,7 +1853,7 @@ impl MysqlJobs {
                 if self.workflows_declared()
                     && let Err(code) = observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Workflow, self.workflow_sweep()).await
                 {
-                    spike_v6_transport::log_line!("{}", json!({"event":"workflow_sweep_failed","code":code}));
+                    aip_transport::log_line!("{}", json!({"event":"workflow_sweep_failed","code":code}));
                 }
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
@@ -1862,16 +1862,16 @@ impl MysqlJobs {
     }
 
     async fn run(self: Arc<Self>) {
-        use spike_v6_transport::job_pools::{
+        use aip_transport::job_pools::{
             ClaimOutcome, LeaseEvent, Slot, declared_queues, observe_claim, observe_lease_event, queue_of, set_pool,
         };
-        use spike_v6_transport::relational_jobs::{MaintenanceBackend, MaintenanceLane, observed_maintenance};
+        use aip_transport::relational_jobs::{MaintenanceBackend, MaintenanceLane, observed_maintenance};
         let worker = format!(
             "mysql-jobs-{}-{}",
             std::process::id(),
-            spike_v1_fixture::digest(&json!(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()))
+            aip_definition::digest(&json!(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()))
         );
-        let priorities = spike_v6_transport::relational_jobs::claim_priorities(&self.facts);
+        let priorities = aip_transport::relational_jobs::claim_priorities(&self.facts);
         let declared = declared_queues(&self.facts);
         let running: Vec<Arc<AtomicUsize>> = self.pools.iter().map(|_| Arc::default()).collect();
         let mut tasks = tokio::task::JoinSet::new();
@@ -1920,7 +1920,7 @@ impl MysqlJobs {
                                     .map(|value| aip_execution::trace_context::TraceContext::from_job_value(value))
                                     .unwrap_or_else(aip_execution::trace_context::TraceContext::generate)
                                     // The run has its own active span: the enqueuing request is its parent, its effects are its children.
-                                    .with_span_id(spike_v6_transport::otlp::random_span_id());
+                                    .with_span_id(aip_transport::otlp::random_span_id());
                                 aip_execution::trace_context::scope(async move {
                                     aip_execution::trace_context::set(context);
                                     runtime.execute(lease).await;
@@ -1930,7 +1930,7 @@ impl MysqlJobs {
                         }
                         Err(code) => {
                             observe_claim(MaintenanceBackend::Mysql, &pool.name, ClaimOutcome::Error);
-                            spike_v6_transport::log_line!("{}", json!({"event":"mysql_job_claim_failed","code":code}));
+                            aip_transport::log_line!("{}", json!({"event":"mysql_job_claim_failed","code":code}));
                             break;
                         }
                     }
@@ -1939,9 +1939,9 @@ impl MysqlJobs {
             }
             tokio::select! {
                 _=tokio::time::sleep(Duration::from_millis(100))=>{},
-                Some(result)=tasks.join_next(),if !tasks.is_empty()=>{if result.is_err(){spike_v6_transport::log_line!("{{\"event\":\"mysql_job_task_failed\"}}");}},
+                Some(result)=tasks.join_next(),if !tasks.is_empty()=>{if result.is_err(){aip_transport::log_line!("{{\"event\":\"mysql_job_task_failed\"}}");}},
                 _=maintenance_tasks.join_next()=> {
-                    spike_v6_transport::log_line!("{{\"event\":\"mysql_job_maintenance_task_failed\"}}");
+                    aip_transport::log_line!("{{\"event\":\"mysql_job_maintenance_task_failed\"}}");
                     return;
                 },
             }
@@ -1951,8 +1951,8 @@ impl MysqlJobs {
 
     /// Per-queue depth gauges (JOB-12), sampled from the jobs table like the PostgreSQL supervisor does.
     async fn sample_queue_depth(&self) {
-        use spike_v6_transport::job_pools::{Depth, DepthRow, observe_sample_error, record_depth};
-        use spike_v6_transport::relational_jobs::MaintenanceBackend;
+        use aip_transport::job_pools::{Depth, DepthRow, observe_sample_error, record_depth};
+        use aip_transport::relational_jobs::MaintenanceBackend;
         loop {
             let table = self.table("aip_jobs");
             let sampled = tokio::time::timeout(Duration::from_secs(5), async {
@@ -2007,19 +2007,19 @@ struct JobHost {
     capabilities: Vec<String>,
     nested_authorizations: Vec<(String, Value)>,
 }
-impl spike_v4_worker::JobHost for JobHost {
+impl aip_worker::JobHost for JobHost {
     fn call<'a>(&'a mut self, op: &'a str, name: &'a str, input: &'a Value) -> BackendFuture<'a, std::result::Result<Value, Reject>> {
         Box::pin(async move {
             let result = match self.runtime.otlp.get().cloned() {
                 None => self.dispatch(op, name, input).await,
                 Some(exporter) => {
                     // Same shape as the PostgreSQL job path: every managed effect except a nested job step is a child span of the step.
-                    let (started, span_id) = (std::time::Instant::now(), spike_v6_transport::otlp::random_span_id());
+                    let (started, span_id) = (std::time::Instant::now(), aip_transport::otlp::random_span_id());
                     let result = EFFECT_SPAN.scope(span_id.clone(), self.dispatch(op, name, input)).await;
                     if op != "jobs" {
                         let context = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
-                        let declared = spike_v6_transport::job_spans::declared_effect_name(&self.capabilities, op, name);
-                        exporter.export_span(spike_v6_transport::job_spans::effect_span_data(
+                        let declared = aip_transport::job_spans::declared_effect_name(&self.capabilities, op, name);
+                        exporter.export_span(aip_transport::job_spans::effect_span_data(
                             &context,
                             span_id,
                             &self.lease.run_id.to_string(),
@@ -2046,15 +2046,15 @@ impl spike_v4_worker::JobHost for JobHost {
 
 fn decode_effect_receipt(state: &str, result: Option<&str>) -> Result<Value> {
     let result = result.map(serde_json::from_str).transpose().map_err(|_| "WIRE.EFFECT_UNKNOWN")?;
-    spike_v6_transport::relational_jobs::checked_effect_receipt(state, result)
+    aip_transport::relational_jobs::checked_effect_receipt(state, result)
 }
 
 fn replay_error(code: &str) -> &'static str {
-    spike_v6_transport::relational_jobs::data_error(code)
+    aip_transport::relational_jobs::data_error(code)
 }
 
 fn retryable_http_result(result: &Value, webhook: bool, query: bool) -> bool {
-    spike_v6_transport::relational_jobs::retryable_http_journal_result(result, webhook, query)
+    aip_transport::relational_jobs::retryable_http_journal_result(result, webhook, query)
 }
 fn retryable_native_unknown() -> Value {
     json!({"code":"WIRE.ADAPTER_UNAVAILABLE","retryableNativeUnknown":true})
@@ -2066,19 +2066,19 @@ fn retryable_native_unknown() -> Value {
 fn native_uncertain_resendable(state: &str, result: Option<&str>, op: &str, input: &Value) -> bool {
     state == "UNKNOWN"
         && result.and_then(|raw| serde_json::from_str::<Value>(raw).ok()).is_some_and(|value| value == retryable_native_unknown())
-        && spike_v4_worker::external_write_is_repeatable(op, input)
+        && aip_worker::external_write_is_repeatable(op, input)
 }
 
 fn pure_nested_operation(operation: &Value) -> bool {
-    spike_v6_transport::relational_jobs::pure_nested_operation(operation)
+    aip_transport::relational_jobs::pure_nested_operation(operation)
 }
 
 fn retryable_nested_result(operation: &Value, result: &Value) -> bool {
-    spike_v6_transport::relational_jobs::retryable_nested_journal_result(operation, result)
+    aip_transport::relational_jobs::retryable_nested_journal_result(operation, result)
 }
 
 fn nested_retry_marker(operation: &Value, code: &str, failed_before_invoke: bool, prior_uncertain: bool) -> Option<Value> {
-    spike_v6_transport::relational_jobs::nested_retry_marker(operation, code, failed_before_invoke, prior_uncertain)
+    aip_transport::relational_jobs::nested_retry_marker(operation, code, failed_before_invoke, prior_uncertain)
 }
 
 impl JobHost {
@@ -2096,7 +2096,7 @@ impl JobHost {
     }
 
     async fn authorize_active(&self, tx: &mut Transaction<'static>) -> Result<Caller> {
-        spike_v6_transport::relational_jobs::check_job_grant_identity(&self.grant, self.lease.actor, &self.lease.owner)?;
+        aip_transport::relational_jobs::check_job_grant_identity(&self.grant, self.lease.actor, &self.lease.owner)?;
         let rt = &self.runtime;
         let mut caller = rt.authorize(tx, &self.lease.operation, &self.lease.input, self.lease.actor).await?;
         for (operation, input) in &self.nested_authorizations {
@@ -2121,9 +2121,9 @@ impl JobHost {
     }
 
     /// The identity and exact Mongo and Redis grants the job declared; the capability checks them again on every call.
-    fn external_principal(&self, caller: &Caller) -> Result<spike_v4_worker::CapabilityPrincipal> {
-        let actor_uuid = spike_v4_worker::capability::resolve_actor_uuid(caller.actor_id, self.public_id.as_deref()).map_err(|error| error.code)?;
-        Ok(spike_v4_worker::CapabilityPrincipal {
+    fn external_principal(&self, caller: &Caller) -> Result<aip_worker::CapabilityPrincipal> {
+        let actor_uuid = aip_worker::capability::resolve_actor_uuid(caller.actor_id, self.public_id.as_deref()).map_err(|error| error.code)?;
+        Ok(aip_worker::CapabilityPrincipal {
             actor_id: caller.actor_id,
             actor_uuid,
             grants: self.capabilities.iter().filter(|grant| grant.starts_with("mongo.") || grant.starts_with("redis.")).cloned().collect(),
@@ -2134,7 +2134,7 @@ impl JobHost {
         &self,
         op: &str,
         name: &str,
-        principal: &spike_v4_worker::CapabilityPrincipal,
+        principal: &aip_worker::CapabilityPrincipal,
         input: &Value,
         write: bool,
     ) -> Result<Value> {
@@ -2150,8 +2150,8 @@ impl JobHost {
         let result = result.map_err(|error| error.code);
         if let (Some(exporter), Ok(effect_span)) = (rt.otlp.get(), EFFECT_SPAN.try_with(Clone::clone)) {
             let context = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
-            let declared = spike_v6_transport::job_spans::declared_effect_name(&self.capabilities, op, name);
-            exporter.export_span(spike_v6_transport::job_spans::store_span_data(
+            let declared = aip_transport::job_spans::declared_effect_name(&self.capabilities, op, name);
+            exporter.export_span(aip_transport::job_spans::store_span_data(
                 &context,
                 &effect_span,
                 &self.lease.run_id.to_string(),
@@ -2170,7 +2170,7 @@ impl JobHost {
         if self.depth > 8 || self.budget.fetch_add(1, Ordering::Relaxed) >= self.runtime.job_calls {
             return Err("WIRE.COST_EXCEEDED");
         }
-        if !spike_v4_worker::job_capability_granted(self.capabilities.iter().map(String::as_str), op, name) {
+        if !aip_worker::job_capability_granted(self.capabilities.iter().map(String::as_str), op, name) {
             return Err("WIRE.ACCESS_NOT_DECLARED");
         }
         let rt = &self.runtime;
@@ -2185,12 +2185,12 @@ impl JobHost {
                 }
                 json!({"aggregate":name,"input":input})
             } else {
-                if !spike_v2_read::backend::worker_read_request_matches(name, input) {
+                if !aip_read::backend::worker_read_request_matches(name, input) {
                     return Err("WIRE.BAD_VALUE");
                 }
                 input.clone()
             };
-            let plan = spike_v2_read::plan::plan_read_in(sqlgen::Dialect::MySql, &rt.facts, &request, &caller, rt.wire).map_err(|e| e.code)?;
+            let plan = aip_read::plan::plan_read_in(sqlgen::Dialect::MySql, &rt.facts, &request, &caller, rt.wire).map_err(|e| e.code)?;
             self.commit_active_read(fenced).await?;
             let rows = tokio::time::timeout(Duration::from_millis(plan.deadline_ms), rt.backend.read(&plan, rt.wire))
                 .await
@@ -2201,9 +2201,9 @@ impl JobHost {
             // before releasing data; this is not a shared read snapshot.
             self.reauthorize_active().await?;
             return if op == "aggregate" {
-                spike_v4_worker::aggregate_reply(rows).map_err(|error| error.code)
+                aip_worker::aggregate_reply(rows).map_err(|error| error.code)
             } else {
-                Ok(json!({"rows":spike_v2_read::id_wire::encode_rows(rows,&plan.output_type,rt.wire).map_err(|e|e.code)?}))
+                Ok(json!({"rows":aip_read::id_wire::encode_rows(rows,&plan.output_type,rt.wire).map_err(|e|e.code)?}))
             };
         }
         if op == "files" && input["action"] == "get" {
@@ -2215,8 +2215,8 @@ impl JobHost {
             return Ok(json!({"file":file_json(&file),"base64":base64::engine::general_purpose::STANDARD.encode(&file.bytes)}));
         }
         let external = matches!(op, "redis" | "mongo");
-        let external_write = external && spike_v4_worker::is_external_write(op, input);
-        let external_read = external && !external_write && spike_v4_worker::is_external_read(op, name, input);
+        let external_write = external && aip_worker::is_external_write(op, input);
+        let external_read = external && !external_write && aip_worker::is_external_read(op, name, input);
         if external && !external_read && !external_write {
             return Err("WIRE.BAD_VALUE");
         }
@@ -2245,11 +2245,11 @@ impl JobHost {
                 return Err("WIRE.BAD_VALUE");
             }
         }
-        let path = format!("{}{op}.{name}:{}", self.prefix, spike_v1_fixture::digest(&json!(key)));
-        let effect = spike_v1_fixture::digest(&json!(path));
-        let digest = spike_v1_fixture::digest(&json!([op, name, input, self.lease.implementation]));
+        let path = format!("{}{op}.{name}:{}", self.prefix, aip_definition::digest(&json!(key)));
+        let effect = aip_definition::digest(&json!(path));
+        let digest = aip_definition::digest(&json!([op, name, input, self.lease.implementation]));
         let child = if op == "jobs" {
-            let caps = spike_v6_transport::relational_jobs::nested_job_capabilities(&rt.facts, name, input, rt.wire, &self.capabilities, self.depth)?;
+            let caps = aip_transport::relational_jobs::nested_job_capabilities(&rt.facts, name, input, rt.wire, &self.capabilities, self.depth)?;
             let caller = rt.authorize(tx, name, &input["input"], self.lease.actor).await?;
             Some((caps, caller))
         } else {
@@ -2309,11 +2309,11 @@ impl JobHost {
             if state == "FAILED" {
                 let result = decode_effect_receipt(&state, result.as_deref())?;
                 let retryable_http = op == "http" && retryable_http_result(&result, webhook, query);
-                let retryable_external = external && spike_v6_transport::relational_jobs::retryable_native_journal_result(&result);
+                let retryable_external = external && aip_transport::relational_jobs::retryable_native_journal_result(&result);
                 let retryable_nested = op == "jobs" && retryable_nested_result(&rt.facts["operations"][name], &result);
                 if !retryable_http && !retryable_external && !retryable_nested {
                     let code = result["code"].as_str().ok_or("WIRE.EFFECT_UNKNOWN")?;
-                    let code = if op == "jobs" { spike_v6_transport::relational_jobs::nested_error(code) } else { replay_error(code) };
+                    let code = if op == "jobs" { aip_transport::relational_jobs::nested_error(code) } else { replay_error(code) };
                     self.commit_active_read(fenced).await?;
                     return Err(code);
                 }
@@ -2334,7 +2334,7 @@ impl JobHost {
                 // A nested job reruns its steps; a webhook dedupes and a query only reads.
                 // Other uncertain writes cannot be repeated under this contract.
                 let empty = match result.as_deref() {
-                    None => spike_v6_transport::relational_jobs::empty_unresolved_receipt(&state, None),
+                    None => aip_transport::relational_jobs::empty_unresolved_receipt(&state, None),
                     Some(_) => false,
                 };
                 let resendable = empty && (op == "jobs" || webhook || query) || native_uncertain_resendable(&state, result.as_deref(), op, input);
@@ -2364,9 +2364,9 @@ impl JobHost {
         }
         if op == "apply" || op == "create" {
             let request = if op == "create" {
-                spike_v4_worker::write::job_create_request(name, input).map_err(|e| e.code)?
+                aip_worker::write::job_create_request(name, input).map_err(|e| e.code)?
             } else {
-                spike_v4_worker::write::job_apply_request(name, input, rt.wire).map_err(|e| e.code)?
+                aip_worker::write::job_apply_request(name, input, rt.wire).map_err(|e| e.code)?
             };
             tx.query_drop("SAVEPOINT aip_job_effect").await.map_err(db)?;
             let output = aip_migrate::mysql_write::apply_job_effect_in(
@@ -2405,7 +2405,7 @@ impl JobHost {
         }
         if op == "events" {
             // The event and its journal row commit together with the lease check, so a retry sees one cursor.
-            let event_key = spike_v1_fixture::digest(&json!([self.lease.run_id.to_string(), self.prefix, key]));
+            let event_key = aip_definition::digest(&json!([self.lease.run_id.to_string(), self.prefix, key]));
             let cursor = rt.events()?.publish_in(tx, &self.lease.owner, name, &event_key, &input["payload"]).await.map_err(|error| match error {
                 aip_execution::events::Error::IdempotencyConflict => "WIRE.IDEMPOTENCY_MISMATCH",
                 aip_execution::events::Error::Database(_) => "WIRE.DB_UNAVAILABLE",
@@ -2454,7 +2454,7 @@ impl JobHost {
                 return Err("WIRE.NOT_EXPOSED");
             }
             // The message and its journal row commit together with the lease check, so a retry sees one message.
-            let message_key = spike_v1_fixture::digest(&json!([self.lease.run_id.to_string(), self.prefix, key]));
+            let message_key = aip_definition::digest(&json!([self.lease.run_id.to_string(), self.prefix, key]));
             let output = rt.publish_message(tx, &self.lease.owner, name, &message_key, input["payload"].clone(), 0, 86_400_000, 3).await?;
             tx.exec_drop(
                 format!(
@@ -2489,7 +2489,7 @@ impl JobHost {
                 // Leave its committed PENDING intent intact; do not mark a
                 // definite refusal or advertise automatic recovery.
                 Err("WIRE.COMMIT_UNKNOWN") => return Err("WIRE.COMMIT_UNKNOWN"),
-                Err(code) if spike_v6_transport::relational_jobs::native_write_refused(code) => Err(Some(code)),
+                Err(code) if aip_transport::relational_jobs::native_write_refused(code) => Err(Some(code)),
                 Err(_) => return Err("WIRE.EFFECT_UNKNOWN"),
             };
             let mut fenced = rt.begin(&self.grant).await?;
@@ -2545,7 +2545,7 @@ impl JobHost {
                 Err(None) => {
                     // Keep uncertainty visible even when repeating the same command is permitted.
                     // The marker is host-generated; it authorizes scheduling a retry, not success.
-                    let repeatable = spike_v4_worker::external_write_is_repeatable(op, &command);
+                    let repeatable = aip_worker::external_write_is_repeatable(op, &command);
                     let marker = repeatable.then(|| retryable_native_unknown().to_string());
                     tx.exec_drop(
                         format!("UPDATE {table} SET state='UNKNOWN',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state IN ('PENDING','UNKNOWN')"),
@@ -2579,11 +2579,11 @@ impl JobHost {
             let provider_started = std::time::Instant::now();
             let response: std::result::Result<Value, Option<&'static str>> = if let Some(url) = webhook {
                 // Stable across attempts, so the subscriber's dedupe on webhook-id absorbs a resend.
-                let id = format!("msg_{}", spike_v1_fixture::digest(&json!([self.lease.run_id.to_string(), effect])));
-                spike_v6_transport::relational_jobs::webhook_effect_outcome(broker.deliver_webhook(name, url, &input["input"], &id).await, &id)
+                let id = format!("msg_{}", aip_definition::digest(&json!([self.lease.run_id.to_string(), effect])));
+                aip_transport::relational_jobs::webhook_effect_outcome(broker.deliver_webhook(name, url, &input["input"], &id).await, &id)
             } else {
-                let key = spike_v6_transport::relational_jobs::job_http_provider_key(&self.lease.run_id.to_string(), &effect);
-                spike_v6_transport::relational_jobs::http_effect_outcome(
+                let key = aip_transport::relational_jobs::job_http_provider_key(&self.lease.run_id.to_string(), &effect);
+                aip_transport::relational_jobs::http_effect_outcome(
                     broker.call_as(name, &input["input"], Some(&key), Some(&self.lease.owner)).await,
                     query,
                 )
@@ -2592,7 +2592,7 @@ impl JobHost {
                 // An unknown outcome is reported with the same code the effect span will carry.
                 let failure = response.as_ref().err().map(|code| code.unwrap_or("WIRE.EFFECT_UNKNOWN"));
                 let context = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
-                exporter.export_span(spike_v6_transport::job_spans::provider_span_data(
+                exporter.export_span(aip_transport::job_spans::provider_span_data(
                     &context,
                     &effect_span,
                     &self.lease.run_id.to_string(),
@@ -2656,7 +2656,7 @@ impl JobHost {
         }
         if let Some((caps, caller)) = child {
             self.commit_active(fenced).await?;
-            let worker = spike_v4_worker::Worker::try_start_configured(
+            let worker = aip_worker::Worker::try_start_configured(
                 rt.workers.lang,
                 rt.workers.dir.to_str().ok_or("WIRE.BAD_CONFIGURATION")?,
                 rt.launch.clone(),
@@ -2680,9 +2680,9 @@ impl JobHost {
             let output = match worker {
                 Ok(mut worker) => {
                     let output = if operation["kind"] == "read" {
-                        spike_v4_worker::invoke_operation(&mut worker, &rt.facts, name, &input["input"], &caller, rt.wire).await
+                        aip_worker::invoke_operation(&mut worker, &rt.facts, name, &input["input"], &caller, rt.wire).await
                     } else {
-                        spike_v4_worker::invoke_job(&mut worker, &rt.facts, name, &input["input"], &caller, rt.wire, &mut child).await
+                        aip_worker::invoke_job(&mut worker, &rt.facts, name, &input["input"], &caller, rt.wire, &mut child).await
                     };
                     if worker.stop_checked().await.is_err() {
                         return Err(if matches!(&output, Err(error) if error.code == "WIRE.COMMIT_UNKNOWN") {
@@ -2699,7 +2699,7 @@ impl JobHost {
             if let Some(code) = output
                 .as_ref()
                 .err()
-                .and_then(|error| spike_v6_transport::relational_jobs::nested_recovery_error(operation, error.code, prior_nested_uncertain))
+                .and_then(|error| aip_transport::relational_jobs::nested_recovery_error(operation, error.code, prior_nested_uncertain))
             {
                 return Err(code);
             }
@@ -2728,7 +2728,7 @@ impl JobHost {
                 return Err("WIRE.EFFECT_UNKNOWN");
             }
             self.commit_active(fenced).await?;
-            return output.map_err(|error| spike_v6_transport::relational_jobs::nested_error(error.code));
+            return output.map_err(|error| aip_transport::relational_jobs::nested_error(error.code));
         }
         Err("WIRE.ACCESS_NOT_DECLARED")
     }
@@ -2736,7 +2736,7 @@ impl JobHost {
 
 #[cfg(test)]
 mod tests {
-    use spike_v3_write::tenant_ctx::{TenantContext, bind, run_as_owner, with_request_cell};
+    use aip_write::tenant_ctx::{TenantContext, bind, run_as_owner, with_request_cell};
 
     /// SEC-02: a principal's durable objects belong to the tenant they were made under, and the background run of a queued job finds
     /// the very same owner string again (the lease check compares it with the stored grant's owner).
@@ -3015,14 +3015,14 @@ operation job knownChild {
         DurablePrincipal { issuer: "https://test.example".into(), subject: format!("user-{actor}"), actor_id: actor, issued_at: 1, min_iat: 0 }
     }
     struct Auth;
-    impl spike_v6_transport::auth::Authenticator for Auth {
+    impl aip_transport::auth::Authenticator for Auth {
         fn verify_session<'a>(
             &'a self,
             token: &'a str,
-        ) -> BackendFuture<'a, std::result::Result<spike_v6_transport::auth::Session, spike_v6_transport::auth::AuthError>> {
+        ) -> BackendFuture<'a, std::result::Result<aip_transport::auth::Session, aip_transport::auth::AuthError>> {
             Box::pin(async move {
-                let actor = token.parse::<i64>().map_err(|_| spike_v6_transport::auth::AuthError::BadSignature)?;
-                spike_v6_transport::auth::Session::new_durable(grant(actor), i64::MAX / 1000)
+                let actor = token.parse::<i64>().map_err(|_| aip_transport::auth::AuthError::BadSignature)?;
+                aip_transport::auth::Session::new_durable(grant(actor), i64::MAX / 1000)
             })
         }
     }
@@ -3060,9 +3060,9 @@ operation job knownChild {
         setup.query_drop(format!("CREATE TABLE `{SOURCE}`.video(id BIGINT PRIMARY KEY,owner_id BIGINT NOT NULL,views BIGINT NOT NULL DEFAULT 0,FOREIGN KEY(owner_id) REFERENCES `{SOURCE}`.member(id)) ENGINE=InnoDB")).await.unwrap();
         setup.query_drop(format!("INSERT INTO `{SOURCE}`.member VALUES(1),(2)")).await.unwrap();
         setup.query_drop(format!("INSERT INTO `{SOURCE}`.video VALUES(10,1,0),(11,2,0)")).await.unwrap();
-        let facts = spike_v1_fixture::load_str(DEFINITION, spike_v1_fixture::Form::A).unwrap().execution;
+        let facts = aip_definition::load_str(DEFINITION, aip_definition::Form::A).unwrap().execution;
         sqlgen::try_set_schema(META).unwrap();
-        let digest = spike_v1_fixture::digest(&facts);
+        let digest = aip_definition::digest(&facts);
         let fingerprint = admin.ensure_meta_schema_bootstrap(META, SOURCE, &digest).await.unwrap();
         setup.query_drop(format!("CREATE VIEW `{META}`.member AS SELECT * FROM `{SOURCE}`.member")).await.unwrap();
         setup.query_drop(format!("CREATE VIEW `{META}`.video AS SELECT * FROM `{SOURCE}`.video")).await.unwrap();
@@ -3085,8 +3085,8 @@ operation job knownChild {
         let dir = Dir(std::env::temp_dir().join(format!("aip-jobs-unit-{}", std::process::id())));
         std::fs::create_dir_all(&dir.0).unwrap();
         std::fs::write(dir.0.join("worker.py"), "async def jobView(input, ctx):\n return {'count': 1}\n").unwrap();
-        let workers = ReadExtensions { lang: spike_v6_transport::server::WorkerLang::Python, dir: dir.0.clone() };
-        let mut infra = spike_v6_transport::infrastructure::Infrastructure::default();
+        let workers = ReadExtensions { lang: aip_transport::server::WorkerLang::Python, dir: dir.0.clone() };
+        let mut infra = aip_transport::infrastructure::Infrastructure::default();
         let runtime = Arc::new(
             MysqlJobs::new(
                 driver.clone(),
@@ -3105,12 +3105,12 @@ operation job knownChild {
         runtime.check_storage().await.unwrap();
         // Pause only the dispatcher. All HTTP, catalog, principal, store and effect queries below are real MySQL.
         infra.relational_jobs = Some(Arc::new(Paused(runtime.clone())));
-        let server = spike_v6_transport::server::listen_relational(
+        let server = aip_transport::server::listen_relational(
             facts,
             IdWire::DecimalString,
             "127.0.0.1:0".parse().unwrap(),
             backend,
-            spike_v6_transport::server::ServerOptions::default(),
+            aip_transport::server::ServerOptions::default(),
             infra,
             Some(Arc::new(Auth)),
         )
@@ -3334,9 +3334,9 @@ operation job knownChild {
             [("child-invalid", "WIRE.OUTPUT_INVALID", "WIRE.STEP_FAILED"), ("child-rejected", "WIRE.EXTENSION_REJECTED", "WIRE.EXTENSION_REJECTED")]
         {
             let input = json!({"input":{"id":"10"},"key":key});
-            let path = format!("jobs.knownChild:{}", spike_v1_fixture::digest(&json!(key)));
-            let effect_key = spike_v1_fixture::digest(&json!(path));
-            let request_digest = spike_v1_fixture::digest(&json!(["jobs", "knownChild", input, next.implementation]));
+            let path = format!("jobs.knownChild:{}", aip_definition::digest(&json!(key)));
+            let effect_key = aip_definition::digest(&json!(path));
+            let request_digest = aip_definition::digest(&json!(["jobs", "knownChild", input, next.implementation]));
             let result = json!({"code":stored}).to_string();
             setup
                 .exec_drop(
@@ -3657,7 +3657,7 @@ operation job onView {
         }
         fn submit_service<'a>(
             &'a self,
-            principal: &'a spike_v6_transport::triggers::ServicePrincipal,
+            principal: &'a aip_transport::triggers::ServicePrincipal,
             operation: &'a str,
             input: &'a Value,
             key: &'a str,
@@ -3669,7 +3669,7 @@ operation job onView {
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     #[ignore = "requires a run-owned MySQL 8.4 fixture; trigger submission, schedule slots and outbox relay, no worker subprocess"]
     async fn mysql_triggers_run_as_the_service_principal_and_converge_on_server_minted_keys() {
-        use spike_v6_transport::triggers::{OutboxHandler, Schedule, ServicePrincipal, Signature, Triggers, Webhook};
+        use aip_transport::triggers::{OutboxHandler, Schedule, ServicePrincipal, Signature, Triggers, Webhook};
         let (meta, source) = (TRIGGER_META, TRIGGER_SOURCE);
         let url = std::env::var("AIP_TEST_MYSQL_URL").unwrap();
         aip_test_support::validate_mysql_admin_url(&url).unwrap();
@@ -3683,9 +3683,9 @@ operation job onView {
         setup.query_drop(format!("CREATE TABLE `{source}`.video(id BIGINT PRIMARY KEY,owner_id BIGINT NOT NULL,views BIGINT NOT NULL DEFAULT 0,FOREIGN KEY(owner_id) REFERENCES `{source}`.member(id)) ENGINE=InnoDB")).await.unwrap();
         setup.query_drop(format!("INSERT INTO `{source}`.member VALUES(1),(2)")).await.unwrap();
         setup.query_drop(format!("INSERT INTO `{source}`.video VALUES(10,1,0),(11,2,0)")).await.unwrap();
-        let facts = spike_v1_fixture::load_str(TRIGGER_DEFINITION, spike_v1_fixture::Form::A).unwrap().execution;
+        let facts = aip_definition::load_str(TRIGGER_DEFINITION, aip_definition::Form::A).unwrap().execution;
         sqlgen::try_set_schema(meta).unwrap();
-        let digest = spike_v1_fixture::digest(&facts);
+        let digest = aip_definition::digest(&facts);
         let fingerprint = admin.ensure_meta_schema_bootstrap(meta, source, &digest).await.unwrap();
         setup.query_drop(format!("CREATE VIEW `{meta}`.member AS SELECT * FROM `{source}`.member")).await.unwrap();
         setup.query_drop(format!("CREATE VIEW `{meta}`.video AS SELECT * FROM `{source}`.video")).await.unwrap();
@@ -3708,13 +3708,13 @@ operation job onView {
         let dir = Dir(std::env::temp_dir().join(format!("aip-jobs-trigger-unit-{}", std::process::id())));
         std::fs::create_dir_all(&dir.0).unwrap();
         std::fs::write(dir.0.join("worker.py"), "async def jobView(input, ctx):\n return {'count': 1}\n").unwrap();
-        let workers = ReadExtensions { lang: spike_v6_transport::server::WorkerLang::Python, dir: dir.0.clone() };
+        let workers = ReadExtensions { lang: aip_transport::server::WorkerLang::Python, dir: dir.0.clone() };
         let service = ServicePrincipal { issuer: "https://test.example".into(), subject: "svc".into(), tenant: None };
         let mut triggers = Triggers::default();
         triggers.schedules.push(Schedule {
             name: "tick".into(),
             operation: "tick".into(),
-            cron: spike_v6_transport::schedule::Cron::parse("* * * * *", "UTC").unwrap(),
+            cron: aip_transport::schedule::Cron::parse("* * * * *", "UTC").unwrap(),
             input: json!({"note":"x"}),
             principal: service.clone(),
             misfire_grace: Duration::from_secs(60),
@@ -3731,7 +3731,7 @@ operation job onView {
             max_body_bytes: 4096,
         });
         triggers.validate(&facts, IdWire::DecimalString, &["/jobs"]).unwrap();
-        let infra = spike_v6_transport::infrastructure::Infrastructure { triggers: Arc::new(triggers), ..Default::default() };
+        let infra = aip_transport::infrastructure::Infrastructure { triggers: Arc::new(triggers), ..Default::default() };
         let runtime = Arc::new(
             MysqlJobs::new(
                 driver.clone(),
@@ -3806,7 +3806,7 @@ operation job onView {
                 runtime.fire_schedules(0).await.unwrap();
                 runtime.fire_schedules(0).await.unwrap();
                 if let Some(slot) = slot.filter(|slot| Some(*slot) == schedule.due_slot()) {
-                    let key = spike_v6_transport::triggers::schedule_key("tick", slot);
+                    let key = aip_transport::triggers::schedule_key("tick", slot);
                     assert_eq!(scalar(format!("SELECT COUNT(*) FROM {} WHERE idempotency_key='{key}'", table("aip_jobs"))).await, 1);
                     break;
                 }
@@ -3981,9 +3981,9 @@ operation job notifyJob {
         setup.query_drop(format!("CREATE TABLE `{source}`.video(id BIGINT PRIMARY KEY,owner_id BIGINT NOT NULL,views BIGINT NOT NULL DEFAULT 0,FOREIGN KEY(owner_id) REFERENCES `{source}`.member(id)) ENGINE=InnoDB")).await.unwrap();
         setup.query_drop(format!("INSERT INTO `{source}`.member VALUES(1)")).await.unwrap();
         setup.query_drop(format!("INSERT INTO `{source}`.video VALUES(10,1,0)")).await.unwrap();
-        let facts = spike_v1_fixture::load_str(HTTP_DEFINITION, spike_v1_fixture::Form::A).unwrap().execution;
+        let facts = aip_definition::load_str(HTTP_DEFINITION, aip_definition::Form::A).unwrap().execution;
         sqlgen::try_set_schema(meta).unwrap();
-        let digest = spike_v1_fixture::digest(&facts);
+        let digest = aip_definition::digest(&facts);
         let fingerprint = admin.ensure_meta_schema_bootstrap(meta, source, &digest).await.unwrap();
         setup.query_drop(format!("CREATE VIEW `{meta}`.member AS SELECT * FROM `{source}`.member")).await.unwrap();
         setup.query_drop(format!("CREATE VIEW `{meta}`.video AS SELECT * FROM `{source}`.video")).await.unwrap();
@@ -4006,7 +4006,7 @@ operation job notifyJob {
         let dir = Dir(std::env::temp_dir().join(format!("aip-jobs-extcall-unit-{}", std::process::id())));
         std::fs::create_dir_all(&dir.0).unwrap();
         std::fs::write(dir.0.join("worker.py"), "async def jobView(input, ctx):\n return {'count': 1}\n").unwrap();
-        let workers = ReadExtensions { lang: spike_v6_transport::server::WorkerLang::Python, dir: dir.0.clone() };
+        let workers = ReadExtensions { lang: aip_transport::server::WorkerLang::Python, dir: dir.0.clone() };
 
         let (answer, requests) = (Arc::new(std::sync::atomic::AtomicBool::new(true)), Arc::new(AtomicUsize::new(0)));
         let arrived = Arc::new(tokio::sync::Notify::new());
@@ -4022,7 +4022,7 @@ operation job notifyJob {
         .unwrap();
         let configs = [integration("mail", port), integration("dead", 1), videos];
         let broker = crate::build_broker_with_webhooks(&configs, &[], &[]).await.unwrap();
-        let infra = spike_v6_transport::infrastructure::Infrastructure::default();
+        let infra = aip_transport::infrastructure::Infrastructure::default();
         // A declared integration that is not configured is refused before the server starts.
         assert!(
             MysqlJobs::new(
@@ -4152,8 +4152,8 @@ operation job notifyJob {
         assert_eq!(host.dispatch("http", "videos", &ask).await.unwrap(), page, "a finished query is replayed");
         assert_eq!(requests.load(Ordering::SeqCst), before + 2);
         // A contradictory receipt is not permission to repeat even a query.
-        let page_path = format!("http.videos:{}", spike_v1_fixture::digest(&json!("page-1")));
-        let page_effect = spike_v1_fixture::digest(&json!(page_path));
+        let page_path = format!("http.videos:{}", aip_definition::digest(&json!("page-1")));
+        let page_effect = aip_definition::digest(&json!(page_path));
         for state in ["PENDING", "UNKNOWN"] {
             for malformed in ["null", "{}", r#"{"code":"WIRE.ADAPTER_UNAVAILABLE","retryableNativeUnknown":true}"#] {
                 setup
@@ -4208,8 +4208,8 @@ operation job notifyJob {
         // not overwrite a journal row that no longer identifies this request.
         answer.store(false, Ordering::SeqCst);
         let tampered = json!({"key":"query-digest","input":{"part":"pause-for-revocation"}});
-        let path = format!("http.videos:{}", spike_v1_fixture::digest(&json!("query-digest")));
-        let effect = spike_v1_fixture::digest(&json!(path));
+        let path = format!("http.videos:{}", aip_definition::digest(&json!("query-digest")));
+        let effect = aip_definition::digest(&json!(path));
         let wrong_digest = "0".repeat(64);
         let (response, ()) = tokio::join!(host.dispatch("http", "videos", &tampered), async {
             tokio::time::timeout(Duration::from_secs(2), arrived.notified()).await.expect("query did not arrive");
@@ -4239,7 +4239,7 @@ operation job notifyJob {
         // distinguishing SQL NULL, JSON null, malformed failures and expired rows.
         let receipt_query = format!(
             "SELECT {} FROM (SELECT ? AS state,CAST(? AS JSON) AS result) e CROSS JOIN (SELECT IF(?,UTC_TIMESTAMP(6)-INTERVAL 1 DAY,NULL) AS result_expires_at) j",
-            spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT
+            aip_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT
         );
         for expired in [false, true] {
             let actual: Option<i64> = setup.exec_first(&receipt_query, (None::<&str>, Some("{}"), expired)).await.unwrap();
@@ -4279,8 +4279,8 @@ operation job notifyJob {
 
         // Corrupt a previously acknowledged receipt in the disposable fixture.
         // A missing output or malformed failure cannot authorize another send.
-        let welcome_path = format!("http.mail:{}", spike_v1_fixture::digest(&json!("welcome")));
-        let welcome_effect = spike_v1_fixture::digest(&json!(welcome_path));
+        let welcome_path = format!("http.mail:{}", aip_definition::digest(&json!("welcome")));
+        let welcome_effect = aip_definition::digest(&json!(welcome_path));
         setup
             .exec_drop(
                 format!("UPDATE `{meta}`.aip_effects SET result=NULL WHERE run_id=? AND effect_key=?"),
@@ -4340,9 +4340,9 @@ operation job notifyJob {
         setup.query_drop(format!("CREATE TABLE `{source}`.video(id BIGINT PRIMARY KEY,owner_id BIGINT NOT NULL,views BIGINT NOT NULL DEFAULT 0,FOREIGN KEY(owner_id) REFERENCES `{source}`.member(id)) ENGINE=InnoDB")).await.unwrap();
         setup.query_drop(format!("INSERT INTO `{source}`.member VALUES(1)")).await.unwrap();
         setup.query_drop(format!("INSERT INTO `{source}`.video VALUES(10,1,0)")).await.unwrap();
-        let facts = spike_v1_fixture::load_str(HTTP_DEFINITION, spike_v1_fixture::Form::A).unwrap().execution;
+        let facts = aip_definition::load_str(HTTP_DEFINITION, aip_definition::Form::A).unwrap().execution;
         sqlgen::try_set_schema(meta).unwrap();
-        let digest = spike_v1_fixture::digest(&facts);
+        let digest = aip_definition::digest(&facts);
         let fingerprint = admin.ensure_meta_schema_bootstrap(meta, source, &digest).await.unwrap();
         setup.query_drop(format!("CREATE VIEW `{meta}`.member AS SELECT * FROM `{source}`.member")).await.unwrap();
         setup.query_drop(format!("CREATE VIEW `{meta}`.video AS SELECT * FROM `{source}`.video")).await.unwrap();
@@ -4363,7 +4363,7 @@ operation job notifyJob {
         let dir = Dir(std::env::temp_dir().join(format!("aip-jobs-egress-unit-{}", std::process::id())));
         std::fs::create_dir_all(&dir.0).unwrap();
         std::fs::write(dir.0.join("worker.py"), "async def jobView(input, ctx):\n return {'count': 1}\n").unwrap();
-        let workers = ReadExtensions { lang: spike_v6_transport::server::WorkerLang::Python, dir: dir.0.clone() };
+        let workers = ReadExtensions { lang: aip_transport::server::WorkerLang::Python, dir: dir.0.clone() };
         let (answer, requests) = (Arc::new(std::sync::atomic::AtomicBool::new(true)), Arc::new(AtomicUsize::new(0)));
         let port = peer(answer, requests.clone(), Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new())).await;
         let configs = [
@@ -4378,7 +4378,7 @@ operation job notifyJob {
                 "method":"GET","timeout_ms":2000,"max_request_bytes":1024,"max_response_bytes":1024,"allow_loopback":true,"query_params":["part"]}))
             .unwrap(),
         ];
-        let infra = spike_v6_transport::infrastructure::Infrastructure::default();
+        let infra = aip_transport::infrastructure::Infrastructure::default();
         // Two instances: each has its own driver, connection pool, broker and limiter, and one shared database.
         let mut instances = Vec::new();
         for _ in 0..2 {
@@ -4506,7 +4506,7 @@ operation job cacheJob {
         refuse: std::sync::atomic::AtomicBool,
     }
     impl FakeStore {
-        fn write(&self, resource: &str, input: &Value) -> std::result::Result<spike_v4_worker::EffectOutcome, Reject> {
+        fn write(&self, resource: &str, input: &Value) -> std::result::Result<aip_worker::EffectOutcome, Reject> {
             if input["value"] == "refuse" || self.refuse.load(Ordering::SeqCst) {
                 return Err(Reject { code: "WIRE.BAD_VALUE", msg: "refused".into() });
             }
@@ -4517,45 +4517,45 @@ operation job cacheJob {
             if self.down.load(Ordering::SeqCst) {
                 return Err(Reject { code: "WIRE.ADAPTER_UNAVAILABLE", msg: "down".into() });
             }
-            Ok(spike_v4_worker::EffectOutcome { value: json!({"ok":true,"resource":resource}), compensation: None })
+            Ok(aip_worker::EffectOutcome { value: json!({"ok":true,"resource":resource}), compensation: None })
         }
     }
-    impl spike_v4_worker::RedisCapability for FakeStore {
+    impl aip_worker::RedisCapability for FakeStore {
         fn call<'a>(
             &'a self,
-            _: &'a spike_v4_worker::CapabilityPrincipal,
+            _: &'a aip_worker::CapabilityPrincipal,
             key: &'a str,
             input: &'a Value,
-        ) -> spike_v4_worker::capability::CapabilityFuture<'a, std::result::Result<Value, Reject>> {
+        ) -> aip_worker::capability::CapabilityFuture<'a, std::result::Result<Value, Reject>> {
             self.reads.lock().unwrap().push((key.to_string(), input.clone()));
             Box::pin(async { Ok(json!({"value":"cached"})) })
         }
         fn write<'a>(
             &'a self,
-            _: &'a spike_v4_worker::CapabilityPrincipal,
+            _: &'a aip_worker::CapabilityPrincipal,
             key: &'a str,
             input: &'a Value,
-        ) -> spike_v4_worker::capability::CapabilityFuture<'a, std::result::Result<spike_v4_worker::EffectOutcome, Reject>> {
+        ) -> aip_worker::capability::CapabilityFuture<'a, std::result::Result<aip_worker::EffectOutcome, Reject>> {
             let result = self.write(key, input);
             Box::pin(async { result })
         }
     }
-    impl spike_v4_worker::MongoCapability for FakeStore {
+    impl aip_worker::MongoCapability for FakeStore {
         fn call<'a>(
             &'a self,
-            _: &'a spike_v4_worker::CapabilityPrincipal,
+            _: &'a aip_worker::CapabilityPrincipal,
             collection: &'a str,
             input: &'a Value,
-        ) -> spike_v4_worker::capability::CapabilityFuture<'a, std::result::Result<Value, Reject>> {
+        ) -> aip_worker::capability::CapabilityFuture<'a, std::result::Result<Value, Reject>> {
             self.reads.lock().unwrap().push((collection.to_string(), input.clone()));
             Box::pin(async { Ok(json!({"docs":[]})) })
         }
         fn write<'a>(
             &'a self,
-            _: &'a spike_v4_worker::CapabilityPrincipal,
+            _: &'a aip_worker::CapabilityPrincipal,
             collection: &'a str,
             input: &'a Value,
-        ) -> spike_v4_worker::capability::CapabilityFuture<'a, std::result::Result<spike_v4_worker::EffectOutcome, Reject>> {
+        ) -> aip_worker::capability::CapabilityFuture<'a, std::result::Result<aip_worker::EffectOutcome, Reject>> {
             let result = self.write(collection, input);
             Box::pin(async { result })
         }
@@ -4576,9 +4576,9 @@ operation job cacheJob {
         setup.query_drop(format!("CREATE TABLE `{source}`.member(id BIGINT PRIMARY KEY) ENGINE=InnoDB")).await.unwrap();
         setup.query_drop(format!("CREATE TABLE `{source}`.video(id BIGINT PRIMARY KEY,owner_id BIGINT NOT NULL,views BIGINT NOT NULL DEFAULT 0,FOREIGN KEY(owner_id) REFERENCES `{source}`.member(id)) ENGINE=InnoDB")).await.unwrap();
         setup.query_drop(format!("INSERT INTO `{source}`.member VALUES(1)")).await.unwrap();
-        let facts = spike_v1_fixture::load_str(STORE_DEFINITION, spike_v1_fixture::Form::A).unwrap().execution;
+        let facts = aip_definition::load_str(STORE_DEFINITION, aip_definition::Form::A).unwrap().execution;
         sqlgen::try_set_schema(meta).unwrap();
-        let digest = spike_v1_fixture::digest(&facts);
+        let digest = aip_definition::digest(&facts);
         let fingerprint = admin.ensure_meta_schema_bootstrap(meta, source, &digest).await.unwrap();
         setup.query_drop(format!("CREATE VIEW `{meta}`.member AS SELECT * FROM `{source}`.member")).await.unwrap();
         setup.query_drop(format!("CREATE VIEW `{meta}`.video AS SELECT * FROM `{source}`.video")).await.unwrap();
@@ -4601,10 +4601,10 @@ operation job cacheJob {
         let dir = Dir(std::env::temp_dir().join(format!("aip-jobs-store-unit-{}", std::process::id())));
         std::fs::create_dir_all(&dir.0).unwrap();
         std::fs::write(dir.0.join("worker.py"), "async def jobView(input, ctx):\n return {'count': 1}\n").unwrap();
-        let workers = ReadExtensions { lang: spike_v6_transport::server::WorkerLang::Python, dir: dir.0.clone() };
+        let workers = ReadExtensions { lang: aip_transport::server::WorkerLang::Python, dir: dir.0.clone() };
 
         let store = Arc::new(FakeStore::default());
-        let mut infra = spike_v6_transport::infrastructure::Infrastructure::default();
+        let mut infra = aip_transport::infrastructure::Infrastructure::default();
         // Without a configured store the grants still load; a call is refused as not exposed.
         let bare = Arc::new(
             MysqlJobs::new(

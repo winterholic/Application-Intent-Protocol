@@ -3,12 +3,12 @@
 //! Three places used to decide "can this configuration be served by this adapter and this binary": `serve` (PostgreSQL),
 //! `mysql_service::serve` and the encryption refusal of the MySQL path. Each carried its own copy of the rule and its own message,
 //! and a definition author learned the answer at start or at the first request. This module owns the one table (`SECTIONS` for
-//! the operator configuration, and the registry of `spike_v5_sdk::public_catalog` for what a definition declares) and both the start
+//! the operator configuration, and the registry of `aip_sdk_gen::public_catalog` for what a definition declares) and both the start
 //! gates and `aip service preflight` read it, so they cannot disagree.
 //!
 //! The report is machine readable (`aip-preflight/1`). It never prints a value of a secret or a connection string.
 use super::*;
-use spike_v5_sdk::public_catalog::features_in_use;
+use aip_sdk_gen::public_catalog::features_in_use;
 use std::collections::BTreeSet;
 
 pub(crate) const SCHEMA: &str = "aip-preflight/1";
@@ -333,7 +333,7 @@ fn section_problem(section: &Section, adapter: Adapter) -> Option<Problem> {
 /// adapters returns the first entry.
 pub(crate) fn config_gate(config: &Config, adapter: Adapter) -> Vec<Problem> {
     let mut problems: Vec<Problem> = SECTIONS.iter().filter(|s| (s.present)(config)).filter_map(|s| section_problem(s, adapter)).collect();
-    if let Err(e) = spike_v6_transport::admission::validate_policies(&config.rate_policies) {
+    if let Err(e) = aip_transport::admission::validate_policies(&config.rate_policies) {
         problems.push(Problem::new(
             "config",
             "config.rate_policies",
@@ -342,7 +342,7 @@ pub(crate) fn config_gate(config: &Config, adapter: Adapter) -> Vec<Problem> {
             "rate_policies의 형식과 한도를 고친다",
         ));
     }
-    if config.tenancy.is_none() && config.rate_policies.iter().any(|policy| policy.scope == spike_v6_transport::admission::PolicyScope::Tenant) {
+    if config.tenancy.is_none() && config.rate_policies.iter().any(|policy| policy.scope == aip_transport::admission::PolicyScope::Tenant) {
         problems.push(Problem::new(
             "config",
             "config.rate_policies",
@@ -444,7 +444,7 @@ struct RegistryEntry {
 }
 
 fn registry() -> std::collections::BTreeMap<String, RegistryEntry> {
-    spike_v5_sdk::public_catalog::feature_registry()
+    aip_sdk_gen::public_catalog::feature_registry()
         .as_array()
         .into_iter()
         .flatten()
@@ -615,14 +615,14 @@ fn static_infrastructure(config: &Config, facts: &Value) -> Vec<Problem> {
         }
     };
     // The server's own list of what a start refuses, not a copy of it (FINAL-03).
-    for (section, message) in spike_v6_transport::server::static_infrastructure_problems(&infrastructure, facts, config.wire.id_wire()) {
+    for (section, message) in aip_transport::server::static_infrastructure_problems(&infrastructure, facts, config.wire.id_wire()) {
         problems.push(start(section, message));
     }
     // The server's readiness check needs a running runtime; what the definition alone can say is whether it declares a job at all.
-    if !infrastructure.triggers.is_empty() && !spike_v1_fixture::jobs::declares_jobs(facts) {
+    if !infrastructure.triggers.is_empty() && !aip_definition::jobs::declares_jobs(facts) {
         problems.push(start("config.triggers", "schedules and webhooks require durable jobs, workers and authentication".to_owned()));
     }
-    if let Err(message) = spike_v6_transport::job_pools::plan(facts, infrastructure.job_pools.as_ref(), infrastructure.resource_limits.jobs) {
+    if let Err(message) = aip_transport::job_pools::plan(facts, infrastructure.job_pools.as_ref(), infrastructure.resource_limits.jobs) {
         problems.push(start("config.job_pools", message));
     }
     problems
@@ -630,7 +630,7 @@ fn static_infrastructure(config: &Config, facts: &Value) -> Vec<Problem> {
 
 /// The part of `serve` that turns the configuration into the transport's infrastructure without touching the network or the
 /// database. `serve` calls it and so does the pre-flight.
-pub(crate) fn build_static_infrastructure(config: &Config) -> Result<spike_v6_transport::infrastructure::Infrastructure, Value> {
+pub(crate) fn build_static_infrastructure(config: &Config) -> Result<aip_transport::infrastructure::Infrastructure, Value> {
     let mut infrastructure = infrastructure::build(config)?;
     let mut built =
         triggers::build(&config.schedules, &config.webhooks, &config.outbox_handlers, &config.auth.issuer, &|name| secrets::var(name).ok())
@@ -919,7 +919,7 @@ pub(crate) async fn run(request: Request) -> Result<Value, Value> {
     let mut pending: Vec<Problem> = Vec::new();
 
     if let Some(facts) = &facts {
-        report["definition"] = json!({"ok":true,"executionDigest":spike_v1_fixture::digest(facts),"advisoryCount":warnings.len()});
+        report["definition"] = json!({"ok":true,"executionDigest":aip_definition::digest(facts),"advisoryCount":warnings.len()});
         report["adapters"] = adapter_matrix(facts);
         let registry = registry();
         let adapter_problems = definition_adapter_problems(facts, selected);
@@ -1032,7 +1032,7 @@ async fn range_check(url: &str, schema: &str, facts: &Value) -> Vec<Value> {
     if !simple(schema) {
         return out;
     }
-    let Ok(Ok(db)) = tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(url)).await else {
+    let Ok(Ok(db)) = tokio::time::timeout(std::time::Duration::from_secs(5), aip_read::connect_owned_with_url(url)).await else {
         return out;
     };
     // No baseline (not deployed yet, or a marker that cannot be used) means no existing row can be compared with a range.
@@ -1053,7 +1053,7 @@ async fn range_check(url: &str, schema: &str, facts: &Value) -> Vec<Value> {
             if before["range"] == desc["range"] || before.is_null() {
                 continue;
             }
-            let (table, column) = (spike_v2_read::sqlgen::snake(resource), spike_v2_read::sqlgen::snake(field));
+            let (table, column) = (aip_read::sqlgen::snake(resource), aip_read::sqlgen::snake(field));
             let counted = async {
                 db.batch_execute("BEGIN READ ONLY; SET LOCAL statement_timeout = '3000'").await.ok()?;
                 let row = db
@@ -1086,8 +1086,8 @@ async fn live(config: &Config, facts: Option<&Value>, adapter: Adapter, report: 
         };
         if let Some(launch) = launch {
             let lang = match workers.language {
-                Language::Node => spike_v6_transport::server::WorkerLang::Node,
-                Language::Python => spike_v6_transport::server::WorkerLang::Python,
+                Language::Node => aip_transport::server::WorkerLang::Node,
+                Language::Python => aip_transport::server::WorkerLang::Python,
             };
             match launch.probe(lang, &workers.directory).await {
                 Ok(()) => live.insert("workerLauncher".into(), json!({"ok":true})),

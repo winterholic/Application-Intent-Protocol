@@ -69,7 +69,7 @@ async fn the_operator_validates_installs_checks_and_removes_the_tenant_fence() {
         let refused = run(&write(&format!("{name}.json"), bad), TenancyCommand::Enable).await.unwrap_err();
         assert_eq!(refused["code"], "BAD_TENANCY", "{name}: {refused}");
     }
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     let rls = |table: &str| {
         let sql = format!("SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = to_regclass('{schema}.{table}')");
         let db = &db;

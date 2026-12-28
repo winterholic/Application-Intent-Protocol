@@ -58,15 +58,15 @@ elif [[ "$name" == "${FAIL_TOOL:-none}" ]]; then exit 7; fi
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("node ", calls)
         self.assertNotIn("python3 ", calls)
-        self.assertIn("spikes/spike-v6-transport/Cargo.toml", calls)
+        self.assertIn("crates/aip-transport/Cargo.toml", calls)
         self.assertIn("--features poc-runtime", calls)
         self.assertIn("--all-features", calls)
         checks = [line for line in calls.splitlines() if line.startswith("cargo check ")]
         self.assertEqual(len(checks), 13)
         self.assertEqual(sum("--all-targets" in line for line in checks), 12)
         self.assertIn("cargo check --manifest-path prototype/Cargo.toml --test cli --locked", calls)
-        for engine in ("spike-v1-fixture", "spike-v2-read", "spike-v3-write", "spike-v4-worker",
-                       "spike-v5-sdk", "spike-v6-transport", "spike-v11-dev-checks"):
+        for engine in ("aip-definition", "aip-read", "aip-write", "aip-worker",
+                       "aip-sdk-gen", "aip-transport", "aip-definition-checks"):
             self.assertTrue(any(f"--manifest-path spikes/{engine}/Cargo.toml --all-targets --locked" in line
                                 for line in checks), engine)
         self.assertIn("21 passed, 0 failed", result.stdout)

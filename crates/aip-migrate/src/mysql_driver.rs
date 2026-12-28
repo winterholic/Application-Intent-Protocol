@@ -20,7 +20,7 @@ fn logical_name(name: &str) -> String {
 }
 
 fn valid_ident(name: &str) -> bool {
-    spike_v2_read::external::valid_name(name)
+    aip_read::external::valid_name(name)
 }
 
 fn render_mysql_draft(
@@ -30,7 +30,7 @@ fn render_mysql_draft(
     if catalog.is_empty() {
         return Err(CatalogError::new("source schema has no base tables"));
     }
-    let mut mapping = spike_v2_read::external::Mapping { schema: schema.to_owned(), tables: Default::default() };
+    let mut mapping = aip_read::external::Mapping { schema: schema.to_owned(), tables: Default::default() };
     for (table_name, (manifest, foreign_keys)) in catalog {
         crate::mysql_catalog::require_single_column_keys(manifest, foreign_keys)?;
         let resource = logical_name(table_name);
@@ -39,7 +39,7 @@ fn render_mysql_draft(
         }
         mapping
             .tables
-            .insert(resource, spike_v2_read::external::Table { table: table_name.clone(), columns: Default::default(), shared_pk_without_fk: false });
+            .insert(resource, aip_read::external::Table { table: table_name.clone(), columns: Default::default(), shared_pk_without_fk: false });
     }
 
     let mut definition = String::from("// Introspection draft: review authorization before publishing read/write.\nactor principal\n");
@@ -90,7 +90,7 @@ fn render_mysql_draft(
         }
         definition.push_str("  }\n  rows read when false\n}\n");
     }
-    spike_v1_fixture::load_str(&definition, spike_v1_fixture::Form::A)
+    aip_definition::load_str(&definition, aip_definition::Form::A)
         .map_err(|_| CatalogError::new("generated definition is invalid; manual mapping is required"))?;
     let catalog_value = serde_json::to_value(catalog).map_err(|_| CatalogError::new("catalog serialization failed"))?;
     Ok(serde_json::json!({
@@ -130,7 +130,7 @@ async fn configure_business_session<Q: Queryable>(conn: &mut Q) -> Result<(), Ca
 /// SEC-02: the tenant views read these two session variables. A request with no active tenant clears them explicitly, so a value
 /// left by an earlier lease can never be seen: no variable, no scoped row.
 async fn apply_tenant_context(conn: &mut impl mysql_async::prelude::Queryable) -> Result<(), CatalogError> {
-    let applied = match spike_v3_write::tenant_ctx::current() {
+    let applied = match aip_write::tenant_ctx::current() {
         Some(context) => conn.exec_drop("SET @aip_tenant = ?, @aip_actor = ?", (context.tenant.as_str(), context.actor.as_str())).await,
         None => conn.query_drop("SET @aip_tenant = NULL, @aip_actor = NULL").await,
     };
@@ -1066,7 +1066,7 @@ pub async fn catalog_fingerprint_on_conn<Q: Queryable>(
     let catalog = crate::mysql_catalog::introspect_schema_from_schema_rows(schema_name, tables, columns, indexes, foreign_keys)?;
     let raw = raw_structure_facts(conn, schema_name, is_mariadb).await?;
     let value = serde_json::json!({ "manifest": serde_json::to_value(&catalog).map_err(|_| CatalogError::new("MySQL catalog serialization failed"))?, "raw": raw });
-    let digest = spike_v1_fixture::digest(&value);
+    let digest = aip_definition::digest(&value);
 
     Ok(MysqlCatalogFingerprint { digest, catalog })
 }
@@ -1347,7 +1347,7 @@ mod tests {
 
     #[test]
     fn connection_timeout_settings_are_bounded_and_fail_closed() {
-        let base = "mysql://reader:secret@localhost/facereview?";
+        let base = "mysql://reader:secret@localhost/synthetic_inventory?";
         for query in [
             "connect_timeout=0",
             "connect_timeout=31",
@@ -1364,7 +1364,7 @@ mod tests {
     #[test]
     fn mysql_driver_config_uses_optional_tls_and_pool_settings() {
         let config =
-            MysqlDriverConfig::parse_url("mysql://reader:secret@db.example/facereview?sslmode=verify-full&pool_min=2&pool_max=7&connect_timeout=3")
+            MysqlDriverConfig::parse_url("mysql://reader:secret@db.example/synthetic_inventory?sslmode=verify-full&pool_min=2&pool_max=7&connect_timeout=3")
                 .unwrap();
         let constraints = PoolConstraints::new(config.pool_min, config.pool_max).unwrap();
         let opts: Opts = OptsBuilder::default()
@@ -1381,7 +1381,7 @@ mod tests {
         assert_eq!(opts.tcp_port(), 3306);
         assert_eq!(opts.user(), Some("reader"));
         assert_eq!(opts.pass(), Some("secret"));
-        assert_eq!(opts.db_name(), Some("facereview"));
+        assert_eq!(opts.db_name(), Some("synthetic_inventory"));
         assert_eq!(opts.pool_opts().constraints(), PoolConstraints::new(2, 7).unwrap());
         assert!(opts.ssl_opts().is_some());
         assert_eq!(config.connect_timeout_ms, 3_000);
@@ -1389,7 +1389,7 @@ mod tests {
 
     #[test]
     fn mysql_opts_keep_certificate_and_hostname_validation_with_configured_ca() {
-        let config = MysqlDriverConfig::parse_url("mysql://reader:secret@db.example/facereview").unwrap();
+        let config = MysqlDriverConfig::parse_url("mysql://reader:secret@db.example/synthetic_inventory").unwrap();
         let ca_path = PathBuf::from("/private/tmp/database-ca.pem");
         let opts = build_mysql_opts(&config, Some(ca_path.clone())).unwrap();
         let ssl = opts.ssl_opts().expect("remote connection must enable TLS");
@@ -1445,7 +1445,7 @@ mod tests {
             ),
         );
 
-        let draft = render_mysql_draft("facereview", &catalog).unwrap();
+        let draft = render_mysql_draft("synthetic_inventory", &catalog).unwrap();
         assert!(draft["definition"].as_str().unwrap().contains("resource Users"));
         assert!(draft["definition"].as_str().unwrap().contains("id: Id"));
         assert_eq!(draft["mapping"]["tables"]["Users"]["table"], "users");

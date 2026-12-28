@@ -86,8 +86,8 @@ fn settle_failure(code: settlement::SettleError) -> Value {
 
 /// The journal key of `ctx.http.call(endpoint, ..., effect_name)`, computed exactly as the MySQL runtime computes it.
 fn effect_key_of(prefix: &str, endpoint: &str, effect_name: &str) -> String {
-    let path = format!("{prefix}http.{endpoint}:{}", spike_v1_fixture::digest(&json!(effect_name)));
-    spike_v1_fixture::digest(&json!(path))
+    let path = format!("{prefix}http.{endpoint}:{}", aip_definition::digest(&json!(effect_name)));
+    aip_definition::digest(&json!(path))
 }
 
 async fn connect(config: &Config) -> Result<(MysqlDriver, Conn), Value> {
@@ -137,7 +137,7 @@ async fn retry(config: Config, id: String) -> Result<Value, Value> {
             .exec_first(
                 format!(
                     "SELECT COUNT(*) FROM `{schema}`.`aip_effects` e JOIN `{schema}`.`aip_jobs` j ON j.id=e.run_id WHERE e.run_id=? AND {}",
-                    spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT
+                    aip_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT
                 ),
                 (canonical.as_str(),),
             )

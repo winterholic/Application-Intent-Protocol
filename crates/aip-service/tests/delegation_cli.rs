@@ -51,7 +51,7 @@ async fn operator_creates_revokes_and_requires_grants_and_the_audit_shows_the_su
     let early = run(Delegation::Enable).await.unwrap_err();
     assert_eq!(early["code"], "DELEGATION_UNAVAILABLE", "{early}");
 
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     db.batch_execute(&format!("CREATE SCHEMA {infra}; CREATE TABLE {infra}.aip_audit(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, recorded_at timestamptz NOT NULL DEFAULT now(), actor_id bigint, via text NOT NULL, request_key text, resource text NOT NULL, transition text NOT NULL, target_id bigint NOT NULL, before jsonb NOT NULL, after jsonb NOT NULL)")).await.unwrap();
     let before = run(Delegation::List { limit: 10 }).await.unwrap_err();
     assert_eq!(before["code"], "DELEGATION_UNAVAILABLE", "grants are refused until delegation is enabled: {before}");
@@ -128,7 +128,7 @@ async fn operator_creates_revokes_and_requires_grants_and_the_audit_shows_the_su
     db.batch_execute(&format!(
         "CREATE SCHEMA {schema}; CREATE TABLE {schema}.aip_migrate_meta(singleton boolean PRIMARY KEY DEFAULT true, facts jsonb NOT NULL, facts_digest text NOT NULL); \
          INSERT INTO {schema}.aip_migrate_meta(facts, facts_digest) VALUES('{deployed}', '{}')",
-        spike_v1_fixture::digest(&deployed)
+        aip_definition::digest(&deployed)
     ))
     .await
     .unwrap();

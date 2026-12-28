@@ -4,7 +4,7 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use rand::thread_rng;
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 use serde_json::json;
-use spike_v6_transport::auth::Authenticator;
+use aip_transport::auth::Authenticator;
 use std::process::Command;
 
 struct SchemaGuard(String);

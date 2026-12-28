@@ -19,13 +19,13 @@ mod tenancy_cli;
 mod triggers;
 mod user_oauth_config;
 use adapter::Adapter;
+use aip_read::{id_wire::IdWire, sqlgen};
 use clap::{Subcommand, ValueEnum};
 #[cfg(test)]
 use diagnostics::redact_json_reason;
 use diagnostics::{check_report, definition_rejected, error, error_with_reason, finish, json_error, output_error, report, server_start_error};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use spike_v2_read::{id_wire::IdWire, sqlgen};
 use std::{
     fs,
     future::Future,
@@ -905,7 +905,7 @@ pub struct Config {
     pub secrets: Option<secrets::SecretsConfig>,
     /// Tenant, action, global and cost limits in addition to `rate_limit` (SEC-12). PostgreSQL only.
     #[serde(default)]
-    pub rate_policies: Vec<spike_v6_transport::admission::RatePolicy>,
+    pub rate_policies: Vec<aip_transport::admission::RatePolicy>,
     #[serde(default)]
     pub limits: Option<infrastructure::ResourceLimitsConfig>,
     /// Worker pools by queue (JOB-12): `{"payments": 4, "default": 2}` makes this instance serve only those queues, each with its own cap
@@ -949,12 +949,12 @@ pub struct Config {
     /// How long history that nothing else removes is kept (outbox rows, events). See `RetentionConfig`.
     #[serde(default)]
     pub retention: infrastructure::RetentionConfig,
-    /// Identity verification, consent, export and erase routes (PostgreSQL only). See `spike_v6_transport::privacy::PrivacyConfig`.
+    /// Identity verification, consent, export and erase routes (PostgreSQL only). See `aip_transport::privacy::PrivacyConfig`.
     #[serde(default)]
-    pub privacy: Option<spike_v6_transport::privacy::PrivacyConfig>,
-    /// Automatic tenant isolation (PostgreSQL only). See `spike_v6_transport::tenancy`.
+    pub privacy: Option<aip_transport::privacy::PrivacyConfig>,
+    /// Automatic tenant isolation (PostgreSQL only). See `aip_transport::tenancy`.
     #[serde(default)]
-    pub tenancy: Option<spike_v6_transport::tenancy::TenancyConfig>,
+    pub tenancy: Option<aip_transport::tenancy::TenancyConfig>,
     /// Operator rollout gates (OPS-11, PostgreSQL and MySQL). Absent means no gate is evaluated and no table is read.
     #[serde(default)]
     pub rollout: Option<infrastructure::RolloutConfig>,
@@ -973,12 +973,12 @@ pub struct CompatibilityConfig {
 
 /// What the worker settings hand to the transport: where the extension code lives and which runtime runs it. Both adapters start
 /// workers from the same settings, so they cannot differ in how a `language` is read.
-pub(crate) fn read_extensions(workers: &Workers) -> spike_v6_transport::server::ReadExtensions {
-    spike_v6_transport::server::ReadExtensions {
+pub(crate) fn read_extensions(workers: &Workers) -> aip_transport::server::ReadExtensions {
+    aip_transport::server::ReadExtensions {
         dir: workers.directory.clone(),
         lang: match workers.language {
-            Language::Node => spike_v6_transport::server::WorkerLang::Node,
-            Language::Python => spike_v6_transport::server::WorkerLang::Python,
+            Language::Node => aip_transport::server::WorkerLang::Node,
+            Language::Python => aip_transport::server::WorkerLang::Python,
         },
     }
 }
@@ -987,19 +987,19 @@ pub(crate) fn read_extensions(workers: &Workers) -> spike_v6_transport::server::
 /// into a generated SDK. A client carries it, so an operator manifest (OPS-01) must be pinned to it too. PostgreSQL always served it;
 /// the MySQL listener chose a narrower one by configuration until FINAL-11 made it announce this one, and its manifest pin followed
 /// the old rule (FINAL-03), which left a deployment without workers unable to load any manifest planned at the default scope.
-pub(crate) const SERVED_SCOPE: spike_v5_sdk::compatibility::Scope = spike_v5_sdk::compatibility::Scope::AllExtensions;
+pub(crate) const SERVED_SCOPE: aip_sdk_gen::compatibility::Scope = aip_sdk_gen::compatibility::Scope::AllExtensions;
 
 /// OPS-01: the operator's manifest, accepted only against this database's own verified marker (`receipt`) and the contract surface
 /// this deployment serves (`serving`). `Ok(None)` when no manifest is configured.
 pub(crate) fn build_compatibility(
     compatibility: Option<&CompatibilityConfig>,
     schema: &str,
-    wire: spike_v2_read::id_wire::IdWire,
+    wire: aip_read::id_wire::IdWire,
     definition_facts: &Value,
     deployed_facts: &Value,
     receipt: &Value,
-    serving: spike_v5_sdk::compatibility::Scope,
-) -> Result<Option<Arc<spike_v5_sdk::compatibility_manifest::CompatibilityAdmission>>, Value> {
+    serving: aip_sdk_gen::compatibility::Scope,
+) -> Result<Option<Arc<aip_sdk_gen::compatibility_manifest::CompatibilityAdmission>>, Value> {
     let Some(compatibility) = compatibility else { return Ok(None) };
     let meta = std::fs::metadata(&compatibility.manifest).map_err(|_| error("COMPAT_CONFIG", "compatibility manifest를 읽을 수 없음"))?;
     if meta.len() > 2 * 1024 * 1024 {
@@ -1007,7 +1007,7 @@ pub(crate) fn build_compatibility(
     }
     let text = std::fs::read_to_string(&compatibility.manifest).map_err(|_| error("COMPAT_CONFIG", "compatibility manifest를 읽을 수 없음"))?;
     let served = serving.fingerprint(deployed_facts, wire);
-    spike_v5_sdk::compatibility_manifest::CompatibilityAdmission::from_operator_json_for_deployment(
+    aip_sdk_gen::compatibility_manifest::CompatibilityAdmission::from_operator_json_for_deployment(
         &text,
         schema,
         definition_facts,
@@ -1035,12 +1035,12 @@ struct CompatRequest<'a> {
 }
 
 fn compat_plan(request: CompatRequest<'_>) -> Result<Value, Value> {
-    use spike_v5_sdk::compatibility_manifest::{MANIFEST_VERSION, MANIFEST_VERSION_2, form_label};
-    let read = |path: &Path| -> Result<(String, spike_v1_fixture::Form), Value> {
-        if let Some(diagnostics) = path.to_str().and_then(spike_v1_fixture::wrong_language) {
+    use aip_sdk_gen::compatibility_manifest::{MANIFEST_VERSION, MANIFEST_VERSION_2, form_label};
+    let read = |path: &Path| -> Result<(String, aip_definition::Form), Value> {
+        if let Some(diagnostics) = path.to_str().and_then(aip_definition::wrong_language) {
             return Err(definition_rejected(&diagnostics));
         }
-        let form = path.to_str().and_then(spike_v1_fixture::form_of).ok_or_else(|| error("UNSUPPORTED_FORM", "지원하는 작성 형식이 아님"))?;
+        let form = path.to_str().and_then(aip_definition::form_of).ok_or_else(|| error("UNSUPPORTED_FORM", "지원하는 작성 형식이 아님"))?;
         let meta = std::fs::metadata(path).map_err(|_| error("SOURCE_IO", "정의 파일을 읽을 수 없음"))?;
         if meta.len() > 2 * 1024 * 1024 {
             return Err(error("COMPAT_PLAN", "정의 파일이 너무 큼"));
@@ -1048,10 +1048,10 @@ fn compat_plan(request: CompatRequest<'_>) -> Result<Value, Value> {
         Ok((std::fs::read_to_string(path).map_err(|_| error("SOURCE_IO", "정의 파일을 읽을 수 없음"))?, form))
     };
     let ((old_text, old_form), (new_text, new_form)) = (read(request.old)?, read(request.new)?);
-    let scope = spike_v5_sdk::compatibility::Scope::parse(request.scope)
+    let scope = aip_sdk_gen::compatibility::Scope::parse(request.scope)
         .ok_or_else(|| error("COMPAT_PLAN", "scope는 apply, extensions, all-extensions 중 하나여야 함"))?;
     let pair =
-        spike_v5_sdk::compatibility::additive_operation_pair_scoped((&old_text, old_form), (&new_text, new_form), request.wire.id_wire(), scope)
+        aip_sdk_gen::compatibility::additive_operation_pair_scoped((&old_text, old_form), (&new_text, new_form), request.wire.id_wire(), scope)
             .map_err(|reason| error("COMPAT_INELIGIBLE", &format!("두 정의는 호환 쌍이 될 수 없음: {reason:?}")))?;
     let unique = |names: &[String], known: &dyn Fn(&str) -> bool, what: &str| -> Result<(), Value> {
         let mut seen = std::collections::BTreeSet::new();
@@ -1066,7 +1066,7 @@ fn compat_plan(request: CompatRequest<'_>) -> Result<Value, Value> {
     unique(request.allow_write, &|name| pair.shared_writes().contains(name), "write 동작")?;
     unique(request.allow_write_extension, &|name| pair.shared_write_extensions().contains(name), "공개 write 확장")?;
     unique(request.allow_job, &|name| pair.shared_jobs().iter().any(|shared| shared == name), "job")?;
-    let facts = spike_v1_fixture::load_str(&new_text, new_form).map_err(|_| error("COMPAT_PLAN", "새 정의를 읽을 수 없음"))?.execution;
+    let facts = aip_definition::load_str(&new_text, new_form).map_err(|_| error("COMPAT_PLAN", "새 정의를 읽을 수 없음"))?.execution;
     unique(
         request.allow_resource_read,
         &|name| match name.split_once('.') {
@@ -1086,9 +1086,9 @@ fn compat_plan(request: CompatRequest<'_>) -> Result<Value, Value> {
             "승인할 호출이 하나도 없음(--allow-read, --allow-resource-read, --allow-write, --allow-write-extension, --allow-job)",
         ));
     }
-    let legacy = old_form == spike_v1_fixture::Form::A
-        && new_form == spike_v1_fixture::Form::A
-        && scope == spike_v5_sdk::compatibility::Scope::AllExtensions
+    let legacy = old_form == aip_definition::Form::A
+        && new_form == aip_definition::Form::A
+        && scope == aip_sdk_gen::compatibility::Scope::AllExtensions
         && request.allow_resource_read.is_empty()
         && request.allow_write.is_empty()
         && request.allow_write_extension.is_empty()
@@ -1175,11 +1175,11 @@ pub struct MongoStoreConfig {
     pub max_pool_size: u32,
     #[serde(default = "default_capability_timeout")]
     pub timeout_ms: u64,
-    /// Collections write extensions may write (`youtube_watching_data`, `video_distribution`, `video_timeline_emotion_count`).
+    /// Explicit write-enabled collections, each of which must have a defined adapter policy.
     /// Empty (the default) keeps the capability read-only. The saga log `saga_transaction_log` is written whenever this is not empty.
     #[serde(default)]
     pub write_collections: Vec<String>,
-    /// Create the unique and lookup indexes the original repositories create, for the write collections and the saga log, at start.
+    /// Create the adapter-defined unique and lookup indexes for enabled write collections and the saga log at start.
     /// Off by default: it needs a Mongo account that may create indexes.
     #[serde(default)]
     pub ensure_indexes: bool,
@@ -1451,7 +1451,7 @@ fn read_bounded(path: &Path, limit: usize, code: &str) -> Result<String, Value> 
     String::from_utf8(bytes).map_err(|_| error_with_reason(code, "NOT_UTF8", "UTF-8 파일이 필요함"))
 }
 /// The definition diagnostic registry of the product path, for `aip explain-code` and `aip diagnostics --area def`.
-pub use spike_v1_fixture::codes as definition_registry;
+pub use aip_definition::codes as definition_registry;
 mod credentials;
 #[cfg(feature = "mysql")]
 mod mysql_auth;
@@ -1466,16 +1466,17 @@ mod mysql_rollout;
 mod mysql_service;
 #[cfg(feature = "mysql")]
 pub mod mysql_tenancy;
-pub use spike_v6_transport::client_codes as client_registry;
+pub use aip_transport::client_codes as client_registry;
 /// The codes of the product HTTP API (retry and fix), for `aip explain-code`.
-pub use spike_v6_transport::wire_codes as wire_registry;
-pub fn load(file: &Path, dev_checks: bool) -> Result<spike_v11_dev_checks::Checked, Value> {
-    if let Some(diagnostics) = file.to_str().and_then(spike_v1_fixture::wrong_language) {
+pub use aip_transport::wire_codes as wire_registry;
+pub fn load(file: &Path, dev_checks: bool) -> Result<aip_definition_checks::Checked, Value> {
+    if let Some(diagnostics) = file.to_str().and_then(aip_definition::wrong_language) {
         return Err(definition_rejected(&diagnostics));
     }
-    let form = file.to_str().and_then(spike_v1_fixture::form_of).ok_or_else(|| error("UNSUPPORTED_FORM", "지원하는 작성 형식이 아님"))?;
+    let form = file.to_str().and_then(aip_definition::form_of).ok_or_else(|| error("UNSUPPORTED_FORM", "지원하는 작성 형식이 아님"))?;
     let source = read_bounded(file, SOURCE_BYTES, "SOURCE_IO")?;
-    spike_v11_dev_checks::load_checked(&source, form, &json!({"devChecks":dev_checks})).map_err(|ds| definition_rejected(&ds))
+    aip_definition_checks::check_definition(&source, form, aip_definition_checks::CheckOptions { development_advice: dev_checks })
+        .map_err(|ds| definition_rejected(&ds))
 }
 
 /// The encryption boundary a PostgreSQL deployment serves with, or `None` when no field is encrypted. Every configuration
@@ -1503,7 +1504,7 @@ fn encryption_boundary(
 /// A database without the encryption tables yet is left to the listener, which installs or rejects them itself.
 async fn verify_encryption_ready(db_url: &str, boundary: &aip_execution::encryption_boundary::EncryptionBoundary) -> Result<(), Value> {
     use aip_execution::encryption_boundary::BoundaryError;
-    let db = tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(db_url))
+    let db = tokio::time::timeout(std::time::Duration::from_secs(5), aip_read::connect_owned_with_url(db_url))
         .await
         .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
         .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
@@ -1548,7 +1549,7 @@ fn allow_encrypted_migration(config: &Config, facts: &Value) -> Result<Option<ai
 /// role, so the key source is proven against the database before the first request and the runtime role needs no DDL.
 async fn provision_encryption(config: &Config, facts: &Value, provider: &aip_crypto::provider::LocalProvider) -> Result<(), Value> {
     let db_url = migrate_database_url(config)?;
-    spike_v6_transport::server::provision_infrastructure_with(&db_url, &config.schema, false)
+    aip_transport::server::provision_infrastructure_with(&db_url, &config.schema, false)
         .await
         .map_err(|_| error("PROVISION_FAILED", "암호화 메타데이터 테이블 생성 실패(migration 역할의 CREATE 권한과 DB 연결을 확인)"))?;
     let service_scoped = facts["resources"]
@@ -1561,7 +1562,7 @@ async fn provision_encryption(config: &Config, facts: &Value, provider: &aip_cry
         return Ok(());
     }
     let store = aip_execution::encryption::DekStore::new(&config.schema).map_err(|_| error("SCHEMA_CONTEXT", "schema 이름 오류"))?;
-    let mut db = spike_v2_read::connect_owned_with_url(&db_url).await.map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
+    let mut db = aip_read::connect_owned_with_url(&db_url).await.map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
     let tx = db.transaction().await.map_err(|_| error("PROVISION_FAILED", "트랜잭션 시작 실패"))?;
     store
         .ensure_active_in(&tx, &aip_execution::encryption::Scope::service(), provider)
@@ -1669,7 +1670,7 @@ fn validate_configuration(config: &Config) -> Result<(), Value> {
     if config.database_adapter.as_deref().is_some_and(|adapter| Adapter::parse_setting(adapter).is_none()) {
         return Err(error("BAD_CONFIG", "database_adapter는 postgres, mysql 또는 mariadb여야 함"));
     }
-    spike_v6_transport::server::ServerOptions { allowed_origins: config.allowed_origins.clone(), ..Default::default() }.validate_product().map_err(
+    aip_transport::server::ServerOptions { allowed_origins: config.allowed_origins.clone(), ..Default::default() }.validate_product().map_err(
         |_| {
             error(
                 "BAD_ORIGIN",
@@ -1688,7 +1689,7 @@ fn validate_configuration(config: &Config) -> Result<(), Value> {
                 || !(1..=64).contains(&mongo.max_pool_size)
                 || !(1..=30_000).contains(&mongo.timeout_ms)
                 || mongo.write_collections.len() > 3
-                || mongo.write_collections.iter().any(|name| spike_v4_worker::capability::write_fields(name).is_empty())
+                || mongo.write_collections.iter().any(|name| aip_worker::capability::write_fields(name).is_empty())
                 || (mongo.ensure_indexes && mongo.write_collections.is_empty())
                 || worker.environment.contains_key(&mongo.uri_env))
         {
@@ -2130,7 +2131,7 @@ where
 fn install_database_ca(config: &Config) -> Result<(), Value> {
     if let Some(path) = &config.database_ca_file {
         let pem = read_bounded(path, CONFIG_BYTES, "DB_CA_IO")?;
-        spike_v2_read::install_ca_bundle(pem.as_bytes()).map_err(|_| error("DB_CA_CONFIG", "DB CA bundle 형식 또는 프로세스 설정 충돌"))?;
+        aip_read::install_ca_bundle(pem.as_bytes()).map_err(|_| error("DB_CA_CONFIG", "DB CA bundle 형식 또는 프로세스 설정 충돌"))?;
     }
     Ok(())
 }
@@ -2234,16 +2235,16 @@ fn generate_binding(facts: &Value, sdk_import: &str, wire: Wire, lang: BindingLa
     let id_wire = wire.id_wire();
     match (lang, read_only) {
         (BindingLanguage::Ts, true) => Ok((
-            spike_v5_sdk::contract_module_with_extensions(facts, sdk_import, id_wire),
-            spike_v5_sdk::contract_fingerprint_with_extensions(facts, id_wire),
+            aip_sdk_gen::contract_module_with_extensions(facts, sdk_import, id_wire),
+            aip_sdk_gen::contract_fingerprint_with_extensions(facts, id_wire),
         )),
         (BindingLanguage::Ts, false) => Ok((
-            spike_v5_sdk::contract_module_with_all_extensions(facts, sdk_import, id_wire),
-            spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, id_wire),
+            aip_sdk_gen::contract_module_with_all_extensions(facts, sdk_import, id_wire),
+            aip_sdk_gen::contract_fingerprint_with_all_extensions(facts, id_wire),
         )),
         (BindingLanguage::Python, true) => Err(error("BINDING_SCOPE", "--read-only는 TypeScript 생성에만 지원됨")),
         (BindingLanguage::Python, false) => {
-            Ok((spike_v5_sdk::contract_module_python(facts, id_wire), spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, id_wire)))
+            Ok((aip_sdk_gen::contract_module_python(facts, id_wire), aip_sdk_gen::contract_fingerprint_with_all_extensions(facts, id_wire)))
         }
     }
 }
@@ -2307,20 +2308,20 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
         "authorization":"checked-at-runtime", "deploymentChecked":false,
         "availabilityScope":"declared-only", "adapterChecked":false, "dependenciesChecked":false,
         "idWire":wire.id_wire().label(),
-        "executionDigest":spike_v1_fixture::digest(facts),
-        "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
-        "readOnlyContractFingerprint":spike_v5_sdk::contract_fingerprint_with_extensions(facts, wire.id_wire()),
+        "executionDigest":aip_definition::digest(facts),
+        "contractFingerprint":aip_sdk_gen::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "readOnlyContractFingerprint":aip_sdk_gen::contract_fingerprint_with_extensions(facts, wire.id_wire()),
         "read":reads,"apply":applies,"create":creates,"compose":composes,"aggregate":aggregates,"extensions":extensions,
-        "readDescriptors":spike_v5_sdk::read_descriptors(facts),
-        "applyInputDescriptors":spike_v5_sdk::apply_input_descriptors(facts),
-        "createContractDescriptors":spike_v5_sdk::create_contract_descriptors(facts, wire.id_wire()),
-        "composeContractDescriptors":spike_v5_sdk::compose_contract_descriptors(facts, wire.id_wire()),
-        "aggregateContractDescriptors":spike_v5_sdk::aggregate_contract_descriptors(facts),
-        "extensionDescriptors":spike_v5_sdk::extension_descriptors(facts),
-        "writeExtensionDescriptors":spike_v5_sdk::write_extension_descriptors(facts),
-        "operations":spike_v5_sdk::operation_descriptors(facts),
-        "publicDeclarations":spike_v5_sdk::public_catalog::public_declarations(facts, wire.id_wire()),
-        "featureCatalog":{"version":spike_v5_sdk::public_catalog::FEATURE_VERSION,"features":spike_v5_sdk::public_catalog::feature_registry()}
+        "readDescriptors":aip_sdk_gen::read_descriptors(facts),
+        "applyInputDescriptors":aip_sdk_gen::apply_input_descriptors(facts),
+        "createContractDescriptors":aip_sdk_gen::create_contract_descriptors(facts, wire.id_wire()),
+        "composeContractDescriptors":aip_sdk_gen::compose_contract_descriptors(facts, wire.id_wire()),
+        "aggregateContractDescriptors":aip_sdk_gen::aggregate_contract_descriptors(facts),
+        "extensionDescriptors":aip_sdk_gen::extension_descriptors(facts),
+        "writeExtensionDescriptors":aip_sdk_gen::write_extension_descriptors(facts),
+        "operations":aip_sdk_gen::operation_descriptors(facts),
+        "publicDeclarations":aip_sdk_gen::public_catalog::public_declarations(facts, wire.id_wire()),
+        "featureCatalog":{"version":aip_sdk_gen::public_catalog::FEATURE_VERSION,"features":aip_sdk_gen::public_catalog::feature_registry()}
     });
     // Present only for definitions that declare `expose upsert`, so every other catalog keeps its exact shape.
     if !upserts.is_empty() {
@@ -2334,41 +2335,41 @@ fn public_catalog(facts: &Value, wire: Wire) -> Value {
     json!({
         "ok":true,"catalogVersion":"aip-public-catalog/1","scope":"local-definition","availabilityScope":"declared-only",
         "idWire":wire.id_wire().label(),
-        "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
-        "declarations":spike_v5_sdk::public_catalog::public_declarations(facts, wire.id_wire()),
-        "featureCatalog":{"version":spike_v5_sdk::public_catalog::FEATURE_VERSION,"features":spike_v5_sdk::public_catalog::feature_registry()}
+        "contractFingerprint":aip_sdk_gen::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "declarations":aip_sdk_gen::public_catalog::public_declarations(facts, wire.id_wire()),
+        "featureCatalog":{"version":aip_sdk_gen::public_catalog::FEATURE_VERSION,"features":aip_sdk_gen::public_catalog::feature_registry()}
     })
 }
 
 /// FINAL-01: the canonical contract next to the legacy fingerprint, per deployment scope. Local author tool; nothing is pinned to it yet.
 fn canonical_catalog(facts: &Value, wire: Wire) -> Value {
-    use spike_v5_sdk::compatibility::Scope;
+    use aip_sdk_gen::compatibility::Scope;
     let id_wire = wire.id_wire();
     let scopes = [Scope::Apply, Scope::Extensions, Scope::AllExtensions];
     let legacy: serde_json::Map<String, Value> =
         scopes.iter().map(|scope| (scope.label().to_owned(), json!(scope.fingerprint(facts, id_wire)))).collect();
     let canonical: serde_json::Map<String, Value> =
-        scopes.iter().map(|scope| (scope.label().to_owned(), json!(spike_v5_sdk::canonical::fingerprint(facts, id_wire, *scope)))).collect();
+        scopes.iter().map(|scope| (scope.label().to_owned(), json!(aip_sdk_gen::canonical::fingerprint(facts, id_wire, *scope)))).collect();
     json!({
         "ok":true,"catalogVersion":"aip-canonical-catalog/1","scope":"local-definition","deploymentChecked":false,
-        "canonicalVersion":spike_v5_sdk::canonical::VERSION,
+        "canonicalVersion":aip_sdk_gen::canonical::VERSION,
         "idWire":id_wire.label(),
         "pinnedFingerprint":"legacy",
         "legacyFingerprints":legacy,
         "canonicalFingerprints":canonical,
-        "executionDigest":spike_v1_fixture::digest(facts),
-        "model":spike_v5_sdk::canonical::model(facts, id_wire, Scope::AllExtensions)
+        "executionDigest":aip_definition::digest(facts),
+        "model":aip_sdk_gen::canonical::model(facts, id_wire, Scope::AllExtensions)
     })
 }
 
 fn canonical_diff(before: &Value, after: &Value, wire: Wire) -> Value {
-    use spike_v5_sdk::compatibility::Scope;
+    use aip_sdk_gen::compatibility::Scope;
     let id_wire = wire.id_wire();
     json!({
-        "version":spike_v5_sdk::canonical::VERSION,
+        "version":aip_sdk_gen::canonical::VERSION,
         "pinnedFingerprint":"legacy",
-        "allExtensions":spike_v5_sdk::canonical::compare(before, after, id_wire, Scope::AllExtensions),
-        "readOnly":spike_v5_sdk::canonical::compare(before, after, id_wire, Scope::Extensions)
+        "allExtensions":aip_sdk_gen::canonical::compare(before, after, id_wire, Scope::AllExtensions),
+        "readOnly":aip_sdk_gen::canonical::compare(before, after, id_wire, Scope::Extensions)
     })
 }
 
@@ -2584,7 +2585,7 @@ fn read_index_diagnostics(facts: &Value, request: &Value) -> Value {
                 }
                 let ty = rf["fields"][field]["ty"].as_str()?.trim_end_matches('?');
                 if matches!(ty, "Text" | "Email" | "Url" | "Int" | "Bool" | "Date" | "Time")
-                    || spike_v2_read::scalar::decimal_type(ty).is_some()
+                    || aip_read::scalar::decimal_type(ty).is_some()
                     || ty.starts_with("Enum<")
                 {
                     Some(ty)
@@ -2623,16 +2624,16 @@ fn read_index_diagnostics(facts: &Value, request: &Value) -> Value {
 }
 
 fn explain_read(facts: &Value, request: &Value, wire: Wire, actor: Option<i64>, now: &str, sql: bool) -> Result<Value, Value> {
-    let (now, _) = spike_v2_read::scalar::parse(facts, "Time", &json!(now)).map_err(|_| error("WIRE.BAD_VALUE", "--now must be an RFC3339 Time"))?;
-    let caller = spike_v2_read::plan::Caller { actor_id: actor, now };
-    let plan = spike_v2_read::plan::plan_read_with_wire(facts, request, &caller, wire.id_wire())
+    let (now, _) = aip_read::scalar::parse(facts, "Time", &json!(now)).map_err(|_| error("WIRE.BAD_VALUE", "--now must be an RFC3339 Time"))?;
+    let caller = aip_read::plan::Caller { actor_id: actor, now };
+    let plan = aip_read::plan::plan_read_with_wire(facts, request, &caller, wire.id_wire())
         .map_err(|reject| error(reject.code, "Read planning rejected the request"))?;
     let mut report = json!({
         "ok":true,"reportVersion":"aip-read-plan/1","dialect":"postgres",
         "idWire":wire.id_wire().label(),"executed":false,"authorizationChecked":false,
         "costEstimate":plan.cost,"deadlineMs":plan.deadline_ms,"dependencies":plan.deps,
-        "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
-        "executionDigest":spike_v1_fixture::digest(facts),
+        "contractFingerprint":aip_sdk_gen::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "executionDigest":aip_definition::digest(facts),
         "deploymentChecked":false,"adapterChecked":false,"costMeasured":false,
         "runtimePreparationChecked":false,
         "parameterCount":plan.params.len(),"outputType":plan.output_type,"nullIsDenied":plan.null_is_denied,
@@ -2645,13 +2646,13 @@ fn explain_read(facts: &Value, request: &Value, wire: Wire, actor: Option<i64>, 
 }
 
 fn explain_write(facts: &Value, request: &Value, wire: Wire) -> Result<Value, Value> {
-    let summary = spike_v6_transport::public_write_preflight(facts, request, wire.id_wire())
+    let summary = aip_transport::public_write_preflight(facts, request, wire.id_wire())
         .map_err(|reject| error(reject.code, "SQL write structural preflight rejected the request"))?;
     Ok(json!({
         "ok":true,"reportVersion":"aip-write-plan/1","scope":"local-definition","dialect":"postgres",
         "idWire":wire.id_wire().label(),
-        "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
-        "executionDigest":spike_v1_fixture::digest(facts),
+        "contractFingerprint":aip_sdk_gen::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "executionDigest":aip_definition::digest(facts),
         "structuralPreflightPassed":true,"plan":summary,
         "executed":false,"authorizationChecked":false,"deploymentChecked":false,"adapterChecked":false,
         "runtimePreparationChecked":false,"requestEnvelopeChecked":false,"idempotencyKeyChecked":false,
@@ -2662,7 +2663,7 @@ fn explain_write(facts: &Value, request: &Value, wire: Wire) -> Result<Value, Va
 // Author request files can contain private values. Never print a parser's raw
 // error text, which may include an unexpected field or value.
 fn read_author_request(path: &Path) -> Result<Value, Value> {
-    let source = read_bounded(path, spike_v6_transport::MAX_BODY, "REQUEST_IO")?;
+    let source = read_bounded(path, aip_transport::MAX_BODY, "REQUEST_IO")?;
     serde_json::from_str(&source).map_err(|e| {
         // Class and coordinates are sufficient to locate malformed JSON.
         // Never format the parser's message: it can contain caller data.
@@ -2677,22 +2678,22 @@ fn read_author_request(path: &Path) -> Result<Value, Value> {
 }
 
 fn explain_operation(facts: &Value, name: &str, wire: Wire, input: Option<&Value>) -> Result<Value, Value> {
-    let descriptors = spike_v5_sdk::operation_descriptors(facts);
+    let descriptors = aip_sdk_gen::operation_descriptors(facts);
     let descriptor = descriptors.get(name).ok_or_else(|| error("WIRE.NOT_EXPOSED", "Operation is not declared in this definition"))?;
     let durable = descriptor["lifetime"] == "durable";
     if let Some(input) = input {
         let validated = if durable {
-            spike_v4_worker::validate_job(facts, name, input, wire.id_wire())
+            aip_worker::validate_job(facts, name, input, wire.id_wire())
         } else {
-            spike_v4_worker::validate_operation(facts, name, input, wire.id_wire())
+            aip_worker::validate_operation(facts, name, input, wire.id_wire())
         };
         validated.map_err(|reject| error(reject.code, "Operation input validation rejected the record"))?;
     }
     Ok(json!({
         "ok":true,"reportVersion":"aip-operation-plan/1","scope":"local-definition",
         "name":name,"idWire":wire.id_wire().label(),
-        "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
-        "executionDigest":spike_v1_fixture::digest(facts),
+        "contractFingerprint":aip_sdk_gen::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "executionDigest":aip_definition::digest(facts),
         "contract":descriptor,
         "executed":false,"authorizationChecked":false,"deploymentChecked":false,
         "inputValidated":input.is_some(),"costMeasured":false,
@@ -2703,8 +2704,8 @@ fn explain_operation(facts: &Value, name: &str, wire: Wire, input: Option<&Value
 }
 
 fn explain_extension(facts: &Value, name: &str, wire: Wire, input: Option<&Value>) -> Result<Value, Value> {
-    let read = spike_v5_sdk::extension_descriptors(facts);
-    let write = spike_v5_sdk::write_extension_descriptors(facts);
+    let read = aip_sdk_gen::extension_descriptors(facts);
+    let write = aip_sdk_gen::write_extension_descriptors(facts);
     // Membership in the generated public contract is required even without input.
     // The worker validators alone also serve trusted internal invocation paths.
     let (kind, descriptor) = if let Some(descriptor) = read.get(name) {
@@ -2718,17 +2719,17 @@ fn explain_extension(facts: &Value, name: &str, wire: Wire, input: Option<&Value
     let declaration = &facts["resources"][resource]["extensions"][extension];
     if let Some(input) = input {
         let validated = if kind == "write" {
-            spike_v4_worker::write::validate_write(facts, name, input, wire.id_wire()).map(|_| ())
+            aip_worker::write::validate_write(facts, name, input, wire.id_wire()).map(|_| ())
         } else {
-            spike_v4_worker::validate_read(facts, name, input, wire.id_wire())
+            aip_worker::validate_read(facts, name, input, wire.id_wire())
         };
         validated.map_err(|reject| error(reject.code, "Extension input validation rejected the record"))?;
     }
     let mut result = json!({
         "ok":true,"reportVersion":"aip-extension-plan/1","scope":"local-definition",
         "name":name,"kind":kind,"idWire":wire.id_wire().label(),
-        "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
-        "executionDigest":spike_v1_fixture::digest(facts),
+        "contractFingerprint":aip_sdk_gen::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "executionDigest":aip_definition::digest(facts),
         "contract":descriptor,"effect":declaration["effect"],
         "deadlineMs":declaration["deadlineMs"].as_u64().unwrap_or(1000),
         "inputValidated":input.is_some(),"idempotencyKeyRequired":kind == "write",
@@ -2737,7 +2738,7 @@ fn explain_extension(facts: &Value, name: &str, wire: Wire, input: Option<&Value
         "dependenciesChecked":false,"costMeasured":false,"availabilityScope":"declared-only"
     });
     if kind == "write" {
-        let serializable = spike_v4_worker::write::write_needs_serializable(facts, name);
+        let serializable = aip_worker::write::write_needs_serializable(facts, name);
         result["postgresIsolation"] = json!(if serializable { "serializable" } else { "read committed" });
     }
     Ok(result)
@@ -2752,7 +2753,7 @@ pub async fn run(command: Command) -> Result<Value, Value> {
 
 async fn run_command(command: Command) -> Result<Value, Value> {
     // `/capabilities` reports the protocol this engine speaks, so a caller can warn when its SDK speaks another major.
-    spike_v6_transport::set_protocol_version(aip_contract::PROTOCOL_VERSION);
+    aip_transport::set_protocol_version(aip_contract::PROTOCOL_VERSION);
     match command {
         Command::IdpReadiness { issuer, discovery_url, expected_issuer } => {
             let (issuer, endpoint) = match (issuer, discovery_url, expected_issuer) {
@@ -2992,7 +2993,7 @@ fn mysql_selected(path: &Path) -> Result<bool, Value> {
 async fn provision(config: Config) -> Result<Value, Value> {
     let db_url = migrate_database_url(&config)?;
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        spike_v6_transport::server::provision_infrastructure_with(&db_url, &config.schema, config.file_scan.is_some())
+        aip_transport::server::provision_infrastructure_with(&db_url, &config.schema, config.file_scan.is_some())
             .await
             .map_err(|_| error("PROVISION_FAILED", "인프라 테이블 생성 실패(migration 역할의 CREATE 권한과 DB 연결을 확인)"))?;
         let rag = config.rag.is_some();
@@ -3024,12 +3025,12 @@ async fn rekey_cli(config: Config, options_path: PathBuf) -> Result<Value, Value
     }
 
     let db_url = migrate_database_url(&config)?;
-    let mut db = tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(&db_url))
+    let mut db = tokio::time::timeout(std::time::Duration::from_secs(5), aip_read::connect_owned_with_url(&db_url))
         .await
         .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
         .map_err(|e| error("DB_CONNECT", &format!("DB 연결 실패: {e}")))?;
 
-    let mut budget = tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(&db_url))
+    let mut budget = tokio::time::timeout(std::time::Duration::from_secs(5), aip_read::connect_owned_with_url(&db_url))
         .await
         .map_err(|_| error("DB_CONNECT", "예산 DB 연결 기한 초과"))?
         .map_err(|e| error("DB_CONNECT", &format!("예산 DB 연결 실패: {e}")))?;
@@ -3134,7 +3135,7 @@ async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
         return Err(error("BAD_AUDIT_QUERY", AUDIT_BAD_QUERY));
     }
     let infra = aip_execution::infrastructure_schema(&config.schema).map_err(|_| error("AUDIT_FAILED", "schema 이름 오류"))?;
-    let db = tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(&database_url(&config)?))
+    let db = tokio::time::timeout(std::time::Duration::from_secs(5), aip_read::connect_owned_with_url(&database_url(&config)?))
         .await
         .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
         .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
@@ -3265,7 +3266,7 @@ fn operator_job_summary(run: &aip_execution::RunSummary, pending: i64, same_depl
 }
 
 async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
-    let mut db = tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(&database_url(&config)?))
+    let mut db = tokio::time::timeout(std::time::Duration::from_secs(5), aip_read::connect_owned_with_url(&database_url(&config)?))
         .await
         .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
         .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
@@ -3293,7 +3294,7 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
         }
         let unsettled = format!(
             "SELECT count(*) FROM {schema}.aip_effects e JOIN {schema}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1::text::uuid AND {}",
-            spike_v6_transport::relational_jobs::PG_UNSETTLED_EFFECT
+            aip_transport::relational_jobs::PG_UNSETTLED_EFFECT
         );
         let result = match command {
             Jobs::List { state, operation, limit } => {
@@ -3306,9 +3307,9 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                 // One indexed batch lookup instead of up to 500 sequential
                 // round trips; only IDs, counts and deployment equality leave SQL.
                 let ids: Vec<String> = runs.iter().map(|run| run.id.clone()).collect();
-                let deployment = spike_v1_fixture::digest(&facts);
+                let deployment = aip_definition::digest(&facts);
                 let rows = tx.query(
-                    &format!("SELECT j.id::text,count(e.run_id),j.deployment_digest=$2 FROM {schema}.aip_jobs j LEFT JOIN {schema}.aip_effects e ON e.run_id=j.id AND {} WHERE j.id=ANY($1::text[]::uuid[]) GROUP BY j.id,j.deployment_digest", spike_v6_transport::relational_jobs::PG_UNSETTLED_EFFECT),
+                    &format!("SELECT j.id::text,count(e.run_id),j.deployment_digest=$2 FROM {schema}.aip_jobs j LEFT JOIN {schema}.aip_effects e ON e.run_id=j.id AND {} WHERE j.id=ANY($1::text[]::uuid[]) GROUP BY j.id,j.deployment_digest", aip_transport::relational_jobs::PG_UNSETTLED_EFFECT),
                     &[&ids, &deployment],
                 ).await.map_err(|_| error("JOBS_FAILED", "effect 조회 실패"))?;
                 let mut evidence = std::collections::HashMap::<String, (i64, bool)>::with_capacity(rows.len());
@@ -3360,7 +3361,7 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                     return Err(error("WIRE.EFFECT_UNKNOWN", "결과를 모르는 외부 효과가 있어 재처리하지 않음; provider에서 결과를 확인해야 함"));
                 }
                 let outcome =
-                    store.redrive(&tx, &canonical, &spike_v1_fixture::digest(&facts)).await.map_err(|_| error("JOBS_FAILED", "job 재처리 실패"))?;
+                    store.redrive(&tx, &canonical, &aip_definition::digest(&facts)).await.map_err(|_| error("JOBS_FAILED", "job 재처리 실패"))?;
                 match outcome {
                     aip_execution::Redrive::Queued => json!({"ok":true,"id":id,"state":"QUEUED"}),
                     aip_execution::Redrive::NotFound => return Err(error("JOB_NOT_FOUND", "job이 없음")),
@@ -3440,7 +3441,7 @@ async fn job_effects(config: Config, command: Effects) -> Result<Value, Value> {
         }
     }
     let url = migrate_database_url(&config)?;
-    let mut db = tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(&url))
+    let mut db = tokio::time::timeout(std::time::Duration::from_secs(5), aip_read::connect_owned_with_url(&url))
         .await
         .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
         .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
@@ -3611,7 +3612,7 @@ pub(crate) async fn effect_status_lookup_for(
     broker.bypass_egress_limits();
     // The provider received the digest of this exact key as its Idempotency-Key header; the lookup names the same request.
     let provider_key =
-        aip_execution::integrations::provider_idempotency_key(endpoint, &spike_v6_transport::relational_jobs::job_http_provider_key(run, key));
+        aip_execution::integrations::provider_idempotency_key(endpoint, &aip_transport::relational_jobs::job_http_provider_key(run, key));
     let response = broker
         .call(&lookup.endpoint, &json!({ lookup.key_param.as_str(): provider_key }))
         .await
@@ -3619,12 +3620,12 @@ pub(crate) async fn effect_status_lookup_for(
     let outcome = rules.classify(response.status, &response.body).ok_or_else(|| {
         error("LOOKUP_INCONCLUSIVE", &format!("provider 응답(HTTP {})으로 결과를 확정할 수 없음; effect는 그대로 미확정", response.status))
     })?;
-    let evidence = json!({"lookup":{"endpoint":lookup.endpoint,"status":response.status,"bodySha256":spike_v1_fixture::digest(&response.body)}});
+    let evidence = json!({"lookup":{"endpoint":lookup.endpoint,"status":response.status,"bodySha256":aip_definition::digest(&response.body)}});
     Ok((outcome, response.status, response.body, evidence))
 }
 
 async fn principal(config: Config, command: Principal) -> Result<Value, Value> {
-    let mut db = tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(&database_url(&config)?))
+    let mut db = tokio::time::timeout(std::time::Duration::from_secs(5), aip_read::connect_owned_with_url(&database_url(&config)?))
         .await
         .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
         .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
@@ -3651,20 +3652,20 @@ async fn principal(config: Config, command: Principal) -> Result<Value, Value> {
             Principal::Bind{subject,actor,not_before}=>{
                 if subject.is_empty()||subject.len()>256||not_before<0{return Err(error("BAD_PRINCIPAL","subject·actor·not-before 값 오류"));}
                 let actor_res=facts["actor"].as_str().unwrap_or("principal");
-                let actor=if spike_v2_read::id_wire::id_kind(&facts,actor_res)=="uuid" {
-                    let id=spike_v2_read::id_wire::parse_uuid(&actor).map_err(|_|error("BAD_PRINCIPAL","actor는 정규 UUID 문자열이어야 함"))?.to_string();
+                let actor=if aip_read::id_wire::id_kind(&facts,actor_res)=="uuid" {
+                    let id=aip_read::id_wire::parse_uuid(&actor).map_err(|_|error("BAD_PRINCIPAL","actor는 정규 UUID 문자열이어야 함"))?.to_string();
                     let present=tx.query_opt(&format!("SELECT 1 FROM {}.{} WHERE id=$1::text::uuid",config.schema,sqlgen::snake(actor_res)),&[&id]).await.map_err(|_|error("BAD_PRINCIPAL","actor resource 조회 실패"))?;
                     if present.is_none(){return Err(error("BAD_PRINCIPAL","actor resource 행이 없음"));}
                     tx.query_one(&format!("INSERT INTO {}.aip_actor_identities(resource_id) VALUES($1::text::uuid) ON CONFLICT(resource_id) DO UPDATE SET resource_id=EXCLUDED.resource_id RETURNING id",config.schema),&[&id]).await.map_err(|_|error("BAD_PRINCIPAL","UUID 신원 연결 실패"))?.try_get::<_,i64>(0).map_err(|_|error("PRINCIPAL_FAILED","UUID 신원 연결 결과 오류"))?
-                } else {spike_v2_read::id_wire::parse_id(&json!(actor),IdWire::DecimalString).map_err(|_|error("BAD_PRINCIPAL","actor 숫자 Id 형식 오류"))?};
+                } else {aip_read::id_wire::parse_id(&json!(actor),IdWire::DecimalString).map_err(|_|error("BAD_PRINCIPAL","actor 숫자 Id 형식 오류"))?};
                 if actor<=0{return Err(error("BAD_PRINCIPAL","actor 숫자 Id는 양수여야 함"));}
-                let external_numeric=!managed&&!facts["externalStorage"].is_null()&&spike_v2_read::id_wire::id_kind(&facts,actor_res)!="uuid";
+                let external_numeric=!managed&&!facts["externalStorage"].is_null()&&aip_read::id_wire::id_kind(&facts,actor_res)!="uuid";
                 if external_numeric {
                     let present=tx.query_opt(&format!("SELECT 1 FROM {}.{} WHERE id=$1",config.schema,sqlgen::snake(actor_res)),&[&actor]).await.map_err(|_|error("BAD_PRINCIPAL","actor resource 조회 실패"))?;
                     if present.is_none(){return Err(error("BAD_PRINCIPAL","actor resource 행이 없음"));}
                 }
                 if managed||external_numeric {
-                    if config.wire.id_wire() == IdWire::SafeNumber && actor > spike_v2_read::id_wire::MAX_SAFE_ID {
+                    if config.wire.id_wire() == IdWire::SafeNumber && actor > aip_read::id_wire::MAX_SAFE_ID {
                         return Err(error("BAD_PRINCIPAL", "safe wire의 actor 안전 정수 상한 초과"));
                     }
                     tx.execute(&format!("INSERT INTO {}.aip_actors(id) VALUES($1) ON CONFLICT DO NOTHING", config.schema), &[&actor])
@@ -3753,7 +3754,7 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     infrastructure.encryption = boundary;
     if config.tenancy.is_some() {
         let model = tenancy_cli::model(&config, &facts)?;
-        infrastructure.tenancy = Some(Arc::new(spike_v6_transport::tenancy::TenancyRuntime { model, schema: config.schema.clone() }));
+        infrastructure.tenancy = Some(Arc::new(aip_transport::tenancy::TenancyRuntime { model, schema: config.schema.clone() }));
     }
     infrastructure.user_oauth = user_oauth_config::build(config.user_oauth.as_ref(), &config.schema).await?;
     let integrations = config.workers.as_ref().map(|workers| workers.integrations.as_slice()).unwrap_or_default();
@@ -3793,7 +3794,7 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     };
     #[cfg(not(feature = "external-brokers"))]
     let mut broker_worker: Option<brokers::Worker> = None;
-    let deployment = spike_v6_transport::server::DeploymentFence::new(config.schema.clone(), spike_v1_fixture::digest(&facts))
+    let deployment = aip_transport::server::DeploymentFence::new(config.schema.clone(), aip_definition::digest(&facts))
         .map_err(|_| error("SCHEMA_CONTEXT", "배포 fence 설정 실패"))?;
     sqlgen::try_set_schema(&config.schema).map_err(|_| error("SCHEMA_CONTEXT", "프로세스당 한 schema만 실행할 수 있음"))?;
     let auth = Arc::new(
@@ -3806,11 +3807,11 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     let enable_file_uploads = config.workers.as_ref().is_some_and(|w| w.enable_file_uploads);
     let extensions = config.workers.as_ref().map(read_extensions);
     let options =
-        spike_v6_transport::server::ServerOptions { allowed_origins: config.allowed_origins, developer_diagnostics: config.developer_diagnostics };
+        aip_transport::server::ServerOptions { allowed_origins: config.allowed_origins, developer_diagnostics: config.developer_diagnostics };
     #[cfg(unix)]
     let mut termination =
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).map_err(|_| error("SIGNAL_CONFIG", "종료 signal 등록 실패"))?;
-    let mut server = spike_v6_transport::server::listen_with_infrastructure(
+    let mut server = aip_transport::server::listen_with_infrastructure(
         facts.clone(),
         config.wire.id_wire(),
         config.listen,
@@ -3829,7 +3830,7 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     // The server is bound, so a warning can no longer turn into a refusal; it is written before the listening line so a reader that
     // stops at that line has already received it.
     preflight::emit_startup_warnings(&warnings);
-    let event = json!({"ok":true,"event":"listening","address":server.address.to_string(),"fingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts,config.wire.id_wire()),"idWire":config.wire.id_wire().label(),"authentication":"jwt-access-token"});
+    let event = json!({"ok":true,"event":"listening","address":server.address.to_string(),"fingerprint":aip_sdk_gen::contract_fingerprint_with_all_extensions(&facts,config.wire.id_wire()),"idWire":config.wire.id_wire().label(),"authentication":"jwt-access-token"});
     if report(&event).is_err() {
         server.shutdown().await.map_err(|_| error("SERVER_STOP", "출력 실패 후 종료 실패"))?;
         #[cfg(feature = "external-brokers")]
@@ -3839,7 +3840,7 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         return Err(error("OUTPUT_IO", "기동 결과 출력 실패"));
     }
     #[cfg(unix)]
-    tokio::select! {result=tokio::signal::ctrl_c()=>{result.map_err(|_|error("SIGNAL_FAILED","종료 signal 실패"))?;spike_v6_transport::log_line!("{}", json!({"event":"stop_cause","cause":"SIGINT"}));server.shutdown().await.map_err(|_|error("SERVER_STOP","서버 종료 실패"))?;},_=termination.recv()=>{spike_v6_transport::log_line!("{}", json!({"event":"stop_cause","cause":"SIGTERM"}));server.shutdown().await.map_err(|_|error("SERVER_STOP","서버 종료 실패"))?;},result=server.wait()=>{result.map_err(|_|error("SERVER_FAILED","서버 실행 실패"))?;},result=async { match broker_worker.as_mut() { Some(worker)=>worker.wait().await, None=>std::future::pending().await } }=>{server.shutdown().await.map_err(|_|error("SERVER_STOP","broker 종료 후 서버 종료 실패"))?;result.map_err(|_|error("BROKER_FAILED","broker worker 실패"))?;return Err(error("BROKER_FAILED","broker worker가 예기치 않게 종료됨"));}}
+    tokio::select! {result=tokio::signal::ctrl_c()=>{result.map_err(|_|error("SIGNAL_FAILED","종료 signal 실패"))?;aip_transport::log_line!("{}", json!({"event":"stop_cause","cause":"SIGINT"}));server.shutdown().await.map_err(|_|error("SERVER_STOP","서버 종료 실패"))?;},_=termination.recv()=>{aip_transport::log_line!("{}", json!({"event":"stop_cause","cause":"SIGTERM"}));server.shutdown().await.map_err(|_|error("SERVER_STOP","서버 종료 실패"))?;},result=server.wait()=>{result.map_err(|_|error("SERVER_FAILED","서버 실행 실패"))?;},result=async { match broker_worker.as_mut() { Some(worker)=>worker.wait().await, None=>std::future::pending().await } }=>{server.shutdown().await.map_err(|_|error("SERVER_STOP","broker 종료 후 서버 종료 실패"))?;result.map_err(|_|error("BROKER_FAILED","broker worker 실패"))?;return Err(error("BROKER_FAILED","broker worker가 예기치 않게 종료됨"));}}
     #[cfg(not(unix))]
     tokio::select! {result=tokio::signal::ctrl_c()=>{result.map_err(|_|error("SIGNAL_FAILED","종료 signal 실패"))?;server.shutdown().await.map_err(|_|error("SERVER_STOP","서버 종료 실패"))?;},result=server.wait()=>{result.map_err(|_|error("SERVER_FAILED","서버 실행 실패"))?;},result=async { match broker_worker.as_mut() { Some(worker)=>worker.wait().await, None=>std::future::pending().await } }=>{server.shutdown().await.map_err(|_|error("SERVER_STOP","broker 종료 후 서버 종료 실패"))?;result.map_err(|_|error("BROKER_FAILED","broker worker 실패"))?;return Err(error("BROKER_FAILED","broker worker가 예기치 않게 종료됨"));}}
     #[cfg(feature = "external-brokers")]
@@ -4348,7 +4349,7 @@ mod managed_config_tests {
         }))
         .unwrap();
         let baseline = infrastructure::build(&defaults).unwrap();
-        assert_eq!(baseline.db_pool, spike_v6_transport::pool::PoolOptions::default());
+        assert_eq!(baseline.db_pool, aip_transport::pool::PoolOptions::default());
         // A service that says nothing about rate limiting still gets one (O-05); only an explicit null opts out.
         let default_limit = baseline.rate_limit.expect("rate limiting is on by default");
         assert_eq!((default_limit.limit, default_limit.window), (600, std::time::Duration::from_secs(60)));
@@ -4386,7 +4387,7 @@ mod managed_config_tests {
         assert_eq!(built.db_pool.acquire_timeout, std::time::Duration::from_millis(3500));
         assert_eq!(built.db_pool.idle_timeout, std::time::Duration::from_millis(120000));
         assert_eq!(built.rate_limit.unwrap().limit, 70);
-        assert!(matches!(built.objects, Some(spike_v6_transport::infrastructure::ObjectStorage::GcsHmac(_))));
+        assert!(matches!(built.objects, Some(aip_transport::infrastructure::ObjectStorage::GcsHmac(_))));
         assert_eq!(built.worker_launch.cgroup_root.as_deref(), Some(std::path::Path::new("/sys/fs/cgroup/aip-workers")));
         let resource_limits = built.worker_launch.resource_limits.unwrap();
         assert_eq!(resource_limits.memory_bytes, 67108864);
@@ -4434,9 +4435,9 @@ mod managed_config_tests {
             }
             value
         };
-        let Some(spike_v6_transport::infrastructure::ObjectStorage::S3(store)) = build(s3(json!({}))).unwrap().objects else { panic!("S3 storage") };
+        let Some(aip_transport::infrastructure::ObjectStorage::S3(store)) = build(s3(json!({}))).unwrap().objects else { panic!("S3 storage") };
         assert_eq!(store.owner_quota(), (10 * 1024 * 1024 * 1024, 1000), "same defaults as local object storage");
-        let Some(spike_v6_transport::infrastructure::ObjectStorage::S3(store)) =
+        let Some(aip_transport::infrastructure::ObjectStorage::S3(store)) =
             build(s3(json!({"max_total_bytes":1048576,"max_objects":7}))).unwrap().objects
         else {
             panic!("S3 storage")
@@ -4545,7 +4546,7 @@ mod managed_config_tests {
         }))
         .unwrap();
         let defaults = infrastructure::build(&defaults).unwrap();
-        assert_eq!(defaults.resource_limits, spike_v6_transport::infrastructure::ResourceLimits::default());
+        assert_eq!(defaults.resource_limits, aip_transport::infrastructure::ResourceLimits::default());
 
         let config: Config = serde_json::from_value(json!({
             "schema":"aip_test",
@@ -4568,7 +4569,7 @@ mod managed_config_tests {
         let partial = infrastructure::build(&partial).unwrap();
         assert_eq!(
             partial.resource_limits,
-            spike_v6_transport::infrastructure::ResourceLimits { jobs: 5, ..spike_v6_transport::infrastructure::ResourceLimits::default() }
+            aip_transport::infrastructure::ResourceLimits { jobs: 5, ..aip_transport::infrastructure::ResourceLimits::default() }
         );
         let calls: Config = serde_json::from_value(json!({
             "schema":"aip_test",
@@ -4681,7 +4682,7 @@ mod managed_config_tests {
     #[test]
     fn mysql_scheme_in_url_is_rejected_when_the_feature_is_not_built() {
         let env_var = "TEST_AIP_DB_URL_REJECT_TEST";
-        for url in ["mysql://baseline:synthetic-secret@127.0.0.1:23306/facereview", "mariadb://baseline:synthetic-secret@127.0.0.1:23306/facereview"]
+        for url in ["mysql://baseline:synthetic-secret@127.0.0.1:23306/synthetic_inventory", "mariadb://baseline:synthetic-secret@127.0.0.1:23306/synthetic_inventory"]
         {
             unsafe { std::env::set_var(env_var, url) };
             let config: Config = serde_json::from_value(json!({
@@ -5176,8 +5177,35 @@ mod binding_generation_tests {
     use super::*;
 
     fn fixture_facts() -> Value {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../product/tests/fixtures/facereview-mysql/facereview.aip");
-        load(&path, false).expect("FaceReview fixture loads").output.execution
+        let source = r#"
+actor Operator
+resource Operator { fields { id: Uuid } }
+resource GaugeReading {
+  fields { id: Uuid; owner: Operator; note: Text(3..80); value: Int(0..100) }
+  rows read when owner = actor
+  expose read { select id, note, value; sort id; budget { rows 20; depth 1; deadline 2s; cost 100 } }
+  transition annotate { allow owner = actor; from true; patch note }
+  expose apply annotate { target id; bulk maxRows 1 }
+  expose create { allow owner = actor; fields owner, note, value }
+  extension read tally {
+    input { reading: GaugeReading.Id }
+    output { value: Int }
+    access read.GaugeReading
+    effect none
+    deadline 2s
+    implementation "measurement.tally"
+  }
+  extension write record {
+    input { reading: GaugeReading.Id; note: Text(3..80) }
+    output { reading: GaugeReading.Id }
+    access GaugeReading.annotate
+    effect db
+    deadline 12s
+    implementation "measurement.record"
+  }
+}
+"#;
+        spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).expect("independent measurement fixture").execution
     }
 
     // Use disposable paths only; no DB, provider, or service is needed.
@@ -5249,7 +5277,7 @@ mod binding_generation_tests {
     fn local_catalog_excludes_internal_actions_and_uses_sdk_fingerprint() {
         let mut facts = fixture_facts();
         let catalog = definition_catalog(&facts, Wire::Decimal);
-        assert_eq!(catalog["contractFingerprint"], spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::DecimalString));
+        assert_eq!(catalog["contractFingerprint"], aip_sdk_gen::contract_fingerprint_with_all_extensions(&facts, IdWire::DecimalString));
         let resource = facts["resources"].as_object().unwrap().keys().next().unwrap().clone();
         facts["resources"][&resource]["exposeApply"]["private_test"] = json!({"internal":true});
         facts["resources"][&resource]["extensions"]["private_test"] = json!({"kind":"write","effect":"db","internal":true});
@@ -5259,12 +5287,12 @@ mod binding_generation_tests {
         assert_eq!(catalog["availabilityScope"], "declared-only");
         assert_eq!(catalog["adapterChecked"], false);
         assert_eq!(catalog["dependenciesChecked"], false);
-        assert_eq!(catalog["readOnlyContractFingerprint"], spike_v5_sdk::contract_fingerprint_with_extensions(&facts, IdWire::DecimalString));
-        assert_eq!(catalog["readDescriptors"], spike_v5_sdk::read_descriptors(&facts));
-        assert_eq!(catalog["applyInputDescriptors"], spike_v5_sdk::apply_input_descriptors(&facts));
-        assert_eq!(catalog["extensionDescriptors"], spike_v5_sdk::extension_descriptors(&facts));
-        assert_eq!(catalog["writeExtensionDescriptors"], spike_v5_sdk::write_extension_descriptors(&facts));
-        let generated = spike_v5_sdk::contract_ts_with_all_extensions(&facts, IdWire::DecimalString);
+        assert_eq!(catalog["readOnlyContractFingerprint"], aip_sdk_gen::contract_fingerprint_with_extensions(&facts, IdWire::DecimalString));
+        assert_eq!(catalog["readDescriptors"], aip_sdk_gen::read_descriptors(&facts));
+        assert_eq!(catalog["applyInputDescriptors"], aip_sdk_gen::apply_input_descriptors(&facts));
+        assert_eq!(catalog["extensionDescriptors"], aip_sdk_gen::extension_descriptors(&facts));
+        assert_eq!(catalog["writeExtensionDescriptors"], aip_sdk_gen::write_extension_descriptors(&facts));
+        let generated = aip_sdk_gen::contract_ts_with_all_extensions(&facts, IdWire::DecimalString);
         for key in ["applyInputDescriptors", "extensionDescriptors", "writeExtensionDescriptors"] {
             if key == "extensionDescriptors" || catalog[key].as_object().is_some_and(|items| !items.is_empty()) {
                 assert!(generated.contains(&format!("export const {key} = {} as const;", catalog[key])));
@@ -5299,9 +5327,9 @@ mod binding_generation_tests {
         assert_eq!(catalog["pinnedFingerprint"], "legacy");
         assert_eq!(
             catalog["legacyFingerprints"]["all-extensions"],
-            spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::DecimalString)
+            aip_sdk_gen::contract_fingerprint_with_all_extensions(&facts, IdWire::DecimalString)
         );
-        assert_eq!(catalog["legacyFingerprints"]["extensions"], spike_v5_sdk::contract_fingerprint_with_extensions(&facts, IdWire::DecimalString));
+        assert_eq!(catalog["legacyFingerprints"]["extensions"], aip_sdk_gen::contract_fingerprint_with_extensions(&facts, IdWire::DecimalString));
         assert_eq!(catalog["canonicalVersion"], "aip-canonical-contract/1");
         assert_ne!(catalog["canonicalFingerprints"]["all-extensions"], catalog["legacyFingerprints"]["all-extensions"]);
         assert_eq!(catalog["model"]["version"], "aip-canonical-contract/1");
@@ -5372,8 +5400,8 @@ mod binding_generation_tests {
         before["resources"][&resource]["transitions"]["private_test"] = json!({"input":[["secret","Text",null]]});
         let mut after = before.clone();
         after["resources"][&resource]["transitions"]["public_test"]["input"] = json!([["delta", "Int", [1, 7]], ["extra", "Text", null]]);
-        let old = spike_v5_sdk::apply_input_descriptors(&before);
-        let new = spike_v5_sdk::apply_input_descriptors(&after);
+        let old = aip_sdk_gen::apply_input_descriptors(&before);
+        let new = aip_sdk_gen::apply_input_descriptors(&after);
         let name = format!("{resource}.public_test");
         let private = format!("{resource}.private_test");
         assert!(old.get(&private).is_none());
@@ -5407,23 +5435,23 @@ mod binding_generation_tests {
             "Child":{"fields":{"id":{"ty":"Id<Child>"},"parent":{"ty":"Ref<Parent>"},"label":{"ty":"Text?"},"private":{"ty":"Text"}},
                 "exposeCreate":{"fields":["parent","label"]}}
         }});
-        let create = spike_v5_sdk::create_contract_descriptors(&before, IdWire::DecimalString);
+        let create = aip_sdk_gen::create_contract_descriptors(&before, IdWire::DecimalString);
         assert_eq!(create["Child"]["fields"]["parent"]["tsType"], "Id<\"Parent\">");
         assert_eq!(create["Child"]["optional"], json!(["label"]));
         assert!(create["Child"]["fields"].get("private").is_none());
-        let compose = spike_v5_sdk::compose_contract_descriptors(&before, IdWire::DecimalString);
+        let compose = aip_sdk_gen::compose_contract_descriptors(&before, IdWire::DecimalString);
         assert_eq!(compose["Parent"]["maxRows"], 3);
         assert_eq!(compose["Parent"]["creates"]["Child"]["constants"], json!(["label"]));
         assert_eq!(compose["Parent"]["creates"]["Child"]["sources"]["id"]["tsType"], "Id<\"Parent\">");
-        let legacy = spike_v5_sdk::compose_contract_descriptors(&before, IdWire::Legacy);
+        let legacy = aip_sdk_gen::compose_contract_descriptors(&before, IdWire::Legacy);
         assert_eq!(legacy["Parent"]["creates"]["Child"]["sources"]["id"]["tsType"], "string");
-        let aggregates = spike_v5_sdk::aggregate_contract_descriptors(&before);
+        let aggregates = aip_sdk_gen::aggregate_contract_descriptors(&before);
         assert_eq!(aggregates["Parent.count"]["ty"], "Int");
         assert!(aggregates.get("Parent.hidden").is_none());
         let mut after = before.clone();
         after["resources"]["Child"]["fields"]["label"]["ty"] = json!("Text");
         after["resources"]["Parent"]["exposeCompose"]["creates"]["Child"]["sources"][0]["ty"] = json!("Text");
-        let next = spike_v5_sdk::compose_contract_descriptors(&after, IdWire::DecimalString);
+        let next = aip_sdk_gen::compose_contract_descriptors(&after, IdWire::DecimalString);
         let diff = compose_change_details(&compose, &next);
         assert_eq!(diff["Parent"]["createDetails"]["Child"]["members"]["fields"]["changed"], json!(["label"]));
         assert_eq!(diff["Parent"]["createDetails"]["Child"]["members"]["sources"]["changed"], json!(["id"]));
@@ -5524,8 +5552,8 @@ mod binding_generation_tests {
 
     #[test]
     fn local_read_explanation_is_not_an_execution_or_authorization_result() {
-        let source = include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip");
-        let facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).unwrap().execution;
+        let source = include_str!("../../../crates/aip-definition/fixture/recruitment.aip");
+        let facts = aip_definition::load_str(source, aip_definition::Form::A).unwrap().execution;
         let request = json!({"read":"Recruitment","select":["id"],"limit":1});
         let report = explain_read(&facts, &request, Wire::Decimal, None, "2026-12-06T00:00:00Z", false).unwrap();
         assert_eq!(report["executed"], false);
@@ -5534,7 +5562,7 @@ mod binding_generation_tests {
         assert_eq!(report["adapterChecked"], false);
         assert_eq!(report["costMeasured"], false);
         assert_eq!(report["runtimePreparationChecked"], false);
-        assert_eq!(report["executionDigest"], spike_v1_fixture::digest(&facts));
+        assert_eq!(report["executionDigest"], aip_definition::digest(&facts));
         assert_eq!(report["contractFingerprint"], definition_catalog(&facts, Wire::Decimal)["contractFingerprint"]);
         assert!(report.get("sql").is_none());
         assert!(report.get("params").is_none());
@@ -5549,7 +5577,7 @@ mod binding_generation_tests {
             expose create { fields n; allow actor != null } \
             transition inc { input { qty: Int(1..9) }; from true; allow actor != null; to n = n + input.qty } \
             expose apply inc { target id; bulk maxRows 3 } }";
-        let facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).unwrap().execution;
+        let facts = aip_definition::load_str(source, aip_definition::Form::A).unwrap().execution;
         let request = json!({"apply":"Item.inc","target":{"ids":["17293","2"]},"input":{"qty":4}});
         let report = explain_write(&facts, &request, Wire::Decimal).unwrap();
         assert_eq!(report["structuralPreflightPassed"], true);
@@ -5562,7 +5590,7 @@ mod binding_generation_tests {
         assert_eq!(report["plan"]["isolation"], "read committed");
         assert_eq!(report["plan"]["writeDeadlineMs"], 2000);
         assert_eq!(report["contractFingerprint"], definition_catalog(&facts, Wire::Decimal)["contractFingerprint"]);
-        assert_eq!(report["executionDigest"], spike_v1_fixture::digest(&facts));
+        assert_eq!(report["executionDigest"], aip_definition::digest(&facts));
         for key in [
             "executed",
             "authorizationChecked",
@@ -5616,7 +5644,7 @@ mod binding_generation_tests {
             resource Counter { fields { id: Id; owner: Member; code: Text(1..20); hits: Int(0..100) } rows read when owner = actor unique owner, code \
             expose create { allow owner = actor; fields owner, code, hits } transition bump { from true; allow owner = actor; to hits = hits + 1 } \
             expose apply bump { target id; bulk maxRows 1 } expose upsert { key owner, code; onConflict bump } }";
-        let facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).unwrap().execution;
+        let facts = aip_definition::load_str(source, aip_definition::Form::A).unwrap().execution;
         let request = json!({"upsert":"Counter","values":{"owner":"1","code":"private-marker","hits":0}});
         let report = explain_write(&facts, &request, Wire::Decimal).unwrap();
         assert_eq!(report["plan"]["kind"], "upsert");
@@ -5634,7 +5662,7 @@ mod binding_generation_tests {
         }
         let catalog = definition_catalog(&facts, Wire::Decimal);
         assert_eq!(catalog["upsert"], json!([{"name":"Counter","key":["owner","code"],"onConflict":"bump"}]));
-        let plain = spike_v1_fixture::load_str(&source.replace(" expose upsert { key owner, code; onConflict bump }", ""), spike_v1_fixture::Form::A)
+        let plain = aip_definition::load_str(&source.replace(" expose upsert { key owner, code; onConflict bump }", ""), aip_definition::Form::A)
             .unwrap()
             .execution;
         assert!(definition_catalog(&plain, Wire::Decimal).get("upsert").is_none());
@@ -5648,7 +5676,7 @@ mod binding_generation_tests {
     #[test]
     fn local_compose_explanation_checks_steps_and_source_without_echoing_values() {
         let source = include_str!("../../../plan-docs/expressiveness-1.0/fixtures/s17_compose_copy.aip");
-        let facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).unwrap().execution;
+        let facts = aip_definition::load_str(source, aip_definition::Form::A).unwrap().execution;
         let request = json!({"compose":"Cart","targets":{"ids":["1","2"]},"steps":[{"transition":"checkout"}]});
         let report = explain_write(&facts, &request, Wire::Decimal).unwrap();
         assert_eq!(report["plan"]["kind"], "compose");
@@ -5703,7 +5731,7 @@ mod binding_generation_tests {
         assert_eq!(rejected["reason"], "EOF");
         assert!(rejected["message"].as_str().unwrap().contains("line 2, column"));
         assert!(!rejected.to_string().contains("private-marker"));
-        fs::write(&path, vec![b'x'; spike_v6_transport::MAX_BODY + 1]).unwrap();
+        fs::write(&path, vec![b'x'; aip_transport::MAX_BODY + 1]).unwrap();
         assert_eq!(read_author_request(&path).unwrap_err()["code"], "INPUT_TOO_LARGE");
         fs::write(&path, "{}").unwrap();
         assert_eq!(read_author_request(&path).unwrap(), json!({}));
@@ -5711,8 +5739,8 @@ mod binding_generation_tests {
 
     #[test]
     fn extension_explanation_uses_public_read_descriptor_and_native_input_validation() {
-        let source = include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip");
-        let mut facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).unwrap().execution;
+        let source = include_str!("../../../crates/aip-definition/fixture/recruitment.aip");
+        let mut facts = aip_definition::load_str(source, aip_definition::Form::A).unwrap().execution;
         let name = "Recruitment.stats";
         let report = explain_extension(&facts, name, Wire::Decimal, None).unwrap();
         assert_eq!(report["kind"], "read");
@@ -5742,16 +5770,16 @@ mod binding_generation_tests {
     #[test]
     fn extension_explanation_reuses_write_validation_and_isolation_without_invocation() {
         let mut facts = fixture_facts();
-        let name = "VideoRequest.recommend";
-        let user = "123e4567-e89b-12d3-a456-426614174000";
-        let valid = json!({"user":user,"youtube_url_list":"private-marker"});
+        let name = "GaugeReading.record";
+        let reading = "123e4567-e89b-12d3-a456-426614174000";
+        let valid = json!({"reading":reading,"note":"private-marker"});
         let report = explain_extension(&facts, name, Wire::Decimal, Some(&valid)).unwrap();
         assert_eq!(report["kind"], "write");
         assert_eq!(report["effect"], "db");
-        assert_eq!(report["deadlineMs"], 20000);
+        assert_eq!(report["deadlineMs"], 12000);
         assert_eq!(report["contract"], definition_catalog(&facts, Wire::Decimal)["writeExtensionDescriptors"][name]);
         assert_eq!(report["contractFingerprint"], definition_catalog(&facts, Wire::Decimal)["contractFingerprint"]);
-        assert_eq!(report["executionDigest"], spike_v1_fixture::digest(&facts));
+        assert_eq!(report["executionDigest"], aip_definition::digest(&facts));
         assert_eq!(report["inputValidated"], true);
         assert_eq!(report["idempotencyKeyRequired"], true);
         for key in [
@@ -5769,17 +5797,17 @@ mod binding_generation_tests {
             assert_eq!(report[key], false, "{key}");
         }
         assert!(!report.to_string().contains("private-marker"));
-        assert!(!report.to_string().contains("slice14g_request"));
+        assert!(!report.to_string().contains("measurement.record"));
         assert_eq!(explain_extension(&facts, name, Wire::Decimal, None).unwrap()["inputValidated"], false);
-        for invalid in [json!({}), json!({"user":user,"youtube_url_list":"x"}), json!({"user":1,"youtube_url_list":"private-marker"})] {
+        for invalid in [json!({}), json!({"reading":reading,"note":"x"}), json!({"reading":1,"note":"private-marker"})] {
             let rejected = explain_extension(&facts, name, Wire::Decimal, Some(&invalid)).unwrap_err();
             assert_eq!(rejected["code"], "WIRE.BAD_VALUE");
             assert!(!rejected.to_string().contains("private-marker"));
         }
-        facts["resources"]["VideoRequest"]["exposeCreate"]["isolation"] = json!("serializable");
+        facts["resources"]["GaugeReading"]["exposeCreate"]["isolation"] = json!("serializable");
         assert_eq!(explain_extension(&facts, name, Wire::Decimal, None).unwrap()["postgresIsolation"], "serializable");
-        assert_eq!(explain_extension(&facts, "User.startWatching", Wire::Decimal, None).unwrap_err()["code"], "WIRE.NOT_EXPOSED");
-        facts["resources"]["VideoRequest"]["extensions"]["recommend"]["effect"] = json!("none");
+        assert_eq!(explain_extension(&facts, "Operator.unknown", Wire::Decimal, None).unwrap_err()["code"], "WIRE.NOT_EXPOSED");
+        facts["resources"]["GaugeReading"]["extensions"]["record"]["effect"] = json!("none");
         assert_eq!(explain_extension(&facts, name, Wire::Decimal, Some(&valid)).unwrap_err()["code"], "WIRE.NOT_EXPOSED");
     }
 
@@ -5796,7 +5824,7 @@ operation read textLength {
   implementation "compute.textLength"
 }
 "#;
-        let facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).expect("operation fixture").execution;
+        let facts = aip_definition::load_str(source, aip_definition::Form::A).expect("operation fixture").execution;
         let report = explain_operation(&facts, "textLength", Wire::Decimal, None).expect("declared operation");
         let catalog = definition_catalog(&facts, Wire::Decimal);
         assert_eq!(report["contract"], catalog["operations"]["textLength"]);
@@ -5835,7 +5863,7 @@ operation read textLength {
     fn read_only_ts_binding_uses_the_runtime_read_extension_fingerprint() {
         let facts = fixture_facts();
         let (module, fingerprint) = generate_binding(&facts, "@aip/sdk", Wire::Decimal, BindingLanguage::Ts, true).unwrap();
-        assert_eq!(fingerprint, spike_v5_sdk::contract_fingerprint_with_extensions(&facts, Wire::Decimal.id_wire()));
+        assert_eq!(fingerprint, aip_sdk_gen::contract_fingerprint_with_extensions(&facts, Wire::Decimal.id_wire()));
         assert!(module.contains("ExtensionContract"));
         assert!(!module.contains("WriteExtensionContract"));
         assert!(!module.contains("writeExtensionDescriptors"));
@@ -5858,13 +5886,13 @@ operation read textLength {
     fn default_ts_binding_keeps_all_write_extensions() {
         let facts = fixture_facts();
         let (module, fingerprint) = generate_binding(&facts, "@aip/sdk", Wire::Decimal, BindingLanguage::Ts, false).unwrap();
-        assert_eq!(fingerprint, spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, Wire::Decimal.id_wire()));
+        assert_eq!(fingerprint, aip_sdk_gen::contract_fingerprint_with_all_extensions(&facts, Wire::Decimal.id_wire()));
         assert!(module.contains("WriteExtensionContract"));
         assert!(module.contains("writeExtensionDescriptors"));
     }
 }
 
-fn external_mapping(config: &Config) -> Result<Option<spike_v2_read::external::Mapping>, Value> {
+fn external_mapping(config: &Config) -> Result<Option<aip_read::external::Mapping>, Value> {
     config
         .external_mapping
         .as_ref()

@@ -1,9 +1,9 @@
 //! One surface over the three code registries (founder decision 2026-10-13, audit F9).
 //!
 //! Every code is `AREA.NAME`:
-//! - `DEF`: a diagnostic of the product definition checker (`aip service check`), registry in `spike-v1-fixture`
-//! - `WIRE`: an error the product HTTP API answers with, registry in `spike-v6-transport`
-//! - `CLIENT`: an error the SDKs (TypeScript, Python) raise themselves, registry in `spike-v6-transport`
+//! - `DEF`: a diagnostic of the product definition checker (`aip service check`), registry in `aip-definition`
+//! - `WIRE`: an error the product HTTP API answers with, registry in `aip-transport`
+//! - `CLIENT`: an error the SDKs (TypeScript, Python) raise themselves, registry in `aip-transport`
 //! - `POC`: the PoC language: checker (`POC.E100`, `POC.W603`), Core IR validation (`POC.I110`) and the PoC runtime
 //!   (`POC.INPUT.INVALID`), registry in `aip-ir`
 //!

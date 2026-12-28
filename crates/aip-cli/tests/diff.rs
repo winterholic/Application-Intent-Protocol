@@ -65,7 +65,7 @@ fn expect(edit: impl Fn(&str) -> String, level: Level, rule: &str) {
 #[test]
 fn a_program_against_itself_has_no_differences() {
     assert!(changes(|s| s.to_string()).is_empty());
-    for example in ["ariari", "cms", "saas", "shop"] {
+    for example in ["equipment", "cms", "saas", "shop"] {
         let src = std::fs::read_to_string(format!("{}/../../examples/{example}/app.aipoc", env!("CARGO_MANIFEST_DIR"))).expect("example");
         let c = core(&src);
         assert!(compare(&c, &c).is_empty(), "{example} differs from itself");

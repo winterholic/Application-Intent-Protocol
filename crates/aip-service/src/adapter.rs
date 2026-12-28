@@ -108,7 +108,7 @@ impl Adapter {
 }
 
 /// `external_mapping` for a command that cannot work without one (adopting or serving an existing MySQL business database).
-pub(crate) fn required_mapping(config: &Config) -> Result<spike_v2_read::external::Mapping, Value> {
+pub(crate) fn required_mapping(config: &Config) -> Result<aip_read::external::Mapping, Value> {
     external_mapping(config)?.ok_or_else(|| error("EXTERNAL_MAPPING_REQUIRED", "external_mapping 설정이 필요함"))
 }
 

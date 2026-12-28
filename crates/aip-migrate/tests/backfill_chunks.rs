@@ -6,7 +6,7 @@ use aip_migrate::{
     init, plan, preflight,
 };
 use serde_json::{Value, json};
-use spike_v1_fixture::{Form, load_str};
+use aip_definition::{Form, load_str};
 use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::Duration,

@@ -1,6 +1,6 @@
-use spike_v2_read::id_wire::IdWire;
+use aip_read::id_wire::IdWire;
 use std::{fs, process::Command};
-const APP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../spikes/spike-v1-fixture/fixture/recruitment.aip");
+const APP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/aip-definition/fixture/recruitment.aip");
 #[test]
 fn gen_uses_the_same_extension_contract_as_the_server() {
     let out = std::env::temp_dir().join(format!("aip-extension-cli-{}.ts", std::process::id()));
@@ -13,9 +13,9 @@ fn gen_uses_the_same_extension_contract_as_the_server() {
     let content = fs::read_to_string(&out).unwrap();
     fs::remove_file(&out).unwrap();
     assert!(content.contains("ExtensionBinding<Contract, ApplyContract, ExtensionContract>"));
-    let facts = spike_v1_fixture::load_str(&fs::read_to_string(APP).unwrap(), spike_v1_fixture::Form::A).unwrap().execution;
+    let facts = aip_definition::load_str(&fs::read_to_string(APP).unwrap(), aip_definition::Form::A).unwrap().execution;
     let event: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
-    assert_eq!(event["fingerprint"], spike_v5_sdk::contract_fingerprint_with_extensions(&facts, IdWire::DecimalString));
+    assert_eq!(event["fingerprint"], aip_sdk_gen::contract_fingerprint_with_extensions(&facts, IdWire::DecimalString));
 }
 
 #[test]

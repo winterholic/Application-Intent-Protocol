@@ -32,7 +32,7 @@ fn check(name: &str, actual: &[u8], update: bool, failures: &mut Vec<String>) {
 fn contract_and_client_match_golden() {
     let update = std::env::var("AIP_UPDATE_GOLDEN").is_ok_and(|v| v == "1");
     let mut failures = Vec::new();
-    for app in ["ariari", "shop", "saas", "cms"] {
+    for app in ["equipment", "shop", "saas", "cms"] {
         let src = root().join(format!("examples/{app}/app.aipoc"));
         let src = src.to_string_lossy();
 
@@ -53,7 +53,7 @@ fn contract_and_client_match_golden() {
 /// The contract is what every client sees; names of server secrets and how a provider must sign are for operators only.
 #[test]
 fn public_contract_carries_no_operator_information() {
-    for app in ["ariari", "shop", "saas", "cms"] {
+    for app in ["equipment", "shop", "saas", "cms"] {
         let src = root().join(format!("examples/{app}/app.aipoc"));
         let out = aip(&["contract", &src.to_string_lossy()]);
         assert!(out.status.success(), "aip contract {app} failed");

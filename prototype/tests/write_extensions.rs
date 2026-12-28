@@ -1,6 +1,6 @@
 static NEXT_DIR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 use std::{fs, path::PathBuf, process::Command};
-const APP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../spikes/spike-v6-transport/tests/fixtures/write-extension.aip");
+const APP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/aip-transport/tests/fixtures/write-extension.aip");
 struct OwnedDir(PathBuf);
 impl Drop for OwnedDir {
     fn drop(&mut self) {

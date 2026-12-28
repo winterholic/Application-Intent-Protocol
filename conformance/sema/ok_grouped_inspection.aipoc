@@ -1,0 +1,16 @@
+// no prelude
+use postgres
+use auth
+actor Inspector via auth.oidc(google)
+entity Inspector { name: Text(1..80) }
+entity Workshop { name: Text(1..100) }
+enum CheckState { WAITING COMPLETE }
+entity Inspection {
+  workshop: Workshop
+  state: CheckState = WAITING
+}
+command CompleteInspections(targets: Set<Inspection> max 30) {
+  let workshop = same(targets item: item.workshop) else DIFFERENT_WORKSHOPS
+  allow authenticated
+  do { update targets set state = COMPLETE }
+}

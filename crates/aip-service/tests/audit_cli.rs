@@ -35,7 +35,7 @@ async fn operator_reads_audit_rows_newest_first_with_filters_and_a_cursor() {
     let infra = aip_execution::infrastructure_schema(&schema).unwrap();
     let config = std::env::temp_dir().join(format!("{schema}.json"));
     let _cleanup = Cleanup(vec![schema.clone(), infra.clone()], config.clone());
-    let facts = spike_v1_fixture::load_str(include_str!("../../../spikes/spike-v6-transport/tests/fixtures/audit.aip"), spike_v1_fixture::Form::A)
+    let facts = aip_definition::load_str(include_str!("../../../crates/aip-transport/tests/fixtures/audit.aip"), aip_definition::Form::A)
         .unwrap()
         .execution;
     aip_migrate::init_with_wire(DB, &schema, &facts, "safe").await.unwrap();
@@ -52,8 +52,8 @@ async fn operator_reads_audit_rows_newest_first_with_filters_and_a_cursor() {
     let missing = cli(&config, list()).await.unwrap_err();
     assert_eq!(missing["code"], "AUDIT_UNAVAILABLE", "{missing}");
 
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
-    // The table the server installs at start (same columns as `spike_v3_write::audit_ddl`).
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
+    // The table the server installs at start (same columns as `aip_write::audit_ddl`).
     db.batch_execute(&format!(
         "CREATE SCHEMA {infra}; CREATE TABLE {infra}.aip_audit(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, recorded_at timestamptz NOT NULL DEFAULT now(), \
          actor_id bigint, via text NOT NULL, request_key text, resource text NOT NULL, transition text NOT NULL, target_id bigint NOT NULL, \

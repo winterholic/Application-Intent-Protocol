@@ -95,7 +95,7 @@ fn options() -> Options {
                 uuid(21)
             ),
         ],
-        infrastructure: spike_v6_transport::infrastructure::Infrastructure::default(),
+        infrastructure: aip_transport::infrastructure::Infrastructure::default(),
     }
 }
 

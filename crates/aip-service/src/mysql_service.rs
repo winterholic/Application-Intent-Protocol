@@ -7,7 +7,7 @@ use aip_migrate::mysql_catalog::CatalogError;
 use aip_migrate::mysql_driver::{MysqlDeploymentFence, MysqlDriver, mysql_async};
 use mysql_async::TxOpts;
 use mysql_async::prelude::Queryable;
-use spike_v2_read::external::Mapping;
+use aip_read::external::Mapping;
 
 const DB_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -43,14 +43,14 @@ pub(crate) fn driver_for(config: &Config, url: &str) -> Result<MysqlDriver, Valu
 }
 
 async fn configure_optional_read_adapters(
-    infrastructure: &mut spike_v6_transport::infrastructure::Infrastructure,
+    infrastructure: &mut aip_transport::infrastructure::Infrastructure,
     workers: Option<&Workers>,
     uri_for: impl Fn(&str) -> Option<String>,
 ) -> Result<(), Value> {
     let Some(workers) = workers else { return Ok(()) };
     if let Some(store) = &workers.mongo {
         let uri = uri_for(&store.uri_env).ok_or_else(|| error("MONGO_CAPABILITY_CONFIG", "Mongo URI 환경 변수가 설정되지 않음"))?;
-        let driver = spike_v4_worker::MongoDriverCapability::connect(
+        let driver = aip_worker::MongoDriverCapability::connect(
             &uri,
             &store.database,
             store.max_pool_size,
@@ -74,7 +74,7 @@ async fn configure_optional_read_adapters(
     if let Some(store) = &workers.redis {
         let uri = uri_for(&store.uri_env).ok_or_else(|| error("REDIS_CAPABILITY_CONFIG", "Redis URI 환경 변수가 설정되지 않음"))?;
         let ca = store.tls_ca_file.as_deref().map(|path| read_bounded(path, CONFIG_BYTES, "REDIS_CA_IO")).transpose()?;
-        let driver = spike_v4_worker::RedisDriverCapability::connect_with_tls(
+        let driver = aip_worker::RedisDriverCapability::connect_with_tls(
             &uri,
             ca.as_deref().map(str::as_bytes),
             store.prefixes.clone(),
@@ -131,18 +131,18 @@ struct ActorResource {
     uuid: bool,
 }
 
-fn map_auth(error: aip_auth::AuthError) -> spike_v6_transport::auth::AuthError {
+fn map_auth(error: aip_auth::AuthError) -> aip_transport::auth::AuthError {
     error.into_transport()
 }
 
 impl MysqlAuthenticator {
-    async fn session(&self, token: &str) -> Result<spike_v6_transport::auth::Session, spike_v6_transport::auth::AuthError> {
+    async fn session(&self, token: &str) -> Result<aip_transport::auth::Session, aip_transport::auth::AuthError> {
         self.verified(token).await.map(|(session, _)| session)
     }
 
     /// The session of a token and the login session id it carries (present when the service logs users in itself).
-    async fn verified(&self, token: &str) -> Result<(spike_v6_transport::auth::Session, Option<String>), spike_v6_transport::auth::AuthError> {
-        use spike_v6_transport::auth::AuthError;
+    async fn verified(&self, token: &str) -> Result<(aip_transport::auth::Session, Option<String>), aip_transport::auth::AuthError> {
+        use aip_transport::auth::AuthError;
         let claims = self.verifier.verify_token(token).await.map_err(map_auth)?;
         let mut conn = tokio::time::timeout(DB_TIMEOUT, self.driver.get_conn_with_timeout())
             .await
@@ -201,14 +201,14 @@ impl MysqlAuthenticator {
                 Some(found.ok_or(AuthError::Rejected("auth.actor_missing"))?)
             }
         };
-        let grant = spike_v6_transport::auth::DurablePrincipal {
+        let grant = aip_transport::auth::DurablePrincipal {
             issuer: claims.issuer,
             subject: claims.subject,
             actor_id,
             issued_at: claims.issued_at,
             min_iat,
         };
-        spike_v6_transport::auth::Session::new_durable(grant, claims.expires_at).map(|mut session| {
+        aip_transport::auth::Session::new_durable(grant, claims.expires_at).map(|mut session| {
             session.actor_resource_id = public_id;
             (session, login_session)
         })
@@ -219,20 +219,20 @@ impl super::mysql_auth::BearerVerifier for MysqlAuthenticator {
     fn verify<'a>(
         &'a self,
         token: &'a str,
-    ) -> spike_v2_read::backend::BackendFuture<'a, Result<(spike_v6_transport::auth::Session, String), spike_v6_transport::auth::AuthError>> {
+    ) -> aip_read::backend::BackendFuture<'a, Result<(aip_transport::auth::Session, String), aip_transport::auth::AuthError>> {
         Box::pin(async move {
             let (session, login_session) = self.verified(token).await?;
-            Ok((session, login_session.ok_or(spike_v6_transport::auth::AuthError::BadSignature)?))
+            Ok((session, login_session.ok_or(aip_transport::auth::AuthError::BadSignature)?))
         })
     }
 }
 
-impl spike_v6_transport::auth::Authenticator for MysqlAuthenticator {
+impl aip_transport::auth::Authenticator for MysqlAuthenticator {
     fn verify_session<'a>(
         &'a self,
         token: &'a str,
     ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<spike_v6_transport::auth::Session, spike_v6_transport::auth::AuthError>> + Send + 'a>,
+        Box<dyn std::future::Future<Output = Result<aip_transport::auth::Session, aip_transport::auth::AuthError>> + Send + 'a>,
     > {
         Box::pin(self.session(token))
     }
@@ -289,8 +289,8 @@ async fn bind_principal_with_policy(
     }
     let actor_resource = facts["actor"].as_str().unwrap_or("principal");
     let view = sqlgen::snake(actor_resource);
-    let handle: i64 = if spike_v2_read::id_wire::id_kind(facts, actor_resource) == "uuid" {
-        let id = spike_v2_read::id_wire::parse_uuid(actor).map_err(|_| error("BAD_PRINCIPAL", "actor는 정규 UUID 문자열이어야 함"))?.to_string();
+    let handle: i64 = if aip_read::id_wire::id_kind(facts, actor_resource) == "uuid" {
+        let id = aip_read::id_wire::parse_uuid(actor).map_err(|_| error("BAD_PRINCIPAL", "actor는 정규 UUID 문자열이어야 함"))?.to_string();
         let present: Option<i64> = tx
             .exec_first(format!("SELECT 1 FROM `{schema}`.`{view}` WHERE `id` = ?"), (id.as_str(),))
             .await
@@ -310,7 +310,7 @@ async fn bind_principal_with_policy(
             .ok_or_else(|| error("BAD_PRINCIPAL", "UUID 신원 연결 실패"))?
     } else {
         let handle =
-            spike_v2_read::id_wire::parse_id(&json!(actor), IdWire::DecimalString).map_err(|_| error("BAD_PRINCIPAL", "actor 숫자 Id 형식 오류"))?;
+            aip_read::id_wire::parse_id(&json!(actor), IdWire::DecimalString).map_err(|_| error("BAD_PRINCIPAL", "actor 숫자 Id 형식 오류"))?;
         if handle <= 0 {
             return Err(error("BAD_PRINCIPAL", "actor 숫자 Id는 양수여야 함"));
         }
@@ -323,7 +323,7 @@ async fn bind_principal_with_policy(
                 return Err(error("BAD_PRINCIPAL", "actor resource 행이 없음"));
             }
         }
-        if id_wire == IdWire::SafeNumber && handle > spike_v2_read::id_wire::MAX_SAFE_ID {
+        if id_wire == IdWire::SafeNumber && handle > aip_read::id_wire::MAX_SAFE_ID {
             return Err(error("BAD_PRINCIPAL", "safe wire의 actor 안전 정수 상한 초과"));
         }
         tx.exec_drop(format!("INSERT IGNORE INTO `{schema}`.`aip_actors` (id) VALUES (?)"), (handle,))
@@ -448,7 +448,7 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     let deployed = deployment.facts;
     let actor_name = deployed["actor"].as_str().unwrap_or("principal");
     let actor = (deployed["actorMode"] != "principal" && deployed["resources"].get(actor_name).is_some_and(Value::is_object))
-        .then(|| ActorResource { view: sqlgen::snake(actor_name), uuid: spike_v2_read::id_wire::id_kind(&deployed, actor_name) == "uuid" });
+        .then(|| ActorResource { view: sqlgen::snake(actor_name), uuid: aip_read::id_wire::id_kind(&deployed, actor_name) == "uuid" });
     let tenant_model = if config.tenancy.is_some() { Some(super::mysql_tenancy::model(&config, &deployed)?) } else { None };
     let mut infrastructure = infrastructure::build(&config)?;
     let issuer = config.auth.issuer.clone();
@@ -562,9 +562,9 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
             .map_err(|message| error("TENANCY_NOT_READY", &message))?;
         infrastructure.tenant_membership =
             Some(Arc::new(super::mysql_tenancy::MysqlMembership::new(driver.clone(), &config.schema, &deployed, &model)));
-        infrastructure.tenancy = Some(Arc::new(spike_v6_transport::tenancy::TenancyRuntime { model, schema: config.schema.clone() }));
+        infrastructure.tenancy = Some(Arc::new(aip_transport::tenancy::TenancyRuntime { model, schema: config.schema.clone() }));
     }
-    let has_jobs = spike_v1_fixture::jobs::declares_jobs(&deployed);
+    let has_jobs = aip_definition::jobs::declares_jobs(&deployed);
     // OPS-01: the manifest is pinned to the contract surface this deployment serves, and to the marker `deployment` just verified.
     let receipt = json!({"ok": true, "schema": config.schema, "factsDigest": deployment.facts_digest});
     infrastructure.compatibility = crate::build_compatibility(
@@ -608,12 +608,12 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     }
     let read_adapters = infrastructure.catalog()["readAdapters"].clone();
     let options =
-        spike_v6_transport::server::ServerOptions { allowed_origins: config.allowed_origins, developer_diagnostics: config.developer_diagnostics };
+        aip_transport::server::ServerOptions { allowed_origins: config.allowed_origins, developer_diagnostics: config.developer_diagnostics };
     #[cfg(unix)]
     let mut termination =
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).map_err(|_| error("SIGNAL_CONFIG", "종료 signal 등록 실패"))?;
     let enable_worker_writes = config.workers.as_ref().is_some_and(|workers| workers.enable_writes);
-    let mut server = spike_v6_transport::server::listen_relational_with_worker_writes(
+    let mut server = aip_transport::server::listen_relational_with_worker_writes(
         deployed.clone(),
         config.wire.id_wire(),
         config.listen,
@@ -629,7 +629,7 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     // The server is bound, so a warning can no longer turn into a refusal; it is written before the listening line so a reader that
     // stops at that line has already received it.
     preflight::emit_startup_warnings(&warnings);
-    let fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(&deployed, config.wire.id_wire());
+    let fingerprint = aip_sdk_gen::contract_fingerprint_with_all_extensions(&deployed, config.wire.id_wire());
     let event = mysql_listening_event(server.address, fingerprint, config.wire.id_wire().label(), read_adapters);
     if report(&event).is_err() {
         server.shutdown().await.map_err(|_| error("SERVER_STOP", "출력 실패 후 종료 실패"))?;
@@ -637,8 +637,8 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     }
     #[cfg(unix)]
     tokio::select! {
-        result = tokio::signal::ctrl_c() => { result.map_err(|_| error("SIGNAL_FAILED", "종료 signal 실패"))?; spike_v6_transport::log_line!("{}", json!({"event":"stop_cause","cause":"SIGINT"})); server.shutdown().await.map_err(|_| error("SERVER_STOP", "서버 종료 실패"))?; },
-        _ = termination.recv() => { spike_v6_transport::log_line!("{}", json!({"event":"stop_cause","cause":"SIGTERM"})); server.shutdown().await.map_err(|_| error("SERVER_STOP", "서버 종료 실패"))?; },
+        result = tokio::signal::ctrl_c() => { result.map_err(|_| error("SIGNAL_FAILED", "종료 signal 실패"))?; aip_transport::log_line!("{}", json!({"event":"stop_cause","cause":"SIGINT"})); server.shutdown().await.map_err(|_| error("SERVER_STOP", "서버 종료 실패"))?; },
+        _ = termination.recv() => { aip_transport::log_line!("{}", json!({"event":"stop_cause","cause":"SIGTERM"})); server.shutdown().await.map_err(|_| error("SERVER_STOP", "서버 종료 실패"))?; },
         result = server.wait() => { result.map_err(|_| error("SERVER_FAILED", "서버 실행 실패"))?; },
     }
     #[cfg(not(unix))]
@@ -737,7 +737,7 @@ mod tests {
         let mongo_uri = std::env::var("AIP_TEST_MONGO_URL").expect("start the native-stores Mongo fixture");
         let redis_uri = std::env::var("AIP_TEST_REDIS_URL").expect("start the native-stores Redis fixture");
 
-        let mut no_workers = spike_v6_transport::infrastructure::Infrastructure::default();
+        let mut no_workers = aip_transport::infrastructure::Infrastructure::default();
         configure_optional_read_adapters(&mut no_workers, None, |_| panic!("unconfigured adapters must not read URI values")).await.unwrap();
         assert_eq!(
             no_workers.catalog()["readAdapters"],
@@ -749,7 +749,7 @@ mod tests {
 
         for (mongo, redis) in [(false, false), (true, false), (false, true), (true, true)] {
             let workers = read_worker_config(mongo, redis, 2_000);
-            let mut infrastructure = spike_v6_transport::infrastructure::Infrastructure::default();
+            let mut infrastructure = aip_transport::infrastructure::Infrastructure::default();
             configure_optional_read_adapters(&mut infrastructure, Some(&workers), |name| adapter_uri(name, &mongo_uri, &redis_uri)).await.unwrap();
 
             let discovery = infrastructure.catalog();
@@ -778,7 +778,7 @@ mod tests {
     async fn configured_unreachable_adapters_fail_startup_without_leaking_uri() {
         for (mongo, redis, expected_code) in [(true, false, "MONGO_CAPABILITY_UNAVAILABLE"), (false, true, "REDIS_CAPABILITY_UNAVAILABLE")] {
             let workers = read_worker_config(mongo, redis, 100);
-            let mut infrastructure = spike_v6_transport::infrastructure::Infrastructure::default();
+            let mut infrastructure = aip_transport::infrastructure::Infrastructure::default();
             let unavailable = if mongo { "mongodb://127.0.0.1:15443/aip_test_slice13a" } else { "redis://127.0.0.1:15443/" };
             let result = configure_optional_read_adapters(&mut infrastructure, Some(&workers), |name| match name {
                 "TEST_MONGO_URI" => Some("mongodb://127.0.0.1:15443/aip_test_slice13a".into()),
@@ -801,7 +801,7 @@ mod tests {
     }
 
     async fn configure_redis_tls(workers: &Workers, uri: &str) -> Result<Value, Value> {
-        let mut infrastructure = spike_v6_transport::infrastructure::Infrastructure::default();
+        let mut infrastructure = aip_transport::infrastructure::Infrastructure::default();
         configure_optional_read_adapters(&mut infrastructure, Some(workers), |name| (name == "TEST_REDIS_URI").then(|| uri.to_owned()))
             .await
             .map(|()| infrastructure.catalog())

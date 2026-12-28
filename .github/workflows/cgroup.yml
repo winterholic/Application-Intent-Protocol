@@ -103,7 +103,7 @@ jobs:
           if [[ '${{ matrix.condition }}' == 'isolated-node-first' ]]; then
             echo 'first_runtime_action=production WorkerLaunchConfig::probe(Node) via command_spec Auto/LinuxBubblewrap, node --version' | tee -a "$evidence"
             set +e
-            cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --lib isolation::startup_experiment::run_isolated_node_version_once --locked --target-dir target -- --ignored --exact --nocapture 2>&1 | tee -a "$evidence"
+            cargo test --manifest-path crates/aip-worker/Cargo.toml --lib isolation::startup_experiment::run_isolated_node_version_once --locked --target-dir target -- --ignored --exact --nocapture 2>&1 | tee -a "$evidence"
             prerun_status=${PIPESTATUS[0]}
             set -e
             echo "isolated_node_prerun_exit_status=$prerun_status" | tee -a "$evidence"
@@ -112,7 +112,7 @@ jobs:
           fi
 
           set +e
-          cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --lib isolation::tests --locked --target-dir target -- --nocapture 2>&1 | tee -a "$evidence"
+          cargo test --manifest-path crates/aip-worker/Cargo.toml --lib isolation::tests --locked --target-dir target -- --nocapture 2>&1 | tee -a "$evidence"
           suite_status=${PIPESTATUS[0]}
           set -e
           echo "isolation_suite_exit_status=$suite_status" | tee -a "$evidence"
@@ -194,4 +194,4 @@ jobs:
             AIP_TEST_DATABASE_URL="$AIP_TEST_DATABASE_URL" \
             AIP_TEST_ADMIN_URL="$AIP_TEST_ADMIN_URL" \
             AIP_CARGO_BIN="$cargo_bin" \
-            bash spikes/spike-v4-worker/tests/cgroup-v2-ci.sh
+            bash crates/aip-worker/tests/cgroup-v2-ci.sh

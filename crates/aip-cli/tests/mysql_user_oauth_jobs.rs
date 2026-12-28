@@ -46,8 +46,8 @@ operation job whoami {
   implementation "app.whoami"
 }
 "#;
-const APP_MJS: &str = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/user-oauth/app.mjs");
-const APP_PY: &str = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/user-oauth/app.py");
+const APP_MJS: &str = include_str!("../../../crates/aip-transport/tests/fixtures/user-oauth/app.mjs");
+const APP_PY: &str = include_str!("../../../crates/aip-transport/tests/fixtures/user-oauth/app.py");
 
 #[derive(Default)]
 struct Idp {

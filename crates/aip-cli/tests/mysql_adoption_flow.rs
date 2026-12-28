@@ -10,7 +10,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 use serde_json::{Value, json};
-use spike_v2_read::sqlgen;
+use aip_read::sqlgen;
 use std::{
     path::Path,
     process::Stdio,
@@ -21,7 +21,7 @@ use tokio::{
     process::{Child, Command},
 };
 
-const RECRUITMENT: &str = include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip");
+const RECRUITMENT: &str = include_str!("../../../crates/aip-definition/fixture/recruitment.aip");
 const NOTE: &str = "
 enum NoteKind { MEMO, TODO }
 resource Note {
@@ -329,7 +329,7 @@ async fn mysql_composite_keys_fail_before_introspection_outputs_or_adoption() {
         stored["externalStorage"]["structureDigest"] = json!(structure);
         db.exec_drop(
             format!("UPDATE `{META}`.aip_migrate_meta SET facts = CAST(? AS JSON), facts_digest = ?, schema_sha256 = ? WHERE singleton = 1"),
-            (stored.to_string(), spike_v1_fixture::digest(&stored), structure),
+            (stored.to_string(), aip_definition::digest(&stored), structure),
         )
         .await
         .unwrap();
@@ -585,13 +585,13 @@ async fn mysql_adoption_requires_complete_unique_key_members() {
     ))
     .await
     .unwrap();
-    let facts = spike_v1_fixture::load_str(
+    let facts = aip_definition::load_str(
         "actor principal resource Item { fields { id: Id; tenant: Int; code: Text(1..20); extra: Int } unique tenant, code rows read when true }",
-        spike_v1_fixture::Form::A,
+        aip_definition::Form::A,
     )
     .unwrap()
     .execution;
-    let mapping: spike_v2_read::external::Mapping = serde_json::from_value(json!({
+    let mapping: aip_read::external::Mapping = serde_json::from_value(json!({
         "schema":SOURCE,"tables":{"Item":{"table":"item","columns":{"id":"id","tenant":"tenant","code":"code","extra":"extra"}}}
     }))
     .unwrap();

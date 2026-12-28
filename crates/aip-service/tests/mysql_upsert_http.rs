@@ -7,12 +7,12 @@ use aip_migrate::mysql_backend::MysqlBackend;
 use aip_migrate::mysql_driver::mysql_async::{Row, prelude::Queryable};
 use aip_migrate::mysql_driver::{MysqlDeploymentFence, MysqlDriver};
 use serde_json::{Value, json};
-use spike_v1_fixture::{Form, load_str};
-use spike_v2_read::external::{Mapping, Table};
-use spike_v2_read::id_wire::IdWire;
-use spike_v2_read::sqlgen;
-use spike_v6_transport::infrastructure::Infrastructure;
-use spike_v6_transport::server::{ServerOptions, listen_relational};
+use aip_definition::{Form, load_str};
+use aip_read::external::{Mapping, Table};
+use aip_read::id_wire::IdWire;
+use aip_read::sqlgen;
+use aip_transport::infrastructure::Infrastructure;
+use aip_transport::server::{ServerOptions, listen_relational};
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -142,7 +142,7 @@ struct Harness {
     owner: String,
     other: String,
     admin: MysqlDriver,
-    _server: spike_v6_transport::server::Server,
+    _server: aip_transport::server::Server,
 }
 
 impl Harness {
@@ -206,7 +206,7 @@ async fn harness() -> Harness {
     backend.check_server_profile().await.expect("MySQL 8.4 strict profile");
     let wire = IdWire::DecimalString;
     let deployed = deployment.facts;
-    let contract = spike_v5_sdk::contract_fingerprint_with_all_extensions(&deployed, wire);
+    let contract = aip_sdk_gen::contract_fingerprint_with_all_extensions(&deployed, wire);
     let server =
         listen_relational(deployed, wire, "127.0.0.1:0".parse().unwrap(), backend, ServerOptions::default(), Infrastructure::default(), None)
             .await

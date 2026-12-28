@@ -1,0 +1,25 @@
+resource Operator { fields { id: Id } }
+actor Operator
+access inventoryTotal = totalOfVisible(Depot)
+resource Depot {
+  fields { id: Id; label: Text }
+  rows read when actor != null
+  aggregate inventoryCount: Int {
+    source InventoryUnit
+    sourceAccess inventoryTotal
+    groupKey depot
+    callerFilter none
+    rowOutput none
+    release count
+  }
+  expose read {
+    select id, label, inventoryCount
+    sort id
+    budget { rows 50; depth 1; deadline 2s; cost 1000 }
+  }
+}
+resource InventoryUnit {
+  fields { id: Id; depot: Depot; barcode: Text; recordedAt: Time }
+  rows read when actor != null
+  expose read { select id, barcode, recordedAt; filter depot.eq; sort id; budget { rows 50; depth 1; deadline 2s; cost 1000 } }
+}

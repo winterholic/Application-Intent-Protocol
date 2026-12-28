@@ -16,13 +16,13 @@ BUILDER = PROTOTYPE / "tools" / "build-bundle.py"
 SDK_PACKAGE = "aip-prototype-sdk-0.0.0.tgz"
 LOCAL_CRATES = (
     "prototype",
-    "spikes/spike-v1-fixture",
-    "spikes/spike-v2-read",
-    "spikes/spike-v3-write",
-    "spikes/spike-v4-worker",
-    "spikes/spike-v5-sdk",
-    "spikes/spike-v6-transport",
-    "spikes/spike-v11-dev-checks",
+    "crates/aip-definition",
+    "crates/aip-read",
+    "crates/aip-write",
+    "crates/aip-worker",
+    "crates/aip-sdk-gen",
+    "crates/aip-transport",
+    "crates/aip-definition-checks",
 )
 EXPLICIT_SOURCE_FILES = (
     "prototype/src/schema_catalog.sql",
@@ -31,16 +31,16 @@ EXPLICIT_SOURCE_FILES = (
     "prototype/example/app.aip",
     "prototype/example/extensions/event.mjs",
     "prototype/example/extensions/event.py",
-    "spikes/spike-v1-fixture/fixture/recruitment.aip",
-    "spikes/spike-v4-worker/extensions/recruitment.mjs",
-    "spikes/spike-v4-worker/extensions/recruitment.py",
-    "spikes/spike-v4-worker/workers/worker.mjs",
-    "spikes/spike-v4-worker/workers/worker.py",
+    "crates/aip-definition/fixture/recruitment.aip",
+    "crates/aip-worker/extensions/recruitment.mjs",
+    "crates/aip-worker/extensions/recruitment.py",
+    "crates/aip-worker/workers/worker.mjs",
+    "crates/aip-worker/workers/worker.py",
     "prototype/sdk/index.ts",
-    "spikes/spike-v5-sdk/sdk/generic.ts",
-    "spikes/spike-v5-sdk/sdk/cache.ts",
-    "spikes/spike-v6-transport/client/typed.ts",
-    "spikes/spike-v6-transport/client/transport.ts",
+    "crates/aip-sdk-gen/sdk/generic.ts",
+    "crates/aip-sdk-gen/sdk/cache.ts",
+    "crates/aip-transport/client/typed.ts",
+    "crates/aip-transport/client/transport.ts",
 )
 
 
@@ -189,15 +189,15 @@ class BundleTests(unittest.TestCase):
         self.assertEqual((out / "examples/app.aip").read_bytes(), (PROTOTYPE / "example/app.aip").read_bytes())
         self.assertEqual(
             (out / "examples/recruitment.aip").read_bytes(),
-            (ROOT / "spikes/spike-v1-fixture/fixture/recruitment.aip").read_bytes(),
+            (ROOT / "crates/aip-definition/fixture/recruitment.aip").read_bytes(),
         )
         self.assertEqual(
             (out / "extensions/node/recruitment.mjs").read_bytes(),
-            (ROOT / "spikes/spike-v4-worker/extensions/recruitment.mjs").read_bytes(),
+            (ROOT / "crates/aip-worker/extensions/recruitment.mjs").read_bytes(),
         )
         self.assertEqual(
             (out / "extensions/python/recruitment.py").read_bytes(),
-            (ROOT / "spikes/spike-v4-worker/extensions/recruitment.py").read_bytes(),
+            (ROOT / "crates/aip-worker/extensions/recruitment.py").read_bytes(),
         )
         self.assertTrue((out / "examples/recruitment-seed.sql").is_file())
         self.assertTrue((out / "examples/event-seed.sql").is_file())

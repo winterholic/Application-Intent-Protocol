@@ -1,6 +1,6 @@
 #![cfg(feature = "mysql")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-//! EXEC-01 on MySQL 8.4: the MySQL twin of `spike-v6-transport/tests/extension_abi.rs`, through the real `aip service serve` binary
+//! EXEC-01 on MySQL 8.4: the MySQL twin of `aip-transport/tests/extension_abi.rs`, through the real `aip service serve` binary
 //! with real Node and Python workers. A module without the ABI declaration (written before it existed) and one declaring ABI 1 run
 //! and report `ctx.abi == 1`; one that needs a newer major or declares a malformed value is refused before its code runs, on a
 //! transactional write extension and on a durable job, with one fixed code, nothing written, no retry, and no module name or

@@ -14,7 +14,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 use serde_json::{Value, json};
-use spike_v2_read::sqlgen;
+use aip_read::sqlgen;
 use std::{
     path::Path,
     process::Stdio,
@@ -454,7 +454,7 @@ async fn the_same_definition_and_requests_get_the_same_answers_on_both_adapters(
     let outcome = async {
         // Members are the actor rows both deployments bind principals to.
         run(Side::Postgres, &["init", file_arg], dir, &pg_config, &admin_url, &runtime_url).await.expect("pg init");
-        let db = spike_v2_read::connect_owned_with_url(PG).await.unwrap();
+        let db = aip_read::connect_owned_with_url(PG).await.unwrap();
         db.batch_execute(&format!("INSERT INTO {pg_schema}.member(id) VALUES (1),(2)")).await.unwrap();
         setup.query_drop(format!("INSERT INTO `{SOURCE}`.`member` (id) VALUES (1), (2)")).await.unwrap();
         let plan = run(Side::Mysql, &["adopt-external", file_arg], dir, &my_config, &admin_url, &runtime_url).await.expect("mysql plan");

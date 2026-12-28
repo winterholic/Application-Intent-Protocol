@@ -1,0 +1,726 @@
+{
+  "diagnostics": [],
+  "program": {
+    "actor": {
+      "entity": "Operator",
+      "provider": "auth.oidc",
+      "superuser": null,
+      "table": "operator"
+    },
+    "constraint_errors": {
+      "_aip_approval_pending": {
+        "code": "POC.CONFLICT.UNIQUE",
+        "reason": "APPROVAL_ALREADY_PENDING"
+      },
+      "_aip_approval_vote_once": {
+        "code": "POC.CONFLICT.UNIQUE",
+        "reason": "ALREADY_VOTED"
+      },
+      "equipment__u5": {
+        "code": "POC.CONFLICT.UNIQUE",
+        "reason": "SERIAL_IN_USE"
+      },
+      "operator__u2": {
+        "code": "POC.CONFLICT.UNIQUE",
+        "reason": "EMAIL_IN_USE"
+      }
+    },
+    "ddl": [
+      "CREATE EXTENSION IF NOT EXISTS btree_gist",
+      "CREATE EXTENSION IF NOT EXISTS pgcrypto",
+      "CREATE TABLE \"equipment\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"created_at\" timestamptz NOT NULL DEFAULT now(),\n  \"updated_at\" timestamptz NOT NULL DEFAULT now(),\n  \"version\" bigint NOT NULL DEFAULT 1,\n  \"serial\" text NOT NULL,\n  \"label\" text NOT NULL,\n  \"inspection\" text NOT NULL DEFAULT 'DUE',\n  CONSTRAINT \"equipment__inspection_enum\" CHECK (\"inspection\" IN ('DUE', 'PASSED', 'RETIRED'))\n)",
+      "CREATE TABLE \"operator\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"name\" text NOT NULL,\n  \"email\" text NOT NULL\n)",
+      "CREATE TABLE \"checkpoint\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"created_at\" timestamptz NOT NULL DEFAULT now(),\n  \"equipment_id\" uuid NOT NULL,\n  \"inspector_id\" uuid NOT NULL,\n  \"note\" text NOT NULL\n)",
+      "CREATE OR REPLACE FUNCTION \"equipment__touch_fn\"() RETURNS trigger LANGUAGE plpgsql AS $aip$ BEGIN NEW.\"updated_at\" := now(); RETURN NEW; END $aip$;\nCREATE TRIGGER \"equipment__touch\" BEFORE UPDATE ON \"equipment\" FOR EACH ROW EXECUTE FUNCTION \"equipment__touch_fn\"()",
+      "CREATE OR REPLACE FUNCTION \"equipment__version_fn\"() RETURNS trigger LANGUAGE plpgsql AS $aip$ BEGIN IF (to_jsonb(NEW) - ARRAY['updated_at', 'version']::text[]) IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['updated_at', 'version']::text[]) THEN NEW.\"version\" := OLD.\"version\" + 1; END IF; RETURN NEW; END $aip$;\nCREATE TRIGGER \"equipment__version\" BEFORE UPDATE ON \"equipment\" FOR EACH ROW EXECUTE FUNCTION \"equipment__version_fn\"()",
+      "CREATE UNIQUE INDEX \"equipment__u5\" ON \"equipment\" (\"serial\")",
+      "CREATE UNIQUE INDEX \"operator__u2\" ON \"operator\" (\"email\")",
+      "ALTER TABLE \"checkpoint\" ADD CONSTRAINT \"checkpoint__equipment_id_fk\" FOREIGN KEY (\"equipment_id\") REFERENCES \"equipment\"(\"id\") ON DELETE RESTRICT DEFERRABLE INITIALLY IMMEDIATE",
+      "CREATE INDEX IF NOT EXISTS \"checkpoint__equipment_id_idx\" ON \"checkpoint\" (\"equipment_id\")",
+      "ALTER TABLE \"checkpoint\" ADD CONSTRAINT \"checkpoint__inspector_id_fk\" FOREIGN KEY (\"inspector_id\") REFERENCES \"operator\"(\"id\") DEFERRABLE INITIALLY IMMEDIATE",
+      "CREATE INDEX IF NOT EXISTS \"checkpoint__inspector_id_idx\" ON \"checkpoint\" (\"inspector_id\")",
+      "CREATE TABLE IF NOT EXISTS \"_aip_outbox\" (\n  \"id\" bigserial PRIMARY KEY,\n  \"kind\" text NOT NULL,\n  \"name\" text NOT NULL,\n  \"intent\" text,\n  \"key\" text,\n  \"payload\" jsonb NOT NULL,\n  \"available_at\" timestamptz NOT NULL DEFAULT now(),\n  \"attempts\" int NOT NULL DEFAULT 0,\n  \"last_error\" text,\n  \"done_at\" timestamptz,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+      "CREATE INDEX IF NOT EXISTS \"_aip_outbox_pending\" ON \"_aip_outbox\" (\"available_at\") WHERE \"done_at\" IS NULL",
+      "CREATE TABLE IF NOT EXISTS \"_aip_idempotency\" (\n  \"intent\" text NOT NULL,\n  \"actor\" text NOT NULL,\n  \"key\" text NOT NULL,\n  \"request_hash\" text NOT NULL,\n  \"response\" jsonb,\n  \"created_at\" timestamptz NOT NULL DEFAULT now(),\n  PRIMARY KEY (\"intent\", \"actor\", \"key\")\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_audit\" (\n  \"id\" bigserial PRIMARY KEY,\n  \"intent\" text NOT NULL,\n  \"actor\" uuid,\n  \"superuser\" boolean NOT NULL DEFAULT false,\n  \"input\" jsonb NOT NULL,\n  \"at\" timestamptz NOT NULL DEFAULT now()\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_counter_seen\" (\n  \"key\" text PRIMARY KEY,\n  \"expires_at\" timestamptz NOT NULL\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_rate\" (\n  \"key\" text NOT NULL,\n  \"window_start\" timestamptz NOT NULL,\n  \"count\" int NOT NULL,\n  PRIMARY KEY (\"key\", \"window_start\")\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_schedule_run\" (\n  \"name\" text PRIMARY KEY,\n  \"last_run\" timestamptz NOT NULL\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_processed\" (\n  \"handler\" text NOT NULL,\n  \"outbox_id\" bigint NOT NULL,\n  PRIMARY KEY (\"handler\", \"outbox_id\")\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_notification\" (\n  \"id\" bigserial PRIMARY KEY,\n  \"recipient\" uuid NOT NULL,\n  \"template\" text NOT NULL,\n  \"data\" jsonb NOT NULL,\n  \"category\" text,\n  \"read_at\" timestamptz,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+      "CREATE INDEX IF NOT EXISTS \"_aip_notification_recipient\" ON \"_aip_notification\" (\"recipient\", \"created_at\" DESC)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_mail\" (\n  \"id\" bigserial PRIMARY KEY,\n  \"template\" text NOT NULL,\n  \"to\" text,\n  \"data\" jsonb NOT NULL,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_grant\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"link\" text NOT NULL,\n  \"token_hash\" text NOT NULL UNIQUE,\n  \"scope\" jsonb NOT NULL,\n  \"to_member\" uuid,\n  \"issued_by\" uuid,\n  \"expires_at\" timestamptz NOT NULL,\n  \"uses_left\" int NOT NULL,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_verification\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"name\" text NOT NULL,\n  \"subject\" uuid NOT NULL,\n  \"target\" text NOT NULL,\n  \"code_hash\" text NOT NULL,\n  \"expires_at\" timestamptz NOT NULL,\n  \"attempts_left\" int NOT NULL,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_approval\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"name\" text NOT NULL,\n  \"subject\" uuid NOT NULL,\n  \"requested_by\" uuid,\n  \"status\" text NOT NULL DEFAULT 'PENDING' CHECK (\"status\" IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED')),\n  \"required\" int NOT NULL,\n  \"expires_at\" timestamptz,\n  \"created_at\" timestamptz NOT NULL DEFAULT now(),\n  \"decided_at\" timestamptz\n)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS \"_aip_approval_pending\" ON \"_aip_approval\" (\"name\", \"subject\") WHERE \"status\" = 'PENDING'",
+      "CREATE TABLE IF NOT EXISTS \"_aip_approval_vote\" (\n  \"approval\" uuid NOT NULL REFERENCES \"_aip_approval\" (\"id\") ON DELETE CASCADE,\n  \"voter\" uuid NOT NULL,\n  \"decision\" text NOT NULL CHECK (\"decision\" IN ('APPROVE', 'REJECT')),\n  \"comment\" text,\n  \"at\" timestamptz NOT NULL DEFAULT now(),\n  CONSTRAINT \"_aip_approval_vote_once\" PRIMARY KEY (\"approval\", \"voter\")\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_job\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"name\" text NOT NULL,\n  \"params\" jsonb NOT NULL,\n  \"requested_by\" uuid NOT NULL,\n  \"status\" text NOT NULL DEFAULT 'QUEUED' CHECK (\"status\" IN ('QUEUED', 'RUNNING', 'DONE', 'FAILED')),\n  \"items\" jsonb,\n  \"total\" int,\n  \"done\" int NOT NULL DEFAULT 0,\n  \"file\" text,\n  \"error\" text,\n  \"attempts\" int NOT NULL DEFAULT 0,\n  \"available_at\" timestamptz NOT NULL DEFAULT now(),\n  \"heartbeat\" timestamptz,\n  \"created_at\" timestamptz NOT NULL DEFAULT now(),\n  \"started_at\" timestamptz,\n  \"finished_at\" timestamptz\n)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS \"_aip_job_active\" ON \"_aip_job\" (\"name\", \"requested_by\", \"params\") WHERE \"status\" IN ('QUEUED', 'RUNNING')",
+      "CREATE INDEX IF NOT EXISTS \"_aip_job_queue\" ON \"_aip_job\" (\"available_at\") WHERE \"status\" IN ('QUEUED', 'RUNNING')",
+      "CREATE TABLE IF NOT EXISTS \"_aip_webhook_seen\" (\n  \"webhook\" text NOT NULL,\n  \"event_id\" text NOT NULL,\n  \"received_at\" timestamptz NOT NULL DEFAULT now(),\n  PRIMARY KEY (\"webhook\", \"event_id\")\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_rule_pending\" (\n  \"rule\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  PRIMARY KEY (\"rule\", \"id\")\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_rule_state\" (\n  \"rule\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  PRIMARY KEY (\"rule\", \"id\")\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_sequence\" (\n  \"scope\" text PRIMARY KEY,\n  \"n\" bigint NOT NULL\n)",
+      "CREATE TABLE IF NOT EXISTS \"_aip_object\" (\n  \"key\" text PRIMARY KEY,\n  \"bucket\" text NOT NULL,\n  \"content_type\" text,\n  \"size\" bigint NOT NULL,\n  \"state\" text NOT NULL DEFAULT 'staged',\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)"
+    ],
+    "entities": {
+      "Checkpoint": {
+        "columns": [
+          {
+            "column": "id",
+            "field": "id",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "uuid"
+            }
+          },
+          {
+            "column": "created_at",
+            "field": "createdAt",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "time"
+            }
+          },
+          {
+            "column": "equipment_id",
+            "field": "equipment",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "entity": "Equipment",
+              "kind": "entity"
+            }
+          },
+          {
+            "column": "inspector_id",
+            "field": "inspector",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "entity": "Operator",
+              "kind": "entity"
+            }
+          },
+          {
+            "column": "note",
+            "field": "note",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "text",
+              "lower": false,
+              "max": null,
+              "min": null,
+              "pattern": null,
+              "trim": false
+            }
+          }
+        ],
+        "personal": false,
+        "table": "checkpoint"
+      },
+      "Equipment": {
+        "columns": [
+          {
+            "column": "id",
+            "field": "id",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "uuid"
+            }
+          },
+          {
+            "column": "created_at",
+            "field": "createdAt",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "time"
+            }
+          },
+          {
+            "column": "updated_at",
+            "field": "updatedAt",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "time"
+            }
+          },
+          {
+            "column": "version",
+            "field": "version",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "int",
+              "max": null,
+              "min": null
+            }
+          },
+          {
+            "column": "serial",
+            "field": "serial",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "text",
+              "lower": false,
+              "max": null,
+              "min": null,
+              "pattern": null,
+              "trim": false
+            }
+          },
+          {
+            "column": "label",
+            "field": "label",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "text",
+              "lower": false,
+              "max": null,
+              "min": null,
+              "pattern": null,
+              "trim": false
+            }
+          },
+          {
+            "column": "inspection",
+            "field": "inspection",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "enum",
+              "name": "InspectionState"
+            }
+          }
+        ],
+        "personal": false,
+        "table": "equipment"
+      },
+      "Operator": {
+        "columns": [
+          {
+            "column": "id",
+            "field": "id",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "uuid"
+            }
+          },
+          {
+            "column": "name",
+            "field": "name",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "text",
+              "lower": false,
+              "max": null,
+              "min": null,
+              "pattern": null,
+              "trim": false
+            }
+          },
+          {
+            "column": "email",
+            "field": "email",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "email"
+            }
+          }
+        ],
+        "personal": false,
+        "table": "operator"
+      }
+    },
+    "enums": {
+      "InspectionState": [
+        "DUE",
+        "PASSED",
+        "RETIRED"
+      ]
+    },
+    "events": {},
+    "extensions": [
+      "auth",
+      "postgres"
+    ],
+    "handlers": [],
+    "intents": {
+      "EquipmentList": {
+        "cache_seconds": null,
+        "errors": [
+          {
+            "code": "POC.AUTH.FORBIDDEN",
+            "reason": null
+          },
+          {
+            "code": "POC.INPUT.INVALID",
+            "reason": null
+          }
+        ],
+        "internal": false,
+        "kind": "query",
+        "name": "EquipmentList",
+        "output": {
+          "kind": "list",
+          "of": {
+            "fields": {
+              "id": {
+                "kind": "uuid"
+              },
+              "inspection": {
+                "kind": "enum",
+                "name": "InspectionState"
+              },
+              "label": {
+                "kind": "text",
+                "lower": false,
+                "max": null,
+                "min": null,
+                "pattern": null,
+                "trim": false
+              },
+              "serial": {
+                "kind": "text",
+                "lower": false,
+                "max": null,
+                "min": null,
+                "pattern": null,
+                "trim": false
+              }
+            },
+            "kind": "object"
+          }
+        },
+        "page": {
+          "keyset": true,
+          "max_page": null,
+          "size": 20
+        },
+        "params": [],
+        "prelude": [
+          {
+            "code": null,
+            "kind": "allow",
+            "op": "check",
+            "sql": {
+              "params": [
+                "__actor"
+              ],
+              "text": "SELECT coalesce(((($1::text)::uuid IS NOT NULL)), false)"
+            }
+          }
+        ],
+        "rate_limits": [],
+        "single": false,
+        "sort_param": null,
+        "touches": [],
+        "variants": [
+          {
+            "key_count": 2,
+            "main": {
+              "params": [
+                "__cursor"
+              ],
+              "text": "SELECT coalesce(jsonb_agg(x.j || jsonb_build_object('__k', x.k) ORDER BY x.n), '[]'::jsonb) FROM (SELECT jsonb_build_object('id', to_jsonb(t1.\"id\"), 'serial', to_jsonb(t1.\"serial\"), 'label', to_jsonb(t1.\"label\"), 'inspection', to_jsonb(t1.\"inspection\")) AS j, jsonb_build_array((t1.\"serial\"), (t1.\"id\")) AS k, row_number() OVER (ORDER BY t1.\"serial\" ASC NULLS LAST, t1.\"id\" ASC NULLS LAST) AS n FROM \"equipment\" t1 WHERE (($1)::text IS NULL OR ((t1.\"serial\") > ((((($1)::text)::jsonb ->> 0)))::text) OR ((t1.\"serial\")::text IS NOT DISTINCT FROM ((($1)::text)::jsonb ->> 0) AND (t1.\"id\") > ((((($1)::text)::jsonb ->> 1)))::uuid)) ORDER BY t1.\"serial\" ASC NULLS LAST, t1.\"id\" ASC NULLS LAST LIMIT 21) x"
+            },
+            "when": null
+          }
+        ]
+      },
+      "RecentInspections": {
+        "cache_seconds": null,
+        "errors": [
+          {
+            "code": "POC.AUTH.FORBIDDEN",
+            "reason": null
+          },
+          {
+            "code": "POC.INPUT.INVALID",
+            "reason": null
+          },
+          {
+            "code": "POC.NOT_FOUND",
+            "reason": "EQUIPMENT_NOT_FOUND"
+          }
+        ],
+        "internal": false,
+        "kind": "query",
+        "name": "RecentInspections",
+        "output": {
+          "kind": "list",
+          "of": {
+            "fields": {
+              "createdAt": {
+                "kind": "time"
+              },
+              "id": {
+                "kind": "uuid"
+              },
+              "note": {
+                "kind": "text",
+                "lower": false,
+                "max": null,
+                "min": null,
+                "pattern": null,
+                "trim": false
+              }
+            },
+            "kind": "object"
+          }
+        },
+        "page": {
+          "keyset": true,
+          "max_page": null,
+          "size": 10
+        },
+        "params": [
+          {
+            "default": null,
+            "name": "equipment",
+            "optional": false,
+            "ty": {
+              "entity": "Equipment",
+              "kind": "entity"
+            }
+          }
+        ],
+        "prelude": [
+          {
+            "entity": "Equipment",
+            "lock": false,
+            "many": false,
+            "op": "load",
+            "param": "equipment",
+            "sql": {
+              "params": [
+                "equipment"
+              ],
+              "text": "SELECT t1.\"id\" FROM \"equipment\" t1 WHERE t1.\"id\" = ($1::text)::uuid ORDER BY t1.\"id\""
+            }
+          },
+          {
+            "code": null,
+            "kind": "allow",
+            "op": "check",
+            "sql": {
+              "params": [
+                "__actor"
+              ],
+              "text": "SELECT coalesce(((($1::text)::uuid IS NOT NULL)), false)"
+            }
+          }
+        ],
+        "rate_limits": [],
+        "single": false,
+        "sort_param": null,
+        "touches": [],
+        "variants": [
+          {
+            "key_count": 2,
+            "main": {
+              "params": [
+                "equipment",
+                "__cursor"
+              ],
+              "text": "SELECT coalesce(jsonb_agg(x.j || jsonb_build_object('__k', x.k) ORDER BY x.n), '[]'::jsonb) FROM (SELECT jsonb_build_object('id', to_jsonb(t2.\"id\"), 'note', to_jsonb(t2.\"note\"), 'createdAt', to_jsonb(t2.\"created_at\")) AS j, jsonb_build_array((t2.\"created_at\"), (t2.\"id\")) AS k, row_number() OVER (ORDER BY t2.\"created_at\" DESC NULLS LAST, t2.\"id\" DESC NULLS LAST) AS n FROM \"checkpoint\" t2 WHERE coalesce(((t2.\"equipment_id\" = ($1::text)::uuid)), false) AND (($2)::text IS NULL OR ((t2.\"created_at\") < ((((($2)::text)::jsonb ->> 0)))::timestamptz) OR ((t2.\"created_at\")::text IS NOT DISTINCT FROM ((($2)::text)::jsonb ->> 0) AND (t2.\"id\") < ((((($2)::text)::jsonb ->> 1)))::uuid)) ORDER BY t2.\"created_at\" DESC NULLS LAST, t2.\"id\" DESC NULLS LAST LIMIT 11) x"
+            },
+            "when": null
+          }
+        ]
+      },
+      "RecordInspection": {
+        "audited": false,
+        "effects": [],
+        "emits": [],
+        "errors": [
+          {
+            "code": "POC.AUTH.FORBIDDEN",
+            "reason": null
+          },
+          {
+            "code": "POC.AUTH.UNAUTHENTICATED",
+            "reason": null
+          },
+          {
+            "code": "POC.CONCURRENCY.CONFLICT",
+            "reason": null
+          },
+          {
+            "code": "POC.CONFLICT.STALE_VERSION",
+            "reason": "EQUIPMENT_VERSION_STALE"
+          },
+          {
+            "code": "POC.CONFLICT.UNIQUE",
+            "reason": "SERIAL_IN_USE"
+          },
+          {
+            "code": "POC.IDEMPOTENCY.KEY_REUSED",
+            "reason": null
+          },
+          {
+            "code": "POC.INPUT.INVALID",
+            "reason": null
+          },
+          {
+            "code": "POC.NOT_FOUND",
+            "reason": "EQUIPMENT_NOT_FOUND"
+          }
+        ],
+        "idempotency_key": null,
+        "idempotent": true,
+        "internal": false,
+        "kind": "command",
+        "name": "RecordInspection",
+        "output": null,
+        "params": [
+          {
+            "default": null,
+            "name": "equipment",
+            "optional": false,
+            "ty": {
+              "entity": "Equipment",
+              "kind": "entity"
+            }
+          },
+          {
+            "default": null,
+            "name": "note",
+            "optional": false,
+            "ty": {
+              "kind": "text",
+              "lower": false,
+              "max": 300,
+              "min": 1,
+              "pattern": null,
+              "trim": false
+            }
+          },
+          {
+            "default": null,
+            "name": "equipmentVersion",
+            "optional": false,
+            "ty": {
+              "kind": "int",
+              "max": null,
+              "min": 1
+            }
+          }
+        ],
+        "rate_limits": [],
+        "returns": null,
+        "steps": [
+          {
+            "entity": "Equipment",
+            "lock": true,
+            "many": false,
+            "op": "load",
+            "param": "equipment",
+            "sql": {
+              "params": [
+                "equipment"
+              ],
+              "text": "SELECT t1.\"id\" FROM \"equipment\" t1 WHERE t1.\"id\" = ($1::text)::uuid ORDER BY t1.\"id\" FOR UPDATE OF t1"
+            }
+          },
+          {
+            "code": null,
+            "kind": "allow",
+            "op": "check",
+            "sql": {
+              "params": [
+                "__actor"
+              ],
+              "text": "SELECT coalesce(((($1::text)::uuid IS NOT NULL)), false)"
+            }
+          },
+          {
+            "code": "EQUIPMENT_VERSION_STALE",
+            "kind": "version",
+            "op": "check",
+            "sql": {
+              "params": [
+                "equipmentVersion",
+                "equipment"
+              ],
+              "text": "SELECT \"version\" = ($1::text)::bigint FROM \"equipment\" WHERE \"id\" = ($2::text)::uuid"
+            }
+          },
+          {
+            "bind": null,
+            "label": "insert Checkpoint",
+            "op": "exec",
+            "sql": {
+              "params": [
+                "equipment",
+                "__actor",
+                "note"
+              ],
+              "text": "INSERT INTO \"checkpoint\" (\"equipment_id\", \"inspector_id\", \"note\") VALUES ((($1::text)::uuid)::uuid, (($2::text)::uuid)::uuid, (($3::text)::text)::text) RETURNING \"id\""
+            }
+          },
+          {
+            "bind": null,
+            "label": "set Equipment",
+            "op": "exec",
+            "sql": {
+              "params": [
+                "equipment"
+              ],
+              "text": "UPDATE \"equipment\" SET \"inspection\" = ('PASSED')::text WHERE \"id\" = ($1::text)::uuid"
+            }
+          }
+        ],
+        "writes": [
+          "Checkpoint",
+          "Equipment"
+        ]
+      },
+      "RegisterEquipment": {
+        "audited": false,
+        "effects": [],
+        "emits": [],
+        "errors": [
+          {
+            "code": "POC.AUTH.FORBIDDEN",
+            "reason": null
+          },
+          {
+            "code": "POC.AUTH.UNAUTHENTICATED",
+            "reason": null
+          },
+          {
+            "code": "POC.CONCURRENCY.CONFLICT",
+            "reason": null
+          },
+          {
+            "code": "POC.CONFLICT.UNIQUE",
+            "reason": "SERIAL_IN_USE"
+          },
+          {
+            "code": "POC.IDEMPOTENCY.KEY_REUSED",
+            "reason": null
+          },
+          {
+            "code": "POC.INPUT.INVALID",
+            "reason": null
+          }
+        ],
+        "idempotency_key": null,
+        "idempotent": true,
+        "internal": false,
+        "kind": "command",
+        "name": "RegisterEquipment",
+        "output": {
+          "fields": {
+            "id": {
+              "kind": "uuid"
+            },
+            "inspection": {
+              "kind": "enum",
+              "name": "InspectionState"
+            },
+            "label": {
+              "kind": "text",
+              "lower": false,
+              "max": null,
+              "min": null,
+              "pattern": null,
+              "trim": false
+            },
+            "serial": {
+              "kind": "text",
+              "lower": false,
+              "max": null,
+              "min": null,
+              "pattern": null,
+              "trim": false
+            }
+          },
+          "kind": "object"
+        },
+        "params": [
+          {
+            "default": null,
+            "name": "serial",
+            "optional": false,
+            "ty": {
+              "kind": "text",
+              "lower": false,
+              "max": 40,
+              "min": 1,
+              "pattern": null,
+              "trim": false
+            }
+          },
+          {
+            "default": null,
+            "name": "label",
+            "optional": false,
+            "ty": {
+              "kind": "text",
+              "lower": false,
+              "max": 120,
+              "min": 1,
+              "pattern": null,
+              "trim": false
+            }
+          }
+        ],
+        "rate_limits": [],
+        "returns": {
+          "params": [
+            "equipment"
+          ],
+          "text": "SELECT (SELECT jsonb_build_object('id', to_jsonb(t1.\"id\"), 'serial', to_jsonb(t1.\"serial\"), 'label', to_jsonb(t1.\"label\"), 'inspection', to_jsonb(t1.\"inspection\")) FROM \"equipment\" t1 WHERE t1.\"id\" = ($1::text)::uuid)"
+        },
+        "steps": [
+          {
+            "code": null,
+            "kind": "allow",
+            "op": "check",
+            "sql": {
+              "params": [
+                "__actor"
+              ],
+              "text": "SELECT coalesce(((($1::text)::uuid IS NOT NULL)), false)"
+            }
+          },
+          {
+            "bind": "equipment",
+            "label": "insert Equipment",
+            "op": "exec",
+            "sql": {
+              "params": [
+                "serial",
+                "label"
+              ],
+              "text": "INSERT INTO \"equipment\" (\"serial\", \"label\") VALUES ((($1::text)::text)::text, (($2::text)::text)::text) RETURNING \"id\""
+            }
+          }
+        ],
+        "writes": [
+          "Equipment"
+        ]
+      }
+    },
+    "ir_version": "0.1",
+    "jobs": [],
+    "records": {},
+    "rules": [],
+    "schedules": [],
+    "webhooks": []
+  }
+}

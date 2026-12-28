@@ -82,7 +82,9 @@ dependencies = [
 name = "aip-auth"
 version = "1.0.0"
 dependencies = [
+ "aip-read",
  "aip-test-support",
+ "aip-transport",
  "base64 0.22.1",
  "jsonwebtoken",
  "rand 0.8.8",
@@ -91,8 +93,6 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "spike-v2-read",
- "spike-v6-transport",
  "tempfile",
  "tokio",
  "tokio-postgres",
@@ -103,15 +103,18 @@ name = "aip-cli"
 version = "1.0.0"
 dependencies = [
  "aip-contract",
+ "aip-definition",
  "aip-ir",
  "aip-migrate",
  "aip-pg",
  "aip-plan",
+ "aip-read",
  "aip-runtime",
  "aip-sema",
  "aip-service",
  "aip-syntax",
  "aip-test-support",
+ "aip-transport",
  "anyhow",
  "axum",
  "base64 0.22.1",
@@ -127,9 +130,6 @@ dependencies = [
  "rsa",
  "serde_json",
  "sha2 0.10.9",
- "spike-v1-fixture",
- "spike-v2-read",
- "spike-v6-transport",
  "tempfile",
  "tokio",
  "tokio-tungstenite 0.30.0",
@@ -161,6 +161,26 @@ dependencies = [
  "tempfile",
  "tokio",
  "zeroize",
+]
+
+[[package]]
+name = "aip-definition"
+version = "1.0.0"
+dependencies = [
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "aip-definition-checks"
+version = "1.0.0"
+dependencies = [
+ "aip-definition",
+ "aip-read",
+ "aip-sdk-gen",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
 ]
 
 [[package]]
@@ -204,16 +224,16 @@ name = "aip-migrate"
 version = "1.0.0"
 dependencies = [
  "aip-crypto",
+ "aip-definition",
  "aip-execution",
+ "aip-read",
  "aip-test-support",
+ "aip-write",
  "futures-util",
  "mysql_async",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "spike-v1-fixture",
- "spike-v2-read",
- "spike-v3-write",
  "tokio",
  "tokio-postgres",
  "uuid",
@@ -235,6 +255,26 @@ version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "aip-read"
+version = "1.0.0"
+dependencies = [
+ "aip-contract",
+ "aip-crypto",
+ "aip-definition",
+ "aip-execution",
+ "aip-read",
+ "aip-test-support",
+ "chrono",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+ "tokio-postgres-rustls",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -267,6 +307,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "aip-sdk-gen"
+version = "1.0.0"
+dependencies = [
+ "aip-contract",
+ "aip-definition",
+ "aip-read",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-postgres",
+]
+
+[[package]]
 name = "aip-sema"
 version = "1.0.0"
 dependencies = [
@@ -283,9 +337,16 @@ dependencies = [
  "aip-auth",
  "aip-contract",
  "aip-crypto",
+ "aip-definition",
+ "aip-definition-checks",
  "aip-execution",
  "aip-migrate",
+ "aip-read",
+ "aip-sdk-gen",
  "aip-test-support",
+ "aip-transport",
+ "aip-worker",
+ "aip-write",
  "base64 0.22.1",
  "clap",
  "hmac 0.12.1",
@@ -293,13 +354,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "spike-v1-fixture",
- "spike-v11-dev-checks",
- "spike-v2-read",
- "spike-v3-write",
- "spike-v4-worker",
- "spike-v5-sdk",
- "spike-v6-transport",
  "tokio",
  "tokio-postgres",
  "url",
@@ -328,6 +382,73 @@ name = "aip-test-support"
 version = "1.0.0"
 dependencies = [
  "url",
+]
+
+[[package]]
+name = "aip-transport"
+version = "1.0.0"
+dependencies = [
+ "aip-crypto",
+ "aip-definition",
+ "aip-execution",
+ "aip-migrate",
+ "aip-read",
+ "aip-sdk-gen",
+ "aip-test-fault-proxy",
+ "aip-test-support",
+ "aip-transport",
+ "aip-worker",
+ "aip-write",
+ "base64 0.22.1",
+ "chrono",
+ "chrono-tz",
+ "futures-util",
+ "getrandom 0.2.17",
+ "hmac 0.12.1",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-postgres",
+ "tokio-tungstenite 0.30.0",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "aip-worker"
+version = "1.0.0"
+dependencies = [
+ "aip-definition",
+ "aip-read",
+ "aip-test-fault-proxy",
+ "aip-test-support",
+ "aip-write",
+ "futures-util",
+ "libc",
+ "mongodb",
+ "redis",
+ "rustls",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+ "url",
+]
+
+[[package]]
+name = "aip-write"
+version = "1.0.0"
+dependencies = [
+ "aip-crypto",
+ "aip-definition",
+ "aip-execution",
+ "aip-read",
+ "aip-test-fault-proxy",
+ "aip-test-support",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
 ]
 
 [[package]]
@@ -3964,113 +4085,6 @@ checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "spike-v1-fixture"
-version = "0.0.0"
-dependencies = [
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "spike-v11-dev-checks"
-version = "0.0.0"
-dependencies = [
- "serde_json",
- "spike-v1-fixture",
- "spike-v2-read",
- "spike-v5-sdk",
- "tokio",
- "tokio-postgres",
-]
-
-[[package]]
-name = "spike-v2-read"
-version = "0.0.0"
-dependencies = [
- "aip-execution",
- "chrono",
- "rustls",
- "serde",
- "serde_json",
- "spike-v1-fixture",
- "tokio",
- "tokio-postgres",
- "tokio-postgres-rustls",
- "webpki-roots",
-]
-
-[[package]]
-name = "spike-v3-write"
-version = "0.0.0"
-dependencies = [
- "aip-execution",
- "serde_json",
- "spike-v1-fixture",
- "spike-v2-read",
- "tokio",
- "tokio-postgres",
-]
-
-[[package]]
-name = "spike-v4-worker"
-version = "0.0.0"
-dependencies = [
- "futures-util",
- "libc",
- "mongodb",
- "redis",
- "rustls",
- "serde_json",
- "spike-v1-fixture",
- "spike-v2-read",
- "spike-v3-write",
- "tokio",
- "tokio-postgres",
- "url",
-]
-
-[[package]]
-name = "spike-v5-sdk"
-version = "0.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "spike-v1-fixture",
- "spike-v2-read",
- "tokio",
- "tokio-postgres",
-]
-
-[[package]]
-name = "spike-v6-transport"
-version = "0.0.0"
-dependencies = [
- "aip-crypto",
- "aip-execution",
- "base64 0.22.1",
- "chrono",
- "chrono-tz",
- "futures-util",
- "getrandom 0.2.17",
- "hmac 0.12.1",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "spike-v1-fixture",
- "spike-v2-read",
- "spike-v3-write",
- "spike-v4-worker",
- "spike-v5-sdk",
- "tokio",
- "tokio-postgres",
- "tokio-tungstenite 0.30.0",
- "url",
- "uuid",
 ]
 
 [[package]]

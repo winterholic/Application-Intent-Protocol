@@ -111,7 +111,7 @@ async fn a_runtime_role_with_only_the_documented_grants_serves_while_the_migrati
     )
     .unwrap();
 
-    let admin = spike_v2_read::connect_owned_with_url(MIGRATE_DB).await.unwrap();
+    let admin = aip_read::connect_owned_with_url(MIGRATE_DB).await.unwrap();
     // `aip_execution::infrastructure_schema`: aip_infra_ plus the first 52 hex digits of the SHA-256 of the schema name.
     let infra: String =
         admin.query_one("SELECT 'aip_infra_' || left(encode(sha256(convert_to($1::text, 'UTF8')), 'hex'), 52)", &[&schema]).await.unwrap().get(0);
@@ -186,7 +186,7 @@ async fn a_runtime_role_with_only_the_documented_grants_serves_while_the_migrati
         stop(child).await;
 
         // What the runtime role must not be able to do, checked as that role.
-        let rt = spike_v2_read::connect_owned_with_url(&runtime_db).await.unwrap();
+        let rt = aip_read::connect_owned_with_url(&runtime_db).await.unwrap();
         for forbidden in [
             format!("DROP TABLE {schema}.event"),
             format!("ALTER TABLE {schema}.event ADD COLUMN sneaky int"),

@@ -12,9 +12,6 @@ def load_audit():
 
 
 AUDIT = load_audit()
-ROOT = Path(__file__).resolve().parents[2]
-EXT = ROOT / "product/tests/fixtures/facereview-mysql/extensions"
-TOPIC = ROOT / "porting/flaskbb/mail/topic.py"
 
 
 def candidate(name="first", cap="5000", sort="BY_ID"):
@@ -79,12 +76,23 @@ class ProjectionAuditTest(unittest.TestCase):
         source = candidate().replace("    return rows", "    await ctx.data.read({})\n    if not rows: raise ctx.reject('EMPTY', 'empty')\n    def identity(x):\n        return x\n    return rows")
         self.assertEqual(AUDIT.audit([("safe.py", source)])["candidateCalls"], 1)
 
-    def test_actual_facereview_projection_and_flaskbb_false_positive(self):
-        paths = [EXT / "slice13d_recommend.py", EXT / "slice14a_pool.py", TOPIC]
-        report = AUDIT.audit((str(path.relative_to(ROOT)), path.read_text(encoding="utf-8")) for path in paths)
+    def test_independent_calibration_projection_and_effectful_peer(self):
+        independent_read = """
+async def list_calibrations(ctx):
+    return await helper._read_all(ctx, {"read": "Calibration", "select": ["id", "label"], "sort": BY_ID},
+                                  cap=120, cursor=True)
+"""
+        independent_effect = """
+async def close_calibrations(ctx):
+    rows = await helper._read_all(ctx, {"read": "Calibration", "select": ["id", "label"], "sort": BY_ID},
+                                  cap=120, cursor=True)
+    await ctx.data.apply("Calibration", "close", [])
+    return rows
+"""
+        report = AUDIT.audit([("read.py", independent_read), ("close.py", independent_effect)])
         self.assertEqual(report["candidateCalls"], 1)
         self.assertEqual(report["repeatedProjectionGroups"], [])
-        self.assertTrue(any(r["function"] == "moveToForum" and "ctx.data.apply" in r["operations"]
+        self.assertTrue(any(r["function"] == "close_calibrations" and "ctx.data.apply" in r["operations"]
                             for r in report["excludedContextEffects"]))
 
 

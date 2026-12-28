@@ -1,7 +1,7 @@
 #![cfg(feature = "mysql")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! OPS-09 resilience on MySQL 8.4 through the real `aip service serve` process: the MySQL twin of
-//! `spike-v6-transport/tests/ops09_resilience.rs`. Phases (about a minute): a pool-size sweep (`pool_max` in the runtime URL),
+//! `aip-transport/tests/ops09_resilience.rs`. Phases (about a minute): a pool-size sweep (`pool_max` in the runtime URL),
 //! overload past the worker limiter, a killed worker process, loss of one of two instances sharing a meta schema (SIGKILL of the
 //! whole process group, then lease takeover), bounded memory growth, and nothing left behind. Each phase prints one
 //! `OPS09_RESILIENCE_MYSQL {...}` line with p50/p95/p99 and throughput of this machine; the assertions are structural.

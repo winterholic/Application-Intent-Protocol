@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use serde_json::{json, Value};
-use spike_v11_dev_checks::Checked;
-use spike_v2_read::id_wire::IdWire;
+use aip_definition_checks::Checked;
+use aip_read::id_wire::IdWire;
 use std::{
     fs,
     io::Write,
@@ -80,9 +80,9 @@ fn report_error(output: &Value) {
 }
 
 fn load(path: &Path, dev_checks: bool) -> Result<Checked, Value> {
-    let form = path.to_str().and_then(spike_v1_fixture::form_of).ok_or_else(|| error("UNSUPPORTED_FORM", "지원하는 AIP 작성 형식이 아님"))?;
+    let form = path.to_str().and_then(aip_definition::form_of).ok_or_else(|| error("UNSUPPORTED_FORM", "지원하는 AIP 작성 형식이 아님"))?;
     let source = fs::read_to_string(path).map_err(|_| error("SOURCE_IO", "정의 파일을 읽을 수 없음"))?;
-    spike_v11_dev_checks::load_checked(&source,form,&json!({"devChecks":dev_checks})).map_err(|diagnostics| {
+    aip_definition_checks::load_checked(&source,form,&json!({"devChecks":dev_checks})).map_err(|diagnostics| {
         json!({"ok":false,"code":"DEF.INVALID_DEFINITION","diagnostics":diagnostics.iter().map(|d|json!({"code":d.code,"msg":d.msg,"line":d.span.line,"col":d.span.col})).collect::<Vec<_>>()})
     })
 }
@@ -129,7 +129,7 @@ async fn run(cli: Cli) -> Result<Value, Value> {
         Command::Check { file, dev_checks } => {
             let checked = load(&file, dev_checks)?;
             Ok(
-                json!({"ok":true,"executionDigest":spike_v1_fixture::digest(&checked.output.execution),"advisories":checked.advisories.iter().map(|a|json!({"code":a.code,"anchor":a.anchor,"msg":a.msg})).collect::<Vec<_>>()}),
+                json!({"ok":true,"executionDigest":aip_definition::digest(&checked.output.execution),"advisories":checked.advisories.iter().map(|a|json!({"code":a.code,"anchor":a.anchor,"msg":a.msg})).collect::<Vec<_>>()}),
             )
         }
         Command::Gen { file, dev_checks, wire, out, sdk_import } => {
@@ -142,9 +142,9 @@ async fn run(cli: Cli) -> Result<Value, Value> {
             }
             let wire = wire.id_wire();
             let facts = &checked.output.execution;
-            let binding = spike_v5_sdk::contract_module_with_all_extensions(facts, &sdk_import, wire);
+            let binding = aip_sdk_gen::contract_module_with_all_extensions(facts, &sdk_import, wire);
             write_binding(&out, &binding)?;
-            Ok(json!({"ok":true,"fingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts,wire),"idWire":wire.label()}))
+            Ok(json!({"ok":true,"fingerprint":aip_sdk_gen::contract_fingerprint_with_all_extensions(facts,wire),"idWire":wire.label()}))
         }
     }
 }

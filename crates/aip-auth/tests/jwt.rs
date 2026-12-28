@@ -199,8 +199,8 @@ async fn rsa_public_exponent_one_is_rejected_from_jwks() {
 
 #[tokio::test]
 async fn principal_lookups_share_the_server_pool_and_its_limit() {
-    use spike_v6_transport::auth::Authenticator;
-    use spike_v6_transport::pool::{ConnectionPool, PoolOptions};
+    use aip_transport::auth::Authenticator;
+    use aip_transport::pool::{ConnectionPool, PoolOptions};
     let schema = mapped_schema();
     let (_dir, config, key) = fixture();
     let auth = AuthenticatorImpl::new(config, aip_test_support::test_database_url!().into(), schema.0.clone()).await.expect("test setup");

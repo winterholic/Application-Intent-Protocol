@@ -3124,7 +3124,7 @@ class GeneratedSdkTest(unittest.TestCase):
         This checks the source on every interpreter; CI-less machines can also import the module with a real 3.9 (see VERIFICATION)."""
         import ast, tempfile
         repo_root = Path(__file__).resolve().parent.parent.parent
-        fixtures = [repo_root / "prototype" / "example" / "app.aip", repo_root / "spikes" / "spike-v6-transport" / "tests" / "fixtures" / "operations.aip"]
+        fixtures = [repo_root / "prototype" / "example" / "app.aip", repo_root / "spikes" / "aip-transport" / "tests" / "fixtures" / "operations.aip"]
         with tempfile.TemporaryDirectory() as tmpdir:
             for index, fixture in enumerate(fixtures):
                 out = Path(tmpdir) / f"gen{index}.py"
@@ -3161,7 +3161,7 @@ class GeneratedSdkTest(unittest.TestCase):
         import importlib.util, shutil, subprocess, sys, tempfile
         repo_root = Path(__file__).resolve().parent.parent.parent
         app_fixture = repo_root / "prototype" / "example" / "app.aip"
-        operations_fixture = repo_root / "spikes" / "spike-v6-transport" / "tests" / "fixtures" / "operations.aip"
+        operations_fixture = repo_root / "spikes" / "aip-transport" / "tests" / "fixtures" / "operations.aip"
 
         with tempfile.TemporaryDirectory() as tmpdir:
             app_out = Path(tmpdir) / "app_gen.py"
@@ -3286,7 +3286,7 @@ class GeneratedSdkTest(unittest.TestCase):
             self.fail("Python codegen verification requires mypy or uv")
         with tempfile.TemporaryDirectory() as tmpdir:
             directory = Path(tmpdir)
-            self._generate_sdk_binding(repo_root / "spikes/spike-v6-transport/tests/fixtures/operations.aip", directory / "binding.py")
+            self._generate_sdk_binding(repo_root / "crates/aip-transport/tests/fixtures/operations.aip", directory / "binding.py")
             consumer = directory / "consumer.py"
             consumer.write_text('from aip_sdk import Client\nfrom binding import call_length, principalId\n'
                                 'def use(client: Client) -> int:\n'

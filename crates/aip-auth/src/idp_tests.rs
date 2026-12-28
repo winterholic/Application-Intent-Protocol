@@ -26,8 +26,8 @@ struct Idp {
 impl Idp {
     fn start(initial_jwks: String) -> Self {
         use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-        let cert = CertificateDer::from(include_bytes!("../../../spikes/spike-v2-read/tests/certs/server.der").to_vec());
-        let key = PrivateKeyDer::try_from(include_bytes!("../../../spikes/spike-v2-read/tests/certs/server-key.der").to_vec()).expect("test key");
+        let cert = CertificateDer::from(include_bytes!("../../../crates/aip-read/tests/certs/server.der").to_vec());
+        let key = PrivateKeyDer::try_from(include_bytes!("../../../crates/aip-read/tests/certs/server-key.der").to_vec()).expect("test key");
         let config = Arc::new(rustls::ServerConfig::builder().with_no_client_auth().with_single_cert(vec![cert], key).expect("TLS config"));
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind mock IdP");
         let port = listener.local_addr().expect("address").port();
@@ -101,7 +101,7 @@ impl Idp {
     }
 
     fn client(&self) -> reqwest::Client {
-        let root = reqwest::Certificate::from_pem(include_bytes!("../../../spikes/spike-v2-read/tests/certs/test-ca.pem")).expect("test CA");
+        let root = reqwest::Certificate::from_pem(include_bytes!("../../../crates/aip-read/tests/certs/test-ca.pem")).expect("test CA");
         reqwest::Client::builder()
             .add_root_certificate(root)
             .redirect(reqwest::redirect::Policy::none())

@@ -1,6 +1,6 @@
 use aip_migrate::{apply, init_with_wire, plan, preflight};
 use serde_json::json;
-use spike_v1_fixture::{Form, load_str};
+use aip_definition::{Form, load_str};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const DB: &str = aip_test_support::test_database_url!();
@@ -25,7 +25,7 @@ impl Drop for OwnedSchema {
 
 fn operation_facts(kind: &str) -> serde_json::Value {
     let source =
-        include_str!("../../../spikes/spike-v6-transport/tests/fixtures/operations.aip").replace("operation read", &format!("operation {kind}"));
+        include_str!("../../../crates/aip-transport/tests/fixtures/operations.aip").replace("operation read", &format!("operation {kind}"));
     load_str(&source, Form::A).unwrap().execution
 }
 

@@ -56,7 +56,7 @@ jobs:
         run: python3 -m unittest porting.flaskbb.tests.test_settings_upgrade -v
       - name: Verify immediate and deferred foreign key refusals
         if: ${{ !cancelled() }}
-        run: cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --test foreign_key_refusal --test commit_classification -- --nocapture
+        run: cargo test --manifest-path crates/aip-write/Cargo.toml --locked --target-dir target --test foreign_key_refusal --test commit_classification -- --nocapture
       - name: Build current product CLI
         id: build_cli
         if: ${{ !cancelled() }}
@@ -78,7 +78,7 @@ jobs:
         run: node --test product/tests/sdk-package.test.mjs prototype/tests/sdk-package.test.mjs
       - name: Diagnose the bounded admission quota failure independently
         if: ${{ !cancelled() }}
-        run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --lib admission::tests::simultaneous_connections_share_one_principal_route_quota -- --nocapture
+        run: cargo test --manifest-path crates/aip-transport/Cargo.toml --locked --target-dir target --lib admission::tests::simultaneous_connections_share_one_principal_route_quota -- --nocapture
       - name: Verify wire registry, retry policy and generated documentation
         if: ${{ !cancelled() }}
-        run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test wire_codes
+        run: cargo test --manifest-path crates/aip-transport/Cargo.toml --locked --target-dir target --test wire_codes

@@ -1,5 +1,5 @@
 // Shop: a small commerce backend, used to check AIP against a domain other
-// than AriAri (payments arrive by webhook, stock is shared, prices are edited
+// than the equipment inventory (payments arrive by webhook, stock is shared, prices are edited
 // by several staff members).
 
 use postgres

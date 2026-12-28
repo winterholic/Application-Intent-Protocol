@@ -104,7 +104,7 @@ async fn malformed_forged_and_hostile_requests_never_authenticate_leak_or_change
     )
     .unwrap();
     service(&config, &["init", file.to_str().unwrap()]).await;
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     let outcome = {
         use futures_util::FutureExt;
         std::panic::AssertUnwindSafe(async {

@@ -302,7 +302,7 @@ async fn rekey_resumes_from_the_persisted_cursor_after_worker_restart() {
     db.batch_execute(&format!("DROP SCHEMA {} CASCADE", store.infrastructure_schema())).await.unwrap();
 }
 
-/// The service connects with the URL as given and sets no `search_path` (`spike_v2_read::connect_owned_with_url`), so a
+/// The service connects with the URL as given and sets no `search_path` (`aip_read::connect_owned_with_url`), so a
 /// production session resolves bare names through PostgreSQL's default `"$user", public`. A same-named table in `public`
 /// must therefore not capture the rekey of the deployment's table.
 #[tokio::test]

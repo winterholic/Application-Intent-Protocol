@@ -180,393 +180,59 @@ fn rejects_malformed_or_unsupported_foreign_key_metadata() {
     assert!(normalize_foreign_keys("face", "comment", &columns, vec![missing_target_column]).unwrap_err().to_string().contains("referenced column"));
 }
 
-/// Structural compatibility test for FaceReview 11 models based on SQLAlchemy source audit (revision 7948b7e7).
-///
-/// NOTE on scope & limits (synthetic boundary):
-/// - Tests structural manifest normalization against 11 model fixtures containing 81 column definitions.
-/// - The 13 foreign keys reflect the independent source audit correction from the earlier 10 FK undercount
-///   (independent audit of revision 7948b7e7, NOT a user design decision).
-/// - Python-side defaults (e.g. generate_uuid, 0, CURRENT_TIMESTAMP) are Python ORM client expressions
-///   and are NOT asserted as equivalent to live MySQL server-side DDL DEFAULT clauses.
-/// - Does NOT prove 100% equivalence of all MySQL 8.4 data types, server nullability behaviors,
-///   or non-manifest secondary indexes against live database observations.
+/// Independent synthetic clinic logistics: repeated site-specific equipment tables
+/// and a composite calibration reference exercise bulk and sequential normalization.
 #[test]
-fn facereview_11_models_synthetic_fixture_matches_fk_manifest() {
-    let manifest_json = include_str!("../../../plan-docs/porting/facereview-fk-manifest.json");
-    let manifest_val: serde_json::Value = serde_json::from_str(manifest_json).expect("valid manifest json");
-    let models = manifest_val["models"].as_array().expect("models array");
-    assert_eq!(models.len(), 11, "FaceReview must have exactly 11 models");
-
-    fn col(name: &str, ord: u64, dt: &str, ct: &str, nullable: bool, default: Option<&str>) -> ColumnRow {
-        ColumnRow {
-            name: name.into(),
-            ordinal_position: ord,
-            data_type: dt.into(),
-            column_type: ct.into(),
-            is_nullable: if nullable { "YES".into() } else { "NO".into() },
-            column_default: default.map(Into::into),
-            extra: String::new(),
-            generation_expression: String::new(),
-            collation_name: None,
-        }
-    }
-
-    struct ModelFixture {
-        name: &'static str,
-        pk_col: &'static str,
-        columns: Vec<ColumnRow>,
-        indexes: Vec<IndexRow>,
-    }
-
-    let fixtures = vec![
-        ModelFixture {
-            name: "comment",
-            pk_col: "comment_id",
-            columns: vec![
-                col("comment_id", 1, "varchar", "varchar(36)", false, Some("generate_uuid")),
-                col("video_id", 2, "varchar", "varchar(36)", false, None),
-                col("user_id", 3, "varchar", "varchar(36)", false, None),
-                col("content", 4, "text", "text", false, None),
-                col("is_modified", 5, "tinyint", "tinyint(1)", true, Some("0")),
-                col("is_deleted", 6, "tinyint", "tinyint(1)", true, Some("0")),
-                col("created_at", 7, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-                col("updated_at", 8, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-            ],
-            indexes: vec![
-                IndexRow::column("PRIMARY", 0, 1, "comment_id"),
-                IndexRow::column("idx_video_comments", 1, 1, "video_id"),
-                IndexRow::column("idx_video_comments", 1, 2, "is_deleted"),
-                IndexRow::column("idx_video_comments", 1, 3, "created_at"),
-            ],
-        },
-        ModelFixture {
-            name: "user",
-            pk_col: "user_id",
-            columns: vec![
-                col("user_id", 1, "varchar", "varchar(36)", false, Some("generate_uuid")),
-                col("email", 2, "varchar", "varchar(255)", false, None),
-                col("password", 3, "varchar", "varchar(255)", false, None),
-                col("name", 4, "varchar", "varchar(50)", false, None),
-                col("role", 5, "enum", "enum('GENERAL','ADMIN','SUPER_ADMIN')", false, Some("GENERAL")),
-                col("profile_image_id", 6, "int", "int", true, Some("0")),
-                col("is_tutorial_done", 7, "tinyint", "tinyint(1)", true, Some("0")),
-                col("is_verify_email_done", 8, "tinyint", "tinyint(1)", true, Some("0")),
-                col("is_deleted", 9, "tinyint", "tinyint(1)", true, Some("0")),
-                col("created_at", 10, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-                col("updated_at", 11, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-            ],
-            indexes: vec![IndexRow::column("PRIMARY", 0, 1, "user_id"), IndexRow::column("uk_user_email", 0, 1, "email")],
-        },
-        ModelFixture {
-            name: "user_emotion_dna",
-            pk_col: "user_id",
-            columns: vec![
-                col("user_id", 1, "varchar", "varchar(36)", false, None),
-                col("dna_type", 2, "varchar", "varchar(50)", false, None),
-                col("dna_data", 3, "json", "json", false, None),
-                col("based_on_videos", 4, "int", "int", false, None),
-                col("generated_at", 5, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-                col("expires_at", 6, "timestamp", "timestamp", false, None),
-            ],
-            indexes: vec![IndexRow::column("PRIMARY", 0, 1, "user_id")],
-        },
-        ModelFixture {
-            name: "user_emotion_summary",
-            pk_col: "user_id",
-            columns: vec![
-                col("user_id", 1, "varchar", "varchar(36)", false, None),
-                col("neutral_seconds", 2, "bigint", "bigint", false, Some("0")),
-                col("happy_seconds", 3, "bigint", "bigint", false, Some("0")),
-                col("surprise_seconds", 4, "bigint", "bigint", false, Some("0")),
-                col("sad_seconds", 5, "bigint", "bigint", false, Some("0")),
-                col("angry_seconds", 6, "bigint", "bigint", false, Some("0")),
-                col("last_finalized_at", 7, "datetime", "datetime", true, None),
-                col("last_session_id", 8, "varchar", "varchar(64)", true, None),
-                col("lock_version", 9, "bigint", "bigint", false, Some("0")),
-                col("created_at", 10, "datetime", "datetime", false, Some("CURRENT_TIMESTAMP")),
-                col("updated_at", 11, "datetime", "datetime", false, Some("CURRENT_TIMESTAMP")),
-            ],
-            indexes: vec![IndexRow::column("PRIMARY", 0, 1, "user_id")],
-        },
-        ModelFixture {
-            name: "user_favorite_genre",
-            pk_col: "user_favorite_genre_id",
-            columns: vec![
-                col("user_favorite_genre_id", 1, "varchar", "varchar(36)", false, Some("generate_uuid")),
-                col("user_id", 2, "varchar", "varchar(36)", false, None),
-                col(
-                    "genre",
-                    3,
-                    "enum",
-                    "enum('MUSIC','ENTERTAINMENT','GAMING','NEWS','EDUCATION','LIFESTYLE','SPORTS','COMEDY','ANIMATION','ETC')",
-                    false,
-                    None,
-                ),
-                col("created_at", 4, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-                col("updated_at", 5, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-            ],
-            indexes: vec![
-                IndexRow::column("PRIMARY", 0, 1, "user_favorite_genre_id"),
-                IndexRow::column("uk_user_genre", 0, 1, "user_id"),
-                IndexRow::column("uk_user_genre", 0, 2, "genre"),
-            ],
-        },
-        ModelFixture {
-            name: "user_point_history",
-            pk_col: "user_point_history_id",
-            columns: vec![
-                col("user_point_history_id", 1, "varchar", "varchar(36)", false, Some("generate_uuid")),
-                col("user_id", 2, "varchar", "varchar(36)", false, None),
-                col("video_id", 3, "varchar", "varchar(36)", true, None),
-                col("amount", 4, "int", "int", false, None),
-                col("watch_time", 5, "int", "int", true, Some("0")),
-                col("description", 6, "varchar", "varchar(255)", true, None),
-                col("created_at", 7, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-                col("updated_at", 8, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-            ],
-            indexes: vec![IndexRow::column("PRIMARY", 0, 1, "user_point_history_id")],
-        },
-        ModelFixture {
-            name: "video",
-            pk_col: "video_id",
-            columns: vec![
-                col("video_id", 1, "varchar", "varchar(36)", false, Some("generate_uuid")),
-                col("youtube_url", 2, "varchar", "varchar(50)", false, None),
-                col("title", 3, "varchar", "varchar(255)", false, None),
-                col("channel_name", 4, "varchar", "varchar(100)", true, None),
-                col(
-                    "category",
-                    5,
-                    "enum",
-                    "enum('MUSIC','ENTERTAINMENT','GAMING','NEWS','EDUCATION','LIFESTYLE','SPORTS','COMEDY','ANIMATION','ETC')",
-                    false,
-                    None,
-                ),
-                col("duration", 6, "int", "int", true, Some("0")),
-                col("view_count", 7, "bigint", "bigint", true, Some("0")),
-                col("is_deleted", 8, "tinyint", "tinyint(1)", true, Some("0")),
-                col("created_at", 9, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-                col("updated_at", 10, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-            ],
-            indexes: vec![IndexRow::column("PRIMARY", 0, 1, "video_id"), IndexRow::column("uk_video_youtube_url", 0, 1, "youtube_url")],
-        },
-        ModelFixture {
-            name: "video_bookmark",
-            pk_col: "video_bookmark_id",
-            columns: vec![
-                col("video_bookmark_id", 1, "varchar", "varchar(36)", false, Some("generate_uuid")),
-                col("video_id", 2, "varchar", "varchar(36)", false, None),
-                col("user_id", 3, "varchar", "varchar(36)", false, None),
-                col("created_at", 4, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-            ],
-            indexes: vec![
-                IndexRow::column("PRIMARY", 0, 1, "video_bookmark_id"),
-                IndexRow::column("uk_bookmark_user_video", 0, 1, "user_id"),
-                IndexRow::column("uk_bookmark_user_video", 0, 2, "video_id"),
-            ],
-        },
-        ModelFixture {
-            name: "video_like",
-            pk_col: "video_like_id",
-            columns: vec![
-                col("video_like_id", 1, "varchar", "varchar(36)", false, Some("generate_uuid")),
-                col("video_id", 2, "varchar", "varchar(36)", false, None),
-                col("user_id", 3, "varchar", "varchar(36)", false, None),
-                col("created_at", 4, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-            ],
-            indexes: vec![
-                IndexRow::column("PRIMARY", 0, 1, "video_like_id"),
-                IndexRow::column("uk_like_user_video", 0, 1, "user_id"),
-                IndexRow::column("uk_like_user_video", 0, 2, "video_id"),
-            ],
-        },
-        ModelFixture {
-            name: "video_request",
-            pk_col: "video_request_id",
-            columns: vec![
-                col("video_request_id", 1, "varchar", "varchar(36)", false, Some("generate_uuid")),
-                col("user_id", 2, "varchar", "varchar(36)", false, None),
-                col("youtube_url", 3, "varchar", "varchar(50)", false, None),
-                col("youtube_full_url", 4, "varchar", "varchar(255)", false, None),
-                col("status", 5, "enum", "enum('PENDING','ACCEPTED','REJECTED')", false, Some("PENDING")),
-                col("admin_comment", 6, "varchar", "varchar(255)", true, None),
-                col("created_at", 7, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-                col("updated_at", 8, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-            ],
-            indexes: vec![IndexRow::column("PRIMARY", 0, 1, "video_request_id")],
-        },
-        ModelFixture {
-            name: "video_view_log",
-            pk_col: "video_view_log_id",
-            columns: vec![
-                col("video_view_log_id", 1, "varchar", "varchar(36)", false, Some("generate_uuid")),
-                col("video_id", 2, "varchar", "varchar(36)", false, None),
-                col("user_id", 3, "varchar", "varchar(36)", true, None),
-                col("guest_token", 4, "varchar", "varchar(255)", true, None),
-                col("created_at", 5, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-                col("updated_at", 6, "timestamp", "timestamp", false, Some("CURRENT_TIMESTAMP")),
-            ],
-            indexes: vec![
-                IndexRow::column("PRIMARY", 0, 1, "video_view_log_id"),
-                IndexRow::column("idx_user_history", 1, 1, "user_id"),
-                IndexRow::column("idx_user_history", 1, 2, "created_at"),
-                IndexRow::column("idx_video_history", 1, 1, "video_id"),
-                IndexRow::column("idx_video_history", 1, 2, "created_at"),
-            ],
-        },
-    ];
-
-    assert_eq!(fixtures.len(), 11);
-    let total_columns: usize = fixtures.iter().map(|f| f.columns.len()).sum();
-    assert_eq!(total_columns, 81, "11 FaceReview models must define all 81 declared columns");
-
-    let mut all_normalized_fks_count = 0;
-
-    for fixture in &fixtures {
-        let normalized = normalize_table(fixture.name, fixture.columns.clone(), fixture.indexes.clone())
-            .unwrap_or_else(|e| panic!("table {} should normalize: {e}", fixture.name));
-
-        assert_eq!(normalized.name, fixture.name);
-        assert_eq!(normalized.columns.len(), fixture.columns.len());
-
-        let pk_index = normalized.indexes.iter().find(|i| i.primary).expect("must have PRIMARY index");
-        assert_eq!(pk_index.columns, [fixture.pk_col], "PK column for {} must match exact declaration", fixture.name);
-        assert!(pk_index.unique);
-
-        // Verify specific unique constraints and composite indexes
-        match fixture.name {
-            "comment" => {
-                let comp = normalized.indexes.iter().find(|i| i.name == "idx_video_comments").unwrap();
-                assert_eq!(comp.columns, ["video_id", "is_deleted", "created_at"]);
-                assert!(!comp.unique);
-            }
-            "user" => {
-                let uk = normalized.indexes.iter().find(|i| i.name == "uk_user_email").unwrap();
-                assert_eq!(uk.columns, ["email"]);
-                assert!(uk.unique);
-            }
-            "user_emotion_summary" => {
-                assert_eq!(fixture.pk_col, "user_id", "UserEmotionSummary PK is user_id, not an artificial id");
-            }
-            "user_favorite_genre" => {
-                let uk = normalized.indexes.iter().find(|i| i.name == "uk_user_genre").unwrap();
-                assert_eq!(uk.columns, ["user_id", "genre"]);
-                assert!(uk.unique);
-            }
-            "video" => {
-                let uk = normalized.indexes.iter().find(|i| i.name == "uk_video_youtube_url").unwrap();
-                assert_eq!(uk.columns, ["youtube_url"]);
-                assert!(uk.unique);
-            }
-            "video_bookmark" => {
-                let uk = normalized.indexes.iter().find(|i| i.name == "uk_bookmark_user_video").unwrap();
-                assert_eq!(uk.columns, ["user_id", "video_id"]);
-                assert!(uk.unique);
-            }
-            "video_like" => {
-                let uk = normalized.indexes.iter().find(|i| i.name == "uk_like_user_video").unwrap();
-                assert_eq!(uk.columns, ["user_id", "video_id"]);
-                assert!(uk.unique);
-            }
-            "video_view_log" => {
-                let idx_u = normalized.indexes.iter().find(|i| i.name == "idx_user_history").unwrap();
-                assert_eq!(idx_u.columns, ["user_id", "created_at"]);
-                let idx_v = normalized.indexes.iter().find(|i| i.name == "idx_video_history").unwrap();
-                assert_eq!(idx_v.columns, ["video_id", "created_at"]);
-            }
-            _ => {}
-        }
-
-        // Match against manifest foreign keys
-        let manifest_model = models.iter().find(|m| m["table"].as_str() == Some(fixture.name)).expect("model in manifest");
-        let fk_declarations = manifest_model["foreign_keys"].as_array().unwrap();
-
-        let source_col_names: Vec<String> = fixture.columns.iter().map(|c| c.name.clone()).collect();
-        let mut fk_rows = Vec::new();
-        for fk in fk_declarations {
-            let col_name = fk["column"].as_str().unwrap();
-            let ref_table = fk["referenced_table"].as_str().unwrap();
-            let ref_col = fk["referenced_column"].as_str().unwrap();
-            let on_del = fk["on_delete"].as_str().unwrap();
-            let on_upd = fk["on_update"].as_str().unwrap();
-            fk_rows.push(ForeignKeyRow {
-                constraint_schema: "facereview_baseline".into(),
-                table_name: fixture.name.into(),
-                constraint_name: format!("fk_{}_{}", fixture.name, col_name),
-                ordinal_position: 1,
-                column_name: col_name.into(),
-                referenced_table_schema: Some("facereview_baseline".into()),
-                referenced_table_name: Some(ref_table.into()),
-                referenced_column_name: Some(ref_col.into()),
-                delete_rule: Some(on_del.into()),
-                update_rule: Some(on_upd.into()),
-            });
-        }
-
-        let normalized_fks =
-            normalize_foreign_keys("facereview_baseline", fixture.name, &source_col_names, fk_rows).expect("synthetic FKs should normalize");
-        assert_eq!(normalized_fks.len(), fk_declarations.len());
-        all_normalized_fks_count += normalized_fks.len();
-
-        for expected in fk_declarations {
-            let exp_col = expected["column"].as_str().unwrap();
-            let actual = normalized_fks.iter().find(|k| k.columns == [exp_col]).expect("FK for column must exist in normalized results");
-            assert_eq!(actual.referenced_table, expected["referenced_table"].as_str().unwrap());
-            assert_eq!(actual.referenced_columns, [expected["referenced_column"].as_str().unwrap()]);
-            assert_eq!(actual.on_delete.to_string(), expected["on_delete"].as_str().unwrap());
-            assert_eq!(actual.on_update.to_string(), expected["on_update"].as_str().unwrap());
-        }
-    }
-
-    assert_eq!(
-        all_normalized_fks_count, 13,
-        "Total normalized foreign keys across all 11 models must be exactly 13 per independent source audit of rev 7948b7e7 (correcting earlier 10 FK count)"
-    );
-
-    // Verify that schema-wide 4-query normalization produces byte-for-byte identical manifests
-    let all_tables = fixtures.iter().map(|f| f.name.to_string()).collect::<Vec<_>>();
+fn synthetic_multitable_catalog_matches_sequential_normalization() {
+    use std::collections::BTreeMap;
+    let tables: Vec<String> = std::iter::once("facility".to_string())
+        .chain((1..=10).map(|n| format!("equipment_station_{n}"))).collect();
     let mut all_columns = Vec::new();
     let mut all_indexes = Vec::new();
     let mut all_fks = Vec::new();
-    let mut sequential_catalog = std::collections::BTreeMap::new();
-
-    for f in &fixtures {
-        for col in &f.columns {
-            all_columns.push(SchemaColumnRow { table_name: f.name.to_string(), column: col.clone() });
+    let mut expected = BTreeMap::new();
+    for (i, table) in tables.iter().enumerate() {
+        let mut cols = vec![column("site_code", "int", "int unsigned"),column("record_id", "bigint", "bigint unsigned")];
+        let mut index = vec![IndexRow::column("PRIMARY",0,1,"site_code"), IndexRow::column("PRIMARY",0,2,"record_id")];
+        let mut fks = Vec::new();
+        if i != 0 {
+            cols.extend([
+                column("label", "varchar", "varchar(80)"),
+                column("active", "tinyint", "tinyint(1)"),
+                column("revision", "int", "int unsigned"),
+                column("parent_site", "int", "int unsigned"),
+                column("parent_record", "bigint", "bigint unsigned"),
+                column("payload", "json", "json"),
+            ]);
+            index.push(IndexRow::column("label_search",1,1,"label"));
+            for (order, source, target) in [(2,"parent_record","record_id"), (1,"parent_site","site_code")] {
+                fks.push(ForeignKeyRow {
+                    constraint_schema:"calibration".into(), table_name:table.clone(),
+                    constraint_name:"facility_link".into(), ordinal_position:order, column_name:source.into(),
+                    referenced_table_schema:Some("calibration".into()), referenced_table_name:Some("facility".into()),
+                    referenced_column_name:Some(target.into()), delete_rule:Some("RESTRICT".into()), update_rule:Some("CASCADE".into()),
+                });
+            }
         }
-        for idx in &f.indexes {
-            all_indexes.push(SchemaIndexRow { table_name: f.name.to_string(), index: idx.clone() });
+        for (position,col) in cols.iter_mut().enumerate() { col.ordinal_position = (position+1) as _; }
+        let names = cols.iter().map(|c|c.name.clone()).collect::<Vec<_>>();
+        let manifest = normalize_table(table,cols.clone(),index.clone()).unwrap();
+        let keys = normalize_foreign_keys("calibration",table,&names,fks.clone()).unwrap();
+        if i != 0 {
+            assert_eq!(keys[0].columns, ["parent_site","parent_record"]);
+            assert_eq!(keys[0].referenced_columns, ["site_code","record_id"]);
+            assert_eq!(keys[0].on_delete.to_string(),"RESTRICT");
+            assert_eq!(keys[0].on_update.to_string(),"CASCADE");
         }
-        let manifest_model = models.iter().find(|m| m["table"].as_str() == Some(f.name)).unwrap();
-        let fk_declarations = manifest_model["foreign_keys"].as_array().unwrap();
-        let source_col_names: Vec<String> = f.columns.iter().map(|c| c.name.clone()).collect();
-        let mut table_fk_rows = Vec::new();
-        for fk in fk_declarations {
-            let col_name = fk["column"].as_str().unwrap();
-            let row = ForeignKeyRow {
-                constraint_schema: "facereview_baseline".into(),
-                table_name: f.name.into(),
-                constraint_name: format!("fk_{}_{}", f.name, col_name),
-                ordinal_position: 1,
-                column_name: col_name.into(),
-                referenced_table_schema: Some("facereview_baseline".into()),
-                referenced_table_name: Some(fk["referenced_table"].as_str().unwrap().into()),
-                referenced_column_name: Some(fk["referenced_column"].as_str().unwrap().into()),
-                delete_rule: Some(fk["on_delete"].as_str().unwrap().into()),
-                update_rule: Some(fk["on_update"].as_str().unwrap().into()),
-            };
-            all_fks.push(row.clone());
-            table_fk_rows.push(row);
-        }
-        let manifest = normalize_table(f.name, f.columns.clone(), f.indexes.clone()).unwrap();
-        let fks = normalize_foreign_keys("facereview_baseline", f.name, &source_col_names, table_fk_rows).unwrap();
-        sequential_catalog.insert(f.name.to_string(), (manifest, fks));
+        expected.insert(table.clone(),(manifest,keys));
+        all_columns.extend(cols.into_iter().map(|column|SchemaColumnRow{table_name:table.clone(),column}));
+        all_indexes.extend(index.into_iter().map(|index|SchemaIndexRow{table_name:table.clone(),index}));
+        all_fks.extend(fks);
     }
-
-    let schema_wide_catalog = introspect_schema_from_schema_rows("facereview_baseline", all_tables, all_columns, all_indexes, all_fks)
-        .expect("schema-wide normalization of 11 FaceReview models must succeed");
-
-    assert_eq!(sequential_catalog, schema_wide_catalog, "schema-wide catalog must match sequential catalog for all 11 models");
+    assert_eq!(all_columns.len(),82);
+    assert_eq!(all_fks.len(),20);
+    let bulk = introspect_schema_from_schema_rows("calibration",tables,all_columns,all_indexes,all_fks).unwrap();
+    assert_eq!(bulk,expected);
 }
 
 use aip_migrate::mysql_catalog::{
@@ -722,25 +388,25 @@ async fn schema_wide_introspect_produces_identical_catalog_to_sequential_introsp
     let wide_json = serde_json::to_string(&schema_wide).unwrap();
     assert_eq!(seq_json, wide_json, "schema-wide introspect output must match sequential introspect byte-for-byte");
     assert_eq!(
-        spike_v1_fixture::digest(&serde_json::to_value(&sequential).unwrap()),
-        spike_v1_fixture::digest(&serde_json::to_value(&schema_wide).unwrap())
+        aip_definition::digest(&serde_json::to_value(&sequential).unwrap()),
+        aip_definition::digest(&serde_json::to_value(&schema_wide).unwrap())
     );
 }
 
 #[test]
 fn mysql_driver_config_url_parsing_and_secret_redaction() {
-    let url = "mysql://db_admin:super_secret_pass@10.0.0.5:3306/facereview_prod?sslmode=required";
+    let url = "mysql://db_admin:super_secret_pass@10.0.0.5:3306/synthetic_inventory?sslmode=required";
     let cfg = MysqlDriverConfig::parse_url(url).expect("valid mysql url should parse");
     assert_eq!(cfg.host, "10.0.0.5");
     assert_eq!(cfg.port, 3306);
     assert_eq!(cfg.user, "db_admin");
-    assert_eq!(cfg.database, "facereview_prod");
+    assert_eq!(cfg.database, "synthetic_inventory");
     assert_eq!(cfg.password.as_deref(), Some("super_secret_pass"));
     assert!(cfg.tls_required, "sslmode=required must set tls_required to true");
 
     let sanitized = cfg.display_sanitized();
     assert!(!sanitized.contains("super_secret_pass"), "secret password must never appear in display_sanitized");
-    assert!(sanitized.contains("db_admin:***@10.0.0.5:3306/facereview_prod"));
+    assert!(sanitized.contains("db_admin:***@10.0.0.5:3306/synthetic_inventory"));
 
     // Debug output must NOT leak raw password
     let debug_repr = format!("{cfg:?}");
@@ -748,16 +414,16 @@ fn mysql_driver_config_url_parsing_and_secret_redaction() {
     assert!(debug_repr.contains("***"), "Debug output must mask password");
 
     // Percent-encoded password decode (%40 -> @)
-    let encoded_url = "mysql://verifier:p%40ss@db.example:3306/facereview";
+    let encoded_url = "mysql://verifier:p%40ss@db.example:3306/synthetic_inventory";
     let enc_cfg = MysqlDriverConfig::parse_url(encoded_url).expect("percent-encoded url should parse");
     assert_eq!(enc_cfg.password.as_deref(), Some("p@ss"), "percent-encoded password must be decoded");
 
     // IPv6 host address support
-    let ipv6_url = "mysql://verifier:pw@[2001:db8::1]:3306/facereview";
+    let ipv6_url = "mysql://verifier:pw@[2001:db8::1]:3306/synthetic_inventory";
     let ip6_cfg = MysqlDriverConfig::parse_url(ipv6_url).expect("IPv6 host url should parse");
     assert_eq!(ip6_cfg.host, "[2001:db8::1]");
     assert_eq!(ip6_cfg.port, 3306);
-    assert_eq!(ip6_cfg.database, "facereview");
+    assert_eq!(ip6_cfg.database, "synthetic_inventory");
 
     // MariaDB scheme
     let maria_url = "mariadb://app:another_secret@localhost/my_db";
@@ -794,10 +460,10 @@ fn mysql_error_code_normalization_and_secret_freedom() {
     assert_eq!(err_conn.code, "DB_CONNECT_FAILED");
 
     // Error 1105 with embedded raw URL containing secret credentials must be sanitized
-    let err_generic = normalize_mysql_error_code(1105, "unknown server error: mysql://verifier:synthetic_secret@db.example:3306/facereview");
+    let err_generic = normalize_mysql_error_code(1105, "unknown server error: mysql://verifier:synthetic_secret@db.example:3306/synthetic_inventory");
     assert_eq!(err_generic.code, "DB_ERROR");
     assert!(!err_generic.message.contains("synthetic_secret"), "embedded password in error message must be sanitized");
-    assert!(err_generic.message.contains("verifier:***@db.example:3306/facereview"));
+    assert!(err_generic.message.contains("verifier:***@db.example:3306/synthetic_inventory"));
 
     let err_multiple = normalize_mysql_error_code(1105, "first mysql://verifier:first_secret@a/db then mysql://verifier:second_secret@b/db");
     assert!(!err_multiple.message.contains("first_secret"));
@@ -808,8 +474,8 @@ fn mysql_error_code_normalization_and_secret_freedom() {
 
 #[tokio::test]
 async fn external_introspect_rejects_mysql_url_without_leaking_secrets() {
-    let raw_url = "mysql://admin:super_secret_db_password@127.0.0.1:3306/facereview";
-    let err = aip_migrate::external::introspect(raw_url, "facereview").await.unwrap_err();
+    let raw_url = "mysql://admin:super_secret_db_password@127.0.0.1:3306/synthetic_inventory";
+    let err = aip_migrate::external::introspect(raw_url, "synthetic_inventory").await.unwrap_err();
     #[cfg(not(feature = "mysql"))]
     assert_eq!(err["code"], "DB_ADAPTER_UNSUPPORTED");
     #[cfg(feature = "mysql")]

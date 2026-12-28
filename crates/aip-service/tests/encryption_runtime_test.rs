@@ -298,9 +298,9 @@ async fn inventory_fixture(omit_backup: bool, wrong_scope_fk: bool) -> (tokio_po
     .expect("create inventory metadata and referenced resources");
 
     let facts =
-        spike_v1_fixture::load_str(INVENTORY_DEFINITION, spike_v1_fixture::Form::A).expect("compile declared encrypted resource metadata").execution;
+        aip_definition::load_str(INVENTORY_DEFINITION, aip_definition::Form::A).expect("compile declared encrypted resource metadata").execution;
     let facts_value: Value = facts.clone();
-    let digest = spike_v1_fixture::digest(&facts_value);
+    let digest = aip_definition::digest(&facts_value);
     db.execute(&format!("INSERT INTO {schema}.aip_migrate_meta(singleton, facts, facts_digest) VALUES (true, $1, $2)"), &[&facts_value, &digest])
         .await
         .expect("persist the declaration facts used by the deployment");

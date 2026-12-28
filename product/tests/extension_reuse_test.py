@@ -1,131 +1,107 @@
-"""Offline regression of the existing bounded projection and orchestration paths."""
-import asyncio
+"""Independently authored bounded projection and orchestration checks."""
 import copy
 import importlib.util
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-
 ROOT = Path(__file__).resolve().parents[2]
-EXT = ROOT / "product/tests/fixtures/facereview-mysql/extensions"
+SPEC = importlib.util.spec_from_file_location("warehouse", ROOT / "product/tests/fixtures/extension-reuse/warehouse.py")
+WAREHOUSE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(WAREHOUSE)
 
 
-def load(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-REC = load("recommendation_request", EXT / "slice13d_recommend.py")
-JOB = load("recommendation_job", EXT / "slice14a_pool.py")
-TOPIC = load("flaskbb_topic_move", ROOT / "porting/flaskbb/mail/topic.py")
-
-
-def row(n):
-    return {"id": str(n), "youtube_url": f"video-{n}", "title": f"title-{n}",
-            "category": "music", "view_count": n, "created_at": "2026-01-01", "likeCount": n % 3}
-
-
-class ReadStub:
-    def __init__(self, count, fail=False):
-        self.rows = [row(n) for n in range(1, count + 1)]
+class WarehouseRead:
+    def __init__(self, count, refused=False):
+        self.rows = [{"id": str(n), "label": f"Stock {n}", "quantity": n % 7} for n in range(1, count + 1)]
         self.calls = []
-        self.fail = fail
+        self.refused = refused
 
     async def read(self, query):
         self.calls.append(copy.deepcopy(query))
-        if self.fail:
+        if self.refused:
             raise PermissionError("read refused")
         start = int(query.get("after", {}).get("id", 0))
         return {"rows": self.rows[start:start + query["limit"]]}
 
 
-class TopicStub:
-    def __init__(self, refuse=None):
+class WarehouseMove:
+    def __init__(self, unavailable=None):
         self.calls = []
-        self.refuse = refuse
+        self.unavailable = unavailable
 
     async def read(self, query):
         self.calls.append(("read", copy.deepcopy(query)))
-        return {"rows": [{"id": "42", "forum": "5"}]}
+        return {"rows": [{"id": "73", "bin": "2"}]}
 
-    async def apply(self, resource, action, ids, **kw):
-        self.calls.append((resource, action, ids, kw))
-        if action == "authorizeTopicMove" and ids == [self.refuse]:
-            raise PermissionError("destination refused")
+    async def apply(self, resource, action, ids, **values):
+        self.calls.append((resource, action, ids, values))
+        if action == "checkAvailable" and ids == [self.unavailable]:
+            raise ValueError("bin unavailable")
 
 
 class ExtensionReuseTest(unittest.IsolatedAsyncioTestCase):
-    async def test_request_and_job_preserve_projection_shape_and_keyset_calls(self):
-        request_stub, job_stub = ReadStub(205), ReadStub(205)
-        request = await REC._active_videos(SimpleNamespace(data=request_stub))
-        job = await JOB._videos(SimpleNamespace(data=job_stub))
-        self.assertEqual(request, job)
-        videos, likes = job
-        self.assertEqual(len(videos), 205)
-        self.assertEqual(videos[0], {"video_id": "1", "youtube_url": "video-1", "title": "title-1",
-                                     "category": "music", "view_count": 1, "created_at": "2026-01-01",
-                                     "is_deleted": 0})
-        self.assertEqual(likes["205"], 1)
-        self.assertEqual(request_stub.calls, job_stub.calls)
-        self.assertEqual([q.get("after") for q in job_stub.calls], [None, {"id": "100"}, {"id": "200"}])
-        for q in job_stub.calls:
-            self.assertEqual(q["read"], "Video")
-            self.assertEqual(q["select"], ["id", "youtube_url", "title", "category", "view_count", "created_at", "likeCount"])
+    async def test_request_and_job_share_exact_projection_and_cursor(self):
+        first, second = WarehouseRead(205), WarehouseRead(205)
+        result = await WAREHOUSE.request(SimpleNamespace(data=first))
+        self.assertEqual(result, await WAREHOUSE.background(SimpleNamespace(data=second)))
+        stocks, quantities = result
+        self.assertEqual(len(stocks), 205)
+        self.assertEqual(stocks[0], {"stockId": "1", "label": "Stock 1"})
+        self.assertEqual(quantities["205"], 2)
+        self.assertEqual(first.calls, second.calls)
+        self.assertEqual([q.get("after") for q in first.calls], [None, {"id": "100"}, {"id": "200"}])
+        for q in first.calls:
+            self.assertEqual(q["read"], "Stock")
+            self.assertEqual(q["select"], ["id", "label", "quantity"])
             self.assertEqual(q["sort"], [{"field": "id", "dir": "asc"}])
             self.assertNotIn("offset", q)
 
-    async def test_request_bound_is_not_replaced_with_job_bound(self):
-        small = ReadStub(5001)
-        with self.assertRaisesRegex(Exception, "more than 5000"):
-            await REC._active_videos(SimpleNamespace(data=small))
-        self.assertEqual(len(small.calls), 51)
-        large = ReadStub(5001)
-        videos, likes = await JOB._videos(SimpleNamespace(data=large))
-        self.assertEqual((len(videos), len(likes), len(large.calls)), (5001, 5001, 51))
+    async def test_request_bound_is_independent(self):
+        source = WarehouseRead(5001)
+        with self.assertRaisesRegex(ValueError, "more than 5000"):
+            await WAREHOUSE.request(SimpleNamespace(data=source))
+        self.assertEqual(len(source.calls), 51)
+        result = await WAREHOUSE.background(SimpleNamespace(data=WarehouseRead(5001)))
+        self.assertEqual(tuple(map(len, result)), (5001, 5001))
 
-    async def test_job_bound_still_fails_loudly(self):
-        stub = ReadStub(15001)
-        with self.assertRaisesRegex(Exception, "more than 15000"):
-            await JOB._videos(SimpleNamespace(data=stub))
-        self.assertEqual(len(stub.calls), 151)
+    async def test_job_bound_is_independent(self):
+        source = WarehouseRead(15001)
+        with self.assertRaisesRegex(ValueError, "more than 15000"):
+            await WAREHOUSE.background(SimpleNamespace(data=source))
+        self.assertEqual(len(source.calls), 151)
 
-    async def test_empty_pools_are_identical(self):
-        self.assertEqual(await REC._active_videos(SimpleNamespace(data=ReadStub(0))), ([], {}))
-        self.assertEqual(await JOB._videos(SimpleNamespace(data=ReadStub(0))), ([], {}))
+    async def test_empty_projection(self):
+        self.assertEqual(await WAREHOUSE.request(SimpleNamespace(data=WarehouseRead(0))), ([], {}))
+        self.assertEqual(await WAREHOUSE.background(SimpleNamespace(data=WarehouseRead(0))), ([], {}))
 
-    async def test_denied_read_stops_job_before_effects(self):
-        stub = ReadStub(1, fail=True)
-        # No redis or Mongo member is provided. Their access would fail for
-        # any accidental fall-through, instead of preserving the read refusal.
+    async def test_read_failure_has_no_further_projection_calls(self):
+        source = WarehouseRead(1, refused=True)
         with self.assertRaisesRegex(PermissionError, "read refused"):
-            await JOB.rebuildRecommendationPool({}, SimpleNamespace(data=stub))
-        self.assertEqual(len(stub.calls), 1)
+            await WAREHOUSE.background(SimpleNamespace(data=source))
+        self.assertEqual(len(source.calls), 1)
 
-    async def test_flaskbb_authorizes_before_noop(self):
-        stub = TopicStub()
-        self.assertEqual(await TOPIC.moveToForum({"topic": "42", "destination": "5"},
-                                                SimpleNamespace(data=stub)), {"moved": False})
-        self.assertEqual(stub.calls[1:], [("Forum", "authorizeTopicMove", ["5"], {})])
 
-    async def test_flaskbb_destination_refusal_does_not_relocate(self):
-        stub = TopicStub(refuse="9")
-        with self.assertRaisesRegex(PermissionError, "destination refused"):
-            await TOPIC.moveToForum({"topic": "42", "destination": "9"}, SimpleNamespace(data=stub))
-        self.assertEqual(stub.calls[1:], [("Forum", "authorizeTopicMove", ["5"], {}),
-                                          ("Forum", "authorizeTopicMove", ["9"], {})])
+    async def test_same_bin_still_validates_before_noop(self):
+        source = WarehouseMove()
+        self.assertEqual(await WAREHOUSE.relocate(source, "73", "2"), {"changed": False})
+        self.assertEqual(source.calls[1:], [("Bin", "checkAvailable", ["2"], {})])
 
-    async def test_flaskbb_mutation_projection_order_is_retained(self):
-        stub = TopicStub()
-        self.assertEqual(await TOPIC.moveToForum({"topic": "42", "destination": "9"},
-                                                SimpleNamespace(data=stub)), {"moved": True})
-        self.assertEqual(stub.calls[1:], [("Forum", "authorizeTopicMove", ["5"], {}),
-                                          ("Forum", "authorizeTopicMove", ["9"], {}),
-                                          ("Topic", "relocate", ["42"], {"values": {"forum": "9"}}),
-                                          ("Forum", "refreshTopicMoveProjection", ["5"], {}),
-                                          ("Forum", "refreshTopicMoveProjection", ["9"], {})])
+    async def test_unavailable_destination_leaves_stock_unchanged(self):
+        source = WarehouseMove(unavailable="8")
+        with self.assertRaisesRegex(ValueError, "bin unavailable"):
+            await WAREHOUSE.relocate(source, "73", "8")
+        self.assertEqual(source.calls[1:], [("Bin", "checkAvailable", ["2"], {}),
+                                            ("Bin", "checkAvailable", ["8"], {})])
+
+    async def test_move_then_refresh_both_projection_rows(self):
+        source = WarehouseMove()
+        self.assertEqual(await WAREHOUSE.relocate(source, "73", "8"), {"changed": True})
+        self.assertEqual(source.calls[1:], [("Bin", "checkAvailable", ["2"], {}),
+                                            ("Bin", "checkAvailable", ["8"], {}),
+                                            ("Stock", "move", ["73"], {"values": {"bin": "8"}}),
+                                            ("Bin", "refreshInventory", ["2"], {}),
+                                            ("Bin", "refreshInventory", ["8"], {})])
 
 
 if __name__ == "__main__":

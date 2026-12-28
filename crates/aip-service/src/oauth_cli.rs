@@ -19,7 +19,7 @@ fn owner_digest(issuer: &str, subject: &str, actor: &str) -> String {
         Ok(number) => json!(number),
         Err(_) => json!(actor),
     };
-    spike_v1_fixture::digest(&json!([issuer, subject, actor, 0]))
+    aip_definition::digest(&json!([issuer, subject, actor, 0]))
 }
 
 /// The owner an operator named: a stored digest, or the principal the digest is made from.
@@ -102,10 +102,10 @@ pub(crate) async fn run(config: Config, command: OauthCommand) -> Result<Value, 
     let url = crate::database_url(&config)?;
     let infra = aip_execution::infrastructure_schema(&config.schema).map_err(|_| error("OAUTH_FAILED", "schema 이름 오류"))?;
     let pool = Arc::new(
-        spike_v6_transport::pool::ConnectionPool::new(url, spike_v6_transport::pool::PoolOptions { max_size: 2, ..Default::default() })
+        aip_transport::pool::ConnectionPool::new(url, aip_transport::pool::PoolOptions { max_size: 2, ..Default::default() })
             .map_err(|_| error("DB_CONNECT", "DB 연결 설정 오류"))?,
     );
-    let store = spike_v6_transport::user_oauth_store::PgUserOAuthStore::new(pool, &infra).map_err(|_| error("OAUTH_FAILED", "저장소 설정 오류"))?;
+    let store = aip_transport::user_oauth_store::PgUserOAuthStore::new(pool, &infra).map_err(|_| error("OAUTH_FAILED", "저장소 설정 오류"))?;
     service.install_store(Arc::new(store));
     execute(service, &config, command).await
 }

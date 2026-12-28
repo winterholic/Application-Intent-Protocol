@@ -1,6 +1,6 @@
 use aip_migrate::external::{Mapping, Table, plan_external};
 use futures_util::FutureExt;
-use spike_v1_fixture::{Form, load_str};
+use aip_definition::{Form, load_str};
 use std::{
     collections::BTreeMap,
     panic::AssertUnwindSafe,
@@ -15,7 +15,7 @@ async fn external_mailbox_uniqueness_refuses_legacy_duplicates_without_deleting_
     let suffix = format!("{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let source = format!("aip_shared_src_{suffix}");
     let target = format!("aip_shared_tgt_{suffix}");
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let db = aip_read::connect_owned_with_url(DB).await.unwrap();
     let result=AssertUnwindSafe(async {
         db.batch_execute(&format!("CREATE SCHEMA {source}; CREATE TABLE {source}.users(id bigint PRIMARY KEY); CREATE TABLE {source}.conversation(id bigint PRIMARY KEY,user_id bigint NOT NULL REFERENCES {source}.users(id),shared_id text NOT NULL); INSERT INTO {source}.users VALUES(1); INSERT INTO {source}.conversation VALUES(10,1,'fixture-shared'),(11,1,'fixture-shared');")).await.unwrap();
         let mut tables=BTreeMap::new();

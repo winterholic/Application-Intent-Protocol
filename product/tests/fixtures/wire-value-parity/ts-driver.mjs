@@ -1,7 +1,7 @@
-// FINAL-02: reads the case file written by spikes/spike-v6-transport/tests/wire_value_parity.rs and prints one verdict per case,
+// FINAL-02: reads the case file written by crates/aip-transport/tests/wire_value_parity.rs and prints one verdict per case,
 // using the same validator the generated TypeScript client runs on operation inputs and outputs.
 import { readFileSync } from "node:fs";
-import { validScalar } from "../../../../spikes/spike-v6-transport/client/transport.ts";
+import { validScalar } from "../../../../crates/aip-transport/client/transport.ts";
 
 const cases = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const verdicts = cases.map((c) => {

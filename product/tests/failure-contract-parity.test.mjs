@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { connect, WriteUnsettled } from "../../spikes/spike-v6-transport/client/transport.ts";
+import { connect, WriteUnsettled } from "../../crates/aip-transport/client/transport.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 const binary = resolve(root, process.env.CARGO_TARGET_DIR || "target", "debug/aip");

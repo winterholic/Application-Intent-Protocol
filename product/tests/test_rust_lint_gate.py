@@ -50,7 +50,7 @@ else:
     stage = "mysql" if "mysql,aip-cli/mysql" in args else "workspace"
 if stage in json.loads(os.environ["FAIL_STAGES"]):
     print("fixture failure: " + stage, file=sys.stderr)
-    sys.exit(19 if stage in ("spike-v6-transport", "runtime-spike-v6-transport") else 7)
+    sys.exit(19 if stage in ("aip-transport", "runtime-aip-transport") else 7)
 if stage == "runtime" and os.environ["RUNTIME_STOP"] == "1":
     sys.exit(73)  # Prove the first runtime status survives later successful suites.
 ''')
@@ -105,14 +105,14 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
         self.assertTrue(all(args[-3:] == ["--", "-D", "warnings"] for args in lints))
 
     def test_multiple_failures_collect_all_lints_and_keep_first_locator(self):
-        result, calls, locator = self.run_gate(("mysql", "spike-v6-transport"))
+        result, calls, locator = self.run_gate(("mysql", "aip-transport"))
         self.assertEqual(result.returncode, 7, result.stderr)
         self.assert_all_lints_ran(calls)
         self.assertFalse(any(args[:2] == ["test", "--workspace"] for args in calls))
         self.assertIn("stage=MySQL migrate service CLI all-target clippy", locator)
         self.assertIn("command=cargo clippy -p aip-migrate", locator)
         self.assertIn("exit_status=7", locator)
-        self.assertIn("spike-v6-transport", result.stderr)
+        self.assertIn("aip-transport", result.stderr)
 
     def test_format_failure_also_collects_lints_without_running_runtime(self):
         result, calls, locator = self.run_gate(("format",))
@@ -122,10 +122,10 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
         self.assertIn("stage=Rust formatting", locator)
 
     def test_late_failure_preserves_its_status_after_following_success(self):
-        result, calls, locator = self.run_gate(("spike-v6-transport",))
+        result, calls, locator = self.run_gate(("aip-transport",))
         self.assertEqual(result.returncode, 19, result.stderr)
         self.assert_all_lints_ran(calls)
-        self.assertIn("stage=rust engine clippy: spike-v6-transport", locator)
+        self.assertIn("stage=rust engine clippy: aip-transport", locator)
         self.assertIn("exit_status=19", locator)
 
     def test_a_rustc_other_than_the_pinned_one_stops_the_gate_before_any_cargo_call(self):
@@ -162,17 +162,17 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
                           for args in runtime if "--manifest-path" in args], ENGINES)
 
     def test_runtime_failures_collect_all_engines_and_preserve_first_locator(self):
-        result, calls, locator = self.run_gate(("runtime-spike-v2-read", "runtime-spike-v6-transport"), runtime_stop=False)
+        result, calls, locator = self.run_gate(("runtime-aip-read", "runtime-aip-transport"), runtime_stop=False)
         self.assertEqual(result.returncode, 7, result.stderr)
         self.assert_all_runtime_suites_ran(calls)
         self.assertNotIn(["npm-boundary"], calls)
-        self.assertIn("stage=rust engine tests: spike-v2-read", locator)
-        self.assertIn("command=cargo test --manifest-path spikes/spike-v2-read/Cargo.toml", locator)
+        self.assertIn("stage=rust engine tests: aip-read", locator)
+        self.assertIn("command=cargo test --manifest-path crates/aip-read/Cargo.toml", locator)
         self.assertIn("exit_status=7", locator)
-        self.assertIn("spike-v6-transport", result.stderr)
+        self.assertIn("aip-transport", result.stderr)
 
     def test_late_runtime_failure_is_fatal_without_locator(self):
-        result, calls, _ = self.run_gate(("runtime-spike-v6-transport",), locator_enabled=False, runtime_stop=False)
+        result, calls, _ = self.run_gate(("runtime-aip-transport",), locator_enabled=False, runtime_stop=False)
         self.assertEqual(result.returncode, 19, result.stderr)
         self.assert_all_runtime_suites_ran(calls)
         self.assertNotIn(["npm-boundary"], calls)
@@ -201,8 +201,8 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
                 self.assertIn("command=python3 ", locator)
                 self.assertIn(target, locator)
                 # The independent sibling suite still ran, but the next SDK gate did not.
-                self.assertIn("fixture-python: -m unittest discover -s spikes/spike-v6-transport", result.stderr)
-                self.assertIn("fixture-python: -W error::ResourceWarning spikes/spike-v4-worker/tests/python_frame_limit.py", result.stderr)
+                self.assertIn("fixture-python: -m unittest discover -s crates/aip-transport", result.stderr)
+                self.assertIn("fixture-python: -W error::ResourceWarning crates/aip-worker/tests/python_frame_limit.py", result.stderr)
                 self.assertFalse(any(call[0] == "node" for call in calls))
 
     def test_database_guard_failure_still_stops_before_lints(self):
@@ -217,7 +217,7 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
         node_calls = [call for call in calls if call[0] == "node"]
         self.assertEqual(len(node_calls), 2, node_calls)
         self.assertIn("product/tests/sdk-package.test.mjs", node_calls[0])
-        self.assertIn("spikes/spike-v6-transport/client/json-validation.test.ts", node_calls[0])
+        self.assertIn("crates/aip-transport/client/json-validation.test.ts", node_calls[0])
         self.assertIn("prototype/tests/sdk-package.test.mjs", node_calls[0])
         # 문서 ```aip 예제 검사는 위에서 빌드한 target/debug/aip로 도는 Verify의 node 단계에 있어야 한다. 빠지면 예제가 낡아도 CI가 모른다.
         self.assertIn("product/tests/doc-aip-examples.test.mjs", node_calls[0])
@@ -263,10 +263,10 @@ sys.exit(int(os.environ["{variable}"]))
                 self.assertEqual(result.returncode, expected, result.stderr)
                 calls = [json.loads(line) for line in receipt.read_text().splitlines()]
                 self.assertEqual([call[0] for call in calls], ["node", "python3", "python3"])
-                self.assertIn("spikes/spike-v6-transport/client/json-validation.test.ts", calls[0])
-                self.assertIn("spikes/spike-v6-transport/client/websocket.test.ts", calls[0])
+                self.assertIn("crates/aip-transport/client/json-validation.test.ts", calls[0])
+                self.assertIn("crates/aip-transport/client/websocket.test.ts", calls[0])
                 self.assertIn("test_data.py", calls[1])
-                self.assertIn("spikes/spike-v4-worker/tests/python_frame_limit.py", calls[2])
+                self.assertIn("crates/aip-worker/tests/python_frame_limit.py", calls[2])
                 self.assertEqual("portable verification passed" in result.stdout, expected == 0)
 
     def test_node_step_runs_the_upgrade_drill_unit_tests(self):

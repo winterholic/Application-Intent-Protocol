@@ -70,10 +70,10 @@ jobs:
       - name: Operator tools on PostgreSQL (aip service oauth list, rekey after a key rotation, unlink)
         run: cargo test -p aip-service --locked --test oauth_cli
       - name: User OAuth through the product server with a loopback provider fixture (two users, attacks, refresh, revoke)
-        run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --test user_oauth -- --nocapture users_link
+        run: cargo test --manifest-path crates/aip-transport/Cargo.toml --locked --test user_oauth -- --nocapture users_link
       - name: User OAuth against a real Keycloak container (login page, S256 enforcement, nonce and RS256 ID token validation, rotating refresh tokens, revocation)
         run: scripts/test-keycloak-user-oauth.sh
       - name: SDK calls (TypeScript and Python)
         run: |
-          node --test spikes/spike-v6-transport/client/jobs.test.ts
+          node --test crates/aip-transport/client/jobs.test.ts
           python3 -m unittest product.tests.python_sdk_test.PythonSdkTest.test_user_oauth_calls_send_only_the_provider_name_or_the_callback_values_and_never_surface_tokens

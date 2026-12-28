@@ -142,7 +142,7 @@ fn check(path: &std::path::Path) -> std::process::Output {
 }
 
 fn recruitment() -> std::path::PathBuf {
-    root().join("spikes/spike-v1-fixture/fixture/recruitment.aip")
+    root().join("crates/aip-definition/fixture/recruitment.aip")
 }
 
 #[test]
@@ -362,7 +362,7 @@ fn product_cli_generates_python_sdk_bindings_for_operations_with_principal_id() 
     let definition_path = dir.path().join("operations.aip");
     let source = format!(
         "{}\noperation job deferred {{ input {{ text: Text? }} output {{ length: Int }} allow actor != null effect none deadline 2s implementation \"compute.length\" }}",
-        include_str!("../../../spikes/spike-v6-transport/tests/fixtures/operations.aip")
+        include_str!("../../../crates/aip-transport/tests/fixtures/operations.aip")
     );
     std::fs::write(&definition_path, source).unwrap();
     let definition = definition_path.to_str().unwrap();

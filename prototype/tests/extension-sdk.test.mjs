@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { connectTypedExtensions } from "../../spikes/spike-v6-transport/client/typed.ts";
+import { connectTypedExtensions } from "../../crates/aip-transport/client/typed.ts";
 
 const fingerprint = "a".repeat(64);
 const session = { ok: true, principal: { actorId: "1" }, remainingMs: 60_000 };

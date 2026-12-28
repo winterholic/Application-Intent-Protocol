@@ -9,17 +9,17 @@ use aip_migrate::mysql_backend::MysqlBackend;
 use aip_migrate::mysql_driver::{MysqlDeploymentFence, MysqlDriver, mysql_async::prelude::Queryable};
 use aip_migrate::mysql_external::view_statements;
 use serde_json::{Value, json};
-use spike_v1_fixture::{Form, load_str};
-use spike_v2_read::external::{Mapping, Table};
-use spike_v2_read::id_wire::IdWire;
-use spike_v2_read::sqlgen;
-use spike_v6_transport::infrastructure::Infrastructure;
-use spike_v6_transport::server::{ServerOptions, listen_relational};
+use aip_definition::{Form, load_str};
+use aip_read::external::{Mapping, Table};
+use aip_read::id_wire::IdWire;
+use aip_read::sqlgen;
+use aip_transport::infrastructure::Infrastructure;
+use aip_transport::server::{ServerOptions, listen_relational};
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-const RECRUITMENT: &str = include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip");
+const RECRUITMENT: &str = include_str!("../../../crates/aip-definition/fixture/recruitment.aip");
 const NOTE: &str = "
 resource Note {
   fields { id: Id; title: Text; done: Bool; score: Decimal(10,2); due: Date?; created: Time; kind: NoteKind; owner: Member? }
@@ -189,7 +189,7 @@ async fn mysql_read_path_serves_policy_reads_and_fences_ddl() {
             definition["fields"].as_object().unwrap().keys().map(|field| (field.clone(), sqlgen::column(&facts, resource, field).unwrap())).collect();
         mapping.tables.insert(resource.clone(), Table { table: sqlgen::snake(resource), columns, shared_pk_without_fk: false });
     }
-    let facts_digest = spike_v1_fixture::digest(&facts);
+    let facts_digest = aip_definition::digest(&facts);
     let fingerprint = admin.ensure_meta_schema_bootstrap(META, SOURCE, &facts_digest).await.expect("meta bootstrap");
     for statement in view_statements(META, &facts, &mapping).unwrap() {
         setup.query_drop(statement).await.unwrap_or_else(|e| panic!("view: {e}"));
@@ -209,7 +209,7 @@ async fn mysql_read_path_serves_policy_reads_and_fences_ddl() {
     backend.check_server_profile().await.expect("MySQL 8.4 strict profile");
 
     let wire = IdWire::Legacy;
-    let contract = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire);
+    let contract = aip_sdk_gen::contract_fingerprint_with_all_extensions(&facts, wire);
     let server = listen_relational(
         facts.clone(),
         wire,
@@ -371,7 +371,7 @@ async fn mysql_read_path_serves_policy_reads_and_fences_ddl() {
     let projected = post(addr, "/capabilities", member1.as_deref(), &contract, &json!({"projection":"aip-public-declarations/1"})).await;
     assert_eq!(projected["ok"], true, "{projected}");
     assert_eq!(projected["adapter"], "mysql");
-    assert_eq!(projected["declarations"], spike_v5_sdk::public_catalog::public_declarations(&facts, wire), "{projected}");
+    assert_eq!(projected["declarations"], aip_sdk_gen::public_catalog::public_declarations(&facts, wire), "{projected}");
     assert_eq!(projected["declarations"]["resources"]["Recruitment"]["read"]["root"], true);
     assert_eq!(projected["runtime"]["configured"]["operation.stream"], false, "streams are PostgreSQL only");
     assert_eq!(projected["runtime"]["configured"]["security.consent"], false, "privacy is PostgreSQL only");

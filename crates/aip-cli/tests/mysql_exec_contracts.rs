@@ -1,6 +1,6 @@
 #![cfg(feature = "mysql")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-//! EXEC-03 / EXEC-08 on MySQL 8.4: the MySQL twin of `spike-v6-transport/tests/{exec03_extension_access,exec08_error_classes}.rs`.
+//! EXEC-03 / EXEC-08 on MySQL 8.4: the MySQL twin of `aip-transport/tests/{exec03_extension_access,exec08_error_classes}.rs`.
 //! Same definition (`exec-contract.aip`) and same worker files, through the real `aip service serve` binary with real Node and
 //! Python workers. Internal transitions are applied only through a grant, the actor policy binds every ctx call, a synchronous
 //! write extension rolls back everything while a durable job keeps each committed effect once, and business refusals, worker
@@ -12,9 +12,9 @@ mod mysql_worker_harness;
 use mysql_worker_harness::{Harness, Server, Spec, post};
 use serde_json::{Value, json};
 
-const APP: &str = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/exec-contract.aip");
-const EX_MJS: &str = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/exec-contract/ex.mjs");
-const EX_PY: &str = include_str!("../../../spikes/spike-v6-transport/tests/fixtures/exec-contract/ex.py");
+const APP: &str = include_str!("../../../crates/aip-transport/tests/fixtures/exec-contract.aip");
+const EX_MJS: &str = include_str!("../../../crates/aip-transport/tests/fixtures/exec-contract/ex.mjs");
+const EX_PY: &str = include_str!("../../../crates/aip-transport/tests/fixtures/exec-contract/ex.py");
 const SOURCE_SQL: &str = "CREATE TABLE member (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, suspended TINYINT(1) NOT NULL DEFAULT 0) ENGINE=InnoDB;
 CREATE TABLE tally (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, owner_id BIGINT NOT NULL, total BIGINT NOT NULL DEFAULT 0, version BIGINT NOT NULL DEFAULT 0,

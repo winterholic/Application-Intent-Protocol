@@ -17,8 +17,8 @@ const ADMIN_ENV: &str = "AIP_T_EFFECTS_CLI_ADMIN_URL";
 const OPERATOR_ENV: &str = "AIP_T_EFFECTS_CLI_OPERATOR_URL";
 
 fn effect_hash(endpoint: &str, name: &str) -> String {
-    let path = format!("http.{endpoint}:{}", spike_v1_fixture::digest(&json!(name)));
-    spike_v1_fixture::digest(&json!(path))
+    let path = format!("http.{endpoint}:{}", aip_definition::digest(&json!(name)));
+    aip_definition::digest(&json!(path))
 }
 
 fn args(run: &str, key: &str, outcome: Option<&str>, reason: Option<&str>) -> SettleEffect {
@@ -110,7 +110,7 @@ async fn an_operator_settles_an_unknown_effect_on_mysql_and_the_redrive_replays_
     .await
     .unwrap();
     // A data effect of the same run, keyed like any other effect: it can never be settled with an HTTP receipt.
-    let data_key = spike_v1_fixture::digest(&json!("apply.Order:something"));
+    let data_key = aip_definition::digest(&json!("apply.Order:something"));
     db.query_drop(format!(
         "INSERT INTO `{META}`.`aip_effects`(run_id,effect_key,request_digest,state,result) VALUES('{id}','{data_key}','{digest}','UNKNOWN',NULL)"
     ))

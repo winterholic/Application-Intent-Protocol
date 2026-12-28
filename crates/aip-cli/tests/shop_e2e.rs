@@ -1,5 +1,5 @@
 //! End-to-end for the Shop example: a second domain, so the forms are not only
-//! checked against AriAri. Covers shared stock under concurrency, optimistic
+//! checked against bounded inventory workflows. Covers shared stock under concurrency, optimistic
 //! concurrency on staff edits, and Stripe webhooks (signature, dedupe, retry-safe
 //! processing from the outbox).
 

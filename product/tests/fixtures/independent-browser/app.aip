@@ -1,0 +1,26 @@
+// Independent community workshop equipment inventory.
+resource Steward {
+  fields { id: Id; name: Text(1..60) }
+  rows read when id = actor
+  transition editProfile { allow id = actor; from true; patch name }
+  expose apply editProfile { target id; bulk maxRows 1 }
+  expose read { select id, name; sort id; budget { rows 5; depth 1; deadline 2s; cost 200 } }
+}
+actor Steward
+resource Equipment {
+  fields { id: Id; steward: Steward; label: Text(1..80); category: Text(1..30); quantity: Int(0..100); archived: Bool }
+  rows read when steward = actor and archived = false
+  transition revise { allow steward = actor; from archived = false; patch label, quantity }
+  transition retire { allow steward = actor; from archived = false; to archived = true }
+  expose create { allow steward = actor and archived = false; fields steward, label, category, quantity, archived }
+  expose apply revise { target id; bulk maxRows 1 }
+  expose apply retire { target id; bulk maxRows 1 }
+  expose read {
+    select id, label, category, quantity
+    filter category.eq
+    sort id, quantity
+    report category.value
+    reportSum quantity
+    budget { rows 20; depth 1; deadline 2s; cost 1000; offset 20 }
+  }
+}

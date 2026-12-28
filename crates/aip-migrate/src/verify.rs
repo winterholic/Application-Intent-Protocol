@@ -7,7 +7,7 @@
 use super::{configure_schema, err, quote_ident, validate_structure};
 use aip_execution::read_opener::{OpenCell, ReadCellOpener};
 use serde_json::Value;
-use spike_v2_read::sqlgen;
+use aip_read::sqlgen;
 use tokio_postgres::{Transaction, types::ToSql};
 
 /// Rows scanned per verification round trip. Keyset pagination keeps memory flat while

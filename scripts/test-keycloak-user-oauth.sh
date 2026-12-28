@@ -9,7 +9,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 image="${AIP_KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.0}"
 name="${AIP_KEYCLOAK_CONTAINER:-aip-test-keycloak-user-oauth}"
 port="${AIP_KEYCLOAK_PORT:-9645}"
-realm="$repo_root/spikes/spike-v6-transport/tests/fixtures/keycloak/aip-realm.json"
+realm="$repo_root/crates/aip-transport/tests/fixtures/keycloak/aip-realm.json"
 cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 cleanup
@@ -21,5 +21,5 @@ for _ in $(seq 1 90); do
   sleep 2
 done
 [ "${ready:-0}" = 1 ] || { docker logs "$name" | tail -30 >&2; echo "ERROR: Keycloak did not become ready" >&2; exit 1; }
-AIP_TEST_KEYCLOAK_URL="http://127.0.0.1:$port" cargo test --manifest-path "$repo_root/spikes/spike-v6-transport/Cargo.toml" \
+AIP_TEST_KEYCLOAK_URL="http://127.0.0.1:$port" cargo test --manifest-path "$repo_root/crates/aip-transport/Cargo.toml" \
   ${AIP_CARGO_LOCKED:---locked} --test user_oauth -- --ignored --nocapture keycloak

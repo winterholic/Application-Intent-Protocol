@@ -1,0 +1,33 @@
+// Standalone instrumentation ledger and finite-lived read cache.
+resource Member { fields { id: Id } }
+actor Member
+resource Instrument {
+  fields { id: Id; operator: Member; total: Int(0..1000); samples: Int(0..100) }
+  rows read when operator = actor
+  expose read { select id, total, samples; filter id.eq; sort id; budget { rows 4; depth 1; deadline 1s; cost 100 } }
+  transition sample {
+    input { amount: Int(1..10) }
+    allow operator = actor
+    from true
+    to total = total + input.amount, samples = samples + 1
+  }
+  expose apply sample { target id; bulk maxRows 1; internal }
+}
+operation job recordSample {
+  input { instrument: Instrument.Id; amount: Int(1..10); batch: Text(1..40) }
+  output { total: Int; samples: Int }
+  allow actor != null
+  access read.Instrument, Instrument.sample, redis "ordinary-instrument:*"
+  effect managed
+  deadline 10s
+  implementation "cache.recordSample"
+}
+operation job cachedSummary {
+  input { batch: Text(1..40) }
+  output { summary: Text(1..100) }
+  allow actor != null
+  access redis "ordinary-instrument:*"
+  effect managed
+  deadline 10s
+  implementation "cache.cachedSummary"
+}

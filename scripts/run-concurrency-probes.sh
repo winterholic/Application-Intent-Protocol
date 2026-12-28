@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the concurrency probes of spikes/spike-v6-transport/tests/concurrency_probe_http.rs, one process per probe
+# Runs the concurrency probes of crates/aip-transport/tests/concurrency_probe_http.rs, one process per probe
 # (sqlgen::set_schema is process-wide, so two probes in one process would share a schema).
 #
 #   scripts/run-concurrency-probes.sh stable             # product contracts: required on every main push and release candidate
@@ -54,7 +54,7 @@ for variable in AIP_TEST_DATABASE_URL AIP_TEST_ADMIN_URL; do
 done
 [[ -z "${PGHOST:-}${PGPORT:-}" ]] || { echo "unset PGHOST and PGPORT: aip-test-support refuses to build with them" >&2; exit 2; }
 
-cargo_args=(--manifest-path spikes/spike-v6-transport/Cargo.toml --locked --features test-db ${AIP_PROBE_TARGET_DIR:+--target-dir "$AIP_PROBE_TARGET_DIR"})
+cargo_args=(--manifest-path crates/aip-transport/Cargo.toml --locked --features test-db ${AIP_PROBE_TARGET_DIR:+--target-dir "$AIP_PROBE_TARGET_DIR"})
 cargo test "${cargo_args[@]}" --test concurrency_probe_http --no-run
 failed=()
 for probe in "${probes[@]}"; do
@@ -74,7 +74,7 @@ if [[ "${1:-}" == stable ]]; then
   if ! cargo test "${cargo_args[@]}" --test internal_upsert_journal -- --nocapture; then
     failed+=(internal_upsert_journal)
   fi
-  if ! cargo test --manifest-path spikes/spike-v2-read/Cargo.toml --locked --features test-db ${AIP_PROBE_TARGET_DIR:+--target-dir "$AIP_PROBE_TARGET_DIR"} --test full_text -- --nocapture --test-threads=1; then
+  if ! cargo test --manifest-path crates/aip-read/Cargo.toml --locked --features test-db ${AIP_PROBE_TARGET_DIR:+--target-dir "$AIP_PROBE_TARGET_DIR"} --test full_text -- --nocapture --test-threads=1; then
     failed+=(full_text)
   fi
   echo "::endgroup::"

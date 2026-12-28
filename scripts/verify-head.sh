@@ -66,16 +66,16 @@ if (( ! skip_provenance_unit )); then
   add fast provenance-unit "python3 verification/1.0-consumers/test_provenance.py"
 fi
 # The test build needs an explicit non-default test DSN (crates/aip-test-support/build.rs) but these suites never connect.
-add fast sema-quick "cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --test policy_hardening --test advisories"
+add fast sema-quick "cargo test --manifest-path crates/aip-definition/Cargo.toml --locked --test policy_hardening --test advisories"
 
 add heavy core-verify "bash tools/verify.sh"
 add heavy expr-apps "node product/tests/fixtures/expr-apps/run.mjs"
 add heavy stable-probes "bash scripts/run-concurrency-probes.sh stable"
 if (( is_linux )); then
-  add heavy worker-isolation "AIP_TEST_BWRAP=1 cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --lib isolation::tests --locked && AIP_TEST_BWRAP=1 cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --lib cleanup_tests --locked"
+  add heavy worker-isolation "AIP_TEST_BWRAP=1 cargo test --manifest-path crates/aip-worker/Cargo.toml --lib isolation::tests --locked && AIP_TEST_BWRAP=1 cargo test --manifest-path crates/aip-worker/Cargo.toml --lib cleanup_tests --locked"
 else
-  add heavy worker-isolation "cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --lib isolation::tests --locked && cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --test v4_1 --locked"
-  add heavy macos-only-v6 "cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --test extension_lifetime --test extension_unix --test read_extensions --test write_extension_lifetime --test write_session_outcome && cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --test durable messages_share_atomic_job_effects_and_reject_foreign_acknowledgements && cargo test -p aip-cli --locked --test service_flow operation_only_service_preserves_principal_contract_revocation_and_deployment_fences"
+  add heavy worker-isolation "cargo test --manifest-path crates/aip-worker/Cargo.toml --lib isolation::tests --locked && cargo test --manifest-path crates/aip-worker/Cargo.toml --test v4_1 --locked"
+  add heavy macos-only-v6 "cargo test --manifest-path crates/aip-transport/Cargo.toml --locked --test extension_lifetime --test extension_unix --test read_extensions --test write_extension_lifetime --test write_session_outcome && cargo test --manifest-path crates/aip-transport/Cargo.toml --locked --test durable messages_share_atomic_job_effects_and_reject_foreign_acknowledgements && cargo test -p aip-cli --locked --test service_flow operation_only_service_preserves_principal_contract_revocation_and_deployment_fences"
 fi
 add heavy semantic-conformance "cargo test -p aip-sema --locked --test shared_semantic_fixture && cargo test -p aip-cli --locked --features poc-runtime --test core_semantic_fixture && cargo test -p aip-cli --locked --test service_flow"
 add heavy sdk-semantic-e2e "cargo build --locked -p aip-cli && node --test --test-concurrency=1 product/tests/sdk-semantic-e2e.test.mjs product/tests/semantic-path-parity.test.mjs product/tests/semantic-definition-matrix.test.mjs product/tests/sdk-contract-semantics.test.mjs product/tests/semantic-chain.test.mjs product/tests/semantic-wire-measure.test.mjs"
