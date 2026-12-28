@@ -4,7 +4,7 @@
 //! Firing is idempotent: each slot maps to one job key, so several instances and restarts
 //! enqueue a slot at most once through the existing job idempotency ledger.
 
-use chrono::{DateTime, Datelike, Duration, LocalResult, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Duration, LocalResult, NaiveDate, TimeZone, Timelike, Utc};
 use chrono_tz::Tz;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,6 +127,37 @@ impl Cron {
     /// The runtime only needs a recent slot inside its misfire window.
     /// Avoid a centuries-long search on every tick of a rare schedule.
     pub(crate) fn latest_with_lookback(&self, now: DateTime<Utc>, days: i64) -> Result<DateTime<Utc>, Error> {
+        if self.zone == chrono_tz::UTC {
+            return self.latest_utc_with_lookback(now, days);
+        }
+        self.latest_zoned_with_lookback(now, days)
+    }
+
+    /// UTC has no gaps, folds or date-order reversal. The first permissible
+    /// minute in descending UTC date/hour/minute order is the latest slot.
+    /// The default timezone therefore needs no adjacent-date or full-day
+    /// conversion scan on every scheduler tick.
+    fn latest_utc_with_lookback(&self, now: DateTime<Utc>, days: i64) -> Result<DateTime<Utc>, Error> {
+        let today = now.date_naive();
+        for back in 0..days.clamp(1, MAX_LOOKBACK_DAYS) {
+            let Some(date) = today.checked_sub_signed(Duration::days(back)) else { break };
+            if !self.date_matches(date) {
+                continue;
+            }
+            let last_hour = if back == 0 { now.hour() } else { 23 };
+            for hour in (0..=last_hour).rev().filter(|h| self.hours[*h as usize]) {
+                let last_minute = if back == 0 && hour == last_hour { now.minute() } else { 59 };
+                for minute in (0..=last_minute).rev().filter(|m| self.minutes[*m as usize]) {
+                    if let Some(slot) = date.and_hms_opt(hour, minute, 0) {
+                        return Ok(slot.and_utc());
+                    }
+                }
+            }
+        }
+        Err(Error::NoSlot)
+    }
+
+    fn latest_zoned_with_lookback(&self, now: DateTime<Utc>, days: i64) -> Result<DateTime<Utc>, Error> {
         let local = now.with_timezone(&self.zone).naive_local();
         let mut latest: Option<DateTime<Utc>> = None;
         // A backward offset change can cross midnight. A slot on tomorrow's
@@ -269,6 +300,51 @@ mod tests {
         assert_eq!(cron.latest_at_or_before(now), Ok(at("2096-02-29T00:00:00Z")));
         assert_eq!(cron.latest_with_lookback(now, 3), Err(Error::NoSlot));
         assert_eq!(cron.latest_at_or_before(at("2104-02-29T00:00:00Z")), Ok(at("2104-02-29T00:00:00Z")));
+    }
+
+    #[test]
+    fn utc_fast_path_matches_the_original_zoned_lookup_at_boundaries() {
+        let expressions = [
+            "* * * * *",
+            "*/15 9-17 * * mon-fri",
+            "0,30 * * * *",
+            "0 0 1,15 * mon",
+            "0 0 */2 * mon",
+            "0 0 15 * */3",
+            "0 0 * * 7",
+            "0 0 29 feb *",
+            "59/4294967295 * * * *",
+            "@monthly",
+            "@yearly",
+        ];
+        let instants = [
+            at("2026-10-13T10:06:59Z"),
+            at("2026-10-13T10:07:00Z"),
+            at("2026-10-13T00:00:00Z"),
+            at("2026-10-13T23:59:59Z"),
+            at("2026-01-01T00:00:00Z"),
+            at("2026-12-31T23:59:59Z"),
+            at("2103-03-01T00:00:00Z"),
+            at("2104-02-29T00:00:00Z"),
+            DateTime::<Utc>::MIN_UTC,
+            DateTime::<Utc>::MAX_UTC,
+        ];
+        for expression in expressions {
+            let cron = Cron::parse(expression, "UTC").unwrap();
+            for now in instants {
+                for days in [i64::MIN, 0, 1, 2, 3, MAX_LOOKBACK_DAYS, i64::MAX] {
+                    assert_eq!(cron.latest_with_lookback(now, days), cron.latest_zoned_with_lookback(now, days), "{expression} {now:?} {days}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn utc_fast_path_never_fires_a_future_minute_and_accepts_exact_minute() {
+        let cron = Cron::parse("15 10 * * *", "UTC").unwrap();
+        assert_eq!(cron.latest_with_lookback(at("2026-10-13T10:14:59Z"), 1), Err(Error::NoSlot));
+        assert_eq!(cron.latest_with_lookback(at("2026-10-13T10:15:00Z"), 1), Ok(at("2026-10-13T10:15:00Z")));
+        assert_eq!(cron.latest_with_lookback(at("2026-10-13T10:15:59Z"), 1), Ok(at("2026-10-13T10:15:00Z")));
     }
 
     #[test]

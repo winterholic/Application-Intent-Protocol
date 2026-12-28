@@ -91,6 +91,7 @@ jobs:
           cargo test --locked -p aip-read --test ordinary_aggregate_inputs -- --test-threads=1
           cargo test --locked -p aip-write --test ordinary_measurement_reassignment -- --test-threads=1
           cargo test --locked -p aip-write --test ordinary_compose_ranges -- --test-threads=1
+          cargo test --locked -p aip-transport --lib schedule::tests
       - name: Verify independent developer authoring and actual SDK journeys
         run: |
           node --test product/tests/independent-authoring-contracts.test.mjs product/tests/independent-inventory-authoring.test.mjs
