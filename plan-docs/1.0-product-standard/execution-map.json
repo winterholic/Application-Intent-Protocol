@@ -1,7 +1,7 @@
 {
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
-  "canonical_main": "da0ab2d9db51f0338e648859e4114aafa903ae3e",
+  "canonical_main": "53dfa43908089b1c105f44bf7e19cb7c70ff795f",
   "canonical_checklist_sha256": "d44e0dbebb4e923254d1c2ef266948a1a5c08eda49e4d6ee62fed4f2410f8f4e",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
@@ -372,13 +372,13 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Independent current graph and SDK strict import closure verified; fresh exact current Rust/SDK package and actual alternate feature build still required, not DONE. Actual exact current registry renderer standalone output 3 docs restored, only promoted source paths, independent exact byte review. Product module fixture doc path repaired; full Cargo registry test separate.",
+      "next": "Independent current graph and SDK strict import closure verified; fresh exact current Rust/SDK package and actual alternate feature build still required, not DONE. Actual exact current registry renderer standalone output 3 docs restored, only promoted source paths, independent exact byte review. Product module fixture doc path repaired; full Cargo registry test separate. Three JSON note/description path updates and Python docstring-only active reference cleanup; executable AST and all other JSON fields identical. Actual public declarations schema5/5 before and after. No worker ABI test.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "ce4c34569e36fe7df6546d59b36867b9d6329119",
+      "checkpoint_sha": "3f75c021762187536c44fdbc05df2a2140543df4",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/ARCH-01-independent-current-graph-2026-12-28.md"
@@ -520,13 +520,13 @@
       "previous_ids": [
         "OPS-11"
       ],
-      "next": "Actual no-worker native two-field ordinary nonempty patch subset and explicit nullable null both wires/SDKs2/2 plus root replay, persisted unchanged omitted fields; actual external database-default and generated empty/absent type mismatch still require D2 compatibility review. Actual native adopted nullable PG omission/default vs explicit null/value including compose linked source6/6 and managed required-field1/1; exact guarded rerun2/2. Raw decimal HTTP/generated descriptor only, nonnullable D2 default type mismatch still pending.",
+      "next": "Actual no-worker native two-field ordinary nonempty patch subset and explicit nullable null both wires/SDKs2/2 plus root replay, persisted unchanged omitted fields; actual external database-default and generated empty/absent type mismatch still require D2 compatibility review. Actual native adopted nullable PG omission/default vs explicit null/value including compose linked source6/6 and managed required-field1/1; exact guarded rerun2/2. Raw decimal HTTP/generated descriptor only, nonnullable D2 default type mismatch still pending. Test-only PR59 merged main, actual historical CLI and archived exact old-main helpers2/2 same fingerprints/persisted results, exact current main binary not claimed.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "ce4c34569e36fe7df6546d59b36867b9d6329119",
+      "checkpoint_sha": "3f75c021762187536c44fdbc05df2a2140543df4",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/AI-DX-independent-workshop-offline-2026-12-28.md"
@@ -589,13 +589,13 @@
         "LANG-01"
       ],
       "previous_ids": [],
-      "next": "Same actual native external default omission vs generated required type mismatch; compatibility migration remains owner decision. Both current gate and existing behavior preserved. Actual native adopted nullable DB default omitted/null/value parity for direct/compose6/6, separate managed missing required refusal1/1; exact guarded rerun2/2. Other type/default/provider acceptance and D2 decision remain.",
+      "next": "Same actual native external default omission vs generated required type mismatch; compatibility migration remains owner decision. Both current gate and existing behavior preserved. Actual native adopted nullable DB default omitted/null/value parity for direct/compose6/6, separate managed missing required refusal1/1; exact guarded rerun2/2. Other type/default/provider acceptance and D2 decision remain. Test-only PR59 merged main, actual historical CLI and archived exact old-main helpers2/2 same fingerprints/persisted results, exact current main binary not claimed.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "ce4c34569e36fe7df6546d59b36867b9d6329119",
+      "checkpoint_sha": "3f75c021762187536c44fdbc05df2a2140543df4",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1353,17 +1353,18 @@
       "previous_ids": [
         "JOB-06"
       ],
-      "next": "No general declared reusable durable compensation graph or automatic undo of external effects. A known-definite inventory failure and release can be shown in a second neutral domain with existing explicit transition/unique accounting receipt; verify one persisted release and conservation after ordinary replay/restart in native PG. A reusable compensation contract with separate reconciliation semantics and cross-provider proof remains a product/compatibility decision; do not substitute old experimental application-specific cross-store compensation or resolve uncertain outcomes automatically. Worker-enabled external reconciliation repeats existing approved gate only.",
+      "next": "No general declared reusable durable compensation graph or automatic undo of external effects. A known-definite inventory failure and release can be shown in a second neutral domain with existing explicit transition/unique accounting receipt; verify one persisted release and conservation after ordinary replay/restart in native PG. A reusable compensation contract with separate reconciliation semantics and cross-provider proof remains a product/compatibility decision; do not substitute old experimental application-specific cross-store compensation or resolve uncertain outcomes automatically. Worker-enabled external reconciliation repeats existing approved gate only. Actual current PG explicit reserve/release conservation both wires2/2; persisted units/refs/state/replay and typed reads. Manual release only; generalized durable compensation/Saga requires distinct product decision and actual worker.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "checkpoint_sha": "3f75c021762187536c44fdbc05df2a2140543df4",
       "evidence_refs": [
-        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "DECISION: reusable automatic durable compensation/failure lifecycle beyond explicit manual release; ENV: actual supported worker if required. Scoped current manual transactional proof retained."
     },
     "FLOW-03": {
       "package": "D",
@@ -1696,20 +1697,20 @@
         "RT-05",
         "RT-07"
       ],
-      "next": "Current exact PG managed file store6/6 and execution136/136; shared metadata 10 callsites byte-identical80 variants (aip-execution/src/files.rs, aip-transport/src/durable.rs, aip-service/src/mysql_jobs.rs). Earlier ordinary SDK file/provider examples do not establish actual worker or all HTTP upload/download lifecycle. Need full current real supported file HTTP/SDK/worker ordinary positive and expiry/receipt lifecycle; keep existing scan/access tests unchanged.",
+      "next": "Current exact PG managed file store6/6 and execution136/136; shared metadata 10 callsites byte-identical80 variants (aip-execution/src/files.rs, aip-transport/src/durable.rs, aip-service/src/mysql_jobs.rs). Earlier ordinary SDK file/provider examples do not establish actual worker or all HTTP upload/download lifecycle. Need full current real supported file HTTP/SDK/worker ordinary positive and expiry/receipt lifecycle; keep existing scan/access tests unchanged. Independent actual source/doc audit confirmed supported direct file HTTP/SDK upload uses workers config and launcher readiness; no supported worker-free maintained ordinary route. Native store6/6 distinct, no new live test.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
+      "checkpoint_sha": "3f75c021762187536c44fdbc05df2a2140543df4",
       "evidence_refs": [
         "evidence/RC-01-crosswalk.md",
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
         "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md"
       ],
-      "blocker": "ENV: current supported worker and live MySQL/object/provider environment unavailable."
+      "blocker": "ENV: supported configured worker/launcher required for actual direct file HTTP/SDK lifecycle, unavailable locally; no bypass or re-run of known launcher refusal."
     },
     "FILE-02": {
       "package": "D",
@@ -2255,13 +2256,13 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "Compatible from-blank docs and SDK nonempty patch/type limit and per-client cache behavior clarified with actual proof, no new default/grammar/runtime. Fresh offline author8/8, current native2/2, snippet4/4; full doc support completeness ongoing. Actual standalone render three existing registries, exact generated docs with path-only changes and existing module example path; independent byte review, no new semantics.",
+      "next": "Compatible from-blank docs and SDK nonempty patch/type limit and per-client cache behavior clarified with actual proof, no new default/grammar/runtime. Fresh offline author8/8, current native2/2, snippet4/4; full doc support completeness ongoing. Actual standalone render three existing registries, exact generated docs with path-only changes and existing module example path; independent byte review, no new semantics. Actual catalog/schema reference metadata cleanup checked5/5 before and after; no authored public surface change.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "ce4c34569e36fe7df6546d59b36867b9d6329119",
+      "checkpoint_sha": "3f75c021762187536c44fdbc05df2a2140543df4",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/44",
@@ -2725,11 +2726,11 @@
       "blocker": "DEPENDENCY: actual G1–G9 independent fixed-SHA evidence. DECISION: owner release approval separate."
     }
   },
-  "updated_utc": "2026-12-28T04:21:12Z",
+  "updated_utc": "2026-12-28T04:25:03Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
   "source_checkpoint": "63b6a23d6d6d4d9cbe4ee7545fa2b94ad14f0978",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
-  "latest_main_checkpoint": "da0ab2d9db51f0338e648859e4114aafa903ae3e",
+  "latest_main_checkpoint": "53dfa43908089b1c105f44bf7e19cb7c70ff795f",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
   "canonical_status_note": "Candidate: PHI-01/02/03 and RC-01 documentary plus ARCH-01 integrated graph/build DONE (5), 48 IN_PROGRESS, 50 BASELINE_REVIEW; main: three documentary DONE,19 IN_PROGRESS,81 BASELINE_REVIEW. No other product feature or full RC acceptance inferred; all 103 IDs/priorities/acceptance unchanged.",
   "canonical_main_baseline": "f5cf84cf111d59381efc84b17fc2e252775ad460",

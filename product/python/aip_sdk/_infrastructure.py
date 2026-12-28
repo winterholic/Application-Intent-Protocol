@@ -1,6 +1,6 @@
 """Managed object-storage, message-queue and RAG helpers (OPS-06: parity with the TypeScript `objects`, `messages` and `rag`).
 
-Same routes, bodies, bounds and response checks as `spikes/spike-v6-transport/client/{infrastructure,rag}.ts`; results keep the
+Same routes, bodies, bounds and response checks as `crates/aip-transport/client/{infrastructure,rag}.ts`; results keep the
 TypeScript key names (camelCase) so one fixture decodes the same way in both SDKs. Every call goes through `Client._managed`,
 which signs the request, checks the pinned contract fingerprint and raises `AipError` for a server refusal.
 """

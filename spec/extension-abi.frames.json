@@ -1,7 +1,7 @@
 {
   "format": "aip-extension-abi-frames/1",
   "abi": 1,
-  "note": "Machine-readable part of product/EXTENSION-ABI.md. Checked against real serialization by spikes/spike-v4-worker/tests/abi_contract.rs (host frames) and spikes/spike-v4-worker/tests/python_frame_limit.py ExtensionAbiContractTest (worker frames, ctx surface). Field types: uint = JSON integer >= 0, string, any, object, bool. A fixed value is written as const:<text>. Every frame is one UTF-8 JSON object per line. Fields not listed are ignored by the reader (additive), except in a frame marked closed.",
+  "note": "Machine-readable part of product/EXTENSION-ABI.md. Checked against real serialization by crates/aip-worker/tests/abi_contract.rs (host frames) and crates/aip-worker/tests/python_frame_limit.py ExtensionAbiContractTest (worker frames, ctx surface). Field types: uint = JSON integer >= 0, string, any, object, bool. A fixed value is written as const:<text>. Every frame is one UTF-8 JSON object per line. Fields not listed are ignored by the reader (additive), except in a frame marked closed.",
   "frames": {
     "invoke": {
       "direction": "host->worker",

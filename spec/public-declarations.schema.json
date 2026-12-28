@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:aip:schema:public-declarations:1",
   "title": "aip-public-declarations/1",
-  "description": "The caller-visible declarations of a deployed definition. `aip service catalog --public` (declarations member), the opt-in `POST /capabilities {\"projection\":\"aip-public-declarations/1\"}` reply (declarations member) and the TypeScript and Python SDKs all carry exactly this value. It declares what a caller can form a request from; it is never a permission. Source of truth for the projector: spikes/spike-v5-sdk/src/public_catalog.rs.",
+  "description": "The caller-visible declarations of a deployed definition. `aip service catalog --public` (declarations member), the opt-in `POST /capabilities {\"projection\":\"aip-public-declarations/1\"}` reply (declarations member) and the TypeScript and Python SDKs all carry exactly this value. It declares what a caller can form a request from; it is never a permission. Source of truth for the projector: crates/aip-sdk-gen/src/public_catalog.rs.",
   "type": "object",
   "required": ["version", "scope", "authorization", "idWire", "resources", "operations", "featuresInUse", "featureCatalog"],
   "additionalProperties": false,
