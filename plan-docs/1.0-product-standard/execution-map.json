@@ -234,16 +234,17 @@
         "APP-05",
         "APP-06"
       ],
-      "next": "Actual current generic PG adoption/import/order/upgrade3/3, native SDK relation/window6/6, package5/5. Prior old gate crosswalk remains; app-specific compatibility and missing platform tests not equivalent.",
+      "next": "Actual current generic PG adoption/import/order/upgrade3/3, native SDK relation/window6/6, package5/5. Prior old gate crosswalk remains; app-specific compatibility and missing platform tests not equivalent. Fresh exact candidate actual R1/S1/W1 ordinary maintained integration targets36/36 unique zero ignored; exact current selectors unchanged, full former port fixture/gate equivalence and D1 owner boundary unresolved.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "2776dc938ae75e8c78047ca03c178049bd1d9768",
+      "checkpoint_sha": "de33bf7816edc2ec3211ba5adc2878e540bc8e93",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
+        "evidence/legacy-family-refresh-2026-12-28/receipt.json"
       ],
       "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
@@ -257,17 +258,18 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Exact current residual mandatory/app-specific boundaries unchanged; current generic package/DB/SDK proofs refreshed, explicit owner scope and actual gate equivalence remain. No old gate deletion.",
+      "next": "Exact current residual mandatory/app-specific boundaries unchanged; current generic package/DB/SDK proofs refreshed, explicit owner scope and actual gate equivalence remain. No old gate deletion. Scoped current actual relational/sequence generic target refresh36/36; old required workflow selectors remain, no full port gate replacement or deletion permission.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "cbbb461b45132e6035e8f3b33e61d7c11b0faa74",
+      "checkpoint_sha": "de33bf7816edc2ec3211ba5adc2878e540bc8e93",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
+        "evidence/legacy-family-refresh-2026-12-28/receipt.json"
       ],
       "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
@@ -672,17 +674,18 @@
         "DATA-12",
         "DATA-15"
       ],
-      "next": "Current actual ordinary ordered to-one relation+conditional count after normal declared update native PG/TS/Py2/2 independent and root, earlier current relation/window6/6. Other adapter and broad complex query/freshness acceptance open. Fresh actual current ordinary native relation/conditional and window read cases in 31/31 consolidated, other adapter and broad completeness separate.",
+      "next": "Current actual ordinary ordered to-one relation+conditional count after normal declared update native PG/TS/Py2/2 independent and root, earlier current relation/window6/6. Other adapter and broad complex query/freshness acceptance open. Fresh actual current ordinary native relation/conditional and window read cases in 31/31 consolidated, other adapter and broad completeness separate. Actual current aggregate/read integration3/3 and existing ordinary measurement reassignment1/1 within scoped36 unique, separate from current CLI runtime proof.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "b0d4158c6b4bbc12255b9047bb0e1c80a1252f08",
+      "checkpoint_sha": "de33bf7816edc2ec3211ba5adc2878e540bc8e93",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/fresh-exact-candidate-2026-12-28/current-default-receipt.json",
-        "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json"
+        "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json",
+        "evidence/legacy-family-refresh-2026-12-28/receipt.json"
       ],
       "blocker": null
     },
@@ -707,18 +710,19 @@
         "DATA-16",
         "SEC-01"
       ],
-      "next": "Current native conditional all-six callable grouped measures and standalone totals, exact Decimal/null; additional ordinary joint relation-dependent conditional count and normal release2/2 current/root. Existing runtime capability evidence, not all calculations/other adapter support. Fresh actual current linked native grouped aggregate and window cases in 31/31 consolidated; provider/broader calculation gates separate.",
+      "next": "Current native conditional all-six callable grouped measures and standalone totals, exact Decimal/null; additional ordinary joint relation-dependent conditional count and normal release2/2 current/root. Existing runtime capability evidence, not all calculations/other adapter support. Fresh actual current linked native grouped aggregate and window cases in 31/31 consolidated; provider/broader calculation gates separate. Actual current aggregate/read integration3/3 within scoped36 unique; provider/broader calculation remains.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "b0d4158c6b4bbc12255b9047bb0e1c80a1252f08",
+      "checkpoint_sha": "de33bf7816edc2ec3211ba5adc2878e540bc8e93",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
         "evidence/fresh-exact-candidate-2026-12-28/current-default-receipt.json",
-        "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json"
+        "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json",
+        "evidence/legacy-family-refresh-2026-12-28/receipt.json"
       ],
       "blocker": null
     },
@@ -1032,17 +1036,19 @@
         "SEC-11",
         "SEC-12"
       ],
-      "next": "Run existing bounded nominal admission/audit/trace positive and maintained limit tests in controlled fixture, capture only aggregate counts and sanitized traces. Keep concurrent multi-adapter native/current evidence separate from unit. No default/security changes.",
+      "next": "Run existing bounded nominal admission/audit/trace positive and maintained limit tests in controlled fixture, capture only aggregate counts and sanitized traces. Keep concurrent multi-adapter native/current evidence separate from unit. No default/security changes. Actual current ordinary existing nominal correlation/validation1/1, no new policy/security/trace export or access scenarios; existing local lib tests distinct; actual collector/alternate runtime acceptance pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "checkpoint_sha": "de33bf7816edc2ec3211ba5adc2878e540bc8e93",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/legacy-family-refresh-2026-12-28/ordinary-correlation-receipt.json"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported trace collector/managed or alternate runtime and full maintained gate; ordinary nominal correlation and current local unit evidence retained; no new policy changes."
     },
     "SEC-04": {
       "package": "B",
@@ -1131,17 +1137,19 @@
         "SEC-12",
         "EXEC-10"
       ],
-      "next": "Inventory each supported normal route's existing common policy application and maintained tests; verify ordinary positive read/write/operation trace and configured limits using owned fixture. Do not add middleware/hook or modify policies; mapped route remains future dependency.",
+      "next": "Inventory each supported normal route's existing common policy application and maintained tests; verify ordinary positive read/write/operation trace and configured limits using owned fixture. Do not add middleware/hook or modify policies; mapped route remains future dependency. Actual current ordinary request correlation1/1: same existing missing required refusal matches header/body, success create/read headers and success body unchanged, exact persisted row oracle; no new access/negative test; broader path equivalence pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "checkpoint_sha": "de33bf7816edc2ec3211ba5adc2878e540bc8e93",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/legacy-family-refresh-2026-12-28/ordinary-correlation-receipt.json"
       ],
-      "blocker": null
+      "blocker": "ENV: actual supported managed operation/worker and alternate-adapter common route equivalence; ordinary nominal current correlation proof retained."
     },
     "HTTP-04": {
       "package": "C",
@@ -2695,13 +2703,13 @@
         "G-05",
         "APP-10"
       ],
-      "next": "Exact current required RC not run; prior adc4b691 run52199483062 3/6 and old required workflows still invoke removed porting tree. Historical 7262182b RC success is historical only. Use current full fixed SHA manual workflow and actual required jobs, preserve exact gates until reviewed equivalent independent assertions/approved historical scope. Offline receipt consistency validates shape only, not truth. No full RC or skip waiver claimed. Actual offline structural RC and receipt consistency tests62/62; mocked/shape-only, not real hosted RC. Exact complete semantic matrix13/13 and contract5/5 scoped proof only. Fresh exact candidate local compile21, consolidated library829/0/3, default linked ordinary31/31 native/offline and integration71/71; local independent scope only, exact current required hosted RC still not executed. Fresh exact default CLI independent ordinary supported worker preflight failed closed on refreshed environment and real PG17.12; no invocation/retry/bypass. Actual worker environment remains unavailable. Fresh exact current same product source combined mysql+external-brokers CLI linked actual2m57 and ordinary PG/offline31/31 identical to default including logged records; offline default MySQL refusal vs combined declaration preflight ready. No real optional provider runtime or pinned/hosted gate claim.",
+      "next": "Exact current required RC not run; prior adc4b691 run52199483062 3/6 and old required workflows still invoke removed porting tree. Historical 7262182b RC success is historical only. Use current full fixed SHA manual workflow and actual required jobs, preserve exact gates until reviewed equivalent independent assertions/approved historical scope. Offline receipt consistency validates shape only, not truth. No full RC or skip waiver claimed. Actual offline structural RC and receipt consistency tests62/62; mocked/shape-only, not real hosted RC. Exact complete semantic matrix13/13 and contract5/5 scoped proof only. Fresh exact candidate local compile21, consolidated library829/0/3, default linked ordinary31/31 native/offline and integration71/71; local independent scope only, exact current required hosted RC still not executed. Fresh exact default CLI independent ordinary supported worker preflight failed closed on refreshed environment and real PG17.12; no invocation/retry/bypass. Actual worker environment remains unavailable. Fresh exact current same product source combined mysql+external-brokers CLI linked actual2m57 and ordinary PG/offline31/31 identical to default including logged records; offline default MySQL refusal vs combined declaration preflight ready. No real optional provider runtime or pinned/hosted gate claim. Current exact additional relational/sequence integration36/36 unique includes existing R1/S1/W1 families; no current hosted full gate or equivalence.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "8bf6baf906da4c914cb34cccc15f4e4c02824085",
+      "checkpoint_sha": "de33bf7816edc2ec3211ba5adc2878e540bc8e93",
       "evidence_refs": [
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
         "evidence/RC-01-crosswalk.md",
@@ -2710,7 +2718,8 @@
         "evidence/execution-lease-reconciliation-2026-12-28.md",
         "evidence/fresh-exact-candidate-2026-12-28/current-default-receipt.json",
         "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json",
-        "evidence/fresh-exact-candidate-2026-12-28/combined-feature-receipt.json"
+        "evidence/fresh-exact-candidate-2026-12-28/combined-feature-receipt.json",
+        "evidence/legacy-family-refresh-2026-12-28/receipt.json"
       ],
       "blocker": "ENV: manual hosted dispatch unavailable and real Chromium/Docker/MySQL/worker environment unavailable. DECISION: old mandatory gate equivalence/experimental retired scope pending."
     },
@@ -2794,7 +2803,7 @@
       "blocker": "DEPENDENCY: actual G1–G9 independent fixed-SHA evidence. DECISION: owner release approval separate."
     }
   },
-  "updated_utc": "2026-12-28T05:05:18Z",
+  "updated_utc": "2026-12-28T05:20:20Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
   "source_checkpoint": "63b6a23d6d6d4d9cbe4ee7545fa2b94ad14f0978",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",

@@ -1,0 +1,21 @@
+{
+  "source_candidate": "de33bf7816edc2ec3211ba5adc2878e540bc8e93",
+  "source_tree": "91607f8bc4d161d015382fe59e8f4d2207b3ee5d",
+  "test_only_updated_blob": "b2a1b55d9d7712beb043a0a2bd93f71dd0d7eaac",
+  "test_patch_sha256": "90338dd74b1c7a80f58e0a5b41b190ebfa5241826a9c20c8897d6ec87df2b8b8",
+  "cli_sha256": "401f36f81d7d4b7850d4438605fe40de84bf29bf65b33e06c44d5ef1664b0d70",
+  "cli_build_log_sha256": "729aecea58cb4bf0c6222cc7e21e8794b15c85899c8fde1a40dfc206b2555505",
+  "toolchain": "Rust 1.98.1; debug0 locked offline; not pinned 1.101",
+  "scope": "ordinary PostgreSQL required-field creation and readback; same existing ordinary invalid omission case",
+  "native_PG": "17.12",
+  "passed": 1,
+  "failed": 0,
+  "skipped": 0,
+  "assertions": ["existing missing-required refusal has matching nonempty x-request-id header and requestId body", "no row on refusal", "successful create has request-id header and keeps success body free of requestId/retry", "exact stored title/null memo", "ordinary readback of exact stored row and header presence"],
+  "raw_request_ids_logged": false,
+  "native_log_sha256": "dabb0b62f9766576babdc527f14df197bcb29adac921ff847a961ff4d6c9ed15",
+  "pg_shutdown_confirmed": true,
+  "main_source_portability": "original test and fixture helper exact blob equality; relevant old and new trace module exact blob equality; matching relevant error metadata paths/docs; not exact main binary run",
+  "public_contract_changed": false,
+  "full_rc": false
+}

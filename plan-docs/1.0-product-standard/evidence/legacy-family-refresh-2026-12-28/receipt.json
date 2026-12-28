@@ -1,0 +1,119 @@
+{
+  "source": "de33bf7816edc2ec3211ba5adc2878e540bc8e93",
+  "tree": "91607f8bc4d161d015382fe59e8f4d2207b3ee5d",
+  "scope": "current local scoped existing relational and sequence integration targets; real dedicated PG17.12, Rust1.98.1 offline locked debug0, not pinned full hosted RC",
+  "groups": {
+    "migrate": {
+      "targets": [
+        {
+          "target": "aggregate_read_plan.rs",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "foreign_shared_uniqueness.rs",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0
+        }
+      ],
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "90537b97120c56bfaabf75ebc94da615b38d7e588872777bde12f8c1e92437f5"
+    },
+    "write": {
+      "targets": [
+        {
+          "target": "commit_classification.rs",
+          "passed": 18,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "create_nullable_values.rs",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "foreign_key_refusal.rs",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "latest_effect_match.rs",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "latest_effect_values.rs",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "latest_nullable_projection.rs",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "ordinary_compose_ranges.rs",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "ordinary_measurement_reassignment.rs",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "post_order_sequence.rs",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0
+        }
+      ],
+      "passed": 26,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "16eb69a80c460729bdc7808114122350e78fc0afc2663ded6e7e2e97bb62e8a1"
+    },
+    "definition": {
+      "targets": [
+        {
+          "target": "latest_effect_match.rs",
+          "passed": 6,
+          "failed": 0,
+          "ignored": 0
+        }
+      ],
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "5793d4131cc0eb1cf01a3a6ece20f6bf34893870fba671278d7f60b7441297f0"
+    }
+  },
+  "unique_targets": 12,
+  "totals": {
+    "passed": 36,
+    "failed": 0,
+    "ignored": 0
+  },
+  "crosswalk": {
+    "R1": "23 current existing relational cases (aggregate/read3, uniqueness1, foreign-key1, commit classification18)",
+    "S1": "13 existing sequence cases (aggregate3 shared with R1, write4, definition6)",
+    "W1": "3 additional ordinary cases compose ranges, nullable create, measurement reassignment",
+    "aggregate_overlap": 3,
+    "historical_attribution_note": "Prior crosswalk attributed the 19 write cases in reverse order; this current run confirms exact target names/counts. Historical per-target naming is not independently reverified; do not silently alter old receipt."
+  },
+  "pg_stop_log_sha256": "ca19178a35ab4153b75b494963b66ce8243e1b94c173107c87b44d09db23652d",
+  "full_legacy_equivalence": false,
+  "independent_review": "Independent actual logs/12 targets/36 unique cases and hashes verified; exact current selectors unchanged in relevant required/additive workflows, historical workflow byte equality not asserted because shallow checkout."
+}
