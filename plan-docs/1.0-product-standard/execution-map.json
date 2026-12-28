@@ -1,8 +1,8 @@
 {
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
-  "canonical_main": "284b44bd2c5c8a4ffd2a61b1e59b56c5376c240d",
-  "canonical_checklist_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
+  "canonical_main": "f5cf84cf111d59381efc84b17fc2e252775ad460",
+  "canonical_checklist_sha256": "5b1238aefbcb42dc17c5b42942d86a7642794e8299c8c65aef9f8e5af095bb55",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
     "A": [
@@ -187,7 +187,8 @@
       },
       "checkpoint_sha": "20722ce",
       "evidence_refs": [
-        "evidence/PHI-RC-01-independent-review-2026-12-28.md"
+        "evidence/PHI-RC-01-independent-review-2026-12-28.md",
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -206,7 +207,8 @@
       "checkpoint_sha": "1ba554bc7e506964b68eda92fc0b6184c067fe10",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
     },
@@ -223,15 +225,16 @@
         "APP-05",
         "APP-06"
       ],
-      "next": "Enhanced independent record/zone 2/2 actual pre-aggregate/parser CLI; verify current source and separate provisioning and old gate equivalence.",
+      "next": "Independent positive adopted external archive/order/restart/next allocation E3 1/1; not general native importer or installed SDK closure; exact latest post-compose CLI replay pending.",
       "lease": {
         "owner": "purification / independent verification",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "868e32734ac97fa0e19ab15ccedd71e610adf3ba",
+      "checkpoint_sha": "705a209832583cc7823531f19ff5513472ee4b82",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
     },
@@ -254,7 +257,8 @@
       "checkpoint_sha": "1ba554bc7e506964b68eda92fc0b6184c067fe10",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
     },
@@ -275,7 +279,8 @@
       "checkpoint_sha": "1ba554bc7e506964b68eda92fc0b6184c067fe10",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
     },
@@ -639,15 +644,16 @@
         "DATA-16",
         "SEC-01"
       ],
-      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
+      "next": "Independent positive adopted external archive/order/restart/next allocation E3 1/1; not general native importer or installed SDK closure; exact latest post-compose CLI replay pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
+      "checkpoint_sha": "705a209832583cc7823531f19ff5513472ee4b82",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -706,15 +712,16 @@
         "DATA-20",
         "DATA-21"
       ],
-      "next": "Independently reproduced ordinary compose exact destination-range correction, native candidate 2/2; integrated source regression and full acceptance remain.",
+      "next": "Independent positive adopted external archive/order/restart/next allocation E3 1/1; not general native importer or installed SDK closure; exact latest post-compose CLI replay pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "71dfec8fb0b9e67b6cfa31a9a68ada7fa47e6558",
+      "checkpoint_sha": "705a209832583cc7823531f19ff5513472ee4b82",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
       "blocker": null
     },
@@ -2107,14 +2114,17 @@
         "OPS-04",
         "OPS-05"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Independent positive adopted external archive/order/restart/next allocation E3 1/1; not general native importer or installed SDK closure; exact latest post-compose CLI replay pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "705a209832583cc7823531f19ff5513472ee4b82",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
+      ],
       "blocker": null
     },
     "OPS-03": {
@@ -2361,7 +2371,8 @@
       },
       "checkpoint_sha": "20722ce",
       "evidence_refs": [
-        "evidence/PHI-RC-01-independent-review-2026-12-28.md"
+        "evidence/PHI-RC-01-independent-review-2026-12-28.md",
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
       ],
       "blocker": "Legacy gate equivalence and experimental domain boundary not yet established; actual manual hosted CI dispatch unavailable in current connector."
     },
@@ -2388,7 +2399,9 @@
         "expires_utc": null
       },
       "checkpoint_sha": null,
-      "evidence_refs": [],
+      "evidence_refs": [
+        "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md"
+      ],
       "blocker": null
     },
     "RC-03": {
@@ -2462,9 +2475,11 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T01:40:00Z",
+  "updated_utc": "2026-12-28T01:44:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "6bf1ced80e4e453960635e2329e20e49281002c3",
+  "source_checkpoint": "1e368f1b904fc81c93ee8e8885cbd06ce8e8da43",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
-  "latest_main_checkpoint": "f8167449c59fdb121338800789d5104e0af5f7c2"
+  "latest_main_checkpoint": "f5cf84cf111d59381efc84b17fc2e252775ad460",
+  "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
+  "canonical_status_note": "Candidate statuses mark started/audited/implemented-partial work only. No DONE, acceptance criteria and priorities unchanged; main baseline retained separately until verified integration."
 }
