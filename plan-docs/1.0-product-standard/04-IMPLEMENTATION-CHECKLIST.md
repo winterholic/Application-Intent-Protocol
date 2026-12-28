@@ -63,9 +63,9 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| LANG-01 | P0 | 작성 표면 의미 동등성 | 다섯 형식의 유효·거부 의미 및 canonical facts/contract 일치 | 언어 간 golden 및 differential | BASELINE_REVIEW |
+| LANG-01 | P0 | 작성 표면 의미 동등성 | 다섯 형식의 유효·거부 의미 및 canonical facts/contract 일치 | 언어 간 golden 및 differential | IN_PROGRESS |
 | LANG-02 | P0 | 타입·오류 정본 | 서버/SDK/worker의 타입과 오류를 공통 정의에서 파생 | roundtrip/negative/golden | BASELINE_REVIEW |
-| LANG-03 | P0 | 선언 조합 의미 | 참조·순서·타입·권한·예산의 정적 의미, 실패 의미 통일 | 정상/무효/경계 실행 | BASELINE_REVIEW |
+| LANG-03 | P0 | 선언 조합 의미 | 참조·순서·타입·권한·예산의 정적 의미, 실패 의미 통일 | 정상/무효/경계 실행 | IN_PROGRESS |
 | LANG-04 | P1 | 문법 복잡도 감사 | 동일 의도를 표현하는 중복 문법과 임시 특례 제거 또는 호환 근거 | 대표 요구별 최소 표현 비교 | BASELINE_REVIEW |
 
 ### DEFAULT — 기본값·부분 변경·재사용
@@ -86,7 +86,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
 | DATA-01 | P0 | 저장·wire 타입 일치 | 저장 Int64/Float/배열/객체의 필요 범위와 의미 확정; 안전한 직렬화, 검증 | 실DB/HTTP/TS/Python 경계 roundtrip | BASELINE_REVIEW |
-| DATA-02 | P0 | 관계 및 복합 조회 | 다단계 관계, 조건·정렬·페이지 조합의 일반 사례; 정책 가시성 유지 | SQL oracle 및 숨은 데이터 부정 대조 | BASELINE_REVIEW |
+| DATA-02 | P0 | 관계 및 복합 조회 | 다단계 관계, 조건·정렬·페이지 조합의 일반 사례; 정책 가시성 유지 | SQL oracle 및 숨은 데이터 부정 대조 | IN_PROGRESS |
 | DATA-03 | P0 | 계산과 집계 | 조건부 집계, 계산 필드 및 그룹화의 대표 실제 요구 충족 | 값·null·overflow·권한·DB oracle | BASELINE_REVIEW |
 | DATA-04 | P0 | 내부 전용 create | 공개 create 없이 허용된 업무/extension에서 생성, 공개 경로 거부 | 각 applicable ingress/SDK/job/worker 경로 검증 | BASELINE_REVIEW |
 | DATA-05 | P0 | 참조 사용 정책 | 참조 가능성·읽기 가시성의 의미를 분리하거나 안전한 대안 확정 | 권한 변화, 비가시 대상, 다중 tenant 시험 | BASELINE_REVIEW |
@@ -224,9 +224,9 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| SDK-01 | P0 | 생성 타입 수정 | Time/Url never 등 알려진 서버/TS/Python 불일치 해소 | 실제 설치 SDK roundtrip·negative typecheck | BASELINE_REVIEW |
-| SDK-02 | P0 | 언어 간 의미 동등 | read/write/job/file/event/stream의 적용 범위와 오류·재시도 일치 | 실서버 TS/Python 대조 | BASELINE_REVIEW |
-| SDK-03 | P0 | 기존 계약과 지문 | canonical/legacy fingerprint 호환 및 의미 변화 분석 | golden, replay, upgrade 검증 | BASELINE_REVIEW |
+| SDK-01 | P0 | 생성 타입 수정 | Time/Url never 등 알려진 서버/TS/Python 불일치 해소 | 실제 설치 SDK roundtrip·negative typecheck | IN_PROGRESS |
+| SDK-02 | P0 | 언어 간 의미 동등 | read/write/job/file/event/stream의 적용 범위와 오류·재시도 일치 | 실서버 TS/Python 대조 | IN_PROGRESS |
+| SDK-03 | P0 | 기존 계약과 지문 | canonical/legacy fingerprint 호환 및 의미 변화 분석 | golden, replay, upgrade 검증 | IN_PROGRESS |
 | SDK-04 | P1 | 구/신 client 공존 | 계약 버전 정책과 점진적 배포의 안전한 대안 확정 | 두 버전 실제 호출·권한/변경 시험 | BASELINE_REVIEW |
 
 ### AI — AI-native 경험
@@ -248,7 +248,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | --- | --- | --- | --- | --- | --- |
 | DX-01 | P0 | 최초 설치·실행 | 빈 환경에서 공식 문서로 제품 시작·인증·SDK 호출 | 독립 소비자 clean install | BASELINE_REVIEW |
 | DX-02 | P1 | 개발 테스트 | 시드·격리·시간 제어·reset의 개발 전용 계약 | 운영 접근 거부 및 재현 시험 | BASELINE_REVIEW |
-| DX-03 | P0 | 문서 정본 | 지원/문법/SDK/CLI·예제가 actual behavior와 일치 | 문서 snippet·schema·catalog 대조 | BASELINE_REVIEW |
+| DX-03 | P0 | 문서 정본 | 지원/문법/SDK/CLI·예제가 actual behavior와 일치 | 문서 snippet·schema·catalog 대조 | IN_PROGRESS |
 | DX-04 | P1 | 작은 사용 예 | 기본→변형→조합→확장을 일관된 범용 예제로 설명 | 독립 사용자 최초 구현 및 변경 | BASELINE_REVIEW |
 
 ### OPS — 운영 및 이행
