@@ -1,3 +1,6 @@
+use crate::job_timing::{
+    DEFAULT_RETRY_CAP_MS, DEFAULT_RETRY_EXPONENT_CAP, DEFAULT_RETRY_INITIAL_MS, MAX_ATTEMPTS, MAX_REQUESTED_RETRY_MS, MAX_TIMEOUT_MS, run_budget_ms,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -7,8 +10,6 @@ use uuid::Uuid;
 const TABLE: &str = "aip_jobs";
 const LEASE_MS: i64 = 30_000;
 const MAX_PAYLOAD_BYTES: usize = 1 << 20;
-const MAX_TIMEOUT_MS: i64 = 24 * 60 * 60 * 1000;
-const MAX_ATTEMPTS: i32 = 10;
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -300,8 +301,11 @@ impl Store {
         after_ms: Option<i64>,
     ) -> Result<Option<&'static str>, Error> {
         let table = self.table();
-        let default_wait = "LEAST(30000,1000*power(2,LEAST(attempt-1,15)))::bigint";
-        let wait = format!("(CASE WHEN $6::bigint IS NULL THEN {default_wait} ELSE LEAST(3600000,GREATEST(1000,$6::bigint)) END)");
+        let default_wait =
+            format!("LEAST({DEFAULT_RETRY_CAP_MS},{DEFAULT_RETRY_INITIAL_MS}*power(2,LEAST(attempt-1,{DEFAULT_RETRY_EXPONENT_CAP})))::bigint");
+        let wait = format!(
+            "(CASE WHEN $6::bigint IS NULL THEN {default_wait} ELSE LEAST({MAX_REQUESTED_RETRY_MS},GREATEST({DEFAULT_RETRY_INITIAL_MS},$6::bigint)) END)"
+        );
         let exhausted = "attempt>=max_attempts OR run_deadline<=clock_timestamp()";
         let row = client
             .query_opt(
@@ -858,11 +862,6 @@ fn parse_id(id: &str) -> Result<Uuid, Error> {
 
 fn hex_digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn run_budget_ms(timeout_ms: i64, max_attempts: i32, initial_delay_ms: i64) -> i64 {
-    let retry_budget = (1..max_attempts).map(|attempt| (1000_i64.saturating_mul(1_i64 << (attempt - 1).min(15))).min(30_000)).sum::<i64>();
-    initial_delay_ms.saturating_add(timeout_ms.saturating_mul(i64::from(max_attempts))).saturating_add(retry_budget)
 }
 
 #[cfg(test)]

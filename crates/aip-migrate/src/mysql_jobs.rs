@@ -10,6 +10,9 @@
 //!   the tuple is stored and unique instead; a duplicate insert (error 1062) means "this key already has a run".
 //! * A lease epoch only grows. A worker whose lease expired and was taken over finds its epoch stale and every later
 //!   heartbeat, finish, retry or fail of its attempt matches no row.
+use aip_execution::job_timing::{
+    DEFAULT_RETRY_CAP_MS, DEFAULT_RETRY_EXPONENT_CAP, DEFAULT_RETRY_INITIAL_MS, MAX_ATTEMPTS, MAX_REQUESTED_RETRY_MS, MAX_TIMEOUT_MS, run_budget_ms,
+};
 use aip_execution::{Claimed, Error, JobResult, Lease, NewRun, QueueScope, Redrive, Rejection, Run, RunSummary};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Row, TxOpts, Value as MyValue};
@@ -18,8 +21,6 @@ use sha2::{Digest, Sha256};
 
 const LEASE_MS: i64 = 30_000;
 const MAX_PAYLOAD_BYTES: usize = 1 << 20;
-const MAX_TIMEOUT_MS: i64 = 24 * 60 * 60 * 1000;
-const MAX_ATTEMPTS: i32 = 10;
 const STATES: [&str; 6] = ["QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"];
 const ISO: &str = "'%Y-%m-%dT%H:%i:%s.%fZ'";
 
@@ -84,11 +85,6 @@ fn hex_digest(bytes: &[u8]) -> String {
 /// Do not change this encoding without migrating stored keys.
 pub fn job_key_digest(owner: &str, operation: &str, contract: &str, deployment: &str, key: &str) -> String {
     hex_digest(format!("{owner}\n{operation}\n{contract}\n{deployment}\n{key}").as_bytes())
-}
-
-fn run_budget_ms(timeout_ms: i64, max_attempts: i32, initial_delay_ms: i64) -> i64 {
-    let retry_budget = (1..max_attempts).map(|attempt| (1000_i64.saturating_mul(1_i64 << (attempt - 1).min(15))).min(30_000)).sum::<i64>();
-    initial_delay_ms.saturating_add(timeout_ms.saturating_mul(i64::from(max_attempts))).saturating_add(retry_budget)
 }
 
 fn parse_id(id: &str) -> Result<String, Error> {
@@ -476,8 +472,10 @@ impl MysqlJobStore {
     /// raised to one second and cut to one hour, and extends the run's deadline by what it adds over the default. The attempt limit
     /// still ends the run.
     pub async fn retry_after<Q: Queryable>(&self, conn: &mut Q, lease: &Lease, error: &str, after_ms: Option<i64>) -> Result<bool, Error> {
-        let default_wait = "LEAST(30000, 1000 * POW(2, LEAST(attempt - 1, 15)))";
-        let wait = format!("(CASE WHEN ? IS NULL THEN {default_wait} ELSE LEAST(3600000, GREATEST(1000, ?)) END)");
+        let default_wait =
+            format!("LEAST({DEFAULT_RETRY_CAP_MS}, {DEFAULT_RETRY_INITIAL_MS} * POW(2, LEAST(attempt - 1, {DEFAULT_RETRY_EXPONENT_CAP})))");
+        let wait =
+            format!("(CASE WHEN ? IS NULL THEN {default_wait} ELSE LEAST({MAX_REQUESTED_RETRY_MS}, GREATEST({DEFAULT_RETRY_INITIAL_MS}, ?)) END)");
         let exhausted = "(attempt >= max_attempts OR run_deadline <= UTC_TIMESTAMP(6))";
         // The assignments read the row as it was: MySQL evaluates SET left to right and a later expression sees an earlier
         // assignment, so `state` is assigned last and everything else is decided from `exhausted` computed up front.
