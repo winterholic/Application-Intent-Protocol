@@ -1,5 +1,5 @@
-// WBS 7.2.5: a write extension that writes to MongoDB and Redis next to the relational transaction (the original's saga). Synthetic: a
-// FaceReview-shaped `video` table plus the grants of the extension, enough to test commit, rollback, compensation and unknown commit.
+// WBS 7.2.5: a write extension that writes to MongoDB and Redis next to the relational transaction. The historical
+// synthetic video-table fixture and extension grants test commit, rollback, compensation and unknown commit.
 actor User
 
 resource User {

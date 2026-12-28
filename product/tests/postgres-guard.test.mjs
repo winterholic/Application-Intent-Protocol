@@ -17,7 +17,7 @@ test("rejects missing fields, shared endpoints and libpq service fallback", () =
   ]) assert.throws(() => validateTestDsn(dsn));
 });
 
-test("rejects flaskbb bypass vectors: hostaddr, partial DSN, service fallback", () => {
+test("rejects non-fixture connection inputs: hostaddr, partial DSN, service fallback", () => {
   for (const dsn of [
     "host=db.example hostaddr=127.0.0.1 port=5432 dbname=postgres user=synthetic",
     "host=db.example hostaddr=127.0.0.1 port=55432 dbname=aip_test_run user=synthetic",

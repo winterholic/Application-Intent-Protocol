@@ -444,14 +444,16 @@
         "DATA-16",
         "EXEC-04"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Combined focused native 8/8 and independent ordinary aggregate red→green review; verify remaining canonical feature coverage, exact live MySQL and full RC. No automatic acceptance.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "dda268be84e77e9e0b3ef4ed0fc328f0f51ef14c",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "LANG-04": {
@@ -572,14 +574,16 @@
         "DATA-19",
         "DATA-23"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Combined focused native 8/8 and independent ordinary aggregate red→green review; verify remaining canonical feature coverage, exact live MySQL and full RC. No automatic acceptance.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "dda268be84e77e9e0b3ef4ed0fc328f0f51ef14c",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "DATA-02": {
@@ -599,13 +603,13 @@
         "DATA-12",
         "DATA-15"
       ],
-      "next": "Integrated focused native Rust/PG proof passed; review actual acceptance gaps and fixed pinned hosted release checks; no automatic DONE.",
+      "next": "Combined focused native 8/8 and independent ordinary aggregate red→green review; verify remaining canonical feature coverage, exact live MySQL and full RC. No automatic acceptance.",
       "lease": {
         "owner": "read planner and independent reviewer",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "7ffa61f2c6171838ad8ddcad00fe836bc3bd9d69",
+      "checkpoint_sha": "dda268be84e77e9e0b3ef4ed0fc328f0f51ef14c",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1177,14 +1181,16 @@
         "SEC-05",
         "EXEC-07"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Combined focused native 8/8 and independent ordinary aggregate red→green review; verify remaining canonical feature coverage, exact live MySQL and full RC. No automatic acceptance.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
-      "evidence_refs": [],
+      "checkpoint_sha": "dda268be84e77e9e0b3ef4ed0fc328f0f51ef14c",
+      "evidence_refs": [
+        "evidence/execution-checkpoint-2026-12-28.md"
+      ],
       "blocker": null
     },
     "FLOW-01": {
@@ -2434,9 +2440,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T01:22:00Z",
+  "updated_utc": "2026-12-28T01:25:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "71eb4d17419635428514a282f31421dd2e17b0f8",
+  "source_checkpoint": "16fac869c7c10a24052851661eb52fec6f626386",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "09a13b7425ee620b5835b7ea8bbcbb2a2284067f"
 }

@@ -1,8 +1,7 @@
 //! `exists R where <expr>` takes the whole `or` chain to its right as the row condition, exactly as the grammar
 //! says (`set-expr = source ident? ('where' expr)?`, `expr = or`). A disjunct that never mentions the row
-//! (`viewer.primary_group.mod`) is therefore only reachable when some row of `R` exists. The FlaskBB port hit this
-//! as "primary-group Moderator can delete topics only while `user_group` is non-empty". This pins the parse so the
-//! scope rule stays visible; the declaration fix is to parenthesize the `exists`.
+//! (`viewer.primary_group.mod`) is therefore only reachable when some row of `R` exists. This pins the parse so the
+//! scope rule stays visible; explicit parentheses distinguish the intended expression.
 use aip_definition::ast::Expr;
 use aip_definition::diag::Span;
 use aip_definition::parser::parse_expr_str;

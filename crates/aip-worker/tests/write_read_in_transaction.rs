@@ -175,8 +175,8 @@ async fn ctx_data_read_runs_in_the_write_transaction_under_the_callers_read_poli
         let caller = Caller { actor_id: Some(1), now: "2026-10-05T00:00:00Z".into() };
         let isolation = if cfg!(target_os = "macos") { Isolation::MacNetDeny } else { Isolation::None };
         // The worker starts with `python3 -P` (Python 3.11+). macOS ships /usr/bin/python3 as 3.9, which rejects `-P`, so use the `python3` on PATH
-        // like the other worker tests; Linux CI's PATH python3 is the system 3.12. A job whose PATH python3 is older (flaskbb-post-order sets
-        // up 3.8 for the upstream FlaskBB oracle) names the interpreter in AIP_TEST_WORKER_PYTHON.
+        // like the other worker tests; Linux CI's PATH python3 is the system 3.12. A job whose PATH python3 is older
+        // names the interpreter in AIP_TEST_WORKER_PYTHON.
         let runtime_executable = std::env::var_os("AIP_TEST_WORKER_PYTHON").map(std::path::PathBuf::from);
         let launch = WorkerLaunchConfig { isolation, runtime_executable, ..WorkerLaunchConfig::default() };
         let mut worker = Worker::try_start_configured(Lang::Python, owned.0.to_str().unwrap(), launch).await.expect("official Python worker");

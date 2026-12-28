@@ -1,4 +1,4 @@
-//! Validate the existing UUID/numeric-companion design before FlaskBB activation.
+//! Validate the existing UUID/numeric-companion ordering design.
 //! SQL below seeds a disposable fixture; it is not a production import executor.
 use aip_definition::{load_str, Form};
 use aip_read::{connect_with_url, plan::Caller, sqlgen};

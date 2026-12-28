@@ -1,5 +1,5 @@
 //! A log line must never take the service down. `eprintln!` panics on a closed stderr pipe; a panic in a job settle path stopped the
-//! whole server (the FlaskBB mail recovery test closes the server's stderr after start and exposed it on Linux CI).
+//! whole server (a historical Linux CI recovery test closed the server's stderr after start).
 
 use std::process::{Command, Stdio};
 

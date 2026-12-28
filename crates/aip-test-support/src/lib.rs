@@ -464,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_flaskbb_bypass_vectors() {
+    fn rejects_non_fixture_connection_inputs() {
         // 1. encoded_db_hostaddr / indirect host
         assert!(validate_database_url("host=db.example hostaddr=127.0.0.1 port=5432 dbname=postgres user=synthetic").is_err());
         assert!(validate_database_url("host=db.example hostaddr=127.0.0.1 port=55432 dbname=aip_test_run user=synthetic").is_err());
