@@ -4,20 +4,23 @@ import { readFileSync, mkdirSync, writeFileSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { startFixture, cleanupTemp, root, run, tsc } from "../test-support/service-fixture.mjs";
+import { startFixture, cleanupTemp, root, run, tsc, psql } from "../test-support/service-fixture.mjs";
 
 test("independent survey zones retain district membership while relabeling", {timeout:180000}, async (t) => {
   const surveyor = randomUUID(), colleague = randomUUID(), district = randomUUID(), zone = randomUUID();
   const definition = readFileSync(join(root,"product/tests/fixtures/survey-zones/zones.aip"),"utf8");
+  const importSchema = `aip_sem_import_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
+  t.after(() => psql(`DROP SCHEMA IF EXISTS ${importSchema} CASCADE`));
   const fixture = await startFixture({
     definition, actors: { surveyor, colleague },
     seed: `
-CREATE TABLE \${S}.survey_import(id uuid PRIMARY KEY, district_id uuid NOT NULL, imported_label text NOT NULL, rank integer NOT NULL);
-INSERT INTO \${S}.survey_import VALUES ('${zone}','${district}','Survey quadrant 4',2);
+CREATE SCHEMA ${importSchema};
+CREATE TABLE ${importSchema}.survey_import(id uuid PRIMARY KEY, district_id uuid NOT NULL, imported_label text NOT NULL, rank integer NOT NULL);
+INSERT INTO ${importSchema}.survey_import VALUES ('${zone}','${district}','Survey quadrant 4',2);
 INSERT INTO \${S}.surveyor(id) VALUES ('${surveyor}'),('${colleague}');
 INSERT INTO \${S}.district(id,label) VALUES ('${district}','North valley');
 INSERT INTO \${S}.survey_zone(id,owner_id,district_id,display_name,priority,closed)
-SELECT id,'${surveyor}',district_id,imported_label,rank,false FROM \${S}.survey_import;
+SELECT id,'${surveyor}',district_id,imported_label,rank,false FROM ${importSchema}.survey_import;
 `,
   });
   t.after(async()=>{await fixture.stop();cleanupTemp();});
@@ -56,7 +59,7 @@ client.apply({apply:"SurveyZone.relabel",target:{ids:["${zone}"]},values:{distri
   assert.equal(after.displayName,"Hill station");
   assert.equal(after.priority,8);
   assert.equal(fixture.sql(`SELECT display_name||'|'||priority FROM \${S}.survey_zone WHERE id='${zone}'`),"Hill station|8");
-  assert.equal(fixture.sql(`SELECT imported_label||'|'||rank FROM \${S}.survey_import WHERE id='${zone}'`),"Survey quadrant 4|2");
+  assert.equal(fixture.sql(`SELECT imported_label||'|'||rank FROM ${importSchema}.survey_import WHERE id='${zone}'`),"Survey quadrant 4|2");
   const denied = await other.apply({apply:"SurveyZone.relabel",target:{ids:[zone]},values:{displayName:"Other station",priority:1}},{key:"nonowner-edit"});
   assert.equal(denied.ok,false);
   assert.equal(denied.code,"WIRE.MISSING_TARGET");
