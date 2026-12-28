@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -70,6 +71,42 @@ for (const mutation of ["tamper", "extra", "symlink", "traversal", "missing-inve
   if (mutation === "missing-inventory") await f.put("SHA256SUMS", "");
   await assert.rejects(module.installPackage(f.root, join(f.base, "out")), e => typeof e.code === "string");
   await assert.rejects(readFile(join(f.base, "out/BUILD.json")), { code: "ENOENT" });
+});
+
+test("SDK consumer installation stays outside the immutable application bundle", async t => {
+  const f = await fixture(t);
+  const source = join(f.base, "sdk-source");
+  const consumer = join(f.base, "consumer");
+  const cache = join(f.base, "npm-cache");
+  await mkdir(source);
+  await mkdir(consumer);
+  await writeFile(join(source, "package.json"), JSON.stringify({ name: "aip-documentation-sdk-fixture", version: "1.0.0" }));
+  await writeFile(join(consumer, "package.json"), JSON.stringify({ name: "fixture-consumer", private: true }));
+  const npm = (args, cwd) => {
+    const result = spawnSync("npm", args, {
+      cwd, env: { ...process.env, npm_config_cache: cache },
+      encoding: "utf8", timeout: 30_000,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const packed = JSON.parse(npm(["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", f.base], source))[0].filename;
+  const sdk = join(f.root, "sdk/aip-sdk-1.0.0.tgz");
+  // Populate the test-owned fixture with a real local npm archive before it is sealed.
+  await writeFile(sdk, await readFile(join(f.base, packed)));
+  await f.seal();
+  const before = await module.verifyPackage(f.root);
+  npm(["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", sdk], consumer);
+  assert.equal(JSON.parse(await readFile(join(consumer, "node_modules/aip-documentation-sdk-fixture/package.json"), "utf8")).version, "1.0.0");
+  const after = await module.verifyPackage(f.root);
+  assert.deepEqual(after.files, before.files);
+  assert.deepEqual(after.sums, before.sums);
+  // The old documentation installed in the moved bundle itself. Reproduce
+  // only that ordinary installation to show why the immutable bundle fails.
+  npm(["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "./sdk/aip-sdk-1.0.0.tgz"], f.root);
+  assert.ok(await readFile(join(f.root, "package.json")));
+  await assert.rejects(module.verifyPackage(f.root), e => e.code === "UNLISTED_FILE");
 });
 
 test("migration preserves digest gate and separates migrate and runtime environment", async t => {
