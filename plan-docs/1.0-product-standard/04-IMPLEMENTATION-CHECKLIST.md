@@ -288,6 +288,128 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | RC-04 | P0 | 지원·배포·독립 소비자 | 설치 artifact, 지원표, 실제 실행·업그레이드 일치 | clean environment, 독립 audit | BASELINE_REVIEW |
 | RC-05 | P0 | 최종 gate 및 승인 | 미해결 위험/결정/예외·공개 범위·패키지 이름과 출시 승인 분리 | G1~G9 증거; 승인 전 RELEASE_BLOCKED | BASELINE_REVIEW |
 
+## 초기 수용 의존성 지도 (2026-12-28)
+
+아래는 103개 현행 ID를 변경하지 않고 작성한 **초기 의미·수용 의존성 후보**다. 선행 ID의 관련 계약 및 증거가 필요한 시점을 표시하며, 작업 시작을 직렬화하거나 모든 선행 항목이 DONE일 때까지 독립 구현·설계·검증을 금지하지 않는다. RC-01에서 최신 소스와 기존 증거에 대조해 확정한다. 선행 조건의 추가·변경은 이유를 기록하고 순환 및 P0→P1/P2 강제 의존 여부를 검사한다. 최종 RC-05에는 아래 그래프뿐 아니라 **모든 활성 P0의 실제 수용**이 별도로 필요하다.
+
+~~~text
+PHI-01:
+PHI-02: PHI-01
+PHI-03: PHI-01 PHI-02 RC-01
+CLEAN-01:
+CLEAN-02: CLEAN-01
+CLEAN-03: CLEAN-02
+CLEAN-04: CLEAN-03
+ARCH-01:
+ARCH-02: ARCH-01
+ARCH-03: ARCH-01
+ARCH-04: ARCH-01 ARCH-02
+ARCH-05: ARCH-01 ARCH-03
+LANG-01: ARCH-01
+LANG-02: LANG-01
+LANG-03: LANG-01 ARCH-03
+LANG-04: LANG-01 LANG-03
+DEFAULT-01: LANG-01
+DEFAULT-02: DEFAULT-01
+DEFAULT-03: DEFAULT-01
+DEFAULT-04: DEFAULT-01 LANG-01
+DATA-01: LANG-02
+DATA-02: DATA-01 ARCH-03
+DATA-03: DATA-01 LANG-03
+DATA-04: ARCH-03 LANG-02
+DATA-05: ARCH-03 SEC-01
+DATA-06: DATA-04 LANG-03 BIZ-04
+DATA-07: DATA-02 DATA-03
+DATA-08: DATA-06
+AUTH-01: ARCH-03 DEFAULT-01
+AUTH-02: AUTH-01 DEFAULT-02
+AUTH-03: AUTH-01 DEFAULT-02
+AUTH-04: AUTH-01
+AUTH-05: AUTH-01 AUTH-02 AUTH-03 AUTH-04
+SEC-01: ARCH-03 AUTH-01
+SEC-02: SEC-01
+SEC-03: SEC-01 DEFAULT-01
+SEC-04: SEC-01 SEC-03
+HTTP-01: ARCH-03 LANG-02 AUTH-01
+HTTP-02: HTTP-01
+HTTP-03: HTTP-01 SEC-03
+HTTP-04: HTTP-02 INT-02
+HTTP-05: HTTP-01 FILE-01
+HTTP-06: HTTP-01 HTTP-02
+HTTP-07: HTTP-01 ARCH-05
+BIZ-01: LANG-03 ARCH-03
+BIZ-02: BIZ-01
+BIZ-03: BIZ-01 SEC-01
+BIZ-04: ARCH-03 BIZ-01
+FLOW-01: BIZ-01 BIZ-02 JOB-01
+FLOW-02: FLOW-01 INT-02 JOB-02
+FLOW-03: FLOW-01 SEC-01
+FLOW-04: FLOW-01 FLOW-02
+JOB-01: ARCH-03
+JOB-02: JOB-01 DEFAULT-02
+JOB-03: JOB-01 JOB-02
+JOB-04: JOB-01 JOB-02
+CACHE-01: DEFAULT-01 SEC-01 DATA-02
+CACHE-02: CACHE-01 DEFAULT-02
+CACHE-03: CACHE-02 ARCH-05
+RT-01: SEC-02 ARCH-03
+RT-02: RT-01
+RT-03: RT-01 RT-02
+RT-04: RT-01 FLOW-01
+FILE-01: ARCH-03 DEFAULT-02 SEC-01
+FILE-02: FILE-01 ARCH-05
+FILE-03: FILE-01 FILE-02
+INT-01: ARCH-05 DEFAULT-01
+INT-02: INT-01 JOB-01
+INT-03: INT-02 FLOW-02
+INT-04: INT-01
+INT-05: INT-01
+EXT-01: LANG-02 ARCH-03
+EXT-02: EXT-01
+EXT-03: EXT-02
+EXT-04: EXT-01
+SDK-01: LANG-02 DATA-01
+SDK-02: SDK-01 LANG-01
+SDK-03: SDK-01 LANG-01
+SDK-04: SDK-03 EXT-01
+AI-01: LANG-01 DEFAULT-03
+AI-02: LANG-02 AI-01
+AI-03: AI-01 DEFAULT-03
+AI-04: AI-01 AI-02 BENCH-02
+DX-01: SDK-01
+DX-02: ARCH-03
+DX-03: AI-01 DX-01
+DX-04: DX-03
+OPS-01: ARCH-01
+OPS-02: DATA-01 SDK-03
+OPS-03: SEC-03 JOB-01
+OPS-04: SDK-02 OPS-01 ARCH-04
+OPS-05: OPS-01 OPS-04
+OPS-06: ARCH-05
+BENCH-01: PHI-02
+BENCH-02: BENCH-01
+BENCH-03: BENCH-01
+BENCH-04: BENCH-02 BENCH-03
+BENCH-05: BENCH-04
+RC-01:
+RC-02: CLEAN-03 ARCH-02 ARCH-04 SEC-02 SDK-03
+RC-03: RC-02
+RC-04: OPS-04 CLEAN-04 RC-02
+RC-05: RC-01 RC-02 RC-03 RC-04 BENCH-05 AI-04
+~~~
+
+### 첫 실행에서 남겨야 할 기준선
+
+- RC-01: 이전 126개 ID와 FINAL-01~18의 증거를 신규 ID에 연결한다. 1:N/N:1, 미대응, 기존 제외, 우회, 실행되지 않은 검증을 허용하되 명시한다. 이전 ID 전부가 대응 또는 근거 있는 미대응 사유를 가져야 한다. 신규 ID 전부가 현재 제품 경로 및 증거 또는 실제 누락의 기록을 가져야 한다.
+- CLEAN-01 / ARCH-01: 실제 HEAD, tree, product build/SDK/package closure를 스냅샷으로 남긴다. 기존 정제 작업을 찾아 충돌 없이 재사용한다. 신규 fixture의 수용 assertion은 원본 개인 프로젝트 구현 없이 독립 설계한다.
+- PHI-02: 일반/변형/특수 요구의 표본과 UX 수준을 사전에 정의한다. 일반 요구를 특수 요구로 재분류해 선언형 충족률을 올리지 않는다.
+- 각 수용 항목의 증거는 해당 기능의 안전한 기본값, 최소 부분 변경, 조합, 특수 확장 중 적용 가능한 층위를 별도 판정한다. 해당 없음은 이유를 기록한다. 외부 인프라와 앱별 외부 구현을 혼동하지 않는다.
+- P1/P2는 신규 개선의 출시 우선순위다. 기존에 제공되는 기능의 보안·정합성·호환·회귀 검증을 P1/P2로 낮추거나 제거하는 근거가 아니다.
+
+### 항목별 완료 보고
+
+현재 실제 사용자가 작성해야 할 선언·설정·확장·외부 코드(전/후), 변경한 한 정책 외 나머지 의미의 유지 여부, 조합 가능성, 적용 경로별 권한·실패 의미, 검증 환경 및 SHA, 독립 검토의 결과를 남긴다. 예외는 미충족 부분·사용자 공수·안전한 대안·책임자·다음 조치를 적는다. 구현자 스스로 수용 조건을 축소할 수 없다.
+
 ## 증거 장부 양식
 
 항목별 증거를 이 문서 또는 evidence/<ID>.md에 기록하고 상태 행에서 링크한다. 아래 필드는 누락하면 DONE 금지.
