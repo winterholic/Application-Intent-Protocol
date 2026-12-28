@@ -32,7 +32,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | --- | --- | --- | --- | --- | --- |
 | PHI-01 | P0 | 정본 원칙 정렬 | 기존 설계 결정과 새 비전의 충돌 지도 작성; 원칙·제안·미결정 구분 | 전 영역 설계 결정 샘플 독립 감사 | BASELINE_REVIEW |
 | PHI-02 | P0 | UX 단계별 기준 | 대표 일반/변형/특수 요구를 UX0~5로 분류하고 외부 인프라와 외부 앱을 구분 | 동일 사례 두 검토자의 분류 대조 | BASELINE_REVIEW |
-| PHI-03 | P0 | 목표 이탈 통제 | 이전 DONE·지원 제외 중 창시자 철학과 충돌하는 항목 재개 또는 근거 있는 예외 | 126 항목 및 FINAL 장부 crosswalk, 누락 0 | BASELINE_REVIEW |
+| PHI-03 | P0 | 목표 이탈 통제 | 이전 DONE·지원 제외 중 창시자 철학과 충돌하는 항목 재개 또는 근거 있는 예외 | 126 항목 및 FINAL 장부 crosswalk, 누락 0 | IN_PROGRESS |
 
 ### CLEAN — 저장소 정제
 
@@ -40,8 +40,8 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| CLEAN-01 | P0 | 전수 inventory | 개인·특정 앱 코드, 파생 fixture, overlay, 도구, 문서, CI와 의존 경로 식별 | 최신 tree 및 내용 검사, 범위 목록 | BASELINE_REVIEW |
-| CLEAN-02 | P0 | 독립 fixture 대체 | 기존 보안·동시성·업무 패턴을 독립 설계 fixture로 치환; 이름 변경 복제 금지 | 이전/신규 assertion 매핑 및 부정 대조 | BASELINE_REVIEW |
+| CLEAN-01 | P0 | 전수 inventory | 개인·특정 앱 코드, 파생 fixture, overlay, 도구, 문서, CI와 의존 경로 식별 | 최신 tree 및 내용 검사, 범위 목록 | IN_PROGRESS |
+| CLEAN-02 | P0 | 독립 fixture 대체 | 기존 보안·동시성·업무 패턴을 독립 설계 fixture로 치환; 이름 변경 복제 금지 | 이전/신규 assertion 매핑 및 부정 대조 | IN_PROGRESS |
 | CLEAN-03 | P0 | 포팅 의존 제거 | 제품·패키지·CI에서 특정 앱 필요성 제거; 미해결 참조 없음 | clean checkout 실제 빌드·테스트 | BASELINE_REVIEW |
 | CLEAN-04 | P0 | 문서·라이선스 정리 | 개인 정보나 내부 식별자를 노출하지 않고 검사; 사용자 문서 제품 중심 | 잔존 참조 검사 및 라이선스 검토; 이력은 변경하지 않음 | BASELINE_REVIEW |
 
@@ -51,7 +51,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| ARCH-01 | P0 | 실제 제품 그래프 | Rust/SDK 빌드·feature/import closure, spike/PoC/제품 책임 지도 | cargo tree 등 실제 그래프, 빌드 경계 | BASELINE_REVIEW |
+| ARCH-01 | P0 | 실제 제품 그래프 | Rust/SDK 빌드·feature/import closure, spike/PoC/제품 책임 지도 | cargo tree 등 실제 그래프, 빌드 경계 | IN_PROGRESS |
 | ARCH-02 | P0 | Spike 정식 모듈화 | 제품 의존 7개 조사; 책임 중복·임시 구현·불필요 결합 해결 | 정제 전후 의존 그래프 및 회귀 | BASELINE_REVIEW |
 | ARCH-03 | P0 | 공통 실행 관문 | authn/authz, type, budget, lifecycle, errors 공유; transport별 의미 분기 최소화 | 해당 경로 동등성, 부정 회귀 | BASELINE_REVIEW |
 | ARCH-04 | P0 | PoC 분리 | 실험용 엔진이 정식 실행에 불필요하게 링크되지 않게 정리; CLI 혼동 방지 | release closure/CLI 검사, 호환 결정 | BASELINE_REVIEW |
@@ -282,7 +282,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| RC-01 | P0 | 근거 crosswalk 및 상태 | 126개/FINAL-18 기존 증거와 신규 ID 매핑, 누락/중복/미검증 식별 | 독립 감사 및 상태 보고 | BASELINE_REVIEW |
+| RC-01 | P0 | 근거 crosswalk 및 상태 | 126개/FINAL-18 기존 증거와 신규 ID 매핑, 누락/중복/미검증 식별 | 독립 감사 및 상태 보고 | IN_PROGRESS |
 | RC-02 | P0 | 고정 SHA 전체 RC | 필수 workflow·full regression·허용 skip 근거; 테스트 의미 유지 | Actions 원본 및 후보 diff | BASELINE_REVIEW |
 | RC-03 | P0 | 성능·장시간 장애 회복 | 이전 PG soak 수준 및 새 기능의 부하·장애·데이터 보장 | 고정 조건 비교·실제 run | BASELINE_REVIEW |
 | RC-04 | P0 | 지원·배포·독립 소비자 | 설치 artifact, 지원표, 실제 실행·업그레이드 일치 | clean environment, 독립 audit | BASELINE_REVIEW |
@@ -409,6 +409,13 @@ RC-05: RC-01 RC-02 RC-03 RC-04 BENCH-05 AI-04
 ### 항목별 완료 보고
 
 현재 실제 사용자가 작성해야 할 선언·설정·확장·외부 코드(전/후), 변경한 한 정책 외 나머지 의미의 유지 여부, 조합 가능성, 적용 경로별 권한·실패 의미, 검증 환경 및 SHA, 독립 검토의 결과를 남긴다. 예외는 미충족 부분·사용자 공수·안전한 대안·책임자·다음 조치를 적는다. 구현자 스스로 수용 조건을 축소할 수 없다.
+
+## 초기 감사 증거 (2026-12-28)
+
+- [CLEAN-01/CLEAN-02/ARCH-01 초기 inventory](evidence/CLEAN-01-baseline.md)
+- [RC-01/PHI-03 기존 126개 → 신규 ID 대응표](evidence/RC-01-crosswalk.md)
+
+위 5개 항목은 조사 진행 상태이지 수용 완료가 아니다. 남은 검증을 수행해 독립 review 후에만 DONE으로 바꾼다.
 
 ## 증거 장부 양식
 
