@@ -2,7 +2,7 @@
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
   "canonical_main": "c33ea49601353f3c5308508833b769a95f9ae56c",
-  "canonical_checklist_sha256": "7f30935a6bd18072ad95572256ddae641c397748b5cde3fcf0cb336a9af5405d",
+  "canonical_checklist_sha256": "b01b068e406fb3f7cabde8dabfb8f5d3429c54b3d3f2ab4f67371de8de537e09",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
     "A": [
@@ -294,19 +294,20 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Actual current default linked CLI e998 and alternate mysql+external-brokers linked b1101ed, current graph8/8 and TS strict16; actual current package52/52/Python169/169 and alternate PG11/11. Specific graph/build acceptance independent reviewer recommended; staged exact evidence confirmation pending, not native provider or full RC.",
+      "next": "Candidate-specific graph/build boundary DONE: default+combined linked actual, current graph8/8+TS16, exact refreshed SDK52/169 and feature-linked native PG11/11, independent review and remote exact evidence verified. Main old graph, cleanup, native MySQL/brokers/worker and pinned full RC open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "30fb7dcdda17caa8730111ac111392633aea417b",
+      "checkpoint_sha": "75975ab501605ea5b3f39cf68c1d627be89b90f5",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/ARCH-01-independent-current-graph-2026-12-28.md",
-        "evidence/ARCH-01-current-linked-feature-and-SDK-proof-2026-12-28.md"
+        "evidence/ARCH-01-current-linked-feature-and-SDK-proof-2026-12-28.md",
+        "evidence/ARCH-01-graph-build-acceptance-2026-12-28.md"
       ],
-      "blocker": "Alternate linked artifact not executed; local space limited. Provider runtime separate."
+      "blocker": null
     },
     "ARCH-02": {
       "package": "A",
@@ -2666,13 +2667,13 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T03:39:00Z",
+  "updated_utc": "2026-12-28T03:40:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "30fb7dcdda17caa8730111ac111392633aea417b",
+  "source_checkpoint": "75975ab501605ea5b3f39cf68c1d627be89b90f5",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "c33ea49601353f3c5308508833b769a95f9ae56c",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
-  "canonical_status_note": "Candidate: two documentation-only PHI-01/PHI-03 DONE, 48 IN_PROGRESS, 1 VERIFIED_PENDING_REVIEW (ARCH-01), 52 BASELINE_REVIEW; main: two documentation-only DONE, 17 IN_PROGRESS, 84 BASELINE_REVIEW. No product feature or RC acceptance inferred; all 103 IDs, acceptance criteria and priorities unchanged.",
+  "canonical_status_note": "Candidate: two documentary PHI-01/PHI-03 plus specific integrated graph/build ARCH-01 DONE (3 total), 48 IN_PROGRESS, 52 BASELINE_REVIEW; main: two documentary DONE, 17 IN_PROGRESS, 84 BASELINE_REVIEW. No other product feature or RC acceptance inferred; all 103 IDs, priorities and acceptance text unchanged.",
   "canonical_main_baseline": "f5cf84cf111d59381efc84b17fc2e252775ad460",
   "canonical_checklist_prior_routing_sha256": "5e7947b2aa8af0c596c4ce115f8129149ba7d0f52bdedbfc79eb43777578db08",
   "canonical_main_checklist_sha256": "dc86ad1265c3e34baf1fb7727fd19842fcfc2e9f22882eb014c9e2576457ce04"

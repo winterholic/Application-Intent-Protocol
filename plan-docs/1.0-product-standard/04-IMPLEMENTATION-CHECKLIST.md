@@ -51,7 +51,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| ARCH-01 | P0 | 실제 제품 그래프 | Rust/SDK 빌드·feature/import closure, spike/PoC/제품 책임 지도 | cargo tree 등 실제 그래프, 빌드 경계 | VERIFIED_PENDING_REVIEW |
+| ARCH-01 | P0 | 실제 제품 그래프 | Rust/SDK 빌드·feature/import closure, spike/PoC/제품 책임 지도 | cargo tree 등 실제 그래프, 빌드 경계 | DONE |
 | ARCH-02 | P0 | Spike 정식 모듈화 | 제품 의존 7개 조사; 책임 중복·임시 구현·불필요 결합 해결 | 정제 전후 의존 그래프 및 회귀 | IN_PROGRESS |
 | ARCH-03 | P0 | 공통 실행 관문 | authn/authz, type, budget, lifecycle, errors 공유; transport별 의미 분기 최소화 | 해당 경로 동등성, 부정 회귀 | BASELINE_REVIEW |
 | ARCH-04 | P0 | PoC 분리 | 실험용 엔진이 정식 실행에 불필요하게 링크되지 않게 정리; CLI 혼동 방지 | release closure/CLI 검사, 호환 결정 | IN_PROGRESS |
