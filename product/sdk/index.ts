@@ -1,4 +1,4 @@
-import { connectTypedExtensions } from "../../spikes/spike-v6-transport/client/typed.ts";
+import { connectTypedExtensions } from "../../crates/aip-transport/client/typed.ts";
 import { SDK_IDENTITY, SDK_PROTOCOL } from "./version.ts";
 
 export { SDK_IDENTITY, SDK_PROTOCOL, SDK_VERSION } from "./version.ts";
@@ -86,27 +86,27 @@ export function protocolWarning(serverProtocol: unknown, sdkProtocol: string = S
 
 export const connect: typeof connectTypedExtensions = (base, token, binding, fetchImpl = fetch) =>
   connectTypedExtensions(base, token, binding, declareSdk(fetchImpl));
-export { createInfrastructureClient, readSse } from "../../spikes/spike-v6-transport/client/infrastructure.ts";
-export { connectEventWebSocket, consumeEventWebSocket } from "../../spikes/spike-v6-transport/client/websocket.ts";
-export type { ReadWebSocketOptions } from "../../spikes/spike-v6-transport/client/query-websocket.ts";
-export { createPrivacyClient } from "../../spikes/spike-v6-transport/client/privacy.ts";
-export type { ConsentEntry, EraseResult, EraseStatus, EraseTarget, ExportReceipt } from "../../spikes/spike-v6-transport/client/privacy.ts";
-export { createRagClient } from "../../spikes/spike-v6-transport/client/rag.ts";
-export type { RagCitation, RagHit, RagAnswer, RagSearchOptions } from "../../spikes/spike-v6-transport/client/rag.ts";
-export type { BrowserEventSocket, BrowserEventSocketOptions, EventSubscription, RealtimeEvent, EventReconnectPolicy, ResumingEventSocketOptions, EventResumeError } from "../../spikes/spike-v6-transport/client/websocket.ts";
+export { createInfrastructureClient, readSse } from "../../crates/aip-transport/client/infrastructure.ts";
+export { connectEventWebSocket, consumeEventWebSocket } from "../../crates/aip-transport/client/websocket.ts";
+export type { ReadWebSocketOptions } from "../../crates/aip-transport/client/query-websocket.ts";
+export { createPrivacyClient } from "../../crates/aip-transport/client/privacy.ts";
+export type { ConsentEntry, EraseResult, EraseStatus, EraseTarget, ExportReceipt } from "../../crates/aip-transport/client/privacy.ts";
+export { createRagClient } from "../../crates/aip-transport/client/rag.ts";
+export type { RagCitation, RagHit, RagAnswer, RagSearchOptions } from "../../crates/aip-transport/client/rag.ts";
+export type { BrowserEventSocket, BrowserEventSocketOptions, EventSubscription, RealtimeEvent, EventReconnectPolicy, ResumingEventSocketOptions, EventResumeError } from "../../crates/aip-transport/client/websocket.ts";
 export type {
   DeadLetter, DeadLetterPage, InfrastructureClient, ManagedSend, Message, MessageLease, MultipartPart, MultipartUpload,
   ObjectMethod, SignedObject, SignedPart, SseEvent,
-} from "../../spikes/spike-v6-transport/client/infrastructure.ts";
-export { WriteUnsettled } from "../../spikes/spike-v6-transport/client/transport.ts";
-export type { EnqueueOptions, EventPage, FileMetadata, JobReceipt, JobRejection, JobResult, JobStatus, RetrievedFile } from "../../spikes/spike-v6-transport/client/jobs.ts";
+} from "../../crates/aip-transport/client/infrastructure.ts";
+export { WriteUnsettled } from "../../crates/aip-transport/client/transport.ts";
+export type { EnqueueOptions, EventPage, FileMetadata, JobReceipt, JobRejection, JobResult, JobStatus, RetrievedFile } from "../../crates/aip-transport/client/jobs.ts";
 export type {
   RetryGuidance, ExtensionBinding, ExtensionContractShape, ScalarDescriptor, ApplyBinding, ApplyRequest, ApplyResult, ContractBinding, PendingResult,
   PrototypeBinding, WriteExtensionDescriptors, WriteExtensionResult,
   OperationBinding, OperationDescriptors, ReportRoot, ReportRow, ReportOptions,
   WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleResult, ComposeRequest, ComposeResult, CreatedRow, PendingWrite,
-} from "../../spikes/spike-v5-sdk/sdk/generic.ts";
+} from "../../crates/aip-sdk-gen/sdk/generic.ts";
 export { connectCompatibility, connectCompatibilityReads } from "./compatibility.ts";
 export type { CompatibilityReadSelection, CompatibilitySelection } from "./compatibility.ts";
-export { fetchDeclarations, validateDeclarations, DECLARATIONS_VERSION } from "../../spikes/spike-v6-transport/client/declarations.ts";
-export type { CapabilityDeclarations, PublicDeclarations, OperationDeclaration } from "../../spikes/spike-v6-transport/client/declarations.ts";
+export { fetchDeclarations, validateDeclarations, DECLARATIONS_VERSION } from "../../crates/aip-transport/client/declarations.ts";
+export type { CapabilityDeclarations, PublicDeclarations, OperationDeclaration } from "../../crates/aip-transport/client/declarations.ts";
