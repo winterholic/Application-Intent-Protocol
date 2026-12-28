@@ -234,13 +234,13 @@
         "APP-05",
         "APP-06"
       ],
-      "next": "Actual current generic PG adoption/import/order/upgrade3/3, native SDK relation/window6/6, package5/5. Prior old gate crosswalk remains; app-specific compatibility and missing platform tests not equivalent. Fresh exact candidate actual R1/S1/W1 ordinary maintained integration targets36/36 unique zero ignored; exact current selectors unchanged, full former port fixture/gate equivalence and D1 owner boundary unresolved. Distinct ordinary generic deletion receipt and cross-SDK same-key restart replay actual PG2/2 both wires in exact stage and main each, fresh CLI/independent source and retained log verification PR64; generated SDK scope only, no installed release or old native app gate equivalence.",
+      "next": "Actual current generic PG adoption/import/order/upgrade3/3, native SDK relation/window6/6, package5/5. Prior old gate crosswalk remains; app-specific compatibility and missing platform tests not equivalent. Fresh exact candidate actual R1/S1/W1 ordinary maintained integration targets36/36 unique zero ignored; exact current selectors unchanged, full former port fixture/gate equivalence and D1 owner boundary unresolved. Distinct ordinary generic deletion receipt and cross-SDK same-key restart replay actual PG2/2 both wires in exact stage and main each, fresh CLI/independent source and retained log verification PR64; generated SDK scope only, no installed release or old native app gate equivalence. Exact current source audit found no supported general row-import manifest command; existing archive adoption uses staged SQL and is not an importer. Record missing generic import contract as decision/implementation gap rather than new test or equivalent old gate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "95155a7a6a1c0bad854d9e5d312aaa6705deb47a",
+      "checkpoint_sha": "868bee2eb0994e5ddcbd0e4d0ad2902961653bf2",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
@@ -248,7 +248,7 @@
         "evidence/ordinary-delete-receipt-2026-12-28/receipt.json",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/64"
       ],
-      "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
+      "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work. Generic row-import manifest public contract is absent; explicit owner scope/contract decision required before implementation."
     },
     "CLEAN-03": {
       "package": "A",
@@ -260,13 +260,13 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Exact current residual mandatory/app-specific boundaries unchanged; current generic package/DB/SDK proofs refreshed, explicit owner scope and actual gate equivalence remain. No old gate deletion. Scoped current actual relational/sequence generic target refresh36/36; old required workflow selectors remain, no full port gate replacement or deletion permission. Fresh targeted owner-specified named text scan: 26 tracked text matches / two path-name matches; app-shaped experimental fixtures, historical evidence and old required gate paths remain distinct. No raw private data, no deletion or clean claim. Distinct ordinary generic deletion receipt and cross-SDK same-key restart replay actual PG2/2 both wires in exact stage and main each, fresh CLI/independent source and retained log verification PR64; generated SDK scope only, no installed release or old native app gate equivalence.",
+      "next": "Exact current residual mandatory/app-specific boundaries unchanged; current generic package/DB/SDK proofs refreshed, explicit owner scope and actual gate equivalence remain. No old gate deletion. Scoped current actual relational/sequence generic target refresh36/36; old required workflow selectors remain, no full port gate replacement or deletion permission. Fresh targeted owner-specified named text scan: 26 tracked text matches / two path-name matches; app-shaped experimental fixtures, historical evidence and old required gate paths remain distinct. No raw private data, no deletion or clean claim. Distinct ordinary generic deletion receipt and cross-SDK same-key restart replay actual PG2/2 both wires in exact stage and main each, fresh CLI/independent source and retained log verification PR64; generated SDK scope only, no installed release or old native app gate equivalence. Exact current source audit found no supported general row-import manifest command; existing archive adoption uses staged SQL and is not an importer. Record missing generic import contract as decision/implementation gap rather than new test or equivalent old gate.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "95155a7a6a1c0bad854d9e5d312aaa6705deb47a",
+      "checkpoint_sha": "868bee2eb0994e5ddcbd0e4d0ad2902961653bf2",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md",
@@ -275,7 +275,7 @@
         "evidence/ordinary-delete-receipt-2026-12-28/receipt.json",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/64"
       ],
-      "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
+      "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work. Generic row-import manifest public contract is absent; explicit owner scope/contract decision required before implementation."
     },
     "CLEAN-04": {
       "package": "A",
@@ -2811,9 +2811,9 @@
       "blocker": "DEPENDENCY: actual G1–G9 independent fixed-SHA evidence. DECISION: owner release approval separate."
     }
   },
-  "updated_utc": "2026-12-28T06:51:23Z",
+  "updated_utc": "2026-12-28T06:53:01Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "95155a7a6a1c0bad854d9e5d312aaa6705deb47a",
+  "source_checkpoint": "868bee2eb0994e5ddcbd0e4d0ad2902961653bf2",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "01a06c5514c4dffb8ec59cfb394da0eb4d880e47",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
