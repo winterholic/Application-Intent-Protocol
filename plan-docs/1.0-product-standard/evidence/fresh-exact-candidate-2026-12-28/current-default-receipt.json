@@ -1,0 +1,218 @@
+{
+  "candidate": "b0d4158c6b4bbc12255b9047bb0e1c80a1252f08",
+  "tree": "109151eaaf465a5daca10d30aa8af3d186d26708",
+  "scope": "actual fresh exact source local, available Rust1.98.1 debug0 locked offline; not pinned Rust1.101.0 or full RC",
+  "default_cli_sha256": "10dfb7f4c90e46805f16f1a2719da013754f33374107b85d8251ed17783f8b53",
+  "default_cli_build_log_sha256": "f9e8572b558371fd5b1cbf7c5a97af28eb137efb860eb8b513145f964f04a104",
+  "default_cli_version": "1.0.0",
+  "ordinary_suite": {
+    "files": 17,
+    "total": 31,
+    "native_pg17_12": 27,
+    "offline": 4,
+    "passed": 31,
+    "failed": 0,
+    "skipped": 0,
+    "cases": [
+      "managed ordinary required field remains required; omitted nullable field is null",
+      "adopted nullable database defaults distinguish omission, null and linked values",
+      "native conditional grouped aggregate SDK parity (decimal)",
+      "native conditional grouped aggregate SDK parity (safe)",
+      "archive manifest ordering and native allocation are preserved through adoption and restart",
+      "ordinary field spelling repair (decimal)",
+      "ordinary field spelling repair (safe)",
+      "native bounded bulk atomic and declared unchanged outcomes (decimal)",
+      "native bounded bulk atomic and declared unchanged outcomes (safe)",
+      "native ordinary shared rule and one-source rule change (decimal)",
+      "native ordinary shared rule and one-source rule change (safe)",
+      "nested catalogue read cache dependency and TTL (decimal)",
+      "nested catalogue read cache dependency and TTL (safe)",
+      "ordinary offline changed-definition impact (decimal)",
+      "ordinary offline changed-definition impact (safe)",
+      "ordinary adopted Text assignment length preserves the destination contract atomically",
+      "declared packing transition creates a dependent certificate and preserves its identity on replay",
+      "nonempty partial patch preserves omitted field (decimal)",
+      "nonempty partial patch preserves omitted field (safe)",
+      "ordered native relation and conditional count after reservation release (decimal)",
+      "ordered native relation and conditional count after reservation release (safe)",
+      "native relation-only root generated SDK (decimal)",
+      "native relation-only root generated SDK (safe)",
+      "ordinary reservation and explicit release conserve capacity (decimal)",
+      "ordinary reservation and explicit release conserve capacity (safe)",
+      "one-unit stock loan native transaction (decimal)",
+      "one-unit stock loan native transaction (safe)",
+      "native ordinary window result parity (decimal wire, ordinary UTC)",
+      "native ordinary window result parity (decimal wire, UTC boundary)",
+      "native ordinary window result parity (safe wire, ordinary UTC)",
+      "native ordinary window result parity (safe wire, UTC boundary)"
+    ],
+    "log_sha256": "dcc04b6eb131468d7eaa574a2f7a8957ada254af796d0b31fdca6c53ecc22855",
+    "pg_stopped": true
+  },
+  "public_schema": {
+    "passed": 5,
+    "failed": 0,
+    "log_sha256": "be5edfd40774374acd9a121df332c925faa836ce99d67c80c547d9ecfefa0356"
+  },
+  "architecture_boundary": {
+    "passed": 8,
+    "failed": 0,
+    "log_sha256": "76dd2bd7b7ac86bed0ace63fa73e76d6b1a731bbdbee3fa3b68a99cd1cd50806",
+    "default_and_optional_dependency_graph_only": true
+  },
+  "language_forms": {
+    "lang03": {
+      "positive": 45,
+      "expected_refusals": 5,
+      "receipt_sha256": "8d8c9c85bed659a9b8a56d3f8ad6efc393c86774a68fd4eca1bcf50ecdbcb9ad"
+    },
+    "lang04": {
+      "check": 15,
+      "diff": 30,
+      "gen": 60,
+      "receipt_sha256": "c22599f3d4a95ec8f9e0890b95099e92514e2e86bd65f12bcf8f672f2b78a976"
+    },
+    "tracked_receipts_match_except_cli_hash": true
+  },
+  "rust_targeted_integration": {
+    "definition": {
+      "targets": [
+        {
+          "target": "diagnostics.rs",
+          "passed": 30,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "host_aggregate_release_parity.rs",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "host_constraint_parity.rs",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "host_read_parity.rs",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "host_write_parity.rs",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "ordinary_business_rule_reuse.rs",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0
+        }
+      ],
+      "passed": 42,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "eaa64c57d05686c3b96bc9883265b19a0aa3dc982e7cea7a3dd1782ee15bfd34"
+    },
+    "sdk": {
+      "targets": [
+        {
+          "target": "canonical_golden.rs",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "decimal_sum_codegen.rs",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "language_compat_golden.rs",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "legacy_fingerprint_golden.rs",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "relation_only_read_codegen.rs",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "window_codegen.rs",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0
+        }
+      ],
+      "passed": 13,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "ae6caae2c021a1001273f234b8d0f44882bb0d7a1a2de417e5a2a98da07efe68"
+    },
+    "registry": {
+      "targets": [
+        {
+          "target": "client_codes.rs",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "target": "wire_codes.rs",
+          "passed": 11,
+          "failed": 0,
+          "ignored": 0
+        }
+      ],
+      "passed": 16,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "cd2a20724d7a806f1dfad84829c3b2bfec72bb49ce61ea96bc59114bfc46b6a8"
+    }
+  },
+  "explicit_nonbless": {
+    "passed": 4,
+    "failed": 0,
+    "same_exact_compiled_executables": true,
+    "AIP_BLESS_unset": true,
+    "tracked_golden_bytes_unchanged": true,
+    "log_sha256": "bc5c578aa4123759249a830d99123c8fd90e91fa033d230c8f22947cfe5c3d6b"
+  },
+  "sdk_package": {
+    "typescript": {
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "log_sha256": "ebfc3501c16b6ec5f31f16161126a8c8e490c7e9eacb4bd409ea670cab6c121a"
+    },
+    "python": {
+      "passed": 154,
+      "failed": 0,
+      "skipped": 0,
+      "log_sha256": "7948344a5e89e5d2146e76776fe6f53a0d6f78b786ac8934d364f513ff46021c"
+    },
+    "offline": true,
+    "publication": false
+  },
+  "map_validator": {
+    "passed": 20,
+    "failed": 0,
+    "canonical_rows": 103
+  },
+  "full_rc": false,
+  "actual_mysql_broker_worker_provider": false
+}

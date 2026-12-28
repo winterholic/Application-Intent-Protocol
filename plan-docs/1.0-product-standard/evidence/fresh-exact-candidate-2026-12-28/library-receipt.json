@@ -1,0 +1,305 @@
+{
+  "candidate": "b0d4158c6b4bbc12255b9047bb0e1c80a1252f08",
+  "tree": "109151eaaf465a5daca10d30aa8af3d186d26708",
+  "toolchain": "Rust/Cargo 1.98.1, not pinned release 1.101.0",
+  "profile": "unoptimized dev/test, debug=0, incremental=0, offline locked",
+  "compile_targets": 21,
+  "initial": {
+    "result": "failed due to test PostgreSQL process lifecycle across executor commands",
+    "targets": {
+      "aip_auth": {
+        "passed": 31,
+        "failed": 2,
+        "ignored": 0
+      },
+      "aip_contract": {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_crypto": {
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_definition": {
+        "passed": 12,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_definition_checks": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_execution": {
+        "passed": 136,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_ir": {
+        "passed": 29,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_migrate": {
+        "passed": 14,
+        "failed": 4,
+        "ignored": 1
+      },
+      "aip_pg": {
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_plan": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_read": {
+        "passed": 19,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_runtime": {
+        "passed": 28,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_sdk_gen": {
+        "passed": 17,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_sema": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_service": {
+        "passed": 109,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_syntax": {
+        "passed": 13,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_test_fault_proxy": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_test_support": {
+        "passed": 14,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_transport": {
+        "passed": 200,
+        "failed": 33,
+        "ignored": 0
+      },
+      "aip_worker": {
+        "passed": 122,
+        "failed": 3,
+        "ignored": 2
+      },
+      "aip_write": {
+        "passed": 29,
+        "failed": 0,
+        "ignored": 0
+      }
+    },
+    "totals": {
+      "passed": 787,
+      "failed": 42,
+      "ignored": 3
+    }
+  },
+  "rerun": {
+    "result": "same exact four unit executables; PostgreSQL17.12 live in same supervised shell; no guard or assertion changes",
+    "targets": {
+      "aip_auth": {
+        "passed": 33,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_migrate": {
+        "passed": 18,
+        "failed": 0,
+        "ignored": 1
+      },
+      "aip_transport": {
+        "passed": 233,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_worker": {
+        "passed": 125,
+        "failed": 0,
+        "ignored": 2
+      }
+    },
+    "totals": {
+      "passed": 409,
+      "failed": 0,
+      "ignored": 3
+    }
+  },
+  "consolidated": {
+    "targets": {
+      "aip_auth": {
+        "passed": 33,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_contract": {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_crypto": {
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_definition": {
+        "passed": 12,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_definition_checks": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_execution": {
+        "passed": 136,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_ir": {
+        "passed": 29,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_migrate": {
+        "passed": 18,
+        "failed": 0,
+        "ignored": 1
+      },
+      "aip_pg": {
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_plan": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_read": {
+        "passed": 19,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_runtime": {
+        "passed": 28,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_sdk_gen": {
+        "passed": 17,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_sema": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_service": {
+        "passed": 109,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_syntax": {
+        "passed": 13,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_test_fault_proxy": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_test_support": {
+        "passed": 14,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_transport": {
+        "passed": 233,
+        "failed": 0,
+        "ignored": 0
+      },
+      "aip_worker": {
+        "passed": 125,
+        "failed": 0,
+        "ignored": 2
+      },
+      "aip_write": {
+        "passed": 29,
+        "failed": 0,
+        "ignored": 0
+      }
+    },
+    "totals": {
+      "passed": 829,
+      "failed": 0,
+      "ignored": 3
+    }
+  },
+  "log_sha256": {
+    "aip-1340-workspace-lib-build.log": "9d45d9254aff99e6b59b14f49d2559fb7ba642056afccf16a516c33a38ff3766",
+    "aip-1340-workspace-lib-build-pg.log": "b603aae43f3f8680c094a66c18f640c296c2565e7248a1f4fc23df7216d90a5b",
+    "aip-1340-workspace-lib-run.log": "2a7961f06bb178464e675c00f76b63f0021804be2196b12558ef2fb53e705c50",
+    "aip-1340-lib-retest-pg.log": "1c33c75b865db65a7a6b42c6453cb2155702c1efc876dc1552562b442460c8b7"
+  },
+  "full_rc": false,
+  "compiled_executables_post_run_sha256": {
+    "aip_auth-a3b8c6103b89dba1": "3f125dbbfd22323d296b26f2da9c09089a345a673749dfe9b649190f03b6022a",
+    "aip_contract-0d400d740a66cd47": "337b28caba71e44ec9355455e58a24ba0ede1aee1ee58d9edcb41786f8839587",
+    "aip_crypto-3821a6b251ff9d4a": "104a501c03dc1b04432441693128d183382c69f860202b596514a9bbe4247821",
+    "aip_definition-8b8dfc82f2e833b6": "adee902b7828677b0edc70d20f61ac622fd4ff604cf7f455ad66bdf5a2338d69",
+    "aip_definition_checks-59e1092a51375534": "a7ae86a0d2167d0f50b5ca3f346658e378c5764f3b78a72cd255e7fffc96b89f",
+    "aip_execution-44e2c35984447845": "f4ae74f1c76ff86331811699a334be07bd6267cd96eb41a319876478e9cb0941",
+    "aip_ir-40d6ab2dcf44f841": "1f99a5bff024dbbf5aa5f67ed45cbb06401f2c4fc830364c59eff5170aa82d57",
+    "aip_migrate-beb52353e1daaa14": "50a3de75f7807f4e7c2a6f14b42dadeb2078fd5161afe330f9d69f6299af57d4",
+    "aip_pg-f39b1b67783d43bb": "5d3a726d8101303fa23c7cf8c5018fde4c30d64094d8a8b899a64c44c99d2de8",
+    "aip_plan-bec4fc248cc10bff": "b3f3e6587a7092444d4018eb6808d3fff7a02b0d5f9201038f9fabe55d3acbd5",
+    "aip_read-e71e7c2d3bd33b61": "2c6f6000585f3037e6bac2cd0385b6b8add52c1ae8e1ca0966306e6bdc1eeafd",
+    "aip_runtime-c7dee5dccec81a9e": "77dea035a728310d4a5f596a99bca4719cdb7aadf829a324cfe518a36e86aeb8",
+    "aip_sdk_gen-d475128d3aed2c88": "eb298b94d32a523a2e6d5e0f4bf59c2478548cf66d010a5d4c28723077a6e9fc",
+    "aip_sema-5d505ce2419bfbf1": "45c0dc84b3da750189d8d2f42cf54976296520ecdd6e255e45f7560d23fe0eac",
+    "aip_service-281da1bc6e9f1e5f": "7dd70adba712f403ec870b67b06a139b2f9b863740a1dec91cea6756a96bbf54",
+    "aip_syntax-89f34eea57398615": "f23f3521f3409282271c39c871deb664c503aa980d9098c5ecead44c2dbc2902",
+    "aip_test_fault_proxy-c7ae2bea6c89fbd3": "77a8e56ad51e1af915ae29b8d5c01d83aa5bc4f76955c08aeb6064b2e0bc6e9c",
+    "aip_test_support-784b523dcbeddddf": "0f28b2a72809dc10fecd8c7b4fad8c28f0b54bc4ecf4a840d4cd0b17eae8cf8f",
+    "aip_transport-ce1a8e978c96f62c": "1294fd9484ca0fc8df7dcb9afa47d420ad14f53c4eaabac779c56682ef6f843e",
+    "aip_worker-b59889ae11426252": "53352537ab3e5156ea640cea082b5011054be906ec95450e6b923c5831f44d59",
+    "aip_write-cea0c524040c04f7": "52ecfc99a2406ac400ed42ac71c096b325bf18c0b0a78405f26eb1c2ccef9cc1"
+  },
+  "format": {
+    "toolchain": "available Rustfmt 1.98.1",
+    "exit": 0,
+    "scope": "entire exact candidate workspace check"
+  },
+  "independent_review": {
+    "result": "same log hashes, unique top-level targets and replacement counts verified; no independent retest executable hash before run; no new test rerun",
+    "scope": "local library tests only; 3 ignored retained"
+  }
+}
