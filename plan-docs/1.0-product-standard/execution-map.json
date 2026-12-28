@@ -408,13 +408,13 @@
       "previous_ids": [
         "OPS-02"
       ],
-      "next": "Current compiled canonical/legacy/language golden4/4 without blessing; ordinary aggregate five-form whitespace mismatch reproduced, compatible repair under independent development.",
+      "next": "Actual compatible aggregate spacing parser3/3 + p1_sema19/19, independent replay, unblessed legacy/canonical/language4/4. Existing authoring parity and current native CLI11/11. Full canonical acceptance remains open.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "4daf954114bddfe73bacf7beb79697c5d94f4bcf",
+      "checkpoint_sha": "17a17283a692c9c4919c18f13600d31f6fa9508f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -455,13 +455,13 @@
         "DATA-16",
         "EXEC-04"
       ],
-      "next": "Ordinary aggregate host-object release whitespace parity mismatch reproduced in both H forms; independent compatible repair and actual focused tests in progress. Full five-form contract remains open.",
+      "next": "All six ordinary callable aggregate releases: five form 35 compact+30 spaced positive equal facts/digest, 30 malformed controls; locked root3/3 +19/19 semantics, independent replay. No new grammar; main path backport under review.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "4daf954114bddfe73bacf7beb79697c5d94f4bcf",
+      "checkpoint_sha": "17a17283a692c9c4919c18f13600d31f6fa9508f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -496,17 +496,17 @@
       "previous_ids": [
         "OPS-11"
       ],
-      "next": "Independently reproduced ordinary compose exact destination-range correction, native candidate 2/2; integrated source regression and full acceptance remain.",
+      "next": "Native existing external database default omission accepted (7) and override (3), yet TS/Python generated type requires field. Correction changes frozen legacy and canonical fingerprints; explicit compatibility decision required, preserve stable existing default. Independent other work continues.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "71dfec8fb0b9e67b6cfa31a9a68ada7fa47e6558",
+      "checkpoint_sha": "17a17283a692c9c4919c18f13600d31f6fa9508f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "Existing generated legacy and canonical fingerprint compatibility decision; do not change frozen public default without review."
     },
     "DEFAULT-02": {
       "package": "B",
@@ -559,17 +559,17 @@
         "LANG-01"
       ],
       "previous_ids": [],
-      "next": "Integrated focused native Rust/PG proof passed; review actual acceptance gaps and fixed pinned hosted release checks; no automatic DONE.",
+      "next": "Same actual native external default omission vs generated required type mismatch; compatibility migration remains owner decision. Both current gate and existing behavior preserved.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "7ffa61f2c6171838ad8ddcad00fe836bc3bd9d69",
+      "checkpoint_sha": "17a17283a692c9c4919c18f13600d31f6fa9508f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
-      "blocker": null
+      "blocker": "Existing generated legacy and canonical fingerprint compatibility decision; do not change frozen public default without review."
     },
     "DATA-01": {
       "package": "C",
@@ -1839,13 +1839,13 @@
         "DATA-18",
         "DATA-19"
       ],
-      "next": "Exact current actual SDK suites154+7+6 and NodeGCS injected5, current stable read/provider fixes. Broader typed storage, actual native provider/migration and public semantic decisions remain.",
+      "next": "Valid relation-only read generated Python syntax error (empty Literal[]) independently reproduced in both wires while matching TS fingerprint. Narrow non-fingerprint Python generation repair underway.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
+      "checkpoint_sha": "17a17283a692c9c4919c18f13600d31f6fa9508f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
@@ -1866,13 +1866,13 @@
         "RT-01",
         "OPS-06"
       ],
-      "next": "Exact current actual SDK suites154+7+6 and NodeGCS injected5, current stable read/provider fixes. Broader typed storage, actual native provider/migration and public semantic decisions remain.",
+      "next": "Ordinary relation-only Python generated syntax failure reproduced; TS/Python descriptor fingerprints matching, current typed storage/public wire untouched. Fresh generated artifact verification pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
+      "checkpoint_sha": "17a17283a692c9c4919c18f13600d31f6fa9508f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
@@ -1938,13 +1938,13 @@
         "DX-02",
         "DX-06"
       ],
-      "next": "Actual current codegen/window native SDK consistency and independent CLI help repair underway; full AI development experiment and product-standard acceptance remain open.",
+      "next": "Actual CLI clear gen discovery and neutral authoring11/11, no new API changes. Full AI developer experience experiments/current RC still pending.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "4daf954114bddfe73bacf7beb79697c5d94f4bcf",
+      "checkpoint_sha": "17a17283a692c9c4919c18f13600d31f6fa9508f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2071,13 +2071,13 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "Existing worker diagnostic test and service full unit109/109; independent help-only gen discovery mismatch reproduced and narrow candidate staged for coordinated build. Actual worker launcher remains blocked; no RC.",
+      "next": "Fresh CLI help3/3 after terminal punctuation fixture correction, neutral authoring11/11, existing service unit109/109. Existing worker launcher remains environment-blocked; no change authorization or gen behavior.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "4daf954114bddfe73bacf7beb79697c5d94f4bcf",
+      "checkpoint_sha": "17a17283a692c9c4919c18f13600d31f6fa9508f",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/44"
@@ -2509,9 +2509,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T02:45:00Z",
+  "updated_utc": "2026-12-28T02:51:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "4daf954114bddfe73bacf7beb79697c5d94f4bcf",
+  "source_checkpoint": "17a17283a692c9c4919c18f13600d31f6fa9508f",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",

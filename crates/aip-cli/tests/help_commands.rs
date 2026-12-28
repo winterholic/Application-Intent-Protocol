@@ -78,10 +78,10 @@ fn product_gen_help_describes_language_wire_and_legacy_binding_scope() {
     for description in [
         "caller contract bindings for the shared product SDK",
         "declared read/apply/operation/extensions",
-        "Integer ID wire format: decimal strings or safe JSON numbers. Match the deployment.",
-        "TypeScript SDK module specifier. Python always imports aip_sdk.",
-        "Binding language: TypeScript or Python.",
-        "TypeScript legacy binding scope: omit worker write-extension descriptors, retaining ordinary read/apply/operation descriptors. Not an authorization mode.",
+        "Integer ID wire format: decimal strings or safe JSON numbers. Match the deployment",
+        "TypeScript SDK module specifier. Python always imports aip_sdk",
+        "Binding language: TypeScript or Python",
+        "TypeScript legacy binding scope: omit worker write-extension descriptors, retaining ordinary read/apply/operation descriptors. Not an authorization mode",
     ] {
         assert!(help.contains(description), "missing help description: {description}; {help}");
     }
