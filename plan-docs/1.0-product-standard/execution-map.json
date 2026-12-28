@@ -491,13 +491,13 @@
       "previous_ids": [
         "OPS-11"
       ],
-      "next": "Integrated contextual parser and canonical/legacy/language pin regression 8/8; all other canonical requirements remain separately verified.",
+      "next": "Independently reproduced ordinary compose exact destination-range correction, native candidate 2/2; integrated source regression and full acceptance remain.",
       "lease": {
         "owner": "definition and independent reviewer",
         "heartbeat_utc": "2026-12-28T01:13:00Z",
         "expires_utc": "2026-12-28T01:43:00Z"
       },
-      "checkpoint_sha": "051ecb9e32a848ac602bdc7b4e513e67e9cfb311",
+      "checkpoint_sha": "71dfec8fb0b9e67b6cfa31a9a68ada7fa47e6558",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -709,13 +709,13 @@
         "DATA-20",
         "DATA-21"
       ],
-      "next": "Exact current-source CLI 154/154 Python, authoring 11/11, actual ordinary native PG/SDK 5/5. Hosted required gate equivalence/full RC and remaining actual feature coverage still open.",
+      "next": "Independently reproduced ordinary compose exact destination-range correction, native candidate 2/2; integrated source regression and full acceptance remain.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
+      "checkpoint_sha": "71dfec8fb0b9e67b6cfa31a9a68ada7fa47e6558",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1191,13 +1191,13 @@
         "SEC-05",
         "EXEC-07"
       ],
-      "next": "Combined focused native 8/8 and independent ordinary aggregate red→green review; verify remaining canonical feature coverage, exact live MySQL and full RC. No automatic acceptance.",
+      "next": "Independently reproduced ordinary compose exact destination-range correction, native candidate 2/2; integrated source regression and full acceptance remain.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "dda268be84e77e9e0b3ef4ed0fc328f0f51ef14c",
+      "checkpoint_sha": "71dfec8fb0b9e67b6cfa31a9a68ada7fa47e6558",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -2453,9 +2453,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T01:34:00Z",
+  "updated_utc": "2026-12-28T01:36:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "4639fb21b981a82250e49a9b78ae62cea7091b4f",
+  "source_checkpoint": "c2bbab98376bad38b8ec910fb6457c35f9e5372f",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "69c1774fe1ebd3c872f899ee89cb2020caf03032"
 }
