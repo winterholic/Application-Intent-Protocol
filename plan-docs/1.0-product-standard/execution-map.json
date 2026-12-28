@@ -1,7 +1,7 @@
 {
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
-  "canonical_main": "20e8aa312865d90e57acef5a6e55df309ed7235d",
+  "canonical_main": "01a06c5514c4dffb8ec59cfb394da0eb4d880e47",
   "canonical_checklist_sha256": "d44e0dbebb4e923254d1c2ef266948a1a5c08eda49e4d6ee62fed4f2410f8f4e",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
@@ -234,17 +234,19 @@
         "APP-05",
         "APP-06"
       ],
-      "next": "Actual current generic PG adoption/import/order/upgrade3/3, native SDK relation/window6/6, package5/5. Prior old gate crosswalk remains; app-specific compatibility and missing platform tests not equivalent. Fresh exact candidate actual R1/S1/W1 ordinary maintained integration targets36/36 unique zero ignored; exact current selectors unchanged, full former port fixture/gate equivalence and D1 owner boundary unresolved.",
+      "next": "Actual current generic PG adoption/import/order/upgrade3/3, native SDK relation/window6/6, package5/5. Prior old gate crosswalk remains; app-specific compatibility and missing platform tests not equivalent. Fresh exact candidate actual R1/S1/W1 ordinary maintained integration targets36/36 unique zero ignored; exact current selectors unchanged, full former port fixture/gate equivalence and D1 owner boundary unresolved. Distinct ordinary generic deletion receipt and cross-SDK same-key restart replay actual PG2/2 both wires in exact stage and main each, fresh CLI/independent source and retained log verification PR64; generated SDK scope only, no installed release or old native app gate equivalence.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "de33bf7816edc2ec3211ba5adc2878e540bc8e93",
+      "checkpoint_sha": "95155a7a6a1c0bad854d9e5d312aaa6705deb47a",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
-        "evidence/legacy-family-refresh-2026-12-28/receipt.json"
+        "evidence/legacy-family-refresh-2026-12-28/receipt.json",
+        "evidence/ordinary-delete-receipt-2026-12-28/receipt.json",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/64"
       ],
       "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
@@ -258,18 +260,20 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Exact current residual mandatory/app-specific boundaries unchanged; current generic package/DB/SDK proofs refreshed, explicit owner scope and actual gate equivalence remain. No old gate deletion. Scoped current actual relational/sequence generic target refresh36/36; old required workflow selectors remain, no full port gate replacement or deletion permission. Fresh targeted owner-specified named text scan: 26 tracked text matches / two path-name matches; app-shaped experimental fixtures, historical evidence and old required gate paths remain distinct. No raw private data, no deletion or clean claim.",
+      "next": "Exact current residual mandatory/app-specific boundaries unchanged; current generic package/DB/SDK proofs refreshed, explicit owner scope and actual gate equivalence remain. No old gate deletion. Scoped current actual relational/sequence generic target refresh36/36; old required workflow selectors remain, no full port gate replacement or deletion permission. Fresh targeted owner-specified named text scan: 26 tracked text matches / two path-name matches; app-shaped experimental fixtures, historical evidence and old required gate paths remain distinct. No raw private data, no deletion or clean claim. Distinct ordinary generic deletion receipt and cross-SDK same-key restart replay actual PG2/2 both wires in exact stage and main each, fresh CLI/independent source and retained log verification PR64; generated SDK scope only, no installed release or old native app gate equivalence.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "de33bf7816edc2ec3211ba5adc2878e540bc8e93",
+      "checkpoint_sha": "95155a7a6a1c0bad854d9e5d312aaa6705deb47a",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
-        "evidence/legacy-family-refresh-2026-12-28/receipt.json"
+        "evidence/legacy-family-refresh-2026-12-28/receipt.json",
+        "evidence/ordinary-delete-receipt-2026-12-28/receipt.json",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/64"
       ],
       "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work."
     },
@@ -2807,11 +2811,11 @@
       "blocker": "DEPENDENCY: actual G1–G9 independent fixed-SHA evidence. DECISION: owner release approval separate."
     }
   },
-  "updated_utc": "2026-12-28T06:04:16Z",
+  "updated_utc": "2026-12-28T06:51:23Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "1ddfd55baaaff00867bdb110ab604b2b659a7e5f",
+  "source_checkpoint": "95155a7a6a1c0bad854d9e5d312aaa6705deb47a",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
-  "latest_main_checkpoint": "20e8aa312865d90e57acef5a6e55df309ed7235d",
+  "latest_main_checkpoint": "01a06c5514c4dffb8ec59cfb394da0eb4d880e47",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
   "canonical_status_note": "Candidate: PHI-01/02/03 and RC-01 documentary plus ARCH-01 integrated graph/build DONE (5), 48 IN_PROGRESS, 50 BASELINE_REVIEW; main: three documentary DONE,19 IN_PROGRESS,81 BASELINE_REVIEW. No other product feature or full RC acceptance inferred; all 103 IDs/priorities/acceptance unchanged.",
   "canonical_main_baseline": "f5cf84cf111d59381efc84b17fc2e252775ad460",

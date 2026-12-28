@@ -1,0 +1,33 @@
+{
+  "scope": "CLEAN-02/03 ordinary generic delete receipt and same-request replay after real restart with TS/Python generated SDKs, two ID wire modes, exact successful existing receipt metadata and surviving SQL row oracle. No runtime, access policy, public semantics, existing workflow or gate changes.",
+  "test_blob": "98bc7efc7497135e890658919e173db62ef4914c",
+  "independently_authored_fixture_blob": "3990eadeccb142e0bc0f518f439586b959bfc140",
+  "stage": {
+    "base": "7b74c780481a1b4011a972fd8e391d82f547d82c",
+    "source_commit": "95155a7a6a1c0bad854d9e5d312aaa6705deb47a",
+    "tree": "d2c4d3357403d5705910c7238094d236ae8827ed",
+    "cli_sha256": "5ecfbf4de96cfe7bc9216b2521efd3d41b7e18079050c82a14c6528939beb39f",
+    "log_sha256": "e0a1be50abc23412d5360dac1865237b868574e8bcbbc0177c69f49fdb7820bf",
+    "passed": 2,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "duration_ms": 2775.449466
+  },
+  "main": {
+    "base": "20e8aa312865d90e57acef5a6e55df309ed7235d",
+    "source_commit": "750c2a26ed21838ec9e3d8824c3f2637da175a0b",
+    "merged": "01a06c5514c4dffb8ec59cfb394da0eb4d880e47",
+    "pr": 64,
+    "tree": "b7acc641f87b6af399291fc472d60a93e836308e",
+    "cli_sha256": "03a07e2dd6797857c85d7c7b3f8d307507e976d5a06813596f7bed724a9f6c28",
+    "log_sha256": "cdde933249980166648c09ad54240239883994ffef07c755f6f94bfee542dbe4",
+    "passed": 2,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "duration_ms": 2701.995443
+  },
+  "verification": "Fresh Rust1.98.1 locked offline debug CLI builds (stage 3m20s, main 49.60s) and actual local disposable PostgreSQL17.12, both test shells exit0 and clusters stopped/removed. Independent source and retained binary/log/hash review. Main backport only test and identical independent fixture.",
+  "limits": "Generated SDKs from respective exact source, not installed formal release artifacts; no full old native app-specific ordering/import interface equivalence, provider/worker/hosted gate or release claim. Existing gates unchanged."
+}
