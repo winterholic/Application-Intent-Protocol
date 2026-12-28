@@ -514,13 +514,13 @@
       "previous_ids": [
         "OPS-11"
       ],
-      "next": "Existing generated nullable patch optionality does not imply entire declared patch no-op; native ordinary absent/empty refusal vs explicit null actual. Other earlier database-default omission mismatch affects frozen contract. Separate D2 public identity decision; ordinary existing behavior maintained.",
+      "next": "Actual no-worker native two-field ordinary nonempty patch subset and explicit nullable null both wires/SDKs2/2 plus root replay, persisted unchanged omitted fields; actual external database-default and generated empty/absent type mismatch still require D2 compatibility review.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "854316fdc7c49e5c887bf2dbc7dc7e3a60292c0f",
+      "checkpoint_sha": "0bfee9173a6154a13648bc8c6dd5eec840c8aff2",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/AI-DX-independent-workshop-offline-2026-12-28.md"
@@ -797,13 +797,13 @@
         "DATA-20",
         "RT-07"
       ],
-      "next": "Existing ordinary bundle/compose atomic mode, product/LIMITS.md and aip-write/src/lib.rs. Actual native compose/measurement rollback and selected ordinary SDK write are evidence for atomic mode only. Native item-wise partial success, mixed outcome/limit/typed retry/settlement contract not established; draft minimal explicit alternative if ordinary app need proves it. Neither S04/S06 observation success nor generic app loop supplies this product capability.",
+      "next": "Actual bounded atomic bulk on current linked alternate PG/SDK2/2 independent + root replay, maxRows and ordinary mixed-state rollback, changed/unchanged arrays, replay/retry. Independent partial-success per-item outcome is not documented; preserve atomic default; explicit new contract decision and mixed native proof still needed.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
+      "checkpoint_sha": "0bfee9173a6154a13648bc8c6dd5eec840c8aff2",
       "evidence_refs": [
         "evidence/RC-01-crosswalk.md",
         "evidence/execution-checkpoint-2026-12-28.md"
@@ -1970,13 +1970,13 @@
         "DATA-18",
         "DATA-19"
       ],
-      "next": "Existing generated nullable patch values shape mismatches native required nonempty; documented exact ordinary absent/empty refusal and explicit nullable accepted behavior, no type/fingerprint/runtime change. D2 compatibility decision still pending. Current independent native workshop2/2 and existing semantic4/4.",
+      "next": "Current actual nonempty multi-field partial patch2/2 both SDK/wires and read/persisted oracle, exact runtime supports omitted individual fields and explicit nullable null. Generated absent/empty whole values discrepancy and frozen Time/Url/default typing decisions remain.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "854316fdc7c49e5c887bf2dbc7dc7e3a60292c0f",
+      "checkpoint_sha": "0bfee9173a6154a13648bc8c6dd5eec840c8aff2",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
@@ -2681,9 +2681,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T03:57:00Z",
+  "updated_utc": "2026-12-28T04:01:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "23199d9de7b9d92d35bf9216f15f992a17282c59",
+  "source_checkpoint": "0bfee9173a6154a13648bc8c6dd5eec840c8aff2",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "829d02d87d0079cdf2e584bcd22971b72daf3601",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
