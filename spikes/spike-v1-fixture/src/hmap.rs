@@ -483,7 +483,11 @@ fn aggregate(name: &str, l: &Lit, span: Span) -> R<Aggregate> {
         release: get(o, "release")
             .map(|(v, vs)| {
                 let release = s(v, vs, "release")?;
-                if release.contains('(') { parse_aggregate_release_call_str(release, inner(vs)) } else { Ok(release.to_string()) }
+                if release.contains('(') {
+                    parse_aggregate_release_call_str(release, inner(vs))
+                } else {
+                    Ok(release.to_string())
+                }
             })
             .transpose()?,
         span,

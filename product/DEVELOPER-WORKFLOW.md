@@ -2,6 +2,20 @@
 
 현재 제품 CLI의 local author tooling 사용 예시. 새 서버 기능이나 배포 허용을 뜻하지 않는다. `aip --version --verbose`로 build SHA를 확인하고 [INSTALL](INSTALL.md)의 방법으로 같은 revision의 CLI와 SDK를 준비한다.
 
+## 작성 형식 고르기
+
+처음 정의를 만들 때는 독립 `.aip` 파일과 [작성 카드](../spec/definition-syntax.md)부터 시작하는 것이 간단하다. 이미 TS/Python 파일 안에 선언을 두는 프로젝트라면 같은 DSL을 내장 리터럴로 표현하거나, H 형식의 정형 데이터 리터럴을 선택할 수 있다. 다섯 형식의 대표 요구별 실제 비교와 전체 실행 예제는 [작성 복잡도 감사](../plan-docs/1.0-product-standard/evidence/LANG-04-ordinary-forms/README.md)에 있다.
+
+| 파일 | 필요한 선언 경계 |
+| --- | --- |
+| `.aip` | 독립 DSL, import 없이 작성 |
+| `.e.ts` | `import { aip } from "@aip/define";` 뒤 `export const app = aip` 템플릿 리터럴 |
+| `.e.py` | `from aip.define import aip` 뒤 `definition = aip("""...""")` |
+| `.h.ts` | `import { define } from "@aip/define";` 뒤 `export const app = define({...});` |
+| `.h.py` | `from aip.define import define` 뒤 `definition = define({...})` |
+
+E의 본문은 같은 DSL이다. H는 `resources`, `fields`, `rows`, `read` 등 정형 키와 값으로 같은 의미를 쓴다. H에서 타입과 조건식은 문자열 리터럴이다. 호스트 코드를 실행하는 API나 임의 JS/Python 표현식이 아니다. 각 형식의 선언은 CLI가 직접 읽고 검사한다. 형식만 바꿀 때는 `aip service diff new.h.ts --against old.aip --wire decimal --canonical`로 실행 digest 및 계약 지문 유지 여부를 확인한다. 별도 DB 실행을 뜻하지 않는다.
+
 ## 작은 피드백 사이클
 
 아래는 저장소 루트에서 실행할 명령이다. 원본 정의를 변경하지 않는 확인부터 실행한다.

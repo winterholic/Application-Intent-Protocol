@@ -66,7 +66,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | LANG-01 | P0 | 작성 표면 의미 동등성 | 다섯 형식의 유효·거부 의미 및 canonical facts/contract 일치 | 언어 간 golden 및 differential | IN_PROGRESS |
 | LANG-02 | P0 | 타입·오류 정본 | 서버/SDK/worker의 타입과 오류를 공통 정의에서 파생 | roundtrip/negative/golden | BASELINE_REVIEW |
 | LANG-03 | P0 | 선언 조합 의미 | 참조·순서·타입·권한·예산의 정적 의미, 실패 의미 통일 | 정상/무효/경계 실행 | IN_PROGRESS |
-| LANG-04 | P1 | 문법 복잡도 감사 | 동일 의도를 표현하는 중복 문법과 임시 특례 제거 또는 호환 근거 | 대표 요구별 최소 표현 비교 | BASELINE_REVIEW |
+| LANG-04 | P1 | 문법 복잡도 감사 | 동일 의도를 표현하는 중복 문법과 임시 특례 제거 또는 호환 근거 | 대표 요구별 최소 표현 비교 | IN_PROGRESS |
 
 ### DEFAULT — 기본값·부분 변경·재사용
 

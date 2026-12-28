@@ -3,7 +3,8 @@ use spike_v1_fixture::{digest, load_str, Form};
 use serde_json::{json, Value};
 
 fn text(release: &str, ty: &str) -> String {
-    format!(r#"
+    format!(
+        r#"
 actor principal
 access parcelTotal = totalOfVisible(Batch)
 resource Batch {{
@@ -13,7 +14,8 @@ resource Batch {{
   expose read {{ select id, total; sort id; budget {{ rows 10; depth 1; deadline 1s; cost 100 }} }}
 }}
 resource Parcel {{ fields {{ id: Uuid; batch: Batch; quantity: Int; unitCost: Decimal(12,2) }} rows read when true }}
-"#)
+"#
+    )
 }
 
 fn source(release: &str, ty: &str, form: Form) -> String {
