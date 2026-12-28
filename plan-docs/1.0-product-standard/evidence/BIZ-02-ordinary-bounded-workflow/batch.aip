@@ -1,0 +1,25 @@
+actor principal
+operation job inspectLength {
+  input { length: Int(1..200) }
+  output { measured: Int }
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "inspection.measure"
+}
+operation job inspectBatch {
+  input { lengths: List(Int,4) }
+  output { measured: List(Int,4); succeeded: Int; failed: Int }
+  allow actor != null
+  effect none
+  workflow {
+    expire 60m
+    failure collect
+    step inspect {
+      each input.lengths as length max 2
+      operation inspectLength
+      with { length: length }
+    }
+    result { measured: inspect.measured; succeeded: inspect.succeeded; failed: inspect.failed }
+  }
+}

@@ -1,0 +1,174 @@
+{
+  "classification": "offline declaration/input only",
+  "checks": 21,
+  "cases": [
+    {
+      "name": "ordinary workflow",
+      "exit": 0,
+      "ok": true,
+      "code": null,
+      "executionDigest": "53c818f9e7ff1d1800a1041318d3905b2329859c97b1998abe6cab7dec5c102f",
+      "contractFingerprint": null
+    },
+    {
+      "name": "decimal public graph",
+      "exit": 0,
+      "ok": true,
+      "code": null,
+      "executionDigest": null,
+      "contractFingerprint": "38eb71a2f03e047cd8ef40758e913586d7bd85ae22ff6cd4f44825ebff145783"
+    },
+    {
+      "name": "decimal empty batch",
+      "exit": 0,
+      "ok": true,
+      "code": null,
+      "executionDigest": "53c818f9e7ff1d1800a1041318d3905b2329859c97b1998abe6cab7dec5c102f",
+      "contractFingerprint": "38eb71a2f03e047cd8ef40758e913586d7bd85ae22ff6cd4f44825ebff145783"
+    },
+    {
+      "name": "decimal at-bound batch",
+      "exit": 0,
+      "ok": true,
+      "code": null,
+      "executionDigest": "53c818f9e7ff1d1800a1041318d3905b2329859c97b1998abe6cab7dec5c102f",
+      "contractFingerprint": "38eb71a2f03e047cd8ef40758e913586d7bd85ae22ff6cd4f44825ebff145783"
+    },
+    {
+      "name": "decimal oversized batch",
+      "exit": 1,
+      "ok": false,
+      "code": "WIRE.BAD_VALUE",
+      "executionDigest": null,
+      "contractFingerprint": null
+    },
+    {
+      "name": "decimal wrong ordinary element type",
+      "exit": 1,
+      "ok": false,
+      "code": "WIRE.BAD_VALUE",
+      "executionDigest": null,
+      "contractFingerprint": null
+    },
+    {
+      "name": "decimal ordinary child low boundary",
+      "exit": 0,
+      "ok": true,
+      "code": null,
+      "executionDigest": "53c818f9e7ff1d1800a1041318d3905b2329859c97b1998abe6cab7dec5c102f",
+      "contractFingerprint": "38eb71a2f03e047cd8ef40758e913586d7bd85ae22ff6cd4f44825ebff145783"
+    },
+    {
+      "name": "decimal ordinary child high boundary",
+      "exit": 0,
+      "ok": true,
+      "code": null,
+      "executionDigest": "53c818f9e7ff1d1800a1041318d3905b2329859c97b1998abe6cab7dec5c102f",
+      "contractFingerprint": "38eb71a2f03e047cd8ef40758e913586d7bd85ae22ff6cd4f44825ebff145783"
+    },
+    {
+      "name": "decimal ordinary child above range",
+      "exit": 1,
+      "ok": false,
+      "code": "WIRE.BAD_VALUE",
+      "executionDigest": null,
+      "contractFingerprint": null
+    },
+    {
+      "name": "safe public graph",
+      "exit": 0,
+      "ok": true,
+      "code": null,
+      "executionDigest": null,
+      "contractFingerprint": "69ff97d22b4a1749c571c14e1999ba5f8f4084987673c714b4f8a05e60c4e868"
+    },
+    {
+      "name": "safe empty batch",
+      "exit": 0,
+      "ok": true,
+      "code": null,
+      "executionDigest": "53c818f9e7ff1d1800a1041318d3905b2329859c97b1998abe6cab7dec5c102f",
+      "contractFingerprint": "69ff97d22b4a1749c571c14e1999ba5f8f4084987673c714b4f8a05e60c4e868"
+    },
+    {
+      "name": "safe at-bound batch",
+      "exit": 0,
+      "ok": true,
+      "code": null,
+      "executionDigest": "53c818f9e7ff1d1800a1041318d3905b2329859c97b1998abe6cab7dec5c102f",
+      "contractFingerprint": "69ff97d22b4a1749c571c14e1999ba5f8f4084987673c714b4f8a05e60c4e868"
+    },
+    {
+      "name": "safe oversized batch",
+      "exit": 1,
+      "ok": false,
+      "code": "WIRE.BAD_VALUE",
+      "executionDigest": null,
+      "contractFingerprint": null
+    },
+    {
+      "name": "safe wrong ordinary element type",
+      "exit": 1,
+      "ok": false,
+      "code": "WIRE.BAD_VALUE",
+      "executionDigest": null,
+      "contractFingerprint": null
+    },
+    {
+      "name": "safe ordinary child low boundary",
+      "exit": 0,
+      "ok": true,
+      "code": null,
+      "executionDigest": "53c818f9e7ff1d1800a1041318d3905b2329859c97b1998abe6cab7dec5c102f",
+      "contractFingerprint": "69ff97d22b4a1749c571c14e1999ba5f8f4084987673c714b4f8a05e60c4e868"
+    },
+    {
+      "name": "safe ordinary child high boundary",
+      "exit": 0,
+      "ok": true,
+      "code": null,
+      "executionDigest": "53c818f9e7ff1d1800a1041318d3905b2329859c97b1998abe6cab7dec5c102f",
+      "contractFingerprint": "69ff97d22b4a1749c571c14e1999ba5f8f4084987673c714b4f8a05e60c4e868"
+    },
+    {
+      "name": "safe ordinary child above range",
+      "exit": 1,
+      "ok": false,
+      "code": "WIRE.BAD_VALUE",
+      "executionDigest": null,
+      "contractFingerprint": null
+    },
+    {
+      "name": "failFast cap 1 declaration",
+      "exit": 0,
+      "ok": true,
+      "code": null,
+      "executionDigest": "6e86a9a09dc1e6221feaea1778643585ab48218289f4cf894c350955b1f82d90",
+      "contractFingerprint": null
+    },
+    {
+      "name": "failFast cap 1 graph",
+      "exit": 0,
+      "ok": true,
+      "code": null,
+      "executionDigest": null,
+      "contractFingerprint": "38eb71a2f03e047cd8ef40758e913586d7bd85ae22ff6cd4f44825ebff145783"
+    },
+    {
+      "name": "parallelism over documented limit",
+      "exit": 1,
+      "ok": false,
+      "code": "DEF.INVALID_DEFINITION",
+      "executionDigest": null,
+      "contractFingerprint": null
+    },
+    {
+      "name": "result scalar not list",
+      "exit": 1,
+      "ok": false,
+      "code": "DEF.INVALID_DEFINITION",
+      "executionDigest": null,
+      "contractFingerprint": null
+    }
+  ]
+}

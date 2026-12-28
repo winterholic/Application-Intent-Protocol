@@ -1229,15 +1229,17 @@
         "EXEC-05",
         "JOB-03"
       ],
-      "next": "Independent neutral compiler→plan positive bounded list fixture with known existing workflow each semantics, pure deterministic plan oracle now; actual managed worker existing tests later in supported isolated environment. No new grammar/parallel semantics, no scope expansion.",
+      "next": "Independent neutral compiler→plan positive bounded list fixture with known existing workflow each semantics, pure deterministic plan oracle now; actual managed worker existing tests later in supported isolated environment. No new grammar/parallel semantics, no scope expansion. Independent actual CLI offline declaration/input21/21 expected controls and root exact replay, bounded List and result shape graph. Child implementation required, no actual worker/fan-out runtime or full BIZ-02 acceptance.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "checkpoint_sha": "5e0e29c8b90de064b2b422d84b9c4849777aa00a",
       "evidence_refs": [
-        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "evidence/BIZ-02-ordinary-bounded-workflow/compact-receipt.json"
       ],
       "blocker": null
     },
@@ -2027,15 +2029,16 @@
         "EXEC-01",
         "OPS-02"
       ],
-      "next": "Actual current window Time read parity native PG/TS/Python 4/4 both wires, compiled codegen4/4, canonical/legacy/language unblessed4/4; independent TS3/3 and Python2/2. More canonical coverage, full RC and actual other adapters pending.",
+      "next": "Actual current window Time read parity native PG/TS/Python 4/4 both wires, compiled codegen4/4, canonical/legacy/language unblessed4/4; independent TS3/3 and Python2/2. More canonical coverage, full RC and actual other adapters pending. Corrected caller projection design pending decision, standalone nonempty patch type feasibility TS/mypy each7 accepts+6 rejects, no generated product output/contract/fingerprint implementation.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "4daf954114bddfe73bacf7beb79697c5d94f4bcf",
+      "checkpoint_sha": "5e0e29c8b90de064b2b422d84b9c4849777aa00a",
       "evidence_refs": [
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "proposals/SDK-D2-corrected-caller-projection-draft.md"
       ],
       "blocker": null
     },
@@ -2050,16 +2053,17 @@
       "previous_ids": [
         "OPS-01"
       ],
-      "next": "Pin shipped/current SDK versions, compatible ordinary additive declaration and existing approved rollout sequence. Run positive same-contract operations before/during/after against owned PG using both clients and persisted oracle; document existing version refusal and limitations from maintained suite. Preserve current fingerprint policy. Independent actual unchanged-definition old/current generated SDK source compatibility 2/2 both wires and cross-build replay, verified110-file pin manifest and opt-in script; changed-schema coexistence, actual old installed packages and full rollout still open.",
+      "next": "Pin shipped/current SDK versions, compatible ordinary additive declaration and existing approved rollout sequence. Run positive same-contract operations before/during/after against owned PG using both clients and persisted oracle; document existing version refusal and limitations from maintained suite. Preserve current fingerprint policy. Independent actual unchanged-definition old/current generated SDK source compatibility 2/2 both wires and cross-build replay, verified110-file pin manifest and opt-in script; changed-schema coexistence, actual old installed packages and full rollout still open. Distinct opt-in caller projection proposal, existing frozen default and sole served fingerprint unchanged; separate local projection identity design only.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "38aea61289eac3021a185069b640b028b8cd77bb",
+      "checkpoint_sha": "5e0e29c8b90de064b2b422d84b9c4849777aa00a",
       "evidence_refs": [
         "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
-        "evidence/execution-checkpoint-2026-12-28.md"
+        "evidence/execution-checkpoint-2026-12-28.md",
+        "proposals/SDK-D2-corrected-caller-projection-draft.md"
       ],
       "blocker": null
     },
@@ -2103,13 +2107,13 @@
         "DX-05",
         "DX-07"
       ],
-      "next": "Actual ordinary authoring11/11 on current-source checkpoints, existing catalog/check/explain/preflight and known-stage worker launcher diagnostic in aip-service/src/preflight.rs; bounded diagnostic text only. Need independent agent diagnose/correct representative ordinary incorrect declaration/runtime configuration from public docs with fixed raw observations; current actual worker error/environment separate.",
+      "next": "Actual ordinary authoring11/11 on current-source checkpoints, existing catalog/check/explain/preflight and known-stage worker launcher diagnostic in aip-service/src/preflight.rs; bounded diagnostic text only. Need independent agent diagnose/correct representative ordinary incorrect declaration/runtime configuration from public docs with fixed raw observations; current actual worker error/environment separate. Actual independent ordinary field typo diagnosed/repaired through check, catalog, official explain-code and explain-read; root regression 2/2 current and 2/2 historical CLI, independent current2/2. Offline only, whole AI acceptance remains.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
+      "checkpoint_sha": "5e0e29c8b90de064b2b422d84b9c4849777aa00a",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
@@ -2685,7 +2689,7 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T04:09:00Z",
+  "updated_utc": "2026-12-28T04:16:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
   "source_checkpoint": "63b6a23d6d6d4d9cbe4ee7545fa2b94ad14f0978",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
