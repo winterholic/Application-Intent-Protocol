@@ -154,7 +154,14 @@ fn read_field_type(facts: &Value, desc: &Value, res: &str, name: &str) -> String
 }
 
 fn literal_of(names: impl IntoIterator<Item = String>) -> String {
-    format!("Literal[{}]", names.into_iter().map(|n| format!("{n:?}")).collect::<Vec<_>>().join(", "))
+    let names = names.into_iter().map(|n| format!("{n:?}")).collect::<Vec<_>>();
+    if names.is_empty() {
+        // A relation-only root still has its named scalar alias, but no scalar choice.
+        // NoReturn is the bottom type available on supported Python 3.9.
+        "NoReturn".to_string()
+    } else {
+        format!("Literal[{}]", names.join(", "))
+    }
 }
 
 /// A relation row: the fields a `traverse` lets the caller select on the target, typed like a root row. Every key is optional because the
@@ -216,7 +223,6 @@ fn push_read_surface(s: &mut String, facts: &Value, desc: &Value, res: &str, rf:
         }
         add_row_key(&mut row, name, py);
     }
-    let mut select_items = vec![format!("{res}Field")];
     let mut relations: Vec<(String, String, Value, bool)> = Vec::new();
     for (rel, tr) in ex["traverse"].as_object().into_iter().flatten() {
         relations.push((rel.clone(), tr["target"].as_str().unwrap_or("").to_string(), tr["select"].clone(), false));
@@ -224,6 +230,9 @@ fn push_read_surface(s: &mut String, facts: &Value, desc: &Value, res: &str, rf:
     for (rel, tm) in ex["traverseMany"].as_object().into_iter().flatten() {
         relations.push((rel.clone(), tm["target"].as_str().unwrap_or("").to_string(), tm["select"].clone(), true));
     }
+    // Keep the scalar alias for callers, but don't put an impossible scalar choice into a relation-only union.
+    // An empty root without any relations still has a bottom-typed select item, rather than invalid Union[].
+    let mut select_items = if select.is_empty() && !relations.is_empty() { vec![] } else { vec![format!("{res}Field")] };
     let nested = super::nested_traverse_depth(facts, ex).is_some();
     let mut relation_defs = String::new();
     for (rel, target, rel_select, many) in &relations {
