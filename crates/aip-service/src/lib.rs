@@ -5207,7 +5207,7 @@ resource GaugeReading {
   }
 }
 "#;
-        spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).expect("independent measurement fixture").execution
+        aip_definition::load_str(source, aip_definition::Form::A).expect("independent measurement fixture").execution
     }
 
     // Use disposable paths only; no DB, provider, or service is needed.

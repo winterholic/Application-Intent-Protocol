@@ -89,10 +89,10 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | DATA-02 | P0 | 관계 및 복합 조회 | 다단계 관계, 조건·정렬·페이지 조합의 일반 사례; 정책 가시성 유지 | SQL oracle 및 숨은 데이터 부정 대조 | IN_PROGRESS |
 | DATA-03 | P0 | 계산과 집계 | 조건부 집계, 계산 필드 및 그룹화의 대표 실제 요구 충족 | 값·null·overflow·권한·DB oracle | IN_PROGRESS |
 | DATA-04 | P0 | 내부 전용 create | 공개 create 없이 허용된 업무/extension에서 생성, 공개 경로 거부 | 각 applicable ingress/SDK/job/worker 경로 검증 | BASELINE_REVIEW |
-| DATA-05 | P0 | 참조 사용 정책 | 참조 가능성·읽기 가시성의 의미를 분리하거나 안전한 대안 확정 | 권한 변화, 비가시 대상, 다중 tenant 시험 | BASELINE_REVIEW |
+| DATA-05 | P0 | 참조 사용 정책 | 참조 가능성·읽기 가시성의 의미를 분리하거나 안전한 대안 확정 | 권한 변화, 비가시 대상, 다중 tenant 시험 | IN_PROGRESS |
 | DATA-06 | P0 | 복합 원자 쓰기 | bundle/compose/upsert의 typed 결과·잠금·멱등·실패 계약 | 동시성·rollback·실DB | IN_PROGRESS |
-| DATA-07 | P1 | 시간 및 검색 | 업무 timezone, 기간, 검색 언어·랭킹 등 선언 요구 | DST/경계·검색 oracle | BASELINE_REVIEW |
-| DATA-08 | P1 | bulk 처리 선택 | 원자와 부분 성공의 명시적 계약, 제한·오류·회복 | 실DB 혼합 성공·실패·재시도 | BASELINE_REVIEW |
+| DATA-07 | P1 | 시간 및 검색 | 업무 timezone, 기간, 검색 언어·랭킹 등 선언 요구 | DST/경계·검색 oracle | IN_PROGRESS |
+| DATA-08 | P1 | bulk 처리 선택 | 원자와 부분 성공의 명시적 계약, 제한·오류·회복 | 실DB 혼합 성공·실패·재시도 | IN_PROGRESS |
 
 ### AUTH — 인증·사용자 관리
 
@@ -161,7 +161,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | --- | --- | --- | --- | --- | --- |
 | JOB-01 | P0 | Job 수명 및 공정성 | queue/priority/lease/cancel/budget/recovery 통합 | 부하·재시작·취소·동시 실행 | BASELINE_REVIEW |
 | JOB-02 | P0 | 재시도·DLQ | 조건·backoff·횟수·오류 분류 및 대사; 기존 UNKNOWN 보장 유지 | 실패/재시도·중복·미확정 효과 | BASELINE_REVIEW |
-| JOB-03 | P1 | Scheduler | cron/timezone/misfire/동시 실행 정책 및 시간 기반 전이 | DST·다중 인스턴스·재시작 | BASELINE_REVIEW |
+| JOB-03 | P1 | Scheduler | cron/timezone/misfire/동시 실행 정책 및 시간 기반 전이 | DST·다중 인스턴스·재시작 | IN_PROGRESS |
 | JOB-04 | P1 | 장기 운영 비용 | retention/cleanup/index·queue depth·메모리/FD 안정성 | 대량 데이터 및 soak | BASELINE_REVIEW |
 
 ### CACHE — 캐싱
@@ -182,7 +182,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | --- | --- | --- | --- | --- | --- |
 | RT-01 | P1 | 구독 및 채널 정책 | room/group/tenant/멤버십 및 데이터 가시성 재사용 | 실제 다주체 SSE/WS, 권한 변화 | BASELINE_REVIEW |
 | RT-02 | P1 | 재연결·전달 | resume/cursor/중복/순서/종료의 명시 계약 | 재시작·단절·재연결 | BASELINE_REVIEW |
-| RT-03 | P1 | backpressure·stream | 느린 소비자·budget·취소·오류 처리 | 실제 다클라이언트 시험 | BASELINE_REVIEW |
+| RT-03 | P1 | backpressure·stream | 느린 소비자·budget·취소·오류 처리 | 실제 다클라이언트 시험 | IN_PROGRESS |
 | RT-04 | P1 | 이벤트와 업무 조합 | 전이·job·파일·구독이 같은 계약·권한 정책 이용 | 복합 서비스 E2E | BASELINE_REVIEW |
 
 ### FILE — 파일 및 객체
@@ -191,8 +191,8 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| FILE-01 | P0 | 파일 계약 | 업로드/다운로드·metadata·크기·권한·lifecycle | 실제 저장소 및 HTTP/SDK | BASELINE_REVIEW |
-| FILE-02 | P0 | 저장소 선택 | local/object provider 경계, 동일 업무 계약 유지 | provider 선택/오류·권한 대조 | BASELINE_REVIEW |
+| FILE-01 | P0 | 파일 계약 | 업로드/다운로드·metadata·크기·권한·lifecycle | 실제 저장소 및 HTTP/SDK | IN_PROGRESS |
+| FILE-02 | P0 | 저장소 선택 | local/object provider 경계, 동일 업무 계약 유지 | provider 선택/오류·권한 대조 | IN_PROGRESS |
 | FILE-03 | P1 | 운영 수명 | scan·quota·cleanup·부분 실패의 정책 및 복구 | 실제 provider 또는 명시한 환경 한계 | BASELINE_REVIEW |
 
 ### INT — 외부 연동
@@ -201,8 +201,8 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| INT-01 | P0 | 공통 capability/provider | 비밀 참조·typed input/output·timeout·error·budget 분리 | 서로 다른 adapter 및 교체 시 계약 유지 | BASELINE_REVIEW |
-| INT-02 | P0 | HTTP 및 effect | 재시도·멱등·UNKNOWN 대사·취소의 공통 모델 | 실제 통제 provider 및 장애 회복 | BASELINE_REVIEW |
+| INT-01 | P0 | 공통 capability/provider | 비밀 참조·typed input/output·timeout·error·budget 분리 | 서로 다른 adapter 및 교체 시 계약 유지 | IN_PROGRESS |
+| INT-02 | P0 | HTTP 및 effect | 재시도·멱등·UNKNOWN 대사·취소의 공통 모델 | 실제 통제 provider 및 장애 회복 | IN_PROGRESS |
 | INT-03 | P1 | 알림·결제 | 공통 SMTP/알림 및 결제 수명 계약，실제 provider 근거 | mock과 실환경 분리, 실패 및 중복 시험 | BASELINE_REVIEW |
 | INT-04 | P1 | broker·model·secret | 메시지/AI/비밀 provider 연결과 제한·비용·실패 의미 | 대표 실provider, 문서·설치 | BASELINE_REVIEW |
 | INT-05 | P2 | 추가 공급자 | 새 공급자를 core 수정 최소화로 추가하는 경계 | adapter conformance 및 비용 평가 | BASELINE_REVIEW |
@@ -259,7 +259,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | --- | --- | --- | --- | --- | --- |
 | OPS-01 | P0 | 배포 및 preflight | 환경·기능·adapter·지원 표·실행 구성 일치 | clean deploy 및 거부 조건 | BASELINE_REVIEW |
 | OPS-02 | P1 | migration 데이터 안전 | 범위 축소·기존 행 검사, backfill·대형 변경·복원 정책 | 실DB interruption/rollback/데이터 대조 | BASELINE_REVIEW |
-| OPS-03 | P1 | 운영 관측 | 건강·ready·trace·audit·queue·budget·로그와 비밀 경계 | 실제 장애 진단 및 복구 | BASELINE_REVIEW |
+| OPS-03 | P1 | 운영 관측 | 건강·ready·trace·audit·queue·budget·로그와 비밀 경계 | 실제 장애 진단 및 복구 | IN_PROGRESS |
 | OPS-04 | P0 | 패키징·업그레이드 | 지원 target의 source/CLI/SDK archive·checksum·provenance/설치 | 비게시 artifact, clean install/upgrade/rollback | IN_PROGRESS |
 | OPS-05 | P1 | 운영 환경 재현 | 독립 Linux 배포·TLS·지원 macOS sandbox 및 최신 MySQL 실험 범위 검증 | 외부 환경 및 fixed SHA 실행 | IN_PROGRESS |
 | OPS-06 | P2 | 추가 DB·플랫폼 | MySQL 확대/Windows 등 요구에 따른 지원 결정 | 별도 호환·격리 검증 | BASELINE_REVIEW |

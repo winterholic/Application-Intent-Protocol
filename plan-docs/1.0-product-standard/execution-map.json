@@ -2,7 +2,7 @@
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
   "canonical_main": "f5cf84cf111d59381efc84b17fc2e252775ad460",
-  "canonical_checklist_sha256": "034af72e0637774d2d02498665d2c1013e497ec458ba266c73403e850b7d18e7",
+  "canonical_checklist_sha256": "5e7947b2aa8af0c596c4ce115f8129149ba7d0f52bdedbfc79eb43777578db08",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
     "A": [
@@ -740,13 +740,13 @@
         "DATA-05",
         "DATA-13"
       ],
-      "next": "Independent compatible runtime/read/provider metadata parity actual positive/injected tests merged, broader scalar/storage semantics, native provider and canonical acceptance remain separate.",
+      "next": "Exact current actual SDK suites154+7+6 and NodeGCS injected5, current stable read/provider fixes. Broader typed storage, actual native provider/migration and public semantic decisions remain.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
+      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/46",
@@ -1562,13 +1562,13 @@
         "RT-05",
         "RT-07"
       ],
-      "next": "Independent compatible runtime/read/provider metadata parity actual positive/injected tests merged, broader scalar/storage semantics, native provider and canonical acceptance remain separate.",
+      "next": "Exact current actual SDK suites154+7+6 and NodeGCS injected5, current stable read/provider fixes. Broader typed storage, actual native provider/migration and public semantic decisions remain.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
+      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
@@ -1587,13 +1587,13 @@
       "previous_ids": [
         "RT-08"
       ],
-      "next": "S04 and S06 exploratory actual independent heldout composite product+app observations; S06 native/integration 116/116 across 12 cases, local fixture shelves only. Ordinary app-authored migration/tag/cutoff glue retained as product debt; no actual real provider or registered comparator/G6.",
+      "next": "Exact current actual SDK suites154+7+6 and NodeGCS injected5, current stable read/provider fixes. Broader typed storage, actual native provider/migration and public semantic decisions remain.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
+      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md"
       ],
@@ -1631,13 +1631,13 @@
         "DEFAULT-01"
       ],
       "previous_ids": [],
-      "next": "Independent compatible runtime/read/provider metadata parity actual positive/injected tests merged, broader scalar/storage semantics, native provider and canonical acceptance remain separate.",
+      "next": "Exact current actual SDK suites154+7+6 and NodeGCS injected5, current stable read/provider fixes. Broader typed storage, actual native provider/migration and public semantic decisions remain.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
+      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
@@ -1838,13 +1838,13 @@
         "DATA-18",
         "DATA-19"
       ],
-      "next": "Independent compatible runtime/read/provider metadata parity actual positive/injected tests merged, broader scalar/storage semantics, native provider and canonical acceptance remain separate.",
+      "next": "Exact current actual SDK suites154+7+6 and NodeGCS injected5, current stable read/provider fixes. Broader typed storage, actual native provider/migration and public semantic decisions remain.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
+      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
@@ -1865,13 +1865,13 @@
         "RT-01",
         "OPS-06"
       ],
-      "next": "Independent compatible runtime/read/provider metadata parity actual positive/injected tests merged, broader scalar/storage semantics, native provider and canonical acceptance remain separate.",
+      "next": "Exact current actual SDK suites154+7+6 and NodeGCS injected5, current stable read/provider fixes. Broader typed storage, actual native provider/migration and public semantic decisions remain.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
+      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
@@ -2070,13 +2070,13 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
+      "next": "Actual native worker preflight known-stage redacted diagnostic green and fail-closed isolation preserved. Rust unit blocked by stale promoted test alias, correction and full latest native/RC ongoing.",
       "lease": {
         "owner": "developer workflow independent reviewer",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
+      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/44"
@@ -2093,13 +2093,13 @@
       "previous_ids": [
         "DX-08"
       ],
-      "next": "Exact combined source latest CLI rebuilt, Python SDK154/154, authoring11/11, actual PG/SDK5/5 plus archive HTTP1/1 and adopted Text range red→green1/1. Full corresponding canonical acceptance, native MySQL/worker/browser and current pinned RC remain open.",
+      "next": "Actual native worker preflight known-stage redacted diagnostic green and fail-closed isolation preserved. Rust unit blocked by stale promoted test alias, correction and full latest native/RC ongoing.",
       "lease": {
         "owner": "developer workflow independent reviewer",
         "heartbeat_utc": "2026-12-28T01:55:00Z",
         "expires_utc": "2026-12-28T02:25:00Z"
       },
-      "checkpoint_sha": "ab5d33ee7835a57330afa0394dcf3e7afc183ec3",
+      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/44"
@@ -2118,13 +2118,13 @@
         "OPS-11",
         "DX-05"
       ],
-      "next": "inspect canonical row and correlate current evidence before implementation",
+      "next": "Actual native worker preflight known-stage redacted diagnostic green and fail-closed isolation preserved. Rust unit blocked by stale promoted test alias, correction and full latest native/RC ongoing.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": null,
+      "checkpoint_sha": "e33f2d0466784d931153baa3fc31de92ea903cba",
       "evidence_refs": [],
       "blocker": null
     },
@@ -2508,9 +2508,9 @@
       "blocker": null
     }
   },
-  "updated_utc": "2026-12-28T02:20:00Z",
+  "updated_utc": "2026-12-28T02:23:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "0b624d1e09c0c306e0f2c96c106712a2ae228eff",
+  "source_checkpoint": "e33f2d0466784d931153baa3fc31de92ea903cba",
   "current_state": "RELEASE_BLOCKED; candidate reconciliation and implementation are not acceptance.",
   "latest_main_checkpoint": "0b827ca350e509fdb272df06540fbd1a1e5b8be4",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
