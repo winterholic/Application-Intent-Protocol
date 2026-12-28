@@ -699,7 +699,7 @@ impl MysqlJobs {
                         return Err("WIRE.DEPLOYMENT_CHANGED");
                     }
                     self.authorize(tx, &result.operation, &serde_json::from_str::<Value>(&input).map_err(db)?, grant.actor_id).await?;
-                    json!({"ok":true,"id":result.id,"operation":result.operation,"output":result.output})
+                    result.wire_success()
                 } else {
                     if matches!(run.state.as_str(), "FAILED" | "CANCELLED" | "SUCCEEDED") && self.pending(tx, &run.id).await? {
                         if path == "/jobs/cancel" && run.state == "CANCELLED" {
@@ -738,7 +738,7 @@ impl MysqlJobs {
                     aip_execution::events::Error::InvalidEvent => "WIRE.BAD_VALUE",
                     _ => "WIRE.DB_UNAVAILABLE",
                 })?;
-                json!({"ok":true,"events":page.events.iter().map(|e|json!({"cursor":e.cursor,"payload":e.payload})).collect::<Vec<_>>(),"cursor":page.next_cursor})
+                page.wire_success()
             }
             path if path.starts_with("/oauth/") => {
                 spike_v6_transport::oauth_transport::handle(self.user_oauth.as_deref(), &owner, path, body).await?
