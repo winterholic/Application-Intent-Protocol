@@ -502,11 +502,65 @@ def validate_read_rows(rows: object, query: Mapping[str, Any], descriptors: Mapp
     resource = descriptors.get(name) if isinstance(name, str) else None
     select = query.get("select")
     limit = query.get("limit")
+    max_rows = resource.get("maxRows") if isinstance(resource, dict) else None
     if (not isinstance(resource, dict) or resource.get("root") is not True or type(select) is not list or not select
-            or (limit is not None and (type(limit) is not int or not 1 <= limit <= resource["maxRows"]))
-            or type(rows) is not list or len(rows) > min(limit if limit is not None else resource["maxRows"], resource["maxRows"])):
+            or type(max_rows) is not int or max_rows < 1
+            or (limit is not None and (type(limit) is not int or not 1 <= limit <= max_rows))
+            or type(rows) is not list or len(rows) > min(limit if limit is not None else max_rows, max_rows)):
         fail()
     depth = resource.get("traverseDepth", 2)
+    if type(depth) is not int or depth not in (2, 3, 4):
+        fail()
+
+    # Selection validity is independent of row cardinality, just as in the
+    # TypeScript typed read validator. Empty results and hidden to-one rows
+    # must not turn an unknown/stale projection into a typed success.
+    def check_selection(description: dict[str, Any], selection: list[Any],
+                        allowed: Optional[list[Any]], remaining: int) -> None:
+        fields = description.get("fields")
+        traverse = description.get("traverse")
+        if type(fields) is not dict or type(traverse) is not dict:
+            fail()
+        selected: set[str] = set()
+        for item in selection:
+            key = item if isinstance(item, str) else next(iter(item)) if isinstance(item, dict) and len(item) == 1 else fail()
+            if not isinstance(key, str) or key in selected or (allowed is not None and key not in allowed):
+                fail()
+            selected.add(key)
+            if isinstance(item, str):
+                if key not in fields or fields[key] is None:
+                    fail()
+                continue
+            sub = item[key]
+            names = sub.get("select") if isinstance(sub, dict) else None
+            if remaining < 1 or type(names) is not list:
+                fail()
+            if key in traverse:
+                relation = traverse[key]
+                target_name = relation.get("target") if isinstance(relation, dict) else None
+                target = descriptors.get(target_name) if isinstance(target_name, str) else None
+                allowed_fields = relation.get("select") if isinstance(relation, dict) else None
+                if type(target) is not dict or type(allowed_fields) is not list or len(sub) != 1:
+                    fail()
+                check_selection(target, names, allowed_fields, remaining - 1)
+                continue
+            # Root-only bounded collection traversal permits scalar fields,
+            # never a nested relation, even when the collection is empty.
+            relations = description.get("traverseMany")
+            relation = relations.get(key) if isinstance(relations, dict) else None
+            target_name = relation.get("target") if isinstance(relation, dict) else None
+            target = descriptors.get(target_name) if isinstance(target_name, str) else None
+            allowed_fields = relation.get("select") if isinstance(relation, dict) else None
+            max_limit = relation.get("maxLimit") if isinstance(relation, dict) else None
+            if (allowed is not None or type(target) is not dict or type(allowed_fields) is not list or not names
+                    or type(max_limit) is not int or max_limit < 1 or any(name not in ("select", "limit") for name in sub)):
+                fail()
+            child_limit = sub.get("limit", max_limit)
+            if type(child_limit) is not int or not 1 <= child_limit <= max_limit:
+                fail()
+            check_selection(target, names, allowed_fields, 0)
+
+    check_selection(resource, select, None, depth - 1)
 
     def record(value: object, description: dict[str, Any], selection: list[Any], allowed: Optional[list[Any]], remaining: int) -> None:
         if type(value) is not dict:
