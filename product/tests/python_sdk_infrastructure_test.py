@@ -194,6 +194,58 @@ class ForgedRepliesAreProtocolErrors(unittest.TestCase):
         self.protocol_error(ok(), lambda c: c.extension("Item.score", {}))
 
 
+
+class ManagedResponseTypeParity(unittest.TestCase):
+    REQUEST_ID = "ordinary-receipt-001"
+
+    def connect_reply(self, reply):
+        server = Server(reply)
+
+        def transport(url, headers, body, timeout):
+            result = server(url, headers, body, timeout)
+            return result, {"x-request-id": self.REQUEST_ID}
+
+        return connect("http://aip", "t", FP, transport=transport), server
+
+    def assert_protocol_error(self, call):
+        with self.assertRaises(AipError) as raised:
+            call()
+        self.assertEqual(raised.exception.code, "CLIENT.PROTOCOL_ERROR")
+        self.assertEqual(raised.exception.request_id, self.REQUEST_ID)
+        self.assertEqual(raised.exception.retry, "check-first")
+
+    def test_message_state_requires_known_string_and_preserves_error_receipt(self):
+        message = {"id": ID, "owner": "7", "queue": "q", "payload": {"item": "sample"},
+                   "state": "READY", "deliveries": 0, "max_deliveries": 5, "last_error": None}
+        for state in ("READY", "CLAIMED", "ACKED", "DEAD"):
+            with self.subTest(valid=state):
+                c, server = self.connect_reply(ok(message={**message, "state": state}))
+                result = c.messages.enqueue("q", "work-item", message["payload"])
+                self.assertEqual(result, {"id": ID, "owner": "7", "queue": "q", "payload": {"item": "sample"},
+                                          "state": state, "deliveries": 0, "maxDeliveries": 5, "lastError": None})
+                self.assertEqual(server.managed(), [("/messages/enqueue", {"queue": "q", "key": "work-item",
+                                                                          "payload": {"item": "sample"}})])
+        for state in ([], {}, ["READY"], {"name": "READY"}, True, 1, None, "OTHER"):
+            with self.subTest(invalid=state):
+                c, _ = self.connect_reply(ok(message={**message, "state": state}, retry="check-first"))
+                self.assert_protocol_error(lambda: c.messages.enqueue("q", "work-item", {"item": "sample"}))
+
+    def test_part_number_requires_numeric_response_not_python_boolean(self):
+        reply = {"id": ID, "method": "PUT", "url": "/part", "headers": {"content-length": "5"}, "expiresIn": 300}
+        for number in (1, 1.0):
+            with self.subTest(valid=number):
+                c, server = self.connect_reply(ok(**reply, partNumber=number))
+                result = c.objects.part(ID, "upload", 1, 5)
+                self.assertEqual(result, {"id": ID, "uploadId": "upload", "partNumber": 1, "size": 5, "method": "PUT",
+                                          "url": "/part", "headers": {"content-length": "5"}, "expiresIn": 300})
+                self.assertEqual(server.managed(), [("/objects/multipart/part", {"id": ID, "uploadId": "upload",
+                                                                                 "partNumber": 1, "size": 5})])
+        for number in (True, False, "1", 0, 1.5, 2, None, [], {}):
+            with self.subTest(invalid=number):
+                c, _ = self.connect_reply(ok(**reply, partNumber=number, retry="check-first"))
+                self.assert_protocol_error(lambda: c.objects.part(ID, "upload", 1, 5))
+
+
 class ContractIsPinned(unittest.TestCase):
     def test_a_reply_for_another_contract_is_never_a_result(self):
         other = {"ok": True, "contractFingerprint": "b" * 64}
