@@ -92,6 +92,20 @@ const thrown = async fn => {
 const ts = {
   session: async n => clientFor(n).session(),
   read: async n => (await clientFor(n).read({ read: "Item", select: ["id", "title"], limit: 2 })).rows,
+  "base-url-trailing": async n => {
+    // A deployment path prefix must remain exact even with a copied trailing separator.
+    const c = connect(`${base}/ts/${n}///`, TOKEN, binding);
+    const session = await c.session();
+    const rows = (await c.read({ read: "Item", select: ["id", "title"], limit: 2 })).rows;
+    const applied = await c.apply({ apply: "Item.archive", target: { ids: [1] } }, { key: "prefix-archive-1" });
+    const operation = await c.operation("length", { text: "ready" });
+    const job = await c.jobs.status(JOB);
+    const head = await c.events.head("equipment");
+    const stream = c.stream("feed", { prompt: "hi" });
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    return { session, rows, applied, operation, job: job.status, head, chunks, result: await stream.result };
+  },
   "read-refused": n => thrown(() => clientFor(n).read({ read: "Item", select: ["id"] })),
   "read-contract-mismatch": n => thrown(() => clientFor(n).read({ read: "Item", select: ["id"] })),
   aggregate: n => clientFor(n).aggregate({ aggregate: "Item.count", input: { scope: "all" } }),
@@ -376,5 +390,22 @@ test("stream business failure parity retains partial chunks but never a result",
   }
   for (const lang of ["ts", "py"]) {
     assert.equal(recorded.get(`${lang}/stream-business-refusal`).filter(call => call.route === "/operation/stream").length, 4);
+  }
+});
+
+test("copied deployment base URL keeps its prefix and exactly one route separator", () => {
+  for (const outcome of [tsOutcome["base-url-trailing"], pyOutcome["base-url-trailing"]]) {
+    assert.equal(outcome.result.session.actorId, "7");
+    assert.deepEqual(outcome.result.rows, [{ id: 1, title: "Calibration" }]);
+    assert.equal(outcome.result.applied.ok, true);
+    assert.deepEqual(outcome.result.operation, { length: 5 });
+    assert.equal(outcome.result.job, "RUNNING");
+    assert.equal(outcome.result.head, "opaque:equipment-head");
+    assert.deepEqual(outcome.result.chunks, [{ text: "ready" }]);
+    assert.deepEqual(outcome.result.result, { tokens: 1 });
+  }
+  for (const lang of ["ts", "py"]) {
+    const routes = recorded.get(`${lang}/base-url-trailing`).map(call => call.route).filter(route => route !== "/capabilities");
+    assert.deepEqual(routes, ["/session", "/read", "/apply", "/operation", "/jobs/status", "/events/head", "/operation/stream"]);
   }
 });
