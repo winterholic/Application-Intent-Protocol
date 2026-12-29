@@ -47,6 +47,10 @@ test("summaries report success, correction edits and unavailable tokens honestly
   assert.equal(summary.totalEditLinesFromStart, 9);
   assert.deepEqual(summary.diagnosticCodes, ["DEF.UNKNOWN_FIELD"]);
   assert.equal(summary.tokens, null);
+  assert.equal(summary.wallClockMs, 3000, "legacy rounds without measured durations retain the prior lower bound");
+  const timed = summarize({ ...ledger, rounds: [...ledger.rounds.slice(0, 2), { ...ledger.rounds[2], durationMs: 250 }] });
+  assert.equal(timed.wallClockMs, 3250, "include the actual final evaluation duration, not only its start");
+  assert.equal(summarize({ ...ledger, rounds: [] }).wallClockMs, 0);
   assert.match(renderComparison([summary]), /unavailable/);
   const measured = summarize({ ...ledger, usage: validateUsage({ total: "900", source: "runtime usage report" }) });
   assert.equal(measured.tokens, 900);
