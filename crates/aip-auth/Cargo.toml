@@ -19,6 +19,9 @@ tokio = { version = "1", features = ["fs", "io-util", "sync", "time", "rt", "mac
 tokio-postgres = "0.7"
 
 [dev-dependencies]
+aip-definition = { path = "../aip-definition" }
+aip-migrate = { path = "../aip-migrate" }
+aip-sdk-gen = { path = "../aip-sdk-gen" }
 rsa = { version = "0.9", features = ["pem", "sha2"] }
 rand = "0.8"
 tempfile = "3"
