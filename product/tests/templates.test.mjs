@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import * as tools from "../tools/templates.mjs";
+import "./templates-variable.test.mjs"; // Local runner regressions are part of the existing template verification suite.
 
 const original = { templates: tools.templatesDir, cookbook: join(tools.root, "product/COOKBOOK.md") };
 const temp = mkdtempSync(join(tmpdir(), "aip-templates-test-"));
@@ -78,6 +79,13 @@ test("stale examples are detected: an edit without regeneration, a broken link, 
 
   mutatedCopy("manifest", (dir) => writeFileSync(join(dir, "order-extension/aip.app.json"), JSON.stringify({ name: "order-extension", version: "1.0.0", definition: "missing.aip" })));
   assert.match(tools.check().join("\n"), /order-extension: manifest invalid/u);
+  mutatedCopy("vars", (dir) => {
+    const path = join(dir, "private-notes/template.json");
+    const meta = JSON.parse(readFileSync(path, "utf8"));
+    delete meta.vars.firstId;
+    writeFileSync(path, JSON.stringify(meta));
+  });
+  assert.match(tools.check().join("\n"), /step uses \$firstId but template\.json has no vars\.firstId/u);
   tools.relocate(original);
 });
 
