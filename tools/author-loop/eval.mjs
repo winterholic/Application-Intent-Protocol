@@ -117,7 +117,14 @@ export async function evaluate(workspace) {
       } catch (error) {
         results.push({ name: "service start and schema/seed", ok: false, why: String(error.message ?? error).slice(0, 600) });
       } finally {
-        if (fixture) await fixture.stop();
+        if (fixture) {
+          try { await fixture.stop(); }
+          catch {
+            // A failed teardown must not erase the evaluated revision or be mistaken for success.
+            // The fixture's underlying subprocess error may contain connection details; retain a bounded reason.
+            results.push({ name: "fixture cleanup", ok: false, why: "fixture cleanup failed; inspect the isolated service and schema before continuing" });
+          }
+        }
       }
       round.scenarios = { passed: results.filter((r) => r.ok).length, total: oracle.scenarios.length, results };
       round.ok = results.length === oracle.scenarios.length && results.every((r) => r.ok);
