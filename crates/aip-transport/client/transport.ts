@@ -1042,8 +1042,11 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
               }
               terminal = { output: freezeDataTree(value.output), chunks };
             } else if (event.event === "error" && value?.ok === false && typeof value.code === "string") {
-              // The terminal failure keeps the server's own code; the chunks already yielded stay valid but the stream is not complete.
-              throw failure(value.code, value.code, { ...context, ...value });
+              // The terminal failure keeps the server's own code and supported diagnostics.
+              // Frame values do not carry the HTTP request identity; retain the validated response-header context.
+              const terminalFailure = { ok: false, code: value.code, msg: value.msg, retry: value.retry, appCode: value.appCode };
+              rememberRequestId(terminalFailure, response);
+              throw failure(value.code, value.code, terminalFailure);
             } else {
               throw failure("CLIENT.PROTOCOL_ERROR", "operation stream 프레임 종류 오류", context);
             }

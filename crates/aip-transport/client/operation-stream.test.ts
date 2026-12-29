@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createServer, type IncomingHttpHeaders, type ServerResponse } from "node:http";
 import { connectTypedExtensions } from "./typed.ts";
 import type { OperationBinding } from "../../aip-sdk-gen/sdk/generic.ts";
 
@@ -218,4 +219,138 @@ test("returning a retained iterator cancels result and leaves subsequent next ca
   await assert.rejects(stream.result, (error: any) => error.name === "AbortError");
   assert.deepEqual(await iterator.next(), { done: true, value: undefined });
   assert.equal(cancelled, true);
+});
+
+const REAL_REQUEST_ID = "ordinary-stream-001";
+const sseHeaders = { "content-type": "text/event-stream", "x-request-id": REAL_REQUEST_ID };
+type RecordedRequest = { path: string; body: unknown; headers: IncomingHttpHeaders };
+
+async function withLoopback(
+  write: (response: ServerResponse) => void,
+  run: (c: ReturnType<typeof client>, requests: RecordedRequest[]) => Promise<void>,
+): Promise<void> {
+  const requests: RecordedRequest[] = [];
+  const server = createServer((req, res) => {
+    void (async () => {
+      req.setEncoding("utf8");
+      let raw = "";
+      for await (const part of req) raw += part;
+      requests.push({ path: req.url ?? "", body: JSON.parse(raw), headers: req.headers });
+      if (req.url === "/session") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true, principal: { actorId: "1" }, remainingMs: 60000 }));
+      } else if (req.url === "/operation/stream") {
+        write(res);
+      } else {
+        res.writeHead(404, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, code: "WIRE.NOT_EXPOSED" }));
+      }
+    })().catch(() => res.destroy());
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const c = connectTypedExtensions(`http://127.0.0.1:${address.port}`, "token", binding);
+    await run(c, requests);
+  } finally {
+    const closed = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    server.closeAllConnections();
+    await closed;
+  }
+}
+
+function assertRealRequest(requests: RecordedRequest[]): void {
+  assert.deepEqual(requests.map(r => r.path), ["/session", "/operation/stream"]);
+  const request = requests[1];
+  assert.deepEqual(request.body, { operation: "chat", input: { prompt: "sample" } });
+  assert.equal(request.headers.accept, "text/event-stream");
+  assert.equal(request.headers["x-aip-contract"], fingerprint);
+  assert.equal(request.headers.authorization, "Bearer token");
+}
+
+test("real loopback stream delivers typed chunks and terminal result through fetch", { timeout: 5000 }, async () => {
+  await withLoopback(res => {
+    res.writeHead(200, sseHeaders);
+    res.write(chunk(1, "샘플"));
+    res.end(done({ tokens: 1 }, 1));
+  }, async (c, requests) => {
+    const stream = c.stream("chat", { prompt: "sample" });
+    const seen = [];
+    for await (const item of stream) seen.push(item);
+    assert.deepEqual(seen, [{ text: "샘플" }]);
+    assert.deepEqual(await stream.result, { tokens: 1 });
+    assertRealRequest(requests);
+  });
+});
+
+test("real loopback terminal failures retain HTTP correlation and supported diagnostics", { timeout: 5000 }, async () => {
+  for (const failureFrame of [
+    { ok: false, code: "WIRE.REQUEST_TIMEOUT", msg: "timed out", retry: "later" },
+    { ok: false, code: "WIRE.EXTENSION_REJECTED", msg: "Sample unavailable", appCode: "SAMPLE_UNAVAILABLE", retry: "never" },
+  ]) {
+    await withLoopback(res => {
+      res.writeHead(200, sseHeaders);
+      res.write(chunk(1, "partial"));
+      res.end(`event: error\ndata: ${JSON.stringify(failureFrame)}\n\n`);
+    }, async (c, requests) => {
+      const stream = c.stream("chat", { prompt: "sample" });
+      const iterator = stream[Symbol.asyncIterator]();
+      assert.deepEqual(await iterator.next(), { done: false, value: { text: "partial" } });
+      const checkFailure = (error: any) => {
+        assert.equal(error.code, failureFrame.code);
+        assert.equal(error.requestId, REAL_REQUEST_ID);
+        assert.equal(error.retry, failureFrame.retry);
+        if (failureFrame.appCode) {
+          assert.equal(error.appCode, failureFrame.appCode);
+          assert.equal(error.message, failureFrame.msg);
+        } else {
+          assert.equal(error.appCode, undefined);
+        }
+        return true;
+      };
+      await assert.rejects(iterator.next(), checkFailure);
+      await assert.rejects(stream.result, checkFailure);
+      assert.deepEqual(await iterator.next(), { done: true, value: undefined });
+      assertRealRequest(requests);
+    });
+  }
+});
+
+test("real loopback truncated response cannot publish a terminal result", { timeout: 5000 }, async () => {
+  await withLoopback(res => {
+    const payload = chunk(1, "partial") + done({ tokens: 1 }, 1);
+    res.writeHead(200, { ...sseHeaders, "content-length": Buffer.byteLength(payload) + 20, connection: "close" });
+    res.end(payload);
+  }, async (c, requests) => {
+    const stream = c.stream("chat", { prompt: "sample" });
+    const check = (error: any) => error.code === "CLIENT.NETWORK_ERROR" && error.requestId === REAL_REQUEST_ID;
+    await assert.rejects(async () => { for await (const _ of stream) { /* drain */ } }, check);
+    await assert.rejects(stream.result, check);
+    assertRealRequest(requests);
+  });
+});
+
+test("real loopback active abort closes stream transport and keeps original reason", { timeout: 5000 }, async () => {
+  let close!: () => void;
+  const closed = new Promise<void>(resolve => { close = resolve; });
+  await withLoopback(res => {
+    res.once("close", close);
+    res.writeHead(200, sseHeaders);
+    res.write(chunk(1, "partial"));
+  }, async (c, requests) => {
+    const controller = new AbortController();
+    const reason = new DOMException("stop sample", "AbortError");
+    const stream = c.stream("chat", { prompt: "sample" }, { signal: controller.signal });
+    const iterator = stream[Symbol.asyncIterator]();
+    assert.deepEqual(await iterator.next(), { done: false, value: { text: "partial" } });
+    controller.abort(reason);
+    await assert.rejects(iterator.next(), error => error === reason);
+    await assert.rejects(stream.result, error => error === reason);
+    await closed;
+    assertRealRequest(requests);
+  });
 });
