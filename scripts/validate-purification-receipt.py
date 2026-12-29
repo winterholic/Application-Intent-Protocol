@@ -9,7 +9,8 @@ exit_code 0 and output_sha256 (64 lowercase hexadecimal digits).
 
 By default this is a shape-only check. With --outputs, compare the recorded
 SHA-256 digests against retained local files named <stage-id>.log, one per
-required wrapper job. Neither mode executes stages, fetches CI results,
+required wrapper job. Only regular files are accepted; symbolic links and
+other file types are refused. Neither mode executes stages, fetches CI results,
 authenticates provenance, or confers RC/gate equivalence. Only use results from
 independently verified sources. Matching bytes do not prove the claims are true.
 """
@@ -17,7 +18,9 @@ independently verified sources. Matching bytes do not prove the claims are true.
 import argparse
 import hashlib
 import json
+import os
 import re
+import stat
 from pathlib import Path
 
 SCHEMA = "aip-purification-receipt/1"
@@ -104,21 +107,42 @@ def validate_receipt(receipt, expected_sha):
     return errors
 
 
+def _regular_output_digest(path):
+    """Hash one regular retained file, refusing links and non-file artifacts."""
+    metadata = path.lstat()
+    if not stat.S_ISREG(metadata.st_mode):
+        raise OSError("retained output is not a regular file")
+    # On supporting systems, refuse symbolic links at open and avoid waiting on
+    # a FIFO if the file changed after lstat. Verify identity before reading;
+    # portable fallbacks still reject different or non-regular opened files.
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    descriptor = os.open(path, flags)
+    try:
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(metadata, opened):
+            raise OSError("retained output changed while opening")
+        digest = hashlib.sha256()
+        with os.fdopen(descriptor, "rb", closefd=False) as source:
+            for chunk in iter(lambda: source.read(64 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+    finally:
+        os.close(descriptor)
+
+
 def verify_outputs(receipt, directory):
     """Compare retained bytes after receipt shape validation; no provenance verdict."""
     errors = []
     digests = {stage["id"]: stage["output_sha256"] for stage in receipt["stages"]}
     directory = Path(directory)
     for stage_id in REQUIRED_STAGES:
-        digest = hashlib.sha256()
         try:
-            with (directory / f"{stage_id}.log").open("rb") as source:
-                for chunk in iter(lambda: source.read(64 * 1024), b""):
-                    digest.update(chunk)
+            digest = _regular_output_digest(directory / f"{stage_id}.log")
         except OSError:
             errors.append(f"{stage_id}: retained output is missing or unreadable")
             continue
-        if digest.hexdigest() != digests[stage_id]:
+        if digest != digests[stage_id]:
             errors.append(f"{stage_id}: retained output SHA-256 differs from receipt")
     return errors
 

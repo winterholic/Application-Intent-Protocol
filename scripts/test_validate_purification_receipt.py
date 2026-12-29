@@ -4,8 +4,11 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import re
 import runpy
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -224,6 +227,51 @@ class PurificationReceiptTests(unittest.TestCase):
         self.assertIs(result["outputs_verified"], False)
         self.assertIn("relational: stage is not completed", result["errors"])
         self.assertEqual(len(result["errors"]), 1)
+
+
+    def _run_nonregular_output_case(self, make_nonregular):
+        value = receipt()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            outputs = root / "outputs"
+            outputs.mkdir()
+            payload = b"synthetic output"
+            for stage in value["stages"]:
+                stage["output_sha256"] = hashlib.sha256(payload).hexdigest()
+                (outputs / f'{stage["id"]}.log').write_bytes(payload)
+            receipt_path = root / "receipt.json"
+            receipt_path.write_text(json.dumps(value))
+            target = outputs / "relational.log"
+            target.unlink()
+            make_nonregular(root, target, payload)
+            # Exercise actual CLI and timeout so a regression that opens a
+            # named pipe without a writer cannot hang the test suite.
+            result = subprocess.run(
+                [sys.executable, "-B", str(SCRIPT), "--sha", SHA,
+                 "--receipt", str(receipt_path), "--outputs", str(outputs)],
+                capture_output=True, text=True, timeout=5,
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            output = json.loads(result.stdout)
+            self.assertIs(output["outputs_verified"], False)
+            self.assertEqual(output["errors"], ["relational: retained output is missing or unreadable"])
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlinks unavailable")
+    def test_retained_output_refuses_symbolic_link_even_when_digest_matches(self):
+        def make_symlink(root, target, payload):
+            outside = root / "outside.log"
+            outside.write_bytes(payload)
+            try:
+                target.symlink_to(outside)
+            except (NotImplementedError, OSError):
+                self.skipTest("symlink creation unavailable on this platform")
+        self._run_nonregular_output_case(make_symlink)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "named pipes unavailable")
+    def test_retained_output_refuses_named_pipe_without_waiting_for_writer(self):
+        def make_fifo(_root, target, _payload):
+            os.mkfifo(target)
+        self._run_nonregular_output_case(make_fifo)
 
 
 if __name__ == "__main__":
