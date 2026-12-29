@@ -10,7 +10,7 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
-from aip_sdk import AipError, connect
+from aip_sdk import AipError, ExtensionRejected, connect
 
 FP = "a" * 64
 DEPS = {"worker": [], "authorization": ["database", "principal", "deployment"]}
@@ -323,6 +323,82 @@ class OperationStreamTerminalTests(unittest.TestCase):
                     self.assertEqual(list(stream), [])
                     self.assertEqual(stream.result, {"tokens": 0})
 
+
+
+class OperationStreamBusinessRefusalTests(unittest.TestCase):
+    @staticmethod
+    def refusal(body, header="req_header_123456"):
+        frame = ("event: error\ndata: " + json.dumps({"ok": False, **body}, ensure_ascii=False) + "\n\n").encode()
+        headers = {"content-type": "text/event-stream"}
+        if header is not None:
+            headers["x-request-id"] = header
+        return 200, headers, [chunk(1, "part"), frame]
+
+    def assert_unfinished(self, stream):
+        with self.assertRaises(AipError) as raised:
+            stream.result
+        self.assertEqual(raised.exception.code, "CLIENT.STREAM_UNFINISHED")
+
+    def test_business_terminal_uses_existing_typed_refusal_and_header_identity(self):
+        message = "재고가 부족합니다"
+        server = Server([self.refusal({"code": "WIRE.EXTENSION_REJECTED", "appCode": "INSUFFICIENT_STOCK",
+                                       "msg": message, "retry": "never", "requestId": "req_body_123456"})])
+        with server.open() as url:
+            stream = connect(url, "tok", FP).stream("chat", {"prompt": "hi"})
+            self.assertEqual(next(stream), {"text": "part"})
+            with self.assertRaises(ExtensionRejected) as raised:
+                next(stream)
+            self.assertEqual((raised.exception.code, raised.exception.app_code, str(raised.exception),
+                              raised.exception.request_id, raised.exception.retry),
+                             ("WIRE.EXTENSION_REJECTED", "INSUFFICIENT_STOCK", message, "req_header_123456", "never"))
+            self.assert_unfinished(stream)
+            with self.assertRaises(StopIteration):
+                next(stream)
+        self.assertEqual(sum(path == "/operation/stream" for path, _, _ in server.calls), 1)
+
+    def test_malformed_business_or_nonbusiness_refusals_hide_diagnostics(self):
+        cases = [
+            ("WIRE.EXTENSION_REJECTED", "bad.lower", "private text", "always", "req_header_123456", None),
+            ("WIRE.EXTENSION_REJECTED", "VALID", "bad\u200btext", "later", None, "later"),
+            ("WIRE.EXTENSION_REJECTED", "VALID", "", "check-first", "bad id", "check-first"),
+            ("WIRE.EXTENSION_ERROR", "VALID", "private text", "reauthenticate", "req_header_123456", "reauthenticate"),
+        ]
+        server = Server([self.refusal({"code": code, "appCode": app, "msg": msg, "retry": retry,
+                                       "requestId": "req_body_123456"}, header)
+                         for code, app, msg, retry, header, _ in cases])
+        with server.open() as url:
+            client = connect(url, "tok", FP)
+            for code, app, msg, retry, header, expected_retry in cases:
+                with self.subTest(code=code, app=app, header=header):
+                    stream = client.stream("chat", {"prompt": "hi"})
+                    self.assertEqual(next(stream), {"text": "part"})
+                    with self.assertRaises(AipError) as raised:
+                        next(stream)
+                    self.assertNotIsInstance(raised.exception, ExtensionRejected)
+                    self.assertEqual((raised.exception.code, raised.exception.app_code, str(raised.exception),
+                                      raised.exception.request_id, raised.exception.retry),
+                                     (code, None, code, header if header == "req_header_123456" else None, expected_retry))
+                    self.assert_unfinished(stream)
+        self.assertEqual(sum(path == "/operation/stream" for path, _, _ in server.calls), len(cases))
+
+    def test_async_business_refusal_without_header_retains_only_valid_fields(self):
+        async def run(url):
+            client = connect(url, "tok", FP)
+            async with client.astream("chat", {"prompt": "hi"}) as stream:
+                seen = []
+                with self.assertRaises(ExtensionRejected) as raised:
+                    async for part in stream:
+                        seen.append(part)
+                self.assertEqual(seen, [{"text": "part"}])
+                self.assertEqual((raised.exception.app_code, str(raised.exception), raised.exception.request_id,
+                                  raised.exception.retry), ("CAPACITY_FULL", "No capacity", None, None))
+                self.assert_unfinished(stream)
+
+        server = Server([self.refusal({"code": "WIRE.EXTENSION_REJECTED", "appCode": "CAPACITY_FULL",
+                                       "msg": "No capacity", "retry": "invalid", "requestId": "req_body_123456"}, None)])
+        with server.open() as url:
+            asyncio.run(run(url))
+        self.assertEqual(sum(path == "/operation/stream" for path, _, _ in server.calls), 1)
 
 if __name__ == "__main__":
     unittest.main()
