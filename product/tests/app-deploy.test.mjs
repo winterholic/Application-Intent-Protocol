@@ -147,6 +147,44 @@ for (const mutation of ["worker-path", "worker-language", "worker-runtime", "iso
   await assert.rejects(module.prepareCommand({ root: f.root, action: "serve", config: f.configPath }, f.environment), e => e.code && !e.message.includes("NEVER_PRINT_THIS"));
 });
 
+
+test("preflight resolves a relative external worker runtime from the verified package cwd", async t => {
+  // A real availability check is part of preflight; do not replace the host
+  // isolation tool with a test executable. The actual launch remains a
+  // separate engine probe and is deliberately not exercised here.
+  const isolation = process.platform === "linux"
+    ? spawnSync("bwrap", ["--version"], { stdio: "ignore", timeout: 10_000 })
+    : spawnSync("/bin/sh", ["-c", "test -x /usr/bin/sandbox-exec"], { stdio: "ignore", timeout: 10_000 });
+  if (isolation.error || isolation.status !== 0) {
+    t.skip("host isolation availability check unavailable");
+    return;
+  }
+  const f = await fixture(t);
+  const runtime = join(f.base, "runtime");
+  await mkdir(runtime);
+  await symlink(process.execPath, join(runtime, "node"));
+  // The immutable package and external runtime are siblings. The deploy tool
+  // is invoked from the test runner's checkout, not the package directory.
+  assert.notEqual(process.cwd(), f.root);
+  const expectedBinary = join(f.root, "bin/aip");
+  for (const executable of ["../runtime/node", join(runtime, "node")]) {
+    f.config.workers.runtime_executable = executable;
+    await writeFile(f.configPath, JSON.stringify(f.config));
+    for (const action of ["preflight", "serve"]) {
+      const prepared = await module.prepareCommand({ root: f.root, action, config: f.configPath }, f.environment);
+      assert.equal(prepared.root, f.root);
+      assert.equal(prepared.binary, expectedBinary);
+      assert.deepEqual(prepared.args, action === "preflight"
+        ? ["service", "check", join(f.root, "app/app.aip")]
+        : ["service", "serve", join(f.root, "app/app.aip"), "--config", f.configPath]);
+    }
+  }
+  // The matching package-relative executable must really be available.
+  f.config.workers.runtime_executable = "../runtime/missing-node";
+  await writeFile(f.configPath, JSON.stringify(f.config));
+  await assert.rejects(module.prepareCommand({ root: f.root, action: "preflight", config: f.configPath }, f.environment), {code:"RUNTIME_MISSING"});
+});
+
 test("readiness requires successful status and refuses redirects", async t => {
   assert.equal(typeof module.probe, "function");
   let status = 503;

@@ -257,8 +257,8 @@ function requireEnv(config, migration, environment) {
   if (typeof name !== "string" || /^[A-Za-z_][A-Za-z0-9_]*$/u.exec(name)?.[0] !== name) fail("BAD_CONFIG", "DB 환경 변수 이름을 명시하십시오");
   if (!Object.hasOwn(environment, name) || typeof environment[name] !== "string" || !environment[name].trim()) fail("ENV_MISSING", "필수 DB 환경 변수가 없습니다 (값은 출력하지 않음)");
 }
-function executable(program, args) {
-  const result = spawnSync(program, args, { stdio: "ignore", timeout: 10_000 });
+function executable(program, args, cwd) {
+  const result = spawnSync(program, args, { cwd, stdio: "ignore", timeout: 10_000 });
   if (result.error || result.signal || result.status !== 0) fail("RUNTIME_MISSING", "필수 runtime 또는 격리 도구의 사전 검사 실패");
 }
 
@@ -298,9 +298,11 @@ export async function prepareCommand({ root: input, action, config: configInput,
     const isolation = worker.isolation ?? "auto";
     if (!(process.platform === "linux" ? ["auto", "linux_bubblewrap"] : ["auto", "mac_sandbox"]).includes(isolation)) fail("WORKER_ISOLATION", "이 배포 도구는 완전한 OS worker 격리를 요구합니다");
     if (["preflight", "serve"].includes(action)) {
-      executable(worker.runtime_executable ?? (extensions.language === "node" ? "node" : "python3"), ["--version"]);
+      // Run the same relative executable/PATH resolution as the engine,
+      // which runDeployment starts in the verified package root.
+      executable(worker.runtime_executable ?? (extensions.language === "node" ? "node" : "python3"), ["--version"], pkg.root);
       // Availability only; the engine performs the actual isolation policy validation when serving.
-      executable(process.platform === "linux" ? "bwrap" : "/bin/sh", process.platform === "linux" ? ["--version"] : ["-c", "test -x /usr/bin/sandbox-exec"]);
+      executable(process.platform === "linux" ? "bwrap" : "/bin/sh", process.platform === "linux" ? ["--version"] : ["-c", "test -x /usr/bin/sandbox-exec"], pkg.root);
     }
   } else if (config.workers) fail("WORKER_CONFIG", "앱 manifest에 없는 worker는 활성화할 수 없습니다");
   if (action === "migrate" && (typeof acknowledged !== "string" || !/^[a-f0-9]{64}$/u.test(acknowledged) || acknowledged.length !== 64)) fail("DIGEST_REQUIRED", "plan에서 확인한 64자리 digest를 --digest로 명시하십시오");
