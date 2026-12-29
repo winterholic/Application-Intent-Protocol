@@ -24,6 +24,10 @@ pub const IMPLEMENTATION: &str = "workflow";
 /// Running children of one workflow at a time, across all its steps.
 pub const MAX_PARALLEL: usize = 16;
 pub const MAX_WORKFLOW_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+// Same existing limits as definition workflow_facts; cross-crate admission tests
+// compile the boundary definitions, without adding a product compiler dependency.
+const MAX_WORKFLOW_STEPS: usize = 32;
+const MAX_WORKFLOW_INSTANCES: usize = 256;
 const STEP_STATES: &str = "'PENDING','DISPATCHED','WAITING','SUCCEEDED','FAILED','CANCELLED','SKIPPED','UNKNOWN'";
 
 pub fn ddl(schema: &str) -> Result<String, Error> {
@@ -113,33 +117,66 @@ impl Spec {
             "collect" => false,
             _ => return None,
         };
-        let mut steps = vec![];
-        for step in flow["steps"].as_array()? {
-            let name = step["name"].as_str()?.to_string();
-            let after = step["after"].as_array()?.iter().map(|a| a.as_str().map(str::to_string)).collect::<Option<Vec<_>>>()?;
-            let kind = if let Some(operation) = step["operation"].as_str() {
-                let mut with = vec![];
-                for (field, fact) in step["with"].as_object()? {
-                    with.push((field.clone(), source(fact)?));
-                }
-                let each = match step.get("each") {
-                    None | Some(Value::Null) => None,
-                    Some(each) => Some(Each {
-                        over: source(&each["over"])?,
-                        var: each["as"].as_str()?.to_string(),
-                        max: usize::try_from(each["max"].as_i64()?).ok().filter(|n| (1..=MAX_PARALLEL).contains(n))?,
-                        bound: usize::try_from(each["bound"].as_i64()?).ok().filter(|n| (1..=64).contains(n))?,
-                    }),
-                };
-                Kind::Job { operation: operation.to_string(), with, each }
-            } else {
-                let wait = step.get("wait")?;
-                Kind::Wait { signal: wait["signal"].as_str()?.to_string(), timeout_ms: wait["timeoutMs"].as_i64().filter(|ms| *ms >= 1000)? }
-            };
-            steps.push(StepSpec { name, after, kind });
-        }
-        if steps.is_empty() {
+        let declarations = flow["steps"].as_array()?;
+        if !(1..=MAX_WORKFLOW_STEPS).contains(&declarations.len()) {
             return None;
+        }
+        let mut steps = vec![];
+        let mut prior = BTreeSet::new();
+        let mut signals = BTreeSet::new();
+        let mut instances = 0usize;
+        for step in declarations {
+            let name = step["name"].as_str()?.to_string();
+            if name.is_empty() || name == "input" || name.len() > 64 || prior.contains(&name) {
+                return None;
+            }
+            let after = step["after"].as_array()?.iter().map(|a| a.as_str().map(str::to_string)).collect::<Option<Vec<_>>>()?;
+            // Compiled facts preserve declaration order: dependencies must be
+            // earlier, distinct steps. Refuse malformed graphs before planning.
+            let mut dependencies = BTreeSet::new();
+            if after.iter().any(|dependency| !prior.contains(dependency) || !dependencies.insert(dependency)) {
+                return None;
+            }
+            let operation = step.get("operation").filter(|value| !value.is_null());
+            let wait = step.get("wait").filter(|value| !value.is_null());
+            let kind = match (operation, wait) {
+                (Some(operation), None) => {
+                    let operation = operation.as_str().filter(|name| !name.is_empty())?;
+                    let mut with = vec![];
+                    for (field, fact) in step["with"].as_object()? {
+                        with.push((field.clone(), source(fact)?));
+                    }
+                    let each = match step.get("each") {
+                        None | Some(Value::Null) => None,
+                        Some(each) => Some(Each {
+                            over: source(&each["over"])?,
+                            var: each["as"].as_str()?.to_string(),
+                            max: usize::try_from(each["max"].as_i64()?).ok().filter(|n| (1..=MAX_PARALLEL).contains(n))?,
+                            bound: usize::try_from(each["bound"].as_i64()?).ok().filter(|n| (1..=64).contains(n))?,
+                        }),
+                    };
+                    instances += each.as_ref().map_or(1, |each| each.bound);
+                    Kind::Job { operation: operation.to_string(), with, each }
+                }
+                (None, Some(wait)) => {
+                    if step.get("each").is_some_and(|value| !value.is_null()) {
+                        return None;
+                    }
+                    let signal = wait["signal"].as_str().filter(|name| !name.is_empty())?.to_string();
+                    if !signals.insert(signal.clone()) {
+                        return None;
+                    }
+                    let timeout_ms = wait["timeoutMs"].as_i64().filter(|ms| (1000..=expire_ms).contains(ms))?;
+                    instances += 1;
+                    Kind::Wait { signal, timeout_ms }
+                }
+                _ => return None,
+            };
+            if instances > MAX_WORKFLOW_INSTANCES {
+                return None;
+            }
+            prior.insert(name.clone());
+            steps.push(StepSpec { name, after, kind });
         }
         let mut result = vec![];
         for (field, fact) in flow["result"].as_object()? {
