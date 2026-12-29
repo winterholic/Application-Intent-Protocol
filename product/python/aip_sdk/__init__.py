@@ -1881,6 +1881,10 @@ class _Jobs:
         return {"accepted": True, "replayed": reply["replayed"]}
 
     def result(self, id: str) -> Any:
+        return self._result(id)
+
+    def _result(self, id: str, expected: Optional[tuple[str, dict[str, Any], str]] = None) -> Any:
+        expected_operation = expected[0] if expected is not None else None
         if not _job_text(id):
             raise AipError("WIRE.BAD_VALUE", "Invalid job id")
         generation = self._client._session_generation
@@ -1899,10 +1903,14 @@ class _Jobs:
         # A catalog with known descriptors cannot validate an unbound result.
         # Omitting operation used to bypass the descriptor check entirely.
         # Only descriptor-less older catalogs retain the optional identity fields.
-        typed_catalog = bool(operations)
+        # Generated typed helpers additionally bind the requested operation
+        # to the original receipt, even when two jobs have identical outputs.
+        # The dynamic result(id) retains descriptor-less legacy compatibility.
+        require_identity = bool(operations) or expected_operation is not None
         if ("output" not in reply
-                or ((typed_catalog or "id" in reply) and ("id" not in reply or reply["id"] != id))
-                or ((typed_catalog or "operation" in reply) and not _job_text(operation))):
+                or ((require_identity or "id" in reply) and ("id" not in reply or reply["id"] != id))
+                or ((require_identity or "operation" in reply) and not _job_text(operation))
+                or (expected_operation is not None and operation != expected_operation)):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job result response", _request_id(reply), _retry(reply))
         descriptor = operations.get(operation) if isinstance(operation, str) else None
         if descriptor is not None:
@@ -1914,6 +1922,13 @@ class _Jobs:
                 raise AipError("CLIENT.PROTOCOL_ERROR", "Job result does not match the generated contract", _request_id(reply), _retry(reply)) from None
         elif operations and "operation" in reply:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Job result operation is not in the discovered contract", _request_id(reply), _retry(reply))
+        if expected is not None:
+            # Validate the generated contract even for an older server whose
+            # catalog has no descriptors, preserving the receipt's diagnostics.
+            try:
+                validate_operation_output(reply["output"], expected[1], expected[2])
+            except AipError:
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Job result does not match the generated contract", _request_id(reply), _retry(reply)) from None
         return reply["output"]
 
     def wait(self, id: str, timeout: float = 30.0, interval: float = 0.2) -> JobRun:
@@ -2185,6 +2200,11 @@ class _Events:
             cursor = page["cursor"]
             if not page["events"]:
                 time.sleep(interval)
+
+
+def _generated_job_result(client: Client, id: str, operation: str, output: dict[str, Any], wire: str) -> Any:
+    """Internal binding helper: validate the job identity and output before dropping receipt metadata."""
+    return client.jobs._result(id, (operation, output, wire))
 
 
 def connect(base_url: str, token: Optional[str], contract_fingerprint: Optional[str] = None, **options: Any) -> Client:

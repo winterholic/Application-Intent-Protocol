@@ -1,0 +1,35 @@
+// Independent durable job result identity fixture: distinct workflows intentionally return the same shape.
+actor principal
+
+operation job prepare {
+  input { name: Text }
+  output { count: Int; note: Text?; owner: principal.Id }
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "draft.prepare"
+}
+operation job publish {
+  input { name: Text }
+  output { count: Int; note: Text?; owner: principal.Id }
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "draft.publish"
+}
+operation job clearDraft {
+  input { name: Text }
+  output {}
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "draft.clear"
+}
+operation job archiveDraft {
+  input { name: Text }
+  output {}
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "draft.archive"
+}
