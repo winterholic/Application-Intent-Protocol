@@ -83,6 +83,17 @@ pub fn validate_range(field: &Value, value: &Value, code: &'static str) -> Resul
 // Compatibility exports; extension value domains are independent of SQL conversion.
 pub use aip_definition::value_domain::{valid_float, valid_int64, valid_list, valid_record};
 
+/// Equality filters require an explicit value. Other scalar domains already
+/// reject missing values through their historical type validation; Json is
+/// the exception because JSON null is a valid value, not an absent key.
+#[doc(hidden)]
+pub fn require_equality_filter_value(field: &str, ty: &str, present: bool) -> Result<(), Reject> {
+    if !present && ty.trim_end_matches('?') == "Json" {
+        return Err(Reject { code: "WIRE.BAD_VALUE", msg: format!("필드 `{field}`: eq 값 필요") });
+    }
+    Ok(())
+}
+
 pub fn parse(facts: &Value, ty: &str, value: &Value) -> Result<(String, &'static str), Reject> {
     let base = ty.trim_end_matches('?');
     if let Some((precision, scale)) = decimal_type(base) {
