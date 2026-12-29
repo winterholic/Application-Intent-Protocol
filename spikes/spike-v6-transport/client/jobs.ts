@@ -320,13 +320,17 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     }
   }
 
-  async function status(id: string): Promise<JobReceipt> {
+  async function readStatus(id: string, signal?: AbortSignal): Promise<JobReceipt> {
     if (!validJobId(id)) throw error("WIRE.BAD_VALUE", "job id 형식이 잘못되었습니다");
-    const response = await send<Record<string, unknown>>("/jobs/status", { id });
+    const response = await send<Record<string, unknown>>("/jobs/status", { id }, signal);
     const run = snapshotReceiptField(response, "run");
     validateStatus(run, response);
     if (run.id !== id || !Object.hasOwn(operations, run.operation) || operations[run.operation as keyof O].lifetime !== "durable") throw failure("CLIENT.PROTOCOL_ERROR", "응답 job id 또는 operation이 요청과 다릅니다", response);
     return receiptOf(run);
+  }
+
+  async function status(id: string): Promise<JobReceipt> {
+    return readStatus(id);
   }
 
   const ACTIVE = new Set<JobStatus>(["QUEUED", "RUNNING", "CANCEL_REQUESTED"]);
@@ -342,18 +346,46 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       throw error("WIRE.BAD_VALUE", "job wait 시간이 잘못되었습니다");
     }
     const signal = options.signal;
-    const deadline = Date.now() + timeoutMs;
-    for (;;) {
-      signal?.throwIfAborted();
-      const receipt = await status(id);
-      const remaining = deadline - Date.now();
-      if (!ACTIVE.has(receipt.status) || remaining <= 0) return receipt;
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, Math.min(intervalMs, remaining));
-        const onAbort = () => { clearTimeout(timer); reject(signal?.reason ?? new DOMException("job wait가 취소되었습니다", "AbortError")); };
-        signal?.addEventListener("abort", onAbort, { once: true });
+    const scope = eventScope?.();
+    const controller = new AbortController();
+    const abortCaller = () => controller.abort(signal?.reason);
+    const abortScope = () => controller.abort(scope?.reason);
+    const stop = controller.signal;
+    signal?.addEventListener("abort", abortCaller, { once: true });
+    scope?.addEventListener("abort", abortScope, { once: true });
+    if (signal?.aborted) abortCaller();
+    if (scope?.aborted) abortScope();
+    let rejectAbort: (() => void) | undefined;
+    const deadline = performance.now() + timeoutMs;
+    try {
+      stop.throwIfAborted();
+      // Race the transport as well: an injected transport need not honor its
+      // signal. A wait is read-only and belongs to its original session scope.
+      const cancelled = new Promise<never>((_, reject) => {
+        rejectAbort = () => reject(stop.reason);
+        stop.addEventListener("abort", rejectAbort, { once: true });
       });
-      if (Date.now() >= deadline) return receipt;
+      for (;;) {
+        stop.throwIfAborted();
+        const receipt = await Promise.race([readStatus(id, stop), cancelled]);
+        stop.throwIfAborted();
+        const remaining = deadline - performance.now();
+        if (!ACTIVE.has(receipt.status) || remaining <= 0) return receipt;
+        const wakeAt = performance.now() + Math.min(intervalMs, remaining);
+        // A finite polling interval can exceed the platform's maximum timer
+        // delay. Sleep in bounded chunks instead of accidentally polling in
+        // a tight loop when the platform truncates an oversized delay.
+        while (performance.now() < wakeAt) {
+          const delay = Math.min(wakeAt - performance.now(), 2_147_483_647);
+          if (!await wait(delay, stop)) stop.throwIfAborted();
+        }
+        stop.throwIfAborted();
+        if (performance.now() >= deadline) return receipt;
+      }
+    } finally {
+      signal?.removeEventListener("abort", abortCaller);
+      scope?.removeEventListener("abort", abortScope);
+      if (rejectAbort) stop.removeEventListener("abort", rejectAbort);
     }
   }
 

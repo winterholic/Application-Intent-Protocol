@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createServer, type IncomingHttpHeaders, type ServerResponse } from "node:http";
 import { connect } from "../../../product/sdk/index.ts";
 
 const fingerprint = "c".repeat(64);
@@ -83,4 +84,139 @@ test("jobs.wait can be cancelled by its signal", async () => {
   const waiting = c.jobs.wait(jobId, { timeoutMs: 60_000, intervalMs: 10_000, signal: controller.signal });
   setTimeout(() => controller.abort(new Error("stop")), 30);
   await assert.rejects(waiting, { message: "stop" });
+});
+
+type WaitRequest = { path: string; body: unknown; headers: IncomingHttpHeaders };
+const waitJson = (res: ServerResponse, body: unknown) => {
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+};
+async function withWaitLoopback(
+  status: (res: ServerResponse, request: WaitRequest) => void,
+  check: (c: ReturnType<typeof client>, requests: WaitRequest[]) => Promise<void>,
+): Promise<void> {
+  const requests: WaitRequest[] = [];
+  const server = createServer((req, res) => {
+    void (async () => {
+      req.setEncoding("utf8");
+      let raw = "";
+      for await (const part of req) raw += part;
+      const request = { path: req.url ?? "", headers: req.headers, body: JSON.parse(raw) };
+      requests.push(request);
+      if (req.url === "/session") {
+        waitJson(res, { ok: true, principal: { actorId: "1" }, remainingMs: 60_000 });
+      } else if (req.url === "/jobs/status") {
+        status(res, request);
+      } else {
+        waitJson(res, { ok: false, code: "WIRE.NOT_EXPOSED" });
+      }
+    })().catch(() => res.destroy());
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const c = connect(`http://127.0.0.1:${address.port}`, "token", binding as any);
+    await check(c, requests);
+  } finally {
+    const closed = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    server.closeAllConnections();
+    await closed;
+  }
+}
+
+function deferred(): { promise: Promise<void>; settle: () => void } {
+  let settle!: () => void;
+  const promise = new Promise<void>(resolve => { settle = resolve; });
+  return { promise, settle };
+}
+
+async function boundedOutcome(pending: Promise<unknown>): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      pending.then(value => value, error => error),
+      new Promise(resolve => { timer = setTimeout(() => resolve("pending"), 1000); }),
+    ]);
+  } finally { if (timer !== undefined) clearTimeout(timer); }
+}
+
+test("real job wait preserves normal completion and timeout zero last observation", { timeout: 5000 }, async () => {
+  let statusCalls = 0;
+  await withWaitLoopback(res => waitJson(res, run(++statusCalls === 1 ? "RUNNING" : "SUCCEEDED")), async (c: any, requests) => {
+    const active = await c.jobs.wait(jobId, { timeoutMs: 0 });
+    assert.equal(active.status, "RUNNING");
+    assert.equal(statusCalls, 1);
+    const terminal = await c.jobs.wait(jobId, { timeoutMs: 5000, intervalMs: 5 });
+    assert.equal(terminal.status, "SUCCEEDED");
+    assert.deepEqual(requests.map(r => r.path), ["/session", "/jobs/status", "/jobs/status"]);
+    assert.deepEqual(requests.slice(1).map(r => r.body), [{ id: jobId }, { id: jobId }]);
+  });
+});
+
+test("real job wait abort cancels its held status request without another poll or job mutation", { timeout: 5000 }, async () => {
+  const received = deferred();
+  const closed = deferred();
+  await withWaitLoopback(res => {
+    res.once("close", closed.settle);
+    res.writeHead(200, { "content-type": "application/json" });
+    res.flushHeaders();
+    received.settle();
+  }, async (c: any, requests) => {
+    const controller = new AbortController();
+    const reason = new DOMException("stop job wait", "AbortError");
+    const waiting = c.jobs.wait(jobId, { timeoutMs: 5000, intervalMs: 500, signal: controller.signal });
+    // Observe rejection even when the baseline has to close the server during cleanup.
+    waiting.catch(() => {});
+    await received.promise;
+    controller.abort(reason);
+    assert.equal(await boundedOutcome(waiting), reason);
+    await closed.promise;
+    assert.deepEqual(requests.map(r => r.path), ["/session", "/jobs/status"]);
+    assert.deepEqual(requests[1].body, { id: jobId });
+  });
+});
+
+test("real job wait cannot resume polling after same-principal session renewal", { timeout: 5000 }, async () => {
+  const received = deferred();
+  let statusCalls = 0;
+  await withWaitLoopback(res => {
+    waitJson(res, run(++statusCalls === 1 ? "RUNNING" : "SUCCEEDED"));
+    if (statusCalls === 1) received.settle();
+  }, async (c: any, requests) => {
+    const waiting = c.jobs.wait(jobId, { timeoutMs: 5000, intervalMs: 500 });
+    waiting.catch(() => {});
+    await received.promise;
+    // Let the real client consume the first response, well before its next poll.
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await c.replaceSession("replacement-token");
+    const outcome = await boundedOutcome(waiting);
+    assert.equal((outcome as Error).name, "ScopeChanged");
+    assert.equal(statusCalls, 1);
+    assert.deepEqual(requests.map(r => r.path), ["/session", "/jobs/status", "/session"]);
+    assert.equal(requests[1].headers.authorization, "Bearer token");
+    assert.equal(requests[2].headers.authorization, "Bearer replacement-token");
+  });
+});
+
+test("real job wait keeps a finite long interval instead of overflowing into immediate polls", { timeout: 5000 }, async () => {
+  const received = deferred();
+  let statusCalls = 0;
+  await withWaitLoopback(res => {
+    waitJson(res, run(++statusCalls === 1 ? "RUNNING" : "SUCCEEDED"));
+    if (statusCalls === 1) received.settle();
+  }, async (c: any, requests) => {
+    const controller = new AbortController();
+    const reason = new DOMException("stop long job wait", "AbortError");
+    const waiting = c.jobs.wait(jobId, { timeoutMs: 3_000_000_000, intervalMs: 3_000_000_000, signal: controller.signal });
+    waiting.catch(() => {});
+    await received.promise;
+    await new Promise(resolve => setTimeout(resolve, 50));
+    controller.abort(reason);
+    assert.equal(await boundedOutcome(waiting), reason);
+    assert.deepEqual(requests.map(r => r.path), ["/session", "/jobs/status"]);
+  });
 });
