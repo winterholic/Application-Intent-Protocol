@@ -14,7 +14,8 @@ import urllib.request
 from typing import Any, Generator, Generic, Iterator, Optional, TypeVar, cast
 
 from . import (
-    AipError, SDK_IDENTITY, _OPENER, _check_url, _encode_request, _reply_request_id, validate_operation_output,
+    AipError, SDK_IDENTITY, _Body, _OPENER, _check_url, _encode_request, _reply_request_id, _retry,
+    extension_rejection, validate_operation_output,
 )
 from ._read_sse import _Cancelled, _frames, _parse_json, _refusal
 
@@ -173,8 +174,19 @@ class OperationStream(Generic[ChunkT, OutputT]):
                         except AipError as error:
                             raise AipError(error.code, "Operation stream output does not match the generated contract", request_id) from None
                     elif event == "error" and value.get("ok") is False and isinstance(value.get("code"), str):
-                        # The terminal failure keeps the server's own code; chunks already yielded do not make a result.
-                        raise AipError(value["code"], None, request_id, value.get("retry") if isinstance(value.get("retry"), str) else None)
+                        # The HTTP header owns correlation for all frames. Reuse the ordinary
+                        # business-rejection validator without taking identity or diagnostics from an
+                        # unvalidated frame. Previously the server's actionable app code was lost.
+                        if value["code"] == "WIRE.EXTENSION_REJECTED":
+                            business = _Body(ok=False, code=value["code"], appCode=value.get("appCode"),
+                                             msg=value.get("msg"), retry=value.get("retry"))
+                            business.request_id = request_id
+                            rejection = extension_rejection(business)
+                            if rejection is not None:
+                                raise rejection
+                        # Keep the platform classification, but never expose malformed business
+                        # text or unofficial retry guidance. A failure never publishes a result.
+                        raise AipError(value["code"], None, request_id, _retry(value))
                     else:
                         raise AipError("CLIENT.PROTOCOL_ERROR", "Unknown operation stream frame", request_id)
                 guard()
