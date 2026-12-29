@@ -432,7 +432,11 @@ async function buildAndPack(workRoot, suppliedPackage) {
   const output = join(workRoot, "sdk-package");
   const packDir = join(workRoot, "pack");
   await mkdir(packDir, { recursive: true });
-  run(process.execPath, [join(productDir, "tools", "build-sdk.mjs"), "--out", output], "sdk-build");
+  // The smoke process and its generated consumer use the validated override from releaseConfig().
+  // Preserve the narrow child environment: only the selected non-secret npm identity is forwarded.
+  run(process.execPath, [join(productDir, "tools", "build-sdk.mjs"), "--out", output], "sdk-build", {
+    env: childEnv(process.env.AIP_NPM_PACKAGE ? { AIP_NPM_PACKAGE: sdkName } : {}),
+  });
   const packed = run("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", packDir, output], "pack");
   let result;
   try {
