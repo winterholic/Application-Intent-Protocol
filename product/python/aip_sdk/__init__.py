@@ -272,6 +272,15 @@ def _encode_request(body: Any) -> bytes:
         raise AipError("WIRE.BAD_VALUE", "Invalid request JSON") from None
 
 
+def _generated_input_object(value: Mapping[str, Any]) -> dict[str, Any]:
+    """Internal binding guard: TypedDict values are plain dicts at runtime, not coercible iterables."""
+    if type(value) is not dict:
+        raise AipError("WIRE.BAD_VALUE", "Generated input must be a plain JSON object")
+    # Keep the original native object. The client validates the complete
+    # JSON tree and snapshots it before authentication or dispatch.
+    return value
+
+
 def _bounded_list_descriptor(kind: str, maximum: int) -> re.Match[str] | None:
     """Parse the same bounded list descriptor for shape and value validation."""
     match = re.fullmatch(r"List<(Text|Int|Bool),([1-9][0-9]?)>", kind)
