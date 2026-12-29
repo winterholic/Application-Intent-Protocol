@@ -9,6 +9,8 @@ license.workspace = true
 default = []
 external-brokers = ["dep:futures-util", "dep:lapin", "dep:rdkafka"]
 mysql = []
+# Historical pure planner retained for experiments and the existing native jobs regression.
+experimental-workflow-plan = []
 
 [dependencies]
 aip-crypto = { path = "../aip-crypto" }
@@ -35,5 +37,7 @@ lapin = { version = "4.12.1", default-features = false, features = ["tokio", "ru
 rdkafka = { version = "0.39.0", default-features = false, features = ["cmake-build", "tokio", "ssl"], optional = true }
 
 [dev-dependencies]
+# Keep the original native jobs integration test and its planner API without linking it in normal product builds.
+aip-execution = { path = ".", features = ["experimental-workflow-plan"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }

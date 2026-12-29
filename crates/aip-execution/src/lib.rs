@@ -61,6 +61,9 @@ pub mod read_opener;
 pub mod rekey;
 pub mod write_sealer;
 
+// The legacy observed-job-chain regression uses this experimental, non-contract planner.
+// Managed product workflows are implemented by `workflow`, not this in-memory model.
+#[cfg(any(test, feature = "experimental-workflow-plan"))]
 #[doc(hidden)]
 pub mod workflow_plan;
 
