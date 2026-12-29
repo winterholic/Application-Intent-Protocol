@@ -1,13 +1,13 @@
 {
-  "revision": "8acc36053d9d628b8f1873b7caa5f9e40f0381ca",
-  "tree": "38876e733e32cb7dbc91d4633f3a5cf149d00309",
+  "revision": "06cee8cec397b499e47f9512524c0f530fb9db6e",
+  "tree": "fd347ea14dec768ec033707680bf7f5340e5c83d",
   "baseline": "520d46ec7600d43c98fa0f26cbc6c3ba21df3c33",
   "baseline_file": {
     "path": "spikes/spike-v6-transport/src/durable/workflows.rs",
     "sha": "ca5fdd6605b68cf98041a8e8054d25d1e6619dfa"
   },
   "baseline_test_only_append": "\n#[cfg(test)]\n#[path = \"workflows_admission_tests.rs\"]\nmod admission_tests;\n",
-  "scope": "Exact old current native Spike1–6 formal execution/crypto/migrate/support source closure; only current generic workflow tests. Internal host and listener actual NOT_RUN child; no worker isolation bypass.",
+  "scope": "Exact old current native Spike1–6 formal execution/crypto/migrate/support source closure; only current generic workflow tests. Internal host and listener actual NOT_RUN child; no worker isolation bypass. Test-only parent failure code expectation corrected for already admitted prior wait (JOB_FAILED); child ACCESS_DENIED preserved, other parent expectations unchanged.",
   "files": [
     {
       "path": "Cargo.lock",
@@ -695,7 +695,7 @@
     },
     {
       "path": "spikes/spike-v6-transport/src/durable/workflows_admission_tests.rs",
-      "sha": "481aecfc75faae076eb9baf6cfde06d230c1d2e3"
+      "sha": "b777ee7878b3aa567a2a7e0247ba9456795bb1be"
     },
     {
       "path": "spikes/spike-v6-transport/src/egress.rs",
@@ -855,7 +855,7 @@
     },
     {
       "path": "spikes/spike-v6-transport/tests/workflow_failfast_admission.rs",
-      "sha": "72524a9e866959a84471e5e962a06d63dee7fb07"
+      "sha": "b1cc70c27b777feb6d9639eb36a09132d23a7083"
     },
     {
       "path": "spikes/spike-v6-transport/tests/workflow_jobs.rs",
