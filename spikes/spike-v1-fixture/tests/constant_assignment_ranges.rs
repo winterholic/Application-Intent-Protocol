@@ -1,5 +1,5 @@
-use spike_v1_fixture::{digest, load_str, Form};
 use serde_json::json;
+use spike_v1_fixture::{digest, load_str, Form};
 
 #[derive(Clone, Copy)]
 struct Case<'a> {
@@ -23,8 +23,14 @@ const BASE: Case<'static> = Case {
 };
 
 fn sources(c: Case<'_>) -> Vec<(Form, String)> {
-    let assignments = format!("finished = true, label = {}, quota = {}, note = null", c.direct_text, c.direct_int);
-    let create = format!("batch = this.id; label = {}; quota = {}", c.create_text, c.create_int);
+    let assignments = format!(
+        "finished = true, label = {}, quota = {}, note = null",
+        c.direct_text, c.direct_int
+    );
+    let create = format!(
+        "batch = this.id; label = {}; quota = {}",
+        c.create_text, c.create_int
+    );
     let updates = format!("label = {}; quota = {}", c.update_text, c.update_int);
     let text = format!(
         r#"actor principal
@@ -70,10 +76,24 @@ resource Ledger {{ fields {{ id: Id; batch: Batch; label: Text(1..3); quota: Int
     });
     let block = text.replace('\\', "\\\\");
     let wrapped = vec![
-        (Form::ETs, format!("import {{ aip }} from '@aip/define'; export default aip\x60{block}\x60;")),
-        (Form::EPy, format!("from aip.define import aip\nSPEC = aip(\"\"\"{block}\"\"\")")),
-        (Form::HTs, format!("import {{ define }} from '@aip/define'; export const spec = define({object});")),
-        (Form::HPy, format!("from aip.define import define\nSPEC = define({object})")),
+        (
+            Form::ETs,
+            format!("import {{ aip }} from '@aip/define'; export default aip\x60{block}\x60;"),
+        ),
+        (
+            Form::EPy,
+            format!("from aip.define import aip\nSPEC = aip(\"\"\"{block}\"\"\")"),
+        ),
+        (
+            Form::HTs,
+            format!(
+                "import {{ define }} from '@aip/define'; export const spec = define({object});"
+            ),
+        ),
+        (
+            Form::HPy,
+            format!("from aip.define import define\nSPEC = define({object})"),
+        ),
     ];
     std::iter::once((Form::A, text)).chain(wrapped).collect()
 }
@@ -81,7 +101,9 @@ resource Ledger {{ fields {{ id: Id; batch: Batch; label: Text(1..3); quota: Int
 fn assert_facts_equal(c: Case<'_>) {
     let mut expected = None;
     for (form, source) in sources(c) {
-        let facts = load_str(&source, form).unwrap_or_else(|errors| panic!("{form:?}: {errors:?}")).execution;
+        let facts = load_str(&source, form)
+            .unwrap_or_else(|errors| panic!("{form:?}: {errors:?}"))
+            .execution;
         let effect = &facts["resources"]["Batch"]["transitions"]["finish"]["effects"];
         assert_eq!(effect.as_array().unwrap().len(), 2);
         if let Some(canonical) = &expected {
@@ -95,8 +117,15 @@ fn assert_facts_equal(c: Case<'_>) {
 
 fn assert_range_error(c: Case<'_>, detail: &str) {
     for (form, source) in sources(c) {
-        let errors = load_str(&source, form).err().unwrap_or_else(|| panic!("{form:?} accepted an out-of-range assignment: {detail}"));
-        assert!(errors.iter().any(|error| error.code == "DEF.BAD_RANGE" && error.msg.contains(detail)), "{form:?}: {errors:?}");
+        let errors = load_str(&source, form)
+            .err()
+            .unwrap_or_else(|| panic!("{form:?} accepted an out-of-range assignment: {detail}"));
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.code == "DEF.BAD_RANGE" && error.msg.contains(detail)),
+            "{form:?}: {errors:?}"
+        );
     }
 }
 
@@ -109,24 +138,57 @@ fn valid_constant_assignments_keep_identical_facts_in_five_forms() {
 
 #[test]
 fn direct_bounded_text_constants_fail_early_like_existing_int_constants() {
-    assert_range_error(Case { direct_int: "6", ..BASE }, "\x60quota\x60 = 6은 범위 1..5 밖");
+    assert_range_error(
+        Case {
+            direct_int: "6",
+            ..BASE
+        },
+        "\x60quota\x60 = 6은 범위 1..5 밖",
+    );
     for text in [r#""""#, r#""가😀ab""#] {
-        assert_range_error(Case { direct_text: text, ..BASE }, "\x60label\x60의 길이");
+        assert_range_error(
+            Case {
+                direct_text: text,
+                ..BASE
+            },
+            "\x60label\x60의 길이",
+        );
     }
 }
 
 #[test]
 fn create_effect_constant_bounds_are_checked_without_missing_field_cascade() {
     for c in [
-        Case { create_text: r#""""#, ..BASE },
-        Case { create_text: r#""가😀ab""#, ..BASE },
-        Case { create_int: "0", ..BASE },
-        Case { create_int: "6", ..BASE },
+        Case {
+            create_text: r#""""#,
+            ..BASE
+        },
+        Case {
+            create_text: r#""가😀ab""#,
+            ..BASE
+        },
+        Case {
+            create_int: "0",
+            ..BASE
+        },
+        Case {
+            create_int: "6",
+            ..BASE
+        },
     ] {
         for (form, source) in sources(c) {
-            let errors = load_str(&source, form).err().unwrap_or_else(|| panic!("{form:?} accepted an out-of-range create effect constant"));
-            assert!(errors.iter().any(|error| error.code == "DEF.BAD_RANGE" && error.msg.contains("create \x60Ledger.")), "{form:?}: {errors:?}");
-            assert!(!errors.iter().any(|error| error.code == "DEF.MISSING_ITEM"), "{form:?}: {errors:?}");
+            let errors = load_str(&source, form).err().unwrap_or_else(|| {
+                panic!("{form:?} accepted an out-of-range create effect constant")
+            });
+            assert!(
+                errors.iter().any(|error| error.code == "DEF.BAD_RANGE"
+                    && error.msg.contains("create \x60Ledger.")),
+                "{form:?}: {errors:?}"
+            );
+            assert!(
+                !errors.iter().any(|error| error.code == "DEF.MISSING_ITEM"),
+                "{form:?}: {errors:?}"
+            );
         }
     }
 }
@@ -134,10 +196,22 @@ fn create_effect_constant_bounds_are_checked_without_missing_field_cascade() {
 #[test]
 fn update_effect_constant_bounds_are_checked() {
     for c in [
-        Case { update_text: r#""""#, ..BASE },
-        Case { update_text: r#""가😀ab""#, ..BASE },
-        Case { update_int: "0", ..BASE },
-        Case { update_int: "6", ..BASE },
+        Case {
+            update_text: r#""""#,
+            ..BASE
+        },
+        Case {
+            update_text: r#""가😀ab""#,
+            ..BASE
+        },
+        Case {
+            update_int: "0",
+            ..BASE
+        },
+        Case {
+            update_int: "6",
+            ..BASE
+        },
     ] {
         assert_range_error(c, "update \x60Ledger.");
     }
@@ -158,9 +232,18 @@ fn dynamic_values_and_match_predicates_keep_existing_semantics() {
 
 #[test]
 fn effect_type_errors_are_not_relabelled_as_range_errors() {
-    for (form, source) in sources(Case { create_text: "6", ..BASE }) {
+    for (form, source) in sources(Case {
+        create_text: "6",
+        ..BASE
+    }) {
         let errors = load_str(&source, form).err().expect("wrong literal type");
-        assert!(errors.iter().any(|error| error.code == "DEF.TYPE_MISMATCH"), "{form:?}: {errors:?}");
-        assert!(!errors.iter().any(|error| error.code == "DEF.BAD_RANGE"), "{form:?}: {errors:?}");
+        assert!(
+            errors.iter().any(|error| error.code == "DEF.TYPE_MISMATCH"),
+            "{form:?}: {errors:?}"
+        );
+        assert!(
+            !errors.iter().any(|error| error.code == "DEF.BAD_RANGE"),
+            "{form:?}: {errors:?}"
+        );
     }
 }
