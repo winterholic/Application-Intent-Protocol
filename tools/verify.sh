@@ -218,6 +218,7 @@ node --test \
   product/tests/app-package.test.mjs \
   product/tests/app-deploy.test.mjs \
   product/tests/smoke-options.test.mjs \
+  product/tests/smoke-package-name.test.mjs \
   product/tests/doc-aip-examples.test.mjs \
   product/tests/adopt-existing-db.test.mjs \
   product/tests/doc-drift.test.mjs \
