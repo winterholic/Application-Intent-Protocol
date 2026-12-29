@@ -10,7 +10,7 @@ import { npmTarballName, releaseConfig, workspaceVersion } from "../tools/versio
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const sourceDirectories = [
-  "crates/aip-execution", "crates/aip-cli", "crates/aip-service", "crates/aip-auth", "crates/aip-migrate", "crates/aip-contract",
+  "crates/aip-execution", "crates/aip-cli", "crates/aip-service", "crates/aip-auth", "crates/aip-migrate", "crates/aip-contract", "crates/aip-crypto",
   "crates/aip-syntax", "crates/aip-sema", "crates/aip-ir", "crates/aip-pg", "crates/aip-plan", "crates/aip-runtime",
   "spikes/spike-v1-fixture", "spikes/spike-v2-read", "spikes/spike-v3-write", "spikes/spike-v4-worker",
   "spikes/spike-v5-sdk", "spikes/spike-v6-transport", "spikes/spike-v11-dev-checks",
@@ -28,7 +28,7 @@ function fixture(t, mutation = "none", realBuilder = false) {
       if (existsSync(join(repo, directory, part))) copy(join(directory, part));
     }
   }
-  for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "prototype/src/schema_catalog.sql", "prototype/example", "product/sdk", "product/tools", "product/release.config.json", "LICENSE"]) copy(name);
+  for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "prototype/src/schema_catalog.sql", "prototype/example", "product/sdk", "product/tools", "product/release.config.json", "LICENSE"]) copy(name);
   mkdirSync(join(root, "target/debug"), { recursive: true });
   writeFileSync(join(root, "target/debug/aip"), "fixture executable\n");
   chmodSync(join(root, "target/debug/aip"), 0o755);
@@ -50,6 +50,11 @@ if (mutation === "add") writeFileSync("spikes/spike-v5-sdk/sdk/added.ts", "expor
 if (mutation === "remove") rmSync("spikes/spike-v5-sdk/sdk/cache.ts");
 if (mutation === "example") writeFileSync("prototype/example/app.aip", "changed example\\n");
 if (mutation === "binary") writeFileSync("target/debug/aip", "replacement executable\\n");
+if (mutation === "crypto") writeFileSync("crates/aip-crypto/src/lib.rs", "changed product input\\n");
+if (mutation === "crypto-add") writeFileSync("crates/aip-crypto/src/new_source.rs", "added product input\\n");
+if (mutation === "cli-build") writeFileSync("crates/aip-cli/build.rs", "changed build input\\n");
+if (mutation === "sdk-pin") writeFileSync("spikes/spike-0-ts/package.json", "changed compiler pin\\n");
+if (mutation === "sdk-lock") writeFileSync("spikes/spike-0-ts/package-lock.json", "changed compiler lock\\n");
 `);
   }
   return root;
@@ -121,12 +126,31 @@ test("an unknown --profile is rejected before anything is created", (t) => {
   assert.equal(existsSync(join(root, "bundle")), false);
 });
 
+test("product source inventory includes production crypto, CLI build script and SDK dependency pins", t => {
+  const root = fixture(t);
+  const result = runPackage(root);
+  assert.equal(result.status, 0, result.stderr);
+  const sourceManifest = readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8");
+  for (const path of ["crates/aip-crypto/Cargo.toml", "crates/aip-crypto/src/lib.rs", "crates/aip-cli/build.rs",
+    "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json"]) {
+    const actual = createHash("sha256").update(readFileSync(join(root, path))).digest("hex");
+    assert.ok(sourceManifest.includes(`${actual}  ${path}\n`), path);
+  }
+  assertManifest(root, "SOURCE_SHA256SUMS", root);
+  assertManifest(root, "SHA256SUMS", join(root, "bundle"));
+});
+
 for (const [mutation, culprit] of [
   ["edit", "product/sdk/index.ts"],
   ["add", "spikes/spike-v5-sdk/sdk/added.ts"],
   ["remove", "spikes/spike-v5-sdk/sdk/cache.ts"],
   ["example", "prototype/example/app.aip"],
   ["binary", "target/debug/aip"],
+  ["crypto", "crates/aip-crypto/src/lib.rs"],
+  ["crypto-add", "crates/aip-crypto/src/new_source.rs"],
+  ["cli-build", "crates/aip-cli/build.rs"],
+  ["sdk-pin", "spikes/spike-0-ts/package.json"],
+  ["sdk-lock", "spikes/spike-0-ts/package-lock.json"],
 ]) {
   test(`packaging rejects ${mutation} during SDK build and removes its incomplete output`, (t) => {
     const root = fixture(t, mutation);
@@ -143,7 +167,8 @@ for (const [mutation, culprit] of [
   });
 }
 
-for (const missing of ["Cargo.lock", "rust-toolchain.toml", "prototype/src/schema_catalog.sql", "crates/aip-cli/Cargo.toml"]) {
+for (const missing of ["Cargo.lock", "rust-toolchain.toml", "prototype/src/schema_catalog.sql", "crates/aip-cli/Cargo.toml",
+  "crates/aip-crypto/Cargo.toml", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json"]) {
   test(`missing source input ${missing} fails before starting the SDK build`, (t) => {
     const root = fixture(t, "edit");
     const original = readFileSync(join(root, "product/sdk/index.ts"), "utf8");
