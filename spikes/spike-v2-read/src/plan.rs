@@ -366,9 +366,22 @@ fn check_value(facts: &Value, ty: &str, v: &Value, wire: crate::id_wire::IdWire)
     }
 }
 
-/// JSON 객체 생성 식. PostgreSQL은 키/값 인수를 번갈아 받고, MySQL의 `JSON_OBJECT`도 같은 모양이다.
+/// Build a JSON object from distinct projection keys and their SQL expressions.
+/// PostgreSQL accepts at most 100 arguments per function call (50 key/value
+/// pairs). Preserve the existing JSON constructor and exact text encoding for
+/// each chunk; unlike JSONB concatenation this retains nested JSON spelling
+/// and projection order. Remove exactly the two outer braces, not repeated
+/// braces or any bytes inside a value, and evaluate each expression only once.
 fn json_object(dialect: Dialect, pairs: &[String]) -> String {
+    const POSTGRES_PAIRS_PER_OBJECT: usize = 50;
     match dialect {
+        Dialect::Postgres if pairs.len() > POSTGRES_PAIRS_PER_OBJECT => {
+            let fragments: Vec<String> = pairs
+                .chunks(POSTGRES_PAIRS_PER_OBJECT)
+                .map(|chunk| format!("right(left(json_build_object({})::text, -1), -1)", chunk.join(", ")))
+                .collect();
+            format!("('{{' || {} || '}}')::json", fragments.join(" || ', ' || "))
+        }
         Dialect::Postgres => format!("json_build_object({})", pairs.join(", ")),
         Dialect::MySql => format!("JSON_OBJECT({})", pairs.join(", ")),
     }
@@ -1679,9 +1692,9 @@ fn plan_traverse_many(
             let outer_sort = cx.qualified(&ob, &sort_col);
             let outer_id = cx.qualified(&ob, "id");
             format!(
-                "LEFT JOIN LATERAL (SELECT coalesce(json_agg(json_build_object({pairs}) ORDER BY {outer_sort} {dir}, {outer_id} ASC), '[]'::json) AS v \
+                "LEFT JOIN LATERAL (SELECT coalesce(json_agg({projection} ORDER BY {outer_sort} {dir}, {outer_id} ASC), '[]'::json) AS v \
                  {from}) {jv} ON TRUE",
-                pairs = pairs.join(", "),
+                projection = json_object(dialect, &pairs),
             )
         }
         // JSON_ARRAYAGG에는 ORDER BY가 없다. LIMIT가 붙은 파생 테이블은 병합되지 않고 정렬된 채 물질화되어 그 순서로 모인다.
