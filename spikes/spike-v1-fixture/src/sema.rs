@@ -2077,12 +2077,20 @@ impl<'a> Ctx<'a> {
                 }
                 let mut creates = Map::new();
                 for (res, srcs, sp) in &c.creates {
+                    // H object keys already reject duplicate resources. A/E
+                    // may declare multiple creates, but not repeat the same
+                    // resource and silently replace its source allowlist.
+                    if creates.contains_key(res) {
+                        self.d("DEF.DUPLICATE", format!("compose create `{res}` 중복"), *sp);
+                        continue;
+                    }
                     match self.res.get(res.as_str()) {
                         Some(t) if t.expose_create.is_some() => {}
                         Some(_) => self.d("DEF.MISSING_ITEM", format!("compose create `{res}`에는 그 resource의 expose create(allow)가 필요"), *sp),
                         None => self.d("DEF.UNKNOWN_SYMBOL", format!("resource `{res}` 없음"), *sp),
                     }
                     let mut sv = vec![];
+                    let mut seen_sources = BTreeSet::new();
                     for e in srcs {
                         // 출처는 대상 행의 경로만 받는다. 상수·호출은 실행기가 해석하지 않는다(R3-06).
                         if !matches!(e, Expr::Path(..)) {
@@ -2091,6 +2099,14 @@ impl<'a> Ctx<'a> {
                         }
                         let v = self.ex(e, &sc);
                         if let Some((v, _)) = self.run(v) {
+                            // Compare canonical paths, not text spellings:
+                            // field/this.field and this/this.id denote the same source.
+                            if let Some(path) = v.get("path") {
+                                if !seen_sources.insert(path.to_string()) {
+                                    self.d("DEF.DUPLICATE", format!("compose create `{res}`의 출처 중복"), span_of(e));
+                                    continue;
+                                }
+                            }
                             // 출처 값은 서버가 읽어 호출자가 읽는 새 행에 복사한다. 가려진 필드면 그 값이 드러난다.
                             self.reject_hidden_reads(&v, &r.name, &format!("compose create `{res}`의 출처"), *sp);
                             sv.push(v);
