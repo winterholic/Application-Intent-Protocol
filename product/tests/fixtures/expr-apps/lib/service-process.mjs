@@ -65,7 +65,8 @@ export async function startServiceProcess(binary, args, options, timeoutMs = 20_
       child.stdout.on("data", onData);
     });
   } catch (error) {
-    await stopService(child);
+    try { await stopService(child); }
+    catch { throw Object.assign(new Error("service startup cleanup failed"), { code: "SERVICE_CLEANUP_FAILED" }); }
     throw error;
   } finally {
     // Keep draining stdout, even after the readiness record, without retaining it.

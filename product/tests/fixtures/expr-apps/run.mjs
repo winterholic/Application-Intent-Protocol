@@ -21,6 +21,7 @@ import { scenarioResults } from "./lib/results.mjs";
 import { requiredScenarios } from "./lib/required-scenarios.mjs";
 import { parseRunnerArgs, buildEvidence, requireBuildEvidence, redactEvidence, requireContractReceipt, finalizeBuildEvidence } from "./lib/evidence.mjs";
 import { startServiceProcess, stopService } from "./lib/service-process.mjs";
+import { cleanupUnit, runUnitSequence } from "./lib/unit-lifecycle.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../../..");
@@ -215,21 +216,22 @@ async function runUnit(unit, ctx) {
     return out;
   } catch (error) {
     out.push({ unit: label, status: "FAIL", name: "harness", detail: redact(error.message).split("\n").slice(0, 6).join(" | ") });
+    if (error.code === "SERVICE_CLEANUP_FAILED") out.push({ unit: label, status: "FAIL", name: "service-cleanup", detail: "test service cleanup failed" });
     return out;
   } finally {
-    try {
-      if (service) {
-        await stopService(service.child);
-        if (process.env.AIP_EXPR_VERBOSE) console.error(redact(service.log()));
-      }
-    } finally {
-      const cleanup = run("psql", [ctx.dsn, "-X", "-v", "ON_ERROR_STOP=1", "-q", "-c", `DROP SCHEMA IF EXISTS ${schema} CASCADE`], { allowFail: true });
-      if (cleanup.status !== 0) out.push({ unit: label, status: "FAIL", name: "schema-cleanup", detail: "test schema cleanup failed" });
-      for (const row of out) {
-        row.name = redact(row.name);
-        row.detail = redact(row.detail);
-      }
-    }
+    await cleanupUnit(label, out, {
+      redact,
+      stop: async () => {
+        if (service) {
+          await stopService(service.child);
+          if (process.env.AIP_EXPR_VERBOSE) console.error(redact(service.log()));
+        }
+      },
+      drop: () => {
+        const cleanup = run("psql", [ctx.dsn, "-X", "-v", "ON_ERROR_STOP=1", "-q", "-c", `DROP SCHEMA IF EXISTS ${schema} CASCADE`], { allowFail: true });
+        if (cleanup.status !== 0) throw new Error("schema cleanup failed");
+      },
+    });
   }
 }
 
@@ -266,12 +268,10 @@ try {
   if (!evidence.eligible) console.error("Diagnostic run only: checkout is dirty or reported build commit differs");
   pg = await startPostgres();
   const version = psql(pg.dsn, "select version()");
-  const results = [];
-  for (const unit of selected) {
-    const rows = await runUnit(unit, { binary, dsn: pg.dsn, temp });
+  const { results, cleanupFailed } = await runUnitSequence(selected, unit => runUnit(unit, { binary, dsn: pg.dsn, temp }), rows => {
     for (const row of rows) console.log(`${row.status.padEnd(4)} ${row.unit.padEnd(14)} ${row.name}${row.detail ? `  -- ${row.detail}` : ""}`);
-    results.push(...rows);
-  }
+  });
+  if (cleanupFailed) cleanupStatus = "failed";
   const count = (s) => results.filter((r) => r.status === s).length;
   console.log("");
   console.log(`실제 PostgreSQL: ${version}`);
@@ -289,7 +289,7 @@ try {
     if (pg?.container && !flag("--keep-pg")) {
       const cleanup = run("docker", ["rm", "-f", pg.container], { allowFail: true });
       if (cleanup.status !== 0) throw new Error("Test container cleanup failed");
-    } else if (pg?.container) cleanupStatus = "retained";
+    } else if (pg?.container && cleanupStatus !== "failed") cleanupStatus = "retained";
   } catch (error) {
     console.error(redactEvidence(error.message ?? error, [pg?.dsn, process.env.AIP_TEST_DATABASE_URL]));
     cleanupStatus = "failed";
