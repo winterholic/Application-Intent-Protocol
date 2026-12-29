@@ -148,7 +148,9 @@ class _Objects:
             raise _bad()
         body = {"id": id.lower(), "uploadId": upload_id, "partNumber": part_number, "size": size}
         reply = self._client._managed("/objects/multipart/part", body)
-        if (not _uuid(reply.get("id")) or reply["id"].lower() != body["id"] or reply.get("partNumber") != part_number
+        reply_part_number = reply.get("partNumber")
+        if (not _uuid(reply.get("id")) or reply["id"].lower() != body["id"]
+                or type(reply_part_number) not in (int, float) or reply_part_number != part_number
                 or reply.get("method") != "PUT"):
             raise _protocol(reply)
         url = _object_url(reply.get("url"), reply)
@@ -219,7 +221,8 @@ def _lease_to_wire(lease: Any, queue: str) -> dict[str, Any]:
 
 def _message(value: Any, queue: str, reply: Any) -> dict[str, Any]:
     if (type(value) is not dict or not _uuid(value.get("id")) or not _text(value.get("owner"), 512) or value.get("queue") != queue
-            or value.get("state") not in _MESSAGE_STATES or not _int(value.get("deliveries"), 0, 100)
+            or not isinstance(value.get("state"), str) or value["state"] not in _MESSAGE_STATES
+            or not _int(value.get("deliveries"), 0, 100)
             or not _int(value.get("max_deliveries"), 1, 100) or value["deliveries"] > value["max_deliveries"]
             or not (value.get("last_error") is None or _text(value["last_error"], 512))):
         raise _protocol(reply)
