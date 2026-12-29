@@ -373,7 +373,7 @@ fn push_read_surface(s: &mut String, facts: &Value, desc: &Value, res: &str, rf:
     writeln!(s, "{res}Query = TypedDict({:?}, {{{}}})", format!("{res}Query"), query.join(", ")).unwrap();
     writeln!(
         s,
-        "\ndef read_{}(client: Client, query: {res}Query) -> list[{res}Row]:\n    \"\"\"One exposed read. Each key of a row is optional because the query chooses the selected fields; a relation key is `None` when the target row is hidden.\"\"\"\n    return cast(list[{res}Row], validate_read_rows(client.read(query), query, READ_DESCRIPTORS, ID_WIRE))\n",
+        "\ndef read_{}(client: Client, query: {res}Query) -> list[{res}Row]:\n    \"\"\"One exposed read. Each key of a row is optional because the query chooses the selected fields; a relation key is `None` when the target row is hidden.\"\"\"\n    snapshot = _json.loads(_encode_request(query))\n    return cast(list[{res}Row], validate_read_rows(client.read(snapshot), snapshot, READ_DESCRIPTORS, ID_WIRE))\n",
         snake(res)
     )
     .unwrap();
@@ -670,7 +670,7 @@ fn assemble(body: String) -> String {
     // The job types live in the SDK; they are re-exported so that `binding.JobRun` keeps working.
     let mut names =
         vec!["Client".to_string(), "JobRejection as JobRejection".to_string(), "JobRun as JobRun".to_string(), "JobState as JobState".to_string()];
-    for name in ["AsyncOperationStream", "OperationStream", "WriteFailure", "validate_operation_output", "validate_read_rows"] {
+    for name in ["AsyncOperationStream", "OperationStream", "WriteFailure", "_encode_request", "validate_operation_output", "validate_read_rows"] {
         if uses(&body, name) {
             names.push(name.to_string());
         }
