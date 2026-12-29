@@ -209,6 +209,7 @@ node --test \
   product/tests/facereview-comments.test.mjs \
   product/tests/memoir-folder-rename.test.mjs \
   product/tests/sdk-package.test.mjs \
+  product/tests/sdk-compatibility-catalog.test.mjs \
   product/tests/sdk-type-rejection.test.mjs \
   product/tests/python-type-rejection.test.mjs \
   prototype/tests/sdk-package.test.mjs \

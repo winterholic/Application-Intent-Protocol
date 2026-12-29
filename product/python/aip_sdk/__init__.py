@@ -2435,9 +2435,14 @@ class CompatibilityClient:
         reply = self._post("/capabilities", {"compatibility": _COMPATIBILITY_VERSION_2})
         operations = reply.get("operations")
         expected = self._operations | self._jobs
+        def same_names(value: Any, approved: frozenset[str]) -> bool:
+            # The catalog is an exact set expressed as JSON names, not a bag.
+            # Reject malformed entries before hashing so protocol failures retain AipError metadata.
+            return (type(value) is list and len(value) == len(approved)
+                    and all(type(name) is str for name in value) and frozenset(value) == approved)
         if (type(operations) is not dict or operations.keys() != expected
                 or any(_compatibility_canonical(descriptor) != _compatibility_canonical(self._local[name]) for name, descriptor in operations.items())
-                or any(type(reply.get(key)) is not list or frozenset(reply[key]) != approved
+                or any(not same_names(reply.get(key), approved)
                        for key, approved in (("resourceReads", self._resource_reads), ("writes", self._writes), ("jobs", self._jobs)))):
             raise AipError("WIRE.CONTRACT_MISMATCH", "Compatibility catalog differs from the explicit local allowlist", _request_id(reply))
         return copy.deepcopy(reply)
