@@ -1,0 +1,13 @@
+# Existing deployment runtime availability: working-directory parity (old-main)
+
+Exact base 697d323fb029153b2a229d56d195f49aadce5fe4, candidate 31df7779ba95ed6b263d102a7813b3b6f5fb5678 tree 53cff75f16aedc3adf3f5825784895fb118122f7. Existing runDeployment starts engine with cwd=prepared.root (verified package root). Existing Rust WorkerLaunchConfig runtime_path/resolve_runtime resolve explicit relative executable paths in the engine cwd; service anchor_paths only anchors the worker.directory (configuration-relative), not runtime_executable. Previous preparation availability spawn inherited caller cwd, incorrectly rejecting a valid relative external runtime or checking a different installation. Candidate passes pkg.root as cwd to existing runtime/isolation availability checks; no shell addition, argument, path allowlist, worker/config/integrity/authorization/OS isolation bypass or runtime policy change. Clarifies documentation and absolute external runtime recommendation.
+
+Baseline actual new test FAIL (RUNTIME_MISSING) against existing app-deploy in isolated writable ordinary package fixture. Candidate actual selected 10/10 PASS (0 fail/skip) under Node v24.24.0, actual bubblewrap 0.12.0 --version. Valid package-relative ../runtime/node (external symlink to real process.execPath) and its absolute equivalent, both preflight and serve preparation; missing external runtime still refused. Existing install/verified package, digest gate, current platform, worker path/language/runtime/isolation, normal readiness controls all passed. Neither engine launch nor worker launch or actual OS sandbox enforcement was run: only local executable --version availability and command preparation, not actual deployment/RC. No formal release claim.
+
+Actual command:
+
+```
+node --test --test-name-pattern='(preflight resolves|install verifies and copies|migration preserves digest|digest cannot be silently|wrong platform|configuration refuses worker|configuration refuses isolation|readiness requires)' product/tests/app-deploy.test.mjs
+```
+
+Changed blobs: product/tools/app-deploy.mjs=618133d8eae10f3a90f8501caddd328f6b5e2a30; product/tests/app-deploy.test.mjs=d5e4c800a81fddfd9b4de7308039f7b5a1356933; product/APP-DEPLOY.md=53dc39fb39597f2ec125200daff139d8d41e909c. Exact original tool/test/docs stage and old-main identical (24378ed9ec1e777c65cf69ea151ad5de5768d993 / c0e5e318826453fe49743235a7e6fddb012d9922 / f14eb814c54b609954aa27b4a1ad9dc5cd69e0bc). Exact purification worker isolation source da77ac838d42e645c10541f57f3ada9fa15d6c52 and service anchor_paths 130a505cbdb4cfdc837a1269d022c7bd2db7add1. All selected local source/test blobs matched.
