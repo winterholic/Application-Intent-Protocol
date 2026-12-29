@@ -4,7 +4,7 @@ use crate::diag::{Diag, Span};
 use crate::hlit::Lit;
 use crate::parser::{
     parse_aggregate_release_call_str, parse_assignments_str, parse_binding_str, parse_duration_str, parse_expr_str, parse_type_str, parse_window_str,
-    parse_workflow_duration_str,
+    parse_workflow_duration_str, required_transition_parts,
 };
 use std::collections::BTreeSet;
 
@@ -45,7 +45,8 @@ fn strs(l: &Lit, sp: Span, what: &str) -> R<Vec<(String, Span)>> {
 fn keys(o: Obj, allowed: &[&str], what: &str) -> R<()> {
     for (k, _, sp) in o {
         if !allowed.contains(&k.as_str()) {
-            return Err(Diag::new("DEF.UNKNOWN_KEY", format!("{what}에 알 수 없는 키 `{k}`"), *sp));
+            return Err(Diag::new("DEF.UNKNOWN_KEY", format!("{what}에 알 수 없는 키 `{k}`"), *sp)
+                .with_help(format!("`{what}` accepts: {}.", allowed.join(", "))));
         }
     }
     Ok(())
@@ -357,16 +358,18 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
         for (n, v, vs) in obj(x, xs, "transitions")? {
             let to = obj(v, *vs, "transition")?;
             keys(to, &["from", "to", "delete", "input", "patch", "expect", "allow", "repeat", "effects"], "transition")?;
-            let (f, fs) = get(to, "from")
-                .ok_or_else(|| Diag::new("DEF.MISSING_ITEM", format!("transition `{n}`에 `from` 필요(필수. 조건 없이 허용하려면 \"true\")"), *vs))?;
-            let (a, asp) = req(to, "allow", *vs, "transition")?;
             let names = |key| get(to, key).map(|(v, vs)| strs(v, vs, key)).transpose().map(|v| v.unwrap_or_default());
             let patch = names("patch")?;
             let assigns = get(to, "to").map(|(v, vs)| parse_assignments_str(s(v, vs, "to")?, inner(vs))).transpose()?.unwrap_or_default();
             let delete = get(to, "delete").map(|(v, vs)| boolean(v, vs, "delete")).transpose()?.unwrap_or(false);
-            if !delete && patch.is_empty() && assigns.is_empty() {
-                return Err(Diag::new("DEF.MISSING_ITEM", "transition에는 to, patch 또는 delete가 필요", *vs));
-            }
+            let ((f, fs), (a, asp)) =
+                required_transition_parts(n, get(to, "from"), get(to, "allow"), delete || !patch.is_empty() || !assigns.is_empty(), *vs).map_err(
+                    |d| {
+                        d.with_help(
+                            "H object: `from` and `allow` are explicit policy strings; use `from: \"true\"` for an unconditional source guard.",
+                        )
+                    },
+                )?;
             r.transitions.push(Transition {
                 name: n.clone(),
                 input: match get(to, "input") {
