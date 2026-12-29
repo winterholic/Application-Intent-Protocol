@@ -457,10 +457,19 @@ pub fn plan_operation_authorization_for(
     Ok(Plan { deps: deps_of_in(dialect, facts, &sql), sql, params, deadline_ms: 2000, output_type: json!({}), cost: 1, null_is_denied: false })
 }
 
-/// Build one server-owned SQL projection for a compiler-checked keyed native operation.
-/// No caller-supplied selection, filter, predicate, SQL, or mutation is accepted here.
-pub fn plan_native_keyed_operation(facts: &Value, name: &str, input: &Value, caller: &Caller, wire: crate::id_wire::IdWire) -> Result<Plan, Reject> {
-    let operation = &facts["operations"][name];
+struct NativeKeyBinding<'a> {
+    source: &'a str,
+    key_field: &'a str,
+    bound: String,
+    cast: &'static str,
+}
+
+fn prepare_native_key<'a>(
+    facts: &Value,
+    operation: &'a Value,
+    input: &Value,
+    wire: crate::id_wire::IdWire,
+) -> Result<NativeKeyBinding<'a>, Reject> {
     let native = &operation["nativePlan"];
     if native["kind"] != "keyed" {
         return rej("WIRE.NOT_EXPOSED", "checked native keyed plan 없음");
@@ -480,6 +489,22 @@ pub fn plan_native_keyed_operation(facts: &Value, name: &str, input: &Value, cal
         return rej("WIRE.INTERNAL", "native key 타입과 source 불일치");
     }
     let (bound, cast) = check_field_value(facts, key_name, ty, &input_object[key_name], wire)?;
+    Ok(NativeKeyBinding { source, key_field, bound, cast })
+}
+
+/// Validate only the existing native keyed input shape and SQL binding
+/// domain. No SQL planning, authorization, row lookup or execution occurs.
+#[doc(hidden)]
+pub fn validate_native_keyed_input(facts: &Value, name: &str, input: &Value, wire: crate::id_wire::IdWire) -> Result<(), Reject> {
+    prepare_native_key(facts, &facts["operations"][name], input, wire).map(|_| ())
+}
+
+/// Build one server-owned SQL projection for a compiler-checked keyed native operation.
+/// No caller-supplied selection, filter, predicate, SQL, or mutation is accepted here.
+pub fn plan_native_keyed_operation(facts: &Value, name: &str, input: &Value, caller: &Caller, wire: crate::id_wire::IdWire) -> Result<Plan, Reject> {
+    let operation = &facts["operations"][name];
+    let native = &operation["nativePlan"];
+    let NativeKeyBinding { source, key_field, bound, cast } = prepare_native_key(facts, operation, input, wire)?;
     let mut cx = Ctx::new(facts, caller.actor_id, &caller.now);
     let key_param = cx.params.bind(Some(bound), cast);
     let alias = cx.alias("m");
