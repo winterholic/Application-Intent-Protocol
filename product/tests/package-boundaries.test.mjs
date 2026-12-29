@@ -55,6 +55,10 @@ if (mutation === "crypto-add") writeFileSync("crates/aip-crypto/src/new_source.r
 if (mutation === "cli-build") writeFileSync("crates/aip-cli/build.rs", "changed build input\\n");
 if (mutation === "sdk-pin") writeFileSync("spikes/spike-0-ts/package.json", "changed compiler pin\\n");
 if (mutation === "sdk-lock") writeFileSync("spikes/spike-0-ts/package-lock.json", "changed compiler lock\\n");
+if (mutation === "sdk-compatibility") writeFileSync("product/sdk/compatibility.ts", "changed compatibility source\\n");
+if (mutation === "sdk-add") writeFileSync("product/sdk/added.ts", "export const added = true;\\n");
+if (mutation === "sdk-nested-add") { mkdirSync("product/sdk/nested"); writeFileSync("product/sdk/nested/added.ts", "export const added = true;\\n"); }
+if (mutation === "sdk-compatibility-remove") rmSync("product/sdk/compatibility.ts");
 `);
   }
   return root;
@@ -132,7 +136,7 @@ test("product source inventory includes production crypto, CLI build script and 
   assert.equal(result.status, 0, result.stderr);
   const sourceManifest = readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8");
   for (const path of ["crates/aip-crypto/Cargo.toml", "crates/aip-crypto/src/lib.rs", "crates/aip-cli/build.rs",
-    "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json"]) {
+    "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts"]) {
     const actual = createHash("sha256").update(readFileSync(join(root, path))).digest("hex");
     assert.ok(sourceManifest.includes(`${actual}  ${path}\n`), path);
   }
@@ -151,6 +155,10 @@ for (const [mutation, culprit] of [
   ["cli-build", "crates/aip-cli/build.rs"],
   ["sdk-pin", "spikes/spike-0-ts/package.json"],
   ["sdk-lock", "spikes/spike-0-ts/package-lock.json"],
+  ["sdk-compatibility", "product/sdk/compatibility.ts"],
+  ["sdk-add", "product/sdk/added.ts"],
+  ["sdk-nested-add", "product/sdk/nested/added.ts"],
+  ["sdk-compatibility-remove", "product/sdk/compatibility.ts"],
 ]) {
   test(`packaging rejects ${mutation} during SDK build and removes its incomplete output`, (t) => {
     const root = fixture(t, mutation);
@@ -168,7 +176,7 @@ for (const [mutation, culprit] of [
 }
 
 for (const missing of ["Cargo.lock", "rust-toolchain.toml", "prototype/src/schema_catalog.sql", "crates/aip-cli/Cargo.toml",
-  "crates/aip-crypto/Cargo.toml", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json"]) {
+  "crates/aip-crypto/Cargo.toml", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts"]) {
   test(`missing source input ${missing} fails before starting the SDK build`, (t) => {
     const root = fixture(t, "edit");
     const original = readFileSync(join(root, "product/sdk/index.ts"), "utf8");
@@ -183,3 +191,16 @@ for (const missing of ["Cargo.lock", "rust-toolchain.toml", "prototype/src/schem
     assert.equal(existsSync(join(root, "bundle")), false);
   });
 }
+
+// Include already-present sibling and nested modules, not just changes during a build.
+test("product SDK source inventory includes additional nested TypeScript source", t => {
+  const root = fixture(t);
+  const path = "product/sdk/nested/extra.ts";
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), "export const extra = true;\n");
+  const result = runPackage(root);
+  assert.equal(result.status, 0, result.stderr);
+  const digest = createHash("sha256").update(readFileSync(join(root, path))).digest("hex");
+  assert.ok(readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8").includes(`${digest}  ${path}\n`));
+  assertManifest(root, "SOURCE_SHA256SUMS", root);
+});
