@@ -102,6 +102,11 @@ jobs:
           AIP_TEST_JOBS_URL="$AIP_TEST_MYSQL_URL"
           cargo test -p aip-migrate --features mysql --test mysql_jobs --locked
           -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL workflow parent redrive eligibility
+        run: >-
+          AIP_TEST_JOBS_URL="$AIP_TEST_MYSQL_URL"
+          cargo test -p aip-migrate --features mysql --test mysql_workflow_redrive_eligibility --locked
+          -- --ignored --nocapture --test-threads=1
       - name: Verify MariaDB durable job leases, concurrent claims and transactional outbox
         run: >-
           AIP_TEST_JOBS_URL="$AIP_TEST_MARIADB_URL"
