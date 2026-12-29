@@ -87,29 +87,19 @@ fn direct_reference_advice(execution: &Value) -> Vec<Advisory> {
         .collect()
 }
 
-/// An `expose read` without `budget` can only be read as the target of another resource's `traverse`; if no
-/// resource traverses it, no caller can read it at all, and the first read fails at run time with
-/// `WIRE.NOT_ROOT_QUERYABLE`. The usual cause is a forgotten `budget`, so it is said at check time.
+/// Report read declarations with no structural projection path from any root.
+/// This is optional authoring advice, not a claim about a caller's permissions.
 fn unreachable_read_advice(execution: &Value) -> Vec<Advisory> {
     let Some(resources) = execution["resources"].as_object() else { return Vec::new() };
-    let mut targets = BTreeSet::new();
-    for resource in resources.values() {
-        let read = &resource["exposeRead"];
-        let one = read["traverse"].as_object().into_iter().flatten().filter_map(|(_, t)| t["target"].as_str());
-        let many = read["traverseMany"].as_object().into_iter().flatten().filter_map(|(_, t)| t["target"].as_str());
-        targets.extend(one.chain(many));
-    }
+    let reachable = aip_definition::read_shape::structurally_reachable_reads(execution);
     resources
         .iter()
-        .filter(|(name, resource)| {
-            let read = &resource["exposeRead"];
-            read.is_object() && read["rootQueryable"] != true && !targets.contains(name.as_str())
-        })
+        .filter(|(name, resource)| resource["exposeRead"].is_object() && !reachable.contains(name.as_str()))
         .map(|(name, _)| Advisory {
             code: "DEF.ADVISORY_UNREACHABLE_READ",
             anchor: format!("resource:{name}"),
             msg: format!(
-                "`{name}`의 expose read에 budget이 없어 루트로 읽을 수 없고 다른 resource의 traverse 대상도 아님. 루트 조회가 목적이면 budget을 추가"
+                "`{name}`의 expose read는 루트 조회 또는 허용된 traverse 경로와 깊이로 도달할 수 없음. 루트가 목적이면 budget을, 관계 조회가 목적이면 경로·select·depth를 검토"
             ),
             span: None,
         })

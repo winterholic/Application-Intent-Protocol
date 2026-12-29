@@ -17,6 +17,8 @@ pub mod sema;
 mod string_literal;
 pub mod syntax_card;
 pub mod value_domain;
+#[doc(hidden)]
+pub mod read_shape;
 
 use diag::Diag;
 use extract::Host;
