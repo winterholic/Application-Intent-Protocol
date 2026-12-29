@@ -107,12 +107,12 @@ impl Fixture {
         self.db.query(&format!("SELECT operation,state FROM {}.aip_jobs WHERE idempotency_key LIKE $1 ORDER BY idempotency_key",self.schema),&[&format!("wf:{id}:%")])
           .await.unwrap().iter().map(|r|(r.get(0),r.get(1))).collect()
     }
-    async fn terminal(&mut self,id:&str,expected_error:bool) {
+    async fn terminal(&mut self,id:&str,expected_error:Option<&str>) {
         let store=Store::new(&self.schema).unwrap();
         for _ in 0..8 {
             let run=store.status(&*self.db,id,&owner(&self.grant)).await.unwrap().unwrap();
             if run.state=="FAILED" {
-                if expected_error {assert_eq!(run.error.as_deref(),Some("WIRE.ACCESS_DENIED"));}
+                if let Some(code) = expected_error {assert_eq!(run.error.as_deref(),Some(code));}
                 return;
             }
             assert_eq!(run.state,"RUNNING");
@@ -139,13 +139,13 @@ async fn native_host_replans_failfast_before_remaining_admissions() {
     f.pass(&collect).await;
     assert_eq!(f.rows(&collect).await,vec![denied("aFirst",0),denied("bLater",0),step("zWait",0,"WAITING",None,true,false)]);
     f.signal(&collect,"approve","collect-signal",json!({"approved":true})).await;
-    f.terminal(&collect,true).await;
+    f.terminal(&collect,Some("WIRE.ACCESS_DENIED")).await;
     assert_eq!(f.rows(&collect).await,vec![denied("aFirst",0),denied("bLater",0),success("zWait")]);
     assert!(f.jobs(&collect).await.is_empty());
 
     let fast=f.start("reviewFast",input.clone(),"fast").await;
     f.pass(&fast).await;
-    f.terminal(&fast,true).await;
+    f.terminal(&fast,Some("WIRE.ACCESS_DENIED")).await;
     let got=f.rows(&fast).await;
     if got!=vec![denied("aFirst",0),skipped("bLater",0),skipped("zWait",0)] {
         assert_eq!(got,vec![denied("aFirst",0),denied("bLater",0),cancelled("zWait")]);
@@ -161,7 +161,7 @@ async fn native_host_replans_failfast_before_remaining_admissions() {
        step("gate",0,"WAITING",None,true,false),step("prior",0,"WAITING",None,true,false),step("zWait",0,"PENDING",None,false,false)]);
     f.signal(&prior,"proceed","gate",json!({"proceed":true})).await;
     f.pass(&prior).await;
-    f.terminal(&prior,true).await;
+    f.terminal(&prior,Some("WIRE.JOB_FAILED")).await;
     let got=f.rows(&prior).await;
     if got!=vec![denied("aFirst",0),skipped("bLater",0),success("gate"),cancelled("prior"),skipped("zWait",0)] {
         assert_eq!(got,vec![denied("aFirst",0),denied("bLater",0),success("gate"),cancelled("prior"),cancelled("zWait")]);
@@ -171,7 +171,7 @@ async fn native_host_replans_failfast_before_remaining_admissions() {
 
     let fan=f.start("reviewFanFast",json!({"values":[1,2],"approver":2}),"fan").await;
     f.pass(&fan).await;
-    f.terminal(&fan,true).await;
+    f.terminal(&fan,Some("WIRE.ACCESS_DENIED")).await;
     let got=f.rows(&fan).await;
     if got!=vec![denied("aFan",0),skipped("aFan",1),skipped("zWait",0)] {
         assert_eq!(got,vec![denied("aFan",0),denied("aFan",1),cancelled("zWait")]);
@@ -187,7 +187,7 @@ async fn native_host_replans_failfast_before_remaining_admissions() {
     assert_eq!(f.jobs(&prior_job).await,vec![("reviewCheck".into(),"QUEUED".into())]);
     f.signal(&prior_job,"proceed","job-gate",json!({"proceed":true})).await;
     f.pass(&prior_job).await;
-    f.terminal(&prior_job,false).await;
+    f.terminal(&prior_job,None).await;
     assert_eq!(f.jobs(&prior_job).await,vec![("reviewCheck".into(),"CANCELLED".into())]);
     let got=f.rows(&prior_job).await;
     let running=got.iter().find(|row|row.0=="aRunning").unwrap();
