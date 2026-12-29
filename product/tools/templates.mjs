@@ -175,6 +175,57 @@ function buildLock(templates) {
   return { version: LOCK_VERSION, templates: entries };
 }
 
+// Template variables are existing string placeholders, not an expression language.
+// Walk the original parsed JSON once; never reinterpret SQL results as JSON or placeholders.
+function templateVariableQueries(template, body) {
+  if (body === undefined) throw new Error("step body is required");
+  const tokens = new Set();
+  const collectString = (value) => {
+    for (const match of value.match(/\$[A-Za-z]+/g) ?? []) tokens.add(match);
+  };
+  function collect(value) {
+    if (typeof value === "string") collectString(value);
+    else if (Array.isArray(value)) value.forEach(collect);
+    else if (value !== null && typeof value === "object") {
+      for (const [key, item] of Object.entries(value)) {
+        collectString(key);
+        collect(item);
+      }
+    }
+  }
+  collect(body);
+  const queries = new Map();
+  for (const token of tokens) {
+    const name = token.slice(1);
+    const vars = template.meta.vars;
+    if (!vars || typeof vars !== "object" || Array.isArray(vars) || !Object.hasOwn(vars, name)) {
+      throw new Error(`step uses ${token} but template.json has no vars.${name}`);
+    }
+    const query = vars[name];
+    if (typeof query !== "string" || !query.trim()) {
+      throw new Error(`step uses ${token} but template.json vars.${name} must be a non-empty SQL string`);
+    }
+    queries.set(token, query);
+  }
+  return queries;
+}
+
+function interpolateTemplateBody(template, body, fixture) {
+  const queries = templateVariableQueries(template, body);
+  const values = new Map([...queries].map(([token, query]) => [token, String(fixture.sql(query))]));
+  const substitute = (value) => value.replace(/\$[A-Za-z]+/g, (token) => values.get(token));
+  function interpolate(value) {
+    if (typeof value === "string") return substitute(value);
+    if (Array.isArray(value)) return value.map(interpolate);
+    if (value !== null && typeof value === "object") {
+      // Preserve existing interpolation of text keys as well as text values.
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [substitute(key), interpolate(item)]));
+    }
+    return value;
+  }
+  return interpolate(body);
+}
+
 function validateMeta(template, registry, problems) {
   const { name, meta } = template;
   const need = (ok, message) => { if (!ok) problems.push(`${name}: ${message}`); };
@@ -185,6 +236,8 @@ function validateMeta(template, registry, problems) {
   need(Array.isArray(meta.steps) && meta.steps.length > 0, "steps are required");
   for (const [index, step] of (meta.steps ?? []).entries()) {
     need(step.name && step.actor in meta.actors && ["/read", "/apply"].includes(step.post) && typeof step.expect?.ok === "boolean", `step ${index + 1} needs name, a declared actor, post /read|/apply and expect.ok`);
+    try { templateVariableQueries(template, step.body); }
+    catch (error) { need(false, `step ${index + 1}: ${error.message}`); }
   }
 }
 
@@ -246,13 +299,8 @@ export async function runTemplate(name, fixtureModule) {
   try {
     for (const step of template.meta.steps) {
       try {
-        let body = JSON.stringify(step.body);
-        for (const match of new Set(body.match(/\$[A-Za-z]+/g) ?? [])) {
-          const query = template.meta.vars?.[match.slice(1)];
-          if (!query) throw new Error(`step uses ${match} but template.json has no vars.${match.slice(1)}`);
-          body = body.replaceAll(match, fixture.sql(query));
-        }
-        const reply = await fixture.post(step.post, JSON.parse(body), { token: step.actor });
+        const body = interpolateTemplateBody(template, step.body, fixture);
+        const reply = await fixture.post(step.post, body, { token: step.actor });
         const want = step.expect;
         if (reply.body.ok !== want.ok) throw new Error(`expected ok=${want.ok}, got ${JSON.stringify(reply.body).slice(0, 300)}`);
         if (want.code && reply.body.code !== want.code) throw new Error(`expected ${want.code}, got ${reply.body.code}`);
