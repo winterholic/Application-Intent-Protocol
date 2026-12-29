@@ -40,6 +40,7 @@ trap 'rm -rf "$work"' EXIT
 cp -R "$root/product/python" "$work/src"
 rm -rf "$work"/src/*.egg-info "$work/src/build" "$work/src/dist"
 find "$work/src" -name __pycache__ -type d -prune -exec rm -rf {} +
+"$python" "$root/scripts/prepare-python-package.py" "$work/src"
 
 if [[ -n "$wheelhouse" ]]; then
   PIP_NO_INDEX=1 PIP_FIND_LINKS="$(cd "$wheelhouse" && pwd)" "$python" -m build --outdir "$out" "$work/src"
