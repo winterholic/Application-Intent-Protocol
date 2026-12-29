@@ -35,7 +35,8 @@ export type OAuthLink = DeepReadonly<{ provider: string; scopes: readonly string
 export type OAuthBegin = DeepReadonly<{ authorizeUrl: string; expiresInSeconds: number }>;
 export type OAuthUnlink = DeepReadonly<{ unlinked: boolean; revoked: boolean | null }>;
 export type FileMetadata = DeepReadonly<{ id: string; bucket: string; name: string; mediaType: string; size: number }>;
-export type RetrievedFile = DeepReadonly<{ id: string; bucket: string; name: string; mediaType: string; size: number; bytes: Uint8Array }>;
+/** Metadata is immutable; each download owns a fresh native byte buffer for the caller. */
+export type RetrievedFile = Readonly<{ id: string; bucket: string; name: string; mediaType: string; size: number; bytes: Uint8Array }>;
 type JobRun = { id: string; state?: JobStatus; status?: JobStatus; operation: string; attempt: number; error?: string | null; rejection?: { appCode: string; message: string } };
 
 const MAX_FILE_BYTES = 768 * 1024 - 1024;
@@ -626,7 +627,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
         if (!file || file.id !== id || !validFileComponent(file.bucket) || !validFileComponent(file.name) || !validContentType(file.mediaType)) throw failure("CLIENT.PROTOCOL_ERROR", "파일 메타데이터 응답이 잘못되었습니다", response);
         const bytes = decodeBase64(snapshotReceiptField(response, "base64"), response);
         if (file.size !== bytes.byteLength) throw failure("CLIENT.PROTOCOL_ERROR", "파일 크기 metadata와 본문 길이가 다릅니다", response);
-        return deepFreeze({ id, bucket: file.bucket, name: file.name, mediaType: file.mediaType, size: bytes.byteLength, bytes });
+        return Object.freeze({ id, bucket: file.bucket, name: file.name, mediaType: file.mediaType, size: bytes.byteLength, bytes });
       },
       async delete(id: string): Promise<boolean> {
         if (!validText(id)) throw error("WIRE.BAD_VALUE", "파일 id 형식이 잘못되었습니다");
