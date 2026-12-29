@@ -98,7 +98,11 @@ test("offline rejected definition reaches compiler diagnostic process and preser
     w.clean();
     const report=w.invoke(["report",w.workspace]);
     assert.equal(report.status,0,report.stderr);
-    assert.deepEqual(JSON.parse(report.stdout)[0].failedStages,["check"]);
+    const [summary]=JSON.parse(report.stdout);
+    assert.deepEqual(summary.failedStages,["check"]);
+    assert.ok(round.durationMs > 0, "the real controlled compiler process consumed measurable time");
+    assert.equal(summary.wallClockMs, Date.parse(round.at) - Date.parse(w.ledger().startedAt) + round.durationMs,
+                 "measured wall time must include the final evaluation, not stop at its start");
   } finally { rmSync(w.temp,{recursive:true,force:true}); }
 });
 
