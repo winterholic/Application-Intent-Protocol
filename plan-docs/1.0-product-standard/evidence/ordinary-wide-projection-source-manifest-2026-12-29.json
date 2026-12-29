@@ -1,7 +1,7 @@
 {
-  "revision": "6d2fea1e708cb0430e2af3f2eb692eb2c6e27a1b",
-  "tree": "1a8aa5f8cb042041ee7be0e2c5d61aad15ee84b8",
-  "scope": "Previously linked 9 formal read/definition/checks closure updated to exact stage, plus wide read test and existing current window/keyed/query/aggregate regressions. No prototype or retired app. Candidate source changes only planner JSON assembly; no dep or grammar changes.",
+  "revision": "272b4dfd9f2007d82f0893c76e66ed7a406c4d12",
+  "tree": "af0c157e002b1b4f9aa31e614aab75212e79ce9a",
+  "scope": "Previously linked 9 formal read/definition/checks closure updated to exact stage, plus wide read test and current window/keyed/query/aggregate regressions. No prototype or retired app. Candidate source changes only planner JSON assembly; no dep or grammar changes.",
   "files": [
     {
       "path": "Cargo.lock",
@@ -489,7 +489,7 @@
     },
     {
       "path": "crates/aip-read/tests/ordinary_wide_projection.rs",
-      "sha": "4965d02b1996a7002df4468f138844f18956ead8"
+      "sha": "e08415f450969cdc87c1b29280e3aa7084b8f797"
     },
     {
       "path": "crates/aip-read/tests/relation_query.rs",
