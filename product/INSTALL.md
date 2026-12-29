@@ -118,6 +118,8 @@ pip install ./application_intent_protocol_sdk-1.0.0-py3-none-any.whl
 | 격리 없음 | 빌드하는 Python에 `build`와 `setuptools>=77`이 이미 설치됨 | `scripts/build-python.sh --out <새 디렉터리> --no-isolation` |
 | 기본 | 인덱스 접근 | `scripts/build-python.sh --out <새 디렉터리>` |
 
+`AIP_PYPI_PACKAGE`를 지정해 임시 배포 이름으로 빌드하면 복사본의 배포 이름과 wheel 설치 안내만 바뀐다. `aip_sdk` import와 원본 저장소, 출시 승인 상태는 바뀌지 않는다. 실제 출시 이름의 동기화·검증은 아래 이름 변경 절차를 따른다.
+
 `wheel` 패키지는 필요 없다(setuptools 77이 wheel을 직접 만든다). wheelhouse는 네트워크가 되는 곳에서 `pip download "setuptools>=77" -d <dir>`로 한 번 준비한다. 두 오프라인 경로 모두 프록시를 죽인 상태에서 wheel과 sdist가 만들어지는 것을 확인했고, 격리 없음 경로의 산출물은 `check-versions.mjs --wheel --sdist`도 통과했다.
 
 ## 이름 확정 전에 남은 것
