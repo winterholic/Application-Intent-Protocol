@@ -1015,7 +1015,7 @@
     },
     {
       "path": "crates/aip-transport/tests/ordinary_authoring_runtime.rs",
-      "sha": "47dd1af615248e3c30a9e211f06a84e63f376893"
+      "sha": "0ae883ca34ca7fa20321231b71f6732320f3cfea"
     },
     {
       "path": "crates/aip-worker/Cargo.toml",

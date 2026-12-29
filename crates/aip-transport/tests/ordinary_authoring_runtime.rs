@@ -199,7 +199,7 @@ async fn authored_partial_change_and_compose_commit_or_rollback_across_both_id_w
             assert_state(&mut db, &schema, &facts, &domain, wire, &initial).await;
             let first = write(&mut db, &facts, wire, 1, "first-edit", &first_request).await;
             ok(&first);
-            assert_eq!(first["applied"][0]["changed"], json!([id(10, wire)]), "{first}");
+            assert_eq!(first["changed"], json!([id(10, wire)]), "{first}");
             assert_state(&mut db, &schema, &facts, &domain, wire, &first_state).await;
             if loan {
                 // A different key cannot silently overwrite an optimistic revision.
@@ -209,7 +209,7 @@ async fn authored_partial_change_and_compose_commit_or_rollback_across_both_id_w
             }
             let second = write(&mut db, &facts, wire, 1, "second-edit", &second_request).await;
             ok(&second);
-            assert_eq!(second["applied"][0]["changed"], json!([id(10, wire)]), "{second}");
+            assert_eq!(second["changed"], json!([id(10, wire)]), "{second}");
             assert_state(&mut db, &schema, &facts, &domain, wire, &edited).await;
             assert_eq!(read(&mut db, &facts, &domain, wire, 2).await, other);
 
@@ -228,6 +228,8 @@ async fn authored_partial_change_and_compose_commit_or_rollback_across_both_id_w
             let published = write(&mut db, &facts, wire, 1, "publish", &publish).await;
             ok(&published);
             assert_eq!(published["applied"][0]["changed"], json!([id(10, wire)]), "{published}");
+            assert_eq!(published["created"].as_array().unwrap().len(), 1, "{published}");
+            assert_eq!(published["created"][0]["resource"], if loan { "InspectionReceipt" } else { "AppointmentReceipt" }, "{published}");
             let receipt_id = published["created"][0]["id"].clone();
             assert!(
                 match wire {
@@ -257,6 +259,7 @@ async fn authored_partial_change_and_compose_commit_or_rollback_across_both_id_w
             let old_edit = write(&mut db, &facts, wire, 1, "first-edit", &first_request).await;
             ok(&old_edit);
             assert_eq!(old_edit["replayed"], true, "{old_edit}");
+            assert_eq!(old_edit["changed"], first["changed"]);
             refused(&status(&mut db, &facts, wire, 2, "publish", &publish).await, "WIRE.NOT_FOUND");
             refused(&write(&mut db, &facts, wire, 2, "publish", &publish).await, "WIRE.MISSING_TARGET");
             refused(&write(&mut db, &facts, wire, 1, "publish", &rollback).await, "WIRE.IDEMPOTENCY_MISMATCH");
