@@ -188,6 +188,7 @@ name = "aip-execution"
 version = "1.0.0"
 dependencies = [
  "aip-crypto",
+ "aip-definition",
  "aip-execution",
  "aip-test-support",
  "base64 0.22.1",
