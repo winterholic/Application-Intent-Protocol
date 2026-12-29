@@ -100,6 +100,81 @@ class ReadRowValidationTest(unittest.TestCase):
             with self.subTest(row), self.assertRaises(AipError):
                 self.decimal.read_note(Stub([row]), query)
 
+    def test_generated_read_validates_the_wire_snapshot_not_the_mutated_query(self):
+        fingerprint = "a" * 64
+        state = {}
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                requests.append((self.path, body))
+                if self.path == state["mutate_at"]:
+                    # A caller can retain and update its original mutable query
+                    # while the SDK waits for auth or read I/O.
+                    live = state["live"]
+                    live.clear()
+                    live.update(copy.deepcopy(state["changed"]))
+                if self.path == "/session":
+                    response = {"ok": True, "principal": {"actorId": "1"}, "remainingMs": 60000}
+                elif self.path == "/capabilities":
+                    response = {"ok": True, "contractFingerprint": fingerprint,
+                                "idWire": state["wire"], "operations": {}}
+                elif self.path == "/read":
+                    response = {"ok": True, "rows": state["rows"], "contractFingerprint": fingerprint,
+                                "deps": [], "maxAgeMs": 0}
+                else:
+                    self.send_error(404)
+                    return
+                payload = json.dumps(response).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as peer:
+            thread = Thread(target=peer.serve_forever, daemon=True)
+            thread.start()
+            try:
+                for binding, wire, id_value in ((self.decimal, "decimal-string-v13", "7"),
+                                                (self.safe, "safe-number-v13", 7)):
+                    scalar = {"read": "Note", "select": ["id"]}
+                    body = {"read": "Note", "select": ["body"]}
+                    nested = {"read": "Note", "select": [{"account": {"select": ["id"]}}]}
+                    stale = {"read": "Note", "select": [{"account": {"select": ["memo"]}}]}
+                    limit = {**scalar, "limit": 1}
+                    cases = (
+                        ("auth selection mutation", "/session", scalar, body, [{"id": id_value}], True),
+                        ("read selection mutation", "/read", scalar, body, [{"body": "note"}], False),
+                        ("hidden relation original", "/read", nested, stale, [{"account": None}], True),
+                        ("zero rows original", "/session", nested, stale, [], True),
+                        ("hidden relation stale sent", "/read", stale, nested, [{"account": None}], False),
+                        ("limit mutation", "/read", limit, {**scalar, "limit": 2},
+                         [{"id": id_value}, {"id": id_value}], False),
+                    )
+                    for name, mutate_at, original, changed, rows, expected in cases:
+                        with self.subTest(wire=wire, case=name):
+                            live = copy.deepcopy(original)
+                            state.update(live=live, changed=changed, mutate_at=mutate_at, rows=rows, wire=wire)
+                            start = len(requests)
+                            client = connect(f"http://127.0.0.1:{peer.server_port}", "fixture", fingerprint, timeout=5)
+                            if expected:
+                                self.assertEqual(binding.read_note(client, live), rows)
+                            else:
+                                with self.assertRaises(AipError) as caught:
+                                    binding.read_note(client, live)
+                                self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+                            self.assertEqual(live, changed)
+                            self.assertEqual([b for path, b in requests[start:] if path == "/read"],
+                                             [{"query": original}])
+            finally:
+                peer.shutdown()
+                thread.join(5)
+
     def test_the_safe_number_wire_takes_numbers_and_refuses_strings(self):
         query = {"read": "Product", "select": ["id", "stock", "price"]}
         self.assertEqual(self.safe.read_product(Stub([{"id": 7, "stock": 3, "price": "1.50"}]), query)[0]["id"], 7)
