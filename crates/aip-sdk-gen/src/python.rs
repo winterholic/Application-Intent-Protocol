@@ -670,7 +670,7 @@ fn assemble(body: String) -> String {
     // The job types live in the SDK; they are re-exported so that `binding.JobRun` keeps working.
     let mut names =
         vec!["Client".to_string(), "JobRejection as JobRejection".to_string(), "JobRun as JobRun".to_string(), "JobState as JobState".to_string()];
-    for name in ["AsyncOperationStream", "OperationStream", "WriteFailure", "_encode_request", "_generated_input_object", "_generated_job_result", "validate_operation_output", "validate_read_rows"] {
+    for name in ["AsyncOperationStream", "OperationStream", "WriteFailure", "_encode_request", "_generated_input_object", "_generated_job_result", "_generated_write_extension", "validate_operation_output", "validate_read_rows"] {
         if uses(&body, name) {
             names.push(name.to_string());
         }
@@ -689,9 +689,19 @@ fn assemble(body: String) -> String {
 }
 
 /// Typed `create_<resource>` and `write_<resource>_<extension>` helpers, the Python side of the TypeScript `bundle` create and
-/// `writeExtension`. They delegate to `Client.create` and `Client.write_extension`, so the key, the lost-response recovery and the
-/// server's validation are the SDK's. A type the generator does not know becomes `Any` here instead of stopping the generation.
+/// `writeExtension`. They use `Client.create` and the client’s shared apply path with the generated output descriptor, so the key, the
+/// lost-response recovery and the server's validation are the SDK's. A type the generator does not know becomes `Any` here.
 fn push_create_and_write_helpers(s: &mut String, facts: &Value) {
+    let outputs: serde_json::Map<String, Value> = super::write_extension_descriptors(facts)
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, descriptor)| (name.clone(), descriptor["output"].clone()))
+        .collect();
+    if !outputs.is_empty() {
+        let encoded = serde_json::to_string(&Value::Object(outputs).to_string()).unwrap();
+        writeln!(s, "_WRITE_EXTENSION_OUTPUTS: dict[str, dict[str, Any]] = _json.loads({encoded})\n").unwrap();
+    }
     let ty = |declared: &str| try_value_type(facts, declared).unwrap_or_else(|| "Any".to_string());
     for (res, rf) in facts["resources"].as_object().unwrap() {
         if let Some(allowed) = rf["exposeCreate"]["fields"].as_array() {
@@ -788,7 +798,7 @@ fn push_create_and_write_helpers(s: &mut String, facts: &Value) {
             writeln!(s, "{prefix}WriteResult = Union[{prefix}WriteOk, WriteFailure]").unwrap();
             writeln!(
                 s,
-                "\ndef write_{}_{}(client: Client, input: {prefix}WriteInput, *, key: Optional[str] = None) -> {prefix}WriteResult:\n    \"\"\"The write extension `{res}.{name}`. A business refusal is the failure result `WIRE.EXTENSION_REJECTED` (read it with `aip_sdk.extension_rejection`); the output of a success is `{prefix}WriteOutput`.\"\"\"\n    return cast({prefix}WriteResult, client.write_extension(\"{res}.{name}\", _generated_input_object(input), key=key))\n",
+                "\ndef write_{}_{}(client: Client, input: {prefix}WriteInput, *, key: Optional[str] = None) -> {prefix}WriteResult:\n    \"\"\"The write extension `{res}.{name}`. A business refusal is the failure result `WIRE.EXTENSION_REJECTED` (read it with `aip_sdk.extension_rejection`); the output of a success is `{prefix}WriteOutput`.\"\"\"\n    return cast({prefix}WriteResult, _generated_write_extension(client, \"{res}.{name}\", _generated_input_object(input), key, _WRITE_EXTENSION_OUTPUTS[\"{res}.{name}\"], ID_WIRE))\n",
                 snake(res),
                 snake(name)
             )

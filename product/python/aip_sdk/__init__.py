@@ -778,6 +778,19 @@ def _well_formed_write_success(response: dict[str, Any], request: dict[str, Any]
     return False
 
 
+def _valid_generated_write_success(response: dict[str, Any], expectation: Optional[tuple[dict[str, Any], str]],
+                                   fingerprint: Optional[str]) -> bool:
+    if expectation is None:
+        return True  # The public dynamic write API retains its historical shape-only check.
+    if fingerprint is None or response.get("contractFingerprint") != fingerprint:
+        return False
+    try:
+        validate_operation_output(response["output"], expectation[0], expectation[1])
+    except AipError:
+        return False
+    return True
+
+
 class _Body(dict[str, Any]):
     """A parsed JSON object that remembers the request id of its reply. The body itself is the server's, unchanged."""
 
@@ -1024,6 +1037,8 @@ class Client:
         self._transport = transport or _urllib_transport
         self._principal: Any = ...
         self._pending: dict[str, Any] = {}
+        # Generated write helpers retain their output contract only while the key is unsettled.
+        self._pending_write_expectations: dict[str, tuple[dict[str, Any], str]] = {}
         self._active_writes: set[str] = set()
         self._operations: dict[str, dict[str, Any]] = {}
         self._capabilities_loaded = False
@@ -1340,6 +1355,10 @@ class Client:
     def apply(self, request: Mapping[str, Any], key: Optional[str] = None, retries: int = 2) -> dict[str, Any]:
         """Runs an exposed transition or write extension. A lost or unconfirmed response is resent with
         the same key; if it still cannot be confirmed, `WriteUnsettled` keeps the key for later retry."""
+        return self._apply(request, key, retries)
+
+    def _apply(self, request: Mapping[str, Any], key: Optional[str], retries: int,
+               expected_output: Optional[tuple[dict[str, Any], str]] = None) -> dict[str, Any]:
         if type(retries) is not int or retries < 0:
             raise AipError("WIRE.BAD_VALUE", "Invalid write retry count")
         try:
@@ -1369,14 +1388,25 @@ class Client:
             # original write is still awaiting a receipt. Do not compete
             # for ownership of that pending entry.
             raise WriteUnsettled(key, copy.deepcopy(snapshot))
+        bound = self._pending_write_expectations.get(key)
+        if bound is not None and expected_output is not None and (
+                bound[1] != expected_output[1]
+                or json.dumps(bound[0], sort_keys=True) != json.dumps(expected_output[0], sort_keys=True)):
+            # An in-doubt key keeps its original typed receipt contract.
+            # A later incompatible generated caller cannot replace it.
+            raise WriteUnsettled(key, copy.deepcopy(snapshot))
+        expectation = bound if bound is not None else expected_output
         self._pending[key] = snapshot
+        if expectation is not None:
+            self._pending_write_expectations[key] = expectation
         self._active_writes.add(key)
         try:
-            return self._send_pending_write(snapshot, key, previous, retries)
+            return self._send_pending_write(snapshot, key, previous, retries, expectation)
         finally:
             self._active_writes.remove(key)
 
-    def _send_pending_write(self, snapshot: dict[str, Any], key: str, previous: Any, retries: int) -> dict[str, Any]:
+    def _send_pending_write(self, snapshot: dict[str, Any], key: str, previous: Any, retries: int,
+                            expectation: Optional[tuple[dict[str, Any], str]]) -> dict[str, Any]:
         last_request_id: Optional[str] = None
         last_retry: Optional[str] = None
         for attempt in range(retries + 1):
@@ -1401,9 +1431,11 @@ class Client:
                 continue
             # A malformed success never settles a write. Keep the key for recovery in every request shape.
             if response.get("ok") is True and (not _well_formed_write_success(response, snapshot)
-                    or ("contractFingerprint" in response and response["contractFingerprint"] != self.contract_fingerprint)):
+                    or ("contractFingerprint" in response and response["contractFingerprint"] != self.contract_fingerprint)
+                    or not _valid_generated_write_success(response, expectation, self.contract_fingerprint)):
                 continue
             del self._pending[key]
+            self._pending_write_expectations.pop(key, None)
             request_id = _request_id(response)
             if previous is not None or attempt > 0:
                 response = {**response, "recovered": True}
@@ -1489,11 +1521,17 @@ class Client:
                 raise ValueError("Invalid write request JSON")
         except (TypeError, ValueError, RecursionError, OverflowError):
             raise AipError("WIRE.BAD_VALUE", "Invalid write request JSON") from None
+        pending = self._pending.get(key)
+        expectation = (self._pending_write_expectations.get(key) if pending is not None and
+                       json.dumps(pending, sort_keys=True) == json.dumps(snapshot, sort_keys=True) else None)
         response = self._scoped_read_reply("/status", {"request": snapshot, "key": key}, self._session_generation)
         if response.get("ok") is True:
             if (not _well_formed_write_success(response, snapshot)
                     or ("contractFingerprint" in response and response["contractFingerprint"] != self.contract_fingerprint)):
-                raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid committed write receipt", _request_id(response))
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid committed write receipt", _request_id(response),
+                               _retry(response) if expectation is not None else None)
+            if not _valid_generated_write_success(response, expectation, self.contract_fingerprint):
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid generated write receipt", _request_id(response), _retry(response))
         elif response.get("ok") is not False or not isinstance(response.get("code"), str):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid write status response", _request_id(response))
         # Status is observational: NOT_FOUND or a malformed reply does not
@@ -1510,6 +1548,7 @@ class Client:
         if key not in self._pending or key in self._active_writes:
             return False
         del self._pending[key]
+        self._pending_write_expectations.pop(key, None)
         return True
 
     def retry_pending(self) -> list[Any]:
@@ -2209,6 +2248,18 @@ class _Events:
             cursor = page["cursor"]
             if not page["events"]:
                 time.sleep(interval)
+
+
+def _generated_write_extension(client: Client, name: str, input: Mapping[str, Any], key: Optional[str],
+                               output: dict[str, Any], wire: str) -> dict[str, Any]:
+    """Internal binding helper: retain validated typed receipt expectations until a definitive result."""
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*", name):
+        raise AipError("WIRE.BAD_REQUEST", "확장 이름은 Resource.name 형식이어야 함")
+    # Capture the generated descriptor before authentication or transport can reenter caller code.
+    expected = json.loads(_encode_request(output))
+    if type(expected) is not dict:
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid generated write output descriptor")
+    return client._apply({"extension": name, "input": input}, key, 2, (expected, wire))
 
 
 def _generated_job_result(client: Client, id: str, operation: str, output: dict[str, Any], wire: str) -> Any:

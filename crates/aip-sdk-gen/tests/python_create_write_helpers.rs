@@ -59,7 +59,12 @@ exec(sys.stdin.read(), scope)
 class Stub:
     def __init__(self): self.calls = []
     def create(self, resource, values, key=None): self.calls.append(("create", resource, values, key)); return {"ok": True}
-    def write_extension(self, name, input, key=None): self.calls.append(("write_extension", name, input, key)); return {"ok": True}
+    def _apply(self, request, key, retries, expected):
+        assert retries == 2
+        assert expected[0] == scope["_WRITE_EXTENSION_OUTPUTS"]["Log.touchAll"]
+        assert expected[1] == scope["ID_WIRE"]
+        self.calls.append(("write_extension", request["extension"], request["input"], key))
+        return {"ok": True}
 stub = Stub()
 scope["create_log"](stub, {"owner": "1", "name": "n", "touched": False}, key="c1")
 scope["write_log_touch_all"](stub, {"id": "9", "reason": None}, key="w1")
