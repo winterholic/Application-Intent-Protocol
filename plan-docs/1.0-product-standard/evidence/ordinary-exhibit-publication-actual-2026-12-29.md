@@ -1,0 +1,7 @@
+# Actual independent ordinary exhibit publication and listener restart — 2026-12-29
+
+Private candidate bf14fe5bfcf1337eeafca1c027fc24195785f4e2, exact correction a89049b2264561102e72da1fb7d0e6a43fb607d9 test blob0a53a17c999579b4aadf83757b0ec0edb4f0e0bb. Independent root 227/227 exact formal source files, isolated 13 current formal members, no former port/personal source. Linked actual current transport PASS (Rust1.98.1 offline). Initial native real PostgreSQL/listener first five approved applies succeeded, writer read failed existing WIRE.BAD_REQUEST because test omitted current {"query":...} HTTP envelope; actual failure retained. Narrow test-only envelope correction to both helpers, no product/assertion relaxation.
+
+Final actual dedicated PostgreSQL17.12 localhost with no prior gallery schemas; actual normal safe-number HTTP fixture identity (not real sign-in) approval of two enrollments, draft creation/edit/submit, curator atomic publish+display card, approved visitor read, exact graceful listener shutdown and fresh listener/connection, same-key replay and exact persisted physical SQL checks, **1/1 PASS** zero skips. Cluster stopped. This is independent neutral positive E2/actual HTTP scope, not installed SDK/UI/browser/worker/E3/full RC or old application parity. Existing mandatory gates retained.
+
+Raw private Library libfile_db89b15daf3481918f1c91a1deb46ec1 SHA256 f37a1b81fb0bcae3aed1485eb15ecede4aabae08921ac142a22a2ad58db9631f. Exact initial manifest retained; final corrected test blob pinned above.
