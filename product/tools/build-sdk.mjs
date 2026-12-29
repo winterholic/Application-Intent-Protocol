@@ -4,7 +4,7 @@ import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } fr
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 import { promisify } from "node:util";
-import { releaseConfig, repoRoot as root, sdkPackageManifest } from "./version.mjs";
+import { npmTarballName, releaseConfig, repoRoot as root, sdkPackageManifest } from "./version.mjs";
 
 const execute = promisify(execFile);
 
@@ -100,7 +100,8 @@ async function build(args) {
     // The checked-in README uses the provisional default module name. Render the
     // selected package name into the artifact, including its install/import examples.
     const readme = await readFile(resolve(root, "product/sdk/README.md"), "utf8");
-    await writeFile(resolve(out, "README.md"), readme.replaceAll("@aip/sdk", manifest.name));
+    await writeFile(resolve(out, "README.md"), readme.replaceAll("@aip/sdk", manifest.name)
+      .replaceAll("<SDK-tarball>.tgz", npmTarballName(manifest.name, manifest.version)));
   } catch {
     await rm(out, { recursive: true, force: true });
     const detail = compilerStderr ? `: ${compilerStderr}` : "";

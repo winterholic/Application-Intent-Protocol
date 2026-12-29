@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
-import { protocolVersion, releaseConfig, sdkPackageManifest, workspaceVersion } from "../tools/version.mjs";
+import { npmTarballName, protocolVersion, releaseConfig, sdkPackageManifest, workspaceVersion } from "../tools/version.mjs";
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const productDir = resolve(testDir, "..");
@@ -77,9 +77,11 @@ test("build emits the installable SDK JS and declaration closure with publishabl
   assert.deepEqual(manifest.publishConfig, { access: "public" });
   assert.deepEqual(manifest, sdkPackageManifest());
   const readme = readFileSync(join(packageDir, "README.md"), "utf8");
-  const expectedReadme = readFileSync(join(productDir, "sdk", "README.md"), "utf8").replaceAll("@aip/sdk", manifest.name);
+  const expectedReadme = readFileSync(join(productDir, "sdk", "README.md"), "utf8").replaceAll("@aip/sdk", manifest.name)
+    .replaceAll("<SDK-tarball>.tgz", npmTarballName(manifest.name, manifest.version));
   assert.equal(readme, expectedReadme);
   assert.ok(readme.includes("npm install " + manifest.name));
+  assert.ok(readme.includes("npm install --offline ./" + basename(tarballPath)), "offline install names the actual packed file");
   assert.ok(readme.includes('from "' + manifest.name + '"'));
   if (manifest.name !== "@aip/sdk") {
     assert.ok(!readme.includes('from "@aip/sdk"') && !readme.split("\n").includes("npm install @aip/sdk"), "artifact instructions must name the installed module");
@@ -339,6 +341,7 @@ test("a configured package name agrees across the offline artifact, ESM import, 
   const packed = run("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", overridePack, overridePackage], { env: overrideEnv });
   assertCommandOk(packed, "configured offline npm pack");
   const archive = join(overridePack, JSON.parse(packed.stdout)[0].filename);
+  assert.ok(readme.includes("npm install --offline ./" + basename(archive)));
   writeFileSync(join(consumer, "package.json"), JSON.stringify({ type: "module" }));
   assertCommandOk(run("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", archive], { cwd: consumer }), "configured offline npm install");
   const source = `import { connect, SDK_VERSION } from ${JSON.stringify(name)};\nexport const connectClient: typeof connect = connect;\nif (typeof SDK_VERSION !== "string") throw new Error("wrong SDK");\n`;
