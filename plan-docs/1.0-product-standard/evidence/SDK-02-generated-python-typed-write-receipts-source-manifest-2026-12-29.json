@@ -1,0 +1,4215 @@
+{
+  "scope": "Dependency and baseline/candidate source manifests; selected native generator tests, not complete workspace or whole golden corpus.",
+  "layouts": [
+    {
+      "base": {
+        "sha": "1bd53e064fef2c00eca04eb74049c9499d7027dd",
+        "tree": "de700cb6c9d8304b302e4d22931356182393a51f"
+      },
+      "sourceCandidate": "2d0da23da6cbf73c8bd8024396bf9f3d8e74f699",
+      "baseline": [
+        {
+          "path": "Cargo.lock",
+          "sha": "ac28c256aa125dd0f531b4332c92e155dfe33503",
+          "size": 126805
+        },
+        {
+          "path": "Cargo.toml",
+          "sha": "923607ac96843e5b8db86c11d8060e2113a0393b",
+          "size": 653
+        },
+        {
+          "path": "crates/aip-contract/Cargo.toml",
+          "sha": "2ab4f54d162ae70ab67adf6bd12a3fe2e760aa7f",
+          "size": 248
+        },
+        {
+          "path": "crates/aip-contract/src/compat.rs",
+          "sha": "ba0debe3aa4cf6cabfce9d030cfd3397cc151895",
+          "size": 23243
+        },
+        {
+          "path": "crates/aip-contract/src/forms.rs",
+          "sha": "7a32b50050dd4a63388188f9b410e1950f8d704f",
+          "size": 5656
+        },
+        {
+          "path": "crates/aip-contract/src/lib.rs",
+          "sha": "e9da9e7e081b053be7c0c485bd9c85a01269cf32",
+          "size": 20813
+        },
+        {
+          "path": "crates/aip-contract/src/shape.rs",
+          "sha": "3219c0233b1ce32b48fd8e6bcb16f7b761bcaff9",
+          "size": 1309
+        },
+        {
+          "path": "crates/aip-contract/src/tsgen.rs",
+          "sha": "0f89cdfe85fd8bd6fb2f9958d4d5aed0ec0b09bc",
+          "size": 14276
+        },
+        {
+          "path": "crates/aip-contract/src/ty.rs",
+          "sha": "49ef77ba795da3374beceb53b968ec13f23520b1",
+          "size": 7583
+        },
+        {
+          "path": "crates/aip-contract/src/wire_types.rs",
+          "sha": "e2ee310707fe8c586dbe6b574d8bb87f2deeb571",
+          "size": 4076
+        },
+        {
+          "path": "crates/aip-crypto/Cargo.toml",
+          "sha": "bd89adc890036713e6e3ac15fbfd47116bf86ea4",
+          "size": 689
+        },
+        {
+          "path": "crates/aip-crypto/src/cache.rs",
+          "sha": "f8f29dc0c238c293d445557d721b6442bdbd31e4",
+          "size": 3787
+        },
+        {
+          "path": "crates/aip-crypto/src/cell.rs",
+          "sha": "839c75aec01bc44e82aaadd07461b3a16639cecb",
+          "size": 9114
+        },
+        {
+          "path": "crates/aip-crypto/src/fingerprint.rs",
+          "sha": "f5a36db116424591784bbbc3d7fad0c4f7061beb",
+          "size": 8621
+        },
+        {
+          "path": "crates/aip-crypto/src/legacy_import.rs",
+          "sha": "530972bdefd4219c4842f43aa059e7ec16650375",
+          "size": 2449
+        },
+        {
+          "path": "crates/aip-crypto/src/lib.rs",
+          "sha": "89e618f6100b4ff18c6330c7f2725e40eccd3c13",
+          "size": 238
+        },
+        {
+          "path": "crates/aip-crypto/src/provider.rs",
+          "sha": "a6777e72b15b959fd0aeeba5c26f39b2ea6e2555",
+          "size": 9024
+        },
+        {
+          "path": "crates/aip-definition/Cargo.toml",
+          "sha": "8717ca307c98e5c922e6456b3d9cf038344eb407",
+          "size": 172
+        },
+        {
+          "path": "crates/aip-definition/fixture/authoring-operations.aip",
+          "sha": "8d2cb26e1d5b66b51a3fb2baacd15b702853f114",
+          "size": 1158
+        },
+        {
+          "path": "crates/aip-definition/fixture/oss-business-domains.aip",
+          "sha": "95437b58b8b2dec3b3fc2cc836cc91858262b0a2",
+          "size": 1423
+        },
+        {
+          "path": "crates/aip-definition/fixture/recruitment.aip",
+          "sha": "c28aae6122d1c019d645b70f9e2156fba447abc8",
+          "size": 2900
+        },
+        {
+          "path": "crates/aip-definition/fixture/recruitment.e.py",
+          "sha": "6d6673ba535853f4db59ab367f7831f27fbe811b",
+          "size": 3336
+        },
+        {
+          "path": "crates/aip-definition/fixture/recruitment.e.ts",
+          "sha": "21beb8b98fb703c9dbe8fc6607f305cece8ab763",
+          "size": 3151
+        },
+        {
+          "path": "crates/aip-definition/fixture/recruitment.h.py",
+          "sha": "67325bee9e8fea00b1a2a2d22791924f59e859cd",
+          "size": 4224
+        },
+        {
+          "path": "crates/aip-definition/fixture/recruitment.h.ts",
+          "sha": "d1c0a1b5e012c187da92c3f61e2f36fd4ade337b",
+          "size": 3527
+        },
+        {
+          "path": "crates/aip-definition/src/ast.rs",
+          "sha": "ffceeab48e3d42b7de2d5503b7100302ba729d9e",
+          "size": 13865
+        },
+        {
+          "path": "crates/aip-definition/src/codes.rs",
+          "sha": "01b7a4b71a474cea1452f00bc5c9b5ef77573de8",
+          "size": 61437
+        },
+        {
+          "path": "crates/aip-definition/src/diag.rs",
+          "sha": "b04332a6851e054404337c14c5e7116a76734104",
+          "size": 4877
+        },
+        {
+          "path": "crates/aip-definition/src/encryption.rs",
+          "sha": "89539ca51c3120735b38f6d5b080827205f2f9fd",
+          "size": 8972
+        },
+        {
+          "path": "crates/aip-definition/src/enrich.rs",
+          "sha": "fc7992018a80960e0aec20c3c30a132d790eb648",
+          "size": 13082
+        },
+        {
+          "path": "crates/aip-definition/src/extract.rs",
+          "sha": "2c71f462324c081f26d66d792026a842a8880b4d",
+          "size": 6325
+        },
+        {
+          "path": "crates/aip-definition/src/hlit.rs",
+          "sha": "c586c414b19a11d5b40ff98fb199096e1a5d6153",
+          "size": 9365
+        },
+        {
+          "path": "crates/aip-definition/src/hmap.rs",
+          "sha": "fa3ec690af7f9ff8cd8a36cdb97229cda0534d1c",
+          "size": 33507
+        },
+        {
+          "path": "crates/aip-definition/src/host.rs",
+          "sha": "85556fe50dadcb49342bd9632b20f813943f3f75",
+          "size": 10377
+        },
+        {
+          "path": "crates/aip-definition/src/isolation.rs",
+          "sha": "90a9e56224296290ae4d7569f5fab819df801c2e",
+          "size": 6444
+        },
+        {
+          "path": "crates/aip-definition/src/jobs.rs",
+          "sha": "83a2249595199390dbac85765157273eb22ad96d",
+          "size": 2677
+        },
+        {
+          "path": "crates/aip-definition/src/lexer.rs",
+          "sha": "28aeb0cc2158f099c26ea907e8af228b3b20b8f4",
+          "size": 5335
+        },
+        {
+          "path": "crates/aip-definition/src/lib.rs",
+          "sha": "b75527a081a9e80c8c417b78db838d7d71c702c6",
+          "size": 3240
+        },
+        {
+          "path": "crates/aip-definition/src/limits.rs",
+          "sha": "bcffc85f4efbe99c61376d296acfc3bd8122f5bf",
+          "size": 1003
+        },
+        {
+          "path": "crates/aip-definition/src/main.rs",
+          "sha": "417257fbfee19c03354d662cc9d12d2257fe406a",
+          "size": 1795
+        },
+        {
+          "path": "crates/aip-definition/src/parser.rs",
+          "sha": "a206a4d727b661ce4fe85940ded1c34165ada1b5",
+          "size": 70583
+        },
+        {
+          "path": "crates/aip-definition/src/policy_advice.rs",
+          "sha": "f037fd67abf63bbc80b6b682cd7f22c979261db1",
+          "size": 26775
+        },
+        {
+          "path": "crates/aip-definition/src/read_shape.rs",
+          "sha": "1faa6a933592d8f1a8ee46a95b60964d768e70a9",
+          "size": 3206
+        },
+        {
+          "path": "crates/aip-definition/src/sema.rs",
+          "sha": "bb105fec8f13ec3b4c54b6008ff68ec1d75854b3",
+          "size": 248157
+        },
+        {
+          "path": "crates/aip-definition/src/string_literal.rs",
+          "sha": "68670a44f878c4f204a4c6dec717e677a9b05ba1",
+          "size": 2779
+        },
+        {
+          "path": "crates/aip-definition/src/syntax_card.rs",
+          "sha": "ddd1f61719e560253e62afe1465a99a3deb7bf01",
+          "size": 41133
+        },
+        {
+          "path": "crates/aip-definition/src/tenant_model.rs",
+          "sha": "0cc3ca6f5264b9716d09422ea06a2aab32dece5d",
+          "size": 21572
+        },
+        {
+          "path": "crates/aip-definition/src/value_domain.rs",
+          "sha": "0e3c0c42ae3e95728d6fd5280555c3b529bbd465",
+          "size": 4621
+        },
+        {
+          "path": "crates/aip-execution/Cargo.toml",
+          "sha": "6c337c67beb9c5c7ec8c58b9861806678feef2d9",
+          "size": 1972
+        },
+        {
+          "path": "crates/aip-execution/src/blind_index.rs",
+          "sha": "82766e56a98fccba26cb55a4a2aa66e6199569de",
+          "size": 8451
+        },
+        {
+          "path": "crates/aip-execution/src/brokers.rs",
+          "sha": "1d5d5a964f2b2a3164d55eea29a27bccd029153f",
+          "size": 52864
+        },
+        {
+          "path": "crates/aip-execution/src/effect_settlement.rs",
+          "sha": "db2cc8919e3a74088a91ed30488909cdf89f05ea",
+          "size": 16685
+        },
+        {
+          "path": "crates/aip-execution/src/egress.rs",
+          "sha": "999f6f931c820ad048ce693aca272d46c4c7fe66",
+          "size": 7017
+        },
+        {
+          "path": "crates/aip-execution/src/encrypted_journal.rs",
+          "sha": "00fe425430ea31e95399a78ff77a5da2b6bb139f",
+          "size": 10110
+        },
+        {
+          "path": "crates/aip-execution/src/encryption_boundary.rs",
+          "sha": "0f42ea3f9c26e355299a1780e8d760b775556b34",
+          "size": 6321
+        },
+        {
+          "path": "crates/aip-execution/src/encryption.rs",
+          "sha": "d33d25a6816ec430563739389a53e26877287a21",
+          "size": 32004
+        },
+        {
+          "path": "crates/aip-execution/src/events.rs",
+          "sha": "97b49cd8808aa1d332eb5cea3d89c05e4493e8ba",
+          "size": 20112
+        },
+        {
+          "path": "crates/aip-execution/src/file_policy.rs",
+          "sha": "7f8817299a8484909110cdc4540eebb46c0dd666",
+          "size": 15365
+        },
+        {
+          "path": "crates/aip-execution/src/file_policy/tests.rs",
+          "sha": "b1d7c77494c6d2435d78e4d86c6b18f2c05370c3",
+          "size": 13929
+        },
+        {
+          "path": "crates/aip-execution/src/file_scan.rs",
+          "sha": "06d8e81c07a8b65d59011b2df2fb181aaad1cad7",
+          "size": 12329
+        },
+        {
+          "path": "crates/aip-execution/src/file_scan/tests.rs",
+          "sha": "fbc4ffcf241289638f4cde8f3dab6545a937b9d0",
+          "size": 15296
+        },
+        {
+          "path": "crates/aip-execution/src/files.rs",
+          "sha": "a5222548ac1f9a7c078c0b6cd44f4045bdb76285",
+          "size": 15466
+        },
+        {
+          "path": "crates/aip-execution/src/gcs.rs",
+          "sha": "01c26629fc6ea6663731ec77c198da087a343d60",
+          "size": 6848
+        },
+        {
+          "path": "crates/aip-execution/src/integrations.rs",
+          "sha": "026c937c68727cbdfcf8e882802eb323774b8273",
+          "size": 98914
+        },
+        {
+          "path": "crates/aip-execution/src/integrations/model.rs",
+          "sha": "68e1e755c44ec5114e1ba88d20eaa154c16316a5",
+          "size": 15211
+        },
+        {
+          "path": "crates/aip-execution/src/integrations/stream.rs",
+          "sha": "241d4d5c5d204eaee2d12658e65ed42450655f74",
+          "size": 17845
+        },
+        {
+          "path": "crates/aip-execution/src/job_timing.rs",
+          "sha": "2ed2f2f01a352f3884f2edd1849dc6488611da40",
+          "size": 2724
+        },
+        {
+          "path": "crates/aip-execution/src/jobs.rs",
+          "sha": "05a2ce43fb24481841b3c74e7117482eb92305b5",
+          "size": 45303
+        },
+        {
+          "path": "crates/aip-execution/src/lib.rs",
+          "sha": "83c53b47b75e5feaabea9c21dc24ddafff849083",
+          "size": 8905
+        },
+        {
+          "path": "crates/aip-execution/src/messages.rs",
+          "sha": "4de1e26a6477c47fc5bdde1c5008f32a4e90171a",
+          "size": 29067
+        },
+        {
+          "path": "crates/aip-execution/src/model_usage.rs",
+          "sha": "b2957b19e2718f5ad94e0c64bee27c7fcdaa8352",
+          "size": 5019
+        },
+        {
+          "path": "crates/aip-execution/src/object_ledger.rs",
+          "sha": "f08217d8b52addbc2cc7e1c039c3a8657f0d49e6",
+          "size": 54949
+        },
+        {
+          "path": "crates/aip-execution/src/objects.rs",
+          "sha": "f68ef81a3786f22ec167cf97500a806abbef2b90",
+          "size": 88994
+        },
+        {
+          "path": "crates/aip-execution/src/operator_audit.rs",
+          "sha": "d52c2968885420eea8a9cde41bedf3f3c6c7208a",
+          "size": 5040
+        },
+        {
+          "path": "crates/aip-execution/src/provider_probe.rs",
+          "sha": "04d046143c6d4489b98cc0d0fd792e31f3f5963f",
+          "size": 20361
+        },
+        {
+          "path": "crates/aip-execution/src/rag.rs",
+          "sha": "7ff244ef4b42bd609a2332dd916b52b5340af9b4",
+          "size": 53660
+        },
+        {
+          "path": "crates/aip-execution/src/rate_limit.rs",
+          "sha": "63b4cf3d9694f63ad809702fda388f53629940ff",
+          "size": 23864
+        },
+        {
+          "path": "crates/aip-execution/src/read_opener.rs",
+          "sha": "f7d6cafc7dd3413b04cfcc4195a81266f701b097",
+          "size": 4785
+        },
+        {
+          "path": "crates/aip-execution/src/rekey.rs",
+          "sha": "57721d8b9c02f99257bd05f7cf607e44dceedcb3",
+          "size": 27477
+        },
+        {
+          "path": "crates/aip-execution/src/secret_provider.rs",
+          "sha": "66af3b22f3c6381e25dee4904b196ce4fd304664",
+          "size": 9857
+        },
+        {
+          "path": "crates/aip-execution/src/stream_effects.rs",
+          "sha": "b69c22659d85cb2f11866e5aa85f31c38b48e851",
+          "size": 6565
+        },
+        {
+          "path": "crates/aip-execution/src/trace_context.rs",
+          "sha": "451442988ef210e43a25dded6f7574b2795c930d",
+          "size": 9631
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth.rs",
+          "sha": "0b344ff1894644feb059fbed8be49d43eee7c2f5",
+          "size": 45122
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/id_token.rs",
+          "sha": "3f936041ead76076cd8a188e06a89fc775251a06",
+          "size": 16752
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/oidc_keys.rs",
+          "sha": "ac0aed72344af625b42c27f58ff9ff9c0ba0815c",
+          "size": 2987
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/tests_oidc.rs",
+          "sha": "142cfe8ce83fa72a73cade572ed8d468cc46f1ea",
+          "size": 35912
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/tests.rs",
+          "sha": "c69a10fd0e13d49c004ce5632b7a9b0f363bdeac",
+          "size": 26361
+        },
+        {
+          "path": "crates/aip-execution/src/workflow_plan.rs",
+          "sha": "3809e6fb543b8e85a2709073d18c8eb38f6f171a",
+          "size": 22826
+        },
+        {
+          "path": "crates/aip-execution/src/workflow.rs",
+          "sha": "6dc02631775278c140d0d8467b197769c4c25e97",
+          "size": 62714
+        },
+        {
+          "path": "crates/aip-execution/src/write_sealer.rs",
+          "sha": "c73542657070af1d2751ba88734f3df9684fab19",
+          "size": 8653
+        },
+        {
+          "path": "crates/aip-ir/Cargo.toml",
+          "sha": "075f35b8cd76e376281be67a72dda8b22cfcdb67",
+          "size": 224
+        },
+        {
+          "path": "crates/aip-ir/src/analyze.rs",
+          "sha": "f750520fe961d50c4f54f5cc5f124979b1339f1d",
+          "size": 74443
+        },
+        {
+          "path": "crates/aip-ir/src/builtin.rs",
+          "sha": "ce1c268851ba0ce1ff2978e5777003ac3959873b",
+          "size": 3763
+        },
+        {
+          "path": "crates/aip-ir/src/codes.rs",
+          "sha": "5a5564a023c8d924599e21237306535946366f6e",
+          "size": 60047
+        },
+        {
+          "path": "crates/aip-ir/src/diff.rs",
+          "sha": "e7911a0036b1f23c3a0d968ba5a160b226521b37",
+          "size": 15801
+        },
+        {
+          "path": "crates/aip-ir/src/facts.rs",
+          "sha": "be97d20137961e952456e15c61c847eb33cdc1a5",
+          "size": 18757
+        },
+        {
+          "path": "crates/aip-ir/src/form_intents.rs",
+          "sha": "6cedd477459858a00edb223e3d47aa58287e1678",
+          "size": 13081
+        },
+        {
+          "path": "crates/aip-ir/src/forms.rs",
+          "sha": "198c9ab28f19281562f955be3816eb16344c5a52",
+          "size": 7090
+        },
+        {
+          "path": "crates/aip-ir/src/lib.rs",
+          "sha": "b451eee4de27bffc6ce19d8b2ead543d9b69f698",
+          "size": 39153
+        },
+        {
+          "path": "crates/aip-ir/src/tenant.rs",
+          "sha": "4995ecf62d6323393fb60401a2aed6d3867b65e6",
+          "size": 6356
+        },
+        {
+          "path": "crates/aip-ir/src/validate.rs",
+          "sha": "82f1ecd78f6b0d5be26da9bbd90cf3cfe4fc53be",
+          "size": 57149
+        },
+        {
+          "path": "crates/aip-read/Cargo.toml",
+          "sha": "336df87ecfd8eed7ea703498eeef97e971d2cd9c",
+          "size": 1235
+        },
+        {
+          "path": "crates/aip-read/src/backend.rs",
+          "sha": "8ff1d1c0134706548de707a1f1cd632e98c41377",
+          "size": 6537
+        },
+        {
+          "path": "crates/aip-read/src/blind.rs",
+          "sha": "8ec74b7939a8848b99f23c82c7485ea72a7c3311",
+          "size": 828
+        },
+        {
+          "path": "crates/aip-read/src/external.rs",
+          "sha": "fe5d574ed2e85d815c74105a6943c158c22ce7dc",
+          "size": 2436
+        },
+        {
+          "path": "crates/aip-read/src/id_wire.rs",
+          "sha": "835c22e374822fbbd970a39f3989208a464feec0",
+          "size": 7730
+        },
+        {
+          "path": "crates/aip-read/src/lib.rs",
+          "sha": "503164679dbbfd565c033600b11a83134a7423d2",
+          "size": 13734
+        },
+        {
+          "path": "crates/aip-read/src/mysql_rows.rs",
+          "sha": "767eea299e5ebc0c5a48647fde54a482b2ec4950",
+          "size": 12127
+        },
+        {
+          "path": "crates/aip-read/src/opened.rs",
+          "sha": "e0928ae1f9e681039a84ff1e02e658ec212fef39",
+          "size": 11149
+        },
+        {
+          "path": "crates/aip-read/src/plan.rs",
+          "sha": "56bd59fedc88481c4ee62b3bfb2364043b1c9b6e",
+          "size": 102540
+        },
+        {
+          "path": "crates/aip-read/src/plan/grouped_report.rs",
+          "sha": "fa9bda2be961d9b8f7b565319edcd178094a93ef",
+          "size": 10828
+        },
+        {
+          "path": "crates/aip-read/src/plan/window.rs",
+          "sha": "8bae0b83f4cbf9fe4f6bc2cf7dfa99e5142b9ae7",
+          "size": 16000
+        },
+        {
+          "path": "crates/aip-read/src/scalar.rs",
+          "sha": "4e4297bd7bc0c98c14bd4892eff07abd2764c256",
+          "size": 7345
+        },
+        {
+          "path": "crates/aip-read/src/schema_catalog.sql",
+          "sha": "c7e7f51d6c019cf85f76ff0d69b5c0be1d810ac3",
+          "size": 3842
+        },
+        {
+          "path": "crates/aip-read/src/sqlgen.rs",
+          "sha": "5f0a0b47b7895f44341136c0313e05cd7b9cdb62",
+          "size": 59622
+        },
+        {
+          "path": "crates/aip-sdk-gen/Cargo.toml",
+          "sha": "9c614d880c01d41ed19eb2271257e5a426e19fd1",
+          "size": 547
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/aip.ts",
+          "sha": "d70d1f98bbacb471a3876b4f28913c639b85b94a",
+          "size": 1163
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/cache-fixture.json",
+          "sha": "17960369d6c370ca1ba2f056d08509efa38347b6",
+          "size": 173
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/cache.test.ts",
+          "sha": "6022d344be377bc96b0e28551ee93d3b085d53bc",
+          "size": 9365
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/cache.ts",
+          "sha": "235d9ee37ee57fae2835fe0c40cfa34e022f122c",
+          "size": 6161
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/contract.ts",
+          "sha": "c469e0ca0913889e7442d2e568c91dc441661884",
+          "size": 882
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/cursor-types.ts",
+          "sha": "a546be07c514b930ea70f78ffcedd20472b76422",
+          "size": 1954
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/expr-refs-types.ts",
+          "sha": "1dcd32c8a8a103ba3dac0b977d4a4db53e6bff4a",
+          "size": 4294
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/filter-op-types.ts",
+          "sha": "a217a4c2e7a7b2970d40a386674afb6cc92e2872",
+          "size": 1228
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/generic.ts",
+          "sha": "b51c8cd954d39412cda083273a4bcde23f652d77",
+          "size": 32685
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/lifetime.test.ts",
+          "sha": "6b711d682683935be088e3043b5569ba9529f78b",
+          "size": 1917
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/search-offset-types.ts",
+          "sha": "690596f43e76d253a46134bba71ebcdd452a2f1b",
+          "size": 1717
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/traverse-many-types.ts",
+          "sha": "7b51458a08a4e1d1a3ca6e384710c7c486ac0fff",
+          "size": 2445
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/type-neg.ts",
+          "sha": "87dc6f0ee65bb6ef546c605a452fd4d57ecdfa6d",
+          "size": 558
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/type-tests.ts",
+          "sha": "97f91f6bf85539d02016bce20eb08e16ed211907",
+          "size": 3370
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/variant/aip.ts",
+          "sha": "72074d1d20ddc76e4a06c64cc2324871bb8d515c",
+          "size": 1164
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/variant/contract.ts",
+          "sha": "081b6861a469f97b4171fa9a5a5a59b2b8840a63",
+          "size": 910
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/variant/filter.ts",
+          "sha": "0d41b1c3fcad125cb429c9c9cc5595c9acce180a",
+          "size": 646
+        },
+        {
+          "path": "crates/aip-sdk-gen/src/canonical.rs",
+          "sha": "81e15fbbd686dbede89738a585ffc01e4a6ef886",
+          "size": 33998
+        },
+        {
+          "path": "crates/aip-sdk-gen/src/compatibility_manifest.rs",
+          "sha": "94e5f76c9bf4e3385fe6112c32e87cecffdc46f0",
+          "size": 43726
+        },
+        {
+          "path": "crates/aip-sdk-gen/src/compatibility.rs",
+          "sha": "00691a0beef6cd5792c152f4a5f089d915093425",
+          "size": 15738
+        },
+        {
+          "path": "crates/aip-sdk-gen/src/lib.rs",
+          "sha": "0b9499cf7e8b03db8286933584a31e423cea44c6",
+          "size": 52680
+        },
+        {
+          "path": "crates/aip-sdk-gen/src/public_catalog.rs",
+          "sha": "601eb45d039d67f0555a0a20ac1424f781bb7a14",
+          "size": 24297
+        },
+        {
+          "path": "crates/aip-sdk-gen/src/python.rs",
+          "sha": "6a276fad42569fa8e2162e8056b2f0eadc487000",
+          "size": 48458
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/canonical_contract.rs",
+          "sha": "a09085392df9c30ca96db5061efe7103be9b66ca",
+          "size": 26203
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/canonical_golden.rs",
+          "sha": "555bb7f11ce98df3097e1421c143a637a67b5d2c",
+          "size": 3773
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/common/mod.rs",
+          "sha": "b0c813f8969b8b2256febb26a8d542176e418807",
+          "size": 2225
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/decimal_scalar.rs",
+          "sha": "71a1c37521c3a921afd32594731725b8e7f482cc",
+          "size": 1002
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/decimal_sum_codegen.rs",
+          "sha": "619ff1efc84695cdc3caa1514768e265c131d3c0",
+          "size": 3146
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/expr_arith_codegen.rs",
+          "sha": "eeed1ba1c930102a5e03b05740ed2bc2acd63fef",
+          "size": 10145
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/expr_refs_codegen.rs",
+          "sha": "4aefdd6d7d7d5fcea88deacb97d19f948c7e5085",
+          "size": 7282
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/fixtures/contract/recruitment-reference.aip",
+          "sha": "c28aae6122d1c019d645b70f9e2156fba447abc8",
+          "size": 2900
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.aip",
+          "sha": "39dbc52b48762220feb57bafb73648a142403a29",
+          "size": 2118
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.e.py",
+          "sha": "e8e4f7baf0a80b5b9e4f338147bf49c16f0a85d9",
+          "size": 2166
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.e.ts",
+          "sha": "c2fe67805ce39b6d835a7be9e7542cbf91a52f89",
+          "size": 2177
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.h.py",
+          "sha": "66a2eee5629ba8dcfdabef1dcbcb0b4762676f02",
+          "size": 4238
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.h.ts",
+          "sha": "566948bc29835c359f93d0790accce151e98e516",
+          "size": 3833
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.reordered.aip",
+          "sha": "a514be6f4f3de17500ffab3f30a53e0d299157e3",
+          "size": 2139
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/general_update.rs",
+          "sha": "5192a0f5e51bf9df2a6e8a59f976f2c3fa84ac8f",
+          "size": 10986
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/golden/canonical-fingerprints.json",
+          "sha": "95e5fe45a6c0a67d319eb4191a3c6934f014e4cb",
+          "size": 108221
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/golden/canonical/recruitment.decimal.all-extensions.json",
+          "sha": "44b0bddb6293640b718b1d35ffe43d049abdd1f7",
+          "size": 3171
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/golden/canonical/wire-types.decimal.all-extensions.json",
+          "sha": "56c66565949f7b13143216f877fc7dbd1e429662",
+          "size": 14061
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/golden/language-facts-digests.json",
+          "sha": "f0d8894d06d52fb213bdf0d301ce4521cab5e8a4",
+          "size": 34412
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/golden/legacy-fingerprints.json",
+          "sha": "ad03cdaa18139a896aa238b9581d391a32c36985",
+          "size": 179806
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/grouped_report_codegen.rs",
+          "sha": "0841a4d0868e499eb051e51f7bc882d27a3b452a",
+          "size": 4045
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/hidden_field_codegen.rs",
+          "sha": "ab38d888e3c27e7d648af2dce1fc819244a57e2b",
+          "size": 1476
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/keyset_cursor.rs",
+          "sha": "1d5ba4e7667bbf8c83707b7e417ffb347e279f72",
+          "size": 2345
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/language_compat_golden.rs",
+          "sha": "6ab7e260896ca34379f5891e08b663082efdb264",
+          "size": 2483
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/legacy_fingerprint_golden.rs",
+          "sha": "fc45e7a23ca0d29109b451bc39df0e0934f18d43",
+          "size": 3346
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/operations.rs",
+          "sha": "733d074a5187f0f78dca28b8cb6a0d01ca079796",
+          "size": 7594
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/public_catalog.rs",
+          "sha": "ba55daeb347e27d99f36cc8917cfcf1e9729cfbd",
+          "size": 6510
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/python_create_write_helpers.rs",
+          "sha": "fea8b9cc5912703a651650ad37013f4f7afb8cbd",
+          "size": 5853
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/python_job_result_identity_codegen.rs",
+          "sha": "8325f13f587417596412e70bc9c49b61104b4390",
+          "size": 2044
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/python_native_inputs_codegen.rs",
+          "sha": "f4da1e2631a235206ed62fa0e3752ff84a7e84a9",
+          "size": 2209
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/python_operation_outputs.rs",
+          "sha": "027c0255082bbdfaaacb0ec89a790b3b607e0d73",
+          "size": 3424
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/python_read_snapshot_codegen.rs",
+          "sha": "b2a5825d724982f8ce163137dfb285c6e8380c08",
+          "size": 2189
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/read_extensions.rs",
+          "sha": "73b8f3e2af6bb0d86242b8f2ac781d56b0b9f128",
+          "size": 4138
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/ref_select_codegen.rs",
+          "sha": "73511437659f81bedfdc459184363a66846801e3",
+          "size": 1818
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/relation_only_read_codegen.rs",
+          "sha": "c1746436f936dac5d9d247d49f0d3e3dda0ca56a",
+          "size": 4747
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/relation_query_codegen.rs",
+          "sha": "7c8f2a6dea0ceb6ea355d98d5958c266e0b76723",
+          "size": 4350
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/scalar_email_date.rs",
+          "sha": "face761259a323c7fd099fc29b19d51c9309c68c",
+          "size": 1186
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/search_offset.rs",
+          "sha": "9770e95c9775d9cc3e90d2fceaab1bc55511406b",
+          "size": 2136
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/stream_codegen.rs",
+          "sha": "84444e5522e49dd1a7d8370e7a7acb5d45d88c22",
+          "size": 4534
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/traverse_many.rs",
+          "sha": "92ce501367f064f1992501591eb3786b609e5694",
+          "size": 2901
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/upsert_codegen.rs",
+          "sha": "56cbfb1ea747ea1d3a690f06c369679f6f7afd8a",
+          "size": 6854
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/v12_contract.rs",
+          "sha": "30aa41a3b0e7e661a25e0bde3cdee7aac51c19dc",
+          "size": 1979
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/v13_codegen.rs",
+          "sha": "5966a8a784e5f5285ec096ab5ee612780616b2e8",
+          "size": 7875
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/v14_apply_codegen.rs",
+          "sha": "9f027c2c6446765241e7be11b6508d562fcbc0dc",
+          "size": 3630
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/v15_codegen.rs",
+          "sha": "bb62860e42a3e9cabe586d0c2ae9edeab6b01390",
+          "size": 6357
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/v5_1.rs",
+          "sha": "acdfcd332013eed542dea79f93291f810b724baf",
+          "size": 3949
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/v5_2_deps.rs",
+          "sha": "0ef4ce77338e2fff645dc898d264f520656e36de",
+          "size": 4151
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/v5_3_cache.rs",
+          "sha": "5a14e6553913f15ed7b17184cff8bf8e0a47fe3f",
+          "size": 2630
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/window_codegen.rs",
+          "sha": "ce9e2c4ebc96eff18aee40e139c107344ae3f952",
+          "size": 12745
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/write_contract.rs",
+          "sha": "2d4269e2d8eeca0b2186293e8b7accea1f064b83",
+          "size": 3155
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/write_extensions.rs",
+          "sha": "20646f3dfb4c869d8887b96afc24b2a5f6c4531d",
+          "size": 3645
+        },
+        {
+          "path": "crates/aip-test-support/Cargo.toml",
+          "sha": "038be494f87810b59139fc0b5ac3929aa88d5446",
+          "size": 212
+        },
+        {
+          "path": "crates/aip-test-support/src/lib.rs",
+          "sha": "352f34fa32ecebe2523f2bb6dd12284ea5d6b6ab",
+          "size": 25497
+        },
+        {
+          "path": "product/python/aip_sdk/__init__.py",
+          "sha": "ff57e13a13824050f02f3c9da0ae7c1eb2f70295",
+          "size": 143830
+        },
+        {
+          "path": "product/python/aip_sdk/_event_ws.py",
+          "sha": "359656b5e815141d81b936ba1d2cb141cedb9483",
+          "size": 10553
+        },
+        {
+          "path": "product/python/aip_sdk/_infrastructure.py",
+          "sha": "d27d7c9c8c2c6c883380255e994399f9f3133e6e",
+          "size": 22682
+        },
+        {
+          "path": "product/python/aip_sdk/_operation_stream.py",
+          "sha": "1dc76c6c1b93cfb9b282f6ec10adb3c506928abb",
+          "size": 12712
+        },
+        {
+          "path": "product/python/aip_sdk/_read_sse.py",
+          "sha": "29bf6fad84ca9145b5e4d2ca0444985d31a8bdb2",
+          "size": 10000
+        },
+        {
+          "path": "product/python/aip_sdk/_read_ws.py",
+          "sha": "b36227ef14a22417fef31cc505baaf014be78931",
+          "size": 9496
+        },
+        {
+          "path": "product/python/aip_sdk/py.typed",
+          "sha": "1242d43277017748bbbf3d0a104ec4cf78245822",
+          "size": 27
+        },
+        {
+          "path": "product/sdk/compatibility.ts",
+          "sha": "d4e6d92995e1720598dfd83dd81d17b61f69fc06",
+          "size": 15608
+        },
+        {
+          "path": "product/sdk/index.ts",
+          "sha": "a4aeb082ff39e93d74640916e7bf6977d22dd791",
+          "size": 8193
+        },
+        {
+          "path": "product/sdk/version.ts",
+          "sha": "68e04a486b30b34c7dbd2abe925ee77a715e6eff",
+          "size": 322
+        },
+        {
+          "path": "product/tests/fixtures/generated-job-results/app.aip",
+          "sha": "1e9bb2bf29f1c3d0ea87d22f25130021335452a7",
+          "size": 799
+        },
+        {
+          "path": "product/tests/fixtures/generated-native-inputs/app.aip",
+          "sha": "61f3836db7576bc54cfd48467d833b6495723aad",
+          "size": 1421
+        },
+        {
+          "path": "product/tests/fixtures/sdk-semantics/app.aip",
+          "sha": "8b96b2961713f15df1f566d845bf564c331b89e6",
+          "size": 3587
+        },
+        {
+          "path": "product/tests/fixtures/sdk-semantics/extensions/sdk.mjs",
+          "sha": "6e442980df0f4dcc816c1f9e589ff2f2e5f5ecac",
+          "size": 922
+        },
+        {
+          "path": "product/tests/python_sdk_generated_job_result_test.py",
+          "sha": "abf10f94df3b3b0915401d402b7c94dc07029fc3",
+          "size": 8677
+        },
+        {
+          "path": "product/tests/python_sdk_generated_native_inputs_test.py",
+          "sha": "576a9af254da8a79ab09089fa96fe8147899df02",
+          "size": 15655
+        },
+        {
+          "path": "product/tests/python_sdk_test.py",
+          "sha": "4ec2c3d18438b53c9e1b1b15a3233b8a66efffd9",
+          "size": 208622
+        },
+        {
+          "path": "product/tests/sdk_parity_surface.py",
+          "sha": "ba58b6b70dcaedb9e3069a6b7466a7a6762680a7",
+          "size": 1165
+        },
+        {
+          "path": "rust-toolchain.toml",
+          "sha": "2e0340184f5bb97833df5b64bf6e1579eef17bfe",
+          "size": 539
+        }
+      ],
+      "candidate": [
+        {
+          "path": "Cargo.lock",
+          "sha": "ac28c256aa125dd0f531b4332c92e155dfe33503",
+          "size": 126805
+        },
+        {
+          "path": "Cargo.toml",
+          "sha": "923607ac96843e5b8db86c11d8060e2113a0393b",
+          "size": 653
+        },
+        {
+          "path": "crates/aip-contract/Cargo.toml",
+          "sha": "2ab4f54d162ae70ab67adf6bd12a3fe2e760aa7f",
+          "size": 248
+        },
+        {
+          "path": "crates/aip-contract/src/compat.rs",
+          "sha": "ba0debe3aa4cf6cabfce9d030cfd3397cc151895",
+          "size": 23243
+        },
+        {
+          "path": "crates/aip-contract/src/forms.rs",
+          "sha": "7a32b50050dd4a63388188f9b410e1950f8d704f",
+          "size": 5656
+        },
+        {
+          "path": "crates/aip-contract/src/lib.rs",
+          "sha": "e9da9e7e081b053be7c0c485bd9c85a01269cf32",
+          "size": 20813
+        },
+        {
+          "path": "crates/aip-contract/src/shape.rs",
+          "sha": "3219c0233b1ce32b48fd8e6bcb16f7b761bcaff9",
+          "size": 1309
+        },
+        {
+          "path": "crates/aip-contract/src/tsgen.rs",
+          "sha": "0f89cdfe85fd8bd6fb2f9958d4d5aed0ec0b09bc",
+          "size": 14276
+        },
+        {
+          "path": "crates/aip-contract/src/ty.rs",
+          "sha": "49ef77ba795da3374beceb53b968ec13f23520b1",
+          "size": 7583
+        },
+        {
+          "path": "crates/aip-contract/src/wire_types.rs",
+          "sha": "e2ee310707fe8c586dbe6b574d8bb87f2deeb571",
+          "size": 4076
+        },
+        {
+          "path": "crates/aip-crypto/Cargo.toml",
+          "sha": "bd89adc890036713e6e3ac15fbfd47116bf86ea4",
+          "size": 689
+        },
+        {
+          "path": "crates/aip-crypto/src/cache.rs",
+          "sha": "f8f29dc0c238c293d445557d721b6442bdbd31e4",
+          "size": 3787
+        },
+        {
+          "path": "crates/aip-crypto/src/cell.rs",
+          "sha": "839c75aec01bc44e82aaadd07461b3a16639cecb",
+          "size": 9114
+        },
+        {
+          "path": "crates/aip-crypto/src/fingerprint.rs",
+          "sha": "f5a36db116424591784bbbc3d7fad0c4f7061beb",
+          "size": 8621
+        },
+        {
+          "path": "crates/aip-crypto/src/legacy_import.rs",
+          "sha": "530972bdefd4219c4842f43aa059e7ec16650375",
+          "size": 2449
+        },
+        {
+          "path": "crates/aip-crypto/src/lib.rs",
+          "sha": "89e618f6100b4ff18c6330c7f2725e40eccd3c13",
+          "size": 238
+        },
+        {
+          "path": "crates/aip-crypto/src/provider.rs",
+          "sha": "a6777e72b15b959fd0aeeba5c26f39b2ea6e2555",
+          "size": 9024
+        },
+        {
+          "path": "crates/aip-definition/Cargo.toml",
+          "sha": "8717ca307c98e5c922e6456b3d9cf038344eb407",
+          "size": 172
+        },
+        {
+          "path": "crates/aip-definition/fixture/authoring-operations.aip",
+          "sha": "8d2cb26e1d5b66b51a3fb2baacd15b702853f114",
+          "size": 1158
+        },
+        {
+          "path": "crates/aip-definition/fixture/oss-business-domains.aip",
+          "sha": "95437b58b8b2dec3b3fc2cc836cc91858262b0a2",
+          "size": 1423
+        },
+        {
+          "path": "crates/aip-definition/fixture/recruitment.aip",
+          "sha": "c28aae6122d1c019d645b70f9e2156fba447abc8",
+          "size": 2900
+        },
+        {
+          "path": "crates/aip-definition/fixture/recruitment.e.py",
+          "sha": "6d6673ba535853f4db59ab367f7831f27fbe811b",
+          "size": 3336
+        },
+        {
+          "path": "crates/aip-definition/fixture/recruitment.e.ts",
+          "sha": "21beb8b98fb703c9dbe8fc6607f305cece8ab763",
+          "size": 3151
+        },
+        {
+          "path": "crates/aip-definition/fixture/recruitment.h.py",
+          "sha": "67325bee9e8fea00b1a2a2d22791924f59e859cd",
+          "size": 4224
+        },
+        {
+          "path": "crates/aip-definition/fixture/recruitment.h.ts",
+          "sha": "d1c0a1b5e012c187da92c3f61e2f36fd4ade337b",
+          "size": 3527
+        },
+        {
+          "path": "crates/aip-definition/src/ast.rs",
+          "sha": "ffceeab48e3d42b7de2d5503b7100302ba729d9e",
+          "size": 13865
+        },
+        {
+          "path": "crates/aip-definition/src/codes.rs",
+          "sha": "01b7a4b71a474cea1452f00bc5c9b5ef77573de8",
+          "size": 61437
+        },
+        {
+          "path": "crates/aip-definition/src/diag.rs",
+          "sha": "b04332a6851e054404337c14c5e7116a76734104",
+          "size": 4877
+        },
+        {
+          "path": "crates/aip-definition/src/encryption.rs",
+          "sha": "89539ca51c3120735b38f6d5b080827205f2f9fd",
+          "size": 8972
+        },
+        {
+          "path": "crates/aip-definition/src/enrich.rs",
+          "sha": "fc7992018a80960e0aec20c3c30a132d790eb648",
+          "size": 13082
+        },
+        {
+          "path": "crates/aip-definition/src/extract.rs",
+          "sha": "2c71f462324c081f26d66d792026a842a8880b4d",
+          "size": 6325
+        },
+        {
+          "path": "crates/aip-definition/src/hlit.rs",
+          "sha": "c586c414b19a11d5b40ff98fb199096e1a5d6153",
+          "size": 9365
+        },
+        {
+          "path": "crates/aip-definition/src/hmap.rs",
+          "sha": "fa3ec690af7f9ff8cd8a36cdb97229cda0534d1c",
+          "size": 33507
+        },
+        {
+          "path": "crates/aip-definition/src/host.rs",
+          "sha": "85556fe50dadcb49342bd9632b20f813943f3f75",
+          "size": 10377
+        },
+        {
+          "path": "crates/aip-definition/src/isolation.rs",
+          "sha": "90a9e56224296290ae4d7569f5fab819df801c2e",
+          "size": 6444
+        },
+        {
+          "path": "crates/aip-definition/src/jobs.rs",
+          "sha": "83a2249595199390dbac85765157273eb22ad96d",
+          "size": 2677
+        },
+        {
+          "path": "crates/aip-definition/src/lexer.rs",
+          "sha": "28aeb0cc2158f099c26ea907e8af228b3b20b8f4",
+          "size": 5335
+        },
+        {
+          "path": "crates/aip-definition/src/lib.rs",
+          "sha": "b75527a081a9e80c8c417b78db838d7d71c702c6",
+          "size": 3240
+        },
+        {
+          "path": "crates/aip-definition/src/limits.rs",
+          "sha": "bcffc85f4efbe99c61376d296acfc3bd8122f5bf",
+          "size": 1003
+        },
+        {
+          "path": "crates/aip-definition/src/main.rs",
+          "sha": "417257fbfee19c03354d662cc9d12d2257fe406a",
+          "size": 1795
+        },
+        {
+          "path": "crates/aip-definition/src/parser.rs",
+          "sha": "a206a4d727b661ce4fe85940ded1c34165ada1b5",
+          "size": 70583
+        },
+        {
+          "path": "crates/aip-definition/src/policy_advice.rs",
+          "sha": "f037fd67abf63bbc80b6b682cd7f22c979261db1",
+          "size": 26775
+        },
+        {
+          "path": "crates/aip-definition/src/read_shape.rs",
+          "sha": "1faa6a933592d8f1a8ee46a95b60964d768e70a9",
+          "size": 3206
+        },
+        {
+          "path": "crates/aip-definition/src/sema.rs",
+          "sha": "bb105fec8f13ec3b4c54b6008ff68ec1d75854b3",
+          "size": 248157
+        },
+        {
+          "path": "crates/aip-definition/src/string_literal.rs",
+          "sha": "68670a44f878c4f204a4c6dec717e677a9b05ba1",
+          "size": 2779
+        },
+        {
+          "path": "crates/aip-definition/src/syntax_card.rs",
+          "sha": "ddd1f61719e560253e62afe1465a99a3deb7bf01",
+          "size": 41133
+        },
+        {
+          "path": "crates/aip-definition/src/tenant_model.rs",
+          "sha": "0cc3ca6f5264b9716d09422ea06a2aab32dece5d",
+          "size": 21572
+        },
+        {
+          "path": "crates/aip-definition/src/value_domain.rs",
+          "sha": "0e3c0c42ae3e95728d6fd5280555c3b529bbd465",
+          "size": 4621
+        },
+        {
+          "path": "crates/aip-execution/Cargo.toml",
+          "sha": "6c337c67beb9c5c7ec8c58b9861806678feef2d9",
+          "size": 1972
+        },
+        {
+          "path": "crates/aip-execution/src/blind_index.rs",
+          "sha": "82766e56a98fccba26cb55a4a2aa66e6199569de",
+          "size": 8451
+        },
+        {
+          "path": "crates/aip-execution/src/brokers.rs",
+          "sha": "1d5d5a964f2b2a3164d55eea29a27bccd029153f",
+          "size": 52864
+        },
+        {
+          "path": "crates/aip-execution/src/effect_settlement.rs",
+          "sha": "db2cc8919e3a74088a91ed30488909cdf89f05ea",
+          "size": 16685
+        },
+        {
+          "path": "crates/aip-execution/src/egress.rs",
+          "sha": "999f6f931c820ad048ce693aca272d46c4c7fe66",
+          "size": 7017
+        },
+        {
+          "path": "crates/aip-execution/src/encrypted_journal.rs",
+          "sha": "00fe425430ea31e95399a78ff77a5da2b6bb139f",
+          "size": 10110
+        },
+        {
+          "path": "crates/aip-execution/src/encryption_boundary.rs",
+          "sha": "0f42ea3f9c26e355299a1780e8d760b775556b34",
+          "size": 6321
+        },
+        {
+          "path": "crates/aip-execution/src/encryption.rs",
+          "sha": "d33d25a6816ec430563739389a53e26877287a21",
+          "size": 32004
+        },
+        {
+          "path": "crates/aip-execution/src/events.rs",
+          "sha": "97b49cd8808aa1d332eb5cea3d89c05e4493e8ba",
+          "size": 20112
+        },
+        {
+          "path": "crates/aip-execution/src/file_policy.rs",
+          "sha": "7f8817299a8484909110cdc4540eebb46c0dd666",
+          "size": 15365
+        },
+        {
+          "path": "crates/aip-execution/src/file_policy/tests.rs",
+          "sha": "b1d7c77494c6d2435d78e4d86c6b18f2c05370c3",
+          "size": 13929
+        },
+        {
+          "path": "crates/aip-execution/src/file_scan.rs",
+          "sha": "06d8e81c07a8b65d59011b2df2fb181aaad1cad7",
+          "size": 12329
+        },
+        {
+          "path": "crates/aip-execution/src/file_scan/tests.rs",
+          "sha": "fbc4ffcf241289638f4cde8f3dab6545a937b9d0",
+          "size": 15296
+        },
+        {
+          "path": "crates/aip-execution/src/files.rs",
+          "sha": "a5222548ac1f9a7c078c0b6cd44f4045bdb76285",
+          "size": 15466
+        },
+        {
+          "path": "crates/aip-execution/src/gcs.rs",
+          "sha": "01c26629fc6ea6663731ec77c198da087a343d60",
+          "size": 6848
+        },
+        {
+          "path": "crates/aip-execution/src/integrations.rs",
+          "sha": "026c937c68727cbdfcf8e882802eb323774b8273",
+          "size": 98914
+        },
+        {
+          "path": "crates/aip-execution/src/integrations/model.rs",
+          "sha": "68e1e755c44ec5114e1ba88d20eaa154c16316a5",
+          "size": 15211
+        },
+        {
+          "path": "crates/aip-execution/src/integrations/stream.rs",
+          "sha": "241d4d5c5d204eaee2d12658e65ed42450655f74",
+          "size": 17845
+        },
+        {
+          "path": "crates/aip-execution/src/job_timing.rs",
+          "sha": "2ed2f2f01a352f3884f2edd1849dc6488611da40",
+          "size": 2724
+        },
+        {
+          "path": "crates/aip-execution/src/jobs.rs",
+          "sha": "05a2ce43fb24481841b3c74e7117482eb92305b5",
+          "size": 45303
+        },
+        {
+          "path": "crates/aip-execution/src/lib.rs",
+          "sha": "83c53b47b75e5feaabea9c21dc24ddafff849083",
+          "size": 8905
+        },
+        {
+          "path": "crates/aip-execution/src/messages.rs",
+          "sha": "4de1e26a6477c47fc5bdde1c5008f32a4e90171a",
+          "size": 29067
+        },
+        {
+          "path": "crates/aip-execution/src/model_usage.rs",
+          "sha": "b2957b19e2718f5ad94e0c64bee27c7fcdaa8352",
+          "size": 5019
+        },
+        {
+          "path": "crates/aip-execution/src/object_ledger.rs",
+          "sha": "f08217d8b52addbc2cc7e1c039c3a8657f0d49e6",
+          "size": 54949
+        },
+        {
+          "path": "crates/aip-execution/src/objects.rs",
+          "sha": "f68ef81a3786f22ec167cf97500a806abbef2b90",
+          "size": 88994
+        },
+        {
+          "path": "crates/aip-execution/src/operator_audit.rs",
+          "sha": "d52c2968885420eea8a9cde41bedf3f3c6c7208a",
+          "size": 5040
+        },
+        {
+          "path": "crates/aip-execution/src/provider_probe.rs",
+          "sha": "04d046143c6d4489b98cc0d0fd792e31f3f5963f",
+          "size": 20361
+        },
+        {
+          "path": "crates/aip-execution/src/rag.rs",
+          "sha": "7ff244ef4b42bd609a2332dd916b52b5340af9b4",
+          "size": 53660
+        },
+        {
+          "path": "crates/aip-execution/src/rate_limit.rs",
+          "sha": "63b4cf3d9694f63ad809702fda388f53629940ff",
+          "size": 23864
+        },
+        {
+          "path": "crates/aip-execution/src/read_opener.rs",
+          "sha": "f7d6cafc7dd3413b04cfcc4195a81266f701b097",
+          "size": 4785
+        },
+        {
+          "path": "crates/aip-execution/src/rekey.rs",
+          "sha": "57721d8b9c02f99257bd05f7cf607e44dceedcb3",
+          "size": 27477
+        },
+        {
+          "path": "crates/aip-execution/src/secret_provider.rs",
+          "sha": "66af3b22f3c6381e25dee4904b196ce4fd304664",
+          "size": 9857
+        },
+        {
+          "path": "crates/aip-execution/src/stream_effects.rs",
+          "sha": "b69c22659d85cb2f11866e5aa85f31c38b48e851",
+          "size": 6565
+        },
+        {
+          "path": "crates/aip-execution/src/trace_context.rs",
+          "sha": "451442988ef210e43a25dded6f7574b2795c930d",
+          "size": 9631
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth.rs",
+          "sha": "0b344ff1894644feb059fbed8be49d43eee7c2f5",
+          "size": 45122
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/id_token.rs",
+          "sha": "3f936041ead76076cd8a188e06a89fc775251a06",
+          "size": 16752
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/oidc_keys.rs",
+          "sha": "ac0aed72344af625b42c27f58ff9ff9c0ba0815c",
+          "size": 2987
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/tests_oidc.rs",
+          "sha": "142cfe8ce83fa72a73cade572ed8d468cc46f1ea",
+          "size": 35912
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/tests.rs",
+          "sha": "c69a10fd0e13d49c004ce5632b7a9b0f363bdeac",
+          "size": 26361
+        },
+        {
+          "path": "crates/aip-execution/src/workflow_plan.rs",
+          "sha": "3809e6fb543b8e85a2709073d18c8eb38f6f171a",
+          "size": 22826
+        },
+        {
+          "path": "crates/aip-execution/src/workflow.rs",
+          "sha": "6dc02631775278c140d0d8467b197769c4c25e97",
+          "size": 62714
+        },
+        {
+          "path": "crates/aip-execution/src/write_sealer.rs",
+          "sha": "c73542657070af1d2751ba88734f3df9684fab19",
+          "size": 8653
+        },
+        {
+          "path": "crates/aip-ir/Cargo.toml",
+          "sha": "075f35b8cd76e376281be67a72dda8b22cfcdb67",
+          "size": 224
+        },
+        {
+          "path": "crates/aip-ir/src/analyze.rs",
+          "sha": "f750520fe961d50c4f54f5cc5f124979b1339f1d",
+          "size": 74443
+        },
+        {
+          "path": "crates/aip-ir/src/builtin.rs",
+          "sha": "ce1c268851ba0ce1ff2978e5777003ac3959873b",
+          "size": 3763
+        },
+        {
+          "path": "crates/aip-ir/src/codes.rs",
+          "sha": "5a5564a023c8d924599e21237306535946366f6e",
+          "size": 60047
+        },
+        {
+          "path": "crates/aip-ir/src/diff.rs",
+          "sha": "e7911a0036b1f23c3a0d968ba5a160b226521b37",
+          "size": 15801
+        },
+        {
+          "path": "crates/aip-ir/src/facts.rs",
+          "sha": "be97d20137961e952456e15c61c847eb33cdc1a5",
+          "size": 18757
+        },
+        {
+          "path": "crates/aip-ir/src/form_intents.rs",
+          "sha": "6cedd477459858a00edb223e3d47aa58287e1678",
+          "size": 13081
+        },
+        {
+          "path": "crates/aip-ir/src/forms.rs",
+          "sha": "198c9ab28f19281562f955be3816eb16344c5a52",
+          "size": 7090
+        },
+        {
+          "path": "crates/aip-ir/src/lib.rs",
+          "sha": "b451eee4de27bffc6ce19d8b2ead543d9b69f698",
+          "size": 39153
+        },
+        {
+          "path": "crates/aip-ir/src/tenant.rs",
+          "sha": "4995ecf62d6323393fb60401a2aed6d3867b65e6",
+          "size": 6356
+        },
+        {
+          "path": "crates/aip-ir/src/validate.rs",
+          "sha": "82f1ecd78f6b0d5be26da9bbd90cf3cfe4fc53be",
+          "size": 57149
+        },
+        {
+          "path": "crates/aip-read/Cargo.toml",
+          "sha": "336df87ecfd8eed7ea703498eeef97e971d2cd9c",
+          "size": 1235
+        },
+        {
+          "path": "crates/aip-read/src/backend.rs",
+          "sha": "8ff1d1c0134706548de707a1f1cd632e98c41377",
+          "size": 6537
+        },
+        {
+          "path": "crates/aip-read/src/blind.rs",
+          "sha": "8ec74b7939a8848b99f23c82c7485ea72a7c3311",
+          "size": 828
+        },
+        {
+          "path": "crates/aip-read/src/external.rs",
+          "sha": "fe5d574ed2e85d815c74105a6943c158c22ce7dc",
+          "size": 2436
+        },
+        {
+          "path": "crates/aip-read/src/id_wire.rs",
+          "sha": "835c22e374822fbbd970a39f3989208a464feec0",
+          "size": 7730
+        },
+        {
+          "path": "crates/aip-read/src/lib.rs",
+          "sha": "503164679dbbfd565c033600b11a83134a7423d2",
+          "size": 13734
+        },
+        {
+          "path": "crates/aip-read/src/mysql_rows.rs",
+          "sha": "767eea299e5ebc0c5a48647fde54a482b2ec4950",
+          "size": 12127
+        },
+        {
+          "path": "crates/aip-read/src/opened.rs",
+          "sha": "e0928ae1f9e681039a84ff1e02e658ec212fef39",
+          "size": 11149
+        },
+        {
+          "path": "crates/aip-read/src/plan.rs",
+          "sha": "56bd59fedc88481c4ee62b3bfb2364043b1c9b6e",
+          "size": 102540
+        },
+        {
+          "path": "crates/aip-read/src/plan/grouped_report.rs",
+          "sha": "fa9bda2be961d9b8f7b565319edcd178094a93ef",
+          "size": 10828
+        },
+        {
+          "path": "crates/aip-read/src/plan/window.rs",
+          "sha": "8bae0b83f4cbf9fe4f6bc2cf7dfa99e5142b9ae7",
+          "size": 16000
+        },
+        {
+          "path": "crates/aip-read/src/scalar.rs",
+          "sha": "4e4297bd7bc0c98c14bd4892eff07abd2764c256",
+          "size": 7345
+        },
+        {
+          "path": "crates/aip-read/src/schema_catalog.sql",
+          "sha": "c7e7f51d6c019cf85f76ff0d69b5c0be1d810ac3",
+          "size": 3842
+        },
+        {
+          "path": "crates/aip-read/src/sqlgen.rs",
+          "sha": "5f0a0b47b7895f44341136c0313e05cd7b9cdb62",
+          "size": 59622
+        },
+        {
+          "path": "crates/aip-sdk-gen/Cargo.toml",
+          "sha": "9c614d880c01d41ed19eb2271257e5a426e19fd1",
+          "size": 547
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/aip.ts",
+          "sha": "d70d1f98bbacb471a3876b4f28913c639b85b94a",
+          "size": 1163
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/cache-fixture.json",
+          "sha": "17960369d6c370ca1ba2f056d08509efa38347b6",
+          "size": 173
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/cache.test.ts",
+          "sha": "6022d344be377bc96b0e28551ee93d3b085d53bc",
+          "size": 9365
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/cache.ts",
+          "sha": "235d9ee37ee57fae2835fe0c40cfa34e022f122c",
+          "size": 6161
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/contract.ts",
+          "sha": "c469e0ca0913889e7442d2e568c91dc441661884",
+          "size": 882
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/cursor-types.ts",
+          "sha": "a546be07c514b930ea70f78ffcedd20472b76422",
+          "size": 1954
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/expr-refs-types.ts",
+          "sha": "1dcd32c8a8a103ba3dac0b977d4a4db53e6bff4a",
+          "size": 4294
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/filter-op-types.ts",
+          "sha": "a217a4c2e7a7b2970d40a386674afb6cc92e2872",
+          "size": 1228
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/generic.ts",
+          "sha": "b51c8cd954d39412cda083273a4bcde23f652d77",
+          "size": 32685
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/lifetime.test.ts",
+          "sha": "6b711d682683935be088e3043b5569ba9529f78b",
+          "size": 1917
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/search-offset-types.ts",
+          "sha": "690596f43e76d253a46134bba71ebcdd452a2f1b",
+          "size": 1717
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/traverse-many-types.ts",
+          "sha": "7b51458a08a4e1d1a3ca6e384710c7c486ac0fff",
+          "size": 2445
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/type-neg.ts",
+          "sha": "87dc6f0ee65bb6ef546c605a452fd4d57ecdfa6d",
+          "size": 558
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/type-tests.ts",
+          "sha": "97f91f6bf85539d02016bce20eb08e16ed211907",
+          "size": 3370
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/variant/aip.ts",
+          "sha": "72074d1d20ddc76e4a06c64cc2324871bb8d515c",
+          "size": 1164
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/variant/contract.ts",
+          "sha": "081b6861a469f97b4171fa9a5a5a59b2b8840a63",
+          "size": 910
+        },
+        {
+          "path": "crates/aip-sdk-gen/sdk/variant/filter.ts",
+          "sha": "0d41b1c3fcad125cb429c9c9cc5595c9acce180a",
+          "size": 646
+        },
+        {
+          "path": "crates/aip-sdk-gen/src/canonical.rs",
+          "sha": "81e15fbbd686dbede89738a585ffc01e4a6ef886",
+          "size": 33998
+        },
+        {
+          "path": "crates/aip-sdk-gen/src/compatibility_manifest.rs",
+          "sha": "94e5f76c9bf4e3385fe6112c32e87cecffdc46f0",
+          "size": 43726
+        },
+        {
+          "path": "crates/aip-sdk-gen/src/compatibility.rs",
+          "sha": "00691a0beef6cd5792c152f4a5f089d915093425",
+          "size": 15738
+        },
+        {
+          "path": "crates/aip-sdk-gen/src/lib.rs",
+          "sha": "0b9499cf7e8b03db8286933584a31e423cea44c6",
+          "size": 52680
+        },
+        {
+          "path": "crates/aip-sdk-gen/src/public_catalog.rs",
+          "sha": "601eb45d039d67f0555a0a20ac1424f781bb7a14",
+          "size": 24297
+        },
+        {
+          "path": "crates/aip-sdk-gen/src/python.rs",
+          "sha": "f96a14b2a805f96279be3654926d84337df3b3bc"
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/canonical_contract.rs",
+          "sha": "a09085392df9c30ca96db5061efe7103be9b66ca",
+          "size": 26203
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/canonical_golden.rs",
+          "sha": "555bb7f11ce98df3097e1421c143a637a67b5d2c",
+          "size": 3773
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/common/mod.rs",
+          "sha": "b0c813f8969b8b2256febb26a8d542176e418807",
+          "size": 2225
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/decimal_scalar.rs",
+          "sha": "71a1c37521c3a921afd32594731725b8e7f482cc",
+          "size": 1002
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/decimal_sum_codegen.rs",
+          "sha": "619ff1efc84695cdc3caa1514768e265c131d3c0",
+          "size": 3146
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/expr_arith_codegen.rs",
+          "sha": "eeed1ba1c930102a5e03b05740ed2bc2acd63fef",
+          "size": 10145
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/expr_refs_codegen.rs",
+          "sha": "4aefdd6d7d7d5fcea88deacb97d19f948c7e5085",
+          "size": 7282
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/fixtures/contract/recruitment-reference.aip",
+          "sha": "c28aae6122d1c019d645b70f9e2156fba447abc8",
+          "size": 2900
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.aip",
+          "sha": "39dbc52b48762220feb57bafb73648a142403a29",
+          "size": 2118
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.e.py",
+          "sha": "e8e4f7baf0a80b5b9e4f338147bf49c16f0a85d9",
+          "size": 2166
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.e.ts",
+          "sha": "c2fe67805ce39b6d835a7be9e7542cbf91a52f89",
+          "size": 2177
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.h.py",
+          "sha": "66a2eee5629ba8dcfdabef1dcbcb0b4762676f02",
+          "size": 4238
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.h.ts",
+          "sha": "566948bc29835c359f93d0790accce151e98e516",
+          "size": 3833
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/fixtures/contract/wire-types.reordered.aip",
+          "sha": "a514be6f4f3de17500ffab3f30a53e0d299157e3",
+          "size": 2139
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/general_update.rs",
+          "sha": "5192a0f5e51bf9df2a6e8a59f976f2c3fa84ac8f",
+          "size": 10986
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/golden/canonical-fingerprints.json",
+          "sha": "95e5fe45a6c0a67d319eb4191a3c6934f014e4cb",
+          "size": 108221
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/golden/canonical/recruitment.decimal.all-extensions.json",
+          "sha": "44b0bddb6293640b718b1d35ffe43d049abdd1f7",
+          "size": 3171
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/golden/canonical/wire-types.decimal.all-extensions.json",
+          "sha": "56c66565949f7b13143216f877fc7dbd1e429662",
+          "size": 14061
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/golden/language-facts-digests.json",
+          "sha": "f0d8894d06d52fb213bdf0d301ce4521cab5e8a4",
+          "size": 34412
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/golden/legacy-fingerprints.json",
+          "sha": "ad03cdaa18139a896aa238b9581d391a32c36985",
+          "size": 179806
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/grouped_report_codegen.rs",
+          "sha": "0841a4d0868e499eb051e51f7bc882d27a3b452a",
+          "size": 4045
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/hidden_field_codegen.rs",
+          "sha": "ab38d888e3c27e7d648af2dce1fc819244a57e2b",
+          "size": 1476
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/keyset_cursor.rs",
+          "sha": "1d5ba4e7667bbf8c83707b7e417ffb347e279f72",
+          "size": 2345
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/language_compat_golden.rs",
+          "sha": "6ab7e260896ca34379f5891e08b663082efdb264",
+          "size": 2483
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/legacy_fingerprint_golden.rs",
+          "sha": "fc45e7a23ca0d29109b451bc39df0e0934f18d43",
+          "size": 3346
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/operations.rs",
+          "sha": "733d074a5187f0f78dca28b8cb6a0d01ca079796",
+          "size": 7594
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/public_catalog.rs",
+          "sha": "ba55daeb347e27d99f36cc8917cfcf1e9729cfbd",
+          "size": 6510
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/python_create_write_helpers.rs",
+          "sha": "8349c7e38eb07f44c9c1fb2db79b117ce521569e"
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/python_job_result_identity_codegen.rs",
+          "sha": "8325f13f587417596412e70bc9c49b61104b4390",
+          "size": 2044
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/python_native_inputs_codegen.rs",
+          "sha": "f4da1e2631a235206ed62fa0e3752ff84a7e84a9",
+          "size": 2209
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/python_operation_outputs.rs",
+          "sha": "027c0255082bbdfaaacb0ec89a790b3b607e0d73",
+          "size": 3424
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/python_read_snapshot_codegen.rs",
+          "sha": "b2a5825d724982f8ce163137dfb285c6e8380c08",
+          "size": 2189
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/python_typed_write_receipts_codegen.rs",
+          "sha": "c87ecd5962efead232a19d58e71825eb57495cdf"
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/read_extensions.rs",
+          "sha": "73b8f3e2af6bb0d86242b8f2ac781d56b0b9f128",
+          "size": 4138
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/ref_select_codegen.rs",
+          "sha": "73511437659f81bedfdc459184363a66846801e3",
+          "size": 1818
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/relation_only_read_codegen.rs",
+          "sha": "c1746436f936dac5d9d247d49f0d3e3dda0ca56a",
+          "size": 4747
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/relation_query_codegen.rs",
+          "sha": "7c8f2a6dea0ceb6ea355d98d5958c266e0b76723",
+          "size": 4350
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/scalar_email_date.rs",
+          "sha": "face761259a323c7fd099fc29b19d51c9309c68c",
+          "size": 1186
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/search_offset.rs",
+          "sha": "9770e95c9775d9cc3e90d2fceaab1bc55511406b",
+          "size": 2136
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/stream_codegen.rs",
+          "sha": "84444e5522e49dd1a7d8370e7a7acb5d45d88c22",
+          "size": 4534
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/traverse_many.rs",
+          "sha": "92ce501367f064f1992501591eb3786b609e5694",
+          "size": 2901
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/upsert_codegen.rs",
+          "sha": "56cbfb1ea747ea1d3a690f06c369679f6f7afd8a",
+          "size": 6854
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/v12_contract.rs",
+          "sha": "30aa41a3b0e7e661a25e0bde3cdee7aac51c19dc",
+          "size": 1979
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/v13_codegen.rs",
+          "sha": "5966a8a784e5f5285ec096ab5ee612780616b2e8",
+          "size": 7875
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/v14_apply_codegen.rs",
+          "sha": "9f027c2c6446765241e7be11b6508d562fcbc0dc",
+          "size": 3630
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/v15_codegen.rs",
+          "sha": "bb62860e42a3e9cabe586d0c2ae9edeab6b01390",
+          "size": 6357
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/v5_1.rs",
+          "sha": "acdfcd332013eed542dea79f93291f810b724baf",
+          "size": 3949
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/v5_2_deps.rs",
+          "sha": "0ef4ce77338e2fff645dc898d264f520656e36de",
+          "size": 4151
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/v5_3_cache.rs",
+          "sha": "5a14e6553913f15ed7b17184cff8bf8e0a47fe3f",
+          "size": 2630
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/window_codegen.rs",
+          "sha": "ce9e2c4ebc96eff18aee40e139c107344ae3f952",
+          "size": 12745
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/write_contract.rs",
+          "sha": "2d4269e2d8eeca0b2186293e8b7accea1f064b83",
+          "size": 3155
+        },
+        {
+          "path": "crates/aip-sdk-gen/tests/write_extensions.rs",
+          "sha": "20646f3dfb4c869d8887b96afc24b2a5f6c4531d",
+          "size": 3645
+        },
+        {
+          "path": "crates/aip-test-support/Cargo.toml",
+          "sha": "038be494f87810b59139fc0b5ac3929aa88d5446",
+          "size": 212
+        },
+        {
+          "path": "crates/aip-test-support/src/lib.rs",
+          "sha": "352f34fa32ecebe2523f2bb6dd12284ea5d6b6ab",
+          "size": 25497
+        },
+        {
+          "path": "product/python/aip_sdk/__init__.py",
+          "sha": "1ca2791f8f022d3840bc75d6e1a34e14a818d061"
+        },
+        {
+          "path": "product/python/aip_sdk/_event_ws.py",
+          "sha": "359656b5e815141d81b936ba1d2cb141cedb9483",
+          "size": 10553
+        },
+        {
+          "path": "product/python/aip_sdk/_infrastructure.py",
+          "sha": "d27d7c9c8c2c6c883380255e994399f9f3133e6e",
+          "size": 22682
+        },
+        {
+          "path": "product/python/aip_sdk/_operation_stream.py",
+          "sha": "1dc76c6c1b93cfb9b282f6ec10adb3c506928abb",
+          "size": 12712
+        },
+        {
+          "path": "product/python/aip_sdk/_read_sse.py",
+          "sha": "29bf6fad84ca9145b5e4d2ca0444985d31a8bdb2",
+          "size": 10000
+        },
+        {
+          "path": "product/python/aip_sdk/_read_ws.py",
+          "sha": "b36227ef14a22417fef31cc505baaf014be78931",
+          "size": 9496
+        },
+        {
+          "path": "product/python/aip_sdk/py.typed",
+          "sha": "1242d43277017748bbbf3d0a104ec4cf78245822",
+          "size": 27
+        },
+        {
+          "path": "product/sdk/compatibility.ts",
+          "sha": "d4e6d92995e1720598dfd83dd81d17b61f69fc06",
+          "size": 15608
+        },
+        {
+          "path": "product/sdk/index.ts",
+          "sha": "a4aeb082ff39e93d74640916e7bf6977d22dd791",
+          "size": 8193
+        },
+        {
+          "path": "product/sdk/version.ts",
+          "sha": "68e04a486b30b34c7dbd2abe925ee77a715e6eff",
+          "size": 322
+        },
+        {
+          "path": "product/tests/fixtures/generated-job-results/app.aip",
+          "sha": "1e9bb2bf29f1c3d0ea87d22f25130021335452a7",
+          "size": 799
+        },
+        {
+          "path": "product/tests/fixtures/generated-native-inputs/app.aip",
+          "sha": "61f3836db7576bc54cfd48467d833b6495723aad",
+          "size": 1421
+        },
+        {
+          "path": "product/tests/fixtures/generated-typed-write-receipts/app.aip",
+          "sha": "7b3e4f9f0ad77e2af81545fdd6dfe2848e2450da"
+        },
+        {
+          "path": "product/tests/fixtures/sdk-semantics/app.aip",
+          "sha": "8b96b2961713f15df1f566d845bf564c331b89e6",
+          "size": 3587
+        },
+        {
+          "path": "product/tests/fixtures/sdk-semantics/extensions/sdk.mjs",
+          "sha": "6e442980df0f4dcc816c1f9e589ff2f2e5f5ecac",
+          "size": 922
+        },
+        {
+          "path": "product/tests/python_sdk_generated_job_result_test.py",
+          "sha": "abf10f94df3b3b0915401d402b7c94dc07029fc3",
+          "size": 8677
+        },
+        {
+          "path": "product/tests/python_sdk_generated_native_inputs_test.py",
+          "sha": "576a9af254da8a79ab09089fa96fe8147899df02",
+          "size": 15655
+        },
+        {
+          "path": "product/tests/python_sdk_generated_typed_write_receipt_test.py",
+          "sha": "3cfd6133b260e6c49964b4dadd2a1934b24fa70a"
+        },
+        {
+          "path": "product/tests/python_sdk_test.py",
+          "sha": "4ec2c3d18438b53c9e1b1b15a3233b8a66efffd9",
+          "size": 208622
+        },
+        {
+          "path": "product/tests/sdk_parity_surface.py",
+          "sha": "ba58b6b70dcaedb9e3069a6b7466a7a6762680a7",
+          "size": 1165
+        },
+        {
+          "path": "rust-toolchain.toml",
+          "sha": "2e0340184f5bb97833df5b64bf6e1579eef17bfe",
+          "size": 539
+        }
+      ]
+    },
+    {
+      "base": {
+        "sha": "a2441f2e3356d06e52b8c5c3c9bf8a68aca9c878",
+        "tree": "423d3738a951e279b94d9cb7b1ef9daabb930442"
+      },
+      "sourceCandidate": "551d0762ce73189b55237d1739e67e52f8adddc3",
+      "baseline": [
+        {
+          "path": "Cargo.lock",
+          "sha": "ce782762f2f5f746f71d5316043d6f6cc212b633",
+          "size": 126600
+        },
+        {
+          "path": "Cargo.toml",
+          "sha": "31fa95c8a4e6126712b4617706aac8f8f861e06b",
+          "size": 866
+        },
+        {
+          "path": "crates/aip-contract/Cargo.toml",
+          "sha": "2ab4f54d162ae70ab67adf6bd12a3fe2e760aa7f",
+          "size": 248
+        },
+        {
+          "path": "crates/aip-contract/src/compat.rs",
+          "sha": "ba0debe3aa4cf6cabfce9d030cfd3397cc151895",
+          "size": 23243
+        },
+        {
+          "path": "crates/aip-contract/src/forms.rs",
+          "sha": "7a32b50050dd4a63388188f9b410e1950f8d704f",
+          "size": 5656
+        },
+        {
+          "path": "crates/aip-contract/src/lib.rs",
+          "sha": "9fad0599f79f1125ff668924bbb65174f2a4a6c3",
+          "size": 20793
+        },
+        {
+          "path": "crates/aip-contract/src/shape.rs",
+          "sha": "3219c0233b1ce32b48fd8e6bcb16f7b761bcaff9",
+          "size": 1309
+        },
+        {
+          "path": "crates/aip-contract/src/tsgen.rs",
+          "sha": "0f89cdfe85fd8bd6fb2f9958d4d5aed0ec0b09bc",
+          "size": 14276
+        },
+        {
+          "path": "crates/aip-contract/src/ty.rs",
+          "sha": "49ef77ba795da3374beceb53b968ec13f23520b1",
+          "size": 7583
+        },
+        {
+          "path": "crates/aip-crypto/Cargo.toml",
+          "sha": "bd89adc890036713e6e3ac15fbfd47116bf86ea4",
+          "size": 689
+        },
+        {
+          "path": "crates/aip-crypto/src/cache.rs",
+          "sha": "f8f29dc0c238c293d445557d721b6442bdbd31e4",
+          "size": 3787
+        },
+        {
+          "path": "crates/aip-crypto/src/cell.rs",
+          "sha": "839c75aec01bc44e82aaadd07461b3a16639cecb",
+          "size": 9114
+        },
+        {
+          "path": "crates/aip-crypto/src/fingerprint.rs",
+          "sha": "f5a36db116424591784bbbc3d7fad0c4f7061beb",
+          "size": 8621
+        },
+        {
+          "path": "crates/aip-crypto/src/legacy_import.rs",
+          "sha": "530972bdefd4219c4842f43aa059e7ec16650375",
+          "size": 2449
+        },
+        {
+          "path": "crates/aip-crypto/src/lib.rs",
+          "sha": "89e618f6100b4ff18c6330c7f2725e40eccd3c13",
+          "size": 238
+        },
+        {
+          "path": "crates/aip-crypto/src/provider.rs",
+          "sha": "a6777e72b15b959fd0aeeba5c26f39b2ea6e2555",
+          "size": 9024
+        },
+        {
+          "path": "crates/aip-execution/Cargo.toml",
+          "sha": "51a7605bafcd040ecdc38bc878c15132063818b5",
+          "size": 1674
+        },
+        {
+          "path": "crates/aip-execution/src/blind_index.rs",
+          "sha": "82766e56a98fccba26cb55a4a2aa66e6199569de",
+          "size": 8451
+        },
+        {
+          "path": "crates/aip-execution/src/brokers.rs",
+          "sha": "1d5d5a964f2b2a3164d55eea29a27bccd029153f",
+          "size": 52864
+        },
+        {
+          "path": "crates/aip-execution/src/effect_settlement.rs",
+          "sha": "db2cc8919e3a74088a91ed30488909cdf89f05ea",
+          "size": 16685
+        },
+        {
+          "path": "crates/aip-execution/src/egress.rs",
+          "sha": "999f6f931c820ad048ce693aca272d46c4c7fe66",
+          "size": 7017
+        },
+        {
+          "path": "crates/aip-execution/src/encrypted_journal.rs",
+          "sha": "00fe425430ea31e95399a78ff77a5da2b6bb139f",
+          "size": 10110
+        },
+        {
+          "path": "crates/aip-execution/src/encryption_boundary.rs",
+          "sha": "0f42ea3f9c26e355299a1780e8d760b775556b34",
+          "size": 6321
+        },
+        {
+          "path": "crates/aip-execution/src/encryption.rs",
+          "sha": "d33d25a6816ec430563739389a53e26877287a21",
+          "size": 32004
+        },
+        {
+          "path": "crates/aip-execution/src/events.rs",
+          "sha": "97b49cd8808aa1d332eb5cea3d89c05e4493e8ba",
+          "size": 20112
+        },
+        {
+          "path": "crates/aip-execution/src/file_policy.rs",
+          "sha": "7f8817299a8484909110cdc4540eebb46c0dd666",
+          "size": 15365
+        },
+        {
+          "path": "crates/aip-execution/src/file_policy/tests.rs",
+          "sha": "b1d7c77494c6d2435d78e4d86c6b18f2c05370c3",
+          "size": 13929
+        },
+        {
+          "path": "crates/aip-execution/src/file_scan.rs",
+          "sha": "06d8e81c07a8b65d59011b2df2fb181aaad1cad7",
+          "size": 12329
+        },
+        {
+          "path": "crates/aip-execution/src/file_scan/tests.rs",
+          "sha": "fbc4ffcf241289638f4cde8f3dab6545a937b9d0",
+          "size": 15296
+        },
+        {
+          "path": "crates/aip-execution/src/files.rs",
+          "sha": "a5222548ac1f9a7c078c0b6cd44f4045bdb76285",
+          "size": 15466
+        },
+        {
+          "path": "crates/aip-execution/src/gcs.rs",
+          "sha": "01c26629fc6ea6663731ec77c198da087a343d60",
+          "size": 6848
+        },
+        {
+          "path": "crates/aip-execution/src/integrations.rs",
+          "sha": "026c937c68727cbdfcf8e882802eb323774b8273",
+          "size": 98914
+        },
+        {
+          "path": "crates/aip-execution/src/integrations/model.rs",
+          "sha": "68e1e755c44ec5114e1ba88d20eaa154c16316a5",
+          "size": 15211
+        },
+        {
+          "path": "crates/aip-execution/src/integrations/stream.rs",
+          "sha": "241d4d5c5d204eaee2d12658e65ed42450655f74",
+          "size": 17845
+        },
+        {
+          "path": "crates/aip-execution/src/jobs.rs",
+          "sha": "ba46d9a1467b0c705239e2a48abcbe93d4a54bcb",
+          "size": 45404
+        },
+        {
+          "path": "crates/aip-execution/src/lib.rs",
+          "sha": "740e1b8d4629bfa813bb821df85b35e5a4aefff8",
+          "size": 8635
+        },
+        {
+          "path": "crates/aip-execution/src/messages.rs",
+          "sha": "4de1e26a6477c47fc5bdde1c5008f32a4e90171a",
+          "size": 29067
+        },
+        {
+          "path": "crates/aip-execution/src/model_usage.rs",
+          "sha": "b2957b19e2718f5ad94e0c64bee27c7fcdaa8352",
+          "size": 5019
+        },
+        {
+          "path": "crates/aip-execution/src/object_ledger.rs",
+          "sha": "f08217d8b52addbc2cc7e1c039c3a8657f0d49e6",
+          "size": 54949
+        },
+        {
+          "path": "crates/aip-execution/src/objects.rs",
+          "sha": "f68ef81a3786f22ec167cf97500a806abbef2b90",
+          "size": 88994
+        },
+        {
+          "path": "crates/aip-execution/src/operator_audit.rs",
+          "sha": "d52c2968885420eea8a9cde41bedf3f3c6c7208a",
+          "size": 5040
+        },
+        {
+          "path": "crates/aip-execution/src/provider_probe.rs",
+          "sha": "04d046143c6d4489b98cc0d0fd792e31f3f5963f",
+          "size": 20361
+        },
+        {
+          "path": "crates/aip-execution/src/rag.rs",
+          "sha": "7ff244ef4b42bd609a2332dd916b52b5340af9b4",
+          "size": 53660
+        },
+        {
+          "path": "crates/aip-execution/src/rate_limit.rs",
+          "sha": "63b4cf3d9694f63ad809702fda388f53629940ff",
+          "size": 23864
+        },
+        {
+          "path": "crates/aip-execution/src/read_opener.rs",
+          "sha": "f7d6cafc7dd3413b04cfcc4195a81266f701b097",
+          "size": 4785
+        },
+        {
+          "path": "crates/aip-execution/src/rekey.rs",
+          "sha": "57721d8b9c02f99257bd05f7cf607e44dceedcb3",
+          "size": 27477
+        },
+        {
+          "path": "crates/aip-execution/src/secret_provider.rs",
+          "sha": "66af3b22f3c6381e25dee4904b196ce4fd304664",
+          "size": 9857
+        },
+        {
+          "path": "crates/aip-execution/src/stream_effects.rs",
+          "sha": "b69c22659d85cb2f11866e5aa85f31c38b48e851",
+          "size": 6565
+        },
+        {
+          "path": "crates/aip-execution/src/trace_context.rs",
+          "sha": "451442988ef210e43a25dded6f7574b2795c930d",
+          "size": 9631
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth.rs",
+          "sha": "0b344ff1894644feb059fbed8be49d43eee7c2f5",
+          "size": 45122
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/id_token.rs",
+          "sha": "3f936041ead76076cd8a188e06a89fc775251a06",
+          "size": 16752
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/oidc_keys.rs",
+          "sha": "ac0aed72344af625b42c27f58ff9ff9c0ba0815c",
+          "size": 2987
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/tests_oidc.rs",
+          "sha": "142cfe8ce83fa72a73cade572ed8d468cc46f1ea",
+          "size": 35912
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/tests.rs",
+          "sha": "c69a10fd0e13d49c004ce5632b7a9b0f363bdeac",
+          "size": 26361
+        },
+        {
+          "path": "crates/aip-execution/src/workflow_plan.rs",
+          "sha": "3809e6fb543b8e85a2709073d18c8eb38f6f171a",
+          "size": 22826
+        },
+        {
+          "path": "crates/aip-execution/src/workflow.rs",
+          "sha": "4b3d39d87dea6abe4ae611d6861aa25a75d35e20",
+          "size": 60060
+        },
+        {
+          "path": "crates/aip-execution/src/write_sealer.rs",
+          "sha": "c73542657070af1d2751ba88734f3df9684fab19",
+          "size": 8653
+        },
+        {
+          "path": "crates/aip-ir/Cargo.toml",
+          "sha": "075f35b8cd76e376281be67a72dda8b22cfcdb67",
+          "size": 224
+        },
+        {
+          "path": "crates/aip-ir/src/analyze.rs",
+          "sha": "f750520fe961d50c4f54f5cc5f124979b1339f1d",
+          "size": 74443
+        },
+        {
+          "path": "crates/aip-ir/src/builtin.rs",
+          "sha": "ce1c268851ba0ce1ff2978e5777003ac3959873b",
+          "size": 3763
+        },
+        {
+          "path": "crates/aip-ir/src/codes.rs",
+          "sha": "5a5564a023c8d924599e21237306535946366f6e",
+          "size": 60047
+        },
+        {
+          "path": "crates/aip-ir/src/diff.rs",
+          "sha": "e7911a0036b1f23c3a0d968ba5a160b226521b37",
+          "size": 15801
+        },
+        {
+          "path": "crates/aip-ir/src/facts.rs",
+          "sha": "be97d20137961e952456e15c61c847eb33cdc1a5",
+          "size": 18757
+        },
+        {
+          "path": "crates/aip-ir/src/form_intents.rs",
+          "sha": "6cedd477459858a00edb223e3d47aa58287e1678",
+          "size": 13081
+        },
+        {
+          "path": "crates/aip-ir/src/forms.rs",
+          "sha": "198c9ab28f19281562f955be3816eb16344c5a52",
+          "size": 7090
+        },
+        {
+          "path": "crates/aip-ir/src/lib.rs",
+          "sha": "b451eee4de27bffc6ce19d8b2ead543d9b69f698",
+          "size": 39153
+        },
+        {
+          "path": "crates/aip-ir/src/tenant.rs",
+          "sha": "4995ecf62d6323393fb60401a2aed6d3867b65e6",
+          "size": 6356
+        },
+        {
+          "path": "crates/aip-ir/src/validate.rs",
+          "sha": "82f1ecd78f6b0d5be26da9bbd90cf3cfe4fc53be",
+          "size": 57149
+        },
+        {
+          "path": "crates/aip-test-support/Cargo.toml",
+          "sha": "038be494f87810b59139fc0b5ac3929aa88d5446",
+          "size": 212
+        },
+        {
+          "path": "crates/aip-test-support/src/lib.rs",
+          "sha": "2a7bd625ac80bd40f463b82bf9f47b5cb8e0865e",
+          "size": 25490
+        },
+        {
+          "path": "product/python/aip_sdk/__init__.py",
+          "sha": "ff57e13a13824050f02f3c9da0ae7c1eb2f70295",
+          "size": 143830
+        },
+        {
+          "path": "product/python/aip_sdk/_event_ws.py",
+          "sha": "359656b5e815141d81b936ba1d2cb141cedb9483",
+          "size": 10553
+        },
+        {
+          "path": "product/python/aip_sdk/_infrastructure.py",
+          "sha": "c02ade3228373482ee3c7682cd4a3b15bbe9345c",
+          "size": 22687
+        },
+        {
+          "path": "product/python/aip_sdk/_operation_stream.py",
+          "sha": "1dc76c6c1b93cfb9b282f6ec10adb3c506928abb",
+          "size": 12712
+        },
+        {
+          "path": "product/python/aip_sdk/_read_sse.py",
+          "sha": "29bf6fad84ca9145b5e4d2ca0444985d31a8bdb2",
+          "size": 10000
+        },
+        {
+          "path": "product/python/aip_sdk/_read_ws.py",
+          "sha": "b36227ef14a22417fef31cc505baaf014be78931",
+          "size": 9496
+        },
+        {
+          "path": "product/python/aip_sdk/py.typed",
+          "sha": "1242d43277017748bbbf3d0a104ec4cf78245822",
+          "size": 27
+        },
+        {
+          "path": "product/sdk/compatibility.ts",
+          "sha": "d05dcb54ac7f24ab0ee7bc2d93791ccd976c8b43",
+          "size": 15624
+        },
+        {
+          "path": "product/sdk/index.ts",
+          "sha": "d838296d08392801ed7351cf26430db4d477bfdf",
+          "size": 8264
+        },
+        {
+          "path": "product/sdk/version.ts",
+          "sha": "68e04a486b30b34c7dbd2abe925ee77a715e6eff",
+          "size": 322
+        },
+        {
+          "path": "product/tests/fixtures/generated-job-results/app.aip",
+          "sha": "1e9bb2bf29f1c3d0ea87d22f25130021335452a7",
+          "size": 799
+        },
+        {
+          "path": "product/tests/fixtures/generated-native-inputs/app.aip",
+          "sha": "61f3836db7576bc54cfd48467d833b6495723aad",
+          "size": 1421
+        },
+        {
+          "path": "product/tests/fixtures/sdk-semantics/app.aip",
+          "sha": "8b96b2961713f15df1f566d845bf564c331b89e6",
+          "size": 3587
+        },
+        {
+          "path": "product/tests/fixtures/sdk-semantics/extensions/sdk.mjs",
+          "sha": "6e442980df0f4dcc816c1f9e589ff2f2e5f5ecac",
+          "size": 922
+        },
+        {
+          "path": "product/tests/python_sdk_generated_job_result_test.py",
+          "sha": "abf10f94df3b3b0915401d402b7c94dc07029fc3",
+          "size": 8677
+        },
+        {
+          "path": "product/tests/python_sdk_generated_native_inputs_test.py",
+          "sha": "576a9af254da8a79ab09089fa96fe8147899df02",
+          "size": 15655
+        },
+        {
+          "path": "product/tests/python_sdk_test.py",
+          "sha": "b1f0b7517e63ad589508add6fc6da3454962fe2a",
+          "size": 208637
+        },
+        {
+          "path": "product/tests/sdk_parity_surface.py",
+          "sha": "ba58b6b70dcaedb9e3069a6b7466a7a6762680a7",
+          "size": 1165
+        },
+        {
+          "path": "rust-toolchain.toml",
+          "sha": "2e0340184f5bb97833df5b64bf6e1579eef17bfe",
+          "size": 539
+        },
+        {
+          "path": "spikes/spike-v1-fixture/Cargo.toml",
+          "sha": "2c5aa2fee14ca086113f461faa26e68f26ed9ecd",
+          "size": 375
+        },
+        {
+          "path": "spikes/spike-v1-fixture/fixture/oss-business-domains.aip",
+          "sha": "95437b58b8b2dec3b3fc2cc836cc91858262b0a2",
+          "size": 1423
+        },
+        {
+          "path": "spikes/spike-v1-fixture/fixture/recruitment.aip",
+          "sha": "c28aae6122d1c019d645b70f9e2156fba447abc8",
+          "size": 2900
+        },
+        {
+          "path": "spikes/spike-v1-fixture/fixture/recruitment.e.py",
+          "sha": "6d6673ba535853f4db59ab367f7831f27fbe811b",
+          "size": 3336
+        },
+        {
+          "path": "spikes/spike-v1-fixture/fixture/recruitment.e.ts",
+          "sha": "21beb8b98fb703c9dbe8fc6607f305cece8ab763",
+          "size": 3151
+        },
+        {
+          "path": "spikes/spike-v1-fixture/fixture/recruitment.h.py",
+          "sha": "67325bee9e8fea00b1a2a2d22791924f59e859cd",
+          "size": 4224
+        },
+        {
+          "path": "spikes/spike-v1-fixture/fixture/recruitment.h.ts",
+          "sha": "d1c0a1b5e012c187da92c3f61e2f36fd4ade337b",
+          "size": 3527
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/ast.rs",
+          "sha": "3e9c603b88b18ce136a571519f7ce56f30165d64",
+          "size": 12599
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/codes.rs",
+          "sha": "d51b3310164d288a71b31b33e6de8f1a5d48c8d8",
+          "size": 61365
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/diag.rs",
+          "sha": "b04332a6851e054404337c14c5e7116a76734104",
+          "size": 4877
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/encryption.rs",
+          "sha": "89539ca51c3120735b38f6d5b080827205f2f9fd",
+          "size": 8972
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/enrich.rs",
+          "sha": "caed4e34d0b5db41d83c01adbbc30d4557e2caf4",
+          "size": 13084
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/extract.rs",
+          "sha": "2c71f462324c081f26d66d792026a842a8880b4d",
+          "size": 6325
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/hlit.rs",
+          "sha": "c586c414b19a11d5b40ff98fb199096e1a5d6153",
+          "size": 9365
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/hmap.rs",
+          "sha": "ad6f14be141529369b695fe80f20c24d482e5b1a",
+          "size": 34198
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/host.rs",
+          "sha": "85556fe50dadcb49342bd9632b20f813943f3f75",
+          "size": 10377
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/isolation.rs",
+          "sha": "90a9e56224296290ae4d7569f5fab819df801c2e",
+          "size": 6444
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/jobs.rs",
+          "sha": "83a2249595199390dbac85765157273eb22ad96d",
+          "size": 2677
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/lexer.rs",
+          "sha": "28aeb0cc2158f099c26ea907e8af228b3b20b8f4",
+          "size": 5335
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/lib.rs",
+          "sha": "07402c2afb1af41d2ac50853be3ff5aad454f108",
+          "size": 3183
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/limits.rs",
+          "sha": "bcffc85f4efbe99c61376d296acfc3bd8122f5bf",
+          "size": 1003
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/main.rs",
+          "sha": "aab7f0d5466f5bb1cfbf0d97a6b89a3d30445818",
+          "size": 1799
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/parser.rs",
+          "sha": "54aa277c168726e1d175dfcbe18cdc6f669340ee",
+          "size": 71027
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/policy_advice.rs",
+          "sha": "f037fd67abf63bbc80b6b682cd7f22c979261db1",
+          "size": 26775
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/sema.rs",
+          "sha": "c3453b832a052b227d89bc9eca78847440141fc5",
+          "size": 249999
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/string_literal.rs",
+          "sha": "68670a44f878c4f204a4c6dec717e677a9b05ba1",
+          "size": 2779
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/syntax_card.rs",
+          "sha": "997d3d6b2a9601b0e9825e47b4c82e42fd14dc22",
+          "size": 41136
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/tenant_model.rs",
+          "sha": "0cc3ca6f5264b9716d09422ea06a2aab32dece5d",
+          "size": 21572
+        },
+        {
+          "path": "spikes/spike-v2-read/Cargo.toml",
+          "sha": "da27a4ffbeb45c1af761ff4ef788860ad8e4d5c3",
+          "size": 1465
+        },
+        {
+          "path": "spikes/spike-v2-read/src/backend.rs",
+          "sha": "8ff1d1c0134706548de707a1f1cd632e98c41377",
+          "size": 6537
+        },
+        {
+          "path": "spikes/spike-v2-read/src/blind.rs",
+          "sha": "8ec74b7939a8848b99f23c82c7485ea72a7c3311",
+          "size": 828
+        },
+        {
+          "path": "spikes/spike-v2-read/src/external.rs",
+          "sha": "a7224194a62ba20973ff5ad0b259dd2d55a84c27",
+          "size": 2223
+        },
+        {
+          "path": "spikes/spike-v2-read/src/id_wire.rs",
+          "sha": "e3c8c21a43cde52116ab703c631088ccda69e786",
+          "size": 8385
+        },
+        {
+          "path": "spikes/spike-v2-read/src/lib.rs",
+          "sha": "f96f35568b597517702e63fbc6545a7676db6934",
+          "size": 14283
+        },
+        {
+          "path": "spikes/spike-v2-read/src/mysql_rows.rs",
+          "sha": "f150d875644033216ff9e6c835ff8ac2972b9aee",
+          "size": 12131
+        },
+        {
+          "path": "spikes/spike-v2-read/src/opened.rs",
+          "sha": "e0928ae1f9e681039a84ff1e02e658ec212fef39",
+          "size": 11149
+        },
+        {
+          "path": "spikes/spike-v2-read/src/plan.rs",
+          "sha": "6a7a68b2b3ec974f9aa6ea948ff0b96de702a58d",
+          "size": 101264
+        },
+        {
+          "path": "spikes/spike-v2-read/src/plan/grouped_report.rs",
+          "sha": "fa9bda2be961d9b8f7b565319edcd178094a93ef",
+          "size": 10828
+        },
+        {
+          "path": "spikes/spike-v2-read/src/plan/window.rs",
+          "sha": "8bae0b83f4cbf9fe4f6bc2cf7dfa99e5142b9ae7",
+          "size": 16000
+        },
+        {
+          "path": "spikes/spike-v2-read/src/scalar.rs",
+          "sha": "33b526e03d63eb0ba461e08fb1126abfba97850e",
+          "size": 10276
+        },
+        {
+          "path": "spikes/spike-v2-read/src/sqlgen.rs",
+          "sha": "c606e44f20cf6ed2c371d0fa6e19ed70d56bd79f",
+          "size": 59855
+        },
+        {
+          "path": "spikes/spike-v5-sdk/Cargo.lock",
+          "sha": "03fda3946e04cda179d51ce73a3e05483ef49705",
+          "size": 55317
+        },
+        {
+          "path": "spikes/spike-v5-sdk/Cargo.toml",
+          "sha": "8503fce384c186d4182a6c524f75e8cfa7d50484",
+          "size": 728
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/aip.ts",
+          "sha": "d70d1f98bbacb471a3876b4f28913c639b85b94a",
+          "size": 1163
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/cache-fixture.json",
+          "sha": "17960369d6c370ca1ba2f056d08509efa38347b6",
+          "size": 173
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/cache.test.ts",
+          "sha": "6022d344be377bc96b0e28551ee93d3b085d53bc",
+          "size": 9365
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/cache.ts",
+          "sha": "235d9ee37ee57fae2835fe0c40cfa34e022f122c",
+          "size": 6161
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/contract.ts",
+          "sha": "c469e0ca0913889e7442d2e568c91dc441661884",
+          "size": 882
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/cursor-types.ts",
+          "sha": "a546be07c514b930ea70f78ffcedd20472b76422",
+          "size": 1954
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/expr-refs-types.ts",
+          "sha": "1dcd32c8a8a103ba3dac0b977d4a4db53e6bff4a",
+          "size": 4294
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/filter-op-types.ts",
+          "sha": "a217a4c2e7a7b2970d40a386674afb6cc92e2872",
+          "size": 1228
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/generic.ts",
+          "sha": "b51c8cd954d39412cda083273a4bcde23f652d77",
+          "size": 32685
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/lifetime.test.ts",
+          "sha": "6b711d682683935be088e3043b5569ba9529f78b",
+          "size": 1917
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/search-offset-types.ts",
+          "sha": "690596f43e76d253a46134bba71ebcdd452a2f1b",
+          "size": 1717
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/traverse-many-types.ts",
+          "sha": "7b51458a08a4e1d1a3ca6e384710c7c486ac0fff",
+          "size": 2445
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/type-neg.ts",
+          "sha": "87dc6f0ee65bb6ef546c605a452fd4d57ecdfa6d",
+          "size": 558
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/type-tests.ts",
+          "sha": "97f91f6bf85539d02016bce20eb08e16ed211907",
+          "size": 3370
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/variant/aip.ts",
+          "sha": "72074d1d20ddc76e4a06c64cc2324871bb8d515c",
+          "size": 1164
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/variant/contract.ts",
+          "sha": "081b6861a469f97b4171fa9a5a5a59b2b8840a63",
+          "size": 910
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/variant/filter.ts",
+          "sha": "0d41b1c3fcad125cb429c9c9cc5595c9acce180a",
+          "size": 646
+        },
+        {
+          "path": "spikes/spike-v5-sdk/src/canonical.rs",
+          "sha": "92b3988e5df1e123bde538de4ea31cb340d33938",
+          "size": 33947
+        },
+        {
+          "path": "spikes/spike-v5-sdk/src/compatibility_manifest.rs",
+          "sha": "e32a9da9ad4c9ad6ec3f2ddbf2ff4fd67d26e92b",
+          "size": 43719
+        },
+        {
+          "path": "spikes/spike-v5-sdk/src/compatibility.rs",
+          "sha": "d956abc5d1a83d187d2c2f4e1969c132d7238c0a",
+          "size": 15729
+        },
+        {
+          "path": "spikes/spike-v5-sdk/src/lib.rs",
+          "sha": "27711f6cb1e717868ac4bbd6a5655ae7d565447d",
+          "size": 52605
+        },
+        {
+          "path": "spikes/spike-v5-sdk/src/public_catalog.rs",
+          "sha": "092babd11ca62c84791e77a90dd73eeb9206502e",
+          "size": 24286
+        },
+        {
+          "path": "spikes/spike-v5-sdk/src/python.rs",
+          "sha": "48c85a2dcddf55165b3cc86a2ce15e628a10a248",
+          "size": 48438
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/canonical_contract.rs",
+          "sha": "5eee883a9a1b51293cb0cbad7a36de676658ad12",
+          "size": 26228
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/canonical_golden.rs",
+          "sha": "3fbe6d78f1f58dea643cb0bb84a9c9f80d87a564",
+          "size": 3784
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/common/mod.rs",
+          "sha": "13b109553882387b1dbedacbaf62a098f7a71f97",
+          "size": 2227
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/decimal_scalar.rs",
+          "sha": "728b36a1dd1bda9dc90e89dcb852689b6f2b2fbd",
+          "size": 1012
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/decimal_sum_codegen.rs",
+          "sha": "fad5115ed702d16e59d04a22932b6f43b3aca4c8",
+          "size": 3154
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/expr_arith_codegen.rs",
+          "sha": "fc7d37a51260e012cdcfcdea13a746a4d6309d0a",
+          "size": 10143
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/expr_refs_codegen.rs",
+          "sha": "97dd67062d0cee59611d38cfb27d83081ab067b8",
+          "size": 7280
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/fixtures/contract/recruitment-reference.aip",
+          "sha": "c28aae6122d1c019d645b70f9e2156fba447abc8",
+          "size": 2900
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/fixtures/contract/wire-types.aip",
+          "sha": "39dbc52b48762220feb57bafb73648a142403a29",
+          "size": 2118
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/fixtures/contract/wire-types.e.py",
+          "sha": "e8e4f7baf0a80b5b9e4f338147bf49c16f0a85d9",
+          "size": 2166
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/fixtures/contract/wire-types.e.ts",
+          "sha": "c2fe67805ce39b6d835a7be9e7542cbf91a52f89",
+          "size": 2177
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/fixtures/contract/wire-types.h.py",
+          "sha": "66a2eee5629ba8dcfdabef1dcbcb0b4762676f02",
+          "size": 4238
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/fixtures/contract/wire-types.h.ts",
+          "sha": "566948bc29835c359f93d0790accce151e98e516",
+          "size": 3833
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/fixtures/contract/wire-types.reordered.aip",
+          "sha": "a514be6f4f3de17500ffab3f30a53e0d299157e3",
+          "size": 2139
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/general_update.rs",
+          "sha": "ace563500dc7d0b83417582f76f373353e9a6442",
+          "size": 11072
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/golden/canonical-fingerprints.json",
+          "sha": "0ad7ec9e1fee8e98d5d411dd21e5b3cc5ebbb8f8",
+          "size": 110874
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/golden/canonical/recruitment.decimal.all-extensions.json",
+          "sha": "44b0bddb6293640b718b1d35ffe43d049abdd1f7",
+          "size": 3171
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/golden/canonical/wire-types.decimal.all-extensions.json",
+          "sha": "56c66565949f7b13143216f877fc7dbd1e429662",
+          "size": 14061
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/golden/language-facts-digests.json",
+          "sha": "6790c3f8c810eea4ad197aed2da2e451de3fb6b3",
+          "size": 35472
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/golden/legacy-fingerprints.json",
+          "sha": "367f86c84d79bdf86946b15457ddc7c25bc8853a",
+          "size": 182698
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/grouped_report_codegen.rs",
+          "sha": "6542473277c2fd7ef474dd05717e1a339e14b686",
+          "size": 4053
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/hidden_field_codegen.rs",
+          "sha": "184ced35bfd1e2746f848db64a5c7c5f1e28befa",
+          "size": 1479
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/keyset_cursor.rs",
+          "sha": "2a7e80b5e6559dc06969a069bce53088cd6fe169",
+          "size": 2340
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/language_compat_golden.rs",
+          "sha": "f4bfec1abb5c648aed8a6db09409277ef804ecf0",
+          "size": 2485
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/legacy_fingerprint_golden.rs",
+          "sha": "0d6a91fa24742499626891c54dc61b34f3590166",
+          "size": 3355
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/operations.rs",
+          "sha": "8d312212740a58e36ef1c0515d593ca03b2c95bb",
+          "size": 7643
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/public_catalog.rs",
+          "sha": "4b5a4835c5e0fee71b61552cb76dd72ce3607fdf",
+          "size": 6523
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/python_create_write_helpers.rs",
+          "sha": "cf83fee36aa244b70506e2747d577560452dc9fb",
+          "size": 5869
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/python_job_result_identity_codegen.rs",
+          "sha": "0bde2b21cb42fdbf99b61dda5a7b19b13e49300b",
+          "size": 2052
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/python_native_inputs_codegen.rs",
+          "sha": "fcfa3ece1c7b1c3420c1d79d0bc1f723fbdd99af",
+          "size": 2217
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/python_operation_outputs.rs",
+          "sha": "ebe853b5157a158d5d9bba60d0747f531ea0d75e",
+          "size": 3432
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/python_read_snapshot_codegen.rs",
+          "sha": "a0d49d23a9b6d2a96849ff4710a673290016ca33",
+          "size": 2197
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/read_extensions.rs",
+          "sha": "4307cde66590a969650e742c5dc39e507975abf9",
+          "size": 4148
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/ref_select_codegen.rs",
+          "sha": "48f4029b02f09395b0d3a56c4cdbb74e387f0393",
+          "size": 1821
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/relation_only_read_codegen.rs",
+          "sha": "df5133b488c1a02baa4df5429507661b5aaa0f5b",
+          "size": 4755
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/relation_query_codegen.rs",
+          "sha": "792173530070f2667dda53067037f7d28a914dd2",
+          "size": 4358
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/scalar_email_date.rs",
+          "sha": "f2c49c60e47455ffaf9f1929111e386a6c64dd27",
+          "size": 1196
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/search_offset.rs",
+          "sha": "54f187bcbcf6ac45f61918aabf0ff95159311333",
+          "size": 2131
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/stream_codegen.rs",
+          "sha": "71a177354a36febcbbeb917da531d52cf3be0d21",
+          "size": 4545
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/traverse_many.rs",
+          "sha": "7e72f1ae57ec9d477af187ab02ea813f5c923ff7",
+          "size": 2901
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/upsert_codegen.rs",
+          "sha": "c2be3b29bad260e0f1a295e4377cf57506ee5bca",
+          "size": 6852
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/v12_contract.rs",
+          "sha": "16e41253c8fa85a70c01477d653ddbd42942a02a",
+          "size": 1984
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/v13_codegen.rs",
+          "sha": "f3b84f484b779b4dbc8f885bf3453109c419ea7f",
+          "size": 7897
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/v14_apply_codegen.rs",
+          "sha": "2a7c94fe7e9cb0ee9ef0e54d7621c1869442d9ef",
+          "size": 3643
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/v15_codegen.rs",
+          "sha": "611001bc4abd34522da29ec8d497273612830e69",
+          "size": 6365
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/v5_1.rs",
+          "sha": "2a52dab900803181dfcf15811c8200be46d47247",
+          "size": 3934
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/v5_2_deps.rs",
+          "sha": "d4dce6f42e1767623548cca9aa1e4bf8f75ca043",
+          "size": 4165
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/v5_3_cache.rs",
+          "sha": "38c54136e4af999a0fe8c0b0ae9f34906c891a24",
+          "size": 2640
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/window_codegen.rs",
+          "sha": "cedcf0b9bda4560ccbf2d2b96fdb0f41be5c5a42",
+          "size": 12744
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/write_contract.rs",
+          "sha": "a61db6870d2b0d2d775ac5ab5aff168abd7d4057",
+          "size": 3163
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/write_extensions.rs",
+          "sha": "017f3c9958b50cc2b1ad31f02001d2425087720c",
+          "size": 3653
+        }
+      ],
+      "candidate": [
+        {
+          "path": "Cargo.lock",
+          "sha": "ce782762f2f5f746f71d5316043d6f6cc212b633",
+          "size": 126600
+        },
+        {
+          "path": "Cargo.toml",
+          "sha": "31fa95c8a4e6126712b4617706aac8f8f861e06b",
+          "size": 866
+        },
+        {
+          "path": "crates/aip-contract/Cargo.toml",
+          "sha": "2ab4f54d162ae70ab67adf6bd12a3fe2e760aa7f",
+          "size": 248
+        },
+        {
+          "path": "crates/aip-contract/src/compat.rs",
+          "sha": "ba0debe3aa4cf6cabfce9d030cfd3397cc151895",
+          "size": 23243
+        },
+        {
+          "path": "crates/aip-contract/src/forms.rs",
+          "sha": "7a32b50050dd4a63388188f9b410e1950f8d704f",
+          "size": 5656
+        },
+        {
+          "path": "crates/aip-contract/src/lib.rs",
+          "sha": "9fad0599f79f1125ff668924bbb65174f2a4a6c3",
+          "size": 20793
+        },
+        {
+          "path": "crates/aip-contract/src/shape.rs",
+          "sha": "3219c0233b1ce32b48fd8e6bcb16f7b761bcaff9",
+          "size": 1309
+        },
+        {
+          "path": "crates/aip-contract/src/tsgen.rs",
+          "sha": "0f89cdfe85fd8bd6fb2f9958d4d5aed0ec0b09bc",
+          "size": 14276
+        },
+        {
+          "path": "crates/aip-contract/src/ty.rs",
+          "sha": "49ef77ba795da3374beceb53b968ec13f23520b1",
+          "size": 7583
+        },
+        {
+          "path": "crates/aip-crypto/Cargo.toml",
+          "sha": "bd89adc890036713e6e3ac15fbfd47116bf86ea4",
+          "size": 689
+        },
+        {
+          "path": "crates/aip-crypto/src/cache.rs",
+          "sha": "f8f29dc0c238c293d445557d721b6442bdbd31e4",
+          "size": 3787
+        },
+        {
+          "path": "crates/aip-crypto/src/cell.rs",
+          "sha": "839c75aec01bc44e82aaadd07461b3a16639cecb",
+          "size": 9114
+        },
+        {
+          "path": "crates/aip-crypto/src/fingerprint.rs",
+          "sha": "f5a36db116424591784bbbc3d7fad0c4f7061beb",
+          "size": 8621
+        },
+        {
+          "path": "crates/aip-crypto/src/legacy_import.rs",
+          "sha": "530972bdefd4219c4842f43aa059e7ec16650375",
+          "size": 2449
+        },
+        {
+          "path": "crates/aip-crypto/src/lib.rs",
+          "sha": "89e618f6100b4ff18c6330c7f2725e40eccd3c13",
+          "size": 238
+        },
+        {
+          "path": "crates/aip-crypto/src/provider.rs",
+          "sha": "a6777e72b15b959fd0aeeba5c26f39b2ea6e2555",
+          "size": 9024
+        },
+        {
+          "path": "crates/aip-execution/Cargo.toml",
+          "sha": "51a7605bafcd040ecdc38bc878c15132063818b5",
+          "size": 1674
+        },
+        {
+          "path": "crates/aip-execution/src/blind_index.rs",
+          "sha": "82766e56a98fccba26cb55a4a2aa66e6199569de",
+          "size": 8451
+        },
+        {
+          "path": "crates/aip-execution/src/brokers.rs",
+          "sha": "1d5d5a964f2b2a3164d55eea29a27bccd029153f",
+          "size": 52864
+        },
+        {
+          "path": "crates/aip-execution/src/effect_settlement.rs",
+          "sha": "db2cc8919e3a74088a91ed30488909cdf89f05ea",
+          "size": 16685
+        },
+        {
+          "path": "crates/aip-execution/src/egress.rs",
+          "sha": "999f6f931c820ad048ce693aca272d46c4c7fe66",
+          "size": 7017
+        },
+        {
+          "path": "crates/aip-execution/src/encrypted_journal.rs",
+          "sha": "00fe425430ea31e95399a78ff77a5da2b6bb139f",
+          "size": 10110
+        },
+        {
+          "path": "crates/aip-execution/src/encryption_boundary.rs",
+          "sha": "0f42ea3f9c26e355299a1780e8d760b775556b34",
+          "size": 6321
+        },
+        {
+          "path": "crates/aip-execution/src/encryption.rs",
+          "sha": "d33d25a6816ec430563739389a53e26877287a21",
+          "size": 32004
+        },
+        {
+          "path": "crates/aip-execution/src/events.rs",
+          "sha": "97b49cd8808aa1d332eb5cea3d89c05e4493e8ba",
+          "size": 20112
+        },
+        {
+          "path": "crates/aip-execution/src/file_policy.rs",
+          "sha": "7f8817299a8484909110cdc4540eebb46c0dd666",
+          "size": 15365
+        },
+        {
+          "path": "crates/aip-execution/src/file_policy/tests.rs",
+          "sha": "b1d7c77494c6d2435d78e4d86c6b18f2c05370c3",
+          "size": 13929
+        },
+        {
+          "path": "crates/aip-execution/src/file_scan.rs",
+          "sha": "06d8e81c07a8b65d59011b2df2fb181aaad1cad7",
+          "size": 12329
+        },
+        {
+          "path": "crates/aip-execution/src/file_scan/tests.rs",
+          "sha": "fbc4ffcf241289638f4cde8f3dab6545a937b9d0",
+          "size": 15296
+        },
+        {
+          "path": "crates/aip-execution/src/files.rs",
+          "sha": "a5222548ac1f9a7c078c0b6cd44f4045bdb76285",
+          "size": 15466
+        },
+        {
+          "path": "crates/aip-execution/src/gcs.rs",
+          "sha": "01c26629fc6ea6663731ec77c198da087a343d60",
+          "size": 6848
+        },
+        {
+          "path": "crates/aip-execution/src/integrations.rs",
+          "sha": "026c937c68727cbdfcf8e882802eb323774b8273",
+          "size": 98914
+        },
+        {
+          "path": "crates/aip-execution/src/integrations/model.rs",
+          "sha": "68e1e755c44ec5114e1ba88d20eaa154c16316a5",
+          "size": 15211
+        },
+        {
+          "path": "crates/aip-execution/src/integrations/stream.rs",
+          "sha": "241d4d5c5d204eaee2d12658e65ed42450655f74",
+          "size": 17845
+        },
+        {
+          "path": "crates/aip-execution/src/jobs.rs",
+          "sha": "ba46d9a1467b0c705239e2a48abcbe93d4a54bcb",
+          "size": 45404
+        },
+        {
+          "path": "crates/aip-execution/src/lib.rs",
+          "sha": "740e1b8d4629bfa813bb821df85b35e5a4aefff8",
+          "size": 8635
+        },
+        {
+          "path": "crates/aip-execution/src/messages.rs",
+          "sha": "4de1e26a6477c47fc5bdde1c5008f32a4e90171a",
+          "size": 29067
+        },
+        {
+          "path": "crates/aip-execution/src/model_usage.rs",
+          "sha": "b2957b19e2718f5ad94e0c64bee27c7fcdaa8352",
+          "size": 5019
+        },
+        {
+          "path": "crates/aip-execution/src/object_ledger.rs",
+          "sha": "f08217d8b52addbc2cc7e1c039c3a8657f0d49e6",
+          "size": 54949
+        },
+        {
+          "path": "crates/aip-execution/src/objects.rs",
+          "sha": "f68ef81a3786f22ec167cf97500a806abbef2b90",
+          "size": 88994
+        },
+        {
+          "path": "crates/aip-execution/src/operator_audit.rs",
+          "sha": "d52c2968885420eea8a9cde41bedf3f3c6c7208a",
+          "size": 5040
+        },
+        {
+          "path": "crates/aip-execution/src/provider_probe.rs",
+          "sha": "04d046143c6d4489b98cc0d0fd792e31f3f5963f",
+          "size": 20361
+        },
+        {
+          "path": "crates/aip-execution/src/rag.rs",
+          "sha": "7ff244ef4b42bd609a2332dd916b52b5340af9b4",
+          "size": 53660
+        },
+        {
+          "path": "crates/aip-execution/src/rate_limit.rs",
+          "sha": "63b4cf3d9694f63ad809702fda388f53629940ff",
+          "size": 23864
+        },
+        {
+          "path": "crates/aip-execution/src/read_opener.rs",
+          "sha": "f7d6cafc7dd3413b04cfcc4195a81266f701b097",
+          "size": 4785
+        },
+        {
+          "path": "crates/aip-execution/src/rekey.rs",
+          "sha": "57721d8b9c02f99257bd05f7cf607e44dceedcb3",
+          "size": 27477
+        },
+        {
+          "path": "crates/aip-execution/src/secret_provider.rs",
+          "sha": "66af3b22f3c6381e25dee4904b196ce4fd304664",
+          "size": 9857
+        },
+        {
+          "path": "crates/aip-execution/src/stream_effects.rs",
+          "sha": "b69c22659d85cb2f11866e5aa85f31c38b48e851",
+          "size": 6565
+        },
+        {
+          "path": "crates/aip-execution/src/trace_context.rs",
+          "sha": "451442988ef210e43a25dded6f7574b2795c930d",
+          "size": 9631
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth.rs",
+          "sha": "0b344ff1894644feb059fbed8be49d43eee7c2f5",
+          "size": 45122
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/id_token.rs",
+          "sha": "3f936041ead76076cd8a188e06a89fc775251a06",
+          "size": 16752
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/oidc_keys.rs",
+          "sha": "ac0aed72344af625b42c27f58ff9ff9c0ba0815c",
+          "size": 2987
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/tests_oidc.rs",
+          "sha": "142cfe8ce83fa72a73cade572ed8d468cc46f1ea",
+          "size": 35912
+        },
+        {
+          "path": "crates/aip-execution/src/user_oauth/tests.rs",
+          "sha": "c69a10fd0e13d49c004ce5632b7a9b0f363bdeac",
+          "size": 26361
+        },
+        {
+          "path": "crates/aip-execution/src/workflow_plan.rs",
+          "sha": "3809e6fb543b8e85a2709073d18c8eb38f6f171a",
+          "size": 22826
+        },
+        {
+          "path": "crates/aip-execution/src/workflow.rs",
+          "sha": "4b3d39d87dea6abe4ae611d6861aa25a75d35e20",
+          "size": 60060
+        },
+        {
+          "path": "crates/aip-execution/src/write_sealer.rs",
+          "sha": "c73542657070af1d2751ba88734f3df9684fab19",
+          "size": 8653
+        },
+        {
+          "path": "crates/aip-ir/Cargo.toml",
+          "sha": "075f35b8cd76e376281be67a72dda8b22cfcdb67",
+          "size": 224
+        },
+        {
+          "path": "crates/aip-ir/src/analyze.rs",
+          "sha": "f750520fe961d50c4f54f5cc5f124979b1339f1d",
+          "size": 74443
+        },
+        {
+          "path": "crates/aip-ir/src/builtin.rs",
+          "sha": "ce1c268851ba0ce1ff2978e5777003ac3959873b",
+          "size": 3763
+        },
+        {
+          "path": "crates/aip-ir/src/codes.rs",
+          "sha": "5a5564a023c8d924599e21237306535946366f6e",
+          "size": 60047
+        },
+        {
+          "path": "crates/aip-ir/src/diff.rs",
+          "sha": "e7911a0036b1f23c3a0d968ba5a160b226521b37",
+          "size": 15801
+        },
+        {
+          "path": "crates/aip-ir/src/facts.rs",
+          "sha": "be97d20137961e952456e15c61c847eb33cdc1a5",
+          "size": 18757
+        },
+        {
+          "path": "crates/aip-ir/src/form_intents.rs",
+          "sha": "6cedd477459858a00edb223e3d47aa58287e1678",
+          "size": 13081
+        },
+        {
+          "path": "crates/aip-ir/src/forms.rs",
+          "sha": "198c9ab28f19281562f955be3816eb16344c5a52",
+          "size": 7090
+        },
+        {
+          "path": "crates/aip-ir/src/lib.rs",
+          "sha": "b451eee4de27bffc6ce19d8b2ead543d9b69f698",
+          "size": 39153
+        },
+        {
+          "path": "crates/aip-ir/src/tenant.rs",
+          "sha": "4995ecf62d6323393fb60401a2aed6d3867b65e6",
+          "size": 6356
+        },
+        {
+          "path": "crates/aip-ir/src/validate.rs",
+          "sha": "82f1ecd78f6b0d5be26da9bbd90cf3cfe4fc53be",
+          "size": 57149
+        },
+        {
+          "path": "crates/aip-test-support/Cargo.toml",
+          "sha": "038be494f87810b59139fc0b5ac3929aa88d5446",
+          "size": 212
+        },
+        {
+          "path": "crates/aip-test-support/src/lib.rs",
+          "sha": "2a7bd625ac80bd40f463b82bf9f47b5cb8e0865e",
+          "size": 25490
+        },
+        {
+          "path": "product/python/aip_sdk/__init__.py",
+          "sha": "1ca2791f8f022d3840bc75d6e1a34e14a818d061"
+        },
+        {
+          "path": "product/python/aip_sdk/_event_ws.py",
+          "sha": "359656b5e815141d81b936ba1d2cb141cedb9483",
+          "size": 10553
+        },
+        {
+          "path": "product/python/aip_sdk/_infrastructure.py",
+          "sha": "c02ade3228373482ee3c7682cd4a3b15bbe9345c",
+          "size": 22687
+        },
+        {
+          "path": "product/python/aip_sdk/_operation_stream.py",
+          "sha": "1dc76c6c1b93cfb9b282f6ec10adb3c506928abb",
+          "size": 12712
+        },
+        {
+          "path": "product/python/aip_sdk/_read_sse.py",
+          "sha": "29bf6fad84ca9145b5e4d2ca0444985d31a8bdb2",
+          "size": 10000
+        },
+        {
+          "path": "product/python/aip_sdk/_read_ws.py",
+          "sha": "b36227ef14a22417fef31cc505baaf014be78931",
+          "size": 9496
+        },
+        {
+          "path": "product/python/aip_sdk/py.typed",
+          "sha": "1242d43277017748bbbf3d0a104ec4cf78245822",
+          "size": 27
+        },
+        {
+          "path": "product/sdk/compatibility.ts",
+          "sha": "d05dcb54ac7f24ab0ee7bc2d93791ccd976c8b43",
+          "size": 15624
+        },
+        {
+          "path": "product/sdk/index.ts",
+          "sha": "d838296d08392801ed7351cf26430db4d477bfdf",
+          "size": 8264
+        },
+        {
+          "path": "product/sdk/version.ts",
+          "sha": "68e04a486b30b34c7dbd2abe925ee77a715e6eff",
+          "size": 322
+        },
+        {
+          "path": "product/tests/fixtures/generated-job-results/app.aip",
+          "sha": "1e9bb2bf29f1c3d0ea87d22f25130021335452a7",
+          "size": 799
+        },
+        {
+          "path": "product/tests/fixtures/generated-native-inputs/app.aip",
+          "sha": "61f3836db7576bc54cfd48467d833b6495723aad",
+          "size": 1421
+        },
+        {
+          "path": "product/tests/fixtures/generated-typed-write-receipts/app.aip",
+          "sha": "7b3e4f9f0ad77e2af81545fdd6dfe2848e2450da"
+        },
+        {
+          "path": "product/tests/fixtures/sdk-semantics/app.aip",
+          "sha": "8b96b2961713f15df1f566d845bf564c331b89e6",
+          "size": 3587
+        },
+        {
+          "path": "product/tests/fixtures/sdk-semantics/extensions/sdk.mjs",
+          "sha": "6e442980df0f4dcc816c1f9e589ff2f2e5f5ecac",
+          "size": 922
+        },
+        {
+          "path": "product/tests/python_sdk_generated_job_result_test.py",
+          "sha": "abf10f94df3b3b0915401d402b7c94dc07029fc3",
+          "size": 8677
+        },
+        {
+          "path": "product/tests/python_sdk_generated_native_inputs_test.py",
+          "sha": "576a9af254da8a79ab09089fa96fe8147899df02",
+          "size": 15655
+        },
+        {
+          "path": "product/tests/python_sdk_generated_typed_write_receipt_test.py",
+          "sha": "3cfd6133b260e6c49964b4dadd2a1934b24fa70a"
+        },
+        {
+          "path": "product/tests/python_sdk_test.py",
+          "sha": "b1f0b7517e63ad589508add6fc6da3454962fe2a",
+          "size": 208637
+        },
+        {
+          "path": "product/tests/sdk_parity_surface.py",
+          "sha": "ba58b6b70dcaedb9e3069a6b7466a7a6762680a7",
+          "size": 1165
+        },
+        {
+          "path": "rust-toolchain.toml",
+          "sha": "2e0340184f5bb97833df5b64bf6e1579eef17bfe",
+          "size": 539
+        },
+        {
+          "path": "spikes/spike-v1-fixture/Cargo.toml",
+          "sha": "2c5aa2fee14ca086113f461faa26e68f26ed9ecd",
+          "size": 375
+        },
+        {
+          "path": "spikes/spike-v1-fixture/fixture/oss-business-domains.aip",
+          "sha": "95437b58b8b2dec3b3fc2cc836cc91858262b0a2",
+          "size": 1423
+        },
+        {
+          "path": "spikes/spike-v1-fixture/fixture/recruitment.aip",
+          "sha": "c28aae6122d1c019d645b70f9e2156fba447abc8",
+          "size": 2900
+        },
+        {
+          "path": "spikes/spike-v1-fixture/fixture/recruitment.e.py",
+          "sha": "6d6673ba535853f4db59ab367f7831f27fbe811b",
+          "size": 3336
+        },
+        {
+          "path": "spikes/spike-v1-fixture/fixture/recruitment.e.ts",
+          "sha": "21beb8b98fb703c9dbe8fc6607f305cece8ab763",
+          "size": 3151
+        },
+        {
+          "path": "spikes/spike-v1-fixture/fixture/recruitment.h.py",
+          "sha": "67325bee9e8fea00b1a2a2d22791924f59e859cd",
+          "size": 4224
+        },
+        {
+          "path": "spikes/spike-v1-fixture/fixture/recruitment.h.ts",
+          "sha": "d1c0a1b5e012c187da92c3f61e2f36fd4ade337b",
+          "size": 3527
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/ast.rs",
+          "sha": "3e9c603b88b18ce136a571519f7ce56f30165d64",
+          "size": 12599
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/codes.rs",
+          "sha": "d51b3310164d288a71b31b33e6de8f1a5d48c8d8",
+          "size": 61365
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/diag.rs",
+          "sha": "b04332a6851e054404337c14c5e7116a76734104",
+          "size": 4877
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/encryption.rs",
+          "sha": "89539ca51c3120735b38f6d5b080827205f2f9fd",
+          "size": 8972
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/enrich.rs",
+          "sha": "caed4e34d0b5db41d83c01adbbc30d4557e2caf4",
+          "size": 13084
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/extract.rs",
+          "sha": "2c71f462324c081f26d66d792026a842a8880b4d",
+          "size": 6325
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/hlit.rs",
+          "sha": "c586c414b19a11d5b40ff98fb199096e1a5d6153",
+          "size": 9365
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/hmap.rs",
+          "sha": "ad6f14be141529369b695fe80f20c24d482e5b1a",
+          "size": 34198
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/host.rs",
+          "sha": "85556fe50dadcb49342bd9632b20f813943f3f75",
+          "size": 10377
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/isolation.rs",
+          "sha": "90a9e56224296290ae4d7569f5fab819df801c2e",
+          "size": 6444
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/jobs.rs",
+          "sha": "83a2249595199390dbac85765157273eb22ad96d",
+          "size": 2677
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/lexer.rs",
+          "sha": "28aeb0cc2158f099c26ea907e8af228b3b20b8f4",
+          "size": 5335
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/lib.rs",
+          "sha": "07402c2afb1af41d2ac50853be3ff5aad454f108",
+          "size": 3183
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/limits.rs",
+          "sha": "bcffc85f4efbe99c61376d296acfc3bd8122f5bf",
+          "size": 1003
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/main.rs",
+          "sha": "aab7f0d5466f5bb1cfbf0d97a6b89a3d30445818",
+          "size": 1799
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/parser.rs",
+          "sha": "54aa277c168726e1d175dfcbe18cdc6f669340ee",
+          "size": 71027
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/policy_advice.rs",
+          "sha": "f037fd67abf63bbc80b6b682cd7f22c979261db1",
+          "size": 26775
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/sema.rs",
+          "sha": "c3453b832a052b227d89bc9eca78847440141fc5",
+          "size": 249999
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/string_literal.rs",
+          "sha": "68670a44f878c4f204a4c6dec717e677a9b05ba1",
+          "size": 2779
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/syntax_card.rs",
+          "sha": "997d3d6b2a9601b0e9825e47b4c82e42fd14dc22",
+          "size": 41136
+        },
+        {
+          "path": "spikes/spike-v1-fixture/src/tenant_model.rs",
+          "sha": "0cc3ca6f5264b9716d09422ea06a2aab32dece5d",
+          "size": 21572
+        },
+        {
+          "path": "spikes/spike-v2-read/Cargo.toml",
+          "sha": "da27a4ffbeb45c1af761ff4ef788860ad8e4d5c3",
+          "size": 1465
+        },
+        {
+          "path": "spikes/spike-v2-read/src/backend.rs",
+          "sha": "8ff1d1c0134706548de707a1f1cd632e98c41377",
+          "size": 6537
+        },
+        {
+          "path": "spikes/spike-v2-read/src/blind.rs",
+          "sha": "8ec74b7939a8848b99f23c82c7485ea72a7c3311",
+          "size": 828
+        },
+        {
+          "path": "spikes/spike-v2-read/src/external.rs",
+          "sha": "a7224194a62ba20973ff5ad0b259dd2d55a84c27",
+          "size": 2223
+        },
+        {
+          "path": "spikes/spike-v2-read/src/id_wire.rs",
+          "sha": "e3c8c21a43cde52116ab703c631088ccda69e786",
+          "size": 8385
+        },
+        {
+          "path": "spikes/spike-v2-read/src/lib.rs",
+          "sha": "f96f35568b597517702e63fbc6545a7676db6934",
+          "size": 14283
+        },
+        {
+          "path": "spikes/spike-v2-read/src/mysql_rows.rs",
+          "sha": "f150d875644033216ff9e6c835ff8ac2972b9aee",
+          "size": 12131
+        },
+        {
+          "path": "spikes/spike-v2-read/src/opened.rs",
+          "sha": "e0928ae1f9e681039a84ff1e02e658ec212fef39",
+          "size": 11149
+        },
+        {
+          "path": "spikes/spike-v2-read/src/plan.rs",
+          "sha": "6a7a68b2b3ec974f9aa6ea948ff0b96de702a58d",
+          "size": 101264
+        },
+        {
+          "path": "spikes/spike-v2-read/src/plan/grouped_report.rs",
+          "sha": "fa9bda2be961d9b8f7b565319edcd178094a93ef",
+          "size": 10828
+        },
+        {
+          "path": "spikes/spike-v2-read/src/plan/window.rs",
+          "sha": "8bae0b83f4cbf9fe4f6bc2cf7dfa99e5142b9ae7",
+          "size": 16000
+        },
+        {
+          "path": "spikes/spike-v2-read/src/scalar.rs",
+          "sha": "33b526e03d63eb0ba461e08fb1126abfba97850e",
+          "size": 10276
+        },
+        {
+          "path": "spikes/spike-v2-read/src/sqlgen.rs",
+          "sha": "c606e44f20cf6ed2c371d0fa6e19ed70d56bd79f",
+          "size": 59855
+        },
+        {
+          "path": "spikes/spike-v5-sdk/Cargo.lock",
+          "sha": "03fda3946e04cda179d51ce73a3e05483ef49705",
+          "size": 55317
+        },
+        {
+          "path": "spikes/spike-v5-sdk/Cargo.toml",
+          "sha": "8503fce384c186d4182a6c524f75e8cfa7d50484",
+          "size": 728
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/aip.ts",
+          "sha": "d70d1f98bbacb471a3876b4f28913c639b85b94a",
+          "size": 1163
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/cache-fixture.json",
+          "sha": "17960369d6c370ca1ba2f056d08509efa38347b6",
+          "size": 173
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/cache.test.ts",
+          "sha": "6022d344be377bc96b0e28551ee93d3b085d53bc",
+          "size": 9365
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/cache.ts",
+          "sha": "235d9ee37ee57fae2835fe0c40cfa34e022f122c",
+          "size": 6161
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/contract.ts",
+          "sha": "c469e0ca0913889e7442d2e568c91dc441661884",
+          "size": 882
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/cursor-types.ts",
+          "sha": "a546be07c514b930ea70f78ffcedd20472b76422",
+          "size": 1954
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/expr-refs-types.ts",
+          "sha": "1dcd32c8a8a103ba3dac0b977d4a4db53e6bff4a",
+          "size": 4294
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/filter-op-types.ts",
+          "sha": "a217a4c2e7a7b2970d40a386674afb6cc92e2872",
+          "size": 1228
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/generic.ts",
+          "sha": "b51c8cd954d39412cda083273a4bcde23f652d77",
+          "size": 32685
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/lifetime.test.ts",
+          "sha": "6b711d682683935be088e3043b5569ba9529f78b",
+          "size": 1917
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/search-offset-types.ts",
+          "sha": "690596f43e76d253a46134bba71ebcdd452a2f1b",
+          "size": 1717
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/traverse-many-types.ts",
+          "sha": "7b51458a08a4e1d1a3ca6e384710c7c486ac0fff",
+          "size": 2445
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/type-neg.ts",
+          "sha": "87dc6f0ee65bb6ef546c605a452fd4d57ecdfa6d",
+          "size": 558
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/type-tests.ts",
+          "sha": "97f91f6bf85539d02016bce20eb08e16ed211907",
+          "size": 3370
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/variant/aip.ts",
+          "sha": "72074d1d20ddc76e4a06c64cc2324871bb8d515c",
+          "size": 1164
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/variant/contract.ts",
+          "sha": "081b6861a469f97b4171fa9a5a5a59b2b8840a63",
+          "size": 910
+        },
+        {
+          "path": "spikes/spike-v5-sdk/sdk/variant/filter.ts",
+          "sha": "0d41b1c3fcad125cb429c9c9cc5595c9acce180a",
+          "size": 646
+        },
+        {
+          "path": "spikes/spike-v5-sdk/src/canonical.rs",
+          "sha": "92b3988e5df1e123bde538de4ea31cb340d33938",
+          "size": 33947
+        },
+        {
+          "path": "spikes/spike-v5-sdk/src/compatibility_manifest.rs",
+          "sha": "e32a9da9ad4c9ad6ec3f2ddbf2ff4fd67d26e92b",
+          "size": 43719
+        },
+        {
+          "path": "spikes/spike-v5-sdk/src/compatibility.rs",
+          "sha": "d956abc5d1a83d187d2c2f4e1969c132d7238c0a",
+          "size": 15729
+        },
+        {
+          "path": "spikes/spike-v5-sdk/src/lib.rs",
+          "sha": "27711f6cb1e717868ac4bbd6a5655ae7d565447d",
+          "size": 52605
+        },
+        {
+          "path": "spikes/spike-v5-sdk/src/public_catalog.rs",
+          "sha": "092babd11ca62c84791e77a90dd73eeb9206502e",
+          "size": 24286
+        },
+        {
+          "path": "spikes/spike-v5-sdk/src/python.rs",
+          "sha": "9ac0ec6cb70eba6d818384b4e8a098936d100692"
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/canonical_contract.rs",
+          "sha": "5eee883a9a1b51293cb0cbad7a36de676658ad12",
+          "size": 26228
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/canonical_golden.rs",
+          "sha": "3fbe6d78f1f58dea643cb0bb84a9c9f80d87a564",
+          "size": 3784
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/common/mod.rs",
+          "sha": "13b109553882387b1dbedacbaf62a098f7a71f97",
+          "size": 2227
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/decimal_scalar.rs",
+          "sha": "728b36a1dd1bda9dc90e89dcb852689b6f2b2fbd",
+          "size": 1012
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/decimal_sum_codegen.rs",
+          "sha": "fad5115ed702d16e59d04a22932b6f43b3aca4c8",
+          "size": 3154
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/expr_arith_codegen.rs",
+          "sha": "fc7d37a51260e012cdcfcdea13a746a4d6309d0a",
+          "size": 10143
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/expr_refs_codegen.rs",
+          "sha": "97dd67062d0cee59611d38cfb27d83081ab067b8",
+          "size": 7280
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/fixtures/contract/recruitment-reference.aip",
+          "sha": "c28aae6122d1c019d645b70f9e2156fba447abc8",
+          "size": 2900
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/fixtures/contract/wire-types.aip",
+          "sha": "39dbc52b48762220feb57bafb73648a142403a29",
+          "size": 2118
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/fixtures/contract/wire-types.e.py",
+          "sha": "e8e4f7baf0a80b5b9e4f338147bf49c16f0a85d9",
+          "size": 2166
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/fixtures/contract/wire-types.e.ts",
+          "sha": "c2fe67805ce39b6d835a7be9e7542cbf91a52f89",
+          "size": 2177
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/fixtures/contract/wire-types.h.py",
+          "sha": "66a2eee5629ba8dcfdabef1dcbcb0b4762676f02",
+          "size": 4238
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/fixtures/contract/wire-types.h.ts",
+          "sha": "566948bc29835c359f93d0790accce151e98e516",
+          "size": 3833
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/fixtures/contract/wire-types.reordered.aip",
+          "sha": "a514be6f4f3de17500ffab3f30a53e0d299157e3",
+          "size": 2139
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/general_update.rs",
+          "sha": "ace563500dc7d0b83417582f76f373353e9a6442",
+          "size": 11072
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/golden/canonical-fingerprints.json",
+          "sha": "0ad7ec9e1fee8e98d5d411dd21e5b3cc5ebbb8f8",
+          "size": 110874
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/golden/canonical/recruitment.decimal.all-extensions.json",
+          "sha": "44b0bddb6293640b718b1d35ffe43d049abdd1f7",
+          "size": 3171
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/golden/canonical/wire-types.decimal.all-extensions.json",
+          "sha": "56c66565949f7b13143216f877fc7dbd1e429662",
+          "size": 14061
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/golden/language-facts-digests.json",
+          "sha": "6790c3f8c810eea4ad197aed2da2e451de3fb6b3",
+          "size": 35472
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/golden/legacy-fingerprints.json",
+          "sha": "367f86c84d79bdf86946b15457ddc7c25bc8853a",
+          "size": 182698
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/grouped_report_codegen.rs",
+          "sha": "6542473277c2fd7ef474dd05717e1a339e14b686",
+          "size": 4053
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/hidden_field_codegen.rs",
+          "sha": "184ced35bfd1e2746f848db64a5c7c5f1e28befa",
+          "size": 1479
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/keyset_cursor.rs",
+          "sha": "2a7e80b5e6559dc06969a069bce53088cd6fe169",
+          "size": 2340
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/language_compat_golden.rs",
+          "sha": "f4bfec1abb5c648aed8a6db09409277ef804ecf0",
+          "size": 2485
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/legacy_fingerprint_golden.rs",
+          "sha": "0d6a91fa24742499626891c54dc61b34f3590166",
+          "size": 3355
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/operations.rs",
+          "sha": "8d312212740a58e36ef1c0515d593ca03b2c95bb",
+          "size": 7643
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/public_catalog.rs",
+          "sha": "4b5a4835c5e0fee71b61552cb76dd72ce3607fdf",
+          "size": 6523
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/python_create_write_helpers.rs",
+          "sha": "aba4f8b3de6b53f5659d3664c6fea74b5ec85f31"
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/python_job_result_identity_codegen.rs",
+          "sha": "0bde2b21cb42fdbf99b61dda5a7b19b13e49300b",
+          "size": 2052
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/python_native_inputs_codegen.rs",
+          "sha": "fcfa3ece1c7b1c3420c1d79d0bc1f723fbdd99af",
+          "size": 2217
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/python_operation_outputs.rs",
+          "sha": "ebe853b5157a158d5d9bba60d0747f531ea0d75e",
+          "size": 3432
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/python_read_snapshot_codegen.rs",
+          "sha": "a0d49d23a9b6d2a96849ff4710a673290016ca33",
+          "size": 2197
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/python_typed_write_receipts_codegen.rs",
+          "sha": "23ae9b1d216a6e33470a2578dba5f30bb0d31f53"
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/read_extensions.rs",
+          "sha": "4307cde66590a969650e742c5dc39e507975abf9",
+          "size": 4148
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/ref_select_codegen.rs",
+          "sha": "48f4029b02f09395b0d3a56c4cdbb74e387f0393",
+          "size": 1821
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/relation_only_read_codegen.rs",
+          "sha": "df5133b488c1a02baa4df5429507661b5aaa0f5b",
+          "size": 4755
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/relation_query_codegen.rs",
+          "sha": "792173530070f2667dda53067037f7d28a914dd2",
+          "size": 4358
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/scalar_email_date.rs",
+          "sha": "f2c49c60e47455ffaf9f1929111e386a6c64dd27",
+          "size": 1196
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/search_offset.rs",
+          "sha": "54f187bcbcf6ac45f61918aabf0ff95159311333",
+          "size": 2131
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/stream_codegen.rs",
+          "sha": "71a177354a36febcbbeb917da531d52cf3be0d21",
+          "size": 4545
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/traverse_many.rs",
+          "sha": "7e72f1ae57ec9d477af187ab02ea813f5c923ff7",
+          "size": 2901
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/upsert_codegen.rs",
+          "sha": "c2be3b29bad260e0f1a295e4377cf57506ee5bca",
+          "size": 6852
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/v12_contract.rs",
+          "sha": "16e41253c8fa85a70c01477d653ddbd42942a02a",
+          "size": 1984
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/v13_codegen.rs",
+          "sha": "f3b84f484b779b4dbc8f885bf3453109c419ea7f",
+          "size": 7897
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/v14_apply_codegen.rs",
+          "sha": "2a7c94fe7e9cb0ee9ef0e54d7621c1869442d9ef",
+          "size": 3643
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/v15_codegen.rs",
+          "sha": "611001bc4abd34522da29ec8d497273612830e69",
+          "size": 6365
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/v5_1.rs",
+          "sha": "2a52dab900803181dfcf15811c8200be46d47247",
+          "size": 3934
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/v5_2_deps.rs",
+          "sha": "d4dce6f42e1767623548cca9aa1e4bf8f75ca043",
+          "size": 4165
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/v5_3_cache.rs",
+          "sha": "38c54136e4af999a0fe8c0b0ae9f34906c891a24",
+          "size": 2640
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/window_codegen.rs",
+          "sha": "cedcf0b9bda4560ccbf2d2b96fdb0f41be5c5a42",
+          "size": 12744
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/write_contract.rs",
+          "sha": "a61db6870d2b0d2d775ac5ab5aff168abd7d4057",
+          "size": 3163
+        },
+        {
+          "path": "spikes/spike-v5-sdk/tests/write_extensions.rs",
+          "sha": "017f3c9958b50cc2b1ad31f02001d2425087720c",
+          "size": 3653
+        }
+      ]
+    }
+  ]
+}
