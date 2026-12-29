@@ -177,6 +177,22 @@ pub fn valid_decimal(s: &str, precision: u8, scale: u8) -> bool {
     integer_digits <= usize::from(precision - scale)
 }
 
+/// A literal assignment can be rejected before SQL is generated when it cannot
+/// satisfy a declared storage range. Text uses Unicode code-point length, the
+/// same measurement as the runtime scalar check and managed char_length CHECK.
+/// Keep encrypted text on its existing separate validation path.
+fn literal_outside_range(resource: &Resource, field: &str, value: &Expr) -> Option<(i64, i64, i64, bool)> {
+    let field = resource.fields.iter().find(|candidate| candidate.name == field)?;
+    let (lo, hi) = field.ty.range?;
+    let (measured, text) = match value {
+        // Direct transition diagnostics historically check integer literals before type checking.
+        Expr::Int(n, _) => (*n, false),
+        Expr::Str(s, _) if field.ty.name == "Text" && field.ty.encrypted.is_none() => (i64::try_from(s.chars().count()).ok()?, true),
+        _ => return None,
+    };
+    (measured < lo || measured > hi).then_some((lo, hi, measured, text))
+}
+
 /// 참조와 그 참조의 Id는 같은 행을 가리키므로 비교·인자 전달에서 호환으로 본다(spike 규칙).
 fn same_target(a: &Ty, b: &Ty) -> bool {
     match (a, b) {
@@ -1828,12 +1844,14 @@ impl<'a> Ctx<'a> {
                     );
                     continue;
                 }
-                let range = r.fields.iter().find(|x| &x.name == f).and_then(|x| x.ty.range);
-                if let (Expr::Int(n, _), Some((lo, hi))) = (val, range) {
-                    if *n < lo || *n > hi {
-                        self.d("DEF.BAD_RANGE", format!("transition `{}`: `{f}` = {n}은 범위 {lo}..{hi} 밖", t.name), t.span);
-                        continue;
-                    }
+                if let Some((lo, hi, n, text)) = literal_outside_range(r, f, val) {
+                    let message = if text {
+                        format!("transition `{}`: `{f}`의 길이 {n}은 범위 {lo}..{hi} 밖", t.name)
+                    } else {
+                        format!("transition `{}`: `{f}` = {n}은 범위 {lo}..{hi} 밖", t.name)
+                    };
+                    self.d("DEF.BAD_RANGE", message, t.span);
+                    continue;
                 }
                 let res = self.expect(val, &sc, Some(&ft)).and_then(|(v, vt)| {
                     if (same_target(&vt.ty, &ft.ty) && (!vt.nullable || ft.nullable)) || (vt.ty == Ty::Null && ft.nullable) {
@@ -2224,6 +2242,18 @@ impl<'a> Ctx<'a> {
         (typed, json)
     }
 
+    fn check_effect_assignment_range(&mut self, kind: &str, resource: &str, field: &str, ty: &TT, value: &Expr, span: Span) {
+        // Do not replace a type mismatch with a range error in an effect, and
+        // do not try to evaluate dynamic expressions or match predicates.
+        if !matches!((&ty.ty, value), (Ty::Int, Expr::Int(..)) | (Ty::Text, Expr::Str(..))) {
+            return;
+        }
+        if let Some((lo, hi, n, text)) = self.res.get(resource).and_then(|target| literal_outside_range(target, field, value)) {
+            let what = if text { "길이" } else { "값" };
+            self.d("DEF.BAD_RANGE", format!("{kind} `{resource}.{field}`의 {what} {n}은 범위 {lo}..{hi} 밖"), span);
+        }
+    }
+
     fn effect(&mut self, r: &Resource, e: &Effect, sc: &Scope, tsc: &Scope) -> Option<Value> {
         match e {
             Effect::Create { resource, values, span } => {
@@ -2241,6 +2271,7 @@ impl<'a> Ctx<'a> {
                         self.d("DEF.UNKNOWN_FIELD", format!("`{resource}`에 필드 `{f}` 없음"), *span);
                         continue;
                     };
+                    self.check_effect_assignment_range("create", resource, f, &ft, v, *span);
                     let res = self.expect(v, sc, Some(&ft)).and_then(|(val, vt)| {
                         if same_target(&vt.ty, &ft.ty) && (!vt.nullable || ft.nullable) {
                             Ok(val)
@@ -2291,6 +2322,9 @@ impl<'a> Ctx<'a> {
                                 out.insert(f.clone(), val);
                             }
                             continue;
+                        }
+                        if !match_value {
+                            cx.check_effect_assignment_range("update", resource, f, &ft, v, *span);
                         }
                         let res = cx.expect(v, value_scope, Some(&ft)).and_then(|(val, vt)| {
                             if same_target(&vt.ty, &ft.ty) && (match_value || !vt.nullable || ft.nullable) {
