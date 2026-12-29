@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,9 +14,13 @@ for (const [label, override] of [["default", undefined], ["configured", "@aip-lo
     try {
       const definition = join(directory, "neutral.aip");
       writeFileSync(definition, "resource Parcel { field note: Text; }\n");
+      // npm pack needs a writable cache even when the package is entirely local.
+      // Isolate it so the regression is independent of the developer's home/cache.
+      const home = join(directory, "home");
+      mkdirSync(home);
       const env = {
         PATH: process.env.PATH,
-        HOME: process.env.HOME,
+        HOME: home,
         TMPDIR: process.env.TMPDIR,
         LANG: process.env.LANG,
         AIP_TEST_DATABASE_URL: "host=127.0.0.1 port=65432 dbname=aip_test_unused user=fixture",
