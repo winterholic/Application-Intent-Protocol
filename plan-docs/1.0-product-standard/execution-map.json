@@ -1,7 +1,7 @@
 {
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
-  "canonical_main": "48cd866ecd770788de801e4b4fc5218a573a9748",
+  "canonical_main": "d8fa26de8dfbe98e66f52ebcafd8afd30eb1a5aa",
   "canonical_checklist_sha256": "d44e0dbebb4e923254d1c2ef266948a1a5c08eda49e4d6ee62fed4f2410f8f4e",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
@@ -1232,7 +1232,7 @@
       "previous_ids": [
         "HTTP-07"
       ],
-      "next": "Reuse existing catalog to audit ordinary native operation/field descriptor completeness, record existing generator gap. After HTTP-01/02 approved schema, derive actual OpenAPI from same route descriptors and test independent installed consumer; no hand-maintained contract duplication.\n2026-12-29 17:10 KST: Actual PR80 stable Decimal offline operation schema bounded lossless strings, 67,944 exact schema/SDK comparisons incl779 precision/scale pairs, 3 offline PASS/3 native CLI SKIP. Offline projection only, no native REST/OpenAPI completeness. UUID and supported sync output List project under exact contract currently active.",
+      "next": "Reuse existing catalog to audit ordinary native operation/field descriptor completeness, record existing generator gap. After HTTP-01/02 approved schema, derive actual OpenAPI from same route descriptors and test independent installed consumer; no hand-maintained contract duplication.\n2026-12-29 17:10 KST: Actual PR80 stable Decimal offline operation schema bounded lossless strings, 67,944 exact schema/SDK comparisons incl779 precision/scale pairs, 3 offline PASS/3 native CLI SKIP. Offline projection only, no native REST/OpenAPI completeness. UUID and supported sync output List project under exact contract currently active. Existing offline canonical UUID and bounded primitive List sync outputs now actual 8,032 additional schema/SDK checks, both exact branches 5 offline PASS/4 native CLI SKIP; unsupported byte-length/Record/input list remain fail closed, no native REST acceptance.",
       "lease": {
         "owner": "sdk/dx",
         "heartbeat_utc": "2026-12-29T08:10:00Z",
@@ -1243,7 +1243,9 @@
         "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
         "evidence/execution-lease-reconciliation-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/80",
-        "evidence/http-offline-openapi-decimal-projection-2026-12-29.md"
+        "evidence/http-offline-openapi-decimal-projection-2026-12-29.md",
+        "evidence/http-offline-openapi-uuid-bounded-list-2026-12-29.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/81"
       ],
       "blocker": "DEPENDENCY: approved HTTP-01/02 native route/response descriptor, actual CLI/catalog/explain and installed native consumer; current CLI-dependent tests NOT_RUN."
     },
@@ -2358,7 +2360,7 @@
         "G-04",
         "OPS-12"
       ],
-      "next": "Compatible from-blank docs and SDK nonempty patch/type limit and per-client cache behavior clarified with actual proof, no new default/grammar/runtime. Fresh offline author8/8, current native2/2, snippet4/4; full doc support completeness ongoing. Actual standalone render three existing registries, exact generated docs with path-only changes and existing module example path; independent byte review, no new semantics. Actual catalog/schema reference metadata cleanup checked5/5 before and after; no authored public surface change. Compatible H compose/nullable patch public example, direct independent doc extraction actual check2/diff2/gen8, same existing grammar and fingerprints. Actual fresh definition diagnostics30 + client/wire registry16, package5/Python154, current docs ordinary forms and schema5; no new semantics.\n2026-12-29 17:10 KST: Scoped offline stable Decimal schema projection, upsert and native keyed false-green structural checks now reuse actual runtime pure input gates, optional advice compiler authority. Current actual evidence not independent full first-visitor development or full native catalog generated proof.",
+      "next": "Compatible from-blank docs and SDK nonempty patch/type limit and per-client cache behavior clarified with actual proof, no new default/grammar/runtime. Fresh offline author8/8, current native2/2, snippet4/4; full doc support completeness ongoing. Actual standalone render three existing registries, exact generated docs with path-only changes and existing module example path; independent byte review, no new semantics. Actual catalog/schema reference metadata cleanup checked5/5 before and after; no authored public surface change. Compatible H compose/nullable patch public example, direct independent doc extraction actual check2/diff2/gen8, same existing grammar and fingerprints. Actual fresh definition diagnostics30 + client/wire registry16, package5/Python154, current docs ordinary forms and schema5; no new semantics.\n2026-12-29 17:10 KST: Scoped offline stable Decimal schema projection, upsert and native keyed false-green structural checks now reuse actual runtime pure input gates, optional advice compiler authority. Current actual evidence not independent full first-visitor development or full native catalog generated proof. Existing offline canonical UUID and bounded primitive List sync outputs now actual 8,032 additional schema/SDK checks, both exact branches 5 offline PASS/4 native CLI SKIP; unsupported byte-length/Record/input list remain fail closed, no native REST acceptance.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
@@ -2375,7 +2377,9 @@
         "https://github.com/winterholic/Application-Intent-Protocol/pull/80",
         "evidence/upsert-preflight-actual-2026-12-29.md",
         "evidence/native-keyed-input-parity-actual-2026-12-29.md",
-        "evidence/absence-advice-authority-2026-12-29.md"
+        "evidence/absence-advice-authority-2026-12-29.md",
+        "evidence/http-offline-openapi-uuid-bounded-list-2026-12-29.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/81"
       ],
       "blocker": "Remaining ordinary DX completeness and current CLI/native consumption; existing stable route/SDK public scope maintained."
     },
@@ -2849,11 +2853,11 @@
       "blocker": "DEPENDENCY: actual G1–G9 independent fixed-SHA evidence. DECISION: owner release approval separate."
     }
   },
-  "updated_utc": "2026-12-29T08:10:00Z",
+  "updated_utc": "2026-12-29T08:13:45Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
   "source_checkpoint": "14b713983841fb72e3eb1e5b72d98e03a027a67e",
   "current_state": "RELEASE_BLOCKED; scoped actual development and current private integration are not full product acceptance. Main and stage exact checklist hashes and counts unchanged. Manual hosted current runs 0/0.",
-  "latest_main_checkpoint": "48cd866ecd770788de801e4b4fc5218a573a9748",
+  "latest_main_checkpoint": "d8fa26de8dfbe98e66f52ebcafd8afd30eb1a5aa",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
   "canonical_status_note": "Candidate PHI-01/02/03 + RC-01 documentary and ARCH-01 integrated graph/build DONE (5), 48 IN_PROGRESS,50 BASELINE_REVIEW. Main 3 documentary DONE,19 IN_PROGRESS,81 BASELINE_REVIEW. Exact 103 rows on each, no status/priority/acceptance changes.",
   "canonical_main_baseline": "f5cf84cf111d59381efc84b17fc2e252775ad460",

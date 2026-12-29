@@ -140,13 +140,94 @@ class OfflineDecimalProjectionTest(unittest.TestCase):
     def test_noncanonical_decimal_descriptors_and_other_unsupported_shapes_still_refuse(self):
         for type_name in ("Decimal<0,0>", "Decimal<39,0>", "Decimal<2,3>", "Decimal<01,0>",
                           "Decimal<2,01>", "Decimal<2,-1>", "Decimal<2, 1>", "Decimal<2,1>\\n",
-                          "Date", "Time", "Json", "Float", "Int64", "List<Int,8>", "Record", "Uuid"):
+                          "Date", "Time", "Json", "Float", "Int64", "List<Int,8>", "Record"):
             with self.subTest(type_name=type_name):
                 with self.assertRaises(ValueError):
                     self.projection.scalar({"type": type_name, "nullable": False}, "decimal-string-v13")
         for extra in ({"range": [0, 1]}, {"optional": True}, {"nullable": "false"}):
             with self.assertRaises(ValueError):
                 self.projection.scalar({"type": "Decimal<2,1>", "nullable": False, **extra}, "decimal-string-v13")
+
+    def test_uuid_exact_lowercase_wire_domain_and_output_lists(self):
+        uuid = "01234567-89ab-cdef-0123-456789abcdef"
+        invalid_uuid = [uuid.upper(), uuid + "\n", uuid.replace("-", ""), uuid[:-1],
+                        "{" + uuid + "}", uuid.replace("a", "Ａ"), None, 1, True]
+        chars = "0123456789abcdef"
+        cases = [(uuid, True), ("00000000-0000-0000-0000-000000000000", True),
+                 ("ffffffff-ffff-ffff-ffff-ffffffffffff", True)]
+        for index, char in enumerate(uuid):
+            if char == "-":
+                cases.extend((uuid[:index] + bad + uuid[index + 1:], False) for bad in ("0", "_", "–"))
+            else:
+                cases.extend((uuid[:index] + digit + uuid[index + 1:], True) for digit in chars)
+                cases.extend((uuid[:index] + bad + uuid[index + 1:], False) for bad in ("A", "g", "-", "０"))
+        cases.extend((bad, False) for bad in invalid_uuid)
+        checks = 0
+        for wire in self.projection.WIRES.values():
+            for nullable in (False, True):
+                field = {"type": "Uuid", "nullable": nullable}
+                validator = Draft202012Validator(self.projection.scalar(field, wire))
+                for value, expected in cases:
+                    self.check_value(validator, {"amount": field}, wire, value, nullable if value is None else expected)
+                    checks += 1
+                for kind, values in (("Int", [-9007199254740991, 0, 9007199254740991]),
+                                     ("Bool", [False, True])):
+                    for cap in range(1, 65):
+                        field = {"type": f"List<{kind},{cap}>", "nullable": nullable}
+                        schema = self.projection.scalar(field, wire, allow_output_list=True)
+                        Draft202012Validator.check_schema(schema)
+                        validator = Draft202012Validator(schema)
+                        valid = [values[i % len(values)] for i in range(cap)]
+                        invalid = [[None], [""], {}, 0,
+                                   [True], [9007199254740992], [-9007199254740992]] if kind == "Int" else [[None], [""], {}, 0, [1], [0]]
+                        for value, expected in [([], True), (valid, True), (valid + [values[0]], False),
+                                                (None, nullable)] + [(bad, False) for bad in invalid]:
+                            self.check_value(validator, {"amount": field}, wire, value, expected)
+                            checks += 1
+        print(f"offline schema/current SDK UUID and bounded list comparisons: {checks}")
+
+    def test_sync_list_outputs_only_and_unsupported_scalar_shapes_fail_closed(self):
+        registry = [{"area": "wire", "kind": "wire", "code": "WIRE.EXTENSION_REJECTED",
+                     "retry": "never", "class": "application"}]
+        uuid = "00000000-0000-0000-0000-000000000000"
+        for name, wire in self.projection.WIRES.items():
+            input_fields = {"device": {"type": "Uuid", "nullable": False}}
+            output_fields = {"device": {"type": "Uuid", "nullable": True},
+                             "checks": {"type": "List<Bool,2>", "nullable": False},
+                             "samples": {"type": "List<Int,3>", "nullable": True}}
+            op = {"lifetime": "sync", "effect": "none", "deadlineMs": 2000,
+                  "dependencies": {"worker": [], "authorization": ["database", "principal", "deployment"]},
+                  "input": input_fields, "output": output_fields}
+            catalog = {"ok": True, "catalogVersion": "aip-definition-catalog/1",
+                       "scope": "local-definition", "availabilityScope": "declared-only",
+                       "idWire": wire, "deploymentChecked": False, "adapterChecked": False,
+                       "dependenciesChecked": False, "contractFingerprint": "a" * 64,
+                       "operations": {"inspect": op}}
+            spec = self.projection.project(catalog, registry, "inspect", name)
+            request = Draft202012Validator(spec["components"]["schemas"]["Request"])
+            success = Draft202012Validator(spec["components"]["schemas"]["Success"])
+            self.assertTrue(request.is_valid({"operation": "inspect", "input": {"device": uuid}}))
+            self.assertFalse(request.is_valid({"operation": "inspect", "input": {"device": 1}}))
+            good = {"device": None, "checks": [True, False], "samples": None}
+            for sample, expected in [(good, True), ({**good, "device": uuid, "samples": [1, 2, 3]}, True),
+                                     ({**good, "checks": [True] * 3}, False),
+                                     ({**good, "samples": [True]}, False),
+                                     ({"device": uuid, "checks": []}, False), ({**good, "extra": 0}, False)]:
+                self.assertEqual(success.is_valid({"ok": True, "output": sample, "contractFingerprint": "a" * 64}), expected)
+            for kind in ("List<Int,1>", "List<Bool,64>"):
+                op["input"] = {"samples": {"type": kind, "nullable": False}}
+                with self.assertRaises(ValueError):
+                    self.projection.project(catalog, registry, "inspect", name)
+            op["input"] = input_fields
+            for kind in ("List<Text,1>", "List<Uuid,1>", "List<Int,0>", "List<Int,65>",
+                         "List<Bool,01>", "List<Bool, 1>", "Record", "Int64", "Float"):
+                op["output"] = {"value": {"type": kind, "nullable": False}}
+                with self.assertRaises(ValueError):
+                    self.projection.project(catalog, registry, "inspect", name)
+            for descriptor in ({"type": "Uuid", "nullable": False, "range": [0, 1]},
+                               {"type": "List<Int,1>", "nullable": False, "optional": True}):
+                with self.assertRaises(ValueError):
+                    self.projection.scalar(descriptor, wire, allow_output_list=True)
 
 @unittest.skipUnless(REQUIRE_REAL_CLI or BIN.is_file(), f"the AIP CLI is not built at {BIN}")
 class ProjectionTest(unittest.TestCase):
@@ -272,6 +353,45 @@ operation read estimate {
                     report = run([str(BIN), "service", "explain-operation", str(definition), "--name", "estimate",
                                   "--input", str(inp), "--wire", wire])
                     self.assertEqual(report.returncode == 0, expected)
+
+    def test_actual_cli_uuid_and_sync_list_output_descriptors(self):
+        with tempfile.TemporaryDirectory(prefix="aip-openapi-uuid-") as directory:
+            definition = Path(directory) / "inspect.aip"
+            definition.write_text('''actor principal
+resource Device { fields { id: Uuid } rows read when false }
+operation read inspect {
+ input { device: Device.Id }
+ output { device: Device.Id?; samples: List(Int,3); checks: List(Bool,2)? }
+ allow actor != null
+ effect none
+ deadline 2s
+ implementation "compute.inspect"
+}
+''')
+            inp = Path(directory) / "input.json"
+            for wire in ("decimal", "safe"):
+                catalog = cli("service", "catalog", definition, "--wire", wire)
+                op = catalog["operations"]["inspect"]
+                self.assertEqual(op["input"]["device"], {"type": "Uuid", "nullable": False})
+                self.assertEqual(op["output"]["samples"], {"type": "List<Int,3>", "nullable": False})
+                self.assertEqual(op["output"]["checks"], {"type": "List<Bool,2>", "nullable": True})
+                result = generate(wire, "inspect", definition)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                value = json.loads(result.stdout)
+                self.assertEqual(value["x-aip-projection"]["contractFingerprint"], catalog["contractFingerprint"])
+                request = Draft202012Validator(value["components"]["schemas"]["Request"])
+                success = Draft202012Validator(value["components"]["schemas"]["Success"])
+                for device, expected in [("00000000-0000-0000-0000-000000000000", True),
+                                         ("ffffffff-ffff-ffff-ffff-ffffffffffff", True),
+                                         ("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF", False), (1, False)]:
+                    sample = {"device": device}
+                    self.assertEqual(request.is_valid({"operation": "inspect", "input": sample}), expected)
+                    inp.write_text(json.dumps(sample))
+                    report = run([str(BIN), "service", "explain-operation", str(definition),
+                                  "--name", "inspect", "--input", str(inp), "--wire", wire])
+                    self.assertEqual(report.returncode == 0, expected)
+                self.assertTrue(success.is_valid({"ok": True, "output": {"device": None, "checks": None, "samples": [1, 2, 3]},
+                                                  "contractFingerprint": catalog["contractFingerprint"]}))
 
     def test_registry_projections_and_fail_closed_unsupported(self):
         value = doc("decimal", "ranged")
