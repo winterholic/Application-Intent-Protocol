@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """Validate the structure of a local, independently collected purification receipt.
 
-Usage: python3 scripts/validate-purification-receipt.py --sha FULL_SHA --receipt receipt.json
+Usage: python3 scripts/validate-purification-receipt.py --sha FULL_SHA --receipt receipt.json [--outputs DIR]
 
 A receipt has schema "aip-purification-receipt/1", candidate_sha and stages.
 Each required wrapper job has one record with id, git_sha, status "completed",
 exit_code 0 and output_sha256 (64 lowercase hexadecimal digits).
 
-This offline consistency check does not execute stages, fetch CI results, verify
-the actual output bytes, authenticate the receipt, or confer RC/gate equivalence.
-Only use results from independently verified sources. A structurally consistent
-receipt is not evidence that its claims are true.
+By default this is a shape-only check. With --outputs, compare the recorded
+SHA-256 digests against retained local files named <stage-id>.log, one per
+required wrapper job. Neither mode executes stages, fetches CI results,
+authenticates provenance, or confers RC/gate equivalence. Only use results from
+independently verified sources. Matching bytes do not prove the claims are true.
 """
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -102,10 +104,30 @@ def validate_receipt(receipt, expected_sha):
     return errors
 
 
+def verify_outputs(receipt, directory):
+    """Compare retained bytes after receipt shape validation; no provenance verdict."""
+    errors = []
+    digests = {stage["id"]: stage["output_sha256"] for stage in receipt["stages"]}
+    directory = Path(directory)
+    for stage_id in REQUIRED_STAGES:
+        digest = hashlib.sha256()
+        try:
+            with (directory / f"{stage_id}.log").open("rb") as source:
+                for chunk in iter(lambda: source.read(64 * 1024), b""):
+                    digest.update(chunk)
+        except OSError:
+            errors.append(f"{stage_id}: retained output is missing or unreadable")
+            continue
+        if digest.hexdigest() != digests[stage_id]:
+            errors.append(f"{stage_id}: retained output SHA-256 differs from receipt")
+    return errors
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--sha", required=True, help="independently known exact candidate commit SHA")
     parser.add_argument("--receipt", required=True, help="local JSON receipt")
+    parser.add_argument("--outputs", help="directory of retained <stage-id>.log files to verify against the receipt")
     args = parser.parse_args(argv)
     try:
         receipt = read_receipt(args.receipt)
@@ -114,7 +136,12 @@ def main(argv=None):
         errors = ["receipt is unreadable or is not bounded unique-key UTF-8 JSON"]
     else:
         errors = validate_receipt(receipt, args.sha)
-    print(json.dumps({"schema": SCHEMA, "consistent": not errors, "required_stages": len(REQUIRED_STAGES), "errors": errors}))
+    if args.outputs is not None and not errors:
+        errors = verify_outputs(receipt, args.outputs)
+    result = {"schema": SCHEMA, "consistent": not errors, "required_stages": len(REQUIRED_STAGES), "errors": errors}
+    if args.outputs is not None:
+        result["outputs_verified"] = not errors
+    print(json.dumps(result))
     return 1 if errors else 0
 
 

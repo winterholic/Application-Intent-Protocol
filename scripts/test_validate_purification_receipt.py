@@ -1,6 +1,7 @@
 """Offline purification receipt consistency tests; fixtures are entirely synthetic."""
 
 import contextlib
+import hashlib
 import io
 import json
 import re
@@ -122,13 +123,16 @@ class PurificationReceiptTests(unittest.TestCase):
         self.assert_invalid(value, "stages must be a list")
         self.assert_invalid([], "receipt keys")
 
-    def run_cli(self, raw, sha=SHA):
+    def run_cli(self, raw, sha=SHA, outputs=None):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "receipt.json"
             path.write_bytes(raw)
             stdout = io.StringIO()
             with contextlib.redirect_stdout(stdout):
-                status = TOOL["main"](["--sha", sha, "--receipt", str(path)])
+                args = ["--sha", sha, "--receipt", str(path)]
+                if outputs is not None:
+                    args += ["--outputs", str(outputs)]
+                status = TOOL["main"](args)
             self.assertEqual(path.read_bytes(), raw, "offline validator leaves receipt untouched")
         return status, json.loads(stdout.getvalue())
 
@@ -136,6 +140,7 @@ class PurificationReceiptTests(unittest.TestCase):
         status, result = self.run_cli(json.dumps(receipt()).encode())
         self.assertEqual(status, 0)
         self.assertIs(result["consistent"], True)
+        self.assertNotIn("outputs_verified", result, "shape-only result remains backward compatible")
         value = receipt()
         value["stages"][0]["status"] = "skipped"
         status, result = self.run_cli(json.dumps(value).encode())
@@ -163,6 +168,62 @@ class PurificationReceiptTests(unittest.TestCase):
                 status, result = self.run_cli(raw)
                 self.assertEqual(status, 1)
                 self.assertIs(result["consistent"], False)
+
+
+    def test_retained_output_bytes_match_every_stage_then_detect_changes(self):
+        value = receipt()
+        with tempfile.TemporaryDirectory() as directory:
+            for index, stage in enumerate(value["stages"]):
+                # Different output for each required job; include binary/large
+                # data and CRLF to prove hashing is byte-exact, not text decoding.
+                payload = (f"stage {index}\r\n".encode() + b"\xff") * 10000
+                (Path(directory) / f'{stage["id"]}.log').write_bytes(payload)
+                stage["output_sha256"] = hashlib.sha256(payload).hexdigest()
+            raw = json.dumps(value).encode()
+            status, result = self.run_cli(raw, outputs=directory)
+            self.assertEqual(status, 0)
+            self.assertIs(result["consistent"], True)
+            self.assertIs(result["outputs_verified"], True)
+
+            target = Path(directory) / "relational.log"
+            original = target.read_bytes()
+            target.write_bytes(original + b"\n")
+            status, result = self.run_cli(raw, outputs=directory)
+            self.assertEqual(status, 1)
+            self.assertIs(result["outputs_verified"], False)
+            self.assertIn("relational: retained output SHA-256 differs from receipt", result["errors"])
+            target.write_bytes(original)
+
+            # Swap two genuine retained artifacts. Existence alone is not enough.
+            other = Path(directory) / "sequence.log"
+            second = other.read_bytes()
+            target.write_bytes(second)
+            other.write_bytes(original)
+            status, result = self.run_cli(raw, outputs=directory)
+            self.assertEqual(status, 1)
+            self.assertIn("relational: retained output SHA-256 differs from receipt", result["errors"])
+            self.assertIn("sequence: retained output SHA-256 differs from receipt", result["errors"])
+            target.write_bytes(original)
+            other.write_bytes(second)
+
+            target.unlink()
+            other.unlink()
+            other.mkdir()
+            status, result = self.run_cli(raw, outputs=directory)
+            self.assertEqual(status, 1)
+            self.assertIs(result["outputs_verified"], False)
+            self.assertIn("relational: retained output is missing or unreadable", result["errors"])
+            self.assertIn("sequence: retained output is missing or unreadable", result["errors"])
+
+    def test_output_verification_never_accepts_invalid_receipt_shape(self):
+        value = receipt()
+        value["stages"][0]["status"] = "skipped"
+        with tempfile.TemporaryDirectory() as directory:
+            status, result = self.run_cli(json.dumps(value).encode(), outputs=directory)
+        self.assertEqual(status, 1)
+        self.assertIs(result["outputs_verified"], False)
+        self.assertIn("relational: stage is not completed", result["errors"])
+        self.assertEqual(len(result["errors"]), 1)
 
 
 if __name__ == "__main__":
