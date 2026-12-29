@@ -489,12 +489,12 @@ impl Store {
             .query(
                 &format!(
                     "SELECT id,owner,operation,idempotency_key,state,attempt,max_attempts,error,created_at::text,result_expires_at::text, \
-                       state='FAILED' AND COALESCE(result_expires_at>clock_timestamp(),false) AND jsonb_typeof(grant_data)='object' AND grant_data<>'{{}}'::jsonb \
+                       state='FAILED' AND implementation_digest<>$4 AND COALESCE(result_expires_at>clock_timestamp(),false) AND jsonb_typeof(grant_data)='object' AND grant_data<>'{{}}'::jsonb \
                        AND timeout_ms BETWEEN 1 AND {MAX_TIMEOUT_MS} AND max_attempts BETWEEN 1 AND {MAX_ATTEMPTS} \
                      FROM {table} WHERE ($1::text IS NULL OR state=$1) AND ($2::text IS NULL OR operation=$2) \
                      ORDER BY created_at DESC,id LIMIT $3"
                 ),
-                &[&state, &operation, &limit],
+                &[&state, &operation, &limit, &crate::workflow::IMPLEMENTATION],
             )
             .await?;
         rows.into_iter()
@@ -617,7 +617,7 @@ pub struct RunSummary {
     pub error: Option<String>,
     pub created_at: String,
     pub result_expires_at: Option<String>,
-    /// FAILED and still holding its input and grant, so `redrive` can requeue it.
+    /// FAILED worker run still holding its input and grant, eligible for `redrive` on the same deployment.
     pub redrivable: bool,
 }
 
