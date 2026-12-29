@@ -158,3 +158,64 @@ test("a stream is single-use", async () => {
   for await (const _ of stream) { /* none */ }
   assert.throws(() => stream[Symbol.asyncIterator](), (error: any) => error.code === "CLIENT.PROTOCOL_ERROR");
 });
+
+test("completed iterator remains done for subsequent and queued next calls", async () => {
+  const c = client(() => sse([chunk(1, "a"), done({ tokens: 1 }, 1)]));
+  const stream = c.stream("chat", { prompt: "x" });
+  const iterator = stream[Symbol.asyncIterator]();
+  assert.deepEqual(await iterator.next(), { done: false, value: { text: "a" } });
+  const results = await Promise.all([iterator.next(), iterator.next(), iterator.next()]);
+  assert.deepEqual(results, [{ done: true, value: undefined }, { done: true, value: undefined }, { done: true, value: undefined }]);
+  assert.deepEqual(await iterator.next(), { done: true, value: undefined });
+  assert.deepEqual(await stream.result, { tokens: 1 });
+  assert.throws(() => stream[Symbol.asyncIterator](), (error: any) => error.code === "CLIENT.PROTOCOL_ERROR");
+});
+
+test("terminal error is preserved and the retained iterator stays completed", async () => {
+  const c = client(() => sse([chunk(1, "a"), failed("WIRE.REQUEST_TIMEOUT")]));
+  const stream = c.stream("chat", { prompt: "x" });
+  const iterator = stream[Symbol.asyncIterator]();
+  assert.deepEqual(await iterator.next(), { done: false, value: { text: "a" } });
+  await assert.rejects(iterator.next(), (error: any) => error.code === "WIRE.REQUEST_TIMEOUT");
+  await assert.rejects(stream.result, (error: any) => error.code === "WIRE.REQUEST_TIMEOUT");
+  assert.deepEqual(await iterator.next(), { done: true, value: undefined });
+});
+
+test("abort before consumption rejects result promptly without sending a request", async () => {
+  for (const mode of ["pre-aborted", "signal", "cancel"] as const) {
+    let calls = 0;
+    const c = connectTypedExtensions("http://stream.invalid", "token", binding, async () => {
+      calls++;
+      throw new Error("unexpected network request");
+    });
+    const controller = new AbortController();
+    const reason = new DOMException("cancelled before consumption", "AbortError");
+    if (mode === "pre-aborted") controller.abort(reason);
+    const stream = c.stream("chat", { prompt: "x" }, { signal: controller.signal });
+    if (mode === "signal") controller.abort(reason);
+    if (mode === "cancel") stream.cancel(reason);
+    const observed = stream.result.then(
+      () => "resolved",
+      (error) => error,
+    );
+    const outcome = await Promise.race([observed, new Promise(resolve => setImmediate(() => resolve("pending")))]);
+    assert.equal(outcome, reason, mode);
+    assert.equal(calls, 0, mode);
+    const iterator = stream[Symbol.asyncIterator]();
+    await assert.rejects(iterator.next(), (error: unknown) => error === reason);
+    assert.deepEqual(await iterator.next(), { done: true, value: undefined });
+    assert.equal(calls, 0, mode);
+  }
+});
+
+test("returning a retained iterator cancels result and leaves subsequent next calls done", async () => {
+  let cancelled = false;
+  const c = client(() => sse([chunk(1, "a")], false, () => { cancelled = true; }));
+  const stream = c.stream("chat", { prompt: "x" });
+  const iterator = stream[Symbol.asyncIterator]();
+  assert.deepEqual(await iterator.next(), { done: false, value: { text: "a" } });
+  assert.deepEqual(await iterator.return!(), { done: true, value: undefined });
+  await assert.rejects(stream.result, (error: any) => error.name === "AbortError");
+  assert.deepEqual(await iterator.next(), { done: true, value: undefined });
+  assert.equal(cancelled, true);
+});

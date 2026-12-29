@@ -550,38 +550,52 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
       const chunkShape = descriptor.chunk;
       const controller = new AbortController();
       const callerSignal = options.signal;
-      const forward = () => controller.abort(callerSignal?.reason);
-      callerSignal?.addEventListener("abort", forward, { once: true });
-      if (callerSignal?.aborted) forward();
       let settle!: { resolve(value: unknown): void; reject(reason: unknown): void };
       const result = new Promise<unknown>((resolve, reject) => { settle = { resolve, reject }; });
       // The caller may only iterate; an unread rejection must not surface as an unhandled one.
       result.catch(() => {});
+      const abortError = () => controller.signal.reason ?? new DOMException("operation stream이 취소되었습니다", "AbortError");
+      function cancel(reason?: unknown): void {
+        controller.abort(reason ?? new DOMException("operation stream이 취소되었습니다", "AbortError"));
+        callerSignal?.removeEventListener("abort", forward);
+        settle.reject(abortError());
+      }
+      function forward(): void { cancel(callerSignal?.reason); }
+      if (callerSignal?.aborted) forward();
+      else callerSignal?.addEventListener("abort", forward, { once: true });
       let started = false;
+      let finished = false;
       const source = raw.streamOperation(name, snapshot, value => validateRecord(value, chunkShape, wire, "CLIENT.PROTOCOL_ERROR"),
         value => validateRecord(value, descriptor.output, wire, "CLIENT.PROTOCOL_ERROR"), { maxChunks: descriptor.maxChunks }, controller.signal);
-      const abortError = () => controller.signal.reason ?? new DOMException("operation stream이 취소되었습니다", "AbortError");
       const iterator: AsyncIterator<unknown> = {
         async next() {
+          if (finished) return { done: true, value: undefined };
           try {
             const step = await source.next();
             if (step.done) {
-              callerSignal?.removeEventListener("abort", forward);
-              settle.resolve(step.value.output);
+              // Only the first terminal step has the validated output. Queued
+              // or later next() calls on a completed generator return undefined.
+              if (!finished) {
+                finished = true;
+                callerSignal?.removeEventListener("abort", forward);
+                settle.resolve(step.value.output);
+              }
               return { done: true, value: undefined };
             }
             return { done: false, value: step.value };
           } catch (cause) {
+            finished = true;
             callerSignal?.removeEventListener("abort", forward);
             settle.reject(cause);
             throw cause;
           }
         },
         async return() {
-          controller.abort(new DOMException("operation stream이 취소되었습니다", "AbortError"));
-          callerSignal?.removeEventListener("abort", forward);
-          await source.return(undefined as never).catch(() => {});
-          settle.reject(abortError());
+          if (!finished) {
+            finished = true;
+            cancel();
+            await source.return(undefined as never).catch(() => {});
+          }
           return { done: true, value: undefined };
         },
       };
@@ -592,10 +606,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
           return iterator;
         },
         result: result as Promise<never>,
-        cancel(reason?: unknown) {
-          controller.abort(reason ?? new DOMException("operation stream이 취소되었습니다", "AbortError"));
-          settle.reject(abortError());
-        },
+        cancel,
       } as unknown as OperationStream<O[K] extends { readonly chunk: infer Ch } ? Ch : never, O[K]["output"]>;
     },
     async operation<const K extends keyof O & string>(name: K, input: O[K]["input"]): Promise<DeepReadonly<O[K]["output"]>> {
