@@ -243,7 +243,7 @@ async fn ordinary_checkpoint_resumes_after_real_transport_restart_and_resyncs_wi
     }
     let store = EventStore::new(&schema).unwrap();
     assert_eq!(store.publish(&mut db, &owner, STREAM, "calibration-2", payload(2, "aligned")).await.unwrap(), "2");
-    assert_eq!(store.head(&db, &owner, STREAM).await.unwrap(), "3");
+    assert_eq!(store.head(&*db, &owner, STREAM).await.unwrap(), "3");
     commit_calibration(&mut db, &schema, &owner, 4, "rechecked").await;
     store.prune(&mut db, &owner, STREAM, "4").await.unwrap();
 
@@ -269,8 +269,8 @@ async fn ordinary_checkpoint_resumes_after_real_transport_restart_and_resyncs_wi
         assert_eq!(fs::read_to_string(checkpoint(&dir, lang)).unwrap(), "6");
         assert_eq!(consumer(lang, &second, &binding, &dir, "state", 1).await, state(6, "certified"), "{lang}");
     }
-    assert_eq!(store.head(&db, &owner, STREAM).await.unwrap(), "6");
-    let retained = store.scan(&db, &owner, STREAM, "4", 10).await.unwrap();
+    assert_eq!(store.head(&*db, &owner, STREAM).await.unwrap(), "6");
+    let retained = store.scan(&*db, &owner, STREAM, "4", 10).await.unwrap();
     assert_eq!(retained.events.iter().map(|e| e.cursor.as_str()).collect::<Vec<_>>(), ["5", "6"]);
     assert_eq!(retained.next_cursor, "6");
     stop(second).await;
