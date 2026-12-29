@@ -366,6 +366,24 @@ fn check_value(facts: &Value, ty: &str, v: &Value, wire: crate::id_wire::IdWire)
     }
 }
 
+/// Bind a declared scalar input using the common explicit-null contract.
+/// The caller still owns required-key, unknown-key and range validation.
+/// A nullable scalar null is a SQL NULL handle, not a missing input.
+fn bind_scalar_input(
+    cx: &mut Ctx<'_>, facts: &Value, name: &str, ty: &str, value: &Value, wire: crate::id_wire::IdWire,
+) -> Result<Handle, Reject> {
+    let bound = if value.is_null() && ty.ends_with('?') {
+        "NULL".to_string()
+    } else {
+        let (value, cast) = check_field_value(facts, name, ty, value, wire)?;
+        cx.params.bind(Some(value), cast)
+    };
+    Ok(match sqlgen::ref_target(ty) {
+        Some(target) => Handle::Id { sql: bound, res: target.to_string() },
+        None => Handle::Scalar(bound),
+    })
+}
+
 /// Build a JSON object from distinct projection keys and their SQL expressions.
 /// PostgreSQL accepts at most 100 arguments per function call (50 key/value
 /// pairs). Preserve the existing JSON constructor and exact text encoding for
@@ -445,16 +463,7 @@ pub fn plan_operation_authorization_for(
             continue;
         }
         crate::scalar::validate_range(field, value, "WIRE.BAD_VALUE")?;
-        let bound = if value.is_null() && ty.ends_with('?') {
-            "NULL".to_string()
-        } else {
-            let (value, cast) = check_field_value(facts, name, ty, value, wire)?;
-            cx.params.bind(Some(value), cast)
-        };
-        let handle = match sqlgen::ref_target(ty) {
-            Some(target) => Handle::Id { sql: bound, res: target.to_string() },
-            None => Handle::Scalar(bound),
-        };
+        let handle = bind_scalar_input(&mut cx, facts, name, ty, value, wire)?;
         env.input.insert(name.to_string(), handle);
     }
     let allow = cx.cond(&operation["allow"], &env).map_err(internal)?;
@@ -1737,12 +1746,7 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
     for d in declared {
         let (n, ty) = (d[0].as_str().unwrap(), d[1].as_str().unwrap());
         let v = given.get(n).ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: format!("입력 `{n}` 필요") })?;
-        let (s, cast) = check_field_value(facts, n, ty, v, wire)?;
-        let p = cx.params.bind(Some(s), cast);
-        let h = match crate::sqlgen::ref_target(ty) {
-            Some(t) => Handle::Id { sql: p, res: t.to_string() },
-            None => Handle::Scalar(p),
-        };
+        let h = bind_scalar_input(&mut cx, facts, n, ty, v, wire)?;
         input.insert(n.to_string(), h);
     }
     let sa = &a["sourceAccess"];
