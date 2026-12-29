@@ -18,4 +18,10 @@ Root reconstructed the isolated definition crate from exact Git source and used 
 
 Baseline reproduced repeated resource, exact source duplication, and canonical alias duplication. Unique declarations and H raw duplicate-key rejection passed baseline. Candidate checks five authoring forms, canonical facts/digest parity and source ordering for valid neutral WorkItem/Slip/Artifact declarations; repeated target rejection in A/E; H's existing duplicate-key rejection; exact and alias duplicates across the authoring forms. Expanded run includes 12 definition unit tests and 76 selected integration cases, including previous physical-newline and constant-range regressions.
 
-This receipt is compiler-only. Native database, HTTP, SDK execution, provider behavior, full workspace, pinned release toolchain, hosted verification and RC are NOT_RUN here. No canonical checklist completion, release promotion, mandatory gate changes or production claim. Test-only formatting and old-main candidate validation are separate follow-up checks.
+This receipt is compiler-only. Native database, HTTP, SDK execution, provider behavior, full workspace, pinned release toolchain, hosted verification and RC are NOT_RUN here. No canonical checklist completion, release promotion, mandatory gate changes or production claim. The old-main layout was independently executed; see its separate receipt.
+
+## Additional actual controls and archive
+- The valid unique declaration digest, measured with a temporary print-only control and then restored, was identical baseline → candidate in both layouts: `617d2ee30aa365a77717990d6b625242f02bbc13b480ba3eda794546e2650143`.
+- Complete raw outputs (both layouts, baseline/candidate and formatting checks): Library `libfile_87eb1e92020c8191871ff40acaaa5a9a`, zip SHA-256 `1f99a76cb3632a1a339f2dcc2c17cfcb6dfcec328db717232006354f5d4490cb`.
+- The exact source sema remains unchanged. Root formatted only the new test; final formatting-only test blob, below, will be overlaid by root's integration commit. The new test rustfmt check passed and its formatted version actually passed 5/5.
+- Stage formatted test blob `95810f593094e3844024f6ea3bdcd6d8e893e923`, actual 5/5 log SHA-256 `df82c410d4b626370bbcef7615ff88d05a1be857b619b2438dbddacc9aea0677`.
