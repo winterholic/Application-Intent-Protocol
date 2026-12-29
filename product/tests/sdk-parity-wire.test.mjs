@@ -174,6 +174,30 @@ const ts = {
       nack: await m.nack({ queue: "mail", lease, error: "boom" }), dead: await m.dead({ queue: "mail", limit: 10 }),
       redrive: await m.redrive({ queue: "mail", id: JOB, maxDeliveries: 3 }) };
   },
+  "messages-presence": async n => {
+    const m = clientFor(n).messages;
+    const enqueue = () => m.enqueue({ queue: "equipment", key: "calibration-1", payload: null });
+    const claim = () => m.claim({ queue: "equipment", worker: "inspector" });
+    const dead = cursor => m.dead({ queue: "equipment", limit: 1, ...(cursor ? { cursor } : {}) });
+    const refused = async fn => {
+      try { await fn(); } catch (error) { return { code: error.code, requestId: error.requestId ?? null }; }
+      return null;
+    };
+    const message = await enqueue();
+    const badMessage = [await refused(enqueue), await refused(enqueue)];
+    const empty = await claim();
+    const lease = await claim();
+    const badClaim = [await refused(claim), await refused(claim)];
+    const { payload: _ignored, ...missingPayload } = lease;
+    const badInput = [await refused(() => m.ack({ queue: "equipment", lease: missingPayload })),
+      await refused(() => m.nack({ queue: "equipment", lease: missingPayload }))];
+    const ack = await m.ack({ queue: "equipment", lease });
+    const nack = await m.nack({ queue: "equipment", lease });
+    const first = await dead();
+    const last = await dead(first.nextCursor);
+    const badDead = [await refused(() => dead()), await refused(() => dead()), await refused(() => dead())];
+    return { message, empty, lease, ack, nack, first, last, badMessage, badClaim, badInput, badDead };
+  },
   objects: async n => {
     const o = clientFor(n).objects;
     const sign = await o.sign({ method: "PUT", size: 5, contentType: "text/plain" });
@@ -290,4 +314,32 @@ test("delegation: the header is sent on exactly the delegated routes", () => {
   const routes = new Map(recorded.get("ts/delegation").map(call => [call.route, call.headers["x-aip-on-behalf-of"]]));
   for (const delegated of ["/read", "/apply", "/extension", "/jobs/enqueue"]) assert.equal(routes.get(delegated), "member-42", delegated);
   for (const other of ["/session", "/jobs/status"]) assert.equal(routes.get(other), undefined, other);
+});
+
+test("message receipts distinguish explicit null from omitted data on both SDKs", () => {
+  const protocol = { code: "CLIENT.PROTOCOL_ERROR", requestId: "req-parity-1" };
+  const badInput = { code: "WIRE.BAD_VALUE", requestId: null };
+  for (const outcome of [tsOutcome["messages-presence"], pyOutcome["messages-presence"]]) {
+    const value = outcome.result;
+    assert.equal(value.message.payload, null);
+    assert.equal(value.message.lastError, null);
+    assert.equal(value.empty, null);
+    assert.equal(value.lease.payload, null);
+    assert.equal(value.ack, true);
+    assert.equal(value.nack, true);
+    assert.equal(value.first.items[0].payload, null);
+    assert.equal(value.first.items[0].lastError, null);
+    assert.equal(value.first.nextCursor, value.first.items[0].id);
+    assert.deepEqual(value.last, { items: [], nextCursor: null });
+    assert.deepEqual(value.badMessage, [protocol, protocol]);
+    assert.deepEqual(value.badClaim, [protocol, protocol]);
+    assert.deepEqual(value.badDead, [protocol, protocol, protocol]);
+    assert.deepEqual(value.badInput, [badInput, badInput]);
+  }
+  for (const lang of ["ts", "py"]) {
+    const calls = recorded.get(`${lang}/messages-presence`);
+    assert.equal(calls.filter(call => call.route === "/messages/ack").length, 1);
+    assert.equal(calls.filter(call => call.route === "/messages/nack").length, 1);
+    assert.equal(calls.filter(call => call.route === "/messages/dead").length, 5);
+  }
 });

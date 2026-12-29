@@ -174,6 +174,40 @@ def s_messages(base):
             "dead": m.dead("mail", limit=10), "redrive": m.redrive("mail", JOB, max_deliveries=3)}
 
 
+def s_messages_presence(base):
+    m = client(base).messages
+
+    def enqueue():
+        return m.enqueue("equipment", "calibration-1", None)
+
+    def claim():
+        return m.claim("equipment", "inspector")
+
+    def dead(cursor=None):
+        return m.dead("equipment", limit=1, cursor=cursor)
+
+    def refused(fn):
+        try:
+            fn()
+        except AipError as exc:
+            return {"code": exc.code, "requestId": exc.request_id}
+        return None
+
+    message = enqueue()
+    bad_message = [refused(enqueue), refused(enqueue)]
+    empty = claim()
+    lease = claim()
+    bad_claim = [refused(claim), refused(claim)]
+    missing_payload = {k: v for k, v in lease.items() if k != "payload"}
+    bad_input = [refused(lambda: m.ack("equipment", missing_payload)), refused(lambda: m.nack("equipment", missing_payload))]
+    ack, nack = m.ack("equipment", lease), m.nack("equipment", lease)
+    first = dead()
+    last = dead(first["nextCursor"])
+    bad_dead = [refused(dead), refused(dead), refused(dead)]
+    return {"message": message, "empty": empty, "lease": lease, "ack": ack, "nack": nack, "first": first, "last": last,
+            "badMessage": bad_message, "badClaim": bad_claim, "badInput": bad_input, "badDead": bad_dead}
+
+
 def s_objects(base):
     o = client(base).objects
     signed = o.sign("PUT", size=5, content_type="text/plain")
@@ -255,7 +289,7 @@ SCENARIOS = {
     "aggregate": s_aggregate, "aggregate-decimal": s_aggregate_decimal, "extension": s_extension, "apply": s_apply,
     "apply-rejected": s_apply_rejected, "create": s_create, "upsert": s_upsert, "operation": s_operation, "stream": s_stream,
     "stream-truncated": s_stream_truncated, "jobs": s_jobs, "jobs-rejection": s_jobs_rejection, "files": s_files, "events": s_events, "oauth": s_oauth, "privacy": s_privacy, "rag": s_rag,
-    "messages": s_messages, "objects": s_objects, "pending-recovery": s_pending_recovery, "pending-unsettled": s_pending_unsettled,
+    "messages": s_messages, "messages-presence": s_messages_presence, "objects": s_objects, "pending-recovery": s_pending_recovery, "pending-unsettled": s_pending_unsettled,
     "bundle": s_bundle, "compose": s_compose, "write-status": s_write_status, "jobs-wait": s_jobs_wait, "tenant": s_tenant, "delegation": s_delegation,
 }
 
