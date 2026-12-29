@@ -49,6 +49,13 @@ fn reads(cond: &Value, predicates: &Value) -> bool {
     depends_on_absence(cond, predicates, false, &mut BTreeSet::new())
 }
 
+/// Classifies a validated condition using the same authority as execution isolation.
+/// The compiler admits `latest` only in update effects, not allow/from policies.
+#[doc(hidden)]
+pub fn requires_serializable_condition(cond: &Value, predicates: &Value) -> bool {
+    reads(cond, predicates)
+}
+
 /// Adds the `isolation` markers to compiled execution facts.
 pub fn mark(facts: &mut Value) {
     let predicates = facts["predicates"].clone();
