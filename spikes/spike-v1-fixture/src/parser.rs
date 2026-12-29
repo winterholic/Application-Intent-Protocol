@@ -24,9 +24,7 @@ type R<T> = Result<T, Diag>;
 
 /// All authoring surfaces require explicit guards and at least one action.
 /// Keep the missing-item diagnostic and its order independent of surface.
-pub(crate) fn required_transition_parts<F, A>(
-    name: &str, from: Option<F>, allow: Option<A>, action: bool, span: Span,
-) -> R<(F, A)> {
+pub(crate) fn required_transition_parts<F, A>(name: &str, from: Option<F>, allow: Option<A>, action: bool, span: Span) -> R<(F, A)> {
     match (from, allow) {
         (Some(from), Some(allow)) if action => Ok((from, allow)),
         (from, allow) => {
@@ -40,7 +38,14 @@ pub(crate) fn required_transition_parts<F, A>(
             if !action {
                 missing.push("`to`, `patch`, `delete` 중 하나");
             }
-            Err(Diag::new("DEF.MISSING_ITEM", format!("transition `{name}`에 빠진 항목: {}. transition에는 from과 allow가 항상 필요하고 to, patch, delete 중 하나가 있어야 함", missing.join(", ")), span))
+            Err(Diag::new(
+                "DEF.MISSING_ITEM",
+                format!(
+                    "transition `{name}`에 빠진 항목: {}. transition에는 from과 allow가 항상 필요하고 to, patch, delete 중 하나가 있어야 함",
+                    missing.join(", ")
+                ),
+                span,
+            ))
         }
     }
 }

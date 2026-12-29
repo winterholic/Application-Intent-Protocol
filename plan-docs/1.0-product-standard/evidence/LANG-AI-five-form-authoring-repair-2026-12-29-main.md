@@ -40,3 +40,13 @@ Exact scoped baseline source/fixture manifest:
 - spikes/spike-v1-fixture/src/string_literal.rs: 68670a44f878c4f204a4c6dec717e677a9b05ba1
 - spikes/spike-v1-fixture/src/syntax_card.rs: 997d3d6b2a9601b0e9825e47b4c82e42fd14dc22
 - spikes/spike-v1-fixture/src/tenant_model.rs: 0cc3ca6f5264b9716d09422ea06a2aab32dece5d
+
+## Actual native verification after source-only checkpoint
+
+- Native toolchain Rust/Cargo 1.98.1, offline, one build job; pinned current release compiler remains NOT_RUN. Exact baseline closure 33 blobs independently SHA-1 Git verified plus one exact prototype/example/app.aip include (blob 8d2cb26e1d5b66b51a3fb2baacd15b702853f114). No DB/service/worker required.
+- Baseline (original production source + new regression): 1/3 PASS, 2/3 FAIL exactly intended (H missing guard/action information; H unknown-key accepted-key list). Positive two-domain canonical fact parity PASS across all five forms. Initial old-layout compile failed because generic prototype include was omitted from the local closure. Restored exact original include, then actual baseline 1/3. Exact standalone Cargo.lock retained with --locked.
+- Candidate before formatting 3/3 regression and 12/12 lib unit. Scoped rustfmt initially found only new lines/test style; format-only edits applied and rustfmt --edition 2021 --check final PASS. Final native rerun 3/3 plus 12/12 = 15/15 PASS. Final source/test hashes above are superseded by these exact formatted file identities:
+  - spikes/spike-v1-fixture/src/parser.rs: cc68e53027189e1f1109ad9d7dfe1cb75d45d000
+  - spikes/spike-v1-fixture/src/hmap.rs: 3653034b61506a954b362cf416fc91bb12ec330e
+  - spikes/spike-v1-fixture/tests/ordinary_authoring_repair_parity.rs: 9a29c89342529f7fa83e0a55cb6a9555a180e0f4
+- The new test is automatically included by the existing full engine test invocation in tools/verify.sh. Hosted Verify and full RC are NOT_RUN; no gate/checklist/public syntax change.

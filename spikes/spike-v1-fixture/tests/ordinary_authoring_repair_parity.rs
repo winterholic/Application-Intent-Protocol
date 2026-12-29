@@ -1,7 +1,7 @@
 //! LANG/DEFAULT/AI: two ordinary partial-change/compose domains across all
 //! five current authoring surfaces. No runtime/DB/worker execution claim.
-use spike_v1_fixture::{digest, load_str, Form};
 use serde_json::{json, Value};
+use spike_v1_fixture::{digest, load_str, Form};
 
 const LOAN: &str = r#"
 actor Keeper
@@ -54,7 +54,10 @@ struct Domain {
 fn domains() -> [Domain; 2] {
     [
         Domain {
-            text: LOAN, resource: "EquipmentLoan", edit: "revise", terminal: "closeLoan",
+            text: LOAN,
+            resource: "EquipmentLoan",
+            edit: "revise",
+            terminal: "closeLoan",
             edit_body: "from true; allow owner = actor; patch conditionNote; expect revision; to revision = revision + 1",
             host: json!({
               "actor":"Keeper","resources":{
@@ -73,7 +76,10 @@ fn domains() -> [Domain; 2] {
             }),
         },
         Domain {
-            text: VISIT, resource: "ReadingAppointment", edit: "reschedule", terminal: "confirm",
+            text: VISIT,
+            resource: "ReadingAppointment",
+            edit: "reschedule",
+            terminal: "confirm",
             edit_body: "from status = PENDING; allow owner = actor; patch visitDate, message",
             host: json!({
               "enums":{"AppointmentState":["PENDING","CONFIRMED"]},"actor":"Reader","resources":{
@@ -113,7 +119,9 @@ fn canonical(domain: &Domain, text: &str, host: &Value) -> Value {
     }
     expected
 }
-fn is_host(form: Form) -> bool { matches!(form, Form::HTs | Form::HPy) }
+fn is_host(form: Form) -> bool {
+    matches!(form, Form::HTs | Form::HPy)
+}
 
 #[test]
 fn ordinary_partial_changes_and_compose_facts_match_with_explicit_h_defaults() {
@@ -138,10 +146,9 @@ fn ordinary_partial_changes_and_compose_facts_match_with_explicit_h_defaults() {
 fn missing_guards_and_action_are_repaired_in_one_diagnostic_across_five_surfaces() {
     for domain in domains() {
         let original = canonical(&domain, domain.text, &domain.host);
-        for (missing, replacement, remove) in [
-            ("all", "", vec!["from", "allow", "patch", "expect", "to"]),
-            ("allow", "allow owner = actor; ", vec!["allow"]),
-        ] {
+        for (missing, replacement, remove) in
+            [("all", "", vec!["from", "allow", "patch", "expect", "to"]), ("allow", "allow owner = actor; ", vec!["allow"])]
+        {
             let edited = if missing == "all" {
                 domain.text.replacen(domain.edit_body, replacement, 1)
             } else {
@@ -151,7 +158,9 @@ fn missing_guards_and_action_are_repaired_in_one_diagnostic_across_five_surfaces
             assert_ne!(edited, domain.text);
             let mut host = domain.host.clone();
             let transition = host["resources"][domain.resource]["transitions"][domain.edit].as_object_mut().unwrap();
-            for key in remove { transition.remove(key); }
+            for key in remove {
+                transition.remove(key);
+            }
             let mut expected = None;
             for (form, src) in surfaces(&edited, &host) {
                 let errors = load_str(&src, form).err().expect("required transition items are never defaulted");
@@ -165,9 +174,14 @@ fn missing_guards_and_action_are_repaired_in_one_diagnostic_across_five_surfaces
                 } else {
                     assert!(!d.msg.contains("`from`(필수") && !d.msg.contains("`to`, `patch`, `delete` 중 하나"), "{}", d.msg);
                 }
-                if is_host(form) { assert!(d.help().unwrap_or("").contains("from: \"true\""), "{d:?}"); }
-                if let Some(message) = &expected { assert_eq!(&d.msg, message, "{form:?}"); }
-                else { expected = Some(d.msg.clone()); }
+                if is_host(form) {
+                    assert!(d.help().unwrap_or("").contains("from: \"true\""), "{d:?}");
+                }
+                if let Some(message) = &expected {
+                    assert_eq!(&d.msg, message, "{form:?}");
+                } else {
+                    expected = Some(d.msg.clone());
+                }
             }
             assert_eq!(canonical(&domain, domain.text, &domain.host), original);
         }
@@ -178,7 +192,7 @@ fn missing_guards_and_action_are_repaired_in_one_diagnostic_across_five_surfaces
 fn partial_change_and_compose_typos_name_the_actual_accepted_surface_keys() {
     for domain in domains() {
         let original = canonical(&domain, domain.text, &domain.host);
-        for (good,bad,compose) in [("patch","pacth",false),("transitions","transitons",true)] {
+        for (good, bad, compose) in [("patch", "pacth", false), ("transitions", "transitons", true)] {
             let edited = domain.text.replacen(&format!("{good} "), &format!("{bad} "), 1);
             let mut host = domain.host.clone();
             let r = &mut host["resources"][domain.resource];
@@ -191,7 +205,13 @@ fn partial_change_and_compose_typos_name_the_actual_accepted_surface_keys() {
                 assert_eq!(errors.len(), 1, "{form:?}: {errors:?}");
                 let d = &errors[0];
                 assert_eq!(d.code, if is_host(form) { "DEF.UNKNOWN_KEY" } else { "DEF.PARSE_UNKNOWN_KEY" });
-                let block = if compose && is_host(form) { "exposeCompose" } else if compose { "expose compose" } else { "transition" };
+                let block = if compose && is_host(form) {
+                    "exposeCompose"
+                } else if compose {
+                    "expose compose"
+                } else {
+                    "transition"
+                };
                 let help = d.help().unwrap_or("");
                 assert!(help.contains(&format!("`{block}` accepts:")) && help.contains(good), "{form:?}: {help}");
             }
