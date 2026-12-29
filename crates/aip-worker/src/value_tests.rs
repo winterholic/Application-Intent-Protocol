@@ -104,3 +104,32 @@ fn json_null_is_a_json_value_on_every_id_wire_and_in_both_directions() {
     let text = json!([["name", "Text"]]);
     assert_eq!(check_read_record(&facts, &text, &json!({ "name": Value::Null }), "입력", IdWire::DecimalString).unwrap_err().code, "WIRE.BAD_VALUE");
 }
+
+#[test]
+fn extension_values_keep_worker_wire_and_error_mapping() {
+    let facts = json!({});
+    let nested = format!("Record<{}>", json!([["count", false, "Int"], ["note", true, "Text?"]]));
+    for (ty, good, bad) in [
+        ("Int64".to_string(), json!("-9223372036854775808"), json!(-1)),
+        ("Float".to_string(), json!(1.25), json!("1.25")),
+        ("List<Text,1>".to_string(), json!(["😀"]), json!(["a","b"])),
+        (nested, json!({"count":0}), json!({"count":9007199254740992i64})),
+    ] {
+        let decl = json!([["value",ty]]);
+        for wire in [IdWire::Legacy, IdWire::SafeNumber, IdWire::DecimalString] {
+            for (what, code) in [("입력", "WIRE.BAD_VALUE"), ("출력", "WIRE.OUTPUT_INVALID")] {
+                let request = json!({"value":good});
+                let before = request.clone();
+                check_read_record(&facts, &decl, &request, what, wire).unwrap();
+                assert_eq!(request,before);
+                let error = check_read_record(&facts, &decl, &json!({"value":bad}), what, wire).unwrap_err();
+                assert_eq!(error.code, code);
+                if wire == IdWire::Legacy {
+                    assert_eq!(error.msg, format!("{what} `value`은 {ty}"));
+                } else {
+                    assert_eq!(error.msg, format!("값이 {ty} 형식과 다름"));
+                }
+            }
+        }
+    }
+}
