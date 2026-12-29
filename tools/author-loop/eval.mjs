@@ -93,7 +93,8 @@ export async function evaluate(workspace) {
     if (!Buffer.from(text, "utf8").equals(source)) throw new Error("author-loop app.aip must be valid UTF-8");
     const previous = ledger.rounds.length ? ledger.rounds.at(-1).text : initialRevision(workspace, ledger, join(tasksDir, ledger.task, "start", "app.aip"));
     const started = Date.now();
-    const round = { n: ledger.rounds.length + 1, at: new Date().toISOString(), sha256: sha256(text), edit: lineEdits(previous, text), text };
+    const monotonicStart = performance.now();
+    const round = { n: ledger.rounds.length + 1, at: new Date(started).toISOString(), sha256: sha256(text), edit: lineEdits(previous, text), text };
     const check = await withRevisionSnapshot(workspace, source, checkRevision);
     if (!check.ok) {
       round.stage = "check";
@@ -122,7 +123,7 @@ export async function evaluate(workspace) {
       round.ok = results.length === oracle.scenarios.length && results.every((r) => r.ok);
       round.diagnostics = check.advisories;
     }
-    round.durationMs = Date.now() - started;
+    round.durationMs = Math.round(performance.now() - monotonicStart);
     ledger.rounds.push(round);
     writeLedger(workspace, ledger);
     return round;
