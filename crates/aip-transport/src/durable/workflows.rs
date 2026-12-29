@@ -334,3 +334,7 @@ pub(super) async fn signal(
         wf::SignalOutcome::Closed | wf::SignalOutcome::AlreadySignalled => Err("WIRE.CONFLICT"),
     }
 }
+
+#[cfg(test)]
+#[path = "workflows_admission_tests.rs"]
+mod admission_tests;

@@ -5,74 +5,7 @@ use aip_transport::{infrastructure::Infrastructure,server::WorkerLang};
 use serde_json::{json,Value};
 use workflow_support::{Harness,SCHEMA_LOCK};
 
-const SOURCE:&str=r#"
-actor principal
-operation job reviewCheck {
-  input { n: Int }
-  output { n: Int }
-  allow actor != null and input.n >= 10
-  effect none
-  deadline 30s
-  implementation "wf.strict"
-}
-operation job reviewFast {
-  input { first: Int; later: Int; approver: principal.Id }
-  output { approved: Bool }
-  allow actor != null
-  effect none
-  workflow {
-    expire 1 hours
-    failure failFast
-    step aFirst { operation reviewCheck; with { n: input.first } }
-    step bLater { operation reviewCheck; with { n: input.later } }
-    step zWait { wait approve timeout 30s; payload { approved: Bool }; allow actor != null and actor.id = input.approver }
-    result { approved: zWait.approved }
-  }
-}
-operation job reviewCollect {
-  input { first: Int; later: Int; approver: principal.Id }
-  output { approved: Bool }
-  allow actor != null
-  effect none
-  workflow {
-    expire 1 hours
-    failure collect
-    step aFirst { operation reviewCheck; with { n: input.first } }
-    step bLater { operation reviewCheck; with { n: input.later } }
-    step zWait { wait approve timeout 30s; payload { approved: Bool }; allow actor != null and actor.id = input.approver }
-    result { approved: zWait.approved }
-  }
-}
-operation job reviewPriorWait {
-  input { first: Int; later: Int; approver: principal.Id }
-  output { approved: Bool }
-  allow actor != null
-  effect none
-  workflow {
-    expire 1 hours
-    failure failFast
-    step gate { wait proceed timeout 30s; payload { proceed: Bool }; allow actor != null and actor.id = input.approver }
-    step prior { wait existing timeout 30s; payload { approved: Bool }; allow actor != null and actor.id = input.approver }
-    step aFirst { after gate; operation reviewCheck; with { n: input.first } }
-    step bLater { after gate; operation reviewCheck; with { n: input.later } }
-    step zWait { after gate; wait approve timeout 30s; payload { approved: Bool }; allow actor != null and actor.id = input.approver }
-    result { approved: zWait.approved }
-  }
-}
-operation job reviewFanFast {
-  input { values: List(Int,4); approver: principal.Id }
-  output { approved: Bool }
-  allow actor != null
-  effect none
-  workflow {
-    expire 1 hours
-    failure failFast
-    step aFan { each input.values as item max 2; operation reviewCheck; with { n: item } }
-    step zWait { wait approve timeout 30s; payload { approved: Bool }; allow actor != null and actor.id = input.approver }
-    result { approved: zWait.approved }
-  }
-}
-"#;
+const SOURCE: &str = include_str!("fixtures/workflow-failfast-admission.aip");
 
 type Step=(String,i32,String,Option<String>,bool,bool);
 async fn rows(h:&Harness,id:&str)->Vec<Step> {
