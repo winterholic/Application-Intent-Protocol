@@ -114,12 +114,12 @@ async fn apply(http: &reqwest::Client, server: &Server, fp: &str, actor: &str, k
 }
 
 async fn notes(http: &reqwest::Client, server: &Server, fp: &str, actor: &str) -> Value {
-    post(http, server, fp, actor, "/read", json!({"read":"ExhibitNote","select":["id","gallery","author","title","phase"],"sort":[{"field":"id"}]}))
+    post(http, server, fp, actor, "/read", json!({"query":{"read":"ExhibitNote","select":["id","gallery","author","title","phase"],"sort":[{"field":"id"}]}}))
         .await["rows"].clone()
 }
 
 async fn cards(http: &reqwest::Client, server: &Server, fp: &str, actor: &str) -> Value {
-    post(http, server, fp, actor, "/read", json!({"read":"DisplayCard","select":["id","gallery","author","title"],"sort":[{"field":"id"}]}))
+    post(http, server, fp, actor, "/read", json!({"query":{"read":"DisplayCard","select":["id","gallery","author","title"],"sort":[{"field":"id"}]}}))
         .await["rows"].clone()
 }
 
