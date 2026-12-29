@@ -198,9 +198,10 @@ def _lease_wire(value: Any, queue: str, reply: Any = None, from_input: bool = Fa
     if (type(value) is not dict or not _uuid(value.get("id")) or not _text(value.get("owner"), 512) or value.get("queue") != queue
             or not _int(value.get("deliveries"), 1, 100) or not _int(value.get("max_deliveries"), 1, 100)
             or value["deliveries"] > value["max_deliveries"] or not _int(value.get("epoch"), 1, (1 << 53) - 1)
-            or not _uuid(value.get("token")) or not _text(value.get("worker"), 256) or not _text(value.get("lease_until"), 64)):
+            or not _uuid(value.get("token")) or not _text(value.get("worker"), 256) or not _text(value.get("lease_until"), 64)
+            or "payload" not in value):
         raise fail()
-    return {**value, "payload": _json_snapshot(value.get("payload"), not from_input, reply), "id": value["id"].lower(),
+    return {**value, "payload": _json_snapshot(value["payload"], not from_input, reply), "id": value["id"].lower(),
             "token": value["token"].lower()}
 
 
@@ -211,9 +212,9 @@ def _lease_public(wire: dict[str, Any]) -> dict[str, Any]:
 
 
 def _lease_to_wire(lease: Any, queue: str) -> dict[str, Any]:
-    if type(lease) is not dict:
+    if type(lease) is not dict or "payload" not in lease:
         raise _bad()
-    candidate = {"id": lease.get("id"), "owner": lease.get("owner"), "queue": lease.get("queue"), "payload": lease.get("payload"),
+    candidate = {"id": lease.get("id"), "owner": lease.get("owner"), "queue": lease.get("queue"), "payload": lease["payload"],
                  "deliveries": lease.get("deliveries"), "max_deliveries": lease.get("maxDeliveries"), "epoch": lease.get("epoch"),
                  "token": lease.get("token"), "worker": lease.get("worker"), "lease_until": lease.get("leaseUntil")}
     return _lease_wire(candidate, queue, from_input=True)
@@ -224,21 +225,23 @@ def _message(value: Any, queue: str, reply: Any) -> dict[str, Any]:
             or not isinstance(value.get("state"), str) or value["state"] not in _MESSAGE_STATES
             or not _int(value.get("deliveries"), 0, 100)
             or not _int(value.get("max_deliveries"), 1, 100) or value["deliveries"] > value["max_deliveries"]
-            or not (value.get("last_error") is None or _text(value["last_error"], 512))):
+            or "payload" not in value or "last_error" not in value
+            or not (value["last_error"] is None or _text(value["last_error"], 512))):
         raise _protocol(reply)
     return {"id": value["id"].lower(), "owner": value["owner"], "queue": queue,
-            "payload": _json_snapshot(value.get("payload"), True, reply), "state": value["state"],
-            "deliveries": value["deliveries"], "maxDeliveries": value["max_deliveries"], "lastError": value.get("last_error")}
+            "payload": _json_snapshot(value["payload"], True, reply), "state": value["state"],
+            "deliveries": value["deliveries"], "maxDeliveries": value["max_deliveries"], "lastError": value["last_error"]}
 
 
 def _dead_letter(value: Any, queue: str, reply: Any) -> dict[str, Any]:
     if (type(value) is not dict or not _uuid(value.get("id")) or not _text(value.get("owner"), 512) or value.get("queue") != queue
             or not _int(value.get("deliveries"), 1, (1 << 53) - 1) or not _int(value.get("max_deliveries"), 1, 100)
-            or not (value.get("last_error") is None or _text(value["last_error"], 512)) or not _text(value.get("created_at"), 64)):
+            or "payload" not in value or "last_error" not in value
+            or not (value["last_error"] is None or _text(value["last_error"], 512)) or not _text(value.get("created_at"), 64)):
         raise _protocol(reply)
     return {"id": value["id"].lower(), "owner": value["owner"], "queue": queue,
-            "payload": _json_snapshot(value.get("payload"), True, reply), "deliveries": value["deliveries"],
-            "maxDeliveries": value["max_deliveries"], "lastError": value.get("last_error"), "createdAt": value["created_at"]}
+            "payload": _json_snapshot(value["payload"], True, reply), "deliveries": value["deliveries"],
+            "maxDeliveries": value["max_deliveries"], "lastError": value["last_error"], "createdAt": value["created_at"]}
 
 
 class _Messages:
@@ -269,7 +272,10 @@ class _Messages:
         if lease_ms is not None:
             body["leaseMs"] = lease_ms
         reply = self._client._managed("/messages/claim", body)
-        if reply.get("lease") is None:
+        # An empty queue is a present JSON null, not an incomplete receipt.
+        if "lease" not in reply:
+            raise _protocol(reply)
+        if reply["lease"] is None:
             return None
         lease = _lease_wire(reply["lease"], queue, reply)
         if lease["worker"] != worker:
@@ -305,7 +311,10 @@ class _Messages:
             body["after"] = cursor.lower()
         reply = self._client._managed("/messages/dead", body)
         items = reply.get("items")
-        next_cursor = reply.get("next_cursor")
+        # A missing cursor must not silently terminate dead-letter traversal.
+        if "next_cursor" not in reply:
+            raise _protocol(reply)
+        next_cursor = reply["next_cursor"]
         if not isinstance(items, list) or len(items) > limit or not (next_cursor is None or _uuid(next_cursor)):
             raise _protocol(reply)
         normalized = [_dead_letter(item, queue, reply) for item in items]
