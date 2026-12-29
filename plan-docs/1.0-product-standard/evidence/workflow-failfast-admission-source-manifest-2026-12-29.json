@@ -1,12 +1,13 @@
 {
-  "revision": "4946889750c1af214d400dfc863d43c232d5cac6",
-  "tree": "4e19afc6efeec3d0601cc928bcfa3f31eba0b9c9",
+  "revision": "2659232fd97d91f608eadd915bf591bc50aacf39",
+  "tree": "a001927c1113a58155bd9215201c600e44153cf3",
   "baseline": "0889ea97415ccdf17198bc54d9fcab3ec26c039f",
   "baseline_file": {
     "path": "crates/aip-transport/src/durable/workflows.rs",
     "sha": "a82aa328a94b8d899e38359a64aca9a26d14b817"
   },
-  "scope": "Exact current formal native transport/execution/compiler dependencies, current no-retired project generic workflow fixture and selected original tests. Listener actual NOT_RUN child; no Worker execution claimed.",
+  "baseline_test_only_append": "\n#[cfg(test)]\n#[path = \"workflows_admission_tests.rs\"]\nmod admission_tests;\n",
+  "scope": "Exact current formal transport/execution/compiler linked closure; native internal host test calls private advance and real stored rows with ordinary fixture auth guard, no listener, Worker, provider or probe bypass. Public listener test retained and only run in legitimate environment. Native internal host NOT_RUN child.",
   "files": [
     {
       "path": "Cargo.lock",
@@ -658,7 +659,11 @@
     },
     {
       "path": "crates/aip-transport/src/durable/workflows.rs",
-      "sha": "3a4b66810c15577b64d6ed36f6811a34195b7d91"
+      "sha": "34a99df3f7b64bb5fa0f7539098eeac691d42e91"
+    },
+    {
+      "path": "crates/aip-transport/src/durable/workflows_admission_tests.rs",
+      "sha": "5626e5e31023f130e2e931387269215b93e9d80f"
     },
     {
       "path": "crates/aip-transport/src/egress.rs",
@@ -797,6 +802,14 @@
       "sha": "e3b99d278fae8d9c952257680d9b2afb39e2fe2b"
     },
     {
+      "path": "crates/aip-transport/tests/fixtures/operations.aip",
+      "sha": "7d8f7296663b32a444cdc41610dd56bb53022624"
+    },
+    {
+      "path": "crates/aip-transport/tests/fixtures/workflow-failfast-admission.aip",
+      "sha": "162b2f9854d008c4ea72d0c6681288bd1337e016"
+    },
+    {
       "path": "crates/aip-transport/tests/fixtures/workflow.aip",
       "sha": "64853fe490e733aa93cb0e91e1af1e7b0bbd37d5"
     },
@@ -810,7 +823,7 @@
     },
     {
       "path": "crates/aip-transport/tests/workflow_failfast_admission.rs",
-      "sha": "4fb5f2ad15b07acedc323afaa4fdbfc1fc2de290"
+      "sha": "c804d39fec9db6a3c9cce5f58dc267a946dfbc8c"
     },
     {
       "path": "crates/aip-transport/tests/workflow_jobs.rs",
