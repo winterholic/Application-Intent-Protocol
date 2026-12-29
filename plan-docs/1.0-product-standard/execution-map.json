@@ -1,7 +1,7 @@
 {
   "schema": "aip.1.0.derived-execution-queue.v1",
   "canonical_checklist": "04-IMPLEMENTATION-CHECKLIST.md",
-  "canonical_main": "1b1bc680e5f452918539e7038f5749f942b6a91f",
+  "canonical_main": "7a01277c3f3246897967566e5cee61c180fd8f2f",
   "canonical_checklist_sha256": "d44e0dbebb4e923254d1c2ef266948a1a5c08eda49e4d6ee62fed4f2410f8f4e",
   "policy": "Derived lease/evidence routing only. Check canonical row and current main before dispatch; never infer acceptance or mutate canonical status here. Owner records checkpoint and proof. Release blocked until both existing and new gates pass and owner approves. Manual CI only.",
   "packages": {
@@ -260,13 +260,13 @@
       "previous_ids": [
         "G-03"
       ],
-      "next": "Exact current residual mandatory/app-specific boundaries unchanged; current generic package/DB/SDK proofs refreshed, explicit owner scope and actual gate equivalence remain. No old gate deletion. Scoped current actual relational/sequence generic target refresh36/36; old required workflow selectors remain, no full port gate replacement or deletion permission. Fresh targeted owner-specified named text scan: 26 tracked text matches / two path-name matches; app-shaped experimental fixtures, historical evidence and old required gate paths remain distinct. No raw private data, no deletion or clean claim. Distinct ordinary generic deletion receipt and cross-SDK same-key restart replay actual PG2/2 both wires in exact stage and main each, fresh CLI/independent source and retained log verification PR64; generated SDK scope only, no installed release or old native app gate equivalence. Exact current source audit found no supported general row-import manifest command; existing archive adoption uses staged SQL and is not an importer. Record missing generic import contract as decision/implementation gap rather than new test or equivalent old gate.\n2026-12-29 17:10 KST: Current source product compile-time known prototype/spike refs removed, actual isolated linked Definition/Read/Migrate no prototype; current independent neutral upsert and workflow generic fixtures and actual PG tests. Old main separate old paths remain until verified migration; old legacy mandatory gate equivalence not retired.\n2026-12-29 17:40 KST: Distinct legacy positive families now additionally actual generic approved exhibit publication/listener restart, bounded ordinary domain closure, measurement group move/withdraw/restore HTTP/restart/replay and retained direct tests, all actual PG1/1 each. Local-only recorder real tests8+17; old mandatory gate not removed, no app parity claim. Real configured event restart fixture compiled, actual service probe fails environment before scenario, hold private; prior exact import missing contract still D.\n2026-12-29 18:10 KST: Actual neutral mapped principal lifecycle native proof, current wide projection and exact package source inventory proof. More generic coverage but old mandatory porting paths must not retire before equivalent independent acceptance; no waiver.",
+      "next": "Exact current residual mandatory/app-specific boundaries unchanged; current generic package/DB/SDK proofs refreshed, explicit owner scope and actual gate equivalence remain. No old gate deletion. Scoped current actual relational/sequence generic target refresh36/36; old required workflow selectors remain, no full port gate replacement or deletion permission. Fresh targeted owner-specified named text scan: 26 tracked text matches / two path-name matches; app-shaped experimental fixtures, historical evidence and old required gate paths remain distinct. No raw private data, no deletion or clean claim. Distinct ordinary generic deletion receipt and cross-SDK same-key restart replay actual PG2/2 both wires in exact stage and main each, fresh CLI/independent source and retained log verification PR64; generated SDK scope only, no installed release or old native app gate equivalence. Exact current source audit found no supported general row-import manifest command; existing archive adoption uses staged SQL and is not an importer. Record missing generic import contract as decision/implementation gap rather than new test or equivalent old gate.\n2026-12-29 17:10 KST: Current source product compile-time known prototype/spike refs removed, actual isolated linked Definition/Read/Migrate no prototype; current independent neutral upsert and workflow generic fixtures and actual PG tests. Old main separate old paths remain until verified migration; old legacy mandatory gate equivalence not retired.\n2026-12-29 17:40 KST: Distinct legacy positive families now additionally actual generic approved exhibit publication/listener restart, bounded ordinary domain closure, measurement group move/withdraw/restore HTTP/restart/replay and retained direct tests, all actual PG1/1 each. Local-only recorder real tests8+17; old mandatory gate not removed, no app parity claim. Real configured event restart fixture compiled, actual service probe fails environment before scenario, hold private; prior exact import missing contract still D.\n2026-12-29 18:10 KST: Actual neutral mapped principal lifecycle native proof, current wide projection and exact package source inventory proof. More generic coverage but old mandatory porting paths must not retire before equivalent independent acceptance; no waiver.\n2026-12-29 18:40 KST: New independently designed ordinary native migration typed footprint and generator job contract proofs, actual old/formal verified; still no mandatory app-specific test gate removal or complete purification acceptance.",
       "lease": {
-        "owner": "native/core",
-        "heartbeat_utc": "2026-12-29T09:10:00Z",
-        "expires_utc": "2026-12-29T09:40:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
-      "checkpoint_sha": "bd074868ee3d22aefb4b295c3cd076d87dc70fd9",
+      "checkpoint_sha": "e55bfc2c0baa10d14090ca7134815b3751769aeb",
       "evidence_refs": [
         "https://github.com/winterholic/Application-Intent-Protocol/actions/runs/52199483062",
         "evidence/execution-checkpoint-2026-12-28.md",
@@ -288,7 +288,15 @@
         "evidence/rc-formal-artifact-source-inventory-main-2026-12-29.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/83",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/84",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/85"
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/85",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/91",
+        "evidence/typed-constant-backfill-native-2026-12-29.md",
+        "evidence/typed-constant-backfill-main-native-2026-12-29.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/88",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/90",
+        "evidence/sdk-generated-read-snapshot-main-native-2026-12-29.md",
+        "evidence/sdk-generated-job-identity-native-stage-2026-12-29.md",
+        "evidence/sdk-generated-job-identity-native-main-2026-12-29.md"
       ],
       "blocker": "Old required workflows still reference removed porting paths; explicit experimental consumer retirement boundary awaiting owner. Manual hosted dispatch not exposed by current connector; local Chromium, Docker and worker launcher unavailable. Continue independent work. Generic row-import manifest public contract is absent; explicit owner scope/contract decision required before implementation."
     },
@@ -578,16 +586,22 @@
       "previous_ids": [
         "OPS-11"
       ],
-      "next": "Actual no-worker native two-field ordinary nonempty patch subset and explicit nullable null both wires/SDKs2/2 plus root replay, persisted unchanged omitted fields; actual external database-default and generated empty/absent type mismatch still require D2 compatibility review. Actual native adopted nullable PG omission/default vs explicit null/value including compose linked source6/6 and managed required-field1/1; exact guarded rerun2/2. Raw decimal HTTP/generated descriptor only, nonnullable D2 default type mismatch still pending. Test-only PR59 merged main, actual historical CLI and archived exact old-main helpers2/2 same fingerprints/persisted results, exact current main binary not claimed.",
+      "next": "Actual no-worker native two-field ordinary nonempty patch subset and explicit nullable null both wires/SDKs2/2 plus root replay, persisted unchanged omitted fields; actual external database-default and generated empty/absent type mismatch still require D2 compatibility review. Actual native adopted nullable PG omission/default vs explicit null/value including compose linked source6/6 and managed required-field1/1; exact guarded rerun2/2. Raw decimal HTTP/generated descriptor only, nonnullable D2 default type mismatch still pending. Test-only PR59 merged main, actual historical CLI and archived exact old-main helpers2/2 same fingerprints/persisted results, exact current main binary not claimed.\n2026-12-29 18:40 KST: Existing declared nullable inputs and migration backfill new typed constants now follow shared prior validation; PR89 actual existing ranges/null and PR91 actual old/formal migration. No new default/partial omission semantic.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "3f75c021762187536c44fdbc05df2a2140543df4",
+      "checkpoint_sha": "e55bfc2c0baa10d14090ca7134815b3751769aeb",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/AI-DX-independent-workshop-offline-2026-12-28.md"
+        "evidence/AI-DX-independent-workshop-offline-2026-12-28.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/89",
+        "evidence/nullable-aggregate-inputs-native-2026-12-29.md",
+        "evidence/nullable-aggregate-inputs-main-native-2026-12-29.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/91",
+        "evidence/typed-constant-backfill-native-2026-12-29.md",
+        "evidence/typed-constant-backfill-main-native-2026-12-29.md"
       ],
       "blocker": "Existing generated legacy and canonical fingerprint compatibility decision; do not change frozen public default without review."
     },
@@ -708,9 +722,9 @@
       ],
       "next": "Current actual ordinary ordered to-one relation+conditional count after normal declared update native PG/TS/Py2/2 independent and root, earlier current relation/window6/6. Other adapter and broad complex query/freshness acceptance open. Fresh actual current ordinary native relation/conditional and window read cases in 31/31 consolidated, other adapter and broad completeness separate. Actual current aggregate/read integration3/3 and existing ordinary measurement reassignment1/1 within scoped36 unique, separate from current CLI runtime proof.\n2026-12-29 18:10 KST: PR87 main actual stable wide read: prior native 16 failures at 51+ distinct projection pairs across root/to-one/to-many/window, both ID wires; actual candidate formal 3+17 and old-main3+16, raw ordered JSON unchanged vs narrow, 48 existing narrow PostgreSQL/all MySQL plans/digest unchanged. No new data contract or actual MySQL. More ordinary compatible native gap analysis underway.",
       "lease": {
-        "owner": "native/core",
-        "heartbeat_utc": "2026-12-29T09:10:00Z",
-        "expires_utc": "2026-12-29T09:40:00Z"
+        "owner": null,
+        "heartbeat_utc": null,
+        "expires_utc": null
       },
       "checkpoint_sha": "bd074868ee3d22aefb4b295c3cd076d87dc70fd9",
       "evidence_refs": [
@@ -745,13 +759,13 @@
         "DATA-16",
         "SEC-01"
       ],
-      "next": "Current native conditional all-six callable grouped measures and standalone totals, exact Decimal/null; additional ordinary joint relation-dependent conditional count and normal release2/2 current/root. Existing runtime capability evidence, not all calculations/other adapter support. Fresh actual current linked native grouped aggregate and window cases in 31/31 consolidated; provider/broader calculation gates separate. Actual current aggregate/read integration3/3 within scoped36 unique; provider/broader calculation remains.\n2026-12-29 17:40 KST: Existing neutral W1 generic direct source byte-preserved, current actual new ordinary HTTP latest tie group reassignment, withdrawal empty fallback, fresh listener restart and stable same-key replay, exact stored and served projections, restore. Actual HTTP1/1 and retained direct1/1 native PG17.12. No new import contract or installed SDK claim.\n2026-12-29 18:10 KST: Actual wide read shape support includes window sorting/typed Decimal/nullable nested JSON, real native candidate both branches. No wider calculation/adapter claim.",
+      "next": "Current native conditional all-six callable grouped measures and standalone totals, exact Decimal/null; additional ordinary joint relation-dependent conditional count and normal release2/2 current/root. Existing runtime capability evidence, not all calculations/other adapter support. Fresh actual current linked native grouped aggregate and window cases in 31/31 consolidated; provider/broader calculation gates separate. Actual current aggregate/read integration3/3 within scoped36 unique; provider/broader calculation remains.\n2026-12-29 17:40 KST: Existing neutral W1 generic direct source byte-preserved, current actual new ordinary HTTP latest tie group reassignment, withdrawal empty fallback, fresh listener restart and stable same-key replay, exact stored and served projections, restore. Actual HTTP1/1 and retained direct1/1 native PG17.12. No new import contract or installed SDK claim.\n2026-12-29 18:10 KST: Actual wide read shape support includes window sorting/typed Decimal/nullable nested JSON, real native candidate both branches. No wider calculation/adapter claim.\n2026-12-29 18:40 KST: PR89 actual native PG explicit nullable count/sum filters 60/60 on each old/formal, baseline56 valid nullable rejected,4 all nonnull accepted; valid nonnull/operation authorization and MySQL intentional unsupported normalized16 digest identical. Old code lacked range authority, actual independent nonnull false acceptance and corrected shared validator. Existing actual focused formal20/20 and old22/22, owner rules intact, no omission/new default or MySQL live proof.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "native/core",
+        "heartbeat_utc": "2026-12-29T09:40:00Z",
+        "expires_utc": "2026-12-29T10:10:00Z"
       },
-      "checkpoint_sha": "bd074868ee3d22aefb4b295c3cd076d87dc70fd9",
+      "checkpoint_sha": "e55bfc2c0baa10d14090ca7134815b3751769aeb",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
@@ -761,7 +775,10 @@
         "evidence/ordinary-measurement-reassignment-http-actual-2026-12-29.md",
         "evidence/ordinary-wide-projection-native-2026-12-29.md",
         "evidence/ordinary-wide-projection-main-native-2026-12-29.md",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/87"
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/87",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/89",
+        "evidence/nullable-aggregate-inputs-native-2026-12-29.md",
+        "evidence/nullable-aggregate-inputs-main-native-2026-12-29.md"
       ],
       "blocker": null
     },
@@ -776,17 +793,20 @@
       "previous_ids": [
         "EXEC-03"
       ],
-      "next": "Actual latest linked alternate PG ordinary internal transition effect create via direct and compose1/1, no dependent public create declaration, persisted identity/restart/replay; worker ctx/create and other maintained applicable ingress proof separate.\n2026-12-29 17:40 KST: Actual bounded approved domain closure two profiles+four dependent rows, other owner/item/nullable rows preserved, existing cache tags, real listener restart and replay, physical SQL exact (fixture identity only). Native PG1/1 scoped, no real account deletion or UI/SDK.",
+      "next": "Actual latest linked alternate PG ordinary internal transition effect create via direct and compose1/1, no dependent public create declaration, persisted identity/restart/replay; worker ctx/create and other maintained applicable ingress proof separate.\n2026-12-29 17:40 KST: Actual bounded approved domain closure two profiles+four dependent rows, other owner/item/nullable rows preserved, existing cache tags, real listener restart and replay, physical SQL exact (fixture identity only). Native PG1/1 scoped, no real account deletion or UI/SDK.\n2026-12-29 18:40 KST: PR91 new typed constant backfill rejects10 previously green invalid plans (of16), actual disposable approved baseline invalid Int stored1; actual candidate all16 reject before DDL; valid 10 fields and exact approved plan/facts digest unchanged, historical nonretroactive old Int retained. Formal21/21 old55/55 incl actual rollback/replay, capacity, identifier, online lock tests. Current other providers and complete data migration acceptance remain.",
       "lease": {
-        "owner": null,
-        "heartbeat_utc": null,
-        "expires_utc": null
+        "owner": "native/core",
+        "heartbeat_utc": "2026-12-29T09:40:00Z",
+        "expires_utc": "2026-12-29T10:10:00Z"
       },
-      "checkpoint_sha": "6fe74cd49dc4907df585a5e12b50381f49aedf02",
+      "checkpoint_sha": "e55bfc2c0baa10d14090ca7134815b3751769aeb",
       "evidence_refs": [
         "evidence/RC-01-package-B-C-gap-crosswalk-2026-12-28.md",
         "evidence/execution-checkpoint-2026-12-28.md",
-        "evidence/ordinary-studio-data-closure-actual-2026-12-29.md"
+        "evidence/ordinary-studio-data-closure-actual-2026-12-29.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/91",
+        "evidence/typed-constant-backfill-native-2026-12-29.md",
+        "evidence/typed-constant-backfill-main-native-2026-12-29.md"
       ],
       "blocker": "ENV: actual supported worker ingress/ctx create and other applicable adapters; existing ordinary native compose scoped."
     },
@@ -1548,16 +1568,21 @@
         "JOB-07",
         "JOB-08"
       ],
-      "next": "Native fixed-stage ordinary retryable job with declared policy, eventual success and exact effect/receipt under stable key; separate existing ordinary operator reconciliation and message DLQ/redrive tests in supported owned runner with controlled provider double. No automatic resending uncertain external result; generic unified job-DLQ semantics not established by message DLQ. Actual MySQL worker/redrive parity separate.",
+      "next": "Native fixed-stage ordinary retryable job with declared policy, eventual success and exact effect/receipt under stable key; separate existing ordinary operator reconciliation and message DLQ/redrive tests in supported owned runner with controlled provider double. No automatic resending uncertain external result; generic unified job-DLQ semantics not established by message DLQ. Actual MySQL worker/redrive parity separate.\n2026-12-29 18:40 KST: Actual PR90 typed generated result now validates exact existing job ID/operation, distinct jobs with same/empty output; actual 48 complete native-emitted local HTTP cases each, preserves generic descriptor-less path and request correlation. No actual Worker/native job execution or provider proof.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "a8212ef30dd3b1a1fd16704fa20141b501ab2923",
+      "checkpoint_sha": "e55bfc2c0baa10d14090ca7134815b3751769aeb",
       "evidence_refs": [
         "evidence/RC-01-package-D-gap-crosswalk-2026-12-28.md",
-        "evidence/execution-lease-reconciliation-2026-12-28.md"
+        "evidence/execution-lease-reconciliation-2026-12-28.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/88",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/90",
+        "evidence/sdk-generated-read-snapshot-main-native-2026-12-29.md",
+        "evidence/sdk-generated-job-identity-native-stage-2026-12-29.md",
+        "evidence/sdk-generated-job-identity-native-main-2026-12-29.md"
       ],
       "blocker": "ENV: actual supported isolated worker and delivery/reconciliation environment; existing pure proof only."
     },
@@ -2114,13 +2139,13 @@
         "DATA-18",
         "DATA-19"
       ],
-      "next": "Current actual nonempty multi-field partial patch2/2 both SDK/wires and read/persisted oracle, exact runtime supports omitted individual fields and explicit nullable null. Generated absent/empty whole values discrepancy and frozen Time/Url/default typing decisions remain. Fresh strict installed TS package5/5, Python154/154 clean wheel and mypy; no publication.\n2026-12-29 18:10 KST: PR86 old-main and formal actual Python typed read checks independent of empty/null result cardinality; old 56 subcase failures, actual scoped27/27 each, 60 direct +60 real HTTP and TS60/60 each. Additional actual native formal full generated modules using request snapshot: original 12/12 errors/failures (both ID modes), candidate Rust integration1/1 and 12 HTTP cases actual. No public type/fingerprint or CLI claim.",
+      "next": "Current actual nonempty multi-field partial patch2/2 both SDK/wires and read/persisted oracle, exact runtime supports omitted individual fields and explicit nullable null. Generated absent/empty whole values discrepancy and frozen Time/Url/default typing decisions remain. Fresh strict installed TS package5/5, Python154/154 clean wheel and mypy; no publication.\n2026-12-29 18:10 KST: PR86 old-main and formal actual Python typed read checks independent of empty/null result cardinality; old 56 subcase failures, actual scoped27/27 each, 60 direct +60 real HTTP and TS60/60 each. Additional actual native formal full generated modules using request snapshot: original 12/12 errors/failures (both ID modes), candidate Rust integration1/1 and 12 HTTP cases actual. No public type/fingerprint or CLI claim.\n2026-12-29 18:40 KST: Actual PR88 full native emitted both-layout Python contracts, baseline12 failures each, candidate12 real HTTP cases and native generator 1/1 each; exact sent snapshot. PR90 generated job result ID+operation guards, baseline18 failures each, corrected actual complete generator48 local HTTP cases and prior snapshot1/1 each. Dynamic generic descriptor-less path unchanged, no new public APIs, actual independent TS24/24. Further generated native input original container preflight (private candidate actual 190/190 each, baseline142) pending full emitted native proof.",
       "lease": {
         "owner": "sdk/dx",
-        "heartbeat_utc": "2026-12-29T09:10:00Z",
-        "expires_utc": "2026-12-29T09:40:00Z"
+        "heartbeat_utc": "2026-12-29T09:40:00Z",
+        "expires_utc": "2026-12-29T10:10:00Z"
       },
-      "checkpoint_sha": "bd074868ee3d22aefb4b295c3cd076d87dc70fd9",
+      "checkpoint_sha": "e55bfc2c0baa10d14090ca7134815b3751769aeb",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
@@ -2130,7 +2155,12 @@
         "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json",
         "evidence/sdk-python-read-cardinality-main-2026-12-29.md",
         "evidence/sdk-generated-read-snapshot-formal-native-2026-12-29.md",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/86"
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/86",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/88",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/90",
+        "evidence/sdk-generated-read-snapshot-main-native-2026-12-29.md",
+        "evidence/sdk-generated-job-identity-native-stage-2026-12-29.md",
+        "evidence/sdk-generated-job-identity-native-main-2026-12-29.md"
       ],
       "blocker": "Public type/fingerprint compatibility decision; continue unrelated work."
     },
@@ -2147,13 +2177,13 @@
         "RT-01",
         "OPS-06"
       ],
-      "next": "Actual current Python167/167 with strict mypy and wheel installation, Node injected GCS5/5, canned TS/Python parity40/40; native current relation/window6/6 and package5/5. Real provider/job/worker/browser/multi-adapter full coverage pending. Fresh actual current ordinary native27 plus4 offline, SDK13, Python154 and package5; real providers/worker remains.\n2026-12-29 17:10 KST: Actual PR65–80 compatible SDK progress: stream rejection, message nullable presence, route prefix, post-header interruption correlation, typed observational status, real loopback strict TS/Python. PR77 actual40/40, PR78 actual source-local154/154 each (full attempted158 had four environmental mistakes), PR79 actual45/45 pinned strict. Broader provider/runtime and codegen gate still separate.\n2026-12-29 18:10 KST: PR86 actual scoped Python/TS same projection rules, current actual complete formal generator bindings 1/1 after true 12 failing native-generated HTTP cases (6 false accept and6 false rejection); old-main standalone generator source ready, actual native verification underway. Provider/installed CLI/full gate separate.",
+      "next": "Actual current Python167/167 with strict mypy and wheel installation, Node injected GCS5/5, canned TS/Python parity40/40; native current relation/window6/6 and package5/5. Real provider/job/worker/browser/multi-adapter full coverage pending. Fresh actual current ordinary native27 plus4 offline, SDK13, Python154 and package5; real providers/worker remains.\n2026-12-29 17:10 KST: Actual PR65–80 compatible SDK progress: stream rejection, message nullable presence, route prefix, post-header interruption correlation, typed observational status, real loopback strict TS/Python. PR77 actual40/40, PR78 actual source-local154/154 each (full attempted158 had four environmental mistakes), PR79 actual45/45 pinned strict. Broader provider/runtime and codegen gate still separate.\n2026-12-29 18:10 KST: PR86 actual scoped Python/TS same projection rules, current actual complete formal generator bindings 1/1 after true 12 failing native-generated HTTP cases (6 false accept and6 false rejection); old-main standalone generator source ready, actual native verification underway. Provider/installed CLI/full gate separate.\n2026-12-29 18:40 KST: Actual PR88+90 complete native-generated modules both current layouts; explicit job identity and sent immutable snapshot. Existing job19/19 each, dynamic controls10, actual TS24/24, no Worker/native server/CLI/strict pinned or full RC. Continue generated caller input native test.",
       "lease": {
         "owner": "sdk/dx",
-        "heartbeat_utc": "2026-12-29T09:10:00Z",
-        "expires_utc": "2026-12-29T09:40:00Z"
+        "heartbeat_utc": "2026-12-29T09:40:00Z",
+        "expires_utc": "2026-12-29T10:10:00Z"
       },
-      "checkpoint_sha": "bd074868ee3d22aefb4b295c3cd076d87dc70fd9",
+      "checkpoint_sha": "e55bfc2c0baa10d14090ca7134815b3751769aeb",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/45",
@@ -2168,7 +2198,12 @@
         "evidence/cross-sdk-stream-business-parity-2026-12-29.md",
         "evidence/sdk-python-read-cardinality-main-2026-12-29.md",
         "evidence/sdk-generated-read-snapshot-formal-native-2026-12-29.md",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/86"
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/86",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/88",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/90",
+        "evidence/sdk-generated-read-snapshot-main-native-2026-12-29.md",
+        "evidence/sdk-generated-job-identity-native-stage-2026-12-29.md",
+        "evidence/sdk-generated-job-identity-native-main-2026-12-29.md"
       ],
       "blocker": "Actual current generated SDK CLI, package smoke, provider/worker/multi-adapter and final RC missing; D2 public type corrections undecided."
     },
@@ -2184,13 +2219,13 @@
         "EXEC-01",
         "OPS-02"
       ],
-      "next": "Actual current window Time read parity native PG/TS/Python 4/4 both wires, compiled codegen4/4, canonical/legacy/language unblessed4/4; independent TS3/3 and Python2/2. More canonical coverage, full RC and actual other adapters pending. Corrected caller projection design pending decision, standalone nonempty patch type feasibility TS/mypy each7 accepts+6 rejects, no generated product output/contract/fingerprint implementation. Fresh actual canonical/legacy/language nonbless4/4 tracked bytes unchanged with actual explicit unset, SDK13/13; D2 new caller projection/other adapters still pending.\n2026-12-29 18:10 KST: Actual formal Rust native generator emitted complete both-wire Python with exact fixture, parsed Python 3.9 grammar under Python3.12 and exercised real local HTTP snapshot parity, baseline12 failed candidate12 passed. Old native pending, not full generated sources/fingerprints acceptance or actual 3.9 interpreter.",
+      "next": "Actual current window Time read parity native PG/TS/Python 4/4 both wires, compiled codegen4/4, canonical/legacy/language unblessed4/4; independent TS3/3 and Python2/2. More canonical coverage, full RC and actual other adapters pending. Corrected caller projection design pending decision, standalone nonempty patch type feasibility TS/mypy each7 accepts+6 rejects, no generated product output/contract/fingerprint implementation. Fresh actual canonical/legacy/language nonbless4/4 tracked bytes unchanged with actual explicit unset, SDK13/13; D2 new caller projection/other adapters still pending.\n2026-12-29 18:10 KST: Actual formal Rust native generator emitted complete both-wire Python with exact fixture, parsed Python 3.9 grammar under Python3.12 and exercised real local HTTP snapshot parity, baseline12 failed candidate12 passed. Old native pending, not full generated sources/fingerprints acceptance or actual 3.9 interpreter.\n2026-12-29 18:40 KST: Actual full generator output Python3.9 grammar checked under Python3.12, actual local HTTP fixture 12/48 cases each exact current old/formal code generators. No claimed actual Python3.9, full CLI generation, installed final packages or D2 change.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "bd074868ee3d22aefb4b295c3cd076d87dc70fd9",
+      "checkpoint_sha": "e55bfc2c0baa10d14090ca7134815b3751769aeb",
       "evidence_refs": [
         "evidence/execution-checkpoint-2026-12-28.md",
         "proposals/SDK-D2-corrected-caller-projection-draft.md",
@@ -2199,7 +2234,12 @@
         "evidence/fresh-exact-candidate-2026-12-28/library-receipt.json",
         "evidence/sdk-python-read-cardinality-main-2026-12-29.md",
         "evidence/sdk-generated-read-snapshot-formal-native-2026-12-29.md",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/86"
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/86",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/88",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/90",
+        "evidence/sdk-generated-read-snapshot-main-native-2026-12-29.md",
+        "evidence/sdk-generated-job-identity-native-stage-2026-12-29.md",
+        "evidence/sdk-generated-job-identity-native-main-2026-12-29.md"
       ],
       "blocker": "DECISION: D2 corrected caller projection; ENV: supported other adapter and full current RC. Existing fingerprints unchanged."
     },
@@ -2520,18 +2560,21 @@
         "OPS-07",
         "OPS-08"
       ],
-      "next": "Existing readiness/preflight/diagnostics and deployment operations docs, current corrected known-stage worker diagnostic and actual bounded offline DEFAULT-03 reports (aip-service/src/preflight.rs, product/OPERATIONS.md). Prior scheduler/planner local CPU evidence is unrelated. Need actual current ordinary service restart/degraded readiness, trace/queue/budget/log evidence and operator recovery using documented controls; actual production load/worker provider unverified.",
+      "next": "Existing readiness/preflight/diagnostics and deployment operations docs, current corrected known-stage worker diagnostic and actual bounded offline DEFAULT-03 reports (aip-service/src/preflight.rs, product/OPERATIONS.md). Prior scheduler/planner local CPU evidence is unrelated. Need actual current ordinary service restart/degraded readiness, trace/queue/budget/log evidence and operator recovery using documented controls; actual production load/worker provider unverified.\n2026-12-29 18:40 KST: PR91 preserves exact reviewed approved backfill plan and known valid behavior; actual baseline invalid persistence in disposable fixture blocked before plan by candidate. Existing chunk rollback/replay, sidecar, schema and lock tests pass on both scopes. No broad migration/import or production gate claim.",
       "lease": {
         "owner": null,
         "heartbeat_utc": null,
         "expires_utc": null
       },
-      "checkpoint_sha": "faa840111b6fe59f4ffff527c2a988bda9bc0b90",
+      "checkpoint_sha": "e55bfc2c0baa10d14090ca7134815b3751769aeb",
       "evidence_refs": [
         "evidence/RC-01-crosswalk.md",
         "evidence/execution-checkpoint-2026-12-28.md",
         "evidence/DEFAULT-03-preflight-visibility.md",
-        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md"
+        "evidence/RC-01-package-E-G-gap-crosswalk-2026-12-28.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/91",
+        "evidence/typed-constant-backfill-native-2026-12-29.md",
+        "evidence/typed-constant-backfill-main-native-2026-12-29.md"
       ],
       "blocker": "ENV: supported managed worker and current hosted full operational environment unavailable; available PG diagnostics can continue."
     },
@@ -2796,13 +2839,13 @@
         "G-05",
         "APP-10"
       ],
-      "next": "Exact current required RC not run; prior adc4b691 run52199483062 3/6 and old required workflows still invoke removed porting tree. Historical 7262182b RC success is historical only. Use current full fixed SHA manual workflow and actual required jobs, preserve exact gates until reviewed equivalent independent assertions/approved historical scope. Offline receipt consistency validates shape only, not truth. No full RC or skip waiver claimed. Actual offline structural RC and receipt consistency tests62/62; mocked/shape-only, not real hosted RC. Exact complete semantic matrix13/13 and contract5/5 scoped proof only. Fresh exact candidate local compile21, consolidated library829/0/3, default linked ordinary31/31 native/offline and integration71/71; local independent scope only, exact current required hosted RC still not executed. Fresh exact default CLI independent ordinary supported worker preflight failed closed on refreshed environment and real PG17.12; no invocation/retry/bypass. Actual worker environment remains unavailable. Fresh exact current same product source combined mysql+external-brokers CLI linked actual2m57 and ordinary PG/offline31/31 identical to default including logged records; offline default MySQL refusal vs combined declaration preflight ready. No real optional provider runtime or pinned/hosted gate claim. Current exact additional relational/sequence integration36/36 unique includes existing R1/S1/W1 families; no current hosted full gate or equivalence.\n2026-12-29 17:10 KST: Current stage exact manual workflow_dispatch 0 and main 0. Many scoped actual linked and PG proofs through PR80/stage; no full exact current RC. Old-core source cleanup/mandatory gate equivalence still incomplete. No closed gate or status changed.\n2026-12-29 17:40 KST: Local purification recorder actual8/8 six trusted command stages, wrong/missing/skip/fail/timeout/output cap/changed source and IO cleanup, existing validator17/17 unchanged wrapper. This is local evidence collection only, not RC execution. Actual current hosted exact runs0/0. Scoped PG gallery, bounded domain closure, latest HTTP and retained direct tests passed. Existing configured event probe failed environment before scenario, no bypass.\n2026-12-29 18:10 KST: Current exact 103 row statuses unchanged; hosted manual workflow_dispatch main0/formal0. Actual existing stable wide reads, real mapped verifier and generated emit source proof added, old required gate equivalence, Worker isolation, providers, pinned toolchains and full RC unresolved. Preserve gates and all failures.",
+      "next": "Exact current required RC not run; prior adc4b691 run52199483062 3/6 and old required workflows still invoke removed porting tree. Historical 7262182b RC success is historical only. Use current full fixed SHA manual workflow and actual required jobs, preserve exact gates until reviewed equivalent independent assertions/approved historical scope. Offline receipt consistency validates shape only, not truth. No full RC or skip waiver claimed. Actual offline structural RC and receipt consistency tests62/62; mocked/shape-only, not real hosted RC. Exact complete semantic matrix13/13 and contract5/5 scoped proof only. Fresh exact candidate local compile21, consolidated library829/0/3, default linked ordinary31/31 native/offline and integration71/71; local independent scope only, exact current required hosted RC still not executed. Fresh exact default CLI independent ordinary supported worker preflight failed closed on refreshed environment and real PG17.12; no invocation/retry/bypass. Actual worker environment remains unavailable. Fresh exact current same product source combined mysql+external-brokers CLI linked actual2m57 and ordinary PG/offline31/31 identical to default including logged records; offline default MySQL refusal vs combined declaration preflight ready. No real optional provider runtime or pinned/hosted gate claim. Current exact additional relational/sequence integration36/36 unique includes existing R1/S1/W1 families; no current hosted full gate or equivalence.\n2026-12-29 17:10 KST: Current stage exact manual workflow_dispatch 0 and main 0. Many scoped actual linked and PG proofs through PR80/stage; no full exact current RC. Old-core source cleanup/mandatory gate equivalence still incomplete. No closed gate or status changed.\n2026-12-29 17:40 KST: Local purification recorder actual8/8 six trusted command stages, wrong/missing/skip/fail/timeout/output cap/changed source and IO cleanup, existing validator17/17 unchanged wrapper. This is local evidence collection only, not RC execution. Actual current hosted exact runs0/0. Scoped PG gallery, bounded domain closure, latest HTTP and retained direct tests passed. Existing configured event probe failed environment before scenario, no bypass.\n2026-12-29 18:10 KST: Current exact 103 row statuses unchanged; hosted manual workflow_dispatch main0/formal0. Actual existing stable wide reads, real mapped verifier and generated emit source proof added, old required gate equivalence, Worker isolation, providers, pinned toolchains and full RC unresolved. Preserve gates and all failures.\n2026-12-29 18:40 KST: Now exact current main/stage hosted manual workflow_dispatch 0/0, canonical103 statuses unchanged. Actual PR88/89/90/91 current substantive verified scoped native/pure proof; exact pinned full current RC, Worker/isolation, MySQL/providers, public questions, historical gate equivalence and release outstanding.",
       "lease": {
         "owner": "supervisor",
-        "heartbeat_utc": "2026-12-29T09:10:00Z",
-        "expires_utc": "2026-12-29T09:40:00Z"
+        "heartbeat_utc": "2026-12-29T09:40:00Z",
+        "expires_utc": "2026-12-29T10:10:00Z"
       },
-      "checkpoint_sha": "bd074868ee3d22aefb4b295c3cd076d87dc70fd9",
+      "checkpoint_sha": "e55bfc2c0baa10d14090ca7134815b3751769aeb",
       "evidence_refs": [
         "evidence/CLEAN-RC-legacy-gate-equivalence-2026-12-28.md",
         "evidence/RC-01-crosswalk.md",
@@ -2832,7 +2875,18 @@
         "evidence/rc-formal-artifact-source-inventory-main-2026-12-29.md",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/83",
         "https://github.com/winterholic/Application-Intent-Protocol/pull/84",
-        "https://github.com/winterholic/Application-Intent-Protocol/pull/85"
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/85",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/88",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/90",
+        "evidence/sdk-generated-read-snapshot-main-native-2026-12-29.md",
+        "evidence/sdk-generated-job-identity-native-stage-2026-12-29.md",
+        "evidence/sdk-generated-job-identity-native-main-2026-12-29.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/89",
+        "evidence/nullable-aggregate-inputs-native-2026-12-29.md",
+        "evidence/nullable-aggregate-inputs-main-native-2026-12-29.md",
+        "https://github.com/winterholic/Application-Intent-Protocol/pull/91",
+        "evidence/typed-constant-backfill-native-2026-12-29.md",
+        "evidence/typed-constant-backfill-main-native-2026-12-29.md"
       ],
       "blocker": "ENV: manual hosted dispatch unavailable and real Chromium/Docker/MySQL/worker environment unavailable. DECISION: old mandatory gate equivalence/experimental retired scope pending."
     },
@@ -2920,11 +2974,11 @@
       "blocker": "DEPENDENCY: actual G1–G9 independent fixed-SHA evidence. DECISION: owner release approval separate."
     }
   },
-  "updated_utc": "2026-12-29T09:10:00Z",
+  "updated_utc": "2026-12-29T09:40:00Z",
   "checkpoint_branch": "integrate/aip-purification-recovery-1228",
-  "source_checkpoint": "bd074868ee3d22aefb4b295c3cd076d87dc70fd9",
-  "current_state": "RELEASE_BLOCKED. Exact latest main/formal hosted manual workflow_dispatch 0/0; stable compatible product improvements and scoped native evidence only, no full current RC, mandatory legacy gate equivalence/retirement and public decisions outstanding.",
-  "latest_main_checkpoint": "1b1bc680e5f452918539e7038f5749f942b6a91f",
+  "source_checkpoint": "e55bfc2c0baa10d14090ca7134815b3751769aeb",
+  "current_state": "RELEASE_BLOCKED. Actual scoped native and SDK improvements verified on both layouts. Exact current hosted workflow_dispatch counts 0/0; mandatory legacy equivalence, new product semantics/public decisions, Worker/providers, pinned full RC and release approval remain unresolved.",
+  "latest_main_checkpoint": "7a01277c3f3246897967566e5cee61c180fd8f2f",
   "canonical_checklist_base_sha256": "02da74fded56bac64eff53cb14f3ff60c1dc851a38f0a9a00d82137063f5cbf5",
   "canonical_status_note": "Candidate PHI-01/02/03 + RC-01 documentary and ARCH-01 integrated graph/build DONE (5), 48 IN_PROGRESS,50 BASELINE_REVIEW. Main 3 documentary DONE,19 IN_PROGRESS,81 BASELINE_REVIEW. Exact 103 rows on each, no status/priority/acceptance changes.",
   "canonical_main_baseline": "f5cf84cf111d59381efc84b17fc2e252775ad460",
