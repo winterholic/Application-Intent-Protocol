@@ -567,12 +567,9 @@ fn check_typed(facts: &Value, ty: &str, v: &Value) -> bool {
                 !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
             }
         }
-        ("Int64", v) => aip_read::scalar::valid_int64(v),
-        ("Float", v) => aip_read::scalar::valid_float(v),
-        (t, v) if t.starts_with("List<") => aip_read::scalar::valid_list(t, v),
-        (t, v) if t.starts_with("Record<") => aip_read::scalar::valid_record(t, v),
         // Worker payloads keep their spelling; scalar parsing only validates the shared domain.
-        _ => aip_read::scalar::parse(facts, base, v).is_ok(),
+        _ => aip_definition::value_domain::extension_value_validity(base, v)
+            .unwrap_or_else(|| aip_read::scalar::parse(facts, base, v).is_ok()),
     }
 }
 
@@ -622,15 +619,8 @@ fn check_read_value(facts: &Value, ty: &str, value: &Value, wire: IdWire, output
         }
         return aip_read::id_wire::parse_id(value, wire).map(|_| ()).map_err(|error| if output { Reject { code, msg: error.msg } } else { error });
     }
-    if matches!(base, "Int64" | "Float") {
-        let valid = if base == "Int64" { aip_read::scalar::valid_int64(value) } else { aip_read::scalar::valid_float(value) };
+    if let Some(valid) = aip_definition::value_domain::extension_value_validity(base, value) {
         return if valid { Ok(()) } else { rej(code, format!("값이 {ty} 형식과 다름")) };
-    }
-    if base.starts_with("Record<") {
-        return if aip_read::scalar::valid_record(base, value) { Ok(()) } else { rej(code, format!("값이 {ty} 형식과 다름")) };
-    }
-    if base.starts_with("List<") {
-        return if aip_read::scalar::valid_list(base, value) { Ok(()) } else { rej(code, format!("값이 {ty} 형식과 다름")) };
     }
     if base == "Int" && !value.as_i64().is_some_and(|n| (-aip_read::id_wire::MAX_SAFE_ID..=aip_read::id_wire::MAX_SAFE_ID).contains(&n)) {
         return rej(code, "Int는 JavaScript 안전 정수 범위여야 함");

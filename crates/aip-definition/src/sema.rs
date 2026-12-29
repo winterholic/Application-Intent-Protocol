@@ -62,54 +62,7 @@ impl TT {
     }
 }
 
-/// Canonical descriptor shared by the compiler and downstream validators.
-pub fn list_type(ty: &str) -> Option<(&str, u8)> {
-    let (element, max) = ty.strip_prefix("List<")?.strip_suffix('>')?.split_once(',')?;
-    if !matches!(element, "Text" | "Int" | "Bool") || max.starts_with('0') || !max.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let max = max.parse::<u8>().ok()?;
-    (1..=64).contains(&max).then_some((element, max))
-}
-
-pub type RecordField = (String, bool, String);
-
-pub fn record_key(name: &str) -> bool {
-    let mut bytes = name.bytes();
-    name.len() <= 64
-        && bytes.next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        && !matches!(name, "__proto__" | "constructor" | "prototype")
-}
-
-/// Parse the canonical, bounded normalized descriptor, not arbitrary JSON schema.
-pub fn record_type(ty: &str) -> Option<Vec<RecordField>> {
-    fn parse(ty: &str, depth: u8) -> Option<Vec<RecordField>> {
-        if depth > 2 || ty.len() > 16_384 {
-            return None;
-        }
-        let body = ty.strip_prefix("Record<")?.strip_suffix('>')?;
-        let fields: Vec<RecordField> = serde_json::from_str(body).ok()?;
-        if fields.is_empty() || fields.len() > 8 || serde_json::to_string(&fields).ok()?.as_str() != body {
-            return None;
-        }
-        if fields.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
-            return None;
-        }
-        for (name, _, field_ty) in &fields {
-            let base = field_ty.strip_suffix('?').unwrap_or(field_ty);
-            if !record_key(name) {
-                return None;
-            }
-            if matches!(base, "Text" | "Int" | "Bool") || list_type(base).is_some_and(|(_, max)| max <= 8) {
-                continue;
-            }
-            parse(base, depth + 1)?;
-        }
-        Some(fields)
-    }
-    parse(ty, 1)
-}
+pub use crate::value_domain::{list_type, record_key, record_type, RecordField};
 
 pub fn valid_email(s: &str) -> bool {
     if s.contains('\0') || s.chars().any(char::is_whitespace) {

@@ -16,6 +16,7 @@ mod policy_advice;
 pub mod sema;
 mod string_literal;
 pub mod syntax_card;
+pub mod value_domain;
 
 use diag::Diag;
 use extract::Host;

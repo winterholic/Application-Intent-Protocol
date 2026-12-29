@@ -80,51 +80,8 @@ pub fn validate_range(field: &Value, value: &Value, code: &'static str) -> Resul
     Ok(())
 }
 
-/// Exact signed i64 values are canonical decimal strings on every wire.
-pub fn valid_int64(value: &Value) -> bool {
-    value.as_str().is_some_and(|s| s.len() <= 20 && s.parse::<i64>().is_ok_and(|n| n.to_string() == s))
-}
-
-/// Approximate binary64 values are JSON numbers, never strings or nonfinite values.
-pub fn valid_float(value: &Value) -> bool {
-    value.as_f64().is_some_and(f64::is_finite)
-}
-
-/// Extension lists have an identical wire domain across Rust, JavaScript and Python.
-/// They are not SQL values or database column types.
-pub fn valid_list(ty: &str, value: &Value) -> bool {
-    let Some((element, max)) = aip_definition::sema::list_type(ty) else { return false };
-    let Some(items) = value.as_array() else { return false };
-    items.len() <= usize::from(max)
-        && items.iter().all(|item| match element {
-            "Text" => item.as_str().is_some_and(|s| s.len() <= 4096 && !s.contains('\0')),
-            "Int" => item.as_i64().is_some_and(|n| (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(&n)),
-            "Bool" => item.is_boolean(),
-            _ => false,
-        })
-}
-
-/// Records are worker values only, with optional keys distinct from nullable values.
-pub fn valid_record(ty: &str, value: &Value) -> bool {
-    let Some(fields) = aip_definition::sema::record_type(ty) else { return false };
-    let Some(object) = value.as_object() else { return false };
-    object.keys().all(|key| fields.iter().any(|(name, _, _)| name == key))
-        && fields.iter().all(|(name, optional, ty)| {
-            let Some(item) = object.get(name) else { return *optional };
-            let base = ty.strip_suffix('?').unwrap_or(ty);
-            if item.is_null() {
-                return ty.ends_with('?');
-            }
-            match base {
-                "Text" => item.as_str().is_some_and(|s| s.len() <= 4096 && !s.contains('\0')),
-                "Int" => item.as_i64().is_some_and(|n| (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(&n)),
-                "Bool" => item.is_boolean(),
-                _ if base.starts_with("List<") => valid_list(base, item),
-                _ if base.starts_with("Record<") => valid_record(base, item),
-                _ => false,
-            }
-        })
-}
+// Compatibility exports; extension value domains are independent of SQL conversion.
+pub use aip_definition::value_domain::{valid_float, valid_int64, valid_list, valid_record};
 
 pub fn parse(facts: &Value, ty: &str, value: &Value) -> Result<(String, &'static str), Reject> {
     let base = ty.trim_end_matches('?');
