@@ -1,0 +1,448 @@
+[
+  {
+    "name": "valid",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 0
+      },
+      "update": {
+        "values": {
+          "label": "next"
+        },
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 2
+        }
+      }
+    },
+    "code": null
+  },
+  {
+    "name": "omitted non-key candidate remains structural only",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready"
+      },
+      "update": {
+        "values": {
+          "label": "next"
+        },
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 2
+        }
+      }
+    },
+    "code": null
+  },
+  {
+    "name": "missing conflict key",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "label": "ready",
+        "reading": 0
+      },
+      "update": {
+        "values": {
+          "label": "next"
+        },
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 2
+        }
+      }
+    },
+    "code": "WIRE.BAD_VALUE"
+  },
+  {
+    "name": "unexposed create member",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 0,
+        "unexpected": "ignored"
+      },
+      "update": {
+        "values": {
+          "label": "next"
+        },
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 2
+        }
+      }
+    },
+    "code": "WIRE.FIELD_NOT_EXPOSED"
+  },
+  {
+    "name": "create integer range",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 101
+      },
+      "update": {
+        "values": {
+          "label": "next"
+        },
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 2
+        }
+      }
+    },
+    "code": "WIRE.BAD_VALUE"
+  },
+  {
+    "name": "create text range",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "abcdefghijkl",
+        "reading": 0
+      },
+      "update": {
+        "values": {
+          "label": "next"
+        },
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 2
+        }
+      }
+    },
+    "code": "WIRE.BAD_VALUE"
+  },
+  {
+    "name": "create wrong scalar",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": "0"
+      },
+      "update": {
+        "values": {
+          "label": "next"
+        },
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 2
+        }
+      }
+    },
+    "code": "WIRE.BAD_VALUE"
+  },
+  {
+    "name": "unknown update key",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 0
+      },
+      "update": {
+        "values": {
+          "label": "next"
+        },
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 2
+        },
+        "unexpected": {}
+      }
+    },
+    "code": "WIRE.UNKNOWN_KEY"
+  },
+  {
+    "name": "update missing values",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 0
+      },
+      "update": {
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 2
+        }
+      }
+    },
+    "code": "WIRE.BAD_REQUEST"
+  },
+  {
+    "name": "update empty values",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 0
+      },
+      "update": {
+        "values": {},
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 2
+        }
+      }
+    },
+    "code": "WIRE.BAD_VALUE"
+  },
+  {
+    "name": "update unexposed field",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 0
+      },
+      "update": {
+        "values": {
+          "serial": "new"
+        },
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 2
+        }
+      }
+    },
+    "code": "WIRE.FIELD_NOT_EXPOSED"
+  },
+  {
+    "name": "update text range",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 0
+      },
+      "update": {
+        "values": {
+          "label": "abcdefghijkl"
+        },
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 2
+        }
+      }
+    },
+    "code": "WIRE.BAD_VALUE"
+  },
+  {
+    "name": "update missing expect",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 0
+      },
+      "update": {
+        "values": {
+          "label": "next"
+        },
+        "input": {
+          "delta": 2
+        }
+      }
+    },
+    "code": "WIRE.BAD_REQUEST"
+  },
+  {
+    "name": "update wrong expected scalar",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 0
+      },
+      "update": {
+        "values": {
+          "label": "next"
+        },
+        "expect": {
+          "reading": "0"
+        },
+        "input": {
+          "delta": 2
+        }
+      }
+    },
+    "code": "WIRE.BAD_VALUE"
+  },
+  {
+    "name": "update missing input",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 0
+      },
+      "update": {
+        "values": {
+          "label": "next"
+        },
+        "expect": {
+          "reading": 0
+        }
+      }
+    },
+    "code": "WIRE.BAD_VALUE"
+  },
+  {
+    "name": "update unknown input",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 0
+      },
+      "update": {
+        "values": {
+          "label": "next"
+        },
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 2,
+          "extra": 1
+        }
+      }
+    },
+    "code": "WIRE.FIELD_NOT_EXPOSED"
+  },
+  {
+    "name": "update input range",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 0
+      },
+      "update": {
+        "values": {
+          "label": "next"
+        },
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 4
+        }
+      }
+    },
+    "code": "WIRE.BAD_VALUE"
+  },
+  {
+    "name": "update input wrong scalar",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 0
+      },
+      "update": {
+        "values": {
+          "label": "next"
+        },
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": "2"
+        }
+      }
+    },
+    "code": "WIRE.BAD_VALUE"
+  },
+  {
+    "name": "runtime validation order update before create literal",
+    "request": {
+      "upsert": "Calibration",
+      "values": {
+        "owner": "1",
+        "serial": "probe",
+        "label": "ready",
+        "reading": 101
+      },
+      "update": {
+        "values": {
+          "serial": "new"
+        },
+        "expect": {
+          "reading": 0
+        },
+        "input": {
+          "delta": 2
+        }
+      }
+    },
+    "code": "WIRE.FIELD_NOT_EXPOSED"
+  }
+]
