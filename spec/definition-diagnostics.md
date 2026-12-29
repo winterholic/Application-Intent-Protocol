@@ -817,8 +817,8 @@ a check option that does not exist
 
 an expose read that no caller can reach (advisory)
 
-- 원인: Not an error: the definition is accepted. An `expose read` without `budget` is only a target of another resource's `traverse`; when no resource traverses it, every read of it fails at run time with WIRE.NOT_ROOT_QUERYABLE. The usual cause is a forgotten `budget`.
-- 수정: Add `budget { rows N; depth 1; deadline 2s; cost N }` to the `expose read` to make it readable on its own, or traverse it from the resource that should embed it.
+- 원인: Not an error: the definition is accepted. An `expose read` without `budget` is a traversal target, not a read root (a direct read returns WIRE.NOT_ROOT_QUERYABLE). If no root has a declared projection path to it within the depth and nested select rules, the read is structurally unreachable. This advisory does not check authorization or cost.
+- 수정: Add `budget { rows N; depth 1; deadline 2s; cost N }` if it should be readable on its own, or check the traversal path, enclosing select lists and root depth budget.
 
 ```aip
 actor Member

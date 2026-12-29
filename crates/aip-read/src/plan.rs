@@ -1469,7 +1469,7 @@ fn plan_traverse_one(
     let so = sub.as_object().ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: "traverse 값은 객체".into() })?;
     keys(so, &["select"], "traverse")?;
     let tsel = so.get("select").and_then(Value::as_array).ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: "traverse select 필요".into() })?;
-    if depth > counts.max_depth || depth > 4 {
+    if depth > counts.max_depth || depth > aip_definition::read_shape::MAX_TO_ONE_DEPTH {
         return rej("WIRE.DEPTH_EXCEEDED", format!("관계 깊이 {depth} exceeds declared or hard limit"));
     }
     if depth > 2 && dialect.is_mysql() {
@@ -1491,7 +1491,7 @@ fn plan_traverse_one(
     let mut seen_target = std::collections::HashSet::new();
     for x in tsel {
         if let Some(nested) = x.as_object() {
-            if depth >= counts.max_depth || depth >= 4 {
+            if depth >= counts.max_depth || depth >= aip_definition::read_shape::MAX_TO_ONE_DEPTH {
                 return rej("WIRE.DEPTH_EXCEEDED", "nested traversal exceeds the root depth budget");
             }
             if nested.len() != 1 {
@@ -1501,7 +1501,7 @@ fn plan_traverse_one(
             if !seen_target.insert(name.as_str()) {
                 return rej("WIRE.DUPLICATE", format!("select `{name}` 중복"));
             }
-            if !tr["select"].as_array().unwrap().iter().any(|f| f.as_str() == Some(name.as_str())) || tf["exposeRead"]["traverse"][name].is_null() {
+            if !aip_definition::read_shape::nested_to_one_allowed(tr, &tf["exposeRead"], name) {
                 return rej("WIRE.TRAVERSE_NOT_ALLOWED", "nested relation must be allowed by both declared traversals");
             }
             let (join, expr, ty) = plan_traverse_one(cx, target, name, selection, &ta, depth + 1, counts)?;
