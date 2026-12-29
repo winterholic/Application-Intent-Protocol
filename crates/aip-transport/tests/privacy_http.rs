@@ -1471,13 +1471,58 @@ async fn mailpit_messages_to(http: &str, address: &str) -> Vec<Value> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_verification_code_reaches_a_mailbox_over_smtp_and_confirms_and_a_refusing_relay_is_not_a_delivery() {
     let Some((http, smtp)) = mailpit() else { return };
+    assert_mailpit_delivery_and_refusal(http, smtp, verification_setup).await;
+}
+
+/// Ordinary contact verification has no need for an extension or a worker.
+/// Keep the original extension-bearing audit fixture and its mandatory gate.
+/// This independent source is a genuinely no-extension application with only
+/// the existing Member principal and the existing verification configuration.
+fn ordinary_mailpit_setup(floor_ms: u64) -> Setup {
+    Setup {
+        source: r#"
+resource Member {
+  fields { id: Id; display: Text }
+  rows read when id = actor
+}
+actor Member
+"#,
+        extensions: false,
+        seed: "INSERT INTO {schema}.member(id,display) VALUES(1,'Fixture member'); \
+               INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','owner',1);",
+        ..verification_setup(floor_ms)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: requires disposable local Mailpit and PostgreSQL; explicit fixture selection"]
+async fn ordinary_member_contact_verification_reaches_local_mailpit_without_extensions() {
+    let (http, smtp) = mailpit().expect("the explicit live fixture must not skip");
+    let endpoint = reqwest::Url::parse(&http).expect("local fixture HTTP endpoint");
+    assert_eq!(endpoint.scheme(), "http");
+    assert_eq!(endpoint.host_str(), Some("127.0.0.1"));
+    assert!(endpoint.port().is_some_and(|port| port > 1024));
+    assert!(endpoint.username().is_empty() && endpoint.password().is_none());
+    assert_eq!(endpoint.path(), "/");
+    assert!(endpoint.query().is_none() && endpoint.fragment().is_none());
+    assert!(smtp.ip().is_loopback() && smtp.port() > 1024);
+    let setup = ordinary_mailpit_setup(0);
+    assert!(!setup.extensions);
+    let facts = load_str(setup.source, Form::A).unwrap().execution;
+    assert!(facts["resources"].as_object().unwrap().values().all(|resource|
+        resource["extensions"].as_object().is_none_or(|extensions| extensions.is_empty())));
+    assert!(facts["operations"].as_object().is_none_or(|operations| operations.is_empty()));
+    assert_mailpit_delivery_and_refusal(http, smtp, ordinary_mailpit_setup).await;
+}
+
+async fn assert_mailpit_delivery_and_refusal(http: String, smtp: std::net::SocketAddr, setup: fn(u64) -> Setup) {
     let address = format!(
         "res3-{}-{}@example.test",
         std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
     );
     {
-        let f = fixture_with(Setup { mail_relay: Some(smtp), ..verification_setup(0) }).await;
+        let f = fixture_with(Setup { mail_relay: Some(smtp), ..setup(0) }).await;
         let started = post_as(f.addr, "owner", "/verify/start", &f.fp, json!({"purpose":"contact_email","target":address}), &[]).await;
         assert_eq!(started["accepted"], true, "{started}");
         assert!(!started.to_string().contains("code\":\""), "the start answer never carries the code: {started}");
@@ -1522,7 +1567,7 @@ async fn a_verification_code_reaches_a_mailbox_over_smtp_and_confirms_and_a_refu
         listener.local_addr().unwrap()
     };
     let nobody = format!("res3-nobody-{}@example.test", std::process::id());
-    let f = fixture_with(Setup { mail_relay: Some(dead), ..verification_setup(0) }).await;
+    let f = fixture_with(Setup { mail_relay: Some(dead), ..setup(0) }).await;
     let started = post_as(f.addr, "owner", "/verify/start", &f.fp, json!({"purpose":"contact_email","target":nobody}), &[]).await;
     assert_eq!(started["accepted"], true, "{started}");
     let mut state = String::new();

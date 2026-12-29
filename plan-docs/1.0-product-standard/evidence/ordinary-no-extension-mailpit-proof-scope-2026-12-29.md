@@ -1,0 +1,13 @@
+# Additional ordinary no-extension Member contact verification — real local gateway/SMTP Mailpit proof
+
+Source f0e9b79162ce41e2fda20be6f0fb6e864d27a836; baseline original privacy_http retains its audit.aip extension-bearing domain and existing Worker startup requirement. Existing SEC-13 was explicitly designed as a signed HTTP delivery-gateway contract, not native SMTP/SMS or real external provider integration; the ordinary worker notification fixture is a separate HTTP sink, not SMTP.
+
+New independently configured neutral Member-only application declares no extensions and no operations. Its genuine supported listener startup has no extension runtime to launch; no probe, production gate, auth logic or Worker setting is bypassed. It uses the same existing privacy runtime, signed local reference gateway, actual SMTP client, and exact existing delivery/confirmation/refused-relay assertions factored into a shared test helper. Existing original test name, attributes, extension-bearing setup, assertions and optional/CI-required fixture behavior are unchanged. New explicit live test uses its own fresh fixture principal, no account or credentials outside disposable DB, local high-port loopback HTTP/SMTP endpoint checks, and fails rather than skipping if required Mailpit is absent.
+
+Official existing worker-jobs-linux.yml fixture pins axllent/mailpit:v1.31.6. Use the exact official Mailpit v1.31.6 local release or image (verify version/provenance), isolated storage, no external relay/forwarding, local-only API and SMTP. Existing fixture values AIP_MAILPIT_URL=http://127.0.0.1:<high-api-port>, AIP_MAILPIT_SMTP=127.0.0.1:<high-smtp-port>, AIP_REQUIRE_MAILPIT=1; actual ready check /api/v1/info at that known loopback endpoint. Keep local requests local (no external proxy). Dedicated matching PostgreSQL AIP_TEST_DATABASE_URL/AIP_TEST_ADMIN_URL and original strict-db guard unchanged. All addresses are reserved example.test, not real email.
+
+Exact new target:
+```
+cargo test -p aip-transport --locked --test privacy_http -- --ignored --exact --test-threads=1 ordinary_member_contact_verification_reaches_local_mailpit_without_extensions
+```
+Expected one actual selected test. Positive actual signed delivery into local SMTP mailbox and confirmation, exactly one local message and terminal SENT; unavailable fixture relay separately remains UNKNOWN and nothing is delivered. No real account/password/login provider, worker-backed notification, generic SMTP adapter, timing/attack reproduction, external email, release, legacy mandatory gate retirement or full RC claim. New test only, no product source or workflow changes. Actual child NOT_RUN; official Mailpit binary/image setup and native execution pending.
