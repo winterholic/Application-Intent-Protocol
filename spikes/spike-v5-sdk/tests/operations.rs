@@ -106,7 +106,7 @@ fn python_operation_helpers_distinguish_nullable_inputs_and_durable_submission()
         assert!(generated.contains("\"text\": Optional[str],"));
         assert!(generated.contains("def call_length(client: Client, input: LengthOperationInput) -> LengthOperationOutput:"));
         assert!(generated.contains("def enqueue_deferred(client: Client, input: DeferredOperationInput, *, key: str, delay_ms: int = 0) -> JobRun:"));
-        assert!(generated.contains("client.jobs.enqueue(\"deferred\", dict(input), key=key, delay_ms=delay_ms)"));
+        assert!(generated.contains("client.jobs.enqueue(\"deferred\", _generated_input_object(input), key=key, delay_ms=delay_ms)"));
         assert!(!generated.contains("def call_deferred("));
         assert!(generated.contains(&contract_fingerprint_with_all_extensions(&facts, wire)));
     }
