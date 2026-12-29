@@ -2224,8 +2224,10 @@ fn worker_extensions(facts: &Value) -> Vec<Value> {
     resource_extensions
         .chain(operations)
         .filter_map(|(name, extension)| {
-            // A workflow has no worker code; its steps list their own implementations.
-            if extension.get("workflow").is_some_and(|workflow| !workflow.is_null()) {
+            // A workflow's steps list their own implementations; a native keyed
+            // operation runs the server-owned plan without a worker. Match the
+            // existing runtime worker-registration boundary.
+            if extension["nativePlan"]["kind"] == "keyed" || extension.get("workflow").is_some_and(|workflow| !workflow.is_null()) {
                 return None;
             }
             let implementation = extension["implementation"].as_str()?;
@@ -5885,6 +5887,76 @@ operation read textLength {
         assert_eq!(names, ["Event.confirm", "textLength"]);
         assert_eq!(listed[0]["implementation"], "event.confirm");
         assert!(worker_extensions(&json!({"resources": {}, "operations": {}})).is_empty());
+    }
+
+    #[test]
+    fn worker_discovery_excludes_native_keyed_and_workflow_without_losing_real_workers() {
+        let native = r#"
+actor principal
+predicate calibrationReady(target: Calibration) = target.ready
+resource Instrument { fields { id: Id } }
+resource Calibration { fields { id: Id; instrument: Instrument; ready: Bool } }
+operation read calibrationTarget {
+  input { calibrationId: Calibration.Id }
+  output { instrumentId: Instrument.Id; ready: Bool }
+  allow calibrationReady(this)
+  effect none
+  deadline 2s
+  native keyed Calibration {
+    key calibrationId = id
+    path instrumentId = instrument.id
+    predicate ready = calibrationReady
+  }
+}
+"#;
+        let facts = aip_definition::load_str(native, aip_definition::Form::A).expect("native calibration fixture").execution;
+        assert_eq!(facts["operations"]["calibrationTarget"]["nativePlan"]["kind"], "keyed");
+        assert_eq!(facts["operations"]["calibrationTarget"]["implementation"], "");
+        assert!(worker_extensions(&facts).is_empty(), "a native-only app must not require a worker module");
+
+        let worker_operations = r#"
+operation read label {
+  input { text: Text }
+  output { length: Int }
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "measure.label"
+}
+operation job collectSamples {
+  input { value: Int }
+  output { count: Int }
+  allow actor != null
+  effect none
+  deadline 10s
+  implementation "measure.collect"
+}
+operation stream sampleSeries {
+  input { value: Int }
+  chunk { sample: Int }
+  output { count: Int }
+  allow actor != null
+  effect none
+  deadline 2s
+  maxChunks 1
+  maxBytes 1024
+  implementation "measure.emit"
+}
+"#;
+        let mut mixed = aip_definition::load_str(&format!("{native}{worker_operations}"), aip_definition::Form::A)
+            .expect("mixed native and worker calibration fixture")
+            .execution;
+        // Existing workflow facts list their step operations separately; its
+        // parent carries an empty implementation and must remain excluded.
+        mixed["operations"]["workflowParent"] = json!({"kind":"job","workflow":{"steps":[]},"implementation":""});
+        assert_eq!(
+            worker_extensions(&mixed),
+            vec![
+                json!({"name":"collectSamples","kind":"job","implementation":"measure.collect"}),
+                json!({"name":"label","kind":"read","implementation":"measure.label"}),
+                json!({"name":"sampleSeries","kind":"stream","implementation":"measure.emit"})
+            ]
+        );
     }
 
     #[test]
