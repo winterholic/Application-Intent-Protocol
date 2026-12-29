@@ -82,7 +82,10 @@ dependencies = [
 name = "aip-auth"
 version = "1.0.0"
 dependencies = [
+ "aip-definition",
+ "aip-migrate",
  "aip-read",
+ "aip-sdk-gen",
  "aip-test-support",
  "aip-transport",
  "base64 0.22.1",
