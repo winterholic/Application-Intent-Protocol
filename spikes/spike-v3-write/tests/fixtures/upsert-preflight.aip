@@ -1,0 +1,18 @@
+resource Member { fields { id: Id } }
+actor Member
+resource Calibration {
+  fields { id: Id; owner: Member; serial: Text(1..20); label: Text(1..10); reading: Int(0..100) }
+  rows read when owner = actor
+  unique owner, serial
+  expose create { allow owner = actor; fields owner, serial, label, reading }
+  transition revise {
+    from true
+    allow owner = actor
+    input { delta: Int(1..3) }
+    patch label
+    expect reading
+    to reading = reading + input.delta
+  }
+  expose apply revise { target id; bulk maxRows 1 }
+  expose upsert { key owner, serial; onConflict revise }
+}

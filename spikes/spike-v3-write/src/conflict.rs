@@ -150,6 +150,57 @@ pub enum UpsertOutcome {
     Updated(Applied),
 }
 
+/// Shared structural preparation for public dry-run and actual upsert.
+/// This does not inspect rows, authorize, begin SQL or predict outcomes.
+fn prepare_upsert_values(
+    facts: &Value,
+    spec: &UpsertSpec<'_>,
+    candidate: &Map<String, Value>,
+    update: &Map<String, Value>,
+    wire: IdWire,
+) -> Result<(String, Vec<(String, Src)>), Reject> {
+    let resource = spec.resource;
+    let rf = &facts["resources"][resource];
+    if !facts["externalStorage"].is_null()
+        || rf["fields"].as_object().is_some_and(|fields| fields.values().any(|field| field.get("encrypted").is_some()))
+    {
+        return rej("WIRE.ADAPTER_UNSUPPORTED", "upsert requires managed unencrypted storage");
+    }
+    conflict_values(facts, resource, spec.key, candidate, wire)?;
+    if rf["fields"].get("id").is_none() || !rf["fieldRead"]["id"].is_null() || spec.key.iter().any(|field| !rf["fieldRead"][*field].is_null()) {
+        return rej("WIRE.POLICY_FIELD_NOT_FILTERABLE", "upsert requires unguarded identity and key fields");
+    }
+    let name = format!("{resource}.{}", spec.transition);
+    let (res, tr, ex) = exposed(facts, &name)?;
+    let transition = &rf["transitions"][tr];
+    if res != resource
+        || ex["internal"] == true
+        || !ex["target"].as_array().is_some_and(|forms| forms.iter().any(|form| form == "id"))
+        || transition["delete"] == true
+        || transition["effects"].as_array().is_some_and(|effects| !effects.is_empty())
+        || spec.key.iter().any(|field| {
+            transition["to"].get(*field).is_some()
+                || transition["patch"].as_array().is_some_and(|fields| fields.iter().any(|name| name.as_str() == Some(*field)))
+        })
+    {
+        return rej("WIRE.UNSUPPORTED", "upsert transition must preserve the key and have no effects");
+    }
+    keys(update, &["values", "expect", "input"], "upsert update")?;
+    apply_input(facts, res, tr, update, wire)?;
+    let row = create_literals(facts, resource, candidate, wire, false)?;
+    Ok((name, row))
+}
+
+/// Validate the same pre-transaction structure as the write path. The
+/// author-tool caller supplies already compiled definition facts; no row or
+/// authorization decision is made and no prepared values are returned.
+#[doc(hidden)]
+pub fn preflight_public_upsert(facts: &Value, upsert: &PublicUpsert, wire: IdWire) -> Result<(), Reject> {
+    let key: Vec<&str> = upsert.key.iter().map(String::as_str).collect();
+    let spec = UpsertSpec { resource: &upsert.resource, key: &key, transition: &upsert.transition };
+    prepare_upsert_values(facts, &spec, &upsert.candidate, &upsert.update, wire).map(|_| ())
+}
+
 /// Internal transaction-owning entry point for a server-selected natural-key write.
 /// Reuse the established write deadline, SERIALIZABLE retry bound, commit outcome
 /// classification and invariant checks. Never retry an unknown commit; durable
@@ -216,34 +267,7 @@ pub async fn upsert_in_with_knobs(
     knobs: &Knobs,
 ) -> Result<UpsertOutcome, Reject> {
     let resource = spec.resource;
-    let rf = &facts["resources"][resource];
-    if !facts["externalStorage"].is_null()
-        || rf["fields"].as_object().is_some_and(|fields| fields.values().any(|field| field.get("encrypted").is_some()))
-    {
-        return rej("WIRE.ADAPTER_UNSUPPORTED", "upsert requires managed unencrypted storage");
-    }
-    conflict_values(facts, resource, spec.key, candidate, wire)?;
-    if rf["fields"].get("id").is_none() || !rf["fieldRead"]["id"].is_null() || spec.key.iter().any(|field| !rf["fieldRead"][*field].is_null()) {
-        return rej("WIRE.POLICY_FIELD_NOT_FILTERABLE", "upsert requires unguarded identity and key fields");
-    }
-    let name = format!("{resource}.{}", spec.transition);
-    let (res, tr, ex) = exposed(facts, &name)?;
-    let transition = &rf["transitions"][tr];
-    if res != resource
-        || ex["internal"] == true
-        || !ex["target"].as_array().is_some_and(|forms| forms.iter().any(|form| form == "id"))
-        || transition["delete"] == true
-        || transition["effects"].as_array().is_some_and(|effects| !effects.is_empty())
-        || spec.key.iter().any(|field| {
-            transition["to"].get(*field).is_some()
-                || transition["patch"].as_array().is_some_and(|fields| fields.iter().any(|name| name.as_str() == Some(*field)))
-        })
-    {
-        return rej("WIRE.UNSUPPORTED", "upsert transition must preserve the key and have no effects");
-    }
-    keys(update, &["values", "expect", "input"], "upsert update")?;
-    apply_input(facts, res, tr, update, wire)?;
-    let row = create_literals(facts, resource, candidate, wire, false)?;
+    let (name, row) = prepare_upsert_values(facts, spec, candidate, update, wire)?;
     let isolation: String = tx.query_one("SHOW transaction_isolation", &[]).await.map_err(|e| write_err("upsert isolation", e))?.get(0);
     if isolation != "serializable" {
         return rej("WIRE.UNSUPPORTED", "upsert requires serializable transaction");
