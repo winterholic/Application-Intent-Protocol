@@ -97,7 +97,10 @@ async function build(args) {
 
     await writeFile(resolve(out, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
     await copyFile(resolve(root, "LICENSE"), resolve(out, "LICENSE"));
-    await copyFile(resolve(root, "product/sdk/README.md"), resolve(out, "README.md"));
+    // The checked-in README uses the provisional default module name. Render the
+    // selected package name into the artifact, including its install/import examples.
+    const readme = await readFile(resolve(root, "product/sdk/README.md"), "utf8");
+    await writeFile(resolve(out, "README.md"), readme.replaceAll("@aip/sdk", manifest.name));
   } catch {
     await rm(out, { recursive: true, force: true });
     const detail = compilerStderr ? `: ${compilerStderr}` : "";

@@ -17,6 +17,7 @@ const packageDir = join(suiteRoot, "dist", "sdk");
 const packDir = join(suiteRoot, "pack");
 let tarballPath;
 let packedFiles;
+const packageSpecifier = JSON.stringify(releaseConfig().npmPackage);
 
 function run(program, args, options = {}) {
   return spawnSync(program, args, {
@@ -75,6 +76,15 @@ test("build emits the installable SDK JS and declaration closure with publishabl
   assert.deepEqual(manifest.aip, { protocol: protocolVersion() });
   assert.deepEqual(manifest.publishConfig, { access: "public" });
   assert.deepEqual(manifest, sdkPackageManifest());
+  const readme = readFileSync(join(packageDir, "README.md"), "utf8");
+  const expectedReadme = readFileSync(join(productDir, "sdk", "README.md"), "utf8").replaceAll("@aip/sdk", manifest.name);
+  assert.equal(readme, expectedReadme);
+  assert.ok(readme.includes("npm install " + manifest.name));
+  assert.ok(readme.includes('from "' + manifest.name + '"'));
+  if (manifest.name !== "@aip/sdk") {
+    assert.ok(!readme.includes('from "@aip/sdk"') && !readme.split("\n").includes("npm install @aip/sdk"), "artifact instructions must name the installed module");
+  }
+
 
   const files = walkFiles(packageDir);
   assert.ok(files.includes("product/sdk/index.js"));
@@ -125,7 +135,7 @@ test("an offline-installed consumer forwards the JWT and reuses the shared read 
   const runtimePath = join(consumerDir, "runtime.mjs");
   writeFileSync(runtimePath, `
 import assert from "node:assert/strict";
-import { connect, consumeEventWebSocket, WriteUnsettled, SDK_VERSION, SDK_IDENTITY, SDK_PROTOCOL, protocolWarning } from "@aip/sdk";
+import { connect, consumeEventWebSocket, WriteUnsettled, SDK_VERSION, SDK_IDENTITY, SDK_PROTOCOL, protocolWarning } from ${packageSpecifier};
 
 assert.equal(typeof WriteUnsettled, "function");
 assert.equal(typeof consumeEventWebSocket, "function");
@@ -179,7 +189,7 @@ test("the installed declarations preserve strict typed reads and reject hidden f
   assertCommandOk(run("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", tarballPath], { cwd: consumerDir }), "offline type consumer npm install");
 
   const source = `
-import { connect, consumeEventWebSocket, type EventReconnectPolicy, type EventResumeError, type ContractBinding, type ApplyResult, type BundleResult, type ComposeResult, type WriteExtensionResult } from "@aip/sdk";
+import { connect, consumeEventWebSocket, type EventReconnectPolicy, type EventResumeError, type ContractBinding, type ApplyResult, type BundleResult, type ComposeResult, type WriteExtensionResult } from ${packageSpecifier};
 const contract = {
   Event: { root: true, fields: { id: "" as string, title: "" as string }, traverse: {}, traverseMany: { comments: { target: "Comment", select: "body", maxLimit: 3 } }, filterFields: {}, filter: "", sort: "id" as "id" | "title", maxRows: 10, maxOffset: 20, cursor: true },
   Comment: { root: false, fields: { body: "" as string }, traverse: {}, filterFields: {}, filter: "", sort: "", maxRows: 0 },
@@ -309,4 +319,165 @@ test("a checkout without the SDK compiler reports the bootstrap command and crea
   assert.equal(diagnostic.code, "SDK_TOOLCHAIN_MISSING");
   assert.match(diagnostic.msg, /npm ci --prefix spikes\/spike-0-ts/u);
   assert.equal(existsSync(dirname(outputDir)), false);
+});
+
+test("a configured package name agrees across the offline artifact, ESM import, and declarations", () => {
+  // This is a local synthetic package-name override, not an approved registry name.
+  const name = "@aip-package-probe/neutral-sdk";
+  const overrideEnv = { ...process.env, AIP_NPM_PACKAGE: name, npm_config_cache: join(suiteRoot, "override-cache") };
+  const overridePackage = join(suiteRoot, "override-package");
+  const overridePack = join(suiteRoot, "override-pack");
+  const consumer = join(suiteRoot, "override-consumer");
+  mkdirSync(overridePack); mkdirSync(consumer);
+  assertCommandOk(run(process.execPath, [buildScript, "--out", overridePackage], { env: overrideEnv }), "configured SDK build");
+  const manifest = JSON.parse(readFileSync(join(overridePackage, "package.json"), "utf8"));
+  assert.equal(manifest.name, name);
+  const readme = readFileSync(join(overridePackage, "README.md"), "utf8");
+  assert.ok(readme.includes("npm install " + name));
+  assert.ok(readme.includes('from "' + name + '"'));
+  assert.ok(!readme.includes("@aip/sdk"));
+  const packed = run("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", overridePack, overridePackage], { env: overrideEnv });
+  assertCommandOk(packed, "configured offline npm pack");
+  const archive = join(overridePack, JSON.parse(packed.stdout)[0].filename);
+  writeFileSync(join(consumer, "package.json"), JSON.stringify({ type: "module" }));
+  assertCommandOk(run("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", archive], { cwd: consumer }), "configured offline npm install");
+  const source = `import { connect, SDK_VERSION } from ${JSON.stringify(name)};\nexport const connectClient: typeof connect = connect;\nif (typeof SDK_VERSION !== "string") throw new Error("wrong SDK");\n`;
+  const entry = join(consumer, "consumer.ts");
+  writeFileSync(entry, source);
+  assertCommandOk(run(tsc, ["--strict", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--target", "ES2022", "--lib", "ES2022,DOM", entry], { cwd: consumer }), "configured-name installed type consumer");
+  assertCommandOk(run(process.execPath, [join(consumer, "consumer.js")], { cwd: consumer }), "configured-name installed ESM consumer");
+});
+
+test("an offline-installed generated-shaped durable and stream consumer retains types and real native bytes", () => {
+  const consumer = join(suiteRoot, "managed-consumer");
+  mkdirSync(consumer);
+  writeFileSync(join(consumer, "package.json"), JSON.stringify({ type: "module" }));
+  assertCommandOk(run("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", tarballPath], { cwd: consumer }), "offline managed consumer install");
+  // Neutral generated-shaped fixture: the binding carries the same explicit
+  // OperationBinding phantom types and descriptors as a generated TS module.
+  // It is not a claim that the current compiler binary generated this fixture.
+  writeFileSync(join(consumer, "binding.ts"), `
+import type { OperationBinding } from ${packageSpecifier};
+type Operations = {
+  summarize: { input: { text: string }; output: { length: number } };
+  progress: { input: { text: string }; chunk: { text: string }; output: { count: number } };
+};
+const dependencies = { worker: [], authorization: ["database"] };
+export const contract: OperationBinding<{}, {}, {}, {}, Operations> = {
+  fingerprint: "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+  idWire: "safe-number-v13", readDescriptors: {}, extensions: {},
+  operations: {
+    summarize: { lifetime: "durable", effect: "none", deadlineMs: 1000, dependencies,
+      input: { text: { type: "Text", nullable: false } }, output: { length: { type: "Int", nullable: false } } },
+    progress: { lifetime: "stream", effect: "none", deadlineMs: 1000, dependencies, maxChunks: 3, maxBytes: 1000,
+      input: { text: { type: "Text", nullable: false } }, chunk: { text: { type: "Text", nullable: false } },
+      output: { count: { type: "Int", nullable: false } } },
+  },
+};
+`);
+  const source = `
+import { connect } from ${packageSpecifier};
+import { contract } from "./binding.js";
+const client = connect("http://aip.test", "sample-token", contract);
+async function use() {
+  if (!client.jobs || !client.files || !client.events) throw new Error("durable binding required");
+  const receipt = await client.jobs.enqueue("summarize", { text: "sample" }, { key: "sample-1" });
+  const result = await client.jobs.result(receipt.id, "summarize");
+  const length: number = result.length;
+  // @ts-expect-error an unknown operation name is rejected
+  await client.jobs.enqueue("notDeclared", { text: "sample" }, { key: "sample-1" });
+  // @ts-expect-error typed input retains its declared string
+  await client.jobs.enqueue("summarize", { text: 42 }, { key: "sample-1" });
+  // @ts-expect-error job results are readonly
+  result.length = 4;
+  const file = await client.files.get("sample-file");
+  const native: Uint8Array = file.bytes;
+  native.set(native.slice());
+  const count: number = [...file.bytes].length;
+  // @ts-expect-error metadata is readonly
+  file.name = "changed";
+  const stream = client.stream("progress", { text: "sample" });
+  for await (const chunk of stream) { const text: string = chunk.text; void text; }
+  const progress: number = (await stream.result).count;
+  // @ts-expect-error a durable operation has no stream chunk
+  client.stream("summarize", { text: "sample" });
+  return [length, count, progress];
+}
+void use;
+`;
+  const consumerPath = join(consumer, "consumer.ts");
+  writeFileSync(consumerPath, source);
+  const compilerArgs = ["--strict", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--target", "ES2022", "--lib", "ES2022,DOM"];
+  const compiled = join(consumer, "compiled");
+  assertCommandOk(run(tsc, [...compilerArgs, "--outDir", compiled, consumerPath], { cwd: consumer }), "installed durable/stream consumer and binding");
+  const negativePath = join(consumer, "negative.ts");
+  writeFileSync(negativePath, source.replace("  // @ts-expect-error an unknown operation name is rejected\n", ""));
+  const negative = run(tsc, [...compilerArgs, "--noEmit", negativePath], { cwd: consumer });
+  assert.notEqual(negative.status, 0, "unknown operation must fail without the expected-error marker");
+  assert.match(negative.stdout + negative.stderr, /notDeclared/u);
+  const runtimePath = join(consumer, "runtime.mjs");
+  writeFileSync(runtimePath, `
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { connect, SDK_IDENTITY } from ${packageSpecifier};
+import { contract } from "./compiled/binding.js";
+const id = "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d";
+const requests = [];
+const ok = fields => ({ ok: true, contractFingerprint: contract.fingerprint, ...fields });
+const server = createServer(async (req, res) => {
+  try {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const body = JSON.parse(raw);
+    requests.push({ path: req.url, body, auth: req.headers.authorization, sdk: req.headers["x-aip-sdk"], contract: req.headers["x-aip-contract"] });
+    let reply;
+    switch (req.url) {
+      case "/session": reply = { ok: true, principal: { actorId: "1" }, remainingMs: 60000 }; break;
+      case "/jobs/enqueue": reply = ok({ run: { id, operation: "summarize", state: "QUEUED", attempt: 0 } }); break;
+      case "/jobs/result": reply = ok({ id, operation: "summarize", output: { length: 6 } }); break;
+      case "/files/get": reply = ok({ file: { id, bucket: "reports", name: "sample.bin", mediaType: "application/octet-stream", size: 3 }, base64: "AQID" }); break;
+      case "/operation/stream":
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write("event: chunk\\ndata: " + JSON.stringify({ seq: 1, chunk: { text: "sample" } }) + "\\n\\n");
+        res.end("event: done\\ndata: " + JSON.stringify(ok({ output: { count: 1 }, chunks: 1 })) + "\\n\\n");
+        return;
+      default: reply = { ok: false, code: "WIRE.NOT_EXPOSED" };
+    }
+    res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(reply));
+  } catch { res.destroy(); }
+});
+await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
+try {
+  const client = connect("http://127.0.0.1:" + server.address().port, "sample-token", contract);
+  const { jobs, files, events } = client;
+  assert.ok(jobs && files && events);
+  const job = await jobs.enqueue("summarize", { text: "sample" }, { key: "sample-1" });
+  assert.deepEqual(job, { id, status: "QUEUED" });
+  assert.deepEqual(await jobs.result(job.id, "summarize"), { length: 6 });
+  const first = await files.get(id);
+  assert.ok(first.bytes instanceof Uint8Array && Object.isFrozen(first));
+  first.bytes.set([9], 0);
+  const second = await files.get(id);
+  assert.deepEqual([...first.bytes], [9, 2, 3]);
+  assert.deepEqual([...second.bytes], [1, 2, 3]);
+  assert.notEqual(first.bytes.buffer, second.bytes.buffer);
+  const stream = client.stream("progress", { text: "sample" });
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  assert.deepEqual(chunks, [{ text: "sample" }]);
+  assert.deepEqual(await stream.result, { count: 1 });
+  assert.deepEqual(requests.map(r => r.path), ["/session", "/jobs/enqueue", "/jobs/result", "/files/get", "/files/get", "/operation/stream"]);
+  for (const request of requests) {
+    assert.equal(request.auth, "Bearer sample-token");
+    assert.equal(request.sdk, SDK_IDENTITY);
+    if (request.path !== "/session") assert.equal(request.contract, contract.fingerprint);
+  }
+  assert.deepEqual(requests[1].body, { operation: "summarize", input: { text: "sample" }, key: "sample-1", delayMs: 0 });
+} finally {
+  const closed = new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  server.closeAllConnections();
+  await closed;
+}
+`);
+  assertCommandOk(run(process.execPath, [runtimePath], { cwd: consumer }), "installed managed consumer real local HTTP runtime");
 });
