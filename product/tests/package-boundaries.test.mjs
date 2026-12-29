@@ -59,6 +59,7 @@ if (mutation === "sdk-compatibility") writeFileSync("product/sdk/compatibility.t
 if (mutation === "sdk-add") writeFileSync("product/sdk/added.ts", "export const added = true;\\n");
 if (mutation === "sdk-nested-add") { mkdirSync("product/sdk/nested"); writeFileSync("product/sdk/nested/added.ts", "export const added = true;\\n"); }
 if (mutation === "sdk-compatibility-remove") rmSync("product/sdk/compatibility.ts");
+if (mutation === "sdk-relocation") writeFileSync("product/tools/sdk-relocation.mjs", "changed relocation source\\n");
 `);
   }
   return root;
@@ -136,7 +137,7 @@ test("product source inventory includes production crypto, CLI build script and 
   assert.equal(result.status, 0, result.stderr);
   const sourceManifest = readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8");
   for (const path of ["crates/aip-crypto/Cargo.toml", "crates/aip-crypto/src/lib.rs", "crates/aip-cli/build.rs",
-    "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts"]) {
+    "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts", "product/tools/sdk-relocation.mjs"]) {
     const actual = createHash("sha256").update(readFileSync(join(root, path))).digest("hex");
     assert.ok(sourceManifest.includes(`${actual}  ${path}\n`), path);
   }
@@ -159,6 +160,7 @@ for (const [mutation, culprit] of [
   ["sdk-add", "product/sdk/added.ts"],
   ["sdk-nested-add", "product/sdk/nested/added.ts"],
   ["sdk-compatibility-remove", "product/sdk/compatibility.ts"],
+  ["sdk-relocation", "product/tools/sdk-relocation.mjs"],
 ]) {
   test(`packaging rejects ${mutation} during SDK build and removes its incomplete output`, (t) => {
     const root = fixture(t, mutation);
@@ -176,7 +178,7 @@ for (const [mutation, culprit] of [
 }
 
 for (const missing of ["Cargo.lock", "rust-toolchain.toml", "prototype/src/schema_catalog.sql", "crates/aip-cli/Cargo.toml",
-  "crates/aip-crypto/Cargo.toml", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts"]) {
+  "crates/aip-crypto/Cargo.toml", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts", "product/tools/sdk-relocation.mjs"]) {
   test(`missing source input ${missing} fails before starting the SDK build`, (t) => {
     const root = fixture(t, "edit");
     const original = readFileSync(join(root, "product/sdk/index.ts"), "utf8");

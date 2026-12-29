@@ -312,6 +312,7 @@ test("a checkout without the SDK compiler reports the bootstrap command and crea
   mkdirSync(dirname(isolatedBuilder), { recursive: true });
   writeFileSync(isolatedBuilder, readFileSync(buildScript));
   writeFileSync(join(dirname(isolatedBuilder), "version.mjs"), readFileSync(join(productDir, "tools", "version.mjs")));
+  writeFileSync(join(dirname(isolatedBuilder), "sdk-relocation.mjs"), readFileSync(join(productDir, "tools", "sdk-relocation.mjs")));
   const outputDir = join(checkout, "output-parent", "sdk");
 
   const output = run(process.execPath, [isolatedBuilder, "--out", outputDir], { cwd: checkout });

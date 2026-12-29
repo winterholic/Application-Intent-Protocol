@@ -27,7 +27,7 @@ const manifestFiles = [
   // well as crate source trees. This is an input inventory, not build provenance.
   "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json",
   "prototype/src/schema_catalog.sql",
-  "product/sdk/index.ts", "product/sdk/version.ts", "product/sdk/compatibility.ts", "product/sdk/README.md", "product/release.config.json", "LICENSE", "product/tools/version.mjs", "product/tools/dev-jwt.mjs", "product/tools/build-sdk.mjs", "product/tools/package.mjs", "product/tools/app-manifest.mjs", "product/tools/app-package.mjs", "product/tools/smoke.mjs",
+  "product/sdk/index.ts", "product/sdk/version.ts", "product/sdk/compatibility.ts", "product/sdk/README.md", "product/release.config.json", "LICENSE", "product/tools/version.mjs", "product/tools/dev-jwt.mjs", "product/tools/build-sdk.mjs", "product/tools/sdk-relocation.mjs", "product/tools/package.mjs", "product/tools/app-manifest.mjs", "product/tools/app-package.mjs", "product/tools/smoke.mjs",
   "prototype/example/app.aip", "prototype/example/extensions/event.mjs", "prototype/example/extensions/event.py",
 ];
 

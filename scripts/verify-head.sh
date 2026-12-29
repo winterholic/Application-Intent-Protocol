@@ -61,6 +61,9 @@ add fast workflow-structure "python3 -W error::ResourceWarning -m unittest produ
 add fast tooling-tests "python3 -W error::ResourceWarning -m unittest discover -s tools -p 'test_*.py' && cargo build --locked -p aip-cli --bin aip --target-dir \"\${CARGO_TARGET_DIR:-target}\" && python3 -W error::ResourceWarning -m unittest discover -s scripts -p 'test_*.py'"
 add fast versions "node scripts/check-versions.mjs"
 add fast capability-audit "node plan-docs/backend-capability/checklist-progress.mjs --self-test && node plan-docs/backend-capability/checklist-progress.mjs --json"
+add fast product-standard-audit "node tools/audit-product-standard.mjs --self-test --json"
+add fast benchmark-s08-controls "node tools/benchmark_kit/pilots/s08/acceptance.mjs --self-test"
+add fast sdk-relocation "node --test product/tests/sdk-relocation.test.mjs"
 add fast rust-format "cargo fmt --all --check"
 if (( ! skip_provenance_unit )); then
   add fast provenance-unit "python3 verification/1.0-consumers/test_provenance.py"

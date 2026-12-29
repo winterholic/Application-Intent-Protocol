@@ -1,56 +1,14 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, posix, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { npmTarballName, releaseConfig, repoRoot as root, sdkPackageManifest } from "./version.mjs";
 
+import { relocateSdk } from "./sdk-relocation.mjs";
+
 const execute = promisify(execFile);
-
-// tsc는 저장소 구조(rootDir=저장소 루트) 그대로 내보낸다. 공개 패키지에 spikes 이름이 남지 않도록
-// 빌드 단계에서 product/sdk/ 단일 트리로 재배치하고, 상대 import를 새 위치에 맞게 다시 쓴다.
-// 진입점 경로(product/sdk/index.js)는 이미 설치된 소비자와 기존 시험이 쓰므로 바꾸지 않는다.
-const RELOCATIONS = [
-  ["product/sdk/", "product/sdk/"],
-  ["spikes/spike-v5-sdk/sdk/", "product/sdk/engine/"],
-  ["spikes/spike-v6-transport/client/", "product/sdk/transport/"],
-];
-const SPECIFIER = /((?:\bfrom\s*|\bimport\s*\(?\s*)["'])(\.{1,2}\/[^"']+)(["'])/gu;
-
-function relocated(path) {
-  for (const [from, to] of RELOCATIONS) {
-    if (path.startsWith(from)) return to + path.slice(from.length);
-  }
-  return undefined;
-}
-
-async function walk(directory, prefix = "") {
-  const entries = await readdir(directory, { withFileTypes: true });
-  const files = [];
-  for (const entry of entries) {
-    const name = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) files.push(...await walk(join(directory, entry.name), name));
-    else files.push(name);
-  }
-  return files;
-}
-
-async function relocate(staging, out) {
-  for (const file of await walk(staging)) {
-    const target = relocated(file);
-    if (!target) throw new Error(`재배치 규칙이 없는 산출물: ${file}`);
-    const text = (await readFile(join(staging, file), "utf8")).replace(SPECIFIER, (whole, head, specifier, tail) => {
-      const dependency = relocated(posix.join(posix.dirname(file), specifier));
-      if (!dependency) throw new Error(`${file}의 import가 패키지 밖을 가리킵니다: ${specifier}`);
-      let next = posix.relative(posix.dirname(target), dependency);
-      if (!next.startsWith(".")) next = `./${next}`;
-      return `${head}${next}${tail}`;
-    });
-    await mkdir(dirname(join(out, target)), { recursive: true });
-    await writeFile(join(out, target), text);
-  }
-}
 
 async function build(args) {
   if (args.length !== 2 || args[0] !== "--out" || !args[1].trim()) {
@@ -93,7 +51,7 @@ async function build(args) {
       compilerStderr = lines.join(" | ").slice(0, 1200);
       throw error;
     }
-    await relocate(staging, out);
+    await relocateSdk(staging, out);
 
     await writeFile(resolve(out, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
     await copyFile(resolve(root, "LICENSE"), resolve(out, "LICENSE"));
