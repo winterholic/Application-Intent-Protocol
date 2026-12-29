@@ -1,5 +1,6 @@
 use serde_json::Value;
 use spike_v1_fixture::{
+    isolation::requires_serializable_condition,
     diag::{Diag, Span},
     sema::Output,
     Form,
@@ -110,45 +111,6 @@ fn unreachable_read_advice(execution: &Value) -> Vec<Advisory> {
         .collect()
 }
 
-/// True when the condition says "no such row exists": a `not` over an `exists`, directly or inside a predicate it calls.
-fn negates_exists(cond: &Value, predicates: &Value, seen: &mut BTreeSet<String>) -> bool {
-    match cond {
-        Value::Object(o) => {
-            if let Some(inner) = o.get("not") {
-                if contains_exists(inner, predicates, &mut BTreeSet::new()) {
-                    return true;
-                }
-            }
-            if let Some(name) = o.get("call").and_then(Value::as_str) {
-                if seen.insert(name.to_string()) && negates_exists(&predicates[name]["body"], predicates, seen) {
-                    return true;
-                }
-            }
-            o.values().any(|v| negates_exists(v, predicates, seen))
-        }
-        Value::Array(a) => a.iter().any(|v| negates_exists(v, predicates, seen)),
-        _ => false,
-    }
-}
-
-fn contains_exists(cond: &Value, predicates: &Value, seen: &mut BTreeSet<String>) -> bool {
-    match cond {
-        Value::Object(o) => {
-            if o.contains_key("exists") {
-                return true;
-            }
-            if let Some(name) = o.get("call").and_then(Value::as_str) {
-                if seen.insert(name.to_string()) && contains_exists(&predicates[name]["body"], predicates, seen) {
-                    return true;
-                }
-            }
-            o.values().any(|v| contains_exists(v, predicates, seen))
-        }
-        Value::Array(a) => a.iter().any(|v| contains_exists(v, predicates, seen)),
-        _ => false,
-    }
-}
-
 /// A transition or create whose `allow`/`from` needs some other row to be absent runs in SERIALIZABLE and is retried
 /// when two requests collide (security audit O-26). When the goal is uniqueness or a capacity, a `unique` field or a
 /// `limit ... atMost` with `invariant` says it directly and is enforced by the database at a lower cost.
@@ -162,7 +124,7 @@ fn absence_policy_advice(execution: &Value) -> Vec<Advisory> {
     let mut out = vec![];
     for (res, rf) in execution["resources"].as_object().into_iter().flatten() {
         for (tr, t) in rf["transitions"].as_object().into_iter().flatten() {
-            if negates_exists(&t["allow"], predicates, &mut BTreeSet::new()) || negates_exists(&t["from"], predicates, &mut BTreeSet::new()) {
+            if requires_serializable_condition(&t["allow"], predicates) || requires_serializable_condition(&t["from"], predicates) {
                 out.push(Advisory {
                     code: "DEF.ADVISORY_ABSENCE_POLICY",
                     anchor: format!("transition:{res}.{tr}"),
@@ -171,7 +133,7 @@ fn absence_policy_advice(execution: &Value) -> Vec<Advisory> {
                 });
             }
         }
-        if negates_exists(&rf["exposeCreate"]["allow"], predicates, &mut BTreeSet::new()) {
+        if requires_serializable_condition(&rf["exposeCreate"]["allow"], predicates) {
             out.push(Advisory {
                 code: "DEF.ADVISORY_ABSENCE_POLICY",
                 anchor: format!("create:{res}"),
