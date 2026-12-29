@@ -25,3 +25,8 @@ Actual exact candidate: **12/12 library unit tests + 4/4 focused integration tes
 Raw baseline/candidate/harness evidence archive retained in Library: `libfile_a155ab8e39208191935973afd8a9c54f`, ZIP SHA256 `0fac325547cda66a44a5b6e567a652ef94687437cb5196555a96b0594c83c9c3`.
 
 This is actual source execution of the definition crate on the recovered local compiler. It is **not** the full workspace, pinned Rust 1.101, all integration suites, generated SDKs, DB/HTTP/provider tests, hosted CI, RC or release evidence. The language checklist remains IN_PROGRESS and RELEASE_BLOCKED. Main-old-path validation is separate and is not inferred from this result.
+
+
+## Final test-only formatting checkpoint
+
+Recovered rustfmt 1.9.0 formatted only the new integration test; existing lib.rs unrelated original formatting is preserved. Actual rustfmt --check on the new test passed. Exact formatted test Git blob `efda12c1334e588b9b3413d594c94f188e58921c` was independently executed with the same offline Rust 1.98.1 and original dependencies: 4/4 passed, 0 failed or ignored, exit 0. Raw formatted test report SHA-256 `6e4a3a7c01ede1e03df90db56701d7809c3b710093ac3b0e384306514d4a3806`. No product source change from the earlier actual 12/12 library and 4/4 integration proof. Full workspace/RC remains NOT_RUN.
