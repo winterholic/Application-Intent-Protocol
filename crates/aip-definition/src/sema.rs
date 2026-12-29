@@ -154,6 +154,11 @@ fn same_target(a: &Ty, b: &Ty) -> bool {
     }
 }
 
+/// Assignment values share the same nullable target rule across transitions and effects.
+fn assignment_compatible(value: &TT, target: &TT) -> bool {
+    (same_target(&value.ty, &target.ty) && (!value.nullable || target.nullable)) || (value.ty == Ty::Null && target.nullable)
+}
+
 pub struct Output {
     pub execution: Value,
     pub metadata: Value,
@@ -1807,7 +1812,7 @@ impl<'a> Ctx<'a> {
                     continue;
                 }
                 let res = self.expect(val, &sc, Some(&ft)).and_then(|(v, vt)| {
-                    if (same_target(&vt.ty, &ft.ty) && (!vt.nullable || ft.nullable)) || (vt.ty == Ty::Null && ft.nullable) {
+                    if assignment_compatible(&vt, &ft) {
                         Ok(v)
                     } else {
                         Err(Diag::new("DEF.TYPE_MISMATCH", format!("`{f}`에 `{}` 대입 불가", vt.show()), t.span))
@@ -2242,7 +2247,7 @@ impl<'a> Ctx<'a> {
                     };
                     self.check_effect_assignment_range("create", resource, f, &ft, v, *span);
                     let res = self.expect(v, sc, Some(&ft)).and_then(|(val, vt)| {
-                        if same_target(&vt.ty, &ft.ty) && (!vt.nullable || ft.nullable) {
+                        if assignment_compatible(&vt, &ft) {
                             Ok(val)
                         } else {
                             Err(Diag::new("DEF.TYPE_MISMATCH", format!("`{resource}.{f}`({})에 `{}` 불가", ft.show(), vt.show()), *span))
@@ -2296,7 +2301,7 @@ impl<'a> Ctx<'a> {
                             cx.check_effect_assignment_range("update", resource, f, &ft, v, *span);
                         }
                         let res = cx.expect(v, value_scope, Some(&ft)).and_then(|(val, vt)| {
-                            if same_target(&vt.ty, &ft.ty) && (match_value || !vt.nullable || ft.nullable) {
+                            if (match_value && same_target(&vt.ty, &ft.ty)) || (!match_value && assignment_compatible(&vt, &ft)) {
                                 Ok(val)
                             } else {
                                 Err(Diag::new("DEF.TYPE_MISMATCH", format!("`{resource}.{f}`({})에 `{}` 불가", ft.show(), vt.show()), *span))
