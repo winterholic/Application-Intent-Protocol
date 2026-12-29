@@ -2,8 +2,8 @@
   "schema": "aip-native-mysql-direct-source/1",
   "scope": "Existing direct storage native MySQL 8.4 job/event/message/file/outbox and workflow stores; no Worker/listener/SDK/TLS/MariaDB/E2E claims. Native child NOT_RUN. Original test ignores are explicit live fixture opt-in, not bypass.",
   "formal": {
-    "revision": "8c786f882925873bbb1034e5469c94ebbdb64e8f",
-    "tree": "86d820db5b9b2ef5b3ff06f8730f4888cc2dc9ab",
+    "revision": "65a141e4b71e68651585b375855ab7d4fed82ea6",
+    "tree": "2a10fc6e400251bba611b16b4740d109c86dff24",
     "files": [
       {
         "path": ".github/workflows/database-contracts.yml",
@@ -143,7 +143,7 @@
       },
       {
         "path": "crates/aip-definition/src/hmap.rs",
-        "sha": "fa3ec690af7f9ff8cd8a36cdb97229cda0534d1c"
+        "sha": "bc1628f11385c9f691d77affe66d8f4e0e797b5f"
       },
       {
         "path": "crates/aip-definition/src/host.rs",
@@ -175,7 +175,7 @@
       },
       {
         "path": "crates/aip-definition/src/parser.rs",
-        "sha": "a206a4d727b661ce4fe85940ded1c34165ada1b5"
+        "sha": "a4cabd42e1b700be7d92133137636984a681e682"
       },
       {
         "path": "crates/aip-definition/src/policy_advice.rs",
@@ -652,8 +652,8 @@
     ]
   },
   "old_main": {
-    "revision": "89fc59cbd89a5901cacb1e4f0bdb2d99ee3b2f2e",
-    "tree": "3ef9b11ae0e7b0a31aa21e0606a8f9478dc120d2",
+    "revision": "8c429543b65a655d4ff5cdd70b73af446c3c21aa",
+    "tree": "9df5aa7c82f89de9ea86a6514e20e7bcac98314f",
     "files": [
       {
         "path": ".github/workflows/database-contracts.yml",
@@ -1069,7 +1069,7 @@
       },
       {
         "path": "spikes/spike-v1-fixture/src/hmap.rs",
-        "sha": "ad6f14be141529369b695fe80f20c24d482e5b1a"
+        "sha": "3653034b61506a954b362cf416fc91bb12ec330e"
       },
       {
         "path": "spikes/spike-v1-fixture/src/host.rs",
@@ -1101,7 +1101,7 @@
       },
       {
         "path": "spikes/spike-v1-fixture/src/parser.rs",
-        "sha": "54aa277c168726e1d175dfcbe18cdc6f669340ee"
+        "sha": "cc68e53027189e1f1109ad9d7dfe1cb75d45d000"
       },
       {
         "path": "spikes/spike-v1-fixture/src/policy_advice.rs",
