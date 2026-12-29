@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createJobsClient } from "./jobs.ts";
+import { createJobsClient, type JobsBinding } from "./jobs.ts";
 import { connectTypedExtensions } from "./typed.ts";
-import type { OperationDescriptors } from "../../spike-v5-sdk/sdk/generic.ts";
+import type { OperationBinding, OperationDescriptors } from "../../spike-v5-sdk/sdk/generic.ts";
+import { connect as connectProduct } from "../../../product/sdk/index.ts";
 
 type Operations = {
   summarize: { input: { text: string }; output: { length: number } };
@@ -21,6 +22,16 @@ const binding = {
       dependencies: { worker: [], authorization: ["database"] },
     },
   } satisfies OperationDescriptors<Operations>,
+};
+
+// Model the generated binding without erasing its operation names or payload types.
+const durableBinding: OperationBinding<{}, {}, {}, {}, Operations> = {
+  ...binding, readDescriptors: {}, extensions: {},
+};
+type StructuredOperations = { summarize: { input: { detail: unknown }; output: { detail: unknown } } };
+const structuredFields = { detail: { type: "Json", nullable: false } };
+const structuredBinding: JobsBinding<StructuredOperations> = {
+  ...binding, operations: { summarize: { ...binding.operations.summarize, input: structuredFields, output: structuredFields } },
 };
 
 const ok = (fields: Record<string, unknown> = {}) => ({ ok: true, contractFingerprint: fingerprint, ...fields });
@@ -183,7 +194,14 @@ test("file operations encode and decode base64 JSON within the request size limi
   }, binding);
   assert.deepEqual(await client.files.put("reports", "a.txt", new Uint8Array([104, 101, 108, 108, 111]), "text/plain"), { id: "file-1", bucket: "reports", name: "a.txt", mediaType: "text/plain", size: 5 });
   const file = await client.files.get("file-1");
+  assert.ok(file.bytes instanceof Uint8Array);
   assert.deepEqual([...file.bytes], [104, 101, 108, 108, 111]);
+  assert.ok(Object.isFrozen(file), "the metadata object is read-only");
+  file.bytes.set([65], 0);
+  assert.equal(file.bytes[0], 65);
+  const second = await client.files.get("file-1");
+  assert.deepEqual([...second.bytes], [104, 101, 108, 108, 111], "downloaded bytes belong to one caller only");
+  assert.notEqual(second.bytes.buffer, file.bytes.buffer);
   assert.equal(await client.files.delete("file-1"), true);
   assert.deepEqual(calls[0], ["/files/put", { bucket: "reports", name: "a.txt", mediaType: "text/plain", base64: "aGVsbG8=" }]);
   await assert.rejects(client.files.put("reports", "large.bin", new Uint8Array(768 * 1024 - 1024 + 1), "application/octet-stream"), (error: any) => error.code === "WIRE.BAD_VALUE");
@@ -233,12 +251,7 @@ test("typed jobs share the authenticated contract transport and reject responses
   let release!: (response: Response) => void;
   const requests: { path: string; authorization: string | null; fingerprint: string | null; body: unknown }[] = [];
   const response = (value: unknown) => new Response(JSON.stringify(value));
-  const typedBinding = {
-    ...binding,
-    operations: { summarize: { ...binding.operations.summarize, lifetime: "durable" } },
-    readDescriptors: {},
-    extensions: {},
-  } as any;
+  const typedBinding = durableBinding;
   const fetcher: typeof fetch = async (url, init) => {
     const path = new URL(String(url)).pathname;
     const headers = new Headers(init?.headers);
@@ -247,7 +260,8 @@ test("typed jobs share the authenticated contract transport and reject responses
     return new Promise(resolve => { release = resolve; });
   };
   const client = connectTypedExtensions("http://jobs.invalid", "old-token", typedBinding, fetcher);
-  assert.equal((client as any).callManaged, undefined);
+  assert.equal(Object.hasOwn(client, "callManaged"), false);
+  assert.ok(client.jobs);
   const pending = client.jobs.enqueue("summarize", { text: "hello" }, { key: "job-key" });
   while (!release) await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(requests[0], { path: "/session", authorization: "Bearer old-token", fingerprint: null, body: {} });
@@ -555,7 +569,7 @@ test("job key and delay are bounded by the server contract before transport", as
 });
 
 test("typed event watch stops buffered delivery on session replacement", async () => {
-  const typedBinding = { ...binding, readDescriptors: {}, extensions: {} } as any;
+  const typedBinding = durableBinding;
   const calls: { token: string | null; after: string }[] = [];
   const fetcher: typeof fetch = async (url, init) => {
     const token = new Headers(init?.headers).get("authorization");
@@ -566,6 +580,7 @@ test("typed event watch stops buffered delivery on session replacement", async (
     return new Response(JSON.stringify(ok({ events, cursor: "2" })));
   };
   const client = connectTypedExtensions("http://jobs.invalid", "old-token", typedBinding, fetcher);
+  assert.ok(client.events);
   const watch = client.events.watch("notifications");
   assert.deepEqual((await watch.next()).value, { cursor: "1", payload: "Bearer old-token" });
   await client.replaceSession("new-token");
@@ -741,7 +756,7 @@ test("event watch cancellation stops a pending read even if a custom transport i
 });
 
 test("typed event watch passes cancellation through to the actual fetch", async () => {
-  const typedBinding = { ...binding, readDescriptors: {}, extensions: {} } as any;
+  const typedBinding = durableBinding;
   let entered!: (signal: AbortSignal | null | undefined) => void;
   const started = new Promise<AbortSignal | null | undefined>(resolve => { entered = resolve; });
   const client = connectTypedExtensions("http://jobs.invalid", "old-token", typedBinding, async (url, init) => {
@@ -751,6 +766,7 @@ test("typed event watch passes cancellation through to the actual fetch", async 
       init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
     });
   });
+  assert.ok(client.events);
   const watch = client.events.watch("notifications");
   const next = watch.next();
   const signal = await started;
@@ -760,7 +776,7 @@ test("typed event watch passes cancellation through to the actual fetch", async 
 });
 
 test("event watch abort cancels a pending JSON response body", async () => {
-  const typedBinding = { ...binding, readDescriptors: {}, extensions: {} } as any;
+  const typedBinding = durableBinding;
   let entered!: () => void;
   const started = new Promise<void>(resolve => { entered = resolve; });
   let cancelled!: () => void;
@@ -770,6 +786,7 @@ test("event watch abort cancels a pending JSON response body", async () => {
     return new Response(new ReadableStream({ pull() { entered(); }, cancel() { cancelled(); } }), { headers: { "content-type": "application/json" } });
   });
   const abort = new AbortController();
+  assert.ok(client.events);
   const next = client.events.watch("notifications", { signal: abort.signal }).next();
   await started;
   abort.abort();
@@ -791,29 +808,27 @@ test("job enqueue rejects malformed options before transport and exact fingerpri
 
 
 test("job snapshots reject non-JSON input before any transport and preserve valid shared values", async () => {
-  const fields={detail:{type:"Json",nullable:false}};
-  const structured={...binding,operations:{summarize:{...binding.operations.summarize,input:fields,output:fields}}} as any;
+  const structured = structuredBinding;
   let calls=0;
-  const client=createJobsClient(async()=>{calls++;return ok({run:{id:jobId,operation:"summarize",state:"QUEUED",attempt:0}});},structured);
+  const client=createJobsClient<StructuredOperations>(async()=>{calls++;return ok({run:{id:jobId,operation:"summarize",state:"QUEUED",attempt:0}});},structured);
   class RecordLike { detail={n:1}; }
   const cycle:any={};cycle.self=cycle;
   for(const input of [new RecordLike(),{detail:()=>1},{detail:undefined},{detail:NaN},{detail:new Date()},{detail:new Map()},{detail:[,1]},{detail:cycle},{detail:{[Symbol("hidden")]:1}},{detail:"\ud800"}]) {
-    await assert.rejects(client.enqueue("summarize",input as any,{key:"snapshot-test"}),{code:"WIRE.BAD_VALUE"});
+    await assert.rejects(client.enqueue("summarize",input,{key:"snapshot-test"}),{code:"WIRE.BAD_VALUE"});
   }
   assert.equal(calls,0);
   const shared={n:1};
-  assert.equal((await client.enqueue("summarize",{detail:{a:shared,b:shared}} as any,{key:"snapshot-test"})).id,jobId);
+  assert.equal((await client.enqueue("summarize",{detail:{a:shared,b:shared}},{key:"snapshot-test"})).id,jobId);
   assert.equal(calls,1);
 });
 
 test("malformed job output never exposes a clone error and retains response diagnostics", async () => {
-  const fields={detail:{type:"Json",nullable:false}};
-  const structured={...binding,operations:{summarize:{...binding.operations.summarize,input:fields,output:fields}}} as any;
+  const structured = structuredBinding;
   for(const output of [{detail:()=>1},{detail:undefined},{detail:new Date()},{detail:"\ud800"},{detail:{[Symbol("hidden")]:1}},{}]) {
-    const client=createJobsClient(async()=>ok({id:jobId,operation:"summarize",output,requestId:"trace-job-123",retry:"check-first"}),structured);
+    const client=createJobsClient<StructuredOperations>(async()=>ok({id:jobId,operation:"summarize",output,requestId:"trace-job-123",retry:"check-first"}),structured);
     await assert.rejects(client.result(jobId,"summarize"),(e:any)=>e.code==="CLIENT.PROTOCOL_ERROR" && e.requestId==="trace-job-123" && e.retry==="check-first");
   }
-  const good=createJobsClient(async()=>ok({id:jobId,operation:"summarize",output:{detail:{n:1}}}),structured);
+  const good=createJobsClient<StructuredOperations>(async()=>ok({id:jobId,operation:"summarize",output:{detail:{n:1}}}),structured);
   assert.deepEqual(await good.result(jobId,"summarize"),{detail:{n:1}});
 });
 
@@ -991,6 +1006,7 @@ test("real product managed-file uploads use bounded intrinsic bytes, not shadowe
   const max = 768 * 1024 - 1024;
   const requestId = "req_file_upload_bound";
   const uploads: { body: Record<string, any>; size: number; auth: unknown; contract: unknown; sdk: unknown; method: unknown }[] = [];
+  const downloads: { body: unknown; auth: unknown; contract: unknown; sdk: unknown }[] = [];
   const server = createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
@@ -1004,6 +1020,9 @@ test("real product managed-file uploads use bounded intrinsic bytes, not shadowe
       reply = size > max
         ? { ok: false, code: "WIRE.PAYLOAD_TOO_LARGE", requestId }
         : ok({ file: { id: jobId, bucket: body.bucket, name: body.name, mediaType: body.mediaType, size } });
+    } else if (req.url === "/files/get") {
+      downloads.push({ body, auth: req.headers.authorization, contract: req.headers["x-aip-contract"], sdk: req.headers["x-aip-sdk"] });
+      reply = ok({ file: { id: jobId, bucket: "reports", name: "sample.bin", mediaType: "application/octet-stream", size: 4 }, base64: "AQIDBA==" });
     } else { res.writeHead(404).end(); return; }
     const payload = JSON.stringify(reply);
     res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(payload),
@@ -1016,14 +1035,15 @@ test("real product managed-file uploads use bounded intrinsic bytes, not shadowe
   });
   const address = server.address();
   assert.ok(address && typeof address === "object");
-  const client = connect("http://127.0.0.1:" + address.port, "fixture-token",
-    { ...binding, readDescriptors: {}, extensions: {} } as any);
+  const client = connect("http://127.0.0.1:" + address.port, "fixture-token", durableBinding);
+  const files = client.files;
+  assert.ok(files);
   try {
     await t.test("actual oversized input cannot evade the preflight with a shadow byteLength", async () => {
       const large = new Uint8Array(max + 1);
       Object.defineProperty(large, "byteLength", { value: 1 });
       const before = uploads.length;
-      await assert.rejects(client.files.put("reports", "large.bin", large, "application/octet-stream"), { code: "WIRE.BAD_VALUE" });
+      await assert.rejects(files.put("reports", "large.bin", large, "application/octet-stream"), { code: "WIRE.BAD_VALUE" });
       assert.equal(uploads.length, before, "the oversized bytes must never reach the HTTP server");
     });
     await t.test("caller-controlled subarray and byteLength accessors cannot substitute or hide the actual bytes", async () => {
@@ -1031,7 +1051,7 @@ test("real product managed-file uploads use bounded intrinsic bytes, not shadowe
       let callbacks = 0;
       Object.defineProperty(view, "subarray", { value: () => { callbacks++; return new Uint8Array([9, 9]); } });
       Object.defineProperty(view, "byteLength", { get: () => { callbacks++; return 2; } });
-      const receipt = await client.files.put("reports", "actual.bin", view, "application/octet-stream");
+      const receipt = await files.put("reports", "actual.bin", view, "application/octet-stream");
       assert.equal(receipt.size, 2);
       assert.deepEqual({ callbacks, base64: uploads.at(-1)?.body.base64 }, { callbacks: 0, base64: "AQI=" });
     });
@@ -1039,7 +1059,7 @@ test("real product managed-file uploads use bounded intrinsic bytes, not shadowe
       const detached = new Uint8Array(2);
       structuredClone(detached.buffer, { transfer: [detached.buffer] });
       const before = uploads.length;
-      await assert.rejects(client.files.put("reports", "detached.bin", detached, "application/octet-stream"), { code: "WIRE.BAD_VALUE" });
+      await assert.rejects(files.put("reports", "detached.bin", detached, "application/octet-stream"), { code: "WIRE.BAD_VALUE" });
       assert.equal(uploads.length, before);
     });
     await t.test("out-of-bounds resizable-buffer view fails closed rather than uploading an empty file", async () => {
@@ -1047,7 +1067,7 @@ test("real product managed-file uploads use bounded intrinsic bytes, not shadowe
       const view = new Uint8Array(resizable, 2, 2);
       resizable.resize(1);
       const before = uploads.length;
-      await assert.rejects(client.files.put("reports", "out-of-bounds.bin", view, "application/octet-stream"), { code: "WIRE.BAD_VALUE" });
+      await assert.rejects(files.put("reports", "out-of-bounds.bin", view, "application/octet-stream"), { code: "WIRE.BAD_VALUE" });
       assert.equal(uploads.length, before);
     });
     await t.test("valid empty, offset, Buffer and exact native sized uploads keep the wire contract", async () => {
@@ -1057,7 +1077,7 @@ test("real product managed-file uploads use bounded intrinsic bytes, not shadowe
         ["buffer.bin", Buffer.from([3, 4]), "AwQ="],
         ["max.bin", new Uint8Array(max).fill(127), Buffer.alloc(max, 127).toString("base64")],
       ] as const) {
-        const receipt = await client.files.put("reports", name, data, "application/octet-stream");
+        const receipt = await files.put("reports", name, data, "application/octet-stream");
         assert.deepEqual(receipt, { id: jobId, bucket: "reports", name, mediaType: "application/octet-stream", size: data.byteLength });
         assert.ok(Object.isFrozen(receipt));
         const sent = uploads.at(-1)!;
@@ -1069,6 +1089,26 @@ test("real product managed-file uploads use bounded intrinsic bytes, not shadowe
         assert.equal(sent.contract, fingerprint);
         assert.match(String(sent.sdk), /^typescript\//);
         assert.equal(sent.method, "POST");
+      }
+    });
+    await t.test("real downloads return independent native bytes and frozen metadata", async () => {
+      const first = await files.get(jobId);
+      const native: Uint8Array = first.bytes;
+      assert.ok(native instanceof Uint8Array);
+      assert.ok(Object.isFrozen(first));
+      assert.deepEqual([...native], [1, 2, 3, 4]);
+      assert.deepEqual([...native.slice(1, 3)], [2, 3]);
+      native.set([9, 8], 1);
+      assert.deepEqual([...first.bytes], [1, 9, 8, 4]);
+      const second = await files.get(jobId);
+      assert.deepEqual([...second.bytes], [1, 2, 3, 4]);
+      assert.notEqual(first.bytes.buffer, second.bytes.buffer);
+      assert.equal(second.size, 4);
+      assert.deepEqual(downloads.map(request => request.body), [{ id: jobId }, { id: jobId }]);
+      for (const request of downloads) {
+        assert.equal(request.auth, "Bearer fixture-token");
+        assert.equal(request.contract, fingerprint);
+        assert.match(String(request.sdk), /^typescript\//);
       }
     });
   } finally {
@@ -1210,3 +1250,29 @@ test("signal surfaces the server refusal code unchanged", async () => {
   const client = createJobsClient(async () => ({ ok: false, code: "WIRE.NOT_FOUND" }), binding);
   await assert.rejects(client.signal(jobId, "approve", { approved: true }, { key: "k" }), { code: "WIRE.NOT_FOUND" });
 });
+
+/** Compile-time consumer contract; not invoked during runtime tests. */
+async function typedConsumerContract(): Promise<void> {
+  const client = connectProduct("http://jobs.invalid", "fixture-token", durableBinding);
+  // @ts-expect-error managed surfaces are optional until the consumer checks them.
+  await client.jobs.enqueue("summarize", { text: "hello" }, { key: "consumer" });
+  const { jobs, events, files } = client;
+  assert.ok(jobs && events && files);
+  const job = await jobs.enqueue("summarize", { text: "hello" }, { key: "consumer" });
+  const output = await jobs.result(job.id, "summarize");
+  const count: number = output.length;
+  assert.equal(typeof count, "number");
+  // @ts-expect-error generated operation name is not arbitrary.
+  await jobs.enqueue("notDeclared", { text: "hello" }, { key: "consumer" });
+  // @ts-expect-error generated input keeps its declared text type.
+  await jobs.enqueue("summarize", { text: 123 }, { key: "consumer" });
+  // @ts-expect-error typed operation results remain read-only.
+  output.length = 3;
+  const file = await files.get("sample-file");
+  const bytes: Uint8Array = file.bytes;
+  const copy = bytes.slice();
+  bytes.set(copy);
+  assert.equal([...file.bytes].length, file.size);
+  // @ts-expect-error metadata property remains immutable.
+  file.name = "changed";
+}
