@@ -19,3 +19,5 @@ Exact linked default-feature source closure is listed in the adjacent 143-file p
 | Candidate Cargo metadata | direct definition kind dev | 2d48e76bb098e681fe0d76db6aea41c6ebcb7be25fe80246637c4a7016592a31 |
 
 Worker acceptance test uses all three existing ID-wire modes, input and output diagnostics, and value-preservation control. Existing read scalar domain tests pass. The direct production dependency edge is removed; definition remains reachable transitively via read. This is a genuine scope reduction, not a claim of complete dependency elimination. No provider, network/DB, full workspace, pinned release toolchain, RC, public contract or checklist promotion is claimed. Historical main namespace layout remains independently NOT_RUN.
+
+Complete linked raw archive: Library `libfile_c32b1339fd348191aeed91dddd371cbf`, zip SHA-256 `43f5b66f93c793d2611b1c5fe0610291af3193084a85153e58de60e8f3a04a1f`.
