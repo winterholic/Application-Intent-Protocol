@@ -1,0 +1,15 @@
+actor principal
+resource Instrument {
+  fields { id: Id; revision: Int(0..100); marker: Text(1..40) }
+  rows read when actor != null
+  expose read { select id, revision, marker; filter id.eq; budget { rows 4; depth 1; deadline 1s; cost 100 } }
+}
+operation job recordCalibration {
+  input { revision: Int(1..100); marker: Text(1..40) }
+  output { cursor: Text }
+  allow actor != null
+  access events.calibration_updates
+  effect managed
+  deadline 10s
+  implementation "calibration.record"
+}
