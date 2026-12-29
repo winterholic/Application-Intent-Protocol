@@ -261,6 +261,85 @@ test("read and job declarations may share a packaged worker module without grant
   assert.equal(JSON.parse(readFileSync(join(f.out,"config.example.json"),"utf8")).workers.enable_writes, false);
 });
 
+
+const streamWorker = (implementation = "measurements.emit") =>
+  ({ name: "sampleSeries", kind: "stream", implementation });
+const workerReport = (...extensions) =>
+  JSON.stringify({ ok: true, workers: { required: extensions.length > 0, extensions } });
+
+for (const language of ["node", "python"]) {
+  test(`a declared ${language} stream packages its worker and helpers without a write grant`, async t => {
+    const ext = language === "node" ? "mjs" : "py";
+    const entry = `measurements.${ext}`;
+    const helper = `format_value.${ext}`;
+    const f = fixture(t, {
+      name: `calibration-stream-${language}`, dependencies: undefined,
+      extensions: { directory: "workers", language, entrypoints: [entry] },
+    }, { checkOutput: workerReport(streamWorker()) });
+    const definition = `actor principal
+operation stream sampleSeries {
+  input { value: Int(0..100) }
+  chunk { sample: Int(0..100) }
+  output { count: Int(0..1) }
+  allow actor != null
+  effect none
+  deadline 2s
+  maxChunks 1
+  maxBytes 1024
+  implementation "measurements.emit"
+}
+`;
+    const implementation = language === "node"
+      ? 'import { normalize } from "./format_value.mjs";\nexport async function emit(input, ctx) { await ctx.stream.emit({sample:normalize(input.value)}); return {count:1}; }\n'
+      : 'from format_value import normalize\nasync def emit(input, ctx):\n    await ctx.stream.emit({"sample": normalize(input["value"])})\n    return {"count": 1}\n';
+    const helperText = language === "node" ? 'export const normalize = value => value;\n' : 'def normalize(value):\n    return value\n';
+    f.put(join(f.app, f.manifest.definition), definition);
+    rmSync(join(f.app, "workers/main.mjs"));
+    rmSync(join(f.app, "workers/helper.mjs"));
+    f.put(join(f.app, "workers", entry), implementation);
+    f.put(join(f.app, "workers", helper), helperText);
+
+    const result = await build(f);
+    assert.equal(result.ok, true);
+    const config = JSON.parse(readFileSync(join(f.out, "config.example.json"), "utf8"));
+    assert.deepEqual(config.workers, { directory: "./app/workers", language, enable_writes: false, isolation: "auto" });
+    const contract = JSON.parse(readFileSync(join(f.out, "APP_CONTRACT.json"), "utf8"));
+    for (const file of [entry, helper]) {
+      const tracked = contract.files.find(item => item.role === "extension" && item.path === `workers/${file}`);
+      assert.ok(tracked, file);
+      assert.equal(tracked.sha256, createHash("sha256").update(readFileSync(join(f.out, "app/workers", file))).digest("hex"));
+    }
+    // The offline packager really copies bytes, computes checksums and creates
+    // the tarball. The runner supplies the canonical compiler-report shape;
+    // no native engine compile, actual stream execution or provider is claimed.
+    rmSync(f.app, { recursive: true });
+    rmSync(f.root, { recursive: true });
+    assert.equal(readFileSync(join(f.out, "app", f.manifest.definition), "utf8"), definition);
+    assert.equal(readFileSync(join(f.out, "app/workers", entry), "utf8"), implementation);
+    assert.equal(readFileSync(join(f.out, "app/workers", helper), "utf8"), helperText);
+    assert.ok(existsSync(join(f.out, contract.packageLayout.sdk)));
+    verifySums(f.out, "SHA256SUMS");
+    verifySums(f.out, "APP_SHA256SUMS");
+  });
+}
+
+test("a stream still requires a declared worker directory and its implementation module", async t => {
+  const missingManifest = fixture(t, { extensions: undefined, dependencies: undefined },
+    { checkOutput: workerReport(streamWorker()) });
+  await assert.rejects(build(missingManifest), e => e.code === "EXTENSIONS_MISSING" && e.stage === "definition-check");
+  assert.equal(existsSync(missingManifest.out), false);
+  const missingModule = fixture(t, {}, { checkOutput: workerReport(streamWorker()) });
+  await assert.rejects(build(missingModule), e => e.code === "EXTENSION_FILE_MISSING" && e.stage === "definition-check");
+  assert.equal(existsSync(missingModule.out), false);
+});
+
+test("a stream does not grant writes to a coexisting WRITE extension", async t => {
+  const f = fixture(t, {}, { checkOutput: workerReport(
+    streamWorker("main.emit"), { name: "Record.update", kind: "write", implementation: "main.update" }) });
+  await assert.rejects(build(f), e => e.code === "WORKER_WRITES_DISABLED" && e.stage === "definition-check");
+  assert.equal(existsSync(f.out), false);
+});
+
 test("an app without extensions gets no workers block", async (t) => {
   const f = fixture(t, { extensions: undefined, dependencies: undefined }, { checkOutput: JSON.stringify({ ok: true, workers: { required: false, extensions: [] } }) });
   assert.equal((await build(f)).ok, true);
