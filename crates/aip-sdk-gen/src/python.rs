@@ -635,7 +635,7 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                 // Durable work is submitted with an explicit stable key; it cannot be invoked through /operation.
                 writeln!(
                     s,
-                    "\ndef enqueue_{0}(client: Client, input: {prefix}OperationInput, *, key: str, delay_ms: int = 0) -> JobRun:\n    return client.jobs.enqueue({op_name:?}, dict(input), key=key, delay_ms=delay_ms)\n\n\ndef job_result_{0}(client: Client, job_id: str) -> {prefix}OperationOutput:\n    \"\"\"The output of a SUCCEEDED run of `{op_name}`, checked against this operation's output contract (a job id of another operation is refused).\"\"\"\n    return cast({prefix}OperationOutput, validate_operation_output(client.jobs.result(job_id), OPERATION_OUTPUTS[{op_name:?}], ID_WIRE))\n",
+                    "\ndef enqueue_{0}(client: Client, input: {prefix}OperationInput, *, key: str, delay_ms: int = 0) -> JobRun:\n    return client.jobs.enqueue({op_name:?}, dict(input), key=key, delay_ms=delay_ms)\n\n\ndef job_result_{0}(client: Client, job_id: str) -> {prefix}OperationOutput:\n    \"\"\"The output of a SUCCEEDED run of `{op_name}`, checked against this operation's output contract (a job id of another operation is refused).\"\"\"\n    return cast({prefix}OperationOutput, _generated_job_result(client, job_id, {op_name:?}, OPERATION_OUTPUTS[{op_name:?}], ID_WIRE))\n",
                     snake(op_name)
                 ).unwrap();
             } else {
@@ -670,7 +670,7 @@ fn assemble(body: String) -> String {
     // The job types live in the SDK; they are re-exported so that `binding.JobRun` keeps working.
     let mut names =
         vec!["Client".to_string(), "JobRejection as JobRejection".to_string(), "JobRun as JobRun".to_string(), "JobState as JobState".to_string()];
-    for name in ["AsyncOperationStream", "OperationStream", "WriteFailure", "_encode_request", "validate_operation_output", "validate_read_rows"] {
+    for name in ["AsyncOperationStream", "OperationStream", "WriteFailure", "_encode_request", "_generated_job_result", "validate_operation_output", "validate_read_rows"] {
         if uses(&body, name) {
             names.push(name.to_string());
         }
