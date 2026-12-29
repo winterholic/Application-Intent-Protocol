@@ -174,20 +174,13 @@ async fn pg_generated_identity_is_present_in_the_same_candidate_row_checked_by_c
         // policies each reserve one id; the denied requests commit no row.
         assert_eq!((sequence.get::<_,i64>(0),sequence.get::<_,bool>(1)),(4,true));
     }
+    check_nonidentity_policy_sequence(&mut db,&f,&schema).await;
     db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
     assert!(invalid.is_empty(),"existing documented new-row identity predicate failed closed: {invalid:?}");
 }
 
 
-#[tokio::test]
-async fn pg_nonidentity_policy_and_explicit_paths_preserve_normal_sequence_allocation() {
-    let f = facts();
-    let schema = format!("aip_nondependent_identity_allow_{}",std::process::id());
-    let mut db = connect_with_url(DB).await.unwrap();
-    sqlgen::try_set_schema(&schema).unwrap();
-    for stmt in sqlgen::create_ddl_in(&schema,&f).unwrap() {
-        db.batch_execute(&stmt).await.unwrap_or_else(|e|panic!("{stmt}: {e}"));
-    }
+async fn check_nonidentity_policy_sequence(db:&mut tokio_postgres::Client,f:&Value,schema:&str) {
     async fn sequence(db:&tokio_postgres::Client,schema:&str,table:&str)->(i64,bool) {
         let row = db.query_one(&format!("SELECT last_value,is_called FROM {schema}.{table}_id_seq"),&[]).await.unwrap();
         (row.get(0),row.get(1))
@@ -196,31 +189,30 @@ async fn pg_nonidentity_policy_and_explicit_paths_preserve_normal_sequence_alloc
         ("PlainFolder","plain_folder","identity",r#""AIP create candidate identity probe".id"#),
         ("SimpleFolder","simple_folder","title","ordinary"),
     ] {
-        let before = sequence(&db,&schema,table).await;
+        let before = sequence(db,schema,table).await;
         assert_eq!(before,(1,false));
         let mut values = json!({});
         values[field] = json!(valid);
-        let denied = create(&mut db,&f,resource,values.clone(),IdWire::SafeNumber,None).await.unwrap_err();
+        let denied = create(db,f,resource,values.clone(),IdWire::SafeNumber,None).await.unwrap_err();
         assert_eq!(denied.code,"WIRE.FORBIDDEN");
-        assert_eq!(sequence(&db,&schema,table).await,before,"denied policy must not reserve an unused identity");
+        assert_eq!(sequence(db,schema,table).await,before,"denied policy must not reserve an unused identity");
         if resource=="PlainFolder" {
             // The policy literal has the exact probe spelling, but is a bound
             // value. The field name identity also starts with id. Neither is
             // an identity dependency.
-            let denied = create(&mut db,&f,resource,json!({"identity":"not-matching"}),IdWire::SafeNumber,Some(1)).await.unwrap_err();
+            let denied = create(db,f,resource,json!({"identity":"not-matching"}),IdWire::SafeNumber,Some(1)).await.unwrap_err();
             assert_eq!(denied.code,"WIRE.FORBIDDEN");
-            assert_eq!(sequence(&db,&schema,table).await,before);
+            assert_eq!(sequence(db,schema,table).await,before);
         }
         let mut explicit = values.clone();
         explicit["id"] = json!(100);
-        let supplied = create(&mut db,&f,resource,explicit,IdWire::SafeNumber,Some(1)).await.unwrap();
+        let supplied = create(db,f,resource,explicit,IdWire::SafeNumber,Some(1)).await.unwrap();
         assert_eq!(supplied.created_rows[0].1.unwrap().to_string(),"100");
-        assert_eq!(sequence(&db,&schema,table).await,before);
-        let created = create(&mut db,&f,resource,values,IdWire::SafeNumber,Some(1)).await.unwrap();
+        assert_eq!(sequence(db,schema,table).await,before);
+        let created = create(db,f,resource,values,IdWire::SafeNumber,Some(1)).await.unwrap();
         assert_eq!(created.created_rows[0].1.unwrap().to_string(),"1");
-        assert_eq!(sequence(&db,&schema,table).await,(1,true));
+        assert_eq!(sequence(db,schema,table).await,(1,true));
         let count:i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.{table}"),&[]).await.unwrap().get(0);
         assert_eq!(count,2);
     }
-    db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
 }
