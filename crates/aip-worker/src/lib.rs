@@ -735,7 +735,13 @@ pub fn validate_operation(facts: &Value, name: &str, input: &Value, wire: IdWire
     if operation["kind"] != "read" || operation["effect"] != "none" || !operation["access"].as_object().is_some_and(|access| access.is_empty()) {
         return rej("WIRE.UNSUPPORTED", "operation 실행 계약 불일치");
     }
-    check_read_record(facts, &operation["input"], input, "입력", wire)
+    check_read_record(facts, &operation["input"], input, "입력", wire)?;
+    // Native keyed execution has an additional storage bind boundary; the
+    // offline operation validator must describe the same input domain.
+    if operation["nativePlan"]["kind"] == "keyed" {
+        aip_read::plan::validate_native_keyed_input(facts, name, input, wire)?;
+    }
+    Ok(())
 }
 
 pub async fn invoke_operation(worker: &mut Worker, facts: &Value, name: &str, input: &Value, caller: &Caller, wire: IdWire) -> Result<Value, Reject> {
