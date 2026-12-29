@@ -1,0 +1,7 @@
+# Existing Email semantic migration gate independent of DDL shape — baseline only
+
+Current formal revision 91ba1ada0ffbde6d7ba0f68c3769a61304edba44. Existing `crates/aip-migrate/README.md` requires typed migration verification, and the maintained `cardinality_and_scalar_migration::text_to_email_with_invalid_existing_values_is_blocked` already asserts the exact semantic Email scanner.
+
+`derive` only calls the existing Email parser when old/new physical definitions compare equal. Text and Email are both physical text; changing bounded Text CHECK or NOT NULL at the same time takes another branch, potentially approving an invalid Email without a physical format constraint. A real disposable UTF8 PostgreSQL test exercises same-DDL control, CHECK removal, nullable strengthening and their ordinary combinations, valid/NULL controls, plus recheck under the existing apply lock after source data changes following planning. If baseline approves invalid data, test applies only to its dedicated fixture and records actual persisted invalid text and preflight; no actual user data or release status claim.
+
+Actual child NOT_RUN. No product source changes. Proposed later narrow move of the existing parser scan for text-backed non-Email→Email conversions only, preserving valid approval reports/digests and existing DDL/classifier/review/lock behavior. No historical unchanged Email revalidation, no cross-physical contract expansion, no MySQL claim.
