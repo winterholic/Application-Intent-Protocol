@@ -1,5 +1,5 @@
-use spike_v1_fixture::{digest, load_str, Form};
 use serde_json::{json, Value};
+use spike_v1_fixture::{digest, load_str, Form};
 
 #[derive(Clone, Copy, Debug)]
 enum Case {
@@ -71,30 +71,67 @@ resource Artifact {{
         object = object.replace(anchor, r#""Slip":["sourceA"],"Slip":["sourceB"]"#);
     }
     vec![
-        (Form::ETs, format!("import {{ aip }} from '@aip/define'; export default aip\x60{text}\x60;")),
-        (Form::EPy, format!("from aip.define import aip\nSPEC = aip(\"\"\"{text}\"\"\")")),
-        (Form::HTs, format!("import {{ define }} from '@aip/define'; export const spec = define({object});")),
-        (Form::HPy, format!("from aip.define import define\nSPEC = define({object})")),
+        (
+            Form::ETs,
+            format!("import {{ aip }} from '@aip/define'; export default aip\x60{text}\x60;"),
+        ),
+        (
+            Form::EPy,
+            format!("from aip.define import aip\nSPEC = aip(\"\"\"{text}\"\"\")"),
+        ),
+        (
+            Form::HTs,
+            format!(
+                "import {{ define }} from '@aip/define'; export const spec = define({object});"
+            ),
+        ),
+        (
+            Form::HPy,
+            format!("from aip.define import define\nSPEC = define({object})"),
+        ),
         (Form::A, text),
     ]
 }
 
 fn assert_duplicate(form: Form, text: &str, detail: &str) {
-    let errors = load_str(text, form).err().unwrap_or_else(|| panic!("{form:?} silently accepted duplicate {detail}"));
-    assert!(errors.iter().any(|error| error.code == "DEF.DUPLICATE" && error.msg.contains(detail)), "{form:?}: {errors:?}");
+    let errors = load_str(text, form)
+        .err()
+        .unwrap_or_else(|| panic!("{form:?} silently accepted duplicate {detail}"));
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.code == "DEF.DUPLICATE" && error.msg.contains(detail)),
+        "{form:?}: {errors:?}"
+    );
 }
 
 #[test]
 fn unique_compose_creates_preserve_sources_order_and_canonical_facts_in_five_forms() {
     let mut expected: Option<Value> = None;
     for (form, source) in sources(Case::Unique) {
-        let facts = load_str(&source, form).unwrap_or_else(|errors| panic!("{form:?}: {errors:?}")).execution;
-        let creates = facts["resources"]["WorkItem"]["exposeCompose"]["creates"].as_object().unwrap();
+        let facts = load_str(&source, form)
+            .unwrap_or_else(|errors| panic!("{form:?}: {errors:?}"))
+            .execution;
+        let creates = facts["resources"]["WorkItem"]["exposeCompose"]["creates"]
+            .as_object()
+            .unwrap();
         assert_eq!(creates.len(), 2);
-        assert_eq!(creates["Slip"]["sources"][0]["path"], json!({"root":"this","segs":["sourceA"]}));
-        assert_eq!(creates["Slip"]["sources"][1]["path"], json!({"root":"this","segs":[]}));
-        assert_eq!(creates["Artifact"]["sources"][0]["path"], json!({"root":"this","segs":["sourceB"]}));
-        assert_eq!(creates["Artifact"]["sources"][1]["path"], json!({"root":"this","segs":["sourceA"]}));
+        assert_eq!(
+            creates["Slip"]["sources"][0]["path"],
+            json!({"root":"this","segs":["sourceA"]})
+        );
+        assert_eq!(
+            creates["Slip"]["sources"][1]["path"],
+            json!({"root":"this","segs":[]})
+        );
+        assert_eq!(
+            creates["Artifact"]["sources"][0]["path"],
+            json!({"root":"this","segs":["sourceB"]})
+        );
+        assert_eq!(
+            creates["Artifact"]["sources"][1]["path"],
+            json!({"root":"this","segs":["sourceA"]})
+        );
         // The same source may independently be exposed for distinct targets.
         assert_eq!(creates["Slip"]["sources"].as_array().unwrap().len(), 2);
         assert_eq!(creates["Artifact"]["sources"].as_array().unwrap().len(), 2);
