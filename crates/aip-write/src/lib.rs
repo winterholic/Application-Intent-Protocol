@@ -1621,8 +1621,32 @@ fn has_encrypted_field(facts: &Value, res: &str) -> bool {
     facts["resources"][res]["fields"].as_object().is_some_and(|fields| fields.values().any(|field| field.get("encrypted").is_some()))
 }
 
-/// A server-chosen id for a row whose cells are sealed under an authenticated row identity: the next value of the table's own
-/// sequence, or a random uuid for a uuid-keyed resource.
+/// Does the existing create policy actually render the omitted candidate id?
+/// The conservative facts walker also flags `predicate(this)` when the named
+/// predicate only reads ordinary fields. Render once with a private, quoted
+/// alias that cannot be a real schema, resource, column, generated alias or
+/// bound literal. Only the final SQL token is tested: this accounts for
+/// predicate forwarding and unused arguments without a second policy language.
+/// This probe has no DB I/O, uses no caller values, and its parameters are
+/// discarded. The real authorization SQL is still built in its original order.
+fn create_allow_reads_generated_identity(facts: &Value, target: &str, allow: &Value) -> Result<bool, Reject> {
+    if !allow_reads_omitted(allow, &["id"]) {
+        return Ok(false);
+    }
+    const ALIAS: &str = "\"AIP create candidate identity probe\"";
+    let mut probe = Ctx::new(facts, None, "");
+    let env = Env { this: Some((ALIAS.into(), target.into())), ..Default::default() };
+    let policy = probe.cond(allow, &env).map_err(internal)?;
+    let token = probe.qualified(ALIAS, "id");
+    Ok(policy.match_indices(&token).any(|(offset, _)| {
+        // SQL identifiers may continue with letters, digits, '_' or '$'.
+        // In particular, candidate.identity is not a read of candidate.id.
+        policy.as_bytes().get(offset + token.len()).is_none_or(|b| !b.is_ascii_alphanumeric() && !matches!(*b, b'_' | b'$'))
+    }))
+}
+
+/// A server-chosen id for an authenticated row identity: the next value of the
+/// table's own sequence, or a random uuid for a uuid-keyed resource.
 async fn generated_row_id(tx: &Transaction<'_>, facts: &Value, target: &str) -> Result<Src, Reject> {
     let cast = id_kind(facts, target);
     if facts["resources"][target]["idKind"] == "uuid" {
@@ -1664,8 +1688,26 @@ async fn create_row_with_conflict(
     cx.lock_reads = !knobs.skip_policy_lock;
     // References were checked readable and values were validated before this insert; seal
     // encrypted cells now so the candidate row carries frames instead of plaintext.
+    let id_omitted = !values.iter().any(|(f, _)| f == "id");
+    let sealed_identity = id_omitted && knobs.seal.is_some() && knobs.generate_ids && has_encrypted_field(facts, target);
+    let resource = &facts["resources"][target];
+    let own_id = format!("Id<{target}>");
+    // For a managed generated identity read by the existing new-row policy,
+    // reserve the very id that will be inserted before evaluating that policy.
+    // A refused numeric create may consume a sequence value, as ordinary
+    // database rollback does; no row or authorization decision is committed.
+    // Supplied/shared/external identities and the existing fenced encryption
+    // generation path retain their previous behavior.
+    let policy_identity = id_omitted
+        && !sealed_identity
+        && facts["externalStorage"].is_null()
+        && resource["sharedPrimaryKey"].is_null()
+        && resource["fields"]["id"]["ty"].as_str() == Some(own_id.as_str())
+        && resource["fields"]["id"]["databaseDefault"] != true
+        && create_allow_reads_generated_identity(facts, target, &ec["allow"])?
+        && !has_encrypted_field(facts, target);
     let generated;
-    let values = if knobs.seal.is_some() && knobs.generate_ids && has_encrypted_field(facts, target) && !values.iter().any(|(f, _)| f == "id") {
+    let values = if sealed_identity || policy_identity {
         generated = [values, &[("id".to_string(), generated_row_id(tx, facts, target).await?)]].concat();
         generated.as_slice()
     } else {
