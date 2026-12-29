@@ -621,6 +621,10 @@
       "sha": "352f34fa32ecebe2523f2bb6dd12284ea5d6b6ab"
     },
     {
+      "path": "crates/aip-transport/tests/fixtures/operations.aip",
+      "sha": "7d8f7296663b32a444cdc41610dd56bb53022624"
+    },
+    {
       "path": "crates/aip-write/Cargo.toml",
       "sha": "14f55e46484c25aeb0f0d1214ee3546593de8b2a"
     },
@@ -651,6 +655,10 @@
     {
       "path": "crates/aip-write/src/tenant_ctx.rs",
       "sha": "7265f63875d868b8b850c208f7313ac942471f26"
+    },
+    {
+      "path": "prototype/example/app.aip",
+      "sha": "8d2cb26e1d5b66b51a3fb2baacd15b702853f114"
     },
     {
       "path": "rust-toolchain.toml",
