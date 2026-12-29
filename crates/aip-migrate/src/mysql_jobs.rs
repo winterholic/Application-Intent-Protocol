@@ -680,12 +680,12 @@ impl MysqlJobStore {
             .exec(
                 format!(
                     "SELECT id, owner, operation, idempotency_key, state, attempt, max_attempts, error, DATE_FORMAT(created_at, {ISO}), \
-                       DATE_FORMAT(result_expires_at, {ISO}), COALESCE((state = 'FAILED' AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0 \
+                       DATE_FORMAT(result_expires_at, {ISO}), COALESCE((state = 'FAILED' AND CAST(implementation_digest AS BINARY) <> CAST(? AS BINARY) AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0 \
                          AND timeout_ms BETWEEN 1 AND {MAX_TIMEOUT_MS} AND max_attempts BETWEEN 1 AND {MAX_ATTEMPTS}),false) \
                      FROM {} WHERE (? IS NULL OR state = ?) AND (? IS NULL OR operation = ?) ORDER BY created_at DESC, id LIMIT {limit}",
                     self.table()
                 ),
-                (state, state, operation, operation),
+                (aip_execution::workflow::IMPLEMENTATION, state, state, operation, operation),
             )
             .await
             .map_err(db)?;
