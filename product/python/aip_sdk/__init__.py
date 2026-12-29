@@ -701,7 +701,9 @@ def _well_formed_write_success(response: dict[str, Any], request: dict[str, Any]
         if any(field in response for field in ("applied", "ops")) or not _valid_untyped_result_id(response.get("id")):
             return False
         if response.get("outcome") == "created":
-            return response.get("created") == response["id"] and "changed" not in response and "unchanged" not in response
+            created_id = response.get("created")
+            return (_valid_untyped_result_id(created_id) and created_id == response["id"]
+                    and "changed" not in response and "unchanged" not in response)
         return (response.get("outcome") == "updated" and "created" not in response
                 and _well_formed_applied_ids(response, [response["id"]], 1))
     if isinstance(request.get("apply"), str):

@@ -3101,6 +3101,44 @@ class ExtensionAndTokenTest(unittest.TestCase):
                     client.upsert("Counter", {"owner": "1", "code": "sku", "hits": 0}, key="bad", retries=1)
 
 
+    def test_upsert_created_receipt_id_type_must_match_pending_lifecycle(self):
+        values = {"owner": "1", "code": "sample-item", "hits": 0}
+        request = {"upsert": "Counter", "values": values}
+        base = {"ok": True, "outcome": "created", "tags": ["Counter"], "contractFingerprint": FP}
+        for item_id, other_id in ((1, True), (0, False), (1, 1.0), (-1, -1.0), (1, "1")):
+            with self.subTest(item_id=item_id, other_id=other_id, other_type=type(other_id)):
+                server = FakeServer()
+                bad = {**base, "id": item_id, "created": other_id}
+                good = {**base, "id": item_id, "created": item_id, "replayed": True}
+                server.script("/apply", bad, good)
+                client = connect("http://aip", "t1", FP, transport=server)
+                with self.assertRaises(WriteUnsettled) as raised:
+                    client.upsert("Counter", values, key="receipt", retries=0)
+                self.assertEqual(raised.exception.key, "receipt")
+                self.assertEqual(client.pending(), ["receipt"])
+                result = client.upsert("Counter", values, key="receipt", retries=0)
+                self.assertEqual(result["outcome"], "created")
+                self.assertIs(type(result["created"]), type(item_id))
+                self.assertEqual(result["created"], item_id)
+                self.assertTrue(result["recovered"])
+                self.assertTrue(result["replayed"])
+                self.assertEqual(client.pending(), [])
+                self.assertEqual([call[2] for call in server.calls if call[0] == "/apply"],
+                                 [{"request": request, "key": "receipt"}] * 2)
+
+        for item_id in (0, 1, -1, 9223372036854775807, "1", "9223372036854775807",
+                        "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d"):
+            with self.subTest(valid_id=item_id):
+                server = FakeServer()
+                server.script("/apply", {**base, "id": item_id, "created": item_id})
+                client = connect("http://aip", "t1", FP, transport=server)
+                result = client.upsert("Counter", values, key="receipt", retries=0)
+                self.assertEqual(result["id"], item_id)
+                self.assertIs(type(result["created"]), type(item_id))
+                self.assertEqual(client.pending(), [])
+
+
+
 class GeneratedSdkTest(unittest.TestCase):
     """Verifies that generated python bindings provide typed ReadResult, ApplyInput, and Operation types,
     and that runtime helper functions dispatch to client methods correctly."""
