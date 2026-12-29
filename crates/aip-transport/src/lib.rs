@@ -581,9 +581,7 @@ pub fn public_write_preflight(facts: &Value, req: &Value, wire: IdWire) -> Resul
     let knobs = Knobs::default();
     let mut summary = if req.get("upsert").is_some() {
         let upsert = aip_write::conflict::parse_public_upsert(facts, req)?;
-        let key: Vec<&str> = upsert.key.iter().map(String::as_str).collect();
-        aip_write::conflict::conflict_values(facts, &upsert.resource, &key, &upsert.candidate, wire)?;
-        aip_write::keys(&upsert.update, &["values", "expect", "input"], "upsert update")?;
+        aip_write::conflict::preflight_public_upsert(facts, &upsert, wire)?;
         json!({"kind":"upsert","key":upsert.key,"onConflict":upsert.transition,"targetRowUpperBound":1})
     } else if req.get("atomic").is_some() {
         let ops = bundle_ops(req)?;
