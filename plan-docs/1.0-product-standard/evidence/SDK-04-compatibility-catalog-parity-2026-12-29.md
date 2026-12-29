@@ -36,3 +36,5 @@ Exact scoped baseline manifest:
 - product/tests/sdk-compatibility-reads.test.ts: e6004c1a6f80338213fc563062312be584b8f81e
 - product/tests/python_sdk_test.py: 4ec2c3d18438b53c9e1b1b15a3233b8a66efffd9
 - tools/verify.sh: fb7556ed1b2f7f441e1f0aab57d7df8c79259663
+
+Post-proof actual Python regression: 154/154 each independent layout, using exact current product/tests/python_sdk_test.py and five source-local classes PythonSdkTest, RequestIdTest, TransportBoundaryTest, RetryMetadataTest, ExtensionAndTokenTest. CLI-generated/package classes remain outside scope. No live coexistence or Worker proof claimed.
