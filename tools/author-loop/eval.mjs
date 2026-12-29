@@ -13,6 +13,7 @@
 // Evaluate/record-usage serialize ledger writes. Retry a busy workspace after its writer finishes; after a crash,
 // inspect .author-loop/ledger.lock and verify the recorded owner process stopped before removing the marker.
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { LEDGER_VERSION, initialRevision, lineEdits, readLedger, renderComparison, sha256, summarize, validateUsage, withLedgerMutation, withRevisionSnapshot, writeLedger } from "./lib.mjs";
@@ -48,6 +49,40 @@ export function init(task, workspace, agent) {
   writeLedger(workspace, { version: LEDGER_VERSION, task, agent: agent ?? null, startedAt: new Date().toISOString(), startSha256: sha256(readFileSync(starter, "utf8")), rounds: [] });
 }
 
+// A definition check is offline. Do not import the DB fixture (which
+// correctly requires an isolated PostgreSQL) until check has accepted.
+function checkRevision(path) {
+  const root = resolve(here, "../..");
+  const binary = process.env.AIP_BIN ?? join(root, "target/debug/aip");
+  const result = spawnSync(binary, ["service", "check", path], {
+    cwd: root, encoding: "utf8", timeout: 120_000, maxBuffer: 8 * 1024 * 1024,
+  });
+  const failed = (message) => ({ ok: false, code: "CHECK_FAILED", diagnostics: [{ code: "CHECK_FAILED", message }] });
+  if (result.error) return failed(`cannot start or finish compiler check: ${result.error.message}`.slice(0, 300));
+  if (result.signal) return failed(`compiler check terminated by ${result.signal}`);
+  if (result.status !== 0) {
+    let parsed;
+    const raw = result.stderr?.trim() || result.stdout?.trim() || "";
+    try { parsed = JSON.parse(raw); } catch { return failed(raw.slice(0, 300) || "compiler check failed without diagnostics"); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return failed("compiler check returned malformed diagnostics");
+    const code = typeof parsed.code === "string" ? parsed.code : "CHECK_FAILED";
+    const diagnostics = (Array.isArray(parsed.diagnostics) ? parsed.diagnostics : [])
+      .filter((d) => d && typeof d === "object").slice(0, 10)
+      .map((d) => ({ code: d.code, line: d.line, column: d.column, message: d.message, help: d.help }));
+    return { ok: false, code, diagnostics: diagnostics.length ? diagnostics : [{
+      code, message: typeof parsed.message === "string" ? parsed.message : "compiler check failed without diagnostics",
+    }] };
+  }
+  let report;
+  try { report = JSON.parse(result.stdout); } catch { return failed("compiler check returned malformed success JSON"); }
+  if (!report || report.ok !== true || (report.advisories !== undefined && !Array.isArray(report.advisories))) {
+    return failed("compiler check returned malformed success JSON");
+  }
+  const advisories = (report.advisories ?? []).filter((a) => a && typeof a === "object").slice(0, 10)
+    .map((a) => ({ code: a.code, line: a.line, message: a.message }));
+  return { ok: true, advisories };
+}
+
 /** Runs one evaluation of the workspace's current `app.aip`, appends the round to the ledger and returns it. */
 export async function evaluate(workspace) {
   return withLedgerMutation(workspace, async (ledger) => {
@@ -59,25 +94,22 @@ export async function evaluate(workspace) {
     const previous = ledger.rounds.length ? ledger.rounds.at(-1).text : initialRevision(workspace, ledger, join(tasksDir, ledger.task, "start", "app.aip"));
     const started = Date.now();
     const round = { n: ledger.rounds.length + 1, at: new Date().toISOString(), sha256: sha256(text), edit: lineEdits(previous, text), text };
-    // Imported late: the fixture module needs the isolated PostgreSQL environment and builds paths from the repository.
-    serviceFixture = await import("../../product/test-support/service-fixture.mjs");
-    const { binary, run, startFixture } = serviceFixture;
-    const check = await withRevisionSnapshot(workspace, source, (path) => run(binary, ["service", "check", path], { allowFail: true }));
-    if (check.status !== 0) {
+    const check = await withRevisionSnapshot(workspace, source, checkRevision);
+    if (!check.ok) {
       round.stage = "check";
       round.ok = false;
-      let parsed;
-      try { parsed = JSON.parse(check.stderr.trim() || check.stdout.trim()); } catch { parsed = { code: "CHECK_FAILED", message: String(check.stderr).slice(0, 300) }; }
-      round.code = parsed.code;
-      round.diagnostics = (parsed.diagnostics ?? []).slice(0, 10).map((d) => ({ code: d.code, line: d.line, column: d.column, message: d.message, help: d.help }));
-      if (!round.diagnostics.length) round.diagnostics = [{ code: parsed.code ?? "CHECK_FAILED", message: parsed.message }];
+      round.code = check.code;
+      round.diagnostics = check.diagnostics;
     } else {
       const oracle = await import(pathToFileURL(join(tasksDir, ledger.task, "oracle.mjs")).href);
       let fixture;
       round.stage = "scenarios";
       const results = [];
       try {
-        fixture = await startFixture({ definition: text, wire: "decimal", actors: oracle.actors, seed: oracle.seed, sdkImport: SDK_ENTRY });
+        // Importing here retains the fixture's existing DB isolation guard.
+        // A missing/invalid DB is a failed scenario setup, never an accepted round.
+        serviceFixture = await import("../../product/test-support/service-fixture.mjs");
+        fixture = await serviceFixture.startFixture({ definition: text, wire: "decimal", actors: oracle.actors, seed: oracle.seed, sdkImport: SDK_ENTRY });
         for (const [name, body] of oracle.scenarios) {
           try { await body(fixture); results.push({ name, ok: true }); } catch (error) { results.push({ name, ok: false, why: String(error.message ?? error).slice(0, 400) }); }
         }
@@ -88,7 +120,7 @@ export async function evaluate(workspace) {
       }
       round.scenarios = { passed: results.filter((r) => r.ok).length, total: oracle.scenarios.length, results };
       round.ok = results.length === oracle.scenarios.length && results.every((r) => r.ok);
-      round.diagnostics = (check.stdout ? (JSON.parse(check.stdout).advisories ?? []) : []).slice(0, 10).map((a) => ({ code: a.code, line: a.line, message: a.message }));
+      round.diagnostics = check.advisories;
     }
     round.durationMs = Date.now() - started;
     ledger.rounds.push(round);
