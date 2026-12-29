@@ -22,4 +22,6 @@ Independent integration reviewer materialized exact definition source closure (t
 
 Actual exact candidate: **12/12 library unit tests + 4/4 focused integration tests, 0 failures/skips, exit 0**, with `cargo test --offline --lib --test physical_line_endings`. Candidate full scoped raw log SHA256 `95f40c3297c64ed257d9de0073f5b34c021bc9c6d13e5494b3c91dd031f37e41`. The initial combined unit-test attempt was incomplete because the isolated harness omitted the `cfg(test)` source `tenant_model.rs` and failed to compile (raw SHA256 `9ca202791946cd73ca927cd161478b3cb21fbecd531a85004881d28c695867f7`); exact blob `0cc3ca6f5264b9716d09422ea06a2aab32dece5d` was materialized and the full scoped retry passed without changing candidate code.
 
+Raw baseline/candidate/harness evidence archive retained in Library: `libfile_a155ab8e39208191935973afd8a9c54f`, ZIP SHA256 `0fac325547cda66a44a5b6e567a652ef94687437cb5196555a96b0594c83c9c3`.
+
 This is actual source execution of the definition crate on the recovered local compiler. It is **not** the full workspace, pinned Rust 1.101, all integration suites, generated SDKs, DB/HTTP/provider tests, hosted CI, RC or release evidence. The language checklist remains IN_PROGRESS and RELEASE_BLOCKED. Main-old-path validation is separate and is not inferred from this result.
