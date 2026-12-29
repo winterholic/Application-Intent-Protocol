@@ -20,6 +20,14 @@
     "read": {
       "/read": [{ "ok": true, "rows": [{ "id": 1, "title": "a" }, { "id": 2, "title": "b" }], "deps": ["Item"], "maxAgeMs": 1000, "contractFingerprint": "$FP" }]
     },
+    "base-url-trailing": {
+      "/read": [{"ok":true,"rows":[{"id":1,"title":"Calibration"}],"deps":["Item"],"maxAgeMs":1000,"contractFingerprint":"$FP"}],
+      "/apply": [{"ok":true,"changed":[1],"unchanged":[],"tags":["Item"],"contractFingerprint":"$FP"}],
+      "/operation": [{"ok":true,"output":{"length":5},"contractFingerprint":"$FP"}],
+      "/jobs/status": [{"ok":true,"run":{"id":"9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d","operation":"notify","state":"RUNNING","attempt":1},"contractFingerprint":"$FP"}],
+      "/events/head": [{"ok":true,"cursor":"opaque:equipment-head","contractFingerprint":"$FP"}],
+      "/operation/stream": [{"$sse":["event: chunk\ndata: {\"seq\":1,\"chunk\":{\"text\":\"ready\"}}\n\n","event: done\ndata: {\"ok\":true,\"output\":{\"tokens\":1},\"chunks\":1,\"contractFingerprint\":\"$FP\"}\n\n"]}]
+    },
     "read-refused": {
       "/read": [{ "ok": false, "code": "WIRE.ACCESS_DENIED", "msg": "no", "retry": "never", "requestId": "req-denied-1" }]
     },
@@ -61,6 +69,14 @@
       "/operation/stream": [{ "$sse": [
         "event: chunk\ndata: {\"seq\":1,\"chunk\":{\"text\":\"he\"}}\n\n"
       ] }]
+    },
+    "stream-business-refusal": {
+      "/operation/stream": [
+        {"$sse":["event: chunk\ndata: {\"seq\":1,\"chunk\":{\"text\":\"partial\"}}\n\n","event: error\ndata: {\"ok\":false,\"requestId\":\"req_frame_123456\",\"code\":\"WIRE.EXTENSION_REJECTED\",\"appCode\":\"CAPACITY_FULL\",\"msg\":\"예약 가능한 슬롯이 없습니다\",\"retry\":\"never\"}\n\n"],"$requestId":"req_stream_123456"},
+        {"$sse":["event: chunk\ndata: {\"seq\":1,\"chunk\":{\"text\":\"partial\"}}\n\n","event: error\ndata: {\"ok\":false,\"requestId\":\"req_frame_123456\",\"code\":\"WIRE.EXTENSION_REJECTED\",\"appCode\":\"CAPACITY_FULL\",\"msg\":\"No capacity\",\"retry\":\"unknown\"}\n\n"]},
+        {"$sse":["event: chunk\ndata: {\"seq\":1,\"chunk\":{\"text\":\"partial\"}}\n\n","event: error\ndata: {\"ok\":false,\"requestId\":\"req_frame_123456\",\"code\":\"WIRE.EXTENSION_REJECTED\",\"appCode\":\"bad.lower\",\"msg\":\"private diagnostic\",\"retry\":\"later\"}\n\n"],"$requestId":"req_stream_123456"},
+        {"$sse":["event: chunk\ndata: {\"seq\":1,\"chunk\":{\"text\":\"partial\"}}\n\n","event: error\ndata: {\"ok\":false,\"requestId\":\"req_frame_123456\",\"code\":\"WIRE.EXTENSION_ERROR\",\"appCode\":\"CAPACITY_FULL\",\"msg\":\"private diagnostic\",\"retry\":\"check-first\"}\n\n"],"$requestId":"bad id"}
+      ]
     },
     "jobs": {
       "/jobs/enqueue": [{ "ok": true, "run": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "state": "QUEUED", "attempt": 0 }, "contractFingerprint": "$FP" }],

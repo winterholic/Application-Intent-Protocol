@@ -4,6 +4,7 @@ Runs every scenario against the loopback server the Node test started and prints
 `{scenario: {"result": ...} | {"error": {...}}}`. The Node test runs the same scenarios through the TypeScript SDK against the
 same canned replies and compares the recorded requests and the canonical results.
 """
+import asyncio
 import json
 import os
 import sys
@@ -32,6 +33,20 @@ def s_session(base):
 
 def s_read(base):
     return client(base).read({"read": "Item", "select": ["id", "title"], "limit": 2})
+
+
+def s_base_url_trailing(base):
+    c = client(base + "///")
+    session = c.session()
+    rows = c.read({"read": "Item", "select": ["id", "title"], "limit": 2})
+    applied = c.apply({"apply": "Item.archive", "target": {"ids": [1]}}, key="prefix-archive-1")
+    operation = c.operation("length", {"text": "ready"})
+    job = c.jobs.status(JOB)
+    head = c.events.head("equipment")
+    stream = c.stream("feed", {"prompt": "hi"})
+    chunks = list(stream)
+    return {"session": session, "rows": rows, "applied": applied, "operation": operation,
+            "job": job.get("state", job.get("status")), "head": head, "chunks": chunks, "result": stream.result}
 
 
 def s_read_refused(base):
@@ -97,6 +112,49 @@ def s_stream_truncated(base):
     except AipError as exc:
         return {"chunks": chunks, "thrown": error_of(exc)}
     return {"chunks": chunks, "thrown": None}
+
+
+def s_stream_business_refusal(base):
+    c = client(base)
+    results = []
+
+    def diagnostics(exc):
+        return {"code": exc.code, "appCode": exc.app_code, "message": str(exc),
+                "requestId": exc.request_id, "retry": exc.retry}
+
+    def availability(stream):
+        try:
+            stream.result
+        except AipError as exc:
+            assert exc.code == "CLIENT.STREAM_UNFINISHED"
+            return False
+        return True
+
+    async def consume_async():
+        chunks = []
+        refusal = None
+        async with c.astream("feed", {"prompt": "hi"}) as stream:
+            try:
+                async for chunk in stream:
+                    chunks.append(chunk)
+            except AipError as exc:
+                refusal = diagnostics(exc)
+            return {"chunks": chunks, "refusal": refusal, "resultAvailable": availability(stream)}
+
+    for i in range(4):
+        if i % 2:
+            results.append(asyncio.run(consume_async()))
+        else:
+            stream = c.stream("feed", {"prompt": "hi"})
+            chunks = []
+            refusal = None
+            try:
+                for chunk in stream:
+                    chunks.append(chunk)
+            except AipError as exc:
+                refusal = diagnostics(exc)
+            results.append({"chunks": chunks, "refusal": refusal, "resultAvailable": availability(stream)})
+    return results
 
 
 def s_jobs(base):
@@ -285,10 +343,10 @@ def s_delegation(base):
 
 
 SCENARIOS = {
-    "session": s_session, "read": s_read, "read-refused": s_read_refused, "read-contract-mismatch": s_read_contract_mismatch,
+    "session": s_session, "read": s_read, "base-url-trailing": s_base_url_trailing, "read-refused": s_read_refused, "read-contract-mismatch": s_read_contract_mismatch,
     "aggregate": s_aggregate, "aggregate-decimal": s_aggregate_decimal, "extension": s_extension, "apply": s_apply,
     "apply-rejected": s_apply_rejected, "create": s_create, "upsert": s_upsert, "operation": s_operation, "stream": s_stream,
-    "stream-truncated": s_stream_truncated, "jobs": s_jobs, "jobs-rejection": s_jobs_rejection, "files": s_files, "events": s_events, "oauth": s_oauth, "privacy": s_privacy, "rag": s_rag,
+    "stream-truncated": s_stream_truncated, "stream-business-refusal": s_stream_business_refusal, "jobs": s_jobs, "jobs-rejection": s_jobs_rejection, "files": s_files, "events": s_events, "oauth": s_oauth, "privacy": s_privacy, "rag": s_rag,
     "messages": s_messages, "messages-presence": s_messages_presence, "objects": s_objects, "pending-recovery": s_pending_recovery, "pending-unsettled": s_pending_unsettled,
     "bundle": s_bundle, "compose": s_compose, "write-status": s_write_status, "jobs-wait": s_jobs_wait, "tenant": s_tenant, "delegation": s_delegation,
 }

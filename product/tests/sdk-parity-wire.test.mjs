@@ -70,7 +70,7 @@ before(async () => {
       if (!queue) { res.writeHead(404, { "content-type": "application/json" }); res.end(JSON.stringify({ ok: false, code: "WIRE.NOT_FOUND" })); return; }
       const reply = queue.length > 1 ? queue.shift() : queue[0];
       if (reply.$drop) { req.socket.destroy(); return; }
-      if (reply.$sse) { res.writeHead(200, { "content-type": "text/event-stream" }); res.end(reply.$sse.join("")); return; }
+      if (reply.$sse) { res.writeHead(200, { "content-type": "text/event-stream", ...(reply.$requestId ? { "x-request-id": reply.$requestId } : {}) }); res.end(reply.$sse.join("")); return; }
       res.writeHead(reply.$status ?? 200, { "content-type": "application/json", "x-request-id": "req-parity-1" });
       res.end(JSON.stringify(reply.$status ? reply.body : reply));
     });
@@ -92,6 +92,20 @@ const thrown = async fn => {
 const ts = {
   session: async n => clientFor(n).session(),
   read: async n => (await clientFor(n).read({ read: "Item", select: ["id", "title"], limit: 2 })).rows,
+  "base-url-trailing": async n => {
+    // A deployment path prefix must remain exact even with a copied trailing separator.
+    const c = connect(`${base}/ts/${n}///`, TOKEN, binding);
+    const session = await c.session();
+    const rows = (await c.read({ read: "Item", select: ["id", "title"], limit: 2 })).rows;
+    const applied = await c.apply({ apply: "Item.archive", target: { ids: [1] } }, { key: "prefix-archive-1" });
+    const operation = await c.operation("length", { text: "ready" });
+    const job = await c.jobs.status(JOB);
+    const head = await c.events.head("equipment");
+    const stream = c.stream("feed", { prompt: "hi" });
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    return { session, rows, applied, operation, job: job.status, head, chunks, result: await stream.result };
+  },
   "read-refused": n => thrown(() => clientFor(n).read({ read: "Item", select: ["id"] })),
   "read-contract-mismatch": n => thrown(() => clientFor(n).read({ read: "Item", select: ["id"] })),
   aggregate: n => clientFor(n).aggregate({ aggregate: "Item.count", input: { scope: "all" } }),
@@ -113,6 +127,26 @@ const ts = {
     const chunks = [];
     try { for await (const chunk of stream) chunks.push(chunk); } catch (error) { return { chunks, thrown: { code: error.code, retry: error.retry ?? null } }; }
     return { chunks, thrown: null };
+  },
+  "stream-business-refusal": async n => {
+    const c = clientFor(n);
+    const results = [];
+    for (let i = 0; i < 4; i++) {
+      const stream = c.stream("feed", { prompt: "hi" });
+      const chunks = [];
+      let refusal = null;
+      try {
+        for await (const chunk of stream) chunks.push(chunk);
+      } catch (error) {
+        refusal = { code: error.code, appCode: error.appCode ?? null, message: error.message,
+          requestId: error.requestId ?? null, retry: error.retry ?? null };
+      }
+      let resultAvailable = false;
+      try { await stream.result; resultAvailable = true; }
+      catch (error) { assert.equal(error.code, refusal?.code); }
+      results.push({ chunks, refusal, resultAvailable });
+    }
+    return results;
   },
   jobs: async n => {
     const c = clientFor(n);
@@ -341,5 +375,37 @@ test("message receipts distinguish explicit null from omitted data on both SDKs"
     assert.equal(calls.filter(call => call.route === "/messages/ack").length, 1);
     assert.equal(calls.filter(call => call.route === "/messages/nack").length, 1);
     assert.equal(calls.filter(call => call.route === "/messages/dead").length, 5);
+  }
+});
+
+test("stream business failure parity retains partial chunks but never a result", () => {
+  const expected = [
+    { code: "WIRE.EXTENSION_REJECTED", appCode: "CAPACITY_FULL", message: "예약 가능한 슬롯이 없습니다", requestId: "req_stream_123456", retry: "never" },
+    { code: "WIRE.EXTENSION_REJECTED", appCode: "CAPACITY_FULL", message: "No capacity", requestId: null, retry: null },
+    { code: "WIRE.EXTENSION_REJECTED", appCode: null, message: "WIRE.EXTENSION_REJECTED", requestId: "req_stream_123456", retry: "later" },
+    { code: "WIRE.EXTENSION_ERROR", appCode: null, message: "WIRE.EXTENSION_ERROR", requestId: null, retry: "check-first" },
+  ].map(refusal => ({ chunks: [{ text: "partial" }], refusal, resultAvailable: false }));
+  for (const outcome of [tsOutcome["stream-business-refusal"], pyOutcome["stream-business-refusal"]]) {
+    assert.deepEqual(outcome.result, expected);
+  }
+  for (const lang of ["ts", "py"]) {
+    assert.equal(recorded.get(`${lang}/stream-business-refusal`).filter(call => call.route === "/operation/stream").length, 4);
+  }
+});
+
+test("copied deployment base URL keeps its prefix and exactly one route separator", () => {
+  for (const outcome of [tsOutcome["base-url-trailing"], pyOutcome["base-url-trailing"]]) {
+    assert.equal(outcome.result.session.actorId, "7");
+    assert.deepEqual(outcome.result.rows, [{ id: 1, title: "Calibration" }]);
+    assert.equal(outcome.result.applied.ok, true);
+    assert.deepEqual(outcome.result.operation, { length: 5 });
+    assert.equal(outcome.result.job, "RUNNING");
+    assert.equal(outcome.result.head, "opaque:equipment-head");
+    assert.deepEqual(outcome.result.chunks, [{ text: "ready" }]);
+    assert.deepEqual(outcome.result.result, { tokens: 1 });
+  }
+  for (const lang of ["ts", "py"]) {
+    const routes = recorded.get(`${lang}/base-url-trailing`).map(call => call.route).filter(route => route !== "/capabilities");
+    assert.deepEqual(routes, ["/session", "/read", "/apply", "/operation", "/jobs/status", "/events/head", "/operation/stream"]);
   }
 });
