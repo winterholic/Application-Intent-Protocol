@@ -121,6 +121,10 @@ export function summarize(ledger) {
   const rounds = ledger.rounds;
   const first = rounds.findIndex((round) => round.ok);
   const finalRound = rounds.at(-1);
+  // A round's timestamp is its start, not its completion. Include the
+  // measured final duration; old ledgers without it retain their prior
+  // start-to-start lower bound rather than an invented duration.
+  const finalDurationMs = Number.isSafeInteger(finalRound?.durationMs) && finalRound.durationMs >= 0 ? finalRound.durationMs : 0;
   let editLines = 0;
   for (const round of rounds) editLines += round.edit.added + round.edit.removed;
   const codes = new Set();
@@ -140,7 +144,7 @@ export function summarize(ledger) {
     finalScenarios: finalRound ? `${finalRound.scenarios?.passed ?? 0}/${finalRound.scenarios?.total ?? 0}` : null,
     usage: ledger.usage ?? null,
     tokens: ledger.usage ? ledger.usage.totalTokens : null,
-    wallClockMs: ledger.rounds.length ? Date.parse(rounds.at(-1).at) - Date.parse(ledger.startedAt) : 0,
+    wallClockMs: finalRound ? Date.parse(finalRound.at) - Date.parse(ledger.startedAt) + finalDurationMs : 0,
   };
 }
 
