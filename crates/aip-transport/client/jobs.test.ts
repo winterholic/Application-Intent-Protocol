@@ -1006,6 +1006,7 @@ test("real product managed-file uploads use bounded intrinsic bytes, not shadowe
   const max = 768 * 1024 - 1024;
   const requestId = "req_file_upload_bound";
   const uploads: { body: Record<string, any>; size: number; auth: unknown; contract: unknown; sdk: unknown; method: unknown }[] = [];
+  const downloads: { body: unknown; auth: unknown; contract: unknown; sdk: unknown }[] = [];
   const server = createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
@@ -1019,6 +1020,9 @@ test("real product managed-file uploads use bounded intrinsic bytes, not shadowe
       reply = size > max
         ? { ok: false, code: "WIRE.PAYLOAD_TOO_LARGE", requestId }
         : ok({ file: { id: jobId, bucket: body.bucket, name: body.name, mediaType: body.mediaType, size } });
+    } else if (req.url === "/files/get") {
+      downloads.push({ body, auth: req.headers.authorization, contract: req.headers["x-aip-contract"], sdk: req.headers["x-aip-sdk"] });
+      reply = ok({ file: { id: jobId, bucket: "reports", name: "sample.bin", mediaType: "application/octet-stream", size: 4 }, base64: "AQIDBA==" });
     } else { res.writeHead(404).end(); return; }
     const payload = JSON.stringify(reply);
     res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(payload),
@@ -1085,6 +1089,26 @@ test("real product managed-file uploads use bounded intrinsic bytes, not shadowe
         assert.equal(sent.contract, fingerprint);
         assert.match(String(sent.sdk), /^typescript\//);
         assert.equal(sent.method, "POST");
+      }
+    });
+    await t.test("real downloads return independent native bytes and frozen metadata", async () => {
+      const first = await files.get(jobId);
+      const native: Uint8Array = first.bytes;
+      assert.ok(native instanceof Uint8Array);
+      assert.ok(Object.isFrozen(first));
+      assert.deepEqual([...native], [1, 2, 3, 4]);
+      assert.deepEqual([...native.slice(1, 3)], [2, 3]);
+      native.set([9, 8], 1);
+      assert.deepEqual([...first.bytes], [1, 9, 8, 4]);
+      const second = await files.get(jobId);
+      assert.deepEqual([...second.bytes], [1, 2, 3, 4]);
+      assert.notEqual(first.bytes.buffer, second.bytes.buffer);
+      assert.equal(second.size, 4);
+      assert.deepEqual(downloads.map(request => request.body), [{ id: jobId }, { id: jobId }]);
+      for (const request of downloads) {
+        assert.equal(request.auth, "Bearer fixture-token");
+        assert.equal(request.contract, fingerprint);
+        assert.match(String(request.sdk), /^typescript\//);
       }
     });
   } finally {
@@ -1230,6 +1254,8 @@ test("signal surfaces the server refusal code unchanged", async () => {
 /** Compile-time consumer contract; not invoked during runtime tests. */
 async function typedConsumerContract(): Promise<void> {
   const client = connectProduct("http://jobs.invalid", "fixture-token", durableBinding);
+  // @ts-expect-error managed surfaces are optional until the consumer checks them.
+  await client.jobs.enqueue("summarize", { text: "hello" }, { key: "consumer" });
   const { jobs, events, files } = client;
   assert.ok(jobs && events && files);
   const job = await jobs.enqueue("summarize", { text: "hello" }, { key: "consumer" });
