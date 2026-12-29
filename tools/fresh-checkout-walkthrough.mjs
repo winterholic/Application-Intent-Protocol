@@ -5,6 +5,7 @@
 //
 //   node tools/fresh-checkout-walkthrough.mjs [--repo <path-or-url>] [--ref <ref>] [template...]
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -20,6 +21,74 @@ if (!existsSync(aipBin)) { process.stderr.write(`no aip binary at ${aipBin}; bui
 
 const work = mkdtempSync(join(tmpdir(), "aip-fresh-"));
 const sh = (command, cwd, env = {}) => spawnSync("bash", ["-ceu", command], { cwd, encoding: "utf8", env: { ...process.env, ...env }, timeout: 300_000, maxBuffer: 16 << 20 });
+// The documented /absolute/new-dir is a pathname placeholder. Keep the
+// actual temporary path out of shell source; parameter expansion is data,
+// not another round of shell interpretation. Support bare and directly
+// quoted path tokens, including a suffix such as /binding.ts.
+function withOutputPath(block) {
+  return block.replace(/(["'])?\/absolute\/new-dir(?=$|[/"'\s;|&<>()])/gu, (_value, quote) => {
+    const variable = '${AIP_FRESH_OUTPUT_DIR}';
+    if (quote === '"') return '"' + variable;
+    if (quote === "'") return '"' + variable + '"' + "'";
+    return '"' + variable + '"';
+  });
+}
+
+// The existing six generated READMEs have these five exact independent
+// commands. Preserve their per-command acceptance evidence in the one
+// shell, reporting a success only after its command's exit succeeded.
+// For other shell blocks do not try to parse shell grammar or invent
+// physical-line successes; execute the block and report its real outcome.
+function documentedCommands(name) {
+  return [
+    `node product/tools/app-manifest.mjs product/templates/${name}`,
+    "mkdir -p /absolute/new-dir",
+    `aip service check product/templates/${name}/app.aip`,
+    `aip service gen product/templates/${name}/app.aip --out /absolute/new-dir/binding.ts`,
+    `AIP_BIN="$(command -v aip)" node product/tools/templates.mjs run ${name}`,
+  ];
+}
+
+function failedMessage(result) {
+  const output = result.stderr?.trim() || result.stdout?.trim() || result.error?.message ||
+    `shell block exited with status ${result.status ?? result.signal ?? "unknown"}`;
+  return output.split("\n").slice(-6).join("\n     ");
+}
+
+function runReadmeBlock(name, block, clone, env) {
+  const commands = block.split("\n").filter(Boolean);
+  const documented = documentedCommands(name);
+  const canonical = commands.length === documented.length && commands.every((line, index) => line === documented[index]);
+  if (!canonical) {
+    const result = sh(withOutputPath(block), clone, env);
+    const ok = result.status === 0 && !result.error && !result.signal;
+    console.log(`${ok ? "ok  " : "FAIL"} ${name}: README shell block`);
+    if (!ok) console.log(`     ${failedMessage(result)}`);
+    return ok;
+  }
+
+  const marker = `aip-fresh-step-${randomUUID()}`;
+  const receiptFile = join(work, marker);
+  writeFileSync(receiptFile, "", { flag: "wx", mode: 0o600 });
+  // The shell writes completion evidence into an owned side file, not
+  // stdout, so no application output can be mistaken for a receipt.
+  const script = commands.map((command, index) =>
+    `${withOutputPath(command)}\nprintf '%s\\n' '${marker}:${index}' >> "$AIP_FRESH_RECEIPTS"`).join("\n");
+  const result = sh(script, clone, { ...env, AIP_FRESH_RECEIPTS: receiptFile });
+  const receipts = existsSync(receiptFile) ? readFileSync(receiptFile, "utf8").split(/\r?\n/u).filter(Boolean) : [];
+  rmSync(receiptFile, { force: true });
+  let completed = 0;
+  while (completed < commands.length && receipts[completed] === `${marker}:${completed}`) {
+    console.log(`ok   ${name}: ${commands[completed]}`);
+    completed++;
+  }
+  if (result.status === 0 && !result.error && !result.signal &&
+      completed === commands.length && receipts.length === commands.length) return true;
+  console.log(`FAIL ${name}: ${commands[completed] ?? "README shell block completion"}`);
+  console.log(`     ${failedMessage(result)}`);
+  return false;
+}
+
 let failures = 0;
 try {
   const clone = join(work, "checkout");
@@ -48,13 +117,7 @@ try {
     if (!block) { console.log(`FAIL ${name}: README has no sh block`); failures += 1; continue; }
     const dir = join(out, name);
     mkdirSync(dir);
-    const commands = block[1].split("\n").filter(Boolean).map((line) => line.replaceAll("/absolute/new-dir", dir));
-    for (const command of commands) {
-      const result = sh(command, clone, env);
-      const ok = result.status === 0;
-      console.log(`${ok ? "ok  " : "FAIL"} ${name}: ${command}`);
-      if (!ok) { failures += 1; console.log(`     ${(result.stderr || result.stdout).trim().split("\n").slice(-6).join("\n     ")}`); break; }
-    }
+    if (!runReadmeBlock(name, block[1], clone, { ...env, AIP_FRESH_OUTPUT_DIR: dir })) failures += 1;
     if (!existsSync(join(dir, "binding.ts"))) { console.log(`FAIL ${name}: the documented gen command left no binding.ts`); failures += 1; }
   }
   const check = sh("node product/tools/templates.mjs check", clone, env);
