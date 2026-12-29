@@ -1,7 +1,7 @@
 {
-  "revision": "f0e9b79162ce41e2fda20be6f0fb6e864d27a836",
-  "tree": "a773be834212008200f8626b7015803db60440d8",
-  "scope": "Existing direct native TLS S3-compatible MinIO and PG+MinIO ledger/list-scan tests only; exact current default source closure and official local fixture scripts. No Worker/CLI/transport full original gate/TLS provider beyond MinIO/real cloud/GCS claims. Child NOT_RUN, no download.",
+  "revision": "7d5f492b9aff4a2da73d64c71b2c7fbedb312f8f",
+  "tree": "df9efac7752911487bf17e1267585a1990470b78",
+  "scope": "Existing direct native TLS S3-compatible MinIO and PG+MinIO ledger/list-scan tests only; exact current default source closure and official local fixture scripts. No Worker/CLI/transport full original gate/TLS provider beyond MinIO/real cloud/GCS claims. Child NOT_RUN, no download. Official server source tag verified, exact official mc binary metadata available; server current binary/Quay access unverified, no download.",
   "files": [
     {
       "path": ".github/workflows/object-storage.yml",
