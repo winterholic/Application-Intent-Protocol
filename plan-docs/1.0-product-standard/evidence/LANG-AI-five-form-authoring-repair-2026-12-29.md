@@ -42,3 +42,13 @@ Exact scoped baseline source/fixture manifest:
 - crates/aip-definition/src/value_domain.rs: 0e3c0c42ae3e95728d6fd5280555c3b529bbd465
 - rust-toolchain.toml: 2e0340184f5bb97833df5b64bf6e1579eef17bfe
 - rustfmt.toml: 3121924d651ded44b389c1f699ab9d1152ecbfb1
+
+## Actual native verification after source-only checkpoint
+
+- Native toolchain Rust/Cargo 1.98.1, offline, one build job; pinned current release compiler remains NOT_RUN. Exact baseline closure 35 blobs independently SHA-1 Git verified. No DB/service/worker required.
+- Baseline (original production source + new regression): 1/3 PASS, 2/3 FAIL exactly intended (H missing guard/action information; H unknown-key accepted-key list). Positive two-domain canonical fact parity PASS across all five forms. Formal reduced workspace lock: 22 entries, all package identities, source and checksums in exact original root Cargo.lock.
+- Candidate before formatting 3/3 regression and 12/12 lib unit. Scoped rustfmt initially found only new lines/test style; format-only edits applied and rustfmt --edition 2021 --check final PASS. Final native rerun 3/3 plus 12/12 = 15/15 PASS. Final source/test hashes above are superseded by these exact formatted file identities:
+  - crates/aip-definition/src/parser.rs: a4cabd42e1b700be7d92133137636984a681e682
+  - crates/aip-definition/src/hmap.rs: bc1628f11385c9f691d77affe66d8f4e0e797b5f
+  - crates/aip-definition/tests/ordinary_authoring_repair_parity.rs: 7b6245ea6ddd499672f2b1dbd4926313f3ffc38a
+- The new test is automatically included by the existing full engine test invocation in tools/verify.sh. Hosted Verify and full RC are NOT_RUN; no gate/checklist/public syntax change.

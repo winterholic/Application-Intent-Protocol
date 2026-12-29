@@ -363,8 +363,13 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
             let assigns = get(to, "to").map(|(v, vs)| parse_assignments_str(s(v, vs, "to")?, inner(vs))).transpose()?.unwrap_or_default();
             let delete = get(to, "delete").map(|(v, vs)| boolean(v, vs, "delete")).transpose()?.unwrap_or(false);
             let ((f, fs), (a, asp)) =
-                required_transition_parts(n, get(to, "from"), get(to, "allow"), delete || !patch.is_empty() || !assigns.is_empty(), *vs)
-                    .map_err(|d| d.with_help("H object: `from` and `allow` are explicit policy strings; use `from: \"true\"` for an unconditional source guard."))?;
+                required_transition_parts(n, get(to, "from"), get(to, "allow"), delete || !patch.is_empty() || !assigns.is_empty(), *vs).map_err(
+                    |d| {
+                        d.with_help(
+                            "H object: `from` and `allow` are explicit policy strings; use `from: \"true\"` for an unconditional source guard.",
+                        )
+                    },
+                )?;
             r.transitions.push(Transition {
                 name: n.clone(),
                 input: match get(to, "input") {
