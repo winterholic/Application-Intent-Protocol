@@ -1,0 +1,5 @@
+# Actual independent bounded ordinary studio data closure — 2026-12-29
+
+Private candidate b93620b86f845d6214e5699a5a822ef3489737b5, exact test 8cbc77c9ad285856c08cecffee9fed4fb45d5987. Independent root verified all227 exact source/fixture/manifest blobs using exact existing warm 13-member formal transport closure. Actual linked candidate PASS Rust1.98.1; actual dedicated PostgreSQL17.12 local listener **1/1 PASS**, no skip/fail. Neutral independently authored approved domain closure for two profiles, exactly four total declared dependent rows, same-owner retained profile, unrelated separate owner and nullable unassigned draft preserved, existing actor scope/cache tags, fresh real listener restart and same-key replay, actual SQL retained/deleted rows. Fixture identity, not product auth account closure or SDK/UI/worker; no runtime/policy/grammar changes. Existing mandatory legacy gates and exact final RC remain.
+
+Raw private Library libfile_91706347e12c8191b0ddfd0658b08501 SHA256 f474c44819d65015f91afbaafae00ee52c4485187f455fa2c9ca0a6ee12f4057. Disposable PG stopped, no production data accessed.
