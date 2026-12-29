@@ -157,7 +157,9 @@ export function connectCompatibility<O extends ExtensionContractShape<O>>(
     }
   }
   const expected = { version: VERSION_2, serverFingerprint: peer, serverFactsDigest: digest };
-  const sameSet = (value: unknown, set: Set<string>) => Array.isArray(value) && value.length === set.size && value.every((name) => typeof name === "string" && set.has(name));
+  // An exact catalog contains every approved name once, regardless of order.
+  const sameSet = (value: unknown, set: Set<string>) => Array.isArray(value) && value.length === set.size &&
+    value.every((name) => typeof name === "string" && set.has(name)) && new Set(value).size === set.size;
   async function post(path: string, body: unknown): Promise<Record<string, unknown>> {
     const response = await fetchImpl(base.replace(/\/+$/u, "") + path, { method: "POST", redirect: "error", credentials: "omit",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "x-aip-sdk": SDK_IDENTITY, "x-aip-contract": selected },
