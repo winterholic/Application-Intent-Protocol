@@ -325,7 +325,7 @@ pub fn render_markdown() -> String {
     out.push_str("\n## 작성 예 1: 읽기, 정책, 집계, 관계\n\n```aip\n");
     out.push_str(include_str!("../fixture/recruitment.aip"));
     out.push_str("```\n\n## 작성 예 2: 쓰기, 연산, 확장\n\n```aip\n");
-    out.push_str(include_str!("../../../prototype/example/app.aip"));
+    out.push_str(include_str!("../fixture/authoring-operations.aip"));
     out.push_str("```\n");
     out
 }

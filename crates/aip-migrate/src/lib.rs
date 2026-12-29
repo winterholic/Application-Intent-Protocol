@@ -45,7 +45,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tokio_postgres::GenericClient;
 
 const VERSION: i32 = 1;
-const CATALOG: &str = include_str!("../../../prototype/src/schema_catalog.sql");
+const CATALOG: &str = aip_read::external::POSTGRES_CATALOG_SQL;
 const META: &str = "aip_migrate_meta";
 const JOURNAL: &str = "aip_migrate_journal";
 const EXECUTION_TABLES: &[&str] = &[
@@ -1941,7 +1941,7 @@ mod old_journal_tests {
     async fn a_deployment_with_the_old_unique_journal_digest_can_cycle() {
         let url = aip_test_support::test_database_url!();
         let schema = format!("aip_oldjournal_{}", std::process::id());
-        let a = aip_definition::load_str(include_str!("../../../prototype/example/app.aip"), aip_definition::Form::A).unwrap().execution;
+        let a = aip_definition::load_str(include_str!("../../aip-definition/fixture/authoring-operations.aip"), aip_definition::Form::A).unwrap().execution;
         let mut b = a.clone();
         b["resources"]["Member"]["fields"]["nickname"] = json!({"ty":"Text?"});
         init(url, &schema, &a).await.unwrap();

@@ -2,7 +2,20 @@
 use super::*;
 use aip_execution::read_opener::ReadCellOpener;
 
-const LEGACY_CATALOG: &str = include_str!("../../../prototype/src/schema_catalog.sql");
+// Historical protocol input for `prototype-catalog-v1`; do not couple it to
+// subsequent changes in the current product catalog representation.
+const LEGACY_CATALOG: &str = include_str!("legacy_catalog_v1.sql");
+
+#[cfg(test)]
+#[test]
+fn legacy_catalog_v1_is_frozen() {
+    use sha2::{Digest, Sha256};
+
+    assert_eq!(
+        format!("{:x}", Sha256::digest(LEGACY_CATALOG.as_bytes())),
+        "f4192c98a08550506b50e2e5cd1ff3b4d3b7feba4d10c0da0a921e25ee7480a4"
+    );
+}
 
 fn legacy_idempotency(schema: &str) -> String {
     format!(

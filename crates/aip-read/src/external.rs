@@ -25,8 +25,13 @@ pub fn quote(s: &str) -> String {
 pub fn valid_name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 63 && !s.contains('\0')
 }
+/// Canonical PostgreSQL catalog query shared by current read and migration paths.
+/// The prototype adoption v1 digest uses its separately frozen legacy query.
+#[doc(hidden)]
+pub const POSTGRES_CATALOG_SQL: &str = include_str!("schema_catalog.sql");
+
 pub async fn snapshot(db: &impl GenericClient, schema: &str) -> Result<Value, tokio_postgres::Error> {
-    let row = db.query_one(include_str!("../../../prototype/src/schema_catalog.sql"), &[&schema]).await?;
+    let row = db.query_one(POSTGRES_CATALOG_SQL, &[&schema]).await?;
     let text: String = row.get(0);
     let mut v: Value = serde_json::from_str(&text).expect("catalog generates JSON");
     let funcs=db.query("SELECT p.proname,pg_get_function_identity_arguments(p.oid),pg_get_functiondef(p.oid) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=$1 AND p.prokind='f' ORDER BY p.proname,pg_get_function_identity_arguments(p.oid)",&[&schema]).await?;

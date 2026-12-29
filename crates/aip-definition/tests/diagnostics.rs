@@ -261,7 +261,7 @@ fn spec_definition_syntax_is_generated_from_the_card() {
 
 #[test]
 fn the_worked_examples_of_the_card_are_accepted() {
-    for (what, src) in [("recruitment.aip", A), ("prototype/example/app.aip", include_str!("../../../prototype/example/app.aip"))] {
+    for (what, src) in [("recruitment.aip", A), ("authoring-operations.aip", include_str!("../fixture/authoring-operations.aip"))] {
         if let Err(ds) = load_str(src, Form::A) {
             panic!("{what}: {}", ds.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("; "));
         }
