@@ -523,7 +523,9 @@ pub fn parse_target(facts: &Value, res: &str, ex: &Value, tg: &Value, wire: IdWi
                 if ty.starts_with("Ref<") {
                     return rej("WIRE.FILTER_NOT_ALLOWED", format!("`{field}.{op}`: 쓰기 대상 조건에는 참조 필드를 쓸 수 없음. ids 대상을 사용"));
                 }
-                let value = fo.get("value").unwrap_or(&Value::Null);
+                let value = fo.get("value");
+                spike_v2_read::scalar::require_equality_filter_value(field, ty, value.is_some())?;
+                let value = value.unwrap_or(&Value::Null);
                 let (val, cast) = if ty.starts_with("Id<") || ty.starts_with("Ref<") {
                     parse_typed_id(facts, ty, value, wire)?
                 } else {

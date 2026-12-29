@@ -785,7 +785,11 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
     let base_col = column(facts, res, field).ok_or_else(|| internal("filter column missing".into()))?;
     let col = if rf["fields"][field].get("encrypted").is_some() { format!("{base_col}__bidx") } else { base_col };
     let tcol = cx.qualified(t, &col);
-    let raw = fo.get("value").unwrap_or(&Value::Null);
+    let raw = fo.get("value");
+    if op == "eq" {
+        crate::scalar::require_equality_filter_value(field, fty, raw.is_some())?;
+    }
+    let raw = raw.unwrap_or(&Value::Null);
     // Ref는 traverse와 같게 대상 행 정책을 통과한 경우에만 값이 있는 것으로 본다.
     // 아니면 traverse에서 null로 가린 대상 id를 eq/in으로 확인할 수 있다.
     let visible = match fty.trim_end_matches('?').strip_prefix("Ref<").and_then(|x| x.strip_suffix('>')) {
