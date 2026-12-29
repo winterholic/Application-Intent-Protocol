@@ -156,6 +156,7 @@ async fn advance(
             }
         }
         let mut immediate = false;
+        let fail_fast = spec.as_ref().is_some_and(|spec| spec.fail_fast);
         for job in &plan.cancel_jobs {
             jobs.cancel(tx, job, &due.owner).await.map_err(store_error)?;
         }
@@ -166,6 +167,9 @@ async fn advance(
                 Err(code) => {
                     immediate = true;
                     store.set_state(tx, &due.run_id, &d.step, d.idx, State::Failed, None, None, Some(code)).await.map_err(store_error)?;
+                    if fail_fast {
+                        break;
+                    }
                     continue;
                 }
             };
@@ -173,6 +177,9 @@ async fn advance(
             if let Some(code) = refusal {
                 immediate = true;
                 store.set_state(tx, &due.run_id, &d.step, d.idx, State::Failed, None, None, Some(code)).await.map_err(store_error)?;
+                if fail_fast {
+                    break;
+                }
                 continue;
             }
             if implementation.is_none() {
@@ -202,6 +209,12 @@ async fn advance(
                 .await
                 .map_err(store_error)?;
             store.set_state(tx, &due.run_id, &d.step, d.idx, State::Dispatched, Some(&run.id), None, None).await.map_err(store_error)?;
+        }
+        // A synchronous refusal is already a recorded failure. Let the
+        // failFast planner cancel admitted children and close pending steps
+        // in this transaction before another sibling or wait can start.
+        if immediate && fail_fast {
+            continue;
         }
         if let Some(spec) = &spec {
             for step in &plan.open_waits {

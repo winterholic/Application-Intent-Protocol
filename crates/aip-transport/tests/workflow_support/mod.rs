@@ -112,10 +112,14 @@ pub struct Harness {
 
 impl Harness {
     pub async fn new() -> Self {
+        Self::new_with_source(include_str!("../fixtures/workflow.aip")).await
+    }
+
+    pub async fn new_with_source(source: &str) -> Self {
         let schema = format!("aip_wf_{}", std::process::id());
         sqlgen::try_set_schema(&schema).unwrap();
         let cleanup = SchemaCleanup(schema.clone());
-        let facts = load_str(include_str!("../fixtures/workflow.aip"), Form::A).unwrap().execution;
+        let facts = load_str(source, Form::A).unwrap().execution;
         aip_migrate::init_with_wire(aip_test_support::test_database_url!(), &schema, &facts, "safe").await.unwrap();
         let db = aip_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
         db.batch_execute(&format!(
