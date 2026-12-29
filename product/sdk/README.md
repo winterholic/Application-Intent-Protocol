@@ -6,7 +6,7 @@ Application Intent Protocol(AIP) 서비스를 호출하는 TypeScript SDK입니�
 
 ## 설치
 
-패키지 이름과 설치 경로는 릴리스 노트의 설치 안내(`product/INSTALL.md`)를 따릅니다. 1.0.0 공개 전에는 이름이 잠정입니다.
+패키지 이름과 설치 경로는 릴리스 노트의 설치 안내(`product/INSTALL.md`)를 따릅니다. 1.0.0 공개 전에는 이름이 잠정입니다. 레지스트리 게시가 확인되기 전에는 제공된 로컬 SDK tarball을 `npm install --offline ./<SDK-tarball>.tgz`로 설치하십시오. 아래 registry 설치 명령은 해당 패키지가 게시된 뒤에만 사용할 수 있습니다.
 
 ```sh
 npm install @aip/sdk
