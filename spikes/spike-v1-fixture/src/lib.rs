@@ -58,6 +58,10 @@ pub fn load_str(src: &str, form: Form) -> Result<sema::Output, Vec<Diag>> {
     // A UTF-8 byte order mark (Windows editors write one) is a file marker, not part of the definition: every form ignores one leading BOM.
     let src = src.strip_prefix('\u{feff}').unwrap_or(src);
     limits::check_source(src).map_err(|d| enrich::enrich(vec![d], src, form))?;
+    // Every authoring surface treats physical LF, CRLF and CR as line endings.
+    // Keep the original byte ceiling above this normalization, and leave explicit CR escapes untouched.
+    let normalized = host::normalized_source(src);
+    let src = normalized.as_ref();
     match form {
         Form::A => parser::parse_spec(src, 1, 1),
         Form::ETs | Form::EPy => {
