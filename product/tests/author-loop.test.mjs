@@ -4,7 +4,8 @@
 //
 //   cargo build -p aip-cli && AIP_BIN=<aip> node --test --test-concurrency=1 product/tests/author-loop.test.mjs
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -53,7 +54,8 @@ test("summaries report success, correction edits and unavailable tokens honestly
 // ---- live part ---------------------------------------------------------------------------------------------------------------
 const { cleanup, evaluate, init, listTasks } = await import("../../tools/author-loop/eval.mjs");
 after(cleanup);
-const { readLedger } = await import("../../tools/author-loop/lib.mjs");
+const authorLib = await import("../../tools/author-loop/lib.mjs");
+const { readLedger } = authorLib;
 const reference = (task) => readFileSync(join(root, "tools/author-loop/tasks", task, "reference/app.aip"), "utf8");
 
 function workspace(task) {
@@ -61,6 +63,95 @@ function workspace(task) {
   init(task, dir, "scripted");
   return dir;
 }
+
+
+function command(...args) {
+  return spawnSync(process.execPath, [join(root, "tools/author-loop/eval.mjs"), ...args],
+                   { encoding: "utf8", timeout: 10_000 });
+}
+
+test("offline integrity: actual record-usage refuses an existing writer and preserves recorded rounds", async () => {
+  const dir = workspace("notes-archive");
+  const lock = join(dir, ".author-loop/ledger.lock");
+  // A real second CLI process must respect an occupied ledger. No services
+  // are started: this tests the actual local record/report commands.
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+  try {
+    const refusal = command("record-usage", dir, "--total", "91", "--source", "offline test measurement");
+    assert.ifError(refusal.error);
+    assert.notEqual(refusal.status, 0);
+    assert.match(refusal.stderr, /ledger is busy/);
+    assert.equal(readLedger(dir).usage, undefined);
+  } finally {
+    rmSync(lock, { force: true });
+  }
+  await authorLib.withLedgerMutation(dir, async (ledger) => {
+    assert.equal(existsSync(lock), true);
+    await assert.rejects(authorLib.withLedgerMutation(dir, () => assert.fail("overlapping writer")), /ledger is busy/);
+    const refusal = command("record-usage", dir, "--total", "92", "--source", "offline test measurement");
+    assert.notEqual(refusal.status, 0);
+    // Synthetic local ledger state for testing serialized accounting only.
+    ledger.rounds.push({ n: 1, at: new Date().toISOString(), ok: false, stage: "check",
+                         edit: { added: 1, removed: 0 }, sha256: "test-revision", diagnostics: [] });
+    authorLib.writeLedger(dir, ledger);
+    const report = command("report", dir);
+    assert.equal(report.status, 0, report.stderr);
+    assert.equal(JSON.parse(report.stdout)[0].evaluations, 1);
+  });
+  assert.equal(existsSync(lock), false);
+  const usage = command("record-usage", dir, "--total", "93", "--source", "offline test measurement");
+  assert.equal(usage.status, 0, usage.stderr);
+  assert.equal(readLedger(dir).usage.totalTokens, 93);
+  assert.equal(readLedger(dir).rounds.length, 1);
+  await assert.rejects(authorLib.withLedgerMutation(dir, () => { throw new Error("ordinary interruption"); }), /ordinary interruption/);
+  assert.equal(existsSync(lock), false);
+  await authorLib.withLedgerMutation(dir, (ledger) => assert.equal(ledger.usage.totalTokens, 93));
+});
+
+test("offline integrity: a captured revision remains exact if the live author file changes", async () => {
+  const dir = workspace("notes-archive");
+  const live = join(dir, "app.aip");
+  const captured = Buffer.from("\ufeffactor principal\r\n// 한글😀\r\n");
+  writeFileSync(live, captured);
+  let snapshot;
+  await authorLib.withRevisionSnapshot(dir, readFileSync(live), async (path) => {
+    snapshot = path;
+    assert.ok(path.endsWith("/app.aip") || path.endsWith("\\app.aip"));
+    writeFileSync(live, "actor principal\n// later author edit\n");
+    assert.deepEqual(readFileSync(path), captured);
+    assert.notDeepEqual(readFileSync(live), captured);
+    assert.equal(authorLib.sha256(readFileSync(path)), authorLib.sha256(captured));
+  });
+  assert.equal(existsSync(snapshot), false);
+  await assert.rejects(authorLib.withRevisionSnapshot(dir, captured, () => { throw new Error("check interruption"); }), /check interruption/);
+  assert.equal(readdirSync(join(dir, ".author-loop")).some((name) => name.startsWith("revision-")), false);
+});
+
+test("offline integrity: pinned starter is stable and legacy fallback rejects changed baseline", () => {
+  const dir = workspace("notes-archive");
+  const ledger = readLedger(dir);
+  const pinned = join(dir, ".author-loop/start.aip");
+  const fallback = join(dir, "fallback.aip");
+  const starter = readFileSync(pinned, "utf8");
+  assert.equal(ledger.startSha256, authorLib.sha256(starter));
+  writeFileSync(join(dir, "app.aip"), "new draft");
+  writeFileSync(fallback, "new upstream starter");
+  assert.equal(authorLib.initialRevision(dir, ledger, fallback), starter);
+  rmSync(pinned);
+  writeFileSync(fallback, starter);
+  assert.equal(authorLib.initialRevision(dir, ledger, fallback), starter);
+  writeFileSync(fallback, "changed upstream starter");
+  assert.throws(() => authorLib.initialRevision(dir, ledger, fallback), /initial revision differs/);
+});
+
+test("offline integrity: invalid source encoding refuses without altering the ledger or leaking the lock", async () => {
+  const dir = workspace("notes-archive");
+  const before = readLedger(dir);
+  writeFileSync(join(dir, "app.aip"), Buffer.from([0xff, 0x61]));
+  await assert.rejects(evaluate(dir), /valid UTF-8/);
+  assert.deepEqual(readLedger(dir), before);
+  assert.equal(existsSync(join(dir, ".author-loop/ledger.lock")), false);
+});
 
 test("every task starts failing, the reference solution passes, and the ledger records both", async () => {
   assert.deepEqual(listTasks(), ["notes-archive", "stock-fix", "stock-ledger", "tickets-create"]);
