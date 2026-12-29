@@ -23,3 +23,8 @@ The reviewer materialized exact old-main library modules and current active incl
 The recovered rustfmt 1.9 check also found existing unrelated library formatting and wrapping needed in the new test file. Preserve the preexisting library format; a final formatting-only new-test checkpoint and exact targeted rerun will be recorded separately by the integration reviewer. This receipt remains evidence for the original candidate hashes above, not a claim about a later unseen commit.
 
 No broader language integration suite, full workspace build, pinned Rust1.101, generated SDK/DB/HTTP/provider, hosted CI or RC evidence. The LANG-01 acceptance remains IN_PROGRESS and RELEASE_BLOCKED. No old gate retired.
+
+
+## Final test-only formatting checkpoint
+
+Recovered rustfmt 1.9.0 formatted only the new integration test; existing lib.rs unrelated original formatting is preserved. Actual rustfmt --check on the new test passed. Exact formatted test Git blob `353ab33389d12fda16feeef0e74570c1a59a8ae3` was independently executed with the same offline Rust 1.98.1 and original dependencies: 4/4 passed, 0 failed or ignored, exit 0. Raw formatted test report SHA-256 `f5e6f3419342cd66077036d45c9e34db0a8440a1760da8c44aaa097e75c6398c`. No product source change from the earlier actual 12/12 library and 4/4 integration proof. Full workspace/RC remains NOT_RUN.
