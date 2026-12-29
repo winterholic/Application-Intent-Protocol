@@ -4,6 +4,7 @@ Without a built CLI the suite is skipped, so test discovery in the fast stage (n
 tools/verify.sh builds the product CLI first and sets AIP_REQUIRE_REAL_CLI=1, which turns a missing CLI into a failure
 instead of a skip.
 """
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -47,6 +48,105 @@ def doc(wire, name):
         Draft202012Validator.check_schema(schema)
     return value
 
+
+
+class OfflineDecimalProjectionTest(unittest.TestCase):
+    """No CLI required: exercise schema against the current installed-source SDK value contract."""
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("operation_openapi", AP)
+        cls.projection = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.projection)
+        sys.path.insert(0, str(ROOT / "product/python"))
+        try:
+            import aip_sdk
+            cls.sdk = aip_sdk
+        finally:
+            sys.path.pop(0)
+
+    def check_value(self, schema, fields, wire, sample, expected):
+        self.assertEqual(schema.is_valid(sample), expected)
+        try:
+            self.sdk.validate_operation_output({"amount": sample}, fields, wire)
+        except self.sdk.AipError as error:
+            self.assertEqual(error.code, "CLIENT.PROTOCOL_ERROR")
+            actual = False
+        else:
+            actual = True
+        self.assertEqual(actual, expected)
+
+    def test_all_stable_decimal_precision_scale_boundaries(self):
+        comparisons = 0
+        for precision in range(1, 39):
+            for scale in range(precision + 1):
+                digits = precision - scale
+                integer = "9" * digits if digits else "0"
+                maximum = integer + ("." + "9" * scale if scale else "")
+                cases = {
+                    "0": True, "-0": True, integer: True, "-" + integer: True,
+                    maximum: True, "-" + maximum: True,
+                    "9" * (digits + 1): False, "0." + "1" * (scale + 1): False,
+                    "+0": False, "00": False, "-00": False, "0.": False, ".1": False,
+                    "0e1": False, "0\\n": False, " 0": False, "０": False, "--0": False,
+                }
+                for wire in ("decimal-string-v13", "safe-number-v13"):
+                    for nullable in (False, True):
+                        descriptor = {"type": f"Decimal<{precision},{scale}>", "nullable": nullable}
+                        schema = self.projection.scalar(descriptor, wire)
+                        Draft202012Validator.check_schema(schema)
+                        validator = Draft202012Validator(schema)
+                        fields = {"amount": descriptor}
+                        for value, expected in list(cases.items()) + [(None, nullable), (0, False), (0.0, False), (True, False)]:
+                            with self.subTest(precision=precision, scale=scale, wire=wire,
+                                              nullable=nullable, value=value):
+                                self.check_value(validator, fields, wire, value, expected)
+                                comparisons += 1
+        self.assertGreater(comparisons, 60000)
+        print(f"offline schema/current SDK Decimal boundary comparisons: {comparisons}")
+
+    def test_operation_document_preserves_exact_decimal_strings_and_required_nullable_keys(self):
+        fields = {"amount": {"type": "Decimal<20,2>", "nullable": False},
+                  "adjustment": {"type": "Decimal<3,3>", "nullable": True}}
+        registry = [{"area": "wire", "kind": "wire", "code": "WIRE.EXTENSION_REJECTED",
+                     "retry": "never", "class": "application"}]
+        for name, label in self.projection.WIRES.items():
+            catalog = {"ok": True, "catalogVersion": "aip-definition-catalog/1",
+                       "scope": "local-definition", "availabilityScope": "declared-only",
+                       "idWire": label, "deploymentChecked": False, "adapterChecked": False,
+                       "dependenciesChecked": False, "contractFingerprint": "c" * 64,
+                       "operations": {"estimate": {"lifetime": "sync", "effect": "none",
+                                                    "deadlineMs": 2000,
+                                                    "dependencies": {"worker": [], "authorization": ["database", "principal", "deployment"]},
+                                                    "input": fields, "output": fields}}}
+            spec = self.projection.project(catalog, registry, "estimate", name)
+            self.assertEqual(set(spec["paths"]), {"/operation"})
+            self.assertEqual(spec["x-aip-projection"]["availabilityScope"], "declared-only")
+            for schema in spec["components"]["schemas"].values():
+                Draft202012Validator.check_schema(schema)
+            request = Draft202012Validator(spec["components"]["schemas"]["Request"])
+            success = Draft202012Validator(spec["components"]["schemas"]["Success"])
+            large = {"amount": "9007199254740993.30", "adjustment": None}
+            for sample, expected in [
+                (large, True), ({**large, "adjustment": "-0.001"}, True),
+                ({**large, "amount": "9007199254740993.300"}, False),
+                ({**large, "adjustment": "1.000"}, False),
+                ({**large, "amount": 9007199254740993}, False),
+                ({"amount": large["amount"]}, False), ({**large, "extra": "0"}, False),
+            ]:
+                with self.subTest(wire=name, sample=sample):
+                    self.assertEqual(request.is_valid({"operation": "estimate", "input": sample}), expected)
+                    self.assertEqual(success.is_valid({"ok": True, "output": sample, "contractFingerprint": "c" * 64}), expected)
+
+    def test_noncanonical_decimal_descriptors_and_other_unsupported_shapes_still_refuse(self):
+        for type_name in ("Decimal<0,0>", "Decimal<39,0>", "Decimal<2,3>", "Decimal<01,0>",
+                          "Decimal<2,01>", "Decimal<2,-1>", "Decimal<2, 1>", "Decimal<2,1>\\n",
+                          "Date", "Time", "Json", "Float", "Int64", "List<Int,8>", "Record", "Uuid"):
+            with self.subTest(type_name=type_name):
+                with self.assertRaises(ValueError):
+                    self.projection.scalar({"type": type_name, "nullable": False}, "decimal-string-v13")
+        for extra in ({"range": [0, 1]}, {"optional": True}, {"nullable": "false"}):
+            with self.assertRaises(ValueError):
+                self.projection.scalar({"type": "Decimal<2,1>", "nullable": False, **extra}, "decimal-string-v13")
 
 @unittest.skipUnless(REQUIRE_REAL_CLI or BIN.is_file(), f"the AIP CLI is not built at {BIN}")
 class ProjectionTest(unittest.TestCase):
@@ -132,6 +232,46 @@ class ProjectionTest(unittest.TestCase):
                     self.assertTrue(success.is_valid({"ok": True, "output": {"length": 3}, "contractFingerprint": fp}))
                     self.assertFalse(success.is_valid({"ok": True, "output": {"length": "3"}, "contractFingerprint": fp}))
         print(f"actual CLI input comparisons: {comparisons}; 4 generated SDK fingerprint comparisons; 2 documented lexical controls")
+
+    def test_actual_cli_decimal_projection_stays_exact(self):
+        # Existing native scalar semantics, no new operation type or route.
+        with tempfile.TemporaryDirectory(prefix="aip-openapi-decimal-") as directory:
+            definition = Path(directory) / "estimate.aip"
+            definition.write_text('''actor principal
+operation read estimate {
+ input { amount: Decimal(5,2); adjustment: Decimal(3,3)? }
+ output { total: Decimal(38,2) }
+ allow actor != null
+ effect none
+ deadline 2s
+ implementation "compute.estimate"
+}
+''')
+            inp = Path(directory) / "input.json"
+            for wire in ("decimal", "safe"):
+                catalog = cli("service", "catalog", definition, "--wire", wire)
+                op = catalog["operations"]["estimate"]
+                self.assertEqual(op["input"]["amount"]["type"], "Decimal<5,2>")
+                self.assertEqual(op["input"]["adjustment"]["type"], "Decimal<3,3>")
+                result = generate(wire, "estimate", definition)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                value = json.loads(result.stdout)
+                self.assertEqual(value["x-aip-projection"]["contractFingerprint"], catalog["contractFingerprint"])
+                schema = Draft202012Validator(value["components"]["schemas"]["Request"])
+                for sample, expected in [
+                    ({"amount": "999.99", "adjustment": None}, True),
+                    ({"amount": "-0", "adjustment": "0.999"}, True),
+                    ({"amount": "1000", "adjustment": None}, False),
+                    ({"amount": "0.001", "adjustment": None}, False),
+                    ({"amount": "1", "adjustment": "1.000"}, False),
+                    ({"amount": 1, "adjustment": None}, False),
+                    ({"amount": "1"}, False),
+                ]:
+                    self.assertEqual(schema.is_valid({"operation": "estimate", "input": sample}), expected)
+                    inp.write_text(json.dumps(sample))
+                    report = run([str(BIN), "service", "explain-operation", str(definition), "--name", "estimate",
+                                  "--input", str(inp), "--wire", wire])
+                    self.assertEqual(report.returncode == 0, expected)
 
     def test_registry_projections_and_fail_closed_unsupported(self):
         value = doc("decimal", "ranged")
