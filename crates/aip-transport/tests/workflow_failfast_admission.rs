@@ -20,10 +20,10 @@ fn skipped(name:&str,index:i32)->Step { step(name,index,"SKIPPED",None,false) }
 fn cancelled(name:&str)->Step { step(name,0,"CANCELLED",None,true) }
 fn success(name:&str)->Step { step(name,0,"SUCCEEDED",None,true) }
 
-async fn failed(h:&Harness,server:&aip_transport::server::Server,id:&str)->Value {
+async fn failed(h:&Harness,server:&aip_transport::server::Server,id:&str,error:&str)->Value {
     let status=h.settled(server,id,10).await;
     assert_eq!(status["run"]["state"],"FAILED","{status}");
-    assert_eq!(status["run"]["error"],"WIRE.ACCESS_DENIED","{status}");
+    assert_eq!(status["run"]["error"],error,"{status}");
     assert!(h.children(id).await.is_empty(),"no refused or skipped child may receive a job");
     status
 }
@@ -44,11 +44,11 @@ async fn native_failfast_refusal_stops_unadmitted_steps_but_collect_and_prior_wa
     assert_eq!(rows(&h,&collect).await,vec![denied("aFirst",0),denied("bLater",0),step("zWait",0,"WAITING",None,true)]);
     let accepted=h.signal(&server,"approver",&collect,"approve","collect-signal",json!({"approved":true})).await;
     assert_eq!(accepted["ok"],true,"{accepted}");
-    let _=failed(&h,&server,&collect).await;
+    let _=failed(&h,&server,&collect,"WIRE.ACCESS_DENIED").await;
     assert_eq!(rows(&h,&collect).await,vec![denied("aFirst",0),denied("bLater",0),success("zWait")]);
 
     let fast=h.enqueue(&server,"reviewFast",input.clone(),"fast-refusal").await;
-    let _=failed(&h,&server,&fast).await;
+    let _=failed(&h,&server,&fast,"WIRE.ACCESS_DENIED").await;
     let got=rows(&h,&fast).await;
     let want=vec![denied("aFirst",0),skipped("bLater",0),skipped("zWait",0)];
     if got!=want {
@@ -65,7 +65,7 @@ async fn native_failfast_refusal_stops_unadmitted_steps_but_collect_and_prior_wa
     h.wait_for_step(&prior,"prior","WAITING",10).await;
     let accepted=h.signal(&server,"approver",&prior,"proceed","gate-signal",json!({"proceed":true})).await;
     assert_eq!(accepted["ok"],true,"{accepted}");
-    let _=failed(&h,&server,&prior).await;
+    let _=failed(&h,&server,&prior,"WIRE.JOB_FAILED").await;
     let got=rows(&h,&prior).await;
     let want=vec![denied("aFirst",0),skipped("bLater",0),success("gate"),cancelled("prior"),skipped("zWait",0)];
     if got!=want {
@@ -74,7 +74,7 @@ async fn native_failfast_refusal_stops_unadmitted_steps_but_collect_and_prior_wa
     }
 
     let fan=h.enqueue(&server,"reviewFanFast",json!({"values":[1,2],"approver":2}),"fan-refusal").await;
-    let _=failed(&h,&server,&fan).await;
+    let _=failed(&h,&server,&fan,"WIRE.ACCESS_DENIED").await;
     let got=rows(&h,&fan).await;
     // Expansion is persisted before admission; the remaining pending item
     // and the independent wait must stay unopened after idx0 is refused.
