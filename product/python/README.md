@@ -6,10 +6,10 @@ Application Intent Protocol(AIP) 서비스를 호출하는 Python SDK입니다. 
 
 ## 설치
 
-배포 이름과 import 이름은 다릅니다. 1.0.0 공개 전에는 배포 이름이 잠정입니다(설치 안내는 저장소의 `product/INSTALL.md`).
+배포 이름과 import 이름은 다릅니다. 1.0.0 공개 전에는 registry에 공개되지 않았으므로 빌드에서 제공하는 wheel을 가상환경에 설치합니다(설치 안내는 저장소의 `product/INSTALL.md`). 배포 이름은 잠정입니다.
 
 ```sh
-pip install application-intent-protocol-sdk
+python -m pip install --no-index --no-deps ./application_intent_protocol_sdk-1.0.0-py3-none-any.whl
 ```
 
 ```python
