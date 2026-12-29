@@ -477,7 +477,7 @@ export function assertToken(token: unknown, what = "토큰"): void {
   }
 }
 
-export function connect(base: string, initialToken: string | null, fetchImpl: typeof fetch = fetch, options: { identityKinds?: Readonly<Record<string,"uuid"|"bigint">>; contractFingerprint?: string; idWire?: IdWireKind; maxResponseBytes?: number; validateRead?: (query: unknown, rows: unknown[]) => void; validateWrite?: (request: unknown, response: unknown) => void } = {}) {
+export function connect(base: string, initialToken: string | null, fetchImpl: typeof fetch = fetch, options: { identityKinds?: Readonly<Record<string,"uuid"|"bigint">>; contractFingerprint?: string; idWire?: IdWireKind; maxResponseBytes?: number; validateRead?: (query: unknown, rows: unknown[]) => void; validateWrite?: (request: unknown, response: unknown, observational?: boolean) => void } = {}) {
   assertToken(initialToken);
   // A base is a route prefix, not a path with an extra separator. Preserve
   // the caller's prefix and origin while matching Python and compatibility
@@ -813,6 +813,19 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
         if (!validWriteResponse(res, resultWire, extensionWrite, snapshot, identityKinds) ||
             (expectedFingerprint !== undefined && res.contractFingerprint !== undefined && res.contractFingerprint !== expectedFingerprint)) {
           throw failure("CLIENT.PROTOCOL_ERROR", "Invalid committed write receipt", res);
+        }
+        // A known generated write extension must satisfy the same output
+        // contract when observed as when its write receipt was received.
+        // This is inspection only: never settle the pending record here.
+        if (extensionWrite && validateWrite) {
+          try { validateWrite(snapshot, res, true); }
+          catch (cause) {
+            const id = headerRequestIdOf(res);
+            if (id !== undefined && cause instanceof Error && (cause as Error & {code?: string}).code === "CLIENT.PROTOCOL_ERROR") {
+              throw Object.assign(cause, {requestId:id});
+            }
+            throw cause;
+          }
         }
       } else if (res?.ok !== false || typeof res.code !== "string") {
         throw failure("CLIENT.PROTOCOL_ERROR", "Invalid write status response", res);

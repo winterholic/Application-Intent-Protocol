@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from "node:http";
 import { connect } from "../../../product/sdk/index.ts";
+import { connect as rawConnect } from "./transport.ts";
 
 const fingerprint = "c".repeat(64);
 const jobId = "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d";
@@ -219,4 +220,78 @@ test("real job wait keeps a finite long interval instead of overflowing into imm
     assert.equal(await boundedOutcome(waiting), reason);
     assert.deepEqual(requests.map(r => r.path), ["/session", "/jobs/status"]);
   });
+});
+
+
+test("real typed write-extension status validates committed output without settling or replaying pending writes", { timeout: 5000 }, async () => {
+  type Writes = { "Item.recount": { input: { delta: number }; output: { remaining: number; note: string | null } } };
+  const writes = {
+    ...binding,
+    __writes: undefined as unknown as Writes,
+    writeExtensions: {
+      "Item.recount": {
+        access: ["Item"], input: { delta: { type: "Int", nullable: false } },
+        output: { remaining: { type: "Int", nullable: false }, note: { type: "Text", nullable: true } },
+      },
+    },
+  } as const;
+  const request = { extension: "Item.recount", input: { delta: 1 } };
+  const key = "recount-key";
+  const good = { ok: true, contractFingerprint: fingerprint, output: { remaining: 3, note: null }, tags: ["Item"], replayed: true };
+  const malformed = { ...good, output: { remaining: "bad", note: null }, requestId: "req_body_ignored" };
+  const missingFingerprint = { ok: true, output: good.output, tags: ["Item"], requestId: "req_body_ignored" };
+  const historical = { ok: true, output: { historical: "value" }, tags: ["Item"] };
+  const statuses = [malformed, missingFingerprint, { ok: false, code: "WIRE.NOT_FOUND" }, good, historical, historical];
+  const seen: WaitRequest[] = [];
+  let applies = 0;
+  const server = createServer((req, res) => {
+    void (async () => {
+      req.setEncoding("utf8");
+      let raw = "";
+      for await (const part of req) raw += part;
+      seen.push({ path: req.url ?? "", headers: req.headers, body: JSON.parse(raw) });
+      const body = req.url === "/session" ? { ok: true, principal: { actorId: "1" }, remainingMs: 60_000 }
+        : req.url === "/apply" ? (++applies === 1 ? malformed : good)
+        : req.url === "/status" ? statuses.shift() : { ok: false, code: "WIRE.NOT_EXPOSED" };
+      res.writeHead(200, { "content-type": "application/json", "x-request-id": "req_status_real" });
+      res.end(JSON.stringify(body));
+    })().catch(() => res.destroy());
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const c = connect(`http://127.0.0.1:${address.port}`, "token", writes);
+    await assert.rejects(c.writeExtension("Item.recount", request.input, { key, retries: 0 }), { code: "CLIENT.WRITE_UNSETTLED", key });
+    assert.deepEqual(c.pending(), [key]);
+    for (let i = 0; i < 2; i++) {
+      await assert.rejects(c.status(request, key), { code: "CLIENT.PROTOCOL_ERROR", requestId: "req_status_real" });
+      assert.deepEqual(c.pending(), [key], "malformed observational receipt must not settle pending write");
+    }
+    const missing = await c.status(request, key);
+    assert.deepEqual(missing, { ok: false, code: "WIRE.NOT_FOUND" });
+    const found = await c.status(request, key);
+    assert.deepEqual(found, good);
+    assert.ok(Object.isFrozen(found.output));
+    const old = await c.status({ extension: "Item.oldRecount", input: {} }, "historical-key");
+    assert.deepEqual(old, historical);
+    assert.deepEqual(c.pending(), [key], "valid status and historical inspection are read-only");
+    assert.equal(applies, 1, "status must not replay");
+    const recovered = await c.writeExtension("Item.recount", request.input, { key, retries: 0 });
+    assert.deepEqual(recovered, { ...good, recovered: true });
+    assert.deepEqual(c.pending(), []);
+    const untyped = rawConnect(`http://127.0.0.1:${address.port}`, "token", fetch, { contractFingerprint: fingerprint });
+    assert.deepEqual(await untyped.status(request, "untyped-key"), historical);
+    assert.deepEqual(seen.map(r => r.path), ["/session", "/apply", "/status", "/status", "/status", "/status", "/status", "/apply", "/session", "/status"]);
+    assert.deepEqual(seen[1].body, seen[7].body);
+    assert.deepEqual(seen.slice(2, 6).map(r => r.body), Array(4).fill({ request, key }));
+    assert.equal(statuses.length, 0);
+  } finally {
+    const closed = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    server.closeAllConnections();
+    await closed;
+  }
 });
