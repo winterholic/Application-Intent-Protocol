@@ -1,0 +1,8 @@
+# Existing Json.eq required value — native read/write correctness
+2026-12-29. Existing generic typed FilterForKey contract requires value, and Json.eq uses explicit JSON null distinct from nullable SQL isNull. The current flat read and legacy OR and existing ordinary declared where write read a missing key as JSON null. Correct only this existing contract. No Json filterTree support widening, access/policy/operator order changes or new syntax.
+
+Exact161 scoped source blobs, current original product lock preserved and all scoped registry tuples match. Actual isolated UTF8 PostgreSQL17.12, cached Rust1.98.1. Baseline 1/2: valid explicit JSON null, SQL null, object, array, ordinary scalar and policy controls PASS; actual 18 incomplete filters falsely accepted across three ID wires (12 read and 6 write). Baseline write effects observed only within caller-owned disposable transaction, rolled back; no production DB.
+
+Corrected 2/2 including actual 18 incomplete filters rejected, no altered rows, valid explicit exact read/write retained with hidden row excluded. Actual write related 11/11 total (new2+visibility/general update/nullable/shared). Actual read related 36/36 (aggregate order/filter, ordinary filterTree, hidden ref, scalar/time and OR tests). Initial related test compile missed existing calibration ledger fixture from scoped copy; exact original generic file c9a88a00 restored and all36 reran passing. No live MySQL/provider/whole RC claims.
+
+Raw exact source/logs libfile_7e94f52d0ca08191b69f9aa597f0f704 SHA256 961994921390b3aaf36098cd9f100057202d167e2cd7c2ca24ea69ea52e9befc.
