@@ -11,45 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const DB: &str = aip_test_support::test_database_url!();
 
-const SOURCE: &str = r#"
-resource Operator { fields { id: Id } }
-actor Operator
-resource Bench {
-  fields { id: Id; baseline: Text; revision: Int }
-  rows read when true
-  transition refresh {
-    allow actor != null
-    from true
-    to revision = revision + 1
-    update Overview where bench = this.id {
-      selected = latest Measurement m where m.bench = this.id and m.active = true order by m.sequence select m.id
-      reading = latest Measurement m where m.bench = this.id and m.active = true order by m.sequence select m.reading
-      remark = latest Measurement m where m.bench = this.id and m.active = true order by m.sequence select m.remark otherwise this.baseline
-    }
-  }
-  expose apply refresh { target id; bulk maxRows 1 }
-}
-resource Measurement {
-  fields { id: Id; bench: Bench; sequence: Int; active: Bool; reading: Int?; remark: Text? }
-  rows read when true
-  transition transfer { allow actor != null; from true; patch bench }
-  transition withdraw { allow actor != null; from active = true; to active = false }
-  transition restore { allow actor != null; from active = false; to active = true }
-  expose apply transfer { target id; bulk maxRows 1 }
-  expose apply withdraw { target id; bulk maxRows 1 }
-  expose apply restore { target id; bulk maxRows 1 }
-}
-resource Overview {
-  fields { id: Id; bench: Bench; selected: Measurement?; reading: Int?; remark: Text? }
-  rows read when true
-  unique bench
-  expose read {
-    select id, bench, selected, reading, remark
-    sort id
-    budget { rows 10; depth 2; deadline 2s; cost 300 }
-  }
-}
-"#;
+const SOURCE: &str = include_str!("fixtures/ordinary-measurement-reassignment.aip");
 
 #[derive(Clone, Copy)]
 struct Measurement {
