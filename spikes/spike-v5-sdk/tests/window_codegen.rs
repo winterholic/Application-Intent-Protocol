@@ -246,3 +246,29 @@ for value in values[:2]:
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     }
 }
+
+#[test]
+fn generated_python_window_snapshot_survives_real_http_caller_mutation() {
+    let temporal = SOURCE
+        .replace("day: Date; volume", "day: Date; observed: Time?; checked: Time; volume")
+        .replace("select id, market, symbol, day, volume", "select id, market, symbol, day, observed, checked, volume");
+    let mut bindings = Vec::new();
+    for (source, is_temporal) in [(SOURCE, false), (temporal.as_str(), true)] {
+        let facts = load_str(source, Form::A).unwrap().execution;
+        for wire in [IdWire::DecimalString, IdWire::SafeNumber] {
+            bindings.push(serde_json::json!({"source":contract_module_python(&facts,wire),"temporal":is_temporal}));
+        }
+    }
+    let root = concat!(env!("CARGO_MANIFEST_DIR"),"/../..");
+    let mut child = Command::new("python3")
+        .arg(format!("{root}/product/tests/python_sdk_generated_window_snapshot_test.py"))
+        .env("PYTHONDONTWRITEBYTECODE","1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("python3 available");
+    child.stdin.take().unwrap().write_all(serde_json::to_string(&bindings).unwrap().as_bytes()).unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+}
