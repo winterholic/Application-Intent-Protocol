@@ -91,7 +91,7 @@ async fn pg_shared_identity_discovery_preserves_existing_reference_and_ordinary_
          INSERT INTO {source}.member_preferences DEFAULT VALUES;
          INSERT INTO {source}.entry(member_id,device_id) VALUES (1,'{DEVICE}');"
     )).await.unwrap();
-    let before=snapshot(&db,&source).await.unwrap();
+    let before=snapshot(&*db,&source).await.unwrap();
     let data=rows(&db,&source).await;
     assert_eq!(data,json!({"counts":[1,1,1,1,1,1],"profile":1,"deviceProfile":DEVICE,"preferences":1,"entry":"entry"}));
     let draft=introspect(DB,&source).await.unwrap();
@@ -132,7 +132,7 @@ async fn pg_shared_identity_discovery_preserves_existing_reference_and_ordinary_
     let profile=db.query_one(&format!("SELECT id FROM {target}.profile"),&[]).await.unwrap().get::<_,i64>(0);
     let device_profile=db.query_one(&format!("SELECT id::text FROM {target}.device_profile"),&[]).await.unwrap().get::<_,String>(0);
     assert_eq!((profile,device_profile),(1,DEVICE.to_owned()));
-    let after=snapshot(&db,&source).await.unwrap();
+    let after=snapshot(&*db,&source).await.unwrap();
     assert_eq!(after,before,"introspection and existing external adoption may not change source catalog");
     assert_eq!(rows(&db,&source).await,data);
     db.batch_execute(&format!("DROP SCHEMA {target} CASCADE; DROP SCHEMA {source} CASCADE")).await.unwrap();
@@ -152,7 +152,7 @@ async fn pg_nonidentity_ambiguous_and_compound_foreign_keys_do_not_get_false_dra
     ] {
         let source=schema(suffix);
         db.batch_execute(&format!("CREATE SCHEMA {source}; {}",ddl.replace("{S}",&source))).await.unwrap();
-        let before=snapshot(&db,&source).await.unwrap();
+        let before=snapshot(&*db,&source).await.unwrap();
         match introspect(DB,&source).await {
             Ok(draft)=> {
                 assert!(load_str(draft["definition"].as_str().unwrap(),Form::A).is_ok());
@@ -163,7 +163,7 @@ async fn pg_nonidentity_ambiguous_and_compound_foreign_keys_do_not_get_false_dra
                 assert!(error.to_string().contains(explanation),"{suffix}: {error}");
             }
         }
-        assert_eq!(snapshot(&db,&source).await.unwrap(),before);
+        assert_eq!(snapshot(&*db,&source).await.unwrap(),before);
         db.batch_execute(&format!("DROP SCHEMA {source} CASCADE")).await.unwrap();
     }
     assert!(false_green.is_empty(),"introspection returned false draft(s) for actual physical schemas: {false_green:?}");
