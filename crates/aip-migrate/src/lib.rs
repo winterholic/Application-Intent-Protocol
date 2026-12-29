@@ -1362,22 +1362,6 @@ async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migrat
                     }
                     if old_def == new_def {
                         changes.push(json!({"class":"SecurityReview","reason":format!("{res}.{field} 의미 타입 변경")}));
-                        if new_fd["ty"].as_str().is_some_and(|ty| ty.trim_end_matches('?') == "Email")
-                            && fd["ty"].as_str().is_some_and(|ty| ty.trim_end_matches('?') != "Email")
-                        {
-                            let rows = db
-                                .query(&format!("SELECT {col_sql} FROM {schema}.{name} WHERE {col_sql} IS NOT NULL"), &[])
-                                .await
-                                .map_err(|_| err("DB_CHECK", "Email 기존 값 검사 실패"))?;
-                            let invalid = rows.iter().any(|row| {
-                                let value: String = row.get(0);
-                                spike_v2_read::scalar::parse(new_facts, "Email", &Value::String(value)).is_err()
-                            });
-                            if invalid {
-                                blocked = true;
-                                changes.push(json!({"class":"Blocked","reason":format!("{res}.{field} 기존 값이 Email 형식에 맞지 않음")}));
-                            }
-                        }
                     } else if let (Some(a), Some(b)) = (old_def, new_def) {
                         if a.replace(" NOT NULL", "") == b.replace(" NOT NULL", "") {
                             let adding = !a.contains(" NOT NULL") && b.contains(" NOT NULL");
@@ -1534,6 +1518,34 @@ async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migrat
                     } else {
                         blocked = true;
                         changes.push(json!({"class":"Unsupported","reason":format!("{res}.{field} 생성 SQL 불일치")}));
+                    }
+                    // Email is a semantic text domain, not a physical PostgreSQL
+                    // format constraint. A simultaneous range or nullability
+                    // change must not bypass the existing data check. Preserve
+                    // the old same-DDL path, and extend only to supported plain
+                    // text-backed columns; no new conversion or DDL allowance.
+                    let same_ddl = old_def == new_def;
+                    let existing_plain_text = old_def.is_some()
+                        && new_def.is_some()
+                        && old_enc.is_none()
+                        && new_enc.is_none()
+                        && physical_type(&old.facts, fd["ty"].as_str().unwrap_or("")).as_deref() == Some("text");
+                    if (same_ddl || existing_plain_text)
+                        && new_fd["ty"].as_str().is_some_and(|ty| ty.trim_end_matches('?') == "Email")
+                        && fd["ty"].as_str().is_some_and(|ty| ty.trim_end_matches('?') != "Email")
+                    {
+                        let rows = db
+                            .query(&format!("SELECT {col_sql} FROM {schema}.{name} WHERE {col_sql} IS NOT NULL"), &[])
+                            .await
+                            .map_err(|_| err("DB_CHECK", "Email 기존 값 검사 실패"))?;
+                        let invalid = rows.iter().any(|row| {
+                            let value: String = row.get(0);
+                            spike_v2_read::scalar::parse(new_facts, "Email", &Value::String(value)).is_err()
+                        });
+                        if invalid {
+                            blocked = true;
+                            changes.push(json!({"class":"Blocked","reason":format!("{res}.{field} 기존 값이 Email 형식에 맞지 않음")}));
+                        }
                     }
                 }
             }
