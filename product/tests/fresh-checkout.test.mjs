@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
+import "./fresh-checkout-shell.test.mjs"; // Existing native walkthrough remains required; add controlled shell regressions.
 
 const root = resolve(import.meta.dirname, "../..");
 
