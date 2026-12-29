@@ -1,0 +1,1181 @@
+{
+  "base": {
+    "sha": "f0e9b79162ce41e2fda20be6f0fb6e864d27a836",
+    "tree": "a773be834212008200f8626b7015803db60440d8"
+  },
+  "scope": "Exact 13-engine transport closure, no external provider or Worker run; source-only candidate. Formal root scoped lock may be reduced with exact dependency identity proof. Old standalone transport Cargo.lock exact; old generic prototype include only.",
+  "files": [
+    {
+      "path": "Cargo.lock",
+      "sha": "ac28c256aa125dd0f531b4332c92e155dfe33503",
+      "size": 126805
+    },
+    {
+      "path": "Cargo.toml",
+      "sha": "923607ac96843e5b8db86c11d8060e2113a0393b",
+      "size": 653
+    },
+    {
+      "path": "crates/aip-contract/Cargo.toml",
+      "sha": "2ab4f54d162ae70ab67adf6bd12a3fe2e760aa7f",
+      "size": 248
+    },
+    {
+      "path": "crates/aip-contract/src/compat.rs",
+      "sha": "ba0debe3aa4cf6cabfce9d030cfd3397cc151895",
+      "size": 23243
+    },
+    {
+      "path": "crates/aip-contract/src/forms.rs",
+      "sha": "7a32b50050dd4a63388188f9b410e1950f8d704f",
+      "size": 5656
+    },
+    {
+      "path": "crates/aip-contract/src/lib.rs",
+      "sha": "e9da9e7e081b053be7c0c485bd9c85a01269cf32",
+      "size": 20813
+    },
+    {
+      "path": "crates/aip-contract/src/shape.rs",
+      "sha": "3219c0233b1ce32b48fd8e6bcb16f7b761bcaff9",
+      "size": 1309
+    },
+    {
+      "path": "crates/aip-contract/src/tsgen.rs",
+      "sha": "0f89cdfe85fd8bd6fb2f9958d4d5aed0ec0b09bc",
+      "size": 14276
+    },
+    {
+      "path": "crates/aip-contract/src/ty.rs",
+      "sha": "49ef77ba795da3374beceb53b968ec13f23520b1",
+      "size": 7583
+    },
+    {
+      "path": "crates/aip-contract/src/wire_types.rs",
+      "sha": "e2ee310707fe8c586dbe6b574d8bb87f2deeb571",
+      "size": 4076
+    },
+    {
+      "path": "crates/aip-crypto/Cargo.toml",
+      "sha": "bd89adc890036713e6e3ac15fbfd47116bf86ea4",
+      "size": 689
+    },
+    {
+      "path": "crates/aip-crypto/src/cache.rs",
+      "sha": "f8f29dc0c238c293d445557d721b6442bdbd31e4",
+      "size": 3787
+    },
+    {
+      "path": "crates/aip-crypto/src/cell.rs",
+      "sha": "839c75aec01bc44e82aaadd07461b3a16639cecb",
+      "size": 9114
+    },
+    {
+      "path": "crates/aip-crypto/src/fingerprint.rs",
+      "sha": "f5a36db116424591784bbbc3d7fad0c4f7061beb",
+      "size": 8621
+    },
+    {
+      "path": "crates/aip-crypto/src/legacy_import.rs",
+      "sha": "530972bdefd4219c4842f43aa059e7ec16650375",
+      "size": 2449
+    },
+    {
+      "path": "crates/aip-crypto/src/lib.rs",
+      "sha": "89e618f6100b4ff18c6330c7f2725e40eccd3c13",
+      "size": 238
+    },
+    {
+      "path": "crates/aip-crypto/src/provider.rs",
+      "sha": "a6777e72b15b959fd0aeeba5c26f39b2ea6e2555",
+      "size": 9024
+    },
+    {
+      "path": "crates/aip-definition/Cargo.toml",
+      "sha": "8717ca307c98e5c922e6456b3d9cf038344eb407",
+      "size": 172
+    },
+    {
+      "path": "crates/aip-definition/fixture/authoring-operations.aip",
+      "sha": "8d2cb26e1d5b66b51a3fb2baacd15b702853f114",
+      "size": 1158
+    },
+    {
+      "path": "crates/aip-definition/fixture/oss-business-domains.aip",
+      "sha": "95437b58b8b2dec3b3fc2cc836cc91858262b0a2",
+      "size": 1423
+    },
+    {
+      "path": "crates/aip-definition/fixture/recruitment.aip",
+      "sha": "c28aae6122d1c019d645b70f9e2156fba447abc8",
+      "size": 2900
+    },
+    {
+      "path": "crates/aip-definition/fixture/recruitment.e.py",
+      "sha": "6d6673ba535853f4db59ab367f7831f27fbe811b",
+      "size": 3336
+    },
+    {
+      "path": "crates/aip-definition/fixture/recruitment.e.ts",
+      "sha": "21beb8b98fb703c9dbe8fc6607f305cece8ab763",
+      "size": 3151
+    },
+    {
+      "path": "crates/aip-definition/fixture/recruitment.h.py",
+      "sha": "67325bee9e8fea00b1a2a2d22791924f59e859cd",
+      "size": 4224
+    },
+    {
+      "path": "crates/aip-definition/fixture/recruitment.h.ts",
+      "sha": "d1c0a1b5e012c187da92c3f61e2f36fd4ade337b",
+      "size": 3527
+    },
+    {
+      "path": "crates/aip-definition/src/ast.rs",
+      "sha": "ffceeab48e3d42b7de2d5503b7100302ba729d9e",
+      "size": 13865
+    },
+    {
+      "path": "crates/aip-definition/src/codes.rs",
+      "sha": "01b7a4b71a474cea1452f00bc5c9b5ef77573de8",
+      "size": 61437
+    },
+    {
+      "path": "crates/aip-definition/src/diag.rs",
+      "sha": "b04332a6851e054404337c14c5e7116a76734104",
+      "size": 4877
+    },
+    {
+      "path": "crates/aip-definition/src/encryption.rs",
+      "sha": "89539ca51c3120735b38f6d5b080827205f2f9fd",
+      "size": 8972
+    },
+    {
+      "path": "crates/aip-definition/src/enrich.rs",
+      "sha": "fc7992018a80960e0aec20c3c30a132d790eb648",
+      "size": 13082
+    },
+    {
+      "path": "crates/aip-definition/src/extract.rs",
+      "sha": "2c71f462324c081f26d66d792026a842a8880b4d",
+      "size": 6325
+    },
+    {
+      "path": "crates/aip-definition/src/hlit.rs",
+      "sha": "c586c414b19a11d5b40ff98fb199096e1a5d6153",
+      "size": 9365
+    },
+    {
+      "path": "crates/aip-definition/src/hmap.rs",
+      "sha": "bc1628f11385c9f691d77affe66d8f4e0e797b5f",
+      "size": 33607
+    },
+    {
+      "path": "crates/aip-definition/src/host.rs",
+      "sha": "85556fe50dadcb49342bd9632b20f813943f3f75",
+      "size": 10377
+    },
+    {
+      "path": "crates/aip-definition/src/isolation.rs",
+      "sha": "90a9e56224296290ae4d7569f5fab819df801c2e",
+      "size": 6444
+    },
+    {
+      "path": "crates/aip-definition/src/jobs.rs",
+      "sha": "83a2249595199390dbac85765157273eb22ad96d",
+      "size": 2677
+    },
+    {
+      "path": "crates/aip-definition/src/lexer.rs",
+      "sha": "28aeb0cc2158f099c26ea907e8af228b3b20b8f4",
+      "size": 5335
+    },
+    {
+      "path": "crates/aip-definition/src/lib.rs",
+      "sha": "b75527a081a9e80c8c417b78db838d7d71c702c6",
+      "size": 3240
+    },
+    {
+      "path": "crates/aip-definition/src/limits.rs",
+      "sha": "bcffc85f4efbe99c61376d296acfc3bd8122f5bf",
+      "size": 1003
+    },
+    {
+      "path": "crates/aip-definition/src/main.rs",
+      "sha": "417257fbfee19c03354d662cc9d12d2257fe406a",
+      "size": 1795
+    },
+    {
+      "path": "crates/aip-definition/src/parser.rs",
+      "sha": "a4cabd42e1b700be7d92133137636984a681e682",
+      "size": 70773
+    },
+    {
+      "path": "crates/aip-definition/src/policy_advice.rs",
+      "sha": "f037fd67abf63bbc80b6b682cd7f22c979261db1",
+      "size": 26775
+    },
+    {
+      "path": "crates/aip-definition/src/read_shape.rs",
+      "sha": "1faa6a933592d8f1a8ee46a95b60964d768e70a9",
+      "size": 3206
+    },
+    {
+      "path": "crates/aip-definition/src/sema.rs",
+      "sha": "bb105fec8f13ec3b4c54b6008ff68ec1d75854b3",
+      "size": 248157
+    },
+    {
+      "path": "crates/aip-definition/src/string_literal.rs",
+      "sha": "68670a44f878c4f204a4c6dec717e677a9b05ba1",
+      "size": 2779
+    },
+    {
+      "path": "crates/aip-definition/src/syntax_card.rs",
+      "sha": "ddd1f61719e560253e62afe1465a99a3deb7bf01",
+      "size": 41133
+    },
+    {
+      "path": "crates/aip-definition/src/tenant_model.rs",
+      "sha": "0cc3ca6f5264b9716d09422ea06a2aab32dece5d",
+      "size": 21572
+    },
+    {
+      "path": "crates/aip-definition/src/value_domain.rs",
+      "sha": "0e3c0c42ae3e95728d6fd5280555c3b529bbd465",
+      "size": 4621
+    },
+    {
+      "path": "crates/aip-definition/tests/common/ordinary_authoring_domains.rs",
+      "sha": "f19e3ddf0c2448245eb0b69be978ece991fde006"
+    },
+    {
+      "path": "crates/aip-definition/tests/ordinary_authoring_repair_parity.rs",
+      "sha": "56ac3c3a234e8936289994fd107e1edddcbb9df7"
+    },
+    {
+      "path": "crates/aip-execution/Cargo.toml",
+      "sha": "6c337c67beb9c5c7ec8c58b9861806678feef2d9",
+      "size": 1972
+    },
+    {
+      "path": "crates/aip-execution/src/blind_index.rs",
+      "sha": "82766e56a98fccba26cb55a4a2aa66e6199569de",
+      "size": 8451
+    },
+    {
+      "path": "crates/aip-execution/src/brokers.rs",
+      "sha": "1d5d5a964f2b2a3164d55eea29a27bccd029153f",
+      "size": 52864
+    },
+    {
+      "path": "crates/aip-execution/src/effect_settlement.rs",
+      "sha": "db2cc8919e3a74088a91ed30488909cdf89f05ea",
+      "size": 16685
+    },
+    {
+      "path": "crates/aip-execution/src/egress.rs",
+      "sha": "999f6f931c820ad048ce693aca272d46c4c7fe66",
+      "size": 7017
+    },
+    {
+      "path": "crates/aip-execution/src/encrypted_journal.rs",
+      "sha": "00fe425430ea31e95399a78ff77a5da2b6bb139f",
+      "size": 10110
+    },
+    {
+      "path": "crates/aip-execution/src/encryption_boundary.rs",
+      "sha": "0f42ea3f9c26e355299a1780e8d760b775556b34",
+      "size": 6321
+    },
+    {
+      "path": "crates/aip-execution/src/encryption.rs",
+      "sha": "d33d25a6816ec430563739389a53e26877287a21",
+      "size": 32004
+    },
+    {
+      "path": "crates/aip-execution/src/events.rs",
+      "sha": "97b49cd8808aa1d332eb5cea3d89c05e4493e8ba",
+      "size": 20112
+    },
+    {
+      "path": "crates/aip-execution/src/file_policy.rs",
+      "sha": "7f8817299a8484909110cdc4540eebb46c0dd666",
+      "size": 15365
+    },
+    {
+      "path": "crates/aip-execution/src/file_policy/tests.rs",
+      "sha": "b1d7c77494c6d2435d78e4d86c6b18f2c05370c3",
+      "size": 13929
+    },
+    {
+      "path": "crates/aip-execution/src/file_scan.rs",
+      "sha": "06d8e81c07a8b65d59011b2df2fb181aaad1cad7",
+      "size": 12329
+    },
+    {
+      "path": "crates/aip-execution/src/file_scan/tests.rs",
+      "sha": "fbc4ffcf241289638f4cde8f3dab6545a937b9d0",
+      "size": 15296
+    },
+    {
+      "path": "crates/aip-execution/src/files.rs",
+      "sha": "a5222548ac1f9a7c078c0b6cd44f4045bdb76285",
+      "size": 15466
+    },
+    {
+      "path": "crates/aip-execution/src/gcs.rs",
+      "sha": "01c26629fc6ea6663731ec77c198da087a343d60",
+      "size": 6848
+    },
+    {
+      "path": "crates/aip-execution/src/integrations.rs",
+      "sha": "026c937c68727cbdfcf8e882802eb323774b8273",
+      "size": 98914
+    },
+    {
+      "path": "crates/aip-execution/src/integrations/model.rs",
+      "sha": "68e1e755c44ec5114e1ba88d20eaa154c16316a5",
+      "size": 15211
+    },
+    {
+      "path": "crates/aip-execution/src/integrations/stream.rs",
+      "sha": "241d4d5c5d204eaee2d12658e65ed42450655f74",
+      "size": 17845
+    },
+    {
+      "path": "crates/aip-execution/src/job_timing.rs",
+      "sha": "2ed2f2f01a352f3884f2edd1849dc6488611da40",
+      "size": 2724
+    },
+    {
+      "path": "crates/aip-execution/src/jobs.rs",
+      "sha": "279f0850990f464e9f7c7b904d7b4fd83276a4a1",
+      "size": 45392
+    },
+    {
+      "path": "crates/aip-execution/src/lib.rs",
+      "sha": "83c53b47b75e5feaabea9c21dc24ddafff849083",
+      "size": 8905
+    },
+    {
+      "path": "crates/aip-execution/src/messages.rs",
+      "sha": "4de1e26a6477c47fc5bdde1c5008f32a4e90171a",
+      "size": 29067
+    },
+    {
+      "path": "crates/aip-execution/src/model_usage.rs",
+      "sha": "b2957b19e2718f5ad94e0c64bee27c7fcdaa8352",
+      "size": 5019
+    },
+    {
+      "path": "crates/aip-execution/src/object_ledger.rs",
+      "sha": "f08217d8b52addbc2cc7e1c039c3a8657f0d49e6",
+      "size": 54949
+    },
+    {
+      "path": "crates/aip-execution/src/objects.rs",
+      "sha": "f68ef81a3786f22ec167cf97500a806abbef2b90",
+      "size": 88994
+    },
+    {
+      "path": "crates/aip-execution/src/operator_audit.rs",
+      "sha": "d52c2968885420eea8a9cde41bedf3f3c6c7208a",
+      "size": 5040
+    },
+    {
+      "path": "crates/aip-execution/src/provider_probe.rs",
+      "sha": "04d046143c6d4489b98cc0d0fd792e31f3f5963f",
+      "size": 20361
+    },
+    {
+      "path": "crates/aip-execution/src/rag.rs",
+      "sha": "7ff244ef4b42bd609a2332dd916b52b5340af9b4",
+      "size": 53660
+    },
+    {
+      "path": "crates/aip-execution/src/rate_limit.rs",
+      "sha": "63b4cf3d9694f63ad809702fda388f53629940ff",
+      "size": 23864
+    },
+    {
+      "path": "crates/aip-execution/src/read_opener.rs",
+      "sha": "f7d6cafc7dd3413b04cfcc4195a81266f701b097",
+      "size": 4785
+    },
+    {
+      "path": "crates/aip-execution/src/rekey.rs",
+      "sha": "57721d8b9c02f99257bd05f7cf607e44dceedcb3",
+      "size": 27477
+    },
+    {
+      "path": "crates/aip-execution/src/secret_provider.rs",
+      "sha": "66af3b22f3c6381e25dee4904b196ce4fd304664",
+      "size": 9857
+    },
+    {
+      "path": "crates/aip-execution/src/stream_effects.rs",
+      "sha": "b69c22659d85cb2f11866e5aa85f31c38b48e851",
+      "size": 6565
+    },
+    {
+      "path": "crates/aip-execution/src/trace_context.rs",
+      "sha": "451442988ef210e43a25dded6f7574b2795c930d",
+      "size": 9631
+    },
+    {
+      "path": "crates/aip-execution/src/user_oauth.rs",
+      "sha": "0b344ff1894644feb059fbed8be49d43eee7c2f5",
+      "size": 45122
+    },
+    {
+      "path": "crates/aip-execution/src/user_oauth/id_token.rs",
+      "sha": "3f936041ead76076cd8a188e06a89fc775251a06",
+      "size": 16752
+    },
+    {
+      "path": "crates/aip-execution/src/user_oauth/oidc_keys.rs",
+      "sha": "ac0aed72344af625b42c27f58ff9ff9c0ba0815c",
+      "size": 2987
+    },
+    {
+      "path": "crates/aip-execution/src/user_oauth/tests_oidc.rs",
+      "sha": "142cfe8ce83fa72a73cade572ed8d468cc46f1ea",
+      "size": 35912
+    },
+    {
+      "path": "crates/aip-execution/src/user_oauth/tests.rs",
+      "sha": "c69a10fd0e13d49c004ce5632b7a9b0f363bdeac",
+      "size": 26361
+    },
+    {
+      "path": "crates/aip-execution/src/workflow_plan.rs",
+      "sha": "3809e6fb543b8e85a2709073d18c8eb38f6f171a",
+      "size": 22826
+    },
+    {
+      "path": "crates/aip-execution/src/workflow.rs",
+      "sha": "6dc02631775278c140d0d8467b197769c4c25e97",
+      "size": 62714
+    },
+    {
+      "path": "crates/aip-execution/src/write_sealer.rs",
+      "sha": "c73542657070af1d2751ba88734f3df9684fab19",
+      "size": 8653
+    },
+    {
+      "path": "crates/aip-ir/Cargo.toml",
+      "sha": "075f35b8cd76e376281be67a72dda8b22cfcdb67",
+      "size": 224
+    },
+    {
+      "path": "crates/aip-ir/src/analyze.rs",
+      "sha": "f750520fe961d50c4f54f5cc5f124979b1339f1d",
+      "size": 74443
+    },
+    {
+      "path": "crates/aip-ir/src/builtin.rs",
+      "sha": "ce1c268851ba0ce1ff2978e5777003ac3959873b",
+      "size": 3763
+    },
+    {
+      "path": "crates/aip-ir/src/codes.rs",
+      "sha": "5a5564a023c8d924599e21237306535946366f6e",
+      "size": 60047
+    },
+    {
+      "path": "crates/aip-ir/src/diff.rs",
+      "sha": "e7911a0036b1f23c3a0d968ba5a160b226521b37",
+      "size": 15801
+    },
+    {
+      "path": "crates/aip-ir/src/facts.rs",
+      "sha": "be97d20137961e952456e15c61c847eb33cdc1a5",
+      "size": 18757
+    },
+    {
+      "path": "crates/aip-ir/src/form_intents.rs",
+      "sha": "6cedd477459858a00edb223e3d47aa58287e1678",
+      "size": 13081
+    },
+    {
+      "path": "crates/aip-ir/src/forms.rs",
+      "sha": "198c9ab28f19281562f955be3816eb16344c5a52",
+      "size": 7090
+    },
+    {
+      "path": "crates/aip-ir/src/lib.rs",
+      "sha": "b451eee4de27bffc6ce19d8b2ead543d9b69f698",
+      "size": 39153
+    },
+    {
+      "path": "crates/aip-ir/src/tenant.rs",
+      "sha": "4995ecf62d6323393fb60401a2aed6d3867b65e6",
+      "size": 6356
+    },
+    {
+      "path": "crates/aip-ir/src/validate.rs",
+      "sha": "82f1ecd78f6b0d5be26da9bbd90cf3cfe4fc53be",
+      "size": 57149
+    },
+    {
+      "path": "crates/aip-migrate/Cargo.toml",
+      "sha": "f735d9b0cde1019f7f81d8922ebe50caca77db50",
+      "size": 1104
+    },
+    {
+      "path": "crates/aip-migrate/src/adopt.rs",
+      "sha": "5cd0a2cafb9dbc1992d98354b981d7d0ccf0fdae",
+      "size": 12131
+    },
+    {
+      "path": "crates/aip-migrate/src/backfill_chunks.rs",
+      "sha": "eef1c1d043f80cd349293ca29d4ce0131dd7bc91",
+      "size": 39266
+    },
+    {
+      "path": "crates/aip-migrate/src/external.rs",
+      "sha": "5149e385b8c7da8e9770caa01491b6b187dd769c",
+      "size": 31537
+    },
+    {
+      "path": "crates/aip-migrate/src/legacy_catalog_v1.sql",
+      "sha": "c7e7f51d6c019cf85f76ff0d69b5c0be1d810ac3",
+      "size": 3842
+    },
+    {
+      "path": "crates/aip-migrate/src/lib.rs",
+      "sha": "48303da811d46701f56d67f1710fea2e912c9562",
+      "size": 129738
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_adopt.rs",
+      "sha": "d1e674933c3da9a38ffa3ab3a06a119662983ca7",
+      "size": 43129
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_auth_sessions.rs",
+      "sha": "aa8366c1800f1c7b98a7d0e3ee68335f6112950e",
+      "size": 22804
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_backend.rs",
+      "sha": "1e6273f588bd776cf620e60bb4e29c3f0152a1ae",
+      "size": 15955
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_catalog.rs",
+      "sha": "48102ce9be2375f18663a312e6b6d055d6323fbb",
+      "size": 40634
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_driver.rs",
+      "sha": "015494f560239fe83dba00c7043237d3a15c9dcc",
+      "size": 102579
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_egress.rs",
+      "sha": "0114b7839601f1de0423fb031322da3cf7c74ead",
+      "size": 6702
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_events.rs",
+      "sha": "563889b0496cbf436ce0bae043122db2ca79c0b0",
+      "size": 15333
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_external.rs",
+      "sha": "3136b87d5b4e07d68fd8fd48a4a0a18e232803cd",
+      "size": 11652
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_file_scan.rs",
+      "sha": "cc57cc3dd2abeb5fa77c1bf9507a68fee3e35920",
+      "size": 6568
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_files.rs",
+      "sha": "50dc9a149edde228df502c7117cdd3b4bed9680e",
+      "size": 17630
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_jobs.rs",
+      "sha": "ab68a6f58e4d0303ab9fc75352f477e0bfe299d8",
+      "size": 47794
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_messages.rs",
+      "sha": "895f29b1538308db48e336d8d71ef09fc8b6f723",
+      "size": 29910
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_outbox.rs",
+      "sha": "50b88ff69d05cc4d8c28503d605867cf188912f9",
+      "size": 7449
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_rate.rs",
+      "sha": "bde39dbcdff016c6b86cd21e0d1bd72369aba151",
+      "size": 8895
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_user_oauth.rs",
+      "sha": "822b96ecce67d5d5855f4c09bce5f9aacde73b76",
+      "size": 16042
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_wire.rs",
+      "sha": "834ac07be411aa6f62b63af15a1df027ae4a8123",
+      "size": 19147
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_workflows.rs",
+      "sha": "0aa51561412dca294457ae5f669aa9acafc1f4b9",
+      "size": 31224
+    },
+    {
+      "path": "crates/aip-migrate/src/mysql_write.rs",
+      "sha": "a71370fca33889d373cbb422cb394152fa14bf52",
+      "size": 180554
+    },
+    {
+      "path": "crates/aip-migrate/src/physical_domain.rs",
+      "sha": "818135a735d43f2fc67995485bbc3388d6510df2",
+      "size": 2639
+    },
+    {
+      "path": "crates/aip-migrate/src/verify.rs",
+      "sha": "d923a82c806051a337e353571adefbe15bbeb618",
+      "size": 7303
+    },
+    {
+      "path": "crates/aip-migrate/src/write_footprint.rs",
+      "sha": "7e43c93b5cf434a3d4bf494e2abd79852c7b60d3",
+      "size": 3884
+    },
+    {
+      "path": "crates/aip-read/Cargo.toml",
+      "sha": "336df87ecfd8eed7ea703498eeef97e971d2cd9c",
+      "size": 1235
+    },
+    {
+      "path": "crates/aip-read/src/backend.rs",
+      "sha": "8ff1d1c0134706548de707a1f1cd632e98c41377",
+      "size": 6537
+    },
+    {
+      "path": "crates/aip-read/src/blind.rs",
+      "sha": "8ec74b7939a8848b99f23c82c7485ea72a7c3311",
+      "size": 828
+    },
+    {
+      "path": "crates/aip-read/src/external.rs",
+      "sha": "fe5d574ed2e85d815c74105a6943c158c22ce7dc",
+      "size": 2436
+    },
+    {
+      "path": "crates/aip-read/src/id_wire.rs",
+      "sha": "835c22e374822fbbd970a39f3989208a464feec0",
+      "size": 7730
+    },
+    {
+      "path": "crates/aip-read/src/lib.rs",
+      "sha": "503164679dbbfd565c033600b11a83134a7423d2",
+      "size": 13734
+    },
+    {
+      "path": "crates/aip-read/src/mysql_rows.rs",
+      "sha": "767eea299e5ebc0c5a48647fde54a482b2ec4950",
+      "size": 12127
+    },
+    {
+      "path": "crates/aip-read/src/opened.rs",
+      "sha": "e0928ae1f9e681039a84ff1e02e658ec212fef39",
+      "size": 11149
+    },
+    {
+      "path": "crates/aip-read/src/plan.rs",
+      "sha": "46bb93c034dae1b1bb532faeea2245322f505ff2",
+      "size": 102667
+    },
+    {
+      "path": "crates/aip-read/src/plan/grouped_report.rs",
+      "sha": "fa9bda2be961d9b8f7b565319edcd178094a93ef",
+      "size": 10828
+    },
+    {
+      "path": "crates/aip-read/src/plan/window.rs",
+      "sha": "8bae0b83f4cbf9fe4f6bc2cf7dfa99e5142b9ae7",
+      "size": 16000
+    },
+    {
+      "path": "crates/aip-read/src/scalar.rs",
+      "sha": "278f41686f300036ea7085c603e71e9a06cdb39e",
+      "size": 7865
+    },
+    {
+      "path": "crates/aip-read/src/schema_catalog.sql",
+      "sha": "c7e7f51d6c019cf85f76ff0d69b5c0be1d810ac3",
+      "size": 3842
+    },
+    {
+      "path": "crates/aip-read/src/sqlgen.rs",
+      "sha": "5f0a0b47b7895f44341136c0313e05cd7b9cdb62",
+      "size": 59622
+    },
+    {
+      "path": "crates/aip-sdk-gen/Cargo.toml",
+      "sha": "9c614d880c01d41ed19eb2271257e5a426e19fd1",
+      "size": 547
+    },
+    {
+      "path": "crates/aip-sdk-gen/src/canonical.rs",
+      "sha": "81e15fbbd686dbede89738a585ffc01e4a6ef886",
+      "size": 33998
+    },
+    {
+      "path": "crates/aip-sdk-gen/src/compatibility_manifest.rs",
+      "sha": "94e5f76c9bf4e3385fe6112c32e87cecffdc46f0",
+      "size": 43726
+    },
+    {
+      "path": "crates/aip-sdk-gen/src/compatibility.rs",
+      "sha": "00691a0beef6cd5792c152f4a5f089d915093425",
+      "size": 15738
+    },
+    {
+      "path": "crates/aip-sdk-gen/src/lib.rs",
+      "sha": "0b9499cf7e8b03db8286933584a31e423cea44c6",
+      "size": 52680
+    },
+    {
+      "path": "crates/aip-sdk-gen/src/public_catalog.rs",
+      "sha": "601eb45d039d67f0555a0a20ac1424f781bb7a14",
+      "size": 24297
+    },
+    {
+      "path": "crates/aip-sdk-gen/src/python.rs",
+      "sha": "17957b4b612bf47d07e2b5a06b4543e59f74609f",
+      "size": 49400
+    },
+    {
+      "path": "crates/aip-test-fault-proxy/Cargo.toml",
+      "sha": "ca9bc9d0040d6c7aabd57359325da5fb5ac31cf4",
+      "size": 457
+    },
+    {
+      "path": "crates/aip-test-fault-proxy/src/lib.rs",
+      "sha": "7ae221c02a6f3a69ded89a85bcf71df421b49fad",
+      "size": 9784
+    },
+    {
+      "path": "crates/aip-test-support/build.rs",
+      "sha": "9bf78747340274207283a59df9cbe95da5a66c55",
+      "size": 2773
+    },
+    {
+      "path": "crates/aip-test-support/Cargo.toml",
+      "sha": "038be494f87810b59139fc0b5ac3929aa88d5446",
+      "size": 212
+    },
+    {
+      "path": "crates/aip-test-support/src/lib.rs",
+      "sha": "352f34fa32ecebe2523f2bb6dd12284ea5d6b6ab",
+      "size": 25497
+    },
+    {
+      "path": "crates/aip-transport/Cargo.toml",
+      "sha": "12d1239715f1857705fa5d6eb050c0bf0c8f62ad",
+      "size": 1564
+    },
+    {
+      "path": "crates/aip-transport/fixture/v14.aip",
+      "sha": "be6e82c7926306253494effafbfef02ea59720d9",
+      "size": 1254
+    },
+    {
+      "path": "crates/aip-transport/fixture/v16.aip",
+      "sha": "fb180a5896aa8fffafd3bc9f207427f6834f0f3f",
+      "size": 1019
+    },
+    {
+      "path": "crates/aip-transport/src/admission.rs",
+      "sha": "ed8752f7d57c247f241ef47f080d921920c5be4e",
+      "size": 30162
+    },
+    {
+      "path": "crates/aip-transport/src/auth.rs",
+      "sha": "92a4ef1565b460956b9ce943183be5e1ea8eca15",
+      "size": 9450
+    },
+    {
+      "path": "crates/aip-transport/src/budget.rs",
+      "sha": "1cb3ec6cb0e3ed2ecb87abe45f9de4e067631623",
+      "size": 4634
+    },
+    {
+      "path": "crates/aip-transport/src/client_codes.rs",
+      "sha": "25a2cf1a9a6535ef4d45056c842a77aaf751e6d4",
+      "size": 8696
+    },
+    {
+      "path": "crates/aip-transport/src/cors.rs",
+      "sha": "f0645102899fedababf6a5086e96bbadce182349",
+      "size": 5327
+    },
+    {
+      "path": "crates/aip-transport/src/credential_auth.rs",
+      "sha": "a09682c3c132a4a324f9c6c1cdd9dfadd061c25e",
+      "size": 2617
+    },
+    {
+      "path": "crates/aip-transport/src/durable.rs",
+      "sha": "a0b60451bc5ef821fc7b60db671867749dcaf8f1",
+      "size": 211122
+    },
+    {
+      "path": "crates/aip-transport/src/durable/workflows_admission_tests.rs",
+      "sha": "bae44419b23bbe8cef533ef468ba887ec14466d3",
+      "size": 12011
+    },
+    {
+      "path": "crates/aip-transport/src/durable/workflows.rs",
+      "sha": "34a99df3f7b64bb5fa0f7539098eeac691d42e91",
+      "size": 16124
+    },
+    {
+      "path": "crates/aip-transport/src/egress.rs",
+      "sha": "b015602d02e2199b7b82199fa25b495a9937bd87",
+      "size": 2381
+    },
+    {
+      "path": "crates/aip-transport/src/encryption.rs",
+      "sha": "61a223aa7ae2df33d15772a475ede98e17d265d1",
+      "size": 34379
+    },
+    {
+      "path": "crates/aip-transport/src/file_scan_store.rs",
+      "sha": "02736c270bcbca2ae3aa2f164f9604dbf92877a1",
+      "size": 5975
+    },
+    {
+      "path": "crates/aip-transport/src/health.rs",
+      "sha": "e3135f2ff3fefe09916b521599ed750c78911785",
+      "size": 4802
+    },
+    {
+      "path": "crates/aip-transport/src/hosting.rs",
+      "sha": "78b2e73048908d644d59237600688c30fe26ff76",
+      "size": 18061
+    },
+    {
+      "path": "crates/aip-transport/src/infrastructure.rs",
+      "sha": "66a363f426cba5979a672c3bf8f568f20f978a0a",
+      "size": 22547
+    },
+    {
+      "path": "crates/aip-transport/src/job_pools.rs",
+      "sha": "b7490ddf949e48b4664f7b67a39058bbbda81354",
+      "size": 15082
+    },
+    {
+      "path": "crates/aip-transport/src/job_spans.rs",
+      "sha": "2720d1249046c70d0eafc30478ac7d7e3cb979aa",
+      "size": 13632
+    },
+    {
+      "path": "crates/aip-transport/src/lib.rs",
+      "sha": "cf73e845a190b4e78e2fab29470eaaa569a7d1f5",
+      "size": 184564
+    },
+    {
+      "path": "crates/aip-transport/src/messaging_transport.rs",
+      "sha": "22fe84151b128ed218f1305c5c36b0b83233fb6d",
+      "size": 7255
+    },
+    {
+      "path": "crates/aip-transport/src/metrics.rs",
+      "sha": "b032ff8bc83d9a6296afd4d12c63f9e8a5ba6899",
+      "size": 38844
+    },
+    {
+      "path": "crates/aip-transport/src/oauth_transport.rs",
+      "sha": "311d982444d06a4c2093878c62da106ebf8958a9",
+      "size": 3117
+    },
+    {
+      "path": "crates/aip-transport/src/object_transport.rs",
+      "sha": "fe65e4c3d75f7dbfe0f0f4cdcbbc22981b4322b0",
+      "size": 50724
+    },
+    {
+      "path": "crates/aip-transport/src/operation.rs",
+      "sha": "8c5c12342d401960a533024eff78a93e97b51a5a",
+      "size": 8710
+    },
+    {
+      "path": "crates/aip-transport/src/otlp.rs",
+      "sha": "921ccc2f104c3e3e06ce74517a6e39db3b1c937d",
+      "size": 51543
+    },
+    {
+      "path": "crates/aip-transport/src/pool.rs",
+      "sha": "beca4d76bfc40be281686f1d917d29e801ffc3b4",
+      "size": 31211
+    },
+    {
+      "path": "crates/aip-transport/src/privacy.rs",
+      "sha": "187b17b847e185b5c4cfacb66f6bac5875c66d0b",
+      "size": 77929
+    },
+    {
+      "path": "crates/aip-transport/src/rag_transport.rs",
+      "sha": "7a730ca2b39b99e91c97f65b6b319342df442df3",
+      "size": 7655
+    },
+    {
+      "path": "crates/aip-transport/src/realtime.rs",
+      "sha": "661b689e0f5634fd653c01f1ebeb87aa185bf2d5",
+      "size": 47417
+    },
+    {
+      "path": "crates/aip-transport/src/relational_jobs.rs",
+      "sha": "7d886af43ee5179536c5365d7ee3582b5a0f131d",
+      "size": 45418
+    },
+    {
+      "path": "crates/aip-transport/src/relational.rs",
+      "sha": "5996394d89fe17ff95e68a4a11f98282f3141ee9",
+      "size": 2798
+    },
+    {
+      "path": "crates/aip-transport/src/rollout.rs",
+      "sha": "106061c4fcfe1dffd939df5ea300b4903634050d",
+      "size": 32819
+    },
+    {
+      "path": "crates/aip-transport/src/schedule.rs",
+      "sha": "a68569d62052eb6d8251008ecb2740e52b175a42",
+      "size": 18026
+    },
+    {
+      "path": "crates/aip-transport/src/server.rs",
+      "sha": "930b9c75a96b4a226919517b5e096e691ae4cf79",
+      "size": 86375
+    },
+    {
+      "path": "crates/aip-transport/src/shutdown.rs",
+      "sha": "11b904b962939ccb95a3b1067eb7417c2cf43dbf",
+      "size": 3016
+    },
+    {
+      "path": "crates/aip-transport/src/slots.rs",
+      "sha": "9d908f96349440f62f8e00a402d91f9a418cdcaa",
+      "size": 3375
+    },
+    {
+      "path": "crates/aip-transport/src/socketio.rs",
+      "sha": "8aa67da87936b10e7796a4f5fd3bf32b3111c707",
+      "size": 52133
+    },
+    {
+      "path": "crates/aip-transport/src/stream_transport.rs",
+      "sha": "02d658a440010e1896800edb3ee06b8c7daf0b96",
+      "size": 35363
+    },
+    {
+      "path": "crates/aip-transport/src/tenancy.rs",
+      "sha": "f9c46d9179aebd1bf27302a4b91aaf60aa9c9cde",
+      "size": 32838
+    },
+    {
+      "path": "crates/aip-transport/src/trace.rs",
+      "sha": "229328dc2e03f00aac53f83b71552dc15104dcb8",
+      "size": 29346
+    },
+    {
+      "path": "crates/aip-transport/src/triggers.rs",
+      "sha": "add2d126b6101169914e0854cf3f524e359caad2",
+      "size": 49653
+    },
+    {
+      "path": "crates/aip-transport/src/user_oauth_store.rs",
+      "sha": "3bb763b480ff03e8f4b1d9f9b68ea0852701fb62",
+      "size": 13858
+    },
+    {
+      "path": "crates/aip-transport/src/wire_codes.rs",
+      "sha": "db7756c93f17eba57fc7a899ec2e2d0cb78c9901",
+      "size": 42501
+    },
+    {
+      "path": "crates/aip-transport/src/write_extension.rs",
+      "sha": "e3b99d278fae8d9c952257680d9b2afb39e2fe2b",
+      "size": 17799
+    },
+    {
+      "path": "crates/aip-transport/tests/ordinary_authoring_runtime.rs",
+      "sha": "47dd1af615248e3c30a9e211f06a84e63f376893"
+    },
+    {
+      "path": "crates/aip-worker/Cargo.toml",
+      "sha": "84d2721316ca546d3fff005ade71534f2fdbeb7a",
+      "size": 1023
+    },
+    {
+      "path": "crates/aip-worker/src/capability.rs",
+      "sha": "a39b3698d3663a90aafb74effeeaff92a0e84a72",
+      "size": 109846
+    },
+    {
+      "path": "crates/aip-worker/src/capability/host_metrics.rs",
+      "sha": "d6eb55070f7431ee4583517f4f3f8e634927c6f1",
+      "size": 6850
+    },
+    {
+      "path": "crates/aip-worker/src/capability/write.rs",
+      "sha": "c30a596a23f59ca6a67d551885f9e330e7b976bb",
+      "size": 47652
+    },
+    {
+      "path": "crates/aip-worker/src/cgroup.rs",
+      "sha": "66431b96d234a80e2f855712bd5dc691db0ddba7",
+      "size": 24603
+    },
+    {
+      "path": "crates/aip-worker/src/cleanup_tests.rs",
+      "sha": "831619072a2f7d5c053a6a4cb799a291286b5101",
+      "size": 7433
+    },
+    {
+      "path": "crates/aip-worker/src/external.rs",
+      "sha": "c439689855627e46b9e03d9d649dd2bcc9650207",
+      "size": 33070
+    },
+    {
+      "path": "crates/aip-worker/src/frame_tests.rs",
+      "sha": "204f405b5d228a76a197fa8567c2c5b6d0e30c5e",
+      "size": 4943
+    },
+    {
+      "path": "crates/aip-worker/src/framing.rs",
+      "sha": "1a416764b342f81bfbd866766ffb53cc72f1dda5",
+      "size": 3335
+    },
+    {
+      "path": "crates/aip-worker/src/grant_tests.rs",
+      "sha": "250763335da035773047fe8cf11edcc7fb302d79",
+      "size": 15344
+    },
+    {
+      "path": "crates/aip-worker/src/host.rs",
+      "sha": "23a9240dc82d93a7f9fb0d016a11bffe60094d21",
+      "size": 6383
+    },
+    {
+      "path": "crates/aip-worker/src/isolation.rs",
+      "sha": "da77ac838d42e645c10541f57f3ada9fa15d6c52",
+      "size": 83317
+    },
+    {
+      "path": "crates/aip-worker/src/lib.rs",
+      "sha": "b3a5c1b0d07ecfe0c3dc5f92c3946607094fab75",
+      "size": 65583
+    },
+    {
+      "path": "crates/aip-worker/src/outbox.rs",
+      "sha": "6e149b86e136c80ce7fad2812238c6f1bef10d44",
+      "size": 4039
+    },
+    {
+      "path": "crates/aip-worker/src/reap.rs",
+      "sha": "115e28a1b145de0b2955a9ad16e757dd942b8c93",
+      "size": 5166
+    },
+    {
+      "path": "crates/aip-worker/src/stream.rs",
+      "sha": "b95d5f245128052690be0b157ef227b632c7b734",
+      "size": 10981
+    },
+    {
+      "path": "crates/aip-worker/src/value_tests.rs",
+      "sha": "2b7369a0b582c49ff06742116fd9cd9c08b39511",
+      "size": 6768
+    },
+    {
+      "path": "crates/aip-worker/src/write.rs",
+      "sha": "09b76a0817fd213c2d2674e1be4804b36ff9b7b8",
+      "size": 73473
+    },
+    {
+      "path": "crates/aip-worker/workers/aip_ctx.py",
+      "sha": "608d1cfd6f0f6f2b9d5076d03216a5f4490dc35d",
+      "size": 9400
+    },
+    {
+      "path": "crates/aip-worker/workers/ctx.d.ts",
+      "sha": "10f2b77ee236c3c309598576e22b693d0d12a719",
+      "size": 11468
+    },
+    {
+      "path": "crates/aip-worker/workers/worker.mjs",
+      "sha": "c90cc4e06ed72812a56fed9371debb1e750542e4",
+      "size": 15193
+    },
+    {
+      "path": "crates/aip-worker/workers/worker.py",
+      "sha": "ac45a3af99a87b2b8d1d4a9f37335d3981489413",
+      "size": 20477
+    },
+    {
+      "path": "crates/aip-write/Cargo.toml",
+      "sha": "14f55e46484c25aeb0f0d1214ee3546593de8b2a",
+      "size": 652
+    },
+    {
+      "path": "crates/aip-write/src/conflict.rs",
+      "sha": "19d6f6865928508076ed46c548c8d1eb7178c88e",
+      "size": 16852
+    },
+    {
+      "path": "crates/aip-write/src/consent_gate.rs",
+      "sha": "7825fff9666542a43dd5bdc2ecdae103c8e26a04",
+      "size": 5163
+    },
+    {
+      "path": "crates/aip-write/src/delegation.rs",
+      "sha": "44c2aa944d20dc71ccb5247b797f87e85386ed06",
+      "size": 26698
+    },
+    {
+      "path": "crates/aip-write/src/lease.rs",
+      "sha": "9e304db2c699a77256b55f9c8ddc746a82333572",
+      "size": 5462
+    },
+    {
+      "path": "crates/aip-write/src/lib.rs",
+      "sha": "12e8f056d0efb010719d5b5ba2d18cdea3af3aa1",
+      "size": 191960
+    },
+    {
+      "path": "crates/aip-write/src/sealed.rs",
+      "sha": "945c1dc88ae6a2ad23cb12f31a5dde824ae4ef66",
+      "size": 21994
+    },
+    {
+      "path": "crates/aip-write/src/tenant_ctx.rs",
+      "sha": "7265f63875d868b8b850c208f7313ac942471f26",
+      "size": 5104
+    },
+    {
+      "path": "rust-toolchain.toml",
+      "sha": "2e0340184f5bb97833df5b64bf6e1579eef17bfe",
+      "size": 539
+    },
+    {
+      "path": "rustfmt.toml",
+      "sha": "3121924d651ded44b389c1f699ab9d1152ecbfb1",
+      "size": 45
+    }
+  ]
+}
