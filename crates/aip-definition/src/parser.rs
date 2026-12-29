@@ -22,6 +22,34 @@ pub struct Parser {
 
 type R<T> = Result<T, Diag>;
 
+/// All authoring surfaces require explicit guards and at least one action.
+/// Keep the missing-item diagnostic and its order independent of surface.
+pub(crate) fn required_transition_parts<F, A>(name: &str, from: Option<F>, allow: Option<A>, action: bool, span: Span) -> R<(F, A)> {
+    match (from, allow) {
+        (Some(from), Some(allow)) if action => Ok((from, allow)),
+        (from, allow) => {
+            let mut missing = vec![];
+            if from.is_none() {
+                missing.push("`from`(필수. 조건 없이 허용하려면 `from true`)");
+            }
+            if allow.is_none() {
+                missing.push("`allow`(필수)");
+            }
+            if !action {
+                missing.push("`to`, `patch`, `delete` 중 하나");
+            }
+            Err(Diag::new(
+                "DEF.MISSING_ITEM",
+                format!(
+                    "transition `{name}`에 빠진 항목: {}. transition에는 from과 allow가 항상 필요하고 to, patch, delete 중 하나가 있어야 함",
+                    missing.join(", ")
+                ),
+                span,
+            ))
+        }
+    }
+}
+
 pub fn parse_spec(src: &str, line_base: u32, col_base: u32) -> R<Spec> {
     let mut p = Parser::from_str(src, Span { line: line_base, col: col_base })?;
     p.spec()
@@ -778,24 +806,8 @@ impl Parser {
                             o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("transition 안 알 수 없는 항목 `{o}`"), sp)),
                         }
                     }
-                    match (from, allow) {
-                        (Some(from), Some(allow)) if delete || !to.is_empty() || !patch.is_empty() => {
-                            r.transitions.push(Transition { name, input, patch, expect, from, to, delete, allow, repeat, effects, span: sp })
-                        }
-                        (from, allow) => {
-                            let mut missing = vec![];
-                            if from.is_none() {
-                                missing.push("`from`(필수. 조건 없이 허용하려면 `from true`)");
-                            }
-                            if allow.is_none() {
-                                missing.push("`allow`(필수)");
-                            }
-                            if !(delete || !to.is_empty() || !patch.is_empty()) {
-                                missing.push("`to`, `patch`, `delete` 중 하나");
-                            }
-                            return Err(Diag::new("DEF.MISSING_ITEM", format!("transition `{name}`에 빠진 항목: {}. transition에는 from과 allow가 항상 필요하고 to, patch, delete 중 하나가 있어야 함", missing.join(", ")), sp));
-                        }
-                    }
+                    let (from, allow) = required_transition_parts(&name, from, allow, delete || !to.is_empty() || !patch.is_empty(), sp)?;
+                    r.transitions.push(Transition { name, input, patch, expect, from, to, delete, allow, repeat, effects, span: sp });
                 }
                 "unique" => r.uniques.push((self.ident_list()?, sp)),
                 "check" => {
