@@ -1,0 +1,517 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "case_id": "public-initial",
+      "phase": "initial",
+      "mode": "native",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "INGESTED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r2",
+          "code": "READ",
+          "groups": [],
+          "http_status": null
+        },
+        {
+          "request_id": "r3",
+          "code": "INGESTED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r4",
+          "code": "REFRESHED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r5",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 1,
+              "weight_grams": 100
+            },
+            {
+              "station": "south",
+              "count": 1,
+              "weight_grams": 200
+            }
+          ],
+          "http_status": null
+        },
+        {
+          "request_id": "r6",
+          "code": "DUPLICATE_ID",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r7",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 1,
+              "weight_grams": 100
+            },
+            {
+              "station": "south",
+              "count": 1,
+              "weight_grams": 200
+            }
+          ],
+          "http_status": null
+        }
+      ]
+    },
+    {
+      "case_id": "public-initial",
+      "phase": "initial",
+      "mode": "integration",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "INGESTED",
+          "groups": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r2",
+          "code": "READ",
+          "groups": [],
+          "http_status": 200
+        },
+        {
+          "request_id": "r3",
+          "code": "INGESTED",
+          "groups": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r4",
+          "code": "REFRESHED",
+          "groups": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r5",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 1,
+              "weight_grams": 100
+            },
+            {
+              "station": "south",
+              "count": 1,
+              "weight_grams": 200
+            }
+          ],
+          "http_status": 200
+        },
+        {
+          "request_id": "r6",
+          "code": "DUPLICATE_ID",
+          "groups": null,
+          "http_status": 409
+        },
+        {
+          "request_id": "r7",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 1,
+              "weight_grams": 100
+            },
+            {
+              "station": "south",
+              "count": 1,
+              "weight_grams": 200
+            }
+          ],
+          "http_status": 200
+        }
+      ]
+    },
+    {
+      "case_id": "public-timezone",
+      "phase": "change1",
+      "mode": "native",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "INGESTED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r2",
+          "code": "INGESTED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r3",
+          "code": "REFRESHED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r4",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 1,
+              "weight_grams": 100
+            }
+          ],
+          "http_status": null
+        },
+        {
+          "request_id": "r5",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 1,
+              "weight_grams": 200
+            }
+          ],
+          "http_status": null
+        },
+        {
+          "request_id": "r6",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 2,
+              "weight_grams": 300
+            }
+          ],
+          "http_status": null
+        }
+      ]
+    },
+    {
+      "case_id": "public-timezone",
+      "phase": "change1",
+      "mode": "integration",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "INGESTED",
+          "groups": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r2",
+          "code": "INGESTED",
+          "groups": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r3",
+          "code": "REFRESHED",
+          "groups": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r4",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 1,
+              "weight_grams": 100
+            }
+          ],
+          "http_status": 200
+        },
+        {
+          "request_id": "r5",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 1,
+              "weight_grams": 200
+            }
+          ],
+          "http_status": 200
+        },
+        {
+          "request_id": "r6",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 2,
+              "weight_grams": 300
+            }
+          ],
+          "http_status": 200
+        }
+      ]
+    },
+    {
+      "case_id": "public-adjustment",
+      "phase": "change2",
+      "mode": "native",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "INGESTED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r2",
+          "code": "INGESTED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r3",
+          "code": "REFRESHED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r4",
+          "code": "CONFIGURED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r5",
+          "code": "ADJUSTED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r6",
+          "code": "CLOCK_ADVANCED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r7",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 1,
+              "weight_grams": 100
+            },
+            {
+              "station": "south",
+              "count": 1,
+              "weight_grams": 200
+            }
+          ],
+          "http_status": null
+        },
+        {
+          "request_id": "r8",
+          "code": "CLOCK_ADVANCED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r9",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 1,
+              "weight_grams": 70
+            },
+            {
+              "station": "south",
+              "count": 1,
+              "weight_grams": 200
+            }
+          ],
+          "http_status": null
+        },
+        {
+          "request_id": "r10",
+          "code": "NEGATIVE_WEIGHT",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r11",
+          "code": "DUPLICATE_ID",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r12",
+          "code": "NOT_FOUND",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r13",
+          "code": "REFRESHED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r14",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 1,
+              "weight_grams": 70
+            },
+            {
+              "station": "south",
+              "count": 1,
+              "weight_grams": 200
+            }
+          ],
+          "http_status": null
+        }
+      ]
+    },
+    {
+      "case_id": "public-adjustment",
+      "phase": "change2",
+      "mode": "integration",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "INGESTED",
+          "groups": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r2",
+          "code": "INGESTED",
+          "groups": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r3",
+          "code": "REFRESHED",
+          "groups": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r4",
+          "code": "CONFIGURED",
+          "groups": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r5",
+          "code": "ADJUSTED",
+          "groups": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r6",
+          "code": "CLOCK_ADVANCED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r7",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 1,
+              "weight_grams": 100
+            },
+            {
+              "station": "south",
+              "count": 1,
+              "weight_grams": 200
+            }
+          ],
+          "http_status": 200
+        },
+        {
+          "request_id": "r8",
+          "code": "CLOCK_ADVANCED",
+          "groups": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r9",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 1,
+              "weight_grams": 70
+            },
+            {
+              "station": "south",
+              "count": 1,
+              "weight_grams": 200
+            }
+          ],
+          "http_status": 200
+        },
+        {
+          "request_id": "r10",
+          "code": "NEGATIVE_WEIGHT",
+          "groups": null,
+          "http_status": 422
+        },
+        {
+          "request_id": "r11",
+          "code": "DUPLICATE_ID",
+          "groups": null,
+          "http_status": 409
+        },
+        {
+          "request_id": "r12",
+          "code": "NOT_FOUND",
+          "groups": null,
+          "http_status": 404
+        },
+        {
+          "request_id": "r13",
+          "code": "REFRESHED",
+          "groups": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r14",
+          "code": "READ",
+          "groups": [
+            {
+              "station": "north",
+              "count": 1,
+              "weight_grams": 70
+            },
+            {
+              "station": "south",
+              "count": 1,
+              "weight_grams": 200
+            }
+          ],
+          "http_status": 200
+        }
+      ]
+    }
+  ]
+}
