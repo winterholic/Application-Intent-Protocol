@@ -946,29 +946,35 @@ fn parse_directives(migration: &Option<Value>) -> Result<Directives, Value> {
     Ok(out)
 }
 
-fn typed_literal(facts: &Value, value: Value, ty: &str) -> Result<String, Value> {
+/// Validate only a newly supplied, typed constant backfill. Existing rows
+/// and conversions retain their established migration semantics; the original
+/// valid Time spelling remains in the approved plan's value and digest.
+fn typed_literal(facts: &Value, value: Value, field: &str, descriptor: &Value) -> Result<String, Value> {
+    let ty = descriptor["ty"].as_str().unwrap_or("");
     let base = ty.trim_end_matches('?');
-    if decimal_type(base).is_some() {
-        return aip_read::scalar::parse(&json!({"enums":{}}), base, &value)
+    let typed = if decimal_type(base).is_some() {
+        aip_read::scalar::parse(&json!({"enums":{}}), base, &value)
             .map(|(value, _)| value)
-            .map_err(|_| err("BAD_MIGRATION", "backfill 값이 Decimal precision/scale과 맞지 않음"));
-    }
-    match base {
-        "Text" | "Url" | "Time" => value.as_str().map(str::to_string),
-        "Email" | "Date" => aip_read::scalar::parse(&json!({"enums":{}}), base, &value).ok().map(|(value, _)| value),
-        "Int" => value.as_i64().map(|n| n.to_string()),
-        "Bool" => value.as_bool().map(|b| b.to_string()),
-        t if t.starts_with("Enum<") && t.ends_with('>') => value.as_str().map(str::to_string),
-        t if t.starts_with("Ref<") && t.ends_with('>') => {
-            if aip_read::id_wire::id_cast(facts, t) == "uuid" {
-                value.as_str().and_then(|s| aip_read::id_wire::parse_uuid(s).ok().map(|v| v.to_string()))
-            } else {
-                value.as_i64().map(|n| n.to_string())
+            .map_err(|_| err("BAD_MIGRATION", "backfill 값이 Decimal precision/scale과 맞지 않음"))?
+    } else {
+        match base {
+            "Time" => aip_read::scalar::parse(facts, base, &value).ok().and_then(|_| value.as_str().map(str::to_string)),
+            "Text" | "Url" | "Email" | "Date" | "Int" | "Bool" => aip_read::scalar::parse(facts, base, &value).ok().map(|(value, _)| value),
+            t if t.starts_with("Enum<") && t.ends_with('>') => aip_read::scalar::parse(facts, base, &value).ok().map(|(value, _)| value),
+            t if t.starts_with("Ref<") && t.ends_with('>') => {
+                if aip_read::id_wire::id_cast(facts, t) == "uuid" {
+                    value.as_str().and_then(|s| aip_read::id_wire::parse_uuid(s).ok().map(|v| v.to_string()))
+                } else {
+                    value.as_i64().map(|n| n.to_string())
+                }
             }
+            _ => None,
         }
-        _ => None,
-    }
-    .ok_or_else(|| err("BAD_MIGRATION", "backfill 값의 JSON 타입이 필드와 다름"))
+        .ok_or_else(|| err("BAD_MIGRATION", "backfill 값의 JSON 타입이 필드와 다름"))?
+    };
+    aip_read::scalar::validate_range(&json!([field, ty, descriptor["range"]]), &value, "BAD_MIGRATION")
+        .map_err(|_| err("BAD_MIGRATION", "backfill 값이 선언한 필드 범위와 맞지 않음"))?;
+    Ok(typed)
 }
 
 fn backfill_cast(facts: &Value, ty: &str) -> Option<String> {
@@ -1156,7 +1162,7 @@ async fn classify_capacity_changes(
                         .ok_or_else(|| err("BAD_FACTS", "기존 정원 검사 물리 타입 오류"))?;
                     if old_type == new_type { format!("src.{old_col_sql}") } else { format!("src.{old_col_sql}::text::{new_type}") }
                 } else if let Some(value) = directives.backfill.get(&(res.clone(), field.clone())) {
-                    let typed = typed_literal(new_facts, value.clone(), descriptor["ty"].as_str().unwrap_or(""))?;
+                    let typed = typed_literal(new_facts, value.clone(), field, descriptor)?;
                     params.push(Some(typed));
                     format!("${}::text::{new_type}", params.len())
                 } else {
@@ -1562,7 +1568,7 @@ async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migrat
                 // milliseconds on a table of any size. The old ADD / UPDATE / SET NOT NULL sequence rewrote every
                 // row inside one transaction and could not finish within the 20s statement limit on large tables.
                 let cast = backfill_cast(new_facts, fd["ty"].as_str().unwrap_or("")).ok_or_else(|| err("BAD_MIGRATION", "backfill 타입 미지원"))?;
-                let value = typed_literal(new_facts, value, fd["ty"].as_str().unwrap_or(""))?;
+                let value = typed_literal(new_facts, value, field, fd)?;
                 steps.push(Step {
                     sql: format!("ALTER TABLE {schema}.{name} ADD COLUMN {def} DEFAULT $1::text::{cast}"),
                     class,
