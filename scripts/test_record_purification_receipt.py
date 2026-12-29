@@ -155,6 +155,15 @@ class LocalRecorderTest(unittest.TestCase):
         self.assertEqual(self.launch().returncode, 2)
         self.assertFalse(self.out.exists())
 
+    def test_log_write_failure_stops_running_child(self):
+        class UnwritableLog:
+            def write(self, _data):
+                raise OSError("fixture log write failure")
+
+        stage = {"argv": [sys.executable, "-u", "-c", "import time; print('started'); time.sleep(30)"],
+                 "timeout_seconds": 2}
+        self.assertEqual(TOOL["run_command"](stage, self.repo, UnwritableLog()), ("io-error", None))
+
     def test_argv_is_literal_not_shell_parsed(self):
         stages = self.stages()
         argument = "literal ; $(echo not-shell) > no-file"

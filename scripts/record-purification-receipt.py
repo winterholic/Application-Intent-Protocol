@@ -89,20 +89,23 @@ def run_command(stage, repo, log):
 
             deadline = time.monotonic() + stage["timeout_seconds"]
             remaining_bytes = MAX_STAGE_OUTPUT_BYTES
-            with selectors.DefaultSelector() as selector:
-                selector.register(child.stdout, selectors.EVENT_READ)
-                while True:
-                    remaining_time = deadline - time.monotonic()
-                    if remaining_time <= 0 or not selector.select(remaining_time):
-                        return stop("timeout")
-                    chunk = os.read(child.stdout.fileno(), 64 * 1024)
-                    if not chunk:
-                        break
-                    if len(chunk) > remaining_bytes:
-                        log.write(chunk[:remaining_bytes])
-                        return stop("output-limit")
-                    log.write(chunk)
-                    remaining_bytes -= len(chunk)
+            try:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(child.stdout, selectors.EVENT_READ)
+                    while True:
+                        remaining_time = deadline - time.monotonic()
+                        if remaining_time <= 0 or not selector.select(remaining_time):
+                            return stop("timeout")
+                        chunk = os.read(child.stdout.fileno(), 64 * 1024)
+                        if not chunk:
+                            break
+                        if len(chunk) > remaining_bytes:
+                            log.write(chunk[:remaining_bytes])
+                            return stop("output-limit")
+                        log.write(chunk)
+                        remaining_bytes -= len(chunk)
+            except OSError:
+                return stop("io-error")
             try:
                 return "completed", child.wait(timeout=max(0, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
