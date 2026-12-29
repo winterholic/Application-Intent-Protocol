@@ -4160,9 +4160,17 @@ fn workflow_compatible(got: &TT, want: &TT) -> bool {
     }
 }
 
-/// 호출자나 효과가 반드시 값을 줘야 하는 필드. id는 서버가 만든다.
+/// Required create values, excluding only generated identities and declared database defaults.
+/// A shared primary key is a non-null foreign key, not a generated identity.
 fn required_fields(r: &Resource) -> Vec<String> {
-    r.fields.iter().filter(|f| !f.ty.nullable && f.name != "id" && !f.ty.database_default).map(|f| f.name.clone()).collect()
+    r.fields
+        .iter()
+        .filter(|f| {
+            let generated_id = f.name == "id" && !f.ty.id_of && matches!(f.ty.name.as_str(), "Id" | "Uuid");
+            !f.ty.nullable && !f.ty.database_default && !generated_id
+        })
+        .map(|f| f.name.clone())
+        .collect()
 }
 
 /// `operation stream` ceilings. A declaration may lower them; none may exceed them.
