@@ -1392,14 +1392,17 @@ async fn effects(
                 }
             }
             let ip = cx.params.bind(Some(id_array(change)), id_array_cast(facts, res));
+            // Like direct create, an empty supplied field set uses a
+            // zero-column SELECT. Omit the column list, not the source rows:
+            // PostgreSQL then assigns defaults once per changed parent.
+            let insert_cols = if cols.is_empty() { String::new() } else { format!(" ({})", cols.join(", ")) };
             if ranged.is_empty() {
-                format!("INSERT INTO {} ({}) SELECT {} FROM {} t WHERE t.id = ANY({ip})", table(target), cols.join(", "), vals.join(", "), table(res))
+                format!("INSERT INTO {}{insert_cols} SELECT {} FROM {} t WHERE t.id = ANY({ip})", table(target), vals.join(", "), table(res))
             } else {
                 check_created_ranges = true;
                 format!(
-                    "INSERT INTO {} AS u ({}) SELECT {} FROM {} t WHERE t.id = ANY({ip}) RETURNING COALESCE(({}), TRUE)",
+                    "INSERT INTO {} AS u{insert_cols} SELECT {} FROM {} t WHERE t.id = ANY({ip}) RETURNING COALESCE(({}), TRUE)",
                     table(target),
-                    cols.join(", "),
                     vals.join(", "),
                     table(res),
                     ranged.join(" OR ")
