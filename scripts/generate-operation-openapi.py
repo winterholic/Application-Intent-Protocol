@@ -66,7 +66,7 @@ def decimal_schema(kind):
             "not": {"pattern": r"[^0-9.\-]"}, "maxLength": 41}
 
 
-def scalar(desc, wire):
+def scalar(desc, wire, *, allow_output_list=False):
     require(type(desc) is dict and type(desc.get("nullable")) is bool and type(desc.get("type")) is str,
             "unsupported scalar descriptor")
     kind = desc["type"]
@@ -84,6 +84,20 @@ def scalar(desc, wire):
         out = {"type": "boolean"}
     elif kind.startswith("Decimal<"):
         out = decimal_schema(kind)
+    elif kind == "Uuid":
+        # Both ID wire modes retain the exact lowercase 36-character UUID
+        # representation; no RFC version or variant restriction is implied.
+        out = {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+               "minLength": 36, "maxLength": 36}
+    elif allow_output_list and kind.startswith("List<"):
+        # Sync read operation inputs cannot declare lists. Outputs can, but
+        # only Int and Bool have a lossless parsed-JSON schema here. Text
+        # lists have a UTF-8 byte limit, not JSON Schema's code-point limit.
+        shape = re.fullmatch(r"List<(Int|Bool),([1-9][0-9]?)>", kind)
+        require(shape is not None and 1 <= int(shape[2]) <= 64, "unsupported operation scalar; no document emitted")
+        element = ({"type": "integer", "minimum": -SAFE, "maximum": SAFE}
+                   if shape[1] == "Int" else {"type": "boolean"})
+        out = {"type": "array", "items": element, "maxItems": int(shape[2])}
     elif kind in ("Id", "Ref"):
         out = ({"type": "integer", "minimum": 0, "maximum": SAFE} if wire == WIRES["safe"]
                else {"type": "string", "pattern": decimal_id_pattern(), "not": {"pattern": "[^0-9]"}})
@@ -109,11 +123,11 @@ def scalar(desc, wire):
     return out
 
 
-def record(desc, wire):
+def record(desc, wire, *, allow_output_list=False):
     require(type(desc) is dict and all(type(name) is str and name for name in desc), "unsupported record descriptor")
     # Nullability is a value property, not omission: all declared top-level
     # operation input and output keys are mandatory even for nullable values.
-    return {"type": "object", "properties": {name: scalar(field, wire) for name, field in sorted(desc.items())},
+    return {"type": "object", "properties": {name: scalar(field, wire, allow_output_list=allow_output_list) for name, field in sorted(desc.items())},
             "required": sorted(desc), "additionalProperties": False}
 
 
@@ -169,7 +183,7 @@ def project(catalog, registry, name, wire):
     request = {"type": "object", "required": ["operation", "input"], "additionalProperties": False,
                "properties": {"operation": {"const": name}, "input": record(op["input"], WIRES[wire])}}
     success = {"type": "object", "required": ["ok", "output", "contractFingerprint"], "additionalProperties": False,
-               "properties": {"ok": {"const": True}, "output": record(op["output"], WIRES[wire]),
+               "properties": {"ok": {"const": True}, "output": record(op["output"], WIRES[wire], allow_output_list=True),
                               "contractFingerprint": {"const": fp}}}
     failure, codes = errors(registry)
     return {
