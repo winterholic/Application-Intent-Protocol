@@ -150,7 +150,7 @@ export function connectTyped<C extends ContractShape<C>>(base: string, token: st
   return typedClient(base, token, binding, fetchImpl);
 }
 
-function typedClient<C extends ContractShape<C>>(base: string, token: string | null, binding: ContractBinding<C>, fetchImpl: typeof fetch, idWire?: IdWireKind, validateWrite?: (request: unknown, response: unknown) => void) {
+function typedClient<C extends ContractShape<C>>(base: string, token: string | null, binding: ContractBinding<C>, fetchImpl: typeof fetch, idWire?: IdWireKind, validateWrite?: (request: unknown, response: unknown, observational?: boolean) => void) {
   const fingerprint = binding?.fingerprint;
   if (typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(fingerprint)) {
     throw Object.assign(new Error("생성 계약 식별값 형식 오류"), { code: "CLIENT.PROTOCOL_ERROR" });
@@ -509,10 +509,13 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
   const operations = structuredClone(binding.operations ?? {}) as ExtensionDescriptors<O> & Partial<Record<keyof O, { readonly lifetime?: "sync" | "durable" }>>;
   const hasDurableOperations = Object.values(operations as Record<string, { readonly lifetime?: string }>).some((descriptor) => descriptor?.lifetime === "durable");
   const stable = {fingerprint, idWire:wire, identityKinds:binding.identityKinds, readDescriptors:structuredClone(binding.readDescriptors), decimalAggregateDescriptors:structuredClone(binding.decimalAggregateDescriptors ?? {})};
-  const raw = typedClient<C>(base, token, stable, fetchImpl, wire, (request, response) => {
+  const raw = typedClient<C>(base, token, stable, fetchImpl, wire, (request, response, observational) => {
     const req = request as Record<string, unknown>;
     const res = response as Record<string, unknown>;
     const name = req.extension;
+    // Historical status inspection can refer to an extension no longer
+    // described in the caller binding. Do not add a new local prohibition.
+    if (observational && (typeof name !== "string" || !Object.hasOwn(writes, name))) return;
     if (typeof name !== "string" || !Object.hasOwn(writes, name) || res.contractFingerprint !== fingerprint) {
       throw Object.assign(new Error("생성 WRITE 응답 계약과 서버 계약이 다름"), {code:"CLIENT.PROTOCOL_ERROR"});
     }
