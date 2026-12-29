@@ -1,7 +1,7 @@
 // DX-07: pure helpers of the author-loop evaluation harness (ledger, revision diff, usage, report). No I/O except the ledger file.
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 export const LEDGER_VERSION = "aip-author-loop-ledger/1";
 export const sha256 = (text) => createHash("sha256").update(text).digest("hex");
@@ -36,8 +36,70 @@ export function readLedger(workspace) {
 
 export function writeLedger(workspace, ledger) {
   const path = ledgerPath(workspace);
-  writeFileSync(`${path}.tmp`, JSON.stringify(ledger, null, 2));
-  renameSync(`${path}.tmp`, path);
+  const dir = mkdtempSync(join(dirname(path), "ledger-"));
+  const temporary = join(dir, "ledger.json");
+  try {
+    writeFileSync(temporary, JSON.stringify(ledger, null, 2), { flag: "wx", mode: 0o600 });
+    renameSync(temporary, path);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Serialize the complete read/modify/write operation, not just its atomic
+ * replacement. Other processes fail closed instead of losing an evaluation
+ * or measured usage. A crash may leave a marker: verify its owner process
+ * has stopped before removing it (never automatically steal the lock).
+ */
+export async function withLedgerMutation(workspace, action) {
+  if (!existsSync(ledgerPath(workspace))) throw new Error(`not an author-loop workspace: ${workspace}`);
+  const path = join(workspace, ".author-loop", "ledger.lock");
+  const marker = JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), token: randomUUID() });
+  let fd;
+  try {
+    fd = openSync(path, "wx", 0o600);
+  } catch (error) {
+    if (error.code === "EEXIST") throw new Error("author-loop ledger is busy; retry after the writer finishes. For a stale .author-loop/ledger.lock, verify its owner process stopped before removing it.");
+    throw error;
+  }
+  try {
+    writeFileSync(fd, marker);
+  } catch (error) {
+    rmSync(path, { force: true });
+    throw error;
+  } finally {
+    closeSync(fd);
+  }
+  try {
+    return await action(readLedger(workspace));
+  } finally {
+    // Do not remove another owner's lock if an operator replaced the marker.
+    if (existsSync(path) && readFileSync(path, "utf8") === marker) rmSync(path);
+  }
+}
+
+/** The harness accepts one standalone Form A .aip, just as startFixture
+ * materializes one app.aip from spec.definition. Both check and scenarios
+ * must receive the same revision even if the author edits the workspace. */
+export async function withRevisionSnapshot(workspace, source, action) {
+  const dir = mkdtempSync(join(workspace, ".author-loop", "revision-"));
+  const path = join(dir, "app.aip");
+  try {
+    writeFileSync(path, source, { flag: "wx", mode: 0o600 });
+    return await action(path);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export function initialRevision(workspace, ledger, fallbackPath) {
+  const pinned = join(workspace, ".author-loop", "start.aip");
+  const source = readFileSync(existsSync(pinned) ? pinned : fallbackPath, "utf8");
+  if (sha256(source) !== ledger.startSha256) {
+    throw new Error("author-loop initial revision differs from its recorded pin; restore the original starter before evaluating");
+  }
+  return source;
 }
 
 /** Token usage is a measurement or it is null. A missing counter is never replaced by an estimate. */
