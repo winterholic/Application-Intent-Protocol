@@ -797,6 +797,11 @@ def _read_bounded_response(response: Any) -> bytes:
         # Do not expose its partial payload or bypass the SDK's existing
         # event retry and unsettled-write handling.
         raise AipError("CLIENT.NETWORK_ERROR", "Response HTTP framing incomplete", request_id) from None
+    except OSError:
+        # The response headers are already available. A socket timeout or
+        # connection reset while reading the body is also an incomplete
+        # receipt; keep its correlation for read retry and pending writes.
+        raise AipError("CLIENT.NETWORK_ERROR", "Response body connection interrupted", request_id) from None
     if len(data) > _MAX_RESPONSE_BYTES:
         raise AipError("CLIENT.PROTOCOL_ERROR", "Response exceeded byte limit", request_id)
     # HTTPResponse.read(n) can return early on EOF without raising. Even a
