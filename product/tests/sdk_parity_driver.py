@@ -35,6 +35,20 @@ def s_read(base):
     return client(base).read({"read": "Item", "select": ["id", "title"], "limit": 2})
 
 
+def s_base_url_trailing(base):
+    c = client(base + "///")
+    session = c.session()
+    rows = c.read({"read": "Item", "select": ["id", "title"], "limit": 2})
+    applied = c.apply({"apply": "Item.archive", "target": {"ids": [1]}}, key="prefix-archive-1")
+    operation = c.operation("length", {"text": "ready"})
+    job = c.jobs.status(JOB)
+    head = c.events.head("equipment")
+    stream = c.stream("feed", {"prompt": "hi"})
+    chunks = list(stream)
+    return {"session": session, "rows": rows, "applied": applied, "operation": operation,
+            "job": job.get("state", job.get("status")), "head": head, "chunks": chunks, "result": stream.result}
+
+
 def s_read_refused(base):
     try:
         client(base).read({"read": "Item", "select": ["id"]})
@@ -329,7 +343,7 @@ def s_delegation(base):
 
 
 SCENARIOS = {
-    "session": s_session, "read": s_read, "read-refused": s_read_refused, "read-contract-mismatch": s_read_contract_mismatch,
+    "session": s_session, "read": s_read, "base-url-trailing": s_base_url_trailing, "read-refused": s_read_refused, "read-contract-mismatch": s_read_contract_mismatch,
     "aggregate": s_aggregate, "aggregate-decimal": s_aggregate_decimal, "extension": s_extension, "apply": s_apply,
     "apply-rejected": s_apply_rejected, "create": s_create, "upsert": s_upsert, "operation": s_operation, "stream": s_stream,
     "stream-truncated": s_stream_truncated, "stream-business-refusal": s_stream_business_refusal, "jobs": s_jobs, "jobs-rejection": s_jobs_rejection, "files": s_files, "events": s_events, "oauth": s_oauth, "privacy": s_privacy, "rag": s_rag,

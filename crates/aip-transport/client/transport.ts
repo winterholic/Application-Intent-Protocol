@@ -479,6 +479,10 @@ export function assertToken(token: unknown, what = "토큰"): void {
 
 export function connect(base: string, initialToken: string | null, fetchImpl: typeof fetch = fetch, options: { identityKinds?: Readonly<Record<string,"uuid"|"bigint">>; contractFingerprint?: string; idWire?: IdWireKind; maxResponseBytes?: number; validateRead?: (query: unknown, rows: unknown[]) => void; validateWrite?: (request: unknown, response: unknown) => void } = {}) {
   assertToken(initialToken);
+  // A base is a route prefix, not a path with an extra separator. Preserve
+  // the caller's prefix and origin while matching Python and compatibility
+  // clients' treatment of copied deployment URLs.
+  base = base.replace(/\/+$/u, "");
   const identityKinds = options.identityKinds === undefined ? undefined : structuredClone(options.identityKinds);
   if (identityKinds !== undefined && (identityKinds === null || typeof identityKinds !== "object" || Array.isArray(identityKinds) || Object.values(identityKinds).some(kind => kind !== "uuid" && kind !== "bigint"))) {
     throw failure("CLIENT.PROTOCOL_ERROR", "Id 종류 계약 형식 오류");
