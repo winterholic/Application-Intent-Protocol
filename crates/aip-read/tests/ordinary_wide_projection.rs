@@ -1,7 +1,7 @@
 //! Ordinary declared wide records must not fail at PostgreSQL's JSON
 //! constructor argument limit. Distinct fields only; the same typed
 //! projections are supported on narrow records, relations and windows.
-use aip_definition::{load_str, Form};
+use aip_definition::{digest, load_str, Form};
 use aip_read::{
     connect_with_url, execute,
     id_wire::{encode_rows, IdWire},
@@ -56,6 +56,12 @@ resource Snapshot {{
 }}
 "#);
     load_str(&source,Form::A).unwrap_or_else(|errors| panic!("{errors:?}")).execution
+}
+
+fn schema() -> String {
+    let name = format!("aip_wide_projection_{}", std::process::id());
+    sqlgen::try_set_schema(&name).unwrap();
+    name
 }
 
 fn caller() -> Caller {
@@ -118,6 +124,7 @@ async fn raw_rows(db: &tokio_postgres::Client, plan: &Plan) -> Vec<String> {
 
 #[test]
 fn ordinary_wide_shapes_keep_narrow_postgres_and_mysql_constructor_paths() {
+    schema();
     let facts = definition();
     for shape in ["root","one","many","window"] {
         for count in [49,50,51,60] {
@@ -139,11 +146,39 @@ fn ordinary_wide_shapes_keep_narrow_postgres_and_mysql_constructor_paths() {
     }
 }
 
+/// Independent baseline/candidate receipt: every previously valid narrow PG
+/// plan and every MySQL plan must remain byte-identical after normalizing
+/// the disposable schema name, including parameter and output metadata.
+#[test]
+fn existing_narrow_and_mysql_plan_compatibility_receipt() {
+    let schema = schema();
+    let facts = definition();
+    let fields = fields();
+    let mut plans = Vec::new();
+    for shape in ["root","one","many","window"] {
+        for count in [49,50,51,60] {
+            for wire in [IdWire::SafeNumber,IdWire::DecimalString] {
+                for dialect in [Dialect::Postgres,Dialect::MySql] {
+                    if dialect == Dialect::Postgres && count > 50 {
+                        continue;
+                    }
+                    let request = request(shape,&fields[..count - usize::from(shape == "window")]);
+                    let plan = plan_read_in(dialect,&facts,&request,&caller(),wire).unwrap();
+                    plans.push(json!({"shape":shape,"count":count,"wire":format!("{wire:?}"),"dialect":format!("{dialect:?}"),
+                        "sql":plan.sql.replace(&schema,"aip_wide_projection_fixture"),"params":plan.params,
+                        "type":plan.output_type,"cost":plan.cost,"deadline":plan.deadline_ms,"deps":plan.deps,"nullDenied":plan.null_is_denied}));
+                }
+            }
+        }
+    }
+    assert_eq!(plans.len(),48);
+    println!("WIDE_PROJECTION_COMPATIBILITY_SHA256={}",digest(&json!(plans)));
+}
+
 #[tokio::test]
 async fn pg_ordinary_wide_projections_keep_typed_values_and_exact_ordered_json_text() {
     let facts = definition();
-    let schema = format!("aip_wide_projection_{}",std::process::id());
-    sqlgen::try_set_schema(&schema).unwrap();
+    let schema = schema();
     let mut db = connect_with_url(DB).await.unwrap();
     for stmt in sqlgen::create_ddl_in(&schema,&facts).unwrap() {
         db.batch_execute(&stmt).await.unwrap_or_else(|error| panic!("{stmt}: {error}"));
