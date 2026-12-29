@@ -23,3 +23,8 @@
 이전 [126개 장부](../backend-capability/framework-completeness-checklist-2026-12-06.md), [FINAL-01~18](../final-1.0/LEDGER.md), [최종 보고](../final-1.0/FINAL-REPORT.md), [지원표](../../product/SUPPORT.md)는 과거 증거와 현재 제품 상태의 정본이다. 신규 체크리스트의 DONE으로 자동 이월하지 않는다. 이미 충족한 기능은 증거를 연결해 재사용하고 재구현하지 않는다.
 
 제품 기능의 현재 지원 여부와 목표 수준은 별개다. 이 문서의 목표, 가상 문법, 성능 수치 및 우선순위는 현행 구현이나 출시 승인으로 홍보하지 않는다. 기존 제품 문서는 코드 및 실제 검증과 함께 갱신한다.
+
+## RC-01 재사용 도구
+
+- [최신 구조 검사 및 증거 탐색](evidence/RC-01-structural-reconciliation-2026-12-30.md): 이전 126개와 신규 103개 ID·상태·의존성 검사, 최근 실행 증거의 후보 연결. 수용 완료 판정이 아니다.
+- `node tools/audit-product-standard.mjs --self-test --json`: 구조 오류 및 분모 변경 탐지, 기계 판독 결과 출력. 실행 결과와 별개로 제품·독립 검증은 계속 요구한다.
