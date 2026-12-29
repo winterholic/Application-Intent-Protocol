@@ -517,7 +517,7 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                     }
                     s.push_str("})\n");
                     write!(params, ", {key}: {prefix}{suffix}").unwrap();
-                    write!(body, ", {key:?}: dict({key})").unwrap();
+                    write!(body, ", {key:?}: _generated_input_object({key})").unwrap();
                     apply_fields.push(format!("{key:?}: NotRequired[{prefix}{suffix}]"));
                 }
             }
@@ -531,13 +531,13 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                 s.push_str("})\n");
                 apply_fields.push(format!("\"input\": {prefix}Input"));
                 input_param = format!("input: {prefix}Input, ");
-                write!(body, ", \"input\": dict(input)").unwrap();
+                write!(body, ", \"input\": _generated_input_object(input)").unwrap();
             }
             writeln!(s, "\n{prefix}ApplyInput = TypedDict(\"{prefix}ApplyInput\", {{\n    {}\n}})\n", apply_fields.join(",\n    ")).unwrap();
             all_apply_inputs.push(format!("{prefix}ApplyInput"));
             writeln!(
                 s,
-                "\ndef apply_{}_{}(client: Client, target: {}{params}, *, {input_param}key: Optional[str] = None) -> {res}ApplyResult:\n    return cast({res}ApplyResult, client.apply({{\"apply\": \"{res}.{action}\", \"target\": dict(target){body}}}, key=key))\n",
+                "\ndef apply_{}_{}(client: Client, target: {}{params}, *, {input_param}key: Optional[str] = None) -> {res}ApplyResult:\n    return cast({res}ApplyResult, client.apply({{\"apply\": \"{res}.{action}\", \"target\": _generated_input_object(target){body}}}, key=key))\n",
                 snake(res),
                 snake(action),
                 union(&target_types)
@@ -627,7 +627,7 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                 // validated against the discovered descriptor by the SDK before they reach the caller.
                 writeln!(
                     s,
-                    "\ndef stream_{}(client: Client, input: {prefix}OperationInput) -> OperationStream[{prefix}OperationChunk, {prefix}OperationOutput]:\n    return client.stream({op_name:?}, dict(input))\n\n\ndef astream_{}(client: Client, input: {prefix}OperationInput) -> AsyncOperationStream[{prefix}OperationChunk, {prefix}OperationOutput]:\n    return client.astream({op_name:?}, dict(input))\n",
+                    "\ndef stream_{}(client: Client, input: {prefix}OperationInput) -> OperationStream[{prefix}OperationChunk, {prefix}OperationOutput]:\n    return client.stream({op_name:?}, _generated_input_object(input))\n\n\ndef astream_{}(client: Client, input: {prefix}OperationInput) -> AsyncOperationStream[{prefix}OperationChunk, {prefix}OperationOutput]:\n    return client.astream({op_name:?}, _generated_input_object(input))\n",
                     snake(op_name),
                     snake(op_name)
                 ).unwrap();
@@ -635,13 +635,13 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                 // Durable work is submitted with an explicit stable key; it cannot be invoked through /operation.
                 writeln!(
                     s,
-                    "\ndef enqueue_{0}(client: Client, input: {prefix}OperationInput, *, key: str, delay_ms: int = 0) -> JobRun:\n    return client.jobs.enqueue({op_name:?}, dict(input), key=key, delay_ms=delay_ms)\n\n\ndef job_result_{0}(client: Client, job_id: str) -> {prefix}OperationOutput:\n    \"\"\"The output of a SUCCEEDED run of `{op_name}`, checked against this operation's output contract (a job id of another operation is refused).\"\"\"\n    return cast({prefix}OperationOutput, _generated_job_result(client, job_id, {op_name:?}, OPERATION_OUTPUTS[{op_name:?}], ID_WIRE))\n",
+                    "\ndef enqueue_{0}(client: Client, input: {prefix}OperationInput, *, key: str, delay_ms: int = 0) -> JobRun:\n    return client.jobs.enqueue({op_name:?}, _generated_input_object(input), key=key, delay_ms=delay_ms)\n\n\ndef job_result_{0}(client: Client, job_id: str) -> {prefix}OperationOutput:\n    \"\"\"The output of a SUCCEEDED run of `{op_name}`, checked against this operation's output contract (a job id of another operation is refused).\"\"\"\n    return cast({prefix}OperationOutput, _generated_job_result(client, job_id, {op_name:?}, OPERATION_OUTPUTS[{op_name:?}], ID_WIRE))\n",
                     snake(op_name)
                 ).unwrap();
             } else {
                 writeln!(
                     s,
-                    "\ndef call_{}(client: Client, input: {prefix}OperationInput) -> {prefix}OperationOutput:\n    output = client.operation({op_name:?}, dict(input))\n    return cast({prefix}OperationOutput, validate_operation_output(output, OPERATION_OUTPUTS[{op_name:?}], ID_WIRE))\n",
+                    "\ndef call_{}(client: Client, input: {prefix}OperationInput) -> {prefix}OperationOutput:\n    output = client.operation({op_name:?}, _generated_input_object(input))\n    return cast({prefix}OperationOutput, validate_operation_output(output, OPERATION_OUTPUTS[{op_name:?}], ID_WIRE))\n",
                     snake(op_name)
                 ).unwrap();
             }
@@ -670,7 +670,7 @@ fn assemble(body: String) -> String {
     // The job types live in the SDK; they are re-exported so that `binding.JobRun` keeps working.
     let mut names =
         vec!["Client".to_string(), "JobRejection as JobRejection".to_string(), "JobRun as JobRun".to_string(), "JobState as JobState".to_string()];
-    for name in ["AsyncOperationStream", "OperationStream", "WriteFailure", "_encode_request", "_generated_job_result", "validate_operation_output", "validate_read_rows"] {
+    for name in ["AsyncOperationStream", "OperationStream", "WriteFailure", "_encode_request", "_generated_input_object", "_generated_job_result", "validate_operation_output", "validate_read_rows"] {
         if uses(&body, name) {
             names.push(name.to_string());
         }
@@ -756,14 +756,14 @@ fn push_create_and_write_helpers(s: &mut String, facts: &Value) {
                 writeln!(s, "{res}UpsertResult = Union[{res}UpsertCreated, {res}UpsertUpdated, WriteFailure]").unwrap();
                 writeln!(
                     s,
-                    "\ndef upsert_{}(client: Client, values: {res}CreateValues, update: Optional[{res}UpsertUpdate] = None, *, key: Optional[str] = None) -> {res}UpsertResult:\n    \"\"\"Natural-key write of `{res}`: creates the row, or applies the declared conflict transition with `update` to the visible row with the same key. `result[\"outcome\"]` is `created` or `updated`.\"\"\"\n    return cast({res}UpsertResult, client.upsert({res:?}, dict(values), None if update is None else dict(update), key=key))\n",
+                    "\ndef upsert_{}(client: Client, values: {res}CreateValues, update: Optional[{res}UpsertUpdate] = None, *, key: Optional[str] = None) -> {res}UpsertResult:\n    \"\"\"Natural-key write of `{res}`: creates the row, or applies the declared conflict transition with `update` to the visible row with the same key. `result[\"outcome\"]` is `created` or `updated`.\"\"\"\n    return cast({res}UpsertResult, client.upsert({res:?}, _generated_input_object(values), None if update is None else _generated_input_object(update), key=key))\n",
                     snake(res)
                 )
                 .unwrap();
             }
             writeln!(
                 s,
-                "\ndef create_{}(client: Client, values: {res}CreateValues, *, key: Optional[str] = None) -> {res}CreateResult:\n    \"\"\"One row of the exposed create `{res}`; the new id is `result[\"created\"][0][\"id\"]` when `result[\"ok\"]`.\"\"\"\n    return cast({res}CreateResult, client.create({res:?}, dict(values), key=key))\n",
+                "\ndef create_{}(client: Client, values: {res}CreateValues, *, key: Optional[str] = None) -> {res}CreateResult:\n    \"\"\"One row of the exposed create `{res}`; the new id is `result[\"created\"][0][\"id\"]` when `result[\"ok\"]`.\"\"\"\n    return cast({res}CreateResult, client.create({res:?}, _generated_input_object(values), key=key))\n",
                 snake(res)
             )
             .unwrap();
@@ -788,7 +788,7 @@ fn push_create_and_write_helpers(s: &mut String, facts: &Value) {
             writeln!(s, "{prefix}WriteResult = Union[{prefix}WriteOk, WriteFailure]").unwrap();
             writeln!(
                 s,
-                "\ndef write_{}_{}(client: Client, input: {prefix}WriteInput, *, key: Optional[str] = None) -> {prefix}WriteResult:\n    \"\"\"The write extension `{res}.{name}`. A business refusal is the failure result `WIRE.EXTENSION_REJECTED` (read it with `aip_sdk.extension_rejection`); the output of a success is `{prefix}WriteOutput`.\"\"\"\n    return cast({prefix}WriteResult, client.write_extension(\"{res}.{name}\", dict(input), key=key))\n",
+                "\ndef write_{}_{}(client: Client, input: {prefix}WriteInput, *, key: Optional[str] = None) -> {prefix}WriteResult:\n    \"\"\"The write extension `{res}.{name}`. A business refusal is the failure result `WIRE.EXTENSION_REJECTED` (read it with `aip_sdk.extension_rejection`); the output of a success is `{prefix}WriteOutput`.\"\"\"\n    return cast({prefix}WriteResult, client.write_extension(\"{res}.{name}\", _generated_input_object(input), key=key))\n",
                 snake(res),
                 snake(name)
             )
