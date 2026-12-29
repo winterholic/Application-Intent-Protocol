@@ -2383,7 +2383,7 @@ if __name__ == "__main__":
 
 
 class TransportBoundaryTest(unittest.TestCase):
-    def _loopback_frames(self, frames):
+    def _loopback_frames(self, frames, timeout=2):
         # Use the public SDK's default urllib transport, not an injected
         # transport or a real application/DB. Every response is synthetic.
         seen = []
@@ -2429,7 +2429,7 @@ class TransportBoundaryTest(unittest.TestCase):
                     self.send_header("content-length", str(len(data)))
                 elif kind == "truncated":
                     self.send_header("content-length", str(len(data) + 20))
-                elif kind in ("length", "duplicate-length"):
+                elif kind in ("length", "duplicate-length", "body-timeout", "body-reset"):
                     self.send_header("content-length", str(len(data)))
                     if kind == "duplicate-length":
                         self.send_header("content-length", str(len(data)))
@@ -2451,6 +2451,22 @@ class TransportBoundaryTest(unittest.TestCase):
                     self.wfile.write(f"{len(data):x}\r\n".encode("ascii") + data + b"\r\n")
                 elif kind == "chunk-invalid-size":
                     self.wfile.write(f"{len(data):x}\r\n".encode("ascii") + data + b"\r\ninvalid\r\n")
+                elif kind in ("body-timeout", "body-reset"):
+                    # Send valid headers and a partial body over actual TCP.
+                    # Hold the socket until the client's read timeout closes
+                    # it, or have the kernel reset the connection.
+                    self.wfile.write(data[:max(1, len(data) // 2)])
+                    self.wfile.flush()
+                    if kind == "body-timeout":
+                        self.connection.settimeout(2)
+                        try:
+                            self.connection.recv(1)
+                        except OSError:
+                            pass
+                    else:
+                        import socket
+                        import struct
+                        self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
                 else:
                     self.wfile.write(data)
 
@@ -2469,7 +2485,62 @@ class TransportBoundaryTest(unittest.TestCase):
         self.addCleanup(thread.join, 2)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        return connect(f"http://127.0.0.1:{server.server_port}", "t1", FP, timeout=2), seen
+        return connect(f"http://127.0.0.1:{server.server_port}", "t1", FP, timeout=timeout), seen
+
+    def test_real_post_header_body_interruptions_keep_request_identity(self):
+        good = {"ok": True, "contractFingerprint": FP, "rows": [{"id": "1"}], "deps": ["Event"]}
+        frames = [("body-timeout", 200, good), ("body-reset", 200, good), ("length", 200, good)]
+        client, seen = self._loopback_frames(frames, timeout=0.5)
+        query = {"read": "Event", "select": ["id"]}
+        for kind in ("body-timeout", "body-reset"):
+            with self.subTest(kind=kind):
+                with self.assertRaises(AipError) as failure:
+                    client.read(query)
+                self.assertEqual((failure.exception.code, failure.exception.request_id, failure.exception.retry),
+                                 ("CLIENT.NETWORK_ERROR", "req_0123456789abcdef01234567", None))
+        self.assertEqual(client.read(query), [{"id": "1"}])
+        self.assertEqual(seen, [seen[0]] * 3)
+        self.assertEqual(frames, [])
+
+    def test_real_body_timeout_write_retains_pending_identity_and_replay(self):
+        good = {"ok": True, "contractFingerprint": FP, "changed": ["1"], "unchanged": [], "tags": ["Event"]}
+        frames = [("body-timeout", 200, good), ("length", 200, good)]
+        client, seen = self._loopback_frames(frames, timeout=0.5)
+        request = {"apply": "Event.mark", "target": {"ids": ["1"]}}
+        with self.assertRaises(WriteUnsettled) as failure:
+            client.apply(request, key="body-timeout-key", retries=0)
+        self.assertEqual((failure.exception.key, failure.exception.request_id, failure.exception.retry),
+                         ("body-timeout-key", "req_0123456789abcdef01234567", None))
+        self.assertEqual(client.pending(), ["body-timeout-key"])
+        self.assertEqual(client.apply(request, key="body-timeout-key", retries=0), {**good, "recovered": True})
+        self.assertEqual(client.pending(), [])
+        self.assertEqual(seen, [seen[0]] * 2)
+        self.assertEqual(frames, [])
+
+    def test_real_body_timeout_event_watch_keeps_same_cursor_and_terminal_refusal(self):
+        from unittest.mock import patch
+
+        unsafe = {"cursor": "partial", "payload": "not a complete page"}
+        good = {"cursor": "event-one", "payload": {"n": 1}}
+        frames = [
+            ("body-timeout", 200, {"ok": True, "contractFingerprint": FP,
+                                   "events": [unsafe], "cursor": "partial-page"}),
+            ("length", 200, {"ok": True, "contractFingerprint": FP,
+                              "events": [good], "cursor": "page-one"}),
+            ("length", 410, {"ok": False, "code": "WIRE.CURSOR_EXPIRED", "retry": "never"}),
+        ]
+        client, seen = self._loopback_frames(frames, timeout=0.5)
+        watch = client.events.watch("notifications", after="cursor/start", interval=0.05)
+        with patch("time.sleep") as sleep:
+            self.assertEqual(next(watch), good)
+            sleep.assert_called_once_with(0.05)
+            with self.assertRaises(AipError) as failure:
+                next(watch)
+        self.assertEqual((failure.exception.code, failure.exception.request_id, failure.exception.retry),
+                         ("WIRE.CURSOR_EXPIRED", "req_0123456789abcdef01234567", "never"))
+        self.assertEqual([body["after"] for _, body, _, _ in seen],
+                         ["cursor/start", "cursor/start", "page-one"])
+        self.assertEqual(frames, [])
 
     def test_real_conflicting_lengths_cannot_certify_managed_file_receipt(self):
         good = {"ok": True, "contractFingerprint": FP, "file": {
