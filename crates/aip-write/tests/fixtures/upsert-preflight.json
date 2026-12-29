@@ -210,7 +210,7 @@
         }
       }
     },
-    "code": "WIRE.BAD_VALUE"
+    "code": "WIRE.BAD_REQUEST"
   },
   {
     "name": "update empty values",
@@ -301,7 +301,7 @@
         }
       }
     },
-    "code": "WIRE.BAD_VALUE"
+    "code": "WIRE.BAD_REQUEST"
   },
   {
     "name": "update wrong expected scalar",
