@@ -49,6 +49,23 @@ def decimal_id_pattern():
     return "^(?:0|[1-9][0-9]{0,17}|" + "|".join(lower + [I64_MAX]) + ")$"
 
 
+def decimal_schema(kind):
+    # Match the canonical normalized descriptor and the existing Decimal
+    # string wire contract, never a binary JSON number. Integer zero uses
+    # no precision digits, including when precision == scale.
+    shape = re.fullmatch(r"Decimal<([1-9][0-9]?),(0|[1-9][0-9]?)>", kind)
+    require(shape is not None, "unsupported decimal descriptor")
+    precision, scale = map(int, shape.groups())
+    require(1 <= precision <= 38 and 0 <= scale <= precision, "unsupported decimal descriptor")
+    integer_digits = precision - scale
+    integer = "0" if integer_digits == 0 else f"(?:0|[1-9][0-9]{{0,{integer_digits - 1}}})"
+    fraction = rf"(?:\.[0-9]{{1,{scale}}})?" if scale else ""
+    # A separate character-set exclusion closes end-anchor behavior that
+    # matches before a final newline, as for the canonical decimal ID schema.
+    return {"type": "string", "pattern": f"^-?{integer}{fraction}$",
+            "not": {"pattern": r"[^0-9.\-]"}, "maxLength": 41}
+
+
 def scalar(desc, wire):
     require(type(desc) is dict and type(desc.get("nullable")) is bool and type(desc.get("type")) is str,
             "unsupported scalar descriptor")
@@ -65,6 +82,8 @@ def scalar(desc, wire):
         out = {"type": "integer", "minimum": -SAFE, "maximum": SAFE}
     elif kind == "Bool":
         out = {"type": "boolean"}
+    elif kind.startswith("Decimal<"):
+        out = decimal_schema(kind)
     elif kind in ("Id", "Ref"):
         out = ({"type": "integer", "minimum": 0, "maximum": SAFE} if wire == WIRES["safe"]
                else {"type": "string", "pattern": decimal_id_pattern(), "not": {"pattern": "[^0-9]"}})
