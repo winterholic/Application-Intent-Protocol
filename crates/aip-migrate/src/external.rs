@@ -42,6 +42,49 @@ fn scalar(ty: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+/// Introspection may only describe AIP's single-column identity references.
+struct IntrospectionTable {
+    columns: Vec<Column>,
+    keys: Value,
+    primary_key: String,
+}
+
+fn introspection_primary_key(keys: &Value) -> Result<String, Value> {
+    let pk = keys.as_array().unwrap().iter().find(|k| k["kind"] == "p")
+        .ok_or_else(|| failure("단일 Id 기본키가 없는 테이블은 자동 채택할 수 없음"))?;
+    let pks = pk["columns"].as_array().unwrap();
+    if pks.len() != 1 {
+        return Err(failure("복합 기본키는 아직 지원하지 않음"));
+    }
+    Ok(pks[0].as_str().unwrap().to_owned())
+}
+
+fn introspection_reference<'a>(
+    keys: &'a Value,
+    field: &str,
+    source: &str,
+    catalog: &BTreeMap<String, IntrospectionTable>,
+) -> Result<Option<&'a str>, Value> {
+    let mut target = None;
+    for fk in keys.as_array().unwrap().iter().filter(|k| k["kind"] == "f" && k["columns"].as_array().unwrap().iter().any(|v| v == field)) {
+        if fk["columns"].as_array().unwrap().len() != 1 || fk["target"].as_array().unwrap().len() != 1 || fk["schema"] != source {
+            return Err(failure("복합·다른 schema FK는 수동 정의/매핑이 필요함"));
+        }
+        let table = fk["table"].as_str().ok_or_else(|| failure("FK 대상 테이블 누락; 수동 매핑 필요"))?;
+        let destination = catalog.get(table).ok_or_else(|| failure("FK 대상 resource 누락; 수동 매핑 필요"))?;
+        if fk["target"][0] != destination.primary_key.as_str() {
+            return Err(failure("FK 대상은 resource의 단일 기본키여야 함; 수동 매핑 필요"));
+        }
+        // Repeated equivalent constraints still describe the same reference;
+        // a column referring to distinct resources has no unique AIP type.
+        if target.is_some_and(|prior| prior != table) {
+            return Err(failure("하나의 컬럼에 서로 다른 FK 대상; 수동 매핑 필요"));
+        }
+        target = Some(table);
+    }
+    Ok(target)
+}
+
 /// Read-only discovery. Unsupported keys/types fail with an actionable report, never disappear from the draft.
 pub async fn introspect(url: &str, source: &str) -> Result<Value, Value> {
     introspect_with_ca(url, source, None).await
@@ -87,20 +130,41 @@ pub async fn introspect_with_ca(url: &str, source: &str, _database_ca_file: Opti
         }
         mapping.tables.insert(name, Table { table, columns: BTreeMap::new(), shared_pk_without_fk: false });
     }
+    // Load actual singleton primary keys before translating any FK, so
+    // references cannot accidentally describe a UNIQUE non-identity column.
+    let mut catalog = BTreeMap::new();
+    for t in mapping.tables.values() {
+        let columns = columns(&tx, source, &t.table).await?;
+        let keys = keys(&tx, source, &t.table).await?;
+        let primary_key = introspection_primary_key(&keys)?;
+        catalog.insert(t.table.clone(), IntrospectionTable { columns, keys, primary_key });
+    }
+    // A shared identity must ultimately refer to a real identity root.
+    // Introspection must not guess the kind of a cyclic shared-key graph.
+    let mut resolved = BTreeSet::new();
+    for table in catalog.keys() {
+        let mut visited = BTreeSet::new();
+        let mut current = table.as_str();
+        loop {
+            if resolved.contains(current) {
+                break;
+            }
+            if !visited.insert(current) {
+                return Err(failure("순환 공유 기본키는 수동 정의/매핑이 필요함"));
+            }
+            let metadata = &catalog[current];
+            let Some(parent) = introspection_reference(&metadata.keys, &metadata.primary_key, source, &catalog)? else { break };
+            current = parent;
+        }
+        resolved.extend(visited);
+    }
     let mut definition = String::from("// Introspection draft: review authorization before publishing read/write.\nactor principal\n");
     for (name, t) in &mut mapping.tables {
-        let cols = columns(&tx, source, &t.table).await?;
-        let ks = keys(&tx, source, &t.table).await?;
-        let pk =
-            ks.as_array().unwrap().iter().find(|k| k["kind"] == "p").ok_or_else(|| failure("단일 Id 기본키가 없는 테이블은 자동 채택할 수 없음"))?;
-        let pks = pk["columns"].as_array().unwrap();
-        if pks.len() != 1 {
-            return Err(failure("복합 기본키는 아직 지원하지 않음"));
-        }
-        let pk = pks[0].as_str().unwrap();
+        let metadata = &catalog[&t.table];
+        let pk = metadata.primary_key.as_str();
         definition.push_str(&format!("resource {name} {{\n  fields {{\n"));
-        for c in &cols {
-            let fk = ks.as_array().unwrap().iter().find(|k| k["kind"] == "f" && k["columns"].as_array().unwrap().iter().any(|v| v == &c.name));
+        for c in &metadata.columns {
+            let fk = introspection_reference(&metadata.keys, &c.name, source, &catalog)?;
             let field = if c.name == pk {
                 "id".into()
             } else if fk.is_some() {
@@ -112,23 +176,23 @@ pub async fn introspect_with_ca(url: &str, source: &str, _database_ca_file: Opti
                 return Err(failure("필드 이름 충돌; 수동 매핑 필요"));
             }
             let ty = if c.name == pk {
-                match c.ty.as_str() {
-                    "uuid" => "Uuid".to_owned(),
-                    "bigint" | "integer" | "smallint" => "Id".to_owned(),
+                let own_type = match c.ty.as_str() {
+                    "uuid" => "Uuid",
+                    "bigint" | "integer" | "smallint" => "Id",
                     _ => return Err(failure("기본키는 숫자 또는 UUID여야 함(자연키는 후속 확장)")),
-                }
+                };
+                // The same physical column is a PK and FK. Do not replace
+                // its target identity with an independently generated id.
+                fk.map(logical).unwrap_or_else(|| own_type.to_owned())
             } else if let Some(fk) = fk {
-                if fk["columns"].as_array().unwrap().len() != 1 || fk["target"].as_array().unwrap().len() != 1 || fk["schema"] != source {
-                    return Err(failure("복합·다른 schema FK는 수동 정의/매핑이 필요함"));
-                }
-                logical(fk["table"].as_str().unwrap())
+                logical(fk)
             } else {
                 scalar(&c.ty).ok_or_else(|| failure(&format!("지원하지 않는 컬럼 타입: {}.{} ({})", t.table, c.name, c.ty)))?.into()
             };
             definition.push_str(&format!(
                 "    {field}: {ty}{}{};\n",
                 if c.nullable { "?" } else { "" },
-                if c.default.is_some() && c.name != pk { " default database" } else { "" }
+                if c.default.is_some() && (c.name != pk || fk.is_some()) { " default database" } else { "" }
             ));
             t.columns.insert(field, c.name.clone());
         }
