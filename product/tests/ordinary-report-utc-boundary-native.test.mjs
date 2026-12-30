@@ -162,3 +162,64 @@ print(json.dumps(observed))
     assert.deepEqual(boundaryFailures,[],"all existing server report outputs must be accepted by generated SDKs on both boundaries");
   }finally{await f.stop()}
 });
+
+// DATA-07: an explicit offset identifies an instant, including the two
+// occurrences of a daylight-saving fold. Date is an independent civil-day
+// fact supplied by the caller, not an inferred business-timezone engine.
+for(const wire of ["decimal","safe"])test(`ordinary DST offsets and explicit calendar date (${wire})`,{timeout:120000},async()=>{
+  const f=await startFixture({definition,seed,wire,actors:{reader:1,other:2},sdkImport:sdkEntry});
+  try{
+    const id=n=>wire==="safe"?n:String(n);
+    const cases=[
+      ["Fold","2026-10-31T23:45:00-04:00","2026-10-31","1.00","2026-11-01T03:45:00+00:00"],
+      ["Fold","2026-11-01T01:30:00-04:00","2026-11-01","2.00","2026-11-01T05:30:00+00:00"],
+      ["Fold","2026-11-01T01:30:00-05:00","2026-11-01","4.00","2026-11-01T06:30:00+00:00"],
+      ["Fold","2026-11-01T05:30:00Z","2026-11-01","8.00","2026-11-01T05:30:00+00:00"],
+      ["Spring","2026-03-08T01:59:00-05:00","2026-03-08","16.00","2026-03-08T06:59:00+00:00"],
+      ["Spring","2026-03-08T03:00:00-04:00","2026-03-08","32.00","2026-03-08T07:00:00+00:00"],
+    ];
+    const pair=([category,occurred,calendarDate,amount],owner=1)=>({atomic:[
+      {create:"DayReading",values:{owner:id(owner),category,occurred,calendarDate,amount}},
+      {create:"CalendarReading",values:{owner:id(owner),category,calendarDate,amount}},
+    ]});
+    const ts=await tsClient(f,"reader");
+    const counts=()=>JSON.parse(f.sql("SELECT json_build_array((SELECT count(*) FROM ${S}.day_reading),(SELECT count(*) FROM ${S}.calendar_reading),(SELECT count(*) FROM ${S}.aip_idem))"));
+    for(const [i,row] of cases.slice(0,4).entries())assert.equal((await ts.bundle(pair(row),{key:"dst-ts-"+i})).ok,true);
+    const py=pythonRun(f,`
+requests=json.loads(os.environ["REQUESTS"])
+results=[client.bundle(r["atomic"], key="dst-py-"+str(i)) for i,r in enumerate(requests)]
+print(json.dumps([r["ok"] for r in results]))
+`,{token:"reader",env:{REQUESTS:JSON.stringify(cases.slice(4).map(row=>pair(row)))}});
+    assert.deepEqual(py,[true,true]);
+    assert.equal((await (await tsClient(f,"other")).bundle(pair(["Fold","2026-11-01T01:30:00-05:00","2026-11-01","999.99"],2),{key:"dst-other"})).ok,true);
+    assert.deepEqual(counts(),[7,7,7]);
+    // Reject missing offsets before either row in an otherwise atomic write
+    // can persist. The explicit Date itself remains valid.
+    const malformed=pair(["Fold","2026-11-01T01:30:00","2026-11-01","99.00"]);
+    malformed.atomic.reverse();
+    const denied=(await f.post("/apply",{request:malformed,key:"dst-unqualified"},{token:"reader"})).body;
+    assert.equal(denied.ok,false);assert.equal(denied.code,"WIRE.BAD_VALUE");assert.deepEqual(counts(),[7,7,7]);
+    const q={read:"DayReading",select:["category","occurred","calendarDate","amount"],sort:[{field:"id"}]};
+    const expectedRows=cases.map(([category,_occurred,calendarDate,amount,occurred])=>({category,occurred,calendarDate,amount}));
+    const sqlRows=JSON.parse(f.sql(`SELECT json_agg(json_build_object('category',category,'occurred',to_char(occurred AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS')||'+00:00','calendarDate',calendar_date,'amount',amount::text) ORDER BY id) FROM ${"${S}"}.day_reading WHERE owner_id=1`));
+    assert.deepEqual(sqlRows,expectedRows);
+    const reportOracle=(table,day)=>JSON.parse(f.sql(`SELECT json_agg(json_build_object('group0',category,'group1',d,'count',n,'sum',total::text) ORDER BY category,d) FROM (SELECT category,${day} d,count(*) n,sum(amount)::numeric(38,2) total FROM ${"${S}"}.${table} WHERE owner_id=1 GROUP BY category,d) groups`));
+    const utc=reportOracle("day_reading","(occurred AT TIME ZONE 'UTC')::date");
+    const civil=reportOracle("calendar_reading","calendar_date");
+    assert.deepEqual(utc,[{group0:"Fold",group1:"2026-11-01",count:4,sum:"15.00"},{group0:"Spring",group1:"2026-03-08",count:2,sum:"48.00"}]);
+    assert.deepEqual(civil,[{group0:"Fold",group1:"2026-10-31",count:1,sum:"1.00"},{group0:"Fold",group1:"2026-11-01",count:3,sum:"14.00"},{group0:"Spring",group1:"2026-03-08",count:2,sum:"48.00"}]);
+    async function observed(){
+      const fresh=await tsClient(f,"reader");
+      const rows=(await fresh.read(q)).rows;
+      const utcRows=(await fresh.report("DayReading")).rows,civilRows=(await fresh.report("CalendarReading")).rows;
+      const py=pythonRun(f,`
+rows=binding.read_day_reading(client,json.loads(os.environ["Q"]))
+print(json.dumps({"rows":rows,"utc":binding.report_day_reading(client),"civil":binding.report_calendar_reading(client)}))
+`,{token:"reader",env:{Q:JSON.stringify(q)}});
+      assert.deepEqual({rows,utc:utcRows,civil:civilRows},{rows:sqlRows,utc,civil});
+      assert.deepEqual(py,{rows:sqlRows,utc,civil});
+    }
+    await observed();await f.restart();await observed();
+    assert.deepEqual(counts(),[7,7,7]);
+  }finally{await f.stop()}
+});
