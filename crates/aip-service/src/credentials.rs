@@ -144,14 +144,15 @@ impl CredentialsConfig {
     /// Common pure admission for config validation and adapter startup. Days are
     /// converted exactly once to the seconds representable by SessionPolicy.
     pub(crate) fn checked_refresh_seconds(&self) -> Result<(u32, u32), &'static str> {
+        if self.signing_key_file.as_os_str().is_empty() {
+            return Err("signing_key_file이 비어 있음");
+        }
         if self.cookie_name.is_empty()
             || !self.cookie_name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
             || !self.cookie_path.starts_with('/')
             || self.cookie_path.bytes().any(|b| b.is_ascii_control() || b == b';' || b == b' ')
             || !matches!(self.cookie_same_site.as_str(), "None" | "Lax" | "Strict")
             || (self.cookie_same_site == "None" && !self.cookie_secure)
-            || self.refresh_idle_days == 0
-            || self.refresh_absolute_days < self.refresh_idle_days
             || self.password_min_chars == 0
             || self.password_max_chars < self.password_min_chars
             || self.name_min_chars == 0
@@ -166,7 +167,7 @@ impl CredentialsConfig {
             return Err("credentials.mail의 수명·시도 횟수는 0보다 커야 함");
         }
         let policy = SessionPolicy::from_days(self.refresh_idle_days, self.refresh_absolute_days).map_err(|failure| match failure {
-            PolicyError::InvalidWindow => "refresh 수명 설정이 올바르지 않음",
+            PolicyError::InvalidWindow => "쿠키·길이·수명 설정이 올바르지 않음 (SameSite=None은 Secure가 필요)",
             PolicyError::Overflow => "refresh 수명이 초 단위 범위를 초과함",
         })?;
         Ok((policy.idle_secs, policy.absolute_secs))
@@ -225,7 +226,8 @@ mod policy_tests {
 
     #[test]
     fn invalid_policy_is_refused_without_accessing_storage_or_keys() {
-        let edits: [fn(&mut CredentialsConfig); 8] = [
+        let edits: [fn(&mut CredentialsConfig); 9] = [
+            |c| c.signing_key_file.clear(),
             |c| c.refresh_idle_days = 0,
             |c| c.refresh_absolute_days = 1,
             |c| c.refresh_absolute_days = u32::MAX,
