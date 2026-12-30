@@ -16,7 +16,7 @@ def good(**extra):
         "ok": True, "contractFingerprint": FP, "idWire": "decimal-string-v13",
         "declarations": {
             "version": DECLARATIONS_VERSION, "scope": "declared-public", "authorization": "checked-on-call",
-            "idWire": "decimal-string-v13", "resources": {"Folder": {"read": {"root": True}}},
+            "idWire": "decimal-string-v13", "resources": {"Folder": {"read": {"root": True, "fields": {}, "traverse": {}, "maxRows": 10, "filter": [], "sort": [], "budget": {}}}},
             "operations": {"ask": {"lifetime": "stream", "effect": "none", "deadlineMs": 1000, "dependencies": {"worker": [], "authorization": []}, "input": {}, "output": {},
                                    "chunk": {}, "maxChunks": 4, "maxBytes": 1000}},
             "featuresInUse": {"expose.read": ["Folder"]}, "featureCatalog": "aip-feature-catalog/1",
