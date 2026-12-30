@@ -1,0 +1,11 @@
+actor principal
+resource Exhibit {
+ fields { id: Id; label: Text?; rank: Int?; reviewed: Bool }
+ rows read when true
+ expose create { allow actor != null; fields label, rank, reviewed }
+ transition edit { from true; allow actor != null; patch label, rank }
+ expose apply edit { target id; bulk maxRows 1 }
+ transition review { from reviewed = false; allow true; to reviewed = true }
+ expose read { select id, label, rank, reviewed; filter label.eq, rank.eq, label.isNull; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+ expose apply review { target where; bulk maxRows 2 }
+}

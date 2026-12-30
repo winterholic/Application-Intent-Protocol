@@ -165,3 +165,39 @@ for (const wire of ["decimal", "safe"]) {
     assert.deepEqual([...errorLines(rejected.stdout)].sort((a,b)=>a-b), [5,6,7,8], rejected.stdout);
   });
 }
+
+// Nullable stored values are valid on create/patch and read isNull, but
+// ordinary apply target equality has a non-null scalar operand.
+for (const wire of ["decimal", "safe"]) {
+  test(`generated Python apply where equality excludes null (${wire})`, { timeout: 300_000 }, () => {
+    const dir = join(temp, `nullable-where-${wire}`);
+    mkdirSync(dir, { recursive: true });
+    const app = join(root, "product/tests/fixtures/ordinary-nullable-equality/app.aip");
+    const generated = run(binary, ["service", "gen", app, "--lang", "python", "--wire", wire, "--out", join(dir, "binding.py")]);
+    assert.equal(generated.status, 0, generated.stderr);
+    const id = wire === "safe" ? "2" : '"2"';
+    const prelude = [
+      "from aip_sdk import Client",
+      "from binding import ExhibitId, apply_exhibit_review, apply_exhibit_edit, create_exhibit, read_exhibit",
+      "def check(client: Client) -> None:",
+    ].join("\n")+"\n";
+    const good = [
+      '    apply_exhibit_review(client, {"where": [{"field":"label","op":"eq","value":"label"},{"field":"rank","op":"eq","value":4}]}, key="good")',
+      '    read_exhibit(client, {"read":"Exhibit","select":["id","label","rank"],"filter":[{"field":"label","op":"isNull","value":True}]})',
+      `    apply_exhibit_edit(client, {"ids":[ExhibitId(${id})]}, {"label":None,"rank":None}, key="patch-null")`,
+      '    create_exhibit(client, {"label":None,"rank":None,"reviewed":False}, key="create-null")',
+    ];
+    const bad = [
+      '    apply_exhibit_review(client, {"where":[{"field":"label","op":"eq","value":None}]}, key="bad-label")',
+      '    apply_exhibit_review(client, {"where":[{"field":"rank","op":"eq","value":None}]}, key="bad-rank")',
+    ];
+    writeFileSync(join(dir, "ok.py"), prelude+good.join("\n")+"\n");
+    writeFileSync(join(dir, "bad.py"), prelude+bad.join("\n")+"\n");
+    const args = ["--strict", "--no-incremental", "--python-executable", python, "--cache-dir", join(dir, ".mypy_cache")];
+    const accepted = run(mypy, [...args, "binding.py", "ok.py"], { cwd: dir });
+    assert.equal(accepted.status, 0, accepted.stdout+"\n"+accepted.stderr);
+    const rejected = run(mypy, [...args, "binding.py", "bad.py"], { cwd: dir });
+    assert.notEqual(rejected.status, 0);
+    assert.deepEqual([...errorLines(rejected.stdout)].sort((a,b)=>a-b), [4,5], rejected.stdout);
+  });
+}
