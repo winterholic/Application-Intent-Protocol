@@ -148,6 +148,23 @@ class GateScriptTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("duplicate required workflow", result.stderr)
 
+    def test_missing_or_duplicate_aggregator_declarations_fail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow = root / "rc.yml"
+            needs = root / "needs.json"
+            jobs = root / "jobs.jsonl"
+            needs.write_text(json.dumps({name: {"result": result} for name, result in self.all_success().items()}))
+            jobs.write_text("".join(json.dumps(job) + "\n" for job in self.all_jobs()))
+            command = [sys.executable, str(SCRIPT), "--sha", SHA, "--needs", str(needs),
+                       "--workflow", str(workflow), "--jobs", str(jobs)]
+            for suffix in ("", "  required:\n  required:\n"):
+                with self.subTest(suffix=suffix):
+                    workflow.write_text("jobs:\n  verify:\n  release-gate:\n" + suffix)
+                    result = subprocess.run(command, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn("exactly one required aggregator", result.stderr)
+
     def test_malformed_evidence_is_reported_without_traceback(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
