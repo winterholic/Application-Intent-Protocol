@@ -136,7 +136,10 @@ mod tests {
                 "retention":{"outbox_dispatched_days":30,"outbox_unhandled_days":null,"events_days":null},
                 "rate_limit":{"limit":600,"window_ms":60000},"socketio":null,"job_pools":null,
                 "wire":"decimal","object_transfer_lifetime_ms":900000,"developer_diagnostics":false
-            }).as_object().unwrap().clone(),
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
             expected: BTreeMap::new(),
             absent: vec![],
         };
@@ -156,9 +159,7 @@ mod tests {
         assert_eq!(old.db_pool, pinned.db_pool);
         assert_eq!(old.resource_limits, pinned.resource_limits);
         assert_eq!(old.shutdown_grace, pinned.shutdown_grace);
-        let rates = |runtime: &spike_v6_transport::infrastructure::Infrastructure| {
-            runtime.rate_limit.as_ref().map(|rate| (rate.limit, rate.window))
-        };
+        let rates = |runtime: &spike_v6_transport::infrastructure::Infrastructure| runtime.rate_limit.as_ref().map(|rate| (rate.limit, rate.window));
         assert_eq!(rates(&old), rates(&pinned));
         assert_eq!(old.retention, pinned.retention);
         assert_eq!(old.realtime.enabled, pinned.realtime.enabled);

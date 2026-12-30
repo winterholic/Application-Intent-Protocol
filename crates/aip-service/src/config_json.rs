@@ -65,9 +65,9 @@ impl<'de> Visitor<'de> for UniqueVisitor {
 }
 
 pub(super) fn require_unique_keys(source: &str) -> Result<(), Value> {
-    serde_json::from_str::<UniqueKeys>(source).map(|_| ()).map_err(|error| {
-        super::error("BAD_CONFIG", &format!("설정 JSON 객체 키 중복 또는 구조 오류 (줄 {}, 열 {})", error.line(), error.column()))
-    })
+    serde_json::from_str::<UniqueKeys>(source)
+        .map(|_| ())
+        .map_err(|error| super::error("BAD_CONFIG", &format!("설정 JSON 객체 키 중복 또는 구조 오류 (줄 {}, 열 {})", error.line(), error.column())))
 }
 
 #[cfg(test)]
@@ -100,7 +100,8 @@ mod tests {
 
     #[test]
     fn service_parser_rejects_ambiguous_dynamic_maps() {
-        let base = r#""schema":"aip_config_keys","auth":{"issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}}"#;
+        let base =
+            r#""schema":"aip_config_keys","auth":{"issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}}"#;
         for extra in [
             r#""job_pools":{"default":1,"default":2}"#,
             r#""job_pools":{"default":1,"\u0064efault":2}"#,
