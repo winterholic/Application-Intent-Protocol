@@ -160,3 +160,39 @@ test("the generated binding types accept valid requests and reject each invalid 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+for (const wire of ["decimal", "safe"]) {
+  test(`generated TS nullable cursor preserves nonnull fields (${wire})`, () => {
+    const dir = mkdtempSync(join(tmpdir(), "aip-cursor-type-reject-"));
+    try {
+      const app = join(root, "product/tests/fixtures/ordinary-observation-keyset/app.aip");
+      const generated = sh(binary, ["service", "gen", app, "--wire", wire, "--out", join(dir, "binding.ts"), "--sdk-import", sdk], root);
+      assert.equal(generated.status, 0, generated.stderr);
+      const prelude = [
+        `import { connect } from ${JSON.stringify(sdk)};`,
+        'import { contract } from "./binding.ts";',
+        'import type { Id } from "./binding.ts";',
+        'declare const identity: Id<"Observation">;',
+        'const client = connect("http://aip.test", "token", contract);',
+      ].join("\n")+"\n";
+      const good = [
+        'client.read({read:"Observation", select:["id"], sort:[{field:"sequence"},{field:"confidence"},{field:"observationDay"},{field:"instrument.priority"}], after:{id:identity, sequence:4, confidence:null, observationDay:null, "instrument.priority":null}});',
+        'client.read({read:"Observation", select:["id"], after:{id:identity}});',
+      ];
+      const bad = [
+        'client.read({read:"Observation", select:["id"], after:{id:identity, sequence:null}});',
+        'client.read({read:"Observation", select:["id"], after:{id:identity, confidence:0.5}});',
+        'client.read({read:"Observation", select:["id"], after:{id:identity, "instrument.priority":"private"}});',
+        'client.read({read:"Observation", select:["id"], after:{id:null}});',
+      ];
+      writeFileSync(join(dir,"ok.ts"),prelude+good.join("\n")+"\n");
+      writeFileSync(join(dir,"neg.ts"),prelude+bad.join("\n")+"\n");
+      const compile = file=>sh(tsc,["--noEmit","--strict","--target","esnext","--module","nodenext","--moduleResolution","nodenext","--allowImportingTsExtensions","--skipLibCheck","--pretty","false",file],dir);
+      const accepted=compile("ok.ts");
+      assert.equal(accepted.status,0,accepted.stdout+accepted.stderr);
+      const rejected=compile("neg.ts");
+      assert.notEqual(rejected.status,0);
+      assert.deepEqual([...new Set([...rejected.stdout.matchAll(/^neg\.ts\((\d+),\d+\): error/gmu)].map(m=>Number(m[1])))].sort((a,b)=>a-b),[6,7,8,9],rejected.stdout);
+    } finally { rmSync(dir,{recursive:true,force:true}); }
+  });
+}

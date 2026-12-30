@@ -355,11 +355,11 @@ fn push_read_surface(s: &mut String, facts: &Value, desc: &Value, res: &str, rf:
     }
     if ex["budget"]["cursor"] == true {
         // `after` is the last row's id and sort-field values; the server matches its keys with the request's `sort`.
-        let nullable_cursor = ex["budget"]["nullableCursor"] == true;
         let mut keys = vec![format!("\"id\": {}", read_field_type(facts, desc, res, "id"))];
         for name in ex["sort"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|n| *n != "id" && select.contains_key(*n)) {
+            // nullableCursor permits existing nullable field boundaries; it does not make a non-null sort field nullable.
             let ty = read_field_type(facts, desc, res, name);
-            keys.push(format!("{name:?}: NotRequired[{}]", if nullable_cursor { optional(ty, true) } else { ty }));
+            keys.push(format!("{name:?}: NotRequired[{ty}]"));
         }
         for (path, ty) in ex["relationFields"].as_object().into_iter().flatten() {
             if ex["relationSort"].as_array().is_some_and(|v| v.iter().any(|p| p.as_str() == Some(path))) {

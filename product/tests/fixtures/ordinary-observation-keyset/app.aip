@@ -1,0 +1,19 @@
+resource Observer { fields { id: Id } rows read when true }
+actor Observer
+resource Instrument {
+  fields { id: Id; observer: Observer; priority: Int; label: Text(1..60) }
+  rows read when observer = actor
+  expose read { select id, priority, label }
+}
+resource Observation {
+  fields { id: Id; instrument: Instrument?; sequence: Int; confidence: Decimal(8,2)?; observationDay: Date?; visible: Bool }
+  rows read when visible = true
+  expose read {
+    select id, sequence, confidence, observationDay
+    traverse instrument { select priority, label }
+    relationSort instrument.priority
+    relationFilter instrument.priority.isNull
+    sort id, sequence, confidence, observationDay
+    budget { rows 20; depth 2; cost 10000; deadline 2s; cursor; nullableCursor; offset 30 }
+  }
+}

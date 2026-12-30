@@ -126,3 +126,42 @@ test("mypy --strict accepts the aip_sdk package source", { timeout: 300_000 }, (
     join(root, "product/python/aip_sdk")], { cwd: temp });
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
 });
+
+// The nullableCursor budget opens true nullable scalar and relation boundaries,
+// not null for every scalar sort key. Check the generated helper against
+// the installed SDK, separately from the server's final authority.
+for (const wire of ["decimal", "safe"]) {
+  test(`generated Python nullable cursor preserves nonnull fields (${wire})`, { timeout: 300_000 }, () => {
+    const dir = join(temp, `nullable-cursor-${wire}`);
+    mkdirSync(dir, { recursive: true });
+    const app = join(root, "product/tests/fixtures/ordinary-observation-keyset/app.aip");
+    const generated = run(binary, ["service", "gen", app, "--lang", "python", "--wire", wire, "--out", join(dir, "binding.py")]);
+    assert.equal(generated.status, 0, generated.stderr);
+    const id = wire === "safe" ? "101" : '"101"';
+    const prelude = [
+      "from aip_sdk import Client",
+      "from binding import ObservationId, ObservationCursor, read_observation",
+      `IDENTITY = ObservationId(${id})`,
+      "def check(client: Client) -> None:",
+    ].join("\n")+"\n";
+    const good = [
+      '    boundary: ObservationCursor = {"id": IDENTITY, "sequence": 4, "confidence": None, "observationDay": None, "instrument.priority": None}',
+      '    read_observation(client, {"read": "Observation", "select": ["id"], "sort": [{"field": "sequence"}, {"field": "confidence"}, {"field": "observationDay"}, {"field": "instrument.priority"}], "after": boundary})',
+      '    read_observation(client, {"read": "Observation", "select": ["id"], "after": {"id": IDENTITY}})',
+    ];
+    const bad = [
+      '    bad_sequence: ObservationCursor = {"id": IDENTITY, "sequence": None}',
+      '    bad_decimal: ObservationCursor = {"id": IDENTITY, "confidence": 0.5}',
+      '    bad_relation: ObservationCursor = {"id": IDENTITY, "instrument.priority": "private"}',
+      '    bad_id: ObservationCursor = {"id": None}',
+    ];
+    writeFileSync(join(dir, "ok.py"), prelude+good.join("\n")+"\n");
+    writeFileSync(join(dir, "bad.py"), prelude+bad.join("\n")+"\n");
+    const args = ["--strict", "--no-incremental", "--python-executable", python, "--cache-dir", join(dir, ".mypy_cache")];
+    const accepted = run(mypy, [...args, "binding.py", "ok.py"], { cwd: dir });
+    assert.equal(accepted.status, 0, accepted.stdout+"\n"+accepted.stderr);
+    const rejected = run(mypy, [...args, "bad.py"], { cwd: dir });
+    assert.notEqual(rejected.status, 0);
+    assert.deepEqual([...errorLines(rejected.stdout)].sort((a,b)=>a-b), [5,6,7,8], rejected.stdout);
+  });
+}
