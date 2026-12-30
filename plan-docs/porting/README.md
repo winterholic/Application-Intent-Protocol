@@ -36,19 +36,11 @@ Swagger/Redoc/OpenAPI와 Flask static은 프레임워크 생성 경로이며 업
 
 ## 독립 추적표 구조와 역사 기록
 
-```sh
-python3 -m unittest discover -s tools -p test_facereview_inventory.py
-```
+이전 원본별 추적표와 해당 수동 extractor는 Git 커밋 624cf178e1c4a8cb2837bd6d3628c5e487e395ee의 역사 기록으로 보존한다. 원본 repository를 읽거나 복제하지 않는다.
 
-JSON의 entries는 기능 ID, 원본 파일/행, HTTP method/path·화면·socket·job, 인증 decorator,
-service call과 transitive service/모델 근거, AIP 처리 방식, WBS, 상태·gate·실행 증거를 연결한다.
-models는 11개 RDB 모델 및 Mongo 문서/Repository 선언, redis는 key 표현식, schedules는 Beat schedule,
-integrations는 메일/YouTube/ML/DB 접점을 보존한다. 서비스 내부의 동적 객체 alias 추론은 하지 않으므로
-`data_models_static`은 코드 근거 탐색용이며 runtime DB oracle을 대신하지 않는다.
+현재 범용 정적 inventory의 작은 단위는 tools/static_surface.py에서 caller가 직접 제공한 코드 문자열에 한해 검사한다. Python AST의 literal blueprint prefix·HTTP method·권한 decorator·service call·socket/job, 명시한 TypeScript receiver의 literal·단순 placeholder 경로·lexical const·JSX 경로를 구분한다. 지원하지 않는 transport나 경로 표현식은 누락보다 거부를 선택한다. 일반 목적 JavaScript parser 또는 runtime 동등성 증거가 아니다.
 
-원본별 항목 수와 매핑 결과는 Git 583d1bdfecb405ff4421c81d178bae87608861d7의 역사 기록으로 남긴다. 서로 다른 종류의 항목을 더해 제품 기능 개수나 포팅 대체율을 주장하지 않는다.
-알 수 없는 blueprint, 동적 Python route, 인식할 수 없는 TS 호출, backend 없는 client 호출은 추출 실패다.
-이 도구는 고정된 프로젝트의 코드 패턴을 다루며 임의 TS 프로그램 전체를 해석하는 parser가 아니다.
+기존 broad Verify에서 tools/test_static_surface.py의 독립 synthetic 사례를 실행한다. HTTP·UI·socket·job 등 다른 종류의 항목을 단순 합산해 제품 기능 개수나 포팅 대체율로 주장하지 않는다.
 
 ## 교체 방식·권한 소유자 — WBS 7.1.4
 

@@ -1,0 +1,14 @@
+# CLEAN-02 independent bounded source-surface inventory
+
+Remove the last original-app inventory generator and its eight mandatory broad-tool unit cases, replaced by independently authored bounded extraction on explicit synthetic source strings. Exact original source and old tests remain recoverable from Git commit 624cf178e1c4a8cb2837bd6d3628c5e487e395ee. No external or private application source was read, cloned, parsed or executed for this change.
+
+## Exact acceptance crosswalk
+
+- Python AST literal Blueprint prefix and methods with default GET, guard decorators and dotted service calls, explicit development group; dynamic route/path/method/prefix or unknown owner refused. Configured socket event, job and direct app route remain separately classified.
+- TypeScript lexical direct configured receiver GET/POST etc with balanced generic argument group, multiline literal calls, simple template path placeholders, socket emit and JSX route path. Block-local literal URL constants resolve within lexical scope; pathless layout emits no path and nested child is retained. Inline object response types do not suppress known calls.
+- Unparsed dynamic or concatenated URL and unsupported fetch/request/head forms refuse rather than silently lower denominator. Additional computed/optional/alias receiver, unsupported socket method, dynamic JSX and nontrivial template expression refused; unresolved mutable/typed/shadowed local constants refuse. Comments and quoted strings do not create fake observations.
+- This is a bounded synthetic extractor, not a general-purpose JavaScript parser, alias resolver, source crawler, API scanner, network tool, or runtime compatibility proof. Unsupported configured receiver use is intentionally conservative. The historical original-app mapping/generator wrappers are removed; actual browser/FK and remaining oracle/evidence helpers stay unchanged.
+
+## Actual evidence
+
+New independent source blob e20ad382f4b5839ad6194a25483f6b4218466a7e; test blob 31d12bc1b4c5e5e28a2c168a49ccd2b50459c801. Actual focused neutral tests10/10 pass. Existing broad Verify discovery with original8 and neutral10 present: 92 total, 91 passed and one pre-existing optional external checkout skip, SHA256 375ced9c0b26d51888db66bce0891df2f156aa3c99b9b54cc6d1f9db3d5f3eb1. After removal: 84 total, 83 passed and same optional checkout skip, SHA256 d09f944750c59570ed28674b9cbdc7eb7c291401a7f8e664f41c15878ade20c4. Exact identity comparison removes only eight old tests; all other identities including ten neutral tests retained. Relative to original 82 total, net plus two. Existing broad selector unchanged; exact source scan contains no remaining current reference to retired inventory module or test. Plan docs178/0, AIP examples24/0. No normal corpus pin, runtime or workflow change; full hosted RC not run.
