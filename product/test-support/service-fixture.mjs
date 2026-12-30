@@ -2,7 +2,7 @@
 // 정의 텍스트 하나로 check → gen → init → seed → serve(PG17)를 띄우고, 주체별 JWT와 HTTP 도우미를 돌려준다.
 // 시험 전용 DB(AIP_TEST_DATABASE_URL, postgres-guard가 검증)만 쓰고 schema는 시험마다 새로 만들어 끝에서 지운다.
 import assert from "node:assert/strict";
-import { generateKeyPairSync, sign, randomUUID } from "node:crypto";
+import { createHash, generateKeyPairSync, sign, randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -87,7 +87,7 @@ export async function startFixture(spec) {
   const schema = `aip_sem_${randomUUID().replaceAll("-", "").slice(0, 24)}`;
   const actors = spec.actors ?? { user: 1 };
   const wire = spec.wire ?? "decimal";
-  const owned = { dir, schema, child: null, stderr: "" };
+  const owned = { dir, schema, child: null, stderr: "", extras: new Set(), ownsNamespaces: false };
   try {
     const appPath = join(dir, spec.appFile ?? "app.aip");
     const configPath = join(dir, "service.json");
@@ -104,6 +104,8 @@ export async function startFixture(spec) {
       config.workers = { directory: extDir, language: spec.workerLanguage ?? "node", enable_writes: true, ...(spec.workersConfig ?? {}) };
     }
     Object.assign(config, spec.config ?? {});
+    // Callers may override runtime options, not another deployment's namespace.
+    assert.equal(config.schema, schema, "fixture schema is owned by the fixture");
     writeFileSync(configPath, JSON.stringify(config));
     const check = run(binary, ["service", "check", appPath, ...(spec.checkArgs ?? [])], { allowFail: spec.allowCheckFailure });
     if (spec.allowCheckFailure && check.status !== 0) {
@@ -114,6 +116,11 @@ export async function startFixture(spec) {
     const generated = readFileSync(join(dir, "binding.ts"), "utf8");
     const fingerprint = generated.match(/export const contractFingerprint = "([a-f0-9]{64})";/u)?.[1];
     assert.ok(fingerprint, "generated binding carries the contract fingerprint");
+    const infrastructure = fixtureInfrastructureSchema(schema);
+    // Before any initialization, prove both exact names are unused. If an
+    // unlikely collision occurs, closeFixture must not drop either namespace.
+    assert.equal(psql(`SELECT to_regnamespace('${schema}') IS NULL AND to_regnamespace('${infrastructure}') IS NULL`), "t", "fixture namespaces must be new");
+    owned.ownsNamespaces = true;
     run(binary, ["service", "init", appPath, "--config", configPath]);
     if (spec.seed) psql(spec.seed.replaceAll("${S}", schema));
     for (const [subject, actor] of Object.entries(actors)) {
@@ -156,14 +163,18 @@ export async function startFixture(spec) {
       /** 같은 schema와 설정으로 서비스 프로세스를 하나 더 띄운다(다중 인스턴스). `stop()`은 그 프로세스만 끝낸다. */
       async addInstance() {
         const extra = { child: null, stderr: "" };
-        const again = await serve(extra, appPath, configPath);
-        return {
-          base: `http://${again.address}`, address: again.address,
-          async stop() {
-            const child = extra.child;
-            if (child && child.exitCode === null && child.signalCode === null) await new Promise((done) => { child.once("exit", done); child.kill("SIGTERM"); });
-          },
+        owned.extras.add(extra);
+        const stop = async () => {
+          await stopProcess(extra);
+          owned.extras.delete(extra);
         };
+        try {
+          const again = await serve(extra, appPath, configPath);
+          return { base: `http://${again.address}`, address: again.address, stop };
+        } catch (error) {
+          await stop();
+          throw error;
+        }
       },
       stop: () => closeFixture(owned),
     };
@@ -202,13 +213,30 @@ async function serve(owned, appPath, configPath) {
   });
 }
 
-async function closeFixture(owned) {
+async function stopProcess(owned) {
   const child = owned.child;
   if (child && child.exitCode === null && child.signalCode === null) {
     await new Promise((done) => { child.once("exit", done); child.kill("SIGTERM"); });
   }
   owned.child = null;
-  psql(`DROP SCHEMA IF EXISTS ${owned.schema} CASCADE`);
+}
+
+function fixtureInfrastructureSchema(schema) {
+  assert.match(schema, /^aip_sem_[0-9a-f]{24}$/u);
+  return `aip_infra_${createHash("sha256").update(schema).digest("hex").slice(0, 52)}`;
+}
+
+async function closeFixture(owned) {
+  // The dedicated test DB guard was checked at module entry. Stop all
+  // fixture-owned instances before dropping just this random fixture's
+  // namespace pair; never enumerate or sweep another fixture's schemas.
+  for (const extra of owned.extras) await stopProcess(extra);
+  owned.extras.clear();
+  await stopProcess(owned);
+  if (!owned.ownsNamespaces) return;
+  const infrastructure = fixtureInfrastructureSchema(owned.schema);
+  psql(`DROP SCHEMA IF EXISTS ${owned.schema} CASCADE; DROP SCHEMA IF EXISTS ${infrastructure} CASCADE`);
+  owned.ownsNamespaces = false;
 }
 
 /** 서비스가 응답한 JSON 본문에서 비교에 쓸 최소 모양만 뽑는다. */
