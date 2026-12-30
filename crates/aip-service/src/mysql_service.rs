@@ -430,6 +430,9 @@ pub(crate) async fn principal(config: Config, command: Principal) -> Result<Valu
 
 pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     reject_unsupported_infrastructure(&config)?;
+    if let Some(problem) = preflight::auth_shape_problem(&config) {
+        return Err(problem.into_error());
+    }
     let facts = load(file, false)?.output.execution;
     if let Some(problem) = preflight::facts_gate(&facts, Adapter::Mysql).into_iter().next() {
         return Err(problem.into_error());
