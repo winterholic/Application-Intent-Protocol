@@ -1,0 +1,39 @@
+// Independent shared fabrication facility. Catalog viewing is available to
+// registered visitors; active tier governs whether material projects and logs
+// can be issued. Generic tier assignment is a coordinator-only administrative
+// operation even when another tier has a narrower inspection permission.
+actor Associate
+resource AccessTier {
+  fields { id: Id; name: Text(1..60); managesTiers: Bool; inspectsAccess: Bool; fabricates: Bool }
+  rows read when true
+  expose read { select id,name,managesTiers,inspectsAccess,fabricates; sort id; budget { rows 20; depth 1; cost 300; deadline 2s } }
+}
+resource Associate {
+  fields { id: Id; displayName: Text(1..60); primaryTier: AccessTier; active: Bool }
+  rows read when id = actor or actor.primaryTier.managesTiers = true
+  transition assignTier {
+    from true
+    allow actor.primaryTier.managesTiers = true
+    patch primaryTier,active
+  }
+  expose apply assignTier { target id; bulk maxRows 1 }
+  expose read { select id,displayName,primaryTier,active; sort id; budget { rows 20; depth 2; cost 300; deadline 2s } }
+}
+resource AdditionalDuty {
+  fields { id: Id; associate: Associate; duty: AccessTier }
+  unique associate,duty
+  rows read when associate = actor
+  expose read { select id,associate,duty; sort id; budget { rows 20; depth 2; cost 300; deadline 2s } }
+}
+resource FabricationPlan {
+  fields { id: Id; owner: Associate; label: Text(1..100); publicCatalog: Bool }
+  rows read when publicCatalog = true or owner = actor
+  expose read { select id,owner,label,publicCatalog; sort id; budget { rows 20; depth 2; cost 300; deadline 2s } }
+  expose create { allow owner = actor and actor.active = true and actor.primaryTier.fabricates = true; fields owner,label,publicCatalog }
+}
+resource MaterialLog {
+  fields { id: Id; plan: FabricationPlan; writer: Associate; note: Text(1..200) }
+  rows read when plan.publicCatalog = true or writer = actor
+  expose read { select id,plan,writer,note; sort id; budget { rows 20; depth 2; cost 300; deadline 2s } }
+  expose create { allow writer = actor and actor.active = true and actor.primaryTier.fabricates = true and plan.publicCatalog = true; fields plan,writer,note }
+}

@@ -403,6 +403,10 @@
     "executionDigest": "5e94f571fe7f3637db00b60df0636cf90630d5f34ff5e638c937921a7e2e4d06",
     "sourceSha256": "b12604a8e7c50f99371510c68b00ad5cbda26046176b870964b62e4cf266aa36"
   },
+  "product/tests/fixtures/ordinary-facility-access-tier/app.aip": {
+    "executionDigest": "10c3042d8f79fc38d710de49fd466fa2480ce51b443a12278837ad1d1c75d47a",
+    "sourceSha256": "ee4313570b5ed48a3ddf8d247f6a80debf0c1fee8b9867eecc190607c03c9e18"
+  },
   "product/tests/fixtures/ordinary-instrument-inspection-queue/app.aip": {
     "executionDigest": "0216bc8b6458028883052be9e1e6642483e7b3292c44a46f3f115afaaacd4c9d",
     "sourceSha256": "2922c3f9c6e10353d3254c111a21afa9a268fd8a5505841b23be2e5787333921"

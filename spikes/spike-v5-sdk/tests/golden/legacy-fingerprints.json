@@ -2120,6 +2120,27 @@
       "tsModule": "53dc35639fa47716f13fd6108f69412eba4d5111f2c1e68c2eb0f593a9d0aac2"
     }
   },
+  "product/tests/fixtures/ordinary-facility-access-tier/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "4f3479e3e468569c019560a141a216eb9881469e86b6ec2ea3f4604ab35271fa",
+      "apply": "53657142c1138d3d68c1484f1bd4ceafdb26e9fa6242e0b66432a11be48bf60a",
+      "extensions": "4f3479e3e468569c019560a141a216eb9881469e86b6ec2ea3f4604ab35271fa",
+      "tsModule": "546912830ad92fd4c3d061f567467192cb0e8ca691ccc0854853a952c7871e69"
+    },
+    "executionDigest": "10c3042d8f79fc38d710de49fd466fa2480ce51b443a12278837ad1d1c75d47a",
+    "legacy": {
+      "all-extensions": "9e0d0dcb5c4046c601b299359255599339e898783b66f17e5340c64a5b9ee5d2",
+      "apply": "a095eb4010b25438185a60628ce5e35c4dbb9f030414be5bb1f8178c4a89fc9a",
+      "extensions": "9e0d0dcb5c4046c601b299359255599339e898783b66f17e5340c64a5b9ee5d2",
+      "tsModule": "3f6d8ce53ae75fcce03c4f3a91f8421c787c4569f92415b97e8ded8364b9a224"
+    },
+    "safe-number-v13": {
+      "all-extensions": "b0a7bf321d431b5a89f7010d91b24f277b3ce29fcb321d287f139247e28de233",
+      "apply": "43ad78f8e3b05215ec0edde12e32d5f828b056aa8a9eb5923d7a1be2d37cb7c2",
+      "extensions": "b0a7bf321d431b5a89f7010d91b24f277b3ce29fcb321d287f139247e28de233",
+      "tsModule": "1f8482983efa16f1d2bc0fb0abcecc636261a8feb1afa5bd433de56e317bee26"
+    }
+  },
   "product/tests/fixtures/ordinary-instrument-inspection-queue/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "c5419b5855c4857d7c4a5841151894698a288c62ea75f2669bc1b40ca432b88d",
