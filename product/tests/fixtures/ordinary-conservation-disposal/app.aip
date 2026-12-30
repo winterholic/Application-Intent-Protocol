@@ -1,0 +1,45 @@
+// Independent conservation collection. Disposal is authorized for the specimen
+// owner, institute-wide authority, or a certified collection duty holder.
+// Certification alone never substitutes for a matching collection assignment.
+actor Conservator
+resource Qualification {
+  fields { id: Id; label: Text(1..60); disposalCertified: Bool; instituteDirector: Bool; disposalSupervisor: Bool }
+  rows read when true
+}
+resource Conservator {
+  fields { id: Id; name: Text(1..60); qualification: Qualification }
+  rows read when id = actor
+}
+resource Endorsement {
+  fields { id: Id; conservator: Conservator; qualification: Qualification }
+  unique conservator,qualification
+  rows read when conservator = actor
+}
+resource Collection {
+  fields { id: Id; label: Text(1..60) }
+  rows read when true
+  expose read { select id,label; sort id; budget { rows 20; depth 1; cost 300; deadline 2s } }
+}
+resource DutyStation {
+  fields { id: Id; conservator: Conservator; collection: Collection }
+  unique conservator,collection
+  rows read when conservator = actor
+}
+predicate eligibleForCollection(who: Conservator, destination: Collection) =
+  (who.qualification.disposalCertified = true or (exists Endorsement where conservator = who and qualification.disposalCertified = true)) and
+  (exists DutyStation where conservator = who and collection = destination)
+resource Specimen {
+  fields { id: Id; collection: Collection; owner: Conservator; label: Text(1..100) }
+  rows read when true
+  transition deaccession {
+    from true
+    allow actor = owner or actor.qualification.instituteDirector = true or actor.qualification.disposalSupervisor = true or eligibleForCollection(actor, collection)
+    delete
+  }
+  expose apply deaccession { target id; bulk maxRows 1 }
+  expose read { select id,collection,owner,label; sort id; budget { rows 80; depth 2; cost 500; deadline 2s } }
+}
+resource SampleVial {
+  fields { id: Id; specimen: Specimen on delete cascade; label: Text(1..80) }
+  rows read when true
+}

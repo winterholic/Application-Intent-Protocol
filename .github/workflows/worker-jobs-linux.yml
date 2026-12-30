@@ -345,7 +345,7 @@ jobs:
           porting/flaskbb/tests/purge.test.mjs
           product/tests/ordinary-metrology-registry-native.test.mjs
           product/tests/ordinary-control-manifest-native.test.mjs
-          porting/flaskbb/tests/moderation.test.mjs
+          product/tests/ordinary-conservation-disposal-native.test.mjs
           porting/flaskbb/tests/provisioning.test.mjs
           porting/flaskbb/tests/aip-read.test.mjs
           product/tests/ordinary-maintenance-acknowledgments-native.test.mjs

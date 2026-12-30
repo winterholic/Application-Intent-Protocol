@@ -899,6 +899,15 @@
     "safe-number-v13/apply": "90d7c854ad4e7e28f6295dd464d9e1849edff99a0664e15747579d1298c323fb",
     "safe-number-v13/extensions": "98b28d0d1938efc3a039fe4d08142f32fe077c20a88a20d94794032456591e4d"
   },
+  "product/tests/fixtures/ordinary-conservation-disposal/app.aip": {
+    "decimal-string-v13/all-extensions": "6aefe4fd97450552891e3bac413cb0ae2f4bf638d132a556bf10f8d8d5ae1801",
+    "decimal-string-v13/apply": "7bdcee19b0f1d8e96e772844cc61b3560e7a1c741a6e9f7090e53a956907b87e",
+    "decimal-string-v13/extensions": "8c212036cf4fa71584a898fcf15b55f090dff2795f17cab2890c595363948c0b",
+    "executionDigest": "80e7878bc300919a63ba19bf0194c19ca9dd0ea5c3dcb7a934f8aa7828fdb5de",
+    "safe-number-v13/all-extensions": "8f4caf55ef80a2d59462ad7126b5fd9c7fef6fd2b0169f249b36d133e52ed825",
+    "safe-number-v13/apply": "4204414de718d67f5778f3e1813c17d5f65e4cde63aaede0b7e8fd0e9bda70cf",
+    "safe-number-v13/extensions": "fa194e80aad4d71c75333d325106daa5cd150ba5d117218c51d6a0001e9bd612"
+  },
   "product/tests/fixtures/ordinary-counter-int8/app.aip": {
     "decimal-string-v13/all-extensions": "f785858e6660ffa910cd551baeb29036fe6616870dc62094a36c84a4db91d5e6",
     "decimal-string-v13/apply": "14403da341915c73527a42a67adcb286dbb31999e0dc480c906d0f56db9bc2eb",
