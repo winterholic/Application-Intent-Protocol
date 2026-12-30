@@ -2,8 +2,6 @@
 use super::*;
 use aip_execution::read_opener::ReadCellOpener;
 
-const LEGACY_CATALOG: &str = include_str!("../../../prototype/src/schema_catalog.sql");
-
 fn legacy_idempotency(schema: &str) -> String {
     format!(
         "CREATE TABLE {schema}.aip_idem (principal text NOT NULL, key text, request text NOT NULL, result jsonb NOT NULL, PRIMARY KEY (principal, key))"
@@ -30,7 +28,7 @@ async fn legacy_plan(db: &impl GenericClient, schema: &str, facts: &Value, wire:
         return Err(err("WIRE.SCHEMA_MISMATCH", "제출한 정의와 prototype 초기화 구조가 다름"));
     }
     db.batch_execute("SET LOCAL search_path TO pg_catalog").await.map_err(|_| err("DB_CATALOG", "catalog 설정 실패"))?;
-    let text: String = db.query_one(LEGACY_CATALOG, &[&schema]).await.map_err(|_| err("DB_CATALOG", "prototype 구조 조회 실패"))?.get(0);
+    let text = spike_v2_read::catalog::relations_v1_text(db, schema).await.map_err(|_| err("DB_CATALOG", "prototype 구조 조회 실패"))?;
     let legacy: Value = serde_json::from_str(&text).map_err(|_| err("DB_CATALOG", "prototype 구조 형식 오류"))?;
     let actual = digest(&json!({"format":"prototype-catalog-v1","catalog":legacy}));
     if actual != saved_structure {

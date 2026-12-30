@@ -62,6 +62,7 @@ if (mutation === "sdk-add") writeFileSync("product/sdk/added.ts", "export const 
 if (mutation === "sdk-nested-add") { mkdirSync("product/sdk/nested"); writeFileSync("product/sdk/nested/added.ts", "export const added = true;\\n"); }
 if (mutation === "sdk-compatibility-remove") rmSync("product/sdk/compatibility.ts");
 if (mutation === "sdk-relocation") writeFileSync("product/tools/sdk-relocation.mjs", "changed relocation source\\n");
+if (mutation === "native-catalog") writeFileSync("engine/aip-read/src/schema_catalog_v1.sql", "changed catalog source\\n");
 if (mutation === "native-engine") writeFileSync("engine/aip-definition/src/lib.rs", "changed native definition\\n");
 if (mutation === "native-transport") writeFileSync("engine/aip-transport/src/lib.rs", "changed native transport\\n");
 if (mutation === "sdk-engine") writeFileSync("product/sdk/engine/cache.ts", "changed product engine\\n");
@@ -137,6 +138,26 @@ test("an unknown --profile is rejected before anything is created", (t) => {
   assert.equal(existsSync(join(root, "bundle")), false);
 });
 
+test("formal catalog owns exact frozen v1 bytes and no longer requires prototype SQL in product packaging", t => {
+  const historical = readFileSync(join(repo, "prototype/src/schema_catalog.sql"));
+  const formal = "engine/aip-read/src/schema_catalog_v1.sql";
+  assert.equal(createHash("sha256").update(historical).digest("hex"), "f4192c98a08550506b50e2e5cd1ff3b4d3b7feba4d10c0da0a921e25ee7480a4");
+  assert.deepEqual(readFileSync(join(repo, formal)), historical);
+  for (const path of ["engine/aip-read/src/external.rs", "crates/aip-migrate/src/lib.rs", "crates/aip-migrate/src/adopt.rs"]) {
+    const code = readFileSync(join(repo, path), "utf8");
+    assert.doesNotMatch(code, /prototype\/src\/schema_catalog\.sql/u);
+    assert.match(code, /catalog::relations_v1_text/u);
+  }
+  const root = fixture(t);
+  rmSync(join(root, "prototype/src/schema_catalog.sql"));
+  const result = runPackage(root);
+  assert.equal(result.status, 0, result.stderr);
+  const sourceManifest = readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8");
+  assert.ok(sourceManifest.includes("  " + formal + "\n"));
+  assert.ok(!sourceManifest.includes("  prototype/src/schema_catalog.sql\n"));
+  assertManifest(root, "SOURCE_SHA256SUMS", root);
+});
+
 test("product source inventory includes production crypto, CLI build script and SDK dependency pins", t => {
   const root = fixture(t);
   const result = runPackage(root);
@@ -169,6 +190,7 @@ for (const [mutation, culprit] of [
   ["sdk-compatibility-remove", "product/sdk/compatibility.ts"],
   ["sdk-relocation", "product/tools/sdk-relocation.mjs"],
   ["sdk-engine", "product/sdk/engine/cache.ts"],
+  ["native-catalog", "engine/aip-read/src/schema_catalog_v1.sql"],
   ["native-engine", "engine/aip-definition/src/lib.rs"],
   ["native-transport", "engine/aip-transport/src/lib.rs"],
   ["sdk-transport", "product/sdk/transport/transport.ts"],
@@ -188,7 +210,7 @@ for (const [mutation, culprit] of [
   });
 }
 
-for (const missing of ["Cargo.lock", "rust-toolchain.toml", "prototype/src/schema_catalog.sql", "crates/aip-cli/Cargo.toml",
+for (const missing of ["Cargo.lock", "rust-toolchain.toml", "engine/aip-read/src/schema_catalog_v1.sql", "crates/aip-cli/Cargo.toml",
   "crates/aip-crypto/Cargo.toml", "crates/aip-protocol/Cargo.toml", "crates/aip-protocol/src/lib.rs", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts", "product/tools/sdk-relocation.mjs"]) {
   test(`missing source input ${missing} fails before starting the SDK build`, (t) => {
     const root = fixture(t, "edit");

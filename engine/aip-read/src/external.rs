@@ -1,6 +1,6 @@
 //! External storage is never mutated by this module. Snapshots require only catalog SELECT.
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use tokio_postgres::GenericClient;
 
@@ -26,11 +26,9 @@ pub fn valid_name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 63 && !s.contains('\0')
 }
 pub async fn snapshot(db: &impl GenericClient, schema: &str) -> Result<Value, tokio_postgres::Error> {
-    let row = db.query_one(include_str!("../../../prototype/src/schema_catalog.sql"), &[&schema]).await?;
-    let text: String = row.get(0);
+    let text = crate::catalog::relations_v1_text(db, schema).await?;
     let mut v: Value = serde_json::from_str(&text).expect("catalog generates JSON");
-    let funcs=db.query("SELECT p.proname,pg_get_function_identity_arguments(p.oid),pg_get_functiondef(p.oid) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=$1 AND p.prokind='f' ORDER BY p.proname,pg_get_function_identity_arguments(p.oid)",&[&schema]).await?;
-    v["functions"] = json!(funcs.iter().map(|r| json!([r.get::<_, String>(0), r.get::<_, String>(1), r.get::<_, String>(2)])).collect::<Vec<_>>());
+    v["functions"] = crate::catalog::functions(db, schema, crate::catalog::FunctionScope::ExternalStorage).await?;
     Ok(v)
 }
 /// Fail closed on catalog failures and any external DDL drift. Called before each product request.
