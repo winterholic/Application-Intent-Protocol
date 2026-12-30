@@ -297,3 +297,30 @@ test("late fresh session check cannot overwrite a renewed generation",async()=>{
   await rejected;
   assert.deepEqual(await c.checkSession(),{actorId:"1",remainingMs:60000});
 });
+
+test("observed principal change fences earlier reads and preserves unsettled write keys",async()=>{
+  let actor="1",release!:()=>void,entered=0,ready!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve});
+  const started=new Promise<void>(resolve=>{ready=resolve});
+  const client=connect("http://spike.invalid","old",async(url,init)=>{
+    const path=new URL(String(url)).pathname;
+    const credential=new Headers(init?.headers).get("authorization");
+    if(path==="/session")return reply({ok:true,principal:{actorId:credential==="Bearer new"?"1":actor},remainingMs:60000});
+    if(credential==="Bearer old"){if(++entered===2)ready();await gate;}
+    if(path==="/read")return reply({ok:true,rows:[actor],deps:[],maxAgeMs:60000});
+    return reply({ok:true,changed:[1],unchanged:[],tags:[],replayed:true});
+  });
+  await client.session();
+  const read=client.read(query),write=client.apply(request,{key:"old-write",retries:2});
+  const readRejected=assert.rejects(read,{code:"CLIENT.SCOPE_CHANGED"});
+  const writeRejected=assert.rejects(write,WriteUnsettled);
+  await started;
+  actor="2";
+  await assert.rejects(client.checkSession(),{code:"WIRE.UNAUTHENTICATED"});
+  release();
+  await Promise.all([readRejected,writeRejected]);
+  assert.deepEqual(client.pending(),["old-write"]);
+  assert.equal(entered,2);
+  assert.equal((await client.replaceSession("new"))[0].replayed,true);
+  assert.deepEqual(client.pending(),[]);
+});
