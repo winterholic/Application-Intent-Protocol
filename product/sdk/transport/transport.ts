@@ -531,11 +531,12 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
   function verifySession() {
     if (!checking) {
       const startedGeneration = generation;
+      const credential = token;
       // A fresh session check must never expose a cached read while pending
       // or after failure. The remembered identity remains for safe renewal.
       cache.invalidate();
       cache.setDeadline(0);
-      const flight = describe(token).then(info => {
+      const flight = Promise.resolve().then(() => describe(credential)).then(info => {
         if (startedGeneration !== generation) throw new ScopeChanged("세션 확인 중 토큰이 바뀜");
         if (principal !== undefined && principal !== info.actorId) {
           throw failure("WIRE.UNAUTHENTICATED", "Verified session principal changed");
@@ -676,9 +677,12 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
   }
   async function retryPending() {
     const out = [];
+    const startedGeneration = generation;
     for (const [key, record] of [...pending]) {
+      if (startedGeneration !== generation) break;
       try {
         await ensurePrincipal();
+        if (startedGeneration !== generation) break;
         // The snapshot may outlive a concurrent discard or successful retry.
         // Recheck the exact record immediately before starting the next flight.
         if (pending.get(key) !== record) continue;
