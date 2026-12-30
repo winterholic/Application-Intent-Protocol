@@ -40,7 +40,16 @@ for(const [name,fields] of [
 ]) op(name,{...stream,...fields});
 
 const schemaCorpus=JSON.parse(readFileSync(new URL("./fixtures/public-declarations-schema-corpus.json",import.meta.url),"utf8"));
-for (const entry of schemaCorpus) cases.push(["schema: "+entry.name,{...good,declarations:entry.value},entry.expected?null:"CLIENT.PROTOCOL_ERROR"]);
+for (const entry of schemaCorpus.cases) {
+  const declarations=structuredClone(schemaCorpus.base);
+  for(const edit of entry.edits){
+    const parent=edit.path.slice(0,-1).reduce((value,key)=>value[key],declarations);
+    const key=edit.path.at(-1);
+    if(edit.remove)delete parent[key];
+    else parent[key]=structuredClone(edit.value);
+  }
+  cases.push(["schema: "+entry.name,{...good,declarations},entry.expected?null:"CLIENT.PROTOCOL_ERROR"]);
+}
 
 test("embedded SDK schema is synchronized with the single specification",()=>{
   const r=spawnSync(process.execPath,[fileURLToPath(new URL("../../tools/sync-public-declaration-schema.mjs",import.meta.url))],{encoding:"utf8",timeout:10000});
