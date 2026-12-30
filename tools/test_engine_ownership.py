@@ -1,7 +1,10 @@
 """Negative controls for the locked dependency ownership guard."""
 import importlib.util
 from pathlib import Path
+import shutil
+import tempfile
 import unittest
+from unittest.mock import patch
 
 
 spec = importlib.util.spec_from_file_location(
@@ -65,6 +68,37 @@ class EngineOwnershipTests(unittest.TestCase):
         self.assertTrue(errors(cli + [runtime], "aip-cli"))
         self.assertTrue(errors(cli, "aip-cli", poc_runtime=True))
         self.assertEqual(errors(cli + [runtime], "aip-cli", poc_runtime=True), [])
+
+
+class HistoricalCompatibilitySourceTests(unittest.TestCase):
+    def test_complete_historical_source_group_required_by_full_ownership_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # Use exact real manifests and canonical source paths from the
+            # current checkout. No compilation/connection is mocked here;
+            # this tests the actual source-ownership check directly.
+            for name, owner in guard.OWNERS.items():
+                for relative in (f"spikes/{name}/Cargo.toml", f"engine/{owner}/Cargo.toml",
+                                 f"engine/{owner}/src/lib.rs"):
+                    destination = root / relative
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(guard.ROOT / relative, destination)
+            (root / "crates/aip-protocol").mkdir(parents=True)
+            shutil.copyfile(guard.ROOT / "crates/aip-protocol/Cargo.toml",
+                            root / "crates/aip-protocol/Cargo.toml")
+            with patch.object(guard, "ROOT", root):
+                self.assertEqual(guard.check_sources(), [])
+                for name in guard.OWNERS:
+                    manifest = root / "spikes" / name / "Cargo.toml"
+                    data = manifest.read_bytes()
+                    manifest.unlink()
+                    self.assertTrue(any(name in error and "mandatory historical compatibility manifest missing" in error
+                                        for error in guard.check_sources()), name)
+                    manifest.write_bytes(data)
+                shutil.rmtree(root / "spikes")
+                errors = guard.check_sources()
+                self.assertEqual(len(errors), len(guard.OWNERS))
+                self.assertTrue(all("mandatory historical compatibility manifest missing" in error for error in errors))
 
 
 class StaticEngineOwnershipTests(unittest.TestCase):

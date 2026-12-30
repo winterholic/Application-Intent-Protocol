@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import * as packager from "../tools/app-package.mjs";
-import { FORMAL_ARTIFACT_SOURCE_FILES } from "../tools/embedded-inputs.mjs";
+import { FORMAL_ARTIFACT_SOURCE_FILES, HISTORICAL_COMPATIBILITY_SOURCE_DIRS } from "../tools/embedded-inputs.mjs";
 import { npmTarballName, releaseConfig, workspaceVersion } from "../tools/version.mjs";
 
 function fixture(t, overrides = {}, options = {}) {
@@ -553,3 +553,73 @@ test("required root lock accepts lockfile v2 exact version with build metadata",
   assert.equal((await build(f)).ok,true);
   verifySums(f.out,"SHA256SUMS");
 });
+
+function addHistoricalSources(f) {
+  for (const name of HISTORICAL_COMPATIBILITY_SOURCE_DIRS) {
+    const manifest = `${name}/Cargo.toml`;
+    f.put(join(f.root, manifest), readFileSync(new URL("../../" + manifest, import.meta.url)));
+  }
+  const sample = "spikes/spike-v5-sdk/sdk/cache.ts";
+  f.put(join(f.root, sample), readFileSync(new URL("../../" + sample, import.meta.url)));
+  return sample;
+}
+
+test("application package accepts a formal-only checkout and keeps the full compatibility inventory when present", async t => {
+  const formal = fixture(t);
+  assert.equal(existsSync(join(formal.root, "spikes")), false);
+  assert.equal((await build(formal)).ok, true);
+  const formalSource = readFileSync(join(formal.out, "SOURCE_SHA256SUMS"), "utf8");
+  assert.doesNotMatch(formalSource, /  spikes\//u);
+  verifySums(formal.out, "SHA256SUMS");
+
+  const complete = fixture(t);
+  const sample = addHistoricalSources(complete);
+  assert.equal((await build(complete)).ok, true);
+  const fullSource = readFileSync(join(complete.out, "SOURCE_SHA256SUMS"), "utf8");
+  for (const name of [...HISTORICAL_COMPATIBILITY_SOURCE_DIRS.map(path => `${path}/Cargo.toml`), sample]) {
+    const digest = createHash("sha256").update(readFileSync(join(complete.root, name))).digest("hex");
+    assert.ok(fullSource.includes(`${digest}  ${name}\n`), name);
+  }
+  assert.equal(formalSource, fullSource.split("\n").filter(line => !line.includes("  spikes/")).join("\n"));
+  verifySums(complete.out, "SHA256SUMS");
+});
+
+for (const name of HISTORICAL_COMPATIBILITY_SOURCE_DIRS) {
+  test(`app package rejects partial historical source group before engine build: ${name}`, async t => {
+    const f = fixture(t);
+    addHistoricalSources(f);
+    rmSync(join(f.root, name), { recursive: true });
+    await assert.rejects(build(f), e => e.code === "SOURCE_MISSING" && e.stage === "source-manifest" && e.message.includes(name));
+    assert.equal(f.commands.some(c => c.program === "cargo"), false);
+    assert.equal(existsSync(f.out), false);
+  });
+}
+
+test("app package rejects a missing manifest in a present historical wrapper", async t => {
+  const f = fixture(t);
+  addHistoricalSources(f);
+  const name = "spikes/spike-v5-sdk/Cargo.toml";
+  rmSync(join(f.root, name));
+  await assert.rejects(build(f), e => e.code === "SOURCE_MISSING" && e.stage === "source-manifest" && e.message.includes(name));
+  assert.equal(f.commands.some(c => c.program === "cargo"), false);
+  assert.equal(existsSync(f.out), false);
+});
+
+for (const mutation of ["partial", "all", "manifest", "file"]) {
+  test(`app package rejects historical ${mutation} mutation during SDK build`, async t => {
+    const f = fixture(t);
+    const sample = addHistoricalSources(f);
+    const run = (program, args, stage) => {
+      const result = f.run(program, args, stage);
+      if (stage === "sdk-build") {
+        if (mutation === "partial") rmSync(join(f.root, "spikes/spike-v5-sdk"), { recursive: true });
+        if (mutation === "all") rmSync(join(f.root, "spikes"), { recursive: true });
+        if (mutation === "manifest") rmSync(join(f.root, "spikes/spike-v5-sdk/Cargo.toml"));
+        if (mutation === "file") f.put(join(f.root, sample), "changed historical compatibility input\n");
+      }
+      return result;
+    };
+    await assert.rejects(build(f, run), e => e.code === "SOURCE_CHANGED" && e.stage === "source-manifest");
+    assert.equal(existsSync(f.out), false);
+  });
+}
