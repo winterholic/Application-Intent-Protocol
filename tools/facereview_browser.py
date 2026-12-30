@@ -7,7 +7,7 @@ PLANNED = {('user',label) for label in ['login','main','search','bookmarks','myp
 
 
 def check_browser_report(report):
-    from facereview_oracle import sensitive_fields
+    from verification_receipts import sensitive_fields
     errors=sensitive_fields(report)
     if report.get('scope')!='original-browser' or report.get('aip_ported') is not False or report.get('ml')!='not-executed' or report.get('complete') is not False:
         errors.append('Scope must remain partial original-browser with ML/AIP unexecuted')
