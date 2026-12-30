@@ -258,7 +258,7 @@ Python `test_ui_host.py` 19/19 통과(RED: `ModuleNotFoundError: No module named
 
 [Linux worker jobs 39236890861](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/39236890861) 원시 로그에서 Mailpit 메일 전달·동일 endpoint 복구 2 passed, 중요 주제의 페이지 경계·moderation 정렬 1 passed, UI·메일 단위 20 passed를 확인했다. 기존 포팅 suite는 8개 중 7 passed/1 failed다. 실제 UI→SDK→AIP→PG·검색 일관성·권한·프로비저닝은 통과했지만 CLI의 초기 Welcome Topic `post_count` 조회가 `WIRE.DEADLINE_EXCEEDED`로 실패했다. PostgreSQL은 동일 쿼리에 statement timeout을 기록했다.
 
-제한 시간·정책을 완화하지 않고, 같은 정의·정본 seed·쿼리를 쓰는 `flaskbb_read_plan`에서 JIT on/off EXPLAIN ANALYZE를 별도 측정한다. JIT 원인은 측정 전 가설이다. 이 실패를 전체 7.5.3 성공으로 바꾸지 않으며 다음 CI 원시 결과로 판정한다. 아래의 증분별 대기 표시는 당시 이력이다.
+제한 시간·정책을 완화하지 않고, 같은 정의·정본 seed·쿼리를 쓰는 이전 앱별 실행계획 진단(이력 5c8c203)에서 JIT on/off EXPLAIN ANALYZE를 별도 측정한다. JIT 원인은 측정 전 가설이다. 이 실패를 전체 7.5.3 성공으로 바꾸지 않으며 다음 CI 원시 결과로 판정한다. 아래의 증분별 대기 표시는 당시 이력이다.
 
 ## 2026-10-19 main 통합 후 독립 검증
 
@@ -598,3 +598,6 @@ F01 read regression은 [porting/flaskbb/tests/aip-read.test.mjs](tests/aip-read.
 
 
 정제 참고: 현재 공통 설치·마이그레이션/식별자 조회·삭제·principal 보존 계약의 필수 테스트는 독립적인 product/tests/ordinary-metrology-registry-native.test.mjs이다. 앱 자체의 원본 동등성은 별도 기존 검증으로 남으며, 이전 시험은 Git 이력 9b1d8dc에서 확인할 수 있다.
+
+
+현재 공통 실행계획/JIT/로컬 기한 검증은 crates/aip-migrate/tests/ordinary_visibility_read_plan.rs의 독립 관측소·저수지 보고서로 수행한다. 이전 고비용 앱 쿼리 자체의 원시 비용 및 측정치는 위 역사적 기록과 Git 이력 5c8c203에서 확인하며, 동일 수치 또는 원본 ORM 동등성을 주장하지 않는다.
