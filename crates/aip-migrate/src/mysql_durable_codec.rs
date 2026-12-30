@@ -5,6 +5,13 @@
 use mysql_async::Value as MyValue;
 use serde_json::Value;
 
+/// MariaDB/InnoDB can reject a current locking read against an older snapshot.
+/// This is neither a duplicate-key mismatch nor evidence of a committed mutation.
+/// Do not retry a statement inside the same caller-owned transaction.
+pub(crate) fn snapshot_conflict(error: &mysql_async::Error) -> bool {
+    matches!(error, mysql_async::Error::Server(server) if server.code == 1020)
+}
+
 pub(crate) fn text(value: Option<&MyValue>) -> Option<String> {
     match value? {
         MyValue::Bytes(bytes) => String::from_utf8(bytes.clone()).ok(),

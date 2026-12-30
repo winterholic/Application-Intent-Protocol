@@ -17,6 +17,9 @@ use serde_json::Value;
 const NEVER: &str = "'9999-12-31 23:59:59.999999'";
 
 fn db(error: mysql_async::Error) -> Error {
+    if crate::mysql_durable_codec::snapshot_conflict(&error) {
+        return Error::SnapshotConflict;
+    }
     Error::Database(match &error {
         mysql_async::Error::Server(server) => format!("mysql errno {}", server.code),
         _ => "mysql connection error".to_string(),

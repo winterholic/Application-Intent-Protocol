@@ -11,8 +11,8 @@
 //! * Every deadline comes from the database clock (`UTC_TIMESTAMP(6)`).
 //! * A duplicate insert under the idempotency key is read back with a locking read, because a plain read in a repeatable-read
 //!   transaction would not see the row another transaction just committed.
-pub use aip_execution::durable_admission::MESSAGE_MAX_PAYLOAD_BYTES as MAX_PAYLOAD_BYTES;
 use crate::mysql_durable_codec::{after, int, text};
+pub use aip_execution::durable_admission::MESSAGE_MAX_PAYLOAD_BYTES as MAX_PAYLOAD_BYTES;
 use aip_execution::durable_admission::{
     MESSAGE_MAX_DELIVERIES as MAX_DELIVERIES, MESSAGE_MAX_PAGE_SIZE as MAX_PAGE_SIZE, MessageOwnerLimit, prepare_message, validate_message_claim,
     validate_message_nack, validate_message_scope,
@@ -33,6 +33,9 @@ type DeadRow = (String, String, String, Option<String>, i32, i32, Option<String>
 const ISO: &str = "'%Y-%m-%dT%H:%i:%s.%fZ'";
 
 fn db(error: mysql_async::Error) -> Error {
+    if crate::mysql_durable_codec::snapshot_conflict(&error) {
+        return Error::SnapshotConflict;
+    }
     Error::Database(match &error {
         mysql_async::Error::Server(server) => format!("mysql errno {}", server.code),
         _ => "mysql connection error".to_string(),

@@ -228,6 +228,8 @@ async fn mysql_workflow_replay_sees_committed_duplicate_after_repeatable_read_sn
     let mut connection = h.conn().await;
     let mut opts = TxOpts::default();
     opts.with_isolation_level(IsolationLevel::RepeatableRead);
+    let strict: Option<(String, String)> = connection.query_first("SHOW VARIABLES LIKE 'innodb_snapshot_isolation'").await.unwrap();
+    let strict = strict.is_some_and(|(_, value)| value == "ON");
     let mut old = connection.start_transaction(opts).await.unwrap();
     let count: Option<u64> = old.query_first(format!("SELECT COUNT(*) FROM {META}.aip_jobs")).await.unwrap();
     assert_eq!(count, Some(0));
@@ -239,11 +241,25 @@ async fn mysql_workflow_replay_sees_committed_duplicate_after_repeatable_read_sn
     writer.commit().await.unwrap();
     let mut changed = request.clone();
     changed.actor += 1;
-    assert_eq!(h.store.start(&mut old, changed, &spec).await, Err(Error::IdempotencyConflict));
-    let replay = h.store.start(&mut old, request, &spec).await.unwrap();
+    let rejected = h.store.start(&mut old, changed.clone(), &spec).await;
+    let replay = if strict {
+        assert_eq!(rejected, Err(Error::SnapshotConflict));
+        old.rollback().await.unwrap();
+        let mut fresh = connection.start_transaction(TxOpts::default()).await.unwrap();
+        assert_eq!(h.store.start(&mut fresh, changed, &spec).await, Err(Error::IdempotencyConflict));
+        let replay = h.store.start(&mut fresh, request, &spec).await.unwrap();
+        fresh.commit().await.unwrap();
+        replay
+    } else {
+        assert_eq!(rejected, Err(Error::IdempotencyConflict));
+        let replay = h.store.start(&mut old, request, &spec).await.unwrap();
+        old.commit().await.unwrap();
+        replay
+    };
     assert_eq!(replay.id, committed.id);
     assert!(replay.replayed);
-    old.commit().await.unwrap();
+    let count: Option<u64> = other.query_first(format!("SELECT COUNT(*) FROM {META}.aip_jobs")).await.unwrap();
+    assert_eq!(count, Some(1));
     let count: Option<u64> = other.query_first(format!("SELECT COUNT(*) FROM {META}.aip_workflow_steps")).await.unwrap();
     assert_eq!(count, Some(2));
     assert!(h.jobs.claim(&mut other, "worker").await.unwrap().is_none());

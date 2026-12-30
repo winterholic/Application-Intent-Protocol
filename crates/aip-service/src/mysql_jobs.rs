@@ -151,6 +151,7 @@ fn store_error(error: aip_execution::Error) -> &'static str {
         aip_execution::Error::InvalidRun => "WIRE.BAD_VALUE",
         aip_execution::Error::IdempotencyConflict => "WIRE.IDEMPOTENCY_MISMATCH",
         aip_execution::Error::PayloadTooLarge => "WIRE.PAYLOAD_TOO_LARGE",
+        aip_execution::Error::SnapshotConflict => unavailable("mysql errno 1020"),
         other => unavailable(&format!("{other:?}")),
     }
 }
@@ -185,7 +186,7 @@ fn message_error(error: aip_execution::messages::Error) -> &'static str {
     use aip_execution::messages::Error;
     match error {
         Error::IdempotencyConflict => "WIRE.IDEMPOTENCY_MISMATCH",
-        Error::Database(_) => "WIRE.DB_UNAVAILABLE",
+        Error::Database(_) | Error::SnapshotConflict => "WIRE.DB_UNAVAILABLE",
         Error::PayloadTooLarge => "WIRE.PAYLOAD_TOO_LARGE",
         _ => "WIRE.BAD_VALUE",
     }

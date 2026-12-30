@@ -611,3 +611,23 @@ async fn consumer_reconnect_redelivers_unacked_message_and_requires_application_
         assert_eq!((row.get::<_, String>(0).as_str(), row.get::<_, i32>(1)), (expected_state, expected_deliveries));
     }
 }
+
+#[tokio::test]
+async fn postgres_message_snapshot_conflict_requires_fresh_transaction() {
+    let mut db = Db::new().await;
+    let store = db.store();
+    let schema = db.schema.clone();
+    let other = Db::second_client().await;
+    let input = message("snapshot", "key", json!({"value":1}));
+    let old = db.client.build_transaction().isolation_level(tokio_postgres::IsolationLevel::RepeatableRead).start().await.unwrap();
+    assert_eq!(old.query_one(&format!("SELECT count(*) FROM {schema}.aip_messages"), &[]).await.unwrap().get::<_, i64>(0), 0);
+    let committed = store.enqueue(&other, input.clone()).await.unwrap();
+    assert_eq!(store.enqueue(&old, input.clone()).await, Err(Error::SnapshotConflict));
+    old.rollback().await.unwrap();
+    let fresh = db.client.transaction().await.unwrap();
+    let changed = message("snapshot", "key", json!({"value":2}));
+    assert_eq!(store.enqueue(&fresh, changed).await, Err(Error::IdempotencyConflict));
+    assert_eq!(store.enqueue(&fresh, input).await.unwrap().id, committed.id);
+    fresh.commit().await.unwrap();
+    assert_eq!(other.query_one(&format!("SELECT count(*) FROM {schema}.aip_messages"), &[]).await.unwrap().get::<_, i64>(0), 1);
+}

@@ -573,13 +573,25 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
     // repeatable-read snapshot predates its creation.
     let mut opts = aip_migrate::mysql_driver::mysql_async::TxOpts::default();
     opts.with_isolation_level(aip_migrate::mysql_driver::mysql_async::IsolationLevel::RepeatableRead);
+    let strict: Option<(String, String)> = conn.query_first("SHOW VARIABLES LIKE 'innodb_snapshot_isolation'").await.unwrap();
+    let strict = strict.is_some_and(|(_, value)| value == "ON");
     let mut old = conn.start_transaction(opts).await.unwrap();
     let before: Option<u64> = old.query_first(format!("SELECT COUNT(*) FROM `{META}`.aip_message_queue WHERE queue='snapshot'")).await.unwrap();
     assert_eq!(before, Some(0));
     let mut other = harness.conn().await;
     let committed = store.enqueue(&mut other, message("owner-a", "snapshot", "key", json!({"v":1}))).await.unwrap();
-    assert_eq!(store.enqueue(&mut old, message("owner-a", "snapshot", "key", json!({"v":1}))).await.unwrap(), committed);
-    old.commit().await.unwrap();
+    let replay = store.enqueue(&mut old, message("owner-a", "snapshot", "key", json!({"v":1}))).await;
+    if strict {
+        assert_eq!(replay, Err(MessageError::SnapshotConflict));
+        old.rollback().await.unwrap();
+        let mut fresh = conn.start_transaction(aip_migrate::mysql_driver::mysql_async::TxOpts::default()).await.unwrap();
+        assert_eq!(store.enqueue(&mut fresh, message("owner-a", "snapshot", "key", json!({"v":2}))).await, Err(MessageError::IdempotencyConflict));
+        assert_eq!(store.enqueue(&mut fresh, message("owner-a", "snapshot", "key", json!({"v":1}))).await.unwrap(), committed);
+        fresh.commit().await.unwrap();
+    } else {
+        assert_eq!(replay.unwrap(), committed);
+        old.commit().await.unwrap();
+    }
 
     let expiring = store.enqueue(&mut conn, message("owner-a", "expiry-fence", "key", json!(null))).await.unwrap();
     let expired_lease = store.claim(&mut conn, "owner-a", "expiry-fence", "worker", 30_000).await.unwrap().unwrap();
@@ -1323,6 +1335,8 @@ async fn mysql_job_replay_sees_committed_duplicate_after_repeatable_read_snapsho
     let mut connection = h.conn().await;
     let mut opts = TxOpts::default();
     opts.with_isolation_level(IsolationLevel::RepeatableRead);
+    let strict: Option<(String, String)> = connection.query_first("SHOW VARIABLES LIKE 'innodb_snapshot_isolation'").await.unwrap();
+    let strict = strict.is_some_and(|(_, value)| value == "ON");
     let mut old = connection.start_transaction(opts).await.unwrap();
     let count: Option<u64> = old.query_first(format!("SELECT COUNT(*) FROM {META}.aip_jobs")).await.unwrap();
     assert_eq!(count, Some(0));
@@ -1331,13 +1345,27 @@ async fn mysql_job_replay_sees_committed_duplicate_after_repeatable_read_snapsho
     let committed = h.store.enqueue(&mut other, request.clone()).await.unwrap();
     let mut changed = request.clone();
     changed.actor += 1;
-    assert_eq!(h.store.enqueue(&mut old, changed).await, Err(Error::IdempotencyConflict));
+    let rejected = h.store.enqueue(&mut old, changed.clone()).await;
     let mut replay_request = request;
     replay_request.max_attempts = 5;
-    let replay = h.store.enqueue(&mut old, replay_request).await.unwrap();
+    let replay = if strict {
+        assert_eq!(rejected, Err(Error::SnapshotConflict));
+        old.rollback().await.unwrap();
+        let mut fresh = connection.start_transaction(TxOpts::default()).await.unwrap();
+        assert_eq!(h.store.enqueue(&mut fresh, changed).await, Err(Error::IdempotencyConflict));
+        let replay = h.store.enqueue(&mut fresh, replay_request).await.unwrap();
+        fresh.commit().await.unwrap();
+        replay
+    } else {
+        assert_eq!(rejected, Err(Error::IdempotencyConflict));
+        let replay = h.store.enqueue(&mut old, replay_request).await.unwrap();
+        old.commit().await.unwrap();
+        replay
+    };
     assert_eq!(replay.id, committed.id);
     assert!(replay.replayed);
-    old.commit().await.unwrap();
+    let count: Option<u64> = other.query_first(format!("SELECT COUNT(*) FROM {META}.aip_jobs")).await.unwrap();
+    assert_eq!(count, Some(1));
     let lease = h.store.claim(&mut other, "worker").await.unwrap().unwrap();
     assert_eq!(lease.run_id.to_string(), committed.id);
     assert!(h.store.fail(&mut other, &lease, "WIRE.TEST_FAILURE").await.unwrap());

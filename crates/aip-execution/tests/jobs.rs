@@ -990,3 +990,29 @@ async fn operator_settlement_uses_portable_documents_and_atomic_ledger_receipts(
     tx.rollback().await.unwrap();
     assert_eq!(settlement::history(&db.client, &schema, Some(&id), 10).await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn postgres_job_snapshot_conflict_requires_fresh_transaction() {
+    let mut db = Db::new().await;
+    let store = db.store();
+    let schema = db.schema.clone();
+    let (other, connection) = tokio_postgres::connect(DB, NoTls).await.unwrap();
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let request = new_run("snapshot-replay", json!({"value":1}));
+    let old = db.client.build_transaction().isolation_level(tokio_postgres::IsolationLevel::RepeatableRead).start().await.unwrap();
+    assert_eq!(old.query_one(&format!("SELECT count(*) FROM {schema}.aip_jobs"), &[]).await.unwrap().get::<_, i64>(0), 0);
+    let committed = store.enqueue(&other, request.clone()).await.unwrap();
+    assert_eq!(store.enqueue(&old, request.clone()).await, Err(Error::SnapshotConflict));
+    old.rollback().await.unwrap();
+    let fresh = db.client.transaction().await.unwrap();
+    let mut changed = request.clone();
+    changed.actor += 1;
+    assert_eq!(store.enqueue(&fresh, changed).await, Err(Error::IdempotencyConflict));
+    let replay = store.enqueue(&fresh, request).await.unwrap();
+    assert_eq!(replay.id, committed.id);
+    assert!(replay.replayed);
+    fresh.commit().await.unwrap();
+    assert_eq!(other.query_one(&format!("SELECT count(*) FROM {schema}.aip_jobs"), &[]).await.unwrap().get::<_, i64>(0), 1);
+}

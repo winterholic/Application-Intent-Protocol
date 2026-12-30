@@ -27,6 +27,9 @@ const LEASE_MS: i64 = 30_000;
 const ISO: &str = "'%Y-%m-%dT%H:%i:%s.%fZ'";
 
 fn db(error: mysql_async::Error) -> Error {
+    if crate::mysql_durable_codec::snapshot_conflict(&error) {
+        return Error::SnapshotConflict;
+    }
     Error::Database(match &error {
         mysql_async::Error::Server(server) => format!("mysql errno {}", server.code),
         _ => "mysql connection error".to_string(),

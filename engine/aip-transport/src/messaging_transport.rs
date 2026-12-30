@@ -1,12 +1,12 @@
 use aip_execution::messages::{Error, MessageLease, MessageStore, NewMessage};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio_postgres::GenericClient;
 
 type Result<T> = std::result::Result<T, &'static str>;
 fn error(e: Error) -> &'static str {
     match e {
         Error::IdempotencyConflict => "WIRE.IDEMPOTENCY_MISMATCH",
-        Error::Database(_) => "WIRE.DB_UNAVAILABLE",
+        Error::Database(_) | Error::SnapshotConflict => "WIRE.DB_UNAVAILABLE",
         Error::PayloadTooLarge => "WIRE.PAYLOAD_TOO_LARGE",
         _ => "WIRE.BAD_VALUE",
     }
