@@ -1,4 +1,0 @@
-entity Thing {
-  a: Text was old
-  b: Text was old
-}

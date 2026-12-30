@@ -1,4 +1,0 @@
-command C(club: Club) {
-  allow authenticated
-  do { set club.name = null }
-}

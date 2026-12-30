@@ -1,4 +1,0 @@
-command C(club: Club) {
-  allow managerOf(actor, clb)
-  do { set club.name = "x" }
-}

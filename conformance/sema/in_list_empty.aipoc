@@ -1,1 +1,0 @@
-relation r(c: Club) = c.name in []

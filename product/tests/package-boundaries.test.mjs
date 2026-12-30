@@ -10,7 +10,7 @@ import { npmTarballName, releaseConfig, workspaceVersion } from "../tools/versio
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const sourceDirectories = [
-  "crates/aip-execution", "crates/aip-cli", "crates/aip-service", "crates/aip-auth", "crates/aip-migrate", "crates/aip-contract", "crates/aip-crypto",
+  "crates/aip-execution", "crates/aip-cli", "crates/aip-service", "crates/aip-auth", "crates/aip-migrate", "crates/aip-contract", "crates/aip-crypto", "crates/aip-protocol",
   "crates/aip-syntax", "crates/aip-sema", "crates/aip-ir", "crates/aip-pg", "crates/aip-plan", "crates/aip-runtime",
   "engine/aip-definition", "engine/aip-read", "engine/aip-write", "engine/aip-worker", "engine/aip-codegen", "engine/aip-transport", "engine/aip-dev-checks",
   "spikes/spike-v1-fixture", "spikes/spike-v2-read", "spikes/spike-v3-write", "spikes/spike-v4-worker",
@@ -53,6 +53,7 @@ if (mutation === "example") writeFileSync("prototype/example/app.aip", "changed 
 if (mutation === "binary") writeFileSync("target/debug/aip", "replacement executable\\n");
 if (mutation === "crypto") writeFileSync("crates/aip-crypto/src/lib.rs", "changed product input\\n");
 if (mutation === "crypto-add") writeFileSync("crates/aip-crypto/src/new_source.rs", "added product input\\n");
+if (mutation === "protocol") writeFileSync("crates/aip-protocol/src/lib.rs", "changed protocol input\\n");
 if (mutation === "cli-build") writeFileSync("crates/aip-cli/build.rs", "changed build input\\n");
 if (mutation === "sdk-pin") writeFileSync("spikes/spike-0-ts/package.json", "changed compiler pin\\n");
 if (mutation === "sdk-lock") writeFileSync("spikes/spike-0-ts/package-lock.json", "changed compiler lock\\n");
@@ -141,7 +142,7 @@ test("product source inventory includes production crypto, CLI build script and 
   const result = runPackage(root);
   assert.equal(result.status, 0, result.stderr);
   const sourceManifest = readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8");
-  for (const path of ["crates/aip-crypto/Cargo.toml", "crates/aip-crypto/src/lib.rs", "crates/aip-cli/build.rs",
+  for (const path of ["crates/aip-crypto/Cargo.toml", "crates/aip-crypto/src/lib.rs", "crates/aip-cli/build.rs", "crates/aip-protocol/Cargo.toml", "crates/aip-protocol/src/lib.rs",
     "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts", "product/tools/sdk-relocation.mjs"]) {
     const actual = createHash("sha256").update(readFileSync(join(root, path))).digest("hex");
     assert.ok(sourceManifest.includes(`${actual}  ${path}\n`), path);
@@ -158,6 +159,7 @@ for (const [mutation, culprit] of [
   ["binary", "target/debug/aip"],
   ["crypto", "crates/aip-crypto/src/lib.rs"],
   ["crypto-add", "crates/aip-crypto/src/new_source.rs"],
+  ["protocol", "crates/aip-protocol/src/lib.rs"],
   ["cli-build", "crates/aip-cli/build.rs"],
   ["sdk-pin", "spikes/spike-0-ts/package.json"],
   ["sdk-lock", "spikes/spike-0-ts/package-lock.json"],
@@ -187,7 +189,7 @@ for (const [mutation, culprit] of [
 }
 
 for (const missing of ["Cargo.lock", "rust-toolchain.toml", "prototype/src/schema_catalog.sql", "crates/aip-cli/Cargo.toml",
-  "crates/aip-crypto/Cargo.toml", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts", "product/tools/sdk-relocation.mjs"]) {
+  "crates/aip-crypto/Cargo.toml", "crates/aip-protocol/Cargo.toml", "crates/aip-protocol/src/lib.rs", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts", "product/tools/sdk-relocation.mjs"]) {
   test(`missing source input ${missing} fails before starting the SDK build`, (t) => {
     const root = fixture(t, "edit");
     const original = readFileSync(join(root, "product/sdk/index.ts"), "utf8");

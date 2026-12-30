@@ -1,9 +1,0 @@
-# Main-specific existing offline Decimal operation schema projection
-
-Exact main base `644294f55f22799f37f2245ab0db3e9fd57fb0c6` tree `7e66cb95fa7cbe018d431214e9cdaac6339a652f`; candidate code `27f19987526b54e0b5e42c017d9aac1738ae5650` tree `115cedcc1279d83043eab7ed6929578dfb02b71a`. Core projection script was byte-identical to stage, and old-main projection test differs only in original actual CLI fixture path `spikes/spike-v6-transport/tests/fixtures/operations.aip` instead of stage crates path; preserved. Existing neighboring Python infrastructure SDK old-path module docstring unchanged. Exact 9/9 original main files and 2/2 final candidate blobs verified. Scope strictly offline projection of existing sync/none-effect operation with existing canonical Decimal string value domain. No new REST route, declaration, public wire, SDK runtime/auth, gate/checklist or formal release change.
-
-Actual unchanged main baseline offline tests 2 errors (Decimal unsupported), unsupported-domain control pass. Exact candidate `python3 -m unittest -v scripts.test_generate_operation_openapi` 3 offline PASS, 3 actual CLI SKIP (no current native CLI available), ~9.9s. Actual jsonschema4.26 and exact current Python 3.12 SDK scalar validator, same 67,944 expected positive/negative comparisons (all 779 precision/scale combinations, both wire modes and nullability). Full existing operation request/success schema and unknown/malformed descriptor refusal, lossless Decimal sign/precision/scale, no binary JSON number. Existing two native CLI tests unchanged, new actual catalog/explain test added but NOT_RUN while current exact CLI unavailable. No native generated SDK/DB/REST declaration or RC claim.
-
-Exact candidate modified blobs:
-- `scripts/generate-operation-openapi.py` `bed21a09831741633b8452748d2c0c896e9c92d5`
-- `scripts/test_generate_operation_openapi.py` `ea0aa644900a1492bfc35aa5eebdf71d10d65cc8`

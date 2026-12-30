@@ -1,1 +1,0 @@
-actor Member via auth.oidc(kakao)

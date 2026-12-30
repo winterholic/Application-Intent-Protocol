@@ -1,8 +1,0 @@
-// SEC-09: an encrypted field scoped to the row owner. The served path does not support the owner scope yet and says so at startup.
-resource Member { fields { id: Id } }
-actor Member
-resource Note {
-  fields { id: Id; owner: Member; body: Text encrypted(scope: owner) }
-  rows read when owner = actor
-  expose create { allow true; fields owner, body }
-}

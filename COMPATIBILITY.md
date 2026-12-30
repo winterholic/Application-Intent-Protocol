@@ -5,7 +5,7 @@
 ## 읽는 법
 
 - **엔진·SDK 버전**: Cargo workspace 버전이 원천이다. Core(`aip`), TypeScript SDK, Python SDK는 같은 숫자를 쓴다(lockstep). Python의 사전 릴리스 표기만 PEP 440(`1.0.0rc1`)으로 다르다.
-- **protocol**: `crates/aip-contract`의 `PROTOCOL_VERSION`. 계약 문서(`GET /aip/describe`)의 `protocol` 필드와 생성 binding 헤더 주석에 실린다. **major가 호환 경계다.** 같은 major 안에서는 계약 문서에 선택 필드를 더하는 변경만 허용한다. 필드 제거, 의미 변경, 오류 코드 삭제는 major를 올린다. 오류 코드 레지스트리(`spec/wire-errors.md`)는 추가가 minor, 삭제가 major다.
+- **protocol**: `crates/aip-protocol`의 `PROTOCOL_VERSION` (`aip-contract`에서 기존 이름으로 재노출). 계약 문서(`GET /aip/describe`)의 `protocol` 필드와 생성 binding 헤더 주석에 실린다. **major가 호환 경계다.** 같은 major 안에서는 계약 문서에 선택 필드를 더하는 변경만 허용한다. 필드 제거, 의미 변경, 오류 코드 삭제는 major를 올린다. 오류 코드 레지스트리(`spec/wire-errors.md`)는 추가가 minor, 삭제가 major다.
 - **Core IR**: `crates/aip-ir`의 `CORE_IR_VERSION`. 정의가 의미 분석을 거쳐 만들어지는 Core IR의 직렬화 태그다. 배포 저널에 저장되므로 protocol과 따로 움직인다(아래 "올리지 않은 표지").
 - **앱 매니페스트**: `aip.app.json`의 `$schema`. 형식 번호는 정수로 독립 증가한다.
 - **패키지 형식**: 앱 패키지 `BUILD.json`의 `format`.
