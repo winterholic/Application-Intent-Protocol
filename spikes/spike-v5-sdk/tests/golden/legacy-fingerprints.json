@@ -2078,6 +2078,48 @@
       "tsModule": "1ae34b23400f970a7727fce57909980f5f305484c08d2ef2bf1207db49cf0773"
     }
   },
+  "product/tests/fixtures/ordinary-report-utc-boundary/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "53464c12941e6b16473018dce142546f155d476c7a6078c3bdc23215b19e6b43",
+      "apply": "d541369a9c7223624d639b3c3018eafbeb246edefd91cc6b7e0bb48f72317152",
+      "extensions": "53464c12941e6b16473018dce142546f155d476c7a6078c3bdc23215b19e6b43",
+      "tsModule": "c738ba6c8df57783d341e20f4be7adc683449e027c2a2163caac26fad846d83e"
+    },
+    "executionDigest": "a19c54bb2dc9984ebdc72f0b91ed1e0e9603ce3570eb3e9e18d4d7064ddd8707",
+    "legacy": {
+      "all-extensions": "cceba222f0c3cc30886616cdaeec804dfaf3f3188b7db44e661ac11df58d33a8",
+      "apply": "234b3d69377524c64d5a32808b7091ddf01cf97a7cafabc891dc7cc66f1ce87d",
+      "extensions": "cceba222f0c3cc30886616cdaeec804dfaf3f3188b7db44e661ac11df58d33a8",
+      "tsModule": "f3d7c1336a50177a1a458bdb1d43d9b63e33b11c69a853f55975b1f369401d6b"
+    },
+    "safe-number-v13": {
+      "all-extensions": "d7af1a7f62a5b012c10a6c71b3e266267d6f982193b169bc2bea1dd383df57b7",
+      "apply": "4c3622ee9dd31e24302d86bdd86ad1f8b30b04cbef8b6d6499ef6584eba0e22b",
+      "extensions": "d7af1a7f62a5b012c10a6c71b3e266267d6f982193b169bc2bea1dd383df57b7",
+      "tsModule": "918ba12f777d01b381a858fed67d1b1c822be2c2a31080ef1cf277676eed7a43"
+    }
+  },
+  "product/tests/fixtures/ordinary-restoration-exhibits/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "12a703fed2d5397d1e6a7db358d658f5d22d9f81f071150ea5b7f99cad2da1de",
+      "apply": "7358f8258fa8cad96307a9751cb51f6235209645aac90469914e3b2a131964e2",
+      "extensions": "12a703fed2d5397d1e6a7db358d658f5d22d9f81f071150ea5b7f99cad2da1de",
+      "tsModule": "a6523700d72ca914f1bccc60340600a5938d7b8967ba89022e0e4c657a5d3b82"
+    },
+    "executionDigest": "af523ee54b525e9f68b9de7bd9e360efb7b54d4bdaa2b51eca2c91d42db2e429",
+    "legacy": {
+      "all-extensions": "43535de22899a6b577ef5f90bf3ab0b9100cfde24f8f0cafb4322a8e635472d0",
+      "apply": "67b8e2f60e47b28af646f1218a99f7fc9d935212f3f312f90ba9af0253e6cad4",
+      "extensions": "43535de22899a6b577ef5f90bf3ab0b9100cfde24f8f0cafb4322a8e635472d0",
+      "tsModule": "b5ebe42ac00e83926c0559df9fa02029b06a9616e8c45af94348444675f9bc24"
+    },
+    "safe-number-v13": {
+      "all-extensions": "469c247edaee9e1538ce84a681e1a7480326fb15562418c1e12acc80b0bd170b",
+      "apply": "92b554617165483568dd617c79e367586298d8776e9de0266afa0613f20f630d",
+      "extensions": "469c247edaee9e1538ce84a681e1a7480326fb15562418c1e12acc80b0bd170b",
+      "tsModule": "b93af6b2248188da7e098eefbe1ff6562feef3b83028aee8b8d016f2fe298325"
+    }
+  },
   "product/tests/fixtures/sdk-semantics/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "5a7d6be6e9bf9a2caa99cbdf7bca8b8121e2633c8e767b0e35529ce109cf296b",
