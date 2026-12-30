@@ -20,14 +20,14 @@ Node와 Python 확장이 서버와 맺는 계약을 실제 코드와 시험 기�
 | 서버 보장 | 입출력 검증, 호출 예산, 취소, 정산, worker 수명 | 7, 8절 |
 | worker와 서버의 frame protocol | stdin/stdout JSON 줄 4종 | **내부** (9절) |
 
-서버는 worker 소스를 실행 파일에 포함하고 `-e`/`-c` 인자로 interpreter에 넘긴다(`spikes/spike-v4-worker/src/lib.rs`의 `NODE_WORKER`, `PYTHON_WORKER`). `workers.runtime_executable`은 interpreter만 바꾸므로 구버전 worker와 신버전 엔진이 섞이는 설정은 없다. 호환 약속이 필요한 쪽은 **확장 모듈과 서버** 사이다.
+서버는 worker 소스를 실행 파일에 포함하고 `-e`/`-c` 인자로 interpreter에 넘긴다(`engine/aip-worker/src/lib.rs`의 `NODE_WORKER`, `PYTHON_WORKER`). `workers.runtime_executable`은 interpreter만 바꾸므로 구버전 worker와 신버전 엔진이 섞이는 설정은 없다. 호환 약속이 필요한 쪽은 **확장 모듈과 서버** 사이다.
 
 ## 3. 확장 모듈 계약 (1.0 안정)
 
 - 모듈은 `workers.directory` 아래 `<module>.mjs`(Node) 또는 `<module>.py`(Python)이고 정의의 `implementation "<module>.<function>"`이 함수를 고른다. 서버 하나는 `workers.language` 하나만 쓴다.
 - 함수는 `(input, ctx)`를 받는다. Node는 동기 또는 `async`, Python은 동기 함수 또는 `async def`다. 반환값은 JSON으로 직렬화되는 값이어야 하고 선언한 `output`과 맞아야 한다(7절).
 - **stdout은 frame 채널이다. 확장 코드는 stdout에 쓰지 않는다.** Node의 `console.log`, Python의 `print`는 stdout에 쓰므로 그 호출은 `WIRE.WORKER_FAILED`로 끝난다. 로그는 stderr(`console.error`, `print(..., file=sys.stderr)`)로 보낸다. 서버는 stderr 마지막 20줄을 진단용으로만 보관하고 호출자에게 보내지 않는다.
-- worker는 호출마다 새로 시작해 호출이 끝나면 멈춘다(`spikes/spike-v6-transport/src/operation.rs`, `write_extension.rs`, `durable.rs`, `stream_transport.rs`의 `try_start_configured`와 `stop_checked`). 모듈 전역 상태는 한 호출 안에서만 산다. 호출 사이에 남는 상태에 의존하지 않는다.
+- worker는 호출마다 새로 시작해 호출이 끝나면 멈춘다(`engine/aip-transport/src/operation.rs`, `write_extension.rs`, `durable.rs`, `stream_transport.rs`의 `try_start_configured`와 `stop_checked`). 모듈 전역 상태는 한 호출 안에서만 산다. 호출 사이에 남는 상태에 의존하지 않는다.
 - Python worker는 `python -P`로 시작하므로 확장 폴더가 `sys.path`에 없다. 형제 모듈은 파일 경로로 직접 읽는다([설명](MANAGED-EXECUTION.md#저장과-운영-경계)).
 
 ### ABI 선언과 호환 정책

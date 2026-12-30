@@ -396,7 +396,7 @@ This section records the contract, its history and the migration. Decided 2026-1
 
 | | Rule | Where |
 |---|---|---|
-| Default count | Applies the source `rows read` as a `FILTER` (`COUNT(CASE WHEN ...)` on MySQL). Hidden-row addition and caller filters cannot change or probe it. A source without `rows read` denies every row, so the count is always 0 and the check reports `DEF.ADVISORY_COUNT_SOURCE_UNREADABLE` | `spikes/spike-v2-read/src/plan.rs` `measure`, `sema.rs` `aggregate` |
+| Default count | Applies the source `rows read` as a `FILTER` (`COUNT(CASE WHEN ...)` on MySQL). Hidden-row addition and caller filters cannot change or probe it. A source without `rows read` denies every row, so the count is always 0 and the check reports `DEF.ADVISORY_COUNT_SOURCE_UNREADABLE` | `engine/aip-read/src/plan.rs` `measure`, `sema.rs` `aggregate` |
 | `release count public` | Explicit opt-in to the former behavior. A public count without `where` reports `DEF.ADVISORY_PUBLIC_COUNT`; one whose `where` reads the caller's `input` over hidden rows reports `DEF.ADVISORY_PUBLIC_COUNT_INPUT`; a tenant-unscoped one reports `DEF.ADVISORY_TENANT_UNSCOPED_COUNT` | `sema.rs`, `policy_advice.rs` |
 | Caller-filter oracle | A **public** count (or another measure) with `callerFilter read` over a source with `rows read` must have a `where` that implies the policy, or `aip service check` fails with `DEF.CALLER_FILTER_POLICY_REQUIRED` (an error, with or without `--dev-checks`). The check is structural: the whole policy, or one branch of a policy written `A or B`, must be an AND term of `where`. A default count is not affected because it filters by `rows read` itself | `sema.rs` `aggregate` |
 

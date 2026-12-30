@@ -57,7 +57,7 @@ rate limiting과 RAG는 앱 schema 이름의 digest로 파생한 별도 `aip_inf
 | `outbox_unhandled_days` | `null`(보존) | handler가 없는 topic의 outbox 행을, 쓴 뒤 이 기간이 지나면 지운다. 운영자가 DB에서 직접 읽는 행일 수 있어 기본은 지우지 않는다. handler가 있는 topic의 미전달 행은 job이 받아야 할 행이므로 이 설정과 무관하게 지우지 않는다 |
 | `events_days` | `null`(보존) | 발행 뒤 이 기간이 지난 이벤트. stream마다 최근 1,000개만 남기는 개수 상한은 이 설정과 별개로 항상 적용된다. 지운 범위의 cursor는 빈 구간이 아니라 `WIRE.CURSOR_EXPIRED`를 받는다. 멱등 key 장부와 stream head는 유지한다 |
 
-한계: outbox 행 정리는 id 순서로 가장 오래된 행부터 한 번에 1,000개씩 최대 10번 지우고 첫 번째로 젊은 행에서 멈춘다. `aip_events`의 `created_at`에는 index가 없어(앱 migration 지문을 바꾸지 않으려는 선택) 이벤트 정리는 10분마다 events 테이블을 한 번 훑고 한 번에 최대 1,000개 stream을 처리한다. 이벤트가 수백만 건인 서비스는 이 비용을 감안해 `events_days`를 켠다. 근거 테스트는 `spikes/spike-v6-transport/src/durable.rs`의 `retention_tests`와 `crates/aip-execution/tests/events.rs`다.
+한계: outbox 행 정리는 id 순서로 가장 오래된 행부터 한 번에 1,000개씩 최대 10번 지우고 첫 번째로 젊은 행에서 멈춘다. `aip_events`의 `created_at`에는 index가 없어(앱 migration 지문을 바꾸지 않으려는 선택) 이벤트 정리는 10분마다 events 테이블을 한 번 훑고 한 번에 최대 1,000개 stream을 처리한다. 이벤트가 수백만 건인 서비스는 이 비용을 감안해 `events_days`를 켠다. 근거 테스트는 `engine/aip-transport/src/durable.rs`의 `retention_tests`와 `crates/aip-execution/tests/events.rs`다.
 
 ## 디렉터리 hosting
 
@@ -273,7 +273,7 @@ macOS `MacSandbox`는 deny 목록 방식이라 시스템 경로 읽기는 열려
 | GCS ADC 어댑터 (Node/Python) | 제외 | `product/providers/`. 소비자 서버 프로젝트가 `@google-cloud/storage` 또는 `google-cloud-storage`를 직접 설치한다. | [providers](providers/README.md) |
 | JS/TS SDK `@aip/sdk` | 런타임 의존성 없음 | 없음 | `product/tools/build-sdk.mjs`의 package.json |
 | W3C `traceparent` 수신·전파 | 포함. 헤더 파싱과 task-local뿐이라 의존성이 늘지 않는다. | 없음 | `crates/aip-execution/src/trace_context.rs` |
-| OpenTelemetry exporter (OTLP/HTTP) | 포함. 별도 무거운 SDK 대신 기존 `reqwest` 기반 OTLP/HTTP JSON v1 규격으로 구현. 기본 off. | 없음. `otlp` 설정으로 활성화. | `spikes/spike-v6-transport/src/otlp.rs` |
+| OpenTelemetry exporter (OTLP/HTTP) | 포함. 별도 무거운 SDK 대신 기존 `reqwest` 기반 OTLP/HTTP JSON v1 규격으로 구현. 기본 off. | 없음. `otlp` 설정으로 활성화. | `engine/aip-transport/src/otlp.rs` |
 
 `aip-cli`의 의존 crate 수는 기본 빌드 293개, `external-brokers` 392개, `poc-runtime` 358개, 둘 다 켜면 450개다(`cargo tree -p aip-cli --locked -e normal --prefix none --features <목록> | sort -u | wc -l`, 2026-10-13 측정). 기본 빌드에는 mysql 의존성이 전혀 포함되지 않는다(`cargo tree -p aip-cli -e normal | grep -i mysql` 0건).
 
@@ -294,7 +294,7 @@ Spring처럼 PostgreSQL과 MySQL 모두 선택한 라이브러리 의존성으�
 - `--config`가 없으면 정의와 어댑터만 본다. 이때 설정이 필요한 기능은 `ready`가 아니라 `declared`로 표시하고 `activatable`은 `null`이다. 설정을 읽지 않고 준비됐다고 말하지 않기 위해서다.
 - `--live`는 대상 환경만 아는 것을 읽기 전용으로 확인한다: 이 호스트의 worker 실행기(격리 도구와 node/python 런타임), PostgreSQL 연결과 배포 marker(`serve`의 기동 검사와 같은 함수), 정의가 바뀌었을 때 `migrate`가 만들 계획의 digest·단계 수·차단 여부, `compatibility` manifest와 marker의 일치. 정의가 바뀐 경우 `Int` 범위가 새로 생기거나 바뀐 필드마다 범위 밖에 있는 기존 행 수(`live.rangeCheck`)를 세어 `RANGE_EXISTING_ROWS` 경고로 알린다(범위는 새 쓰기의 규칙이라 `migrate`는 이 행들을 검사하지 않는다). DB 주소와 비밀 값은 출력하지 않는다. MySQL은 `adopt-external`의 계획 출력이 같은 역할이라 live 확인을 하지 않고 `checked:false`로 알린다.
 - 기능마다 `status`(`ready`·`blocked`·`declared`·`unused`), `adapterSupported`, `builtIn`(cargo feature), `requires`(설정 키와 외부 인프라), `activatable`, `unmet`(코드, 메시지, 해결 방향), `support`(SUPPORT.md 행 번호와 분류: `supported`·`conditional`·`excluded`·`not-classified`)이 있다. `not-classified`는 SUPPORT.md가 그 기능을 따로 다루지 않는다는 뜻이며 지원한다는 뜻이 아니다.
-- 한 출처: 정의가 쓰는 기능의 어댑터 지원은 공개 기능 레지스트리(`aip service catalog --public`의 `featureCatalog`, `spikes/spike-v5-sdk/src/public_catalog.rs`)를, 운영 설정 섹션의 어댑터 지원과 거부 문구는 `crates/aip-service/src/preflight.rs`의 `SECTIONS` 표를 쓴다. `serve`(PostgreSQL), MySQL의 `serve`, 암호화 필드 거부는 이 표를 그대로 읽으므로 사전 검사와 기동이 같은 코드(`PRIVACY_UNSUPPORTED`, `CREDENTIALS_UNSUPPORTED`, `ENCRYPTION_ADAPTER_UNSUPPORTED`, `DB_ADAPTER_UNSUPPORTED` 등)를 낸다. 표의 SUPPORT.md 분류는 단위 시험이 `product/SUPPORT.md`의 행과 대조한다.
+- 한 출처: 정의가 쓰는 기능의 어댑터 지원은 공개 기능 레지스트리(`aip service catalog --public`의 `featureCatalog`, `engine/aip-codegen/src/public_catalog.rs`)를, 운영 설정 섹션의 어댑터 지원과 거부 문구는 `crates/aip-service/src/preflight.rs`의 `SECTIONS` 표를 쓴다. `serve`(PostgreSQL), MySQL의 `serve`, 암호화 필드 거부는 이 표를 그대로 읽으므로 사전 검사와 기동이 같은 코드(`PRIVACY_UNSUPPORTED`, `CREDENTIALS_UNSUPPORTED`, `ENCRYPTION_ADAPTER_UNSUPPORTED`, `DB_ADAPTER_UNSUPPORTED` 등)를 낸다. 표의 SUPPORT.md 분류는 단위 시험이 `product/SUPPORT.md`의 행과 대조한다.
 - 사전 검사가 재현하는 기동 검사: 어댑터와 cargo feature, 트리거(schedule·webhook·outbox)·job 정책·file policy·file scan·job pool 설정(`aip-service`가 만드는 객체와 서버 `listen`의 정적 검증을 같은 함수로), 예약 경로 목록(`RESERVED_ROUTES`), 암호화 설정, 정의의 `http.<name>`·`model.<name>` grant와 `workers.integrations`·`models`의 이름 일치, `workers`와 그 디렉터리, SDK(TypeScript·Python) 생성 가능 여부, PostgreSQL 관리형 init 호환성.
 - `serve`는 막지 않지만 사전 검사가 막는 구성(job 또는 worker 구현을 선언했는데 `workers`가 없음)은 서버가 시작한 뒤 stderr에 `{"event":"startup_warning","level":"warn","code":"WORKERS_REQUIRED",...}` 한 줄을 남긴다. stdout의 첫 줄은 그대로 `listening` 이벤트이고, 시작을 거부할 때의 stderr는 오류 한 줄 그대로다.
 - 하지 않는 것: 운영 인프라 테이블(rate limit, outbox, audit, privacy, 객체 ledger)이 만들어져 있는지는 보지 않는다. `serve`는 권한이 있으면 만들고 없으면 거부하며, `aip service provision`이 같은 일을 한다. 외부 IdP, S3/GCS, broker, Redis/Mongo의 실제 접속도 확인하지 않는다.
