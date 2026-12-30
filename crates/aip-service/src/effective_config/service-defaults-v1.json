@@ -43,10 +43,16 @@
         "/derived/realtime_slots/value": 32,
         "/derived/job_slots/value": 2,
         "/derived/job_pool_count/value": 1,
-        "/derived/job_pool_mode/value": "all-queues"
+        "/derived/job_pool_mode/value": "all-queues",
+        "/fields/auth.provisioning.enabled/value": false,
+        "/fields/auth.provisioning.require_email_verified/value": true,
+        "/fields/auth.provisioning.fixed_defaults.activated/value": true,
+        "/fields/credentials.enabled/value": false
       },
       "absent": [
-        "/fields/socketio.max_packet_bytes"
+        "/fields/socketio.max_packet_bytes",
+        "/fields/credentials.access_ttl_secs",
+        "/fields/credentials.mail.enabled"
       ]
     },
     {
@@ -60,9 +66,16 @@
         "/fields/socketio.ping_interval_ms/value": 25000,
         "/fields/socketio.ping_timeout_ms/value": 20000,
         "/fields/socketio.connect_timeout_ms/value": 5000,
-        "/fields/socketio.max_lifetime_ms/value": 21600000
+        "/fields/socketio.max_lifetime_ms/value": 21600000,
+        "/fields/auth.provisioning.enabled/value": false,
+        "/fields/auth.provisioning.require_email_verified/value": true,
+        "/fields/auth.provisioning.fixed_defaults.activated/value": true,
+        "/fields/credentials.enabled/value": false
       },
-      "absent": []
+      "absent": [
+        "/fields/credentials.access_ttl_secs",
+        "/fields/credentials.mail.enabled"
+      ]
     },
     {
       "id": "explicit-null",
@@ -84,12 +97,18 @@
         "/fields/retention.events_days/value": null,
         "/fields/retention.events_days/source": "explicit-null",
         "/derived/job_pool_mode/value": "all-queues",
-        "/derived/job_slots/value": 2
+        "/derived/job_slots/value": 2,
+        "/fields/auth.provisioning.enabled/value": false,
+        "/fields/auth.provisioning.require_email_verified/value": true,
+        "/fields/auth.provisioning.fixed_defaults.activated/value": true,
+        "/fields/credentials.enabled/value": false
       },
       "absent": [
         "/fields/rate_limit.limit",
         "/fields/rate_limit.window_ms",
-        "/fields/socketio.max_packet_bytes"
+        "/fields/socketio.max_packet_bytes",
+        "/fields/credentials.access_ttl_secs",
+        "/fields/credentials.mail.enabled"
       ]
     },
     {
@@ -137,9 +156,16 @@
         "/jobPolicy/overrides/0/max_attempts/value": 5,
         "/jobPolicy/overrides/0/retry_uncaught_errors/value": false,
         "/jobPolicy/overrides/1/max_attempts/value": 3,
-        "/jobPolicy/overrides/1/retry_uncaught_errors/value": true
+        "/jobPolicy/overrides/1/retry_uncaught_errors/value": true,
+        "/fields/auth.provisioning.enabled/value": false,
+        "/fields/auth.provisioning.require_email_verified/value": true,
+        "/fields/auth.provisioning.fixed_defaults.activated/value": true,
+        "/fields/credentials.enabled/value": false
       },
-      "absent": []
+      "absent": [
+        "/fields/credentials.access_ttl_secs",
+        "/fields/credentials.mail.enabled"
+      ]
     }
   ]
 }
