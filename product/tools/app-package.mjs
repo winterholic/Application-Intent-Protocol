@@ -76,7 +76,7 @@ async function sourceSnapshot(root) {
       for (const name of (await readdir(path)).sort()) {
         if (!["target", "node_modules", "__pycache__", ".git", ".cache", "dist"].includes(name)) await collect(join(path, name));
       }
-    } else if (info.isFile() && (/\.(?:rs|toml|lock|sql|ts|tsx|js|mjs|json|py|aip|yaml|yml|service)$/u.test(path) || ["Dockerfile", "dockerignore"].includes(basename(path)) || ["LICENSE", "product/sdk/README.md"].includes(portable(relative(root, path))))) {
+    } else if (info.isFile() && (/\.(?:rs|toml|lock|sql|ts|tsx|js|mjs|json|py|aip|yaml|yml|service)$/u.test(path) || ["Dockerfile", "dockerignore"].includes(basename(path)) || ["LICENSE", "product/sdk/README.md", ".cargo/config"].includes(portable(relative(root, path))))) {
       const name = portable(relative(root, path));
       if (/[\\\r\n\0]/u.test(name)) fail("UNSAFE_FILENAME", "엔진 source 파일 이름에 허용되지 않는 문자가 있습니다", "source-manifest");
       files.set(name, hash(await readFile(path)));

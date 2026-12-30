@@ -271,6 +271,16 @@ async function collectManifestSources() {
       throw new PackageFailure("SOURCE_MISSING", `source 입력이 없습니다: ${cargoName}`, "source-manifest");
     }
     files.add(cargoName);
+    // Cargo recognizes crate-local build.rs and standalone lockfiles outside
+    // src/. Include them when present; explicit mandatory inputs stay listed.
+    for (const extra of ["build.rs", "Cargo.lock"]) {
+      const extraPath = join(path, extra);
+      const extraInfo = await stat(extraPath).catch(error => {
+        if (error.code === "ENOENT") return undefined;
+        throw error;
+      });
+      if (extraInfo?.isFile()) files.add(relative(repoDir, extraPath).split(sep).join("/"));
+    }
   }
   for (const entry of manifestFiles.filter((name) => plainFile(name) || name.endsWith(".aip") || name.endsWith(".mjs") || name.endsWith(".py") || name.endsWith(".ts"))) {
     files.add(entry);
@@ -278,6 +288,15 @@ async function collectManifestSources() {
   // The public SDK entrypoint re-exports sibling modules. Track the whole
   // source subtree so future modules cannot evade the before/after snapshot.
   await collectSourceTree(join(repoDir, "product", "sdk"), files);
+  // A checkout can select Cargo settings without touching a Rust file.
+  // Optional when absent, but tracked for additions/removals during packaging.
+  await collectSourceTree(join(repoDir, ".cargo"), files);
+  // Cargo also accepts the extensionless historical configuration filename.
+  const legacyCargoConfig = join(repoDir, ".cargo", "config");
+  if (await stat(legacyCargoConfig).then(info => info.isFile()).catch(error => {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  })) files.add(".cargo/config");
   return [...files].sort();
 }
 
@@ -291,7 +310,7 @@ async function collectSourceTree(directory, files) {
     if (entry.isDirectory()) {
       if (entry.name === "target" || entry.name === "node_modules" || entry.name === "__pycache__") continue;
       await collectSourceTree(path, files);
-    } else if (entry.isFile() && /\.(?:rs|ts|tsx|js|mjs|py|sql)$/u.test(entry.name)) {
+    } else if (entry.isFile() && /\.(?:rs|ts|tsx|js|mjs|py|sql|toml|lock|json|aip|yaml|yml)$/u.test(entry.name)) {
       files.add(relative(repoDir, path).split(sep).join("/"));
     }
   }

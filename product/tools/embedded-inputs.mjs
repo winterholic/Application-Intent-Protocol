@@ -6,6 +6,7 @@ import { join } from "node:path";
 // compatibility-sensitive resources only by walking optional directories.
 // Keep the registry itself in the provenance inventory.
 export const FORMAL_ARTIFACT_SOURCE_FILES = Object.freeze([
+  "crates/aip-service/src/effective_config/service-defaults-v1.json",
   "engine/aip-definition/src/syntax_card.rs",
   "engine/aip-definition/examples/sensor-network.aip",
   "engine/aip-definition/examples/equipment-maintenance.aip",

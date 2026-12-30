@@ -170,6 +170,28 @@ test("app provenance records every formal artifact and the sole registry byte fo
   }
 });
 
+for (const config of [".cargo/config", ".cargo/config.toml"]) {
+  test("app provenance includes " + config, async t => {
+    const f = fixture(t);
+    const value = "[build]\n";
+    f.put(join(f.root, config), value);
+    assert.equal((await build(f)).ok, true);
+    const source = readFileSync(join(f.out, "SOURCE_SHA256SUMS"), "utf8");
+    assert.ok(source.includes(createHash("sha256").update(value).digest("hex") + "  " + config + "\n"));
+  });
+  test("app packaging refuses a changed " + config, async t => {
+    const f = fixture(t);
+    f.put(join(f.root, config), "[build]\n");
+    const run = (program, args, stage) => {
+      const result = f.run(program, args, stage);
+      if (stage === "sdk-build") f.put(join(f.root, config), "[build]\n# changed\n");
+      return result;
+    };
+    await assert.rejects(build(f, run), e => e.code === "SOURCE_CHANGED" && e.stage === "source-manifest");
+    assert.equal(existsSync(f.out), false);
+  });
+}
+
 for (const name of FORMAL_ARTIFACT_SOURCE_FILES) {
   test(`app package rejects missing formal artifact ${name} before engine build`, async t => {
     const f = fixture(t);

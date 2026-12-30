@@ -74,6 +74,11 @@ if (mutation === "native-bootstrap") rmSync("engine/aip-worker/src/bootstrap.rs"
 if (mutation === "native-registry") writeFileSync("product/tools/embedded-inputs.mjs", "changed registry source\\n");
 if (mutation === "native-worker") writeFileSync("engine/aip-worker/workers/worker.py", "changed embedded worker\\n");
 if (mutation === "native-catalog") writeFileSync("engine/aip-read/src/schema_catalog_v1.sql", "changed catalog source\\n");
+if (mutation === "service-defaults") writeFileSync("crates/aip-service/src/effective_config/service-defaults-v1.json", "changed defaults\\n");
+if (mutation === "service-defaults-remove") rmSync("crates/aip-service/src/effective_config/service-defaults-v1.json");
+if (mutation === "crate-build-add") writeFileSync("crates/aip-service/build.rs", "fn main() {}\\n");
+if (mutation === "cargo-config-add") { mkdirSync(".cargo", { recursive: true }); writeFileSync(".cargo/config.toml", "[build]\\n"); }
+if (mutation === "nested-data-add") writeFileSync("engine/aip-definition/src/added.json", "{}\\n");
 if (mutation === "native-engine") writeFileSync("engine/aip-definition/src/lib.rs", "changed native definition\\n");
 if (mutation === "native-transport") writeFileSync("engine/aip-transport/src/lib.rs", "changed native transport\\n");
 if (mutation === "sdk-engine") writeFileSync("product/sdk/engine/cache.ts", "changed product engine\\n");
@@ -272,6 +277,11 @@ for (const [mutation, culprit] of [
   ["native-registry", "product/tools/embedded-inputs.mjs"],
   ["native-worker", "engine/aip-worker/workers/worker.py"],
   ["native-catalog", "engine/aip-read/src/schema_catalog_v1.sql"],
+  ["service-defaults", "crates/aip-service/src/effective_config/service-defaults-v1.json"],
+  ["service-defaults-remove", "crates/aip-service/src/effective_config/service-defaults-v1.json"],
+  ["crate-build-add", "crates/aip-service/build.rs"],
+  ["cargo-config-add", ".cargo/config.toml"],
+  ["nested-data-add", "engine/aip-definition/src/added.json"],
   ["native-engine", "engine/aip-definition/src/lib.rs"],
   ["native-transport", "engine/aip-transport/src/lib.rs"],
   ["sdk-transport", "product/sdk/transport/transport.ts"],
@@ -318,6 +328,44 @@ for (const missing of ["Cargo.lock", "rust-toolchain.toml", ...FORMAL_ARTIFACT_S
 }
 
 // Include already-present sibling and nested modules, not just changes during a build.
+test("product inventory records embedded default contract and build-time data inputs", t => {
+  const root = fixture(t);
+  const added = [
+    [".cargo/config", "[build]\n"],
+    [".cargo/config.toml", "[build]\n"],
+    ["crates/aip-service/build.rs", "fn main() {}\n"],
+    ["engine/aip-definition/src/extra.json", "{}\n"],
+    ["engine/aip-definition/src/extra.aip", "fixture\n"],
+  ];
+  for (const [name, content] of added) {
+    mkdirSync(dirname(join(root, name)), { recursive: true });
+    writeFileSync(join(root, name), content);
+  }
+  const result = runPackage(root);
+  assert.equal(result.status, 0, result.stderr);
+  const source = readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8");
+  for (const name of ["crates/aip-service/src/effective_config/service-defaults-v1.json", ...added.map(([name]) => name)]) {
+    const digest = createHash("sha256").update(readFileSync(join(root, name))).digest("hex");
+    assert.ok(source.includes(digest + "  " + name + "\n"), name);
+  }
+  assertManifest(root, "SOURCE_SHA256SUMS", root);
+});
+
+test("missing embedded service defaults fail before SDK build", t => {
+  const root = fixture(t, "edit");
+  const path = "crates/aip-service/src/effective_config/service-defaults-v1.json";
+  const original = readFileSync(join(root, "product/sdk/index.ts"), "utf8");
+  rmSync(join(root, path));
+  const result = runPackage(root);
+  assert.equal(result.status, 1, result.stdout);
+  const failure = JSON.parse(result.stderr);
+  assert.equal(failure.code, "SOURCE_MISSING");
+  assert.equal(failure.stage, "source-manifest");
+  assert.ok(failure.message.includes(path), failure.message);
+  assert.equal(readFileSync(join(root, "product/sdk/index.ts"), "utf8"), original);
+  assert.equal(existsSync(join(root, "bundle")), false);
+});
+
 test("product SDK source inventory includes additional nested TypeScript source", t => {
   const root = fixture(t);
   const path = "product/sdk/nested/extra.ts";
