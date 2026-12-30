@@ -311,7 +311,7 @@ declarations.operations.ask.lifetime; // "stream"
 info = client.declarations()   # {"contractFingerprint", "idWire", "declarations", "runtime"?}
 ```
 
-두 SDK는 응답이 `aip-public-declarations/1` 계약과 정확히 같지 않으면 통째로 거절한다(`CLIENT.PROTOCOL_ERROR`). 고정한 지문과 다르면 `WIRE.CONTRACT_MISMATCH`다. 반환값은 TypeScript에서 deep freeze, Python에서 복사본이다. 선언은 권한이 아니며 호출 때 인가한다. 자세한 내용은 [DEVELOPER-WORKFLOW](DEVELOPER-WORKFLOW.md)와 [FEATURE-CATALOG](FEATURE-CATALOG.md).
+두 SDK는 공개 선언의 최상위와 resource·operation·workflow·scalar 등 하위 구조를 [공개 선언 JSON Schema](../spec/public-declarations.schema.json)의 규칙으로 검사하며, 검사에 실패한 응답을 통째로 거절한다(`CLIENT.PROTOCOL_ERROR`). 스키마가 명시하지 않은 하위 제약이나 실제 권한까지 검증하는 것은 아니다. 두 SDK에 내장한 스키마는 원본에서 생성하며 `node tools/sync-public-declaration-schema.mjs`가 불일치를 검사한다. 고정한 지문과 다르면 `WIRE.CONTRACT_MISMATCH`다. 반환값은 TypeScript에서 deep freeze, Python에서 복사본이다. 선언은 권한이 아니며 호출 때 인가한다. 자세한 내용은 [DEVELOPER-WORKFLOW](DEVELOPER-WORKFLOW.md)와 [FEATURE-CATALOG](FEATURE-CATALOG.md).
 
 ## Python 호출 SDK
 
