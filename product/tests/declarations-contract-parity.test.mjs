@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { validateDeclarations, DECLARATIONS_VERSION } from "../sdk/transport/declarations.ts";
 
 const fingerprint = "a".repeat(64);
@@ -38,7 +39,15 @@ for(const [name,fields] of [
   ["stream zero bytes",{maxBytes:0}],["stream priority",{priority:"high"}]
 ]) op(name,{...stream,...fields});
 
-test("both public declaration SDKs agree on operation-level schema and envelope admission",()=>{
+const schemaCorpus=JSON.parse(readFileSync(new URL("./fixtures/public-declarations-schema-corpus.json",import.meta.url),"utf8"));
+for (const entry of schemaCorpus) cases.push(["schema: "+entry.name,{...good,declarations:entry.value},entry.expected?null:"CLIENT.PROTOCOL_ERROR"]);
+
+test("embedded SDK schema is synchronized with the single specification",()=>{
+  const r=spawnSync(process.execPath,[fileURLToPath(new URL("../../tools/sync-public-declaration-schema.mjs",import.meta.url))],{encoding:"utf8",timeout:10000});
+  assert.equal(r.status,0,r.stderr || r.stdout);
+});
+
+test("both public declaration SDKs agree on nested schema and envelope admission",()=>{
   const corpus=cases.map(([name,input,expected])=>({name,input,expected}));
   const python=spawnSync("python3",["-c",`
 import json, sys
