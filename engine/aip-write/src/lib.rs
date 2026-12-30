@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
 use tokio_postgres::{types::ToSql, Client, Transaction};
 
+pub mod composite;
 pub mod conflict;
 pub mod consent_gate;
 pub mod delegation;
@@ -2540,12 +2541,7 @@ pub fn bundle_ops(req: &Value) -> Result<&Vec<Value>, Reject> {
     let o = req.as_object().ok_or(bad("요청은 객체"))?;
     keys(o, &["atomic"], "묶음 요청")?;
     let ops = o.get("atomic").and_then(Value::as_array).ok_or(bad("atomic 배열 필요"))?;
-    if ops.is_empty() {
-        return Err(bad("atomic에 연산이 하나는 있어야 함"));
-    }
-    if ops.len() > BUNDLE_MAX_OPS {
-        return rej("WIRE.BULK_LIMIT", format!("묶음의 연산 {}개 > 상한 {BUNDLE_MAX_OPS}", ops.len()));
-    }
+    composite::validate_operation_count(ops.len())?;
     Ok(ops)
 }
 
@@ -2681,44 +2677,8 @@ pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: 
 /// The same validated plan and conservative target-row budget used by execution.
 /// The budget counts requested target slots, not actual changed rows or effects.
 pub fn bundle_plan_with_bound<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: IdWire) -> Result<(Vec<OpPlan<'a>>, usize), Reject> {
-    // The planner is also public and can be called without bundle_ops.
-    if ops.is_empty() {
-        return Err(bad("atomic에 연산이 하나는 있어야 함"));
-    }
-    if ops.len() > BUNDLE_MAX_OPS {
-        return rej("WIRE.BULK_LIMIT", format!("묶음의 연산 {}개 > 상한 {BUNDLE_MAX_OPS}", ops.len()));
-    }
+    let (composes, rows) = composite::plan_admission(facts, ops, wire, compose_plan)?;
     let mut plan: Vec<OpPlan<'a>> = Vec::with_capacity(ops.len());
-    // 대상 행 수 상한과 compose 계획은 DB에 닿기 전에 모두 본다(검토 D-3). where 대상은 실제 수를 모르므로 선언한 상한으로 센다.
-    let mut rows = 0usize;
-    let mut composes: Vec<Option<ComposePlan<'a>>> = Vec::with_capacity(ops.len());
-    for op in ops {
-        let m = op.as_object().ok_or(bad("연산은 객체"))?;
-        let mut compose = None;
-        rows += if m.contains_key("apply") {
-            let name = m.get("apply").and_then(Value::as_str).unwrap_or("");
-            let (res, tr) = name.split_once('.').unwrap_or(("", ""));
-            let ex = &facts["resources"][res]["exposeApply"][tr];
-            match m.get("target").and_then(|t| t.get("ids")).and_then(Value::as_array) {
-                Some(ids) => ids.len(),
-                // `target.created`는 행 하나다. 선언한 bulk 상한으로 세면 상한 계산이 과대해진다.
-                None if m.get("target").is_some_and(|t| t.get("created").is_some()) => 1,
-                None => ex["bulkMaxRows"].as_u64().unwrap_or(1) as usize,
-            }
-        } else if m.contains_key("compose") {
-            // compose 연산은 `{compose, targets, steps}` 하나다. 안에 다시 compose를 둘 수 없다(단계는 transition·create뿐이라 모르는 키로 거절).
-            let planned = compose_plan(facts, op, wire)?;
-            let n = planned.ids.len() * planned.steps.len();
-            compose = Some(planned);
-            n
-        } else {
-            1
-        };
-        composes.push(compose);
-    }
-    if rows > BUNDLE_MAX_ROWS {
-        return rej("WIRE.BULK_LIMIT", format!("묶음의 대상 행 {rows}개 > 상한 {BUNDLE_MAX_ROWS}"));
-    }
     let mut composes = composes.into_iter();
     for (at, op) in ops.iter().enumerate() {
         let m = op.as_object().ok_or(bad("연산은 객체"))?;
@@ -3056,9 +3016,7 @@ pub fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Resul
         return rej("WIRE.BULK_LIMIT", format!("조합의 단계 {}개 > 상한 {COMPOSE_MAX_STEPS}", steps.len()));
     }
     // 단계마다 대상 행 전체를 건드리므로 행 수는 대상 수 × 단계 수다.
-    if ids.len() * steps.len() > BUNDLE_MAX_ROWS {
-        return rej("WIRE.BULK_LIMIT", format!("조합의 대상 행 {}개 > 상한 {BUNDLE_MAX_ROWS}", ids.len() * steps.len()));
-    }
+    composite::compose_row_bound(ids.len(), steps.len())?;
     let mut plan = vec![];
     for st in steps {
         let m = st.as_object().ok_or(bad("단계는 객체"))?;
@@ -3079,6 +3037,9 @@ pub fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Resul
             if facts["resources"][res]["exposeApply"][t]["internal"] == true {
                 return rej("WIRE.NOT_EXPOSED", format!("`{res}.{t}`는 공개된 쓰기 동작이 아님"));
             }
+            // A compose step carries no parameters. Refuse at planning time,
+            // before locking targets or executing an earlier step.
+            composite::validate_transition_step(facts, res, t)?;
             plan.push(Step::Tr(t, on_self));
         } else {
             keys(m, &["create", "values"], "create 단계")?;
@@ -3288,11 +3249,7 @@ async fn compose_exec(
                 } else {
                     ids.clone()
                 };
-                // parameterized actions use bundle.apply, whose values/expect/input are checked by apply_op.
-                // 판정 SQL이 `input.<이름>`을 풀 수 없으므로 judge보다 먼저 거절한다.
-                if ["patch", "expect", "input"].iter().any(|key| facts["resources"][res]["transitions"][t].get(*key).is_some()) {
-                    return rej("WIRE.BAD_VALUE", "patch/expect/input 전이는 values/expect/input을 제공하는 bundle.apply로 호출해야 함");
-                }
+                composite::validate_transition_step(facts, res, t)?;
                 let j = judge(tx, facts, res, t, &TargetSpec::Ids(step_ids), bulk, &Value::Null, caller, false, knobs, None).await?;
                 let decided = Caller { actor_id: caller.actor_id, now: j.now.clone() };
                 let effect_targets = effect_targets_at_transition_start(tx, facts, res, t, &j.change, &decided, knobs).await?;
@@ -3315,9 +3272,7 @@ async fn compose_exec(
             }
         }
     }
-    if !cp["sameScope"].is_null() && (scopes[0].is_none() || scopes.iter().any(|s| *s != scopes[0])) {
-        return rej("WIRE.NOT_SAME_SCOPE", "대상들이 같은 범위가 아님");
-    }
+    composite::validate_scope(cp, &scopes)?;
     Ok(out)
 }
 

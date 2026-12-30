@@ -2023,10 +2023,7 @@ fn plan_mysql_compose<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Res
                 if *on_self {
                     return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL compose selfRow not supported");
                 }
-                if ["patch", "expect", "input"].iter().any(|key| facts["resources"][plan.res]["transitions"][*tr].get(*key).is_some()) {
-                    return rej("WIRE.BAD_VALUE", "parameterized transition requires bundle.apply");
-                }
-                validate_conditional_update_effects(facts, plan.res, tr)?;
+                 validate_conditional_update_effects(facts, plan.res, tr)?;
                 refuse_limited_arithmetic(facts, plan.res, tr)?;
             }
             Step::Create(target, values) => {
@@ -2055,33 +2052,7 @@ fn plan_mysql_compose<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Res
 
 fn plan_bundle<'a>(facts: &'a Value, req: &'a Value, knobs: &Knobs, wire: IdWire) -> Result<Vec<BundleOp<'a>>, Reject> {
     let ops = spike_v3_write::bundle_ops(req)?;
-    // The row cap is checked before the database is touched; a where target counts by its declared cap.
-    let mut rows = 0usize;
-    let mut composes = Vec::with_capacity(ops.len());
-    for op in ops {
-        let m = op.as_object().ok_or_else(|| bad("연산은 객체"))?;
-        let mut compose = None;
-        rows += if m.contains_key("apply") {
-            let name = m.get("apply").and_then(Value::as_str).unwrap_or("");
-            let (res, tr) = name.split_once('.').unwrap_or(("", ""));
-            match m.get("target").and_then(|t| t.get("ids")).and_then(Value::as_array) {
-                Some(ids) => ids.len(),
-                None if m.get("target").is_some_and(|t| t.get("created").is_some()) => 1,
-                None => facts["resources"][res]["exposeApply"][tr]["bulkMaxRows"].as_u64().unwrap_or(1) as usize,
-            }
-        } else if m.contains_key("compose") {
-            let plan = plan_mysql_compose(facts, op, wire)?;
-            let count = plan.ids.len() * plan.steps.len();
-            compose = Some(plan);
-            count
-        } else {
-            1
-        };
-        composes.push(compose);
-    }
-    if rows > spike_v3_write::BUNDLE_MAX_ROWS {
-        return rej("WIRE.BULK_LIMIT", format!("묶음의 대상 행 {rows}개 > 상한 {}", spike_v3_write::BUNDLE_MAX_ROWS));
-    }
+    let (composes, _) = spike_v3_write::composite::plan_admission(facts, ops, wire, plan_mysql_compose)?;
     let mut plans = Vec::with_capacity(ops.len());
     for (at, (op, compose)) in ops.iter().zip(composes).enumerate() {
         let m = op.as_object().ok_or_else(|| bad("연산은 객체"))?;
@@ -2362,9 +2333,7 @@ impl Session<'_> {
         }
         // Keep the shared compose contract's scope check after step policies,
         // so a forbidden transition cannot leak the scope through error order.
-        if !cp["sameScope"].is_null() && (scopes[0].is_none() || scopes.iter().any(|s| *s != scopes[0])) {
-            return rej("WIRE.NOT_SAME_SCOPE", "compose targets do not share a scope");
-        }
+        spike_v3_write::composite::validate_scope(cp, &scopes)?;
         Ok(out)
     }
 
@@ -2802,51 +2771,7 @@ fn validate_conditional_update_effects(facts: &Value, res: &str, tr: &str) -> Re
 }
 
 /// Resources a write can change (cache invalidation tags): the transition target plus create/update effect targets.
-fn write_tags(facts: &Value, name: &str) -> Vec<String> {
-    let Some((res, tr)) = name.split_once('.') else { return vec![] };
-    let mut out = vec![res.to_string()];
-    for e in facts["resources"][res]["transitions"][tr]["effects"].as_array().into_iter().flatten() {
-        for k in ["create", "update", "delete"] {
-            if let Some(t) = e[k].as_str() {
-                out.push(t.to_string());
-            }
-        }
-    }
-    out.sort();
-    out.dedup();
-    out
-}
-
-fn compose_tags(facts: &Value, req: &Value) -> Vec<String> {
-    let mut out = vec![];
-    if let Some(res) = req["compose"].as_str() {
-        out.push(res.to_string());
-        for step in req["steps"].as_array().into_iter().flatten() {
-            if let Some(tr) = step["transition"].as_str() {
-                out.extend(write_tags(facts, &format!("{res}.{tr}")));
-            } else if let Some(target) = step["create"].as_str() {
-                out.push(target.to_string());
-            }
-        }
-    }
-    out
-}
-
-fn bundle_tags(facts: &Value, req: &Value) -> Vec<String> {
-    let mut out = compose_tags(facts, req);
-    for op in req["atomic"].as_array().into_iter().flatten() {
-        if let Some(name) = op["apply"].as_str() {
-            out.extend(write_tags(facts, name));
-        } else if op.get("compose").is_some() {
-            out.extend(compose_tags(facts, op));
-        } else if let Some(target) = op["create"].as_str() {
-            out.push(target.to_string());
-        }
-    }
-    out.sort();
-    out.dedup();
-    out
-}
+use spike_v3_write::composite::{bundle_tags, write_tags};
 
 fn err(e: Reject) -> Value {
     json!({ "ok": false, "code": e.code, "msg": e.msg })
@@ -2887,24 +2812,8 @@ async fn run_write(session: &mut Session<'_>, req: &Value, caller: &Caller, wire
             let plan = plan_mysql_compose(facts, req, wire)?;
             session.compose(plan, caller, wire).await?
         };
-        let mut applied = vec![];
-        for a in out.applied {
-            applied.push(json!({ "changed": emit_all(a.changed, wire)?, "unchanged": emit_all(a.unchanged, wire)? }));
-        }
-        let mut created = vec![];
-        for (resource, id) in out.created_rows {
-            created.push(json!({ "resource": resource, "id": match id { Some(id) => emit_entity_id(id, wire)?, None => Value::Null } }));
-        }
-        let ops: Vec<Value> = out
-            .ops
-            .into_iter()
-            .map(|op| json!({"kind":op.kind,"applied":[op.applied.start,op.applied.end],"created":[op.created.start,op.created.end]}))
-            .collect();
-        let mut result = json!({ "ok": true, "applied": applied, "created": created, "tags": bundle_tags(facts, req) });
-        if req.get("atomic").is_some() {
-            result["ops"] = json!(ops);
-        }
-        return Ok(result);
+        // MySQL's historical response includes spans on every atomic bundle.
+        return spike_v3_write::composite::encode_result(out, req, wire, bundle_tags(facts, req), req.get("atomic").is_some());
     }
     let o = req.as_object().ok_or_else(|| bad("요청은 객체"))?;
     let applied = session.apply_op(o, caller, wire).await?;
