@@ -17,6 +17,8 @@ pub const MAX_RETRY_AFTER_SECONDS: u64 = 3600;
 // v2: the fingerprint names hosts, not the addresses they currently resolve to (periodic DNS refresh changes those).
 mod model;
 mod stream;
+mod policy;
+pub use policy::{EndpointLimits, StreamLimits, valid_endpoint_name, valid_endpoint_method, query_policy_problem};
 pub use model::{
     DEFAULT_ACCOUNTING_WINDOW, FrameMeaning, FrameProblem, MAX_BUDGET_WINDOW, MAX_MODEL_INPUT_BYTES, MAX_MODEL_MESSAGES, MAX_MODEL_OUTPUT_TOKENS,
     MIN_BUDGET_WINDOW, ModelBudget, ModelCall, ModelConfig, ModelProtocol, RequestProblem, read_frame,
@@ -168,6 +170,18 @@ pub struct CircuitBreaker {
 
 pub const MAX_BREAKER_THRESHOLD: u32 = 1000;
 pub const MAX_BREAKER_OPEN: Duration = Duration::from_secs(3600);
+
+impl CircuitBreaker {
+    pub fn policy_problem(&self) -> Option<&'static str> {
+        if !(1..=MAX_BREAKER_THRESHOLD).contains(&self.failure_threshold) {
+            Some("failure_threshold")
+        } else if self.open_for.is_zero() || self.open_for > MAX_BREAKER_OPEN {
+            Some("open_ms")
+        } else {
+            None
+        }
+    }
+}
 
 enum BreakerState {
     Closed {
@@ -1033,22 +1047,19 @@ fn fingerprint(configs: &[EndpointConfig]) -> Result<String, Error> {
 }
 
 fn build_endpoint(config: EndpointConfig) -> Result<(String, Endpoint), Error> {
-    if config.name.is_empty()
-        || config.name.len() > 128
-        || !config.name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-        || config.timeout.is_zero()
-        || config.timeout > MAX_TIMEOUT
-        || config.max_request_bytes == 0
-        || config.max_request_bytes > MAX_BODY_BYTES
-        || config.max_response_bytes == 0
-        || config.max_response_bytes > MAX_BODY_BYTES
+    if !valid_endpoint_name(&config.name)
+        || (EndpointLimits {
+            timeout: config.timeout,
+            request_bytes: config.max_request_bytes,
+            response_bytes: config.max_response_bytes,
+        }).problem(false).is_some()
         || config.resolved.is_empty()
     {
         return Err(Error::InvalidConfiguration);
     }
     let url = vet_destination(&config.url, &config.resolved, config.allow_loopback, config.allow_private_networks)?;
     let method = Method::from_bytes(config.method.as_bytes()).map_err(|_| Error::InvalidConfiguration)?;
-    if !matches!(method, Method::GET | Method::POST | Method::PUT | Method::PATCH | Method::DELETE) {
+    if !valid_endpoint_method(&config.method) {
         return Err(Error::InvalidConfiguration);
     }
     let secret_header = config
@@ -1071,21 +1082,15 @@ fn build_endpoint(config: EndpointConfig) -> Result<(String, Endpoint), Error> {
     let query = config
         .query
         .map(|query| {
-            let allowed: std::collections::BTreeSet<String> = query.allowed.iter().cloned().collect();
-            let secret_ok = query
-                .secret
-                .as_ref()
-                .is_none_or(|(name, value)| valid_query_name(name) && !allowed.contains(name) && !value.is_empty() && value.len() <= 8192);
-            if method != Method::GET
-                || (allowed.is_empty() && query.secret.is_none())
-                || allowed.len() != query.allowed.len()
-                || allowed.len() > MAX_QUERY_PARAMS
-                || !allowed.iter().all(|name| valid_query_name(name))
-                || !secret_ok
+            let secret_name = query.secret.as_ref().map(|(name, _)| name.as_str());
+            if query_policy_problem(&config.method, &query.allowed, secret_name).is_some()
+                || (query.allowed.is_empty() && query.secret.is_none())
+                || query.secret.as_ref().is_some_and(|(_, value)| value.is_empty() || value.len() > 8192)
                 || url.query().is_some()
             {
                 return Err(Error::InvalidConfiguration);
             }
+            let allowed = query.allowed.into_iter().collect();
             Ok(EndpointQuery { allowed, secret: query.secret })
         })
         .transpose()?;
@@ -1120,11 +1125,7 @@ fn build_endpoint(config: EndpointConfig) -> Result<(String, Endpoint), Error> {
         })
         .transpose()?;
     let breaker = match config.circuit_breaker {
-        Some(breaker)
-            if breaker.failure_threshold == 0
-                || breaker.failure_threshold > MAX_BREAKER_THRESHOLD
-                || breaker.open_for.is_zero()
-                || breaker.open_for > MAX_BREAKER_OPEN =>
+        Some(breaker) if breaker.policy_problem().is_some() =>
         {
             return Err(Error::InvalidConfiguration);
         }

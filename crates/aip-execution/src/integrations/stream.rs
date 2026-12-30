@@ -63,16 +63,19 @@ impl Broker {
         let mut entries = Vec::new();
         for mut config in streams {
             let total_bytes = config.endpoint.max_response_bytes;
-            let valid = total_bytes > 0
-                && total_bytes <= MAX_STREAM_BYTES
-                && config.max_frame_bytes > 0
-                && config.max_frame_bytes <= config.endpoint.max_response_bytes
-                && config.max_frames > 0
-                && config.max_frames <= MAX_STREAM_FRAMES
-                && !config.stream_timeout.is_zero()
-                && config.stream_timeout <= MAX_STREAM_TIMEOUT
-                && config.stream_timeout >= config.endpoint.timeout;
-            if !valid || self.endpoints.contains_key(&config.endpoint.name) || self.webhooks.contains_key(&config.endpoint.name) {
+            let limits = EndpointLimits {
+                timeout: config.endpoint.timeout,
+                request_bytes: config.endpoint.max_request_bytes,
+                response_bytes: total_bytes,
+            };
+            let stream_limits = StreamLimits {
+                frame_bytes: config.max_frame_bytes,
+                frames: config.max_frames,
+                timeout: config.stream_timeout,
+            };
+            if limits.problem(true).is_some() || stream_limits.problem(&limits).is_some()
+                || self.endpoints.contains_key(&config.endpoint.name) || self.webhooks.contains_key(&config.endpoint.name)
+            {
                 return Err(Error::InvalidConfiguration);
             }
             let endpoint_digest = fingerprint(std::slice::from_ref(&config.endpoint))?;

@@ -1753,35 +1753,36 @@ fn valid_env_name(name: &str) -> bool {
 /// The first rule an integration breaks, in words: which setting and what is allowed. Names and limits are
 /// not secrets; the URL and secret values are never part of the text.
 fn integration_shape_problem(item: &IntegrationConfig) -> Option<String> {
-    let max_body = aip_execution::integrations::MAX_BODY_BYTES;
+    use aip_execution::integrations as http;
+    let max_body = http::MAX_BODY_BYTES;
     let name = &item.name;
-    if item.name.is_empty()
-        || item.name.len() > 128
-        || !item.name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-    {
+    if !http::valid_endpoint_name(name) {
         return Some("name은 1~128자의 영문자·숫자·'.'·'_'·'-'여야 함".to_string());
     }
-    if item.timeout_ms == 0 || item.timeout_ms > 30_000 {
-        return Some(format!("'{name}': timeout_ms는 1~30000이어야 함(받은 값 {})", item.timeout_ms));
+    let limits = http::EndpointLimits {
+        timeout: std::time::Duration::from_millis(item.timeout_ms),
+        request_bytes: item.max_request_bytes,
+        response_bytes: item.max_response_bytes,
+    };
+    let max_response = if item.stream.is_some() { http::MAX_STREAM_BYTES } else { max_body };
+    match limits.problem(item.stream.is_some()) {
+        Some("timeout_ms") => return Some(format!("'{name}': timeout_ms는 1~30000이어야 함(받은 값 {})", item.timeout_ms)),
+        Some("max_request_bytes") => return Some(format!("'{name}': max_request_bytes는 1~{max_body}이어야 함(받은 값 {})", item.max_request_bytes)),
+        Some("max_response_bytes") => return Some(format!("'{name}': max_response_bytes는 1~{max_response}이어야 함(받은 값 {})", item.max_response_bytes)),
+        Some(field) => return Some(format!("'{name}': {field} 설정이 올바르지 않음")),
+        None => {}
     }
-    if item.max_request_bytes == 0 || item.max_request_bytes > max_body {
-        return Some(format!("'{name}': max_request_bytes는 1~{max_body}이어야 함(받은 값 {})", item.max_request_bytes));
-    }
-    let max_response = if item.stream.is_some() { aip_execution::integrations::MAX_STREAM_BYTES } else { max_body };
-    if item.max_response_bytes == 0 || item.max_response_bytes > max_response {
-        return Some(format!("'{name}': max_response_bytes는 1~{max_response}이어야 함(받은 값 {})", item.max_response_bytes));
+    if !http::valid_endpoint_method(&item.method) {
+        return Some(format!("'{name}': method는 GET·POST·PUT·PATCH·DELETE여야 함"));
     }
     if let Some(stream) = &item.stream {
-        if stream.max_frame_bytes == 0 || stream.max_frame_bytes > item.max_response_bytes {
-            return Some(format!("'{name}': stream.max_frame_bytes는 1~max_response_bytes이어야 함(받은 값 {})", stream.max_frame_bytes));
-        }
-        let max_frames = aip_execution::integrations::MAX_STREAM_FRAMES;
-        if stream.max_frames == 0 || stream.max_frames > max_frames {
-            return Some(format!("'{name}': stream.max_frames는 1~{max_frames}이어야 함(받은 값 {})", stream.max_frames));
-        }
-        let max_timeout = aip_execution::integrations::MAX_STREAM_TIMEOUT.as_millis();
-        if stream.timeout_ms < item.timeout_ms || u128::from(stream.timeout_ms) > max_timeout {
-            return Some(format!("'{name}': stream.timeout_ms는 timeout_ms 이상 {max_timeout} 이하이어야 함(받은 값 {})", stream.timeout_ms));
+        let stream_limits = http::StreamLimits {
+            frame_bytes: stream.max_frame_bytes,
+            frames: stream.max_frames,
+            timeout: std::time::Duration::from_millis(stream.timeout_ms),
+        };
+        if let Some(field) = stream_limits.problem(&limits) {
+            return Some(format!("'{name}': {field} 설정이 허용 범위를 벗어남"));
         }
         if !item.query_params.is_empty() || item.secret_query_env.is_some() || item.status_lookup.is_some() {
             return Some(format!("'{name}': stream endpoint는 query_params·secret_query_env·status_lookup을 쓸 수 없음"));
@@ -1796,16 +1797,16 @@ fn integration_shape_problem(item: &IntegrationConfig) -> Option<String> {
     if item.secret_query_env.as_ref().is_some_and(|secret| !valid_env_name(&secret.env)) {
         return Some(format!("'{name}': secret_query_env.env는 대문자·숫자·'_'로 된 환경 변수 이름이어야 함"));
     }
-    if (!item.query_params.is_empty() || item.secret_query_env.is_some()) && !item.method.eq_ignore_ascii_case("GET") {
-        return Some(format!("'{name}': query_params·secret_query_env는 method GET에서만 쓸 수 있음"));
+    if let Some(field) = http::query_policy_problem(&item.method, &item.query_params, item.secret_query_env.as_ref().map(|secret| secret.name.as_str())) {
+        return Some(format!("'{name}': {field} 설정이 올바르지 않음"));
     }
     if let Some(breaker) = &item.circuit_breaker {
-        let max_open = aip_execution::integrations::MAX_BREAKER_OPEN.as_millis();
-        if breaker.failure_threshold == 0 || breaker.failure_threshold > aip_execution::integrations::MAX_BREAKER_THRESHOLD {
-            return Some(format!("'{name}': circuit_breaker.failure_threshold는 1~1000이어야 함(받은 값 {})", breaker.failure_threshold));
-        }
-        if breaker.open_ms == 0 || u128::from(breaker.open_ms) > max_open {
-            return Some(format!("'{name}': circuit_breaker.open_ms는 1~{max_open}이어야 함(받은 값 {})", breaker.open_ms));
+        let policy = http::CircuitBreaker {
+            failure_threshold: breaker.failure_threshold,
+            open_for: std::time::Duration::from_millis(breaker.open_ms),
+        };
+        if let Some(field) = policy.policy_problem() {
+            return Some(format!("'{name}': circuit_breaker.{field} 설정이 허용 범위를 벗어남"));
         }
     }
     for (field, limit) in [("rate_limit", item.rate_limit), ("principal_rate_limit", item.principal_rate_limit)] {
@@ -1883,6 +1884,12 @@ fn validate_models_shape(models: &[ModelServiceConfig], integrations: &[Integrat
 fn validate_integrations_shape(configs: &[IntegrationConfig]) -> Result<(), Value> {
     if configs.len() > 64 {
         return Err(error("INTEGRATION_CONFIG", &format!("외부 연동 설정 형식 오류: integrations는 64개 이하여야 함(받은 수 {})", configs.len())));
+    }
+    let mut names = std::collections::HashSet::new();
+    for item in configs {
+        if !names.insert(item.name.as_str()) {
+            return Err(error("INTEGRATION_CONFIG", "외부 연동 name은 중복될 수 없음"));
+        }
     }
     match configs.iter().find_map(integration_shape_problem).or_else(|| configs.iter().find_map(|item| status_lookup_problem(item, configs))) {
         Some(problem) => Err(error("INTEGRATION_CONFIG", &format!("외부 연동 설정 형식 오류: {problem}"))),
@@ -4132,6 +4139,26 @@ mod managed_config_tests {
         secret.secret_query_env = Some(SecretHeaderEnv { name: "key".into(), env: "lower".into() });
         let message = validate_integrations_shape(&[secret]).unwrap_err()["message"].as_str().unwrap().to_string();
         assert!(message.contains("secret_query_env"), "{message}");
+    }
+
+    #[test]
+    fn integration_preflight_refuses_ambiguous_names_and_query_configuration() {
+        let item = || serde_json::from_value::<IntegrationConfig>(json!({
+            "name":"fixture", "url":"https://api.example.test/data", "method":"GET",
+            "timeout_ms":1000, "max_request_bytes":1024, "max_response_bytes":1024
+        })).unwrap();
+        assert!(validate_integrations_shape(&[item()]).is_ok());
+        assert!(validate_integrations_shape(&[item(), item()]).is_err());
+        let mut duplicate = item();
+        duplicate.query_params = vec!["page".into(), "page".into()];
+        assert!(validate_integrations_shape(&[duplicate]).is_err());
+        let mut method = item();
+        method.method = "get".into();
+        assert!(validate_integrations_shape(&[method]).is_err());
+        let mut query = item();
+        query.query_params = vec!["page".into()];
+        query.secret_query_env = Some(SecretHeaderEnv { name: "page".into(), env: "FIXTURE_KEY".into() });
+        assert!(validate_integrations_shape(&[query]).is_err());
     }
 
     #[test]
