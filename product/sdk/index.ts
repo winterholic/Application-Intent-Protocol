@@ -98,7 +98,8 @@ export type {
   DeadLetter, DeadLetterPage, InfrastructureClient, ManagedSend, Message, MessageLease, MultipartPart, MultipartUpload,
   ObjectMethod, SignedObject, SignedPart, SseEvent,
 } from "./transport/infrastructure.ts";
-export { WriteUnsettled } from "./transport/transport.ts";
+export { WriteUnsettled, ScopeConflict } from "./transport/transport.ts";
+export { ScopeChanged } from "./engine/cache.ts";
 export type { EnqueueOptions, EventPage, FileMetadata, JobReceipt, JobRejection, JobResult, JobStatus, RetrievedFile } from "./transport/jobs.ts";
 export type {
   RetryGuidance, ExtensionBinding, ExtensionContractShape, ScalarDescriptor, ApplyBinding, ApplyRequest, ApplyResult, ContractBinding, PendingResult,
