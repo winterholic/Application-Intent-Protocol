@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { loadAndValidateAppManifest, ManifestFailure, parseUniqueJsonInput } from "./app-manifest.mjs";
 import { npmTarballName, releaseConfig, workspaceVersion } from "./version.mjs";
-import { FORMAL_ARTIFACT_SOURCE_FILES } from "./embedded-inputs.mjs";
+import { FORMAL_ARTIFACT_SOURCE_FILES, historicalCompatibilitySourceDirs } from "./embedded-inputs.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const releaseNames = releaseConfig();
@@ -62,6 +62,8 @@ function verifyWorkerExtensions(checkOutput, contract) {
 }
 
 async function sourceSnapshot(root) {
+  try { await historicalCompatibilitySourceDirs(root); }
+  catch (error) { fail(error.code, error.message, "source-manifest"); }
   const files = new Map();
   const collect = async path => {
     const info = await lstat(path).catch(error => {
@@ -319,7 +321,12 @@ export async function packageApplication({ manifest, out, profile = "release" },
     packagedFiles.add("bindings.ts");
     const finalContract = await loadAndValidateAppManifest(input);
     if (finalContract.contractDigest !== contract.contractDigest) fail("SOURCE_CHANGED", "패키징 중 앱 입력이 변경됐습니다", "source-manifest");
-    const currentSources = await sourceSnapshot(root);
+    let currentSources;
+    try { currentSources = await sourceSnapshot(root); }
+    catch (error) {
+      if (error.code === "SOURCE_MISSING") fail("SOURCE_CHANGED", error.message, "source-manifest");
+      throw error;
+    }
     if (JSON.stringify([...currentSources]) !== JSON.stringify([...sources]) || hash(await readFile(binary)) !== binaryDigest || hash(await readFile(join(out, "bin/aip"))) !== binaryDigest) fail("SOURCE_CHANGED", "패키징 중 엔진 입력이 변경됐습니다", "source-manifest");
     const manifestFile = contract.files.find(file => file.role === "manifest");
     contract.packageLayout = {
