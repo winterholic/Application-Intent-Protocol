@@ -234,3 +234,60 @@ test("old pure operation result is not delivered after session replacement", asy
   await rejected;
   assert.equal(await client.callOperation("inspect", {}), "new");
 });
+
+test("fresh session observations and renewal preserve identity, clear cached reads on refusal", async () => {
+  let refused=false, actor="1", checks=0, reads=0;
+  const client=connect("http://spike.invalid","old",async (url,init)=>{
+    const path=new URL(String(url)).pathname;
+    if(path==="/session"){
+      checks++;
+      const credential=new Headers(init?.headers).get("authorization");
+      if(credential==="Bearer new")return reply({ok:true,principal:{actorId:"1"},remainingMs:60000});
+      return reply(refused?{ok:false,code:"WIRE.TOKEN_EXPIRED"}:{ok:true,principal:{actorId:actor},remainingMs:60000});
+    }
+    reads++;
+    return reply({ok:true,rows:[reads],deps:[],maxAgeMs:60000});
+  });
+  assert.deepEqual(await client.checkSession(),{actorId:"1",remainingMs:60000});
+  assert.equal(checks,1);
+  await client.read(query);
+  assert.equal((await client.read(query)).cached,true);
+  refused=true;
+  await assert.rejects(client.checkSession(),{code:"WIRE.TOKEN_EXPIRED"});
+  assert.equal(client.cache.size(),0);
+  assert.equal((await client.read(query)).stored,false);
+  assert.deepEqual(await client.session(),{actorId:"1"});
+  refused=false; actor="2";
+  await assert.rejects(client.checkSession(),{code:"WIRE.UNAUTHENTICATED"});
+  await client.replaceSession("new");
+  assert.equal((await client.read(query)).stored,true);
+});
+
+test("session metadata validates integer lifetime and authenticates both identity shapes",async()=>{
+  for(const remainingMs of [0,1.5,true,Number.MAX_SAFE_INTEGER+1,null]){
+    const c=connect("http://spike.invalid","old",async()=>reply({ok:true,principal:{actorId:"1"},remainingMs}));
+    await assert.rejects(c.checkSession(),{code:"CLIENT.PROTOCOL_ERROR"});
+  }
+  const c=connect("http://spike.invalid",null,async()=>reply({ok:true,principal:{actorId:null},remainingMs:null}));
+  assert.deepEqual(await c.checkSession(),{actorId:null,remainingMs:null});
+});
+
+test("late fresh session check cannot overwrite a renewed generation",async()=>{
+  let release!:()=>void,entered!:()=>void;
+  let checks=0;
+  const gate=new Promise<void>(resolve=>{release=resolve});
+  const started=new Promise<void>(resolve=>{entered=resolve});
+  const c=connect("http://spike.invalid","old",async(url,init)=>{
+    const credential=new Headers(init?.headers).get("authorization");
+    if(credential==="Bearer old"&&++checks===2){entered();await gate;}
+    return reply({ok:true,principal:{actorId:"1"},remainingMs:60000});
+  });
+  await c.session();
+  const fresh=c.checkSession();
+  const rejected=assert.rejects(fresh,{code:"CLIENT.SCOPE_CHANGED"});
+  await started;
+  await c.replaceSession("new");
+  release();
+  await rejected;
+  assert.deepEqual(await c.checkSession(),{actorId:"1",remainingMs:60000});
+});
