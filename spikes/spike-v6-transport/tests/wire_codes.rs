@@ -34,21 +34,64 @@ const NOT_CODES: &[&str] = &[
 /// `RUNNING` are the attempt states that the job metrics and the OTLP span status mapping name.
 const JOB_STATUSES: &[&str] = &["CANCELLED", "CANCEL_REQUESTED", "FAILED", "PENDING", "RETRY", "RUNNING", "SUCCEEDED"];
 
-/// `(codes with the WIRE area, uppercase literals without an area)` of the layers that emit wire codes.
+/// Formal Rust source owners of the product wire, including the durable
+/// execution and service/adapter layers to which implementation was promoted.
+// The third column retains the original broad bare-uppercase heuristic
+// for the four wire-engine owners. The additional crates use both wire
+// codes and intentionally unprefixed operator/SQL/domain codes; they enter
+// the prefixed-code completeness/dead-entry scan, not that broad heuristic.
+const WIRE_SOURCE_OWNERS: &[(&str, &str, bool)] = &[
+    ("spike-v2-read", "engine/aip-read/src", true),
+    ("spike-v3-write", "engine/aip-write/src", true),
+    ("spike-v4-worker", "engine/aip-worker/src", true),
+    ("spike-v6-transport", "engine/aip-transport/src", true),
+    ("aip-execution", "crates/aip-execution/src", false),
+    ("aip-migrate", "crates/aip-migrate/src", false),
+    ("aip-service", "crates/aip-service/src", false),
+    ("aip-auth", "crates/aip-auth/src", false),
+];
+
+fn rust_sources(dir: &std::path::Path, paths: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap_or_else(|error| panic!("source dir {}: {error}", dir.display())) {
+        let entry = entry.expect("source entry");
+        let path = entry.path();
+        let kind = entry.file_type().expect("source type");
+        if kind.is_dir() {
+            rust_sources(&path, paths);
+        } else if kind.is_file() {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            // Separate test modules name codes as data.
+            if name.ends_with(".rs") && name != "tests.rs" && !name.ends_with("_tests.rs") {
+                paths.push(path);
+            }
+        }
+    }
+}
+
+/// `(codes with the WIRE area, uppercase literals without an area)` from
+/// the actual recursively scanned formal source paths, not compatibility wrappers.
 fn scan() -> (BTreeSet<String>, BTreeSet<String>) {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut found = BTreeSet::new();
     let mut bare = BTreeSet::new();
-    for layer in ["spike-v2-read", "spike-v3-write", "spike-v4-worker", "spike-v6-transport"] {
-        for entry in std::fs::read_dir(root.join(layer).join("src")).expect("src dir") {
-            let path = entry.expect("entry").path();
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            // test modules and the registry itself name codes as data
-            if !name.ends_with(".rs") || name.ends_with("_tests.rs") || name == "wire_codes.rs" {
+    for (layer, relative, check_bare) in WIRE_SOURCE_OWNERS {
+        let owner = root.join(relative);
+        let mut files = Vec::new();
+        rust_sources(&owner, &mut files);
+        assert!(!files.is_empty(), "no formal source files in {relative}");
+        for path in files {
+            let name = path.strip_prefix(&owner).expect("owner-relative source path").to_string_lossy().replace('\\', "/");
+            // Do not count the registry's own explanatory strings as proof
+            // that its codes appear in implementation source.
+            if *layer == "spike-v6-transport" && matches!(name.as_str(), "wire_codes.rs" | "client_codes.rs") {
                 continue;
             }
             let text = std::fs::read_to_string(&path).expect("source");
-            scan_source_literals(layer, name, &text, &mut found, &mut bare);
+            let mut local_bare = BTreeSet::new();
+            scan_source_literals(layer, &name, &text, &mut found, &mut local_bare);
+            if *check_bare {
+                bare.extend(local_bare);
+            }
         }
     }
     (found, strays(bare))
@@ -64,6 +107,21 @@ fn scan_source_literals(layer: &str, name: &str, text: &str, found: &mut BTreeSe
             "matches!(state.as_str(), \"FAILED\" | \"PENDING\" | \"UNKNOWN\")",
             "matches!(state.as_str(), \"FAILED\" | \"PENDING\" | \"unknown\")",
         ),
+        // Redis command names in the actual nested write-capability module,
+        // not bare error codes (the same literal in reject() still fails).
+        ("spike-v4-worker", "capability/write.rs") => {
+            text.replace(r#"redis::cmd("EVAL")"#, r#"redis::cmd("eval")"#).replace(r#"redis::cmd("EXPIRE")"#, r#"redis::cmd("expire")"#)
+        }
+        // Exact application-code and redaction fixtures, never WIRE codes.
+        ("spike-v6-transport", "lib.rs") => text
+            .replace(r#"spike_v4_worker::write::tagged("NOT_READY""#, r#"spike_v4_worker::write::tagged("not_ready""#)
+            .replace(r#"expected["appCode"] = json!("NOT_READY")"#, r#"expected["appCode"] = json!("not_ready")"#),
+        ("spike-v2-read", "result_rows.rs") => text
+            .replace(
+                r#"["PRIVATE_MARKER", "{\"secret\":\"PRIVATE_MARKER\"", "[1,2,]"]"#,
+                r#"["private_marker", "{\"secret\":\"private_marker\"", "[1,2,]"]"#,
+            )
+            .replace(r#"assert!(!error.msg.contains("PRIVATE_MARKER"))"#, r#"assert!(!error.msg.contains("private_marker"))"#),
         // These are exact test fixture expressions, not production error codes.
         ("spike-v6-transport", "trace.rs") => text
             .replace(r#""code":"PRIVATE_CANARY""#, r#""code":"private_canary""#)
@@ -277,4 +335,73 @@ fn spec_wire_errors_is_generated_from_the_registry() {
     }
     let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
     assert!(on_disk == generated, "spec/wire-errors.md differs from the registry (AIP_UPDATE_GOLDEN=1 regenerates it)");
+}
+
+#[test]
+fn formal_owner_inventory_includes_nested_runtime_modules() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut all = Vec::new();
+    for (_, relative, _) in WIRE_SOURCE_OWNERS {
+        rust_sources(&root.join(relative), &mut all);
+    }
+    for expected in [
+        "engine/aip-worker/src/capability/write.rs",
+        "engine/aip-transport/src/durable/workflows.rs",
+        "crates/aip-execution/src/jobs.rs",
+        "crates/aip-service/src/mysql_jobs/workflows.rs",
+    ] {
+        assert!(all.contains(&root.join(expected)), "missing actual formal source: {expected}");
+    }
+    assert!(all.iter().all(|path| {
+        let name = path.file_name().unwrap().to_string_lossy();
+        name != "tests.rs" && !name.ends_with("_tests.rs")
+    }));
+}
+
+#[test]
+fn newly_seen_non_code_expressions_do_not_hide_bare_errors() {
+    for (layer, path, sample, bare_code) in [
+        ("spike-v4-worker", "capability/write.rs", r#"redis::cmd("EVAL");"#, "EVAL"),
+        ("spike-v4-worker", "capability/write.rs", r#"redis::cmd("EXPIRE");"#, "EXPIRE"),
+        (
+            "spike-v6-transport",
+            "lib.rs",
+            r#"spike_v4_worker::write::tagged("NOT_READY", "example"); expected["appCode"] = json!("NOT_READY");"#,
+            "NOT_READY",
+        ),
+        ("spike-v2-read", "result_rows.rs", r#"assert!(!error.msg.contains("PRIVATE_MARKER"));"#, "PRIVATE_MARKER"),
+    ] {
+        let (mut found, mut bare) = (BTreeSet::new(), BTreeSet::new());
+        scan_source_literals(layer, path, sample, &mut found, &mut bare);
+        assert!(strays(bare).is_empty(), "{layer}/{path}: {sample}");
+        let (mut found, mut bare) = (BTreeSet::new(), BTreeSet::new());
+        scan_source_literals(layer, path, &format!(r#"reject("{bare_code}");"#), &mut found, &mut bare);
+        assert!(strays(bare).contains(bare_code), "{layer}/{path} must not exempt a bare code");
+        let (mut found, mut bare) = (BTreeSet::new(), BTreeSet::new());
+        scan_source_literals(layer, "other.rs", sample, &mut found, &mut bare);
+        assert!(strays(bare).contains(bare_code), "{layer}/other.rs must not inherit an unrelated source exception");
+    }
+}
+
+#[test]
+fn recursive_formal_wire_inventory_detects_nested_real_source_not_test_only_fixture() {
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("aip-wire-source-negative-{}-{nonce}", std::process::id()));
+    let deep = dir.join("deep");
+    std::fs::create_dir_all(&deep).unwrap();
+    let actual = deep.join("operation.rs");
+    std::fs::write(&actual, r#"reject("WIRE.GHOST_NESTED"); reject("GHOST_NESTED");"#).unwrap();
+    std::fs::write(deep.join("operation_tests.rs"), r#"reject("WIRE.TEST_ONLY");"#).unwrap();
+    let (mut found, mut bare) = (BTreeSet::new(), BTreeSet::new());
+    let mut files = Vec::new();
+    rust_sources(&dir, &mut files);
+    for path in &files {
+        let text = std::fs::read_to_string(path).unwrap();
+        scan_source_literals("spike-v6-transport", "deep/operation.rs", &text, &mut found, &mut bare);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(files, [actual]);
+    assert!(found.contains("WIRE.GHOST_NESTED"));
+    assert!(wire_codes::lookup("WIRE.GHOST_NESTED").is_none());
+    assert_eq!(strays(bare), ["GHOST_NESTED"].map(String::from).into_iter().collect());
 }
