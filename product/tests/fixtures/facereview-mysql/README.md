@@ -10,7 +10,7 @@
 | `seed.sql` | 이 시험용 행. 숨김 영상, 플래그 NULL 영상, 삭제된 댓글, 음수 포인트, 비로그인 시청 기록을 일부러 넣었다 |
 | `facereview.aip` | 11개 resource의 읽기 정의, 사용자 쓰기 조각(댓글 생성·수정·soft 삭제, 좋아요·북마크·영상 요청 생성), 관리자 권한 조각(사용자 비활성화·권한 변경, 요청 거절, 댓글·영상 soft 삭제) |
 | `mapping.json` | 필드 이름과 실제 열 이름(`id`→`video_id` 등) 대응. 스키마 이름은 시험이 덮어쓴다 |
-| `reference/admin.py` | 같은 방식의 권한 비교(원본 `admin_required`·`super_admin_required`와 AdminService 효과). 5명(GENERAL 2, ADMIN 2, SUPER_ADMIN 1)으로 확인 |
+| [이전 수동 관리자 비교 스크립트](https://github.com/winterholic/Application-Intent-Protocol/commit/60e029fa0156158145d804f0f1593e8ed3c63552) | 같은 방식의 권한 비교(원본 `admin_required`·`super_admin_required`와 AdminService 효과). 5명(GENERAL 2, ADMIN 2, SUPER_ADMIN 1)으로 확인 |
 | `reference/writes.py` | AIP 제품 HTTP 쓰기 경로와 고정된 DB 결과 조건을 검사하는 product-side helper. 원본 SQLAlchemy 함수를 직접 호출하지 않으므로 단독으로 원본 대조라고 부르지 않는다 |
 | `slice13d-seed.sql`, `slice13d-video_distribution.json`, `slice13d-youtube_watching_data.json`, `slice13d-golden.json` | 추천 목록 대조용 결정적 시드(`reference/slice13d_make_seed.py`가 만든다)와, 원본 서비스가 같은 데이터에서 낸 답(`reference/slice13d_oracle.py`가 전부 일치한 뒤에만 쓴다) |
 | `slice13e-seed.sql`, `slice13e-golden.json` | 관리자 목록 대조용 시드(`reference/slice13e_make_seed.py`)와 원본 `AdminService`의 답(`reference/slice13e_oracle.py`가 전부 일치한 뒤에만 쓴다. 알려진 차이 2건은 AIP쪽 기대값) |
@@ -66,7 +66,7 @@ python3.9 product/tests/fixtures/facereview-mysql/reference/writes.py
 - DB default 없이 `adopt-external`을 계획하면 `default database 선언에 실제 DB default가 없음`으로 거절되고, `db-defaults.sql` 뒤에는 업무 DDL 0건으로 통과한다.
 - 원본 쿼리와 같은 결과(`reference/compare.py`): 기존 읽기 비교에 더해 `AIP_JSON_ONLY=1` 모드는 SQLAlchemy 원본과 실행 중인 AIP HTTP `/read`를 같은 MySQL 8.4 DB에 붙여 DNA JSON 11개 경계를 비교한다. Rust 라이브 통합시험은 `FACEREVIEW_SOURCE_PATH`와 `FACEREVIEW_PYTHON`을 주면 이 모드를 자동 실행한다.
 - AIP 쓰기(제품 HTTP 통합시험 및 `reference/writes.py`): 댓글 생성이 UUID v4 id, DB default 플래그, UTC `created_at`을 남기고, 수정은 `is_modified=1`·`updated_at`을 바꾸고, 삭제는 행을 지우지 않고 `is_deleted=1`로 둔다. 남의 `user`로 만들기, 삭제된 영상에 댓글, 익명 생성, 남의 댓글 수정, 이미 삭제된 댓글 재삭제는 거절되고 행이 남지 않는다. 같은 키 재전송은 다시 쓰지 않는다. `(user, video)` 유일 인덱스는 `WIRE.ALREADY_EXISTS`로 확정 거절된다. 영상 요청은 DB default `PENDING`을 쓴다. 원본 의미의 출처는 고정된 원본 서비스 코드 및 별도 SQLAlchemy 메서드 실행 증거이며, helper 자체가 원본 코드를 실행하는 것은 아니다.
-- 권한(시험과 `reference/admin.py`, 판정은 호출자 자신의 행): 회원은 자기 행만, ADMIN·SUPER_ADMIN은 전 사용자를 읽는다. 비활성화는 SUPER_ADMIN은 누구나, ADMIN은 GENERAL만이고 같은 트랜잭션에서 그 회원의 댓글을 숨긴다. 권한 변경은 SUPER_ADMIN만, 활성 회원에게만, enum 안의 값만. 영상 요청 거절은 ADMIN 이상이 PENDING에 한 번만. 댓글·영상 soft 삭제는 ADMIN 이상이고 행은 남는다. 거절된 호출은 행을 바꾸지 않는다.
+- 권한(시험과 [이전 수동 관리자 비교 스크립트](https://github.com/winterholic/Application-Intent-Protocol/commit/60e029fa0156158145d804f0f1593e8ed3c63552), 판정은 호출자 자신의 행): 회원은 자기 행만, ADMIN·SUPER_ADMIN은 전 사용자를 읽는다. 비활성화는 SUPER_ADMIN은 누구나, ADMIN은 GENERAL만이고 같은 트랜잭션에서 그 회원의 댓글을 숨긴다. 권한 변경은 SUPER_ADMIN만, 활성 회원에게만, enum 안의 값만. 영상 요청 거절은 ADMIN 이상이 PENDING에 한 번만. 댓글·영상 soft 삭제는 ADMIN 이상이고 행은 남는다. 거절된 호출은 행을 바꾸지 않는다.
 - 비활성화된 회원은 바로 무효 호출자다. 원본 `login_required`가 `is_deleted=False`만 통과시키는 규칙을 모든 정책에 `active(actor)`로 적었다. 이 규칙이 없으면 비활성화한 회원이 자기 행을 읽고 댓글도 쓸 수 있었다(admin.py가 처음에 3건 실패로 드러냄, 시험도 그 줄을 빼면 실패함을 확인).
 - 이 과정에서 어댑터 결함 셋을 고쳤다. (1) ENUM 값을 소문자로 바꿔 비교해 `'GENERAL'`을 가진 실제 스키마가 거절됐다. (2) 표현식 기본값 `DEFAULT (UTC_TIMESTAMP())`의 `EXTRA=DEFAULT_GENERATED`를 generated 컬럼으로 오인해 그 표의 쓰기를 거절했다. (3) 런타임 계정에 `CREATE TEMPORARY TABLES`가 없을 때 서버 능력 probe가 서버 결함처럼 보고하던 것.
 
