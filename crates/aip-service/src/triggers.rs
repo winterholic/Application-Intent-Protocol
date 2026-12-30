@@ -86,16 +86,31 @@ pub fn build_message_handlers(configs: &[MessageHandlerConfig], issuer: &str) ->
 #[serde(deny_unknown_fields)]
 pub struct JobPolicyConfig {
     pub operation: String,
+    #[serde(default = "default_job_max_attempts")]
     pub max_attempts: i32,
-    #[serde(default)]
+    #[serde(default = "default_job_retry_uncaught")]
     pub retry_uncaught_errors: bool,
+}
+
+fn default_job_max_attempts() -> i32 {
+    JobPolicy::default().max_attempts
+}
+
+fn default_job_retry_uncaught() -> bool {
+    JobPolicy::default().retry_uncaught
+}
+
+impl JobPolicyConfig {
+    pub(super) fn runtime(&self) -> JobPolicy {
+        JobPolicy { max_attempts: self.max_attempts, retry_uncaught: self.retry_uncaught_errors }
+    }
 }
 
 /// Duplicate entries are rejected so one operation never has two silently merged policies.
 pub fn build_job_policies(configs: &[JobPolicyConfig]) -> Result<std::collections::HashMap<String, JobPolicy>, &'static str> {
     let mut policies = std::collections::HashMap::new();
     for config in configs {
-        let policy = JobPolicy { max_attempts: config.max_attempts, retry_uncaught: config.retry_uncaught_errors };
+        let policy = config.runtime();
         if policies.insert(config.operation.clone(), policy).is_some() {
             return Err("job_policies must name each operation once");
         }
@@ -236,6 +251,14 @@ mod tests {
     fn job_policies_name_each_operation_once_and_default_to_retrying_only_on_request() {
         let configs: Vec<JobPolicyConfig> = serde_json::from_value(serde_json::json!([{"operation":"sync","max_attempts":5}])).expect("config");
         assert_eq!(build_job_policies(&configs).expect("policy")["sync"], JobPolicy { max_attempts: 5, retry_uncaught: false });
+        let partial: Vec<JobPolicyConfig> = serde_json::from_value(serde_json::json!([
+            {"operation":"sync","retry_uncaught_errors":true},
+            {"operation":"notify"},
+        ])).expect("partial policies");
+        let partial = build_job_policies(&partial).expect("policy");
+        assert_eq!(partial["sync"], JobPolicy { retry_uncaught: true, ..JobPolicy::default() });
+        assert_eq!(partial["notify"], JobPolicy::default());
+        assert!(serde_json::from_value::<Vec<JobPolicyConfig>>(serde_json::json!([{"operation":"sync","max_attempts":null}])).is_err());
         let twice: Vec<JobPolicyConfig> =
             serde_json::from_value(serde_json::json!([{"operation":"sync","max_attempts":5},{"operation":"sync","max_attempts":2}])).expect("config");
         assert!(build_job_policies(&twice).is_err());

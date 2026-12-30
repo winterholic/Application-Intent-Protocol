@@ -116,3 +116,32 @@ fn reported_limits_match_runtime_and_baseline_values() {
     assert_eq!(effective["fields"]["rate_limit.limit"]["value"], runtime.rate_limit.unwrap().limit);
     assert_eq!(effective["fields"]["db_pool.max_size"]["value"], runtime.db_pool.max_size);
 }
+
+#[test]
+fn partial_job_policy_uses_shared_defaults_without_merging_duplicate_operations() {
+    let (config, effective) = resolved(json!({"job_policies":[{"operation":"private_job","retry_uncaught_errors":true},{"operation":"second","max_attempts":1}]}));
+    let runtime = super::super::triggers::build_job_policies(&config.job_policies).unwrap();
+    assert_eq!(effective["jobPolicy"]["default"]["max_attempts"]["value"], 3);
+    assert_eq!(effective["jobPolicy"]["overrides"][0]["max_attempts"], json!({"value":runtime["private_job"].max_attempts,"source":"default"}));
+    assert_eq!(effective["jobPolicy"]["overrides"][0]["retry_uncaught_errors"], json!({"value":true,"source":"explicit"}));
+    assert_eq!(effective["jobPolicy"]["overrides"][1]["retry_uncaught_errors"]["value"], false);
+    assert!(!effective.to_string().contains("private_job"));
+    let (config, _) = resolved(json!({"job_policies":[{"operation":"duplicate"},{"operation":"duplicate","max_attempts":2}]}));
+    assert!(super::super::triggers::build_job_policies(&config.job_policies).is_err());
+}
+
+#[test]
+fn job_policy_required_identity_and_strict_null_checks_are_preserved() {
+    for extra in [
+        json!({"job_policies":[{"max_attempts":2}]}),
+        json!({"job_policies":[{"operation":"notify","max_attempts":null}]}),
+        json!({"job_policies":[{"operation":"notify","retry_uncaught_errors":null}]}),
+        json!({"job_policies":[{"operation":"notify","retries":3}]}),
+        json!({"job_policies":null}),
+    ] {
+        assert!(super::super::parse_configuration(&document(extra).to_string()).is_err());
+    }
+    let (config, _) = resolved(json!({"job_policies":[{"operation":"notify","max_attempts":0}]}));
+    let policies = super::super::triggers::build_job_policies(&config.job_policies).unwrap();
+    assert!(spike_v6_transport::triggers::validate_job_policies(&policies, &json!({"operations":{"notify":{"kind":"job"}}})).is_err());
+}

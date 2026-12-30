@@ -103,11 +103,28 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
     }
     let capacity = if realtime.enabled { limits.realtime_capacity(realtime.max_connections) } else { 0 };
     let pool_count = config.job_pools.as_ref().map_or(1, |pools| pools.len());
+    let default_job_policy = spike_v6_transport::triggers::JobPolicy::default();
+    let job_overrides: Vec<Value> = config.job_policies.iter().enumerate().map(|(index, policy)| {
+        let raw_policy = raw.get("job_policies").and_then(|policies| policies.get(index));
+        let runtime = policy.runtime();
+        json!({
+            "index": index,
+            "max_attempts": entry(json!(runtime.max_attempts), source(raw_policy.and_then(|policy| policy.get("max_attempts")))),
+            "retry_uncaught_errors": entry(json!(runtime.retry_uncaught), source(raw_policy.and_then(|policy| policy.get("retry_uncaught_errors")))),
+        })
+    }).collect();
     Ok(json!({
         "schema": "aip-effective-config/1",
         "scope": "static-config-only",
         "fields": fields,
         "sections": sections,
+        "jobPolicy": {
+            "default": {
+                "max_attempts": entry(json!(default_job_policy.max_attempts), "default"),
+                "retry_uncaught_errors": entry(json!(default_job_policy.retry_uncaught), "default")
+            },
+            "overrides": job_overrides
+        },
         "derived": {
             "realtime_slots": entry(json!(capacity), "derived"),
             "job_slots": entry(json!(job_slots), "derived"),
