@@ -331,6 +331,18 @@ fn section_problem(section: &Section, adapter: Adapter) -> Option<Problem> {
 
 /// The operator configuration an adapter does not implement, in the order the start gates always reported it. `serve` of both
 /// adapters returns the first entry.
+/// Shared static auth admission. Keep it separate from adapter support:
+/// selecting a supported adapter does not establish a valid issuer or key source.
+pub(crate) fn auth_shape_problem(config: &Config) -> Option<Problem> {
+    config.auth.validate_shape().err().map(|failure| Problem::new(
+        "config",
+        "config.auth",
+        "AUTH_CONFIG",
+        format!("인증 설정 오류: {}", failure.reason),
+        "auth.issuer, auth.audience, auth.jwks 또는 auth.provisioning 설정을 고친다",
+    ))
+}
+
 pub(crate) fn config_gate(config: &Config, adapter: Adapter) -> Vec<Problem> {
     let mut problems: Vec<Problem> = SECTIONS.iter().filter(|s| (s.present)(config)).filter_map(|s| section_problem(s, adapter)).collect();
     if let Err(e) = spike_v6_transport::admission::validate_policies(&config.rate_policies) {
@@ -863,6 +875,7 @@ pub(crate) async fn run(request: Request) -> Result<Value, Value> {
         }
     }
     if let Some(config) = &config {
+        blocking.extend(auth_shape_problem(config));
         match adapter::resolve(config) {
             Ok(resolved) => {
                 if request.adapter.is_some() && resolved != selected {
