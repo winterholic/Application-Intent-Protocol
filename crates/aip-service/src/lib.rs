@@ -3755,6 +3755,9 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     if let Some(problem) = preflight::config_gate(&config, adapter).into_iter().next() {
         return Err(problem.into_error());
     }
+    if let Some(problem) = preflight::auth_shape_problem(&config) {
+        return Err(problem.into_error());
+    }
     if let Some(privacy) = &config.privacy {
         privacy.validate().map_err(|e| error("BAD_CONFIG", &format!("privacy 설정 오류: {e}")))?;
     }
