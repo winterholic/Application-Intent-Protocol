@@ -848,8 +848,11 @@ pub(crate) async fn run(request: Request) -> Result<Value, Value> {
 
     let mut config: Option<Config> = None;
     if let Some(path) = &request.config {
-        match configuration_with_mode(path, Gate::Preflight) {
-            Ok(loaded) => config = Some(loaded),
+        match effective_config::load(path) {
+            Ok((loaded, effective)) => {
+                report["effectiveConfig"] = effective;
+                config = Some(loaded);
+            }
             Err(e) => blocking.push(Problem::new(
                 "config",
                 "config.load",

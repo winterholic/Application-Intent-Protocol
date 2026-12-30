@@ -1456,6 +1456,7 @@ fn read_bounded(path: &Path, limit: usize, code: &str) -> Result<String, Value> 
 /// The definition diagnostic registry of the product path, for `aip explain-code` and `aip diagnostics --area def`.
 pub use spike_v1_fixture::codes as definition_registry;
 mod credentials;
+mod effective_config;
 #[cfg(feature = "mysql")]
 mod mysql_auth;
 #[cfg(feature = "mysql")]
@@ -1601,7 +1602,11 @@ enum Gate {
 
 fn configuration_with_mode(path: &Path, gate: Gate) -> Result<Config, Value> {
     let source = read_bounded(path, CONFIG_BYTES, "CONFIG_IO")?;
-    let mut config = parse_configuration(&source)?;
+    configuration_from_source(&source, path, gate)
+}
+
+fn configuration_from_source(source: &str, path: &Path, gate: Gate) -> Result<Config, Value> {
+    let mut config = parse_configuration(source)?;
     anchor_paths(&mut config, path.parent().unwrap_or(Path::new(".")));
     validate_configuration(&config)?;
     match gate {

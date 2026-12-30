@@ -1,0 +1,121 @@
+//! Safe, bounded provenance for existing service configuration.
+//! Parse the original typed document first: a Value roundtrip must never
+//! bypass serde's unknown-field, duplicate-field or null checks.
+use super::{Config, Gate, configuration_from_source, read_bounded, CONFIG_BYTES};
+use serde_json::{Value, json};
+use std::path::Path;
+
+pub(super) fn load(path: &Path) -> Result<(Config, Value), Value> {
+    let source = read_bounded(path, CONFIG_BYTES, "CONFIG_IO")?;
+    let config = configuration_from_source(&source, path, Gate::Preflight)?;
+    let effective = report(&config, &source)?;
+    Ok((config, effective))
+}
+
+fn source(raw: Option<&Value>) -> &'static str {
+    match raw {
+        None => "default",
+        Some(Value::Null) => "explicit-null",
+        Some(_) => "explicit",
+    }
+}
+
+fn entry(value: Value, origin: &'static str) -> Value {
+    json!({"value": value, "source": origin})
+}
+
+fn field(raw: &Value, section: &str, key: &str, value: Value) -> Value {
+    let origin = match raw.get(section) {
+        Some(Value::Null) => "explicit-null",
+        Some(section) => source(section.get(key)),
+        None => "default",
+    };
+    entry(value, origin)
+}
+
+fn top(raw: &Value, key: &str, value: Value) -> Value {
+    entry(value, source(raw.get(key)))
+}
+
+/// Intentionally NOT a serialization of Config, Infrastructure or raw JSON.
+/// New fields need an explicit safety review. All emitted strings are fixed
+/// labels, and no environment variables, paths, secrets or arbitrary names
+/// are copied. This report describes static interpretation, not readiness.
+fn report(config: &Config, original: &str) -> Result<Value, Value> {
+    let raw: Value = serde_json::from_str(original).map_err(|_| super::error("BAD_CONFIG", "설정 출처를 읽을 수 없음"))?;
+    let (limits, grace) = super::infrastructure::effective_resource_limits(config);
+    let realtime = config.realtime.runtime();
+    let rate = config.rate_limit.as_ref();
+    let socketio = config.socketio.as_ref().and_then(|socket| socket.build());
+    let job_slots = config.job_pools.as_ref().map_or(limits.jobs, |pools| pools.values().fold(0usize, |sum, cap| sum.saturating_add(*cap)));
+    let mut fields = serde_json::Map::new();
+    let mut add = |section: &str, key: &str, value: Value| {
+        fields.insert(format!("{section}.{key}"), field(&raw, section, key, value));
+    };
+    add("db_pool", "max_size", json!(config.db_pool.max_size));
+    add("db_pool", "acquire_timeout_ms", json!(config.db_pool.acquire_timeout_ms));
+    add("db_pool", "idle_timeout_ms", json!(config.db_pool.idle_timeout_ms));
+    add("limits", "connections", json!(limits.connections));
+    add("limits", "workers", json!(limits.workers));
+    add("limits", "jobs", json!(limits.jobs));
+    add("limits", "job_calls", json!(limits.job_calls));
+    add("limits", "write_calls", json!(limits.write_calls));
+    add("limits", "jobs_retained", json!(limits.jobs_retained));
+    add("limits", "uploads", json!(limits.uploads));
+    add("limits", "per_principal_realtime", json!(limits.per_principal_realtime));
+    add("limits", "per_principal_workers", json!(limits.per_principal_workers));
+    add("limits", "per_principal_uploads", json!(limits.per_principal_uploads));
+    add("limits", "shutdown_grace_ms", json!(grace.as_millis() as u64));
+    add("realtime", "enabled", json!(realtime.enabled));
+    add("realtime", "max_connections", json!(realtime.max_connections));
+    add("realtime", "max_lifetime_ms", json!(realtime.max_lifetime.as_millis() as u64));
+    add("realtime", "heartbeat_ms", json!(realtime.heartbeat_interval.as_millis() as u64));
+    add("realtime", "poll_ms", json!(realtime.poll_interval.as_millis() as u64));
+    add("realtime", "query_poll_ms", json!(realtime.query_poll_interval.as_millis() as u64));
+    add("messaging", "enabled", json!(config.messaging.enabled));
+    add("messaging", "client_publish", json!(config.messaging.client_publish));
+    add("messaging", "client_consume", json!(config.messaging.client_consume));
+    add("retention", "outbox_dispatched_days", json!(config.retention.outbox_dispatched_days));
+    add("retention", "outbox_unhandled_days", json!(config.retention.outbox_unhandled_days));
+    add("retention", "events_days", json!(config.retention.events_days));
+    if let Some(rate) = rate {
+        add("rate_limit", "limit", json!(rate.limit));
+        add("rate_limit", "window_ms", json!(rate.window_ms));
+    }
+    if let Some(socket) = &socketio {
+        add("socketio", "max_packet_bytes", json!(socket.max_packet_bytes));
+        add("socketio", "ping_interval_ms", json!(socket.ping_interval.as_millis() as u64));
+        add("socketio", "ping_timeout_ms", json!(socket.ping_timeout.as_millis() as u64));
+        add("socketio", "connect_timeout_ms", json!(socket.connect_timeout.as_millis() as u64));
+        add("socketio", "max_lifetime_ms", json!(socket.max_lifetime.as_millis() as u64));
+    }
+    fields.insert("rate_limit.enabled".into(), top(&raw, "rate_limit", json!(rate.is_some())));
+    fields.insert("socketio.enabled".into(), entry(json!(socketio.is_some()), match raw.get("socketio") {
+        Some(Value::Object(section)) => source(section.get("enabled")),
+        other => source(other),
+    }));
+    fields.insert("wire".into(), top(&raw, "wire", json!(config.wire.deployment_label())));
+    fields.insert("object_transfer_lifetime_ms".into(), top(&raw, "object_transfer_lifetime_ms", json!(config.object_transfer_lifetime_ms)));
+    fields.insert("developer_diagnostics".into(), top(&raw, "developer_diagnostics", json!(config.developer_diagnostics)));
+    let mut sections = serde_json::Map::new();
+    for key in ["db_pool", "limits", "realtime", "messaging", "retention", "rate_limit", "socketio", "job_pools"] {
+        sections.insert(key.into(), json!({"source": source(raw.get(key))}));
+    }
+    let capacity = if realtime.enabled { limits.realtime_capacity(realtime.max_connections) } else { 0 };
+    let pool_count = config.job_pools.as_ref().map_or(1, |pools| pools.len());
+    Ok(json!({
+        "schema": "aip-effective-config/1",
+        "scope": "static-config-only",
+        "fields": fields,
+        "sections": sections,
+        "derived": {
+            "realtime_slots": entry(json!(capacity), "derived"),
+            "job_slots": entry(json!(job_slots), "derived"),
+            "job_pool_count": entry(json!(pool_count), "derived"),
+            "job_pool_mode": entry(json!(if config.job_pools.is_some() { "explicit-pools" } else { "all-queues" }), "derived")
+        }
+    }))
+}
+
+#[cfg(test)]
+mod tests;

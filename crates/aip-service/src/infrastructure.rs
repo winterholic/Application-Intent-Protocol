@@ -17,7 +17,8 @@ pub struct DbPoolConfig {
 }
 impl Default for DbPoolConfig {
     fn default() -> Self {
-        Self { max_size: 16, acquire_timeout_ms: 2_000, idle_timeout_ms: 60_000 }
+        let defaults = spike_v6_transport::pool::PoolOptions::default();
+        Self { max_size: defaults.max_size, acquire_timeout_ms: defaults.acquire_timeout.as_millis() as u64, idle_timeout_ms: defaults.idle_timeout.as_millis() as u64 }
     }
 }
 impl DbPoolConfig {
@@ -35,16 +36,22 @@ impl DbPoolConfig {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct RateLimitConfig {
     pub limit: u32,
     pub window_ms: u64,
 }
 
+impl Default for RateLimitConfig {
+    fn default() -> Self {
+        Self { limit: 600, window_ms: 60_000 }
+    }
+}
+
 /// Per principal and route class. High enough for an interactive client, low enough that one credential cannot saturate
 /// the database. Services with heavier legitimate traffic raise it; `"rate_limit": null` disables it.
 pub(crate) fn default_rate_limit() -> Option<RateLimitConfig> {
-    Some(RateLimitConfig { limit: 600, window_ms: 60_000 })
+    Some(RateLimitConfig::default())
 }
 
 #[derive(Deserialize)]
@@ -191,9 +198,30 @@ pub struct RealtimeConfig {
 }
 impl Default for RealtimeConfig {
     fn default() -> Self {
-        Self { enabled: true, max_connections: 32, max_lifetime_ms: 900_000, heartbeat_ms: 15_000, poll_ms: 250, query_poll_ms: 5_000 }
+        let defaults = RealTimeOptions::default();
+        Self {
+            enabled: defaults.enabled,
+            max_connections: defaults.max_connections,
+            max_lifetime_ms: defaults.max_lifetime.as_millis() as u64,
+            heartbeat_ms: defaults.heartbeat_interval.as_millis() as u64,
+            poll_ms: defaults.poll_interval.as_millis() as u64,
+            query_poll_ms: defaults.query_poll_interval.as_millis() as u64,
+        }
     }
 }
+impl RealtimeConfig {
+    pub(super) fn runtime(&self) -> RealTimeOptions {
+        RealTimeOptions {
+            enabled: self.enabled,
+            max_connections: self.max_connections,
+            max_lifetime: Duration::from_millis(self.max_lifetime_ms),
+            heartbeat_interval: Duration::from_millis(self.heartbeat_ms),
+            poll_interval: Duration::from_millis(self.poll_ms),
+            query_poll_interval: Duration::from_millis(self.query_poll_ms),
+        }
+    }
+}
+
 /// The Socket.IO-compatible endpoint of the FaceReview watch player. An object here turns it on (`enabled: false` keeps it off).
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -219,7 +247,7 @@ impl Default for SocketIoConfig {
     }
 }
 impl SocketIoConfig {
-    fn build(&self) -> Option<SocketIoOptions> {
+    pub(super) fn build(&self) -> Option<SocketIoOptions> {
         self.enabled.then(|| SocketIoOptions {
             max_packet_bytes: self.max_packet_bytes,
             ping_interval: Duration::from_millis(self.ping_interval_ms),
@@ -297,6 +325,32 @@ impl Default for ResourceLimitsConfig {
             per_principal_uploads: limits.per_principal_uploads,
             shutdown_grace_ms: spike_v6_transport::shutdown::DEFAULT_GRACE.as_millis() as u64,
         }
+    }
+}
+
+impl ResourceLimitsConfig {
+    pub(super) fn runtime(&self) -> spike_v6_transport::infrastructure::ResourceLimits {
+        spike_v6_transport::infrastructure::ResourceLimits {
+            connections: self.connections,
+            workers: self.workers,
+            jobs: self.jobs,
+            job_calls: self.job_calls,
+            write_calls: self.write_calls,
+            jobs_retained: self.jobs_retained,
+            uploads: self.uploads,
+            per_principal_realtime: self.per_principal_realtime,
+            per_principal_workers: self.per_principal_workers,
+            per_principal_uploads: self.per_principal_uploads,
+        }
+    }
+}
+
+/// One resolution path for the infrastructure builder and offline inspection.
+/// A missing or null limits object inherits the runtime's existing defaults.
+pub(super) fn effective_resource_limits(config: &super::Config) -> (spike_v6_transport::infrastructure::ResourceLimits, Duration) {
+    match &config.limits {
+        Some(limits) => (limits.runtime(), Duration::from_millis(limits.shutdown_grace_ms)),
+        None => (spike_v6_transport::infrastructure::ResourceLimits::default(), spike_v6_transport::shutdown::DEFAULT_GRACE),
     }
 }
 
@@ -510,15 +564,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
         }),
         _ => None,
     };
-    let r = &config.realtime;
-    let realtime = RealTimeOptions {
-        enabled: r.enabled,
-        max_connections: r.max_connections,
-        max_lifetime: Duration::from_millis(r.max_lifetime_ms),
-        heartbeat_interval: Duration::from_millis(r.heartbeat_ms),
-        poll_interval: Duration::from_millis(r.poll_ms),
-        query_poll_interval: Duration::from_millis(r.query_poll_ms),
-    };
+    let realtime = config.realtime.runtime();
     let worker_launch = match &config.workers {
         Some(w) => {
             if w.environment.len() > 32
@@ -542,23 +588,8 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
         }
         None => spike_v6_transport::server::WorkerLaunchConfig::default(),
     };
-    let resource_limits = config.limits.as_ref().map_or_else(spike_v6_transport::infrastructure::ResourceLimits::default, |limits| {
-        spike_v6_transport::infrastructure::ResourceLimits {
-            connections: limits.connections,
-            workers: limits.workers,
-            jobs: limits.jobs,
-            job_calls: limits.job_calls,
-            write_calls: limits.write_calls,
-            jobs_retained: limits.jobs_retained,
-            uploads: limits.uploads,
-            per_principal_realtime: limits.per_principal_realtime,
-            per_principal_workers: limits.per_principal_workers,
-            per_principal_uploads: limits.per_principal_uploads,
-        }
-    });
+    let (resource_limits, shutdown_grace) = effective_resource_limits(config);
     let worker_launch = spike_v6_transport::server::WorkerLaunchConfig { max_write_ctx_calls: resource_limits.write_calls, ..worker_launch };
-    let shutdown_grace =
-        config.limits.as_ref().map_or(spike_v6_transport::shutdown::DEFAULT_GRACE, |limits| Duration::from_millis(limits.shutdown_grace_ms));
     if shutdown_grace > spike_v6_transport::shutdown::MAX_GRACE {
         return Err(configuration_error());
     }
