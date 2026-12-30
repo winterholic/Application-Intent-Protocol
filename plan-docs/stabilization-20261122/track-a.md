@@ -113,7 +113,7 @@ RED→GREEN: 위 두 기능을 끄면 `tenant_advice_matrix`가 `case 3b`, `case
 
 - 저장소 `.aip` 67개 중 59개가 `Form::A`로 로드됨(8개는 의도적 오류 반례·조각). count 28개: 정책 함의 14, `where` 없음 8, 상수 `where` 5, `input` `where` 1.
 - 경고 신규 발생(저장소 정의): `ADVISORY_PUBLIC_COUNT_INPUT` 0, `TENANT_UNSCOPED_COUNT` 0. 오류 신규 0.
-- `default database` 필드가 있는 정의 5개 중 create allow가 생략한 기본값 필드를 읽는 resource는 1개(MySQL fixture `facereview-comments`). D-A6.
+- `default database` 필드가 있는 정의 5개 중 create allow가 생략한 기본값 필드를 읽는 resource는 1개(당시 외부 PostgreSQL 채택 fixture; 역사적 측정). D-A6.
 - `policy-probes.mjs` 26개 시나리오: 수정 전후 차이는 K4 한 줄뿐(`forbidden+existing`이 `ALREADY_EXISTS`에서 `FORBIDDEN`으로).
 
 ## 7. 환경 주의

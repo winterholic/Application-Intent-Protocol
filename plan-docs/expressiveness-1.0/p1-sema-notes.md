@@ -29,7 +29,7 @@ P0-D(bundle 안 compose)와 나중에 합칠 때를 위해 `spike-v3-write/src/l
 - **테넌트 필드** = actor resource가 가진 참조 필드와 이름·대상이 같은 참조 필드(`Member.org: Org`와 `Task.org: Org`). 그리고 이 정의의 어떤 정책이 그 쌍을 실제로 actor와 묶고 있어야 한다(다른 resource의 `rows read when org = actor.org`, 또는 테넌트 resource의 `rows read when id = actor.org`). 이 "관례 증거" 조건이 없으면 flaskbb의 `primary_group: Group`, `UserGroup.group`, `ForumGroupAccess.group`이 모두 공개 읽기 경고를 받는다(권한 그룹이지 테넌트가 아니다. 먼저 이 단순 규칙으로 돌려 세 건이 나온 것을 보고 조건을 넣었다).
 - 행을 caller에 묶는 `owner = actor`, `id = actor.id`도 "묶임"으로 본다(단일 소유자 앱이 경고받지 않게).
 - `exists`가 든 정책은 판정하지 않는다(멤버십 표로 테넌트를 표현하는 경우를 구조 비교로 따라갈 수 없다).
-- (2)의 create 판정에서 다음 항은 보고하지 않는다. ① 호출자가 `expose create fields`로 값을 정하지 않는 항(DB·서버가 채우거나 caller 자신만 읽는 항). ② 참조 가시성이 이미 보장하는 항: 생성 값의 참조는 호출자가 읽을 수 있어야 하므로(`ensure_refs_readable`, v3 lib.rs:1124) `org = actor.org`는 `Org`의 `rows read`가 `id = actor.org`면 보장되고, `video.is_deleted = false`는 `Video`의 `rows read`에 같은 항이 있으면 보장된다.
+- (2)의 create 판정에서 다음 항은 보고하지 않는다. ① 호출자가 `expose create fields`로 값을 정하지 않는 항(DB·서버가 채우거나 caller 자신만 읽는 항). ② 참조 가시성이 이미 보장하는 항: 생성 값의 참조는 호출자가 읽을 수 있어야 하므로(`ensure_refs_readable`, v3 lib.rs:1124) `org = actor.org`는 `Org`의 `rows read`가 `id = actor.org`면 보장되고, `video.is_deleted = false`는 부모 resource의 `rows read`에 같은 항이 있으면 보장된다.
 - (2)의 patch 판정도 같은 이유로 테넌트 resource가 `actor.<필드>`로 한정되면(`Org`가 `id = actor.org`) 경고하지 않는다. patch 값은 `rows read`로 다시 확인하지 않지만(`judge`는 사전 상태로만 본다) 참조 가시성은 확인한다.
 
 ### 알려진 한계 (놓치는 것)
@@ -47,9 +47,9 @@ P0-D(bundle 안 compose)와 나중에 합칠 때를 위해 `spike-v3-write/src/l
 | --- | --- | --- | --- |
 | `porting/flaskbb/app.aip:716` `Message` create | WIDER: allow가 `conversation.user = actor`를 요구하지 않음 | **의도(경고 수용)** | 주석이 밝히듯 보내는 사람이 상대 우편함 행에 메시지를 쓴다(allow의 `conversation.user = from_user or to_user`). 보낸 사람이 상대 우편함 메시지를 읽지 못하는 것이 설계다 |
 | `facereview-mysql/facereview.aip:265` `Video` create | WIDER: allow가 `is_deleted = false`를 요구하지 않음 | **실제(낮은 위험)** | `is_deleted`가 `expose create fields`에 있어 관리자가 삭제된 Video를 만들 수 있고 그 행은 만든 관리자에게도 안 보인다. 관리자 전용이라 위험은 낮다 |
-| `facereview-mysql/facereview.aip:417` `Comment` create | WIDER: allow가 `is_deleted = false ...` 읽기 조건을 요구하지 않음 | **실제(정의 가정 노출)** | `is_deleted`는 `Bool?`에 기본값 표시가 없고 `fields`에도 없어 정의상 NULL로 생성되며 비관리자에게는 안 보인다. 운영 DB의 기본값(db-defaults.sql)이 메우는 가정에 기댄다. `is_deleted: Bool default database`로 적으면 사라지는 사안(`facereview-comments`는 그렇게 적어 경고가 없다) |
+| `facereview-mysql/facereview.aip:417` `Comment` create | WIDER: allow가 `is_deleted = false ...` 읽기 조건을 요구하지 않음 | **실제(정의 가정 노출)** | `is_deleted`는 `Bool?`에 기본값 표시가 없고 `fields`에도 없어 정의상 NULL로 생성되며 비관리자에게는 안 보인다. 운영 DB의 기본값(db-defaults.sql)이 메우는 가정에 기댄다. `is_deleted: Bool default database`로 적으면 사라지는 사안(당시 외부 PG 채택 fixture는 그렇게 적어 경고가 없었다) |
 
-오탐으로 분류한 건은 없다. `facereview-comments`의 `video.is_deleted = false`는 처음에 경고가 났으나 `Video`의 `rows read`에 같은 항이 있어 참조 가시성이 보장하는 항이므로 "참조 가시성" 면제를 넣었다(그때가 유일한 오탐이었다).
+오탐으로 분류한 건은 없다. 당시 외부 PG fixture의 부모 가시성 항은 처음에 경고가 났으나 부모 resource의 `rows read`에 같은 항이 있어 참조 가시성이 보장하는 항이므로 "참조 가시성" 면제를 넣었다(그때가 유일한 오탐이었다).
 
 ### 소비자 앱 변형 (테넌트 조건을 뺀 정의)
 

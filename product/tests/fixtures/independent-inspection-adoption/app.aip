@@ -1,0 +1,51 @@
+// Independent equipment safety register on a pre-existing PostgreSQL schema.
+// An inspector may publish a daily assessment on an active instrument, correct
+// its condition/severity under revision control, or withdraw the record.
+actor Inspector
+resource Inspector {
+  fields { id: Uuid; display_name: Text }
+  rows read when true
+  expose read { select id,display_name; budget { rows 50; depth 1; deadline 2s; cost 500 } }
+}
+resource Instrument {
+  fields { id: Uuid; asset_tag: Text; in_service: Bool default database }
+  rows read when in_service = true
+  expose read { select id,asset_tag; filter id.eq; sort id; budget { rows 50; depth 1; deadline 2s; cost 500 } }
+}
+resource Inspection {
+  fields {
+    id: Uuid; instrument: Instrument; inspector: Inspector
+    visit_day: Int(1..366); condition_note: Text(1..500); severity: Int(1..5)
+    revised: Bool default database; withdrawn: Bool default database
+    revision: Int(0..1000000) default database
+    recorded_at: Time default database; changed_at: Time default database
+  }
+  unique instrument,inspector,visit_day
+  rows read when withdrawn = false and instrument.in_service = true
+  expose create {
+    fields instrument,inspector,visit_day,condition_note,severity
+    allow inspector = actor and withdrawn = false and revised = false and revision = 0
+  }
+  transition correct {
+    allow inspector = actor
+    from withdrawn = false
+    patch condition_note,severity
+    expect revision
+    to revised = true, revision = revision + 1, changed_at = now
+  }
+  transition withdraw {
+    allow inspector = actor
+    from withdrawn = false
+    to withdrawn = true, revision = revision + 1, changed_at = now
+  }
+  expose read {
+    select id,instrument,inspector,visit_day,condition_note,severity,revised,revision,recorded_at,changed_at
+    refIds instrument,inspector
+    filter id.eq,instrument.eq,visit_day.eq
+    sort id,recorded_at,visit_day
+    traverse inspector { select id,display_name }
+    budget { rows 50; depth 2; deadline 2s; cost 2000 }
+  }
+  expose apply correct { target id; bulk maxRows 1 }
+  expose apply withdraw { target id; bulk maxRows 1 }
+}

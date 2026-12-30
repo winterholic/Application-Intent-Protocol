@@ -62,7 +62,7 @@ Core 검증은 GitHub Actions의 Ubuntu workflow와 macOS platform-tests workflo
 
 아래는 날짜별 개발 이력이며 현재 1.0 상태는 문서 맨 위를 따른다.
 
-2026-10-15 후속: [페이스리뷰 댓글 적용 시험](product/tests/fixtures/facereview-comments/README.md)을 기존 PostgreSQL 채택·설치 TS SDK·Python helper 경로에 추가했다. 시험에서 발견한 생성 입력의 range 누락을 수정하고 생성·patch·expect의 scalar 검증을 통합했다. 페이스리뷰 원본 MySQL/Mongo 서비스 이식과는 구분한다. 이번 실행 결과는 [제품 검증](product/VERIFICATION.md#페이스리뷰-댓글-적용-시험-2026-10-15)에 있다.
+2026-10-15 후속: 외부 PostgreSQL 채택·설치 TS SDK·Python helper를 실제 실행 검증했다. 당시 시험에서 발견한 생성 입력의 range 누락을 수정하고 생성·patch·expect scalar 검증을 통합했다. [정제 전 Git 이력](https://github.com/winterholic/Application-Intent-Protocol/commit/a6452bea940c99a81b7300d287dbe4bb6c61fbc4)의 원래 검증은 역사적 근거로 남기고, 현재 필수 검증은 독립 [설비 점검 채택 시험](product/tests/fixtures/independent-inspection-adoption/README.md)으로 이어진다. 현재 수용 범위는 [제품 검증](product/VERIFICATION.md#외부-postgresql-채택-적용-시험-2026-10-15)을 따른다.
 
 2026-10-14 후속: [일반·부분 수정](product/GENERAL-UPDATE.md)을 공개 전이의 `patch`로 표현한다. 기존 필드 타입·검증·행 인가를 적용하고, `expect` 조건·서버 version 증감으로 동시 편집 충돌을 검출한다. 기존 `/apply`의 transaction·effect·notify·멱등 복구·TS 생성 계약을 공유하며 `service gen --lang python`은 공개 apply 입력 TypedDict와 helper를 생성한다.
 

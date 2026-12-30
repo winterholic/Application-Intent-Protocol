@@ -673,7 +673,7 @@ Codex 작업 세션이 취소된 7개 브랜치를 이어받아 main에 통합�
 | `cargo test --workspace --locked --no-fail-fast` | 404 passed, 0 failed, 5 ignored |
 | `cargo test --manifest-path spikes/spike-v{2-read,3-write,4-worker,5-sdk,6-transport,7-migrate,11-dev-checks}/Cargo.toml --locked --no-fail-fast` | v2 102, v3 33, v4 62(1 ignored), v5 46, v6 184, v7 1, v11 13 passed, 모두 0 failed |
 | `cargo test --manifest-path prototype/Cargo.toml --locked --no-fail-fast` | 35 passed, 2 failed. 실패는 `cli`의 `gen_emits_a_typed_binding_...`, `generated_binding_resolves_...`이며 main에서도 같다 |
-| `node --test product/tests/{postgres-guard,general-update,uuid-external,facereview-comments,service-smoke}.test.mjs` | 27 passed, 0 failed |
+| Historical SDK/adoption group (exact invocation retained in Git; independent adoption selector now active) | 27 passed, 0 failed |
 | `python3 -m unittest product.tests.python_sdk_test` | 23 tests OK |
 | `cargo clippy --workspace --lib --bins --locked -- -D warnings`, `cargo clippy -p aip-auth -p aip-migrate -p aip-service -p aip-cli --all-targets --locked -- -D warnings`, `cargo fmt --all --check` | 모두 통과 |
 
@@ -1089,21 +1089,21 @@ WBS 항목인 "내부 metrics·OTLP exporter·durable job trace 연결"의 3개 
 
 OTLP 회귀 4개는 이 candidate에서 실행했다. Collector 실연결은 새로 실행하지 않았다. `661024d6d23629b2eb276105eaba22144f0ff401`와 비교한 `durable.rs`, `lib.rs`, `otlp.rs`, `trace.rs`, `tests/otlp.rs` 다섯 파일이 모두 byte-identical이므로 이전 Collector 실행 근거만 재사용한다. 실제 worker E2E는 미실행이고, 제한된 worker runtime probe의 기존 sandbox denial을 넘어 확인하지 않았다. plan-docs의 `D-development-experience.md` 관련 기존 broken links 12개는 별도 상태로 유지하며 이번 문서/DB 검사 통과로 바꾸지 않는다. 이 판정은 DB upgrade 한정이다. 전체 WBS와 AIP 출시 완료는 미완이고, production 배포도 하지 않았다.
 
-## 페이스리뷰 댓글 적용 시험 (2026-10-15)
+## 외부 PostgreSQL 채택 적용 시험 (2026-10-15)
 
-사용자가 AIP 미완료 작업을 이어가며 페이스리뷰 등 개인 프로젝트·공개 저장소로 시험하는 방식을 허용했다. [페이스리뷰 댓글 slice](tests/fixtures/facereview-comments/README.md)를 먼저 선택했다. 원본 `new-facereview` HEAD `7948b7e721837fdb73c427cb54e12cad4ec2d5af`의 모델·서비스·입력 schema를 읽고 PostgreSQL 복사 구조를 만들었다. 원본 MySQL·MongoDB와 운영 데이터를 수정하지 않았다.
+초기 외부 응용의 PostgreSQL 재현 schema로 실제 제품 채택·권한·설치 SDK 시험을 수행했다. 원래 소스 대조와 fixture, 실제 실행 원자료는 [정제 전 Git 이력](https://github.com/winterholic/Application-Intent-Protocol/commit/a6452bea940c99a81b7300d287dbe4bb6c61fbc4)에 보존했다. 현재 필수 검증은 독립 [설비 점검 채택 시험](tests/fixtures/independent-inspection-adoption/README.md)으로 대체하며, 다른 실제 운영 데이터·외부 DB 원본은 수정하지 않는다.
 
 | 실제 실행 | 결과 | 범위 |
 |---|---|---|
-| `node --test product/tests/facereview-comments.test.mjs product/tests/general-update.test.mjs product/tests/uuid-external.test.mjs` | 22 passed, 0 failed, 0 skipped | 페이스리뷰 19개 하위 시나리오와 상위 test, 기존 Memoir 일반 수정, UUID owned/external·두 wire |
+| 당시 외부 채택/일반 수정/UUID 시험 그룹 (역사적 실행) | 22 passed, 0 failed, 0 skipped | 기존 외부 채택의 19 하위 시나리오+상위 test, 일반 수정, UUID owned/external·두 wire. 현재 독립 대체 검증은 별도 근거를 참조. |
 | `cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target` | 33 passed, 0 failed, 0 ignored | 쓰기 엔진 전체 unit/integration regression. 새 scalar literal test 2개 포함 |
 | `cargo clippy --manifest-path spikes/spike-v3-write/Cargo.toml --lib --locked --target-dir target -- -D warnings` | exit 0 | 변경 엔진 library lint. 기존 needless borrow 한 곳도 정리 |
 | `cargo build -p aip-cli --locked` | exit 0 | 위 HTTP/SDK 시험 전에 최신 CLI 재빌드 |
 | `cargo fmt --manifest-path spikes/spike-v3-write/Cargo.toml --check`, `python3 tools/doccheck.py` | exit 0, 14 aip blocks checked, 0 findings | 변경 crate 형식과 문서의 제품 선언 블록 |
 
-외부 PG의 `Text(1..500)` 생성에 빈 content가 저장되는 실패를 실제 HTTP로 재현했다. 신규 unit test에서도 범위 검증 누락과 Time/Url 생성 미지원으로 2개가 실패했다. 생성·patch·expect를 같은 scalar/range parser에 연결한 뒤 위 결과를 얻었다. 영상이 나중에 삭제되면 일반 댓글 조회에서 남는 앱 정책 누락도 음성 시나리오로 재현하고 선언에 영상 가시성 조건을 추가했다.
+외부 PG의 Text(1..500) 생성에 빈 값이 저장되는 실패를 실제 HTTP로 재현했다. 신규 unit test에서도 범위 검증 누락 및 Time/Url 생성 미지원으로 2개가 실패했다. 생성·patch·expect를 같은 scalar/range parser에 연결한 뒤 위 결과를 얻었다. 부모가 나중에 비가시 상태가 되면 일반 자식 조회에도 숨김을 적용하도록 선언 정책을 보완했다.
 
-환경은 macOS arm64·로컬 PostgreSQL 17.11·메모리 생성 JWT key·설치 TS SDK다. Python은 생성 helper와 로컬 SDK package 경로를 사용했다. 테스트는 새 DB와 자체 runtime 역할만 만들고 종료 시 정리한다. 원본 MySQL에 직접 붙이기, 원본 frontend/API 호환, 관리자·좋아요/북마크·감정 분석·외부 provider·worker 격리·운영 배포는 검증하지 않았다. `tools/verify.sh`에 새 시험을 연결했지만 이번 회차에 전체 core script를 실행한 것은 아니다. 자세한 적용 차이와 다음 우선순위는 slice README를 따른다.
+당시 환경은 macOS arm64·로컬 PostgreSQL 17.11·메모리 생성 JWT·설치 TS SDK였다. Python은 생성 helper와 local SDK source import를 사용했다. 테스트는 전용 DB/runtime 역할만 생성하고 정리한다. 원본 서비스 DB·frontend/API·외부 provider·worker·운영 배포는 검증하지 않았다. 당시 전체 Verify를 실행한 것은 아니며, 현재 [독립 대체 근거](../plan-docs/1.0-product-standard/evidence/CLEAN-02-independent-inspection-adoption.md)에서 새로운 실제 검증을 별도로 기록한다.
 
 ## Linux 격리 worker/job smoke (2026-10-14)
 

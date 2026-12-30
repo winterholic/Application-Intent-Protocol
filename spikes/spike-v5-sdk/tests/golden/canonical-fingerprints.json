@@ -728,15 +728,6 @@
     "safe-number-v13/apply": "a2152f641ebe26e8ad5a8ea156aec2703ed2b884ad2743537cd4cf9b3575b803",
     "safe-number-v13/extensions": "58db50d41a733b44981246caa5203dc77a550b59b0a30ae89633fdeb381f019d"
   },
-  "product/tests/fixtures/facereview-comments/comments.aip": {
-    "decimal-string-v13/all-extensions": "af3d7f4248bf848e832cf76a99285c80caf3fe3b7ed61b3f57f8f58c934c0c60",
-    "decimal-string-v13/apply": "ec5edad423ae11af7d9a38af33dd4fab909ffadfd25ff4eb2a94c4716bee5917",
-    "decimal-string-v13/extensions": "7cfc43e9bf06ed493f25122987efd29133e0880d4c0791a109cdaf16216764c6",
-    "executionDigest": "1bb4f5b338c3500d3c4a81782efca69732a24008c85021b567763c624c3ea3db",
-    "safe-number-v13/all-extensions": "6dc61a2f1944b55e0026c71c1161b7eeb2a6710461abaca3606439ed5f5d606a",
-    "safe-number-v13/apply": "2e68341bd86ec80d0aa4edeb4fb8f2ca1cc98b24cf604e4c2c44b5bf73a2a851",
-    "safe-number-v13/extensions": "3f3d8e8bf4a13e9a99f06a71ddbfccfa7869296a8410fd067e40192a92fa4e9c"
-  },
   "product/tests/fixtures/facereview-mysql/facereview.aip": {
     "decimal-string-v13/all-extensions": "18b39c83fdfdf310e8303c2c3deff3cf79f337913f566ea9f78011809ab4e699",
     "decimal-string-v13/apply": "dbfdca9b86194b3208ce094603427930649dbe73c1b4f9f3ca183f679a089527",
@@ -790,6 +781,15 @@
     "safe-number-v13/all-extensions": "59fe6eea6c58233263be195903c7f5004644b8a4d8ace3f3ecd78e11ceca9752",
     "safe-number-v13/apply": "487a3d9eaa22e189ad7b00f2242cb0dabdc4c0ef1d0a4e3ecbd78c666198dde3",
     "safe-number-v13/extensions": "7c8f596d9da3c666807de0f6430755b18f9713db423ea7308ae43ffec915a9ed"
+  },
+  "product/tests/fixtures/independent-inspection-adoption/app.aip": {
+    "decimal-string-v13/all-extensions": "1121061fd887a2af5fb2fcfe5a3d2fab73982fb58b4b0a5a1e4e127ba20e3563",
+    "decimal-string-v13/apply": "c52b41a10d62af6617f8a151bbc51325aa83e57d7ed8658f83e63d8ac9e30253",
+    "decimal-string-v13/extensions": "3e373a1ea2914f8d1419b07abafc06fe90871049d78729108718e5c3aac60653",
+    "executionDigest": "0ed0cf7917b19eb81ea7acc2c2d2e413db80bf41e02ced494bcfdb851baa8b68",
+    "safe-number-v13/all-extensions": "c801af1e145412b67510a5e851fd1b63766788d009bd80ad9c43e0779cbe72f5",
+    "safe-number-v13/apply": "618306926ecc5ad19643fe3a0c38223a409f0a50ca06fcc371bb1e1c2c40776a",
+    "safe-number-v13/extensions": "07ee98c26b52369a61736bd4a29846ca4522a7f1f6cb46592fce2076cd8a1592"
   },
   "product/tests/fixtures/independent-survey-priority/app.aip": {
     "decimal-string-v13/all-extensions": "d223ec842915f6658a124c06e00bbb9deb6a10985442430427515510a0237df4",

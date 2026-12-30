@@ -323,10 +323,6 @@
     "executionDigest": "7dcc58dc71ef3fc729b120261bcc0ad9fe7400cde118c7b5bacd110fed29179b",
     "sourceSha256": "3bb90b723119fea3afd49a1df3b92d1048d638494c9fd0f5e15074681d309bbf"
   },
-  "product/tests/fixtures/facereview-comments/comments.aip": {
-    "executionDigest": "1bb4f5b338c3500d3c4a81782efca69732a24008c85021b567763c624c3ea3db",
-    "sourceSha256": "30c74f52c1de60c22ce71d2bb18be75f7b4d8d56175d8f7c763ac6e240a33cf9"
-  },
   "product/tests/fixtures/facereview-mysql/facereview.aip": {
     "executionDigest": "ceb6ff46536343e0266a8bbaf03ae1a4ed5c1ebd85ce81c2733b5fea47e3572b",
     "sourceSha256": "07c4cf1ce840b69294fb060d84995fe799c7ca857a4efffeeb574b1d895ac809"
@@ -350,6 +346,10 @@
   "product/tests/fixtures/independent-catalog-search/app.aip": {
     "executionDigest": "ee21f4c310dd91934d7e2cab3b44289ffa872df92778f1aedb9290c20811307c",
     "sourceSha256": "c5ff7ad1c62742601516fbf641cc52a5a865e6028205034e11ce7bdd2dfaaf06"
+  },
+  "product/tests/fixtures/independent-inspection-adoption/app.aip": {
+    "executionDigest": "0ed0cf7917b19eb81ea7acc2c2d2e413db80bf41e02ced494bcfdb851baa8b68",
+    "sourceSha256": "9199c8d3c070cb43e3e7fe20472e0c52481fa71b9cd9e00587c798e382bfeb30"
   },
   "product/tests/fixtures/independent-survey-priority/app.aip": {
     "executionDigest": "3a1305d42d4b56e5dc1b06f82419380b097ea5c9f64a36297898543be5aace70",

@@ -38,7 +38,7 @@ revision: f90a000112fd, aip 1.0.0, HTTP=aip service serve, SDK=@aip/sdk(tarball 
 | 기존 자산 | 판단 | 근거 |
 | --- | --- | --- |
 | `memoir-notes`, `memoir-folder-rename` | 문법만 참고 | 단일 소유자(`owner = actor`) 앱이라 테넌트·역할·집계가 없다. `patch`·`expect version` 전이 문법을 가져왔다 |
-| `facereview-comments`, `facereview-auth`, `facereview-mysql` | 문법만 참고 | 외부(MySQL) 스키마 포팅용이다. `default database` 필드는 신규 스키마에서 못 쓴다(`EXTERNAL_DEFAULT_REQUIRED`, 5절 F1). `traverse`·`refIds` 패턴을 참고 |
+| `independent-inspection-adoption`, `facereview-auth`, `facereview-mysql` | 문법만 참고 | 외부 스키마 채택/포팅용이다. `default database` 필드는 신규 스키마에서 못 쓴다(`EXTERNAL_DEFAULT_REQUIRED`, 5절 F1). `traverse`·`refIds` 패턴을 참고 |
 | `external-effects`, `mysql-worker-*`, `password-auth` | 사용 안 함 | 외부 효과·MySQL worker·비밀번호 검증 범위라 이 검증과 겹치지 않는다 |
 | `examples/*/app.aipoc` | 사용 안 함 | PoC 언어(`.aipoc`)이고 제품 경로(`.aip`)가 아니다 |
 | `product/tests/sdk-semantic-e2e.test.mjs` | 패턴 재사용, 파일은 재사용 안 함 | 정의를 파일 안에 한 개만 박은 `node:test`다. service 기동, JWT, principal 바인딩, SDK tarball 설치, Python 생성 binding 방식을 `run.mjs`로 일반화했다. `product/tools/build-sdk.mjs`와 `product/test-support/postgres-guard.mjs`는 그대로 호출한다 |

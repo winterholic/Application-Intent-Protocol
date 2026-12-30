@@ -1700,27 +1700,6 @@
       "tsModule": "c887a2acea7d200ffe5d7043f030519c8fd810f2aec4a501ac3f8a27e701b0e0"
     }
   },
-  "product/tests/fixtures/facereview-comments/comments.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "2a83f43b60d25712e435e384558fb4578935926f6ee5b2b568798fd28822782e",
-      "apply": "177b95575c9d20914f135b08d17944aa2cfd40ef2164ba78facaec153ef792b1",
-      "extensions": "2a83f43b60d25712e435e384558fb4578935926f6ee5b2b568798fd28822782e",
-      "tsModule": "c2077108b24037e209a05ff984bceaa98f9f8abf811c0afb24e93c8a0b274264"
-    },
-    "executionDigest": "1bb4f5b338c3500d3c4a81782efca69732a24008c85021b567763c624c3ea3db",
-    "legacy": {
-      "all-extensions": "fc80e3acb6d114e4b34d37f662cb53d6f0f8334cad7d70e0f5511bae97602ddc",
-      "apply": "fd4d880d1090280376c278d8e3dba746335ad4306ff8d589ef2e999efcadbecc",
-      "extensions": "fc80e3acb6d114e4b34d37f662cb53d6f0f8334cad7d70e0f5511bae97602ddc",
-      "tsModule": "24ee19155d3541e77a825b1afeb481b18b56bc76335b842145dd0ebac54c90b2"
-    },
-    "safe-number-v13": {
-      "all-extensions": "97df13a428a32c9267e0ffc9f846af95d98a69fb69e16fda9989ab53d28d224e",
-      "apply": "bb607d19d1b713001fdc528f29968ed1776415b2f09276bda3bb7205ba03bc97",
-      "extensions": "97df13a428a32c9267e0ffc9f846af95d98a69fb69e16fda9989ab53d28d224e",
-      "tsModule": "b9537017321706c878a128cbac2a311cc198a516b286f56cbbf91069f065c149"
-    }
-  },
   "product/tests/fixtures/facereview-mysql/facereview.aip": {
     "decimal-string-v13": {
       "all-extensions": "56ebc1b52afc0cb0de70f523c96b2831ceaa2fe15de433ed54319b8295bce471",
@@ -1845,6 +1824,27 @@
       "apply": "b5a6519270ef9a41d1a0ad337d80922003fb51b2981450c0b39375189a5b6c04",
       "extensions": "3af966debd0a5f57593de6e212ba03f82c84408db68726ed29d3557d5115749f",
       "tsModule": "8c94cca334a5e5986962f9c8f5fc48281cd82276b3683029c6f7e17937c2a2bf"
+    }
+  },
+  "product/tests/fixtures/independent-inspection-adoption/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "46110c42d3f7a4ec10a78069d135fd9a76c4d3feb36254893ad6bb2b15175879",
+      "apply": "bd4b487a2269b9ff66c11726851caeca22a35bf0033abda8ca74f1bfb7ac0e8b",
+      "extensions": "46110c42d3f7a4ec10a78069d135fd9a76c4d3feb36254893ad6bb2b15175879",
+      "tsModule": "fbc45678acebec4363e529bd551e6c4eecff481f82f2835c0c396487295ed36e"
+    },
+    "executionDigest": "0ed0cf7917b19eb81ea7acc2c2d2e413db80bf41e02ced494bcfdb851baa8b68",
+    "legacy": {
+      "all-extensions": "1e955d7cee2443c545165364c3420cf245d7d518faaae11764582169fb810ab5",
+      "apply": "1284e2962d5caaa934512d72e0d6e2bb4091f9befe57bb9c25f275ef6d95f528",
+      "extensions": "1e955d7cee2443c545165364c3420cf245d7d518faaae11764582169fb810ab5",
+      "tsModule": "102c3baca2ab94248b25ba66c96460688cfd4fd68b76c17218cee3e75d27c733"
+    },
+    "safe-number-v13": {
+      "all-extensions": "045e4db5cb38a92660458107b42ac3dc55b2af37315a71aaabaff1c28d2b865c",
+      "apply": "e1a1ef4da71f37f12bbe65ff8cb08c21f6c74a20e6623ebe3cbe5db962145ac8",
+      "extensions": "045e4db5cb38a92660458107b42ac3dc55b2af37315a71aaabaff1c28d2b865c",
+      "tsModule": "e11e95c26288bde1c29f2481cce2c3b29bc9f32dbd1400ab381d5a9422b62f09"
     }
   },
   "product/tests/fixtures/independent-survey-priority/app.aip": {

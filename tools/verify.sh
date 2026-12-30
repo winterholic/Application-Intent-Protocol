@@ -213,7 +213,7 @@ node --test \
   product/tests/general-update.test.mjs \
   product/tests/postgres-guard.test.mjs \
   product/tests/uuid-external.test.mjs \
-  product/tests/facereview-comments.test.mjs \
+  product/tests/ordinary-inspection-adoption-native.test.mjs \
   product/tests/memoir-folder-rename.test.mjs \
   product/tests/sdk-package.test.mjs \
   product/tests/sdk-compatibility-catalog.test.mjs \

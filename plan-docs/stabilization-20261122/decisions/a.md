@@ -90,9 +90,9 @@
 
 **선택지.** (a) 외부 resource의 `expose create allow`가 create 필드에 없는 `default database` 필드를 읽으면 정의 오류로 거부(남은 노출까지 닫음, 응답 코드 불변). 새 거부라 기존 정의 호환 영향이 있어 FaceReview·uuid 입양 정의 조사가 필요하다. (b) 그 경우 유일 제약 위반을 `FORBIDDEN`으로 합친다(권한 있는 호출자의 `ALREADY_EXISTS` 진단이 사라짐). (c) 현행 유지와 문서화.
 
-**저장소 영향(측정).** `default database` 필드가 있는 정의 5개(`external-effects`, `facereview-comments`, `facereview-mysql`, `mysql-worker-action`, `mysql-worker-e2e`)에서 create `allow`가 create 필드에 없는 기본값 필드를 읽는 resource를 임시 시험으로 찾았다(실행 `cargo test --test zz_tmp_k4`, 결과는 이 문서에만 옮김). 해당은 1개다: `product/tests/fixtures/facereview-comments/comments.aip`의 `Comment`(MySQL fixture, 1.0 범위 밖). 나머지 4개는 0이다. (a)를 택하면 그 fixture 하나가 새로 거부된다. 외부 저장소 PostgreSQL 정의 중에는 해당이 없다.
+**저장소 영향(측정).** `default database` 필드가 있는 정의 5개(`external-effects`, 당시 외부 PG 채택 fixture, `facereview-mysql`, `mysql-worker-action`, `mysql-worker-e2e`)에서 create `allow`가 create 필드에 없는 기본값 필드를 읽는 resource를 임시 시험으로 찾았다(실행 `cargo test --test zz_tmp_k4`, 결과는 이 문서에만 옮김). 해당은 1개다: 당시 외부 PostgreSQL 채택 fixture의 업무 resource (정제 전 Git 이력에 보존). 나머지 4개는 0이다. (a)를 택하면 그 fixture 하나가 새로 거부된다. 외부 저장소 PostgreSQL 정의 중에는 해당이 없다.
 
-**추천.** (a). 새 거부가 저장소 안에서는 MySQL fixture 하나뿐이다. 저장소 밖 정의는 확인할 수 없으므로 CHANGELOG에 호환 변경으로 적고 소유자가 확정한다. (c)는 지금 상태(좁혀진 뒤)다.
+**추천.** (a). 새 거부가 저장소 안에서는 당시 외부 채택 fixture 하나로 측정했다. 현재 영향은 별도 재조사해야 한다. 저장소 밖 정의는 확인할 수 없으므로 CHANGELOG에 호환 변경으로 적고 소유자가 확정한다. (c)는 지금 상태(좁혀진 뒤)다.
 
 **코드 변경 범위.** (a) `sema.rs:293-300` 근처(`default database` 처리)와 expose create allow 검사에 한 항, 시험 변경. **기존 소비자 영향.** (a) 해당 정의 거부.
 
