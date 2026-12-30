@@ -7,6 +7,8 @@ pub mod storage_identity;
 
 pub mod durable_admission;
 pub mod durable_lifecycle;
+/// Shared execution durable principal and error value contract.
+pub mod principal;
 
 pub use jobs::{Claimed, Error, JOB_STATE_QUEUED, JobResult, Lease, NewRun, QueueScope, Redrive, Rejection, Run, RunSummary, Store, ddl};
 

@@ -4,7 +4,6 @@
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use base64::Engine;
 use hmac::{Hmac, Mac};
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::Sha256;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,28 +15,7 @@ pub struct Keyring {
     key: [u8; 32],
 }
 
-#[derive(Debug, PartialEq)]
-pub enum AuthError {
-    Malformed,
-    BadSignature,
-    Expired,
-    Unavailable,
-    /// Refused for a reason the authenticator can name (`auth.bad_signature`, `auth.issuer_mismatch`, `auth.principal_unbound`, ...).
-    /// The caller still gets the one generic `WIRE.UNAUTHENTICATED` (a reply that told a forger which check failed would help the
-    /// forger); the class goes to the request log, and to the response only when `developer_diagnostics` is on.
-    Rejected(&'static str),
-}
-
-impl AuthError {
-    /// The cause class for the request log, when the failure has one.
-    pub fn cause(&self) -> Option<&'static str> {
-        match self {
-            AuthError::Rejected(cause) => Some(cause),
-            AuthError::Expired => Some("auth.expired"),
-            _ => None,
-        }
-    }
-}
+pub use aip_execution::principal::{AuthError, DurablePrincipal};
 
 /// What a developer should check for a refused-token cause class. Static text: it names the configuration entry or the command, never
 /// a value from the token.
@@ -118,39 +96,6 @@ pub trait Authenticator: Send + Sync {
     /// Called once when the server builds its database pool. An authenticator that looks principals up in the
     /// database should use it so those lookups share the pool's size limit and acquire deadline.
     fn use_pool(&self, _pool: std::sync::Arc<crate::pool::ConnectionPool>) {}
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DurablePrincipal {
-    pub issuer: String,
-    pub subject: String,
-    pub actor_id: i64,
-    pub issued_at: i64,
-    pub min_iat: i64,
-}
-
-impl DurablePrincipal {
-    /// Structural checks shared by the session constructor and persisted-grant consumers.
-    /// Provider-specific subject and issuer constraints are checked at the provider boundary.
-    pub fn valid_shape(&self) -> bool {
-        !self.issuer.is_empty()
-            && !self.subject.is_empty()
-            && self.actor_id > 0
-            && self.min_iat >= 0
-            && self.issued_at >= self.min_iat
-    }
-
-    /// Recheck the binding that was observed when this grant was issued.
-    /// A changed revocation floor invalidates the entire grant, not just older tokens.
-    pub fn matches_binding(&self, actor_id: i64, enabled: bool, min_iat: i64) -> bool {
-        self.valid_shape() && enabled && actor_id == self.actor_id && min_iat == self.min_iat
-    }
-
-    /// Some stores use non-binary collations for key lookups. Retain exact
-    /// issuer and subject equality when the store returns the identity columns.
-    pub fn matches_identity(&self, issuer: &str, subject: &str) -> bool {
-        issuer == self.issuer && subject == self.subject
-    }
 }
 
 pub struct Session {
@@ -282,5 +227,14 @@ mod lifecycle_tests {
         assert_eq!(remaining_at(-1, 0), 0);
         assert_eq!(remaining_at(i64::MAX, 0), u64::MAX);
         assert_eq!(remaining_at(100, u128::MAX), 0);
+    }
+    #[test]
+    fn principal_contract_reexports_are_the_core_types() {
+        let grant: aip_execution::principal::DurablePrincipal = grant();
+        let grant: DurablePrincipal = grant;
+        let session = Session::new_durable(grant.clone(), i64::MAX).unwrap();
+        assert_eq!(session.durable, Some(grant));
+        let error: aip_execution::principal::AuthError = AuthError::Expired;
+        assert_eq!(error.cause(), Some("auth.expired"));
     }
 }
