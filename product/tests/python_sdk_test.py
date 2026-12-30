@@ -846,6 +846,29 @@ class PythonSdkTest(unittest.TestCase):
                     client.check_session()
                 self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
 
+    def test_observed_principal_change_keeps_active_write_unsettled(self):
+        server = FakeServer()
+        request = {"apply": "Event.mark", "target": {"ids": ["11"]}}
+        receipt = {"ok": True, "changed": [], "unchanged": ["11"], "tags": [], "replayed": True}
+        server.script("/apply", receipt, receipt)
+
+        def transport(url, headers, body, timeout):
+            reply = server(url, headers, body, timeout)
+            if url.endswith("/apply") and headers["authorization"] == "Bearer t1":
+                server.actors["t1"] = "7"
+                with self.assertRaises(AipError) as changed:
+                    client.check_session()
+                self.assertEqual(changed.exception.code, "WIRE.UNAUTHENTICATED")
+            return reply
+
+        client = connect("http://aip", "t1", FP, transport=transport)
+        with self.assertRaises(WriteUnsettled):
+            client.apply(request, key="actor-fence", retries=2)
+        self.assertEqual(client.pending(), ["actor-fence"])
+        self.assertEqual([h["authorization"] for path, h, _ in server.calls if path == "/apply"], ["Bearer t1"])
+        self.assertEqual([r["key"] for r in client.replace_session("t2")], ["actor-fence"])
+        self.assertEqual(client.pending(), [])
+
     def test_write_retries_do_not_cross_reentrant_session_renewal(self):
         server = FakeServer()
         request = {"apply": "Event.mark", "target": {"ids": ["11"]}}
