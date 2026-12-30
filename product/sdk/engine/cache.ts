@@ -4,6 +4,7 @@ type ReadResult = { rows: unknown[]; deps: string[]; maxAgeMs?: number };
 type Entry = { rows: readonly unknown[]; deps: string[]; expiresAt: number; readOrder: number };
 export class ScopeChanged extends Error {
   name = "ScopeChanged";
+  readonly code = "CLIENT.SCOPE_CHANGED";
 }
 
 // 캐시와 호출자가 같은 객체를 나눠 갖지 않게 한다. 화면이 고쳐도 캐시는 서버 값 그대로(r5 R5-03).
@@ -20,6 +21,8 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
   if (!Number.isSafeInteger(maxEntries) || maxEntries < 0 || maxEntries > 1024) throw new RangeError("Invalid cache capacity");
   let actor: string | null = null;
   let actorEpoch = 0;
+  // Monotonic upper bound from the verified session, not a wall-clock JWT guess.
+  let deadline = Infinity;
   const entries = new Map<string, Entry>();
   // resource별 무효화 번호. 읽기 시작 뒤 바뀌었으면 그 응답은 최신이 아니다.
   const epoch = new Map<string, number>();
@@ -53,7 +56,7 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
       return globalEpoch === startGlobal && res.deps.every((d) => ep(d) === (snapshot.get(d) ?? 0));
     };
     const age = res.maxAgeMs;
-    const expiresAt = startedAt + (typeof age === "number" && Number.isFinite(age) && age > 0 ? age : 0);
+    const expiresAt = Math.min(deadline, startedAt + (typeof age === "number" && Number.isFinite(age) && age > 0 ? age : 0));
     return { res, isCurrent, expiresAt, readOrder };
   }
 
@@ -61,6 +64,11 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
     size: () => entries.size,
     invalidate() {
       clearAll();
+    },
+    setDeadline(next: number) {
+      if (typeof next !== "number" || Number.isNaN(next) || next < 0) throw new RangeError("Invalid cache deadline");
+      if (next < deadline) clearAll();
+      deadline = next;
     },
     setActor(next: string | null) {
       if (next !== actor) {
@@ -73,7 +81,7 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
       const scope = actorEpoch;
       const key = JSON.stringify(query);
       const hit = entries.get(key);
-      if (hit && now() < hit.expiresAt) {
+      if (hit && now() < Math.min(hit.expiresAt, deadline)) {
         entries.delete(key);
         entries.set(key, hit);
         return { rows: own(hit.rows), cached: true, stale: false };
@@ -93,7 +101,7 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
             const newest = Math.max(flight.newest, existing?.readOrder ?? 0);
             const freshOrder = readOrder > newest;
             flight.newest = Math.max(flight.newest, readOrder);
-            const stored = freshOrder && maxEntries > 0 && unresolved === 0 && now() < expiresAt;
+            const stored = freshOrder && maxEntries > 0 && unresolved === 0 && now() < Math.min(expiresAt, deadline);
             if (freshOrder && !stored && existing) entries.delete(key);
             if (stored) {
               for (const [k, entry] of entries) if (now() >= entry.expiresAt) entries.delete(k);
