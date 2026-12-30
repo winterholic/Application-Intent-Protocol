@@ -1,7 +1,11 @@
 //! Managed, bounded file bytes stored in PostgreSQL. Handles are opaque UUIDs;
 //! callers never receive a filesystem path or an object-store URL.
 
+use crate::storage_identity::{OwnerStorage, valid_managed_schema as valid_schema, valid_owner};
 use std::fmt;
+#[doc(hidden)]
+pub mod contract;
+use contract::{valid_component, valid_metadata, valid_object_key};
 use tokio_postgres::GenericClient;
 use uuid::Uuid;
 
@@ -153,11 +157,10 @@ impl Store {
         expires_at: Option<i64>,
         object_key: &str,
     ) -> Result<ManagedFile, Error> {
-        if object_key.len() > 100 || object_key.chars().any(char::is_control) {
+        if !valid_object_key(object_key) {
             return Err(Error::InvalidFile);
         }
-        if !valid_owner(owner) || !valid_component(bucket) || !valid_component(name) || !valid_media_type(media_type) || bytes.len() > MAX_FILE_BYTES
-        {
+        if !valid_owner(owner, OwnerStorage::PostgresText) || !valid_metadata(bucket, name, media_type, bytes.len()) {
             return Err(Error::InvalidFile);
         }
         let handle = Uuid::new_v4();
@@ -216,7 +219,7 @@ impl Store {
         bucket: Option<&str>,
         readable_only: bool,
     ) -> Result<Option<ManagedFile>, Error> {
-        if !valid_owner(owner) {
+        if !valid_owner(owner, OwnerStorage::PostgresText) {
             return Ok(None);
         }
         let state = if self.scans {
@@ -247,7 +250,7 @@ impl Store {
 
     /// Removes only a file owned by the current principal.
     pub async fn delete<C: GenericClient>(&self, client: &C, owner: &str, handle: &Uuid) -> Result<bool, Error> {
-        if !valid_owner(owner) {
+        if !valid_owner(owner, OwnerStorage::PostgresText) {
             return Ok(false);
         }
         let n = client.execute(&format!("DELETE FROM {} WHERE handle=$1 AND owner=$2", self.table()), &[handle, &owner]).await?;
@@ -264,29 +267,10 @@ fn decode_file(row: tokio_postgres::Row) -> Result<ManagedFile, Error> {
         bytes: row.try_get(4)?,
         expires_at: row.try_get(5)?,
     };
-    if !valid_component(&file.bucket) || !valid_component(&file.name) || !valid_media_type(&file.media_type) || file.bytes.len() > MAX_FILE_BYTES {
+    if !valid_metadata(&file.bucket, &file.name, &file.media_type, file.bytes.len()) {
         return Err(Error::Database("invalid persisted file metadata".into()));
     }
     Ok(file)
-}
-
-fn valid_schema(value: &str) -> bool {
-    value.len() <= 63
-        && value.starts_with("aip_")
-        && value.as_bytes().get(4).is_some_and(u8::is_ascii_lowercase)
-        && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-}
-
-fn valid_owner(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 512 && !value.chars().any(char::is_control)
-}
-
-fn valid_component(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value != "."
-        && value != ".."
-        && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 /// The existing bare type/subtype contract, shared by file and object storage

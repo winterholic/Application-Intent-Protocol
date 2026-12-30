@@ -4,7 +4,9 @@
 //! (callers never see a path or a URL), a re-put of identical bytes converges on the same handle while different bytes under the
 //! same name are a conflict, and every read re-checks the owner and the expiry on the database clock. What changes is how InnoDB
 //! gets there: a strict insert followed, only on duplicate key, by a locking read of the exact stored identity.
-use aip_execution::files::{Error, MAX_FILE_BYTES, ManagedFile, valid_media_type};
+use aip_execution::files::contract::{valid_component, valid_metadata, valid_object_key};
+use aip_execution::files::{Error, MAX_FILE_BYTES, ManagedFile};
+use aip_execution::storage_identity::{OwnerStorage, valid_owner};
 use mysql_async::Value as MyValue;
 use mysql_async::prelude::Queryable;
 use uuid::Uuid;
@@ -38,12 +40,7 @@ type ScannedFileRow = (String, String, String, String, Option<Vec<u8>>, Option<i
 impl MysqlFileStore {
     pub fn new(schema: impl Into<String>) -> Result<Self, Error> {
         let schema = schema.into();
-        let bytes = schema.as_bytes();
-        if bytes.len() > 63
-            || !bytes.starts_with(b"aip_")
-            || !bytes.get(4).is_some_and(u8::is_ascii_lowercase)
-            || !bytes[5..].iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
-        {
+        if !aip_execution::storage_identity::valid_managed_schema(&schema) {
             return Err(Error::InvalidSchema);
         }
         Ok(Self { schema, scans: false })
@@ -94,15 +91,11 @@ impl MysqlFileStore {
         expires_at: Option<i64>,
         object_key: &str,
     ) -> Result<ManagedFile, Error> {
-        if object_key.len() > 100
-            || !object_key.is_ascii()
-            || object_key.chars().any(char::is_control)
-            || expires_at.is_some_and(|at| !(-30_610_224_000..=253_402_300_799).contains(&at))
+        if !valid_object_key(object_key) || !object_key.is_ascii() || expires_at.is_some_and(|at| !(-30_610_224_000..=253_402_300_799).contains(&at))
         {
             return Err(Error::InvalidFile);
         }
-        if !valid_owner(owner) || !valid_component(bucket) || !valid_component(name) || !valid_media_type(media_type) || bytes.len() > MAX_FILE_BYTES
-        {
+        if !valid_owner(owner, OwnerStorage::MysqlVarchar255) || !valid_metadata(bucket, name, media_type, bytes.len()) {
             return Err(Error::InvalidFile);
         }
         let table = self.table();
@@ -178,7 +171,7 @@ impl MysqlFileStore {
         bucket: Option<&str>,
         readable_only: bool,
     ) -> Result<Option<ManagedFile>, Error> {
-        if !valid_owner(owner) || bucket.is_some_and(|bucket| !valid_component(bucket)) {
+        if !valid_owner(owner, OwnerStorage::MysqlVarchar255) || bucket.is_some_and(|bucket| !valid_component(bucket)) {
             return Ok(None);
         }
         let state =
@@ -205,12 +198,7 @@ impl MysqlFileStore {
         }
         let row: FileRow = (row.0, row.1, row.2, row.3, row.4, row.5);
         let bytes = row.4.ok_or(Error::InvalidFile)?;
-        if !valid_component(&row.1)
-            || !valid_component(&row.2)
-            || !valid_media_type(&row.3)
-            || bytes.len() > MAX_FILE_BYTES
-            || bucket.is_some_and(|expected| expected != row.1)
-        {
+        if !valid_metadata(&row.1, &row.2, &row.3, bytes.len()) || bucket.is_some_and(|expected| expected != row.1) {
             return Err(Error::InvalidFile);
         }
         Ok(Some(ManagedFile {
@@ -225,7 +213,7 @@ impl MysqlFileStore {
 
     /// Removes only a file owned by the current principal.
     pub async fn delete<Q: Queryable>(&self, conn: &mut Q, owner: &str, handle: &Uuid) -> Result<bool, Error> {
-        if !valid_owner(owner) {
+        if !valid_owner(owner, OwnerStorage::MysqlVarchar255) {
             return Ok(false);
         }
         conn.exec_drop(
@@ -335,18 +323,6 @@ fn checked_usage(count: i64, bytes: i64, existing: i64) -> Result<(i64, i64, boo
         return Err(Error::Database("invalid persisted file usage".into()));
     }
     Ok((count, bytes, existing == 1))
-}
-
-fn valid_owner(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 255 && !value.chars().any(char::is_control)
-}
-
-fn valid_component(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value != "."
-        && value != ".."
-        && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 #[cfg(test)]

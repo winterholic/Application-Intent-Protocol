@@ -811,6 +811,26 @@ async fn mysql_file_store_is_owner_scoped_idempotent_and_expires() {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
     let bytes = vec![0u8, 1, 2, 255, 254, 0];
 
+    // Backend-specific owner byte bound, object-key ASCII and SQL timestamp
+    // bounds intentionally differ from the PostgreSQL file adapter.
+    let boundary_owner = "a".repeat(255);
+    let boundary_bucket = "b".repeat(128);
+    let boundary_name = "n".repeat(128);
+    let boundary_key = "k".repeat(100);
+    let boundary =
+        store.put_scoped(&mut conn, &boundary_owner, &boundary_bucket, &boundary_name, "text/plain", b"x", None, &boundary_key).await.unwrap();
+    assert_eq!(store.get(&mut conn, &boundary_owner, &boundary.handle, Some(&boundary_bucket)).await.unwrap(), Some(boundary));
+    for (owner, bucket, name, key, expiry) in [
+        ("a".repeat(256), boundary_bucket.clone(), boundary_name.clone(), boundary_key.clone(), None),
+        (boundary_owner.clone(), "b".repeat(129), boundary_name.clone(), boundary_key.clone(), None),
+        (boundary_owner.clone(), boundary_bucket.clone(), "n".repeat(129), boundary_key.clone(), None),
+        (boundary_owner.clone(), boundary_bucket.clone(), boundary_name.clone(), "k".repeat(101), None),
+        (boundary_owner.clone(), boundary_bucket.clone(), boundary_name.clone(), "한".into(), None),
+        (boundary_owner.clone(), boundary_bucket.clone(), boundary_name.clone(), boundary_key.clone(), Some(253_402_300_800)),
+    ] {
+        assert_eq!(store.put_scoped(&mut conn, &owner, &bucket, &name, "text/plain", b"x", expiry, &key).await.unwrap_err(), FileError::InvalidFile);
+    }
+
     // A put stores the bytes under an opaque handle; the same bytes under the same name are the same file.
     let file = store.put_scoped(&mut conn, "owner-a", "docs", "a.bin", "application/octet-stream", &bytes, Some(now + 3600), "").await.unwrap();
     assert_eq!((file.bucket.as_str(), file.name.as_str(), file.expires_at), ("docs", "a.bin", Some(now + 3600)));

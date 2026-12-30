@@ -7,6 +7,7 @@
 //! quota therefore bounds bytes that were signed for, not only bytes that were confirmed.
 
 use crate::objects::{ListPage, owner_prefix};
+use crate::storage_identity::valid_managed_schema as valid_schema;
 use std::collections::HashMap;
 use tokio_postgres::{Client, Transaction};
 
@@ -1169,11 +1170,4 @@ fn checked_secs(secs: u64) -> Result<f64, Error> {
         return Err(Error::InvalidRequest);
     }
     Ok(secs as f64)
-}
-
-fn valid_schema(value: &str) -> bool {
-    value.len() <= 63
-        && value.starts_with("aip_")
-        && value.as_bytes().get(4).is_some_and(u8::is_ascii_lowercase)
-        && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }

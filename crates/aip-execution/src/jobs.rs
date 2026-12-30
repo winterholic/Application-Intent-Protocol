@@ -786,12 +786,7 @@ pub fn ddl(schema: &str) -> Result<String, Error> {
 }
 
 fn validate_schema(schema: &str) -> Result<(), Error> {
-    let bytes = schema.as_bytes();
-    if bytes.len() > 63
-        || !bytes.starts_with(b"aip_")
-        || !bytes.get(4).is_some_and(u8::is_ascii_lowercase)
-        || !bytes[5..].iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
-    {
+    if !crate::storage_identity::valid_managed_schema(schema) {
         return Err(Error::InvalidSchema);
     }
     Ok(())

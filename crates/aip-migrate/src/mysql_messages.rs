@@ -74,12 +74,7 @@ pub struct MysqlMessageStore {
 impl MysqlMessageStore {
     pub fn new(schema: impl Into<String>) -> Result<Self, Error> {
         let schema = schema.into();
-        let bytes = schema.as_bytes();
-        if bytes.len() > 63
-            || !bytes.starts_with(b"aip_")
-            || !bytes.get(4).is_some_and(u8::is_ascii_lowercase)
-            || !bytes[5..].iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
-        {
+        if !aip_execution::storage_identity::valid_managed_schema(&schema) {
             return Err(Error::InvalidSchema);
         }
         Ok(Self { schema, mariadb: false })
