@@ -1188,6 +1188,7 @@ class Client:
         self._transport = transport or _urllib_transport
         self._principal: Any = ...
         self._principal_changed = False
+        self._principal_epoch = 0
         self._pending: dict[str, Any] = {}
         # Generated write helpers retain their output contract only while the key is unsettled.
         self._pending_write_expectations: dict[str, tuple[dict[str, Any], str]] = {}
@@ -1311,6 +1312,10 @@ class Client:
         self._check_scope(generation)
         if self._principal is not ... and self._principal != info["actorId"]:
             self._principal_changed = True
+            self._principal_epoch += 1
+            self._session_generation += 1
+            self._operations = {}
+            self._capabilities_loaded = False
             raise AipError("WIRE.UNAUTHENTICATED", "Verified session principal changed")
         self._principal_changed = False
         self._principal = info["actorId"]
@@ -1574,6 +1579,7 @@ class Client:
         generation = self._session_generation
         credential = self._token
         fingerprint = self.contract_fingerprint
+        principal_epoch = self._principal_epoch
         for attempt in range(retries + 1):
             if generation != self._session_generation or fingerprint != self.contract_fingerprint:
                 break
@@ -1584,6 +1590,10 @@ class Client:
                 continue
             last_retry = _retry(response) or last_retry
             last_request_id = _request_id(response) or last_request_id
+            if principal_epoch != self._principal_epoch:
+                # A same-actor token renewal may still return a valid old
+                # receipt; an observed identity change cannot settle it.
+                break
             code = response.get("code") if isinstance(response, dict) else None
             if not isinstance(response, dict) or (response.get("ok") is not True and (response.get("ok") is not False or not isinstance(code, str))):
                 continue
@@ -1849,7 +1859,11 @@ class Client:
         # reenters discovery. Check their receipt against the sent contract,
         # not whichever contract the client has adopted since then.
         fingerprint = self.contract_fingerprint
-        return self._checked(self._post(path, body, token=credential), expect_contract=True, fingerprint=fingerprint)
+        principal_epoch = self._principal_epoch
+        response = self._post(path, body, token=credential)
+        if principal_epoch != self._principal_epoch:
+            raise AipError("CLIENT.SCOPE_CHANGED", "Principal changed during managed request", _request_id(response))
+        return self._checked(response, expect_contract=True, fingerprint=fingerprint)
 
     def _managed_read(self, path: str, body: dict[str, Any], generation: int, *, operations: bool = False) -> dict[str, Any]:
         raw = self._scoped_read_reply(path, body, generation, operations=operations)
