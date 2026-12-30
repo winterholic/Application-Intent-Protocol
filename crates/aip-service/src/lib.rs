@@ -1667,6 +1667,9 @@ fn anchor_paths(config: &mut Config, parent: &Path) {
 /// the in-memory `Config`, so a rule is testable without a file, a database or a feature build.
 fn validate_configuration(config: &Config) -> Result<(), Value> {
     aip_migrate::configure_schema(&config.schema)?;
+    if let Some(credentials) = &config.credentials {
+        credentials.checked_refresh_seconds().map_err(|reason| error("CREDENTIALS_CONFIG", reason))?;
+    }
     if !config.listen.ip().is_loopback() {
         return Err(error("BAD_LISTEN", "TLS reverse proxy 뒤의 loopback listener가 필요함"));
     }

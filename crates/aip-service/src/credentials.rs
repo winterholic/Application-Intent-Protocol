@@ -138,3 +138,121 @@ fn default_attempts() -> u32 {
 fn default_one() -> usize {
     1
 }
+
+impl CredentialsConfig {
+    /// Common pure admission for config validation and adapter startup. Days are
+    /// converted exactly once to the seconds representable by SessionPolicy.
+    pub(crate) fn checked_refresh_seconds(&self) -> Result<(u32, u32), &'static str> {
+        if self.cookie_name.is_empty()
+            || !self.cookie_name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            || !self.cookie_path.starts_with('/')
+            || self.cookie_path.bytes().any(|b| b.is_ascii_control() || b == b';' || b == b' ')
+            || !matches!(self.cookie_same_site.as_str(), "None" | "Lax" | "Strict")
+            || (self.cookie_same_site == "None" && !self.cookie_secure)
+            || self.refresh_idle_days == 0
+            || self.refresh_absolute_days < self.refresh_idle_days
+            || self.password_min_chars == 0
+            || self.password_max_chars < self.password_min_chars
+            || self.name_min_chars == 0
+            || self.name_max_chars < self.name_min_chars
+        {
+            return Err("쿠키·길이·수명 설정이 올바르지 않음 (SameSite=None은 Secure가 필요)");
+        }
+        if !(1..=aip_auth::issuer::MAX_ACCESS_TTL_SECS).contains(&self.access_ttl_secs) {
+            return Err("access_ttl_secs가 올바르지 않음");
+        }
+        if self.mail.as_ref().is_some_and(|mail| mail.code_ttl_secs == 0 || mail.reset_ttl_secs == 0 || mail.max_attempts == 0) {
+            return Err("credentials.mail의 수명·시도 횟수는 0보다 커야 함");
+        }
+        let seconds = |days: u32| days.checked_mul(86_400).ok_or("refresh 수명이 초 단위 범위를 초과함");
+        Ok((seconds(self.refresh_idle_days)?, seconds(self.refresh_absolute_days)?))
+    }
+}
+
+/// The only cookie accepted by the credential adapter is the configured one.
+/// Ambiguous repeated cookie names are refused rather than picking a session.
+#[cfg(any(feature = "mysql", test))]
+pub(crate) fn refresh_cookie(name: &str, header: Option<&str>) -> Option<String> {
+    let prefix = format!("{name}=");
+    let mut found = None;
+    for part in header?.split(';').map(str::trim) {
+        if let Some(value) = part.strip_prefix(&prefix) {
+            if found.is_some() || value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            found = Some(value);
+        }
+    }
+    found.map(str::to_owned)
+}
+
+#[cfg(any(feature = "mysql", test))]
+pub(crate) fn refresh_set_cookie(name: &str, path: &str, secure: bool, same_site: &str, token: &str, max_age: u32) -> String {
+    let secure = if secure { "; Secure" } else { "" };
+    format!("{name}={token}; Max-Age={max_age}; Path={path}; HttpOnly{secure}; SameSite={same_site}")
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn config() -> CredentialsConfig {
+        serde_json::from_value(json!({
+            "resource":"Account", "secret_column":"password_hash", "identifier_field":"email",
+            "name_field":"name", "role_field":"role", "active_field":"disabled",
+            "default_role":"Member", "verify_operation":"VerifyPassword", "hash_operation":"HashPassword",
+            "signing_key_file":"fixture.pem", "kid":"fixture"
+        })).unwrap()
+    }
+
+    #[test]
+    fn defaults_and_partial_overrides_preserve_the_refresh_contract() {
+        let mut c = config();
+        assert_eq!(c.checked_refresh_seconds(), Ok((7 * 86_400, 30 * 86_400)));
+        assert_eq!(c.access_ttl_secs, 600);
+        c.refresh_idle_days = 2;
+        assert_eq!(c.checked_refresh_seconds(), Ok((2 * 86_400, 30 * 86_400)));
+        c.refresh_absolute_days = u32::MAX / 86_400;
+        assert!(c.checked_refresh_seconds().is_ok());
+        c.refresh_absolute_days += 1;
+        assert!(c.checked_refresh_seconds().is_err());
+    }
+
+    #[test]
+    fn invalid_policy_is_refused_without_accessing_storage_or_keys() {
+        let edits: [fn(&mut CredentialsConfig); 8] = [
+            |c| c.refresh_idle_days = 0,
+            |c| c.refresh_absolute_days = 1,
+            |c| c.refresh_absolute_days = u32::MAX,
+            |c| c.cookie_secure = false,
+            |c| c.cookie_same_site = "unknown".into(),
+            |c| c.cookie_path = "relative".into(),
+            |c| c.password_max_chars = 1,
+            |c| c.access_ttl_secs = aip_auth::issuer::MAX_ACCESS_TTL_SECS + 1,
+        ];
+        for edit in edits {
+            let mut c = config();
+            edit(&mut c);
+            assert!(c.checked_refresh_seconds().is_err());
+        }
+        let mut c = config();
+        c.mail = Some(serde_json::from_value(json!({"integration":"mail","verified_field":"verified","code_ttl_secs":0})).unwrap());
+        assert!(c.checked_refresh_seconds().is_err());
+    }
+
+    #[test]
+    fn refresh_cookie_selection_and_clearing_use_the_same_scope() {
+        let token = "ab".repeat(32);
+        let header = format!("other=1; custom={token}; extra=2");
+        assert_eq!(refresh_cookie("custom", Some(&header)), Some(token.clone()));
+        assert_eq!(refresh_cookie("refresh_token", Some(&header)), None);
+        assert_eq!(refresh_cookie("custom", Some(&format!("custom={token}; custom={token}"))), None);
+        assert_eq!(refresh_cookie("custom", Some("custom=short")), None);
+        assert_eq!(refresh_cookie("custom", None), None);
+        assert_eq!(refresh_set_cookie("custom", "/auth", true, "None", &token, 600),
+            format!("custom={token}; Max-Age=600; Path=/auth; HttpOnly; Secure; SameSite=None"));
+        assert_eq!(refresh_set_cookie("custom", "/auth", true, "None", "", 0),
+            "custom=; Max-Age=0; Path=/auth; HttpOnly; Secure; SameSite=None");
+    }
+}

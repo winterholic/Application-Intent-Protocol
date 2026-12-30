@@ -241,6 +241,10 @@ fn policy_and_schema_are_validated() {
     assert_eq!(MysqlAuthSessions::new("meta", SessionPolicy::default()).unwrap_err(), Error::InvalidSchema);
     assert_eq!(MysqlAuthSessions::new(META, SessionPolicy { idle_secs: 0, absolute_secs: 10 }).unwrap_err(), Error::InvalidPolicy);
     assert_eq!(MysqlAuthSessions::new(META, SessionPolicy { idle_secs: 10, absolute_secs: 5 }).unwrap_err(), Error::InvalidPolicy);
+    for schema in ["", "aip_", "aip_0", "aip_A", "aip_meta!"] {
+        assert_eq!(MysqlAuthSessions::new(schema, SessionPolicy::default()).unwrap_err(), Error::InvalidSchema);
+        assert_eq!(MysqlAuthChallenges::new(schema, 3).unwrap_err(), Error::InvalidSchema);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
@@ -249,6 +253,7 @@ async fn mailbox_challenges_are_digests_spent_once_bounded_and_replaced_by_a_new
     let h = Harness::new().await;
     let c = MysqlAuthChallenges::new(META, 3).unwrap();
     let mut conn = h.conn().await;
+    assert_eq!(c.issue(&mut conn, "user-1", Purpose::EmailCode, "123456", 0).await.unwrap_err(), Error::InvalidPolicy);
     c.issue(&mut conn, "user-1", Purpose::EmailCode, "123456", 300).await.unwrap();
     let stored = h.cell(format!("SELECT HEX(secret_hash) FROM `{META}`.aip_auth_challenges WHERE subject = 'user-1'")).await.unwrap();
     assert_eq!(stored.len(), 64, "a SHA-256 digest");
@@ -331,4 +336,24 @@ async fn mailbox_challenges_are_digests_spent_once_bounded_and_replaced_by_a_new
     assert!(s.is_active(&mut conn, &keep.family, "user-9").await.unwrap());
     assert!(!s.is_active(&mut conn, &other.family, "user-9").await.unwrap());
     assert!(s.is_active(&mut conn, &stranger.family, "user-8").await.unwrap(), "another account is untouched");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn rotation_does_not_issue_after_the_absolute_session_deadline() {
+    let h = Harness::new().await;
+    let s = store(SessionPolicy::default());
+    let mut conn = h.conn().await;
+    let mut tx = conn.start_transaction(TxOpts::default()).await.unwrap();
+    let first = s.open(&mut tx, "session-fixture").await.unwrap();
+    let Consume::Fresh(consumed) = s.consume(&mut tx, &first.refresh_token).await.unwrap() else { panic!("expected fresh fixture") };
+    // Model the database clock having crossed the absolute deadline
+    // without relying on a sleep or on a wall-clock race in the test.
+    tx.exec_drop(
+        format!("UPDATE {META}.aip_auth_sessions SET absolute_expires_at = UTC_TIMESTAMP(6) WHERE family = ?"),
+        (&consumed.family,),
+    ).await.unwrap();
+    assert_eq!(s.issue_next(&mut tx, &consumed).await.unwrap_err(), Error::Revoked);
+    tx.commit().await.unwrap();
+    assert!(!s.is_active(&mut conn, &first.family, "session-fixture").await.unwrap());
 }

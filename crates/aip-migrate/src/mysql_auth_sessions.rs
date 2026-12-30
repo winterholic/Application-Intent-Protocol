@@ -99,15 +99,18 @@ fn valid_subject(subject: &str) -> bool {
     !subject.is_empty() && subject.len() <= 255 && !subject.chars().any(char::is_control)
 }
 
+fn valid_schema(schema: &str) -> bool {
+    let bytes = schema.as_bytes();
+    bytes.len() <= 63
+        && bytes.starts_with(b"aip_")
+        && bytes.get(4).is_some_and(u8::is_ascii_lowercase)
+        && bytes[5..].iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
+}
+
 impl MysqlAuthSessions {
     pub fn new(schema: impl Into<String>, policy: SessionPolicy) -> Result<Self, Error> {
         let schema = schema.into();
-        let bytes = schema.as_bytes();
-        if bytes.len() > 63
-            || !bytes.starts_with(b"aip_")
-            || !bytes.get(4).is_some_and(u8::is_ascii_lowercase)
-            || !bytes[5..].iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
-        {
+        if !valid_schema(&schema) {
             return Err(Error::InvalidSchema);
         }
         if policy.idle_secs == 0 || policy.absolute_secs < policy.idle_secs {
@@ -140,21 +143,21 @@ impl MysqlAuthSessions {
         )
         .await
         .map_err(db)?;
-        self.insert_token(conn, &family).await
+        self.insert_token(conn, &family, subject).await
     }
 
-    async fn insert_token<Q: Queryable>(&self, conn: &mut Q, family: &str) -> Result<Issued, Error> {
+    async fn insert_token<Q: Queryable>(&self, conn: &mut Q, family: &str, subject: &str) -> Result<Issued, Error> {
         let token = new_token();
         // The token lives for the idle window, but never past the session's absolute end, and not for a revoked session.
         conn.exec_drop(
             format!(
                 "INSERT INTO {} (token_hash, family, state, created_at, expires_at) \
                  SELECT ?, family, 'ACTIVE', UTC_TIMESTAMP(6), LEAST(DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND), absolute_expires_at) \
-                 FROM {} WHERE family = ? AND revoked_at IS NULL",
+                 FROM {} WHERE family = ? AND CAST(subject AS BINARY) = CAST(? AS BINARY) AND revoked_at IS NULL AND absolute_expires_at > UTC_TIMESTAMP(6)",
                 self.tokens(),
                 self.sessions()
             ),
-            (digest(&token), self.policy.idle_secs, family),
+            (digest(&token), self.policy.idle_secs, family, subject),
         )
         .await
         .map_err(db)?;
@@ -206,15 +209,22 @@ impl MysqlAuthSessions {
         if expired {
             return Ok(Consume::Expired);
         }
+        if state != "ACTIVE" {
+            return Err(Error::Database("invalid refresh state".into()));
+        }
         conn.exec_drop(format!("UPDATE {} SET state = 'USED' WHERE token_hash = ? AND state = 'ACTIVE'", self.tokens()), (digest(presented),))
             .await
             .map_err(db)?;
+        let changed: Option<u64> = conn.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
+        if changed != Some(1) {
+            return Err(Error::Database("refresh state changed".into()));
+        }
         Ok(Consume::Fresh(Consumed { family, subject }))
     }
 
     /// The next refresh token of a session whose previous one was just consumed.
     pub async fn issue_next<Q: Queryable>(&self, conn: &mut Q, consumed: &Consumed) -> Result<Issued, Error> {
-        self.insert_token(conn, &consumed.family).await
+        self.insert_token(conn, &consumed.family, &consumed.subject).await
     }
 
     pub async fn revoke_family<Q: Queryable>(&self, conn: &mut Q, family: &str, reason: &str) -> Result<bool, Error> {
@@ -363,13 +373,7 @@ pub struct MysqlAuthChallenges {
 impl MysqlAuthChallenges {
     pub fn new(schema: impl Into<String>, max_attempts: u32) -> Result<Self, Error> {
         let schema = schema.into();
-        let bytes = schema.as_bytes();
-        if bytes.len() > 63
-            || !bytes.starts_with(b"aip_")
-            || !bytes.get(4).is_some_and(u8::is_ascii_lowercase)
-            || !bytes[5..].iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
-            || max_attempts == 0
-        {
+        if !valid_schema(&schema) || max_attempts == 0 {
             return Err(Error::InvalidSchema);
         }
         Ok(Self { schema, max_attempts })
@@ -387,6 +391,9 @@ impl MysqlAuthChallenges {
     pub async fn issue<Q: Queryable>(&self, conn: &mut Q, subject: &str, purpose: Purpose, secret: &str, ttl_secs: u32) -> Result<(), Error> {
         if !valid_subject(subject) {
             return Err(Error::InvalidSubject);
+        }
+        if ttl_secs == 0 {
+            return Err(Error::InvalidPolicy);
         }
         conn.exec_drop(
             format!(

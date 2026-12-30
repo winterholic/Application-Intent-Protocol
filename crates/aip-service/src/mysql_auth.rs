@@ -8,7 +8,7 @@
 //! with a verdict only. Refresh tokens are single use (`aip_migrate::mysql_auth_sessions`); the original accepted a used one
 //! again, and this port does not.
 use super::*;
-use crate::credentials::CredentialsConfig;
+use crate::credentials::{CredentialsConfig, refresh_cookie, refresh_set_cookie};
 use aip_auth::issuer::LocalIssuer;
 use aip_migrate::mysql_auth_sessions::{Consume, MysqlAuthChallenges, MysqlAuthSessions, Purpose, SessionPolicy, Verdict};
 use aip_migrate::mysql_driver::{CommitFailure, FencedMysqlTransaction, MysqlDeploymentFence, MysqlDriver, mysql_async};
@@ -221,21 +221,7 @@ impl CredentialService {
                 return Err(error("CREDENTIALS_CONFIG", "credentials 연산은 effect none인 `operation read`여야 함"));
             }
         }
-        if config.cookie_name.is_empty()
-            || !config.cookie_name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-            || !config.cookie_path.starts_with('/')
-            || config.cookie_path.bytes().any(|b| b.is_ascii_control() || b == b';' || b == b' ')
-            || !matches!(config.cookie_same_site.as_str(), "None" | "Lax" | "Strict")
-            || (config.cookie_same_site == "None" && !config.cookie_secure)
-            || config.refresh_idle_days == 0
-            || config.refresh_absolute_days < config.refresh_idle_days
-            || config.password_min_chars == 0
-            || config.password_max_chars < config.password_min_chars
-            || config.name_min_chars == 0
-            || config.name_max_chars < config.name_min_chars
-        {
-            return Err(error("CREDENTIALS_CONFIG", "쿠키·길이·수명 설정이 올바르지 않음 (SameSite=None은 Secure가 필요)"));
-        }
+        let (idle_secs, absolute_secs) = config.checked_refresh_seconds().map_err(|reason| error("CREDENTIALS_CONFIG", reason))?;
         let pem = std::fs::read(&config.signing_key_file).map_err(|_| error("CREDENTIALS_CONFIG", "signing_key_file을 읽을 수 없음"))?;
         let issuer = LocalIssuer::from_pem(&pem, &config.kid, issuer_name, audience, config.access_ttl_secs)
             .map_err(|_| error("CREDENTIALS_CONFIG", "서명 키·kid·access_ttl_secs가 올바르지 않음"))?;
@@ -245,9 +231,6 @@ impl CredentialService {
                 let broker = broker
                     .filter(|broker| broker.contains(&mail.integration))
                     .ok_or_else(|| error("CREDENTIALS_CONFIG", "credentials.mail.integration이 workers.integrations에 없음"))?;
-                if mail.code_ttl_secs == 0 || mail.reset_ttl_secs == 0 || mail.max_attempts == 0 {
-                    return Err(error("CREDENTIALS_CONFIG", "credentials.mail의 수명·시도 횟수는 0보다 커야 함"));
-                }
                 Some(Mail {
                     broker,
                     integration: mail.integration.clone(),
@@ -260,7 +243,7 @@ impl CredentialService {
         };
         let max_attempts = config.mail.as_ref().map_or(5, |mail| mail.max_attempts);
         let challenges = MysqlAuthChallenges::new(meta, max_attempts).map_err(|_| error("CREDENTIALS_CONFIG", "세션 정책이 올바르지 않음"))?;
-        let policy = SessionPolicy { idle_secs: config.refresh_idle_days * 86_400, absolute_secs: config.refresh_absolute_days * 86_400 };
+        let policy = SessionPolicy { idle_secs, absolute_secs };
         let sessions = MysqlAuthSessions::new(meta, policy).map_err(|_| error("CREDENTIALS_CONFIG", "세션 정책이 올바르지 않음"))?;
         Ok(Self {
             managed: facts["actorMode"] == "principal",
@@ -347,21 +330,15 @@ impl CredentialService {
         if !unique_on_identifier {
             return Err(error("CREDENTIALS_STORAGE", "identifier 열에 단일 열 UNIQUE 인덱스가 필요함"));
         }
-        let tables: Option<u8> = conn
-            .exec_first("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'aip_auth_refresh_tokens'", (&self.meta,))
+        let tables: Vec<String> = conn
+            .exec("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME IN ('aip_auth_sessions', 'aip_auth_refresh_tokens', 'aip_auth_challenges')", (&self.meta,))
             .await
             .map_err(|_| error("CREDENTIALS_STORAGE", "세션 표를 확인할 수 없음"))?;
-        if tables.is_none() {
+        if !["aip_auth_sessions", "aip_auth_refresh_tokens"].iter().all(|name| tables.iter().any(|table| table == name)) {
             return Err(error("CREDENTIALS_STORAGE", "세션 표가 없음: migration 계정으로 adopt-external --apply를 다시 실행해야 함"));
         }
-        if self.mail.is_some() {
-            let challenges: Option<u8> = conn
-                .exec_first("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'aip_auth_challenges'", (&self.meta,))
-                .await
-                .map_err(|_| error("CREDENTIALS_STORAGE", "인증 번호 표를 확인할 수 없음"))?;
-            if challenges.is_none() {
-                return Err(error("CREDENTIALS_STORAGE", "인증 번호 표가 없음: migration 계정으로 adopt-external --apply를 다시 실행해야 함"));
-            }
+        if self.mail.is_some() && !tables.iter().any(|table| table == "aip_auth_challenges") {
+            return Err(error("CREDENTIALS_STORAGE", "인증 번호 표가 없음: migration 계정으로 adopt-external --apply를 다시 실행해야 함"));
         }
         Ok(())
     }
@@ -427,8 +404,7 @@ impl CredentialService {
     }
 
     fn cookie_value(&self, token: &str, max_age: u32) -> String {
-        let secure = if self.cookie_secure { "; Secure" } else { "" };
-        format!("{}={token}; Max-Age={max_age}; Path={}; HttpOnly{secure}; SameSite={}", self.cookie, self.cookie_path, self.cookie_same_site)
+        refresh_set_cookie(&self.cookie, &self.cookie_path, self.cookie_secure, &self.cookie_same_site, token, max_age)
     }
 
     fn clear_cookie(&self) -> String {
@@ -436,13 +412,7 @@ impl CredentialService {
     }
 
     fn refresh_from(&self, header: Option<&str>) -> Option<String> {
-        let prefix = format!("{}=", self.cookie);
-        header?
-            .split(';')
-            .map(str::trim)
-            .find_map(|part| part.strip_prefix(prefix.as_str()))
-            .filter(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
-            .map(str::to_owned)
+        refresh_cookie(&self.cookie, header)
     }
 
     fn email(&self, body: &Value) -> Outcome<String> {
