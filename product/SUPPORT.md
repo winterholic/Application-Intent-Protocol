@@ -1,6 +1,6 @@
 # 1.0 지원 범위
 
-AIP 1.0이 무엇을 지원하고 무엇을 조건부로, 무엇을 지원하지 않는지 한 곳에 적은 문서다. README와 [시작 가이드](GETTING-STARTED.md)는 이 표를 가리킨다. 표의 근거는 2026-11-21 출시 감사(기준 커밋 `723fb474`)이며, 2026-12-27에 현재 SHA `a1251b5a`에 대해 다시 대조했다(아래 "2026-12-27 재대조"). 판정 자체는 바꾸지 않았다. 이후 반영된 변경(공개 count 오류와 경고, `actor` 중복 거부)은 아래에 맞춰 고쳤다. 감사는 제품 경로의 테스트와 실제 PostgreSQL 실행으로 판정했다. PoC 경로의 결과는 제품 지원 근거로 쓰지 않았다.
+AIP 1.0이 무엇을 지원하고 무엇을 조건부로, 무엇을 지원하지 않는지 한 곳에 적은 문서다. README와 [시작 가이드](GETTING-STARTED.md)는 이 표를 가리킨다. 표의 근거는 2026-11-21 출시 감사(기준 커밋 `723fb474`)이며, 2026-12-27에 현재 SHA `a1251b5a`에 대해 다시 대조했다(아래 "2026-12-27 재대조"). 재평가에서 tenant 격리 한 항목만 조건부로 변경했고 나머지 판정은 유지했다. 이후 반영된 변경(공개 count 오류와 경고, `actor` 중복 거부)은 아래에 맞춰 고쳤다. 감사는 제품 경로의 테스트와 실제 PostgreSQL 실행으로 판정했다. PoC 경로의 결과는 제품 지원 근거로 쓰지 않았다.
 
 ## 1.0의 정식 경로
 
@@ -32,7 +32,7 @@ Core PoC의 선언형 tenant 격리·consent 선언과 Core 전용 publishable/s
 | 6 | 계약 HTTP | 지원 | `/read`, `/apply`, `/status`, `/capabilities`, 오류 코드 [`spec/wire-errors.md`](../spec/wire-errors.md). 헤더 오류 코드는 아래 "계약 헤더 오류 코드" |
 | 7 | 생성 binding(TypeScript, Python) | 지원 | `aip service gen`. Python 생성 모듈은 읽기 질의(select·filter·sort)·결과·관계, 쓰기·upsert 입력과 결과, job 타입을 갖고 `mypy --strict`를 통과한다. 생성 `read_*`는 TypeScript와 같은 규칙으로 돌려받은 행을 검사한다. TypeScript create 타입은 `Time`·`Url` 필드를 `never`로 만든다(서버와 Python은 받는다, [SDK](SDK.md)) |
 | 8 | JWT·principal | 지원 | **RS256 `at+jwt` 프로필 한정.** 실제 외부 IdP 계정과의 연결은 조건부(운영자가 확인한다) |
-| 9 | row/field policy | 조건부 | `rows read`, `field … read`, 전이 `allow`. **`count`는 `rows read`를 상속하지 않는다**(`sum`·`min`·`max`는 상속; 신규 `avg`·`countDistinct`·`sumProduct`도 같은 원본 행 정책 적용 계약, 집중 PG 회귀 통과). 아래 "공개 count" |
+| 9 | row/field policy | 조건부 | `rows read`, `field … read`, 전이 `allow`. **기본 `count`는 `rows read`를 적용하며 `release count public`은 명시적 예외다**(`sum`·`min`·`max`도 원본 행 정책 적용; 신규 `avg`·`countDistinct`·`sumProduct`도 같은 계약, 집중 PG 회귀 통과). 아래 "공개 count" |
 | 10 | server validation | 지원 | 입력 타입·범위·필터 허용 목록을 서버가 매 요청 검사한다 |
 | 11 | 트랜잭션 | 지원 | PostgreSQL. 부재(absence)에 의존하는 쓰기는 SERIALIZABLE. 서버가 소유하는 선언형 SQL 트랜잭션은 안전하게 다시 실행할 수 있는 직렬화 실패·교착을 최대 3회 재시도한다. 동기 쓰기 확장은 호출자가 같은 key로 다시 보낸다 |
 | 12 | idempotency·`COMMIT_UNKNOWN` | 지원 | **DB 트랜잭션은 단일 트랜잭션 한정.** 동기 경로와 확장 코드가 직접 하는 외부 호출은 멱등을 보장하지 않는다. 관리형 job의 `ctx.http.call(name, input, key)`는 effect journal이 key마다 한 번만 보내고, 응답을 잃으면 `UNKNOWN`으로 멈춰 자동 재전송하지 않는다(운영자 `aip service jobs effects settle` 뒤에만 재시도). 5xx 응답도 그 key에 확정되므로 재시도하려면 앱이 새 key를 만든다. 정확히 한 번 전달은 보장하지 않는다 |
