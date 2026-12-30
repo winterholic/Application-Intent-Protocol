@@ -20,6 +20,7 @@ portable_node_tests=(
   spikes/spike-v6-transport/tests/fixtures/job-data/data.test.mjs
   plan-docs/backend-capability/check-crosswalk.test.mjs
   plan-docs/backend-capability/status-report.test.mjs
+  tools/product-standard-queue.test.mjs
 )
 verify_portable_python() {
   local status=0 rc first_stage='' first_command=''
