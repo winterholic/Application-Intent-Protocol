@@ -1021,6 +1021,69 @@ def _declaration_operation_problem(descriptor: Any) -> Optional[str]:
     return None
 
 
+# BEGIN GENERATED PUBLIC DECLARATION SCHEMA
+_PUBLIC_DECLARATION_SCHEMA = json.loads("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:aip:schema:public-declarations:1\",\"title\":\"aip-public-declarations/1\",\"description\":\"The caller-visible declarations of a deployed definition. `aip service catalog --public` (declarations member), the opt-in `POST /capabilities {\\\"projection\\\":\\\"aip-public-declarations/1\\\"}` reply (declarations member) and the TypeScript and Python SDKs all carry exactly this value. It declares what a caller can form a request from; it is never a permission. Source of truth for the projector: engine/aip-codegen/src/public_catalog.rs.\",\"type\":\"object\",\"required\":[\"version\",\"scope\",\"authorization\",\"idWire\",\"resources\",\"operations\",\"featuresInUse\",\"featureCatalog\"],\"additionalProperties\":false,\"properties\":{\"version\":{\"const\":\"aip-public-declarations/1\"},\"scope\":{\"const\":\"declared-public\"},\"authorization\":{\"const\":\"checked-on-call\"},\"idWire\":{\"enum\":[\"legacy\",\"safe-number-v13\",\"decimal-string-v13\"]},\"resources\":{\"type\":\"object\",\"additionalProperties\":{\"$ref\":\"#/$defs/resource\"}},\"operations\":{\"type\":\"object\",\"additionalProperties\":{\"$ref\":\"#/$defs/operation\"}},\"featuresInUse\":{\"description\":\"Feature ids (see feature-catalog.schema.json) the definition uses, each with the resource or operation names that use it.\",\"type\":\"object\",\"additionalProperties\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"uniqueItems\":true}},\"featureCatalog\":{\"const\":\"aip-feature-catalog/1\"}},\"$defs\":{\"scalar\":{\"type\":\"object\",\"required\":[\"type\",\"nullable\"],\"properties\":{\"type\":{\"type\":\"string\"},\"nullable\":{\"type\":\"boolean\"},\"range\":{\"type\":[\"array\",\"null\"],\"items\":{\"type\":\"integer\"},\"minItems\":2,\"maxItems\":2},\"values\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"optional\":{\"type\":\"boolean\"},\"fields\":{\"type\":\"object\",\"additionalProperties\":{\"$ref\":\"#/$defs/scalar\"}}}},\"fields\":{\"type\":\"object\",\"additionalProperties\":{\"$ref\":\"#/$defs/scalar\"}},\"budget\":{\"type\":\"object\",\"properties\":{\"rows\":{\"type\":\"integer\"},\"depth\":{\"type\":\"integer\"},\"deadlineMs\":{\"type\":\"integer\"},\"cost\":{\"type\":\"integer\"},\"windowRows\":{\"type\":\"integer\"},\"offset\":{\"type\":\"integer\"},\"cursor\":{\"type\":\"boolean\"}}},\"read\":{\"type\":\"object\",\"required\":[\"root\",\"fields\",\"traverse\",\"maxRows\",\"filter\",\"sort\",\"budget\"],\"properties\":{\"root\":{\"type\":\"boolean\"},\"fields\":{\"$ref\":\"#/$defs/fields\"},\"traverse\":{\"type\":\"object\"},\"traverseMany\":{\"type\":\"object\"},\"traverseDepth\":{\"type\":\"integer\"},\"maxRows\":{\"type\":\"integer\"},\"filter\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"sort\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"budget\":{\"$ref\":\"#/$defs/budget\"},\"report\":{\"type\":\"object\",\"required\":[\"maxRows\",\"fields\"],\"properties\":{\"maxRows\":{\"type\":\"integer\"},\"fields\":{\"$ref\":\"#/$defs/fields\"}},\"not\":{\"required\":[\"definition\"]}},\"window\":{\"type\":\"object\",\"required\":[\"maxRows\",\"fields\",\"windows\"],\"properties\":{\"maxRows\":{\"type\":\"integer\"},\"fields\":{\"$ref\":\"#/$defs/fields\"},\"windows\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"object\",\"required\":[\"ranking\",\"partition\",\"type\"]}}},\"not\":{\"required\":[\"definition\"]}}}},\"resource\":{\"type\":\"object\",\"minProperties\":1,\"additionalProperties\":false,\"properties\":{\"read\":{\"$ref\":\"#/$defs/read\"},\"apply\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"object\"}},\"create\":{\"type\":\"object\",\"required\":[\"fields\",\"idOutput\",\"optional\"]},\"compose\":{\"type\":\"object\",\"required\":[\"creates\",\"idInput\",\"idOutput\",\"maxRows\",\"transitions\"],\"properties\":{\"creates\":{\"type\":\"object\",\"additionalProperties\":{\"not\":{\"anyOf\":[{\"required\":[\"sources\"]},{\"required\":[\"constants\"]}]}}}}},\"upsert\":{\"type\":\"object\",\"required\":[\"key\",\"onConflict\"],\"properties\":{\"key\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}},\"aggregates\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"object\",\"required\":[\"ty\",\"output\"]}},\"readExtensions\":{\"type\":\"object\",\"additionalProperties\":{\"$ref\":\"#/$defs/extension\"}},\"writeExtensions\":{\"type\":\"object\",\"additionalProperties\":{\"$ref\":\"#/$defs/extension\"}}}},\"extension\":{\"type\":\"object\",\"required\":[\"input\",\"output\"],\"properties\":{\"input\":{\"$ref\":\"#/$defs/fields\"},\"output\":{\"$ref\":\"#/$defs/fields\"}},\"not\":{\"required\":[\"access\"]}},\"workflow\":{\"type\":\"object\",\"required\":[\"expireMs\",\"failure\",\"steps\",\"signals\",\"result\"],\"additionalProperties\":false,\"properties\":{\"expireMs\":{\"type\":\"integer\"},\"failure\":{\"enum\":[\"failFast\",\"collect\"]},\"result\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"signals\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"object\",\"required\":[\"step\",\"payload\"],\"properties\":{\"step\":{\"type\":\"string\"},\"payload\":{\"$ref\":\"#/$defs/fields\"}}}},\"steps\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"name\",\"after\",\"kind\"],\"properties\":{\"name\":{\"type\":\"string\"},\"after\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"kind\":{\"enum\":[\"operation\",\"wait\"]},\"operation\":{\"type\":\"string\"},\"signal\":{\"type\":\"string\"},\"timeoutMs\":{\"type\":\"integer\"},\"fanOut\":{\"type\":\"object\",\"required\":[\"bound\",\"max\"],\"properties\":{\"bound\":{\"type\":\"integer\"},\"max\":{\"type\":\"integer\"}}}},\"allOf\":[{\"if\":{\"properties\":{\"kind\":{\"const\":\"wait\"}}},\"then\":{\"required\":[\"signal\",\"timeoutMs\"]},\"else\":{\"required\":[\"operation\"]}}]}}}},\"operation\":{\"type\":\"object\",\"required\":[\"lifetime\",\"effect\",\"deadlineMs\",\"dependencies\",\"input\",\"output\"],\"additionalProperties\":false,\"properties\":{\"lifetime\":{\"enum\":[\"sync\",\"durable\",\"stream\"]},\"effect\":{\"enum\":[\"none\",\"db\",\"managed\"]},\"deadlineMs\":{\"type\":\"integer\",\"minimum\":1},\"dependencies\":{\"type\":\"object\",\"required\":[\"worker\",\"authorization\"],\"not\":{\"required\":[\"nativePlan\"]}},\"input\":{\"$ref\":\"#/$defs/fields\"},\"output\":{\"$ref\":\"#/$defs/fields\"},\"chunk\":{\"$ref\":\"#/$defs/fields\"},\"maxChunks\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100000},\"maxBytes\":{\"type\":\"integer\",\"minimum\":1},\"priority\":{\"enum\":[\"low\",\"normal\",\"high\"]},\"accessKinds\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"pattern\":\"^[a-z]+$\"},\"uniqueItems\":true},\"workflow\":{\"$ref\":\"#/$defs/workflow\"}},\"allOf\":[{\"if\":{\"properties\":{\"lifetime\":{\"const\":\"stream\"}}},\"then\":{\"required\":[\"chunk\",\"maxChunks\",\"maxBytes\"]},\"else\":{\"not\":{\"anyOf\":[{\"required\":[\"chunk\"]},{\"required\":[\"maxChunks\"]}]}}},{\"if\":{\"required\":[\"priority\"]},\"then\":{\"properties\":{\"lifetime\":{\"const\":\"durable\"}}}},{\"if\":{\"required\":[\"workflow\"]},\"then\":{\"properties\":{\"lifetime\":{\"const\":\"durable\"}}}}]}}}")
+# END GENERATED PUBLIC DECLARATION SCHEMA
+
+def _declaration_schema_matches(value: Any, rule: dict[str, Any], root: dict[str, Any], depth: int = 0) -> bool:
+    if depth > 128:
+        return False
+    obj = isinstance(value, dict)
+    if "$ref" in rule:
+        name = rule["$ref"][len("#/$defs/"):]
+        if name not in root["$defs"] or not _declaration_schema_matches(value, root["$defs"][name], root, depth + 1):
+            return False
+    if "type" in rule:
+        types = rule["type"] if isinstance(rule["type"], list) else [rule["type"]]
+        kind = ("null" if value is None else "boolean" if type(value) is bool else "number"
+                if type(value) in (int, float) else "string" if isinstance(value, str) else "array"
+                if isinstance(value, list) else "object" if obj else "")
+        integral = type(value) is int or (type(value) is float and value.is_integer())
+        if kind not in types and not ("integer" in types and integral):
+            return False
+    if "const" in rule and (type(value) is not type(rule["const"]) or value != rule["const"]):
+        return False
+    if "enum" in rule and not any(type(value) is type(member) and value == member for member in rule["enum"]):
+        return False
+    if type(value) in (int, float):
+        if ("minimum" in rule and value < rule["minimum"]) or ("maximum" in rule and value > rule["maximum"]):
+            return False
+    if isinstance(value, str) and "pattern" in rule and re.search(rule["pattern"], value) is None:
+        return False
+    if obj:
+        if len(value) < rule.get("minProperties", 0) or any(key not in value for key in rule.get("required", [])):
+            return False
+        properties = rule.get("properties", {})
+        additional = rule.get("additionalProperties", True)
+        for key, member in value.items():
+            if key in properties:
+                if not _declaration_schema_matches(member, properties[key], root, depth + 1):
+                    return False
+            elif additional is False:
+                return False
+            elif isinstance(additional, dict) and not _declaration_schema_matches(member, additional, root, depth + 1):
+                return False
+    if isinstance(value, list):
+        if len(value) < rule.get("minItems", 0) or ("maxItems" in rule and len(value) > rule["maxItems"]):
+            return False
+        if "items" in rule and any(not _declaration_schema_matches(item, rule["items"], root, depth + 1) for item in value):
+            return False
+        # The generator admits uniqueItems only for string arrays.
+        if rule.get("uniqueItems") is True and (any(not isinstance(item, str) for item in value) or len(set(value)) != len(value)):
+            return False
+    if "not" in rule and _declaration_schema_matches(value, rule["not"], root, depth + 1):
+        return False
+    if "allOf" in rule and not all(_declaration_schema_matches(value, sub, root, depth + 1) for sub in rule["allOf"]):
+        return False
+    if "anyOf" in rule and not any(_declaration_schema_matches(value, sub, root, depth + 1) for sub in rule["anyOf"]):
+        return False
+    if "if" in rule:
+        next_rule = rule.get("then" if _declaration_schema_matches(value, rule["if"], root, depth + 1) else "else")
+        if next_rule is not None and not _declaration_schema_matches(value, next_rule, root, depth + 1):
+            return False
+    return True
+
+
 def validate_declarations(response: Any, pinned: Optional[str] = None) -> dict[str, Any]:
     """Validates a `/capabilities` projection reply (the same checks as the TypeScript `validateDeclarations`)."""
     rid = _request_id(response) if isinstance(response, dict) else None
@@ -1062,8 +1125,8 @@ def validate_declarations(response: Any, pinned: Optional[str] = None) -> dict[s
     if (not isinstance(features, dict)
             or any(not isinstance(names, list) or any(not isinstance(name, str) for name in names) for names in features.values())):
         raise bad("featuresInUse")
-    if not isinstance(declarations.get("featureCatalog"), str):
-        raise bad("featureCatalog")
+    if not _declaration_schema_matches(declarations, _PUBLIC_DECLARATION_SCHEMA, _PUBLIC_DECLARATION_SCHEMA):
+        raise bad("public declaration schema")
     result: dict[str, Any] = {"contractFingerprint": fingerprint, "idWire": id_wire, "declarations": copy.deepcopy(declarations)}
     if "runtime" in response:
         runtime = response["runtime"]
