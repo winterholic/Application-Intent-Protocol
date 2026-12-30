@@ -1272,7 +1272,7 @@ impl<'a> Ctx<'a> {
         out
     }
 
-    // A numeric transition input may be copied into an internal create.
+    // A declared direct transition input may be copied into an internal create.
     // It is caller-controlled for the hidden-check guard, but does not make
     // that stored field globally caller-known on other write paths.
     fn caller_created_input_fields(&self, resource: &str) -> BTreeSet<String> {
@@ -1830,9 +1830,14 @@ impl<'a> Ctx<'a> {
 
         let mut tr = Map::new();
         for t in &r.transitions {
-            // `input`은 이 전이의 from·allow와 증감 항에서만 보인다. 전이마다 따로 선언하므로 전이 범위 scope를 만든다.
+            // Numeric inputs retain the existing condition/arithmetic scope.
+            // Bounded Text input is visible only to an exact direct internal-create value.
             let (tinput, input_json) = self.transition_input(t);
-            let tsc = Scope { input: tinput, ..sc.clone() };
+            let create_scope = Scope { input: tinput, ..sc.clone() };
+            let tsc = Scope {
+                input: create_scope.input.iter().filter(|(_, ty)| matches!(ty.ty, Ty::Int | Ty::Decimal(_, _))).cloned().collect(),
+                ..sc.clone()
+            };
             let from = self.bool_of(&t.from, &tsc);
             let from = self.run(from);
             if let Some(from) = &from {
@@ -1919,7 +1924,7 @@ impl<'a> Ctx<'a> {
             };
             let mut effects = vec![];
             for e in &t.effects {
-                if let Some(v) = self.effect(r, e, &sc, &tsc) {
+                if let Some(v) = self.effect(r, e, &sc, &tsc, &create_scope) {
                     effects.push(v);
                 }
             }
@@ -2258,17 +2263,18 @@ impl<'a> Ctx<'a> {
         Value::Object(o)
     }
 
-    /// 전이의 `input` 선언을 검사한다. Int·Decimal non-null만, 8개 이하다(증감량 외의 값은 `patch`로 받는다).
+    /// Numeric transition input retains positive arithmetic semantics. Bounded
+    /// non-null Text is a direct internal create value only, never a condition or arithmetic operand.
     fn transition_input(&mut self, t: &Transition) -> (Vec<(String, TT)>, Value) {
         if t.input.len() > MAX_TRANSITION_INPUTS {
             self.d("DEF.UNSUPPORTED", format!("transition `{}`의 input은 {MAX_TRANSITION_INPUTS}개 이하", t.name), t.span);
         }
         let (typed, json) = self.params(&t.input);
         for (n, ty) in &typed {
-            if ty.nullable || !matches!(ty.ty, Ty::Int | Ty::Decimal(_, _)) {
+            if ty.nullable || !matches!(ty.ty, Ty::Int | Ty::Decimal(_, _) | Ty::Text) {
                 self.d(
                     "DEF.TYPE_MISMATCH",
-                    format!("transition `{}`의 input `{n}`은 null이 아닌 Int 또는 Decimal만, `{}`", t.name, ty.show()),
+                    format!("transition `{}`의 input `{n}`은 null이 아닌 Int·Decimal 또는 내부 create 전용 범위 Text만, `{}`", t.name, ty.show()),
                     t.span,
                 );
             }
@@ -2276,6 +2282,19 @@ impl<'a> Ctx<'a> {
         // 증감 항은 양수만 받는다. 음수나 0이 들어오면 `-`가 더하기가 되어 호출자가 잔액·재고를 늘릴 수 있다.
         // Int는 정의가 `range` 하한 1 이상을 고정하고, Decimal은 범위 문법이 없어 런타임이 `> 0`을 검사한다.
         for (n, ty) in &t.input {
+            if ty.name == "Text" {
+                if ty.range.is_none_or(|(lo, hi)| lo < 1 || hi < lo || hi > 4096) {
+                    self.d("DEF.BAD_RANGE", format!("transition `{}`의 Text input `{n}`은 1..4096 안의 명시적 범위가 필요", t.name), t.span);
+                }
+                let used_directly = t.effects.iter().any(|effect| {
+                    matches!(effect, Effect::Create { values, .. } if values.iter().any(|(_, value)| {
+                        matches!(value, Expr::Path(path, _) if path.len() == 2 && path[0] == "input" && path[1] == *n)
+                    }))
+                });
+                if !used_directly {
+                    self.d("DEF.UNSUPPORTED", format!("transition `{}`의 Text input `{n}`은 내부 create의 직접 값으로 써야 함", t.name), t.span);
+                }
+            }
             if matches!(ty.name.as_str(), "Int") && ty.range.is_none_or(|(lo, _)| lo < 1) {
                 self.d(
                     "DEF.BAD_RANGE",
@@ -2299,7 +2318,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    fn effect(&mut self, r: &Resource, e: &Effect, sc: &Scope, tsc: &Scope) -> Option<Value> {
+    fn effect(&mut self, r: &Resource, e: &Effect, sc: &Scope, tsc: &Scope, create_scope: &Scope) -> Option<Value> {
         match e {
             Effect::Create { resource, values, span } => {
                 let Some(target) = self.res.get(resource.as_str()).copied() else {
@@ -2317,9 +2336,9 @@ impl<'a> Ctx<'a> {
                         continue;
                     };
                     self.check_effect_assignment_range("create", resource, f, &ft, v, *span);
-                    // Only the existing validated numeric transition input as a
-                    // direct create field value; no input in other expressions.
-                    let value_scope = if matches!(v, Expr::Path(path, _) if path.len() == 2 && path[0] == "input") { tsc } else { sc };
+                    // Only the exact direct create field may use the full declared
+                    // input (numeric or bounded Text); no input in other expressions.
+                    let value_scope = if matches!(v, Expr::Path(path, _) if path.len() == 2 && path[0] == "input") { create_scope } else { sc };
                     let res = self.expect(v, value_scope, Some(&ft)).and_then(|(val, vt)| {
                         if assignment_compatible(&vt, &ft) {
                             Ok(val)

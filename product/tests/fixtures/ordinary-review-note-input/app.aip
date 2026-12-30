@@ -1,0 +1,20 @@
+resource Curator { fields { id: Id } rows read when true }
+actor Curator
+resource ReviewNote {
+ fields { id: Id; exhibit: Exhibit; curator: Curator; reason: Text(1..40) }
+ rows read when curator = actor
+ expose read { select id,exhibit,reason; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}
+resource Exhibit {
+ fields { id: Id; owner: Curator; reviewed: Bool }
+ rows read when owner = actor
+ transition review {
+  input { reason: Text(1..80) }
+  from reviewed = false
+  allow owner = actor
+  to reviewed = true
+  create ReviewNote { exhibit = this.id; curator = actor; reason = input.reason }
+ }
+ expose read { select id,reviewed; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+ expose apply review { target id; bulk maxRows 1 }
+}

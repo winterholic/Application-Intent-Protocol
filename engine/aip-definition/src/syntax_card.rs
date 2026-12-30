@@ -60,7 +60,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "transition",
         "input",
         "input { qty: Int(1..100); amount: Decimal(12,2) }",
-        "호출자가 apply 요청의 `input`으로 넘기는 증감량(Int·Decimal, null 불가, 8개 이하, 선언한 키는 모두 필수). 증감 항은 항상 양수다. Int는 하한 1 이상의 range가 필수이고, Decimal은 0 이하이면 서버가 WIRE.BAD_VALUE로 거절한다. from·allow에서 `input.qty`와 비교하되(field read 정책 필드와 같은 비교식에는 못 쓴다) `to`와 update 효과의 산술 항(기존 +·-, main 후보 *·/는 양의 Int 항만), 또는 내부 create 효과의 직접 숫자 값(`quantity = input.qty`)으로 쓴다. create의 대상 필드 타입·범위·자릿수 검사에도 맞아야 하며, 임의 표현식이나 별도의 create 권한을 열지 않는다. 서버가 잠근 행에서 계산하고 결과가 필드 범위·자릿수를 벗어나면 WIRE.BAD_VALUE로 전체 롤백한다. compose 전이로는 쓸 수 없다",
+        "호출자가 apply 요청의 `input`으로 넘기는 증감량(Int·Decimal) 또는 내부 create 직접 값 전용 Text(명시적 1..4096 범위, null 불가, 모두 합쳐 8개 이하, 선언한 키는 모두 필수). 증감 항은 항상 양수다. Int는 하한 1 이상의 range가 필수이고, Decimal은 0 이하이면 서버가 WIRE.BAD_VALUE로 거절한다. from·allow에서 `input.qty`와 비교하되(field read 정책 필드와 같은 비교식에는 못 쓴다) `to`와 update 효과의 산술 항(기존 +·-, main 후보 *·/는 양의 Int 항만), 또는 내부 create 효과의 직접 숫자 값(`quantity = input.qty`)으로 쓴다. Text input은 내부 create 효과의 직접 값(`reason = input.reason`)에서만 쓰며 조건·산술·다른 효과 식에서는 쓸 수 없다. create의 대상 필드 타입·범위·자릿수 검사에도 맞아야 하며, 임의 표현식이나 별도의 create 권한을 열지 않는다. 서버가 잠근 행에서 계산하고 결과가 필드 범위·자릿수를 벗어나면 WIRE.BAD_VALUE로 전체 롤백한다. compose 전이로는 쓸 수 없다",
     ),
     ("resource", "unique", "unique a, b", "유일 제약"),
     (

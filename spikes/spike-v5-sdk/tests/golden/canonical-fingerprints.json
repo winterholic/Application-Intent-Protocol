@@ -1070,6 +1070,15 @@
     "safe-number-v13/apply": "7c28ee455a5c8120266ebfc752a97438a294f799b9ee4ab80b8d9407ddbe3ab6",
     "safe-number-v13/extensions": "372216fe14edc2ea29d73e4e3bfaa8aaaa3d2dbead918b8c738146dc22658f1a"
   },
+  "product/tests/fixtures/ordinary-review-note-input/app.aip": {
+    "decimal-string-v13/all-extensions": "eb0d6be94758a5ddebc630e57d5323c55282a5b83e86b37adce5ba6736b38370",
+    "decimal-string-v13/apply": "28debad48c0b4bafc28b21bc832db03a8c3fd59d3582caaeb36f2747e1c971a1",
+    "decimal-string-v13/extensions": "fa2fc639ebfe5533cedbe5e10828f6a5d1b4a25b9fc0d704e5b2f5c0ccf020e9",
+    "executionDigest": "5b934f4b87e09f765de388728309b810a9c45b6196092af19c35e6014dec8913",
+    "safe-number-v13/all-extensions": "728fe2c9038261241c7a22ab7d7d38f71943e43942f75e559e8db7e53ef95988",
+    "safe-number-v13/apply": "792fce735245d729ca21db46ebdf93250f38f9286ce0c52f0746b90a287f539f",
+    "safe-number-v13/extensions": "5a18da5901be3db26da42832404b5ac301a570d0a873decf26353bc00674d1a7"
+  },
   "product/tests/fixtures/ordinary-workshop-preferences/app.aip": {
     "decimal-string-v13/all-extensions": "58482bfbb7fe83944adaf12dc5b3d79092dee7bae8da9450f91629352933a7c2",
     "decimal-string-v13/apply": "789418ae72ff1466ddc388885d61228fd61b52d7d62655fae235edf438580be1",

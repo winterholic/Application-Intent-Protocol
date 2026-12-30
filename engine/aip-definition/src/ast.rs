@@ -174,7 +174,7 @@ pub struct Aggregate {
 #[derive(Debug, Clone)]
 pub struct Transition {
     pub name: String,
-    /// 호출자가 증감량으로 넘기는 값(Int·Decimal만). `from`·`allow` 비교와 `f = f ± input.p`의 항으로만 쓴다.
+    /// Positive Int/Decimal for existing comparisons/arithmetic; bounded Text only as a direct internal-create value.
     pub input: Params,
     /// 호출자가 값을 지정할 수 있는 필드. 타입·범위는 resource fields를 재사용한다.
     pub patch: Vec<(String, Span)>,

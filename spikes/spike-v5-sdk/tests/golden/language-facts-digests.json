@@ -475,6 +475,10 @@
     "executionDigest": "1f0ccc171e035937d3e94325148fb0efb3356aa293120956946786cfc1b9164e",
     "sourceSha256": "59f10a8b87e5ba43c76f5bfa1cb27193e30f5b8278ed15a3bbd86415272393ba"
   },
+  "product/tests/fixtures/ordinary-review-note-input/app.aip": {
+    "executionDigest": "5b934f4b87e09f765de388728309b810a9c45b6196092af19c35e6014dec8913",
+    "sourceSha256": "e7c39c5b6545fdafa2f8c55f672a2426065c2275ff3d895b7c5391ca3b4d1c80"
+  },
   "product/tests/fixtures/ordinary-workshop-preferences/app.aip": {
     "executionDigest": "18d2b3c4e486525b98a45315d0e2e488d095be92af188257d4f4dc8cb93b8919",
     "sourceSha256": "010b56bae3208b6423a1b83203ca381c547fe63685f94a3f39494cbefb0d5543"

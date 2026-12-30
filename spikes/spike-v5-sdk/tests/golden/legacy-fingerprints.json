@@ -2498,6 +2498,27 @@
       "tsModule": "834aa929fc058c5843b0c0a514bbc0f77e60a0af9c10c841abf2368e1026c7b3"
     }
   },
+  "product/tests/fixtures/ordinary-review-note-input/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "a6bd1b42293a206398ff3f060ab32419a50b4176120a37b85f97b617304427dc",
+      "apply": "513c02fa49a64519a4bf7cd1a9bb5ecea7465a5f8baf288ef7554212b7fee0b2",
+      "extensions": "a6bd1b42293a206398ff3f060ab32419a50b4176120a37b85f97b617304427dc",
+      "tsModule": "2ea977a23b1ab96442c89b933083c78921a096d63bbb4ae6c060afb65d2ebd21"
+    },
+    "executionDigest": "5b934f4b87e09f765de388728309b810a9c45b6196092af19c35e6014dec8913",
+    "legacy": {
+      "all-extensions": "aabcbbfedd887cdc55ed17526dc78e57bb8c2c759c8d161c57a7a55c39a7009f",
+      "apply": "a6b8d15ada857e7213e9fcd82cce9228dde7dedc8209a30826f7eddcff33fca3",
+      "extensions": "aabcbbfedd887cdc55ed17526dc78e57bb8c2c759c8d161c57a7a55c39a7009f",
+      "tsModule": "3a9d749d0123bc83e5fa5a391ac9a04491b964df47f83cc2d1c6839bdc0f559e"
+    },
+    "safe-number-v13": {
+      "all-extensions": "b53846bb5c90794e195054fd306edf50507542ed5b07618ac3e82423b18231b2",
+      "apply": "872036fb1ab2f51fbc9d1eb84a94a78536280e664d67a0116731f99f1360a843",
+      "extensions": "b53846bb5c90794e195054fd306edf50507542ed5b07618ac3e82423b18231b2",
+      "tsModule": "98c575370cf5a9197fa32bd2230ed1771b795c71f331df1833f6168cd9517d2d"
+    }
+  },
   "product/tests/fixtures/ordinary-workshop-preferences/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "bf84c3a2c7747430c22f1f8e7a25f5be94258c7e9145cc55c77241e4f6180f03",

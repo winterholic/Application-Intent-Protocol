@@ -1571,7 +1571,7 @@ impl Session<'_> {
             };
             for (f, v) in values {
                 cols.push(ident(&column(facts, target, f).ok_or_else(|| internal("열 누락"))?));
-                if let Some((value, cast)) = spike_v3_write::create_effect_numeric_input(facts, target, f, v, Some(input))? {
+                if let Some((value, cast)) = spike_v3_write::create_effect_input(facts, target, f, v, Some(input))? {
                     vals.push(cx.params.bind(Some(value), cast));
                 } else if f == "id" {
                     let id = new_id.as_ref().ok_or_else(|| internal("생성 효과 id 확인 누락"))?;

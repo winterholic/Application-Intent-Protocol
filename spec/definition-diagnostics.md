@@ -460,7 +460,7 @@ the operator is not defined for the type of the field
 
 the types do not fit
 
-- 원인: Both sides of a comparison, an assignment, a predicate argument or an effect value must have the same type; conditions must be Bool. The message shows both types. An arithmetic assignment `f = f ± term` needs a non-null Int or Decimal target and a non-null term: an Int field takes an Int term, a Decimal(p,s) field takes an Int term or a Decimal term with scale <= s. A transition `input` parameter is Int or Decimal and never nullable.
+- 원인: Both sides of a comparison, an assignment, a predicate argument or an effect value must have the same type; conditions must be Bool. The message shows both types. An arithmetic assignment `f = f ± term` needs a non-null Int or Decimal target and a non-null term: an Int field takes an Int term, a Decimal(p,s) field takes an Int term or a Decimal term with scale <= s. A transition `input` parameter is Int or Decimal for positive arithmetic and comparisons, or explicitly bounded non-null Text (1..4096 code points) only as an exact direct internal create field value; Text cannot be used in conditions, arithmetic or other effect expressions.
 - 수정: Change the value or the field so that the types are the same. A literal needs the form of its type (an enum value without quotes, a Text in quotes).
 
 ### `DEF.NULL_COMPARE_NON_NULLABLE`

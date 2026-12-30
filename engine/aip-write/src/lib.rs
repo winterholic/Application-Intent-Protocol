@@ -1389,7 +1389,7 @@ async fn effects(
             let mut ranged = vec![];
             for (f, v) in e["values"].as_object().unwrap() {
                 cols.push(column(facts, target, f).unwrap());
-                create_effect_numeric_input(facts, target, f, v, input)?;
+                create_effect_input(facts, target, f, v, input)?;
                 vals.push(cx.value(v, &env).map_err(internal)?);
                 if let Some(check) = integer_range_violation(facts, target, f, "u")? {
                     ranged.push(check);
@@ -2148,6 +2148,41 @@ fn input_handles(cx: &mut Ctx<'_>, input: Option<&ApplyInput>) -> HashMap<String
         .collect()
 }
 
+/// A direct internal create value from an already validated transition input.
+/// Existing numeric behavior remains in its original helper; bounded Text
+/// is checked as a bound scalar against the target's own declared range.
+pub fn create_effect_input(
+    facts: &Value,
+    target: &str,
+    field: &str,
+    expression: &Value,
+    input: Option<&ApplyInput>,
+) -> Result<Option<(String, &'static str)>, Reject> {
+    let Some(name) = expression["path"]["root"].as_str().and_then(|root| root.strip_prefix("input.")) else {
+        return Ok(None);
+    };
+    let descriptor = &facts["resources"][target]["fields"][field];
+    let ty = descriptor["ty"].as_str().ok_or_else(|| internal("create effect target type missing"))?;
+    if ty.trim_end_matches('?') != "Text" {
+        return create_effect_numeric_input(facts, target, field, expression, input);
+    }
+    if !expression["path"]["segs"].as_array().is_some_and(|segs| segs.is_empty()) {
+        return Err(internal("invalid create effect input path"));
+    }
+    let (_, value, source_cast) = input
+        .into_iter()
+        .flat_map(|input| &input.args)
+        .find(|(key, _, _)| key == name)
+        .ok_or_else(|| Reject { code: "WIRE.BAD_VALUE", msg: format!("input `{name}` 누락") })?;
+    if *source_cast != "text" {
+        return Err(internal("create effect input target is not the declared Text type"));
+    }
+    let wire_value = json!(value);
+    let (text, cast) = spike_v2_read::scalar::parse(facts, ty, &wire_value).map_err(|error| error.in_field(field))?;
+    spike_v2_read::scalar::validate_range(&json!([field, ty, descriptor["range"]]), &wire_value, "WIRE.BAD_VALUE")?;
+    Ok(Some((text, cast)))
+}
+
 /// A direct internal create value from an already validated numeric transition
 /// input. Both relational adapters check the target's own numeric domain and
 /// range before insertion; all other effect expressions keep their old path.
@@ -2334,7 +2369,14 @@ fn transition_args(facts: &Value, res: &str, tr: &str, request: &Map<String, Val
         spike_v2_read::scalar::validate_range(field, value, "WIRE.BAD_VALUE")?;
         // 증감 항은 양수만 받는다. Int는 정의가 range 하한 1 이상을 요구하지만 Decimal에는 범위 문법이 없어 여기서 거른다.
         // 음수·0이면 `-`가 더하기가 되어 호출자가 잔액·재고를 늘릴 수 있다. DB를 만지기 전에 거절한다.
-        if text.starts_with('-') || !text.bytes().any(|b| (b'1'..=b'9').contains(&b)) {
+        if ty == "Text" {
+            // Compiler requires a non-null bounded direct-create Text input.
+            // Keep the runtime domain fail-closed even for malformed compiled facts.
+            let range = field[2].as_array().filter(|range| range.len() == 2);
+            if !range.and_then(|r| Some((r[0].as_i64()?, r[1].as_i64()?))).is_some_and(|(lo, hi)| 1 <= lo && lo <= hi && hi <= 4096) {
+                return Err(internal("invalid bounded Text transition input descriptor"));
+            }
+        } else if text.starts_with('-') || !text.bytes().any(|b| (b'1'..=b'9').contains(&b)) {
             return rej("WIRE.BAD_VALUE", format!("input `{name}`은 0보다 커야 함"));
         }
         args.push((name.to_string(), text, cast));
