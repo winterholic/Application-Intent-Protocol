@@ -90,6 +90,45 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
         add("socketio", "connect_timeout_ms", json!(socket.connect_timeout.as_millis() as u64));
         add("socketio", "max_lifetime_ms", json!(socket.max_lifetime.as_millis() as u64));
     }
+    // Only boolean policy switches and numeric lifetime/length limits are
+    // exposed. No issuer, claims, resource names, key material or paths.
+    let provisioning = &config.auth.provisioning;
+    let raw_provisioning = raw.get("auth").and_then(|auth| auth.get("provisioning"));
+    let raw_fixed = raw_provisioning.and_then(|p| p.get("fixed_defaults"));
+    for (name, value, origin) in [
+        ("auth.provisioning.enabled", json!(provisioning.enabled), source(raw_provisioning.and_then(|p| p.get("enabled")))),
+        ("auth.provisioning.require_email_verified", json!(provisioning.require_email_verified), source(raw_provisioning.and_then(|p| p.get("require_email_verified")))),
+        ("auth.provisioning.fixed_defaults.activated", json!(provisioning.fixed_defaults.activated), source(raw_fixed.and_then(|p| p.get("activated")))),
+    ] {
+        fields.insert(name.into(), entry(value, origin));
+    }
+    fields.insert("credentials.enabled".into(), top(&raw, "credentials", json!(config.credentials.is_some())));
+    if let Some(credentials) = &config.credentials {
+        let raw_credentials = raw.get("credentials");
+        for (key, value) in [
+            ("access_ttl_secs", json!(credentials.access_ttl_secs)),
+            ("refresh_idle_days", json!(credentials.refresh_idle_days)),
+            ("refresh_absolute_days", json!(credentials.refresh_absolute_days)),
+            ("cookie_secure", json!(credentials.cookie_secure)),
+            ("password_min_chars", json!(credentials.password_min_chars)),
+            ("password_max_chars", json!(credentials.password_max_chars)),
+            ("name_min_chars", json!(credentials.name_min_chars)),
+            ("name_max_chars", json!(credentials.name_max_chars)),
+        ] {
+            fields.insert(format!("credentials.{key}"), field(&raw, "credentials", key, value));
+        }
+        fields.insert("credentials.mail.enabled".into(), entry(json!(credentials.mail.is_some()), source(raw_credentials.and_then(|c| c.get("mail")))));
+        if let Some(mail) = &credentials.mail {
+            let raw_mail = raw_credentials.and_then(|c| c.get("mail"));
+            for (key, value) in [
+                ("code_ttl_secs", json!(mail.code_ttl_secs)),
+                ("reset_ttl_secs", json!(mail.reset_ttl_secs)),
+                ("max_attempts", json!(mail.max_attempts)),
+            ] {
+                fields.insert(format!("credentials.mail.{key}"), entry(value, source(raw_mail.and_then(|m| m.get(key)))));
+            }
+        }
+    }
     fields.insert("rate_limit.enabled".into(), top(&raw, "rate_limit", json!(rate.is_some())));
     fields.insert(
         "socketio.enabled".into(),
