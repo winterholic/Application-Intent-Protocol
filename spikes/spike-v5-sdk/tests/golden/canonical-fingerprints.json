@@ -926,6 +926,15 @@
     "safe-number-v13/apply": "a267776d772705f807e5ac34fcd75804dade894845e5c6ddb0f7d17181540462",
     "safe-number-v13/extensions": "a5ab9ac8fd2087715a728839a599ac4882797793e655643f3d463d8bb954345c"
   },
+  "product/tests/fixtures/ordinary-direct-loan-checkout/app.aip": {
+    "decimal-string-v13/all-extensions": "e815a80165cfa8c7d6f8c2d846659473861d7748b988cab7a22a8c0ff402a37a",
+    "decimal-string-v13/apply": "2d656cf0d2db3c21851d1c6bbac162cea42f9372e0bcba3ebf751aebf1e53308",
+    "decimal-string-v13/extensions": "de79d33d67bb8bce6bd213d9d04fc3d8b22b33c06f852a3ba57b6b674b129447",
+    "executionDigest": "57661cbfad4f0eb8629be8293d1475e949bd67f87be786fad27fd661efe5dd51",
+    "safe-number-v13/all-extensions": "1f8d6ca4181808dbd42469d7db07e36be6c01f071bbb87adbb39c1868269ad61",
+    "safe-number-v13/apply": "a2315b8d6ce8e7188334c70fa1c5c9993caec49858718720e5270963b6885068",
+    "safe-number-v13/extensions": "35fe7efb7a557f808c169d41ee89b7513b270666e0e37ede6e6215f351a079c0"
+  },
   "product/tests/fixtures/ordinary-facility-access-tier/app.aip": {
     "decimal-string-v13/all-extensions": "e2ca040c65d225ba17cadbd6d7025c40ffeb7acf2be951401e2f5caf39e49252",
     "decimal-string-v13/apply": "2d06cfd4b5e848be8be5ec8b9334b80eaeaf54c0231d31aa0d1327e90f211e81",

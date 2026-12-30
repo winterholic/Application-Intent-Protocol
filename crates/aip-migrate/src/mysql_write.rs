@@ -1286,7 +1286,7 @@ impl Session<'_> {
             } else if let Some(target) = e["delete"].as_str() {
                 self.effect_delete(EffectSource { resource: res, transition: tr }, target, e, &eligible, caller, &env).await?;
             } else if let Some(target) = e["create"].as_str() {
-                self.effect_create(res, target, e, &eligible, caller, &env).await?;
+                self.effect_create(res, target, e, &eligible, caller, &env, input).await?;
             } else {
                 self.effect_notify(res, e, &eligible, caller, &env).await?;
             }
@@ -1531,7 +1531,17 @@ impl Session<'_> {
         Ok(())
     }
 
-    async fn effect_create(&mut self, res: &str, target: &str, e: &Value, change: &[EntityId], caller: &Caller, env: &Env) -> Result<(), Reject> {
+    #[allow(clippy::too_many_arguments)]
+    async fn effect_create(
+        &mut self,
+        res: &str,
+        target: &str,
+        e: &Value,
+        change: &[EntityId],
+        caller: &Caller,
+        env: &Env,
+        input: &ApplyInput,
+    ) -> Result<(), Reject> {
         let facts = self.facts;
         let has_id = facts["resources"][target]["fields"].get("id").is_some();
         // One INSERT per parent row so each new row's id is known exactly (`AUTO_INCREMENT` ids of a bulk insert are not
@@ -1561,7 +1571,9 @@ impl Session<'_> {
             };
             for (f, v) in values {
                 cols.push(ident(&column(facts, target, f).ok_or_else(|| internal("열 누락"))?));
-                if f == "id" {
+                if let Some((value, cast)) = spike_v3_write::create_effect_numeric_input(facts, target, f, v, Some(input))? {
+                    vals.push(cx.params.bind(Some(value), cast));
+                } else if f == "id" {
                     let id = new_id.as_ref().ok_or_else(|| internal("생성 효과 id 확인 누락"))?;
                     vals.push(cx.params.bind(Some(id.to_string()), id_kind(facts, target)));
                 } else if is_temporal_field(facts, target, f) {

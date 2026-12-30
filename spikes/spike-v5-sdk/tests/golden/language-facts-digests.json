@@ -411,6 +411,10 @@
     "executionDigest": "5e94f571fe7f3637db00b60df0636cf90630d5f34ff5e638c937921a7e2e4d06",
     "sourceSha256": "b12604a8e7c50f99371510c68b00ad5cbda26046176b870964b62e4cf266aa36"
   },
+  "product/tests/fixtures/ordinary-direct-loan-checkout/app.aip": {
+    "executionDigest": "57661cbfad4f0eb8629be8293d1475e949bd67f87be786fad27fd661efe5dd51",
+    "sourceSha256": "893602c6ea633bb5333424f27ac2f5d75df1b736b0c4cee722723bbe7855fd70"
+  },
   "product/tests/fixtures/ordinary-facility-access-tier/app.aip": {
     "executionDigest": "10c3042d8f79fc38d710de49fd466fa2480ce51b443a12278837ad1d1c75d47a",
     "sourceSha256": "ee4313570b5ed48a3ddf8d247f6a80debf0c1fee8b9867eecc190607c03c9e18"

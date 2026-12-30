@@ -2162,6 +2162,27 @@
       "tsModule": "53dc35639fa47716f13fd6108f69412eba4d5111f2c1e68c2eb0f593a9d0aac2"
     }
   },
+  "product/tests/fixtures/ordinary-direct-loan-checkout/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "904a18b47629f35f1038999d7b61a519b83931a5b2588498fe6ca8fe5a9cb35d",
+      "apply": "9020102d63a81582a280dee76a5b033aeaf8767418c0e6c80b940f0d78e7606a",
+      "extensions": "904a18b47629f35f1038999d7b61a519b83931a5b2588498fe6ca8fe5a9cb35d",
+      "tsModule": "328fc9ebb8ca712d02ed7b91e023b93a50d1532392ceaf5c0964c3b5e2d28948"
+    },
+    "executionDigest": "57661cbfad4f0eb8629be8293d1475e949bd67f87be786fad27fd661efe5dd51",
+    "legacy": {
+      "all-extensions": "d8ce6e47cd14a3cf284b088ddebfd1cc222b36b8418fcc401e18d505fa0b2b2c",
+      "apply": "14a016e0db615e3d403f18ffcdfb376f1ed13c5336bae5e924c87f5405ccfe6d",
+      "extensions": "d8ce6e47cd14a3cf284b088ddebfd1cc222b36b8418fcc401e18d505fa0b2b2c",
+      "tsModule": "1f22fd6ac1d057e3efde3ecf479fc3c6289977271cd3c90ddc2cdf0fc93460d7"
+    },
+    "safe-number-v13": {
+      "all-extensions": "36c7e03646701ac28378a9fa34e9a9662ecfbbe9ed31f3301d048641a49ef942",
+      "apply": "ac98bc3891658e9b76c8c9435670c11e39ef2ac68e53a6427e2188c3fc3b0813",
+      "extensions": "36c7e03646701ac28378a9fa34e9a9662ecfbbe9ed31f3301d048641a49ef942",
+      "tsModule": "fe5d40c70ec9c3a0244c83083bc7de3b0c6f1e49beaad8da29257d37700f055b"
+    }
+  },
   "product/tests/fixtures/ordinary-facility-access-tier/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "4f3479e3e468569c019560a141a216eb9881469e86b6ec2ea3f4604ab35271fa",

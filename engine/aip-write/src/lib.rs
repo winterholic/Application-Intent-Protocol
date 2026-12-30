@@ -1389,6 +1389,7 @@ async fn effects(
             let mut ranged = vec![];
             for (f, v) in e["values"].as_object().unwrap() {
                 cols.push(column(facts, target, f).unwrap());
+                create_effect_numeric_input(facts, target, f, v, input)?;
                 vals.push(cx.value(v, &env).map_err(internal)?);
                 if let Some(check) = integer_range_violation(facts, target, f, "u")? {
                     ranged.push(check);
@@ -2134,7 +2135,7 @@ fn validate_target_access_allow(ex: &Value, transition: &Value, request_target: 
 pub struct ApplyInput {
     pub values: Vec<(String, Src)>,
     pub expected: Vec<(String, Src)>,
-    /// 전이가 선언한 `input` 값(이름, 바인드 값, SQL 캐스트). 검증을 마친 값만 들어 있고 `from`·`allow`·증감 항에서만 쓴다.
+    /// 전이가 선언한 `input` 값(이름, 바인드 값, SQL 캐스트). 검증을 마친 값만 들어 있고 선언된 `from`·`allow`·증감 항 및 내부 create의 직접 값에서 쓴다.
     pub args: Vec<(String, String, &'static str)>,
 }
 
@@ -2145,6 +2146,45 @@ fn input_handles(cx: &mut Ctx<'_>, input: Option<&ApplyInput>) -> HashMap<String
         .flat_map(|i| i.args.iter())
         .map(|(name, value, cast)| (name.clone(), Handle::Scalar(cx.params.bind(Some(value.clone()), cast))))
         .collect()
+}
+
+/// A direct internal create value from an already validated numeric transition
+/// input. Both relational adapters check the target's own numeric domain and
+/// range before insertion; all other effect expressions keep their old path.
+pub fn create_effect_numeric_input(
+    facts: &Value,
+    target: &str,
+    field: &str,
+    expression: &Value,
+    input: Option<&ApplyInput>,
+) -> Result<Option<(String, &'static str)>, Reject> {
+    let Some(name) = expression["path"]["root"].as_str().and_then(|root| root.strip_prefix("input.")) else {
+        return Ok(None);
+    };
+    if !expression["path"]["segs"].as_array().is_some_and(|segs| segs.is_empty()) {
+        return Err(internal("invalid create effect input path"));
+    }
+    let descriptor = &facts["resources"][target]["fields"][field];
+    let ty = descriptor["ty"].as_str().ok_or_else(|| internal("create effect target type missing"))?;
+    let (_, value, source_cast) = input
+        .into_iter()
+        .flat_map(|input| &input.args)
+        .find(|(key, _, _)| key == name)
+        .ok_or_else(|| Reject { code: "WIRE.BAD_VALUE", msg: format!("input `{name}` 누락") })?;
+    let base = ty.trim_end_matches('?');
+    let wire_value = if base == "Int" && *source_cast == "bigint" {
+        json!(value.parse::<i64>().map_err(|_| internal("invalid validated integer input"))?)
+    } else if spike_v2_read::scalar::decimal_type(base).is_some() && *source_cast == "numeric" {
+        json!(value)
+    } else {
+        return Err(internal("create effect input target is not the declared numeric type"));
+    };
+    let (text, cast) = spike_v2_read::scalar::parse(facts, ty, &wire_value).map_err(|error| error.in_field(field))?;
+    if text != *value || cast != *source_cast || !text.bytes().any(|b| (b'1'..=b'9').contains(&b)) || text.starts_with('-') {
+        return rej("WIRE.BAD_VALUE", "create effect input is not a positive canonical numeric value");
+    }
+    spike_v2_read::scalar::validate_range(&json!([field, ty, descriptor["range"]]), &wire_value, "WIRE.BAD_VALUE")?;
+    Ok(Some((text, cast)))
 }
 
 // Returns a total boolean expression for an assigned bounded Int. NULL is legal only
