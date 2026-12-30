@@ -35,6 +35,7 @@ pub mod mysql_workflows;
 #[cfg(feature = "mysql")]
 pub mod mysql_write;
 mod physical_domain;
+pub mod session_policy;
 pub mod verify;
 mod write_footprint;
 use serde_json::{Value, json};
