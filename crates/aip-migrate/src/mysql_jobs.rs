@@ -13,6 +13,7 @@
 use aip_execution::durable_admission::{
     JOB_MAX_ATTEMPTS as MAX_ATTEMPTS, JOB_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS, prepare_job, prepare_job_output, run_budget_ms, validate_claim,
 };
+use aip_execution::durable_lifecycle::{JOB_STATES as STATES, RunReplay, matches_run_scope, redrive_budget, redrive_refusal, validate_job_lease, validate_job_status};
 use aip_execution::{Claimed, Error, JobResult, Lease, NewRun, QueueScope, Redrive, Rejection, Run, RunSummary};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Row, TxOpts, Value as MyValue};
@@ -20,7 +21,6 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 const LEASE_MS: i64 = 30_000;
-const STATES: [&str; 6] = ["QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"];
 const ISO: &str = "'%Y-%m-%dT%H:%i:%s.%fZ'";
 
 fn db(error: mysql_async::Error) -> Error {
@@ -182,7 +182,7 @@ impl MysqlJobStore {
                 replayed = true;
                 let row: Option<Row> = conn
                     .exec_first(
-                        format!("SELECT id, input_digest, implementation_digest, actor_id, timeout_ms, max_attempts, result_ttl_ms, initial_delay_ms, owner, operation, contract_digest, deployment_digest, idempotency_key FROM {table} WHERE key_digest = ?"),
+                        format!("SELECT id, input_digest, implementation_digest, actor_id, timeout_ms, max_attempts, result_ttl_ms, initial_delay_ms, owner, operation, contract_digest, deployment_digest, idempotency_key FROM {table} WHERE key_digest = ? FOR UPDATE"),
                         (key_digest,),
                     )
                     .await
@@ -190,17 +190,16 @@ impl MysqlJobStore {
                 let row = row.ok_or_else(|| Error::Database("duplicate job key without a run".into()))?;
                 // max_attempts is server retry policy, not part of the request: an operator changing it must not turn a provider's
                 // redelivery into a conflict, so the stored run keeps its own.
-                let same = text(row.as_ref(1)).as_deref() == Some(input_digest.as_str())
-                    && text(row.as_ref(2)).as_deref() == Some(new.implementation.as_str())
-                    && int(row.as_ref(3)) == Some(new.actor)
-                    && int(row.as_ref(4)) == Some(new.timeout_ms)
-                    && int(row.as_ref(6)) == Some(new.ttl_ms)
-                    && int(row.as_ref(7)) == Some(new.delay_ms)
-                    && text(row.as_ref(8)).as_deref() == Some(new.owner.as_str())
-                    && text(row.as_ref(9)).as_deref() == Some(new.operation.as_str())
-                    && text(row.as_ref(10)).as_deref() == Some(new.contract.as_str())
-                    && text(row.as_ref(11)).as_deref() == Some(new.deployment.as_str())
-                    && text(row.as_ref(12)).as_deref() == Some(new.key.as_str());
+                let replay = RunReplay {
+                    input_digest: text(row.as_ref(1)),
+                    implementation: text(row.as_ref(2)),
+                    actor: int(row.as_ref(3)),
+                    timeout_ms: int(row.as_ref(4)),
+                    ttl_ms: int(row.as_ref(6)),
+                    delay_ms: int(row.as_ref(7)),
+                };
+                let scope = [text(row.as_ref(8)), text(row.as_ref(9)), text(row.as_ref(10)), text(row.as_ref(11)), text(row.as_ref(12))];
+                let same = replay.matches_job(&new, &input_digest) && matches_run_scope(&new, scope.each_ref().map(|field| field.as_deref()));
                 if !same {
                     return Err(Error::IdempotencyConflict);
                 }
@@ -208,7 +207,7 @@ impl MysqlJobStore {
             }
             Err(error) => return Err(db(error)),
         };
-        let mut run = self.status(conn, &run_id, &new.owner).await?.ok_or_else(|| Error::Database("inserted job disappeared".into()))?;
+        let mut run = self.status_current(conn, &run_id, &new.owner).await?.ok_or_else(|| Error::Database("inserted job disappeared".into()))?;
         run.replayed = replayed;
         Ok(run)
     }
@@ -546,6 +545,16 @@ impl MysqlJobStore {
     }
 
     pub async fn status<Q: Queryable>(&self, conn: &mut Q, id: &str, owner: &str) -> Result<Option<Run>, Error> {
+        self.status_inner(conn, id, owner, "").await
+    }
+
+    /// Enqueue/replay needs a current read: an older repeatable-read snapshot
+    /// may predate the committed duplicate even after a locking key lookup.
+    pub(crate) async fn status_current<Q: Queryable>(&self, conn: &mut Q, id: &str, owner: &str) -> Result<Option<Run>, Error> {
+        self.status_inner(conn, id, owner, " FOR UPDATE").await
+    }
+
+    async fn status_inner<Q: Queryable>(&self, conn: &mut Q, id: &str, owner: &str, lock: &str) -> Result<Option<Run>, Error> {
         let id = parse_id(id)?;
         let row: Option<Row> = conn
             .exec_first(
@@ -553,7 +562,7 @@ impl MysqlJobStore {
                     "SELECT id, operation, state, attempt, CASE WHEN result_expires_at > UTC_TIMESTAMP(6) THEN CAST(output AS CHAR) ELSE NULL END, error, \
                      CASE WHEN result_expires_at > UTC_TIMESTAMP(6) THEN reject_code ELSE NULL END, \
                      CASE WHEN result_expires_at > UTC_TIMESTAMP(6) THEN reject_message ELSE NULL END \
-                     FROM {} WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY)",
+                     FROM {} WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY){lock}",
                     self.table()
                 ),
                 (id.as_str(), owner),
@@ -562,12 +571,14 @@ impl MysqlJobStore {
             .map_err(db)?;
         row.map(|row| {
             let bad = |field: &str| Error::Database(format!("job row: invalid {field}"));
-            let state = text(row.as_ref(2)).filter(|state| STATES.contains(&state.as_str())).ok_or_else(|| bad("state"))?;
+            let state = text(row.as_ref(2)).ok_or_else(|| bad("state"))?;
+            let attempt = attempt(row.as_ref(3))?;
+            validate_job_status(&state, attempt)?;
             Ok(Run {
                 id: text(row.as_ref(0)).filter(|id| !id.is_empty()).ok_or_else(|| bad("id"))?,
                 operation: text(row.as_ref(1)).filter(|op| !op.is_empty()).ok_or_else(|| bad("operation"))?,
                 state,
-                attempt: attempt(row.as_ref(3))?,
+                attempt,
                 output: optional_json(row.as_ref(4), "output")?,
                 error: optional_text(row.as_ref(5), "error")?,
                 rejection: match optional_text(row.as_ref(5), "error")?.as_deref() {
@@ -708,29 +719,21 @@ impl MysqlJobStore {
                 .await
                 .map_err(db)?;
             let Some(row) = row else { return Ok(Redrive::NotFound) };
-            let state =
-                text(row.as_ref(0)).filter(|state| STATES.contains(&state.as_str())).ok_or_else(|| Error::Database("invalid redrive state".into()))?;
-            // A workflow has no worker attempt to repeat; its steps are separate jobs. Start a new run instead.
-            if state != "FAILED" || text(row.as_ref(5)).as_deref() == Some(aip_execution::workflow::IMPLEMENTATION) {
-                return Ok(Redrive::NotFailed);
-            }
-            match int(row.as_ref(2)) {
-                Some(0) => return Ok(Redrive::Expired),
-                Some(1) => {}
+            let state = text(row.as_ref(0)).ok_or_else(|| Error::Database("invalid redrive state".into()))?;
+            let implementation = text(row.as_ref(5)).ok_or_else(|| Error::Database("invalid redrive implementation".into()))?;
+            let retained = match int(row.as_ref(2)) {
+                Some(0) => false,
+                Some(1) => true,
                 _ => return Err(Error::Database("invalid redrive eligibility".into())),
-            }
-            let stored_deployment =
-                text(row.as_ref(1)).filter(|value| !value.is_empty()).ok_or_else(|| Error::Database("invalid redrive deployment".into()))?;
-            if stored_deployment != deployment {
-                return Ok(Redrive::DeploymentChanged);
+            };
+            let stored_deployment = text(row.as_ref(1)).ok_or_else(|| Error::Database("invalid redrive deployment".into()))?;
+            if let Some(refusal) = redrive_refusal(&state, &implementation, retained, &stored_deployment, deployment)? {
+                return Ok(refusal);
             }
             let invalid = || Error::Database("invalid persisted job retry policy".into());
-            let timeout = int(row.as_ref(3)).filter(|n| (1..=MAX_TIMEOUT_MS).contains(n)).ok_or_else(invalid)?;
+            let timeout = int(row.as_ref(3)).ok_or_else(invalid)?;
             let attempts = attempt(row.as_ref(4))?;
-            if !(1..=MAX_ATTEMPTS).contains(&attempts) {
-                return Err(invalid());
-            }
-            let budget = run_budget_ms(timeout, attempts, 0);
+            let budget = redrive_budget(timeout, attempts)?;
             tx.exec_drop(
                 format!(
                     "UPDATE {table} SET state = 'QUEUED', attempt = 0, error = NULL, reject_code = NULL, reject_message = NULL, output = NULL, lease_owner = NULL, lease_until = NULL, \
@@ -794,19 +797,7 @@ fn lease_from(row: &Row) -> Result<Lease, Error> {
         trace_id: optional_text(row.as_ref(13), "trace_id")?,
         reclaimed: false,
     };
-    if lease.epoch <= 0
-        || lease.actor <= 0
-        || !(1..=MAX_ATTEMPTS).contains(&lease.attempt)
-        || lease.worker.is_empty()
-        || lease.owner.is_empty()
-        || lease.operation.is_empty()
-        || lease.contract.is_empty()
-        || lease.deployment.is_empty()
-        || lease.implementation.is_empty()
-        || lease.run_deadline.is_empty()
-    {
-        return Err(bad("invalid persisted lifecycle"));
-    }
+    validate_job_lease(&lease)?;
     Ok(lease)
 }
 

@@ -3,6 +3,7 @@ use crate::durable_admission::{
     MESSAGE_MAX_DELIVERIES as MAX_DELIVERIES, MESSAGE_MAX_PAGE_SIZE as MAX_PAGE_SIZE, MessageOwnerLimit, prepare_message, validate_message_claim,
     validate_message_nack, validate_message_scope,
 };
+use crate::durable_lifecycle::matches_message_replay;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc};
@@ -69,12 +70,13 @@ impl MessageStore {
         } else {
             let row = client
                 .query_opt(
-                    &format!("SELECT id,payload_digest FROM {table} WHERE owner=$1 AND queue=$2 AND idempotency_key=$3"),
+                    &format!("SELECT id,payload_digest,owner,queue,idempotency_key FROM {table} WHERE owner=$1 AND queue=$2 AND idempotency_key=$3"),
                     &[&new.owner, &new.queue, &new.key],
                 )
                 .await?
                 .ok_or_else(|| Error::Database("conflicting message disappeared".into()))?;
-            if row.try_get::<_, String>(1)? != digest {
+            let (stored_digest, owner, queue, key): (String, String, String, String) = (row.try_get(1)?, row.try_get(2)?, row.try_get(3)?, row.try_get(4)?);
+            if !matches_message_replay(&new, &digest, &stored_digest, &owner, &queue, &key) {
                 return Err(Error::IdempotencyConflict);
             }
             row.try_get(0)?

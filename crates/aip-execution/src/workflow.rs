@@ -10,6 +10,7 @@
 //! This module holds the pure decision logic (`plan`) and the PostgreSQL store. The host adds what needs runtime facts:
 //! principal and deployment checks, authorization of each child and the actual enqueue.
 use crate::durable_admission::prepare_workflow;
+use crate::durable_lifecycle::{RunReplay, signal_not_accepted, signal_replay};
 use crate::jobs::{Error, NewRun, Run, Store as JobStore};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -706,11 +707,15 @@ impl Store {
                         &[&new.owner, &new.operation, &new.contract, &new.deployment, &new.key],
                     )
                     .await?;
-                let same = row.try_get::<_, String>(1)? == input_digest
-                    && row.try_get::<_, i64>(2)? == new.actor
-                    && row.try_get::<_, i64>(3)? == spec.expire_ms
-                    && row.try_get::<_, i64>(4)? == new.ttl_ms
-                    && row.try_get::<_, String>(5)? == "workflow";
+                let replay = RunReplay {
+                    input_digest: Some(row.try_get(1)?),
+                    implementation: Some(row.try_get(5)?),
+                    actor: Some(row.try_get(2)?),
+                    timeout_ms: Some(row.try_get(3)?),
+                    ttl_ms: Some(row.try_get(4)?),
+                    delay_ms: None,
+                };
+                let same = replay.matches_workflow(&new, &input_digest, spec.expire_ms);
                 if !same {
                     return Err(Error::IdempotencyConflict);
                 }
@@ -966,11 +971,7 @@ impl Store {
             .await?;
         if let Some(row) = existing {
             let (stored_key, stored_digest): (String, String) = (row.try_get(0)?, row.try_get(1)?);
-            return Ok(match (stored_key == key, stored_digest == digest) {
-                (true, true) => SignalOutcome::Replayed,
-                (true, false) => SignalOutcome::KeyMismatch,
-                (false, _) => SignalOutcome::AlreadySignalled,
-            });
+            return Ok(signal_replay(&stored_key, &stored_digest, key, &digest));
         }
         // The bound is checked under the row lock, in the database clock: a signal at or after the bound loses to expiry.
         let changed = client
@@ -987,10 +988,7 @@ impl Store {
             let state = client
                 .query_opt(&format!("SELECT state FROM {s}.aip_workflow_steps WHERE run_id=$1 AND step=$2 AND idx=0", s = self.schema), &[&id, &step])
                 .await?;
-            return Ok(match state.map(|row| row.try_get::<_, String>(0)).transpose()?.as_deref() {
-                Some("PENDING") => SignalOutcome::NotOpen,
-                _ => SignalOutcome::Closed,
-            });
+            return Ok(signal_not_accepted(state.map(|row| row.try_get::<_, String>(0)).transpose()?.as_deref()));
         }
         client
             .execute(

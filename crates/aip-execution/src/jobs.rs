@@ -1,6 +1,7 @@
 use crate::durable_admission::{
     JOB_MAX_ATTEMPTS as MAX_ATTEMPTS, JOB_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS, prepare_job, prepare_job_output, run_budget_ms, validate_claim,
 };
+use crate::durable_lifecycle::{JOB_STATES as STATES, RunReplay, redrive_budget, redrive_refusal, validate_job_lease, validate_job_status};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_postgres::GenericClient;
@@ -82,12 +83,15 @@ impl Store {
                 .await?;
             // max_attempts is server retry policy, not part of the request. An operator changing it must
             // not turn a provider's webhook redelivery into a conflict; the stored run keeps its own.
-            let same = row.try_get::<_, String>(1)? == input_digest
-                && row.try_get::<_, String>(2)? == new.implementation
-                && row.try_get::<_, i64>(3)? == new.actor
-                && row.try_get::<_, i64>(4)? == new.timeout_ms
-                && row.try_get::<_, i64>(6)? == new.ttl_ms
-                && row.try_get::<_, i64>(7)? == new.delay_ms;
+            let replay = RunReplay {
+                input_digest: Some(row.try_get(1)?),
+                implementation: Some(row.try_get(2)?),
+                actor: Some(row.try_get(3)?),
+                timeout_ms: Some(row.try_get(4)?),
+                ttl_ms: Some(row.try_get(6)?),
+                delay_ms: Some(row.try_get(7)?),
+            };
+            let same = replay.matches_job(&new, &input_digest);
             if !same {
                 return Err(Error::IdempotencyConflict);
             }
@@ -502,22 +506,13 @@ impl Store {
         else {
             return Ok(Redrive::NotFound);
         };
-        // A workflow has no worker attempt to repeat; its steps are separate jobs. Start a new run instead.
-        if row.try_get::<_, String>(0)? != "FAILED" || row.try_get::<_, String>(7)? == crate::workflow::IMPLEMENTATION {
-            return Ok(Redrive::NotFailed);
+        let state: String = row.try_get(0)?;
+        let stored_deployment: String = row.try_get(1)?;
+        let implementation: String = row.try_get(7)?;
+        if let Some(refusal) = redrive_refusal(&state, &implementation, row.try_get(2)?, &stored_deployment, deployment)? {
+            return Ok(refusal);
         }
-        if !row.try_get::<_, bool>(2)? {
-            return Ok(Redrive::Expired);
-        }
-        if row.try_get::<_, String>(1)? != deployment {
-            return Ok(Redrive::DeploymentChanged);
-        }
-        let timeout: i64 = row.try_get(3)?;
-        let attempts: i32 = row.try_get(4)?;
-        if !(1..=MAX_TIMEOUT_MS).contains(&timeout) || !(1..=MAX_ATTEMPTS).contains(&attempts) {
-            return Err(Error::Database("invalid persisted job retry policy".into()));
-        }
-        let budget = run_budget_ms(timeout, attempts, 0);
+        let budget = redrive_budget(row.try_get(3)?, row.try_get(4)?)?;
         let epoch: i64 = row.try_get(5)?;
         let expiry: String = row.try_get(6)?;
         // A GenericClient may be a plain Client, so the SELECT lock alone
@@ -528,7 +523,7 @@ impl Store {
                     "UPDATE {table} SET state='QUEUED',attempt=0,error=NULL,reject_code=NULL,reject_message=NULL,output=NULL,lease_owner=NULL,lease_until=NULL,attempt_deadline=NULL, \
                        cancel_requested_at=NULL,result_expires_at=NULL,next_run_at=clock_timestamp(), \
                        run_deadline=clock_timestamp()+($2::bigint*interval '1 millisecond') \
-                     WHERE id=$1 AND state='FAILED' AND deployment_digest=$3 AND lease_epoch=$4 \
+                     WHERE id=$1 AND state='FAILED' AND implementation_digest<>'workflow' AND deployment_digest=$3 AND lease_epoch=$4 \
                        AND result_expires_at=$5::text::timestamptz AND result_expires_at>clock_timestamp() AND jsonb_typeof(grant_data)='object' AND grant_data<>'{{}}'::jsonb"
                 ),
                 &[&id, &budget, &deployment, &epoch, &expiry],
@@ -541,21 +536,18 @@ impl Store {
         let current = client
             .query_opt(
                 &format!(
-                    "SELECT state,deployment_digest,COALESCE(result_expires_at>clock_timestamp(),false) AND jsonb_typeof(grant_data)='object' AND grant_data<>'{{}}'::jsonb \
+                    "SELECT state,deployment_digest,COALESCE(result_expires_at>clock_timestamp(),false) AND jsonb_typeof(grant_data)='object' AND grant_data<>'{{}}'::jsonb, implementation_digest \
                      FROM {table} WHERE id=$1"
                 ),
                 &[&id],
             )
             .await?;
         let Some(row) = current else { return Ok(Redrive::NotFound) };
-        if row.try_get::<_, String>(0)? != "FAILED" {
-            return Ok(Redrive::NotFailed);
-        }
-        if !row.try_get::<_, bool>(2)? {
-            return Ok(Redrive::Expired);
-        }
-        if row.try_get::<_, String>(1)? != deployment {
-            return Ok(Redrive::DeploymentChanged);
+        let state: String = row.try_get(0)?;
+        let stored_deployment: String = row.try_get(1)?;
+        let implementation: String = row.try_get(3)?;
+        if let Some(refusal) = redrive_refusal(&state, &implementation, row.try_get(2)?, &stored_deployment, deployment)? {
+            return Ok(refusal);
         }
         Err(Error::Database("job failure changed during redrive".into()))
     }
@@ -563,7 +555,6 @@ impl Store {
 
 /// Stored state for a newly queued durable job.
 pub const JOB_STATE_QUEUED: &str = "QUEUED";
-const STATES: [&str; 6] = [JOB_STATE_QUEUED, "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"];
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct RunSummary {
@@ -664,9 +655,7 @@ impl Run {
         };
         let state: String = row.try_get(2)?;
         let attempt: i32 = row.try_get(3)?;
-        if !STATES.contains(&state.as_str()) || !(0..=MAX_ATTEMPTS).contains(&attempt) {
-            return Err(Error::Database("invalid persisted job lifecycle".into()));
-        }
+        validate_job_status(&state, attempt)?;
         Ok(Self { id: id.to_string(), operation: row.try_get(1)?, state, attempt, output, error, rejection, replayed: false })
     }
 }
@@ -773,9 +762,7 @@ impl Lease {
             trace_id: row.try_get(13)?,
             reclaimed: row.try_get(14)?,
         };
-        if lease.epoch <= 0 || lease.actor <= 0 || !(1..=MAX_ATTEMPTS).contains(&lease.attempt) || lease.worker.is_empty() || lease.owner.is_empty() {
-            return Err(Error::Database("invalid persisted job lease".into()));
-        }
+        validate_job_lease(&lease)?;
         Ok(lease)
     }
 }

@@ -16,6 +16,7 @@ use aip_execution::durable_admission::{
     MESSAGE_MAX_DELIVERIES as MAX_DELIVERIES, MESSAGE_MAX_PAGE_SIZE as MAX_PAGE_SIZE, MessageOwnerLimit, prepare_message, validate_message_claim,
     validate_message_nack, validate_message_scope,
 };
+use aip_execution::durable_lifecycle::matches_message_replay;
 use aip_execution::messages::{DeadLetter, DeadLetterPage, Error, Message, MessageLease, NewMessage};
 use mysql_async::Value as MyValue;
 use mysql_async::prelude::Queryable;
@@ -156,7 +157,7 @@ impl MysqlMessageStore {
                 .await
                 .map_err(db)?;
             let (existing, old_digest, owner, queue, key) = row.ok_or_else(|| Error::Database("conflicting message disappeared".into()))?;
-            if owner != new.owner || queue != new.queue || key != new.key || old_digest != digest {
+            if !matches_message_replay(&new, &digest, &old_digest, &owner, &queue, &key) {
                 return Err(Error::IdempotencyConflict);
             }
             existing

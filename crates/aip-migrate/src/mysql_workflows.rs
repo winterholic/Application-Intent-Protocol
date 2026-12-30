@@ -6,6 +6,7 @@
 //! settles the wait in the same transaction that records it. Differences InnoDB needs: lock reads instead of `RETURNING`,
 //! `ROW_COUNT()` after updates, a SHA-256 key digest for the unique job key, and all instants from `UTC_TIMESTAMP(6)`.
 use aip_execution::durable_admission::prepare_workflow;
+use aip_execution::durable_lifecycle::{RunReplay, matches_run_scope, signal_not_accepted, signal_replay};
 use aip_execution::workflow::{self as wf, Due, Finish, SignalOutcome, SnapshotRow, Spec, State, Target};
 use aip_execution::{Error, NewRun, Run};
 use mysql_async::prelude::Queryable;
@@ -225,23 +226,23 @@ impl MysqlWorkflowStore {
                     .exec_first(
                         format!(
                             "SELECT id, input_digest, actor_id, timeout_ms, result_ttl_ms, implementation_digest, owner, operation, contract_digest, deployment_digest, idempotency_key \
-                             FROM {jobs} WHERE key_digest = ?"
+                             FROM {jobs} WHERE key_digest = ? FOR UPDATE"
                         ),
                         (key_digest,),
                     )
                     .await
                     .map_err(db)?;
                 let row = row.ok_or_else(|| Error::Database("duplicate workflow key without a run".into()))?;
-                let same = text(row.as_ref(1)).as_deref() == Some(input_digest.as_str())
-                    && int(row.as_ref(2)) == Some(new.actor)
-                    && int(row.as_ref(3)) == Some(spec.expire_ms)
-                    && int(row.as_ref(4)) == Some(new.ttl_ms)
-                    && text(row.as_ref(5)).as_deref() == Some(wf::IMPLEMENTATION)
-                    && text(row.as_ref(6)).as_deref() == Some(new.owner.as_str())
-                    && text(row.as_ref(7)).as_deref() == Some(new.operation.as_str())
-                    && text(row.as_ref(8)).as_deref() == Some(new.contract.as_str())
-                    && text(row.as_ref(9)).as_deref() == Some(new.deployment.as_str())
-                    && text(row.as_ref(10)).as_deref() == Some(new.key.as_str());
+                let replay = RunReplay {
+                    input_digest: text(row.as_ref(1)),
+                    implementation: text(row.as_ref(5)),
+                    actor: int(row.as_ref(2)),
+                    timeout_ms: int(row.as_ref(3)),
+                    ttl_ms: int(row.as_ref(4)),
+                    delay_ms: None,
+                };
+                let scope = [text(row.as_ref(6)), text(row.as_ref(7)), text(row.as_ref(8)), text(row.as_ref(9)), text(row.as_ref(10))];
+                let same = replay.matches_workflow(&new, &input_digest, spec.expire_ms) && matches_run_scope(&new, scope.each_ref().map(|field| field.as_deref()));
                 if !same {
                     return Err(Error::IdempotencyConflict);
                 }
@@ -250,7 +251,7 @@ impl MysqlWorkflowStore {
             Err(error) => return Err(db(error)),
         };
         let mut run =
-            self.job_store()?.status(conn, &run_id, &new.owner).await?.ok_or_else(|| Error::Database("inserted workflow disappeared".into()))?;
+            self.job_store()?.status_current(conn, &run_id, &new.owner).await?.ok_or_else(|| Error::Database("inserted workflow disappeared".into()))?;
         run.replayed = replayed;
         Ok(run)
     }
@@ -541,11 +542,7 @@ impl MysqlWorkflowStore {
         if let Some(row) = existing {
             let stored_key = text(row.as_ref(0)).ok_or_else(|| bad("signal key"))?;
             let stored_digest = text(row.as_ref(1)).ok_or_else(|| bad("signal digest"))?;
-            return Ok(match (stored_key == key, stored_digest == digest) {
-                (true, true) => SignalOutcome::Replayed,
-                (true, false) => SignalOutcome::KeyMismatch,
-                (false, _) => SignalOutcome::AlreadySignalled,
-            });
+            return Ok(signal_replay(&stored_key, &stored_digest, key, &digest));
         }
         let payload_text = payload.to_string();
         // The bound is checked under the row lock, in the database clock: a signal at or after the bound loses to expiry.
@@ -566,10 +563,7 @@ impl MysqlWorkflowStore {
                 .exec_first(format!("SELECT state FROM {} WHERE run_id = ? AND step = ? AND idx = 0", self.step_table()), (id.as_str(), step))
                 .await
                 .map_err(db)?;
-            return Ok(match state.as_deref() {
-                Some("PENDING") => SignalOutcome::NotOpen,
-                _ => SignalOutcome::Closed,
-            });
+            return Ok(signal_not_accepted(state.as_deref()));
         }
         conn.exec_drop(
             format!(
