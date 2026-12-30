@@ -19,6 +19,22 @@
     "executionDigest": "e9e7f537310508c464832578bdc17dc219e7376946b8854ef742126c514111e9",
     "sourceSha256": "13f32330ea429136eee06bfff66f30d9d14c9d95194185a489aa1024d4446b07"
   },
+  "plan-docs/1.0-product-standard/evidence/LANG-03-ordinary-compose-forms/app.aip": {
+    "executionDigest": "a3b778075da845ea1be5732f646f3ad1752e0fa39d088192498b34a0cbfd6839",
+    "sourceSha256": "00d65570270ba8da1b5f4ac79389b81560557902572d9602ae11c95e4d769b93"
+  },
+  "plan-docs/1.0-product-standard/evidence/LANG-04-ordinary-forms/kiln/app.aip": {
+    "executionDigest": "9282fea2353d71ccf3d7c295b2e7bac4a18c66d33bcfff1d4df62fbda0e9454b",
+    "sourceSha256": "1656d692879b0008af1b80c2dafcdb4cd751b49ad2eb9e4545667c4663b313a8"
+  },
+  "plan-docs/1.0-product-standard/evidence/LANG-04-ordinary-forms/orchard/app.aip": {
+    "executionDigest": "1503fbf9387b5474e6ef02d1f066570274bcd945f5de90f0b319bae64c0e2ce5",
+    "sourceSha256": "d75e99f606b14f65ef18c221d588cd1af1ac9b654a5314b8c3d2161bbd802be1"
+  },
+  "plan-docs/1.0-product-standard/evidence/LANG-04-ordinary-forms/tiles/app.aip": {
+    "executionDigest": "c1199fbe2e3729207c9c38cefaf06753e550a6e1f1e93a49a77a3ea5d4818d48",
+    "sourceSha256": "1fd57d2905b013d1642065371b23d2630a6d39a5f8b3ed2b03bccc3f132b8e1c"
+  },
   "plan-docs/backend-capability/app01-binary-like-reference/like.aip": {
     "executionDigest": "d82c58513732db0a645065f9ecdcbba19afd415cc05354b3196d0970fb5f0323",
     "sourceSha256": "966ffd243bb312f7ce30e75c65a06ba7b2808fac73901762ab0bda6b9311b77d"
@@ -122,14 +138,6 @@
   "plan-docs/backend-capability/job06-linked-decline-fixture/reservation.aip": {
     "executionDigest": "bcdb2157b8da8892dbe99a93d9470f19ba444ffb9034c7e1294e079b8c4abfc8",
     "sourceSha256": "e203c8e9601912742d86937bb997cb3bd66a59bae2496fec90b6d059e414ea35"
-  },
-  "plan-docs/backend-capability/reference-fixtures/app01-merrivoo-ranking.aip": {
-    "executionDigest": "442c9355a9231eb486f474cdb24855ec85c29e506c6311ba2e053500108fd8f3",
-    "sourceSha256": "e6f422026ac72d00c691910b08057a9917b423e30236502f688bf45eb1523f04"
-  },
-  "plan-docs/backend-capability/reference-fixtures/app01-merrivoo-ticket-delete.aip": {
-    "executionDigest": "2850a990c6a11226126c061d1a373682ea72596f8b028b9053b0af75267658e5",
-    "sourceSha256": "1ff2e977f3c6229840daf23d373651921df241b84e15c080d90e661b24e8ea2a"
   },
   "plan-docs/backend-capability/reference-fixtures/app02-facereview-ranking-admin.aip": {
     "executionDigest": "0f3030cff7fa40d7740a314aeb9dc55fd69ad1b44b9767e643fd6c52c515e4f8",
@@ -239,6 +247,10 @@
     "executionDigest": "b3d75e31bacde3e83c4f6f98b13492b44ce39c9416d5c88e8686dcaa59e835f3",
     "sourceSha256": "0ae08f5694929cab5ab2734bcf4e050925a73492bc6f952b6e22e6fd168c0664"
   },
+  "product/examples/adopt-legacy-shop/app.aip": {
+    "executionDigest": "503d3fde137f2cd39b660cc6329e31b505e7fabc2cb632a3bbd22d79a3638b14",
+    "sourceSha256": "14a0aa4a3b6bf2860ef284fb2ba270c9a293af4bae55caea4a3782ee78eca0ed"
+  },
   "product/examples/event-checkin/app.aip": {
     "executionDigest": "99d3c8054a49e3857e42cae1fbb14bd3a23729224e8c8967894b1ce5f6003391",
     "sourceSha256": "65af4ad211c5ae773357b98c938e7699460208d3f603b6fd47faf2e467a428d6"
@@ -274,6 +286,10 @@
   "product/tests/fixtures/encryption-served/app.aip": {
     "executionDigest": "2458693d0b02a26c482bdab5d8901b94fb4f23d69414dcfd906a197a91a88f97",
     "sourceSha256": "792f692cfa9ed5ae7fd4da72a27c6406fee593eb65fe284442b23d8b69193ac0"
+  },
+  "product/tests/fixtures/expr-apps/calibration/calibration.aip": {
+    "executionDigest": "110df1bd6bb1948a44c8d2bb24bb740c65b4daefdb37ba177deee9f8d6d8fb4f",
+    "sourceSha256": "41a978ebc9c13237616bb66a7a25d5c0fc37d3cc61dc783d2a5ca0575dec16dc"
   },
   "product/tests/fixtures/expr-apps/community/community.aip": {
     "executionDigest": "3ee238987542fa02058cc19fb782dfd91a5a51025fd1c4d24d215e47fe4c39b3",
@@ -314,6 +330,30 @@
   "product/tests/fixtures/facereview-mysql/facereview.aip": {
     "executionDigest": "ceb6ff46536343e0266a8bbaf03ae1a4ed5c1ebd85ce81c2733b5fea47e3572b",
     "sourceSha256": "07c4cf1ce840b69294fb060d84995fe799c7ca857a4efffeeb574b1d895ac809"
+  },
+  "product/tests/fixtures/generated-job-results/app.aip": {
+    "executionDigest": "fac4df254a1f89eac18b818f35cfead71699a7b158cb79b62c578c51957ced9d",
+    "sourceSha256": "d38c7fd31b53880c1c79a49b5bb32a940564622e964238068f537af2db6e2b6e"
+  },
+  "product/tests/fixtures/generated-native-inputs/app.aip": {
+    "executionDigest": "5f6a4a270fe4341f3a999e45d34568eacb084bf8e72c58ee84787471f90cfd1d",
+    "sourceSha256": "5d30dbd1878f020d5fb2922591d0d4d0bc18183c9599d48aa2263e0032f054c4"
+  },
+  "product/tests/fixtures/generated-typed-write-receipts/app.aip": {
+    "executionDigest": "c220773456fc848a14273ce4253395b162431adf3587965a0dc7ede37b3aabfc",
+    "sourceSha256": "68bb5054962c43ef94485e8b2ece1e4ddfd2d62b1abcbc6c85b71e8687b82f4a"
+  },
+  "product/tests/fixtures/independent-archive-intake/app.aip": {
+    "executionDigest": "35548c34c78283cf9a5fe0650dd11c41ef94c727d0102afdf17603285b808b05",
+    "sourceSha256": "4aacacc5c165f523df07afa68b18faf77c9c7774b8122dbbe3e581b5aab8045d"
+  },
+  "product/tests/fixtures/independent-catalog-search/app.aip": {
+    "executionDigest": "ee21f4c310dd91934d7e2cab3b44289ffa872df92778f1aedb9290c20811307c",
+    "sourceSha256": "c5ff7ad1c62742601516fbf641cc52a5a865e6028205034e11ce7bdd2dfaaf06"
+  },
+  "product/tests/fixtures/independent-survey-priority/app.aip": {
+    "executionDigest": "3a1305d42d4b56e5dc1b06f82419380b097ea5c9f64a36297898543be5aace70",
+    "sourceSha256": "f1b78172013c4762383c6d82a7e9fde62decc8e937b088ec363f9fbe0f50d704"
   },
   "product/tests/fixtures/job-native-spans/spans.aip": {
     "executionDigest": "a6ed4e69db3911ce82b3fb431536b1df1008ea87cd0dd7a068eae29b63d9d9a5",
@@ -395,6 +435,10 @@
     "executionDigest": "db8becf019517f9243f40f3bd96de54691f2a4e0d7246ab1ab5ed049b3ebe20e",
     "sourceSha256": "5a8f2ef76d2ac45405f724c34167b33d61e8fe6d6c2a3d49fb94c64182e854ff"
   },
+  "spikes/spike-v6-transport/tests/fixtures/extension-actor.aip": {
+    "executionDigest": "1a632a9918bf5dcaa351b84af2269416cbee82caa7c75cdc94aa8961a2b28267",
+    "sourceSha256": "31401925de0ceb32c4265a112a81cdbe0eb30ae4e8fa045c36bac4635ba6a5b8"
+  },
   "spikes/spike-v6-transport/tests/fixtures/file-scan.aip": {
     "executionDigest": "288d32238aab8a1cc7c91eacc6403dfb1961c5ed818965d9ee45b113f3fac4fe",
     "sourceSha256": "60c41d51455399a7a0cf9b94da026cfde21483675462475ee824d647fed925fe"
@@ -463,6 +507,10 @@
     "executionDigest": "df243df417808ae7d19b84ce53cb46be02e99123a147e121f216b9348f004df2",
     "sourceSha256": "7f2f324643d6bbee04e0098b9140f6825c6d70f0a5a7ead53c4f9f49780c07c0"
   },
+  "spikes/spike-v6-transport/tests/fixtures/read-extension-dx.aip": {
+    "executionDigest": "77ee965f79d5cc0f7f310b7304a044d432896e06ee18ba2dcccbbfa07aefb17e",
+    "sourceSha256": "175d9a4288b4826aae5a5657ee82b2e9a1843722e96d49ec97f24657e643be98"
+  },
   "spikes/spike-v6-transport/tests/fixtures/resource-faults.aip": {
     "executionDigest": "092af1b4743fbc4ac0b5e87b04d3a69667d572aa858406d13b6db10425c2da7b",
     "sourceSha256": "0634b6f26cfb02da77592793ab1f53839e1acfb6b5f95f2a82cd5cf937310447"
@@ -474,6 +522,10 @@
   "spikes/spike-v6-transport/tests/fixtures/shared-module-app-b.aip": {
     "executionDigest": "4dab39d224d8ef0a83e0864c668e02791fb2a718b6dffe846c754183faef3230",
     "sourceSha256": "86bbff99b3c4d0e1edbef0aefdfbe2c904a84d246610e39701646664d8a71f79"
+  },
+  "spikes/spike-v6-transport/tests/fixtures/shutdown.aip": {
+    "executionDigest": "f0ce33b0ab8553f500c15129ba8324eaab5c446f7d1492e7d37cf837c8125f5a",
+    "sourceSha256": "090abc00e63185e9bf801f571a79e7cae1164b39560f7f06e73805e1fc855c10"
   },
   "spikes/spike-v6-transport/tests/fixtures/special-algorithm.aip": {
     "executionDigest": "58532cf69699888c0d4e05c66f0dd55a7bcf9b73a7ee3dd63ce9e35d2363b6ba",
@@ -511,9 +563,17 @@
     "executionDigest": "62c7f30a8f5a9ca9ca0c14cd92ce42ad6915cd3b6e34260b17353e3658f21917",
     "sourceSha256": "6438125ca3a9bf8710d23a87dc85948082828afe8fc75336f7c1c4e375a2b67f"
   },
+  "spikes/spike-v6-transport/tests/fixtures/workflow-failfast-admission.aip": {
+    "executionDigest": "4c8bef6dc72a09f9f921eac5707945bb19b60c496431428cc3d7503d6f445975",
+    "sourceSha256": "53c09764aa5fd083506700c5afc04020bfc43ffb21072eddadbaa9764c156f57"
+  },
   "spikes/spike-v6-transport/tests/fixtures/workflow.aip": {
     "executionDigest": "1e4553b85dcea718dd40b0af840b5e200007e47fac731384cb13c8acfd4e2d87",
     "sourceSha256": "0e4212aa06bdfbabd861a0c92481789a0e52a3ac31fcf501fe0a931e9325248b"
+  },
+  "spikes/spike-v6-transport/tests/fixtures/write-extension-calls.aip": {
+    "executionDigest": "ab79e28509e3ad41f8a0ad296da3c1a30859782fb453e0c639b60b86e74811f2",
+    "sourceSha256": "5fc00996e287daa5bc9cf50d3a52fbb48c9d63b75b01754b20e4ffcfe1779a7a"
   },
   "spikes/spike-v6-transport/tests/fixtures/write-extension-dx.aip": {
     "executionDigest": "754712e5214ac3bbe486382d981efcca59ec67de7de54f185c06fd4a100a0167",
