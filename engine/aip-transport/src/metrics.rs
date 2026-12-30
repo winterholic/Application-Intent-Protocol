@@ -7,6 +7,9 @@
 //! `/metrics` is served only when the operator configured a token; the scrape sends it as a Bearer token.
 
 use crate::relational_jobs::{MaintenanceBackend, MaintenanceLane, MaintenanceOutcome, SettlementEvent};
+#[cfg(test)]
+use aip_execution::pg_pool_telemetry::{observe_pool, POOL_OUTCOMES, POOL_PHASES};
+use aip_execution::pg_pool_telemetry::{pool_counts, pool_phase_snapshot};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -58,45 +61,6 @@ pub(crate) fn observe_webhook_outbound(outcome: &str) {
     if let Some(index) = WEBHOOK_OUTBOUND_OUTCOMES.iter().position(|name| *name == outcome) {
         WEBHOOK_OUTBOUND[index].fetch_add(1, Ordering::Relaxed);
     }
-}
-
-/// Fixed outcome classes: no database URL, principal, query or error text becomes a label.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum PoolOutcome {
-    Acquired,
-    AcquireTimeout,
-    AcquireClosed,
-    AcquireConnect,
-    AcquireCancelled,
-    Released,
-    ReleaseClosed,
-    ReleaseReset,
-    ReleaseCancelled,
-    Discarded,
-}
-const POOL_OUTCOMES: [(PoolOutcome, &str, &str); 10] = [
-    (PoolOutcome::Acquired, "acquire", "ok"),
-    (PoolOutcome::AcquireTimeout, "acquire", "timeout"),
-    (PoolOutcome::AcquireClosed, "acquire", "closed"),
-    (PoolOutcome::AcquireConnect, "acquire", "connect"),
-    (PoolOutcome::AcquireCancelled, "acquire", "cancelled"),
-    (PoolOutcome::Released, "release", "ok"),
-    (PoolOutcome::ReleaseClosed, "release", "closed"),
-    (PoolOutcome::ReleaseReset, "release", "reset"),
-    (PoolOutcome::ReleaseCancelled, "release", "cancelled"),
-    (PoolOutcome::Discarded, "release", "discarded"),
-];
-static POOL_COUNTS: [AtomicU64; POOL_OUTCOMES.len()] = [const { AtomicU64::new(0) }; POOL_OUTCOMES.len()];
-
-pub(crate) fn observe_pool(outcome: PoolOutcome) {
-    POOL_COUNTS[outcome as usize].fetch_add(1, Ordering::Relaxed);
-}
-
-fn pool_counts() -> Vec<((String, String), u64)> {
-    POOL_OUTCOMES
-        .iter()
-        .map(|(outcome, phase, result)| (((*phase).to_owned(), (*result).to_owned()), POOL_COUNTS[*outcome as usize].load(Ordering::Relaxed)))
-        .collect()
 }
 
 const MAINTENANCE_BACKENDS: [(MaintenanceBackend, &str); 2] = [(MaintenanceBackend::Postgres, "postgres"), (MaintenanceBackend::Mysql, "mysql")];
@@ -202,69 +166,6 @@ struct Histogram {
     buckets: [u64; BUCKETS.len()],
     count: u64,
     sum: f64,
-}
-
-/// Fixed phase labels for the duration and in-flight metrics. A checkout
-/// includes semaphore wait, idle selection and (when needed) DB connection.
-#[derive(Clone, Copy)]
-pub(crate) enum PoolPhase {
-    Acquire,
-    Release,
-}
-
-const POOL_PHASES: [(PoolPhase, &str); 2] = [(PoolPhase::Acquire, "acquire"), (PoolPhase::Release, "release")];
-
-struct PoolPhaseStats {
-    in_flight: u64,
-    duration: Histogram,
-}
-
-impl PoolPhaseStats {
-    const fn new() -> Self {
-        Self { in_flight: 0, duration: Histogram { buckets: [0; BUCKETS.len()], count: 0, sum: 0.0 } }
-    }
-
-    fn begin(&mut self) {
-        self.in_flight = self.in_flight.saturating_add(1);
-    }
-
-    fn finish(&mut self, elapsed: Duration) {
-        self.in_flight = self.in_flight.saturating_sub(1);
-        let seconds = elapsed.as_secs_f64();
-        for (slot, bound) in self.duration.buckets.iter_mut().zip(BUCKETS) {
-            if seconds <= bound {
-                *slot = slot.saturating_add(1);
-            }
-        }
-        self.duration.count = self.duration.count.saturating_add(1);
-        self.duration.sum += seconds;
-    }
-}
-
-static POOL_PHASE_STATS: Mutex<[PoolPhaseStats; 2]> = Mutex::new([PoolPhaseStats::new(), PoolPhaseStats::new()]);
-
-pub(crate) fn begin_pool_phase(phase: PoolPhase) {
-    let mut stats = POOL_PHASE_STATS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    stats[phase as usize].begin();
-}
-
-pub(crate) fn end_pool_phase(phase: PoolPhase, elapsed: Duration) {
-    POOL_PHASE_STATS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[phase as usize].finish(elapsed);
-}
-
-type PoolPhaseSnapshot = (Vec<(String, u64)>, Vec<DurationHistogramData>);
-
-fn pool_phase_snapshot() -> PoolPhaseSnapshot {
-    let stats = POOL_PHASE_STATS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut in_flight = Vec::with_capacity(POOL_PHASES.len());
-    let mut durations = Vec::with_capacity(POOL_PHASES.len());
-    for (phase, label) in POOL_PHASES {
-        let current = &stats[phase as usize];
-        in_flight.push((label.to_owned(), current.in_flight));
-        let h = &current.duration;
-        durations.push((label.to_owned(), BUCKETS.iter().copied().zip(h.buckets).collect(), h.count, h.sum));
-    }
-    (in_flight, durations)
 }
 
 #[derive(Default)]
@@ -664,25 +565,7 @@ mod tests {
 
     #[test]
     fn pool_phase_stats_track_in_flight_and_cumulative_buckets() {
-        let mut stats = PoolPhaseStats::new();
-        assert_eq!(stats.in_flight, 0);
-        stats.begin();
-        stats.begin();
-        assert_eq!(stats.in_flight, 2);
-        stats.finish(Duration::from_millis(3));
-        assert_eq!(stats.in_flight, 1);
-        stats.finish(Duration::from_millis(70));
-        assert_eq!(stats.in_flight, 0);
-        assert_eq!(stats.duration.count, 2);
-        assert_eq!(stats.duration.buckets[0], 1);
-        assert_eq!(stats.duration.buckets[4], 2);
-        assert!((stats.duration.sum - 0.073).abs() < 1e-12);
-        stats.begin();
-        stats.finish(Duration::from_secs(31));
-        assert_eq!(stats.duration.count, 3);
-        assert_eq!(stats.duration.buckets[BUCKETS.len() - 1], 2);
-        assert_eq!(stats.in_flight, 0);
-
+        assert_eq!(BUCKETS, aip_execution::pg_pool_telemetry::BUCKETS);
         let snap = snapshot();
         assert_eq!(snap.pool_in_flight.len(), 2);
         assert_eq!(snap.pool_phase_durations.len(), 2);
