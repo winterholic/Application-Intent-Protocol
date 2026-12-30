@@ -88,6 +88,64 @@ class PythonSdkTest(unittest.TestCase):
             self.assertEqual(server.calls, [])
         self.assertEqual(calls, [])
 
+    def test_read_and_aggregate_protocol_errors_keep_safe_response_diagnostics(self):
+        cases = (
+            ("read", {"rows": {"private-output-value": 1}}, [{"id": "1"}]),
+            ("aggregate", {"rows": []}, [None]),
+            ("aggregate", {"rows": [1, 2]}, [7]),
+            ("aggregate", {"rows": [True]}, [0]),
+            ("aggregate", {"rows": [2**53]}, [-7]),
+            ("aggregate", {"rows": ["private-output-value"]}, [1]),
+            ("aggregate_decimal", {"rows": None}, ["0.00"]),
+            ("aggregate_decimal", {"rows": []}, ["1.00"]),
+            ("aggregate_decimal", {"rows": ["1.00", "2.00"]}, ["1.00"]),
+            ("aggregate_decimal", {"rows": [None]}, ["-0.01"]),
+            ("aggregate_decimal", {"rows": [1]}, ["1.00"]),
+            ("aggregate_decimal", {"rows": ["9" * 38 + ".1"]}, ["9" * 38]),
+            ("aggregate_decimal", {"rows": ["private-output-value"]}, ["0.00"]),
+        )
+        for method, bad, good in cases:
+            for body_id, header_id, expected_id, retry, expected_retry in (
+                ("trace-read-123", None, "trace-read-123", "check-first", "check-first"),
+                ("bad", "trace-header-123", "trace-header-123", "later", "later"),
+                ("bad", None, None, "unrecognized", None),
+            ):
+                with self.subTest(method=method, bad=bad, body_id=body_id, header_id=header_id):
+                    server = FakeServer()
+                    server.script("/read",
+                                  {"ok": True, "contractFingerprint": FP, "requestId": body_id, "retry": retry, **bad},
+                                  {"ok": True, "contractFingerprint": FP, "rows": good})
+
+                    def transport(url, headers, body, timeout):
+                        raw = server(url, headers, body, timeout)
+                        return (raw, {"x-request-id": header_id}) if url.endswith("/read") and header_id else raw
+
+                    client = connect("http://aip", "t1", FP, transport=transport)
+                    argument = {"read": "Task", "select": ["id"]} if method == "read" else "Task.total"
+                    invoke = lambda: getattr(client, method)(argument)
+                    with self.assertRaises(AipError) as caught:
+                        invoke()
+                    self.assertEqual((caught.exception.code, caught.exception.request_id, caught.exception.retry),
+                                     ("CLIENT.PROTOCOL_ERROR", expected_id, expected_retry))
+                    self.assertNotIn("private-output-value", str(caught.exception))
+                    self.assertEqual(sum(path == "/read" for path, _, _ in server.calls), 1)
+                    self.assertEqual(invoke(), good if method == "read" else good[0])
+                    self.assertEqual(sum(path == "/read" for path, _, _ in server.calls), 2)
+
+    def test_aggregate_keeps_server_refusal_classification_and_query_shape(self):
+        for method in ("aggregate", "aggregate_decimal"):
+            with self.subTest(method=method):
+                server = FakeServer()
+                server.script("/read", {"ok": False, "code": "WIRE.RATE_LIMITED", "retry": "later",
+                                        "requestId": "trace-refusal-123"})
+                client = connect("http://aip", "t1", FP, transport=server)
+                with self.assertRaises(AipError) as caught:
+                    getattr(client, method)("Task.total", {"owner": "7"}, [])
+                self.assertEqual((caught.exception.code, caught.exception.request_id, caught.exception.retry),
+                                 ("WIRE.RATE_LIMITED", "trace-refusal-123", "later"))
+                self.assertEqual([body for path, _, body in server.calls if path == "/read"],
+                                 [{"query": {"aggregate": "Task.total", "input": {"owner": "7"}, "filter": []}}])
+
     def test_read_and_write_helpers_validate_original_json_before_copy(self):
         callbacks = []
 
