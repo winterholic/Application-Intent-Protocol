@@ -825,6 +825,14 @@ class PythonSdkTest(unittest.TestCase):
         with self.assertRaises(AipError) as failure:
             client.check_session()
         self.assertEqual(failure.exception.code, "WIRE.UNAUTHENTICATED")
+        before = len(server.calls)
+        for invoke in (lambda: client.read({"read": "Event"}),
+                       lambda: client.apply({"apply": "Event.mark", "target": {"ids": ["11"]}}, key="not-dispatched")):
+            with self.assertRaises(AipError) as rejected:
+                invoke()
+            self.assertEqual(rejected.exception.code, "WIRE.UNAUTHENTICATED")
+        self.assertEqual(len(server.calls), before)
+        self.assertEqual(client.pending(), [])
         self.assertEqual(client.session(), {"actorId": "42"})
         self.assertEqual(client.replace_session("t2"), [])
         self.assertEqual(client.check_session()["actorId"], "42")
