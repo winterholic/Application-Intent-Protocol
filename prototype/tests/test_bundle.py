@@ -24,8 +24,39 @@ LOCAL_CRATES = (
     "spikes/spike-v6-transport",
     "spikes/spike-v11-dev-checks",
 )
+FORMAL_SOURCE_CRATES = (
+    "crates/aip-crypto",
+    "crates/aip-execution",
+    "engine/aip-codegen",
+    "engine/aip-definition",
+    "engine/aip-dev-checks",
+    "engine/aip-read",
+    "engine/aip-transport",
+    "engine/aip-worker",
+    "engine/aip-write",
+)
+# Exact formal source dependency closure emitted from prototype/sdk/index.ts.
+FORMAL_SDK_SOURCE_FILES = (
+    "product/sdk/engine/cache.ts",
+    "product/sdk/engine/generic.ts",
+    "product/sdk/transport/infrastructure.ts",
+    "product/sdk/transport/jobs.ts",
+    "product/sdk/transport/json-validation.ts",
+    "product/sdk/transport/privacy.ts",
+    "product/sdk/transport/query-websocket.ts",
+    "product/sdk/transport/rag.ts",
+    "product/sdk/transport/request-id.ts",
+    "product/sdk/transport/session.ts",
+    "product/sdk/transport/transport.ts",
+    "product/sdk/transport/typed.ts",
+)
 EXPLICIT_SOURCE_FILES = (
+    "Cargo.toml",
+    "rust-toolchain.toml",
+    "spikes/spike-0-ts/package.json",
+    "spikes/spike-0-ts/package-lock.json",
     "prototype/src/schema_catalog.sql",
+    "engine/aip-read/src/schema_catalog_v1.sql",
     "prototype/tools/build-bundle.py",
     "prototype/tools/build-sdk.mjs",
     "product/examples/default-starter/app.aip",
@@ -50,11 +81,15 @@ EXPLICIT_SOURCE_FILES = (
 
 
 def expected_source_paths():
-    paths = set(EXPLICIT_SOURCE_FILES)
+    paths = set(EXPLICIT_SOURCE_FILES) | set(FORMAL_SDK_SOURCE_FILES)
     for crate in LOCAL_CRATES:
         crate_path = ROOT / crate
         paths.add(f"{crate}/Cargo.toml")
         paths.add(f"{crate}/Cargo.lock")
+        paths.update(path.relative_to(ROOT).as_posix() for path in (crate_path / "src").rglob("*.rs"))
+    for crate in FORMAL_SOURCE_CRATES:
+        crate_path = ROOT / crate
+        paths.add(f"{crate}/Cargo.toml")
         paths.update(path.relative_to(ROOT).as_posix() for path in (crate_path / "src").rglob("*.rs"))
     return paths
 
@@ -132,6 +167,7 @@ class BundleTests(unittest.TestCase):
         args = cargo_log.read_bytes().split(b"\0")
         self.assertIn(b"build", args)
         self.assertIn(b"--offline", args)
+        self.assertIn(b"--locked", args)
         self.assertIn(b"--manifest-path", args)
         self.assertIn(b"--release", args)
         self.assertIn(str(PROTOTYPE / "Cargo.toml").encode(), args)
@@ -279,6 +315,74 @@ class BundleTests(unittest.TestCase):
         for path in ("prototype/example/app.aip", "prototype/example/extensions/event.mjs", "prototype/example/extensions/event.py"):
             self.assertNotIn(path, paths)
             self.assertFalse((ROOT / path).exists())
+
+    def test_cargo_build_uses_exact_offline_standalone_lock_and_profile(self):
+        spec = __import__("importlib.util", fromlist=["spec_from_file_location"]).spec_from_file_location(
+            "build_bundle_cargo_args", BUILDER
+        )
+        module = __import__("importlib.util", fromlist=["module_from_spec"]).module_from_spec(spec)
+        spec.loader.exec_module(module)
+        dev = ["cargo", "build", "--offline", "--locked", "--manifest-path", PROTOTYPE / "Cargo.toml"]
+        self.assertEqual(module.cargo_build_args("dev"), dev)
+        self.assertEqual(module.cargo_build_args("release"), [*dev, "--release"])
+
+    def test_formal_source_inventory_matches_locked_prototype_graph(self):
+        spec = __import__("importlib.util", fromlist=["spec_from_file_location"]).spec_from_file_location(
+            "build_bundle_graph", BUILDER
+        )
+        module = __import__("importlib.util", fromlist=["module_from_spec"]).module_from_spec(spec)
+        spec.loader.exec_module(module)
+        rustc = subprocess.run(["rustc", "-vV"], text=True, capture_output=True, cwd=ROOT, check=True)
+        host = next(line.split(": ", 1)[1] for line in rustc.stdout.splitlines() if line.startswith("host: "))
+        result = subprocess.run(
+            ["cargo", "metadata", "--manifest-path", str(PROTOTYPE / "Cargo.toml"),
+             "--locked", "--offline", "--format-version", "1", "--filter-platform", host],
+            text=True, capture_output=True, cwd=ROOT, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        graph = json.loads(result.stdout)
+        packages = {package["id"]: package for package in graph["packages"]}
+        nodes = {node["id"]: node for node in graph["resolve"]["nodes"]}
+        todo = [next(package["id"] for package in graph["packages"] if package["name"] == "aip-prototype")]
+        visited = set()
+        while todo:
+            package_id = todo.pop()
+            if package_id in visited:
+                continue
+            visited.add(package_id)
+            for dependency in nodes[package_id]["deps"]:
+                if any(edge["kind"] != "dev" for edge in dependency["dep_kinds"]):
+                    todo.append(dependency["pkg"])
+        local_crates = {
+            Path(packages[package_id]["manifest_path"]).parent.relative_to(ROOT).as_posix()
+            for package_id in visited if packages[package_id]["source"] is None
+        }
+        self.assertEqual(local_crates, set(FORMAL_SOURCE_CRATES) | {"prototype"})
+        source_paths = set(module.source_inputs())
+        for crate in local_crates:
+            self.assertIn(f"{crate}/Cargo.toml", source_paths)
+            actual = {path.relative_to(ROOT).as_posix() for path in (ROOT / crate / "src").rglob("*.rs")}
+            self.assertTrue(actual.issubset(source_paths), crate)
+        self.assertIn("engine/aip-read/src/schema_catalog_v1.sql", source_paths)
+        self.assertIn("spikes/spike-0-ts/package-lock.json", source_paths)
+        self.assertTrue(all((ROOT / name).is_file() for name in source_paths))
+
+    def test_formal_sdk_inventory_matches_actual_emitted_legacy_closure(self):
+        spec = __import__("importlib.util", fromlist=["spec_from_file_location"]).spec_from_file_location(
+            "build_bundle_sdk_inventory", BUILDER
+        )
+        module = __import__("importlib.util", fromlist=["module_from_spec"]).module_from_spec(spec)
+        spec.loader.exec_module(module)
+        out = self.temp_dir / "sdk"
+        result = subprocess.run(
+            ["node", str(PROTOTYPE / "tools/build-sdk.mjs"), "--out", str(out)],
+            cwd=ROOT, text=True, capture_output=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        formal = out / "product/sdk"
+        emitted = {path.relative_to(out).with_suffix(".ts").as_posix() for path in formal.rglob("*.js")}
+        self.assertEqual(emitted, set(FORMAL_SDK_SOURCE_FILES))
+        self.assertTrue(emitted.issubset(set(module.source_inputs())))
 
     def test_sdk_pack_filename_must_be_expected_basename(self):
         spec = __import__("importlib.util", fromlist=["spec_from_file_location"]).spec_from_file_location(

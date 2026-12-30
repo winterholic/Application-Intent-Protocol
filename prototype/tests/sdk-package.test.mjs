@@ -96,7 +96,7 @@ test("build emits a private self-contained JS and declaration package that packs
     types: "./prototype/sdk/index.d.ts",
     import: "./prototype/sdk/index.js",
   });
-  assert.ok(Array.isArray(manifest.files), "the package explicitly lists its shipped files");
+  assert.deepEqual(manifest.files, ["prototype/sdk", "spikes/spike-v5-sdk/sdk", "spikes/spike-v6-transport/client", "product/sdk"]);
 
   const files = walkFiles(packageDir);
   assert.ok(files.includes("prototype/sdk/index.js"));
@@ -106,10 +106,12 @@ test("build emits a private self-contained JS and declaration package that packs
   // Assert the exact transitive module closure, not just its cardinality.
   const modules = [
     "prototype/sdk/index",
-    "spikes/spike-v5-sdk/sdk/cache",
     "spikes/spike-v5-sdk/sdk/generic",
-    ...["infrastructure", "jobs", "json-validation", "privacy", "query-websocket", "rag", "request-id", "transport", "typed"]
-      .map((name) => `spikes/spike-v6-transport/client/${name}`),
+    "spikes/spike-v6-transport/client/transport",
+    "spikes/spike-v6-transport/client/typed",
+    ...["cache", "generic"].map((name) => `product/sdk/engine/${name}`),
+    ...["infrastructure", "jobs", "json-validation", "privacy", "query-websocket", "rag", "request-id", "session", "transport", "typed"]
+      .map((name) => `product/sdk/transport/${name}`),
   ];
   const runtime = modules.map((name) => `${name}.js`).sort();
   const declarations = modules.map((name) => `${name}.d.ts`).sort();
@@ -257,4 +259,51 @@ test("invalid build options and existing files or symlinks never delete caller f
     assert.equal(readFileSync(marker,"utf8"),"preserve");
     assert.equal(readFileSync(link,"utf8"),"preserve");
   }
+});
+
+test("an offline installed historical SDK resolves its formal owners without a prototype binary", () => {
+  const consumerDir = join(suiteRoot, "independent-legacy-consumer");
+  mkdirSync(consumerDir);
+  writeFileSync(join(consumerDir, "package.json"), JSON.stringify({ type: "module" }));
+  assertCommandOk(run("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", tarballPath],
+    { cwd: consumerDir }), "offline legacy consumer install");
+  const runtimePath = join(consumerDir, "runtime.mjs");
+  writeFileSync(runtimePath, `
+import assert from "node:assert/strict";
+import { connect, WriteUnsettled } from "@aip/prototype-sdk";
+assert.equal(new WriteUnsettled("key", {}).code, "CLIENT.WRITE_UNSETTLED");
+const fingerprint = "a".repeat(64);
+const calls = [];
+const client = connect("http://sdk.test", "token", { fingerprint, idWire: "decimal-string-v13", readDescriptors: {} }, async (url) => {
+  const route = new URL(url).pathname;
+  calls.push(route);
+  assert.equal(route, "/session");
+  return new Response(JSON.stringify({ ok: true, principal: { actorId: "1" }, remainingMs: 60000 }), { status: 200 });
+});
+assert.deepEqual(await client.session(), { actorId: "1" });
+assert.deepEqual(calls, ["/session"]);
+`);
+  assertCommandOk(run(process.execPath, [runtimePath], { cwd: consumerDir }), "offline installed historical SDK runtime import/connect");
+
+  // Typed shape is deliberately independent of any generated-CLI fixture.
+  // The existing generated-contract installed consumer remains mandatory.
+  const typed = `
+import { connect, WriteUnsettled, type ApplyRequest } from "@aip/prototype-sdk";
+type Actions = {
+  "Gauge.mark": { idInput: string, idOutput: string, targets: "where", where: { state: "READY" | "DONE" }, maxRows: 2 };
+};
+const valid: ApplyRequest<Actions> = { apply: "Gauge.mark", target: { where: [{ field: "state", op: "eq", value: "READY" }] } };
+// @ts-expect-error the declared Enum values are closed
+const invalid: ApplyRequest<Actions> = { apply: "Gauge.mark", target: { where: [{ field: "state", op: "eq", value: "UNKNOWN" }] } };
+void [connect, WriteUnsettled, valid, invalid];
+`;
+  const positive = join(consumerDir, "types.ts");
+  writeFileSync(positive, typed);
+  const args = ["--noEmit", "--strict", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--target", "ES2022", "--lib", "ES2022,DOM"];
+  assertCommandOk(run(tsc, [...args, positive], { cwd: consumerDir }), "strict installed historical SDK declarations");
+  const negative = join(consumerDir, "types-negative.ts");
+  writeFileSync(negative, typed.replace("// @ts-expect-error the declared Enum values are closed\n", ""));
+  const result = run(tsc, [...args, negative], { cwd: consumerDir });
+  assert.notEqual(result.status, 0);
+  assert.match(`${result.stdout}\n${result.stderr}`, /UNKNOWN/u);
 });

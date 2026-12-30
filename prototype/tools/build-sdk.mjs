@@ -29,7 +29,10 @@ async function build(args) {
       name:"@aip/prototype-sdk",version:"0.0.0",private:true,type:"module",
       types:"./prototype/sdk/index.d.ts",
       exports:{".":{types:"./prototype/sdk/index.d.ts",import:"./prototype/sdk/index.js"}},
-      files:["prototype/sdk","spikes/spike-v5-sdk/sdk","spikes/spike-v6-transport/client"],
+      // The historical entry/facades still own their public import paths;
+      // tsc now follows those facades into the single formal SDK owner.
+      // Pack only the emitted dependency closure under these source roots.
+      files:["prototype/sdk","spikes/spike-v5-sdk/sdk","spikes/spike-v6-transport/client","product/sdk"],
     },null,2)+"\n");
   } catch {
     await rm(out,{recursive:true,force:true});

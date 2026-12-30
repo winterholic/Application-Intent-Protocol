@@ -26,8 +26,39 @@ LOCAL_CRATES = (
     "spikes/spike-v6-transport",
     "spikes/spike-v11-dev-checks",
 )
+FORMAL_SOURCE_CRATES = (
+    "crates/aip-crypto",
+    "crates/aip-execution",
+    "engine/aip-codegen",
+    "engine/aip-definition",
+    "engine/aip-dev-checks",
+    "engine/aip-read",
+    "engine/aip-transport",
+    "engine/aip-worker",
+    "engine/aip-write",
+)
+# Exact formal source dependency closure emitted from prototype/sdk/index.ts.
+FORMAL_SDK_SOURCE_FILES = (
+    "product/sdk/engine/cache.ts",
+    "product/sdk/engine/generic.ts",
+    "product/sdk/transport/infrastructure.ts",
+    "product/sdk/transport/jobs.ts",
+    "product/sdk/transport/json-validation.ts",
+    "product/sdk/transport/privacy.ts",
+    "product/sdk/transport/query-websocket.ts",
+    "product/sdk/transport/rag.ts",
+    "product/sdk/transport/request-id.ts",
+    "product/sdk/transport/session.ts",
+    "product/sdk/transport/transport.ts",
+    "product/sdk/transport/typed.ts",
+)
 EXPLICIT_SOURCE_FILES = (
+    "Cargo.toml",
+    "rust-toolchain.toml",
+    "spikes/spike-0-ts/package.json",
+    "spikes/spike-0-ts/package-lock.json",
     "prototype/src/schema_catalog.sql",
+    "engine/aip-read/src/schema_catalog_v1.sql",
     "prototype/tools/build-bundle.py",
     "prototype/tools/build-sdk.mjs",
     "product/examples/default-starter/app.aip",
@@ -88,10 +119,18 @@ def validate_pack_filename(filename):
 
 
 def source_inputs():
-    paths = set(EXPLICIT_SOURCE_FILES)
+    paths = set(EXPLICIT_SOURCE_FILES) | set(FORMAL_SDK_SOURCE_FILES)
+    # Keep the historical compatibility source and its standalone lockfiles
+    # while also recording the real normal/build path dependencies.
     for crate in LOCAL_CRATES:
         paths.add(f"{crate}/Cargo.toml")
         paths.add(f"{crate}/Cargo.lock")
+        source_dir = ROOT / crate / "src"
+        paths.update(path.relative_to(ROOT).as_posix() for path in source_dir.rglob("*.rs"))
+    for crate in FORMAL_SOURCE_CRATES:
+        paths.add(f"{crate}/Cargo.toml")
+        # These are path dependencies of the prototype lock/workspace; they
+        # do not own separate lockfiles used by this standalone build.
         source_dir = ROOT / crate / "src"
         paths.update(path.relative_to(ROOT).as_posix() for path in source_dir.rglob("*.rs"))
     return sorted(paths)
@@ -303,6 +342,15 @@ def bundle_files(out, profile):
     (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
 
 
+def cargo_build_args(profile):
+    # The manifest records the standalone prototype lock as an input. Do
+    # not silently resolve a different graph even with the offline cache.
+    args = ["cargo", "build", "--offline", "--locked", "--manifest-path", PROTOTYPE / "Cargo.toml"]
+    if profile == "release":
+        args.append("--release")
+    return args
+
+
 def build(out_arg, profile):
     if platform.system() != "Darwin":
         raise BundleError("현재 host용 private bundle은 macOS에서만 생성합니다")
@@ -319,10 +367,7 @@ def build(out_arg, profile):
         raise BundleError("출력 경로는 없는 fresh 경로여야 합니다") from None
     owned = True
     try:
-        cargo_args = ["cargo", "build", "--offline", "--manifest-path", PROTOTYPE / "Cargo.toml"]
-        if profile == "release":
-            cargo_args.append("--release")
-        run(cargo_args, cwd=PROTOTYPE, timeout_secs=600 if profile == "release" else 180)
+        run(cargo_build_args(profile), cwd=PROTOTYPE, timeout_secs=600 if profile == "release" else 180)
         bundle_files(out, profile)
         owned = False
         return out
