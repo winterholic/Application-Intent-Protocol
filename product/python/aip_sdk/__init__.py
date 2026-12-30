@@ -322,6 +322,23 @@ def _valid_record_descriptor(descriptor: dict[str, Any], depth: int) -> bool:
     return _bounded_list_descriptor(kind, 8) is not None
 
 
+def _decimal_value(value: object, precision: int, scale: Optional[int] = None) -> bool:
+    """Exact fixed-point representation; dynamic results know only the global precision."""
+    if not isinstance(value, str) or len(value) > 41 or not 1 <= precision <= 38:
+        return False
+    number = re.fullmatch(r"-?(0|[1-9][0-9]*)(?:\.([0-9]+))?", value)
+    if number is None:
+        return False
+    integer, fraction = number.groups()
+    fraction_digits = len(fraction or "")
+    # In the dynamic API, choose the smallest scale required by the value.
+    # The value must fit at least one supported Decimal(p,s); this is not a
+    # declaration-specific scale check or a request for capability discovery.
+    effective_scale = fraction_digits if scale is None else scale
+    return (0 <= effective_scale <= precision and fraction_digits <= effective_scale
+            and (0 if integer == "0" else len(integer)) <= precision - effective_scale)
+
+
 def _operation_scalar(value: object, descriptor: dict[str, Any], wire: str, depth: int = 0) -> bool:
     if not isinstance(descriptor, dict):
         return False
@@ -451,14 +468,10 @@ def _operation_scalar(value: object, descriptor: dict[str, Any], wire: str, dept
         return hour <= 23 and minute <= 59 and second <= 60 and (offset_hour is None or (int(offset_hour) <= 23 and int(offset_minute) <= 59))
     if kind.startswith("Decimal<"):
         shape = re.fullmatch(r"Decimal<([1-9][0-9]?),([0-9]|[1-9][0-9])>", kind)
-        if shape is None or not isinstance(value, str) or len(value) > 41:
+        if shape is None:
             return False
         precision, scale = map(int, shape.groups())
-        number = re.fullmatch(r"-?(0|[1-9][0-9]*)(?:\.([0-9]+))?", value)
-        if not 1 <= precision <= 38 or not 0 <= scale <= precision or number is None:
-            return False
-        integer, fraction = number.groups()
-        return len(fraction or "") <= scale and (0 if integer == "0" else len(integer)) <= precision - scale
+        return _decimal_value(value, precision, scale)
     return False
 
 
@@ -1481,7 +1494,7 @@ class Client:
         """A declared standalone Decimal aggregate as an exact fixed-point string (for example `"9007199254740993.30"`)."""
         rows = self._aggregate_rows(aggregate, input, filter)
         value = rows[0]
-        if not isinstance(value, str) or not re.fullmatch(r"-?(0|[1-9][0-9]{0,37})(\.[0-9]{1,38})?", value):
+        if not isinstance(value, str) or not _decimal_value(value, 38):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid Decimal aggregate response")
         return value
 

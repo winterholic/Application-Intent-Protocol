@@ -190,6 +190,34 @@ class ForgedRepliesAreProtocolErrors(unittest.TestCase):
         c, _ = client(ok(rows=[None]))
         self.assertIsNone(c.aggregate("Item.count"))
 
+    def test_dynamic_decimal_aggregate_precision_is_representable(self):
+        # The dynamic API cannot know the declared scale, but every supported
+        # Decimal(p,s) has total precision <= 38. Leading zero before fractions
+        # is not an integer digit; both signs and exact scale extremes survive.
+        for scale in range(39):
+            integer = "9" * (38 - scale) or "0"
+            fraction = "." + "9" * scale if scale else ""
+            for sign in ("", "-"):
+                valid = sign + integer + fraction
+                with self.subTest(valid=valid):
+                    c, server = client(ok(rows=[valid]))
+                    self.assertEqual(c.aggregate_decimal("Item.total"), valid)
+                    self.assertEqual(server.managed(), [("/read", {"query": {"aggregate": "Item.total", "input": {}}})])
+                too_wide = sign + "9" * (39 - scale) + fraction
+                with self.subTest(too_wide=too_wide):
+                    c, server = client(ok(rows=[too_wide]))
+                    with self.assertRaises(AipError) as raised:
+                        c.aggregate_decimal("Item.total")
+                    self.assertEqual(raised.exception.code, "CLIENT.PROTOCOL_ERROR")
+                    self.assertEqual(server.managed(), [("/read", {"query": {"aggregate": "Item.total", "input": {}}})])
+        for value in ("0", "-0", "0.00", "-0.00", "12.30", "-12.30"):
+            c, _ = client(ok(rows=[value]))
+            self.assertEqual(c.aggregate_decimal("Item.total"), value)
+        for value in ("00", "01", "-00.0", "+1", "1e3", "1.", ".1", "1\n", "0." + "0" * 39,
+                      "9" * 38 + "." + "9" * 38, "-" + "9" * 38 + "." + "9" * 38):
+            with self.subTest(malformed=value):
+                self.protocol_error(ok(rows=[value]), lambda c: c.aggregate_decimal("Item.total"))
+
     def test_extension_output_is_required(self):
         self.protocol_error(ok(), lambda c: c.extension("Item.score", {}))
 
