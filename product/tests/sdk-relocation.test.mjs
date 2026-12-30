@@ -74,3 +74,26 @@ test("pre-existing output cannot be silently overwritten", async t => {
   await assert.rejects(relocateSdk(staging, out), { code: "EEXIST" });
   assert.equal(await readFile(join(out, product, "index.js"), "utf8"), "existing");
 });
+
+for (const [name, entries, message] of [
+  ["missing runtime", [[product+"z.js", 'export { v } from "./missing.js";']], /dependency missing/],
+  ["missing declaration", [[product+"z.d.ts", 'export type { V } from "./runtime.js";'],[product+"runtime.js","export const v=1;"]], /dependency missing/],
+  ["wrong extension", [[product+"z.js",'import "./value.ts";'],[product+"value.ts","export const v=1;"]], /must use .js/],
+  ["outside package", [[product+"z.js",'import "../../outside.js";']], /패키지 밖/],
+  ["wrong source root despite target collision", [[product+"z.js",'import "./engine/value.js";'],[engine+"value.js","export const v=1;"]], /dependency missing/],
+]) {
+  test(`relocation rejects ${name} before writing any output`, async t=>{
+    const {staging,out}=await fixture(t,[[product+"a.js","export const a=1;"],...entries]);
+    await assert.rejects(relocateSdk(staging,out),message);
+    assert.deepEqual(await readdir(out),[]);
+  });
+}
+
+test("type-only .js specifiers resolve to emitted declarations, without runtime files",async t=>{
+  const {staging,out}=await fixture(t,[
+    [product+"index.d.ts",'export type { T } from "./types.js";'],
+    [product+"types.d.ts","export type T = number;"],
+  ]);
+  await relocateSdk(staging,out);
+  assert.equal(await readFile(join(out,product,"index.d.ts"),"utf8"),'export type { T } from "./types.js";');
+});
