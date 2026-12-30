@@ -1,0 +1,224 @@
+{
+  "classification": "ordinary declaration parity and shared predicate edit, no runtime claim",
+  "cliSha256": "897b2ffc69b06feb3c0a1b49bb0d5678255d03e5ac1a8beaa1f7500e4d60c9bb",
+  "positiveCommands": 100,
+  "refusals": 5,
+  "variants": {
+    "base": {
+      "aip": {
+        "executionDigest": "3a12efd164ee8bbb90d6b8d56985f72f2eddbb4dac02d36a33b76fa70ade5447",
+        "sourceSha256": "00a6296f9e01f5e5313e51c52a542160d39aacc3028c850be288b785f1f57945",
+        "wires": {
+          "decimal": {
+            "catalog": "9442067aa16536b6b685663bc530d7cbf9c4e456dc05a7788729922d6f53173a",
+            "fingerprint": "4cb2b64738655ee5769402285c64f31d85d82c7a85fde416942a7196865d4b28",
+            "python": "2b4434259e7e1cb2651915e653ad5e0555cf0fcc1e9e1f81d4b04222aa723c7a",
+            "ts": "37290103fd8e45cc346ce199990e91bd8bcd834012808d097be47a2a2ac822b9"
+          },
+          "safe": {
+            "catalog": "7b1e65140d1f713582a3715a8b106d752e1b37f492669d71e97d3312203d688d",
+            "fingerprint": "fae446cde4c85914ceef0581e694770493f5e26942db28afb25e696cd89abb5b",
+            "python": "54e120ce08bdc69804aa91b447fd43c079b913aa32d43fc084549ed6e3d0f8af",
+            "ts": "910d5b696af820812076063b54af2d8869e72729aba6c3614a5982f9063bd0d8"
+          }
+        }
+      },
+      "e.py": {
+        "executionDigest": "3a12efd164ee8bbb90d6b8d56985f72f2eddbb4dac02d36a33b76fa70ade5447",
+        "sourceSha256": "30c2208e4ff4df8ae1e168a56a9e02e3ef25ae36b44c97982bfb2cbb7e3b33f4",
+        "wires": {
+          "decimal": {
+            "catalog": "9442067aa16536b6b685663bc530d7cbf9c4e456dc05a7788729922d6f53173a",
+            "fingerprint": "4cb2b64738655ee5769402285c64f31d85d82c7a85fde416942a7196865d4b28",
+            "python": "2b4434259e7e1cb2651915e653ad5e0555cf0fcc1e9e1f81d4b04222aa723c7a",
+            "ts": "37290103fd8e45cc346ce199990e91bd8bcd834012808d097be47a2a2ac822b9"
+          },
+          "safe": {
+            "catalog": "7b1e65140d1f713582a3715a8b106d752e1b37f492669d71e97d3312203d688d",
+            "fingerprint": "fae446cde4c85914ceef0581e694770493f5e26942db28afb25e696cd89abb5b",
+            "python": "54e120ce08bdc69804aa91b447fd43c079b913aa32d43fc084549ed6e3d0f8af",
+            "ts": "910d5b696af820812076063b54af2d8869e72729aba6c3614a5982f9063bd0d8"
+          }
+        }
+      },
+      "e.ts": {
+        "executionDigest": "3a12efd164ee8bbb90d6b8d56985f72f2eddbb4dac02d36a33b76fa70ade5447",
+        "sourceSha256": "b280fee3f27d4f943f4459b5756695ef5a2d8ee94fe62a41d5c988c7703ed429",
+        "wires": {
+          "decimal": {
+            "catalog": "9442067aa16536b6b685663bc530d7cbf9c4e456dc05a7788729922d6f53173a",
+            "fingerprint": "4cb2b64738655ee5769402285c64f31d85d82c7a85fde416942a7196865d4b28",
+            "python": "2b4434259e7e1cb2651915e653ad5e0555cf0fcc1e9e1f81d4b04222aa723c7a",
+            "ts": "37290103fd8e45cc346ce199990e91bd8bcd834012808d097be47a2a2ac822b9"
+          },
+          "safe": {
+            "catalog": "7b1e65140d1f713582a3715a8b106d752e1b37f492669d71e97d3312203d688d",
+            "fingerprint": "fae446cde4c85914ceef0581e694770493f5e26942db28afb25e696cd89abb5b",
+            "python": "54e120ce08bdc69804aa91b447fd43c079b913aa32d43fc084549ed6e3d0f8af",
+            "ts": "910d5b696af820812076063b54af2d8869e72729aba6c3614a5982f9063bd0d8"
+          }
+        }
+      },
+      "h.py": {
+        "executionDigest": "3a12efd164ee8bbb90d6b8d56985f72f2eddbb4dac02d36a33b76fa70ade5447",
+        "sourceSha256": "71e75a605eb7b9058f1696062ee4a05b3e033745cc1b6a37a4d47e78916bdd71",
+        "wires": {
+          "decimal": {
+            "catalog": "9442067aa16536b6b685663bc530d7cbf9c4e456dc05a7788729922d6f53173a",
+            "fingerprint": "4cb2b64738655ee5769402285c64f31d85d82c7a85fde416942a7196865d4b28",
+            "python": "2b4434259e7e1cb2651915e653ad5e0555cf0fcc1e9e1f81d4b04222aa723c7a",
+            "ts": "37290103fd8e45cc346ce199990e91bd8bcd834012808d097be47a2a2ac822b9"
+          },
+          "safe": {
+            "catalog": "7b1e65140d1f713582a3715a8b106d752e1b37f492669d71e97d3312203d688d",
+            "fingerprint": "fae446cde4c85914ceef0581e694770493f5e26942db28afb25e696cd89abb5b",
+            "python": "54e120ce08bdc69804aa91b447fd43c079b913aa32d43fc084549ed6e3d0f8af",
+            "ts": "910d5b696af820812076063b54af2d8869e72729aba6c3614a5982f9063bd0d8"
+          }
+        }
+      },
+      "h.ts": {
+        "executionDigest": "3a12efd164ee8bbb90d6b8d56985f72f2eddbb4dac02d36a33b76fa70ade5447",
+        "sourceSha256": "f75dbdb75d0c709e95c54242786a370bcbbd7a74a3b15e08c8de7b1edbac1334",
+        "wires": {
+          "decimal": {
+            "catalog": "9442067aa16536b6b685663bc530d7cbf9c4e456dc05a7788729922d6f53173a",
+            "fingerprint": "4cb2b64738655ee5769402285c64f31d85d82c7a85fde416942a7196865d4b28",
+            "python": "2b4434259e7e1cb2651915e653ad5e0555cf0fcc1e9e1f81d4b04222aa723c7a",
+            "ts": "37290103fd8e45cc346ce199990e91bd8bcd834012808d097be47a2a2ac822b9"
+          },
+          "safe": {
+            "catalog": "7b1e65140d1f713582a3715a8b106d752e1b37f492669d71e97d3312203d688d",
+            "fingerprint": "fae446cde4c85914ceef0581e694770493f5e26942db28afb25e696cd89abb5b",
+            "python": "54e120ce08bdc69804aa91b447fd43c079b913aa32d43fc084549ed6e3d0f8af",
+            "ts": "910d5b696af820812076063b54af2d8869e72729aba6c3614a5982f9063bd0d8"
+          }
+        }
+      }
+    },
+    "invalid": {
+      "aip": {
+        "codes": [
+          "DEF.UNRESOLVED_NAME"
+        ],
+        "sourceSha256": "9e741d586281d0a59764d9a409aba32905c275e40646f23d019aef487a6f6c8e"
+      },
+      "e.py": {
+        "codes": [
+          "DEF.UNRESOLVED_NAME"
+        ],
+        "sourceSha256": "6a3a2b65d0f5d7cc5f873eb3a7d3e298e7deca628c245f407829a58cb5c6a9eb"
+      },
+      "e.ts": {
+        "codes": [
+          "DEF.UNRESOLVED_NAME"
+        ],
+        "sourceSha256": "e0809924b79d4425972eab254387d595cf12dbace30baaca8e93d5edeaf7dc4a"
+      },
+      "h.py": {
+        "codes": [
+          "DEF.UNRESOLVED_NAME"
+        ],
+        "sourceSha256": "4206a35fd478664b01bacbb343b741a7e9a463eb054130fce8e78c481f14d547"
+      },
+      "h.ts": {
+        "codes": [
+          "DEF.UNRESOLVED_NAME"
+        ],
+        "sourceSha256": "19ae185a3bdbf5abbcf498e602da058b401232061cf66b90822ea471f5fb23bf"
+      }
+    },
+    "tighter": {
+      "aip": {
+        "executionDigest": "4373deb7b5caf113ce6e0a3d9cd240480715fd7fc10d7bc6fc9871b3b3a806be",
+        "sourceSha256": "c2c9e2ef14933e371585f43b8fea2b55fb3de7fc589555f47941263780c70f21",
+        "wires": {
+          "decimal": {
+            "catalog": "9442067aa16536b6b685663bc530d7cbf9c4e456dc05a7788729922d6f53173a",
+            "fingerprint": "4cb2b64738655ee5769402285c64f31d85d82c7a85fde416942a7196865d4b28",
+            "python": "2b4434259e7e1cb2651915e653ad5e0555cf0fcc1e9e1f81d4b04222aa723c7a",
+            "ts": "37290103fd8e45cc346ce199990e91bd8bcd834012808d097be47a2a2ac822b9"
+          },
+          "safe": {
+            "catalog": "7b1e65140d1f713582a3715a8b106d752e1b37f492669d71e97d3312203d688d",
+            "fingerprint": "fae446cde4c85914ceef0581e694770493f5e26942db28afb25e696cd89abb5b",
+            "python": "54e120ce08bdc69804aa91b447fd43c079b913aa32d43fc084549ed6e3d0f8af",
+            "ts": "910d5b696af820812076063b54af2d8869e72729aba6c3614a5982f9063bd0d8"
+          }
+        }
+      },
+      "e.py": {
+        "executionDigest": "4373deb7b5caf113ce6e0a3d9cd240480715fd7fc10d7bc6fc9871b3b3a806be",
+        "sourceSha256": "62cfe851239c45bdd44f006baee2773fe0f7f6c960f588b00a60389ccd433c48",
+        "wires": {
+          "decimal": {
+            "catalog": "9442067aa16536b6b685663bc530d7cbf9c4e456dc05a7788729922d6f53173a",
+            "fingerprint": "4cb2b64738655ee5769402285c64f31d85d82c7a85fde416942a7196865d4b28",
+            "python": "2b4434259e7e1cb2651915e653ad5e0555cf0fcc1e9e1f81d4b04222aa723c7a",
+            "ts": "37290103fd8e45cc346ce199990e91bd8bcd834012808d097be47a2a2ac822b9"
+          },
+          "safe": {
+            "catalog": "7b1e65140d1f713582a3715a8b106d752e1b37f492669d71e97d3312203d688d",
+            "fingerprint": "fae446cde4c85914ceef0581e694770493f5e26942db28afb25e696cd89abb5b",
+            "python": "54e120ce08bdc69804aa91b447fd43c079b913aa32d43fc084549ed6e3d0f8af",
+            "ts": "910d5b696af820812076063b54af2d8869e72729aba6c3614a5982f9063bd0d8"
+          }
+        }
+      },
+      "e.ts": {
+        "executionDigest": "4373deb7b5caf113ce6e0a3d9cd240480715fd7fc10d7bc6fc9871b3b3a806be",
+        "sourceSha256": "e4b94c71f39f3d6955ccc4698b7fb227f0c5750da76e5951d03bedc83982a8c5",
+        "wires": {
+          "decimal": {
+            "catalog": "9442067aa16536b6b685663bc530d7cbf9c4e456dc05a7788729922d6f53173a",
+            "fingerprint": "4cb2b64738655ee5769402285c64f31d85d82c7a85fde416942a7196865d4b28",
+            "python": "2b4434259e7e1cb2651915e653ad5e0555cf0fcc1e9e1f81d4b04222aa723c7a",
+            "ts": "37290103fd8e45cc346ce199990e91bd8bcd834012808d097be47a2a2ac822b9"
+          },
+          "safe": {
+            "catalog": "7b1e65140d1f713582a3715a8b106d752e1b37f492669d71e97d3312203d688d",
+            "fingerprint": "fae446cde4c85914ceef0581e694770493f5e26942db28afb25e696cd89abb5b",
+            "python": "54e120ce08bdc69804aa91b447fd43c079b913aa32d43fc084549ed6e3d0f8af",
+            "ts": "910d5b696af820812076063b54af2d8869e72729aba6c3614a5982f9063bd0d8"
+          }
+        }
+      },
+      "h.py": {
+        "executionDigest": "4373deb7b5caf113ce6e0a3d9cd240480715fd7fc10d7bc6fc9871b3b3a806be",
+        "sourceSha256": "52a019f79db63930a616d1502955bdaabd880f329307dc57389656bf88b90ab2",
+        "wires": {
+          "decimal": {
+            "catalog": "9442067aa16536b6b685663bc530d7cbf9c4e456dc05a7788729922d6f53173a",
+            "fingerprint": "4cb2b64738655ee5769402285c64f31d85d82c7a85fde416942a7196865d4b28",
+            "python": "2b4434259e7e1cb2651915e653ad5e0555cf0fcc1e9e1f81d4b04222aa723c7a",
+            "ts": "37290103fd8e45cc346ce199990e91bd8bcd834012808d097be47a2a2ac822b9"
+          },
+          "safe": {
+            "catalog": "7b1e65140d1f713582a3715a8b106d752e1b37f492669d71e97d3312203d688d",
+            "fingerprint": "fae446cde4c85914ceef0581e694770493f5e26942db28afb25e696cd89abb5b",
+            "python": "54e120ce08bdc69804aa91b447fd43c079b913aa32d43fc084549ed6e3d0f8af",
+            "ts": "910d5b696af820812076063b54af2d8869e72729aba6c3614a5982f9063bd0d8"
+          }
+        }
+      },
+      "h.ts": {
+        "executionDigest": "4373deb7b5caf113ce6e0a3d9cd240480715fd7fc10d7bc6fc9871b3b3a806be",
+        "sourceSha256": "c3d146a7b11628830455c582955e2081c9048ee4679717f45491f8d549ca15a9",
+        "wires": {
+          "decimal": {
+            "catalog": "9442067aa16536b6b685663bc530d7cbf9c4e456dc05a7788729922d6f53173a",
+            "fingerprint": "4cb2b64738655ee5769402285c64f31d85d82c7a85fde416942a7196865d4b28",
+            "python": "2b4434259e7e1cb2651915e653ad5e0555cf0fcc1e9e1f81d4b04222aa723c7a",
+            "ts": "37290103fd8e45cc346ce199990e91bd8bcd834012808d097be47a2a2ac822b9"
+          },
+          "safe": {
+            "catalog": "7b1e65140d1f713582a3715a8b106d752e1b37f492669d71e97d3312203d688d",
+            "fingerprint": "fae446cde4c85914ceef0581e694770493f5e26942db28afb25e696cd89abb5b",
+            "python": "54e120ce08bdc69804aa91b447fd43c079b913aa32d43fc084549ed6e3d0f8af",
+            "ts": "910d5b696af820812076063b54af2d8869e72729aba6c3614a5982f9063bd0d8"
+          }
+        }
+      }
+    }
+  }
+}
