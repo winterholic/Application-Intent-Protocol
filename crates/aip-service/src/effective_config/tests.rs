@@ -145,3 +145,34 @@ fn job_policy_required_identity_and_strict_null_checks_are_preserved() {
     let policies = super::super::triggers::build_job_policies(&config.job_policies).unwrap();
     assert!(spike_v6_transport::triggers::validate_job_policies(&policies, &json!({"operations":{"notify":{"kind":"job"}}})).is_err());
 }
+
+#[tokio::test]
+async fn preflight_includes_provenance_only_for_successfully_loaded_config() {
+    struct Temp(std::path::PathBuf);
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = Temp(std::env::temp_dir().join(format!("aip-effective-{}", uuid::Uuid::new_v4())));
+    std::fs::create_dir(&dir.0).unwrap();
+    let definition = dir.0.join("app.aip");
+    let path = dir.0.join("service.json");
+    std::fs::write(&definition, "actor principal\nresource Item { fields { id: Id; name: Text } rows read when true }\n").unwrap();
+    let mut raw = document(json!({"rate_limit":{"limit":1200},"limits":{"workers":6}}));
+    raw["auth"]["jwks"]["path"] = json!("private-path-marker.json");
+    std::fs::write(&path, raw.to_string()).unwrap();
+    let request = |config| super::super::preflight::Request { file: definition.clone(), config, adapter: None, live: false };
+    let report = super::super::preflight::run(request(Some(path.clone()))).await.unwrap_or_else(|error| error);
+    assert_eq!(report["schema"], "aip-preflight/1");
+    assert_eq!(report["target"]["configChecked"], true, "{report}");
+    assert_eq!(report["effectiveConfig"]["fields"]["rate_limit.limit"], json!({"value":1200,"source":"explicit"}));
+    assert_eq!(report["effectiveConfig"]["fields"]["limits.workers"]["value"], 6);
+    assert!(!report["effectiveConfig"].to_string().contains("private-path-marker"));
+    let report = super::super::preflight::run(request(None)).await.unwrap_or_else(|error| error);
+    assert!(report.get("effectiveConfig").is_none());
+    std::fs::write(&path, raw.to_string().replacen('{', r#"{"rate_limit":{"limit":0},"#, 1)).unwrap();
+    let report = super::super::preflight::run(request(Some(path))).await.unwrap_or_else(|error| error);
+    assert_eq!(report["target"]["configChecked"], false);
+    assert!(report.get("effectiveConfig").is_none());
+}
