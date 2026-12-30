@@ -37,7 +37,7 @@ pub struct Config {
     pub provisioning: ProvisioningConfig,
 }
 
-#[derive(Clone, Debug, Deserialize, Default)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ProvisioningConfig {
     #[serde(default)]
@@ -54,6 +54,19 @@ pub struct ProvisioningConfig {
     pub fixed_defaults: ProvisioningFixedDefaults,
 }
 
+impl Default for ProvisioningConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            actor_resource: default_actor_resource(),
+            username_claim: default_username_claim(),
+            email_claim: default_email_claim(),
+            require_email_verified: default_true(),
+            fixed_defaults: ProvisioningFixedDefaults::default(),
+        }
+    }
+}
+
 fn default_actor_resource() -> String {
     "User".to_string()
 }
@@ -67,13 +80,19 @@ fn default_true() -> bool {
     true
 }
 
-#[derive(Clone, Debug, Deserialize, Default)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ProvisioningFixedDefaults {
     #[serde(default = "default_primary_group")]
     pub primary_group_name: String,
     #[serde(default = "default_true")]
     pub activated: bool,
+}
+
+impl Default for ProvisioningFixedDefaults {
+    fn default() -> Self {
+        Self { primary_group_name: default_primary_group(), activated: default_true() }
+    }
 }
 
 fn default_primary_group() -> String {
@@ -457,6 +476,57 @@ fn unavailable(reason: &'static str) -> ConfigFailure {
     ConfigFailure { kind: AuthError::Unavailable, reason }
 }
 
+impl Config {
+    /// Static shape admission shared by preflight and both runtime adapters.
+    /// No filesystem, network, database or secret resolution occurs here.
+    pub fn validate_shape(&self) -> Result<(), ConfigFailure> {
+        if self.audience.is_empty() || self.audience.len() > 256 {
+            return Err(invalid("audience는 1~256바이트여야 함"));
+        }
+        let issuer = reqwest::Url::parse(&self.issuer).map_err(|_| invalid("issuer가 URL이 아님"))?;
+        if issuer.scheme() != "https" {
+            return Err(invalid("issuer는 https여야 함"));
+        }
+        if issuer.host_str().is_none() {
+            return Err(invalid("issuer에 호스트가 없음"));
+        }
+        if !issuer.username().is_empty() || issuer.password().is_some() {
+            return Err(invalid("issuer에 자격 증명을 넣을 수 없음"));
+        }
+        if issuer.fragment().is_some() || issuer.query().is_some() {
+            return Err(invalid("issuer에 query·fragment를 넣을 수 없음"));
+        }
+        match &self.jwks {
+            JwksSource::File { path } if path.as_os_str().is_empty() => return Err(invalid("jwks.path가 비어 있음")),
+            JwksSource::Https { url } => {
+                let parsed = reqwest::Url::parse(url).map_err(|_| invalid("jwks.url이 URL이 아님"))?;
+                if parsed.scheme() != "https" || parsed.host_str().is_none() {
+                    return Err(invalid("jwks.url은 호스트가 있는 https여야 함"));
+                }
+                if !parsed.username().is_empty() || parsed.password().is_some() || parsed.fragment().is_some() {
+                    return Err(invalid("jwks.url에 자격 증명·fragment를 넣을 수 없음"));
+                }
+            }
+            _ => {}
+        }
+        if self.provisioning.enabled {
+            if !valid_identifier(&self.provisioning.actor_resource) {
+                return Err(invalid("provisioning actor_resource가 유효한 식별자가 아님"));
+            }
+            if self.provisioning.username_claim.is_empty() {
+                return Err(invalid("provisioning username_claim이 비어 있음"));
+            }
+            if self.provisioning.email_claim.is_empty() {
+                return Err(invalid("provisioning email_claim이 비어 있음"));
+            }
+            if self.provisioning.fixed_defaults.primary_group_name.is_empty() {
+                return Err(invalid("provisioning fixed_defaults.primary_group_name이 비어 있음"));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl AuthenticatorImpl {
     /// Configure from checked server facts, never from a request. Infrastructure handles stay numeric.
     pub fn with_resource_actor(mut self, facts: &serde_json::Value) -> Self {
@@ -497,51 +567,9 @@ impl AuthenticatorImpl {
         if !valid_identifier(&schema) {
             return Err(invalid("배포 schema 이름이 올바르지 않음"));
         }
-        if config.audience.is_empty() || config.audience.len() > 256 {
-            return Err(invalid("audience는 1~256바이트여야 함"));
-        }
+        config.validate_shape()?;
         if db_url.is_empty() {
             return Err(invalid("DB 연결 문자열이 비어 있음"));
-        }
-        let issuer = reqwest::Url::parse(&config.issuer).map_err(|_| invalid("issuer가 URL이 아님"))?;
-        if issuer.scheme() != "https" {
-            return Err(invalid("issuer는 https여야 함"));
-        }
-        if issuer.host_str().is_none() {
-            return Err(invalid("issuer에 호스트가 없음"));
-        }
-        if !issuer.username().is_empty() || issuer.password().is_some() {
-            return Err(invalid("issuer에 자격 증명을 넣을 수 없음"));
-        }
-        if issuer.fragment().is_some() || issuer.query().is_some() {
-            return Err(invalid("issuer에 query·fragment를 넣을 수 없음"));
-        }
-        match &config.jwks {
-            JwksSource::File { path } if path.as_os_str().is_empty() => return Err(invalid("jwks.path가 비어 있음")),
-            JwksSource::Https { url } => {
-                let parsed = reqwest::Url::parse(url).map_err(|_| invalid("jwks.url이 URL이 아님"))?;
-                if parsed.scheme() != "https" || parsed.host_str().is_none() {
-                    return Err(invalid("jwks.url은 호스트가 있는 https여야 함"));
-                }
-                if !parsed.username().is_empty() || parsed.password().is_some() || parsed.fragment().is_some() {
-                    return Err(invalid("jwks.url에 자격 증명·fragment를 넣을 수 없음"));
-                }
-            }
-            _ => {}
-        }
-        if config.provisioning.enabled {
-            if !valid_identifier(&config.provisioning.actor_resource) {
-                return Err(invalid("provisioning actor_resource가 유효한 식별자가 아님"));
-            }
-            if config.provisioning.username_claim.is_empty() {
-                return Err(invalid("provisioning username_claim이 비어 있음"));
-            }
-            if config.provisioning.email_claim.is_empty() {
-                return Err(invalid("provisioning email_claim이 비어 있음"));
-            }
-            if config.provisioning.fixed_defaults.primary_group_name.is_empty() {
-                return Err(invalid("provisioning fixed_defaults.primary_group_name이 비어 있음"));
-            }
         }
         let mut http_builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(REMOTE_TIMEOUT);
         let custom_ca = lookup("SSL_CERT_FILE")
@@ -1492,6 +1520,44 @@ mod tests {
         auth.actor_resource_sql = None;
         claims.expires_at = now;
         assert!(matches!(auth.session_from_principal_row(&row, &claims, Some(42)), Err(AuthError::Expired)));
+    }
+
+    #[test]
+    fn provisioning_defaults_match_omitted_empty_and_partial_json() {
+        let expected = ProvisioningConfig::default();
+        let omitted: Config = serde_json::from_value(serde_json::json!({
+            "issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}
+        })).unwrap();
+        assert_eq!(omitted.provisioning, expected);
+        assert_eq!(serde_json::from_str::<ProvisioningConfig>("{}").unwrap(), expected);
+        let enabled: ProvisioningConfig = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert_eq!(enabled, ProvisioningConfig { enabled: true, ..expected.clone() });
+        let partial: ProvisioningConfig = serde_json::from_str(r#"{"fixed_defaults":{"activated":false}}"#).unwrap();
+        assert_eq!(partial.fixed_defaults, ProvisioningFixedDefaults {
+            activated: false, ..expected.fixed_defaults.clone()
+        });
+        assert!(partial.require_email_verified);
+        assert_eq!(partial.actor_resource, "User");
+        assert_eq!(partial.fixed_defaults.primary_group_name, "Member");
+        assert!(!expected.enabled);
+    }
+
+    #[test]
+    fn static_auth_admission_needs_no_jwks_file_or_database() {
+        let mut config = Config {
+            issuer: "https://issuer.example".into(), audience: "aip".into(),
+            jwks: JwksSource::File { path: "/nonexistent/jwks.json".into() },
+            provisioning: ProvisioningConfig { enabled: true, ..Default::default() },
+        };
+        assert!(config.validate_shape().is_ok());
+        config.provisioning.username_claim.clear();
+        assert!(config.validate_shape().unwrap_err().reason.contains("username_claim"));
+        config.provisioning.enabled = false;
+        assert!(config.validate_shape().is_ok(), "disabled provisioning stays inert");
+        config.issuer = "http://secret-marker.example".into();
+        let failure = config.validate_shape().unwrap_err();
+        assert!(failure.reason.contains("https"));
+        assert!(!failure.reason.contains("secret-marker"));
     }
 
     #[tokio::test]
