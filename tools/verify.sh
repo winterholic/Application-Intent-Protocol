@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 # AIP binary, npm installation, credentials, database or network service.
 # Keep one source of truth for the portable subset and the full manual gate.
 portable_node_tests=(
+  spikes/spike-v6-transport/client/wire-json.test.ts
   product/tests/sdk-relocation.test.mjs
   spikes/spike-v6-transport/client/json-validation.test.ts
   spikes/spike-v6-transport/client/websocket.test.ts

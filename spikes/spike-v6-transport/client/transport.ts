@@ -14,7 +14,7 @@ import { createCache, ScopeChanged } from "../../spike-v5-sdk/sdk/cache.ts";
 import type { IdWireKind, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
 import { readSse } from "./infrastructure.ts";
 import { querySocketUrl, readQueryWebSocket, type ReadWebSocketOptions } from "./query-websocket.ts";
-import { encodeRequestJson, freezeDataTree, unicodeScalarText, validJson } from "./json-validation.ts";
+import { encodeRequestJson, freezeDataTree, parseWireJson, unicodeScalarText, validJson } from "./json-validation.ts";
 import { failure, headerRequestIdOf, rememberRequestId, requestIdOf, retryOf, type RetryGuidance } from "./request-id.ts";
 
 export type ApplyOptions = { key?: string; dropResponse?: boolean; retries?: number };
@@ -350,15 +350,6 @@ export const DEFAULT_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 // A reverse proxy or an auth portal answers with an HTML page, and a broken server can answer without end. Both must fail as
 // a protocol error before the body is parsed, not as a SyntaxError or by exhausting memory. A missing or text/plain type is
 // accepted (some stacks omit or default it); anything else that is not JSON is not an AIP response.
-function parseFiniteJson(text: string): any {
-  const parsed = JSON.parse(text, (_key, value) => {
-    if (typeof value === "number" && !Number.isFinite(value)) throw new Error("nonfinite JSON number");
-    return value;
-  });
-  if (!validJson(parsed)) throw new Error("invalid JSON response");
-  return parsed;
-}
-
 function encodeRequest(body: unknown): string {
   try {
     return encodeRequestJson(body);
@@ -457,7 +448,7 @@ export async function readJsonBounded(response: Response, limit: number, signal?
   }
   let parsed: any;
   try {
-    parsed = parseFiniteJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    parsed = parseWireJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     throw failure("CLIENT.PROTOCOL_ERROR", "응답 본문이 JSON이 아님", context);
   }
@@ -930,7 +921,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
           for await (const event of readSse(response, controller.signal)) {
             controller.signal.throwIfAborted();
             let value: any;
-            try { value = parseFiniteJson(event.data); }
+            try { value = parseWireJson(event.data); }
             catch { throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 JSON 오류", streamContext); }
             if (event.event === "error" && typeof value?.code === "string") throw failure(value.code, value.code, streamContext);
             const expectedType = lastDigest === undefined ? "snapshot" : "changed";
@@ -1029,7 +1020,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
             controller.signal.throwIfAborted();
             if (terminal !== undefined) throw failure("CLIENT.PROTOCOL_ERROR", "operation stream 종료 뒤 프레임", context);
             let value: any;
-            try { value = parseFiniteJson(event.data); }
+            try { value = parseWireJson(event.data); }
             catch { throw failure("CLIENT.PROTOCOL_ERROR", "operation stream JSON 오류", context); }
             if (event.event === "chunk") {
               if (value === null || typeof value !== "object" || value.seq !== chunks + 1 || chunks >= limits.maxChunks ||

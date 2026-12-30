@@ -93,3 +93,36 @@ export function freezeDataTree<T>(value: T): T {
   }
   return value;
 }
+
+// Shared response decoder for HTTP, SSE and both WebSocket protocols.
+// JSON.parse establishes grammar, then scan the original text to refuse
+// duplicate decoded object members (including escaped spellings). The scan
+// is iterative and does not recurse with the nesting of an untrusted reply.
+export function parseWireJson(text: string): any {
+  const result = JSON.parse(text);
+  const stack: (Set<string> | null)[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "{") stack.push(new Set());
+    else if (ch === "[") stack.push(null);
+    else if (ch === "}" || ch === "]") stack.pop();
+    else if (ch === '"') {
+      const start = i;
+      // JSON.parse already established valid escape and string termination.
+      for (i++; i < text.length; i++) {
+        if (text[i] === "\\") i++;
+        else if (text[i] === '"') break;
+      }
+      let next = i + 1;
+      while (next < text.length && " \t\r\n".includes(text[next])) next++;
+      if (text[next] === ":") {
+        const key: string = JSON.parse(text.slice(start, i + 1));
+        const keys = stack.at(-1);
+        if (!keys || keys.has(key)) throw new Error("duplicate JSON member");
+        keys.add(key);
+      }
+    }
+  }
+  if (!validJson(result)) throw new Error("invalid JSON response");
+  return result;
+}

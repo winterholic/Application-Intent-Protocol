@@ -64,6 +64,7 @@ add fast capability-audit "node plan-docs/backend-capability/checklist-progress.
 add fast product-standard-audit "node tools/audit-product-standard.mjs --self-test --json"
 add fast benchmark-s08-controls "node tools/benchmark_kit/pilots/s08/acceptance.mjs --self-test"
 add fast sdk-relocation "node --test product/tests/sdk-relocation.test.mjs"
+add fast sdk-wire-json "node --experimental-strip-types --test spikes/spike-v6-transport/client/wire-json.test.ts && python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_wire_json_test"
 add fast rust-format "cargo fmt --all --check"
 if (( ! skip_provenance_unit )); then
   add fast provenance-unit "python3 verification/1.0-consumers/test_provenance.py"

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import copy
 import http.client
-import json
 import re
 import urllib.error
 import urllib.request
@@ -11,8 +10,8 @@ from typing import Any, Callable, Generator, NoReturn, Optional
 
 from . import (
     AipError, SDK_IDENTITY, _FINGERPRINT, _OPENER, _SAFE_REQUEST_ID,
-    _check_url, _encode_request, _finite_json_float, _read_bounded_response,
-    _reject_json_constant, _reply_request_id, _retry, _valid_json,
+    _check_url, _encode_request, _parse_wire_json, _read_bounded_response,
+    _reply_request_id, _retry, _valid_json,
 )
 
 _MAX_LINE = 64 * 1024
@@ -28,8 +27,7 @@ def _parse_json(raw: Any, request_id: Optional[str]) -> Any:
     try:
         if isinstance(raw, (bytes, bytearray)):
             raw = raw.decode("utf-8-sig")
-        result = json.loads(raw, parse_float=_finite_json_float,
-                            parse_constant=_reject_json_constant)
+        result = _parse_wire_json(raw)
         if not _valid_json(result):
             raise ValueError("invalid JSON value")
         return result

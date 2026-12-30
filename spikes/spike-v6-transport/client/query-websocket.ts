@@ -1,6 +1,6 @@
 /** Internal read-only browser query WebSocket transport. Event cursor
  * semantics remain in websocket.ts and are deliberately not shared here. */
-import { validJson } from "./json-validation.ts";
+import { parseWireJson } from "./json-validation.ts";
 import { failure } from "./request-id.ts";
 
 export type ReadWebSocketOptions = Readonly<{
@@ -120,8 +120,8 @@ export async function* readQueryWebSocket(
       fail(failure("CLIENT.PROTOCOL_ERROR", "Invalid query WebSocket frame size or type")); return;
     }
     try {
-      const value: unknown = JSON.parse(event.data);
-      if (!validJson(value) || !value || typeof value !== "object" || Array.isArray(value)) {
+      const value: unknown = parseWireJson(event.data);
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
         throw failure("CLIENT.PROTOCOL_ERROR", "Invalid query WebSocket JSON");
       }
       const frame = value as Record<string, unknown>;

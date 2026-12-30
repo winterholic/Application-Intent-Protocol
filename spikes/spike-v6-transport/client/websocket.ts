@@ -1,3 +1,5 @@
+import { parseWireJson } from "./json-validation.ts";
+
 export type EventSubscription = Readonly<{
   stream: string;
   after: string;
@@ -198,11 +200,7 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
     }
     let message: unknown;
     try {
-      message = JSON.parse(event.data, (key, value: unknown) => {
-        if (/[\uD800-\uDFFF]/u.test(key) || (typeof value === "string" && /[\uD800-\uDFFF]/u.test(value))) throw new Error("invalid Unicode scalar");
-        if (typeof value === "number" && !Number.isFinite(value)) throw new Error("nonfinite JSON number");
-        return value;
-      });
+      message = parseWireJson(event.data);
     } catch { fail("CLIENT.PROTOCOL_ERROR", "WebSocket JSON 응답이 잘못되었습니다"); return; }
     if (!message || typeof message !== "object" || Array.isArray(message)) {
       fail("CLIENT.PROTOCOL_ERROR", "WebSocket 응답 객체가 필요합니다");

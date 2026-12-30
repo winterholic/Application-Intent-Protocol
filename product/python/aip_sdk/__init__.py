@@ -263,6 +263,23 @@ def _finite_json_float(value: str) -> float:
     return number
 
 
+
+def _unique_json_members(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject ambiguous response objects before values reach any SDK surface."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON member")
+        result[key] = value
+    return result
+
+
+def _parse_wire_json(raw: Any) -> Any:
+    # The same object-local member policy applies to HTTP, SSE and WebSocket.
+    return json.loads(raw, object_pairs_hook=_unique_json_members,
+                      parse_constant=_reject_json_constant, parse_float=_finite_json_float)
+
+
 def _encode_request(body: Any) -> bytes:
     try:
         if not _valid_json(body):
@@ -907,7 +924,7 @@ def _urllib_transport(url: str, headers: dict[str, Any], body: bytes, timeout: f
             # cannot certify a successful read, event page or write receipt.
             # Do not trust diagnostics from a contradictory success body.
             try:
-                parsed = json.loads(raw)
+                parsed = _parse_wire_json(raw)
             except (ValueError, TypeError, RecursionError):
                 parsed = None
             if isinstance(parsed, dict) and parsed.get("ok") is True:
@@ -1081,7 +1098,7 @@ class Client:
                 raw = raw.decode("utf-8-sig")
             elif isinstance(raw, str) and len(raw.encode("utf-8")) > _MAX_RESPONSE_BYTES:
                 raise ValueError("Response exceeded byte limit")
-            parsed = json.loads(raw, parse_constant=_reject_json_constant, parse_float=_finite_json_float)
+            parsed = _parse_wire_json(raw)
         except (ValueError, TypeError, RecursionError):
             raise AipError("CLIENT.PROTOCOL_ERROR", "JSON 응답이 아님", request_id) from None
         if not _valid_json(parsed):
