@@ -105,6 +105,7 @@ jobs:
           product/tests/ordinary-reference-publication-native.test.mjs
           product/tests/ordinary-direct-loan-checkout-native.test.mjs
           product/tests/ordinary-direct-loan-bulk-native.test.mjs
+          product/tests/ordinary-direct-loan-filter-target-native.test.mjs
           product/tests/ordinary-upsert-effect-boundary-native.test.mjs
           product/tests/ordinary-reading-catalogue-native.test.mjs
           product/tests/ordinary-gallery-pdf-native.test.mjs
