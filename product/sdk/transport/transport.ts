@@ -11,6 +11,7 @@ export function isCachePreservingJobState(state: unknown, status: unknown): bool
 // 서버는 키 단위로 직렬화하므로 커밋됐으면 저장 결과, 진행 중이면 끝난 뒤 결과, 롤백됐으면 새 실행을 돌려준다.
 // 확정 응답을 받기 전까지 그 키는 미확정으로 남고 캐시 저장도 보류된다(r7 R7-02·R7-03).
 import { createCache, ScopeChanged } from "../engine/cache.ts";
+import { sessionInfo, type SessionInfo } from "./session.ts";
 import type { IdWireKind, ScalarDescriptor } from "../engine/generic.ts";
 import { readSse } from "./infrastructure.ts";
 import { querySocketUrl, readQueryWebSocket, type ReadWebSocketOptions } from "./query-websocket.ts";
@@ -24,13 +25,6 @@ export function isIdWire(value: unknown): value is IdWireKind {
 
 function canonicalUuid(value: unknown): value is string {
   return typeof value === "string" && value.length === 36 && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
-}
-
-function canonicalActor(value: unknown): value is string {
-  if (canonicalUuid(value)) return true;
-  if (typeof value !== "string" || value.length > 20 || /^(0|-?[1-9][0-9]*)$/.exec(value)?.[0] !== value) return false;
-  const n = BigInt(value);
-  return n >= -(1n << 63n) && n < (1n << 63n);
 }
 
 export function validResultId(value: unknown, wire: IdWireKind, kind: "uuid" | "bigint" = "bigint"): boolean {
@@ -496,7 +490,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
   let generation = 0;
   let streamScope = new AbortController();
   let principal: string | null | undefined;
-  let checking: Promise<string | null> | undefined;
+  let checking: Promise<SessionInfo & {expiresAt:number}> | undefined;
   let renewalQueue: Promise<unknown> = Promise.resolve();
   const cache = createCache();
   cache.setActor(`${generation}:${token}`);
@@ -526,20 +520,37 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     return parsed;
   }
   const post = (path: string, body: unknown, extra: Record<string, string> = {}) => postWithToken(path, body, token, extra);
-  async function describe(credential: string | null): Promise<string | null> {
+  async function describe(credential: string | null): Promise<SessionInfo & {expiresAt:number}> {
+    const started = performance.now();
     const res = await postWithToken("/session", {}, credential);
     if (res?.ok === false && typeof res.code === "string") throw failure(res.code, res.code, res);
-    const id = res?.principal?.actorId;
-    const valid = credential === null ? id === null && res?.remainingMs === null : canonicalActor(id) && Number.isFinite(res?.remainingMs) && res.remainingMs > 0;
-    if (res?.ok !== true || !valid) throw failure("CLIENT.PROTOCOL_ERROR", "세션 응답 계약 오류", res);
-    return id;
+    const info = sessionInfo(res, credential !== null);
+    if (!info) throw failure("CLIENT.PROTOCOL_ERROR", "세션 응답 계약 오류", res);
+    return {...info, expiresAt: info.remainingMs === null ? Infinity : started + info.remainingMs};
+  }
+  function verifySession() {
+    if (!checking) {
+      const startedGeneration = generation;
+      // A fresh session check must never expose a cached read while pending
+      // or after failure. The remembered identity remains for safe renewal.
+      cache.invalidate();
+      cache.setDeadline(0);
+      const flight = describe(token).then(info => {
+        if (startedGeneration !== generation) throw new ScopeChanged("세션 확인 중 토큰이 바뀜");
+        if (principal !== undefined && principal !== info.actorId) {
+          throw failure("WIRE.UNAUTHENTICATED", "Verified session principal changed");
+        }
+        principal = info.actorId;
+        cache.setDeadline(info.expiresAt);
+        return info;
+      }).finally(() => { if (checking === flight) checking = undefined; });
+      checking = flight;
+    }
+    return checking;
   }
   async function ensurePrincipal() {
     if (principal !== undefined) return principal;
-    if (!checking) {
-      checking = describe(token).then((id) => (principal = id)).finally(() => { checking = undefined; });
-    }
-    return checking;
+    return (await verifySession()).actorId;
   }
   async function send(record: Pending, key: string, auth: AuthContext, extra: Record<string, string> = {}) {
     record.attempts++;
@@ -629,7 +640,9 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     }
     // Choose an implicit key only after authentication resolves. Concurrent
     // first calls must see the same pending record, not mint two write keys.
+    const startedGeneration = generation;
     await ensurePrincipal();
+    if (startedGeneration !== generation) throw new ScopeChanged("쓰기 시작 중 세션이 바뀜");
     return startApply(snapshot, text, options);
   }
   function startApply(snapshot: unknown, text: string, options: ApplyOptions) {
@@ -682,9 +695,11 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     const operation = renewalQueue.then(async () => {
       const current = await ensurePrincipal();
       const next = await describe(nextToken);
-      if (current === null || next !== current) throw new ScopeConflict("다른 사용자 세션으로 미확정 쓰기를 이관할 수 없음");
+      if (current === null || next.actorId !== current) throw new ScopeConflict("다른 사용자 세션으로 미확정 쓰기를 이관할 수 없음");
       token = nextToken;
       generation++;
+      checking = undefined;
+      cache.setDeadline(next.expiresAt);
       const previousScope = streamScope;
       streamScope = new AbortController();
       previousScope.abort(new ScopeChanged("구독 중 세션이 바뀜"));
@@ -777,6 +792,13 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     post,
     async session() {
       return Object.freeze({ actorId: await ensurePrincipal() });
+    },
+    /** Fresh server observation; does not renew the token or change the bound actor. */
+    async checkSession(): Promise<SessionInfo> {
+      const startedGeneration = generation;
+      const info = await verifySession();
+      if (startedGeneration !== generation) throw new ScopeChanged("세션 확인 중 토큰이 바뀜");
+      return Object.freeze({ actorId: info.actorId, remainingMs: info.remainingMs });
     },
     pending: () => [...pending.keys()],
     /**
@@ -1116,13 +1138,12 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
           const session = await postWithToken("/session", {}, credential, {}, controller.signal);
           controller.signal.throwIfAborted();
           if (session?.ok === false && typeof session.code === "string") throw failure(session.code, session.code, session);
-          const remaining = session?.remainingMs;
-          const expiry = started + Math.floor(remaining);
-          if (session?.ok !== true || !canonicalActor(session?.principal?.actorId) ||
-              !Number.isFinite(remaining) || remaining <= 0 || !Number.isSafeInteger(expiry)) {
+          const info = sessionInfo(session, true);
+          const expiry = started + (info?.remainingMs ?? 0);
+          if (!info || !Number.isSafeInteger(expiry)) {
             throw failure("CLIENT.PROTOCOL_ERROR", "Invalid query WebSocket session", session);
           }
-          if (session.principal.actorId !== actor) throw failure("WIRE.UNAUTHENTICATED", "Query WebSocket principal changed", session);
+          if (info.actorId !== actor) throw failure("WIRE.UNAUTHENTICATED", "Query WebSocket principal changed", session);
           for await (const update of readQueryWebSocket(url, credential, expiry, expectedFingerprint, snapshot,
             controller.signal, Constructor, authTimeoutMs, rows => validateRead(snapshot, rows))) {
             controller.signal.throwIfAborted();
