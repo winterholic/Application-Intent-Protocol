@@ -254,7 +254,8 @@ mod tests {
         let partial: Vec<JobPolicyConfig> = serde_json::from_value(serde_json::json!([
             {"operation":"sync","retry_uncaught_errors":true},
             {"operation":"notify"},
-        ])).expect("partial policies");
+        ]))
+        .expect("partial policies");
         let partial = build_job_policies(&partial).expect("policy");
         assert_eq!(partial["sync"], JobPolicy { retry_uncaught: true, ..JobPolicy::default() });
         assert_eq!(partial["notify"], JobPolicy::default());

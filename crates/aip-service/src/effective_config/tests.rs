@@ -24,7 +24,8 @@ fn omitted_empty_and_partial_settings_keep_shared_defaults() {
         assert_eq!(field["value"], empty["fields"][key]["value"], "{key}");
     }
     assert_eq!(empty["sections"]["rate_limit"]["source"], "explicit");
-    let (_, partial) = resolved(json!({"db_pool":{"max_size":8},"limits":{"workers":7},"realtime":{"query_poll_ms":1234},"rate_limit":{"limit":1200}}));
+    let (_, partial) =
+        resolved(json!({"db_pool":{"max_size":8},"limits":{"workers":7},"realtime":{"query_poll_ms":1234},"rate_limit":{"limit":1200}}));
     assert_eq!(partial["fields"]["db_pool.max_size"], json!({"value":8,"source":"explicit"}));
     assert_eq!(partial["fields"]["db_pool.idle_timeout_ms"], baseline["fields"]["db_pool.idle_timeout_ms"]);
     assert_eq!(partial["fields"]["limits.workers"]["value"], 7);
@@ -61,7 +62,8 @@ fn socketio_is_opt_in_and_explicit_false_stays_disabled() {
 
 #[test]
 fn effective_capacity_and_pool_replacement_follow_runtime() {
-    let (config, effective) = resolved(json!({"limits":{"connections":3,"jobs":9},"realtime":{"max_connections":32},"job_pools":{"payments":4,"default":2}}));
+    let (config, effective) =
+        resolved(json!({"limits":{"connections":3,"jobs":9},"realtime":{"max_connections":32},"job_pools":{"payments":4,"default":2}}));
     let runtime = super::super::infrastructure::build(&config).unwrap();
     assert_eq!(effective["derived"]["realtime_slots"]["value"], runtime.resource_limits.realtime_capacity(runtime.realtime.max_connections));
     assert_eq!(effective["derived"]["job_slots"]["value"], 6);
@@ -76,7 +78,8 @@ fn effective_capacity_and_pool_replacement_follow_runtime() {
 #[test]
 fn report_never_serializes_raw_strings_or_arbitrary_map_keys() {
     let marker = "private-sentinel";
-    let mut raw = document(json!({"database_url_env":"PRIVATE_DSN","job_pools":{"private_sentinel":1},"allowed_origins":["https://private-sentinel.example"]}));
+    let mut raw =
+        document(json!({"database_url_env":"PRIVATE_DSN","job_pools":{"private_sentinel":1},"allowed_origins":["https://private-sentinel.example"]}));
     raw["auth"]["issuer"] = json!(marker);
     raw["auth"]["jwks"]["path"] = json!(marker);
     let original = raw.to_string();
@@ -89,7 +92,13 @@ fn report_never_serializes_raw_strings_or_arbitrary_map_keys() {
 
 #[test]
 fn typed_parser_still_rejects_unknown_duplicate_and_wrong_null() {
-    for extra in [json!({"rate_limit":{"typo":1}}),json!({"rate_limit":{"limit":null}}),json!({"limits":{"jobs":null}}),json!({"db_pool":null}),json!({"realtime":null})] {
+    for extra in [
+        json!({"rate_limit":{"typo":1}}),
+        json!({"rate_limit":{"limit":null}}),
+        json!({"limits":{"jobs":null}}),
+        json!({"db_pool":null}),
+        json!({"realtime":null}),
+    ] {
         assert!(super::super::parse_configuration(&document(extra).to_string()).is_err());
     }
     let duplicate = document(json!({})).to_string().replacen('{', r#"{"rate_limit":{"limit":1,"limit":2},"#, 1);
@@ -98,7 +107,7 @@ fn typed_parser_still_rejects_unknown_duplicate_and_wrong_null() {
 
 #[test]
 fn invalid_rate_bounds_remain_runtime_refusals() {
-    for rate in [json!({"limit":0}),json!({"window_ms":0})] {
+    for rate in [json!({"limit":0}), json!({"window_ms":0})] {
         let (config, effective) = resolved(json!({"rate_limit":rate}));
         assert_eq!(effective["scope"], "static-config-only");
         assert!(super::super::infrastructure::build(&config).is_err());
@@ -119,7 +128,8 @@ fn reported_limits_match_runtime_and_baseline_values() {
 
 #[test]
 fn partial_job_policy_uses_shared_defaults_without_merging_duplicate_operations() {
-    let (config, effective) = resolved(json!({"job_policies":[{"operation":"private_job","retry_uncaught_errors":true},{"operation":"second","max_attempts":1}]}));
+    let (config, effective) =
+        resolved(json!({"job_policies":[{"operation":"private_job","retry_uncaught_errors":true},{"operation":"second","max_attempts":1}]}));
     let runtime = super::super::triggers::build_job_policies(&config.job_policies).unwrap();
     assert_eq!(effective["jobPolicy"]["default"]["max_attempts"]["value"], 3);
     assert_eq!(effective["jobPolicy"]["overrides"][0]["max_attempts"], json!({"value":runtime["private_job"].max_attempts,"source":"default"}));

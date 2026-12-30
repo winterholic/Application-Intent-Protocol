@@ -1,7 +1,7 @@
 //! Safe, bounded provenance for existing service configuration.
 //! Parse the original typed document first: a Value roundtrip must never
 //! bypass serde's unknown-field, duplicate-field or null checks.
-use super::{Config, Gate, configuration_from_source, read_bounded, CONFIG_BYTES};
+use super::{CONFIG_BYTES, Config, Gate, configuration_from_source, read_bounded};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -90,10 +90,16 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
         add("socketio", "max_lifetime_ms", json!(socket.max_lifetime.as_millis() as u64));
     }
     fields.insert("rate_limit.enabled".into(), top(&raw, "rate_limit", json!(rate.is_some())));
-    fields.insert("socketio.enabled".into(), entry(json!(socketio.is_some()), match raw.get("socketio") {
-        Some(Value::Object(section)) => source(section.get("enabled")),
-        other => source(other),
-    }));
+    fields.insert(
+        "socketio.enabled".into(),
+        entry(
+            json!(socketio.is_some()),
+            match raw.get("socketio") {
+                Some(Value::Object(section)) => source(section.get("enabled")),
+                other => source(other),
+            },
+        ),
+    );
     fields.insert("wire".into(), top(&raw, "wire", json!(config.wire.deployment_label())));
     fields.insert("object_transfer_lifetime_ms".into(), top(&raw, "object_transfer_lifetime_ms", json!(config.object_transfer_lifetime_ms)));
     fields.insert("developer_diagnostics".into(), top(&raw, "developer_diagnostics", json!(config.developer_diagnostics)));

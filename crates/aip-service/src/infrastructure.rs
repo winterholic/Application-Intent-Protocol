@@ -18,7 +18,11 @@ pub struct DbPoolConfig {
 impl Default for DbPoolConfig {
     fn default() -> Self {
         let defaults = spike_v6_transport::pool::PoolOptions::default();
-        Self { max_size: defaults.max_size, acquire_timeout_ms: defaults.acquire_timeout.as_millis() as u64, idle_timeout_ms: defaults.idle_timeout.as_millis() as u64 }
+        Self {
+            max_size: defaults.max_size,
+            acquire_timeout_ms: defaults.acquire_timeout.as_millis() as u64,
+            idle_timeout_ms: defaults.idle_timeout.as_millis() as u64,
+        }
     }
 }
 impl DbPoolConfig {
