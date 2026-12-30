@@ -890,6 +890,24 @@
     "safe-number-v13/apply": "c8a2228f3f7a650e47fed99188f133dafc95398ba1989db6ab689d4f0d444fa1",
     "safe-number-v13/extensions": "e777b6def6151c4809ed13b44e9ff47f68af711dff2c14aa163abac452392631"
   },
+  "product/tests/fixtures/ordinary-report-utc-boundary/app.aip": {
+    "decimal-string-v13/all-extensions": "0e9718e252d52fcfe9cfbda96a761eb40f581b46ce4258298dc699ec30f9f7f6",
+    "decimal-string-v13/apply": "508d03e584e870e749bdf5c5f71cee98b4ced109823f5ba83ccac1e44253dfe5",
+    "decimal-string-v13/extensions": "c009826ee5fd3c614998699121ebb80d6a519d6836c78ab2f75a5ea5d167aff7",
+    "executionDigest": "a19c54bb2dc9984ebdc72f0b91ed1e0e9603ce3570eb3e9e18d4d7064ddd8707",
+    "safe-number-v13/all-extensions": "04247b33b7cce3724408db2a9f109dece2035ffffbfcaece46ccc03c4d7071be",
+    "safe-number-v13/apply": "a7b6d25a5bd59605fc1858ff0079f52a5509a97e6993412693c6ce6e3e91c52a",
+    "safe-number-v13/extensions": "90ad6ea7c758574c47f765e0b2717391dd7849acb0ae318552500372aff282df"
+  },
+  "product/tests/fixtures/ordinary-restoration-exhibits/app.aip": {
+    "decimal-string-v13/all-extensions": "428529d94e0f76ae9ef7f6ddf5d0a748f1e436155244feb62700bfe53ac7883c",
+    "decimal-string-v13/apply": "07ec432c9e0e4fe945f64a200b16c8094bb84aefc411170ab972d8a280354d8e",
+    "decimal-string-v13/extensions": "8374aa3a059d0c77209cf9156c912b4651bd3fd716da7da8eec0e449dcf91d9d",
+    "executionDigest": "1f0ccc171e035937d3e94325148fb0efb3356aa293120956946786cfc1b9164e",
+    "safe-number-v13/all-extensions": "40c1b9bab48a8339fd762571d17b5b4d46566c9af7536e9990923a46f968b720",
+    "safe-number-v13/apply": "7c28ee455a5c8120266ebfc752a97438a294f799b9ee4ab80b8d9407ddbe3ab6",
+    "safe-number-v13/extensions": "372216fe14edc2ea29d73e4e3bfaa8aaaa3d2dbead918b8c738146dc22658f1a"
+  },
   "product/tests/fixtures/sdk-semantics/app.aip": {
     "decimal-string-v13/all-extensions": "c1c8e6f75fd2de0cafa44cd3023c1938998ed855e50d438d03ba808a3970a55e",
     "decimal-string-v13/apply": "5832989b7853b1f57ddedf84424662ad97e06fea2053dd12e2dd9847bafea120",

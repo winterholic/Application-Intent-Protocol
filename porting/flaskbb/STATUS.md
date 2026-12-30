@@ -306,7 +306,7 @@ CLI·검색 일관성·ban·moderation·provisioning·read·features 원래 suit
 **7.5.3 실DB 결과**:
 - F13: `cli.test.mjs` PASS. `service init` → `seed/install.py`(고정 upstream 그룹 6·설정 4그룹 29건·admin·welcome forum을 fixture 파일에서 읽음) → 재설치 거부(전체 롤백, 행 수 불변) → `principal bind` → serve에서 admin이 Group 6·Setting 29·Welcome topic read → `Category.edit` 후 `service audit list`에 actor·via·before/after → `service migrate` 무변경 계획, 필드 추가 계획(Safe), 승인하지 않은 digest 거부, `--apply` 적용 후 행 보존, 새 정의로 serve → `principal revoke` 뒤 접근 거부. audit는 전이만 기록하며 create는 기록하지 않는다.
 - F14: 위 F-3 시험과 `mail-jobs` 2번째 시험(공급자 장애로 FAILED, `service jobs list --state FAILED`가 payload를 숨김, 복구 뒤 `jobs retry`는 `WIRE.EFFECT_UNKNOWN`으로 거부, 새 key job은 1건 전달). `test_mail_jobs.py` 6 passed.
-- F15: `search.test.mjs` PASS. 색인이 없어 쓰기·수정·숨김·삭제·복원이 즉시 검색에 반영되고 행 정책이 적용되며 재시작 뒤에도 같다. 의미 차이(대소문자 구분 부분 문자열, 순위·토큰화 없음)를 G-4로 고정.
+- F15: 이전 앱별 검색 회귀(이력 05a47ec) PASS. 색인이 없어 쓰기·수정·숨김·삭제·복원이 즉시 검색에 반영되고 행 정책이 적용되며 재시작 뒤에도 같다. 의미 차이(대소문자 구분 부분 문자열, 순위·토큰화 없음)를 G-4로 고정.
 
 **아직 하지 않은 것**: 7.5.4 독립 검증 게이트, Keycloak 브라우저 흐름, clean deployment artifact, i18n, 원본 UI 대조. `cargo fmt --all -- --check`는 이전부터 미통과이고 이번에 다루지 않았다.
 
@@ -601,3 +601,6 @@ F01 read regression은 [porting/flaskbb/tests/aip-read.test.mjs](tests/aip-read.
 
 
 현재 공통 실행계획/JIT/로컬 기한 검증은 crates/aip-migrate/tests/ordinary_visibility_read_plan.rs의 독립 관측소·저수지 보고서로 수행한다. 이전 고비용 앱 쿼리 자체의 원시 비용 및 측정치는 위 역사적 기록과 Git 이력 5c8c203에서 확인하며, 동일 수치 또는 원본 ORM 동등성을 주장하지 않는다.
+
+
+현재 필수 공통 부분문자열 검색·부모/자식 공개 범위·쓰기 후 일관성 시험은 독립적인 product/tests/ordinary-restoration-exhibit-search-native.test.mjs이다. 원래 앱 UI 검색 필드/형식과 이메일 비공개 필터 검증, 원본 전문검색의 차이는 별도 기존 시험에 남아 있다. 역사적 앱별 원시 시험은 Git 이력 05a47ec 참조.
