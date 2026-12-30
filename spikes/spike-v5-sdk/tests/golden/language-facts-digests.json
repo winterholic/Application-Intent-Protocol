@@ -391,6 +391,10 @@
     "executionDigest": "596ec772408f01babbf1a10656c7a9f32cbacf739f9ff54dea120f1e12b2d07e",
     "sourceSha256": "4d3e0268f3b25b087be24799112ddef07db1bc99b606cdbb28920d76a6880ebc"
   },
+  "product/tests/fixtures/ordinary-adopted-read-ranges/app.aip": {
+    "executionDigest": "1bb6e253a97bdcb4c52e40795150948bf616d8af6163fbc5a133a06ceee91cc4",
+    "sourceSha256": "dbf53ac928eba83338ff22294cc06659e575d6ec9d1bce9ca51acb7e107d5c5c"
+  },
   "product/tests/fixtures/ordinary-artifact-projection/app.aip": {
     "executionDigest": "83ae9a1c3f50f50ce8b8f33cda6532fd53aa167755994db0a1fe7ab57a89babd",
     "sourceSha256": "9d9a384a40ad2b3da01c5d7b670f8e09b42d5518ac76edea81a58f55dbc902e8"

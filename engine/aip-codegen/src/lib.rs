@@ -767,6 +767,30 @@ fn scalar_descriptor(facts: &Value, ty: &str, redacted: bool) -> Value {
     descriptor
 }
 
+// Stored Int/Text fields have an existing declared range in execution facts.
+// Keep the historically hashed public descriptor unchanged; only generated
+// consumer validation needs the exact range.
+fn stored_read_range(field: &Value) -> Option<[i64; 2]> {
+    let ty = field["ty"].as_str()?.trim_end_matches('?');
+    if !matches!(ty, "Int" | "Text") {
+        return None;
+    }
+    let range = field["range"].as_array()?;
+    if range.len() != 2 {
+        return None;
+    }
+    Some([range[0].as_i64()?, range[1].as_i64()?])
+}
+
+fn js_read_range(field: &Value) -> Option<[i64; 2]> {
+    const MAX_SAFE: i64 = 9_007_199_254_740_991;
+    let [lo, hi] = stored_read_range(field)?;
+    let min = if field["ty"].as_str()?.trim_end_matches('?') == "Text" { 0 } else { -MAX_SAFE };
+    let (lo, hi) = (lo.max(min), hi.min(MAX_SAFE));
+    // No representable JS value satisfies a disjoint declared domain.
+    Some(if lo <= hi { [lo, hi] } else { [1, 0] })
+}
+
 /// Shared generated read descriptors for local author tooling. Not a runtime authorization catalog.
 pub fn read_descriptors(facts: &Value) -> Value {
     let mut resources = serde_json::Map::new();
@@ -983,6 +1007,48 @@ pub fn contract_fingerprint_with_all_extensions(facts: &Value, wire: IdWire) -> 
     fingerprint_of(&contract_ts_with_all_extensions(facts, wire))
 }
 
+// A generated binding may use richer, private validation metadata without
+// rewriting the exported historical readDescriptors or its fingerprint.
+fn binding_read_descriptors(module: &mut String, facts: &Value) -> &'static str {
+    let descriptors = read_descriptors(facts);
+    let mut entries = Vec::new();
+    for (resource, descriptor) in descriptors.as_object().into_iter().flatten() {
+        let rf = &facts["resources"][resource];
+        let ranges: Vec<_> = descriptor["fields"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(name, _)| rf["exposeRead"]["select"][*name] != "aggregate")
+            .filter_map(|(name, _)| Some((name, js_read_range(&rf["fields"][name])?)))
+            .collect();
+        if ranges.is_empty() {
+            continue;
+        }
+        let mut entry = format!("  [{resource:?}]: {{ ...readDescriptors[{resource:?}], fields: {{ ...readDescriptors[{resource:?}].fields,");
+        for (field, range) in &ranges {
+            write!(entry, " [{field:?}]: {{ ...readDescriptors[{resource:?}].fields[{field:?}], range: [{}, {}] }},", range[0], range[1]).unwrap();
+        }
+        entry.push_str(" }");
+        let window_ranges: Vec<_> = ranges.iter().filter(|(field, _)| descriptor["window"]["fields"].get(*field).is_some()).collect();
+        if !window_ranges.is_empty() {
+            write!(entry, ", window: {{ ...readDescriptors[{resource:?}].window, fields: {{ ...readDescriptors[{resource:?}].window.fields,")
+                .unwrap();
+            for (field, range) in window_ranges {
+                write!(entry, " [{field:?}]: {{ ...readDescriptors[{resource:?}].window.fields[{field:?}], range: [{}, {}] }},", range[0], range[1])
+                    .unwrap();
+            }
+            entry.push_str(" } }");
+        }
+        entry.push_str(" },");
+        entries.push(entry);
+    }
+    if entries.is_empty() {
+        return "readDescriptors";
+    }
+    writeln!(module, "const validationReadDescriptors = {{\n  ...readDescriptors,\n{}\n}} as const;", entries.join("\n")).unwrap();
+    "validationReadDescriptors"
+}
+
 pub fn contract_module_with_all_extensions(facts: &Value, binding_import: &str, wire: IdWire) -> String {
     if facts["operations"].as_object().is_some_and(|operations| !operations.is_empty()) {
         return operation_binding_module(facts, binding_import, wire, true);
@@ -997,7 +1063,8 @@ pub fn contract_module_with_all_extensions(facts: &Value, binding_import: &str, 
     let (import_more, suffix) = write_binding(facts);
     writeln!(module, "\nimport type {{ PrototypeBinding{import_more} }} from {import};").unwrap();
     writeln!(module, "export const contractFingerprint = \"{fingerprint}\";").unwrap();
-    writeln!(module, "export const contract: PrototypeBinding<Contract, ApplyContract, ExtensionContract, WriteExtensionContract>{suffix} = {{ {identity}fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors, writeExtensions: writeExtensionDescriptors{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
+    let reader = binding_read_descriptors(&mut module, facts);
+    writeln!(module, "export const contract: PrototypeBinding<Contract, ApplyContract, ExtensionContract, WriteExtensionContract>{suffix} = {{ {identity}fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: {reader}, writeExtensions: writeExtensionDescriptors{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
     module
 }
 
@@ -1012,7 +1079,8 @@ pub fn contract_module_with_extensions(facts: &Value, binding_import: &str, wire
     let (import_more, suffix) = write_binding(facts);
     writeln!(module, "\nimport type {{ ExtensionBinding{import_more} }} from {import};").unwrap();
     writeln!(module, "export const contractFingerprint = \"{fingerprint}\";").unwrap();
-    writeln!(module, "export const contract: ExtensionBinding<Contract, ApplyContract, ExtensionContract>{suffix} = {{ {identity}fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
+    let reader = binding_read_descriptors(&mut module, facts);
+    writeln!(module, "export const contract: ExtensionBinding<Contract, ApplyContract, ExtensionContract>{suffix} = {{ {identity}fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: {reader}{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
     module
 }
 
@@ -1027,7 +1095,8 @@ fn operation_binding_module(facts: &Value, binding_import: &str, wire: IdWire, a
     let (import_more, suffix) = write_binding(facts);
     writeln!(module, "\nimport type {{ OperationBinding{import_more} }} from {import};").unwrap();
     writeln!(module, "export const contractFingerprint = \"{fingerprint}\";").unwrap();
-    writeln!(module, "export const contract: OperationBinding<Contract, ApplyContract, ExtensionContract, {writes_type}, OperationContract>{suffix} = {{ {identity}fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors, operations: operationDescriptors{writes}{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
+    let reader = binding_read_descriptors(&mut module, facts);
+    writeln!(module, "export const contract: OperationBinding<Contract, ApplyContract, ExtensionContract, {writes_type}, OperationContract>{suffix} = {{ {identity}fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: {reader}, operations: operationDescriptors{writes}{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
     module
 }
 

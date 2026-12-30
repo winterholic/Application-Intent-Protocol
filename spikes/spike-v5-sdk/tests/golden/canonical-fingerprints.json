@@ -881,6 +881,15 @@
     "safe-number-v13/apply": "a9ed8f21334a37746968691cea906ff92b78708efa496644c0dba4110c6d7441",
     "safe-number-v13/extensions": "f11e69da843074bd298ef21dbaf371f058fb1337494bfdc5c703fe5775d4d2e7"
   },
+  "product/tests/fixtures/ordinary-adopted-read-ranges/app.aip": {
+    "decimal-string-v13/all-extensions": "12bed2738d389b671a4ea927401518d363879759a1fe65c1d4e07bfb5941dd66",
+    "decimal-string-v13/apply": "c74900a13bd2508f6ad47e1300e5b307ab57d630f07bae699468ce84fc22d49c",
+    "decimal-string-v13/extensions": "d2233b5d67cfddac549965c7405fe994e1955fdc8e60d5aa0fcf54e0c105fd45",
+    "executionDigest": "1bb6e253a97bdcb4c52e40795150948bf616d8af6163fbc5a133a06ceee91cc4",
+    "safe-number-v13/all-extensions": "f6ccf2a2f160510e43984af3185a15d141a3c99ef63936de3986d5ca71325ff7",
+    "safe-number-v13/apply": "98f854b896501aa5e51349d2f30fe1bb3dcc5067c9f01e60dcd4fdf98d952558",
+    "safe-number-v13/extensions": "37ff65911263a4453dbf857031bc8f81b13fde2408cb5c6c3e37adb2592475ad"
+  },
   "product/tests/fixtures/ordinary-artifact-projection/app.aip": {
     "decimal-string-v13/all-extensions": "91983f1844a113f9af5eb9323caef67390535f71e8175a0c3aac533c10813ad2",
     "decimal-string-v13/apply": "a353d81b29699fcabb1206bee92a9f3c38b87accc89f8a8a871c6212af6df401",

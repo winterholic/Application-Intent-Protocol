@@ -1,0 +1,13 @@
+resource Registrar { fields { id: Id } rows read when true }
+actor Registrar
+resource Measurement {
+  fields { id: Id; quantity: Int(0..10); label: Text(1..4); note: Text(1..4)?; visible: Bool }
+  rows read when visible = true
+  expose read {
+    select id, quantity, label, note
+    filter id.eq
+    sort id, quantity
+    window position = rank order quantity desc
+    budget { rows 20; depth 1; deadline 2s; cost 1000; windowRows 50 }
+  }
+}

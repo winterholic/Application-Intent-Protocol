@@ -187,14 +187,14 @@ fn add_row_key(row: &mut Vec<(String, Vec<String>)>, key: &str, ty: String) {
 
 /// The read descriptors the generated `read_<resource>` helpers validate rows against (the part of the TypeScript `readDescriptors` a
 /// row check needs: scalar types, relations and limits; the report and window definitions stay out).
-fn stored_int_read_descriptor(descriptor: &mut Value, field: &Value) {
+fn stored_read_descriptor(descriptor: &mut Value, field: &Value) {
     // Private Python output metadata: integer storage is exact signed i64,
     // unlike callable numeric results and JavaScript numbers.
     if descriptor["type"] == "Int" && field["ty"].as_str().is_some_and(|ty| ty.trim_end_matches('?') == "Int") {
         descriptor["storedInt"] = Value::Bool(true);
-        if let Some(range) = field.get("range").filter(|value| value.is_array()) {
-            descriptor["range"] = range.clone();
-        }
+    }
+    if let Some(range) = super::stored_read_range(field) {
+        descriptor["range"] = serde_json::json!(range);
     }
 }
 
@@ -211,7 +211,7 @@ fn push_read_descriptors(s: &mut String, desc: &Value, facts: &Value) {
             if let Some(fields) = kept.get_mut("fields").and_then(Value::as_object_mut) {
                 for (name, descriptor) in fields {
                     if facts["resources"][res]["exposeRead"]["select"][name] != "aggregate" {
-                        stored_int_read_descriptor(descriptor, &facts["resources"][res]["fields"][name]);
+                        stored_read_descriptor(descriptor, &facts["resources"][res]["fields"][name]);
                     }
                 }
             }
@@ -481,7 +481,7 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                 .iter()
                 .map(|(name, ty)| {
                     let mut descriptor = super::scalar_descriptor(facts, ty, false);
-                    stored_int_read_descriptor(&mut descriptor, &rf["fields"][name]);
+                    stored_read_descriptor(&mut descriptor, &rf["fields"][name]);
                     (name.clone(), descriptor)
                 })
                 .collect();
@@ -496,10 +496,11 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                 })
                 .collect();
             let max_rows = rf["exposeRead"]["budget"]["rows"].as_i64().unwrap_or(0);
-            // Only stored Int/Time fields need read-domain dispatch; computed ranks and sums retain
+            // Only stored Int/Time and ranged fields need read-domain dispatch; computed ranks and sums retain
             // the generic operation result contract, even when projected beside those fields.
-            let stored_projection = if fields.values().any(|field| field["type"] == "Time" || field["storedInt"] == true) {
-                "    if any(spec[\"fields\"][name][\"type\"] == \"Time\" or spec[\"fields\"][name].get(\"storedInt\") is True for name in select):\n        return [cast({row_name}, _validate_window_output(row, fields, ID_WIRE, select)) for row in rows]\n".replace("{row_name}", &row_name)
+            let stored_projection = if fields.values().any(|field| field["type"] == "Time" || field["storedInt"] == true || field["range"].is_array())
+            {
+                "    if any(spec[\"fields\"][name][\"type\"] == \"Time\" or spec[\"fields\"][name].get(\"storedInt\") is True or \"range\" in spec[\"fields\"][name] for name in select):\n        return [cast({row_name}, _validate_window_output(row, fields, ID_WIRE, select)) for row in rows]\n".replace("{row_name}", &row_name)
             } else {
                 String::new()
             };
