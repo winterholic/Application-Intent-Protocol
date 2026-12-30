@@ -67,5 +67,21 @@ class EngineOwnershipTests(unittest.TestCase):
         self.assertEqual(errors(cli + [runtime], "aip-cli", poc_runtime=True), [])
 
 
+class StaticEngineOwnershipTests(unittest.TestCase):
+    def test_advisory_graph_has_only_definition_and_self(self):
+        scope = "spike-v11-dev-checks"
+        for historical in (False, True):
+            with self.subTest(historical=historical):
+                owner = "spikes/spike-v11-dev-checks" if historical else "engine/aip-dev-checks"
+                lines = [entry(scope, owner), entry("spike-v1-fixture", "engine/aip-definition"),
+                         "serde_json v1.0.151", "serde_json v1.0.151 (*)"]
+                self.assertEqual(guard.check_static_tree("\n".join(lines), scope, historical=historical), [])
+                for bad in (entry("spike-v2-read", "engine/aip-read"),
+                            entry("spike-v5-sdk", "engine/aip-codegen"),
+                            "tokio-postgres v0.7.18", "tokio v1.53.1"):
+                    self.assertTrue(guard.check_static_tree("\n".join(lines + [bad]), scope, historical=historical))
+                self.assertTrue(guard.check_static_tree("\n".join(lines[1:]), scope, historical=historical))
+
+
 if __name__ == "__main__":
     unittest.main()

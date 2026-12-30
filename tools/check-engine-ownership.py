@@ -55,6 +55,34 @@ def check_tree(output: str, scope: str = "aip-cli", *, poc_runtime: bool = False
     return errors
 
 
+def check_static_tree(output: str, scope: str, *, historical: bool = False) -> list[str]:
+    """The pure static engines may only depend on their own definition facts."""
+    expected = {
+        "spike-v1-fixture": ROOT / "engine/aip-definition",
+        scope: ROOT / ("spikes" if historical else "engine") / (scope if historical else OWNERS[scope]),
+    }
+    seen = {}
+    errors = []
+    for line in output.splitlines():
+        match = re.fullmatch(r"(\S+) v\S+(?: \((.+?)\))?(?: \(\*\))?", line.strip())
+        if not match:
+            continue
+        name, path = match.groups()
+        if path == "*":
+            path = None
+        if name.startswith(("tokio", "postgres", "mysql", "mongodb", "redis")):
+            errors.append(f"{scope}: static engine acquired runtime package {name}")
+        if path:
+            location = Path(path).resolve()
+            seen.setdefault(name, set()).add(location)
+    for name, location in expected.items():
+        if seen.get(name) != {location}:
+            errors.append(f"{scope}: expected only {name} at {location}")
+    for name in seen.keys() - expected.keys():
+        errors.append(f"{scope}: unexpected local dependency {name}")
+    return errors
+
+
 def check_sources() -> list[str]:
     errors = []
     for name, owner in OWNERS.items():
@@ -103,6 +131,23 @@ def main() -> int:
             errors.extend(f"{row}: {error}" for error in findings)
             if not findings:
                 print(f"{row}: seven formal engine owners, protocol identity and PoC/test boundaries verified")
+    # Inspect the advisory library independently: an aggregate service graph
+    # already contains read and codegen, which would hide accidental coupling.
+    for scope in ("spike-v11-dev-checks",):
+        for historical in (False, True):
+            command = ["cargo", "tree", "--locked"]
+            command += (["--manifest-path", f"spikes/{scope}/Cargo.toml"]
+                        if historical else ["-p", scope])
+            command += ["-e", "normal,build", "--prefix", "none", "--format", "{p}"]
+            result = subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
+            label = f"{scope}/{'historical' if historical else 'product'}-static"
+            if result.returncode:
+                errors.append(f"{label}: cargo tree failed: {result.stderr[-2000:]}")
+                continue
+            findings = check_static_tree(result.stdout, scope, historical=historical)
+            errors.extend(f"{label}: {error}" for error in findings)
+            if not findings:
+                print(f"{label}: definition-only static dependency closure verified")
     for error in errors:
         print(error, file=sys.stderr)
     return int(bool(errors))

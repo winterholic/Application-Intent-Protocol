@@ -13,15 +13,15 @@ path = "../../engine/aip-dev-checks/src/lib.rs"
 
 [dependencies]
 spike-v1-fixture = { path = "../../engine/aip-definition" }
-spike-v2-read = { path = "../../engine/aip-read" }
-spike-v5-sdk = { path = "../../engine/aip-codegen" }
 serde_json = "1.0.151"
-tokio = { version = "1.53.1", features = ["rt", "macros"] }
-tokio-postgres = "0.7.18"
 
-# 전체 DWARF 대신 줄 정보만 남겨 target 용량을 줄인다.
+# Existing integration tests still run actual read planning, binding generation
+# and PostgreSQL. These are not dependencies of the product advisory library.
 [dev-dependencies]
 spike-v2-read = { path = "../../engine/aip-read", features = ["test-db"] }
+spike-v5-sdk = { path = "../../engine/aip-codegen" }
+tokio = { version = "1.53.1", features = ["rt", "macros"] }
+tokio-postgres = "0.7.18"
 
 [profile.dev]
 debug = "line-tables-only"
