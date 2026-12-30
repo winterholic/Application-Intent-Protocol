@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { buildQueue } from "./product-standard-queue.mjs";
 
 function controls(build) {
-  const task=(id,status="BASELINE_REVIEW",dependencies=[],priority="P0")=>({id,status,dependencies,priority,historicalIds:[]});
+  const task=(id,status="BASELINE_REVIEW",dependencies=[],priority="P0")=>({id,status,dependencies,priority,historicalIds:[],title:"Task "+id,acceptance:"Acceptance "+id,verification:"Verification "+id});
   const audit=items=>({errors:[],items});
   const check=(ok,message)=>{if(!ok)throw new Error(message)};
   const fails=(fn,part)=>{try{fn()}catch(e){check(String(e.message).includes(part),String(e.message));return}throw new Error("expected failure: "+part)};
@@ -22,13 +22,15 @@ function controls(build) {
     ["cycle fails",()=>fails(()=>build(audit([task("A-01","TODO",["B-01"]),task("B-01","TODO",["A-01"])])),"Dependency cycle")],
     ["P0 to P1 inversion fails",()=>fails(()=>build(audit([task("A-01","TODO",["B-01"]),task("B-01","TODO",[],"P1")])),"Priority inversion")],
     ["unknown status fails",()=>fails(()=>build(audit([task("A-01","MAGIC")])),"Invalid or duplicate")],
+    ["missing task details fail",()=>fails(()=>build(audit([{...task("A-01"),acceptance:""}])),"Missing task metadata")],
+    ["task map preserves full criteria",()=>{const q=build(audit([task("ARCH-01"),task("AUTH-01","TODO",["ARCH-01"])]));const row=q.taskMap["AUTH-01"];check(row.title==="Task AUTH-01"&&row.acceptance==="Acceptance AUTH-01"&&row.verification==="Verification AUTH-01"&&row.acceptanceBlockedBy[0]==="ARCH-01","map metadata");check(Object.keys(q.taskMap).length===2,"map coverage");}],
   ];
   for(const [,run] of cases)run();
   return cases.map(([name])=>name);
 }
 
 test("queue controls preserve prioritization, dependencies and acceptance boundaries",()=>{
-  assert.equal(controls(buildQueue).length,12);
+  assert.equal(controls(buildQueue).length,14);
 });
 test("real checklist produces every task exactly once without changing acceptance state",()=>{
   const path=fileURLToPath(new URL("./plan-product-standard.mjs",import.meta.url));
@@ -43,6 +45,14 @@ test("real checklist produces every task exactly once without changing acceptanc
   assert.equal(scheduled.length+queue.byLane.done+queue.byLane.blocked+queue.byLane.deferred,103);
   assert.equal(queue.openP0.length,queue.items.filter(r=>r.priority==="P0"&&r.status!=="DONE").length);
   assert.equal(queue.disclaimer.includes("No state or release approval"),true);
+  assert.equal(Object.keys(queue.taskMap).length,103);
+  for (const row of queue.items) {
+    const mapped=queue.taskMap[row.id];
+    assert.ok(mapped.title && mapped.acceptance && mapped.verification,row.id);
+    assert.deepEqual(mapped.dependencies,row.dependencies);
+    assert.equal(mapped.status,row.status);
+    assert.equal(mapped.acceptance,row.acceptance);
+  }
 });
 test("invalid options do not start a planning run",()=>{
   const path=fileURLToPath(new URL("./plan-product-standard.mjs",import.meta.url));
