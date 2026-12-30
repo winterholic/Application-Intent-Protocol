@@ -200,9 +200,9 @@ AIP 대응: `service` CLI에는 비즈니스 전이를 실행하는 명령이 �
 
 포팅은 `/search`와 같은 GET `?q=`로 받는다(원본 POST가 아니라 포팅 내 규칙을 따름). `ui/search_fields.py`의 질의 검증을 `validate_query`로 분리해 `/search`와 공유하고, 유효한 질의는 선언된 `User.username.contains` 필터(`app.aip` 122행, 선언 변경 없음) 하나로 읽고 `Members matching "…"` 머리말을 단다. 무효한 질의는 원본처럼 오류와 함께 전체 목록을 다시 보여주고, `q`가 없으면 기존 전체 목록 그대로다. 이메일로는 검색하지 않고(G-4 oracle 제외 유지) 대소문자를 구분한다(Whoosh 동등성은 별도 잔여 항목).
 
-RED→GREEN: 단위 2건이 구현 전 실패(필터 없음 KeyError 1·길이 오류 미표시 3 subtest)했고 구현 뒤 `test_ui_host`+`test_mail_jobs` 35/35를 DB 없이 로컬에서 직접 실행해 통과했다. 신규 실DB `users-search.test.mjs`(이름 일치·공유 부분문자열·대소문자 고정·이메일 불가·무효 질의 전체목록 폴백)는 `node --check` 통과, 로컬 실DB는 검증 샌드박스의 사용자 조회 차단(`initdb: 501 UID를 찾을 수 없음`, 1회 기록 후 미재시도)으로 미실행이며 `worker-jobs-linux.yml` Revalidate 단계에 등록해 Linux CI로 판정한다.
+RED→GREEN: 단위 2건이 구현 전 실패(필터 없음 KeyError 1·길이 오류 미표시 3 subtest)했고 구현 뒤 `test_ui_host`+`test_mail_jobs` 35/35를 DB 없이 로컬에서 직접 실행해 통과했다. 신규 실DB 이전 앱별 회원 검색 회귀(이력 2dcebe8)(이름 일치·공유 부분문자열·대소문자 고정·이메일 불가·무효 질의 전체목록 폴백)는 `node --check` 통과, 로컬 실DB는 검증 샌드박스의 사용자 조회 차단(`initdb: 501 UID를 찾을 수 없음`, 1회 기록 후 미재시도)으로 미실행이며 `worker-jobs-linux.yml` Revalidate 단계에 등록해 Linux CI로 판정한다.
 
-CI 경과(공개 API 확인, gh 미인증): 890b02c의 worker-jobs(run 39307000950)는 Revalidate 단계에서 실패했고 같은 run의 unittest 단계(신규 단위 2건 포함)는 통과했다. logs API 403·빈 annotations/output으로 실패 시험을 특정하지 못했고, 직전 4개 커밋의 worker-jobs는 연속 성공이었다. 빈 커밋 재기동(28ce6d6)은 paths 필터에 걸려 worker-jobs가 기동하지 않았다. 동일 코드의 문서 갱신 재기동(d2e4c03, run 39309709948)도 Revalidate에서 실패해 2연속 실패이며, 신규 `users-search.test.mjs`가 유력 용의자이나 로그 없이는 미확정이다(단정하지 않음). 로컬 PG도 샌드박스 차단이라 재현 불가. 다음 단계: gh 인증 환경에서 run 39309709948의 Revalidate 로그로 실패 시험을 특정한다. 이 항목은 CI 판정까지 미완료로 유지한다.
+CI 경과(공개 API 확인, gh 미인증): 890b02c의 worker-jobs(run 39307000950)는 Revalidate 단계에서 실패했고 같은 run의 unittest 단계(신규 단위 2건 포함)는 통과했다. logs API 403·빈 annotations/output으로 실패 시험을 특정하지 못했고, 직전 4개 커밋의 worker-jobs는 연속 성공이었다. 빈 커밋 재기동(28ce6d6)은 paths 필터에 걸려 worker-jobs가 기동하지 않았다. 동일 코드의 문서 갱신 재기동(d2e4c03, run 39309709948)도 Revalidate에서 실패해 2연속 실패이며, 신규 이전 앱별 회원 검색 회귀(이력 2dcebe8)가 유력 용의자이나 로그 없이는 미확정이다(단정하지 않음). 로컬 PG도 샌드박스 차단이라 재현 불가. 다음 단계: gh 인증 환경에서 run 39309709948의 Revalidate 로그로 실패 시험을 특정한다. 이 항목은 CI 판정까지 미완료로 유지한다.
 
 ## 2026-10-20 F15 검색 색인 필드·질의 검증 동등화 — 구현됨, 실DB 로컬 통과, Linux CI 판정 대기
 
@@ -210,7 +210,7 @@ CI 경과(공개 API 확인, gh 미인증): 890b02c의 worker-jobs(run 393070009
 
 `app.aip`에 `Topic.username`·`Post.username`·`Post.modified_by`·`Forum.description` `contains` 필터를 추가하고(`service check` ok), 렌더러 `ui/search_fields.py`가 타입별 필드마다 한 번씩 읽어 id로 병합한다. 질의가 공백뿐이거나 3자 미만·50자 초과, 알 수 없는 타입이면 읽기 없이 오류를 표시한다(오류 문구는 포팅 자체 문구이며 WTForms 기본 문구와의 일치는 확인하지 않았다). User `email` 필터는 `service check`를 통과하지만 이메일 탐지 oracle이 되어 선언하지 않았고, Topic 첫 글 본문은 필터 경로가 없어 제외했다. 근거와 결정 항목은 [PRODUCT-GAPS G-4](PRODUCT-GAPS.md)에 있다. Whoosh의 대소문자 무시·토큰화·순위 동등성은 core 필터 연산이 필요해 계속 미구현이다.
 
-RED→GREEN: 실DB 신규 `search-fields.test.mjs`는 변경 전 `WIRE.FILTER_NOT_ALLOWED`로 실패했고 변경 뒤 통과했다. Python `test_ui_host.py`는 5건이 실패한 뒤 `test_ui_host`+`test_mail_jobs` 33건이 통과했다(기존 `test_search_route_invokes_aip_filters`는 필드별 읽기를 기대하도록 바꿨다). 인접 실DB `contract`·`search`·`aip-read`·`features`·`moderation`·`unread-cutoff` 통과. 신규 시험은 `worker-jobs-linux.yml` Revalidate 단계에 등록했고 Linux CI 결과는 push 뒤 확인한다.
+RED→GREEN: 실DB 신규 이전 앱별 필드 검색 회귀(이력 2dcebe8)는 변경 전 `WIRE.FILTER_NOT_ALLOWED`로 실패했고 변경 뒤 통과했다. Python `test_ui_host.py`는 5건이 실패한 뒤 `test_ui_host`+`test_mail_jobs` 33건이 통과했다(기존 `test_search_route_invokes_aip_filters`는 필드별 읽기를 기대하도록 바꿨다). 인접 실DB `contract`·`search`·`aip-read`·`features`·`moderation`·`unread-cutoff` 통과. 신규 시험은 `worker-jobs-linux.yml` Revalidate 단계에 등록했고 Linux CI 결과는 push 뒤 확인한다.
 
 ## 2026-10-20 F14 토큰 라이프사이클 — 미구현 고정과 설계안 (G-13)
 

@@ -1,0 +1,33 @@
+// Independent laboratory reference registry. Directory handles are public to
+// authenticated contributors; private contact addresses are never selected or
+// filtered. Samples and annotations support declared exact substring fields.
+actor Contributor
+resource Contributor {
+  fields { id: Id; handle: Text(1..60); contact: Text(1..120); editor: Bool }
+  unique handle
+  rows read when actor != null
+  expose read { select id,handle; filter handle.contains; sort id; budget { rows 30; depth 1; cost 500; deadline 2s } }
+}
+resource Collection {
+  fields { id: Id; label: Text(1..80); description: Text(1..200) }
+  rows read when actor != null
+  expose read { select id,label,description; filter label.contains,description.contains; sort id; budget { rows 30; depth 1; cost 500; deadline 2s } }
+}
+resource ReferenceSample {
+  fields { id: Id; collection: Collection; author: Contributor; author_handle: Text(1..60); title: Text(1..100); catalogued: Bool }
+  rows read when actor != null and catalogued = true
+  expose read { select id,title,author_handle; filter title.contains,author_handle.contains; sort id; budget { rows 30; depth 1; cost 500; deadline 2s } }
+}
+resource Annotation {
+  fields { id: Id; sample: ReferenceSample; author: Contributor; author_handle: Text(1..60); editor_handle: Text(1..60)?; content: Text(1..200); revision: Int(0..100000) }
+  rows read when actor != null and sample.catalogued = true
+  expose read { select id,content,author_handle,editor_handle,revision; filter content.contains,author_handle.contains,editor_handle.contains; sort id; budget { rows 30; depth 1; cost 500; deadline 2s } }
+  transition revise {
+    allow actor.editor = true and sample.catalogued = true
+    from true
+    patch content
+    expect revision
+    to revision = revision + 1, editor_handle = actor.handle
+  }
+  expose apply revise { target id; bulk maxRows 1 }
+}
