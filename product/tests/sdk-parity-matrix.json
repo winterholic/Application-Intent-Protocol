@@ -7,6 +7,12 @@
     { "id": "replace-session", "area": "session", "ts": ["client.replaceSession"], "python": ["client.replace_session"], "status": "tested", "proof": [
       { "file": "spikes/spike-v6-transport/client/session.test.ts", "contains": "replaceSession" },
       { "file": "product/tests/python_sdk_test.py", "contains": "replace_session" } ] },
+    { "id": "check-session", "area": "session", "ts": ["client.checkSession"], "python": ["client.check_session"], "status": "tested", "proof": [
+      { "file": "spikes/spike-v6-transport/client/session.test.ts", "contains": "client.checkSession()" },
+      { "file": "product/tests/python_sdk_test.py", "contains": "test_fresh_session_observation_preserves_bound_actor" },
+      { "file": "product/tests/ordinary-reading-room-session-native.test.mjs", "contains": "reader.checkSession()" },
+      { "file": "product/tests/ordinary-reading-room-session-native.test.mjs", "contains": "client.check_session()" } ],
+      "note": "Explicit fresh session observation, including refusal and same-actor renewal; not a new canned wire scenario." },
     { "id": "transport-options", "area": "session", "ts": [], "python": ["option:transport", "option:timeout"], "status": "idiom", "reason": "TypeScript takes the fetch implementation as the fourth connect argument and per-call AbortSignals; Python takes an injectable transport callable and one client timeout. Both bound the response size (32 MiB) and refuse redirects." },
     { "id": "delegation", "area": "authorization", "ts": ["export:onBehalfOf"], "python": ["option:on_behalf_of"], "status": "wire-parity", "scenarios": ["delegation"], "note": "x-aip-on-behalf-of goes to exactly /read, /apply, /extension and /jobs/enqueue in both" },
     { "id": "tenant", "area": "authorization", "ts": ["export:withTenant"], "python": ["option:tenant"], "status": "wire-parity", "scenarios": ["tenant"], "note": "x-aip-tenant goes to exactly /read, /apply, /status, /extension and /operation in both" },
@@ -21,8 +27,8 @@
     { "id": "read", "area": "read", "ts": ["client.read"], "python": ["client.read"], "status": "wire-parity", "scenarios": ["read", "read-refused", "read-contract-mismatch"] },
     { "id": "aggregate", "area": "read", "ts": ["client.aggregate", "client.aggregateDecimal"], "python": ["client.aggregate", "client.aggregate_decimal"], "status": "wire-parity", "scenarios": ["aggregate", "aggregate-decimal"] },
     { "id": "report-window", "area": "read", "ts": ["client.report", "client.window"], "python": [], "status": "generated", "reason": "Python has no static binding; `aip service gen --lang python` emits report_<resource>() and window_<resource>() helpers that validate the same declared options and rows (SDK.md, DATA-04/DATA-14). Both use the plain read route.", "proof": [
-      { "file": "spikes/spike-v5-sdk/src/python.rs", "contains": "def report_{}" },
-      { "file": "spikes/spike-v5-sdk/src/python.rs", "contains": "def window_{snake}" },
+      { "file": "engine/aip-codegen/src/python.rs", "contains": "def report_{}" },
+      { "file": "engine/aip-codegen/src/python.rs", "contains": "def window_{snake}" },
       { "file": "spikes/spike-v5-sdk/tests/grouped_report_codegen.rs", "contains": "report_" },
       { "file": "spikes/spike-v5-sdk/tests/window_codegen.rs", "contains": "window" } ] },
     { "id": "read-subscribe", "area": "read", "ts": ["client.subscribeRead", "client.subscribeReadWebSocket"], "python": ["client.subscribe_read", "client.subscribe_read_websocket"], "status": "tested", "proof": [
@@ -65,7 +71,10 @@
     { "id": "compat-coexistence", "area": "compatibility", "ts": ["export:connectCompatibility"], "python": ["export:connect_compatibility", "export:CompatibilityClient"], "status": "tested", "proof": [
       { "file": "product/tests/compat-coexistence.test.mjs", "contains": "connectCompatibility(" },
       { "file": "product/tests/compat-coexistence.test.mjs", "contains": "connect_compatibility(" } ] },
-    { "id": "errors", "area": "errors", "ts": [], "python": ["export:AipError", "export:ExtensionRejected", "export:ScopeConflict", "export:extension_rejection"], "status": "idiom", "reason": "TypeScript throws plain Errors carrying code, requestId and retry (and the ScopeChanged error class by name); a business rejection of a write extension is a result variant. Python raises AipError subclasses with the same code, request_id and retry. Codes and retry guidance are identical, proven by failure-contract-parity.test.mjs and the read-refused/read-contract-mismatch scenarios." },
+    { "id": "scope-conflict", "area": "errors", "ts": ["export:ScopeConflict"], "python": ["export:ScopeConflict"], "status": "tested", "proof": [
+      { "file": "spikes/spike-v6-transport/client/session.test.ts", "contains": "e.code === \"CLIENT.SCOPE_CONFLICT\"" },
+      { "file": "product/tests/python_sdk_test.py", "contains": "self.assertRaises(ScopeConflict)" } ] },
+    { "id": "errors", "area": "errors", "ts": ["export:ScopeChanged"], "python": ["export:AipError", "export:ExtensionRejected", "export:extension_rejection"], "status": "idiom", "reason": "TypeScript throws Errors carrying code, requestId and retry; its named ScopeChanged class carries CLIENT.SCOPE_CHANGED, which Python raises as an AipError with that code; a business rejection of a write extension is a result variant. Python raises AipError subclasses with the same code, request_id and retry. Codes and retry guidance are identical, proven by failure-contract-parity.test.mjs and the read-refused/read-contract-mismatch scenarios." },
     { "id": "bundle-handle", "area": "write", "ts": [], "python": ["export:created"], "status": "idiom", "reason": "Python names an earlier create in a bundle with created(i); TypeScript's builder returns a handle from b.create(). Both serialize to {created: i} (bundle scenario)." },
     { "id": "output-validation", "area": "operation", "ts": [], "python": ["export:validate_operation_output"], "status": "idiom", "reason": "TypeScript validates operation outputs inside the typed client from binding descriptors; the dynamic Python client exposes the same validator for generated helpers (call_<op>)." },
     { "id": "read-row-validation", "area": "read", "ts": [], "python": ["export:validate_read_rows"], "status": "idiom", "reason": "TypeScript checks every typed read row against the binding's readDescriptors inside the typed client (validateReadRows); the Python client is dynamic, so the generated read_<resource>() helper calls validate_read_rows with the same descriptors and rules (keys exactly as selected, scalar type, range and nullability, id wire, to-one and to-many relations)." },
