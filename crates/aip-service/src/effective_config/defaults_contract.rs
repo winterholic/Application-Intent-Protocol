@@ -23,7 +23,7 @@ struct Profile {
     absent: Vec<String>,
 }
 
-fn evaluate(profile: &Profile) -> Result<Value, Value> {
+fn load_profile(profile: &Profile) -> Result<(crate::Config, String), Value> {
     // Fixed synthetic input; never consult the user's configuration, environment,
     // database, credentials or provider. Compare the same typed projection.
     let mut document = json!({
@@ -33,6 +33,11 @@ fn evaluate(profile: &Profile) -> Result<Value, Value> {
     document.as_object_mut().expect("fixed object").extend(profile.config.clone());
     let original = document.to_string();
     let config = crate::parse_configuration(&original)?;
+    Ok((config, original))
+}
+
+fn evaluate(profile: &Profile) -> Result<Value, Value> {
+    let (config, original) = load_profile(profile)?;
     super::report(&config, &original)
 }
 
@@ -141,5 +146,32 @@ mod tests {
         }
         assert_eq!(explicit["derived"], omitted["derived"]);
         assert_eq!(explicit["jobPolicy"]["default"], omitted["jobPolicy"]["default"]);
+
+        let build = |profile| {
+            let (config, _) = load_profile(profile).unwrap();
+            crate::infrastructure::build(&config).unwrap()
+        };
+        let old = build(&reference.profiles[0]);
+        let pinned = build(&pinned);
+        assert_eq!(old.db_pool, pinned.db_pool);
+        assert_eq!(old.resource_limits, pinned.resource_limits);
+        assert_eq!(old.shutdown_grace, pinned.shutdown_grace);
+        let rates = |runtime: &spike_v6_transport::infrastructure::Infrastructure| {
+            runtime.rate_limit.as_ref().map(|rate| (rate.limit, rate.window))
+        };
+        assert_eq!(rates(&old), rates(&pinned));
+        assert_eq!(old.retention, pinned.retention);
+        assert_eq!(old.realtime.enabled, pinned.realtime.enabled);
+        assert_eq!(old.realtime.max_connections, pinned.realtime.max_connections);
+        assert_eq!(old.realtime.max_lifetime, pinned.realtime.max_lifetime);
+        assert_eq!(old.realtime.heartbeat_interval, pinned.realtime.heartbeat_interval);
+        assert_eq!(old.realtime.poll_interval, pinned.realtime.poll_interval);
+        assert_eq!(old.realtime.query_poll_interval, pinned.realtime.query_poll_interval);
+        assert_eq!(old.messaging, pinned.messaging);
+        assert_eq!(old.client_publish, pinned.client_publish);
+        assert_eq!(old.client_consume, pinned.client_consume);
+        assert_eq!(old.job_pools, pinned.job_pools);
+        assert_eq!(old.object_transfer_lifetime, pinned.object_transfer_lifetime);
+        assert!(old.socketio.is_none() && pinned.socketio.is_none());
     }
 }
