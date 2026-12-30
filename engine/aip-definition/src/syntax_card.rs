@@ -323,9 +323,9 @@ pub fn render_markdown() -> String {
          `Decimal(p,s)` 값은 따옴표 문자열 리터럴로 쓴다: `to total = \"0.00\"`, `price >= \"1.50\"`. 소수 자릿수는 `s` 이하, 정수부는 `p-s`자리 이하이고 앞자리 0(`01`)과 `+` 부호는 없다. 숫자 그대로 쓴 `0`이나 `0.00`은 Decimal 리터럴이 아니며 `DEF.BAD_VALUE`로 거부된다.\n",
     );
     out.push_str("\n## 작성 예 1: 읽기, 정책, 집계, 관계\n\n```aip\n");
-    out.push_str(include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip"));
+    out.push_str(include_str!("../examples/sensor-network.aip"));
     out.push_str("```\n\n## 작성 예 2: 쓰기, 연산, 확장\n\n```aip\n");
-    out.push_str(include_str!("../../../prototype/example/app.aip"));
+    out.push_str(include_str!("../examples/equipment-maintenance.aip"));
     out.push_str("```\n");
     out
 }

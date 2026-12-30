@@ -1,0 +1,59 @@
+// Equipment maintenance: an engineer can annotate or finish their own
+// inspection; the same definition also describes a bounded sync and job call.
+enum InspectionPhase { PENDING, DONE }
+
+resource Engineer { fields { id: Id } }
+actor Engineer
+
+operation read estimateMinutes {
+  input { items: Int(1..100) }
+  output { minutes: Int(1..500) }
+  allow actor != null
+  effect none
+  deadline 1s
+  implementation "maintenance.estimateMinutes"
+}
+
+operation job summarizeNote {
+  input { note: Text(1..500) }
+  output { summary: Text(1..120) }
+  allow actor != null
+  effect none
+  deadline 10s
+  implementation "maintenance.summarizeNote"
+}
+
+resource Inspection {
+  fields {
+    id: Id; engineer: Engineer; completed: Bool; label: Text
+    referenceLink: Url; phase: InspectionPhase; scheduledAt: Time; note: Text?
+  }
+  rows read when engineer = actor
+  transition finish {
+    allow engineer = actor
+    from completed = false
+    to completed = true, phase = DONE
+    repeat unchanged
+  }
+  transition annotate {
+    from true
+    allow engineer = actor
+    patch note
+  }
+  expose read {
+    select id, completed, label, referenceLink, phase, scheduledAt, note
+    filter id.eq, label.eq, label.prefix, referenceLink.eq, phase.eq, scheduledAt.eq, scheduledAt.gte
+    sort id
+    budget { rows 30; depth 1; deadline 1s; cost 80 }
+  }
+  expose apply finish { target id, where; bulk maxRows 10 }
+  expose apply annotate { target id; bulk maxRows 1 }
+  extension write confirm {
+    input { inspectionId: Inspection.Id }
+    output { inspectionId: Inspection.Id; count: Int }
+    access Inspection.finish
+    effect db
+    deadline 2s
+    implementation "maintenance.confirm"
+  }
+}

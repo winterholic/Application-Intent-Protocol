@@ -154,8 +154,8 @@ fn the_host_literal_form_gets_help_without_a_scope() {
 
 #[test]
 fn every_code_is_registered_and_none_is_dead() {
-    let src_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
-    let v11 = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spike-v11-dev-checks/src");
+    let src_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../engine/aip-definition/src");
+    let v11 = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../engine/aip-dev-checks/src");
     let mut literals = BTreeSet::new();
     for dir in [src_dir, v11] {
         for e in std::fs::read_dir(dir).expect("src dir") {
@@ -202,7 +202,8 @@ fn every_example_is_an_accepted_definition() {
 
 #[test]
 fn the_keys_a_block_accepts_are_the_keys_the_parser_reads() {
-    let parser = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/parser.rs")).expect("parser source");
+    let parser =
+        std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../engine/aip-definition/src/parser.rs")).expect("parser source");
     for (block, keys) in codes::BLOCK_KEYS {
         for key in *keys {
             assert!(
@@ -260,12 +261,51 @@ fn spec_definition_syntax_is_generated_from_the_card() {
 }
 
 #[test]
-fn the_worked_examples_of_the_card_are_accepted() {
+fn historical_fixture_and_demo_examples_remain_accepted() {
     for (what, src) in [("recruitment.aip", A), ("prototype/example/app.aip", include_str!("../../../prototype/example/app.aip"))] {
         if let Err(ds) = load_str(src, Form::A) {
             panic!("{what}: {}", ds.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("; "));
         }
     }
+}
+
+#[test]
+fn the_worked_examples_of_the_card_are_accepted() {
+    let card = spike_v1_fixture::syntax_card::render_markdown();
+    let examples: Vec<_> = card.split("```aip\n").skip(1).map(|tail| tail.split_once("```").expect("closed worked example").0).collect();
+    assert_eq!(examples.len(), 2, "both actual rendered worked examples");
+    assert_eq!(examples[0], include_str!("../../../engine/aip-definition/examples/sensor-network.aip"));
+    assert_eq!(examples[1], include_str!("../../../engine/aip-definition/examples/equipment-maintenance.aip"));
+    let sensor = load_str(examples[0], Form::A).unwrap().execution;
+    let maintenance = load_str(examples[1], Form::A).unwrap().execution;
+    let r = &sensor["resources"]["Sensor"];
+    assert_eq!(r["fields"]["backupSite"]["ty"], "Ref<Site>?");
+    assert_eq!(r["fieldRead"]["maintenanceNote"]["call"], "stewardOf");
+    let policy = sensor["predicates"]["stewardOf"].to_string();
+    assert!(policy.contains("\"exists\":\"Qualification\"") && policy.contains("\"now\":true") && policy.contains("\"in\""), "{policy}");
+    assert!(sensor["accesses"]["visibleSensorReadings"].is_object() && sensor["accesses"]["certifiedSiteSteward"].is_object());
+    assert_eq!(r["invariants"]["singleReference"]["per"], "site");
+    assert_eq!(r["exposeRead"]["traverse"]["site"]["target"], "Site");
+    assert_eq!(r["exposeRead"]["budget"]["rows"], 40);
+    assert_eq!(r["exposeRead"]["filter"].as_array().unwrap().len(), 2);
+    assert_eq!(r["aggregates"]["verifiedReadings"]["countScope"], "public");
+    let aggregate = &sensor["resources"]["Reading"]["aggregates"]["verifiedAtSite"];
+    assert_eq!(aggregate["release"], "count");
+    assert!(aggregate.get("countScope").is_none(), "default visibility-preserving count");
+    assert_eq!(r["extensions"]["diagnostics"]["kind"], "read");
+    assert!(r["extensions"]["diagnostics"]["access"]["Reading.verifiedAtSite"].is_object());
+    assert!(r["transitions"]["retire"].is_object());
+    let inspection = &maintenance["resources"]["Inspection"];
+    assert_eq!(maintenance["operations"]["estimateMinutes"]["kind"], "read");
+    assert_eq!(maintenance["operations"]["summarizeNote"]["kind"], "job");
+    assert_eq!(inspection["transitions"]["finish"]["repeat"], "unchanged");
+    assert_eq!(inspection["transitions"]["finish"]["to"].as_object().unwrap().len(), 2);
+    assert_eq!(inspection["transitions"]["annotate"]["patch"], serde_json::json!(["note"]));
+    assert_eq!(inspection["exposeApply"]["finish"]["target"], serde_json::json!(["id", "where"]));
+    assert_eq!(inspection["extensions"]["confirm"]["kind"], "write");
+    assert_eq!(inspection["extensions"]["confirm"]["effect"], "db");
+    assert_eq!(inspection["extensions"]["confirm"]["access"]["Inspection.finish"], "transition");
+    assert!(!examples.iter().any(|src| src.contains("Recruitment") || src.contains("ClubMember") || src.contains("event.confirm")));
 }
 
 /// Each sentence of "언어가 가정하지 않는 것" in the card, shown by a definition.
