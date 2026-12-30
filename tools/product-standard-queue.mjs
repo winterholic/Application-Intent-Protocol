@@ -1,4 +1,12 @@
 // Read-only execution planning over the existing RC-01 structural audit.
+function taskMetadata(item) {
+  for(const key of ["title","acceptance","verification"])if(typeof item[key]!=="string"||item[key].trim()==="")throw new Error("Missing task metadata: "+item.id+" / "+key);
+  return {title:item.title,acceptance:item.acceptance,verification:item.verification};
+}
+function taskMap(records) {
+  return Object.fromEntries(records.map(row=>[row.id,{title:row.title,acceptance:row.acceptance,verification:row.verification,priority:row.priority,status:row.status,lane:row.lane,group:row.group,dependencies:row.dependencies,acceptanceBlockedBy:row.acceptanceBlockedBy,upstreamHardBlockers:row.upstreamHardBlockers}]));
+}
+
 export function buildQueue(audit) {
   if (!audit || !Array.isArray(audit.errors) || audit.errors.length || !Array.isArray(audit.items) || !audit.items.length)
     throw new Error("A successful, nonempty structural audit is required");
@@ -24,6 +32,7 @@ export function buildQueue(audit) {
         !Array.isArray(item.dependencies) || item.dependencies.some(dep=>typeof dep!=="string") ||
         new Set(item.dependencies).size!==item.dependencies.length || byId.has(item.id))
       throw new Error("Invalid or duplicate task: "+String(item?.id));
+    taskMetadata(item);
     byId.set(item.id,item);
   }
   const reverse = new Map([...byId.keys()].map(id=>[id,[]]));
@@ -59,7 +68,7 @@ export function buildQueue(audit) {
     const hardBlockers = outstanding.filter(id=>["blocked","deferred"].includes(lanes[byId.get(id).status]));
     const impact = [...descendants(item.id)].filter(id=>byId.get(id).priority==="P0" && byId.get(id).status!=="DONE").length;
     return {
-      id:item.id, priority:item.priority, status:item.status, lane:lanes[item.status], group:groupFor(item.id),
+      id:item.id, ...taskMetadata(item), priority:item.priority, status:item.status, lane:lanes[item.status], group:groupFor(item.id),
       dependencies:[...item.dependencies].sort(), historicalIds:[...(item.historicalIds??[])].sort(),
       acceptanceBlockedBy:outstanding, upstreamHardBlockers:hardBlockers, downstreamOpenP0:impact,
       acceptanceDependenciesSatisfied:outstanding.length===0,
@@ -87,6 +96,6 @@ export function buildQueue(audit) {
     completedWithOutstandingPrerequisites:records.filter(row=>row.lane==="done"&&!row.acceptanceDependenciesSatisfied).map(row=>({id:row.id,blockedBy:row.acceptanceBlockedBy})),
     reviewCandidates:actionable.filter(row=>row.lane==="independent-review"&&row.acceptanceDependenciesSatisfied).map(row=>row.id),
     blocked:records.filter(row=>["blocked","deferred"].includes(row.lane)).map(row=>({id:row.id,status:row.status})),
-    batches,items:records,
+    batches,items:records,taskMap:taskMap(records),
   };
 }
