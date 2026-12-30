@@ -234,7 +234,7 @@ jobs:
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
         env:
           AIP_FLASKBB_TEST_PYTHON: ${{ runner.temp }}/flaskbb-ui/bin/python
-        run: node --test --test-concurrency=1 porting/flaskbb/tests/post-order-native.test.mjs porting/flaskbb/tests/post-order-migrate.test.mjs porting/flaskbb/tests/post-order-import.test.mjs porting/flaskbb/tests/post-order-topic-projection.test.mjs porting/flaskbb/tests/post-order-pointer.test.mjs porting/flaskbb/tests/last-post-recompute.test.mjs porting/flaskbb/tests/aip-read.test.mjs
+        run: node --test --test-concurrency=1 porting/flaskbb/tests/post-order-native.test.mjs porting/flaskbb/tests/post-order-migrate.test.mjs porting/flaskbb/tests/post-order-import.test.mjs porting/flaskbb/tests/post-order-topic-projection.test.mjs porting/flaskbb/tests/post-order-pointer.test.mjs product/tests/ordinary-artifact-projection-native.test.mjs porting/flaskbb/tests/aip-read.test.mjs
       - name: Reproduce Topic.move over the shared fixture through Service HTTP and PostgreSQL
         id: topic-move-http
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}

@@ -1,0 +1,126 @@
+// Independent museum digitization channel. A sequence recorded by the scanner
+// defines publication order even when image timestamps are out of order.
+// Holding a plate preserves the issue timestamp; destroying it updates that
+// timestamp to the last remaining image. Channel summaries must stay coherent.
+actor Registrar
+resource Registrar { fields { id: Id; name: Text(1..60); steward: Bool } rows read when true }
+resource Channel {
+  fields {
+    id: Id; name: Text(1..60)
+    head: Scan? on delete set null
+    source: Recorder? on delete set null
+    credit: Text(1..60)?
+    headline: Text(1..100)?
+    captured: Time?
+  }
+  rows read when true
+  expose read { select id,name,head,source,credit,headline,captured; sort id; budget { rows 20; depth 2; cost 500; deadline 2s } }
+}
+resource Recorder {
+  fields { id: Id; label: Text(1..60) }
+  rows read when true
+}
+resource Edition {
+  fields {
+    id: Id; channel: Channel; title: Text(1..100); released: Bool
+    preview: Scan? on delete set null
+    issueTime: Time?
+  }
+  rows read when released = true or actor.steward = true
+  transition suspend {
+    from released = true
+    allow actor.steward = true
+    to released = false
+    update Channel where id = this.channel {
+      head = latest Scan image where image.edition.channel = this.channel and image.edition.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.id
+      source = latest Scan image where image.edition.channel = this.channel and image.edition.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.recorder
+      credit = latest Scan image where image.edition.channel = this.channel and image.edition.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.recorder.label
+      headline = latest Scan image where image.edition.channel = this.channel and image.edition.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.edition.title
+      captured = latest Scan image where image.edition.channel = this.channel and image.edition.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.captured
+    }
+  }
+  transition reissue {
+    from released = false
+    allow actor.steward = true
+    to released = true
+    update Channel where id = this.channel {
+      head = latest Scan image where image.edition.channel = this.channel and (image.edition.released = true or image.edition.id = this.id) and image.available = true order by image.ordinal.id select image.id
+      source = latest Scan image where image.edition.channel = this.channel and (image.edition.released = true or image.edition.id = this.id) and image.available = true order by image.ordinal.id select image.recorder
+      credit = latest Scan image where image.edition.channel = this.channel and (image.edition.released = true or image.edition.id = this.id) and image.available = true order by image.ordinal.id select image.recorder.label
+      headline = latest Scan image where image.edition.channel = this.channel and (image.edition.released = true or image.edition.id = this.id) and image.available = true order by image.ordinal.id select image.edition.title
+      captured = latest Scan image where image.edition.channel = this.channel and (image.edition.released = true or image.edition.id = this.id) and image.available = true order by image.ordinal.id select image.captured
+    }
+  }
+  transition shred {
+    from true
+    allow actor.steward = true
+    delete
+    update Channel where id = this.channel {
+      head = latest Scan image where image.edition.channel = this.channel and image.edition.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.id
+      source = latest Scan image where image.edition.channel = this.channel and image.edition.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.recorder
+      credit = latest Scan image where image.edition.channel = this.channel and image.edition.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.recorder.label
+      headline = latest Scan image where image.edition.channel = this.channel and image.edition.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.edition.title
+      captured = latest Scan image where image.edition.channel = this.channel and image.edition.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.captured
+    }
+  }
+  expose apply suspend { target id; bulk maxRows 1 }
+  expose apply reissue { target id; bulk maxRows 1 }
+  expose apply shred { target id; bulk maxRows 1 }
+  expose read { select id,channel,title,released,preview,issueTime; sort id; budget { rows 20; depth 2; cost 500; deadline 2s } }
+}
+resource ScanRegister { fields { id: Id; importedAt: Time } rows read when true }
+resource Scan {
+  fields { id: Id; edition: Edition on delete cascade; recorder: Recorder; ordinal: ScanRegister; captured: Time; label: Text(1..100); available: Bool }
+  unique ordinal
+  rows read when (available = true and edition.released = true) or actor.steward = true
+  transition hold {
+    from available = true
+    allow actor.steward = true
+    to available = false
+    update Channel when this.edition.channel.head = this.id where id = this.edition.channel {
+      head = latest Scan image where image.edition.channel = this.edition.channel and image.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.id
+      source = latest Scan image where image.edition.channel = this.edition.channel and image.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.recorder
+      credit = latest Scan image where image.edition.channel = this.edition.channel and image.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.recorder.label
+      headline = latest Scan image where image.edition.channel = this.edition.channel and image.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.edition.title
+      captured = latest Scan image where image.edition.channel = this.edition.channel and image.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.captured
+    }
+    update Edition when this.edition.preview = this.id where id = this.edition {
+      preview = latest Scan image where image.edition = this.edition and image.id != this.id and image.available = true order by image.ordinal.id select image.id
+    }
+  }
+  transition retrieve {
+    from available = false
+    allow actor.steward = true
+    to available = true
+    update Channel when this.edition.released = true where id = this.edition.channel {
+      head = latest Scan image where image.edition.channel = this.edition.channel and image.edition.released = true and (image.available = true or image.id = this.id) order by image.ordinal.id select image.id
+      source = latest Scan image where image.edition.channel = this.edition.channel and image.edition.released = true and (image.available = true or image.id = this.id) order by image.ordinal.id select image.recorder
+      credit = latest Scan image where image.edition.channel = this.edition.channel and image.edition.released = true and (image.available = true or image.id = this.id) order by image.ordinal.id select image.recorder.label
+      headline = latest Scan image where image.edition.channel = this.edition.channel and image.edition.released = true and (image.available = true or image.id = this.id) order by image.ordinal.id select image.edition.title
+      captured = latest Scan image where image.edition.channel = this.edition.channel and image.edition.released = true and (image.available = true or image.id = this.id) order by image.ordinal.id select image.captured
+    }
+    update Edition where id = this.edition {
+      preview = latest Scan image where image.edition = this.edition and (image.available = true or image.id = this.id) order by image.ordinal.id select image.id
+    }
+  }
+  transition destroy {
+    from true
+    allow actor.steward = true
+    delete
+    update Channel when this.edition.channel.head = this.id where id = this.edition.channel {
+      head = latest Scan image where image.edition.channel = this.edition.channel and image.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.id
+      source = latest Scan image where image.edition.channel = this.edition.channel and image.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.recorder
+      credit = latest Scan image where image.edition.channel = this.edition.channel and image.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.recorder.label
+      headline = latest Scan image where image.edition.channel = this.edition.channel and image.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.edition.title
+      captured = latest Scan image where image.edition.channel = this.edition.channel and image.id != this.id and image.edition.released = true and image.available = true order by image.ordinal.id select image.captured
+    }
+    update Edition when this.edition.preview = this.id where id = this.edition {
+      preview = latest Scan image where image.edition = this.edition and image.id != this.id and image.available = true order by image.ordinal.id select image.id
+      issueTime = latest Scan image where image.edition = this.edition and image.id != this.id and image.available = true order by image.ordinal.id select image.captured
+    }
+  }
+  expose apply hold { target id; bulk maxRows 1 }
+  expose apply retrieve { target id; bulk maxRows 1 }
+  expose apply destroy { target id; bulk maxRows 1 }
+  expose read { select id,edition,recorder,ordinal,captured,label,available; sort id; budget { rows 20; depth 2; cost 500; deadline 2s } }
+}
