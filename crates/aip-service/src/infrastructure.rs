@@ -474,15 +474,97 @@ pub fn build(config: &super::Config) -> Result<Infrastructure, Value> {
     build_with_environment(config, &|name| crate::secrets::var(name).ok())
 }
 
+/// Preflight shares the ordinary infrastructure validation but never
+/// initializes a configured local object store. Serve still uses build().
+pub(super) fn build_for_preflight(config: &super::Config) -> Result<Infrastructure, Value> {
+    build_with_environment_mode(config, &|name| crate::secrets::var(name).ok(), true)
+}
+
+fn validate_local_object_quotas(max_bytes: u64, max_total_bytes: u64, max_objects: usize) -> Result<(), Value> {
+    if max_bytes == 0 || max_bytes > 5 * 1024 * 1024 * 1024 * 1024 || max_total_bytes == 0 || max_objects == 0 || max_objects > 100_000 {
+        return Err(configuration_error());
+    }
+    Ok(())
+}
+
+/// The operational store opens and hardens the selected directory and quota
+/// lock during startup. Preflight may inspect paths read-only, not perform any
+/// of that initialization. Missing roots are allowed when their existing
+/// ancestor is a directory; actual writable readiness remains unverified.
+fn validate_local_object_path_read_only(directory: &std::path::Path) -> Result<(), Value> {
+    #[cfg(not(unix))]
+    {
+        let _ = directory;
+        // LocalStore's quota lock is unavailable on this platform.
+        Err(configuration_error())
+    }
+    #[cfg(unix)]
+    {
+        use std::{fs, io::ErrorKind, os::unix::fs::OpenOptionsExt, path::Path};
+        if directory.as_os_str().is_empty() {
+            return Err(configuration_error());
+        }
+        let mut path = directory;
+        let mut root_exists = true;
+        loop {
+            match fs::symlink_metadata(path) {
+                Ok(_) => {
+                    // Match the operational store's configured-root
+                    // canonicalization, without modifying either path.
+                    let resolved = fs::canonicalize(path).map_err(|_| configuration_error())?;
+                    let opened = fs::OpenOptions::new()
+                        .read(true)
+                        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                        .open(&resolved)
+                        .map_err(|_| configuration_error())?;
+                    if !opened.metadata().map_err(|_| configuration_error())?.is_dir() {
+                        return Err(configuration_error());
+                    }
+                    if root_exists {
+                        let lock = resolved.join(".quota-lock");
+                        match fs::symlink_metadata(&lock) {
+                            Ok(meta) => {
+                                if !meta.is_file() {
+                                    return Err(configuration_error());
+                                }
+                                // A present lock must be a regular non-symlink
+                                // file, readable without acquiring or changing it.
+                                let file = fs::OpenOptions::new()
+                                    .read(true)
+                                    .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+                                    .open(&lock)
+                                    .map_err(|_| configuration_error())?;
+                                if !file.metadata().map_err(|_| configuration_error())?.is_file() {
+                                    return Err(configuration_error());
+                                }
+                            }
+                            Err(error) if error.kind() == ErrorKind::NotFound => {}
+                            Err(_) => return Err(configuration_error()),
+                        }
+                    }
+                    return Ok(());
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => {
+                    root_exists = false;
+                    let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
+                    if parent == path {
+                        return Err(configuration_error());
+                    }
+                    path = parent;
+                }
+                Err(_) => return Err(configuration_error()),
+            }
+        }
+    }
+}
+
 /// The configured object store, built from the environment. Shared with `aip service privacy erase-retry`, which has to reach the same
 /// store the server wrote to.
 pub(super) fn build_objects(config: &super::Config, lookup: &impl Fn(&str) -> Option<String>) -> Result<Option<ObjectStorage>, Value> {
     Ok(match &config.objects {
         None => None,
         Some(ObjectsConfig::Local { directory, max_bytes, max_total_bytes, max_objects }) => {
-            if *max_bytes == 0 || *max_bytes > 5 * 1024 * 1024 * 1024 * 1024 || *max_total_bytes == 0 || *max_objects == 0 || *max_objects > 100_000 {
-                return Err(configuration_error());
-            }
+            validate_local_object_quotas(*max_bytes, *max_total_bytes, *max_objects)?;
             Some(ObjectStorage::Local(Arc::new(
                 aip_execution::objects::LocalStore::new(
                     aip_execution::objects::LocalConfig::new(directory).with_max_bytes(*max_bytes).with_owner_quota(*max_total_bytes, *max_objects),
@@ -533,6 +615,10 @@ pub(super) fn build_objects(config: &super::Config, lookup: &impl Fn(&str) -> Op
 }
 
 pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&str) -> Option<String>) -> Result<Infrastructure, Value> {
+    build_with_environment_mode(config, lookup, false)
+}
+
+fn build_with_environment_mode(config: &super::Config, lookup: &impl Fn(&str) -> Option<String>, preflight: bool) -> Result<Infrastructure, Value> {
     let mounts = config
         .static_mounts
         .iter()
@@ -555,7 +641,15 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
         .map(|mount| spike_v6_transport::hosting::ManagedFileMount::new(mount.prefix.clone(), mount.bucket.clone()))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| configuration_error())?;
-    let objects = build_objects(config, lookup)?;
+    let objects = match (&config.objects, preflight) {
+        (Some(ObjectsConfig::Local { directory, max_bytes, max_total_bytes, max_objects }), true) => {
+            validate_local_object_quotas(*max_bytes, *max_total_bytes, *max_objects)?;
+            validate_local_object_path_read_only(directory)?;
+            // Static transport validation does not use this operational store.
+            None
+        }
+        _ => build_objects(config, lookup)?,
+    };
     let object_scan = match &config.objects {
         Some(
             ObjectsConfig::S3 { scan_interval_secs, scan_page_keys, scan_max_pages_per_tick, scan_lease_secs, .. }
