@@ -815,6 +815,49 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(client.apply({"apply": "Event.mark", "target": {"ids": ["11"]}}, key="k3")["code"], "WIRE.INVALID_STATE")
         self.assertEqual(client.pending(), [])
 
+    def test_fresh_session_observation_preserves_bound_actor(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        self.assertEqual(client.check_session(), {"actorId": "42", "remainingMs": 1000})
+        self.assertEqual(client.session(), {"actorId": "42"})
+        self.assertEqual(len(server.calls), 1)
+        server.actors["t1"] = "7"
+        with self.assertRaises(AipError) as failure:
+            client.check_session()
+        self.assertEqual(failure.exception.code, "WIRE.UNAUTHENTICATED")
+        self.assertEqual(client.session(), {"actorId": "42"})
+        self.assertEqual(client.replace_session("t2"), [])
+        self.assertEqual(client.check_session()["actorId"], "42")
+
+    def test_fresh_session_rejects_fractional_and_unsafe_lifetimes(self):
+        for remaining in (1.5, (1 << 53), True, 0, None):
+            with self.subTest(remaining=remaining):
+                client = connect("http://aip", "t1", FP, transport=lambda *_: json.dumps(
+                    {"ok": True, "principal": {"actorId": "42"}, "remainingMs": remaining}).encode())
+                with self.assertRaises(AipError) as failure:
+                    client.check_session()
+                self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+
+    def test_write_retries_do_not_cross_reentrant_session_renewal(self):
+        server = FakeServer()
+        request = {"apply": "Event.mark", "target": {"ids": ["11"]}}
+        receipt = {"ok": True, "changed": [], "unchanged": ["11"], "tags": [], "replayed": True}
+        server.script("/apply", OSError("lost"), receipt)
+
+        def transport(url, headers, body, timeout):
+            if url.endswith("/apply") and headers["authorization"] == "Bearer t1":
+                client.replace_session("t2")
+            return server(url, headers, body, timeout)
+
+        client = connect("http://aip", "t1", FP, transport=transport)
+        with self.assertRaises(WriteUnsettled):
+            client.apply(request, key="fenced", retries=2)
+        self.assertEqual(client.pending(), ["fenced"])
+        self.assertEqual([h["authorization"] for path, h, _ in server.calls if path == "/apply"], ["Bearer t1"])
+        self.assertEqual([r["key"] for r in client.retry_pending()], ["fenced"])
+        self.assertEqual([h["authorization"] for path, h, _ in server.calls if path == "/apply"],
+                         ["Bearer t1", "Bearer t2"])
+
     def test_session_renewal_keeps_principal_scope(self):
         server = FakeServer()
         server.script("/apply", OSError(), OSError(), OSError(), {"ok": True, "changed": [], "unchanged": ["11"], "tags": [], "replayed": True})
