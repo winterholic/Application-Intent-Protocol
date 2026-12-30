@@ -98,6 +98,7 @@ for(const wire of ["decimal","safe"]) test(`ordinary configured OAuth link needs
     assert.equal((await raw("begin",{provider:NAME},{token:""})).code,"WIRE.UNAUTHENTICATED");
     assert.equal((await raw("status",{provider:NAME},{token:"unbound"})).code,"WIRE.UNAUTHENTICATED");
     assert.equal((await raw("status",{provider:NAME},{contract:false})).code,"WIRE.CONTRACT_MISMATCH");
+    assert.equal((await raw("status",{provider:NAME},{contract:"0".repeat(64)})).code,"WIRE.CONTRACT_MISMATCH");
     assert.equal((await raw("begin",{provider:NAME,owner:"other"})).code,"WIRE.BAD_REQUEST");
     assert.equal((await raw("status",{provider:NAME},{headers:{"x-aip-on-behalf-of":"2"}})).code,"WIRE.FORBIDDEN");
     assert.equal((await f.post("/events/head",{stream:"catalogue"})).body.code,"WIRE.NOT_AVAILABLE");
