@@ -1,5 +1,5 @@
 import { connect, isIdWire, validResultId, validTime, validDecimal, validScalar, validateRecord, type ApplyOptions } from "./transport.ts";
-import { createJobsClient } from "./jobs.ts";
+import { createJobsClient, createOAuthClient } from "./jobs.ts";
 import type { ReadWebSocketOptions } from "./query-websocket.ts";
 import { createInfrastructureClient } from "./infrastructure.ts";
 import { createRagClient } from "./rag.ts";
@@ -534,6 +534,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
     rag: createRagClient((route, body) => raw.callManaged(route, body), fingerprint),
     privacy: createPrivacyClient((route, body) => raw.callManaged(route, body), fingerprint),
     ...(managedApi ?? {}),
+    oauth: managedApi?.oauth ?? createOAuthClient((path, body) => raw.callManaged(path, body), fingerprint),
     async extension<const K extends keyof E & string>(name: K, input: E[K]["input"]): Promise<DeepReadonly<E[K]["output"]>> {
       if (!Object.hasOwn(descriptors, name)) throw Object.assign(new Error("생성 계약에 없는 확장"), { code: "WIRE.NOT_EXPOSED" });
       const descriptor = descriptors[name];

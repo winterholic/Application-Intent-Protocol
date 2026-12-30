@@ -403,7 +403,7 @@ endpoint가 OAuth 2.0 access token을 요구하면 `oauth2`를 설정한다. Spr
 
 ### 사용자 OAuth (authorization code + PKCE)
 
-Gmail, Google Drive, GitHub처럼 사용자 본인의 계정으로 외부 API를 호출해야 하면 `user_oauth`를 설정한다. Spring Security OAuth2 Client의 `authorization_code` 등록과 `OAuth2AuthorizedClientService`, authlib `OAuth2Session`의 `fetch_token`·`refresh_token`에 해당하는 일을 제품이 맡는다. 앱이 token을 업무 데이터로 저장하거나 확장에 token을 넘기지 않는다. 지원하는 저장소는 PostgreSQL과 MySQL이다. MySQL은 job 서비스(`workers`)가 켜져 있어야 `/oauth/*` 경로가 열린다.
+Gmail, Google Drive, GitHub처럼 사용자 본인의 계정으로 외부 API를 호출해야 하면 `user_oauth`를 설정한다. Spring Security OAuth2 Client의 `authorization_code` 등록과 `OAuth2AuthorizedClientService`, authlib `OAuth2Session`의 `fetch_token`·`refresh_token`에 해당하는 일을 제품이 맡는다. 앱이 token을 업무 데이터로 저장하거나 확장에 token을 넘기지 않는다. 지원하는 저장소는 PostgreSQL과 MySQL이다. PostgreSQL의 계정 연결·상태 확인·해제는 `user_oauth`를 설정하면 별도의 job 선언이나 `workers` 없이 사용한다. 외부 API를 호출하는 job은 기존 실행 요건을 그대로 따른다. MySQL은 job 서비스(`workers`)가 켜져 있어야 `/oauth/*` 경로가 열린다.
 
 ```json
 {"user_oauth":{"encryption_key_env":"AIP_USER_OAUTH_KEY",
