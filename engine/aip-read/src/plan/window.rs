@@ -64,9 +64,9 @@ pub(super) fn plan_request(
         return rej("WIRE.NOT_EXPOSED", "window projection not declared");
     };
     let budget = &ex["budget"];
-    let max_rows = budget["rows"].as_i64().ok_or_else(|| internal("window row budget missing".into()))?;
-    let max_cost = budget["cost"].as_i64().ok_or_else(|| internal("window cost budget missing".into()))?;
-    let deadline_ms = budget["deadlineMs"].as_u64().ok_or_else(|| internal("window deadline missing".into()))?;
+    let limits = super::ReadBudget::from_facts(budget)?;
+    let max_cost = limits.cost;
+    let deadline_ms = limits.deadline_ms;
     let input_rows = budget["windowRows"].as_i64().filter(|n| *n >= 1).ok_or_else(|| internal("windowRows missing".into()))?;
 
     let requested = o
@@ -107,13 +107,7 @@ pub(super) fn plan_request(
         plain_field(rf, ex, field)?;
     }
 
-    let limit = match o.get("limit") {
-        None => max_rows,
-        Some(v) => v.as_i64().filter(|n| *n >= 1).ok_or_else(|| Reject { code: "WIRE.BAD_VALUE", msg: "limit must be a positive integer".into() })?,
-    };
-    if limit > max_rows {
-        return rej("WIRE.ROWS_EXCEEDED", format!("limit {limit} > budget rows {max_rows}"));
-    }
+    let limit = limits.limit(o.get("limit"))?;
     let cost = estimate(limit, 0, 0, selected.len() + windows.len(), 0, 0)
         .and_then(|c| c.checked_add(input_rows))
         .ok_or_else(|| Reject { code: "WIRE.COST_EXCEEDED", msg: "window cost overflow".into() })?;

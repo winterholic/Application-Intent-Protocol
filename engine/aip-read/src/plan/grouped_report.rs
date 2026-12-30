@@ -91,9 +91,10 @@ pub fn plan(facts: &Value, report: &Report<'_>, caller: &Caller) -> Result<Plan,
         return rej("WIRE.NOT_EXPOSED", "report resource is not root-readable");
     }
     let budget = &ex["budget"];
-    let max_rows = budget["rows"].as_i64().ok_or_else(|| internal("report row budget missing".into()))?;
-    let max_cost = budget["cost"].as_i64().ok_or_else(|| internal("report cost budget missing".into()))?;
-    let deadline_ms = budget["deadlineMs"].as_u64().ok_or_else(|| internal("report deadline missing".into()))?;
+    let limits = super::ReadBudget::from_facts(budget)?;
+    let max_rows = limits.rows;
+    let max_cost = limits.cost;
+    let deadline_ms = limits.deadline_ms;
     if report.limit < 1 || report.limit > max_rows.min(MAX_GROUPS) {
         return rej("WIRE.ROWS_EXCEEDED", "report limit exceeds declared row budget");
     }

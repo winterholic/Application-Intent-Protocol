@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 pub mod grouped_report;
 mod window;
+mod query_contract;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reject {
@@ -440,14 +441,7 @@ fn json_object(dialect: Dialect, pairs: &[String]) -> String {
     }
 }
 
-/// PostgreSQL은 ASC에서 NULL이 마지막, DESC에서 처음이다. MySQL은 반대라 같은 순서가 되도록 NULL 여부를 앞 정렬 키로 둔다.
-fn order_term(dialect: Dialect, column_sql: &str, desc: bool) -> String {
-    let dir = if desc { "DESC" } else { "ASC" };
-    match dialect {
-        Dialect::Postgres => format!("{column_sql} {dir}"),
-        Dialect::MySql => format!("({column_sql} IS NULL) {dir}, {column_sql} {dir}"),
-    }
-}
+use query_contract::{ReadBudget, cursor_boundary, lexicographic_after, order_term, sort_desc, text_predicate, validate_text_search};
 
 pub fn plan_operation_authorization(facts: &Value, name: &str, input: &Value, caller: &Caller, wire: crate::id_wire::IdWire) -> Result<Plan, Reject> {
     plan_operation_authorization_in(Dialect::Postgres, facts, name, input, caller, wire)
@@ -743,18 +737,11 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
             }
             let raw = fo.get("value").unwrap_or(&Value::Null);
             let (value, cast) = check_field_value(facts, field, &ty, raw, *wire)?;
-            if op == "contains" && value.is_empty() {
-                return rej("WIRE.BAD_VALUE", "contains 값은 비울 수 없음");
-            }
-            if value.chars().count() > MAX_CONTAINS_CHARS {
-                return rej("WIRE.VALUE_TOO_LONG", "relation text search exceeds 200 characters");
-            }
+            let value = validate_text_search(op, &ty, &value)?;
             let param = cx.params.bind(Some(value), cast);
             *aggregate_filters += 1;
-            // Literal comparisons on the policy-aware scalar, never on the hidden row.
-            let pred =
-                if op == "contains" { format!("strpos({expr}, {param}) > 0") } else { format!("left({expr}, char_length({param})) = {param}") };
-            return Ok((key, format!("({pred})")));
+            // Use the same literal search on the policy-aware scalar.
+            return Ok((key, text_predicate(*dialect, op, &expr, &param)?));
         }
         let sop = match op {
             "eq" => "=",
@@ -888,59 +875,18 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
         if !*allow_aggregate_filters || dialect.is_mysql() {
             return rej("WIRE.UNSUPPORTED", "fullText is supported only on PostgreSQL root reads");
         }
-        if fty.trim_end_matches('?') != "Text" || ex["select"][field] != "field" {
+        if ex["select"][field] != "field" {
             return rej("WIRE.FILTER_NOT_ALLOWED", "fullText requires an exposed unguarded Text field");
         }
-        if v.trim().is_empty() {
-            return rej("WIRE.BAD_VALUE", "fullText query cannot be blank");
-        }
-        if v.chars().count() > MAX_CONTAINS_CHARS {
-            return rej("WIRE.VALUE_TOO_LONG", "fullText query exceeds 200 characters");
-        }
-        let p = cx.params.bind(Some(v), cast);
-        // Server-fixed configuration and plain query parser; caller cannot supply tsquery syntax.
+        let value = validate_text_search(op, fty, &v)?;
+        let p = cx.params.bind(Some(value), cast);
         *aggregate_filters += 1;
-        return Ok((key, format!("(to_tsvector('pg_catalog.simple', {tcol}) @@ plainto_tsquery('pg_catalog.simple', {p}))")));
+        return Ok((key, text_predicate(*dialect, op, &tcol, &p)?));
     }
-    if op == "contains" {
-        let Value::String(text) = raw else { return rej("WIRE.BAD_VALUE", "contains 값은 문자열") };
-        if text.is_empty() {
-            return rej("WIRE.BAD_VALUE", "contains 값은 비울 수 없음");
-        }
-        let n = text.chars().count();
-        if n > MAX_CONTAINS_CHARS {
-            return rej("WIRE.VALUE_TOO_LONG", format!("contains 값 {n}자 > 상한 {MAX_CONTAINS_CHARS}자"));
-        }
-        let p = cx.params.bind(Some(v), cast);
-        // Preserve the original contract: wildcards and backslashes are literal. PostgreSQL strpos
-        // is case-sensitive; MySQL LOCATE follows the column's collation, as it did before WBS 7.2.3.
-        let cond = if dialect.is_mysql() { format!("(LOCATE({p}, {tcol}) > 0)") } else { format!("(strpos({tcol}, {p}) > 0)") };
-        return Ok((key, and_visible(cond)));
-    }
-    if op == "like" {
-        let Value::String(text) = raw else { return rej("WIRE.BAD_VALUE", "like 값은 문자열") };
-        let n = text.chars().count();
-        if n > MAX_CONTAINS_CHARS {
-            return rej("WIRE.VALUE_TOO_LONG", format!("like 값 {n}자 > 상한 {MAX_CONTAINS_CHARS}자"));
-        }
-        // This is the source application's LIKE '%keyword%' contract: %, _ and backslash retain
-        // native SQL LIKE behavior. PostgreSQL ILIKE ignores case using the database locale; it
-        // does not reproduce MySQL accent- or width-insensitive collations.
-        let p = cx.params.bind(Some(format!("%{v}%")), cast);
-        let cond = if dialect.is_mysql() { format!("({tcol} LIKE {p})") } else { format!("({tcol} ILIKE {p})") };
-        return Ok((key, and_visible(cond)));
-    }
-    if op == "prefix" {
-        // contains와 같은 상한. 긴 값은 검색어가 아니라 비용만 키운다.
-        let n = v.chars().count();
-        if n > MAX_CONTAINS_CHARS {
-            return rej("WIRE.VALUE_TOO_LONG", format!("prefix 값 {n}자 > 상한 {MAX_CONTAINS_CHARS}자"));
-        }
-        let p = cx.params.bind(Some(v), cast);
-        // A prefix is a literal string; SQL wildcard and escape characters keep their meaning as text.
-        let cond =
-            if dialect.is_mysql() { format!("(LEFT({tcol}, CHAR_LENGTH({p})) = {p})") } else { format!("(left({tcol}, char_length({p})) = {p})") };
-        return Ok((key, and_visible(cond)));
+    if matches!(op, "contains" | "prefix" | "like") {
+        let value = validate_text_search(op, fty, &v)?;
+        let p = cx.params.bind(Some(value), cast);
+        return Ok((key, and_visible(text_predicate(*dialect, op, &tcol, &p)?)));
     }
     let sop = match op {
         "eq" => "=",
@@ -1171,6 +1117,7 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
         return rej("WIRE.NOT_ROOT_QUERYABLE", format!("`{res}`는 관계 대상 전용(budget 없음)"));
     }
     let budget = &ex["budget"];
+    let limits = ReadBudget::from_facts(budget)?;
     let mut cx = Ctx::new(facts, caller.actor_id, &caller.now).with_dialect(dialect);
     let t = "t".to_string();
     let env = Env { this: Some((t.clone(), res.to_string())), ..Default::default() };
@@ -1317,11 +1264,7 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
             if !rf["fieldRead"][f].is_null() {
                 return rej("WIRE.POLICY_FIELD_NOT_FILTERABLE", format!("`{f}`에는 field read 정책이 있어 sort에 쓸 수 없음"));
             }
-            let dir = match so.get("dir").and_then(Value::as_str).unwrap_or("asc") {
-                "asc" => "ASC",
-                "desc" => "DESC",
-                d => return rej("WIRE.BAD_REQUEST", format!("정렬 방향 `{d}`")),
-            };
+            let desc = sort_desc(so.get("dir"))?;
             let sort_value = if relation_sort {
                 if dialect.is_mysql() || (cursor_on && budget["nullableCursor"] != true) {
                     return rej("WIRE.CURSOR_FIELD_NOT_ALLOWED", "relation cursor requires PostgreSQL and nullableCursor");
@@ -1341,13 +1284,13 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
             } else {
                 cx.qualified(&t, &column(facts, res, f).ok_or_else(|| internal("sort 필드 없음".into()))?)
             };
-            order.push(order_term(dialect, &sort_value, dir == "DESC"));
-            sort_keys.push((f.to_string(), dir == "DESC"));
+            order.push(order_term(dialect, &sort_value, desc));
+            sort_keys.push((f.to_string(), desc));
         }
     }
     // 같은 값이 많을 때 페이지가 흔들리지 않게 항상 id를 마지막 정렬 키로 둔다.
-    order.push(format!("{} ASC", cx.qualified(&t, "id")));
     if !sort_keys.iter().any(|(f, _)| f == "id") {
+        order.push(format!("{} ASC", cx.qualified(&t, "id")));
         sort_keys.push(("id".to_string(), false));
     }
 
@@ -1388,52 +1331,23 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
                 (col, fty, nullable)
             };
             let raw = &am[f.as_str()];
-            let (equal, later) = if raw.is_null() && nullable {
-                // ASC NULLS LAST: nothing strictly follows NULL on this key.
-                // DESC NULLS FIRST: every non-null value follows NULL.
-                (format!("{col} IS NULL"), if *desc { format!("{col} IS NOT NULL") } else { "FALSE".into() })
+            let bound = if raw.is_null() && nullable {
+                cursor_boundary(&col, None, nullable, *desc)
             } else {
                 let (v, cast) = check_field_value(facts, f, fty, raw, wire)?;
-                let p = cx.params.bind(Some(v), cast);
-                let cmp = format!("{col} {} {p}", if *desc { "<" } else { ">" });
-                let later = if nullable && !*desc { format!("({cmp} OR {col} IS NULL)") } else { cmp };
-                (format!("{col} = {p}"), later)
+                let param = cx.params.bind(Some(v), cast);
+                cursor_boundary(&col, Some(&param), nullable, *desc)
             };
-            bounds.push((equal, later));
+            bounds.push(bound);
         }
-        // Lexicographic strict-after with NULL-aware prefix equality; id uniquely breaks ties.
-        let mut ors = vec![];
-        for i in 0..bounds.len() {
-            let mut terms: Vec<String> = bounds[..i].iter().map(|(equal, _)| equal.clone()).collect();
-            terms.push(bounds[i].1.clone());
-            ors.push(format!("({})", terms.join(" AND ")));
-        }
-        wh.push(format!("({})", ors.join(" OR ")));
+        wh.push(lexicographic_after(&bounds));
     }
 
-    let max_rows = budget["rows"].as_i64().unwrap();
-    let limit = match o.get("limit") {
-        None => max_rows,
-        Some(Value::Number(n)) if n.as_i64().is_some_and(|x| x >= 1) => n.as_i64().unwrap(),
-        Some(v) => return rej("WIRE.BAD_VALUE", format!("limit {v}")),
-    };
-    if limit > max_rows {
-        return rej("WIRE.ROWS_EXCEEDED", format!("limit {limit} > budget rows {max_rows}"));
-    }
-    let offset = match (o.get("offset"), max_offset) {
-        (None, _) => None,
-        (Some(Value::Number(n)), Some(max)) if n.as_i64().is_some_and(|x| x >= 0) => {
-            let x = n.as_i64().unwrap();
-            if x > max {
-                return rej("WIRE.OFFSET_EXCEEDED", format!("offset {x} > budget offset {max}"));
-            }
-            Some(x)
-        }
-        (Some(v), _) => return rej("WIRE.BAD_VALUE", format!("offset {v}")),
-    };
+    let limit = limits.limit(o.get("limit"))?;
+    let offset = query_contract::offset(o.get("offset"), max_offset)?;
     let cost = estimate(limit, offset.unwrap_or(0), n_trav, n_agg, n_fp, many_cost)
         .ok_or_else(|| Reject { code: "WIRE.COST_EXCEEDED", msg: "추정 비용이 정수 범위를 초과함".into() })?;
-    let max_cost = budget["cost"].as_i64().unwrap();
+    let max_cost = limits.cost;
     if cost > max_cost {
         return rej("WIRE.COST_EXCEEDED", format!("추정 비용 {cost} > budget cost {max_cost}"));
     }
@@ -1458,7 +1372,7 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
     Ok(Plan {
         sql,
         params,
-        deadline_ms: budget["deadlineMs"].as_u64().unwrap(),
+        deadline_ms: limits.deadline_ms,
         output_type: json!({ "rows": out, "maxRows": limit }),
         cost,
         null_is_denied: false,
