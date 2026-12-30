@@ -2246,6 +2246,27 @@
       "tsModule": "1d4db709681c2c1955d3ae3d699f2b93367a75ceb601ff63dec9f9ae83c5562e"
     }
   },
+  "product/tests/fixtures/ordinary-reference-publication/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "d972a349e5f7ed73e5d52b3a55f5b4d914007640a6255e75cafaeaffe01fc253",
+      "apply": "d2b9bb450a9c6e858ca43ee01e34d5c7be68fb9b1068cc26076c3880ddf83758",
+      "extensions": "d972a349e5f7ed73e5d52b3a55f5b4d914007640a6255e75cafaeaffe01fc253",
+      "tsModule": "746bc0d5f30aa3205a60485e3c73af5af38aa783dec03dd762fdd87f375a7ab2"
+    },
+    "executionDigest": "30ef9f9024bcc17366e42276147ab470d9b512c0c3dd894ee7e5ebca9f493275",
+    "legacy": {
+      "all-extensions": "4e5191012f2de9cb31dccdf9952726d0a2103a9cc055d7ad4b964ed6d89c4393",
+      "apply": "eb0321b6b97169f0d7da6ac718585dbe61dd4afa59c75bf283edf08acc247f45",
+      "extensions": "4e5191012f2de9cb31dccdf9952726d0a2103a9cc055d7ad4b964ed6d89c4393",
+      "tsModule": "453512f6563dedcc70c344b1611f1546cbc9d4182bfb59b87edb2822f07d88d2"
+    },
+    "safe-number-v13": {
+      "all-extensions": "e238c0b41797e2f5e45cd1a6bf65a1474e0d60440bbea58292998c523385ae9e",
+      "apply": "74c1d28abd53ccbbc5b90a80ebe4887c474fd238e9934bc72e7c2c717b6f23fe",
+      "extensions": "e238c0b41797e2f5e45cd1a6bf65a1474e0d60440bbea58292998c523385ae9e",
+      "tsModule": "4dbb0ff46ed71636bcd6513dec97ddc833c117fd199bcdf4956d08e7c0a50def"
+    }
+  },
   "product/tests/fixtures/ordinary-reference-registry/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "146e7c1207c3c6febab360f4069b4f4baa3e1e0662735516ca053892b70cdc64",

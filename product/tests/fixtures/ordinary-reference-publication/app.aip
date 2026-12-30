@@ -1,0 +1,24 @@
+resource Curator { fields { id: Id } rows read when true }
+actor Curator
+resource Album {
+  fields { id: Uuid; owner: Curator; label: Text(1..30); visible: Bool }
+  rows read when owner = actor and visible = true
+  expose read { select id, label; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+  transition hide { from visible = true; allow owner = actor; to visible = false }
+  expose apply hide { target id; bulk maxRows 1 }
+}
+resource Artifact {
+  fields { id: Id; owner: Curator; privateAlbum: Album; publicAlbum: Album; quantity: Int(0..100) }
+  rows read when owner = actor
+  expose create { allow owner = actor; fields owner, privateAlbum, publicAlbum, quantity }
+  expose read {
+    select id, privateAlbum, publicAlbum, quantity
+    refIds publicAlbum
+    traverse privateAlbum { select id, label }
+    traverse publicAlbum { select id, label }
+    sort id, quantity
+    window seq = rowNumber partition publicAlbum order quantity
+    window running = sum quantity partition publicAlbum order quantity rows unbounded preceding
+    budget { rows 20; depth 2; deadline 2s; cost 1000; windowRows 50 }
+  }
+}

@@ -1,0 +1,19 @@
+# Ordinary mixed UUID/bigint reference publication and visibility
+
+DATA-05 / DATA-02 incremental independent actual coverage only. No defect found, no new authorization policy, public contract, support status or release promotion.
+
+Independently authored register: Curator bigint actor, Album UUID target, Artifact bigint ID; two references to same target kind, one ordinary visibility-redacted and one explicitly published through existing `refIds`. Existing documented window declaration partitions by only the published reference. Real PostgreSQL17.12, dedicated isolated test fixture, actual official CLI and generated TypeScript/Python consumers.
+
+Verified both DecimalString and SafeNumber:
+- Raw, TS and Python ordinary rows equal independent SQL oracle. Published raw UUID remains present even when a target belongs to another actor or later becomes hidden; nonpublished scalar and nested relation views redact hidden target (even nested under published reference).
+- Exact independent SQL row-number and rolling Decimal sum oracle, raw/generated clients agree on full visible actor window and explicit UUID partition; other actor source rows excluded from ranks and sums. Check-only definition without published `refIds` refused by actual compiler; no hidden reference partition introduced.
+- Actual generated TS bundle and generated Python create refuse literal reference to hidden and nonexistent target with same WIRE.MISSING_TARGET, including a reference field whose raw UUID is explicitly published. No source writes on refusal. Lawful visible reference create succeeds and is read by both generated clients.
+- After actual generated TS owner hide transition, ordinary and nested reads redact the hidden UUID, published raw UUID and partition remain as before, subsequent reference write is refused. No new reference permissions.
+
+Actual prior linked CLI b3b5567442a0169ec26d1368aae6767dba276bb349b0e418d993dc490dc7df05 native 3/3 PASS (two wire scenarios and check-only, 19.7s). Actual candidate direct generator from stored-range work 5a1a75dc4c3f392acce56a45ca36cacc566f97d5561e31bee6f18049c9c9f1a8 on same real native runtime also 3/3 PASS (13.2s, no skips) with local temporary test copy generating current exact binding modules and comparing actual CLI fingerprint. Raw final log SHA256 22d36d9c48a3f22b5c2618edf5db3e31b7a1da2dd7d73f5f9cc1337cd861b087. The tracked native test exercises real current CLI generation normally (no temporary substitution committed). Generated both modules strict TypeScript/noEmit and Python mypy2.4 PASS. Actual public fingerprints decimal d972a349e5f7ed73e5d52b3a55f5b4d914007640a6255e75cafaeaffe01fc253 and safe e238c0b41797e2f5e45cd1a6bf65a1474e0d60440bbea58292998c523385ae9e.
+
+Latest main 3ac206ca4b00d255cfa827057de9d5dfcfea4189 before this test-only checkpoint: intervening pure principal/pool/definition guidance owner changes and neutral fixture/pin changes have no reference behavior changes. No full newly linked runtime graph claim. Existing native fixture cleanup stopped isolated server and removed owned namespaces. Added only normal native selector.
+
+Independent actual normal generator and coherent current formal definition/read/codegen artifacts: 172→173 entries in each of canonical/language/legacy exactly one new declaration; all172 retained values unchanged (no changed public or implementation fingerprints). Actual latest native unmodified unblessed4/4 PASS, log SHA256 f155f18ec1437cc71d074f26cbdd0de291781edda9e13c9edfb8a47b60d6563a. Exact new pins canonical427aa7369cf636ef6eb109a1b3d7a61c65902d14, language407c8911a94e59d8be65418b223df082ce7b6381, legacy20abb702db2f96aba73362680d16bf2466e7b482.
+
+This verifies existing specific publication/visibility distinction, not generalized configurable reference use or multi-tenant support. No new MySQL/worker/provider verification, no full release validation.
