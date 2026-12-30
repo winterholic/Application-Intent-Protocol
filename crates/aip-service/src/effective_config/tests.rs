@@ -202,3 +202,40 @@ fn grouped_policy_projection_is_redacted_and_matches_expanded_policy() {
     assert!(!effective.to_string().contains("private_first"));
     assert!(!effective.to_string().contains("private_second"));
 }
+
+#[test]
+fn auth_policy_provenance_preserves_defaults_without_identity_details() {
+    let (_, omitted) = resolved(json!({}));
+    let mut raw = document(json!({}));
+    raw["auth"]["provisioning"] = json!({"enabled":true,"fixed_defaults":{"activated":false},"username_claim":"private-claim"});
+    raw["credentials"] = json!({
+        "resource":"PrivateAccount","secret_column":"private_hash","identifier_field":"private_email",
+        "name_field":"name","role_field":"role","active_field":"disabled","default_role":"PrivateRole",
+        "verify_operation":"Verify","hash_operation":"Hash","signing_key_file":"private-key-path","kid":"private-kid",
+        "refresh_idle_days":2,"mail":{"integration":"private-mail","verified_field":"verified","max_attempts":3}
+    });
+    let original = raw.to_string();
+    let config = super::super::parse_configuration(&original).unwrap();
+    let actual = report(&config, &original).unwrap();
+    assert_eq!(omitted["fields"]["auth.provisioning.enabled"], json!({"value":false,"source":"default"}));
+    assert_eq!(actual["fields"]["auth.provisioning.enabled"], json!({"value":true,"source":"explicit"}));
+    assert_eq!(actual["fields"]["auth.provisioning.require_email_verified"], json!({"value":true,"source":"default"}));
+    assert_eq!(actual["fields"]["auth.provisioning.fixed_defaults.activated"], json!({"value":false,"source":"explicit"}));
+    assert_eq!(actual["fields"]["credentials.refresh_idle_days"], json!({"value":2,"source":"explicit"}));
+    assert_eq!(actual["fields"]["credentials.refresh_absolute_days"], json!({"value":30,"source":"default"}));
+    assert_eq!(actual["fields"]["credentials.access_ttl_secs"], json!({"value":600,"source":"default"}));
+    assert_eq!(actual["fields"]["credentials.mail.max_attempts"], json!({"value":3,"source":"explicit"}));
+    assert_eq!(actual["fields"]["credentials.mail.code_ttl_secs"], json!({"value":300,"source":"default"}));
+    for secret in ["private-claim","PrivateAccount","private_hash","private_email","PrivateRole","private-key-path","private-kid","private-mail"] {
+        assert!(!actual.to_string().contains(secret), "{secret}");
+    }
+}
+
+#[test]
+fn auth_preflight_is_static_and_does_not_require_a_key_file() {
+    let (valid, _) = resolved(json!({}));
+    assert!(super::super::preflight::auth_shape_problem(&valid).is_none());
+    let mut invalid = valid;
+    invalid.auth.audience.clear();
+    assert!(super::super::preflight::auth_shape_problem(&invalid).is_some());
+}
