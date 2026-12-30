@@ -263,6 +263,24 @@ fn decimal_avg_type(aggregate: &Value) -> Option<(u8, u8)> {
     crate::scalar::decimal_type(aggregate["ty"].as_str()?.strip_suffix('?')?)
 }
 
+/// Bind a compiler-owned guard without silently discarding unmatched or duplicate arguments.
+fn aggregate_guard(cx: &mut Ctx<'_>, access: &Value, invocation: &Value, outer: &Env) -> Result<String, Reject> {
+    let params = access["params"].as_array().ok_or_else(|| internal("aggregate guard parameters missing".into()))?;
+    let args = invocation["args"].as_array().ok_or_else(|| internal("aggregate guard arguments missing".into()))?;
+    if params.len() != args.len() {
+        return Err(internal("aggregate guard argument count mismatch".into()));
+    }
+    let mut env = Env::default();
+    for (parameter, arg) in params.iter().zip(args) {
+        let name = parameter[0].as_str().filter(|name| !name.is_empty()).ok_or_else(|| internal("aggregate guard parameter missing".into()))?;
+        let handle = cx.handle(arg, outer).map_err(internal)?;
+        if env.vars.insert(name.to_string(), handle).is_some() {
+            return Err(internal("duplicate aggregate guard parameter".into()));
+        }
+    }
+    cx.cond(&access["body"], &env).map_err(internal)
+}
+
 fn aggregate_value_expr(
     facts: &Value,
     cx: &mut Ctx<'_>,
@@ -271,10 +289,14 @@ fn aggregate_value_expr(
     owner_alias: &str,
     owner_env: &Env,
 ) -> Result<(String, Value), Reject> {
-    let source = aggregate["source"].as_str().unwrap();
-    let group_key = aggregate["groupKey"].as_str().unwrap();
-    let source_group_key = column(facts, source, group_key).unwrap();
-    let owner_id = column(facts, owner, "id").unwrap();
+    let source = aggregate["source"].as_str().filter(|source| facts["resources"][*source].is_object()).ok_or_else(|| internal("aggregate source missing".into()))?;
+    let group_key = aggregate["groupKey"].as_str().ok_or_else(|| internal("aggregate group key missing".into()))?;
+    let key_ty = facts["resources"][source]["fields"][group_key]["ty"].as_str().ok_or_else(|| internal("aggregate group key type missing".into()))?;
+    if sqlgen::ref_target(key_ty) != Some(owner) {
+        return Err(internal("aggregate group key target mismatch".into()));
+    }
+    let source_group_key = column(facts, source, group_key).ok_or_else(|| internal("aggregate group key column missing".into()))?;
+    let owner_id = column(facts, owner, "id").ok_or_else(|| internal("aggregate owner identity missing".into()))?;
     let source_alias = cx.alias("g");
     let mut where_sql = format!("{} = {}", cx.qualified(&source_alias, &source_group_key), cx.qualified(owner_alias, &owner_id));
     if !aggregate["where"].is_null() {
@@ -289,17 +311,12 @@ fn aggregate_value_expr(
     let (expression, guarded) = match access["kind"].as_str() {
         Some("totalOfVisible") => (count, false),
         Some("guard") => {
-            let mut guard_env = Env::default();
-            for (parameter, argument) in access["params"].as_array().unwrap().iter().zip(aggregate["sourceAccess"]["args"].as_array().unwrap()) {
-                let handle = cx.handle(argument, owner_env).map_err(internal)?;
-                guard_env.vars.insert(parameter[0].as_str().unwrap().to_string(), handle);
-            }
-            let guard = cx.cond(&access["body"], &guard_env).map_err(internal)?;
+            let guard = aggregate_guard(cx, access, &aggregate["sourceAccess"], owner_env)?;
             (format!("CASE WHEN {guard} THEN {count} END"), true)
         }
         kind => return Err(internal(format!("집계 sourceAccess 종류 {kind:?} 미지원"))),
     };
-    let ty = aggregate["ty"].as_str().unwrap();
+    let ty = aggregate["ty"].as_str().filter(|ty| !ty.is_empty()).ok_or_else(|| internal("aggregate result type missing".into()))?;
     let output_type = out_ty(ty, guarded);
     Ok((expression, output_type))
 }
@@ -1477,9 +1494,6 @@ fn plan_traverse_one(
     let so = sub.as_object().ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: "traverse 값은 객체".into() })?;
     keys(so, &["select"], "traverse")?;
     let tsel = so.get("select").and_then(Value::as_array).ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: "traverse select 필요".into() })?;
-    if tsel.is_empty() {
-        return rej("WIRE.BAD_REQUEST", "traverse select가 비었음");
-    }
     if depth > counts.max_depth || depth > 4 {
         return rej("WIRE.DEPTH_EXCEEDED", format!("관계 깊이 {depth} exceeds declared or hard limit"));
     }
@@ -1707,8 +1721,13 @@ fn plan_traverse_many(
         }
     }
     let row = cx.cond(&tf["rowRead"], &inner_env).map_err(internal)?;
-    let fk = column(facts, target, tm["via"].as_str().unwrap()).unwrap();
-    let sort_col = column(facts, target, tm["sort"]["field"].as_str().unwrap_or("id")).unwrap();
+    let via = tm["via"].as_str().ok_or_else(|| internal("traverseMany via missing".into()))?;
+    let via_ty = tf["fields"][via]["ty"].as_str().ok_or_else(|| internal("traverseMany via type missing".into()))?;
+    if sqlgen::ref_target(via_ty) != Some(res) {
+        return Err(internal("traverseMany via target mismatch".into()));
+    }
+    let fk = column(facts, target, via).ok_or_else(|| internal("traverseMany via column missing".into()))?;
+    let sort_col = column(facts, target, tm["sort"]["field"].as_str().unwrap_or("id")).ok_or_else(|| internal("traverseMany sort column missing".into()))?;
     let desc = tm["sort"]["desc"] == true;
     let dialect = cx.dialect;
     let lp = cx.params.bind_count(limit, "bigint");
@@ -1786,20 +1805,7 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
         return rej("WIRE.NOT_EXPOSED", "단독 집계는 guard access만 지원");
     }
     let outer = Env { this: None, vars: HashMap::new(), input: input.clone() };
-    let mut genv = Env::default();
-    let params = acc["params"].as_array().ok_or_else(|| internal("aggregate guard parameters missing".into()))?;
-    let args = sa["args"].as_array().ok_or_else(|| internal("aggregate guard arguments missing".into()))?;
-    if params.len() != args.len() {
-        return Err(internal("aggregate guard argument count mismatch".into()));
-    }
-    for (parameter, arg) in params.iter().zip(args) {
-        let name = parameter[0].as_str().filter(|name| !name.is_empty()).ok_or_else(|| internal("aggregate guard parameter missing".into()))?;
-        let handle = cx.handle(arg, &outer).map_err(internal)?;
-        if genv.vars.insert(name.to_string(), handle).is_some() {
-            return Err(internal("duplicate aggregate guard parameter".into()));
-        }
-    }
-    let guard = cx.cond(&acc["body"], &genv).map_err(internal)?;
+    let guard = aggregate_guard(&mut cx, acc, sa, &outer)?;
     let src = a["source"].as_str().filter(|name| !name.is_empty()).ok_or_else(|| internal("aggregate source missing".into()))?;
     let rf_src = &facts["resources"][src];
     if !rf_src.is_object() {
@@ -1989,7 +1995,7 @@ mod data_descriptor_tests {
     }
 
     #[test]
-    fn malformed_and_empty_traversal_descriptors_are_refused() {
+    fn malformed_traversal_descriptors_are_refused_without_changing_empty_projection() {
         let facts = json!({
             "resources":{
                 "Parent":{"fields":{"child":{"ty":"Ref<Child>"}},"exposeRead":{"traverse":{"child":{"target":"Child","select":["id"]}}}},
@@ -1999,11 +2005,37 @@ mod data_descriptor_tests {
         for dialect in [Dialect::Postgres, Dialect::MySql] {
             let mut cx = Ctx::new(&facts, None, "2026-12-30T00:00:00Z").with_dialect(dialect);
             let mut counts = TraverseCounts { max_depth: 2, traversals: 0, aggregates: 0, policies: 0 };
-            assert_eq!(plan_traverse_one(&mut cx, "Parent", "child", &json!({"select":[]}), "t", 1, &mut counts).err().unwrap().code, "WIRE.BAD_REQUEST");
+            assert!(plan_traverse_one(&mut cx, "Parent", "child", &json!({"select":[]}), "t", 1, &mut counts).is_ok());
             let mut corrupted = facts.clone();
             corrupted["resources"]["Parent"]["exposeRead"]["traverse"]["child"]["target"] = json!("Missing");
             let mut cx = Ctx::new(&corrupted, None, "2026-12-30T00:00:00Z").with_dialect(dialect);
             assert_eq!(plan_traverse_one(&mut cx, "Parent", "child", &json!({"select":["id"]}), "t", 1, &mut counts).err().unwrap().code, "WIRE.INTERNAL");
         }
     }
+    #[test]
+    fn grouped_aggregate_validates_group_key_and_guard_binding() {
+        let facts = json!({
+            "resources":{
+                "Report":{"fields":{"id":{"ty":"Id<Report>"}}},
+                "Entry":{"fields":{"report":{"ty":"Ref<Report>"}},"rowRead":{"lit":true}}
+            },
+            "accesses":{"allowed":{"kind":"guard","params":[],"body":{"lit":true}}}
+        });
+        let aggregate = json!({"source":"Entry","groupKey":"report","ty":"Int","release":"count","sourceAccess":{"ref":"allowed","args":[]}});
+        for dialect in [Dialect::Postgres, Dialect::MySql] {
+            let mut cx = Ctx::new(&facts, None, "2026-12-30T00:00:00Z").with_dialect(dialect);
+            assert!(aggregate_value_expr(&facts, &mut cx, &aggregate, "Report", "t", &Env::default()).is_ok());
+            for key in ["source", "groupKey", "ty"] {
+                let mut invalid = aggregate.clone();
+                invalid[key] = Value::Null;
+                let mut cx = Ctx::new(&facts, None, "2026-12-30T00:00:00Z").with_dialect(dialect);
+                assert_eq!(aggregate_value_expr(&facts, &mut cx, &invalid, "Report", "t", &Env::default()).err().unwrap().code, "WIRE.INTERNAL");
+            }
+            let mut invalid = aggregate.clone();
+            invalid["sourceAccess"]["args"] = json!([{"lit":true}]);
+            let mut cx = Ctx::new(&facts, None, "2026-12-30T00:00:00Z").with_dialect(dialect);
+            assert_eq!(aggregate_value_expr(&facts, &mut cx, &invalid, "Report", "t", &Env::default()).err().unwrap().code, "WIRE.INTERNAL");
+        }
+    }
+
 }
