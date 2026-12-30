@@ -490,6 +490,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
   let generation = 0;
   let streamScope = new AbortController();
   let principal: string | null | undefined;
+  let principalChanged = false;
   let checking: Promise<SessionInfo & {expiresAt:number}> | undefined;
   let renewalQueue: Promise<unknown> = Promise.resolve();
   const cache = createCache();
@@ -539,8 +540,10 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
       const flight = Promise.resolve().then(() => describe(credential)).then(info => {
         if (startedGeneration !== generation) throw new ScopeChanged("세션 확인 중 토큰이 바뀜");
         if (principal !== undefined && principal !== info.actorId) {
+          principalChanged = true;
           throw failure("WIRE.UNAUTHENTICATED", "Verified session principal changed");
         }
+        principalChanged = false;
         principal = info.actorId;
         cache.setDeadline(info.expiresAt);
         return info;
@@ -550,6 +553,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     return checking;
   }
   async function ensurePrincipal() {
+    if (principalChanged) throw failure("WIRE.UNAUTHENTICATED", "Verified session principal changed");
     if (principal !== undefined) return principal;
     return (await verifySession()).actorId;
   }
@@ -697,11 +701,12 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     if (nextToken === null) return Promise.reject(failure("CLIENT.INVALID_TOKEN", "새 토큰이 없습니다. replaceSession에는 갱신된 토큰 문자열이 필요합니다"));
     try { assertToken(nextToken, "새 토큰"); } catch (error) { return Promise.reject(error); }
     const operation = renewalQueue.then(async () => {
-      const current = await ensurePrincipal();
+      const current = principal === undefined ? await ensurePrincipal() : principal;
       const next = await describe(nextToken);
       if (current === null || next.actorId !== current) throw new ScopeConflict("다른 사용자 세션으로 미확정 쓰기를 이관할 수 없음");
       token = nextToken;
       generation++;
+      principalChanged = false;
       checking = undefined;
       cache.setDeadline(next.expiresAt);
       const previousScope = streamScope;
@@ -795,7 +800,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     cache,
     post,
     async session() {
-      return Object.freeze({ actorId: await ensurePrincipal() });
+      return Object.freeze({ actorId: principal === undefined ? await ensurePrincipal() : principal });
     },
     /** Fresh server observation; does not renew the token or change the bound actor. */
     async checkSession(): Promise<SessionInfo> {
