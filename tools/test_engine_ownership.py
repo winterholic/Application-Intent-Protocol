@@ -101,6 +101,50 @@ class HistoricalCompatibilitySourceTests(unittest.TestCase):
                 self.assertTrue(all("mandatory historical compatibility manifest missing" in error for error in errors))
 
 
+    def test_wrapper_compile_contract_matches_formal_and_rejects_drift(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, owner in guard.OWNERS.items():
+                for relative in (f"spikes/{name}/Cargo.toml", f"engine/{owner}/Cargo.toml",
+                                 f"engine/{owner}/src/lib.rs"):
+                    destination = root / relative
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(guard.ROOT / relative, destination)
+            (root / "crates/aip-protocol").mkdir(parents=True)
+            shutil.copyfile(guard.ROOT / "crates/aip-protocol/Cargo.toml",
+                            root / "crates/aip-protocol/Cargo.toml")
+            with patch.object(guard, "ROOT", root):
+                self.assertEqual(guard.check_sources(), [])
+                manifest = root / "spikes/spike-v1-fixture/Cargo.toml"
+                original = manifest.read_text()
+                mutations = (
+                    (original.replace('serde_json = "1.0.151"',
+                                      'serde_json = { version = "1.0.151", features = ["preserve_order"] }'), "normal/build dependencies"),
+                    (original + '\n[build-dependencies]\nsha2 = "0.10.9"\n', "normal/build dependencies"),
+                    (original + '\n[features]\nwrapper_only = []\n', "features"),
+                    (original + '\n[target."cfg(unix)".dependencies]\nsha2 = "0.10.9"\n', "target normal/build dependencies"),
+                    (original + '\n[target."cfg(unix)".build-dependencies]\nsha2 = "0.10.9"\n', "target normal/build dependencies"),
+                    (original.replace('[lib]', '[lib]\ntest = false'), "library target options"),
+                    (original.replace('edition = "2021"', 'edition = "2024"'), "package compile options"),
+                )
+                for body, section in mutations:
+                    with self.subTest(section=section, body=body[-90:]):
+                        self.assertNotEqual(body, original)
+                        manifest.write_text(body)
+                        self.assertIn(f"spike-v1-fixture: compatibility manifest differs from formal {section}",
+                                      guard.check_sources())
+                # Intentional dev-only compatibility harness dependencies do
+                # not alter the normal formal graph and are not forbidden.
+                manifest.write_text(original + '\n[dev-dependencies]\nsha2 = "0.10.9"\n'
+                                    + '\n[target."cfg(unix)".dev-dependencies]\nsha2 = "0.10.9"\n')
+                self.assertEqual(guard.check_sources(), [])
+                manifest.write_text(original)
+                # Reverse drift on the formal side is also detected.
+                formal = root / "engine/aip-definition/Cargo.toml"
+                formal.write_text(formal.read_text() + '\n[features]\nformal_only = []\n')
+                self.assertIn("spike-v1-fixture: compatibility manifest differs from formal features", guard.check_sources())
+
+
 class StaticEngineOwnershipTests(unittest.TestCase):
     def test_advisory_graph_has_only_definition_and_self(self):
         scope = "spike-v11-dev-checks"
