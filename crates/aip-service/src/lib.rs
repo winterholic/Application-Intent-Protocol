@@ -1,6 +1,7 @@
 //! Product assembly reuses the validated definition, authorization, SQL and SDK engines.
 mod adapter;
 mod brokers;
+mod config_json;
 mod delegation;
 mod deployed;
 mod diagnostics;
@@ -1621,7 +1622,11 @@ fn configuration_from_source(source: &str, path: &Path, gate: Gate) -> Result<Co
 
 /// The file's text as a `Config`; the only step that reads the document's syntax.
 fn parse_configuration(source: &str) -> Result<Config, Value> {
-    serde_json::from_str(source).map_err(|e| json_error("BAD_CONFIG", "제품 설정 형식 오류", &e))
+    let config = serde_json::from_str(source).map_err(|e| json_error("BAD_CONFIG", "제품 설정 형식 오류", &e))?;
+    // Struct fields are checked by serde, but maps and arbitrary JSON input
+    // would otherwise accept repeated keys using last-wins semantics.
+    config_json::require_unique_keys(source)?;
+    Ok(config)
 }
 
 /// Relative file settings are relative to the configuration file, not to wherever the command runs.

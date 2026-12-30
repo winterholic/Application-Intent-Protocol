@@ -8,7 +8,8 @@ use std::path::Path;
 pub(super) fn load(path: &Path) -> Result<(Config, Value), Value> {
     let source = read_bounded(path, CONFIG_BYTES, "CONFIG_IO")?;
     let config = configuration_from_source(&source, path, Gate::Preflight)?;
-    let effective = report(&config, &source)?;
+    let mut effective = report(&config, &source)?;
+    effective["defaultsContract"] = defaults_contract::report();
     Ok((config, effective))
 }
 
@@ -140,6 +141,8 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
         }
     }))
 }
+
+mod defaults_contract;
 
 #[cfg(test)]
 mod tests;

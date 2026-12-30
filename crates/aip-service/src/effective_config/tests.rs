@@ -176,6 +176,8 @@ async fn preflight_includes_provenance_only_for_successfully_loaded_config() {
     let report = super::super::preflight::run(request(Some(path.clone()))).await.unwrap_or_else(|error| error);
     assert_eq!(report["schema"], "aip-preflight/1");
     assert_eq!(report["target"]["configChecked"], true, "{report}");
+    assert_eq!(report["effectiveConfig"]["defaultsContract"]["schema"], "aip-service-defaults/1");
+    assert_eq!(report["effectiveConfig"]["defaultsContract"]["status"], "compatible");
     assert_eq!(report["effectiveConfig"]["fields"]["rate_limit.limit"], json!({"value":1200,"source":"explicit"}));
     assert_eq!(report["effectiveConfig"]["fields"]["limits.workers"]["value"], 6);
     assert!(!report["effectiveConfig"].to_string().contains("private-path-marker"));
