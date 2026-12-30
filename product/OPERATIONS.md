@@ -76,7 +76,7 @@ listener는 loopback HTTP에 한정된다. 외부 HTTPS는 reverse proxy를 구�
 | durable job 한 attempt의 ctx 호출 | 64 | `limits.job_calls`(1 이상 2000 이하) | `WIRE.COST_EXCEEDED` |
 | job 시도 횟수 | 3(최대 10), 사이 대기 1초에서 두 배씩 최대 30초 | `job_policies[].max_attempts` | `FAILED` |
 
-한도는 프로세스별이고 instance를 늘리면 합계가 늘어난다. 인바운드 `rate_limit`은 outbound integration 한도(`workers.integrations[].rate_limit`)와 독립이다. 설정 항목의 전체 모양은 [서버 인프라](INFRASTRUCTURE.md#기본값과-서버-설정), 읽기·쓰기 확장의 호출 수는 [확장 ABI](EXTENSION-ABI.md)를 본다.
+연결·동시 실행 슬롯·DB pool처럼 프로세스별로 적용되는 한도는 instance가 늘면 합계가 늘어난다. 인바운드 요청 속도 한도는 같은 PostgreSQL 배포의 instance 사이에서 principal·route class별 데이터베이스 창을 공유하므로 instance 수로 늘어나지 않는다. 인바운드 `rate_limit`은 outbound integration 한도(`workers.integrations[].rate_limit`)와 독립이다. 설정 항목의 전체 모양은 [서버 인프라](INFRASTRUCTURE.md#기본값과-서버-설정), 읽기·쓰기 확장의 호출 수는 [확장 ABI](EXTENSION-ABI.md)를 본다.
 
 ### 확장 호출 한 번의 지연 구조
 
