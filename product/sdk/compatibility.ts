@@ -1,9 +1,9 @@
 // Explicit experimental read-only compatibility handshake. The default typed
 // client is not altered and no pending write/session/key state is shared.
-import type { ExtensionContractShape, OperationDescriptors } from "../../spikes/spike-v5-sdk/sdk/generic.ts";
-import { assertToken, DEFAULT_MAX_RESPONSE_BYTES, readJsonBounded, validateRecord } from "../../spikes/spike-v6-transport/client/transport.ts";
-import { freezeDataTree, snapshotJsonValue } from "../../spikes/spike-v6-transport/client/json-validation.ts";
-import { failure, rememberRequestId } from "../../spikes/spike-v6-transport/client/request-id.ts";
+import type { ExtensionContractShape, OperationDescriptors } from "./engine/generic.ts";
+import { assertToken, DEFAULT_MAX_RESPONSE_BYTES, readJsonBounded, validateRecord } from "./transport/transport.ts";
+import { freezeDataTree, snapshotJsonValue } from "./transport/json-validation.ts";
+import { failure, rememberRequestId } from "./transport/request-id.ts";
 import { SDK_IDENTITY } from "./version.ts";
 
 const VERSION = "aip-operation-compatibility/1";
