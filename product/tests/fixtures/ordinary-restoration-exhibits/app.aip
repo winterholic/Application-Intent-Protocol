@@ -1,0 +1,36 @@
+// Independent restoration exhibition: drafts, public gallery, controlled
+// visibility of linked conservation notes, and immediate substring search.
+actor Keeper
+resource Keeper {
+  fields { id: Id; supervisor: Bool }
+  rows read when id = actor
+}
+resource Exhibit {
+  fields { id: Id; owner: Keeper; title: Text(1..100); published: Bool; screened: Bool }
+  rows read when actor != null and (owner = actor or actor.supervisor = true or (published = true and screened = false))
+  expose read { select id,title,published,screened; filter title.contains; sort id; budget { rows 20; depth 1; cost 500; deadline 2s } }
+  expose create { allow owner = actor and published = false and screened = false; fields owner,title,published,screened }
+  transition display { allow owner = actor; from published = false; to published = true }
+  transition screen { allow actor.supervisor = true; from screened = false; to screened = true }
+  transition restore { allow actor.supervisor = true; from screened = true; to screened = false }
+  transition remove {
+    allow actor.supervisor = true
+    from true
+    delete
+    delete many ConservationNote maxRows 10 where exhibit = this
+  }
+  expose apply display { target id; bulk maxRows 1 }
+  expose apply screen { target id; bulk maxRows 1 }
+  expose apply restore { target id; bulk maxRows 1 }
+  expose apply remove { target id; bulk maxRows 1 }
+}
+resource ConservationNote {
+  fields { id: Id; exhibit: Exhibit; writer: Keeper; summary: Text(1..200); released: Bool; revision: Int(0..100000) }
+  rows read when actor != null and (exhibit.owner = actor or actor.supervisor = true or (exhibit.published = true and exhibit.screened = false and released = true))
+  expose read { select id,summary,released,revision; filter summary.contains; sort id; budget { rows 20; depth 1; cost 500; deadline 2s } }
+  expose create { allow writer = actor and exhibit.owner = actor and released = false and revision = 0; fields exhibit,writer,summary,released,revision }
+  transition release { allow writer = actor; from released = false; to released = true }
+  transition revise { allow writer = actor; from true; patch summary; expect revision; to revision = revision + 1 }
+  expose apply release { target id; bulk maxRows 1 }
+  expose apply revise { target id; bulk maxRows 1 }
+}
