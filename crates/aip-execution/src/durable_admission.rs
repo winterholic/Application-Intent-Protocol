@@ -63,9 +63,7 @@ fn validate_run_identity(new: &NewRun) -> Result<(), Error> {
     if new.actor <= 0
         || new.key.len() > 256
         || new.ttl_ms <= 0
-        || [&new.owner, &new.operation, &new.contract, &new.deployment, &new.key]
-            .iter()
-            .any(|value| value.is_empty() || value.contains('\0'))
+        || [&new.owner, &new.operation, &new.contract, &new.deployment, &new.key].iter().any(|value| value.is_empty() || value.contains('\0'))
         || new.trace_id.as_ref().is_some_and(|value| value.contains('\0'))
         || !messages::valid_message_payload(&new.grant)
     {

@@ -10,7 +10,9 @@
 //!   the tuple is stored and unique instead; a duplicate insert (error 1062) means "this key already has a run".
 //! * A lease epoch only grows. A worker whose lease expired and was taken over finds its epoch stale and every later
 //!   heartbeat, finish, retry or fail of its attempt matches no row.
-use aip_execution::durable_admission::{JOB_MAX_ATTEMPTS as MAX_ATTEMPTS, JOB_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS, prepare_job, prepare_job_output, run_budget_ms, validate_claim};
+use aip_execution::durable_admission::{
+    JOB_MAX_ATTEMPTS as MAX_ATTEMPTS, JOB_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS, prepare_job, prepare_job_output, run_budget_ms, validate_claim,
+};
 use aip_execution::{Claimed, Error, JobResult, Lease, NewRun, QueueScope, Redrive, Rejection, Run, RunSummary};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Row, TxOpts, Value as MyValue};

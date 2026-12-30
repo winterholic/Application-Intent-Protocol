@@ -3,18 +3,32 @@ use serde_json::json;
 
 fn run() -> NewRun {
     NewRun {
-        owner: "tenant:1".into(), actor: 1, grant: json!({"role":"member"}),
-        operation: "measure".into(), contract: "contract".into(), deployment: "deployment".into(),
-        implementation: "impl".into(), input: json!({"values":[1,null,"한글"],"amount":"1.25"}),
-        key: "request-1".into(), timeout_ms: 1000, max_attempts: 3, ttl_ms: 60_000, delay_ms: 0,
+        owner: "tenant:1".into(),
+        actor: 1,
+        grant: json!({"role":"member"}),
+        operation: "measure".into(),
+        contract: "contract".into(),
+        deployment: "deployment".into(),
+        implementation: "impl".into(),
+        input: json!({"values":[1,null,"한글"],"amount":"1.25"}),
+        key: "request-1".into(),
+        timeout_ms: 1000,
+        max_attempts: 3,
+        ttl_ms: 60_000,
+        delay_ms: 0,
         trace_id: Some("trace".into()),
     }
 }
 
 fn message() -> messages::NewMessage {
     messages::NewMessage {
-        owner: "tenant:1".into(), queue: "reports.daily".into(), key: "request-1".into(),
-        payload: run().input, max_deliveries: 3, ttl_ms: 60_000, delay_ms: 0,
+        owner: "tenant:1".into(),
+        queue: "reports.daily".into(),
+        key: "request-1".into(),
+        payload: run().input,
+        max_deliveries: 3,
+        ttl_ms: 60_000,
+        delay_ms: 0,
     }
 }
 
@@ -36,14 +50,22 @@ fn normal_request_preserves_existing_json_bytes_and_digest() {
 #[test]
 fn invalid_run_identity_is_rejected_for_jobs_and_workflows() {
     let edits: [fn(&mut NewRun); 12] = [
-        |r| r.actor = 0, |r| r.owner.clear(), |r| r.operation.clear(),
-        |r| r.contract.clear(), |r| r.deployment.clear(), |r| r.key.clear(),
-        |r| r.key = "x".repeat(257), |r| r.ttl_ms = 0, |r| r.key = "bad\0key".into(),
-        |r| r.trace_id = Some("bad\0trace".into()), |r| r.grant = json!({"nested":{"bad\0key":true}}),
+        |r| r.actor = 0,
+        |r| r.owner.clear(),
+        |r| r.operation.clear(),
+        |r| r.contract.clear(),
+        |r| r.deployment.clear(),
+        |r| r.key.clear(),
+        |r| r.key = "x".repeat(257),
+        |r| r.ttl_ms = 0,
+        |r| r.key = "bad\0key".into(),
+        |r| r.trace_id = Some("bad\0trace".into()),
+        |r| r.grant = json!({"nested":{"bad\0key":true}}),
         |r| r.input = json!({"nested":["bad\0value"]}),
     ];
     for edit in edits {
-        let mut r = run(); edit(&mut r);
+        let mut r = run();
+        edit(&mut r);
         assert!(matches!(prepare_job(&r), Err(Error::InvalidRun)));
         assert!(matches!(prepare_workflow(&r), Err(Error::InvalidRun)));
     }
@@ -51,13 +73,19 @@ fn invalid_run_identity_is_rejected_for_jobs_and_workflows() {
 
 #[test]
 fn jobs_and_workflows_preserve_distinct_policy() {
-    let mut r = run(); r.implementation.clear(); r.timeout_ms = 0; r.max_attempts = 0;
+    let mut r = run();
+    r.implementation.clear();
+    r.timeout_ms = 0;
+    r.max_attempts = 0;
     assert!(prepare_workflow(&r).is_ok());
     assert!(matches!(prepare_job(&r), Err(Error::InvalidRun)));
-    let mut r = run(); r.delay_ms = 1;
+    let mut r = run();
+    r.delay_ms = 1;
     assert!(prepare_job(&r).is_ok());
     assert!(matches!(prepare_workflow(&r), Err(Error::InvalidRun)));
-    r.delay_ms = JOB_MAX_TIMEOUT_MS; r.timeout_ms = JOB_MAX_TIMEOUT_MS; r.max_attempts = JOB_MAX_ATTEMPTS;
+    r.delay_ms = JOB_MAX_TIMEOUT_MS;
+    r.timeout_ms = JOB_MAX_TIMEOUT_MS;
+    r.max_attempts = JOB_MAX_ATTEMPTS;
     r.key = "x".repeat(256);
     assert!(prepare_job(&r).is_ok());
     r.max_attempts += 1;
@@ -70,10 +98,12 @@ fn payload_boundary_counts_serialized_utf8_bytes() {
     let over = json!("x".repeat(JOB_MAX_PAYLOAD_BYTES - 1));
     assert_eq!(prepare_job_output(&exact).unwrap().len(), JOB_MAX_PAYLOAD_BYTES);
     assert_eq!(prepare_job_output(&over), Err(Error::PayloadTooLarge));
-    let mut r = run(); r.input = over;
+    let mut r = run();
+    r.input = over;
     assert!(matches!(prepare_job(&r), Err(Error::PayloadTooLarge)));
     assert!(matches!(prepare_workflow(&r), Err(Error::PayloadTooLarge)));
-    let mut m = message(); m.payload = json!("é".repeat((MESSAGE_MAX_PAYLOAD_BYTES - 2) / 2));
+    let mut m = message();
+    m.payload = json!("é".repeat((MESSAGE_MAX_PAYLOAD_BYTES - 2) / 2));
     assert_eq!(prepare_message(&m, MessageOwnerLimit::Mysql).unwrap().text.len(), MESSAGE_MAX_PAYLOAD_BYTES);
     m.payload = json!("é".repeat(MESSAGE_MAX_PAYLOAD_BYTES / 2));
     assert!(matches!(prepare_message(&m, MessageOwnerLimit::Postgres), Err(messages::Error::PayloadTooLarge)));
@@ -103,16 +133,22 @@ fn claim_refuses_invalid_priorities_scope_and_worker() {
 fn message_common_validation_and_explicit_storage_limits() {
     for limit in [MessageOwnerLimit::Postgres, MessageOwnerLimit::Mysql] {
         let edits: [fn(&mut messages::NewMessage); 7] = [
-            |m| m.queue = "bad queue".into(), |m| m.key = "bad\nkey".into(), |m| m.max_deliveries = 0,
-            |m| m.max_deliveries = MESSAGE_MAX_DELIVERIES + 1, |m| m.ttl_ms = MESSAGE_MAX_TTL_MS + 1,
-            |m| m.delay_ms = MESSAGE_MAX_DELAY_MS + 1, |m| m.payload = json!({"nested":["bad\0"]}),
+            |m| m.queue = "bad queue".into(),
+            |m| m.key = "bad\nkey".into(),
+            |m| m.max_deliveries = 0,
+            |m| m.max_deliveries = MESSAGE_MAX_DELIVERIES + 1,
+            |m| m.ttl_ms = MESSAGE_MAX_TTL_MS + 1,
+            |m| m.delay_ms = MESSAGE_MAX_DELAY_MS + 1,
+            |m| m.payload = json!({"nested":["bad\0"]}),
         ];
         for edit in edits {
-            let mut m = message(); edit(&mut m);
+            let mut m = message();
+            edit(&mut m);
             assert!(matches!(prepare_message(&m, limit), Err(messages::Error::InvalidMessage)));
         }
     }
-    let mut m = message(); m.owner = "x".repeat(256);
+    let mut m = message();
+    m.owner = "x".repeat(256);
     assert!(prepare_message(&m, MessageOwnerLimit::Postgres).is_ok());
     assert!(matches!(prepare_message(&m, MessageOwnerLimit::Mysql), Err(messages::Error::InvalidMessage)));
     m.owner = "é".repeat(127);

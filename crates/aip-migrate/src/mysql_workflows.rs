@@ -5,12 +5,12 @@
 //! one row per static step, deterministic child keys, an instance lock that other service instances skip, and a signal that
 //! settles the wait in the same transaction that records it. Differences InnoDB needs: lock reads instead of `RETURNING`,
 //! `ROW_COUNT()` after updates, a SHA-256 key digest for the unique job key, and all instants from `UTC_TIMESTAMP(6)`.
+use aip_execution::durable_admission::prepare_workflow;
 use aip_execution::workflow::{self as wf, Due, Finish, SignalOutcome, SnapshotRow, Spec, State, Target};
 use aip_execution::{Error, NewRun, Run};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Row, Value as MyValue};
 use serde_json::Value;
-use aip_execution::durable_admission::prepare_workflow;
 /// Far future for `LEAST`: DATETIME(6) cannot hold infinity.
 const NEVER: &str = "'9999-12-31 23:59:59.999999'";
 

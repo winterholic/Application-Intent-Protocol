@@ -1,6 +1,8 @@
+use crate::durable_admission::{
+    JOB_MAX_ATTEMPTS as MAX_ATTEMPTS, JOB_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS, prepare_job, prepare_job_output, run_budget_ms, validate_claim,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use crate::durable_admission::{JOB_MAX_ATTEMPTS as MAX_ATTEMPTS, JOB_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS, prepare_job, prepare_job_output, run_budget_ms, validate_claim};
 use tokio_postgres::GenericClient;
 use uuid::Uuid;
 
@@ -721,8 +723,6 @@ impl QueueScope {
             Self::Except(operations) => !operations.iter().any(|o| o == operation),
         }
     }
-
-
 }
 
 /// The outcome of one claim round. `contended` is true when runnable work existed but every candidate was taken by a concurrent
