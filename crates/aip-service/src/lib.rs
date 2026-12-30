@@ -1637,6 +1637,7 @@ fn anchor_paths(config: &mut Config, parent: &Path) {
         *mapping = parent.join(&*mapping);
     }
     if let aip_auth::JwksSource::File { path } = &mut config.auth.jwks
+        && !path.as_os_str().is_empty()
         && path.is_relative()
     {
         *path = parent.join(&*path);
@@ -1657,6 +1658,7 @@ fn anchor_paths(config: &mut Config, parent: &Path) {
         *path = parent.join(&*path);
     }
     if let Some(credentials) = &mut config.credentials
+        && !credentials.signing_key_file.as_os_str().is_empty()
         && credentials.signing_key_file.is_relative()
     {
         credentials.signing_key_file = parent.join(&credentials.signing_key_file);
@@ -4033,6 +4035,16 @@ mod managed_config_tests {
         assert_eq!(config.database_ca_file.as_deref(), Some(Path::new("/etc/ssl/ca.pem")));
         assert_eq!(config.workers.as_ref().map(|w| w.directory.as_path()), Some(Path::new("/srv/app/workers")));
         assert!(matches!(&config.auth.jwks, aip_auth::JwksSource::File { path } if path == Path::new("/srv/app/jwks.json")));
+    }
+
+    #[test]
+    fn empty_jwks_file_path_is_not_replaced_with_the_config_directory() {
+        let mut config = parsed(json!({
+            "auth":{"issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":""}}
+        }));
+        anchor_paths(&mut config, Path::new("/srv/app"));
+        assert!(matches!(&config.auth.jwks, aip_auth::JwksSource::File { path } if path.as_os_str().is_empty()));
+        assert!(config.auth.validate_shape().is_err());
     }
 
     #[test]
