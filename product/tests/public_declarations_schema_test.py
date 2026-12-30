@@ -36,6 +36,28 @@ def catalog(path, wire):
     return json.loads(out)
 
 
+class PublicDeclarationSchemaCorpusTest(unittest.TestCase):
+    def test_sdk_corpus_expected_results_match_the_reference_schema(self):
+        path = os.path.join(ROOT, "product", "tests", "fixtures", "public-declarations-schema-corpus.json")
+        with open(path, encoding="utf-8") as source:
+            corpus = json.load(source)
+        validator = jsonschema.Draft202012Validator(DECLARATIONS)
+        self.assertGreaterEqual(len(corpus["cases"]), 40)
+        for case in corpus["cases"]:
+            with self.subTest(case=case["name"]):
+                value = copy.deepcopy(corpus["base"])
+                for edit in case["edits"]:
+                    target = value
+                    for key in edit["path"][:-1]:
+                        target = target[key]
+                    key = edit["path"][-1]
+                    if edit.get("remove"):
+                        del target[key]
+                    else:
+                        target[key] = edit["value"]
+                self.assertEqual(validator.is_valid(value), case["expected"])
+
+
 class PublicDeclarationsSchemaTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
