@@ -39,6 +39,12 @@ portable_node_tests=(
   spikes/spike-v6-transport/client/unsettled-codes.test.ts
   product/tests/sdk-parity-matrix.test.mjs
   product/tests/sdk-parity-wire.test.mjs
+  spikes/spike-v6-transport/client/jobs.test.ts
+  spikes/spike-v6-transport/client/privacy.test.ts
+  spikes/spike-v6-transport/client/rag.test.ts
+  spikes/spike-v6-transport/client/infrastructure.test.ts
+  spikes/spike-v6-transport/client/declarations.test.ts
+  spikes/spike-v6-transport/client/operations.test.ts
 )
 # The base SDK test module also contains generated-binding/package tests.
 # Select its portable class here; the full gate still runs the entire module.
@@ -47,6 +53,16 @@ portable_python_sdk_tests=(
   product.tests.python_sdk_contract_test
   product.tests.python_sdk_wire_json_test
   product.tests.python_sdk_compatibility_reads_test
+  product.tests.python_sdk_operation_stream_test
+  product.tests.python_sdk_read_sse_test
+  product.tests.python_sdk_read_ws_test
+  product.tests.python_sdk_event_ws_test
+  product.tests.python_sdk_privacy_test
+  product.tests.python_sdk_privacy_erase_consistency_test
+  product.tests.python_sdk_infrastructure_test
+  product.tests.python_sdk_declarations_test
+  product.tests.python_sdk_tenant_test
+  product.tests.python_sdk_on_behalf_of_test
 )
 verify_portable_python() {
   local status=0 rc first_stage='' first_command=''
@@ -223,12 +239,7 @@ node --test \
   spikes/spike-v6-transport/client/v12-contract.test.ts \
   spikes/spike-v6-transport/client/v13-binding.test.ts \
   spikes/spike-v6-transport/client/v14-envelope.test.ts \
-  spikes/spike-v6-transport/client/operations.test.ts \
-  spikes/spike-v6-transport/client/declarations.test.ts \
   spikes/spike-v6-transport/client/bundle-result-ids.test.ts \
-  spikes/spike-v6-transport/client/jobs.test.ts \
-  spikes/spike-v6-transport/client/infrastructure.test.ts \
-  spikes/spike-v6-transport/client/rag.test.ts \
   product/tests/general-update.test.mjs \
   product/tests/postgres-guard.test.mjs \
   product/tests/uuid-external.test.mjs \
@@ -266,7 +277,7 @@ node --test \
   product/tests/capabilities-canonical.test.mjs \
   product/tests/final17-t1-probes.test.mjs
 aip_verify_stage "Python SDK, release and product regression"
-python3 -W error::ResourceWarning -m unittest product.tests.google_storage_provider_test product.tests.password_auth_test product.tests.python_sdk_test product.tests.python_sdk_operation_stream_test product.tests.python_sdk_declarations_test product.tests.python_sdk_read_rows_test product.tests.public_declarations_schema_test product.tests.python_sdk_contract_test product.tests.python_sdk_wire_json_test product.tests.python_sdk_compatibility_reads_test product.tests.dedicated_db_test product.tests.test_facereview_ui_browser_evidence product.tests.test_facereview_write_deployments product.tests.test_facereview_e2e_suites product.tests.test_rust_lint_gate product.tests.test_release_candidate_required
+python3 -W error::ResourceWarning -m unittest product.tests.google_storage_provider_test product.tests.password_auth_test product.tests.python_sdk_test "\${portable_python_sdk_tests[@]:1}" product.tests.python_sdk_read_rows_test product.tests.public_declarations_schema_test product.tests.dedicated_db_test product.tests.test_facereview_ui_browser_evidence product.tests.test_facereview_write_deployments product.tests.test_facereview_e2e_suites product.tests.test_rust_lint_gate product.tests.test_release_candidate_required
 aip_verify_stage "feature catalog document is current (DX-01)"
 python3 tools/feature_catalog_doc.py
 aip_verify_stage "FlaskBB post-order manifest"
