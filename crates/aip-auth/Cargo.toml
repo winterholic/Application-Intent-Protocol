@@ -6,8 +6,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-spike-v6-transport = { path = "../../spikes/spike-v6-transport" }
-spike-v2-read = { path = "../../spikes/spike-v2-read" }
+spike-v6-transport = { path = "../../engine/aip-transport" }
+spike-v2-read = { path = "../../engine/aip-read" }
 serde.workspace = true
 serde_json.workspace = true
 # This service only accepts RS256. Use jsonwebtoken's AWS-LC backend rather than pulling

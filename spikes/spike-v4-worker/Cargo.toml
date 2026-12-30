@@ -6,11 +6,14 @@ publish = false
 license = "MIT"
 
 # V4 공식 확장 worker 실험. Rust 서버 + Node/Python worker를 stdin/stdout JSON 줄로 연결한다.
+[lib]
+path = "../../engine/aip-worker/src/lib.rs"
+
 [workspace]
 
 [dependencies]
-spike-v1-fixture = { path = "../spike-v1-fixture" }
-spike-v2-read = { path = "../spike-v2-read" }
+spike-v1-fixture = { path = "../../engine/aip-definition" }
+spike-v2-read = { path = "../../engine/aip-read" }
 serde_json = "1.0.151"
 futures-util = "0.3.34"
 url = "2.5.8"
@@ -20,10 +23,10 @@ tokio-postgres = "0.7.18"
 mongodb = { version = "3.9.1", default-features = false, features = ["bson-3", "compat-3-3-0", "rustls-tls", "dns-resolver"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 redis = { version = "1.7.1", default-features = false, features = ["tokio-comp", "tokio-rustls-comp", "connection-manager"] }
-spike-v3-write = { path = "../spike-v3-write" }
+spike-v3-write = { path = "../../engine/aip-write" }
 
 [dev-dependencies]
-spike-v2-read = { path = "../spike-v2-read", features = ["test-db"] }
+spike-v2-read = { path = "../../engine/aip-read", features = ["test-db"] }
 aip-test-support = { path = "../../crates/aip-test-support", features = ["strict-db"] }
 aip-test-fault-proxy = { path = "../../crates/aip-test-fault-proxy" }
 

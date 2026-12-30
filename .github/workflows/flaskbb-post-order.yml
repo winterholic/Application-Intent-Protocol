@@ -208,7 +208,7 @@ jobs:
           AIP_TEST_WORKER_PYTHON: /usr/bin/python3
         run: |
           set -euo pipefail
-          source=spikes/spike-v4-worker/src/write.rs
+          source=engine/aip-worker/src/write.rs
           cp "$source" "$RUNNER_TEMP/write.rs.restore"
           trap 'cp "$RUNNER_TEMP/write.rs.restore" "$source"' EXIT
           sed -i 's/} else if m\["op"\] == "read" {/} else if m["op"] == "read-disabled" {/' "$source"
@@ -220,7 +220,7 @@ jobs:
           AIP_TEST_WORKER_PYTHON: /usr/bin/python3
         run: |
           set -euo pipefail
-          git diff --exit-code -- spikes/spike-v4-worker/src/write.rs
+          git diff --exit-code -- engine/aip-worker/src/write.rs
           python3 porting/flaskbb/tests/record_command.py --name write-extension-read -- cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --test write_read_in_transaction
           cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --lib ctx_read_tests
       - name: Verify native FlaskBB delete metadata on the official SDK

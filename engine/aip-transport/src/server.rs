@@ -1419,7 +1419,7 @@ mod extension_config_tests {
         // The OS sandbox is not under test; without this a Linux host lacking bwrap would fail startup for the wrong reason.
         infrastructure.worker_launch.isolation = spike_v4_worker::Isolation::None;
         let mut facts =
-            spike_v1_fixture::load_str(include_str!("../../spike-v1-fixture/fixture/recruitment.aip"), spike_v1_fixture::Form::A).unwrap().execution;
+            spike_v1_fixture::load_str(include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip"), spike_v1_fixture::Form::A).unwrap().execution;
         facts["resources"]["Recruitment"]["extensions"]["stats"]["implementation"] = json!("probe.run");
         listen_with_infrastructure(
             facts,
@@ -1620,7 +1620,7 @@ mod extension_config_tests {
         use std::os::unix::fs::symlink;
         let dir = std::env::temp_dir().join(format!("aip-module-boundary-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
-        let outside = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../spike-v4-worker/extensions/values.mjs")).canonicalize().unwrap();
+        let outside = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/spike-v4-worker/extensions/values.mjs")).canonicalize().unwrap();
         symlink(&outside, dir.join("values.mjs")).unwrap();
         let config = ReadExtensions { lang: WorkerLang::Node, dir: dir.clone() };
         let facts = json!({"resources":{"Echo":{"extensions":{"echo":{"kind":"read","effect":"none","implementation":"values.echo"}}}}});
@@ -1633,7 +1633,7 @@ mod extension_config_tests {
     fn rejects_implementation_paths_before_listening() {
         let config = ReadExtensions {
             lang: WorkerLang::Node,
-            dir: std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../spike-v4-worker/extensions")),
+            dir: std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/spike-v4-worker/extensions")),
         };
         for implementation in ["/tmp/escape.echo", "../escape.echo", "values.echo.extra", "values.", "values/other.echo"] {
             let facts = json!({"resources":{"Echo":{"extensions":{"echo":{"kind":"read","effect":"none","implementation":implementation}}}}});
@@ -1644,7 +1644,7 @@ mod extension_config_tests {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn extension_configuration_failures_name_their_cause_without_paths() {
-        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../spike-v4-worker/extensions"));
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/spike-v4-worker/extensions"));
         let config = ReadExtensions { lang: WorkerLang::Node, dir };
         let declare = |implementation: serde_json::Value| json!({"resources":{"Echo":{"extensions":{"echo":{"kind":"read","effect":"none","implementation":implementation}}}}});
         let message = |facts: Value| config.validate(&facts, IdWire::SafeNumber).err().unwrap().to_string();

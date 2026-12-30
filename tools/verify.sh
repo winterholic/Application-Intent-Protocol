@@ -116,6 +116,7 @@ verify_independent() {
     fi
   fi
 }
+verify_independent "product engine source ownership" python3 tools/check-engine-ownership.py
 verify_independent "Rust formatting" cargo fmt --all --check
 if [[ -n "${AIP_VERIFY_CLIPPY_OUTPUT_DIR:-}" ]]; then
   verify_independent "workspace library and binary clippy" aip_verify_capture_command "$AIP_VERIFY_CLIPPY_OUTPUT_DIR" cargo clippy --workspace --lib --bins --locked -- -D warnings

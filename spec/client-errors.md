@@ -1,6 +1,6 @@
 # SDK 오류 코드
 
-> 이 문서는 `spikes/spike-v6-transport/src/client_codes.rs`의 레지스트리에서 생성된다. 손으로 고치지 않는다. 다시 만들려면 `AIP_UPDATE_GOLDEN=1 cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --test client_codes`를 실행한다.
+> 이 문서는 `engine/aip-transport/src/client_codes.rs`의 레지스트리에서 생성된다. 손으로 고치지 않는다. 다시 만들려면 `AIP_UPDATE_GOLDEN=1 cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --test client_codes`를 실행한다.
 
 TypeScript 클라이언트와 Python SDK가 서버 응답과 무관하게 스스로 올리는 오류의 `code`다. 서버가 보낸 거부는 `WIRE.*` 코드를 그대로 가지므로(`wire-errors.md`), 오류 하나의 `code`로 어느 쪽이 실패를 만들었는지 알 수 있다. `CLIENT.INVALID_TOKEN`, `CLIENT.PROTOCOL_ERROR`, `CLIENT.WRITE_UNSETTLED`, `CLIENT.SCOPE_CONFLICT`, `CLIENT.NOT_DURABLE`, `CLIENT.NETWORK_ERROR`는 두 SDK가 모두 올린다. WebSocket 구독과 transport adapter의 `CLIENT.AUTH_TIMEOUT`, `CLIENT.CONSUMER_ERROR`, `CLIENT.OFFLINE`, `CLIENT.SERVICE_UNAVAILABLE`는 TypeScript만 올린다. 세션 교체 중인 이전 읽기 결과를 거부하는 `CLIENT.SCOPE_CHANGED`와 아직 끝나지 않은 operation stream의 `result`를 읽을 때의 `CLIENT.STREAM_UNFINISHED`는 Python만 올린다. `CLIENT.NOT_STREAM`, `CLIENT.STREAM_ONLY`, `CLIENT.STREAM_TRUNCATED`는 두 SDK가 모두 올린다. Python의 이벤트 polling은 SDK가 직접 올리거나 transport adapter가 전달한 NETWORK_ERROR 및 adapter의 OFFLINE/SERVICE_UNAVAILABLE을 재시도 대상으로 분류한다. Python SDK는 OFFLINE/SERVICE_UNAVAILABLE을 직접 생성하지 않는다.
 

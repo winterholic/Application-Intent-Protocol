@@ -7,7 +7,7 @@ use std::{future::Future,path::PathBuf,pin::Pin};
 use tokio_postgres::Transaction;
 
 const DB:&str=aip_test_support::test_database_url!();
-const SOURCE:&str=include_str!("../../tests/fixtures/workflow-failfast-admission.aip");
+const SOURCE:&str=include_str!("../../../../spikes/spike-v6-transport/tests/fixtures/workflow-failfast-admission.aip");
 const WIRE:IdWire=IdWire::SafeNumber;
 type Step=(String,i32,String,Option<String>,bool,bool);
 
@@ -53,7 +53,7 @@ impl Fixture {
         // not a Server: no listener, supervisor or Worker is constructed.
         // The one admitted prior child therefore stays durably QUEUED until
         // the exact coordinator cancels it. No production probe is skipped.
-        let extensions=ReadExtensions{lang:WorkerLang::Node,dir:PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"),"/tests/fixtures/workflow"))}.validate(&facts,WIRE).unwrap();
+        let extensions=ReadExtensions{lang:WorkerLang::Node,dir:PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"),"/../../spikes/spike-v6-transport/tests/fixtures/workflow"))}.validate(&facts,WIRE).unwrap();
         let rt=Runtime{
             infrastructure:crate::infrastructure::Infrastructure::default(),
             db_pool:None,admission:None,

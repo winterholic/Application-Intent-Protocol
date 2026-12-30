@@ -5,7 +5,7 @@ use spike_v2_read::connect_with_url;
 use spike_v2_read::plan::{Caller, Reject};
 use std::collections::HashSet;
 
-const A: &str = include_str!("../../spike-v1-fixture/fixture/recruitment.aip");
+const A: &str = include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip");
 const NOW: &str = "2026-10-04T00:00:00Z";
 const OLD_STATS: &str = "  extension read stats {\n    input { clubId: Club.Id }\n    output { approvedApplicants: Int }\n    access Apply.approvedCount\n    effect none\n    deadline 2s\n    implementation \"recruitment.stats\"\n  }";
 
@@ -42,7 +42,7 @@ fn invoke_token(worker: &Worker, known_before: &HashSet<String>) -> Option<Strin
 async fn completed_grants_are_released_and_retired_tokens_are_bounded() {
     let facts = facts();
     let mut db = connect_with_url(aip_test_support::test_database_url!()).await.expect("worker PostgreSQL connection");
-    let ext_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/extensions");
+    let ext_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/spike-v4-worker/extensions");
     let mut failures = Vec::new();
 
     for lang in [Lang::Node, Lang::Python] {
@@ -106,7 +106,7 @@ async fn completed_grants_are_released_and_retired_tokens_are_bounded() {
 async fn broken_worker_stdin_does_not_retain_a_grant() {
     let facts = facts();
     let mut db = connect_with_url(aip_test_support::test_database_url!()).await.expect("worker PostgreSQL connection");
-    let ext_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/extensions");
+    let ext_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/spike-v4-worker/extensions");
     let mut failures = Vec::new();
 
     for lang in [Lang::Node, Lang::Python] {

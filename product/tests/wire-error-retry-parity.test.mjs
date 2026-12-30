@@ -1,4 +1,4 @@
-// FINAL-02: the wire error registry (spec/wire-errors.md, generated from spikes/spike-v6-transport/src/wire_codes.rs) says what a caller may
+// FINAL-02: the wire error registry (spec/wire-errors.md, generated from engine/aip-transport/src/wire_codes.rs) says what a caller may
 // do after each code. The clients and the job engine hard-code their own reading of it. This test pins that those readings agree with the
 // registry and with each other, without a database:
 //   - the TypeScript and Python SDKs classify a failed write the same way;
@@ -81,7 +81,7 @@ test("an unknown-outcome code in a write path is unsettled in the SDKs", () => {
 });
 
 test("the codes the job engine retries by itself are retry `later` in the registry", () => {
-  const durable = read("spikes/spike-v6-transport/src/durable.rs");
+  const durable = read("engine/aip-transport/src/durable.rs");
   const start = durable.indexOf("fn retryable(rt: &Runtime");
   assert.ok(start >= 0, "durable.rs retryable() moved; update this test");
   const body = durable.slice(start, durable.indexOf("\n}\n", start));

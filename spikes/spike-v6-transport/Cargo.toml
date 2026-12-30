@@ -6,6 +6,9 @@ publish = false
 license = "MIT"
 
 # V6 전송 계층 실험. V8 인증·V9 캐시 수명·V10 세션 복구 경계를 포함한다.
+[lib]
+path = "../../engine/aip-transport/src/lib.rs"
+
 [workspace]
 
 [features]
@@ -18,11 +21,11 @@ test-db = ["spike-v2-read/test-db"]
 aip-crypto = { path = "../../crates/aip-crypto" }
 aip-execution = { path = "../../crates/aip-execution" }
 serde = { version = "1", features = ["derive"] }
-spike-v4-worker = { path = "../spike-v4-worker" }
-spike-v1-fixture = { path = "../spike-v1-fixture" }
-spike-v2-read = { path = "../spike-v2-read" }
-spike-v3-write = { path = "../spike-v3-write" }
-spike-v5-sdk = { path = "../spike-v5-sdk" }
+spike-v4-worker = { path = "../../engine/aip-worker" }
+spike-v1-fixture = { path = "../../engine/aip-definition" }
+spike-v2-read = { path = "../../engine/aip-read" }
+spike-v3-write = { path = "../../engine/aip-write" }
+spike-v5-sdk = { path = "../../engine/aip-codegen" }
 serde_json = "1.0.151"
 tokio = { version = "1.53.1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
 tokio-postgres = "0.7.18"

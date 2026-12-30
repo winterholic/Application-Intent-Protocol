@@ -6,12 +6,15 @@ publish = false
 license = "MIT"
 
 # V2 호출자 읽기 수직 slice. 입력은 V1 typed facts뿐이다. 본 crates/에 의존하지 않는다.
+[lib]
+path = "../../engine/aip-read/src/lib.rs"
+
 [workspace]
 
 [dependencies]
 aip-execution = { path = "../../crates/aip-execution" }
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
-spike-v1-fixture = { path = "../spike-v1-fixture" }
+spike-v1-fixture = { path = "../../engine/aip-definition" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.151"
 tokio = { version = "1.53.1", features = ["rt", "macros"] }

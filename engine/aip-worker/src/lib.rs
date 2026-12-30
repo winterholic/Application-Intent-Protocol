@@ -142,8 +142,8 @@ impl Default for WorkerLimits {
 /// 읽기·operation 확장 하나가 한 호출 안에서 보낼 수 있는 ctx DB 호출 수.
 const MAX_READ_CTX_CALLS: usize = 64;
 const MAX_RETIRED_TOKENS: usize = 64;
-const NODE_WORKER: &str = include_str!("../workers/worker.mjs");
-const PYTHON_WORKER: &str = include_str!("../workers/worker.py");
+const NODE_WORKER: &str = include_str!("../../../spikes/spike-v4-worker/workers/worker.mjs");
+const PYTHON_WORKER: &str = include_str!("../../../spikes/spike-v4-worker/workers/worker.py");
 
 pub fn worker_abi_digest() -> String {
     spike_v1_fixture::digest(&json!([NODE_WORKER, PYTHON_WORKER]))

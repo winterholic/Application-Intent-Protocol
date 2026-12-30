@@ -81,7 +81,7 @@ async function sourceSnapshot(root) {
       fail("SOURCE_FILE_TYPE", "엔진 source 입력에 특수 파일이 있습니다", "source-manifest");
     }
   };
-  for (const path of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "crates", "spikes", "prototype/src", "prototype/example", "product/sdk", "product/tools", "product/deploy", "LICENSE", "product/release.config.json"]) await collect(join(root, path));
+  for (const path of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "crates", "engine", "spikes", "prototype/src", "prototype/example", "product/sdk", "product/tools", "product/deploy", "LICENSE", "product/release.config.json"]) await collect(join(root, path));
   if (!files.has("Cargo.toml") || !files.has("Cargo.lock")) fail("SOURCE_MISSING", "Cargo.toml과 Cargo.lock이 필요합니다", "source-manifest");
   return files;
 }

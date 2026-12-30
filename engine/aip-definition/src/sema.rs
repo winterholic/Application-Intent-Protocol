@@ -4717,7 +4717,7 @@ mod extension_access_duplicate_tests {
 
     #[test]
     fn repeated_aggregate_access_is_not_silently_normalized() {
-        let source = include_str!("../fixture/recruitment.aip");
+        let source = include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip");
         assert!(load_str(source, Form::A).is_ok());
         let duplicate = source.replace("access Apply.approvedCount", "access Apply.approvedCount, Apply.approvedCount");
         let errors = load_str(&duplicate, Form::A).err().expect("duplicate aggregate access");
@@ -4726,7 +4726,7 @@ mod extension_access_duplicate_tests {
 
     #[test]
     fn repeated_transition_access_is_not_silently_normalized() {
-        let source = include_str!("../fixture/recruitment.aip").replace(
+        let source = include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip").replace(
             "  transition close {",
             "  expose apply close { target id; bulk maxRows 1 }\n  extension write closeOnce { input { id: Recruitment.Id } output { count: Int } access Recruitment.close effect db deadline 2s implementation \"recruitment.closeOnce\" }\n  transition close {",
         );

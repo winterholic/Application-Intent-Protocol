@@ -1020,7 +1020,7 @@ mod tests {
     fn probe_runtime(fixture: &str) -> WorkerLaunchConfig {
         // Linux CI reported ETXTBSY for the freshly written hang fixture. Use checked-in scripts,
         // as with the empty-output probe, so these tests do not write executables during startup.
-        let runtime = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
+        let runtime = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spikes/spike-v4-worker/tests/fixtures").join(fixture);
         WorkerLaunchConfig { isolation: Isolation::None, runtime_executable: Some(runtime), ..WorkerLaunchConfig::default() }
     }
 

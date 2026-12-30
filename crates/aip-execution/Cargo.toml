@@ -36,6 +36,6 @@ rdkafka = { version = "0.39.0", default-features = false, features = ["cmake-bui
 
 [dev-dependencies]
 # Cross-layer tests compile actual valid facts; product execution does not depend on the compiler.
-spike-v1-fixture = { path = "../../spikes/spike-v1-fixture" }
+spike-v1-fixture = { path = "../../engine/aip-definition" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }

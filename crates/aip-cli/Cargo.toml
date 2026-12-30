@@ -163,14 +163,14 @@ clap = { version = "4", features = ["derive"] }
 workspace = true
 
 [dev-dependencies]
-spike-v6-transport = { path = "../../spikes/spike-v6-transport" }
-spike-v1-fixture = { path = "../../spikes/spike-v1-fixture" }
+spike-v6-transport = { path = "../../engine/aip-transport" }
+spike-v1-fixture = { path = "../../engine/aip-definition" }
 aip-migrate = { path = "../aip-migrate" }
 jsonwebtoken = { version = "11.1", default-features = false, features = ["aws_lc_rs"] }
 rsa = { version = "0.9", features = ["pem", "sha2"] }
 rand = "0.8"
 tempfile = "3"
-spike-v2-read = { path = "../../spikes/spike-v2-read" }
+spike-v2-read = { path = "../../engine/aip-read" }
 chrono = "0.4"
 bytes = "1"
 hmac = "0.12"

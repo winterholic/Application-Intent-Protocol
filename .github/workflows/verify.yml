@@ -168,7 +168,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          source_file=spikes/spike-v4-worker/src/isolation.rs
+          source_file=engine/aip-worker/src/isolation.rs
           backup="$RUNNER_TEMP/isolation.rs.correct"
           diagnostics_off_log="$RUNNER_TEMP/probe-diagnostics-off.log"
           ownership_green_log="$RUNNER_TEMP/probe-ownership-green.log"

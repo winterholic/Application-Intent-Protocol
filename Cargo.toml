@@ -2,6 +2,13 @@
 resolver = "3"
 members = ["crates/*"]
 exclude = [
+    "engine/aip-definition",
+    "engine/aip-read",
+    "engine/aip-write",
+    "engine/aip-worker",
+    "engine/aip-codegen",
+    "engine/aip-transport",
+    "engine/aip-dev-checks",
     "spikes/spike-v1-fixture",
     "spikes/spike-v11-dev-checks",
     "spikes/spike-v2-read",

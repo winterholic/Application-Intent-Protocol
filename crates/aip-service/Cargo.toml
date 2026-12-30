@@ -24,13 +24,13 @@ tokio-postgres = "0.7"
 url = "2"
 sha2 = "0.10.9"
 base64 = "0.22.1"
-spike-v1-fixture = { path = "../../spikes/spike-v1-fixture" }
-spike-v2-read = { path = "../../spikes/spike-v2-read" }
-spike-v3-write = { path = "../../spikes/spike-v3-write" }
-spike-v4-worker = { path = "../../spikes/spike-v4-worker" }
-spike-v5-sdk = { path = "../../spikes/spike-v5-sdk" }
-spike-v6-transport = { path = "../../spikes/spike-v6-transport" }
-spike-v11-dev-checks = { path = "../../spikes/spike-v11-dev-checks" }
+spike-v1-fixture = { path = "../../engine/aip-definition" }
+spike-v2-read = { path = "../../engine/aip-read" }
+spike-v3-write = { path = "../../engine/aip-write" }
+spike-v4-worker = { path = "../../engine/aip-worker" }
+spike-v5-sdk = { path = "../../engine/aip-codegen" }
+spike-v6-transport = { path = "../../engine/aip-transport" }
+spike-v11-dev-checks = { path = "../../engine/aip-dev-checks" }
 
 uuid = { version = "1", features = ["v4"] }
 

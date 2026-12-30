@@ -6,6 +6,9 @@ publish = false
 license = "MIT"
 
 # 본 workspace(crates/*)와 분리된 검증 실험. 본 crate에 의존하지 않는다.
+[lib]
+path = "../../engine/aip-definition/src/lib.rs"
+
 [workspace]
 
 [dependencies]

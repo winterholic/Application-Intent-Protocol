@@ -3,7 +3,7 @@
 //! The registry (`aip_ir::codes`) knows how every code is repaired and the source knows which names exist, so
 //! the checker can answer a typo with the close spelling and an error with its repair in the same output,
 //! instead of asking the reader to run `aip explain-code` first. A help text a site wrote is never replaced.
-//! The product definition checker has the same step (`spikes/spike-v1-fixture/src/enrich.rs`); the two cannot
+//! The product definition checker has the same step (`engine/aip-definition/src/enrich.rs`); the two cannot
 //! share code because the spike crates are built apart from this workspace.
 
 use aip_ir::codes;
