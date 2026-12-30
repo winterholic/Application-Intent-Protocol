@@ -147,3 +147,10 @@ node tools/author-loop/eval.mjs report /absolute/ws-a /absolute/ws-b --markdown
 
 
 `node --test product/tests/failure-contract-parity.test.mjs` (빌드된 CLI 및 Python 3 필요)는 `aip diagnostics --area wire --json` 레지스트리가 제공하는 모든 선언 오류의 `code` / `retry`를 실제 TypeScript/Python SDK의 로컬 loopback HTTP 실패 응답을 통해 비교한다. 인증, 인가, 호환성, 한도, 미확정 결과의 대표 코드는 `aip explain-code --json`과도 비교한다. unknown/누락 retry는 지침을 만들지 않으며, synthetic write의 COMMIT_UNKNOWN은 양쪽에서 동일한 key와 요청 ID를 가진 미확정 오류로 유지된다. 이 시험은 레지스트리ㆍSDK 운반 계약의 회귀 검사이며, 실제 runtime 라우트의 해당 코드 발생 가능성, 권한 평가, provider/worker 실행, 배포 호환성 또는 쓰기 재시도 승인 증거가 아니다.
+
+
+## 인증 설정과 기본값 확인
+
+`aip service preflight FILE --config service.json`은 외부 IdP 설정의 형태를 PostgreSQL·MySQL 서버의 시작 검사와 동일한 규칙으로 확인한다. 설정 오류는 `AUTH_CONFIG`이며 정적 검사가 통과해도 JWKS 파일의 존재·TLS 연결·서명 검증·principal 매핑을 증명하지 않는다. 자동 계정 provisioning은 기본적으로 꺼져 있고, 켠 경우 생략한 세부 정책은 명시한 기본값과 동일하게 해석한다(이메일 검증 요구, 활성 계정 기본값 포함). `effectiveConfig.fields`에서 인증 정책 boolean 및 시간·길이 한도를 확인할 수 있으며 실제 issuer, 키 경로, claim 이름, 계정 필드 및 메일 integration 이름은 공개하지 않는다.
+
+선택적 MySQL `credentials`의 refresh idle/absolute 수명 정책은 공통 `SessionPolicy`에서 검사한다. 기본값은 7일/30일이며 access token의 기본 수명은 600초다. 개별 설정만 변경해도 나머지 기본값은 유지된다. 이 변경은 새 PostgreSQL password store나 API key provider를 추가하지 않으며, 로그인·가입·refresh 지원 범위는 [SUPPORT.md](SUPPORT.md)를 따른다.
