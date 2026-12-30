@@ -64,12 +64,13 @@ def check_static_tree(output: str, scope: str, *, historical: bool = False) -> l
     seen = {}
     errors = []
     for line in output.splitlines():
-        match = re.fullmatch(r"(\S+) v\S+(?: \((.+?)\))?(?: \(\*\))?", line.strip())
+        # Cargo appends presentation markers for duplicate and proc-macro
+        # dependencies. They are not filesystem package origins.
+        entry = line.strip().removesuffix(" (*)").removesuffix(" (proc-macro)")
+        match = re.fullmatch(r"(\S+) v\S+(?: \((.+?)\))?", entry)
         if not match:
             continue
         name, path = match.groups()
-        if path == "*":
-            path = None
         if name.startswith(("tokio", "postgres", "mysql", "mongodb", "redis")):
             errors.append(f"{scope}: static engine acquired runtime package {name}")
         if path:
@@ -131,9 +132,9 @@ def main() -> int:
             errors.extend(f"{row}: {error}" for error in findings)
             if not findings:
                 print(f"{row}: seven formal engine owners, protocol identity and PoC/test boundaries verified")
-    # Inspect the advisory library independently: an aggregate service graph
+    # Inspect both static libraries independently: an aggregate service graph
     # already contains read and codegen, which would hide accidental coupling.
-    for scope in ("spike-v11-dev-checks",):
+    for scope in ("spike-v11-dev-checks", "spike-v5-sdk"):
         for historical in (False, True):
             command = ["cargo", "tree", "--locked"]
             command += (["--manifest-path", f"spikes/{scope}/Cargo.toml"]

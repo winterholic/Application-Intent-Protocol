@@ -1,25 +1,8 @@
 use crate::plan::Reject;
 use serde_json::{json, Value};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum IdWire {
-    #[default]
-    Legacy,
-    SafeNumber,
-    DecimalString,
-}
-
-impl IdWire {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Legacy => "legacy",
-            Self::SafeNumber => "safe-number-v13",
-            Self::DecimalString => "decimal-string-v13",
-        }
-    }
-}
-
-pub const MAX_SAFE_ID: i64 = 9_007_199_254_740_991;
+// The logical wire identity is compiler metadata, not a database adapter type.
+pub use spike_v1_fixture::contract_metadata::{identity_kind as id_kind, reference_identity_kind as id_cast, IdWire, MAX_SAFE_ID};
 
 fn bad_id() -> Reject {
     Reject { code: "WIRE.BAD_VALUE", msg: "선택한 wire의 Id 형식·범위에 맞지 않음".into() }
@@ -204,16 +187,6 @@ pub fn parse_uuid(text: &str) -> Result<EntityId, Reject> {
         pos += 1;
     }
     Ok(EntityId::Uuid(bytes))
-}
-pub fn id_kind(facts: &Value, resource: &str) -> &'static str {
-    if facts["resources"][resource]["idKind"] == "uuid" {
-        "uuid"
-    } else {
-        "bigint"
-    }
-}
-pub fn id_cast(facts: &Value, ty: &str) -> &'static str {
-    crate::sqlgen::ref_target(ty).map_or("bigint", |r| id_kind(facts, r))
 }
 pub fn id_array_cast(facts: &Value, res: &str) -> &'static str {
     if id_kind(facts, res) == "uuid" {

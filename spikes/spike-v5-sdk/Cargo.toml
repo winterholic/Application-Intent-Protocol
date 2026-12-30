@@ -16,13 +16,13 @@ spike-v1-fixture = { path = "../../engine/aip-definition" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.151"
 sha2 = "0.10.9"
-spike-v2-read = { path = "../../engine/aip-read" }
-tokio = { version = "1.53.1", features = ["rt", "macros"] }
-tokio-postgres = "0.7.18"
 
-# 전체 DWARF 대신 줄 정보만 남겨 target 용량을 줄인다.
+# Historical binding/runtime integration tests retain the actual
+# read/PG dependencies; the product generator has no runtime dependency.
 [dev-dependencies]
 spike-v2-read = { path = "../../engine/aip-read", features = ["test-db"] }
+tokio = { version = "1.53.1", features = ["rt", "macros"] }
+tokio-postgres = "0.7.18"
 
 [profile.dev]
 debug = "line-tables-only"
