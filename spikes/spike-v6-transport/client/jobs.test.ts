@@ -1276,3 +1276,49 @@ async function typedConsumerContract(): Promise<void> {
   // @ts-expect-error metadata property remains immutable.
   file.name = "changed";
 }
+
+test("managed job and event options reject explicit null and invalid live options before dispatch", async () => {
+  let calls = 0;
+  let getters = 0;
+  const client = createJobsClient(async (route) => {
+    calls++;
+    return route === "/events/read" ? ok({ events: [{ cursor: "1", payload: {} }], cursor: "1" })
+      : ok({ run: { id: jobId, operation: "summarize", state: "SUCCEEDED", attempt: 1 } });
+  }, binding);
+  for (const options of [
+    { timeoutMs: null }, { intervalMs: null }, { signal: null }, { signal: {} },
+    new Date(), Object.create({ timeoutMs: 0 }),
+    { get timeoutMs() { getters++; return 0; } },
+    { get signal() { getters++; return new AbortController().signal; } },
+  ]) {
+    await assert.rejects(client.wait(jobId, options as any), { code: "WIRE.BAD_VALUE" });
+  }
+  await assert.rejects(client.enqueue("summarize", { text: "hello" }, { key: "valid", delayMs: null } as any), { code: "WIRE.BAD_VALUE" });
+  for (const options of [{ after: null }, { limit: null }]) {
+    await assert.rejects(client.events.read("notifications", options as any), { code: "WIRE.BAD_VALUE" });
+  }
+  for (const options of [{ after: null }, { intervalMs: null }, { signal: null }, { signal: {} }]) {
+    await assert.rejects(client.events.watch("notifications", options as any).next(), { code: "WIRE.BAD_VALUE" });
+  }
+  assert.equal(getters, 0);
+  assert.equal(calls, 0);
+  assert.equal((await client.wait(jobId, { timeoutMs: 0 })).status, "SUCCEEDED");
+  assert.equal(calls, 1);
+});
+
+test("managed polling preserves cancellation and result with fresh transport races", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const client = createJobsClient(async (route, body, signal) => {
+    assert.equal(route, "/jobs/status");
+    assert.deepEqual(body, { id: jobId });
+    assert.ok(signal);
+    if (++calls === 4) {
+      controller.abort(new Error("stop after active receipts"));
+      return new Promise(() => {});
+    }
+    return ok({ run: { id: jobId, operation: "summarize", state: "RUNNING", attempt: 1 } });
+  }, binding);
+  await assert.rejects(client.wait(jobId, { timeoutMs: 1000, intervalMs: 1, signal: controller.signal }), { message: "stop after active receipts" });
+  assert.equal(calls, 4);
+});

@@ -1321,6 +1321,49 @@ class PythonSdkTest(unittest.TestCase):
             self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
         self.assertEqual(server.calls, [])
 
+    def test_managed_observations_reject_stale_same_principal_session_responses(self):
+        for path, invoke, payload in (
+            ("/verify/status", lambda c: c.privacy.verify_status(), {"state": "ACTIVE", "verified": []}),
+            ("/privacy/consents", lambda c: c.privacy.consents(), {"consents": []}),
+            ("/privacy/export/get", lambda c: c.privacy.get_export("export-id"), {"export": {}, "expiresAt": "2030-01-01"}),
+            ("/privacy/erase/status", lambda c: c.privacy.erase_status(), {"request": {"state": "DONE"}}),
+            ("/messages/dead", lambda c: c.messages.dead("mail"), {"items": [], "next_cursor": None}),
+        ):
+            with self.subTest(path=path):
+                server = FakeServer()
+                client = connect("http://aip", "t1", FP, transport=server)
+                server.script(path, {"ok": True, "contractFingerprint": FP, **payload})
+                def transport(url, headers, body, timeout):
+                    if url.endswith(path):
+                        self.assertEqual(headers["authorization"], "Bearer t1")
+                        client.replace_session("t2")
+                    return server(url, headers, body, timeout)
+                client._transport = transport
+                with self.assertRaises(AipError) as failure:
+                    invoke(client)
+                self.assertEqual(failure.exception.code, "CLIENT.SCOPE_CHANGED")
+                self.assertEqual(sum(call[0] == path for call in server.calls), 1)
+
+    def test_oauth_requires_explicit_nullable_receipt_fields_and_safe_integers(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        link = {"provider": "acme", "scopes": [], "expiresAt": 100, "needsReauthorization": False}
+        for path, method, payload in (
+            ("/oauth/status", client.oauth.status, {}),
+            ("/oauth/status", client.oauth.status, {"link": {**link, "expiresAt": 2 ** 53}}),
+            ("/oauth/unlink", client.oauth.unlink, {"unlinked": True}),
+            ("/oauth/begin", client.oauth.begin, {"authorizeUrl": "https://idp.example/authorize", "expiresInSeconds": 2 ** 53}),
+        ):
+            with self.subTest(path=path, payload=payload):
+                server.script(path, {"ok": True, "contractFingerprint": FP, **payload})
+                with self.assertRaises(AipError) as failure:
+                    method("acme")
+                self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+        server.script("/oauth/status", {"ok": True, "contractFingerprint": FP, "link": None})
+        self.assertIsNone(client.oauth.status("acme"))
+        server.script("/oauth/unlink", {"ok": True, "contractFingerprint": FP, "unlinked": True, "revoked": None})
+        self.assertEqual(client.oauth.unlink("acme"), {"unlinked": True, "revoked": None})
+
     def test_job_wait_does_not_poll_again_after_sleep_exhausts_budget(self):
         from unittest.mock import patch
         server = FakeServer()

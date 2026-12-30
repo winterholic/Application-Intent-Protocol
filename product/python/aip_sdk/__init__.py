@@ -2043,7 +2043,7 @@ class _Privacy:
                                                   "code": _privacy_text(code, 16)})
 
     def verify_status(self) -> dict[str, Any]:
-        reply = self._client._managed("/verify/status", {})
+        reply = self._client._managed_read("/verify/status", {}, self._client._session_generation)
         if not isinstance(reply.get("state"), str) or not isinstance(reply.get("verified"), list):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid verification status", _request_id(reply), _retry(reply))
         return {"state": reply["state"], "verified": list(reply["verified"])}
@@ -2055,7 +2055,7 @@ class _Privacy:
         self._client._managed("/privacy/consent", {"purpose": _privacy_purpose(purpose), "version": _privacy_text(version, 32), "action": "withdraw"})
 
     def consents(self) -> list[Any]:
-        reply = self._client._managed("/privacy/consents", {})
+        reply = self._client._managed_read("/privacy/consents", {}, self._client._session_generation)
         if not isinstance(reply.get("consents"), list):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid consent list", _request_id(reply), _retry(reply))
         return [dict(c) for c in reply["consents"]]
@@ -2067,7 +2067,7 @@ class _Privacy:
         return {"id": reply["id"], "expires_at": reply["expiresAt"], "bytes": reply.get("bytes")}
 
     def get_export(self, id: str) -> dict[str, Any]:
-        reply = self._client._managed("/privacy/export/get", {"id": _privacy_text(id, 36)})
+        reply = self._client._managed_read("/privacy/export/get", {"id": _privacy_text(id, 36)}, self._client._session_generation)
         return {"export": reply.get("export"), "expires_at": reply.get("expiresAt")}
 
     def erase(self) -> dict[str, Any]:
@@ -2081,7 +2081,7 @@ class _Privacy:
         return {"complete": reply["complete"], "request": reply["request"]}
 
     def erase_status(self) -> dict[str, Any]:
-        reply = self._client._managed("/privacy/erase/status", {})
+        reply = self._client._managed_read("/privacy/erase/status", {}, self._client._session_generation)
         if not isinstance(reply.get("request"), dict):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid erase status", _request_id(reply), _retry(reply))
         return cast(dict[str, Any], reply["request"])
@@ -2370,7 +2370,8 @@ class _OAuth:
         ok = (isinstance(value, dict) and set(value) == {"provider", "scopes", "expiresAt", "needsReauthorization"}
               and isinstance(value["provider"], str) and _OAUTH_PROVIDER.fullmatch(value["provider"]) is not None
               and (provider is None or value["provider"] == provider)
-              and type(value["expiresAt"]) is int and type(value["needsReauthorization"]) is bool
+              and type(value["expiresAt"]) is int and abs(value["expiresAt"]) <= (1 << 53) - 1
+              and type(value["needsReauthorization"]) is bool
               and isinstance(value["scopes"], list) and len(value["scopes"]) <= 32
               and all(isinstance(scope, str) and len(scope) <= 128 for scope in value["scopes"]))
         if not ok:
@@ -2382,7 +2383,7 @@ class _OAuth:
         response = self._post("/oauth/begin", {"provider": provider})
         url, ttl = response.get("authorizeUrl"), response.get("expiresInSeconds")
         if (not isinstance(url, str) or re.fullmatch(r"https?://\S+", url) is None or len(url) > 4096
-                or type(ttl) is not int or ttl <= 0):
+                or type(ttl) is not int or not 0 < ttl <= (1 << 53) - 1):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid OAuth begin response", _request_id(response), _retry(response))
         return {"authorizeUrl": url, "expiresInSeconds": ttl}
 
@@ -2396,14 +2397,16 @@ class _OAuth:
     def status(self, provider: str) -> Optional[dict[str, Any]]:
         self._provider(provider)
         response = self._post("/oauth/status", {"provider": provider})
-        link = response.get("link")
+        if "link" not in response:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid OAuth status", _request_id(response), _retry(response))
+        link = response["link"]
         return None if link is None else self._link(link, response, provider)
 
     def unlink(self, provider: str) -> dict[str, Any]:
         self._provider(provider)
         response = self._post("/oauth/unlink", {"provider": provider})
         unlinked, revoked = response.get("unlinked"), response.get("revoked")
-        if type(unlinked) is not bool or (revoked is not None and type(revoked) is not bool):
+        if type(unlinked) is not bool or "revoked" not in response or (revoked is not None and type(revoked) is not bool):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid OAuth unlink response", _request_id(response), _retry(response))
         return {"unlinked": unlinked, "revoked": revoked}
 

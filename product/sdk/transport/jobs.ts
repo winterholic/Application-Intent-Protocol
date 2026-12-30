@@ -120,7 +120,7 @@ function snapshotOptions<T>(value: T): T {
 
 // The cancellation signal is a live capability, not JSON. Snapshot its
 // reference together with the plain options without invoking caller accessors.
-function snapshotWatchOptions(value: EventWatchOptions): EventWatchOptions {
+function snapshotPollingOptions<T>(value: T, keys: readonly string[]): T {
   try {
     if (!value || typeof value !== "object" || Array.isArray(value) ||
         ![null, Object.prototype].includes(Object.getPrototypeOf(value)) ||
@@ -130,11 +130,34 @@ function snapshotWatchOptions(value: EventWatchOptions): EventWatchOptions {
     for (const [key, descriptor] of Object.entries(descriptors)) {
       if (!descriptor.enumerable) continue;
       if (!("value" in descriptor)) throw new Error("invalid accessor");
-      if (key === "after" || key === "intervalMs" || key === "signal") snapshot[key] = descriptor.value;
+      if (keys.includes(key)) snapshot[key] = descriptor.value;
     }
-    return snapshot as EventWatchOptions;
+    // Brand-check the native capability without invoking an accessor supplied
+    // by the options object. Undefined means absent; null is not a signal.
+    if (snapshot.signal !== undefined) {
+      Object.getOwnPropertyDescriptor(AbortSignal.prototype, "aborted")!.get!.call(snapshot.signal);
+    }
+    return snapshot as T;
   } catch {
-    throw error("WIRE.BAD_VALUE", "event watch options 형식이 잘못되었습니다");
+    throw error("WIRE.BAD_VALUE", "polling options 형식이 잘못되었습니다");
+  }
+}
+
+// Each observation owns its abort listener. Racing every poll against a
+// single unresolved promise retains all previous reactions until cancellation.
+async function observeWithAbort<T>(signal: AbortSignal, observe: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted();
+  let rejectAbort: (() => void) | undefined;
+  try {
+    const cancelled = new Promise<never>((_, reject) => {
+      rejectAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", rejectAbort, { once: true });
+    });
+    const result = await Promise.race([cancelled, observe()]);
+    signal.throwIfAborted();
+    return result;
+  } finally {
+    if (rejectAbort) signal.removeEventListener("abort", rejectAbort);
   }
 }
 
@@ -385,8 +408,9 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
    * request once the budget is spent. The Python SDK's `jobs.wait(id, timeout, interval)` takes seconds instead of milliseconds.
    */
   async function waitForJob(id: string, options: { readonly timeoutMs?: number; readonly intervalMs?: number; readonly signal?: AbortSignal } = {}): Promise<JobReceipt> {
-    if (!options || typeof options !== "object" || Array.isArray(options)) throw error("WIRE.BAD_VALUE", "job wait 옵션이 잘못되었습니다");
-    const timeoutMs = options.timeoutMs ?? 30_000, intervalMs = options.intervalMs ?? 200;
+    options = snapshotPollingOptions(options, ["timeoutMs", "intervalMs", "signal"]);
+    const timeoutMs = options.timeoutMs === undefined ? 30_000 : options.timeoutMs;
+    const intervalMs = options.intervalMs === undefined ? 200 : options.intervalMs;
     if (typeof timeoutMs !== "number" || typeof intervalMs !== "number" || !Number.isFinite(timeoutMs) || !Number.isFinite(intervalMs) || timeoutMs < 0 || intervalMs <= 0) {
       throw error("WIRE.BAD_VALUE", "job wait 시간이 잘못되었습니다");
     }
@@ -400,20 +424,12 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     scope?.addEventListener("abort", abortScope, { once: true });
     if (signal?.aborted) abortCaller();
     if (scope?.aborted) abortScope();
-    let rejectAbort: (() => void) | undefined;
     const deadline = performance.now() + timeoutMs;
     try {
-      stop.throwIfAborted();
-      // Race the transport as well: an injected transport need not honor its
-      // signal. A wait is read-only and belongs to its original session scope.
-      const cancelled = new Promise<never>((_, reject) => {
-        rejectAbort = () => reject(stop.reason);
-        stop.addEventListener("abort", rejectAbort, { once: true });
-      });
+      // Race each transport observation as well: injected transports need
+      // not honor AbortSignal. A wait belongs to its original session scope.
       for (;;) {
-        stop.throwIfAborted();
-        const receipt = await Promise.race([readStatus(id, stop), cancelled]);
-        stop.throwIfAborted();
+        const receipt = await observeWithAbort(stop, () => readStatus(id, stop));
         const remaining = deadline - performance.now();
         if (!ACTIVE.has(receipt.status) || remaining <= 0) return receipt;
         const wakeAt = performance.now() + Math.min(intervalMs, remaining);
@@ -430,7 +446,6 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     } finally {
       signal?.removeEventListener("abort", abortCaller);
       scope?.removeEventListener("abort", abortScope);
-      if (rejectAbort) stop.removeEventListener("abort", rejectAbort);
     }
   }
 
@@ -464,8 +479,8 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
 
   async function readEvents(stream: string, options: { readonly after?: string; readonly limit?: number } = {}, signal?: AbortSignal): Promise<EventPage> {
     options = snapshotOptions(options);
-    const after = options.after ?? "0";
-    const limit = options.limit ?? 100;
+    const after = options.after === undefined ? "0" : options.after;
+    const limit = options.limit === undefined ? 100 : options.limit;
     if (!validEventStream(stream) || !validEventCursor(after) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
       throw error("WIRE.BAD_VALUE", "event cursor 또는 limit 형식이 잘못되었습니다");
     }
@@ -505,7 +520,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
   function watchEvents(stream: string, options: EventWatchOptions = {}): AsyncGenerator<JobEvent, void, unknown> {
     // Bind the iterator at creation, not its first next() after a session switch.
     let snapshot: EventWatchOptions;
-    try { snapshot = snapshotWatchOptions(options); }
+    try { snapshot = snapshotPollingOptions(options, ["after", "intervalMs", "signal"]); }
     catch (cause) {
       // Preserve the iterator API: invalid options reject next(), not watch().
       return (async function* (): AsyncGenerator<JobEvent, void, unknown> { throw cause; })();
@@ -521,25 +536,18 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     const abort = () => controller.abort();
     signal?.addEventListener("abort", abort, { once: true });
     scope?.addEventListener("abort", abort, { once: true });
-    let rejectAbort: (() => void) | undefined;
     try {
       if (signal?.aborted || scope?.aborted) abort();
-      controller.signal.throwIfAborted();
-      const cancelled = new Promise<never>((_, reject) => {
-        rejectAbort = () => reject(controller.signal.reason);
-        controller.signal.addEventListener("abort", rejectAbort, { once: true });
-      });
-      return await Promise.race([cancelled, readEvents(stream, { after, limit: 100 }, controller.signal)]);
+      return await observeWithAbort(controller.signal, () => readEvents(stream, { after, limit: 100 }, controller.signal));
     } finally {
       signal?.removeEventListener("abort", abort);
       scope?.removeEventListener("abort", abort);
-      if (rejectAbort) controller.signal.removeEventListener("abort", rejectAbort);
     }
   }
 
   async function* pollEvents(stream: string, options: EventWatchOptions, scope?: AbortSignal): AsyncGenerator<JobEvent, void, unknown> {
-    let after = options.after ?? "0";
-    const intervalMs = options.intervalMs ?? 1000;
+    let after = options.after === undefined ? "0" : options.after;
+    const intervalMs = options.intervalMs === undefined ? 1000 : options.intervalMs;
     const signal = options.signal;
     if (!validEventStream(stream) || !validEventCursor(after) ||
         !Number.isSafeInteger(intervalMs) || intervalMs < 50 || intervalMs > 30_000 ||
@@ -591,7 +599,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       validateJobRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
       options = snapshotOptions(options);
       const key = options.key;
-      const delayMs = options.delayMs ?? 0;
+      const delayMs = options.delayMs === undefined ? 0 : options.delayMs;
       if (!validRequestKey(key) || !Number.isSafeInteger(delayMs) || delayMs < 0 || delayMs > 86_400_000) throw error("WIRE.BAD_VALUE", "job key 또는 delayMs 형식이 잘못되었습니다");
       return mutationReceipt("/jobs/enqueue", { operation, input: snapshot, key, delayMs }, (run, response) => {
         if (run.operation !== operation) throw failure("CLIENT.PROTOCOL_ERROR", "응답 operation이 요청과 다릅니다", response);

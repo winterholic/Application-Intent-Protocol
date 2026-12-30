@@ -309,7 +309,7 @@ class _Messages:
         body: dict[str, Any] = {"queue": queue, "limit": limit}
         if cursor is not None:
             body["after"] = cursor.lower()
-        reply = self._client._managed("/messages/dead", body)
+        reply = self._client._managed_read("/messages/dead", body, self._client._session_generation)
         items = reply.get("items")
         # A missing cursor must not silently terminate dead-letter traversal.
         if "next_cursor" not in reply:
