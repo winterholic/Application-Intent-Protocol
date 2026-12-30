@@ -259,6 +259,12 @@ test("fresh session observations and renewal preserve identity, clear cached rea
   assert.deepEqual(await client.session(),{actorId:"1"});
   refused=false; actor="2";
   await assert.rejects(client.checkSession(),{code:"WIRE.UNAUTHENTICATED"});
+  const before=reads;
+  await assert.rejects(client.read(query),{code:"WIRE.UNAUTHENTICATED"});
+  await assert.rejects(client.apply(request,{key:"not-dispatched",retries:0}),{code:"WIRE.UNAUTHENTICATED"});
+  assert.deepEqual(client.pending(),[]);
+  assert.equal(reads,before);
+  assert.deepEqual(await client.session(),{actorId:"1"});
   await client.replaceSession("new");
   assert.equal((await client.read(query)).stored,true);
 });
