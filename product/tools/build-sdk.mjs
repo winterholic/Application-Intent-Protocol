@@ -41,7 +41,9 @@ async function build(args) {
     staging = await mkdtemp(join(tmpdir(), "aip-sdk-tsc-"));
     try {
       await execute(compiler, [
-        "--strict", "--declaration", "--rootDir", root, "--outDir", staging,
+        // The formal SDK owns its entire TypeScript import closure. The compiler
+        // rejects sources outside this root; the package layout remains unchanged.
+        "--strict", "--declaration", "--rootDir", resolve(root, "product/sdk"), "--outDir", join(staging, "product/sdk"),
         "--module", "esnext", "--moduleResolution", "bundler", "--rewriteRelativeImportExtensions",
         "--target", "es2022", "--noEmitOnError", resolve(root, "product/sdk/index.ts"),
       ], { cwd: root, timeout: 30_000, maxBuffer: 1024 * 1024 });

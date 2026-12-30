@@ -60,6 +60,8 @@ if (mutation === "sdk-add") writeFileSync("product/sdk/added.ts", "export const 
 if (mutation === "sdk-nested-add") { mkdirSync("product/sdk/nested"); writeFileSync("product/sdk/nested/added.ts", "export const added = true;\\n"); }
 if (mutation === "sdk-compatibility-remove") rmSync("product/sdk/compatibility.ts");
 if (mutation === "sdk-relocation") writeFileSync("product/tools/sdk-relocation.mjs", "changed relocation source\\n");
+if (mutation === "sdk-engine") writeFileSync("product/sdk/engine/cache.ts", "changed product engine\\n");
+if (mutation === "sdk-transport") writeFileSync("product/sdk/transport/transport.ts", "changed product transport\\n");
 `);
   }
   return root;
@@ -161,6 +163,8 @@ for (const [mutation, culprit] of [
   ["sdk-nested-add", "product/sdk/nested/added.ts"],
   ["sdk-compatibility-remove", "product/sdk/compatibility.ts"],
   ["sdk-relocation", "product/tools/sdk-relocation.mjs"],
+  ["sdk-engine", "product/sdk/engine/cache.ts"],
+  ["sdk-transport", "product/sdk/transport/transport.ts"],
 ]) {
   test(`packaging rejects ${mutation} during SDK build and removes its incomplete output`, (t) => {
     const root = fixture(t, mutation);

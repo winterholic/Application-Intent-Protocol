@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -484,4 +484,29 @@ try {
 }
 `);
   assertCommandOk(run(process.execPath, [runtimePath], { cwd: consumer }), "installed managed consumer real local HTTP runtime");
+});
+
+test("the compiler refuses a product SDK dependency outside its formal source root", () => {
+  const checkout = join(suiteRoot, "outside-sdk-root");
+  mkdirSync(checkout);
+  const copy = name => {
+    const to = join(checkout, name);
+    mkdirSync(dirname(to), { recursive: true });
+    cpSync(join(repoDir, name), to, { recursive: true });
+  };
+  for (const name of ["Cargo.toml", "crates/aip-contract/src/lib.rs", "product/release.config.json",
+    "product/sdk", "product/tools/version.mjs", "product/tools/build-sdk.mjs", "product/tools/sdk-relocation.mjs", "LICENSE"]) copy(name);
+  const toolchain = join(checkout, "spikes/spike-0-ts/node_modules");
+  mkdirSync(dirname(toolchain), { recursive: true });
+  symlinkSync(join(repoDir, "spikes/spike-0-ts/node_modules"), toolchain, "dir");
+  writeFileSync(join(checkout, "product/foreign.ts"), "export const outside = 1;\n");
+  const entry = join(checkout, "product/sdk/index.ts");
+  writeFileSync(entry, readFileSync(entry, "utf8") + '\nexport { outside } from "../foreign.ts";\n');
+  const out = join(checkout, "bundle");
+  const result = run(process.execPath, [join(checkout, "product/tools/build-sdk.mjs"), "--out", out], { cwd: checkout });
+  assert.notEqual(result.status, 0);
+  const diagnostic = JSON.parse(result.stderr);
+  assert.equal(diagnostic.code, "BUILD_FAILED");
+  assert.match(diagnostic.msg, /rootDir|TS6059/u);
+  assert.equal(existsSync(out), false);
 });
