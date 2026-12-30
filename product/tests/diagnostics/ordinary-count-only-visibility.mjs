@@ -1,4 +1,5 @@
-// Explicit opt-in diagnostic for a known native gap; not a passing release gate.
+// Explicit opt-in default count semantics diagnostic. Historical incorrect
+// expected values were corrected after the independent count-release pair proof.
 // Run with the same isolated PostgreSQL/CLI fixture environment as semantic tests.
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -6,7 +7,7 @@ import { after,test } from "node:test";
 import { cleanupTemp,root,startFixture } from "../../test-support/service-fixture.mjs";
 import { connect } from "../../sdk/index.ts";
 after(cleanupTemp);
-for(const identity of ["Id","Uuid"])for(const wire of ["decimal","safe"])test("count-only declared release over private rows ("+identity+", "+wire+")",async()=>{
+for(const identity of ["Id","Uuid"])for(const wire of ["decimal","safe"])test("default count applies private row policy ("+identity+", "+wire+")",async()=>{
   const definition=`
 actor FieldObserver
 resource FieldObserver { fields { id: ${identity} } rows read when id = actor }
@@ -51,6 +52,6 @@ resource PrivateAssessment {
     const total=Number(f.sql("SELECT count(*) FROM ${S}.private_assessment"));
     assert.equal(total,2);
     console.log(JSON.stringify({identity,wire,independentStoredTotal:total,results}));
-    assert.deepEqual(results.map(row=>row.releasedCount),[total,total,total,total],"explicit count-only declaration should release just the bounded total, not source rows");
+    assert.deepEqual(results.map(row=>row.releasedCount),[0,1,1,0],"default count must include only caller-visible source rows; explicit public modifier is a separate contract");
   }finally{await f.stop()}
 });

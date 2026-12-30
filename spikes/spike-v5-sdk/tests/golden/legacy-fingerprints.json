@@ -776,27 +776,6 @@
       "tsModule": "c31845e1ef24a0701ec9ad07f81e1574109fc0d772c02a8a7ca984619cc2cf4a"
     }
   },
-  "plan-docs/backend-capability/reference-fixtures/app02-facereview-ranking-admin.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "ca59d4f3b79db62530531ddee572e61f81aa93a3db1dd57b628861c868e7b712",
-      "apply": "d5cfcada7a365e2a4e011b1087cbc8d19d8db09d8593a4d719ca582e4ab49a6e",
-      "extensions": "ca59d4f3b79db62530531ddee572e61f81aa93a3db1dd57b628861c868e7b712",
-      "tsModule": "2499f0f2517f8512e2e53b824d95e9cfc108d245a3c409b41035fca595942e7a"
-    },
-    "executionDigest": "0f3030cff7fa40d7740a314aeb9dc55fd69ad1b44b9767e643fd6c52c515e4f8",
-    "legacy": {
-      "all-extensions": "6d3910284ee3b0ad3fece6e65b24400208c6ac84a059fb6481ec17f04133b6bf",
-      "apply": "afe0af2ae4e2f72c297dacffd56d5e8caa69fb681be5fc8c582118d7960a292e",
-      "extensions": "6d3910284ee3b0ad3fece6e65b24400208c6ac84a059fb6481ec17f04133b6bf",
-      "tsModule": "2eabf38f4857da244a54d4e509f07beac6eeaa1af0b642ed64206833ed5037f5"
-    },
-    "safe-number-v13": {
-      "all-extensions": "30129d023c35c46ab33e252dcc567519811748036e311b7c32ed857278217a83",
-      "apply": "8eaae5ad955ddd4e8bbbd761161d1390ee4bb6bc3b5811e6e71fb1d1c2f73c86",
-      "extensions": "30129d023c35c46ab33e252dcc567519811748036e311b7c32ed857278217a83",
-      "tsModule": "ec1877a1da3e7c7df63cad50c1d2b0ea9fa37e2cfa983bad77f34f712fea837d"
-    }
-  },
   "plan-docs/backend-capability/reference-fixtures/app04-invite-role-plan.aip": {
     "decimal-string-v13": {
       "all-extensions": "8c42ea8dad8385242fe1c296c8014eef3f95241fe5cd55f570a7dea47ee4945c",
@@ -2206,23 +2185,23 @@
   },
   "product/tests/fixtures/ordinary-expedition-catalogue/app.aip": {
     "decimal-string-v13": {
-      "all-extensions": "bc17e22de6f7a3dd15c577a93dbd3ce9e71b022aa5a868cba029a3bf6d0870ad",
-      "apply": "45b3194580649fe4cfc686035dbebda7e6d395617f188af9242639c0f987d76e",
-      "extensions": "bc17e22de6f7a3dd15c577a93dbd3ce9e71b022aa5a868cba029a3bf6d0870ad",
-      "tsModule": "9c3006d3b7bbade9e631d7ac251f6622b1504a3b248937c6e7cb3bd09ff9b4e3"
+      "all-extensions": "7b1bd25d3d20dc2f7e5a7f93ae699f6d62c2b1fc381566fdbcf0ff07309e8033",
+      "apply": "778c9b8e739560b0ec51b2e4a7829caa47d15ee0c2fe011f871682738f0c46ac",
+      "extensions": "7b1bd25d3d20dc2f7e5a7f93ae699f6d62c2b1fc381566fdbcf0ff07309e8033",
+      "tsModule": "8668620695d8667ea51335030fbbc8c95a14b94ec3b9a3ca70a33715260a643e"
     },
-    "executionDigest": "332089e3d5533fea697e563f9ab0ed1bc263212a61174b8ac3514867d5242ac8",
+    "executionDigest": "194cfa2048418386f673196faf1ab747e1a4e970e36c8050537ff89283ca63b3",
     "legacy": {
-      "all-extensions": "8d5ad0b4c2b2c2a528569f0341eb824bcfa91fa1807a94013107864f048b7073",
-      "apply": "a8c84dc6c19c82ef6dd0c5a2ae3485cf512884ce5e6af09dc7ca7ef7dfc86e8c",
-      "extensions": "8d5ad0b4c2b2c2a528569f0341eb824bcfa91fa1807a94013107864f048b7073",
-      "tsModule": "06b1842c3d12d239534b72d139ea4214da9270128deac050c8d48a62f27f01d5"
+      "all-extensions": "29fef88e558d813d7e9aa5a1bcf71685ccc037a29671636cb8fe31e52cfcd7cd",
+      "apply": "88282d45fd00c47ce1f9c9e25c17655ce03d1f238224f0d1bb259bc2bf85498f",
+      "extensions": "29fef88e558d813d7e9aa5a1bcf71685ccc037a29671636cb8fe31e52cfcd7cd",
+      "tsModule": "2219b276f122d4e1cbb3b7cca71d55f5fe6d30eb6639365500e70a3ded933639"
     },
     "safe-number-v13": {
-      "all-extensions": "3c0eb819037077d72af8ebdc08514c8facf7fcc9bb95646df202c4f131474ea3",
-      "apply": "f2723fbfe59723d88b146f01e771f4a054c21fc53e266b582b7f7e71d0344714",
-      "extensions": "3c0eb819037077d72af8ebdc08514c8facf7fcc9bb95646df202c4f131474ea3",
-      "tsModule": "7a469fb07b1c2f799a1460f9c4b24efb6db1fbb818b6ec37c413a397864fd0fc"
+      "all-extensions": "cb9fc2d6302b9972223cf499162c188c4f1db5bdbf62680d6b2b7e68fc080fa7",
+      "apply": "9708a327375c8f5c0b083a7555971597be253e31bf39c195841c66a89fb24dcc",
+      "extensions": "cb9fc2d6302b9972223cf499162c188c4f1db5bdbf62680d6b2b7e68fc080fa7",
+      "tsModule": "a02cff08a2c95fcd21420e15a9b169b1dfc0be6ceece3026cffe283eaa48f35c"
     }
   },
   "product/tests/fixtures/ordinary-facility-access-tier/app.aip": {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {after,test} from "node:test";
-import {cleanupTemp,root,startFixture} from "../test-support/service-fixture.mjs";
+import {cleanupTemp,root,startFixture,run,binary} from "../test-support/service-fixture.mjs";
 import {connect} from "../sdk/index.ts";
 import {pythonRun,sdkEntry} from "./final-support.mjs";
 const definition=readFileSync(join(root,"product/tests/fixtures/ordinary-expedition-catalogue/app.aip"),"utf8");
@@ -23,15 +23,17 @@ for(let i=1;i<=15;i++){
 const endorsementValues=endorsements.map(([g,r],i)=>"('"+response(i+1)+"','"+guide(g)+"','"+report(r)+"','"+timestamp+"')").join(",");
 const seed="INSERT INTO ${S}.guide(id,responsibility,paused,joined_at,changed_at) VALUES "+guideValues+"; INSERT INTO ${S}.trek_report(id,trail_label,district,sightings,archived,surveyed_at,revised_at) VALUES "+reportValues+"; INSERT INTO ${S}.trail_endorsement(id,guide_id,report_id,recorded_at) VALUES "+endorsementValues;
 after(cleanupTemp);
-for(const wire of ["decimal","safe"])test("independent expedition visibility and role lifecycle ("+wire+")",{timeout:120000},async()=>{
+for(const wire of ["decimal","safe"])test("independent expedition catalogue and role lifecycle ("+wire+")",{timeout:120000},async()=>{
   const f=await startFixture({definition,seed,wire,actors:{scout:guide(1),other:guide(2),keeper:guide(3),warden:guide(4),paused:guide(5),unknown:guide(6)},unboundSubjects:["unbound"],sdkImport:sdkEntry});
   try{
+    const checked=JSON.parse(run(binary,["service","check",f.appPath]));
+    assert.equal(checked.ok,true);assert.ok(checked.advisories.some(a=>a.code==="DEF.ADVISORY_PUBLIC_COUNT"));
     const {contract}=await import(join(f.dir,"binding.ts"));
     const client=(who,base=f.base)=>connect(base,who===null?null:f.tokens[who],contract);
-    const query={read:"TrekReport",select:["id","trailLabel","district","sightings"],sort:[{field:"sightings",dir:"desc"},{field:"id",dir:"asc"}]};
+    const query={read:"TrekReport",select:["id","trailLabel","district","sightings","endorsements"],sort:[{field:"sightings",dir:"desc"},{field:"id",dir:"asc"}]};
     const stored=(name)=>JSON.parse(f.sql("SELECT COALESCE(json_agg(t ORDER BY id),'[]') FROM ${S}."+name+" t"));
     const snapshot=()=>[stored("guide"),stored("trek_report"),stored("trail_endorsement")];
-    const oracle=(district=null)=>JSON.parse(f.sql("SELECT COALESCE(json_agg(json_build_object('id',id,'trailLabel',trail_label,'district',district,'sightings',sightings) ORDER BY sightings DESC,id),'[]') FROM (SELECT r.id,r.trail_label,r.district,r.sightings FROM ${S}.trek_report r WHERE r.archived=false"+(district?" AND district='"+district+"'":"")+") report"));
+    const oracle=(district=null)=>JSON.parse(f.sql("SELECT COALESCE(json_agg(json_build_object('id',id,'trailLabel',trail_label,'district',district,'sightings',sightings,'endorsements',endorsements) ORDER BY sightings DESC,id),'[]') FROM (SELECT r.id,r.trail_label,r.district,r.sightings,(SELECT count(*) FROM ${S}.trail_endorsement e WHERE e.report_id=r.id) endorsements FROM ${S}.trek_report r WHERE r.archived=false"+(district?" AND district='"+district+"'":"")+") report"));
     const read=async(who,q=query,base=f.base)=>(await client(who,base).read(q)).rows;
     const data=oracle();
     assert.equal(data.length,13);
@@ -52,9 +54,9 @@ for(const wire of ["decimal","safe"])test("independent expedition visibility and
       assert.deepEqual(rows,expected);
     }
     for(const who of [null,"paused","unknown"])assert.deepEqual(await read(who,reactionQuery),[]);
-    const score=r=>r.sightings*2;
+    const score=r=>r.sightings*2+r.endorsements*3;
     const rank=rows=>rows.map(r=>({id:r.id,score:score(r)})).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));
-    const independent=JSON.parse(f.sql("SELECT json_agg(json_build_object('id',id,'score',score) ORDER BY score DESC,id) FROM (SELECT r.id,r.sightings*2 AS score FROM ${S}.trek_report r WHERE r.archived=false) ranked"));
+    const independent=JSON.parse(f.sql("SELECT json_agg(json_build_object('id',id,'score',score) ORDER BY score DESC,id) FROM (SELECT r.id,r.sightings*2+(SELECT count(*) FROM ${S}.trail_endorsement e WHERE e.report_id=r.id)*3 AS score FROM ${S}.trek_report r WHERE r.archived=false) ranked"));
     assert.deepEqual(rank(await read(null)),independent);
     assert.deepEqual(rank(await read("scout")),independent);
     assert.deepEqual(independent.slice(0,3).map(x=>x.id),[report(1),report(2),report(3)]);

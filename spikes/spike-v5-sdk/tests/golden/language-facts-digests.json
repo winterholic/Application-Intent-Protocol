@@ -147,10 +147,6 @@
     "executionDigest": "bcdb2157b8da8892dbe99a93d9470f19ba444ffb9034c7e1294e079b8c4abfc8",
     "sourceSha256": "e203c8e9601912742d86937bb997cb3bd66a59bae2496fec90b6d059e414ea35"
   },
-  "plan-docs/backend-capability/reference-fixtures/app02-facereview-ranking-admin.aip": {
-    "executionDigest": "0f3030cff7fa40d7740a314aeb9dc55fd69ad1b44b9767e643fd6c52c515e4f8",
-    "sourceSha256": "5b87a7c20f5e2c415e9897e9cf11675d903f440c71b2e5d3ec098e7b66fb04aa"
-  },
   "plan-docs/backend-capability/reference-fixtures/app04-invite-role-plan.aip": {
     "executionDigest": "dc7ad4e0bd764ba80bf28148ae184d11ced94d0d2170d8e0bffe430fe187bafb",
     "sourceSha256": "8dfcedc60b91ab7f613d3702dd80a8ebb93eba050b14d30f727d33890ef6c599"
@@ -420,8 +416,8 @@
     "sourceSha256": "893602c6ea633bb5333424f27ac2f5d75df1b736b0c4cee722723bbe7855fd70"
   },
   "product/tests/fixtures/ordinary-expedition-catalogue/app.aip": {
-    "executionDigest": "332089e3d5533fea697e563f9ab0ed1bc263212a61174b8ac3514867d5242ac8",
-    "sourceSha256": "750ab21028a1979522b66e8f8142417f362f97f667f3dc564787506541f33cb9"
+    "executionDigest": "194cfa2048418386f673196faf1ab747e1a4e970e36c8050537ff89283ca63b3",
+    "sourceSha256": "00473157ff6ad755eaae89dabdab74bb66716c26dc99d7749b3836c0fb62cf53"
   },
   "product/tests/fixtures/ordinary-facility-access-tier/app.aip": {
     "executionDigest": "10c3042d8f79fc38d710de49fd466fa2480ce51b443a12278837ad1d1c75d47a",

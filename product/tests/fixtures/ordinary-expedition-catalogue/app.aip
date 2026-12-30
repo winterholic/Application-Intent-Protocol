@@ -1,10 +1,11 @@
-// Independent expedition catalogue: public sighting totals, private raw
-// field endorsements and explicitly role-scoped district totals.
+// An independent expedition catalogue exposes trail sightings and count-only
+// field endorsements while keeping each guide's raw endorsements private.
 actor Guide
 enum Responsibility { SCOUT, KEEPER, WARDEN }
 enum District { RIDGE, WOODS, BOG }
 predicate available(g: Guide) = g.paused = false
 predicate canCurate(g: Guide) = available(g) and g.responsibility in (KEEPER, WARDEN)
+access publicPulse = totalOfVisible(TrekReport)
 access districtAudit(g: Guide) = canCurate(g)
 resource Guide {
   fields { id: Uuid; responsibility: Responsibility; paused: Bool?; joinedAt: Time; changedAt: Time }
@@ -16,6 +17,14 @@ resource Guide {
 resource TrekReport {
   fields { id: Uuid; trailLabel: Text(1..90); district: District; sightings: Int(0..500); archived: Bool?; surveyedAt: Time; revisedAt: Time }
   rows read when archived = false and (actor = null or available(actor))
+  aggregate endorsements: Int {
+    source TrailEndorsement
+    sourceAccess publicPulse
+    groupKey report
+    callerFilter none
+    rowOutput none
+    release count public
+  }
   aggregate districtSightings: Int {
     input { district: District }
     source TrekReport
@@ -26,7 +35,7 @@ resource TrekReport {
     release sum(sightings)
   }
   expose aggregate districtSightings
-  expose read { select id,trailLabel,district,sightings,surveyedAt; filter id.eq,id.in,district.eq,trailLabel.like; sort surveyedAt,id,sightings; budget { rows 40; depth 1; cost 800; deadline 2s; offset 100; cursor } }
+  expose read { select id,trailLabel,district,sightings,surveyedAt,endorsements; filter id.eq,id.in,district.eq,trailLabel.like; sort surveyedAt,id,sightings; budget { rows 40; depth 1; cost 800; deadline 2s; offset 100; cursor } }
   transition archive { from archived = false; allow canCurate(actor); to archived = true,revisedAt = now }
   expose apply archive { target id; bulk maxRows 1 }
 }
