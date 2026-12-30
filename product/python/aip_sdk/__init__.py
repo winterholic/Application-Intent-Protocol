@@ -1715,7 +1715,10 @@ class Client:
 
     def retry_pending(self) -> list[Any]:
         settled = []
+        generation = self._session_generation
         for key, request in list(self._pending.items()):
+            if generation != self._session_generation:
+                break
             # A nested renewal may already have settled a later snapshot
             # entry. Never replay it as a fresh write, or steal an active key.
             if key in self._active_writes or self._pending.get(key) is not request:
