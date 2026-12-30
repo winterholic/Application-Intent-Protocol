@@ -376,6 +376,16 @@ jobs:
           "$RUNNER_TEMP/aip-browser/bin/python" -m unittest \
             product.tests.test_facereview_ui_browser_evidence \
             product.tests.test_facereview_first_main_browser
+      - name: Verify independent UTC report browser against PostgreSQL
+        if: ${{ !inputs.member_ui_diagnostic && !inputs.admin_metrics_diagnostic }}
+        shell: bash
+        env:
+          AIP_BROWSER_PYTHON: ${{ runner.temp }}/aip-browser/bin/python
+        run: |
+          set -Eeuo pipefail
+          source scripts/verify-safe-locator.sh
+          aip_verify_stage "independent UTC report browser against PostgreSQL"
+          node --test product/tests/ordinary-observation-report-browser.test.mjs
       - name: Verify real HTTP to Node and Python workers to MySQL
         env:
           AIP_E2E_TAG: ci-${{ github.run_id }}-${{ github.run_attempt }}
