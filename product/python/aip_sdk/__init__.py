@@ -1474,41 +1474,45 @@ class Client:
 
     # -- data ---------------------------------------------------------------------------------
     def read(self, query: Mapping[str, Any]) -> list[Any]:
+        rows, _ = self._read_rows(query)
+        return rows
+
+    def _read_rows(self, query: Mapping[str, Any]) -> tuple[list[Any], dict[str, Any]]:
         generation = self._session_generation
         snapshot = json.loads(_encode_request(query))
         response = self._managed_read("/read", {"query": snapshot}, generation)
         if not isinstance(response.get("rows"), list):
-            raise AipError("CLIENT.PROTOCOL_ERROR", "읽기 응답 계약 오류", _request_id(response))
-        return cast(list[Any], response["rows"])
+            raise AipError("CLIENT.PROTOCOL_ERROR", "읽기 응답 계약 오류", _request_id(response), _retry(response))
+        return cast(list[Any], response["rows"]), response
 
     def aggregate(self, aggregate: str, input: Optional[Mapping[str, Any]] = None, filter: Optional[list[Any]] = None) -> Optional[int]:
         """One integer aggregate the contract exposes (`expose aggregate`), as `int` or `None` (no visible rows). A declared Decimal
         aggregate is `aggregate_decimal`; its exact string is never read as a number."""
-        rows = self._aggregate_rows(aggregate, input, filter)
+        rows, response = self._aggregate_rows(aggregate, input, filter)
         value = rows[0]
         if value is not None and (type(value) is not int or abs(value) > (1 << 53) - 1):
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid integer aggregate response")
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid integer aggregate response", _request_id(response), _retry(response))
         return value
 
     def aggregate_decimal(self, aggregate: str, input: Optional[Mapping[str, Any]] = None, filter: Optional[list[Any]] = None) -> str:
         """A declared standalone Decimal aggregate as an exact fixed-point string (for example `"9007199254740993.30"`)."""
-        rows = self._aggregate_rows(aggregate, input, filter)
+        rows, response = self._aggregate_rows(aggregate, input, filter)
         value = rows[0]
         if not isinstance(value, str) or not _decimal_value(value, 38):
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid Decimal aggregate response")
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid Decimal aggregate response", _request_id(response), _retry(response))
         return value
 
-    def _aggregate_rows(self, aggregate: Any, input: Optional[Mapping[str, Any]], filter: Optional[list[Any]]) -> list[Any]:
+    def _aggregate_rows(self, aggregate: Any, input: Optional[Mapping[str, Any]], filter: Optional[list[Any]]) -> tuple[list[Any], dict[str, Any]]:
         if not isinstance(aggregate, str) or not re.fullmatch(r"[A-Z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*", aggregate):
             raise AipError("WIRE.BAD_VALUE", "aggregate 이름은 Resource.name 형식이어야 함")
         query: dict[str, Any] = {"aggregate": aggregate, "input": {} if input is None else input}
         # An aggregate that takes no caller filter refuses the key itself, so it is sent only when the caller gives one.
         if filter is not None:
             query["filter"] = filter
-        rows = self.read(query)
+        rows, response = self._read_rows(query)
         if len(rows) != 1:
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid aggregate response")
-        return rows
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid aggregate response", _request_id(response), _retry(response))
+        return rows, response
 
     def subscribe_read(self, query: dict[str, Any], *, validate_rows: Callable[[dict[str, Any], list[Any]], bool],
                        cancelled: Optional[Callable[[], bool]] = None) -> Generator[dict[str, Any], None, None]:
