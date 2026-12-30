@@ -1,4 +1,4 @@
-use crate::metrics::{begin_pool_phase, end_pool_phase, observe_pool, PoolOutcome, PoolPhase};
+use aip_execution::pg_pool_telemetry::{begin_pool_phase, end_pool_phase, observe_pool, PoolOutcome, PoolPhase};
 use spike_v2_read::OwnedConnection;
 use std::{
     collections::VecDeque,
