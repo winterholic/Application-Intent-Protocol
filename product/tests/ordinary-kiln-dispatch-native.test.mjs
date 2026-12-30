@@ -195,3 +195,53 @@ print(json.dumps({"result":result,"rows":rows}))
     assert.deepEqual(db(),committed);
   }finally{await f.stop()}
 });
+
+// Multi-operation contention must settle a whole bundle, not partially apply
+// the losing request. Idempotency is durable across separate service processes.
+for(const wire of ["decimal","safe"]) test(`ordinary multi-instance composite contention (${wire})`,{timeout:120000},async()=>{
+  const f=await startFixture({definition,seed,wire,actors:{maker:1,other:2},sdkImport:sdkEntry});
+  try{
+    const id=n=>wire==="safe"?n:String(n);
+    const debit=n=>({apply:"ClayBin.reserve",target:{ids:[id(10)]},input:{amount:n}});
+    const req=(a,b)=>({atomic:[debit(a),debit(b)]});
+    const db=()=>JSON.parse(f.sql("SELECT json_build_object('bins',(SELECT json_agg(json_build_array(id,remaining) ORDER BY id) FROM ${S}.clay_bin),'journal',(SELECT COALESCE(json_agg(key ORDER BY key),'[]') FROM ${S}.aip_idem))"));
+    const receipt=value=>{
+      assert.equal(value.ok,true,JSON.stringify(value));
+      assert.deepEqual(value.applied,[{changed:[id(10)],unchanged:[]},{changed:[id(10)],unchanged:[]}]);
+      assert.deepEqual(value.created,[]);assert.deepEqual(value.tags,["ClayBin"]);
+    };
+    assert.deepEqual(db(),{bins:[[10,10],[20,7]],journal:[]});
+    // The current public contract offers an atomic bundle only; an alternate
+    // non-atomic request shape is unsupported and must not execute any debit.
+    const unsupported=await f.post("/apply",{key:"unsupported-batch",request:{partial:[debit(1),debit(2)]}},{token:"maker"});
+    assert.equal(unsupported.body.ok,false);assert.equal(unsupported.body.code,"WIRE.UNKNOWN_KEY");
+    assert.deepEqual(db(),{bins:[[10,10],[20,7]],journal:[]});
+    const extra=await f.addInstance();
+    let winningKey;
+    try{
+      const {contract}=await import(join(f.dir,"binding.ts"));
+      const one=connect(f.base,f.tokens.maker,contract),two=connect(extra.base,f.tokens.maker,contract);
+      const competing=await Promise.all([one.bundle(req(3,4),{key:"compete-left"}),two.bundle(req(3,4),{key:"compete-right"})]);
+      const winners=competing.map((value,index)=>({value,index})).filter(x=>x.value.ok);
+      assert.equal(winners.length,1,JSON.stringify(competing));receipt(winners[0].value);
+      winningKey=winners[0].index===0?"compete-left":"compete-right";
+      assert.equal(competing.find(v=>!v.ok).code,"WIRE.INVALID_STATE");
+      // Both first debits can fit the original budget, but only a complete
+      // two-debit transaction may persist. The losing first debit rolls back.
+      assert.deepEqual(db(),{bins:[[10,3],[20,7]],journal:[winningKey]});
+      const same=await Promise.all([one.bundle(req(1,1),{key:"shared-composite"}),two.bundle(req(1,1),{key:"shared-composite"})]);
+      for(const value of same)receipt(value);
+      assert.equal(same.filter(value=>value.replayed===true).length,1,JSON.stringify(same));
+      assert.deepEqual(db(),{bins:[[10,1],[20,7]],journal:[winningKey,"shared-composite"].sort()});
+    }finally{await extra.stop()}
+    await f.restart();
+    const replay=pythonRun(f,`
+result=client.bundle(json.loads(os.environ["ATOMIC"]), key="shared-composite")
+rows=binding.read_clay_bin(client,{"read":"ClayBin","select":["id","remaining"]})
+print(json.dumps({"result":result,"rows":rows}))
+`,{token:"maker",env:{ATOMIC:JSON.stringify(req(1,1).atomic)}});
+    receipt(replay.result);assert.equal(replay.result.replayed,true);
+    assert.deepEqual(replay.rows,[{id:id(10),remaining:1}]);
+    assert.deepEqual(db(),{bins:[[10,1],[20,7]],journal:[winningKey,"shared-composite"].sort()});
+  }finally{await f.stop()}
+});
