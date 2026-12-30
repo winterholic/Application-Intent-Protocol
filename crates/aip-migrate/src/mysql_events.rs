@@ -12,14 +12,11 @@ use mysql_async::prelude::Queryable;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-pub const MAX_SCAN_LIMIT: i64 = 1000;
-pub const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
-pub const MAX_SCAN_BYTES: usize = 1024 * 1024;
-const MAX_RETAINED_EVENTS: i64 = 1000;
-/// Idempotency keys outlive the replay window by this many cursors, then are dropped so the ledger stays bounded.
-const DEFAULT_LEDGER_WINDOW: i64 = 10_000;
-/// The ledger is trimmed once per this many events of a stream, so the range delete cost is amortized.
-const LEDGER_PRUNE_INTERVAL: i64 = 100;
+pub use aip_execution::events::{MAX_PAYLOAD_BYTES, MAX_SCAN_LIMIT};
+pub const MAX_SCAN_BYTES: usize = aip_execution::events::MAX_SCAN_BYTES as usize;
+use aip_execution::events::contract::{
+    DEFAULT_LEDGER_WINDOW, OwnerStorage, ledger_prune_floor, parse_cursor, retained_from, valid_key, valid_name, valid_owner, valid_schema,
+};
 
 fn db(error: mysql_async::Error) -> Error {
     Error::Database(match &error {
@@ -38,12 +35,7 @@ pub struct MysqlEventStore {
 impl MysqlEventStore {
     pub fn new(schema: impl Into<String>) -> Result<Self, Error> {
         let schema = schema.into();
-        let bytes = schema.as_bytes();
-        if bytes.len() > 63
-            || !bytes.starts_with(b"aip_")
-            || !bytes.get(4).is_some_and(u8::is_ascii_lowercase)
-            || !bytes[5..].iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
-        {
+        if !valid_schema(&schema) {
             return Err(Error::InvalidSchema);
         }
         Ok(Self { schema, mariadb: false, ledger_window: DEFAULT_LEDGER_WINDOW })
@@ -73,7 +65,7 @@ impl MysqlEventStore {
 
     /// Appends once per idempotency key inside the caller's transaction, so a job's outcome and its event become visible together.
     pub async fn publish_in<Q: Queryable>(&self, tx: &mut Q, owner: &str, stream: &str, key: &str, payload: &Value) -> Result<String, Error> {
-        if !valid_owner(owner) || !valid_name(stream) || !valid_key(key) {
+        if !valid_owner(owner, OwnerStorage::MysqlVarchar255) || !valid_name(stream) || !valid_key(key) {
             return Err(Error::InvalidEvent);
         }
         let text = serde_json::to_string(payload).map_err(|_| Error::InvalidEvent)?;
@@ -112,7 +104,7 @@ impl MysqlEventStore {
             return Ok(cursor.to_string());
         }
         let cursor = head.checked_add(1).ok_or(Error::InvalidEvent)?;
-        let retained_from = cursor.saturating_sub(MAX_RETAINED_EVENTS - 1).max(1);
+        let retained_from = retained_from(cursor);
         tx.exec_drop(
             format!("UPDATE {streams} SET head=?,retained_from=GREATEST(retained_from,?) WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY)"),
             (cursor, retained_from, owner, stream),
@@ -137,8 +129,7 @@ impl MysqlEventStore {
         tx.exec_drop(format!("DELETE FROM {events} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY) AND cursor_value<?"), (owner, stream, retained_from))
             .await
             .map_err(db)?;
-        if cursor % LEDGER_PRUNE_INTERVAL == 0 {
-            let floor = retained_from.saturating_sub(self.ledger_window);
+        if let Some(floor) = ledger_prune_floor(cursor, retained_from, self.ledger_window) {
             tx.exec_drop(format!("DELETE FROM {keys} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY) AND cursor_value<?"), (owner, stream, floor)).await.map_err(db)?;
         }
         Ok(cursor.to_string())
@@ -147,7 +138,7 @@ impl MysqlEventStore {
     /// A single statement observes the stream floor and its bounded page together.
     /// A cursor older than retained data is an error rather than a silent partial replay.
     pub async fn scan<Q: Queryable>(&self, tx: &mut Q, owner: &str, stream: &str, after: &str, limit: i64) -> Result<Page, Error> {
-        if !valid_owner(owner) || !valid_name(stream) || !(1..=MAX_SCAN_LIMIT).contains(&limit) {
+        if !valid_owner(owner, OwnerStorage::MysqlVarchar255) || !valid_name(stream) || !(1..=MAX_SCAN_LIMIT).contains(&limit) {
             return Err(Error::InvalidEvent);
         }
         let cursor = parse_cursor(after)?;
@@ -200,7 +191,7 @@ impl MysqlEventStore {
 
     /// The cursor of the newest event of a stream (`"0"` when nothing was ever published); see the PostgreSQL store.
     pub async fn head<Q: Queryable>(&self, tx: &mut Q, owner: &str, stream: &str) -> Result<String, Error> {
-        if !valid_owner(owner) || !valid_name(stream) {
+        if !valid_owner(owner, OwnerStorage::MysqlVarchar255) || !valid_name(stream) {
             return Err(Error::InvalidEvent);
         }
         let streams = self.table("aip_event_streams");
@@ -219,7 +210,7 @@ impl MysqlEventStore {
     /// Deletes replay payloads through a cursor while keeping the idempotency ledger and the stream head. Older clients then
     /// receive `CursorExpired`.
     pub async fn prune<Q: Queryable>(&self, tx: &mut Q, owner: &str, stream: &str, through: &str) -> Result<(), Error> {
-        if !valid_owner(owner) || !valid_name(stream) {
+        if !valid_owner(owner, OwnerStorage::MysqlVarchar255) || !valid_name(stream) {
             return Err(Error::InvalidEvent);
         }
         let cursor = parse_cursor(through)?;
@@ -263,23 +254,4 @@ pub(crate) fn event_store_ddl(meta_schema: &str) -> Vec<String> {
                CONSTRAINT aip_event_keys_cursor CHECK (cursor_value > 0)) ENGINE=InnoDB"
         ),
     ]
-}
-
-fn valid_owner(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 255 && !value.chars().any(char::is_control)
-}
-
-fn valid_name(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 128 && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-}
-
-fn valid_key(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 256 && !value.chars().any(char::is_control)
-}
-
-fn parse_cursor(value: &str) -> Result<i64, Error> {
-    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(Error::InvalidEvent);
-    }
-    value.parse::<i64>().map_err(|_| Error::InvalidEvent)
 }

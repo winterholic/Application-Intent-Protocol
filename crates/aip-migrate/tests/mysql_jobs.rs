@@ -411,6 +411,25 @@ async fn mysql_event_streams_publish_once_replay_in_order_and_expire_explicitly(
     let store = if harness.is_mariadb { MysqlEventStore::new(META).unwrap().for_mariadb() } else { MysqlEventStore::new(META).unwrap() };
     let mut conn = harness.conn().await;
 
+    // Preserve backend-specific owner storage bound; the shared cursor, key
+    // and stream-name limits must behave exactly like the old adapter.
+    let boundary_owner = "a".repeat(255);
+    let boundary_stream = "s".repeat(128);
+    let boundary_key = "k".repeat(256);
+    assert_eq!(store.publish_in(&mut conn, &boundary_owner, &boundary_stream, &boundary_key, &json!({})).await.unwrap(), "1");
+    assert_eq!(store.scan(&mut conn, &boundary_owner, &boundary_stream, "000", 10).await.unwrap().next_cursor, "1");
+    for (owner, name, key) in [
+        ("a".repeat(256), boundary_stream.clone(), boundary_key.clone()),
+        (boundary_owner.clone(), "s".repeat(129), boundary_key.clone()),
+        (boundary_owner.clone(), boundary_stream.clone(), "k".repeat(257)),
+    ] {
+        assert_eq!(store.publish_in(&mut conn, &owner, &name, &key, &json!({})).await.unwrap_err(), EventError::InvalidEvent);
+    }
+    for cursor in ["+0", "9223372036854775808", "١"] {
+        assert_eq!(store.scan(&mut conn, &boundary_owner, &boundary_stream, cursor, 10).await.unwrap_err(), EventError::InvalidEvent);
+    }
+    assert_eq!(store.head(&mut conn, &boundary_owner, &boundary_stream).await.unwrap(), "1");
+
     // Idempotent publish: the same key and payload converges on one cursor, another payload under the key is a conflict.
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1", &json!({"n": 1, "text": "한글"})).await.unwrap(), "1");
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1", &json!({"n": 1, "text": "한글"})).await.unwrap(), "1");

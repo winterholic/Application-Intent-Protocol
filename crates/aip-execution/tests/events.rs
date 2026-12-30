@@ -145,6 +145,22 @@ async fn invalid_owner_stream_key_and_cursor_are_rejected() {
     assert!(store.scan(&db.client, "owner", "orders", "-1", 10).await.is_err());
     assert!(store.scan(&db.client, "owner", "orders", "not-a-cursor", 10).await.is_err());
     assert!(store.scan(&db.client, "owner", "orders", "1", 10).await.is_err());
+    let owner = "a".repeat(512);
+    let stream = "s".repeat(128);
+    let key = "k".repeat(256);
+    assert_eq!(store.publish(&mut db.client, &owner, &stream, &key, json!({})).await.unwrap(), "1");
+    assert_eq!(store.scan(&db.client, &owner, &stream, "000", 10).await.unwrap().next_cursor, "1");
+    for (owner, name, key) in [
+        ("a".repeat(513), stream.clone(), key.clone()),
+        (owner.clone(), "s".repeat(129), key.clone()),
+        (owner.clone(), stream.clone(), "k".repeat(257)),
+    ] {
+        assert_eq!(store.publish(&mut db.client, &owner, &name, &key, json!({})).await.unwrap_err(), aip_execution::events::Error::InvalidEvent);
+    }
+    for cursor in ["+0", "9223372036854775808", "١"] {
+        assert_eq!(store.scan(&db.client, &owner, &stream, cursor, 10).await.unwrap_err(), aip_execution::events::Error::InvalidEvent);
+    }
+    assert_eq!(store.head(&db.client, &owner, &stream).await.unwrap(), "1");
 }
 
 #[tokio::test]

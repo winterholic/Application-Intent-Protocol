@@ -7,14 +7,12 @@ use tokio_postgres::{Client, GenericClient};
 pub(crate) const STREAMS: &str = "aip_event_streams";
 pub(crate) const EVENTS: &str = "aip_events";
 pub(crate) const KEYS: &str = "aip_event_keys";
-pub const MAX_SCAN_LIMIT: i64 = 1000;
-pub const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
-pub const MAX_SCAN_BYTES: i64 = 1024 * 1024;
-const MAX_RETAINED_EVENTS: i64 = 1000;
-/// Idempotency keys outlive the replay window by this many cursors, then are dropped so the ledger stays bounded (O-20).
-const DEFAULT_LEDGER_WINDOW: i64 = 10_000;
-/// The ledger is trimmed once per this many events of a stream, so the range delete cost is amortized.
-const LEDGER_PRUNE_INTERVAL: i64 = 100;
+#[doc(hidden)]
+pub mod contract;
+use contract::{
+    DEFAULT_LEDGER_WINDOW, OwnerStorage, ledger_prune_floor, parse_cursor, retained_from, valid_key, valid_name, valid_owner, valid_schema,
+};
+pub use contract::{MAX_PAYLOAD_BYTES, MAX_SCAN_BYTES, MAX_SCAN_LIMIT};
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -155,7 +153,11 @@ impl Store {
         idempotency_key: &str,
         payload: Value,
     ) -> Result<String, Error> {
-        if !valid_owner(owner) || !valid_name(stream) || !valid_key(idempotency_key) || payload_size(&payload) > MAX_PAYLOAD_BYTES {
+        if !valid_owner(owner, OwnerStorage::PostgresText)
+            || !valid_name(stream)
+            || !valid_key(idempotency_key)
+            || payload_size(&payload) > MAX_PAYLOAD_BYTES
+        {
             return Err(Error::InvalidEvent);
         }
         let digest = Sha256::digest(serde_json::to_vec(&payload).map_err(|_| Error::InvalidEvent)?).to_vec();
@@ -187,7 +189,7 @@ impl Store {
             return Ok(cursor.to_string());
         }
         let cursor = head.checked_add(1).ok_or(Error::InvalidEvent)?;
-        let retained_from = cursor.saturating_sub(MAX_RETAINED_EVENTS - 1).max(1);
+        let retained_from = retained_from(cursor);
         client
             .execute(
                 &format!("UPDATE {streams} SET head=$3,retained_from=GREATEST(retained_from,$4) WHERE owner=$1 AND stream=$2"),
@@ -207,8 +209,7 @@ impl Store {
             )
             .await?;
         client.execute(&format!("DELETE FROM {events} WHERE owner=$1 AND stream=$2 AND cursor<$3"), &[&owner, &stream, &retained_from]).await?;
-        if cursor % LEDGER_PRUNE_INTERVAL == 0 {
-            let ledger_floor = retained_from.saturating_sub(self.ledger_window);
+        if let Some(ledger_floor) = ledger_prune_floor(cursor, retained_from, self.ledger_window) {
             client.execute(&format!("DELETE FROM {keys} WHERE owner=$1 AND stream=$2 AND cursor<$3"), &[&owner, &stream, &ledger_floor]).await?;
         }
         Ok(cursor.to_string())
@@ -217,7 +218,7 @@ impl Store {
     /// Scans a stable bounded page after the supplied decimal cursor. A cursor
     /// older than retained data is an error rather than a silent partial replay.
     pub async fn scan<C: GenericClient>(&self, client: &C, owner: &str, stream: &str, after: &str, limit: i64) -> Result<Page, Error> {
-        if !valid_owner(owner) || !valid_name(stream) || !(1..=MAX_SCAN_LIMIT).contains(&limit) {
+        if !valid_owner(owner, OwnerStorage::PostgresText) || !valid_name(stream) || !(1..=MAX_SCAN_LIMIT).contains(&limit) {
             return Err(Error::InvalidEvent);
         }
         let cursor = parse_cursor(after)?;
@@ -268,7 +269,7 @@ impl Store {
     /// recovers by reading this head first, then its state snapshot, then resuming after the head: events committed between
     /// the two reads are replayed, so consumption must be idempotent. Only the owner's own stream is visible.
     pub async fn head<C: GenericClient>(&self, client: &C, owner: &str, stream: &str) -> Result<String, Error> {
-        if !valid_owner(owner) || !valid_name(stream) {
+        if !valid_owner(owner, OwnerStorage::PostgresText) || !valid_name(stream) {
             return Err(Error::InvalidEvent);
         }
         let row = client
@@ -318,7 +319,7 @@ impl Store {
     /// Deletes replay payloads through a cursor while keeping the idempotency
     /// ledger and the stream head. Older clients then receive CursorExpired.
     pub async fn prune(&self, client: &mut Client, owner: &str, stream: &str, through: &str) -> Result<(), Error> {
-        if !valid_owner(owner) || !valid_name(stream) {
+        if !valid_owner(owner, OwnerStorage::PostgresText) || !valid_name(stream) {
             return Err(Error::InvalidEvent);
         }
         let cursor = parse_cursor(through)?;
@@ -338,32 +339,6 @@ impl Store {
         tx.commit().await?;
         Ok(())
     }
-}
-
-fn valid_schema(value: &str) -> bool {
-    value.len() <= 63
-        && value.starts_with("aip_")
-        && value.as_bytes().get(4).is_some_and(u8::is_ascii_lowercase)
-        && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-}
-
-fn valid_owner(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 512 && !value.chars().any(char::is_control)
-}
-
-fn valid_name(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 128 && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-}
-
-fn valid_key(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 256 && !value.chars().any(char::is_control)
-}
-
-fn parse_cursor(value: &str) -> Result<i64, Error> {
-    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(Error::InvalidEvent);
-    }
-    value.parse::<i64>().map_err(|_| Error::InvalidEvent)
 }
 
 fn payload_size(value: &Value) -> usize {
