@@ -342,7 +342,7 @@ jobs:
           product/tests/ordinary-restoration-exhibit-search-native.test.mjs
           product/tests/ordinary-reference-registry-search-native.test.mjs
           product/tests/ordinary-facility-access-tier-native.test.mjs
-          porting/flaskbb/tests/purge.test.mjs
+          product/tests/ordinary-instrument-retention-native.test.mjs
           product/tests/ordinary-metrology-registry-native.test.mjs
           product/tests/ordinary-control-manifest-native.test.mjs
           product/tests/ordinary-conservation-disposal-native.test.mjs

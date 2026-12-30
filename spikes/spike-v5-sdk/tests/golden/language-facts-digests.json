@@ -415,6 +415,10 @@
     "executionDigest": "0216bc8b6458028883052be9e1e6642483e7b3292c44a46f3f115afaaacd4c9d",
     "sourceSha256": "2922c3f9c6e10353d3254c111a21afa9a268fd8a5505841b23be2e5787333921"
   },
+  "product/tests/fixtures/ordinary-instrument-retention/app.aip": {
+    "executionDigest": "8ecd4c5565734fcfa84450dbe304503d88a71dc8f23259e19f46605de5c227c3",
+    "sourceSha256": "18c72ec7a308a945f30967c9660916341f8a505a2eaf4c540d2b12dfd2ec6366"
+  },
   "product/tests/fixtures/ordinary-kiln-dispatch/app.aip": {
     "executionDigest": "c5688ce1816960c85f91e2dbf503fe6331eac776f1ba71bbb66486eab0693c48",
     "sourceSha256": "cc27d1a35174f639a313e595ab89d2024e0483d61fc020b0ad8f77be9981bb8a"

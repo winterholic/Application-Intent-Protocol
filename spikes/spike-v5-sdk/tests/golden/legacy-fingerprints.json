@@ -2183,6 +2183,27 @@
       "tsModule": "b2961f726399f0815a34f615b87b3cdfdad409195d511cba512b8ac7ace8ced6"
     }
   },
+  "product/tests/fixtures/ordinary-instrument-retention/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "e4c8a1393ce509575ddb03798e72a4c07de15747ec596f956d3f40ec1d897834",
+      "apply": "c93b4880dbda2b28704eb14e7243fcace8746f55f3cbf0a22e0b4983c940a620",
+      "extensions": "e4c8a1393ce509575ddb03798e72a4c07de15747ec596f956d3f40ec1d897834",
+      "tsModule": "c80666b6fab125977ded34dbe39386dc9237fa54dc9bb2a83093a0d32cfb6b3c"
+    },
+    "executionDigest": "8ecd4c5565734fcfa84450dbe304503d88a71dc8f23259e19f46605de5c227c3",
+    "legacy": {
+      "all-extensions": "7522dac481b1c08b84a463617d617c9a95bfa5f1bf278be5dde102ce8eed8cb4",
+      "apply": "9d2071787b0e1e41b8314f856a96bef59e29071428f425cf34649e57a1be832b",
+      "extensions": "7522dac481b1c08b84a463617d617c9a95bfa5f1bf278be5dde102ce8eed8cb4",
+      "tsModule": "a750ecb876425042ef1f6d66a894798c2fe2cc719153c5f3c4ca4ef0f9dd01ab"
+    },
+    "safe-number-v13": {
+      "all-extensions": "0bbd7fde1ae74f62061f01b20642932713c5f5898945c734319e0465c15b6edc",
+      "apply": "5bd5e806419dc24fb29ad5e3a4293969decb5387bd7ef9ca582f47bc95d63627",
+      "extensions": "0bbd7fde1ae74f62061f01b20642932713c5f5898945c734319e0465c15b6edc",
+      "tsModule": "8d263de3d9c7d9d7e72657a7ccd3b8bbec5ee705d7b6ce4eba1c94e59b117cd4"
+    }
+  },
   "product/tests/fixtures/ordinary-kiln-dispatch/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "7a17db9ce777001d4e1442245b7b9128cac81db7025eb981de7c6107917febdf",

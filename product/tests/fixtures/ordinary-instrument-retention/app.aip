@@ -1,0 +1,64 @@
+// Independent instrument calibration retention model. Each lab keeps its own
+// measurement packet; removing one copy deletes only that owner's sample
+// annotations. Retiring a person requires circular/retained records to be
+// resolved first, but transient preferences and acknowledgments can be deleted.
+actor Technician
+predicate clearedForRetirement(subject: Technician) =
+  not (exists Experiment where operator = subject) and
+  not (exists Measurement where operator = subject) and
+  not (exists PacketCopy where owner = subject or submittedBy = subject or labRecipient = subject) and
+  not (exists PacketNote where recordedBy = subject) and
+  not (exists ReviewFlag where raisedBy = subject)
+resource Technician {
+  fields { id: Id; label: Text(1..60); administrator: Bool; reviewer: Bool }
+  rows read when true
+  transition retire {
+    from true
+    allow actor.administrator = true and actor != this and clearedForRetirement(this)
+    delete
+    delete many TrainingBadge maxRows 20 where technician = this
+    delete many WatchSetting maxRows 20 where technician = this
+    delete many BenchAcknowledgment maxRows 20 where technician = this
+    delete many RunAcknowledgment maxRows 20 where technician = this
+    delete many RotationDuty maxRows 20 where technician = this
+  }
+  expose apply retire { target id; bulk maxRows 1 }
+  expose read { select id,label; sort id; budget { rows 20; depth 1; cost 300; deadline 2s } }
+}
+resource Experiment { fields { id: Id; operator: Technician; label: Text(1..80) } rows read when true }
+resource Measurement { fields { id: Id; experiment: Experiment; operator: Technician; label: Text(1..80) } rows read when true }
+resource PacketCopy {
+  fields { id: Id; owner: Technician; submittedBy: Technician; labRecipient: Technician; batch: Text(1..60); title: Text(1..100) }
+  rows read when owner = actor or submittedBy = actor or labRecipient = actor
+  unique owner,batch
+  expose create { allow submittedBy = actor and (owner = actor or owner = labRecipient); fields owner,submittedBy,labRecipient,batch,title }
+  transition discard {
+    from true
+    allow owner = actor
+    delete
+    delete many PacketNote maxRows 20 where packet = this
+  }
+  expose apply discard { target id; bulk maxRows 1 }
+  expose read { select id,owner,batch,title; sort id; filter owner.eq; budget { rows 20; depth 2; cost 300; deadline 2s } }
+}
+resource PacketNote {
+  fields { id: Id; packet: PacketCopy; recordedBy: Technician?; note: Text(1..120) }
+  rows read when packet.owner = actor
+  expose create { allow recordedBy = actor and packet.submittedBy = actor; fields packet,recordedBy,note }
+  expose read { select id,packet,note; sort id; budget { rows 20; depth 2; cost 300; deadline 2s } }
+}
+resource ReviewFlag {
+  fields { id: Id; raisedBy: Technician; measurement: Measurement; reason: Text(1..120); accepted: Bool }
+  rows read when raisedBy = actor or actor.reviewer = true or actor.administrator = true
+  expose create { allow raisedBy = actor and accepted = false; fields raisedBy,measurement,reason,accepted }
+  transition accept { from accepted = false; allow raisedBy = actor; to accepted = true }
+  transition clear { from true; allow actor.reviewer = true or actor.administrator = true; delete }
+  expose apply accept { target id; bulk maxRows 1 }
+  expose apply clear { target id; bulk maxRows 50 }
+  expose read { select id,reason,accepted; sort id; budget { rows 20; depth 2; cost 300; deadline 2s } }
+}
+resource TrainingBadge { fields { id: Id; technician: Technician; code: Text(1..40) } rows read when technician = actor }
+resource WatchSetting { fields { id: Id; technician: Technician; experiment: Experiment; active: Bool } rows read when technician = actor }
+resource BenchAcknowledgment { fields { id: Id; technician: Technician; bench: Text(1..40); acknowledged: Time } rows read when technician = actor }
+resource RunAcknowledgment { fields { id: Id; technician: Technician; experiment: Experiment; acknowledged: Time } rows read when technician = actor }
+resource RotationDuty { fields { id: Id; technician: Technician; duty: Text(1..40) } rows read when technician = actor }
