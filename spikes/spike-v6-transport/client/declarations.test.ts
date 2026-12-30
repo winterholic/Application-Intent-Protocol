@@ -9,7 +9,7 @@ function reply(extra: Record<string, unknown> = {}, declarations: Record<string,
     declarations: {
       version: DECLARATIONS_VERSION, scope: "declared-public", authorization: "checked-on-call", idWire: "decimal-string-v13",
       resources: { Folder: { read: { root: true } } },
-      operations: { ask: { lifetime: "stream", effect: "none", deadlineMs: 1000, input: {}, output: {}, chunk: {}, maxChunks: 4 } },
+      operations: { ask: { lifetime: "stream", effect: "none", deadlineMs: 1000, dependencies: { worker: [], authorization: [] }, input: {}, output: {}, chunk: {}, maxChunks: 4, maxBytes: 1000 } },
       featuresInUse: { "expose.read": ["Folder"] }, featureCatalog: "aip-feature-catalog/1", ...declarations,
     },
     ...extra,
@@ -49,4 +49,25 @@ test("a pinned fingerprint, a missing projection and malformed shapes are refuse
     reply({ runtime: { version: "aip-runtime-features/1", configured: { a: 1 } } }),
     reply({ contractFingerprint: "nope" }),
   ]) assert.throws(() => validateDeclarations(broken), { code: "CLIENT.PROTOCOL_ERROR" });
+});
+
+test("declaration fetch uses normalized deployment prefix and SDK identity, rejects invalid options before dispatch", async () => {
+  let calls = 0;
+  const fake: typeof fetch = async (input, init) => {
+    calls++;
+    assert.equal(String(input), "http://x/prefix/capabilities");
+    assert.match(new Headers(init?.headers).get("x-aip-sdk") ?? "", /^typescript\//u);
+    return json(reply());
+  };
+  await fetchDeclarations("http://x/prefix///", "tok", {fetch: fake});
+  assert.equal(calls,1);
+  for (const limit of [0, -1, NaN, Infinity, 1.5]) {
+    await assert.rejects(fetchDeclarations("http://x/prefix", "tok", {fetch: fake, maxResponseBytes: limit}), {code:"CLIENT.PROTOCOL_ERROR"});
+  }
+  await assert.rejects(fetchDeclarations("http://x/prefix", "tok", {fetch:fake, contractFingerprint:"bad"}), {code:"CLIENT.PROTOCOL_ERROR"});
+  await assert.rejects(fetchDeclarations("http://x/prefix", null as unknown as string, {fetch:fake}), {code:"CLIENT.INVALID_TOKEN"});
+  assert.equal(calls,1);
+  await assert.rejects(fetchDeclarations("http://x", "tok", {
+    fetch: async()=>new Response(JSON.stringify(reply()),{status:302,headers:{"content-type":"application/json","x-request-id":"decl-redirect-1"}}),
+  }), {code:"CLIENT.PROTOCOL_ERROR",requestId:"decl-redirect-1"});
 });
