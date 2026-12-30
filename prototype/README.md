@@ -6,12 +6,12 @@
 
 ## 실행
 
-`prototype/`에서 실행한다. `example/app.aip`가 샘플 앱의 정본이며 V15 회귀도 이 정의를 읽는다. SDK는 기존 구현을 재사용하는 `sdk/index.ts`의 connect다. 생성 계약은 같은 파일에서 읽기와 공개 쓰기 타입을 제공한다.
+`prototype/`에서 실행한다. `../product/examples/default-starter/app.aip`가 샘플 앱의 정본이며 V15 회귀도 이 정의를 읽는다. SDK는 기존 구현을 재사용하는 `sdk/index.ts`의 connect다. 생성 계약은 같은 파일에서 읽기와 공개 쓰기 타입을 제공한다.
 
 ```sh
-cargo run --offline -- check example/app.aip
-cargo run --offline -- check example/app.aip --dev-checks
-cargo run --offline -- gen example/app.aip --wire decimal --out example/contract.ts --sdk-import ../sdk/index.ts
+cargo run --offline -- check ../product/examples/default-starter/app.aip
+cargo run --offline -- check ../product/examples/default-starter/app.aip --dev-checks
+cargo run --offline -- gen ../product/examples/default-starter/app.aip --wire decimal --out example/contract.ts --sdk-import ../sdk/index.ts
 cargo test --offline
 node --test tests/sdk-package.test.mjs
 python3 tools/smoke.py
@@ -24,8 +24,8 @@ CLI 테스트는 check/gen13개·init6개·serve10개·DB startup1개·READ 생�
 기동만 하려면 새 로컬 전용 schema를 지정한다. init은 행을 넣지 않으며 기본 serve는 개발 토큰을 발급하지 않는다.
 
 ```sh
-cargo run --offline -- init example/app.aip --schema aip_local_demo --db-url 'host=localhost dbname=postgres'
-cargo run --offline -- serve example/app.aip --schema aip_local_demo --db-url 'host=localhost dbname=postgres' --listen 127.0.0.1:8080 --wire decimal
+cargo run --offline -- init ../product/examples/default-starter/app.aip --schema aip_local_demo --db-url 'host=localhost dbname=postgres'
+cargo run --offline -- serve ../product/examples/default-starter/app.aip --schema aip_local_demo --db-url 'host=localhost dbname=postgres' --listen 127.0.0.1:8080 --wire decimal
 ```
 
 서버는 실제 bind 주소·계약 지문을 listening JSON으로 출력하고 SIGINT/SIGTERM에서 요청 task와 listener를 종료한 뒤 stopped JSON을 출력한다. 명시한 `--dev-actor 1`은 **이미 존재하는 actor 행**에 개발용 서명 토큰을 발급한다. `--dev-token-ttl`은 actor 옵션과 함께 쓰며 1~300초, 기본60초다. 신원 확인·로그인·refresh 제공자는 아니다. 기동마다 서명 키가 바뀌므로 이전 토큰은 거부한다. DB 주소는 localhost·loopback·로컬 Unix socket만 허용하며 현재 adapter는 TLS 필수 연결을 지원하지 않는다. URL 오류 원문은 출력하지 않지만 CLI argv에 넣은 값의 로컬 프로세스 노출까지 막는 설정 전달 방식은 아직 없다.
@@ -90,7 +90,7 @@ npm pack --offline --ignore-scripts /tmp/aip-sdk-local --pack-destination /tmp
 # 별도 소비자 디렉터리에서 생성된 tarball을 설치한다.
 npm install --offline --ignore-scripts /tmp/aip-prototype-sdk-0.0.0.tgz
 # prototype/에서 앱 binding의 import를 패키지 이름으로 지정한다.
-cargo run --offline -- gen example/app.aip --wire decimal --out /tmp/contract.ts --sdk-import @aip/prototype-sdk
+cargo run --offline -- gen ../product/examples/default-starter/app.aip --wire decimal --out /tmp/contract.ts --sdk-import @aip/prototype-sdk
 ```
 
 `node --test tests/sdk-package.test.mjs`의4개 테스트는 실제 offline pack/install, package export의 JS 실행, SDK 캐시, 생성 binding의 strict NodeNext 검사와 undeclared Enum 거부, 출력 파일 보존을 검증한다. `python3 tools/smoke.py --sdk package`는 설치 SDK와 생성 binding을 일반 JS로 컴파일하고 실제 서버에 호출한다. 기본 smoke는 source/package × decimal/safe를 모두 실행한다. transport 파일을 tarball에서 빼거나 컴파일러에 잘못된 옵션을 넣은 음성 대조는 실패했으며 복원 후 테스트4개와 smoke4개 조합을 다시 실행했다. Python SDK·브라우저 bundler·최종 package 구조와 publish 정책은 이 실험의 검증 범위 밖이다.
@@ -318,7 +318,7 @@ python3 tools/bundle_smoke.py --bundle <bundle-절대경로>
 
 1. 원칙2·4·6·7에 따라 실제 worker의 기한·소유·멱등 결과와 사용 가능한 예제를 검증한다. 통합 코드 존재만으로 실행 제한을 보증하지 않는다.
 2. 기존 Event 공개 mark와 extension write 선언만 사용한다. 새 쓰기 조합·문법을 추가하지 않는다.
-3. 정본 example/app.aip에 작은 공식 WRITE 구현을 연결하고 bundle에 같은 파일을 담는다. 앱별 endpoint·DTO·재시도 엔진을 만들지 않는다.
+3. 정본 ../product/examples/default-starter/app.aip에 작은 공식 WRITE 구현을 연결하고 bundle에 같은 파일을 담는다. 앱별 endpoint·DTO·재시도 엔진을 만들지 않는다.
 4. 실제 Node/Python의 ctx 쓰기 뒤 CPU 루프에서 동시4개 상한·기한 초과·child 종료·rollback·슬롯 반환·server 종료를 확인한다. 응답 손실 뒤 복구에는 같은 key/request를 사용한다.
 5. 같은 generated JS SDK를 실제 Chrome과 checkout 밖 재배치 bundle에서 실행한다. 두 wire와 worker 언어의 WRITE 출력·재생·캐시 무효화·권한 거부를 검사한다.
 6. V4/V6 실행 본체·SDK·기존 smoke와 bundle builder를 재사용한다. 원본 엔진이나 두번째 예제 정본을 복사하지 않는다.
@@ -340,7 +340,7 @@ python3 tools/bundle_smoke.py --bundle <bundle-절대경로>
 
 ## WRITE 공식 확장의 실행 결과
 
-정본 `example/app.aip`는 공개 Event.mark를 호출하는 `Event.confirm`을 선언한다. Node/Python의 `example/extensions/event.mjs`·`event.py`는 같은 ctx.data.apply를 사용한다. count는 이번 의도에서 변경한 행 수다. 동일 key/request는 최초 output을 재생하며, 새 key로 이미 checked인 행을 확인하면 repeat unchanged에 따라 count 0이다. 생성 binding은 CLI로 재생성했으며 SDK 소스·strict TS 소비자가 같은 계약을 사용한다.
+정본 `../product/examples/default-starter/app.aip`는 공개 Event.mark를 호출하는 `Event.confirm`을 선언한다. Node/Python의 `../product/examples/default-starter/extensions/event.mjs`·`event.py`는 같은 ctx.data.apply를 사용한다. count는 이번 의도에서 변경한 행 수다. 동일 key/request는 최초 output을 재생하며, 새 key로 이미 checked인 행을 확인하면 repeat unchanged에 따라 count 0이다. 생성 binding은 CLI로 재생성했으며 SDK 소스·strict TS 소비자가 같은 계약을 사용한다.
 
 ```ts
 import {connect} from '../sdk/index.ts';
@@ -350,7 +350,7 @@ const result = await client.writeExtension('Event.confirm', {id:'11'}, {key:'eve
 if (result.ok) console.log(result.output.id, result.output.count);
 ```
 
-서버는 paired `--worker-dir example/extensions --worker-lang node`와 `--enable-write-extensions`를 명시해야 WRITE를 실행한다. Python은 worker-lang만 바꾼다. opt-out·서명 세션·필수 생성 지문·정확한 body/key·선언 입력·동시4개 제한을 DB 접속 전에 검사한다. 호출별 worker는 기존 macOS 네트워크 차단을 사용한다. 기본 표준 read/apply는 이 opt-in 없이도 동작한다. 개발 토큰과 데이터 seed는 별도이며 `init`이나 `serve`가 예제 행을 자동으로 넣지 않는다.
+서버는 paired `--worker-dir ../product/examples/default-starter/extensions --worker-lang node`와 `--enable-write-extensions`를 명시해야 WRITE를 실행한다. Python은 worker-lang만 바꾼다. opt-out·서명 세션·필수 생성 지문·정확한 body/key·선언 입력·동시4개 제한을 DB 접속 전에 검사한다. 호출별 worker는 기존 macOS 네트워크 차단을 사용한다. 기본 표준 read/apply는 이 opt-in 없이도 동작한다. 개발 토큰과 데이터 seed는 별도이며 `init`이나 `serve`가 예제 행을 자동으로 넣지 않는다.
 
 기존 V4 실행 본체를 caller-owned transaction으로 공유했다. 확장 효과·출력 계약·멱등 결과를 같은 transaction에 묶으며 principal/wire/key와 저장소는 표준 apply와 같다. key lock 이후 저장 결과가 있으면 worker 없이 재생한다. HTTP /status도 같은 key/request의 결과를 반환한다. 내부 prepare 함수의 Err는 trusted Rust caller가 transaction 전체를 rollback/drop해야 한다. Legacy invoke_write는 기존 자동 commit 경로를 유지한다.
 

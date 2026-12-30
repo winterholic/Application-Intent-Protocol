@@ -26,7 +26,7 @@ impl Authenticator for AnyToken {
 }
 
 fn facts() -> Value {
-    spike_v1_fixture::load_str(include_str!("../../../prototype/example/app.aip"), spike_v1_fixture::Form::A).unwrap().execution
+    spike_v1_fixture::load_str(include_str!("../../../product/examples/default-starter/app.aip"), spike_v1_fixture::Form::A).unwrap().execution
 }
 
 fn read_request(select: &str) -> String {

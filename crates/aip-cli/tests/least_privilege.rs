@@ -19,7 +19,7 @@ use tokio::{
 };
 
 const MIGRATE_DB: &str = aip_test_support::test_database_url!();
-const APP: &str = include_str!("../../../prototype/example/app.aip");
+const APP: &str = include_str!("../../../product/examples/default-starter/app.aip");
 
 async fn service(config: &Path, runtime_db: &str, args: &[&str]) -> std::process::Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_aip"));

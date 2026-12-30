@@ -31,7 +31,6 @@ const manifestFiles = [
   ...FORMAL_ARTIFACT_SOURCE_FILES,
   "product/sdk/index.ts", "product/sdk/version.ts", "product/sdk/compatibility.ts", "product/sdk/README.md",
   "product/sdk/engine/cache.ts", "product/sdk/engine/generic.ts", "product/sdk/transport/declarations.ts", "product/sdk/transport/infrastructure.ts", "product/sdk/transport/jobs.ts", "product/sdk/transport/json-validation.ts", "product/sdk/transport/privacy.ts", "product/sdk/transport/query-websocket.ts", "product/sdk/transport/rag.ts", "product/sdk/transport/request-id.ts", "product/sdk/transport/session.ts", "product/sdk/transport/transport.ts", "product/sdk/transport/typed.ts", "product/sdk/transport/websocket.ts", "product/release.config.json", "LICENSE", "product/tools/version.mjs", "product/tools/dev-jwt.mjs", "product/tools/build-sdk.mjs", "product/tools/sdk-relocation.mjs", "product/tools/package.mjs", "product/tools/app-manifest.mjs", "product/tools/app-package.mjs", "product/tools/smoke.mjs",
-  "prototype/example/app.aip", "prototype/example/extensions/event.mjs", "prototype/example/extensions/event.py",
 ];
 
 class PackageFailure extends Error {
@@ -141,9 +140,9 @@ async function packageArtifacts({ out, profile }) {
   if (!binaryInfo?.isFile() || (binaryInfo.mode & 0o111) === 0) {
     throw new PackageFailure("BINARY_MISSING", `root ${binaryName} 실행 파일이 필요합니다`, "binary");
   }
-  const definition = join(repoDir, "prototype", "example", "app.aip");
-  const nodeExtension = join(repoDir, "prototype", "example", "extensions", "event.mjs");
-  const pythonExtension = join(repoDir, "prototype", "example", "extensions", "event.py");
+  const definition = join(repoDir, "product", "examples", "default-starter", "app.aip");
+  const nodeExtension = join(repoDir, "product", "examples", "default-starter", "extensions", "event.mjs");
+  const pythonExtension = join(repoDir, "product", "examples", "default-starter", "extensions", "event.py");
   const builder = join(productDir, "tools", "build-sdk.mjs");
   await readFile(definition).catch(() => { throw new PackageFailure("EXAMPLE_MISSING", "기존 caller 예시를 읽을 수 없습니다", "example"); });
 
@@ -239,9 +238,9 @@ async function verifyInputs(inputs, out, binaryName) {
   }
   for (const [source, artifact] of [
     [binaryName, "bin/aip"],
-    ["prototype/example/app.aip", "example.aip"],
-    ["prototype/example/extensions/event.mjs", "extensions/event.mjs"],
-    ["prototype/example/extensions/event.py", "extensions/event.py"],
+    ["product/examples/default-starter/app.aip", "example.aip"],
+    ["product/examples/default-starter/extensions/event.mjs", "extensions/event.mjs"],
+    ["product/examples/default-starter/extensions/event.py", "extensions/event.py"],
     ["product/tools/dev-jwt.mjs", "tools/dev-jwt.mjs"],
   ]) {
     if (await fileDigest(join(out, artifact)) !== inputs.get(source)) throw changedInput(source);

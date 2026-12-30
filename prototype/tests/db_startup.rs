@@ -87,7 +87,7 @@ async fn cli_sql_startup_wait_is_bounded_after_real_database_authentication() {
             }
         }
     });
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("example/app.aip");
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../product/examples/default-starter/app.aip");
     let schema = format!("aip_startup_p{}", std::process::id());
     let db_url = aip_test_support::database_url_via_proxy(address.port());
     let mut failures = vec![];

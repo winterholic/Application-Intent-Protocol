@@ -30,9 +30,9 @@ EXPLICIT_SOURCE_FILES = (
     "prototype/src/schema_catalog.sql",
     "prototype/tools/build-bundle.py",
     "prototype/tools/build-sdk.mjs",
-    "prototype/example/app.aip",
-    "prototype/example/extensions/event.mjs",
-    "prototype/example/extensions/event.py",
+    "product/examples/default-starter/app.aip",
+    "product/examples/default-starter/extensions/event.mjs",
+    "product/examples/default-starter/extensions/event.py",
     "spikes/spike-v1-fixture/fixture/recruitment.aip",
     "spikes/spike-v4-worker/extensions/recruitment.mjs",
     "spikes/spike-v4-worker/extensions/recruitment.py",
@@ -159,7 +159,7 @@ DB 연결과 실행 전 시각 조회는 각각5초, init/serve의 SQL stage도 
 ## 들어 있는 파일
 
 - `bin/aip-prototype`: Cargo로 빌드한 CLI. Node/Python worker bootstrap을 바이너리에 포함하므로 checkout의 worker 경로에 의존하지 않습니다.
-- `examples/app.aip`: `prototype/example/app.aip`의 정본 예제.
+- `examples/app.aip`: `product/examples/default-starter/app.aip`의 정본 예제.
 - `extensions/node/event.mjs`, `extensions/python/event.py`, `examples/event-seed.sql`: 정본 Event.confirm WRITE 확장과 명시적 개발 seed.
 - `examples/recruitment.aip`: Recruitment READ 확장 예제와 계약.
 - `extensions/node/recruitment.mjs`, `extensions/python/recruitment.py`: 예제에서 선언한 `Recruitment.stats` 구현 파일.
@@ -246,9 +246,9 @@ def bundle_files(out, profile):
     copy_input(binary, out / "bin/aip-prototype")
 
     inputs = {
-        "examples/app.aip": PROTOTYPE / "example/app.aip",
-        "extensions/node/event.mjs": PROTOTYPE / "example/extensions/event.mjs",
-        "extensions/python/event.py": PROTOTYPE / "example/extensions/event.py",
+        "examples/app.aip": ROOT / "product/examples/default-starter/app.aip",
+        "extensions/node/event.mjs": ROOT / "product/examples/default-starter/extensions/event.mjs",
+        "extensions/python/event.py": ROOT / "product/examples/default-starter/extensions/event.py",
         "examples/recruitment.aip": ROOT / "spikes/spike-v1-fixture/fixture/recruitment.aip",
         "extensions/node/recruitment.mjs": ROOT / "spikes/spike-v4-worker/extensions/recruitment.mjs",
         "extensions/python/recruitment.py": ROOT / "spikes/spike-v4-worker/extensions/recruitment.py",

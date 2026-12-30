@@ -35,7 +35,7 @@ fn binary() -> Command {
 }
 
 fn fixture() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("example/app.aip")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../product/examples/default-starter/app.aip")
 }
 
 fn psql(sql: &str) -> Output {

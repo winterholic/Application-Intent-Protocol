@@ -9,7 +9,7 @@ fn root() -> std::path::PathBuf {
 
 #[test]
 fn product_cli_checks_the_caller_definition() {
-    let definition = concat!(env!("CARGO_MANIFEST_DIR"), "/../../prototype/example/app.aip");
+    let definition = concat!(env!("CARGO_MANIFEST_DIR"), "/../../product/examples/default-starter/app.aip");
     let output = Command::new(env!("CARGO_BIN_EXE_aip")).args(["service", "check", definition]).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -318,7 +318,7 @@ fn product_serve_rejects_development_identity_options() {
 
 #[test]
 fn product_cli_generates_python_sdk_bindings() {
-    let definition = concat!(env!("CARGO_MANIFEST_DIR"), "/../../prototype/example/app.aip");
+    let definition = concat!(env!("CARGO_MANIFEST_DIR"), "/../../product/examples/default-starter/app.aip");
     let tmp = tempfile::Builder::new().suffix(".py").tempfile().unwrap();
     let out_path = tmp.path().to_str().unwrap();
     let output =

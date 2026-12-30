@@ -295,7 +295,7 @@ def exercise(db_url, binary, tsc, shared, wire, lang, extension_app):
         with tempfile.TemporaryDirectory(prefix="case-", dir=shared) as temp:
             directory = Path(temp)
             source = directory / "app.aip"
-            original = ROOT.parent / ("spikes/spike-v1-fixture/fixture/recruitment.aip" if extension_app else "prototype/example/app.aip")
+            original = ROOT.parent / ("spikes/spike-v1-fixture/fixture/recruitment.aip" if extension_app else "product/examples/default-starter/app.aip")
             source.write_text(original.read_text())
             (directory / "node_modules").symlink_to(shared / "node_modules", target_is_directory=True)
             init = json.loads(run([binary, "init", str(source), "--schema", schema, "--db-url", db_url]))
@@ -324,7 +324,7 @@ def exercise(db_url, binary, tsc, shared, wire, lang, extension_app):
                        "--listen", "127.0.0.1:0", "--wire", wire, "--dev-actor", "1", "--dev-token-ttl", "60",
                        "--allow-origin", allowed_origin]
             if not extension_app:
-                extensions=ROOT / "example/extensions"
+                extensions=ROOT.parent / "product/examples/default-starter/extensions"
             command.extend(["--worker-dir", str(extensions), "--worker-lang", lang])
             if not extension_app:
                 command.append("--enable-write-extensions")

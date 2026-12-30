@@ -90,7 +90,7 @@ fn binary() -> Command {
 }
 
 fn fixture() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("example/app.aip")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../product/examples/default-starter/app.aip")
 }
 
 fn init(source: &std::path::Path, schema: &str, db_url: &str) -> Output {

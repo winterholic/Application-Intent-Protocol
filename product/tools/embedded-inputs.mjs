@@ -13,5 +13,8 @@ export const FORMAL_ARTIFACT_SOURCE_FILES = Object.freeze([
   "engine/aip-worker/workers/worker.py",
   "engine/aip-worker/workers/ctx.d.ts",
   "engine/aip-worker/workers/aip_ctx.py",
+  "product/examples/default-starter/app.aip",
+  "product/examples/default-starter/extensions/event.mjs",
+  "product/examples/default-starter/extensions/event.py",
   "product/tools/embedded-inputs.mjs",
 ]);

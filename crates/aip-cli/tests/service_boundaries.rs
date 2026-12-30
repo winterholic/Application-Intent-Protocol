@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use std::{path::Path, process::Command};
 
-const APP: &str = include_str!("../../../prototype/example/app.aip");
+const APP: &str = include_str!("../../../product/examples/default-starter/app.aip");
 
 fn fail(args: &[&str]) -> Value {
     let output = Command::new(env!("CARGO_BIN_EXE_aip")).arg("service").args(args).output().unwrap();

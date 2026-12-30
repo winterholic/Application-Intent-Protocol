@@ -25,10 +25,10 @@ test("release CLI packages two apps; moved packages check, regenerate and instal
       const out = join(base, `${name}-bundle`);
       mkdirSync(join(app, "workers"), { recursive: true });
       mkdirSync(join(app, "web"));
-      const original = readFileSync(join(root, "prototype/example/app.aip"), "utf8");
+      const original = readFileSync(join(root, "product/examples/default-starter/app.aip"), "utf8");
       writeFileSync(join(app, "service.aip"), language === "node" ? original : original.replaceAll("Event", "Review").replaceAll("Member", "Reviewer"));
       const extension = language === "node" ? "mjs" : "py";
-      writeFileSync(join(app, `workers/event.${extension}`), readFileSync(join(root, `prototype/example/extensions/event.${extension}`)));
+      writeFileSync(join(app, `workers/event.${extension}`), readFileSync(join(root, `product/examples/default-starter/extensions/event.${extension}`)));
       writeFileSync(join(app, "web/index.html"), `<h1>${name}</h1>\n`);
       // Unreferenced application files must stay out of the archive.
       writeFileSync(join(app, ".env"), "DO_NOT_SHIP=fixture_only\n");

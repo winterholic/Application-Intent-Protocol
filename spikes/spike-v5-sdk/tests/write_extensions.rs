@@ -3,7 +3,7 @@ use spike_v1_fixture::{load_str, Form};
 use spike_v2_read::id_wire::IdWire;
 use spike_v5_sdk::*;
 
-const APP: &str = include_str!("../../../prototype/example/app.aip");
+const APP: &str = include_str!("../../../product/examples/default-starter/app.aip");
 
 #[test]
 fn write_projection_covers_public_contract_and_preserves_existing_read_family() {

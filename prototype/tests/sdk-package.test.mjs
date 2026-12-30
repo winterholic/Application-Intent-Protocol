@@ -11,7 +11,7 @@ const prototypeDir = resolve(testDir, "..");
 const repoDir = resolve(prototypeDir, "..");
 const buildScript = join(prototypeDir, "tools", "build-sdk.mjs");
 const cli = process.env.AIP_PROTOTYPE_BINARY ?? join(prototypeDir, "target", "debug", "aip-prototype");
-const definition = join(prototypeDir, "example", "app.aip");
+const definition = join(prototypeDir, "..", "product", "examples", "default-starter", "app.aip");
 const tsc = join(repoDir, "spikes", "spike-0-ts", "node_modules", ".bin", "tsc");
 
 const suiteRoot = mkdtempSync(join(tmpdir(), `aip-sdk-package-${process.pid}-`));

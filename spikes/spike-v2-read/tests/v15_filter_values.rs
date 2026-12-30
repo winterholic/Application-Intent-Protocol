@@ -7,7 +7,7 @@ use spike_v2_read::{
 };
 use std::sync::Once;
 
-const SOURCE: &str = include_str!("../../../prototype/example/app.aip");
+const SOURCE: &str = include_str!("../../../product/examples/default-starter/app.aip");
 
 static SCHEMA_INIT: Once = Once::new();
 

@@ -137,7 +137,7 @@ fn now() -> u64 {
 async fn adoption_preserves_legacy_decimal_idempotency_and_fences_wire_mode() {
     let directory = tempfile::tempdir().expect("temporary owned files");
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let file = root.join("../../prototype/example/app.aip");
+    let file = root.join("../../product/examples/default-starter/app.aip");
     let schema = format!("aip_adopt_{}", uuid::Uuid::new_v4().simple());
     let config = directory.path().join("service.json");
     let wrong_wire_config = directory.path().join("service-safe.json");

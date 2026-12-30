@@ -7,7 +7,7 @@ use spike_v2_read::{
 
 #[test]
 fn prefix_limits_count_characters_and_reject_invalid_values_before_sql() {
-    let source = include_str!("../../../prototype/example/app.aip");
+    let source = include_str!("../../../product/examples/default-starter/app.aip");
     let facts = load_str(source, Form::A).expect("definition").execution;
     let caller = Caller { actor_id: Some(1), now: "2026-10-07T00:00:00Z".into() };
     for wire in [IdWire::Legacy, IdWire::SafeNumber, IdWire::DecimalString] {
