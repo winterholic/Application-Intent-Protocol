@@ -970,6 +970,57 @@ _DECLARATION_ID_WIRES = frozenset({"legacy", "safe-number-v13", "decimal-string-
 _DECLARATION_LIFETIMES = frozenset({"sync", "durable", "stream"})
 
 
+_DECLARATION_EFFECTS = frozenset({"none", "db", "managed"})
+_DECLARATION_PRIORITIES = frozenset({"low", "normal", "high"})
+_DECLARATION_OPERATION_KEYS = frozenset({
+    "lifetime", "effect", "deadlineMs", "dependencies", "input", "output", "chunk",
+    "maxChunks", "maxBytes", "priority", "accessKinds", "workflow",
+})
+
+
+def _declaration_positive_integer(value: Any) -> bool:
+    # JSON numbers such as 1.0 are integral on both SDKs; bool is not a number.
+    return type(value) in (int, float) and 0 < value <= 9_007_199_254_740_991 and value % 1 == 0
+
+
+def _declaration_operation_problem(descriptor: Any) -> Optional[str]:
+    # Operation-level constraints of spec/public-declarations.schema.json, not a full recursive schema validator.
+    if not isinstance(descriptor, dict) or set(descriptor) - _DECLARATION_OPERATION_KEYS:
+        return "operation descriptor"
+    lifetime, effect = descriptor.get("lifetime"), descriptor.get("effect")
+    if (not isinstance(lifetime, str) or lifetime not in _DECLARATION_LIFETIMES
+            or not isinstance(effect, str) or effect not in _DECLARATION_EFFECTS
+            or not _declaration_positive_integer(descriptor.get("deadlineMs"))
+            or not isinstance(descriptor.get("input"), dict) or not isinstance(descriptor.get("output"), dict)):
+        return "operation descriptor"
+    dependencies = descriptor.get("dependencies")
+    if (not isinstance(dependencies, dict) or not {"worker", "authorization"}.issubset(dependencies)
+            or "nativePlan" in dependencies):
+        return "operation dependencies"
+    if lifetime == "stream":
+        if (not isinstance(descriptor.get("chunk"), dict)
+                or not _declaration_positive_integer(descriptor.get("maxChunks"))
+                or descriptor["maxChunks"] > 100_000
+                or not _declaration_positive_integer(descriptor.get("maxBytes"))):
+            return "stream descriptor"
+    elif "chunk" in descriptor or "maxChunks" in descriptor:
+        return "non-stream chunk descriptor"
+    if "maxBytes" in descriptor and not _declaration_positive_integer(descriptor["maxBytes"]):
+        return "operation byte limit"
+    if "priority" in descriptor and (lifetime != "durable" or not isinstance(descriptor["priority"], str)
+                                     or descriptor["priority"] not in _DECLARATION_PRIORITIES):
+        return "operation priority"
+    if "workflow" in descriptor and (lifetime != "durable" or not isinstance(descriptor["workflow"], dict)):
+        return "operation workflow"
+    if "accessKinds" in descriptor:
+        kinds = descriptor["accessKinds"]
+        if (not isinstance(kinds, list)
+                or any(not isinstance(kind, str) or not re.fullmatch(r"[a-z]+", kind) for kind in kinds)
+                or len(set(kinds)) != len(kinds)):
+            return "operation access kinds"
+    return None
+
+
 def validate_declarations(response: Any, pinned: Optional[str] = None) -> dict[str, Any]:
     """Validates a `/capabilities` projection reply (the same checks as the TypeScript `validateDeclarations`)."""
     rid = _request_id(response) if isinstance(response, dict) else None
@@ -977,6 +1028,8 @@ def validate_declarations(response: Any, pinned: Optional[str] = None) -> dict[s
     def bad(why: str) -> "AipError":
         return AipError("CLIENT.PROTOCOL_ERROR", f"Invalid capability declarations: {why}", rid)
 
+    if isinstance(response, dict) and response.get("ok") is False and isinstance(response.get("code"), str):
+        raise AipError(response["code"], response["code"], rid, _retry(response))
     if not isinstance(response, dict) or response.get("ok") is not True:
         raise bad("not a successful reply")
     fingerprint = response.get("contractFingerprint")
@@ -1002,11 +1055,9 @@ def validate_declarations(response: Any, pinned: Optional[str] = None) -> dict[s
     if not isinstance(operations, dict):
         raise bad("operations")
     for descriptor in operations.values():
-        if (not isinstance(descriptor, dict) or descriptor.get("lifetime") not in _DECLARATION_LIFETIMES
-                or not isinstance(descriptor.get("input"), dict) or not isinstance(descriptor.get("output"), dict)):
-            raise bad("operation descriptor")
-        if descriptor["lifetime"] == "stream" and (not isinstance(descriptor.get("chunk"), dict) or type(descriptor.get("maxChunks")) is not int):
-            raise bad("stream descriptor")
+        problem = _declaration_operation_problem(descriptor)
+        if problem is not None:
+            raise bad(problem)
     features = declarations.get("featuresInUse")
     if (not isinstance(features, dict)
             or any(not isinstance(names, list) or any(not isinstance(name, str) for name in names) for names in features.values())):
@@ -1256,9 +1307,12 @@ class Client:
         permission: every call is authorized when it is made. A pinned fingerprint must match. This reads no session state
         and does not change the pinned contract or the operation catalog loaded by `discover`.
         """
+        generation = self._session_generation
         credential = self._token
         self._ensure_principal()
+        self._check_scope(generation)
         raw = self._post("/capabilities", {"projection": DECLARATIONS_VERSION}, token=credential, contract=False)
+        self._check_scope(generation)
         response = self._checked(raw, expect_contract=False)
         return validate_declarations(response, self.contract_fingerprint if self._pinned else None)
 
