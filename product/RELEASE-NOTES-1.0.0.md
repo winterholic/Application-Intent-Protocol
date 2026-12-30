@@ -62,7 +62,7 @@ AIP(Application Intent Protocol) 1.0.0은 정의 파일 하나로 인증·정책
 - **요청 시간 예산.** DB 연결 준비의 tenant 설정 왕복을 요청 deadline 안으로 옮겼다. DB가 끊기면 `/ready`는 unready, `/health`는 live이며 `WIRE.DB_UNAVAILABLE`로 답하고 재시작 없이 회복한다. 아직 job 경로, stream 준비, object transport, MySQL 관계 adapter의 독립 timeout 감사는 끝나지 않았다(FINAL-07).
 - **확장 ABI 문서와 fail closed.** [EXTENSION-ABI](EXTENSION-ABI.md)가 안정 표면 14개, 실험적(`stream`, `model`, `webhooks`, `mongo`, `redis`, `actor`)과 내부 표면을 가르고 ABI 1을 두 번의 minor 릴리스와 6개월 중 긴 기간 동안 받는다고 적는다. 서버는 모르는 worker frame을 받으면 worker를 폐기하고 `WIRE.WORKER_FAILED`로 끝낸다(이전에는 조용히 건너뛰었다). 새 설정 `limits.write_calls`는 쓰기 확장의 `ctx` 호출 상한을 올린다(기본 20, 최대 200, 초과는 `WIRE.CALL_LIMIT`). 실험적 `ctx.actor`는 검증된 호출자 id를 읽기 전용으로 준다(FINAL-13, FINAL-16).
 - **이행 시나리오와 사전 계획.** 이행 시나리오 5개를 실제 PostgreSQL 17과 공식 CLI로 고정했고 지원·거부 범위는 [OPERATIONS](OPERATIONS.md)에 있다. `aip service preflight --live`는 `migrate`와 같은 digest의 계획을 읽기 전용으로 보여 주고 Int 범위 밖의 기존 행을 경고한다. 한계: Int·Decimal 범위 추가는 기존 행을 소급해 막지 않고, 롤백은 백업 복원이며, 대형 테이블의 무중단 변경은 범위 밖이다(FINAL-08).
-- **권한 불변 조건 시험.** 실행 경로 10개 × 시나리오 4개 표로 회귀를 채웠다. 이벤트·파일 접근은 owner와 revocation generation 기준이며 구독 단위 ACL은 1.0 밖이다. Socket.IO는 권한이 바뀐 뒤 다음 프레임에서 거절·종료하고 능동 종료는 없다(FINAL-05).
+- **권한 불변 조건 시험.** 실행 경로 10개 × 시나리오 4개 표로 회귀를 채웠다. 이벤트·파일 접근은 안정적인 owner와 현재 유효한 principal 인증 기준이다. 폐기된 토큰은 거절하고 동일 주체·actor의 유효한 재바인드는 owner를 유지한다. 구독 단위 ACL은 1.0 밖이다. Socket.IO는 권한이 바뀐 뒤 다음 프레임에서 거절·종료하고 능동 종료는 없다(FINAL-05).
 - **문서와 CLI의 일치 시험.** 문서의 명령·flag·링크·경로·코드 예제가 실제 binary와 어긋나면 시험이 실패한다(`doc-drift`). 기존 DB 채택 안내와 템플릿 6개의 버전 일치도 시험한다(FINAL-14).
 - **결함 수정.** MySQL listener가 workers 없이 `gen`과 다른 지문을 광고하던 것(MySQL은 출시 묶음에 없다), MySQL manifest scope, 배포 facts 8곳의 digest 검증, 서버·preflight가 따로 가지던 기반 시설 검증이 어긋나 있던 것을 고쳤다(FINAL-03, FINAL-11).
 

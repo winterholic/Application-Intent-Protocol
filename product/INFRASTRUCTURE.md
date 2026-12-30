@@ -65,7 +65,7 @@ rate limiting과 RAG는 앱 schema 이름의 digest로 파생한 별도 `aip_inf
 
 `authenticated`는 유효한 세션을 가진 사용자 모두에게 해당 mount를 허용한다. 사용자별 파일 ACL이나 조직별 ACL이 필요한 파일에는 이를 대신 사용하면 안 된다. 인증된 응답은 `Cache-Control: private, no-store`를 사용한다. principal 폐기는 새 요청에서 확인하며, 이미 전송한 bytes를 회수하지 않는다. 진행 중 정적 스트림의 매 chunk 권한 재검증은 제공하지 않는다.
 
-`file_mounts`는 PostgreSQL 관리 파일을 설정한 URL로 제공한다. 예를 들어 `{"prefix":"/reports","bucket":"reports"}`이면 `GET/HEAD /reports/{fileId}`에서 바이너리를 내려받는다. 저장은 기존 bytea 그대로이고, principal owner·generation·배포 상태와 bucket capability를 검증한다. 공개 파일 링크가 아니므로 Bearer token이 필요하다. 이미 저장한 파일 ID를 경로로 사용하며 임의 SQL이나 저장 경로를 노출하지 않는다.
+`file_mounts`는 PostgreSQL 관리 파일을 설정한 URL로 제공한다. 예를 들어 `{"prefix":"/reports","bucket":"reports"}`이면 `GET/HEAD /reports/{fileId}`에서 바이너리를 내려받는다. 저장은 기존 bytea 그대로이고, 안정적인 principal owner, 현재 인증·폐기 기준, 배포 상태와 bucket capability를 검증한다. 공개 파일 링크가 아니므로 Bearer token이 필요하다. 이미 저장한 파일 ID를 경로로 사용하며 임의 SQL이나 저장 경로를 노출하지 않는다.
 
 ## 파일과 대용량 객체
 
@@ -120,7 +120,7 @@ rate limiting과 RAG는 앱 schema 이름의 digest로 파생한 별도 `aip_inf
 - 격리 버킷은 job이 선언한 `files` 버킷이어야 하고(오타는 시작 거부), 한도는 검증한다. 지표는 `aip_file_scan_total{outcome=accepted|rejected|timeout|deferred|store_error}`다.
 - 실측: ClamAV `clamd` 컨테이너와 EICAR 시험 파일로 PostgreSQL(`spikes/spike-v6-transport/tests/file_scan.rs`)과 MySQL(`crates/aip-cli/tests/mysql_file_scan.rs`)을 검증한다. 시험은 `AIP_TEST_CLAMD=host:port`가 필요하다.
 
-Local object ID는 UUID이며 클라이언트가 저장 경로를 지정하지 않는다. 검증된 principal과 generation으로 owner namespace를 정한다. 로컬 API는 다음과 같다. raw 요청에는 Bearer token과 `x-aip-contract`를 보낸다.
+Local object ID는 UUID이며 클라이언트가 저장 경로를 지정하지 않는다. 검증된 issuer·subject·관리형 actor(활성 tenant가 있으면 tenant 포함)로 안정적인 owner namespace를 정한다. 폐기 기준(`min_iat`)은 현재 인증 검증에 적용하고 owner ID에는 넣지 않는다. 폐기된 토큰은 거절되지만 같은 주체·actor의 새 유효한 재바인드 후에는 기존 owner의 객체와 quota가 유지된다([S-36/O-07 보안 감사](../plan-docs/reviews/2026-10-13-security-audit.md)). 로컬 API는 다음과 같다. raw 요청에는 Bearer token과 `x-aip-contract`를 보낸다.
 
 - `POST /objects/put`: Content-Length와 Content-Type, binary body. 응답의 `id`로 조회한다.
 - `GET /objects/{id}`, `HEAD /objects/{id}`, `DELETE /objects/{id}`.
