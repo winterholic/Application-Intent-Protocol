@@ -62,6 +62,57 @@ function operationProblem(descriptor: unknown): string | undefined {
   return undefined;
 }
 
+// BEGIN GENERATED PUBLIC DECLARATION SCHEMA
+const PUBLIC_DECLARATION_SCHEMA = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:aip:schema:public-declarations:1","title":"aip-public-declarations/1","description":"The caller-visible declarations of a deployed definition. `aip service catalog --public` (declarations member), the opt-in `POST /capabilities {\"projection\":\"aip-public-declarations/1\"}` reply (declarations member) and the TypeScript and Python SDKs all carry exactly this value. It declares what a caller can form a request from; it is never a permission. Source of truth for the projector: engine/aip-codegen/src/public_catalog.rs.","type":"object","required":["version","scope","authorization","idWire","resources","operations","featuresInUse","featureCatalog"],"additionalProperties":false,"properties":{"version":{"const":"aip-public-declarations/1"},"scope":{"const":"declared-public"},"authorization":{"const":"checked-on-call"},"idWire":{"enum":["legacy","safe-number-v13","decimal-string-v13"]},"resources":{"type":"object","additionalProperties":{"$ref":"#/$defs/resource"}},"operations":{"type":"object","additionalProperties":{"$ref":"#/$defs/operation"}},"featuresInUse":{"description":"Feature ids (see feature-catalog.schema.json) the definition uses, each with the resource or operation names that use it.","type":"object","additionalProperties":{"type":"array","items":{"type":"string"},"uniqueItems":true}},"featureCatalog":{"const":"aip-feature-catalog/1"}},"$defs":{"scalar":{"type":"object","required":["type","nullable"],"properties":{"type":{"type":"string"},"nullable":{"type":"boolean"},"range":{"type":["array","null"],"items":{"type":"integer"},"minItems":2,"maxItems":2},"values":{"type":"array","items":{"type":"string"}},"optional":{"type":"boolean"},"fields":{"type":"object","additionalProperties":{"$ref":"#/$defs/scalar"}}}},"fields":{"type":"object","additionalProperties":{"$ref":"#/$defs/scalar"}},"budget":{"type":"object","properties":{"rows":{"type":"integer"},"depth":{"type":"integer"},"deadlineMs":{"type":"integer"},"cost":{"type":"integer"},"windowRows":{"type":"integer"},"offset":{"type":"integer"},"cursor":{"type":"boolean"}}},"read":{"type":"object","required":["root","fields","traverse","maxRows","filter","sort","budget"],"properties":{"root":{"type":"boolean"},"fields":{"$ref":"#/$defs/fields"},"traverse":{"type":"object"},"traverseMany":{"type":"object"},"traverseDepth":{"type":"integer"},"maxRows":{"type":"integer"},"filter":{"type":"array","items":{"type":"string"}},"sort":{"type":"array","items":{"type":"string"}},"budget":{"$ref":"#/$defs/budget"},"report":{"type":"object","required":["maxRows","fields"],"properties":{"maxRows":{"type":"integer"},"fields":{"$ref":"#/$defs/fields"}},"not":{"required":["definition"]}},"window":{"type":"object","required":["maxRows","fields","windows"],"properties":{"maxRows":{"type":"integer"},"fields":{"$ref":"#/$defs/fields"},"windows":{"type":"object","additionalProperties":{"type":"object","required":["ranking","partition","type"]}}},"not":{"required":["definition"]}}}},"resource":{"type":"object","minProperties":1,"additionalProperties":false,"properties":{"read":{"$ref":"#/$defs/read"},"apply":{"type":"object","additionalProperties":{"type":"object"}},"create":{"type":"object","required":["fields","idOutput","optional"]},"compose":{"type":"object","required":["creates","idInput","idOutput","maxRows","transitions"],"properties":{"creates":{"type":"object","additionalProperties":{"not":{"anyOf":[{"required":["sources"]},{"required":["constants"]}]}}}}},"upsert":{"type":"object","required":["key","onConflict"],"properties":{"key":{"type":"array","items":{"type":"string"}}}},"aggregates":{"type":"object","additionalProperties":{"type":"object","required":["ty","output"]}},"readExtensions":{"type":"object","additionalProperties":{"$ref":"#/$defs/extension"}},"writeExtensions":{"type":"object","additionalProperties":{"$ref":"#/$defs/extension"}}}},"extension":{"type":"object","required":["input","output"],"properties":{"input":{"$ref":"#/$defs/fields"},"output":{"$ref":"#/$defs/fields"}},"not":{"required":["access"]}},"workflow":{"type":"object","required":["expireMs","failure","steps","signals","result"],"additionalProperties":false,"properties":{"expireMs":{"type":"integer"},"failure":{"enum":["failFast","collect"]},"result":{"type":"array","items":{"type":"string"}},"signals":{"type":"object","additionalProperties":{"type":"object","required":["step","payload"],"properties":{"step":{"type":"string"},"payload":{"$ref":"#/$defs/fields"}}}},"steps":{"type":"array","items":{"type":"object","required":["name","after","kind"],"properties":{"name":{"type":"string"},"after":{"type":"array","items":{"type":"string"}},"kind":{"enum":["operation","wait"]},"operation":{"type":"string"},"signal":{"type":"string"},"timeoutMs":{"type":"integer"},"fanOut":{"type":"object","required":["bound","max"],"properties":{"bound":{"type":"integer"},"max":{"type":"integer"}}}},"allOf":[{"if":{"properties":{"kind":{"const":"wait"}}},"then":{"required":["signal","timeoutMs"]},"else":{"required":["operation"]}}]}}}},"operation":{"type":"object","required":["lifetime","effect","deadlineMs","dependencies","input","output"],"additionalProperties":false,"properties":{"lifetime":{"enum":["sync","durable","stream"]},"effect":{"enum":["none","db","managed"]},"deadlineMs":{"type":"integer","minimum":1},"dependencies":{"type":"object","required":["worker","authorization"],"not":{"required":["nativePlan"]}},"input":{"$ref":"#/$defs/fields"},"output":{"$ref":"#/$defs/fields"},"chunk":{"$ref":"#/$defs/fields"},"maxChunks":{"type":"integer","minimum":1,"maximum":100000},"maxBytes":{"type":"integer","minimum":1},"priority":{"enum":["low","normal","high"]},"accessKinds":{"type":"array","items":{"type":"string","pattern":"^[a-z]+$"},"uniqueItems":true},"workflow":{"$ref":"#/$defs/workflow"}},"allOf":[{"if":{"properties":{"lifetime":{"const":"stream"}}},"then":{"required":["chunk","maxChunks","maxBytes"]},"else":{"not":{"anyOf":[{"required":["chunk"]},{"required":["maxChunks"]}]}}},{"if":{"required":["priority"]},"then":{"properties":{"lifetime":{"const":"durable"}}}},{"if":{"required":["workflow"]},"then":{"properties":{"lifetime":{"const":"durable"}}}}]}}};
+// END GENERATED PUBLIC DECLARATION SCHEMA
+
+function schemaMatches(value: any, rule: any, root: any, depth=0): boolean {
+  if (depth>128) return false;
+  const obj=value!==null && typeof value==="object" && !Array.isArray(value);
+  const owns=(key: string)=>obj&&Object.hasOwn(value,key);
+  if (rule.$ref!==undefined) {
+    const name=rule.$ref.slice("#/$defs/".length);
+    if (!Object.hasOwn(root.$defs,name) || !schemaMatches(value,root.$defs[name],root,depth+1)) return false;
+  }
+  if (rule.type!==undefined) {
+    const types=Array.isArray(rule.type)?rule.type:[rule.type];
+    const kind=value===null?"null":Array.isArray(value)?"array":typeof value;
+    if (!types.includes(kind) && !(types.includes("integer")&&typeof value==="number"&&Number.isInteger(value))) return false;
+  }
+  if (Object.hasOwn(rule,"const")&&value!==rule.const) return false;
+  if (rule.enum!==undefined&&!rule.enum.includes(value)) return false;
+  if (typeof value==="number" && ((rule.minimum!==undefined&&value<rule.minimum)||(rule.maximum!==undefined&&value>rule.maximum))) return false;
+  if (typeof value==="string"&&rule.pattern!==undefined&&!new RegExp(rule.pattern,"u").test(value)) return false;
+  if (obj) {
+    const keys=Object.keys(value);
+    if (rule.minProperties!==undefined&&keys.length<rule.minProperties) return false;
+    for (const key of rule.required??[]) if (!owns(key)) return false;
+    for (const key of keys) {
+      if (rule.properties&&Object.hasOwn(rule.properties,key)) {
+        if (!schemaMatches(value[key],rule.properties[key],root,depth+1)) return false;
+      } else if (rule.additionalProperties===false) return false;
+      else if (rule.additionalProperties&&typeof rule.additionalProperties==="object"&&!schemaMatches(value[key],rule.additionalProperties,root,depth+1)) return false;
+    }
+  }
+  if (Array.isArray(value)) {
+    if ((rule.minItems!==undefined&&value.length<rule.minItems)||(rule.maxItems!==undefined&&value.length>rule.maxItems)) return false;
+    if (rule.uniqueItems===true&&new Set(value).size!==value.length) return false;
+    if (rule.items!==undefined) for (const item of value) if (!schemaMatches(item,rule.items,root,depth+1)) return false;
+  }
+  if (rule.not!==undefined&&schemaMatches(value,rule.not,root,depth+1)) return false;
+  if (rule.allOf!==undefined) for (const sub of rule.allOf) if (!schemaMatches(value,sub,root,depth+1)) return false;
+  if (rule.anyOf!==undefined) {
+    let matched=false;
+    for (const sub of rule.anyOf) if (schemaMatches(value,sub,root,depth+1)) { matched=true; break; }
+    if (!matched) return false;
+  }
+  if (rule.if!==undefined) {
+    const next=schemaMatches(value,rule.if,root,depth+1)?rule.then:rule.else;
+    if (next!==undefined&&!schemaMatches(value,next,root,depth+1)) return false;
+  }
+  return true;
+}
+
 function bad(response: unknown, why: string): never { throw failure("CLIENT.PROTOCOL_ERROR", `Invalid capability declarations: ${why}`, response); }
 
 function deepFreeze<T>(value: T): T {
@@ -93,7 +144,7 @@ export function validateDeclarations(reply: unknown, pinned?: string): Capabilit
     if (problem !== undefined) bad(reply, problem);
   }
   if (!record(declarations.featuresInUse) || Object.values(declarations.featuresInUse).some((names) => !Array.isArray(names) || names.some((name) => typeof name !== "string"))) bad(reply, "featuresInUse");
-  if (typeof declarations.featureCatalog !== "string") bad(reply, "featureCatalog");
+  if (!schemaMatches(declarations, PUBLIC_DECLARATION_SCHEMA, PUBLIC_DECLARATION_SCHEMA)) bad(reply, "public declaration schema");
   let runtime: CapabilityDeclarations["runtime"];
   if (reply.runtime !== undefined) {
     const value = reply.runtime;
