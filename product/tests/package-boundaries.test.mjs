@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { npmTarballName, releaseConfig, workspaceVersion } from "../tools/version.mjs";
+import { FORMAL_ARTIFACT_SOURCE_FILES } from "../tools/embedded-inputs.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const sourceDirectories = [
@@ -62,6 +63,9 @@ if (mutation === "sdk-add") writeFileSync("product/sdk/added.ts", "export const 
 if (mutation === "sdk-nested-add") { mkdirSync("product/sdk/nested"); writeFileSync("product/sdk/nested/added.ts", "export const added = true;\\n"); }
 if (mutation === "sdk-compatibility-remove") rmSync("product/sdk/compatibility.ts");
 if (mutation === "sdk-relocation") writeFileSync("product/tools/sdk-relocation.mjs", "changed relocation source\\n");
+if (mutation === "native-catalog-owner") writeFileSync("engine/aip-read/src/catalog.rs", "changed catalog owner\\n");
+if (mutation === "native-bootstrap") rmSync("engine/aip-worker/src/bootstrap.rs");
+if (mutation === "native-registry") writeFileSync("product/tools/embedded-inputs.mjs", "changed registry source\\n");
 if (mutation === "native-worker") writeFileSync("engine/aip-worker/workers/worker.py", "changed embedded worker\\n");
 if (mutation === "native-catalog") writeFileSync("engine/aip-read/src/schema_catalog_v1.sql", "changed catalog source\\n");
 if (mutation === "native-engine") writeFileSync("engine/aip-definition/src/lib.rs", "changed native definition\\n");
@@ -139,6 +143,18 @@ test("an unknown --profile is rejected before anything is created", (t) => {
   assert.equal(existsSync(join(root, "bundle")), false);
 });
 
+test("product source manifest includes every required formal owner, artifact and registry byte", t => {
+  const root = fixture(t);
+  const result = runPackage(root);
+  assert.equal(result.status, 0, result.stderr);
+  const source = readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8");
+  for (const name of FORMAL_ARTIFACT_SOURCE_FILES) {
+    const digest = createHash("sha256").update(readFileSync(join(root, name))).digest("hex");
+    assert.ok(source.includes(digest + "  " + name + "\n"), name);
+  }
+  assertManifest(root, "SOURCE_SHA256SUMS", root);
+});
+
 test("formal worker owns the embedded runtime and typing artifacts without duplicate historical copies", t => {
   const names = {
     "worker.mjs": "40c5579b00cb9d4d914a69ea0ff980a5923c73156378651a33dd2d2e008cf05d",
@@ -213,6 +229,9 @@ for (const [mutation, culprit] of [
   ["sdk-compatibility-remove", "product/sdk/compatibility.ts"],
   ["sdk-relocation", "product/tools/sdk-relocation.mjs"],
   ["sdk-engine", "product/sdk/engine/cache.ts"],
+  ["native-catalog-owner", "engine/aip-read/src/catalog.rs"],
+  ["native-bootstrap", "engine/aip-worker/src/bootstrap.rs"],
+  ["native-registry", "product/tools/embedded-inputs.mjs"],
   ["native-worker", "engine/aip-worker/workers/worker.py"],
   ["native-catalog", "engine/aip-read/src/schema_catalog_v1.sql"],
   ["native-engine", "engine/aip-definition/src/lib.rs"],
@@ -234,7 +253,7 @@ for (const [mutation, culprit] of [
   });
 }
 
-for (const missing of ["Cargo.lock", "rust-toolchain.toml", "engine/aip-read/src/schema_catalog_v1.sql", "engine/aip-worker/workers/worker.mjs", "engine/aip-worker/workers/worker.py", "engine/aip-worker/workers/ctx.d.ts", "engine/aip-worker/workers/aip_ctx.py", "crates/aip-cli/Cargo.toml",
+for (const missing of ["Cargo.lock", "rust-toolchain.toml", ...FORMAL_ARTIFACT_SOURCE_FILES.filter(name => name.startsWith("engine/")), "crates/aip-cli/Cargo.toml",
   "crates/aip-crypto/Cargo.toml", "crates/aip-protocol/Cargo.toml", "crates/aip-protocol/src/lib.rs", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts", "product/tools/sdk-relocation.mjs"]) {
   test(`missing source input ${missing} fails before starting the SDK build`, (t) => {
     const root = fixture(t, "edit");

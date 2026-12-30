@@ -1,0 +1,14 @@
+// Canonical formal source inputs consumed by both packaging entrypoints.
+// Ownership stays with the formal engines; packages do not discover these
+// compatibility-sensitive resources only by walking optional directories.
+// Keep the registry itself in the provenance inventory.
+export const FORMAL_ARTIFACT_SOURCE_FILES = Object.freeze([
+  "engine/aip-read/src/catalog.rs",
+  "engine/aip-read/src/schema_catalog_v1.sql",
+  "engine/aip-worker/src/bootstrap.rs",
+  "engine/aip-worker/workers/worker.mjs",
+  "engine/aip-worker/workers/worker.py",
+  "engine/aip-worker/workers/ctx.d.ts",
+  "engine/aip-worker/workers/aip_ctx.py",
+  "product/tools/embedded-inputs.mjs",
+]);

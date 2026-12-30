@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import * as packager from "../tools/app-package.mjs";
+import { FORMAL_ARTIFACT_SOURCE_FILES } from "../tools/embedded-inputs.mjs";
 import { npmTarballName, releaseConfig, workspaceVersion } from "../tools/version.mjs";
 
 function fixture(t, overrides = {}, options = {}) {
@@ -21,6 +22,7 @@ function fixture(t, overrides = {}, options = {}) {
   put(join(root, "crates/aip-cli/src/main.rs"), 'fn main() {}\n');
   put(join(root, "product/tools/app-deploy.mjs"), readFileSync(new URL("../tools/app-deploy.mjs", import.meta.url), "utf8"));
   for (const name of ["Dockerfile", "dockerignore", "compose.yaml", "aip-app.service"]) put(join(root, "product/deploy", name), readFileSync(new URL(`../deploy/${name}`, import.meta.url), "utf8"));
+  for (const name of FORMAL_ARTIFACT_SOURCE_FILES) put(join(root, name), readFileSync(new URL("../../" + name, import.meta.url)));
   put(join(root, "prototype/example/app.aip"), 'resource Embedded { fields { id: Id } }\n');
   put(join(app, "defs/service.aip"), 'resource Member { fields { id: Id } }\nactor Member\n');
   put(join(app, "workers/main.mjs"), 'export { value } from "./helper.mjs";\n');
@@ -155,6 +157,50 @@ for (const mutation of ["app", "engine", "binary", "embedded-definition", "deplo
       return result;
     };
     await assert.rejects(build(f, run), e => e.code === "SOURCE_CHANGED");
+    assert.equal(existsSync(f.out), false);
+  });
+}
+
+test("app provenance records every formal artifact and the sole registry byte for byte", async t => {
+  const f = fixture(t);
+  assert.equal((await build(f)).ok, true);
+  const source = readFileSync(join(f.out, "SOURCE_SHA256SUMS"), "utf8");
+  for (const name of FORMAL_ARTIFACT_SOURCE_FILES) {
+    const digest = createHash("sha256").update(readFileSync(join(f.root, name))).digest("hex");
+    assert.ok(source.includes(digest + "  " + name + "\n"), name);
+  }
+});
+
+for (const name of FORMAL_ARTIFACT_SOURCE_FILES) {
+  test(`app package rejects missing formal artifact ${name} before engine build`, async t => {
+    const f = fixture(t);
+    rmSync(join(f.root, name));
+    await assert.rejects(build(f), e => e.code === "SOURCE_MISSING" && e.stage === "source-manifest" && e.message.includes(name));
+    assert.equal(f.commands.some(c => c.program === "cargo"), false);
+    assert.equal(existsSync(f.out), false);
+  });
+
+  test(`app package rejects changed formal artifact ${name} during SDK build`, async t => {
+    const f = fixture(t);
+    const run = (program, args, stage) => {
+      const result = f.run(program, args, stage);
+      if (stage === "sdk-build") f.put(join(f.root, name), "changed\n");
+      return result;
+    };
+    await assert.rejects(build(f, run), e => e.code === "SOURCE_CHANGED" && e.stage === "source-manifest");
+    assert.equal(existsSync(f.out), false);
+  });
+}
+
+for (const name of ["engine/aip-read/src/schema_catalog_v1.sql", "engine/aip-worker/src/bootstrap.rs", "product/tools/embedded-inputs.mjs"]) {
+  test(`app package rejects removal of formal artifact ${name} during SDK build`, async t => {
+    const f = fixture(t);
+    const run = (program, args, stage) => {
+      const result = f.run(program, args, stage);
+      if (stage === "sdk-build") rmSync(join(f.root, name));
+      return result;
+    };
+    await assert.rejects(build(f, run), e => e.code === "SOURCE_CHANGED" && e.stage === "source-manifest");
     assert.equal(existsSync(f.out), false);
   });
 }

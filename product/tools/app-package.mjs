@@ -6,6 +6,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { loadAndValidateAppManifest, ManifestFailure, parseUniqueJsonInput } from "./app-manifest.mjs";
 import { npmTarballName, releaseConfig, workspaceVersion } from "./version.mjs";
+import { FORMAL_ARTIFACT_SOURCE_FILES } from "./embedded-inputs.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const releaseNames = releaseConfig();
@@ -258,6 +259,9 @@ export async function packageApplication({ manifest, out, profile = "release" },
   // Checksum file names must be unambiguous on both macOS and Linux.
   if (contract.files.some(file => /[\\\r\n\0]/u.test(file.path))) fail("UNSAFE_FILENAME", "이스케이프가 필요한 파일 이름은 패키징할 수 없습니다", "security");
   const sources = await sourceSnapshot(root);
+  for (const name of FORMAL_ARTIFACT_SOURCE_FILES) {
+    if (!sources.has(name)) fail("SOURCE_MISSING", `formal artifact source 입력이 없습니다: ${name}`, "source-manifest");
+  }
   let scratch;
   let ownsOutput = false;
   try {
