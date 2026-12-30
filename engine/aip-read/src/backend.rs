@@ -7,10 +7,8 @@ use crate::{
     plan::{Caller, Plan, Reject},
     sqlgen::Dialect,
 };
+pub use aip_execution::relational_contract::BackendFuture;
 use serde_json::{json, Value};
-use std::{future::Future, pin::Pin};
-
-pub type BackendFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Compiler write-access markers are "read", "create", "transition" or an
 /// empty object for external grants. Older in-process fixtures also use empty
@@ -142,5 +140,22 @@ mod worker_access_tests {
         ] {
             assert!(!worker_read_request_matches("Order", &request));
         }
+    }
+}
+
+#[cfg(test)]
+mod relational_contract_reexport_tests {
+    use super::*;
+
+    #[test]
+    fn existing_public_adapter_paths_are_the_execution_types() {
+        let caller: aip_execution::relational_contract::Caller = Caller { actor_id: None, now: "now".into() };
+        let plan: aip_execution::relational_contract::Plan =
+            Plan { sql: "SELECT 1".into(), params: vec![], deadline_ms: 1, output_type: Value::Null, cost: 1, null_is_denied: false, deps: vec![] };
+        let error: aip_execution::relational_contract::Reject = Reject { code: "WIRE.BAD_VALUE", msg: "invalid".into() };
+        let old_name: BackendFuture<'_, _> = Box::pin(async { caller.actor_id });
+        let _same: aip_execution::relational_contract::BackendFuture<'_, _> = old_name;
+        assert_eq!(plan.sql, "SELECT 1");
+        assert_eq!(error.code, "WIRE.BAD_VALUE");
     }
 }

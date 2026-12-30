@@ -7,22 +7,7 @@ pub mod grouped_report;
 mod window;
 mod query_contract;
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Reject {
-    pub code: &'static str,
-    pub msg: String,
-}
-
-impl Reject {
-    /// Names the field a refused value belonged to. A caller that sends several values cannot otherwise tell which one failed.
-    /// Only the field name (the caller sent it) is added, never the value; a message that already names a field is kept.
-    pub fn in_field(mut self, field: &str) -> Reject {
-        if !self.msg.starts_with("필드 `") {
-            self.msg = format!("필드 `{field}`: {}", self.msg);
-        }
-        self
-    }
-}
+pub use aip_execution::relational_contract::{Caller, Plan, Reject};
 
 fn rej<T>(code: &'static str, msg: impl Into<String>) -> Result<T, Reject> {
     Err(Reject { code, msg: msg.into() })
@@ -30,18 +15,6 @@ fn rej<T>(code: &'static str, msg: impl Into<String>) -> Result<T, Reject> {
 
 fn internal(e: String) -> Reject {
     Reject { code: "WIRE.INTERNAL", msg: e }
-}
-
-pub struct Plan {
-    pub sql: String,
-    pub params: Vec<Option<String>>,
-    pub deadline_ms: u64,
-    pub output_type: Value,
-    pub cost: i64,
-    /// 단독 집계에서 NULL 결과는 guard 거부다. 실행기가 ACCESS_DENIED로 바꾼다(R2B-01).
-    pub null_is_denied: bool,
-    /// 이 읽기가 실제로 읽는 resource. 생성 SQL이 참조하는 테이블에서 뽑는다(정책 하위조회 포함). 캐시 무효화 태그 후보.
-    pub deps: Vec<String>,
 }
 
 /// SQL이 참조하는 schema 테이블을 resource 이름으로 되돌린다.
@@ -72,11 +45,6 @@ pub const MAX_IN_VALUES: usize = 50;
 
 /// `contains` 값의 최대 문자 수(바이트 아님). 기존 filter 값에 길이 관례가 없어 새로 정했다. 요청·SQL 매개변수 크기를 막는다.
 pub const MAX_CONTAINS_CHARS: usize = 200;
-
-pub struct Caller {
-    pub actor_id: Option<i64>,
-    pub now: String,
-}
 
 fn keys(o: &Map<String, Value>, allowed: &[&str], what: &str) -> Result<(), Reject> {
     for k in o.keys() {

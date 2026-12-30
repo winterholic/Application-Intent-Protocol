@@ -11,6 +11,8 @@ pub mod durable_lifecycle;
 pub mod principal;
 /// PostgreSQL pool operation telemetry, independent of transport rendering.
 pub mod pg_pool_telemetry;
+/// Shared values for relational execution adapters.
+pub mod relational_contract;
 
 pub use jobs::{Claimed, Error, JOB_STATE_QUEUED, JobResult, Lease, NewRun, QueueScope, Redrive, Rejection, Run, RunSummary, Store, ddl};
 
