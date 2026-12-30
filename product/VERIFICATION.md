@@ -166,9 +166,9 @@ baseline `094c5e044f7214b735cbf0e8d1bdb5c0616df5b8`에서 공개 UUID + 내부 P
 
 ## 2026-10-22 WBS 7.2.6 원본·재현환경 사전 조사
 
-고정 backend는 `7948b7e721837fdb73c427cb54e12cad4ec2d5af`, UI는 `2e7c021fa5abebd72278d841b8066a33d45cfbb3`다. 두 local checkout은 변경이 있으므로 baseline 기준은 working tree가 아닌 pinned `HEAD`와 `facereview-inventory.json` SHA다. Pinned `watch_frame`은 authenticated Socket.IO 연결을 사용하지 않고 body의 `user_id`를 신뢰하며, 첫 프레임에서 cache·RDB view log를 만들고 모델 inference와 timeline update를 수행한다. disconnect는 log만 남기며 종료·재집계하지 않는다. UI는 0.5초마다 `socket.io-client` websocket transport로 frame을 보내고 초 단위 2 decimal running time으로 callback 응답을 읽는다.
+이전 원본 앱의 source revision 및 해당 수동 socket/모델 분석은 Git 583d1bdfecb405ff4421c81d178bae87608861d7의 역사 기록에 보존한다. 원본 실행 및 추정 결과를 현재 제품 권한·실행 보증으로 계산하지 않는다.
 
-`common/ml/model.h5`와 저장소 루트 `model.h5`는 동일 SHA-256 `c10287ebb2781f10f23acffb122aef8e4ce7efc5e6ea6269522b1669a1aa00b0`, 각 378 MB이고 owner-only mode `0700`이며 Git ignored다. 저장소 manifest에는 포함되지 않아 재현 package로 보장되지 않고, 사용 권한의 provenance는 아직 확인되지 않았다. Pinned source는 TensorFlow 2.15.0·OpenCV 4.9.0.80·NumPy 1.26.3을 요구하지만 기존 `baseline-api.lock`은 이 ML 의존성을 포함하지 않으며 `/tmp/aip-facereview-baseline-venv`도 현재 없다. 그래서 baseline server+real inference 재현은 미실행이다.
+이전 원본 ML asset 및 의존성의 조사 기록은 Git 583d1bdfecb405ff4421c81d178bae87608861d7에서 확인한다. 당시 실제 inference 실행은 미검증이며 제품 수행으로 계산하지 않는다.
 
 `projects/facereview` source checkout scan에서는 실제 frame/video 테스트 자료를 찾지 못했다(로고·페이지 screenshot만 확인). 이 범위 밖에 사용 허가된 media가 더 있는지는 미확인이다.
 
@@ -1017,7 +1017,7 @@ Infisical은 공식 공개판 `188cf58173019bf0fe59972ed1c7ef715bec979c`에서 �
 
 ## MySQL catalog 변환 계층과 fail-closed 경계 (2026-10-17)
 
-AIP external introspection은 현재 PostgreSQL 전용이다. MySQL URL 거부 guard는 유지하면서, `aip-migrate::mysql_catalog::normalize_table`에 driver 비의존 INFORMATION_SCHEMA 행→중립 manifest 변환을 추가했다. 원본 `facereview-inventory.json`의 11개 SQLAlchemy 모델과 PostgreSQL catalog/외부 채택 경로를 대조해 컬럼 타입·PK/인덱스 순서의 작은 범위로 제한했다. 아래 catalog 행들은 synthetic 회귀 fixture이며 실제 DB 관측이 아니다.
+AIP external introspection은 현재 PostgreSQL 전용이다. MySQL URL 거부 guard는 유지하면서, `aip-migrate::mysql_catalog::normalize_table`에 driver 비의존 INFORMATION_SCHEMA 행→중립 manifest 변환을 추가했다. 이전 원본 모델(역사 기록 583d1bdfecb405ff4421c81d178bae87608861d7)과 PostgreSQL catalog/외부 채택 경로를 대조해 컬럼 타입·PK/인덱스 순서의 작은 범위로 제한했다. 아래 catalog 행들은 synthetic 회귀 fixture이며 실제 DB 관측이 아니다.
 
 | 실행 | 결과 | 범위 |
 |---|---|---|
@@ -1041,16 +1041,9 @@ driver 추가, MySQL 실 DB 연결·catalog/read/write, MariaDB 실행은 미실
 
 운영 인증·일반 마이그레이션·root 제품 통합을 사용자 요청 범위로 구현했다. AIP의 caller read/direct apply와 서버의 최종 권한, 같은 정의·같은 SDK·Node/Python 확장을 유지한다. 앱별 endpoint나 별도 실행 엔진을 추가하지 않았다.
 
-## 페이스리뷰 원본 Socket.IO 부분 기준선 (2026-10-17)
+## 이전 원본 앱 socket 부분 기준선 (2026-10-17)
 
-고정 원본 backend `7948b7e721837fdb73c427cb54e12cad4ec2d5af`를 기존 격리 seed에서 실행해 허용된 `http://localhost:5173` Origin으로 Engine.IO polling handshake를 열었다. 실제 빈 `watch_frame` 입력은 `Missing required fields`로 거부됐고 client transport 종료를 확인했다. 결과는 [기계 판독 보고서](../plan-docs/porting/facereview-socket-baseline.json), 재현 gate는 `tools/facereview_socket_baseline.py`와 `tools/test_facereview_socket.py`에 있다.
-
-| 실행 | 결과 | 범위 |
-|---|---|---|
-| `/tmp/aip-facereview-baseline-venv/bin/python -m unittest discover -s tools -p 'test_facereview_socket.py'` | 4 passed, 0 failed | 고정 source/Origin/transport/응답·부분 범위, scope 과장 및 민감 필드 거부 |
-| `/tmp/aip-facereview-baseline-venv/bin/python tools/facereview_socket_baseline.py --source /tmp/aip-face-comment-ui/backend --inventory plan-docs/porting/facereview-inventory.json --output /tmp/aip-face-comment-socket-r2.json` | `ok=true`, connect pass, transport closed, `Missing required fields` | 실제 원본 polling handshake와 빈 입력 거부 |
-
-격리 재실행 서버 로그는 client transport 종료 뒤 `handle_disconnect()`의 필수 `message` 인자가 없어 `TypeError`가 난 것을 보였다. 원본 callback은 실패했으며 이 원본 결함은 AIP 갭으로 분류하지 않았다. WebSocket transport는 Python `websocket-client` 부재로 미실행이고, 프레임·ML·Mongo timeline·worker/provider·AIP 대조는 미실행이다. 이 단위는 AIP 본체 변경이나 제품 갭 발견으로 계산하지 않는다. 상세 환경은 [페이스리뷰 포팅 추적](../plan-docs/porting/README.md)을 따른다.
+원본 앱에 종속된 수동 재현 입력과 기계 판독 결과는 현재 독립 제품 정본에서 제거했다. 정확한 이전 실행 범위 및 증거는 Git 583d1bdfecb405ff4421c81d178bae87608861d7에 보존한다. 로컬 polling 연결과 잘못된 입력 거부만 확인했던 기록이며, WebSocket·유효 입력·ML·worker/provider 또는 AIP 구현 동등성의 검증은 아니었다. 기존 로컬 경계·scope 검사 단위 및 현재 필수 브라우저 하네스는 별도 유지한다. 원본 replay 결과는 제품 갭이나 완료로 집계하지 않는다.
 
 ## 내부 metrics·OTLP exporter·durable job trace 연결 검증 (2026-10-17)
 

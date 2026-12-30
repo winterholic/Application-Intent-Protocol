@@ -26,7 +26,7 @@ class EvidenceTest(unittest.TestCase):
             'api_exit_code': 0, 'cleanup_exit_code': 0,
             'scope': {'api': 'executed', 'browser': 'not-executed', 'ml': 'not-executed', 'aip_port': 'not-executed'},
             'files': {name: {'path': name, 'sha256': hashlib.sha256((self.root / name).read_bytes()).hexdigest()} for name in ['result.json', 'oracle.json', 'inventory.json', 'lock.txt', 'compose.yaml']},
-            'commands': [{'argv': ['python3', 'facereview_baseline.py'], 'exit_code': 0}]}
+            'commands': [{'argv': ['python3', 'local_capture.py'], 'exit_code': 0}]}
 
     def errors(self, manifest=None):
         return check_evidence(manifest or self.manifest, self.root)

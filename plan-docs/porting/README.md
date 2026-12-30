@@ -5,17 +5,9 @@
 
 2026-10-17 후속에서 MySQL `mysql` feature에 선택 `mysql_async` 의존성과 live INFORMATION_SCHEMA introspection draft 경로를 추가하고, 격리 MySQL 8.4의 작은 synthetic schema 조회를 확인했다. 이는 FaceReview 원본 전체 포팅이나 서비스 read/write/transaction 지원이 아니다. MariaDB도 미검증이다. 댓글 UI는 브라우저 연결/preflight 차단으로 미실행이며 YouTube 모달 원인은 추정이다. 세부 및 다음 gate는 [브라우저 기준선](BROWSER-BASELINE.md#2026-10-17-댓글-ui-실행-환경-갭)과 [adapter 계약](MYSQL-ADAPTER-CONTRACT.md#2026-10-17-mysql-드라이버-및-live-catalog-단계)을 따른다.
 
-## 고정 원본 — WBS 7.1.1
+## 이전 원본 고정 기준 — 역사 기록
 
-| 역할 | 저장소 | 고정 SHA | 선정 근거 |
-|---|---|---|---|
-| 사용자 | facereview-front-joowon | 2e7c021fa5abebd72278d841b8066a33d45cfbb3 | README의 facereview.net·Vercel 운영 설명, vercel.json API rewrite, Router와 현재 v2 호출이 백엔드에 대응 |
-| 관리자 | new-facereview-admin-front | ab0386c878a5ba5c7c079a262b987c10d211d22d | README의 별도 운영 관리자 제품, App의 login/dashboard/users/videos/requests/comments 경로와 실제 admin API |
-| 서버 | new-facereview | 7948b7e721837fdb73c427cb54e12cad4ec2d5af | application factory의 blueprint registration과 현재 v2 route/service/model, Socket.IO와 Beat |
-
-현재 체크아웃의 분석 대상 파일은 HEAD와 LF 정규화 후 바이트가 같다. Git의 dirty 표시는 CRLF 차이다.
-원본 작업 트리는 수정하지 않는다. 운영이 지금 이 SHA라는 주장은 하지 않으며 **실험 baseline**으로 고정한다.
-각 파일의 SHA-256과 dependency lock hash는 [inventory JSON](facereview-inventory.json)의 repositories에 있다.
+원본별 체크아웃·추적표·재생 입력 및 당시 정확한 source revision은 Git 커밋 583d1bdfecb405ff4421c81d178bae87608861d7에서 확인한다. 제품과 무관한 원본 자료를 현재 정본에서 제거했다. 아직 남은 실제 필수 browser/SDK/DB gate는 별개이며, 과거 원본 실행으로 대체하지 않는다.
 
 ### 2026-10-23 관리자 overlay coverage 정정 및 후속
 
@@ -42,12 +34,10 @@
 Swagger/Redoc/OpenAPI와 Flask static은 프레임워크 생성 경로이며 업무 포팅 분모에서 제외하고 runtime route 비교에는 별도 표시한다.
 반면 `/admin/dummy-data`는 production에 실제 등록되므로 이름만 보고 개발 전용으로 제외하지 않는다.
 
-## 추적표 구조와 재현
+## 독립 추적표 구조와 역사 기록
 
 ```sh
 python3 -m unittest discover -s tools -p test_facereview_inventory.py
-python3 tools/facereview_inventory.py --root /path/to/facereview --output /tmp/facereview-inventory.json
-cmp /tmp/facereview-inventory.json plan-docs/porting/facereview-inventory.json
 ```
 
 JSON의 entries는 기능 ID, 원본 파일/행, HTTP method/path·화면·socket·job, 인증 decorator,
@@ -56,10 +46,7 @@ models는 11개 RDB 모델 및 Mongo 문서/Repository 선언, redis는 key 표�
 integrations는 메일/YouTube/ML/DB 접점을 보존한다. 서비스 내부의 동적 객체 alias 추론은 하지 않으므로
 `data_models_static`은 코드 근거 탐색용이며 runtime DB oracle을 대신하지 않는다.
 
-고정 revision에서 추출한 항목은 HTTP 52개(제품 등록 49개·개발 전용 3개), socket 3개, job 3개,
-사용자·관리자 route 선언 18개(redirect/layout/index/fallback 포함), client HTTP call site 47개, client socket call site 3개다.
-서로 다른 종류를 더해서 기능 개수나 포팅 대체율이라고 부르지 않는다.
-47개 client HTTP는 `/api` prefix와 path parameter를 정규화해 모두 원본 handler ID에 연결된다.
+원본별 항목 수와 매핑 결과는 Git 583d1bdfecb405ff4421c81d178bae87608861d7의 역사 기록으로 남긴다. 서로 다른 종류의 항목을 더해 제품 기능 개수나 포팅 대체율을 주장하지 않는다.
 알 수 없는 blueprint, 동적 Python route, 인식할 수 없는 TS 호출, backend 없는 client 호출은 추출 실패다.
 이 도구는 고정된 프로젝트의 코드 패턴을 다루며 임의 TS 프로그램 전체를 해석하는 parser가 아니다.
 
@@ -99,8 +86,7 @@ IR 변경을 목표로 삼지 않으며 기존 OPEN 결정을 닫지 않는다. 
 
 ## 다음 실행 gate
 
-7.1.2의 격리 Compose는 MySQL/Mongo/Redis를 loopback 전용 포트·tmpfs에서 실행한다.
-원본 API 기준선은 [결과 JSON](facereview-api-baseline.json)에 저장한다.
+이전 원본 격리 실행의 환경·API 결과 JSON은 Git 583d1bdfecb405ff4421c81d178bae87608861d7에 보존된 역사 기록이다.
 API test client, 브라우저, socket 실제 ML, worker/provider를 구분하며 UI/ML/provider 미실행 상태에서는 환경 작업 전체를 done으로 세지 않는다.
 재현 절차와 현재 확인 범위는 [BASELINE.md](BASELINE.md)에 둔다.
 
@@ -111,12 +97,11 @@ API test client, 브라우저, socket 실제 ML, worker/provider를 구분하며
 ### 2026-10-17 원본 Socket.IO polling 부분 기준선
 
 WBS 7.1.3.3.1은 고정 원본에서 허용된 로컬 Origin의 polling connect/disconnect와 빈 `watch_frame` 입력 거부를 확인했다.
-실행 결과는 [facereview-socket-baseline.json](facereview-socket-baseline.json), 재현·범위는 [브라우저 기준선](BROWSER-BASELINE.md#원본-socketio-polling-입력-거부-기준선-2026-10-17)에 기록했다.
+실행 결과는 Git 583d1bdfecb405ff4421c81d178bae87608861d7에 보존된 역사 기록이며, 판정 범위는 [브라우저 기준선](BROWSER-BASELINE.md#원본-socketio-polling-입력-거부-기준선-2026-10-17)에 남긴다.
 원본 결과와 AIP 구현은 혼동하지 않는다. 유효 프레임·WebSocket·ML·timeline·worker·provider는 미검증이며 7.1.3과 7.1.5.3 전체 gate는 계속 열린다.
 이 부분 실행에서 AIP 본체의 제품 갭은 판정하지 않았다. 다음 포팅 단계에서 원본 기능과 AIP를 실제로 대조해 갭이 나타나면 코어 회귀로 고정한다.
 
-7.1.5.1·7.1.5.2는 API 하위 증거 gate·반복 runner를 추가했다. 고정 원본 추출과 lock 확인→새 실DB 실행→
-API/저장 oracle→자체 컨테이너 정리→증거 hash/exit/범위 검사를 한 명령으로 수행한다.
+이전 API runner는 역사 기록으로 보존했다. 범용 fixture의 소유권·안전한 archive staging·정리·독립 oracle과 provenance 방법은 BASELINE.md에 기록하며, 현재 필수 제품 gate를 약화하지 않는다.
 부분 결과·실패 exit·잘못된 scope·oracle/lock 불일치·누락/변조 파일은 성공으로 보고하지 않는다.
 사용자 요청대로 작고 선행 효과가 있는 과제를 순서대로 처리하며 원본·화면·ML·인프라의 완료 조건을 줄이지 않는다.
 남은 browser/runtime oracle와 전체 CI는 하위 WBS에 예정으로 유지한다.

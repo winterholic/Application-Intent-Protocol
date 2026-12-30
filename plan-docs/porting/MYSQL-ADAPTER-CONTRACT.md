@@ -301,7 +301,7 @@ MySQL은 `UPDATE`의 `SET`을 왼쪽에서 오른쪽으로 평가하고 뒤의 �
 ## 원본과 현재 엔진의 접점
 
 페이스리뷰 원본은 `new-facereview@7948b7e721837fdb73c427cb54e12cad4ec2d5af`.
-정확한 열·키·관계 선언은 [추적표 JSON](facereview-inventory.json)의 `models`에 있다.
+이전 원본별 열·키·관계 선언은 Git 583d1bdfecb405ff4421c81d178bae87608861d7의 역사 추적표에 있다. 현재 실제 native FK manifest는 별도로 유지한다.
 11개 SQLAlchemy 모델이 String(36) UUID PK, Enum, Boolean, TIMESTAMP, Text, Integer/BigInteger,
 FK cascade, unique, nullable와 Python default/onupdate를 쓴다. Python default는 DB default가 아니다.
 
