@@ -419,6 +419,10 @@
     "executionDigest": "10c3042d8f79fc38d710de49fd466fa2480ce51b443a12278837ad1d1c75d47a",
     "sourceSha256": "ee4313570b5ed48a3ddf8d247f6a80debf0c1fee8b9867eecc190607c03c9e18"
   },
+  "product/tests/fixtures/ordinary-gallery-pdf/app.aip": {
+    "executionDigest": "b086b6806d3291a2676b84fb9e16aa5beb352d8a66d7438b1367f6fca174835d",
+    "sourceSha256": "3fb69b9b2e221b40d1e8bd10180cfffd91b4f2cc04c0644b5de295e4fc843621"
+  },
   "product/tests/fixtures/ordinary-instrument-inspection-queue/app.aip": {
     "executionDigest": "0216bc8b6458028883052be9e1e6642483e7b3292c44a46f3f115afaaacd4c9d",
     "sourceSha256": "2922c3f9c6e10353d3254c111a21afa9a268fd8a5505841b23be2e5787333921"
