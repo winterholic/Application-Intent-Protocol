@@ -97,6 +97,7 @@ jobs:
           product/tests/ordinary-kiln-dispatch-native.test.mjs
           product/tests/ordinary-service-default-admission-native.test.mjs
           product/tests/ordinary-effective-object-config.test.mjs
+          product/tests/ordinary-preflight-local-readonly-native.test.mjs
           product/tests/ordinary-repair-board-realtime-native.test.mjs
           product/tests/ordinary-report-utc-boundary-native.test.mjs
           product/tests/ordinary-counter-int8-native.test.mjs

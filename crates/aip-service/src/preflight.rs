@@ -613,7 +613,7 @@ fn static_infrastructure(config: &Config, facts: &Value) -> Vec<Problem> {
     let start = |what: &str, message: String| {
         Problem::new("config", what, "SERVER_CONFIG", format!("서버 시작 설정 검증 실패: {message}"), "service.json의 해당 섹션을 고친다")
     };
-    let infrastructure = match build_static_infrastructure(config) {
+    let infrastructure = match build_preflight_infrastructure(config) {
         Ok(infrastructure) => infrastructure,
         Err(e) => {
             problems.push(Problem::new(
@@ -640,10 +640,20 @@ fn static_infrastructure(config: &Config, facts: &Value) -> Vec<Problem> {
     problems
 }
 
-/// The part of `serve` that turns the configuration into the transport's infrastructure without touching the network or the
-/// database. `serve` calls it and so does the pre-flight.
+/// Prepare the operational infrastructure for serve, without opening a socket
+/// or database. This may initialize a configured local object store.
 pub(crate) fn build_static_infrastructure(config: &Config) -> Result<spike_v6_transport::infrastructure::Infrastructure, Value> {
-    let mut infrastructure = infrastructure::build(config)?;
+    build_configured_infrastructure(config, false)
+}
+
+/// Offline and live preflight only inspect local provider paths. The same
+/// static transport checks do not require an initialized local object store.
+fn build_preflight_infrastructure(config: &Config) -> Result<spike_v6_transport::infrastructure::Infrastructure, Value> {
+    build_configured_infrastructure(config, true)
+}
+
+fn build_configured_infrastructure(config: &Config, preflight: bool) -> Result<spike_v6_transport::infrastructure::Infrastructure, Value> {
+    let mut infrastructure = if preflight { infrastructure::build_for_preflight(config)? } else { infrastructure::build(config)? };
     let mut built =
         triggers::build(&config.schedules, &config.webhooks, &config.outbox_handlers, &config.auth.issuer, &|name| secrets::var(name).ok())
             .map_err(|message| error("TRIGGER_CONFIG", message))?;
@@ -1024,6 +1034,13 @@ pub(crate) async fn run(request: Request) -> Result<Value, Value> {
         }
         blocking.append(&mut section_problems);
         blocking.append(&mut pending);
+        if matches!(&config.objects, Some(infrastructure::ObjectsConfig::Local { .. })) {
+            warnings.push(json!({
+                "code": "LOCAL_OBJECT_READINESS_NOT_CHECKED",
+                "message": "local 객체 저장소의 실제 쓰기 가능 여부·quota lock 초기화는 preflight에서 확인하지 않음",
+                "fix": "실제 serve 시작 및 배포 환경에서 local 객체 저장소의 준비 상태를 확인한다",
+            }));
+        }
         if request.live {
             live(config, facts.as_ref(), selected, &mut report, &mut blocking, &mut warnings).await;
         }
@@ -1096,7 +1113,7 @@ async fn live(config: &Config, facts: Option<&Value>, adapter: Adapter, report: 
     };
     let mut live = serde_json::Map::new();
     if let Some(workers) = &config.workers {
-        let launch = match build_static_infrastructure(config) {
+        let launch = match build_preflight_infrastructure(config) {
             Ok(infrastructure) => Some(infrastructure.worker_launch),
             Err(_) => None,
         };
