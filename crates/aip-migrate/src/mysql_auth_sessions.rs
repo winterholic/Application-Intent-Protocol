@@ -11,20 +11,8 @@ use mysql_async::prelude::Queryable;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-/// What the service allows a session to live. A refresh token expires after `idle_secs` without use; the session never
-/// outlives `absolute_secs`, however often it is refreshed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SessionPolicy {
-    pub idle_secs: u32,
-    pub absolute_secs: u32,
-}
-
-impl Default for SessionPolicy {
-    /// 7 days between uses (the original cookie's `max_age`) and 30 days in total (the original token lifetime).
-    fn default() -> Self {
-        Self { idle_secs: 7 * 24 * 3600, absolute_secs: 30 * 24 * 3600 }
-    }
-}
+// Preserve the original public adapter import path.
+pub use crate::session_policy::SessionPolicy;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -113,9 +101,7 @@ impl MysqlAuthSessions {
         if !valid_schema(&schema) {
             return Err(Error::InvalidSchema);
         }
-        if policy.idle_secs == 0 || policy.absolute_secs < policy.idle_secs {
-            return Err(Error::InvalidPolicy);
-        }
+        let policy = policy.validate().map_err(|_| Error::InvalidPolicy)?;
         Ok(Self { schema, policy })
     }
 
