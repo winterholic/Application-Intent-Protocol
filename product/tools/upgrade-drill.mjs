@@ -34,7 +34,7 @@ function assert(condition, stage, message) {
 }
 
 function parseArgs(argv) {
-  const options = { oldBin: undefined, newBin: undefined, workers: "python", app: join(repoDir, "prototype", "example", "app.aip") };
+  const options = { oldBin: undefined, newBin: undefined, workers: "python", app: join(repoDir, "product", "examples", "default-starter", "app.aip") };
   for (let index = 0; index < argv.length; index++) {
     const [name, value] = [argv[index], argv[index + 1]];
     if (name === "--old-bin" && value) options.oldBin = resolve(argv[++index]);
@@ -270,7 +270,7 @@ async function main() {
       auth: { issuer, audience, jwks: { kind: "file", path: jwksPath } },
     };
     if (options.workers !== "none") {
-      config.workers = { directory: join(repoDir, "prototype", "example", "extensions"), language: options.workers, enable_writes: true };
+      config.workers = { directory: join(repoDir, "product", "examples", "default-starter", "extensions"), language: options.workers, enable_writes: true };
     }
     const configPath = join(workDir, "service.json");
     await writeFile(configPath, JSON.stringify(config, null, 2) + "\n");

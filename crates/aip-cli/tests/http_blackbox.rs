@@ -23,7 +23,7 @@ use tokio::{
 };
 
 const DB: &str = aip_test_support::test_database_url!();
-const APP: &str = include_str!("../../../prototype/example/app.aip");
+const APP: &str = include_str!("../../../product/examples/default-starter/app.aip");
 const ORIGIN: &str = "https://app.example.com";
 
 async fn service(config: &Path, args: &[&str]) -> Value {

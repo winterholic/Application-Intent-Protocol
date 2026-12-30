@@ -23,7 +23,6 @@ function fixture(t, overrides = {}, options = {}) {
   put(join(root, "product/tools/app-deploy.mjs"), readFileSync(new URL("../tools/app-deploy.mjs", import.meta.url), "utf8"));
   for (const name of ["Dockerfile", "dockerignore", "compose.yaml", "aip-app.service"]) put(join(root, "product/deploy", name), readFileSync(new URL(`../deploy/${name}`, import.meta.url), "utf8"));
   for (const name of FORMAL_ARTIFACT_SOURCE_FILES) put(join(root, name), readFileSync(new URL("../../" + name, import.meta.url)));
-  put(join(root, "prototype/example/app.aip"), 'resource Embedded { fields { id: Id } }\n');
   put(join(app, "defs/service.aip"), 'resource Member { fields { id: Id } }\nactor Member\n');
   put(join(app, "workers/main.mjs"), 'export { value } from "./helper.mjs";\n');
   put(join(app, "workers/helper.mjs"), 'export const value = 1;\n');
@@ -145,15 +144,15 @@ test("rejects output nested inside the app without creating files", async (t) =>
   assert.equal(existsSync(f.out), false);
 });
 
-for (const mutation of ["app", "engine", "binary", "embedded-definition", "deploy-template", "release-config", "sdk-readme", "license"]) {
+for (const mutation of ["app", "engine", "binary", "embedded-definition", "embedded-node", "embedded-python", "deploy-template", "release-config", "sdk-readme", "license"]) {
   test(`detects concurrent ${mutation} mutation and removes incomplete output`, async (t) => {
     const f = fixture(t);
-    const newInputs = {"release-config":"product/release.config.json", "sdk-readme":"product/sdk/README.md", license:"LICENSE"};
-    if (newInputs[mutation]) f.put(join(f.root, newInputs[mutation]), "original\n");
+    const newInputs = {"embedded-node":"product/examples/default-starter/extensions/event.mjs", "embedded-python":"product/examples/default-starter/extensions/event.py", "release-config":"product/release.config.json", "sdk-readme":"product/sdk/README.md", license:"LICENSE"};
+    if (newInputs[mutation] && !mutation.startsWith("embedded-")) f.put(join(f.root, newInputs[mutation]), "original\n");
     const run = (program, args, stage) => {
       const result = f.run(program, args, stage);
       if (stage === "sdk-build") f.put(join(mutation === "app" ? f.app : f.root,
-        mutation === "app" ? "workers/helper.mjs" : mutation === "engine" ? "crates/aip-cli/src/main.rs" : mutation === "embedded-definition" ? "prototype/example/app.aip" : mutation === "deploy-template" ? "product/deploy/Dockerfile" : newInputs[mutation] ?? "target/release/aip"), "changed\n");
+        mutation === "app" ? "workers/helper.mjs" : mutation === "engine" ? "crates/aip-cli/src/main.rs" : mutation === "embedded-definition" ? "product/examples/default-starter/app.aip" : mutation === "deploy-template" ? "product/deploy/Dockerfile" : newInputs[mutation] ?? "target/release/aip"), "changed\n");
       return result;
     };
     await assert.rejects(build(f, run), e => e.code === "SOURCE_CHANGED");

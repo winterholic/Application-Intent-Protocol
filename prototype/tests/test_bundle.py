@@ -28,9 +28,9 @@ EXPLICIT_SOURCE_FILES = (
     "prototype/src/schema_catalog.sql",
     "prototype/tools/build-bundle.py",
     "prototype/tools/build-sdk.mjs",
-    "prototype/example/app.aip",
-    "prototype/example/extensions/event.mjs",
-    "prototype/example/extensions/event.py",
+    "product/examples/default-starter/app.aip",
+    "product/examples/default-starter/extensions/event.mjs",
+    "product/examples/default-starter/extensions/event.py",
     "spikes/spike-v1-fixture/fixture/recruitment.aip",
     "spikes/spike-v4-worker/extensions/recruitment.mjs",
     "spikes/spike-v4-worker/extensions/recruitment.py",
@@ -191,7 +191,7 @@ class BundleTests(unittest.TestCase):
             source = ROOT.joinpath(*path.parts)
             self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), expected_hash, relative)
 
-        self.assertEqual((out / "examples/app.aip").read_bytes(), (PROTOTYPE / "example/app.aip").read_bytes())
+        self.assertEqual((out / "examples/app.aip").read_bytes(), (ROOT / "product/examples/default-starter/app.aip").read_bytes())
         self.assertEqual(
             (out / "examples/recruitment.aip").read_bytes(),
             (ROOT / "spikes/spike-v1-fixture/fixture/recruitment.aip").read_bytes(),
@@ -209,7 +209,7 @@ class BundleTests(unittest.TestCase):
         for lang, suffix in (("node", "mjs"), ("python", "py")):
             relative = f"extensions/{lang}/event.{suffix}"
             self.assertIn(relative, files)
-            self.assertEqual((out / relative).read_bytes(), (PROTOTYPE / f"example/extensions/event.{suffix}").read_bytes())
+            self.assertEqual((out / relative).read_bytes(), (ROOT / f"product/examples/default-starter/extensions/event.{suffix}").read_bytes())
         event_contract = self.temp_dir / "event.contract.ts"
         event_gen = subprocess.run([str(out / "bin/aip-prototype"), "gen", str(out / "examples/app.aip"), "--wire", "decimal", "--out", str(event_contract), "--sdk-import", "@aip/prototype-sdk"], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
         self.assertEqual(event_gen.returncode, 0, event_gen.stderr)
@@ -271,9 +271,14 @@ class BundleTests(unittest.TestCase):
                      "engine/aip-definition/examples/sensor-network.aip",
                      "engine/aip-definition/examples/equipment-maintenance.aip",
                      "spikes/spike-v1-fixture/fixture/recruitment.aip",
-                     "prototype/example/app.aip"):
+                     "product/examples/default-starter/app.aip",
+                     "product/examples/default-starter/extensions/event.mjs",
+                     "product/examples/default-starter/extensions/event.py"):
             self.assertIn(path, paths)
             self.assertTrue((ROOT / path).is_file())
+        for path in ("prototype/example/app.aip", "prototype/example/extensions/event.mjs", "prototype/example/extensions/event.py"):
+            self.assertNotIn(path, paths)
+            self.assertFalse((ROOT / path).exists())
 
     def test_sdk_pack_filename_must_be_expected_basename(self):
         spec = __import__("importlib.util", fromlist=["spec_from_file_location"]).spec_from_file_location(

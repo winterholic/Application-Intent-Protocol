@@ -48,8 +48,8 @@ test("the installed SDK completes authenticated reads, cache, writes and operati
     assert.equal(Object.hasOwn(config, "workers"), false, "workers stay disabled in the default config");
     assert.equal(config.auth.jwks.kind, "file");
     assert.ok(!readFileSync(configPath, "utf8").includes("private_key"));
-    assert.equal(readFileSync(nodeExtension, "utf8"), readFileSync(join(repoDir, "prototype", "example", "extensions", "event.mjs"), "utf8"));
-    assert.equal(readFileSync(pythonExtension, "utf8"), readFileSync(join(repoDir, "prototype", "example", "extensions", "event.py"), "utf8"));
+    assert.equal(readFileSync(nodeExtension, "utf8"), readFileSync(join(repoDir, "product", "examples", "default-starter", "extensions", "event.mjs"), "utf8"));
+    assert.equal(readFileSync(pythonExtension, "utf8"), readFileSync(join(repoDir, "product", "examples", "default-starter", "extensions", "event.py"), "utf8"));
     const readme = readFileSync(readmePath, "utf8");
     assert.match(readme, /local build|로컬 빌드/iu);
     assert.match(readme, /MacNetDeny/u);

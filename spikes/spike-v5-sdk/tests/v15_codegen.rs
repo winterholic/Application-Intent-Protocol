@@ -3,7 +3,7 @@ use spike_v1_fixture::{load_str, Form};
 use spike_v2_read::id_wire::IdWire;
 use spike_v5_sdk::{contract_fingerprint_with_apply, contract_fingerprint_with_wire, contract_module_with_apply, contract_ts_with_apply};
 
-const SOURCE: &str = include_str!("../../../prototype/example/app.aip");
+const SOURCE: &str = include_str!("../../../product/examples/default-starter/app.aip");
 const IMPORT: &str = "../sdk/generic.ts";
 
 fn facts(src: &str) -> Value {

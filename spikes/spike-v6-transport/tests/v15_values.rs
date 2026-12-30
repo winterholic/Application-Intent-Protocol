@@ -4,7 +4,7 @@ use spike_v2_read::{connect, id_wire::IdWire, sqlgen};
 use spike_v5_sdk::contract_module_with_apply;
 use std::{fs, process::Command};
 
-const SOURCE: &str = include_str!("../../../prototype/example/app.aip");
+const SOURCE: &str = include_str!("../../../product/examples/default-starter/app.aip");
 
 fn tsc(dir: &str, file: &str) -> std::process::Output {
     Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../spike-0-ts/node_modules/.bin/tsc"))

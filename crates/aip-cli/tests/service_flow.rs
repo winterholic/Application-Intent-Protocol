@@ -16,7 +16,7 @@ use tokio::{
 };
 
 const DB: &str = aip_test_support::test_database_url!();
-const APP: &str = include_str!("../../../prototype/example/app.aip");
+const APP: &str = include_str!("../../../product/examples/default-starter/app.aip");
 const SHARED_SEMANTIC_FIXTURE: &str = include_str!("../../../conformance/semantic-v1.json");
 const SERVICE_POLICY_APP: &str = r#"
 resource Member { fields { id: Id; org: Text } rows read when true }

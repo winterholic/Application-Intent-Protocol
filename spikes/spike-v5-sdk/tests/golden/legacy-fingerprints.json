@@ -1364,6 +1364,27 @@
       "tsModule": "f7e4bc2108bfb9f2204b772a15e2bf91a6afd9c47be803629495a3817ef4fd09"
     }
   },
+  "product/examples/default-starter/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "dd1f7ed7f94d15b99a041c074e22b08c79fa678f3d1fa7376f7ea39d81336626",
+      "apply": "34f597dd89a90037ca61541c729b2d0f9e298335ff87bd2c1897d0525c69ba77",
+      "extensions": "dc5523a5c81c2dbd63e00af1ae98eb4460de3642e586bd0ce23ee5fa62574afc",
+      "tsModule": "6f894ef0a8223370211fbf181f0fb23072bda08e2f5379dd00d96d26f92f04a3"
+    },
+    "executionDigest": "1ee483e4b253994bd76fefbb7061000c630d39bc87ba565af576a82b2c5d1363",
+    "legacy": {
+      "all-extensions": "2eb8ce08448279f6f9c227bfbc4f703729c3ec46a219dfad7b2d578b97341ab8",
+      "apply": "3ccc5dc27150c6b7406047910d9d4ba7f40fa983e071e4342c798fb41f6879d5",
+      "extensions": "50f2f746867be7524d9a565793aed44f37ddda5d0be557f4d5496008cddf2d51",
+      "tsModule": "4daee3d1f23ee316a0be78e10cfba63def61e3c35a251f81388504c35f959387"
+    },
+    "safe-number-v13": {
+      "all-extensions": "3de1f3efa2e7d134ac3a30eb25c80358c1607a70a88f214330f8fdb06f77a4f1",
+      "apply": "bc569b3cd06684dbc893fc41d8b84e8d72bc28422de3993d0de6924275cd7ad4",
+      "extensions": "b33bc5e4a7bbc00f2001054598e7d924cfad732a8d812656fe2317de6813fc0f",
+      "tsModule": "64b524a0cf8eb8fb8a637f5f8358f403b056e19021d23082d140426b6346a08a"
+    }
+  },
   "product/examples/event-checkin/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "bdbb520ded7c38a368b26050eb996b80fe9c4f0ed6628fe3465ecb279439b1a0",
@@ -2391,27 +2412,6 @@
       "apply": "639d3e2f1261e755b6a38cf4ce14ffb8e04e9292f19a2208a8274d9f0797fe38",
       "extensions": "bdd92755dbce7c09a3206698cca3f027a98e71f9ab6edf3fe46a5486a56889ab",
       "tsModule": "f43b32071090c461b23f8f760fbd8696b2a62c98e74d5be5126ceaa84f4df285"
-    }
-  },
-  "prototype/example/app.aip": {
-    "decimal-string-v13": {
-      "all-extensions": "dd1f7ed7f94d15b99a041c074e22b08c79fa678f3d1fa7376f7ea39d81336626",
-      "apply": "34f597dd89a90037ca61541c729b2d0f9e298335ff87bd2c1897d0525c69ba77",
-      "extensions": "dc5523a5c81c2dbd63e00af1ae98eb4460de3642e586bd0ce23ee5fa62574afc",
-      "tsModule": "6f894ef0a8223370211fbf181f0fb23072bda08e2f5379dd00d96d26f92f04a3"
-    },
-    "executionDigest": "1ee483e4b253994bd76fefbb7061000c630d39bc87ba565af576a82b2c5d1363",
-    "legacy": {
-      "all-extensions": "2eb8ce08448279f6f9c227bfbc4f703729c3ec46a219dfad7b2d578b97341ab8",
-      "apply": "3ccc5dc27150c6b7406047910d9d4ba7f40fa983e071e4342c798fb41f6879d5",
-      "extensions": "50f2f746867be7524d9a565793aed44f37ddda5d0be557f4d5496008cddf2d51",
-      "tsModule": "4daee3d1f23ee316a0be78e10cfba63def61e3c35a251f81388504c35f959387"
-    },
-    "safe-number-v13": {
-      "all-extensions": "3de1f3efa2e7d134ac3a30eb25c80358c1607a70a88f214330f8fdb06f77a4f1",
-      "apply": "bc569b3cd06684dbc893fc41d8b84e8d72bc28422de3993d0de6924275cd7ad4",
-      "extensions": "b33bc5e4a7bbc00f2001054598e7d924cfad732a8d812656fe2317de6813fc0f",
-      "tsModule": "64b524a0cf8eb8fb8a637f5f8358f403b056e19021d23082d140426b6346a08a"
     }
   },
   "spikes/spike-v1-fixture/fixture/oss-business-domains.aip": {

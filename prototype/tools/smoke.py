@@ -140,7 +140,7 @@ def exercise(db_url, binary, sdk, tsc, wire, sdk_mode):
                 run(["npm", "install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--prefix", str(directory), str(directory / packed[0]["filename"])])
                 sdk_import = "@aip/prototype-sdk"
             source = directory / "app.aip"
-            original = (ROOT / "example/app.aip").read_text()
+            original = (ROOT.parent / "product/examples/default-starter/app.aip").read_text()
             source.write_text(original)
             run([binary, "init", str(source), "--schema", schema, "--db-url", db_url])
             owned = True

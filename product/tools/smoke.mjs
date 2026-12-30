@@ -30,7 +30,7 @@ function argumentsFrom(argv) {
   let sdkPackage;
   let worker;
   let extensionDir;
-  let appDefinition = join(repoDir, "prototype", "example", "app.aip");
+  let appDefinition = join(repoDir, "product", "examples", "default-starter", "app.aip");
   let wires = ["decimal", "safe"];
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
@@ -139,7 +139,7 @@ async function writeConfig(directory, schema, wire, jwksPath, worker, extensionD
   };
   if (worker) {
     config.workers = {
-      directory: extensionDir ?? join(repoDir, "prototype", "example", "extensions"),
+      directory: extensionDir ?? join(repoDir, "product", "examples", "default-starter", "extensions"),
       language: worker,
       enable_writes: true,
     };

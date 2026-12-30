@@ -314,7 +314,7 @@ fn diagnostic_guidance_uses_current_product_specs() {
 
 #[test]
 fn historical_fixture_and_demo_examples_remain_accepted() {
-    for (what, src) in [("recruitment.aip", A), ("prototype/example/app.aip", include_str!("../../../prototype/example/app.aip"))] {
+    for (what, src) in [("recruitment.aip", A), ("product/examples/default-starter/app.aip", include_str!("../../../product/examples/default-starter/app.aip"))] {
         if let Err(ds) = load_str(src, Form::A) {
             panic!("{what}: {}", ds.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("; "));
         }

@@ -70,7 +70,7 @@ async fn terminate_exact_migration_while_rewritten_ddl_is_still_active_then_retr
         .expect("the connection must reach the dedicated fixture");
     assert_eq!(endpoint.get::<_, String>(2), "aip_test_ops03_midddl", "only the explicitly named disposable database may install this event trigger");
     let schema = &fixture.schema;
-    let mut before = load_str(include_str!("../../../prototype/example/app.aip"), Form::A).unwrap().execution;
+    let mut before = load_str(include_str!("../../../product/examples/default-starter/app.aip"), Form::A).unwrap().execution;
     before["resources"]["Member"]["fields"]["score"] = json!({"ty":"Text?"});
     init(DB, schema, &before).await.unwrap();
     db.execute(&format!("INSERT INTO {schema}.member(id,score) SELECT g,g::text FROM generate_series(1,{ROWS}) g"), &[]).await.unwrap();

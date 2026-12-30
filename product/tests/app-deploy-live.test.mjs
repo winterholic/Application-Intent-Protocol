@@ -157,8 +157,8 @@ test("moved app package initializes, serves HTTP, stops, migrates by digest and 
         const input = join(base, `worker-input-${language}`); const bundle = join(base, `worker-bundle-${language}`);
         await mkdir(join(input, "extensions"), { recursive: true });
         const extension = language === "node" ? "mjs" : "py";
-        await writeFile(join(input, "app.aip"), await readFile(join(repo, "prototype/example/app.aip")));
-        await writeFile(join(input, `extensions/event.${extension}`), await readFile(join(repo, `prototype/example/extensions/event.${extension}`)));
+        await writeFile(join(input, "app.aip"), await readFile(join(repo, "product/examples/default-starter/app.aip")));
+        await writeFile(join(input, `extensions/event.${extension}`), await readFile(join(repo, `product/examples/default-starter/extensions/event.${extension}`)));
         await writeFile(join(input, "aip.app.json"), JSON.stringify({ name: `worker-${language}`, version: "1.0.0", definition: "app.aip", extensions: { directory: "extensions", language, entrypoints: [`event.${extension}`], enable_writes: true } }));
         run(process.execPath, [join(repo, "product/tools/package.mjs"), "--manifest", input, "--out", bundle]);
         const installed = join(base, `worker-installed-${language}`);

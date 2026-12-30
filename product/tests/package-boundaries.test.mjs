@@ -51,7 +51,9 @@ const mutation = ${JSON.stringify(mutation)};
 if (mutation === "edit") writeFileSync("product/sdk/index.ts", "export const changed = true;\\n");
 if (mutation === "add") writeFileSync("spikes/spike-v5-sdk/sdk/added.ts", "export const added = true;\\n");
 if (mutation === "remove") rmSync("spikes/spike-v5-sdk/sdk/cache.ts");
-if (mutation === "example") writeFileSync("prototype/example/app.aip", "changed example\\n");
+if (mutation === "example") writeFileSync("product/examples/default-starter/app.aip", "changed example\\n");
+if (mutation === "example-node") writeFileSync("product/examples/default-starter/extensions/event.mjs", "changed node example\\n");
+if (mutation === "example-python") writeFileSync("product/examples/default-starter/extensions/event.py", "changed python example\\n");
 if (mutation === "binary") writeFileSync("target/debug/aip", "replacement executable\\n");
 if (mutation === "crypto") writeFileSync("crates/aip-crypto/src/lib.rs", "changed product input\\n");
 if (mutation === "crypto-add") writeFileSync("crates/aip-crypto/src/new_source.rs", "added product input\\n");
@@ -165,11 +167,21 @@ test("product package needs canonical doc examples, but not the historical recru
   assert.equal(result.status, 0, result.stderr);
   const source = readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8");
   assert.ok(!source.includes("  " + legacy + "\n"));
-  for (const path of ["engine/aip-definition/examples/sensor-network.aip", "engine/aip-definition/examples/equipment-maintenance.aip", "engine/aip-definition/src/syntax_card.rs", "prototype/example/app.aip"]) {
+  for (const path of ["engine/aip-definition/examples/sensor-network.aip", "engine/aip-definition/examples/equipment-maintenance.aip", "engine/aip-definition/src/syntax_card.rs", "product/examples/default-starter/app.aip"]) {
     const digest = createHash("sha256").update(readFileSync(join(root, path))).digest("hex");
     assert.ok(source.includes(digest + "  " + path + "\n"), path);
   }
-  assert.deepEqual(readFileSync(join(root, "bundle/example.aip")), readFileSync(join(root, "prototype/example/app.aip")));
+  assert.deepEqual(readFileSync(join(root, "bundle/example.aip")), readFileSync(join(root, "product/examples/default-starter/app.aip")));
+  const starter = [
+    ["app.aip", "example.aip"],
+    ["extensions/event.mjs", "extensions/event.mjs"],
+    ["extensions/event.py", "extensions/event.py"],
+  ];
+  for (const [input, artifact] of starter) {
+    assert.equal(existsSync(join(root, "prototype/example", input)), false);
+    assert.deepEqual(readFileSync(join(root, "bundle", artifact)), readFileSync(join(root, "product/examples/default-starter", input)));
+    assert.ok(!source.includes("  prototype/example/" + input + "\n"));
+  }
   assertManifest(root, "SOURCE_SHA256SUMS", root);
 });
 
@@ -233,7 +245,9 @@ for (const [mutation, culprit] of [
   ["edit", "product/sdk/index.ts"],
   ["add", "spikes/spike-v5-sdk/sdk/added.ts"],
   ["remove", "spikes/spike-v5-sdk/sdk/cache.ts"],
-  ["example", "prototype/example/app.aip"],
+  ["example", "product/examples/default-starter/app.aip"],
+  ["example-node", "product/examples/default-starter/extensions/event.mjs"],
+  ["example-python", "product/examples/default-starter/extensions/event.py"],
   ["binary", "target/debug/aip"],
   ["crypto", "crates/aip-crypto/src/lib.rs"],
   ["crypto-add", "crates/aip-crypto/src/new_source.rs"],
@@ -272,7 +286,16 @@ for (const [mutation, culprit] of [
   });
 }
 
-for (const missing of ["Cargo.lock", "rust-toolchain.toml", ...FORMAL_ARTIFACT_SOURCE_FILES.filter(name => name.startsWith("engine/")), "crates/aip-cli/Cargo.toml",
+test("missing canonical starter definition preserves the existing example failure", t => {
+  const root = fixture(t);
+  rmSync(join(root, "product/examples/default-starter/app.aip"));
+  const result = runPackage(root);
+  assert.notEqual(result.status, 0);
+  assert.equal(JSON.parse(result.stderr).code, "EXAMPLE_MISSING");
+  assert.equal(existsSync(join(root, "bundle")), false);
+});
+
+for (const missing of ["Cargo.lock", "rust-toolchain.toml", ...FORMAL_ARTIFACT_SOURCE_FILES.filter(name => name.startsWith("engine/") || name.startsWith("product/examples/default-starter/extensions/")), "crates/aip-cli/Cargo.toml",
   "crates/aip-crypto/Cargo.toml", "crates/aip-protocol/Cargo.toml", "crates/aip-protocol/src/lib.rs", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts", "product/tools/sdk-relocation.mjs"]) {
   test(`missing source input ${missing} fails before starting the SDK build`, (t) => {
     const root = fixture(t, "edit");

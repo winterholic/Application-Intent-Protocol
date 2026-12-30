@@ -1933,7 +1933,7 @@ mod old_journal_tests {
     async fn a_deployment_with_the_old_unique_journal_digest_can_cycle() {
         let url = aip_test_support::test_database_url!();
         let schema = format!("aip_oldjournal_{}", std::process::id());
-        let a = spike_v1_fixture::load_str(include_str!("../../../prototype/example/app.aip"), spike_v1_fixture::Form::A).unwrap().execution;
+        let a = spike_v1_fixture::load_str(include_str!("../../../product/examples/default-starter/app.aip"), spike_v1_fixture::Form::A).unwrap().execution;
         let mut b = a.clone();
         b["resources"]["Member"]["fields"]["nickname"] = json!({"ty":"Text?"});
         init(url, &schema, &a).await.unwrap();

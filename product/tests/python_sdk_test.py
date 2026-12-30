@@ -3307,7 +3307,7 @@ class GeneratedSdkTest(unittest.TestCase):
         This checks the source on every interpreter; CI-less machines can also import the module with a real 3.9 (see VERIFICATION)."""
         import ast, tempfile
         repo_root = Path(__file__).resolve().parent.parent.parent
-        fixtures = [repo_root / "prototype" / "example" / "app.aip", repo_root / "spikes" / "spike-v6-transport" / "tests" / "fixtures" / "operations.aip"]
+        fixtures = [repo_root / "product" / "examples" / "default-starter" / "app.aip", repo_root / "spikes" / "spike-v6-transport" / "tests" / "fixtures" / "operations.aip"]
         with tempfile.TemporaryDirectory() as tmpdir:
             for index, fixture in enumerate(fixtures):
                 out = Path(tmpdir) / f"gen{index}.py"
@@ -3343,7 +3343,7 @@ class GeneratedSdkTest(unittest.TestCase):
     def test_generated_types_and_runtime_helpers_from_real_fixture(self):
         import importlib.util, shutil, subprocess, sys, tempfile
         repo_root = Path(__file__).resolve().parent.parent.parent
-        app_fixture = repo_root / "prototype" / "example" / "app.aip"
+        app_fixture = repo_root / "product" / "examples" / "default-starter" / "app.aip"
         operations_fixture = repo_root / "spikes" / "spike-v6-transport" / "tests" / "fixtures" / "operations.aip"
 
         with tempfile.TemporaryDirectory() as tmpdir:

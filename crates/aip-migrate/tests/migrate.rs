@@ -25,7 +25,7 @@ impl Drop for OwnedSchema {
 }
 
 fn facts() -> serde_json::Value {
-    load_str(include_str!("../../../prototype/example/app.aip"), Form::A).unwrap().execution
+    load_str(include_str!("../../../product/examples/default-starter/app.aip"), Form::A).unwrap().execution
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

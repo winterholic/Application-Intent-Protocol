@@ -584,6 +584,15 @@
     "safe-number-v13/apply": "3cd09c8fe03720ade84df67ed58dbd641401d7eeca1ce57ae363c90d4f2544ec",
     "safe-number-v13/extensions": "e383707fd41254cf3acd0401bc7a56cb12db46a6d197852250d5c0a937661d3e"
   },
+  "product/examples/default-starter/app.aip": {
+    "decimal-string-v13/all-extensions": "b36920ea689cdcfe43832195d38596af147768b481fbe3d16d8811c23efee43c",
+    "decimal-string-v13/apply": "4b66eb46940361981d27626a2510930a05ef4ae42ba83738d41e234bd3c52e5d",
+    "decimal-string-v13/extensions": "7a93741d1dc85b32d62c4479f776012e063ddcb498d85463cdc10b2088dd9381",
+    "executionDigest": "1ee483e4b253994bd76fefbb7061000c630d39bc87ba565af576a82b2c5d1363",
+    "safe-number-v13/all-extensions": "53cc54dae5d3160a04b67d09bcd1c6a22f99c34e7b2365d21b38a0bc3e5b2bb1",
+    "safe-number-v13/apply": "d8d6989add6c7b4d61eaa9fd9f854f8f1cfae3df3a49aea06cc2da4a24a92a43",
+    "safe-number-v13/extensions": "95e5c4e102d39efcb41eef32ad9e688e20e338f5b44762b1879083dff54bf546"
+  },
   "product/examples/event-checkin/app.aip": {
     "decimal-string-v13/all-extensions": "9ab14346d4ce7462e4c7e57589a3e29b8815c9fece2007b407ae9b76f206a02d",
     "decimal-string-v13/apply": "1843a6df966768f67d2b27ea7d013d3b920c9a7228d177a59392b3739ab95141",
@@ -1024,15 +1033,6 @@
     "safe-number-v13/all-extensions": "994a90373cdb7da0936da5ca5ff78e5266401b1f1508fb6faa4aea71f46495c9",
     "safe-number-v13/apply": "3003a7c091f9295571a316dbdd2827d8b6d89c6d7d2734c202360984b2ce634f",
     "safe-number-v13/extensions": "53bf7e85f186aa1bf2332c50b0b0fc85fc2afb72cfc6ff738dde9d6c9c19b007"
-  },
-  "prototype/example/app.aip": {
-    "decimal-string-v13/all-extensions": "b36920ea689cdcfe43832195d38596af147768b481fbe3d16d8811c23efee43c",
-    "decimal-string-v13/apply": "4b66eb46940361981d27626a2510930a05ef4ae42ba83738d41e234bd3c52e5d",
-    "decimal-string-v13/extensions": "7a93741d1dc85b32d62c4479f776012e063ddcb498d85463cdc10b2088dd9381",
-    "executionDigest": "1ee483e4b253994bd76fefbb7061000c630d39bc87ba565af576a82b2c5d1363",
-    "safe-number-v13/all-extensions": "53cc54dae5d3160a04b67d09bcd1c6a22f99c34e7b2365d21b38a0bc3e5b2bb1",
-    "safe-number-v13/apply": "d8d6989add6c7b4d61eaa9fd9f854f8f1cfae3df3a49aea06cc2da4a24a92a43",
-    "safe-number-v13/extensions": "95e5c4e102d39efcb41eef32ad9e688e20e338f5b44762b1879083dff54bf546"
   },
   "spikes/spike-v1-fixture/fixture/oss-business-domains.aip": {
     "decimal-string-v13/all-extensions": "12e0348281ccb452b66c2f929dd0a8232887746e75a9009bd0a14fd597922d43",

@@ -31,7 +31,7 @@ fn binary() -> Command {
 }
 
 fn fixture() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("example/app.aip");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../product/examples/default-starter/app.aip");
     fs::read_to_string(path).expect("read canonical V15 fixture")
 }
 
