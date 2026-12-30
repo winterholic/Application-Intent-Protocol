@@ -110,3 +110,4 @@ export { connectCompatibility, connectCompatibilityReads } from "./compatibility
 export type { CompatibilityReadSelection, CompatibilitySelection } from "./compatibility.ts";
 export { fetchDeclarations, validateDeclarations, DECLARATIONS_VERSION } from "./transport/declarations.ts";
 export type { CapabilityDeclarations, PublicDeclarations, OperationDeclaration } from "./transport/declarations.ts";
+export type { SessionInfo } from "./transport/session.ts";
