@@ -23,7 +23,7 @@
 - 추가 실측(DD-13에 없는 사실): `api/**`의 axios 호출 129곳 중 제네릭 타입 인자가 붙은 것은 64곳(약 50%), `console.log` 57건. 즉 "백엔드 DTO가 바뀌면 컴파일러도 모른다"(B.1)는 이미 절반은 참이 아니라 "타입이 연결조차 안 된 호출이 절반"이다. 생성 클라이언트의 이득은 타입 동기화보다 타입 부재 해소에 가깝다.
 - 훅 쪽 형태: `useInfiniteQuery` 파일 6개, `onMutate`(낙관적 업데이트) 0건, `setQueryData` 2건, `FormData`(파일 업로드) 11건(`api/**`). SDK가 맡아야 할 것의 우선순위 근거(4절)로 쓴다.
 
-PoC 쪽: `examples/ariari/client/aip.ts` 1,142줄, intent 호출 96개(`grep -c "=> call<"`). `answers: unknown` 같은 느슨한 출력이 7곳(`grep -c unknown`). PoC 클라이언트(`crates/aip-contract/src/tsgen.rs:191~260`)는 토큰 공급(함수), 멱등 키 헤더, 파일 멀티파트 추출(`extractFiles`), `AipError` 분류, WebSocket 구독(`:266~303`)을 이미 갖고 있다. DD-13 B.2는 이를 "이름 + 입력 함수"로만 요약해 SDK의 실제 하위 층을 지운다(4절 S 누락의 근거).
+PoC 쪽: [당시 생성 PoC 클라이언트](https://github.com/winterholic/Application-Intent-Protocol/commit/7b8c8d58687b37725dee4c43f7e84329af57e6d1) 1,142줄, intent 호출 96개(`grep -c "=> call<"`). `answers: unknown` 같은 느슨한 출력이 7곳(`grep -c unknown`). PoC 클라이언트(`crates/aip-contract/src/tsgen.rs:191~260`)는 토큰 공급(함수), 멱등 키 헤더, 파일 멀티파트 추출(`extractFiles`), `AipError` 분류, WebSocket 구독(`:266~303`)을 이미 갖고 있다. DD-13 B.2는 이를 "이름 + 입력 함수"로만 요약해 SDK의 실제 하위 층을 지운다(4절 S 누락의 근거).
 
 DD-13의 "교차 검토 3-4가 근거"는 사실이다. `CROSS-sonnet-r1.md:53`이 같은 공백(D03/D06/D08/D11이 SDK를 서로 미룸)을 지적했고, D06:13도 "프론트 SDK 타입 생성"을 후속으로 넘긴다. 추가로 `DD-11-client-cache-invalidation.md:73`은 "SDK가 기존 캐시 라이브러리 위에 얹힐 수 있는지 확인 필요"라고 쓰고 G절(`DD-11:125`)에서 "어댑터냐 직접 제공이냐는 DD-04·06과 함께 후속"으로 넘긴다. 즉 C1/C2 질문은 DD-11이 DD-13에 넘긴 것이고, DD-13이 C2를 전제(B.3 `T2+C2 가정`)로 시작하면 DD-11이 확인 필요로 남긴 가정을 DD-13이 결론으로 바꾼다.
 

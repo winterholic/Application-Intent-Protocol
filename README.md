@@ -78,14 +78,14 @@ Core 검증은 GitHub Actions의 Ubuntu workflow와 macOS platform-tests workflo
 
 별도 `spikes/`에서 V1부터 V15까지 후보를 실행했다. 최신 [V15 결과](plan-docs/alignment/V15-filter-value-results.md)는 공개 Url·Enum·Time 필터와 리터럴 접두어 검색을 실제 읽기·쓰기 검사에 연결한다. [V14 결과](plan-docs/alignment/V14-typed-apply-results.md)는 공개 전이의 입력/결과를 생성 타입에 연결하고 잘못된 성공 응답을 pending으로 보존한다. [V13 결과](plan-docs/alignment/V13-id-boundary-results.md)는 큰 Id 반올림으로 다른 행을 변경하는 반례를 재현하고 숫자 제한·십진 문자열 후보를 비교했다. 처음부터 쓰기를 호출하는 계약 불일치도 DB 전에 거부한다. [V12 결과](plan-docs/alignment/V12-typed-transport-results.md)는 앱별 생성 계약의 선택형 타입을 실제 HTTP·캐시 SDK에 연결하고 계약 불일치를 저장 전에 검사한다. [V11](plan-docs/alignment/V11-optional-checks-results.md)의 선택적 개발 조언·필수 검사 분리도 유지한다. [V10](plan-docs/alignment/V10-session-recovery-results.md)의 같은 사용자 세션 복구도 유지한다. [V9](plan-docs/alignment/V9-cache-lifetime-results.md)의 캐시 수명·시간 의존 조회 경계도 유지한다. 최종 계약 결정은 남아 있다.
 
-PoC 현황: Rust 구현이 네 예제(`examples/ariari`, `shop`, `saas`, `cms`)를 실제 PostgreSQL에서 e2e로 실행한다. 정의는 PoC용 임시 프런트엔드인 `.aipoc` 텍스트로 쓰고, 백엔드는 언어 독립 의미 표현(`aip-ir`)만 읽는다. 진행 기록은 `docs/design/09-verification-log.md`, 결정 상태는 `docs/DECISIONS.md`.
+이전 PoC 검증: Rust 구현의 네 예제 실제 PostgreSQL e2e 기록은 [기존 검증 기록](docs/design/09-verification-log.md)에 보존한다. 이 기록은 현재 1.0 릴리스 재검증을 뜻하지 않는다. 정의는 PoC용 임시 프런트엔드인 `.aipoc` 텍스트로 쓰고, 백엔드는 언어 독립 의미 표현(`aip-ir`)만 읽는다. 진행 기록은 `docs/design/09-verification-log.md`, 결정 상태는 `docs/DECISIONS.md`.
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
 cargo test -q --workspace            # AIP_TEST_DATABASE_URL / AIP_TEST_ADMIN_URL 필수 (전용 고포트 PostgreSQL)
 cargo test -q -p aip-cli --features poc-runtime   # PoC runtime e2e(run/migrate 등)는 이 feature가 필요
-./target/debug/aip check examples/ariari/app.aipoc
-./target/debug/aip core examples/ariari/app.aipoc --digest
+./target/debug/aip check examples/shop/app.aipoc
+./target/debug/aip core examples/shop/app.aipoc --digest
 ```
 
 ## 라이선스

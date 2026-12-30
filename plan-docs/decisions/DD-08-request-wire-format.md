@@ -25,7 +25,7 @@ REST 경로 + 쿼리 파라미터. 정렬은 `sort=createdAt,desc` 같은 문자
 
 ### B.2 지난 AIP PoC (`기존 코드`)
 
-`POST /aip/{intent}`와 별칭 `/aip/query/{intent}`, `/aip/command/{intent}`(`crates/aip-runtime/src/http.rs` 50~52행)에 JSON 입력. 계약은 `/aip/describe`(45행)와 생성된 TS 타입(`examples/ariari/client/aip.ts`, `aip-protocol/0.1`).
+`POST /aip/{intent}`와 별칭 `/aip/query/{intent}`, `/aip/command/{intent}`(`crates/aip-runtime/src/http.rs` 50~52행)에 JSON 입력. 계약은 `/aip/describe`(45행)와 생성된 TS 타입([당시 생성 PoC 클라이언트](https://github.com/winterholic/Application-Intent-Protocol/commit/7b8c8d58687b37725dee4c43f7e84329af57e6d1), `aip-protocol/0.1`).
 
 ### B.3 같은 요청들을 여러 형식으로 (`개념 예시`)
 

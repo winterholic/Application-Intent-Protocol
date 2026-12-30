@@ -47,7 +47,7 @@
 - crates/aip-pg/src/select.rs, crates/aip-pg/src/plan.rs, crates/aip-pg/src/sqlexpr.rs
 - crates/aip-plan/src/tsgen.rs, crates/aip-plan/src/contract.rs
 - crates/aip-cli/tests/ariari_e2e.rs
-- examples/ariari/client/aip.ts, examples/shop/client/aip.ts (재생성)
+- [당시 생성 PoC 클라이언트](https://github.com/winterholic/Application-Intent-Protocol/commit/7b8c8d58687b37725dee4c43f7e84329af57e6d1), examples/shop/client/aip.ts (재생성)
 
 ## 남은 근사/미구현
 - Decimal(p,s) 자릿수 초과 거부 미구현(TypeSpec 에 정밀도 없음).

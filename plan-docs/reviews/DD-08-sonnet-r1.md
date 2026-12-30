@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 1 | `POST /aip/{intent}`가 `http.rs` 50~52행 (DD-08 29~31행) | `http.rs` 50행 `/aip/{intent}`, 51행 `/aip/query/{intent}`, 52행 `/aip/command/{intent}`, 모두 `post(invoke)` | 맞음. 단 **50~52행은 세 라우트**인데 DD-08은 `POST /aip/{intent}` 하나만 적었다. PoC가 이미 읽기(`query`)/쓰기(`command`) 별칭 경로를 가졌다는 사실이 빠졌다. 아래 3.5의 "쓰기·읽기 같은 진입점" 논점과 직결 |
 | 2 | `/aip/describe`(45행) | 45행 `.route("/aip/describe", get(describe))` | 맞음 |
-| 3 | `aip-protocol/0.1` | `crates/aip-contract/src/lib.rs` 20행 `PROTOCOL_VERSION = "aip-protocol/0.1"`, `examples/ariari/client/aip.ts` 1행 헤더 | 맞음 |
+| 3 | `aip-protocol/0.1` | `crates/aip-contract/src/lib.rs` 20행 `PROTOCOL_VERSION = "aip-protocol/0.1"`, [당시 생성 PoC 클라이언트](https://github.com/winterholic/Application-Intent-Protocol/commit/7b8c8d58687b37725dee4c43f7e84329af57e6d1) 1행 헤더 | 맞음 |
 | 4 | 정렬은 문자열이고 서버가 그대로 정렬 경로로 쓴다, `RecruitmentRepositoryImpl.java` 50~53행 | 50~53행 `for (Sort.Order o : pageable.getSort()) { ... pathBuilder.get(o.getProperty()) ... }`. 호출자 문자열을 속성 경로로 직접 쓴다 | 맞음 |
 | 5 | "엔드포인트는 의도별로 늘리지 않는다 ... 하나의 진입점" (C.2-2, 90~91행) | 같은 `http.rs` 45~52행에 **GET** `describe`, `health`, `objects/{*key}`, `subscribe`와 **POST** `webhooks/{name}`이 따로 있다 | 부분 맞음. "하나의 진입점"은 "조합 읽기·쓰기 요청의 진입점"으로 좁혀 써야 한다. describe·구독·객체·웹훅은 별 경로로 남는 것이 사실이고, 이것까지 합치려는 건 아닌지 문서가 말하지 않는다 |
 | 6 | 클라이언트 SDK 모양 (B.3 63~67행) | 생성 클라이언트는 `client.queries.ClubList(input, page)`처럼 이름 있는 함수(`aip.ts` 1030~1050행대)이고 내부는 `fetch(.../aip/${intent}, POST)` (1031행). **select에서 결과 타입을 추론하는 생성 코드는 없다**. 출력 타입은 intent별 고정(`ClubListOutput`) | DD-08의 `aip.read("Recruitment", {...})`는 `개념 예시` 표기가 있어 허위는 아니다. 단 "결과 타입은 select에서 추론"은 현 자산에 없는 **새 기능**이다(3.4) |

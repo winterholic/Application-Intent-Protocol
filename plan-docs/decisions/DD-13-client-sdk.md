@@ -35,7 +35,7 @@
 
 ### B.2 지난 AIP PoC (`기존 코드`)
 
-`aip gen-ts`가 계약에서 TS 클라이언트를 생성한다(`examples/ariari/client/aip.ts`, 선언 query/command마다 함수와 입출력 타입, 멱등 키·업로드 처리 포함). 선언 Intent 모델이라 "이름 + 입력" 함수였다.
+`aip gen-ts`가 계약에서 TS 클라이언트를 생성한다([당시 생성 PoC 클라이언트](https://github.com/winterholic/Application-Intent-Protocol/commit/7b8c8d58687b37725dee4c43f7e84329af57e6d1), 선언 query/command마다 함수와 입출력 타입, 멱등 키·업로드 처리 포함). 선언 Intent 모델이라 "이름 + 입력" 함수였다.
 
 ### B.3 AIP라면 (`개념 예시`)
 
