@@ -28,3 +28,8 @@
 
 - [최신 구조 검사 및 증거 탐색](evidence/RC-01-structural-reconciliation-2026-12-30.md): 이전 126개와 신규 103개 ID·상태·의존성 검사, 최근 실행 증거의 후보 연결. 수용 완료 판정이 아니다.
 - `node tools/audit-product-standard.mjs --self-test --json`: 구조 오류 및 분모 변경 탐지, 기계 판독 결과 출력. 실행 결과와 별개로 제품·독립 검증은 계속 요구한다.
+
+## Execution queue (read-only)
+
+- `node tools/plan-product-standard.mjs --json` derives an ordered queue from the current structural audit, including all 103 registered tasks, existing states, transitive acceptance blockers and downstream open P0 dependencies. The text output groups independent work into A–G batches; unresolved acceptance prerequisites do not prohibit investigation or implementation. Explicit environment/decision blockers and deferred work are separate. No task state is changed and no release is authorized.
+- `node --test tools/product-standard-queue.test.mjs` checks planning invariants and the real ledger; this suite is also part of the existing portable and full verification path. A missing or invalid audit fails closed. Independent product execution and review remain required.
