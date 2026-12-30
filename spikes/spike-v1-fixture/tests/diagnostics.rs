@@ -261,6 +261,58 @@ fn spec_definition_syntax_is_generated_from_the_card() {
 }
 
 #[test]
+fn formal_definition_budget_spec_is_generated_from_enforced_constants() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec/definition-limits.md");
+    let generated = spike_v1_fixture::render_limits_markdown();
+    if std::env::var("AIP_UPDATE_GOLDEN").is_ok_and(|v| v == "1") {
+        std::fs::write(&path, &generated).expect("write spec/definition-limits.md");
+    }
+    assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), generated);
+    // The product contract's current ceilings are intentionally pinned, not just generated.
+    for row in [
+        "| Source | 1048576 bytes |",
+        "| Tokens | 65536 significant tokens |",
+        "| Expression parser nesting | 64 active frames |",
+        "| Expression AST nodes | 4096 per root expression |",
+        "| Recursive AST depth | 64 container nodes |",
+        "| Executable policy path | 64 field steps |",
+        "| Expanded policy depth | 64 weighted container/call levels |",
+        "| Expanded policy nodes | 16384 total units |",
+        "| Host data literal nesting | 64 active literal values |",
+    ] {
+        assert!(generated.contains(row), "missing enforced limit: {row}");
+    }
+}
+
+#[test]
+fn the_formal_host_examples_are_accepted_and_have_identical_facts() {
+    let card = spike_v1_fixture::syntax_card::render_markdown();
+    let mut loaded = Vec::new();
+    for (label, fence, form) in
+        [(".e.ts", "ts", Form::ETs), (".e.py", "python", Form::EPy), (".h.ts", "ts", Form::HTs), (".h.py", "python", Form::HPy)]
+    {
+        let marker = format!("### `{label}`\n\n```{fence}\n");
+        let text = card.split_once(&marker).expect("formal host example").1.split_once("```").expect("closed host example").0;
+        let parsed = load_str(text, form).unwrap_or_else(|ds| panic!("{label}: {}", ds.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("; ")));
+        assert_eq!(parsed.execution["resources"]["Collection"]["exposeRead"]["budget"]["rows"], 10);
+        assert_eq!(parsed.execution["resources"]["Collection"]["fields"]["title"]["ty"], "Text");
+        loaded.push((parsed.execution, parsed.metadata));
+    }
+    for (execution, metadata) in &loaded[1..] {
+        assert_eq!((execution, metadata), (&loaded[0].0, &loaded[0].1));
+    }
+}
+
+#[test]
+fn diagnostic_guidance_uses_current_product_specs() {
+    for code in ["DEF.SOURCE_TOO_LARGE", "DEF.TOKEN_LIMIT", "DEF.WRONG_BINDING", "DEF.H_SHAPE"] {
+        let info = spike_v1_fixture::codes::lookup(code).unwrap();
+        assert!(info.fix.contains("spec/definition-"), "{code}: {}", info.fix);
+        assert!(!info.fix.contains("spikes/") && !info.fix.contains("recruitment"), "{code}: {}", info.fix);
+    }
+}
+
+#[test]
 fn historical_fixture_and_demo_examples_remain_accepted() {
     for (what, src) in [("recruitment.aip", A), ("prototype/example/app.aip", include_str!("../../../prototype/example/app.aip"))] {
         if let Err(ds) = load_str(src, Form::A) {

@@ -31,7 +31,7 @@ AIP는 백엔드 서버를 없애려는 것이 아니다. 기능마다 반복되
 - [검증 절차와 보완 목록](product/VALIDATION.md): 새 checkout 준비, 반복 검증 명령, 자동 검증 범위와 남은 확인 항목.
 - [1.0 릴리스 게이트 증거](product/RELEASE-GATE.md): 새 clone 전체 회귀, 묶음 smoke, 이전 릴리스 업그레이드·롤백 실행 기록과 한계.
 - [제품 검증 결과](product/VERIFICATION.md)와 [최신 macOS 실행 묶음](product/dist/2026-10-06T11-19-25-091Z/README.md): 실제 JWT·PostgreSQL·설치 SDK·두 wire·Node/Python 확장 실행.
-- [정의 한계](spikes/spike-v1-fixture/PRODUCTION-LIMITS.md)와 [정책 실행 한계](spikes/spike-v2-read/PRODUCTION-RUNTIME.md): 입력·AST·predicate 확장·SQL·복제 payload의 상한을 함께 검사한다.
+- [정의 한계](spec/definition-limits.md)와 [정책 실행 한계](spikes/spike-v2-read/PRODUCTION-RUNTIME.md): 입력·AST·predicate 확장·SQL·복제 payload의 상한을 함께 검사한다.
 - [제품 문법 보완](plan-docs/reviews/2026-10-07-syntax-completion.md): 다섯 작성 형식의 선언 일치, Date·Email·정밀 Decimal, 정원 제약과 공식 SDK 연결. [공개 백엔드 규칙 대조](plan-docs/reviews/2026-10-07-oss-pattern-survey.md#실제-소스에서-추출한-규칙의-실행-대조)는 실행한 범위와 남은 제약을 구분한다.
 - [백엔드 기능 포괄성 감사 기준](plan-docs/sources/founder-backend-capability-directive-2026-10-09.md): SQL 외 비동기·이벤트·외부 연동·파일·실시간·운영까지 후속 보완의 원문 기준. 최초 감사·고도화 계획의 기준이며, 이후 제한된 구현과 실제 검증은 현재 범위 보고를 따른다. 기존 PoC 기능을 제품 지원으로 합산하지 않는다.
 - [백엔드 기능 포괄성 감사 A~F](plan-docs/backend-capability/README.md): 105개 최소 항목·SQL 밖 여섯 시나리오·독립 상호 검토·실행 반례. 최초 분석·고도화 제안과 현재 126개 작업의 진행·실행 증거를 구분한다. [현재 범위 보고](plan-docs/backend-capability/current-capability-scope.json)는 정식 지원 확대를 뜻하지 않는다.
@@ -115,6 +115,7 @@ MIT. [LICENSE](LICENSE)를 따른다(D-A27).
 | `spec/grammar.md` | 현재 PoC `.aipoc` 문법 (EBNF). 최종 작성 형식 여부는 미정 |
 | `spec/definition-syntax.md` | 제품 경로(`aip service`)가 읽는 정의 언어의 작성 카드. PoC 언어(`.aipoc`)와는 다른 언어이고 확장자도 다르다. 블록·키·가정하지 않는 기본값·작성 예. 생성 문서 |
 | `spec/definition-diagnostics.md` | 제품 정의 진단 코드(`DEF.*`)와 고치는 방법(`aip explain-code`). 생성 문서 |
+| `spec/definition-limits.md` | 제품 정의 컴파일러가 실제 적용하는 입력·표현식·정책 예산. 실제 제한 상수에서 생성되는 문서 |
 | `spec/wire-errors.md` | 제품 HTTP API 오류 코드(`WIRE.*`)와 재시도 지침. 생성 문서 |
 | `spec/client-errors.md` | SDK(TypeScript·Python)가 스스로 올리는 오류 코드(`CLIENT.*`). 생성 문서 |
 | `spec/diagnostics.md` | PoC 진단·오류 코드(`POC.*`). 생성 문서 |

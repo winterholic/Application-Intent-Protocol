@@ -322,6 +322,28 @@ pub fn render_markdown() -> String {
          이 구문은 범위 선언이며 식의 음수 리터럴 문법을 추가하지 않는다.\n\n\
          `Decimal(p,s)` 값은 따옴표 문자열 리터럴로 쓴다: `to total = \"0.00\"`, `price >= \"1.50\"`. 소수 자릿수는 `s` 이하, 정수부는 `p-s`자리 이하이고 앞자리 0(`01`)과 `+` 부호는 없다. 숫자 그대로 쓴 `0`이나 `0.00`은 Decimal 리터럴이 아니며 `DEF.BAD_VALUE`로 거부된다.\n",
     );
+    // Four host declarations of the same independent, small public collection catalog.
+    // The diagnostic suite parses the rendered code fences and compares their execution and metadata.
+    const DECLARATION: &str = "actor Archivist\nresource Archivist { fields { id: Id } }\nresource Collection {\n  fields { id: Id; title: Text(1..80) }\n  rows read when true\n  expose read { select id, title; sort id; budget { rows 10; depth 1; deadline 1s; cost 50 } }\n}\n";
+    const DATA: &str = r#"{
+  "actor": "Archivist",
+  "resources": {
+    "Archivist": { "fields": { "id": "Id" } },
+    "Collection": {
+      "fields": { "id": "Id", "title": "Text(1..80)" },
+      "rows": "true",
+      "read": {
+        "select": ["id", "title"], "sort": ["id"],
+        "budget": { "rows": 10, "depth": 1, "deadline": "1s", "cost": 50 }
+      }
+    }
+  }
+}"#;
+    out.push_str("\n## 호스트 형식의 최소 선언\n\n동일한 작은 소장품 카탈로그를 네 호스트 형식으로 쓰는 예다. 코드 실행 없이 선언을 읽는다. [개발 작업 흐름](../product/DEVELOPER-WORKFLOW.md)의 형식 표도 참고할 수 있다.\n");
+    out.push_str(&format!("\n### `.e.ts`\n\n```ts\nimport {{ aip }} from \"@aip/define\";\nexport const app = aip`\n{DECLARATION}`;\n```\n"));
+    out.push_str(&format!("\n### `.e.py`\n\n```python\nfrom aip.define import aip\ndefinition = aip(\"\"\"\n{DECLARATION}\"\"\")\n```\n"));
+    out.push_str(&format!("\n### `.h.ts`\n\n```ts\nimport {{ define }} from \"@aip/define\";\nexport const app = define({DATA});\n```\n"));
+    out.push_str(&format!("\n### `.h.py`\n\n```python\nfrom aip.define import define\ndefinition = define({DATA})\n```\n"));
     out.push_str("\n## 작성 예 1: 읽기, 정책, 집계, 관계\n\n```aip\n");
     out.push_str(include_str!("../examples/sensor-network.aip"));
     out.push_str("```\n\n## 작성 예 2: 쓰기, 연산, 확장\n\n```aip\n");

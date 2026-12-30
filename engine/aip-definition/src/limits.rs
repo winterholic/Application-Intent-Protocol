@@ -6,6 +6,31 @@ pub(crate) const MAX_EXPRESSION_DEPTH: usize = 64;
 pub(crate) const MAX_AST_DEPTH: usize = 64;
 pub(crate) const MAX_EXPR_NODES: usize = 4_096;
 pub(crate) const MAX_LITERAL_DEPTH: usize = 64;
+pub(crate) const MAX_POLICY_EXPANDED_DEPTH: usize = 64;
+pub(crate) const MAX_POLICY_EXPANDED_NODES: usize = 16_384;
+pub(crate) const MAX_POLICY_PATH_SEGMENTS: usize = 64;
+
+/// The current product definition compiler's actual hard ceilings, generated for authors.
+pub fn render_markdown() -> String {
+    format!(
+        "# Product definition compiler hard limits\n\n\
+         > Generated from `engine/aip-definition/src/limits.rs`. The existing diagnostic suite checks this file.\n\n\
+         These are current enforced definition-compiler limits; they do not add configurable budgets or change runtime operation budgets. All five authoring forms use the same compiler contract.\n\n\
+         | Budget | Hard ceiling | Boundary |\n\
+         | --- | ---: | --- |\n\
+         | Source | {MAX_SOURCE_BYTES} bytes | Applies before parsing/extraction, including all host forms |\n\
+         | Tokens | {MAX_TOKENS} significant tokens | The A lexer also appends an EOF sentinel; reject before adding the first significant token over the limit |\n\
+         | Expression parser nesting | {MAX_EXPRESSION_DEPTH} active frames | Initial expression frame counts; the next frame is refused |\n\
+         | Expression AST nodes | {MAX_EXPR_NODES} per root expression | Count each expression node before constructing the next one |\n\
+         | Recursive AST depth | {MAX_AST_DEPTH} container nodes | Measured before semantic analysis |\n\
+         | Executable policy path | {MAX_POLICY_PATH_SEGMENTS} field steps | Applies to executable policy paths, not standalone expression parsing |\n\
+         | Expanded policy depth | {MAX_POLICY_EXPANDED_DEPTH} weighted container/call levels | Includes named predicate body expansion |\n\
+         | Expanded policy nodes | {MAX_POLICY_EXPANDED_NODES} total units | Includes expression nodes and field steps across named predicates and policy roots |\n\
+         | Host data literal nesting | {MAX_LITERAL_DEPTH} active literal values | Outer H object is the root |\n\
+         \n\
+         See [definition diagnostics](definition-diagnostics.md) for error codes and repair suggestions, and [the definition syntax card](definition-syntax.md) for accepted examples.\n"
+    )
+}
 
 pub(crate) fn check_source(src: &str) -> Result<(), Diag> {
     if src.len() > MAX_SOURCE_BYTES {

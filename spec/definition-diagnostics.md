@@ -151,14 +151,14 @@ the definition has errors
 the definition file is larger than the product limit
 
 - 원인: A definition above the byte ceiling is rejected before it is read, so that checking cannot be used to exhaust memory.
-- 수정: Split the application into resources of a smaller definition, or remove generated or commented-out text. The limits are listed in spikes/spike-v1-fixture/PRODUCTION-LIMITS.md.
+- 수정: Split the application into resources of a smaller definition, or remove generated or commented-out text. The limits are listed in spec/definition-limits.md.
 
 ### `DEF.TOKEN_LIMIT`
 
 the definition has more tokens than the product limit
 
 - 원인: A definition with more tokens than the ceiling is rejected at the position of the first token over the limit.
-- 수정: Remove repetition: share a condition with a `predicate`, a visibility rule with `access`. The limits are listed in spikes/spike-v1-fixture/PRODUCTION-LIMITS.md.
+- 수정: Remove repetition: share a condition with a `predicate`, a visibility rule with `access`. The limits are listed in spec/definition-limits.md.
 
 ### `DEF.POLICY_EXPANSION_LIMIT`
 
@@ -263,7 +263,7 @@ an expression is nested or large beyond the limit
 the definition is not bound the official way in the host file
 
 - 원인: In the embedded forms the block must be written with the official import and exactly one `aip` tagged template (TypeScript) or `aip("""...""")` call (Python).
-- 수정: Import the official module and write one block: `export const app = aip` followed by the template. The fixtures spikes/spike-v1-fixture/fixture/recruitment.e.ts and recruitment.e.py show the shape.
+- 수정: Import the official module and write one block: `export const app = aip` followed by the template. The E examples in spec/definition-syntax.md and the form table in product/DEVELOPER-WORKFLOW.md show the official declaration boundary.
 
 ### `DEF.NON_LITERAL`
 
@@ -319,7 +319,7 @@ a host literal is nested beyond the limit
 a host-literal value has the wrong shape
 
 - 원인: In the host-literal form each key expects an object, string, integer, boolean or list. The message names the key and the shape expected.
-- 수정: Replace the value with the shape the message names. The fixtures spikes/spike-v1-fixture/fixture/recruitment.h.ts and recruitment.h.py show every key.
+- 수정: Replace the value with the shape the message names. The H examples and key table in spec/definition-syntax.md show the official declaration shape.
 
 ### `DEF.WRONG_LANGUAGE`
 

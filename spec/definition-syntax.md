@@ -245,6 +245,80 @@
 
 `Decimal(p,s)` 값은 따옴표 문자열 리터럴로 쓴다: `to total = "0.00"`, `price >= "1.50"`. 소수 자릿수는 `s` 이하, 정수부는 `p-s`자리 이하이고 앞자리 0(`01`)과 `+` 부호는 없다. 숫자 그대로 쓴 `0`이나 `0.00`은 Decimal 리터럴이 아니며 `DEF.BAD_VALUE`로 거부된다.
 
+## 호스트 형식의 최소 선언
+
+동일한 작은 소장품 카탈로그를 네 호스트 형식으로 쓰는 예다. 코드 실행 없이 선언을 읽는다. [개발 작업 흐름](../product/DEVELOPER-WORKFLOW.md)의 형식 표도 참고할 수 있다.
+
+### `.e.ts`
+
+```ts
+import { aip } from "@aip/define";
+export const app = aip`
+actor Archivist
+resource Archivist { fields { id: Id } }
+resource Collection {
+  fields { id: Id; title: Text(1..80) }
+  rows read when true
+  expose read { select id, title; sort id; budget { rows 10; depth 1; deadline 1s; cost 50 } }
+}
+`;
+```
+
+### `.e.py`
+
+```python
+from aip.define import aip
+definition = aip("""
+actor Archivist
+resource Archivist { fields { id: Id } }
+resource Collection {
+  fields { id: Id; title: Text(1..80) }
+  rows read when true
+  expose read { select id, title; sort id; budget { rows 10; depth 1; deadline 1s; cost 50 } }
+}
+""")
+```
+
+### `.h.ts`
+
+```ts
+import { define } from "@aip/define";
+export const app = define({
+  "actor": "Archivist",
+  "resources": {
+    "Archivist": { "fields": { "id": "Id" } },
+    "Collection": {
+      "fields": { "id": "Id", "title": "Text(1..80)" },
+      "rows": "true",
+      "read": {
+        "select": ["id", "title"], "sort": ["id"],
+        "budget": { "rows": 10, "depth": 1, "deadline": "1s", "cost": 50 }
+      }
+    }
+  }
+});
+```
+
+### `.h.py`
+
+```python
+from aip.define import define
+definition = define({
+  "actor": "Archivist",
+  "resources": {
+    "Archivist": { "fields": { "id": "Id" } },
+    "Collection": {
+      "fields": { "id": "Id", "title": "Text(1..80)" },
+      "rows": "true",
+      "read": {
+        "select": ["id", "title"], "sort": ["id"],
+        "budget": { "rows": 10, "depth": 1, "deadline": "1s", "cost": 50 }
+      }
+    }
+  }
+})
+```
+
 ## 작성 예 1: 읽기, 정책, 집계, 관계
 
 ```aip

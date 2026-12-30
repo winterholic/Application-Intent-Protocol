@@ -36,7 +36,7 @@ pub fn enrich(mut diags: Vec<Diag>, src: &str, form: Form) -> Vec<Diag> {
     // on the first error. (A file with the extension `.aipoc` is refused before it is read: `wrong_language`.)
     if let Some(first) = diags.first_mut().filter(|_| looks_like_poc_program(src)) {
         let note = "language: this file looks like a PoC program (top-level entity/command/query/use), whose checker is `aip check`; rename it to `.aipoc`. \
-                    `aip service` reads the product definition language (resource, expose, transition; see spikes/spike-v1-fixture/fixture/recruitment.aip)."
+                    `aip service` reads the product definition language (resource, expose, transition; see spec/definition-syntax.md)."
             .to_string();
         first.set_help(Some(note));
     }

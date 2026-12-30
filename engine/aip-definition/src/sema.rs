@@ -1,5 +1,6 @@
 use crate::ast::*;
 use crate::diag::{Diag, Span};
+use crate::limits::{MAX_POLICY_EXPANDED_DEPTH, MAX_POLICY_EXPANDED_NODES, MAX_POLICY_PATH_SEGMENTS};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -249,9 +250,6 @@ const MAX_WORKFLOW_PARALLEL: i64 = 16;
 const MAX_BULK_ROWS: i64 = 10_000;
 /// 전이 하나가 받는 `input` 매개변수의 상한.
 const MAX_TRANSITION_INPUTS: usize = 8;
-const MAX_POLICY_EXPANDED_DEPTH: usize = 64;
-const MAX_POLICY_EXPANDED_NODES: usize = 16_384;
-const MAX_POLICY_PATH_SEGMENTS: usize = 64;
 
 /// Definition normalization can precede runtime support. Every product listener must enforce this
 /// before binding or connecting; unknown encryption metadata must never become plaintext execution.

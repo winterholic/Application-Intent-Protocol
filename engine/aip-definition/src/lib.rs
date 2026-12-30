@@ -12,6 +12,8 @@ pub mod isolation;
 pub mod jobs;
 pub mod lexer;
 mod limits;
+/// Render the formal definition compiler budget specification from actual enforced constants.
+pub use limits::render_markdown as render_limits_markdown;
 pub mod parser;
 mod policy_advice;
 pub mod sema;
