@@ -1,3411 +1,872 @@
-[
-  {
-    "name": "valid mixed catalog",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
+{
+  "base": {
+    "version": "aip-public-declarations/1",
+    "scope": "declared-public",
+    "authorization": "checked-on-call",
+    "idWire": "decimal-string-v13",
+    "resources": {
+      "Folder": {
+        "read": {
+          "root": true,
+          "fields": {
+            "id": {
+              "type": "Int",
+              "nullable": false,
+              "range": [
+                0,
+                20
+              ]
+            }
+          },
+          "traverse": {},
+          "maxRows": 10,
+          "filter": [],
+          "sort": [
+            "id"
+          ],
+          "budget": {
+            "rows": 10
+          }
+        },
+        "create": {
+          "fields": {},
+          "idOutput": "Id",
+          "optional": []
+        },
+        "compose": {
+          "creates": {
+            "create": {
+              "fields": {}
+            }
+          },
+          "idInput": "Id",
+          "idOutput": "Id",
+          "maxRows": 5,
+          "transitions": []
+        },
+        "writeExtensions": {
+          "save": {
+            "input": {},
+            "output": {}
+          }
+        }
+      }
+    },
+    "operations": {
+      "inspect": {
+        "lifetime": "sync",
+        "effect": "none",
+        "deadlineMs": 1000,
+        "dependencies": {
+          "worker": [],
+          "authorization": []
+        },
+        "input": {
+          "x": {
+            "type": "Int",
+            "nullable": false,
+            "range": [
+              0,
+              20
+            ]
+          }
+        },
+        "output": {}
+      },
+      "follow": {
+        "lifetime": "stream",
+        "effect": "none",
+        "deadlineMs": 1000,
+        "dependencies": {
+          "worker": [],
+          "authorization": []
+        },
+        "input": {
+          "x": {
+            "type": "Int",
+            "nullable": false,
+            "range": [
+              0,
+              20
+            ]
+          }
+        },
+        "output": {},
+        "chunk": {
+          "value": {
+            "type": "Int",
+            "nullable": false,
+            "range": [
+              0,
+              20
+            ]
+          }
+        },
+        "maxChunks": 3,
+        "maxBytes": 2000
+      },
+      "process": {
+        "lifetime": "durable",
+        "effect": "none",
+        "deadlineMs": 1000,
+        "dependencies": {
+          "worker": [],
+          "authorization": []
+        },
+        "input": {
+          "x": {
+            "type": "Int",
+            "nullable": false,
+            "range": [
+              0,
+              20
+            ]
+          }
+        },
+        "output": {},
+        "workflow": {
+          "expireMs": 3000,
+          "failure": "collect",
+          "steps": [
+            {
+              "name": "a",
+              "after": [],
+              "kind": "operation",
+              "operation": "check"
             },
-            "traverse": {},
+            {
+              "name": "b",
+              "after": [
+                "a"
+              ],
+              "kind": "wait",
+              "signal": "go",
+              "timeoutMs": 1000
+            }
+          ],
+          "signals": {
+            "go": {
+              "step": "b",
+              "payload": {
+                "ok": {
+                  "type": "Bool",
+                  "nullable": false
+                }
+              }
+            }
+          },
+          "result": [
+            "done"
+          ]
+        }
+      }
+    },
+    "featuresInUse": {
+      "expose.read": [
+        "Folder"
+      ]
+    },
+    "featureCatalog": "aip-feature-catalog/1"
+  },
+  "cases": [
+    {
+      "name": "valid mixed catalog",
+      "expected": true,
+      "edits": []
+    },
+    {
+      "name": "empty catalog",
+      "expected": true,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder"
+          ],
+          "remove": true
+        },
+        {
+          "path": [
+            "operations",
+            "inspect"
+          ],
+          "remove": true
+        },
+        {
+          "path": [
+            "operations",
+            "follow"
+          ],
+          "remove": true
+        },
+        {
+          "path": [
+            "operations",
+            "process"
+          ],
+          "remove": true
+        },
+        {
+          "path": [
+            "featuresInUse",
+            "expose.read"
+          ],
+          "remove": true
+        }
+      ]
+    },
+    {
+      "name": "nullable scalar",
+      "expected": true,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "inspect",
+            "input",
+            "x",
+            "range"
+          ],
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "recursive record",
+      "expected": true,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "inspect",
+            "input",
+            "x",
+            "range"
+          ],
+          "remove": true
+        },
+        {
+          "path": [
+            "operations",
+            "inspect",
+            "input",
+            "x",
+            "type"
+          ],
+          "value": "Record"
+        },
+        {
+          "path": [
+            "operations",
+            "inspect",
+            "input",
+            "x",
+            "fields"
+          ],
+          "value": {
+            "nested": {
+              "type": "Int",
+              "nullable": false,
+              "range": [
+                0,
+                20
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "unknown root",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "privatePlan"
+          ],
+          "value": {}
+        }
+      ]
+    },
+    {
+      "name": "bad feature version",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "featureCatalog"
+          ],
+          "value": "aip-feature-catalog/2"
+        }
+      ]
+    },
+    {
+      "name": "duplicate feature uses",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "featuresInUse",
+            "expose.read"
+          ],
+          "value": [
+            "Folder",
+            "Folder"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "empty resource",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read"
+          ],
+          "remove": true
+        },
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "create"
+          ],
+          "remove": true
+        },
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "compose"
+          ],
+          "remove": true
+        },
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "writeExtensions"
+          ],
+          "remove": true
+        }
+      ]
+    },
+    {
+      "name": "unknown resource",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "private"
+          ],
+          "value": {}
+        }
+      ]
+    },
+    {
+      "name": "missing read fields",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "fields"
+          ],
+          "remove": true
+        }
+      ]
+    },
+    {
+      "name": "bad row max",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "maxRows"
+          ],
+          "value": 1.5
+        }
+      ]
+    },
+    {
+      "name": "bad read sort",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "sort",
+            0
+          ],
+          "value": 42
+        }
+      ]
+    },
+    {
+      "name": "bad budget",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "budget",
+            "rows"
+          ],
+          "value": "10"
+        }
+      ]
+    },
+    {
+      "name": "report internal definition",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "report"
+          ],
+          "value": {
             "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
             "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
+            "definition": {}
           }
         }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
+      ]
     },
-    "expected": true
-  },
-  {
-    "name": "empty catalog",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {},
-      "operations": {},
-      "featuresInUse": {},
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": true
-  },
-  {
-    "name": "nullable scalar",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
+    {
+      "name": "window missing descriptor",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "window"
+          ],
+          "value": {
             "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
             "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
+            "windows": {
+              "rank": {
+                "ranking": "rank"
               }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
             }
           }
         }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": null
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
+      ]
     },
-    "expected": true
-  },
-  {
-    "name": "recursive record",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
+    {
+      "name": "create missing id output",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "create",
+            "idOutput"
+          ],
+          "remove": true
         }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Record",
-              "nullable": false,
-              "fields": {
-                "nested": {
-                  "type": "Int",
-                  "nullable": false,
-                  "range": [
-                    0,
-                    20
-                  ]
-                }
-              }
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
+      ]
     },
-    "expected": true
-  },
-  {
-    "name": "unknown root",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
+    {
+      "name": "compose source map",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "compose",
+            "creates",
+            "create",
+            "sources"
+          ],
+          "value": {}
         }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1",
-      "privatePlan": {}
+      ]
     },
-    "expected": false
-  },
-  {
-    "name": "bad feature version",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
+    {
+      "name": "compose constant map",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "compose",
+            "creates",
+            "create",
+            "constants"
+          ],
+          "value": {}
         }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/2"
+      ]
     },
-    "expected": false
-  },
-  {
-    "name": "duplicate feature uses",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
+    {
+      "name": "extension access",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "writeExtensions",
+            "save",
+            "access"
+          ],
+          "value": []
         }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder",
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
+      ]
     },
-    "expected": false
-  },
-  {
-    "name": "empty resource",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {}
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "unknown resource",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          },
-          "private": {}
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "missing read fields",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "bad row max",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 1.5,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "bad read sort",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              42
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "bad budget",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": "10"
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "report internal definition",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            },
-            "report": {
-              "maxRows": 10,
-              "fields": {},
-              "definition": {}
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "window missing descriptor",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            },
-            "window": {
-              "maxRows": 10,
-              "fields": {},
-              "windows": {
-                "rank": {
-                  "ranking": "rank"
-                }
-              }
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "create missing id output",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "compose source map",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {},
-                "sources": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "compose constant map",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {},
-                "constants": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "extension access",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {},
-              "access": []
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "aggregate missing output",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          },
-          "aggregates": {
+    {
+      "name": "aggregate missing output",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "aggregates"
+          ],
+          "value": {
             "count": {
               "ty": "Int"
             }
           }
         }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
+      ]
     },
-    "expected": false
-  },
-  {
-    "name": "upsert invalid key",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          },
-          "upsert": {
+    {
+      "name": "upsert invalid key",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "upsert"
+          ],
+          "value": {
             "key": [
               1
             ],
             "onConflict": "update"
           }
         }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
+      ]
+    },
+    {
+      "name": "scalar without nullable",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "inspect",
+            "input",
+            "x",
+            "nullable"
+          ],
+          "remove": true
+        }
+      ]
+    },
+    {
+      "name": "scalar wrong nullable",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "inspect",
+            "input",
+            "x",
+            "nullable"
+          ],
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "scalar invalid range",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "inspect",
+            "input",
+            "x",
+            "range"
+          ],
+          "value": [
+            0,
+            1,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scalar invalid bound",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "inspect",
+            "input",
+            "x",
+            "range",
+            1
+          ],
+          "value": 1.5
+        }
+      ]
+    },
+    {
+      "name": "scalar invalid nested",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "inspect",
+            "input",
+            "x",
+            "fields"
+          ],
+          "value": {
+            "a": {
+              "type": "Bool"
             }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
+          }
+        }
+      ]
+    },
+    {
+      "name": "workflow missing steps",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "process",
+            "workflow",
+            "steps"
+          ],
+          "remove": true
+        }
+      ]
+    },
+    {
+      "name": "workflow wrong failure",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "process",
+            "workflow",
+            "failure"
+          ],
+          "value": "ignore"
+        }
+      ]
+    },
+    {
+      "name": "workflow unknown field",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "process",
+            "workflow",
+            "private"
+          ],
+          "value": {}
+        }
+      ]
+    },
+    {
+      "name": "step missing operation",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "process",
+            "workflow",
+            "steps",
+            0,
+            "operation"
+          ],
+          "remove": true
+        }
+      ]
+    },
+    {
+      "name": "wait missing signal",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "process",
+            "workflow",
+            "steps",
+            1,
+            "signal"
+          ],
+          "remove": true
+        }
+      ]
+    },
+    {
+      "name": "wait wrong timeout",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "process",
+            "workflow",
+            "steps",
+            1,
+            "timeoutMs"
+          ],
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "name": "signal missing payload",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "process",
+            "workflow",
+            "signals",
+            "go",
+            "payload"
+          ],
+          "remove": true
+        }
+      ]
+    },
+    {
+      "name": "signal wrong scalar",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "process",
+            "workflow",
+            "signals",
+            "go",
+            "payload",
+            "ok",
+            "nullable"
+          ],
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "name": "fan-out missing max",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "process",
+            "workflow",
+            "steps",
+            0,
+            "fanOut"
+          ],
+          "value": {
+            "bound": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "stream missing maxBytes",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "follow",
+            "maxBytes"
+          ],
+          "remove": true
+        }
+      ]
+    },
+    {
+      "name": "stream priority",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "follow",
+            "priority"
+          ],
+          "value": "normal"
+        }
+      ]
+    },
+    {
+      "name": "sync chunk",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "inspect",
+            "chunk"
+          ],
+          "value": {}
+        }
+      ]
+    },
+    {
+      "name": "sync workflow",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "inspect",
+            "workflow"
+          ],
+          "value": {
             "expireMs": 3000,
             "failure": "collect",
             "steps": [
@@ -3441,3672 +902,53 @@
             ]
           }
         }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
+      ]
     },
-    "expected": false
-  },
-  {
-    "name": "scalar without nullable",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
+    {
+      "name": "dependency forbidden plan",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "inspect",
+            "dependencies",
+            "nativePlan"
+          ],
+          "value": {}
         }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
+      ]
     },
-    "expected": false
-  },
-  {
-    "name": "scalar wrong nullable",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": 0,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "scalar invalid range",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                1,
-                2
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "scalar invalid bound",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                1.5
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "scalar invalid nested",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ],
-              "fields": {
-                "a": {
-                  "type": "Bool"
-                }
-              }
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "workflow missing steps",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "workflow wrong failure",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "ignore",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "workflow unknown field",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ],
-            "private": {}
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "step missing operation",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "wait missing signal",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "wait wrong timeout",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": "1"
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "signal missing payload",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b"
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "signal wrong scalar",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": "false"
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "fan-out missing max",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check",
-                "fanOut": {
-                  "bound": 1
-                }
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "stream missing maxBytes",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "stream priority",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000,
-          "priority": "normal"
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "sync chunk",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "sync workflow",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "dependency forbidden plan",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": [],
-            "nativePlan": {}
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  },
-  {
-    "name": "access kind duplicates",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
-        }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": "sync",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "accessKinds": [
+    {
+      "name": "access kind duplicates",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "inspect",
+            "accessKinds"
+          ],
+          "value": [
             "http",
             "http"
           ]
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
         }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
+      ]
     },
-    "expected": false
-  },
-  {
-    "name": "invalid lifetime",
-    "value": {
-      "version": "aip-public-declarations/1",
-      "scope": "declared-public",
-      "authorization": "checked-on-call",
-      "idWire": "decimal-string-v13",
-      "resources": {
-        "Folder": {
-          "read": {
-            "root": true,
-            "fields": {
-              "id": {
-                "type": "Int",
-                "nullable": false,
-                "range": [
-                  0,
-                  20
-                ]
-              }
-            },
-            "traverse": {},
-            "maxRows": 10,
-            "filter": [],
-            "sort": [
-              "id"
-            ],
-            "budget": {
-              "rows": 10
-            }
-          },
-          "create": {
-            "fields": {},
-            "idOutput": "Id",
-            "optional": []
-          },
-          "compose": {
-            "creates": {
-              "create": {
-                "fields": {}
-              }
-            },
-            "idInput": "Id",
-            "idOutput": "Id",
-            "maxRows": 5,
-            "transitions": []
-          },
-          "writeExtensions": {
-            "save": {
-              "input": {},
-              "output": {}
-            }
-          }
+    {
+      "name": "invalid lifetime",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "operations",
+            "inspect",
+            "lifetime"
+          ],
+          "value": []
         }
-      },
-      "operations": {
-        "inspect": {
-          "lifetime": [],
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {}
-        },
-        "follow": {
-          "lifetime": "stream",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "chunk": {
-            "value": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "maxChunks": 3,
-          "maxBytes": 2000
-        },
-        "process": {
-          "lifetime": "durable",
-          "effect": "none",
-          "deadlineMs": 1000,
-          "dependencies": {
-            "worker": [],
-            "authorization": []
-          },
-          "input": {
-            "x": {
-              "type": "Int",
-              "nullable": false,
-              "range": [
-                0,
-                20
-              ]
-            }
-          },
-          "output": {},
-          "workflow": {
-            "expireMs": 3000,
-            "failure": "collect",
-            "steps": [
-              {
-                "name": "a",
-                "after": [],
-                "kind": "operation",
-                "operation": "check"
-              },
-              {
-                "name": "b",
-                "after": [
-                  "a"
-                ],
-                "kind": "wait",
-                "signal": "go",
-                "timeoutMs": 1000
-              }
-            ],
-            "signals": {
-              "go": {
-                "step": "b",
-                "payload": {
-                  "ok": {
-                    "type": "Bool",
-                    "nullable": false
-                  }
-                }
-              }
-            },
-            "result": [
-              "done"
-            ]
-          }
-        }
-      },
-      "featuresInUse": {
-        "expose.read": [
-          "Folder"
-        ]
-      },
-      "featureCatalog": "aip-feature-catalog/1"
-    },
-    "expected": false
-  }
-]
+      ]
+    }
+  ]
+}
