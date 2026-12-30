@@ -48,7 +48,7 @@
 
 후속 순수 변환 단위에서 `aip_migrate::mysql_catalog::normalize_table`을 추가했다. INFORMATION_SCHEMA COLUMNS/STATISTICS에서 온 typed row를 driver 없이 받으며, 컬럼 순서·정규화 타입·부호/표시 폭·null/default/generated·PK/unique index 순서를 반환한다. 중복/비연속 column ordinal, 없는 column을 참조하는 index, index 멤버 간 `NON_UNIQUE` 불일치는 오류다. `CHAR`/`VARCHAR` 길이는 현재 `Text`로 축약되므로 길이 비보존 진단을 남긴다. 작은 현재 manifest 경계 밖인 collation, generation expression, on-update, auto_increment, functional index expression, 미지원 타입은 diagnostics에 남긴다. `tinyint(1)`은 값이 0/1로 제한됐다는 뜻으로 단정하지 않고 정수 metadata와 alias 표식·진단을 함께 보존한다.
 
-`normalize_foreign_keys`는 future driver가 `KEY_COLUMN_USAGE`와 `REFERENTIAL_CONSTRAINTS`를 결합해 제공하는 driver 비의존 row를 받아 constraint 단위 manifest를 만든다. constraint/source schema·table·이름을 분리 키로 유지하고 ordered source/target column pairs, referenced schema/table, `ON DELETE`/`ON UPDATE` actions를 보존한다. 비연속 순서·누락 source/target/action·action 또는 대상 불일치는 오류로 닫는다. 현재 인식하는 action은 `CASCADE`, `SET NULL`, `RESTRICT`, `NO ACTION`; `SET DEFAULT`와 알 수 없는 값은 unsupported 오류다. 원본 11개 RDB 모델의 선언 기준은 [FK manifest](facereview-fk-manifest.json)다. 기존 댓글 PostgreSQL fixture는 이 중 Comment의 두 참조만 담는다. 이름과 실제 참조 schema는 원본 선언에 없으므로 manifest 예상치에서 만들지 않고, catalog 입력/출력에서만 보존한다.
+`normalize_foreign_keys`는 future driver가 `KEY_COLUMN_USAGE`와 `REFERENTIAL_CONSTRAINTS`를 결합해 제공하는 driver 비의존 row를 받아 constraint 단위 manifest를 만든다. constraint/source schema·table·이름을 분리 키로 유지하고 ordered source/target column pairs, referenced schema/table, `ON DELETE`/`ON UPDATE` actions를 보존한다. 비연속 순서·누락 source/target/action·action 또는 대상 불일치는 오류로 닫는다. 현재 인식하는 action은 `CASCADE`, `SET NULL`, `RESTRICT`, `NO ACTION`; `SET DEFAULT`와 알 수 없는 값은 unsupported 오류다. 이전 원본 모델 선언은 Git e64f786의 역사 기록에 보존한다. 현재 독립 calibration catalog 11개 table/81개 column/13개 FK synthetic matrix는 별도 기대 index·referential identity 및 action과 실제 catalog 정규화 결과를 대조한다. 원본 DB의 live schema나 ORM 동등성 근거가 아니다.
 
 `COLUMN_DEFAULT = NULL`은 MySQL 8.4에서 명시적 `DEFAULT NULL`과 DEFAULT 절 부재 양쪽에 쓰이므로 `NullOrAbsent`로 표현하고 모호성 진단을 남긴다. 드라이버 연결 시 `SHOW CREATE TABLE` 등으로 구분해야 한다 ([MySQL 8.4 COLUMNS](https://dev.mysql.com/doc/refman/8.4/en/information-schema-columns-table.html)).
 
@@ -89,7 +89,7 @@
   - `live_begin_fenced_transaction_validates_meta_marker_status_and_digest`: 두 엔진 모두 PASS. (`facts_digest` 불일치 및 non-READY status 즉시 거부).
   - `crates/aip-migrate/tests/mysql_fence_verification.rs` (8개: 오프라인 3개는 항상 실행, 라이브 5개는 `#[ignore]`라 `-- --ignored`로 명시 실행. 실행 전 `AIP_TEST_MYSQL_URL` 또는 `AIP_TEST_MARIADB_URL`이 없거나 `aip_test_support::validate_mysql_admin_url`을 통과하지 못하면 panic으로 실패하며 `SKIPPED` 통과 경로는 없다. 두 URL의 스킴은 각각 `mysql://`, `mariadb://`여야 한다): `live_fence_rejects_incomplete_bound_table_set`(일부 테이블 누락 3종과 부분 목록으로 만든 fence 모두 거부, 완전한 fence는 모든 소스 테이블의 외부 ALTER를 1205로 차단), `live_fence_detects_dropped_and_created_source_tables_before_returning`, `live_readwrite_fence_commits_rolls_back_and_runs_with_dml_only_grants`(DML 전용 계정), `live_cancelled_fenced_transaction_rolls_back_before_connection_reuse`(`pool_max=1`에서 drop과 task abort 모두 미커밋 행 0건), `live_interrupted_meta_migration_rejects_entry_until_ready_again`(`MIGRATING`·행 없음 거부, 재실행 후 `READY`), 그리고 `MysqlDeploymentFence` 오프라인 3개. Step 2c를 끄면 첫 테스트가 실패함을 확인했다.
   - `schema_wide_introspect_produces_identical_catalog_to_sequential_introspect`: 단위 테스트 PASS (광역 4-쿼리 결과가 순차 `introspect_schema`와 바이트 단위 일치).
-  - `facereview_11_models_synthetic_fixture_matches_fk_manifest`: 11개 모델 전체 광역 4-쿼리 일치 검증 PASS.
+  - `ordinary_calibration_catalog_matches_independent_key_matrix`: 독립 11개 테이블 synthetic 입력, 두 schema의 전체 정규화와 순차 결과 일치 검증 PASS.
 
 | Stage 6 gate | 결과 | 상세 / 미실행 항목 |
 |---|---|---|
@@ -267,7 +267,7 @@ MySQL은 `UPDATE`의 `SET`을 왼쪽에서 오른쪽으로 평가하고 뒤의 �
 | `mysql_adapter` 통합 테스트 (기본 및 feature 빌드) | 둘 다 1 passed (`DB_ADAPTER_UNSUPPORTED`) | 실제 라이브 드라이버 연결 |
 | MySQL 8.4 Wire Protocol Framing & Packet 처리기 (`mysql_wire`) | `mysql_wire` 5 passed (HandshakeV10/Response41/Cmd/OK/ERR) | 실제 네트워크 소켓 I/O |
 | INFORMATION_SCHEMA reader & introspect 파이프라인 | `mysql_catalog` 16 passed | 실제 MySQL 8.4 라이브 DB 행 |
-| FaceReview 11개 모델 synthetic fixture 구조 & 13 FK 대조 | `facereview_11_models_synthetic_fixture_matches_fk_manifest` passed (합성 범위 명시) | 실제 MySQL 8.4 라이브 DB DDL/서버 default |
+| 독립 calibration catalog 11개 테이블 synthetic fixture 구조 & 13 FK 대조 | `ordinary_calibration_catalog_matches_independent_key_matrix` passed (합성 범위 명시) | 실제 MySQL 8.4 라이브 DB DDL/서버 default |
 | MySQL Driver Config 파싱 & Error Code 정규화 | `mysql_catalog` passed (Debug/Error 비밀번호 마스킹, IPv6, `%40`, edge cases) | 실제 네트워크 드라이버 I/O |
 | 실제 MySQL 8.4 / MariaDB 컨테이너 실행 | 당시 **미실행** (아래 과거 sandbox 관측 참조; 상단 2026-10-17 후속 실행에서 두 엔진 catalog를 검증함) | service policy write |
 | adapter 지원 판정 | **미지원 (adapter 계약·와이어 드라이버 기초 및 fail-closed 확립)** | 실제 MySQL·MariaDB 완결 호환성 |

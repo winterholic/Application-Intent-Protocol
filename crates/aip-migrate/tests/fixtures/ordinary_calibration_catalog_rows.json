@@ -1,0 +1,204 @@
+[
+  {"table": "instrument",
+    "columns": [
+      ["serial", "varchar(36)", false, null],
+      ["asset_code", "varchar(64)", false, null],
+      ["label", "varchar(100)", false, null],
+      ["configuration", "json", true, null],
+      ["commissioned", "datetime", true, null],
+      ["withdrawn", "tinyint(1)", false, "0"],
+      ["revision", "bigint", false, "0"],
+      ["created_at", "timestamp", false, "CURRENT_TIMESTAMP"]
+    ],
+    "indexes": [
+      ["PRIMARY", true, ["serial"]],
+      ["unique_asset", true, ["asset_code"]]
+    ],
+    "references": [
+    ]
+  },
+  {"table": "laboratory",
+    "columns": [
+      ["lab_no", "bigint unsigned", false, null],
+      ["lab_code", "varchar(50)", false, null],
+      ["label", "varchar(255)", false, null],
+      ["zone", "enum('LOCAL','REGIONAL','EXTERNAL')", false, "LOCAL"],
+      ["active", "tinyint(1)", false, "1"],
+      ["created_at", "timestamp", false, "CURRENT_TIMESTAMP"],
+      ["updated_at", "timestamp", false, "CURRENT_TIMESTAMP"]
+    ],
+    "indexes": [
+      ["PRIMARY", true, ["lab_no"]],
+      ["unique_lab_code", true, ["lab_code"]]
+    ],
+    "references": [
+    ]
+  },
+  {"table": "calibration_run",
+    "columns": [
+      ["run_id", "varchar(36)", false, null],
+      ["instrument_serial", "varchar(36)", false, null],
+      ["lab_no", "bigint unsigned", false, null],
+      ["run_number", "int", false, null],
+      ["state", "enum('QUEUED','REVIEW','SEALED')", false, "QUEUED"],
+      ["summary", "text", true, null],
+      ["captured_at", "datetime", true, null],
+      ["created_at", "timestamp", false, "CURRENT_TIMESTAMP"],
+      ["updated_at", "timestamp", false, "CURRENT_TIMESTAMP"]
+    ],
+    "indexes": [
+      ["PRIMARY", true, ["run_id"]],
+      ["instrument_state_capture", false, ["instrument_serial", "state", "captured_at"]]
+    ],
+    "references": [
+      ["run_instrument", "instrument_serial", "instrument", "serial", "CASCADE", "CASCADE"],
+      ["run_laboratory", "lab_no", "laboratory", "lab_no", "CASCADE", "CASCADE"]
+    ]
+  },
+  {"table": "certificate",
+    "columns": [
+      ["cert_id", "varchar(36)", false, null],
+      ["run_id", "varchar(36)", false, null],
+      ["lab_no", "bigint unsigned", false, null],
+      ["public_ref", "varchar(255)", false, null],
+      ["checksum", "varchar(64)", true, null],
+      ["verified", "tinyint(1)", false, "0"],
+      ["issued_at", "datetime", true, null],
+      ["created_at", "timestamp", false, "CURRENT_TIMESTAMP"]
+    ],
+    "indexes": [
+      ["PRIMARY", true, ["cert_id"]],
+      ["unique_reference", true, ["public_ref"]]
+    ],
+    "references": [
+      ["certificate_run", "run_id", "calibration_run", "run_id", "CASCADE", "CASCADE"],
+      ["certificate_lab", "lab_no", "laboratory", "lab_no", "CASCADE", "CASCADE"]
+    ]
+  },
+  {"table": "instrument_state",
+    "columns": [
+      ["serial", "varchar(36)", false, null],
+      ["samples", "int", false, "0"],
+      ["condition", "varchar(50)", false, null],
+      ["revision", "bigint", false, "0"],
+      ["checked_at", "timestamp", true, null],
+      ["quarantined", "tinyint(1)", false, "0"],
+      ["updated_at", "timestamp", false, "CURRENT_TIMESTAMP"]
+    ],
+    "indexes": [
+      ["PRIMARY", true, ["serial"]]
+    ],
+    "references": [
+      ["same_identity", "serial", "instrument", "serial", "CASCADE", "CASCADE"]
+    ]
+  },
+  {"table": "standard_material",
+    "columns": [
+      ["material_id", "varchar(36)", false, null],
+      ["lab_no", "bigint unsigned", false, null],
+      ["lot", "varchar(100)", false, null],
+      ["grade", "varchar(50)", false, null],
+      ["quantity", "int", false, "0"],
+      ["received_at", "timestamp", true, null],
+      ["created_at", "timestamp", false, "CURRENT_TIMESTAMP"]
+    ],
+    "indexes": [
+      ["PRIMARY", true, ["material_id"]],
+      ["unique_lab_lot", true, ["lab_no", "lot"]]
+    ],
+    "references": [
+      ["material_lab", "lab_no", "laboratory", "lab_no", "CASCADE", "CASCADE"]
+    ]
+  },
+  {"table": "sample_batch",
+    "columns": [
+      ["batch_id", "varchar(36)", false, null],
+      ["run_id", "varchar(36)", false, null],
+      ["material_id", "varchar(36)", false, null],
+      ["tray_label", "varchar(255)", false, null],
+      ["sequence", "int", false, null],
+      ["accepted", "tinyint(1)", false, "0"],
+      ["created_at", "timestamp", false, "CURRENT_TIMESTAMP"],
+      ["updated_at", "timestamp", false, "CURRENT_TIMESTAMP"]
+    ],
+    "indexes": [
+      ["PRIMARY", true, ["batch_id"]],
+      ["unique_run_material", true, ["run_id", "material_id"]]
+    ],
+    "references": [
+      ["batch_run", "run_id", "calibration_run", "run_id", "CASCADE", "CASCADE"],
+      ["batch_material", "material_id", "standard_material", "material_id", "CASCADE", "CASCADE"]
+    ]
+  },
+  {"table": "trial_measurement",
+    "columns": [
+      ["measurement_id", "bigint", false, null],
+      ["batch_id", "varchar(36)", false, null],
+      ["instrument_serial", "varchar(36)", false, null],
+      ["reading", "bigint", false, null],
+      ["unit", "varchar(50)", false, null],
+      ["recorded_at", "timestamp", false, "CURRENT_TIMESTAMP"],
+      ["valid", "tinyint(1)", false, "1"],
+      ["note", "varchar(255)", true, null]
+    ],
+    "indexes": [
+      ["PRIMARY", true, ["measurement_id"]],
+      ["unique_batch_instrument", true, ["batch_id", "instrument_serial"]],
+      ["batch_history", false, ["batch_id", "recorded_at"]],
+      ["instrument_history", false, ["instrument_serial", "recorded_at"]]
+    ],
+    "references": [
+      ["measurement_batch", "batch_id", "sample_batch", "batch_id", "CASCADE", "CASCADE"],
+      ["measurement_instrument", "instrument_serial", "instrument", "serial", "CASCADE", "CASCADE"]
+    ]
+  },
+  {"table": "audit_marker",
+    "columns": [
+      ["marker_id", "bigint", false, null],
+      ["cert_id", "varchar(36)", false, null],
+      ["code", "varchar(50)", false, null],
+      ["reason", "varchar(255)", false, null],
+      ["revision", "bigint", false, null],
+      ["created_at", "timestamp", false, "CURRENT_TIMESTAMP"],
+      ["closed_at", "timestamp", true, null]
+    ],
+    "indexes": [
+      ["PRIMARY", true, ["marker_id"]]
+    ],
+    "references": [
+      ["marker_certificate", "cert_id", "certificate", "cert_id", "CASCADE", "CASCADE"]
+    ]
+  },
+  {"table": "service_record",
+    "columns": [
+      ["service_id", "varchar(36)", false, null],
+      ["instrument_serial", "varchar(36)", false, null],
+      ["service_lab_no", "bigint unsigned", true, null],
+      ["detail", "varchar(255)", false, null],
+      ["cost", "bigint", false, null],
+      ["serviced_at", "datetime", false, null],
+      ["created_at", "timestamp", false, "CURRENT_TIMESTAMP"]
+    ],
+    "indexes": [
+      ["PRIMARY", true, ["service_id"]]
+    ],
+    "references": [
+      ["service_instrument", "instrument_serial", "instrument", "serial", "CASCADE", "CASCADE"],
+      ["service_lab", "service_lab_no", "laboratory", "lab_no", "SET NULL", "CASCADE"]
+    ]
+  },
+  {"table": "transfer_ticket",
+    "columns": [
+      ["ticket_id", "varchar(36)", false, null],
+      ["route_code", "varchar(64)", false, null],
+      ["document_ref", "varchar(255)", false, null],
+      ["arrival_hint", "timestamp", true, null],
+      ["created_at", "timestamp", false, "CURRENT_TIMESTAMP"]
+    ],
+    "indexes": [
+      ["PRIMARY", true, ["ticket_id"]]
+    ],
+    "references": [
+    ]
+  }
+]

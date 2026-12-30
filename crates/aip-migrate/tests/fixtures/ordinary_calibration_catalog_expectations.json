@@ -1,0 +1,43 @@
+{
+  "primary": {
+    "instrument": "serial",
+    "laboratory": "lab_no",
+    "calibration_run": "run_id",
+    "certificate": "cert_id",
+    "instrument_state": "serial",
+    "standard_material": "material_id",
+    "sample_batch": "batch_id",
+    "trial_measurement": "measurement_id",
+    "audit_marker": "marker_id",
+    "service_record": "service_id",
+    "transfer_ticket": "ticket_id"
+  },
+  "unique_indexes": [
+    ["instrument", "unique_asset", ["asset_code"]],
+    ["laboratory", "unique_lab_code", ["lab_code"]],
+    ["certificate", "unique_reference", ["public_ref"]],
+    ["standard_material", "unique_lab_lot", ["lab_no", "lot"]],
+    ["sample_batch", "unique_run_material", ["run_id", "material_id"]],
+    ["trial_measurement", "unique_batch_instrument", ["batch_id", "instrument_serial"]]
+  ],
+  "ordinary_indexes": [
+    ["calibration_run", "instrument_state_capture", ["instrument_serial", "state", "captured_at"]],
+    ["trial_measurement", "batch_history", ["batch_id", "recorded_at"]],
+    ["trial_measurement", "instrument_history", ["instrument_serial", "recorded_at"]]
+  ],
+  "foreign_keys": [
+    ["calibration_run", "run_instrument", "instrument_serial", "instrument", "serial", "CASCADE", "CASCADE"],
+    ["calibration_run", "run_laboratory", "lab_no", "laboratory", "lab_no", "CASCADE", "CASCADE"],
+    ["certificate", "certificate_run", "run_id", "calibration_run", "run_id", "CASCADE", "CASCADE"],
+    ["certificate", "certificate_lab", "lab_no", "laboratory", "lab_no", "CASCADE", "CASCADE"],
+    ["instrument_state", "same_identity", "serial", "instrument", "serial", "CASCADE", "CASCADE"],
+    ["standard_material", "material_lab", "lab_no", "laboratory", "lab_no", "CASCADE", "CASCADE"],
+    ["sample_batch", "batch_run", "run_id", "calibration_run", "run_id", "CASCADE", "CASCADE"],
+    ["sample_batch", "batch_material", "material_id", "standard_material", "material_id", "CASCADE", "CASCADE"],
+    ["trial_measurement", "measurement_batch", "batch_id", "sample_batch", "batch_id", "CASCADE", "CASCADE"],
+    ["trial_measurement", "measurement_instrument", "instrument_serial", "instrument", "serial", "CASCADE", "CASCADE"],
+    ["audit_marker", "marker_certificate", "cert_id", "certificate", "cert_id", "CASCADE", "CASCADE"],
+    ["service_record", "service_instrument", "instrument_serial", "instrument", "serial", "CASCADE", "CASCADE"],
+    ["service_record", "service_lab", "service_lab_no", "laboratory", "lab_no", "SET NULL", "CASCADE"]
+  ]
+}
