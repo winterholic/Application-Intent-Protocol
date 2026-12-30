@@ -294,12 +294,7 @@ fn validate_inner(facts: &Value, fenced: bool) -> Result<(), Value> {
 }
 
 pub fn configure_schema(schema: &str) -> Result<(), Value> {
-    let b = schema.as_bytes();
-    if b.len() > 63
-        || !b.starts_with(b"aip_")
-        || !b.get(4).is_some_and(u8::is_ascii_lowercase)
-        || !b[5..].iter().all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || *x == b'_')
-    {
+    if !aip_execution::storage_identity::valid_managed_schema(schema) {
         return Err(err("BAD_SCHEMA", "schema는 aip_로 시작하는 63바이트 이하 ASCII 식별자여야 함"));
     }
     Ok(())

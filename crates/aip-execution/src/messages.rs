@@ -4,6 +4,7 @@ use crate::durable_admission::{
     validate_message_nack, validate_message_scope,
 };
 use crate::durable_lifecycle::matches_message_replay;
+use crate::storage_identity::valid_managed_schema as valid_schema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc};
@@ -567,13 +568,6 @@ pub(crate) fn valid_message_payload(payload: &Value) -> bool {
 
 fn validate_scope(owner: &str, queue: &str) -> Result<(), Error> {
     validate_message_scope(owner, queue, MessageOwnerLimit::Postgres)
-}
-
-fn valid_schema(value: &str) -> bool {
-    value.len() <= 63
-        && value.starts_with("aip_")
-        && value.as_bytes().get(4).is_some_and(u8::is_ascii_lowercase)
-        && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 fn valid_provider_name(value: &str) -> bool {

@@ -121,3 +121,52 @@ async fn corrupted_file_metadata_is_not_returned() {
     assert!(matches!(store.get_in_bucket(&db.client, "owner", &file.handle, "reports").await, Err(aip_execution::files::Error::Database(_))));
     assert_eq!(store.get(&db.client, "other", &file.handle).await.unwrap(), None);
 }
+
+#[test]
+fn strict_managed_storage_constructors_preserve_previous_schema_gate() {
+    let old = |value: &str| {
+        value.len() <= 63
+            && value.starts_with("aip_")
+            && value.as_bytes().get(4).is_some_and(u8::is_ascii_lowercase)
+            && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    };
+    let mut values = ["", "foo", "aip_", "aip_0", "aip_A", "aip_a", "aip_a_0", "aip_aé", "aip_a;", "aip_a\n"].map(str::to_owned).to_vec();
+    for n in [58, 59, 60, 61] {
+        values.push(format!("aip_{}", "a".repeat(n)));
+    }
+    for schema in values {
+        let expected = old(&schema);
+        assert_eq!(aip_execution::Store::new(&schema).is_ok(), expected, "jobs: {schema:?}");
+        assert_eq!(aip_execution::events::Store::new(&schema).is_ok(), expected, "events: {schema:?}");
+        assert_eq!(Store::new(&schema).is_ok(), expected, "files: {schema:?}");
+        assert_eq!(aip_execution::messages::MessageStore::new(&schema).is_ok(), expected, "messages: {schema:?}");
+        assert_eq!(aip_execution::object_ledger::ObjectLedger::new(&schema, 1, 1).is_ok(), expected, "objects: {schema:?}");
+    }
+}
+
+#[tokio::test]
+async fn managed_file_keeps_backend_specific_owner_and_object_key_bounds() {
+    use aip_execution::files::Error;
+    let db = Db::new().await;
+    let store = db.store();
+    let owner = "a".repeat(512);
+    let bucket = "b".repeat(128);
+    let name = "n".repeat(128);
+    let object_key = "한".repeat(33); // PG has historically admitted non-ASCII UTF-8 up to 100 bytes.
+    let good = store.put_scoped(&db.client, &owner, &bucket, &name, "text/plain", b"x", None, &object_key).await.unwrap();
+    assert_eq!(store.get_in_bucket(&db.client, &owner, &good.handle, &bucket).await.unwrap(), Some(good.clone()));
+    assert_eq!(store.put_scoped(&db.client, &owner, &bucket, &name, "text/plain", b"x", None, &object_key).await.unwrap().handle, good.handle);
+    for (invalid_owner, invalid_bucket, invalid_name, invalid_key) in [
+        ("a".repeat(513), bucket.clone(), name.clone(), object_key.clone()),
+        (owner.clone(), "b".repeat(129), name.clone(), object_key.clone()),
+        (owner.clone(), bucket.clone(), "n".repeat(129), object_key.clone()),
+        (owner.clone(), bucket.clone(), name.clone(), "한".repeat(34)),
+    ] {
+        assert_eq!(
+            store.put_scoped(&db.client, &invalid_owner, &invalid_bucket, &invalid_name, "text/plain", b"x", None, &invalid_key).await.unwrap_err(),
+            Error::InvalidFile
+        );
+    }
+    assert_eq!(store.get(&db.client, &"a".repeat(513), &good.handle).await.unwrap(), None);
+    assert!(!store.delete(&db.client, &"a".repeat(513), &good.handle).await.unwrap());
+}
