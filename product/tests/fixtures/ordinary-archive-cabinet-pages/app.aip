@@ -1,0 +1,38 @@
+// Independent archive list: a bounded child sample and two forward relations,
+// each with its own row visibility.
+resource Curator { fields { id: Id } rows read when true }
+actor Curator
+resource ArchiveSite {
+  fields { id: Id; curator: Curator; label: Text(1..60) }
+  rows read when curator = actor
+  expose read { select id, label; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}
+resource ReadingRoom {
+  fields { id: Id; curator: Curator; site: ArchiveSite; label: Text(1..60) }
+  rows read when curator = actor
+  expose read {
+    select id, label, site
+    traverse site { select id, label }
+    sort id
+    budget { rows 20; depth 2; deadline 2s; cost 1000 }
+  }
+}
+resource Cabinet {
+  fields { id: Id; curator: Curator; room: ReadingRoom; label: Text(1..60); priority: Int(0..5) }
+  rows read when curator = actor
+  expose read {
+    select id, label, room, priority
+    filter priority.eq
+    traverse room { select id, label, site }
+    traverse items via ArchiveItem.cabinet { select id, label; limit 2 }
+    sort priority, id
+    budget { rows 10; depth 3; deadline 2s; cost 2000; offset 10 }
+  }
+}
+resource ArchiveItem {
+  fields { id: Id; cabinet: Cabinet; label: Text(1..60); visible: Bool }
+  rows read when visible = true and cabinet.curator = actor
+  expose read { select id, label; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+  transition hide { from visible = true; allow cabinet.curator = actor; to visible = false }
+  expose apply hide { target id; bulk maxRows 1 }
+}
