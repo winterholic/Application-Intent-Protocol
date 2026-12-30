@@ -863,6 +863,24 @@
     "safe-number-v13/apply": "a9ed8f21334a37746968691cea906ff92b78708efa496644c0dba4110c6d7441",
     "safe-number-v13/extensions": "f11e69da843074bd298ef21dbaf371f058fb1337494bfdc5c703fe5775d4d2e7"
   },
+  "product/tests/fixtures/ordinary-kiln-dispatch/app.aip": {
+    "decimal-string-v13/all-extensions": "7cc1d4fcb0bfc20a02ef450b2d4c7a4ac1d5dec11315d8c33f798390ef4dc4d4",
+    "decimal-string-v13/apply": "9a961181e761a16785c22e2e9b23e08f5ed9877fdd5d7c36b4d0751c682b9f8b",
+    "decimal-string-v13/extensions": "828bf790ffa25a54e6f4895cba527003a5fc9fbca31c588670c8d39e67754165",
+    "executionDigest": "c5688ce1816960c85f91e2dbf503fe6331eac776f1ba71bbb66486eab0693c48",
+    "safe-number-v13/all-extensions": "0508959e564a16fb10bc979e8b421d4c53fe9f3c04e991b37b5cbbc58282e424",
+    "safe-number-v13/apply": "57577bbf00b4dcb904ae2bf32c0ae6c8f62795a1a4717db588b224e073fd121e",
+    "safe-number-v13/extensions": "1803d5df0d926dec9c9feb934cbfc55dbf9c5a40184dbaf3e65f501507ae24e5"
+  },
+  "product/tests/fixtures/ordinary-metrology-registry/app.aip": {
+    "decimal-string-v13/all-extensions": "c5af0c52431f20c495d13d7261c3b45caf26304b312184539995f15df1aa0742",
+    "decimal-string-v13/apply": "c4b00dbedbd962fc3a4ac04dd1c0be7b162c3ddc3e34f59827a327c69497d5fd",
+    "decimal-string-v13/extensions": "8f5955c1678f5631ed5d2ebc543130a633e3a4deecdb98a4bdb05fa43c4fbe5b",
+    "executionDigest": "344125d1b527e81021f50d8b408b593612865980a8882cfbd868cdcac98a04db",
+    "safe-number-v13/all-extensions": "6ab4e8dd9117f7a35046b380122c1028649c9b21c12b30fc6a54339f7a840f6d",
+    "safe-number-v13/apply": "a4ec6b968e98262e836ef3b39dbadee5cc9c04473c9371dff8fbbaea37c1eb5d",
+    "safe-number-v13/extensions": "25b506486241f661e539444020660046a5c4ffc8a1840215d5a7407f18a8608a"
+  },
   "product/tests/fixtures/ordinary-observation-keyset/app.aip": {
     "decimal-string-v13/all-extensions": "dc12c850a275f5f7c2f562e80a632c352777d48aa672fe8bfc524e501c0795ba",
     "decimal-string-v13/apply": "07e5e06ecbacb34f33a4a5139d92a1f713ed6843b26a6237f1fb4da60a4fa673",

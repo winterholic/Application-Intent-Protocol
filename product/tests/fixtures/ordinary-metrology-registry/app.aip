@@ -1,0 +1,26 @@
+// Independent metrology workshop: registry of calibration stations and technicians.
+actor Technician
+resource Technician {
+  fields { id: Id; badge: Text(1..40); active: Bool; steward: Bool }
+  unique badge
+  rows read when id = actor or (actor.active = true and actor.steward = true)
+  expose read { select id,badge,active; filter badge.prefix; sort id; budget { rows 20; depth 1; cost 500; deadline 2s } }
+  transition retire { allow actor.active = true and actor.steward = true and id != actor; from true; delete }
+  expose apply retire { target id; bulk maxRows 1 }
+}
+resource Workbench {
+  fields { id: Id; serial: Text(1..40); tolerance: Int; room: Text(1..80) }
+  unique serial
+  rows read when actor != null
+  expose read { select id,serial,tolerance,room; filter serial.eq; sort id; budget { rows 20; depth 1; cost 500; deadline 2s } }
+  transition recalibrate { allow actor.active = true and actor.steward = true; from true; patch tolerance }
+  expose apply recalibrate { target id; bulk maxRows 1 }
+}
+resource Gauge {
+  fields { id: Id; label: Text(1..60); bench: Workbench; interval: Int }
+  unique label
+  rows read when actor != null
+  expose read { select id,label,bench,interval; filter label.eq; sort id; budget { rows 20; depth 1; cost 500; deadline 2s } }
+  transition reschedule { allow actor.active = true and actor.steward = true; from true; patch interval }
+  expose apply reschedule { target id; bulk maxRows 1 }
+}
