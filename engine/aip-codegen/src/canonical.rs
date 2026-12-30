@@ -22,8 +22,8 @@ use super::{
 use crate::compatibility::Scope;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
+use spike_v1_fixture::contract_metadata::IdWire;
 use spike_v1_fixture::sema::{list_type, record_type};
-use spike_v2_read::id_wire::IdWire;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const VERSION: &str = "aip-canonical-contract/1";
@@ -108,10 +108,12 @@ pub fn parse(facts: &Value, ty: &str) -> WireType {
             "Float" => Base::Float,
             "Bool" => Base::Bool,
             "Json" => Base::Json,
-            decimal if decimal.starts_with("Decimal<") && decimal.ends_with('>') => match spike_v2_read::scalar::decimal_type(decimal) {
-                Some((precision, scale)) => Base::Decimal { precision, scale },
-                None => Base::Other(decimal.to_owned()),
-            },
+            decimal if decimal.starts_with("Decimal<") && decimal.ends_with('>') => {
+                match spike_v1_fixture::contract_metadata::decimal_type(decimal) {
+                    Some((precision, scale)) => Base::Decimal { precision, scale },
+                    None => Base::Other(decimal.to_owned()),
+                }
+            }
             other => Base::Other(other.to_owned()),
         }
     };
@@ -471,7 +473,8 @@ fn apply_section(facts: &Value, rf: &Value, resource: &str, wire: IdWire) -> Opt
             let mut values = Map::new();
             for name in names {
                 let ty = rf["fields"][name]["ty"].as_str().unwrap_or("Other").trim_end_matches('?');
-                let supported = spike_v2_read::scalar::supported(ty) || (wire != IdWire::Legacy && (ty.starts_with("Id<") || ty.starts_with("Ref<")));
+                let supported = spike_v1_fixture::contract_metadata::scalar_supported(ty)
+                    || (wire != IdWire::Legacy && (ty.starts_with("Id<") || ty.starts_with("Ref<")));
                 let mut value = parse(facts, ty).json(wire);
                 value["filterable"] = json!(supported);
                 values.insert(name.to_owned(), value);

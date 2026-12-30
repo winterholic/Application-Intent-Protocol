@@ -1,7 +1,7 @@
 //! V1 typed facts → TS 공개 계약. 기존 읽기 산출물과 V14 쓰기 후보를 분리하고 내부 정책 식은 내보내지 않는다.
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use spike_v2_read::id_wire::IdWire;
+use spike_v1_fixture::contract_metadata::IdWire;
 use std::fmt::Write;
 pub mod canonical;
 pub mod compatibility;
@@ -51,8 +51,8 @@ pub fn contract_ts_with_apply(facts: &Value, wire: IdWire) -> String {
                     rf["exposeRead"]["filter"].as_array().into_iter().flatten().filter_map(|x| x.as_str()?.strip_suffix(".eq")).collect();
                 for field in fields {
                     let ty = rf["fields"][field]["ty"].as_str().unwrap().trim_end_matches('?');
-                    let supported =
-                        spike_v2_read::scalar::supported(ty) || (wire != IdWire::Legacy && (ty.starts_with("Id<") || ty.starts_with("Ref<")));
+                    let supported = spike_v1_fixture::contract_metadata::scalar_supported(ty)
+                        || (wire != IdWire::Legacy && (ty.starts_with("Id<") || ty.starts_with("Ref<")));
                     let value_type = if supported { ts_type(facts, ty) } else { "never".into() };
                     writeln!(s, "      {field}: {value_type};").unwrap();
                 }
@@ -273,7 +273,7 @@ fn push_write_contract(s: &mut String, facts: &Value, wire: IdWire) {
     if creates.is_empty() && composes.is_empty() {
         return;
     }
-    use spike_v2_read::write_limits::{BUNDLE_MAX_OPS, BUNDLE_MAX_ROWS, COMPOSE_MAX_STEPS};
+    use spike_v1_fixture::contract_metadata::write_limits::{BUNDLE_MAX_OPS, BUNDLE_MAX_ROWS, COMPOSE_MAX_STEPS};
     writeln!(s, "\nexport const bundleLimits = {{ maxOps: {BUNDLE_MAX_OPS}, maxRows: {BUNDLE_MAX_ROWS}, maxSteps: {COMPOSE_MAX_STEPS} }} as const;")
         .unwrap();
     // 이 resource가 호출자에게 돌려줄 수 있는 id 타입. `id` 열이 없는 비공개 관계 테이블은 null이다.
@@ -357,7 +357,7 @@ fn binding_identity_fields(facts: &Value) -> String {
         return String::new();
     }
     let kinds: serde_json::Map<String, Value> =
-        resources.keys().map(|name| (name.clone(), serde_json::json!(spike_v2_read::id_wire::id_kind(facts, name)))).collect();
+        resources.keys().map(|name| (name.clone(), serde_json::json!(spike_v1_fixture::contract_metadata::identity_kind(facts, name)))).collect();
     format!("identityKinds: {}, ", serde_json::to_string(&kinds).unwrap())
 }
 
@@ -451,7 +451,7 @@ fn report_fields(rf: &Value) -> Option<Vec<(String, String)>> {
     fields.push(("count".into(), "Int".into()));
     if !report["sum"].is_null() {
         let ty = rf["fields"][report["sum"]["field"].as_str()?]["ty"].as_str()?.trim_end_matches('?');
-        let scale = if ty == "Int" { 0 } else { spike_v2_read::scalar::decimal_type(ty)?.1 };
+        let scale = if ty == "Int" { 0 } else { spike_v1_fixture::contract_metadata::decimal_type(ty)?.1 };
         let precision = report["sum"]["precision"].as_u64()?;
         fields.push(("sum".into(), format!("Decimal<{precision},{scale}>")));
     }
@@ -490,7 +490,7 @@ fn window_shape(rf: &Value) -> Option<WindowShape> {
         } else {
             let source = rf["fields"][spec["field"].as_str()?]["ty"].as_str()?;
             let base = source.trim_end_matches('?');
-            let scale = if base == "Int" { 0 } else { spike_v2_read::scalar::decimal_type(base)?.1 };
+            let scale = if base == "Int" { 0 } else { spike_v1_fixture::contract_metadata::decimal_type(base)?.1 };
             let scale = if function == "avg" { scale + 4 } else { scale };
             format!("Decimal<38,{scale}>{}", if source.ends_with('?') { "?" } else { "" })
         };
@@ -757,7 +757,7 @@ fn scalar_descriptor(facts: &Value, ty: &str, redacted: bool) -> Value {
         base
     };
     let mut descriptor = serde_json::json!({"type":kind,"nullable":ty.ends_with('?') || redacted});
-    if matches!(kind, "Id" | "Ref") && spike_v2_read::id_wire::id_cast(facts, ty) == "uuid" {
+    if matches!(kind, "Id" | "Ref") && spike_v1_fixture::contract_metadata::reference_identity_kind(facts, ty) == "uuid" {
         descriptor["type"] = serde_json::json!("Uuid");
     }
     if kind == "Enum" {

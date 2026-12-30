@@ -4,24 +4,7 @@ use serde_json::Value;
 pub use spike_v1_fixture::sema::valid_email;
 use spike_v1_fixture::sema::{valid_date, valid_decimal};
 
-pub fn supported(ty: &str) -> bool {
-    let ty = ty.trim_end_matches('?');
-    matches!(ty, "Bool" | "Int" | "Text" | "Email" | "Url" | "Time" | "Date" | "Json")
-        || decimal_type(ty).is_some()
-        || ty.strip_prefix("Enum<").is_some_and(|s| s.ends_with('>'))
-}
-
-/// Canonical normalized-facts Decimal descriptor; shared by DDL and migration.
-pub fn decimal_type(ty: &str) -> Option<(u8, u8)> {
-    let inner = ty.strip_prefix("Decimal<")?.strip_suffix('>')?;
-    let (precision, scale) = inner.split_once(',')?;
-    let canonical_uint = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && (s == "0" || !s.starts_with('0'));
-    if !canonical_uint(precision) || !canonical_uint(scale) {
-        return None;
-    }
-    let (precision, scale) = (precision.parse::<u8>().ok()?, scale.parse::<u8>().ok()?);
-    ((1..=38).contains(&precision) && scale <= precision).then_some((precision, scale))
-}
+pub use spike_v1_fixture::contract_metadata::{decimal_type, scalar_supported as supported};
 
 fn bad(ty: &str) -> Reject {
     Reject { code: "WIRE.BAD_VALUE", msg: format!("`{ty}` 타입에 맞지 않는 값") }

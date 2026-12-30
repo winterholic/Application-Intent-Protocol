@@ -2,8 +2,8 @@
 //! This is not a server allowlist. Neither fingerprints nor this report authenticate requests.
 //! The deployed/current facts digest must remain behind the existing deployment fence.
 use serde_json::Value;
+use spike_v1_fixture::contract_metadata::IdWire;
 use spike_v1_fixture::{digest, load_str, Form};
-use spike_v2_read::id_wire::IdWire;
 use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

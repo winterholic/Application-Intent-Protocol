@@ -47,11 +47,7 @@ pub fn table(res: &str) -> String {
     format!("{}.{}", schema(), snake(res))
 }
 
-/// facts 타입 문자열에서 참조 대상 resource를 꺼낸다. `Ref<Club>?` → Club
-pub fn ref_target(ty: &str) -> Option<&str> {
-    let t = ty.trim_end_matches('?');
-    t.strip_prefix("Ref<").or_else(|| t.strip_prefix("Id<")).and_then(|x| x.strip_suffix('>'))
-}
+pub use spike_v1_fixture::contract_metadata::reference_target as ref_target;
 
 use crate::scalar::decimal_type;
 

@@ -2619,9 +2619,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "spike-v1-fixture",
- "spike-v2-read",
- "tokio",
- "tokio-postgres",
 ]
 
 [[package]]

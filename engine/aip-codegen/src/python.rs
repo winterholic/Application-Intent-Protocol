@@ -1,6 +1,6 @@
 //! Python caller bindings use the same public fingerprint and resource Id wire as TypeScript.
 use serde_json::Value;
-use spike_v2_read::id_wire::IdWire;
+use spike_v1_fixture::contract_metadata::IdWire;
 use std::fmt::Write;
 
 /// A union that is evaluated when the module loads (type aliases, functional TypedDict fields). `A | B` between classes needs Python 3.10,
@@ -403,7 +403,7 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
         writeln!(s, "principalId = NewType(\"principalId\", {scalar})").unwrap();
     }
     for res in facts["resources"].as_object().unwrap().keys() {
-        let scalar = if spike_v2_read::id_wire::id_kind(facts, res) == "uuid" { "str" } else { scalar };
+        let scalar = if spike_v1_fixture::contract_metadata::identity_kind(facts, res) == "uuid" { "str" } else { scalar };
         writeln!(s, "{res}Id = NewType(\"{res}Id\", {scalar})").unwrap();
     }
     push_record_aliases(&mut s, facts);

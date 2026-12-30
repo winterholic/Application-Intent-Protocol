@@ -10,8 +10,8 @@
 use crate::compatibility::{additive_operation_pair_scoped, AdditiveOperationPair, Ineligible, Scope};
 use serde::Deserialize;
 use serde_json::Value;
+use spike_v1_fixture::contract_metadata::IdWire;
 use spike_v1_fixture::{digest, Form};
-use spike_v2_read::id_wire::IdWire;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MANIFEST_VERSION: &str = "aip-operation-compatibility/1";

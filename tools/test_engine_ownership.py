@@ -83,5 +83,15 @@ class StaticEngineOwnershipTests(unittest.TestCase):
                 self.assertTrue(guard.check_static_tree("\n".join(lines[1:]), scope, historical=historical))
 
 
+    def test_codegen_has_no_sql_adapter_or_tokio_dependency(self):
+        scope = "spike-v5-sdk"
+        for historical in (False, True):
+            owner = "spikes/spike-v5-sdk" if historical else "engine/aip-codegen"
+            lines = [entry(scope, owner), entry("spike-v1-fixture", "engine/aip-definition"), "serde v1.0.151", "serde_derive v1.0.151 (proc-macro)", "serde_derive v1.0.151 (proc-macro) (*)", "sha2 v0.10.9"]
+            self.assertEqual(guard.check_static_tree("\n".join(lines), scope, historical=historical), [])
+            for bad in (entry("spike-v2-read", "engine/aip-read"), entry("aip-execution", "crates/aip-execution"), entry("fake-local-macro", "crates/fake-local-macro") + " (proc-macro)", "tokio-postgres v0.7.18"):
+                self.assertTrue(guard.check_static_tree("\n".join(lines + [bad]), scope, historical=historical))
+
+
 if __name__ == "__main__":
     unittest.main()
