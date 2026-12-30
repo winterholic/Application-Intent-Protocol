@@ -83,6 +83,22 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
         add("rate_limit", "limit", json!(rate.limit));
         add("rate_limit", "window_ms", json!(rate.window_ms));
     }
+    // Report only the fixed provider label and its existing scalar quotas.
+    // Never copy directory, endpoint, bucket, region, key/env or CA names.
+    if let Some(objects) = &config.objects {
+        use super::infrastructure::ObjectsConfig;
+        let (kind, local_max, total, count) = match objects {
+            ObjectsConfig::Local { max_bytes, max_total_bytes, max_objects, .. } => ("local", Some(*max_bytes), *max_total_bytes, *max_objects),
+            ObjectsConfig::S3 { max_total_bytes, max_objects, .. } => ("s3", None, *max_total_bytes, *max_objects),
+            ObjectsConfig::GcsHmac { max_total_bytes, max_objects, .. } => ("gcs_hmac", None, *max_total_bytes, *max_objects),
+        };
+        add("objects", "kind", json!(kind));
+        if let Some(max_bytes) = local_max {
+            add("objects", "max_bytes", json!(max_bytes));
+        }
+        add("objects", "max_total_bytes", json!(total));
+        add("objects", "max_objects", json!(count));
+    }
     if let Some(socket) = &socketio {
         add("socketio", "max_packet_bytes", json!(socket.max_packet_bytes));
         add("socketio", "ping_interval_ms", json!(socket.ping_interval.as_millis() as u64));
@@ -130,6 +146,7 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
         }
     }
     fields.insert("rate_limit.enabled".into(), top(&raw, "rate_limit", json!(rate.is_some())));
+    fields.insert("objects.enabled".into(), top(&raw, "objects", json!(config.objects.is_some())));
     fields.insert(
         "socketio.enabled".into(),
         entry(
@@ -144,7 +161,7 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
     fields.insert("object_transfer_lifetime_ms".into(), top(&raw, "object_transfer_lifetime_ms", json!(config.object_transfer_lifetime_ms)));
     fields.insert("developer_diagnostics".into(), top(&raw, "developer_diagnostics", json!(config.developer_diagnostics)));
     let mut sections = serde_json::Map::new();
-    for key in ["db_pool", "limits", "realtime", "messaging", "retention", "rate_limit", "socketio", "job_pools"] {
+    for key in ["db_pool", "limits", "realtime", "messaging", "retention", "rate_limit", "socketio", "job_pools", "objects"] {
         sections.insert(key.into(), json!({"source": source(raw.get(key))}));
     }
     let capacity = if realtime.enabled { limits.realtime_capacity(realtime.max_connections) } else { 0 };
