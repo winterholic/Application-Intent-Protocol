@@ -1,0 +1,31 @@
+// Independent synthetic ecological survey: stations are priority-ranked for fieldwork.
+// Observations have independent publication and verification flags.
+resource Surveyor { fields { id: Id } }
+actor Surveyor
+access countVisibleStations = totalOfVisible(Survey)
+access countVerifiedFindings = totalOfVisible(Station)
+resource Survey {
+  fields { id: Id; label: Text(1..60); released: Bool }
+  rows read when released = true
+  aggregate stationCount: Int { source Station; sourceAccess countVisibleStations; groupKey survey; where published = true; callerFilter none; rowOutput none; release count }
+  expose read {
+    select id, label, stationCount
+    sort id
+    budget { rows 10; depth 1; deadline 2s; cost 200 }
+  }
+}
+resource Station {
+  fields { id: Id; survey: Survey; name: Text(1..80); risk: Int(0..100); observedDay: Int(1..366); published: Bool }
+  rows read when published = true and survey.released = true
+  aggregate findings: Int { source Finding; sourceAccess countVerifiedFindings; groupKey station; where verified = true and disclosed = true; callerFilter none; rowOutput none; release count }
+  expose read {
+    select id, survey, name, risk, observedDay, findings
+    filter survey.eq, id.eq
+    sort risk, findings, observedDay, id
+    budget { rows 10; depth 1; deadline 2s; cost 1000; offset 30 }
+  }
+}
+resource Finding {
+  fields { id: Id; station: Station; verified: Bool; disclosed: Bool }
+  rows read when disclosed = true and station.published = true and station.survey.released = true
+}
