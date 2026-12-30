@@ -288,6 +288,62 @@ async fn the_operator_sections_an_adapter_lacks_are_reported_with_the_codes_serv
     assert!(!codes(&report).contains(&"PRIVACY_UNSUPPORTED".to_owned()), "{report}");
 }
 
+/// The public CLI and both built adapters must use the same auth admission before opening a DB or JWKS.
+#[tokio::test]
+async fn auth_shape_preflight_matches_serve_without_provider_or_database_io() {
+    let fx = Fixture::new();
+    let definition = fx.definition("auth-shape.aip", PLAIN);
+    std::fs::write(
+        fx.path("mapping.json"),
+        json!({"schema":"business","tables":{"Item":{"table":"item","columns":{"id":"id","name":"name"}}}}).to_string(),
+    )
+    .unwrap();
+    let missing_db_env = format!("AIP_PF_MISSING_{}", uuid::Uuid::new_v4().simple());
+    assert!(std::env::var_os(&missing_db_env).is_none());
+    let valid_auth = json!({"issuer":"https://issuer.example", "audience":"aip-api", "jwks":{"kind":"file","path":"missing.json"}});
+    let mut invalid = Vec::new();
+    for (field, value) in [
+        ("issuer", json!("http://redaction-marker.example")),
+        ("audience", json!("")),
+        ("jwks", json!({"kind":"file","path":""})),
+        ("jwks", json!({"kind":"https","url":"http://redaction-marker.example/keys"})),
+        ("provisioning", json!({"enabled":true,"actor_resource":"invalid actor"})),
+    ] {
+        let mut auth = valid_auth.clone();
+        auth[field] = value;
+        invalid.push(auth);
+    }
+    let adapters = if cfg!(feature = "mysql") { &["postgres", "mysql"][..] } else { &["postgres"][..] };
+    for adapter in adapters {
+        let base = |auth: Value| {
+            let mut extra = json!({"database_adapter":adapter,"database_url_env":missing_db_env,"auth":auth});
+            if *adapter == "mysql" {
+                extra["external_mapping"] = json!("mapping.json");
+            }
+            extra
+        };
+        for auth in &invalid {
+            let config = fx.config("auth-invalid.json", base(auth.clone()));
+            let (code, report) = fx.preflight(&definition, &["--config", config.to_str().unwrap()]);
+            assert_eq!(code, 1, "{report}");
+            let problems = report["blocking"].as_array().unwrap();
+            let matching: Vec<_> = problems.iter().filter(|p| p["code"] == "AUTH_CONFIG").collect();
+            assert_eq!(matching.len(), 1, "{report}");
+            let refusal = fx.serve_refusal(&definition, &config).await.expect("serve must reject an invalid auth shape");
+            assert_eq!(refusal["code"], "AUTH_CONFIG", "{refusal}");
+            assert_eq!(refusal["message"], matching[0]["message"], "preflight and serve share the diagnostic");
+            assert!(!report.to_string().contains("redaction-marker"));
+            assert!(!refusal.to_string().contains("redaction-marker"));
+        }
+        // A valid shape with an absent key file and DB may still be operationally blocked, but is not an auth shape error.
+        let config = fx.config("auth-valid.json", base(valid_auth.clone()));
+        let (_, report) = fx.preflight(&definition, &["--config", config.to_str().unwrap()]);
+        assert!(!codes(&report).contains(&"AUTH_CONFIG".to_owned()), "{report}");
+        let refusal = fx.serve_refusal(&definition, &config).await.expect("the DB is not configured");
+        assert_ne!(refusal["code"], "AUTH_CONFIG", "{refusal}");
+    }
+}
+
 #[tokio::test]
 async fn what_the_server_only_notices_at_start_or_at_the_first_request_is_blocked_by_the_preflight() {
     let fx = Fixture::new();
