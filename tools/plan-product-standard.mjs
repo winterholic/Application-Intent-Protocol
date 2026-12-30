@@ -18,7 +18,13 @@ if (flags.some(flag=>flag!=="--json") || flags.length>1) {
       console.log(queue.disclaimer);
       console.log("Tasks: "+queue.taskCount+"; open P0: "+queue.openP0.length);
       console.log("Lanes: "+JSON.stringify(queue.byLane));
-      for(const batch of queue.batches) console.log("Batch "+batch.group+" ("+batch.taskIds.length+", P0 "+batch.p0+"): "+batch.taskIds.join(", "));
+      for(const batch of queue.batches) {
+        console.log("Batch "+batch.group+" ("+batch.taskIds.length+", P0 "+batch.p0+")");
+        for(const id of batch.taskIds) {
+          const task=queue.taskMap[id];
+          console.log("  "+id+" ["+task.lane+"] "+task.title+" — "+task.acceptance+" / "+task.verification);
+        }
+      }
       console.log("Explicitly blocked/deferred: "+JSON.stringify(queue.blocked));
       console.log("Completed tasks with outstanding prerequisites: "+JSON.stringify(queue.completedWithOutstandingPrerequisites));
     }
