@@ -29,9 +29,9 @@ use std::{
 const MAX_JWKS_BYTES: usize = 64 * 1024;
 const MAX_KEYS: usize = 32;
 pub const MAX_ID_TOKEN_BYTES: usize = 16 * 1024;
-const DEFAULT_LEEWAY: Duration = Duration::from_secs(60);
+pub const DEFAULT_LEEWAY: Duration = Duration::from_secs(60);
 const MAX_LEEWAY: Duration = Duration::from_secs(300);
-const DEFAULT_MAX_AGE: Duration = Duration::from_secs(600);
+pub const DEFAULT_MAX_AGE: Duration = Duration::from_secs(600);
 const DEFAULT_JWKS_MIN_REFRESH: Duration = Duration::from_secs(30);
 const JWKS_TTL: Duration = Duration::from_secs(3600);
 
@@ -71,6 +71,11 @@ pub struct IdTokenConfig {
 }
 
 impl IdTokenConfig {
+    pub fn valid_policy(issuer: &str, leeway: Duration, max_age: Duration) -> bool {
+        !issuer.is_empty() && issuer.len() <= 512 && leeway <= MAX_LEEWAY
+            && !max_age.is_zero() && max_age <= Duration::from_secs(3600)
+    }
+
     pub fn new(issuer: &str, jwks_url: &str, jwks_resolved: Vec<SocketAddr>) -> Self {
         Self {
             issuer: issuer.to_owned(),
@@ -180,12 +185,7 @@ impl IdTokenVerifier {
         allow_loopback: bool,
         allow_private_networks: bool,
     ) -> Result<Self, crate::integrations::Error> {
-        if config.issuer.is_empty()
-            || config.issuer.len() > 512
-            || config.leeway > MAX_LEEWAY
-            || config.max_age.is_zero()
-            || config.max_age > Duration::from_secs(3600)
-        {
+        if !IdTokenConfig::valid_policy(&config.issuer, config.leeway, config.max_age) {
             return Err(crate::integrations::Error::InvalidConfiguration);
         }
         let url = vet_destination(&config.jwks_url, &config.jwks_resolved, allow_loopback, allow_private_networks)?;

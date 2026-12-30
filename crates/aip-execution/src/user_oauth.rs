@@ -42,6 +42,9 @@ use id_token::{IdTokenConfig, IdTokenVerifier};
 pub const MIN_FLOW_TTL: Duration = Duration::from_secs(30);
 pub const MAX_FLOW_TTL: Duration = Duration::from_secs(3600);
 pub const DEFAULT_FLOW_TTL: Duration = Duration::from_secs(600);
+pub const DEFAULT_PROVIDER_TIMEOUT: Duration = Duration::from_secs(10);
+pub const MAX_PROVIDER_TIMEOUT: Duration = Duration::from_secs(60);
+pub const MAX_DNS_REFRESH: Duration = Duration::from_secs(86_400);
 /// Pending authorizations one principal may hold; the oldest expire on their own, further ones are refused.
 pub const MAX_PENDING_FLOWS: usize = 10;
 /// Default period of the background re-resolution of a provider's token, revocation and JWKS hosts (HTTP-11 mechanism).
@@ -305,6 +308,68 @@ fn valid_scope_token(scope: &str) -> bool {
     !scope.is_empty() && scope.len() <= 128 && scope.bytes().all(|byte| (0x21..=0x7e).contains(&byte) && byte != b'"' && byte != b'\\')
 }
 
+/// Pure operator policy shared by configuration preflight and runtime construction.
+pub struct ProviderPolicy<'a> {
+    pub name: &'a str,
+    pub authorize_url: &'a str,
+    pub redirect_uri: &'a str,
+    pub scopes: &'a [String],
+    pub allow_loopback: bool,
+    pub timeout: Duration,
+    pub flow_ttl: Duration,
+    pub dns_refresh: Duration,
+    pub requires_id_token: bool,
+}
+
+impl ProviderPolicy<'_> {
+    /// Returns the parsed browser destination; server-side destinations are
+    /// resolved and vetted separately by the existing pinned-client path.
+    pub fn validate(&self) -> Result<Url, &'static str> {
+        if !valid_provider_name(self.name) {
+            return Err("provider.name");
+        }
+        if self.scopes.len() > 32 || !self.scopes.iter().all(|scope| valid_scope_token(scope))
+            || (self.requires_id_token && !self.scopes.iter().any(|scope| scope == "openid"))
+        {
+            return Err("provider.scopes");
+        }
+        if !(MIN_FLOW_TTL..=MAX_FLOW_TTL).contains(&self.flow_ttl) {
+            return Err("provider.flow_ttl_seconds");
+        }
+        if self.timeout.is_zero() || self.timeout > MAX_PROVIDER_TIMEOUT {
+            return Err("provider.timeout_ms");
+        }
+        if self.dns_refresh > MAX_DNS_REFRESH {
+            return Err("provider.dns_refresh_seconds");
+        }
+        let authorize = Url::parse(self.authorize_url).map_err(|_| "provider.authorize_url")?;
+        let scheme_ok = |url: &Url| {
+            url.scheme() == "https" || (self.allow_loopback && url.scheme() == "http" && is_loopback_host(url))
+        };
+        if authorize.query().is_some() || authorize.fragment().is_some()
+            || !authorize.username().is_empty() || authorize.password().is_some()
+            || authorize.host_str().is_none() || !scheme_ok(&authorize)
+        {
+            return Err("provider.authorize_url");
+        }
+        let redirect = Url::parse(self.redirect_uri).map_err(|_| "provider.redirect_uri")?;
+        if redirect.fragment().is_some() || !scheme_ok(&redirect) || self.redirect_uri.len() > 2048 {
+            return Err("provider.redirect_uri");
+        }
+        Ok(authorize)
+    }
+}
+
+impl ProviderConfig {
+    fn policy(&self) -> ProviderPolicy<'_> {
+        ProviderPolicy {
+            name: &self.name, authorize_url: &self.authorize_url, redirect_uri: &self.redirect_uri,
+            scopes: &self.scopes, allow_loopback: self.allow_loopback, timeout: self.timeout,
+            flow_ttl: self.flow_ttl, dns_refresh: self.dns_refresh, requires_id_token: self.id_token.is_some(),
+        }
+    }
+}
+
 impl UserOAuth {
     pub fn new(providers: Vec<ProviderConfig>, key: DataKey, schema: &str) -> Result<Self, Error> {
         if providers.is_empty() || providers.len() > 32 || schema.is_empty() || schema.len() > 256 {
@@ -312,41 +377,12 @@ impl UserOAuth {
         }
         let mut map = HashMap::new();
         for config in providers {
-            if !valid_provider_name(&config.name)
-                || config.client_id.is_empty()
-                || config.client_id.len() > 512
-                || config.client_secret.is_empty()
-                || config.client_secret.len() > 8192
-                || config.scopes.len() > 32
-                || !config.scopes.iter().all(|scope| valid_scope_token(scope))
-                || !(MIN_FLOW_TTL..=MAX_FLOW_TTL).contains(&config.flow_ttl)
-                || config.timeout.is_zero()
-                || config.timeout > Duration::from_secs(60)
-                || config.dns_refresh > Duration::from_secs(86_400)
-                // An OpenID Provider is only usable with the `openid` scope, or it would never return an ID token.
-                || (config.id_token.is_some() && !config.scopes.iter().any(|scope| scope == "openid"))
+            if config.client_id.is_empty() || config.client_id.len() > 512
+                || config.client_secret.is_empty() || config.client_secret.len() > 8192
             {
                 return Err(Error::InvalidInput);
             }
-            let authorize = Url::parse(&config.authorize_url).map_err(|_| Error::InvalidInput)?;
-            // The authorization URL is shown to the user's browser, not fetched by the server, but it still has to be https
-            // (or loopback for tests) and carry nothing that could be mistaken for the parameters we add.
-            if authorize.query().is_some()
-                || authorize.fragment().is_some()
-                || !authorize.username().is_empty()
-                || authorize.password().is_some()
-                || authorize.host_str().is_none()
-                || !(authorize.scheme() == "https" || (config.allow_loopback && authorize.scheme() == "http" && is_loopback_host(&authorize)))
-            {
-                return Err(Error::InvalidInput);
-            }
-            let redirect = Url::parse(&config.redirect_uri).map_err(|_| Error::InvalidInput)?;
-            if redirect.fragment().is_some()
-                || !(redirect.scheme() == "https" || (config.allow_loopback && redirect.scheme() == "http" && is_loopback_host(&redirect)))
-                || config.redirect_uri.len() > 2048
-            {
-                return Err(Error::InvalidInput);
-            }
+            let authorize = config.policy().validate().map_err(|_| Error::InvalidInput)?;
             let token_url = vet_destination(&config.token_url, &config.token_resolved, config.allow_loopback, config.allow_private_networks)
                 .map_err(|_| Error::InvalidInput)?;
             let token_client = pinned_client(&token_url, &config.token_resolved, config.timeout).map_err(|_| Error::InvalidInput)?;

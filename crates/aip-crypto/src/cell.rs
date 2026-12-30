@@ -40,9 +40,14 @@ pub enum Error {
 }
 
 impl DataKey {
+    /// Validate frame identity metadata without reading or constructing a secret.
+    pub fn valid_identity(id: &str, version: u32) -> bool {
+        valid_id(id) && version != 0
+    }
+
     pub fn new(id: &str, version: u32, key: [u8; 32]) -> Result<Self, Error> {
         let key = Zeroizing::new(key);
-        if !valid_id(id) || version == 0 {
+        if !Self::valid_identity(id, version) {
             return Err(Error::InvalidInput);
         }
         Ok(Self { id: id.into(), version, key })

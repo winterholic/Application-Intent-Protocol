@@ -1670,6 +1670,11 @@ fn validate_configuration(config: &Config) -> Result<(), Value> {
     if let Some(credentials) = &config.credentials {
         credentials.checked_refresh_seconds().map_err(|reason| error("CREDENTIALS_CONFIG", reason))?;
     }
+    if let Some(oauth) = &config.user_oauth
+        && let Some(problem) = user_oauth_config::shape_problem(oauth)
+    {
+        return Err(error("USER_OAUTH_CONFIG", &problem));
+    }
     if !config.listen.ip().is_loopback() {
         return Err(error("BAD_LISTEN", "TLS reverse proxy 뒤의 loopback listener가 필요함"));
     }

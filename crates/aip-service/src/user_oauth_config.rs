@@ -4,8 +4,8 @@
 use super::{OAuthClientAuth, error, resolve_destination, secrets, valid_env_name};
 use aip_crypto::cell::DataKey;
 use aip_execution::user_oauth::{
-    ProviderConfig, UserOAuth,
-    id_token::{IdTokenAlgorithm, IdTokenConfig},
+    ProviderConfig, ProviderPolicy, UserOAuth, DEFAULT_FLOW_TTL, DEFAULT_DNS_REFRESH, DEFAULT_PROVIDER_TIMEOUT,
+    id_token::{IdTokenAlgorithm, IdTokenConfig, DEFAULT_LEEWAY, DEFAULT_MAX_AGE},
 };
 use base64::Engine as _;
 use serde::Deserialize;
@@ -56,13 +56,13 @@ pub struct IdTokenSection {
 }
 
 fn default_leeway() -> u64 {
-    60
+    DEFAULT_LEEWAY.as_secs()
 }
 fn default_max_age() -> u64 {
-    600
+    DEFAULT_MAX_AGE.as_secs()
 }
 fn default_dns_refresh() -> u64 {
-    300
+    DEFAULT_DNS_REFRESH.as_secs()
 }
 fn default_key_id() -> String {
     "user-oauth".into()
@@ -71,10 +71,10 @@ fn default_key_version() -> u32 {
     1
 }
 fn default_timeout_ms() -> u64 {
-    10_000
+    DEFAULT_PROVIDER_TIMEOUT.as_millis() as u64
 }
 fn default_flow_ttl() -> u64 {
-    600
+    DEFAULT_FLOW_TTL.as_secs()
 }
 
 #[derive(Deserialize)]
@@ -125,22 +125,40 @@ pub(crate) fn shape_problem(config: &UserOAuthConfig) -> Option<String> {
     if config.previous_keys.len() > 8 || config.previous_keys.iter().any(|key| !valid_env_name(&key.encryption_key_env)) {
         return Some("previous_keys는 8개 이하이고 대문자·숫자·'_'로 된 환경 변수 이름이어야 함".into());
     }
-    for provider in &config.providers {
-        if !valid_env_name(&provider.client_id_env) || !valid_env_name(&provider.client_secret_env) {
-            return Some(format!("'{}': client_id_env·client_secret_env는 대문자·숫자·'_'로 된 환경 변수 이름이어야 함", provider.name));
+    let mut key_names = std::collections::HashSet::new();
+    for (id, version) in std::iter::once((config.key_id.as_str(), config.key_version))
+        .chain(config.previous_keys.iter().map(|key| (key.key_id.as_str(), key.key_version)))
+    {
+        if !DataKey::valid_identity(id, version) || !key_names.insert((id, version)) {
+            return Some("key_id·key_version이 올바르지 않거나 중복됨".into());
         }
-        if provider.dns_refresh_seconds > 86_400 {
-            return Some(format!("'{}': dns_refresh_seconds는 0(끔) 또는 1~86400이어야 함", provider.name));
+    }
+    let mut names = std::collections::HashSet::new();
+    for (index, provider) in config.providers.iter().enumerate() {
+        let problem = |field: &str| format!("providers[{index}].{field} 설정이 올바르지 않음");
+        if !valid_env_name(&provider.client_id_env) || !valid_env_name(&provider.client_secret_env) {
+            return Some(problem("client_id_env·client_secret_env"));
+        }
+        if !names.insert(provider.name.as_str()) {
+            return Some(problem("name (duplicate)"));
+        }
+        let policy = ProviderPolicy {
+            name: &provider.name, authorize_url: &provider.authorize_url, redirect_uri: &provider.redirect_uri,
+            scopes: &provider.scopes, allow_loopback: provider.allow_loopback,
+            timeout: Duration::from_millis(provider.timeout_ms),
+            flow_ttl: Duration::from_secs(provider.flow_ttl_seconds),
+            dns_refresh: Duration::from_secs(provider.dns_refresh_seconds),
+            requires_id_token: provider.id_token.is_some(),
+        };
+        if let Err(field) = policy.validate() {
+            return Some(problem(field.strip_prefix("provider.").unwrap_or(field)));
         }
         if let Some(oidc) = &provider.id_token {
-            if oidc.leeway_seconds > 300 || oidc.max_age_seconds == 0 || oidc.max_age_seconds > 3600 {
-                return Some(format!("'{}': id_token.leeway_seconds는 0~300, max_age_seconds는 1~3600이어야 함", provider.name));
+            if !IdTokenConfig::valid_policy(&oidc.issuer, Duration::from_secs(oidc.leeway_seconds), Duration::from_secs(oidc.max_age_seconds)) {
+                return Some(problem("id_token.issuer·leeway_seconds·max_age_seconds"));
             }
             if !oidc.algorithms.iter().all(|alg| matches!(alg.as_str(), "RS256" | "ES256")) {
-                return Some(format!("'{}': id_token.algorithms는 RS256, ES256만 허용함", provider.name));
-            }
-            if !provider.scopes.iter().any(|scope| scope == "openid") {
-                return Some(format!("'{}': id_token을 쓰려면 scopes에 openid가 있어야 함", provider.name));
+                return Some(problem("id_token.algorithms (RS256, ES256)"));
             }
         }
     }
@@ -231,4 +249,75 @@ fn data_key(env: &str, key_id: &str, version: u32) -> Result<DataKey, Value> {
         .ok_or_else(|| error("USER_OAUTH_CONFIG", "user_oauth 암호화 키는 base64로 인코딩한 32바이트여야 함(값은 출력하지 않음)"))?;
     DataKey::new(key_id, version, decoded)
         .map_err(|_| error("USER_OAUTH_CONFIG", "user_oauth key_id는 [A-Za-z0-9._-] 64자 이하이고 key_version은 1 이상이어야 함"))
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn fixture() -> UserOAuthConfig {
+        serde_json::from_value(json!({
+            "encryption_key_env":"OAUTH_DATA_KEY",
+            "providers":[{
+                "name":"fixture", "authorize_url":"https://idp.example.test/authorize",
+                "token_url":"https://idp.example.test/token",
+                "client_id_env":"OAUTH_CLIENT_ID", "client_secret_env":"OAUTH_CLIENT_SECRET",
+                "redirect_uri":"https://app.example.test/callback?source=fixture",
+                "scopes":["openid"],
+                "id_token":{"issuer":"https://idp.example.test","jwks_url":"https://idp.example.test/jwks"}
+            }]
+        })).unwrap()
+    }
+
+    #[test]
+    fn defaults_and_partial_overrides_follow_runtime_policy() {
+        let mut c = fixture();
+        assert!(shape_problem(&c).is_none());
+        let p = &mut c.providers[0];
+        assert_eq!(p.flow_ttl_seconds, DEFAULT_FLOW_TTL.as_secs());
+        assert_eq!(p.dns_refresh_seconds, DEFAULT_DNS_REFRESH.as_secs());
+        assert_eq!(p.timeout_ms, DEFAULT_PROVIDER_TIMEOUT.as_millis() as u64);
+        let oidc = p.id_token.as_ref().unwrap();
+        assert_eq!(oidc.leeway_seconds, DEFAULT_LEEWAY.as_secs());
+        assert_eq!(oidc.max_age_seconds, DEFAULT_MAX_AGE.as_secs());
+        p.dns_refresh_seconds = 0;
+        p.flow_ttl_seconds = 30;
+        assert!(shape_problem(&c).is_none());
+    }
+
+    #[test]
+    fn preflight_refuses_invalid_provider_policy_before_io() {
+        let edits: [fn(&mut UserOAuthProviderConfig); 8] = [
+            |p| p.name.clear(),
+            |p| p.timeout_ms = 0,
+            |p| p.flow_ttl_seconds = 3601,
+            |p| p.dns_refresh_seconds = 86401,
+            |p| p.scopes.clear(),
+            |p| p.authorize_url = "not a URL".into(),
+            |p| p.id_token.as_mut().unwrap().max_age_seconds = 0,
+            |p| p.id_token.as_mut().unwrap().issuer.clear(),
+        ];
+        for edit in edits {
+            let mut c = fixture();
+            edit(&mut c.providers[0]);
+            assert!(shape_problem(&c).is_some());
+        }
+    }
+
+    #[test]
+    fn provider_and_key_identity_metadata_are_checked_without_secrets() {
+        let mut c = fixture();
+        c.previous_keys.push(PreviousKeyConfig {
+            encryption_key_env: "OLD_KEY".into(), key_id: c.key_id.clone(), key_version: c.key_version,
+        });
+        assert!(shape_problem(&c).is_some());
+        c.previous_keys[0].key_version = 2;
+        assert!(shape_problem(&c).is_none());
+        c.previous_keys[0].key_version = 0;
+        assert!(shape_problem(&c).is_some());
+        let mut c = fixture();
+        c.providers.push(fixture().providers.remove(0));
+        assert!(shape_problem(&c).unwrap().contains("duplicate"));
+    }
 }
