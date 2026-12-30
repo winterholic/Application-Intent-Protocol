@@ -34,6 +34,9 @@ EXPLICIT_SOURCE_FILES = (
     "spikes/spike-v1-fixture/fixture/recruitment.aip",
     "spikes/spike-v4-worker/extensions/recruitment.mjs",
     "spikes/spike-v4-worker/extensions/recruitment.py",
+    "engine/aip-definition/src/syntax_card.rs",
+    "engine/aip-definition/examples/sensor-network.aip",
+    "engine/aip-definition/examples/equipment-maintenance.aip",
     "engine/aip-worker/src/bootstrap.rs",
     "engine/aip-worker/src/lib.rs",
     "engine/aip-worker/workers/worker.mjs",
@@ -264,6 +267,13 @@ class BundleTests(unittest.TestCase):
             self.assertIn(path, paths)
             self.assertTrue((ROOT / path).is_file())
         self.assertFalse(any(path.startswith("spikes/spike-v4-worker/workers/") for path in paths))
+        for path in ("engine/aip-definition/src/syntax_card.rs",
+                     "engine/aip-definition/examples/sensor-network.aip",
+                     "engine/aip-definition/examples/equipment-maintenance.aip",
+                     "spikes/spike-v1-fixture/fixture/recruitment.aip",
+                     "prototype/example/app.aip"):
+            self.assertIn(path, paths)
+            self.assertTrue((ROOT / path).is_file())
 
     def test_sdk_pack_filename_must_be_expected_basename(self):
         spec = __import__("importlib.util", fromlist=["spec_from_file_location"]).spec_from_file_location(

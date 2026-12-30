@@ -104,6 +104,48 @@
       "tsModule": "7fb81f82cb4eab9075a1336231489bbd0b4346622246011910fd7ffe47c4eac6"
     }
   },
+  "engine/aip-definition/examples/equipment-maintenance.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "1ac001e53ebf7c5050ff64dbec91ba7fd6cb529b89804d90d97fa23a0ace5fd7",
+      "apply": "bef1909d972e1cc474ecd4c9d0868c218cc1b6b7102d520c869fdfb98ce9c2dc",
+      "extensions": "fc8afc0918c831c81679a7b1b2909ab21a2cb5c8dcf6fcc0071534012f567f29",
+      "tsModule": "e1d4afe8e1e0e426948d68a1f0a2470ea4d769cf37219a24bd6a1fa39a0f2d9e"
+    },
+    "executionDigest": "168090154078d54a9077c3beae268ed4010513bb1a4daa19dee9f0786a3f7860",
+    "legacy": {
+      "all-extensions": "09785d7bcdad8f526f16d25e566557fd674951e78732be4ddf4ebf6a08f116b5",
+      "apply": "745223e9a90aad58ad654ad1a3524b7e0391239b5c740361ffc8655e66331784",
+      "extensions": "ef60dae31562393c5b97dba89dfb19d426f9a4484516f6de94f1e2bbc8244a65",
+      "tsModule": "9f6d9a65b1f504e64a07e3edd95a6b0df970d839eb564be7e62b774b765ac801"
+    },
+    "safe-number-v13": {
+      "all-extensions": "a514b8d1ecc3d1a133f0f570fa8b8baefc8bba2c710059fc3350dee002ad007c",
+      "apply": "1eee42fd0f5f7eeb5ec77f4a98ccba074e544055047b24057affdeadc7f9937a",
+      "extensions": "7c6d86aa21b0e5aaf86f005c403db6ad3ab7f1d2d1a3b6dd90a71f47e0a7aa3d",
+      "tsModule": "2b041bfae4ca4f44ff6985ffa4c93c71c1feb3135f7e5816345af2edc288a99e"
+    }
+  },
+  "engine/aip-definition/examples/sensor-network.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "c899c2a11b952a1cb2d0e2c370e7fb978921b4638bcf2e176ec688d3c89afc84",
+      "apply": "b9e74359ffae171bc9b0743741c0a4629967e0c10ff804d52b0ce748b50d5196",
+      "extensions": "c899c2a11b952a1cb2d0e2c370e7fb978921b4638bcf2e176ec688d3c89afc84",
+      "tsModule": "13696c22f12334dcc666fa906163c1a3db695c7e54e7c320800bc4325aab74d9"
+    },
+    "executionDigest": "c0e0300d4e7b4609b73c220e088e53203c9618b9340a1c5a59cf5e5e62f53df6",
+    "legacy": {
+      "all-extensions": "979dfe1587006bfcf536ee8c99e7aaf01bccd914d0e5e39f31c96e033c236678",
+      "apply": "bc371db62abb6b63812732dd0230c0851d1efb9ca91889200639dffb32b5ef68",
+      "extensions": "979dfe1587006bfcf536ee8c99e7aaf01bccd914d0e5e39f31c96e033c236678",
+      "tsModule": "d0294f3ea60c9796e4af4a65bda881551b18c5e6a51c13372b587ec354b2b86a"
+    },
+    "safe-number-v13": {
+      "all-extensions": "122451deee2451ba93d5ee1f8502055ebb606698ca58b2bf301e7e9e120cecf2",
+      "apply": "3807f673ccbfa717a90727b9f82cbedab244fb41d234709c94bc86c01aad9be2",
+      "extensions": "122451deee2451ba93d5ee1f8502055ebb606698ca58b2bf301e7e9e120cecf2",
+      "tsModule": "697b49ebe8f0be80fb9a314280063d4304d509f0fd4e3e3950e853f5073baf45"
+    }
+  },
   "plan-docs/1.0-product-standard/evidence/LANG-03-ordinary-compose-forms/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "d960983eb889001bea12972a18b04a4b7e78cb1f45dfde085b7712bcae095b01",

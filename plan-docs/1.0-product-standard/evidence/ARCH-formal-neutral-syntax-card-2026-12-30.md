@@ -1,0 +1,30 @@
+# ARCH / CLEAN — formal definition syntax card inputs (2026-12-30)
+
+Status: scoped implementation and validation PASS; final linked product build, MySQL / managed Worker and complete RC remain separate. This is not a completed 103-item checklist or release approval.
+
+The documented no-argument `render_markdown()` API embedded two historical recruitment/prototype inputs directly in the normal definition library. This made the product-generated syntax contract and explicit package requirements depend on historical application files. The canonical owner now stores two independently authored, domain-neutral examples: sensor-network and equipment-maintenance. The examples cover public/default counts, relation traversal and nullable relation, enum membership, conditional certificate validity/existence, masking, limit/invariant, transition, read/write/job extensions, multi-field patch, budget and repeat semantics. They were independently designed rather than renaming/copying application fixtures. Existing historical regression examples and demo/package selectors remain.
+
+Source-only proof checkpoint b022485ca32cd7e4456d869fa174ebe601de5574, original baseline f422ac03e1514b7b764e33124f9695a095219f59, source tree 855e7da30a54016b3abe1b0ad43d03accdd6c90c. The later composed commit preserves these exact ten source blobs:
+- `engine/aip-definition/src/syntax_card.rs` `d0b32cee2de45f960b0fa37e32c4678747f0b8dd`
+- `engine/aip-definition/examples/sensor-network.aip` `75d1f8bc772bd479461d592fbae044c957728758`
+- `engine/aip-definition/examples/equipment-maintenance.aip` `e96b0ffbba7d16fba486bd65a08c6b13b2ce10dc`
+- `spec/definition-syntax.md` `13fa5acbdf980217fc09b3415bf79028265edbc3`
+- `spikes/spike-v1-fixture/tests/diagnostics.rs` `ad60a884256d4e56bb1404c9f794cef0468d5e10`
+- `product/tools/package.mjs` `2580f62e7502516beefe66bfa29bb395c5e37ba6`
+- `product/tools/embedded-inputs.mjs` `9c5fac356f2f4ac0f6ce112804df8deadd2e6b9f`
+- `product/tests/package-boundaries.test.mjs` `bab4360bad853b2f78c9c8147b3b502d94826e43`
+- `prototype/tools/build-bundle.py` `e249648cff0ad3ee7ab5f66afec37d5d9a421163`
+- `prototype/tests/test_bundle.py` `c855cda6b1a162dcf5661ec3ab56518b50983a10`
+
+## Exact implementation and actual local tests
+
+- Baseline native generator output matched the tracked old document byte-for-byte. Actual candidate compiler/generator regenerated the tracked card. All bytes before the first worked-example heading are identical; only two fenced worked examples changed. Candidate generated SHA-256 `34a2906f5659ccdd2f833771802be8a447cb50f2546040c094e90b7443edb7b2`, baseline `03f31034bd53334ebf6a251e5dc97d2b37ae57b440f11ac2916577e97268f990`.
+- Actual native Rust differential probes against old and new definition compiler returned the same four parser/semantic results, both historical and both new independent examples; each output SHA-256 `3b5950585ecd5728e0a105e869303a5b3d9a7b36ced9857d92829f156ec83c4f`. Both new examples compile with their intended semantic facts.
+- Initial diagnostics 29/31: two existing tests attempted now-absent historical source directories after earlier formal promotion; no parser regression. They were retargeted to current formal definition and dev-check source directories, without weakening their assertions. Actual native diagnostics after correction 31/31 PASS, log `a15d2039e1e0745bd6a9cc1b1f3086709317726b4b460b5a23a9ca69b3b59f8d`. Direct rustc built the exact formal definition library against the cached actual Cargo dependency hashes/flags, not a full locked Cargo product link; compiler log `c8a9510d19ec582b465fba7653e0e50b3fd083e91ca4d9d13feea2e37add0c4e`.
+- Isolated, byte-identical copied formal definition source with both historical example paths absent successfully compiled non-test native library and linked canonical render probe. Output matched candidate exact SHA above. This proves no normal definition code path requires either historical path. Isolated native rlib SHA-256 `6e921311bbad6c71be51a54ca7531a421b5ef32b8792cc89bb6700b7544cd4a6`. No historical file removed from the shared repository.
+- Formal package registry now requires all three canonical syntax-card source inputs. Required inventory/missing-source/mutation tests preserve previous coverage. Product package no longer explicitly requires obsolete recruitment source; controlled removal before package execution passes while all three formal inputs and the actual historical prototype example retained in its demo package remain present. Historical prototype's separate source manifest adds the new sources and retains its historical requirements. Actual combined Node app/product package test 169/169 PASS (141s), log SHA-256 `b033a4e93c806797520b8bb7eade982e22664fb761ab831db72c2d0740a6e75a`. Fixtures mock native engine builds while actual package/lock behavior is exercised. Historical prototype portable subset 4/4 PASS (log `fcf0ff283ea07284be75b1e8c40ae502cd55a6b91aac70b49cb512abcfd8401f`); Mac-only full bundle NOT_RUN on Linux, original gate retained.
+- Existing cfg(test) historical regression imports, demo contents, and mandatory selectors remain. This is a product source ownership correction, not a claim that all historical source has already been removed.
+
+Normal golden corpus pins for both new .aip paths must accompany integration, regenerated by the independent canonical SDK generator and compared with previous pins. No hand-written pin changes or acceptance change. Full RC, release gate, production deployments and user data remain unaffected.
+
+Independent normal generator verified 166→168, exactly two added paths, zero removed or changed retained entries in all three corpora; actual generation 4/4 and final unblessed 4/4 PASS, log SHA-256 `5aaafd953f1f82854f3b86cc68ee6236f9ab5468d417d6cfb4013cc32b10fe07`; exact blobs {"canonical-fingerprints.json":"4bed00fd853b9f757dbc0aadec967fbb82133f78","language-facts-digests.json":"8d0f0614358a46d545119e0577fb9d0f74050459","legacy-fingerprints.json":"7d8a4e2fd7b9a595426fbdb6f38b01009a3cb4d9"}.

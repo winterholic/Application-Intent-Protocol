@@ -1,0 +1,88 @@
+// Environmental observation: sites publish verified measurements, and a
+// certified steward can inspect the maintenance details of their own sensors.
+enum SensorMode { REFERENCE, ACTIVE, RETIRED }
+enum ReadingQuality { DRAFT, VERIFIED }
+enum QualificationKind { SENSOR, FIELD, OBSERVER }
+
+resource Surveyor {
+  fields { id: Id; certified: Bool }
+}
+actor Surveyor
+
+resource Qualification {
+  fields { surveyor: Surveyor; kind: QualificationKind; validUntil: Time }
+  rows read when surveyor = actor
+}
+
+resource Site {
+  fields { id: Id; steward: Surveyor; label: Text; publicData: Bool; mapLink: Url? }
+  rows read when publicData = true or steward = actor
+  expose read { select id, label, mapLink }
+}
+
+predicate siteVisible(s: Surveyor, site: Site) = site.publicData = true or site.steward = s
+predicate stewardOf(s: Surveyor, site: Site) = site.steward = s and s.certified = true and
+  exists Qualification where surveyor = s and kind in (SENSOR, FIELD) and validUntil >= now
+access visibleSensorReadings = totalOfVisible(Sensor)
+access certifiedSiteSteward(s: Surveyor, siteId: Site.Id) = stewardOf(s, siteId)
+
+limit singleReference on Sensor = atMost 1 where mode = REFERENCE
+
+resource Sensor {
+  fields {
+    id: Id
+    site: Site
+    backupSite: Site?
+    label: Text(1..80)
+    observedAt: Time
+    mode: SensorMode
+    maintenanceNote: Text?
+  }
+  rows read when siteVisible(actor, site) and mode != RETIRED
+  field maintenanceNote read when stewardOf(actor, site)
+  expose read {
+    select id, label, observedAt, mode, verifiedReadings, maintenanceNote
+    filter observedAt.gte, observedAt.lte
+    sort observedAt, id
+    traverse site { select id, label, mapLink }
+    budget { rows 40; depth 2; deadline 2s; cost 300 }
+  }
+  aggregate verifiedReadings: Int {
+    source Reading
+    sourceAccess visibleSensorReadings
+    groupKey sensor
+    where quality = VERIFIED
+    callerFilter none
+    rowOutput none
+    release count public
+  }
+  transition retire {
+    from mode = ACTIVE
+    to mode = RETIRED
+    allow stewardOf(actor, site)
+  }
+  invariant singleReference per site
+  extension read diagnostics {
+    input { siteId: Site.Id }
+    output { verifiedCount: Int }
+    access Reading.verifiedAtSite
+    effect none
+    deadline 2s
+    implementation "sensor.diagnostics"
+  }
+  docs { summary "Environmental sensor"; visibility internal }
+}
+
+resource Reading {
+  fields { id: Id; sensor: Sensor; quality: ReadingQuality; measuredAt: Time }
+  rows read when quality = VERIFIED and siteVisible(actor, sensor.site)
+  aggregate verifiedAtSite: Int {
+    input { siteId: Site.Id }
+    sourceAccess certifiedSiteSteward(actor, input.siteId)
+    where sensor.site.id = input.siteId and quality = VERIFIED
+    callerFilter none
+    rowOutput none
+    release count
+  }
+  expose aggregate verifiedAtSite
+}

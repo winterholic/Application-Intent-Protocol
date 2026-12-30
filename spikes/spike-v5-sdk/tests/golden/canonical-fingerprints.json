@@ -44,6 +44,24 @@
     "safe-number-v13/apply": "18e4d012478a3d39a290dada1cadd605c22453059f51025d038617f0d6e5676d",
     "safe-number-v13/extensions": "1a399dcd91c75aa57eb5a9988f70f6721a7c6c0600e03915ade5a1c5186625de"
   },
+  "engine/aip-definition/examples/equipment-maintenance.aip": {
+    "decimal-string-v13/all-extensions": "ed5438b721ee7c3ec2d26d777aba1b5cc40db07dd0f3d4824775d90256eee854",
+    "decimal-string-v13/apply": "c573b7dd723816dbb1152e341f999b7c1bbed9c2b0da24b860329fe7be5a5e9f",
+    "decimal-string-v13/extensions": "4a776ec23a9a0b1a9494d2d62f840b6fb044bb30f1320d0640a007896558dfca",
+    "executionDigest": "168090154078d54a9077c3beae268ed4010513bb1a4daa19dee9f0786a3f7860",
+    "safe-number-v13/all-extensions": "4ded9dd1fcce6df06abe8c9903835680d77c079417188e3a05807e8a48c4afa1",
+    "safe-number-v13/apply": "9544a2ccf91fa8579532fa1dd944261d8bbc24d816dafb293d8cef538bb3161a",
+    "safe-number-v13/extensions": "50f9426f5a22467c01323a01192aec40ee6a51c0633a9bb7a402f106ffdb6b7d"
+  },
+  "engine/aip-definition/examples/sensor-network.aip": {
+    "decimal-string-v13/all-extensions": "78fdd0f40ba8090706db3e9e4923fc37ad281c2bf7fb2e3a47052c175e50b557",
+    "decimal-string-v13/apply": "e52eb770f15fcd8b06b78d56d79acf822aa735e9366374cf00e21ed6f101c039",
+    "decimal-string-v13/extensions": "98a93d54f2624259f3d9cd79bd72a2bf8f7c403bf689181c001c0f75ccc00abd",
+    "executionDigest": "c0e0300d4e7b4609b73c220e088e53203c9618b9340a1c5a59cf5e5e62f53df6",
+    "safe-number-v13/all-extensions": "eab128d2a3d3017d372c3f1bb7ca14724e8e300b94852b0fbcc30a3c74141a66",
+    "safe-number-v13/apply": "a1418913c3c3cc7a1d2b2ce8a38814604912de3502d5fd85915b1255d764b568",
+    "safe-number-v13/extensions": "2139ab108371d90c3b0d3956daafc75dd8fd025fb0f8f07ad519801a81cce0d5"
+  },
   "plan-docs/1.0-product-standard/evidence/LANG-03-ordinary-compose-forms/app.aip": {
     "decimal-string-v13/all-extensions": "ce02c512d51c60fa684c95ae9a92b810d65e391302e63d33415f4ee548196648",
     "decimal-string-v13/apply": "fc21a606b1f466d181de44da9aa56382dabd663ec149184727f533eb597f065a",

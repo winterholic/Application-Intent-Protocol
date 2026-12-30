@@ -248,145 +248,156 @@
 ## 작성 예 1: 읽기, 정책, 집계, 관계
 
 ```aip
-// V1 의미 fixture. C B.1의 네 resource를 그대로 두고, 빠진 기호 선언만 추가했다.
-// 추가 선언(enum, actor, predicate, access, limit, School/Member/ClubMember)은 spike 가정이다.
+// Environmental observation: sites publish verified measurements, and a
+// certified steward can inspect the maintenance details of their own sensors.
+enum SensorMode { REFERENCE, ACTIVE, RETIRED }
+enum ReadingQuality { DRAFT, VERIFIED }
+enum QualificationKind { SENSOR, FIELD, OBSERVER }
 
-enum RecruitmentStatus { DRAFT, PUBLISHED, CLOSED }
-enum ApplyStatus { PENDING, APPROVE, REJECT }
-enum ClubRole { ADMIN, MANAGER, MEMBER }
-
-resource School {
-  fields { id: Id; name: Text }
+resource Surveyor {
+  fields { id: Id; certified: Bool }
 }
-resource Member {
-  fields { id: Id; school: School? }
-}
-actor Member
+actor Surveyor
 
-resource ClubMember {
-  fields { club: Club; member: Member; role: ClubRole }
-  rows read when member = actor
+resource Qualification {
+  fields { surveyor: Surveyor; kind: QualificationKind; validUntil: Time }
+  rows read when surveyor = actor
 }
 
-predicate managerOf(m: Member, c: Club) = exists ClubMember where club = c and member = m and role in (ADMIN, MANAGER)
-predicate active(r: Recruitment) = r.status = PUBLISHED and r.periodEnd >= now
-
-access fixedTotalOfVisibleRecruitment = totalOfVisible(Recruitment)
-access clubManagerOnly(a: Member, c: Club.Id) = managerOf(a, c)
-
-limit atMostOnePublished on Recruitment = atMost 1 where status = PUBLISHED
-
-resource Club {
-  fields { id: Id; name: Text; logo: Url?; school: School? }
-  rows read when school = null or school = actor.school
-  expose read { select id, name, logo }
+resource Site {
+  fields { id: Id; steward: Surveyor; label: Text; publicData: Bool; mapLink: Url? }
+  rows read when publicData = true or steward = actor
+  expose read { select id, label, mapLink }
 }
 
-resource RecruitmentBookmark {
-  fields { recruitment: Recruitment; member: Member }
-  rows read when member = actor
-}
+predicate siteVisible(s: Surveyor, site: Site) = site.publicData = true or site.steward = s
+predicate stewardOf(s: Surveyor, site: Site) = site.steward = s and s.certified = true and
+  exists Qualification where surveyor = s and kind in (SENSOR, FIELD) and validUntil >= now
+access visibleSensorReadings = totalOfVisible(Sensor)
+access certifiedSiteSteward(s: Surveyor, siteId: Site.Id) = stewardOf(s, siteId)
 
-resource Recruitment {
+limit singleReference on Sensor = atMost 1 where mode = REFERENCE
+
+resource Sensor {
   fields {
     id: Id
-    title: Text(1..100)
-    periodEnd: Time
-    status: RecruitmentStatus
-    views: Int
-    club: Club
-    internalNote: Text?
+    site: Site
+    backupSite: Site?
+    label: Text(1..80)
+    observedAt: Time
+    mode: SensorMode
+    maintenanceNote: Text?
   }
-  rows read when active(this) and
-    (club.school = null or club.school = actor.school)
-  field internalNote read when managerOf(actor, club)
+  rows read when siteVisible(actor, site) and mode != RETIRED
+  field maintenanceNote read when stewardOf(actor, site)
   expose read {
-    select id, title, periodEnd, views, bookmarkCount, internalNote
-    filter periodEnd.gte, periodEnd.lte
-    sort periodEnd, views, id
-    traverse club { select id, name, logo }
-    budget { rows 50; depth 2; deadline 2s; cost 1000 }
+    select id, label, observedAt, mode, verifiedReadings, maintenanceNote
+    filter observedAt.gte, observedAt.lte
+    sort observedAt, id
+    traverse site { select id, label, mapLink }
+    budget { rows 40; depth 2; deadline 2s; cost 300 }
   }
-  aggregate bookmarkCount: Int {
-    source RecruitmentBookmark
-    sourceAccess fixedTotalOfVisibleRecruitment
-    groupKey recruitment
+  aggregate verifiedReadings: Int {
+    source Reading
+    sourceAccess visibleSensorReadings
+    groupKey sensor
+    where quality = VERIFIED
     callerFilter none
     rowOutput none
     release count public
   }
-  transition close {
-    from status = PUBLISHED
-    to status = CLOSED
-    allow managerOf(actor, club)
+  transition retire {
+    from mode = ACTIVE
+    to mode = RETIRED
+    allow stewardOf(actor, site)
   }
-  invariant atMostOnePublished per club
-  extension read stats {
-    input { clubId: Club.Id }
-    output { approvedApplicants: Int }
-    access Apply.approvedCount
+  invariant singleReference per site
+  extension read diagnostics {
+    input { siteId: Site.Id }
+    output { verifiedCount: Int }
+    access Reading.verifiedAtSite
     effect none
     deadline 2s
-    implementation "recruitment.stats"
+    implementation "sensor.diagnostics"
   }
-  docs { summary "모집 정보"; visibility internal }
+  docs { summary "Environmental sensor"; visibility internal }
 }
 
-resource Apply {
-  fields { id: Id; recruitment: Recruitment; status: ApplyStatus }
-  rows read when managerOf(actor, recruitment.club)
-  aggregate approvedCount: Int {
-    input { clubId: Club.Id }
-    sourceAccess clubManagerOnly(actor, input.clubId)
-    where recruitment.club.id = input.clubId and status = APPROVE
+resource Reading {
+  fields { id: Id; sensor: Sensor; quality: ReadingQuality; measuredAt: Time }
+  rows read when quality = VERIFIED and siteVisible(actor, sensor.site)
+  aggregate verifiedAtSite: Int {
+    input { siteId: Site.Id }
+    sourceAccess certifiedSiteSteward(actor, input.siteId)
+    where sensor.site.id = input.siteId and quality = VERIFIED
     callerFilter none
     rowOutput none
     release count
   }
-  expose aggregate approvedCount
+  expose aggregate verifiedAtSite
 }
 ```
 
 ## 작성 예 2: 쓰기, 연산, 확장
 
 ```aip
-enum Phase { READY, DONE }
-resource Member { fields { id: Id } }
-actor Member
-operation read textLength {
-  input { text: Text(1..1000) }
-  output { length: Int(1..1000) }
+// Equipment maintenance: an engineer can annotate or finish their own
+// inspection; the same definition also describes a bounded sync and job call.
+enum InspectionPhase { PENDING, DONE }
+
+resource Engineer { fields { id: Id } }
+actor Engineer
+
+operation read estimateMinutes {
+  input { items: Int(1..100) }
+  output { minutes: Int(1..500) }
   allow actor != null
   effect none
-  deadline 2s
-  implementation "event.textLength"
+  deadline 1s
+  implementation "maintenance.estimateMinutes"
 }
-operation job textLengthJob {
-  input { text: Text(1..1000) }
-  output { length: Int(1..1000) }
+
+operation job summarizeNote {
+  input { note: Text(1..500) }
+  output { summary: Text(1..120) }
   allow actor != null
   effect none
   deadline 10s
-  implementation "event.textLength"
+  implementation "maintenance.summarizeNote"
 }
-resource Event {
-  fields { id: Id; member: Member; checked: Bool; title: Text; link: Url; phase: Phase; date: Time }
-  rows read when member = actor
-  transition mark { allow member = actor; from checked = false; to checked = true; repeat unchanged }
-  expose read {
-    select id, checked, title, link, phase, date
-    filter id.eq, title.eq, title.prefix, link.eq, phase.eq, date.eq, date.gte
-    sort id
-    budget { rows 50; depth 1; deadline 1s; cost 100 }
+
+resource Inspection {
+  fields {
+    id: Id; engineer: Engineer; completed: Bool; label: Text
+    referenceLink: Url; phase: InspectionPhase; scheduledAt: Time; note: Text?
   }
-  expose apply mark { target id, where; bulk maxRows 20 }
+  rows read when engineer = actor
+  transition finish {
+    allow engineer = actor
+    from completed = false
+    to completed = true, phase = DONE
+    repeat unchanged
+  }
+  transition annotate {
+    from true
+    allow engineer = actor
+    patch note
+  }
+  expose read {
+    select id, completed, label, referenceLink, phase, scheduledAt, note
+    filter id.eq, label.eq, label.prefix, referenceLink.eq, phase.eq, scheduledAt.eq, scheduledAt.gte
+    sort id
+    budget { rows 30; depth 1; deadline 1s; cost 80 }
+  }
+  expose apply finish { target id, where; bulk maxRows 10 }
+  expose apply annotate { target id; bulk maxRows 1 }
   extension write confirm {
-    input { id: Event.Id }
-    output { id: Event.Id; count: Int }
-    access Event.mark
+    input { inspectionId: Inspection.Id }
+    output { inspectionId: Inspection.Id; count: Int }
+    access Inspection.finish
     effect db
     deadline 2s
-    implementation "event.confirm"
+    implementation "maintenance.confirm"
   }
 }
 ```

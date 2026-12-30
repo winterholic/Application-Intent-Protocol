@@ -19,6 +19,14 @@
     "executionDigest": "e9e7f537310508c464832578bdc17dc219e7376946b8854ef742126c514111e9",
     "sourceSha256": "13f32330ea429136eee06bfff66f30d9d14c9d95194185a489aa1024d4446b07"
   },
+  "engine/aip-definition/examples/equipment-maintenance.aip": {
+    "executionDigest": "168090154078d54a9077c3beae268ed4010513bb1a4daa19dee9f0786a3f7860",
+    "sourceSha256": "e58335f562d9e82778ff6018bbe4407dacf66b1668b3a6743e606621e56b417a"
+  },
+  "engine/aip-definition/examples/sensor-network.aip": {
+    "executionDigest": "c0e0300d4e7b4609b73c220e088e53203c9618b9340a1c5a59cf5e5e62f53df6",
+    "sourceSha256": "9d288c580ca62ca9bdcf22566f1c470430313d2908053eee0317cc01dcee39bd"
+  },
   "plan-docs/1.0-product-standard/evidence/LANG-03-ordinary-compose-forms/app.aip": {
     "executionDigest": "a3b778075da845ea1be5732f646f3ad1752e0fa39d088192498b34a0cbfd6839",
     "sourceSha256": "00d65570270ba8da1b5f4ac79389b81560557902572d9602ae11c95e4d769b93"

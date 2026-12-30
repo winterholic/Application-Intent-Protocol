@@ -31,6 +31,7 @@ function fixture(t, mutation = "none", realBuilder = false) {
     }
   }
   for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "prototype/src/schema_catalog.sql", "spikes/spike-v1-fixture/fixture/recruitment.aip", "prototype/example", "product/sdk", "product/tools", "product/release.config.json", "LICENSE"]) copy(name);
+  for (const name of FORMAL_ARTIFACT_SOURCE_FILES) copy(name);
   mkdirSync(join(root, "target/debug"), { recursive: true });
   writeFileSync(join(root, "target/debug/aip"), "fixture executable\n");
   chmodSync(join(root, "target/debug/aip"), 0o755);
@@ -63,6 +64,7 @@ if (mutation === "sdk-add") writeFileSync("product/sdk/added.ts", "export const 
 if (mutation === "sdk-nested-add") { mkdirSync("product/sdk/nested"); writeFileSync("product/sdk/nested/added.ts", "export const added = true;\\n"); }
 if (mutation === "sdk-compatibility-remove") rmSync("product/sdk/compatibility.ts");
 if (mutation === "sdk-relocation") writeFileSync("product/tools/sdk-relocation.mjs", "changed relocation source\\n");
+if (mutation === "formal-doc-example") writeFileSync("engine/aip-definition/examples/sensor-network.aip", "changed formal example\\n");
 if (mutation === "native-catalog-owner") writeFileSync("engine/aip-read/src/catalog.rs", "changed catalog owner\\n");
 if (mutation === "native-bootstrap") rmSync("engine/aip-worker/src/bootstrap.rs");
 if (mutation === "native-registry") writeFileSync("product/tools/embedded-inputs.mjs", "changed registry source\\n");
@@ -155,6 +157,22 @@ test("product source manifest includes every required formal owner, artifact and
   assertManifest(root, "SOURCE_SHA256SUMS", root);
 });
 
+test("product package needs canonical doc examples, but not the historical recruitment fixture", t => {
+  const root = fixture(t);
+  const legacy = "spikes/spike-v1-fixture/fixture/recruitment.aip";
+  rmSync(join(root, legacy));
+  const result = runPackage(root);
+  assert.equal(result.status, 0, result.stderr);
+  const source = readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8");
+  assert.ok(!source.includes("  " + legacy + "\n"));
+  for (const path of ["engine/aip-definition/examples/sensor-network.aip", "engine/aip-definition/examples/equipment-maintenance.aip", "engine/aip-definition/src/syntax_card.rs", "prototype/example/app.aip"]) {
+    const digest = createHash("sha256").update(readFileSync(join(root, path))).digest("hex");
+    assert.ok(source.includes(digest + "  " + path + "\n"), path);
+  }
+  assert.deepEqual(readFileSync(join(root, "bundle/example.aip")), readFileSync(join(root, "prototype/example/app.aip")));
+  assertManifest(root, "SOURCE_SHA256SUMS", root);
+});
+
 test("formal worker owns the embedded runtime and typing artifacts without duplicate historical copies", t => {
   const names = {
     "worker.mjs": "40c5579b00cb9d4d914a69ea0ff980a5923c73156378651a33dd2d2e008cf05d",
@@ -229,6 +247,7 @@ for (const [mutation, culprit] of [
   ["sdk-compatibility-remove", "product/sdk/compatibility.ts"],
   ["sdk-relocation", "product/tools/sdk-relocation.mjs"],
   ["sdk-engine", "product/sdk/engine/cache.ts"],
+  ["formal-doc-example", "engine/aip-definition/examples/sensor-network.aip"],
   ["native-catalog-owner", "engine/aip-read/src/catalog.rs"],
   ["native-bootstrap", "engine/aip-worker/src/bootstrap.rs"],
   ["native-registry", "product/tools/embedded-inputs.mjs"],
