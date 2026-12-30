@@ -15,11 +15,9 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use ty::{ParamSpec, declared};
 
-/// Version of the wire protocol and of the shape of the contract document;
-/// separate from Core IR, which versions the meaning a contract is derived from.
-/// The major number is the compatibility boundary: within one major, the contract document only gains optional keys.
-/// COMPATIBILITY.md records the engine and SDK versions that speak each protocol.
-pub const PROTOCOL_VERSION: &str = "aip-protocol/1.0";
+/// Historical contract-generator import, backed by the shared protocol identity.
+/// The wire value and original public import path remain unchanged.
+pub use aip_protocol::PROTOCOL_VERSION;
 
 /// A callable intent as a client sees it.
 pub(crate) enum Item {
@@ -464,6 +462,7 @@ mod tests {
 
     #[test]
     fn protocol_version_declares_major_one_and_a_parseable_shape() {
+        assert_eq!(PROTOCOL_VERSION, aip_protocol::PROTOCOL_VERSION);
         let (name, number) = PROTOCOL_VERSION.split_once('/').expect("name/major.minor");
         assert_eq!(name, "aip-protocol");
         let (major, minor) = number.split_once('.').expect("major.minor");

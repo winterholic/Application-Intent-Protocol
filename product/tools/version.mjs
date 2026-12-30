@@ -80,9 +80,9 @@ export function wheelFileName(distribution = releaseConfig().pypiDistribution, v
   return `${distribution.replace(/[-_.]+/gu, "_").toLowerCase()}-${pythonVersion(version)}-py3-none-any.whl`;
 }
 
-/** crates/aip-contract의 PROTOCOL_VERSION. 호환 경계는 이 문자열의 major다. */
+/** crates/aip-protocol의 PROTOCOL_VERSION. 호환 경계는 이 문자열의 major다. */
 export function protocolVersion(root = repoRoot) {
-  const text = readFileSync(resolve(root, "crates/aip-contract/src/lib.rs"), "utf8");
+  const text = readFileSync(resolve(root, "crates/aip-protocol/src/lib.rs"), "utf8");
   const match = /pub const PROTOCOL_VERSION: &str = "(aip-protocol\/\d+\.\d+)";/u.exec(text);
   if (!match) throw new Error("PROTOCOL_VERSION을 읽지 못했습니다");
   return match[1];

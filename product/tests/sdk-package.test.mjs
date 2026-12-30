@@ -494,7 +494,7 @@ test("the compiler refuses a product SDK dependency outside its formal source ro
     mkdirSync(dirname(to), { recursive: true });
     cpSync(join(repoDir, name), to, { recursive: true });
   };
-  for (const name of ["Cargo.toml", "crates/aip-contract/src/lib.rs", "product/release.config.json",
+  for (const name of ["Cargo.toml", "crates/aip-protocol/src/lib.rs", "product/release.config.json",
     "product/sdk", "product/tools/version.mjs", "product/tools/build-sdk.mjs", "product/tools/sdk-relocation.mjs", "LICENSE"]) copy(name);
   const toolchain = join(checkout, "spikes/spike-0-ts/node_modules");
   mkdirSync(dirname(toolchain), { recursive: true });

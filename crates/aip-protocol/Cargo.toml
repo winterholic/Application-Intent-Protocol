@@ -1,0 +1,9 @@
+[package]
+publish = false
+name = "aip-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
