@@ -134,6 +134,7 @@ jobs:
           sudo apt-get install -y postgresql-client bubblewrap apparmor python3-venv
           scripts/rust-toolchain.sh install
           npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+          npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund
           # product/tests/python-type-rejection.test.mjs runs the generated Python binding through pyright strict too; without
           # pyright on PATH its two pyright cases skip, so the version is pinned here and AIP_REQUIRE_PYRIGHT below turns a missing tool into a failure.
           npm install --prefix "$RUNNER_TEMP/aip-pyright" --no-audit --no-fund --ignore-scripts pyright@1.1.414

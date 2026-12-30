@@ -112,7 +112,9 @@ jobs:
             echo "$sandbox_bin" >> "$GITHUB_PATH"
           fi
       - name: Install Node SDK test dependencies
-        run: npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+        run: |
+          npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+          npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund
       - name: Build the product CLI
         id: build_cli
         run: cargo build -p aip-cli --locked

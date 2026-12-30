@@ -66,6 +66,7 @@ jobs:
         run: |
           cargo build --release --locked -p aip-cli
           npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+          npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund
       - name: Provenance unit tests (SHA, engine and SDK mismatch fixtures)
         run: python3 verification/1.0-consumers/test_provenance.py
       - name: Install, run, migrate, and roll back both independent apps

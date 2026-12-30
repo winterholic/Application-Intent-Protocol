@@ -77,7 +77,7 @@ GRANT USAGE ON SCHEMA ${source} TO ${role},${adopter}; GRANT SELECT ON ALL TABLE
    const binding=join(consumer,`${wire}.ts`);const py=join(temp,`${wire}_binding.py`);
    assert.equal(cmd(config,['gen',app,'--wire',wire,'--out',binding]).ok,true);assert.equal(cmd(config,['gen',app,'--wire',wire,'--lang','python','--out',py]).ok,true);
    assert.match(readFileSync(py,'utf8'),/NotesId = NewType\("NotesId", str\)/);
-   run(join(root,'spikes/spike-0-ts/node_modules/.bin/tsc'),['--strict','--skipLibCheck','--target','ES2022','--module','NodeNext','--moduleResolution','NodeNext',binding],{},consumer);
+   run(join(root,'product/sdk-toolchain/node_modules/.bin/tsc'),['--strict','--skipLibCheck','--target','ES2022','--module','NodeNext','--moduleResolution','NodeNext',binding],{},consumer);
    const {contract}=await import(pathToFileURL(binding.replace(/\.ts$/,'.js')).href);
    server=spawn(cli,['service','serve',app,'--config',config],{cwd:temp,env:{...process.env,AIP_UUID_DB:runtime,AIP_UUID_MIGRATION:migration},stdio:['ignore','pipe','pipe']});
    let stderr='';server.stderr.on('data',d=>stderr+=d);const lines=createInterface({input:server.stdout});
@@ -130,7 +130,7 @@ resource Notes {fields {id: Uuid; user: Users; title: Text; archived: Bool}
    const oi=`aip_infra_${createHash('sha256').update(owned).digest('hex').slice(0,52)}`;
    sql(`INSERT INTO ${owned}.users VALUES('${owner}'); GRANT USAGE ON SCHEMA ${owned},${oi} TO ${role}; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA ${owned},${oi} TO ${role}; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA ${owned},${oi} TO ${role};`);
    assert.equal(cmd(ownedConfig,['principal','bind','--subject','owner','--actor',owner]).ok,true);
-   const ob=join(consumer,`owned-${wire}.ts`);cmd(ownedConfig,['gen',ownedApp,'--wire',wire,'--out',ob]);run(join(root,'spikes/spike-0-ts/node_modules/.bin/tsc'),['--strict','--skipLibCheck','--target','ES2022','--module','NodeNext','--moduleResolution','NodeNext',ob],{},consumer);
+   const ob=join(consumer,`owned-${wire}.ts`);cmd(ownedConfig,['gen',ownedApp,'--wire',wire,'--out',ob]);run(join(root,'product/sdk-toolchain/node_modules/.bin/tsc'),['--strict','--skipLibCheck','--target','ES2022','--module','NodeNext','--moduleResolution','NodeNext',ob],{},consumer);
    const ownedBinding=(await import(pathToFileURL(ob.replace(/\.ts$/,'.js')).href)).contract;
    server=spawn(cli,['service','serve',ownedApp,'--config',ownedConfig],{cwd:temp,env:{...process.env,AIP_UUID_DB:runtime},stdio:['ignore','pipe','pipe']});
    const ownedLines=createInterface({input:server.stdout});let ownedError='';server.stderr.on('data',d=>ownedError+=d);const listening=await Promise.race([once(ownedLines,'line').then(([line])=>JSON.parse(line)),once(server,'exit').then(([code])=>{throw new Error(`owned serve exit ${code}: ${ownedError}`);})]);

@@ -37,6 +37,8 @@ done
 
 printf '== npm audit (spikes/spike-0-ts)\n'
 npm audit --prefix spikes/spike-0-ts --audit-level=low || failed=1
+printf '== npm audit (product/sdk-toolchain)\n'
+npm audit --prefix product/sdk-toolchain --audit-level=low || failed=1
 
 printf '== npm audit (spikes/spike-v6-transport/tests/socketio-client)\n'
 npm audit --prefix spikes/spike-v6-transport/tests/socketio-client --audit-level=low || failed=1

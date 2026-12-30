@@ -16,5 +16,7 @@ export const FORMAL_ARTIFACT_SOURCE_FILES = Object.freeze([
   "product/examples/default-starter/app.aip",
   "product/examples/default-starter/extensions/event.mjs",
   "product/examples/default-starter/extensions/event.py",
+  "product/sdk-toolchain/package.json",
+  "product/sdk-toolchain/package-lock.json",
   "product/tools/embedded-inputs.mjs",
 ]);

@@ -298,10 +298,10 @@ async function typecheckAndInstall(workDir, tarball, wire, bindingPath) {
   await writeFile(bindingInConsumer, await readFile(bindingPath), { flag: "wx" });
   const runnerPath = join(consumerDir, "smoke.ts");
   await writeFile(runnerPath, makeSmokeConsumer(wire), { flag: "wx" });
-  const compiler = join(repoDir, "spikes", "spike-0-ts", "node_modules", ".bin", "tsc");
+  const compiler = join(repoDir, "product", "sdk-toolchain", "node_modules", ".bin", "tsc");
   run(compiler, [
     "--strict", "--noEmitOnError", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--target", "ES2022",
-    "--lib", "ES2022,DOM", "--types", "node", "--typeRoots", join(repoDir, "spikes", "spike-0-ts", "node_modules", "@types"),
+    "--lib", "ES2022,DOM", "--types", "node", "--typeRoots", join(repoDir, "product", "sdk-toolchain", "node_modules", "@types"),
     "--rootDir", consumerDir, "--outDir", outputDir, runnerPath, bindingInConsumer,
   ], "typecheck", { cwd: consumerDir });
   return { consumerDir, runnerPath: join(outputDir, "smoke.js") };

@@ -57,7 +57,7 @@ c.apply({apply:'Note.edit',target:{ids:['10']},values:{owner:'2'},expect:{versio
 // @ts-expect-error old transitions do not accept values
 c.apply({apply:'Note.favorite',target:{ids:['10']},values:{title:'x'}});
 `);
-  const compiler=join(root,"spikes/spike-0-ts/node_modules/.bin/tsc");
+  const compiler=join(root,"product/sdk-toolchain/node_modules/.bin/tsc");
   const flags=["--strict","--noEmit","--module","nodenext","--moduleResolution","nodenext","--target","esnext","--allowImportingTsExtensions","--skipLibCheck"];
   run(compiler,[...flags,"types.ts"],{cwd:consumer});
   writeFileSync(join(consumer,"negative.ts"),readFileSync(join(consumer,"types.ts"),"utf8").replaceAll("@ts-expect-error","negative control"));
@@ -132,7 +132,7 @@ for(const client of [a,b]){const result=await client.read(query);assert.equal(re
 assert.equal(reads.a,afterOther.cached?2:3);assert.equal(reads.b,afterExternal.cached?3:4);assert.equal(reads.fresh,1);
 console.log(JSON.stringify({scenario:'two-client-postgres-cache',after_other:{cached:afterOther.cached,title:row(afterOther).title,elapsed_ms:Math.round(elapsedOther)},after_external:{cached:afterExternal.cached,title:row(afterExternal).title},expired_both:true,read_requests:reads}));
 `);
-    run(compiler,[...flags,"--typeRoots",join(root,"spikes/spike-0-ts/node_modules/@types"),"--types","node","two-client-cache.ts"],{cwd:consumer});
+    run(compiler,[...flags,"--typeRoots",join(root,"product/sdk-toolchain/node_modules/@types"),"--types","node","two-client-cache.ts"],{cwd:consumer});
     const cacheOutput=run(process.execPath,["--experimental-strip-types",cacheScript,`http://${server.address}`],{cwd:consumer,input:JSON.stringify({token,database:env.AIP_TEST_DATABASE})});
     const cacheEvidence=JSON.parse(cacheOutput);
     assert.equal(cacheEvidence.scenario,'two-client-postgres-cache');assert.equal(cacheEvidence.expired_both,true);

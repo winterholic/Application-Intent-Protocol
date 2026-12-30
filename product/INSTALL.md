@@ -83,7 +83,7 @@ npm install --offline ./aip-sdk-1.0.0.tgz
 저장소 checkout만 있고 Release 파일이 없으면 tarball을 직접 만든다. tarball은 저장소에 없고 빌드 산출물이다(`product/sdk/`는 진입점 소스일 뿐이다). 저장소 루트에서 실행한다.
 
 ```sh
-npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund    # SDK 빌드 도구(컴파일러)
+npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund    # SDK 빌드 도구(컴파일러)
 node product/tools/package.mjs --out ./artifact --profile release           # 새 디렉터리여야 한다. ./artifact/sdk/aip-sdk-<version>.tgz가 생긴다
 npm install --offline ./artifact/sdk/aip-sdk-1.0.0.tgz                     # 소비할 앱 디렉터리에서
 ```

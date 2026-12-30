@@ -9,7 +9,7 @@
 | 단계 | 명령 | 증명하는 것 |
 | --- | --- | --- |
 | clone·checkout | `git clone --no-hardlinks`, `git checkout --detach <sha>` | 커밋된 파일만으로 빌드된다. clone이 깨끗한지(`git status --porcelain`) 확인한다 |
-| npm-ci | `npm ci --prefix spikes/spike-0-ts --ignore-scripts` | 검증 안내서의 설치 절차가 새 checkout에서 통한다 |
+| npm-ci | `npm ci --prefix spikes/spike-0-ts --ignore-scripts` + `npm ci --prefix product/sdk-toolchain --ignore-scripts` | 검증 안내서의 설치 절차가 새 checkout에서 통한다 |
 | full-regression | `bash tools/verify.sh` | fmt, clippy `-D warnings`(workspace, MySQL·PoC feature, 엔진 crate 7개, crypto), workspace·엔진 전체 Rust 시험, SDK·패키지·Python 시험. FINAL 작업이 더한 시험 중 PostgreSQL만으로 도는 것(`doc-drift`, `python-type-rejection`, `wire-error-retry-parity`, `capabilities-canonical`, `final17-t1-probes`, `preflight`, `migration_scenarios`, `graceful_shutdown`, `db_budget`, `canonical_*`, `abi_contract` 등)을 포함한다. Bubblewrap이 필요한 `final-flow-*`·`final-authz-*`, MySQL이 필요한 `adapter_differential`·`mysql_graceful_shutdown`, 전용 superuser DB가 필요한 `large_backfill`·`mid_ddl_interruption`은 이 단계에 없고 각자의 workflow에서 돈다 ([FINAL-18 RC 준비](../plan-docs/final-1.0/evidence/FINAL-18-rc-prep.md)의 표) |
 | release-build·package | `cargo build --release -p aip-cli --locked`, `node product/tools/package.mjs --profile release` | release 실행 파일과 SDK tarball이 한 묶음으로 만들어진다 |
 | artifact-checksums·binary·smoke | `shasum -a 256 -c SHA256SUMS`, 묶음의 `bin/aip`, `product/tools/smoke.mjs --bin … --sdk-package … --workers python` | 묶음의 실행 파일과 SDK가 실제 서버·JWT·PostgreSQL·두 wire·Python worker로 동작한다 |

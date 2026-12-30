@@ -16,7 +16,7 @@ import { test } from "node:test";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const binary = process.env.AIP_BIN ?? join(root, "target/debug/aip");
-const tsc = join(root, "spikes/spike-0-ts/node_modules/.bin/tsc");
+const tsc = join(root, "product/sdk-toolchain/node_modules/.bin/tsc");
 const sdk = join(root, "product/sdk/index.ts");
 const definition = join(root, "product/tests/fixtures/sdk-semantics/app.aip");
 

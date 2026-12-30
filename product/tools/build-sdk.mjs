@@ -16,11 +16,11 @@ async function build(args) {
   }
 
   const out = resolve(args[1]);
-  const compiler = resolve(root, "spikes/spike-0-ts/node_modules/.bin/tsc");
+  const compiler = resolve(root, "product/sdk-toolchain/node_modules/.bin/tsc");
   try {
     await access(compiler, constants.X_OK);
   } catch {
-    throw { code: "SDK_TOOLCHAIN_MISSING", msg: "저장소 루트에서 npm ci --prefix spikes/spike-0-ts 실행 후 SDK를 빌드하십시오" };
+    throw { code: "SDK_TOOLCHAIN_MISSING", msg: "저장소 루트에서 npm ci --prefix product/sdk-toolchain 실행 후 SDK를 빌드하십시오" };
   }
   let manifest;
   try {

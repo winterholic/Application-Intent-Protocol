@@ -88,7 +88,7 @@ client.apply({apply:'Folder.rename',target:{ids:['${folder}']},values:{name:'Eng
 // @ts-expect-error folder ownership cannot be changed by the rename operation
 client.apply({apply:'Folder.rename',target:{ids:['${folder}']},values:{owner:'${outsider}',name:'Engineering',sortOrder:7}});
 `);
-    const compiler = process.env.AIP_TSC || join(root, 'spikes/spike-0-ts/node_modules/.bin/tsc');
+    const compiler = process.env.AIP_TSC || join(root, 'product/sdk-toolchain/node_modules/.bin/tsc');
     run(compiler, ['--strict','--noEmit','--module','nodenext','--moduleResolution','nodenext','--target','esnext','--allowImportingTsExtensions','--skipLibCheck','types.ts'], {cwd: consumer});
 
     const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');

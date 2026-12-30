@@ -44,8 +44,9 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
-          spikes/spike-0-ts/node_modules/.bin/tsc --noEmit --strict --target esnext --module nodenext --moduleResolution nodenext \
-            --allowImportingTsExtensions --skipLibCheck --types node --typeRoots spikes/spike-0-ts/node_modules/@types \
+          npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund
+          product/sdk-toolchain/node_modules/.bin/tsc --noEmit --strict --target esnext --module nodenext --moduleResolution nodenext \
+            --allowImportingTsExtensions --skipLibCheck --types node --typeRoots product/sdk-toolchain/node_modules/@types \
             product/sdk/index.ts spikes/spike-v6-transport/client/status-wait.test.ts
 
   # OPS-01 and OPS-11 run the real `aip service` binary and CLI against PostgreSQL 17 with JWT identities.

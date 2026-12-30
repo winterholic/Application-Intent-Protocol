@@ -20,7 +20,7 @@
 저장소 루트 `aip/`에서 다음과 같이 실행한다.
 
 ```sh
-npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund
 node product/tools/build-sdk.mjs --out /tmp/aip-sdk-pkg
 node --test product/tests/sdk-package.test.mjs
 node --test product/tests/package-boundaries.test.mjs
@@ -235,7 +235,7 @@ SDK를 쓰지 않는 언어에서도 호출할 수 있다. 서버는 JSON POST�
 registry에 게시되기 전에는 `npm install @aip/sdk`가 동작하지 않는다(게시 여부는 릴리스 노트가 말한다). 방법은 두 가지다.
 
 - **릴리스 묶음.** 같은 Release의 `aip-sdk-<version>.tgz`를 `npm install --offline ./aip-sdk-<version>.tgz`로 설치한다. 릴리스 아카이브(`aip-<version>-<target>.tar.gz`)에는 SDK가 없고 Release에 따로 있다.
-- **저장소 checkout.** tarball은 저장소에 커밋되어 있지 않고 빌드해서 만든다. 저장소 루트에서 `npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund`로 빌드 도구를 설치한 뒤, `node product/tools/package.mjs --out ./artifact`가 `./artifact/sdk/aip-sdk-<version>.tgz`를 만든다(`--out`은 새 디렉터리여야 한다). SDK만 필요하면 `node product/tools/build-sdk.mjs --out <새 디렉터리>`가 package 디렉터리를 만들고 그 안에서 `npm pack`을 실행한다. `product/sdk/`는 진입점 소스이고 그 자체로는 설치하지 못한다. 자세한 순서는 [시작 가이드](GETTING-STARTED.md#준비)와 [설치 안내](INSTALL.md#typescript-sdk)에 있다.
+- **저장소 checkout.** tarball은 저장소에 커밋되어 있지 않고 빌드해서 만든다. 저장소 루트에서 `npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund`로 빌드 도구를 설치한 뒤, `node product/tools/package.mjs --out ./artifact`가 `./artifact/sdk/aip-sdk-<version>.tgz`를 만든다(`--out`은 새 디렉터리여야 한다). SDK만 필요하면 `node product/tools/build-sdk.mjs --out <새 디렉터리>`가 package 디렉터리를 만들고 그 안에서 `npm pack`을 실행한다. `product/sdk/`는 진입점 소스이고 그 자체로는 설치하지 못한다. 자세한 순서는 [시작 가이드](GETTING-STARTED.md#준비)와 [설치 안내](INSTALL.md#typescript-sdk)에 있다.
 
 ## durable Job, file, event API
 

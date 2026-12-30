@@ -88,7 +88,12 @@ if ! command -v mypy >/dev/null 2>&1 && ! command -v uv >/dev/null 2>&1; then
   exit 1
 fi
 if [[ ! -x spikes/spike-0-ts/node_modules/.bin/tsc ]]; then
-  printf 'Install the SDK toolchain: npm ci --prefix spikes/spike-0-ts\n' >&2
+  printf 'Install the historical test toolchain: npm ci --prefix spikes/spike-0-ts\n' >&2
+  exit 1
+fi
+
+if [[ ! -x product/sdk-toolchain/node_modules/.bin/tsc ]]; then
+  printf 'Install the product SDK toolchain: npm ci --prefix product/sdk-toolchain\n' >&2
   exit 1
 fi
 

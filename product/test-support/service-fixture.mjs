@@ -14,7 +14,7 @@ export const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const binary = process.env.AIP_BIN ?? join(root, "target/debug/aip");
 const database = requireTestDatabase().raw;
 const temp = mkdtempSync(join(tmpdir(), "aip-semantic-"));
-export const tsc = join(root, "spikes/spike-0-ts/node_modules/.bin/tsc");
+export const tsc = join(root, "product/sdk-toolchain/node_modules/.bin/tsc");
 
 export function cleanupTemp() {
   rmSync(temp, { recursive: true, force: true });

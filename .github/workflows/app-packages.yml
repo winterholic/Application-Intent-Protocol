@@ -30,7 +30,7 @@ jobs:
       - name: Install toolchains
         run: |
           scripts/rust-toolchain.sh install
-          npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+          npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund
           sudo apt-get update
           sudo apt-get install -y postgresql-client bubblewrap apparmor
       - name: Prepare isolated CI worker namespace policy

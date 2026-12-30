@@ -60,7 +60,7 @@ test("release CLI packages two apps; moved packages check, regenerate and instal
       writeFileSync(join(consumer, "package.json"), '{"type":"module","private":true}\n');
       execute("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", join(base, "npm-cache"), "--prefix", consumer, resolve(moved, "sdk", npmTarballName())], moved);
       writeFileSync(join(consumer, "binding.ts"), readFileSync(join(moved, "bindings.ts")));
-      execute(join(root, "spikes/spike-0-ts/node_modules/.bin/tsc"), ["--noEmit", "--strict", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--target", "ES2022", join(consumer, "binding.ts")], consumer);
+      execute(join(root, "product/sdk-toolchain/node_modules/.bin/tsc"), ["--noEmit", "--strict", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--target", "ES2022", join(consumer, "binding.ts")], consumer);
       execute(process.execPath, ["--input-type=module", "-e", 'await import("@aip/sdk");'], consumer);
       console.log(`${name}: release, relocated checksums, service check/gen, installed SDK and strict bindings PASS`);
     }

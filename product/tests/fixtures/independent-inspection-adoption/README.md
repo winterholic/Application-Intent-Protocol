@@ -6,7 +6,7 @@ The native suite introspects the source schema and adopts metadata/views without
 
 Run in an isolated PostgreSQL fixture environment with explicit guarded AIP_TEST_DATABASE_URL and AIP_TEST_ADMIN_URL, built exact AIP CLI and pinned TS toolchain:
 
-    npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+    npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund
     cargo build -p aip-cli --locked
     node --test product/tests/ordinary-inspection-adoption-native.test.mjs
 
