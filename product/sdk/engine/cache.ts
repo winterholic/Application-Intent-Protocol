@@ -77,11 +77,11 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
       }
       actor = next;
     },
-    async read(query: unknown, fetch: () => Promise<ReadResult>) {
+    async read(query: unknown, fetch: () => Promise<ReadResult>, acceptCached?: (rows: readonly unknown[]) => boolean) {
       const scope = actorEpoch;
       const key = JSON.stringify(query);
       const hit = entries.get(key);
-      if (hit && now() < Math.min(hit.expiresAt, deadline)) {
+      if (hit && now() < Math.min(hit.expiresAt, deadline) && (!acceptCached || acceptCached(hit.rows))) {
         entries.delete(key);
         entries.set(key, hit);
         return { rows: own(hit.rows), cached: true, stale: false };

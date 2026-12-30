@@ -122,3 +122,71 @@ test("normal generated binding still requires read descriptors and refuses malfo
   assert.equal(await client.aggregateDecimal(query),"1.25");
   assert.equal(calls,2);
 });
+
+
+test("legacy typed integer helper rejects malformed results before cache with response diagnostics", async () => {
+  for (const invalid of [[], [true], [1,2], ["private-output-value"], [2**53], [1.5]]) {
+    let reads = 0;
+    const client = connectTyped("https://api.example.test", null, {fingerprint}, async input => {
+      if (String(input).endsWith("/session")) return new Response(JSON.stringify({ok:true,principal:{actorId:null},remainingMs:null}));
+      return new Response(JSON.stringify({ok:true,contractFingerprint:fingerprint,deps:["User"],
+        rows:++reads===1?invalid:[null],maxAgeMs:60_000,requestId:"trace-aggregate-123",retry:"later"}));
+    });
+    const query = {aggregate:"User.totalCount"};
+    await assert.rejects(client.aggregate(query), (error:any) => error.code==="CLIENT.PROTOCOL_ERROR" &&
+      error.requestId==="trace-aggregate-123" && error.retry==="later" && !error.message.includes("private-output-value"));
+    assert.equal(client.cache.size(),0);
+    assert.equal(await client.aggregate(query),null);
+    assert.equal(await client.aggregate(query),null);
+    assert.equal(reads,2);
+  }
+});
+
+test("legacy raw cache cannot poison a later typed aggregate call; valid raw cache remains reusable", async () => {
+  for (const first of [["legacy dynamic result"], [7]]) {
+    let reads = 0;
+    const client = connectTyped("https://api.example.test", null, {fingerprint}, async input => {
+      if (String(input).endsWith("/session")) return new Response(JSON.stringify({ok:true,principal:{actorId:null},remainingMs:null}));
+      return new Response(JSON.stringify({ok:true,contractFingerprint:fingerprint,deps:["User"],
+        rows:++reads===1?first:[7],maxAgeMs:60_000}));
+    });
+    const query = {aggregate:"User.totalCount",input:{}};
+    assert.deepEqual((await client.read(query as any)).rows,first);
+    assert.equal(client.cache.size(),1);
+    assert.equal(await client.aggregate(query),7);
+    assert.equal(await client.aggregate(query),7);
+    assert.equal(reads,typeof first[0]==="number"?1:2);
+  }
+});
+
+test("formal generated row, integer and Decimal validation retains diagnostics without returning malformed rows", async () => {
+  const binding = {fingerprint,idWire:"legacy",readDescriptors:{
+    User:{root:true,maxRows:10,fields:{id:{type:"Id",nullable:false}},traverse:{}}
+  },decimalAggregateDescriptors:{"User.totalAmount":{type:"Decimal<6,2>",nullable:false}}} as any;
+  for (const kind of ["row","integer","decimal"]) {
+    for (const [bodyId,headerId,expected,retry] of [
+      ["trace-body-123","trace-header-123","trace-body-123","later"],
+      ["bad","trace-header-123","trace-header-123","check-first"],
+      ["bad",null,undefined,"invalid"],
+    ] as const) {
+      let reads=0;
+      const good=kind==="row"?[{id:7}]:kind==="integer"?[7]:["1.25"];
+      const invalid=kind==="row"?[{id:"private-output-value"}]:kind==="integer"?["private-output-value"]:["10000.00"];
+      const client=connect("https://api.example.test",null,binding,async input=>{
+        if(String(input).endsWith("/session"))return new Response(JSON.stringify({ok:true,principal:{actorId:null},remainingMs:null}));
+        return new Response(JSON.stringify({ok:true,contractFingerprint:fingerprint,deps:["User"],
+          rows:++reads===1?invalid:good,maxAgeMs:60_000,requestId:bodyId,retry}),
+          {headers:headerId?{"x-request-id":headerId}:{}});
+      });
+      const run=()=>kind==="row"?client.read({read:"User",select:["id"]} as any):
+        kind==="integer"?client.aggregate({aggregate:"User.totalCount"}):client.aggregateDecimal({aggregate:"User.totalAmount"});
+      await assert.rejects(run(),(e:any)=>e.code==="CLIENT.PROTOCOL_ERROR"&&e.requestId===expected&&
+        e.retry===(retry==="invalid"?undefined:retry)&&!e.message.includes("private-output-value"));
+      assert.equal(client.cache.size(),0);
+      const result=await run();
+      assert.deepEqual(kind==="row"?(result as any).rows:result,kind==="row"?good:good[0]);
+      await run();
+      assert.equal(reads,2);
+    }
+  }
+});

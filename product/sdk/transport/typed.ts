@@ -150,7 +150,11 @@ export function connectTyped<C extends ContractShape<C>>(base: string, token: st
   return typedClient(base, token, binding, fetchImpl);
 }
 
-function validDecimalAggregateRows(rows: unknown[], descriptor: ScalarDescriptor | undefined): rows is [string] {
+function validIntegerAggregateRows(rows: readonly unknown[]): rows is readonly [number | null] {
+  return rows.length === 1 && (rows[0] === null || (typeof rows[0] === "number" && Number.isSafeInteger(rows[0])));
+}
+
+function validDecimalAggregateRows(rows: readonly unknown[], descriptor: ScalarDescriptor | undefined): rows is readonly [string] {
   return rows.length === 1 && typeof descriptor?.type === "string" &&
     typeof rows[0] === "string" && validDecimal(rows[0], descriptor.type);
 }
@@ -218,8 +222,8 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
         throw Object.assign(new Error("Decimal aggregate requires aggregateDecimal"), { code: "WIRE.BAD_VALUE" });
       }
       // An aggregate that takes no caller filter refuses the key itself, even an empty list, so it is sent only when the caller gives one.
-      const reply = await client.read({ aggregate: request.aggregate, input: request.input ?? {}, ...(request.filter === undefined ? {} : { filter: request.filter }) }) as { rows: unknown[] };
-      if (reply.rows.length !== 1 || (reply.rows[0] !== null && (typeof reply.rows[0] !== "number" || !Number.isSafeInteger(reply.rows[0])))) {
+      const reply = await client.read({ aggregate: request.aggregate, input: request.input ?? {}, ...(request.filter === undefined ? {} : { filter: request.filter }) }, validIntegerAggregateRows) as { rows: unknown[] };
+      if (!validIntegerAggregateRows(reply.rows)) {
         throw Object.assign(new Error("Invalid integer aggregate response"), { code: "CLIENT.PROTOCOL_ERROR" });
       }
       return reply.rows[0] as number | null;
@@ -234,7 +238,7 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
       if (typeof descriptor?.type !== "string" || !descriptor.type.startsWith("Decimal<")) {
         throw Object.assign(new Error("Invalid Decimal aggregate descriptor"), { code: "CLIENT.PROTOCOL_ERROR" });
       }
-      const reply = await client.read({ aggregate: request.aggregate, input: request.input ?? {}, ...(request.filter === undefined ? {} : { filter: request.filter }) }) as { rows: unknown[] };
+      const reply = await client.read({ aggregate: request.aggregate, input: request.input ?? {}, ...(request.filter === undefined ? {} : { filter: request.filter }) }, rows => validDecimalAggregateRows(rows, descriptor)) as { rows: unknown[] };
       if (!validDecimalAggregateRows(reply.rows, descriptor)) {
         throw Object.assign(new Error("Invalid Decimal aggregate response"), { code: "CLIENT.PROTOCOL_ERROR" });
       }
@@ -425,11 +429,9 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
   // A standalone aggregate (`expose aggregate`) answers one scalar row; the server decides who may ask and for which input.
   const aggregate = (query as {aggregate?: unknown}).aggregate;
   if (typeof aggregate === "string") {
-    if (rows.length !== 1) reject();
-    const value = rows[0];
     if (Object.hasOwn(decimalAggregates, aggregate)) {
       if (!validDecimalAggregateRows(rows, decimalAggregates[aggregate])) reject();
-    } else if (value !== null && (typeof value !== "number" || !Number.isSafeInteger(value))) reject();
+    } else if (!validIntegerAggregateRows(rows)) reject();
     return;
   }
   const request = query as {read: string; select: unknown[]; limit?: number};

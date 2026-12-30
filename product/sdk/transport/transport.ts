@@ -873,7 +873,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
       cache.resolveUnknown();
       return true;
     },
-    async read(query: unknown) {
+    async read(query: unknown, acceptRows?: (rows: readonly unknown[]) => boolean) {
       const snapshot = JSON.parse(encodeRequest(query));
       const startedGeneration = generation;
       await ensurePrincipal();
@@ -896,9 +896,16 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
           (r.maxAgeMs !== undefined && (typeof r.maxAgeMs !== "number" || !Number.isFinite(r.maxAgeMs) || r.maxAgeMs < 0))) {
           throw failure("CLIENT.PROTOCOL_ERROR", "읽기 응답 계약 오류", r);
         }
-        validateRead?.(snapshot, r.rows);
+        try { validateRead?.(snapshot, r.rows); }
+        catch (cause) {
+          if (cause instanceof Error && Object.getOwnPropertyDescriptor(cause, "code")?.value === "CLIENT.PROTOCOL_ERROR") {
+            throw failure("CLIENT.PROTOCOL_ERROR", "읽기 값이 생성 계약과 다름", r);
+          }
+          throw cause;
+        }
+        if (acceptRows && !acceptRows(r.rows)) throw failure("CLIENT.PROTOCOL_ERROR", "Invalid aggregate response", r);
         return { rows: r.rows, deps: r.deps, maxAgeMs: r.maxAgeMs };
-      });
+      }, acceptRows);
     },
     /** One read subscription. Reopening starts with a new snapshot, never an event cursor. */
     subscribeRead(query: unknown, signal?: AbortSignal): AsyncGenerator<{ readonly type: "snapshot" | "changed"; readonly rows: readonly unknown[] }, void, unknown> {
