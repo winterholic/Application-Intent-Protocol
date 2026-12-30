@@ -944,6 +944,15 @@
     "safe-number-v13/apply": "a2315b8d6ce8e7188334c70fa1c5c9993caec49858718720e5270963b6885068",
     "safe-number-v13/extensions": "35fe7efb7a557f808c169d41ee89b7513b270666e0e37ede6e6215f351a079c0"
   },
+  "product/tests/fixtures/ordinary-expedition-catalogue/app.aip": {
+    "decimal-string-v13/all-extensions": "b2e9b8e36e1931d570424bdaee1330d1d5635a365dd22010db3f71761bf305f6",
+    "decimal-string-v13/apply": "0c77d108b6417db9d1ebf0b7e70e265ec185b2861ac8555f9c6d09abbd20c5ca",
+    "decimal-string-v13/extensions": "52752ae454947f601ade50f41df3a1f83acc733cf0539089db350ce0c822e047",
+    "executionDigest": "332089e3d5533fea697e563f9ab0ed1bc263212a61174b8ac3514867d5242ac8",
+    "safe-number-v13/all-extensions": "ffeba8ee648b64a709c9221b5365650e0f90d26e9360415a895a8d1160027cfb",
+    "safe-number-v13/apply": "bb0e8bd490a3b3a5e69e8e05811bd9ea8476dd32a94130b9878c29462fdb560e",
+    "safe-number-v13/extensions": "94c1d0219f31066c415d3996150e48cff8b43df014d384c5e87eee06f2988672"
+  },
   "product/tests/fixtures/ordinary-facility-access-tier/app.aip": {
     "decimal-string-v13/all-extensions": "e2ca040c65d225ba17cadbd6d7025c40ffeb7acf2be951401e2f5caf39e49252",
     "decimal-string-v13/apply": "2d06cfd4b5e848be8be5ec8b9334b80eaeaf54c0231d31aa0d1327e90f211e81",

@@ -2204,6 +2204,27 @@
       "tsModule": "fe5d40c70ec9c3a0244c83083bc7de3b0c6f1e49beaad8da29257d37700f055b"
     }
   },
+  "product/tests/fixtures/ordinary-expedition-catalogue/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "bc17e22de6f7a3dd15c577a93dbd3ce9e71b022aa5a868cba029a3bf6d0870ad",
+      "apply": "45b3194580649fe4cfc686035dbebda7e6d395617f188af9242639c0f987d76e",
+      "extensions": "bc17e22de6f7a3dd15c577a93dbd3ce9e71b022aa5a868cba029a3bf6d0870ad",
+      "tsModule": "9c3006d3b7bbade9e631d7ac251f6622b1504a3b248937c6e7cb3bd09ff9b4e3"
+    },
+    "executionDigest": "332089e3d5533fea697e563f9ab0ed1bc263212a61174b8ac3514867d5242ac8",
+    "legacy": {
+      "all-extensions": "8d5ad0b4c2b2c2a528569f0341eb824bcfa91fa1807a94013107864f048b7073",
+      "apply": "a8c84dc6c19c82ef6dd0c5a2ae3485cf512884ce5e6af09dc7ca7ef7dfc86e8c",
+      "extensions": "8d5ad0b4c2b2c2a528569f0341eb824bcfa91fa1807a94013107864f048b7073",
+      "tsModule": "06b1842c3d12d239534b72d139ea4214da9270128deac050c8d48a62f27f01d5"
+    },
+    "safe-number-v13": {
+      "all-extensions": "3c0eb819037077d72af8ebdc08514c8facf7fcc9bb95646df202c4f131474ea3",
+      "apply": "f2723fbfe59723d88b146f01e771f4a054c21fc53e266b582b7f7e71d0344714",
+      "extensions": "3c0eb819037077d72af8ebdc08514c8facf7fcc9bb95646df202c4f131474ea3",
+      "tsModule": "7a469fb07b1c2f799a1460f9c4b24efb6db1fbb818b6ec37c413a397864fd0fc"
+    }
+  },
   "product/tests/fixtures/ordinary-facility-access-tier/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "4f3479e3e468569c019560a141a216eb9881469e86b6ec2ea3f4604ab35271fa",

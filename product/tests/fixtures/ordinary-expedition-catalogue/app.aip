@@ -1,0 +1,38 @@
+// Independent expedition catalogue: public sighting totals, private raw
+// field endorsements and explicitly role-scoped district totals.
+actor Guide
+enum Responsibility { SCOUT, KEEPER, WARDEN }
+enum District { RIDGE, WOODS, BOG }
+predicate available(g: Guide) = g.paused = false
+predicate canCurate(g: Guide) = available(g) and g.responsibility in (KEEPER, WARDEN)
+access districtAudit(g: Guide) = canCurate(g)
+resource Guide {
+  fields { id: Uuid; responsibility: Responsibility; paused: Bool?; joinedAt: Time; changedAt: Time }
+  rows read when (id = actor and available(actor)) or canCurate(actor)
+  expose read { select id,responsibility,paused,joinedAt; filter id.eq,responsibility.eq,paused.eq; sort joinedAt,id; budget { rows 40; depth 1; cost 800; deadline 2s; offset 100 } }
+  transition appoint { from paused = false; allow actor.responsibility = WARDEN and available(actor); patch responsibility; to changedAt = now }
+  expose apply appoint { target id; bulk maxRows 1 }
+}
+resource TrekReport {
+  fields { id: Uuid; trailLabel: Text(1..90); district: District; sightings: Int(0..500); archived: Bool?; surveyedAt: Time; revisedAt: Time }
+  rows read when archived = false and (actor = null or available(actor))
+  aggregate districtSightings: Int {
+    input { district: District }
+    source TrekReport
+    sourceAccess districtAudit(actor)
+    where canCurate(actor) and archived = false and district = input.district
+    callerFilter none
+    rowOutput none
+    release sum(sightings)
+  }
+  expose aggregate districtSightings
+  expose read { select id,trailLabel,district,sightings,surveyedAt; filter id.eq,id.in,district.eq,trailLabel.like; sort surveyedAt,id,sightings; budget { rows 40; depth 1; cost 800; deadline 2s; offset 100; cursor } }
+  transition archive { from archived = false; allow canCurate(actor); to archived = true,revisedAt = now }
+  expose apply archive { target id; bulk maxRows 1 }
+}
+resource TrailEndorsement {
+  fields { id: Uuid; guide: Guide; report: TrekReport; recordedAt: Time }
+  unique guide,report
+  rows read when guide = actor and available(actor)
+  expose read { select id,guide,report,recordedAt; refIds guide,report; filter report.eq; sort recordedAt,id; budget { rows 40; depth 1; cost 800; deadline 2s; offset 100 } }
+}

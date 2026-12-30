@@ -419,6 +419,10 @@
     "executionDigest": "57661cbfad4f0eb8629be8293d1475e949bd67f87be786fad27fd661efe5dd51",
     "sourceSha256": "893602c6ea633bb5333424f27ac2f5d75df1b736b0c4cee722723bbe7855fd70"
   },
+  "product/tests/fixtures/ordinary-expedition-catalogue/app.aip": {
+    "executionDigest": "332089e3d5533fea697e563f9ab0ed1bc263212a61174b8ac3514867d5242ac8",
+    "sourceSha256": "750ab21028a1979522b66e8f8142417f362f97f667f3dc564787506541f33cb9"
+  },
   "product/tests/fixtures/ordinary-facility-access-tier/app.aip": {
     "executionDigest": "10c3042d8f79fc38d710de49fd466fa2480ce51b443a12278837ad1d1c75d47a",
     "sourceSha256": "ee4313570b5ed48a3ddf8d247f6a80debf0c1fee8b9867eecc190607c03c9e18"
