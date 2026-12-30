@@ -1187,6 +1187,7 @@ class Client:
         self._timeout = timeout
         self._transport = transport or _urllib_transport
         self._principal: Any = ...
+        self._principal_changed = False
         self._pending: dict[str, Any] = {}
         # Generated write helpers retain their output contract only while the key is unsettled.
         self._pending_write_expectations: dict[str, tuple[dict[str, Any], str]] = {}
@@ -1286,6 +1287,8 @@ class Client:
             raise AipError("CLIENT.SCOPE_CHANGED", "Read session changed")
 
     def _ensure_principal(self) -> Optional[str]:
+        if self._principal_changed:
+            raise AipError("WIRE.UNAUTHENTICATED", "Verified session principal changed")
         if self._principal is ...:
             generation = self._session_generation
             principal = self._describe(self._token)
@@ -1299,7 +1302,7 @@ class Client:
         An anonymous client returns ``{"actorId": None}``. A bearer token is validated by the server's
         ``/session`` endpoint before its bound actor id is returned.
         """
-        return {"actorId": self._ensure_principal()}
+        return {"actorId": self._ensure_principal() if self._principal is ... else self._principal}
 
     def check_session(self) -> dict[str, Any]:
         """Fresh server observation; does not renew the token or change the bound actor."""
@@ -1307,7 +1310,9 @@ class Client:
         info = self._describe_session(self._token)
         self._check_scope(generation)
         if self._principal is not ... and self._principal != info["actorId"]:
+            self._principal_changed = True
             raise AipError("WIRE.UNAUTHENTICATED", "Verified session principal changed")
+        self._principal_changed = False
         self._principal = info["actorId"]
         return info
 
@@ -1735,7 +1740,7 @@ class Client:
         if token is None:
             raise AipError("CLIENT.INVALID_TOKEN", "새 토큰이 없습니다. replace_session에는 갱신된 토큰 문자열이 필요합니다")
         generation = self._session_generation
-        current = self._ensure_principal()
+        current = self._ensure_principal() if self._principal is ... else self._principal
         self._check_scope(generation)
         following = self._describe(token)
         # An injected transport can renew this client while /session is in
@@ -1746,6 +1751,7 @@ class Client:
             raise ScopeConflict()
         self._token = token
         self._session_generation += 1
+        self._principal_changed = False
         # A renewed credential may expose different operation capabilities.
         # Keep the pinned/unfinished-write fingerprint; re-discover only before
         # the next descriptor-dependent operation.
