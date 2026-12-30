@@ -1,0 +1,10 @@
+// Independent gallery catalogue attachment. The ordinary domain record retains
+// the provider-issued opaque object id; the local object API owns original bytes.
+resource Curator { fields { id: Id } rows read when true }
+actor Curator
+resource GalleryExhibit {
+  fields { id: Id; curator: Curator; label: Text(1..60); objectId: Text(36..36) }
+  rows read when curator = actor
+  expose create { allow curator = actor; fields curator, label, objectId }
+  expose read { select id, label, objectId; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}
