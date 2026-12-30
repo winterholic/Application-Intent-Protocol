@@ -923,3 +923,70 @@ async fn a_business_rejection_is_readable_by_its_owner_only_and_only_for_its_run
     assert_eq!(code, None);
     assert_eq!(store.status(&db.client, &again.id, OWNER).await.unwrap().unwrap().rejection, None);
 }
+
+#[tokio::test]
+async fn operator_settlement_uses_portable_documents_and_atomic_ledger_receipts() {
+    use aip_execution::{application_schema, effect_settlement as settlement};
+    let mut db = Db::new().await;
+    let store = db.store();
+    let schema = db.schema.clone();
+    let effects = application_schema::ddl(&schema, application_schema::Features { jobs: true, ..Default::default() })
+        .unwrap()
+        .into_iter()
+        .find(|sql| sql.starts_with(&format!("CREATE TABLE {schema}.aip_effects ")))
+        .unwrap();
+    db.client.batch_execute(&effects).await.unwrap();
+    db.client.batch_execute(&settlement::ddl(&schema)).await.unwrap();
+    let run = store.enqueue(&db.client, new_run("settlement", json!({}))).await.unwrap();
+    let lease = store.claim(&db.client, "worker").await.unwrap().unwrap();
+    assert!(store.fail(&db.client, &lease, "WIRE.DELIVERY_FAILED").await.unwrap());
+    let id = run.id.to_string();
+    let key = "http.provider:fixture";
+    db.client
+        .execute(
+            &format!("INSERT INTO {schema}.aip_effects(run_id,effect_key,request_digest,state) VALUES($1::text::uuid,$2,'fixture-digest','UNKNOWN')"),
+            &[&id, &key],
+        )
+        .await
+        .unwrap();
+
+    let mut request = settlement::Settlement {
+        run_id: &id,
+        effect_key: key,
+        outcome: settlement::Outcome::Applied,
+        operator: "fixture-operator",
+        reason: "provider fixture confirmed",
+        status: Some(200),
+        body: Some(json!({"text":"bad\0value"})),
+        evidence: None,
+    };
+    let tx = db.client.transaction().await.unwrap();
+    assert_eq!(settlement::settle(&tx, &schema, &schema, &request).await, Err(settlement::SettleError::Invalid("body")));
+    // Deterministic admission refusal leaves the transaction usable and no audit row behind.
+    let count: i64 = tx.query_one(&format!("SELECT count(*) FROM {schema}.aip_effect_settlements"), &[]).await.unwrap().get(0);
+    assert_eq!(count, 0);
+    tx.commit().await.unwrap();
+
+    request.body = Some(json!({"value":null,"text":"정상"}));
+    request.evidence = Some(json!({"status":200}));
+    let tx = db.client.transaction().await.unwrap();
+    let first = settlement::settle(&tx, &schema, &schema, &request).await.unwrap();
+    assert_eq!(first.prior_state, "UNKNOWN");
+    tx.commit().await.unwrap();
+    let row = db
+        .client
+        .query_one(&format!("SELECT state,result FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND effect_key=$2"), &[&id, &key])
+        .await
+        .unwrap();
+    assert_eq!(row.get::<_, String>(0), "SUCCEEDED");
+    assert_eq!(row.get::<_, serde_json::Value>(1), settlement::applied_receipt(200, request.body.clone().unwrap()));
+    let ledger = settlement::history(&db.client, &schema, Some(&id), 10).await.unwrap();
+    assert_eq!(ledger.len(), 1);
+    assert_eq!(ledger[0]["receipt"], row.get::<_, serde_json::Value>(1));
+    assert_eq!(ledger[0]["evidence"], request.evidence.clone().unwrap());
+
+    let tx = db.client.transaction().await.unwrap();
+    assert_eq!(settlement::settle(&tx, &schema, &schema, &request).await, Err(settlement::SettleError::EffectNotUnresolved));
+    tx.rollback().await.unwrap();
+    assert_eq!(settlement::history(&db.client, &schema, Some(&id), 10).await.unwrap().len(), 1);
+}

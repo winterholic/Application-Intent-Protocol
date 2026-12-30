@@ -103,6 +103,15 @@ pub fn not_applied_receipt() -> Value {
     json!({"code":"WIRE.DELIVERY_FAILED","retryableHttp":true})
 }
 
+// Both storage backends must accept the same receipt and evidence documents.
+fn validate_document(value: &Value, field: &'static str) -> Result<(), SettleError> {
+    if !crate::messages::valid_message_payload(value) || serde_json::to_vec(value).map_err(|_| SettleError::Invalid(field))?.len() > MAX_RECEIPT_BYTES
+    {
+        return Err(SettleError::Invalid(field));
+    }
+    Ok(())
+}
+
 /// Bounds of the operator's own input; shared by the PostgreSQL and MySQL ledgers.
 pub fn validate(request: &Settlement<'_>) -> Result<(), SettleError> {
     let operator_ok = !request.operator.trim().is_empty()
@@ -122,10 +131,7 @@ pub fn validate(request: &Settlement<'_>) -> Result<(), SettleError> {
             if !request.status.is_some_and(|status| (100..=599).contains(&status)) {
                 return Err(SettleError::Invalid("status"));
             }
-            let size = serde_json::to_vec(request.body.as_ref().unwrap_or(&Value::Null)).map_err(|_| SettleError::Invalid("body"))?.len();
-            if size > MAX_RECEIPT_BYTES {
-                return Err(SettleError::Invalid("body"));
-            }
+            validate_document(request.body.as_ref().unwrap_or(&Value::Null), "body")?;
         }
         Outcome::NotApplied => {
             if request.status.is_some() || request.body.is_some() {
@@ -133,13 +139,33 @@ pub fn validate(request: &Settlement<'_>) -> Result<(), SettleError> {
             }
         }
     }
+    if let Some(evidence) = &request.evidence {
+        validate_document(evidence, "evidence")?;
+    }
     Ok(())
+}
+
+/// Canonical receipt and state transition, shared by both adapters.
+/// Database locking and commit ownership remain with the caller.
+pub fn prepare_receipt(request: &Settlement<'_>) -> Result<(&'static str, Value), SettleError> {
+    validate(request)?;
+    match request.outcome {
+        Outcome::Applied => {
+            Ok(("SUCCEEDED", applied_receipt(request.status.ok_or(SettleError::Invalid("status"))?, request.body.clone().unwrap_or(Value::Null))))
+        }
+        Outcome::NotApplied => Ok(("FAILED", not_applied_receipt())),
+    }
+}
+
+/// SQL NULL is absence; a stored JSON null is an existing result.
+pub fn is_unresolved(state: &str, has_result: bool) -> bool {
+    matches!(state, "PENDING" | "UNKNOWN") && !has_result
 }
 
 /// Settles one unresolved HTTP effect inside the caller's transaction (`tx`), which the caller commits. The job row and the
 /// effect row are locked, so a worker cannot touch either meanwhile.
 pub async fn settle(tx: &impl GenericClient, schema: &str, infra: &str, request: &Settlement<'_>) -> Result<Settled, SettleError> {
-    validate(request)?;
+    let (state, receipt) = prepare_receipt(request)?;
     http_effect_endpoint(request.effect_key).ok_or(SettleError::NotHttpEffect)?;
     let db = |_| SettleError::Database;
     let job = tx
@@ -162,13 +188,9 @@ pub async fn settle(tx: &impl GenericClient, schema: &str, infra: &str, request:
     let prior_state: String = effect.try_get(1).map_err(db)?;
     let prior_result: Option<Value> = effect.try_get(2).map_err(db)?;
     // The same predicate the runtime uses: an unresolved receipt has no result.
-    if !matches!(prior_state.as_str(), "PENDING" | "UNKNOWN") || prior_result.is_some() {
+    if !is_unresolved(&prior_state, prior_result.is_some()) {
         return Err(SettleError::EffectNotUnresolved);
     }
-    let (state, receipt) = match request.outcome {
-        Outcome::Applied => ("SUCCEEDED", applied_receipt(request.status.unwrap_or_default(), request.body.clone().unwrap_or(Value::Null))),
-        Outcome::NotApplied => ("FAILED", not_applied_receipt()),
-    };
     let changed = tx
         .execute(
             &format!(
@@ -350,6 +372,54 @@ mod tests {
         assert_eq!(validate(&Settlement { body: Some(big), ..clone(&base) }), Err(SettleError::Invalid("body")));
         assert_eq!(validate(&Settlement { outcome: Outcome::NotApplied, ..clone(&base) }), Err(SettleError::Invalid("receipt")));
         assert_eq!(validate(&Settlement { outcome: Outcome::NotApplied, status: None, body: None, ..clone(&base) }), Ok(()));
+    }
+
+    #[test]
+    fn settlement_documents_are_portable_and_bounded() {
+        let base = Settlement {
+            run_id: "r",
+            effect_key: "http.crm:first",
+            outcome: Outcome::Applied,
+            operator: "ops",
+            reason: "verified provider status",
+            status: Some(200),
+            body: None,
+            evidence: None,
+        };
+        for value in [json!({"nested":["bad\0"]}), json!({"bad\0key":true})] {
+            assert_eq!(validate(&Settlement { body: Some(value.clone()), ..clone(&base) }), Err(SettleError::Invalid("body")));
+            assert_eq!(validate(&Settlement { evidence: Some(value), ..clone(&base) }), Err(SettleError::Invalid("evidence")));
+        }
+        let exact = json!("x".repeat(MAX_RECEIPT_BYTES - 2));
+        let over = json!("x".repeat(MAX_RECEIPT_BYTES - 1));
+        assert_eq!(validate(&Settlement { body: Some(exact.clone()), evidence: Some(exact), ..clone(&base) }), Ok(()));
+        assert_eq!(validate(&Settlement { evidence: Some(over), ..clone(&base) }), Err(SettleError::Invalid("evidence")));
+        assert_eq!(validate(&Settlement { body: Some(json!({"literal":"\\u0000"})), evidence: Some(Value::Null), ..clone(&base) }), Ok(()));
+        let not_applied = Settlement { outcome: Outcome::NotApplied, status: None, body: None, ..clone(&base) };
+        assert_eq!(validate(&Settlement { evidence: Some(json!("bad\0")), ..clone(&not_applied) }), Err(SettleError::Invalid("evidence")));
+        assert_eq!(validate(&Settlement { evidence: Some(json!({"status":404})), ..not_applied }), Ok(()));
+    }
+
+    #[test]
+    fn canonical_receipt_preserves_state_and_absent_result_contract() {
+        let applied = Settlement {
+            run_id: "r",
+            effect_key: "http.crm:first",
+            outcome: Outcome::Applied,
+            operator: "ops",
+            reason: "verified provider status",
+            status: Some(200),
+            body: None,
+            evidence: None,
+        };
+        assert_eq!(prepare_receipt(&applied), Ok(("SUCCEEDED", json!({"status":200,"body":null,"retryAfterSeconds":null}))));
+        let not_applied = Settlement { outcome: Outcome::NotApplied, status: None, ..clone(&applied) };
+        assert_eq!(prepare_receipt(&not_applied), Ok(("FAILED", json!({"code":"WIRE.DELIVERY_FAILED","retryableHttp":true}))));
+        assert_eq!(prepare_receipt(&Settlement { status: None, ..applied }), Err(SettleError::Invalid("status")));
+        for state in ["PENDING", "UNKNOWN", "FAILED", "SUCCEEDED", "OTHER"] {
+            assert_eq!(is_unresolved(state, false), matches!(state, "PENDING" | "UNKNOWN"));
+            assert!(!is_unresolved(state, true));
+        }
     }
 
     fn clone<'a>(s: &Settlement<'a>) -> Settlement<'a> {

@@ -320,6 +320,7 @@ async fn settle_in(
     endpoint: &str,
     request: &settlement::Settlement<'_>,
 ) -> Result<(u64, String), Value> {
+    let (state, receipt) = settlement::prepare_receipt(request).map_err(settle_failure)?;
     let job: Option<String> =
         tx.exec_first(format!("SELECT state FROM `{schema}`.`aip_jobs` WHERE id=? FOR UPDATE"), (request.run_id,)).await.map_err(db_failure)?;
     match job {
@@ -335,15 +336,9 @@ async fn settle_in(
         .await
         .map_err(db_failure)?;
     let (digest, prior_state, prior_result) = effect.ok_or_else(|| settle_failure(settlement::SettleError::EffectNotFound))?;
-    if !matches!(prior_state.as_str(), "PENDING" | "UNKNOWN") || prior_result.is_some() {
+    if !settlement::is_unresolved(&prior_state, prior_result.is_some()) {
         return Err(settle_failure(settlement::SettleError::EffectNotUnresolved));
     }
-    let (state, receipt) = match request.outcome {
-        settlement::Outcome::Applied => {
-            ("SUCCEEDED", settlement::applied_receipt(request.status.unwrap_or_default(), request.body.clone().unwrap_or(Value::Null)))
-        }
-        settlement::Outcome::NotApplied => ("FAILED", settlement::not_applied_receipt()),
-    };
     tx.exec_drop(
         format!(
             "UPDATE `{schema}`.`aip_effects` SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state=? AND result IS NULL"
