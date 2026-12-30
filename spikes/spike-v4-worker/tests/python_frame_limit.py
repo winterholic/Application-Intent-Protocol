@@ -8,7 +8,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKER = ROOT / "workers" / "worker.py"
+WORKERS = ROOT.parent.parent / "engine" / "aip-worker" / "workers"
+WORKER = WORKERS / "worker.py"
 FRAME_LIMIT = 1024 * 1024
 
 
@@ -161,7 +162,7 @@ async def recover(input, ctx):
         for lang, source in fixtures.items():
             with self.subTest(lang=lang), tempfile.TemporaryDirectory(prefix="aip-worker-json-") as directory:
                 Path(directory, f"probe.{lang}").write_text(source, encoding="utf-8")
-                bootstrap = (ROOT / "workers" / f"worker.{lang}").read_text(encoding="utf-8")
+                bootstrap = (WORKERS / f"worker.{lang}").read_text(encoding="utf-8")
                 argv = (["node", "--input-type=module", "-e", bootstrap, "--", directory] if lang == "mjs"
                         else [sys.executable, "-P", "-c", bootstrap, directory])
                 with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0) as worker:
@@ -326,7 +327,7 @@ def recovery(input, ctx): return {"conversions": conversions}
         for lang, source in fixtures.items():
             with self.subTest(lang=lang), tempfile.TemporaryDirectory(prefix="aip-worker-reject-") as directory:
                 Path(directory, f"probe.{lang}").write_text(source, encoding="utf-8")
-                bootstrap = (ROOT / "workers" / f"worker.{lang}").read_text(encoding="utf-8")
+                bootstrap = (WORKERS / f"worker.{lang}").read_text(encoding="utf-8")
                 argv = (["node", "--input-type=module", "-e", bootstrap, "--", directory] if lang == "mjs"
                         else [sys.executable, "-P", "-c", bootstrap, directory])
                 with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -417,7 +418,7 @@ async def fallback(input, ctx):
 
     def _worker(self, lang, directory):
         Path(directory, f"probe.{lang}").write_text(self.fixtures[lang], encoding="utf-8")
-        bootstrap = (ROOT / "workers" / f"worker.{lang}").read_text(encoding="utf-8")
+        bootstrap = (WORKERS / f"worker.{lang}").read_text(encoding="utf-8")
         argv = (["node", "--input-type=module", "-e", bootstrap, "--", directory] if lang == "mjs"
                 else [sys.executable, "-P", "-c", bootstrap, directory])
         return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
@@ -579,7 +580,7 @@ def recovery(input, ctx): return {"reads": reads}
         for lang, source in fixtures.items():
             with self.subTest(lang=lang), tempfile.TemporaryDirectory(prefix="aip-worker-origin-") as directory:
                 Path(directory, f"probe.{lang}").write_text(source, encoding="utf-8")
-                bootstrap = (ROOT / "workers" / f"worker.{lang}").read_text(encoding="utf-8")
+                bootstrap = (WORKERS / f"worker.{lang}").read_text(encoding="utf-8")
                 argv = (["node", "--input-type=module", "-e", bootstrap, "--", directory] if lang == "mjs"
                         else [sys.executable, "-P", "-c", bootstrap, directory])
                 with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -644,7 +645,7 @@ def run(input, ctx):
     }
 
     def _worker(self, lang, directory):
-        bootstrap = (ROOT / "workers" / f"worker.{lang}").read_text(encoding="utf-8")
+        bootstrap = (WORKERS / f"worker.{lang}").read_text(encoding="utf-8")
         argv = (["node", "--input-type=module", "-e", bootstrap, "--", directory] if lang == "mjs"
                 else [sys.executable, "-P", "-c", bootstrap, directory])
         return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
@@ -860,7 +861,7 @@ def ok(input, ctx):
 
     def _worker(self, lang, directory):
         Path(directory, f"probe.{lang}").write_text(self.probes[lang], encoding="utf-8")
-        bootstrap = (ROOT / "workers" / f"worker.{lang}").read_text(encoding="utf-8")
+        bootstrap = (WORKERS / f"worker.{lang}").read_text(encoding="utf-8")
         argv = (["node", "--input-type=module", "-e", bootstrap, "--", directory] if lang == "mjs"
                 else [sys.executable, "-P", "-c", bootstrap, directory])
         return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
@@ -939,8 +940,8 @@ def ok(input, ctx):
             self.assertEqual(sorted(map(squash, tiers[tier]["node"])), sorted(map(squash, tiers[tier]["python"])),
                              f"{tier}: Node and Python differ beyond naming")
         # The shipped type declarations name every stable and experimental member.
-        node_types = (ROOT / "workers" / "ctx.d.ts").read_text(encoding="utf-8")
-        python_types = (ROOT / "workers" / "aip_ctx.py").read_text(encoding="utf-8")
+        node_types = (WORKERS / "ctx.d.ts").read_text(encoding="utf-8")
+        python_types = (WORKERS / "aip_ctx.py").read_text(encoding="utf-8")
         for tier in ("stable", "experimental"):
             for lang, text in (("node", node_types), ("python", python_types)):
                 for path in tiers[tier][lang]:

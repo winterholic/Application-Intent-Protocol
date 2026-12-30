@@ -105,11 +105,11 @@ mod worker_bootstrap {
         let (_owned, args, extension_dir) = captured_args("node", "node");
         assert_eq!(args.first().map(String::as_str), Some("--input-type=module"));
         assert_eq!(args.get(1).map(String::as_str), Some("-e"));
-        assert_eq!(args.get(2).map(String::as_str), Some(include_str!("../workers/worker.mjs")));
+        assert_eq!(args.get(2).map(String::as_str), Some(include_str!("../../../engine/aip-worker/workers/worker.mjs")));
         assert_eq!(args.get(3).map(String::as_str), Some("--"));
         assert_eq!(args.last().map(String::as_str), Some(extension_dir.as_str()));
         assert!(args.iter().all(|arg| !arg.ends_with("/workers/worker.mjs")));
-        assert!(include_str!("../workers/worker.mjs").contains("process.argv[1]"));
+        assert!(include_str!("../../../engine/aip-worker/workers/worker.mjs").contains("process.argv[1]"));
     }
 
     #[test]
@@ -118,7 +118,7 @@ mod worker_bootstrap {
         assert_eq!(args.first().map(String::as_str), Some("-P"));
         assert_eq!(args.get(1).map(String::as_str), Some("-c"));
         let captured_source = args.get(2).expect("Python -c source argument");
-        let expected_source = include_str!("../workers/worker.py");
+        let expected_source = include_str!("../../../engine/aip-worker/workers/worker.py");
         assert!(
             captured_source == expected_source,
             "captured Python source differs (actual {} bytes, expected {} bytes; actual tail {:?}; expected tail {:?})",
@@ -129,7 +129,7 @@ mod worker_bootstrap {
         );
         assert_eq!(args.last().map(String::as_str), Some(extension_dir.as_str()));
         assert!(args.iter().all(|arg| !arg.ends_with("/workers/worker.py")));
-        assert!(include_str!("../workers/worker.py").contains("sys.argv[1]"));
+        assert!(include_str!("../../../engine/aip-worker/workers/worker.py").contains("sys.argv[1]"));
     }
 
     #[tokio::test]
@@ -146,7 +146,7 @@ mod worker_bootstrap {
                 .expect("create extension module");
 
             let mut child = TokioCommand::new("python3")
-                .args(["-P", "-c", include_str!("../workers/worker.py")])
+                .args(["-P", "-c", include_str!("../../../engine/aip-worker/workers/worker.py")])
                 .arg(&extensions)
                 .current_dir(&cwd)
                 .stdin(Stdio::piped())

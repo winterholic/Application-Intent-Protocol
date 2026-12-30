@@ -62,6 +62,7 @@ if (mutation === "sdk-add") writeFileSync("product/sdk/added.ts", "export const 
 if (mutation === "sdk-nested-add") { mkdirSync("product/sdk/nested"); writeFileSync("product/sdk/nested/added.ts", "export const added = true;\\n"); }
 if (mutation === "sdk-compatibility-remove") rmSync("product/sdk/compatibility.ts");
 if (mutation === "sdk-relocation") writeFileSync("product/tools/sdk-relocation.mjs", "changed relocation source\\n");
+if (mutation === "native-worker") writeFileSync("engine/aip-worker/workers/worker.py", "changed embedded worker\\n");
 if (mutation === "native-catalog") writeFileSync("engine/aip-read/src/schema_catalog_v1.sql", "changed catalog source\\n");
 if (mutation === "native-engine") writeFileSync("engine/aip-definition/src/lib.rs", "changed native definition\\n");
 if (mutation === "native-transport") writeFileSync("engine/aip-transport/src/lib.rs", "changed native transport\\n");
@@ -138,6 +139,28 @@ test("an unknown --profile is rejected before anything is created", (t) => {
   assert.equal(existsSync(join(root, "bundle")), false);
 });
 
+test("formal worker owns the embedded runtime and typing artifacts without duplicate historical copies", t => {
+  const names = {
+    "worker.mjs": "40c5579b00cb9d4d914a69ea0ff980a5923c73156378651a33dd2d2e008cf05d",
+    "worker.py": "239ec5f7558a41074c354641950fba82cc90fd140f9ec4ad8e5984762a4e008e",
+    "ctx.d.ts": "45ff36d57830c539f22e4d1bf50849d6a4b0ea2876fdd69c48a5abe33529b087",
+    "aip_ctx.py": "3d6d5ef5f6a23c4273729eaf6fb7520dd72a098ce2ffe6f28819090afc2a4e30",
+  };
+  const root = fixture(t);
+  const result = runPackage(root);
+  assert.equal(result.status, 0, result.stderr);
+  const sourceManifest = readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8");
+  for (const [name, digest] of Object.entries(names)) {
+    const formal = "engine/aip-worker/workers/" + name;
+    assert.equal(createHash("sha256").update(readFileSync(join(repo, formal))).digest("hex"), digest);
+    assert.ok(!existsSync(join(repo, "spikes/spike-v4-worker/workers", name)));
+    assert.ok(sourceManifest.includes(digest + "  " + formal + "\n"));
+    assert.ok(!sourceManifest.includes("  spikes/spike-v4-worker/workers/" + name + "\n"));
+  }
+  assert.doesNotMatch(readFileSync(join(repo, "engine/aip-worker/src/lib.rs"), "utf8"), /spikes\/spike-v4-worker\/workers/u);
+  assertManifest(root, "SOURCE_SHA256SUMS", root);
+});
+
 test("formal catalog owns exact frozen v1 bytes and no longer requires prototype SQL in product packaging", t => {
   const historical = readFileSync(join(repo, "prototype/src/schema_catalog.sql"));
   const formal = "engine/aip-read/src/schema_catalog_v1.sql";
@@ -190,6 +213,7 @@ for (const [mutation, culprit] of [
   ["sdk-compatibility-remove", "product/sdk/compatibility.ts"],
   ["sdk-relocation", "product/tools/sdk-relocation.mjs"],
   ["sdk-engine", "product/sdk/engine/cache.ts"],
+  ["native-worker", "engine/aip-worker/workers/worker.py"],
   ["native-catalog", "engine/aip-read/src/schema_catalog_v1.sql"],
   ["native-engine", "engine/aip-definition/src/lib.rs"],
   ["native-transport", "engine/aip-transport/src/lib.rs"],
@@ -210,7 +234,7 @@ for (const [mutation, culprit] of [
   });
 }
 
-for (const missing of ["Cargo.lock", "rust-toolchain.toml", "engine/aip-read/src/schema_catalog_v1.sql", "crates/aip-cli/Cargo.toml",
+for (const missing of ["Cargo.lock", "rust-toolchain.toml", "engine/aip-read/src/schema_catalog_v1.sql", "engine/aip-worker/workers/worker.mjs", "engine/aip-worker/workers/worker.py", "engine/aip-worker/workers/ctx.d.ts", "engine/aip-worker/workers/aip_ctx.py", "crates/aip-cli/Cargo.toml",
   "crates/aip-crypto/Cargo.toml", "crates/aip-protocol/Cargo.toml", "crates/aip-protocol/src/lib.rs", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts", "product/tools/sdk-relocation.mjs"]) {
   test(`missing source input ${missing} fails before starting the SDK build`, (t) => {
     const root = fixture(t, "edit");

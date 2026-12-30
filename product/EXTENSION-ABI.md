@@ -32,7 +32,7 @@ Node와 Python 확장이 서버와 맺는 계약을 실제 코드와 시험 기�
 
 ### ABI 선언과 호환 정책
 
-- 모듈은 필요한 ABI major를 선언할 수 있다. Node `export const aipAbi = 1;`, Python 모듈 변수 `AIP_ABI = 1`. 선언이 없으면 1이다. 현재 서버가 구현하는 major는 1이고 `ctx.abi`로 읽는다(`EXTENSION_ABI`, `workers/worker.mjs`, `workers/worker.py`).
+- 모듈은 필요한 ABI major를 선언할 수 있다. Node `export const aipAbi = 1;`, Python 모듈 변수 `AIP_ABI = 1`. 선언이 없으면 1이다. 현재 서버가 구현하는 major는 1이고 `ctx.abi`로 읽는다(`EXTENSION_ABI`, `engine/aip-worker/workers/worker.mjs`, `engine/aip-worker/workers/worker.py`).
 - 선언이 `1`부터 지원 major 사이의 안전한 정수가 아니면(더 큰 수, 0, 음수, 실수, 문자열, null, bool) **함수를 실행하기 전에** `WIRE.EXTENSION_ABI_UNSUPPORTED`로 끝난다. retry는 never이고 job은 한 번 시도로 `FAILED`다. 메시지는 고정 문장이며 모듈 이름과 값을 싣지 않는다. 확장이 같은 코드를 직접 던져도 `WIRE.EXTENSION_ERROR`다.
 - 같은 major 안에서는 `ctx` 필드, 메서드, frame 필드를 **추가**만 한다. 기존 이름, 의미, 오류 코드의 변경과 제거는 major를 올린다. 새 major를 지원하는 서버가 낮은 major 선언을 몇 번 동안 받을지는 처음 올릴 때 정한다(10절).
 - 새 기능을 쓰려는 확장이 옛 서버에서 조용히 다르게 동작하지 않게 하려면 `ctx.abi`로 감지하거나 필요한 major를 선언한다. 선언하지 않고 없는 메서드를 부르면 `WIRE.EXTENSION_ERROR`(TypeError 계열)로 끝나며 어느 서버 버전이 필요한지는 알려 주지 않는다.
@@ -62,7 +62,7 @@ Node와 Python 확장이 서버와 맺는 계약을 실제 코드와 시험 기�
 
 등급을 이렇게 나눈 근거:
 
-- 안정: 두 worker가 같은 frame을 보내는지 `spikes/spike-v4-worker/tests/worker_ctx_types.rs`(`the_declared_calls_are_what_the_workers_send_and_return`)와 `python_frame_limit.py`의 `WorkerAbiParityTest`가 비교한다. 입력, 정산, 오류 계약이 7과 8절의 시험에 걸려 있고 타입 선언(`workers/ctx.d.ts`, `workers/aip_ctx.py`)이 있다.
+- 안정: 두 worker가 같은 frame을 보내는지 `spikes/spike-v4-worker/tests/worker_ctx_types.rs`(`the_declared_calls_are_what_the_workers_send_and_return`)와 `python_frame_limit.py`의 `WorkerAbiParityTest`가 비교한다. 입력, 정산, 오류 계약이 7과 8절의 시험에 걸려 있고 타입 선언(`engine/aip-worker/workers/ctx.d.ts`, `engine/aip-worker/workers/aip_ctx.py`)이 있다.
 - 실험적 `actor`(FINAL-16): `ctx.actor`는 서버가 검증한 세션의 호출자 id를 `{id}`로 준다(Node `ctx.actor.id`, Python `ctx.actor["id"]`). 값은 읽기 결과의 `Id`와 같은 id wire 표기(decimal wire는 문자열)이고 Uuid actor는 공개 uuid다. 읽기 확장과 쓰기 확장에서만 값이 있고 호출자가 없거나(익명) job·operation·stream에서는 `null`/`None`이다. 서버가 이미 아는 값을 읽기 전용으로 알려 줄 뿐 권한을 늘리지 않는다: 모든 `ctx.data` 호출은 이 호출자의 행·필드 정책으로 실행되고 확장은 다른 actor로 행동할 수 없다. 행 정책을 우회하는 상승 권한(서비스 계정으로 읽기 등)은 인가 모델 변경이라 넣지 않았다. frame 쪽은 `invoke`의 선택 필드 `actor`(additive). 시험: `spikes/spike-v6-transport/tests/extension_actor_http.rs`(두 언어, 읽기·쓰기·operation, 정책 유지).
 - 실험적 `stream.*`, `http.stream`, `model.stream`: PostgreSQL 전용이고 [지원 범위](SUPPORT.md)에 항목이 없다. model 호출은 실제 provider로 증명하지 않았다([한계](MANAGED-EXECUTION.md#한계)).
 - 실험적 `webhooks.deliver`: durable job 전용이고 서버 설정 `outbound_webhooks`와 묶여 있다.

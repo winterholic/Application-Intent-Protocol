@@ -1,5 +1,5 @@
 // Extensions of tests/expr_ext_apply_input.rs: `ctx.data.apply` of a transition with an `input { ... }` block (P0-B).
-/** @typedef {import("../../../workers/ctx.js").Ctx} Ctx */
+/** @typedef {import("../../../../../engine/aip-worker/workers/ctx.js").Ctx} Ctx */
 
 /** @param {{ id: string, qty: number }} input @param {Ctx} ctx */
 export async function takeStock(input, ctx) {

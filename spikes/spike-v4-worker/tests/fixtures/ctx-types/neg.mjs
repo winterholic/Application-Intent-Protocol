@@ -1,7 +1,7 @@
 // Every line that ends in an ERR comment must be refused by the type checker, and no other line may be (tests/worker_ctx_types.rs).
 // This file is never run.
 
-/** @param {import("../../../workers/ctx.js").Ctx} ctx */
+/** @param {import("../../../../../engine/aip-worker/workers/ctx.js").Ctx} ctx */
 export async function wrong(ctx) {
   await ctx.data.apply("Todo", "complete", "10"); // ERR ids must be a list
   await ctx.data.apply("Todo", "complete", [{ id: 10 }]); // ERR an id is a string, number or bigint
@@ -18,7 +18,7 @@ export async function wrong(ctx) {
   throw ctx.reject(409, "x"); // ERR the business code is a string
 }
 
-/** @param {import("../../../workers/ctx.js").Ctx} ctx */
+/** @param {import("../../../../../engine/aip-worker/workers/ctx.js").Ctx} ctx */
 export async function typedResults(ctx) {
   const made = await ctx.data.create("Todo", {});
   /** @type {boolean} */
@@ -32,5 +32,5 @@ export async function typedResults(ctx) {
   return [asBool, strict, first];
 }
 
-/** @type {import("../../../workers/ctx.js").ExtensionFunction<{ n: number }, { double: number }>} */
+/** @type {import("../../../../../engine/aip-worker/workers/ctx.js").ExtensionFunction<{ n: number }, { double: number }>} */
 export const badOutput = (input) => ({ double: String(input.n) }); // ERR output is a number

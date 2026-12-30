@@ -1,6 +1,6 @@
 // Extensions of tests/expr_ext_create.rs: each one calls `ctx.data.create` the way a PostgreSQL write extension author would.
 /** @typedef {{ owner: string, name: string }} Input */
-/** @typedef {import("../../../workers/ctx.js").Ctx} Ctx */
+/** @typedef {import("../../../../../engine/aip-worker/workers/ctx.js").Ctx} Ctx */
 
 /** @param {Input} input @param {string} [name] */
 const project = (input, name = input.name) => ({ owner: input.owner, name });

@@ -27,6 +27,7 @@ const manifestFiles = [
   // The CLI build script and SDK toolchain dependency pins are inputs as
   // well as crate source trees. This is an input inventory, not build provenance.
   "crates/aip-cli/build.rs", "crates/aip-protocol/src/lib.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json",
+  "engine/aip-worker/workers/worker.mjs", "engine/aip-worker/workers/worker.py", "engine/aip-worker/workers/ctx.d.ts", "engine/aip-worker/workers/aip_ctx.py",
   "engine/aip-read/src/schema_catalog_v1.sql", "spikes/spike-v1-fixture/fixture/recruitment.aip",
   "product/sdk/index.ts", "product/sdk/version.ts", "product/sdk/compatibility.ts", "product/sdk/README.md",
   "product/sdk/engine/cache.ts", "product/sdk/engine/generic.ts", "product/sdk/transport/declarations.ts", "product/sdk/transport/infrastructure.ts", "product/sdk/transport/jobs.ts", "product/sdk/transport/json-validation.ts", "product/sdk/transport/privacy.ts", "product/sdk/transport/query-websocket.ts", "product/sdk/transport/rag.ts", "product/sdk/transport/request-id.ts", "product/sdk/transport/session.ts", "product/sdk/transport/transport.ts", "product/sdk/transport/typed.ts", "product/sdk/transport/websocket.ts", "product/release.config.json", "LICENSE", "product/tools/version.mjs", "product/tools/dev-jwt.mjs", "product/tools/build-sdk.mjs", "product/tools/sdk-relocation.mjs", "product/tools/package.mjs", "product/tools/app-manifest.mjs", "product/tools/app-package.mjs", "product/tools/smoke.mjs",

@@ -1,4 +1,5 @@
 //! V4-1 공식 읽기 확장. 서버가 actor·허용 집계·입력 바인딩·기한을 ctx 토큰에 묶고, worker는 토큰으로만 데이터를 요청한다.
+mod bootstrap;
 mod cgroup;
 mod framing;
 mod isolation;
@@ -142,11 +143,9 @@ impl Default for WorkerLimits {
 /// 읽기·operation 확장 하나가 한 호출 안에서 보낼 수 있는 ctx DB 호출 수.
 const MAX_READ_CTX_CALLS: usize = 64;
 const MAX_RETIRED_TOKENS: usize = 64;
-const NODE_WORKER: &str = include_str!("../../../spikes/spike-v4-worker/workers/worker.mjs");
-const PYTHON_WORKER: &str = include_str!("../../../spikes/spike-v4-worker/workers/worker.py");
 
 pub fn worker_abi_digest() -> String {
-    spike_v1_fixture::digest(&json!([NODE_WORKER, PYTHON_WORKER]))
+    bootstrap::abi_digest()
 }
 
 pub struct Worker {
@@ -343,15 +342,7 @@ impl Worker {
         let prog = isolation::runtime_path(lang, &config)?;
         let ext_dir = isolation::extension_path(config.isolation, std::path::Path::new(ext_dir))?;
         let ext_dir = ext_dir.to_string_lossy();
-        let mut runtime_args = Vec::new();
-        match lang {
-            Lang::Node => {
-                runtime_args.extend(["--input-type=module".into(), "-e".into(), NODE_WORKER.into(), "--".into(), ext_dir.to_string().into()]);
-            }
-            Lang::Python => {
-                runtime_args.extend(["-P".into(), "-c".into(), PYTHON_WORKER.into(), ext_dir.to_string().into()]);
-            }
-        }
+        let runtime_args = bootstrap::args(lang, ext_dir.as_ref());
         let spec = isolation::command_spec(
             config.isolation,
             prog.as_os_str(),

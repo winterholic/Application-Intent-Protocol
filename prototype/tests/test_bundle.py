@@ -34,8 +34,10 @@ EXPLICIT_SOURCE_FILES = (
     "spikes/spike-v1-fixture/fixture/recruitment.aip",
     "spikes/spike-v4-worker/extensions/recruitment.mjs",
     "spikes/spike-v4-worker/extensions/recruitment.py",
-    "spikes/spike-v4-worker/workers/worker.mjs",
-    "spikes/spike-v4-worker/workers/worker.py",
+    "engine/aip-worker/src/bootstrap.rs",
+    "engine/aip-worker/src/lib.rs",
+    "engine/aip-worker/workers/worker.mjs",
+    "engine/aip-worker/workers/worker.py",
     "prototype/sdk/index.ts",
     "spikes/spike-v5-sdk/sdk/generic.ts",
     "spikes/spike-v5-sdk/sdk/cache.ts",
@@ -248,6 +250,20 @@ class BundleTests(unittest.TestCase):
         self.assertIn('from "@aip/prototype-sdk"', output)
         self.assertIn('Recruitment.stats', output)
         self.assertTrue(json.loads(gen.stdout)["fingerprint"])
+
+    def test_worker_runtime_manifest_points_to_formal_embedded_resources(self):
+        spec = __import__("importlib.util", fromlist=["spec_from_file_location"]).spec_from_file_location(
+            "build_bundle", BUILDER
+        )
+        module = __import__("importlib.util", fromlist=["module_from_spec"]).module_from_spec(spec)
+        spec.loader.exec_module(module)
+        paths = set(module.source_inputs())
+        self.assertEqual(paths, expected_source_paths())
+        for path in ("engine/aip-worker/src/bootstrap.rs", "engine/aip-worker/src/lib.rs",
+                     "engine/aip-worker/workers/worker.mjs", "engine/aip-worker/workers/worker.py"):
+            self.assertIn(path, paths)
+            self.assertTrue((ROOT / path).is_file())
+        self.assertFalse(any(path.startswith("spikes/spike-v4-worker/workers/") for path in paths))
 
     def test_sdk_pack_filename_must_be_expected_basename(self):
         spec = __import__("importlib.util", fromlist=["spec_from_file_location"]).spec_from_file_location(

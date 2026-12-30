@@ -70,7 +70,7 @@ fn typed_python_extensions_pass_mypy_and_wrong_calls_are_refused_on_the_marked_l
     };
     let run = |file: &str| {
         let out = Command::new(&mypy)
-            .env("MYPYPATH", manifest("workers"))
+            .env("MYPYPATH", manifest("../../engine/aip-worker/workers"))
             .args(["--strict", "--no-incremental", "--cache-dir", "/dev/null"])
             .arg(manifest(file))
             .output()
@@ -93,12 +93,12 @@ async fn drive(lang: &str, implementation: &str, input: Value) -> (Vec<Value>, V
     let mut command = match lang {
         "node" => {
             let mut command = AsyncCommand::new("node");
-            command.args(["--input-type=module", "-e", include_str!("../workers/worker.mjs"), "--", dir.to_str().unwrap()]);
+            command.args(["--input-type=module", "-e", include_str!("../../../engine/aip-worker/workers/worker.mjs"), "--", dir.to_str().unwrap()]);
             command
         }
         _ => {
             let mut command = AsyncCommand::new("python3");
-            command.args(["-P", "-c", include_str!("../workers/worker.py"), dir.to_str().unwrap()]);
+            command.args(["-P", "-c", include_str!("../../../engine/aip-worker/workers/worker.py"), dir.to_str().unwrap()]);
             command
         }
     };

@@ -3,7 +3,7 @@
 
 /**
  * @param {{ owner: string }} input
- * @param {import("../../../workers/ctx.js").Ctx} ctx
+ * @param {import("../../../../../engine/aip-worker/workers/ctx.js").Ctx} ctx
  */
 export async function data(input, ctx) {
   const sum = await ctx.data.aggregate("Order", "revenue", { month: "2026-11" });
@@ -32,7 +32,7 @@ export async function data(input, ctx) {
 
 /**
  * @param {{ owner: string }} input
- * @param {import("../../../workers/ctx.js").Ctx} ctx
+ * @param {import("../../../../../engine/aip-worker/workers/ctx.js").Ctx} ctx
  */
 export async function external(input, ctx) {
   const found = await ctx.mongo.find("events", { a: 1 }, { _id: 0 }, 3);
@@ -45,11 +45,11 @@ export async function external(input, ctx) {
 
 /**
  * @param {{ owner: string }} input
- * @param {import("../../../workers/ctx.js").Ctx} ctx
+ * @param {import("../../../../../engine/aip-worker/workers/ctx.js").Ctx} ctx
  */
 export async function refuses(input, ctx) {
   throw ctx.reject("INSUFFICIENT_STOCK", "재고가 부족합니다");
 }
 
-/** @type {import("../../../workers/ctx.js").ExtensionFunction<{ n: number }, { double: number }>} */
+/** @type {import("../../../../../engine/aip-worker/workers/ctx.js").ExtensionFunction<{ n: number }, { double: number }>} */
 export const double = (input) => ({ double: input.n * 2 });
