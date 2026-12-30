@@ -150,6 +150,11 @@ export function connectTyped<C extends ContractShape<C>>(base: string, token: st
   return typedClient(base, token, binding, fetchImpl);
 }
 
+function validDecimalAggregateRows(rows: unknown[], descriptor: ScalarDescriptor | undefined): rows is [string] {
+  return rows.length === 1 && typeof descriptor?.type === "string" &&
+    typeof rows[0] === "string" && validDecimal(rows[0], descriptor.type);
+}
+
 function typedClient<C extends ContractShape<C>>(base: string, token: string | null, binding: ContractBinding<C>, fetchImpl: typeof fetch, idWire?: IdWireKind, validateWrite?: (request: unknown, response: unknown, observational?: boolean) => void) {
   const fingerprint = binding?.fingerprint;
   if (typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(fingerprint)) {
@@ -157,9 +162,21 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
   }
   const descriptors = binding.readDescriptors === undefined ? undefined : structuredClone(binding.readDescriptors);
   const decimalAggregates = structuredClone(binding.decimalAggregateDescriptors ?? {});
+  const validateRead = descriptors !== undefined
+    ? (query: unknown, rows: unknown[]) => validateReadRows(query, rows, descriptors, idWire ?? "legacy", decimalAggregates)
+    : Object.keys(decimalAggregates).length === 0 ? undefined : (query: unknown, rows: unknown[]) => {
+      // A compatibility binding may omit root read descriptors but still
+      // declare Decimal aggregates. Validate those known results before cache;
+      // unrelated legacy raw reads keep their existing behavior.
+      const name = query && typeof query === "object" && !Array.isArray(query)
+        ? (query as {aggregate?: unknown}).aggregate : undefined;
+      if (typeof name === "string" && Object.hasOwn(decimalAggregates, name) &&
+          !validDecimalAggregateRows(rows, decimalAggregates[name])) {
+        throw Object.assign(new Error("Invalid Decimal aggregate response"), { code: "CLIENT.PROTOCOL_ERROR" });
+      }
+    };
   const client = connect(base, token, fetchImpl, {
-    contractFingerprint: fingerprint, idWire, validateWrite, identityKinds: binding.identityKinds,
-    validateRead: descriptors === undefined ? undefined : (query, rows) => validateReadRows(query, rows, descriptors, idWire ?? "legacy", decimalAggregates),
+    contractFingerprint: fingerprint, idWire, validateWrite, identityKinds: binding.identityKinds, validateRead,
   });
   return {
     ...client,
@@ -218,11 +235,10 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
         throw Object.assign(new Error("Invalid Decimal aggregate descriptor"), { code: "CLIENT.PROTOCOL_ERROR" });
       }
       const reply = await client.read({ aggregate: request.aggregate, input: request.input ?? {}, ...(request.filter === undefined ? {} : { filter: request.filter }) }) as { rows: unknown[] };
-      const value = reply.rows[0];
-      if (reply.rows.length !== 1 || typeof value !== "string" || !validDecimal(value, descriptor.type)) {
+      if (!validDecimalAggregateRows(reply.rows, descriptor)) {
         throw Object.assign(new Error("Invalid Decimal aggregate response"), { code: "CLIENT.PROTOCOL_ERROR" });
       }
-      return value;
+      return reply.rows[0];
     },
     read<R extends Root<C>, const S extends readonly SelectItem<C, R>[]>(query: {
       readonly read: R;
@@ -412,8 +428,7 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
     if (rows.length !== 1) reject();
     const value = rows[0];
     if (Object.hasOwn(decimalAggregates, aggregate)) {
-      const descriptor = decimalAggregates[aggregate];
-      if (typeof descriptor?.type !== "string" || typeof value !== "string" || !validDecimal(value, descriptor.type)) reject();
+      if (!validDecimalAggregateRows(rows, decimalAggregates[aggregate])) reject();
     } else if (value !== null && (typeof value !== "number" || !Number.isSafeInteger(value))) reject();
     return;
   }

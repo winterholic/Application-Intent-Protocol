@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { connect } from "../../../product/sdk/index.ts";
+import { connectTyped } from "./typed.ts";
 
 const fingerprint = "b".repeat(64);
 
@@ -69,4 +70,55 @@ test("Decimal aggregate retains exact precision without widening the integer API
     await assert.rejects(clientFor(rows, [], decimal).aggregateDecimal(query), { code: "CLIENT.PROTOCOL_ERROR" });
   }
   await assert.rejects(clientFor(["1.00"]).aggregateDecimal(query), { code: "WIRE.NOT_EXPOSED" });
+});
+
+
+for (const [label, invalid] of [["empty", []], ["null", [null]], ["number", [1]], ["precision", ["10000.00"]], ["scale", ["1.234"]], ["multiple", ["1.00", "2.00"]]] as const) {
+ test(`declared Decimal aggregate ${label} in compatibility binding is rejected before cache`, async () => {
+  const query = { aggregate: "User.totalAmount" };
+  const binding = { fingerprint, decimalAggregateDescriptors: { "User.totalAmount": { type: "Decimal<6,2>", nullable: false } } };
+    let calls = 0;
+    const client = connectTyped("https://api.example.test", null, binding, async (input, init) => {
+      if (String(input).endsWith("/session")) return new Response(JSON.stringify({ok:true,principal:{actorId:null},remainingMs:null}));
+      assert.deepEqual(JSON.parse(String(init?.body)), {query:{...query,input:{}}});
+      const rows = ++calls === 1 ? invalid : ["1.25"];
+      return new Response(JSON.stringify({ok:true,contractFingerprint:fingerprint,deps:["User"],rows,maxAgeMs:60_000}));
+    });
+    await assert.rejects(client.aggregateDecimal(query), {code:"CLIENT.PROTOCOL_ERROR"});
+    const cacheAfterRefusal = client.cache.size();
+    const recover = async () => { try { return await client.aggregateDecimal(query); } catch (error) { return (error as {code?:string}).code; } };
+    const second = await recover();
+    const third = await recover();
+    assert.deepEqual({cacheAfterRefusal,second,third,calls,cacheSize:client.cache.size()},
+      {cacheAfterRefusal:0,second:"1.25",third:"1.25",calls:2,cacheSize:1},"refused response never poisons cache; recovery is fresh and only valid result is cached");
+ });
+}
+
+test("compatibility without read descriptors keeps undeclared raw read behavior", async () => {
+  const binding={fingerprint,decimalAggregateDescriptors:{"User.totalAmount":{type:"Decimal<6,2>",nullable:false}}};
+  let calls=0;
+  const client=connectTyped("https://api.example.test",null,binding,async(input)=>{
+    if(String(input).endsWith("/session"))return new Response(JSON.stringify({ok:true,principal:{actorId:null},remainingMs:null}));
+    calls++;
+    return new Response(JSON.stringify({ok:true,contractFingerprint:fingerprint,deps:["User"],rows:["legacy dynamic result"],maxAgeMs:0}));
+  });
+  assert.deepEqual((await client.read({aggregate:"User.legacy"} as any)).rows,["legacy dynamic result"]);
+  assert.equal(calls,1);
+  assert.equal(client.cache.size(),0);
+});
+
+test("normal generated binding still requires read descriptors and refuses malformed Decimal before caching", async () => {
+  const query={aggregate:"User.totalAmount"};
+  const binding={fingerprint,idWire:"legacy",decimalAggregateDescriptors:{"User.totalAmount":{type:"Decimal<6,2>",nullable:false}}};
+  assert.throws(()=>connect("https://api.example.test",null,binding as any),{code:"CLIENT.PROTOCOL_ERROR"});
+  let calls=0;
+  const client=connect("https://api.example.test",null,{...binding,readDescriptors:{}} as any,async(input)=>{
+    if(String(input).endsWith("/session"))return new Response(JSON.stringify({ok:true,principal:{actorId:null},remainingMs:null}));
+    return new Response(JSON.stringify({ok:true,contractFingerprint:fingerprint,deps:["User"],rows:[++calls===1?"10000.00":"1.25"],maxAgeMs:60_000}));
+  });
+  await assert.rejects(client.aggregateDecimal(query),{code:"CLIENT.PROTOCOL_ERROR"});
+  assert.equal(client.cache.size(),0);
+  assert.equal(await client.aggregateDecimal(query),"1.25");
+  assert.equal(await client.aggregateDecimal(query),"1.25");
+  assert.equal(calls,2);
 });
