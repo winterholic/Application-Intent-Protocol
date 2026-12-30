@@ -143,6 +143,7 @@ name = "aip-contract"
 version = "1.0.0"
 dependencies = [
  "aip-ir",
+ "aip-protocol",
  "serde",
  "serde_json",
 ]
@@ -239,6 +240,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "aip-protocol"
+version = "1.0.0"
+
+[[package]]
 name = "aip-runtime"
 version = "1.0.0"
 dependencies = [
@@ -282,10 +287,10 @@ name = "aip-service"
 version = "1.0.0"
 dependencies = [
  "aip-auth",
- "aip-contract",
  "aip-crypto",
  "aip-execution",
  "aip-migrate",
+ "aip-protocol",
  "aip-test-support",
  "base64 0.22.1",
  "clap",
