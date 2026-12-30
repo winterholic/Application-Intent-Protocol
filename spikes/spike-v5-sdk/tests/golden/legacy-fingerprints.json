@@ -2015,6 +2015,48 @@
       "tsModule": "26065781a0355b7550441707cf20f81c44a9b2a01762b5403fb79178bc2a2ec8"
     }
   },
+  "product/tests/fixtures/ordinary-kiln-dispatch/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "7a17db9ce777001d4e1442245b7b9128cac81db7025eb981de7c6107917febdf",
+      "apply": "0483d337d3cc3bb2c3c142989b4faf7e23f3666ec4430f4d8bb67b81fcebab36",
+      "extensions": "7a17db9ce777001d4e1442245b7b9128cac81db7025eb981de7c6107917febdf",
+      "tsModule": "6680a54e9ccc971a9959ab51776bf579d1bb75202df6b29086a436540f3544a2"
+    },
+    "executionDigest": "c5688ce1816960c85f91e2dbf503fe6331eac776f1ba71bbb66486eab0693c48",
+    "legacy": {
+      "all-extensions": "be53c01830192617c31b3ca44eb22e4bd8a281463694a354fa044dc2c0c5997b",
+      "apply": "a6273075ae35f7448f3d30d1d4ddbb2971c361782f5f779c78ca7d8ed107765e",
+      "extensions": "be53c01830192617c31b3ca44eb22e4bd8a281463694a354fa044dc2c0c5997b",
+      "tsModule": "594860f06496e3abaa33c5879ce2d59b59776f05d1a7488ec8f5962830319eda"
+    },
+    "safe-number-v13": {
+      "all-extensions": "8b1466d715ee94e1f247301b046693356e6d4971475590ca177c927b1ecd53fc",
+      "apply": "4a76e3742de7d080c459f759f2ebdd6852f6854a0017d71d6896f0140d9397d9",
+      "extensions": "8b1466d715ee94e1f247301b046693356e6d4971475590ca177c927b1ecd53fc",
+      "tsModule": "b1d80f34dd7aa675eac51f8ed2756a89927d19eede254d7177644c2c3b7c6f2e"
+    }
+  },
+  "product/tests/fixtures/ordinary-metrology-registry/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "5bb96a8f432b769fce34f164b04881ecb4b13888cbcebd989d8a1c91d076f491",
+      "apply": "c2ee34a17ca02a2fbb4c0a04ff06a3711f47b8ad6312b75ccdddb6d29bb390b4",
+      "extensions": "5bb96a8f432b769fce34f164b04881ecb4b13888cbcebd989d8a1c91d076f491",
+      "tsModule": "7463498239b416d77284b20ba5f4ca0a9f2a5080d1d6c82648f8f2c9b619fd98"
+    },
+    "executionDigest": "344125d1b527e81021f50d8b408b593612865980a8882cfbd868cdcac98a04db",
+    "legacy": {
+      "all-extensions": "2df3a44896b4a473d3ca89fc5995daa11ff69e5c465cb42bf55e4f275408a321",
+      "apply": "239392611f3b98ffc3097f19ba00cc6ce44c97ad74153203fe8d1ea90817d02f",
+      "extensions": "2df3a44896b4a473d3ca89fc5995daa11ff69e5c465cb42bf55e4f275408a321",
+      "tsModule": "da6cf0874cc61c4786403b85a7e3fe3e91f18f6cd13b15502bb7fdff11b0fd9b"
+    },
+    "safe-number-v13": {
+      "all-extensions": "37a9f5e0c3dbec0894b798d8a0fe1da906f4c279207624401701076a23b38b8e",
+      "apply": "ba385b159b25aae388392abdc41cb79111f276a97c1244abb9f7d498f309e27c",
+      "extensions": "37a9f5e0c3dbec0894b798d8a0fe1da906f4c279207624401701076a23b38b8e",
+      "tsModule": "ab8768f7620dfc54e6f05abe292e8bfed2727eace6325c752dd2bf1a2ab531ac"
+    }
+  },
   "product/tests/fixtures/ordinary-observation-keyset/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "64e8b58590c7fc116df23507406b7ade7ee6f4bd2885a9c1acb86cc9dc1b7b6e",

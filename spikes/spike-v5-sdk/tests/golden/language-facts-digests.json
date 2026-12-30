@@ -383,6 +383,14 @@
     "executionDigest": "596ec772408f01babbf1a10656c7a9f32cbacf739f9ff54dea120f1e12b2d07e",
     "sourceSha256": "4d3e0268f3b25b087be24799112ddef07db1bc99b606cdbb28920d76a6880ebc"
   },
+  "product/tests/fixtures/ordinary-kiln-dispatch/app.aip": {
+    "executionDigest": "c5688ce1816960c85f91e2dbf503fe6331eac776f1ba71bbb66486eab0693c48",
+    "sourceSha256": "cc27d1a35174f639a313e595ab89d2024e0483d61fc020b0ad8f77be9981bb8a"
+  },
+  "product/tests/fixtures/ordinary-metrology-registry/app.aip": {
+    "executionDigest": "344125d1b527e81021f50d8b408b593612865980a8882cfbd868cdcac98a04db",
+    "sourceSha256": "2695427c5b64eec41b4a0c006ce741d0232e76bc2085b592e19f537b7349e8bb"
+  },
   "product/tests/fixtures/ordinary-observation-keyset/app.aip": {
     "executionDigest": "21e1a8033bb9be288a65d240796a18df909bb11d03d7c343427247c61bab042f",
     "sourceSha256": "1cd0654683909f29d01d30ed081ce52d0f2b369737a5d115348d84931042f102"
