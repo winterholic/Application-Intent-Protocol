@@ -313,7 +313,8 @@ fn commit_succeeded<E>(outcome: Result<Result<(), E>, tokio::time::error::Elapse
 }
 
 fn now_secs() -> Result<i64, AuthError> {
-    Ok(SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| AuthError::Unavailable)?.as_secs() as i64)
+    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| AuthError::Unavailable)?.as_secs();
+    i64::try_from(seconds).map_err(|_| AuthError::Unavailable)
 }
 
 fn valid_identifier(value: &str) -> bool {
@@ -720,17 +721,7 @@ impl AuthenticatorImpl {
         })?;
         let claims = decoded.claims;
         let now = now_secs()?;
-        if claims.sub.is_empty()
-            || claims.sub.len() > 256
-            || claims.sub.chars().any(char::is_control)
-            || claims.iss != self.config.issuer
-            || claims.iat < 0
-            || claims.nbf.is_some_and(|nbf| nbf < 0 || nbf > now)
-            || claims.exp < 0
-            || claims.iat > now
-            || claims.exp <= now
-            || !matches!(claims.exp.checked_sub(claims.iat), Some(1..=900))
-        {
+        if !issuer::valid_subject(&claims.sub) || claims.iss != self.config.issuer || !issuer::valid_access_window(claims.iat, claims.nbf, claims.exp, now) {
             return Err(if claims.exp <= now { AuthError::Expired } else { AuthError::Rejected("auth.claims_invalid") });
         }
         Ok(VerifiedClaims { issuer: claims.iss, subject: claims.sub, issued_at: claims.iat, expires_at: claims.exp, claims: claims.claims })
@@ -980,14 +971,7 @@ impl AuthenticatorImpl {
     }
 
     fn validate_durable_grant(&self, grant: &spike_v6_transport::auth::DurablePrincipal) -> Result<(), AuthError> {
-        if grant.issuer != self.config.issuer
-            || grant.subject.is_empty()
-            || grant.subject.len() > 256
-            || grant.subject.chars().any(char::is_control)
-            || grant.actor_id <= 0
-            || grant.issued_at < 0
-            || grant.min_iat < 0
-        {
+        if grant.issuer != self.config.issuer || !issuer::valid_subject(&grant.subject) || !grant.valid_shape() {
             return Err(AuthError::Invalid);
         }
         Ok(())
@@ -1047,7 +1031,7 @@ impl AuthenticatorImpl {
         if self.actor_resource_sql.is_some() && row.try_get::<_, Option<String>>(4).map_err(|_| AuthError::Unavailable)?.is_none() {
             return Err(AuthError::Invalid);
         }
-        if !enabled || actor_id != grant.actor_id || min_iat != grant.min_iat || grant.issued_at < min_iat || grant.issued_at > now {
+        if !grant.matches_binding(actor_id, enabled, min_iat) || grant.issued_at > now {
             return Err(AuthError::Invalid);
         }
         Ok(())

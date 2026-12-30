@@ -234,7 +234,7 @@ async fn guard(db: &tokio_postgres::Transaction<'_>, rt: &Runtime, grant: &Durab
     let actor: i64 = row.try_get(0).map_err(db_error)?;
     let enabled: bool = row.try_get(1).map_err(db_error)?;
     let min_iat: i64 = row.try_get(2).map_err(db_error)?;
-    if actor != grant.actor_id || !enabled || min_iat != grant.min_iat || grant.issued_at < grant.min_iat {
+    if !grant.matches_binding(actor, enabled, min_iat) {
         return Err("WIRE.UNAUTHENTICATED");
     }
     Ok(())

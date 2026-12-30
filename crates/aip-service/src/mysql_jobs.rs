@@ -567,12 +567,7 @@ impl MysqlJobs {
             .await
             .map_err(db)?;
         if !row.is_some_and(|(actor, enabled, floor, issuer, subject)| {
-            actor == grant.actor_id
-                && enabled == 1
-                && floor == grant.min_iat
-                && grant.issued_at >= floor
-                && issuer == grant.issuer
-                && subject == grant.subject
+            grant.matches_binding(actor, enabled == 1, floor) && grant.matches_identity(&issuer, &subject)
         }) {
             return Err("WIRE.UNAUTHENTICATED");
         }

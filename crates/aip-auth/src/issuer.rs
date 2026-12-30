@@ -10,6 +10,20 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MAX_ACCESS_TTL_SECS: u32 = 900;
 
+/// The access-token subject domain is shared by the issuer and verifier.
+pub(crate) fn valid_subject(subject: &str) -> bool {
+    !subject.is_empty() && subject.len() <= 256 && !subject.chars().any(char::is_control)
+}
+
+/// Profile time checks after cryptographic verification; no clock skew or
+/// additional lifetime is introduced by this helper.
+pub(crate) fn valid_access_window(iat: i64, nbf: Option<i64>, exp: i64, now: i64) -> bool {
+    iat >= 0 && iat <= now
+        && nbf.is_none_or(|nbf| nbf >= 0 && nbf <= now)
+        && exp > now
+        && matches!(exp.checked_sub(iat), Some(ttl) if (1..=i64::from(MAX_ACCESS_TTL_SECS)).contains(&ttl))
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum IssuerError {
     BadKey,
@@ -143,18 +157,17 @@ impl LocalIssuer {
     /// `subject` is the identity the service resolved itself and `session` the login session it belongs to. Neither comes
     /// from a request.
     pub fn issue(&self, subject: &str, session: &str) -> Result<AccessToken, IssuerError> {
-        if subject.is_empty()
-            || subject.len() > 256
-            || subject.chars().any(char::is_control)
+        if !valid_subject(subject)
             || session.is_empty()
             || session.len() > 64
             || session.chars().any(char::is_control)
         {
             return Err(IssuerError::BadClaim);
         }
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| IssuerError::Clock)?.as_secs() as i64;
-        let claims =
-            Claims { iss: &self.issuer, aud: &self.audience, sub: subject, sid: session, iat: now, nbf: now, exp: now + i64::from(self.ttl_secs) };
+        let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| IssuerError::Clock)?.as_secs();
+        let now = i64::try_from(seconds).map_err(|_| IssuerError::Clock)?;
+        let expires_at = now.checked_add(i64::from(self.ttl_secs)).ok_or(IssuerError::Clock)?;
+        let claims = Claims { iss: &self.issuer, aud: &self.audience, sub: subject, sid: session, iat: now, nbf: now, exp: expires_at };
         let mut header = Header::new(Algorithm::RS256);
         header.typ = Some("at+jwt".into());
         header.kid = Some(self.kid.clone());
@@ -282,5 +295,33 @@ mod tests {
         assert_eq!(issuer.issue("u", "").err(), Some(IssuerError::BadClaim));
         assert_eq!(issuer.issue("u", "s\n").err(), Some(IssuerError::BadClaim));
         assert_eq!(LocalIssuer::from_pem(pem.as_bytes(), "k\n", ISSUER, AUDIENCE, 60).err(), Some(IssuerError::BadClaim));
+    }
+}
+
+#[cfg(test)]
+mod access_profile_tests {
+    use super::*;
+
+    #[test]
+    fn access_lifetime_has_exact_existing_boundaries() {
+        let now = 1000;
+        assert!(valid_access_window(now, None, now + 1, now));
+        assert!(valid_access_window(now, Some(now), now + i64::from(MAX_ACCESS_TTL_SECS), now));
+        assert!(!valid_access_window(now, Some(now), now + i64::from(MAX_ACCESS_TTL_SECS) + 1, now));
+        assert!(!valid_access_window(now - 1, None, now, now));
+        assert!(!valid_access_window(now + 1, None, now + 2, now));
+        assert!(!valid_access_window(now, Some(now + 1), now + 2, now));
+        assert!(!valid_access_window(now, Some(-1), now + 2, now));
+        assert!(!valid_access_window(i64::MIN, None, i64::MAX, now));
+    }
+
+    #[test]
+    fn access_subject_domain_preserves_byte_and_control_limits() {
+        assert!(valid_subject(&"a".repeat(256)));
+        assert!(!valid_subject(&"a".repeat(257)));
+        assert!(valid_subject(&"한".repeat(85)));
+        assert!(!valid_subject(&"한".repeat(86)));
+        assert!(!valid_subject(""));
+        assert!(!valid_subject("fixture\nsubject"));
     }
 }

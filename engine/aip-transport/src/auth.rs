@@ -129,6 +129,30 @@ pub struct DurablePrincipal {
     pub min_iat: i64,
 }
 
+impl DurablePrincipal {
+    /// Structural checks shared by the session constructor and persisted-grant consumers.
+    /// Provider-specific subject and issuer constraints are checked at the provider boundary.
+    pub fn valid_shape(&self) -> bool {
+        !self.issuer.is_empty()
+            && !self.subject.is_empty()
+            && self.actor_id > 0
+            && self.min_iat >= 0
+            && self.issued_at >= self.min_iat
+    }
+
+    /// Recheck the binding that was observed when this grant was issued.
+    /// A changed revocation floor invalidates the entire grant, not just older tokens.
+    pub fn matches_binding(&self, actor_id: i64, enabled: bool, min_iat: i64) -> bool {
+        self.valid_shape() && enabled && actor_id == self.actor_id && min_iat == self.min_iat
+    }
+
+    /// Some stores use non-binary collations for key lookups. Retain exact
+    /// issuer and subject equality when the store returns the identity columns.
+    pub fn matches_identity(&self, issuer: &str, subject: &str) -> bool {
+        issuer == self.issuer && subject == self.subject
+    }
+}
+
 pub struct Session {
     pub actor_id: i64,
     pub actor_resource_id: Option<String>,
@@ -141,14 +165,16 @@ impl Session {
         if actor_id <= 0 {
             return Err(AuthError::Malformed);
         }
-        if expires_at <= now_secs() {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| AuthError::Unavailable)?;
+        let seconds = i64::try_from(now.as_secs()).map_err(|_| AuthError::Unavailable)?;
+        if expires_at <= seconds {
             return Err(AuthError::Expired);
         }
         Ok(Self { actor_id, actor_resource_id: None, durable: None, expires_at })
     }
     pub fn new_durable(grant: DurablePrincipal, expires_at: i64) -> Result<Self, AuthError> {
         let mut session = Self::new(grant.actor_id, expires_at)?;
-        if grant.issuer.is_empty() || grant.subject.is_empty() || grant.issued_at < 0 || grant.min_iat < 0 || grant.issued_at < grant.min_iat {
+        if !grant.valid_shape() {
             return Err(AuthError::Malformed);
         }
         session.durable = Some(grant);
@@ -156,9 +182,14 @@ impl Session {
     }
     pub fn remaining_ms(&self) -> u64 {
         let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else { return 0 };
-        let expiry = (self.expires_at as i128) * 1000;
-        (expiry - now.as_millis() as i128).clamp(0, u64::MAX as i128) as u64
+        remaining_at(self.expires_at, now.as_millis())
     }
+}
+
+fn remaining_at(expires_at: i64, now_ms: u128) -> u64 {
+    let expiry = i128::from(expires_at) * 1000;
+    let now = i128::try_from(now_ms).unwrap_or(i128::MAX);
+    expiry.saturating_sub(now).clamp(0, i128::from(u64::MAX)) as u64
 }
 
 fn now_secs() -> i64 {
@@ -201,5 +232,55 @@ impl Keyring {
             return Err(AuthError::Expired);
         }
         Ok(Session { actor_id: sub, actor_resource_id: None, durable: None, expires_at: exp })
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+
+    fn grant() -> DurablePrincipal {
+        DurablePrincipal { issuer: "https://issuer.example".into(), subject: "fixture-subject".into(), actor_id: 7, issued_at: 100, min_iat: 50 }
+    }
+
+    #[test]
+    fn durable_binding_rechecks_identity_enabled_actor_and_floor() {
+        let g = grant();
+        assert!(g.matches_identity("https://issuer.example", "fixture-subject"));
+        assert!(g.matches_binding(7, true, 50));
+        assert!(!g.matches_identity("https://other.example", "fixture-subject"));
+        assert!(!g.matches_identity("https://issuer.example", "other-subject"));
+        assert!(!g.matches_binding(7, false, 50));
+        assert!(!g.matches_binding(8, true, 50));
+        assert!(!g.matches_binding(7, true, 51));
+        assert!(!g.matches_binding(7, true, 49));
+    }
+
+    #[test]
+    fn malformed_grants_are_not_valid_bindings() {
+        let edits: [fn(&mut DurablePrincipal); 5] = [
+            |g| g.issuer.clear(),
+            |g| g.subject.clear(),
+            |g| g.actor_id = 0,
+            |g| g.min_iat = -1,
+            |g| g.issued_at = 49,
+        ];
+        for edit in edits {
+            let mut g = grant();
+            edit(&mut g);
+            assert!(!g.valid_shape());
+            assert!(!g.matches_binding(g.actor_id, true, g.min_iat));
+        }
+    }
+
+    #[test]
+    fn session_remaining_time_is_exact_and_saturates() {
+        assert_eq!(remaining_at(100, 98_999), 1001);
+        assert_eq!(remaining_at(100, 99_999), 1);
+        assert_eq!(remaining_at(100, 100_000), 0);
+        assert_eq!(remaining_at(100, 100_001), 0);
+        assert_eq!(remaining_at(-1, 0), 0);
+        assert_eq!(remaining_at(i64::MAX, 0), u64::MAX);
+        assert_eq!(remaining_at(100, u128::MAX), 0);
     }
 }
