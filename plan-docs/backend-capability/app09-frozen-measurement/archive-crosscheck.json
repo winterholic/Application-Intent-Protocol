@@ -1,0 +1,122 @@
+[
+  {
+    "workload": "SaaS",
+    "framework": "FastAPI",
+    "prior_archive": "AIP-G06-SaaS-baseline-3af20bff.zip",
+    "archive_sha256": "8bd013d17110110f0a6ec5ff4ffd8e3328e940ac59e107b552f5973fa4c4eda9",
+    "exact_archived_file_count": 5,
+    "status": "MATCH"
+  },
+  {
+    "workload": "SaaS",
+    "framework": "Django",
+    "prior_archive": "AIP-G06-Django-LTS.zip",
+    "archive_sha256": "fa6b6a80211584fb40dc4e863c22f3df9d9ec09461b04d4072e41ad79b6fc236",
+    "exact_archived_file_count": 5,
+    "status": "MATCH"
+  },
+  {
+    "workload": "SaaS",
+    "framework": "Nest",
+    "prior_archive": "AIP-G06-Nest.zip",
+    "archive_sha256": "1786ede19ffee1e255f1cccd81a9ef7d349adb65a57a55574f57dd48d9922b9c",
+    "exact_archived_file_count": 5,
+    "status": "MATCH"
+  },
+  {
+    "workload": "SaaS",
+    "framework": "Spring",
+    "prior_archive": "AIP-G06-Spring.zip",
+    "archive_sha256": "bc8553b48484e69413f66f61c637ef8344e0a48fc59468f83c762b20496d5c9d",
+    "exact_archived_file_count": 13,
+    "status": "MATCH"
+  },
+  {
+    "workload": "Community",
+    "framework": "FastAPI",
+    "prior_archive": "AIP-G06-Community-FastAPI.zip",
+    "archive_sha256": "26b05595bf2b331f46fb9523131af4d8c2efbc0135ac2dcc56f038b14be72d47",
+    "exact_archived_file_count": 5,
+    "status": "MATCH"
+  },
+  {
+    "workload": "Community",
+    "framework": "Django",
+    "prior_archive": "AIP-G06-Community-Django.zip",
+    "archive_sha256": "e91aba86b9d7a1dc0f22512826e4fb3fcb2ef5bfdfa771cd61ba63910e189764",
+    "exact_archived_file_count": 5,
+    "status": "MATCH"
+  },
+  {
+    "workload": "Community",
+    "framework": "Nest",
+    "prior_archive": "AIP-G06-Community-Nest.zip",
+    "archive_sha256": "117de0aa19c27450ccb7f3390e97f244725a538982fb4324c1f3819177488286",
+    "exact_archived_file_count": 5,
+    "status": "MATCH"
+  },
+  {
+    "workload": "Community",
+    "framework": "Spring",
+    "prior_archive": "AIP-G06-Community-Spring.zip",
+    "archive_sha256": "206716d1e4dd79d8d8ddfc9cd978d477b356e7a0b872969d19f8708ce1b8a596",
+    "exact_archived_file_count": 12,
+    "status": "MATCH"
+  },
+  {
+    "workload": "Teamdocs",
+    "framework": "FastAPI",
+    "prior_archive": "AIP-G06-Teamdocs-FastAPI.zip",
+    "archive_sha256": "f66cbd90e23821c5bfec41e6c23bd4eeb26f2e1a621e3c35d4dbb9eba6d3ca50",
+    "exact_archived_file_count": 5,
+    "status": "MATCH"
+  },
+  {
+    "workload": "Teamdocs",
+    "framework": "Django",
+    "prior_archive": "AIP-G06-Teamdocs-Django.zip",
+    "archive_sha256": "504e9436806d87e595c0ae912244b673cda07628a7697e3ac476fc75115ad14d",
+    "exact_archived_file_count": 5,
+    "status": "MATCH"
+  },
+  {
+    "workload": "Teamdocs",
+    "framework": "Nest",
+    "prior_archive": "AIP-G06-Teamdocs-Nest.zip",
+    "archive_sha256": "5fe4feccbe3f23af4f9ffc1d9dcfb628e3e825f323cde8449781ea48c4bb6391",
+    "exact_archived_file_count": 5,
+    "status": "MATCH"
+  },
+  {
+    "workload": "Teamdocs",
+    "framework": "Spring",
+    "prior_archive": "AIP-G06-Teamdocs-Spring.zip",
+    "archive_sha256": "d398101b0966f3d3ec8a2c337eaf623ea12b1106916890967c8e52aa8f9bf067",
+    "exact_archived_file_count": 12,
+    "status": "MATCH"
+  },
+  {
+    "workload": "SaaS",
+    "framework": "AIP native canonical (separate denominator)",
+    "prior_archive": "AIP-G06-SaaS-baseline-3af20bff.zip",
+    "archive_sha256": "8bd013d17110110f0a6ec5ff4ffd8e3328e940ac59e107b552f5973fa4c4eda9",
+    "exact_archived_file_count": 2,
+    "status": "MATCH"
+  },
+  {
+    "workload": "Community",
+    "framework": "AIP native canonical (separate denominator)",
+    "prior_archive": "APP01-community-native-d0088ad.zip",
+    "archive_sha256": "41cbb8d8c4d012323aa9c5d0723844e4c5a7f52cc83e6b4f800b3ed22d007b66",
+    "exact_archived_file_count": 2,
+    "status": "MATCH"
+  },
+  {
+    "workload": "Teamdocs",
+    "framework": "AIP native canonical (separate denominator)",
+    "prior_archive": "AIP-G06-Teamdocs-native-red-green.zip",
+    "archive_sha256": "990432e484f2043198c46db436e00bbe7cdc160b958d8f743c2cf31cb76b3d5b",
+    "exact_archived_file_count": 2,
+    "status": "MATCH"
+  }
+]

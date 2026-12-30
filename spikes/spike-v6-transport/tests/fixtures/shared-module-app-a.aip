@@ -1,0 +1,17 @@
+// App A grants the shared module's read of Item.
+resource Member { fields { id: Id } }
+actor Member
+resource Item {
+  fields { id: Id; owner: Member; qty: Int(0..1000) }
+  rows read when owner = actor
+  expose read { select id, qty; sort id; budget { rows 10; depth 1; deadline 1s; cost 100 } }
+}
+operation job tally {
+  input {}
+  output { total: Int; rows: Int }
+  allow actor != null
+  access read.Item
+  effect managed
+  deadline 10s
+  implementation "shared.tally"
+}

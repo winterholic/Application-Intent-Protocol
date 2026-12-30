@@ -1,0 +1,33 @@
+{
+  "basis": "3af20bff90e8e179f794501f7a6ae7682d868e06",
+  "scope": "Sequential normalized SaaS subset; reference source is AIP saas/py, adapted REST status and integer IDs. Synthetic principals, no real auth provider or production DB.",
+  "source_paths": {
+    "product/tests/fixtures/expr-apps/saas/workspace.aip": "6fb0b40cb5bbc85204293cbd31b1d78e93ca07a7",
+    "product/tests/fixtures/expr-apps/saas/seed.sql": "9f87e3ae46e8aa133e9583eb9e617c55c5505d1d",
+    "product/tests/fixtures/expr-apps/saas/scenario.py": "ad5aa1d2eb99fa5a00c706b6b87ed65e55ec356b",
+    "product/tests/fixtures/expr-apps/lib/required-scenarios.mjs": "74f13b15b9a06c70861243096400a7c23fdc5e9d",
+    "plan-docs/backend-capability/scenarios.md": "cdd6b1d35e8e445831007686f75d6abbb2b7ba55",
+    "plan-docs/backend-capability/g07-scenario-links.json": "0a03bfc43b9f7e871c43514827c0afb994ea49fd"
+  },
+  "cases": [
+    {"id":"scope-org","source":"tenant-read-isolation+field-policy","actor":"alice","method":"GET","path":"/orgs","status":200,"body":[{"id":1,"name":"Acme"}],"effect":"none"},
+    {"id":"scope-masked","source":"tenant-read-isolation+field-policy","actor":"bob","method":"GET","path":"/users","status":200,"body":[{"id":1,"name":"Alice","email":null},{"id":2,"name":"Bob","email":"bob@acme.test"},{"id":3,"name":"Vera","email":null}],"effect":"none"},
+    {"id":"scope-no-foreign","source":"tenant-read-isolation+field-policy","actor":"alice","method":"GET","path":"/tasks","status":200,"body":[],"effect":"none"},
+    {"id":"scope-own","source":"tenant-read-isolation+field-policy","actor":"carol","method":"GET","path":"/tasks","status":200,"body":[{"id":1,"title":"globex-secret-task","description":"confidential","assignee":5,"priority":3,"version":0}],"effect":"none"},
+    {"id":"admin-project","source":"create-relations-and-role-guard","actor":"alice","method":"POST","path":"/projects","json":{"org":1,"name":"Launch","status":"ACTIVE","owner":1,"version":0},"status":200,"body":{"id":2},"effect":"project"},
+    {"id":"member-project-denied","source":"create-relations-and-role-guard","actor":"bob","method":"POST","path":"/projects","json":{"org":1,"name":"Rogue","status":"ACTIVE","owner":2,"version":0},"status":403,"body":{"detail":{"code":"FORBIDDEN"}},"effect":"none"},
+    {"id":"member-task","source":"create-relations-and-role-guard","actor":"bob","method":"POST","path":"/tasks","json":{"org":1,"project":2,"title":"write spec","description":"first draft","assignee":2,"creator":2,"status":"TODO","priority":1,"version":0},"status":200,"body":{"id":2},"effect":"task"},
+    {"id":"partial","source":"partial-update-optimistic-lock","actor":"bob","method":"PATCH","path":"/tasks/2","json":{"version":0,"title":"v2"},"status":200,"body":{"id":2,"version":1,"replayed":false},"effect":"edit-1"},
+    {"id":"stale","source":"partial-update-optimistic-lock","actor":"alice","method":"PATCH","path":"/tasks/2","json":{"version":0,"priority":5},"status":409,"body":{"detail":{"code":"CONFLICT"}},"effect":"none"},
+    {"id":"fresh-null","source":"partial-update-optimistic-lock","actor":"alice","method":"PATCH","path":"/tasks/2","json":{"version":1,"priority":5,"assignee":null},"status":200,"body":{"id":2,"version":2,"replayed":false},"effect":"edit-2"},
+    {"id":"replay-first","source":"idempotent-replay-single-effect","actor":"alice","method":"PATCH","path":"/tasks/2","key":"py-replay","json":{"version":2,"description":"replayed"},"status":200,"body":{"id":2,"version":3,"replayed":false},"effect":"edit-receipt"},
+    {"id":"replay-repeat","source":"idempotent-replay-single-effect","actor":"alice","method":"PATCH","path":"/tasks/2","key":"py-replay","json":{"version":2,"description":"replayed"},"status":200,"body":{"id":2,"version":3,"replayed":true},"effect":"none"},
+    {"id":"edit-cross","source":"cross-tenant-negatives","actor":"carol","method":"PATCH","path":"/tasks/2","json":{"version":0,"title":"pwn"},"status":404,"body":{"detail":{"code":"MISSING_TARGET"}},"effect":"none"},
+    {"id":"edit-cross-reverse","source":"cross-tenant-negatives","actor":"alice","method":"PATCH","path":"/tasks/1","json":{"version":0,"title":"pwn"},"status":404,"body":{"detail":{"code":"MISSING_TARGET"}},"effect":"none"},
+    {"id":"read-cross","source":"cross-tenant-negatives","actor":"carol","method":"GET","path":"/tasks?task_id=2","status":200,"body":[],"effect":"none"},
+    {"id":"create-cross","source":"cross-tenant-negatives","actor":"bob","method":"POST","path":"/tasks","json":{"org":1,"project":1,"title":"into globex","creator":2,"status":"TODO","priority":1,"version":0},"status":404,"body":{"detail":{"code":"MISSING_TARGET"}},"effect":"none"},
+    {"id":"viewer-create","source":"transitions-and-role-guards","actor":"vera","method":"POST","path":"/tasks","json":{"org":1,"project":2,"title":"v","creator":3,"status":"TODO","priority":1,"version":0},"status":403,"body":{"detail":{"code":"FORBIDDEN"}},"effect":"none"},
+    {"id":"local-control-key-mismatch","source":"local-negative-control","actor":"alice","method":"PATCH","path":"/tasks/2","key":"py-replay","json":{"version":2,"description":"wrong"},"status":409,"body":{"detail":{"code":"KEY_CONFLICT"}},"effect":"none"},
+    {"id":"local-control-unauthenticated","source":"local-negative-control","actor":null,"method":"GET","path":"/users","status":401,"body":{"detail":{"code":"UNAUTHENTICATED"}},"effect":"none"}
+  ]
+}

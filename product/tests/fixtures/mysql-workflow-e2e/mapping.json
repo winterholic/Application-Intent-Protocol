@@ -1,0 +1,6 @@
+{
+  "schema": "aip_wf_src",
+  "tables": {
+    "Member": { "table": "member", "columns": { "id": "id" } }
+  }
+}

@@ -1,0 +1,33 @@
+resource Member { fields { id: Id } }
+actor Member
+enum Status { READY, RUNNING, COMPLETE, FAILED }
+resource WorkSession {
+ fields { id: Id; owner: Member; epoch: Int(1..1000); active: Bool }
+ rows read when owner = actor
+ expose read {
+   select id, epoch, active
+   filter id.eq
+   sort id
+   budget { rows 10; depth 1; deadline 1s; cost 200 }
+ }
+ transition revoke { allow owner = actor; from active = true; to active = false, epoch = epoch + 1; repeat reject }
+ expose apply revoke { target id; bulk maxRows 1 }
+}
+resource Work {
+ fields { id: Id; owner: Member; session: WorkSession; epoch: Int(1..1000); sourceObject: Text(1..64); sourceDoc: Text(1..64); sourceDigest: Text(64..64); state: Status; artifact: Text(1..64)?; code: Text(1..40)? }
+ rows read when owner = actor and session.owner = actor
+ expose read {
+   select id, session, epoch, sourceObject, sourceDoc, sourceDigest, state, artifact, code
+   refIds session
+   filter id.eq
+   sort id
+   budget { rows 10; depth 1; deadline 1s; cost 400 }
+ }
+ expose create { allow owner = actor and session.owner = actor and session.active = true and session.epoch = epoch and state = READY; fields owner,session,epoch,sourceObject,sourceDoc,sourceDigest,state,artifact,code }
+ transition begin { allow owner = actor and session.owner = actor and session.active = true and session.epoch = epoch; from state = READY; to state = RUNNING; repeat reject }
+ transition finish { allow owner = actor and session.owner = actor and session.active = true and session.epoch = epoch; from state = RUNNING; patch artifact; to state = COMPLETE; repeat reject }
+ transition fail { allow owner = actor and session.owner = actor; from state = RUNNING; patch code; to state = FAILED; repeat reject }
+ expose apply begin { target id; bulk maxRows 1 }
+ expose apply finish { target id; bulk maxRows 1 }
+ expose apply fail { target id; bulk maxRows 1 }
+}

@@ -1,0 +1,13 @@
+{
+  "title": "Ranked trades (window projection)",
+  "summary": "A read that carries server-declared rank and running-sum windows per market; the caller picks window names, never expressions, and can keep only the top ranks.",
+  "features": ["expose.read", "expose.window"],
+  "docs": ["spec/definition-syntax.md", "product/SDK.md"],
+  "actors": { "alice": 1 },
+  "seed": "seed.sql",
+  "steps": [
+    { "name": "top two of market A by volume", "actor": "alice", "post": "/read", "body": { "query": { "read": "Trade", "window": ["top"], "select": ["id"], "partition": { "market": "A" }, "rankAtMost": { "top": 2 } } }, "expect": { "ok": true, "rows": [{ "id": "2", "top": 1 }, { "id": "1", "top": 2 }] } },
+    { "name": "an undeclared window name is refused", "actor": "alice", "post": "/read", "body": { "query": { "read": "Trade", "window": ["median"] } }, "expect": { "ok": false } },
+    { "name": "the caller cannot send its own ordering", "actor": "alice", "post": "/read", "body": { "query": { "read": "Trade", "window": ["top"], "orderBy": "volume" } }, "expect": { "ok": false } }
+  ]
+}

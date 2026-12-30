@@ -1,0 +1,28 @@
+resource Member { fields { id: Id; staff: Bool } }
+actor Member
+resource Order {
+ fields { id: Id; member: Member; paid: Bool }
+ rows read when member = actor or actor.staff = true
+ transition pay { allow member = actor; from paid = false; to paid = true }
+ transition payForCustomer { allow actor.staff = true; from paid = false; to paid = true }
+ expose read { select id, paid; sort id; budget { rows 10; depth 1; deadline 1s; cost 100 } }
+ expose apply pay { target id; bulk maxRows 5 }
+ expose apply payForCustomer { target id; bulk maxRows 5 }
+ extension write payThenFail {
+  input { id: Order.Id }
+  output { id: Order.Id }
+  access Order.pay
+  effect db
+  deadline 2s
+  implementation "scope.payThenFail"
+ }
+}
+operation job payThenCall {
+  input { id: Order.Id }
+  output { paid: Int }
+  allow actor != null
+  access Order.pay, http.crm
+  effect managed
+  deadline 10s
+  implementation "scope.payThenCall"
+}

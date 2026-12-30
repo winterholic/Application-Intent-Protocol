@@ -1,0 +1,498 @@
+[
+  {
+    "workload": "Orders",
+    "framework": "FastAPI",
+    "archive": "AIP-G06-Orders-FastAPI.zip",
+    "archive_sha256": "d905524b79be4da6aecd7bc076b685c3a5e1f6be0449a7e86e7dacab6b068436",
+    "path": "orders/cases.json",
+    "sha256": "a7133c2a6be0222f054b63ab34a05fadd8bff1a8349580ba98d2b7a8b2d971b5"
+  },
+  {
+    "workload": "Orders",
+    "framework": "FastAPI",
+    "archive": "AIP-G06-Orders-FastAPI.zip",
+    "archive_sha256": "d905524b79be4da6aecd7bc076b685c3a5e1f6be0449a7e86e7dacab6b068436",
+    "path": "orders/contract.py",
+    "sha256": "8b80698cffa4c50f236509517b0ffd82b0cfdedcd811cd0db01c3255711fba8c"
+  },
+  {
+    "workload": "Orders",
+    "framework": "FastAPI",
+    "archive": "AIP-G06-Orders-FastAPI.zip",
+    "archive_sha256": "d905524b79be4da6aecd7bc076b685c3a5e1f6be0449a7e86e7dacab6b068436",
+    "path": "orders/fastapi_orders.py",
+    "sha256": "37eb5c6da7cc87b64ce60852efd42c74fb0fe5fcadee70e66f729f6beef443d7"
+  },
+  {
+    "workload": "Orders",
+    "framework": "FastAPI",
+    "archive": "AIP-G06-Orders-FastAPI.zip",
+    "archive_sha256": "d905524b79be4da6aecd7bc076b685c3a5e1f6be0449a7e86e7dacab6b068436",
+    "path": "orders/test_orders.py",
+    "sha256": "e50164c96f62c4eb965c9f610ed3c9e612d51a2961267d93cb8e2394ac7b7476"
+  },
+  {
+    "workload": "Orders",
+    "framework": "FastAPI",
+    "archive": "AIP-G06-Orders-FastAPI.zip",
+    "archive_sha256": "d905524b79be4da6aecd7bc076b685c3a5e1f6be0449a7e86e7dacab6b068436",
+    "path": "orders/run.log",
+    "sha256": "224c594809761bbb2113750a6ecb7368ea0e06bc58ee9f482517022659422d8c"
+  },
+  {
+    "workload": "Orders",
+    "framework": "FastAPI",
+    "archive": "AIP-G06-Orders-FastAPI.zip",
+    "archive_sha256": "d905524b79be4da6aecd7bc076b685c3a5e1f6be0449a7e86e7dacab6b068436",
+    "path": "orders/RESULT.md",
+    "sha256": "fc38e21a9f4b3b981156550e929fb5e5eb8c366002a35a77698fc0b4ddd65af9"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Django",
+    "archive": "AIP-G06-Orders-Django.zip",
+    "archive_sha256": "ec5f226752c99baf0c6a19264b7413ac58ec05d7e4c842541a441f6291f2c603",
+    "path": "orders/cases.json",
+    "sha256": "a7133c2a6be0222f054b63ab34a05fadd8bff1a8349580ba98d2b7a8b2d971b5"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Django",
+    "archive": "AIP-G06-Orders-Django.zip",
+    "archive_sha256": "ec5f226752c99baf0c6a19264b7413ac58ec05d7e4c842541a441f6291f2c603",
+    "path": "orders/contract.py",
+    "sha256": "8b80698cffa4c50f236509517b0ffd82b0cfdedcd811cd0db01c3255711fba8c"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Django",
+    "archive": "AIP-G06-Orders-Django.zip",
+    "archive_sha256": "ec5f226752c99baf0c6a19264b7413ac58ec05d7e4c842541a441f6291f2c603",
+    "path": "orders/django_orders.py",
+    "sha256": "1f01e8f71f7b2e45bd00f0e4bbba2de23dc4dc72a5ad87af282539718efc1260"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Django",
+    "archive": "AIP-G06-Orders-Django.zip",
+    "archive_sha256": "ec5f226752c99baf0c6a19264b7413ac58ec05d7e4c842541a441f6291f2c603",
+    "path": "orders/test_django_orders.py",
+    "sha256": "28aa9dc3a73ac73d275449d7996b0f51b5fc46af67dfdb167eee18ba82392732"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Django",
+    "archive": "AIP-G06-Orders-Django.zip",
+    "archive_sha256": "ec5f226752c99baf0c6a19264b7413ac58ec05d7e4c842541a441f6291f2c603",
+    "path": "orders/django-first-run.log",
+    "sha256": "a2b7546b688266f315df3999bd0567297bc24efb9e078fef0bb862ecf9b93e40"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Django",
+    "archive": "AIP-G06-Orders-Django.zip",
+    "archive_sha256": "ec5f226752c99baf0c6a19264b7413ac58ec05d7e4c842541a441f6291f2c603",
+    "path": "orders/DJANGO-RESULT.md",
+    "sha256": "6e0ad559bdea9253e6e6ec6ca51f9b327918d57adfc88aaa3946ac5b2b800d17"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Nest",
+    "archive": "AIP-G06-Orders-Nest.zip",
+    "archive_sha256": "84c5559f2048f27fa8977ad5a6607b7665eb74c974896b8d8dfa23a40eed8065",
+    "path": "orders/cases.json",
+    "sha256": "a7133c2a6be0222f054b63ab34a05fadd8bff1a8349580ba98d2b7a8b2d971b5"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Nest",
+    "archive": "AIP-G06-Orders-Nest.zip",
+    "archive_sha256": "84c5559f2048f27fa8977ad5a6607b7665eb74c974896b8d8dfa23a40eed8065",
+    "path": "orders/contract.py",
+    "sha256": "8b80698cffa4c50f236509517b0ffd82b0cfdedcd811cd0db01c3255711fba8c"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Nest",
+    "archive": "AIP-G06-Orders-Nest.zip",
+    "archive_sha256": "84c5559f2048f27fa8977ad5a6607b7665eb74c974896b8d8dfa23a40eed8065",
+    "path": "orders/nest_orders.cjs",
+    "sha256": "69f1a97ae48396070f1905c04875efc6e2d4ca699c0845280260486a50a232b3"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Nest",
+    "archive": "AIP-G06-Orders-Nest.zip",
+    "archive_sha256": "84c5559f2048f27fa8977ad5a6607b7665eb74c974896b8d8dfa23a40eed8065",
+    "path": "orders/test_nest_orders.py",
+    "sha256": "f8859c865cb502bcba3a0f0ce3592dcc4224f3b89357093bbad5ec2e08f1ed34"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Nest",
+    "archive": "AIP-G06-Orders-Nest.zip",
+    "archive_sha256": "84c5559f2048f27fa8977ad5a6607b7665eb74c974896b8d8dfa23a40eed8065",
+    "path": "orders/nest-first-run.log",
+    "sha256": "66912426f1a0832ee20b12abfd138661c9553ed63a5b6411085014b25f09f939"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Nest",
+    "archive": "AIP-G06-Orders-Nest.zip",
+    "archive_sha256": "84c5559f2048f27fa8977ad5a6607b7665eb74c974896b8d8dfa23a40eed8065",
+    "path": "orders/NEST-RESULT.md",
+    "sha256": "065dca544f22db5f31f1e50c940bf369963ece15c49248cac9e3a771591874e4"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Spring",
+    "archive": "AIP-G06-Orders-Spring.zip",
+    "archive_sha256": "95daf78178af412931935f8a9262fe610c22be7b65e1f680b9ed1f2cd7fa03bf",
+    "path": "orders/cases.json",
+    "sha256": "a7133c2a6be0222f054b63ab34a05fadd8bff1a8349580ba98d2b7a8b2d971b5"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Spring",
+    "archive": "AIP-G06-Orders-Spring.zip",
+    "archive_sha256": "95daf78178af412931935f8a9262fe610c22be7b65e1f680b9ed1f2cd7fa03bf",
+    "path": "orders/contract.py",
+    "sha256": "8b80698cffa4c50f236509517b0ffd82b0cfdedcd811cd0db01c3255711fba8c"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Spring",
+    "archive": "AIP-G06-Orders-Spring.zip",
+    "archive_sha256": "95daf78178af412931935f8a9262fe610c22be7b65e1f680b9ed1f2cd7fa03bf",
+    "path": "orders/spring/src/test/java/g06/orders/OrdersTest.java",
+    "sha256": "545a49d98c12464957685383ddf5fcaeb078c88530ea818b861432b045f6921b"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Spring",
+    "archive": "AIP-G06-Orders-Spring.zip",
+    "archive_sha256": "95daf78178af412931935f8a9262fe610c22be7b65e1f680b9ed1f2cd7fa03bf",
+    "path": "orders/spring/src/main/resources/application.properties",
+    "sha256": "264f1d9449e46c2a2e26b9e7612eae5d8957e26937fe2c430d64332d62d3dae3"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Spring",
+    "archive": "AIP-G06-Orders-Spring.zip",
+    "archive_sha256": "95daf78178af412931935f8a9262fe610c22be7b65e1f680b9ed1f2cd7fa03bf",
+    "path": "orders/spring/src/main/resources/data.sql",
+    "sha256": "c141e46396f22ad6bd79ee0092f709d9529117c81c4ae04146882005c4e4661e"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Spring",
+    "archive": "AIP-G06-Orders-Spring.zip",
+    "archive_sha256": "95daf78178af412931935f8a9262fe610c22be7b65e1f680b9ed1f2cd7fa03bf",
+    "path": "orders/spring/src/main/resources/schema.sql",
+    "sha256": "1e2be4abda768121a5af643bbd8bd12f90783a204a05d45ffc62d45212506882"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Spring",
+    "archive": "AIP-G06-Orders-Spring.zip",
+    "archive_sha256": "95daf78178af412931935f8a9262fe610c22be7b65e1f680b9ed1f2cd7fa03bf",
+    "path": "orders/spring/src/main/java/g06/orders/OrdersController.java",
+    "sha256": "4d452e476cc213baf1b4c3f9cd5be0b36b0af6a1cc39bf28c87c8a18d0682e0b"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Spring",
+    "archive": "AIP-G06-Orders-Spring.zip",
+    "archive_sha256": "95daf78178af412931935f8a9262fe610c22be7b65e1f680b9ed1f2cd7fa03bf",
+    "path": "orders/spring/src/main/java/g06/orders/Entities.java",
+    "sha256": "449a50c5e0e69125e44b76d7b996e4839094f5a9eb4a2eef4eefb34e6cfdf914"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Spring",
+    "archive": "AIP-G06-Orders-Spring.zip",
+    "archive_sha256": "95daf78178af412931935f8a9262fe610c22be7b65e1f680b9ed1f2cd7fa03bf",
+    "path": "orders/spring/src/main/java/g06/orders/OrdersService.java",
+    "sha256": "728798d1c948c9091c18f77c74e6b0c42ddd9ac3cdce0355e91270183552dfd7"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Spring",
+    "archive": "AIP-G06-Orders-Spring.zip",
+    "archive_sha256": "95daf78178af412931935f8a9262fe610c22be7b65e1f680b9ed1f2cd7fa03bf",
+    "path": "orders/spring/src/main/java/g06/orders/OrdersApp.java",
+    "sha256": "0a181ad1a695331e9cd1fc02f46234c98eee8d9504128588aa1de59974d560f2"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Spring",
+    "archive": "AIP-G06-Orders-Spring.zip",
+    "archive_sha256": "95daf78178af412931935f8a9262fe610c22be7b65e1f680b9ed1f2cd7fa03bf",
+    "path": "orders/spring/pom.xml",
+    "sha256": "4cea4a5ea803e807196d349e49520b0523843101d32feb35ab43a6d04aa7c8c5"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Spring",
+    "archive": "AIP-G06-Orders-Spring.zip",
+    "archive_sha256": "95daf78178af412931935f8a9262fe610c22be7b65e1f680b9ed1f2cd7fa03bf",
+    "path": "orders/spring/RESULT.md",
+    "sha256": "dcaef4e8355a1fa138847c14691eac1a29348babecbb844576ba794f6eb3fd73"
+  },
+  {
+    "workload": "Orders",
+    "framework": "Spring",
+    "archive": "AIP-G06-Orders-Spring.zip",
+    "archive_sha256": "95daf78178af412931935f8a9262fe610c22be7b65e1f680b9ed1f2cd7fa03bf",
+    "path": "orders/spring/first-run.log",
+    "sha256": "0bfd8aca9a42952221f8431b762726b28a01bd6af1889e993c1dfc6f1ff75e8c"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "FastAPI",
+    "archive": "AIP-G06-Storefront-FastAPI.zip",
+    "archive_sha256": "b1ae8b43a2f01245ef43bd811336e594287fb51a7863c7f776d508cbdf08a48f",
+    "path": "storefront/cases.json",
+    "sha256": "f0a9a47bea2643a0d02cbbaef2554d3d5f30c07263d025816121de69c180073d"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "FastAPI",
+    "archive": "AIP-G06-Storefront-FastAPI.zip",
+    "archive_sha256": "b1ae8b43a2f01245ef43bd811336e594287fb51a7863c7f776d508cbdf08a48f",
+    "path": "storefront/contract.py",
+    "sha256": "fb7b3a4861bd6f30079364ad121ffd53ef296b948f650cb1afc875b84be857a1"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "FastAPI",
+    "archive": "AIP-G06-Storefront-FastAPI.zip",
+    "archive_sha256": "b1ae8b43a2f01245ef43bd811336e594287fb51a7863c7f776d508cbdf08a48f",
+    "path": "storefront/fastapi_storefront.py",
+    "sha256": "df33738393527d0d459629a07cdf924cb64b55e69e5d87facc6af983170a3a1e"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "FastAPI",
+    "archive": "AIP-G06-Storefront-FastAPI.zip",
+    "archive_sha256": "b1ae8b43a2f01245ef43bd811336e594287fb51a7863c7f776d508cbdf08a48f",
+    "path": "storefront/test_storefront.py",
+    "sha256": "0a889a5ec3c25532831f8c813bc3a165d92a458db7328b32eb23524d4bfdeb6d"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "FastAPI",
+    "archive": "AIP-G06-Storefront-FastAPI.zip",
+    "archive_sha256": "b1ae8b43a2f01245ef43bd811336e594287fb51a7863c7f776d508cbdf08a48f",
+    "path": "storefront/run.log",
+    "sha256": "4152e4116d8a495d20397947de15129b155f6f8e2f9592809424d9b2ca5cebe9"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "FastAPI",
+    "archive": "AIP-G06-Storefront-FastAPI.zip",
+    "archive_sha256": "b1ae8b43a2f01245ef43bd811336e594287fb51a7863c7f776d508cbdf08a48f",
+    "path": "storefront/RESULT.md",
+    "sha256": "481dbe9c40493e5bb1cd468c10d0e7f7ae80757ad36ffbb876d9023d432c04a0"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Django",
+    "archive": "AIP-G06-Storefront-Django.zip",
+    "archive_sha256": "9e29de2f1ef91400d6b6d6b295d9fd1ce373de769f0c24a72c407ea9237e2afc",
+    "path": "storefront/cases.json",
+    "sha256": "f0a9a47bea2643a0d02cbbaef2554d3d5f30c07263d025816121de69c180073d"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Django",
+    "archive": "AIP-G06-Storefront-Django.zip",
+    "archive_sha256": "9e29de2f1ef91400d6b6d6b295d9fd1ce373de769f0c24a72c407ea9237e2afc",
+    "path": "storefront/contract.py",
+    "sha256": "fb7b3a4861bd6f30079364ad121ffd53ef296b948f650cb1afc875b84be857a1"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Django",
+    "archive": "AIP-G06-Storefront-Django.zip",
+    "archive_sha256": "9e29de2f1ef91400d6b6d6b295d9fd1ce373de769f0c24a72c407ea9237e2afc",
+    "path": "storefront/django_storefront.py",
+    "sha256": "9d5fe4e6b204486c1edd4030cdfc82f172b5b2f66ebfe303754d12c6c84915c9"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Django",
+    "archive": "AIP-G06-Storefront-Django.zip",
+    "archive_sha256": "9e29de2f1ef91400d6b6d6b295d9fd1ce373de769f0c24a72c407ea9237e2afc",
+    "path": "storefront/test_django_storefront.py",
+    "sha256": "16f1a6301c4cb1a79df5880ed25f9b83e7377a5d3a15b35a29d91dbc479682a6"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Django",
+    "archive": "AIP-G06-Storefront-Django.zip",
+    "archive_sha256": "9e29de2f1ef91400d6b6d6b295d9fd1ce373de769f0c24a72c407ea9237e2afc",
+    "path": "storefront/django-first-run.log",
+    "sha256": "3fe028c9cd252f40a2553bdfffac7ba27174944191907e3750a3434918b75adf"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Django",
+    "archive": "AIP-G06-Storefront-Django.zip",
+    "archive_sha256": "9e29de2f1ef91400d6b6d6b295d9fd1ce373de769f0c24a72c407ea9237e2afc",
+    "path": "storefront/DJANGO-RESULT.md",
+    "sha256": "31c20684d6d7ff31a109e0877d9a42b18af003fc8f4bd4cd94d7291f81f0e24b"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Nest",
+    "archive": "AIP-G06-Storefront-Nest.zip",
+    "archive_sha256": "2489e0643df0e373fec8aaefee15387b465c2e30168fecf6bb053db4813ff546",
+    "path": "storefront/cases.json",
+    "sha256": "f0a9a47bea2643a0d02cbbaef2554d3d5f30c07263d025816121de69c180073d"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Nest",
+    "archive": "AIP-G06-Storefront-Nest.zip",
+    "archive_sha256": "2489e0643df0e373fec8aaefee15387b465c2e30168fecf6bb053db4813ff546",
+    "path": "storefront/contract.py",
+    "sha256": "fb7b3a4861bd6f30079364ad121ffd53ef296b948f650cb1afc875b84be857a1"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Nest",
+    "archive": "AIP-G06-Storefront-Nest.zip",
+    "archive_sha256": "2489e0643df0e373fec8aaefee15387b465c2e30168fecf6bb053db4813ff546",
+    "path": "storefront/nest_storefront.cjs",
+    "sha256": "34df90fc7ff6a395c78e16b4be719eb1581be23665760dfdf90a4b24eb769254"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Nest",
+    "archive": "AIP-G06-Storefront-Nest.zip",
+    "archive_sha256": "2489e0643df0e373fec8aaefee15387b465c2e30168fecf6bb053db4813ff546",
+    "path": "storefront/test_nest_storefront.py",
+    "sha256": "c1af6fa84b7bd9d9f873f5dcdd240a1a1941bddd474dcca7dc6a197109deda83"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Nest",
+    "archive": "AIP-G06-Storefront-Nest.zip",
+    "archive_sha256": "2489e0643df0e373fec8aaefee15387b465c2e30168fecf6bb053db4813ff546",
+    "path": "storefront/nest-first-run.log",
+    "sha256": "1b4c9c3bc4718cca49fe9df0cdee27b3c8dd37de76d72e130f00879d30402104"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Nest",
+    "archive": "AIP-G06-Storefront-Nest.zip",
+    "archive_sha256": "2489e0643df0e373fec8aaefee15387b465c2e30168fecf6bb053db4813ff546",
+    "path": "storefront/NEST-RESULT.md",
+    "sha256": "83717d0240d843787d9dfadf1644202e32267c8d8701a9810967924979a6faeb"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Spring",
+    "archive": "AIP-G06-Storefront-Spring.zip",
+    "archive_sha256": "8c639368c134967bf63cc75e42dee0f7f7030322afa738c545654fd30e1f9abd",
+    "path": "storefront/cases.json",
+    "sha256": "f0a9a47bea2643a0d02cbbaef2554d3d5f30c07263d025816121de69c180073d"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Spring",
+    "archive": "AIP-G06-Storefront-Spring.zip",
+    "archive_sha256": "8c639368c134967bf63cc75e42dee0f7f7030322afa738c545654fd30e1f9abd",
+    "path": "storefront/contract.py",
+    "sha256": "fb7b3a4861bd6f30079364ad121ffd53ef296b948f650cb1afc875b84be857a1"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Spring",
+    "archive": "AIP-G06-Storefront-Spring.zip",
+    "archive_sha256": "8c639368c134967bf63cc75e42dee0f7f7030322afa738c545654fd30e1f9abd",
+    "path": "storefront/spring/src/test/java/g06/storefront/StorefrontTest.java",
+    "sha256": "be965fe690a430dccce529bd90c385058f230eea0439fd966a6f4b273f65122e"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Spring",
+    "archive": "AIP-G06-Storefront-Spring.zip",
+    "archive_sha256": "8c639368c134967bf63cc75e42dee0f7f7030322afa738c545654fd30e1f9abd",
+    "path": "storefront/spring/src/main/resources/application.properties",
+    "sha256": "4bb24e9979b09fe94a80b8d6757c8ca9891c8349745caa9294d30179fbda3eac"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Spring",
+    "archive": "AIP-G06-Storefront-Spring.zip",
+    "archive_sha256": "8c639368c134967bf63cc75e42dee0f7f7030322afa738c545654fd30e1f9abd",
+    "path": "storefront/spring/src/main/resources/data.sql",
+    "sha256": "4f036509d60c985f4ee9f804bf478070fb3925ef34ad5c95cb36b01bfc4ee656"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Spring",
+    "archive": "AIP-G06-Storefront-Spring.zip",
+    "archive_sha256": "8c639368c134967bf63cc75e42dee0f7f7030322afa738c545654fd30e1f9abd",
+    "path": "storefront/spring/src/main/resources/schema.sql",
+    "sha256": "0e6c000f6e41dc07594361266be4369726c57475c49c8b29e5836a6eace8a1da"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Spring",
+    "archive": "AIP-G06-Storefront-Spring.zip",
+    "archive_sha256": "8c639368c134967bf63cc75e42dee0f7f7030322afa738c545654fd30e1f9abd",
+    "path": "storefront/spring/src/main/java/g06/storefront/Entities.java",
+    "sha256": "b5f91e847212a465c919af6a77e7020953ed06036d09883d366f8544fd9cb20c"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Spring",
+    "archive": "AIP-G06-Storefront-Spring.zip",
+    "archive_sha256": "8c639368c134967bf63cc75e42dee0f7f7030322afa738c545654fd30e1f9abd",
+    "path": "storefront/spring/src/main/java/g06/storefront/StorefrontApp.java",
+    "sha256": "9c34fe7ae6309ab5f0cfa126af2d834c832a24b97e3f356f8b8ff383a4abdfa0"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Spring",
+    "archive": "AIP-G06-Storefront-Spring.zip",
+    "archive_sha256": "8c639368c134967bf63cc75e42dee0f7f7030322afa738c545654fd30e1f9abd",
+    "path": "storefront/spring/src/main/java/g06/storefront/StorefrontService.java",
+    "sha256": "739f2b0693eaf63b78abbb5b9e42eac7b27bf70b3b63cf41d6e0c07c5a2e3054"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Spring",
+    "archive": "AIP-G06-Storefront-Spring.zip",
+    "archive_sha256": "8c639368c134967bf63cc75e42dee0f7f7030322afa738c545654fd30e1f9abd",
+    "path": "storefront/spring/src/main/java/g06/storefront/StorefrontController.java",
+    "sha256": "2b8b4f051fde276f779c7fbd569fd8b3af71775d137cbab1da20c72791a23efb"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Spring",
+    "archive": "AIP-G06-Storefront-Spring.zip",
+    "archive_sha256": "8c639368c134967bf63cc75e42dee0f7f7030322afa738c545654fd30e1f9abd",
+    "path": "storefront/spring/pom.xml",
+    "sha256": "4cea4a5ea803e807196d349e49520b0523843101d32feb35ab43a6d04aa7c8c5"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Spring",
+    "archive": "AIP-G06-Storefront-Spring.zip",
+    "archive_sha256": "8c639368c134967bf63cc75e42dee0f7f7030322afa738c545654fd30e1f9abd",
+    "path": "storefront/spring/RESULT.md",
+    "sha256": "10133be1f5bce0c2fbe2ad1b2f3cd5e2b588ccea7f5e72b896687b1ff3b53907"
+  },
+  {
+    "workload": "Storefront",
+    "framework": "Spring",
+    "archive": "AIP-G06-Storefront-Spring.zip",
+    "archive_sha256": "8c639368c134967bf63cc75e42dee0f7f7030322afa738c545654fd30e1f9abd",
+    "path": "storefront/spring/first-run.log",
+    "sha256": "7a1b955b0f3e5e6b8d22cfa93f7c8758851cbdcb64788a11e3574f8ef298e84d"
+  }
+]

@@ -1,0 +1,552 @@
+name: Linux worker jobs
+
+on:
+  # Development validation is dispatched explicitly; release-candidate calls this workflow on the exact candidate SHA.
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      crypto_repair_only:
+        description: Run only the isolated encryption compile and rejection checks
+        required: false
+        type: boolean
+        default: false
+      mysql_workers_only:
+        description: Run only the MySQL managed-worker job
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Only automatic main pushes supersede earlier main runs. Keep PR policy and exact-SHA/manual runs separate.
+concurrency:
+  group: worker-jobs-linux-${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push-main' || github.event_name == 'pull_request' && format('pr-{0}', github.ref) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
+
+jobs:
+  worker-jobs:
+    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.crypto_repair_only != true && inputs.mysql_workers_only != true) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=5433 dbname=aip_test_ci user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=5433 dbname=postgres user=runner
+      AIP_FLASKBB_TEST_MAILPIT_URL: http://127.0.0.1:55473
+      AIP_TEST_VAULT_ADDR: http://127.0.0.1:18200
+      AIP_TEST_VAULT_TOKEN: aip-ci-dev-root
+      AIP_TEST_CLAMD: 127.0.0.1:33100
+      # FlaskBB suites refuse to fall back to a possibly stale target/debug/aip.
+      AIP_BINARY: ${{ github.workspace }}/target/debug/aip
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: runner
+          POSTGRES_DB: aip_test_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - '127.0.0.1:5433:5432'
+          # v4_1's deliberately unisolated TCP probe uses 5432, as in Verify.
+          - '127.0.0.1:5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U runner -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # SEC-10: a local Vault dev server (OpenBao speaks the same API). The token is a throwaway of this ephemeral container.
+      vault:
+        image: hashicorp/vault:1.18
+        env:
+          VAULT_DEV_ROOT_TOKEN_ID: aip-ci-dev-root
+          VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+        ports:
+          - '127.0.0.1:18200:8200'
+        options: >-
+          --cap-add=IPC_LOCK
+      mailpit:
+        image: axllent/mailpit:v1.31.6
+        ports:
+          - '127.0.0.1:55473:8025'
+          # SMTP, for the SEC-13 reference delivery gateway.
+          - '127.0.0.1:55474:1025'
+      # RT-05: a real ClamAV clamd (signatures are downloaded at start; the health check waits until clamd answers PING).
+      clamav:
+        image: clamav/clamav:stable
+        ports:
+          - '127.0.0.1:33100:3310'
+        options: >-
+          --health-cmd "clamdcheck.sh"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-start-period 120s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+      - name: Install PostgreSQL client and Bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client bubblewrap apparmor python3-venv
+          scripts/rust-toolchain.sh install
+      - name: Configure scoped Bubblewrap user namespace profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]; then
+            sandbox_bin="$RUNNER_TEMP/aip-ci-bwrap"
+            mkdir -p "$sandbox_bin"
+            cp "$(command -v bwrap)" "$sandbox_bin/bwrap"
+            sudo tee /etc/apparmor.d/aip-ci-bwrap >/dev/null <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile aip-ci-bwrap "$sandbox_bin/bwrap" flags=(unconfined) {
+            userns,
+          }
+          EOF
+            sudo apparmor_parser -r /etc/apparmor.d/aip-ci-bwrap
+            echo "$sandbox_bin" >> "$GITHUB_PATH"
+          fi
+      - name: Install Node SDK test dependencies
+        run: npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+      - name: Build the product CLI
+        id: build_cli
+        run: cargo build -p aip-cli --locked
+      - name: Validate encryption definitions and closed storage boundaries
+        env:
+          AIP_REKEY_DIAGNOSTICS: "1"
+        run: |
+          cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test encrypted_types --test diagnostics
+          cargo test -p aip-migrate --locked --test encryption_gate --test encryption_activation_gate
+          cargo test -p aip-execution --locked --no-fail-fast --test encryption_deks --test encryption_fence --test encryption_cells --test encryption_journal --test encryption_rekey
+      - name: Explain the seeded FlaskBB count query with and without JIT
+        if: ${{ !cancelled() }}
+        run: cargo test -p aip-migrate --locked --test flaskbb_read_plan -- --nocapture
+      - name: Upgrade an actual pre-trace durable job schema with the product CLI
+        if: ${{ !cancelled() && steps.build_cli.outcome == 'success' }}
+        env:
+          AIP_TRACE_UPGRADE_DATABASE_URL: ${{ env.AIP_TEST_DATABASE_URL }}
+          AIP_SERVICE_CLI: ${{ github.workspace }}/target/debug/aip
+        run: >-
+          cargo test -p aip-migrate --lib --locked
+          trace_id_upgrade_tests::explicit_parent_job_schema_upgrade_adds_trace_id_and_rejects_drift
+          -- --ignored --exact
+      - name: Prove Linux worker sandbox boundaries with Bubblewrap
+        if: ${{ !cancelled() }}
+        run: AIP_TEST_BWRAP=1 cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --lib isolation::tests --locked --target-dir target
+      - name: Prove the extension frame protocol fails closed inside Bubblewrap (FINAL-13)
+        if: ${{ !cancelled() }}
+        run: |
+          AIP_TEST_BWRAP=1 cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --test abi_protocol --test abi_contract -- --nocapture
+          python3 -W error::ResourceWarning spikes/spike-v4-worker/tests/python_frame_limit.py ExtensionAbiContractTest ExtensionAbiTest -v
+      - name: Run durable worker, retry, schedule, webhook and outbox jobs
+        if: ${{ !cancelled() }}
+        run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test job_retry --test job_breaker --test job_effect_faults --test durable_nested_recovery --test durable_multi_instance --test job_queues --test triggers --test outbox --test otlp --test audit_scope --test egress_limit --test job_convert --test job_provider --test encryption_gate --test encryption_e2e --test bundle_http --test log_line_closed_stderr
+      - name: Run managed workflows (fan-out, fan-in, failure policy, wait and signal), claim fairness and priority
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test workflow --test job_queue
+          cargo test -p aip-execution --locked --no-fail-fast --lib workflow::
+          cargo test -p aip-execution --locked --no-fail-fast --test workflow_store --test job_fairness --test jobs
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test workflow_jobs --test workflow_signals --test job_claim_order
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --lib job_pools
+      - name: Run workflow signal SDK tests with Node and Python
+        if: ${{ !cancelled() }}
+        run: |
+          node --test spikes/spike-v6-transport/client/jobs.test.ts
+          python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_test.PythonSdkTest -k signal -v
+      - name: RT-02 event socket reconnect, resume, retention expiry and revocation with the TypeScript and Python SDKs against a live service
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test event_resume -- --nocapture
+          node --test spikes/spike-v6-transport/client/websocket.test.ts spikes/spike-v6-transport/client/jobs.test.ts
+          python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_event_ws_test -v
+      - name: RT-05 managed file content policy (type, extension, polyglot and archive attacks; client and job writes)
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test -p aip-execution --locked --lib file_policy::
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test file_policy
+          cargo test -p aip-service --locked --lib file_policy_config
+      - name: RT-05 quarantine and asynchronous scan with a real ClamAV (PENDING until ACCEPTED, EICAR rejected, scanner down fails closed)
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test -p aip-execution --locked --lib file_scan::
+          cargo test -p aip-service --locked --lib file_scan_config
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test file_scan -- --ignored --nocapture
+      - name: RT-06 convert module (JPEG, GIF, WebP and PDF against libjpeg, libwebp and constructed references, Node/Python pixel parity, live conversion with hostile inputs)
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get install -y libjpeg-turbo-progs webp
+          python3 product/modules/tests/fixtures/convert/check_references.py
+          node --test product/modules/tests/convert.test.mjs
+          python3 -m unittest product/modules/tests/test_convert.py
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test job_convert_module
+      - name: HTTP-12 webhook secret rotation, interoperability, counters and subscription deactivation races
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test webhook_rotation --test webhook_lifecycle --test webhook_subscriptions --test outbound_webhook --test triggers
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --lib -- triggers:: metrics::
+      - name: Run streaming operations, outbound streams and model calls with Node and Python workers
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test stream_operation
+          cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --test stream
+          cargo test --manifest-path spikes/spike-v5-sdk/Cargo.toml --locked --target-dir target --test stream_codegen
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test operation_stream
+          cargo test -p aip-execution --locked --no-fail-fast --test integrations_stream
+          cargo test -p aip-execution --locked --lib integrations::model
+      - name: SEC-07 delegated access, SEC-13 verification and SEC-14 consent/erase on PostgreSQL
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --no-fail-fast --test delegation --test delegation_owner --test consent_gate --test audit_create -- --test-threads=1
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test delegation_http --test privacy_http --test audit --test audit_scope --test audit_trace --test wire_codes --test client_codes -- --test-threads=1 --skip verification_paths_take_the_same_time --skip verification_answers_never_come_back --skip a_slowed_real_path --skip a_verification_code_reaches
+          cargo test -p aip-service --locked --no-fail-fast --test delegation_cli --test privacy_cli --test audit_cli -- --test-threads=1
+          cargo test -p aip-cli --locked --no-fail-fast --test operator_audit_cli -- --test-threads=1
+          cargo test -p aip-execution --locked --no-fail-fast --test objects -- --test-threads=1
+      # SEC-13: the enumeration timing channel is measured alone (nothing else of this job runs while it does), with many interleaved rounds,
+      # a bootstrap interval on every pairwise median difference, and a negative control that slows one real path by 80 ms and must be
+      # flagged. The delivery proof sends the code through the signed gateway and SMTP into the Mailpit service and confirms with it.
+      - name: SEC-13 enumeration timing measurement with slowed control, and delivery through a signed gateway and SMTP into Mailpit
+        if: ${{ !cancelled() }}
+        env:
+          AIP_TIMING_ROUNDS: '200'
+          AIP_TIMING_EVIDENCE_DIR: ${{ github.workspace }}/sec13-timing-evidence
+          AIP_MAILPIT_URL: ${{ env.AIP_FLASKBB_TEST_MAILPIT_URL }}
+          AIP_MAILPIT_SMTP: 127.0.0.1:55474
+          AIP_REQUIRE_MAILPIT: '1'
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 "$AIP_MAILPIT_URL/api/v1/info" >/dev/null
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test privacy_http -- --test-threads=1 --nocapture verification_paths_take_the_same_time verification_answers_never_come_back a_slowed_real_path the_latency_comparison a_verification_code_reaches
+          python3 tools/sec13_timing_summary.py "$AIP_TIMING_EVIDENCE_DIR" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload SEC-13 timing evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sec13-timing-evidence-${{ github.run_id }}
+          path: sec13-timing-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: SEC-02 tenant fence, SEC-05 reauthorization, SEC-12 policies and SDK tenant headers on PostgreSQL
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --lib tenancy
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test tenancy_http -- --test-threads=1
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test tenancy_surfaces_http -- --test-threads=1
+          cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --no-fail-fast --test principal_lease -- --test-threads=1
+          cargo test -p aip-service --locked --no-fail-fast --test tenancy_cli --test rate_policy_config --test encryption_gate_matrix -- --test-threads=1
+          cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --no-fail-fast --test encrypted_sealed --test encrypted_opened --test encrypted_delete -- --test-threads=1
+          cargo test -p aip-execution --locked --no-fail-fast --test rate_limit -- --test-threads=1
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --lib admission
+          node --test product/tests/sdk-tenant.test.ts
+          python3 -m unittest product.tests.python_sdk_tenant_test
+      - name: SEC-09 encrypted backup and restore with real pg_dump/pg_restore (two disposable databases)
+        if: ${{ !cancelled() }}
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get install -y postgresql-common ca-certificates
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          for d in aip_test_encryption_backup_src aip_test_encryption_backup_restore; do
+            psql -h 127.0.0.1 -p 5433 -U runner -d postgres -qc "CREATE DATABASE $d"
+          done
+          AIP_TEST_DATABASE_URL="host=127.0.0.1 port=5433 dbname=aip_test_encryption_backup_src user=runner" \
+            cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --test encrypted_backup_restore -- --ignored
+      - name: SEC-10 secret provider (Vault), worker environment and secret redaction
+        if: ${{ !cancelled() }}
+        run: |
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 --max-time 5 "$AIP_TEST_VAULT_ADDR/v1/sys/health" >/dev/null
+          cargo test -p aip-execution --locked --no-fail-fast --lib secret_provider
+          cargo test -p aip-service --locked --no-fail-fast --lib secrets
+          cargo test -p aip-service --locked --no-fail-fast --test secrets_vault -- --ignored --test-threads=1
+          cargo test -p aip-execution --locked --no-fail-fast --test integrations rotated
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --lib new_connections_use_the_url_the_source_answers
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test tenancy_http a_worker_sees_only -- --test-threads=1
+      - name: SEC-09 encrypted fields on the served path (real binary, TypeScript SDK, rekey, pg_dump/pg_restore, Vault key source)
+        if: ${{ !cancelled() && steps.build_cli.outcome == 'success' }}
+        run: |
+          set -Eeuo pipefail
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          cargo test -p aip-execution --locked --no-fail-fast --lib blind_index
+          cargo test --manifest-path spikes/spike-v2-read/Cargo.toml --locked --target-dir target --test blind_filter
+          cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --test encrypted_blind_writer -- --test-threads=1
+          cargo test -p aip-service --locked --no-fail-fast --test encryption_runtime_test
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test encryption_e2e --test encryption_gate -- --test-threads=1
+          node --test --test-concurrency=1 product/tests/encryption-served.test.mjs
+      - name: Run extension capability, shared-module and failure-shape tests under Bubblewrap
+        if: ${{ !cancelled() }}
+        run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test job_ctx_capabilities --test job_special_algorithm_isolation --test shared_extension_module_two_apps --test read_extensions --test write_extension_dx_http --test job_nested_module_pin --test extension_abi --test exec03_extension_access --test exec08_error_classes
+      - name: Prove operator effect settlement, DNS refresh and the notify and payment modules
+        if: ${{ !cancelled() }}
+        env:
+          AIP_MAILPIT_URL: ${{ env.AIP_FLASKBB_TEST_MAILPIT_URL }}
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 "$AIP_MAILPIT_URL/api/v1/info" >/dev/null
+          node --test product/modules/tests/modules.test.mjs
+          python3 -m unittest product/modules/tests/test_modules.py
+          cargo test -p aip-execution --locked --no-fail-fast --test integrations --test integrations_dns_refresh
+          cargo test -p aip-service --locked --no-fail-fast --test job_effects_cli --test provider_modules
+      - name: Run installed product SDK smoke with Node and Python workers
+        if: ${{ !cancelled() && steps.build_cli.outcome == 'success' }}
+        run: node --test product/tests/service-smoke.test.mjs
+      - name: FINAL-09 composed business flows on the official CLI (job and events, external effect recovery, file and permission change, approval across a hard restart, outbox delivery) and FINAL-05 permission lifecycle (revocation and suspension in flight, route sweep, subscriptions, SDK cache)
+        if: ${{ !cancelled() && steps.build_cli.outcome == 'success' }}
+        run: node --test --test-concurrency=1 product/tests/final-flow-job-events.test.mjs product/tests/final-flow-external-effect.test.mjs product/tests/final-flow-file-permission.test.mjs product/tests/final-flow-approval-restart.test.mjs product/tests/final-flow-outbox-delivery.test.mjs product/tests/final-authz-lifecycle.test.mjs product/tests/final-authz-declarative.test.mjs
+      - name: Verify isolated FlaskBB mail delivery and connect-stage recovery
+        if: ${{ !cancelled() }}
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 "$AIP_FLASKBB_TEST_MAILPIT_URL/api/v1/info" >/dev/null
+          node --test porting/flaskbb/tests/mail-fixture.test.mjs
+          node --test porting/flaskbb/tests/mail-jobs.test.mjs
+      - name: Verify FlaskBB fixture guard and mailbox uniqueness
+        if: ${{ !cancelled() }}
+        run: |
+          node --test porting/flaskbb/tests/fixture-env.test.mjs porting/flaskbb/tests/conversations-security.test.mjs porting/flaskbb/tests/conversation-draft.test.mjs
+          cargo test -p aip-migrate --locked --test foreign_shared_uniqueness
+      - name: Verify FlaskBB topic ordering and UI requests
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/flaskbb-ui"
+          "$RUNNER_TEMP/flaskbb-ui/bin/pip" install --no-cache-dir -r porting/flaskbb/ui/requirements.txt
+          PYTHONPATH="$GITHUB_WORKSPACE/product/python" "$RUNNER_TEMP/flaskbb-ui/bin/python" -m unittest porting.flaskbb.tests.test_ui_host porting.flaskbb.tests.test_mail_jobs porting.flaskbb.tests.test_settings_upgrade
+          node --test porting/flaskbb/tests/sticky-order.test.mjs
+          node --test porting/flaskbb/tests/last-post-recompute.test.mjs
+      - name: Verify Infisical port (secret uniqueness, physical delete, roles) on PostgreSQL
+        if: ${{ !cancelled() }}
+        env:
+          AIP_TEST_DATABASE_URL: postgresql://runner@127.0.0.1:5433/aip_test_ci
+          INFISICAL_PYTHON: ${{ runner.temp }}/infisical-venv/bin/python
+        run: |
+          python3 -m venv "$RUNNER_TEMP/infisical-venv"
+          "$RUNNER_TEMP/infisical-venv/bin/pip" install --no-cache-dir joserfc ./product/python
+          cd porting/infisical/tests
+          "$INFISICAL_PYTHON" -m unittest -v test_encryption_contract test_live_db test_identity_jwt test_mutation_checker test_project_membership test_principal_lifecycle
+          "$INFISICAL_PYTHON" mutation_check.py
+      - name: Verify trusted ctx deadline failures on Node and Python
+        if: ${{ !cancelled() && steps.build_cli.outcome == 'success' }}
+        run: cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --test ctx_deadline --test v4_1
+      - name: Revalidate FlaskBB core, CLI and search consistency on main
+        if: ${{ !cancelled() }}
+        env:
+          AIP_FLASKBB_TEST_PYTHON: ${{ runner.temp }}/flaskbb-ui/bin/python
+        run: >-
+          node --test --test-concurrency=1
+          porting/flaskbb/tests/contract.test.mjs
+          porting/flaskbb/tests/cli.test.mjs
+          porting/flaskbb/tests/search.test.mjs
+          porting/flaskbb/tests/search-fields.test.mjs
+          porting/flaskbb/tests/users-search.test.mjs
+          porting/flaskbb/tests/ban.test.mjs
+          porting/flaskbb/tests/moderator-ban.test.mjs
+          porting/flaskbb/tests/purge.test.mjs
+          porting/flaskbb/tests/cli-users-delete.test.mjs
+          porting/flaskbb/tests/cli-upgrade.test.mjs
+          porting/flaskbb/tests/settings-upgrade.test.mjs
+          porting/flaskbb/tests/moderation.test.mjs
+          porting/flaskbb/tests/provisioning.test.mjs
+          porting/flaskbb/tests/aip-read.test.mjs
+          porting/flaskbb/tests/unread-cutoff.test.mjs
+          porting/flaskbb/tests/features.test.mjs
+
+  # MySQL 8.4 managed workers: the real `aip service serve` binary with Node and Python workers under Bubblewrap on a
+  # run-owned mysql:8.4 service. Nested job recovery, two service instances on one meta schema and the job ctx.data matrix.
+  mysql-managed-workers:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.crypto_repair_only != true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      # aip-test-support's build script requires the PostgreSQL variables to be set; no PostgreSQL is used by these tests.
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=55473 dbname=aip_test_ci user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=55473 dbname=postgres user=runner
+      AIP_TEST_MYSQL_URL: mysql://root:ci_fixture_admin@127.0.0.1:34393/aip_test_admin
+      AIP_TEST_CLAMD: 127.0.0.1:33100
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci_fixture_admin
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: aip_test_admin
+        ports:
+          - '127.0.0.1:34393:3306'
+        options: >-
+          --health-cmd "mysqladmin ping -h127.0.0.1 -uroot -pci_fixture_admin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+      # RT-05: a real ClamAV clamd (signatures are downloaded at start; the health check waits until clamd answers PING).
+      clamav:
+        image: clamav/clamav:stable
+        ports:
+          - '127.0.0.1:33100:3310'
+        options: >-
+          --health-cmd "clamdcheck.sh"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-start-period 120s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+      - name: Install Bubblewrap and the pinned Rust toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap apparmor python3-venv
+          scripts/rust-toolchain.sh install
+      - name: Configure scoped Bubblewrap user namespace profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]; then
+            sandbox_bin="$RUNNER_TEMP/aip-ci-bwrap"
+            mkdir -p "$sandbox_bin"
+            cp "$(command -v bwrap)" "$sandbox_bin/bwrap"
+            sudo tee /etc/apparmor.d/aip-ci-bwrap >/dev/null <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile aip-ci-bwrap "$sandbox_bin/bwrap" flags=(unconfined) {
+            userns,
+          }
+          EOF
+            sudo apparmor_parser -r /etc/apparmor.d/aip-ci-bwrap
+            echo "$sandbox_bin" >> "$GITHUB_PATH"
+          fi
+      - name: Verify MySQL nested job recovery and two service instances with real Node and Python workers
+        timeout-minutes: 15
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_managed_jobs --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL managed workflows (store contract, then fan-out, signals, cancel and restart with real Node and Python workers)
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test -p aip-migrate --features mysql --test mysql_workflows --test mysql_jobs --locked -- --ignored --test-threads=1
+          cargo test -p aip-cli --features mysql --test mysql_workflow_e2e --locked -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL tenant-bound durable jobs, files, events, messages and triggers with a real Node worker (SEC-02)
+        timeout-minutes: 10
+        run: >-
+          cargo test -p aip-service --features mysql --test mysql_tenancy_http --locked
+          -- --ignored --nocapture --test-threads=1 jobs_files_and_events_belong_to_the_tenant_they_were_made_under
+          messages_published_in_one_tenant_are_invisible_to_every_other_tenant_and_to_no_tenant
+          triggers_run_in_their_tenant_and_fail_closed_without_the_membership
+      - name: Verify MySQL job ctx.data paging, aggregate, named rule and check refusals with real workers
+        timeout-minutes: 10
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_job_ctx_capabilities --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL extension access (internal grants, actor policy, rollback versus per-effect commit) and error classes with real workers
+        timeout-minutes: 10
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_exec_contracts --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL refuses a module that needs a newer extension ABI before it runs (EXEC-01), identically in Node and Python
+        timeout-minutes: 10
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_extension_abi --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL webhooks (HTTP-12 rotation across three schemes, redelivered versus accepted counters, outbound dual signatures)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_webhooks --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL file quarantine with a real ClamAV (RT-05, PENDING until ACCEPTED, EICAR rejected, Node and Python jobs)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_file_scan --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL user OAuth (HTTP-06 OIDC ID token and nonce, per-user job tokens, oauth list/rekey/unlink)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_user_oauth_jobs --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL job trace export of Redis and MongoDB effects with real stores and a mock collector
+        env:
+          AIP_TEST_REDIS_URL: redis://127.0.0.1:34394/
+          AIP_TEST_MONGO_URL: mongodb://127.0.0.1:34395/
+        run: |
+          docker run -d --name aip-wjl-redis -p 127.0.0.1:34394:6379 redis:7.4 redis-server --appendonly no
+          docker run -d --name aip-wjl-mongo -p 127.0.0.1:34395:27017 mongo:7.0
+          for _ in $(seq 1 30); do docker exec aip-wjl-redis redis-cli ping >/dev/null 2>&1 && break; sleep 1; done
+          for _ in $(seq 1 60); do docker exec aip-wjl-mongo mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' >/dev/null 2>&1 && break; sleep 1; done
+          cargo test -p aip-cli --features mysql --test mysql_job_native_spans --locked -- --ignored --nocapture --test-threads=1
+
+  crypto-compile-repair:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.crypto_repair_only == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=5433 dbname=aip_test_ci user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=5433 dbname=postgres user=runner
+      CRYPTO_EVIDENCE_DIR: crypto-repair-evidence
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: runner
+          POSTGRES_DB: aip_test_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - '127.0.0.1:5433:5432'
+        options: >-
+          --health-cmd "pg_isready -U runner -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Record source revision and run metadata
+        run: scripts/crypto-ci-capture.sh metadata
+      - name: Install PostgreSQL client and the pinned Rust toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          scripts/rust-toolchain.sh install
+      - name: Check Rust formatting
+        if: ${{ always() }}
+        run: scripts/crypto-ci-capture.sh fmt
+      - name: Compile locked service and execution packages
+        if: ${{ always() }}
+        run: scripts/crypto-ci-capture.sh check
+      - name: Run encryption runtime tests
+        if: ${{ always() }}
+        run: scripts/crypto-ci-capture.sh service_test
+      - name: Run encryption sealer and opener tests
+        if: ${{ always() }}
+        run: scripts/crypto-ci-capture.sh execution_test
+      - name: Run related Clippy targets
+        if: ${{ always() }}
+        run: scripts/crypto-ci-capture.sh clippy
+      - name: Run changed-package Clippy without dependency linting
+        if: ${{ always() }}
+        run: scripts/crypto-ci-capture.sh clippy_scoped
+      - name: Build product CLI
+        id: cli_build
+        if: ${{ always() }}
+        run: scripts/crypto-ci-capture.sh cli_build
+      - name: Exercise actual CLI inventory and closed-gate refusals
+        if: ${{ always() && steps.cli_build.outcome == 'success' }}
+        run: scripts/crypto-ci-capture.sh cli_gate
+      - name: Record skipped CLI check when build fails
+        if: ${{ always() && steps.cli_build.outcome != 'success' }}
+        run: scripts/crypto-ci-capture.sh cli_gate_skipped
+      - name: Upload structured crypto verification evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: crypto-compile-repair-${{ github.run_id }}
+          path: crypto-repair-evidence/
+          if-no-files-found: error
+          retention-days: 30

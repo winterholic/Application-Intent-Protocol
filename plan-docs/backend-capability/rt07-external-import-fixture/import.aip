@@ -1,0 +1,9 @@
+resource Member { fields { id: Id } }
+actor Member
+resource Entry {
+ fields { id: Id; owner: Member; code: Text(1..24); title: Text(1..100); quantity: Int(0..1000) }
+ rows read when owner = actor
+ unique owner, code
+ expose create { allow owner = actor; fields owner, code, title, quantity }
+ expose read { select id, code, title, quantity; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}

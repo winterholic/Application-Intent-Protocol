@@ -1,0 +1,54 @@
+// Independent generated caller input fixture; all requests use the ordinary existing framework.
+resource Collector { fields { id: Id } }
+actor Collector
+resource Exhibit {
+  fields { id: Id; owner: Collector; code: Text(1..20); title: Text(1..30); score: Int(0..100); note: Text? }
+  rows read when owner = actor
+  unique owner, code
+  expose create { allow owner = actor; fields owner, code, title, score, note }
+  transition revise {
+    from true
+    allow owner = actor
+    input { delta: Int(1..3) }
+    patch title, note
+    expect score
+    to score = score + input.delta
+  }
+  expose apply revise { target id; bulk maxRows 1 }
+  expose upsert { key owner, code; onConflict revise }
+  extension write annotate {
+    input { id: Exhibit.Id; reason: Text? }
+    output { count: Int }
+    access Exhibit.revise
+    effect db
+    deadline 2s
+    implementation "exhibit.annotate"
+  }
+}
+operation read summarize {
+  input { text: Text }
+  output { count: Int }
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "exhibit.summarize"
+}
+operation job index {
+  input { text: Text }
+  output { count: Int }
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "exhibit.index"
+}
+operation stream preview {
+  input { text: Text }
+  chunk { part: Text }
+  output { count: Int }
+  allow actor != null
+  effect none
+  deadline 5s
+  maxChunks 3
+  maxBytes 1000
+  implementation "exhibit.preview"
+}

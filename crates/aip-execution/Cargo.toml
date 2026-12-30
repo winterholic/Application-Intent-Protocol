@@ -1,0 +1,41 @@
+[package]
+publish = false
+name = "aip-execution"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+external-brokers = ["dep:futures-util", "dep:lapin", "dep:rdkafka"]
+mysql = []
+
+[dependencies]
+aip-crypto = { path = "../aip-crypto" }
+getrandom = "0.3"
+zeroize = { version = "1", features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+hmac = "0.12.1"
+base64 = "0.22.1"
+url = "2"
+tokio = { version = "1", features = ["time", "net", "rt", "sync", "io-util"] }
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1", "with-uuid-1"] }
+uuid = { version = "1", features = ["v4"] }
+libc = "0.2"
+miniz_oxide = "0.9"
+unicode-normalization = "0.1"
+# ID token signature verification (HTTP-06 OIDC). Same backend and feature set as aip-auth, so no new native dependency.
+jsonwebtoken = { version = "11.1", default-features = false, features = ["aws_lc_rs"] }
+
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+futures-util = { version = "0.3", optional = true }
+lapin = { version = "4.12.1", default-features = false, features = ["tokio", "rustls", "rustls-platform-verifier"], optional = true }
+rdkafka = { version = "0.39.0", default-features = false, features = ["cmake-build", "tokio", "ssl"], optional = true }
+
+[dev-dependencies]
+# Cross-layer tests compile actual valid facts; product execution does not depend on the compiler.
+spike-v1-fixture = { path = "../../engine/aip-definition" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }

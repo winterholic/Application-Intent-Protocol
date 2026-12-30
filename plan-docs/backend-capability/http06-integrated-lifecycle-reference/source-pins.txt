@@ -1,0 +1,7 @@
+Exact main 3a8cc3bd2c2ec9da585e0bb8450d2adc6675d424
+plan-docs/backend-capability/http06-durable-vault-reference/vault.py 4371b6862f446fa184af4463ed2e3bb4d7f5dbec SHA256 a79b16bfe428f103164c2abdca4b786a730bf944befbcd1043a20a10f3991697
+plan-docs/backend-capability/http06-durable-callback-state-reference/callback_state.py c9ca78b0edeecb2daa3b9be02231bb65b60a06b1 SHA256 1f64398b8dfdf77f57ef5f62667367c20aaeec29a7da8db0bd5199b7b5a8463b
+vault README b509a430ac55cfec7c4751c081153abc15672067; callback README 28c75138ebdae23f9b413f0cc0d5241cc900243b
+plan-docs/backend-capability/http06-real-user-code-pkce-reference-2026-12-25.md 43c0bb6fe676c21bea337b58180d71bb54e63486
+product/MANAGED-EXECUTION.md 9444372319703d152f4d6690db15d241d2a159bf
+Fetched exact sources via authorized personal GitHub, git hash-object matched both blobs and sha256 pinned. No source module changes.

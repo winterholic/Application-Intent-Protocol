@@ -1,0 +1,3 @@
+import {registerHooks} from 'node:module';import {fileURLToPath,pathToFileURL} from 'node:url';import path from 'node:path';import fs from 'node:fs';
+const root=fileURLToPath(new URL('.',import.meta.url)),mods=new Set(['server-only','next/headers','next/server','@supabase/ssr','@/server/repo']);
+registerHooks({resolve(s,c,next){if(mods.has(s))return {url:pathToFileURL(path.join(root,'stubs.mjs')).href,shortCircuit:true};if(s.startsWith('@/'))return {url:pathToFileURL(path.join(root,'source/src',s.slice(2)+'.ts')).href,shortCircuit:true};if(s.startsWith('./')&&c.parentURL?.includes('/source/')&&!path.extname(s)){let u=new URL(s+'.ts',c.parentURL);if(fs.existsSync(fileURLToPath(u)))return {url:u.href,shortCircuit:true}}return next(s,c);}});

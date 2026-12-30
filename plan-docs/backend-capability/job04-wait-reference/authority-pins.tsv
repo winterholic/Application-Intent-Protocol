@@ -1,0 +1,9 @@
+dfa53fe32a7c42727f0c7459c377f0f955d3c200	plan-docs/backend-capability/job02-03-durable-graph-reference/README.md
+248aea3769dec7ca18f24026b07828661bc09d45	plan-docs/backend-capability/job02-03-durable-graph-reference/graph.py
+a17ca74877d9507bee4c37e74d9bc997718577f8	plan-docs/backend-capability/workflow-contract-review-2026-12-08.md
+341a7da82e447863ef3703a62d6c991bca413008	plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md
+eaa0a7a82f659b6f436bf02da5d0509c7efa3423	spikes/spike-v1-fixture/src/sema.rs
+dfab05e5a1a2ca430f348ff09819d0e93a67345a	spikes/spike-v6-transport/src/durable.rs
+7fca2f12842ae7976e82994cb225caec4c0d03d9	crates/aip-execution/src/jobs.rs
+3809e6fb543b8e85a2709073d18c8eb38f6f171a	crates/aip-execution/src/workflow_plan.rs
+9444372319703d152f4d6690db15d241d2a159bf	product/MANAGED-EXECUTION.md

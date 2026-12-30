@@ -1,0 +1,37 @@
+name: Dependencies
+
+on:
+  # Development validation is dispatched explicitly; release-candidate calls this workflow on the exact candidate SHA.
+  workflow_call:
+  schedule:
+    # New advisories appear without any change here, so check the locked versions every Monday.
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only automatic main pushes supersede earlier main runs. Keep PR policy and exact-SHA/manual runs separate.
+concurrency:
+  group: dependencies-${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push-main' || github.event_name == 'pull_request' && format('pr-{0}', github.ref) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+      - name: Install cargo-audit and cargo-deny
+        run: |
+          scripts/rust-toolchain.sh install
+          cargo install cargo-audit cargo-deny --locked
+          python3 -m pip install --user pip-audit
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: cargo audit, cargo deny, npm audit and pip-audit for every lock file
+        run: bash tools/dependency-check.sh

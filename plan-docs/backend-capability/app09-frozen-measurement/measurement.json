@@ -1,0 +1,140 @@
+{
+  "basis": "3af20bff90e8e179f794501f7a6ae7682d868e06",
+  "latest_checked": "003c2e755a979123fd132fb0efdb76ee06c3d5e9",
+  "distinct_normalized_cases": 171,
+  "prior_framework_case_receipts_total": 684,
+  "new_framework_runs_here": 0,
+  "matched_aip_rest_cases": null,
+  "normalized": {
+    "SaaS": {
+      "normalized_business_case_count": 19,
+      "frameworks_with_receipts": 4,
+      "prior_framework_case_assertions": 76,
+      "aip_source_classifications": {
+        "L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME": 17,
+        "UNMATCHED_LOCAL_CONTROL": 2
+      },
+      "aip_original_native_summary": {
+        "required_named_groups": 7,
+        "extra_records": [],
+        "scope": "native original Python scenario groups; not normalized REST cases"
+      },
+      "aip_same_normalized_cases_measured": null
+    },
+    "Community": {
+      "normalized_business_case_count": 68,
+      "frameworks_with_receipts": 4,
+      "prior_framework_case_assertions": 272,
+      "aip_source_classifications": {
+        "L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME": 68
+      },
+      "aip_original_native_summary": {
+        "required_named_groups": 15,
+        "extra_records": [
+          {
+            "unit": "community/ts",
+            "name": "typescript-typecheck",
+            "status": "PASS"
+          },
+          {
+            "unit": "community/ts",
+            "name": "count-vs-sum",
+            "status": "INFO"
+          }
+        ],
+        "scope": "native canonical group receipts; Teamdocs corrected fixture now merged, not normalized REST per-case measurement"
+      },
+      "aip_same_normalized_cases_measured": null
+    },
+    "Teamdocs": {
+      "normalized_business_case_count": 84,
+      "frameworks_with_receipts": 4,
+      "prior_framework_case_assertions": 336,
+      "aip_source_classifications": {
+        "L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME": 84
+      },
+      "aip_original_native_summary": {
+        "required_named_groups": 10,
+        "extra_records": [
+          {
+            "unit": "teamdocs/ts",
+            "name": "typescript-typecheck",
+            "status": "PASS"
+          }
+        ],
+        "scope": "native canonical group receipts; Teamdocs corrected fixture now merged, not normalized REST per-case measurement"
+      },
+      "aip_same_normalized_cases_measured": null
+    }
+  },
+  "dto_repeats": {
+    "SaaS": {
+      "FastAPI_explicit_repeat_field_declarations": 5,
+      "same_resource_input_classes_only": {
+        "Task": {
+          "assignee": 1,
+          "description": 1,
+          "priority": 1,
+          "title": 1,
+          "version": 1
+        }
+      },
+      "other_framework_inline_dto_duplication": "NOT_SEPARABLY_MEASURED"
+    },
+    "Community": {
+      "FastAPI_explicit_repeat_field_declarations": 0,
+      "same_resource_input_classes_only": {},
+      "other_framework_inline_dto_duplication": "NOT_SEPARABLY_MEASURED"
+    },
+    "Teamdocs": {
+      "FastAPI_explicit_repeat_field_declarations": 6,
+      "same_resource_input_classes_only": {
+        "Doc": {
+          "body": 1,
+          "internalNote": 1,
+          "title": 1,
+          "version": 2
+        },
+        "Share": {
+          "grant": 1
+        }
+      },
+      "other_framework_inline_dto_duplication": "NOT_SEPARABLY_MEASURED"
+    }
+  },
+  "runtime_topology": {
+    "AIP": {
+      "execution": "native AIP service process over synthetic loopback HTTP, signed fixture JWT",
+      "data": "separate PostgreSQL17.12 instance in prior receiver runs",
+      "app_specific_extension_process": 0,
+      "app_specific_additional_server": 0,
+      "fixture/auth": "local synthetic key/fixture; real IdP not exercised"
+    },
+    "FastAPI": {
+      "execution": "in-process ASGI TestClient, not network listener",
+      "data": "SQLite in-process",
+      "app_specific_additional_server": 0,
+      "fixture/auth": "synthetic opaque principal map"
+    },
+    "Django": {
+      "execution": "in-process Django test client/ORM",
+      "data": "SQLite in-memory",
+      "app_specific_additional_server": 0,
+      "fixture/auth": "synthetic principal map"
+    },
+    "Nest": {
+      "execution": "standalone Nest/Express child process over loopback HTTP",
+      "data": "Node built-in SQLite file",
+      "app_specific_additional_server": 0,
+      "fixture/auth": "synthetic principal map; no TypeORM"
+    },
+    "Spring": {
+      "execution": "Spring Boot Web MVC/Tomcat actual loopback HTTP",
+      "data": "H2 in-memory/JPA EntityManager",
+      "app_specific_additional_server": 0,
+      "fixture/auth": "synthetic principal map; no QueryDSL or Spring Security"
+    }
+  },
+  "source_inventory_files": 68,
+  "scope": "nonblank physical source lines incl comments; exact input files, not equivalent matched product LOC or author-effort measurement; mixed code separately; no ratio/time/token claim"
+}

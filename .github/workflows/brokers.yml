@@ -1,0 +1,143 @@
+name: External brokers
+
+on:
+  # Development validation is dispatched explicitly; release-candidate calls this workflow on the exact candidate SHA.
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only automatic main pushes supersede earlier main runs. Keep PR policy and exact-SHA/manual runs separate.
+concurrency:
+  group: brokers-${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push-main' || github.event_name == 'pull_request' && format('pr-{0}', github.ref) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
+
+jobs:
+  kafka-rabbitmq:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: runner
+          POSTGRES_DB: aip_test_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - '127.0.0.1:5433:5432'
+        options: >-
+          --health-cmd "pg_isready -U runner -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      kafka:
+        image: apache/kafka:4.1.0
+        env:
+          KAFKA_NODE_ID: 1
+          KAFKA_PROCESS_ROLES: broker,controller
+          KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:9092
+          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+          KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+          KAFKA_NUM_PARTITIONS: 1
+          KAFKA_MESSAGE_MAX_BYTES: 4194304
+          KAFKA_REPLICA_FETCH_MAX_BYTES: 4194304
+        ports:
+          - '127.0.0.1:9092:9092'
+        options: >-
+          --health-cmd "bash -c '/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null'"
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 20
+      rabbitmq:
+        image: rabbitmq:4.2
+        env:
+          RABBITMQ_DEFAULT_USER: aiptest
+          RABBITMQ_DEFAULT_PASS: aip-fixture-password
+        ports:
+          - '127.0.0.1:5672:5672'
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=5433 dbname=aip_test_ci user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=5433 dbname=postgres user=runner
+      AIP_TEST_KAFKA_BOOTSTRAP: 127.0.0.1:9092
+      AIP_TEST_KAFKA_OUT_TOPIC: aip-ci-outbound
+      AIP_TEST_KAFKA_IN_TOPIC: aip-ci-inbound
+      AIP_TEST_RABBITMQ_URI: amqp://aiptest:aip-fixture-password@127.0.0.1:5672/%2f
+      AIP_TEST_RABBITMQ_OUT_QUEUE: aip-ci-outbound
+      AIP_TEST_RABBITMQ_IN_QUEUE: aip-ci-inbound
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libssl-dev libcurl4-openssl-dev libsasl2-dev pkg-config postgresql-client
+          scripts/rust-toolchain.sh install
+      - name: Create Kafka test topics
+        run: |
+          docker exec '${{ job.services.kafka.id }}' /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic "$AIP_TEST_KAFKA_OUT_TOPIC" --partitions 1 --replication-factor 1
+          docker exec '${{ job.services.kafka.id }}' /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic "$AIP_TEST_KAFKA_IN_TOPIC" --partitions 1 --replication-factor 1
+          docker exec '${{ job.services.kafka.id }}' /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic "${AIP_TEST_KAFKA_IN_TOPIC}-dead" --partitions 1 --replication-factor 1
+      - name: Test broker configuration and settlement units
+        run: |
+          cargo test --locked -p aip-execution --features external-brokers --lib brokers::
+          cargo test --locked -p aip-execution --features external-brokers --test brokers
+          cargo test --locked -p aip-service --features external-brokers brokers::tests::
+      - name: Test live Kafka and RabbitMQ protocols
+        run: cargo test --locked -p aip-execution --features external-brokers --test brokers_live -- --ignored
+      - name: Check service feature propagation
+        run: cargo check --locked -p aip-cli --features external-brokers
+      - name: Verify service broker worker recovery and provider isolation
+        run: cargo test --locked -p aip-service --features external-brokers broker_worker_recovers -- --ignored
+      - name: Verify broker process restart, redelivery and service reconnect
+        env:
+          AIP_TEST_KAFKA_RESTART_COMMAND: docker restart '${{ job.services.kafka.id }}'
+          AIP_TEST_RABBITMQ_RESTART_COMMAND: docker restart '${{ job.services.rabbitmq.id }}'
+        run: |
+          cargo test --locked -p aip-execution --features external-brokers --test brokers_restart_live -- --ignored --test-threads=1
+          cargo test --locked -p aip-service --features external-brokers broker_worker_reconnects_after -- --ignored
+      - name: Start SASL_SSL Kafka and TLS RabbitMQ fixtures
+        run: |
+          fixture="$RUNNER_TEMP/broker-tls"
+          mkdir -p "$fixture"
+          cp crates/aip-execution/tests/fixtures/broker-tls/{kafka.properties,start.sh,rabbitmq.conf,make-certs.sh} "$fixture/"
+          "$fixture/make-certs.sh" "$fixture"
+          docker run -d --name aip-tls-kafka -p 127.0.0.1:39094:39094 -v "$fixture:/fixture:ro" --entrypoint bash apache/kafka:4.1.0 /fixture/start.sh
+          docker run -d --name aip-tls-rabbit -p 127.0.0.1:35671:35671 -v "$fixture/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro" -v "$fixture:/fixture:ro" rabbitmq:4.2
+          client="--bootstrap-server 127.0.0.1:39094 --command-config /fixture/client-scram.properties"
+          printf 'security.protocol=SASL_SSL\nsasl.mechanism=SCRAM-SHA-512\nsasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username="aipscram" password="scrampw";\nssl.truststore.type=PEM\nssl.truststore.location=/fixture/ca.crt\n' > "$fixture/client-scram.properties"
+          chmod 644 "$fixture/client-scram.properties"
+          for _ in $(seq 1 60); do docker exec aip-tls-kafka /opt/kafka/bin/kafka-topics.sh $client --list >/dev/null 2>&1 && break; sleep 2; done
+          for topic in aip-tls-out aip-tls-in aip-tls-in-dead; do
+            docker exec aip-tls-kafka /opt/kafka/bin/kafka-topics.sh $client --create --if-not-exists --topic "$topic" --partitions 1
+          done
+          for _ in $(seq 1 60); do docker exec aip-tls-rabbit rabbitmq-diagnostics -q ping >/dev/null 2>&1 && break; sleep 2; done
+          echo "AIP_FIXTURE_TLS_DIR=$fixture" >> "$GITHUB_ENV"
+      - name: Verify SASL_SSL Kafka and TLS RabbitMQ
+        env:
+          AIP_TEST_KAFKA_TLS_BOOTSTRAP: 127.0.0.1:39094
+          AIP_TEST_KAFKA_TLS_CA: ${{ runner.temp }}/broker-tls/ca.crt
+          AIP_TEST_KAFKA_TLS_OTHER_CA: ${{ runner.temp }}/broker-tls/other.crt
+          AIP_TEST_KAFKA_SCRAM_USER: aipscram
+          AIP_TEST_KAFKA_SCRAM_PASSWORD: scrampw
+          AIP_TEST_KAFKA_PLAIN_USER: aipplain
+          AIP_TEST_KAFKA_PLAIN_PASSWORD: plainpw
+          AIP_TEST_KAFKA_TLS_OUT_TOPIC: aip-tls-out
+          AIP_TEST_KAFKA_TLS_IN_TOPIC: aip-tls-in
+          AIP_TEST_RABBITMQ_TLS_URI: amqps://aiptls:tls-fixture-pw@127.0.0.1:35671/%2f
+        run: |
+          # RabbitMQ trust comes from the platform store; the fixture CA is made trusted for the positive run only.
+          cargo test --locked -p aip-execution --features external-brokers --test brokers_tls_live -- --ignored --test-threads=1
+          AIP_TEST_RABBITMQ_TLS_TRUSTED=1 SSL_CERT_FILE="$RUNNER_TEMP/broker-tls/ca.crt" cargo test --locked -p aip-execution --features external-brokers --test brokers_tls_live rabbitmq_tls_round_trips -- --ignored

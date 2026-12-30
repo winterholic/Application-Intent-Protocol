@@ -1,0 +1,32 @@
+actor Member
+resource Member {
+ fields { id: Id; name: Text; privateMemberNoteZx: Text }
+ rows read when id = actor.id
+ expose read { select id, name; sort id; budget { rows 20; depth 1; deadline 2s; cost 500 } }
+}
+resource PrivateVaultZx {
+ fields { id: Id; privateVaultValueZx: Text }
+ rows read when false
+}
+access actorExists(a: Member) = true
+resource Item {
+ fields { id: Id; owner: Member; title: Text; note: Text?; done: Bool; privateValueZx: Text? }
+ rows read when owner = actor and title != "policy_literal_canary_9415"
+ field note read when owner = actor
+ expose read { select id, owner, title, note, done; filter title.eq; sort id; traverse owner { select id, name }; budget { rows 30; depth 2; deadline 2s; cost 500 } }
+ expose create { allow true; fields owner, title, note, done }
+ transition edit { allow owner = actor; from true; patch title; to done = done }
+ transition mark { allow owner = actor; from true; to done = true }
+ transition internalCanaryZx { allow owner = actor; from true; to done = false }
+ expose apply edit { target id; bulk maxRows 1 }
+ expose apply mark { target id; bulk maxRows 4 }
+ expose apply internalCanaryZx { target id; bulk maxRows 1; internal }
+ expose compose { bulk maxRows 4; sameScope owner; transitions mark }
+ aggregate visibleCount: Int { source Item; sourceAccess actorExists(actor); where owner = actor; callerFilter none; rowOutput none; release count }
+ expose aggregate visibleCount
+}
+operation read describe {
+ input { label: Text }
+ output { result: Text; counter: Int }
+ allow actor != null effect none deadline 2s implementation "implementation_path_canary_42.describe"
+}

@@ -1,0 +1,20 @@
+test_artifact_wrong_sha (test_operator_gate.Tests.test_artifact_wrong_sha) ... ok
+test_duplicate_row (test_operator_gate.Tests.test_duplicate_row) ... ok
+test_engine_only_as_product (test_operator_gate.Tests.test_engine_only_as_product) ... ok
+test_excluded_positive_inference (test_operator_gate.Tests.test_excluded_positive_inference) ... ok
+test_fake_current_success_requires_fresh_review (test_operator_gate.Tests.test_fake_current_success_requires_fresh_review) ... ok
+test_job_wrong_sha (test_operator_gate.Tests.test_job_wrong_sha) ... ok
+test_json_duplicates (test_operator_gate.Tests.test_json_duplicates) ... ok
+test_poc_not_mapped (test_operator_gate.Tests.test_poc_not_mapped) ... ok
+test_policy_expansion (test_operator_gate.Tests.test_policy_expansion) ... ok
+test_real_snapshot (test_operator_gate.Tests.test_real_snapshot) ... ok
+test_row_missing (test_operator_gate.Tests.test_row_missing) ... ok
+test_sha_mismatch (test_operator_gate.Tests.test_sha_mismatch) ... ok
+test_source_blob_tamper (test_operator_gate.Tests.test_source_blob_tamper) ... ok
+test_step_skipped (test_operator_gate.Tests.test_step_skipped) ... ok
+test_workflow_pin_tamper (test_operator_gate.Tests.test_workflow_pin_tamper) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.073s
+
+OK

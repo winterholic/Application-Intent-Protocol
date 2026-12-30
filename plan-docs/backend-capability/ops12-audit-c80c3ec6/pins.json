@@ -1,0 +1,157 @@
+{
+  "currentSources": {
+    ".github/workflows/release-candidate.yml": "465cf2a79d59b2377ec2f77cc09bd478e9ffccef",
+    "plan-docs/backend-capability/dx01-runtime-idwire-metadata-2026-12-25.md": "2f3eb5a8945b4f1da6995e4862371094e2d16329",
+    "plan-docs/backend-capability/dx08-native-author-acceptance-2026-12-25.md": "93fc40934c995c05428597122985e4da4ab0b252",
+    "plan-docs/backend-capability/g01-durable-realtime-reconciliation-2026-12-25.md": "f72feb1c8dcf6ca4ddcb5b10f04126ca2d3522f9",
+    "plan-docs/backend-capability/g02-core-native-arithmetic-2026-12-25.md": "91d450328a3ac042151be290c805182b62d8463d",
+    "plan-docs/backend-capability/g02-current-native-build-2026-12-25.md": "3df4be6cae86b69f831f852eda8ee06461669caa",
+    "plan-docs/backend-capability/g02-direct-sdk-semantic-gate-2026-12-25.md": "44123cc2fee239c415612692748ff4d3f5ffb13a",
+    "plan-docs/backend-capability/g02-fixed-core-run-verification-2026-12-25.md": "cacdf7091d84630e205613f3790569f5aba47b90",
+    "plan-docs/backend-capability/g06-saas-baseline/README.md": "7ebb7b19c3e2a48e48a23ce526afb9e7caec0468",
+    "plan-docs/backend-capability/job01-bounded-store-recovery-2026-12-25.md": "2cf0c34d5496f4be3c0d551654a100c24c592856",
+    "plan-docs/backend-capability/ops02-author-format-compatibility-2026-12-25.md": "87cb95b49ba16dd69aebb2d94a1f9dd05349154a",
+    "plan-docs/backend-capability/ops03-live-compatibility-window-2026-12-25.md": "c2daf7a46fc11c2ad7e5210d987888da5ed44e89",
+    "plan-docs/backend-capability/python-read-sse-native-2026-12-25.md": "09fbacf79de90600ae87c44e35bddb38631f516c",
+    "plan-docs/backend-capability/sec02-legacy-membership-native-2026-12-25.md": "a278cdcce854f08cc843357bacb5751de627c779",
+    "plan-docs/backend-capability/sec04-native-transport-acceptance-2026-12-25.md": "d317a646f8c2c867bb4fe6324b17594f33a2f32f",
+    "plan-docs/backend-capability/sec08-real-keycloak-session-acceptance-2026-12-25.md": "aba5d8725437072a888095c5d0a4854c5632e878",
+    "plan-docs/backend-capability/typescript-query-websocket-native-2026-12-25.md": "e8d2d26d79e357fd6858d19e66aae7c2f69815ab",
+    "plan-docs/reviews/2026-11-21-1.0-release-audit.md": "667ded627f05db0f74d4c55657ae50832ba3db0b",
+    "product/RC-2026-12-23.md": "fa1ceb76d6855f4e15b212478e4155e9c7246c04",
+    "product/RELEASE-GATE.md": "ce290a677bed772727d4a8f5a5b5af62adb25942",
+    "product/SUPPORT.md": "d457b5243a9cc5617e5feaf6407a555865ae3cd9",
+    "scripts/release-candidate-required.py": "0aa443a74f97dc558e245bca6ed52914bd6e2f18"
+  },
+  "historicalWorkflows": {
+    ".github/workflows/semantic-conformance.yml": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+    ".github/workflows/sdk-semantic-e2e.yml": "555d307189037ced9579b8a2ac7959b808f65c7d",
+    ".github/workflows/worker-jobs-linux.yml": "dc32b5d3a5e48f189766d051d52b6f67f7220ad5",
+    ".github/workflows/deploy-checks.yml": "b76e9a76cbef0cd236e38c243b7f042472c5f158",
+    ".github/workflows/app-packages.yml": "932c49b91f55b8731f64d8d0febd719564879ad1",
+    ".github/workflows/independent-consumer-rc.yml": "4719225eb37ba44f34ffab7dfa8444d7efc9b45d",
+    ".github/workflows/concurrency-contracts.yml": "8c819ffa4556a1a4c0eefcd34c0545bbd683322f",
+    ".github/workflows/macos-platform-tests.yml": "2f5e63cb7abbda1cfb93f6c82c95542bb88e00c7",
+    ".github/workflows/aip-release-gate.yml": "546528822f1f250b0694895ff151bf69eed34635",
+    ".github/workflows/release-candidate.yml": "465cf2a79d59b2377ec2f77cc09bd478e9ffccef"
+  },
+  "treeSources": {
+    "crates/aip-cli/tests/service_flow.rs": {
+      "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+      "rc33": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+      "audit": "c9ab5a1665dcc505f03923c8f8d551bfaae86835"
+    },
+    "crates/aip-service/src/lib.rs": {
+      "current": "918381d91b9469d7b60302a060c696e312e1d136",
+      "rc33": "009c50521b6ce7b1d029883575fcb6726e0b4d29",
+      "audit": "72bc4fdb068b95c7195075a0c149f93e3cdafb08"
+    },
+    "product/tests/sdk-semantic-e2e.test.mjs": {
+      "current": "582b82108471a6ad285ed1fcec0b3bde649912ae",
+      "rc33": "582b82108471a6ad285ed1fcec0b3bde649912ae",
+      "audit": "582b82108471a6ad285ed1fcec0b3bde649912ae"
+    },
+    "product/tests/semantic-path-parity.test.mjs": {
+      "current": "edba777068f2831703ffe9f04abb5e2e57d03cea",
+      "rc33": "edba777068f2831703ffe9f04abb5e2e57d03cea",
+      "audit": null
+    },
+    "product/tests/semantic-definition-matrix.test.mjs": {
+      "current": "96adc4f8a7b3e54d8e688ee2c7d31ffde3d9e354",
+      "rc33": "96adc4f8a7b3e54d8e688ee2c7d31ffde3d9e354",
+      "audit": null
+    },
+    "product/tests/service-smoke.test.mjs": {
+      "current": "1ebf508325ae2d0812c853b55122eb8ba300950f",
+      "rc33": "1ebf508325ae2d0812c853b55122eb8ba300950f",
+      "audit": "ba9bc7df6cd1f1c2dea8f127fcab0ecc1c6e774e"
+    },
+    "product/tests/app-package-e2e.test.mjs": {
+      "current": "12a6cbc8c992287ec704e45330ffb02310eb4260",
+      "rc33": "12a6cbc8c992287ec704e45330ffb02310eb4260",
+      "audit": "e9264d5f830bb5fdc32b587b9faefe89a2a376eb"
+    },
+    "product/tests/app-deploy-live.test.mjs": {
+      "current": "133904f1557f2f6c9bd58d864190232df9b54c14",
+      "rc33": "133904f1557f2f6c9bd58d864190232df9b54c14",
+      "audit": "4b3ced771fe6e0211dc88dcbc9c4da65b8d48ffe"
+    },
+    "scripts/smoke-keycloak.sh": {
+      "current": "63be9a05cc40146ec8c909d9d6164874563e2cd4",
+      "rc33": "63be9a05cc40146ec8c909d9d6164874563e2cd4",
+      "audit": "63be9a05cc40146ec8c909d9d6164874563e2cd4"
+    },
+    "product/tools/proxy-check.mjs": {
+      "current": "157fa9bc9372eef29bde3e267efaa27c53ded3ea",
+      "rc33": "157fa9bc9372eef29bde3e267efaa27c53ded3ea",
+      "audit": "157fa9bc9372eef29bde3e267efaa27c53ded3ea"
+    },
+    "spikes/spike-v6-transport/src/lib.rs": {
+      "current": "ae416ddf3d491385cf51ecae7ec96a2ce2b405e1",
+      "rc33": "a4f999416fd86eb4f76fb84e8a31c05896ef3445",
+      "audit": "3fb2daee87a19fe40887da4e52e0680bc470482c"
+    },
+    "spikes/spike-v6-transport/tests/otlp.rs": {
+      "current": "3ba6ed09d82fa12a917aba14353fc4c61583a4a7",
+      "rc33": "3ba6ed09d82fa12a917aba14353fc4c61583a4a7",
+      "audit": "28af759edb72980715bfe3cf05c154fb0576768a"
+    },
+    "spikes/spike-v6-transport/src/durable.rs": {
+      "current": "dfab05e5a1a2ca430f348ff09819d0e93a67345a",
+      "rc33": "dfab05e5a1a2ca430f348ff09819d0e93a67345a",
+      "audit": "15d3ac847edc1fd8568dcad3bd7535843b177aa3"
+    },
+    "spikes/spike-v3-write/src/lib.rs": {
+      "current": "66afc70c736590017fa01bec32eaa5b71184e5f6",
+      "rc33": "66afc70c736590017fa01bec32eaa5b71184e5f6",
+      "audit": "96e9921087c09c350135e65e311beae56ad7b355"
+    },
+    "spikes/spike-v2-read/src/plan.rs": {
+      "current": "c701b2159014d7c4795d3666eb316c41042b0e98",
+      "rc33": "c701b2159014d7c4795d3666eb316c41042b0e98",
+      "audit": "083cb5ae55aed81ae6d2752ef35f4750f756d0fa"
+    },
+    "crates/aip-auth/src/lib.rs": {
+      "current": "adee08cf68ef6ff22528bbabc2eae1b99b6c5952",
+      "rc33": "f7b3ac14f0e298094f4564d1d5cad488f7fedacf",
+      "audit": "95717d6ae2a35b0188d7a8f57171d3eae5767fe1"
+    },
+    "crates/aip-migrate/src/lib.rs": {
+      "current": "5592747ba834048f306a8963390c7311e499bad6",
+      "rc33": "2c6b823e12888e2166b9d76c624cb4283d89f2d9",
+      "audit": "92c70b1a85cbc0fed5d7c3d1d71f676156ddfd09"
+    },
+    "product/tools/package.mjs": {
+      "current": "6bf8ce2bf39de0252f4b10047b5fa881b9f33278",
+      "rc33": "47904ee3c339dba36c61fa3ad198d205f85d274c",
+      "audit": "615ce7bbdcdc141e2fe62ed98b1a475d89a0c0d6"
+    },
+    "product/tests/test_release_candidate_required.py": {
+      "current": "09c7a63d86e64c329d26c0b7629697e7dc1c5805",
+      "rc33": "09c7a63d86e64c329d26c0b7629697e7dc1c5805",
+      "audit": null
+    },
+    "plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md": {
+      "current": "5ed52ae7ce566d763d39545f07d2807610e20f68",
+      "rc33": "654abef1a9ab630002664ab536bf771bc574568a",
+      "audit": null
+    }
+  },
+  "sha": {
+    "current": "c80c3ec61495029ef95433f94e0b7a73ed75c823",
+    "rc33": "b6e1d3a59c495b2a364023bc74a9f21baa1864ac",
+    "audit": "723fb474ca7891180c87edfb08ed7a689e1b2001"
+  },
+  "trees": {
+    "current": "466d49eecd36203c24991275208525e15fa3dd68",
+    "rc33": "36e6f7124f9c68ec29f02f402be74dfba9617454",
+    "audit": "460c8262f0216274e86cb38d6697baca0d198fbe"
+  },
+  "nativeArtifact": {
+    "sha": "63f80f646d8297700225e2152f16dac30a797ed0",
+    "binarySha256": "64fc95e77394ac164838829777acfa06331c7bfef3efe64a8c96e4c7942cd49b",
+    "bytes": 142206640,
+    "version": "aip 1.0.0",
+    "libraryGzip": "libfile_d377bd5f5bd88191a905211bb109de57"
+  }
+}

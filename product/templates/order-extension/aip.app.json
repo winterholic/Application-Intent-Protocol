@@ -1,0 +1,6 @@
+{
+  "name": "order-extension",
+  "version": "1.0.0",
+  "definition": "app.aip",
+  "extensions": { "directory": "extensions", "language": "node", "entrypoints": ["orders.mjs"], "enable_writes": true }
+}

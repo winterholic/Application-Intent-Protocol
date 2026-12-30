@@ -1,0 +1,182 @@
+# AIP Python SDK
+
+Python caller SDK for [Application Intent Protocol](https://github.com/winterholic/Application-Intent-Protocol) services.
+
+Application Intent Protocol(AIP) 서비스를 호출하는 Python SDK입니다. 표준 라이브러리만 쓰며 Python 3.9 이상에서 동작합니다. 서버가 최종 권한을 가지고, 이 SDK는 배포된 계약이 노출한 읽기, 전이, 묶음 쓰기, operation, job만 표현합니다.
+
+## 설치
+
+배포 이름과 import 이름은 다릅니다. 1.0.0 공개 전에는 registry에 공개되지 않았으므로 빌드에서 제공하는 wheel을 가상환경에 설치합니다(설치 안내는 저장소의 `product/INSTALL.md`). 배포 이름은 잠정입니다.
+
+```sh
+python -m pip install --no-index --no-deps ./application_intent_protocol_sdk-1.0.0-py3-none-any.whl
+```
+
+```python
+import aip_sdk  # import 이름은 배포 이름과 무관하게 aip_sdk
+```
+
+## 사용
+
+```python
+from aip_sdk import AipError, WriteUnsettled, connect
+
+# 생성 binding의 `export const contractFingerprint = "..."` 값을 고정하면 배포가 바뀐 것을 감지한다.
+client = connect("https://api.example.com", access_token, contract_fingerprint)
+rows = client.read({"read": "Event", "select": ["id", "checked"]})
+```
+
+`connect(..., timeout=30.0)`의 timeout은 초 단위 I/O 제한입니다. 일반 HTTP 요청과
+스트리밍 및 명시적 계약 공존 읽기 클라이언트에 동일하게 적용됩니다.
+유한한 양의 `int` 또는 `float`만 허용하며 플랫폼의 `threading.TIMEOUT_MAX`를
+초과할 수 없습니다. `None`, 불리언, 0, 음수, NaN, 무한대 및 상한 초과는
+클라이언트 생성 시 `WIRE.BAD_VALUE`로 거부됩니다. 요청 전체의 마감 시간은 아닙니다.
+
+`aip service gen --lang python`으로 만든 binding은 읽기 질의, 쓰기 입력과 결과를 TypedDict로 타입 검사합니다
+(설치한 이 패키지에 대해 `mypy --strict`와 pyright strict를 통과). 쓰기는 값으로 결과를 돌려주며 `ok`로 좁힙니다.
+
+```python
+import binding
+from aip_sdk import WriteUnsettled
+
+rows = binding.read_event(client, {"read": "Event", "select": ["id", "title"], "limit": 10})
+try:
+    result = binding.apply_event_mark(client, {"ids": [binding.EventId("11")]}, key="mark-11")
+except WriteUnsettled as pending:  # 커밋 여부를 확인하지 못함: 같은 key로 다시 보낸다
+    result = binding.apply_event_mark(client, {"ids": [binding.EventId("11")]}, key=pending.key)
+if result["ok"] is True:
+    print(result["changed"])
+else:
+    print(result["code"], result.get("retry"))
+```
+
+전체 설명은 저장소의 `product/SDK.md`를 보십시오.
+
+## 실험적 읽기 SSE helper
+
+기존 서버의 `POST /events/subscribe`를 사용합니다. 명시적으로 고정한 계약 지문,
+기본 HTTP transport와 호출자가 정의한 row validator가 필요합니다.
+아래는 decimal-string ID와 `Event.checked`가 선언된 앱의 예입니다.
+
+```python
+def valid_rows(query, rows):
+    return all(set(row) == {"id", "checked"}
+               and type(row["id"]) is str
+               and type(row["checked"]) is bool
+               for row in rows)
+
+stream = client.subscribe_read({"read": "Event", "select": ["id", "checked"]},
+                               validate_rows=valid_rows)
+try:
+    for update in stream:
+        render(update["rows"])  # snapshot/changed 모두 전체 결과로 교체
+finally:
+    stream.close()
+```
+
+validator는 정확히 `True`를 반환해야 하며, Python 생성 binding의 runtime row descriptor가
+아니므로 앱의 선택 필드, 타입 및 nullable 여부를 실제로 검사하는 validator를 제공해야 합니다.
+`cancelled` 콜백을 선택적으로 넘기면 동기 I/O 전후의 반복 경계에서 종료합니다.
+진행 중인 socket I/O는 client timeout을 따르며 다른 스레드에서 즉시 중단하는 API가 아닙니다.
+세션 변경 후 이전 iterator는 결과를 전달하지 않습니다. 재연결은 호출자가 새 iterator를
+열어 새 snapshot을 받는 방식이며 자동 retry나 cursor resume은 없습니다.
+line 64 KiB/event 256 KiB 상한, 정상 빈 줄로 끝난 frame만 전달, 권한/계약 오류를 예외로 반환합니다.
+기존 `events.watch`는 REST polling이며 이 helper와 별개입니다.
+loopback wire와 SDK 회귀 검증에 더해 고정된 기존 서버 후보에서 실제 PostgreSQL17.12·서명 bearer
+구독, 권한 폐기, 만료 및 배포 변경을 검증했습니다. 최신 전체 서버 재빌드와
+정식 지원 판정은 별도입니다. Query WebSocket helper는 제공하지 않습니다.
+
+## 실험적 읽기 WebSocket helper (명시적 외부 adapter)
+
+기본 SDK는 계속 표준 라이브러리만 사용합니다. WebSocket 전송은 SDK가 선택하거나 설치하지 않습니다.
+호출자가 제공하는 동기 `ReadWebSocketFactory`를 명시적으로 넘겨 기존 query WebSocket 프로토콜을
+사용할 수 있습니다. 아래의 `your_socket_factory`는 호출자가 작성한 adapter입니다.
+
+```python
+stream = client.subscribe_read_websocket(
+    {"read": "Event", "select": ["id", "checked"]},
+    origin="https://your-app.example", socket_factory=your_socket_factory,
+    validate_rows=valid_rows,
+)
+try:
+    for update in stream:
+        render(update["rows"])
+finally:
+    stream.close()
+```
+
+Factory 인자는 `(url, origin, connect_timeout_seconds, max_message_bytes)`이며, bearer를
+받지 않습니다. 연결은 요청된 URL/Origin을 그대로 유지하고 리디렉션을 거부하며 TLS를 검증해야 합니다.
+입력 메시지 상한(256 KiB)은 할당 전에 적용해야 합니다. 반환 adapter는 `url`,
+`send(text, *, timeout)`, `receive(*, timeout)`, `close()`를 제공해야 합니다.
+`receive`는 완전한 text message, 정상 종료에만 None, 시간 초과에는 TimeoutError,
+연결 실패에는 OSError를 반환/발생시키며 send/receive/close가 문서화된 유한 시간 안에 끝나야 합니다.
+SDK는 URL을 다시 검사한 뒤 기존 첫 auth frame으로만 bearer를 보내며, 원본 socket이나
+임의 메시지 송신을 노출하지 않습니다. 연결에 필요한 네이티브 WebSocket 구현과 그 전송 보장은
+명시적으로 선택한 adapter 제공자의 책임입니다.
+
+계약 지문 고정, 기본 HTTP 세션 preflight, 명시적 row validator, snapshot/changed 전체 결과,
+세션 세대·권한·만료·배포 fence, 취소 및 새 연결의 fresh snapshot 규칙은 읽기 SSE helper와 같습니다.
+자동 retry나 이벤트 cursor resume이 없으며 동기 I/O 전후에 취소를 확인합니다.
+기존 설치된 테스트 adapter를 사용해 고정 서버 PostgreSQL17.12의 서명 bearer 구독을 실제 검증했습니다.
+기본 패키지의 새로운 WebSocket 의존성, provider 통합, 최신 전체 서버 재빌드 및 정식 지원 판정은 별도입니다.
+
+## 호환
+
+`aip_sdk.PROTOCOL`이 이 SDK가 말하는 protocol입니다. 엔진, SDK, protocol 버전의 대응은 저장소의 `COMPATIBILITY.md`가 정본입니다.
+
+## 라이선스
+
+MIT
+
+## 실험적 계약 공존 읽기 클라이언트 (서버 미연결)
+
+별도 `connect_compatibility_reads`는 운영자가 승인한 두 계약의 공통 sync/none operation만 호출합니다. 기존 `connect`의 계약 검증 및 미확정 쓰기 처리는 변경되지 않습니다. 서버 라우팅이 아직 연결되지 않았으므로 현재 서버에서는 실패하며 자동 fallback을 하지 않습니다.
+
+```python
+from aip_sdk import connect_compatibility_reads
+# Exact local operation descriptors are from `aip service catalog <local-definition>`.
+reads = connect_compatibility_reads(base, access_token, local_contract_fingerprint, local_id_wire,
+    local_operation_descriptors, server_fingerprint=operator_peer_fingerprint,
+    server_facts_digest=operator_peer_facts_digest, allowed_operations=["existing"])
+reads.operation("existing", {"text": "abc"})
+```
+
+쓰기, job, pending key, token 교체 API가 없습니다. 실제 서버는 현재 권한과 배포 fence를 반드시 검증해야 합니다.
+
+
+### 실험적 event WebSocket 재연결 (명시적 opt-in)
+
+`client.events.consume_websocket`은 기존 event stream의 canonical decimal cursor 전용이다.
+REST `events.watch`의 polling 기본값, query `subscribe_read_websocket`의 fresh snapshot
+동작은 변경되지 않는다. query digest로 resume할 수 없다.
+
+```python
+from aip_sdk import EventReconnectPolicy, EventResumeError
+
+try:
+    checkpoint = client.events.consume_websocket(
+        "notifications", persisted_cursor, origin=origin,
+        socket_factory=caller_supplied_factory,
+        on_event=lambda event: persist_idempotently(event["cursor"], event["payload"]),
+        reconnect=EventReconnectPolicy(max_reconnects=3, initial_delay_ms=200, max_delay_ms=1000),
+        cancelled=is_cancelled,
+    )
+except EventResumeError as error:
+    # error.code, error.last_cursor; no automatic resync
+    handle_terminal_refusal(error.code, error.last_cursor)
+```
+
+기존 명시적 `ReadWebSocketFactory`를 재사용하며 기본 SDK는 stdlib-only다.
+adapter는 기존 URL/Origin/TLS/redirect 거부·할당 전 256KiB 메시지 상한·유한 I/O timeout 계약
+외에도 종료를 분류해야 한다. 정상/going-away 종료만 None, 실제 재시도 가능한 전송 장애만
+OSError, 권한·프로토콜·기타 미분류 종료는 typed `AipError`로 전달한다.
+callback은 동기적으로 완료해야 한다. callback 예외 또는 awaitable 반환은 불확정 효과로
+간주하여 재연결하지 않는다. 전체 최대 1~5회, 50~5000ms 지수 backoff만 허용하며
+매 재연결 시 기존 credential/session generation·actor와 원래 token lifetime을 확인한다.
+취소는 동기 I/O/대기 경계에서 검사하고 마지막 소비 cursor를 반환한다.
+`WIRE.CURSOR_EXPIRED`·권한·세션 만료/교체·계약/배포·프로토콜 오류는 terminal이며
+0/latest fallback은 없다. 앱이 독립적으로 상태를 재조회하고 일관성 있는 새 checkpoint를
+확인한 뒤 새 구독을 시작해야 한다. 멱등 소비는 앱의 책임이다; exactly-once 또는 원격
+부작용 취소를 보장하지 않는다. 실제 preinstalled 테스트 전용 WebSocket adapter의 TCP
+합성 peer 및 stdlib mock 증거이며 worker-enabled AIP 서비스 통합 검증은 별도다.

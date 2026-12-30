@@ -1,0 +1,3437 @@
+{
+  "components": {
+    "schemas": {
+      "Patch": {
+        "additionalProperties": false,
+        "properties": {
+          "assignee": {
+            "anyOf": [
+              {
+                "not": {
+                  "pattern": "[^0-9]"
+                },
+                "pattern": "^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "not": {
+                  "pattern": "\\u0000"
+                },
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "not": {
+              "pattern": "\\u0000"
+            },
+            "type": "string"
+          },
+          "version": {
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "Read": {
+        "additionalProperties": false,
+        "properties": {
+          "rows": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "assignee": {
+                  "anyOf": [
+                    {
+                      "not": {
+                        "pattern": "[^0-9]"
+                      },
+                      "pattern": "^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": {
+                  "anyOf": [
+                    {
+                      "not": {
+                        "pattern": "\\u0000"
+                      },
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "id": {
+                  "allOf": [
+                    {
+                      "not": {
+                        "pattern": "[^0-9]"
+                      },
+                      "pattern": "^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
+                      "type": "string"
+                    },
+                    {
+                      "not": {
+                        "const": "0"
+                      }
+                    }
+                  ]
+                },
+                "priority": {
+                  "maximum": 5,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "title": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "not": {
+                    "pattern": "\\u0000"
+                  },
+                  "type": "string"
+                },
+                "version": {
+                  "maximum": 1000000,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "assignee",
+                "description",
+                "id",
+                "priority",
+                "title",
+                "version"
+              ],
+              "type": "object"
+            },
+            "maxItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "type": "object"
+      },
+      "Receipt": {
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "properties": {
+              "changed": {
+                "minItems": 1
+              },
+              "unchanged": {
+                "maxItems": 0
+              }
+            }
+          },
+          {
+            "properties": {
+              "changed": {
+                "maxItems": 0
+              },
+              "unchanged": {
+                "minItems": 1
+              }
+            }
+          }
+        ],
+        "properties": {
+          "changed": {
+            "items": {
+              "allOf": [
+                {
+                  "not": {
+                    "pattern": "[^0-9]"
+                  },
+                  "pattern": "^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
+                  "type": "string"
+                },
+                {
+                  "not": {
+                    "const": "0"
+                  }
+                }
+              ]
+            },
+            "maxItems": 1,
+            "type": "array"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "unchanged": {
+            "items": {
+              "allOf": [
+                {
+                  "not": {
+                    "pattern": "[^0-9]"
+                  },
+                  "pattern": "^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
+                  "type": "string"
+                },
+                {
+                  "not": {
+                    "const": "0"
+                  }
+                }
+              ]
+            },
+            "maxItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "changed",
+          "replayed",
+          "unchanged"
+        ],
+        "type": "object"
+      },
+      "fast_get_400": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.BAD_REQUEST"
+                  },
+                  "message": {
+                    "const": "Invalid request"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.CONTRACT_REQUIRED"
+                  },
+                  "message": {
+                    "const": "Contract required"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "BRIDGE.BAD_REQUEST"
+                  },
+                  "message": {
+                    "const": "Invalid request"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_get_401": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.UNAUTHENTICATED"
+                  },
+                  "message": {
+                    "const": "Authentication required"
+                  },
+                  "retry": {
+                    "const": "reauthenticate"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_get_403": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.FORBIDDEN"
+                  },
+                  "message": {
+                    "const": "Access denied"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_get_404": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.MISSING_TARGET"
+                  },
+                  "message": {
+                    "const": "Target unavailable"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_get_409": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.CONTRACT_MISMATCH"
+                  },
+                  "message": {
+                    "const": "Contract mismatch"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.CONFLICT"
+                  },
+                  "message": {
+                    "const": "Conflicting state"
+                  },
+                  "retry": {
+                    "const": "later"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.IDEMPOTENCY_MISMATCH"
+                  },
+                  "message": {
+                    "const": "Conflicting request key"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_get_422": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.BAD_VALUE"
+                  },
+                  "message": {
+                    "const": "Invalid value"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.ROWS_EXCEEDED"
+                  },
+                  "message": {
+                    "const": "Read limit exceeded"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_get_429": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.RATE_LIMITED"
+                  },
+                  "message": {
+                    "const": "Too many requests"
+                  },
+                  "retry": {
+                    "const": "later"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_get_502": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "BRIDGE.UPSTREAM_PROTOCOL"
+                  },
+                  "message": {
+                    "const": "Invalid upstream response"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_get_503": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.DB_UNAVAILABLE"
+                  },
+                  "message": {
+                    "const": "Service unavailable"
+                  },
+                  "retry": {
+                    "const": "later"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.SERVER_BUSY"
+                  },
+                  "message": {
+                    "const": "Service unavailable"
+                  },
+                  "retry": {
+                    "const": "later"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.COMMIT_UNKNOWN"
+                  },
+                  "message": {
+                    "const": "Outcome unknown; retain original request key"
+                  },
+                  "retry": {
+                    "const": "check-first"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_patch_400": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.BAD_REQUEST"
+                  },
+                  "message": {
+                    "const": "Invalid request"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.CONTRACT_REQUIRED"
+                  },
+                  "message": {
+                    "const": "Contract required"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "BRIDGE.BAD_REQUEST"
+                  },
+                  "message": {
+                    "const": "Invalid request"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_patch_401": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.UNAUTHENTICATED"
+                  },
+                  "message": {
+                    "const": "Authentication required"
+                  },
+                  "retry": {
+                    "const": "reauthenticate"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_patch_403": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.FORBIDDEN"
+                  },
+                  "message": {
+                    "const": "Access denied"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_patch_404": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.MISSING_TARGET"
+                  },
+                  "message": {
+                    "const": "Target unavailable"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_patch_409": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.CONTRACT_MISMATCH"
+                  },
+                  "message": {
+                    "const": "Contract mismatch"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.CONFLICT"
+                  },
+                  "message": {
+                    "const": "Conflicting state"
+                  },
+                  "retry": {
+                    "const": "later"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.IDEMPOTENCY_MISMATCH"
+                  },
+                  "message": {
+                    "const": "Conflicting request key"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_patch_422": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.BAD_VALUE"
+                  },
+                  "message": {
+                    "const": "Invalid value"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.ROWS_EXCEEDED"
+                  },
+                  "message": {
+                    "const": "Read limit exceeded"
+                  },
+                  "retry": {
+                    "const": "never"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_patch_429": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.RATE_LIMITED"
+                  },
+                  "message": {
+                    "const": "Too many requests"
+                  },
+                  "retry": {
+                    "const": "later"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_patch_502": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "BRIDGE.UPSTREAM_PROTOCOL"
+                  },
+                  "message": {
+                    "const": "Invalid upstream response; outcome unconfirmed"
+                  },
+                  "retry": {
+                    "const": "check-first"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "fast_patch_503": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.DB_UNAVAILABLE"
+                  },
+                  "message": {
+                    "const": "Service unavailable"
+                  },
+                  "retry": {
+                    "const": "later"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.SERVER_BUSY"
+                  },
+                  "message": {
+                    "const": "Service unavailable"
+                  },
+                  "retry": {
+                    "const": "later"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "WIRE.COMMIT_UNKNOWN"
+                  },
+                  "message": {
+                    "const": "Outcome unknown; retain original request key"
+                  },
+                  "retry": {
+                    "const": "check-first"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retry"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_get_400": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.BAD_REQUEST"
+              },
+              "message": {
+                "const": "Invalid request"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 400
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.CONTRACT_REQUIRED"
+              },
+              "message": {
+                "const": "Contract required"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 400
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "BRIDGE.BAD_REQUEST"
+              },
+              "message": {
+                "const": "Invalid request"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 400
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_get_401": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.UNAUTHENTICATED"
+              },
+              "message": {
+                "const": "Authentication required"
+              },
+              "retry": {
+                "const": "reauthenticate"
+              },
+              "statusCode": {
+                "const": 401
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_get_403": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.FORBIDDEN"
+              },
+              "message": {
+                "const": "Access denied"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 403
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_get_404": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.MISSING_TARGET"
+              },
+              "message": {
+                "const": "Target unavailable"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 404
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_get_409": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.CONTRACT_MISMATCH"
+              },
+              "message": {
+                "const": "Contract mismatch"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 409
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.CONFLICT"
+              },
+              "message": {
+                "const": "Conflicting state"
+              },
+              "retry": {
+                "const": "later"
+              },
+              "statusCode": {
+                "const": 409
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.IDEMPOTENCY_MISMATCH"
+              },
+              "message": {
+                "const": "Conflicting request key"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 409
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_get_422": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.BAD_VALUE"
+              },
+              "message": {
+                "const": "Invalid value"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 422
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.ROWS_EXCEEDED"
+              },
+              "message": {
+                "const": "Read limit exceeded"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 422
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_get_429": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.RATE_LIMITED"
+              },
+              "message": {
+                "const": "Too many requests"
+              },
+              "retry": {
+                "const": "later"
+              },
+              "statusCode": {
+                "const": 429
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_get_502": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "BRIDGE.UPSTREAM_PROTOCOL"
+              },
+              "message": {
+                "const": "Invalid upstream response"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 502
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_get_503": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.DB_UNAVAILABLE"
+              },
+              "message": {
+                "const": "Service unavailable"
+              },
+              "retry": {
+                "const": "later"
+              },
+              "statusCode": {
+                "const": 503
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.SERVER_BUSY"
+              },
+              "message": {
+                "const": "Service unavailable"
+              },
+              "retry": {
+                "const": "later"
+              },
+              "statusCode": {
+                "const": 503
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.COMMIT_UNKNOWN"
+              },
+              "message": {
+                "const": "Outcome unknown; retain original request key"
+              },
+              "retry": {
+                "const": "check-first"
+              },
+              "statusCode": {
+                "const": 503
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_patch_400": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.BAD_REQUEST"
+              },
+              "message": {
+                "const": "Invalid request"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 400
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.CONTRACT_REQUIRED"
+              },
+              "message": {
+                "const": "Contract required"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 400
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "BRIDGE.BAD_REQUEST"
+              },
+              "message": {
+                "const": "Invalid request"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 400
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_patch_401": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.UNAUTHENTICATED"
+              },
+              "message": {
+                "const": "Authentication required"
+              },
+              "retry": {
+                "const": "reauthenticate"
+              },
+              "statusCode": {
+                "const": 401
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_patch_403": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.FORBIDDEN"
+              },
+              "message": {
+                "const": "Access denied"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 403
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_patch_404": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.MISSING_TARGET"
+              },
+              "message": {
+                "const": "Target unavailable"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 404
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_patch_409": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.CONTRACT_MISMATCH"
+              },
+              "message": {
+                "const": "Contract mismatch"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 409
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.CONFLICT"
+              },
+              "message": {
+                "const": "Conflicting state"
+              },
+              "retry": {
+                "const": "later"
+              },
+              "statusCode": {
+                "const": 409
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.IDEMPOTENCY_MISMATCH"
+              },
+              "message": {
+                "const": "Conflicting request key"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 409
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_patch_422": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.BAD_VALUE"
+              },
+              "message": {
+                "const": "Invalid value"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 422
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.ROWS_EXCEEDED"
+              },
+              "message": {
+                "const": "Read limit exceeded"
+              },
+              "retry": {
+                "const": "never"
+              },
+              "statusCode": {
+                "const": 422
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_patch_429": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.RATE_LIMITED"
+              },
+              "message": {
+                "const": "Too many requests"
+              },
+              "retry": {
+                "const": "later"
+              },
+              "statusCode": {
+                "const": 429
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_patch_502": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "BRIDGE.UPSTREAM_PROTOCOL"
+              },
+              "message": {
+                "const": "Invalid upstream response; outcome unconfirmed"
+              },
+              "retry": {
+                "const": "check-first"
+              },
+              "statusCode": {
+                "const": 502
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "nest_patch_503": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.DB_UNAVAILABLE"
+              },
+              "message": {
+                "const": "Service unavailable"
+              },
+              "retry": {
+                "const": "later"
+              },
+              "statusCode": {
+                "const": 503
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.SERVER_BUSY"
+              },
+              "message": {
+                "const": "Service unavailable"
+              },
+              "retry": {
+                "const": "later"
+              },
+              "statusCode": {
+                "const": 503
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "const": "WIRE.COMMIT_UNKNOWN"
+              },
+              "message": {
+                "const": "Outcome unknown; retain original request key"
+              },
+              "retry": {
+                "const": "check-first"
+              },
+              "statusCode": {
+                "const": 503
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retry",
+              "statusCode"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Local sample, not generic AIP API; authorization, JSON lexical validation, native budget and journal remain authoritative.",
+    "title": "Bounded option-A Task compatibility fixture",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/fast/tasks/{task_id}": {
+      "get": {
+        "operationId": "fast_get_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "not": {
+                    "pattern": "[^0-9]"
+                  },
+                  "pattern": "^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
+                  "type": "string"
+                },
+                {
+                  "not": {
+                    "const": "0"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-aip-contract",
+            "required": true,
+            "schema": {
+              "const": "4c90593cd390c8a35a9044df65261058776a6818ac8fa578da69d594318af0e0"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9._-]{1,100}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Read"
+                }
+              }
+            },
+            "description": "Typed authorized result",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_get_400"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_get_401"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_get_403"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_get_404"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_get_409"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_get_422"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_get_429"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_get_502"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_get_503"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ]
+      },
+      "patch": {
+        "operationId": "fast_patch_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "not": {
+                    "pattern": "[^0-9]"
+                  },
+                  "pattern": "^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
+                  "type": "string"
+                },
+                {
+                  "not": {
+                    "const": "0"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-aip-contract",
+            "required": true,
+            "schema": {
+              "const": "4c90593cd390c8a35a9044df65261058776a6818ac8fa578da69d594318af0e0"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9._-]{1,100}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Patch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            },
+            "description": "Typed authorized result",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_patch_400"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_patch_401"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_patch_403"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_patch_404"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_patch_409"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_patch_422"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_patch_429"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_patch_502"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fast_patch_503"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/nest/tasks/{task_id}": {
+      "get": {
+        "operationId": "nest_get_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "not": {
+                    "pattern": "[^0-9]"
+                  },
+                  "pattern": "^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
+                  "type": "string"
+                },
+                {
+                  "not": {
+                    "const": "0"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-aip-contract",
+            "required": true,
+            "schema": {
+              "const": "4c90593cd390c8a35a9044df65261058776a6818ac8fa578da69d594318af0e0"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9._-]{1,100}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Read"
+                }
+              }
+            },
+            "description": "Typed authorized result",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_get_400"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_get_401"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_get_403"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_get_404"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_get_409"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_get_422"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_get_429"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_get_502"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_get_503"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ]
+      },
+      "patch": {
+        "operationId": "nest_patch_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "not": {
+                    "pattern": "[^0-9]"
+                  },
+                  "pattern": "^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
+                  "type": "string"
+                },
+                {
+                  "not": {
+                    "const": "0"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-aip-contract",
+            "required": true,
+            "schema": {
+              "const": "4c90593cd390c8a35a9044df65261058776a6818ac8fa578da69d594318af0e0"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9._-]{1,100}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Patch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            },
+            "description": "Typed authorized result",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_patch_400"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_patch_401"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_patch_403"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_patch_404"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_patch_409"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_patch_422"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_patch_429"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_patch_502"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/nest_patch_503"
+                }
+              }
+            },
+            "description": "Selected safe error shape; route reachability not inferred",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._-]{1,100}$",
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    }
+  },
+  "x-aip-contract": "4c90593cd390c8a35a9044df65261058776a6818ac8fa578da69d594318af0e0",
+  "x-aip-error-mapping": {
+    "WIRE.BAD_REQUEST": {
+      "message": "Invalid request",
+      "retry": "never",
+      "status": 400
+    },
+    "WIRE.BAD_VALUE": {
+      "message": "Invalid value",
+      "retry": "never",
+      "status": 422
+    },
+    "WIRE.COMMIT_UNKNOWN": {
+      "message": "Outcome unknown; retain original request key",
+      "retry": "check-first",
+      "status": 503
+    },
+    "WIRE.CONFLICT": {
+      "message": "Conflicting state",
+      "retry": "later",
+      "status": 409
+    },
+    "WIRE.CONTRACT_MISMATCH": {
+      "message": "Contract mismatch",
+      "retry": "never",
+      "status": 409
+    },
+    "WIRE.CONTRACT_REQUIRED": {
+      "message": "Contract required",
+      "retry": "never",
+      "status": 400
+    },
+    "WIRE.DB_UNAVAILABLE": {
+      "message": "Service unavailable",
+      "retry": "later",
+      "status": 503
+    },
+    "WIRE.FORBIDDEN": {
+      "message": "Access denied",
+      "retry": "never",
+      "status": 403
+    },
+    "WIRE.IDEMPOTENCY_MISMATCH": {
+      "message": "Conflicting request key",
+      "retry": "never",
+      "status": 409
+    },
+    "WIRE.MISSING_TARGET": {
+      "message": "Target unavailable",
+      "retry": "never",
+      "status": 404
+    },
+    "WIRE.RATE_LIMITED": {
+      "message": "Too many requests",
+      "retry": "later",
+      "status": 429
+    },
+    "WIRE.ROWS_EXCEEDED": {
+      "message": "Read limit exceeded",
+      "retry": "never",
+      "status": 422
+    },
+    "WIRE.SERVER_BUSY": {
+      "message": "Service unavailable",
+      "retry": "later",
+      "status": 503
+    },
+    "WIRE.UNAUTHENTICATED": {
+      "message": "Authentication required",
+      "retry": "reauthenticate",
+      "status": 401
+    }
+  },
+  "x-aip-execution-digest": "a20c12b6a9971783c6aeb90987c4dd0ac7971d1e3f757cd19bb10f4ba669a3b3",
+  "x-aip-id-wire": "decimal-string-v13",
+  "x-aip-policy": {
+    "nativeAuthority": "runtime; catalog declared-only",
+    "resource": "Task",
+    "responseHeaderAllowlist": [
+      "content-type",
+      "content-length",
+      "cache-control",
+      "x-request-id"
+    ],
+    "responseMediaType": "application/json",
+    "selectedFields": [
+      "id",
+      "title",
+      "description",
+      "assignee",
+      "priority",
+      "version"
+    ],
+    "transition": "Task.edit"
+  }
+}

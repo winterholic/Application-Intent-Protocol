@@ -1,0 +1,156 @@
+resource Member { fields { id: Id } }
+actor Member
+operation job wfFetch {
+  input { url: Text(1..100); tag: Text(1..20) }
+  output { length: Int }
+  allow actor != null
+  access events.notifications
+  effect managed
+  deadline 60s
+  implementation "wf.fetchPage"
+  priority high
+}
+operation job wfMerge {
+  input { lengths: List(Int,16) }
+  output { total: Int }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.merge"
+}
+operation job wfStrict {
+  input { n: Int }
+  output { n: Int }
+  allow actor != null and input.n >= 10
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job wfEcho {
+  input { doc: Text(1..50) }
+  output { doc: Text(1..50) }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.echo"
+}
+operation job wfNormal {
+  input { url: Text(1..100) }
+  output { length: Int }
+  allow actor != null
+  access events.notifications
+  effect managed
+  deadline 60s
+  implementation "wf.normalPage"
+}
+operation job wfPipeline {
+  input { urls: List(Text,8); tag: Text(1..20) }
+  output { total: Int; failed: Int }
+  allow actor != null
+  effect none
+  workflow {
+    expire 1 hours
+    failure collect
+    step fetch {
+      each input.urls as url max 2
+      operation wfFetch
+      with { url: url; tag: input.tag }
+    }
+    step merge {
+      after fetch
+      operation wfMerge
+      with { lengths: fetch.length }
+    }
+    result { total: merge.total; failed: fetch.failed }
+  }
+}
+operation job wfFailFast {
+  input { urls: List(Text,8); tag: Text(1..20) }
+  output { total: Int }
+  allow actor != null
+  effect none
+  workflow {
+    expire 1 hours
+    failure failFast
+    step fetch {
+      each input.urls as url max 4
+      operation wfFetch
+      with { url: url; tag: input.tag }
+    }
+    step merge {
+      after fetch
+      operation wfMerge
+      with { lengths: fetch.length }
+    }
+    result { total: merge.total }
+  }
+}
+operation job wfEscalate {
+  input { n: Int }
+  output { n: Int }
+  allow actor != null
+  effect none
+  workflow {
+    expire 1 hours
+    step strict {
+      operation wfStrict
+      with { n: input.n }
+    }
+    result { n: strict.n }
+  }
+}
+operation job wfApprove {
+  input { approver: Member.Id; doc: Text(1..50) }
+  output { doc: Text(1..50); approved: Bool }
+  allow actor != null
+  effect none
+  workflow {
+    expire 2 days
+    step prep {
+      operation wfEcho
+      with { doc: input.doc }
+    }
+    step approval {
+      after prep
+      wait approve timeout 1 days
+      payload { approved: Bool }
+      allow actor != null and actor.id = input.approver
+    }
+    result { doc: prep.doc; approved: approval.approved }
+  }
+}
+operation job wfShortWait {
+  input { approver: Member.Id }
+  output { approved: Bool }
+  allow actor != null
+  effect none
+  workflow {
+    expire 30s
+    step approval {
+      wait approve timeout 2s
+      payload { approved: Bool }
+      allow actor != null and actor.id = input.approver
+    }
+    result { approved: approval.approved }
+  }
+}
+operation job wfQuick {
+  input { urls: List(Text,2); tag: Text(1..20) }
+  output { total: Int }
+  allow actor != null
+  effect none
+  workflow {
+    expire 4s
+    step fetch {
+      each input.urls as url max 2
+      operation wfFetch
+      with { url: url; tag: input.tag }
+    }
+    step merge {
+      after fetch
+      operation wfMerge
+      with { lengths: fetch.length }
+    }
+    result { total: merge.total }
+  }
+}

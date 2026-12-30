@@ -1,0 +1,73 @@
+name: App packages
+
+on:
+  # Development validation is dispatched explicitly; release-candidate calls this workflow on the exact candidate SHA.
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only automatic main pushes supersede earlier main runs. Keep PR policy and exact-SHA/manual runs separate.
+concurrency:
+  group: app-packages-${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push-main' || github.event_name == 'pull_request' && format('pr-{0}', github.ref) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
+
+jobs:
+  release-packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Install toolchains
+        run: |
+          scripts/rust-toolchain.sh install
+          npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client bubblewrap apparmor
+      - name: Prepare isolated CI worker namespace policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          # This is a disposable GitHub runner fixture, matching deploy-checks.yml.
+          # No production host policy or worker isolation mode is changed.
+          if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]; then
+            sandbox_bin="$RUNNER_TEMP/aip-ci-bwrap"
+            mkdir -p "$sandbox_bin"
+            cp "$(command -v bwrap)" "$sandbox_bin/bwrap"
+            sudo tee /etc/apparmor.d/aip-ci-bwrap >/dev/null <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile aip-ci-bwrap "$sandbox_bin/bwrap" flags=(unconfined) {
+            userns,
+          }
+          EOF
+            sudo apparmor_parser -r /etc/apparmor.d/aip-ci-bwrap
+            echo "$sandbox_bin" >> "$GITHUB_PATH"
+          fi
+      - name: Verify the single version source and the release tooling
+        run: |
+          node scripts/check-versions.mjs
+          node --test product/tests/version-check.test.mjs product/tests/release-manifest.test.mjs product/tests/sdk-package.test.mjs product/tests/release-graph.test.mjs
+          # This suite must exercise the real offline build frontend, not only skip it when unavailable.
+          python -m venv "$RUNNER_TEMP/aip-python-package-tools"
+          "$RUNNER_TEMP/aip-python-package-tools/bin/python" -m pip install --no-cache-dir build==1.6.1 setuptools==84.2.1
+          "$RUNNER_TEMP/aip-python-package-tools/bin/python" -c 'import build, setuptools; assert build.__version__ == "1.6.1" and setuptools.__version__ == "84.2.1"'
+          PYTHON="$RUNNER_TEMP/aip-python-package-tools/bin/python" node --test product/tests/python-build-script.test.mjs
+      - name: Verify app packaging boundaries
+        run: node --test product/tests/app-package.test.mjs product/tests/app-manifest.test.mjs product/tests/package-boundaries.test.mjs product/tests/app-deploy.test.mjs product/tests/smoke-options.test.mjs
+      - name: Verify relocated release packages and installed SDK consumers
+        run: node --test product/tests/app-package-e2e.test.mjs
+      - name: Verify native deployment lifecycle and schema migration on an owned PostgreSQL
+        env:
+          AIP_TEST_APP_DOCKER: '1'
+          AIP_TEST_APP_WORKERS: '1'
+        run: node --test product/tests/app-deploy-live.test.mjs

@@ -1,0 +1,13 @@
+[package]
+publish = false
+name = "aip-plan"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

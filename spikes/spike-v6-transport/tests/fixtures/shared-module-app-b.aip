@@ -1,0 +1,22 @@
+// App B uses the same module bytes but grants a different resource: the module's Item read must be refused here.
+resource Member { fields { id: Id } }
+actor Member
+resource Item {
+  fields { id: Id; owner: Member; qty: Int(0..1000) }
+  rows read when owner = actor
+  expose read { select id, qty; sort id; budget { rows 10; depth 1; deadline 1s; cost 100 } }
+}
+resource Note {
+  fields { id: Id; owner: Member; body: Text(1..20) }
+  rows read when owner = actor
+  expose read { select id, body; sort id; budget { rows 10; depth 1; deadline 1s; cost 100 } }
+}
+operation job tally {
+  input {}
+  output { total: Int; rows: Int }
+  allow actor != null
+  access read.Note
+  effect managed
+  deadline 10s
+  implementation "shared.tally"
+}

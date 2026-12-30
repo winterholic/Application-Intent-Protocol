@@ -1,0 +1,3 @@
+# Bounded synthetic failure linkage fixture (test-only)
+
+See [actual native receipt](../job06-linked-decline-native-2026-12-25.md). The exact source is synthetic inventory and a local nonfinancial status fixture, not a payment or billing integration. The verified raw archive `linked-native-checkpoint.tar.gz` SHA256 `b6b526a8cac42159bceb3e480231d34f4c6937b7e9c172bd91a00f0201ec1c25` contains original actual native results. Run `python verify.py` alongside that exact archive for archived evidence checks (no server/provider operation). No real money, credentials, provider, generic Saga engine, managed worker or production release.

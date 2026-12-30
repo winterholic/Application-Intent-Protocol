@@ -1,0 +1,29 @@
+{
+  "legacy": 105,
+  "tasks": 126,
+  "mapped": 105,
+  "linkedTasks": 105,
+  "unlinkedTasks": [
+    "G-01",
+    "G-02",
+    "G-03",
+    "G-04",
+    "G-05",
+    "G-06",
+    "G-07",
+    "EXEC-01",
+    "EXEC-03",
+    "EXEC-09",
+    "EXEC-10",
+    "HTTP-02",
+    "HTTP-07",
+    "HTTP-08",
+    "RT-10",
+    "RT-11",
+    "DX-03",
+    "APP-02",
+    "APP-06",
+    "APP-09",
+    "APP-11"
+  ]
+}

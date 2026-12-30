@@ -1,0 +1,1660 @@
+{
+  "pins": {
+    "basis": "3af20bff90e8e179f794501f7a6ae7682d868e06",
+    "teamdocs.aip": "9fd5c875f444f7fb0212f055f1b25dfd3151c0ce",
+    "scenario.ts": "d50b7b88a96480d75ab14d87b27245ed27cf79dc",
+    "seed.sql": "57d896b20fb02d58a5e1cb5f57ceb3c4a8fabf9a"
+  },
+  "cases": [
+    {
+      "id": "orgs-ann",
+      "source": "D1",
+      "actor": "ann",
+      "method": "GET",
+      "path": "/orgs",
+      "status": 200,
+      "body": [
+        {
+          "id": 1,
+          "name": "Acme"
+        },
+        {
+          "id": 2,
+          "name": "Beta"
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "orgs-ben",
+      "source": "D1",
+      "actor": "ben",
+      "method": "GET",
+      "path": "/orgs",
+      "status": 200,
+      "body": [
+        {
+          "id": 1,
+          "name": "Acme"
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "orgs-eve",
+      "source": "D1",
+      "actor": "eve",
+      "method": "GET",
+      "path": "/orgs",
+      "status": 200,
+      "body": [
+        {
+          "id": 2,
+          "name": "Beta"
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "orgs-dan",
+      "source": "D1",
+      "actor": "dan",
+      "method": "GET",
+      "path": "/orgs",
+      "status": 200,
+      "body": [
+        {
+          "id": 2,
+          "name": "Beta"
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "admin-add-member",
+      "source": "D2",
+      "actor": "cat",
+      "method": "POST",
+      "path": "/memberships",
+      "status": 200,
+      "body": {
+        "id": 8
+      },
+      "effect": {
+        "append": "memberships",
+        "row": {
+          "id": 8,
+          "org": 1,
+          "user": 5,
+          "role": "MEMBER"
+        }
+      },
+      "json": {
+        "org": 1,
+        "user": 5,
+        "role": "MEMBER"
+      }
+    },
+    {
+      "id": "admin-add-admin",
+      "source": "D2",
+      "actor": "cat",
+      "method": "POST",
+      "path": "/memberships",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "org": 1,
+        "user": 4,
+        "role": "ADMIN"
+      }
+    },
+    {
+      "id": "member-add",
+      "source": "D2",
+      "actor": "ben",
+      "method": "POST",
+      "path": "/memberships",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "org": 1,
+        "user": 4,
+        "role": "MEMBER"
+      }
+    },
+    {
+      "id": "foreign-add",
+      "source": "D2",
+      "actor": "cat",
+      "method": "POST",
+      "path": "/memberships",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "org": 2,
+        "user": 4,
+        "role": "MEMBER"
+      }
+    },
+    {
+      "id": "admin-promote",
+      "source": "D2",
+      "actor": "cat",
+      "method": "POST",
+      "path": "/memberships/8/promote",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null
+    },
+    {
+      "id": "owner-promote",
+      "source": "D2",
+      "actor": "ann",
+      "method": "POST",
+      "path": "/memberships/8/promote",
+      "status": 200,
+      "body": {
+        "id": 8
+      },
+      "effect": {
+        "patch": "memberships",
+        "id": 8,
+        "set": {
+          "role": "ADMIN"
+        }
+      }
+    },
+    {
+      "id": "remove-admin-row",
+      "source": "D2",
+      "actor": "cat",
+      "method": "POST",
+      "path": "/memberships/8/remove",
+      "status": 409,
+      "body": {
+        "detail": {
+          "code": "INVALID_STATE"
+        }
+      },
+      "effect": null
+    },
+    {
+      "id": "draft-create",
+      "source": "D3",
+      "actor": "ben",
+      "method": "POST",
+      "path": "/docs",
+      "status": 200,
+      "body": {
+        "id": 3
+      },
+      "effect": {
+        "append": "docs",
+        "row": {
+          "id": 3,
+          "org": 1,
+          "owner": 2,
+          "title": "ben-draft",
+          "body": "wip",
+          "internalNote": "ben-private",
+          "state": "DRAFT",
+          "version": 0
+        }
+      },
+      "json": {
+        "org": 1,
+        "owner": 2,
+        "title": "ben-draft",
+        "body": "wip",
+        "internalNote": "ben-private",
+        "state": "DRAFT",
+        "version": 0
+      }
+    },
+    {
+      "id": "draft-visible-ben",
+      "source": "D3",
+      "actor": "ben",
+      "method": "GET",
+      "path": "/docs?id=3",
+      "status": 200,
+      "body": [
+        {
+          "id": 3,
+          "org": 1,
+          "owner": 2,
+          "title": "ben-draft",
+          "body": "wip",
+          "internalNote": "ben-private",
+          "state": "DRAFT",
+          "version": 0,
+          "editorCount": 0
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "draft-visible-cat",
+      "source": "D3",
+      "actor": "cat",
+      "method": "GET",
+      "path": "/docs?id=3",
+      "status": 200,
+      "body": [
+        {
+          "id": 3,
+          "org": 1,
+          "owner": 2,
+          "title": "ben-draft",
+          "body": "wip",
+          "internalNote": "ben-private",
+          "state": "DRAFT",
+          "version": 0,
+          "editorCount": 0
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "draft-visible-ann",
+      "source": "D3",
+      "actor": "ann",
+      "method": "GET",
+      "path": "/docs?id=3",
+      "status": 200,
+      "body": [
+        {
+          "id": 3,
+          "org": 1,
+          "owner": 2,
+          "title": "ben-draft",
+          "body": "wip",
+          "internalNote": "ben-private",
+          "state": "DRAFT",
+          "version": 0,
+          "editorCount": 0
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "draft-hidden-fay",
+      "source": "D3",
+      "actor": "fay",
+      "method": "GET",
+      "path": "/docs?id=3",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "draft-hidden-dan",
+      "source": "D3",
+      "actor": "dan",
+      "method": "GET",
+      "path": "/docs?id=3",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "draft-publish",
+      "source": "D3",
+      "actor": "ben",
+      "method": "POST",
+      "path": "/docs/3/publish",
+      "status": 200,
+      "body": {
+        "id": 3
+      },
+      "effect": {
+        "patch": "docs",
+        "id": 3,
+        "set": {
+          "state": "PUBLISHED",
+          "version": 1
+        }
+      }
+    },
+    {
+      "id": "published-member",
+      "source": "D3",
+      "actor": "fay",
+      "method": "GET",
+      "path": "/docs?id=3",
+      "status": 200,
+      "body": [
+        {
+          "id": 3,
+          "org": 1,
+          "owner": 2,
+          "title": "ben-draft",
+          "body": "wip",
+          "internalNote": null,
+          "state": "PUBLISHED",
+          "version": 1,
+          "editorCount": 0
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "published-foreign",
+      "source": "D3",
+      "actor": "dan",
+      "method": "GET",
+      "path": "/docs?id=3",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "member-unpublish",
+      "source": "D3",
+      "actor": "fay",
+      "method": "POST",
+      "path": "/docs/3/unpublish",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null
+    },
+    {
+      "id": "admin-unpublish",
+      "source": "D3",
+      "actor": "cat",
+      "method": "POST",
+      "path": "/docs/3/unpublish",
+      "status": 200,
+      "body": {
+        "id": 3
+      },
+      "effect": {
+        "patch": "docs",
+        "id": 3,
+        "set": {
+          "state": "DRAFT",
+          "version": 2
+        }
+      }
+    },
+    {
+      "id": "beta-public-ann",
+      "source": "D4",
+      "actor": "ann",
+      "method": "GET",
+      "path": "/docs?id=2",
+      "status": 200,
+      "body": [
+        {
+          "id": 2,
+          "org": 2,
+          "owner": 4,
+          "title": "beta-public",
+          "body": "all beta members",
+          "internalNote": null,
+          "state": "PUBLISHED",
+          "version": 0,
+          "editorCount": 0
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "beta-draft-ann",
+      "source": "D4",
+      "actor": "ann",
+      "method": "GET",
+      "path": "/docs?id=1",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "cross-role-edit",
+      "source": "D4",
+      "actor": "ann",
+      "method": "POST",
+      "path": "/docs/1/edit",
+      "status": 404,
+      "body": {
+        "detail": {
+          "code": "MISSING_TARGET"
+        }
+      },
+      "effect": null,
+      "json": {
+        "version": 0,
+        "title": "pwn"
+      }
+    },
+    {
+      "id": "cross-role-unpublish",
+      "source": "D4",
+      "actor": "ann",
+      "method": "POST",
+      "path": "/docs/2/unpublish",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null
+    },
+    {
+      "id": "beta-member-create",
+      "source": "D4",
+      "actor": "ann",
+      "method": "POST",
+      "path": "/docs",
+      "status": 200,
+      "body": {
+        "id": 4
+      },
+      "effect": {
+        "append": "docs",
+        "row": {
+          "id": 4,
+          "org": 2,
+          "owner": 1,
+          "title": "ann-in-beta",
+          "body": "x",
+          "internalNote": null,
+          "state": "DRAFT",
+          "version": 0
+        }
+      },
+      "json": {
+        "org": 2,
+        "owner": 1,
+        "title": "ann-in-beta",
+        "body": "x",
+        "internalNote": null,
+        "state": "DRAFT",
+        "version": 0
+      }
+    },
+    {
+      "id": "forged-owner",
+      "source": "D4",
+      "actor": "ann",
+      "method": "POST",
+      "path": "/docs",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "org": 2,
+        "owner": 4,
+        "title": "as-dan",
+        "body": "x",
+        "internalNote": null,
+        "state": "DRAFT",
+        "version": 0
+      }
+    },
+    {
+      "id": "outsider-create",
+      "source": "D4",
+      "actor": "fay",
+      "method": "POST",
+      "path": "/docs",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "org": 2,
+        "owner": 6,
+        "title": "fay-in-beta",
+        "body": "x",
+        "internalNote": null,
+        "state": "DRAFT",
+        "version": 0
+      }
+    },
+    {
+      "id": "share-draft-create",
+      "source": "D5",
+      "actor": "ben",
+      "method": "POST",
+      "path": "/docs",
+      "status": 200,
+      "body": {
+        "id": 5
+      },
+      "effect": {
+        "append": "docs",
+        "row": {
+          "id": 5,
+          "org": 1,
+          "owner": 2,
+          "title": "ben-shared",
+          "body": "v0",
+          "internalNote": "ben-only",
+          "state": "DRAFT",
+          "version": 0
+        }
+      },
+      "json": {
+        "org": 1,
+        "owner": 2,
+        "title": "ben-shared",
+        "body": "v0",
+        "internalNote": "ben-only",
+        "state": "DRAFT",
+        "version": 0
+      }
+    },
+    {
+      "id": "pre-share-invisible",
+      "source": "D5",
+      "actor": "fay",
+      "method": "GET",
+      "path": "/docs?id=5",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "view-share-create",
+      "source": "D5",
+      "actor": "ben",
+      "method": "POST",
+      "path": "/shares",
+      "status": 200,
+      "body": {
+        "id": 1
+      },
+      "effect": {
+        "append": "shares",
+        "row": {
+          "id": 1,
+          "doc": 5,
+          "grantee": 6,
+          "grant": "VIEW"
+        }
+      },
+      "json": {
+        "doc": 5,
+        "grantee": 6,
+        "grant": "VIEW"
+      }
+    },
+    {
+      "id": "view-grant-value",
+      "source": "D5",
+      "actor": "ben",
+      "method": "GET",
+      "path": "/shares?doc=5",
+      "status": 200,
+      "body": [
+        {
+          "id": 1,
+          "doc": 5,
+          "grantee": 6,
+          "grant": "VIEW"
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "view-share-readable",
+      "source": "D5",
+      "actor": "fay",
+      "method": "GET",
+      "path": "/docs?id=5",
+      "status": 200,
+      "body": [
+        {
+          "id": 5,
+          "org": 1,
+          "owner": 2,
+          "title": "ben-shared",
+          "body": "v0",
+          "internalNote": null,
+          "state": "DRAFT",
+          "version": 0,
+          "editorCount": 0
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "view-edit",
+      "source": "D5",
+      "actor": "fay",
+      "method": "POST",
+      "path": "/docs/5/edit",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "version": 0,
+        "title": "fay-edit"
+      }
+    },
+    {
+      "id": "upgrade-edit",
+      "source": "D5",
+      "actor": "ben",
+      "method": "POST",
+      "path": "/shares/1/regrant",
+      "status": 200,
+      "body": {
+        "id": 1
+      },
+      "effect": {
+        "patch": "shares",
+        "id": 1,
+        "set": {
+          "grant": "EDIT"
+        }
+      },
+      "json": {
+        "grant": "EDIT"
+      }
+    },
+    {
+      "id": "edit-grant-value",
+      "source": "D5",
+      "actor": "ben",
+      "method": "GET",
+      "path": "/shares?doc=5",
+      "status": 200,
+      "body": [
+        {
+          "id": 1,
+          "doc": 5,
+          "grantee": 6,
+          "grant": "EDIT"
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "share-edit",
+      "source": "D5",
+      "actor": "fay",
+      "method": "POST",
+      "path": "/docs/5/edit",
+      "status": 200,
+      "body": {
+        "id": 5
+      },
+      "effect": {
+        "patch": "docs",
+        "id": 5,
+        "set": {
+          "title": "ben-shared v1",
+          "version": 1
+        }
+      },
+      "json": {
+        "version": 0,
+        "title": "ben-shared v1"
+      }
+    },
+    {
+      "id": "stale-owner",
+      "source": "D5",
+      "actor": "ben",
+      "method": "POST",
+      "path": "/docs/5/edit",
+      "status": 409,
+      "body": {
+        "detail": {
+          "code": "CONFLICT"
+        }
+      },
+      "effect": null,
+      "json": {
+        "version": 0,
+        "title": "stale"
+      }
+    },
+    {
+      "id": "cross-share",
+      "source": "D5",
+      "actor": "ben",
+      "method": "POST",
+      "path": "/shares",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "doc": 5,
+        "grantee": 4,
+        "grant": "VIEW"
+      }
+    },
+    {
+      "id": "reshare",
+      "source": "D5",
+      "actor": "fay",
+      "method": "POST",
+      "path": "/shares",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "doc": 5,
+        "grantee": 3,
+        "grant": "EDIT"
+      }
+    },
+    {
+      "id": "self-share",
+      "source": "D5",
+      "actor": "ben",
+      "method": "POST",
+      "path": "/shares",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "doc": 5,
+        "grantee": 2,
+        "grant": "EDIT"
+      }
+    },
+    {
+      "id": "share-revoke",
+      "source": "D5",
+      "actor": "ben",
+      "method": "POST",
+      "path": "/shares/1/revoke",
+      "status": 200,
+      "body": {
+        "id": 1
+      },
+      "effect": {
+        "delete": "shares",
+        "id": 1
+      }
+    },
+    {
+      "id": "revoked-read",
+      "source": "D5",
+      "actor": "fay",
+      "method": "GET",
+      "path": "/docs?id=5",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "revoked-edit",
+      "source": "D5",
+      "actor": "fay",
+      "method": "POST",
+      "path": "/docs/5/edit",
+      "status": 404,
+      "body": {
+        "detail": {
+          "code": "MISSING_TARGET"
+        }
+      },
+      "effect": null,
+      "json": {
+        "version": 1,
+        "title": "late"
+      }
+    },
+    {
+      "id": "note-ben",
+      "source": "D6",
+      "actor": "ben",
+      "method": "GET",
+      "path": "/docs?id=5",
+      "status": 200,
+      "body": [
+        {
+          "id": 5,
+          "org": 1,
+          "owner": 2,
+          "title": "ben-shared v1",
+          "body": "v0",
+          "internalNote": "ben-only",
+          "state": "DRAFT",
+          "version": 1,
+          "editorCount": 0
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "note-cat",
+      "source": "D6",
+      "actor": "cat",
+      "method": "GET",
+      "path": "/docs?id=5",
+      "status": 200,
+      "body": [
+        {
+          "id": 5,
+          "org": 1,
+          "owner": 2,
+          "title": "ben-shared v1",
+          "body": "v0",
+          "internalNote": "ben-only",
+          "state": "DRAFT",
+          "version": 1,
+          "editorCount": 0
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "edit-share-again",
+      "source": "D6",
+      "actor": "ben",
+      "method": "POST",
+      "path": "/shares",
+      "status": 200,
+      "body": {
+        "id": 2
+      },
+      "effect": {
+        "append": "shares",
+        "row": {
+          "id": 2,
+          "doc": 5,
+          "grantee": 6,
+          "grant": "EDIT"
+        }
+      },
+      "json": {
+        "doc": 5,
+        "grantee": 6,
+        "grant": "EDIT"
+      }
+    },
+    {
+      "id": "edit-share-note-masked",
+      "source": "D6",
+      "actor": "fay",
+      "method": "GET",
+      "path": "/docs?id=5",
+      "status": 200,
+      "body": [
+        {
+          "id": 5,
+          "org": 1,
+          "owner": 2,
+          "title": "ben-shared v1",
+          "body": "v0",
+          "internalNote": null,
+          "state": "DRAFT",
+          "version": 1,
+          "editorCount": 1
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "editor-annotate",
+      "source": "D6",
+      "actor": "fay",
+      "method": "POST",
+      "path": "/docs/5/annotate",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "version": 1,
+        "internalNote": "fay-writes"
+      }
+    },
+    {
+      "id": "admin-annotate",
+      "source": "D6",
+      "actor": "cat",
+      "method": "POST",
+      "path": "/docs/5/annotate",
+      "status": 200,
+      "body": {
+        "id": 5
+      },
+      "effect": {
+        "patch": "docs",
+        "id": 5,
+        "set": {
+          "internalNote": "admin-note",
+          "version": 2
+        }
+      },
+      "json": {
+        "version": 1,
+        "internalNote": "admin-note"
+      }
+    },
+    {
+      "id": "owner-sees-note",
+      "source": "D6",
+      "actor": "ben",
+      "method": "GET",
+      "path": "/docs?id=5",
+      "status": 200,
+      "body": [
+        {
+          "id": 5,
+          "org": 1,
+          "owner": 2,
+          "title": "ben-shared v1",
+          "body": "v0",
+          "internalNote": "admin-note",
+          "state": "DRAFT",
+          "version": 2,
+          "editorCount": 1
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "email-mask",
+      "source": "D6",
+      "actor": "fay",
+      "method": "GET",
+      "path": "/users",
+      "status": 200,
+      "body": [
+        {
+          "id": 1,
+          "email": null
+        },
+        {
+          "id": 2,
+          "email": null
+        },
+        {
+          "id": 3,
+          "email": null
+        },
+        {
+          "id": 4,
+          "email": null
+        },
+        {
+          "id": 5,
+          "email": null
+        },
+        {
+          "id": 6,
+          "email": "fay@example.test"
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "owner-detail",
+      "source": "D7",
+      "actor": "ben",
+      "method": "GET",
+      "path": "/docs/5/detail",
+      "status": 200,
+      "body": {
+        "id": 5,
+        "title": "ben-shared v1",
+        "editorCount": 1,
+        "owner": {
+          "id": 2,
+          "name": "Ben"
+        },
+        "shares": [
+          {
+            "id": 2,
+            "doc": 5,
+            "grantee": 6,
+            "grant": "EDIT"
+          }
+        ]
+      },
+      "effect": null
+    },
+    {
+      "id": "grantee-detail",
+      "source": "D7",
+      "actor": "fay",
+      "method": "GET",
+      "path": "/docs/5/detail",
+      "status": 200,
+      "body": {
+        "id": 5,
+        "title": "ben-shared v1",
+        "editorCount": 1,
+        "owner": {
+          "id": 2,
+          "name": "Ben"
+        },
+        "shares": [
+          {
+            "id": 2,
+            "doc": 5,
+            "grantee": 6,
+            "grant": "EDIT"
+          }
+        ]
+      },
+      "effect": null
+    },
+    {
+      "id": "no-leaked-aggregate",
+      "source": "D7",
+      "actor": "fay",
+      "method": "GET",
+      "path": "/docs?id=3",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "second-edit-share",
+      "source": "D7",
+      "actor": "ben",
+      "method": "POST",
+      "path": "/shares",
+      "status": 200,
+      "body": {
+        "id": 3
+      },
+      "effect": {
+        "append": "shares",
+        "row": {
+          "id": 3,
+          "doc": 5,
+          "grantee": 3,
+          "grant": "EDIT"
+        }
+      },
+      "json": {
+        "doc": 5,
+        "grantee": 3,
+        "grant": "EDIT"
+      }
+    },
+    {
+      "id": "owner-two-editors",
+      "source": "D7",
+      "actor": "ben",
+      "method": "GET",
+      "path": "/docs/5/detail",
+      "status": 200,
+      "body": {
+        "id": 5,
+        "title": "ben-shared v1",
+        "editorCount": 2,
+        "owner": {
+          "id": 2,
+          "name": "Ben"
+        },
+        "shares": [
+          {
+            "id": 2,
+            "doc": 5,
+            "grantee": 6,
+            "grant": "EDIT"
+          },
+          {
+            "id": 3,
+            "doc": 5,
+            "grantee": 3,
+            "grant": "EDIT"
+          }
+        ]
+      },
+      "effect": null
+    },
+    {
+      "id": "grantee-own-share-only",
+      "source": "D7",
+      "actor": "fay",
+      "method": "GET",
+      "path": "/docs/5/detail",
+      "status": 200,
+      "body": {
+        "id": 5,
+        "title": "ben-shared v1",
+        "editorCount": 2,
+        "owner": {
+          "id": 2,
+          "name": "Ben"
+        },
+        "shares": [
+          {
+            "id": 2,
+            "doc": 5,
+            "grantee": 6,
+            "grant": "EDIT"
+          }
+        ]
+      },
+      "effect": null
+    },
+    {
+      "id": "fay-leave",
+      "source": "D8",
+      "actor": "fay",
+      "method": "POST",
+      "path": "/memberships/4/leave",
+      "status": 200,
+      "body": {
+        "id": 4
+      },
+      "effect": {
+        "delete": "memberships",
+        "id": 4
+      }
+    },
+    {
+      "id": "left-read-hidden",
+      "source": "D8",
+      "actor": "fay",
+      "method": "GET",
+      "path": "/docs?id=5",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "left-shares-hidden",
+      "source": "D8",
+      "actor": "fay",
+      "method": "GET",
+      "path": "/shares?doc=5",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "owner-stored-shares",
+      "source": "D8",
+      "actor": "ben",
+      "method": "GET",
+      "path": "/shares?doc=5",
+      "status": 200,
+      "body": [
+        {
+          "id": 2,
+          "doc": 5,
+          "grantee": 6,
+          "grant": "EDIT"
+        },
+        {
+          "id": 3,
+          "doc": 5,
+          "grantee": 3,
+          "grant": "EDIT"
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "left-edit",
+      "source": "D8",
+      "actor": "fay",
+      "method": "POST",
+      "path": "/docs/5/edit",
+      "status": 404,
+      "body": {
+        "detail": {
+          "code": "MISSING_TARGET"
+        }
+      },
+      "effect": null,
+      "json": {
+        "version": 3,
+        "title": "after-leave"
+      }
+    },
+    {
+      "id": "ben-leave",
+      "source": "D8",
+      "actor": "ben",
+      "method": "POST",
+      "path": "/memberships/3/leave",
+      "status": 200,
+      "body": {
+        "id": 3
+      },
+      "effect": {
+        "delete": "memberships",
+        "id": 3
+      }
+    },
+    {
+      "id": "other-leave",
+      "source": "D8",
+      "actor": "cat",
+      "method": "POST",
+      "path": "/memberships/7/leave",
+      "status": 404,
+      "body": {
+        "detail": {
+          "code": "MISSING_TARGET"
+        }
+      },
+      "effect": null
+    },
+    {
+      "id": "beta-revoke-draft",
+      "source": "D9",
+      "actor": "dan",
+      "method": "POST",
+      "path": "/docs",
+      "status": 200,
+      "body": {
+        "id": 6
+      },
+      "effect": {
+        "append": "docs",
+        "row": {
+          "id": 6,
+          "org": 2,
+          "owner": 4,
+          "title": "beta-revocation",
+          "body": "private",
+          "internalNote": "beta-only",
+          "state": "DRAFT",
+          "version": 0
+        }
+      },
+      "json": {
+        "org": 2,
+        "owner": 4,
+        "title": "beta-revocation",
+        "body": "private",
+        "internalNote": "beta-only",
+        "state": "DRAFT",
+        "version": 0
+      }
+    },
+    {
+      "id": "beta-revoke-share",
+      "source": "D9",
+      "actor": "dan",
+      "method": "POST",
+      "path": "/shares",
+      "status": 200,
+      "body": {
+        "id": 4
+      },
+      "effect": {
+        "append": "shares",
+        "row": {
+          "id": 4,
+          "doc": 6,
+          "grantee": 5,
+          "grant": "EDIT"
+        }
+      },
+      "json": {
+        "doc": 6,
+        "grantee": 5,
+        "grant": "EDIT"
+      }
+    },
+    {
+      "id": "eve-cross-org-note-mask",
+      "source": "D9",
+      "actor": "eve",
+      "method": "GET",
+      "path": "/docs?id=6",
+      "status": 200,
+      "body": [
+        {
+          "id": 6,
+          "org": 2,
+          "owner": 4,
+          "title": "beta-revocation",
+          "body": "private",
+          "internalNote": null,
+          "state": "DRAFT",
+          "version": 0,
+          "editorCount": 1
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "eve-edit-before-removal",
+      "source": "D9",
+      "actor": "eve",
+      "method": "POST",
+      "path": "/docs/6/edit",
+      "status": 200,
+      "body": {
+        "id": 6
+      },
+      "effect": {
+        "patch": "docs",
+        "id": 6,
+        "set": {
+          "title": "beta-revocation-v1",
+          "version": 1
+        }
+      },
+      "json": {
+        "version": 0,
+        "title": "beta-revocation-v1"
+      }
+    },
+    {
+      "id": "beta-remove-eve",
+      "source": "D9",
+      "actor": "dan",
+      "method": "POST",
+      "path": "/memberships/7/remove",
+      "status": 200,
+      "body": {
+        "id": 7
+      },
+      "effect": {
+        "delete": "memberships",
+        "id": 7
+      }
+    },
+    {
+      "id": "removed-doc-hidden",
+      "source": "D9",
+      "actor": "eve",
+      "method": "GET",
+      "path": "/docs?id=6",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "removed-share-hidden",
+      "source": "D9",
+      "actor": "eve",
+      "method": "GET",
+      "path": "/shares?doc=6",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "removed-edit",
+      "source": "D9",
+      "actor": "eve",
+      "method": "POST",
+      "path": "/docs/6/edit",
+      "status": 404,
+      "body": {
+        "detail": {
+          "code": "MISSING_TARGET"
+        }
+      },
+      "effect": null,
+      "json": {
+        "version": 1,
+        "title": "late-beta-edit"
+      }
+    },
+    {
+      "id": "retained-acme-admin",
+      "source": "D9",
+      "actor": "eve",
+      "method": "GET",
+      "path": "/docs?id=5",
+      "status": 200,
+      "body": [
+        {
+          "id": 5,
+          "org": 1,
+          "owner": 2,
+          "title": "ben-shared v1",
+          "body": "v0",
+          "internalNote": "admin-note",
+          "state": "DRAFT",
+          "version": 2,
+          "editorCount": 2
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "beta-public-removed",
+      "source": "D9",
+      "actor": "eve",
+      "method": "GET",
+      "path": "/docs?id=2",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "beta-owner-retained",
+      "source": "D9",
+      "actor": "dan",
+      "method": "GET",
+      "path": "/docs?id=6",
+      "status": 200,
+      "body": [
+        {
+          "id": 6,
+          "org": 2,
+          "owner": 4,
+          "title": "beta-revocation-v1",
+          "body": "private",
+          "internalNote": "beta-only",
+          "state": "DRAFT",
+          "version": 1,
+          "editorCount": 1
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "downgrade-draft",
+      "source": "D10",
+      "actor": "dan",
+      "method": "POST",
+      "path": "/docs",
+      "status": 200,
+      "body": {
+        "id": 7
+      },
+      "effect": {
+        "append": "docs",
+        "row": {
+          "id": 7,
+          "org": 2,
+          "owner": 4,
+          "title": "beta-downgrade",
+          "body": "private",
+          "internalNote": "secret",
+          "state": "DRAFT",
+          "version": 0
+        }
+      },
+      "json": {
+        "org": 2,
+        "owner": 4,
+        "title": "beta-downgrade",
+        "body": "private",
+        "internalNote": "secret",
+        "state": "DRAFT",
+        "version": 0
+      }
+    },
+    {
+      "id": "downgrade-edit-grant",
+      "source": "D10",
+      "actor": "dan",
+      "method": "POST",
+      "path": "/shares",
+      "status": 200,
+      "body": {
+        "id": 5
+      },
+      "effect": {
+        "append": "shares",
+        "row": {
+          "id": 5,
+          "doc": 7,
+          "grantee": 1,
+          "grant": "EDIT"
+        }
+      },
+      "json": {
+        "doc": 7,
+        "grantee": 1,
+        "grant": "EDIT"
+      }
+    },
+    {
+      "id": "downgrade-edit-before",
+      "source": "D10",
+      "actor": "ann",
+      "method": "POST",
+      "path": "/docs/7/edit",
+      "status": 200,
+      "body": {
+        "id": 7
+      },
+      "effect": {
+        "patch": "docs",
+        "id": 7,
+        "set": {
+          "body": "edited",
+          "version": 1
+        }
+      },
+      "json": {
+        "version": 0,
+        "body": "edited"
+      }
+    },
+    {
+      "id": "downgrade-view",
+      "source": "D10",
+      "actor": "dan",
+      "method": "POST",
+      "path": "/shares/5/regrant",
+      "status": 200,
+      "body": {
+        "id": 5
+      },
+      "effect": {
+        "patch": "shares",
+        "id": 5,
+        "set": {
+          "grant": "VIEW"
+        }
+      },
+      "json": {
+        "grant": "VIEW"
+      }
+    },
+    {
+      "id": "downgrade-edit-denied",
+      "source": "D10",
+      "actor": "ann",
+      "method": "POST",
+      "path": "/docs/7/edit",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "version": 1,
+        "body": "forbidden"
+      }
+    },
+    {
+      "id": "downgrade-still-readable",
+      "source": "D10",
+      "actor": "ann",
+      "method": "GET",
+      "path": "/docs?id=7",
+      "status": 200,
+      "body": [
+        {
+          "id": 7,
+          "org": 2,
+          "owner": 4,
+          "title": "beta-downgrade",
+          "body": "edited",
+          "internalNote": null,
+          "state": "DRAFT",
+          "version": 1,
+          "editorCount": 0
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "downgrade-grant-value",
+      "source": "D10",
+      "actor": "dan",
+      "method": "GET",
+      "path": "/shares?doc=7",
+      "status": 200,
+      "body": [
+        {
+          "id": 5,
+          "doc": 7,
+          "grantee": 1,
+          "grant": "VIEW"
+        }
+      ],
+      "effect": null
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+# Old-main independent absence-advice authority validation (2026-12-29)
+
+Exact main parent 41cbee7457bb5aa016296999998956d2a2950f5b; candidate 64a853e43ebfb82d5acb349aabce24dbdfd89083 by old Spike paths. Verified 22 source/fixture Git blobs with exact main plus seven original/candidate/manifest/lock/test files. Old authoring fixture and previous legacy test unchanged. Isolated manifest uses original direct compiler dependency and same locked serde_json 1.0.157, sha2 0.10.9; excludes unrelated original dev/runtime dependencies from this test harness only. Actual Rust 1.98.1 offline; no DB or full old workspace/RC claim.
+
+Baseline actual failure (exit 101) 13 optional advice anchors vs 7 authoritative execution markers. Candidate actual new test and previous absence-policy test 2/2. Temporary diagnostic-only baseline/candidate both passed across all five forms A, ETs, EPy, HTs, HPy with exactly identical fact digest cb60920297df440f582bb31adea1969a2dc23eeed8b2e84182589498a020b5c1 and seven marker anchors. Original asserted test restored, exact blob 8afb27da69081c1dd32f58b9067a2e1f3c9f48d2. No execution isolation marker changes.
+
+Raw private Library libfile_a0a24791b1b48191bd7455f2b8527ee0 SHA256 64d088399e5cdbcc282886daa2c7abbc3fa277ee758e6038f62e9327138baafc. Purification stage equivalent native proof recorded separately. Scope is optional advice only. No new public semantics or release gate completion.

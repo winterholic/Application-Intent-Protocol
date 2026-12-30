@@ -1,0 +1,34 @@
+enum Role { MEMBER, MODERATOR }
+enum PostStatus { DRAFT, PUBLISHED, HIDDEN }
+resource Member {
+ fields { id: Id; role: Role }
+ rows read when true
+}
+actor Member
+access totalPostLikes = totalOfVisible(Post)
+resource Post {
+ fields { id: Id; author: Member; status: PostStatus }
+ rows read when status = PUBLISHED or author = actor or actor.role = MODERATOR
+ aggregate likeCount: Int { source Like; sourceAccess totalPostLikes; groupKey post; where post.status = PUBLISHED; callerFilter none; rowOutput none; release count }
+ transition hide { allow actor.role = MODERATOR; from status = PUBLISHED; to status = HIDDEN }
+ transition restore { allow actor.role = MODERATOR; from status = HIDDEN; to status = PUBLISHED }
+ transition remove {
+  allow author = actor
+  from true
+  delete
+  delete many Like maxRows 500 where post = this
+ }
+ expose read { select id,status,likeCount; filter id.eq; sort id; budget { rows 20; depth 1; deadline 2s; cost 300 } }
+ expose apply hide { target id; bulk maxRows 1 }
+ expose apply restore { target id; bulk maxRows 1 }
+ expose apply remove { target id; bulk maxRows 1 }
+}
+resource Like {
+ fields { id: Id; post: Post; member: Member }
+ rows read when member = actor and post.status = PUBLISHED
+ unique post, member
+ transition remove { allow member = actor and post.status = PUBLISHED; from true; delete }
+ expose read { select id,post,member; filter post.eq; sort id; budget { rows 50; depth 1; deadline 2s; cost 300 } }
+ expose create { allow member = actor and post.status = PUBLISHED; fields post,member }
+ expose apply remove { target id; bulk maxRows 1 }
+}

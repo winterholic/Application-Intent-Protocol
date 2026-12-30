@@ -1,0 +1,172 @@
+workload,case_id,source_group,request_actor,method,path,expected_http,frameworks_with_prior_exact_case_receipt,aip_source_level_label,aip_source_reason,aip_native_same_case_result
+SaaS,scope-org,tenant-read-isolation+field-policy,alice,GET,/orgs,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared organization row and field visibility,NOT_MEASURED
+SaaS,scope-masked,tenant-read-isolation+field-policy,bob,GET,/users,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared organization row and field visibility,NOT_MEASURED
+SaaS,scope-no-foreign,tenant-read-isolation+field-policy,alice,GET,/tasks,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared organization row and field visibility,NOT_MEASURED
+SaaS,scope-own,tenant-read-isolation+field-policy,carol,GET,/tasks,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared organization row and field visibility,NOT_MEASURED
+SaaS,admin-project,create-relations-and-role-guard,alice,POST,/projects,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"resource create, scoped relation and role conditions",NOT_MEASURED
+SaaS,member-project-denied,create-relations-and-role-guard,bob,POST,/projects,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"resource create, scoped relation and role conditions",NOT_MEASURED
+SaaS,member-task,create-relations-and-role-guard,bob,POST,/tasks,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"resource create, scoped relation and role conditions",NOT_MEASURED
+SaaS,partial,partial-update-optimistic-lock,bob,PATCH,/tasks/2,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared transition patch, expect/version and owner policy",NOT_MEASURED
+SaaS,stale,partial-update-optimistic-lock,alice,PATCH,/tasks/2,409,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared transition patch, expect/version and owner policy",NOT_MEASURED
+SaaS,fresh-null,partial-update-optimistic-lock,alice,PATCH,/tasks/2,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared transition patch, expect/version and owner policy",NOT_MEASURED
+SaaS,replay-first,idempotent-replay-single-effect,alice,PATCH,/tasks/2,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declarative state transition plus existing idempotent execution primitive,NOT_MEASURED
+SaaS,replay-repeat,idempotent-replay-single-effect,alice,PATCH,/tasks/2,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declarative state transition plus existing idempotent execution primitive,NOT_MEASURED
+SaaS,edit-cross,cross-tenant-negatives,carol,PATCH,/tasks/2,404,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared tenant/actor relation guards,NOT_MEASURED
+SaaS,edit-cross-reverse,cross-tenant-negatives,alice,PATCH,/tasks/1,404,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared tenant/actor relation guards,NOT_MEASURED
+SaaS,read-cross,cross-tenant-negatives,carol,GET,/tasks?task_id=2,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared tenant/actor relation guards,NOT_MEASURED
+SaaS,create-cross,cross-tenant-negatives,bob,POST,/tasks,404,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared tenant/actor relation guards,NOT_MEASURED
+SaaS,viewer-create,transitions-and-role-guards,vera,POST,/tasks,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared state and role composition,NOT_MEASURED
+SaaS,local-control-key-mismatch,local-negative-control,alice,PATCH,/tasks/2,409,4,UNMATCHED_LOCAL_CONTROL,"separate normalized-only control, no case-level native match",NOT_MEASURED
+SaaS,local-control-unauthenticated,local-negative-control,,GET,/users,401,4,UNMATCHED_LOCAL_CONTROL,"separate normalized-only control, no case-level native match",NOT_MEASURED
+Community,draft-1,draft-publish-hide-restore-lifecycle,mia,POST,/posts,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,draft-2,draft-publish-hide-restore-lifecycle,mia,POST,/posts,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,draft-3,draft-publish-hide-restore-lifecycle,mia,POST,/posts,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,draft-4,draft-publish-hide-restore-lifecycle,mia,POST,/posts,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,draft-5,draft-publish-hide-restore-lifecycle,mia,POST,/posts,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,draft-6,draft-publish-hide-restore-lifecycle,mia,POST,/posts,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,reader-no-drafts,draft-publish-hide-restore-lifecycle,noah,GET,/posts,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,anon-no-drafts,draft-visibility-author-only,,GET,/posts,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared draft/public actor row policy,NOT_MEASURED
+Community,author-drafts,draft-publish-hide-restore-lifecycle,mia,GET,/posts,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,mod-drafts,draft-visibility-author-only,mod,GET,/posts,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared draft/public actor row policy,NOT_MEASURED
+Community,foreign-publish,draft-publish-hide-restore-lifecycle,noah,POST,/posts/publish,404,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,bulk-publish,draft-publish-hide-restore-lifecycle,mia,POST,/posts/publish,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,reader-published,draft-publish-hide-restore-lifecycle,noah,GET,/posts,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,anon-published,draft-publish-hide-restore-lifecycle,,GET,/posts,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,mixed-publish-rollback,draft-to-published-bulk-transition,mia,POST,/posts/publish,409,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared bounded target transition,NOT_MEASURED
+Community,reader-hide,draft-publish-hide-restore-lifecycle,noah,POST,/posts/hide,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,mod-hide,draft-publish-hide-restore-lifecycle,mod,POST,/posts/hide,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,reader-hidden,draft-publish-hide-restore-lifecycle,noah,GET,/posts,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,owner-hidden,draft-publish-hide-restore-lifecycle,mia,GET,/posts?id=2,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,mod-restore,draft-publish-hide-restore-lifecycle,mod,POST,/posts/restore,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared transitions/state and author/moderator access,NOT_MEASURED
+Community,view-3-1,views-counter-and-cursor-feed,noah,POST,/posts/3/view,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared transition plus pagination, filter/sort policy",NOT_MEASURED
+Community,view-3-2,views-counter-and-cursor-feed,noah,POST,/posts/3/view,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared transition plus pagination, filter/sort policy",NOT_MEASURED
+Community,view-3-3,views-counter-and-cursor-feed,noah,POST,/posts/3/view,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared transition plus pagination, filter/sort policy",NOT_MEASURED
+Community,view-4-1,views-counter-and-cursor-feed,noah,POST,/posts/4/view,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared transition plus pagination, filter/sort policy",NOT_MEASURED
+Community,view-4-2,views-counter-and-cursor-feed,noah,POST,/posts/4/view,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared transition plus pagination, filter/sort policy",NOT_MEASURED
+Community,view-5-1,views-counter-and-cursor-feed,noah,POST,/posts/5/view,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared transition plus pagination, filter/sort policy",NOT_MEASURED
+Community,view-5-2,views-counter-and-cursor-feed,noah,POST,/posts/5/view,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared transition plus pagination, filter/sort policy",NOT_MEASURED
+Community,view-replay,views-counter-replay,noah,POST,/posts/5/view,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared view transition and existing idempotency primitive,NOT_MEASURED
+Community,view-draft,views-counter-replay,noah,POST,/posts/6/view,404,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared view transition and existing idempotency primitive,NOT_MEASURED
+Community,cursor-1,views-counter-and-cursor-feed,noah,GET,/posts?sort=views&limit=2,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared transition plus pagination, filter/sort policy",NOT_MEASURED
+Community,cursor-2,views-counter-and-cursor-feed,noah,GET,/posts?sort=views&limit=2&after_views=2&after_id=4,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared transition plus pagination, filter/sort policy",NOT_MEASURED
+Community,cursor-3,views-counter-and-cursor-feed,noah,GET,/posts?sort=views&limit=2&after_views=0&after_id=1,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared transition plus pagination, filter/sort policy",NOT_MEASURED
+Community,filtered,views-counter-and-cursor-feed,noah,GET,/posts?board=1&min_views=2&sort=views,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared transition plus pagination, filter/sort policy",NOT_MEASURED
+Community,bad-cursor,budget-and-cursor-guard-negatives,noah,GET,/posts?sort=views&after_id=1,422,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared cursor/read budget and scoped access,NOT_MEASURED
+Community,row-budget,budget-and-cursor-guard-negatives,noah,GET,/posts?limit=21,422,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared cursor/read budget and scoped access,NOT_MEASURED
+Community,comment-1,comments-offset-aggregates-count-vs-sum,noah,POST,/comments,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,comment-2,comments-offset-aggregates-count-vs-sum,noah,POST,/comments,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,comment-3,comments-offset-aggregates-count-vs-sum,noah,POST,/comments,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,comment-4,comments-offset-aggregates-count-vs-sum,noah,POST,/comments,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,comment-5,comments-offset-aggregates-count-vs-sum,noah,POST,/comments,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,comment-6,comments-offset-aggregates-count-vs-sum,noah,POST,/comments,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,comment-7,comments-offset-aggregates-count-vs-sum,noah,POST,/comments,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,comment-draft,comments-offset-aggregates-count-vs-sum,noah,POST,/comments,404,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,comment-forged,comments-relations-and-count,noah,POST,/comments,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared relation traversal and count policy,NOT_MEASURED
+Community,comment-offset-0,comments-offset-aggregates-count-vs-sum,noah,GET,/comments?post=1&limit=3&offset=0,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,comment-offset-3,comments-offset-aggregates-count-vs-sum,noah,GET,/comments?post=1&limit=3&offset=3,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,comment-offset-6,comments-offset-aggregates-count-vs-sum,noah,GET,/comments?post=1&limit=3&offset=6,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,relation-aggregate,comments-offset-aggregates-count-vs-sum,noah,GET,/posts/1/detail,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,reaction-1,comments-offset-aggregates-count-vs-sum,mia,POST,/reactions,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,reaction-2,comments-offset-aggregates-count-vs-sum,noah,POST,/reactions,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,reaction-duplicate,comments-offset-aggregates-count-vs-sum,noah,POST,/reactions,409,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,count-vs-sum,comments-offset-aggregates-count-vs-sum,noah,GET,/posts/1/detail,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,moderator-sum,count-vs-sum-visibility-contract,mod,GET,/posts/1/detail,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared aggregate source visibility and count/sum release,NOT_MEASURED
+Community,board-count,comments-offset-aggregates-count-vs-sum,,GET,/boards,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared relations, aggregation visibility and paging",NOT_MEASURED
+Community,comment-hide-not-author,comments-relations-and-count,mia,POST,/comments/7/hide,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared relation traversal and count policy,NOT_MEASURED
+Community,comment-hide,comments-relations-and-count,mod,POST,/comments/7/hide,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared relation traversal and count policy,NOT_MEASURED
+Community,visible-only-comment-count,comments-relations-and-count,noah,GET,/posts/1/detail,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared relation traversal and count policy,NOT_MEASURED
+Community,moderate-parent,moderation-revokes-public-comment-paths-and-restores-visible-only,mod,POST,/posts/hide,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared parent-state and comment visibility,NOT_MEASURED
+Community,revoked-comments-noah,moderation-revokes-public-comment-paths-and-restores-visible-only,noah,GET,/comments?post=1,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared parent-state and comment visibility,NOT_MEASURED
+Community,revoked-comments-anon,moderation-revokes-public-comment-paths-and-restores-visible-only,,GET,/comments?post=1,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared parent-state and comment visibility,NOT_MEASURED
+Community,revoked-comments-mia,moderation-revokes-public-comment-paths-and-restores-visible-only,mia,GET,/comments?post=1,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared parent-state and comment visibility,NOT_MEASURED
+Community,hidden-parent-nested,moderation-revokes-public-comment-paths-and-restores-visible-only,mia,GET,/posts/1/detail,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared parent-state and comment visibility,NOT_MEASURED
+Community,moderation-comment-write,moderation-revokes-public-comment-paths-and-restores-visible-only,noah,POST,/comments,404,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared parent-state and comment visibility,NOT_MEASURED
+Community,restore-parent,moderation-revokes-public-comment-paths-and-restores-visible-only,mod,POST,/posts/restore,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared parent-state and comment visibility,NOT_MEASURED
+Community,restored-comments-noah,moderation-revokes-public-comment-paths-and-restores-visible-only,noah,GET,/comments?post=1,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared parent-state and comment visibility,NOT_MEASURED
+Community,restored-comments-anon,moderation-revokes-public-comment-paths-and-restores-visible-only,,GET,/comments?post=1,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared parent-state and comment visibility,NOT_MEASURED
+Community,restored-comments-mia,moderation-revokes-public-comment-paths-and-restores-visible-only,mia,GET,/comments?post=1,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared parent-state and comment visibility,NOT_MEASURED
+Community,restored-visible-count,moderation-revokes-public-comment-paths-and-restores-visible-only,noah,GET,/posts/1/detail,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared parent-state and comment visibility,NOT_MEASURED
+Teamdocs,orgs-ann,D1,ann,GET,/orgs,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,membership relation and actor-scoped organization policy,NOT_MEASURED
+Teamdocs,orgs-ben,D1,ben,GET,/orgs,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,membership relation and actor-scoped organization policy,NOT_MEASURED
+Teamdocs,orgs-eve,D1,eve,GET,/orgs,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,membership relation and actor-scoped organization policy,NOT_MEASURED
+Teamdocs,orgs-dan,D1,dan,GET,/orgs,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,membership relation and actor-scoped organization policy,NOT_MEASURED
+Teamdocs,admin-add-member,D2,cat,POST,/memberships,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,owner/admin policy and membership create/promote transitions,NOT_MEASURED
+Teamdocs,admin-add-admin,D2,cat,POST,/memberships,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,owner/admin policy and membership create/promote transitions,NOT_MEASURED
+Teamdocs,member-add,D2,ben,POST,/memberships,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,owner/admin policy and membership create/promote transitions,NOT_MEASURED
+Teamdocs,foreign-add,D2,cat,POST,/memberships,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,owner/admin policy and membership create/promote transitions,NOT_MEASURED
+Teamdocs,admin-promote,D2,cat,POST,/memberships/8/promote,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,owner/admin policy and membership create/promote transitions,NOT_MEASURED
+Teamdocs,owner-promote,D2,ann,POST,/memberships/8/promote,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,owner/admin policy and membership create/promote transitions,NOT_MEASURED
+Teamdocs,remove-admin-row,D2,cat,POST,/memberships/8/remove,409,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,owner/admin policy and membership create/promote transitions,NOT_MEASURED
+Teamdocs,draft-create,D3,ben,POST,/docs,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared visibility and publish/unpublish state guards,NOT_MEASURED
+Teamdocs,draft-visible-ben,D3,ben,GET,/docs?id=3,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared visibility and publish/unpublish state guards,NOT_MEASURED
+Teamdocs,draft-visible-cat,D3,cat,GET,/docs?id=3,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared visibility and publish/unpublish state guards,NOT_MEASURED
+Teamdocs,draft-visible-ann,D3,ann,GET,/docs?id=3,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared visibility and publish/unpublish state guards,NOT_MEASURED
+Teamdocs,draft-hidden-fay,D3,fay,GET,/docs?id=3,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared visibility and publish/unpublish state guards,NOT_MEASURED
+Teamdocs,draft-hidden-dan,D3,dan,GET,/docs?id=3,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared visibility and publish/unpublish state guards,NOT_MEASURED
+Teamdocs,draft-publish,D3,ben,POST,/docs/3/publish,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared visibility and publish/unpublish state guards,NOT_MEASURED
+Teamdocs,published-member,D3,fay,GET,/docs?id=3,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared visibility and publish/unpublish state guards,NOT_MEASURED
+Teamdocs,published-foreign,D3,dan,GET,/docs?id=3,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared visibility and publish/unpublish state guards,NOT_MEASURED
+Teamdocs,member-unpublish,D3,fay,POST,/docs/3/unpublish,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared visibility and publish/unpublish state guards,NOT_MEASURED
+Teamdocs,admin-unpublish,D3,cat,POST,/docs/3/unpublish,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared visibility and publish/unpublish state guards,NOT_MEASURED
+Teamdocs,beta-public-ann,D4,ann,GET,/docs?id=2,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization-specific actor role predicates and owner policy,NOT_MEASURED
+Teamdocs,beta-draft-ann,D4,ann,GET,/docs?id=1,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization-specific actor role predicates and owner policy,NOT_MEASURED
+Teamdocs,cross-role-edit,D4,ann,POST,/docs/1/edit,404,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization-specific actor role predicates and owner policy,NOT_MEASURED
+Teamdocs,cross-role-unpublish,D4,ann,POST,/docs/2/unpublish,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization-specific actor role predicates and owner policy,NOT_MEASURED
+Teamdocs,beta-member-create,D4,ann,POST,/docs,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization-specific actor role predicates and owner policy,NOT_MEASURED
+Teamdocs,forged-owner,D4,ann,POST,/docs,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization-specific actor role predicates and owner policy,NOT_MEASURED
+Teamdocs,outsider-create,D4,fay,POST,/docs,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization-specific actor role predicates and owner policy,NOT_MEASURED
+Teamdocs,share-draft-create,D5,ben,POST,/docs,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,pre-share-invisible,D5,fay,GET,/docs?id=5,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,view-share-create,D5,ben,POST,/shares,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,view-grant-value,D5,ben,GET,/shares?doc=5,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,view-share-readable,D5,fay,GET,/docs?id=5,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,view-edit,D5,fay,POST,/docs/5/edit,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,upgrade-edit,D5,ben,POST,/shares/1/regrant,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,edit-grant-value,D5,ben,GET,/shares?doc=5,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,share-edit,D5,fay,POST,/docs/5/edit,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,stale-owner,D5,ben,POST,/docs/5/edit,409,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,cross-share,D5,ben,POST,/shares,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,reshare,D5,fay,POST,/shares,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,self-share,D5,ben,POST,/shares,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,share-revoke,D5,ben,POST,/shares/1/revoke,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,revoked-read,D5,fay,GET,/docs?id=5,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,revoked-edit,D5,fay,POST,/docs/5/edit,404,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,"declared sharing, regrant/revoke and optimistic edit rules",NOT_MEASURED
+Teamdocs,note-ben,D6,ben,GET,/docs?id=5,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared field visibility and annotation policy,NOT_MEASURED
+Teamdocs,note-cat,D6,cat,GET,/docs?id=5,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared field visibility and annotation policy,NOT_MEASURED
+Teamdocs,edit-share-again,D6,ben,POST,/shares,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared field visibility and annotation policy,NOT_MEASURED
+Teamdocs,edit-share-note-masked,D6,fay,GET,/docs?id=5,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared field visibility and annotation policy,NOT_MEASURED
+Teamdocs,editor-annotate,D6,fay,POST,/docs/5/annotate,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared field visibility and annotation policy,NOT_MEASURED
+Teamdocs,admin-annotate,D6,cat,POST,/docs/5/annotate,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared field visibility and annotation policy,NOT_MEASURED
+Teamdocs,owner-sees-note,D6,ben,GET,/docs?id=5,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared field visibility and annotation policy,NOT_MEASURED
+Teamdocs,email-mask,D6,fay,GET,/users,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared field visibility and annotation policy,NOT_MEASURED
+Teamdocs,owner-detail,D7,ben,GET,/docs/5/detail,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared traversal and editor aggregate,NOT_MEASURED
+Teamdocs,grantee-detail,D7,fay,GET,/docs/5/detail,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared traversal and editor aggregate,NOT_MEASURED
+Teamdocs,no-leaked-aggregate,D7,fay,GET,/docs?id=3,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared traversal and editor aggregate,NOT_MEASURED
+Teamdocs,second-edit-share,D7,ben,POST,/shares,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared traversal and editor aggregate,NOT_MEASURED
+Teamdocs,owner-two-editors,D7,ben,GET,/docs/5/detail,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared traversal and editor aggregate,NOT_MEASURED
+Teamdocs,grantee-own-share-only,D7,fay,GET,/docs/5/detail,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,declared traversal and editor aggregate,NOT_MEASURED
+Teamdocs,fay-leave,D8,fay,POST,/memberships/4/leave,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,membership departure and row/share predicates,NOT_MEASURED
+Teamdocs,left-read-hidden,D8,fay,GET,/docs?id=5,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,membership departure and row/share predicates,NOT_MEASURED
+Teamdocs,left-shares-hidden,D8,fay,GET,/shares?doc=5,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,membership departure and row/share predicates,NOT_MEASURED
+Teamdocs,owner-stored-shares,D8,ben,GET,/shares?doc=5,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,membership departure and row/share predicates,NOT_MEASURED
+Teamdocs,left-edit,D8,fay,POST,/docs/5/edit,404,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,membership departure and row/share predicates,NOT_MEASURED
+Teamdocs,ben-leave,D8,ben,POST,/memberships/3/leave,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,membership departure and row/share predicates,NOT_MEASURED
+Teamdocs,other-leave,D8,cat,POST,/memberships/7/leave,404,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,membership departure and row/share predicates,NOT_MEASURED
+Teamdocs,beta-revoke-draft,D9,dan,POST,/docs,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization membership removal with grant scoping,NOT_MEASURED
+Teamdocs,beta-revoke-share,D9,dan,POST,/shares,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization membership removal with grant scoping,NOT_MEASURED
+Teamdocs,eve-cross-org-note-mask,D9,eve,GET,/docs?id=6,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization membership removal with grant scoping,NOT_MEASURED
+Teamdocs,eve-edit-before-removal,D9,eve,POST,/docs/6/edit,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization membership removal with grant scoping,NOT_MEASURED
+Teamdocs,beta-remove-eve,D9,dan,POST,/memberships/7/remove,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization membership removal with grant scoping,NOT_MEASURED
+Teamdocs,removed-doc-hidden,D9,eve,GET,/docs?id=6,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization membership removal with grant scoping,NOT_MEASURED
+Teamdocs,removed-share-hidden,D9,eve,GET,/shares?doc=6,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization membership removal with grant scoping,NOT_MEASURED
+Teamdocs,removed-edit,D9,eve,POST,/docs/6/edit,404,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization membership removal with grant scoping,NOT_MEASURED
+Teamdocs,retained-acme-admin,D9,eve,GET,/docs?id=5,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization membership removal with grant scoping,NOT_MEASURED
+Teamdocs,beta-public-removed,D9,eve,GET,/docs?id=2,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization membership removal with grant scoping,NOT_MEASURED
+Teamdocs,beta-owner-retained,D9,dan,GET,/docs?id=6,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,organization membership removal with grant scoping,NOT_MEASURED
+Teamdocs,downgrade-draft,D10,dan,POST,/docs,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,share downgrade and edit/read distinction,NOT_MEASURED
+Teamdocs,downgrade-edit-grant,D10,dan,POST,/shares,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,share downgrade and edit/read distinction,NOT_MEASURED
+Teamdocs,downgrade-edit-before,D10,ann,POST,/docs/7/edit,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,share downgrade and edit/read distinction,NOT_MEASURED
+Teamdocs,downgrade-view,D10,dan,POST,/shares/5/regrant,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,share downgrade and edit/read distinction,NOT_MEASURED
+Teamdocs,downgrade-edit-denied,D10,ann,POST,/docs/7/edit,403,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,share downgrade and edit/read distinction,NOT_MEASURED
+Teamdocs,downgrade-still-readable,D10,ann,GET,/docs?id=7,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,share downgrade and edit/read distinction,NOT_MEASURED
+Teamdocs,downgrade-grant-value,D10,dan,GET,/shares?doc=7,200,4,L2_SOURCE_COMPOSITION_NOT_SAME_CASE_RUNTIME,share downgrade and edit/read distinction,NOT_MEASURED

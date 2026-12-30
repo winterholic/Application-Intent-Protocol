@@ -1,0 +1,30 @@
+{
+  "historical": {
+    "N": 268,
+    "actual_native": 192,
+    "managed_not_run": 76,
+    "classes": {
+      "L1": 0,
+      "L2": 164,
+      "L3": 0,
+      "L4": 0,
+      "UNSUPPORTED": 0,
+      "UNVERIFIED": 104
+    },
+    "observed_declarative_pct": 61.19
+  },
+  "new_case_set": {
+    "N": 13,
+    "actual_behavior_match": 13,
+    "classes": {
+      "L1": 0,
+      "L2": 7,
+      "L3": 0,
+      "L4": 0,
+      "UNSUPPORTED": 0,
+      "UNVERIFIED": 6
+    },
+    "observed_declarative_pct": 53.85
+  },
+  "limits": "Disjoint classes only on these frozen representative sets. UNVERIFIED is level uncertainty including actual executed cases; no product-wide class or unsupported count inferred. No denominator merging, LOC or performance superiority claim."
+}

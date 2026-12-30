@@ -1,0 +1,63 @@
+{
+  "version": "aip-author-loop-ledger/1",
+  "task": "stock-ledger",
+  "agent": "sonnet-b",
+  "startedAt": "2026-12-26T18:42:46.427Z",
+  "startSha256": "868d38311bd099ea1a68c315513af44312578cc292a1cee4342e6d1735c66d3b",
+  "rounds": [
+    {
+      "n": 1,
+      "at": "2026-12-26T18:43:35.265Z",
+      "sha256": "cfc2ad377d65f539134b138a67680b55578cecb7442b48f4271f34a98468ef1e",
+      "edit": {
+        "added": 22,
+        "removed": 0
+      },
+      "stage": "scenarios",
+      "scenarios": {
+        "passed": 7,
+        "total": 7,
+        "results": [
+          {
+            "name": "reserve lowers the stock",
+            "ok": true
+          },
+          {
+            "name": "reserve above the stock is refused",
+            "ok": true
+          },
+          {
+            "name": "reserve with an invalid quantity is refused",
+            "ok": true
+          },
+          {
+            "name": "restock raises the stock and stops at the field limit",
+            "ok": true
+          },
+          {
+            "name": "rename needs the current version and bumps it",
+            "ok": true
+          },
+          {
+            "name": "somebody else's item cannot be changed",
+            "ok": true
+          },
+          {
+            "name": "the same key applies a reservation once",
+            "ok": true
+          }
+        ]
+      },
+      "ok": true,
+      "diagnostics": [],
+      "durationMs": 728
+    }
+  ],
+  "usage": {
+    "inputTokens": null,
+    "outputTokens": null,
+    "totalTokens": 63054,
+    "source": "Agent tool result usage field subagent_tokens (runtime metered, total only)",
+    "measured": true
+  }
+}

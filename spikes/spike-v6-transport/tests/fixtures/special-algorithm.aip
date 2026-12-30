@@ -1,0 +1,11 @@
+// A pure numeric kernel as an extension: no data, files, network or effects are granted to it.
+resource Member { fields { id: Id } }
+actor Member
+operation job solve {
+  input { mode: Text(1..10); secret: Text(1..400); port: Int(1..65535); out: Text(1..400) }
+  output { kernel: Int; leaked: Text; connected: Bool; wrote: Bool }
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "algo.solve"
+}

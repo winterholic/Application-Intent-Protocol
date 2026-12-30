@@ -1,0 +1,171 @@
+{
+  "schema": "aip-service-defaults/1",
+  "profiles": [
+    {
+      "id": "omitted",
+      "config": {},
+      "expected": {
+        "/fields/db_pool.max_size/value": 16,
+        "/fields/db_pool.acquire_timeout_ms/value": 2000,
+        "/fields/db_pool.idle_timeout_ms/value": 60000,
+        "/fields/limits.connections/value": 64,
+        "/fields/limits.workers/value": 4,
+        "/fields/limits.jobs/value": 2,
+        "/fields/limits.job_calls/value": 64,
+        "/fields/limits.write_calls/value": 20,
+        "/fields/limits.jobs_retained/value": 10000,
+        "/fields/limits.uploads/value": 4,
+        "/fields/limits.per_principal_realtime/value": 4,
+        "/fields/limits.per_principal_workers/value": 2,
+        "/fields/limits.per_principal_uploads/value": 2,
+        "/fields/limits.shutdown_grace_ms/value": 15000,
+        "/fields/realtime.enabled/value": true,
+        "/fields/realtime.max_connections/value": 32,
+        "/fields/realtime.max_lifetime_ms/value": 900000,
+        "/fields/realtime.heartbeat_ms/value": 15000,
+        "/fields/realtime.poll_ms/value": 250,
+        "/fields/realtime.query_poll_ms/value": 5000,
+        "/fields/messaging.enabled/value": false,
+        "/fields/messaging.client_publish/value": false,
+        "/fields/messaging.client_consume/value": false,
+        "/fields/retention.outbox_dispatched_days/value": 30,
+        "/fields/retention.outbox_unhandled_days/value": null,
+        "/fields/retention.events_days/value": null,
+        "/fields/rate_limit.enabled/value": true,
+        "/fields/rate_limit.limit/value": 600,
+        "/fields/rate_limit.window_ms/value": 60000,
+        "/fields/socketio.enabled/value": false,
+        "/fields/wire/value": "decimal",
+        "/fields/object_transfer_lifetime_ms/value": 900000,
+        "/fields/developer_diagnostics/value": false,
+        "/jobPolicy/default/max_attempts/value": 3,
+        "/jobPolicy/default/retry_uncaught_errors/value": false,
+        "/derived/realtime_slots/value": 32,
+        "/derived/job_slots/value": 2,
+        "/derived/job_pool_count/value": 1,
+        "/derived/job_pool_mode/value": "all-queues",
+        "/fields/auth.provisioning.enabled/value": false,
+        "/fields/auth.provisioning.require_email_verified/value": true,
+        "/fields/auth.provisioning.fixed_defaults.activated/value": true,
+        "/fields/credentials.enabled/value": false
+      },
+      "absent": [
+        "/fields/socketio.max_packet_bytes",
+        "/fields/credentials.access_ttl_secs",
+        "/fields/credentials.mail.enabled"
+      ]
+    },
+    {
+      "id": "socketio-opt-in",
+      "config": {
+        "socketio": {}
+      },
+      "expected": {
+        "/fields/socketio.enabled/value": true,
+        "/fields/socketio.max_packet_bytes/value": 524288,
+        "/fields/socketio.ping_interval_ms/value": 25000,
+        "/fields/socketio.ping_timeout_ms/value": 20000,
+        "/fields/socketio.connect_timeout_ms/value": 5000,
+        "/fields/socketio.max_lifetime_ms/value": 21600000,
+        "/fields/auth.provisioning.enabled/value": false,
+        "/fields/auth.provisioning.require_email_verified/value": true,
+        "/fields/auth.provisioning.fixed_defaults.activated/value": true,
+        "/fields/credentials.enabled/value": false
+      },
+      "absent": [
+        "/fields/credentials.access_ttl_secs",
+        "/fields/credentials.mail.enabled"
+      ]
+    },
+    {
+      "id": "explicit-null",
+      "config": {
+        "rate_limit": null,
+        "limits": null,
+        "socketio": null,
+        "job_pools": null,
+        "retention": {
+          "events_days": null
+        }
+      },
+      "expected": {
+        "/fields/rate_limit.enabled/value": false,
+        "/fields/rate_limit.enabled/source": "explicit-null",
+        "/fields/limits.jobs/value": 2,
+        "/fields/limits.jobs/source": "explicit-null",
+        "/fields/socketio.enabled/value": false,
+        "/fields/retention.events_days/value": null,
+        "/fields/retention.events_days/source": "explicit-null",
+        "/derived/job_pool_mode/value": "all-queues",
+        "/derived/job_slots/value": 2,
+        "/fields/auth.provisioning.enabled/value": false,
+        "/fields/auth.provisioning.require_email_verified/value": true,
+        "/fields/auth.provisioning.fixed_defaults.activated/value": true,
+        "/fields/credentials.enabled/value": false
+      },
+      "absent": [
+        "/fields/rate_limit.limit",
+        "/fields/rate_limit.window_ms",
+        "/fields/socketio.max_packet_bytes",
+        "/fields/credentials.access_ttl_secs",
+        "/fields/credentials.mail.enabled"
+      ]
+    },
+    {
+      "id": "partial-and-replacement",
+      "config": {
+        "db_pool": {
+          "max_size": 8
+        },
+        "rate_limit": {
+          "limit": 120
+        },
+        "limits": {
+          "connections": 3,
+          "jobs": 9
+        },
+        "job_pools": {
+          "default": 2,
+          "batch": 4
+        },
+        "job_policies": [
+          {
+            "operations": [
+              "first",
+              "second"
+            ],
+            "max_attempts": 5
+          },
+          {
+            "operation": "third",
+            "retry_uncaught_errors": true
+          }
+        ]
+      },
+      "expected": {
+        "/fields/db_pool.max_size/value": 8,
+        "/fields/db_pool.idle_timeout_ms/value": 60000,
+        "/fields/rate_limit.limit/value": 120,
+        "/fields/rate_limit.window_ms/value": 60000,
+        "/fields/limits.jobs/value": 9,
+        "/derived/realtime_slots/value": 2,
+        "/derived/job_slots/value": 6,
+        "/derived/job_pool_count/value": 2,
+        "/derived/job_pool_mode/value": "explicit-pools",
+        "/jobPolicy/overrides/0/targetCount": 2,
+        "/jobPolicy/overrides/0/max_attempts/value": 5,
+        "/jobPolicy/overrides/0/retry_uncaught_errors/value": false,
+        "/jobPolicy/overrides/1/max_attempts/value": 3,
+        "/jobPolicy/overrides/1/retry_uncaught_errors/value": true,
+        "/fields/auth.provisioning.enabled/value": false,
+        "/fields/auth.provisioning.require_email_verified/value": true,
+        "/fields/auth.provisioning.fixed_defaults.activated/value": true,
+        "/fields/credentials.enabled/value": false
+      },
+      "absent": [
+        "/fields/credentials.access_ttl_secs",
+        "/fields/credentials.mail.enabled"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+resource VideoLike {
+  fields { id: Uuid; video: Video; user: User; created_at: Time default database }
+  rows read when user = actor and active(actor)
+  expose create {
+    fields video, user
+    allow user = actor and active(actor) and video.is_deleted = false
+  }
+  transition remove {
+    allow user = actor and active(actor)
+    from true
+    delete
+  }
+  expose apply remove { target id; bulk maxRows 1 }
+  expose read {
+    select id, video, user, created_at
+    refIds video, user
+    filter video.eq
+    sort created_at, id
+    budget { rows 100; depth 1; cost 1000; deadline 2s; offset 100000 }
+  }
+}
+
+resource VideoBookmark {
+  fields { id: Uuid; video: Video; user: User; created_at: Time default database }
+  rows read when user = actor and active(actor)
+  expose create {
+    fields video, user
+    allow user = actor and active(actor) and video.is_deleted = false
+  }
+  transition remove {
+    allow user = actor and active(actor)
+    from true
+    delete
+  }
+  expose apply remove { target id; bulk maxRows 1 }
+  expose read {
+    select id, video, user, created_at
+    refIds video, user
+    filter video.eq, video.in
+    sort created_at, id
+    budget { rows 100; depth 1; cost 1000; deadline 2s; offset 100000 }
+  }
+}
+

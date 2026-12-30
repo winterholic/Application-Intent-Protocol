@@ -1,0 +1,152 @@
+{
+  "3af20bff90e8e179f794501f7a6ae7682d868e06": [
+    {
+      "path": "plan-docs/backend-capability/app-productivity-and-final-review-2026-12-08.md",
+      "blob": "0ba7bee3ea08918c0885cb3cb68b7a0fca0359d8"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/community/community.aip",
+      "blob": "751c8d9351b6e88d75772f78d80a9934a0966a22"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/community/scenario.py",
+      "blob": "9c788d54ab1a977eaf92086a40de300c9df00de2"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/community/scenario.ts",
+      "blob": "cb9d6f68184bd05ef94ab5cb34259c96fc6f11d6"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/community/seed.sql",
+      "blob": "86a7d4d4f61834373bac8bb8d980466b4d5cd4df"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/saas/scenario.py",
+      "blob": "ad5aa1d2eb99fa5a00c706b6b87ed65e55ec356b"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/saas/scenario.ts",
+      "blob": "9859129462cbc51ae3f89a6c399f6502e31ddb19"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/saas/seed.sql",
+      "blob": "9f87e3ae46e8aa133e9583eb9e617c55c5505d1d"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/saas/workspace.aip",
+      "blob": "6fb0b40cb5bbc85204293cbd31b1d78e93ca07a7"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/teamdocs/scenario.ts",
+      "blob": "d50b7b88a96480d75ab14d87b27245ed27cf79dc"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/teamdocs/seed.sql",
+      "blob": "57d896b20fb02d58a5e1cb5f57ceb3c4a8fabf9a"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/teamdocs/teamdocs.aip",
+      "blob": "9fd5c875f444f7fb0212f055f1b25dfd3151c0ce"
+    }
+  ],
+  "97dd2915d2600af1030b7489b3b12490358ef9cd": [
+    {
+      "path": "plan-docs/backend-capability/app-productivity-and-final-review-2026-12-08.md",
+      "blob": "0ba7bee3ea08918c0885cb3cb68b7a0fca0359d8"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/community/community.aip",
+      "blob": "751c8d9351b6e88d75772f78d80a9934a0966a22"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/community/scenario.py",
+      "blob": "9c788d54ab1a977eaf92086a40de300c9df00de2"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/community/scenario.ts",
+      "blob": "cb9d6f68184bd05ef94ab5cb34259c96fc6f11d6"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/community/seed.sql",
+      "blob": "86a7d4d4f61834373bac8bb8d980466b4d5cd4df"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/saas/scenario.py",
+      "blob": "ad5aa1d2eb99fa5a00c706b6b87ed65e55ec356b"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/saas/scenario.ts",
+      "blob": "9859129462cbc51ae3f89a6c399f6502e31ddb19"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/saas/seed.sql",
+      "blob": "9f87e3ae46e8aa133e9583eb9e617c55c5505d1d"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/saas/workspace.aip",
+      "blob": "6fb0b40cb5bbc85204293cbd31b1d78e93ca07a7"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/teamdocs/scenario.ts",
+      "blob": "c2e4e92a295bed3e39926b61644ae0b9b3649a61"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/teamdocs/seed.sql",
+      "blob": "57d896b20fb02d58a5e1cb5f57ceb3c4a8fabf9a"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/teamdocs/teamdocs.aip",
+      "blob": "9fd5c875f444f7fb0212f055f1b25dfd3151c0ce"
+    }
+  ],
+  "003c2e755a979123fd132fb0efdb76ee06c3d5e9": [
+    {
+      "path": "plan-docs/backend-capability/app-productivity-and-final-review-2026-12-08.md",
+      "blob": "0ba7bee3ea08918c0885cb3cb68b7a0fca0359d8"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/community/community.aip",
+      "blob": "751c8d9351b6e88d75772f78d80a9934a0966a22"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/community/scenario.py",
+      "blob": "9c788d54ab1a977eaf92086a40de300c9df00de2"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/community/scenario.ts",
+      "blob": "cb9d6f68184bd05ef94ab5cb34259c96fc6f11d6"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/community/seed.sql",
+      "blob": "86a7d4d4f61834373bac8bb8d980466b4d5cd4df"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/saas/scenario.py",
+      "blob": "ad5aa1d2eb99fa5a00c706b6b87ed65e55ec356b"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/saas/scenario.ts",
+      "blob": "9859129462cbc51ae3f89a6c399f6502e31ddb19"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/saas/seed.sql",
+      "blob": "9f87e3ae46e8aa133e9583eb9e617c55c5505d1d"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/saas/workspace.aip",
+      "blob": "6fb0b40cb5bbc85204293cbd31b1d78e93ca07a7"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/teamdocs/scenario.ts",
+      "blob": "c2e4e92a295bed3e39926b61644ae0b9b3649a61"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/teamdocs/seed.sql",
+      "blob": "57d896b20fb02d58a5e1cb5f57ceb3c4a8fabf9a"
+    },
+    {
+      "path": "product/tests/fixtures/expr-apps/teamdocs/teamdocs.aip",
+      "blob": "9fd5c875f444f7fb0212f055f1b25dfd3151c0ce"
+    }
+  ]
+}

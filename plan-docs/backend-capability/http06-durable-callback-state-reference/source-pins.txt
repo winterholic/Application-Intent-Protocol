@@ -1,0 +1,7 @@
+Exact current main 5143e6c0bfb5bb3cb6d73ff11095489e250e6f66
+plan-docs/backend-capability/http06-durable-vault-reference/vault.py 4371b6862f446fa184af4463ed2e3bb4d7f5dbec
+plan-docs/backend-capability/http06-durable-vault-reference/README.md b509a430ac55cfec7c4751c081153abc15672067
+plan-docs/backend-capability/http06-real-user-code-pkce-reference-2026-12-25.md 43c0bb6fe676c21bea337b58180d71bb54e63486
+product/MANAGED-EXECUTION.md 9444372319703d152f4d6690db15d241d2a159bf
+plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md 341a7da82e447863ef3703a62d6c991bca413008
+Existing durable token vault separate, no modification. Existing actual local code+PKCE reference 26/26 and durable token vault 110/110 not repeated.

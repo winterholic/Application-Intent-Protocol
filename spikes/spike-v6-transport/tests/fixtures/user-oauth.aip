@@ -1,0 +1,10 @@
+actor principal
+operation job whoami {
+  input { n: Int }
+  output { who: Text; status: Int; code: Text }
+  allow actor != null
+  access http.drive
+  effect managed
+  deadline 10s
+  implementation "app.whoami"
+}

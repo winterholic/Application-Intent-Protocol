@@ -1,0 +1,33 @@
+{
+  "realm": "aip",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "accessTokenLifespan": 300,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "clients": [
+    {
+      "clientId": "aip-client",
+      "name": "AIP test client (throwaway fixture credentials)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "keycloak-fixture-client-secret",
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://127.0.0.1:9/callback"],
+      "webOrigins": [],
+      "attributes": {"pkce.code.challenge.method": "S256"}
+    }
+  ],
+  "users": [
+    {"username": "alice", "enabled": true, "emailVerified": true, "firstName": "Alice", "lastName": "Fixture", "email": "alice@example.test",
+     "credentials": [{"type": "password", "value": "alice-fixture-pw", "temporary": false}]},
+    {"username": "bob", "enabled": true, "emailVerified": true, "firstName": "Bob", "lastName": "Fixture", "email": "bob@example.test",
+     "credentials": [{"type": "password", "value": "bob-fixture-pw", "temporary": false}]}
+  ]
+}

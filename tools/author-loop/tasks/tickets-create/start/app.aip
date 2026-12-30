@@ -1,0 +1,11 @@
+actor Member
+resource Member { fields { id: Id } }
+resource Ticket {
+  fields { id: Id; owner: Member; title: Text(1..80); status: Text(1..20) }
+  rows read when owner = actor
+  expose read {
+    select id, title, status
+    sort id
+    budget { rows 50; depth 1; deadline 1s; cost 100 }
+  }
+}

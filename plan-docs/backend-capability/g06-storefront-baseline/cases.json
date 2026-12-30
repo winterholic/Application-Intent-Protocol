@@ -1,0 +1,1923 @@
+{
+  "pins": {
+    "basis": "3af20bff90e8e179f794501f7a6ae7682d868e06",
+    "storefront.aip": "4b96eeaa5703dcc7210e8a8f664cda7eb82908d4",
+    "scenario.ts": "c41dfcf091fa7e8acdc92ffccdc27e07f2152468",
+    "seed.sql": "215edca9cedc96d1befcb3dd35f794078f6cf802",
+    "extensions/storefront.mjs": "6a534a191e6d1548066a2922331458e100d9329c"
+  },
+  "cases": [
+    {
+      "id": "json-0",
+      "source": "S0",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/probe-json",
+      "status": 200,
+      "body": {
+        "payload": [
+          1,
+          2
+        ]
+      },
+      "effect": null,
+      "json": {
+        "payload": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "json-1",
+      "source": "S0",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/probe-json",
+      "status": 200,
+      "body": {
+        "payload": {
+          "a": 1
+        }
+      },
+      "effect": null,
+      "json": {
+        "payload": {
+          "a": 1
+        }
+      }
+    },
+    {
+      "id": "json-2",
+      "source": "S0",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/probe-json",
+      "status": 200,
+      "body": {
+        "payload": "x"
+      },
+      "effect": null,
+      "json": {
+        "payload": "x"
+      }
+    },
+    {
+      "id": "json-3",
+      "source": "S0",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/probe-json",
+      "status": 200,
+      "body": {
+        "payload": 7
+      },
+      "effect": null,
+      "json": {
+        "payload": 7
+      }
+    },
+    {
+      "id": "json-4",
+      "source": "S0",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/probe-json",
+      "status": 200,
+      "body": {
+        "payload": true
+      },
+      "effect": null,
+      "json": {
+        "payload": true
+      }
+    },
+    {
+      "id": "json-5",
+      "source": "S0",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/probe-json",
+      "status": 200,
+      "body": {
+        "payload": null
+      },
+      "effect": null,
+      "json": {
+        "payload": null
+      }
+    },
+    {
+      "id": "json-omitted",
+      "source": "S0",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/probe-json",
+      "status": 422,
+      "body": {
+        "detail": {
+          "code": "INVALID"
+        }
+      },
+      "effect": null,
+      "json": {}
+    },
+    {
+      "id": "checkout-multiline",
+      "source": "S1",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 200,
+      "body": {
+        "id": 1,
+        "total": 700,
+        "lines": 2,
+        "replayed": false
+      },
+      "effect": {
+        "order": {
+          "id": 1,
+          "owner": 1,
+          "total": 700,
+          "paid": 0,
+          "state": "PLACED",
+          "reserved": 1
+        },
+        "lines": [
+          {
+            "id": 1,
+            "order": 1,
+            "product": 1,
+            "qty": 3,
+            "unitPrice": 200
+          },
+          {
+            "id": 2,
+            "order": 1,
+            "product": 2,
+            "qty": 2,
+            "unitPrice": 50
+          }
+        ],
+        "stocks": {
+          "1": 7,
+          "2": 3
+        },
+        "receipt": {
+          "actor": 1,
+          "key": "checkout-1",
+          "request_digest": "b7485895bb101f09556fb46f5668f98d5af0831d0f676b7ea6e04f484db70311",
+          "result": {
+            "id": 1,
+            "total": 700,
+            "lines": 2
+          }
+        }
+      },
+      "key": "checkout-1",
+      "json": {
+        "owner": 1,
+        "product1": 1,
+        "qty1": 3,
+        "product2": 2,
+        "qty2": 2,
+        "product3": null,
+        "qty3": null
+      }
+    },
+    {
+      "id": "qty-zero",
+      "source": "S2",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 422,
+      "body": {
+        "detail": {
+          "code": "INVALID"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "product1": 1,
+        "qty1": 0,
+        "product2": null,
+        "qty2": null,
+        "product3": null,
+        "qty3": null
+      },
+      "key": "bad-qty-zero"
+    },
+    {
+      "id": "qty-large",
+      "source": "S2",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 422,
+      "body": {
+        "detail": {
+          "code": "INVALID"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "product1": 1,
+        "qty1": 1001,
+        "product2": null,
+        "qty2": null,
+        "product3": null,
+        "qty3": null
+      },
+      "key": "bad-qty-large"
+    },
+    {
+      "id": "qty-fraction",
+      "source": "S2",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 422,
+      "body": {
+        "detail": {
+          "code": "INVALID"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "product1": 1,
+        "qty1": 1.5,
+        "product2": null,
+        "qty2": null,
+        "product3": null,
+        "qty3": null
+      },
+      "key": "bad-qty-fraction"
+    },
+    {
+      "id": "qty-string",
+      "source": "S2",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 422,
+      "body": {
+        "detail": {
+          "code": "INVALID"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "product1": 1,
+        "qty1": "2",
+        "product2": null,
+        "qty2": null,
+        "product3": null,
+        "qty3": null
+      },
+      "key": "bad-qty-string"
+    },
+    {
+      "id": "qty-negative",
+      "source": "S2",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 422,
+      "body": {
+        "detail": {
+          "code": "INVALID"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "product1": 1,
+        "qty1": -3,
+        "product2": null,
+        "qty2": null,
+        "product3": null,
+        "qty3": null
+      },
+      "key": "bad-qty-negative"
+    },
+    {
+      "id": "product-no-qty",
+      "source": "S2",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 422,
+      "body": {
+        "detail": {
+          "code": "BAD_ITEMS"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "product1": 1,
+        "qty1": 1,
+        "product2": 2,
+        "qty2": null,
+        "product3": null,
+        "qty3": null
+      },
+      "key": "bad-product-no-qty"
+    },
+    {
+      "id": "qty-no-product",
+      "source": "S2",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 422,
+      "body": {
+        "detail": {
+          "code": "BAD_ITEMS"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "product1": 1,
+        "qty1": 1,
+        "product2": null,
+        "qty2": 1,
+        "product3": null,
+        "qty3": null
+      },
+      "key": "bad-qty-no-product"
+    },
+    {
+      "id": "slot-gap",
+      "source": "S2",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 422,
+      "body": {
+        "detail": {
+          "code": "BAD_ITEMS"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "product1": 1,
+        "qty1": 1,
+        "product2": null,
+        "qty2": null,
+        "product3": 2,
+        "qty3": 1
+      },
+      "key": "bad-slot-gap"
+    },
+    {
+      "id": "duplicate-product",
+      "source": "S2",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 422,
+      "body": {
+        "detail": {
+          "code": "DUPLICATE_PRODUCT"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "product1": 1,
+        "qty1": 1,
+        "product2": 1,
+        "qty2": 1,
+        "product3": null,
+        "qty3": null
+      },
+      "key": "bad-duplicate-product"
+    },
+    {
+      "id": "missing-product",
+      "source": "S2",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 404,
+      "body": {
+        "detail": {
+          "code": "NO_SUCH_PRODUCT"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "product1": 9999,
+        "qty1": 1,
+        "product2": null,
+        "qty2": null,
+        "product3": null,
+        "qty3": null
+      },
+      "key": "bad-missing-product"
+    },
+    {
+      "id": "forged-owner",
+      "source": "S2",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 2,
+        "product1": 1,
+        "qty1": 1,
+        "product2": null,
+        "qty2": null,
+        "product3": null,
+        "qty3": null
+      },
+      "key": "bad-forged-owner"
+    },
+    {
+      "id": "insufficient-second-line",
+      "source": "S3",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 409,
+      "body": {
+        "detail": {
+          "code": "INSUFFICIENT_STOCK"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "product1": 1,
+        "qty1": 1,
+        "product2": 3,
+        "qty2": 5,
+        "product3": null,
+        "qty3": null
+      },
+      "key": "short"
+    },
+    {
+      "id": "checkout-replay-first",
+      "source": "S4",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 200,
+      "body": {
+        "id": 2,
+        "total": 10,
+        "lines": 1,
+        "replayed": false
+      },
+      "effect": {
+        "order": {
+          "id": 2,
+          "owner": 1,
+          "total": 10,
+          "paid": 0,
+          "state": "PLACED",
+          "reserved": 1
+        },
+        "lines": [
+          {
+            "id": 3,
+            "order": 2,
+            "product": 4,
+            "qty": 1,
+            "unitPrice": 10
+          }
+        ],
+        "stocks": {
+          "4": 3
+        },
+        "receipt": {
+          "actor": 1,
+          "key": "replay",
+          "request_digest": "4f6707aa23c538cfc4009875ef22df910ddfc3f125bcefdf84e345679e4f2903",
+          "result": {
+            "id": 2,
+            "total": 10,
+            "lines": 1
+          }
+        }
+      },
+      "key": "replay",
+      "json": {
+        "owner": 1,
+        "product1": 4,
+        "qty1": 1,
+        "product2": null,
+        "qty2": null,
+        "product3": null,
+        "qty3": null
+      }
+    },
+    {
+      "id": "checkout-replay",
+      "source": "S4",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 200,
+      "body": {
+        "id": 2,
+        "total": 10,
+        "lines": 1,
+        "replayed": true
+      },
+      "effect": null,
+      "key": "replay",
+      "json": {
+        "owner": 1,
+        "product1": 4,
+        "qty1": 1,
+        "product2": null,
+        "qty2": null,
+        "product3": null,
+        "qty3": null
+      }
+    },
+    {
+      "id": "checkout-key-mismatch",
+      "source": "S4",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 409,
+      "body": {
+        "detail": {
+          "code": "KEY_CONFLICT"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "product1": 4,
+        "qty1": 2,
+        "product2": null,
+        "qty2": null,
+        "product3": null,
+        "qty3": null
+      },
+      "key": "replay"
+    },
+    {
+      "id": "customer-callback",
+      "source": "S5",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/payment-callback",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "order": 1,
+        "ledgerAmount": 700,
+        "payAmount": 700,
+        "providerRef": "fake-1"
+      },
+      "key": "customer-callback"
+    },
+    {
+      "id": "customer-selfpay",
+      "source": "S5",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders/1/pay",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "amount": 700
+      },
+      "key": "selfpay"
+    },
+    {
+      "id": "pay-ledger-rollback",
+      "source": "S5",
+      "actor": "gate",
+      "method": "POST",
+      "path": "/payment-callback",
+      "status": 409,
+      "body": {
+        "detail": {
+          "code": "INVALID_STATE"
+        }
+      },
+      "effect": null,
+      "json": {
+        "order": 1,
+        "ledgerAmount": 700,
+        "payAmount": 699,
+        "providerRef": "fake-2"
+      },
+      "key": "pay699"
+    },
+    {
+      "id": "wrong-ledger-amount",
+      "source": "S5",
+      "actor": "gate",
+      "method": "POST",
+      "path": "/payment-callback",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "order": 1,
+        "ledgerAmount": 1,
+        "payAmount": 1,
+        "providerRef": "fake-3"
+      },
+      "key": "pay1"
+    },
+    {
+      "id": "payment-callback",
+      "source": "S5",
+      "actor": "gate",
+      "method": "POST",
+      "path": "/payment-callback",
+      "status": 200,
+      "body": {
+        "id": 1,
+        "replayed": false
+      },
+      "effect": {
+        "patch": {
+          "id": 1,
+          "state": "PAID",
+          "paid": 700
+        },
+        "payment": {
+          "id": 1,
+          "order": 1,
+          "amount": 700,
+          "providerRef": "fake-4"
+        },
+        "receipt": {
+          "actor": 4,
+          "key": "pay-ok",
+          "request_digest": "18bc39ff6dc9bd82346382dc522da7524607f6b2e306b251fa2c2d4d9be29aaf",
+          "result": {
+            "id": 1
+          }
+        }
+      },
+      "key": "pay-ok",
+      "json": {
+        "order": 1,
+        "ledgerAmount": 700,
+        "payAmount": 700,
+        "providerRef": "fake-4"
+      }
+    },
+    {
+      "id": "callback-replay",
+      "source": "S5",
+      "actor": "gate",
+      "method": "POST",
+      "path": "/payment-callback",
+      "status": 200,
+      "body": {
+        "id": 1,
+        "replayed": true
+      },
+      "effect": null,
+      "key": "pay-ok",
+      "json": {
+        "order": 1,
+        "ledgerAmount": 700,
+        "payAmount": 700,
+        "providerRef": "fake-4"
+      }
+    },
+    {
+      "id": "duplicate-provider-ref",
+      "source": "S5",
+      "actor": "gate",
+      "method": "POST",
+      "path": "/payment-callback",
+      "status": 409,
+      "body": {
+        "detail": {
+          "code": "ALREADY_EXISTS"
+        }
+      },
+      "effect": null,
+      "json": {
+        "order": 1,
+        "ledgerAmount": 700,
+        "payAmount": 700,
+        "providerRef": "fake-4"
+      },
+      "key": "pay-different-key"
+    },
+    {
+      "id": "already-paid",
+      "source": "S5",
+      "actor": "gate",
+      "method": "POST",
+      "path": "/payment-callback",
+      "status": 409,
+      "body": {
+        "detail": {
+          "code": "INVALID_STATE"
+        }
+      },
+      "effect": null,
+      "json": {
+        "order": 1,
+        "ledgerAmount": 700,
+        "payAmount": 700,
+        "providerRef": "fake-5"
+      },
+      "key": "pay-again"
+    },
+    {
+      "id": "checkout-unpaid",
+      "source": "S6",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 200,
+      "body": {
+        "id": 3,
+        "total": 100,
+        "lines": 1,
+        "replayed": false
+      },
+      "effect": {
+        "order": {
+          "id": 3,
+          "owner": 1,
+          "total": 100,
+          "paid": 0,
+          "state": "PLACED",
+          "reserved": 1
+        },
+        "lines": [
+          {
+            "id": 4,
+            "order": 3,
+            "product": 5,
+            "qty": 1,
+            "unitPrice": 100
+          }
+        ],
+        "stocks": {
+          "5": 5
+        },
+        "receipt": {
+          "actor": 1,
+          "key": "checkout-2",
+          "request_digest": "dd8f709676b3b6cadc5cd2117eb6d95b4ee0da969e1e5b9c7b04acf02196743c",
+          "result": {
+            "id": 3,
+            "total": 100,
+            "lines": 1
+          }
+        }
+      },
+      "key": "checkout-2",
+      "json": {
+        "owner": 1,
+        "product1": 5,
+        "qty1": 1,
+        "product2": null,
+        "qty2": null,
+        "product3": null,
+        "qty3": null
+      }
+    },
+    {
+      "id": "customer-ship",
+      "source": "S6",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders/1/ship",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {},
+      "key": "ship-customer"
+    },
+    {
+      "id": "unpaid-ship",
+      "source": "S6",
+      "actor": "sam",
+      "method": "POST",
+      "path": "/orders/3/ship",
+      "status": 409,
+      "body": {
+        "detail": {
+          "code": "INVALID_STATE"
+        }
+      },
+      "effect": null,
+      "json": {},
+      "key": "ship-unpaid"
+    },
+    {
+      "id": "staff-ship",
+      "source": "S6",
+      "actor": "sam",
+      "method": "POST",
+      "path": "/orders/1/ship",
+      "status": 200,
+      "body": {
+        "id": 1,
+        "replayed": false
+      },
+      "effect": {
+        "patch": {
+          "id": 1,
+          "state": "SHIPPED"
+        },
+        "receipt": {
+          "actor": 3,
+          "key": "ship-ok",
+          "request_digest": "d5385acf0801ff4e6bbf701b5fa9e9da81bb1d259d56448b497d4ee329d6875f",
+          "result": {
+            "id": 1
+          }
+        }
+      },
+      "key": "ship-ok",
+      "json": {}
+    },
+    {
+      "id": "pay-shipped",
+      "source": "S6",
+      "actor": "gate",
+      "method": "POST",
+      "path": "/payment-callback",
+      "status": 409,
+      "body": {
+        "detail": {
+          "code": "INVALID_STATE"
+        }
+      },
+      "effect": null,
+      "json": {
+        "order": 1,
+        "ledgerAmount": 700,
+        "payAmount": 700,
+        "providerRef": "fake-6"
+      },
+      "key": "pay-shipped"
+    },
+    {
+      "id": "foreign-order-hidden",
+      "source": "S6",
+      "actor": "pavel",
+      "method": "GET",
+      "path": "/orders?id=1",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "staff-visible-order",
+      "source": "S6",
+      "actor": "sam",
+      "method": "GET",
+      "path": "/orders?id=1",
+      "status": 200,
+      "body": [
+        {
+          "id": 1,
+          "owner": 1,
+          "total": 700,
+          "paid": 700,
+          "state": "SHIPPED",
+          "reserved": 1
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "owner-lines",
+      "source": "S6",
+      "actor": "olga",
+      "method": "GET",
+      "path": "/lines?order=1",
+      "status": 200,
+      "body": [
+        {
+          "id": 1,
+          "order": 1,
+          "product": 1,
+          "qty": 3,
+          "unitPrice": 200
+        },
+        {
+          "id": 2,
+          "order": 1,
+          "product": 2,
+          "qty": 2,
+          "unitPrice": 50
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "cancel-shipped",
+      "source": "S7",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders/1/cancel",
+      "status": 409,
+      "body": {
+        "detail": {
+          "code": "INVALID_STATE"
+        }
+      },
+      "effect": null,
+      "json": {},
+      "key": "cancel-shipped"
+    },
+    {
+      "id": "checkout-paid-cancel",
+      "source": "S7",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 200,
+      "body": {
+        "id": 4,
+        "total": 450,
+        "lines": 2,
+        "replayed": false
+      },
+      "effect": {
+        "order": {
+          "id": 4,
+          "owner": 1,
+          "total": 450,
+          "paid": 0,
+          "state": "PLACED",
+          "reserved": 1
+        },
+        "lines": [
+          {
+            "id": 5,
+            "order": 4,
+            "product": 1,
+            "qty": 2,
+            "unitPrice": 200
+          },
+          {
+            "id": 6,
+            "order": 4,
+            "product": 2,
+            "qty": 1,
+            "unitPrice": 50
+          }
+        ],
+        "stocks": {
+          "1": 5,
+          "2": 2
+        },
+        "receipt": {
+          "actor": 1,
+          "key": "checkout-3",
+          "request_digest": "06f12b93dc85b9ed968702b06f64019a2e57f135babfd184fefe8ff4e2c05fc3",
+          "result": {
+            "id": 4,
+            "total": 450,
+            "lines": 2
+          }
+        }
+      },
+      "key": "checkout-3",
+      "json": {
+        "owner": 1,
+        "product1": 1,
+        "qty1": 2,
+        "product2": 2,
+        "qty2": 1,
+        "product3": null,
+        "qty3": null
+      }
+    },
+    {
+      "id": "paid-before-cancel",
+      "source": "S7",
+      "actor": "gate",
+      "method": "POST",
+      "path": "/payment-callback",
+      "status": 200,
+      "body": {
+        "id": 4,
+        "replayed": false
+      },
+      "effect": {
+        "patch": {
+          "id": 4,
+          "state": "PAID",
+          "paid": 450
+        },
+        "payment": {
+          "id": 2,
+          "order": 4,
+          "amount": 450,
+          "providerRef": "fake-7"
+        },
+        "receipt": {
+          "actor": 4,
+          "key": "pay-o3",
+          "request_digest": "78fa74543fbc14e0aa98065d3465d18f598d8e6e93a899efd265299394d34dfa",
+          "result": {
+            "id": 4
+          }
+        }
+      },
+      "key": "pay-o3",
+      "json": {
+        "order": 4,
+        "ledgerAmount": 450,
+        "payAmount": 450,
+        "providerRef": "fake-7"
+      }
+    },
+    {
+      "id": "cancel-paid",
+      "source": "S7",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders/4/cancel",
+      "status": 200,
+      "body": {
+        "id": 4,
+        "restored": 3,
+        "replayed": false
+      },
+      "effect": {
+        "patch": {
+          "id": 4,
+          "state": "CANCELLED"
+        },
+        "stocks": {
+          "1": 7,
+          "2": 3
+        },
+        "receipt": {
+          "actor": 1,
+          "key": "cancel-paid",
+          "request_digest": "a4d69edfbe61c0e6589964ac3e6f38e76b85e913bc78541b2919d32902479658",
+          "result": {
+            "id": 4,
+            "restored": 3
+          }
+        }
+      },
+      "key": "cancel-paid",
+      "json": {}
+    },
+    {
+      "id": "cancel-replay",
+      "source": "S7",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders/4/cancel",
+      "status": 200,
+      "body": {
+        "id": 4,
+        "restored": 3,
+        "replayed": true
+      },
+      "effect": null,
+      "key": "cancel-paid",
+      "json": {}
+    },
+    {
+      "id": "cancel-new-key",
+      "source": "S7",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders/4/cancel",
+      "status": 409,
+      "body": {
+        "detail": {
+          "code": "INVALID_STATE"
+        }
+      },
+      "effect": null,
+      "json": {},
+      "key": "cancel-again"
+    },
+    {
+      "id": "foreign-cancel",
+      "source": "S7",
+      "actor": "pavel",
+      "method": "POST",
+      "path": "/orders/3/cancel",
+      "status": 404,
+      "body": {
+        "detail": {
+          "code": "MISSING_TARGET"
+        }
+      },
+      "effect": null,
+      "json": {},
+      "key": "foreign-cancel"
+    },
+    {
+      "id": "staff-cancel-placed",
+      "source": "S7",
+      "actor": "sam",
+      "method": "POST",
+      "path": "/orders/3/cancel",
+      "status": 200,
+      "body": {
+        "id": 3,
+        "restored": 1,
+        "replayed": false
+      },
+      "effect": {
+        "patch": {
+          "id": 3,
+          "state": "CANCELLED"
+        },
+        "stocks": {
+          "5": 6
+        },
+        "receipt": {
+          "actor": 3,
+          "key": "cancel-staff",
+          "request_digest": "f01b484550861e94232818ff58cc7bdd1709870970a1ebbdb9ae37031a19ebee",
+          "result": {
+            "id": 3,
+            "restored": 1
+          }
+        }
+      },
+      "key": "cancel-staff",
+      "json": {}
+    },
+    {
+      "id": "direct-giveback",
+      "source": "S7",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/internal/giveBack",
+      "status": 404,
+      "body": {
+        "detail": {
+          "code": "NOT_EXPOSED"
+        }
+      },
+      "effect": null,
+      "json": {
+        "product": 1,
+        "qty": 5
+      }
+    },
+    {
+      "id": "direct-cancel",
+      "source": "S7",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/internal/cancel",
+      "status": 404,
+      "body": {
+        "detail": {
+          "code": "NOT_EXPOSED"
+        }
+      },
+      "effect": null,
+      "json": {
+        "order": 1
+      }
+    },
+    {
+      "id": "customer-receive",
+      "source": "S9",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/products/1/receive",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "qty": 5
+      },
+      "key": "recv-customer"
+    },
+    {
+      "id": "customer-cost-mask",
+      "source": "S9",
+      "actor": "olga",
+      "method": "GET",
+      "path": "/products?id=1",
+      "status": 200,
+      "body": [
+        {
+          "id": 1,
+          "sku": "A",
+          "stock": 7,
+          "price": 200,
+          "cost": null
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "staff-cost-visible",
+      "source": "S9",
+      "actor": "sam",
+      "method": "GET",
+      "path": "/products?id=1",
+      "status": 200,
+      "body": [
+        {
+          "id": 1,
+          "sku": "A",
+          "stock": 7,
+          "price": 200,
+          "cost": 120
+        }
+      ],
+      "effect": null
+    },
+    {
+      "id": "staff-receive",
+      "source": "S9",
+      "actor": "sam",
+      "method": "POST",
+      "path": "/products/1/receive",
+      "status": 200,
+      "body": {
+        "id": 1,
+        "replayed": false
+      },
+      "effect": {
+        "stocks": {
+          "1": 12
+        },
+        "receipt": {
+          "actor": 3,
+          "key": "recv-staff",
+          "request_digest": "7aaad658289c288b1616ecc4ff047a24596e372a8a3524bcb56eb70f2c848a89",
+          "result": {
+            "id": 1
+          }
+        }
+      },
+      "key": "recv-staff",
+      "json": {
+        "qty": 5
+      }
+    },
+    {
+      "id": "receive-zero",
+      "source": "S9",
+      "actor": "sam",
+      "method": "POST",
+      "path": "/products/1/receive",
+      "status": 422,
+      "body": {
+        "detail": {
+          "code": "INVALID"
+        }
+      },
+      "effect": null,
+      "json": {
+        "qty": 0
+      },
+      "key": "recv-zero"
+    },
+    {
+      "id": "forge-total",
+      "source": "S10",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "total": 1,
+        "paid": 0,
+        "state": "PLACED",
+        "reserved": false
+      },
+      "key": "forge-total"
+    },
+    {
+      "id": "forge-paid",
+      "source": "S10",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "total": 0,
+        "paid": 700,
+        "state": "PLACED",
+        "reserved": false
+      },
+      "key": "forge-paid"
+    },
+    {
+      "id": "forge-state",
+      "source": "S10",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "total": 0,
+        "paid": 0,
+        "state": "PAID",
+        "reserved": false
+      },
+      "key": "forge-state"
+    },
+    {
+      "id": "forge-reserved",
+      "source": "S10",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 1,
+        "total": 0,
+        "paid": 0,
+        "state": "PLACED",
+        "reserved": true
+      },
+      "key": "forge-reserved"
+    },
+    {
+      "id": "forge-owner",
+      "source": "S10",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders",
+      "status": 404,
+      "body": {
+        "detail": {
+          "code": "MISSING_TARGET"
+        }
+      },
+      "effect": null,
+      "json": {
+        "owner": 2,
+        "total": 0,
+        "paid": 0,
+        "state": "PLACED",
+        "reserved": false
+      },
+      "key": "forge-owner"
+    },
+    {
+      "id": "shipped-late-line",
+      "source": "S10",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/lines",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "order": 1,
+        "product": 2,
+        "qty": 1,
+        "unitPrice": 50
+      },
+      "key": "late-line"
+    },
+    {
+      "id": "direct-set-total",
+      "source": "S10",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/internal/setTotal",
+      "status": 404,
+      "body": {
+        "detail": {
+          "code": "NOT_EXPOSED"
+        }
+      },
+      "effect": null,
+      "json": {
+        "order": 1,
+        "total": 1
+      }
+    },
+    {
+      "id": "empty-unreserved",
+      "source": "S10",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders",
+      "status": 200,
+      "body": {
+        "id": 5,
+        "replayed": false
+      },
+      "effect": {
+        "order": {
+          "id": 5,
+          "owner": 1,
+          "total": 0,
+          "paid": 0,
+          "state": "PLACED",
+          "reserved": 0
+        },
+        "receipt": {
+          "actor": 1,
+          "key": "empty-order",
+          "request_digest": "9fdf7a03be84b51fbad406be784042be0ab2e6d67004f2a8baf2d17e1edab8e7",
+          "result": {
+            "id": 5
+          }
+        }
+      },
+      "key": "empty-order",
+      "json": {
+        "owner": 1,
+        "total": 0,
+        "paid": 0,
+        "state": "PLACED",
+        "reserved": false
+      }
+    },
+    {
+      "id": "empty-pay",
+      "source": "S10",
+      "actor": "gate",
+      "method": "POST",
+      "path": "/payment-callback",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "order": 5,
+        "ledgerAmount": 1,
+        "payAmount": 1,
+        "providerRef": "fake-empty"
+      },
+      "key": "empty-pay"
+    },
+    {
+      "id": "unreserved-draft",
+      "source": "S11",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders",
+      "status": 200,
+      "body": {
+        "id": 6,
+        "replayed": false
+      },
+      "effect": {
+        "order": {
+          "id": 6,
+          "owner": 1,
+          "total": 0,
+          "paid": 0,
+          "state": "PLACED",
+          "reserved": 0
+        },
+        "receipt": {
+          "actor": 1,
+          "key": "unreserved",
+          "request_digest": "9fdf7a03be84b51fbad406be784042be0ab2e6d67004f2a8baf2d17e1edab8e7",
+          "result": {
+            "id": 6
+          }
+        }
+      },
+      "key": "unreserved",
+      "json": {
+        "owner": 1,
+        "total": 0,
+        "paid": 0,
+        "state": "PLACED",
+        "reserved": false
+      }
+    },
+    {
+      "id": "unreserved-line",
+      "source": "S11",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/lines",
+      "status": 200,
+      "body": {
+        "id": 7,
+        "replayed": false
+      },
+      "effect": {
+        "lines": [
+          {
+            "id": 7,
+            "order": 6,
+            "product": 1,
+            "qty": 2,
+            "unitPrice": 200
+          }
+        ],
+        "receipt": {
+          "actor": 1,
+          "key": "unreserved-line",
+          "request_digest": "42cb3d64fee739891ff4de029af2919e7a91d7249305d386d8b160812c0b4916",
+          "result": {
+            "id": 7
+          }
+        }
+      },
+      "key": "unreserved-line",
+      "json": {
+        "order": 6,
+        "product": 1,
+        "qty": 2,
+        "unitPrice": 200
+      }
+    },
+    {
+      "id": "unreserved-no-restock",
+      "source": "S11",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders/6/cancel",
+      "status": 409,
+      "body": {
+        "detail": {
+          "code": "INVALID_STATE"
+        }
+      },
+      "effect": null,
+      "json": {},
+      "key": "unreserved-cancel"
+    },
+    {
+      "id": "free-reserved-checkout",
+      "source": "S11",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 200,
+      "body": {
+        "id": 7,
+        "total": 0,
+        "lines": 1,
+        "replayed": false
+      },
+      "effect": {
+        "order": {
+          "id": 7,
+          "owner": 1,
+          "total": 0,
+          "paid": 0,
+          "state": "PLACED",
+          "reserved": 1
+        },
+        "lines": [
+          {
+            "id": 8,
+            "order": 7,
+            "product": 7,
+            "qty": 1,
+            "unitPrice": 0
+          }
+        ],
+        "stocks": {
+          "7": 1
+        },
+        "receipt": {
+          "actor": 1,
+          "key": "free",
+          "request_digest": "2e86461f17b0f3e070b2636ffd76dd9b37877def5a3577b6933aaa96b651a514",
+          "result": {
+            "id": 7,
+            "total": 0,
+            "lines": 1
+          }
+        }
+      },
+      "key": "free",
+      "json": {
+        "owner": 1,
+        "product1": 7,
+        "qty1": 1,
+        "product2": null,
+        "qty2": null,
+        "product3": null,
+        "qty3": null
+      }
+    },
+    {
+      "id": "zero-total-finalized-line",
+      "source": "S11",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/lines",
+      "status": 403,
+      "body": {
+        "detail": {
+          "code": "FORBIDDEN"
+        }
+      },
+      "effect": null,
+      "json": {
+        "order": 7,
+        "product": 1,
+        "qty": 2,
+        "unitPrice": 200
+      },
+      "key": "free-late"
+    },
+    {
+      "id": "free-restock",
+      "source": "S11",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders/7/cancel",
+      "status": 200,
+      "body": {
+        "id": 7,
+        "restored": 1,
+        "replayed": false
+      },
+      "effect": {
+        "patch": {
+          "id": 7,
+          "state": "CANCELLED"
+        },
+        "stocks": {
+          "7": 2
+        },
+        "receipt": {
+          "actor": 1,
+          "key": "free-cancel",
+          "request_digest": "9efe93acfbd113205b218107b911714b7bb186a242265840a76850ce5c960c98",
+          "result": {
+            "id": 7,
+            "restored": 1
+          }
+        }
+      },
+      "key": "free-cancel",
+      "json": {}
+    },
+    {
+      "id": "late-payment-order",
+      "source": "S12",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 200,
+      "body": {
+        "id": 8,
+        "total": 200,
+        "lines": 2,
+        "replayed": false
+      },
+      "effect": {
+        "order": {
+          "id": 8,
+          "owner": 1,
+          "total": 200,
+          "paid": 0,
+          "state": "PLACED",
+          "reserved": 1
+        },
+        "lines": [
+          {
+            "id": 9,
+            "order": 8,
+            "product": 1,
+            "qty": 1,
+            "unitPrice": 200
+          },
+          {
+            "id": 10,
+            "order": 8,
+            "product": 7,
+            "qty": 1,
+            "unitPrice": 0
+          }
+        ],
+        "stocks": {
+          "1": 11,
+          "7": 1
+        },
+        "receipt": {
+          "actor": 1,
+          "key": "late-create",
+          "request_digest": "1f515f7f92ed874e43daa249da6d21d1d5ac67f60ccfc984ee98c909d6867453",
+          "result": {
+            "id": 8,
+            "total": 200,
+            "lines": 2
+          }
+        }
+      },
+      "key": "late-create",
+      "json": {
+        "owner": 1,
+        "product1": 7,
+        "qty1": 1,
+        "product2": 1,
+        "qty2": 1,
+        "product3": null,
+        "qty3": null
+      }
+    },
+    {
+      "id": "late-payment-cancel",
+      "source": "S12",
+      "actor": "olga",
+      "method": "POST",
+      "path": "/orders/8/cancel",
+      "status": 200,
+      "body": {
+        "id": 8,
+        "restored": 2,
+        "replayed": false
+      },
+      "effect": {
+        "patch": {
+          "id": 8,
+          "state": "CANCELLED"
+        },
+        "stocks": {
+          "1": 12,
+          "7": 2
+        },
+        "receipt": {
+          "actor": 1,
+          "key": "late-cancel",
+          "request_digest": "bc4c4670457937d19d667d6d63e179a52c1c0ac09ba7621f7ecc3791429f9e96",
+          "result": {
+            "id": 8,
+            "restored": 2
+          }
+        }
+      },
+      "key": "late-cancel",
+      "json": {}
+    },
+    {
+      "id": "cancelled-late-payment",
+      "source": "S12",
+      "actor": "gate",
+      "method": "POST",
+      "path": "/payment-callback",
+      "status": 409,
+      "body": {
+        "detail": {
+          "code": "INVALID_STATE"
+        }
+      },
+      "effect": null,
+      "json": {
+        "order": 8,
+        "ledgerAmount": 200,
+        "payAmount": 200,
+        "providerRef": "fake-late-cancelled"
+      },
+      "key": "late-pay"
+    },
+    {
+      "id": "cancelled-late-payment-repeat",
+      "source": "S12",
+      "actor": "gate",
+      "method": "POST",
+      "path": "/payment-callback",
+      "status": 409,
+      "body": {
+        "detail": {
+          "code": "INVALID_STATE"
+        }
+      },
+      "effect": null,
+      "json": {
+        "order": 8,
+        "ledgerAmount": 200,
+        "payAmount": 200,
+        "providerRef": "fake-late-cancelled"
+      },
+      "key": "late-pay"
+    },
+    {
+      "id": "foreign-cancelled-order",
+      "source": "S12",
+      "actor": "pavel",
+      "method": "GET",
+      "path": "/orders?id=8",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "foreign-cancelled-lines",
+      "source": "S12",
+      "actor": "pavel",
+      "method": "GET",
+      "path": "/lines?order=8",
+      "status": 200,
+      "body": [],
+      "effect": null
+    },
+    {
+      "id": "owner-cancelled-lines",
+      "source": "S12",
+      "actor": "olga",
+      "method": "GET",
+      "path": "/lines?order=8",
+      "status": 200,
+      "body": [
+        {
+          "id": 9,
+          "order": 8,
+          "product": 1,
+          "qty": 1,
+          "unitPrice": 200
+        },
+        {
+          "id": 10,
+          "order": 8,
+          "product": 7,
+          "qty": 1,
+          "unitPrice": 0
+        }
+      ],
+      "effect": null
+    }
+  ]
+}

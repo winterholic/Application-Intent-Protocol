@@ -1,0 +1,13 @@
+groups:
+  - name: aip-optional-queue-investigation
+    rules:
+      - alert: AIPQueueUnknownStateObserved
+        expr: sum by (job, instance) (aip_ops_sample_job_count{job="aip-queue-sample",status=~"running_unknown|cancel_requested_unknown"}) > 0
+        labels: {severity: investigation}
+        annotations:
+          summary: "Queue metadata unresolved; inspect native receipt/worker, do not infer safe retry."
+      - alert: AIPQueueSampleUnavailable
+        expr: up{job="aip-queue-sample"} == 0
+        labels: {severity: investigation}
+        annotations:
+          summary: "Configured optional queue sample scrape unavailable; inspect read-only sampling path."

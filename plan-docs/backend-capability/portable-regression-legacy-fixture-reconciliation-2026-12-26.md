@@ -1,0 +1,13 @@
+# Exact portable SDK regression and legacy fixture contract reconciliation — 2026-12-26
+
+Reviewed exact main `ff8642595d1b44cae7b5b069d9fb88b4a227bce9`. This extends the two new direct product fixes (object lifecycle admission and Python bounded streaming timeouts) from focused 52 and 33 tests to the broad supported portable regression.
+
+Root independently verified all 32 original test-file Git blobs against the current remote and executed the complete selected Node suite. Original actual **378/381**, three failures, zero skips. These are not new product regressions from the two recent fixes: the exact current SDK.md blob `b6dad7443f8d51c4dc0f442d6ee5ca39f40a267f` line 181 documents strict JSON original-data-property validation for generated extension/operation/writeExtension, with user-defined accessors refused. The current typed facade and current strict JSON regression already enforce that contract. The three legacy prototype tests instead treated getter-containing input as valid and required a getter call.
+
+The narrow test-only reconciliation preserves the original test intent: valid plain input is snapshotted before asynchronous caller mutation, sent/read output and wire identity remain exact, cache invalidation and pending journals remain checked. It adds explicit accessor refusal (WIRE.BAD_VALUE, getter not executed, no request/write reservation). It does not change SDK implementation, weaken the documented validation contract, remove tests, suppress assertions or add skips. Both wire formats retained. Exact candidates:
+- `prototype/tests/extension-sdk.test.mjs` `8590015409bfb974b24713cfd6cf7061d7751bf8` → `6b0ac5451be81a495a8d4b61ab468369ae0a4871`
+- `prototype/tests/write-extension-sdk.test.mjs` `6fff38a866c88138d21f1b0491930f3df3d7c1ac` → `9ebb959da4e751fd67fc998a8ca95995866210b4`
+
+Actual candidate selected tests17/17 in independent agent verification; root full exact 32-path suite **381/381**, zero failures/skips. The exact current Python direct classes, contract, compatibility, read SSE/query WS/event WS suite **181/181** separately passed (new three streaming cases included; three generated-binding methods and installed-consumer package smoke excluded from this direct run). Prior installed artifacts were verified separately; this is not a fresh native/managed/product-provider or current whole Cargo gate.
+
+Durable exact original test-path source pins, original red logs, candidate full output, Python direct logs and candidate source `libfile_d6f6e0f2094c8191b167a6b238a369e5` SHA-256 `b2449ef82b1f41f53eaa07e6aa24b37d3557216ea03abc68dfcfaafdbfdece44`. No WBS or release status changes.

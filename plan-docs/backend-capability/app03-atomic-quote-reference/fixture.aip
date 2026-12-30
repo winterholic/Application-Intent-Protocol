@@ -1,0 +1,39 @@
+// Synthetic nonfinancial units, ordinary native atomic order reservation.
+enum Role { OWNER, GATEWAY }
+enum Status { PENDING, RESERVED }
+resource Member {
+ fields { id: Id; role: Role }
+ rows read when id = actor or actor.role = GATEWAY
+}
+actor Member
+resource Stock {
+ fields { id: Id; available: Int(0..20); revision: Int(1..999999); unitQuote: Int(1..100) }
+ rows read when actor != null
+ expose read { select id, available, revision, unitQuote; filter id.eq; sort id; budget { rows 10; depth 1; cost 100; deadline 2s } }
+}
+resource CheckoutRequest {
+ fields { id: Id; owner: Member; stock: Stock; qty: Int(1..5) }
+ rows read when owner = actor or actor.role = GATEWAY
+ expose create { allow owner = actor and actor.role = OWNER; fields owner, stock, qty }
+ expose read { select id, owner, stock, qty; filter id.eq; sort id; budget { rows 10; depth 1; cost 100; deadline 2s } }
+}
+resource OrderUnit {
+ fields { id: Id; request: CheckoutRequest; owner: Member; stock: Stock; qty: Int(1..5); unitQuote: Int(1..100); quoteTotal: Int(1..500); expectedAvailable: Int(0..20); expectedRevision: Int(1..999999); state: Status }
+ unique request
+ rows read when owner = actor or actor.role = GATEWAY
+ expose create { allow actor.role = GATEWAY and state = PENDING and owner = request.owner and stock = request.stock and qty = request.qty and unitQuote = stock.unitQuote and expectedAvailable = stock.available and expectedRevision = stock.revision; fields request, owner, stock, qty, unitQuote, quoteTotal, expectedAvailable, expectedRevision, state }
+ transition reserve {
+   from state = PENDING and stock.available = expectedAvailable and stock.revision = expectedRevision and stock.available >= qty
+   allow actor.role = GATEWAY
+   to state = RESERVED
+   update Stock where id = this.stock and revision = this.expectedRevision and available = this.expectedAvailable { available = available - this.qty; revision = revision + 1 }
+   create ReservationReceipt { orderUnit = this.id; qty = qty; quoteTotal = quoteTotal }
+ }
+ expose apply reserve { target id; bulk maxRows 1 }
+ expose read { select id, request, owner, stock, qty, unitQuote, quoteTotal, expectedAvailable, expectedRevision, state; filter id.eq,request.eq; sort id; budget { rows 10; depth 1; cost 100; deadline 2s } }
+}
+resource ReservationReceipt {
+ fields { id: Id; orderUnit: OrderUnit; qty: Int(1..5); quoteTotal: Int(1..500) }
+ unique orderUnit
+ rows read when orderUnit.owner = actor or actor.role = GATEWAY
+}

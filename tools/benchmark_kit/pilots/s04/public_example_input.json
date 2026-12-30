@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "case_id": "public-rehearsal-example",
+      "phase": "initial",
+      "rooms": ["stage-public"],
+      "operations": [
+        {"request_id":"p01","kind":"hold","at":"2027-01-04T09:00:00Z","booking_id":"public-a","room":"stage-public","start":"2027-01-04T10:00:00Z","end":"2027-01-04T11:00:00Z"},
+        {"request_id":"p02","kind":"availability","at":"2027-01-04T09:00:01Z","room":"stage-public","start":"2027-01-04T11:00:00Z","end":"2027-01-04T12:00:00Z"},
+        {"request_id":"p03","kind":"availability","at":"2027-01-04T09:00:02Z","room":"stage-public","start":"2027-01-04T10:30:00Z","end":"2027-01-04T11:30:00Z"},
+        {"request_id":"p04","kind":"get","at":"2027-01-04T09:15:00Z","booking_id":"public-a"},
+        {"request_id":"p05","kind":"availability","at":"2027-01-04T09:15:00Z","room":"stage-public","start":"2027-01-04T10:30:00Z","end":"2027-01-04T11:30:00Z"}
+      ]
+    }
+  ]
+}

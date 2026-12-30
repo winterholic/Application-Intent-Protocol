@@ -1,0 +1,171 @@
+{
+  "four_direct": [
+    {
+      "workload": "SaaS",
+      "cases": 19,
+      "wire": 23,
+      "literal_response": 18,
+      "logical_response": 18,
+      "literal_business": 19,
+      "logical_business": 19,
+      "literal_both": 18,
+      "logical_both": 18,
+      "mismatches": [
+        "local-control-unauthenticated"
+      ]
+    },
+    {
+      "workload": "Community",
+      "cases": 68,
+      "wire": 68,
+      "literal_response": 65,
+      "logical_response": 65,
+      "literal_business": 68,
+      "logical_business": 68,
+      "literal_both": 65,
+      "logical_both": 65,
+      "mismatches": [
+        "relation-aggregate",
+        "moderator-sum",
+        "hidden-parent-nested"
+      ]
+    },
+    {
+      "workload": "Teamdocs",
+      "cases": 84,
+      "wire": 88,
+      "literal_response": 82,
+      "logical_response": 82,
+      "literal_business": 84,
+      "logical_business": 84,
+      "literal_both": 82,
+      "logical_both": 82,
+      "mismatches": [
+        "foreign-add",
+        "outsider-create"
+      ]
+    },
+    {
+      "workload": "Orders",
+      "cases": 21,
+      "wire": 21,
+      "literal_response": 15,
+      "logical_response": 19,
+      "literal_business": 3,
+      "logical_business": 21,
+      "literal_both": 3,
+      "logical_both": 19,
+      "mismatches": [
+        "forged-owner",
+        "anonymous-take"
+      ]
+    }
+  ],
+  "totals": {
+    "cases": 192,
+    "wire": 200,
+    "literal_response": 180,
+    "logical_response": 184,
+    "literal_business": 174,
+    "logical_business": 192,
+    "literal_both": 168,
+    "logical_both": 184
+  },
+  "orders_source_roles": {
+    "FastAPI": {
+      "backend_glue": 29,
+      "explicit_input_dto": 13,
+      "data_model_schema": 5,
+      "fixture_setup_seed": 3,
+      "mixed_policy_data_handler": 43,
+      "fixture_state_oracle": 5,
+      "test_scenario": 62
+    },
+    "Django": {
+      "backend_glue": 47,
+      "configuration_dependency_manifest": 4,
+      "data_model_schema": 38,
+      "fixture_setup_seed": 9,
+      "mixed_policy_data_handler": 48,
+      "fixture_state_oracle": 10,
+      "test_scenario": 62
+    },
+    "Nest": {
+      "backend_glue": 65,
+      "data_model_schema": 5,
+      "fixture_setup_seed": 3,
+      "mixed_policy_data_handler": 44,
+      "test_scenario": 76
+    },
+    "Spring": {
+      "backend_glue": 71,
+      "data_model_schema": 26,
+      "mixed_policy_data_handler": 54,
+      "fixture_setup_seed": 3,
+      "configuration_dependency_manifest": 26,
+      "test_scenario": 93
+    },
+    "normalized_shared": {
+      "test_scenario": 62
+    },
+    "AIP": {
+      "aip_definition": 29,
+      "fixture_setup_seed": 3,
+      "test_scenario": 123
+    }
+  },
+  "prior_order_storefront_markers": [
+    {
+      "workload": "orders",
+      "framework": "FastAPI",
+      "actual_markers": 21,
+      "sha256": "224c594809761bbb2113750a6ecb7368ea0e06bc58ee9f482517022659422d8c"
+    },
+    {
+      "workload": "orders",
+      "framework": "Django",
+      "actual_markers": 21,
+      "sha256": "a2b7546b688266f315df3999bd0567297bc24efb9e078fef0bb862ecf9b93e40"
+    },
+    {
+      "workload": "orders",
+      "framework": "Nest",
+      "actual_markers": 21,
+      "sha256": "66912426f1a0832ee20b12abfd138661c9553ed63a5b6411085014b25f09f939"
+    },
+    {
+      "workload": "orders",
+      "framework": "Spring",
+      "actual_markers": 21,
+      "sha256": "0bfd8aca9a42952221f8431b762726b28a01bd6af1889e993c1dfc6f1ff75e8c"
+    },
+    {
+      "workload": "storefront",
+      "framework": "FastAPI",
+      "actual_markers": 76,
+      "sha256": "4152e4116d8a495d20397947de15129b155f6f8e2f9592809424d9b2ca5cebe9"
+    },
+    {
+      "workload": "storefront",
+      "framework": "Django",
+      "actual_markers": 76,
+      "sha256": "3fe028c9cd252f40a2553bdfffac7ba27174944191907e3750a3434918b75adf"
+    },
+    {
+      "workload": "storefront",
+      "framework": "Nest",
+      "actual_markers": 76,
+      "sha256": "1b4c9c3bc4718cca49fe9df0cdee27b3c8dd37de76d72e130f00879d30402104"
+    },
+    {
+      "workload": "storefront",
+      "framework": "Spring",
+      "actual_markers": 76,
+      "sha256": "7a1b955b0f3e5e6b8d22cfa93f7c8758851cbdcb64788a11e3574f8ef298e84d"
+    }
+  ],
+  "prior_three_independent_marker_count": 684,
+  "prior_all_five_framework_markers": 1072,
+  "storefront_native_not_run": 76,
+  "scope": "fixture-only source inventory; native direct compared, no timing/token/LOC-equivalence or WBS promotion"
+}

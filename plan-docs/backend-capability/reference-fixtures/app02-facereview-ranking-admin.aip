@@ -1,0 +1,50 @@
+// Narrow ordinary read/role projection of exact checked-in FaceReview port; no worker/Mongo.
+actor User
+predicate isAdmin(a: User) = a.role in (ADMIN, SUPER_ADMIN) and a.is_deleted = false
+predicate active(a: User) = a.is_deleted = false
+access activeUserOrGuest(a: User) = true
+access adminOnly(a: User) = isAdmin(a)
+enum Role { GENERAL, ADMIN, SUPER_ADMIN }
+enum Genre { drama, eating, travel, cook, show, information, game, sports, music, animal, beauty, comedy, horror, exercise, vlog, etc }
+resource User {
+ fields { id: Uuid; role: Role; is_deleted: Bool?; created_at: Time; updated_at: Time }
+ rows read when (id = actor and active(actor)) or isAdmin(actor)
+ transition changeRole {
+   allow actor.role = SUPER_ADMIN
+   from is_deleted = false
+   patch role
+   to updated_at = now
+ }
+ expose apply changeRole { target id; bulk maxRows 1 }
+ expose read { select id, role, is_deleted, created_at; filter id.eq, role.eq, is_deleted.eq; sort created_at, id; budget { rows 100; depth 1; cost 1000; deadline 2s; offset 100000 } }
+}
+resource Video {
+ fields { id: Uuid; youtube_url: Text(1..50); title: Text(1..255); category: Genre; view_count: Int(0..1000000000); is_deleted: Bool?; created_at: Time; updated_at: Time }
+ rows read when is_deleted = false and (actor = null or active(actor))
+ transition remove { allow isAdmin(actor); from true; to is_deleted = true, updated_at = now; repeat unchanged }
+ expose apply remove { target id; bulk maxRows 1 }
+ expose read { select id, youtube_url, title, category, view_count, created_at, likeCount; filter id.eq, id.in, category.eq, title.like, youtube_url.eq, youtube_url.in; sort created_at, id, view_count; budget { rows 100; depth 1; cost 1000; deadline 2s; offset 100000; cursor } }
+ aggregate likeCount: Int {
+   source VideoLike
+   sourceAccess activeUserOrGuest(actor)
+   groupKey video
+   callerFilter none
+   rowOutput none
+   release count
+ }
+ aggregate categoryViews: Int {
+   input { category: Genre }
+   source Video
+   sourceAccess adminOnly(actor)
+   where isAdmin(actor) and is_deleted = false and category = input.category
+   callerFilter none
+   rowOutput none
+   release sum(view_count)
+ }
+ expose aggregate categoryViews
+}
+resource VideoLike {
+ fields { id: Uuid; video: Video; user: User; created_at: Time }
+ rows read when user = actor and active(actor)
+ expose read { select id, video, user, created_at; refIds video, user; filter video.eq; sort created_at, id; budget { rows 100; depth 1; cost 1000; deadline 2s; offset 100000 } }
+}

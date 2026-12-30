@@ -1,0 +1,67 @@
+# cargo-deny policy. Run per lock file (the workspace and each spike have their own):
+#   cargo deny --manifest-path <Cargo.toml> check
+# tools/dependency-check.sh runs the same set that CI runs.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+# A yanked release must not be built from; an unmaintained advisory on a workspace dependency is a failure too.
+yanked = "deny"
+unmaintained = "workspace"
+ignore = [
+    # Marvin timing attack on RSA private-key operations (PKCS#1 v1.5 decryption and signing). There is no fixed version.
+    # jsonwebtoken's rust_crypto backend pulls `rsa`, but AIP only VERIFIES RS256 signatures with public keys from a JWKS;
+    # no private-key operation runs in the service. The dev-dependency in aip-auth signs test tokens with throwaway keys.
+    # Revisit when jsonwebtoken offers a verify-only RSA backend, or when `rsa` ships the constant-time fix.
+    { id = "RUSTSEC-2023-0071", reason = "rsa is used only to verify RS256 signatures with public keys; the attack needs private-key operations" },
+    # chrono and chrono-tz: "unmaintained" (informational) advisories assigned 2026-11-17 to every version, announcement
+    # https://github.com/chronotope/chrono/issues/1768 (soft-deprecation; the issue was opened 2026-01-22). They are not vulnerabilities and
+    # no fixed version exists, so the Dependencies workflow turned red on an unchanged lock file. chrono sits under tokio-postgres
+    # (`with-chrono-0_4`), aip-runtime (RFC 3339 parsing and token expiry clocks), spike-v2-read and spike-v6-transport. Replacing it
+    # (jiff or time) touches timestamp/timezone handling in several engines and is a 1.1 item, not a 1.0 dependency bump.
+    # Revisit when the advisory is withdrawn, a maintained successor lands in tokio-postgres, or by 2027-03-01, whichever is first.
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, not vulnerable; no fixed version; replacement scheduled for 1.1" },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz is unmaintained, not vulnerable; no fixed version; replacement scheduled for 1.1" },
+]
+
+[licenses]
+version = 2
+# The repository's own crates carry the placeholder license UNLICENSED until the license is decided (docs/DECISIONS.md),
+# and are marked publish = false; only third-party crates are checked against the allow list.
+private = { ignore = true }
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+    "CDLA-Permissive-2.0",
+    "OpenSSL",
+]
+confidence-threshold = 0.9
+
+# Redis's transitive hash implementation declares the Boost Software License 1.0.
+# Checked the locked crate's LICENSE against https://spdx.org/licenses/BSL-1.0.html.
+# Keep this scoped to the reviewed package version; other BSL crates stay denied.
+[[licenses.exceptions]]
+name = "xxhash-rust"
+version = "=0.8.19"
+allow = ["BSL-1.0"]
+
+[bans]
+# Duplicate versions come from the transitive tree of tokio, rustls and chrono; they are reported, not blocked.
+multiple-versions = "warn"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

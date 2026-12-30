@@ -1,0 +1,376 @@
+{
+  "kind": "archive-log-reconciliation-not-new-execution",
+  "wbsBlob": "41ee7769fac0e6e85aa3c64be6284f6aaa31d888",
+  "workloadBasis": "3af20bff90e8e179f794501f7a6ae7682d868e06",
+  "workloads": {
+    "saas": {
+      "cases": 19,
+      "manifest": {
+        "path": "cases.json",
+        "blob": "97e02e7c7049ff9308dee55a14141976f96c0b23",
+        "sha256": "7610cf4bef5ca86d16a3817281097fe72176fa61e605244a640668b367a3274a"
+      },
+      "oracle": {
+        "path": "contract_runner.py",
+        "blob": "bbe57151dd31cb523c51e69b58d34eccbb681f81",
+        "sha256": "aad6342730226ddb36aec5a0b24fb4d1ca16144bbe4c765a20706d141475f262"
+      },
+      "source_pins": {
+        "product/tests/fixtures/expr-apps/saas/workspace.aip": "6fb0b40cb5bbc85204293cbd31b1d78e93ca07a7",
+        "product/tests/fixtures/expr-apps/saas/seed.sql": "9f87e3ae46e8aa133e9583eb9e617c55c5505d1d",
+        "product/tests/fixtures/expr-apps/saas/scenario.py": "ad5aa1d2eb99fa5a00c706b6b87ed65e55ec356b",
+        "product/tests/fixtures/expr-apps/lib/required-scenarios.mjs": "74f13b15b9a06c70861243096400a7c23fdc5e9d",
+        "plan-docs/backend-capability/scenarios.md": "cdd6b1d35e8e445831007686f75d6abbb2b7ba55",
+        "plan-docs/backend-capability/g07-scenario-links.json": "0a03bfc43b9f7e871c43514827c0afb994ea49fd"
+      },
+      "frameworks": [
+        {
+          "framework": "FastAPI",
+          "archive": "AIP-G06-SaaS-baseline-3af20bff.zip",
+          "libraryId": "libfile_102c86ae310c81918213bcc27a0f1b2a",
+          "archiveBytes": 66125,
+          "archiveSha256": "8bd013d17110110f0a6ec5ff4ffd8e3328e940ac59e107b552f5973fa4c4eda9",
+          "actualLog": "run.log",
+          "actualLogSha256": "6feb79dda7e09c15e5bdad8be7e577c5a1104fbab37617ea23fac1fb2ded4081",
+          "actualSequentialPass": 19,
+          "extras": []
+        },
+        {
+          "framework": "Django",
+          "archive": "AIP-G06-Django-LTS.zip",
+          "libraryId": "libfile_192bcccd8e588191a2c6d8ca898dc4f7",
+          "archiveBytes": 11607,
+          "archiveSha256": "fa6b6a80211584fb40dc4e863c22f3df9d9ec09461b04d4072e41ad79b6fc236",
+          "actualLog": "django-lts/run.log",
+          "actualLogSha256": "9ca3435d7cc4bf48c06055c0804c7cd7088d1f719abc7e8bf08568addb00e53e",
+          "actualSequentialPass": 19,
+          "extras": []
+        },
+        {
+          "framework": "NestJS",
+          "archive": "AIP-G06-Nest.zip",
+          "libraryId": "libfile_33152e9082bc81918f54c2cc77be1087",
+          "archiveBytes": 22037,
+          "archiveSha256": "1786ede19ffee1e255f1cccd81a9ef7d349adb65a57a55574f57dd48d9922b9c",
+          "actualLog": "nest/run.log",
+          "actualLogSha256": "5eb1925c38353723b1d1d292734a92a5f1977fe6cb4a23a5518fd8297d0e8068",
+          "actualSequentialPass": 19,
+          "extras": []
+        },
+        {
+          "framework": "Spring Boot/JPA",
+          "archive": "AIP-G06-Spring.zip",
+          "libraryId": "libfile_fd54a5371bf4819183651dfe7361e597",
+          "archiveBytes": 61985,
+          "archiveSha256": "bc8553b48484e69413f66f61c637ef8344e0a48fc59468f83c762b20496d5c9d",
+          "actualLog": "spring/ecj-run2.log",
+          "actualLogSha256": "a018eb2f8bff4292e4b1c55db12175efcdc9153528771a68631779c96312a386",
+          "actualSequentialPass": 19,
+          "extras": []
+        }
+      ]
+    },
+    "community": {
+      "cases": 68,
+      "manifest": {
+        "path": "community/cases.json",
+        "blob": "2734c2dbe48d107e7d638c2d90ebbfb45d6c93e5",
+        "sha256": "89d876fd2de34302dc67c95fc67e78fff90974d6e2ef7a8b72b7213e760e1da6"
+      },
+      "oracle": {
+        "path": "community/contract.py",
+        "blob": "687e1cef87a85ebc9be46f77a111b97a2f7a9e75",
+        "sha256": "2ef4f7e81b8b3f7e5870b5d3e38e14b3c482bfd10924b76e4e39be8aa0fc7469"
+      },
+      "source_pins": {
+        "community.aip": "751c8d9351b6e88d75772f78d80a9934a0966a22",
+        "scenario.py": "9c788d54ab1a977eaf92086a40de300c9df00de2",
+        "scenario.ts": "cb9d6f68184bd05ef94ab5cb34259c96fc6f11d6",
+        "seed.sql": "86a7d4d4f61834373bac8bb8d980466b4d5cd4df"
+      },
+      "frameworks": [
+        {
+          "framework": "FastAPI",
+          "archive": "AIP-G06-Community-FastAPI.zip",
+          "libraryId": "libfile_f06da9a2bbe08191a60aefb2eeaf39a8",
+          "archiveBytes": 13610,
+          "archiveSha256": "26b05595bf2b331f46fb9523131af4d8c2efbc0135ac2dcc56f038b14be72d47",
+          "actualLog": "community/run.log",
+          "actualLogSha256": "6eeb06ca6b5ca325278a8af0c2f8cd61e70063beb7b64e3b10a211f03f34c8f9",
+          "actualSequentialPass": 68,
+          "extras": []
+        },
+        {
+          "framework": "Django",
+          "archive": "AIP-G06-Community-Django.zip",
+          "libraryId": "libfile_e36a561c803c81919db7eb5c60df3d8c",
+          "archiveBytes": 14945,
+          "archiveSha256": "e91aba86b9d7a1dc0f22512826e4fb3fcb2ef5bfdfa771cd61ba63910e189764",
+          "actualLog": "community/django-first-run.log",
+          "actualLogSha256": "464df7ddbc6bf7d733022e0960b0b559ff127bbbae4f72b6d026f5e475689964",
+          "actualSequentialPass": 68,
+          "extras": []
+        },
+        {
+          "framework": "NestJS",
+          "archive": "AIP-G06-Community-Nest.zip",
+          "libraryId": "libfile_af00462cac2081918af9692fd0ea15f5",
+          "archiveBytes": 26428,
+          "archiveSha256": "117de0aa19c27450ccb7f3390e97f244725a538982fb4324c1f3819177488286",
+          "actualLog": "community/nest-first-run.log",
+          "actualLogSha256": "f8b3770c674512e250d5f7dd8648229aef6880c0d034d2d41a9ef7bad0d5131c",
+          "actualSequentialPass": 68,
+          "extras": []
+        },
+        {
+          "framework": "Spring Boot/JPA",
+          "archive": "AIP-G06-Community-Spring.zip",
+          "libraryId": "libfile_d653b73dad5081919b0b5649b422646c",
+          "archiveBytes": 102354,
+          "archiveSha256": "206716d1e4dd79d8d8ddfc9cd978d477b356e7a0b872969d19f8708ce1b8a596",
+          "actualLog": "community/spring/first-run.log",
+          "actualLogSha256": "56b92800de2e1ac3ca94dd44308e043b24dac47389d552a3da222d4b1d576197",
+          "actualSequentialPass": 68,
+          "extras": []
+        }
+      ]
+    },
+    "teamdocs": {
+      "cases": 84,
+      "manifest": {
+        "path": "teamdocs/cases.json",
+        "blob": "2562cae19a6cb6c2431fe54b22ed228180145b05",
+        "sha256": "c8feb1e0848736e7c0872b92059389db19424d4fe66951862885941d22ea9c71"
+      },
+      "oracle": {
+        "path": "teamdocs/contract.py",
+        "blob": "2b6c3ea802283e854e9b42197814de55950487f9",
+        "sha256": "d4fc426a65bb16e27e923efd1f821e2c5d7614e4cb5177721acdf729f9a486a3"
+      },
+      "source_pins": {
+        "basis": "3af20bff90e8e179f794501f7a6ae7682d868e06",
+        "teamdocs.aip": "9fd5c875f444f7fb0212f055f1b25dfd3151c0ce",
+        "scenario.ts": "d50b7b88a96480d75ab14d87b27245ed27cf79dc",
+        "seed.sql": "57d896b20fb02d58a5e1cb5f57ceb3c4a8fabf9a"
+      },
+      "frameworks": [
+        {
+          "framework": "FastAPI",
+          "archive": "AIP-G06-Teamdocs-FastAPI.zip",
+          "libraryId": "libfile_013692c3000481919dfc0fb96b4fc2c3",
+          "archiveBytes": 17741,
+          "archiveSha256": "f66cbd90e23821c5bfec41e6c23bd4eeb26f2e1a621e3c35d4dbb9eba6d3ca50",
+          "actualLog": "teamdocs/run.log",
+          "actualLogSha256": "9ce3b8737048f77aa0dc2c3cf63812274f79989e3fabace098b709844cef0289",
+          "actualSequentialPass": 84,
+          "extras": []
+        },
+        {
+          "framework": "Django",
+          "archive": "AIP-G06-Teamdocs-Django.zip",
+          "libraryId": "libfile_d7996c8d005881918cae2c5d8d557329",
+          "archiveBytes": 15820,
+          "archiveSha256": "504e9436806d87e595c0ae912244b673cda07628a7697e3ac476fc75115ad14d",
+          "actualLog": "teamdocs/django-first-run.log",
+          "actualLogSha256": "27974edcf131cda21da1234bf8e1145a519d056404b300e4ec9b2003bfba8c3a",
+          "actualSequentialPass": 84,
+          "extras": []
+        },
+        {
+          "framework": "NestJS",
+          "archive": "AIP-G06-Teamdocs-Nest.zip",
+          "libraryId": "libfile_6f397e9adf9481918932e540c09e20ec",
+          "archiveBytes": 27038,
+          "archiveSha256": "5fe4feccbe3f23af4f9ffc1d9dcfb628e3e825f323cde8449781ea48c4bb6391",
+          "actualLog": "teamdocs/nest-first-run.log",
+          "actualLogSha256": "02366bc7daf9ab63a216129cd40f0bb604645eb67f72dabfc9752c970f52a8aa",
+          "actualSequentialPass": 84,
+          "extras": []
+        },
+        {
+          "framework": "Spring Boot/JPA",
+          "archive": "AIP-G06-Teamdocs-Spring.zip",
+          "libraryId": "libfile_1684f123eb0081919fa1b32f69861075",
+          "archiveBytes": 104372,
+          "archiveSha256": "d398101b0966f3d3ec8a2c337eaf623ea12b1106916890967c8e52aa8f9bf067",
+          "actualLog": "teamdocs/spring/first-run.log",
+          "actualLogSha256": "f4a046a2a7ba2e03c4b932af4768670293aed34f79f3f2620b5f9ff95504310e",
+          "actualSequentialPass": 84,
+          "extras": []
+        }
+      ]
+    },
+    "orders": {
+      "cases": 21,
+      "manifest": {
+        "path": "orders/cases.json",
+        "blob": "c34af6a7773cd6479dbb36fefec1876f8fc42dbb",
+        "sha256": "a7133c2a6be0222f054b63ab34a05fadd8bff1a8349580ba98d2b7a8b2d971b5"
+      },
+      "oracle": {
+        "path": "orders/contract.py",
+        "blob": "d8ece86e9cfc949349edce85eaadd70a41ec2790",
+        "sha256": "8b80698cffa4c50f236509517b0ffd82b0cfdedcd811cd0db01c3255711fba8c"
+      },
+      "source_pins": {
+        "basis": "3af20bff90e8e179f794501f7a6ae7682d868e06",
+        "orders.target.aip": "280393b7c988a3a7f2439df29c4d7cb789f80c99",
+        "scenario.target-a.ts": "d0bddb0612c70ab89703dbba05147763233f53b8",
+        "seed.sql": "7348f2634f2855421dda5a98a338c34f7c1846e7"
+      },
+      "frameworks": [
+        {
+          "framework": "FastAPI",
+          "archive": "AIP-G06-Orders-FastAPI.zip",
+          "libraryId": "libfile_6e81f43cde14819182c299f7b6d91a69",
+          "archiveBytes": 11346,
+          "archiveSha256": "d905524b79be4da6aecd7bc076b685c3a5e1f6be0449a7e86e7dacab6b068436",
+          "actualLog": "orders/run.log",
+          "actualLogSha256": "224c594809761bbb2113750a6ecb7368ea0e06bc58ee9f482517022659422d8c",
+          "actualSequentialPass": 21,
+          "extras": [
+            "A7 lines-first: six simultaneous arrivals,2 success/4 refusal",
+            "A7 take-first: six simultaneous arrivals,2 success/4 refusal"
+          ]
+        },
+        {
+          "framework": "Django",
+          "archive": "AIP-G06-Orders-Django.zip",
+          "libraryId": "libfile_a2c7972148948191b7897581260cf10c",
+          "archiveBytes": 13245,
+          "archiveSha256": "ec5f226752c99baf0c6a19264b7413ac58ec05d7e4c842541a441f6291f2c603",
+          "actualLog": "orders/django-first-run.log",
+          "actualLogSha256": "a2b7546b688266f315df3999bd0567297bc24efb9e078fef0bb862ecf9b93e40",
+          "actualSequentialPass": 21,
+          "extras": [
+            "A7 lines-first: six simultaneous arrivals,2 success/4 refusal",
+            "A7 take-first: six simultaneous arrivals,2 success/4 refusal"
+          ]
+        },
+        {
+          "framework": "NestJS",
+          "archive": "AIP-G06-Orders-Nest.zip",
+          "libraryId": "libfile_9803f7f0cf2c8191b7d2fbae30efbdca",
+          "archiveBytes": 24634,
+          "archiveSha256": "84c5559f2048f27fa8977ad5a6607b7665eb74c974896b8d8dfa23a40eed8065",
+          "actualLog": "orders/nest-first-run.log",
+          "actualLogSha256": "66912426f1a0832ee20b12abfd138661c9553ed63a5b6411085014b25f09f939",
+          "actualSequentialPass": 21,
+          "extras": [
+            "A7 lines-first: six simultaneous arrivals,2 success/4 refusal",
+            "A7 take-first: six simultaneous arrivals,2 success/4 refusal"
+          ]
+        },
+        {
+          "framework": "Spring Boot/JPA",
+          "archive": "AIP-G06-Orders-Spring.zip",
+          "libraryId": "libfile_e877a54398808191b3580b05ea2826db",
+          "archiveBytes": 99124,
+          "archiveSha256": "95daf78178af412931935f8a9262fe610c22be7b65e1f680b9ed1f2cd7fa03bf",
+          "actualLog": "orders/spring/first-run.log",
+          "actualLogSha256": "0bfd8aca9a42952221f8431b762726b28a01bd6af1889e993c1dfc6f1ff75e8c",
+          "actualSequentialPass": 21,
+          "extras": [
+            "A7 lines-first: six simultaneous arrivals,2 success/4 refusal",
+            "A7 take-first: six simultaneous arrivals,2 success/4 refusal"
+          ]
+        }
+      ]
+    },
+    "storefront": {
+      "cases": 76,
+      "manifest": {
+        "path": "storefront/cases.json",
+        "blob": "985694a8de85fed374fccdb12395e9580183de6d",
+        "sha256": "f0a9a47bea2643a0d02cbbaef2554d3d5f30c07263d025816121de69c180073d"
+      },
+      "oracle": {
+        "path": "storefront/contract.py",
+        "blob": "0d08462c8a2420a5e31701439a8f27caf7dd6807",
+        "sha256": "fb7b3a4861bd6f30079364ad121ffd53ef296b948f650cb1afc875b84be857a1"
+      },
+      "source_pins": {
+        "basis": "3af20bff90e8e179f794501f7a6ae7682d868e06",
+        "storefront.aip": "4b96eeaa5703dcc7210e8a8f664cda7eb82908d4",
+        "scenario.ts": "c41dfcf091fa7e8acdc92ffccdc27e07f2152468",
+        "seed.sql": "215edca9cedc96d1befcb3dd35f794078f6cf802",
+        "extensions/storefront.mjs": "6a534a191e6d1548066a2922331458e100d9329c"
+      },
+      "frameworks": [
+        {
+          "framework": "FastAPI",
+          "archive": "AIP-G06-Storefront-FastAPI.zip",
+          "libraryId": "libfile_611bd29c5a5481918e811174c6f83bb2",
+          "archiveBytes": 18279,
+          "archiveSha256": "b1ae8b43a2f01245ef43bd811336e594287fb51a7863c7f776d508cbdf08a48f",
+          "actualLog": "storefront/run.log",
+          "actualLogSha256": "4152e4116d8a495d20397947de15129b155f6f8e2f9592809424d9b2ca5cebe9",
+          "actualSequentialPass": 76,
+          "extras": [
+            "S8a separate concurrent arrival group",
+            "S8b separate concurrent arrival group",
+            "S8c separate concurrent arrival group",
+            "local lost-ack explicit receipt reconciliation, no retry"
+          ]
+        },
+        {
+          "framework": "Django",
+          "archive": "AIP-G06-Storefront-Django.zip",
+          "libraryId": "libfile_4cf11fc0bba081918d33b3bbd1b45afa",
+          "archiveBytes": 20085,
+          "archiveSha256": "9e29de2f1ef91400d6b6d6b295d9fd1ce373de769f0c24a72c407ea9237e2afc",
+          "actualLog": "storefront/django-first-run.log",
+          "actualLogSha256": "3fe028c9cd252f40a2553bdfffac7ba27174944191907e3750a3434918b75adf",
+          "actualSequentialPass": 76,
+          "extras": [
+            "S8a separate concurrent arrival group",
+            "S8b separate concurrent arrival group",
+            "S8c separate concurrent arrival group",
+            "local lost-ack explicit receipt reconciliation, no retry"
+          ]
+        },
+        {
+          "framework": "NestJS",
+          "archive": "AIP-G06-Storefront-Nest.zip",
+          "libraryId": "libfile_7bf8db23672c8191b0ce88abfbe5a12d",
+          "archiveBytes": 31482,
+          "archiveSha256": "2489e0643df0e373fec8aaefee15387b465c2e30168fecf6bb053db4813ff546",
+          "actualLog": "storefront/nest-first-run.log",
+          "actualLogSha256": "1b4c9c3bc4718cca49fe9df0cdee27b3c8dd37de76d72e130f00879d30402104",
+          "actualSequentialPass": 76,
+          "extras": [
+            "S8a separate concurrent arrival group",
+            "S8b separate concurrent arrival group",
+            "S8c separate concurrent arrival group",
+            "local lost-ack explicit receipt reconciliation, no retry"
+          ]
+        },
+        {
+          "framework": "Spring Boot/JPA",
+          "archive": "AIP-G06-Storefront-Spring.zip",
+          "libraryId": "libfile_8411fb65290881919138d68c97e7d6ab",
+          "archiveBytes": 115948,
+          "archiveSha256": "8c639368c134967bf63cc75e42dee0f7f7030322afa738c545654fd30e1f9abd",
+          "actualLog": "storefront/spring/first-run.log",
+          "actualLogSha256": "7a1b955b0f3e5e6b8d22cfa93f7c8758851cbdcb64788a11e3574f8ef298e84d",
+          "actualSequentialPass": 76,
+          "extras": [
+            "S8a separate concurrent arrival group",
+            "S8b separate concurrent arrival group",
+            "S8c separate concurrent arrival group",
+            "local lost-ack explicit receipt reconciliation, no retry"
+          ]
+        }
+      ]
+    }
+  },
+  "frameworkSequentialExecuted": {
+    "FastAPI": 268,
+    "Django": 268,
+    "NestJS": 268,
+    "Spring Boot/JPA": 268
+  },
+  "uniqueNormalizedCases": 268,
+  "frameworkCaseExecutions": 1072,
+  "frameworkCells": 20
+}

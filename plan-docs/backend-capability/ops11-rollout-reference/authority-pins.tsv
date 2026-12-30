@@ -1,0 +1,5 @@
+crates/aip-service/src/lib.rs	918381d91b9469d7b60302a060c696e312e1d136	918381d91b9469d7b60302a060c696e312e1d136	True
+crates/aip-execution/src/jobs.rs	7fca2f12842ae7976e82994cb225caec4c0d03d9	7fca2f12842ae7976e82994cb225caec4c0d03d9	True
+spikes/spike-v6-transport/src/durable.rs	dfab05e5a1a2ca430f348ff09819d0e93a67345a	dfab05e5a1a2ca430f348ff09819d0e93a67345a	True
+product/OPERATIONS-RUNBOOK.md	9e167acac24f14a5831336412acdbdb7ee7c867b	9e167acac24f14a5831336412acdbdb7ee7c867b	True
+plan-docs/backend-capability/ops11-config-native-2026-12-25.md	9c6fdaff127d152bab67d5af0d8572f1941d926b	9c6fdaff127d152bab67d5af0d8572f1941d926b	True

@@ -1,0 +1,212 @@
+{
+  "readCalls": [
+    {
+      "file": "orders-shopb.mjs",
+      "function": "placeAtomic",
+      "line": 4,
+      "read": "Product",
+      "fields": [
+        "id",
+        "price",
+        "stock"
+      ],
+      "filterShape": [
+        {
+          "field": "id",
+          "op": "eq"
+        }
+      ],
+      "mixedEffects": true,
+      "kind": "candidate-structural-only",
+      "replacementEligible": false
+    },
+    {
+      "file": "storefront.mjs",
+      "function": "checkout",
+      "line": 25,
+      "read": "Product",
+      "fields": [
+        "id",
+        "price",
+        "stock"
+      ],
+      "filterShape": [
+        {
+          "field": "id",
+          "op": "in"
+        }
+      ],
+      "mixedEffects": true,
+      "kind": "candidate-structural-only",
+      "replacementEligible": false
+    },
+    {
+      "file": "storefront.mjs",
+      "function": "cancelAndRestock",
+      "line": 50,
+      "read": "OrderLine",
+      "fields": [
+        "id",
+        "product",
+        "qty"
+      ],
+      "filterShape": [
+        {
+          "field": "order",
+          "op": "eq"
+        }
+      ],
+      "mixedEffects": true,
+      "kind": "candidate-structural-only",
+      "replacementEligible": false
+    }
+  ],
+  "transitionCalls": [
+    {
+      "file": "orders-shopb.mjs",
+      "function": "placeAtomic",
+      "line": 11,
+      "resource": "Product",
+      "transition": "take",
+      "kind": "existing-declared-transition-use",
+      "replacementEligible": false
+    },
+    {
+      "file": "orders-shopb.mjs",
+      "function": "placeAtomic",
+      "line": 14,
+      "resource": "Order",
+      "transition": "settle",
+      "kind": "existing-declared-transition-use",
+      "replacementEligible": false
+    },
+    {
+      "file": "storefront.mjs",
+      "function": "checkout",
+      "line": 35,
+      "resource": "Product",
+      "transition": "take",
+      "kind": "existing-declared-transition-use",
+      "replacementEligible": false
+    },
+    {
+      "file": "storefront.mjs",
+      "function": "checkout",
+      "line": 42,
+      "resource": "Order",
+      "transition": "setTotal",
+      "kind": "existing-declared-transition-use",
+      "replacementEligible": false
+    },
+    {
+      "file": "storefront.mjs",
+      "function": "cancelAndRestock",
+      "line": 49,
+      "resource": "Order",
+      "transition": "cancel",
+      "kind": "existing-declared-transition-use",
+      "replacementEligible": false
+    },
+    {
+      "file": "storefront.mjs",
+      "function": "cancelAndRestock",
+      "line": 55,
+      "resource": "Product",
+      "transition": "giveBack",
+      "kind": "existing-declared-transition-use",
+      "replacementEligible": false
+    }
+  ],
+  "structuralReadGroups": [
+    [
+      {
+        "file": "orders-shopb.mjs",
+        "function": "placeAtomic",
+        "line": 4,
+        "read": "Product",
+        "fields": [
+          "id",
+          "price",
+          "stock"
+        ],
+        "filterShape": [
+          {
+            "field": "id",
+            "op": "eq"
+          }
+        ],
+        "mixedEffects": true,
+        "kind": "candidate-structural-only",
+        "replacementEligible": false
+      },
+      {
+        "file": "storefront.mjs",
+        "function": "checkout",
+        "line": 25,
+        "read": "Product",
+        "fields": [
+          "id",
+          "price",
+          "stock"
+        ],
+        "filterShape": [
+          {
+            "field": "id",
+            "op": "in"
+          }
+        ],
+        "mixedEffects": true,
+        "kind": "candidate-structural-only",
+        "replacementEligible": false
+      }
+    ]
+  ],
+  "existingTransitionReuseGroups": [
+    [
+      {
+        "file": "orders-shopb.mjs",
+        "function": "placeAtomic",
+        "line": 11,
+        "resource": "Product",
+        "transition": "take",
+        "kind": "existing-declared-transition-use",
+        "replacementEligible": false
+      },
+      {
+        "file": "storefront.mjs",
+        "function": "checkout",
+        "line": 35,
+        "resource": "Product",
+        "transition": "take",
+        "kind": "existing-declared-transition-use",
+        "replacementEligible": false
+      }
+    ]
+  ],
+  "mixedEffectFunctions": [
+    {
+      "file": "orders-shopb.mjs",
+      "function": "placeAtomic",
+      "effects": [
+        "ctx.data.apply",
+        "ctx.data.create"
+      ]
+    },
+    {
+      "file": "storefront.mjs",
+      "function": "checkout",
+      "effects": [
+        "ctx.data.apply",
+        "ctx.data.create"
+      ]
+    },
+    {
+      "file": "storefront.mjs",
+      "function": "cancelAndRestock",
+      "effects": [
+        "ctx.data.apply"
+      ]
+    }
+  ],
+  "note": "Source labels only, never a safe replacement. Dynamic filters, ordering, grants, mixed and indirect effects are not equivalence."
+}

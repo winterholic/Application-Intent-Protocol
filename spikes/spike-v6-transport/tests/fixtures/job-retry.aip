@@ -1,0 +1,58 @@
+resource Member { fields { id: Id } }
+actor Member
+operation job flaky {
+  input {}
+  output { attempt: Int; id: Text }
+  allow actor != null
+  effect none
+  deadline 10s
+  implementation "retry.flaky"
+}
+operation job later {
+  input {}
+  output { attempt: Int }
+  allow actor != null
+  effect none
+  deadline 10s
+  implementation "retry.later"
+}
+operation job exhausted {
+  input {}
+  output { attempt: Int }
+  allow actor != null
+  effect none
+  deadline 10s
+  implementation "retry.exhausted"
+}
+operation job boom {
+  input {}
+  output { attempt: Int }
+  allow actor != null
+  effect none
+  deadline 10s
+  implementation "retry.boom"
+}
+operation job boomRetry {
+  input {}
+  output { attempt: Int }
+  allow actor != null
+  effect none
+  deadline 10s
+  implementation "retry.boom"
+}
+operation job refused {
+  input {}
+  output { attempt: Int }
+  allow actor != null
+  effect none
+  deadline 10s
+  implementation "retry.refused"
+}
+operation job invalidRefusal {
+  input {}
+  output { attempt: Int }
+  allow actor != null
+  effect none
+  deadline 10s
+  implementation "retry.invalidRefusal"
+}

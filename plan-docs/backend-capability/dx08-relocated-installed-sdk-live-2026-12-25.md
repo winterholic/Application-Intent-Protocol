@@ -1,0 +1,17 @@
+# DX-08 actual relocated package and installed SDK verification — 2026-12-25
+
+## Provenance, separate native and installed client boundaries
+- Clean native and TypeScript package source commit `105f110570b1cba18116a3d441848286c9d11232`, tree `7715b06530284be1db05f3423c4f8bb63312be10`. Actual locked Rust/Cargo 1.98.1 CLI build succeeded, embedded exact full commit. Native debug binary SHA256 `c498c5a277c03b50439a01fbd34f368f4656277eab994c1bb15df0028f5b4cc2`.
+- Current Python SDK source commit `11cffe060cd3ef43a74baedd8e42ef058af7ffab`, tree `e44a751b88cc790df03500a81b53fa805816c19d`. Only Python SDK/test/evidence changed relative to native 105f source; Rust native/TS unchanged. All six current source pins independently verified, including Python SDK blob `b2e284086178d9f82dffc24fcde47e606c3ecd25`. New actual local wheel 23,910 bytes SHA256 `4b43383533e09e3e98905c4b4ea1df2c2a611b144ca7d258b36aac68845c1045`. Installed into new outside-checkout venv no-index/no-deps; metadata, source, RECORD and injected-transport checks passed. The moved native binary is explicitly still built from 105f, not falsely reported as current Python commit.
+- Real synthetic PostgreSQL 17.12, official locked dependency fetch on normal path after offline-cache misses. No production system, remote provider, worker isolation override or release.
+
+## Actual results
+- TypeScript SDK package tests 5/5 passed (locked TS7.0.2, offline installed consumer and strict positive/negative declarations).
+- Generic debug package and the two shipped app debug packages (event-checkin and folder-notes) actually built, SOURCE/SHA256SUMS and app manifests verified, then moved outside the checkout; source input for shipped apps removed from moved fixture. Clean BUILD.json exact native commit/digest/profile, app-deploy install/check 2/2, offline installed TypeScript external strict generated bindings/import path in all three. Initial harness variable clobber fixed only in the independent harness; no product change.
+- Standard moved-guide non-worker live smoke: both decimal and safe wire modes passed with actual installed TS SDK, authorized owner row/cache hit, write/cache invalidation, same-key replay, revoked denial. These results do not count source-only Python as an installed client.
+- Older 105f wheel: actual external installed Python live against three moved native packages (Getting Started, event-checkin, UUID folder-notes) 3/3 PASS.
+- New exact 11cffe corrected wheel: actual separate fresh synthetic cluster, installed outside checkout, generated Python binding and import path verified, same three moved native packages 3/3 PASS. Owner first write/replay, other/anon read ownership boundaries, outsider denied, exact SQL results, revoked token denied. Native remains 105f as described above. Both synthetic clusters stopped cleanly.
+
+Raw evidence/archive 196,755 bytes SHA256 `28032eee81fc6e3eac58889c4ec546ba81d442e300b71cd2254ffc987143ef92`; includes new wheel and exact build/package/installed live receipts. No publish/tag/production deployment.
+
+**Partial DX-08 acceptance:** agent-performed exact native, fresh moved debug package and actual installed client path now evidenced. Independent human fresh-checkout walkthrough remains explicitly unobserved. DX-07 multi-agent metrics, full worker/adapter/provider/release parity and current exact whole CI remain separate. WBS 31/126 unchanged; RELEASE_BLOCKED.

@@ -1,0 +1,430 @@
+[
+  {
+    "path": "inputs/prior/orders/fastapi_orders.py",
+    "framework": "FastAPI",
+    "sha256": "37eb5c6da7cc87b64ce60852efd42c74fb0fe5fcadee70e66f729f6beef443d7",
+    "git_blob": "b5dd790d45a02f00927a91b1a76e2d3357c11eee",
+    "roles": [
+      [
+        1,
+        11,
+        "backend_glue"
+      ],
+      [
+        12,
+        24,
+        "explicit_input_dto"
+      ],
+      [
+        25,
+        28,
+        "backend_glue"
+      ],
+      [
+        29,
+        33,
+        "data_model_schema"
+      ],
+      [
+        34,
+        36,
+        "fixture_setup_seed"
+      ],
+      [
+        37,
+        50,
+        "backend_glue"
+      ],
+      [
+        51,
+        93,
+        "mixed_policy_data_handler"
+      ],
+      [
+        94,
+        98,
+        "fixture_state_oracle"
+      ]
+    ],
+    "counts": {
+      "backend_glue": 29,
+      "explicit_input_dto": 13,
+      "data_model_schema": 5,
+      "fixture_setup_seed": 3,
+      "mixed_policy_data_handler": 43,
+      "fixture_state_oracle": 5
+    }
+  },
+  {
+    "path": "inputs/prior/orders/django_orders.py",
+    "framework": "Django",
+    "sha256": "1f01e8f71f7b2e45bd00f0e4bbba2de23dc4dc72a5ad87af282539718efc1260",
+    "git_blob": "9f701894a5409b463ab7ca175bc7e32e9629fe49",
+    "roles": [
+      [
+        1,
+        3,
+        "backend_glue"
+      ],
+      [
+        4,
+        7,
+        "configuration_dependency_manifest"
+      ],
+      [
+        8,
+        12,
+        "backend_glue"
+      ],
+      [
+        13,
+        50,
+        "data_model_schema"
+      ],
+      [
+        51,
+        59,
+        "fixture_setup_seed"
+      ],
+      [
+        60,
+        68,
+        "backend_glue"
+      ],
+      [
+        69,
+        92,
+        "backend_glue"
+      ],
+      [
+        93,
+        140,
+        "mixed_policy_data_handler"
+      ],
+      [
+        141,
+        146,
+        "backend_glue"
+      ],
+      [
+        147,
+        156,
+        "fixture_state_oracle"
+      ]
+    ],
+    "counts": {
+      "backend_glue": 47,
+      "configuration_dependency_manifest": 4,
+      "data_model_schema": 38,
+      "fixture_setup_seed": 9,
+      "mixed_policy_data_handler": 48,
+      "fixture_state_oracle": 10
+    }
+  },
+  {
+    "path": "inputs/prior/orders/nest_orders.cjs",
+    "framework": "Nest",
+    "sha256": "69f1a97ae48396070f1905c04875efc6e2d4ca699c0845280260486a50a232b3",
+    "git_blob": "97abbf1ef4b136a430130902eb5816dde88acca4",
+    "roles": [
+      [
+        1,
+        14,
+        "backend_glue"
+      ],
+      [
+        15,
+        19,
+        "data_model_schema"
+      ],
+      [
+        20,
+        22,
+        "fixture_setup_seed"
+      ],
+      [
+        23,
+        59,
+        "backend_glue"
+      ],
+      [
+        60,
+        103,
+        "mixed_policy_data_handler"
+      ],
+      [
+        104,
+        117,
+        "backend_glue"
+      ]
+    ],
+    "counts": {
+      "backend_glue": 65,
+      "data_model_schema": 5,
+      "fixture_setup_seed": 3,
+      "mixed_policy_data_handler": 44
+    }
+  },
+  {
+    "path": "inputs/prior/orders/spring/src/main/java/g06/orders/OrdersApp.java",
+    "framework": "Spring",
+    "sha256": "0a181ad1a695331e9cd1fc02f46234c98eee8d9504128588aa1de59974d560f2",
+    "git_blob": "f86102b3bb922ddc03933acded76d7c7a030207a",
+    "roles": [
+      [
+        1,
+        7,
+        "backend_glue"
+      ]
+    ],
+    "counts": {
+      "backend_glue": 7
+    }
+  },
+  {
+    "path": "inputs/prior/orders/spring/src/main/java/g06/orders/OrdersController.java",
+    "framework": "Spring",
+    "sha256": "4d452e476cc213baf1b4c3f9cd5be0b36b0af6a1cc39bf28c87c8a18d0682e0b",
+    "git_blob": "a585e95da3d66841026a9473f0091a08ba7ea321",
+    "roles": [
+      [
+        1,
+        14,
+        "backend_glue"
+      ]
+    ],
+    "counts": {
+      "backend_glue": 14
+    }
+  },
+  {
+    "path": "inputs/prior/orders/spring/src/main/java/g06/orders/Entities.java",
+    "framework": "Spring",
+    "sha256": "449a50c5e0e69125e44b76d7b996e4839094f5a9eb4a2eef4eefb34e6cfdf914",
+    "git_blob": "19b87ea484179ed3fa52f77a794dc9fcbde7c1e5",
+    "roles": [
+      [
+        1,
+        20,
+        "data_model_schema"
+      ]
+    ],
+    "counts": {
+      "data_model_schema": 20
+    }
+  },
+  {
+    "path": "inputs/prior/orders/spring/src/main/java/g06/orders/OrdersService.java",
+    "framework": "Spring",
+    "sha256": "728798d1c948c9091c18f77c74e6b0c42ddd9ac3cdce0355e91270183552dfd7",
+    "git_blob": "bef0efcacc5f2cf665f3efd133ed6a12daaa6416",
+    "roles": [
+      [
+        1,
+        50,
+        "backend_glue"
+      ],
+      [
+        51,
+        104,
+        "mixed_policy_data_handler"
+      ]
+    ],
+    "counts": {
+      "backend_glue": 50,
+      "mixed_policy_data_handler": 54
+    }
+  },
+  {
+    "path": "inputs/prior/orders/spring/src/main/resources/schema.sql",
+    "framework": "Spring",
+    "sha256": "1e2be4abda768121a5af643bbd8bd12f90783a204a05d45ffc62d45212506882",
+    "git_blob": "5dcd7ab9aa4c1705c2988117b86cd21575104fa3",
+    "roles": [
+      [
+        1,
+        6,
+        "data_model_schema"
+      ]
+    ],
+    "counts": {
+      "data_model_schema": 6
+    }
+  },
+  {
+    "path": "inputs/prior/orders/spring/src/main/resources/data.sql",
+    "framework": "Spring",
+    "sha256": "c141e46396f22ad6bd79ee0092f709d9529117c81c4ae04146882005c4e4661e",
+    "git_blob": "8c89f162e1a92608dee95e07a30499876fe94409",
+    "roles": [
+      [
+        1,
+        3,
+        "fixture_setup_seed"
+      ]
+    ],
+    "counts": {
+      "fixture_setup_seed": 3
+    }
+  },
+  {
+    "path": "inputs/prior/orders/spring/src/main/resources/application.properties",
+    "framework": "Spring",
+    "sha256": "264f1d9449e46c2a2e26b9e7612eae5d8957e26937fe2c430d64332d62d3dae3",
+    "git_blob": "f248810aac66951e43f7dd7c9d85e59bb34403f6",
+    "roles": [
+      [
+        1,
+        9,
+        "configuration_dependency_manifest"
+      ]
+    ],
+    "counts": {
+      "configuration_dependency_manifest": 9
+    }
+  },
+  {
+    "path": "inputs/prior/orders/spring/pom.xml",
+    "framework": "Spring",
+    "sha256": "4cea4a5ea803e807196d349e49520b0523843101d32feb35ab43a6d04aa7c8c5",
+    "git_blob": "e99ff1481effd8dbc5bf7b7659a423589c74e3db",
+    "roles": [
+      [
+        1,
+        17,
+        "configuration_dependency_manifest"
+      ]
+    ],
+    "counts": {
+      "configuration_dependency_manifest": 17
+    }
+  },
+  {
+    "path": "inputs/prior/orders/spring/src/test/java/g06/orders/OrdersTest.java",
+    "framework": "Spring",
+    "sha256": "545a49d98c12464957685383ddf5fcaeb078c88530ea818b861432b045f6921b",
+    "git_blob": "751c4ec2dad68ce39d70edf8394e39d6f4144711",
+    "roles": [
+      [
+        1,
+        93,
+        "test_scenario"
+      ]
+    ],
+    "counts": {
+      "test_scenario": 93
+    }
+  },
+  {
+    "path": "inputs/prior/orders/test_orders.py",
+    "framework": "FastAPI",
+    "sha256": "e50164c96f62c4eb965c9f610ed3c9e612d51a2961267d93cb8e2394ac7b7476",
+    "git_blob": "ea58bb47d6bdfe7081f40fcef5557397fbae736b",
+    "roles": [
+      [
+        1,
+        63,
+        "test_scenario"
+      ]
+    ],
+    "counts": {
+      "test_scenario": 62
+    }
+  },
+  {
+    "path": "inputs/prior/orders/test_django_orders.py",
+    "framework": "Django",
+    "sha256": "28aa9dc3a73ac73d275449d7996b0f51b5fc46af67dfdb167eee18ba82392732",
+    "git_blob": "22a8eea6f2d6f8419b5ab1afdf8d85e94971f93c",
+    "roles": [
+      [
+        1,
+        63,
+        "test_scenario"
+      ]
+    ],
+    "counts": {
+      "test_scenario": 62
+    }
+  },
+  {
+    "path": "inputs/prior/orders/test_nest_orders.py",
+    "framework": "Nest",
+    "sha256": "f8859c865cb502bcba3a0f0ce3592dcc4224f3b89357093bbad5ec2e08f1ed34",
+    "git_blob": "92882434b8228cc2e7f7ce0ccb70f5ce5e43ca92",
+    "roles": [
+      [
+        1,
+        76,
+        "test_scenario"
+      ]
+    ],
+    "counts": {
+      "test_scenario": 76
+    }
+  },
+  {
+    "path": "inputs/prior/orders/contract.py",
+    "framework": "normalized_shared",
+    "sha256": "8b80698cffa4c50f236509517b0ffd82b0cfdedcd811cd0db01c3255711fba8c",
+    "git_blob": "d8ece86e9cfc949349edce85eaadd70a41ec2790",
+    "roles": [
+      [
+        1,
+        62,
+        "test_scenario"
+      ]
+    ],
+    "counts": {
+      "test_scenario": 62
+    }
+  },
+  {
+    "path": "inputs/native/Orders/orders.target.aip",
+    "framework": "AIP",
+    "sha256": "e0a4769d0a02f657af0cfe6dc6af530412ec84d1fed163838c9872c1c9cc2a42",
+    "git_blob": "280393b7c988a3a7f2439df29c4d7cb789f80c99",
+    "roles": [
+      [
+        1,
+        32,
+        "aip_definition"
+      ]
+    ],
+    "counts": {
+      "aip_definition": 29
+    }
+  },
+  {
+    "path": "inputs/native/Orders/seed.sql",
+    "framework": "AIP",
+    "sha256": "514fbc3506e2e2417f4df067b1c9626ba5f9f62ac15407b06dfb41666e3cd6ce",
+    "git_blob": "7348f2634f2855421dda5a98a338c34f7c1846e7",
+    "roles": [
+      [
+        1,
+        3,
+        "fixture_setup_seed"
+      ]
+    ],
+    "counts": {
+      "fixture_setup_seed": 3
+    }
+  },
+  {
+    "path": "inputs/native/Orders/scenario.target-a.ts",
+    "framework": "AIP",
+    "sha256": "1c5244a350048059ae3d9925a657df8dc85b6fe0d5f3ab80cfccbca058927b12",
+    "git_blob": "d0bddb0612c70ab89703dbba05147763233f53b8",
+    "roles": [
+      [
+        1,
+        131,
+        "test_scenario"
+      ]
+    ],
+    "counts": {
+      "test_scenario": 123
+    }
+  }
+]

@@ -1,0 +1,55 @@
+{
+  "version": "aip-author-loop-ledger/1",
+  "task": "notes-archive",
+  "agent": "sonnet-a",
+  "startedAt": "2026-12-26T18:41:35.189Z",
+  "startSha256": "0255eb6267819bbe17d7d643dd969185be3d90d4328ef7d4c45dde511bc658be",
+  "rounds": [
+    {
+      "n": 1,
+      "at": "2026-12-26T18:41:58.597Z",
+      "sha256": "52bae1cbca0813cc71120a770736b96dc6f7b35682e3284b090b33ef49b38187",
+      "edit": {
+        "added": 7,
+        "removed": 0
+      },
+      "stage": "scenarios",
+      "scenarios": {
+        "passed": 5,
+        "total": 5,
+        "results": [
+          {
+            "name": "the existing read still shows only the caller's notes",
+            "ok": true
+          },
+          {
+            "name": "the owner archives a note",
+            "ok": true
+          },
+          {
+            "name": "archiving an already archived note is refused and changes nothing",
+            "ok": true
+          },
+          {
+            "name": "somebody else's note cannot be archived and stays unchanged",
+            "ok": true
+          },
+          {
+            "name": "the read filters on archived",
+            "ok": true
+          }
+        ]
+      },
+      "ok": true,
+      "diagnostics": [],
+      "durationMs": 469
+    }
+  ],
+  "usage": {
+    "inputTokens": null,
+    "outputTokens": null,
+    "totalTokens": 49525,
+    "source": "Agent tool result usage field subagent_tokens (runtime metered, total only)",
+    "measured": true
+  }
+}

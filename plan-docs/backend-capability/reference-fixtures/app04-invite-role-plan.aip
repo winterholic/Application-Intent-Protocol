@@ -1,0 +1,48 @@
+enum Role { OWNER, ADMIN, MEMBER }
+enum InviteState { PENDING, ACCEPTED, CANCELLED }
+enum Plan { BASIC, PRO }
+resource User {
+ fields { id: Id; name: Text(1..40) }
+ rows read when actor != null
+ expose read { select id, name; filter id.eq; sort id; budget { rows 20; depth 1; deadline 1s; cost 100 } }
+}
+actor User
+predicate isMember(o: Org, u: User) = exists Membership where org = o and user = u
+predicate isAdmin(o: Org, u: User) = exists Membership where org = o and user = u and role in (OWNER, ADMIN)
+predicate isOwner(o: Org, u: User) = exists Membership where org = o and user = u and role = OWNER
+resource Org {
+ fields { id: Id; name: Text(1..40); plan: Plan; used: Int(0..10) }
+ rows read when isMember(this, actor)
+ expose read { select id,name,plan,used; filter id.eq; sort id; budget { rows 20; depth 1; deadline 1s; cost 100 } }
+ transition upgrade { allow isOwner(this, actor); from plan = BASIC; to plan = PRO }
+ transition downgrade { allow isOwner(this, actor); from plan = PRO; to plan = BASIC }
+ transition useBasic { allow isMember(this, actor); from plan = BASIC and used < 2; to used = used + 1 }
+ transition usePro { allow isMember(this, actor); from plan = PRO and used < 5; to used = used + 1 }
+ expose apply upgrade { target id; bulk maxRows 1 }
+ expose apply downgrade { target id; bulk maxRows 1 }
+ expose apply useBasic { target id; bulk maxRows 1 }
+ expose apply usePro { target id; bulk maxRows 1 }
+}
+resource Membership {
+ fields { id: Id; org: Org; user: User; role: Role }
+ rows read when user = actor or isAdmin(org, actor)
+ unique org,user
+ expose read { select id,org,user,role; filter org.eq,user.eq; sort id; budget { rows 20; depth 1; deadline 1s; cost 200 } }
+ transition promote { allow isOwner(org, actor); from role = MEMBER; to role = ADMIN }
+ transition demote { allow isOwner(org, actor); from role = ADMIN; to role = MEMBER }
+ transition remove { allow isOwner(org, actor); from role in (ADMIN, MEMBER); delete }
+ expose apply promote { target id; bulk maxRows 1 }
+ expose apply demote { target id; bulk maxRows 1 }
+ expose apply remove { target id; bulk maxRows 1 }
+}
+resource Invitation {
+ fields { id: Id; org: Org; recipient: User; role: Role; state: InviteState }
+ rows read when recipient = actor or isAdmin(org, actor)
+ expose read { select id,org,recipient,role,state; filter id.eq,org.eq; sort id; budget { rows 20; depth 1; deadline 1s; cost 200 } }
+ expose create { allow isAdmin(org, actor) and role = MEMBER and state = PENDING; fields org,recipient,role,state }
+ transition accept { allow recipient = actor; from state = PENDING; to state = ACCEPTED
+  create Membership { org = this.org; user = this.recipient; role = MEMBER } }
+ transition cancel { allow isAdmin(org, actor); from state = PENDING; to state = CANCELLED }
+ expose apply accept { target id; bulk maxRows 1 }
+ expose apply cancel { target id; bulk maxRows 1 }
+}

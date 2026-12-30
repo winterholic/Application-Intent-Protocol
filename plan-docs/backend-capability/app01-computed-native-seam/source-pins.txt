@@ -1,0 +1,2 @@
+AIP requested main e05966acef18271128938f3fc0b9e4178c70aadc, warm binary cd1f3c232e620185a0d6318a6f7f15a67c8586b6 SHA 0f94d0e738ef6f98ddafe4be3adea7c12bc6cfb8c63c9d1fa166b343eff0d251. Connector compare ahead58 only production Rust source change crates/aip-execution/src/integrations.rs.
+Original authorized Merrivoo f4d9340ba6c8c1df8617380e58c7b61ea3d70fdc, 27 exact original source pins in original-pins.txt. Existing separate original 67/67 pure proof not repeated; actual helpers now feed native typed adapter.

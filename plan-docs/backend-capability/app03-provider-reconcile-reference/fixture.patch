@@ -1,0 +1,19 @@
+--- prior-fixture.aip	2026-12-25 21:51:52.604067318 +0900
++++ fixture.aip	2026-12-25 21:51:52.607751794 +0900
+@@ -2,7 +2,7 @@
+ enum Role { OWNER, GATEWAY, ADMIN }
+ enum Status { BOUND, CAPTURED, REFUNDED, SETTLED }
+ enum Kind { CAPTURE, REFUND, SETTLEMENT }
+-resource Member { fields { id: Id; role: Role } }
++resource Member { fields { id: Id; role: Role }; rows read when id = actor or actor.role = GATEWAY }
+ actor Member
+ resource Stock {
+  fields { id: Id; available: Int(0..10) }
+@@ -42,6 +42,7 @@
+  expose apply capture { target id; bulk maxRows 1 }
+  expose apply refund { target id; bulk maxRows 1 }
+  expose apply settle { target id; bulk maxRows 1 }
++ expose read { select id, owner, stock, qty, state, captureRef, refundRef, settleRef; filter id.eq; sort id; budget { rows 10; depth 1; cost 100; deadline 2s } }
+ }
+ resource Ledger {
+  fields { id: Id; orderUnit: OrderUnit; kind: Kind; reference: Int(1..999999); qty: Int(1..5) }

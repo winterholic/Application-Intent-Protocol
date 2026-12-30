@@ -1,0 +1,13 @@
+{
+  "title": "Compose: several rows, one transaction",
+  "summary": "Confirm a set of orders in one all-or-nothing request; one order that cannot be confirmed (already confirmed, or someone else's) rolls the whole set back.",
+  "features": ["expose.read", "expose.apply", "expose.compose"],
+  "docs": ["spec/definition-syntax.md", "product/SDK.md"],
+  "actors": { "alice": 1, "bob": 2 },
+  "seed": "seed.sql",
+  "steps": [
+    { "name": "a set with an already confirmed order rolls back", "actor": "alice", "post": "/apply", "body": { "request": { "compose": "Order", "targets": { "ids": ["1", "2", "3"] }, "steps": [{ "transition": "confirm" }] }, "key": "tpl-compose-0001" }, "expect": { "ok": false }, "sql": { "query": "SELECT string_agg(id || '=' || status, ',' ORDER BY id) FROM ${S}.\"order\"", "equals": "1=open,2=open,3=confirmed,4=open" } },
+    { "name": "a set including bob's order is refused", "actor": "alice", "post": "/apply", "body": { "request": { "compose": "Order", "targets": { "ids": ["1", "4"] }, "steps": [{ "transition": "confirm" }] }, "key": "tpl-compose-0002" }, "expect": { "ok": false }, "sql": { "query": "SELECT string_agg(id || '=' || status, ',' ORDER BY id) FROM ${S}.\"order\"", "equals": "1=open,2=open,3=confirmed,4=open" } },
+    { "name": "two open orders are confirmed together", "actor": "alice", "post": "/apply", "body": { "request": { "compose": "Order", "targets": { "ids": ["1", "2"] }, "steps": [{ "transition": "confirm" }] }, "key": "tpl-compose-0003" }, "expect": { "ok": true }, "sql": { "query": "SELECT string_agg(id || '=' || status, ',' ORDER BY id) FROM ${S}.\"order\"", "equals": "1=confirmed,2=confirmed,3=confirmed,4=open" } }
+  ]
+}

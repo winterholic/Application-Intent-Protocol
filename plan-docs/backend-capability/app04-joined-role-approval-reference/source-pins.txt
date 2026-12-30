@@ -1,0 +1,6 @@
+Current observed main f9df8431e53240db2aa3f1ad7351278d1a164ca5
+APP04 checklist plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md 75149600a1f384e17d096942402304c63c596fec: invitation/role/org/approval/usage/plan, cross tenant attacks, long approval/resume and permission change.
+Accepted prior native sample plan-docs/backend-capability/reference-fixtures/app04-invite-role-plan.aip e5874e107d1ef5d4ea984785a10c8e8bb8560542
+Accepted prior report plan-docs/backend-capability/app04-invitation-role-plan-native-reference-2026-12-25.md b2c83fd4bd77d1c2c9c75512e1ad59230fa39eb9
+Distinct joined current role+approval state application-owned model; prior 83/89 invite/role and separate JOB05 not repeated. No DBA after seed.
+Current comparison f9df8431... ahead66 vs native cd1f3c232e620185a0d6318a6f7f15a67c8586b6; only production Rust source change crates/aip-execution/src/integrations.rs. Native ordinary relational historical warm binary SHA 0f94d0e738ef6f98ddafe4be3adea7c12bc6cfb8c63c9d1fa166b343eff0d251.

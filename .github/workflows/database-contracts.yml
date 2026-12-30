@@ -1,0 +1,259 @@
+name: Database contracts
+
+on:
+  # Development validation is dispatched explicitly; release-candidate calls this workflow on the exact candidate SHA.
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only automatic main pushes supersede earlier main runs. Keep PR policy and exact-SHA/manual runs separate.
+concurrency:
+  group: database-contracts-${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push-main' || github.event_name == 'pull_request' && format('pr-{0}', github.ref) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
+
+jobs:
+  postgres-runtime-role:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      # Disposable CI fixture credentials only. A wrong-password control proves trust auth is disabled.
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=55473 dbname=aip_test_ci user=runner password=ci_fixture_admin
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=55473 dbname=postgres user=runner password=ci_fixture_admin
+      AIP_TEST_REQUIRE_PASSWORD_AUTH: '1'
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: runner
+          POSTGRES_DB: aip_test_ci
+          POSTGRES_PASSWORD: ci_fixture_admin
+          POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+        ports:
+          - '127.0.0.1:55473:5432'
+        options: >-
+          --health-cmd "pg_isready -U runner -d aip_test_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: |
+          scripts/rust-toolchain.sh install
+      - name: Verify credential replacement and documented runtime grants under SCRAM
+        run: |
+          cargo test -p aip-test-support --locked
+          cargo test -p aip-cli --test least_privilege --locked -- --nocapture
+
+  mysql-and-mariadb-fences:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=55473 dbname=aip_test_ci user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=55473 dbname=postgres user=runner
+      AIP_TEST_MYSQL_URL: mysql://root:ci_fixture_admin@127.0.0.1:34391/aip_test_admin
+      AIP_TEST_MARIADB_URL: mariadb://root:ci_fixture_admin@127.0.0.1:34392/aip_test_admin
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci_fixture_admin
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: aip_test_admin
+        ports:
+          - '127.0.0.1:34391:3306'
+        options: >-
+          --health-cmd "mysqladmin ping -h127.0.0.1 -uroot -pci_fixture_admin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ci_fixture_admin
+          MARIADB_ROOT_HOST: '%'
+          MARIADB_DATABASE: aip_test_admin
+        ports:
+          - '127.0.0.1:34392:3306'
+        options: >-
+          --health-cmd "mariadb-admin ping -h127.0.0.1 -uroot -pci_fixture_admin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: |
+          scripts/rust-toolchain.sh install
+      - name: Verify both engines, DDL races, DML-only grants and interrupted deployment recovery
+        run: |
+          cargo test -p aip-migrate --features mysql --test mysql_fence_verification --locked -- --test-threads=1
+          cargo test -p aip-migrate --features mysql --test mysql_fence_verification --locked -- --ignored --nocapture --test-threads=1
+          cargo test -p aip-migrate --features mysql --test mysql_drift_matrix --locked -- --ignored --nocapture --test-threads=1
+          cargo test -p aip-migrate --features mysql --test mysql_capability_gate --locked -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL durable job leases, concurrent claims and transactional outbox
+        run: >-
+          AIP_TEST_JOBS_URL="$AIP_TEST_MYSQL_URL"
+          cargo test -p aip-migrate --features mysql --test mysql_jobs --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL workflow parent redrive eligibility
+        run: >-
+          AIP_TEST_JOBS_URL="$AIP_TEST_MYSQL_URL"
+          cargo test -p aip-migrate --features mysql --test mysql_workflow_redrive_eligibility --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MariaDB durable job leases, concurrent claims and transactional outbox
+        run: >-
+          AIP_TEST_JOBS_URL="$AIP_TEST_MARIADB_URL"
+          cargo test -p aip-migrate --features mysql --test mysql_jobs --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL login sessions rotate single-use refresh tokens and revoke on replay
+        run: >-
+          AIP_TEST_JOBS_URL="$AIP_TEST_MYSQL_URL"
+          cargo test -p aip-migrate --features mysql --test mysql_auth_sessions --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MariaDB login sessions rotate single-use refresh tokens and revoke on replay
+        run: >-
+          AIP_TEST_JOBS_URL="$AIP_TEST_MARIADB_URL"
+          cargo test -p aip-migrate --features mysql --test mysql_auth_sessions --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL policy reads, scalar types and atomic writes over HTTP
+        run: >-
+          cargo test -p aip-service --features mysql --test mysql_read_http --test mysql_write_http --test mysql_window_read --test mysql_upsert_http --test mysql_lease_http --test mysql_tenancy_http --test mysql_tenancy_uuid_http --locked
+          -- --include-ignored --nocapture --test-threads=1
+          --skip jobs_files_and_events_belong_to_the_tenant_they_were_made_under
+          --skip messages_published_in_one_tenant_are_invisible_to_every_other_tenant_and_to_no_tenant
+          --skip triggers_run_in_their_tenant_and_fail_closed_without_the_membership
+      - name: Verify actual MySQL adoption, principal binding and served JWT requests
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_adoption_flow --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL operator settlement of unknown effects (list, settle, lookup, redrive, append-only ledger)
+        run: >-
+          cargo test -p aip-service --features mysql --test mysql_effects_cli --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify a MySQL deployment refuses a privacy section at startup (PRIVACY_UNSUPPORTED)
+        run: cargo test -p aip-service --features mysql --test privacy_mysql_refusal --locked -- --nocapture
+      - name: Verify a MySQL deployment refuses an encrypted field at startup (ENCRYPTION_ADAPTER_UNSUPPORTED)
+        run: cargo test -p aip-service --features mysql --test encryption_mysql_refusal --locked -- --nocapture
+      - name: Verify MySQL HTTP job ownership and transactional effect replay
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::tests::mysql_job_http_and_effect_journal_preserve_owner_lease_and_transaction_boundaries
+          -- --ignored --exact --nocapture
+      # The service keeps one process-wide schema, so this live test runs in its own process.
+      - name: Verify MySQL triggers run as the service principal and converge on server-minted keys
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::tests::mysql_triggers_run_as_the_service_principal_and_converge_on_server_minted_keys
+          -- --ignored --exact --nocapture
+      - name: Verify MySQL job HTTP effects are journaled and an unknown outcome is never repeated
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::tests::mysql_http_effects_are_journaled_and_an_unknown_outcome_is_never_repeated
+          -- --ignored --exact --nocapture
+      - name: Verify MySQL outbound HTTP rate-limit counters (shared window, atomic scopes, fail closed)
+        run: >-
+          cargo test -p aip-migrate --features mysql --test mysql_egress --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL inbound sliding-window counters (SEC-12 shared window, atomic scopes, no boundary burst, fail closed)
+        run: >-
+          cargo test -p aip-migrate --features mysql --test mysql_rate --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL inbound rate limits and rate policies over HTTP (SEC-12)
+        run: >-
+          cargo test -p aip-service --features mysql --test mysql_rate_http --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL throttled job HTTP effects are not sent and stay repeatable across two instances
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::tests::mysql_throttled_http_effects_are_not_sent_and_stay_repeatable_across_two_instances
+          -- --ignored --exact --nocapture
+      - name: Verify MySQL job Redis and Mongo writes are journaled and only repeatable unknowns are sent again
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::tests::mysql_external_writes_are_journaled_and_only_repeatable_unknowns_are_sent_again
+          -- --ignored --exact --nocapture
+      - name: Verify MySQL job grants, leases and replay quotas use exact identity
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::mysql_job_stores_tests::mysql_job_runtime_requires_exact_grant_lease_and_replay_identity
+          -- --ignored --exact --nocapture
+      - name: Verify MySQL job uncertainty survives expiry and ID normalization
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::mysql_job_stores_tests::mysql_job_status_keeps_uncertainty_after_expiry_and_id_normalization
+          -- --ignored --exact --nocapture
+      - name: Verify MySQL job event streams publish once, replay in order and expire explicitly
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::mysql_job_stores_tests::mysql_event_streams_publish_once_replay_in_order_and_expire_explicitly
+          -- --ignored --exact --nocapture
+      - name: Verify MySQL job message queues publish from jobs and serve the client routes
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::mysql_job_stores_tests::mysql_message_queues_publish_from_jobs_and_serve_the_client_routes
+          -- --ignored --exact --nocapture
+      - name: Verify MySQL message handlers turn messages into jobs and ack with the acceptance
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::mysql_job_stores_tests::mysql_message_handlers_turn_messages_into_jobs_and_ack_with_the_acceptance
+          -- --ignored --exact --nocapture
+      - name: Verify MySQL managed files are put and read by jobs and clients under quota
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::mysql_job_stores_tests::mysql_managed_files_are_put_and_read_by_jobs_and_clients_under_quota
+          -- --ignored --exact --nocapture
+      - name: Verify MySQL bucket file policy refuses forged and unsafe files for clients and jobs (RT-05)
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::mysql_job_stores_tests::mysql_bucket_file_policy_refuses_forged_and_unsafe_files_for_clients_and_jobs
+          -- --ignored --exact --nocapture
+      - name: Verify MySQL user OAuth links are per principal, single use, refreshed once and revoked on unlink (HTTP-06)
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::mysql_job_stores_tests::mysql_user_oauth_links_are_per_principal_single_use_and_refreshed_once
+          -- --ignored --exact --nocapture
+
+  # OPS-03 / FINAL-08: the two migration tests that are `#[ignore]` because they need a superuser fixture and a few million rows. They had
+  # no workflow before FINAL-17 found them (large_backfill: constant backfill locks and a Text to Int conversion on 2m rows;
+  # mid_ddl_interruption: the migration backend is terminated while a rewriting ALTER holds its lock, then the retry loses nothing).
+  # mid_ddl_interruption installs an event trigger, so it only accepts the database named below and the two tests run one after another.
+  migration-large:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=55474 dbname=aip_test_ops03_midddl user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=55474 dbname=postgres user=runner
+      AIP_BACKFILL_ROWS: '2000000'
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: runner
+          POSTGRES_DB: aip_test_ops03_midddl
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - '127.0.0.1:55474:5432'
+        options: >-
+          --health-cmd "pg_isready -U runner -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: |
+          scripts/rust-toolchain.sh install
+      - name: Verify the ALTER rewrite interruption (2m rows) and the large constant backfill
+        run: |
+          set -euo pipefail
+          cargo test -p aip-migrate --test mid_ddl_interruption --locked -- --ignored --nocapture --test-threads=1
+          cargo test -p aip-migrate --test large_backfill --locked -- --ignored --nocapture --test-threads=1

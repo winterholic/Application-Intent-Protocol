@@ -1,0 +1,19 @@
+# DX starter template literal variable substitution — 2026-12-29
+
+Scope: existing starter-template author/run workflow, old-main compatibility backport; no new placeholder form, template feature, operation, SQL execution interface, server, wire, release status or gate removal. Exact base `157c761928c2ae3b6a4eb122c3fb296b453283ea` tree `7761ae7a987c7867930203f29a40fcc3b896e60e`; code `9b50b99e84c69e34ba16c9d183e4d7cf86d8f04d` tree `f2b873ff9488bf96e0f9f4886ef64a7c2680e737`.
+
+The template runner previously serialized step body JSON and repeatedly replaced raw substring tokens with fixture SQL output. Consequently a prefix variable such as `$id` could corrupt `$idLong`; double quotes, backslashes and control characters in ordinary SQL text could corrupt JSON; replacement metacharacters and token-looking output could be interpreted or re-expanded. Fixture variable queries now use the existing `$[A-Za-z]+` syntax only, collect exact names from original parsed JSON text once, require declared nonempty SQL strings, query each token once per step through the existing fixture adapter, and substitute actual literal strings in original text values/keys, letting normal JSON serialization preserve them. No recursive expansion or type coercion of ordinary nontext JSON values. Existing embedded placeholders, historical text-key substitution, per-step lookup freshness, and missing-variable error behavior remain. Invalid/absent declarations are also reported by existing metadata validation before a revised template is accepted by `check` or `write`; no hidden auto-repair or changes to checked-in starter contents.
+
+## Exact files
+
+- `product/tools/templates.mjs`: `3b2d0059fe36a027cb49f2b0c9397f49f404692b`
+- `product/tests/templates-variable.test.mjs`: `6595defb9de8a124779ea4ed755ad2ca5811cadc`
+- `product/tests/templates.test.mjs`: `2663988f006308fc7e1fbbbc92f40e51acbb2df7`
+- Exact unchanged baseline runner blob `b731729e8d370c1801ee33552c93c333b0fe77c3`, existing template suite `890b46f7ae3ac27d6efc906bbaa390f58e20537f`, identical for formal and main.
+- Exact checked-in private-notes starter copied and hash-verified: app.aip `4c0d5b86f1a67967b1e67cbec02199fcb9893304`, aip.app.json `cd6bfe8e112496bd503079bf8e9d32bbcd88e920`, seed.sql `e76cfc4cd9a3065da259df6276d31ab96f5423ac`, template.json `4027c577bc34ad23e3007629f0ae0486694d9c85`.
+
+## Actual local Node execution
+
+Node24.24.0, actual template runner source and committed metadata, controlled fixture adapter with deterministic SQL text and HTTP-like replies; no fake native compiler/CLI/db/Worker execution claimed. New independent Node test executes the unchanged real seven-step private-notes template with its existing firstId string, and a temporary neutral nine-step fixture. Prefix/distinct names and repeated/embedded placeholders; Unicode, quotes, backslash, newline/tab and dollar replacement tokens; historical text-key interpolation; one query per original token each step; nontext JSON unchanged; missing and invalid variables fail before lookup/post; later steps still execute; stop called once. Actual baseline 2/8 PASS, 6/8 FAIL (five granular failures plus parent test), candidate 8/8 PASS, in independently materialized exact old-main source and fixture copies. Node syntax check passed for candidate runner, new local suite, and modified existing template suite.
+
+Run `node --test product/tests/templates-variable.test.mjs`. Raw local output: `/tmp/aip-template-vars-main/baseline.log`, `candidate.log`. The existing template verification test imports this local regression, retaining all original native/live tests, and adds a missing-vars mutation assertion to the existing `tools.check` diagnostic test. Actual full template check/write with native CLI and complete live PostgreSQL starter suite were NOT_RUN here. Source-level template metadata validation change has no mocked native acceptance claim; full RC unchanged.

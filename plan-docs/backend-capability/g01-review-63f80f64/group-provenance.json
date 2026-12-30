@@ -1,0 +1,1242 @@
+{
+  "V01": {
+    "id": "V01",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666223",
+    "tests": "`crates/aip-migrate/tests/mysql_fence_verification.rs`",
+    "passed": "live_cancelled_fenced_transaction_rolls_back_before_connection_reuse; live_fence_detects_dropped_and_created_source_tables_before_returning; live_interrupted_meta_migration_rejects_entry_until_ready_again; live_readwrite_fence_commits_rolls_back_and_runs_with_dml_only_grants",
+    "limits": "MySQL only; not all migration/locking paths.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-migrate/tests/mysql_fence_verification.rs",
+        "historical": "70263b656a27b13df62f4116e3d0672a226a5be7",
+        "current": "70263b656a27b13df62f4116e3d0672a226a5be7",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      }
+    ],
+    "priorG03RawAvailability": {
+      "available": true,
+      "rawLength": 162729,
+      "notes": "Prior G03 stored raw named-test slice, not re-run as current integration."
+    }
+  },
+  "V02": {
+    "id": "V02",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666223",
+    "tests": "`crates/aip-migrate/tests/mysql_jobs.rs`",
+    "passed": "mysql_job_store_enqueue_claim_lease_fencing_and_lifecycle; mysql_job_store_oversized_completed_invocation_is_terminal; mysql_message_queue_leases_retries_dead_letters_and_expires; mysql_event_streams_publish_once_replay_in_order_and_expire_explicitly; mysql_outbox_relay_dispatches_each_row_once_and_rolls_back_a_failed_batch; mysql_file_store_is_owner_scoped_idempotent_and_expires",
+    "limits": "MySQL and MariaDB store suites 7/7 each; later service HTTP assertion failed. No MariaDB full service claim.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-migrate/tests/mysql_jobs.rs",
+        "historical": "da6f845bfb1980c58e2c3ad38d4ce82547d0a0fe",
+        "current": "7d6c750572c989c06f58b4caa8150ad766105eda",
+        "unchanged": false,
+        "resolution": "explicit ledger file/name"
+      }
+    ],
+    "priorG03RawAvailability": {
+      "available": true,
+      "rawLength": 162729,
+      "notes": "Prior G03 stored raw named-test slice, not re-run as current integration."
+    }
+  },
+  "V03": {
+    "id": "V03",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666223",
+    "tests": "`crates/aip-migrate/tests/mysql_auth_sessions.rs`",
+    "passed": "logout_and_account_suspension_end_sessions_and_nothing_else; refresh_tokens_rotate_and_a_replay_revokes_the_whole_session; tokens_expire_idle_and_sessions_expire_absolutely_and_purge_clears_them",
+    "limits": "Both DB store fixtures; not external IdP E2E.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-migrate/tests/mysql_auth_sessions.rs",
+        "historical": "8dabcb62631ab2691b8d3d0eb4f836a336ad20f5",
+        "current": "98aa29be89ed2bc612e4250268d4e68dc592d8b7",
+        "unchanged": false,
+        "resolution": "explicit ledger file/name"
+      }
+    ],
+    "priorG03RawAvailability": {
+      "available": true,
+      "rawLength": 162729,
+      "notes": "Prior G03 stored raw named-test slice, not re-run as current integration."
+    }
+  },
+  "V04": {
+    "id": "V04",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666199",
+    "tests": "`spikes/spike-v6-transport/tests/job_breaker.rs`, `job_retry.rs`",
+    "passed": "refused_connection_can_redrive_the_same_run_but_a_lost_reply_keeps_an_unknown_effect; jobs_retry_on_request_within_the_configured_attempts_and_uncaught_errors_only_by_opt_in",
+    "limits": "PG managed runtime; no general provider payment reconciliation.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "spikes/spike-v6-transport/tests/job_breaker.rs",
+        "historical": "4c7d510c7a20705460b96de395ed24970583d280",
+        "current": "5b0aef71c09b126a065dda2695a0b100132f95ae",
+        "unchanged": false,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/job_retry.rs",
+        "historical": "80d0dcb25a65a5456db1f7faff49782d83ab50cf",
+        "current": "80d0dcb25a65a5456db1f7faff49782d83ab50cf",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V05": {
+    "id": "V05",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666199",
+    "tests": "`spikes/spike-v6-transport/tests/outbox.rs`, `triggers.rs`",
+    "passed": "committed_notify_rows_become_one_job_per_row_across_instances; outbox_handlers_require_a_declared_topic_and_event_input; schedules_and_signed_webhooks_run_jobs_as_the_bound_service_principal",
+    "limits": "PG configured service principal; no broad cron/DST or webhook provider parity.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "spikes/spike-v6-transport/tests/outbox.rs",
+        "historical": "d1a49e15d365f7c9269906d62ead2f0e55c7d67c",
+        "current": "1c1c00d9db25aedc3a1f2db5549b2d1f15c21504",
+        "unchanged": false,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/triggers.rs",
+        "historical": "3b153fd0e7007d12fef149d27a6d5a1f4f5e7ca6",
+        "current": "257fb063fca3d92295a1db63435b2e4fb029baf7",
+        "unchanged": false,
+        "resolution": "explicit ledger file/name"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V06": {
+    "id": "V06",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666199",
+    "tests": "`spikes/spike-v6-transport/tests/otlp.rs`",
+    "passed": "a_job_without_an_inbound_trace_joins_the_trace_the_server_started; a_job_enqueued_over_http_is_exported_as_a_child_of_the_request_span; nested_node_and_python_job_steps_form_a_span_tree_without_new_durable_runs",
+    "limits": "PG mock collector, not a production monitoring stack.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "spikes/spike-v6-transport/tests/otlp.rs",
+        "historical": "28af759edb72980715bfe3cf05c154fb0576768a",
+        "current": "3ba6ed09d82fa12a917aba14353fc4c61583a4a7",
+        "unchanged": false,
+        "resolution": "explicit ledger file/name"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V07": {
+    "id": "V07",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666199",
+    "tests": "`crates/aip-execution/tests/encryption_cells.rs`, `encryption_deks.rs`, `encryption_fence.rs`, `encryption_rekey.rs`; `spikes/spike-v6-transport/tests/encryption_gate.rs`",
+    "passed": "reservations_survive_business_rollback_and_only_store_authenticated_frames; scopes_separate_target_owner_and_deployment_without_plaintext_material; rekey_resumes_from_the_persisted_cursor_after_worker_restart; installing_an_in_memory_key_does_not_enable_unverified_encrypted_storage",
+    "limits": "Crypto component and fail-closed gate; not product encryption activation.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-execution/tests/encryption_cells.rs",
+        "historical": "b17040b7ea37b910838695c118d80578b0025ad8",
+        "current": "b17040b7ea37b910838695c118d80578b0025ad8",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "crates/aip-execution/tests/encryption_deks.rs",
+        "historical": "f47e5d2aec3cc8c9d734142a089d136588eba379",
+        "current": "f47e5d2aec3cc8c9d734142a089d136588eba379",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "crates/aip-execution/tests/encryption_fence.rs",
+        "historical": "a41d68e33d6baeaaf5c0b6ec3daeb28c755c9426",
+        "current": "a41d68e33d6baeaaf5c0b6ec3daeb28c755c9426",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "crates/aip-execution/tests/encryption_rekey.rs",
+        "historical": "81009e49151ffb3bb85d131b16a2023ec75fbd32",
+        "current": "a9b0be632e35d5a23019c529279342d48e3bb84d",
+        "unchanged": false,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/encryption_gate.rs",
+        "historical": "3a4848999d3cc8aec44eefeaa933a1b52d785277",
+        "current": "3a4848999d3cc8aec44eefeaa933a1b52d785277",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V08": {
+    "id": "V08",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666677",
+    "tests": "`crates/aip-cli/tests/service_flow.rs`; `spikes/spike-v6-transport/tests/read_extensions.rs`, `write_extension_lifetime.rs`, `write_session_outcome.rs`, `durable.rs`",
+    "passed": "operation_only_service_preserves_principal_contract_revocation_and_deployment_fences; read_extensions_cross_http_auth_contract_wire_and_worker_boundaries; write_slots_deadlines_and_shutdown_release_children_and_uncommitted_effects; session_expiry_before_commit_rolls_back_but_confirmed_commit_outcome_survives_expiry; messages_share_atomic_job_effects_and_reject_foreign_acknowledgements",
+    "limits": "macOS PG fixture, includes Node/Python and both Id wires for expiry test; not every reauthorization race.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-cli/tests/service_flow.rs",
+        "historical": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+        "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/read_extensions.rs",
+        "historical": "d0ae895bc1118dc8fe6cfaab3e1bedcc577a8637",
+        "current": "d0ae895bc1118dc8fe6cfaab3e1bedcc577a8637",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/write_extension_lifetime.rs",
+        "historical": "d707d6e39c40ffc8c699a5be9d570477f5009d5e",
+        "current": "d707d6e39c40ffc8c699a5be9d570477f5009d5e",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/write_session_outcome.rs",
+        "historical": "5096a61df7ff7755937dd4cf3610f50b021d3915",
+        "current": "5096a61df7ff7755937dd4cf3610f50b021d3915",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/durable.rs",
+        "historical": "4232e575b2ff555a2cd122a7be7ec5b2e276efcf",
+        "current": "26d2f759a3d600beee84fca22fd5d8d24824246a",
+        "unchanged": false,
+        "resolution": "explicit ledger file/name"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V09": {
+    "id": "V09",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666467",
+    "tests": "`crates/aip-execution/tests/object_ledger.rs`, `object_ledger_scan_minio.rs`",
+    "passed": "concurrent_reservations_cannot_jointly_exceed_the_quota; a_stale_listing_cannot_resurrect_an_object_the_reconciler_just_deleted; scan_targets_are_leased_and_resume_from_the_persisted_continuation_token; minio_https_actual_object_and_multipart_contract; pg_minio_owner_mapping_paging_fencing_and_multipart_boundary; live_known_limit_an_object_that_predates_the_ledger_is_not_counted",
+    "limits": "36 ledger tests and live MinIO; not AWS/GCS live credentials or hard quota.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-execution/tests/object_ledger.rs",
+        "historical": "8627597138945912e0ec5fcbd5858bd9882a1aab",
+        "current": "3ad7d2dc4cb1da29e4365e714e774a9de471e006",
+        "unchanged": false,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "crates/aip-execution/tests/object_ledger_scan_minio.rs",
+        "historical": "2c1c65b7108b50692b6cdb6f42fd13e3e44c62df",
+        "current": "2c1c65b7108b50692b6cdb6f42fd13e3e44c62df",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "crates/aip-execution/tests/cloud_storage.rs",
+        "historical": "9fef471143f39212326eeed18a3a9af516fe52fb",
+        "current": "9fef471143f39212326eeed18a3a9af516fe52fb",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V10": {
+    "id": "V10",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666516",
+    "tests": "`crates/aip-execution/tests/brokers_live.rs`; `aip-service` brokers unit target",
+    "passed": "real_rabbitmq_confirm_and_import_round_trip; real_kafka_confirm_and_import_round_trip; brokers::tests::broker_worker_recovers_from_database_disconnect_without_losing_delivery_budget",
+    "limits": "Live broker fixtures; no formal support or arbitrary topology claim.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-execution/tests/brokers_live.rs",
+        "historical": "d47c9a75c5fca4cae7c998e87b3892dd6a18bb7f",
+        "current": "92a0b21d0a34128669f2bdfb86ddfa67c1458b4d",
+        "unchanged": false,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "crates/aip-service/src/brokers.rs",
+        "historical": "c8449c2ffb6c37a519c0665d4d682a5fbd54f4fc",
+        "current": "4efd93009df50572a45afff1c6605b7ceb5662db",
+        "unchanged": false,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": ".github/workflows/brokers.yml",
+        "historical": "1300f08ec8d2c005e8ef6bb21cbe68c5a38506d1",
+        "current": "0145f0f8f7a9edc4434a6abe6fc206b82ffc22a9",
+        "unchanged": false,
+        "resolution": "workflow context, not a test-level pass"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V11": {
+    "id": "V11",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666279",
+    "tests": "`spike-v3-write` commit fault and `tests/foreign_key_refusal.rs`; `spikes/spike-v6-transport/tests/wire_codes.rs`",
+    "passed": "bundle_commit_withheld_from_postgres_is_commit_unknown; compose_ack_dropped_with_fin_is_commit_unknown; immediate_and_deferred_foreign_keys_are_definite_refusals_on_all_write_paths; the_managed_capability_codes_keep_their_class_and_retry; known_non_code_expressions_do_not_hide_bare_errors",
+    "limits": "PG fault injection and registry; no cross-store transaction claim.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "spikes/spike-v3-write/tests/commit_classification.rs",
+        "historical": "d95906bf22a8537942fbde78dca8a890fff198ba",
+        "current": "d95906bf22a8537942fbde78dca8a890fff198ba",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "spikes/spike-v3-write/tests/foreign_key_refusal.rs",
+        "historical": "9d30afa7b22447eea5c9c440c46f99e3cf15edae",
+        "current": "9d30afa7b22447eea5c9c440c46f99e3cf15edae",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/wire_codes.rs",
+        "historical": "25cc01dc6cfee5c014bf635b2e1cbc5e1fe0a023",
+        "current": "79649e3ed564fce607729fac8eeee1f6fa84e3fe",
+        "unchanged": false,
+        "resolution": "explicit ledger file/name"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V12": {
+    "id": "V12",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666529",
+    "tests": "app-packages workflow; `product/tests/app-deploy.test.mjs`",
+    "passed": "resealed package rejects null build as structured metadata error; resealed package rejects mismatched worker layout as structured metadata error; release CLI packages two apps; moved app package initializes, serves HTTP, stops, migrates by digest and preserves data",
+    "limits": "Actual package and moved-app verification, not release-gate upgrade/rollback.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": ".github/workflows/app-packages.yml",
+        "historical": "932c49b91f55b8731f64d8d0febd719564879ad1",
+        "current": "932c49b91f55b8731f64d8d0febd719564879ad1",
+        "unchanged": true,
+        "resolution": "workflow context, not a test-level pass"
+      },
+      {
+        "path": "product/tests/app-deploy.test.mjs",
+        "historical": "7a1f041c1a2e465dd45aef8159268ac0a69bf310",
+        "current": "ca1759222d169e184833feef9eac649afc8daba9",
+        "unchanged": false,
+        "resolution": "explicit ledger file/name"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V13": {
+    "id": "V13",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666294",
+    "tests": "`crates/aip-cli/tests/least_privilege.rs`",
+    "passed": "a_runtime_role_with_only_the_documented_grants_serves_while_the_migration_role_owns_the_schema",
+    "limits": "PG runtime role under SCRAM; not arbitrary provider authorization.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-cli/tests/least_privilege.rs",
+        "historical": "43f34bfc47b2dd88eaa3d1a77a4b3c93f96533e7",
+        "current": "43f34bfc47b2dd88eaa3d1a77a4b3c93f96533e7",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V14": {
+    "id": "V14",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666199",
+    "tests": "Linux worker jobs workflow installed SDK and FlaskBB service scenarios",
+    "passed": "the installed SDK completes authenticated reads, cache, writes and operations for both Id wires; FlaskBB CLI lifecycle: init, install seed, bind, serve, migrate, audit, revoke; settings writes enforce activated management authority and preserve rows on denial",
+    "limits": "Real PG/HTTP fixtures; does not imply all SDK methods, full framework or application parity.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": ".github/workflows/worker-jobs-linux.yml",
+        "historical": "dc32b5d3a5e48f189766d051d52b6f67f7220ad5",
+        "current": "dc32b5d3a5e48f189766d051d52b6f67f7220ad5",
+        "unchanged": true,
+        "resolution": "workflow context, not a test-level pass"
+      },
+      {
+        "path": "product/tests/sdk-package.test.mjs",
+        "historical": "a32aff97b7ef6f0be69dc93ba7d4eb6af22049bf",
+        "current": "a32aff97b7ef6f0be69dc93ba7d4eb6af22049bf",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "porting/flaskbb/tests/cli.test.mjs",
+        "historical": "372149f8236109e7f85081aede0799c9d2689fac",
+        "current": "372149f8236109e7f85081aede0799c9d2689fac",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V15": {
+    "id": "V15",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666279",
+    "tests": "`spike-v6-transport` admission unit target",
+    "passed": "admission::tests::simultaneous_connections_share_one_principal_route_quota",
+    "limits": "Single-runtime quota regression; distributed quotas unverified.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "spikes/spike-v6-transport/src/admission.rs",
+        "historical": "6100ef0bc0f74d818d2b8686be21c87908e4ba9b",
+        "current": "6100ef0bc0f74d818d2b8686be21c87908e4ba9b",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V16": {
+    "id": "V16",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666279",
+    "tests": "FlaskBB parity workflow SDK/HTTP tests",
+    "passed": "the installed declarations preserve strict typed reads and reject hidden fields; an installed consumer imports the SDK, reads through its cache, and typechecks generated contracts; FlaskBB users delete maps to username lookup plus User.purge; a bound principal blocks the delete",
+    "limits": "Installed consumer and PG delete fixture; not all SDK or CRUD semantics.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": ".github/workflows/flaskbb-parity.yml",
+        "historical": "69c1d72c377f9f1563514afdb24d35366685e305",
+        "current": "69c1d72c377f9f1563514afdb24d35366685e305",
+        "unchanged": true,
+        "resolution": "workflow context, not a test-level pass"
+      },
+      {
+        "path": "porting/flaskbb/tests/contract.test.mjs",
+        "historical": "fa96679c80ceb8668ce14985aa64e43bc2ff24a5",
+        "current": "fa96679c80ceb8668ce14985aa64e43bc2ff24a5",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "porting/flaskbb/tests/cli-users-delete.test.mjs",
+        "historical": "f34b1f6a58e7bb21d047574e82359192006a260c",
+        "current": "f34b1f6a58e7bb21d047574e82359192006a260c",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V17": {
+    "id": "V17",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666324",
+    "tests": "`spike-v3-write/tests/latest_effect_match.rs`, `spike-v4-worker/tests/write_read_in_transaction.rs`; FlaskBB native-order workflow",
+    "passed": "selected_child_match_is_serializable_atomic_and_missing_selection_refuses; ctx_data_read_runs_in_the_write_transaction_under_the_callers_read_policy; forum group visibility and unique links; native publish replay; Topic.move atomic/moderator checks; PostOrder migration digest and historical import",
+    "limits": "Actual PG/FlaskBB fixtures; not a generic role or workflow engine.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "spikes/spike-v3-write/tests/latest_effect_match.rs",
+        "historical": "5cd7813276adb1054d7adb712a0b73423998e755",
+        "current": "5cd7813276adb1054d7adb712a0b73423998e755",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "spikes/spike-v4-worker/tests/write_read_in_transaction.rs",
+        "historical": "7d5cac450ababd791b8ba5f1d7e67f851dee70d5",
+        "current": "7d5cac450ababd791b8ba5f1d7e67f851dee70d5",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": ".github/workflows/flaskbb-post-order.yml",
+        "historical": "1fe7d2749b97aac31ae86570b52d47b70d54d0f2",
+        "current": "1fe7d2749b97aac31ae86570b52d47b70d54d0f2",
+        "unchanged": true,
+        "resolution": "workflow context, not a test-level pass"
+      },
+      {
+        "path": "porting/flaskbb/tests/post-order-native.test.mjs",
+        "historical": "69397a429c446e8e4aa11fbae4193e307beb0eec",
+        "current": "69397a429c446e8e4aa11fbae4193e307beb0eec",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V18": {
+    "id": "V18",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666367",
+    "tests": "`spikes/spike-v6-transport/tests/concurrency_probe_http.rs`, `internal_upsert_journal.rs`; `spikes/spike-v2-read/tests/full_text.rs`",
+    "passed": "f1_failing_bundles_leave_nothing_behind_under_concurrency; i1/i2 same-key duplicates; i3 different-request race; i4 lost response replay; n1 increment bounds; e3 unique-create race; internal_upsert_journal_replays_once_and_cannot_be_replayed_by_public_apply; plain_token_search_respects_null_and_row_visibility",
+    "limits": "12 selected concurrency probes plus separate full-text/internal-upsert tests; not public upsert approval or all workloads.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "spikes/spike-v6-transport/tests/concurrency_probe_http.rs",
+        "historical": "3ea108e7e3e3ceb54581601b3d6d74173b02d6e5",
+        "current": "3ea108e7e3e3ceb54581601b3d6d74173b02d6e5",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/internal_upsert_journal.rs",
+        "historical": "346b2b60d5bb6ff0e218947d43ec40ab09faa3f9",
+        "current": "346b2b60d5bb6ff0e218947d43ec40ab09faa3f9",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "spikes/spike-v2-read/tests/full_text.rs",
+        "historical": "962ca0a2356600ee3e494e6bfa1be3308fea22f5",
+        "current": "962ca0a2356600ee3e494e6bfa1be3308fea22f5",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V19": {
+    "id": "V19",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752666201",
+    "tests": "`crates/aip-auth/tests/jwt.rs`; deploy-checks TLS proxy and Keycloak 26.2.5 smoke",
+    "passed": "file_jwks_rotation_replaces_the_accepted_key; maps_verified_subject_to_existing_actor_and_checks_revocation_each_call; real Keycloak token accepted, wrong issuer/audience/profile/unbound/revoked refused; TLS /health, request IDs, SSE keepalive, WS Origin and first-frame auth",
+    "limits": "Real fixture IdP, not every provider or complete SDK/browser session recovery.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-auth/tests/jwt.rs",
+        "historical": "57a99700f0a939954722687061992bf4cf417218",
+        "current": "57a99700f0a939954722687061992bf4cf417218",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "crates/aip-auth/src/idp_tests.rs",
+        "historical": "948710944bcfd8d9b50be511f4264ef03ad0d97a",
+        "current": "98fe3ff6275f041bd45b276130805b04afb73704",
+        "unchanged": false,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "conformance/keycloak/smoke-check.mjs",
+        "historical": "3da599d537b11b810323f7760cf9a773acb564ec",
+        "current": "3da599d537b11b810323f7760cf9a773acb564ec",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": ".github/workflows/deploy-checks.yml",
+        "historical": "b76e9a76cbef0cd236e38c243b7f042472c5f158",
+        "current": "b76e9a76cbef0cd236e38c243b7f042472c5f158",
+        "unchanged": true,
+        "resolution": "workflow context, not a test-level pass"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V20": {
+    "id": "V20",
+    "sha": "99ca4d4a7e941f5af1a4868826b418baa7ba1ffc",
+    "run": "49011816380",
+    "job": "150752665936",
+    "tests": "`verification/1.0-consumers/run.py`; artifact 16632184207 `independent-consumers.json`",
+    "passed": "Taskshare TS 22 + Python 16; Stockdesk TS 19 + Python 23 assertions, all pass. Both: SIGKILL after commit replay once; four timed two-row crash attempts with zero partial effects; DB connection termination recovery; restart; migrate preserves counts, old contract denied; reinstall/rollback restores original binding and counts.",
+    "limits": "Artifact confirms expected/head SHA equal, clean tree, actual binary/installed npm and wheel provenance, PG 17.12. Upgrade baseline pinned but not used in this run; full release gate separate. Not full app parity or general backward compatibility.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "verification/1.0-consumers/run.py",
+        "historical": "1a86af253022dd314e1496e8502490626839e091",
+        "current": "1a86af253022dd314e1496e8502490626839e091",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "verification/1.0-consumers/apps/taskshare/client/e2e.ts",
+        "historical": "f839b50d50cd1747aecbf165021102d48c4dd6f8",
+        "current": "f839b50d50cd1747aecbf165021102d48c4dd6f8",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "verification/1.0-consumers/apps/taskshare/client/e2e.py",
+        "historical": "7c260ee490482e0b856606066cda709563d153a7",
+        "current": "7c260ee490482e0b856606066cda709563d153a7",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "verification/1.0-consumers/apps/stockdesk/client/e2e.ts",
+        "historical": "2a033c8ccfc33683e5e36c5a4407cea3a4aec51c",
+        "current": "2a033c8ccfc33683e5e36c5a4407cea3a4aec51c",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "verification/1.0-consumers/apps/stockdesk/client/e2e.py",
+        "historical": "35343ba9467146f66a8fa267d081c90615469a2e",
+        "current": "35343ba9467146f66a8fa267d081c90615469a2e",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V21": {
+    "id": "V21",
+    "sha": "436ee4ced20751ae9e472bf176d76944f361ef7e",
+    "run": "49047957552",
+    "job": "150869843239",
+    "tests": "SDK semantic E2E on PG17; `product/tests/sdk-semantic-e2e.test.mjs` and semantic suites",
+    "passed": "TypeScript/Python generated bindings preserve nullable, Decimal, policy, replay and errors; standalone Decimal sum uses exact strings; relation null predicates and sort paging; fullText excludes hidden rows; partly failing atomic create rolls back; contract headers and budgets",
+    "limits": "Generated SDK and HTTP fixtures; not every route or full SDK parity.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "product/tests/sdk-semantic-e2e.test.mjs",
+        "historical": "582b82108471a6ad285ed1fcec0b3bde649912ae",
+        "current": "582b82108471a6ad285ed1fcec0b3bde649912ae",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": "product/tests/sdk-contract-semantics.test.mjs",
+        "historical": "d3b74752d81382e9526c82c39113a703f0fde5fe",
+        "current": "78010db925d1a3fb7c8d6316f300c3825f7dd4ea",
+        "unchanged": false,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": ".github/workflows/sdk-semantic-e2e.yml",
+        "historical": "555d307189037ced9579b8a2ac7959b808f65c7d",
+        "current": "555d307189037ced9579b8a2ac7959b808f65c7d",
+        "unchanged": true,
+        "resolution": "workflow context, not a test-level pass"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V22": {
+    "id": "V22",
+    "sha": "436ee4ced20751ae9e472bf176d76944f361ef7e",
+    "run": "49047957552",
+    "job": "150869843248",
+    "tests": "`aip-cli` service_flow and focused policy regressions",
+    "passed": "service_policy_aggregate_noninterference_http_postgres; service_policy_default_deny_redaction_and_hidden_target_invariants; service_policy_http_hidden_fields_cannot_filter_or_sort; service_policy_http_pagination_ignores_hidden_middle_rows; service_policy_http_nested_to_one_hides_target_rows_and_fields; product_identity_migration_and_restart_use_the_same_contract",
+    "limits": "12 service-flow tests passed; public count counterexample remains intentionally separate; not automatic tenant enforcement.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-cli/tests/service_flow.rs",
+        "historical": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+        "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V23": {
+    "id": "V23",
+    "sha": "436ee4ced20751ae9e472bf176d76944f361ef7e",
+    "run": "49047957552",
+    "job": "150869843221",
+    "tests": "`crates/aip-service/tests/mysql_read_http.rs`",
+    "passed": "mysql_read_path_serves_policy_reads_and_fences_ddl; ascending/descending decimal ties, filtered pages, termination and malformed cursor; capability authentication, invalid input, deployment drift and recovery",
+    "limits": "Read target 1/1 passed; subsequent mysql_write_http had two failures; not whole DB job success.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-service/tests/mysql_read_http.rs",
+        "historical": "206c83fc93cf18b249ada6c63a2aac20fa5e1373",
+        "current": "206c83fc93cf18b249ada6c63a2aac20fa5e1373",
+        "unchanged": true,
+        "resolution": "explicit ledger file/name"
+      }
+    ],
+    "priorG03RawAvailability": {
+      "available": true,
+      "rawLength": 203341,
+      "notes": "Prior G03 stored raw named-test slice, not re-run as current integration."
+    }
+  },
+  "V24": {
+    "id": "V24",
+    "sha": "409090340efd0679115968660121b8a644db6726",
+    "run": "51265094197",
+    "job": "158356181358",
+    "tests": "aip-auth idp_tests/jwt; TLS/Keycloak",
+    "passed": "file_jwks_rotation_and_failed_reload_do_not_publish_stale_keys; file_jwks_rotation_replaces_the_accepted_key; exact issuer discovery; real Keycloak accepted, revoked/wrong tokens refused",
+    "limits": "Real fixture, not all providers or browser session recovery.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-auth/src/idp_tests.rs",
+        "historical": "98fe3ff6275f041bd45b276130805b04afb73704",
+        "current": "98fe3ff6275f041bd45b276130805b04afb73704",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "crates/aip-auth/tests/jwt.rs",
+        "historical": "57a99700f0a939954722687061992bf4cf417218",
+        "current": "57a99700f0a939954722687061992bf4cf417218",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "conformance/keycloak/smoke-check.mjs",
+        "historical": "3da599d537b11b810323f7760cf9a773acb564ec",
+        "current": "3da599d537b11b810323f7760cf9a773acb564ec",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": ".github/workflows/deploy-checks.yml",
+        "historical": "b76e9a76cbef0cd236e38c243b7f042472c5f158",
+        "current": "b76e9a76cbef0cd236e38c243b7f042472c5f158",
+        "unchanged": true,
+        "resolution": "workflow context, not a test-level pass"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V25": {
+    "id": "V25",
+    "sha": "409090340efd0679115968660121b8a644db6726",
+    "run": "51265094197",
+    "job": "158356181431",
+    "tests": "MySQL durable store and service job tests",
+    "passed": "Both DB store 12/12; both auth session 6/6; redrive, external HTTP unknown refusal, Redis/Mongo repeatable-only effects, event and message queue, outbox principal and replay PASS",
+    "limits": "Job failed later at message-handler unbound principal assertion; full MariaDB service and managed file stage not established.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-migrate/tests/mysql_jobs.rs",
+        "historical": "7d6c750572c989c06f58b4caa8150ad766105eda",
+        "current": "7d6c750572c989c06f58b4caa8150ad766105eda",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "crates/aip-migrate/tests/mysql_auth_sessions.rs",
+        "historical": "98aa29be89ed2bc612e4250268d4e68dc592d8b7",
+        "current": "98aa29be89ed2bc612e4250268d4e68dc592d8b7",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "crates/aip-service/src/mysql_jobs/mysql_job_stores_tests.rs",
+        "historical": "42c56653e618d02b3379080c848beaeebc65f300",
+        "current": "30b73258ddf400e540e57948c3fd14508d1f589f",
+        "unchanged": false,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "crates/aip-service/src/mysql_jobs.rs",
+        "historical": "10556e34e861be963aaa342ad5dad7213d6dd022",
+        "current": "10556e34e861be963aaa342ad5dad7213d6dd022",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": ".github/workflows/database-contracts.yml",
+        "historical": "ceaea8b05f290188afb0603b6a139b2cc238b404",
+        "current": "ceaea8b05f290188afb0603b6a139b2cc238b404",
+        "unchanged": true,
+        "resolution": "workflow context, not a test-level pass"
+      }
+    ],
+    "priorG03RawAvailability": {
+      "available": true,
+      "rawLength": 288183,
+      "notes": "Prior G03 stored raw named-test slice, not re-run as current integration."
+    }
+  },
+  "V26": {
+    "id": "V26",
+    "sha": "409090340efd0679115968660121b8a644db6726",
+    "run": "51265094197",
+    "job": "158356182538",
+    "tests": "external broker workflow; aip-service broker tests",
+    "passed": "endpoint_lookup_and_metadata_probe_have_bounded_waits; external_transport_config_has_no_accidental_secret_debug_output; route failure recovery; DB disconnect recovery; overall live Kafka/RabbitMQ job success",
+    "limits": "Fixture broker topology, no formal provider support or secret manager.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-execution/tests/brokers_live.rs",
+        "historical": "92a0b21d0a34128669f2bdfb86ddfa67c1458b4d",
+        "current": "92a0b21d0a34128669f2bdfb86ddfa67c1458b4d",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "crates/aip-service/src/brokers.rs",
+        "historical": "4efd93009df50572a45afff1c6605b7ceb5662db",
+        "current": "4efd93009df50572a45afff1c6605b7ceb5662db",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": ".github/workflows/brokers.yml",
+        "historical": "0145f0f8f7a9edc4434a6abe6fc206b82ffc22a9",
+        "current": "0145f0f8f7a9edc4434a6abe6fc206b82ffc22a9",
+        "unchanged": true,
+        "resolution": "workflow context, not a test-level pass"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V27": {
+    "id": "V27",
+    "sha": "409090340efd0679115968660121b8a644db6726",
+    "run": "51265094197",
+    "job": "158356181644",
+    "tests": "job_retry, job_breaker, otlp, triggers, outbox",
+    "passed": "refused_connection_can_redrive_the_same_run_but_a_lost_reply_keeps_an_unknown_effect; otlp_exporter_receives_traces_and_metrics_with_correlated_trace_id; schedules_and_signed_webhooks_run_jobs_as_the_bound_service_principal; committed_notify_rows_become_one_job_per_row_across_instances",
+    "limits": "PG fixture, no payment-provider or production monitoring approval.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "spikes/spike-v6-transport/tests/job_retry.rs",
+        "historical": "80d0dcb25a65a5456db1f7faff49782d83ab50cf",
+        "current": "80d0dcb25a65a5456db1f7faff49782d83ab50cf",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/job_breaker.rs",
+        "historical": "5b0aef71c09b126a065dda2695a0b100132f95ae",
+        "current": "5b0aef71c09b126a065dda2695a0b100132f95ae",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/otlp.rs",
+        "historical": "3ba6ed09d82fa12a917aba14353fc4c61583a4a7",
+        "current": "3ba6ed09d82fa12a917aba14353fc4c61583a4a7",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/triggers.rs",
+        "historical": "ab8e81d642cb6e241290f75b88c9ed656196c084",
+        "current": "257fb063fca3d92295a1db63435b2e4fb029baf7",
+        "unchanged": false,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/outbox.rs",
+        "historical": "1c1c00d9db25aedc3a1f2db5549b2d1f15c21504",
+        "current": "1c1c00d9db25aedc3a1f2db5549b2d1f15c21504",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V28": {
+    "id": "V28",
+    "sha": "409090340efd0679115968660121b8a644db6726",
+    "run": "51265094197",
+    "job": "158356180773",
+    "tests": "independent installed app SDK consumers",
+    "passed": "Taskshare TS 22/Python 16; Stockdesk TS 19/Python 23 assertions; all 80 pass",
+    "limits": "Two fixture apps, not all SDK APIs or complete application parity.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "verification/1.0-consumers/run.py",
+        "historical": "1a86af253022dd314e1496e8502490626839e091",
+        "current": "1a86af253022dd314e1496e8502490626839e091",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": ".github/workflows/independent-consumer-rc.yml",
+        "historical": "4719225eb37ba44f34ffab7dfa8444d7efc9b45d",
+        "current": "4719225eb37ba44f34ffab7dfa8444d7efc9b45d",
+        "unchanged": true,
+        "resolution": "workflow context, not a test-level pass"
+      },
+      {
+        "path": "verification/1.0-consumers/apps/taskshare/client/e2e.ts",
+        "historical": "f839b50d50cd1747aecbf165021102d48c4dd6f8",
+        "current": "f839b50d50cd1747aecbf165021102d48c4dd6f8",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "verification/1.0-consumers/apps/taskshare/client/e2e.py",
+        "historical": "7c260ee490482e0b856606066cda709563d153a7",
+        "current": "7c260ee490482e0b856606066cda709563d153a7",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "verification/1.0-consumers/apps/stockdesk/client/e2e.ts",
+        "historical": "2a033c8ccfc33683e5e36c5a4407cea3a4aec51c",
+        "current": "2a033c8ccfc33683e5e36c5a4407cea3a4aec51c",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "verification/1.0-consumers/apps/stockdesk/client/e2e.py",
+        "historical": "35343ba9467146f66a8fa267d081c90615469a2e",
+        "current": "35343ba9467146f66a8fa267d081c90615469a2e",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V29": {
+    "id": "V29",
+    "sha": "a419584e689be3b727c730c9e3ca11c863c0cf85",
+    "run": "51267920389",
+    "job": "158365457052",
+    "tests": "database-contracts MySQL/MariaDB, mysql_job_stores_tests",
+    "passed": "Both engines durable store 12/12 each and auth sessions 6/6 each; MySQL HTTP reads 1/1 and writes 20/20; adoption 3/3; all ten service job/store tests including message handlers and managed file quota pass; whole job success",
+    "limits": "MySQL served product; MariaDB store/fence/auth fixtures only; no full MariaDB product-support claim.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-migrate/tests/mysql_jobs.rs",
+        "historical": "7d6c750572c989c06f58b4caa8150ad766105eda",
+        "current": "7d6c750572c989c06f58b4caa8150ad766105eda",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "crates/aip-migrate/tests/mysql_auth_sessions.rs",
+        "historical": "98aa29be89ed2bc612e4250268d4e68dc592d8b7",
+        "current": "98aa29be89ed2bc612e4250268d4e68dc592d8b7",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "crates/aip-service/tests/mysql_read_http.rs",
+        "historical": "206c83fc93cf18b249ada6c63a2aac20fa5e1373",
+        "current": "206c83fc93cf18b249ada6c63a2aac20fa5e1373",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "crates/aip-service/tests/mysql_write_http.rs",
+        "historical": "14abfd9bf929d113cf9060bfadda4d26c90c6f22",
+        "current": "14abfd9bf929d113cf9060bfadda4d26c90c6f22",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "crates/aip-cli/tests/mysql_adoption_flow.rs",
+        "historical": "16cf5dd0c7645083c12b8e48b3cdf518f105bf12",
+        "current": "16cf5dd0c7645083c12b8e48b3cdf518f105bf12",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "crates/aip-service/src/mysql_jobs/mysql_job_stores_tests.rs",
+        "historical": "20857391c68c152db90aac9269954f79298b8dad",
+        "current": "30b73258ddf400e540e57948c3fd14508d1f589f",
+        "unchanged": false,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": ".github/workflows/database-contracts.yml",
+        "historical": "ceaea8b05f290188afb0603b6a139b2cc238b404",
+        "current": "ceaea8b05f290188afb0603b6a139b2cc238b404",
+        "unchanged": true,
+        "resolution": "workflow context, not a test-level pass"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V30": {
+    "id": "V30",
+    "sha": "a419584e689be3b727c730c9e3ca11c863c0cf85",
+    "run": "51267920389",
+    "job": "158365456867",
+    "tests": "worker-jobs-linux; triggers.rs",
+    "passed": "Whole job success; signed webhook/schedule test passes with additional trusted FAILED journal and exact MISSING_TARGET assertion, Node/Python; Bubblewrap isolation 22/22",
+    "limits": "Collection job_data test not selected in this workflow; full core blocked on formatting.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "spikes/spike-v6-transport/tests/triggers.rs",
+        "historical": "aaa5dcbfd7b98260b6303114d03d1c9dc7c7588c",
+        "current": "257fb063fca3d92295a1db63435b2e4fb029baf7",
+        "unchanged": false,
+        "resolution": "explicit ledger file/name"
+      },
+      {
+        "path": ".github/workflows/worker-jobs-linux.yml",
+        "historical": "dc32b5d3a5e48f189766d051d52b6f67f7220ad5",
+        "current": "dc32b5d3a5e48f189766d051d52b6f67f7220ad5",
+        "unchanged": true,
+        "resolution": "workflow context, not a test-level pass"
+      }
+    ],
+    "priorG03RawAvailability": null
+  },
+  "V31": {
+    "id": "V31",
+    "sha": "d55d1bb93ab454ea32329a04e129662ad705ca86",
+    "run": "51270011602",
+    "job": "158372294271",
+    "tests": "worker external compensation tests",
+    "passed": "rollback_undoes_compensable_steps_newest_first_and_logs_each_stage; failed_immediate_compensation_survives_rollback_and_is_not_repeated; an_unknown_commit_keeps_the_effects_and_says_so; without_a_saga_log_a_compensable_effect_does_not_happen",
+    "limits": "Host/saga tests, not real payment/refund provider.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "spikes/spike-v4-worker/src/external.rs",
+        "historical": "4c5d00a30500d048515b7be9eeb82a96dd94aaec",
+        "current": "4c5d00a30500d048515b7be9eeb82a96dd94aaec",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "spikes/spike-v3-write/tests/commit_classification.rs",
+        "historical": "d95906bf22a8537942fbde78dca8a890fff198ba",
+        "current": "d95906bf22a8537942fbde78dca8a890fff198ba",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": {
+      "available": false,
+      "rawLength": null,
+      "notes": "Prior G03 raw unavailable; historical ledger only."
+    }
+  },
+  "V32": {
+    "id": "V32",
+    "sha": "d55d1bb93ab454ea32329a04e129662ad705ca86",
+    "run": "51270011602",
+    "job": "158372294271",
+    "tests": "durable store, schedule and trigger tests",
+    "passed": "initial_delay_defers_first_claim; delayed_message_is_not_claimed_early; uses_the_configured_zone_and_dst_rules; schedule_misfire_survives_a_local_date_rollback; schedules_and_signed_webhooks_run_jobs_as_the_bound_service_principal",
+    "limits": "Executed scheduler and DB fixture; restart/multi-instance scenario needs exact acceptance comparison.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-execution/tests/jobs.rs",
+        "historical": "9f0ac9aa6ca81dc957266ba09e8bbace1ce238c3",
+        "current": "9f0ac9aa6ca81dc957266ba09e8bbace1ce238c3",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "crates/aip-execution/tests/messages.rs",
+        "historical": "5b4d0e25e9ab8ddcba2131935581bdb90aaaae93",
+        "current": "5b4d0e25e9ab8ddcba2131935581bdb90aaaae93",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "spikes/spike-v6-transport/src/triggers.rs",
+        "historical": "8d814f27d47956795cb2f3edb0c07261e29e9bb0",
+        "current": "8d814f27d47956795cb2f3edb0c07261e29e9bb0",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/triggers.rs",
+        "historical": "257fb063fca3d92295a1db63435b2e4fb029baf7",
+        "current": "257fb063fca3d92295a1db63435b2e4fb029baf7",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": {
+      "available": false,
+      "rawLength": null,
+      "notes": "Prior G03 raw unavailable; historical ledger only."
+    }
+  },
+  "V33": {
+    "id": "V33",
+    "sha": "d55d1bb93ab454ea32329a04e129662ad705ca86",
+    "run": "51270011602",
+    "job": "158372294271",
+    "tests": "workflow_plan",
+    "passed": "fan_out_then_join_respects_capacity_and_success_dependencies; failure_blocks_descendants_but_unknown_does_not_become_failure; collection_and_agent_evidence_join_requires_confirmed_completion_after_restart; graph_limits_accept_exact_bounds_and_reject_one_extra_edge",
+    "limits": "Planner tests; not executed distributed DAG or days-long workflow.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-execution/src/workflow_plan.rs",
+        "historical": "3809e6fb543b8e85a2709073d18c8eb38f6f171a",
+        "current": "3809e6fb543b8e85a2709073d18c8eb38f6f171a",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": {
+      "available": false,
+      "rawLength": null,
+      "notes": "Prior G03 raw unavailable; historical ledger only."
+    }
+  },
+  "V34": {
+    "id": "V34",
+    "sha": "d55d1bb93ab454ea32329a04e129662ad705ca86",
+    "run": "51270011602",
+    "job": "158372294271",
+    "tests": "managed file store and live service tests",
+    "passed": "managed_file_rejects_oversize_and_invalid_metadata; managed_file_round_trip_uses_opaque_handle_and_owner_scope; managed_files_enforce_total_quota_and_reclaim_expired_content; managed_file_mount_serves_owner_bucket_bytes_with_private_headers_and_rechecks_revocation",
+    "limits": "No MIME sniffing, archive bomb, malware scanner or cloud provider proof.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-execution/tests/files.rs",
+        "historical": "8b37c99ab0f3a2526abd695b82f71c6c0ed47bc2",
+        "current": "8b37c99ab0f3a2526abd695b82f71c6c0ed47bc2",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/file_mount.rs",
+        "historical": "84449bd85b8959ad1dfe40d840aca9f527e0f7ea",
+        "current": "84449bd85b8959ad1dfe40d840aca9f527e0f7ea",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": {
+      "available": false,
+      "rawLength": null,
+      "notes": "Prior G03 raw unavailable; historical ledger only."
+    }
+  },
+  "V35": {
+    "id": "V35",
+    "sha": "d55d1bb93ab454ea32329a04e129662ad705ca86",
+    "run": "51270011602",
+    "job": "158372294271",
+    "tests": "live PG realtime tests",
+    "passed": "a_subscriber_gets_a_snapshot_then_a_changed_result_after_a_write_and_nothing_for_invisible_or_identical_results; a_websocket_subscriber_gets_the_same_snapshot_and_changes; a_write_made_by_a_durable_job_wakes_a_subscription_too; sse_and_websocket_replay_the_same_owner_scoped_event; a_malformed_or_overreaching_data_subscription_is_refused_before_any_data_is_sent",
+    "limits": "Server fixture; full TS/Python reconnect, channel membership and resume acceptance remains separate.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "spikes/spike-v6-transport/tests/data_subscription.rs",
+        "historical": "113f50fa94194fd86a9dc50df4b4c01c363789b1",
+        "current": "113f50fa94194fd86a9dc50df4b4c01c363789b1",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/realtime.rs",
+        "historical": "d113ea21429cd62a4e9d82b65f9497c75f19e678",
+        "current": "d113ea21429cd62a4e9d82b65f9497c75f19e678",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": {
+      "available": false,
+      "rawLength": null,
+      "notes": "Prior G03 raw unavailable; historical ledger only."
+    }
+  },
+  "V36": {
+    "id": "V36",
+    "sha": "d55d1bb93ab454ea32329a04e129662ad705ca86",
+    "run": "51270011602",
+    "job": "158372294271",
+    "tests": "local catalog, SDK and infrastructure descriptor tests",
+    "passed": "local_catalog_excludes_internal_actions_and_uses_sdk_fingerprint; write_and_aggregate_catalog_tracks_declared_members_and_nested_changes; operation_contracts_are_typed_discoverable_and_exclude_private_policy_and_implementation; catalog_describes_runtime_choices_without_host_paths_or_environment",
+    "limits": "Local author catalog and bounded HTTP discovery are distinct; no claim that all capabilities are discoverable at runtime.",
+    "rawStatus": "Existing historical canonical ledger; exact historical Git trees and reviewed path hashes compared here, not fresh full job log re-execution. Source candidates resolved from explicit ledger path or named test/workflow; any missing path marked null.",
+    "pathPins": [
+      {
+        "path": "crates/aip-service/src/lib.rs",
+        "historical": "009c50521b6ce7b1d029883575fcb6726e0b4d29",
+        "current": "918381d91b9469d7b60302a060c696e312e1d136",
+        "unchanged": false,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "spikes/spike-v5-sdk/tests/operations.rs",
+        "historical": "c23b78352de57e17ef163be538291720fa3b533b",
+        "current": "c23b78352de57e17ef163be538291720fa3b533b",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      },
+      {
+        "path": "spikes/spike-v6-transport/src/infrastructure.rs",
+        "historical": "9ea26414829059c1e1011a0fb430ca20dd957879",
+        "current": "9ea26414829059c1e1011a0fb430ca20dd957879",
+        "unchanged": true,
+        "resolution": "resolved test/workflow context from named fixture; presence/hash only, not verification that every test in this file executed"
+      }
+    ],
+    "priorG03RawAvailability": {
+      "available": false,
+      "rawLength": null,
+      "notes": "Prior G03 raw unavailable; historical ledger only."
+    }
+  }
+}

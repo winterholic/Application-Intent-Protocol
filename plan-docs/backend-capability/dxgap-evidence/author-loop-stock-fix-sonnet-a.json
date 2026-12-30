@@ -1,0 +1,89 @@
+{
+  "version": "aip-author-loop-ledger/1",
+  "task": "stock-fix",
+  "agent": "sonnet-a",
+  "startedAt": "2026-12-26T18:44:07.926Z",
+  "startSha256": "9c1aab129224cf98577182a38b287d2f9e6eac63183ebb7a465f63daccd5adc8",
+  "rounds": [
+    {
+      "n": 1,
+      "at": "2026-12-26T18:44:37.219Z",
+      "sha256": "9c1aab129224cf98577182a38b287d2f9e6eac63183ebb7a465f63daccd5adc8",
+      "edit": {
+        "added": 0,
+        "removed": 0
+      },
+      "stage": "check",
+      "ok": false,
+      "code": "DEF.INVALID_DEFINITION",
+      "diagnostics": [
+        {
+          "code": "DEF.UNKNOWN_FIELD",
+          "line": 9,
+          "column": 75,
+          "message": "expect 필드 `versions` 없음",
+          "help": "did you mean `version`? fix: Use a declared field (the help offers close names when there are any) or declare the field in `fields`."
+        }
+      ],
+      "durationMs": 9
+    },
+    {
+      "n": 2,
+      "at": "2026-12-26T18:44:43.838Z",
+      "sha256": "78c80bd17ec4698933f094660d20736d3da1e6224735db8e7aa28a94facf5515",
+      "edit": {
+        "added": 3,
+        "removed": 2
+      },
+      "stage": "scenarios",
+      "scenarios": {
+        "passed": 8,
+        "total": 8,
+        "results": [
+          {
+            "name": "reserve lowers the stock",
+            "ok": true
+          },
+          {
+            "name": "reserving exactly the remaining stock is allowed",
+            "ok": true
+          },
+          {
+            "name": "reserve above the stock is refused",
+            "ok": true
+          },
+          {
+            "name": "reserve with an invalid quantity is refused",
+            "ok": true
+          },
+          {
+            "name": "restock raises the stock and stops at the field limit",
+            "ok": true
+          },
+          {
+            "name": "rename needs the current version and bumps it",
+            "ok": true
+          },
+          {
+            "name": "somebody else's item cannot be changed",
+            "ok": true
+          },
+          {
+            "name": "the same key applies a reservation once",
+            "ok": true
+          }
+        ]
+      },
+      "ok": true,
+      "diagnostics": [],
+      "durationMs": 804
+    }
+  ],
+  "usage": {
+    "inputTokens": null,
+    "outputTokens": null,
+    "totalTokens": 51031,
+    "source": "Agent tool result usage field subagent_tokens (runtime metered, total only)",
+    "measured": true
+  }
+}

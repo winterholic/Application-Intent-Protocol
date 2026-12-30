@@ -1,0 +1,10 @@
+--- ../spring/pom.xml	2026-12-25 16:26:37.396981430 +0900
++++ pom.xml	2026-12-25 17:00:07.697965093 +0900
+@@ -4,6 +4,7 @@
+  <groupId>g06.fixture</groupId><artifactId>spring-reference</artifactId><version>0.0.0</version>
+  <properties><java.version>21</java.version></properties>
+  <dependencies>
++  <dependency><groupId>com.querydsl</groupId><artifactId>querydsl-jpa</artifactId><version>5.1.0</version><classifier>jakarta</classifier></dependency>
+   <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webmvc</artifactId></dependency>
+   <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-data-jpa</artifactId></dependency>
+   <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId><scope>runtime</scope></dependency>

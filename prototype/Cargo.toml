@@ -1,0 +1,26 @@
+[package]
+name = "aip-prototype"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[workspace]
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+serde_json = "1.0.151"
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "signal", "time"] }
+tokio-postgres = "0.7.18"
+spike-v1-fixture = { path = "../engine/aip-definition" }
+spike-v2-read = { path = "../engine/aip-read" }
+spike-v5-sdk = { path = "../engine/aip-codegen" }
+spike-v11-dev-checks = { path = "../engine/aip-dev-checks" }
+spike-v6-transport = { path = "../engine/aip-transport" }
+
+[dev-dependencies]
+aip-test-support = { path = "../crates/aip-test-support", features = ["strict-db"] }
+
+# Match the shared product build profile instead of duplicating full DWARF artifacts.
+[profile.dev]
+debug = "line-tables-only"

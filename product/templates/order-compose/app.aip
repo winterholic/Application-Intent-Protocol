@@ -1,0 +1,10 @@
+actor Member
+resource Member { fields { id: Id } }
+resource Order {
+  fields { id: Id; owner: Member; status: Text(1..12) }
+  rows read when owner = actor
+  transition confirm { from status = "open"; allow owner = actor; to status = "confirmed" }
+  expose read { select id, status; sort id; budget { rows 50; depth 1; deadline 1s; cost 100 } }
+  expose apply confirm { target id; bulk maxRows 5 }
+  expose compose { bulk maxRows 5; transitions confirm }
+}

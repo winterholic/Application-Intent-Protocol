@@ -1,0 +1,977 @@
+{
+  "current": "c80c3ec61495029ef95433f94e0b7a73ed75c823",
+  "currentExactCandidateCI": "none_observed_across_five_events",
+  "formalCounts": {
+    "conditional": 7,
+    "excluded": 1,
+    "supported": 11
+  },
+  "historicalArtifact": {
+    "id": 17767475880,
+    "metadataOnly": true,
+    "name": "aip-release-gate-b6e1d3a59c495b2a364023bc74a9f21baa1864ac",
+    "releaseGateFailed": true
+  },
+  "historicalJobCounts": {
+    "failure": 3,
+    "skipped": 1,
+    "success": 21
+  },
+  "olderNativeArtifact": {
+    "binarySha256": "64fc95e77394ac164838829777acfa06331c7bfef3efe64a8c96e4c7942cd49b",
+    "bytes": 142206640,
+    "libraryGzip": "libfile_d377bd5f5bd88191a905211bb109de57",
+    "sha": "63f80f646d8297700225e2152f16dac30a797ed0",
+    "version": "aip 1.0.0"
+  },
+  "rc33": "b6e1d3a59c495b2a364023bc74a9f21baa1864ac",
+  "releaseAuthorized": false,
+  "releaseStatus": "RELEASE_BLOCKED",
+  "reportType": "read_only_non_authorizing",
+  "rows": [
+    {
+      "auditEvidence": [
+        "A",
+        "**지원** (`--dev-checks`는 조건부)",
+        "`crates/aip-service/src/lib.rs:566` `load`, `:1035` Check. `spikes/spike-v1-fixture/src/sema.rs:181` `analyze`. 다섯 작성 형식은 `spikes/spike-v1-fixture/src/{parser,extract,hmap}.rs`",
+        "`service.rs::product_cli_checks_the_caller_definition`, `service_boundaries.rs::product_rejects_oversized_definition_before_parsing`, spike-v1 `diagnostics.rs::the_fixture_itself_is_accepted`(실행 안 함). `--dev-checks`의 spike-v11 13개는 실행(이번) 13 passed지만 CI에 없다(P1-1)",
+        "`Verify / core`(`tools/verify.sh` 엔진 v1), `AIP 1.0 release gate / release-gate`"
+      ],
+      "boundary": "Historical product definition checks; bounded author-format receipt, current all-format release package not established.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/ops02-author-format-compatibility-2026-12-25.md": "87cb95b49ba16dd69aebb2d94a1f9dd05349154a"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "정의 검사(`aip service check`)",
+      "formalConditions": [
+        "다섯 작성 형식(`.aip`, `.e.ts`, `.e.py`, `.h.ts`, `.h.py`). 기본 검사는 정의를 검증하고 대상 초기화는 선택하지 않는다. PostgreSQL 관리형 init 호환성은 `--for-postgres-init`으로 DB 연결 없이 검사한다. 외부 PostgreSQL 채택과 MySQL은 각 대상 경로에서 별도 확인한다. 선택적 개발 조언 `--dev-checks`는 조건부"
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+          "job": 159420233556,
+          "name": "Run service HTTP and PostgreSQL contract tests",
+          "step": 11,
+          "workflow": ".github/workflows/semantic-conformance.yml"
+        }
+      ],
+      "id": 1,
+      "treeSourcePins": {
+        "crates/aip-cli/tests/service_flow.rs": {
+          "audit": "c9ab5a1665dcc505f03923c8f8d551bfaae86835",
+          "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+          "rc33": "74eeafecadd6125f0570176ccc4870b88399d2cb"
+        },
+        "crates/aip-service/src/lib.rs": {
+          "audit": "72bc4fdb068b95c7195075a0c149f93e3cdafb08",
+          "current": "918381d91b9469d7b60302a060c696e312e1d136",
+          "rc33": "009c50521b6ce7b1d029883575fcb6726e0b4d29"
+        }
+      },
+      "verdict": "지원"
+    },
+    {
+      "auditEvidence": [
+        "A",
+        "**지원** (Decimal 집계, Float 제외)",
+        "`spikes/spike-v1-fixture/src/sema.rs` 타입 검사, `crates/aip-migrate/src/lib.rs:252` `creation`(DDL). 지원 타입 Int, Text, Bool, Id/Uuid, Decimal(p,s), Time, Date, Email, Url, enum, Json",
+        "`service_flow.rs::service_data_semantics_hold_across_http_and_database_state`(실행(이번) 통과), `product/tests/sdk-semantic-e2e.test.mjs`의 TS/Python nullable·decimal 시험",
+        "`Verify / core`, `SDK semantic end-to-end / sdk-postgres-17`"
+      ],
+      "boundary": "PostgreSQL scalar/nullable/decimal only; no Float/Int64 stored-field inference.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/g02-core-native-arithmetic-2026-12-25.md": "91d450328a3ac042151be290c805182b62d8463d",
+        "plan-docs/backend-capability/g02-direct-sdk-semantic-gate-2026-12-25.md": "44123cc2fee239c415612692748ff4d3f5ffb13a"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "스키마·타입",
+      "formalConditions": [
+        "Int, Text, Bool, Id/Uuid, Decimal(p,s), Time, Date, Email, Url, enum, Json. **저장 필드에 Float·Int64 없음.** 제한된 확장 I/O 및 operation output의 Float·Int64는 별도 main 후보 계약이며, 실제 Node/Python worker와 HTTP/generated SDK 회귀에서 확인했다([DATA-17/18/19 실제 SDK 회귀](https://github.com/winterholic/Application-Intent-Protocol/actions/jobs/149592303744)). 정식 지원 판정은 그대로다."
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+          "job": 159420233556,
+          "name": "Run service HTTP and PostgreSQL contract tests",
+          "step": 11,
+          "workflow": ".github/workflows/semantic-conformance.yml"
+        },
+        {
+          "blob": "555d307189037ced9579b8a2ac7959b808f65c7d",
+          "job": 159420233066,
+          "name": "Run generated SDK and D semantic journeys on PostgreSQL 17",
+          "step": 10,
+          "workflow": ".github/workflows/sdk-semantic-e2e.yml"
+        }
+      ],
+      "id": 2,
+      "treeSourcePins": {
+        "crates/aip-migrate/src/lib.rs": {
+          "audit": "92c70b1a85cbc0fed5d7c3d1d71f676156ddfd09",
+          "current": "5592747ba834048f306a8963390c7311e499bad6",
+          "rc33": "2c6b823e12888e2166b9d76c624cb4283d89f2d9"
+        },
+        "product/tests/sdk-semantic-e2e.test.mjs": {
+          "audit": "582b82108471a6ad285ed1fcec0b3bde649912ae",
+          "current": "582b82108471a6ad285ed1fcec0b3bde649912ae",
+          "rc33": "582b82108471a6ad285ed1fcec0b3bde649912ae"
+        }
+      },
+      "verdict": "지원"
+    },
+    {
+      "auditEvidence": [
+        "B + A 일부",
+        "**조건부**: FK, unique, limit, invariant의 실DB 근거는 엔진 테스트. 관계 읽기만 제품 HTTP 근거",
+        "`spikes/spike-v3-write/src/lib.rs`(FK 거부, unique, limit, invariant), `crates/aip-migrate/src/lib.rs` DDL",
+        "A: `service_flow.rs::service_policy_http_nested_to_one_hides_target_rows_and_fields`(실행(이번) 통과). B: spike-v3 `foreign_key_refusal.rs::immediate_and_deferred_foreign_keys_are_definite_refusals_on_all_write_paths`, `adv_write_concurrency.rs::racing_writers_cannot_double_claim_lose_updates_exceed_capacity_or_hang`, `invariant_error_privacy.rs`(실행 안 함)",
+        "`Verify / core`(엔진 v3), `FlaskBB remaining contracts / contracts`(FK 거부, §8 P0-3)"
+      ],
+      "boundary": "Historical HTTP relation read; bounded reference/FK native evidence; not all constraints or adapters.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/sec04-native-transport-acceptance-2026-12-25.md": "d317a646f8c2c867bb4fe6324b17594f33a2f32f"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "resource·relation·constraint",
+      "formalConditions": [
+        "11월 21일 감사 시 관계 읽기만 제품 HTTP 시험이 있었고 FK 거부, unique, limit, invariant의 실DB 근거는 엔진 단위 시험이었다. 이후 제한된 참조 경로/FK·권한 부정 대조의 실제 PostgreSQL 및 HTTP 회귀는 [SEC-04 검증](../plan-docs/backend-capability/sec04-native-transport-acceptance-2026-12-25.md)을 참조한다. 전체 제약·어댑터의 지원 판정은 확대하지 않는다"
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+          "job": 159420233556,
+          "name": "Run focused service policy regressions",
+          "step": 10,
+          "workflow": ".github/workflows/semantic-conformance.yml"
+        },
+        {
+          "blob": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+          "job": 159420233556,
+          "name": "Run service HTTP and PostgreSQL contract tests",
+          "step": 11,
+          "workflow": ".github/workflows/semantic-conformance.yml"
+        }
+      ],
+      "id": 3,
+      "treeSourcePins": {
+        "crates/aip-cli/tests/service_flow.rs": {
+          "audit": "c9ab5a1665dcc505f03923c8f8d551bfaae86835",
+          "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+          "rc33": "74eeafecadd6125f0570176ccc4870b88399d2cb"
+        },
+        "crates/aip-migrate/src/lib.rs": {
+          "audit": "92c70b1a85cbc0fed5d7c3d1d71f676156ddfd09",
+          "current": "5592747ba834048f306a8963390c7311e499bad6",
+          "rc33": "2c6b823e12888e2166b9d76c624cb4283d89f2d9"
+        },
+        "spikes/spike-v3-write/src/lib.rs": {
+          "audit": "96e9921087c09c350135e65e311beae56ad7b355",
+          "current": "66afc70c736590017fa01bec32eaa5b71184e5f6",
+          "rc33": "66afc70c736590017fa01bec32eaa5b71184e5f6"
+        }
+      },
+      "verdict": "조건부"
+    },
+    {
+      "auditEvidence": [
+        "A",
+        "**지원**(표현력 한계는 §7)",
+        "읽기 계획 `spikes/spike-v2-read/src/plan.rs:277` `plan_read`, 쓰기 `spikes/spike-v3-write/src/lib.rs:227` `apply`",
+        "`service_flow.rs::service_data_semantics_hold_across_http_and_database_state`(실행(이번) 통과), `product/tests/service-smoke.test.mjs`(실행 안 함)",
+        "`Verify / core`, `AIP 1.0 release gate`(artifact-smoke), `Service semantic conformance / service-flow`(PR 한정)"
+      ],
+      "boundary": "Declared read/write and scoped aggregate; no arbitrary relation, grouping or adapter claims.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/g02-core-native-arithmetic-2026-12-25.md": "91d450328a3ac042151be290c805182b62d8463d",
+        "plan-docs/backend-capability/g06-saas-baseline/README.md": "7ebb7b19c3e2a48e48a23ce526afb9e7caec0468"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "선언형 읽기·표준 쓰기",
+      "formalConditions": [
+        "필터 허용 목록, 정렬, cursor·offset 페이지, to-one·to-many 관계, `count`/`sum`/`min`/`max`. PostgreSQL의 `sum`은 단일 Decimal 필드를 지원한다. 결과의 scale은 원본과 같고 precision은 원본 이상이어야 한다. 2026-12-06 main에 행별 `avg`, `countDistinct`, Decimal `min`/`max`, 두 필드 계산 집계 `sumProduct` 구현을 추가했다. 12월 8일 집중 PG 회귀에서 countDistinct/sumProduct 및 별도 opt-in `report`/`reportSum`의 다중 차원 보고서가 통과했다([고정 SHA 증거](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/48010999078)). 제한된 구현 범위의 체크리스트 검토를 종결했으나 정식 지원 판정은 변경하지 않는다. 명시된 PostgreSQL 루트 read의 제한된 to-one scalar 필터·정렬과 opt-in nullable 관계 cursor, to-many 가시 자식 eq/명시적 sameChild AND는 실제 인증 HTTP 및 generated SDK 회귀 통과([DATA-08/09 실제 SDK 회귀](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/48724889768/job/149779914437)). 단독 nullable 평균, 일반 to-many 정렬·중첩 또는 all/negation 관계 조건, MySQL 관계 필터·정렬, 다중 `groupKey`는 미지원; 다중 차원 report는 별도 opt-in 경로다([표현력 한계](LIMITS.md))"
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+          "job": 159420233556,
+          "name": "Run service HTTP and PostgreSQL contract tests",
+          "step": 11,
+          "workflow": ".github/workflows/semantic-conformance.yml"
+        },
+        {
+          "blob": "555d307189037ced9579b8a2ac7959b808f65c7d",
+          "job": 159420233066,
+          "name": "Run generated SDK and D semantic journeys on PostgreSQL 17",
+          "step": 10,
+          "workflow": ".github/workflows/sdk-semantic-e2e.yml"
+        }
+      ],
+      "id": 4,
+      "treeSourcePins": {
+        "crates/aip-cli/tests/service_flow.rs": {
+          "audit": "c9ab5a1665dcc505f03923c8f8d551bfaae86835",
+          "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+          "rc33": "74eeafecadd6125f0570176ccc4870b88399d2cb"
+        },
+        "product/tests/sdk-semantic-e2e.test.mjs": {
+          "audit": "582b82108471a6ad285ed1fcec0b3bde649912ae",
+          "current": "582b82108471a6ad285ed1fcec0b3bde649912ae",
+          "rc33": "582b82108471a6ad285ed1fcec0b3bde649912ae"
+        },
+        "spikes/spike-v2-read/src/plan.rs": {
+          "audit": "083cb5ae55aed81ae6d2752ef35f4750f756d0fa",
+          "current": "c701b2159014d7c4795d3666eb316c41042b0e98",
+          "rc33": "c701b2159014d7c4795d3666eb316c41042b0e98"
+        }
+      },
+      "verdict": "지원"
+    },
+    {
+      "auditEvidence": [
+        "A",
+        "**지원**",
+        "`spikes/spike-v3-write/src/lib.rs:1414` `apply_input`(patch), `product/GENERAL-UPDATE.md`",
+        "엔진: spike-v3 `general_update.rs::postgres_general_partial_null_authorization_validation_conflict_and_atomic_effects`(실행(이번) 1 passed). 제품: `service_flow.rs::service_data_semantics_...`(patch 생략·null), `product/tests/general-update.test.mjs`(실행 안 함), `sdk-semantic-e2e.test.mjs` TS·Python",
+        "`Verify / core`, `SDK semantic end-to-end / sdk-postgres-17`"
+      ],
+      "boundary": "Declared patch null vs omission; not general field mutation.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/g02-direct-sdk-semantic-gate-2026-12-25.md": "44123cc2fee239c415612692748ff4d3f5ffb13a",
+        "plan-docs/backend-capability/g06-saas-baseline/README.md": "7ebb7b19c3e2a48e48a23ce526afb9e7caec0468"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "partial update(null과 누락 구분)",
+      "formalConditions": [
+        "`patch`와 `expect`. 선언한 필드만 고칠 수 있다"
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+          "job": 159420233556,
+          "name": "Run service HTTP and PostgreSQL contract tests",
+          "step": 11,
+          "workflow": ".github/workflows/semantic-conformance.yml"
+        },
+        {
+          "blob": "555d307189037ced9579b8a2ac7959b808f65c7d",
+          "job": 159420233066,
+          "name": "Run generated SDK and D semantic journeys on PostgreSQL 17",
+          "step": 10,
+          "workflow": ".github/workflows/sdk-semantic-e2e.yml"
+        }
+      ],
+      "id": 5,
+      "treeSourcePins": {
+        "crates/aip-cli/tests/service_flow.rs": {
+          "audit": "c9ab5a1665dcc505f03923c8f8d551bfaae86835",
+          "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+          "rc33": "74eeafecadd6125f0570176ccc4870b88399d2cb"
+        },
+        "product/tests/sdk-semantic-e2e.test.mjs": {
+          "audit": "582b82108471a6ad285ed1fcec0b3bde649912ae",
+          "current": "582b82108471a6ad285ed1fcec0b3bde649912ae",
+          "rc33": "582b82108471a6ad285ed1fcec0b3bde649912ae"
+        },
+        "spikes/spike-v3-write/src/lib.rs": {
+          "audit": "96e9921087c09c350135e65e311beae56ad7b355",
+          "current": "66afc70c736590017fa01bec32eaa5b71184e5f6",
+          "rc33": "66afc70c736590017fa01bec32eaa5b71184e5f6"
+        }
+      },
+      "verdict": "지원"
+    },
+    {
+      "auditEvidence": [
+        "A",
+        "**지원**",
+        "`spikes/spike-v6-transport/src/lib.rs`(read/apply/status/capabilities), `wire_codes.rs`, `spec/wire-errors.md`",
+        "`crates/aip-cli/tests/http_blackbox.rs::malformed_forged_and_hostile_requests_never_authenticate_leak_or_change_data`(실행 안 함), `service_flow.rs` 9개(실행(이번) 통과), spike-v6 `v13_headers.rs`(실행(이번) 2 passed)",
+        "`Verify / core`, `Deployment checks / tls-proxy`(Caddy 경유, 마지막 실행 11-16)"
+      ],
+      "boundary": "Historical contract HTTP plus bounded later receipts; not complete worker runtime or exact c80c package.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/dx01-runtime-idwire-metadata-2026-12-25.md": "2f3eb5a8945b4f1da6995e4862371094e2d16329",
+        "plan-docs/backend-capability/python-read-sse-native-2026-12-25.md": "09fbacf79de90600ae87c44e35bddb38631f516c",
+        "plan-docs/backend-capability/typescript-query-websocket-native-2026-12-25.md": "e8d2d26d79e357fd6858d19e66aae7c2f69815ab"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "계약 HTTP",
+      "formalConditions": [
+        "`/read`, `/apply`, `/status`, `/capabilities`, 오류 코드 [`spec/wire-errors.md`](../spec/wire-errors.md). 헤더 오류 코드는 아래 \"계약 헤더 오류 코드\""
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+          "job": 159420233556,
+          "name": "Run service HTTP and PostgreSQL contract tests",
+          "step": 11,
+          "workflow": ".github/workflows/semantic-conformance.yml"
+        },
+        {
+          "blob": "b76e9a76cbef0cd236e38c243b7f042472c5f158",
+          "job": 159420233197,
+          "name": "Verify Origin, headers, request id, SSE and WebSocket through Caddy",
+          "step": 9,
+          "workflow": ".github/workflows/deploy-checks.yml"
+        }
+      ],
+      "id": 6,
+      "treeSourcePins": {
+        "crates/aip-cli/tests/service_flow.rs": {
+          "audit": "c9ab5a1665dcc505f03923c8f8d551bfaae86835",
+          "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+          "rc33": "74eeafecadd6125f0570176ccc4870b88399d2cb"
+        },
+        "product/tools/proxy-check.mjs": {
+          "audit": "157fa9bc9372eef29bde3e267efaa27c53ded3ea",
+          "current": "157fa9bc9372eef29bde3e267efaa27c53ded3ea",
+          "rc33": "157fa9bc9372eef29bde3e267efaa27c53ded3ea"
+        },
+        "spikes/spike-v6-transport/src/lib.rs": {
+          "audit": "3fb2daee87a19fe40887da4e52e0680bc470482c",
+          "current": "ae416ddf3d491385cf51ecae7ec96a2ce2b405e1",
+          "rc33": "a4f999416fd86eb4f76fb84e8a31c05896ef3445"
+        }
+      },
+      "verdict": "지원"
+    },
+    {
+      "auditEvidence": [
+        "A",
+        "**지원**(레지스트리 배포는 #19)",
+        "`spikes/spike-v5-sdk/src`, `crates/aip-service/src/lib.rs:46` Gen, `product/python/aip_sdk`",
+        "`sdk-semantic-e2e.test.mjs`의 TS·Python·migration 4개 시험(실행 안 함), `service.rs::product_cli_generates_python_sdk_bindings`, spike-v5 `v13_codegen.rs::fingerprint_and_binding_module_follow_id_wire_but_ignore_docs_and_internal_policy`",
+        "`SDK semantic end-to-end / sdk-postgres-17`(PR 한정), `Verify / core`, `FlaskBB remaining contracts / contracts`(Python SDK)"
+      ],
+      "boundary": "Generated TS/Python only; installed/published packages are separate.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/g02-direct-sdk-semantic-gate-2026-12-25.md": "44123cc2fee239c415612692748ff4d3f5ffb13a",
+        "plan-docs/backend-capability/ops02-author-format-compatibility-2026-12-25.md": "87cb95b49ba16dd69aebb2d94a1f9dd05349154a"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "생성 binding(TypeScript, Python)",
+      "formalConditions": [
+        "`aip service gen`. Python 생성 타입은 공개 apply 입력과 helper가 중심이다"
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "555d307189037ced9579b8a2ac7959b808f65c7d",
+          "job": 159420233066,
+          "name": "Run generated SDK and D semantic journeys on PostgreSQL 17",
+          "step": 10,
+          "workflow": ".github/workflows/sdk-semantic-e2e.yml"
+        }
+      ],
+      "id": 7,
+      "treeSourcePins": {
+        "crates/aip-service/src/lib.rs": {
+          "audit": "72bc4fdb068b95c7195075a0c149f93e3cdafb08",
+          "current": "918381d91b9469d7b60302a060c696e312e1d136",
+          "rc33": "009c50521b6ce7b1d029883575fcb6726e0b4d29"
+        },
+        "product/tests/sdk-semantic-e2e.test.mjs": {
+          "audit": "582b82108471a6ad285ed1fcec0b3bde649912ae",
+          "current": "582b82108471a6ad285ed1fcec0b3bde649912ae",
+          "rc33": "582b82108471a6ad285ed1fcec0b3bde649912ae"
+        }
+      },
+      "verdict": "지원"
+    },
+    {
+      "auditEvidence": [
+        "A",
+        "**지원**(RS256 `at+jwt` 프로필 한정). 외부 IdP 실계정은 조건부",
+        "`crates/aip-auth/src/lib.rs:613` `verify_token`, `:930` `verify_durable_principal`, principal 연결 `aip service principal bind`",
+        "실행(이번): `cargo test -p aip-auth` → 단위 25, `tests/jwt.rs` 11, `tests/durable.rs` 2 모두 passed. 제품: `service_flow.rs::product_identity_migration_and_restart_use_the_same_contract`, `operation_only_service_preserves_principal_contract_revocation_and_deployment_fences`(macOS 한정 `#[cfg(target_os = \"macos\")]`, 실행(이번) 통과)",
+        "`Verify / core`, `Deployment checks / tls-proxy`(실 Keycloak, 마지막 11-16 `341208c8`, 이후 해당 경로 diff 0)"
+      ],
+      "boundary": "RS256 at+jwt; historical fixture/real Keycloak scope, not external production account guarantee.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/sec08-real-keycloak-session-acceptance-2026-12-25.md": "aba5d8725437072a888095c5d0a4854c5632e878"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "JWT·principal",
+      "formalConditions": [
+        "**RS256 `at+jwt` 프로필 한정.** 실제 외부 IdP 계정과의 연결은 조건부(운영자가 확인한다)"
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "b76e9a76cbef0cd236e38c243b7f042472c5f158",
+          "job": 159420233197,
+          "name": "Verify OIDC profile and API operations through the TLS proxy",
+          "step": 11,
+          "workflow": ".github/workflows/deploy-checks.yml"
+        },
+        {
+          "blob": "b76e9a76cbef0cd236e38c243b7f042472c5f158",
+          "job": 159420233197,
+          "name": "Verify real Keycloak access tokens and HTTPS JWKS",
+          "step": 12,
+          "workflow": ".github/workflows/deploy-checks.yml"
+        },
+        {
+          "blob": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+          "job": 159420233556,
+          "name": "Run service HTTP and PostgreSQL contract tests",
+          "step": 11,
+          "workflow": ".github/workflows/semantic-conformance.yml"
+        }
+      ],
+      "id": 8,
+      "treeSourcePins": {
+        "crates/aip-auth/src/lib.rs": {
+          "audit": "95717d6ae2a35b0188d7a8f57171d3eae5767fe1",
+          "current": "adee08cf68ef6ff22528bbabc2eae1b99b6c5952",
+          "rc33": "f7b3ac14f0e298094f4564d1d5cad488f7fedacf"
+        },
+        "crates/aip-cli/tests/service_flow.rs": {
+          "audit": "c9ab5a1665dcc505f03923c8f8d551bfaae86835",
+          "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+          "rc33": "74eeafecadd6125f0570176ccc4870b88399d2cb"
+        },
+        "scripts/smoke-keycloak.sh": {
+          "audit": "63be9a05cc40146ec8c909d9d6164874563e2cd4",
+          "current": "63be9a05cc40146ec8c909d9d6164874563e2cd4",
+          "rc33": "63be9a05cc40146ec8c909d9d6164874563e2cd4"
+        }
+      },
+      "verdict": "지원"
+    },
+    {
+      "auditEvidence": [
+        "A",
+        "**조건부**: `count`가 `rows read`를 상속하지 않는다(§6)",
+        "`spikes/spike-v2-read/src/plan.rs:101-146` `guard_ref`, `measure`, `:149` `aggregate_select_expr`",
+        "`service_flow.rs`의 정책 6개: `service_policy_default_deny_redaction_and_hidden_target_invariants`, `service_policy_aggregate_noninterference_http_postgres`, `service_policy_caller_filter_read_and_none_boundaries`, `service_policy_http_pagination_ignores_hidden_middle_rows`, `service_policy_http_nested_to_one_hides_target_rows_and_fields`, `service_policy_http_hidden_fields_cannot_filter_or_sort`(모두 실행(이번) 통과)",
+        "`Verify / core`, `Service semantic conformance / service-flow`(PR 한정)"
+      ],
+      "boundary": "Explicit row/field policy; count exception retained; no automatic tenant isolation.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/sec02-legacy-membership-native-2026-12-25.md": "a278cdcce854f08cc843357bacb5751de627c779"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "row/field policy",
+      "formalConditions": [
+        "`rows read`, `field … read`, 전이 `allow`. **`count`는 `rows read`를 상속하지 않는다**(`sum`·`min`·`max`는 상속; 신규 `avg`·`countDistinct`·`sumProduct`도 같은 원본 행 정책 적용 계약, 집중 PG 회귀 통과). 아래 \"공개 count\""
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+          "job": 159420233556,
+          "name": "Run focused service policy regressions",
+          "step": 10,
+          "workflow": ".github/workflows/semantic-conformance.yml"
+        }
+      ],
+      "id": 9,
+      "treeSourcePins": {
+        "crates/aip-cli/tests/service_flow.rs": {
+          "audit": "c9ab5a1665dcc505f03923c8f8d551bfaae86835",
+          "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+          "rc33": "74eeafecadd6125f0570176ccc4870b88399d2cb"
+        },
+        "spikes/spike-v2-read/src/plan.rs": {
+          "audit": "083cb5ae55aed81ae6d2752ef35f4750f756d0fa",
+          "current": "c701b2159014d7c4795d3666eb316c41042b0e98",
+          "rc33": "c701b2159014d7c4795d3666eb316c41042b0e98"
+        }
+      },
+      "verdict": "조건부"
+    },
+    {
+      "auditEvidence": [
+        "A + B",
+        "**지원**",
+        "입력 검증 `spikes/spike-v2-read/src/plan.rs`(`check_value`, 필터 허용 목록), 쓰기 `spikes/spike-v3-write/src/lib.rs`(`check`, `expect`)",
+        "`service_flow.rs::service_policy_http_hidden_fields_cannot_filter_or_sort`(통과), spike-v2 `read_patterns.rs::operators_outside_the_definition_allow_list_are_rejected`, spike-v3 `commit_check_scope.rs`(실행 안 함)",
+        "`Verify / core`"
+      ],
+      "boundary": "Definition-allowed input/filter/field checks; no arbitrary validation assertion.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/g02-core-native-arithmetic-2026-12-25.md": "91d450328a3ac042151be290c805182b62d8463d",
+        "plan-docs/backend-capability/sec04-native-transport-acceptance-2026-12-25.md": "d317a646f8c2c867bb4fe6324b17594f33a2f32f"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "server validation",
+      "formalConditions": [
+        "입력 타입·범위·필터 허용 목록을 서버가 매 요청 검사한다"
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+          "job": 159420233556,
+          "name": "Run focused service policy regressions",
+          "step": 10,
+          "workflow": ".github/workflows/semantic-conformance.yml"
+        },
+        {
+          "blob": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+          "job": 159420233556,
+          "name": "Run service HTTP and PostgreSQL contract tests",
+          "step": 11,
+          "workflow": ".github/workflows/semantic-conformance.yml"
+        },
+        {
+          "blob": "555d307189037ced9579b8a2ac7959b808f65c7d",
+          "job": 159420233066,
+          "name": "Run generated SDK and D semantic journeys on PostgreSQL 17",
+          "step": 10,
+          "workflow": ".github/workflows/sdk-semantic-e2e.yml"
+        }
+      ],
+      "id": 10,
+      "treeSourcePins": {
+        "crates/aip-cli/tests/service_flow.rs": {
+          "audit": "c9ab5a1665dcc505f03923c8f8d551bfaae86835",
+          "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+          "rc33": "74eeafecadd6125f0570176ccc4870b88399d2cb"
+        },
+        "spikes/spike-v2-read/src/plan.rs": {
+          "audit": "083cb5ae55aed81ae6d2752ef35f4750f756d0fa",
+          "current": "c701b2159014d7c4795d3666eb316c41042b0e98",
+          "rc33": "c701b2159014d7c4795d3666eb316c41042b0e98"
+        },
+        "spikes/spike-v3-write/src/lib.rs": {
+          "audit": "96e9921087c09c350135e65e311beae56ad7b355",
+          "current": "66afc70c736590017fa01bec32eaa5b71184e5f6",
+          "rc33": "66afc70c736590017fa01bec32eaa5b71184e5f6"
+        }
+      },
+      "verdict": "지원"
+    },
+    {
+      "auditEvidence": [
+        "B + A 일부",
+        "**지원**(PostgreSQL)",
+        "`spikes/spike-v3-write/src/lib.rs:1340` `apply_needs_serializable`(absence 의존은 SERIALIZABLE, 최대 3회 재실행)",
+        "B: spike-v3 `absence_serializable.rs`, spike-v6 `absence_serializable_http.rs::simultaneous_requests_for_one_room_over_http_confirm_exactly_one`(실행 안 함). A: `service_data_semantics_...` 원자성 단언",
+        "`Verify / core`"
+      ],
+      "boundary": "Historical product atomicity and separate probes, not full current transactional worker concurrency.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/g02-fixed-core-run-verification-2026-12-25.md": "cacdf7091d84630e205613f3790569f5aba47b90",
+        "plan-docs/backend-capability/g06-saas-baseline/README.md": "7ebb7b19c3e2a48e48a23ce526afb9e7caec0468"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "트랜잭션",
+      "formalConditions": [
+        "PostgreSQL. 부재(absence)에 의존하는 쓰기는 SERIALIZABLE. 서버가 소유하는 선언형 SQL 트랜잭션은 안전하게 다시 실행할 수 있는 직렬화 실패·교착을 최대 3회 재시도한다. 동기 쓰기 확장은 호출자가 같은 key로 다시 보낸다"
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+          "job": 159420233556,
+          "name": "Run service HTTP and PostgreSQL contract tests",
+          "step": 11,
+          "workflow": ".github/workflows/semantic-conformance.yml"
+        },
+        {
+          "blob": "8c819ffa4556a1a4c0eefcd34c0545bbd683322f",
+          "job": 159420233159,
+          "name": "Run the stable concurrency probes, one process each",
+          "step": 6,
+          "workflow": ".github/workflows/concurrency-contracts.yml"
+        }
+      ],
+      "id": 11,
+      "treeSourcePins": {
+        "crates/aip-cli/tests/service_flow.rs": {
+          "audit": "c9ab5a1665dcc505f03923c8f8d551bfaae86835",
+          "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+          "rc33": "74eeafecadd6125f0570176ccc4870b88399d2cb"
+        },
+        "spikes/spike-v3-write/src/lib.rs": {
+          "audit": "96e9921087c09c350135e65e311beae56ad7b355",
+          "current": "66afc70c736590017fa01bec32eaa5b71184e5f6",
+          "rc33": "66afc70c736590017fa01bec32eaa5b71184e5f6"
+        }
+      },
+      "verdict": "지원"
+    },
+    {
+      "auditEvidence": [
+        "B + A",
+        "**지원**(단일 DB transaction 한정, 외부 효과 제외)",
+        "`spikes/spike-v6-transport/src/lib.rs:102` `idempotency_ddl`, `:274`, `:388` COMMIT_UNKNOWN 분류, `write_extension.rs:201-206`",
+        "실행(이번): spike-v3 `commit_classification` 18 passed, spike-v6 `commit_unknown_wire` 13 passed. 둘 다 fault proxy를 단 엔진 서버이며 `aip service serve` binary가 아니다. 제품: 설치 SDK smoke의 멱등 재생, `upgrade-drill`의 같은 key 재전송",
+        "`Verify / core`, `AIP 1.0 release gate`(artifact-smoke, upgrade-drill)"
+      ],
+      "boundary": "Product retry/replay historical; COMMIT_UNKNOWN fault proxy engine evidence not whole released binary; external effects excluded.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/g02-fixed-core-run-verification-2026-12-25.md": "cacdf7091d84630e205613f3790569f5aba47b90",
+        "plan-docs/backend-capability/g06-saas-baseline/README.md": "7ebb7b19c3e2a48e48a23ce526afb9e7caec0468"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "idempotency·`COMMIT_UNKNOWN`",
+      "formalConditions": [
+        "**단일 DB 트랜잭션 한정.** 외부 효과(메일, 결제 호출)는 멱등이 보장되지 않는다"
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "dc32b5d3a5e48f189766d051d52b6f67f7220ad5",
+          "job": 159420232964,
+          "name": "Run installed product SDK smoke with Node and Python workers",
+          "step": 14,
+          "workflow": ".github/workflows/worker-jobs-linux.yml"
+        },
+        {
+          "blob": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+          "job": 159420233556,
+          "name": "Run service HTTP and PostgreSQL contract tests",
+          "step": 11,
+          "workflow": ".github/workflows/semantic-conformance.yml"
+        }
+      ],
+      "id": 12,
+      "treeSourcePins": {
+        "product/tests/service-smoke.test.mjs": {
+          "audit": "ba9bc7df6cd1f1c2dea8f127fcab0ecc1c6e774e",
+          "current": "1ebf508325ae2d0812c853b55122eb8ba300950f",
+          "rc33": "1ebf508325ae2d0812c853b55122eb8ba300950f"
+        },
+        "spikes/spike-v6-transport/src/lib.rs": {
+          "audit": "3fb2daee87a19fe40887da4e52e0680bc470482c",
+          "current": "ae416ddf3d491385cf51ecae7ec96a2ce2b405e1",
+          "rc33": "a4f999416fd86eb4f76fb84e8a31c05896ef3445"
+        }
+      },
+      "verdict": "지원"
+    },
+    {
+      "auditEvidence": [
+        "F(제품) / A(Core)",
+        "**제외**(자동 tenant 격리). 명시 `org = actor.org` 조건 패턴은 조건부",
+        "제품 경로 구현 없음(§3). Core는 `aip-pg/src/plan.rs`(47곳), `aip-sema/src/to_core.rs`",
+        "제품: `service_flow.rs`가 사용자 정의 org 조건의 읽기 필터와 숨은 행 거부만 확인한다. 자동 tenant 불변식 시험은 없다",
+        "Core만 `Verify / core`(`saas_e2e`)"
+      ],
+      "boundary": "Excluded by policy: no automatic tenant isolation; explicit org membership only. No positive support inference.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/sec02-legacy-membership-native-2026-12-25.md": "a278cdcce854f08cc843357bacb5751de627c779"
+      },
+      "currentClassification": "excluded",
+      "feature": "tenant 자동 격리",
+      "formalConditions": [
+        "제품 경로에 구현이 없다(Core PoC에만 있다). 조직 경계는 `rows read when org = actor.org`처럼 정의에 직접 쓰고 모든 정책에 반복해야 한다. 이 명시 패턴 자체는 조건부로 동작한다"
+      ],
+      "historicalClassification": "excluded_not_supported",
+      "historicalProductSteps": [],
+      "id": 13,
+      "treeSourcePins": {
+        "crates/aip-cli/tests/service_flow.rs": {
+          "audit": "c9ab5a1665dcc505f03923c8f8d551bfaae86835",
+          "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+          "rc33": "74eeafecadd6125f0570176ccc4870b88399d2cb"
+        }
+      },
+      "verdict": "제외"
+    },
+    {
+      "auditEvidence": [
+        "A",
+        "**지원**",
+        "`spikes/spike-v6-transport/src/lib.rs:1412-1415`(`WIRE.CONTRACT_REQUIRED/MISMATCH`), `deployment_fence`, `WIRE.DEPLOYMENT_CHANGED`(`durable.rs:192-204`)",
+        "실행(이번): spike-v6 `v13_headers` 2, `deployment_fence.rs::migration_lock_linearizes_requests_and_old_listener_rejects_new_facts` 1 passed. 제품: `product_identity_migration_and_restart_use_the_same_contract`(통과), `sdk-semantic-e2e`의 stale binding 거부",
+        "`Verify / core`, `SDK semantic end-to-end`, `AIP 1.0 release gate`(upgrade-drill)"
+      ],
+      "boundary": "Fingerprint mismatch, no blanket simultaneous incompatible clients.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/dx01-runtime-idwire-metadata-2026-12-25.md": "2f3eb5a8945b4f1da6995e4862371094e2d16329",
+        "plan-docs/backend-capability/ops02-author-format-compatibility-2026-12-25.md": "87cb95b49ba16dd69aebb2d94a1f9dd05349154a"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "fingerprint(계약 지문)",
+      "formalConditions": [
+        "지문이 다르면 `WIRE.CONTRACT_MISMATCH`. 구버전 클라이언트 동시 지원은 없다"
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "bada4b1b24bbdcbccf73eb11744366685aadd381",
+          "job": 159420233556,
+          "name": "Run service HTTP and PostgreSQL contract tests",
+          "step": 11,
+          "workflow": ".github/workflows/semantic-conformance.yml"
+        },
+        {
+          "blob": "555d307189037ced9579b8a2ac7959b808f65c7d",
+          "job": 159420233066,
+          "name": "Run generated SDK and D semantic journeys on PostgreSQL 17",
+          "step": 10,
+          "workflow": ".github/workflows/sdk-semantic-e2e.yml"
+        }
+      ],
+      "id": 14,
+      "treeSourcePins": {
+        "crates/aip-cli/tests/service_flow.rs": {
+          "audit": "c9ab5a1665dcc505f03923c8f8d551bfaae86835",
+          "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+          "rc33": "74eeafecadd6125f0570176ccc4870b88399d2cb"
+        },
+        "product/tests/sdk-semantic-e2e.test.mjs": {
+          "audit": "582b82108471a6ad285ed1fcec0b3bde649912ae",
+          "current": "582b82108471a6ad285ed1fcec0b3bde649912ae",
+          "rc33": "582b82108471a6ad285ed1fcec0b3bde649912ae"
+        },
+        "spikes/spike-v6-transport/src/lib.rs": {
+          "audit": "3fb2daee87a19fe40887da4e52e0680bc470482c",
+          "current": "ae416ddf3d491385cf51ecae7ec96a2ce2b405e1",
+          "rc33": "a4f999416fd86eb4f76fb84e8a31c05896ef3445"
+        }
+      },
+      "verdict": "지원"
+    },
+    {
+      "auditEvidence": [
+        "A",
+        "**조건부**: PostgreSQL 한정. 롤백은 백업 복원뿐. 역방향 migration 없음",
+        "`crates/aip-migrate/src/lib.rs:401` `init`, `:1410` `plan`, `:1429` `apply`, `:587` `preflight`",
+        "`crates/aip-migrate/tests/{migrate,adopt,execution_upgrade}.rs`(실행 안 함), `product/tests/upgrade-drill.test.mjs`, `app-deploy-live.test.mjs`, `service_flow.rs::product_identity_migration_and_restart_use_the_same_contract`(통과)",
+        "`AIP 1.0 release gate`(`a0fa2729` 성공, §10), `App packages / release-packages`, `Verify / core`. `Database contracts`의 `postgres-runtime-role`은 `a2dd03cb` 이후 미실행(P0-3)"
+      ],
+      "boundary": "PostgreSQL init/migration; rollback via backup only; current compatibility window bounded.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/ops03-live-compatibility-window-2026-12-25.md": "c2daf7a46fc11c2ad7e5210d987888da5ed44e89"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "초기화·migration",
+      "formalConditions": [
+        "**PostgreSQL 한정.** 롤백은 백업 복원뿐이며 역방향 migration은 없다. 대형 테이블 무중단 변경은 범위 밖"
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "932c49b91f55b8731f64d8d0febd719564879ad1",
+          "job": 159420233234,
+          "name": "Verify native deployment lifecycle and schema migration on an owned PostgreSQL",
+          "step": 9,
+          "workflow": ".github/workflows/app-packages.yml"
+        },
+        {
+          "blob": "4719225eb37ba44f34ffab7dfa8444d7efc9b45d",
+          "job": 159420232240,
+          "name": "Install, run, migrate, and roll back both independent apps",
+          "step": 9,
+          "workflow": ".github/workflows/independent-consumer-rc.yml"
+        }
+      ],
+      "id": 15,
+      "treeSourcePins": {
+        "crates/aip-migrate/src/lib.rs": {
+          "audit": "92c70b1a85cbc0fed5d7c3d1d71f676156ddfd09",
+          "current": "5592747ba834048f306a8963390c7311e499bad6",
+          "rc33": "2c6b823e12888e2166b9d76c624cb4283d89f2d9"
+        },
+        "product/tests/app-deploy-live.test.mjs": {
+          "audit": "4b3ced771fe6e0211dc88dcbc9c4da65b8d48ffe",
+          "current": "133904f1557f2f6c9bd58d864190232df9b54c14",
+          "rc33": "133904f1557f2f6c9bd58d864190232df9b54c14"
+        }
+      },
+      "verdict": "조건부"
+    },
+    {
+      "auditEvidence": [
+        "A",
+        "**조건부**: 확장 ABI 미확정(OI-X2). macOS Seatbelt는 CI 없음. Linux Bubblewrap은 현재 코드 미실행(P0-3)",
+        "`spikes/spike-v4-worker/src/{host,isolation,write,capability}.rs`, `spikes/spike-v6-transport/src/write_extension.rs`",
+        "spike-v4 `write_wire.rs::write_wire_preserves_ctx_ids_and_rejects_outputs_before_commit`, `jobs.rs::managed_jobs_broker_only_declared_calls_in_node_and_python`, `product/tests/service-smoke.test.mjs`(실행 안 함)",
+        "`Verify / core`, `Linux worker jobs / worker-jobs`(마지막 `5ad33628`), `Linux cgroup v2`"
+      ],
+      "boundary": "Historical actual worker product smoke on Linux and mac, ABI not final; missing current worker/native artifact coverage.",
+      "boundedReceiptDocuments": {},
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "Node/Python 확장",
+      "formalConditions": [
+        "확장 ABI는 확정 전이다(결정 OI-X2). Linux Bubblewrap과 macOS Seatbelt 격리는 각각 전용 GitHub Actions workflow가 있다. macOS workflow는 Seatbelt profile, Node/Python 네트워크 차단, operation-only service, v6 worker lifetime/sandbox 시험을 실행한다. Run `44985825145`의 `macos-sandbox` job은 main SHA `c86d69021284d19ebf769d8f53ad41e2d2f89bb3`에서 성공했다. 2026-11-21 감사는 당시 기록대로 CI 미실행을 남겼으며, 이 run은 후보 `c781dbf7`이나 최종 Core SHA를 검증하지 않았다. PostgreSQL 쓰기 확장은 허용 목록 안에서 `ctx.data.read`, `ctx.data.apply`, `ctx.data.create`를 지원한다. 암호화 리소스의 확장 create는 제외다"
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "dc32b5d3a5e48f189766d051d52b6f67f7220ad5",
+          "job": 159420232964,
+          "name": "Prove Linux worker sandbox boundaries with Bubblewrap",
+          "step": 12,
+          "workflow": ".github/workflows/worker-jobs-linux.yml"
+        },
+        {
+          "blob": "dc32b5d3a5e48f189766d051d52b6f67f7220ad5",
+          "job": 159420232964,
+          "name": "Run installed product SDK smoke with Node and Python workers",
+          "step": 14,
+          "workflow": ".github/workflows/worker-jobs-linux.yml"
+        },
+        {
+          "blob": "2f5e63cb7abbda1cfb93f6c82c95542bb88e00c7",
+          "job": 159420233296,
+          "name": "Operation-only service with the macOS worker sandbox",
+          "step": 7,
+          "workflow": ".github/workflows/macos-platform-tests.yml"
+        }
+      ],
+      "id": 16,
+      "treeSourcePins": {
+        "crates/aip-cli/tests/service_flow.rs": {
+          "audit": "c9ab5a1665dcc505f03923c8f8d551bfaae86835",
+          "current": "74eeafecadd6125f0570176ccc4870b88399d2cb",
+          "rc33": "74eeafecadd6125f0570176ccc4870b88399d2cb"
+        },
+        "product/tests/service-smoke.test.mjs": {
+          "audit": "ba9bc7df6cd1f1c2dea8f127fcab0ecc1c6e774e",
+          "current": "1ebf508325ae2d0812c853b55122eb8ba300950f",
+          "rc33": "1ebf508325ae2d0812c853b55122eb8ba300950f"
+        }
+      },
+      "verdict": "조건부"
+    },
+    {
+      "auditEvidence": [
+        "A(PG) / C",
+        "**조건부**: PostgreSQL job store만. MySQL job store는 feature 밖",
+        "`spikes/spike-v6-transport/src/durable.rs`, `crates/aip-execution/src/jobs.rs:44` `enqueue`, `:109` `claim`",
+        "spike-v6 `durable.rs::durable_jobs_survive_restart_cancel_and_isolate_files_events_in_both_languages`, `job_retry.rs`, `crates/aip-execution/tests/jobs.rs`(실행 안 함). 제품: 설치 SDK smoke `작업 SUCCEEDED`",
+        "`Linux worker jobs / worker-jobs`, `AIP 1.0 release gate`(artifact-smoke), `Verify / core`"
+      ],
+      "boundary": "Historical product job smoke; bounded direct store recovery is not full worker runtime; PG only.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/job01-bounded-store-recovery-2026-12-25.md": "2cf0c34d5496f4be3c0d551654a100c24c592856"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "durable job",
+      "formalConditions": [
+        "**정식 지원 판정은 PostgreSQL job store만.** MySQL 8.4 feature 빌드에는 별도 job store 및 관리형 실행 경로가 있으나 기본 출시 묶음과 정식 지원 범위에는 없다"
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "dc32b5d3a5e48f189766d051d52b6f67f7220ad5",
+          "job": 159420232964,
+          "name": "Run installed product SDK smoke with Node and Python workers",
+          "step": 14,
+          "workflow": ".github/workflows/worker-jobs-linux.yml"
+        }
+      ],
+      "id": 17,
+      "treeSourcePins": {
+        "product/tests/service-smoke.test.mjs": {
+          "audit": "ba9bc7df6cd1f1c2dea8f127fcab0ecc1c6e774e",
+          "current": "1ebf508325ae2d0812c853b55122eb8ba300950f",
+          "rc33": "1ebf508325ae2d0812c853b55122eb8ba300950f"
+        },
+        "spikes/spike-v6-transport/src/durable.rs": {
+          "audit": "15d3ac847edc1fd8568dcad3bd7535843b177aa3",
+          "current": "dfab05e5a1a2ca430f348ff09819d0e93a67345a",
+          "rc33": "dfab05e5a1a2ca430f348ff09819d0e93a67345a"
+        }
+      },
+      "verdict": "조건부"
+    },
+    {
+      "auditEvidence": [
+        "B",
+        "**조건부**: OTLP·audit·trace는 엔진 테스트뿐. 대시보드·SLO 없음",
+        "`spikes/spike-v6-transport/src/{otlp,trace,metrics,health}.rs`, `crates/aip-service`의 `audit` 명령, `aip explain-code`",
+        "spike-v6 `otlp.rs::otlp_exporter_receives_traces_and_metrics_with_correlated_trace_id`, `audit.rs::every_committed_transition_leaves_one_audit_row_in_the_same_transaction`, `crates/aip-service/tests/audit_cli.rs`, `crates/aip-cli/tests/error_codes.rs`(실행 안 함)",
+        "`Verify / core`"
+      ],
+      "boundary": "Historical engine-only OTLP/audit/trace; worker step13 engine tests not product proof; missing full product execution, dashboards/SLO unsupported.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/g01-durable-realtime-reconciliation-2026-12-25.md": "f72feb1c8dcf6ca4ddcb5b10f04126ca2d3522f9"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "진단·관측",
+      "formalConditions": [
+        "OTLP, 감사 기록, trace는 엔진 시험까지 확인했다. 대시보드와 SLO는 제공하지 않는다"
+      ],
+      "historicalClassification": "missing_product_execution_engine_only",
+      "historicalProductSteps": [],
+      "id": 18,
+      "treeSourcePins": {
+        "spikes/spike-v6-transport/src/lib.rs": {
+          "audit": "3fb2daee87a19fe40887da4e52e0680bc470482c",
+          "current": "ae416ddf3d491385cf51ecae7ec96a2ce2b405e1",
+          "rc33": "a4f999416fd86eb4f76fb84e8a31c05896ef3445"
+        },
+        "spikes/spike-v6-transport/tests/otlp.rs": {
+          "audit": "28af759edb72980715bfe3cf05c154fb0576768a",
+          "current": "3ba6ed09d82fa12a917aba14353fc4c61583a4a7",
+          "rc33": "3ba6ed09d82fa12a917aba14353fc4c61583a4a7"
+        }
+      },
+      "verdict": "조건부"
+    },
+    {
+      "auditEvidence": [
+        "A",
+        "**조건부**: 로컬 tarball·wheel만. 레지스트리 게시 없음. 버전 0.1.0(P0-1)",
+        "`product/tools/build-sdk.mjs:35-45`, `product/tools/package.mjs`, `product/sdk/index.ts`, `product/python/pyproject.toml`",
+        "`product/tests/sdk-package.test.mjs`, `package-boundaries.test.mjs`, `service-smoke.test.mjs`, `app-package-e2e.test.mjs`(실행 안 함). 게이트: `artifact-checksums`, `artifact-smoke`",
+        "`AIP 1.0 release gate`(`a0fa2729` 성공), `App packages / release-packages`"
+      ],
+      "boundary": "Historical relocated packages and installed SDKs; no registry publication, Windows, or exact c80c release package.",
+      "boundedReceiptDocuments": {
+        "plan-docs/backend-capability/dx08-native-author-acceptance-2026-12-25.md": "93fc40934c995c05428597122985e4da4ab0b252"
+      },
+      "currentClassification": "exact_current_full_product_not_established",
+      "feature": "설치 SDK·패키지",
+      "formalConditions": [
+        "버전은 Cargo workspace 한 곳에서 파생해 CLI·TypeScript SDK·Python SDK가 같다(`1.0.0`). 이름은 `product/release.config.json`을 따른다. Windows는 지원하지 않는다([플랫폼](INSTALL.md#지원-플랫폼과-최소-요구))"
+      ],
+      "historicalClassification": "historical_successful_job_step_not_current_candidate",
+      "historicalProductSteps": [
+        {
+          "blob": "932c49b91f55b8731f64d8d0febd719564879ad1",
+          "job": 159420233234,
+          "name": "Verify relocated release packages and installed SDK consumers",
+          "step": 8,
+          "workflow": ".github/workflows/app-packages.yml"
+        },
+        {
+          "blob": "4719225eb37ba44f34ffab7dfa8444d7efc9b45d",
+          "job": 159420232240,
+          "name": "Install, run, migrate, and roll back both independent apps",
+          "step": 9,
+          "workflow": ".github/workflows/independent-consumer-rc.yml"
+        },
+        {
+          "blob": "dc32b5d3a5e48f189766d051d52b6f67f7220ad5",
+          "job": 159420232964,
+          "name": "Run installed product SDK smoke with Node and Python workers",
+          "step": 14,
+          "workflow": ".github/workflows/worker-jobs-linux.yml"
+        }
+      ],
+      "id": 19,
+      "treeSourcePins": {
+        "product/tests/app-package-e2e.test.mjs": {
+          "audit": "e9264d5f830bb5fdc32b587b9faefe89a2a376eb",
+          "current": "12a6cbc8c992287ec704e45330ffb02310eb4260",
+          "rc33": "12a6cbc8c992287ec704e45330ffb02310eb4260"
+        },
+        "product/tools/package.mjs": {
+          "audit": "615ce7bbdcdc141e2fe62ed98b1a475d89a0c0d6",
+          "current": "6bf8ce2bf39de0252f4b10047b5fa881b9f33278",
+          "rc33": "47904ee3c339dba36c61fa3ad198d205f85d274c"
+        }
+      },
+      "verdict": "조건부"
+    }
+  ],
+  "treePins": {
+    "audit": "460c8262f0216274e86cb38d6697baca0d198fbe",
+    "current": "466d49eecd36203c24991275208525e15fa3dd68",
+    "rc33": "36e6f7124f9c68ec29f02f402be74dfba9617454"
+  }
+}

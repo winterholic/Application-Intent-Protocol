@@ -1,0 +1,13 @@
+# CLEAN-04 — historical source dependency removal slice
+
+Base: exact main 7503cd8761b3251999f2ab699ccfe792961b240b. The founder requested that personal-project source and references leave the active repository while existing Git history remains intact.
+
+Two historical-only areas were selected. First, an initial development-experience comparison contained 12 broken direct links to external application source, project-specific method details and a limited line-count anecdote. It explicitly did not measure controlled productivity or actual current-product integration. The active document now retains the same ten scenario IDs, nine measurement axes, original spike evidence links, and explicit non-acceptance/measurement boundaries. A newly described independent hypothetical maintenance case illustrates the methodology, not a claimed test. Historical exact source comparison remains in the pre-retirement Git commit.
+
+Second, a six-file historical original-application domain-computation replay package (README, environment, source loader, line-count inventory, source pin inventory and verifier) was removed. It was explicitly a portable replay of application-side computations, not a product AIP implementation. The original historical 67/67 assertion groups, original source pins, detailed measurements and stated non-parity remain recoverable from base Git history; the active representative reconciliation points to that exact snapshot and retains the application-owned calculation gap. No framework test is removed or marked complete on the basis of the retired original-source replay.
+
+Audit and actual verification:
+- Exact reference search found one direct active document link to the retired package, and no invocations by workflows, tools, scripts, product, engine or crates. The active link now points separately to the historical Git snapshot and retains its verification classification. No .aip definition or compatibility golden changed.
+- `python3 tools/check_plan_docs.py`: 178 Markdown files checked, **0 errors**; missing-row, duplicate-row, unclosed-fence, and missing-path negative controls all rejected. Previous 12 existing external-link errors are eliminated; no changed-doc link errors introduced.
+- Direct removed-package-path references in candidate: 0. Direct personal-source paths in rewritten historical methodology document: 0.
+- Historical sources remain in Git; no history rewrite, external repository fetch or user data disclosure. No implementation, public contract, mandatory CI/test lane, checkpoint status or release change. CLEAN-04 is still in progress and independent technical replacement of other application-derived fixtures remains open. RELEASE_BLOCKED unchanged.

@@ -1,0 +1,28 @@
+// OPS-07 follow-up: one durable job that uses Redis (prefix grant) and MongoDB (one collection) so the MySQL service's trace export of native
+// store effects can be checked end to end. Synthetic. Tables, mapping and seed are those of `../external-effects`.
+actor User
+
+resource User {
+  fields { id: Uuid; name: Text(1..50) }
+  rows read when id = actor
+}
+
+resource Video {
+  fields { id: Uuid; title: Text(1..100); view_count: Int(0..1000) default database }
+  rows read when true
+  expose read {
+    select id, title, view_count
+    sort id
+    budget { rows 100; depth 1; cost 1000; deadline 2s }
+  }
+}
+
+operation job tally {
+  input { tag: Text(1..32); mode: Text(1..16) }
+  output { cached: Bool; found: Bool }
+  allow actor != null
+  access mongo.youtube_watching_data, mongo.video_distribution, redis "spans:*"
+  effect managed
+  deadline 30s
+  implementation "spans.tally"
+}

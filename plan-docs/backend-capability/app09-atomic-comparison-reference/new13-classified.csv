@@ -1,0 +1,14 @@
+case_id,actual_conventional,actual_native,behavioral_parity,primary_class,class_reason
+01-owner-requests,EXECUTED,EXECUTED_PRIOR_RAW,MATCHED_NORMALIZED,L2,Actual native declared direct path plus conventional equivalent.
+02-direct-owner,EXECUTED,EXECUTED_PRIOR_RAW,MATCHED_NORMALIZED,L2,Actual native declared direct path plus conventional equivalent.
+03-foreign-owner,EXECUTED,EXECUTED_PRIOR_RAW,MATCHED_NORMALIZED,L2,Actual native declared direct path plus conventional equivalent.
+04-wrong-price,EXECUTED,EXECUTED_PRIOR_RAW,MATCHED_NORMALIZED,L2,Actual native declared direct path plus conventional equivalent.
+05-foreign-checkout,EXECUTED,EXECUTED_PRIOR_RAW,MATCHED_NORMALIZED,UNVERIFIED,Actual trusted external L4-design reference; no official managed extension level claim.
+06-caller-quote,EXECUTED,EXECUTED_PRIOR_RAW,MATCHED_NORMALIZED,UNVERIFIED,Actual trusted external L4-design reference; no official managed extension level claim.
+07-stale-race,EXECUTED,EXECUTED_PRIOR_RAW,MATCHED_NORMALIZED,UNVERIFIED,Actual trusted external L4-design reference; no official managed extension level claim.
+08-stable-replay,EXECUTED,EXECUTED_PRIOR_RAW,MATCHED_NORMALIZED,UNVERIFIED,Actual trusted external L4-design reference; no official managed extension level claim.
+09-key-mismatch,EXECUTED,EXECUTED_PRIOR_RAW,MATCHED_NORMALIZED,L2,Actual native declared direct path plus conventional equivalent.
+10-requote-loser,EXECUTED,EXECUTED_PRIOR_RAW,MATCHED_NORMALIZED,UNVERIFIED,Actual trusted external L4-design reference; no official managed extension level claim.
+11-insufficient,EXECUTED,EXECUTED_PRIOR_RAW,MATCHED_NORMALIZED,UNVERIFIED,Actual trusted external L4-design reference; no official managed extension level claim.
+12-late-rollback,EXECUTED,EXECUTED_PRIOR_RAW,MATCHED_NORMALIZED,L2,Actual native declared direct path plus conventional equivalent.
+13-corrected-key,EXECUTED,EXECUTED_PRIOR_RAW,MATCHED_NORMALIZED,L2,Actual native declared direct path plus conventional equivalent.

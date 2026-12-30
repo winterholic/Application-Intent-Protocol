@@ -1,0 +1,13 @@
+actor Member
+resource Member { fields { id: Id } }
+resource Trade {
+  fields { id: Id; market: Text(1..10); symbol: Text(1..10); volume: Int(0..1000000) }
+  rows read when true
+  expose read {
+    select id, market, symbol, volume
+    sort id
+    window top = rank partition market order volume desc
+    window running = sum volume partition market order volume desc rows unbounded preceding
+    budget { rows 20; depth 1; deadline 1s; cost 1000; windowRows 100 }
+  }
+}

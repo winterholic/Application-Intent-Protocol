@@ -1,0 +1,21 @@
+{
+ "scenario":"APP09 atomic quote reservation comparator v1",
+ "denominator":13,
+ "native_archive_sha256":"8fde14307b15976b6a8ca50414bf92bc5e3d08ffdb30f5d7fb30177e6587a160",
+ "case_units":[
+ {"id":"01-owner-requests","native":"direct req-a,req-b,req-late,req-short grouped; four request rows","expected":"REQUESTS_CREATED_NO_STOCK_EFFECT"},
+ {"id":"02-direct-owner","native":"direct owner-direct-bundle","expected":"FORBIDDEN"},
+ {"id":"03-foreign-owner","native":"direct foreign-owner","expected":"FORBIDDEN"},
+ {"id":"04-wrong-price","native":"direct wrong-catalog-price","expected":"FORBIDDEN"},
+ {"id":"05-foreign-checkout","native":"app first REQUEST_NOT_VISIBLE","expected":"FORBIDDEN"},
+ {"id":"06-caller-quote","native":"app ONLY_REQUEST_ID","expected":"INVALID_INPUT"},
+ {"id":"07-stale-race","native":"appobservations request race; two separately quoted instances","expected":"ONE_RESERVED_ONE_STALE"},
+ {"id":"08-stable-replay","native":"app stable replay on winner","expected":"REPLAY_UNCHANGED"},
+ {"id":"09-key-mismatch","native":"direct checkout-winner changed input","expected":"IDEMPOTENCY_MISMATCH"},
+ {"id":"10-requote-loser","native":"app fresh loser checkout","expected":"RESERVED"},
+ {"id":"11-insufficient","native":"app req-short failed","expected":"INVALID_STATE"},
+ {"id":"12-late-rollback","native":"direct late-fail three ops","expected":"INVALID_STATE"},
+ {"id":"13-corrected-key","native":"direct late-fail two ops","expected":"RESERVED"}
+ ],
+ "normalization":"Logical IDs only: order, receipt and audit ids keyed by original request. Race-relative winner/loser roles may differ; map request and owner IDs 1/2 to winner/loser roles only after independently checking exact owner, stock, qty and pricing binding in each runtime; all other identities fixed. Preserve raw IDs, statuses and codes separately. Native WIRE.FORBIDDEN in stale race maps STALE only from actual comparing same prior stock/revision; no other WIRE.FORBIDDEN reclassification. Actual DB business rows incl stock/revision, requests/orders/receipts, audit transition and idem stable keys/result compared; ignore timestamps and sequence gaps, not actual effects. Fixed old 268 cases unaffected."
+}

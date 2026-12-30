@@ -1,0 +1,46 @@
+actor principal
+operation job importReport {
+  input { topic: Text(1..40) }
+  output { fileId: Text; items: Int; total: Int; attempt: Int }
+  allow actor != null
+  access http.provider, files.reports
+  effect managed
+  deadline 10s
+  implementation "provider.importReport"
+}
+operation job stageThenRetry {
+  input { topic: Text(1..40) }
+  output { fileId: Text; attempt: Int }
+  allow actor != null
+  access files.reports
+  effect managed
+  deadline 10s
+  implementation "provider.stageThenRetry"
+}
+operation job neverReady {
+  input { topic: Text(1..40) }
+  output { fileId: Text }
+  allow actor != null
+  access files.reports
+  effect managed
+  deadline 10s
+  implementation "provider.neverReady"
+}
+operation job noGrant {
+  input { topic: Text(1..40) }
+  output { fileId: Text }
+  allow actor != null
+  access files.reports
+  effect managed
+  deadline 10s
+  implementation "provider.noGrant"
+}
+operation job wrongBucket {
+  input { topic: Text(1..40) }
+  output { fileId: Text }
+  allow actor != null
+  access http.provider, files.reports
+  effect managed
+  deadline 10s
+  implementation "provider.wrongBucket"
+}

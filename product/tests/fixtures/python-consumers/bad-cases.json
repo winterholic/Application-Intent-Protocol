@@ -1,0 +1,66 @@
+[
+  {
+    "name": "select names a field the read does not expose",
+    "code": "read_account(client, {\"read\": \"Account\", \"select\": [\"nope\"]})"
+  },
+  {
+    "name": "filter operation the definition did not open",
+    "code": "read_account(client, {\"read\": \"Account\", \"select\": [\"id\"], \"filter\": [{\"field\": \"label\", \"op\": \"gt\", \"value\": \"x\"}]})"
+  },
+  {
+    "name": "filter value of the wrong type",
+    "code": "read_account(client, {\"read\": \"Account\", \"select\": [\"id\"], \"filter\": [{\"field\": \"label\", \"op\": \"eq\", \"value\": 5}]})"
+  },
+  {
+    "name": "sort by a field the read does not sort on",
+    "code": "read_account(client, {\"read\": \"Account\", \"select\": [\"id\"], \"sort\": [{\"field\": \"label\"}]})"
+  },
+  {
+    "name": "limit of the wrong type",
+    "code": "read_account(client, {\"read\": \"Account\", \"select\": [\"id\"], \"limit\": \"5\"})"
+  },
+  {
+    "name": "read of another resource",
+    "code": "read_account(client, {\"read\": \"Product\", \"select\": [\"id\"]})"
+  },
+  {
+    "name": "relation select names a field the traverse did not open",
+    "code": "read_note(client, {\"read\": \"Note\", \"select\": [{\"account\": {\"select\": [\"balance\"]}}]})"
+  },
+  {
+    "name": "decimal input given as a number",
+    "code": "apply_account_deposit(client, {\"ids\": [AccountId(\"a\")]}, input={\"amount\": 1})"
+  },
+  {
+    "name": "target ids of another resource",
+    "code": "apply_account_deposit(client, {\"ids\": [OrderId(\"1\")]}, input={\"amount\": \"1\"})"
+  },
+  {
+    "name": "patch of a field the transition does not patch",
+    "code": "apply_account_rename(client, {\"ids\": [AccountId(\"a\")]}, {\"balance\": \"1\"})"
+  },
+  {
+    "name": "apply success fields read without checking ok",
+    "code": "print(apply_account_deposit(client, {\"ids\": [AccountId(\"a\")]}, input={\"amount\": \"1\"})[\"changed\"])"
+  },
+  {
+    "name": "create without a required field",
+    "code": "create_account(client, {\"owner\": MEMBER, \"label\": \"a\"})"
+  },
+  {
+    "name": "create value of the wrong type",
+    "code": "create_account(client, {\"owner\": MEMBER, \"label\": \"a\", \"balance\": 1})"
+  },
+  {
+    "name": "created id used as another resource id",
+    "code": "x: OrderId = created[\"created\"][0][\"id\"]"
+  },
+  {
+    "name": "write extension output field of the wrong type",
+    "code": "y: int = adjusted[\"output\"][\"moved\"]"
+  },
+  {
+    "name": "write extension input missing a key",
+    "code": "write_account_adjust(client, {\"a\": AccountId(\"a\"), \"amount\": \"1\"})"
+  }
+]
