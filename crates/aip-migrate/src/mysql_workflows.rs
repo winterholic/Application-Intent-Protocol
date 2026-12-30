@@ -242,7 +242,8 @@ impl MysqlWorkflowStore {
                     delay_ms: None,
                 };
                 let scope = [text(row.as_ref(6)), text(row.as_ref(7)), text(row.as_ref(8)), text(row.as_ref(9)), text(row.as_ref(10))];
-                let same = replay.matches_workflow(&new, &input_digest, spec.expire_ms) && matches_run_scope(&new, scope.each_ref().map(|field| field.as_deref()));
+                let same = replay.matches_workflow(&new, &input_digest, spec.expire_ms)
+                    && matches_run_scope(&new, scope.each_ref().map(|field| field.as_deref()));
                 if !same {
                     return Err(Error::IdempotencyConflict);
                 }
@@ -250,8 +251,11 @@ impl MysqlWorkflowStore {
             }
             Err(error) => return Err(db(error)),
         };
-        let mut run =
-            self.job_store()?.status_current(conn, &run_id, &new.owner).await?.ok_or_else(|| Error::Database("inserted workflow disappeared".into()))?;
+        let mut run = self
+            .job_store()?
+            .status_current(conn, &run_id, &new.owner)
+            .await?
+            .ok_or_else(|| Error::Database("inserted workflow disappeared".into()))?;
         run.replayed = replayed;
         Ok(run)
     }

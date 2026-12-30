@@ -40,7 +40,14 @@ impl RunReplay {
 /// collation-sensitive index to locate a candidate. This does not change
 /// the existing persisted key encoding.
 pub fn matches_run_scope(new: &NewRun, stored: [Option<&str>; 5]) -> bool {
-    stored == [Some(new.owner.as_str()), Some(new.operation.as_str()), Some(new.contract.as_str()), Some(new.deployment.as_str()), Some(new.key.as_str())]
+    stored
+        == [
+            Some(new.owner.as_str()),
+            Some(new.operation.as_str()),
+            Some(new.contract.as_str()),
+            Some(new.deployment.as_str()),
+            Some(new.key.as_str()),
+        ]
 }
 
 pub fn matches_message_replay(new: &messages::NewMessage, digest: &str, stored_digest: &str, owner: &str, queue: &str, key: &str) -> bool {
@@ -69,7 +76,13 @@ pub fn validate_job_lease(lease: &Lease) -> Result<(), Error> {
 
 /// Return the same refusal ordering on both backends. Retention is observed
 /// from the database clock; an eligible observation is not a committed redrive.
-pub fn redrive_refusal(state: &str, implementation: &str, retained: bool, stored_deployment: &str, deployment: &str) -> Result<Option<Redrive>, Error> {
+pub fn redrive_refusal(
+    state: &str,
+    implementation: &str,
+    retained: bool,
+    stored_deployment: &str,
+    deployment: &str,
+) -> Result<Option<Redrive>, Error> {
     if !JOB_STATES.contains(&state) {
         return Err(Error::Database("invalid redrive state".into()));
     }

@@ -57,8 +57,12 @@ fn job_replay_excludes_retry_policy_grant_refresh_and_trace() {
 fn absent_or_invalid_stored_fields_cannot_be_replayed() {
     let new = request();
     let edits: [fn(&mut RunReplay); 6] = [
-        |s| s.input_digest = None, |s| s.implementation = None, |s| s.actor = None,
-        |s| s.timeout_ms = None, |s| s.ttl_ms = None, |s| s.delay_ms = None,
+        |s| s.input_digest = None,
+        |s| s.implementation = None,
+        |s| s.actor = None,
+        |s| s.timeout_ms = None,
+        |s| s.ttl_ms = None,
+        |s| s.delay_ms = None,
     ];
     for edit in edits {
         let mut stored = snapshot(&new);
@@ -101,7 +105,13 @@ fn exact_scope_matches_every_field_not_only_digest_or_collation() {
 #[test]
 fn message_replay_is_exact_and_excludes_delivery_policy() {
     let new = messages::NewMessage {
-        owner: "owner".into(), queue: "queue".into(), key: "key".into(), payload: json!({}), max_deliveries: 2, ttl_ms: 1000, delay_ms: 0,
+        owner: "owner".into(),
+        queue: "queue".into(),
+        key: "key".into(),
+        payload: json!({}),
+        max_deliveries: 2,
+        ttl_ms: 1000,
+        delay_ms: 0,
     };
     assert!(matches_message_replay(&new, "digest", "digest", "owner", "queue", "key"));
     assert!(!matches_message_replay(&new, "digest", "other", "owner", "queue", "key"));
@@ -147,16 +157,35 @@ fn persisted_job_state_and_attempt_have_exact_bounds() {
 fn lease_decoder_refuses_missing_identity_and_invalid_counters() {
     let new = request();
     let lease = Lease {
-        run_id: uuid::Uuid::nil(), epoch: 1, worker: "worker".into(), owner: new.owner,
-        actor: new.actor, grant: new.grant, operation: new.operation, contract: new.contract, deployment: new.deployment,
-        implementation: new.implementation, input: new.input, attempt: 1, run_deadline: "2026-12-30T00:00:00Z".into(),
-        trace_id: None, reclaimed: false,
+        run_id: uuid::Uuid::nil(),
+        epoch: 1,
+        worker: "worker".into(),
+        owner: new.owner,
+        actor: new.actor,
+        grant: new.grant,
+        operation: new.operation,
+        contract: new.contract,
+        deployment: new.deployment,
+        implementation: new.implementation,
+        input: new.input,
+        attempt: 1,
+        run_deadline: "2026-12-30T00:00:00Z".into(),
+        trace_id: None,
+        reclaimed: false,
     };
     assert!(validate_job_lease(&lease).is_ok());
     let edits: [fn(&mut Lease); 11] = [
-        |l| l.epoch = 0, |l| l.actor = 0, |l| l.attempt = 0, |l| l.attempt = JOB_MAX_ATTEMPTS + 1,
-        |l| l.worker.clear(), |l| l.owner.clear(), |l| l.operation.clear(), |l| l.contract.clear(),
-        |l| l.deployment.clear(), |l| l.implementation.clear(), |l| l.run_deadline.clear(),
+        |l| l.epoch = 0,
+        |l| l.actor = 0,
+        |l| l.attempt = 0,
+        |l| l.attempt = JOB_MAX_ATTEMPTS + 1,
+        |l| l.worker.clear(),
+        |l| l.owner.clear(),
+        |l| l.operation.clear(),
+        |l| l.contract.clear(),
+        |l| l.deployment.clear(),
+        |l| l.implementation.clear(),
+        |l| l.run_deadline.clear(),
     ];
     for edit in edits {
         let mut changed = lease.clone();

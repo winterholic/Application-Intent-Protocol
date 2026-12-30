@@ -75,7 +75,8 @@ impl MessageStore {
                 )
                 .await?
                 .ok_or_else(|| Error::Database("conflicting message disappeared".into()))?;
-            let (stored_digest, owner, queue, key): (String, String, String, String) = (row.try_get(1)?, row.try_get(2)?, row.try_get(3)?, row.try_get(4)?);
+            let (stored_digest, owner, queue, key): (String, String, String, String) =
+                (row.try_get(1)?, row.try_get(2)?, row.try_get(3)?, row.try_get(4)?);
             if !matches_message_replay(&new, &digest, &stored_digest, &owner, &queue, &key) {
                 return Err(Error::IdempotencyConflict);
             }
