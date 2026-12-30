@@ -84,6 +84,49 @@ def check_static_tree(output: str, scope: str, *, historical: bool = False) -> l
     return errors
 
 
+def normal_manifest_contract(data: dict, manifest: Path) -> dict:
+    """Compare the compilation inputs shared by the formal crate and its test wrapper.
+
+    The wrapper's dev-dependencies and executable/test targets are intentionally
+    independent. The canonical library source must compile with equivalent
+    normal/build dependencies and feature declarations in both entrypoints.
+    """
+    def dependencies(section: dict) -> dict:
+        normalized = {}
+        for name, value in section.items():
+            descriptor = {"version": value} if isinstance(value, str) else dict(value)
+            if "path" in descriptor:
+                descriptor["path"] = str((manifest.parent / descriptor["path"]).resolve())
+            if "features" in descriptor:
+                descriptor["features"] = sorted(descriptor["features"])
+            normalized[name] = descriptor
+        return normalized
+
+    def edges(section: dict) -> dict:
+        return {key: dependencies(section.get(key, {}))
+                for key in ("dependencies", "build-dependencies")}
+
+    # Cargo selects target clauses by platform. Ignore target-specific dev-only
+    # sections, but do not let a wrapper silently change normal/build inputs.
+    targets = {}
+    for target, section in data.get("target", {}).items():
+        normal = edges(section)
+        if any(normal.values()):
+            targets[target] = normal
+    lib = dict(data.get("lib", {}))
+    lib.pop("path", None)  # canonical source location is checked separately
+    package = data["package"]
+    return {
+        "normal/build dependencies": edges(data),
+        "target normal/build dependencies": targets,
+        "features": {key: sorted(value) for key, value in data.get("features", {}).items()},
+        "library target options": lib,
+        "package compile options": {
+            key: package[key] for key in ("version", "edition", "rust-version", "links", "build", "autolib")
+            if key in package
+        },
+    }
+
 def check_sources() -> list[str]:
     errors = []
     for name, owner in OWNERS.items():
@@ -104,6 +147,11 @@ def check_sources() -> list[str]:
         target = historical / old.get("lib", {}).get("path", "src/lib.rs")
         if target.resolve() != canonical / "src/lib.rs" or not target.is_file():
             errors.append(f"{name}: historical test entrypoint is not the canonical source")
+        historical_contract = normal_manifest_contract(old, historical_manifest)
+        formal_contract = normal_manifest_contract(new, canonical_manifest)
+        for section in formal_contract:
+            if historical_contract[section] != formal_contract[section]:
+                errors.append(f"{name}: compatibility manifest differs from formal {section}")
         if any(p.name != "main.rs" for p in (historical / "src").rglob("*.rs")):
             errors.append(f"{name}: duplicate historical Rust implementation")
     protocol = tomllib.loads((ROOT / "crates/aip-protocol/Cargo.toml").read_text())
