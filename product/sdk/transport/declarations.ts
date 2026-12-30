@@ -1,5 +1,6 @@
 import { assertToken, readJsonBounded, DEFAULT_MAX_RESPONSE_BYTES } from "./transport.ts";
 import { failure, rememberRequestId } from "./request-id.ts";
+import { SDK_IDENTITY } from "../version.ts";
 
 // DX-01 / DX-02: the caller-visible declaration catalog. `POST /capabilities {"projection":"aip-public-declarations/1"}` returns
 // the same value `aip service catalog --public` prints for the definition. It lists what a caller may form a request from
@@ -30,6 +31,37 @@ export type CapabilityDeclarations = Readonly<{
 const ID_WIRES = new Set(["legacy", "safe-number-v13", "decimal-string-v13"]);
 const LIFETIMES = new Set(["sync", "durable", "stream"]);
 function record(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value); }
+const EFFECTS = new Set(["none", "db", "managed"]);
+const PRIORITIES = new Set(["low", "normal", "high"]);
+const OPERATION_KEYS = new Set(["lifetime", "effect", "deadlineMs", "dependencies", "input", "output", "chunk", "maxChunks", "maxBytes", "priority", "accessKinds", "workflow"]);
+const positiveInteger = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+const fingerprintOk = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/u.exec(value)?.[0] === value;
+
+// Operation-level constraints of spec/public-declarations.schema.json. This is not a full recursive schema validator.
+function operationProblem(descriptor: unknown): string | undefined {
+  if (!record(descriptor) || Object.keys(descriptor).some(key => !OPERATION_KEYS.has(key)) ||
+      typeof descriptor.lifetime !== "string" || !LIFETIMES.has(descriptor.lifetime) ||
+      typeof descriptor.effect !== "string" || !EFFECTS.has(descriptor.effect) ||
+      !positiveInteger(descriptor.deadlineMs) || !record(descriptor.input) || !record(descriptor.output)) return "operation descriptor";
+  const dependencies = descriptor.dependencies;
+  if (!record(dependencies) || !Object.hasOwn(dependencies, "worker") || !Object.hasOwn(dependencies, "authorization") ||
+      Object.hasOwn(dependencies, "nativePlan")) return "operation dependencies";
+  if (descriptor.lifetime === "stream") {
+    if (!record(descriptor.chunk) || !positiveInteger(descriptor.maxChunks) || descriptor.maxChunks > 100_000 ||
+        !positiveInteger(descriptor.maxBytes)) return "stream descriptor";
+  } else if (Object.hasOwn(descriptor, "chunk") || Object.hasOwn(descriptor, "maxChunks")) return "non-stream chunk descriptor";
+  if (Object.hasOwn(descriptor, "maxBytes") && !positiveInteger(descriptor.maxBytes)) return "operation byte limit";
+  if (Object.hasOwn(descriptor, "priority") && (descriptor.lifetime !== "durable" ||
+      typeof descriptor.priority !== "string" || !PRIORITIES.has(descriptor.priority))) return "operation priority";
+  if (Object.hasOwn(descriptor, "workflow") && (descriptor.lifetime !== "durable" || !record(descriptor.workflow))) return "operation workflow";
+  if (Object.hasOwn(descriptor, "accessKinds")) {
+    const kinds = descriptor.accessKinds;
+    if (!Array.isArray(kinds) || !kinds.every(kind => typeof kind === "string" && /^[a-z]+$/u.exec(kind)?.[0] === kind) ||
+        new Set(kinds).size !== kinds.length) return "operation access kinds";
+  }
+  return undefined;
+}
+
 function bad(response: unknown, why: string): never { throw failure("CLIENT.PROTOCOL_ERROR", `Invalid capability declarations: ${why}`, response); }
 
 function deepFreeze<T>(value: T): T {
@@ -46,9 +78,9 @@ export function validateDeclarations(reply: unknown, pinned?: string): Capabilit
   if (reply.ok === false && typeof reply.code === "string") throw failure(reply.code, reply.code, reply);
   if (reply.ok !== true) bad(reply, "ok");
   const fingerprint = reply.contractFingerprint;
-  if (typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(fingerprint)) bad(reply, "contract fingerprint");
+  if (!fingerprintOk(fingerprint)) bad(reply, "contract fingerprint");
   if (pinned !== undefined && fingerprint !== pinned) throw failure("WIRE.CONTRACT_MISMATCH", "pinned contract differs from the server contract", reply);
-  const idWire = reply.idWire ?? "legacy";
+  const idWire = Object.hasOwn(reply, "idWire") ? reply.idWire : "legacy";
   if (typeof idWire !== "string" || !ID_WIRES.has(idWire)) bad(reply, "id wire");
   const declarations = reply.declarations;
   if (!record(declarations)) bad(reply, "declarations missing (server does not support the projection)");
@@ -57,8 +89,8 @@ export function validateDeclarations(reply: unknown, pinned?: string): Capabilit
   if (!record(declarations.resources) || Object.values(declarations.resources).some((entry) => !record(entry))) bad(reply, "resources");
   if (!record(declarations.operations)) bad(reply, "operations");
   for (const descriptor of Object.values(declarations.operations)) {
-    if (!record(descriptor) || typeof descriptor.lifetime !== "string" || !LIFETIMES.has(descriptor.lifetime) || !record(descriptor.input) || !record(descriptor.output)) bad(reply, "operation descriptor");
-    if (descriptor.lifetime === "stream" && (!record(descriptor.chunk) || !Number.isSafeInteger(descriptor.maxChunks))) bad(reply, "stream descriptor");
+    const problem = operationProblem(descriptor);
+    if (problem !== undefined) bad(reply, problem);
   }
   if (!record(declarations.featuresInUse) || Object.values(declarations.featuresInUse).some((names) => !Array.isArray(names) || names.some((name) => typeof name !== "string"))) bad(reply, "featuresInUse");
   if (typeof declarations.featureCatalog !== "string") bad(reply, "featureCatalog");
@@ -84,15 +116,27 @@ export async function fetchDeclarations(
   options: { fetch?: typeof fetch; contractFingerprint?: string; maxResponseBytes?: number } = {},
 ): Promise<CapabilityDeclarations> {
   assertToken(token);
+  if (typeof token !== "string") throw failure("CLIENT.INVALID_TOKEN", "Declarations require an authenticated token");
+  const limit = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+  if (!positiveInteger(limit)) throw failure("CLIENT.PROTOCOL_ERROR", "Invalid declaration response limit");
+  if (options.contractFingerprint !== undefined && !fingerprintOk(options.contractFingerprint)) {
+    throw failure("CLIENT.PROTOCOL_ERROR", "Invalid pinned contract fingerprint");
+  }
   const fetcher = options.fetch ?? fetch;
-  const response = await fetcher(base + "/capabilities", {
+  const response = await fetcher(base.replace(/\/+$/u, "") + "/capabilities", {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "x-aip-sdk": SDK_IDENTITY },
     body: JSON.stringify({ projection: DECLARATIONS_VERSION }),
     redirect: "error",
     credentials: "omit",
   });
-  const reply = await readJsonBounded(response, options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES);
+  if (response.redirected || (response.status >= 300 && response.status < 400)) {
+    const context = {};
+    rememberRequestId(context, response);
+    void response.body?.cancel().catch(() => {});
+    throw failure("CLIENT.PROTOCOL_ERROR", "Service redirect refused", context);
+  }
+  const reply = await readJsonBounded(response, limit);
   rememberRequestId(reply, response);
   return validateDeclarations(reply, options.contractFingerprint);
 }
