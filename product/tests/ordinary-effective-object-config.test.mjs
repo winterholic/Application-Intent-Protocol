@@ -14,7 +14,7 @@ const definition=join(root,"product/tests/fixtures/ordinary-gallery-pdf/app.aip"
 const G=1024**3;
 const field=(value,source)=>({value,source});
 const base={schema:"aip_test_object_provenance",auth:{issuer:"https://issuer.example",audience:"aip-api",jwks:{kind:"file",path:"UNUSED_PUBLIC_KEY_SENTINEL"}}};
-const local={kind:"local",directory:"PRIVATE_LOCAL_OBJECT_DIRECTORY_SENTINEL"};
+
 const s3={kind:"s3",endpoint:"https://private-endpoint-sentinel.invalid",bucket:"private-bucket-sentinel",region:"private-region-sentinel",access_key_env:"PRIVATE_ACCESS_ENV_SENTINEL",secret_key_env:"PRIVATE_SECRET_ENV_SENTINEL",session_token_env:"PRIVATE_SESSION_ENV_SENTINEL",ca_file:"PRIVATE_CA_FILE_SENTINEL"};
 const gcs={kind:"gcs_hmac",bucket:"private-gcs-bucket-sentinel",access_key_env:"PRIVATE_GCS_ACCESS_SENTINEL",secret_key_env:"PRIVATE_GCS_SECRET_SENTINEL"};
 const sentinels=["UNUSED_PUBLIC_KEY_SENTINEL","PRIVATE_LOCAL_OBJECT_DIRECTORY_SENTINEL","private-endpoint-sentinel","private-bucket-sentinel","private-region-sentinel","PRIVATE_ACCESS_ENV_SENTINEL","PRIVATE_SECRET_ENV_SENTINEL","PRIVATE_SESSION_ENV_SENTINEL","PRIVATE_CA_FILE_SENTINEL","private-gcs-bucket-sentinel","PRIVATE_GCS_ACCESS_SENTINEL","PRIVATE_GCS_SECRET_SENTINEL"];
@@ -27,6 +27,9 @@ function stripped(e){
 test("offline object provider quota provenance, unchanged unrelated defaults and redaction",()=>{
  const dir=mkdtempSync(join(tmpdir(),"aip-object-provenance-"));
  try{
+  // Existing static local-provider validation initializes its own directory.
+  // Keep that side effect inside this fixture, not the repository working tree.
+  const local={kind:"local",directory:join(dir,"PRIVATE_LOCAL_OBJECT_DIRECTORY_SENTINEL")};
   const profiles=[
     ["omitted",{}, {enabled:field(false,"default")}, "default"],
     ["null",{objects:null},{enabled:field(false,"explicit-null")},"explicit-null"],
@@ -40,7 +43,7 @@ test("offline object provider quota provenance, unchanged unrelated defaults and
   for(const [name,extra,expected,origin] of profiles){
     const file=join(dir,name+".json");writeFileSync(file,JSON.stringify({...base,...extra}));
     // No --live: remote providers must not be contacted. There are no real
-    // credentials, keys, storage directory or database in these candidates.
+    // credentials, keys or database in these candidates. The local provider root is owned by this temporary fixture.
     const child=spawnSync(binary,["service","preflight",definition,"--config",file],{cwd:root,encoding:"utf8",timeout:30000,maxBuffer:4*1024*1024});
     assert.equal(child.error,undefined,child.error?.message);
     const remote=name.startsWith("s3")||name.startsWith("gcs");
