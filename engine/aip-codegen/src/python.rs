@@ -408,6 +408,79 @@ fn push_envelope(s: &mut String, name: &str, fields: &str) {
     .unwrap();
 }
 
+/// Standalone Decimal aggregates already have one canonical output descriptor.
+/// Emit a single Literal-name helper (not concatenated snake-case function
+/// names, which can collide across resource/aggregate boundaries), with a
+/// distinct signature for each declared input and direct caller-filter shape.
+fn push_decimal_aggregates(s: &mut String, facts: &Value) {
+    let descriptors = super::decimal_aggregate_descriptors(facts);
+    if descriptors.is_empty() {
+        return;
+    }
+    let mut signatures = Vec::new();
+    for (index, name) in descriptors.keys().enumerate() {
+        let (resource, aggregate) = name.split_once('.').expect("declared aggregate name");
+        let decl = &facts["resources"][resource]["aggregates"][aggregate];
+        let input_name = format!("_AipDecimalAggregateInput{index}");
+        let inputs = decl["input"].as_array().expect("declared aggregate input");
+        let fields = inputs
+            .iter()
+            .map(|input| {
+                let name = input[0].as_str().expect("input name");
+                let ty = input[1].as_str().expect("input type");
+                format!("{name:?}: {}", try_value_type(facts, ty).unwrap_or_else(|| "Any".into()))
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        writeln!(s, "{input_name} = TypedDict({input_name:?}, {{{fields}}})").unwrap();
+        let typed_input = if inputs.is_empty() { format!("Optional[{input_name}] = None") } else { input_name };
+        let source = &facts["resources"][decl["source"].as_str().expect("aggregate source")];
+        let read = &source["exposeRead"];
+        let filter = if decl["callerFilter"] == "read" && read.is_object() {
+            // Standalone aggregate planning allows direct source-field filters,
+            // not root-only aggregate, relation, fullText or sameChild filters.
+            let mut item_types = Vec::new();
+            for entry in read["filter"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                let Some((field, op)) = entry.rsplit_once('.') else { continue };
+                if field.contains('.') || op == "fullText" {
+                    continue;
+                }
+                let Some(ty) = source["fields"][field]["ty"].as_str() else { continue };
+                let ty = try_value_type(facts, ty.trim_end_matches('?')).unwrap_or_else(|| "Any".into());
+                let value = match op {
+                    "in" => format!("list[{ty}]"),
+                    "isNull" => "bool".into(),
+                    _ => ty,
+                };
+                let item = format!("_AipDecimalAggregateFilter{index}_{}", item_types.len());
+                writeln!(s, "{item} = TypedDict({item:?}, {{\"field\": Literal[{field:?}], \"op\": Literal[{op:?}], \"value\": {value}}})").unwrap();
+                item_types.push(item);
+            }
+            if item_types.is_empty() {
+                "Optional[list[NoReturn]]".into()
+            } else {
+                let or_name = format!("_AipDecimalAggregateOr{index}");
+                writeln!(s, "{or_name} = TypedDict({or_name:?}, {{\"or\": list[{}]}})", union(&item_types)).unwrap();
+                item_types.push(or_name);
+                format!("Optional[list[{}]]", union(&item_types))
+            }
+        } else {
+            "None".into()
+        };
+        signatures.push(format!("client: Client, aggregate: Literal[{name:?}], input: {typed_input}, filter: {filter} = None"));
+    }
+    writeln!(s, "_DECIMAL_AGGREGATE_DESCRIPTORS: dict[str, dict[str, Any]] = _json.loads({:?})", Value::Object(descriptors).to_string()).unwrap();
+    let signature = if signatures.len() == 1 {
+        signatures.remove(0)
+    } else {
+        for signature in signatures {
+            writeln!(s, "\n@overload\ndef aggregate_decimal({signature}) -> str: ...").unwrap();
+        }
+        "client: Client, aggregate: str, input: Optional[Mapping[str, Any]] = None, filter: Optional[list[Any]] = None".into()
+    };
+    writeln!(s, "\ndef aggregate_decimal({signature}) -> str:\n    \"\"\"Return a declared standalone Decimal aggregate as an exact string, checked against its result descriptor.\"\"\"\n    from aip_sdk import AipError\n    if type(aggregate) is not str or aggregate not in _DECIMAL_AGGREGATE_DESCRIPTORS:\n        raise AipError(\"WIRE.NOT_EXPOSED\")\n    value = client.aggregate_decimal(aggregate, input, filter)\n    fields = {{\"value\": _DECIMAL_AGGREGATE_DESCRIPTORS[aggregate]}}\n    return cast(str, validate_operation_output({{\"value\": value}}, fields, ID_WIRE)[\"value\"])\n").unwrap();
+}
+
 /// Apply input TypedDicts and checked-name helpers. Input optionality is independent of nullability.
 /// Helpers delegate to the installed Python SDK, preserving key/recovery and server validation.
 pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
@@ -429,6 +502,7 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
     let mut all_apply_inputs = Vec::new();
     let desc = super::read_descriptors(facts);
     push_read_descriptors(&mut s, &desc, facts);
+    push_decimal_aggregates(&mut s, facts);
     for (res, rf) in facts["resources"].as_object().unwrap() {
         if rf["exposeRead"]["select"].is_object() {
             if let Some(result) = push_read_surface(&mut s, facts, &desc, res, rf) {
@@ -706,10 +780,13 @@ fn assemble(body: String) -> String {
     if shim {
         s.push_str("import sys\n");
     }
-    let typing: Vec<&str> = ["Any", "Literal", "Mapping", "NewType", "NoReturn", "Optional", "TypedDict", "Union", "cast"]
+    let mut typing: Vec<&str> = ["Any", "Literal", "Mapping", "NewType", "NoReturn", "Optional", "TypedDict", "Union", "cast"]
         .into_iter()
         .filter(|name| uses(&body, name))
         .collect();
+    if body.contains("\n@overload\n") {
+        typing.push("overload");
+    }
     let typing = if shim { std::iter::once("TYPE_CHECKING").chain(typing).collect::<Vec<_>>() } else { typing };
     if !typing.is_empty() {
         writeln!(s, "from typing import {}", typing.join(", ")).unwrap();

@@ -201,3 +201,127 @@ for (const wire of ["decimal", "safe"]) {
     assert.deepEqual([...errorLines(rejected.stdout)].sort((a,b)=>a-b), [4,5], rejected.stdout);
   });
 }
+
+// Standalone Decimal helpers use exact declared names and result descriptors,
+// and only the direct filters available to the standalone aggregate planner.
+const decimalAggregateDefinition = `
+actor Analyst
+resource Analyst { fields { id: Id } rows read when id = actor }
+access allVolumes(a: Analyst) = true
+resource Valve {
+ fields { id: Id }
+ aggregate setTotal: Decimal(6,2) { source VolumeReading; sourceAccess allVolumes(actor); callerFilter none; rowOutput none; release sum(amount) }
+ expose aggregate setTotal
+}
+resource ValveSet {
+ fields { id: Id }
+ aggregate total: Decimal(7,2) { input { category: Text(1..30) }; source VolumeReading; sourceAccess allVolumes(actor); where true and category = input.category; callerFilter read; rowOutput none; release sum(amount) }
+ expose aggregate total
+}
+resource Bucket { fields { id: Id; label: Text } rows read when true expose read { select id,label } }
+access byReading = totalOfVisible(VolumeReading)
+resource Marker { fields { id: Id; reading: VolumeReading; label: Text; kind: Text } rows read when true expose read { select id,label,kind } }
+resource VolumeReading {
+ fields { id: Id; amount: Decimal(6,2); category: Text(1..30); active: Bool; bucket: Bucket }
+ rows read when true
+ aggregate markerCount: Int { source Marker; sourceAccess byReading; groupKey reading; callerFilter none; rowOutput none; release count }
+ expose read { select id,amount,category,active,markerCount; filter category.eq,category.fullText,active.eq,amount.gte,markerCount.gte; traverse bucket { select label }; traverse markers via Marker.reading { select label,kind; limit 3 }; relationFilter bucket.label.eq,markers.label.eq,markers.kind.eq; sort id; budget { rows 10; depth 2; cost 300; deadline 1s } }
+}
+`;
+const decimalAggregatePrelude = [
+  "from aip_sdk import Client",
+  "from binding import aggregate_decimal",
+  "def check(client: Client) -> None:",
+].join("\n")+"\n";
+const decimalAggregateGood = [
+  '    a: str = aggregate_decimal(client,"Valve.setTotal")',
+  '    b: str = aggregate_decimal(client,"Valve.setTotal",{})',
+  '    c: str = aggregate_decimal(client,"ValveSet.total",{"category":"Lab"},[{"or":[{"field":"category","op":"eq","value":"Lab"},{"field":"active","op":"eq","value":True}]},{"field":"amount","op":"gte","value":"1.25"}])',
+  '    assert a and b and c',
+];
+const decimalAggregateBad = [
+  '    aggregate_decimal(client,"Valve.unknown")',
+  '    aggregate_decimal(client,"Valve.setTotal",{"category":"Lab"})',
+  '    aggregate_decimal(client,"Valve.setTotal",{},[{"field":"category","op":"eq","value":"Lab"}])',
+  '    aggregate_decimal(client,"ValveSet.total")',
+  '    aggregate_decimal(client,"ValveSet.total",{"category":12})',
+  '    aggregate_decimal(client,"ValveSet.total",{"category":"Lab"},[{"field":"active","op":"eq","value":"yes"}])',
+  '    aggregate_decimal(client,"ValveSet.total",{"category":"Lab"},[{"field":"category","op":"gte","value":"Lab"}])',
+  '    aggregate_decimal(client,"ValveSet.total",{"category":"Lab"},[{"field":"category","op":"fullText","value":"Lab"}])',
+  '    aggregate_decimal(client,"ValveSet.total",{"category":"Lab"},[{"field":"markerCount","op":"gte","value":1}])',
+  '    aggregate_decimal(client,"ValveSet.total",{"category":"Lab"},[{"field":"bucket.label","op":"eq","value":"Lab"}])',
+  '    aggregate_decimal(client,"ValveSet.total",{"category":"Lab"},[{"sameChild":[{"field":"markers.kind","op":"eq","value":"x"},{"field":"markers.label","op":"eq","value":"y"}]}])',
+];
+const decimalAggregatePeer = String.raw`
+import json, sys
+sys.path.insert(0,sys.argv[1])
+import binding
+from aip_sdk import AipError, connect
+class Peer:
+    def __init__(self,rows): self.rows=rows; self.calls=[]
+    def __call__(self,url,headers,body,timeout):
+        path=url.split('http://aip',1)[1]
+        self.calls.append((path,json.loads(body)))
+        if path=='/session':return json.dumps({'ok':True,'principal':{'actorId':'7'},'remainingMs':1000}).encode()
+        return json.dumps({'ok':True,'contractFingerprint':binding.CONTRACT_FINGERPRINT,'rows':self.rows}).encode()
+    def managed(self):return [x for x in self.calls if x[0]!='/session']
+def client(rows):
+    p=Peer(rows);return connect('http://aip','t',binding.CONTRACT_FINGERPRINT,transport=p),p
+for name, maximum, over, inp, filt in [
+    ('Valve.setTotal','9999.99','10000.00',None,None),
+    ('ValveSet.total','99999.99','100000.00',{'category':'Lab'},[{'or':[{'field':'category','op':'eq','value':'Lab'},{'field':'active','op':'eq','value':True}]},{'field':'amount','op':'gte','value':'1.25'}])]:
+    query={'aggregate':name,'input':{} if inp is None else inp}
+    if filt is not None:query['filter']=filt
+    for value in [maximum,'-'+maximum,'0','-0.00','1.2']:
+        c,p=client([value]);assert binding.aggregate_decimal(c,name,inp,filt)==value;assert p.managed()==[('/read',{'query':query})]
+    for rows in [[over],['-'+over],['1.234'],['1e2'],[None],[2],[],['1','2']]:
+        c,p=client(rows)
+        try: binding.aggregate_decimal(c,name,inp,filt)
+        except AipError as e: assert e.code=='CLIENT.PROTOCOL_ERROR',e.code
+        else:raise AssertionError(('not refused',name,rows))
+        assert p.managed()==[('/read',{'query':query})]
+c,p=client(['1.00'])
+try:binding.aggregate_decimal(c,'Valve.unknown')
+except AipError as e:assert e.code=='WIRE.NOT_EXPOSED',e.code
+else:raise AssertionError('unknown aggregate not refused')
+assert p.calls==[]
+print('generated typed aggregate runtime boundary PASS')
+`;
+function decimalAggregateWorkspace(wire, source=decimalAggregateDefinition, label="main") {
+  const dir=join(temp,`decimal-aggregate-${wire}-${label}`);
+  mkdirSync(dir,{recursive:true});
+  const app=join(dir,"app.aip");writeFileSync(app,source);
+  const generated=run(binary,["service","gen",app,"--lang","python","--wire",wire,"--out",join(dir,"binding.py")]);
+  assert.equal(generated.status,0,generated.stderr);
+  return dir;
+}
+for (const wire of ["decimal","safe"]) {
+  test(`generated Python standalone Decimal aggregate types and exact output (${wire})`,{timeout:300_000},()=>{
+    const dir=decimalAggregateWorkspace(wire);
+    writeFileSync(join(dir,"ok.py"),decimalAggregatePrelude+decimalAggregateGood.join("\n")+"\n");
+    writeFileSync(join(dir,"bad.py"),decimalAggregatePrelude+decimalAggregateBad.join("\n")+"\n");
+    const lines=decimalAggregateBad.map((_,i)=>i+4);
+    const args=["--strict","--no-incremental","--python-executable",python,"--cache-dir",join(dir,".mypy_cache")];
+    const accepted=run(mypy,[...args,"binding.py","ok.py"],{cwd:dir});assert.equal(accepted.status,0,accepted.stdout+"\n"+accepted.stderr);
+    const rejected=run(mypy,[...args,"bad.py"],{cwd:dir});assert.notEqual(rejected.status,0);assert.deepEqual([...errorLines(rejected.stdout)].sort((a,b)=>a-b),lines,rejected.stdout);
+    if (pyright) {
+      writeFileSync(join(dir,"pyrightconfig.json"),JSON.stringify({typeCheckingMode:"strict",pythonVersion:"3.9",pythonPlatform:"All"}));
+      const accepted=run(pyright,["--pythonpath",python,"binding.py","ok.py"],{cwd:dir});assert.equal(accepted.status,0,accepted.stdout+"\n"+accepted.stderr);
+      const rejected=run(pyright,["--pythonpath",python,"bad.py"],{cwd:dir});assert.notEqual(rejected.status,0);assert.deepEqual([...errorLines(rejected.stdout)].sort((a,b)=>a-b),lines,rejected.stdout);
+    }
+    const check=join(dir,"check.py");writeFileSync(check,decimalAggregatePeer);
+    const runtime=run(python,["-I",check,dir],{cwd:dir});assert.equal(runtime.status,0,runtime.stdout+"\n"+runtime.stderr);
+  });
+  test(`generated Python standalone Decimal aggregate conditional emission (${wire})`,{timeout:300_000},()=>{
+    const noStandalone=decimalAggregateWorkspace(wire,decimalAggregateDefinition.replace("expose aggregate setTotal","").replace("expose aggregate total",""),"none");
+    assert.doesNotMatch(readFileSync(join(noStandalone,"binding.py"),"utf8"),/def aggregate_decimal\(/u);
+    const single=decimalAggregateWorkspace(wire,decimalAggregateDefinition.replace("expose aggregate total",""),"single");
+    const singleText=readFileSync(join(single,"binding.py"),"utf8");assert.doesNotMatch(singleText,/@overload/u);assert.match(singleText,/def aggregate_decimal\(client: Client, aggregate: Literal\["Valve.setTotal"\]/u);
+    const args=["--strict","--no-incremental","--python-executable",python,"--cache-dir",join(single,".mypy_cache")];
+    const accepted=run(mypy,[...args,"binding.py"],{cwd:single});assert.equal(accepted.status,0,accepted.stdout+"\n"+accepted.stderr);
+    const noDirect=decimalAggregateWorkspace(wire,decimalAggregateDefinition.replace("category.eq,category.fullText,active.eq,amount.gte,markerCount.gte","category.fullText,markerCount.gte"),"no-direct");
+    assert.match(readFileSync(join(noDirect,"binding.py"),"utf8"),/Literal\["ValveSet.total"\], input: _AipDecimalAggregateInput1, filter: Optional\[list\[NoReturn\]\] = None/u);
+    const noSource=decimalAggregateWorkspace(wire,decimalAggregateDefinition.replace(/ expose read \{ select id,amount,category,active,markerCount[^\n]+/u,""),"no-source");
+    assert.match(readFileSync(join(noSource,"binding.py"),"utf8"),/Literal\["ValveSet.total"\], input: _AipDecimalAggregateInput1, filter: None = None/u);
+  });
+}

@@ -25,7 +25,7 @@
       { "file": "product/tests/sdk-package.test.mjs", "contains": "protocolWarning(SDK_PROTOCOL)" },
       { "file": "product/tests/python_sdk_test.py", "contains": "AipProtocolWarning" } ] },
     { "id": "read", "area": "read", "ts": ["client.read"], "python": ["client.read"], "status": "wire-parity", "scenarios": ["read", "read-refused", "read-contract-mismatch"] },
-    { "id": "aggregate", "area": "read", "ts": ["client.aggregate", "client.aggregateDecimal"], "python": ["client.aggregate", "client.aggregate_decimal"], "status": "wire-parity", "scenarios": ["aggregate", "aggregate-decimal"] },
+    { "id": "aggregate", "area": "read", "ts": ["client.aggregate", "client.aggregateDecimal"], "python": ["client.aggregate", "client.aggregate_decimal"], "status": "wire-parity", "scenarios": ["aggregate", "aggregate-decimal"], "note": "Generated Python binding.aggregate_decimal adds exact declared-name/input/filter typing and result descriptor validation without capability discovery; existing dynamic client.aggregate_decimal is unchanged by generation. Installed strict type and native SDK tests cover the generated helper." },
     { "id": "report-window", "area": "read", "ts": ["client.report", "client.window"], "python": [], "status": "generated", "reason": "Python has no static binding; `aip service gen --lang python` emits report_<resource>() and window_<resource>() helpers that validate the same declared options and rows (SDK.md, DATA-04/DATA-14). Both use the plain read route.", "proof": [
       { "file": "engine/aip-codegen/src/python.rs", "contains": "def report_{}" },
       { "file": "engine/aip-codegen/src/python.rs", "contains": "def window_{snake}" },
