@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { relocateSdk } from "../tools/sdk-relocation.mjs";
+import { relocateSdk, relocateFormalSdk } from "../tools/sdk-relocation.mjs";
 
 async function fixture(t, entries) {
   const root = await mkdtemp(join(tmpdir(), "aip-sdk-relocate-"));
@@ -106,3 +106,54 @@ test("TypeScript compiler's retained .ts declaration specifiers stay usable",asy
   await relocateSdk(staging,out);
   assert.equal(await readFile(join(out,product,"index.d.ts"),"utf8"),'export type { T } from "./types.ts";');
 });
+
+test("formal emitted SDK files retain byte-identical public imports under both relocation APIs", async t => {
+  const entries = [
+    [product + "index.js", 'export { value } from "./engine/value.js";\n'],
+    [product + "index.d.ts", 'export type { Value } from "./engine/value.ts";\n'],
+    [product + "engine/value.js", 'export { other as value } from "../transport/other.js";\n'],
+    [product + "engine/value.d.ts", "export type Value = number;\n"],
+    [product + "transport/other.js", "export const other = 7;\n"],
+  ];
+  const strict = await fixture(t, entries);
+  const legacy = await fixture(t, entries);
+  await relocateFormalSdk(strict.staging, strict.out);
+  await relocateSdk(legacy.staging, legacy.out);
+  for (const [name, expected] of entries) {
+    assert.equal(await readFile(join(strict.out, name), "utf8"), expected);
+    assert.deepEqual(await readFile(join(strict.out, name)), await readFile(join(legacy.out, name)));
+  }
+});
+
+for (const prefix of [engine, transport]) {
+  test(`formal relocation rejects historical emitted root ${prefix} before output while compatibility remains`, async t => {
+    const entries = [
+      [product + "index.js", `export { value } from "../../${prefix}value.js";\n`],
+      [prefix + "value.js", "export const value = 1;\n"],
+    ];
+    const strict = await fixture(t, entries);
+    const legacy = await fixture(t, entries);
+    await assert.rejects(relocateFormalSdk(strict.staging, strict.out), /재배치 규칙/);
+    assert.deepEqual(await readdir(strict.out), []);
+    await relocateSdk(legacy.staging, legacy.out);
+    assert.match(await readFile(join(legacy.out, product, "index.js"), "utf8"), /\.\/(?:engine|transport)\/value\.js/u);
+  });
+
+  test(`formal relocation rejects imports outside formal source even without emitted dependency: ${prefix}`, async t => {
+    const { staging, out } = await fixture(t, [[product + "index.js", `import "../../${prefix}unknown.js";`]]);
+    await assert.rejects(relocateFormalSdk(staging, out), /패키지 밖/);
+    assert.deepEqual(await readdir(out), []);
+  });
+}
+
+for (const [label, entries, diagnostic] of [
+  ["case-folded formal file", [[product + "Area.js", "a"], [product + "area.js", "b"]], /SDK output collision/],
+  ["formal missing declaration", [[product + "index.d.ts", 'export type { T } from "./missing.js";']], /dependency missing/],
+  ["foreign root", [["unrelated/index.js", "other"]], /재배치 규칙/],
+]) {
+  test(`formal relocation retains shared ${label} rejection before output`, async t => {
+    const { staging, out } = await fixture(t, entries);
+    await assert.rejects(relocateFormalSdk(staging, out), diagnostic);
+    assert.deepEqual(await readdir(out), []);
+  });
+}

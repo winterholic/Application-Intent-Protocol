@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { npmTarballName, releaseConfig, repoRoot as root, sdkPackageManifest } from "./version.mjs";
 
-import { relocateSdk } from "./sdk-relocation.mjs";
+import { relocateFormalSdk } from "./sdk-relocation.mjs";
 
 const execute = promisify(execFile);
 
@@ -53,7 +53,7 @@ async function build(args) {
       compilerStderr = lines.join(" | ").slice(0, 1200);
       throw error;
     }
-    await relocateSdk(staging, out);
+    await relocateFormalSdk(staging, out);
 
     await writeFile(resolve(out, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
     await copyFile(resolve(root, "LICENSE"), resolve(out, "LICENSE"));

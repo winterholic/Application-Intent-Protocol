@@ -4,15 +4,18 @@ import { dirname, join, posix } from "node:path";
 // Keep public package paths stable while implementation modules are promoted
 // from the historical engine layout. Validate the complete emitted file map
 // before writing anything so a source migration cannot silently replace it.
-const RELOCATIONS = [
-  ["product/sdk/", "product/sdk/"],
+const FORMAL_RELOCATIONS = [["product/sdk/", "product/sdk/"]];
+// Historical generated-output relocation remains testable for existing
+// compatibility consumers, but the product compiler must never accept it.
+const COMPATIBILITY_RELOCATIONS = [
+  ...FORMAL_RELOCATIONS,
   ["spikes/spike-v5-sdk/sdk/", "product/sdk/engine/"],
   ["spikes/spike-v6-transport/client/", "product/sdk/transport/"],
 ];
 const SPECIFIER = /((?:\bfrom\s*|\bimport\s*\(?\s*)["'])(\.{1,2}\/[^"']+)(["'])/gu;
 
-function relocated(path) {
-  for (const [from, to] of RELOCATIONS) {
+function relocated(path, relocations) {
+  for (const [from, to] of relocations) {
     if (path.startsWith(from)) return to + path.slice(from.length);
   }
   return undefined;
@@ -30,11 +33,11 @@ async function walk(directory, prefix = "") {
   return files;
 }
 
-function relocationPlan(files) {
+function relocationPlan(files, relocate) {
   const targets = new Map();
   const directories = new Map();
   for (const source of files.sort()) {
-    const target = relocated(source);
+    const target = relocate(source);
     if (!target) throw new Error(`재배치 규칙이 없는 산출물: ${source}`);
     // npm consumers install on both case-sensitive and case-insensitive filesystems.
     const key = target.toLowerCase();
@@ -54,20 +57,21 @@ function relocationPlan(files) {
 // Resolve the actual emitted source, not merely a path inside a known
 // relocation prefix. Declarations may retain .ts or .js specifiers but
 // require the corresponding .d.ts; JS must resolve to a JS module.
-function resolveDependency(source, specifier, sources) {
+function resolveDependency(source, specifier, sources, relocate) {
   const requested = posix.join(posix.dirname(source), specifier);
-  if (!relocated(requested)) throw new Error(`${source}의 import가 패키지 밖을 가리킵니다: ${specifier}`);
+  if (!relocate(requested)) throw new Error(`${source}의 import가 패키지 밖을 가리킵니다: ${specifier}`);
   const declaration = source.endsWith(".d.ts");
   if (!specifier.endsWith(".js") && !(declaration && specifier.endsWith(".ts"))) {
     throw new Error(`SDK emitted import must use .js (or .ts in declarations): ${source}: ${specifier}`);
   }
   const actual = declaration ? requested.replace(/\.(?:js|ts)$/u, ".d.ts") : requested;
   if (!sources.has(actual)) throw new Error(`SDK emitted dependency missing: ${source}: ${specifier}`);
-  return relocated(requested);
+  return relocate(requested);
 }
 
-export async function relocateSdk(staging, out) {
-  const plan = relocationPlan(await walk(staging));
+async function relocateSdkWith(staging, out, relocations) {
+  const relocate = path => relocated(path, relocations);
+  const plan = relocationPlan(await walk(staging), relocate);
   const sources = new Set(plan.map(entry => entry.source));
   // Read and validate the complete dependency map before any output writes.
   // In particular, a missing import in the last file cannot leave earlier
@@ -75,7 +79,7 @@ export async function relocateSdk(staging, out) {
   const prepared = [];
   for (const { source, target } of plan) {
     const text = (await readFile(join(staging, source), "utf8")).replace(SPECIFIER, (whole, head, specifier, tail) => {
-      const dependency = resolveDependency(source, specifier, sources);
+      const dependency = resolveDependency(source, specifier, sources, relocate);
       let next = posix.relative(posix.dirname(target), dependency);
       if (!next.startsWith(".")) next = `./${next}`;
       return `${head}${next}${tail}`;
@@ -86,4 +90,15 @@ export async function relocateSdk(staging, out) {
     await mkdir(dirname(join(out, target)), { recursive: true });
     await writeFile(join(out, target), text, { flag: "wx" });
   }
+}
+
+// Stable historical relocation API for compatibility verification.
+export async function relocateSdk(staging, out) {
+  return relocateSdkWith(staging, out, COMPATIBILITY_RELOCATIONS);
+}
+
+// The current product emits exactly the formal SDK source subtree. Reject
+// every historical/foreign root even if the old rules could relocate it.
+export async function relocateFormalSdk(staging, out) {
+  return relocateSdkWith(staging, out, FORMAL_RELOCATIONS);
 }

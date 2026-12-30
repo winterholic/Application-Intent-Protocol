@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -528,4 +528,37 @@ test("the formal compiler builds identical SDK bytes without a historical PoC ch
   const expected = walkFiles(packageDir).sort();
   assert.deepEqual(walkFiles(out).sort(), expected);
   for (const name of expected) assert.deepEqual(readFileSync(join(out, name)), readFileSync(join(packageDir, name)), name);
+});
+
+test("the actual formal builder rejects historical staging output rather than relocating it", () => {
+  const checkout = join(suiteRoot, "historical-emitter");
+  mkdirSync(checkout);
+  for (const name of ["Cargo.toml", "crates/aip-protocol/src/lib.rs", "product/release.config.json",
+    "product/sdk/README.md", "product/tools/version.mjs", "product/tools/build-sdk.mjs",
+    "product/tools/sdk-relocation.mjs", "LICENSE"]) {
+    const to = join(checkout, name);
+    mkdirSync(dirname(to), { recursive: true });
+    cpSync(join(repoDir, name), to, { recursive: true });
+  }
+  const compiler = join(checkout, "product/sdk-toolchain/node_modules/.bin/tsc");
+  mkdirSync(dirname(compiler), { recursive: true });
+  // A controlled compiler-output fixture, not the actual compiler. The
+  // product builder itself runs normally and must own cleanup on refusal.
+  writeFileSync(compiler, `#!/usr/bin/env node
+const { mkdirSync, writeFileSync } = require("node:fs");
+const { join, resolve } = require("node:path");
+const out = process.argv[process.argv.indexOf("--outDir") + 1];
+const historical = resolve(out, "../../spikes/spike-v5-sdk/sdk");
+mkdirSync(out, { recursive: true });
+mkdirSync(historical, { recursive: true });
+writeFileSync(join(out, "index.js"), 'export { value } from "../../spikes/spike-v5-sdk/sdk/value.js";');
+writeFileSync(join(historical, "value.js"), "export const value = 1;");
+`);
+  chmodSync(compiler, 0o755);
+  const out = join(checkout, "bundle");
+  const result = run(process.execPath, [join(checkout, "product/tools/build-sdk.mjs"), "--out", out], { cwd: checkout });
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 1, result.stdout);
+  assert.equal(JSON.parse(result.stderr).code, "BUILD_FAILED");
+  assert.equal(existsSync(out), false);
 });
