@@ -668,7 +668,14 @@ impl CredentialService {
             Self::commit(fenced).await?;
             return Ok(denied("account_inactive"));
         }
-        let session = self.sessions.issue_next(tx, &consumed).await.map_err(db)?;
+        let session = match self.sessions.issue_next(tx, &consumed).await {
+            Ok(session) => session,
+            Err(aip_migrate::mysql_auth_sessions::Error::Revoked) => {
+                Self::commit(fenced).await?;
+                return Ok(denied("session_revoked"));
+            }
+            Err(error) => return Err(db(error)),
+        };
         let subject = consumed.subject;
         let reply = self.tokens(&subject, &session, 200, min_iat.ok_or_else(invalid_credentials)?)?;
         Self::commit(fenced).await?;
