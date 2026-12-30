@@ -51,16 +51,36 @@ function relocationPlan(files) {
   return [...targets.values()];
 }
 
+// Resolve the actual emitted source, not merely a path inside a known
+// relocation prefix. Declarations refer to .js specifiers but require
+// the corresponding .d.ts; JS must resolve to a JS module.
+function resolveDependency(source, specifier, sources) {
+  const requested = posix.join(posix.dirname(source), specifier);
+  if (!relocated(requested)) throw new Error(`${source}의 import가 패키지 밖을 가리킵니다: ${specifier}`);
+  const declaration = source.endsWith(".d.ts");
+  if (!specifier.endsWith(".js")) throw new Error(`SDK emitted import must use .js: ${source}: ${specifier}`);
+  const actual = declaration ? requested.replace(/\.js$/u, ".d.ts") : requested;
+  if (!sources.has(actual)) throw new Error(`SDK emitted dependency missing: ${source}: ${specifier}`);
+  return relocated(requested);
+}
+
 export async function relocateSdk(staging, out) {
   const plan = relocationPlan(await walk(staging));
+  const sources = new Set(plan.map(entry => entry.source));
+  // Read and validate the complete dependency map before any output writes.
+  // In particular, a missing import in the last file cannot leave earlier
+  // relocated files behind. The builder owns and cleans its fresh output on IO failure.
+  const prepared = [];
   for (const { source, target } of plan) {
     const text = (await readFile(join(staging, source), "utf8")).replace(SPECIFIER, (whole, head, specifier, tail) => {
-      const dependency = relocated(posix.join(posix.dirname(source), specifier));
-      if (!dependency) throw new Error(`${source}의 import가 패키지 밖을 가리킵니다: ${specifier}`);
+      const dependency = resolveDependency(source, specifier, sources);
       let next = posix.relative(posix.dirname(target), dependency);
       if (!next.startsWith(".")) next = `./${next}`;
       return `${head}${next}${tail}`;
     });
+    prepared.push({ target, text });
+  }
+  for (const { target, text } of prepared) {
     await mkdir(dirname(join(out, target)), { recursive: true });
     await writeFile(join(out, target), text, { flag: "wx" });
   }
