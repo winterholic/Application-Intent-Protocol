@@ -5,7 +5,7 @@ use serde_json::json;
 
 fn facts() -> Value {
     spike_v1_fixture::load_str(
-        "actor principal resource Entry { fields { id: Id; title: Text; rank: Int?; at: Time } rows read when true expose read { select id, title, rank, at; filter title.contains, title.prefix, title.like, at.eq; sort rank, at, id; budget { rows 20; depth 1; cost 200; deadline 2s; cursor; nullableCursor; maxOffset 100 } } }",
+        "actor principal resource Entry { fields { id: Id; title: Text; rank: Int?; at: Time } rows read when true expose read { select id, title, rank, at; filter title.contains, title.prefix, title.like, at.eq; sort rank, at, id; budget { rows 20; depth 1; cost 200; deadline 2s; cursor; nullableCursor; offset 100 } } }",
         spike_v1_fixture::Form::A,
     ).unwrap().execution
 }
