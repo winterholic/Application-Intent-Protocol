@@ -1998,7 +1998,7 @@ mod data_descriptor_tests {
         });
         for dialect in [Dialect::Postgres, Dialect::MySql] {
             let mut cx = Ctx::new(&facts, None, "2026-12-30T00:00:00Z").with_dialect(dialect);
-            let mut counts = TraverseCounts { max_depth: 2, ..Default::default() };
+            let mut counts = TraverseCounts { max_depth: 2, traversals: 0, aggregates: 0, policies: 0 };
             assert_eq!(plan_traverse_one(&mut cx, "Parent", "child", &json!({"select":[]}), "t", 1, &mut counts).err().unwrap().code, "WIRE.BAD_REQUEST");
             let mut corrupted = facts.clone();
             corrupted["resources"]["Parent"]["exposeRead"]["traverse"]["child"]["target"] = json!("Missing");
