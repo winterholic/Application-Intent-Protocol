@@ -283,6 +283,10 @@
     "executionDigest": "96f34f582cc096111ace929e4ad86a70c1a05e5625a6f3a23645bee5b3beeddf",
     "sourceSha256": "c307f513338ebe688f0f4643bfe81dc3d62de11a09889eb58f89ba6f6db73470"
   },
+  "product/tests/fixtures/control_manifest/app.aip": {
+    "executionDigest": "56e206306fe19690fb3bc698647f09a6b6293e4079284a227850b65a13844fe0",
+    "sourceSha256": "029a3955cea2b644711cc793eb5bde1926631eac8523de20dd41cd355fdf7264"
+  },
   "product/tests/fixtures/encryption-served/app.aip": {
     "executionDigest": "2458693d0b02a26c482bdab5d8901b94fb4f23d69414dcfd906a197a91a88f97",
     "sourceSha256": "792f692cfa9ed5ae7fd4da72a27c6406fee593eb65fe284442b23d8b69193ac0"

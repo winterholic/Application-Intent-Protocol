@@ -1490,6 +1490,27 @@
       "tsModule": "9e30ad167312598a68bd54a88e005ff62a30e374902a7392458c041d92f726d4"
     }
   },
+  "product/tests/fixtures/control_manifest/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "eea8d38eb0934a3814938d20c5804602a2982cb37afab4d06034634c8da89e4e",
+      "apply": "db6c51c4518c96ee44effaacb5b70533cd647915d2d33eb9af5db42166a3736b",
+      "extensions": "eea8d38eb0934a3814938d20c5804602a2982cb37afab4d06034634c8da89e4e",
+      "tsModule": "9c92bc46c1b414150c18161aadef848be2ccb3e3ae8eba1357fd35d5027da090"
+    },
+    "executionDigest": "56e206306fe19690fb3bc698647f09a6b6293e4079284a227850b65a13844fe0",
+    "legacy": {
+      "all-extensions": "0661a8534c01e1ca1ad554ef24f3858783e08146d9ca272cb4dd29e3bcc11936",
+      "apply": "03102189f635494f9747e03954c6d61c1b196bf22a6c9bdc62779fa99e0a9696",
+      "extensions": "0661a8534c01e1ca1ad554ef24f3858783e08146d9ca272cb4dd29e3bcc11936",
+      "tsModule": "48c2ab7e3c61739ddaf8300869cfac9330292070d34e16972f027cb5b7c13f6c"
+    },
+    "safe-number-v13": {
+      "all-extensions": "33db3dc8bcfde43bb5a950e4cf452ddf2390ac384a4826b47821227095dbe401",
+      "apply": "71ee5b0ec289244606d0ffe512dcdecc9431979f6c0fc0df20196ffc9dd6180c",
+      "extensions": "33db3dc8bcfde43bb5a950e4cf452ddf2390ac384a4826b47821227095dbe401",
+      "tsModule": "eb0f43ffa18c5a7f5389f57776ae0613d9abf4da735555b382f245679d8477c3"
+    }
+  },
   "product/tests/fixtures/encryption-served/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "900bb3dd337df2260b5001d1e726618e2130083fedcb489b593827ac334aa5f5",
