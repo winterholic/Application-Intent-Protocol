@@ -1,5 +1,6 @@
 pub mod ast;
 pub mod codes;
+pub mod contract_metadata;
 pub mod diag;
 mod encryption;
 mod enrich;

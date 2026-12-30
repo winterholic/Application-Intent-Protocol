@@ -15,7 +15,7 @@ use super::{
     extension_descriptors, operation_descriptors, read_descriptors, write_extension_descriptors,
 };
 use serde_json::{json, Map, Value};
-use spike_v2_read::id_wire::IdWire;
+use spike_v1_fixture::contract_metadata::IdWire;
 use std::collections::BTreeMap;
 
 pub const VERSION: &str = "aip-public-declarations/1";
