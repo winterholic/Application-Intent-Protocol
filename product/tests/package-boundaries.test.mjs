@@ -61,8 +61,8 @@ if (mutation === "sdk-add") writeFileSync("product/sdk/added.ts", "export const 
 if (mutation === "sdk-nested-add") { mkdirSync("product/sdk/nested"); writeFileSync("product/sdk/nested/added.ts", "export const added = true;\\n"); }
 if (mutation === "sdk-compatibility-remove") rmSync("product/sdk/compatibility.ts");
 if (mutation === "sdk-relocation") writeFileSync("product/tools/sdk-relocation.mjs", "changed relocation source\\n");
-if (mutation === "native-engine") writeFileSync("engine/aip-definition/src/lib.rs", "changed native definition\n");
-if (mutation === "native-transport") writeFileSync("engine/aip-transport/src/lib.rs", "changed native transport\n");
+if (mutation === "native-engine") writeFileSync("engine/aip-definition/src/lib.rs", "changed native definition\\n");
+if (mutation === "native-transport") writeFileSync("engine/aip-transport/src/lib.rs", "changed native transport\\n");
 if (mutation === "sdk-engine") writeFileSync("product/sdk/engine/cache.ts", "changed product engine\\n");
 if (mutation === "sdk-transport") writeFileSync("product/sdk/transport/transport.ts", "changed product transport\\n");
 `);

@@ -35,7 +35,7 @@ function setLiteral(source, declaration, closer) {
   return codesIn(source.slice(start, end));
 }
 
-const ts = read("spikes/spike-v6-transport/client/transport.ts");
+const ts = read("product/sdk/transport/transport.ts");
 const py = read("product/python/aip_sdk/__init__.py");
 const tsUnsettled = setLiteral(ts, "const UNSETTLED = new Set(", "]);");
 const tsNotExecuted = setLiteral(ts, "const NOT_EXECUTED = new Set(", "]);");
