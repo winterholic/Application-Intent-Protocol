@@ -529,6 +529,15 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     if (!info) throw failure("CLIENT.PROTOCOL_ERROR", "세션 응답 계약 오류", res);
     return {...info, expiresAt: info.remainingMs === null ? Infinity : started + info.remainingMs};
   }
+  function advanceSession(expiresAt: number) {
+    generation++;
+    checking = undefined;
+    const previousScope = streamScope;
+    streamScope = new AbortController();
+    cache.setActor(`${generation}:${token}`);
+    cache.setDeadline(expiresAt);
+    previousScope.abort(new ScopeChanged("구독 중 세션이 바뀜"));
+  }
   function verifySession() {
     if (!checking) {
       const startedGeneration = generation;
@@ -541,6 +550,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
         if (startedGeneration !== generation) throw new ScopeChanged("세션 확인 중 토큰이 바뀜");
         if (principal !== undefined && principal !== info.actorId) {
           principalChanged = true;
+          advanceSession(0);
           throw failure("WIRE.UNAUTHENTICATED", "Verified session principal changed");
         }
         principalChanged = false;
@@ -558,6 +568,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     return (await verifySession()).actorId;
   }
   async function send(record: Pending, key: string, auth: AuthContext, extra: Record<string, string> = {}) {
+    if (auth.generation !== generation || principalChanged) return null;
     record.attempts++;
     try {
       const res = await postWithToken("/apply", { request: record.request, key }, auth.token, extra);
@@ -705,14 +716,8 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
       const next = await describe(nextToken);
       if (current === null || next.actorId !== current) throw new ScopeConflict("다른 사용자 세션으로 미확정 쓰기를 이관할 수 없음");
       token = nextToken;
-      generation++;
       principalChanged = false;
-      checking = undefined;
-      cache.setDeadline(next.expiresAt);
-      const previousScope = streamScope;
-      streamScope = new AbortController();
-      previousScope.abort(new ScopeChanged("구독 중 세션이 바뀜"));
-      cache.setActor(`${generation}:${token}`);
+      advanceSession(next.expiresAt);
       return retryPending();
     });
     renewalQueue = operation.catch(() => {});
