@@ -1,0 +1,38 @@
+resource Borrower { fields { id: Id } rows read when true }
+actor Borrower
+resource Loan {
+  fields { id: Id; stock: Stock; borrower: Borrower; quantity: Int(1..2) }
+  rows read when borrower = actor
+  expose read { select id, stock, borrower, quantity; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}
+resource Stock {
+  fields { id: Id; owner: Borrower; available: Int(0..10) }
+  rows read when owner = actor
+  expose read { select id, available; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+  transition checkout {
+    input { qty: Int(1..3) }
+    from available >= input.qty
+    allow owner = actor
+    to available = available - input.qty
+    create Loan { stock = this.id; borrower = actor; quantity = input.qty }
+  }
+  expose apply checkout { target id; bulk maxRows 1 }
+}
+resource Fee {
+  fields { id: Id; account: Account; borrower: Borrower; amount: Decimal(8,2) }
+  rows read when borrower = actor
+  expose read { select id, account, amount; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}
+resource Account {
+  fields { id: Id; owner: Borrower; balance: Decimal(8,2) }
+  rows read when owner = actor
+  expose read { select id, balance; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+  transition charge {
+    input { amount: Decimal(8,2) }
+    from balance >= input.amount
+    allow owner = actor
+    to balance = balance - input.amount
+    create Fee { account = this.id; borrower = actor; amount = input.amount }
+  }
+  expose apply charge { target id; bulk maxRows 1 }
+}
