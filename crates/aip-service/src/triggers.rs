@@ -82,14 +82,25 @@ pub fn build_message_handlers(configs: &[MessageHandlerConfig], issuer: &str) ->
         .collect()
 }
 
+/// A policy can target one operation or an explicit group. Conflicts are
+/// refused, never merged or silently overridden.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct JobPolicyConfig {
-    pub operation: String,
-    #[serde(default = "default_job_max_attempts")]
-    pub max_attempts: i32,
-    #[serde(default = "default_job_retry_uncaught")]
-    pub retry_uncaught_errors: bool,
+#[serde(untagged, deny_unknown_fields)]
+pub enum JobPolicyConfig {
+    Single {
+        operation: String,
+        #[serde(default = "default_job_max_attempts")]
+        max_attempts: i32,
+        #[serde(default = "default_job_retry_uncaught")]
+        retry_uncaught_errors: bool,
+    },
+    Group {
+        operations: Vec<String>,
+        #[serde(default = "default_job_max_attempts")]
+        max_attempts: i32,
+        #[serde(default = "default_job_retry_uncaught")]
+        retry_uncaught_errors: bool,
+    },
 }
 
 fn default_job_max_attempts() -> i32 {
@@ -101,18 +112,35 @@ fn default_job_retry_uncaught() -> bool {
 }
 
 impl JobPolicyConfig {
+    pub(super) fn targets(&self) -> &[String] {
+        match self {
+            Self::Single { operation, .. } => std::slice::from_ref(operation),
+            Self::Group { operations, .. } => operations,
+        }
+    }
+
     pub(super) fn runtime(&self) -> JobPolicy {
-        JobPolicy { max_attempts: self.max_attempts, retry_uncaught: self.retry_uncaught_errors }
+        match self {
+            Self::Single { max_attempts, retry_uncaught_errors, .. } | Self::Group { max_attempts, retry_uncaught_errors, .. } => {
+                JobPolicy { max_attempts: *max_attempts, retry_uncaught: *retry_uncaught_errors }
+            }
+        }
     }
 }
 
-/// Duplicate entries are rejected so one operation never has two silently merged policies.
+/// Both backends and preflight consume the same expanded policy map.
 pub fn build_job_policies(configs: &[JobPolicyConfig]) -> Result<std::collections::HashMap<String, JobPolicy>, &'static str> {
     let mut policies = std::collections::HashMap::new();
     for config in configs {
+        let operations = config.targets();
+        if operations.is_empty() || operations.iter().any(|operation| operation.is_empty()) {
+            return Err("job_policies must name at least one non-empty operation");
+        }
         let policy = config.runtime();
-        if policies.insert(config.operation.clone(), policy).is_some() {
-            return Err("job_policies must name each operation once");
+        for operation in operations {
+            if policies.insert(operation.clone(), policy).is_some() {
+                return Err("job_policies must name each operation once");
+            }
         }
     }
     Ok(policies)
@@ -264,6 +292,59 @@ mod tests {
             serde_json::from_value(serde_json::json!([{"operation":"sync","max_attempts":5},{"operation":"sync","max_attempts":2}])).expect("config");
         assert!(build_job_policies(&twice).is_err());
         assert!(serde_json::from_value::<Vec<JobPolicyConfig>>(serde_json::json!([{"operation":"sync","max_attempts":2,"backoff":1}])).is_err());
+    }
+
+    #[test]
+    fn shared_job_policies_expand_without_implicit_override() {
+        let parse = |value| serde_json::from_value::<Vec<JobPolicyConfig>>(value).unwrap();
+        let policies = build_job_policies(&parse(serde_json::json!([
+            {"operations":["syncOrders","syncInvoices"],"max_attempts":6},
+            {"operation":"reindex"},
+            {"operation":"notify","retry_uncaught_errors":true}
+        ])))
+        .unwrap();
+        assert_eq!(policies["syncOrders"], JobPolicy { max_attempts: 6, retry_uncaught: false });
+        assert_eq!(policies["syncInvoices"], policies["syncOrders"]);
+        assert_eq!(policies["reindex"], JobPolicy::default());
+        assert_eq!(policies["notify"], JobPolicy { max_attempts: JobPolicy::default().max_attempts, retry_uncaught: true });
+        for invalid in [
+            serde_json::json!([{"operations":[]}]),
+            serde_json::json!([{"operations":[""]}]),
+            serde_json::json!([{"operations":["sync","sync"]}]),
+            serde_json::json!([{"operations":["sync","notify"]},{"operation":"sync","max_attempts":1}]),
+            serde_json::json!([{"operation":"sync"},{"operations":["sync"]}]),
+        ] {
+            assert!(build_job_policies(&parse(invalid)).is_err());
+        }
+        for invalid in [
+            serde_json::json!([{"operation":"sync","operations":["notify"]}]),
+            serde_json::json!([{"operation":null,"operations":["notify"]}]),
+            serde_json::json!([{"operations":["sync"],"max_attempts":null}]),
+            serde_json::json!([{"operations":["sync"],"retry_uncaught_errors":null}]),
+            serde_json::json!([{"operations":["sync"],"retry":true}]),
+            serde_json::json!([{"max_attempts":3}]),
+        ] {
+            assert!(serde_json::from_value::<Vec<JobPolicyConfig>>(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn grouped_job_policies_use_existing_definition_and_attempt_validation() {
+        let facts = serde_json::json!({"operations":{"sync":{"kind":"job"},"notify":{"kind":"job"},"list":{"kind":"read"}}});
+        let build = |value| {
+            let configs: Vec<JobPolicyConfig> = serde_json::from_value(value).unwrap();
+            build_job_policies(&configs).unwrap()
+        };
+        use spike_v6_transport::triggers::validate_job_policies;
+        assert!(validate_job_policies(&build(serde_json::json!([{"operations":["sync","notify"],"max_attempts":4}])), &facts).is_ok());
+        for value in [
+            serde_json::json!([{"operations":["sync","missing"]}]),
+            serde_json::json!([{"operations":["sync","list"]}]),
+            serde_json::json!([{"operations":["sync","notify"],"max_attempts":0}]),
+            serde_json::json!([{"operations":["sync","notify"],"max_attempts":11}]),
+        ] {
+            assert!(validate_job_policies(&build(value), &facts).is_err());
+        }
     }
 
     #[test]

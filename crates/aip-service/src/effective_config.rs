@@ -115,6 +115,7 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
         let runtime = policy.runtime();
         json!({
             "index": index,
+            "targetCount": policy.targets().len(),
             "max_attempts": entry(json!(runtime.max_attempts), source(raw_policy.and_then(|policy| policy.get("max_attempts")))),
             "retry_uncaught_errors": entry(json!(runtime.retry_uncaught), source(raw_policy.and_then(|policy| policy.get("retry_uncaught_errors")))),
         })

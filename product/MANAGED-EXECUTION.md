@@ -810,7 +810,7 @@ job은 다음 경우에만 같은 run을 다시 시도한다. 시도 사이는 1
 {"job_policies":[{"operation":"syncOrders","max_attempts":6,"retry_uncaught_errors":true}]}
 ```
 
-`operation`은 필수다. `max_attempts`와 `retry_uncaught_errors`는 각각 기존 공통 job 기본값(총 3회, 잡지 않은 예외 재시도 안 함)을 상속하므로 한 항목만 재정의해도 된다. 예를 들어 `{"job_policies":[{"operation":"syncOrders","max_attempts":6}]}`은 나머지 기본 정책을 유지한다. 동일 operation 중복, 필드의 null 및 알 수 없는 키는 거부한다. 기존 retry 및 effect journal 규칙은 바뀌지 않는다.
+대상은 `operation`(단일 job) 또는 `operations`(명시적인 job 목록) 중 정확히 하나를 지정한다. 예를 들어 `{"job_policies":[{"operations":["syncOrders","syncInvoices"],"max_attempts":6}]}`은 동일 정책을 두 job에 재사용한다. 빈 대상 목록·두 대상 키의 동시 지정·그룹 내부 또는 선언 간 중복은 거부한다. preflight의 `effectiveConfig.jobPolicy.overrides`는 대상 이름을 출력하지 않고 `targetCount`로 대상 개수를 보여 준다. `max_attempts`와 `retry_uncaught_errors`는 각각 기존 공통 job 기본값(총 3회, 잡지 않은 예외 재시도 안 함)을 상속하므로 한 항목만 재정의해도 된다. 예를 들어 `{"job_policies":[{"operation":"syncOrders","max_attempts":6}]}`은 나머지 기본 정책을 유지한다. 동일 operation 중복, 필드의 null 및 알 수 없는 키는 거부한다. 기존 retry 및 effect journal 규칙은 바뀌지 않는다.
 
 - 시도를 다 쓰면 `FAILED`가 되고 `error`에 마지막 실패 코드(`WIRE.RETRY_LATER` 등)가 남는다.
 - 확장이 대기 시간을 정할 수 있다: `throw ctx.retryLater("rate limited", { afterMs: 60000 })`(Python `raise ctx.retry_later("rate limited", after_ms=60000)`). 외부 서비스가 `Retry-After`를 알려 준 경우처럼 확장이 다음 시도 시점을 더 잘 안다. 이 값은 기본 backoff를 대신하고, 서버가 1초 이상 1시간 이하로 맞춘다(그보다 짧거나 긴 값, 음수·정수가 아닌 값은 각각 올리거나 자르거나 무시해 기본 backoff를 쓴다). 늘어난 대기만큼 run의 전체 기한도 늘려 재시도가 시작도 전에 만료되지 않게 한다. 시도 횟수 상한은 그대로 적용된다. 근거 테스트는 `spikes/spike-v6-transport/tests/job_retry.rs`(Node·Python, 3초 요청이 기본 1초가 아닌 3초 뒤에 다시 실행됨)와 `crates/aip-execution/tests/jobs.rs`의 `an_extension_can_choose_the_wait_before_the_next_attempt`다.

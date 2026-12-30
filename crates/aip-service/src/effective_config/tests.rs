@@ -186,3 +186,17 @@ async fn preflight_includes_provenance_only_for_successfully_loaded_config() {
     assert_eq!(report["target"]["configChecked"], false);
     assert!(report.get("effectiveConfig").is_none());
 }
+
+#[test]
+fn grouped_policy_projection_is_redacted_and_matches_expanded_policy() {
+    let (config, effective) = resolved(json!({"job_policies":[{"operations":["private_first","private_second"],"max_attempts":4}]}));
+    let expanded = super::super::triggers::build_job_policies(&config.job_policies).unwrap();
+    assert_eq!(expanded.len(), 2);
+    assert_eq!(expanded["private_first"], expanded["private_second"]);
+    let entry = &effective["jobPolicy"]["overrides"][0];
+    assert_eq!(entry["targetCount"], 2);
+    assert_eq!(entry["max_attempts"], json!({"value":4,"source":"explicit"}));
+    assert_eq!(entry["retry_uncaught_errors"], json!({"value":false,"source":"default"}));
+    assert!(!effective.to_string().contains("private_first"));
+    assert!(!effective.to_string().contains("private_second"));
+}
