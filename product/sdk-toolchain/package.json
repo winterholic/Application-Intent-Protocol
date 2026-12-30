@@ -1,0 +1,10 @@
+{
+  "name": "@aip/sdk-toolchain",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Pinned compiler toolchain for the formal AIP TypeScript SDK",
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}
