@@ -1,0 +1,11 @@
+# ARCH-01 / ARCH-02 / ARCH-04 — linked protocol identity verification follow-up
+
+Actual product main `52b2b85efa15c44936c76ec05143c0e5eee55e22`: the integrated protocol identity split. Default native linked CLI was built by the independent runtime worker from that exact main with Rust 1.98.1 and locked cached dependencies. Durable binary SHA-256 `9406b263b1519e84367952ffc78d6c4f21df3d9b78c392fa8b44afdf742e1a43`; independent local re-hash matched. Actual `aip --version --verbose` returned version 1.0.0 and commit `52b2b85efa15c44936c76ec05143c0e5eee55e22`.
+
+New independent regression [ordinary-protocol-identity-native.test.mjs](../../../product/tests/ordinary-protocol-identity-native.test.mjs), source blob `e3a79a4b49ee490a79e227f649def3f8aa69799b`, runs the real product CLI, generated TS/Python definitions, native PostgreSQL HTTP and the existing ordinary read contract in both supported current ID-wire modes. It checks `/capabilities.protocol` against the shared release-tooling protocol owner and the preserved value `aip-protocol/1.0`, actual wire labels, generated/service contract fingerprint equality, canonical fingerprint shape and typed rows. No workers or external provider are needed. No public contract, version, product source or gate changed.
+
+Executed using Node 24.24.0 and official disposable PostgreSQL 17.12, separate loopback fixture, dedicated test DB, started/stopped inside the same execution:
+- `node --test --test-concurrency=1 product/tests/ordinary-protocol-identity-native.test.mjs product/tests/ordinary-survey-priority-native.test.mjs`: **4/4 PASS** (protocol identity 2/2 and existing independent survey read/ordering 2/2; both decimal-string and safe-number wires). No failures/skips. Confirmed zero remaining fixture schemas and clean DB shutdown.
+- `node --check` new regression: PASS. Raw native log SHA-256 `e253f2816dc6beca11a6f6dc4637b57fc9d8f2a33ffd75f91defbf04a1951012`.
+
+This resolves the specifically outstanding linked default CLI and native PostgreSQL protocol smoke from [the earlier architecture receipt](ARCH-protocol-identity-boundary-2026-12-30.md). It does not establish all-feature native linking, real native MySQL protocol HTTP, Worker/provider execution, pinned release toolchain, hosted CI or complete RC. No checklist states are promoted; RELEASE_BLOCKED remains.
