@@ -615,7 +615,7 @@ impl MysqlJobStore {
     }
 
     /// Operator view across every owner, newest first. It never returns input, output or grant payloads.
-    pub async fn list(&self, conn: &mut Conn, state: Option<&str>, operation: Option<&str>, limit: i64) -> Result<Vec<RunSummary>, Error> {
+    pub async fn list<Q: Queryable>(&self, conn: &mut Q, state: Option<&str>, operation: Option<&str>, limit: i64) -> Result<Vec<RunSummary>, Error> {
         if !(1..=500).contains(&limit) || state.is_some_and(|state| !STATES.contains(&state)) {
             return Err(Error::InvalidRun);
         }
@@ -625,7 +625,7 @@ impl MysqlJobStore {
                     "SELECT id, owner, operation, idempotency_key, state, attempt, max_attempts, error, DATE_FORMAT(created_at, {ISO}), \
                        DATE_FORMAT(result_expires_at, {ISO}), COALESCE((state = 'FAILED' AND CAST(implementation_digest AS BINARY) <> CAST(? AS BINARY) AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0 \
                          AND timeout_ms BETWEEN 1 AND {MAX_TIMEOUT_MS} AND max_attempts BETWEEN 1 AND {MAX_ATTEMPTS}),false) \
-                     FROM {} WHERE (? IS NULL OR state = ?) AND (? IS NULL OR operation = ?) ORDER BY created_at DESC, id LIMIT {limit}",
+                     FROM {} WHERE (? IS NULL OR CAST(state AS BINARY) = CAST(? AS BINARY)) AND (? IS NULL OR CAST(operation AS BINARY) = CAST(? AS BINARY)) ORDER BY created_at DESC, id LIMIT {limit}",
                     self.table()
                 ),
                 (aip_execution::workflow::IMPLEMENTATION, state, state, operation, operation),

@@ -113,11 +113,81 @@ pub(crate) async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> 
     match command {
         Jobs::Effects { command } => effects(config, command).await,
         Jobs::Retry { id } => retry(config, id).await,
-        Jobs::List { .. } => Err(error(
-            "DB_ADAPTER_UNSUPPORTED",
-            "MySQL adapter는 `jobs list`를 아직 지원하지 않음; `jobs effects list --run <id>`와 `jobs retry`만 지원함",
-        )),
+        Jobs::List { state, operation, limit } => list(config, state, operation, limit).await,
     }
+}
+
+/// Operator-only bounded observation, with the same summary contract as PostgreSQL.
+async fn list(config: Config, state: Option<String>, operation: Option<String>, limit: i64) -> Result<Value, Value> {
+    use mysql_async::{IsolationLevel, Params, Value as MyValue};
+    let failed = |message: &str| error("JOBS_FAILED", message);
+    if !(1..=500).contains(&limit) || state.as_deref().is_some_and(|state| !aip_execution::durable_lifecycle::JOB_STATES.contains(&state)) {
+        return Err(error("BAD_JOBS_QUERY", "state는 QUEUED·RUNNING·CANCEL_REQUESTED·SUCCEEDED·FAILED·CANCELLED, limit은 1에서 500"));
+    }
+    let schema = config.schema.clone();
+    let work = async {
+        let (_driver, mut conn) = connect(&config).await?;
+        jobs_present(&mut conn, &schema)
+            .await
+            .map_err(|failure| if failure["code"] == "JOBS_UNAVAILABLE" { failure } else { failed("job 테이블 확인 실패") })?;
+        let store = aip_migrate::mysql_jobs::MysqlJobStore::new(&schema).map_err(|_| failed("schema 이름 오류"))?;
+        let mut opts = TxOpts::default();
+        opts.with_isolation_level(IsolationLevel::RepeatableRead).with_readonly(true);
+        let mut tx = conn.start_transaction(opts).await.map_err(|_| failed("트랜잭션 시작 실패"))?;
+        let result = async {
+            let deployment: Option<String> = tx
+                .query_first(format!("SELECT facts_digest FROM `{schema}`.`aip_migrate_meta` WHERE singleton=1 AND status='READY'"))
+                .await.map_err(|_| failed("배포 정의 조회 실패"))?;
+            let deployment = deployment.filter(|value| !value.is_empty()).ok_or_else(|| failed("배포 정의 조회 실패"))?;
+            let runs = store.list(&mut tx, state.as_deref(), operation.as_deref(), limit).await.map_err(|e| match e {
+                aip_execution::Error::InvalidRun => error("BAD_JOBS_QUERY", "state 또는 limit 형식 오류"),
+                _ => failed("job 목록 조회 실패"),
+            })?;
+            if runs.is_empty() {
+                return Ok(json!({"ok":true,"jobs":[]}));
+            }
+            // One bounded indexed lookup for the whole page, not one query per run.
+            let placeholders = vec!["?"; runs.len()].join(",");
+            let mut params = Vec::with_capacity(runs.len() + 1);
+            params.push(MyValue::from(deployment));
+            params.extend(runs.iter().map(|run| MyValue::from(run.id.as_str())));
+            let rows: Vec<Row> = tx.exec(
+                format!("SELECT j.id,COUNT(e.run_id),CAST(j.deployment_digest AS BINARY)=CAST(? AS BINARY) FROM `{schema}`.`aip_jobs` j LEFT JOIN `{schema}`.`aip_effects` e ON e.run_id=j.id AND {} WHERE j.id IN ({placeholders}) GROUP BY j.id,j.deployment_digest",
+                    spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT),
+                Params::Positional(params),
+            ).await.map_err(|_| failed("effect 조회 실패"))?;
+            let mut evidence = std::collections::HashMap::with_capacity(rows.len());
+            for row in rows {
+                let invalid = || failed("effect 조회 결과 형식 오류");
+                let id = text(&row, 0).ok_or_else(invalid)?;
+                let pending = row.get_opt::<i64, _>(1).and_then(Result::ok).filter(|count| *count >= 0).ok_or_else(invalid)?;
+                let same = row.get_opt::<bool, _>(2).and_then(Result::ok).ok_or_else(invalid)?;
+                if evidence.insert(id, (pending, same)).is_some() {
+                    return Err(failed("effect 집계 결과 오류"));
+                }
+            }
+            if evidence.len() != runs.len() {
+                return Err(failed("job 목록 조회 중 기록이 변경됨"));
+            }
+            let mut out = Vec::with_capacity(runs.len());
+            for run in runs {
+                let (pending, same_deployment) = evidence.get(&run.id).copied().ok_or_else(|| failed("job 목록 조회 중 기록이 변경됨"))?;
+                out.push(operator_job_summary(&run, pending, same_deployment)?);
+            }
+            Ok(json!({"ok":true,"jobs":out}))
+        }.await;
+        match result {
+            Ok(value) => {
+                tx.commit().await.map_err(|_| failed("job 목록 조회 완료 확인 실패"))?;
+                Ok(value)
+            }
+            Err(failure) => {
+                let _ = tx.rollback().await;
+                Err(failure)
+            }
+        }
+    };
+    tokio::time::timeout(DB_TIMEOUT, work).await.map_err(|_| failed("job 목록 조회 기한 초과"))?
 }
 
 async fn retry(config: Config, id: String) -> Result<Value, Value> {

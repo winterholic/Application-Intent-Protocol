@@ -168,6 +168,24 @@ async fn an_operator_settles_an_unknown_effect_on_mysql_and_the_redrive_replays_
     assert!(listed["effects"].as_array().unwrap().iter().all(|e| e["settleable"] == true && e["state"] == "UNKNOWN"), "{listed}");
     assert!(listed["effects"].as_array().unwrap().iter().any(|e| e["effectKey"] == key.as_str()), "{listed}");
 
+    // The ordinary operator listing uses the same eligibility contract as PostgreSQL.
+    let list = |state: Option<String>, operation: Option<String>, limit: i64| {
+        aip_service::run(Command::Jobs { config: config.clone(), command: Jobs::List { state, operation, limit } })
+    };
+    let page = list(Some("FAILED".into()), Some("callout".into()), 1).await.unwrap();
+    let jobs = page["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0]["id"], id);
+    assert_eq!(jobs[0]["unsettledEffects"], 2);
+    assert_eq!(jobs[0]["redrivable"], false);
+    for field in ["input", "output", "grant", "grantData", "result"] {
+        assert!(jobs[0].get(field).is_none(), "{field}");
+    }
+    assert_eq!(list(Some("QUEUED".into()), None, 50).await.unwrap()["jobs"], json!([]));
+    assert_eq!(list(None, Some("callout ".into()), 50).await.unwrap()["jobs"], json!([]));
+    assert_eq!(list(Some("unknown".into()), None, 50).await.unwrap_err()["code"], "BAD_JOBS_QUERY");
+    assert_eq!(list(None, None, 0).await.unwrap_err()["code"], "BAD_JOBS_QUERY");
+
     // B. A redrive is refused while an effect is unresolved.
     let retry = aip_service::run(Command::Jobs { config: config.clone(), command: Jobs::Retry { id: id.clone() } }).await.unwrap_err();
     assert_eq!(retry["code"], "WIRE.EFFECT_UNKNOWN", "{retry}");
@@ -202,6 +220,15 @@ async fn an_operator_settles_an_unknown_effect_on_mysql_and_the_redrive_replays_
             "BAD_EFFECT_SETTLEMENT",
         ),
         ("applied without a status", args(&id, &key, Some("applied"), Some("x")), "BAD_EFFECT_SETTLEMENT"),
+        (
+            "nonportable receipt",
+            SettleEffect {
+                status: Some(200),
+                body: Some(json!({"nested":["bad\0value"]}).to_string()),
+                ..args(&id, &key, Some("applied"), Some("x"))
+            },
+            "BAD_EFFECT_SETTLEMENT",
+        ),
         (
             "not applied with a receipt",
             SettleEffect { status: Some(200), ..args(&id, &key, Some("not-applied"), Some("x")) },
@@ -277,6 +304,14 @@ async fn an_operator_settles_an_unknown_effect_on_mysql_and_the_redrive_replays_
     ))
     .await
     .unwrap();
+    let page = list(Some("FAILED".into()), None, 50).await.unwrap();
+    assert_eq!(page["jobs"][0]["unsettledEffects"], 0);
+    assert_eq!(page["jobs"][0]["redrivable"], true);
+    db.exec_drop(format!("UPDATE `{META}`.`aip_jobs` SET deployment_digest=? WHERE id=?"), ("x".repeat(64), &id)).await.unwrap();
+    let foreign = list(Some("FAILED".into()), None, 50).await.unwrap();
+    assert_eq!(foreign["jobs"][0]["unsettledEffects"], 0);
+    assert_eq!(foreign["jobs"][0]["redrivable"], false);
+    db.exec_drop(format!("UPDATE `{META}`.`aip_jobs` SET deployment_digest=? WHERE id=?"), (FACTS, &id)).await.unwrap();
     let queued = aip_service::run(Command::Jobs { config: config.clone(), command: Jobs::Retry { id: id.clone() } }).await.unwrap();
     assert_eq!((queued["state"].as_str(), queued["id"].as_str()), (Some("QUEUED"), Some(id.as_str())), "{queued}");
 
