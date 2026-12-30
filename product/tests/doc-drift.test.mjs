@@ -224,3 +224,42 @@ test("every error code the docs mention is in the code table", () => {
   assert.ok(checked >= 100, `only ${checked} codes found`);
   assert.deepEqual(failures, []);
 });
+
+
+/** Current support claims, not the historical November audit, must agree across entry points. */
+export function supportClaimProblems(readme, support) {
+  const problems = [];
+  const rows = [...support.matchAll(/^\|\s*(\d+)\s*\|[^\n|]+\|\s*(지원|조건부|제외)\s*\|([^\n]+)$/gm)];
+  if (rows.length !== 19 || new Set(rows.map(row => row[1])).size !== 19 ||
+      rows.some(row => Number(row[1]) < 1 || Number(row[1]) > 19)) {
+    problems.push("support table must contain the 19 distinct current capability rows");
+  }
+  const counts = ["지원", "조건부", "제외"].map(status => rows.filter(row => row[2] === status).length);
+  const summary = `지원 ${counts[0]}, 조건부 ${counts[1]}, 제외 ${counts[2]}`;
+  const readmeSummaries = [...readme.matchAll(/지원 \d+, 조건부 \d+, 제외 \d+/g)].map(match => match[0]);
+  if (readmeSummaries.length !== 2 || readmeSummaries.some(value => value !== summary)) {
+    problems.push("README support summaries disagree with the current support table");
+  }
+  if (!support.includes(`현재 **${summary}**`)) problems.push("SUPPORT current summary disagrees with its rows");
+  const tenant = rows.find(row => row[1] === "13");
+  const tenantClaim = readme.split(/\r?\n/).find(line => line.includes("tenant 자동 격리는"));
+  if (tenant?.[2] === "조건부" && !(tenantClaim?.includes("조건부 지원") && tenantClaim.includes("PostgreSQL") && tenantClaim.includes("활성화"))) {
+    problems.push("README must state the conditional PostgreSQL opt-in tenant boundary");
+  }
+  const policy = rows.find(row => row[1] === "9")?.[3] ?? "";
+  if (!policy.includes("기본 `count`는 `rows read`를 적용") || !policy.includes("`release count public`은 명시적 예외") ||
+      !support.includes("`release count`는 `sourceAccess`와 `where`가 고른 모집단 중 호출자가 읽을 수 있는 행")) {
+    problems.push("support policy row must agree with the detailed private-by-default count contract");
+  }
+  return problems;
+}
+
+test("current support claims agree across README and SUPPORT", () => {
+  const readme = text("README.md");
+  const support = text("product/SUPPORT.md");
+  assert.deepEqual(supportClaimProblems(readme, support), []);
+  assert.ok(supportClaimProblems(readme.replace("지원 11, 조건부 8, 제외 0", "지원 11, 조건부 7, 제외 1"), support).length);
+  assert.ok(supportClaimProblems(readme.replace("조건부 지원이다", "제외한다"), support).length);
+  assert.ok(supportClaimProblems(readme, support.replace("기본 `count`는 `rows read`를 적용", "`count`는 `rows read`를 상속하지 않음")).length);
+  assert.ok(supportClaimProblems(readme, support.replace(/^\| 13 \|[^\n]+\n/m, "")).length);
+});
