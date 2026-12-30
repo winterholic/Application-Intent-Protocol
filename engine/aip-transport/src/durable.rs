@@ -1059,7 +1059,12 @@ pub(crate) async fn read_events(
 
 pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: IdWire, path: &str, body: &Value, grant: &DurablePrincipal) -> Value {
     let operation = async {
-        if !enabled(facts) || rt.extensions.is_none() {
+        // PostgreSQL OAuth links only need the configured provider/store and the
+        // same durable principal/deployment guard below, not a declared job or worker.
+        // Leave every other managed route on its existing admission boundary.
+        let configured_oauth =
+            matches!(path, "/oauth/begin" | "/oauth/complete" | "/oauth/status" | "/oauth/unlink") && rt.infrastructure.user_oauth.is_some();
+        if !configured_oauth && (!enabled(facts) || rt.extensions.is_none()) {
             return Err("WIRE.NOT_AVAILABLE");
         }
         let tx = db.transaction().await.map_err(db_error)?;

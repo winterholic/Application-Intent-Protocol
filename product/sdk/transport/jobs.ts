@@ -287,6 +287,50 @@ function decodeBase64(value: unknown, response: unknown): Uint8Array {
   return bytes;
 }
 
+/** User OAuth (HTTP-06) needs the existing managed transport and fingerprint,
+ * not a generated durable job descriptor. Provider availability remains a server decision. */
+export function createOAuthClient(post: JobsTransport, fingerprint: string) {
+  if (typeof post !== "function" || typeof fingerprint !== "string" || /^[a-f0-9]{64}$/.exec(fingerprint)?.[0] !== fingerprint) {
+    throw error("CLIENT.PROTOCOL_ERROR", "생성 OAuth 계약 형식이 잘못되었습니다");
+  }
+  async function send<T extends Record<string, unknown>>(route: string, body: unknown): Promise<T> {
+    return contractResponse<T>(await post(route, body), fingerprint);
+  }
+  return {
+    async begin(provider: string): Promise<OAuthBegin> {
+      if (!validOAuthProvider(provider)) throw error("WIRE.BAD_VALUE", "OAuth provider 이름이 잘못되었습니다");
+      const response = await send<Record<string, unknown>>("/oauth/begin", { provider });
+      const url = receiptData(response, "authorizeUrl");
+      const ttl = receiptData(response, "expiresInSeconds");
+      if (typeof url !== "string" || !/^https?:\/\/[^\s]+$/.test(url) || url.length > 4096 || !Number.isSafeInteger(ttl) || (ttl as number) <= 0) {
+        throw failure("CLIENT.PROTOCOL_ERROR", "OAuth begin 응답이 잘못되었습니다", response);
+      }
+      return deepFreeze({ authorizeUrl: url, expiresInSeconds: ttl as number });
+    },
+    async complete(state: string, code: string): Promise<OAuthLink> {
+      if (!validOAuthState(state) || !validOAuthCode(code)) throw error("WIRE.BAD_VALUE", "OAuth state 또는 code 형식이 잘못되었습니다");
+      const response = await send<Record<string, unknown>>("/oauth/complete", { state, code });
+      return oauthLink(receiptData(response, "link"), response);
+    },
+    async status(provider: string): Promise<OAuthLink | null> {
+      if (!validOAuthProvider(provider)) throw error("WIRE.BAD_VALUE", "OAuth provider 이름이 잘못되었습니다");
+      const response = await send<Record<string, unknown>>("/oauth/status", { provider });
+      const link = receiptData(response, "link");
+      return link === null ? null : oauthLink(link, response, provider);
+    },
+    async unlink(provider: string): Promise<OAuthUnlink> {
+      if (!validOAuthProvider(provider)) throw error("WIRE.BAD_VALUE", "OAuth provider 이름이 잘못되었습니다");
+      const response = await send<Record<string, unknown>>("/oauth/unlink", { provider });
+      const unlinked = receiptData(response, "unlinked");
+      const revoked = receiptData(response, "revoked");
+      if (typeof unlinked !== "boolean" || (revoked !== null && typeof revoked !== "boolean")) {
+        throw failure("CLIENT.PROTOCOL_ERROR", "OAuth unlink 응답이 잘못되었습니다", response);
+      }
+      return deepFreeze({ unlinked, revoked: revoked as boolean | null });
+    },
+  };
+}
+
 /** Create a typed client for durable jobs and the accompanying event and file routes. */
 export function createJobsClient<O extends ExtensionContractShape<O>>(post: JobsTransport, binding: JobsBinding<O>, eventScope?: () => AbortSignal, invalidateMutationReceipt?: () => void) {
   if (!binding || typeof binding.fingerprint !== "string" || /^[a-f0-9]{64}$/.exec(binding.fingerprint)?.[0] !== binding.fingerprint || !isIdWire(binding.idWire) ||
@@ -571,43 +615,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       return deepFreeze(output) as JobResult<O, K>;
     },
     events: { read: (stream: string, options?: { readonly after?: string; readonly limit?: number }) => readEvents(stream, options), head: (stream: string) => eventsHead(stream), watch: watchEvents },
-    /** User OAuth (HTTP-06): the signed-in principal links its own account at a provider the operator configured. `begin` returns the
-     * provider page to open in the user's browser; the redirect URI is the operator's, and the page that receives it calls `complete`
-     * with the `state` and `code` it was given, in the same signed-in session. Jobs of this principal then call integrations that
-     * name the provider with this user's token; no token ever reaches the client or the job. */
-    oauth: {
-      async begin(provider: string): Promise<OAuthBegin> {
-        if (!validOAuthProvider(provider)) throw error("WIRE.BAD_VALUE", "OAuth provider 이름이 잘못되었습니다");
-        const response = await send<Record<string, unknown>>("/oauth/begin", { provider });
-        const url = receiptData(response, "authorizeUrl");
-        const ttl = receiptData(response, "expiresInSeconds");
-        if (typeof url !== "string" || !/^https?:\/\/[^\s]+$/.test(url) || url.length > 4096 || !Number.isSafeInteger(ttl) || (ttl as number) <= 0) {
-          throw failure("CLIENT.PROTOCOL_ERROR", "OAuth begin 응답이 잘못되었습니다", response);
-        }
-        return deepFreeze({ authorizeUrl: url, expiresInSeconds: ttl as number });
-      },
-      async complete(state: string, code: string): Promise<OAuthLink> {
-        if (!validOAuthState(state) || !validOAuthCode(code)) throw error("WIRE.BAD_VALUE", "OAuth state 또는 code 형식이 잘못되었습니다");
-        const response = await send<Record<string, unknown>>("/oauth/complete", { state, code });
-        return oauthLink(receiptData(response, "link"), response);
-      },
-      async status(provider: string): Promise<OAuthLink | null> {
-        if (!validOAuthProvider(provider)) throw error("WIRE.BAD_VALUE", "OAuth provider 이름이 잘못되었습니다");
-        const response = await send<Record<string, unknown>>("/oauth/status", { provider });
-        const link = receiptData(response, "link");
-        return link === null ? null : oauthLink(link, response, provider);
-      },
-      async unlink(provider: string): Promise<OAuthUnlink> {
-        if (!validOAuthProvider(provider)) throw error("WIRE.BAD_VALUE", "OAuth provider 이름이 잘못되었습니다");
-        const response = await send<Record<string, unknown>>("/oauth/unlink", { provider });
-        const unlinked = receiptData(response, "unlinked");
-        const revoked = receiptData(response, "revoked");
-        if (typeof unlinked !== "boolean" || (revoked !== null && typeof revoked !== "boolean")) {
-          throw failure("CLIENT.PROTOCOL_ERROR", "OAuth unlink 응답이 잘못되었습니다", response);
-        }
-        return deepFreeze({ unlinked, revoked: revoked as boolean | null });
-      },
-    },
+    oauth: createOAuthClient(post, fingerprint),
     files: {
       async put(bucket: string, name: string, bytes: Uint8Array, mediaType: string): Promise<FileMetadata> {
         if (!validFileComponent(bucket) || !validFileComponent(name) || !validContentType(mediaType)) {
