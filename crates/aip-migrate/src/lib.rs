@@ -46,7 +46,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tokio_postgres::GenericClient;
 
 const VERSION: i32 = 1;
-const CATALOG: &str = include_str!("../../../prototype/src/schema_catalog.sql");
 const META: &str = "aip_migrate_meta";
 const JOURNAL: &str = "aip_migrate_journal";
 static NEXT_SHADOW: AtomicU64 = AtomicU64::new(0);
@@ -396,13 +395,10 @@ async fn connect(db_url: &str) -> Result<spike_v2_read::OwnedConnection, Value> 
 
 async fn catalog(db: &impl GenericClient, schema: &str) -> Result<Value, Value> {
     db.batch_execute("SET LOCAL search_path TO pg_catalog").await.map_err(|_| err("DB_CATALOG", "catalog 설정 실패"))?;
-    let row = db.query_one(CATALOG, &[&schema]).await.map_err(|_| err("DB_CATALOG", "catalog 조회 실패"))?;
-    let text: String = row.get(0);
+    let text = spike_v2_read::catalog::relations_v1_text(db, schema).await.map_err(|_| err("DB_CATALOG", "catalog 조회 실패"))?;
     let mut value: Value = serde_json::from_str(&text).map_err(|_| err("DB_CATALOG", "catalog 형식 오류"))?;
-    let functions = db.query("SELECT p.proname,pg_get_function_identity_arguments(p.oid),pg_get_functiondef(p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=$1 ORDER BY p.proname,pg_get_function_identity_arguments(p.oid)", &[&schema])
+    value["functions"] = spike_v2_read::catalog::functions(db, schema, spike_v2_read::catalog::FunctionScope::ProductMigration)
         .await.map_err(|_| err("DB_CATALOG", "함수 정의 조회 실패"))?;
-    value["functions"] =
-        Value::Array(functions.iter().map(|row| json!([row.get::<_, String>(0), row.get::<_, String>(1), row.get::<_, String>(2)])).collect());
     Ok(value)
 }
 
