@@ -27,7 +27,11 @@ fn report_codegen_is_opt_in_and_fingerprint_tracks_dimensions() {
     assert!(ts.contains(r#""sum":{"nullable":false,"type":"Decimal<38,2>"}"#), "{ts}");
     let py = contract_module_python(&facts, wire);
     assert!(py.contains("def report_sale("), "{py}");
-    assert!(py.contains("validate_operation_output(row, fields, ID_WIRE)"), "{py}");
+    assert!(py.contains(r#"_validate_report_output(row, fields, ID_WIRE, _json.loads("{\"group1\":\"month\"}"))"#), "{py}");
+    let date = load_str(&source.replace("occurred: Time;", "occurred: Date;"), Form::A).unwrap().execution;
+    let date_py = contract_module_python(&date, wire);
+    assert!(date_py.contains("validate_operation_output(row, fields, ID_WIRE)"), "{date_py}");
+    assert!(!date_py.contains("_validate_report_output"), "{date_py}");
     assert!(!contract_ts_with_all_extensions(&old, wire).contains("    report:"));
     assert!(!contract_module_python(&old, wire).contains("def report_sale("));
     let day = load_str(&source.replace("occurred.month", "occurred.day"), Form::A).unwrap().execution;
@@ -58,8 +62,12 @@ stub = Stub([valid])
 assert report(stub, limit=1, min_count=2, order='sumDesc') == [valid]
 assert stub.calls == [dict(read='Sale', report=True, limit=1, minCount=2, order='sumDesc')]
 assert report(Stub([])) == []
+for value in ['10000-01-01', '0001-12-01 BC']:
+    assert report(Stub([dict(valid, group1=value)])) == [dict(valid, group1=value)]
 for bad in [[dict(valid, sum=1)], [dict(valid, count=True)], [dict(valid, count=1)],
-            [dict(valid, group1='2026-02-30')], [dict(valid, extra=0)], [valid, valid],
+            [dict(valid, group1='2026-02-30')], [dict(valid, group1='0001-12-25 BC')],
+            [dict(valid, group1='0001-12-31 BC')], [dict(valid, group1='10000-01-02')],
+            [dict(valid, group1='10001-01-01')], [dict(valid, extra=0)], [valid, valid],
             [{k:v for k,v in valid.items() if k != 'sum'}]]:
     try:
         report(Stub(bad), limit=1, min_count=2)

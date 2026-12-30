@@ -423,11 +423,31 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
             let descriptors: serde_json::Map<String, Value> =
                 fields.iter().map(|(key, ty)| (key.clone(), super::scalar_descriptor(facts, ty, false))).collect();
             let descriptor = Value::Object(descriptors).to_string();
+            let time_buckets: serde_json::Map<String, Value> = rf["exposeRead"]["report"]["dimensions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .filter_map(|(index, dimension)| {
+                    let source = dimension["field"].as_str()?;
+                    let ty = rf["fields"][source]["ty"].as_str()?.trim_end_matches('?');
+                    let bucket = dimension["bucket"].as_str()?;
+                    (ty == "Time" && matches!(bucket, "day" | "week" | "month")).then(|| (format!("group{index}"), Value::String(bucket.to_string())))
+                })
+                .collect();
+            // Only persisted Time-bucket report outputs can use the exact
+            // PostgreSQL UTC-boundary Date spellings; ordinary Date reports
+            // and generated operation/input contracts remain byte-identical.
+            let validator = if time_buckets.is_empty() {
+                "validate_operation_output(row, fields, ID_WIRE)".to_string()
+            } else {
+                format!("_validate_report_output(row, fields, ID_WIRE, _json.loads({:?}))", Value::Object(time_buckets).to_string())
+            };
             let limit = rf["exposeRead"]["budget"]["rows"].as_i64().unwrap_or(0).min(100);
             let orders =
                 if rf["exposeRead"]["report"]["sum"].is_null() { "'dimensions', 'countDesc'" } else { "'dimensions', 'countDesc', 'sumDesc'" };
             writeln!(s, "{row_name} = TypedDict({row_name:?}, {{{row}}})").unwrap();
-            writeln!(s, "\ndef report_{}(client: Client, *, limit: Optional[int] = None, min_count: Optional[int] = None, order: Optional[Literal[{orders}]] = None) -> list[{row_name}]:\n    from aip_sdk import AipError\n    if limit is not None and (type(limit) is not int or not 1 <= limit <= {limit}):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    if min_count is not None and (type(min_count) is not int or not 1 <= min_count <= 9007199254740991):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    if order is not None and order not in ({orders}):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    query: dict[str, Any] = {{\"read\": {res:?}, \"report\": True}}\n    if limit is not None:\n        query[\"limit\"] = limit\n    if min_count is not None:\n        query[\"minCount\"] = min_count\n    if order is not None:\n        query[\"order\"] = order\n    rows = client.read(query)\n    if len(rows) > (limit if limit is not None else {limit}):\n        raise AipError(\"CLIENT.PROTOCOL_ERROR\")\n    fields = _json.loads({descriptor:?})\n    checked = [cast({row_name}, validate_operation_output(row, fields, ID_WIRE)) for row in rows]\n    if any(row[\"count\"] < (min_count or 1) for row in checked):\n        raise AipError(\"CLIENT.PROTOCOL_ERROR\")\n    return checked\n", snake(res)).unwrap();
+            writeln!(s, "\ndef report_{}(client: Client, *, limit: Optional[int] = None, min_count: Optional[int] = None, order: Optional[Literal[{orders}]] = None) -> list[{row_name}]:\n    from aip_sdk import AipError\n    if limit is not None and (type(limit) is not int or not 1 <= limit <= {limit}):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    if min_count is not None and (type(min_count) is not int or not 1 <= min_count <= 9007199254740991):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    if order is not None and order not in ({orders}):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    query: dict[str, Any] = {{\"read\": {res:?}, \"report\": True}}\n    if limit is not None:\n        query[\"limit\"] = limit\n    if min_count is not None:\n        query[\"minCount\"] = min_count\n    if order is not None:\n        query[\"order\"] = order\n    rows = client.read(query)\n    if len(rows) > (limit if limit is not None else {limit}):\n        raise AipError(\"CLIENT.PROTOCOL_ERROR\")\n    fields = _json.loads({descriptor:?})\n    checked = [cast({row_name}, {validator}) for row in rows]\n    if any(row[\"count\"] < (min_count or 1) for row in checked):\n        raise AipError(\"CLIENT.PROTOCOL_ERROR\")\n    return checked\n", snake(res)).unwrap();
         }
         if let Some(shape) = super::window_shape(rf) {
             let row_name = format!("{res}WindowRow");
@@ -670,7 +690,18 @@ fn assemble(body: String) -> String {
     // The job types live in the SDK; they are re-exported so that `binding.JobRun` keeps working.
     let mut names =
         vec!["Client".to_string(), "JobRejection as JobRejection".to_string(), "JobRun as JobRun".to_string(), "JobState as JobState".to_string()];
-    for name in ["AsyncOperationStream", "OperationStream", "WriteFailure", "_encode_request", "_generated_input_object", "_generated_job_result", "_generated_write_extension", "validate_operation_output", "validate_read_rows"] {
+    for name in [
+        "AsyncOperationStream",
+        "OperationStream",
+        "WriteFailure",
+        "_encode_request",
+        "_generated_input_object",
+        "_generated_job_result",
+        "_generated_write_extension",
+        "_validate_report_output",
+        "validate_operation_output",
+        "validate_read_rows",
+    ] {
         if uses(&body, name) {
             names.push(name.to_string());
         }

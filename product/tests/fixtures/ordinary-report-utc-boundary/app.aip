@@ -1,0 +1,54 @@
+resource Recorder { fields { id: Id } rows read when true }
+actor Recorder
+
+resource DayReading {
+  fields { id: Id; owner: Recorder; category: Text(1..30); occurred: Time?; amount: Decimal(8,2)?; calendarDate: Date? }
+  rows read when owner = actor
+  expose create { allow owner = actor; fields owner, category, occurred, amount, calendarDate }
+  expose read {
+    select id, category, occurred, amount, calendarDate
+    sort id
+    report category.value, occurred.day
+    reportSum amount
+    budget { rows 20; depth 1; deadline 2s; cost 1000 }
+  }
+}
+
+resource WeekReading {
+  fields { id: Id; owner: Recorder; category: Text(1..30); occurred: Time?; amount: Decimal(8,2)?; calendarDate: Date? }
+  rows read when owner = actor
+  expose create { allow owner = actor; fields owner, category, occurred, amount, calendarDate }
+  expose read {
+    select id, category, occurred, amount, calendarDate
+    sort id
+    report category.value, occurred.week
+    reportSum amount
+    budget { rows 20; depth 1; deadline 2s; cost 1000 }
+  }
+}
+
+resource MonthReading {
+  fields { id: Id; owner: Recorder; category: Text(1..30); occurred: Time?; amount: Decimal(8,2)?; calendarDate: Date? }
+  rows read when owner = actor
+  expose create { allow owner = actor; fields owner, category, occurred, amount, calendarDate }
+  expose read {
+    select id, category, occurred, amount, calendarDate
+    sort id
+    report category.value, occurred.month
+    reportSum amount
+    budget { rows 20; depth 1; deadline 2s; cost 1000 }
+  }
+}
+
+resource CalendarReading {
+  fields { id: Id; owner: Recorder; category: Text(1..30); calendarDate: Date?; amount: Decimal(8,2)? }
+  rows read when owner = actor
+  expose create { allow owner = actor; fields owner, category, calendarDate, amount }
+  expose read {
+    select id, category, calendarDate, amount
+    sort id
+    report category.value, calendarDate.day
+    reportSum amount
+    budget { rows 20; depth 1; deadline 2s; cost 1000 }
+  }
+}

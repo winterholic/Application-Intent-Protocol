@@ -322,7 +322,20 @@ function validWindowOptions(request: {window?: unknown; select?: unknown; partit
   return true;
 }
 
-type ReportDescription = { readonly maxRows: number; readonly fields: Readonly<Record<string, ScalarDescriptor>> };
+type ReportDescription = {
+  readonly maxRows: number;
+  readonly fields: Readonly<Record<string, ScalarDescriptor>>;
+  // Existing private generated descriptor, not a new wire field.
+  readonly definition?: { readonly dimensions?: readonly { readonly field: string; readonly bucket: string }[] };
+};
+function reportBoundaryDate(value: unknown, bucket: string | undefined): boolean {
+  // A valid four-digit AD Time can cross at most one UTC date at either
+  // year boundary. PostgreSQL's UTC bucket starts are exactly these strings.
+  return bucket === "day" ? value === "10000-01-01" || value === "0001-12-31 BC"
+    : bucket === "week" ? value === "0001-12-25 BC"
+    : bucket === "month" ? value === "10000-01-01" || value === "0001-12-01 BC"
+    : false;
+}
 function validReportOptions(request: {limit?: unknown; minCount?: unknown; order?: unknown}, descriptor: ReportDescription): boolean {
   return Number.isSafeInteger(descriptor.maxRows) && descriptor.maxRows >= 1 && descriptor.maxRows <= 100 &&
     (request.limit === undefined || (typeof request.limit === "number" && Number.isSafeInteger(request.limit) && request.limit >= 1 && request.limit <= descriptor.maxRows)) &&
@@ -337,11 +350,33 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
   if (Object.hasOwn(query, "report")) {
     const request = query as {read?: unknown; report?: unknown; limit?: number; minCount?: number; order?: unknown};
     if (request.report !== true || typeof request.read !== "string" || !Object.hasOwn(descriptors, request.read)) reject();
-    const descriptor = descriptors[request.read].report;
-    if (!descriptor || !validReportOptions(request, descriptor) || rows.length > Math.min(request.limit ?? descriptor.maxRows, descriptor.maxRows)) reject();
+    const description = descriptors[request.read];
+    const descriptor = description.report;
+    if (!descriptor || !descriptor.fields || typeof descriptor.fields !== "object" || Array.isArray(descriptor.fields) ||
+        !validReportOptions(request, descriptor) || rows.length > Math.min(request.limit ?? descriptor.maxRows, descriptor.maxRows)) reject();
+    const timeBuckets = new Map<string, string>();
+    if (description.fields && typeof description.fields === "object" && !Array.isArray(description.fields) &&
+        Array.isArray(descriptor.definition?.dimensions)) {
+      for (const [index, dimension] of descriptor.definition.dimensions.entries()) {
+        const key = `group${index}`;
+        if (dimension && typeof dimension.field === "string" && Object.hasOwn(description.fields, dimension.field) &&
+            description.fields[dimension.field]?.type === "Time" && descriptor.fields[key]?.type === "Date" &&
+            ["day", "week", "month"].includes(dimension.bucket)) timeBuckets.set(key, dimension.bucket);
+      }
+    }
     for (const row of rows) {
-      validateRecord(row, descriptor.fields, wire, "CLIENT.PROTOCOL_ERROR");
-      if (typeof row.count !== "number" || row.count < (request.minCount ?? 1)) reject();
+      if (timeBuckets.size === 0) validateRecord(row, descriptor.fields, wire, "CLIENT.PROTOCOL_ERROR");
+      else {
+        if (!row || typeof row !== "object" || Array.isArray(row)) reject();
+        const value = row as Record<string, unknown>;
+        if ((Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) ||
+            Object.getOwnPropertySymbols(value).length !== 0 || Object.keys(value).length !== Object.keys(descriptor.fields).length ||
+            !Object.entries(descriptor.fields).every(([key, d]) => Object.hasOwn(value, key) && d &&
+              (validScalar(value[key], d, wire) || (d.type === "Date" && d.range === undefined &&
+                reportBoundaryDate(value[key], timeBuckets.get(key)))))) reject();
+      }
+      const count = (row as Record<string, unknown>).count;
+      if (typeof count !== "number" || count < (request.minCount ?? 1)) reject();
     }
     return;
   }

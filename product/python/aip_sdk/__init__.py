@@ -494,6 +494,32 @@ def validate_operation_output(value: object, fields: dict[str, Any], wire: str) 
     return dict(value)
 
 
+def _validate_report_output(value: object, fields: dict[str, Any], wire: str,
+                            time_buckets: dict[str, str]) -> dict[str, object]:
+    """Generated Time-bucket report rows, not general Date or operation input/output."""
+    boundaries = {
+        "day": ("10000-01-01", "0001-12-31 BC"),
+        "week": ("0001-12-25 BC",),
+        "month": ("10000-01-01", "0001-12-01 BC"),
+    }
+    if (type(fields) is not dict or type(value) is not dict or type(time_buckets) is not dict
+            or not _valid_json(fields) or not _valid_json(value) or not _valid_json(time_buckets)
+            or value.keys() != fields.keys()
+            or any(name not in fields or not isinstance(bucket, str) or bucket not in boundaries
+                   or not isinstance(fields[name], dict) or fields[name].get("type") != "Date"
+                   or fields[name].get("range") is not None for name, bucket in time_buckets.items())):
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Report output does not match the generated contract")
+    for name, descriptor in fields.items():
+        if _operation_scalar(value[name], descriptor, wire):
+            continue
+        # The same precise UTC bucket dates as the server emits for legal
+        # four-digit AD Time inputs crossing either supported year boundary.
+        bucket = time_buckets.get(name)
+        if bucket is None or type(value[name]) is not str or value[name] not in boundaries[bucket]:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Report output does not match the generated contract")
+    return dict(value)
+
+
 def _read_scalar(value: object, descriptor: dict[str, Any], wire: str) -> bool:
     if _operation_scalar(value, descriptor, wire):
         return True
