@@ -236,6 +236,62 @@ async fn tokens_expire_idle_and_sessions_expire_absolutely_and_purge_clears_them
     assert_eq!(h.cell(format!("SELECT COUNT(*) FROM `{META}`.aip_auth_sessions")).await.as_deref(), Some("0"));
 }
 
+/// Verify the shared day-based policy at the native adapter boundary, not only in its in-memory converter.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn shared_default_and_partial_idle_policy_are_persisted_and_rotation_preserves_the_absolute_cap() {
+    use aip_migrate::session_policy::{DEFAULT_ABSOLUTE_DAYS, DEFAULT_IDLE_DAYS, SECONDS_PER_DAY};
+    let h = Harness::new().await;
+    let defaults = SessionPolicy::from_days(DEFAULT_IDLE_DAYS, DEFAULT_ABSOLUTE_DAYS).unwrap();
+    assert_eq!(defaults, SessionPolicy::default());
+    let partial = SessionPolicy::from_days(2, DEFAULT_ABSOLUTE_DAYS).unwrap();
+    assert_eq!(partial.idle_secs, 2 * SECONDS_PER_DAY);
+    assert_eq!(partial.absolute_secs, defaults.absolute_secs);
+    for (subject, policy) in [("default-fixture", defaults), ("partial-fixture", partial)] {
+        let s = store(policy);
+        let mut conn = h.conn().await;
+        let first = s.open(&mut conn, subject).await.unwrap();
+        let durations: (i64, i64) = conn
+            .exec_first(
+                format!(
+                    "SELECT TIMESTAMPDIFF(SECOND,t.created_at,t.expires_at), TIMESTAMPDIFF(SECOND,s.created_at,s.absolute_expires_at) \
+                     FROM `{META}`.aip_auth_refresh_tokens t JOIN `{META}`.aip_auth_sessions s ON t.family=s.family \
+                     WHERE t.family=? AND t.state='ACTIVE'"
+                ),
+                (&first.family,),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(durations, (i64::from(policy.idle_secs), i64::from(policy.absolute_secs)));
+        // Move the fixture's absolute deadline near the database clock without sleeping. Both policy variants
+        // must issue the next token at the persisted absolute cap, rather than restarting the absolute lifetime.
+        conn.exec_drop(
+            format!("UPDATE `{META}`.aip_auth_sessions SET absolute_expires_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 120 SECOND) WHERE family=?"),
+            (&first.family,),
+        )
+        .await
+        .unwrap();
+        let (outcome, next) = refresh(&h.driver, &s, &first.refresh_token).await;
+        let Consume::Fresh(consumed) = outcome else { panic!("expected a valid refresh") };
+        assert_eq!(consumed.family, first.family);
+        assert_eq!(consumed.subject, subject);
+        assert!(next.is_some());
+        let capped: (u64, u64, u64) = conn
+            .exec_first(
+                format!(
+                    "SELECT COUNT(*), COUNT(CASE WHEN t.state='USED' THEN 1 END), COUNT(CASE WHEN t.state='ACTIVE' AND t.expires_at=s.absolute_expires_at THEN 1 END) \
+                     FROM `{META}`.aip_auth_refresh_tokens t JOIN `{META}`.aip_auth_sessions s ON t.family=s.family WHERE t.family=?"
+                ),
+                (&first.family,),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(capped, (2, 1, 1));
+    }
+}
+
 #[test]
 fn policy_and_schema_are_validated() {
     assert_eq!(MysqlAuthSessions::new("meta", SessionPolicy::default()).unwrap_err(), Error::InvalidSchema);
