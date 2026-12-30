@@ -52,14 +52,16 @@ function relocationPlan(files) {
 }
 
 // Resolve the actual emitted source, not merely a path inside a known
-// relocation prefix. Declarations refer to .js specifiers but require
-// the corresponding .d.ts; JS must resolve to a JS module.
+// relocation prefix. Declarations may retain .ts or .js specifiers but
+// require the corresponding .d.ts; JS must resolve to a JS module.
 function resolveDependency(source, specifier, sources) {
   const requested = posix.join(posix.dirname(source), specifier);
   if (!relocated(requested)) throw new Error(`${source}의 import가 패키지 밖을 가리킵니다: ${specifier}`);
   const declaration = source.endsWith(".d.ts");
-  if (!specifier.endsWith(".js")) throw new Error(`SDK emitted import must use .js: ${source}: ${specifier}`);
-  const actual = declaration ? requested.replace(/\.js$/u, ".d.ts") : requested;
+  if (!specifier.endsWith(".js") && !(declaration && specifier.endsWith(".ts"))) {
+    throw new Error(`SDK emitted import must use .js (or .ts in declarations): ${source}: ${specifier}`);
+  }
+  const actual = declaration ? requested.replace(/\.(?:js|ts)$/u, ".d.ts") : requested;
   if (!sources.has(actual)) throw new Error(`SDK emitted dependency missing: ${source}: ${specifier}`);
   return relocated(requested);
 }
