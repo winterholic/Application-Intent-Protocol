@@ -18,7 +18,7 @@ function audit({check,cross,matrix}){
   same(tasks,newExpected,"checklist");same(historical,oldExpected,"historical matrix");same(mappings,oldExpected,"crosswalk");
   const states=new Set(["BASELINE_REVIEW","TODO","IN_PROGRESS","IMPLEMENTED_UNVERIFIED","VERIFIED_PENDING_REVIEW","DONE","BLOCKED_DECISION","BLOCKED_ENV","STALE","DEFERRED_APPROVED"]);
   const priorityCounts={},statusCounts={},p0Counts={},reverse=new Map([...tasks.keys()].map(id=>[id,[]]));
-  for(const [id,row] of tasks){const priority=row[1],status=row[5];if(row.length!==6||!["P0","P1","P2"].includes(priority)||!states.has(status))fail("invalid checklist row: "+id);priorityCounts[priority]=(priorityCounts[priority]||0)+1;statusCounts[status]=(statusCounts[status]||0)+1;if(priority==="P0")p0Counts[status]=(p0Counts[status]||0)+1;}
+  for(const [id,row] of tasks){const priority=row[1],status=row[5];if(row.length!==6||!["P0","P1","P2"].includes(priority)||!states.has(status)||row.slice(2,5).some(value=>!value))fail("invalid checklist row: "+id);priorityCounts[priority]=(priorityCounts[priority]||0)+1;statusCounts[status]=(statusCounts[status]||0)+1;if(priority==="P0")p0Counts[status]=(p0Counts[status]||0)+1;}
   for(const [key,value] of Object.entries({P0:73,P1:27,P2:3}))if(priorityCounts[key]!==value)fail("priority denominator changed: "+key);
   for(const [id,row] of mappings){const h=historical.get(id);if(row.length!==4||!h||h[2]!==row[1]||h[3]!==row[2])fail("historical status/class mismatch: "+id);const targets=(row[3]||"").split(",").map(s=>s.trim());if(new Set(targets).size!==targets.length)fail("duplicate mapping: "+id);for(const target of targets){if(!reverse.has(target))fail("unknown new target: "+target);else reverse.get(target).push(id);}}
   const declared=section(cross,"## 기존 행에 직접 대응하지 않는 신규 항목","## 다음 수용 검토").match(/\b[A-Z]+-\d+\b/g)||[];
@@ -32,7 +32,7 @@ function audit({check,cross,matrix}){
   let edges=0;
   for(const [id,deps] of graph)for(const dep of deps){edges++;if(!tasks.has(dep))fail("unknown dependency: "+id+" -> "+dep);else if(tasks.get(id)?.[1]==="P0"&&tasks.get(dep)[1]!=="P0")fail("P0 depends on non-P0: "+id+" -> "+dep);}
   const seen=new Set(),active=new Set();function visit(id){if(active.has(id)){fail("dependency cycle at "+id);return;}if(seen.has(id))return;active.add(id);for(const dep of graph.get(id)||[])if(graph.has(dep))visit(dep);active.delete(id);seen.add(id);}for(const id of graph.keys())visit(id);
-  const items=[...tasks].map(([id,row])=>({id,priority:row[1],status:row[5],historicalIds:reverse.get(id),dependencies:graph.get(id)||[],unacceptedDependencies:(graph.get(id)||[]).filter(dep=>tasks.get(dep)?.[5]!=="DONE")}));
+  const items=[...tasks].map(([id,row])=>({id,priority:row[1],status:row[5],title:row[2],acceptance:row[3],verification:row[4],historicalIds:reverse.get(id),dependencies:graph.get(id)||[],unacceptedDependencies:(graph.get(id)||[]).filter(dep=>tasks.get(dep)?.[5]!=="DONE")}));
   return {errors,summary:{newTasks:tasks.size,oldTasks:historical.size,mappedOld:mappings.size,unmappedNew:unmapped,graphNodes:graph.size,graphEdges:edges,priorityCounts,statusCounts,p0Counts},items};
 }
 function controls(inputs){
