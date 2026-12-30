@@ -1,5 +1,7 @@
 mod jobs;
 
+pub mod application_schema;
+
 pub mod durable_admission;
 pub mod durable_lifecycle;
 

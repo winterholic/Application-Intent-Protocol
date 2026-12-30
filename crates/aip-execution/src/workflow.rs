@@ -32,25 +32,29 @@ const MAX_WORKFLOW_STEPS: usize = 32;
 const MAX_WORKFLOW_INSTANCES: usize = 256;
 const STEP_STATES: &str = "'PENDING','DISPATCHED','WAITING','SUCCEEDED','FAILED','CANCELLED','SKIPPED','UNKNOWN'";
 
+pub(crate) const WORKFLOWS_TABLE: &str = "aip_workflows";
+pub(crate) const STEPS_TABLE: &str = "aip_workflow_steps";
+pub(crate) const SIGNALS_TABLE: &str = "aip_workflow_signals";
+
 pub fn ddl(schema: &str) -> Result<String, Error> {
     JobStore::new(schema)?;
     Ok(format!(
-        "CREATE TABLE {schema}.aip_workflows (\
+        "CREATE TABLE {schema}.{WORKFLOWS_TABLE} (\
            run_id uuid PRIMARY KEY REFERENCES {schema}.aip_jobs(id) ON DELETE CASCADE, \
            operation text NOT NULL, contract_digest text NOT NULL, deployment_digest text NOT NULL, \
            state text NOT NULL CHECK(state IN ('ACTIVE','SUCCEEDED','FAILED','CANCELLED')), \
            next_check_at timestamptz NOT NULL DEFAULT clock_timestamp(), created_at timestamptz NOT NULL DEFAULT clock_timestamp()); \
-         CREATE TABLE {schema}.aip_workflow_steps (\
-           run_id uuid NOT NULL REFERENCES {schema}.aip_workflows(run_id) ON DELETE CASCADE, \
+         CREATE TABLE {schema}.{STEPS_TABLE} (\
+           run_id uuid NOT NULL REFERENCES {schema}.{WORKFLOWS_TABLE}(run_id) ON DELETE CASCADE, \
            step text NOT NULL, idx integer NOT NULL CHECK(idx>=0), fan_n integer CHECK(fan_n>=0), \
            state text NOT NULL CHECK(state IN ({STEP_STATES})), job_id uuid, output jsonb, error text, wait_until timestamptz, \
            updated_at timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(run_id,step,idx)); \
-         CREATE TABLE {schema}.aip_workflow_signals (\
-           run_id uuid NOT NULL REFERENCES {schema}.aip_workflows(run_id) ON DELETE CASCADE, \
+         CREATE TABLE {schema}.{SIGNALS_TABLE} (\
+           run_id uuid NOT NULL REFERENCES {schema}.{WORKFLOWS_TABLE}(run_id) ON DELETE CASCADE, \
            step text NOT NULL, signal_key text NOT NULL, payload_digest text NOT NULL, payload jsonb NOT NULL, signer_actor bigint NOT NULL, \
            created_at timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(run_id,step)); \
-         CREATE INDEX aip_workflows_due_idx ON {schema}.aip_workflows(next_check_at,run_id) WHERE state='ACTIVE'; \
-         CREATE INDEX aip_workflow_steps_job_idx ON {schema}.aip_workflow_steps(job_id) WHERE job_id IS NOT NULL"
+         CREATE INDEX aip_workflows_due_idx ON {schema}.{WORKFLOWS_TABLE}(next_check_at,run_id) WHERE state='ACTIVE'; \
+         CREATE INDEX aip_workflow_steps_job_idx ON {schema}.{STEPS_TABLE}(job_id) WHERE job_id IS NOT NULL"
     ))
 }
 

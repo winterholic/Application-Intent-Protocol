@@ -7,7 +7,7 @@ use serde_json::Value;
 use tokio_postgres::GenericClient;
 use uuid::Uuid;
 
-const TABLE: &str = "aip_jobs";
+pub(crate) const TABLE: &str = "aip_jobs";
 const LEASE_MS: i64 = 30_000;
 
 #[derive(Debug, PartialEq)]

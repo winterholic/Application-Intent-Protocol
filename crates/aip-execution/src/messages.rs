@@ -10,7 +10,7 @@ use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc};
 use tokio_postgres::GenericClient;
 use uuid::Uuid;
 
-const TABLE: &str = "aip_messages";
+pub(crate) const TABLE: &str = "aip_messages";
 const MAX_POLL_WAIT_MS: i64 = 30_000;
 const MAX_DLQ_PAGE_BYTES: i64 = 1 << 20;
 

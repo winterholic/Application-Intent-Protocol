@@ -1072,31 +1072,16 @@ fn create_ddl_in_mode(namespace: &str, facts: &Value, legacy_shared_id: bool) ->
             }
         }
     }
-    if spike_v1_fixture::jobs::declares_jobs(facts) {
-        let jobs = aip_execution::ddl(namespace).map_err(|_| "execution schema")?;
-        let files = aip_execution::files::Store::new(namespace).map_err(|_| "file schema")?.ddl();
-        let events = aip_execution::events::Store::new(namespace).map_err(|_| "event schema")?.ddl();
-        for sql in [jobs, files, events] {
-            out.extend(sql.split(';').map(str::trim).filter(|s| !s.is_empty()).map(|s| s.replace("CREATE TABLE IF NOT EXISTS ", "CREATE TABLE ")));
-        }
-        let has_messages = facts["operations"].as_object().is_some_and(|operations| {
-            operations
-                .values()
-                .any(|operation| operation["access"].as_object().is_some_and(|access| access.keys().any(|name| name.starts_with("messages."))))
-        });
-        if has_messages {
-            let messages = aip_execution::messages::ddl(namespace).map_err(|_| "message schema")?;
-            out.extend(messages.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned));
-        }
-        let has_workflows = facts["operations"]
-            .as_object()
-            .is_some_and(|operations| operations.values().any(|operation| operation.get("workflow").is_some_and(|w| !w.is_null())));
-        if has_workflows {
-            let workflows = aip_execution::workflow::ddl(namespace).map_err(|_| "workflow schema")?;
-            out.extend(workflows.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned));
-        }
-        out.push(format!("CREATE TABLE {namespace}.aip_effects (run_id uuid NOT NULL REFERENCES {namespace}.aip_jobs(id), effect_key text NOT NULL, request_digest text NOT NULL, state text NOT NULL CHECK(state IN ('PENDING','SUCCEEDED','UNKNOWN','FAILED')), result jsonb, PRIMARY KEY(run_id,effect_key))"));
-    }
+    // Storage belongs to the execution engine; this adapter only supplies
+    // the declaration's existing feature markers and composes ordered DDL.
+    out.extend(aip_execution::application_schema::ddl(
+        namespace,
+        aip_execution::application_schema::Features {
+            jobs: spike_v1_fixture::jobs::declares_jobs(facts),
+            messages: spike_v1_fixture::jobs::declares_message_storage(facts),
+            workflows: spike_v1_fixture::jobs::declares_workflow_storage(facts),
+        },
+    )?);
     Ok(out)
 }
 

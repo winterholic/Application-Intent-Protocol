@@ -4,9 +4,9 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio_postgres::{Client, GenericClient};
 
-const STREAMS: &str = "aip_event_streams";
-const EVENTS: &str = "aip_events";
-const KEYS: &str = "aip_event_keys";
+pub(crate) const STREAMS: &str = "aip_event_streams";
+pub(crate) const EVENTS: &str = "aip_events";
+pub(crate) const KEYS: &str = "aip_event_keys";
 pub const MAX_SCAN_LIMIT: i64 = 1000;
 pub const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
 pub const MAX_SCAN_BYTES: i64 = 1024 * 1024;

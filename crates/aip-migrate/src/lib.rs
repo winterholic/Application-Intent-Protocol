@@ -49,18 +49,6 @@ const VERSION: i32 = 1;
 const CATALOG: &str = include_str!("../../../prototype/src/schema_catalog.sql");
 const META: &str = "aip_migrate_meta";
 const JOURNAL: &str = "aip_migrate_journal";
-const EXECUTION_TABLES: &[&str] = &[
-    "aip_jobs",
-    "aip_files",
-    "aip_events",
-    "aip_event_streams",
-    "aip_event_keys",
-    "aip_effects",
-    "aip_messages",
-    "aip_workflows",
-    "aip_workflow_steps",
-    "aip_workflow_signals",
-];
 static NEXT_SHADOW: AtomicU64 = AtomicU64::new(0);
 
 fn err(code: &str, message: &str) -> Value {
@@ -397,14 +385,6 @@ fn valid_message_queue(value: &str) -> bool {
     let mut bytes = value.bytes();
     let Some(first) = bytes.next() else { return false };
     value.len() <= 128 && (first.is_ascii_alphabetic() || first == b'_') && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-}
-
-fn has_message_access(facts: &Value) -> bool {
-    facts["operations"].as_object().is_some_and(|operations| {
-        operations
-            .values()
-            .any(|operation| operation["access"].as_object().is_some_and(|access| access.keys().any(|name| name.starts_with("messages."))))
-    })
 }
 
 async fn connect(db_url: &str) -> Result<spike_v2_read::OwnedConnection, Value> {
@@ -1276,9 +1256,9 @@ async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migrat
         blocked = true;
         changes.push(json!({"class":"Unsupported","reason":"마지막 UUID resource 제거는 UUID outbox 이력 보존/정리 계획이 필요함"}));
     }
-    let had_jobs = old.facts["operations"].as_object().is_some_and(|ops| ops.values().any(|op| op["kind"] == "job"));
-    let has_jobs = new_facts["operations"].as_object().is_some_and(|ops| ops.values().any(|op| op["kind"] == "job"));
-    if has_message_access(&old.facts) && !has_message_access(new_facts) {
+    let had_jobs = spike_v1_fixture::jobs::declares_jobs(&old.facts);
+    let has_jobs = spike_v1_fixture::jobs::declares_jobs(new_facts);
+    if spike_v1_fixture::jobs::declares_message_storage(&old.facts) && !spike_v1_fixture::jobs::declares_message_storage(new_facts) {
         blocked = true;
         changes.push(
             json!({"class":"Unsupported","reason":"마지막 messages capability 제거는 큐 데이터 보존을 위해 차단됨; 명시적 보존/정리 계획이 필요함"}),
@@ -1623,7 +1603,7 @@ async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migrat
             }
             changes.push(json!({"class":"SecurityReview","reason":format!("resource {res} 추가 및 새 노출 검토")}));
             new_table_steps.push(Step { sql: ddl.clone(), class: "SecurityReview", value: None, reason: format!("resource {res} 추가") });
-        } else if has_jobs && EXECUTION_TABLES.contains(&name) && !old_tables.contains_key(name) {
+        } else if has_jobs && aip_execution::application_schema::is_managed_table(name) && !old_tables.contains_key(name) {
             changes.push(json!({"class":"SecurityReview","reason":format!("durable execution table {name} 추가")}));
             new_table_steps.push(Step {
                 sql: ddl.clone(),

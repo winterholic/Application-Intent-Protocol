@@ -13,6 +13,25 @@ pub fn declares_jobs(facts: &Value) -> bool {
     jobs(facts).next().is_some()
 }
 
+/// The historical application DDL and migration classifier use the presence of
+/// a message access key as a storage-shape marker, even for non-job or false
+/// entries. This is deliberately not a runtime capability/authorization check.
+pub fn declares_message_storage(facts: &Value) -> bool {
+    facts["operations"].as_object().is_some_and(|operations| {
+        operations
+            .values()
+            .any(|operation| operation["access"].as_object().is_some_and(|access| access.keys().any(|name| name.starts_with("messages."))))
+    })
+}
+
+/// The existing storage shape treats any non-null workflow facts as a marker.
+/// Whether the durable schema is emitted still depends on declares_jobs.
+pub fn declares_workflow_storage(facts: &Value) -> bool {
+    facts["operations"]
+        .as_object()
+        .is_some_and(|operations| operations.values().any(|operation| operation.get("workflow").is_some_and(|w| !w.is_null())))
+}
+
 /// Some job holds exactly this capability (`files.uploads`, `messages.orders`, `events.audit`, `http.billing`).
 pub fn job_holds(facts: &Value, capability: &str) -> bool {
     jobs(facts).any(|job| job["access"][capability] == true)
@@ -27,6 +46,18 @@ pub fn job_holds_domain(facts: &Value, prefix: &str) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn storage_shape_is_not_a_capability_grant() {
+        let message = json!({"operations": {"sync": {"kind": "read", "access": {"messages.queue": false}}}});
+        assert!(declares_message_storage(&message));
+        assert!(!declares_jobs(&message) && !job_holds_domain(&message, "messages."));
+        assert!(!declares_workflow_storage(&message));
+        let workflow = json!({"operations": {"shape": {"kind": "job", "workflow": {}}}});
+        assert!(declares_workflow_storage(&workflow));
+        assert!(!declares_message_storage(&workflow));
+        assert!(!declares_workflow_storage(&json!({"operations": {"shape": {"workflow": null}}})));
+    }
 
     #[test]
     fn only_a_job_can_hold_a_capability() {

@@ -6,7 +6,7 @@ use tokio_postgres::GenericClient;
 use uuid::Uuid;
 
 pub const MAX_FILE_BYTES: usize = 1024 * 1024;
-const TABLE: &str = "aip_files";
+pub(crate) const TABLE: &str = "aip_files";
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
