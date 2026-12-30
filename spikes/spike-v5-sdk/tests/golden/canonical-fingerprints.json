@@ -1061,6 +1061,15 @@
     "safe-number-v13/apply": "7c28ee455a5c8120266ebfc752a97438a294f799b9ee4ab80b8d9407ddbe3ab6",
     "safe-number-v13/extensions": "372216fe14edc2ea29d73e4e3bfaa8aaaa3d2dbead918b8c738146dc22658f1a"
   },
+  "product/tests/fixtures/ordinary-workshop-preferences/app.aip": {
+    "decimal-string-v13/all-extensions": "58482bfbb7fe83944adaf12dc5b3d79092dee7bae8da9450f91629352933a7c2",
+    "decimal-string-v13/apply": "789418ae72ff1466ddc388885d61228fd61b52d7d62655fae235edf438580be1",
+    "decimal-string-v13/extensions": "1cdecca4b16530d473eca225dbe3d99a3b7052f01c41e5dbd42b0cf9ebd653a7",
+    "executionDigest": "18d2b3c4e486525b98a45315d0e2e488d095be92af188257d4f4dc8cb93b8919",
+    "safe-number-v13/all-extensions": "7f2fbeff03d65c2b6e8df9aba8d4874137a9ecebc113889f132c0c71651204e0",
+    "safe-number-v13/apply": "0433b7028da9b4878f1caae61b40a287005e2cf0f3a46dc533f919e3eaa8b357",
+    "safe-number-v13/extensions": "42bdd83ca576cf3c5b5e9495ef6f16ea9b1c059987135d0c5bf111208cd05835"
+  },
   "product/tests/fixtures/sdk-semantics/app.aip": {
     "decimal-string-v13/all-extensions": "c1c8e6f75fd2de0cafa44cd3023c1938998ed855e50d438d03ba808a3970a55e",
     "decimal-string-v13/apply": "5832989b7853b1f57ddedf84424662ad97e06fea2053dd12e2dd9847bafea120",

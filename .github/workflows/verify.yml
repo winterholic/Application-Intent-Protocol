@@ -385,7 +385,9 @@ jobs:
           set -Eeuo pipefail
           source scripts/verify-safe-locator.sh
           aip_verify_stage "independent UTC report browser against PostgreSQL"
-          node --test product/tests/ordinary-observation-report-browser.test.mjs
+          node --test --test-concurrency=1 \
+            product/tests/ordinary-observation-report-browser.test.mjs \
+            product/tests/ordinary-workshop-preferences-browser.test.mjs
       - name: Verify real HTTP to Node and Python workers to MySQL
         env:
           AIP_E2E_TAG: ci-${{ github.run_id }}-${{ github.run_attempt }}
