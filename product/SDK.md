@@ -188,7 +188,7 @@ TypeScript에서는 `client.bundle((b) => { ... }, { key })`의 `b.create(resour
 
 Python에서는 `from aip_sdk import created`로 가져온 `created(0)`을 같은 위치에 넣을 수 있다. 두 경로 모두 앞의 공개 create만 참조하며 필드·전이의 리소스 타입과 행 가시성은 서버가 검사한다. 같은 키로 결과를 재생하면 처음에 만든 ID를 돌려준다.
 
-`compose` 연산을 `bundle`에 넣으면 다른 apply·create와 트랜잭션을 공유한다. 조합 내부의 `item`은 해당 조합이 읽은 행을 가리킨다. 조합이 만든 행에는 바깥 묶음의 `refs`나 `target.created`를 연결할 수 없다. 전이에 검증된 입력을 전달하려면 묶음의 별도 apply 연산에 `input`을 넣는다.
+`compose` 연산을 `bundle`에 넣으면 다른 apply·create와 트랜잭션을 공유한다. 조합 내부의 `item`은 해당 단계에서 읽은 현재 행을 가리키므로 같은 조합의 앞 단계가 바꾼 값도 반영한다. 이 동작은 전이 자체의 조건부 효과가 전이 시작 시점의 대상 및 값을 읽는 것과 다르다. 뒤 단계가 실패하면 앞 단계의 행 변경·효과·생성 결과도 함께 롤백된다. 조합이 만든 행에는 바깥 묶음의 `refs`나 `target.created`를 연결할 수 없다. 전이에 검증된 입력을 전달하려면 묶음의 별도 apply 연산에 `input`을 넣는다.
 
 ## 계약 헤더와 실패 응답
 

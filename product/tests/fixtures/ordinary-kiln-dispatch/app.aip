@@ -1,0 +1,52 @@
+resource Potter { fields { id: Id } rows read when true }
+actor Potter
+resource ClayBin {
+  fields { id: Id; owner: Potter; remaining: Int(0..100) }
+  rows read when owner = actor
+  transition reserve {
+    input { amount: Int(1..100) }
+    from remaining >= input.amount
+    allow owner = actor
+    to remaining = remaining - input.amount
+  }
+  expose apply reserve { target id; bulk maxRows 2 }
+  expose read { select id, remaining; sort id; budget { rows 10; depth 1; deadline 2s; cost 1000 } }
+}
+resource Piece {
+  fields { id: Id; owner: Potter; room: Int; label: Text(1..40); state: Text(1..20); glaze: Bool; clayUnits: Int(1..20) }
+  rows read when owner = actor
+  transition prepare {
+    from state = "wet"
+    allow owner = actor
+    to state = "ready", clayUnits = 1
+    update KilnMeter when this.glaze = true where piece = this.id { points = points + this.clayUnits }
+  }
+  expose apply prepare { target id; bulk maxRows 4 }
+  expose compose { bulk maxRows 4; sameScope room; transitions prepare; create KilnCard from owner, label, clayUnits }
+  expose read { select id, label, state, clayUnits; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}
+resource KilnMeter {
+  fields { id: Id; piece: Piece; points: Int(0..100) }
+  rows read when piece.owner = actor
+  expose read { select id, points; sort id; budget { rows 20; depth 2; deadline 2s; cost 1000 } }
+}
+resource KilnCard {
+  fields { id: Id; owner: Potter; label: Text(1..40); units: Int(1..20) }
+  rows read when owner = actor
+  expose create { allow owner = actor; fields owner, label, units }
+  expose read { select id, label, units; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}
+resource Firing {
+  fields { id: Id; owner: Potter; title: Text(1..40); state: Text(1..20) }
+  rows read when owner = actor
+  expose create { allow owner = actor; fields owner, title, state }
+  transition queue { from state = "planned"; allow owner = actor; to state = "queued" }
+  expose apply queue { target id; bulk maxRows 1 }
+  expose read { select id, title, state; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}
+resource FiringNote {
+  fields { id: Id; owner: Potter; firing: Firing; memo: Text(1..50) }
+  rows read when owner = actor
+  expose create { allow owner = actor; fields owner, firing, memo }
+  expose read { select id, memo; traverse firing { select id, title, state }; sort id; budget { rows 20; depth 2; deadline 2s; cost 1000 } }
+}
