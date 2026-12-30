@@ -1139,6 +1139,26 @@ def validate_declarations(response: Any, pinned: Optional[str] = None) -> dict[s
         result["protocol"] = response["protocol"]
     return result
 
+def _session_info(response: Any, authenticated: bool) -> Optional[dict[str, Any]]:
+    """Validate the shared session envelope without assuming permission."""
+    if not isinstance(response, dict) or response.get("ok") is not True:
+        return None
+    principal = response.get("principal")
+    if not isinstance(principal, dict) or "actorId" not in principal or "remainingMs" not in response:
+        return None
+    actor, remaining = principal["actorId"], response["remainingMs"]
+    if not authenticated:
+        return {"actorId": None, "remainingMs": None} if actor is None and remaining is None else None
+    if (not isinstance(actor, str) or len(actor) > 36 or _ACTOR_ID.fullmatch(actor) is None
+            or type(remaining) not in (int, float) or not 0 < remaining <= (1 << 53) - 1
+            or remaining % 1 != 0):
+        return None
+    if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", actor):
+        if len(actor) > 20 or not -(1 << 63) <= int(actor) < (1 << 63):
+            return None
+    return {"actorId": actor, "remainingMs": int(remaining)}
+
+
 class Client:
     def __init__(self, base_url: str, token: Optional[str], contract_fingerprint: Optional[str] = None,
                  timeout: float = 30.0, transport: Optional[Transport] = None, on_behalf_of: Optional[str] = None,
@@ -1249,27 +1269,17 @@ class Client:
             raise AipError("WIRE.CONTRACT_MISMATCH", "고정한 계약과 서버 계약이 다름", _request_id(response))
         return response
 
-    def _describe(self, token: Optional[str]) -> Optional[str]:
+    def _describe_session(self, token: Optional[str]) -> dict[str, Any]:
         response = self._post("/session", {}, token=token, contract=False)
         if isinstance(response, dict) and response.get("ok") is False and isinstance(response.get("code"), str):
             raise AipError(response["code"], None, _request_id(response), _retry(response))
-        principal = response.get("principal") if isinstance(response, dict) else None
-        actor = principal.get("actorId") if isinstance(principal, dict) else None
-        remaining = response.get("remainingMs") if isinstance(response, dict) else None
-        if not isinstance(response, dict) or response.get("ok") is not True or not isinstance(principal, dict) or "actorId" not in principal:
+        info = _session_info(response, token is not None)
+        if info is None:
             raise AipError("CLIENT.PROTOCOL_ERROR", "세션 응답 계약 오류", _request_id(response))
-        if token is None:
-            valid = actor is None and "remainingMs" in response and remaining is None
-        else:
-            canonical = isinstance(actor, str) and len(actor) <= 36 and _ACTOR_ID.fullmatch(actor) is not None
-            if canonical and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", cast(str, actor)):
-                canonical = len(cast(str, actor)) <= 20 and -(1 << 63) <= int(cast(str, actor)) < (1 << 63)
-            # Server milliseconds are integral; reject nonnumeric/expired metadata
-            # rather than binding a client to a malformed authenticated session.
-            valid = canonical and type(remaining) in (int, float) and 0 < cast(float, remaining) < float("inf")
-        if not valid:
-            raise AipError("CLIENT.PROTOCOL_ERROR", "세션 응답 계약 오류", _request_id(response))
-        return actor
+        return info
+
+    def _describe(self, token: Optional[str]) -> Optional[str]:
+        return cast(Optional[str], self._describe_session(token)["actorId"])
 
     def _check_scope(self, generation: int) -> None:
         if generation != self._session_generation:
@@ -1290,6 +1300,16 @@ class Client:
         ``/session`` endpoint before its bound actor id is returned.
         """
         return {"actorId": self._ensure_principal()}
+
+    def check_session(self) -> dict[str, Any]:
+        """Fresh server observation; does not renew the token or change the bound actor."""
+        generation = self._session_generation
+        info = self._describe_session(self._token)
+        self._check_scope(generation)
+        if self._principal is not ... and self._principal != info["actorId"]:
+            raise AipError("WIRE.UNAUTHENTICATED", "Verified session principal changed")
+        self._principal = info["actorId"]
+        return info
 
     def _ensure_contract(self) -> None:
         if self.contract_fingerprint is None:
@@ -1493,6 +1513,7 @@ class Client:
 
     def _apply(self, request: Mapping[str, Any], key: Optional[str], retries: int,
                expected_output: Optional[tuple[dict[str, Any], str]] = None) -> dict[str, Any]:
+        generation = self._session_generation
         if type(retries) is not int or retries < 0:
             raise AipError("WIRE.BAD_VALUE", "Invalid write retry count")
         try:
@@ -1507,13 +1528,15 @@ class Client:
             raise AipError("WIRE.BAD_VALUE", "Invalid write request JSON") from None
         if key is not None and not _valid_request_key(key):
             raise AipError("WIRE.BAD_REQUEST", "Invalid write key")
+        self._ensure_principal()
+        self._check_scope(generation)
+        self._ensure_contract()
+        self._check_scope(generation)
         if key is None:
             # After a WriteUnsettled, calling again without a key must resend the pending write under its own key (as the TypeScript
             # transport does). A fresh key would run a write that may already have committed a second time. Sending the same body
             # twice on purpose takes two explicit, different keys.
             key = next((pending_key for pending_key, pending in self._pending.items() if json.dumps(pending, sort_keys=True, allow_nan=False) == encoded), None) or str(uuid.uuid4())
-        self._ensure_principal()
-        self._ensure_contract()
         previous = self._pending.get(key)
         if previous is not None and json.dumps(previous, sort_keys=True, allow_nan=False) != encoded:
             return {"ok": False, "code": "WIRE.IDEMPOTENCY_MISMATCH"}
@@ -1543,9 +1566,14 @@ class Client:
                             expectation: Optional[tuple[dict[str, Any], str]]) -> dict[str, Any]:
         last_request_id: Optional[str] = None
         last_retry: Optional[str] = None
+        generation = self._session_generation
+        credential = self._token
+        fingerprint = self.contract_fingerprint
         for attempt in range(retries + 1):
+            if generation != self._session_generation or fingerprint != self.contract_fingerprint:
+                break
             try:
-                response = self._post("/apply", {"request": snapshot, "key": key})
+                response = self._post("/apply", {"request": snapshot, "key": key}, token=credential)
             except (OSError, AipError) as failure:
                 last_request_id = getattr(failure, "request_id", None) or last_request_id
                 continue
@@ -1565,8 +1593,8 @@ class Client:
                 continue
             # A malformed success never settles a write. Keep the key for recovery in every request shape.
             if response.get("ok") is True and (not _well_formed_write_success(response, snapshot)
-                    or ("contractFingerprint" in response and response["contractFingerprint"] != self.contract_fingerprint)
-                    or not _valid_generated_write_success(response, expectation, self.contract_fingerprint)):
+                    or ("contractFingerprint" in response and response["contractFingerprint"] != fingerprint)
+                    or not _valid_generated_write_success(response, expectation, fingerprint)):
                 continue
             del self._pending[key]
             self._pending_write_expectations.pop(key, None)
