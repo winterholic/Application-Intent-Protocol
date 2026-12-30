@@ -332,15 +332,6 @@
     "safe-number-v13/apply": "230d49a8815c71705f28fafadcca56177191f76fd13f47476a5b77506763d6af",
     "safe-number-v13/extensions": "f19875fe74d05f0801d4998eae0b39f0753fc4a7af5a7e3d97ebb8c263e7b111"
   },
-  "plan-docs/backend-capability/reference-fixtures/app02-facereview-ranking-admin.aip": {
-    "decimal-string-v13/all-extensions": "67e2fee706e20efe81ce8883c6b2b89bc5881b778acd58d52c874f88809665fe",
-    "decimal-string-v13/apply": "a2995d65d2a313ddd428318d3c328e77a311d82b1489bd87b5b43b2700bab26a",
-    "decimal-string-v13/extensions": "b5078a2d368cead714064997867c83c4a0e6c0daf57cb190ccfa8c2bf3f0234f",
-    "executionDigest": "0f3030cff7fa40d7740a314aeb9dc55fd69ad1b44b9767e643fd6c52c515e4f8",
-    "safe-number-v13/all-extensions": "b6f3706caa6ea180eba202faacfdffbe63ddb665d6c0a96f810398b1a50905e2",
-    "safe-number-v13/apply": "2494d047be5488262c382ca5d6d99b6fb595473414e5cb5acffbb7d15cc2c9bd",
-    "safe-number-v13/extensions": "44fa22bc0c3932c6acd8e906734c9e084206217dd28870ac175a41795dc1dbb6"
-  },
   "plan-docs/backend-capability/reference-fixtures/app04-invite-role-plan.aip": {
     "decimal-string-v13/all-extensions": "576a506da59637bb7eb78b88e7582ffbf753a88bcf89cf7e063877c4175a3f22",
     "decimal-string-v13/apply": "c3d8b2eeea34db29585a86f75c0ff6b19c9f2a4102f986df78e7a3f2f7b0d07f",
@@ -945,13 +936,13 @@
     "safe-number-v13/extensions": "35fe7efb7a557f808c169d41ee89b7513b270666e0e37ede6e6215f351a079c0"
   },
   "product/tests/fixtures/ordinary-expedition-catalogue/app.aip": {
-    "decimal-string-v13/all-extensions": "b2e9b8e36e1931d570424bdaee1330d1d5635a365dd22010db3f71761bf305f6",
-    "decimal-string-v13/apply": "0c77d108b6417db9d1ebf0b7e70e265ec185b2861ac8555f9c6d09abbd20c5ca",
-    "decimal-string-v13/extensions": "52752ae454947f601ade50f41df3a1f83acc733cf0539089db350ce0c822e047",
-    "executionDigest": "332089e3d5533fea697e563f9ab0ed1bc263212a61174b8ac3514867d5242ac8",
-    "safe-number-v13/all-extensions": "ffeba8ee648b64a709c9221b5365650e0f90d26e9360415a895a8d1160027cfb",
-    "safe-number-v13/apply": "bb0e8bd490a3b3a5e69e8e05811bd9ea8476dd32a94130b9878c29462fdb560e",
-    "safe-number-v13/extensions": "94c1d0219f31066c415d3996150e48cff8b43df014d384c5e87eee06f2988672"
+    "decimal-string-v13/all-extensions": "90542acfe8b679732d58e57b07d39c0a6a3e68245ff492b83579b9638b2d0436",
+    "decimal-string-v13/apply": "ccd8bba93514f3d12d0372e6df91f5ecf21eab6be895023f71e96d74cca34e51",
+    "decimal-string-v13/extensions": "d23424e5c2fbf6c8ee348d4b2a65f8fc0a73b467e47693bbe519b3ee115ac8dc",
+    "executionDigest": "194cfa2048418386f673196faf1ab747e1a4e970e36c8050537ff89283ca63b3",
+    "safe-number-v13/all-extensions": "ae6d67bff25228f8420fea71b493cea9d4eeeb003591be245f9d49a947c9cd47",
+    "safe-number-v13/apply": "58c2092e330a419af131df3f69d6c5530c5e33b86a89608777fb043e8488b382",
+    "safe-number-v13/extensions": "feea945c7ea40659380c0b47da4e353b3ddfa6aa4cbd0390a4f8dc9db15d1acf"
   },
   "product/tests/fixtures/ordinary-facility-access-tier/app.aip": {
     "decimal-string-v13/all-extensions": "e2ca040c65d225ba17cadbd6d7025c40ffeb7acf2be951401e2f5caf39e49252",
