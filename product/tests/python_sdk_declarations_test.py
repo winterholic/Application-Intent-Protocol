@@ -17,8 +17,8 @@ def good(**extra):
         "declarations": {
             "version": DECLARATIONS_VERSION, "scope": "declared-public", "authorization": "checked-on-call",
             "idWire": "decimal-string-v13", "resources": {"Folder": {"read": {"root": True}}},
-            "operations": {"ask": {"lifetime": "stream", "effect": "none", "deadlineMs": 1000, "input": {}, "output": {},
-                                   "chunk": {}, "maxChunks": 4}},
+            "operations": {"ask": {"lifetime": "stream", "effect": "none", "deadlineMs": 1000, "dependencies": {"worker": [], "authorization": []}, "input": {}, "output": {},
+                                   "chunk": {}, "maxChunks": 4, "maxBytes": 1000}},
             "featuresInUse": {"expose.read": ["Folder"]}, "featureCatalog": "aip-feature-catalog/1",
         },
     }
@@ -80,6 +80,28 @@ class PythonSdkDeclarationsTest(unittest.TestCase):
             with self.assertRaises(AipError) as caught:
                 validate_declarations(broken)
             self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR", broken)
+
+    def test_declarations_refuses_response_from_previous_session_generation(self):
+        server = FakeServer()
+        server.script("/capabilities", good(), good())
+        client = None
+        renewed = False
+
+        def transport(url, headers, body, timeout):
+            nonlocal renewed
+            if url.endswith("/capabilities") and not renewed:
+                renewed = True
+                client.replace_session("t2")
+            return server(url, headers, body, timeout)
+
+        client = connect("http://aip", "t1", FP, transport=transport)
+        client.session()
+        with self.assertRaises(AipError) as caught:
+            client.declarations()
+        self.assertEqual(caught.exception.code, "CLIENT.SCOPE_CHANGED")
+        self.assertEqual(client.declarations()["contractFingerprint"], FP)
+        self.assertEqual([headers["authorization"] for path, headers, _ in server.calls if path == "/capabilities"],
+                         ["Bearer t1", "Bearer t2"])
 
 
 if __name__ == "__main__":
