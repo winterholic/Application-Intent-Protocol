@@ -1,0 +1,39 @@
+// Independent ordinary reading-room catalogue. Reservation counts have a fixed
+// published, active scope, and shelf information follows its own visibility.
+resource Reader { fields { id: Id } rows read when true }
+actor Reader
+resource Shelf {
+  fields { id: Id; owner: Reader; name: Text(1..40) }
+  rows read when owner = actor
+  expose read { select id, name; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}
+access countActiveReservations = totalOfVisible(Book)
+resource Book {
+  fields { id: Id; owner: Reader; shelf: Shelf; title: Text(1..60); published: Bool }
+  rows read when owner = actor and published = true
+  aggregate activeReservations: Int {
+    source Reservation
+    sourceAccess countActiveReservations
+    groupKey book
+    where active = true and released = true
+    callerFilter none
+    rowOutput none
+    release count
+  }
+  expose read {
+    select id, title, shelf, activeReservations
+    traverse shelf { select id, name }
+    sort activeReservations, title, id
+    budget { rows 20; depth 2; deadline 2s; cost 1000 }
+  }
+}
+resource Reservation {
+  fields { id: Id; book: Book; active: Bool; released: Bool }
+  rows read when book.owner = actor and book.published = true and released = true
+  transition cancel {
+    from active = true
+    allow book.owner = actor and book.published = true and released = true
+    to active = false
+  }
+  expose apply cancel { target id; bulk maxRows 1 }
+}

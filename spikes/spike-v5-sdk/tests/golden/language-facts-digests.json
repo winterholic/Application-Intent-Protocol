@@ -443,6 +443,10 @@
     "executionDigest": "21e1a8033bb9be288a65d240796a18df909bb11d03d7c343427247c61bab042f",
     "sourceSha256": "1cd0654683909f29d01d30ed081ce52d0f2b369737a5d115348d84931042f102"
   },
+  "product/tests/fixtures/ordinary-reading-catalogue/app.aip": {
+    "executionDigest": "7a77c68b0a8f1d764bba9645cdaae5733b1f37f6481206dd364cba7359d49dbc",
+    "sourceSha256": "f3699704d780f8d576ac5a600fb9ed8e6817978726569f82cb93ce2e2a9b4d05"
+  },
   "product/tests/fixtures/ordinary-reference-publication/app.aip": {
     "executionDigest": "30ef9f9024bcc17366e42276147ab470d9b512c0c3dd894ee7e5ebca9f493275",
     "sourceSha256": "0a2c6c6ad98ff0366ca486ad2868275ba2e56d4422a160b1464feb165edc68de"
