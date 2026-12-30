@@ -2015,6 +2015,27 @@
       "tsModule": "26065781a0355b7550441707cf20f81c44a9b2a01762b5403fb79178bc2a2ec8"
     }
   },
+  "product/tests/fixtures/ordinary-counter-int8/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "2671b4b99b894e859a76fe9840f1550880ca0d017c97fb8be53a692db952b1f6",
+      "apply": "58f1675bab6ddc011932b3e5002858db8d7584b209cc3cf1ce1612d419017532",
+      "extensions": "2671b4b99b894e859a76fe9840f1550880ca0d017c97fb8be53a692db952b1f6",
+      "tsModule": "cb8e6564d0823eb0db5e9683ea773dc0d7738decac168fe957a1e261668b636f"
+    },
+    "executionDigest": "5e94f571fe7f3637db00b60df0636cf90630d5f34ff5e638c937921a7e2e4d06",
+    "legacy": {
+      "all-extensions": "f8ffcd8bb20fea39e0b95f637b0ebf488dcf0f33fa5d67cded23a05c20050627",
+      "apply": "119ba7614ce321280ed2739af089fa1b5c9c967bfe39693b8f912aff9c763ea6",
+      "extensions": "f8ffcd8bb20fea39e0b95f637b0ebf488dcf0f33fa5d67cded23a05c20050627",
+      "tsModule": "31b132a4b2f78cb97fdae378c3bc6401115cdb09be9025494109353286c756bb"
+    },
+    "safe-number-v13": {
+      "all-extensions": "43a975bef879066b80ee8c32bcf8a00ecbe5f8b819326b105fc15dff9ad0f686",
+      "apply": "26cbcb9913a48ecb7cd782ea78dc97442108fb2be838296000e1aea180b31bff",
+      "extensions": "43a975bef879066b80ee8c32bcf8a00ecbe5f8b819326b105fc15dff9ad0f686",
+      "tsModule": "33a4d484a4b66cd75e565d3dddf67e8be2127119a1edcd25e80dd0712f0d19d2"
+    }
+  },
   "product/tests/fixtures/ordinary-instrument-inspection-queue/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "c5419b5855c4857d7c4a5841151894698a288c62ea75f2669bc1b40ca432b88d",

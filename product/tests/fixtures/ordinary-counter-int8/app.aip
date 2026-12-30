@@ -1,0 +1,13 @@
+resource Curator { fields { id: Id } rows read when true }
+actor Curator
+resource Counter {
+  fields { id: Id; curator: Curator; name: Text(1..40); readings: Int(-9223372036854775807..9223372036854775807); estimate: Int?; tolerance: Int(-10..10) }
+  rows read when curator = actor
+  expose read {
+    select id, name, readings, estimate, tolerance
+    sort id, readings
+    window top = rank partition name order readings desc
+    window running = sum readings partition name order readings rows unbounded preceding
+    budget { rows 20; depth 1; deadline 2s; cost 1000; windowRows 100; cursor }
+  }
+}

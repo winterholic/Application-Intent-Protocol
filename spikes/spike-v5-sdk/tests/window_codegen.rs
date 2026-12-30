@@ -42,7 +42,7 @@ fn window_codegen_is_opt_in_and_fingerprint_tracks_declarations() {
     assert!(!contract_ts_with_all_extensions(&old, wire).contains("    window:"));
     let py = contract_module_python(&facts, wire);
     assert!(py.contains("def window_trade(") && py.contains("TradeWindowRow = TypedDict("), "{py}");
-    assert!(!py.contains("validate_read_rows(rows, read_query, read_descriptors, ID_WIRE)"));
+    assert!(py.contains("_validate_window_output(row, fields, ID_WIRE, select)"));
     assert!(!contract_module_python(&old, wire).contains("def window_"));
     let changed = load_str(&SOURCE.replace("rows 2 preceding", "rows 3 preceding"), Form::A).unwrap().execution;
     // The frame is server-owned but changes the numbers a caller receives, so the fingerprint tracks it.
@@ -195,7 +195,7 @@ fn generated_window_time_projection_uses_read_domain_not_operation_domain() {
         let generated = contract_module_python(&facts, wire);
         let fingerprint = contract_fingerprint_with_all_extensions(&facts, wire);
         assert!(generated.contains(&format!("CONTRACT_FINGERPRINT = {fingerprint:?}")));
-        assert!(generated.contains("validate_read_rows(rows, read_query, read_descriptors, ID_WIRE)"));
+        assert!(generated.contains("_validate_window_output(row, fields, ID_WIRE, select)"));
         let script = r#"
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -217,6 +217,7 @@ for row in [dict(top=1, observed='10000-02-30T00:00:00+00:00', checked=values[0]
             dict(top=1, observed='0001-12-31T25:00:00+00:00 BC', checked=values[0]),
             dict(top=1, observed=values[0], checked=None),
             dict(top='1', observed=values[0], checked=values[1]),
+            dict(top=9007199254740992, observed=values[0], checked=values[1]),
             dict(top=1, observed=values[0]),
             dict(top=1, observed=values[0], checked=values[1], extra='ordinary')]:
     try:
@@ -232,6 +233,53 @@ for value in values[:2]:
         assert error.code == 'CLIENT.PROTOCOL_ERROR'
     else:
         raise AssertionError('operation Time domain widened')
+"#;
+        let sdk = concat!(env!("CARGO_MANIFEST_DIR"), "/../../product/python");
+        let mut child = Command::new("python3")
+            .args(["-c", script, sdk])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("python3 available");
+        child.stdin.take().unwrap().write_all(generated.as_bytes()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+}
+
+#[test]
+fn generated_python_stored_signed_int_output_keeps_bounds_and_computed_fields() {
+    let source = SOURCE.replace("volume: Int;", "volume: Int(-9223372036854775807..9223372036854775807);");
+    let facts = load_str(&source, Form::A).unwrap().execution;
+    for wire in [IdWire::DecimalString, IdWire::SafeNumber] {
+        let generated = contract_module_python(&facts, wire);
+        let fingerprint = contract_fingerprint_with_all_extensions(&facts, wire);
+        assert!(generated.contains(&format!("CONTRACT_FINGERPRINT = {fingerprint:?}")));
+        let script = r#"
+import sys
+sys.path.insert(0, sys.argv[1])
+from aip_sdk import AipError, validate_operation_output
+scope = {}
+exec(sys.stdin.read(), scope)
+assert scope["READ_DESCRIPTORS"]["Trade"]["fields"]["volume"]["range"] == [-9223372036854775807, 9223372036854775807]
+class Stub:
+    def __init__(self, rows): self.rows = rows
+    def read(self, query): return self.rows
+def refused(fn):
+    try: fn()
+    except AipError as e: assert e.code == "CLIENT.PROTOCOL_ERROR"
+    else: raise AssertionError("invalid output accepted")
+for n in [-9223372036854775807, -9007199254740992, -9007199254740991, 0, 9007199254740991, 9007199254740992, 9223372036854775807]:
+    row = {"volume": n}
+    assert scope["read_trade"](Stub([row]), {"read":"Trade","select":["volume"]}) == [row]
+    assert scope["window_trade"](Stub([{**row,"top":1,"run":"9223372036854775808"}]), window=["top","run"], select=["volume"])[0]["volume"] == n
+for bad in [-9223372036854775809, -9223372036854775808, 9223372036854775808, True, 1.5, "1", None]:
+    refused(lambda: scope["read_trade"](Stub([{"volume":bad}]), {"read":"Trade","select":["volume"]}))
+    refused(lambda: scope["window_trade"](Stub([{"volume":bad,"top":1}]), window=["top"], select=["volume"]))
+refused(lambda: scope["window_trade"](Stub([{"volume":9223372036854775807,"top":9007199254740992}]), window=["top"], select=["volume"]))
+refused(lambda: scope["window_trade"](Stub([{"volume":9223372036854775807,"run":9223372036854775808}]), window=["run"], select=["volume"]))
+refused(lambda: validate_operation_output({"count":9007199254740992},{"count":{"type":"Int","nullable":False}},scope["ID_WIRE"]))
 "#;
         let sdk = concat!(env!("CARGO_MANIFEST_DIR"), "/../../product/python");
         let mut child = Command::new("python3")

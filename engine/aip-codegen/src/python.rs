@@ -187,16 +187,34 @@ fn add_row_key(row: &mut Vec<(String, Vec<String>)>, key: &str, ty: String) {
 
 /// The read descriptors the generated `read_<resource>` helpers validate rows against (the part of the TypeScript `readDescriptors` a
 /// row check needs: scalar types, relations and limits; the report and window definitions stay out).
-fn push_read_descriptors(s: &mut String, desc: &Value) {
+fn stored_int_read_descriptor(descriptor: &mut Value, field: &Value) {
+    // Private Python output metadata: integer storage is exact signed i64,
+    // unlike callable numeric results and JavaScript numbers.
+    if descriptor["type"] == "Int" && field["ty"].as_str().is_some_and(|ty| ty.trim_end_matches('?') == "Int") {
+        descriptor["storedInt"] = Value::Bool(true);
+        if let Some(range) = field.get("range").filter(|value| value.is_array()) {
+            descriptor["range"] = range.clone();
+        }
+    }
+}
+
+fn push_read_descriptors(s: &mut String, desc: &Value, facts: &Value) {
     let reads: serde_json::Map<String, Value> = desc
         .as_object()
         .into_iter()
         .flatten()
         .map(|(res, d)| {
-            let kept: serde_json::Map<String, Value> = ["root", "maxRows", "fields", "traverse", "traverseMany", "traverseDepth"]
+            let mut kept: serde_json::Map<String, Value> = ["root", "maxRows", "fields", "traverse", "traverseMany", "traverseDepth"]
                 .iter()
                 .filter_map(|k| Some((k.to_string(), d.get(*k)?.clone())))
                 .collect();
+            if let Some(fields) = kept.get_mut("fields").and_then(Value::as_object_mut) {
+                for (name, descriptor) in fields {
+                    if facts["resources"][res]["exposeRead"]["select"][name] != "aggregate" {
+                        stored_int_read_descriptor(descriptor, &facts["resources"][res]["fields"][name]);
+                    }
+                }
+            }
             (res.clone(), Value::Object(kept))
         })
         .collect();
@@ -410,7 +428,7 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
     let mut all_read_results = Vec::new();
     let mut all_apply_inputs = Vec::new();
     let desc = super::read_descriptors(facts);
-    push_read_descriptors(&mut s, &desc);
+    push_read_descriptors(&mut s, &desc, facts);
     for (res, rf) in facts["resources"].as_object().unwrap() {
         if rf["exposeRead"]["select"].is_object() {
             if let Some(result) = push_read_surface(&mut s, facts, &desc, res, rf) {
@@ -458,8 +476,15 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
             for w in &shape.windows {
                 row_fields.push(format!("{:?}: {}", w.name, value_type(facts, &w.ty)));
             }
-            let fields: serde_json::Map<String, Value> =
-                shape.fields.iter().map(|(name, ty)| (name.clone(), super::scalar_descriptor(facts, ty, false))).collect();
+            let fields: serde_json::Map<String, Value> = shape
+                .fields
+                .iter()
+                .map(|(name, ty)| {
+                    let mut descriptor = super::scalar_descriptor(facts, ty, false);
+                    stored_int_read_descriptor(&mut descriptor, &rf["fields"][name]);
+                    (name.clone(), descriptor)
+                })
+                .collect();
             let windows: serde_json::Map<String, Value> = shape
                 .windows
                 .iter()
@@ -471,9 +496,10 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                 })
                 .collect();
             let max_rows = rf["exposeRead"]["budget"]["rows"].as_i64().unwrap_or(0);
-            // Only a Time-capable window needs read-domain dispatch; keep other generated bindings byte-identical.
-            let time_projection = if fields.values().any(|field| field["type"] == "Time") {
-                format!("    if any(field[\"type\"] == \"Time\" for field in fields.values()):\n        # A window projects persisted data, including PostgreSQL UTC-normalized Time results.\n        read_query = {{\"read\": {res:?}, \"select\": list(fields), \"limit\": limit}}\n        read_descriptors = {{{res:?}: {{\"root\": True, \"maxRows\": spec[\"maxRows\"], \"fields\": fields, \"traverse\": {{}}}}}}\n        return cast(list[{row_name}], validate_read_rows(rows, read_query, read_descriptors, ID_WIRE))\n")
+            // Only stored Int/Time fields need read-domain dispatch; computed ranks and sums retain
+            // the generic operation result contract, even when projected beside those fields.
+            let stored_projection = if fields.values().any(|field| field["type"] == "Time" || field["storedInt"] == true) {
+                "    if any(spec[\"fields\"][name][\"type\"] == \"Time\" or spec[\"fields\"][name].get(\"storedInt\") is True for name in select):\n        return [cast({row_name}, _validate_window_output(row, fields, ID_WIRE, select)) for row in rows]\n".replace("{row_name}", &row_name)
             } else {
                 String::new()
             };
@@ -486,7 +512,7 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                 .unwrap();
             writeln!(
                 s,
-                "\ndef window_{snake}(client: Client, *, window: list[{res}WindowName], select: Optional[list[{res}WindowField]] = None, partition: Optional[dict[str, Any]] = None, rank_at_most: Optional[dict[str, int]] = None, limit: Optional[int] = None) -> list[{row_name}]:\n    from aip_sdk import AipError\n    spec = {constant}\n    if type(window) is not list or (select is not None and type(select) is not list):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    # Freeze the declared sequence before checking it and before client I/O.\n    window = list(window)\n    select = [] if select is None else list(select)\n    if not 1 <= len(window) <= 4 or any(type(name) is not str or name not in spec[\"windows\"] for name in window) or len(set(window)) != len(window):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    if any(type(name) is not str or name not in spec[\"fields\"] for name in select) or len(set(select)) != len(select):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    if limit is not None and (type(limit) is not int or not 1 <= limit <= spec[\"maxRows\"]):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    query: dict[str, Any] = {{\"read\": {res:?}, \"window\": window, \"select\": select}}\n    if partition is not None:\n        if type(partition) is not dict:\n            raise AipError(\"WIRE.BAD_VALUE\")\n        partition = dict(partition)\n        if any(key not in spec[\"fields\"] or any(key not in spec[\"windows\"][name][\"partition\"] for name in window) for key in partition):\n            raise AipError(\"WIRE.BAD_VALUE\")\n        query[\"partition\"] = partition\n    if rank_at_most is not None:\n        if type(rank_at_most) is not dict:\n            raise AipError(\"WIRE.BAD_VALUE\")\n        rank_at_most = dict(rank_at_most)\n        if any(key not in window or not spec[\"windows\"][key][\"ranking\"] or type(value) is not int or not 1 <= value <= 1000 for key, value in rank_at_most.items()):\n            raise AipError(\"WIRE.BAD_VALUE\")\n        query[\"rankAtMost\"] = rank_at_most\n    if limit is not None:\n        query[\"limit\"] = limit\n    fields: dict[str, Any] = {{**{{name: spec[\"fields\"][name] for name in select}}, **{{name: spec[\"windows\"][name][\"type\"] for name in window}}}}\n    rows = client.read(query)\n    if len(rows) > (limit if limit is not None else spec[\"maxRows\"]):\n        raise AipError(\"CLIENT.PROTOCOL_ERROR\")\n{time_projection}    return [cast({row_name}, validate_operation_output(row, fields, ID_WIRE)) for row in rows]\n",
+                "\ndef window_{snake}(client: Client, *, window: list[{res}WindowName], select: Optional[list[{res}WindowField]] = None, partition: Optional[dict[str, Any]] = None, rank_at_most: Optional[dict[str, int]] = None, limit: Optional[int] = None) -> list[{row_name}]:\n    from aip_sdk import AipError\n    spec = {constant}\n    if type(window) is not list or (select is not None and type(select) is not list):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    # Freeze the declared sequence before checking it and before client I/O.\n    window = list(window)\n    select = [] if select is None else list(select)\n    if not 1 <= len(window) <= 4 or any(type(name) is not str or name not in spec[\"windows\"] for name in window) or len(set(window)) != len(window):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    if any(type(name) is not str or name not in spec[\"fields\"] for name in select) or len(set(select)) != len(select):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    if limit is not None and (type(limit) is not int or not 1 <= limit <= spec[\"maxRows\"]):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    query: dict[str, Any] = {{\"read\": {res:?}, \"window\": window, \"select\": select}}\n    if partition is not None:\n        if type(partition) is not dict:\n            raise AipError(\"WIRE.BAD_VALUE\")\n        partition = dict(partition)\n        if any(key not in spec[\"fields\"] or any(key not in spec[\"windows\"][name][\"partition\"] for name in window) for key in partition):\n            raise AipError(\"WIRE.BAD_VALUE\")\n        query[\"partition\"] = partition\n    if rank_at_most is not None:\n        if type(rank_at_most) is not dict:\n            raise AipError(\"WIRE.BAD_VALUE\")\n        rank_at_most = dict(rank_at_most)\n        if any(key not in window or not spec[\"windows\"][key][\"ranking\"] or type(value) is not int or not 1 <= value <= 1000 for key, value in rank_at_most.items()):\n            raise AipError(\"WIRE.BAD_VALUE\")\n        query[\"rankAtMost\"] = rank_at_most\n    if limit is not None:\n        query[\"limit\"] = limit\n    fields: dict[str, Any] = {{**{{name: spec[\"fields\"][name] for name in select}}, **{{name: spec[\"windows\"][name][\"type\"] for name in window}}}}\n    rows = client.read(query)\n    if len(rows) > (limit if limit is not None else spec[\"maxRows\"]):\n        raise AipError(\"CLIENT.PROTOCOL_ERROR\")\n{stored_projection}    return [cast({row_name}, validate_operation_output(row, fields, ID_WIRE)) for row in rows]\n",
                 snake = snake(res)
             )
             .unwrap();
@@ -699,6 +725,7 @@ fn assemble(body: String) -> String {
         "_generated_job_result",
         "_generated_write_extension",
         "_validate_report_output",
+        "_validate_window_output",
         "validate_operation_output",
         "validate_read_rows",
     ] {

@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import warnings
-from typing import Any, Callable, Generator, Iterator, Literal, Mapping, NoReturn, Optional, Protocol, TypedDict, Union, cast
+from typing import Any, Callable, Generator, Iterator, Literal, Mapping, NoReturn, Optional, Protocol, Sequence, TypedDict, Union, cast
 
 __all__ = [
     "connect", "Client", "AipError", "ExtensionRejected", "WriteUnsettled", "ScopeConflict", "extension_rejection", "validate_operation_output", "PROTOCOL",
@@ -523,7 +523,17 @@ def _validate_report_output(value: object, fields: dict[str, Any], wire: str,
 def _read_scalar(value: object, descriptor: dict[str, Any], wire: str) -> bool:
     if _operation_scalar(value, descriptor, wire):
         return True
-    if not isinstance(descriptor, dict) or descriptor.get("type") != "Time" or not isinstance(value, str):
+    if not isinstance(descriptor, dict):
+        return False
+    if descriptor.get("type") == "Int" and descriptor.get("storedInt") is True:
+        # Stored Int is PostgreSQL/MySQL signed bigint, not the operation
+        # number domain. Python can retain it without losing any precision.
+        if type(value) is not int or not -9223372036854775808 <= value <= 9223372036854775807:
+            return False
+        bounds = descriptor.get("range")
+        return bounds is None or (type(bounds) is list and len(bounds) == 2
+                                  and all(type(n) is int for n in bounds) and bounds[0] <= value <= bounds[1])
+    if descriptor.get("type") != "Time" or not isinstance(value, str):
         return False
     # PostgreSQL can normalize a valid four-digit AD Time input across a UTC
     # year boundary. These are read results only, not valid worker input forms.
@@ -538,6 +548,20 @@ def _read_scalar(value: object, descriptor: dict[str, Any], wire: str) -> bool:
     days = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
     return (1 <= month <= 12 and 1 <= day <= days[month - 1]
             and hour <= 23 and minute <= 59 and second <= 60)
+
+
+def _validate_window_output(value: object, fields: dict[str, Any], wire: str,
+                            selected: Sequence[str]) -> dict[str, object]:
+    """Stored projected fields use read semantics; computed windows use operation semantics."""
+    if (type(fields) is not dict or type(value) is not dict or type(selected) is not list
+            or not _valid_json(fields) or not _valid_json(value) or not _valid_json(selected)
+            or value.keys() != fields.keys()
+            or any(type(name) is not str or name not in fields for name in selected)
+            or any(not (_read_scalar(value[name], descriptor, wire) if name in selected
+                        else _operation_scalar(value[name], descriptor, wire))
+                   for name, descriptor in fields.items())):
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Window output does not match the generated contract")
+    return dict(value)
 
 
 def validate_read_rows(rows: object, query: Mapping[str, Any], descriptors: Mapping[str, Any], wire: str) -> list[dict[str, Any]]:
