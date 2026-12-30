@@ -1,6 +1,6 @@
 # S3 진행 로그 (aip-pg -> Core IR)
 - [시작] 구조 파악: aip-cli main.rs compile() = parse->expand->analyze->aip_pg::compile. 'aip ir' 이 Program 전체 출력.
-- [Step 0] 골든 고정. crates/aip-cli/tests/golden.rs + common::compile_source(src). 입력: ariari, shop, conformance/sema 중 프런트엔드 오류 없는 3개(ok_ariari_style, self_compare, unbounded_list; 나머지는 sema 오류). 출력 crates/aip-pg/tests/golden/<name>.plan.json = {diagnostics:[severity,code,message,line,col], program}. 재생성은 AIP_UPDATE_GOLDEN=1 만. 골든 5개, 재실행 결정적(두 번째 실행 통과). ariari 에 AIP-W602 line70 col25 진단 포함.
+- [Step 0] 골든 고정. crates/aip-cli/tests/golden.rs + common::compile_source(src). 입력: ariari, shop, conformance/sema 중 프런트엔드 오류 없는 3개(이전 앱별 양성 대조(이력 172be37), self_compare, unbounded_list; 나머지는 sema 오류). 출력 crates/aip-pg/tests/golden/<name>.plan.json = {diagnostics:[severity,code,message,line,col], program}. 재생성은 AIP_UPDATE_GOLDEN=1 만. 골든 5개, 재실행 결정적(두 번째 실행 통과). ariari 에 AIP-W602 line70 col25 진단 포함.
 - [Step 0 negative control] shop.plan.json 의 첫 'SELECT'를 'SELECt' 로 1글자 변경 -> `compiled_plans_match_golden` 실패 확인(아래), 원복 후 통과. (첫 시도는 BSD sed 가 변경을 못 해 무효였고 python 으로 다시 수행.)
 - [check-docs 전]
     
@@ -33,7 +33,7 @@
 9. 문서 `docs/design/10-philosophy-alignment.md` 의 'S3 남은 단계' 서술은 갱신하지 않았음(요청 범위 밖).
 
 ## 변경 파일
-- 신규: crates/aip-pg/src/ty.rs, crates/aip-cli/tests/golden.rs, crates/aip-pg/tests/golden/{ariari,shop,sema_ok_ariari_style,sema_self_compare,sema_unbounded_list}.plan.json
+- 신규: crates/aip-pg/src/ty.rs, crates/aip-cli/tests/golden.rs, crates/aip-pg/tests/golden/{ariari,shop,sema_self_compare,sema_unbounded_list}.plan.json 및 이전 앱별 양성 대조 골든(Git 이력 172be37)
 - aip-pg: Cargo.toml(aip-syntax/aip-sema 제거, aip-ir 추가), src/{lib,schema,writes,sqlexpr,select,shape,ddl,plan}.rs, src/plan/{approval,job,rule,webhook}.rs
 - aip-plan: src/lib.rs(Diagnostic, Severity)
 - aip-ir: src/lib.rs(Dur/DurUnit, Literal::Duration, Retain keep/before, Constraint.ordinal), src/forms.rs(JobProduce), src/validate.rs(AIP-I120 + 테스트, Constraint 테스트 인자)

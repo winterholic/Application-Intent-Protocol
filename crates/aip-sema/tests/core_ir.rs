@@ -249,7 +249,8 @@ fn accepted_conformance_cases_lower_cleanly() {
         if name.starts_with('_') {
             continue;
         }
-        let src = format!("{prelude}\n{}", std::fs::read_to_string(&case).expect("case"));
+        let body = std::fs::read_to_string(&case).expect("case");
+        let src = if body.starts_with("// no prelude") { body } else { format!("{prelude}\n{body}") };
         let Ok(ast) = aip_syntax::parse_file(&src) else { continue };
         let expanded = aip_sema::lower::expand(&ast);
         let a = aip_sema::analyze(&expanded);

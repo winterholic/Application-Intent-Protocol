@@ -2,10 +2,10 @@
   "diagnostics": [],
   "program": {
     "actor": {
-      "entity": "Member",
+      "entity": "Technician",
       "provider": "auth.oidc",
       "superuser": null,
-      "table": "member"
+      "table": "technician"
     },
     "constraint_errors": {
       "_aip_approval_pending": {
@@ -16,22 +16,27 @@
         "code": "POC.CONFLICT.UNIQUE",
         "reason": "ALREADY_VOTED"
       },
-      "club_member__u4": {
+      "authorization__u3": {
         "code": "POC.CONFLICT.UNIQUE",
-        "reason": "ALREADY_MEMBER"
+        "reason": "ALREADY_GRANTED"
       }
     },
     "ddl": [
       "CREATE EXTENSION IF NOT EXISTS btree_gist",
       "CREATE EXTENSION IF NOT EXISTS pgcrypto",
-      "CREATE TABLE \"club\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"name\" text NOT NULL\n)",
-      "CREATE TABLE \"member\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"nickname\" text NOT NULL,\n  \"role\" text NOT NULL DEFAULT 'USER',\n  CONSTRAINT \"member__role_enum\" CHECK (\"role\" IN ('SUPER_ADMIN', 'USER'))\n)",
-      "CREATE TABLE \"club_member\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"club_id\" uuid NOT NULL,\n  \"member_id\" uuid,\n  \"role\" text NOT NULL DEFAULT 'GENERAL',\n  \"status\" text NOT NULL DEFAULT 'ACTIVE',\n  CONSTRAINT \"club_member__role_enum\" CHECK (\"role\" IN ('GENERAL', 'MANAGER', 'ADMIN')),\n  CONSTRAINT \"club_member__status_enum\" CHECK (\"status\" IN ('ACTIVE', 'ENDED'))\n)",
-      "ALTER TABLE \"club_member\" ADD CONSTRAINT \"club_member__club_id_fk\" FOREIGN KEY (\"club_id\") REFERENCES \"club\"(\"id\") DEFERRABLE INITIALLY IMMEDIATE",
-      "CREATE INDEX IF NOT EXISTS \"club_member__club_id_idx\" ON \"club_member\" (\"club_id\")",
-      "ALTER TABLE \"club_member\" ADD CONSTRAINT \"club_member__member_id_fk\" FOREIGN KEY (\"member_id\") REFERENCES \"member\"(\"id\") DEFERRABLE INITIALLY IMMEDIATE",
-      "CREATE INDEX IF NOT EXISTS \"club_member__member_id_idx\" ON \"club_member\" (\"member_id\")",
-      "CREATE UNIQUE INDEX \"club_member__u4\" ON \"club_member\" (\"club_id\", \"member_id\")",
+      "CREATE TABLE \"facility\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"label\" text NOT NULL\n)",
+      "CREATE TABLE \"technician\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"display_name\" text NOT NULL\n)",
+      "CREATE TABLE \"authorization\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"facility_id\" uuid NOT NULL,\n  \"technician_id\" uuid NOT NULL,\n  \"clearance\" text NOT NULL,\n  CONSTRAINT \"authorization__clearance_enum\" CHECK (\"clearance\" IN ('TRAINEE', 'SPECIALIST', 'SUPERVISOR'))\n)",
+      "CREATE TABLE \"booking\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"facility_id\" uuid NOT NULL,\n  \"assigned_id\" uuid NOT NULL,\n  \"state\" text NOT NULL DEFAULT 'RESERVED',\n  CONSTRAINT \"booking__state_enum\" CHECK (\"state\" IN ('READY', 'RESERVED'))\n)",
+      "ALTER TABLE \"authorization\" ADD CONSTRAINT \"authorization__facility_id_fk\" FOREIGN KEY (\"facility_id\") REFERENCES \"facility\"(\"id\") DEFERRABLE INITIALLY IMMEDIATE",
+      "CREATE INDEX IF NOT EXISTS \"authorization__facility_id_idx\" ON \"authorization\" (\"facility_id\")",
+      "ALTER TABLE \"authorization\" ADD CONSTRAINT \"authorization__technician_id_fk\" FOREIGN KEY (\"technician_id\") REFERENCES \"technician\"(\"id\") DEFERRABLE INITIALLY IMMEDIATE",
+      "CREATE INDEX IF NOT EXISTS \"authorization__technician_id_idx\" ON \"authorization\" (\"technician_id\")",
+      "CREATE UNIQUE INDEX \"authorization__u3\" ON \"authorization\" (\"facility_id\", \"technician_id\")",
+      "ALTER TABLE \"booking\" ADD CONSTRAINT \"booking__facility_id_fk\" FOREIGN KEY (\"facility_id\") REFERENCES \"facility\"(\"id\") DEFERRABLE INITIALLY IMMEDIATE",
+      "CREATE INDEX IF NOT EXISTS \"booking__facility_id_idx\" ON \"booking\" (\"facility_id\")",
+      "ALTER TABLE \"booking\" ADD CONSTRAINT \"booking__assigned_id_fk\" FOREIGN KEY (\"assigned_id\") REFERENCES \"technician\"(\"id\") DEFERRABLE INITIALLY IMMEDIATE",
+      "CREATE INDEX IF NOT EXISTS \"booking__assigned_id_idx\" ON \"booking\" (\"assigned_id\")",
       "CREATE TABLE IF NOT EXISTS \"_aip_outbox\" (\n  \"id\" bigserial PRIMARY KEY,\n  \"kind\" text NOT NULL,\n  \"name\" text NOT NULL,\n  \"intent\" text,\n  \"key\" text,\n  \"payload\" jsonb NOT NULL,\n  \"available_at\" timestamptz NOT NULL DEFAULT now(),\n  \"attempts\" int NOT NULL DEFAULT 0,\n  \"last_error\" text,\n  \"done_at\" timestamptz,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
       "CREATE INDEX IF NOT EXISTS \"_aip_outbox_pending\" ON \"_aip_outbox\" (\"available_at\") WHERE \"done_at\" IS NULL",
       "CREATE TABLE IF NOT EXISTS \"_aip_idempotency\" (\n  \"intent\" text NOT NULL,\n  \"actor\" text NOT NULL,\n  \"key\" text NOT NULL,\n  \"request_hash\" text NOT NULL,\n  \"response\" jsonb,\n  \"created_at\" timestamptz NOT NULL DEFAULT now(),\n  PRIMARY KEY (\"intent\", \"actor\", \"key\")\n)",
@@ -58,7 +63,7 @@
       "CREATE TABLE IF NOT EXISTS \"_aip_object\" (\n  \"key\" text PRIMARY KEY,\n  \"bucket\" text NOT NULL,\n  \"content_type\" text,\n  \"size\" bigint NOT NULL,\n  \"state\" text NOT NULL DEFAULT 'staged',\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)"
     ],
     "entities": {
-      "Club": {
+      "Authorization": {
         "columns": [
           {
             "column": "id",
@@ -70,8 +75,98 @@
             }
           },
           {
-            "column": "name",
-            "field": "name",
+            "column": "facility_id",
+            "field": "facility",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "entity": "Facility",
+              "kind": "entity"
+            }
+          },
+          {
+            "column": "technician_id",
+            "field": "technician",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "entity": "Technician",
+              "kind": "entity"
+            }
+          },
+          {
+            "column": "clearance",
+            "field": "clearance",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "enum",
+              "name": "Clearance"
+            }
+          }
+        ],
+        "personal": false,
+        "table": "authorization"
+      },
+      "Booking": {
+        "columns": [
+          {
+            "column": "id",
+            "field": "id",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "uuid"
+            }
+          },
+          {
+            "column": "facility_id",
+            "field": "facility",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "entity": "Facility",
+              "kind": "entity"
+            }
+          },
+          {
+            "column": "assigned_id",
+            "field": "assigned",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "entity": "Technician",
+              "kind": "entity"
+            }
+          },
+          {
+            "column": "state",
+            "field": "state",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "enum",
+              "name": "BookingState"
+            }
+          }
+        ],
+        "personal": false,
+        "table": "booking"
+      },
+      "Facility": {
+        "columns": [
+          {
+            "column": "id",
+            "field": "id",
+            "nullable": false,
+            "personal": false,
+            "ty": {
+              "kind": "uuid"
+            }
+          },
+          {
+            "column": "label",
+            "field": "label",
             "nullable": false,
             "personal": false,
             "ty": {
@@ -85,9 +180,9 @@
           }
         ],
         "personal": false,
-        "table": "club"
+        "table": "facility"
       },
-      "ClubMember": {
+      "Technician": {
         "columns": [
           {
             "column": "id",
@@ -99,63 +194,8 @@
             }
           },
           {
-            "column": "club_id",
-            "field": "club",
-            "nullable": false,
-            "personal": false,
-            "ty": {
-              "entity": "Club",
-              "kind": "entity"
-            }
-          },
-          {
-            "column": "member_id",
-            "field": "member",
-            "nullable": true,
-            "personal": false,
-            "ty": {
-              "entity": "Member",
-              "kind": "entity"
-            }
-          },
-          {
-            "column": "role",
-            "field": "role",
-            "nullable": false,
-            "personal": false,
-            "ty": {
-              "kind": "enum",
-              "name": "ClubRole"
-            }
-          },
-          {
-            "column": "status",
-            "field": "status",
-            "nullable": false,
-            "personal": false,
-            "ty": {
-              "kind": "enum",
-              "name": "Status"
-            }
-          }
-        ],
-        "personal": false,
-        "table": "club_member"
-      },
-      "Member": {
-        "columns": [
-          {
-            "column": "id",
-            "field": "id",
-            "nullable": false,
-            "personal": false,
-            "ty": {
-              "kind": "uuid"
-            }
-          },
-          {
-            "column": "nickname",
-            "field": "nickname",
+            "column": "display_name",
+            "field": "display_name",
             "nullable": false,
             "personal": false,
             "ty": {
@@ -166,46 +206,30 @@
               "pattern": null,
               "trim": false
             }
-          },
-          {
-            "column": "role",
-            "field": "role",
-            "nullable": false,
-            "personal": false,
-            "ty": {
-              "kind": "enum",
-              "name": "MemberRole"
-            }
           }
         ],
-        "personal": true,
-        "table": "member"
+        "personal": false,
+        "table": "technician"
       }
     },
     "enums": {
-      "ClubRole": [
-        "GENERAL",
-        "MANAGER",
-        "ADMIN"
+      "BookingState": [
+        "READY",
+        "RESERVED"
       ],
-      "MemberRole": [
-        "SUPER_ADMIN",
-        "USER"
-      ],
-      "Status": [
-        "ACTIVE",
-        "ENDED"
+      "Clearance": [
+        "TRAINEE",
+        "SPECIALIST",
+        "SUPERVISOR"
       ]
     },
     "events": {},
     "extensions": [
-      "auth",
-      "notify",
-      "s3"
+      "auth"
     ],
     "handlers": [],
     "intents": {
-      "ChangeStatus": {
+      "ReconcileCalibration": {
         "audited": false,
         "effects": [],
         "emits": [],
@@ -223,49 +247,54 @@
             "reason": null
           },
           {
-            "code": "POC.CONFLICT.UNIQUE",
-            "reason": "ALREADY_MEMBER"
-          },
-          {
             "code": "POC.INPUT.INVALID",
             "reason": null
           },
           {
             "code": "POC.NOT_FOUND",
-            "reason": "CLUB_MEMBER_NOT_FOUND"
+            "reason": "BOOKING_NOT_FOUND"
           },
           {
             "code": "POC.PRECONDITION.FAILED",
-            "reason": "DIFFERENT_CLUBS"
+            "reason": "DIFFERENT_FACILITIES"
           }
         ],
         "idempotency_key": null,
         "idempotent": false,
         "internal": false,
         "kind": "command",
-        "name": "ChangeStatus",
+        "name": "ReconcileCalibration",
         "output": null,
         "params": [
           {
             "default": null,
-            "name": "targets",
+            "name": "bookings",
             "optional": false,
             "ty": {
               "kind": "set",
-              "max": 200,
+              "max": 48,
               "of": {
-                "entity": "ClubMember",
+                "entity": "Booking",
                 "kind": "entity"
               }
             }
           },
           {
             "default": null,
-            "name": "newStatus",
+            "name": "expected",
             "optional": false,
             "ty": {
               "kind": "enum",
-              "name": "Status"
+              "name": "BookingState"
+            }
+          },
+          {
+            "default": null,
+            "name": "desired",
+            "optional": false,
+            "ty": {
+              "kind": "enum",
+              "name": "BookingState"
             }
           }
         ],
@@ -273,27 +302,27 @@
         "returns": null,
         "steps": [
           {
-            "entity": "ClubMember",
+            "entity": "Booking",
             "lock": true,
             "many": true,
             "op": "load",
-            "param": "targets",
+            "param": "bookings",
             "sql": {
               "params": [
-                "targets"
+                "bookings"
               ],
-              "text": "SELECT t1.\"id\" FROM \"club_member\" t1 WHERE t1.\"id\" IN (SELECT (jsonb_array_elements_text(($1::text)::jsonb))::uuid) ORDER BY t1.\"id\" FOR UPDATE OF t1"
+              "text": "SELECT t1.\"id\" FROM \"booking\" t1 WHERE t1.\"id\" IN (SELECT (jsonb_array_elements_text(($1::text)::jsonb))::uuid) ORDER BY t1.\"id\" FOR UPDATE OF t1"
             }
           },
           {
-            "code": "DIFFERENT_CLUBS",
-            "name": "club",
+            "code": "DIFFERENT_FACILITIES",
+            "name": "facility",
             "op": "let",
             "sql": {
               "params": [
-                "targets"
+                "bookings"
               ],
-              "text": "SELECT (((SELECT CASE WHEN count(DISTINCT (t2.\"club_id\")) = 1 AND count(*) = count(t2.\"club_id\") THEN min((t2.\"club_id\")::text) END FROM \"club_member\" t2 WHERE t2.\"id\" IN (SELECT (jsonb_array_elements_text(($1::text)::jsonb))::uuid)))::uuid)::text"
+              "text": "SELECT (((SELECT CASE WHEN count(DISTINCT (t2.\"facility_id\")) = 1 AND count(*) = count(t2.\"facility_id\") THEN min((t2.\"facility_id\")::text) END FROM \"booking\" t2 WHERE t2.\"id\" IN (SELECT (jsonb_array_elements_text(($1::text)::jsonb))::uuid)))::uuid)::text"
             }
           },
           {
@@ -302,28 +331,29 @@
             "op": "check",
             "sql": {
               "params": [
-                "club",
+                "facility",
                 "__actor",
-                "targets"
+                "bookings",
+                "expected"
               ],
-              "text": "SELECT coalesce(((coalesce(((array_position(ARRAY['GENERAL', 'MANAGER', 'ADMIN']::text[], ((SELECT t4.\"role\" FROM \"club_member\" t4 WHERE t4.\"id\" = (SELECT t3.\"id\" FROM \"club_member\" t3 WHERE coalesce(((coalesce(((t3.\"club_id\" = ($1::text)::uuid)), false) AND coalesce(((t3.\"member_id\" = ($2::text)::uuid)), false))), false) LIMIT 1)))::text) >= array_position(ARRAY['GENERAL', 'MANAGER', 'ADMIN']::text[], ('MANAGER')::text))), false) AND coalesce(((NOT EXISTS (SELECT 1 FROM \"club_member\" t5 WHERE t5.\"id\" IN (SELECT (jsonb_array_elements_text(($3::text)::jsonb))::uuid) AND NOT coalesce(((array_position(ARRAY['GENERAL', 'MANAGER', 'ADMIN']::text[], ((SELECT t7.\"role\" FROM \"club_member\" t7 WHERE t7.\"id\" = (SELECT t6.\"id\" FROM \"club_member\" t6 WHERE coalesce(((coalesce(((t6.\"club_id\" = t5.\"club_id\")), false) AND coalesce(((t6.\"member_id\" = ($2::text)::uuid)), false))), false) LIMIT 1)))::text) > array_position(ARRAY['GENERAL', 'MANAGER', 'ADMIN']::text[], (t5.\"role\")::text))), false)))), false))), false)"
+              "text": "SELECT coalesce(((coalesce(((array_position(ARRAY['TRAINEE', 'SPECIALIST', 'SUPERVISOR']::text[], ((SELECT t4.\"clearance\" FROM \"authorization\" t4 WHERE t4.\"id\" = (SELECT t3.\"id\" FROM \"authorization\" t3 WHERE coalesce(((coalesce(((t3.\"facility_id\" = ($1::text)::uuid)), false) AND coalesce(((t3.\"technician_id\" = ($2::text)::uuid)), false))), false) LIMIT 1)))::text) >= array_position(ARRAY['TRAINEE', 'SPECIALIST', 'SUPERVISOR']::text[], ('SPECIALIST')::text))), false) AND coalesce(((NOT EXISTS (SELECT 1 FROM \"booking\" t5 WHERE t5.\"id\" IN (SELECT (jsonb_array_elements_text(($3::text)::jsonb))::uuid) AND NOT coalesce(((coalesce(((array_position(ARRAY['TRAINEE', 'SPECIALIST', 'SUPERVISOR']::text[], ((SELECT t7.\"clearance\" FROM \"authorization\" t7 WHERE t7.\"id\" = (SELECT t6.\"id\" FROM \"authorization\" t6 WHERE coalesce(((coalesce(((t6.\"facility_id\" = t5.\"facility_id\")), false) AND coalesce(((t6.\"technician_id\" = ($2::text)::uuid)), false))), false) LIMIT 1)))::text) > array_position(ARRAY['TRAINEE', 'SPECIALIST', 'SUPERVISOR']::text[], ((SELECT t9.\"clearance\" FROM \"authorization\" t9 WHERE t9.\"id\" = (SELECT t8.\"id\" FROM \"authorization\" t8 WHERE coalesce(((coalesce(((t8.\"facility_id\" = t5.\"facility_id\")), false) AND coalesce(((t8.\"technician_id\" = t5.\"assigned_id\")), false))), false) LIMIT 1)))::text))), false) AND coalesce(((t5.\"state\" = ($4::text)::text)), false))), false)))), false))), false)"
             }
           },
           {
             "bind": null,
-            "label": "update ClubMember",
+            "label": "update Booking",
             "op": "exec",
             "sql": {
               "params": [
-                "newStatus",
-                "targets"
+                "desired",
+                "bookings"
               ],
-              "text": "UPDATE \"club_member\" t8 SET \"status\" = ($1::text)::text WHERE t8.\"id\" IN (SELECT (jsonb_array_elements_text(($2::text)::jsonb))::uuid)"
+              "text": "UPDATE \"booking\" t10 SET \"state\" = ($1::text)::text WHERE t10.\"id\" IN (SELECT (jsonb_array_elements_text(($2::text)::jsonb))::uuid)"
             }
           }
         ],
         "writes": [
-          "ClubMember"
+          "Booking"
         ]
       }
     },

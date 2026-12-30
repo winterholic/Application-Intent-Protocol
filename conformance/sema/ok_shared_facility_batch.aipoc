@@ -1,0 +1,28 @@
+// no prelude
+// Calibration facilities independently reserve benches and authorize a
+// supervisor to advance a bounded set of same-facility reservations.
+use auth
+actor Technician via auth.oidc(test)
+enum Clearance ordered { TRAINEE < SPECIALIST < SUPERVISOR }
+enum BookingState { RESERVED READY }
+entity Technician { display_name: Text }
+entity Facility { label: Text }
+entity Authorization {
+  facility: Facility
+  technician: Technician
+  clearance: Clearance
+  unique (facility, technician) else ALREADY_GRANTED
+}
+entity Booking {
+  facility: Facility
+  assigned: Technician
+  state: BookingState = RESERVED
+}
+relation authority(w: Technician, f: Facility): Authorization = the Authorization a where a.facility = f and a.technician = w
+relation canPrepare(w: Technician, f: Facility) = authority(w, f).clearance >= SPECIALIST
+relation subordinate(w: Technician, b: Booking) = authority(w,b.facility).clearance > authority(b.assigned,b.facility).clearance
+command ReconcileCalibration(bookings: Set<Booking> max 48, expected: BookingState, desired: BookingState) {
+  let facility = same(bookings b: b.facility) else DIFFERENT_FACILITIES
+  allow canPrepare(actor, facility) and all(bookings b: subordinate(actor,b) and b.state = expected)
+  do { update bookings set state = desired }
+}
