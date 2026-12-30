@@ -5,6 +5,7 @@ pub mod id_wire;
 pub mod mysql_rows;
 pub mod opened;
 pub mod plan;
+pub mod result_rows;
 pub mod scalar;
 pub mod sqlgen;
 
@@ -296,22 +297,11 @@ async fn rows_of(tx: &tokio_postgres::Transaction<'_>, plan: &Plan) -> Result<Ve
             });
         }
     };
-    let mut bytes = 0usize;
-    let mut out = vec![];
-    for r in &rows {
-        match r.get::<_, Option<String>>(0) {
-            Some(s) => {
-                bytes += s.len();
-                if bytes > plan::MAX_OUTPUT_BYTES {
-                    return Err(Reject {
-                        code: "WIRE.OUTPUT_TOO_LARGE", msg: format!("응답이 {} bytes 상한을 넘음", plan::MAX_OUTPUT_BYTES)
-                    });
-                }
-                out.push(serde_json::from_str(&s).unwrap());
-            }
-            None if plan.null_is_denied => return Err(Reject { code: "WIRE.ACCESS_DENIED", msg: "집계 접근 권한 없음".into() }),
-            None => out.push(serde_json::Value::Null),
-        }
+    let mut decoder = result_rows::Decoder::new(plan, sqlgen::Dialect::Postgres);
+    let mut out = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let cell = row.try_get::<_, Option<String>>(0).map_err(|_| result_rows::invalid_cell())?;
+        out.push(decoder.decode(cell.as_deref())?);
     }
     Ok(out)
 }

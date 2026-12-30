@@ -11,7 +11,8 @@ use mysql_async::prelude::Queryable;
 use serde_json::Value;
 use spike_v2_read::backend::{BackendFuture, RelationalBackend, RelationalWorkerWriteStart};
 use spike_v2_read::id_wire::IdWire;
-use spike_v2_read::plan::{Caller, MAX_OUTPUT_BYTES, Plan, Reject};
+use spike_v2_read::plan::{Caller, Plan, Reject};
+use spike_v2_read::result_rows::{Decoder, invalid_cell};
 use spike_v2_read::sqlgen::Dialect;
 
 pub struct MysqlBackend {
@@ -55,25 +56,11 @@ fn read_error(error: &mysql_async::Error, deadline_ms: u64) -> Reject {
 /// Both direct and transactional worker reads must distinguish SQL NULL
 /// from a missing cell or conversion failure and enforce the same output cap.
 pub(crate) fn decode_read_rows(rows: Vec<Row>, plan: &Plan) -> Result<Vec<Value>, Reject> {
-    let mut bytes = 0usize;
+    let mut decoder = Decoder::new(plan, Dialect::MySql);
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
-        let cell = row
-            .get_opt::<Option<String>, _>(0)
-            .ok_or_else(|| reject("WIRE.INTERNAL", "결과 열 누락"))?
-            .map_err(|_| reject("WIRE.INTERNAL", "결과 열 형식 오류"))?;
-        let value = match cell {
-            Some(text) => {
-                bytes = bytes.saturating_add(text.len());
-                if bytes > MAX_OUTPUT_BYTES {
-                    return Err(reject("WIRE.OUTPUT_TOO_LARGE", "응답이 상한을 넘음"));
-                }
-                serde_json::from_str(&text).map_err(|_| reject("WIRE.INTERNAL", "결과 JSON 해석 실패"))?
-            }
-            None if plan.null_is_denied => return Err(reject("WIRE.ACCESS_DENIED", "집계 접근 권한 없음")),
-            None => Value::Null,
-        };
-        out.push(spike_v2_read::mysql_rows::normalize(value, &plan.output_type)?);
+        let cell = row.get_opt::<Option<String>, _>(0).ok_or_else(invalid_cell)?.map_err(|_| invalid_cell())?;
+        out.push(decoder.decode(cell.as_deref())?);
     }
     Ok(out)
 }

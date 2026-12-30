@@ -136,7 +136,7 @@ fn out_ty(ty: &str, redactable: bool) -> Value {
 /// 모든 집계는 원본 행 정책을 건다. 정의가 `release count public`으로 명시한 공개 count(`countScope: "public"`)만
 /// sourceAccess와 where가 고른 모든 행을 정책 없이 센다(숨은 행 포함, fail-closed 기본).
 fn measure(facts: &Value, cx: &mut Ctx<'_>, aggregate: &Value, alias: &str) -> Result<String, Reject> {
-    let source = aggregate["source"].as_str().unwrap();
+    let source = aggregate["source"].as_str().filter(|source| facts["resources"][*source].is_object()).ok_or_else(|| internal("aggregate source missing".into()))?;
     let field = aggregate["releaseField"].as_str();
     let col = |f: &str| column(facts, source, f).ok_or_else(|| internal(format!("집계 필드 `{f}` 없음")));
     let release = aggregate["release"].as_str();
@@ -367,6 +367,24 @@ fn check_value(facts: &Value, ty: &str, v: &Value, wire: crate::id_wire::IdWire)
 }
 
 /// Bind a declared scalar input using the common explicit-null contract.
+/// A checked compiler-owned input descriptor. The runtime must not treat a
+/// missing/malformed descriptor as an optional argument or silently overwrite
+/// an earlier binding. The caller retains its ingress-specific error codes.
+fn input_descriptors(declared: &[Value]) -> Result<Vec<(&str, &str, &Value)>, Reject> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(declared.len());
+    for field in declared {
+        let entry = field.as_array().filter(|entry| entry.len() == 3).ok_or_else(|| internal("invalid input descriptor".into()))?;
+        let name = entry[0].as_str().filter(|name| !name.is_empty()).ok_or_else(|| internal("invalid input name".into()))?;
+        let ty = entry[1].as_str().filter(|ty| !ty.is_empty()).ok_or_else(|| internal("invalid input type".into()))?;
+        if !seen.insert(name) {
+            return Err(internal("duplicate input descriptor".into()));
+        }
+        out.push((name, ty, field));
+    }
+    Ok(out)
+}
+
 /// The caller still owns required-key, unknown-key and range validation.
 /// A nullable scalar null is a SQL NULL handle, not a missing input.
 fn bind_scalar_input(
@@ -440,6 +458,7 @@ pub fn plan_operation_authorization_for(
     wire: crate::id_wire::IdWire,
 ) -> Result<Plan, Reject> {
     let declared = operation["input"].as_array().ok_or(Reject { code: "WIRE.NOT_EXPOSED", msg: "operation 계약 없음".into() })?;
+    let descriptors = input_descriptors(declared)?;
     let given = input.as_object().ok_or(Reject { code: "WIRE.BAD_VALUE", msg: "operation 입력은 객체".into() })?;
     let mut cx = Ctx::new(facts, caller.actor_id, &caller.now).with_dialect(dialect);
     let mut env = Env::default();
@@ -448,14 +467,7 @@ pub fn plan_operation_authorization_for(
             return rej("WIRE.BAD_VALUE", "operation에 선언되지 않은 입력");
         }
     }
-    let mut seen = std::collections::HashSet::new();
-    for field in declared {
-        let entry = field.as_array().filter(|entry| entry.len() == 3).ok_or_else(|| internal("invalid operation input descriptor".into()))?;
-        let name = entry[0].as_str().filter(|name| !name.is_empty()).ok_or_else(|| internal("invalid operation input name".into()))?;
-        let ty = entry[1].as_str().filter(|ty| !ty.is_empty()).ok_or_else(|| internal("invalid operation input type".into()))?;
-        if !seen.insert(name) {
-            return Err(internal("duplicate operation input descriptor".into()));
-        }
+    for (name, ty, field) in descriptors {
         let value = given.get(name).ok_or(Reject { code: "WIRE.BAD_VALUE", msg: "operation 입력 누락".into() })?;
         // A list is validated by the job's own input check. `allow` cannot read it (the compiler keeps it out of scope), so it
         // never becomes a SQL parameter.
@@ -1465,6 +1477,9 @@ fn plan_traverse_one(
     let so = sub.as_object().ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: "traverse 값은 객체".into() })?;
     keys(so, &["select"], "traverse")?;
     let tsel = so.get("select").and_then(Value::as_array).ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: "traverse select 필요".into() })?;
+    if tsel.is_empty() {
+        return rej("WIRE.BAD_REQUEST", "traverse select가 비었음");
+    }
     if depth > counts.max_depth || depth > 4 {
         return rej("WIRE.DEPTH_EXCEEDED", format!("관계 깊이 {depth} exceeds declared or hard limit"));
     }
@@ -1477,7 +1492,12 @@ fn plan_traverse_one(
         return rej("WIRE.COST_EXCEEDED", "to-one traversal count exceeds 64");
     }
     counts.traversals += 1;
-    let target = tr["target"].as_str().unwrap();
+    let target = tr["target"].as_str().filter(|target| facts["resources"][*target].is_object()).ok_or_else(|| internal("traverse target missing".into()))?;
+    let selected = tr["select"].as_array().ok_or_else(|| internal("traverse selection descriptor missing".into()))?;
+    let fk_ty = rf["fields"][rel]["ty"].as_str().ok_or_else(|| internal("traverse source reference missing".into()))?;
+    if sqlgen::ref_target(fk_ty) != Some(target) {
+        return Err(internal("traverse target does not match source reference".into()));
+    }
     let tf = &facts["resources"][target];
     let ta = cx.alias("r");
     let tenv = Env { this: Some((ta.clone(), target.to_string())), ..Default::default() };
@@ -1497,7 +1517,7 @@ fn plan_traverse_one(
             if !seen_target.insert(name.as_str()) {
                 return rej("WIRE.DUPLICATE", format!("select `{name}` 중복"));
             }
-            if !tr["select"].as_array().unwrap().iter().any(|f| f.as_str() == Some(name.as_str())) || tf["exposeRead"]["traverse"][name].is_null() {
+            if !selected.iter().any(|f| f.as_str() == Some(name.as_str())) || tf["exposeRead"]["traverse"][name].is_null() {
                 return rej("WIRE.TRAVERSE_NOT_ALLOWED", "nested relation must be allowed by both declared traversals");
             }
             let (join, expr, ty) = plan_traverse_one(cx, target, name, selection, &ta, depth + 1, counts)?;
@@ -1511,7 +1531,7 @@ fn plan_traverse_one(
         if !seen_target.insert(f) {
             return rej("WIRE.DUPLICATE", format!("select `{f}` 중복"));
         }
-        if !tr["select"].as_array().unwrap().iter().any(|y| y == f) {
+        if !selected.iter().any(|y| y == f) {
             return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{target}.{f}`는 `{res}.{rel}` 경로에 열려 있지 않음. 서버 정의 변경 필요"));
         }
         if tf["exposeRead"]["select"][f] == "aggregate" {
@@ -1522,8 +1542,8 @@ fn plan_traverse_one(
             counts.aggregates += 1;
             continue;
         }
-        let col = cx.qualified(&ta, &column(facts, target, f).unwrap());
-        let fty = tf["fields"][f]["ty"].as_str().unwrap();
+        let col = cx.qualified(&ta, &column(facts, target, f).ok_or_else(|| internal("traverse column missing".into()))?);
+        let fty = tf["fields"][f]["ty"].as_str().ok_or_else(|| internal("traverse field type missing".into()))?;
         let redact = !tf["fieldRead"][f].is_null();
         let guarded = ref_guarded(tf["exposeRead"]["select"][f].as_str());
         let mut e = col.clone();
@@ -1575,7 +1595,7 @@ fn plan_traverse_one(
         let env = Env { this: Some((t.to_string(), res.to_string())), ..Default::default() };
         cx.cond(&rf["fieldRead"][rel], &env).map_err(internal)?
     };
-    let fk = column(facts, res, rel).unwrap();
+    let fk = column(facts, res, rel).ok_or_else(|| internal("traverse source column missing".into()))?;
     let jv = cx.alias("j");
     let nested_from = if nested_joins.is_empty() { String::new() } else { format!(" {}", nested_joins.join(" ")) };
     let join = format!(
@@ -1625,7 +1645,8 @@ fn plan_traverse_many(
     if limit > def_limit {
         return rej("WIRE.ROWS_EXCEEDED", format!("`{res}.{rel}` limit {limit} > 정의 상한 {def_limit}"));
     }
-    let target = tm["target"].as_str().unwrap();
+    let target = tm["target"].as_str().filter(|target| facts["resources"][*target].is_object()).ok_or_else(|| internal("traverseMany target missing".into()))?;
+    let selected = tm["select"].as_array().ok_or_else(|| internal("traverseMany selection descriptor missing".into()))?;
     let tf = &facts["resources"][target];
     let (ta, ob) = (cx.alias("r"), cx.alias("o"));
     let inner_env = Env { this: Some((ta.clone(), target.to_string())), ..Default::default() };
@@ -1637,14 +1658,14 @@ fn plan_traverse_many(
         if !seen.insert(f) {
             return rej("WIRE.DUPLICATE", format!("select `{f}` 중복"));
         }
-        if !tm["select"].as_array().unwrap().iter().any(|y| y == f) {
+        if !selected.iter().any(|y| y == f) {
             return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{target}.{f}`는 `{res}.{rel}` 경로에 열려 있지 않음. 서버 정의 변경 필요"));
         }
         if tf["exposeRead"]["select"][f] == "aggregate" {
             return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{target}.{f}`는 집계라 1:N traverse에서 쓸 수 없음"));
         }
-        let col = cx.qualified(&ob, &column(facts, target, f).unwrap());
-        let fty = tf["fields"][f]["ty"].as_str().unwrap();
+        let col = cx.qualified(&ob, &column(facts, target, f).ok_or_else(|| internal("traverseMany column missing".into()))?);
+        let fty = tf["fields"][f]["ty"].as_str().ok_or_else(|| internal("traverseMany field type missing".into()))?;
         let redact = !tf["fieldRead"][f].is_null();
         let guarded = ref_guarded(tf["exposeRead"]["select"][f].as_str());
         let mut e = col.clone();
@@ -1727,7 +1748,11 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
         return rej("WIRE.NOT_EXPOSED", format!("`{name}`는 노출된 집계가 아님"));
     }
     let a = &rf["aggregates"][an];
-    let caller_filter_allowed = a["callerFilter"].as_str() != Some("none");
+    let caller_filter_allowed = match a["callerFilter"].as_str() {
+        Some("none") => false,
+        Some("read") => true,
+        _ => return Err(internal("invalid aggregate callerFilter descriptor".into())),
+    };
     if o.contains_key("filter") && !caller_filter_allowed {
         return rej("WIRE.FILTER_NOT_ALLOWED", "이 집계는 callerFilter를 허용하지 않음");
     }
@@ -1740,34 +1765,47 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
         Some(_) => return rej("WIRE.BAD_VALUE", "집계 input은 객체여야 함"),
     };
     let mut input = HashMap::new();
-    let declared = a["input"].as_array().unwrap();
+    let declared = a["input"].as_array().ok_or_else(|| internal("aggregate input descriptor missing".into()))?;
+    let descriptors = input_descriptors(declared)?;
     for k in given.keys() {
         if !declared.iter().any(|d| d[0] == json!(k)) {
             let allowed = allowed_names(declared.iter().filter_map(|d| d[0].as_str()));
             return rej("WIRE.UNKNOWN_KEY", format!("집계 입력 `{k}` 없음. 허용: {allowed}"));
         }
     }
-    for d in declared {
-        let (n, ty) = (d[0].as_str().unwrap(), d[1].as_str().unwrap());
+    for (n, ty, d) in descriptors {
         let v = given.get(n).ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: format!("입력 `{n}` 필요") })?;
         crate::scalar::validate_range(d, v, "WIRE.BAD_VALUE")?;
         let h = bind_scalar_input(&mut cx, facts, n, ty, v, wire)?;
         input.insert(n.to_string(), h);
     }
     let sa = &a["sourceAccess"];
-    let acc = &facts["accesses"][sa["ref"].as_str().unwrap()];
+    let access_name = sa["ref"].as_str().filter(|name| !name.is_empty()).ok_or_else(|| internal("aggregate access descriptor missing".into()))?;
+    let acc = &facts["accesses"][access_name];
     if acc["kind"] != "guard" {
         return rej("WIRE.NOT_EXPOSED", "단독 집계는 guard access만 지원");
     }
     let outer = Env { this: None, vars: HashMap::new(), input: input.clone() };
     let mut genv = Env::default();
-    for (p, arg) in acc["params"].as_array().unwrap().iter().zip(sa["args"].as_array().unwrap()) {
-        let h = cx.handle(arg, &outer).map_err(internal)?;
-        genv.vars.insert(p[0].as_str().unwrap().to_string(), h);
+    let params = acc["params"].as_array().ok_or_else(|| internal("aggregate guard parameters missing".into()))?;
+    let args = sa["args"].as_array().ok_or_else(|| internal("aggregate guard arguments missing".into()))?;
+    if params.len() != args.len() {
+        return Err(internal("aggregate guard argument count mismatch".into()));
+    }
+    for (parameter, arg) in params.iter().zip(args) {
+        let name = parameter[0].as_str().filter(|name| !name.is_empty()).ok_or_else(|| internal("aggregate guard parameter missing".into()))?;
+        let handle = cx.handle(arg, &outer).map_err(internal)?;
+        if genv.vars.insert(name.to_string(), handle).is_some() {
+            return Err(internal("duplicate aggregate guard parameter".into()));
+        }
     }
     let guard = cx.cond(&acc["body"], &genv).map_err(internal)?;
-    let src = a["source"].as_str().unwrap();
+    let src = a["source"].as_str().filter(|name| !name.is_empty()).ok_or_else(|| internal("aggregate source missing".into()))?;
     let rf_src = &facts["resources"][src];
+    if !rf_src.is_object() {
+        return Err(internal("aggregate source resource missing".into()));
+    }
+    let result_ty = a["ty"].as_str().filter(|ty| !ty.is_empty()).ok_or_else(|| internal("aggregate result type missing".into()))?;
     let al = cx.alias("s");
     let wenv = Env { this: Some((al.clone(), src.to_string())), vars: HashMap::new(), input };
     let mut wh_parts = vec![];
@@ -1815,7 +1853,7 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
         params,
         // C의 단독 집계 노출에는 budget이 없다. spike는 고정 2s를 쓰고 이 공백을 결과 문서에 남긴다.
         deadline_ms: 2000,
-        output_type: json!({ "value": out_ty(a["ty"].as_str().unwrap(), false) }),
+        output_type: json!({ "value": out_ty(result_ty, false) }),
         cost: 1,
         null_is_denied: true,
         deps: vec![],
@@ -1904,6 +1942,68 @@ mod filter_descriptor_tests {
                     assert_eq!(cx.params.values, vec![Some("1".into())]);
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod data_descriptor_tests {
+    use super::*;
+    use crate::id_wire::IdWire;
+
+    fn aggregate_facts() -> Value {
+        json!({
+            "resources":{
+                "Report":{"exposeAggregates":["total"],"aggregates":{"total":{
+                    "ty":"Int","input":[],"source":"Entry","callerFilter":"none","sourceAccess":{"ref":"allowed","args":[]},"release":"count","where":null
+                }}},
+                "Entry":{"rowRead":{"lit":true},"fields":{"id":{"ty":"Id<Entry>"}}}
+            },
+            "accesses":{"allowed":{"kind":"guard","params":[],"body":{"lit":true}}}
+        })
+    }
+
+    #[test]
+    fn standalone_aggregate_descriptor_failures_are_errors_not_panics() {
+        let caller = Caller { actor_id: None, now: "2026-12-30T00:00:00Z".into() };
+        let request = json!({"aggregate":"Report.total"});
+        let edits: [fn(&mut Value); 9] = [
+            |f| f["resources"]["Report"]["aggregates"]["total"]["input"] = Value::Null,
+            |f| f["resources"]["Report"]["aggregates"]["total"]["input"] = json!([["x"]]),
+            |f| f["resources"]["Report"]["aggregates"]["total"]["input"] = json!([["x","Int",null],["x","Int",null]]),
+            |f| f["resources"]["Report"]["aggregates"]["total"]["callerFilter"] = json!("unknown"),
+            |f| f["resources"]["Report"]["aggregates"]["total"]["source"] = json!("Missing"),
+            |f| f["resources"]["Report"]["aggregates"]["total"]["sourceAccess"]["ref"] = Value::Null,
+            |f| f["resources"]["Report"]["aggregates"]["total"]["sourceAccess"]["args"] = Value::Null,
+            |f| f["accesses"]["allowed"]["params"] = json!([["x","Int"]]),
+            |f| f["resources"]["Report"]["aggregates"]["total"]["ty"] = Value::Null,
+        ];
+        for dialect in [Dialect::Postgres, Dialect::MySql] {
+            assert!(plan_read_in(dialect, &aggregate_facts(), &request, &caller, IdWire::Legacy).is_ok());
+            for edit in edits {
+                let mut facts = aggregate_facts();
+                edit(&mut facts);
+                assert_eq!(plan_read_in(dialect, &facts, &request, &caller, IdWire::Legacy).err().unwrap().code, "WIRE.INTERNAL");
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_and_empty_traversal_descriptors_are_refused() {
+        let facts = json!({
+            "resources":{
+                "Parent":{"fields":{"child":{"ty":"Ref<Child>"}},"exposeRead":{"traverse":{"child":{"target":"Child","select":["id"]}}}},
+                "Child":{"fields":{"id":{"ty":"Id<Child>"}},"exposeRead":{"select":{"id":"field"}},"rowRead":{"lit":true}}
+            }
+        });
+        for dialect in [Dialect::Postgres, Dialect::MySql] {
+            let mut cx = Ctx::new(&facts, None, "2026-12-30T00:00:00Z").with_dialect(dialect);
+            let mut counts = TraverseCounts { max_depth: 2, ..Default::default() };
+            assert_eq!(plan_traverse_one(&mut cx, "Parent", "child", &json!({"select":[]}), "t", 1, &mut counts).err().unwrap().code, "WIRE.BAD_REQUEST");
+            let mut corrupted = facts.clone();
+            corrupted["resources"]["Parent"]["exposeRead"]["traverse"]["child"]["target"] = json!("Missing");
+            let mut cx = Ctx::new(&corrupted, None, "2026-12-30T00:00:00Z").with_dialect(dialect);
+            assert_eq!(plan_traverse_one(&mut cx, "Parent", "child", &json!({"select":["id"]}), "t", 1, &mut counts).err().unwrap().code, "WIRE.INTERNAL");
         }
     }
 }
