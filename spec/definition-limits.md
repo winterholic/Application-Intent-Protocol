@@ -1,6 +1,6 @@
 # Product definition compiler hard limits
 
-> Generated from `engine/aip-definition/src/limits.rs`. The existing diagnostic suite checks this file.
+> Generated from `engine/aip-definition/src/limits.rs`. Regenerate from the repository root with `AIP_UPDATE_GOLDEN=1 cargo test --locked -p aip-cli --test reference_docs`. The existing diagnostic suite also checks this file.
 
 These are current enforced definition-compiler limits; they do not add configurable budgets or change runtime operation budgets. All five authoring forms use the same compiler contract.
 

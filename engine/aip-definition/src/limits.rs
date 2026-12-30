@@ -14,7 +14,7 @@ pub(crate) const MAX_POLICY_PATH_SEGMENTS: usize = 64;
 pub fn render_markdown() -> String {
     format!(
         "# Product definition compiler hard limits\n\n\
-         > Generated from `engine/aip-definition/src/limits.rs`. The existing diagnostic suite checks this file.\n\n\
+         > Generated from `engine/aip-definition/src/limits.rs`. Regenerate from the repository root with `AIP_UPDATE_GOLDEN=1 cargo test --locked -p aip-cli --test reference_docs`. The existing diagnostic suite also checks this file.\n\n\
          These are current enforced definition-compiler limits; they do not add configurable budgets or change runtime operation budgets. All five authoring forms use the same compiler contract.\n\n\
          | Budget | Hard ceiling | Boundary |\n\
          | --- | ---: | --- |\n\
