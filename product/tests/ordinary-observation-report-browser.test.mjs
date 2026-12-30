@@ -35,19 +35,24 @@ window.showCalendar=async (base,token,resource)=>{
 const browser=`
 import json,os,sys
 from playwright.sync_api import sync_playwright
+from tools.browser_receipts import BrowserReceiptPolicy,request_record,check_browser_receipt
 args=json.load(sys.stdin)
+zones=["Pacific/Honolulu","Pacific/Kiritimati"]
+resources=["DayReading","WeekReading","MonthReading"]
+actors=["first","other","empty","anonymous","refused"]
+policy=BrowserReceiptPolicy(frozenset((args["base"],)),frozenset((zone,resource+":"+actor) for zone in zones for resource in resources for actor in actors),frozenset(("/read",)))
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get("AIP_BROWSER_EXECUTABLE"),headless=True,args=["--no-sandbox"])
     outputs=[]; net=[]; errors=[]
-    for zone in ["Pacific/Honolulu","Pacific/Kiritimati"]:
+    for zone in zones:
         context=browser.new_context(timezone_id=zone)
         page=context.new_page()
         page.on("pageerror",lambda e:errors.append(str(e)))
-        page.on("response",lambda r:net.append({"method":r.request.method,"status":r.status}) if r.url==args["base"]+"/read" else None)
+        page.on("response",lambda r:net.append(request_record(policy,r.request.method,r.url,r.status)) if r.url==args["base"]+"/read" else None)
         page.goto(args["origin"],wait_until="networkidle")
         page.wait_for_function("typeof window.showCalendar === 'function'")
-        for resource in ["DayReading","WeekReading","MonthReading"]:
-            for actor in ["first","other","empty","anonymous","refused"]:
+        for resource in resources:
+            for actor in actors:
                 loading=page.evaluate("([base,token,resource]) => { window.showCalendar(base,token,resource); return [document.querySelector('[role=status]').textContent, document.querySelector('tbody').children.length] }",[args["base"],("invalid-synthetic-token" if actor=="refused" else args["tokens"].get(actor)),resource])
                 assert loading==["Loading",0],loading
                 page.wait_for_function("document.querySelector('[role=status]').textContent !== 'Loading'")
@@ -55,6 +60,8 @@ with sync_playwright() as p:
                 outputs.append({"zone":zone,"resource":resource,"actor":actor,"status":page.get_by_role("status").inner_text(),"rows":values})
         context.close()
     browser.close()
+receipt={"scope":"owned-local-browser-pilot","complete":False,"provider_executed":False,"runtime_certified":False,"cases":[{"actor":row["zone"],"label":row["resource"]+":"+row["actor"],"result":"pass"} for row in outputs],"network":net,"page_errors":errors}
+assert check_browser_receipt(policy,receipt)==[]
 print(json.dumps({"outputs":outputs,"net":net,"errors":errors}))
 `;
 after(cleanupTemp);
