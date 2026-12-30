@@ -97,3 +97,12 @@ test("type-only .js specifiers resolve to emitted declarations, without runtime 
   await relocateSdk(staging,out);
   assert.equal(await readFile(join(out,product,"index.d.ts"),"utf8"),'export type { T } from "./types.js";');
 });
+
+test("TypeScript compiler's retained .ts declaration specifiers stay usable",async t=>{
+  const {staging,out}=await fixture(t,[
+    [product+"index.d.ts",'export type { T } from "./types.ts";'],
+    [product+"types.d.ts","export type T = number;"],
+  ]);
+  await relocateSdk(staging,out);
+  assert.equal(await readFile(join(out,product,"index.d.ts"),"utf8"),'export type { T } from "./types.ts";');
+});
