@@ -395,6 +395,10 @@
     "executionDigest": "c5688ce1816960c85f91e2dbf503fe6331eac776f1ba71bbb66486eab0693c48",
     "sourceSha256": "cc27d1a35174f639a313e595ab89d2024e0483d61fc020b0ad8f77be9981bb8a"
   },
+  "product/tests/fixtures/ordinary-maintenance-acknowledgments/app.aip": {
+    "executionDigest": "6aa8672f173bfbf885af79f258d243912d3a46d13e325f8aca89ade70ef934bd",
+    "sourceSha256": "45ee908914de4799a662f8ff3fe69eaef93c9f9ab9fa084870a995ed1d997924"
+  },
   "product/tests/fixtures/ordinary-metrology-registry/app.aip": {
     "executionDigest": "344125d1b527e81021f50d8b408b593612865980a8882cfbd868cdcac98a04db",
     "sourceSha256": "2695427c5b64eec41b4a0c006ce741d0232e76bc2085b592e19f537b7349e8bb"

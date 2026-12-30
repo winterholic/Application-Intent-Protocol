@@ -226,7 +226,7 @@ HEAD `7ba0a26`의 Linux worker-jobs check-run이 completed success이며(`cli.te
 
 원본 `topic_is_unread`/`forum_is_unread`(`upstream/flaskbb/utils/helpers.py`, `read_cutoff = now - TRACKER_LENGTH days`, 0이면 tracker 비활성)을 렌더러 `ui/read_tracking.py` 순수 함수로 포팅하고 포럼 목록(`/`)·주제 목록(`/forum/<id>`)에 연결했다. AIP read는 select/filter/sort만 노출해 cutoff 선언이 불가하고, 렌더러가 뷰어 세션으로 동작해 `Setting`(admin/super_mod 전용)을 읽을 수 없어 `tracker_length`는 fixture 기본값 7일(`upstream/flaskbb/fixtures/settings.py`)을 상수로 둔다(관리자 변경값 미반영은 PRODUCT-GAPS G-12). 목록 템플릿의 미읽음 아이콘은 원본 `forum.html`/`category_layout.html`의 분기·클래스(locked→hidden→important star→comment, `topic-unread`/`forum-unread`)를 그대로 둔다. 원본의 cleared+stale-last_read 포럼 판정 quirk도 그대로 고정했다.
 
-Python `test_ui_host.py` 19/19 통과(RED: `ModuleNotFoundError: No module named 'read_tracking'` → GREEN, 기존 14건 포함·mock 2건은 새 읽기 추가로만 확장). 신규 `unread-cutoff.test.mjs`는 실DB E2E(마커 4분기·cleared·cutoff 경과·인덱스 3포럼)이며 `worker-jobs-linux.yml` Revalidate 단계에 등록했다. E2E의 RED 근거: 변경 전 템플릿에 `topic-unread`/`forum-unread` 문자열이 없음(`git grep HEAD` 0건). 로컬 실DB는 검증 샌드박스의 사용자 조회 차단(`initdb: 501 UID를 찾을 수 없음`, 1회 기록 후 미재시도·기지 차단)으로 미실행이며 Linux CI로 판정한다. CI 결과는 push 뒤 확인한다. 7.5.2 잔여는 G-6·G-10(미해결 고정)·unread cutoff(E2E 검증 대기).
+Python `test_ui_host.py` 19/19 통과(RED: `ModuleNotFoundError: No module named 'read_tracking'` → GREEN, 기존 14건 포함·mock 2건은 새 읽기 추가로만 확장). 신규 이전 앱별 읽음 상태 회귀(이력 870347a)는 실DB E2E(마커 4분기·cleared·cutoff 경과·인덱스 3포럼)이며 `worker-jobs-linux.yml` Revalidate 단계에 등록했다. E2E의 RED 근거: 변경 전 템플릿에 `topic-unread`/`forum-unread` 문자열이 없음(`git grep HEAD` 0건). 로컬 실DB는 검증 샌드박스의 사용자 조회 차단(`initdb: 501 UID를 찾을 수 없음`, 1회 기록 후 미재시도·기지 차단)으로 미실행이며 Linux CI로 판정한다. CI 결과는 push 뒤 확인한다. 7.5.2 잔여는 G-6·G-10(미해결 고정)·unread cutoff(E2E 검증 대기).
 
 ## 2026-10-20 G-11 물리 삭제 — 구현됨, 두 가지 잔여 차이 문서화
 
@@ -604,3 +604,6 @@ F01 read regression은 [porting/flaskbb/tests/aip-read.test.mjs](tests/aip-read.
 
 
 현재 필수 공통 부분문자열 검색·부모/자식 공개 범위·쓰기 후 일관성 시험은 독립적인 product/tests/ordinary-restoration-exhibit-search-native.test.mjs이다. 원래 앱 UI 검색 필드/형식과 이메일 비공개 필터 검증, 원본 전문검색의 차이는 별도 기존 시험에 남아 있다. 역사적 앱별 원시 시험은 Git 이력 05a47ec 참조.
+
+
+현재 필수 공통 최근 활동·읽음 표시 소비자 경로는 독립적인 product/tests/ordinary-maintenance-acknowledgments-native.test.mjs에서 실제 SDK/DB와 HTML로 검증한다. 원본 UI 호스트/설정·마커/트래커·포팅 경로의 별도 검증은 유지한다. 이전 앱별 시험은 Git 이력 870347a 참조.

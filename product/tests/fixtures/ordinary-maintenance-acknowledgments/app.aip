@@ -1,0 +1,31 @@
+// Independent maintenance board and privately scoped reader acknowledgments.
+// Unread presentation is a documented consumer-side decision, not a backend flag.
+actor Mechanic
+resource Mechanic {
+  fields { id: Id }
+  rows read when id = actor
+}
+resource Board {
+  fields { id: Id; title: Text(1..100); last_event_at: Time? }
+  rows read when true
+  expose read { select id,title,last_event_at; sort id; budget { rows 30; depth 1; cost 500; deadline 2s } }
+}
+resource Bulletin {
+  fields { id: Id; board: Board; title: Text(1..100); updated_at: Time }
+  rows read when true
+  expose read { select id,board,title,updated_at; filter board.eq; sort id; budget { rows 30; depth 1; cost 500; deadline 2s } }
+}
+resource BulletinSeen {
+  fields { id: Id; viewer: Mechanic; bulletin: Bulletin; acknowledged_at: Time }
+  unique viewer,bulletin
+  rows read when viewer = actor
+  expose read { select id,bulletin,acknowledged_at; sort id; budget { rows 30; depth 1; cost 500; deadline 2s } }
+  expose create { allow viewer = actor; fields viewer,bulletin,acknowledged_at }
+}
+resource BoardSeen {
+  fields { id: Id; viewer: Mechanic; board: Board; acknowledged_at: Time; cleared_at: Time? }
+  unique viewer,board
+  rows read when viewer = actor
+  expose read { select id,board,acknowledged_at,cleared_at; sort id; budget { rows 30; depth 1; cost 500; deadline 2s } }
+  expose create { allow viewer = actor; fields viewer,board,acknowledged_at,cleared_at }
+}

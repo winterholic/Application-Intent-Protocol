@@ -350,7 +350,7 @@ jobs:
           porting/flaskbb/tests/moderation.test.mjs
           porting/flaskbb/tests/provisioning.test.mjs
           porting/flaskbb/tests/aip-read.test.mjs
-          porting/flaskbb/tests/unread-cutoff.test.mjs
+          product/tests/ordinary-maintenance-acknowledgments-native.test.mjs
           porting/flaskbb/tests/features.test.mjs
 
   # MySQL 8.4 managed workers: the real `aip service serve` binary with Node and Python workers under Bubblewrap on a
