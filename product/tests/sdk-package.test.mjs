@@ -11,7 +11,7 @@ const testDir = dirname(fileURLToPath(import.meta.url));
 const productDir = resolve(testDir, "..");
 const repoDir = resolve(productDir, "..");
 const buildScript = join(productDir, "tools", "build-sdk.mjs");
-const tsc = join(repoDir, "spikes", "spike-0-ts", "node_modules", ".bin", "tsc");
+const tsc = join(repoDir, "product", "sdk-toolchain", "node_modules", ".bin", "tsc");
 const suiteRoot = mkdtempSync(join(tmpdir(), `aip-product-sdk-${process.pid}-`));
 const packageDir = join(suiteRoot, "dist", "sdk");
 const packDir = join(suiteRoot, "pack");
@@ -320,7 +320,7 @@ test("a checkout without the SDK compiler reports the bootstrap command and crea
   assert.notEqual(output.status, 0);
   const diagnostic = JSON.parse(output.stderr);
   assert.equal(diagnostic.code, "SDK_TOOLCHAIN_MISSING");
-  assert.match(diagnostic.msg, /npm ci --prefix spikes\/spike-0-ts/u);
+  assert.match(diagnostic.msg, /npm ci --prefix product\/sdk-toolchain/u);
   assert.equal(existsSync(dirname(outputDir)), false);
 });
 
@@ -496,9 +496,9 @@ test("the compiler refuses a product SDK dependency outside its formal source ro
   };
   for (const name of ["Cargo.toml", "crates/aip-protocol/src/lib.rs", "product/release.config.json",
     "product/sdk", "product/tools/version.mjs", "product/tools/build-sdk.mjs", "product/tools/sdk-relocation.mjs", "LICENSE"]) copy(name);
-  const toolchain = join(checkout, "spikes/spike-0-ts/node_modules");
+  const toolchain = join(checkout, "product/sdk-toolchain/node_modules");
   mkdirSync(dirname(toolchain), { recursive: true });
-  symlinkSync(join(repoDir, "spikes/spike-0-ts/node_modules"), toolchain, "dir");
+  symlinkSync(join(repoDir, "product/sdk-toolchain/node_modules"), toolchain, "dir");
   writeFileSync(join(checkout, "product/foreign.ts"), "export const outside = 1;\n");
   const entry = join(checkout, "product/sdk/index.ts");
   writeFileSync(entry, readFileSync(entry, "utf8") + '\nexport { outside } from "../foreign.ts";\n');
@@ -509,4 +509,23 @@ test("the compiler refuses a product SDK dependency outside its formal source ro
   assert.equal(diagnostic.code, "BUILD_FAILED");
   assert.match(diagnostic.msg, /rootDir|TS6059/u);
   assert.equal(existsSync(out), false);
+});
+
+test("the formal compiler builds identical SDK bytes without a historical PoC checkout", () => {
+  const checkout = join(suiteRoot, "formal-toolchain-only");
+  mkdirSync(checkout);
+  for (const name of ["Cargo.toml", "crates/aip-protocol/src/lib.rs", "product/release.config.json",
+    "product/sdk", "product/sdk-toolchain/package.json", "product/sdk-toolchain/package-lock.json",
+    "product/tools/version.mjs", "product/tools/build-sdk.mjs", "product/tools/sdk-relocation.mjs", "LICENSE"]) {
+    const to = join(checkout, name);
+    mkdirSync(dirname(to), { recursive: true });
+    cpSync(join(repoDir, name), to, { recursive: true });
+  }
+  symlinkSync(join(repoDir, "product/sdk-toolchain/node_modules"), join(checkout, "product/sdk-toolchain/node_modules"), "dir");
+  assert.equal(existsSync(join(checkout, "spikes")), false);
+  const out = join(checkout, "bundle");
+  assertCommandOk(run(process.execPath, [join(checkout, "product/tools/build-sdk.mjs"), "--out", out], { cwd: checkout }), "formal independent SDK compiler");
+  const expected = walkFiles(packageDir).sort();
+  assert.deepEqual(walkFiles(out).sort(), expected);
+  for (const name of expected) assert.deepEqual(readFileSync(join(out, name)), readFileSync(join(packageDir, name)), name);
 });

@@ -63,7 +63,7 @@ aip service gen app.aip --wire decimal --out binding.ts --sdk-import @aip/sdk   
 # PGHOST 같은 PG* 환경 변수가 있는 셸에서도 된다: release 의존 그래프에 테스트 DB 안전장치(aip-test-support)가 없다.
 # 테스트 빌드(cargo test)는 여전히 PG* 변수를 거부한다(`PGHOST must be unset`).
 cargo build -p aip-cli --release
-npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund    # SDK 빌드 도구. 없으면 package.mjs가 SDK_TOOLCHAIN_MISSING으로 멈춘다
+npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund    # SDK 빌드 도구. 없으면 package.mjs가 SDK_TOOLCHAIN_MISSING으로 멈춘다
 node product/tools/package.mjs --out ./artifact --profile release          # 새 디렉터리여야 한다
 ```
 

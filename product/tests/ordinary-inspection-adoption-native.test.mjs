@@ -106,7 +106,7 @@ c.apply({apply:"Inspection.correct",target,values:{inspector:"not-a-uuid"},expec
 // @ts-expect-error revision is necessary
 c.apply({apply:"Inspection.correct",target,values:{condition_note:"new"}});
 `;
-      const compiler=join(root,"spikes/spike-0-ts/node_modules/.bin/tsc");
+      const compiler=join(root,"product/sdk-toolchain/node_modules/.bin/tsc");
       const flags=["--strict","--noEmit","--module","nodenext","--moduleResolution","nodenext","--target","esnext","--allowImportingTsExtensions","--skipLibCheck"];
       writeFileSync(join(consumer,"positive.ts"),sourceText);run(compiler,[...flags,"positive.ts"],{cwd:consumer});
       writeFileSync(join(consumer,"negative.ts"),sourceText.replaceAll("@ts-expect-error","negative control"));

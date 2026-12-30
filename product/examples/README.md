@@ -16,7 +16,7 @@ node product/tools/package.mjs --manifest product/examples/folder-notes --valida
 패키지를 만들 때는 SDK 빌드 도구를 한 번 설치하고 **존재하지 않는 앱 밖 출력 경로**를 지정한다.
 
 ```sh
-npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund
 node product/tools/package.mjs --manifest product/examples/event-checkin --out /absolute/new-event-bundle
 node product/tools/package.mjs --manifest product/examples/folder-notes --out /absolute/new-folder-bundle
 ```

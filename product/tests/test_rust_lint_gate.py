@@ -17,7 +17,7 @@ class RustLintGateTest(unittest.TestCase):
     def run_gate(self, fail=(), locator_enabled=True, runtime_stop=True, through_sdk=False, fail_python="", rustc_version=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name in ("tools", "scripts", "bin", "spikes/spike-0-ts/node_modules/.bin"):
+            for name in ("tools", "scripts", "bin", "spikes/spike-0-ts/node_modules/.bin", "product/sdk-toolchain/node_modules/.bin"):
                 (root / name).mkdir(parents=True)
             for name in ("tools/verify.sh", "scripts/verify-safe-locator.sh", "scripts/rust-toolchain.sh", "rust-toolchain.toml"):
                 shutil.copyfile(ROOT / name, root / name)
@@ -76,6 +76,7 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
     receipt.write(json.dumps(["prototype-binary", os.environ.get("AIP_PROTOTYPE_BINARY", "")]) + "\\n")
 ''')
             (root / "spikes/spike-0-ts/node_modules/.bin/tsc").touch(mode=0o755)
+            (root / "product/sdk-toolchain/node_modules/.bin/tsc").touch(mode=0o755)
             env = {**os.environ, "PATH": str(root / "bin") + os.pathsep + os.environ["PATH"],
                    "FAIL_STAGES": json.dumps(fail), "FAIL_PYTHON_SUBSTR": fail_python, "RECEIPT": str(root / "receipt"),
                    "RUNTIME_STOP": "1" if runtime_stop else "0", "NONCARGO_RECEIPT": str(root / "noncargo"),

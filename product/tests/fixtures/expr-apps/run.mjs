@@ -25,7 +25,7 @@ import { cleanupUnit, runUnitSequence } from "./lib/unit-lifecycle.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../../..");
-const tsc = join(root, "spikes/spike-0-ts/node_modules/.bin/tsc");
+const tsc = join(root, "product/sdk-toolchain/node_modules/.bin/tsc");
 
 // 로컬 셸의 PGHOST·PGPORT가 psql·테스트 DSN 검증을 오염시키지 않게 한다.
 for (const key of Object.keys(process.env)) if (key.startsWith("PG")) delete process.env[key];
@@ -198,7 +198,7 @@ async function runUnit(unit, ctx) {
       copyFileSync(join(here, "lib/check.ts"), join(dir, "check.ts"));
       copyFileSync(join(appDir, unit.scenario), join(dir, unit.scenario));
       const compiled = run(tsc, ["--strict", "--target", "ES2022", "--module", "NodeNext", "--moduleResolution", "NodeNext",
-        "--types", "node", "--typeRoots", join(root, "spikes/spike-0-ts/node_modules/@types"), "--outDir", dir,
+        "--types", "node", "--typeRoots", join(root, "product/sdk-toolchain/node_modules/@types"), "--outDir", dir,
         join(dir, "binding.ts"), join(dir, "check.ts"), join(dir, unit.scenario)], { cwd: sdk, allowFail: true });
       if (compiled.status !== 0) {
         out.push({ unit: label, status: "FAIL", name: "typescript-typecheck", detail: `${compiled.stdout}${compiled.stderr}`.trim().split("\n").slice(0, 8).join(" | ") });
@@ -257,7 +257,7 @@ try {
   const targetDir = process.env.CARGO_TARGET_DIR ?? join(root, "target");
   const binary = process.env.AIP_BIN ?? join(targetDir, "debug/aip");
   if (!existsSync(binary)) run("cargo", ["build", "-p", "aip-cli", "--bin", "aip"], { timeout: 600_000 });
-  assert.ok(existsSync(tsc), `${tsc} 없음: npm ci --prefix spikes/spike-0-ts --ignore-scripts 필요`);
+  assert.ok(existsSync(tsc), `${tsc} 없음: npm ci --prefix product/sdk-toolchain --ignore-scripts 필요`);
   const revision = run("git", ["rev-parse", "HEAD"]);
   const dirty = Boolean(run("git", ["status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"]));
   const binarySha256 = await fileSha256(binary);

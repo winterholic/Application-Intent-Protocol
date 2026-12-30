@@ -30,14 +30,14 @@ function fixture(t, mutation = "none", realBuilder = false) {
       if (existsSync(join(repo, directory, part))) copy(join(directory, part));
     }
   }
-  for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "prototype/src/schema_catalog.sql", "spikes/spike-v1-fixture/fixture/recruitment.aip", "prototype/example", "product/sdk", "product/tools", "product/release.config.json", "LICENSE"]) copy(name);
+  for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/aip-cli/build.rs", "prototype/src/schema_catalog.sql", "spikes/spike-v1-fixture/fixture/recruitment.aip", "prototype/example", "product/sdk", "product/tools", "product/release.config.json", "LICENSE"]) copy(name);
   for (const name of FORMAL_ARTIFACT_SOURCE_FILES) copy(name);
   mkdirSync(join(root, "target/debug"), { recursive: true });
   writeFileSync(join(root, "target/debug/aip"), "fixture executable\n");
   chmodSync(join(root, "target/debug/aip"), 0o755);
   if (realBuilder) {
-    mkdirSync(join(root, "spikes/spike-0-ts"), { recursive: true });
-    symlinkSync(join(repo, "spikes/spike-0-ts/node_modules"), join(root, "spikes/spike-0-ts/node_modules"), "dir");
+    mkdirSync(join(root, "product/sdk-toolchain"), { recursive: true });
+    symlinkSync(join(repo, "product/sdk-toolchain/node_modules"), join(root, "product/sdk-toolchain/node_modules"), "dir");
   } else {
     // A controlled build subprocess makes concurrent edits deterministic without changing the shared checkout.
     writeFileSync(join(root, "product/tools/build-sdk.mjs"), `
@@ -59,8 +59,8 @@ if (mutation === "crypto") writeFileSync("crates/aip-crypto/src/lib.rs", "change
 if (mutation === "crypto-add") writeFileSync("crates/aip-crypto/src/new_source.rs", "added product input\\n");
 if (mutation === "protocol") writeFileSync("crates/aip-protocol/src/lib.rs", "changed protocol input\\n");
 if (mutation === "cli-build") writeFileSync("crates/aip-cli/build.rs", "changed build input\\n");
-if (mutation === "sdk-pin") writeFileSync("spikes/spike-0-ts/package.json", "changed compiler pin\\n");
-if (mutation === "sdk-lock") writeFileSync("spikes/spike-0-ts/package-lock.json", "changed compiler lock\\n");
+if (mutation === "sdk-pin") writeFileSync("product/sdk-toolchain/package.json", "changed compiler pin\\n");
+if (mutation === "sdk-lock") writeFileSync("product/sdk-toolchain/package-lock.json", "changed compiler lock\\n");
 if (mutation === "sdk-compatibility") writeFileSync("product/sdk/compatibility.ts", "changed compatibility source\\n");
 if (mutation === "sdk-add") writeFileSync("product/sdk/added.ts", "export const added = true;\\n");
 if (mutation === "sdk-nested-add") { mkdirSync("product/sdk/nested"); writeFileSync("product/sdk/nested/added.ts", "export const added = true;\\n"); }
@@ -233,7 +233,7 @@ test("product source inventory includes production crypto, CLI build script and 
   assert.equal(result.status, 0, result.stderr);
   const sourceManifest = readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8");
   for (const path of ["crates/aip-crypto/Cargo.toml", "crates/aip-crypto/src/lib.rs", "crates/aip-cli/build.rs", "crates/aip-protocol/Cargo.toml", "crates/aip-protocol/src/lib.rs",
-    "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts", "product/tools/sdk-relocation.mjs"]) {
+    "product/sdk-toolchain/package.json", "product/sdk-toolchain/package-lock.json", "product/sdk/compatibility.ts", "product/tools/sdk-relocation.mjs"]) {
     const actual = createHash("sha256").update(readFileSync(join(root, path))).digest("hex");
     assert.ok(sourceManifest.includes(`${actual}  ${path}\n`), path);
   }
@@ -253,8 +253,8 @@ for (const [mutation, culprit] of [
   ["crypto-add", "crates/aip-crypto/src/new_source.rs"],
   ["protocol", "crates/aip-protocol/src/lib.rs"],
   ["cli-build", "crates/aip-cli/build.rs"],
-  ["sdk-pin", "spikes/spike-0-ts/package.json"],
-  ["sdk-lock", "spikes/spike-0-ts/package-lock.json"],
+  ["sdk-pin", "product/sdk-toolchain/package.json"],
+  ["sdk-lock", "product/sdk-toolchain/package-lock.json"],
   ["sdk-compatibility", "product/sdk/compatibility.ts"],
   ["sdk-add", "product/sdk/added.ts"],
   ["sdk-nested-add", "product/sdk/nested/added.ts"],
@@ -296,7 +296,7 @@ test("missing canonical starter definition preserves the existing example failur
 });
 
 for (const missing of ["Cargo.lock", "rust-toolchain.toml", ...FORMAL_ARTIFACT_SOURCE_FILES.filter(name => name.startsWith("engine/") || name.startsWith("product/examples/default-starter/extensions/")), "crates/aip-cli/Cargo.toml",
-  "crates/aip-crypto/Cargo.toml", "crates/aip-protocol/Cargo.toml", "crates/aip-protocol/src/lib.rs", "crates/aip-cli/build.rs", "spikes/spike-0-ts/package.json", "spikes/spike-0-ts/package-lock.json", "product/sdk/compatibility.ts", "product/tools/sdk-relocation.mjs"]) {
+  "crates/aip-crypto/Cargo.toml", "crates/aip-protocol/Cargo.toml", "crates/aip-protocol/src/lib.rs", "crates/aip-cli/build.rs", "product/sdk-toolchain/package.json", "product/sdk-toolchain/package-lock.json", "product/sdk/compatibility.ts", "product/tools/sdk-relocation.mjs"]) {
   test(`missing source input ${missing} fails before starting the SDK build`, (t) => {
     const root = fixture(t, "edit");
     const original = readFileSync(join(root, "product/sdk/index.ts"), "utf8");

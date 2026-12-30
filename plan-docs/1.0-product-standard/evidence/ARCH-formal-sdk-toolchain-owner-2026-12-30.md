@@ -1,0 +1,29 @@
+# ARCH — Formal product TypeScript SDK toolchain ownership (2026-12-30)
+
+## Scope and acceptance
+The shipped product SDK previously resolved TypeScript from `spikes/spike-0-ts/node_modules/.bin/tsc`, coupling the normal product builder and product consumer tests to the historical TypeScript/PostgreSQL experiment package. The new private dev-only `product/sdk-toolchain` owns the compiler and Node test types. This is a build-input boundary, not a change to SDK wire or runtime behavior, package version, package exports, or product contract. Its lock is a normal npm-generated lock, not hand-invented pins.
+
+- Compiler remains exactly TypeScript 7.0.2, `@types/node` exactly 26.6.3, and transitive `undici-types` exactly 8.9.0. All 23 nonroot lock objects equal their original locked objects in every field (integrity, resolved URL, versions, platforms and flags included); all 20 optional compiler platform packages retained. No pg, PoC CLI, or runtime dependency in this private package.
+- Formal builder, product smoke and typed consumer tests all use the new toolchain and type roots. Existing historical Spike/prototype installs, tests and selectors are retained, including the separate compiler requirement in full Verify. Product-only application and release package jobs install the formal toolchain, mixed verification jobs install both. The dependency audit retains historical coverage and includes the new formal package.
+- The canonical shared package artifact registry now requires both formal toolchain manifests. Both product and app packaging take input snapshots before/after build; missing or concurrently changed formal manifests are rejected. The old compiler pin is no longer a required product source input. Application snapshot keeps historical source breadth and product/source checksum semantics; this work does not remove the seven legacy compatibility wrapper source inventories.
+- The setup instruction points to the formal toolchain with unchanged SDK_TOOLCHAIN_MISSING classification; published SDK name, contents and artifact filename are unchanged.
+
+## Actual verified evidence
+Environment: Node v24.24.0, npm 11.21.3, Linux local cached npm install. No registry download or third-party model. Exact source checkpoint 96c68cc6b136f0cf31002a8c1348cc718a56009d (tree 915c5bb78dec9f6f5f582b4c48dc3e9f818def8e); final composition onto f1d002984e7cf1cb2153934d7ef810d9807af885 changes only these same 42 source paths plus this evidence document. The intervening six static extractor/doc paths are disjoint.
+
+| Check | Result |
+|---|---|
+| Actual npm `install --package-lock-only --offline --ignore-scripts --no-audit --no-fund` then `ci --offline --ignore-scripts --no-audit --no-fund` | PASS; 4 local installed packages, 23 exact retained nonroot lock objects, 20 optional platform objects; tsc --version 7.0.2 |
+| Actual old vs new compiler build with same product source; repeat after adding exact Node types | PASS; all 37 output file paths and bytes equal; actual old/new/new-types npm pack tarballs all SHA256 6cdd4e12c03fc29e0ea12fb5f581edced5b65a0cdbd35139283906e9cc233b59 |
+| `node --test product/tests/sdk-package.test.mjs` | PASS 9/9; includes new actual independent checkout without any spikes directory, complete byte comparison, strict installed declarations, managed consumer real local HTTP, and missing compiler/outside-root refusal |
+| `node --test --test-concurrency=1 product/tests/package-boundaries.test.mjs product/tests/app-package.test.mjs` | PASS 186/186; prior 182 retained plus both missing/change cases for two new formal pins; actual SDK tarball and checksum validation; preserved existing historic compatibility mutation checks |
+| `python -m unittest product.tests.test_rust_lint_gate -v` | PASS 17/17; Verify orchestration mocks, not actual full Rust/DB/worker tests. First read-only invocation could not create temporary directories; rerun with isolated writable temporary dirs all passed. |
+| Actual `product/sdk-toolchain/node_modules/.bin/tsc --noEmit --strict --target esnext --module nodenext --moduleResolution nodenext --allowImportingTsExtensions --skipLibCheck --types node --typeRoots product/sdk-toolchain/node_modules/@types product/sdk/index.ts` | PASS |
+| Workflow YAML parse and bash -n for Verify/dependency/release/macOS smoke helpers | PASS, structural syntax only |
+
+The initial isolated builder probe omitted the real formal protocol source and correctly returned BAD_RELEASE_CONFIG; rerun added the exact protocol input, then actual full parity above succeeded.
+
+Exact lock/receipt digests: new package Git a8beaad4ad30054b59b1398fcbc1d10e4a468b4c, lock Git 6a9fcae94f8bb27fa7f6b33060a3f4f8be459f55. Logs SHA256: lock generation 6352376f9864b5f89f4b2fb8ad7837f4126d4d14e91bb6f9f1384c3af96e484b; offline install 746e0f4befb4e0414b734b740fb4c75d97656e7b1f15c55341cae45cea5343a8; output parity manifest 49c2cf3ec974df4fd2c29e61e59af724f10178c528f39fda36928b98fbec971a; old build 572e4d9d912fdf48bcb5a3100c40f270c02117e28ad8f7da8170c2de1bcfd1e3; final types build b698b6be4d341f88319ac9cf6b93b2a4824a7f0fc56b6e6c99e0bf33b83fae0d; SDK package 644be61fe1168765522c9cee78916d39b13487e7f7b7c1115190ff406b45a0bb; Verify harness 88b32555d308648064f468ac1808e91baa9ee28b4bda269dadcdf1a762fe7a7c; product/app packages 8ef1c485cd1f6ed2115e90b7800a02ba43c67cb6eceaba3491d5fd24f15c85d9.
+
+## Remaining / not claimed
+Hosted Node 26 and alternate platform install, network npm audit, full native service/managed worker smoke (isolation tooling remains environment-bound), full Verify/RC and release approval are NOT_RUN for this package. No release, publishing, production deployment, public contract/fingerprint changes, historical CI selector removal, or runtime behavior change. Existing mandatory gates remain. The next architecture audit separately evaluates historical wrapper inventory versus actual formal binary dependency graph; no history/test evidence removed here.

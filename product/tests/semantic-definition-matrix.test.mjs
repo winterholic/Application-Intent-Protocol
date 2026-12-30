@@ -387,7 +387,7 @@ void c.read({ read: "Sale", select: ["id"], filter: [{ field: "category.rank", o
 void c.read({ read: "Sale", select: ["id"], filter: [{ field: "category.title", op: "isNull", value: true }] });
 `);
     writeFileSync(join(f.dir, "package.json"), '{"private":true,"type":"module"}\n');
-    run(join(root, "spikes/spike-0-ts/node_modules/.bin/tsc"), ["--noEmit", "--strict", "--target", "esnext", "--module", "nodenext", "--moduleResolution", "nodenext", "--allowImportingTsExtensions", "--skipLibCheck", join(f.dir, "relation.ts")], { cwd: f.dir });
+    run(join(root, "product/sdk-toolchain/node_modules/.bin/tsc"), ["--noEmit", "--strict", "--target", "esnext", "--module", "nodenext", "--moduleResolution", "nodenext", "--allowImportingTsExtensions", "--skipLibCheck", join(f.dir, "relation.ts")], { cwd: f.dir });
     writeFileSync(join(f.dir, "relation.py"), `
 import sys, json
 sys.path.insert(0, ${JSON.stringify(join(root, "product/python"))})
@@ -586,7 +586,7 @@ void c.read({ read: "Article", select: ["id"], filter: [{ field: "body", op: "fu
 void c.read({ read: "Article", select: ["id"], filter: [{ field: "secret", op: "fullText", value: "rust" }] });
 `);
     writeFileSync(join(f.dir, "package.json"), '{"private":true,"type":"module"}\n');
-    run(join(root, "spikes/spike-0-ts/node_modules/.bin/tsc"), ["--noEmit", "--strict", "--target", "esnext", "--module", "nodenext", "--moduleResolution", "nodenext", "--allowImportingTsExtensions", "--skipLibCheck", join(f.dir, "full-text.ts")], { cwd: f.dir });
+    run(join(root, "product/sdk-toolchain/node_modules/.bin/tsc"), ["--noEmit", "--strict", "--target", "esnext", "--module", "nodenext", "--moduleResolution", "nodenext", "--allowImportingTsExtensions", "--skipLibCheck", join(f.dir, "full-text.ts")], { cwd: f.dir });
     writeFileSync(join(f.dir, "full-text.py"), `
 import sys, json
 sys.path.insert(0, ${JSON.stringify(join(root, "product/python"))})

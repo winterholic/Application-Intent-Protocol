@@ -154,7 +154,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+          npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund
           node product/tools/package.mjs --profile release --out "$RUNNER_TEMP/bundle"
           (cd "$RUNNER_TEMP/bundle" && shasum -a 256 -c SHA256SUMS)
           scripts/package-cli-archive.sh "$RUNNER_TEMP/bundle" "${{ matrix.target }}" "$RUNNER_TEMP/archive"
@@ -183,7 +183,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+          npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund
           node --test product/tests/sdk-package.test.mjs
           node product/tools/build-sdk.mjs --out "$RUNNER_TEMP/sdk"
           mkdir -p "$RUNNER_TEMP/npm-dist"

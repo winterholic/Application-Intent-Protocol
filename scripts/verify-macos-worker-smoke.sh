@@ -12,8 +12,8 @@ for program in cargo node npm python3 psql; do
     exit 2
   fi
 done
-if [[ ! -x "$repo_dir/spikes/spike-0-ts/node_modules/.bin/tsc" ]]; then
-  echo "Install SDK test dependencies first: npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund" >&2
+if [[ ! -x "$repo_dir/product/sdk-toolchain/node_modules/.bin/tsc" ]]; then
+  echo "Install SDK test dependencies first: npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund" >&2
   exit 2
 fi
 if [[ ! -x /usr/bin/sandbox-exec ]]; then

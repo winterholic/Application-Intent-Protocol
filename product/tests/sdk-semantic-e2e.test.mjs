@@ -199,7 +199,7 @@ test("generated TypeScript SDK preserves nullable, decimal, policy, replay, and 
   try {
     const generated = readFileSync(join(f.dir, "binding.ts"), "utf8");
     writeFileSync(join(sdk.consumer, "binding.ts"), generated);
-    run(join(root, "spikes/spike-0-ts/node_modules/.bin/tsc"), ["--strict", "--target", "ES2022", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--outDir", sdk.consumer, join(sdk.consumer, "binding.ts")], { cwd: sdk.consumer });
+    run(join(root, "product/sdk-toolchain/node_modules/.bin/tsc"), ["--strict", "--target", "ES2022", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--outDir", sdk.consumer, join(sdk.consumer, "binding.ts")], { cwd: sdk.consumer });
     writeFileSync(join(sdk.consumer, "consumer.ts"), `
 import { connect } from "@aip/sdk";
 import { contract } from "./binding.js";
@@ -208,7 +208,7 @@ void client.read({ read: "Record", select: ["id", "note", "amount"] });
 void client.apply({ apply: "Record.edit", target: { ids: ["1"] }, values: { note: null, amount: "1.2300" } }, { key: "typecheck-key-0001" });
 void client.apply({ apply: "Record.edit", target: { ids: ["1"] }, values: { title: "partial" } }, { key: "typecheck-key-0002" });
 `);
-    run(join(root, "spikes/spike-0-ts/node_modules/.bin/tsc"), ["--noEmit", "--strict", "--target", "ES2022", "--module", "NodeNext", "--moduleResolution", "NodeNext", join(sdk.consumer, "consumer.ts")], { cwd: sdk.consumer });
+    run(join(root, "product/sdk-toolchain/node_modules/.bin/tsc"), ["--noEmit", "--strict", "--target", "ES2022", "--module", "NodeNext", "--moduleResolution", "NodeNext", join(sdk.consumer, "consumer.ts")], { cwd: sdk.consumer });
     writeFileSync(join(sdk.consumer, "run.mjs"), `
 import assert from "node:assert/strict";
 import { connect } from "@aip/sdk";
@@ -314,7 +314,7 @@ async function migrationJourney(language) {
       if (language === "ts") {
         const sdk = typescriptSdk ??= await prepareSdk();
         writeFileSync(join(sdk.consumer, "binding.ts"), readFileSync(oldBindingPath, "utf8"));
-        run(join(root, "spikes/spike-0-ts/node_modules/.bin/tsc"), ["--strict", "--target", "ES2022", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--outDir", sdk.consumer, join(sdk.consumer, "binding.ts")], { cwd: sdk.consumer });
+        run(join(root, "product/sdk-toolchain/node_modules/.bin/tsc"), ["--strict", "--target", "ES2022", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--outDir", sdk.consumer, join(sdk.consumer, "binding.ts")], { cwd: sdk.consumer });
         writeFileSync(join(sdk.consumer, "before-migration.mjs"), `
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
@@ -390,7 +390,7 @@ assert rows[0]["owner"] == {"id":"42","org":"red"}, rows[0]
       if (language === "ts") {
         const sdk = typescriptSdk;
         writeFileSync(join(sdk.consumer, "binding-v2.ts"), readFileSync(join(f.dir, "binding-v2.ts"), "utf8"));
-        run(join(root, "spikes/spike-0-ts/node_modules/.bin/tsc"), ["--strict", "--target", "ES2022", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--outDir", sdk.consumer, join(sdk.consumer, "binding.ts"), join(sdk.consumer, "binding-v2.ts")], { cwd: sdk.consumer });
+        run(join(root, "product/sdk-toolchain/node_modules/.bin/tsc"), ["--strict", "--target", "ES2022", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--outDir", sdk.consumer, join(sdk.consumer, "binding.ts"), join(sdk.consumer, "binding-v2.ts")], { cwd: sdk.consumer });
         writeFileSync(join(sdk.consumer, "after-migration.mjs"), `
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

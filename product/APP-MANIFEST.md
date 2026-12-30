@@ -202,7 +202,7 @@ node product/tools/package.mjs --out dist/bundle --profile release
 
 ```sh
 # 최초 한 번 SDK 빌드 도구 준비
-npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund
 
 # manifest 파일 또는 앱 디렉터리. 기본 release, 기존 엔진 target 캐시 재사용
 node product/tools/package.mjs --manifest /path/to/my-app --out /path/to/fresh-bundle
