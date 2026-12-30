@@ -10,6 +10,7 @@
 //!   the tuple is stored and unique instead; a duplicate insert (error 1062) means "this key already has a run".
 //! * A lease epoch only grows. A worker whose lease expired and was taken over finds its epoch stale and every later
 //!   heartbeat, finish, retry or fail of its attempt matches no row.
+use crate::mysql_durable_codec::{after, int, text};
 use aip_execution::durable_admission::{
     JOB_MAX_ATTEMPTS as MAX_ATTEMPTS, JOB_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS, prepare_job, prepare_job_output, run_budget_ms, validate_claim,
 };
@@ -32,46 +33,17 @@ fn db(error: mysql_async::Error) -> Error {
     })
 }
 
-fn text(value: Option<&MyValue>) -> Option<String> {
-    match value? {
-        MyValue::Bytes(bytes) => String::from_utf8(bytes.clone()).ok(),
-        MyValue::Int(n) => Some(n.to_string()),
-        MyValue::UInt(n) => Some(n.to_string()),
-        _ => None,
-    }
-}
-
 // Unlike nullable SQL text, an unreadable or missing column is not absence.
 fn optional_text(value: Option<&MyValue>, field: &str) -> Result<Option<String>, Error> {
-    match value {
-        Some(MyValue::NULL) => Ok(None),
-        Some(MyValue::Bytes(bytes)) => String::from_utf8(bytes.clone()).map(Some).map_err(|_| Error::Database(format!("job row: invalid {field}"))),
-        _ => Err(Error::Database(format!("job row: invalid {field}"))),
-    }
-}
-
-fn int(value: Option<&MyValue>) -> Option<i64> {
-    match value? {
-        MyValue::Int(n) => Some(*n),
-        MyValue::UInt(n) => i64::try_from(*n).ok(),
-        MyValue::Bytes(bytes) => std::str::from_utf8(bytes).ok()?.parse().ok(),
-        _ => None,
-    }
+    crate::mysql_durable_codec::optional_text(value).map_err(|_| Error::Database(format!("job row: invalid {field}")))
 }
 
 fn json(value: Option<&MyValue>, field: &str) -> Result<Value, Error> {
-    let bad = || Error::Database(format!("job row: invalid {field}"));
-    match value {
-        Some(MyValue::Bytes(bytes)) => serde_json::from_slice(bytes).map_err(|_| bad()),
-        _ => Err(bad()),
-    }
+    crate::mysql_durable_codec::json_bytes(value).map_err(|_| Error::Database(format!("job row: invalid {field}")))
 }
 
 fn optional_json(value: Option<&MyValue>, field: &str) -> Result<Option<Value>, Error> {
-    match value {
-        Some(MyValue::NULL) => Ok(None),
-        _ => json(value, field).map(Some),
-    }
+    crate::mysql_durable_codec::optional_json_bytes(value).map_err(|_| Error::Database(format!("job row: invalid {field}")))
 }
 
 fn attempt(value: Option<&MyValue>) -> Result<i32, Error> {
@@ -90,11 +62,6 @@ pub fn job_key_digest(owner: &str, operation: &str, contract: &str, deployment: 
 
 fn parse_id(id: &str) -> Result<String, Error> {
     uuid::Uuid::parse_str(id).map(|id| id.to_string()).map_err(|_| Error::InvalidRun)
-}
-
-/// `now + n milliseconds` on the database clock.
-fn after(ms: &str) -> String {
-    format!("DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ({ms}) * 1000 MICROSECOND)")
 }
 
 #[derive(Clone, Debug)]

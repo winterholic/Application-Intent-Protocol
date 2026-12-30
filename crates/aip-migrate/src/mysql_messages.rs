@@ -12,6 +12,7 @@
 //! * A duplicate insert under the idempotency key is read back with a locking read, because a plain read in a repeatable-read
 //!   transaction would not see the row another transaction just committed.
 pub use aip_execution::durable_admission::MESSAGE_MAX_PAYLOAD_BYTES as MAX_PAYLOAD_BYTES;
+use crate::mysql_durable_codec::{after, int, text};
 use aip_execution::durable_admission::{
     MESSAGE_MAX_DELIVERIES as MAX_DELIVERIES, MESSAGE_MAX_PAGE_SIZE as MAX_PAGE_SIZE, MessageOwnerLimit, prepare_message, validate_message_claim,
     validate_message_nack, validate_message_scope,
@@ -38,31 +39,8 @@ fn db(error: mysql_async::Error) -> Error {
     })
 }
 
-fn text(value: Option<&MyValue>) -> Option<String> {
-    match value? {
-        MyValue::Bytes(bytes) => String::from_utf8(bytes.clone()).ok(),
-        MyValue::Int(n) => Some(n.to_string()),
-        MyValue::UInt(n) => Some(n.to_string()),
-        _ => None,
-    }
-}
-
-fn int(value: Option<&MyValue>) -> Option<i64> {
-    match value? {
-        MyValue::Int(n) => Some(*n),
-        MyValue::UInt(n) => i64::try_from(*n).ok(),
-        MyValue::Bytes(bytes) => std::str::from_utf8(bytes).ok()?.parse().ok(),
-        _ => None,
-    }
-}
-
 fn json(value: Option<&MyValue>) -> Result<Value, Error> {
     text(value).and_then(|text| serde_json::from_str(&text).ok()).ok_or_else(|| Error::Database("message row: invalid payload".into()))
-}
-
-/// `now + n milliseconds` on the database clock.
-fn after(ms: &str) -> String {
-    format!("DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ({ms}) * 1000 MICROSECOND)")
 }
 
 #[derive(Clone, Debug)]

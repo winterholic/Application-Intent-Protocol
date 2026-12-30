@@ -12,6 +12,8 @@ pub mod mysql_catalog;
 #[cfg(feature = "mysql")]
 pub mod mysql_driver;
 #[cfg(feature = "mysql")]
+mod mysql_durable_codec;
+#[cfg(feature = "mysql")]
 pub mod mysql_egress;
 #[cfg(feature = "mysql")]
 pub mod mysql_events;

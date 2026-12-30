@@ -5,6 +5,7 @@
 //! one row per static step, deterministic child keys, an instance lock that other service instances skip, and a signal that
 //! settles the wait in the same transaction that records it. Differences InnoDB needs: lock reads instead of `RETURNING`,
 //! `ROW_COUNT()` after updates, a SHA-256 key digest for the unique job key, and all instants from `UTC_TIMESTAMP(6)`.
+use crate::mysql_durable_codec::{after, int, text};
 use aip_execution::durable_admission::prepare_workflow;
 use aip_execution::durable_lifecycle::{RunReplay, matches_run_scope, signal_not_accepted, signal_replay};
 use aip_execution::workflow::{self as wf, Due, Finish, SignalOutcome, SnapshotRow, Spec, State, Target};
@@ -26,30 +27,8 @@ fn bad(field: &str) -> Error {
     Error::Database(format!("workflow row: invalid {field}"))
 }
 
-fn text(value: Option<&MyValue>) -> Option<String> {
-    match value? {
-        MyValue::Bytes(bytes) => String::from_utf8(bytes.clone()).ok(),
-        MyValue::Int(n) => Some(n.to_string()),
-        MyValue::UInt(n) => Some(n.to_string()),
-        _ => None,
-    }
-}
-
 fn optional_text(value: Option<&MyValue>, field: &str) -> Result<Option<String>, Error> {
-    match value {
-        Some(MyValue::NULL) => Ok(None),
-        Some(MyValue::Bytes(bytes)) => String::from_utf8(bytes.clone()).map(Some).map_err(|_| bad(field)),
-        _ => Err(bad(field)),
-    }
-}
-
-fn int(value: Option<&MyValue>) -> Option<i64> {
-    match value? {
-        MyValue::Int(n) => Some(*n),
-        MyValue::UInt(n) => i64::try_from(*n).ok(),
-        MyValue::Bytes(bytes) => std::str::from_utf8(bytes).ok()?.parse().ok(),
-        _ => None,
-    }
+    crate::mysql_durable_codec::optional_text(value).map_err(|_| bad(field))
 }
 
 fn optional_int(value: Option<&MyValue>, field: &str) -> Result<Option<i64>, Error> {
@@ -60,21 +39,11 @@ fn optional_int(value: Option<&MyValue>, field: &str) -> Result<Option<i64>, Err
 }
 
 fn json(value: Option<&MyValue>, field: &str) -> Result<Value, Error> {
-    match value {
-        Some(MyValue::Bytes(bytes)) => serde_json::from_slice(bytes).map_err(|_| bad(field)),
-        _ => Err(bad(field)),
-    }
+    crate::mysql_durable_codec::json_bytes(value).map_err(|_| bad(field))
 }
 
 fn optional_json(value: Option<&MyValue>, field: &str) -> Result<Option<Value>, Error> {
-    match value {
-        Some(MyValue::NULL) => Ok(None),
-        _ => json(value, field).map(Some),
-    }
-}
-
-fn after(ms: &str) -> String {
-    format!("DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ({ms}) * 1000 MICROSECOND)")
+    crate::mysql_durable_codec::optional_json_bytes(value).map_err(|_| bad(field))
 }
 
 fn parse_id(id: &str) -> Result<String, Error> {

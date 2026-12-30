@@ -4,10 +4,11 @@
 //! claim the pending rows with `FOR UPDATE SKIP LOCKED`, enqueue each job under a key derived
 //! from the row, write the receipt, commit. A crash anywhere leaves either all of it or none of it, concurrent relays never take the
 //! same row, and the receipt's primary key refuses a second dispatch of a row even if a relay is misconfigured.
+use crate::mysql_durable_codec::text;
 use crate::mysql_jobs::MysqlJobStore;
 use aip_execution::{Error, NewRun};
 use mysql_async::prelude::Queryable;
-use mysql_async::{Conn, IsolationLevel, Row, TxOpts, Value as MyValue};
+use mysql_async::{Conn, IsolationLevel, Row, TxOpts};
 
 /// One outbox row as the relay sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,15 +37,6 @@ fn db(error: mysql_async::Error) -> Error {
         mysql_async::Error::Server(server) => format!("mysql errno {}", server.code),
         _ => "mysql connection error".to_string(),
     })
-}
-
-fn text(value: Option<&MyValue>) -> Option<String> {
-    match value? {
-        MyValue::Bytes(bytes) => String::from_utf8(bytes.clone()).ok(),
-        MyValue::Int(n) => Some(n.to_string()),
-        MyValue::UInt(n) => Some(n.to_string()),
-        _ => None,
-    }
 }
 
 #[derive(Clone, Debug)]
