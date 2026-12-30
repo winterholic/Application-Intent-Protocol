@@ -1,12 +1,12 @@
 # AIP (Application Intent Protocol)
 
-> **1.0 상태 (2026-11-21).** 1.0.0 출시 후보를 준비 중이다. 태그와 Release는 아직 없다.
+> **1.0 상태 (2026-12-30).** 1.0.0 출시 후보를 준비 중이다. [최종 출시 기준](plan-docs/1.0-product-standard/06-RELEASE-GATE.md)에 따라 `RELEASE_BLOCKED` 상태이며, 태그와 Release는 아직 없다.
 >
 > - **정식 경로는 `aip service` 제품이다.** 정의는 `.aip`(`resource`·`expose`·`transition`)로 쓰고 `aip service check / gen / init / migrate / serve`로 PostgreSQL 위에서 실행한다. 1.0 문서와 지원 판정은 이 경로 기준이다.
 > - **`.aipoc`(Core)는 PoC다.** `aip check`, `ddl`, `ir` 같은 Core 명령은 남아 있지만 출시 묶음의 지원 대상이 아니고, `run`·`migrate`·`rekey`·`token`은 `--features poc-runtime`으로 따로 빌드해야 동작한다.
-> - **tenant 자동 격리는 1.0에서 제외한다.** Core PoC에만 있고 제품 경로에는 구현이 없다. 조직 경계는 정의의 `rows read when org = actor.org` 같은 조건으로 직접 쓴다.
+> - **tenant 자동 격리는 조건부 지원이다.** 제품 경로의 PostgreSQL에서 운영자가 명시적으로 활성화한 경우에만 지원한다. 적용 범위와 제약은 지원표 13번이 기준이며, 활성화하지 않은 배포의 조직 경계는 정의의 `rows read when org = actor.org` 같은 조건으로 직접 쓴다.
 > - **데이터베이스는 PostgreSQL 17만 지원한다.** MySQL·MariaDB는 출시 묶음에 없다.
-> - 지원 11, 조건부 7, 제외 1로 판정한 [1.0 지원 범위 표](product/SUPPORT.md)가 기준이다. 선언만으로 안 되는 요구는 [표현력 한계와 확장 우회](product/LIMITS.md), 버전·호환은 [호환 표](COMPATIBILITY.md)와 [CHANGELOG](CHANGELOG.md)를 본다.
+> - 지원 11, 조건부 8, 제외 0로 판정한 [1.0 지원 범위 표](product/SUPPORT.md)가 기준이다. 선언만으로 안 되는 요구는 [표현력 한계와 확장 우회](product/LIMITS.md), 버전·호환은 [호환 표](COMPATIBILITY.md)와 [CHANGELOG](CHANGELOG.md)를 본다.
 > - 처음 쓴다면 [시작 가이드](product/GETTING-STARTED.md)에서 빈 디렉터리 하나로 정의 배포부터 SDK 호출까지 따라간다.
 
 프론트엔드가 필요한 데이터와 동작을 정형화해 표현하면 서버가 정책과 계약에 따라 실행하는 프레임워크. 애플리케이션별 백엔드 반복 구현과 프론트·백엔드 계약의 이중 유지보수를 최소화한다.
@@ -19,7 +19,7 @@ AIP는 백엔드 서버를 없애려는 것이 아니다. 기능마다 반복되
 
 2026-10-05 사용자 요청으로 운영 인증·일반 마이그레이션·본 `crates/` 제품 조립을 구현 범위에 포함했다. `aip service`가 검증된 caller 정의와 기존 read/apply·worker·SDK 엔진을 사용한다. 앱마다 새 endpoint를 만드는 구조로 바꾸지 않는다.
 
-- [1.0 지원 범위](product/SUPPORT.md): 지원 11, 조건부 7, 제외 1과 PostgreSQL 17 한정, 공개 count, 계약 헤더 오류 코드.
+- [1.0 지원 범위](product/SUPPORT.md): 지원 11, 조건부 8, 제외 0과 PostgreSQL 17 한정, 공개 count, 계약 헤더 오류 코드.
 - [시작 가이드](product/GETTING-STARTED.md): 빈 디렉터리에서 정의 하나를 배포하고 인증된 읽기·쓰기를 실행하기까지. 명령은 실제 실행해 확인했다.
 - [표현력 한계와 확장 우회](product/LIMITS.md): 앱에서 확인한 E1~E9 표현력 제약, 개선된 제품 경로와 남은 확장 우회 예시.
 - [앱 패키지 설치·변경배포](product/APP-DEPLOY.md), [Docker·네이티브 서비스](product/DOCKER.md), [독립 앱 예제 두 개](product/examples/README.md): 앱별 release 산출물에서 기존 제품 엔진을 실행한다.
