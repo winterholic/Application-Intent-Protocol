@@ -10,6 +10,7 @@
 //!   the tuple is stored and unique instead; a duplicate insert (error 1062) means "this key already has a run".
 //! * A lease epoch only grows. A worker whose lease expired and was taken over finds its epoch stale and every later
 //!   heartbeat, finish, retry or fail of its attempt matches no row.
+use aip_execution::durable_admission::{JOB_MAX_ATTEMPTS as MAX_ATTEMPTS, JOB_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS, prepare_job, prepare_job_output, run_budget_ms, validate_claim};
 use aip_execution::{Claimed, Error, JobResult, Lease, NewRun, QueueScope, Redrive, Rejection, Run, RunSummary};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Row, TxOpts, Value as MyValue};
@@ -17,9 +18,6 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 const LEASE_MS: i64 = 30_000;
-const MAX_PAYLOAD_BYTES: usize = 1 << 20;
-const MAX_TIMEOUT_MS: i64 = 24 * 60 * 60 * 1000;
-const MAX_ATTEMPTS: i32 = 10;
 const STATES: [&str; 6] = ["QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"];
 const ISO: &str = "'%Y-%m-%dT%H:%i:%s.%fZ'";
 
@@ -86,11 +84,6 @@ pub fn job_key_digest(owner: &str, operation: &str, contract: &str, deployment: 
     hex_digest(format!("{owner}\n{operation}\n{contract}\n{deployment}\n{key}").as_bytes())
 }
 
-fn run_budget_ms(timeout_ms: i64, max_attempts: i32, initial_delay_ms: i64) -> i64 {
-    let retry_budget = (1..max_attempts).map(|attempt| (1000_i64.saturating_mul(1_i64 << (attempt - 1).min(15))).min(30_000)).sum::<i64>();
-    initial_delay_ms.saturating_add(timeout_ms.saturating_mul(i64::from(max_attempts))).saturating_add(retry_budget)
-}
-
 fn parse_id(id: &str) -> Result<String, Error> {
     uuid::Uuid::parse_str(id).map(|id| id.to_string()).map_err(|_| Error::InvalidRun)
 }
@@ -143,29 +136,9 @@ impl MysqlJobStore {
     }
 
     pub async fn enqueue<Q: Queryable>(&self, conn: &mut Q, new: NewRun) -> Result<Run, Error> {
-        if new.owner.is_empty()
-            || new.actor <= 0
-            || new.operation.is_empty()
-            || new.contract.is_empty()
-            || new.deployment.is_empty()
-            || new.implementation.is_empty()
-            || new.key.is_empty()
-            || new.key.len() > 256
-            || new.timeout_ms <= 0
-            || new.timeout_ms > MAX_TIMEOUT_MS
-            || new.max_attempts <= 0
-            || new.max_attempts > MAX_ATTEMPTS
-            || new.ttl_ms <= 0
-            || new.delay_ms < 0
-            || new.delay_ms > MAX_TIMEOUT_MS
-        {
-            return Err(Error::InvalidRun);
-        }
-        let input_text = serde_json::to_string(&new.input).map_err(|error| Error::Database(error.to_string()))?;
-        if input_text.len() > MAX_PAYLOAD_BYTES {
-            return Err(Error::PayloadTooLarge);
-        }
-        let input_digest = hex_digest(input_text.as_bytes());
+        let prepared = prepare_job(&new)?;
+        let input_text = prepared.text;
+        let input_digest = prepared.digest;
         let total_ms = run_budget_ms(new.timeout_ms, new.max_attempts, new.delay_ms);
         let key_digest = job_key_digest(&new.owner, &new.operation, &new.contract, &new.deployment, &new.key);
         let table = self.table();
@@ -252,13 +225,7 @@ impl MysqlJobStore {
 
     /// `claim_with_priorities` restricted to one queue (JOB-12); see `aip_execution::Store::claim_scoped`.
     pub async fn claim_scoped(&self, conn: &mut Conn, worker: &str, priorities: &[(String, i32)], scope: &QueueScope) -> Result<Claimed, Error> {
-        let (scoped, _) = scope.parts();
-        if scoped.len() > 1024 || scoped.iter().any(|o| o.is_empty() || o.contains('\0')) {
-            return Err(Error::InvalidRun);
-        }
-        if worker.is_empty() || worker.len() > 256 || priorities.len() > 1024 || priorities.iter().any(|(_, level)| !(0..=2).contains(level)) {
-            return Err(Error::InvalidRun);
-        }
+        validate_claim(worker, priorities, scope)?;
         // InnoDB explicitly rolls back the entire victim transaction on 1213.
         // Retry only that acknowledged abort, never a connection error or an
         // unknown COMMIT outcome. Each attempt takes a fresh transaction.
@@ -443,10 +410,7 @@ impl MysqlJobStore {
     }
 
     pub async fn finish<Q: Queryable>(&self, conn: &mut Q, lease: &Lease, output: Value) -> Result<bool, Error> {
-        let output = serde_json::to_string(&output).map_err(|error| Error::Database(error.to_string()))?;
-        if output.len() > MAX_PAYLOAD_BYTES {
-            return Err(Error::PayloadTooLarge);
-        }
+        let output = prepare_job_output(&output)?;
         let sql = format!(
             "UPDATE {} SET state = 'SUCCEEDED', output = {}, error = NULL, lease_owner = NULL, lease_until = NULL, result_expires_at = {} WHERE {}",
             self.table(),
@@ -463,8 +427,10 @@ impl MysqlJobStore {
     pub async fn finish_or_fail_oversized<Q: Queryable>(&self, conn: &mut Q, lease: &Lease, output: Value) -> Result<Option<&'static str>, Error> {
         match self.finish(conn, lease, output).await {
             Ok(changed) => Ok(changed.then_some("SUCCEEDED")),
-            Err(Error::PayloadTooLarge) => self.fail(conn, lease, "WIRE.OUTPUT_TOO_LARGE").await.map(|changed| changed.then_some("FAILED")),
-            Err(error) => Err(error),
+            Err(error) => match error.output_failure_code() {
+                Some(code) => self.fail(conn, lease, code).await.map(|changed| changed.then_some("FAILED")),
+                None => Err(error),
+            },
         }
     }
 

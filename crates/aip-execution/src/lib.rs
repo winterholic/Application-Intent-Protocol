@@ -1,5 +1,7 @@
 mod jobs;
 
+pub mod durable_admission;
+
 pub use jobs::{Claimed, Error, JOB_STATE_QUEUED, JobResult, Lease, NewRun, QueueScope, Redrive, Rejection, Run, RunSummary, Store, ddl};
 
 pub mod file_policy;

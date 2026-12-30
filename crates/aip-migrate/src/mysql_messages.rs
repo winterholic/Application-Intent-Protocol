@@ -15,15 +15,9 @@ use aip_execution::messages::{DeadLetter, DeadLetterPage, Error, Message, Messag
 use mysql_async::Value as MyValue;
 use mysql_async::prelude::Queryable;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
+use aip_execution::durable_admission::{MESSAGE_MAX_DELIVERIES as MAX_DELIVERIES, MESSAGE_MAX_PAGE_SIZE as MAX_PAGE_SIZE, MessageOwnerLimit, prepare_message, validate_message_claim, validate_message_nack, validate_message_scope};
+pub use aip_execution::durable_admission::MESSAGE_MAX_PAYLOAD_BYTES as MAX_PAYLOAD_BYTES;
 
-pub const MAX_PAYLOAD_BYTES: usize = 512 << 10;
-const MAX_TTL_MS: i64 = 365 * 24 * 60 * 60 * 1000;
-const MAX_DELAY_MS: i64 = 24 * 60 * 60 * 1000;
-const MAX_LEASE_MS: i64 = 24 * 60 * 60 * 1000;
-const MIN_LEASE_MS: i64 = 100;
-const MAX_DELIVERIES: i32 = 100;
-const MAX_PAGE_SIZE: i64 = 1_000;
 const MAX_DLQ_PAGE_BYTES: usize = 1 << 20;
 /// A claim that loses its candidate to another claimer looks again this many times before it reports an empty queue.
 const CLAIM_ATTEMPTS: usize = 8;
@@ -114,12 +108,9 @@ impl MysqlMessageStore {
 
     /// Inserts a message. The idempotency key is scoped to `(owner, queue)` and a replay must carry the same JSON payload.
     pub async fn enqueue<Q: Queryable>(&self, conn: &mut Q, new: NewMessage) -> Result<Message, Error> {
-        validate_message(&new)?;
-        let payload = serde_json::to_string(&new.payload).map_err(|error| Error::Database(error.to_string()))?;
-        if payload.len() > MAX_PAYLOAD_BYTES {
-            return Err(Error::PayloadTooLarge);
-        }
-        let digest: String = Sha256::digest(payload.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
+        let prepared = prepare_message(&new, MessageOwnerLimit::Mysql)?;
+        let payload = prepared.text;
+        let digest = prepared.digest;
         let table = self.table();
         let id = uuid::Uuid::new_v4().to_string();
         // Only a duplicate-key error is eligible for replay. INSERT IGNORE
@@ -205,9 +196,7 @@ impl MysqlMessageStore {
         transactional: bool,
     ) -> Result<Option<MessageLease>, Error> {
         validate_scope(owner, queue)?;
-        if !valid_worker(worker) || !(MIN_LEASE_MS..=MAX_LEASE_MS).contains(&lease_ms) {
-            return Err(Error::InvalidLease);
-        }
+        validate_message_claim(worker, lease_ms)?;
         let table = self.table();
         // The indexed equality narrows the scan; binary equality preserves the exact scope
         // even with PAD SPACE collations. In autocommit, SELECT locks would be released before CAS.
@@ -364,13 +353,7 @@ impl MysqlMessageStore {
     }
 
     async fn nack_with_delay<Q: Queryable>(&self, conn: &mut Q, lease: &MessageLease, error: &str, delay_ms: Option<i64>) -> Result<bool, Error> {
-        if error.is_empty()
-            || error.len() > 512
-            || error.chars().any(char::is_control)
-            || delay_ms.is_some_and(|ms| !(0..=MAX_DELAY_MS).contains(&ms))
-        {
-            return Err(Error::InvalidMessage);
-        }
+        validate_message_nack(error, delay_ms)?;
         let sql = format!(
             "UPDATE {} SET state = CASE WHEN deliveries >= max_deliveries THEN 'DEAD' ELSE 'READY' END, \
                available_at = CASE WHEN deliveries >= max_deliveries THEN available_at ELSE {} END, \
@@ -545,36 +528,8 @@ pub(crate) fn message_store_ddl(meta_schema: &str) -> String {
     )
 }
 
-fn validate_message(message: &NewMessage) -> Result<(), Error> {
-    validate_scope(&message.owner, &message.queue)?;
-    if !valid_key(&message.key)
-        || !(1..=MAX_DELIVERIES).contains(&message.max_deliveries)
-        || !(1..=MAX_TTL_MS).contains(&message.ttl_ms)
-        || !(0..=MAX_DELAY_MS).contains(&message.delay_ms)
-    {
-        return Err(Error::InvalidMessage);
-    }
-    Ok(())
-}
-
 fn validate_scope(owner: &str, queue: &str) -> Result<(), Error> {
-    if !valid_owner(owner) || !valid_queue(queue) { Err(Error::InvalidMessage) } else { Ok(()) }
-}
-
-fn valid_owner(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 255 && !value.chars().any(char::is_control)
-}
-
-fn valid_queue(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 128 && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-}
-
-fn valid_key(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 256 && !value.chars().any(char::is_control)
-}
-
-fn valid_worker(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 256 && !value.chars().any(char::is_control)
+    validate_message_scope(owner, queue, MessageOwnerLimit::Mysql)
 }
 
 fn parse_id(value: &str) -> Result<String, Error> {

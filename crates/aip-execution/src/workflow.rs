@@ -9,6 +9,7 @@
 //!
 //! This module holds the pure decision logic (`plan`) and the PostgreSQL store. The host adds what needs runtime facts:
 //! principal and deployment checks, authorization of each child and the actual enqueue.
+use crate::durable_admission::prepare_workflow;
 use crate::jobs::{Error, NewRun, Run, Store as JobStore};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -658,26 +659,7 @@ impl Store {
     /// Accepts a workflow: the parent job row (running under the marker lease, never claimed) plus one row per static step.
     /// Idempotent on the same key as an ordinary job; a different request under the key is a conflict.
     pub async fn start(&self, client: &impl GenericClient, new: NewRun, spec: &Spec) -> Result<Run, Error> {
-        if new.owner.is_empty()
-            || new.actor <= 0
-            || new.operation.is_empty()
-            || new.contract.is_empty()
-            || new.deployment.is_empty()
-            || new.key.is_empty()
-            || new.key.len() > 256
-            || new.ttl_ms <= 0
-            || new.delay_ms != 0
-            || [&new.owner, &new.operation, &new.contract, &new.deployment, &new.key].iter().any(|value| value.contains('\0'))
-            || !crate::messages::valid_message_payload(&new.input)
-            || !crate::messages::valid_message_payload(&new.grant)
-        {
-            return Err(Error::InvalidRun);
-        }
-        let input_bytes = serde_json::to_vec(&new.input).map_err(|error| Error::Database(error.to_string()))?;
-        if input_bytes.len() > 1 << 20 {
-            return Err(Error::PayloadTooLarge);
-        }
-        let input_digest: String = Sha256::digest(&input_bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+        let input_digest = prepare_workflow(&new)?.digest;
         let jobs = self.jobs();
         let id = Uuid::new_v4();
         let inserted = client

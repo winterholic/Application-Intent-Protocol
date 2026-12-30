@@ -10,9 +10,7 @@ use aip_execution::{Error, NewRun, Run};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Row, Value as MyValue};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
-
-const MAX_PAYLOAD_BYTES: usize = 1 << 20;
+use aip_execution::durable_admission::prepare_workflow;
 /// Far future for `LEAST`: DATETIME(6) cannot hold infinity.
 const NEVER: &str = "'9999-12-31 23:59:59.999999'";
 
@@ -158,23 +156,9 @@ impl MysqlWorkflowStore {
     /// Accepts a workflow: the parent job row plus one row per static step. A repeated key converges on the same run when the
     /// request is the same one and conflicts otherwise.
     pub async fn start<Q: Queryable>(&self, conn: &mut Q, new: NewRun, spec: &Spec) -> Result<Run, Error> {
-        if new.owner.is_empty()
-            || new.actor <= 0
-            || new.operation.is_empty()
-            || new.contract.is_empty()
-            || new.deployment.is_empty()
-            || new.key.is_empty()
-            || new.key.len() > 256
-            || new.ttl_ms <= 0
-            || new.delay_ms != 0
-        {
-            return Err(Error::InvalidRun);
-        }
-        let input_text = serde_json::to_string(&new.input).map_err(|error| Error::Database(error.to_string()))?;
-        if input_text.len() > MAX_PAYLOAD_BYTES {
-            return Err(Error::PayloadTooLarge);
-        }
-        let input_digest: String = Sha256::digest(input_text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
+        let prepared = prepare_workflow(&new)?;
+        let input_text = prepared.text;
+        let input_digest = prepared.digest;
         let key_digest = crate::mysql_jobs::job_key_digest(&new.owner, &new.operation, &new.contract, &new.deployment, &new.key);
         let jobs = self.jobs();
         let id = uuid::Uuid::new_v4().to_string();

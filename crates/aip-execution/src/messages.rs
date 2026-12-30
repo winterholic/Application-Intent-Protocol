@@ -1,19 +1,13 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
+use crate::durable_admission::{MESSAGE_MAX_DELIVERIES as MAX_DELIVERIES, MESSAGE_MAX_PAGE_SIZE as MAX_PAGE_SIZE, MessageOwnerLimit, prepare_message, validate_message_claim, validate_message_nack, validate_message_scope};
+use crate::durable_admission::MESSAGE_MAX_DELAY_MS as MAX_DELAY_MS;
 use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc};
 use tokio_postgres::GenericClient;
 use uuid::Uuid;
 
 const TABLE: &str = "aip_messages";
-const MAX_PAYLOAD_BYTES: usize = 512 << 10;
-const MAX_TTL_MS: i64 = 365 * 24 * 60 * 60 * 1000;
-const MAX_DELAY_MS: i64 = 24 * 60 * 60 * 1000;
-const MAX_LEASE_MS: i64 = 24 * 60 * 60 * 1000;
-const MIN_LEASE_MS: i64 = 100;
-const MAX_DELIVERIES: i32 = 100;
 const MAX_POLL_WAIT_MS: i64 = 30_000;
-const MAX_PAGE_SIZE: i64 = 1_000;
 const MAX_DLQ_PAGE_BYTES: i64 = 1 << 20;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,15 +48,7 @@ impl MessageStore {
     /// Inserts a message in the caller's transaction. The idempotency key is
     /// scoped to `(owner, queue)` and a replay must carry the same JSON payload.
     pub async fn enqueue(&self, client: &impl GenericClient, new: NewMessage) -> Result<Message, Error> {
-        validate_message(&new)?;
-        if !valid_message_payload(&new.payload) {
-            return Err(Error::InvalidMessage);
-        }
-        let payload_bytes = serde_json::to_vec(&new.payload).map_err(|error| Error::Database(error.to_string()))?;
-        if payload_bytes.len() > MAX_PAYLOAD_BYTES {
-            return Err(Error::PayloadTooLarge);
-        }
-        let digest = digest(&payload_bytes);
+        let digest = prepare_message(&new, MessageOwnerLimit::Postgres)?.digest;
         let table = self.table();
         let id = Uuid::new_v4();
         let inserted = client
@@ -104,9 +90,7 @@ impl MessageStore {
         lease_ms: i64,
     ) -> Result<Option<MessageLease>, Error> {
         validate_scope(owner, queue)?;
-        if !valid_worker(worker) || !(MIN_LEASE_MS..=MAX_LEASE_MS).contains(&lease_ms) {
-            return Err(Error::InvalidLease);
-        }
+        validate_message_claim(worker, lease_ms)?;
         let table = self.table();
         client
             .execute(
@@ -230,13 +214,7 @@ impl MessageStore {
     }
 
     async fn nack_with_delay(&self, client: &impl GenericClient, lease: &MessageLease, error: &str, delay_ms: Option<i64>) -> Result<bool, Error> {
-        if error.is_empty()
-            || error.len() > 512
-            || error.chars().any(char::is_control)
-            || delay_ms.is_some_and(|ms| !(0..=MAX_DELAY_MS).contains(&ms))
-        {
-            return Err(Error::InvalidMessage);
-        }
+        validate_message_nack(error, delay_ms)?;
         let id = parse_lease_id(&lease.id)?;
         let token = parse_lease_id(&lease.token)?;
         let table = self.table();
@@ -581,20 +559,8 @@ pub(crate) fn valid_message_payload(payload: &Value) -> bool {
     }
 }
 
-fn validate_message(message: &NewMessage) -> Result<(), Error> {
-    validate_scope(&message.owner, &message.queue)?;
-    if !valid_key(&message.key)
-        || !(1..=MAX_DELIVERIES).contains(&message.max_deliveries)
-        || !(1..=MAX_TTL_MS).contains(&message.ttl_ms)
-        || !(0..=MAX_DELAY_MS).contains(&message.delay_ms)
-    {
-        return Err(Error::InvalidMessage);
-    }
-    Ok(())
-}
-
 fn validate_scope(owner: &str, queue: &str) -> Result<(), Error> {
-    if !valid_owner(owner) || !valid_queue(queue) { Err(Error::InvalidMessage) } else { Ok(()) }
+    validate_message_scope(owner, queue, MessageOwnerLimit::Postgres)
 }
 
 fn valid_schema(value: &str) -> bool {
@@ -604,30 +570,8 @@ fn valid_schema(value: &str) -> bool {
         && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-fn valid_owner(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 512 && !value.chars().any(char::is_control)
-}
-
-fn valid_queue(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 128 && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-}
-
-fn valid_key(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 256 && !value.chars().any(char::is_control)
-}
-
-fn valid_worker(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 256 && !value.chars().any(char::is_control)
-}
-
 fn valid_provider_name(value: &str) -> bool {
     !value.is_empty() && value.len() <= 64 && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-}
-
-fn digest(payload: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(payload);
-    format!("{:x}", hash.finalize())
 }
 
 fn parse_id(value: &str) -> Result<Uuid, Error> {

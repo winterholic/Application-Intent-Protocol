@@ -1,14 +1,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
+use crate::durable_admission::{JOB_MAX_ATTEMPTS as MAX_ATTEMPTS, JOB_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS, prepare_job, prepare_job_output, run_budget_ms, validate_claim};
 use tokio_postgres::GenericClient;
 use uuid::Uuid;
 
 const TABLE: &str = "aip_jobs";
 const LEASE_MS: i64 = 30_000;
-const MAX_PAYLOAD_BYTES: usize = 1 << 20;
-const MAX_TIMEOUT_MS: i64 = 24 * 60 * 60 * 1000;
-const MAX_ATTEMPTS: i32 = 10;
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -54,33 +51,7 @@ impl Store {
     }
 
     pub async fn enqueue(&self, client: &impl GenericClient, new: NewRun) -> Result<Run, Error> {
-        if new.owner.is_empty()
-            || new.actor <= 0
-            || new.operation.is_empty()
-            || new.contract.is_empty()
-            || new.deployment.is_empty()
-            || new.implementation.is_empty()
-            || new.key.is_empty()
-            || new.key.len() > 256
-            || new.timeout_ms <= 0
-            || new.timeout_ms > MAX_TIMEOUT_MS
-            || new.max_attempts <= 0
-            || new.max_attempts > MAX_ATTEMPTS
-            || new.ttl_ms <= 0
-            || new.delay_ms < 0
-            || new.delay_ms > MAX_TIMEOUT_MS
-            || !crate::messages::valid_message_payload(&new.input)
-            || !crate::messages::valid_message_payload(&new.grant)
-            || [&new.owner, &new.operation, &new.contract, &new.deployment, &new.implementation, &new.key].iter().any(|value| value.contains('\0'))
-            || new.trace_id.as_ref().is_some_and(|value| value.contains('\0'))
-        {
-            return Err(Error::InvalidRun);
-        }
-        let input_bytes = serde_json::to_vec(&new.input).map_err(|error| Error::Database(error.to_string()))?;
-        if input_bytes.len() > MAX_PAYLOAD_BYTES {
-            return Err(Error::PayloadTooLarge);
-        }
-        let input_digest = hex_digest(&input_bytes);
+        let input_digest = prepare_job(&new)?.digest;
         let total_ms = run_budget_ms(new.timeout_ms, new.max_attempts, new.delay_ms);
         let table = self.table();
         let id = Uuid::new_v4();
@@ -158,13 +129,7 @@ impl Store {
         priorities: &[(String, i32)],
         scope: &QueueScope,
     ) -> Result<Claimed, Error> {
-        scope.validate()?;
-        if worker.is_empty() || worker.len() > 256 || worker.contains('\0') || priorities.len() > 1024 {
-            return Err(Error::InvalidRun);
-        }
-        if priorities.iter().any(|(operation, level)| operation.contains('\0') || !(0..=2).contains(level)) {
-            return Err(Error::InvalidRun);
-        }
+        validate_claim(worker, priorities, scope)?;
         let operations: Vec<&str> = priorities.iter().map(|(operation, _)| operation.as_str()).collect();
         let levels: Vec<i32> = priorities.iter().map(|(_, level)| *level).collect();
         let (scope_operations, scope_mode) = scope.parts();
@@ -244,14 +209,7 @@ impl Store {
     }
 
     pub async fn finish(&self, client: &impl GenericClient, lease: &Lease, output: Value) -> Result<bool, Error> {
-        // PostgreSQL jsonb cannot represent U+0000. This is a deterministic
-        // output refusal, not evidence of a transient database outage.
-        if !crate::messages::valid_message_payload(&output) {
-            return Err(Error::InvalidRun);
-        }
-        if serde_json::to_vec(&output).map_err(|error| Error::Database(error.to_string()))?.len() > MAX_PAYLOAD_BYTES {
-            return Err(Error::PayloadTooLarge);
-        }
+        prepare_job_output(&output)?;
         let table = self.table();
         let changed = client
             .execute(
@@ -764,13 +722,7 @@ impl QueueScope {
         }
     }
 
-    fn validate(&self) -> Result<(), Error> {
-        let (operations, _) = self.parts();
-        if operations.len() > 1024 || operations.iter().any(|o| o.is_empty() || o.contains('\0')) {
-            return Err(Error::InvalidRun);
-        }
-        Ok(())
-    }
+
 }
 
 /// The outcome of one claim round. `contended` is true when runnable work existed but every candidate was taken by a concurrent
@@ -860,15 +812,6 @@ fn validate_schema(schema: &str) -> Result<(), Error> {
 
 fn parse_id(id: &str) -> Result<Uuid, Error> {
     Uuid::parse_str(id).map_err(|_| Error::InvalidRun)
-}
-
-fn hex_digest(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn run_budget_ms(timeout_ms: i64, max_attempts: i32, initial_delay_ms: i64) -> i64 {
-    let retry_budget = (1..max_attempts).map(|attempt| (1000_i64.saturating_mul(1_i64 << (attempt - 1).min(15))).min(30_000)).sum::<i64>();
-    initial_delay_ms.saturating_add(timeout_ms.saturating_mul(i64::from(max_attempts))).saturating_add(retry_budget)
 }
 
 #[cfg(test)]
