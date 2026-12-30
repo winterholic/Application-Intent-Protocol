@@ -131,6 +131,46 @@ class GateScriptTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"ALL REQUIRED WORKFLOWS PASSED for {SHA}", result.stdout)
 
+    def test_green_needs_without_exact_sha_job_evidence_are_not_proof(self):
+        result = self.run_gate(self.all_success())
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("job evidence is required", result.stderr)
+        self.assertNotIn("ALL REQUIRED WORKFLOWS PASSED", result.stdout)
+
+    def test_empty_job_evidence_is_not_proof(self):
+        result = self.run_gate(self.all_success(), [])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no job was observed", result.stderr)
+
+    def test_duplicate_workflow_declarations_fail(self):
+        result = self.run_gate(self.all_success(), self.all_jobs(),
+                               expected=["verify", "verify", "release-gate"])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("duplicate required workflow", result.stderr)
+
+    def test_malformed_evidence_is_reported_without_traceback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow = root / "rc.yml"
+            workflow.write_text("jobs:\n  verify:\n  required:\n")
+            needs = root / "needs.json"
+            jobs = root / "jobs.jsonl"
+            command = [sys.executable, str(SCRIPT), "--sha", SHA, "--needs", str(needs),
+                       "--workflow", str(workflow), "--jobs", str(jobs)]
+            for raw, job_records in (
+                ('{"verify":', ""),
+                ('{"verify":{"result":"failure"},"verify":{"result":"success"}}', ""),
+                ('{"verify":{"result":"success"}}', '{"name":'),
+                ('{"verify":{"result":"success"}}', '{"name":"verify / core","name":"verify / other"}'),
+            ):
+                with self.subTest(raw=raw, job_records=job_records):
+                    needs.write_text(raw)
+                    jobs.write_text(job_records)
+                    result = subprocess.run(command, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn("NOT PROVEN", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+
     def test_a_skipped_workflow_is_not_a_pass(self):
         result = self.run_gate({**self.all_success(), "verify": "skipped"})
         self.assertEqual(result.returncode, 1)
