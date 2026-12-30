@@ -1,0 +1,20 @@
+
+running 1 test
+{"code":"WIRE.EXTENSION_REJECTED","event":"request","method":"","ms":1,"requestId":"req_ee2d9c7d5c4aa9726f9a09dc","route":"other","status":200,"traceId":"f62f0a4274334671ac3bc52beae5bb21"}
+{"code":"WIRE.EXTENSION_ERROR","event":"request","method":"","ms":0,"requestId":"req_47f4fe083aa67c923dbb367f","route":"other","status":200,"traceId":"fd75dac894d247958fc590be46ae406e"}
+{"code":"WIRE.EXTENSION_ERROR","event":"request","method":"","ms":0,"requestId":"req_de6c1485e3ca02a25eafd130","route":"other","status":200,"traceId":"3a9764c901b547249eb29e5eb170c367"}
+{"code":"WIRE.EXTENSION_ERROR","event":"request","method":"","ms":0,"requestId":"req_7ec18ed0b94961fd6a26fb3c","route":"other","status":200,"traceId":"64b723815c84404eaa14c85ffe4105b6"}
+{"code":"WIRE.EXTENSION_ERROR","event":"request","method":"","ms":0,"requestId":"req_17b4e20a0361a10c78def909","route":"other","status":200,"traceId":"f177e4b212644d2aa25338ff3440099e"}
+{"code":"WIRE.WORKER_FAILED","event":"request","method":"","ms":0,"requestId":"req_bec2f99e577568826d853613","route":"other","status":200,"traceId":"92e13dec51f246db9206a5162a8a828b"}
+{"code":"WIRE.DB_UNAVAILABLE","event":"request","method":"","ms":0,"requestId":"req_0cfd9363b904fd22abeb62b7","route":"other","status":200,"traceId":"108aab4ec6274340a10c316298f4db6d"}
+{"code":"WIRE.EXTENSION_REJECTED","event":"request","method":"","ms":0,"requestId":"req_8684e7500261ca4be0740199","route":"other","status":200,"traceId":"0c83e0b69aa246bc96aa40cf78c74990"}
+{"code":"WIRE.EXTENSION_ERROR","event":"request","method":"","ms":0,"requestId":"req_0600de24481fa71e380cebdd","route":"other","status":200,"traceId":"c3259e2aa94b46af9d3e1945b44d73dd"}
+{"code":"WIRE.EXTENSION_ERROR","event":"request","method":"","ms":0,"requestId":"req_a340191d7dd4dd8e6befb87e","route":"other","status":200,"traceId":"1daefb9e492a43a6af28423b8b34e74c"}
+{"code":"WIRE.EXTENSION_ERROR","event":"request","method":"","ms":0,"requestId":"req_bae1d3dea325ab9811450eb7","route":"other","status":200,"traceId":"1a856a708c2b47f79bc1ec7b85f598d2"}
+{"code":"WIRE.EXTENSION_ERROR","event":"request","method":"","ms":0,"requestId":"req_9b6bdfa151feb0eb583c7a7c","route":"other","status":200,"traceId":"824737c74de544febcc1c1301a08ff26"}
+{"code":"WIRE.WORKER_FAILED","event":"request","method":"","ms":0,"requestId":"req_9e10264309cfe57e0d9ffd25","route":"other","status":200,"traceId":"a313d57a1711489da84dfce7ca08a3c1"}
+{"code":"WIRE.DB_UNAVAILABLE","event":"request","method":"","ms":0,"requestId":"req_53f0d5001f323902a62eaa03","route":"other","status":200,"traceId":"153f44e4af0b47e59e1db7c569367170"}
+test capability_tests::read_extension_failure_wire_preserves_intent_and_redacts_other_details ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 235 filtered out; finished in 0.01s
+

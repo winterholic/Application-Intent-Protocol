@@ -3533,6 +3533,63 @@ mod capability_tests {
         assert_eq!(json_cache_header("retry-after: 5\r\n"), "cache-control: private, no-store\r\n");
     }
 
+    // Exercise the actual production/developer shaping and reply serializer in
+    // isolation from the worker launcher. The native worker HTTP lane remains
+    // separately responsible for proving outcome generation and route admission.
+    #[tokio::test]
+    async fn read_extension_failure_wire_preserves_intent_and_redacts_other_details() {
+        let generic = "read extension failed";
+        let valid = spike_v4_worker::write::tagged("NOT_READY", "try another entry");
+        let malformed = spike_v4_worker::write::tagged("bad.code", "synthetic private detail");
+        let exception = spike_v4_worker::write::tagged("extension.exception", "synthetic private detail | generic");
+        let cases = [
+            ("WIRE.EXTENSION_REJECTED", valid, "WIRE.EXTENSION_REJECTED", "never", true, false),
+            ("WIRE.EXTENSION_REJECTED", malformed, "WIRE.EXTENSION_ERROR", "never", false, false),
+            ("WIRE.EXTENSION_REJECTED", "synthetic private detail".into(), "WIRE.EXTENSION_ERROR", "never", false, false),
+            ("WIRE.EXTENSION_REJECTED", spike_v4_worker::write::tagged("NOT_READY", "x".repeat(201)), "WIRE.EXTENSION_ERROR", "never", false, false),
+            ("WIRE.EXTENSION_ERROR", exception, "WIRE.EXTENSION_ERROR", "never", false, true),
+            ("WIRE.WORKER_FAILED", "synthetic private detail".into(), "WIRE.WORKER_FAILED", "later", false, false),
+            ("WIRE.DB_UNAVAILABLE", "synthetic private detail".into(), "WIRE.DB_UNAVAILABLE", "later", false, false),
+        ];
+        for developer in [false, true] {
+            for (initial_code, text, expected_code, retry, business, diagnosed) in &cases {
+                let (body, cause) = read_extension_failure_diagnosed(Reject { code: initial_code, msg: text.clone() }, generic, developer);
+                assert_eq!(cause.as_deref(), diagnosed.then_some("extension.exception"));
+                let (mut client, server) = tokio::io::duplex(4096);
+                let mut response = Response {
+                    writer: server,
+                    origin: None,
+                    private_object: false,
+                    head_only: false,
+                    deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(1),
+                    trace: trace::Trace::default(),
+                };
+                let request_id = response.trace.id().to_string();
+                reply(&mut response, &body.to_string()).await;
+                drop(response);
+                let mut bytes = Vec::new();
+                client.read_to_end(&mut bytes).await.unwrap();
+                let response = String::from_utf8(bytes).unwrap();
+                let (headers, payload) = response.split_once("\r\n\r\n").unwrap();
+                assert!(headers.starts_with("HTTP/1.1 200 OK\r\n"));
+                assert!(headers.contains("cache-control: private, no-store\r\n"));
+                assert!(headers.contains(&format!("x-request-id: {request_id}\r\n")));
+                let mut expected = json!({"ok":false,"code":expected_code,"msg":generic,"retry":retry,"requestId":request_id});
+                if *business {
+                    expected["appCode"] = json!("NOT_READY");
+                    expected["msg"] = json!("try another entry");
+                } else if developer && *diagnosed {
+                    expected["cause"] = json!("extension.exception");
+                    expected["detail"] = json!("synthetic private detail");
+                }
+                assert_eq!(serde_json::from_str::<Value>(payload).unwrap(), expected);
+                if !developer {
+                    assert!(!payload.contains("synthetic private detail"));
+                }
+            }
+        }
+    }
+
     #[test]
     fn durable_operation_capabilities_require_worker_authenticator_and_deployment() {
         let sync = json!({"lifetime":"sync"});

@@ -1,0 +1,53 @@
+waiting for server to start.... done
+server started
+
+running 1 test
+{"code":"WIRE.NOT_FOUND","event":"request","method":"POST","ms":1,"requestId":"req_56096f699bf1bcef50e376f3","route":"extension","status":200,"traceId":"ec6e8e05f37b4218adf85de4bf9f9d23"}
+{"event":"shutdown_draining","graceMs":15000,"jobLoops":0,"requests":0}
+{"abortedJobLoops":0,"abortedRequests":0,"drained":true,"elapsedMs":1,"event":"shutdown_complete"}
+{"code":"WIRE.NOT_FOUND","event":"request","method":"POST","ms":0,"requestId":"req_e2ad2f0fb2bae6c269199bed","route":"extension","status":200,"traceId":"952c04b2086d4aca9274205e683ee717"}
+{"event":"shutdown_draining","graceMs":15000,"jobLoops":0,"requests":1}
+{"abortedJobLoops":0,"abortedRequests":0,"drained":true,"elapsedMs":1,"event":"shutdown_complete"}
+{"code":"WIRE.NOT_FOUND","event":"request","method":"POST","ms":0,"requestId":"req_1d57bfbd9cdf2787a04060c9","route":"extension","status":200,"traceId":"2708bdf7dfb342719f921edf6f165444"}
+{"event":"shutdown_draining","graceMs":15000,"jobLoops":0,"requests":1}
+{"abortedJobLoops":0,"abortedRequests":0,"drained":true,"elapsedMs":1,"event":"shutdown_complete"}
+{"code":"WIRE.NOT_FOUND","event":"request","method":"POST","ms":10,"requestId":"req_892e7aa99bf86137fc38c982","route":"extension","status":200,"traceId":"3eb49508aea04b2b858e7a4b8088936b"}
+{"event":"shutdown_draining","graceMs":15000,"jobLoops":0,"requests":0}
+{"abortedJobLoops":0,"abortedRequests":0,"drained":true,"elapsedMs":1,"event":"shutdown_complete"}
+
+thread 'read_extensions_cross_http_auth_contract_wire_and_worker_boundaries' (16) panicked at <checkout>/spikes/spike-v6-transport/tests/read_extensions.rs:443:5:
+safe/Node preflight server startup failed: Other
+safe/Node live server startup failed: Other
+safe/Node failure server startup failed: Other
+safe/Node bad-output server startup failed: Other
+safe/Node slow server startup failed: Other
+safe/Python preflight server startup failed: Other
+safe/Python live server startup failed: Other
+safe/Python failure server startup failed: Other
+safe/Python bad-output server startup failed: Other
+safe/Python slow server startup failed: Other
+decimal/Node preflight server startup failed: Other
+decimal/Node live server startup failed: Other
+decimal/Node failure server startup failed: Other
+decimal/Node bad-output server startup failed: Other
+decimal/Node slow server startup failed: Other
+decimal/Python preflight server startup failed: Other
+decimal/Python live server startup failed: Other
+decimal/Python failure server startup failed: Other
+decimal/Python bad-output server startup failed: Other
+decimal/Python slow server startup failed: Other
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test read_extensions_cross_http_auth_contract_wire_and_worker_boundaries ... FAILED
+
+failures:
+
+failures:
+    read_extensions_cross_http_auth_contract_wire_and_worker_boundaries
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.23s
+
+waiting for server to shut down.... done
+server stopped
+
+Independent ordinary isolation probe, exit 1:
+bwrap: loopback: Failed to create NETLINK_ROUTE socket: Operation not permitted
