@@ -1222,3 +1222,56 @@ async fn mysql_job_store_claims_inside_a_queue_with_fairness_priority_and_conten
     let taken = taken.expect("an expired lease is claimable");
     assert!(taken.reclaimed, "a run taken over from an expired lease is reported as reclaimed");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_portable_job_admission_and_invalid_output_are_deterministic() {
+    let h = Harness::new().await;
+    let mut c = h.conn().await;
+    for payload in [json!({"nested":["bad\0value"]}), json!({"bad\0key":1})] {
+        let mut request = run("portable");
+        request.input = payload;
+        assert_eq!(h.store.enqueue(&mut c, request).await, Err(Error::InvalidRun));
+    }
+    let mut invalid = run("portable");
+    invalid.grant = json!({"scope":"bad\0grant"});
+    assert_eq!(h.store.enqueue(&mut c, invalid).await, Err(Error::InvalidRun));
+    let mut invalid = run("portable");
+    invalid.trace_id = Some("bad\0trace".into());
+    assert_eq!(h.store.enqueue(&mut c, invalid).await, Err(Error::InvalidRun));
+    let mut request = run("portable");
+    request.input = json!({"literal":"\\u0000"});
+    let accepted = h.store.enqueue(&mut c, request.clone()).await.unwrap();
+    assert_eq!(h.store.enqueue(&mut c, request).await.unwrap().id, accepted.id);
+    assert_eq!(h.store.claim(&mut c, "bad\0worker").await, Err(Error::InvalidRun));
+    assert_eq!(h.store.claim_with_priorities(&mut c, "worker", &[("bad\0operation".into(), 2)]).await, Err(Error::InvalidRun));
+    let lease = h.store.claim(&mut c, "worker").await.unwrap().unwrap();
+    let output = json!({"nested":{"bad\0key":1}});
+    assert_eq!(h.store.finish(&mut c, &lease, output.clone()).await, Err(Error::InvalidRun));
+    assert_eq!(h.store.finish_or_fail_oversized(&mut c, &lease, output.clone()).await.unwrap(), Some("FAILED"));
+    assert_eq!(h.store.finish_or_fail_oversized(&mut c, &lease, output).await.unwrap(), None);
+    let terminal = h.store.status(&mut c, &accepted.id, "owner-1").await.unwrap().unwrap();
+    assert_eq!(terminal.state, "FAILED");
+    assert_eq!(terminal.error.as_deref(), Some("WIRE.OUTPUT_INVALID"));
+    assert_eq!(terminal.attempt, 1);
+    assert!(terminal.output.is_none());
+    assert!(h.store.claim(&mut c, "next-worker").await.unwrap().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_portable_message_admission_does_not_consume_invalid_key() {
+    use aip_execution::messages::Error as MessageError;
+    use aip_migrate::mysql_messages::MysqlMessageStore;
+    let h = Harness::new().await;
+    let store = if h.is_mariadb { MysqlMessageStore::new(META).unwrap().for_mariadb() } else { MysqlMessageStore::new(META).unwrap() };
+    let mut c = h.conn().await;
+    for payload in [json!({"nested":["a\0b"]}), json!({"bad\0key":1})] {
+        assert_eq!(store.enqueue(&mut c, message("owner-a", "portable", "key", payload)).await, Err(MessageError::InvalidMessage));
+    }
+    let accepted = store.enqueue(&mut c, message("owner-a", "portable", "key", json!({"literal":"\\u0000"}))).await.unwrap();
+    let lease = store.claim(&mut c, "owner-a", "portable", "worker", 30_000).await.unwrap().unwrap();
+    assert_eq!(lease.id, accepted.id);
+    assert_eq!(lease.deliveries, 1);
+    assert!(store.ack(&mut c, &lease).await.unwrap());
+}

@@ -207,3 +207,23 @@ impl Client2 {
         self.0.transaction().await.unwrap()
     }
 }
+
+#[tokio::test]
+async fn postgres_workflow_admission_refuses_nonportable_parent_without_consuming_key() {
+    let db = Db::new().await;
+    let store = db.store();
+    let spec = spec();
+    let mut invalid = start("portable", json!({"urls":["a\0b"]}));
+    assert_eq!(store.start(&db.client, invalid.clone(), &spec).await, Err(Error::InvalidRun));
+    invalid.input = json!({"urls":["a"]});
+    invalid.grant = json!({"bad\0key":true});
+    assert_eq!(store.start(&db.client, invalid, &spec).await, Err(Error::InvalidRun));
+    let mut invalid = start("portable", json!({"urls":["a"]}));
+    invalid.trace_id = Some("bad\0trace".into());
+    assert_eq!(store.start(&db.client, invalid, &spec).await, Err(Error::InvalidRun));
+    let request = start("portable", json!({"urls":["a"]}));
+    let accepted = store.start(&db.client, request.clone(), &spec).await.unwrap();
+    let replay = store.start(&db.client, request, &spec).await.unwrap();
+    assert_eq!(accepted.id, replay.id);
+    assert_eq!(accepted.state, "RUNNING");
+}

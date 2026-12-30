@@ -198,3 +198,24 @@ async fn an_instance_is_locked_to_one_sweeper_finishes_once_and_loses_its_payloa
         Some("0")
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL 8.4 or MariaDB 11.4 container; run with -- --ignored"]
+async fn mysql_workflow_admission_refuses_nonportable_parent_without_consuming_key() {
+    let h = Harness::new().await;
+    let mut c = h.conn().await;
+    let spec = spec();
+    let mut invalid = start("portable", json!({"urls":["a\0b"]}));
+    assert_eq!(h.store.start(&mut c, invalid.clone(), &spec).await, Err(Error::InvalidRun));
+    invalid.input = json!({"urls":["a"]});
+    invalid.grant = json!({"bad\0key":true});
+    assert_eq!(h.store.start(&mut c, invalid, &spec).await, Err(Error::InvalidRun));
+    let mut invalid = start("portable", json!({"urls":["a"]}));
+    invalid.trace_id = Some("bad\0trace".into());
+    assert_eq!(h.store.start(&mut c, invalid, &spec).await, Err(Error::InvalidRun));
+    let request = start("portable", json!({"urls":["a"]}));
+    let accepted = h.store.start(&mut c, request.clone(), &spec).await.unwrap();
+    let replay = h.store.start(&mut c, request, &spec).await.unwrap();
+    assert_eq!(accepted.id, replay.id);
+    assert_eq!(accepted.state, "RUNNING");
+}
