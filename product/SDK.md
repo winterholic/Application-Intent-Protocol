@@ -315,6 +315,8 @@ info = client.declarations()   # {"contractFingerprint", "idWire", "declarations
 
 ## Python 호출 SDK
 
+`target: {where: [...]}`로 실행하는 전이의 `eq` 값은 nullable 컬럼이라도 SQL NULL이 아닌 scalar를 넣는다(기존 서버 거부 계약 유지). Python 생성 타입의 잘못된 `Optional` 표기를 수정했으므로 `service gen --lang python`으로 binding을 다시 생성한다. 읽기에서 선언된 `isNull`, nullable create/patch의 `None`, 공개 계약 지문과 wire는 변경하지 않는다. JSON `null`의 기존 별도 의미도 변경하지 않는다.
+
 `product/python/aip_sdk`는 Python 백엔드·배치·AI agent가 AIP 서비스를 호출하는 공식 SDK다. 표준 라이브러리만 쓰며 Python 3.9 이상에서 동작한다. 서버 쪽 Python 확장(worker의 `ctx`)과는 다른 패키지이고 요구 버전도 다르다(Python worker는 3.11 이상, [Python 요구](INSTALL.md#python-요구)).
 
 ```python

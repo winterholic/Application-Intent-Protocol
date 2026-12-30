@@ -108,6 +108,7 @@ jobs:
           product/tests/ordinary-direct-loan-bulk-native.test.mjs
           product/tests/ordinary-direct-loan-filter-target-native.test.mjs
           product/tests/ordinary-direct-loan-concurrent-native.test.mjs
+          product/tests/ordinary-nullable-where-native.test.mjs
           product/tests/ordinary-predicate-reuse-native.test.mjs
           product/tests/ordinary-upsert-effect-boundary-native.test.mjs
           product/tests/ordinary-reading-catalogue-native.test.mjs

@@ -2351,6 +2351,27 @@
       "tsModule": "32f153036eeaea60ad92a7c918e4e5c054c61905f8065381b441d583ba8fd6a2"
     }
   },
+  "product/tests/fixtures/ordinary-nullable-equality/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "c0c1acb12a8599a29065d631acd9431e7fc0559e18b7ad05c1c5243aebe482b0",
+      "apply": "c946caeb0874925c64604c2a5fd6e7f33b13302a00d8d829e3607a478b404aed",
+      "extensions": "c0c1acb12a8599a29065d631acd9431e7fc0559e18b7ad05c1c5243aebe482b0",
+      "tsModule": "2833ec6db1a54c1cf9103ddd1e10687bc9dc469a245b0b28aa38d802bb364192"
+    },
+    "executionDigest": "838a3acc86db644e74c510dde97f5587cb5b45d1cb7260123a4a0457e00ad805",
+    "legacy": {
+      "all-extensions": "df3b12aeb47e66cf811244c00284243802027c06df6df35f33863feba9282cc3",
+      "apply": "c57d4032266759de495ced2206d86b8778c049eb2b0249339737d7be0ee60180",
+      "extensions": "df3b12aeb47e66cf811244c00284243802027c06df6df35f33863feba9282cc3",
+      "tsModule": "595621cd9a65c67f81a46d7c4755b1fcfa2c0ff37c28153b7ecaa608850c20a6"
+    },
+    "safe-number-v13": {
+      "all-extensions": "38d51607b38b8c3c53122c71d58ddbceb34a4795ba541624bdb5091395d3600d",
+      "apply": "dca227bb492a16886d78a438e69292730b73752a2a1985a7db07ae941377f120",
+      "extensions": "38d51607b38b8c3c53122c71d58ddbceb34a4795ba541624bdb5091395d3600d",
+      "tsModule": "dda19073a9142edf46a372ba87d4de1473f13e268e5f9b2d6b5e407f5df3d239"
+    }
+  },
   "product/tests/fixtures/ordinary-observation-keyset/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "64e8b58590c7fc116df23507406b7ade7ee6f4bd2885a9c1acb86cc9dc1b7b6e",

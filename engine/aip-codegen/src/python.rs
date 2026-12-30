@@ -538,7 +538,7 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                     writeln!(
                         s,
                         "\nclass {class}(TypedDict):\n    field: Literal[{name:?}]\n    op: Literal[\"eq\"]\n    value: {}",
-                        value_type(facts, rf["fields"][name]["ty"].as_str().unwrap())
+                        value_type(facts, rf["fields"][name]["ty"].as_str().unwrap().trim_end_matches('?'))
                     )
                     .unwrap();
                     filters.push(class);
