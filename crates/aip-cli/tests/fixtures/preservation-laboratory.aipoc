@@ -1,0 +1,88 @@
+// Independent preservation laboratory: custody succession, bounded bench
+// reservations and same-facility instrument work. All people/data fictional.
+use auth
+actor Conservator via auth.oidc(test)
+enum DutyRank ordered { TRAINEE < CURATOR < CUSTODIAN }
+enum TaskState { QUEUED CALIBRATED }
+entity Conservator personal {
+  displayName: Text(1..80)
+}
+entity Laboratory {
+  label: Text(1..80)
+}
+entity LabDuty {
+  laboratory: Laboratory on delete cascade
+  technician: Conservator on erase cascade
+  rank: DutyRank
+  onShift: Bool = true
+  admittedAt: Time
+  unique (laboratory, technician) else DUTY_ALREADY_EXISTS
+  exactly one where rank = CUSTODIAN per laboratory
+    repair on erase do {
+      let successor = first LabDuty duty where duty.laboratory = laboratory and duty.onShift = true order by duty.admittedAt asc
+      when successor != null: set successor.rank = CUSTODIAN
+      when successor = null: delete Laboratory lab where lab = laboratory
+    }
+}
+entity BenchReservation {
+  laboratory: Laboratory on delete cascade
+  bookedBy: Conservator on erase cascade
+  label: Text(1..80)
+  active: Bool = false
+  unique (laboratory,label) else BENCH_LABEL_TAKEN
+  capacity count(BenchReservation b where b.laboratory = laboratory and b.active = true) <= 3 else ALL_BENCHES_RESERVED
+}
+entity InstrumentTask {
+  laboratory: Laboratory on delete cascade
+  assigned: Conservator on erase cascade
+  state: TaskState = QUEUED
+}
+relation duty(w: Conservator, l: Laboratory): LabDuty = the LabDuty d where d.technician = w and d.laboratory = l
+relation supervising(w: Conservator, l: Laboratory) = duty(w,l).onShift and duty(w,l).rank >= CURATOR
+relation responsibleFor(w: Conservator, t: InstrumentTask) = duty(w,t.laboratory).rank > duty(t.assigned,t.laboratory).rank
+command EstablishLab(label: Text(1..80)) idempotent {
+  allow authenticated
+  do {
+    insert Laboratory { label } as lab
+    insert LabDuty { laboratory: lab, technician: actor, rank: CUSTODIAN, admittedAt: now }
+  }
+  returns lab { id label }
+}
+command DelegateDuty(target: LabDuty, desired: DutyRank) {
+  allow duty(actor,target.laboratory).onShift and duty(actor,target.laboratory).rank = CUSTODIAN
+  require target.technician != actor else SELF_RANK_CHANGE
+  require desired != CUSTODIAN else USE_CUSTODY_TRANSFER
+  do { set target.rank = desired }
+}
+command TransferCustody(target: LabDuty) {
+  let mine = duty(actor,target.laboratory)
+  allow mine.onShift and mine.rank = CUSTODIAN
+  require target.technician != actor else SELF_TRANSFER
+  require target.onShift else SUCCESSOR_NOT_ON_SHIFT
+  do {
+    set mine.rank = CURATOR
+    set target.rank = CUSTODIAN
+  }
+}
+command SetDutyShift(targets: Set<LabDuty> max 48, desired: Bool) {
+  let lab = same(targets d: d.laboratory) else DIFFERENT_LABORATORIES
+  allow supervising(actor,lab) and all(targets d: duty(actor,d.laboratory).rank > d.rank)
+  do { update targets set onShift = desired }
+}
+command ReconcileCalibration(tasks: Set<InstrumentTask> max 48, previous: TaskState, desired: TaskState) {
+  let lab = same(tasks t: t.laboratory) else DIFFERENT_LABORATORIES
+  allow supervising(actor,lab) and all(tasks t: responsibleFor(actor,t) and t.state = previous)
+  do { update tasks set state = desired }
+}
+command AllocateBench(target: BenchReservation) {
+  allow target.bookedBy = actor and duty(actor,target.laboratory).onShift
+  do { set target.active = true }
+}
+command ReleaseBench(target: BenchReservation) {
+  allow target.bookedBy = actor
+  do { set target.active = false }
+}
+command Depart() {
+  allow authenticated
+  do { erase actor }
+}

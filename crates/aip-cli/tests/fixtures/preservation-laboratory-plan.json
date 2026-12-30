@@ -1,0 +1,1382 @@
+{
+  "ir_version": "0.1",
+  "actor": {
+    "entity": "Conservator",
+    "table": "conservator",
+    "provider": "auth.oidc",
+    "superuser": null
+  },
+  "enums": {
+    "DutyRank": [
+      "TRAINEE",
+      "CURATOR",
+      "CUSTODIAN"
+    ],
+    "TaskState": [
+      "CALIBRATED",
+      "QUEUED"
+    ]
+  },
+  "records": {},
+  "entities": {
+    "BenchReservation": {
+      "table": "bench_reservation",
+      "columns": [
+        {
+          "field": "id",
+          "column": "id",
+          "ty": {
+            "kind": "uuid"
+          },
+          "nullable": false,
+          "personal": false
+        },
+        {
+          "field": "laboratory",
+          "column": "laboratory_id",
+          "ty": {
+            "kind": "entity",
+            "entity": "Laboratory"
+          },
+          "nullable": false,
+          "personal": false
+        },
+        {
+          "field": "bookedBy",
+          "column": "booked_by_id",
+          "ty": {
+            "kind": "entity",
+            "entity": "Conservator"
+          },
+          "nullable": false,
+          "personal": false
+        },
+        {
+          "field": "label",
+          "column": "label",
+          "ty": {
+            "kind": "text",
+            "min": null,
+            "max": null,
+            "trim": false,
+            "lower": false,
+            "pattern": null
+          },
+          "nullable": false,
+          "personal": false
+        },
+        {
+          "field": "active",
+          "column": "active",
+          "ty": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "personal": false
+        }
+      ],
+      "personal": false
+    },
+    "Conservator": {
+      "table": "conservator",
+      "columns": [
+        {
+          "field": "id",
+          "column": "id",
+          "ty": {
+            "kind": "uuid"
+          },
+          "nullable": false,
+          "personal": false
+        },
+        {
+          "field": "displayName",
+          "column": "display_name",
+          "ty": {
+            "kind": "text",
+            "min": null,
+            "max": null,
+            "trim": false,
+            "lower": false,
+            "pattern": null
+          },
+          "nullable": false,
+          "personal": false
+        }
+      ],
+      "personal": true
+    },
+    "InstrumentTask": {
+      "table": "instrument_task",
+      "columns": [
+        {
+          "field": "id",
+          "column": "id",
+          "ty": {
+            "kind": "uuid"
+          },
+          "nullable": false,
+          "personal": false
+        },
+        {
+          "field": "laboratory",
+          "column": "laboratory_id",
+          "ty": {
+            "kind": "entity",
+            "entity": "Laboratory"
+          },
+          "nullable": false,
+          "personal": false
+        },
+        {
+          "field": "assigned",
+          "column": "assigned_id",
+          "ty": {
+            "kind": "entity",
+            "entity": "Conservator"
+          },
+          "nullable": false,
+          "personal": false
+        },
+        {
+          "field": "state",
+          "column": "state",
+          "ty": {
+            "kind": "enum",
+            "name": "TaskState"
+          },
+          "nullable": false,
+          "personal": false
+        }
+      ],
+      "personal": false
+    },
+    "LabDuty": {
+      "table": "lab_duty",
+      "columns": [
+        {
+          "field": "id",
+          "column": "id",
+          "ty": {
+            "kind": "uuid"
+          },
+          "nullable": false,
+          "personal": false
+        },
+        {
+          "field": "laboratory",
+          "column": "laboratory_id",
+          "ty": {
+            "kind": "entity",
+            "entity": "Laboratory"
+          },
+          "nullable": false,
+          "personal": false
+        },
+        {
+          "field": "technician",
+          "column": "technician_id",
+          "ty": {
+            "kind": "entity",
+            "entity": "Conservator"
+          },
+          "nullable": false,
+          "personal": false
+        },
+        {
+          "field": "rank",
+          "column": "rank",
+          "ty": {
+            "kind": "enum",
+            "name": "DutyRank"
+          },
+          "nullable": false,
+          "personal": false
+        },
+        {
+          "field": "onShift",
+          "column": "on_shift",
+          "ty": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "personal": false
+        },
+        {
+          "field": "admittedAt",
+          "column": "admitted_at",
+          "ty": {
+            "kind": "time"
+          },
+          "nullable": false,
+          "personal": false
+        }
+      ],
+      "personal": false
+    },
+    "Laboratory": {
+      "table": "laboratory",
+      "columns": [
+        {
+          "field": "id",
+          "column": "id",
+          "ty": {
+            "kind": "uuid"
+          },
+          "nullable": false,
+          "personal": false
+        },
+        {
+          "field": "label",
+          "column": "label",
+          "ty": {
+            "kind": "text",
+            "min": null,
+            "max": null,
+            "trim": false,
+            "lower": false,
+            "pattern": null
+          },
+          "nullable": false,
+          "personal": false
+        }
+      ],
+      "personal": false
+    }
+  },
+  "ddl": [
+    "CREATE EXTENSION IF NOT EXISTS btree_gist",
+    "CREATE EXTENSION IF NOT EXISTS pgcrypto",
+    "CREATE TABLE \"conservator\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"display_name\" text NOT NULL\n)",
+    "CREATE TABLE \"laboratory\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"label\" text NOT NULL\n)",
+    "CREATE TABLE \"bench_reservation\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"laboratory_id\" uuid NOT NULL,\n  \"booked_by_id\" uuid NOT NULL,\n  \"label\" text NOT NULL,\n  \"active\" boolean NOT NULL DEFAULT FALSE\n)",
+    "CREATE TABLE \"instrument_task\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"laboratory_id\" uuid NOT NULL,\n  \"assigned_id\" uuid NOT NULL,\n  \"state\" text NOT NULL DEFAULT 'QUEUED',\n  CONSTRAINT \"instrument_task__state_enum\" CHECK (\"state\" IN ('CALIBRATED', 'QUEUED'))\n)",
+    "CREATE TABLE \"lab_duty\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"laboratory_id\" uuid NOT NULL,\n  \"technician_id\" uuid NOT NULL,\n  \"rank\" text NOT NULL,\n  \"on_shift\" boolean NOT NULL DEFAULT TRUE,\n  \"admitted_at\" timestamptz NOT NULL,\n  CONSTRAINT \"lab_duty__rank_enum\" CHECK (\"rank\" IN ('TRAINEE', 'CURATOR', 'CUSTODIAN'))\n)",
+    "ALTER TABLE \"bench_reservation\" ADD CONSTRAINT \"bench_reservation__laboratory_id_fk\" FOREIGN KEY (\"laboratory_id\") REFERENCES \"laboratory\"(\"id\") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE",
+    "CREATE INDEX IF NOT EXISTS \"bench_reservation__laboratory_id_idx\" ON \"bench_reservation\" (\"laboratory_id\")",
+    "ALTER TABLE \"bench_reservation\" ADD CONSTRAINT \"bench_reservation__booked_by_id_fk\" FOREIGN KEY (\"booked_by_id\") REFERENCES \"conservator\"(\"id\") DEFERRABLE INITIALLY IMMEDIATE",
+    "CREATE INDEX IF NOT EXISTS \"bench_reservation__booked_by_id_idx\" ON \"bench_reservation\" (\"booked_by_id\")",
+    "CREATE UNIQUE INDEX \"bench_reservation__u4\" ON \"bench_reservation\" (\"laboratory_id\", \"label\")",
+    "CREATE OR REPLACE FUNCTION \"bench_reservation__cap5_fn\"() RETURNS trigger LANGUAGE plpgsql AS $aip$ BEGIN PERFORM 1 FROM \"laboratory\" WHERE \"id\" = NEW.\"laboratory_id\" FOR UPDATE; IF coalesce(((coalesce(((NEW.\"laboratory_id\" = NEW.\"laboratory_id\")), false) AND coalesce(((NEW.\"active\" = TRUE)), false))), false) AND (SELECT count(*) FROM \"bench_reservation\" t1 WHERE coalesce(((coalesce(((t1.\"laboratory_id\" = NEW.\"laboratory_id\")), false) AND coalesce(((t1.\"active\" = TRUE)), false))), false) AND t1.\"id\" <> NEW.\"id\") + 1 > (3) THEN RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'aip:bench_reservation__cap5'; END IF; RETURN NEW; END $aip$;\nCREATE TRIGGER \"bench_reservation__cap5\" BEFORE INSERT OR UPDATE ON \"bench_reservation\" FOR EACH ROW EXECUTE FUNCTION \"bench_reservation__cap5_fn\"()",
+    "ALTER TABLE \"instrument_task\" ADD CONSTRAINT \"instrument_task__laboratory_id_fk\" FOREIGN KEY (\"laboratory_id\") REFERENCES \"laboratory\"(\"id\") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE",
+    "CREATE INDEX IF NOT EXISTS \"instrument_task__laboratory_id_idx\" ON \"instrument_task\" (\"laboratory_id\")",
+    "ALTER TABLE \"instrument_task\" ADD CONSTRAINT \"instrument_task__assigned_id_fk\" FOREIGN KEY (\"assigned_id\") REFERENCES \"conservator\"(\"id\") DEFERRABLE INITIALLY IMMEDIATE",
+    "CREATE INDEX IF NOT EXISTS \"instrument_task__assigned_id_idx\" ON \"instrument_task\" (\"assigned_id\")",
+    "ALTER TABLE \"lab_duty\" ADD CONSTRAINT \"lab_duty__laboratory_id_fk\" FOREIGN KEY (\"laboratory_id\") REFERENCES \"laboratory\"(\"id\") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE",
+    "CREATE INDEX IF NOT EXISTS \"lab_duty__laboratory_id_idx\" ON \"lab_duty\" (\"laboratory_id\")",
+    "ALTER TABLE \"lab_duty\" ADD CONSTRAINT \"lab_duty__technician_id_fk\" FOREIGN KEY (\"technician_id\") REFERENCES \"conservator\"(\"id\") DEFERRABLE INITIALLY IMMEDIATE",
+    "CREATE INDEX IF NOT EXISTS \"lab_duty__technician_id_idx\" ON \"lab_duty\" (\"technician_id\")",
+    "CREATE UNIQUE INDEX \"lab_duty__u5\" ON \"lab_duty\" (\"laboratory_id\", \"technician_id\")",
+    "CREATE UNIQUE INDEX \"lab_duty__one6\" ON \"lab_duty\" (\"laboratory_id\") WHERE coalesce(((\"rank\" = 'CUSTODIAN')), false)",
+    "CREATE OR REPLACE FUNCTION \"lab_duty__least6_fn\"() RETURNS trigger LANGUAGE plpgsql AS $aip$ BEGIN IF TG_OP <> 'INSERT' AND OLD.\"laboratory_id\" IS NOT NULL AND EXISTS (SELECT 1 FROM \"laboratory\" p WHERE p.\"id\" = OLD.\"laboratory_id\") AND NOT EXISTS (SELECT 1 FROM \"lab_duty\" x WHERE x.\"laboratory_id\" = OLD.\"laboratory_id\" AND coalesce(((x.\"rank\" = 'CUSTODIAN')), false)) THEN RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'aip:lab_duty__least6'; END IF; IF TG_OP <> 'DELETE' AND NOT EXISTS (SELECT 1 FROM \"lab_duty\" x WHERE x.\"laboratory_id\" = NEW.\"laboratory_id\" AND coalesce(((x.\"rank\" = 'CUSTODIAN')), false)) THEN RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'aip:lab_duty__least6'; END IF; RETURN NULL; END $aip$;\nCREATE CONSTRAINT TRIGGER \"lab_duty__least6\" AFTER INSERT OR UPDATE OR DELETE ON \"lab_duty\" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION \"lab_duty__least6_fn\"()",
+    "CREATE TABLE IF NOT EXISTS \"_aip_outbox\" (\n  \"id\" bigserial PRIMARY KEY,\n  \"kind\" text NOT NULL,\n  \"name\" text NOT NULL,\n  \"intent\" text,\n  \"key\" text,\n  \"payload\" jsonb NOT NULL,\n  \"available_at\" timestamptz NOT NULL DEFAULT now(),\n  \"attempts\" int NOT NULL DEFAULT 0,\n  \"last_error\" text,\n  \"done_at\" timestamptz,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+    "CREATE INDEX IF NOT EXISTS \"_aip_outbox_pending\" ON \"_aip_outbox\" (\"available_at\") WHERE \"done_at\" IS NULL",
+    "CREATE TABLE IF NOT EXISTS \"_aip_idempotency\" (\n  \"intent\" text NOT NULL,\n  \"actor\" text NOT NULL,\n  \"key\" text NOT NULL,\n  \"request_hash\" text NOT NULL,\n  \"response\" jsonb,\n  \"created_at\" timestamptz NOT NULL DEFAULT now(),\n  PRIMARY KEY (\"intent\", \"actor\", \"key\")\n)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_audit\" (\n  \"id\" bigserial PRIMARY KEY,\n  \"intent\" text NOT NULL,\n  \"actor\" uuid,\n  \"superuser\" boolean NOT NULL DEFAULT false,\n  \"input\" jsonb NOT NULL,\n  \"at\" timestamptz NOT NULL DEFAULT now()\n)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_counter_seen\" (\n  \"key\" text PRIMARY KEY,\n  \"expires_at\" timestamptz NOT NULL\n)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_rate\" (\n  \"key\" text NOT NULL,\n  \"window_start\" timestamptz NOT NULL,\n  \"count\" int NOT NULL,\n  PRIMARY KEY (\"key\", \"window_start\")\n)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_schedule_run\" (\n  \"name\" text PRIMARY KEY,\n  \"last_run\" timestamptz NOT NULL\n)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_processed\" (\n  \"handler\" text NOT NULL,\n  \"outbox_id\" bigint NOT NULL,\n  PRIMARY KEY (\"handler\", \"outbox_id\")\n)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_notification\" (\n  \"id\" bigserial PRIMARY KEY,\n  \"recipient\" uuid NOT NULL,\n  \"template\" text NOT NULL,\n  \"data\" jsonb NOT NULL,\n  \"category\" text,\n  \"read_at\" timestamptz,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+    "CREATE INDEX IF NOT EXISTS \"_aip_notification_recipient\" ON \"_aip_notification\" (\"recipient\", \"created_at\" DESC)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_mail\" (\n  \"id\" bigserial PRIMARY KEY,\n  \"template\" text NOT NULL,\n  \"to\" text,\n  \"data\" jsonb NOT NULL,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_grant\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"link\" text NOT NULL,\n  \"token_hash\" text NOT NULL UNIQUE,\n  \"scope\" jsonb NOT NULL,\n  \"to_member\" uuid,\n  \"issued_by\" uuid,\n  \"expires_at\" timestamptz NOT NULL,\n  \"uses_left\" int NOT NULL,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_verification\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"name\" text NOT NULL,\n  \"subject\" uuid NOT NULL,\n  \"target\" text NOT NULL,\n  \"code_hash\" text NOT NULL,\n  \"expires_at\" timestamptz NOT NULL,\n  \"attempts_left\" int NOT NULL,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_approval\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"name\" text NOT NULL,\n  \"subject\" uuid NOT NULL,\n  \"requested_by\" uuid,\n  \"status\" text NOT NULL DEFAULT 'PENDING' CHECK (\"status\" IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED')),\n  \"required\" int NOT NULL,\n  \"expires_at\" timestamptz,\n  \"created_at\" timestamptz NOT NULL DEFAULT now(),\n  \"decided_at\" timestamptz\n)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS \"_aip_approval_pending\" ON \"_aip_approval\" (\"name\", \"subject\") WHERE \"status\" = 'PENDING'",
+    "CREATE TABLE IF NOT EXISTS \"_aip_approval_vote\" (\n  \"approval\" uuid NOT NULL REFERENCES \"_aip_approval\" (\"id\") ON DELETE CASCADE,\n  \"voter\" uuid NOT NULL,\n  \"decision\" text NOT NULL CHECK (\"decision\" IN ('APPROVE', 'REJECT')),\n  \"comment\" text,\n  \"at\" timestamptz NOT NULL DEFAULT now(),\n  CONSTRAINT \"_aip_approval_vote_once\" PRIMARY KEY (\"approval\", \"voter\")\n)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_job\" (\n  \"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  \"name\" text NOT NULL,\n  \"params\" jsonb NOT NULL,\n  \"requested_by\" uuid NOT NULL,\n  \"status\" text NOT NULL DEFAULT 'QUEUED' CHECK (\"status\" IN ('QUEUED', 'RUNNING', 'DONE', 'FAILED')),\n  \"items\" jsonb,\n  \"total\" int,\n  \"done\" int NOT NULL DEFAULT 0,\n  \"file\" text,\n  \"error\" text,\n  \"attempts\" int NOT NULL DEFAULT 0,\n  \"available_at\" timestamptz NOT NULL DEFAULT now(),\n  \"heartbeat\" timestamptz,\n  \"created_at\" timestamptz NOT NULL DEFAULT now(),\n  \"started_at\" timestamptz,\n  \"finished_at\" timestamptz\n)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS \"_aip_job_active\" ON \"_aip_job\" (\"name\", \"requested_by\", \"params\") WHERE \"status\" IN ('QUEUED', 'RUNNING')",
+    "CREATE INDEX IF NOT EXISTS \"_aip_job_queue\" ON \"_aip_job\" (\"available_at\") WHERE \"status\" IN ('QUEUED', 'RUNNING')",
+    "CREATE TABLE IF NOT EXISTS \"_aip_webhook_seen\" (\n  \"webhook\" text NOT NULL,\n  \"event_id\" text NOT NULL,\n  \"received_at\" timestamptz NOT NULL DEFAULT now(),\n  PRIMARY KEY (\"webhook\", \"event_id\")\n)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_rule_pending\" (\n  \"rule\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  PRIMARY KEY (\"rule\", \"id\")\n)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_rule_state\" (\n  \"rule\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  PRIMARY KEY (\"rule\", \"id\")\n)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_sequence\" (\n  \"scope\" text PRIMARY KEY,\n  \"n\" bigint NOT NULL\n)",
+    "CREATE TABLE IF NOT EXISTS \"_aip_object\" (\n  \"key\" text PRIMARY KEY,\n  \"bucket\" text NOT NULL,\n  \"content_type\" text,\n  \"size\" bigint NOT NULL,\n  \"state\" text NOT NULL DEFAULT 'staged',\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n)"
+  ],
+  "intents": {
+    "AllocateBench": {
+      "kind": "command",
+      "name": "AllocateBench",
+      "params": [
+        {
+          "name": "target",
+          "ty": {
+            "kind": "entity",
+            "entity": "BenchReservation"
+          },
+          "optional": false,
+          "default": null
+        }
+      ],
+      "internal": false,
+      "idempotent": false,
+      "idempotency_key": null,
+      "audited": false,
+      "steps": [
+        {
+          "op": "load",
+          "param": "target",
+          "entity": "BenchReservation",
+          "many": false,
+          "lock": true,
+          "sql": {
+            "text": "SELECT t1.\"id\" FROM \"bench_reservation\" t1 WHERE t1.\"id\" = ($1::text)::uuid ORDER BY t1.\"id\" FOR UPDATE OF t1",
+            "params": [
+              "target"
+            ]
+          }
+        },
+        {
+          "op": "check",
+          "kind": "allow",
+          "sql": {
+            "text": "SELECT coalesce(((coalesce((((SELECT t2.\"booked_by_id\" FROM \"bench_reservation\" t2 WHERE t2.\"id\" = ($1::text)::uuid) = ($2::text)::uuid)), false) AND coalesce(((SELECT t5.\"on_shift\" FROM \"lab_duty\" t5 WHERE t5.\"id\" = (SELECT t4.\"id\" FROM \"lab_duty\" t4 WHERE coalesce(((coalesce(((t4.\"technician_id\" = ($2::text)::uuid)), false) AND coalesce(((t4.\"laboratory_id\" = (SELECT t3.\"laboratory_id\" FROM \"bench_reservation\" t3 WHERE t3.\"id\" = ($1::text)::uuid))), false))), false) LIMIT 1))), false))), false)",
+            "params": [
+              "target",
+              "__actor"
+            ]
+          },
+          "code": null
+        },
+        {
+          "op": "exec",
+          "sql": {
+            "text": "UPDATE \"bench_reservation\" SET \"active\" = (TRUE)::boolean WHERE \"id\" = ($1::text)::uuid",
+            "params": [
+              "target"
+            ]
+          },
+          "bind": null,
+          "label": "set BenchReservation"
+        }
+      ],
+      "returns": null,
+      "rate_limits": [],
+      "errors": [
+        {
+          "code": "POC.AUTH.FORBIDDEN",
+          "reason": null
+        },
+        {
+          "code": "POC.AUTH.UNAUTHENTICATED",
+          "reason": null
+        },
+        {
+          "code": "POC.CONCURRENCY.CONFLICT",
+          "reason": null
+        },
+        {
+          "code": "POC.CONFLICT.CAPACITY",
+          "reason": "ALL_BENCHES_RESERVED"
+        },
+        {
+          "code": "POC.CONFLICT.UNIQUE",
+          "reason": "BENCH_LABEL_TAKEN"
+        },
+        {
+          "code": "POC.INPUT.INVALID",
+          "reason": null
+        },
+        {
+          "code": "POC.NOT_FOUND",
+          "reason": "BENCH_RESERVATION_NOT_FOUND"
+        }
+      ],
+      "effects": [],
+      "writes": [
+        "BenchReservation"
+      ],
+      "emits": [],
+      "output": null
+    },
+    "DelegateDuty": {
+      "kind": "command",
+      "name": "DelegateDuty",
+      "params": [
+        {
+          "name": "target",
+          "ty": {
+            "kind": "entity",
+            "entity": "LabDuty"
+          },
+          "optional": false,
+          "default": null
+        },
+        {
+          "name": "desired",
+          "ty": {
+            "kind": "enum",
+            "name": "DutyRank"
+          },
+          "optional": false,
+          "default": null
+        }
+      ],
+      "internal": false,
+      "idempotent": false,
+      "idempotency_key": null,
+      "audited": false,
+      "steps": [
+        {
+          "op": "load",
+          "param": "target",
+          "entity": "LabDuty",
+          "many": false,
+          "lock": true,
+          "sql": {
+            "text": "SELECT t1.\"id\" FROM \"lab_duty\" t1 WHERE t1.\"id\" = ($1::text)::uuid ORDER BY t1.\"id\" FOR UPDATE OF t1",
+            "params": [
+              "target"
+            ]
+          }
+        },
+        {
+          "op": "check",
+          "kind": "allow",
+          "sql": {
+            "text": "SELECT coalesce(((coalesce(((SELECT t4.\"on_shift\" FROM \"lab_duty\" t4 WHERE t4.\"id\" = (SELECT t3.\"id\" FROM \"lab_duty\" t3 WHERE coalesce(((coalesce(((t3.\"technician_id\" = ($1::text)::uuid)), false) AND coalesce(((t3.\"laboratory_id\" = (SELECT t2.\"laboratory_id\" FROM \"lab_duty\" t2 WHERE t2.\"id\" = ($2::text)::uuid))), false))), false) LIMIT 1))), false) AND coalesce((((SELECT t7.\"rank\" FROM \"lab_duty\" t7 WHERE t7.\"id\" = (SELECT t6.\"id\" FROM \"lab_duty\" t6 WHERE coalesce(((coalesce(((t6.\"technician_id\" = ($1::text)::uuid)), false) AND coalesce(((t6.\"laboratory_id\" = (SELECT t5.\"laboratory_id\" FROM \"lab_duty\" t5 WHERE t5.\"id\" = ($2::text)::uuid))), false))), false) LIMIT 1)) = 'CUSTODIAN')), false))), false)",
+            "params": [
+              "__actor",
+              "target"
+            ]
+          },
+          "code": null
+        },
+        {
+          "op": "check",
+          "kind": "require",
+          "sql": {
+            "text": "SELECT coalesce((((SELECT t8.\"technician_id\" FROM \"lab_duty\" t8 WHERE t8.\"id\" = ($1::text)::uuid) IS DISTINCT FROM ($2::text)::uuid)), false)",
+            "params": [
+              "target",
+              "__actor"
+            ]
+          },
+          "code": "SELF_RANK_CHANGE"
+        },
+        {
+          "op": "check",
+          "kind": "require",
+          "sql": {
+            "text": "SELECT coalesce(((($1::text)::text IS DISTINCT FROM 'CUSTODIAN')), false)",
+            "params": [
+              "desired"
+            ]
+          },
+          "code": "USE_CUSTODY_TRANSFER"
+        },
+        {
+          "op": "exec",
+          "sql": {
+            "text": "UPDATE \"lab_duty\" SET \"rank\" = (($1::text)::text)::text WHERE \"id\" = ($2::text)::uuid",
+            "params": [
+              "desired",
+              "target"
+            ]
+          },
+          "bind": null,
+          "label": "set LabDuty"
+        }
+      ],
+      "returns": null,
+      "rate_limits": [],
+      "errors": [
+        {
+          "code": "POC.AUTH.FORBIDDEN",
+          "reason": null
+        },
+        {
+          "code": "POC.AUTH.UNAUTHENTICATED",
+          "reason": null
+        },
+        {
+          "code": "POC.CONCURRENCY.CONFLICT",
+          "reason": null
+        },
+        {
+          "code": "POC.CONFLICT.UNIQUE",
+          "reason": "DUTY_ALREADY_EXISTS"
+        },
+        {
+          "code": "POC.INPUT.INVALID",
+          "reason": null
+        },
+        {
+          "code": "POC.INVARIANT.VIOLATED",
+          "reason": "LAB_DUTY_EXACTLY_ONE"
+        },
+        {
+          "code": "POC.NOT_FOUND",
+          "reason": "LAB_DUTY_NOT_FOUND"
+        },
+        {
+          "code": "POC.PRECONDITION.FAILED",
+          "reason": "SELF_RANK_CHANGE"
+        },
+        {
+          "code": "POC.PRECONDITION.FAILED",
+          "reason": "USE_CUSTODY_TRANSFER"
+        }
+      ],
+      "effects": [],
+      "writes": [
+        "LabDuty"
+      ],
+      "emits": [],
+      "output": null
+    },
+    "Depart": {
+      "kind": "command",
+      "name": "Depart",
+      "params": [],
+      "internal": false,
+      "idempotent": false,
+      "idempotency_key": null,
+      "audited": false,
+      "steps": [
+        {
+          "op": "check",
+          "kind": "allow",
+          "sql": {
+            "text": "SELECT coalesce(((($1::text)::uuid IS NOT NULL)), false)",
+            "params": [
+              "__actor"
+            ]
+          },
+          "code": null
+        },
+        {
+          "op": "exec",
+          "sql": {
+            "text": "DELETE FROM \"bench_reservation\" WHERE \"booked_by_id\" = ($1::text)::uuid",
+            "params": [
+              "__actor"
+            ]
+          },
+          "bind": null,
+          "label": "erase: delete BenchReservation"
+        },
+        {
+          "op": "exec",
+          "sql": {
+            "text": "DELETE FROM \"instrument_task\" WHERE \"assigned_id\" = ($1::text)::uuid",
+            "params": [
+              "__actor"
+            ]
+          },
+          "bind": null,
+          "label": "erase: delete InstrumentTask"
+        },
+        {
+          "op": "let",
+          "name": "__groups.LabDuty.6",
+          "sql": {
+            "text": "SELECT coalesce(jsonb_agg(DISTINCT x.\"laboratory_id\")::text, '[]') FROM \"lab_duty\" x WHERE x.\"technician_id\" = ($1::text)::uuid AND coalesce(((x.\"rank\" = 'CUSTODIAN')), false)",
+            "params": [
+              "__actor"
+            ]
+          },
+          "code": null
+        },
+        {
+          "op": "exec",
+          "sql": {
+            "text": "DELETE FROM \"lab_duty\" WHERE \"technician_id\" = ($1::text)::uuid",
+            "params": [
+              "__actor"
+            ]
+          },
+          "bind": null,
+          "label": "erase: delete LabDuty"
+        },
+        {
+          "op": "for_each",
+          "source": {
+            "text": "SELECT ($1::text)::jsonb",
+            "params": [
+              "__groups.LabDuty.6"
+            ]
+          },
+          "item": "laboratory",
+          "steps": [
+            {
+              "op": "when",
+              "cond": {
+                "text": "SELECT NOT EXISTS (SELECT 1 FROM \"lab_duty\" y WHERE y.\"laboratory_id\" = ($1::text)::uuid AND coalesce(((y.\"rank\" = 'CUSTODIAN')), false))",
+                "params": [
+                  "laboratory"
+                ]
+              },
+              "steps": [
+                {
+                  "op": "let",
+                  "name": "successor",
+                  "sql": {
+                    "text": "SELECT ((SELECT t1.\"id\" FROM \"lab_duty\" t1 WHERE coalesce(((coalesce(((t1.\"laboratory_id\" = ($1::text)::uuid)), false) AND coalesce(((t1.\"on_shift\" = TRUE)), false))), false) ORDER BY t1.\"admitted_at\" ASC NULLS LAST LIMIT 1))::text",
+                    "params": [
+                      "laboratory"
+                    ]
+                  },
+                  "code": null
+                },
+                {
+                  "op": "when",
+                  "cond": {
+                    "text": "SELECT coalesce(((($1::text)::uuid IS NOT NULL)), false)",
+                    "params": [
+                      "successor"
+                    ]
+                  },
+                  "steps": [
+                    {
+                      "op": "exec",
+                      "sql": {
+                        "text": "UPDATE \"lab_duty\" SET \"rank\" = ('CUSTODIAN')::text WHERE \"id\" = ($1::text)::uuid",
+                        "params": [
+                          "successor"
+                        ]
+                      },
+                      "bind": null,
+                      "label": "set LabDuty"
+                    }
+                  ]
+                },
+                {
+                  "op": "when",
+                  "cond": {
+                    "text": "SELECT coalesce(((($1::text)::uuid IS NULL)), false)",
+                    "params": [
+                      "successor"
+                    ]
+                  },
+                  "steps": [
+                    {
+                      "op": "exec",
+                      "sql": {
+                        "text": "DELETE FROM \"laboratory\" t2 WHERE coalesce(((t2.\"id\" = ($1::text)::uuid)), false)",
+                        "params": [
+                          "laboratory"
+                        ]
+                      },
+                      "bind": null,
+                      "label": "delete Laboratory"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "op": "exec",
+          "sql": {
+            "text": "DELETE FROM \"conservator\" WHERE \"id\" = ($1::text)::uuid",
+            "params": [
+              "__actor"
+            ]
+          },
+          "bind": null,
+          "label": "erase: delete Conservator"
+        }
+      ],
+      "returns": null,
+      "rate_limits": [],
+      "errors": [
+        {
+          "code": "POC.AUTH.FORBIDDEN",
+          "reason": null
+        },
+        {
+          "code": "POC.AUTH.UNAUTHENTICATED",
+          "reason": null
+        },
+        {
+          "code": "POC.CONCURRENCY.CONFLICT",
+          "reason": null
+        },
+        {
+          "code": "POC.CONFLICT.CAPACITY",
+          "reason": "ALL_BENCHES_RESERVED"
+        },
+        {
+          "code": "POC.CONFLICT.UNIQUE",
+          "reason": "BENCH_LABEL_TAKEN"
+        },
+        {
+          "code": "POC.CONFLICT.UNIQUE",
+          "reason": "DUTY_ALREADY_EXISTS"
+        },
+        {
+          "code": "POC.INPUT.INVALID",
+          "reason": null
+        },
+        {
+          "code": "POC.INVARIANT.VIOLATED",
+          "reason": "LAB_DUTY_EXACTLY_ONE"
+        }
+      ],
+      "effects": [],
+      "writes": [
+        "BenchReservation",
+        "Conservator",
+        "InstrumentTask",
+        "LabDuty",
+        "Laboratory"
+      ],
+      "emits": [],
+      "output": null
+    },
+    "EstablishLab": {
+      "kind": "command",
+      "name": "EstablishLab",
+      "params": [
+        {
+          "name": "label",
+          "ty": {
+            "kind": "text",
+            "min": 1,
+            "max": 80,
+            "trim": false,
+            "lower": false,
+            "pattern": null
+          },
+          "optional": false,
+          "default": null
+        }
+      ],
+      "internal": false,
+      "idempotent": true,
+      "idempotency_key": null,
+      "audited": false,
+      "steps": [
+        {
+          "op": "check",
+          "kind": "allow",
+          "sql": {
+            "text": "SELECT coalesce(((($1::text)::uuid IS NOT NULL)), false)",
+            "params": [
+              "__actor"
+            ]
+          },
+          "code": null
+        },
+        {
+          "op": "exec",
+          "sql": {
+            "text": "INSERT INTO \"laboratory\" (\"label\") VALUES ((($1::text)::text)::text) RETURNING \"id\"",
+            "params": [
+              "label"
+            ]
+          },
+          "bind": "lab",
+          "label": "insert Laboratory"
+        },
+        {
+          "op": "exec",
+          "sql": {
+            "text": "INSERT INTO \"lab_duty\" (\"laboratory_id\", \"technician_id\", \"rank\", \"admitted_at\") VALUES ((($1::text)::uuid)::uuid, (($2::text)::uuid)::uuid, ('CUSTODIAN')::text, (now())::timestamptz) RETURNING \"id\"",
+            "params": [
+              "lab",
+              "__actor"
+            ]
+          },
+          "bind": null,
+          "label": "insert LabDuty"
+        }
+      ],
+      "returns": {
+        "text": "SELECT (SELECT jsonb_build_object('id', to_jsonb(t1.\"id\"), 'label', to_jsonb(t1.\"label\")) FROM \"laboratory\" t1 WHERE t1.\"id\" = ($1::text)::uuid)",
+        "params": [
+          "lab"
+        ]
+      },
+      "rate_limits": [],
+      "errors": [
+        {
+          "code": "POC.AUTH.FORBIDDEN",
+          "reason": null
+        },
+        {
+          "code": "POC.AUTH.UNAUTHENTICATED",
+          "reason": null
+        },
+        {
+          "code": "POC.CONCURRENCY.CONFLICT",
+          "reason": null
+        },
+        {
+          "code": "POC.CONFLICT.UNIQUE",
+          "reason": "DUTY_ALREADY_EXISTS"
+        },
+        {
+          "code": "POC.IDEMPOTENCY.KEY_REUSED",
+          "reason": null
+        },
+        {
+          "code": "POC.INPUT.INVALID",
+          "reason": null
+        },
+        {
+          "code": "POC.INVARIANT.VIOLATED",
+          "reason": "LAB_DUTY_EXACTLY_ONE"
+        }
+      ],
+      "effects": [],
+      "writes": [
+        "LabDuty",
+        "Laboratory"
+      ],
+      "emits": [],
+      "output": {
+        "fields": {
+          "id": {
+            "kind": "uuid"
+          },
+          "label": {
+            "kind": "text",
+            "lower": false,
+            "max": null,
+            "min": null,
+            "pattern": null,
+            "trim": false
+          }
+        },
+        "kind": "object"
+      }
+    },
+    "ReconcileCalibration": {
+      "kind": "command",
+      "name": "ReconcileCalibration",
+      "params": [
+        {
+          "name": "tasks",
+          "ty": {
+            "kind": "set",
+            "of": {
+              "kind": "entity",
+              "entity": "InstrumentTask"
+            },
+            "max": 48
+          },
+          "optional": false,
+          "default": null
+        },
+        {
+          "name": "previous",
+          "ty": {
+            "kind": "enum",
+            "name": "TaskState"
+          },
+          "optional": false,
+          "default": null
+        },
+        {
+          "name": "desired",
+          "ty": {
+            "kind": "enum",
+            "name": "TaskState"
+          },
+          "optional": false,
+          "default": null
+        }
+      ],
+      "internal": false,
+      "idempotent": false,
+      "idempotency_key": null,
+      "audited": false,
+      "steps": [
+        {
+          "op": "load",
+          "param": "tasks",
+          "entity": "InstrumentTask",
+          "many": true,
+          "lock": true,
+          "sql": {
+            "text": "SELECT t1.\"id\" FROM \"instrument_task\" t1 WHERE t1.\"id\" IN (SELECT (jsonb_array_elements_text(($1::text)::jsonb))::uuid) ORDER BY t1.\"id\" FOR UPDATE OF t1",
+            "params": [
+              "tasks"
+            ]
+          }
+        },
+        {
+          "op": "let",
+          "name": "lab",
+          "sql": {
+            "text": "SELECT (((SELECT CASE WHEN count(DISTINCT (t2.\"laboratory_id\")) = 1 AND count(*) = count(t2.\"laboratory_id\") THEN min((t2.\"laboratory_id\")::text) END FROM \"instrument_task\" t2 WHERE t2.\"id\" IN (SELECT (jsonb_array_elements_text(($1::text)::jsonb))::uuid)))::uuid)::text",
+            "params": [
+              "tasks"
+            ]
+          },
+          "code": "DIFFERENT_LABORATORIES"
+        },
+        {
+          "op": "check",
+          "kind": "allow",
+          "sql": {
+            "text": "SELECT coalesce(((coalesce(((coalesce(((SELECT t4.\"on_shift\" FROM \"lab_duty\" t4 WHERE t4.\"id\" = (SELECT t3.\"id\" FROM \"lab_duty\" t3 WHERE coalesce(((coalesce(((t3.\"technician_id\" = ($1::text)::uuid)), false) AND coalesce(((t3.\"laboratory_id\" = ($2::text)::uuid)), false))), false) LIMIT 1))), false) AND coalesce(((array_position(ARRAY['TRAINEE', 'CURATOR', 'CUSTODIAN']::text[], ((SELECT t6.\"rank\" FROM \"lab_duty\" t6 WHERE t6.\"id\" = (SELECT t5.\"id\" FROM \"lab_duty\" t5 WHERE coalesce(((coalesce(((t5.\"technician_id\" = ($1::text)::uuid)), false) AND coalesce(((t5.\"laboratory_id\" = ($2::text)::uuid)), false))), false) LIMIT 1)))::text) >= array_position(ARRAY['TRAINEE', 'CURATOR', 'CUSTODIAN']::text[], ('CURATOR')::text))), false))), false) AND coalesce(((NOT EXISTS (SELECT 1 FROM \"instrument_task\" t7 WHERE t7.\"id\" IN (SELECT (jsonb_array_elements_text(($3::text)::jsonb))::uuid) AND NOT coalesce(((coalesce(((array_position(ARRAY['TRAINEE', 'CURATOR', 'CUSTODIAN']::text[], ((SELECT t9.\"rank\" FROM \"lab_duty\" t9 WHERE t9.\"id\" = (SELECT t8.\"id\" FROM \"lab_duty\" t8 WHERE coalesce(((coalesce(((t8.\"technician_id\" = ($1::text)::uuid)), false) AND coalesce(((t8.\"laboratory_id\" = t7.\"laboratory_id\")), false))), false) LIMIT 1)))::text) > array_position(ARRAY['TRAINEE', 'CURATOR', 'CUSTODIAN']::text[], ((SELECT t11.\"rank\" FROM \"lab_duty\" t11 WHERE t11.\"id\" = (SELECT t10.\"id\" FROM \"lab_duty\" t10 WHERE coalesce(((coalesce(((t10.\"technician_id\" = t7.\"assigned_id\")), false) AND coalesce(((t10.\"laboratory_id\" = t7.\"laboratory_id\")), false))), false) LIMIT 1)))::text))), false) AND coalesce(((t7.\"state\" = ($4::text)::text)), false))), false)))), false))), false)",
+            "params": [
+              "__actor",
+              "lab",
+              "tasks",
+              "previous"
+            ]
+          },
+          "code": null
+        },
+        {
+          "op": "exec",
+          "sql": {
+            "text": "UPDATE \"instrument_task\" t12 SET \"state\" = ($1::text)::text WHERE t12.\"id\" IN (SELECT (jsonb_array_elements_text(($2::text)::jsonb))::uuid)",
+            "params": [
+              "desired",
+              "tasks"
+            ]
+          },
+          "bind": null,
+          "label": "update InstrumentTask"
+        }
+      ],
+      "returns": null,
+      "rate_limits": [],
+      "errors": [
+        {
+          "code": "POC.AUTH.FORBIDDEN",
+          "reason": null
+        },
+        {
+          "code": "POC.AUTH.UNAUTHENTICATED",
+          "reason": null
+        },
+        {
+          "code": "POC.CONCURRENCY.CONFLICT",
+          "reason": null
+        },
+        {
+          "code": "POC.INPUT.INVALID",
+          "reason": null
+        },
+        {
+          "code": "POC.NOT_FOUND",
+          "reason": "INSTRUMENT_TASK_NOT_FOUND"
+        },
+        {
+          "code": "POC.PRECONDITION.FAILED",
+          "reason": "DIFFERENT_LABORATORIES"
+        }
+      ],
+      "effects": [],
+      "writes": [
+        "InstrumentTask"
+      ],
+      "emits": [],
+      "output": null
+    },
+    "ReleaseBench": {
+      "kind": "command",
+      "name": "ReleaseBench",
+      "params": [
+        {
+          "name": "target",
+          "ty": {
+            "kind": "entity",
+            "entity": "BenchReservation"
+          },
+          "optional": false,
+          "default": null
+        }
+      ],
+      "internal": false,
+      "idempotent": false,
+      "idempotency_key": null,
+      "audited": false,
+      "steps": [
+        {
+          "op": "load",
+          "param": "target",
+          "entity": "BenchReservation",
+          "many": false,
+          "lock": true,
+          "sql": {
+            "text": "SELECT t1.\"id\" FROM \"bench_reservation\" t1 WHERE t1.\"id\" = ($1::text)::uuid ORDER BY t1.\"id\" FOR UPDATE OF t1",
+            "params": [
+              "target"
+            ]
+          }
+        },
+        {
+          "op": "check",
+          "kind": "allow",
+          "sql": {
+            "text": "SELECT coalesce((((SELECT t2.\"booked_by_id\" FROM \"bench_reservation\" t2 WHERE t2.\"id\" = ($1::text)::uuid) = ($2::text)::uuid)), false)",
+            "params": [
+              "target",
+              "__actor"
+            ]
+          },
+          "code": null
+        },
+        {
+          "op": "exec",
+          "sql": {
+            "text": "UPDATE \"bench_reservation\" SET \"active\" = (FALSE)::boolean WHERE \"id\" = ($1::text)::uuid",
+            "params": [
+              "target"
+            ]
+          },
+          "bind": null,
+          "label": "set BenchReservation"
+        }
+      ],
+      "returns": null,
+      "rate_limits": [],
+      "errors": [
+        {
+          "code": "POC.AUTH.FORBIDDEN",
+          "reason": null
+        },
+        {
+          "code": "POC.AUTH.UNAUTHENTICATED",
+          "reason": null
+        },
+        {
+          "code": "POC.CONCURRENCY.CONFLICT",
+          "reason": null
+        },
+        {
+          "code": "POC.CONFLICT.CAPACITY",
+          "reason": "ALL_BENCHES_RESERVED"
+        },
+        {
+          "code": "POC.CONFLICT.UNIQUE",
+          "reason": "BENCH_LABEL_TAKEN"
+        },
+        {
+          "code": "POC.INPUT.INVALID",
+          "reason": null
+        },
+        {
+          "code": "POC.NOT_FOUND",
+          "reason": "BENCH_RESERVATION_NOT_FOUND"
+        }
+      ],
+      "effects": [],
+      "writes": [
+        "BenchReservation"
+      ],
+      "emits": [],
+      "output": null
+    },
+    "SetDutyShift": {
+      "kind": "command",
+      "name": "SetDutyShift",
+      "params": [
+        {
+          "name": "targets",
+          "ty": {
+            "kind": "set",
+            "of": {
+              "kind": "entity",
+              "entity": "LabDuty"
+            },
+            "max": 48
+          },
+          "optional": false,
+          "default": null
+        },
+        {
+          "name": "desired",
+          "ty": {
+            "kind": "bool"
+          },
+          "optional": false,
+          "default": null
+        }
+      ],
+      "internal": false,
+      "idempotent": false,
+      "idempotency_key": null,
+      "audited": false,
+      "steps": [
+        {
+          "op": "load",
+          "param": "targets",
+          "entity": "LabDuty",
+          "many": true,
+          "lock": true,
+          "sql": {
+            "text": "SELECT t1.\"id\" FROM \"lab_duty\" t1 WHERE t1.\"id\" IN (SELECT (jsonb_array_elements_text(($1::text)::jsonb))::uuid) ORDER BY t1.\"id\" FOR UPDATE OF t1",
+            "params": [
+              "targets"
+            ]
+          }
+        },
+        {
+          "op": "let",
+          "name": "lab",
+          "sql": {
+            "text": "SELECT (((SELECT CASE WHEN count(DISTINCT (t2.\"laboratory_id\")) = 1 AND count(*) = count(t2.\"laboratory_id\") THEN min((t2.\"laboratory_id\")::text) END FROM \"lab_duty\" t2 WHERE t2.\"id\" IN (SELECT (jsonb_array_elements_text(($1::text)::jsonb))::uuid)))::uuid)::text",
+            "params": [
+              "targets"
+            ]
+          },
+          "code": "DIFFERENT_LABORATORIES"
+        },
+        {
+          "op": "check",
+          "kind": "allow",
+          "sql": {
+            "text": "SELECT coalesce(((coalesce(((coalesce(((SELECT t4.\"on_shift\" FROM \"lab_duty\" t4 WHERE t4.\"id\" = (SELECT t3.\"id\" FROM \"lab_duty\" t3 WHERE coalesce(((coalesce(((t3.\"technician_id\" = ($1::text)::uuid)), false) AND coalesce(((t3.\"laboratory_id\" = ($2::text)::uuid)), false))), false) LIMIT 1))), false) AND coalesce(((array_position(ARRAY['TRAINEE', 'CURATOR', 'CUSTODIAN']::text[], ((SELECT t6.\"rank\" FROM \"lab_duty\" t6 WHERE t6.\"id\" = (SELECT t5.\"id\" FROM \"lab_duty\" t5 WHERE coalesce(((coalesce(((t5.\"technician_id\" = ($1::text)::uuid)), false) AND coalesce(((t5.\"laboratory_id\" = ($2::text)::uuid)), false))), false) LIMIT 1)))::text) >= array_position(ARRAY['TRAINEE', 'CURATOR', 'CUSTODIAN']::text[], ('CURATOR')::text))), false))), false) AND coalesce(((NOT EXISTS (SELECT 1 FROM \"lab_duty\" t7 WHERE t7.\"id\" IN (SELECT (jsonb_array_elements_text(($3::text)::jsonb))::uuid) AND NOT coalesce(((array_position(ARRAY['TRAINEE', 'CURATOR', 'CUSTODIAN']::text[], ((SELECT t9.\"rank\" FROM \"lab_duty\" t9 WHERE t9.\"id\" = (SELECT t8.\"id\" FROM \"lab_duty\" t8 WHERE coalesce(((coalesce(((t8.\"technician_id\" = ($1::text)::uuid)), false) AND coalesce(((t8.\"laboratory_id\" = t7.\"laboratory_id\")), false))), false) LIMIT 1)))::text) > array_position(ARRAY['TRAINEE', 'CURATOR', 'CUSTODIAN']::text[], (t7.\"rank\")::text))), false)))), false))), false)",
+            "params": [
+              "__actor",
+              "lab",
+              "targets"
+            ]
+          },
+          "code": null
+        },
+        {
+          "op": "exec",
+          "sql": {
+            "text": "UPDATE \"lab_duty\" t10 SET \"on_shift\" = ($1::text)::boolean WHERE t10.\"id\" IN (SELECT (jsonb_array_elements_text(($2::text)::jsonb))::uuid)",
+            "params": [
+              "desired",
+              "targets"
+            ]
+          },
+          "bind": null,
+          "label": "update LabDuty"
+        }
+      ],
+      "returns": null,
+      "rate_limits": [],
+      "errors": [
+        {
+          "code": "POC.AUTH.FORBIDDEN",
+          "reason": null
+        },
+        {
+          "code": "POC.AUTH.UNAUTHENTICATED",
+          "reason": null
+        },
+        {
+          "code": "POC.CONCURRENCY.CONFLICT",
+          "reason": null
+        },
+        {
+          "code": "POC.CONFLICT.UNIQUE",
+          "reason": "DUTY_ALREADY_EXISTS"
+        },
+        {
+          "code": "POC.INPUT.INVALID",
+          "reason": null
+        },
+        {
+          "code": "POC.INVARIANT.VIOLATED",
+          "reason": "LAB_DUTY_EXACTLY_ONE"
+        },
+        {
+          "code": "POC.NOT_FOUND",
+          "reason": "LAB_DUTY_NOT_FOUND"
+        },
+        {
+          "code": "POC.PRECONDITION.FAILED",
+          "reason": "DIFFERENT_LABORATORIES"
+        }
+      ],
+      "effects": [],
+      "writes": [
+        "LabDuty"
+      ],
+      "emits": [],
+      "output": null
+    },
+    "TransferCustody": {
+      "kind": "command",
+      "name": "TransferCustody",
+      "params": [
+        {
+          "name": "target",
+          "ty": {
+            "kind": "entity",
+            "entity": "LabDuty"
+          },
+          "optional": false,
+          "default": null
+        }
+      ],
+      "internal": false,
+      "idempotent": false,
+      "idempotency_key": null,
+      "audited": false,
+      "steps": [
+        {
+          "op": "load",
+          "param": "target",
+          "entity": "LabDuty",
+          "many": false,
+          "lock": true,
+          "sql": {
+            "text": "SELECT t1.\"id\" FROM \"lab_duty\" t1 WHERE t1.\"id\" = ($1::text)::uuid ORDER BY t1.\"id\" FOR UPDATE OF t1",
+            "params": [
+              "target"
+            ]
+          }
+        },
+        {
+          "op": "let",
+          "name": "mine",
+          "sql": {
+            "text": "SELECT ((SELECT t3.\"id\" FROM \"lab_duty\" t3 WHERE coalesce(((coalesce(((t3.\"technician_id\" = ($1::text)::uuid)), false) AND coalesce(((t3.\"laboratory_id\" = (SELECT t2.\"laboratory_id\" FROM \"lab_duty\" t2 WHERE t2.\"id\" = ($2::text)::uuid))), false))), false) LIMIT 1))::text",
+            "params": [
+              "__actor",
+              "target"
+            ]
+          },
+          "code": null
+        },
+        {
+          "op": "check",
+          "kind": "allow",
+          "sql": {
+            "text": "SELECT coalesce(((coalesce(((SELECT t4.\"on_shift\" FROM \"lab_duty\" t4 WHERE t4.\"id\" = ($1::text)::uuid)), false) AND coalesce((((SELECT t5.\"rank\" FROM \"lab_duty\" t5 WHERE t5.\"id\" = ($1::text)::uuid) = 'CUSTODIAN')), false))), false)",
+            "params": [
+              "mine"
+            ]
+          },
+          "code": null
+        },
+        {
+          "op": "check",
+          "kind": "require",
+          "sql": {
+            "text": "SELECT coalesce((((SELECT t6.\"technician_id\" FROM \"lab_duty\" t6 WHERE t6.\"id\" = ($1::text)::uuid) IS DISTINCT FROM ($2::text)::uuid)), false)",
+            "params": [
+              "target",
+              "__actor"
+            ]
+          },
+          "code": "SELF_TRANSFER"
+        },
+        {
+          "op": "check",
+          "kind": "require",
+          "sql": {
+            "text": "SELECT coalesce(((SELECT t7.\"on_shift\" FROM \"lab_duty\" t7 WHERE t7.\"id\" = ($1::text)::uuid)), false)",
+            "params": [
+              "target"
+            ]
+          },
+          "code": "SUCCESSOR_NOT_ON_SHIFT"
+        },
+        {
+          "op": "exec",
+          "sql": {
+            "text": "UPDATE \"lab_duty\" SET \"rank\" = ('CURATOR')::text WHERE \"id\" = ($1::text)::uuid",
+            "params": [
+              "mine"
+            ]
+          },
+          "bind": null,
+          "label": "set LabDuty"
+        },
+        {
+          "op": "exec",
+          "sql": {
+            "text": "UPDATE \"lab_duty\" SET \"rank\" = ('CUSTODIAN')::text WHERE \"id\" = ($1::text)::uuid",
+            "params": [
+              "target"
+            ]
+          },
+          "bind": null,
+          "label": "set LabDuty"
+        }
+      ],
+      "returns": null,
+      "rate_limits": [],
+      "errors": [
+        {
+          "code": "POC.AUTH.FORBIDDEN",
+          "reason": null
+        },
+        {
+          "code": "POC.AUTH.UNAUTHENTICATED",
+          "reason": null
+        },
+        {
+          "code": "POC.CONCURRENCY.CONFLICT",
+          "reason": null
+        },
+        {
+          "code": "POC.CONFLICT.UNIQUE",
+          "reason": "DUTY_ALREADY_EXISTS"
+        },
+        {
+          "code": "POC.INPUT.INVALID",
+          "reason": null
+        },
+        {
+          "code": "POC.INVARIANT.VIOLATED",
+          "reason": "LAB_DUTY_EXACTLY_ONE"
+        },
+        {
+          "code": "POC.NOT_FOUND",
+          "reason": "LAB_DUTY_NOT_FOUND"
+        },
+        {
+          "code": "POC.PRECONDITION.FAILED",
+          "reason": "SELF_TRANSFER"
+        },
+        {
+          "code": "POC.PRECONDITION.FAILED",
+          "reason": "SUCCESSOR_NOT_ON_SHIFT"
+        }
+      ],
+      "effects": [],
+      "writes": [
+        "LabDuty"
+      ],
+      "emits": [],
+      "output": null
+    }
+  },
+  "handlers": [],
+  "schedules": [],
+  "jobs": [],
+  "webhooks": [],
+  "rules": [],
+  "events": {},
+  "extensions": [
+    "auth"
+  ],
+  "constraint_errors": {
+    "_aip_approval_pending": {
+      "code": "POC.CONFLICT.UNIQUE",
+      "reason": "APPROVAL_ALREADY_PENDING"
+    },
+    "_aip_approval_vote_once": {
+      "code": "POC.CONFLICT.UNIQUE",
+      "reason": "ALREADY_VOTED"
+    },
+    "bench_reservation__cap5": {
+      "code": "POC.CONFLICT.CAPACITY",
+      "reason": "ALL_BENCHES_RESERVED"
+    },
+    "bench_reservation__u4": {
+      "code": "POC.CONFLICT.UNIQUE",
+      "reason": "BENCH_LABEL_TAKEN"
+    },
+    "lab_duty__least6": {
+      "code": "POC.INVARIANT.VIOLATED",
+      "reason": "LAB_DUTY_EXACTLY_ONE"
+    },
+    "lab_duty__one6": {
+      "code": "POC.INVARIANT.VIOLATED",
+      "reason": "LAB_DUTY_EXACTLY_ONE"
+    },
+    "lab_duty__u5": {
+      "code": "POC.CONFLICT.UNIQUE",
+      "reason": "DUTY_ALREADY_EXISTS"
+    }
+  }
+}

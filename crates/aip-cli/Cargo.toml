@@ -93,6 +93,10 @@ name = "ariari_e2e"
 required-features = ["poc-runtime"]
 
 [[test]]
+name = "ordinary_preservation_laboratory"
+required-features = ["poc-runtime"]
+
+[[test]]
 name = "core_semantic_fixture"
 required-features = ["poc-runtime"]
 
