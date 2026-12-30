@@ -12,8 +12,8 @@ import {binary, definition, dbUrl, root, startFixture} from './harness.mjs';
 // the settings and groups the database lacks and overwrites existing ones only
 // with `--force` (utils/populate.py:87-145). The migration half maps to
 // `service migrate` (planned, digest-acknowledged; pinned in cli.test.mjs). The
-// fixture half uses seed/upgrade_settings.py over the official SDK, covered by
-// settings-upgrade.test.mjs. The raw install seed stays install-only. This test
+// The independently authored control manifest regression separately verifies the
+// settings reconciliation half; the raw install seed stays install-only. This test
 // retains the migration and non-reinstallation guarantees.
 const installer = join(root, 'porting/flaskbb/seed/install.py');
 

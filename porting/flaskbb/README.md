@@ -1,17 +1,8 @@
 # FlaskBB 2019 AIP porting track
 
-## Settings fixture upgrade (G-15)
+## Settings fixture upgrade (G-15; historical)
 
-After applying the definition through the normal service migration procedure, run the authenticated settings updater with the official Python SDK installed:
-
-```sh
-export AIP_FLASKBB_ADMIN_TOKEN='<activated admin or super-mod access token>'
-python3 porting/flaskbb/seed/upgrade_settings.py --url http://127.0.0.1:58081
-# Explicitly restore existing values from the pinned fixture:
-python3 porting/flaskbb/seed/upgrade_settings.py --url http://127.0.0.1:58081 --force
-```
-
-Only the pinned `settings` fixture is accepted. The default adds missing groups and settings and preserves operator edits; `--force` also replaces changed fields. Existing unrelated rows remain. Groups commit before settings so generated IDs can be resolved; an interrupted run can have partial progress, as upstream can. Any refusal or unconfirmed write exits nonzero. For an unconfirmed write, preserve the printed key/request and resolve it using the SDK before rerunning. The command reads its token from the named environment variable (`--token-env`), never from a command argument. Existing transition audit records cover edits; creates retain the product's current no-create-audit limitation. Linux focused run `42129502839` at `4d42e27` passed the three real HTTP/PostgreSQL tests for settings additions, force, reruns, permissions, audit and migration preservation. This verifies the settings fixture path; the full port remains open.
+The original app-specific updater and its source-derived test assets were retired from the active tree after a separately executed independent replacement. Exact old commands and historical evidence are preserved in the [pre-retirement Git snapshot](https://github.com/winterholic/Application-Intent-Protocol/commit/52b2b85efa15c44936c76ec05143c0e5eee55e22). The existing required CI now executes the [independent control manifest](../../product/tests/fixtures/control_manifest/README.md) planning and real native HTTP/PG tests rather than requiring the original updater. This tests bounded lookup, missing rows, preserve/reconcile, mutation authority, audit, rerun and refusal. It does not claim that the retired app-specific cli can still execute or imply original application migration parity. The separate migration and raw installer non-reinstallation tests remain required.
 
 This track keeps the original FlaskBB source snapshot under `upstream/` and does not edit it. Read [the source decision](../../plan-docs/porting/FLASKBB-SELECTION.md), then [status](STATUS.md) and the forthcoming [full inventory](INVENTORY.md).
 

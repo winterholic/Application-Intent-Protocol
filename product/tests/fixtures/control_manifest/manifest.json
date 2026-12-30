@@ -1,0 +1,15 @@
+{
+  "sections": [
+    {"code":"thermal","caption":"Temperature control","instructions":"Inspect thermal deviation before changing limits"},
+    {"code":"flow","caption":"Flow delivery","instructions":"Verify pressure before tuning the pump"},
+    {"code":"diagnostics","caption":"Diagnostic reporting","instructions":"Use calibrated warning thresholds"}
+  ],
+  "parameters": [
+    {"code":"cycle_limit","section":"thermal","caption":"Maximum cycle time","kind":"NUMBER","value":12,"constraints":{"min":1,"max":60}},
+    {"code":"overheat_alarm","section":"thermal","caption":"Enable overheat warning","kind":"SWITCH","value":true,"constraints":null},
+    {"code":"pump_target","section":"flow","caption":"Target flow rate","kind":"NUMBER","value":24,"constraints":{"min":4,"max":80}},
+    {"code":"flow_mode","section":"flow","caption":"Delivery mode","kind":"LABEL","value":"continuous","constraints":null},
+    {"code":"report_label","section":"diagnostics","caption":"Report label","kind":"LABEL","value":"inspection","constraints":null},
+    {"code":"warning_limit","section":"diagnostics","caption":"Warning threshold","kind":"NUMBER","value":5,"constraints":{"min":0,"max":10}}
+  ]
+}

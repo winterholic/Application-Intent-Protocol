@@ -638,6 +638,15 @@
     "safe-number-v13/apply": "81bdaaba2cfd594237ca3c20e6da8a35de346a252c92fbb529a0b1b875bce598",
     "safe-number-v13/extensions": "02df64d17017b6f380502d65760c02607480fd1cfc0f57bae382631e1dae1967"
   },
+  "product/tests/fixtures/control_manifest/app.aip": {
+    "decimal-string-v13/all-extensions": "70d643f2979713c8121715146b66d73e25f387cf9582fc5943fc19f263a6f73c",
+    "decimal-string-v13/apply": "2c7d1c62c1fac4b6f3ac835b76921118d79baa22d58cac51b611e5391e70a04d",
+    "decimal-string-v13/extensions": "e5ad1371a3423697b097218442853798abdedbc6bb959052dd1ff85bc7c07d3b",
+    "executionDigest": "56e206306fe19690fb3bc698647f09a6b6293e4079284a227850b65a13844fe0",
+    "safe-number-v13/all-extensions": "392bf303b5113c98cacd9a8938607dd62006dbcb6dd96d08d852c24497930ed1",
+    "safe-number-v13/apply": "29aaa36ac757d4856a66eaa78f4b605e70d2a636b919f21286b1f47e5f8aa84a",
+    "safe-number-v13/extensions": "2e90e221d52505617268692e6b0ddf70794f97d7ceb88daaa4a7ac07478fc9d2"
+  },
   "product/tests/fixtures/encryption-served/app.aip": {
     "decimal-string-v13/all-extensions": "541c1499622778dad9002ea444a0327c2e49d823bc8a201490a547bffd711b7b",
     "decimal-string-v13/apply": "49d6d677e6e6c92b5022386393b56d475e9196eb8ba2762ab549fac71cb58916",
@@ -853,6 +862,15 @@
     "safe-number-v13/all-extensions": "a2e4415ce08c39d9a7bc0e9ddd63b2c69d2a4758b1bbd0d31aa3e5353855409c",
     "safe-number-v13/apply": "a9ed8f21334a37746968691cea906ff92b78708efa496644c0dba4110c6d7441",
     "safe-number-v13/extensions": "f11e69da843074bd298ef21dbaf371f058fb1337494bfdc5c703fe5775d4d2e7"
+  },
+  "product/tests/fixtures/ordinary-observation-keyset/app.aip": {
+    "decimal-string-v13/all-extensions": "dc12c850a275f5f7c2f562e80a632c352777d48aa672fe8bfc524e501c0795ba",
+    "decimal-string-v13/apply": "07e5e06ecbacb34f33a4a5139d92a1f713ed6843b26a6237f1fb4da60a4fa673",
+    "decimal-string-v13/extensions": "ea3c7e01235e2d296ccb5e2eb216ae9c96a1cc9619070b9f06f0b45f18b40965",
+    "executionDigest": "21e1a8033bb9be288a65d240796a18df909bb11d03d7c343427247c61bab042f",
+    "safe-number-v13/all-extensions": "59e7edb38a91f7844e7f23e0cde345b196cbe0cc991eae4fcb9450433a3d0d5c",
+    "safe-number-v13/apply": "c8a2228f3f7a650e47fed99188f133dafc95398ba1989db6ab689d4f0d444fa1",
+    "safe-number-v13/extensions": "e777b6def6151c4809ed13b44e9ff47f68af711dff2c14aa163abac452392631"
   },
   "product/tests/fixtures/sdk-semantics/app.aip": {
     "decimal-string-v13/all-extensions": "c1c8e6f75fd2de0cafa44cd3023c1938998ed855e50d438d03ba808a3970a55e",

@@ -53,7 +53,7 @@ jobs:
           "$RUNNER_TEMP/aip-python-checks/bin/pip" install --no-cache-dir mypy==2.4.0 setuptools wheel
           echo "$RUNNER_TEMP/aip-python-checks/bin" >> "$GITHUB_PATH"
       - name: Verify settings fixture planning
-        run: python3 -m unittest porting.flaskbb.tests.test_settings_upgrade -v
+        run: python3 -m unittest discover -s product/tests/fixtures/control_manifest -p test_manifest_plan.py -v
       - name: Verify immediate and deferred foreign key refusals
         if: ${{ !cancelled() }}
         run: cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --test foreign_key_refusal --test commit_classification -- --nocapture
@@ -63,7 +63,7 @@ jobs:
         run: cargo build -p aip-cli --locked
       - name: Verify authenticated settings upgrade and migration preservation
         if: ${{ !cancelled() && steps.build_cli.outcome == 'success' }}
-        run: node --test --test-concurrency=1 porting/flaskbb/tests/settings-upgrade.test.mjs porting/flaskbb/tests/cli-upgrade.test.mjs porting/flaskbb/tests/cli-users-delete.test.mjs
+        run: node --test --test-concurrency=1 product/tests/ordinary-control-manifest-native.test.mjs porting/flaskbb/tests/cli-upgrade.test.mjs porting/flaskbb/tests/cli-users-delete.test.mjs
       - name: Verify official Python SDK runtime, generation, types and installed wheel
         if: ${{ !cancelled() && steps.build_cli.outcome == 'success' }}
         run: python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_test -v

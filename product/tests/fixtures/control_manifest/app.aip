@@ -1,0 +1,27 @@
+// Independent equipment-control parameter catalog. Operator entitlements are explicit.
+enum Duty { CURATOR, SUPERVISOR, OBSERVER }
+enum Kind { NUMBER, SWITCH, LABEL }
+resource Controller {
+  fields { id: Id; enabled: Bool; duty: Duty }
+  rows read when id = actor
+}
+actor Controller
+predicate manages(c: Controller) = c.enabled = true and c.duty in (CURATOR, SUPERVISOR)
+resource ControlSection {
+  fields { id: Id; code: Text(1..40); caption: Text(1..100); instructions: Text(1..300) }
+  unique code
+  rows read when actor != null
+  expose read { select id,code,caption,instructions; filter code.eq; sort id; budget { rows 30; depth 1; cost 500; deadline 2s } }
+  expose create { allow manages(actor); fields code,caption,instructions }
+  transition revise { allow manages(actor); from true; patch caption,instructions }
+  expose apply revise { target id; bulk maxRows 1 }
+}
+resource ControlParameter {
+  fields { id: Id; code: Text(1..40); section: ControlSection; caption: Text(1..100); kind: Kind; value_json: Text(1..1000); constraints_json: Text(1..1000)? }
+  unique code
+  rows read when actor != null
+  expose read { select id,code,section,caption,kind,value_json,constraints_json; filter code.eq; sort id; budget { rows 30; depth 1; cost 500; deadline 2s } }
+  expose create { allow manages(actor); fields code,section,caption,kind,value_json,constraints_json }
+  transition revise { allow manages(actor); from true; patch section,caption,kind,value_json,constraints_json }
+  expose apply revise { target id; bulk maxRows 1 }
+}
