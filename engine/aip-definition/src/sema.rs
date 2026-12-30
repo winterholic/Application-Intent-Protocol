@@ -1272,6 +1272,27 @@ impl<'a> Ctx<'a> {
         out
     }
 
+    // A numeric transition input may be copied into an internal create.
+    // It is caller-controlled for the hidden-check guard, but does not make
+    // that stored field globally caller-known on other write paths.
+    fn caller_created_input_fields(&self, resource: &str) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for owner in self.res.values() {
+            for transition in &owner.transitions {
+                for effect in &transition.effects {
+                    if let Effect::Create { resource: target, values, .. } = effect {
+                        if target == resource {
+                            out.extend(values.iter().filter_map(|(field, value)| {
+                                matches!(value, Expr::Path(path, _) if path.len() == 2 && path[0] == "input").then_some(field.clone())
+                            }));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// `check`는 커밋 전에 저장된 행 전체로 평가된다. 호출자가 정하는 필드와 가려진 필드를 한 check가 함께 읽으면 호출자가 값을 바꿔 가며
     /// `WIRE.CHECK_FAILED`의 경계로 가려진 값을 이분 탐색한다. 가려진 필드가 모두 호출자가 쓰는 필드이면 호출자는 값을 이미 안다.
     fn reject_hidden_check_compare(&mut self, name: &str, v: &Value, r: &Resource, sp: Span) {
@@ -1305,10 +1326,15 @@ impl<'a> Ctx<'a> {
             return;
         }
         let written = self.caller_written_fields(&r.name);
+        let created_input = self.caller_created_input_fields(&r.name);
         let mut read = BTreeSet::new();
         let mut whole_row = false;
         own_fields(v, &mut read, &mut whole_row);
-        let caller_value_read = if whole_row { !written.is_empty() } else { read.iter().any(|f| written.contains(f)) };
+        let caller_value_read = if whole_row {
+            !written.is_empty() || !created_input.is_empty()
+        } else {
+            read.iter().any(|f| written.contains(f) || created_input.contains(f))
+        };
         let own_hidden_written_only = hits.iter().all(|h| h.strip_prefix(&format!("{}.", r.name)).is_some_and(|f| written.contains(f)));
         if caller_value_read && !own_hidden_written_only {
             hits.sort();
@@ -2291,7 +2317,10 @@ impl<'a> Ctx<'a> {
                         continue;
                     };
                     self.check_effect_assignment_range("create", resource, f, &ft, v, *span);
-                    let res = self.expect(v, sc, Some(&ft)).and_then(|(val, vt)| {
+                    // Only the existing validated numeric transition input as a
+                    // direct create field value; no input in other expressions.
+                    let value_scope = if matches!(v, Expr::Path(path, _) if path.len() == 2 && path[0] == "input") { tsc } else { sc };
+                    let res = self.expect(v, value_scope, Some(&ft)).and_then(|(val, vt)| {
                         if assignment_compatible(&vt, &ft) {
                             Ok(val)
                         } else {

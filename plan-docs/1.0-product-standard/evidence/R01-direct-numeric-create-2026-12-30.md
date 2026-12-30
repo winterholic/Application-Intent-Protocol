@@ -1,0 +1,18 @@
+# R01 — direct validated numeric input for an internal create (candidate)
+Scope: private additive implementation, not release acceptance. Baseline linked CLI b3b5567442a0169ec26d1368aae6767dba276bb349b0e418d993dc490dc7df05; direct candidate source base 697624fb32df63eba7d1956c094fd8a7e3f357dc.
+
+## Product gap
+The current neutral checkout/fee declaration fails the prior CLI service check (exit 1, DEF.UNKNOWN_FIELD input.qty/input.amount, DEF.MISSING_ITEM required target). Existing supported workaround declares an extra persisted LoanRequest resource, create and checkout operations. Actual legacy SDK + local PostgreSQL 17.12 workaround tests 2/2 across DecimalString/SafeNumber: one HTTP bundle works, replay returns same receipt, stock/loan correct; separate failed checkout leaves earlier pending request; invalid atomic bundle rolls all request/stock/loan mutations back. Direct Loan create denied. This workaround is not direct R01 expression. Baseline receipt SHA256 5283ac788c0c043838e509c973a9e2aa4bb44fb6af57d06eb9784ef7aad7f8fc; workaround native receipt c9e80ef6594ae546039afbd24c918b998fb9dc6dbb3adc1b646fd83a7402f05e.
+
+## Candidate
+Allow exactly a two-part input path in an existing transition internal create assignment, using existing numeric transition input grammar and type checking. No general expressions, reference/Id inputs, public create exposure, compose changes, or change to prior hidden-field caller-known rules. A caller-controlled input-created field is conservatively tracked in hidden comparison analysis. Shared write helper validates the already validated input's canonical scalar and target type/range/precision before either PostgreSQL or MySQL binds the create value. Parent mutation and internal insert remain in the same transaction.
+
+## Actual focused native evidence
+Rust 1.98.1 direct coherent default build from actual execution, definition, read, write, SDK source with cached locked native dependencies; no replacement module or harness in the committed integration test. Actual Rust test executable SHA256 3f27e11f9e0a0a1385f60b1201498b70272c4ccbba47a664bb2327743fba0f0a; test driver command SHA256 7277b09370356b6d778fc052c06902a4ddb62b962a361caeada4911da8a59665. Actual disposable local PG17.12, existing required DB guard, 2/2 PASS (0.35 s; raw test log SHA256 2ffba1c29890ebc5c6b0e8cec0b316ab16c02be09a50b25e172fcd17db1fb099). Test source blob 6f2573128033c850f7445094d08ccdad0f269d09.
+
+- Compiler/static: target Int and Decimal accepted; exact typed path; hidden field comparison oracle and unsupported input path/type/expression rejected; helper rejects noncanonical, nonpositive, wrong SQL cast, missing and target out-of-range values.
+- Real core: both ID wires; direct input quantity persisted exactly; target range narrower causes rollback; zero/bool/missing/extra input, hidden target, direct public Loan create refused; later failed atomic bundle rolls back earlier parent and Loan; actual typed changed/unchanged receipts; insufficient stock cannot mutate; Decimal 1.25 exact fee and 8.75 balance. Existing parent append-only audit rows are present on committed success only; all failed transactions keep audit count unchanged.
+- The tests are normal spike-v3-write integration tests included by tools/verify.sh's engine test loop. No test-only bypass or external/server glue is committed.
+
+## Remaining acceptance
+Private checkpoint only. Full candidate linked CLI/HTTP, generated client HTTP replay/idempotency, actual MySQL feature build and live MySQL, current normal complete corpus/fingerprints and full RC: NOT_RUN at this checkpoint. Do not infer from previous binary or from PG direct core proof. Current root integration review required; no main or release change.
