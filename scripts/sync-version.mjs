@@ -27,7 +27,7 @@ source = replaceOnce(source, /^PROTOCOL = "[^"]*"$/mu, `PROTOCOL = "${protocol}"
 writeFileSync(init, source);
 
 const sdkVersionFile = resolve(repoRoot, "product/sdk/version.ts");
-writeFileSync(sdkVersionFile, `// Written by scripts/sync-version.mjs from Cargo.toml and crates/aip-contract. Do not edit by hand;
+writeFileSync(sdkVersionFile, `// Written by scripts/sync-version.mjs from Cargo.toml and crates/aip-protocol. Do not edit by hand;
 // scripts/check-versions.mjs fails when these values drift from their sources.
 export const SDK_VERSION = "${version}";
 export const SDK_PROTOCOL = "${protocol}";

@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 aip-ir = { path = "../aip-ir" }
+aip-protocol = { path = "../aip-protocol" }
 serde.workspace = true
 serde_json.workspace = true
 
