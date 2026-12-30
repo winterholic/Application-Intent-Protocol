@@ -1275,3 +1275,33 @@ async fn mysql_portable_message_admission_does_not_consume_invalid_key() {
     assert_eq!(lease.deliveries, 1);
     assert!(store.ack(&mut c, &lease).await.unwrap());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL 8.4 or MariaDB 11.4 fixture; run with -- --ignored"]
+async fn mysql_job_replay_sees_committed_duplicate_after_repeatable_read_snapshot() {
+    use aip_migrate::mysql_driver::mysql_async::{IsolationLevel, TxOpts};
+    let h = Harness::new().await;
+    let mut connection = h.conn().await;
+    let mut opts = TxOpts::default();
+    opts.with_isolation_level(IsolationLevel::RepeatableRead);
+    let mut old = connection.start_transaction(opts).await.unwrap();
+    let count: Option<u64> = old.query_first(format!("SELECT COUNT(*) FROM {META}.aip_jobs")).await.unwrap();
+    assert_eq!(count, Some(0));
+    let mut other = h.conn().await;
+    let request = run("snapshot-replay");
+    let committed = h.store.enqueue(&mut other, request.clone()).await.unwrap();
+    let mut changed = request.clone();
+    changed.actor += 1;
+    assert_eq!(h.store.enqueue(&mut old, changed).await, Err(Error::IdempotencyConflict));
+    let mut replay_request = request;
+    replay_request.max_attempts = 5;
+    let replay = h.store.enqueue(&mut old, replay_request).await.unwrap();
+    assert_eq!(replay.id, committed.id);
+    assert!(replay.replayed);
+    old.commit().await.unwrap();
+    let lease = h.store.claim(&mut other, "worker").await.unwrap().unwrap();
+    assert_eq!(lease.run_id.to_string(), committed.id);
+    assert!(h.store.fail(&mut other, &lease, "WIRE.TEST_FAILURE").await.unwrap());
+    assert_eq!(h.store.redrive(&mut other, &committed.id, &"d".repeat(64)).await.unwrap(), Redrive::Queued);
+    assert!(!h.store.finish(&mut other, &lease, json!({"old":true})).await.unwrap());
+}

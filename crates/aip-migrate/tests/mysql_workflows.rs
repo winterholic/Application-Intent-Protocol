@@ -219,3 +219,32 @@ async fn mysql_workflow_admission_refuses_nonportable_parent_without_consuming_k
     assert_eq!(accepted.id, replay.id);
     assert_eq!(accepted.state, "RUNNING");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL 8.4 or MariaDB 11.4 fixture; run with -- --ignored"]
+async fn mysql_workflow_replay_sees_committed_duplicate_after_repeatable_read_snapshot() {
+    use aip_migrate::mysql_driver::mysql_async::{IsolationLevel, TxOpts};
+    let h = Harness::new().await;
+    let mut connection = h.conn().await;
+    let mut opts = TxOpts::default();
+    opts.with_isolation_level(IsolationLevel::RepeatableRead);
+    let mut old = connection.start_transaction(opts).await.unwrap();
+    let count: Option<u64> = old.query_first(format!("SELECT COUNT(*) FROM {META}.aip_jobs")).await.unwrap();
+    assert_eq!(count, Some(0));
+    let mut other = h.conn().await;
+    let request = start("snapshot-replay", json!({"urls":["a"]}));
+    let spec = spec();
+    let mut writer = other.start_transaction(TxOpts::default()).await.unwrap();
+    let committed = h.store.start(&mut writer, request.clone(), &spec).await.unwrap();
+    writer.commit().await.unwrap();
+    let mut changed = request.clone();
+    changed.actor += 1;
+    assert_eq!(h.store.start(&mut old, changed, &spec).await, Err(Error::IdempotencyConflict));
+    let replay = h.store.start(&mut old, request, &spec).await.unwrap();
+    assert_eq!(replay.id, committed.id);
+    assert!(replay.replayed);
+    old.commit().await.unwrap();
+    let count: Option<u64> = other.query_first(format!("SELECT COUNT(*) FROM {META}.aip_workflow_steps")).await.unwrap();
+    assert_eq!(count, Some(2));
+    assert!(h.jobs.claim(&mut other, "worker").await.unwrap().is_none());
+}
