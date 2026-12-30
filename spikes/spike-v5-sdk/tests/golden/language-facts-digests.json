@@ -471,6 +471,10 @@
     "executionDigest": "1f0ccc171e035937d3e94325148fb0efb3356aa293120956946786cfc1b9164e",
     "sourceSha256": "59f10a8b87e5ba43c76f5bfa1cb27193e30f5b8278ed15a3bbd86415272393ba"
   },
+  "product/tests/fixtures/ordinary-workshop-preferences/app.aip": {
+    "executionDigest": "18d2b3c4e486525b98a45315d0e2e488d095be92af188257d4f4dc8cb93b8919",
+    "sourceSha256": "010b56bae3208b6423a1b83203ca381c547fe63685f94a3f39494cbefb0d5543"
+  },
   "product/tests/fixtures/sdk-semantics/app.aip": {
     "executionDigest": "0ab85f965ac36c0f58a3dfc4bd731517af930611d16cc0e5fb0eb0ad52f9a512",
     "sourceSha256": "f92e751ee56ddff685295b2011c7bcabd58289391bd95e6275b01f854f063d5f"

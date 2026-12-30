@@ -1,0 +1,24 @@
+// A workshop's operator owns its console settings and selected instruments.
+// Selection is a relation with its own unique owner/instrument identity.
+actor Operator
+resource Operator {
+  fields { id: Id; consoleName: Text(1..60) }
+  rows read when id = actor
+  expose read { select id,consoleName; sort id; budget { rows 10; depth 1; cost 300; deadline 2s } }
+  transition configure { from true; allow id = actor; patch consoleName }
+  expose apply configure { target id; bulk maxRows 1 }
+}
+resource Instrument {
+  fields { id: Id; label: Text(1..60); available: Bool }
+  rows read when true
+  expose read { select id,label; sort id; budget { rows 20; depth 1; cost 300; deadline 2s } }
+}
+resource SelectedInstrument {
+  fields { id: Id; operator: Operator; instrument: Instrument }
+  unique operator,instrument
+  rows read when operator = actor
+  expose read { select id,operator,instrument; sort id; budget { rows 20; depth 2; cost 300; deadline 2s } }
+  expose create { allow operator = actor and instrument.available = true; fields operator,instrument }
+  transition drop { from true; allow operator = actor; delete }
+  expose apply drop { target id; bulk maxRows 1 }
+}
