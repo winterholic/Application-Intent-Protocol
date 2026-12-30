@@ -1,5 +1,6 @@
 //! Settings of the service's own password login (`credentials` in the service configuration). The login itself is the
 //! MySQL adapter's `mysql_auth`; the settings are plain data and parse on every build.
+use aip_migrate::session_policy::{DEFAULT_ABSOLUTE_DAYS, DEFAULT_IDLE_DAYS, PolicyError, SessionPolicy};
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -100,10 +101,10 @@ fn default_access_ttl() -> u32 {
     600
 }
 fn default_idle_days() -> u32 {
-    7
+    DEFAULT_IDLE_DAYS
 }
 fn default_absolute_days() -> u32 {
-    30
+    DEFAULT_ABSOLUTE_DAYS
 }
 fn default_cookie_name() -> String {
     "refresh_token".into()
@@ -164,8 +165,11 @@ impl CredentialsConfig {
         if self.mail.as_ref().is_some_and(|mail| mail.code_ttl_secs == 0 || mail.reset_ttl_secs == 0 || mail.max_attempts == 0) {
             return Err("credentials.mail의 수명·시도 횟수는 0보다 커야 함");
         }
-        let seconds = |days: u32| days.checked_mul(86_400).ok_or("refresh 수명이 초 단위 범위를 초과함");
-        Ok((seconds(self.refresh_idle_days)?, seconds(self.refresh_absolute_days)?))
+        let policy = SessionPolicy::from_days(self.refresh_idle_days, self.refresh_absolute_days).map_err(|failure| match failure {
+            PolicyError::InvalidWindow => "refresh 수명 설정이 올바르지 않음",
+            PolicyError::Overflow => "refresh 수명이 초 단위 범위를 초과함",
+        })?;
+        Ok((policy.idle_secs, policy.absolute_secs))
     }
 }
 
