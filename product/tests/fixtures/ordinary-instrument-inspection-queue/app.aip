@@ -1,0 +1,19 @@
+// Independent equipment inspection queue: urgent checks outrank newer normal
+// checks; tied recency uses stable UUID ordering. Closed/quarantined work is
+// excluded and unrelated depots never share a page.
+actor Dispatcher
+resource Dispatcher { fields { id: Id; lead: Bool } rows read when id = actor }
+resource Depot { fields { id: Id; label: Text(1..80) } rows read when actor != null }
+resource InspectionTask {
+  fields { id: Uuid; depot: Depot; label: Text(1..100); urgent: Bool; reviewed_at: Time; quarantined: Bool; completed: Bool }
+  rows read when actor != null and quarantined = false and completed = false
+  expose read {
+    select id,label,urgent,reviewed_at
+    filter depot.eq; sort urgent,reviewed_at,id
+    budget { rows 10; depth 1; cost 500; deadline 2s; offset 30 }
+  }
+  transition escalate { allow actor.lead = true; from urgent = false and completed = false; to urgent = true }
+  transition deescalate { allow actor.lead = true; from urgent = true and completed = false; to urgent = false }
+  expose apply escalate { target id; bulk maxRows 1 }
+  expose apply deescalate { target id; bulk maxRows 1 }
+}

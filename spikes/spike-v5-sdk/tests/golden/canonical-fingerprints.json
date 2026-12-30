@@ -863,6 +863,15 @@
     "safe-number-v13/apply": "a9ed8f21334a37746968691cea906ff92b78708efa496644c0dba4110c6d7441",
     "safe-number-v13/extensions": "f11e69da843074bd298ef21dbaf371f058fb1337494bfdc5c703fe5775d4d2e7"
   },
+  "product/tests/fixtures/ordinary-instrument-inspection-queue/app.aip": {
+    "decimal-string-v13/all-extensions": "94eb52c828cbb7bd4a38ed2fd60f6b706081e41f15cb8cae2947ba3e7b242bf8",
+    "decimal-string-v13/apply": "9eddc4e16295c73e383da3e411c17e03f077e2095f5473c073b7a4483d0005da",
+    "decimal-string-v13/extensions": "35abfd9f7d3937d34fa978b086fe354518d543cc20f2a2cdf31d91d6d6959f6a",
+    "executionDigest": "0216bc8b6458028883052be9e1e6642483e7b3292c44a46f3f115afaaacd4c9d",
+    "safe-number-v13/all-extensions": "f04e0175a7f8c59d25f4227fc141ed20f70480750a7436deaa8e07efc4304e06",
+    "safe-number-v13/apply": "938cfb6d7fdc3bfefb32a62d1be8000370e93a5cfcf21a08c0885b88c111e060",
+    "safe-number-v13/extensions": "88a869158defe362ea4061adef5714e71d821d9fec2d318952b92b9bd0308dc2"
+  },
   "product/tests/fixtures/ordinary-kiln-dispatch/app.aip": {
     "decimal-string-v13/all-extensions": "7cc1d4fcb0bfc20a02ef450b2d4c7a4ac1d5dec11315d8c33f798390ef4dc4d4",
     "decimal-string-v13/apply": "9a961181e761a16785c22e2e9b23e08f5ed9877fdd5d7c36b4d0751c682b9f8b",

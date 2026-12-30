@@ -315,7 +315,7 @@ jobs:
           "$RUNNER_TEMP/flaskbb-ui/bin/pip" install --no-cache-dir -r porting/flaskbb/ui/requirements.txt
           PYTHONPATH="$GITHUB_WORKSPACE/product/python" "$RUNNER_TEMP/flaskbb-ui/bin/python" -m unittest porting.flaskbb.tests.test_ui_host porting.flaskbb.tests.test_mail_jobs
           "$RUNNER_TEMP/flaskbb-ui/bin/python" -m unittest discover -s product/tests/fixtures/control_manifest -p test_manifest_plan.py -v
-          node --test porting/flaskbb/tests/sticky-order.test.mjs
+          node --test product/tests/ordinary-instrument-inspection-queue-native.test.mjs
           node --test porting/flaskbb/tests/last-post-recompute.test.mjs
       - name: Verify Infisical port (secret uniqueness, physical delete, roles) on PostgreSQL
         if: ${{ !cancelled() }}

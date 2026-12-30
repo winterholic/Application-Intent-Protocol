@@ -383,6 +383,10 @@
     "executionDigest": "596ec772408f01babbf1a10656c7a9f32cbacf739f9ff54dea120f1e12b2d07e",
     "sourceSha256": "4d3e0268f3b25b087be24799112ddef07db1bc99b606cdbb28920d76a6880ebc"
   },
+  "product/tests/fixtures/ordinary-instrument-inspection-queue/app.aip": {
+    "executionDigest": "0216bc8b6458028883052be9e1e6642483e7b3292c44a46f3f115afaaacd4c9d",
+    "sourceSha256": "2922c3f9c6e10353d3254c111a21afa9a268fd8a5505841b23be2e5787333921"
+  },
   "product/tests/fixtures/ordinary-kiln-dispatch/app.aip": {
     "executionDigest": "c5688ce1816960c85f91e2dbf503fe6331eac776f1ba71bbb66486eab0693c48",
     "sourceSha256": "cc27d1a35174f639a313e595ab89d2024e0483d61fc020b0ad8f77be9981bb8a"
