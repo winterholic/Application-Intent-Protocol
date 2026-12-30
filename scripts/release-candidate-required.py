@@ -6,10 +6,10 @@ that ran for a different commit. The decision lives here, not in YAML, so produc
 run it against recorded results.
 
   release-candidate-required.py --sha <sha> --needs needs.json --workflow .github/workflows/release-candidate.yml \
-      [--jobs jobs.jsonl] [--allow-skipped 'job name' ...]
+      --jobs jobs.jsonl [--allow-skipped 'job name' ...]
 
 needs.json is `toJSON(needs)` of the aggregating job. jobs.jsonl is one JSON object per line from
-`GET /repos/{repo}/actions/runs/{run}/attempts/{n}/jobs` (`--jq '.jobs[]'`). Without --jobs only the `needs` results are checked.
+`GET /repos/{repo}/actions/runs/{run}/attempts/{n}/jobs` (`--jq '.jobs[]'`). Without --jobs the `needs` diagnostics are reported, but the candidate is not proven.
 """
 import argparse
 import json
@@ -45,6 +45,8 @@ def evaluate(sha, needs, expected, jobs=None, allow_skipped=()):
         return problems + ["invalid needs results"], rows
     if not needs:
         problems.append("the aggregating job has no `needs` results")
+    if not expected or len(expected) != len(set(expected)):
+        problems.append("missing or duplicate required workflow declarations")
     for name in sorted(set(expected) - set(needs)):
         problems.append(f"workflow job `{name}` is declared but not aggregated in `needs`")
     for name in sorted(set(needs) - set(expected)):
@@ -54,7 +56,11 @@ def evaluate(sha, needs, expected, jobs=None, allow_skipped=()):
         rows.append(f"{name}\t{result}")
         if result != "success":
             problems.append(f"workflow `{name}` finished as `{result}`, not `success`")
-    if jobs is not None:
+    if jobs is None:
+        problems.append("job evidence is required to prove the candidate SHA")
+    elif not isinstance(jobs, list):
+        problems.append("invalid jobs results")
+    else:
         seen = set()
         succeeded = set()
         for job in jobs:
@@ -88,6 +94,15 @@ def evaluate(sha, needs, expected, jobs=None, allow_skipped=()):
     return problems, rows
 
 
+def unique_members(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON member")
+        result[key] = value
+    return result
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--sha", required=True)
@@ -97,13 +112,21 @@ def main(argv=None):
     parser.add_argument("--allow-skipped", action="append", default=[],
                         help="exact job name that may legitimately be skipped (a job-level `if:` that cannot hold in this run)")
     args = parser.parse_args(argv)
-    raw = sys.stdin.read() if args.needs == "-" else Path(args.needs).read_text()
-    needs = json.loads(raw)
-    jobs = None
-    if args.jobs:
-        jobs = [json.loads(line) for line in Path(args.jobs).read_text().splitlines() if line.strip()]
-    expected = [name for name in workflow_job_ids(args.workflow) if name != AGGREGATOR_JOB]
+    try:
+        raw = sys.stdin.read() if args.needs == "-" else Path(args.needs).read_text()
+        needs = json.loads(raw, object_pairs_hook=unique_members)
+        jobs = None
+        if args.jobs:
+            jobs = [json.loads(line, object_pairs_hook=unique_members)
+                    for line in Path(args.jobs).read_text().splitlines() if line.strip()]
+        declared = workflow_job_ids(args.workflow)
+    except (OSError, ValueError, RecursionError):
+        print("NOT PROVEN: unreadable or malformed candidate evidence", file=sys.stderr)
+        return 1
+    expected = [name for name in declared if name != AGGREGATOR_JOB]
     problems, rows = evaluate(args.sha, needs, expected, jobs, args.allow_skipped)
+    if declared.count(AGGREGATOR_JOB) != 1:
+        problems.append("expected exactly one required aggregator declaration")
     print(f"release candidate SHA: {args.sha}")
     print("\n".join(rows))
     if problems:
