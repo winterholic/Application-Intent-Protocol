@@ -89,8 +89,16 @@ def check_sources() -> list[str]:
     for name, owner in OWNERS.items():
         historical = ROOT / "spikes" / name
         canonical = ROOT / "engine" / owner
-        old = tomllib.loads((historical / "Cargo.toml").read_text())
-        new = tomllib.loads((canonical / "Cargo.toml").read_text())
+        historical_manifest = historical / "Cargo.toml"
+        canonical_manifest = canonical / "Cargo.toml"
+        if not historical_manifest.is_file():
+            errors.append(f"{name}: mandatory historical compatibility manifest missing: {historical_manifest}")
+        if not canonical_manifest.is_file():
+            errors.append(f"{name}: mandatory formal engine manifest missing: {canonical_manifest}")
+        if not historical_manifest.is_file() or not canonical_manifest.is_file():
+            continue
+        old = tomllib.loads(historical_manifest.read_text())
+        new = tomllib.loads(canonical_manifest.read_text())
         if old["package"]["name"] != name or new["package"]["name"] != name:
             errors.append(f"{name}: changed compatibility package identity")
         target = historical / old.get("lib", {}).get("path", "src/lib.rs")

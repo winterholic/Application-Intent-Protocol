@@ -236,7 +236,7 @@ npm install /path/to/moved-bundle/sdk/aip-sdk-1.0.0.tgz
 | `APP_CONTRACT.json` | 입력 계약 및 실제 배포 파일 위치를 나타내는 `packageLayout` |
 | `BUILD.json` | 앱/엔진 버전, profile, Rust host/toolchain, 선택 feature, source revision/dirty 여부, binary·계약 digest |
 | `SHA256SUMS`, `APP_SHA256SUMS` | 각각 전체 배포 파일과 `app/` 파일의 SHA-256 |
-| `SOURCE_SHA256SUMS` | 원본 엔진 source의 해시. 원본 checkout에서만 검증 가능하며 배포 실행에 필요하지 않음 |
+| `SOURCE_SHA256SUMS` | 원본 엔진 source의 해시. 정식 제품 입력은 항상 기록하고 전체 checkout의 일곱 역사적 호환 wrapper 입력도 함께 기록한다. 일곱 wrapper 모두 없는 독립 정식 checkout은 허용하지만 일부만 있는 checkout은 거부한다. 원본 checkout에서만 검증 가능하며 배포 실행에 필요하지 않음 |
 
 `APP_CONTRACT.json`의 `app` 필드는 원본 앱 루트 상대 경로를 유지한다. `packageLayout.definition`, `manifest`, `config`, `extensions`는 번들 루트 상대 경로다. 따라서 입력 검증 단계의 layout과 배포 layout을 구분해야 한다. `static_assets[].path` 역시 `app/` 아래에 보존하며, 파일 포함만으로 서비스의 HTTP 정적 서빙이 활성화되지는 않는다.
 

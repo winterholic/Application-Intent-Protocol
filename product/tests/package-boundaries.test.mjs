@@ -7,15 +7,14 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { npmTarballName, releaseConfig, workspaceVersion } from "../tools/version.mjs";
-import { FORMAL_ARTIFACT_SOURCE_FILES } from "../tools/embedded-inputs.mjs";
+import { FORMAL_ARTIFACT_SOURCE_FILES, HISTORICAL_COMPATIBILITY_SOURCE_DIRS } from "../tools/embedded-inputs.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const sourceDirectories = [
   "crates/aip-execution", "crates/aip-cli", "crates/aip-service", "crates/aip-auth", "crates/aip-migrate", "crates/aip-contract", "crates/aip-crypto", "crates/aip-protocol",
   "crates/aip-syntax", "crates/aip-sema", "crates/aip-ir", "crates/aip-pg", "crates/aip-plan", "crates/aip-runtime",
   "engine/aip-definition", "engine/aip-read", "engine/aip-write", "engine/aip-worker", "engine/aip-codegen", "engine/aip-transport", "engine/aip-dev-checks",
-  "spikes/spike-v1-fixture", "spikes/spike-v2-read", "spikes/spike-v3-write", "spikes/spike-v4-worker",
-  "spikes/spike-v5-sdk", "spikes/spike-v6-transport", "spikes/spike-v11-dev-checks",
+  ...HISTORICAL_COMPATIBILITY_SOURCE_DIRS,
 ];
 
 function fixture(t, mutation = "none", realBuilder = false) {
@@ -51,6 +50,9 @@ const mutation = ${JSON.stringify(mutation)};
 if (mutation === "edit") writeFileSync("product/sdk/index.ts", "export const changed = true;\\n");
 if (mutation === "add") writeFileSync("spikes/spike-v5-sdk/sdk/added.ts", "export const added = true;\\n");
 if (mutation === "remove") rmSync("spikes/spike-v5-sdk/sdk/cache.ts");
+if (mutation === "historical-partial") rmSync("spikes/spike-v5-sdk", { recursive: true });
+if (mutation === "historical-all") rmSync("spikes", { recursive: true });
+if (mutation === "historical-manifest") rmSync("spikes/spike-v5-sdk/Cargo.toml");
 if (mutation === "example") writeFileSync("product/examples/default-starter/app.aip", "changed example\\n");
 if (mutation === "example-node") writeFileSync("product/examples/default-starter/extensions/event.mjs", "changed node example\\n");
 if (mutation === "example-python") writeFileSync("product/examples/default-starter/extensions/event.py", "changed python example\\n");
@@ -245,6 +247,9 @@ for (const [mutation, culprit] of [
   ["edit", "product/sdk/index.ts"],
   ["add", "spikes/spike-v5-sdk/sdk/added.ts"],
   ["remove", "spikes/spike-v5-sdk/sdk/cache.ts"],
+  ["historical-partial", "spikes/spike-v5-sdk"],
+  ["historical-all", "spikes/"],
+  ["historical-manifest", "spikes/spike-v5-sdk/Cargo.toml"],
   ["example", "product/examples/default-starter/app.aip"],
   ["example-node", "product/examples/default-starter/extensions/event.mjs"],
   ["example-python", "product/examples/default-starter/extensions/event.py"],
@@ -323,4 +328,59 @@ test("product SDK source inventory includes additional nested TypeScript source"
   const digest = createHash("sha256").update(readFileSync(join(root, path))).digest("hex");
   assert.ok(readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8").includes(`${digest}  ${path}\n`));
   assertManifest(root, "SOURCE_SHA256SUMS", root);
+});
+
+test("formal-only packaging with no historical trees preserves every shipped artifact except provenance checksums", t => {
+  const root = fixture(t, "none", true);
+  const full = runPackage(root);
+  assert.equal(full.status, 0, full.stderr);
+  const bundle = join(root, "bundle");
+  const artifactFiles = readFileSync(join(bundle, "SHA256SUMS"), "utf8").trim().split("\n")
+    .map(line => line.split("  ")[1]).filter(name => name !== "SOURCE_SHA256SUMS");
+  const fullBytes = new Map(artifactFiles.map(name => [name, readFileSync(join(bundle, name))]));
+  const completeSource = readFileSync(join(bundle, "SOURCE_SHA256SUMS"), "utf8");
+  for (const name of HISTORICAL_COMPATIBILITY_SOURCE_DIRS) {
+    assert.ok(completeSource.includes(`  ${name}/Cargo.toml\n`), name);
+  }
+  assertManifest(root, "SOURCE_SHA256SUMS", root);
+  rmSync(bundle, { recursive: true });
+  rmSync(join(root, "spikes"), { recursive: true });
+  rmSync(join(root, "prototype"), { recursive: true });
+  assert.equal(existsSync(join(root, "spikes")), false);
+  assert.equal(existsSync(join(root, "prototype")), false);
+
+  const formal = runPackage(root);
+  assert.equal(formal.status, 0, formal.stderr);
+  for (const [name, expected] of fullBytes) assert.deepEqual(readFileSync(join(bundle, name)), expected, name);
+  const formalSource = readFileSync(join(bundle, "SOURCE_SHA256SUMS"), "utf8");
+  assert.equal(formalSource, completeSource.split("\n").filter(line => !line.includes("  spikes/")).join("\n"));
+  assertManifest(root, "SOURCE_SHA256SUMS", root);
+  assertManifest(root, "SHA256SUMS", bundle);
+});
+
+for (const name of HISTORICAL_COMPATIBILITY_SOURCE_DIRS) {
+  test(`product package rejects incomplete historical source group without building SDK: ${name}`, t => {
+    const root = fixture(t);
+    rmSync(join(root, name), { recursive: true });
+    const result = runPackage(root);
+    assert.equal(result.status, 1, result.stdout);
+    const diagnostic = JSON.parse(result.stderr);
+    assert.equal(diagnostic.code, "SOURCE_MISSING");
+    assert.equal(diagnostic.stage, "source-manifest");
+    assert.match(diagnostic.message, new RegExp(name));
+    assert.equal(existsSync(join(root, "bundle")), false);
+  });
+}
+
+test("product package rejects a missing manifest in a present historical wrapper", t => {
+  const root = fixture(t);
+  const name = "spikes/spike-v5-sdk/Cargo.toml";
+  rmSync(join(root, name));
+  const result = runPackage(root);
+  assert.equal(result.status, 1, result.stdout);
+  const diagnostic = JSON.parse(result.stderr);
+  assert.equal(diagnostic.code, "SOURCE_MISSING");
+  assert.equal(diagnostic.stage, "source-manifest");
+  assert.ok(diagnostic.message.includes(name));
+  assert.equal(existsSync(join(root, "bundle")), false);
 });

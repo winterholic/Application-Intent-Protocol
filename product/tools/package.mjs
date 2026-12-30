@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { loadAndValidateAppManifest, ManifestFailure } from "./app-manifest.mjs";
 import { packageApplication } from "./app-package.mjs";
 import { npmTarballName, releaseConfig, workspaceVersion } from "./version.mjs";
-import { FORMAL_ARTIFACT_SOURCE_FILES } from "./embedded-inputs.mjs";
+import { FORMAL_ARTIFACT_SOURCE_FILES, historicalCompatibilitySourceDirs } from "./embedded-inputs.mjs";
 
 const productDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoDir = resolve(productDir, "..");
@@ -23,8 +23,6 @@ const manifestFiles = [
   "crates/aip-execution", "crates/aip-cli", "crates/aip-service", "crates/aip-auth", "crates/aip-migrate", "crates/aip-contract", "crates/aip-crypto", "crates/aip-protocol",
   "crates/aip-syntax", "crates/aip-sema", "crates/aip-ir", "crates/aip-pg", "crates/aip-plan", "crates/aip-runtime",
   "engine/aip-definition", "engine/aip-read", "engine/aip-write", "engine/aip-worker", "engine/aip-codegen", "engine/aip-transport", "engine/aip-dev-checks",
-  "spikes/spike-v1-fixture", "spikes/spike-v2-read", "spikes/spike-v3-write", "spikes/spike-v4-worker",
-  "spikes/spike-v5-sdk", "spikes/spike-v6-transport", "spikes/spike-v11-dev-checks",
   // The CLI build script and SDK toolchain dependency pins are inputs as
   // well as crate source trees. This is an input inventory, not build provenance.
   "crates/aip-cli/build.rs", "crates/aip-protocol/src/lib.rs",
@@ -250,7 +248,12 @@ async function verifyInputs(inputs, out, binaryName) {
 async function collectManifestSources() {
   const files = new Set(["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ...FORMAL_ARTIFACT_SOURCE_FILES]);
   const plainFile = (name) => /\.(?:toml|lock|sql|json|md)$/u.test(name) || name === "LICENSE";
-  const directories = manifestFiles.filter((name) => !plainFile(name));
+  // Retain complete historical checksums when present, but do not require
+  // compatibility test wrappers to build the formal product artifact.
+  let historical;
+  try { historical = await historicalCompatibilitySourceDirs(repoDir); }
+  catch (error) { throw new PackageFailure(error.code, error.message, "source-manifest"); }
+  const directories = [...manifestFiles, ...historical].filter((name) => !plainFile(name));
   for (const entry of directories) {
     const path = join(repoDir, entry);
     const info = await stat(path).catch(() => undefined);

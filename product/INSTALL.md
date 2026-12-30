@@ -88,7 +88,7 @@ node product/tools/package.mjs --out ./artifact --profile release           # �
 npm install --offline ./artifact/sdk/aip-sdk-1.0.0.tgz                     # 소비할 앱 디렉터리에서
 ```
 
-`package.mjs`는 `target/release/aip`가 먼저 필요하다(`cargo build -p aip-cli --release`). SDK 소스만 빌드하려면 `node product/tools/build-sdk.mjs --out <새 디렉터리>` 뒤 그 디렉터리에서 `npm pack`을 쓴다. SDK 없이 HTTP로 직접 호출하는 방법은 [SDK](SDK.md#sdk-없이-http로-직접-호출하기-wire-요약)에 있다.
+`package.mjs`는 `target/release/aip`가 먼저 필요하다(`cargo build -p aip-cli --release`). SDK 소스만 빌드하려면 `node product/tools/build-sdk.mjs --out <새 디렉터리>` 뒤 그 디렉터리에서 `npm pack`을 쓴다. 제품 패키징의 `SOURCE_SHA256SUMS`는 정식 engine 및 제품 입력을 항상 기록한다. 일곱 역사적 Spike 호환 테스트 wrapper가 모두 존재하는 전체 checkout에서는 기존 호환 입력도 함께 기록한다. 독립 정식 checkout은 일곱 wrapper를 모두 생략할 수 있지만, 일부만 존재하는 checkout은 입력 오류로 거부된다. 이 제품 패키징 성공은 역사적 호환 검증을 대신하지 않는다. 전체 Verify는 일곱 wrapper와 각각의 lint·test를 계속 필수로 요구한다. SDK 없이 HTTP로 직접 호출하는 방법은 [SDK](SDK.md#sdk-없이-http로-직접-호출하기-wire-요약)에 있다.
 
 `connect(baseUrl, accessToken, generatedBinding)`와 생성 binding 사용법은 [SDK](SDK.md)를 본다. binding은 `aip service gen ... --sdk-import <패키지 이름>`으로 만들며 기본 import 이름은 `@aip/sdk`다. 이름이 바뀌면 이 인자도 바꾼다. SDK와 binding은 같은 배포(계약 지문)에서 만든 것을 쓴다.
 
