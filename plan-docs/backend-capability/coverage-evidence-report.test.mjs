@@ -78,7 +78,13 @@ test("historical CSV duplicate, missing, renamed, and ragged rows fail closed", 
 test("malformed current evidence references and checkbox status fail closed", () => {
   const invalidAudit = data.backlog.replace(/부분 실행 증거: V\d+/, "부분 실행 증거: V9999");
   assert.throws(() => buildReport({...data, backlog: invalidAudit}), /Unknown evidence reference/);
-  const checkedWithoutState = data.backlog.replace("- [ ] **G-02", "- [x] **G-02");
-  assert.notEqual(checkedWithoutState, data.backlog);
-  assert.throws(() => buildReport({...data, backlog: checkedWithoutState}), /mismatch/);
+  for (const original of [" ", "x"]) {
+    const row = new RegExp(`^- \\[${original}\\] \\*\\*[A-Z]+-\\d+ \\[P[0-3]\\] .+\\*\\*`, "m");
+    const match = data.backlog.match(row);
+    assert.ok(match, `fixture needs an actual ${original === "x" ? "checked" : "unchecked"} task`);
+    const replacement = match[0].replace(`- [${original}]`, `- [${original === "x" ? " " : "x"}]`);
+    const changedCheckbox = data.backlog.replace(match[0], replacement);
+    assert.notEqual(changedCheckbox, data.backlog);
+    assert.throws(() => buildReport({...data, backlog: changedCheckbox}), /mismatch/);
+  }
 });
