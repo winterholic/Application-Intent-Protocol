@@ -10,6 +10,9 @@ use aip_service::{Command, Effects, Jobs, SettleEffect};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+#[path = "support/mysql_commit_fault.rs"]
+mod commit_fault;
+
 const META: &str = "aip_t_effects_cli";
 const SOURCE: &str = "aip_t_effects_cli_src";
 const FACTS: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -146,7 +149,7 @@ async fn an_operator_settles_an_unknown_effect_on_mysql_and_the_redrive_replays_
         .to_string(),
     )
     .unwrap();
-    // SAFETY: this test binary has one test and sets these before any other thread reads them.
+    // SAFETY: this binary has one live test; the packet-recognition test never reads these variables.
     unsafe {
         std::env::set_var(ADMIN_ENV, &admin_url);
         std::env::set_var(OPERATOR_ENV, &admin_url);
@@ -425,6 +428,76 @@ async fn an_operator_settles_an_unknown_effect_on_mysql_and_the_redrive_replays_
     let refused =
         effects(&config, Effects::Settle(SettleEffect { status: Some(200), ..args(&live, &key2, Some("applied"), Some("x")) })).await.unwrap_err();
     assert_eq!(refused["code"], "JOB_NOT_FAILED", "{refused}");
+
+    // J. Both uncertain COMMIT outcomes must be observable through the
+    // normal operator interface. The direct fixture connection is the
+    // independent truth source; the command uses the one-shot proxy only.
+    for fault in [commit_fault::Fault::BeforeCommit, commit_fault::Fault::AfterCommitOk] {
+        let label = if fault.committed() { "ack-lost" } else { "not-sent" };
+        let retry_id = store.enqueue(&mut db, new_run(&format!("retry-{label}"))).await.unwrap().id;
+        db.exec_drop(
+            format!("UPDATE `{META}`.`aip_jobs` SET state='FAILED',error='WIRE.EFFECT_UNKNOWN',result_expires_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 1 HOUR) WHERE id=?"),
+            (&retry_id,),
+        ).await.unwrap();
+        let (proxy, fired) = commit_fault::start(&admin_url, fault).await;
+        // This binary has one live test; the other test is pure packet
+        // recognition and does not read environment variables.
+        unsafe { std::env::set_var(OPERATOR_ENV, &proxy.url); }
+        let uncertain = aip_service::run(Command::Jobs { config: config.clone(), command: Jobs::Retry { id: retry_id.clone() } }).await;
+        unsafe { std::env::set_var(OPERATOR_ENV, &admin_url); }
+        tokio::time::timeout(std::time::Duration::from_secs(2), fired).await.expect("retry COMMIT fault must fire").unwrap();
+        drop(proxy);
+        assert_eq!(uncertain.unwrap_err()["code"], "JOBS_UNSETTLED", "{fault:?}");
+        let actual = cell(format!("SELECT state FROM `{META}`.`aip_jobs` WHERE id='{retry_id}'")).await;
+        assert_eq!(actual.as_deref(), Some(if fault.committed() { "QUEUED" } else { "FAILED" }), "{fault:?}");
+        let repeated = aip_service::run(Command::Jobs { config: config.clone(), command: Jobs::Retry { id: retry_id.clone() } }).await;
+        if fault.committed() {
+            assert_eq!(repeated.unwrap_err()["code"], "JOB_NOT_FAILED", "{fault:?}");
+        } else {
+            assert_eq!(repeated.unwrap()["state"], "QUEUED", "{fault:?}");
+        }
+        assert_eq!(cell(format!("SELECT COUNT(*) FROM `{META}`.`aip_jobs` WHERE id='{retry_id}'")).await.as_deref(), Some("1"));
+        assert_eq!(cell(format!("SELECT state FROM `{META}`.`aip_jobs` WHERE id='{retry_id}'")).await.as_deref(), Some("QUEUED"));
+
+        let settle_id = store.enqueue(&mut db, new_run(&format!("settlement-{label}"))).await.unwrap().id;
+        db.exec_drop(
+            format!("UPDATE `{META}`.`aip_jobs` SET state='FAILED',error='WIRE.EFFECT_UNKNOWN',result_expires_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 1 HOUR) WHERE id=?"),
+            (&settle_id,),
+        ).await.unwrap();
+        db.exec_drop(
+            format!("INSERT INTO `{META}`.`aip_effects`(run_id,effect_key,request_digest,state,result) VALUES(?,?,?,'UNKNOWN',NULL)"),
+            (&settle_id, &key, &digest),
+        ).await.unwrap();
+        let request = SettleEffect {
+            status: Some(200),
+            body: Some(json!({"receipt":label}).to_string()),
+            ..args(&settle_id, &key, Some("applied"), Some("fixture provider receipt"))
+        };
+        let (proxy, fired) = commit_fault::start(&admin_url, fault).await;
+        unsafe { std::env::set_var(OPERATOR_ENV, &proxy.url); }
+        let uncertain = effects(&config, Effects::Settle(request.clone())).await;
+        unsafe { std::env::set_var(OPERATOR_ENV, &admin_url); }
+        tokio::time::timeout(std::time::Duration::from_secs(2), fired).await.expect("settlement COMMIT fault must fire").unwrap();
+        drop(proxy);
+        assert_eq!(uncertain.unwrap_err()["code"], "EFFECTS_UNSETTLED", "{fault:?}");
+        let history = effects(&config, Effects::History { run: Some(settle_id.clone()), limit: 10 }).await.unwrap();
+        assert_eq!(history["settlements"].as_array().unwrap().len(), usize::from(fault.committed()), "{fault:?}");
+        let actual = cell(format!("SELECT state FROM `{META}`.`aip_effects` WHERE run_id='{settle_id}' AND effect_key='{key}'")).await;
+        assert_eq!(actual.as_deref(), Some(if fault.committed() { "SUCCEEDED" } else { "UNKNOWN" }), "{fault:?}");
+        let repeated = effects(&config, Effects::Settle(request)).await;
+        if fault.committed() {
+            assert_eq!(repeated.unwrap_err()["code"], "EFFECT_NOT_UNRESOLVED", "{fault:?}");
+        } else {
+            assert_eq!(repeated.unwrap()["outcome"], "APPLIED", "{fault:?}");
+        }
+        let history = effects(&config, Effects::History { run: Some(settle_id.clone()), limit: 10 }).await.unwrap();
+        let entries = history["settlements"].as_array().unwrap();
+        assert_eq!(entries.len(), 1, "{fault:?}: duplicate settlement");
+        assert_eq!(entries[0]["receipt"]["body"]["receipt"], label);
+        assert_eq!(cell(format!("SELECT state FROM `{META}`.`aip_effects` WHERE run_id='{settle_id}' AND effect_key='{key}'")).await.as_deref(), Some("SUCCEEDED"));
+        assert_eq!(cell(format!("SELECT state FROM `{META}`.`aip_jobs` WHERE id='{settle_id}'")).await.as_deref(), Some("FAILED"));
+    }
+
     drop(db);
     driver.pool().clone().disconnect().await.unwrap();
 }
