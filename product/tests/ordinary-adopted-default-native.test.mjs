@@ -5,7 +5,7 @@ import {spawn,spawnSync} from "node:child_process";
 import {once} from "node:events";
 import {createInterface} from "node:readline";
 import {writeFileSync,readFileSync,mkdirSync,mkdtempSync,rmSync} from "node:fs";
-import {randomUUID} from "node:crypto";
+import {randomUUID,createHash} from "node:crypto";
 import {tmpdir} from "node:os";
 import {test} from "node:test";
 import {requireTestDatabase} from "../test-support/postgres-guard.mjs";
@@ -34,6 +34,7 @@ const suffix=randomUUID().replaceAll("-","").slice(0,20);
 const env={AIP_DEFAULT_TEST_DB:dsn};
 const source="aip_src_"+suffix;
 const schema="aip_deploy_"+suffix;
+const infra="aip_infra_"+createHash("sha256").update(schema).digest("hex").slice(0,52);
 const config=join(here,"service.json"), app=join(here,"labels.aip"), mapping=join(here,"mapping.json");
 function run(cmd,args,extra={}) {
  const r=spawnSync(cmd,args,{cwd:here,env:{...process.env,...extra},encoding:"utf8",timeout:60000});
@@ -44,12 +45,12 @@ const aip=(...a)=>JSON.parse(run(bin,["service",...a],env));
 let server;let lines;let createdSource=false;let deploymentAttempted=false;
 try {
  writeFileSync(app,definition);
- assert.equal(sql(`SELECT count(*) FROM pg_namespace WHERE nspname IN ('${source}','${schema}')`),"0");
- sql(`CREATE SCHEMA ${source}; CREATE TABLE ${source}.reader(id bigint PRIMARY KEY);
+ assert.equal(sql(`SELECT count(*) FROM pg_namespace WHERE nspname IN ('${source}','${schema}','${infra}')`),"0");
+ sql(`BEGIN; CREATE SCHEMA ${source}; CREATE TABLE ${source}.reader(id bigint PRIMARY KEY);
  CREATE TABLE ${source}.draft(id bigserial PRIMARY KEY,title text NOT NULL,memo text NULL);
  CREATE TABLE ${source}.label(id bigserial PRIMARY KEY,title text NOT NULL,memo text DEFAULT 'factory memo');
  INSERT INTO ${source}.reader VALUES(1);
- INSERT INTO ${source}.draft(id,title,memo) VALUES (1,'compose omit','source ignored'),(2,'compose null',NULL),(3,'compose value','linked memo');`);
+ INSERT INTO ${source}.draft(id,title,memo) VALUES (1,'compose omit','source ignored'),(2,'compose null',NULL),(3,'compose value','linked memo'); COMMIT;`);
  createdSource=true;
  const idp=join(here,"idp");mkdirSync(idp,{recursive:true});
  const token=run(process.execPath,[join(root,"product/tools/dev-jwt.mjs"),"--dir",idp,"--subject","reader"]);
@@ -93,7 +94,7 @@ try {
  if(server&&server.exitCode===null&&server.signalCode===null){const ended=once(server,"exit");server.kill("SIGTERM");await ended;}
  lines?.close();
  try {
-  if(deploymentAttempted)sql(`DROP SCHEMA IF EXISTS ${schema} CASCADE;`);
+  if(deploymentAttempted)sql(`DROP SCHEMA IF EXISTS ${schema} CASCADE; DROP SCHEMA IF EXISTS ${infra} CASCADE;`);
  } finally {
   try { if(createdSource)sql(`DROP SCHEMA ${source} CASCADE;`); }
   finally {rmSync(here,{recursive:true,force:true});}
