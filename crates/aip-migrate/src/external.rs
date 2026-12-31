@@ -31,6 +31,14 @@ fn logical(s: &str) -> String {
         })
         .collect()
 }
+/// PostgreSQL's format_type returns bounded numeric as numeric(p,s).
+/// Reuse the existing canonical Decimal domain; do not infer a domain for
+/// unconstrained numeric or PostgreSQL-only negative/overscale typmods.
+fn pg_decimal_type(ty: &str) -> Option<(u8, u8)> {
+    let inner = ty.strip_prefix("numeric(")?.strip_suffix(')')?;
+    spike_v2_read::scalar::decimal_type(&format!("Decimal<{inner}>"))
+}
+
 fn scalar(ty: &str) -> Option<&'static str> {
     match ty {
         "text" => Some("Text"),
@@ -186,6 +194,8 @@ pub async fn introspect_with_ca(url: &str, source: &str, _database_ca_file: Opti
                 fk.map(logical).unwrap_or_else(|| own_type.to_owned())
             } else if let Some(fk) = fk {
                 logical(fk)
+            } else if let Some((precision, scale)) = pg_decimal_type(&c.ty) {
+                format!("Decimal({precision},{scale})")
             } else {
                 scalar(&c.ty).ok_or_else(|| failure(&format!("지원하지 않는 컬럼 타입: {}.{} ({})", t.table, c.name, c.ty)))?.into()
             };
@@ -279,10 +289,16 @@ async fn validate(db: &impl GenericClient, target: &str, facts: &Value, mapping:
             let ty = fd["ty"].as_str().unwrap();
             let base = ty.trim_end_matches('?');
             let expected = if field == "id" || sqlgen::ref_target(base).is_some() { spike_v2_read::id_wire::id_cast(facts, base) } else { base };
-            let ok = match expected {
-                "uuid" => col.ty == "uuid",
-                "bigint" => matches!(col.ty.as_str(), "bigint" | "integer" | "smallint"),
-                _ => scalar(&col.ty) == Some(expected),
+            let ok = if let Some(decimal) = spike_v2_read::scalar::decimal_type(expected) {
+                // A declared Decimal must match the exact physical precision
+                // and scale. The existing encrypted-frame path is not expanded.
+                fd.get("encrypted").is_none() && pg_decimal_type(&col.ty) == Some(decimal)
+            } else {
+                match expected {
+                    "uuid" => col.ty == "uuid",
+                    "bigint" => matches!(col.ty.as_str(), "bigint" | "integer" | "smallint"),
+                    _ => scalar(&col.ty) == Some(expected),
+                }
             };
             if fd["databaseDefault"] == true && col.default.is_none() {
                 return Err(failure("default database 선언에 실제 DB default가 없음"));
@@ -567,6 +583,29 @@ pub async fn deployment_facts(url: &str, schema: &str, facts: &Value, mapping: &
 #[cfg(test)]
 mod lock_order_tests {
     use super::*;
+
+    #[test]
+    fn bounded_postgres_numeric_uses_the_exact_canonical_decimal_domain() {
+        for (physical, expected) in [
+            ("numeric(1,0)", Some((1, 0))),
+            ("numeric(6,2)", Some((6, 2))),
+            ("numeric(38,38)", Some((38, 38))),
+            ("numeric(38,0)", Some((38, 0))),
+            ("numeric", None),
+            ("numeric(6,-2)", None),
+            ("numeric(2,3)", None),
+            ("numeric(39,2)", None),
+            ("numeric(0,0)", None),
+            ("numeric(06,2)", None),
+            ("numeric(6,02)", None),
+            ("numeric(6, 2)", None),
+            ("double precision", None),
+            ("money", None),
+            ("text", None),
+        ] {
+            assert_eq!(pg_decimal_type(physical), expected, "{physical}");
+        }
+    }
 
     #[test]
     fn source_locks_are_sorted_by_physical_name_and_deduplicated() {
