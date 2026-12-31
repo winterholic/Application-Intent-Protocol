@@ -156,3 +156,47 @@ for value in [-9007199254740992,9007199254740992]:
         assert!(generated.contains(r#"storedInt"#), "{generated}");
     }
 }
+
+#[test]
+fn generated_python_direct_text_report_keeps_stored_unicode_range_without_time_or_int_group() {
+    let source =
+        SOURCE.replace("category: Text?;", "category: Text(1..2)?;").replace("sort id;", "sort id; report category.value; reportSum amount;");
+    let facts = load_str(&source, Form::A).unwrap().execution;
+    let script = r#"
+import sys
+sys.path.insert(0, sys.argv[1])
+from aip_sdk import AipError
+scope = {}
+exec(sys.stdin.read(), scope)
+report = scope['report_sale']
+class Stub:
+    def __init__(self, rows): self.rows = rows
+    def read(self, query): return self.rows
+valid={"group0":"가😀","count":1,"sum":"2.00"}
+for label in ["가😀", "😀", "가", "a", None]:
+    row=dict(valid,group0=label)
+    assert report(Stub([row]))==[row]
+for label in ["", "가😀a", "abc", 1, False]:
+    try: report(Stub([dict(valid,group0=label)]))
+    except AipError as e: assert e.code=="CLIENT.PROTOCOL_ERROR",e.code
+    else: raise AssertionError(("accepted",label))
+for count in (0,False,9007199254740992):
+    try: report(Stub([dict(valid,count=count)]))
+    except AipError as e: assert e.code=="CLIENT.PROTOCOL_ERROR"
+    else: raise AssertionError(("accepted",count))
+"#;
+    for wire in [IdWire::DecimalString, IdWire::SafeNumber] {
+        let generated = contract_module_python(&facts, wire);
+        let mut child = Command::new("python3")
+            .args(["-c", script, concat!(env!("CARGO_MANIFEST_DIR"), "/../../product/python")])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(generated.as_bytes()).unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert!(result.status.success(), "{wire:?}: {}", String::from_utf8_lossy(&result.stderr));
+        assert!(!generated.contains("_validate_report_output"), "{generated}");
+    }
+}
