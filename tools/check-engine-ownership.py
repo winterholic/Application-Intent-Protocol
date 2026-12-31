@@ -23,16 +23,27 @@ POC_COMPILER = {"aip-contract", "aip-ir", "aip-syntax", "aip-sema", "aip-pg", "a
 TEST_ONLY = {"aip-test-support", "aip-test-fault-proxy"}
 
 
+def tree_entry(line: str) -> str:
+    # Cargo can append both presentation-only markers to a package entry.
+    # Strip them before interpreting the package's actual filesystem origin.
+    entry = line.strip()
+    while True:
+        normalized = entry.removesuffix(" (*)").removesuffix(" (proc-macro)")
+        if normalized == entry:
+            return entry
+        entry = normalized
+
+
 def check_tree(output: str, scope: str = "aip-cli", *, poc_runtime: bool = False) -> list[str]:
     errors = []
     seen = {name: set() for name in (*OWNERS, "aip-protocol", "aip-runtime", scope)}
     for line in output.splitlines():
-        match = re.fullmatch(r"(\S+) v\S+ \((.+?)\)(?: \(\*\))?", line.strip())
+        match = re.fullmatch(r"(\S+) v\S+ \((.+?)\)", tree_entry(line))
         if not match:
             continue
         name, path = match.groups()
         location = Path(path).resolve()
-        if location.is_relative_to(ROOT / "spikes") or location.is_relative_to(ROOT / "prototype"):
+        if any(location.is_relative_to(ROOT / directory) for directory in ("spikes", "prototype", "porting")):
             errors.append(f"historical runtime dependency: {name} at {location}")
         if name in TEST_ONLY:
             errors.append(f"test-only dependency entered normal/build graph: {name}")
@@ -66,7 +77,7 @@ def check_static_tree(output: str, scope: str, *, historical: bool = False) -> l
     for line in output.splitlines():
         # Cargo appends presentation markers for duplicate and proc-macro
         # dependencies. They are not filesystem package origins.
-        entry = line.strip().removesuffix(" (*)").removesuffix(" (proc-macro)")
+        entry = tree_entry(line)
         match = re.fullmatch(r"(\S+) v\S+(?: \((.+?)\))?", entry)
         if not match:
             continue

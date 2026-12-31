@@ -52,6 +52,23 @@ class EngineOwnershipTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(errors(tree() + [entry(name, path)]))
 
+    def test_local_application_and_historical_macro_origins_rejected(self):
+        for path in ("porting", "porting/neutral-application", "prototype", "spikes"):
+            for marker in ("", " (*)", " (proc-macro)", " (proc-macro) (*)"):
+                with self.subTest(path=path, marker=marker):
+                    self.assertTrue(errors(tree() + [entry("neutral-local-package", path) + marker]))
+
+    def test_tree_presentation_markers_preserve_allowed_origins(self):
+        for marker in ("", " (*)", " (proc-macro)", " (proc-macro) (*)"):
+            with self.subTest(marker=marker):
+                marked = [line + marker for line in tree()[:-1]]
+                marked.extend(["serde_derive v1.0.151 (proc-macro)", "serde_derive v1.0.151 (proc-macro) (*)"])
+                self.assertEqual(errors(marked), [])
+                cli = tree("aip-cli") + [entry("aip-contract", "crates/aip-contract") + marker,
+                    entry("aip-runtime", "crates/aip-runtime") + marker]
+                self.assertEqual(errors(cli, "aip-cli", poc_runtime=True), [])
+                self.assertTrue(errors(cli, "aip-cli"))
+
     def test_duplicate_wrong_owner_rejected(self):
         alias = next(iter(guard.OWNERS))
         self.assertTrue(errors(tree() + [entry(alias, f"spikes/{alias}")]))
