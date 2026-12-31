@@ -108,8 +108,10 @@ jobs:
         run: |
           set -Eeuo pipefail
           printf '%s' "$NEEDS" > "$RUNNER_TEMP/needs.json"
-          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
-            --jq '.jobs[]' > "$RUNNER_TEMP/jobs.jsonl"
+          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
+            > "$RUNNER_TEMP/job-pages.json"
+          python3 scripts/collect-rc-job-evidence.py --pages "$RUNNER_TEMP/job-pages.json" \
+            --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/jobs.jsonl"
           python3 scripts/release-candidate-required.py \
             --sha "$GITHUB_SHA" \
             --needs "$RUNNER_TEMP/needs.json" \
