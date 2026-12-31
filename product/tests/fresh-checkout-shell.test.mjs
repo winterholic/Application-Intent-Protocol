@@ -16,6 +16,8 @@ function createFixture(names, extraReadme) {
   const binary=join(temp,"controlled-aip.mjs");
   const products=join(repo,"product");
   mkdirSync(join(products,"tools"),{recursive:true});
+  mkdirSync(join(products,"templates"),{recursive:true});
+  writeFileSync(join(products,"templates",".keep"),"controlled inventory root\n");
   const manifestTool=`import {appendFileSync,existsSync} from "node:fs";
 import assert from "node:assert/strict";
 import {basename,join} from "node:path";
@@ -35,6 +37,7 @@ if(command==="run"){
   assert.equal(command,"check");
   assert.equal(name,undefined);
   appendFileSync(process.env.FRESH_TRACE,JSON.stringify({kind:"final-check"})+"\\n");
+  if(process.env.FRESH_FINAL_FAIL==="1"){console.error("controlled final check failure");process.exit(9);}
 }`;
   writeFileSync(join(products,"tools","app-manifest.mjs"),manifestTool);
   writeFileSync(join(products,"tools","templates.mjs"),templateTool);
@@ -77,25 +80,28 @@ if(command==="check"){
     const result=spawnSync("git",args,{cwd:repo,encoding:"utf8",env:gitEnv,timeout:10_000});
     assert.ifError(result.error);
     assert.equal(result.status,0,result.stderr);
+    return result.stdout.trim();
   }
   git("init","--quiet");
   git("add",".");
   git("-c","user.name=Fixture","-c","user.email=fixture@example.test","-c","core.hooksPath=/dev/null","commit","--quiet","-m","controlled committed walkthrough");
-  function execute({selected=[],quotedTemp=false,fail}={}){
+  function execute({selected=[],quotedTemp=false,fail,finalFail=false,extraArgs=[]}={}){
     if(existsSync(trace))rmSync(trace);
     const tmp=quotedTemp?join(temp,"space 'literal $text"):join(temp,"simple");
     mkdirSync(tmp,{recursive:true});
     const env={...gitEnv,TMPDIR:tmp,AIP_BIN:binary,FRESH_BINARY:binary,FRESH_TRACE:trace};
     delete env.FRESH_FAIL;
+    delete env.FRESH_FINAL_FAIL;
     if(fail)env.FRESH_FAIL=fail;
-    const result=spawnSync(process.execPath,[walkthrough,"--repo",repo,...selected],{
+    if(finalFail)env.FRESH_FINAL_FAIL="1";
+    const result=spawnSync(process.execPath,[walkthrough,"--repo",repo,...extraArgs,...selected],{
       cwd:root,encoding:"utf8",timeout:25_000,env,maxBuffer:2<<20,
     });
     assert.ifError(result.error);
     const records=existsSync(trace)?readFileSync(trace,"utf8").trim().split("\n").filter(Boolean).map(line=>JSON.parse(line)):[];
     return {result,records,tmp};
   }
-  return {temp,repo,execute,cleanup:()=>rmSync(temp,{recursive:true,force:true})};
+  return {temp,repo,git,execute,cleanup:()=>rmSync(temp,{recursive:true,force:true})};
 }
 
 test("all six exact committed README blocks report each real successful command", {skip:process.platform==="win32"},async t=>{
@@ -178,4 +184,99 @@ test("a failed general shell block is not credited, and fails when binding is ab
     assert.match(result.stdout,/FAIL failed: the documented gen command left no binding\.ts/);
     assert.doesNotMatch(result.stdout,/^ok.*failed:/mu);
   } finally { f.cleanup(); }
+});
+
+test("malformed selection arguments never run documented commands", {skip:process.platform==="win32"}, async t=>{
+  const f=createFixture(["order-compose"]);
+  try {
+    for(const [label,extraArgs,selected] of [
+      ["missing ref",["--ref"],[]],
+      ["duplicate ref",["--ref","HEAD","--ref","HEAD"],[]],
+      ["duplicate repo",["--repo",f.repo],[]],
+      ["unknown option",["--unknown"],[]],
+      ["duplicate template",[],["order-compose","order-compose"]],
+      ["unknown template",[],["unknown","order-compose"]],
+    ]) await t.test(label,()=>{
+      const {result,records}=f.execute({extraArgs,selected});
+      assert.notEqual(result.status,0,result.stdout);
+      assert.match(result.stderr,/usage|unknown template|duplicate template/u);
+      assert.deepEqual(records,[],"no documented steps should execute on invalid selection");
+      assert.doesNotMatch(result.stdout,/^ok/mu);
+    });
+  } finally { f.cleanup(); }
+});
+
+test("an explicitly selected historical commit is the exact committed source", {skip:process.platform==="win32"},()=>{
+  const f=createFixture(["order-compose"]);
+  try {
+    const sha=f.git("rev-parse","HEAD");
+    writeFileSync(join(f.repo,"product/templates/order-compose/README.md"),"# later source without commands\n");
+    f.git("add","."); f.git("-c","user.name=Fixture","-c","user.email=fixture@example.test","commit","--quiet","-m","new docs");
+    const {result,records}=f.execute({extraArgs:["--ref",sha],selected:["order-compose"]});
+    assert.equal(result.status,0,result.stdout+result.stderr);
+    assert.match(result.stdout,new RegExp(" at "+sha,"u"));
+    assert.equal(records.filter(record=>record.kind==="run").length,1);
+  } finally{f.cleanup();}
+});
+
+test("a fresh checkout with no registered templates cannot pass on only a final check", {skip:process.platform==="win32"},()=>{
+  const f=createFixture([]);
+  try {
+    const {result,records}=f.execute();
+    assert.notEqual(result.status,0,result.stdout);
+    assert.match(result.stderr,/no templates/u);
+    assert.deepEqual(records,[]);
+  } finally{f.cleanup();}
+});
+
+test("missing README and non-file or empty binding do not suppress later valid templates", {skip:process.platform==="win32"},()=>{
+  const block = commands => ["# controlled output validation",String.fromCharCode(96,96,96)+"sh",...commands,String.fromCharCode(96,96,96),""].join("\n");
+  const f=createFixture(["a-missing","b-directory","c-empty","order-compose"],{
+    "a-missing": "# controlled missing README",
+    "b-directory": block(["mkdir -p /absolute/new-dir/binding.ts"]),
+    "c-empty": block(["mkdir -p /absolute/new-dir",": > /absolute/new-dir/binding.ts"]),
+  });
+  try{
+    f.git("rm","product/templates/a-missing/README.md");
+    f.git("-c","user.name=Fixture","-c","user.email=fixture@example.test","commit","--quiet","-m","remove one README");
+    const {result,records}=f.execute();
+    assert.equal(result.status,1,result.stdout+result.stderr);
+    assert.match(result.stdout,/FAIL a-missing: README is missing or unreadable/u);
+    assert.match(result.stdout,/FAIL b-directory: the documented gen command left no nonempty binding\.ts file/u);
+    assert.match(result.stdout,/FAIL c-empty: the documented gen command left no nonempty binding\.ts file/u);
+    assert.ok(records.some(record=>record.kind==="run"&&record.name==="order-compose"));
+    assert.equal(records.at(-1).kind,"final-check");
+  } finally {f.cleanup();}
+});
+
+test("named non-default branch and tag resolve to their exact commits", {skip:process.platform==="win32"},()=>{
+  const f=createFixture(["order-compose"]);
+  try{
+    const defaultBranch=f.git("branch","--show-current");
+    const initial=f.git("rev-parse","HEAD");
+    f.git("tag","initial-docs",initial);
+    f.git("checkout","--quiet","-b","docs-branch");
+    writeFileSync(join(f.repo,"branch-note.txt"),"a separately committed note\n");
+    f.git("add",".");f.git("-c","user.name=Fixture","-c","user.email=fixture@example.test","commit","--quiet","-m","branch note");
+    const branchSha=f.git("rev-parse","HEAD");
+    f.git("checkout","--quiet",defaultBranch);
+    for(const [ref,sha] of [["docs-branch",branchSha],["initial-docs",initial]]){
+      const {result,records}=f.execute({extraArgs:["--ref",ref],selected:["order-compose"]});
+      assert.equal(result.status,0,result.stdout+result.stderr);
+      assert.match(result.stdout,new RegExp(" at "+sha,"u"));
+      assert.ok(records.some(record=>record.kind==="run"));
+    }
+  }finally{f.cleanup();}
+});
+
+test("the final cookbook check failure cannot be hidden by successful documented commands", {skip:process.platform==="win32"},()=>{
+  const f=createFixture(["order-compose"]);
+  try{
+    const {result,records}=f.execute({selected:["order-compose"],finalFail:true});
+    assert.equal(result.status,1,result.stdout+result.stderr);
+    assert.match(result.stdout,/FAIL templates check in the clone: controlled final check failure/u);
+    assert.equal(result.stdout.split("\n").filter(line=>line.startsWith("ok   order-compose:")).length,5);
+    assert.doesNotMatch(result.stdout,/^ok.*templates check in the clone/mu);
+    assert.equal(records.at(-1).kind,"final-check");
+  }finally{f.cleanup();}
 });

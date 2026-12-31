@@ -1,0 +1,8 @@
+// A field laboratory records measured sample facts; original UUIDs remain meaningful.
+actor Technician
+resource Technician { fields { id: Id; name: Text } rows read when true }
+resource Tray { fields { id: Uuid; title: Text } rows read when true }
+resource Reading {
+  fields { id: Uuid; tray: Tray; technician: Technician; label: Text; observedAt: Time; value: Decimal(7,2) }
+  rows read when true
+}

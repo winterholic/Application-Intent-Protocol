@@ -139,7 +139,7 @@ node tools/author-loop/eval.mjs report /absolute/ws-a /absolute/ws-b --markdown
 
 ### 실행 가능한 cookbook 예제
 
-[Cookbook](COOKBOOK.md)의 `node product/tools/templates.mjs list|check|write|run [name...]`에서 `list`, `check`, `write`는 추가 인자를 받지 않는다. `run`은 등록된 서로 다른 template 이름을 받으며 생략하면 전체를 실행한다. `template.json`의 중복 JSON key, 빈 실행 목록 또는 중복 step 이름은 성공으로 집계하지 않는다. `check`와 `write`는 구조와 step을 먼저 검사하며, 잘못된 메타데이터로 문서를 갱신하지 않는다. `run`은 잘못 작성된 step을 실패로 남기고 이후 유효한 step을 계속 실행한다. 유효한 step이 없으면 서비스를 시작하지 않는다. 하나의 template이 초기화 또는 종료에 실패해도 후속 template을 진행하고 전체 종료 코드는 실패다. 종료 실패는 원래 step 분모를 바꾸지 않는다.
+[Cookbook](COOKBOOK.md)의 `node product/tools/templates.mjs list|check|write|run [name...]`에서 `list`, `check`, `write`는 추가 인자를 받지 않는다. `run`은 등록된 서로 다른 template 이름을 받으며 생략하면 전체를 실행한다. `template.json`의 중복 JSON key, 빈 실행 목록 또는 중복 step 이름은 성공으로 집계하지 않는다. `check`와 `write`는 구조와 step을 먼저 검사하며, 잘못된 메타데이터로 문서를 갱신하지 않는다. `run`은 잘못 작성된 step을 실패로 남기고 이후 유효한 step을 계속 실행한다. 유효한 step이 없으면 서비스를 시작하지 않는다. 하나의 template이 초기화 또는 종료에 실패해도 후속 template을 진행하고 전체 종료 코드는 실패다. 종료 실패는 원래 step 분모를 바꾸지 않는다. 새 checkout에서 README shell 명령 전체를 재현하려면 `node tools/fresh-checkout-walkthrough.mjs [--repo <path-or-url>] [--ref <ref>] [template...]`를 사용한다. 지정한 ref를 실제 commit으로 해석하고 확인하며, 등록되지 않은 이름이나 빈 template 목록을 성공으로 처리하지 않는다. README 또는 생성 파일이 없거나 `binding.ts`가 일반 비어 있지 않은 파일이 아니면 해당 예제는 실패하고 다른 예제를 계속 검증한다. 최종 cookbook check도 성공해야 한다. checkout commit 검증은 별도로 제공한 `AIP_BIN`의 build 출처나 실행 환경 전체를 증명하지는 않는다.
 
 ### 호출자에게 보이는 선언 카탈로그 (`aip-public-declarations/1`)
 
