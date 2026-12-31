@@ -170,8 +170,8 @@ print(json.dumps(r))
  assert.deepEqual(state(),before);
  const cas=await capture(client.apply({...req("copyCas",[9]),expect:{done:false}},{key:"cas-domain"}));assert.equal(cas.code,"WIRE.BAD_VALUE");
  assert.deepEqual(state(),before);
- const once=await action("copyOnce",[12],"valid-trailing-space");assert.equal(once.ok,true,JSON.stringify(once));
- assert.deepEqual(once.changed,[id(12)]);assert.equal(sql(`SELECT char_length(short) FROM ${source}.draft WHERE id=12`),"2");
+ const firstCopy=await action("copyOnce",[12],"valid-trailing-space");assert.equal(firstCopy.ok,true,JSON.stringify(firstCopy));
+ assert.deepEqual(firstCopy.changed,[id(12)]);assert.equal(sql(`SELECT char_length(short) FROM ${source}.draft WHERE id=12`),"2");
  assert.equal(sql(`SELECT short = 'x ' FROM ${source}.draft WHERE id=12`),"t");
  const noop=await action("copyOnce",[12],"valid-repeat");assert.equal(noop.ok,true,JSON.stringify(noop));assert.deepEqual(noop.unchanged,[id(12)]);
  assert.equal(sql(`SELECT count(*) FROM ${infra}.aip_audit WHERE request_key='valid-repeat'`),"0");
