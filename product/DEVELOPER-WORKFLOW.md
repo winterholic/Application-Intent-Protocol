@@ -137,6 +137,10 @@ node tools/author-loop/eval.mjs report /absolute/ws-a /absolute/ws-b --markdown
 
 토큰은 런타임이 잰 값만 `record-usage`로 넣을 수 있다(`--total` 또는 `--input`과 `--output`, 그리고 값을 가져온 곳 `--source`). 값이 없으면 보고서에 `unavailable`로 나오며 추정하지 않는다. 명령별 허용 인자만 받으며 중복·누락·알 수 없는 옵션은 작업공간에 접근하기 전에 거부한다. 숫자 측정값은 정확한 정수 형식만 허용하고, 런타임이 명시한 total은 다른 토큰 범주를 포함할 수 있으므로 input/output으로 덮어쓰지 않는다. 하네스 자체는 `product/tests/author-loop.test.mjs`가 검증한다: 모든 task가 시작 상태에서 실패하고 정답에서 통과하는지, 일부러 약하게 만든 정답과 오타 정의를 시나리오·진단이 거르는지, 요약이 성공·수정 횟수·토큰 없음을 정직하게 보고하는지. 2026-12-27의 에이전트 측정 결과(모델 둘, 같은 task 네 개, 열두 번의 실행)는 [dxgap 증거](../plan-docs/backend-capability/dxgap-gaps-2026-12-27-claude.md)와 `plan-docs/backend-capability/dxgap-evidence/author-loop-*.json`에 있다.
 
+### 실행 가능한 cookbook 예제
+
+[Cookbook](COOKBOOK.md)의 `node product/tools/templates.mjs list|check|write|run [name...]`에서 `list`, `check`, `write`는 추가 인자를 받지 않는다. `run`은 등록된 서로 다른 template 이름을 받으며 생략하면 전체를 실행한다. `template.json`의 중복 JSON key, 빈 실행 목록 또는 중복 step 이름은 성공으로 집계하지 않는다. `check`와 `write`는 구조와 step을 먼저 검사하며, 잘못된 메타데이터로 문서를 갱신하지 않는다. `run`은 잘못 작성된 step을 실패로 남기고 이후 유효한 step을 계속 실행한다. 유효한 step이 없으면 서비스를 시작하지 않는다. 하나의 template이 초기화 또는 종료에 실패해도 후속 template을 진행하고 전체 종료 코드는 실패다. 종료 실패는 원래 step 분모를 바꾸지 않는다.
+
 ### 호출자에게 보이는 선언 카탈로그 (`aip-public-declarations/1`)
 
 `aip service catalog FILE --public`은 호출자가 요청을 만들 때 필요한 선언만 출력한다: 노출한 read/apply/create/compose/upsert/aggregate/extension의 이름·타입·범위·budget, operation의 수명(`sync`/`durable`/`stream`)·입력/출력/chunk·기한·효과·`priority`·workflow 모양(step, fan-out, signal과 payload), 정의가 쓰는 기능 id(`featuresInUse`)다. 실행 digest, read-only fingerprint, 정책·기본값 식, `implementation` 이름, `access` 권한의 이름(종류만 `accessKinds`로), 노출하지 않은 resource, 내부 전이, report·window의 계산 정의, compose 출처 맵은 구조적으로 빠진다. 허용 목록으로 만들며 작성자용 전체 카탈로그에서 지우는 방식이 아니다. 스키마: [`spec/public-declarations.schema.json`](../spec/public-declarations.schema.json), [`spec/feature-catalog.schema.json`](../spec/feature-catalog.schema.json).
