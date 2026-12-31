@@ -93,6 +93,7 @@ jobs:
           product/tests/ordinary-catalog-link-native.test.mjs
           product/tests/ordinary-research-local-objects-native.test.mjs
           product/tests/ordinary-observation-keyset-native.test.mjs
+          product/tests/ordinary-time-cursor-echo-native.test.mjs
           product/tests/ordinary-protocol-identity-native.test.mjs
           product/tests/ordinary-kiln-dispatch-native.test.mjs
           product/tests/ordinary-shared-lot-rule-native.test.mjs
