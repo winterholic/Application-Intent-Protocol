@@ -48,6 +48,32 @@ const completed = await aggregateInteger(client, {
 
 `aggregateDecimal`은 선언된 Decimal 집계에만 생성되며 정확한 문자열을 돌려줍니다. 일반 binding의 지문과 기존 SDK 호출은 바뀌지 않습니다. helper는 binding 지문이 다르면 import 시 거절하지만 서버의 실제 권한·값 범위·필터 상한을 대신 검증하지 않습니다. 번들러나 TypeScript 원본 실행기에서 쓰는 상대 import 경로는 해당 실행 환경을 따릅니다. 생성물은 배포 묶음이 아닌 별도 client 작업 디렉터리에 둡니다.
 
+### 일반 create: Time/Url 및 DB 기본값 생략
+
+배포된 정의에 기존 ordinary `expose create`가 있고, 현재 고정 binding이 표현하지 못하는 Time/Url 또는 non-null `default database` 필드가 있다면 별도 client 작업 디렉터리에 선택적 write helper를 생성합니다. 두 생성 명령 모두 실제 설치한 npm 이름과 같은 ID wire를 사용합니다(아래 decimal 예시). NodeNext 컴파일에서는 실제 실행 import 경로 `.js`를 지정합니다.
+
+```sh
+aip service gen app.aip --wire decimal --lang ts --sdk-import @aip/sdk --out binding.ts
+aip service gen app.aip --wire decimal --lang ts --sdk-import @aip/sdk --write-requests --binding-import ./binding.js --out writes.ts
+```
+
+예시 정의에서 `Ticket.title: Text`, `Ticket.priority: Int default database`와 `Draft.title`, `Draft.owner: Editor`, `Draft.occurred: Time`, `Draft.link: Url`이 ordinary create에 노출되었다면 별도 요청 타입이나 cast 없이 다음처럼 씁니다. `accessToken`은 기존 앱의 실제 액세스 토큰입니다.
+
+```ts
+import { connect } from "@aip/sdk";
+import { contract, type Id } from "./binding.js";
+import { createOrdinary } from "./writes.js";
+
+const client = connect("https://api.example.com", accessToken, contract);
+const owner: Id<"Editor"> = "1";
+const ticket = await createOrdinary(client, { create: "Ticket", values: { title: "Example" } }, { key: "ticket-example" });
+const draft = await createOrdinary(client, {
+  create: "Draft", values: { title: "Reference", owner, occurred: "2026-12-31T03:00:00Z", link: "https://example.test/reference" },
+}, { key: "draft-example" });
+```
+
+`priority` 생략은 채택한 DB에 실제로 존재하는 선언된 기본값을 적용할 수 있게 하며, 명시적 null과 다릅니다. Time/Url은 기존 문자열 wire를 사용합니다. 키는 동일 논리 요청의 재전송에 동일하게 유지합니다. helper는 binding 지문을 확인하고 기존 atomic create 호출에 위임할 뿐이며 서버의 값·권한·DB 기본값 검증을 바꾸지 않습니다. 영향을 받지 않는 create는 기존 binding으로 호출하고, compose/upsert용 helper가 아닙니다. 기존 binding, 지문 및 SDK wire API는 변경되지 않습니다. `--write-requests`는 `--aggregate-requests`, `--read-only`와 동시에 쓸 수 없습니다.
+
 전체 설명은 저장소의 `product/SDK.md`를 보십시오.
 
 ## 실험적 query WebSocket 읽기 구독
