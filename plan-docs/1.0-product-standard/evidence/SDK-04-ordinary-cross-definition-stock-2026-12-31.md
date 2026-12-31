@@ -1,0 +1,19 @@
+# SDK-04 / OPS-01 — ordinary adjacent-definition compatibility, local partial proof (2026-12-31)
+
+Scope: existing explicit compatibility manifest, ordinary resource read / transition / atomic create between two live adjacent definitions, both ID wires. No compatibility/policy/runtime changes. Full Worker/job/write-extension coexistence, same-version binary upgrade, MySQL/provider/hosted RC and general SDK-04 remain NOT_RUN/open. This proof deliberately does not call the added operation.
+
+Exact start main 7ccfdd11b6ea7ca25f9c4356c38da822c95f9284, tree 468a7bec8a69c90996438057ef255b98ada28b73. Actual runtime unchanged from f6aeb568cf3f6b60a9537416946e57b3c63b1e53, immutable CLI SHA256 7f79ba7c12996d01554a60ba958d8bd2cf774f79766c4256413a75574c900541 (pinned Rust/Cargo1.101.0), official PostgreSQL17.12, Node24.24.0, Python3.12.16. Exact test source blob 08c26abafa842f2bfee84239997d7ced8e3c459c, pretest private source checkpoint d745ec7d90d1fa3f2519765b20c04c826c259526.
+
+## Actual native verification
+
+Two independently initialized test-owned deployments of the same neutral Stock resource plus one added effect-none read operation in the newer definition. The actual CLI compat-plan generates v2 manifest from both source definitions; approves just Stock read, Stock.revise and Stock.$create, no extension/operation/job. Generated TS and Python binding fingerprints and ID wires exact to compiler-planned pair, physical migration marker facts digests match approved manifest. The new read operation is not invoked and neither deployment config has workers. Existing full Worker lane remains unchanged.
+
+Actual node --test --test-concurrency=1 product/tests/ordinary-compatibility-stock-native.test.mjs **2/2 PASS** (decimal, safe; each both old→new and new→old), zero fail/skip, 6.564s. Raw log SHA256 750fd51ab1ba829491c494eb5c6eb55b38a2dddb0cd7e165e8bdda0316d8d6f9.
+
+- The actual TS compatibility SDK uses generated binding fingerprint/wire/operation descriptor data and the peer manifest pins. Both directions discover exactly approved resource/actions, read independent physical SQL rows, revise stock in the target deployment, replay the same transition key through target's ordinary client, create one stock record atomically.
+- Exact final physical old→new rows [[1,"north",14],[2,"south",6],[51,"spare",5]]; new→old [[1,"north",27],[2,"south",6],[51,"spare",5]]. Each target has exactly two journal keys (one revise and one create), exactly two audit rows, and ordinary generated TS client reads exact SQL rows.
+- Restart peer, actual Python compatibility SDK imports the selected version generated binding and uses exact same pins, replays transition and create with original changed/applied receipt, reads the same physical rows; no extra audit or journal. All actual compatibility echoes match selected client fingerprint, target fingerprint and target facts digest. Actual final owned business/infra namespace residue count 0, cluster stopped and removed.
+- Actual existing unchanged compat-coexistence.test.mjs compiler-only case (test-name-pattern "compat-plan accepts every pair") **1/1 PASS** with 25 authoring-form pairs and existing refusal checks, 1.562s. Raw SHA256 1abc5277eec94dbbb23bad0019b3110a19d315dd6fc53076638f6353fb3d77b4. Only selected pure case run; Worker tests by name were NOT_RUN, not pass.
+- Additive selector to existing ops-gaps PG coexistence lane, original compat-routing, compat-coexistence and rollout gates remain verbatim. Actual WorkflowStructureTest11/11 PASS.
+
+No new compatibility authority, exposed actions, policy, data access boundary, product code or public contract change. Tests exercise existing locally approved behavior. SDK-04 remains open until complete real adjacent-version coverage including Worker/extensions/jobs and required platform/adapter evidence. RELEASE_BLOCKED.

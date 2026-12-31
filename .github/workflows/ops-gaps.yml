@@ -122,7 +122,7 @@ jobs:
       - name: Real service, SDK clients and operator CLI (OPS-01 contract coexistence, OPS-11 rollout gates)
         run: |
           set -euo pipefail
-          AIP_BIN="$PWD/target/debug/aip" node --test --test-concurrency=1 product/tests/compat-routing.test.mjs product/tests/compat-coexistence.test.mjs product/tests/rollout-gates.test.mjs
+          AIP_BIN="$PWD/target/debug/aip" node --test --test-concurrency=1 product/tests/compat-routing.test.mjs product/tests/compat-coexistence.test.mjs product/tests/rollout-gates.test.mjs product/tests/ordinary-compatibility-stock-native.test.mjs
       - name: Resilience, pool sweep, overload, killed worker, lost instance and memory bound (OPS-09)
         # Without pipefail the step's status is grep's, which matches `test result: FAILED`, so a failing test would pass.
         run: |
