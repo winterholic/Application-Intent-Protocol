@@ -1,0 +1,223 @@
+//! Opt-in local aggregate authoring helpers. Existing generated bindings and
+//! fingerprint calculation do not consume this module.
+use crate::{
+    aggregate_requests::direct_filter_entries,
+    canonical::{self, Base, WireType},
+};
+use serde_json::Value;
+use spike_v1_fixture::contract_metadata::IdWire;
+use std::fmt::Write;
+
+pub const VERSION: &str = "aip-aggregate-sidecar/1";
+
+#[derive(Clone, Copy)]
+pub enum Language {
+    Ts,
+    Python,
+}
+
+fn scalar(facts: &Value, ty: &str) -> Result<WireType, &'static str> {
+    let t = canonical::parse(facts, ty);
+    // Sidecar is intentionally limited to the supported scalar standalone
+    // aggregate request grammar; never turn an unknown type into Any.
+    if matches!(t.base, Base::Other(_) | Base::List { .. } | Base::Record { .. } | Base::Json) || t.python(facts).is_none() {
+        return Err("UNSUPPORTED_AGGREGATE_REQUEST_TYPE");
+    }
+    Ok(t)
+}
+
+fn py_type(facts: &Value, t: &WireType) -> String {
+    if let Base::Id { resource, .. } = &t.base {
+        let name = format!("_binding.{resource}Id");
+        if t.nullable {
+            format!("Optional[{name}]")
+        } else {
+            name
+        }
+    } else {
+        t.python(facts).expect("checked scalar")
+    }
+}
+
+fn import_valid(module: &str) -> bool {
+    const KEYWORDS: &[&str] = &[
+        "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except",
+        "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while",
+        "with", "yield",
+    ];
+    module.split('.').all(|p| {
+        !KEYWORDS.contains(&p)
+            && p.as_bytes().first().is_some_and(|ch| ch.is_ascii_alphabetic() || *ch == b'_')
+            && p.bytes().all(|ch| ch.is_ascii_alphanumeric() || ch == b'_')
+    })
+}
+
+fn py_union(items: &[String]) -> String {
+    match items.len() {
+        0 => "NoReturn".into(),
+        1 => items[0].clone(),
+        _ => format!("Union[{}]", items.join(", ")),
+    }
+}
+
+pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, lang: Language) -> Result<String, &'static str> {
+    if binding_import.trim().is_empty() || (matches!(lang, Language::Python) && !import_valid(binding_import)) {
+        return Err("BAD_AGGREGATE_BINDING_IMPORT");
+    }
+    let fingerprint = crate::contract_fingerprint_with_all_extensions(facts, wire);
+    let mut body = String::new();
+    let mut int_cases = Vec::new();
+    let mut decimal_cases = Vec::new();
+    let mut index = 0;
+    for (resource, resource_body) in facts["resources"].as_object().into_iter().flatten() {
+        for name in resource_body["exposeAggregates"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            let decl = &resource_body["aggregates"][name];
+            let Some(ty) = decl["ty"].as_str() else { return Err("UNSUPPORTED_AGGREGATE_REQUEST_TYPE") };
+            let output = scalar(facts, ty)?;
+            let cases = match output.base {
+                Base::Int => &mut int_cases,
+                Base::Decimal { .. } => &mut decimal_cases,
+                _ => return Err("UNSUPPORTED_AGGREGATE_REQUEST_TYPE"),
+            };
+            let full_name = format!("{resource}.{name}");
+            let input_name = format!("RequestInput{index}");
+            let req_name = format!("Request{index}");
+            let mut inputs = Vec::new();
+            for pair in decl["input"].as_array().into_iter().flatten() {
+                let name = pair[0].as_str().ok_or("UNSUPPORTED_AGGREGATE_REQUEST_TYPE")?;
+                let ty = scalar(facts, pair[1].as_str().ok_or("UNSUPPORTED_AGGREGATE_REQUEST_TYPE")?)?;
+                inputs.push((name, ty));
+            }
+            let entries = direct_filter_entries(facts, decl);
+            let filter_allowed = entries.is_some();
+            let mut conditions = Vec::new();
+            for (field, op, ty) in entries.into_iter().flatten() {
+                let ty = scalar(facts, ty)?.non_null();
+                let filter_name = format!("Filter{index}_{}", conditions.len());
+                match lang {
+                    Language::Ts => {
+                        let operand = match op {
+                            "in" => format!("readonly ({})[]", ty.ts()),
+                            "isNull" => "boolean".into(),
+                            _ => ty.ts(),
+                        };
+                        writeln!(body, "type {filter_name} = {{ readonly field: {field:?}; readonly op: {op:?}; readonly value: {operand} }};")
+                            .unwrap();
+                    }
+                    Language::Python => {
+                        let ty = py_type(facts, &ty);
+                        let operand = match op {
+                            "in" => format!("list[{ty}]"),
+                            "isNull" => "bool".into(),
+                            _ => ty,
+                        };
+                        writeln!(body, "{filter_name} = TypedDict({filter_name:?}, {{\"field\": Literal[{field:?}], \"op\": Literal[{op:?}], \"value\": {operand}}})").unwrap();
+                    }
+                }
+                conditions.push(filter_name);
+            }
+            let or_name = format!("FilterOr{index}");
+            match lang {
+                Language::Ts => {
+                    if !conditions.is_empty() {
+                        writeln!(body, "type {or_name} = {{ readonly or: readonly ({})[] }};", conditions.join(" | ")).unwrap();
+                        conditions.push(or_name);
+                    }
+                    let input = if inputs.is_empty() {
+                        "Readonly<Record<string, never>>".to_owned()
+                    } else {
+                        format!("{{ {} }}", inputs.iter().map(|(name, ty)| format!("readonly {name:?}: {}", ty.ts())).collect::<Vec<_>>().join("; "))
+                    };
+                    writeln!(body, "type {input_name} = {input};").unwrap();
+                    let optional = if inputs.is_empty() { "?" } else { "" };
+                    let filter = if !filter_allowed {
+                        "never".to_owned()
+                    } else if conditions.is_empty() {
+                        "readonly never[]".into()
+                    } else {
+                        format!("readonly ({})[]", conditions.join(" | "))
+                    };
+                    writeln!(body, "type {req_name} = {{ readonly aggregate: {full_name:?}; readonly input{optional}: {input_name}; readonly filter?: {filter} }};").unwrap();
+                }
+                Language::Python => {
+                    if !conditions.is_empty() {
+                        writeln!(body, "{or_name} = TypedDict({or_name:?}, {{\"or\": list[{}]}})", py_union(&conditions)).unwrap();
+                        conditions.push(or_name);
+                    }
+                    writeln!(
+                        body,
+                        "{input_name} = TypedDict({input_name:?}, {{{}}})",
+                        inputs.iter().map(|(name, ty)| format!("{name:?}: {}", py_type(facts, ty))).collect::<Vec<_>>().join(", ")
+                    )
+                    .unwrap();
+                    let input = if inputs.is_empty() { format!("NotRequired[{input_name}]") } else { input_name };
+                    let filter = if filter_allowed { format!(", \"filter\": NotRequired[list[{}]]", py_union(&conditions)) } else { String::new() };
+                    writeln!(body, "{req_name} = TypedDict({req_name:?}, {{\"aggregate\": Literal[{full_name:?}], \"input\": {input}{filter}}})")
+                        .unwrap();
+                }
+            }
+            cases.push(req_name);
+            index += 1;
+        }
+    }
+    match lang {
+        Language::Ts => {
+            let binding_import = serde_json::to_string(binding_import).expect("serialize module path");
+            let mut out = format!("// Generated local aggregate sidecar; {VERSION}. Do not edit.\nimport {{ contractFingerprint as bindingFingerprint }} from {binding_import};\n");
+            if body.contains("Id<") {
+                writeln!(out, "import type {{ Id }} from {binding_import};").unwrap();
+            }
+            writeln!(out,"export const aggregateSidecarVersion = {VERSION:?};\nexport const contractFingerprint = {fingerprint:?};\nif (bindingFingerprint !== contractFingerprint) throw new Error(\"Aggregate sidecar and binding fingerprint differ\");").unwrap();
+            out.push_str(&body);
+            for (cases, name, method, result) in
+                [(&int_cases, "Integer", "aggregate", "number | null"), (&decimal_cases, "Decimal", "aggregateDecimal", "string")]
+            {
+                if cases.is_empty() {
+                    continue;
+                }
+                writeln!(out,"export type {name}AggregateRequest = {};\nexport function aggregate{name}(client: {{ {method}(request: {{ readonly aggregate: string; readonly input?: Readonly<Record<string, unknown>>; readonly filter?: readonly unknown[] }}): Promise<{result}> }}, request: {name}AggregateRequest): Promise<{result}> {{\n  return client.{method}(request);\n}}",cases.join(" | ")).unwrap();
+            }
+            Ok(out)
+        }
+        Language::Python => {
+            let mut out = format!("# Generated local aggregate sidecar; {VERSION}. Do not edit.\nfrom __future__ import annotations\nimport {binding_import} as _binding\n");
+            if !int_cases.is_empty() || !decimal_cases.is_empty() {
+                let mut imports = vec!["Any", "Mapping", "Optional", "TypedDict", "Literal", "cast"];
+                if body.contains("Union[") || int_cases.len() > 1 || decimal_cases.len() > 1 {
+                    imports.push("Union");
+                }
+                if body.contains("NoReturn") {
+                    imports.push("NoReturn");
+                }
+                if !decimal_cases.is_empty() {
+                    imports.push("Callable");
+                }
+                if body.contains("NotRequired[") {
+                    imports.push("TYPE_CHECKING");
+                    out.push_str("import sys\n");
+                }
+                writeln!(out, "from typing import {}\nfrom aip_sdk import Client", imports.join(", ")).unwrap();
+                if body.contains("NotRequired[") {
+                    out.push_str("if sys.version_info >= (3, 11):\n    from typing import NotRequired\nelif TYPE_CHECKING:\n    from typing_extensions import NotRequired\nelse:\n    class NotRequired:\n        def __class_getitem__(cls, item):\n            return item\n");
+                }
+            }
+            writeln!(out,"AGGREGATE_SIDECAR_VERSION = {VERSION:?}\nCONTRACT_FINGERPRINT = {fingerprint:?}\nif _binding.CONTRACT_FINGERPRINT != CONTRACT_FINGERPRINT:\n    raise ValueError(\"Aggregate sidecar and binding fingerprint differ\")").unwrap();
+            out.push_str(&body);
+            for (cases, name, method, result) in
+                [(&int_cases, "Integer", "aggregate_integer", "Optional[int]"), (&decimal_cases, "Decimal", "aggregate_decimal", "str")]
+            {
+                if cases.is_empty() {
+                    continue;
+                }
+                writeln!(out, "{name}AggregateRequest = {}", py_union(cases)).unwrap();
+                let delegate = if name == "Integer" {
+                    "client.aggregate(request[\"aggregate\"], input, filter)".to_owned()
+                } else {
+                    "cast(Callable[[Client, str, Optional[Mapping[str, Any]], Optional[list[Any]]], str], _binding.aggregate_decimal)(client, request[\"aggregate\"], input, filter)".into()
+                };
+                writeln!(out,"\ndef {method}(client: Client, request: {name}AggregateRequest) -> {result}:\n    input = cast(Optional[Mapping[str, Any]], request.get(\"input\"))\n    filter = cast(Optional[list[Any]], request.get(\"filter\"))\n    return {delegate}").unwrap();
+            }
+            Ok(out)
+        }
+    }
+}
