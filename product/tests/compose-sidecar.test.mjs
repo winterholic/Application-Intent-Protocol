@@ -53,6 +53,20 @@ for(const wire of ["decimal","safe"])test("local compose request types match exa
   writeFileSync(join(dir,"ok.py"),pyPre+pyGood.map(s=>"    "+s).join("\n")+"\n");writeFileSync(join(dir,"bad.py"),pyPre+pyBad.map(s=>"    "+s).join("\n")+"\n");
   const pyArgs=[...mypy.slice(1),"--strict","--follow-imports=silent","--no-incremental","--cache-dir",join(dir,"mypy-cache")],extra={MYPYPATH:pythonSdk};
   ok(invoke(mypy[0],[...pyArgs,"binding.py","compose.py","ok.py"],dir,extra));const fail=invoke(mypy[0],[...pyArgs,"bad.py"],dir,extra);assert.equal(fail.status,1);assert.deepEqual([...new Set([...fail.stdout.matchAll(/^bad\.py:(\d+): error:/gm)].map(m=>Number(m[1])))].sort((a,b)=>a-b),pyBad.map((_,i)=>pyPre.split("\n").length+i),fail.stdout);
+  const probe=`from aip_sdk import AipError, connect
+from binding import CONTRACT_FINGERPRINT
+from compose import compose_declared
+calls=[]
+def transport(*args):
+    calls.append(args)
+    raise AssertionError("malformed local compose reached transport")
+c=connect("http://aip.test","fixture",CONTRACT_FINGERPRINT,transport=transport)
+for request in ({"compose":"Draft","targets":{"ids":[${wire==='safe'?'1':'"1"'}]},"steps":[{"transition":"mark"}],"extra":True},{"compose":"Draft","targets":{"ids":[${wire==='safe'?'1':'"1"'}],"extra":True},"steps":[{"transition":"mark"}]},{"compose":"Draft","targets":[],"steps":[]},[]):
+    try: compose_declared(c,request); raise AssertionError("malformed local compose accepted")
+    except AipError as e: assert e.code=="WIRE.BAD_REQUEST"
+assert calls==[]
+`;
+  writeFileSync(join(dir,"local_shape.py"),probe);ok(invoke("python3",["local_shape.py"],dir,{PYTHONPATH:pythonSdk}));
   writeFileSync(join(dir,"binding.py"),'CONTRACT_FINGERPRINT = "different"\n');const mismatch=invoke("python3",["-c","import compose"],dir,{PYTHONPATH:pythonSdk});assert.notEqual(mismatch.status,0);assert.match(mismatch.stderr,/Compose sidecar and binding fingerprint differ/);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });

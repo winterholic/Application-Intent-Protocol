@@ -182,7 +182,7 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
                     imports.push("TYPE_CHECKING");
                     out.push_str("import sys\n");
                 }
-                writeln!(out, "from typing import {}\nfrom aip_sdk import Client", imports.join(", ")).unwrap();
+                writeln!(out, "from typing import {}\nfrom aip_sdk import AipError, Client", imports.join(", ")).unwrap();
                 if body.contains("NotRequired[") {
                     out.push_str("if sys.version_info >= (3, 11):\n    from typing import NotRequired\nelif TYPE_CHECKING:\n    from typing_extensions import NotRequired\nelse:\n    class NotRequired:\n        def __class_getitem__(cls, item):\n            return item\n");
                 }
@@ -190,7 +190,7 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
             writeln!(out, "COMPOSE_SIDECAR_VERSION = {VERSION:?}\nCONTRACT_FINGERPRINT = {fingerprint:?}\nif _binding.CONTRACT_FINGERPRINT != CONTRACT_FINGERPRINT:\n    raise ValueError(\"Compose sidecar and binding fingerprint differ\")").unwrap();
             out.push_str(&body);
             if !roots.is_empty() {
-                writeln!(out, "DeclaredComposeRequest = {}\n\ndef compose_declared(client: Client, request: DeclaredComposeRequest, *, key: Optional[str] = None, retries: int = 2) -> dict[str, Any]:\n    # Existing dynamic receipt semantics; the sidecar types only the request.\n    return client.compose(request[\"compose\"], cast(list[Any], request[\"targets\"][\"ids\"]), cast(list[Any], request[\"steps\"]), key=key, retries=retries)", py_union(&roots)).unwrap();
+                writeln!(out, "DeclaredComposeRequest = {}\n\ndef compose_declared(client: Client, request: DeclaredComposeRequest, *, key: Optional[str] = None, retries: int = 2) -> dict[str, Any]:\n    # Refuse unknown root/target keys before extracting the exact compose request.\n    if type(request) is not dict or any(type(name) is not str for name in request) or request.keys() != {{\"compose\", \"targets\", \"steps\"}}:\n        raise AipError(\"WIRE.BAD_REQUEST\", \"Invalid compose request\")\n    targets = request[\"targets\"]\n    if type(targets) is not dict or any(type(name) is not str for name in targets) or targets.keys() != {{\"ids\"}}:\n        raise AipError(\"WIRE.BAD_REQUEST\", \"Invalid compose targets\")\n    # Existing dynamic receipt semantics; the sidecar types only the request.\n    return client.compose(request[\"compose\"], cast(list[Any], targets[\"ids\"]), cast(list[Any], request[\"steps\"]), key=key, retries=retries)", py_union(&roots)).unwrap();
             }
             Ok(out)
         }
