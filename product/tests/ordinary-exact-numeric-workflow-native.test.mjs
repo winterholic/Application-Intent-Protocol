@@ -21,7 +21,7 @@ resource Mixer {
  transition divide { input { divisor: Int(1..5) }; from true; allow true; to amount = amount / input.divisor, units = units / input.divisor }
  transition adjust { input { add: Decimal(6,2); subtract: Decimal(6,2) }; from true; allow true; to amount = amount + input.add - input.subtract + this.bias }
  transition rebalance { input { add: Decimal(6,2); subtract: Decimal(6,2) }; from true; allow true; to amount = amount + input.add - input.subtract }
- transition transfer { input { qty: Decimal(6,2) }; from amount >= input.qty; allow true; to amount = amount - input.qty; update Reservoir where mixer = this.id { amount = amount + input.qty }; create TransferReceipt { mixer = this.id; quantity = input.qty } }
+ transition transfer { input { qty: Decimal(6,2) }; from amount >= input.qty; allow true; to amount = amount - input.qty; update Reservoir where mixer = this.id { stored = stored + input.qty }; create TransferReceipt { mixer = this.id; quantity = input.qty } }
  expose apply scale { target id; bulk maxRows 3 }
  expose apply divide { target id; bulk maxRows 3 }
  expose apply adjust { target id; bulk maxRows 3 }
@@ -30,10 +30,10 @@ resource Mixer {
  expose read { select id,amount,bias,units; sort id; budget { rows 12; depth 1; deadline 2s; cost 1000 } }
 }
 resource Reservoir {
- fields { id: Id; mixer: Mixer; amount: Decimal(6,2) }
+ fields { id: Id; mixer: Mixer; stored: Decimal(6,2) }
  rows read when true
  unique mixer
- expose read { select id,mixer,amount; sort id; budget { rows 12; depth 1; deadline 2s; cost 1000 } }
+ expose read { select id,mixer,stored; sort id; budget { rows 12; depth 1; deadline 2s; cost 1000 } }
 }
 resource TransferReceipt {
  fields { id: Id; mixer: Mixer; quantity: Decimal(6,2) }
@@ -41,7 +41,7 @@ resource TransferReceipt {
  expose read { select id,mixer,quantity; sort id; budget { rows 12; depth 1; deadline 2s; cost 1000 } }
 }
 `;
-const seed="INSERT INTO ${S}.operator(id) VALUES(1); INSERT INTO ${S}.mixer(id,amount,bias,units) VALUES (1,12.00,1.25,5),(2,0.01,0.01,7),(3,9999.99,0.01,1),(4,20.00,0.25,60); INSERT INTO ${S}.reservoir(id,mixer_id,amount) VALUES(1,1,4.50);";
+const seed="INSERT INTO ${S}.operator(id) VALUES(1); INSERT INTO ${S}.mixer(id,amount,bias,units) VALUES (1,12.00,1.25,5),(2,0.01,0.01,7),(3,9999.99,0.01,1),(4,20.00,0.25,60); INSERT INTO ${S}.reservoir(id,mixer_id,stored) VALUES(1,1,4.50);";
 const db=requireTestDatabase().raw;
 const infraName=s=>"aip_infra_"+createHash("sha256").update(s).digest("hex").slice(0,52);
 after(cleanupTemp);
@@ -72,7 +72,7 @@ async function adopt(f){
  const cleanup=async()=>{await peer?.stop();await primary?.stop();if(attempted)psql("DROP SCHEMA IF EXISTS "+schema+" CASCADE; DROP SCHEMA IF EXISTS "+infra+" CASCADE");if(created)psql("DROP SCHEMA "+src+" CASCADE");};
  const structure=()=>JSON.parse(psql("SELECT json_build_object('columns',(SELECT json_agg(json_build_array(table_name,column_name,data_type,is_nullable,column_default) ORDER BY table_name,column_name) FROM information_schema.columns WHERE table_schema='"+src+"'),'constraints',(SELECT json_agg(pg_get_constraintdef(c.oid) ORDER BY r.relname,c.conname) FROM pg_constraint c JOIN pg_class r ON r.oid=c.conrelid JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='"+src+"'))"));
  try{
-  psql("BEGIN; CREATE SCHEMA "+src+"; CREATE TABLE "+src+".operator(id bigint PRIMARY KEY); CREATE TABLE "+src+".mixer(id bigint PRIMARY KEY,amount numeric(6,2) NOT NULL,bias numeric(6,2) NOT NULL,units bigint NOT NULL); CREATE TABLE "+src+".reservoir(id bigint PRIMARY KEY,mixer_id bigint NOT NULL UNIQUE REFERENCES "+src+".mixer(id),amount numeric(6,2) NOT NULL); CREATE TABLE "+src+".transfer_receipt(id bigserial PRIMARY KEY,mixer_id bigint NOT NULL REFERENCES "+src+".mixer(id),quantity numeric(6,2) NOT NULL); "+seed.replaceAll("${S}",src)+" COMMIT;");
+  psql("BEGIN; CREATE SCHEMA "+src+"; CREATE TABLE "+src+".operator(id bigint PRIMARY KEY); CREATE TABLE "+src+".mixer(id bigint PRIMARY KEY,amount numeric(6,2) NOT NULL,bias numeric(6,2) NOT NULL,units bigint NOT NULL); CREATE TABLE "+src+".reservoir(id bigint PRIMARY KEY,mixer_id bigint NOT NULL UNIQUE REFERENCES "+src+".mixer(id),stored numeric(6,2) NOT NULL); CREATE TABLE "+src+".transfer_receipt(id bigserial PRIMARY KEY,mixer_id bigint NOT NULL REFERENCES "+src+".mixer(id),quantity numeric(6,2) NOT NULL); "+seed.replaceAll("${S}",src)+" COMMIT;");
   created=true;
   const baseline=structure();
   writeFileSync(config,JSON.stringify(settings));
@@ -101,7 +101,7 @@ for(const wire of ["decimal","safe"])for(const profile of ["managed","adopted"])
    restart=async()=>{await f.restart();return f.base;};
   }
   const id=n=>wire==="safe"?n:String(n),ids=ns=>ns.map(id),{src,schema,infra}=env;
-  const sql=()=>JSON.parse(psql("SELECT json_build_object('mixers',(SELECT json_agg(json_build_array(id,amount::text,bias::text,units) ORDER BY id) FROM "+src+".mixer),'reservoir',(SELECT amount::text FROM "+src+".reservoir WHERE id=1),'receipts',(SELECT COALESCE(json_agg(json_build_array(id::text,mixer_id,quantity::text) ORDER BY id),'[]'::json) FROM "+src+".transfer_receipt),'journal',(SELECT COALESCE(json_agg(key ORDER BY key),'[]'::json) FROM "+schema+".aip_idem),'audits',(SELECT count(*) FROM "+infra+".aip_audit))"));
+  const sql=()=>JSON.parse(psql("SELECT json_build_object('mixers',(SELECT json_agg(json_build_array(id,amount::text,bias::text,units) ORDER BY id) FROM "+src+".mixer),'reservoir',(SELECT stored::text FROM "+src+".reservoir WHERE id=1),'receipts',(SELECT COALESCE(json_agg(json_build_array(id::text,mixer_id,quantity::text) ORDER BY id),'[]'::json) FROM "+src+".transfer_receipt),'journal',(SELECT COALESCE(json_agg(key ORDER BY key),'[]'::json) FROM "+schema+".aip_idem),'audits',(SELECT count(*) FROM "+infra+".aip_audit))"));
   const initial=sql(),client=await tsClient(env,"operator");
   const step=(action,ns,input)=>({apply:"Mixer."+action,target:{ids:ids(ns)},input});
   const apply=(action,ns,input,key)=>client.apply(step(action,ns,input),{key});
@@ -139,13 +139,13 @@ for(const wire of ["decimal","safe"])for(const profile of ["managed","adopted"])
 request=json.loads(os.environ["REQUEST"])
 result=client.bundle(request["atomic"],key="transfer-divide")
 mixers=binding.read_mixer(client,{"read":"Mixer","select":["id","amount","bias","units"],"sort":[{"field":"id"}]})
-reservoir=binding.read_reservoir(client,{"read":"Reservoir","select":["id","mixer","amount"]})
+reservoir=binding.read_reservoir(client,{"read":"Reservoir","select":["id","mixer","stored"]})
 receipts=binding.read_transfer_receipt(client,{"read":"TransferReceipt","select":["id","mixer","quantity"],"sort":[{"field":"id"}]})
 print(json.dumps({"result":result,"mixers":mixers,"reservoir":reservoir,"receipts":receipts}))
 `,{token:"operator",env:{REQUEST:JSON.stringify(good)}});
   assert.equal(py.result.ok,true);assert.equal(py.result.replayed,true);assert.deepEqual(py.result.applied,compound.applied);
   assert.deepEqual(py.mixers.map(r=>[Number(r.id),r.amount,r.bias,r.units]),final.mixers);
-  assert.equal(py.reservoir[0].amount,final.reservoir);
+  assert.equal(py.reservoir[0].stored,final.reservoir);
   assert.deepEqual(py.receipts.map(r=>[String(r.id),Number(r.mixer),r.quantity]),final.receipts);assert.deepEqual(sql(),final);
   env.structureUnchanged();
   console.log(JSON.stringify({wire,profile,fingerprint:f.fingerprint,final,replayed:py.result.replayed}));
