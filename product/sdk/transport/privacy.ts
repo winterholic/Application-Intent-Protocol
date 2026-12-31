@@ -70,6 +70,15 @@ function eraseReceipt(response: Record<string, unknown>, requireComplete: boolea
   return request as EraseStatus;
 }
 
+function privacyMutationReceipt(path: string, body: Record<string, unknown>, reply: Record<string, unknown>): void {
+  if (path === "/verify/confirm") {
+    if (reply.verified !== true || reply.purpose !== body.purpose) fail("CLIENT.PROTOCOL_ERROR", reply);
+  } else if (path === "/privacy/consent") {
+    if (reply.purpose !== body.purpose || reply.version !== body.version ||
+        reply.given !== (body.action === "give")) fail("CLIENT.PROTOCOL_ERROR", reply);
+  }
+}
+
 export function createPrivacyClient(send: ManagedSend, fingerprint: string) {
   if (typeof send !== "function" || typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(fingerprint) || fingerprint.length !== 64) fail("WIRE.BAD_VALUE");
   async function call(path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -79,6 +88,7 @@ export function createPrivacyClient(send: ManagedSend, fingerprint: string) {
     if (result.ok !== true) fail("CLIENT.PROTOCOL_ERROR", result);
     if (result.contractFingerprint !== fingerprint) fail("WIRE.CONTRACT_MISMATCH", result);
     privacyReceipt(path, result);
+    privacyMutationReceipt(path, body, result);
     return result;
   }
   const verify = Object.freeze({

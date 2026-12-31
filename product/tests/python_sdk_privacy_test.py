@@ -26,8 +26,8 @@ class PythonSdkPrivacyTest(unittest.TestCase):
         self.assertEqual(client.privacy.verify_start("contact_email", "a@example.com"), {"expires_in_secs": 600})
         server.script("/verify/confirm", reply(verified=True, purpose="contact_email"))
         client.privacy.verify_confirm("contact_email", "a@example.com", "123456")
-        server.script("/privacy/consent", reply(given=True))
-        server.script("/privacy/consent", reply(given=False))
+        server.script("/privacy/consent", reply(purpose="marketing", version="v1", given=True))
+        server.script("/privacy/consent", reply(purpose="marketing", version="v1", given=False))
         client.privacy.consent_give("marketing", "v1")
         client.privacy.consent_withdraw("marketing", "v1")
         server.script("/privacy/erase", reply(complete=False, request={"id": 1, "actorId": 1, "state": "FAILED", "createdAt": "2026-12-31 00:00:00+00", "completedAt": None, "targets": [{"target": "synthetic", "state": "FAILED", "attempts": 1, "code": "WIRE.BAD_VALUE"}]}))
@@ -97,6 +97,29 @@ class PythonSdkPrivacyTest(unittest.TestCase):
                 call(c)
             self.assertEqual(caught.exception.code, "WIRE.BAD_VALUE")
             self.assertFalse(any(path.startswith(("/privacy", "/verify")) for path, _, _ in server.calls))
+
+
+    def test_mutation_receipt_matches_request_without_retry(self):
+        with open(os.path.join(os.path.dirname(__file__), "fixtures", "privacy-mutation-receipt-parity.json"), encoding="utf-8") as stream:
+            rows = json.load(stream)
+        for row in rows:
+            with self.subTest(row=row):
+                c, server = self.client(row["path"], reply(requestId="privacy-trace-2", **row["reply"]))
+                b = row["body"]
+                if row["path"] == "/verify/confirm":
+                    invoke = lambda: c.privacy.verify_confirm(b["purpose"], "a@example.com", "123456")
+                    expected = {**b, "target": "a@example.com", "code": "123456"}
+                else:
+                    action = c.privacy.consent_give if b["action"] == "give" else c.privacy.consent_withdraw
+                    invoke = lambda: action(b["purpose"], b["version"])
+                    expected = b
+                if row["valid"]:
+                    invoke()
+                else:
+                    with self.assertRaises(AipError) as caught:
+                        invoke()
+                    self.assertEqual((caught.exception.code, caught.exception.request_id), ("CLIENT.PROTOCOL_ERROR", "privacy-trace-2"))
+                self.assertEqual([(path, body) for path, _, body in server.calls if path == row["path"]], [(row["path"], expected)])
 
 
 if __name__ == "__main__":

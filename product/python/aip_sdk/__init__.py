@@ -2101,6 +2101,18 @@ def _erase_receipt(reply: dict[str, Any], require_complete: bool) -> dict[str, A
     return request
 
 
+def _privacy_mutation_receipt(path: str, body: dict[str, Any], reply: dict[str, Any]) -> None:
+    if path == "/verify/confirm":
+        valid = reply.get("verified") is True and reply.get("purpose") == body["purpose"]
+    elif path == "/privacy/consent":
+        valid = (reply.get("purpose") == body["purpose"] and reply.get("version") == body["version"]
+                 and reply.get("given") is (body["action"] == "give"))
+    else:
+        return
+    if not valid:
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid privacy mutation receipt", _request_id(reply), _retry(reply))
+
+
 class _Privacy:
     """Identity verification, consent, data export and erase for the signed-in account (SEC-13, SEC-14).
 
@@ -2118,8 +2130,8 @@ class _Privacy:
 
     def verify_confirm(self, purpose: str, target: str, code: str) -> None:
         """A wrong, expired, locked or unknown code all raise `WIRE.VERIFICATION_FAILED`."""
-        self._client._managed("/verify/confirm", {"purpose": _privacy_purpose(purpose), "target": _privacy_text(target, 254),
-                                                  "code": _privacy_text(code, 16)})
+        body = {"purpose": _privacy_purpose(purpose), "target": _privacy_text(target, 254), "code": _privacy_text(code, 16)}
+        _privacy_mutation_receipt("/verify/confirm", body, self._client._managed("/verify/confirm", body))
 
     def verify_status(self) -> dict[str, Any]:
         reply = self._client._managed_read("/verify/status", {}, self._client._session_generation)
@@ -2129,10 +2141,12 @@ class _Privacy:
         return {"state": reply["state"], "verified": list(reply["verified"])}
 
     def consent_give(self, purpose: str, version: str) -> None:
-        self._client._managed("/privacy/consent", {"purpose": _privacy_purpose(purpose), "version": _privacy_text(version, 32), "action": "give"})
+        body = {"purpose": _privacy_purpose(purpose), "version": _privacy_text(version, 32), "action": "give"}
+        _privacy_mutation_receipt("/privacy/consent", body, self._client._managed("/privacy/consent", body))
 
     def consent_withdraw(self, purpose: str, version: str) -> None:
-        self._client._managed("/privacy/consent", {"purpose": _privacy_purpose(purpose), "version": _privacy_text(version, 32), "action": "withdraw"})
+        body = {"purpose": _privacy_purpose(purpose), "version": _privacy_text(version, 32), "action": "withdraw"}
+        _privacy_mutation_receipt("/privacy/consent", body, self._client._managed("/privacy/consent", body))
 
     def consents(self) -> list[Any]:
         reply = self._client._managed_read("/privacy/consents", {}, self._client._session_generation)

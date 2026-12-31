@@ -53,3 +53,22 @@ test("privacy request length is measured in native UTF-8 bytes", async () => {
   await assert.rejects(client.consent.give("marketing", "한".repeat(11)), {code:"WIRE.BAD_VALUE"});
   await assert.rejects(client.verify.start("contact_email\n", "a@example.com"), {code:"WIRE.BAD_VALUE"});
 });
+
+test("privacy mutation receipt matches the requested purpose, version and action without retry", async () => {
+  const {readFileSync}=await import("node:fs");
+  const rows=JSON.parse(readFileSync(new URL("../../../product/tests/fixtures/privacy-mutation-receipt-parity.json",import.meta.url),"utf8"));
+  for (const row of rows) {
+    const calls: unknown[]=[];
+    const c=createPrivacyClient(async(path,body)=>{
+      calls.push([path,body]);
+      return {ok:true,contractFingerprint:fingerprint,requestId:"privacy-trace-2",...row.reply};
+    },fingerprint);
+    const b=row.body;
+    const invoke=()=>row.path==="/verify/confirm" ? c.verify.confirm(b.purpose,"a@example.com","123456")
+      : b.action==="give" ? c.consent.give(b.purpose,b.version) : c.consent.withdraw(b.purpose,b.version);
+    if(row.valid) await invoke();
+    else await assert.rejects(invoke(),{code:"CLIENT.PROTOCOL_ERROR",requestId:"privacy-trace-2"});
+    const body=row.path==="/verify/confirm"?{...b,target:"a@example.com",code:"123456"}:b;
+    assert.deepEqual(calls,[[row.path,body]]);
+  }
+});
