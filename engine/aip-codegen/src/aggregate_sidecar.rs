@@ -75,7 +75,7 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, lang: Languag
             let decl = &resource_body["aggregates"][name];
             let Some(ty) = decl["ty"].as_str() else { return Err("UNSUPPORTED_AGGREGATE_REQUEST_TYPE") };
             let output = scalar(facts, ty)?;
-            let cases = match output.base {
+            let cases = match &output.base {
                 Base::Int => &mut int_cases,
                 Base::Decimal { .. } => &mut decimal_cases,
                 _ => return Err("UNSUPPORTED_AGGREGATE_REQUEST_TYPE"),
@@ -84,7 +84,7 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, lang: Languag
             // Only the explicit Python helper uses these already-declared
             // standalone integer release invariants. Nullable/other release
             // kinds retain the historical generic result path.
-            if matches!(output.base, Base::Int) && !output.nullable {
+            if matches!(&output.base, Base::Int) && !output.nullable {
                 let kind = match decl["release"].as_str() {
                     Some("count" | "countDistinct") => Some("count"),
                     Some("sum") => Some("sum"),

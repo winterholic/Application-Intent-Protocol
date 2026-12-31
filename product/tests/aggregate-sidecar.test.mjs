@@ -122,3 +122,61 @@ for(const [mode,definition] of [["aggregate",source],["write",ordinaryWriteSourc
   }finally{rmSync(dir,{recursive:true,force:true});}
  });
 }
+
+import {source as aggregateResponseSource} from "./fixtures/aggregate-response-boundary-source.mjs";
+for(const wire of ["decimal","safe"])test(`Python aggregate sidecar checks declared count and signed sum results (${wire})`,{timeout:120000},()=>{
+ const dir=mkdtempSync(join(tmpdir(),"aip-aggregate-result-"));
+ try{
+  const app=join(dir,"app.aip");writeFileSync(app,aggregateResponseSource);
+  gen(dir,app,wire,"python","binding.py",false);gen(dir,app,wire,"python","sidecar.py",true);
+  const pythonSdk=process.env.AIP_INSTALLED_PY_SDK || join(root,"product/python");
+  const runtime=`import json, os, pathlib
+from aip_sdk import AipError, connect
+import aip_sdk, binding, sidecar
+assert pathlib.Path(aip_sdk.__file__).resolve().is_relative_to(pathlib.Path(os.environ["SDK_PATH"]).resolve())
+for name, invalids, valid in [("entryCount",[None,-3,True,2**53],0),("distinctCount",[None,-3],2),("signedTotal",[None,True],-8)]:
+    request={"aggregate":"Summary."+name,"input":{"category":"negative"}}
+    calls=[]
+    value=None
+    def peer(url, headers, body, timeout):
+        if url.endswith("/session"):
+            return b'{"ok":true,"principal":{"actorId":"1"},"remainingMs":60000}'
+        assert url.endswith("/read")
+        calls.append(json.loads(body))
+        return (json.dumps({"ok":True,"contractFingerprint":binding.CONTRACT_FINGERPRINT,"rows":[value],"deps":[],"maxAgeMs":0,"retry":"check-first"}).encode(), {"x-request-id":"trace-aggregate-result"})
+    client=connect("http://aip.test","fixture",binding.CONTRACT_FINGERPRINT,transport=peer)
+    for invalid in invalids:
+        value=invalid
+        try:
+            sidecar.aggregate_integer(client,request)
+            raise AssertionError("malformed declared integer accepted")
+        except AipError as failure:
+            assert failure.code=="CLIENT.PROTOCOL_ERROR" and failure.request_id=="trace-aggregate-result" and failure.retry=="check-first"
+        value=valid
+        assert sidecar.aggregate_integer(client,request)==valid
+    assert calls==[{"query":request}]*(2*len(invalids))
+    # Dynamic/default aggregate retains historical generic acceptance, not this declared check.
+    value=None
+    assert client.aggregate(request["aggregate"],request["input"]) is None
+    value=-3
+    assert client.aggregate(request["aggregate"],request["input"])==-3
+    if name=="signedTotal":
+        value=0
+        assert sidecar.aggregate_integer(client,request)==0
+# Existing server refusal classification is preserved as-is, not a malformed success.
+def denied(url, headers, body, timeout):
+    if url.endswith("/session"): return b'{"ok":true,"principal":{"actorId":"1"},"remainingMs":60000}'
+    return json.dumps({"ok":False,"code":"WIRE.ACCESS_DENIED"}).encode()
+try:
+    sidecar.aggregate_integer(connect("http://aip.test","fixture",binding.CONTRACT_FINGERPRINT,transport=denied),{"aggregate":"Summary.entryCount","input":{"category":"negative"}})
+    raise AssertionError("existing refusal was not propagated")
+except AipError as failure:
+    assert failure.code=="WIRE.ACCESS_DENIED"
+`;
+  writeFileSync(join(dir,"runtime.py"),runtime);
+  ok(invoke("python3",["runtime.py"],dir,{PYTHONPATH:pythonSdk,SDK_PATH:pythonSdk}));
+  const types=`from aip_sdk import Client\nfrom sidecar import aggregate_integer\nfrom typing import Optional\ndef run(client: Client) -> None:\n    count: Optional[int] = aggregate_integer(client,{"aggregate":"Summary.entryCount","input":{"category":"negative"}})\n    signed: Optional[int] = aggregate_integer(client,{"aggregate":"Summary.signedTotal","input":{"category":"negative"}})\n`;
+  writeFileSync(join(dir,"types.py"),types);
+  ok(invoke(mypy[0],[...mypy.slice(1),"--strict","--follow-imports=silent","--no-incremental","--cache-dir",join(dir,"cache"),"binding.py","sidecar.py","types.py"],dir,{MYPYPATH:pythonSdk}));
+ }finally{rmSync(dir,{recursive:true,force:true})}
+});
