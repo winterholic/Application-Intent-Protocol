@@ -525,3 +525,31 @@ test("resealed inconsistent dependency declarations are rejected before installa
     await assert.rejects(readFile(join(out,"BUILD.json")),{code:"ENOENT"});
   }
 });
+
+test("invalid deployment arguments are diagnosed before reading a package", async t => {
+  const f = await fixture(t);
+  const root = join(f.base,"missing-package");
+  for (const [options,code] of [
+    [{action:"unknown"},"BAD_ARGS"],
+    [{action:"check",config:"ignored.json"},"BAD_ARGS"],
+    [{action:"check",digest:"a".repeat(64)},"BAD_ARGS"],
+    [{action:"health",migration:"ignored.json"},"BAD_ARGS"],
+    [{action:"plan"},"CONFIG_REQUIRED"],
+    [{action:"plan",config:"config",migration:""},"BAD_ARGS"],
+    [{action:"plan",config:"config",migration:null},"BAD_ARGS"],
+    [{action:"migrate",config:"config"},"DIGEST_REQUIRED"],
+    [{action:"migrate",config:"config",digest:"a".repeat(64)+"\n"},"DIGEST_REQUIRED"],
+  ]) await assert.rejects(module.prepareCommand({root,...options}),e=>e.code===code);
+  await assert.rejects(module.prepareCommand({root,action:"check"}),{code:"ENOENT"});
+});
+
+test("valid deployment actions preserve exact engine arguments after early admission", async t => {
+  const f = await fixture(t);
+  const migration = join(f.base,"migration.json");
+  await writeFile(migration,"{}");
+  const definition = join(f.root,"app/app.aip");
+  assert.deepEqual((await module.prepareCommand({root:f.root,action:"check"},f.environment)).args,["service","check",definition]);
+  assert.equal((await module.prepareCommand({root:f.root,action:"health",config:f.configPath},f.environment)).endpoint,"http://127.0.0.1:23199/health");
+  assert.deepEqual((await module.prepareCommand({root:f.root,action:"plan",config:f.configPath,migration},f.environment)).args,["service","migrate",definition,"--config",f.configPath,"--migration",migration]);
+  assert.deepEqual((await module.prepareCommand({root:f.root,action:"migrate",config:f.configPath,migration,digest:"b".repeat(64)},f.environment)).args,["service","migrate",definition,"--config",f.configPath,"--migration",migration,"--apply","b".repeat(64)]);
+});

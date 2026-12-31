@@ -16,6 +16,8 @@ node /srv/my-app/1.0.0/tools/app-deploy.mjs check
 
 ## 설정과 사전 검사
 
+`check`는 패키지 자체의 정의를 검사하며 외부 설정을 사용하지 않는다. `check --config`처럼 사용되지 않는 인자, 잘못된 동작, 누락된 외부 설정 경로 및 유효하지 않은 migration 승인 digest는 패키지 파일을 읽기 전에 명확한 인자 오류로 거부한다.
+
 외부 설정 JSON은 기존 [service 설정](../crates/aip-service/README.md)을 따른다. 예를 들어 `/srv/my-app/operator/service.json`:
 
 ```json

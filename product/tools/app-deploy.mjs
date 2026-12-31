@@ -332,14 +332,17 @@ function executable(program, args, cwd) {
 }
 
 export async function prepareCommand({ root: input, action, config: configInput, digest: acknowledged, migration }, environment = process.env) {
+  if (!["check", "preflight", "init", "plan", "migrate", "serve", "health", "ready"].includes(action)) fail("BAD_ARGS", "지원하지 않는 배포 동작입니다");
   if (acknowledged !== undefined && action !== "migrate") fail("BAD_ARGS", "--digest는 migrate에만 사용할 수 있습니다");
   if (migration !== undefined && !["plan", "migrate"].includes(action)) fail("BAD_ARGS", "--migration은 plan/migrate에만 사용할 수 있습니다");
+  if (action === "check" && configInput !== undefined) fail("BAD_ARGS", "check에는 --config를 지정하지 마십시오");
+  if (action !== "check" && (typeof configInput !== "string" || !configInput.trim())) fail("CONFIG_REQUIRED", "외부 운영 설정 파일을 명시하십시오");
+  if (migration !== undefined && (typeof migration !== "string" || !migration.trim())) fail("BAD_ARGS", "--migration에는 파일 경로가 필요합니다");
+  if (action === "migrate" && (typeof acknowledged !== "string" || !/^[a-f0-9]{64}$/u.test(acknowledged) || acknowledged.length !== 64)) fail("DIGEST_REQUIRED", "plan에서 확인한 64자리 digest를 --digest로 명시하십시오");
   const pkg = await verifyPackage(input);
-  if (!["check", "preflight", "init", "plan", "migrate", "serve", "health", "ready"].includes(action)) fail("BAD_ARGS", "지원하지 않는 배포 동작입니다");
   const binary = safePath(pkg.root, pkg.contract.packageLayout.bin);
   const definition = safePath(pkg.root, pkg.contract.packageLayout.definition);
   if (action === "check") return { ...pkg, binary, args: ["service", "check", definition] };
-  if (!configInput) fail("CONFIG_REQUIRED", "외부 운영 설정 파일을 명시하십시오");
   const configPath = await realpath(resolve(configInput));
   if (within(pkg.root, configPath)) fail("CONFIG_IN_PACKAGE", "운영 설정은 불변 패키지 밖에 두십시오");
   const config = await json(configPath);
@@ -374,7 +377,6 @@ export async function prepareCommand({ root: input, action, config: configInput,
       executable(process.platform === "linux" ? "bwrap" : "/bin/sh", process.platform === "linux" ? ["--version"] : ["-c", "test -x /usr/bin/sandbox-exec"], pkg.root);
     }
   } else if (config.workers) fail("WORKER_CONFIG", "앱 manifest에 없는 worker는 활성화할 수 없습니다");
-  if (action === "migrate" && (typeof acknowledged !== "string" || !/^[a-f0-9]{64}$/u.test(acknowledged) || acknowledged.length !== 64)) fail("DIGEST_REQUIRED", "plan에서 확인한 64자리 digest를 --digest로 명시하십시오");
   const args = ["service", ["plan", "migrate"].includes(action) ? "migrate" : action === "preflight" ? "check" : action, definition];
   if (action !== "preflight") args.push("--config", configPath);
   if (migration) {
