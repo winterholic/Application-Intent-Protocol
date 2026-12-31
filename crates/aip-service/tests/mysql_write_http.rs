@@ -191,6 +191,15 @@ async fn harness_via(proxy: Option<&MysqlProxy>) -> Harness {
 
 /// `seed`: SQL run on the business schema before adoption; `{SOURCE}` stands for its name.
 async fn harness_with(definition: &str, seed: &[String], source_grants: &str, proxy: Option<&MysqlProxy>) -> Harness {
+    harness_with_wire(definition, seed, source_grants, proxy, IdWire::DecimalString).await
+}
+
+async fn harness_with_wire(definition: &str, seed: &[String], source_grants: &str, proxy: Option<&MysqlProxy>, wire: IdWire) -> Harness {
+    let wire_mode = match wire {
+        IdWire::DecimalString => "decimal",
+        IdWire::SafeNumber => "safe",
+        IdWire::Legacy => panic!("this adopted-product harness uses negotiated ID wires"),
+    };
     let admin_url = std::env::var("AIP_TEST_MYSQL_URL").expect("set AIP_TEST_MYSQL_URL to a run-owned MySQL 8.4 container");
     aip_test_support::validate_mysql_admin_url(&admin_url).unwrap_or_else(|reason| panic!("AIP_TEST_MYSQL_URL is unsafe: {reason}"));
     assert!(admin_url.starts_with("mysql://"), "this test targets MySQL 8.4");
@@ -222,19 +231,18 @@ async fn harness_with(definition: &str, seed: &[String], source_grants: &str, pr
     setup.query_drop(format!("GRANT {source_grants}, CREATE TEMPORARY TABLES ON `{SOURCE}`.* TO 'aip_t_writer'@'%'")).await.unwrap();
     drop(setup);
 
-    let plan = mysql_adopt::plan_external(&admin_url, META, &facts, &mapping, "decimal").await.unwrap_or_else(|e| panic!("plan: {e}"));
+    let plan = mysql_adopt::plan_external(&admin_url, META, &facts, &mapping, wire_mode).await.unwrap_or_else(|e| panic!("plan: {e}"));
     let digest = plan["digest"].as_str().unwrap();
-    mysql_adopt::adopt_external(&admin_url, META, &facts, &mapping, "decimal", digest).await.unwrap_or_else(|e| panic!("adopt: {e}"));
+    mysql_adopt::adopt_external(&admin_url, META, &facts, &mapping, wire_mode, digest).await.unwrap_or_else(|e| panic!("adopt: {e}"));
 
     let host = admin_url.split_once('@').unwrap().1.split('/').next().unwrap();
     let runtime_host = proxy.map_or_else(|| host.to_string(), |proxy| proxy.addr.to_string());
     let runtime_url = format!("mysql://aip_t_writer:writer_test_only@{runtime_host}/{SOURCE}");
-    let deployment = mysql_adopt::deployment(&runtime_url, META, &facts, &mapping, "decimal").await.unwrap_or_else(|e| panic!("deployment: {e}"));
+    let deployment = mysql_adopt::deployment(&runtime_url, META, &facts, &mapping, wire_mode).await.unwrap_or_else(|e| panic!("deployment: {e}"));
     let runtime = MysqlDriver::from_url(&runtime_url).unwrap();
     let fence = MysqlDeploymentFence::new(META, SOURCE, &deployment.source_tables, &deployment.facts_digest, &deployment.structure_digest).unwrap();
     let backend = Arc::new(MysqlBackend::new(runtime.clone(), fence.clone()));
     backend.check_server_profile().await.expect("MySQL 8.4 strict profile");
-    let wire = IdWire::DecimalString;
     let deployed = deployment.facts;
     let contract = spike_v5_sdk::contract_fingerprint_with_all_extensions(&deployed, wire);
     let server = listen_relational(
@@ -2346,4 +2354,136 @@ async fn a_worker_write_commits_only_while_the_principal_that_started_it_is_vali
         assert_eq!(views().await, 2);
     })
     .await;
+}
+
+// DATA-04/06, DEFAULT-01: existing compiler-valid internal create effects
+// with no supplied business values must obtain the declared database defaults
+// once per changed parent, independent of adapter and selected ID wire.
+const EMPTY_DEFAULT_EFFECT_DEFINITION: &str = r#"
+resource Member { fields { id: Id } }
+actor Member
+resource Receipt {
+  fields { id: Id; units: Int(0..5) default database; memo: Text? }
+  rows read when true
+  expose read { select id, units, memo; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}
+resource BlankDraft { fields { id: Uuid; note: Text? } }
+resource LabelReceipt { fields { id: Id; label: Text } }
+resource WorkUnit {
+  fields { id: Id; label: Text; done: Bool }
+  rows read when true
+  transition complete {
+    allow actor != null; from done = false; to done = true; repeat unchanged
+    create Receipt {}
+    create BlankDraft {}
+    create LabelReceipt { label = label }
+  }
+  transition labelOnly { allow actor != null; from done = false; to done = true; create LabelReceipt { label = label } }
+  transition verify { allow actor != null; from done = false; to done = true }
+  expose apply complete { target id; bulk maxRows 3 }
+  expose apply labelOnly { target id; bulk maxRows 1 }
+  expose apply verify { target id; bulk maxRows 1 }
+  expose compose { bulk maxRows 2; transitions complete }
+}
+resource Sample {
+  fields { id: Id; quantity: Int(1..2); level: Int(0..5) default database; memo: Text? }
+}
+resource Meter {
+  fields { id: Id; available: Int(0..10) }
+  rows read when true
+  transition record {
+    input { qty: Int(1..3) }
+    allow actor != null; from available >= input.qty; to available = available - input.qty
+    create Sample { quantity = input.qty }
+  }
+  expose apply record { target id; bulk maxRows 1 }
+}
+"#;
+
+async fn assert_default_effect_counts(h: &Harness, receipts: i64, labels: i64) {
+    for resource in ["receipt", "blank_draft"] {
+        assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`{resource}`")).await, receipts, "{resource}");
+        assert_eq!(h.count(&format!("SELECT COUNT(DISTINCT id) FROM `{SOURCE}`.`{resource}`")).await, receipts, "{resource} identity");
+    }
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.receipt WHERE units=0 AND memo IS NULL")).await, receipts);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.blank_draft WHERE CHAR_LENGTH(id)=36 AND note IS NULL")).await, receipts);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.label_receipt")).await, labels);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_empty_internal_create_defaults_are_atomic_per_changed_parent_on_both_wires() {
+    let _turn = SERIAL.lock().await;
+    let seed = [
+        "INSERT INTO `{SOURCE}`.member (id) VALUES (1),(2)".to_string(),
+        "INSERT INTO `{SOURCE}`.work_unit (id,label,done) VALUES (1,'a',0),(2,'b',0),(3,'c',0),(4,'d',0),(5,'e',0),(6,'f',0),(7,'g',0),(8,'h',0)"
+            .to_string(),
+        "INSERT INTO `{SOURCE}`.meter (id,available) VALUES (1,4)".to_string(),
+    ];
+    for wire in [IdWire::DecimalString, IdWire::SafeNumber] {
+        let h = harness_with_wire(EMPTY_DEFAULT_EFFECT_DEFINITION, &seed, "SELECT, INSERT, UPDATE, DELETE", None, wire).await;
+        let id = |n: i64| if wire == IdWire::SafeNumber { json!(n) } else { json!(n.to_string()) };
+        let ids = |ns: &[i64]| json!(ns.iter().copied().map(id).collect::<Vec<_>>());
+        let req = |name: &str, ns: &[i64]| json!({"apply":format!("WorkUnit.{name}"),"target":{"ids":ids(ns)}});
+        let state = |done: i64| format!("SELECT COUNT(*) FROM `{SOURCE}`.work_unit WHERE done={done}");
+        // The preexisting nonempty effect proves the fixture is valid.
+        let label = h.apply(&h.owner, "nonempty", req("labelOnly", &[8])).await;
+        assert_eq!(label["changed"], ids(&[8]), "{label}");
+        assert_default_effect_counts(&h, 0, 1).await;
+        let complete = req("complete", &[1, 2]);
+        let first = h.apply(&h.owner, "complete", complete.clone()).await;
+        if first["ok"] != true {
+            assert_default_effect_counts(&h, 0, 1).await;
+            assert_eq!(h.count(&state(1)).await, 1);
+            assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_idem WHERE idem_key='complete'")).await, 0);
+            panic!("compiler-valid ordinary empty default effect failed on {wire:?}: {first}");
+        }
+        assert_eq!(first["changed"], ids(&[1, 2]), "{first}");
+        assert_default_effect_counts(&h, 2, 3).await;
+        let replay = h.apply(&h.owner, "complete", complete.clone()).await;
+        assert_eq!(replay["replayed"], true, "{replay}");
+        assert_eq!(replay["changed"], ids(&[1, 2]));
+        let repeat = h.apply(&h.owner, "repeat", complete).await;
+        assert_eq!(repeat["changed"], json!([]), "{repeat}");
+        assert_eq!(repeat["unchanged"], ids(&[1, 2]), "{repeat}");
+        assert_default_effect_counts(&h, 2, 3).await;
+        let bundled = h.apply(&h.owner, "bundle", json!({"atomic":[req("complete",&[3,4])]})).await;
+        assert_eq!(bundled["ok"], true, "{bundled}");
+        assert_default_effect_counts(&h, 4, 5).await;
+        let composed =
+            h.apply(&h.owner, "compose", json!({"compose":"WorkUnit","targets":{"ids":ids(&[5])},"steps":[{"transition":"complete"}]})).await;
+        assert_eq!(composed["ok"], true, "{composed}");
+        assert_default_effect_counts(&h, 5, 6).await;
+        let rolled_back = h.apply(&h.owner, "rollback", json!({"atomic":[req("complete",&[6]),req("verify",&[1])]})).await;
+        assert_eq!(rolled_back["code"], "WIRE.INVALID_STATE", "{rolled_back}");
+        assert_default_effect_counts(&h, 5, 6).await;
+        assert_eq!(h.count(&state(1)).await, 6);
+        assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_idem WHERE idem_key='rollback'")).await, 0);
+        let denied = h.apply(&h.owner, "direct-child", json!({"atomic":[{"create":"Receipt","values":{}}]})).await;
+        assert_eq!(denied["code"], "WIRE.NOT_EXPOSED", "{denied}");
+        let final_rows = h.apply(&h.owner, "finish", req("complete", &[6, 7])).await;
+        assert_eq!(final_rows["changed"], ids(&[6, 7]), "{final_rows}");
+        assert_default_effect_counts(&h, 7, 8).await;
+        assert_eq!(h.count(&state(1)).await, 8);
+        let visible = post(
+            h.addr,
+            "/read",
+            Some(&h.owner),
+            &h.contract,
+            &json!({"query":{"read":"Receipt","select":["units","memo"],"sort":[{"field":"id"}]}}),
+        )
+        .await;
+        assert_eq!(visible["rows"], json!(vec![json!({"units":0,"memo":null}); 7]), "{visible}");
+        // Nonempty numeric child value + omitted default retain the same
+        // target-range and rollback contract; the empty path must not change it.
+        let sample_req = |qty: i64| json!({"apply":"Meter.record","target":{"ids":[id(1)]},"input":{"qty":qty}});
+        let refused = h.apply(&h.owner, "sample-bad", sample_req(3)).await;
+        assert_eq!(refused["code"], "WIRE.BAD_VALUE", "{refused}");
+        assert_eq!(h.count(&format!("SELECT available FROM `{SOURCE}`.meter WHERE id=1")).await, 4);
+        assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.sample")).await, 0);
+        let done = h.apply(&h.owner, "sample-good", sample_req(2)).await;
+        assert_eq!(done["changed"], ids(&[1]), "{done}");
+        assert_eq!(h.count(&format!("SELECT available FROM `{SOURCE}`.meter WHERE id=1")).await, 2);
+        assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.sample WHERE quantity=2 AND level=0 AND memo IS NULL")).await, 1);
+    }
 }
