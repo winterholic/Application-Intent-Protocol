@@ -402,3 +402,73 @@ for (const wire of ["decimal", "safe"]) test(`installed ordinary write README ($
   const loaded = run(python,["-I","-c","import pathlib,sys,aip_sdk; assert pathlib.Path(aip_sdk.__file__).resolve().is_relative_to(pathlib.Path(sys.prefix).resolve()); sys.path.insert(0,sys.argv[1]); import writes; assert writes.WRITE_SIDECAR_VERSION == 'aip-ordinary-write-sidecar/1'",dir],{cwd:dir});
   assert.equal(loaded.status,0,loaded.stdout+loaded.stderr);
 });
+
+// Verify the installed wheel's actual upsert README snippet (not a duplicate
+// hand-authored positive caller), keeping the existing create cases intact.
+import { source as ordinaryUpsertReceiptSource } from "./fixtures/ordinary-upsert-receipt-source.mjs";
+for (const wire of ["decimal", "safe"]) test(`installed ordinary upsert README (${wire})`, { timeout: 120_000 }, () => {
+  const dir = join(temp, `upsert-readme-${wire}`); mkdirSync(dir);
+  const metadata = run(python, ["-I", "-c", "import pathlib,sys,aip_sdk; from importlib.metadata import distribution; assert pathlib.Path(aip_sdk.__file__).resolve().is_relative_to(pathlib.Path(sys.prefix).resolve()); print(distribution('application-intent-protocol-sdk').metadata.get_payload())"], { cwd: dir });
+  assert.equal(metadata.status, 0, metadata.stderr);
+  const createSection=metadata.stdout.split("### 일반 create: Time/Url 및 DB 기본값 생략\n")[1]?.split("### 일반 upsert:")[0];
+  const section=metadata.stdout.split("### 일반 upsert: 선언된 생성·갱신 응답 ID 확인\n")[1]?.split("전체 설명은 저장소의")[0];
+  assert.ok(section, "installed wheel documents the explicit ordinary upsert helper");
+  const commands=createSection?.match(/```sh\n([\s\S]*?)\n```/u)?.[1].split("\n");
+  const rawExample=section.match(/```python\n([\s\S]*?)\n```/u)?.[1];
+  assert.ok(rawExample && commands?.length===2);
+  const example=wire==="safe"?rawExample.replace('binding.KeeperId("1")','binding.KeeperId(1)'):rawExample;
+  writeFileSync(join(dir,"app.aip"),ordinaryUpsertReceiptSource);
+  for(const line of commands){
+    const [program,...args]=line.split(" ");assert.equal(program,"aip");args[args.indexOf("--wire")+1]=wire;
+    const generated=run(binary,args,{cwd:dir});assert.equal(generated.status,0,generated.stderr);
+  }
+  writeFileSync(join(dir,"example.py"),`access_token: str = "compile-only"\n${example}\n`);
+  const args=["--strict","--no-incremental","--python-executable",python,"--cache-dir",join(dir,".mypy_cache")];
+  const env={...process.env,MYPYPATH:"",PYTHONPATH:""};
+  const strict=run(mypy,[...args,"binding.py","writes.py","example.py"],{cwd:dir,env});assert.equal(strict.status,0,strict.stdout+strict.stderr);
+  const negative=example.replace('"quantity": 4','"quantity": "four"').replace('"delta": 2','"delta": "two"');
+  assert.notEqual(negative,example);const bad=`access_token: str = "compile-only"\n${negative}\n`;
+  writeFileSync(join(dir,"bad.py"),bad);
+  const rejected=run(mypy,[...args,"bad.py"],{cwd:dir,env});assert.notEqual(rejected.status,0,rejected.stdout+rejected.stderr);
+  const expected=bad.split("\n").flatMap((line,index)=>line.includes('"four"')||line.includes('"two"')?[index+1]:[]);
+  assert.deepEqual([...errorLines(rejected.stdout)].sort((a,b)=>a-b),expected,rejected.stdout);
+  // Execute the actual README call against a local injected peer only. The
+  // public illustrative URL is never contacted; only this connection changes.
+  const local=example.replace('connect("https://api.example.com", access_token, binding.CONTRACT_FINGERPRINT)','connect("http://aip.test", access_token, binding.CONTRACT_FINGERPRINT, transport=transport)');
+  assert.notEqual(local,example);assert.doesNotMatch(local,/https:\/\/api\.example\.com/u);
+  const setup=`import json, pathlib, sys, aip_sdk, binding
+from aip_sdk import AipError, WriteUnsettled
+assert pathlib.Path(aip_sdk.__file__).resolve().is_relative_to(pathlib.Path(sys.prefix).resolve())
+access_token = "installed-upsert-readme-test"
+valid = ${wire==="safe"?'7':'"7"'}
+wrong = ${wire==="safe"?'"7"':'7'}
+reply_id = wrong
+calls = []
+def transport(url, headers, body, timeout):
+    if url.endswith("/session"):
+        return json.dumps({"ok":True,"principal":{"actorId":"1"},"remainingMs":60000}).encode()
+    route=url.rsplit("/",1)[-1]
+    assert route in ("apply","status")
+    calls.append(json.loads(body))
+    return json.dumps({"ok":True,"contractFingerprint":binding.CONTRACT_FINGERPRINT,"outcome":"created","id":reply_id,"created":reply_id,"tags":["InventoryBin"]}).encode()
+try:
+`;
+  const verify=`
+    raise AssertionError("malformed generated upsert settled")
+except WriteUnsettled as failure:
+    assert failure.key=="stock-upsert" and client.pending()==["stock-upsert"]
+request={"upsert":"InventoryBin","values":{"keeper":keeper,"code":"stock","quantity":4},"update":{"input":{"delta":2}}}
+try:
+    client.status(request,"stock-upsert")
+    raise AssertionError("malformed status accepted")
+except AipError as failure:
+    assert failure.code=="CLIENT.PROTOCOL_ERROR" and client.pending()==["stock-upsert"]
+reply_id=valid
+assert client.status(request,"stock-upsert")["id"]==valid and client.pending()==["stock-upsert"]
+settled=client.retry_pending()
+assert len(settled)==1 and settled[0]["key"]=="stock-upsert" and settled[0]["id"]==valid and settled[0]["recovered"] and client.pending()==[]
+assert all(body=={"request":request,"key":"stock-upsert"} for body in calls)
+`;
+  writeFileSync(join(dir,"runtime.py"),setup+local.split("\n").map(line=>"    "+line).join("\n")+verify);
+  const runtime=run(python,["runtime.py"],{cwd:dir,env:{...env,PYTHONDONTWRITEBYTECODE:"1"}});assert.equal(runtime.status,0,runtime.stdout+runtime.stderr);
+});
