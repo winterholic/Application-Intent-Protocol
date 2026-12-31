@@ -373,3 +373,32 @@ assert calls==[count,amount]
 `);
   const runtime=run(python,["runtime.py"],{cwd:dir,env:{...process.env,PYTHONPATH:"",PYTHONDONTWRITEBYTECODE:"1"}});assert.equal(runtime.status,0,runtime.stdout+runtime.stderr);
 });
+
+// The wheel's installed README long description is the executable ordinary
+// write recipe, not a parallel hand-maintained source example.
+import { source as ordinaryWriteSource } from "./fixtures/ordinary-write-sidecar-source.mjs";
+for (const wire of ["decimal", "safe"]) test(`installed ordinary write README (${wire})`, { timeout: 120_000 }, () => {
+  const dir = join(temp, `write-readme-${wire}`); mkdirSync(dir);
+  const metadata = run(python, ["-I", "-c", "import pathlib,sys,aip_sdk; from importlib.metadata import distribution; assert pathlib.Path(aip_sdk.__file__).resolve().is_relative_to(pathlib.Path(sys.prefix).resolve()); print(distribution('application-intent-protocol-sdk').metadata.get_payload())"], { cwd: dir });
+  assert.equal(metadata.status, 0, metadata.stderr);
+  const section = metadata.stdout.split("### 일반 create: Time/Url 및 DB 기본값 생략\n")[1]?.split("전체 설명은 저장소의")[0];
+  assert.ok(section, "installed wheel documents the explicit write helper");
+  const commands = section.match(/```sh\n([\s\S]*?)\n```/u)?.[1].split("\n");
+  const example = section.match(/```python\n([\s\S]*?)\n```/u)?.[1];
+  assert.ok(example && commands?.length === 2);
+  writeFileSync(join(dir, "app.aip"), ordinaryWriteSource);
+  for (const line of commands) {
+    const [program,...args] = line.split(" "); assert.equal(program,"aip");
+    args[args.indexOf("--wire")+1] = wire;
+    const generated = run(binary,args,{cwd:dir}); assert.equal(generated.status,0,generated.stderr);
+  }
+  writeFileSync(join(dir,"example.py"), `access_token: str = "compile-only"\n${wire === "safe" ? example.replace('binding.EditorId("1")', 'binding.EditorId(1)') : example}\n`);
+  const strict = run(mypy,["--strict","--no-incremental","--python-executable",python,"--cache-dir",join(dir,".mypy_cache"),"binding.py","writes.py","example.py"],{cwd:dir,env:{...process.env,MYPYPATH:"",PYTHONPATH:""}});
+  assert.equal(strict.status,0,strict.stdout+strict.stderr);
+  // This added documentation test covers the actual mypy-strict and installed
+  // runtime path. Existing generated pyright gates above remain unchanged;
+  // private helper imports still have a separately tracked pyright limitation.
+  // Load only the installed helper/binding. Do not execute the external example.
+  const loaded = run(python,["-I","-c","import pathlib,sys,aip_sdk; assert pathlib.Path(aip_sdk.__file__).resolve().is_relative_to(pathlib.Path(sys.prefix).resolve()); sys.path.insert(0,sys.argv[1]); import writes; assert writes.WRITE_SIDECAR_VERSION == 'aip-ordinary-write-sidecar/1'",dir],{cwd:dir});
+  assert.equal(loaded.status,0,loaded.stdout+loaded.stderr);
+});

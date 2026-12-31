@@ -324,6 +324,34 @@ test("a checkout without the SDK compiler reports the bootstrap command and crea
   assert.equal(existsSync(dirname(outputDir)), false);
 });
 
+// Compile the actual installed documentation, using its exact module-name
+// substitutions and executable NodeNext paths rather than a second recipe.
+import { source as ordinaryWriteSource } from "./fixtures/ordinary-write-sidecar-source.mjs";
+function verifyOrdinaryWriteReadme(consumer, name, wire) {
+  const readme = readFileSync(join(consumer, "node_modules", name, "README.md"), "utf8");
+  const section = readme.split("### 일반 create: Time/Url 및 DB 기본값 생략\n")[1]?.split("전체 설명은 저장소의")[0];
+  assert.ok(section, "installed SDK documents the explicit write helper");
+  const commands = section.match(/```sh\n([\s\S]*?)\n```/u)?.[1].split("\n");
+  const example = section.match(/```ts\n([\s\S]*?)\n```/u)?.[1];
+  assert.ok(example && commands?.length === 2);
+  const dir = join(consumer, `write-docs-${wire}`); mkdirSync(dir);
+  writeFileSync(join(dir,"app.aip"), ordinaryWriteSource);
+  const binary = process.env.AIP_BIN || resolve(repoDir,process.env.CARGO_TARGET_DIR||"target","debug/aip");
+  for (const line of commands) {
+    const [program,...args] = line.split(" ");
+    assert.equal(program,"aip");
+    assert.equal(args[args.indexOf("--sdk-import")+1], name, "both documented generators need the installed SDK name");
+    args[args.indexOf("--wire")+1] = wire;
+    assertCommandOk(run(binary,args,{cwd:dir}), `installed README ordinary write generation (${name}, ${wire})`);
+  }
+  const source = `declare const accessToken: string;\n${wire === "safe" ? example.replace('const owner: Id<"Editor"> = "1";', 'const owner: Id<"Editor"> = 1;') : example}\n`;
+  writeFileSync(join(dir,"example.ts"),source);
+  assertCommandOk(run(tsc,["--strict","--module","NodeNext","--moduleResolution","NodeNext","--target","ES2022","--lib","ES2022,DOM","example.ts"],{cwd:dir}), `installed README compiled with exact package name (${name}, ${wire})`);
+  // The compiled sidecar can resolve its relative binding and SDK import from
+  // the installed ESM package. Do not execute the external example URL.
+  assertCommandOk(run(process.execPath,["--input-type=module","-e",`import assert from 'node:assert/strict'; const module=await import('./writes.js'); assert.equal(module.writeSidecarVersion,'aip-ordinary-write-sidecar/1'); assert.ok(new URL(import.meta.resolve(${JSON.stringify(name)})).pathname.includes('/node_modules/'));`],{cwd:dir}),`installed README ESM write sidecar import (${name}, ${wire})`);
+}
+
 test("a configured package name agrees across the offline artifact, ESM import, and declarations", () => {
   // This is a local synthetic package-name override, not an approved registry name.
   const name = "@aip-package-probe/neutral-sdk";
@@ -350,6 +378,7 @@ test("a configured package name agrees across the offline artifact, ESM import, 
   writeFileSync(entry, source);
   assertCommandOk(run(tsc, ["--strict", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--target", "ES2022", "--lib", "ES2022,DOM", entry], { cwd: consumer }), "configured-name installed type consumer");
   assertCommandOk(run(process.execPath, [join(consumer, "consumer.js")], { cwd: consumer }), "configured-name installed ESM consumer");
+  for (const wire of ["decimal", "safe"]) verifyOrdinaryWriteReadme(consumer, name, wire);
 });
 
 test("an offline-installed generated-shaped durable and stream consumer retains types and real native bytes", () => {
