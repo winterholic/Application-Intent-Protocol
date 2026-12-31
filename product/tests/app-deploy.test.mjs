@@ -485,3 +485,43 @@ test("resealed packages refuse inconsistent build selection and invalid app iden
     await assert.rejects(module.verifyPackage(f.root),e=>e.code==="PACKAGE_METADATA");
   }
 });
+
+async function addTrackedDependency(f, path, content, role = "dependency") {
+  await f.put("app/" + path, content);
+  f.files["app/" + path] = content;
+  f.contract.files.push({path, role, sha256:createHash("sha256").update(await readFile(join(f.root,"app",path))).digest("hex")});
+}
+
+test("declared dependency inputs survive relocation even when their tracked role overlaps extensions", async t => {
+  const f = await fixture(t);
+  await addTrackedDependency(f,"workers/package.json","{}","extension");
+  await addTrackedDependency(f,"workers/package-lock.json","{}","extension");
+  await addTrackedDependency(f,"requirements.txt","sample==1.0.0");
+  f.contract.app.dependencies = {node:{package_json:"workers/package.json",lockfile:"workers/package-lock.json"},python:{requirements:"requirements.txt"}};
+  await resealBuildSelection(f);
+  const out = join(f.base,"with-dependencies");
+  await module.installPackage(f.root,out);
+  assert.equal(await readFile(join(out,"app/requirements.txt"),"utf8"),"sample==1.0.0");
+  assert.deepEqual((await module.verifyPackage(out)).contract.app.dependencies,f.contract.app.dependencies);
+});
+
+test("resealed inconsistent dependency declarations are rejected before installation", async t => {
+  for (const dependencies of [
+    null, [], {ruby:{}}, {node:null}, {node:{}},
+    {node:{package_json:"app.aip",lockfile:"app.aip"}},
+    {node:{package_json:"package.json",lockfile:"package-lock.json"}},
+    {node:{package_json:"workers/package.json",lockfile:"package-lock.json"}},
+    {python:{}}, {python:{requirements:null}}, {python:{requirements:"missing.txt"}},
+    {python:{lockfile:"missing.txt"}}, {python:{requirements:"app.aip",other:"app.aip"}},
+  ]) {
+    const f = await fixture(t);
+    await addTrackedDependency(f,"workers/package.json","{}");
+    await addTrackedDependency(f,"package-lock.json","{}");
+    f.contract.app.dependencies = dependencies;
+    await resealBuildSelection(f);
+    await assert.rejects(module.verifyPackage(f.root),e=>e.code==="PACKAGE_METADATA");
+    const out = join(f.base,"refused-dependencies");
+    await assert.rejects(module.installPackage(f.root,out),e=>e.code==="PACKAGE_METADATA");
+    await assert.rejects(readFile(join(out,"BUILD.json")),{code:"ENOENT"});
+  }
+});

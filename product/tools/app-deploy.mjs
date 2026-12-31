@@ -86,6 +86,32 @@ async function inventory(root, prefix = "") {
 
 // Cross-check the metadata emitted by packageApplication. Outer checksums
 // alone do not detect a package assembled from inconsistent build/app artifacts.
+function verifyDependencyInputs(app, tracked) {
+  if (app.dependencies === undefined) return;
+  const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  const invalid = () => fail("PACKAGE_METADATA", "앱 계약의 의존성 선언 또는 입력 파일이 일치하지 않습니다");
+  const input = path => {
+    if (typeof path !== "string" || !tracked.has(path)) invalid();
+    safePath(".", path);
+  };
+  const deps = app.dependencies;
+  if (!object(deps) || Object.keys(deps).some(key => !["node", "python"].includes(key))) invalid();
+  if (deps.node !== undefined) {
+    const node = deps.node;
+    if (!object(node) || Object.keys(node).some(key => !["package_json", "lockfile"].includes(key))) invalid();
+    input(node.package_json);
+    input(node.lockfile);
+    if (posix.basename(node.package_json) !== "package.json" || posix.basename(node.lockfile) !== "package-lock.json" ||
+        posix.dirname(node.package_json) !== posix.dirname(node.lockfile)) invalid();
+  }
+  if (deps.python !== undefined) {
+    const python = deps.python;
+    if (!object(python) || Object.keys(python).some(key => !["requirements", "lockfile"].includes(key)) ||
+        (python.requirements === undefined && python.lockfile === undefined)) invalid();
+    for (const key of ["requirements", "lockfile"]) if (python[key] !== undefined) input(python[key]);
+  }
+}
+
 function verifyContractMetadata(contract, build, sums) {
   const app = contract.app;
   if (typeof contract.contractDigest !== "string" || !/^[a-f0-9]{64}$/u.test(contract.contractDigest) || contract.contractDigest.length !== 64 ||
@@ -104,6 +130,7 @@ function verifyContractMetadata(contract, build, sums) {
     safePath(".", file.path);
     tracked.set(file.path, file);
   }
+  verifyDependencyInputs(app, tracked);
   if (app.extensions) {
     for (const entrypoint of app.extensions.entrypoints) {
       // Preserve manifest-supported relative aliases, but require the resolved
