@@ -56,7 +56,7 @@ before(() => {
   const venv = join(temp, "venv");
   assert.equal(run("python3", ["-m", "venv", venv]).status, 0);
   python = join(venv, "bin/python");
-  const installed = run(python, ["-m", "pip", "install", "--no-deps", "--quiet", wheel]);
+  const installed = run(python, ["-m", "pip", "install", "--no-index", "--no-deps", "--quiet", wheel]);
   assert.equal(installed.status, 0, installed.stderr);
 });
 after(() => rmSync(temp, { recursive: true, force: true }));
@@ -325,3 +325,51 @@ for (const wire of ["decimal","safe"]) {
     assert.match(readFileSync(join(noSource,"binding.py"),"utf8"),/Literal\["ValveSet.total"\], input: _AipDecimalAggregateInput1, filter: None = None/u);
   });
 }
+
+// Actual wheel installed by the existing suite setup; generate the sidecar
+// with the current CLI and the exact documented module name.
+import { source as ordinaryAggregateSource } from "./fixtures/aggregate-authoring-source.mjs";
+for(const wire of ["decimal","safe"])test(`installed generated aggregate sidecar (${wire})`,{timeout:120000},()=>{
+  const dir=join(temp,`aggregate-sidecar-${wire}`);mkdirSync(dir);
+  const app=join(dir,"app.aip");writeFileSync(app,ordinaryAggregateSource);
+  for(const [output,extra] of [["binding.py",[]],["aggregates.py",["--aggregate-requests","--binding-import","binding"]]]){
+    const generated=run(binary,["service","gen",app,"--lang","python","--wire",wire,"--out",join(dir,output),...extra]);assert.equal(generated.status,0,generated.stderr);
+  }
+  const gauge=wire==="decimal"?'"2"':"2";
+  const prelude=`from typing import Optional\nfrom aip_sdk import Client\nfrom binding import SiteId, GaugeId\nfrom aggregates import aggregate_integer, aggregate_decimal\ndef consumer(client: Client) -> None:\n    site=SiteId("00000000-0000-4000-8000-000000000001"); gauge=GaugeId(${gauge})\n`;
+  const good=[`    count: Optional[int]=aggregate_integer(client,{"aggregate":"Report.countByInput","input":{"siteId":site,"gaugeId":gauge,"minimum":2,"note":None}})`,`    total: str=aggregate_decimal(client,{"aggregate":"Report.totalAmount","input":{"siteId":site},"filter":[{"field":"amount","op":"lte","value":"2.50"}]})`];
+  const bad=[`    aggregate_integer(client,{"aggregate":"Report.countByInput","input":{"siteId":site,"gaugeId":gauge,"minimum":2}})`,`    aggregate_integer(client,{"aggregate":"Report.fixedCount","filter":[]})`,`    aggregate_decimal(client,{"aggregate":"Report.totalAmount","input":{"siteId":site},"filter":[{"field":"amount","op":"lte","value":2.5}]})`,`    aggregate_integer(client,{"aggregate":"Report.totalAmount","input":{"siteId":site}})`];
+  writeFileSync(join(dir,"ok.py"),prelude+good.join("\n")+"\n");writeFileSync(join(dir,"bad.py"),prelude+bad.join("\n")+"\n");
+  // The installed SDK's own full package-source strict gate remains separate.
+  const args=["--strict","--follow-imports=silent","--no-incremental","--python-executable",python,"--cache-dir",join(dir,".mypy_cache")];
+  const installedEnv={...process.env,MYPYPATH:"",PYTHONPATH:""};
+  const accepted=run(mypy,[...args,"binding.py","aggregates.py","ok.py"],{cwd:dir,env:installedEnv});assert.equal(accepted.status,0,accepted.stdout+accepted.stderr);
+  const rejected=run(mypy,[...args,"bad.py"],{cwd:dir,env:installedEnv});assert.notEqual(rejected.status,0);
+  const first=prelude.split("\n").length;assert.deepEqual([...errorLines(rejected.stdout)].sort((a,b)=>a-b),bad.map((_,i)=>first+i),rejected.stdout);
+  writeFileSync(join(dir,"runtime.py"),`
+import json, pathlib, sys
+import aip_sdk
+from aip_sdk import connect
+import binding
+from aggregates import aggregate_integer, aggregate_decimal, AGGREGATE_SIDECAR_VERSION
+assert pathlib.Path(aip_sdk.__file__).resolve().is_relative_to(pathlib.Path(sys.prefix).resolve())
+assert AGGREGATE_SIDECAR_VERSION == 'aip-aggregate-sidecar/1'
+site=binding.SiteId('00000000-0000-4000-8000-000000000001'); gauge=binding.GaugeId(${gauge})
+count={'aggregate':'Report.countByInput','input':{'siteId':site,'gaugeId':gauge,'minimum':2,'note':None}}
+amount={'aggregate':'Report.totalAmount','input':{'siteId':site},'filter':[{'field':'amount','op':'lte','value':'2.50'}]}
+calls=[]
+def transport(url,headers,body,timeout):
+    assert headers['authorization'] == 'Bearer installed-aggregate-test'
+    if url.endswith('/session'):
+        return json.dumps({'ok':True,'principal':{'actorId':'1'},'remainingMs':60000}).encode()
+    assert url.endswith('/read')
+    assert headers['x-aip-contract'] == binding.CONTRACT_FINGERPRINT
+    query=json.loads(body)['query']; calls.append(query)
+    return json.dumps({'ok':True,'contractFingerprint':binding.CONTRACT_FINGERPRINT,'rows':['3.75' if query['aggregate']=='Report.totalAmount' else 2],'deps':[],'maxAgeMs':0}).encode()
+client=connect('http://aip.test','installed-aggregate-test',binding.CONTRACT_FINGERPRINT,transport=transport)
+assert aggregate_integer(client,count)==2
+assert aggregate_decimal(client,amount)=='3.75'
+assert calls==[count,amount]
+`);
+  const runtime=run(python,["runtime.py"],{cwd:dir,env:{...process.env,PYTHONPATH:"",PYTHONDONTWRITEBYTECODE:"1"}});assert.equal(runtime.status,0,runtime.stdout+runtime.stderr);
+});

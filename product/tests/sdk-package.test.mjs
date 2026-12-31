@@ -562,3 +562,75 @@ writeFileSync(join(historical, "value.js"), "export const value = 1;");
   assert.equal(JSON.parse(result.stderr).code, "BUILD_FAILED");
   assert.equal(existsSync(out), false);
 });
+
+// The official tarball, the actual product compiler and the documented
+// compiled ESM import path must work together, not just a source-level mock.
+import { source as ordinaryAggregateSource } from "./fixtures/aggregate-authoring-source.mjs";
+
+test("offline-installed SDK accepts actual generated aggregate sidecar in compiled ESM", {timeout:120000}, () => {
+  const consumer = join(suiteRoot, "generated-aggregate-consumer");
+  mkdirSync(consumer);
+  writeFileSync(join(consumer,"package.json"), JSON.stringify({type:"module"}));
+  assertCommandOk(run("npm",["install","--offline","--ignore-scripts","--no-audit","--no-fund",tarballPath],{cwd:consumer}),"offline actual aggregate consumer install");
+  const installedReadme=readFileSync(join(consumer,"node_modules",releaseConfig().npmPackage,"README.md"),"utf8");
+  assert.ok(installedReadme.includes("--aggregate-requests --binding-import ./binding.js"));
+  assert.ok(installedReadme.includes("--sdk-import "+releaseConfig().npmPackage));
+  const binary=process.env.AIP_BIN || resolve(repoDir,process.env.CARGO_TARGET_DIR||"target","debug/aip");
+  for(const wire of ["decimal","safe"]){
+    const dir=join(consumer,wire);mkdirSync(dir);
+    const app=join(dir,"app.aip");writeFileSync(app,ordinaryAggregateSource);
+    for(const [output,extra] of [["binding.ts",["--sdk-import",releaseConfig().npmPackage]],["aggregates.ts",["--aggregate-requests","--binding-import","./binding.js"]]]){
+      const gen=run(binary,["service","gen",app,"--wire",wire,"--lang","ts","--out",join(dir,output),...extra],{cwd:dir});assertCommandOk(gen,`actual ${output} generation (${wire})`);
+    }
+    const gauge=wire==="decimal"?'"2"':"2";
+    writeFileSync(join(dir,"consumer.ts"),`
+import {connect} from ${packageSpecifier};
+import {contract, type Id} from './binding.js';
+import {aggregateInteger,aggregateDecimal} from './aggregates.js';
+const client=connect('http://aip.test','installed-aggregate-test',contract);
+const site: Id<'Site'>='00000000-0000-4000-8000-000000000001';
+const gauge: Id<'Gauge'>=${gauge};
+const input={siteId:site,gaugeId:gauge,minimum:2,note:null};
+export function example(){
+  const count: Promise<number|null>=aggregateInteger(client,{aggregate:'Report.countByInput',input});
+  const amount: Promise<string>=aggregateDecimal(client,{aggregate:'Report.totalAmount',input:{siteId:site},filter:[{field:'amount',op:'lte',value:'2.50'}]});
+  // @ts-expect-error required nullable input cannot be omitted
+  aggregateInteger(client,{aggregate:'Report.countByInput',input:{siteId:site,gaugeId:gauge,minimum:2}});
+  // @ts-expect-error forbidden filter member cannot be supplied
+  aggregateInteger(client,{aggregate:'Report.fixedCount',filter:[]});
+  // @ts-expect-error Decimal filter requires an exact string
+  aggregateDecimal(client,{aggregate:'Report.totalAmount',input:{siteId:site},filter:[{field:'amount',op:'lte',value:2.5}]});
+  // @ts-expect-error wrong declared aggregate kind
+  aggregateInteger(client,{aggregate:'Report.totalAmount',input:{siteId:site}});
+  return [count,amount];
+}
+`);
+    const compile=["--strict","--module","NodeNext","--moduleResolution","NodeNext","--target","ES2022","--lib","ES2022,DOM","--outDir",join(dir,"compiled")];
+    assertCommandOk(run(tsc,[...compile,"consumer.ts"],{cwd:dir}),`installed actual sidecar strict compiled ESM (${wire})`);
+    writeFileSync(join(dir,"runtime.mjs"),`
+import assert from 'node:assert/strict';
+import {connect,SDK_IDENTITY} from ${packageSpecifier};
+import {contract,contractFingerprint} from './compiled/binding.js';
+import {aggregateInteger,aggregateDecimal,aggregateSidecarVersion} from './compiled/aggregates.js';
+assert.equal(aggregateSidecarVersion,'aip-aggregate-sidecar/1');
+assert.ok(new URL(import.meta.resolve(${packageSpecifier})).pathname.includes("/node_modules/"), "actual installed SDK import, not workspace source");
+const site='00000000-0000-4000-8000-000000000001';
+const count={aggregate:'Report.countByInput',input:{siteId:site,gaugeId:${gauge},minimum:2,note:null}};
+const amount={aggregate:'Report.totalAmount',input:{siteId:site},filter:[{field:'amount',op:'lte',value:'2.50'}]};
+const calls=[];
+const ok=fields=>new Response(JSON.stringify({ok:true,...fields}),{status:200});
+const fetchMock=async (url,init)=>{
+ const path=new URL(url).pathname;assert.equal(init.headers.authorization,'Bearer installed-aggregate-test');assert.equal(init.headers['x-aip-sdk'],SDK_IDENTITY);
+ if(path==='/session')return ok({principal:{actorId:"1"},remainingMs:60000});
+ assert.equal(path,'/read');assert.equal(init.headers['x-aip-contract'],contractFingerprint);
+ const query=JSON.parse(init.body).query;calls.push(query);
+ return ok({contractFingerprint,rows:[query.aggregate==='Report.totalAmount'?'3.75':2],deps:[],maxAgeMs:0});
+};
+const client=connect('http://aip.test','installed-aggregate-test',contract,fetchMock);
+assert.equal(await aggregateInteger(client,count),2);
+assert.equal(await aggregateDecimal(client,amount),'3.75');
+assert.deepEqual(calls,[count,amount]);
+`);
+    assertCommandOk(run(process.execPath,[join(dir,"runtime.mjs")],{cwd:dir}),`installed actual sidecar ESM runtime and request bytes (${wire})`);
+  }
+});

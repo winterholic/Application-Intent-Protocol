@@ -20,9 +20,10 @@ import aip_sdk  # import 이름은 배포 이름과 무관하게 aip_sdk
 
 ```python
 from aip_sdk import AipError, WriteUnsettled, connect
+import binding  # aip service gen --lang python app.aip --out binding.py
 
-# 생성 binding의 `export const contractFingerprint = "..."` 값을 고정하면 배포가 바뀐 것을 감지한다.
-client = connect("https://api.example.com", access_token, contract_fingerprint)
+# Python 생성 binding의 CONTRACT_FINGERPRINT를 고정한다.
+client = connect("https://api.example.com", access_token, binding.CONTRACT_FINGERPRINT)
 rows = client.read({"read": "Event", "select": ["id", "checked"]})
 ```
 
@@ -49,6 +50,28 @@ if result["ok"] is True:
 else:
     print(result["code"], result.get("retry"))
 ```
+
+### 일반 standalone 집계: 생성된 타입 사용
+
+설치한 `aip_sdk`를 쓰는 별도 client 프로젝트에서 같은 정의와 ID wire로 전체 binding과 선택적 집계 helper를 생성합니다. `--binding-import`는 파일 경로가 아니라 실제 Python import 모듈 이름입니다. 두 파일을 같은 client 작업 디렉터리에 둡니다.
+
+```sh
+aip service gen app.aip --wire decimal --lang python --out binding.py
+aip service gen app.aip --wire decimal --lang python --aggregate-requests --binding-import binding --out aggregates.py
+```
+
+정의에 `Measurement.completedCount` standalone Int 집계와 필수 `stationId: Station.Id` 입력이 선언된 경우 별도 요청 타입이나 cast가 필요하지 않습니다.
+
+```python
+from aip_sdk import connect
+import binding
+from aggregates import aggregate_integer
+
+client = connect("https://api.example.com", access_token, binding.CONTRACT_FINGERPRINT)
+completed = aggregate_integer(client, {"aggregate": "Measurement.completedCount", "input": {"stationId": binding.StationId("1")}})
+```
+
+`aggregate_decimal`은 선언된 Decimal 집계에만 생성되며 정확한 문자열을 돌려줍니다. 두 생성 파일의 기존 계약 지문을 확인하고 기존 SDK 호출에 위임합니다. 서버의 실제 권한·값 범위·필터 상한 검증은 그대로입니다. helper가 없는 기존 binding과 SDK도 변경 없이 사용할 수 있습니다.
 
 전체 설명은 저장소의 `product/SDK.md`를 보십시오.
 
