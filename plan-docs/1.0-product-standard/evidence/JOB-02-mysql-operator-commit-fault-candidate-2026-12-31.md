@@ -6,7 +6,7 @@ Status: **regression source only, UNVERIFIED (E0)**. No production code, DSL, mi
 
 The existing operator maps uncertain retry COMMIT to JOBS_UNSETTLED and settlement COMMIT to EFFECTS_UNSETTLED. The new source exercises four independent cases in the existing disposable MySQL 8.4 integration fixture: retry / settlement x COMMIT withheld / server OK observed and withheld. The one-shot proxy is loopback only and refuses the TLS or shared/default-port fixture; this is not TLS or MariaDB coverage.
 
-For each case the fault must actually fire, the command must report uncertainty, and a direct fixture connection must observe the expected committed/uncommitted state. A repeated operator command must either refuse an already completed transition or complete the rolled-back transition. The retry retains exactly one run ID; settlement must retain exactly one ledger entry, matching the same effect key and receipt, without changing job FAILED state. No automatic retry or claim of exactly-once external effects.
+For each case the fault must actually fire, the command must report uncertainty, and a direct fixture connection must observe the expected committed/uncommitted state. A repeated operator command must either refuse an already completed transition or complete the rolled-back transition. The retry retains exactly one run ID, the public operator listing exposes the reconciled state/eligibility, and replaying the original admission key converges on that run; settlement must retain exactly one ledger entry, matching the same effect key and receipt, without changing job FAILED state. No automatic retry or claim of exactly-once external effects.
 
 Required commands on a capable worker:
 - cargo fmt --all -- --check

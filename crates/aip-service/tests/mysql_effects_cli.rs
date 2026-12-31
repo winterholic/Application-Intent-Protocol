@@ -450,6 +450,10 @@ async fn an_operator_settles_an_unknown_effect_on_mysql_and_the_redrive_replays_
         assert_eq!(uncertain.unwrap_err()["code"], "JOBS_UNSETTLED", "{fault:?}");
         let actual = cell(format!("SELECT state FROM `{META}`.`aip_jobs` WHERE id='{retry_id}'")).await;
         assert_eq!(actual.as_deref(), Some(if fault.committed() { "QUEUED" } else { "FAILED" }), "{fault:?}");
+        let listing = list(None, Some("callout".into()), 500).await.unwrap();
+        let entry = listing["jobs"].as_array().unwrap().iter().find(|entry| entry["id"] == retry_id.as_str()).expect("retained run is visible to operators");
+        assert_eq!(entry["state"], if fault.committed() { "QUEUED" } else { "FAILED" });
+        assert_eq!(entry["redrivable"], !fault.committed());
         let repeated = aip_service::run(Command::Jobs { config: config.clone(), command: Jobs::Retry { id: retry_id.clone() } }).await;
         if fault.committed() {
             assert_eq!(repeated.unwrap_err()["code"], "JOB_NOT_FAILED", "{fault:?}");
@@ -458,6 +462,10 @@ async fn an_operator_settles_an_unknown_effect_on_mysql_and_the_redrive_replays_
         }
         assert_eq!(cell(format!("SELECT COUNT(*) FROM `{META}`.`aip_jobs` WHERE id='{retry_id}'")).await.as_deref(), Some("1"));
         assert_eq!(cell(format!("SELECT state FROM `{META}`.`aip_jobs` WHERE id='{retry_id}'")).await.as_deref(), Some("QUEUED"));
+
+        let replay = store.enqueue(&mut db, new_run(&format!("retry-{label}"))).await.unwrap();
+        assert_eq!(replay.id, retry_id, "same admission key retains the original run");
+        assert!(replay.replayed);
 
         let settle_id = store.enqueue(&mut db, new_run(&format!("settlement-{label}"))).await.unwrap().id;
         db.exec_drop(
@@ -481,7 +489,7 @@ async fn an_operator_settles_an_unknown_effect_on_mysql_and_the_redrive_replays_
         drop(proxy);
         assert_eq!(uncertain.unwrap_err()["code"], "EFFECTS_UNSETTLED", "{fault:?}");
         let history = effects(&config, Effects::History { run: Some(settle_id.clone()), limit: 10 }).await.unwrap();
-        assert_eq!(history["settlements"].as_array().unwrap().len(), usize::from(fault.committed()), "{fault:?}");
+        assert_eq!(history["settlements"].as_array().unwrap().len(), if fault.committed() { 1 } else { 0 }, "{fault:?}");
         let actual = cell(format!("SELECT state FROM `{META}`.`aip_effects` WHERE run_id='{settle_id}' AND effect_key='{key}'")).await;
         assert_eq!(actual.as_deref(), Some(if fault.committed() { "SUCCEEDED" } else { "UNKNOWN" }), "{fault:?}");
         let repeated = effects(&config, Effects::Settle(request)).await;
@@ -494,6 +502,10 @@ async fn an_operator_settles_an_unknown_effect_on_mysql_and_the_redrive_replays_
         let entries = history["settlements"].as_array().unwrap();
         assert_eq!(entries.len(), 1, "{fault:?}: duplicate settlement");
         assert_eq!(entries[0]["receipt"]["body"]["receipt"], label);
+        assert_eq!(entries[0]["runId"], settle_id.as_str());
+        assert_eq!(entries[0]["effectKey"], key.as_str());
+        assert_eq!(entries[0]["priorState"], "UNKNOWN");
+        assert_eq!(entries[0]["outcome"], "APPLIED");
         assert_eq!(cell(format!("SELECT state FROM `{META}`.`aip_effects` WHERE run_id='{settle_id}' AND effect_key='{key}'")).await.as_deref(), Some("SUCCEEDED"));
         assert_eq!(cell(format!("SELECT state FROM `{META}`.`aip_jobs` WHERE id='{settle_id}'")).await.as_deref(), Some("FAILED"));
     }
