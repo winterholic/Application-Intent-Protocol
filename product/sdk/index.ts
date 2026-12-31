@@ -84,8 +84,9 @@ export function protocolWarning(serverProtocol: unknown, sdkProtocol: string = S
   return `server protocol ${JSON.stringify(shown)} has a different major than this SDK (${sdkProtocol}); use the SDK and binding of the server's release`;
 }
 
-export const connect: typeof connectTypedExtensions = (base, token, binding, fetchImpl = fetch) =>
-  connectTypedExtensions(base, token, binding, declareSdk(fetchImpl));
+export type { TypedReadOptions } from "./transport/typed.ts";
+export const connect: typeof connectTypedExtensions = (base, token, binding, fetchImpl = fetch, options = {}) =>
+  connectTypedExtensions(base, token, binding, declareSdk(fetchImpl), options);
 export { createInfrastructureClient, readSse } from "./transport/infrastructure.ts";
 export { connectEventWebSocket, consumeEventWebSocket } from "./transport/websocket.ts";
 export type { ReadWebSocketOptions } from "./transport/query-websocket.ts";

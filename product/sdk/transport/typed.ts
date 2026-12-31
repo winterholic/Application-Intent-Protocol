@@ -159,7 +159,25 @@ function validDecimalAggregateRows(rows: readonly unknown[], descriptor: ScalarD
     typeof rows[0] === "string" && validDecimal(rows[0], descriptor.type);
 }
 
-function typedClient<C extends ContractShape<C>>(base: string, token: string | null, binding: ContractBinding<C>, fetchImpl: typeof fetch, idWire?: IdWireKind, validateWrite?: (request: unknown, response: unknown, observational?: boolean) => void) {
+/** Optional typed-read checks; the legacy response representation is unchanged by default. */
+export type TypedReadOptions = { readonly rejectUnsafeJsonIntegers?: boolean };
+
+/** Inspect a previously validated JSON data tree without recursive traversal.
+ * This is not lexical decimal fidelity: JSON.parse has already rounded numbers.
+ */
+function hasUnsafeJsonInteger(value: unknown): boolean {
+  const pending: unknown[] = [value];
+  while (pending.length) {
+    const next = pending.pop();
+    if (typeof next === "number" && Number.isInteger(next) && !Number.isSafeInteger(next)) return true;
+    if (next !== null && typeof next === "object") {
+      for (const child of Object.values(next)) pending.push(child);
+    }
+  }
+  return false;
+}
+
+function typedClient<C extends ContractShape<C>>(base: string, token: string | null, binding: ContractBinding<C>, fetchImpl: typeof fetch, idWire?: IdWireKind, validateWrite?: (request: unknown, response: unknown, observational?: boolean) => void, rejectUnsafeJsonIntegers = false) {
   const fingerprint = binding?.fingerprint;
   if (typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(fingerprint)) {
     throw Object.assign(new Error("생성 계약 식별값 형식 오류"), { code: "CLIENT.PROTOCOL_ERROR" });
@@ -167,7 +185,7 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
   const descriptors = binding.readDescriptors === undefined ? undefined : structuredClone(binding.readDescriptors);
   const decimalAggregates = structuredClone(binding.decimalAggregateDescriptors ?? {});
   const validateRead = descriptors !== undefined
-    ? (query: unknown, rows: unknown[]) => validateReadRows(query, rows, descriptors, idWire ?? "legacy", decimalAggregates)
+    ? (query: unknown, rows: unknown[]) => validateReadRows(query, rows, descriptors, idWire ?? "legacy", decimalAggregates, rejectUnsafeJsonIntegers)
     : Object.keys(decimalAggregates).length === 0 ? undefined : (query: unknown, rows: unknown[]) => {
       // A compatibility binding may omit root read descriptors but still
       // declare Decimal aggregates. Validate those known results before cache;
@@ -365,7 +383,7 @@ function validReportOptions(request: {limit?: unknown; minCount?: unknown; order
       (request.order === "sumDesc" && Object.hasOwn(descriptor.fields, "sum")));
 }
 
-function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly<Record<string, ReadDescription>>, wire: IdWireKind, decimalAggregates: Readonly<Record<string, ScalarDescriptor>>) {
+function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly<Record<string, ReadDescription>>, wire: IdWireKind, decimalAggregates: Readonly<Record<string, ScalarDescriptor>>, rejectUnsafeJsonIntegers: boolean) {
   function reject(): never { throw Object.assign(new Error("읽기 값이 생성 계약과 다름"), {code: "CLIENT.PROTOCOL_ERROR"}); }
   if (!query || typeof query !== "object" || Array.isArray(query)) reject();
   if (Object.hasOwn(query, "report")) {
@@ -446,6 +464,7 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
       // each named ranking expression before the final row limit. Check this
       // declared response invariant before the read cache can retain it.
       const value = row as Record<string, unknown>;
+      if (rejectUnsafeJsonIntegers && Object.entries(fields).some(([key, d]) => d.type === "Json" && hasUnsafeJsonInteger(value[key]))) reject();
       for (const name of rankingNames) {
         const rank = value[name];
         if (typeof rank !== "number" || !Number.isSafeInteger(rank) || rank < 1 ||
@@ -523,7 +542,7 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
         const scalarValid = d.type === "Id" || d.type === "Ref" ? row[key] === null ? d.nullable : validResultId(row[key], wire)
           : d.type === "Time" ? row[key] === null ? d.nullable : typeof row[key] === "string" && validReadTime(row[key])
           : validScalar(row[key], d, wire);
-        if (!scalarValid) reject();
+        if (!scalarValid || (rejectUnsafeJsonIntegers && d.type === "Json" && hasUnsafeJsonInteger(row[key]))) reject();
       } else {
         if (remaining < 1 || (allowed && (!allowed.includes(key) || !Object.hasOwn(description.traverse, key)))) reject();
         const sub = (item as Record<string, unknown>)[key];
@@ -579,6 +598,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
   base: string, token: string | null,
   binding: ApplyBinding<C, A> & WriteBinding<Cr, Cp> & { readonly readDescriptors: ReadDescriptors<C>; readonly __extensions?: E; readonly extensions?: ExtensionDescriptors<E>; readonly __writes?: W; readonly writeExtensions?: WriteExtensionDescriptors<W>; readonly __operations?: O; readonly operations?: ExtensionDescriptors<O> },
   fetchImpl: typeof fetch = fetch,
+  options: TypedReadOptions = {},
 ) {
   if (!binding?.readDescriptors || typeof binding.readDescriptors !== "object" || Array.isArray(binding.readDescriptors)) {
     throw Object.assign(new Error("생성 읽기 descriptor가 필요함. prototype binding을 다시 생성해야 함"), {code: "CLIENT.PROTOCOL_ERROR"});
@@ -602,7 +622,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
       throw Object.assign(new Error("생성 WRITE 응답 계약과 서버 계약이 다름"), {code:"CLIENT.PROTOCOL_ERROR"});
     }
     validateRecord(res.output, writes[name as keyof W].output, wire, "CLIENT.PROTOCOL_ERROR");
-  });
+  }, options.rejectUnsafeJsonIntegers === true);
   const { callExtension, callOperation, ...client } = applyFacade<C, A, Cr, Cp>(raw);
   const managed = hasDurableOperations
     ? createJobsClient((path, body, signal) => raw.callManaged(path, body, signal), {
