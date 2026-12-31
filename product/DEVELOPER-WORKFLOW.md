@@ -149,6 +149,16 @@ node tools/author-loop/eval.mjs report /absolute/ws-a /absolute/ws-b --markdown
 
 엔진 전체 기능 목록은 [FEATURE-CATALOG](FEATURE-CATALOG.md)(레지스트리에서 생성, 오래되면 `python3 tools/feature_catalog_doc.py`가 실패한다)다. 설계 결정은 [DX-01/DX-02](../plan-docs/decisions/DX-01-02-public-declarations-2026-12-26-claude.md)에 있다.
 
+### 단독 집계 요청 탐색 (`aip-aggregate-requests/1`)
+
+`aip service catalog FILE --aggregate-requests --wire decimal`은 로컬 정의에서 호출할 수 있는 standalone aggregate의 이름과 요청 모양을 찾는 전용 JSON 출력이다. 기존 `catalog`, `--public`, `--canonical` 출력과 지문을 변경하지 않으며 세 옵션은 동시에 쓰지 않는다. [출력 스키마](../spec/aggregate-requests.schema.json).
+
+- `aggregateRequests["Resource.aggregate"].input`은 해당 wire의 정본 입력 타입, nullable, 선언 범위를 보여 준다. 모든 이름이 필수이며 nullable 입력도 생략하지 않고 명시적인 `null`을 보낸다. `inputRequired: false`일 때 빈 input은 생략 가능하다.
+- `output`은 선언된 결과 wire 타입이다. Decimal은 정확한 문자열, integer ID는 wire에 따라 문자열이나 정수, UUID는 문자열이다. `filter.mode`는 선언한 `callerFilter`이고, `memberAllowed`는 source read 노출이 있어 filter 배열을 보낼 수 있는지를, `direct`는 해당 집계에서 사용할 수 있는 직접 필드와 연산 및 operand 타입을 보여 준다. `isNull` 값은 Bool, `in`은 배열이다. 배열 원소와 일반 비교 operand는 nullable 필드라도 null이 아닌 값이다. 관계/집계/fullText/sameChild/filterTree는 단독 집계의 filter shape에 없다. `orGroupsAllowed`와 `filterLimits`는 기존 flat planner 범위를 설명한다.
+- `aggregateRequests`의 키를 실제 aggregate 요청 이름으로, 필수 input을 해당 JSON record로 사용한 뒤 `aip service explain-read FILE --request input.json --wire decimal --now 2026-12-31T00:00:00Z`로 로컬 요청을 검사할 수 있다. `memberAllowed: false`면 빈 filter 배열도 넣지 않는다.
+
+이 view는 로컬 선언 형태만 보여 준다. 정책식, sourceAccess 이름이나 실제 데이터, 미노출 집계는 출력하지 않는다. 새 원격 capability projection이 아니며 실행·인가·adapter 지원·배포 및 실제 비용을 검사하지 않는다. 실제 필터 값 범위와 실행 가능성은 기존 planner와 서버가 최종 검사한다.
+
 ### Declaration versus deployed availability
 
 `aip service catalog`, `explain-operation` and `explain-extension` are offline definition reports: `availabilityScope: declared-only`, `adapterChecked: false`, `dependenciesChecked: false`. Generated SDK descriptors describe declarations, not a promise that every deployment implements them. The authenticated `/capabilities` catalog uses the same operation descriptors and fingerprint, but adds `availabilityScope: configured-route`, adapter name, and per-operation `available`. PostgreSQL and configured relational adapters use their own deployment checks. A non-PostgreSQL adapter without a synchronous operation handler reports sync operations unavailable, while durable jobs require a configured provider, worker and authenticator. A true value is neither authorization nor a dependency health check, nor proof that every declared transition, expression or extension callback is supported. Use the actual route response and the adapter support documentation for those details. Existing generated SDK fingerprints are unchanged.
