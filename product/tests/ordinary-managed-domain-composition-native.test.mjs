@@ -43,6 +43,8 @@ for(const wire of ["decimal","safe"])test("managed typed write and compose copie
   assert.deepEqual(columns,[["id","bigint","NO"],["label","text","NO"],["note","text","YES"],["units","bigint","NO"]]);
   const constraints=JSON.parse(f.sql("SELECT COALESCE(json_agg(pg_get_constraintdef(oid) ORDER BY contype,conname),'[]'::json) FROM pg_constraint WHERE conrelid='${S}.marker'::regclass"));
   assert.ok(constraints.some(c=>c.includes("PRIMARY KEY (id)")));
+  assert.ok(constraints.some(c=>c.includes("char_length(label)")));
+  assert.ok(constraints.some(c=>c.includes("char_length(note)")));
   const state=()=>JSON.parse(f.sql("SELECT json_build_array((SELECT json_agg(json_build_array(id,done,short) ORDER BY id) FROM ${S}.work_ticket),(SELECT COALESCE(json_agg(json_build_array(label,units,note) ORDER BY id),'[]'::json) FROM ${S}.marker),(SELECT count(*) FROM "+infra+".aip_audit))"));
   const initial=state();
   const client=await tsClient(f,"clerk");
@@ -58,7 +60,7 @@ for(const wire of ["decimal","safe"])test("managed typed write and compose copie
    ["compose",5,"compose-text-low"],["compose",6,"compose-int-low"],["compose",7,"compose-note-low"]
   ]){
    const r=name==="compose"?await compose([1,n],key):await apply(name,[1,n],key);
-   assert.equal(r.ok,false,JSON.stringify({name,key,r}));assert.equal(r.code,"WIRE.BAD_VALUE",JSON.stringify(r));
+   assert.equal(r.ok,false,JSON.stringify({name,key,r,state:state()}));assert.equal(r.code,"WIRE.BAD_VALUE",JSON.stringify(r));
    assert.deepEqual(state(),initial,JSON.stringify({name,key}));
    assert.equal(f.sql("SELECT count(*) FROM ${S}.aip_idem WHERE key='"+key+"'"),"0");
    assert.equal(f.sql("SELECT count(*) FROM "+infra+".aip_audit WHERE request_key='"+key+"'"),"0");
@@ -79,7 +81,7 @@ print(json.dumps({"replay":replay,"rows":rows}))
   const expected=[["界🧊a",5,null],["é",0,"界"],["雪",1,null],["ok",3,"🧊"],["ok",2,null]];
   assert.deepEqual(state()[1],expected);assert.deepEqual(py.rows.map(r=>[r.label,r.units,r.note]),expected);
   assert.deepEqual(state()[0].filter(r=>r[1]).map(r=>r[0]),[1,8,9,10,11]);
-  assert.equal(state()[0][0][2],"界🧊a");assert.equal(state()[0][7][2],"é");
+  assert.equal(state()[0][0][2],"界🧊a");assert.equal(state()[0][7][2],"é");assert.equal(state()[2],10);
   console.log(JSON.stringify({wire,fingerprint:f.fingerprint,columns,constraints,refused:refuses,state:state(),replayed:py.replay.replayed}));
  }finally{await f.stop();}
 });
