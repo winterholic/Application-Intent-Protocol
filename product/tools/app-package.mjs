@@ -237,6 +237,18 @@ function safeConfig(name, extensions) {
   return config;
 }
 
+async function validateBuildInputs(contract, appRoot, appReal, root) {
+  const features = [...new Set(contract.app.features ?? [])].sort();
+  const cargoManifest = await readFile(join(root, "crates/aip-cli/Cargo.toml"), "utf8");
+  const featureSection = cargoManifest.match(/^\[features\]\s*\n([\s\S]*?)(?=^\[|(?![\s\S]))/mu)?.[1] ?? "";
+  const allowedFeatures = [...featureSection.matchAll(/^([A-Za-z0-9_-]+)\s*=/gmu)].map(match => match[1]).filter(name => name !== "default");
+  if (features.some(feature => !allowedFeatures.includes(feature))) fail("UNSUPPORTED_FEATURE", `허용 feature: ${allowedFeatures.join(", ")}`, "features");
+  await validateDependencies(contract, appRoot, appReal);
+  // Checksum file names must be unambiguous on both macOS and Linux.
+  if (contract.files.some(file => /[\\\r\n\0]/u.test(file.path))) fail("UNSAFE_FILENAME", "이스케이프가 필요한 파일 이름은 패키징할 수 없습니다", "security");
+  return features;
+}
+
 export async function packageApplication({ manifest, out, profile = "release" }, { root = repoRoot, run = command } = {}) {
   out = resolve(out);
   const input = resolve(manifest);
@@ -248,18 +260,12 @@ export async function packageApplication({ manifest, out, profile = "release" },
   const fromApp = relative(appReal, outReal);
   if (fromApp === "" || (!fromApp.startsWith(`..${sep}`) && fromApp !== ".." && !isAbsolute(fromApp))) fail("OUTPUT_IN_APP", "출력은 앱 입력 디렉터리 밖에 지정하십시오", "output");
   if (!["debug", "release"].includes(profile)) fail("BAD_ARGS", "지원하지 않는 빌드 profile", "arguments");
+  // Report static application input errors even when Rust is not installed.
+  const features = await validateBuildInputs(contract, appRoot, appReal, root);
   const rustc = run("rustc", ["-vV"], "toolchain", root);
   const target = rustc.match(/^host: (\S+)$/mu)?.[1];
   if (!target) fail("TOOLCHAIN_TARGET", "Rust host target을 확인하지 못했습니다", "toolchain");
   if (contract.app.targets?.length && !contract.app.targets.includes(target)) fail("TARGET_MISMATCH", "현재 Rust host가 앱 targets에 없습니다. 교차 컴파일은 지원하지 않습니다", "target");
-  const features = [...new Set(contract.app.features ?? [])].sort();
-  const cargoManifest = await readFile(join(root, "crates/aip-cli/Cargo.toml"), "utf8");
-  const featureSection = cargoManifest.match(/^\[features\]\s*\n([\s\S]*?)(?=^\[|(?![\s\S]))/mu)?.[1] ?? "";
-  const allowedFeatures = [...featureSection.matchAll(/^([A-Za-z0-9_-]+)\s*=/gmu)].map(match => match[1]).filter(name => name !== "default");
-  if (features.some(feature => !allowedFeatures.includes(feature))) fail("UNSUPPORTED_FEATURE", `허용 feature: ${allowedFeatures.join(", ")}`, "features");
-  await validateDependencies(contract, appRoot, appReal);
-  // Checksum file names must be unambiguous on both macOS and Linux.
-  if (contract.files.some(file => /[\\\r\n\0]/u.test(file.path))) fail("UNSAFE_FILENAME", "이스케이프가 필요한 파일 이름은 패키징할 수 없습니다", "security");
   const sources = await sourceSnapshot(root);
   for (const name of FORMAL_ARTIFACT_SOURCE_FILES) {
     if (!sources.has(name)) fail("SOURCE_MISSING", `formal artifact source 입력이 없습니다: ${name}`, "source-manifest");

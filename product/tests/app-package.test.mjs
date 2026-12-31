@@ -645,3 +645,24 @@ for (const mutation of ["partial", "all", "manifest", "file"]) {
     assert.equal(existsSync(f.out), false);
   });
 }
+
+test("static build admission reports feature and dependency errors without a toolchain", async t => {
+  for (const [overrides, code] of [
+    [{features:["not-supported"]},"UNSUPPORTED_FEATURE"],
+    [{features:["default"]},"UNSUPPORTED_FEATURE"],
+    [{dependencies:{node:{package_json:"package.json"}}},"DEPENDENCY_UNLOCKED"],
+    [{dependencies:{python:{}}},"DEPENDENCY_UNLOCKED"],
+  ]) {
+    const f = fixture(t, overrides);
+    await assert.rejects(build(f, () => { throw Error("external command must not run"); }), e => e.code === code);
+    assert.equal(existsSync(f.out), false);
+  }
+  const f = fixture(t,{features:["external-brokers","mysql","mysql"]});
+  await assert.rejects(build(f, (program,args,stage) => {
+    assert.equal(program,"rustc");
+    assert.deepEqual(args,["-vV"]);
+    assert.equal(stage,"toolchain");
+    throw Object.assign(new Error("unavailable toolchain"),{code:"TEST_TOOLCHAIN"});
+  }), e => e.code === "TEST_TOOLCHAIN");
+  assert.equal(existsSync(f.out), false);
+});

@@ -224,7 +224,7 @@ npm install /path/to/moved-bundle/sdk/aip-sdk-1.0.0.tgz
 
 기존 프론트엔드나 SDK 소비자 앱이라면 그 프로젝트 루트에서 SDK를 설치한다. 이동한 배포 번들 안에서 `npm install`을 실행하면 추가되는 `package.json`, `package-lock.json`, `node_modules` 때문에 다음 [설치·배포 무결성 검사](APP-DEPLOY.md)가 실패한다. 번들은 불변으로 유지한다.
 
-패키징은 `cargo build --locked -p aip-cli --bin aip --release`(debug는 `--release` 생략)를 실행하고, 요구 feature를 추가한다. 현재 Rust host target만 빌드하며 `targets`가 지정되면 host가 그 목록에 있어야 한다. 다른 OS/CPU를 나열하는 것만으로 교차 컴파일하지 않는다. 지원하지 않는 feature는 `UNSUPPORTED_FEATURE`, 대상 불일치는 `TARGET_MISMATCH`로 빌드 전에 거부한다.
+패키징은 `cargo build --locked -p aip-cli --bin aip --release`(debug는 `--release` 생략)를 실행하고, 요구 feature를 추가한다. 현재 Rust host target만 빌드하며 `targets`가 지정되면 host가 그 목록에 있어야 한다. 다른 OS/CPU를 나열하는 것만으로 교차 컴파일하지 않는다. 지원하지 않는 feature는 `UNSUPPORTED_FEATURE`, 고정되지 않거나 잘못된 의존성은 기존 dependency 오류로 Rust 실행 전에 거부한다. 대상 불일치는 실제 Rust host 확인 후 `TARGET_MISMATCH`로 빌드 전에 거부한다. `--validate-only`는 기존대로 매니페스트 계약 검사만 수행하며, 실제 패키징의 toolchain 및 고정 의존성 검증 완료를 의미하지 않는다.
 
 배포 디렉터리는 다음을 포함한다.
 
