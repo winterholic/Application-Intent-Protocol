@@ -70,3 +70,41 @@ export async function reportTypeCases() {
   // @ts-expect-error callers cannot choose raw dimensions
   await client.report("Sale",{groupBy:["secret"]});
 }
+
+test("direct report value groups retain declared stored ranges without affecting other groups", async()=>{
+  const positive={group0:7,group1:"가😀",group2:"0001-12-01 BC",count:1,sum:"2.00"};
+  const errors=[];
+  for(const idWire of ["decimal-string-v13","safe-number-v13"] as const) {
+    const valueFields={
+      reading:{type:"Int",nullable:true,range:[-10,10]},
+      label:{type:"Text",nullable:true,range:[1,2]},
+      occurred:{type:"Time",nullable:false},
+    };
+    const reportFields={
+      group0:{type:"Int",nullable:true},group1:{type:"Text",nullable:true},group2:{type:"Date",nullable:false},
+      count:{type:"Int",nullable:false},sum:{type:"Decimal<38,2>",nullable:false},
+    };
+    const reportSpec={maxRows:2,fields:reportFields,definition:{dimensions:[
+      {field:"reading",bucket:"value"},{field:"label",bucket:"value"},{field:"occurred",bucket:"month"},
+    ]}};
+    const make=(rows:unknown[],legacy=false)=>connect("https://api.example.test",null,{
+      fingerprint,idWire,readDescriptors:{Sample:{root:true,maxRows:2,fields:valueFields,traverse:{},report:legacy?{maxRows:2,fields:reportFields}:reportSpec}},
+    } as any,async input=>new Response(JSON.stringify(String(input).endsWith("/session")?
+      {ok:true,principal:{actorId:null},remainingMs:null}:
+      {ok:true,contractFingerprint:fingerprint,deps:[],rows,maxAgeMs:0})));
+    for(const row of [positive,{...positive,group0:-10,group1:null},{...positive,group0:null,group1:"😀"},{...positive,group0:10,group1:"x"}]) {
+      assert.deepEqual((await (make([row]) as any).report("Sample")).rows,[row]);
+    }
+    for(const row of [{...positive,group0:-11},{...positive,group0:11},
+      {...positive,group1:""},{...positive,group1:"가😀a"},{...positive,group2:"0001-12-31 BC"},
+      {...positive,count:0},{...positive,sum:2}]) {
+      try{await (make([row]) as any).report("Sample");errors.push("ACCEPTED");}
+      catch(error:any){errors.push(error.code);}
+    }
+    // Old manual bindings without dimension metadata retain their existing
+    // scalar contract, as only generated direct groups can attest bounds.
+    const legacy={...positive,group0:11,group1:"abc",group2:"2026-01-01"};
+    assert.deepEqual((await (make([legacy],true) as any).report("Sample")).rows,[legacy]);
+  }
+  assert.deepEqual(errors,Array(14).fill("CLIENT.PROTOCOL_ERROR"));
+});

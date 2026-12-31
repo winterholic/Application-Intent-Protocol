@@ -6,6 +6,7 @@ import {join} from "node:path";
 import {after,test} from "node:test";
 import {cleanupTemp,root,startFixture} from "../test-support/service-fixture.mjs";
 import {pythonRun,sdkEntry,tsClient} from "./final-support.mjs";
+import {connect} from "../sdk/index.ts";
 const definition=readFileSync(join(root,"product/tests/fixtures/ordinary-counter-int8/app.aip"),"utf8");
 const seed=[
 'INSERT INTO ${S}.curator(id) VALUES (1),(2);',
@@ -155,5 +156,79 @@ print(json.dumps({"raw":canonical(raw),"typed":canonical(typed),"selected":canon
       assert.deepEqual((await ts.report("Sample",{limit:1,minCount:2,order:"countDesc"})).rows,[{...oracle[2],group0:7}]);
     }
     await observe();await f.restart();await observe();
+  }finally{await f.stop();}
+});
+
+// Ordinary direct report value groups must retain their declared storage
+// ranges, including Unicode code-point length, without changing the wire.
+const reportBoundsDefinition = `
+resource Recorder { fields { id: Id } rows read when true }
+actor Recorder
+resource Sample {
+  fields { id: Id; recorder: Recorder; label: Text(1..2)?; band: Int(-10..10); quantity: Decimal(10,2) }
+  rows read when recorder = actor
+  expose read {
+    select id, label, band, quantity
+    sort id
+    report label.value, band.value
+    reportSum quantity
+    budget { rows 20; depth 1; deadline 2s; cost 1000 }
+  }
+}
+`;
+const reportBoundsSeed=[
+  'INSERT INTO ${S}.recorder(id) VALUES (1),(2);',
+  'INSERT INTO ${S}.sample(id,recorder_id,label,band,quantity) VALUES',
+  "(1,1,'가😀',10,1.00),(2,1,'가😀',10,2.00),(3,1,'😀',-10,4.00),(4,1,NULL,0,8.00),(5,2,'가😀',10,999.99)"
+].join(" ");
+for(const wire of ["decimal","safe"])test("ordinary direct grouped stored ranges ("+wire+")",{timeout:120000},async()=>{
+  const f=await startFixture({definition:reportBoundsDefinition,seed:reportBoundsSeed,wire,actors:{reader:1,other:2},sdkImport:sdkEntry});
+  try{
+    const oracle=JSON.parse(f.sql(`SELECT json_agg(json_build_object('group0',label,'group1',band,'count',n,'sum',total::text) ORDER BY label NULLS LAST,band)
+       FROM (SELECT label,band,count(*) n,sum(quantity)::numeric(38,2) total FROM ${"${S}"}.sample WHERE recorder_id=1 GROUP BY label,band) groups`));
+    assert.equal(oracle.length,3);
+    assert.deepEqual(oracle.find(r=>r.group0==="가😀"),{group0:"가😀",group1:10,count:2,sum:"3.00"});
+    assert.deepEqual(oracle.find(r=>r.group0==="😀"),{group0:"😀",group1:-10,count:1,sum:"4.00"});
+    assert.deepEqual(oracle.find(r=>r.group0===null),{group0:null,group1:0,count:1,sum:"8.00"});
+    const generated=await tsClient(f,"reader");
+    assert.deepEqual((await generated.report("Sample")).rows,oracle);
+    const {contract}=await import(join(f.dir,"binding.ts"));
+    // Exercise actual official client cache admission with normal server rows;
+    // only this controlled test consumer alters one returned group.
+    for(const patch of [{group0:""},{group0:"가😀a"},{group1:11},{group1:-11}]) {
+      let current=patch;
+      const client=connect(f.base,f.tokens.reader,contract,async(input,init)=>{
+        const response=await fetch(input,init);
+        if(new URL(String(input)).pathname!=="/read"||current===undefined)return response;
+        const body=await response.json();
+        if(body.ok)body.rows=[{...body.rows.find(row=>row.group0==="가😀"),...current}];
+        const headers=new Headers(response.headers);headers.delete("content-length");
+        return new Response(JSON.stringify(body),{status:response.status,headers});
+      });
+      await assert.rejects(client.report("Sample"),{code:"CLIENT.PROTOCOL_ERROR"});
+      assert.equal(client.cache.size(),0);
+      current=undefined;
+      assert.deepEqual((await client.report("Sample")).rows,oracle);
+    }
+    const py=pythonRun(f,`
+from aip_sdk import AipError
+rows=binding.report_sample(client)
+raw=client.read({"read":"Sample","report":True})
+class Stub:
+    def __init__(self,row): self.row=row
+    def read(self,query): return [self.row]
+valid=next(row for row in rows if row["group0"]=="가😀")
+negative=[]
+for patch in [{"group0":""},{"group0":"가😀a"},{"group1":11},{"group1":-11}]:
+    try: binding.report_sample(Stub({**valid,**patch}))
+    except AipError as e: negative.append(e.code)
+    else: negative.append("ACCEPTED")
+print(json.dumps({"raw":raw,"typed":rows,"negative":negative}))
+`,{token:"reader"});
+    assert.deepEqual(py.raw,oracle);
+    assert.deepEqual(py.typed,oracle);
+    assert.deepEqual(py.negative,Array(4).fill("CLIENT.PROTOCOL_ERROR"));
+    await f.restart();
+    assert.deepEqual((await (await tsClient(f,"reader")).report("Sample")).rows,oracle);
   }finally{await f.stop();}
 });

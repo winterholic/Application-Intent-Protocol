@@ -376,13 +376,23 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
     if (!descriptor || !descriptor.fields || typeof descriptor.fields !== "object" || Array.isArray(descriptor.fields) ||
         !validReportOptions(request, descriptor) || rows.length > Math.min(request.limit ?? descriptor.maxRows, descriptor.maxRows)) reject();
     const timeBuckets = new Map<string, string>();
+    const valueRanges = new Map<string, ScalarDescriptor>();
     if (description.fields && typeof description.fields === "object" && !Array.isArray(description.fields) &&
         Array.isArray(descriptor.definition?.dimensions)) {
       for (const [index, dimension] of descriptor.definition.dimensions.entries()) {
+        if (!dimension || typeof dimension.field !== "string" || !Object.hasOwn(description.fields, dimension.field)) continue;
         const key = `group${index}`;
-        if (dimension && typeof dimension.field === "string" && Object.hasOwn(description.fields, dimension.field) &&
-            description.fields[dimension.field]?.type === "Time" && descriptor.fields[key]?.type === "Date" &&
+        const source = description.fields[dimension.field];
+        const group = Object.hasOwn(descriptor.fields, key) ? descriptor.fields[key] : undefined;
+        if (source?.type === "Time" && group?.type === "Date" &&
             ["day", "week", "month"].includes(dimension.bucket)) timeBuckets.set(key, dimension.bucket);
+        // A direct value group is a stored scalar, not a new computed
+        // measure. The generated binding already contains its private read
+        // range; reuse it without changing the historical public descriptor.
+        if (dimension.bucket === "value" && group && source?.range !== undefined &&
+            (source.type === "Int" || source.type === "Text") && source.type === group.type) {
+          valueRanges.set(key, { ...group, range: source.range });
+        }
       }
     }
     for (const row of rows) {
@@ -396,7 +406,13 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
               (validScalar(value[key], d, wire) || (d.type === "Date" && d.range === undefined &&
                 reportBoundaryDate(value[key], timeBuckets.get(key)))))) reject();
       }
-      const count = (row as Record<string, unknown>).count;
+      const value = row as Record<string, unknown>;
+      // Keep the original report shape checks above, then independently
+      // apply source range checks to the groups that actually derive from it.
+      for (const [key, descriptor] of valueRanges) {
+        if (!validScalar(value[key], descriptor, wire)) reject();
+      }
+      const count = value.count;
       if (typeof count !== "number" || count < (request.minCount ?? 1)) reject();
     }
     return;

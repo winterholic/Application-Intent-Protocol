@@ -514,16 +514,16 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
             let row = fields.iter().map(|(key, ty)| format!("{key:?}: {}", value_type(facts, ty))).collect::<Vec<_>>().join(", ");
             let mut descriptors: serde_json::Map<String, Value> =
                 fields.iter().map(|(key, ty)| (key.clone(), super::scalar_descriptor(facts, ty, false))).collect();
-            // A value-group derived directly from a stored Int retains the
-            // relational signed-i64 domain. The computed count remains the
-            // ordinary callable Int domain. This is private Python metadata.
+            // A direct value group inherits the stored Int/Text range.
+            // Int also retains its relational signed-i64 domain. The computed
+            // count remains the ordinary callable Int domain. Private metadata.
             for (index, dimension) in rf["exposeRead"]["report"]["dimensions"].as_array().into_iter().flatten().enumerate() {
                 if dimension["bucket"] != "value" {
                     continue;
                 }
                 let Some(source) = dimension["field"].as_str() else { continue };
                 if let Some(descriptor) = descriptors.get_mut(&format!("group{index}")) {
-                    if descriptor["type"] == "Int" {
+                    if descriptor["type"] == "Int" || descriptor["type"] == "Text" {
                         stored_read_descriptor(descriptor, &rf["fields"][source]);
                     }
                 }
