@@ -1343,6 +1343,27 @@
       "tsModule": "f7e4bc2108bfb9f2204b772a15e2bf91a6afd9c47be803629495a3817ef4fd09"
     }
   },
+  "product/examples/calibration-authoring/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "456bda6501e7049215df89dcc7871e01bbeaed9a802c491529087ae9a8af53df",
+      "apply": "e40bdea800b234a69592e463ba871617902e27dea40e090b9cbc5f8363a5a775",
+      "extensions": "355f3cc0f830bda65220fcf3274e3d9514aaa54148121570856ae2045b2717fe",
+      "tsModule": "04df2a284823b5b2c831d6bc0ab4bfdbc4a2e6d9d4cdf62217d08652fbcdb9f3"
+    },
+    "executionDigest": "c36acf50191a587b2c8b89e061e7640bc57eb102a1193683e1322d6e1e9b3f19",
+    "legacy": {
+      "all-extensions": "f105f094f758ba422a2db53e23d36c6c7968d06a491ab1a0601cadbebb06239f",
+      "apply": "225ce2c176a501a179554e4063821dae2a16e5f58cd3bf3ea1f29e661f33b2ee",
+      "extensions": "63a8b22ded4b1f96e93b27e4c144108e664a9603c1d6ae1bc1df104d306278f4",
+      "tsModule": "7268550226d587ce49ae2ce8947fa7a06185894066c6cbbe7cb854dcf49ad16a"
+    },
+    "safe-number-v13": {
+      "all-extensions": "d012f875a60084176fe5d4c671ef554065b635fb25572a2aa041756a8ba8a3ff",
+      "apply": "4ec35bda472fb056b8ce5254584d805c6ad6ae49e218995fe35db20ab0c38d85",
+      "extensions": "3666c58986c86ae6071614d517b327ecee090ca1014fa8e07804bb803e57294b",
+      "tsModule": "a47ff832ebfeb4e33c35c1c41ac9af3928ef905288c5acada0fe2da33ee6eaf0"
+    }
+  },
   "product/examples/default-starter/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "dd1f7ed7f94d15b99a041c074e22b08c79fa678f3d1fa7376f7ea39d81336626",

@@ -7,66 +7,13 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import "./aggregate-authoring-catalog.test.mjs"; // Local request discovery also runs through the official CLI.
 
+import "./author-stdin.test.mjs"; // Actual explicit pipe/file parity for offline explanations.
+
 const root = resolve(import.meta.dirname, "../..");
 const binary = resolve(process.env.AIP_BIN || resolve(root, process.env.CARGO_TARGET_DIR || "target", "debug/aip"));
 
-// Independently authored calibration archive: a technician closes one
-// calibration into its durable measurement record; a station-scoped count
-// feeds a read extension and a managed job can prepare an inspection digest.
-// The offline workflow tests need no customer project, ported DSL, or worker.
-const definition = `
-resource Technician { fields { id: Id; active: Bool } }
-actor Technician
-resource Station { fields { id: Id; label: Text(1..40) } }
-access activeTechnician(t: Technician) = t.active = true
-resource Calibration {
-  fields { id: Id; technician: Technician; station: Station; sampleCode: Text(1..40); reading: Int(1..100); archived: Bool }
-  rows read when technician = actor
-  expose read { select id, sampleCode, reading, archived; filter reading.gte, archived.eq; sort id; budget { rows 50; depth 1; deadline 2s; cost 1000 } }
-  transition archive { allow technician = actor; from archived = false; to archived = true }
-  expose apply archive { target id; bulk maxRows 20 }
-  expose compose { bulk maxRows 20; sameScope technician; transitions archive; create Measurement from this.technician, this.station, this.sampleCode, this.reading }
-  extension read stationSummary {
-    input { stationId: Station.Id }
-    output { completed: Int }
-    access Measurement.completedCount
-    effect none
-    deadline 2s
-    implementation "calibration.stationSummary"
-  }
-  extension write archiveOne {
-    input { id: Calibration.Id }
-    output { count: Int }
-    access Calibration.archive
-    effect db
-    deadline 2s
-    implementation "calibration.archiveOne"
-  }
-}
-resource Measurement {
-  fields { id: Id; technician: Technician; station: Station; sampleCode: Text(1..40); reading: Int(1..100) }
-  rows read when technician = actor
-  expose create { allow technician = actor; fields technician, station, sampleCode, reading }
-  aggregate completedCount: Int {
-    input { stationId: Station.Id }
-    sourceAccess activeTechnician(actor)
-    where station.id = input.stationId
-    callerFilter none
-    rowOutput none
-    release count
-  }
-  expose aggregate completedCount
-}
-operation job prepareInspectionDigest {
-  input { }
-  output { count: Int(0..100000); batches: Int(0..100) }
-  allow actor != null
-  access read.Calibration, files.reports, events.notifications
-  effect managed
-  deadline 120s
-  implementation "calibration.prepareInspectionDigest"
-}
-`;
+// The same independently authored offline example as the developer guide.
+const app = join(root, "product/examples/calibration-authoring/app.aip");
 
 // No inherited service configuration, credentials or database URLs.
 const env = Object.fromEntries(["PATH", "HOME", "TMPDIR", "LANG"].filter((key) => process.env[key] !== undefined).map((key) => [key, process.env[key]]));
@@ -105,8 +52,6 @@ for (const wire of ["decimal", "safe"]) {
   test(`documented author workflow, ${wire} wire`, () => {
     const dir = mkdtempSync(join(tmpdir(), "aip-author-workflow-"));
     try {
-      const app = join(dir, "app.aip");
-      writeFileSync(app, definition);
       const readInput = join(dir, "read.json");
       const extensionInput = join(dir, "extension.json");
       const writeInput = join(dir, "write.json");

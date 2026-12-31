@@ -147,11 +147,15 @@ pub enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
-    /// Plan a PostgreSQL read or aggregate from a JSON request file without executing it
+    /// Plan a PostgreSQL read or aggregate from a JSON request without executing it
     ExplainRead {
         file: PathBuf,
+        /// JSON request file
+        #[arg(long, required_unless_present = "request_stdin", conflicts_with = "request_stdin")]
+        request: Option<PathBuf>,
+        /// Read one bounded JSON request from stdin to EOF instead of --request
         #[arg(long)]
-        request: PathBuf,
+        request_stdin: bool,
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
         /// Hypothetical internal actor id (not an authenticated session)
@@ -167,9 +171,12 @@ pub enum Command {
     /// Check a public SQL write request's structure using the native PostgreSQL validators, without executing it
     ExplainWrite {
         file: PathBuf,
-        /// JSON request object (not the outer idempotency envelope)
+        /// JSON request object file (not the outer idempotency envelope)
+        #[arg(long, required_unless_present = "request_stdin", conflicts_with = "request_stdin")]
+        request: Option<PathBuf>,
+        /// Read one bounded JSON request from stdin to EOF instead of --request
         #[arg(long)]
-        request: PathBuf,
+        request_stdin: bool,
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
     },
@@ -178,9 +185,12 @@ pub enum Command {
         file: PathBuf,
         #[arg(long)]
         name: String,
-        /// Optional JSON input record; validated locally without invoking the operation.
-        #[arg(long)]
+        /// Optional JSON input record file; validated locally without invoking the operation.
+        #[arg(long, conflicts_with = "input_stdin")]
         input: Option<PathBuf>,
+        /// Read one bounded JSON input record from stdin to EOF instead of --input
+        #[arg(long)]
+        input_stdin: bool,
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
     },
@@ -190,9 +200,12 @@ pub enum Command {
         /// Public extension name in Resource.name form
         #[arg(long)]
         name: String,
-        /// Optional JSON input record
-        #[arg(long)]
+        /// Optional JSON input record file
+        #[arg(long, conflicts_with = "input_stdin")]
         input: Option<PathBuf>,
+        /// Read one bounded JSON input record from stdin to EOF instead of --input
+        #[arg(long)]
+        input_stdin: bool,
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
     },
@@ -1451,12 +1464,18 @@ fn read_bounded(path: &Path, limit: usize, code: &str) -> Result<String, Value> 
     if !file.metadata().is_ok_and(|m| m.is_file()) {
         return Err(error_with_reason(code, "NOT_A_REGULAR_FILE", "일반 파일이 필요함"));
     }
+    read_bounded_utf8(file, limit, code, "파일")
+}
+
+// Regular file admission stays in read_bounded. The same bounded UTF-8
+// reader is used for the explicitly selected stdin stream, to EOF.
+fn read_bounded_utf8(reader: impl Read, limit: usize, code: &str, subject: &str) -> Result<String, Value> {
     let mut bytes = Vec::new();
-    file.take((limit + 1) as u64).read_to_end(&mut bytes).map_err(|_| error_with_reason(code, "READ_FAILED", "파일을 읽을 수 없음"))?;
+    reader.take((limit + 1) as u64).read_to_end(&mut bytes).map_err(|_| error_with_reason(code, "READ_FAILED", &format!("{subject}을 읽을 수 없음")))?;
     if bytes.len() > limit {
-        return Err(error_with_reason("INPUT_TOO_LARGE", "OVER_LIMIT", "파일의 제품 입력 상한 초과"));
+        return Err(error_with_reason("INPUT_TOO_LARGE", "OVER_LIMIT", &format!("{subject}의 제품 입력 상한 초과")));
     }
-    String::from_utf8(bytes).map_err(|_| error_with_reason(code, "NOT_UTF8", "UTF-8 파일이 필요함"))
+    String::from_utf8(bytes).map_err(|_| error_with_reason(code, "NOT_UTF8", &format!("UTF-8 {subject}이 필요함")))
 }
 /// The definition diagnostic registry of the product path, for `aip explain-code` and `aip diagnostics --area def`.
 pub use spike_v1_fixture::codes as definition_registry;
@@ -2709,7 +2728,23 @@ fn explain_write(facts: &Value, request: &Value, wire: Wire) -> Result<Value, Va
 // error text, which may include an unexpected field or value.
 fn read_author_request(path: &Path) -> Result<Value, Value> {
     let source = read_bounded(path, spike_v6_transport::MAX_BODY, "REQUEST_IO")?;
-    serde_json::from_str(&source).map_err(|e| {
+    parse_author_request(&source)
+}
+
+fn read_author_input(path: Option<&Path>, from_stdin: bool) -> Result<Option<Value>, Value> {
+    match (path, from_stdin) {
+        (Some(path), false) => read_author_request(path).map(Some),
+        (None, true) => {
+            let source = read_bounded_utf8(std::io::stdin().lock(), spike_v6_transport::MAX_BODY, "REQUEST_IO", "표준 입력")?;
+            parse_author_request(&source).map(Some)
+        }
+        (None, false) => Ok(None),
+        (Some(_), true) => Err(error("BAD_REQUEST", "Choose either a JSON file or explicit stdin input")),
+    }
+}
+
+fn parse_author_request(source: &str) -> Result<Value, Value> {
+    serde_json::from_str(source).map_err(|e| {
         // Class and coordinates are sufficient to locate malformed JSON.
         // Never format the parser's message: it can contain caller data.
         let reason = match e.classify() {
@@ -2862,24 +2897,24 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             }
             Ok(report)
         }
-        Command::ExplainRead { file, request, wire, actor, now, sql } => {
+        Command::ExplainRead { file, request, request_stdin, wire, actor, now, sql } => {
             let facts = load(&file, false)?.output.execution;
-            let request = read_author_request(&request)?;
+            let request = read_author_input(request.as_deref(), request_stdin)?.ok_or_else(|| error("BAD_REQUEST", "Read request input is required"))?;
             explain_read(&facts, &request, wire, actor, &now, sql)
         }
-        Command::ExplainWrite { file, request, wire } => {
+        Command::ExplainWrite { file, request, request_stdin, wire } => {
             let facts = load(&file, false)?.output.execution;
-            let request = read_author_request(&request)?;
+            let request = read_author_input(request.as_deref(), request_stdin)?.ok_or_else(|| error("BAD_REQUEST", "Write request input is required"))?;
             explain_write(&facts, &request, wire)
         }
-        Command::ExplainOperation { file, name, input, wire } => {
+        Command::ExplainOperation { file, name, input, input_stdin, wire } => {
             let facts = load(&file, false)?.output.execution;
-            let record = input.as_deref().map(read_author_request).transpose()?;
+            let record = read_author_input(input.as_deref(), input_stdin)?;
             explain_operation(&facts, &name, wire, record.as_ref())
         }
-        Command::ExplainExtension { file, name, input, wire } => {
+        Command::ExplainExtension { file, name, input, input_stdin, wire } => {
             let facts = load(&file, false)?.output.execution;
-            let record = input.as_deref().map(read_author_request).transpose()?;
+            let record = read_author_input(input.as_deref(), input_stdin)?;
             explain_extension(&facts, &name, wire, record.as_ref())
         }
         Command::Gen { file, wire, out, sdk_import, lang, read_only } => {

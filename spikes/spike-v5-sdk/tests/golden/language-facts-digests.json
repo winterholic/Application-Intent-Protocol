@@ -255,6 +255,10 @@
     "executionDigest": "503d3fde137f2cd39b660cc6329e31b505e7fabc2cb632a3bbd22d79a3638b14",
     "sourceSha256": "14a0aa4a3b6bf2860ef284fb2ba270c9a293af4bae55caea4a3782ee78eca0ed"
   },
+  "product/examples/calibration-authoring/app.aip": {
+    "executionDigest": "c36acf50191a587b2c8b89e061e7640bc57eb102a1193683e1322d6e1e9b3f19",
+    "sourceSha256": "7d96b1e1d35757a02c2b25e294343ee2a1b08dc4c7031654e87132e976870c4b"
+  },
   "product/examples/default-starter/app.aip": {
     "executionDigest": "1ee483e4b253994bd76fefbb7061000c630d39bc87ba565af576a82b2c5d1363",
     "sourceSha256": "f1ea3600e379b08bc9e8e6222ae892744e968ad53eff4b28f6bb6065def26e6e"
