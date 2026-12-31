@@ -322,7 +322,7 @@ class WorkflowStructureTest(unittest.TestCase):
             self.assertEqual(command.count(f"product/tests/{test}"), 1, test)
         review = re.search(r"(?m)^      - name: Verify independent receipt history review fixture\n        run: ([^\n]+)$", block)
         self.assertIsNotNone(review)
-        for test in ("manifest.test.mjs", "targeted-manifest.test.mjs"):
+        for test in ("manifest.test.mjs", "targeted-manifest.test.mjs", "review-envelope.test.mjs"):
             self.assertEqual(review.group(1).count(f"product/tests/fixtures/ordinary-receipt-ledger/{test}"), 1, test)
         self.assertEqual(review.group(1).count("product/tests/fixtures/calibration-reference/reference-designations.test.mjs"), 1)
 

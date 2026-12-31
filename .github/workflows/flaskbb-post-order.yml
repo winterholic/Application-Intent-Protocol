@@ -184,7 +184,7 @@ jobs:
       - name: Verify PostOrder manifest duplicates, omissions, conflicts and high-water
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest porting.flaskbb.tests.test_post_order_manifest -v
       - name: Verify independent receipt history review fixture
-        run: node --test product/tests/fixtures/ordinary-receipt-ledger/manifest.test.mjs product/tests/fixtures/ordinary-receipt-ledger/targeted-manifest.test.mjs product/tests/fixtures/calibration-reference/reference-designations.test.mjs
+        run: node --test product/tests/fixtures/ordinary-receipt-ledger/manifest.test.mjs product/tests/fixtures/ordinary-receipt-ledger/targeted-manifest.test.mjs product/tests/fixtures/calibration-reference/reference-designations.test.mjs product/tests/fixtures/ordinary-receipt-ledger/review-envelope.test.mjs
       - name: Verify account-activation mode helper and contract
         id: activation-mode
         run: |
