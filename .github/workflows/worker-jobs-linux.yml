@@ -148,6 +148,9 @@ jobs:
       - name: Run durable worker, retry, schedule, webhook and outbox jobs
         if: ${{ !cancelled() }}
         run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test job_retry --test job_breaker --test job_effect_faults --test durable_nested_recovery --test durable_multi_instance --test job_queues --test triggers --test outbox --test otlp --test audit_scope --test egress_limit --test job_convert --test job_provider --test encryption_gate --test encryption_e2e --test bundle_http --test log_line_closed_stderr
+      - name: Verify durable HTTP transaction recovery and commit uncertainty
+        if: ${{ !cancelled() }}
+        run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test durable_commit_classification -- --test-threads=1
       - name: Run managed workflows (fan-out, fan-in, failure policy, wait and signal), claim fairness and priority
         if: ${{ !cancelled() }}
         run: |
