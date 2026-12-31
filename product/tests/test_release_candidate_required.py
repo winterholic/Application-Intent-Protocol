@@ -690,6 +690,34 @@ class EntryPointTest(unittest.TestCase):
             self.assertIn("PASSED ON A DIRTY TREE", result.stdout)
             self.assertFalse(json.loads((out / "result.json").read_text())["proven"])
 
+
+    def test_machine_receipt_names_scope_and_does_not_overclaim_regression(self):
+        cases = (
+            (("--dry-run",), {}, "all-stages", None, False, False),
+            (("--dry-run", "--stage", "fast"), {}, "stage", None, False, False),
+            (("--dry-run", "--stage", "heavy", "--with-release-gate"), {}, "stage", None, True, False),
+            (("--dry-run", "--only", "release-gate", "--with-release-gate"), {}, "single-step", "release-gate", True, False),
+            (("--dry-run", "--skip-provenance-unit"),
+             {"GITHUB_ACTIONS": "true", "PROVENANCE_UNIT_RUNS_IN_INDEPENDENT_CONSUMERS": "true"},
+             "all-stages", None, False, True),
+            (("--only", "scripts-syntax"), {}, "single-step", "scripts-syntax", False, False),
+        )
+        for args, env, scope, requested_step, release_gate, delegated in cases:
+            with self.subTest(args=args), tempfile.TemporaryDirectory() as directory:
+                root, out = self.scratch_repo(directory), Path(directory) / "out"
+                result = self.run_script(root, *args, "--out", str(out), env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                record = json.loads((out / "result.json").read_text())
+                self.assertEqual(record["scope"], scope)
+                self.assertEqual(record["requested_step"], requested_step)
+                self.assertEqual(record["release_gate_requested"], release_gate)
+                self.assertEqual(record["provenance_delegated"], delegated)
+                self.assertFalse(record["full_local_regression_proven"])
+                self.assertFalse(record["release_gate_step_proven"])
+                self.assertEqual(record["proven"], "--dry-run" not in args)
+                if delegated:
+                    self.assertNotIn("provenance-unit", [step["name"] for step in record["steps"]])
+
     def test_a_failing_step_fails_the_run_and_is_not_proven(self):
         with tempfile.TemporaryDirectory() as directory:
             root, out = self.scratch_repo(directory), Path(directory) / "out"

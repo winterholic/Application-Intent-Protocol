@@ -16,6 +16,8 @@
 # Only a clean tree counts as proof of HEAD: heavy refuses a dirty tree (`--allow-dirty` records `dirty=true` and the verdict says
 # so). The run writes summary.txt and result.json under --out with the SHA, the dirty flag, each step's status and log. The verdict is
 # PROVEN only when every requested step passed; a step that did not run is NOT RUN, never a pass.
+# result.json records the requested scope; proven means the selected steps, not an entire RC.
+# full_local_regression_proven requires both stages without delegated provenance; no field is release approval.
 # Nothing here tags, releases or publishes. `--with-release-gate` adds scripts/release-gate.sh, which builds and smoke-tests an
 # artifact in a temporary directory and uploads nothing; it needs docker native-store fixtures and PostgreSQL client tools 17.
 # `--dry-run` prints the plan for the SHA and executes nothing.
@@ -216,13 +218,22 @@ else
   fi
 fi
 
-python3 - "$out/result.json" "$sha" "$dirty" "$relation" "$stage" "$dry_run" "${RESULTS[@]}" <<'PY'
+python3 - "$out/result.json" "$sha" "$dirty" "$relation" "$stage" "$dry_run" "$only" "$with_release_gate" "$skip_provenance_unit" "${RESULTS[@]}" <<'PY'
 import json, sys
-path, sha, dirty, relation, stage, dry_run, *results = sys.argv[1:]
+path, sha, dirty, relation, stage, dry_run, only, with_release_gate, skip_provenance, *results = sys.argv[1:]
 steps = [dict(zip(("name", "status", "seconds"), r.split("|"))) for r in results]
-proven = dry_run == "0" and dirty == "0" and all(s["status"] == "PASS" for s in steps)
-json.dump({"sha": sha, "dirty": dirty == "1", "relation_to_origin_main": relation, "stage": stage, "dry_run": dry_run == "1",
-           "steps": steps, "proven": proven}, open(path, "w"), indent=2)
+proven = dry_run == "0" and dirty == "0" and bool(steps) and all(s["status"] == "PASS" for s in steps)
+scope = "single-step" if only else ("all-stages" if stage == "all" else "stage")
+# Keep the historical `proven` field scoped to the requested steps. A scoped or
+# externally delegated check must not be interpreted as a complete local regression.
+full_local_regression_proven = proven and scope == "all-stages" and skip_provenance == "0"
+release_gate_step_proven = proven and any(s["name"] == "release-gate" for s in steps)
+with open(path, "w", encoding="utf-8") as output:
+    json.dump({"sha": sha, "dirty": dirty == "1", "relation_to_origin_main": relation, "stage": stage, "dry_run": dry_run == "1",
+               "steps": steps, "proven": proven, "scope": scope, "requested_step": only or None,
+               "release_gate_requested": with_release_gate == "1", "provenance_delegated": skip_provenance == "1",
+               "full_local_regression_proven": full_local_regression_proven,
+               "release_gate_step_proven": release_gate_step_proven}, output, indent=2)
 PY
 note "evidence: $out (summary.txt, result.json, logs/)"
 for result in "${RESULTS[@]}"; do [[ "$result" == *"|FAIL|"* ]] && exit 1; done
