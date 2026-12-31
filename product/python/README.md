@@ -102,7 +102,25 @@ draft = create_ordinary(client, {
 }, key="draft-example")
 ```
 
-`priority` 생략은 채택한 DB에 실제로 존재하는 선언된 기본값을 적용할 수 있게 하며, 명시적 None과 다릅니다. Time/Url은 기존 문자열 wire를 사용합니다. 키는 동일 논리 요청의 재전송에 동일하게 유지합니다. helper는 binding 지문을 확인하고 동일한 기존 atomic create 요청을 보내며, 선언된 생성 ID 타입까지 확인한 뒤에만 키를 확정합니다. Id는 선택한 ID wire, Uuid는 UUID 문자열, id가 없는 관계는 null이어야 합니다. 잘못된 성공 응답은 미확정 키를 유지하므로 `status`로 관찰하거나 `retry_pending()` 또는 동일 키로 재시도할 수 있습니다. 이 검증은 새로 생성한 Python opt-in helper와 같은 빌드의 SDK wheel을 함께 사용해야 적용되며, 이전 생성 helper 및 동적 `Client.create`의 기존 동작이나 서버의 값·권한·DB 기본값 검증을 바꾸지 않습니다. 영향을 받지 않는 create는 기존 binding으로 호출하고, compose/upsert용 helper가 아닙니다. 기존 binding, 지문 및 SDK wire API는 변경되지 않습니다. `--write-requests`는 `--aggregate-requests`, `--read-only`와 동시에 쓸 수 없습니다.
+`priority` 생략은 채택한 DB에 실제로 존재하는 선언된 기본값을 적용할 수 있게 하며, 명시적 None과 다릅니다. Time/Url은 기존 문자열 wire를 사용합니다. 키는 동일 논리 요청의 재전송에 동일하게 유지합니다. helper는 binding 지문을 확인하고 동일한 기존 atomic create 요청을 보내며, 선언된 생성 ID 타입까지 확인한 뒤에만 키를 확정합니다. Id는 선택한 ID wire, Uuid는 UUID 문자열, id가 없는 관계는 null이어야 합니다. 잘못된 성공 응답은 미확정 키를 유지하므로 `status`로 관찰하거나 `retry_pending()` 또는 동일 키로 재시도할 수 있습니다. 이 검증은 새로 생성한 Python opt-in helper와 같은 빌드의 SDK wheel을 함께 사용해야 적용되며, 이전 생성 helper 및 동적 `Client.create`의 기존 동작이나 서버의 값·권한·DB 기본값 검증을 바꾸지 않습니다. 영향을 받지 않는 create는 기존 binding으로 호출합니다. 이 create helper는 compose용이 아닙니다. 기존 binding, 지문 및 SDK wire API는 변경되지 않습니다. `--write-requests`는 `--aggregate-requests`, `--read-only`와 동시에 쓸 수 없습니다.
+
+### 일반 upsert: 선언된 생성·갱신 응답 ID 확인
+
+같은 `--write-requests` 명령은 natural-key `expose upsert`가 선언된 리소스에 대해 `upsert_<resource>`도 생성합니다. 예를 들어 `InventoryBin`의 `keeper, code`가 자연키이고 기존 충돌 전이의 입력이 `delta`라면 다음과 같이 호출합니다. 별도 서버 API나 생성 타입을 추가하는 대신 기존 binding의 요청·응답 타입을 그대로 사용합니다.
+
+```python
+from aip_sdk import connect
+import binding
+from writes import upsert_inventory_bin
+
+client = connect("https://api.example.com", access_token, binding.CONTRACT_FINGERPRINT)
+keeper = binding.KeeperId("1")
+receipt = upsert_inventory_bin(client,
+    {"keeper": keeper, "code": "stock", "quantity": 4},
+    {"input": {"delta": 2}}, key="stock-upsert")
+```
+
+서버가 기존 자연키 쓰기를 실행하면 생성(`created`) 또는 갱신(`updated`) 응답을 받습니다. 이 선택적 Python helper는 응답의 선언된 Id wire 또는 Uuid 타입을 확인한 뒤에만 같은 키를 확정합니다. 잘못된 응답은 `WriteUnsettled`로 남으며, `client.status()`는 해당 키를 관찰하고 `client.retry_pending()` 또는 동일 키 재호출은 올바른 응답으로 복구합니다. 같은 빌드의 SDK wheel과 새로 생성한 helper를 함께 사용하십시오. 기본 generated upsert와 동적 `Client.upsert`의 기존 동작, create 전용 로컬 catalog, 서버 권한 및 충돌 규칙은 바꾸지 않습니다.
 
 전체 설명은 저장소의 `product/SDK.md`를 보십시오.
 
