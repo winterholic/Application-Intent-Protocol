@@ -155,6 +155,8 @@ nullable 필드를 비우려면 해당 키에 TypeScript의 `null` 또는 Python
 
 서버가 공개한 동작(`expose apply` 전이, `expose create`, `expose compose`)을 호출자가 골라 한 요청에 묶어 원자적으로 실행한다. 일반 필드 수정은 전이에 명시한 patch 목록으로 열며 [일반·부분 수정](GENERAL-UPDATE.md)을 따른다. 선언 없는 update나 물리 delete는 열리지 않는다. 같은 `/apply` 경로를 쓰므로 멱등 키, 응답 유실 복구, `x-aip-contract` 지문 검사, 커밋 시점 `check`·불변식 재검사가 전이 하나와 같다. 전부 성공하거나 아무것도 바뀌지 않으며, 실패한 묶음은 멱등 결과를 남기지 않는다.
 
+서버 전이·내부 생성/갱신·compose가 일반 비보호 `Text(min..max)` 대상에 동적 원본 필드 값을 복사할 때는 PostgreSQL 저장 형식에 의한 변환 전의 문자 수(Unicode scalar value)를 검사한다. 논리 범위에 맞는 `varchar(max)` 물리 컬럼의 길이 오류나 초과 공백 잘림을 성공 처리하지 않으며, 허용된 쓰기의 범위 위반은 `WIRE.BAD_VALUE`와 전체 롤백이 기본이다. 기존 대상 선택·CAS 충돌·권한 판정의 순서는 유지한다. 외부 create 정책이 실제 저장 행이나 생략된 DB 기본값을 읽으면 저장 후 기존 전체 권한 판정을 원본 범위 판정보다 우선한다. 이 경우 물리 길이 오류가 그 권한 재판정 전에 발생하는 경계는 아직 동일한 일반 값 거절로 승격하지 않으며 기존 실패/미확정 계약으로 남는다. 이는 PostgreSQL의 일반 동적 Text 복사에 한정되며 MySQL, 일반 쓰기 문법이나 DB 기본값 권한의 확대가 아니다.
+
 ```ts
 const done = await client.bundle({ atomic: [
   { create: "Task", values: { project: "10", author: "1", title: "write", points: 3 } },
