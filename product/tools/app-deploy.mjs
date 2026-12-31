@@ -351,6 +351,11 @@ export async function prepareCommand({ root: input, action, config: configInput,
   if (typeof config.schema !== "string" || /^aip_[a-z0-9_]{1,59}$/u.exec(config.schema)?.[0] !== config.schema) fail("BAD_SCHEMA", "명시적인 aip_ schema가 필요합니다");
   const endpoint = listenAddress(config.listen);
   if (["health", "ready"].includes(action)) return { ...pkg, endpoint: `${endpoint}/${action}` };
+  // This tool is shipped standalone. Match the existing service wire enum:
+  // omission uses decimal, and an explicit valid operator override is allowed.
+  // The preflight command otherwise runs definition-only check, so invalid
+  // external config must be rejected here before a service process starts.
+  if (Object.hasOwn(config, "wire") && config.wire !== "decimal" && config.wire !== "safe") fail("BAD_CONFIG", "운영 설정의 wire는 decimal 또는 safe여야 합니다");
   requireEnv(config, ["init", "plan", "migrate"].includes(action), environment);
   const extensions = pkg.contract.app.extensions;
   if (extensions) {

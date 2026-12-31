@@ -8,22 +8,23 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 
 import * as module from "../tools/app-deploy.mjs";
-async function fixture(t) {
+async function fixture(t, { withExtensions = true } = {}) {
   const base = await realpath(await mkdtemp(join(tmpdir(), "aip-app-deploy-test-")));
   t.after(() => rm(base, { recursive: true, force: true }));
   const root = join(base, "package");
   const put = async (name, value) => { const path = join(root, name); await mkdir(dirname(path), { recursive: true }); await writeFile(path, typeof value === "string" ? value : JSON.stringify(value)); };
   const extension = { directory: "workers", language: "node", entrypoints: ["event.mjs"], enable_writes: true };
-  const app = { name: "fixture", version: "1.0.0", definition: "app.aip", extensions: extension };
-  const contract = { app, contractDigest: "", files: [], packageLayout: { bin: "bin/aip", definition: "app/app.aip", extensions: "app/workers", manifest: "app/aip.app.json", config: "config.example.json", sdk: "sdk/aip-sdk-1.0.0.tgz", bindings: "bindings.ts", deploy: "tools/app-deploy.mjs" } };
+  const app = { name: "fixture", version: "1.0.0", definition: "app.aip", ...(withExtensions ? { extensions: extension } : {}) };
+  const contract = { app, contractDigest: "", files: [], packageLayout: { bin: "bin/aip", definition: "app/app.aip", ...(withExtensions ? { extensions: "app/workers" } : {}), manifest: "app/aip.app.json", config: "config.example.json", sdk: "sdk/aip-sdk-1.0.0.tgz", bindings: "bindings.ts", deploy: "tools/app-deploy.mjs" } };
   const targets = { "darwin-arm64": "aarch64-apple-darwin", "darwin-x64": "x86_64-apple-darwin", "linux-x64": "x86_64-unknown-linux-gnu", "linux-arm64": "aarch64-unknown-linux-gnu" };
   const build = { format: 1, features: [], target: targets[`${process.platform}-${process.arch}`], app: { name: app.name, version: app.version }, contract_digest: contract.contractDigest };
   const files = { "BUILD.json": build, "APP_CONTRACT.json": contract, "app/aip.app.json": app, "app/app.aip": "resource Item {}", "app/workers/event.mjs": "export {};", "bin/aip": '#!/bin/sh\nprintf \'{"ok":true}\\n\'\n', "config.example.json": "{}", "sdk/aip-sdk-1.0.0.tgz": "sdk", "bindings.ts": "export {};", "tools/app-deploy.mjs": "export {};", "APP_SHA256SUMS": "" };
+  if (!withExtensions) delete files["app/workers/event.mjs"];
   const seal = async () => { const lines = []; for (const name of Object.keys(files)) lines.push(`${createHash("sha256").update(await readFile(join(root, name))).digest("hex")}  ${name}`); await put("SHA256SUMS", lines.join("\n") + "\n"); };
   for (const [name, value] of Object.entries(files)) await put(name, value);
   await chmod(join(root, "bin/aip"), 0o755);
   const hashFile = async name => createHash("sha256").update(await readFile(join(root, name))).digest("hex");
-  contract.files = await Promise.all([["aip.app.json", "manifest"], ["app.aip", "definition"], ["workers/event.mjs", "extension"]].map(async ([path, role]) => ({ role, path, sha256: await hashFile(`app/${path}`) })));
+  contract.files = await Promise.all([["aip.app.json", "manifest"], ["app.aip", "definition"], ...(withExtensions ? [["workers/event.mjs", "extension"]] : [])].map(async ([path, role]) => ({ role, path, sha256: await hashFile(`app/${path}`) })));
   contract.contractDigest = createHash("sha256").update(JSON.stringify({ name: app.name, version: app.version, definition: app.definition, extensions: app.extensions, files: contract.files })).digest("hex");
   build.contract_digest = contract.contractDigest;
   build.binary_sha256 = await hashFile("bin/aip");
@@ -40,6 +41,7 @@ async function fixture(t) {
   await seal();
   const configPath = join(base, "operator.json");
   const config = { schema: "aip_fixture", database_url_env: "FIXTURE_RUNTIME_DSN", migrate_database_url_env: "FIXTURE_MIGRATE_DSN", listen: "127.0.0.1:23199", auth: { jwks: { kind: "file", path: "jwks.json" } }, workers: { directory: join(root, "app/workers"), language: "node", enable_writes: true, isolation: "auto" } };
+  if (!withExtensions) delete config.workers;
   await writeFile(configPath, JSON.stringify(config));
   const environment = { ...process.env, FIXTURE_RUNTIME_DSN: "host=127.0.0.1 port=25432 dbname=aip_test_fixture", FIXTURE_MIGRATE_DSN: "host=127.0.0.1 port=25432 dbname=aip_test_fixture" };
   return { base, root, put, seal, resealEngine, files, config, configPath, build, contract, environment };
@@ -552,4 +554,41 @@ test("valid deployment actions preserve exact engine arguments after early admis
   assert.equal((await module.prepareCommand({root:f.root,action:"health",config:f.configPath},f.environment)).endpoint,"http://127.0.0.1:23199/health");
   assert.deepEqual((await module.prepareCommand({root:f.root,action:"plan",config:f.configPath,migration},f.environment)).args,["service","migrate",definition,"--config",f.configPath,"--migration",migration]);
   assert.deepEqual((await module.prepareCommand({root:f.root,action:"migrate",config:f.configPath,migration,digest:"b".repeat(64)},f.environment)).args,["service","migrate",definition,"--config",f.configPath,"--migration",migration,"--apply","b".repeat(64)]);
+});
+
+for (const wire of [null, false, 42, [], {}, "SAFE", "legacy", " safe "]) test(`external deployment rejects invalid existing ID wire ${JSON.stringify(wire)}`, async t => {
+  const f = await fixture(t, { withExtensions: false });
+  await writeFile(f.configPath, JSON.stringify({ ...f.config, wire }));
+  for (const action of ["preflight","init","plan","migrate","serve"]) {
+    const args = { root:f.root, action, config:f.configPath, ...(action==="migrate"?{digest:"b".repeat(64)}:{}) };
+    await assert.rejects(module.prepareCommand(args,f.environment), {code:"BAD_CONFIG"});
+  }
+  // Health and readiness only probe their loopback endpoint, not service config admission.
+  assert.equal((await module.prepareCommand({root:f.root,action:"health",config:f.configPath},f.environment)).endpoint,"http://127.0.0.1:23199/health");
+});
+for (const wire of [undefined,"decimal","safe"]) test(`external deployment retains valid existing ID wire ${String(wire)}`, async t => {
+  const f = await fixture(t,{withExtensions:false});
+  await writeFile(f.configPath,JSON.stringify({...f.config,...(wire===undefined?{}:{wire})}));
+  const preflight=await module.prepareCommand({root:f.root,action:"preflight",config:f.configPath},f.environment);
+  assert.deepEqual(preflight.args,["service","check",join(f.root,"app/app.aip")]);
+  for(const action of ["init","plan","migrate","serve"]){
+    const args={root:f.root,action,config:f.configPath,...(action==="migrate"?{digest:"b".repeat(64)}:{})};
+    const prepared=await module.prepareCommand(args,f.environment);
+    assert.equal(prepared.args[prepared.args.indexOf("--config")+1],f.configPath);
+  }
+});
+
+test("external deployment CLI refuses invalid wire before invoking packaged engine",async t=>{
+  const f=await fixture(t,{withExtensions:false});
+  const marker=join(f.base,"engine-called");
+  await f.put("bin/aip",`#!/bin/sh\nprintf called > "${marker}"\nprintf '{"ok":true}\\n'\n`);
+  await chmod(join(f.root,"bin/aip"),0o755);
+  await f.resealEngine();
+  const script=new URL("../tools/app-deploy.mjs",import.meta.url);
+  const invoke=()=>spawnSync(process.execPath,[script.pathname,"preflight","--package",f.root,"--config",f.configPath],{cwd:f.base,env:f.environment,encoding:"utf8",timeout:10000});
+  await writeFile(f.configPath,JSON.stringify({...f.config,wire:"legacy"}));
+  const bad=invoke();assert.equal(bad.status,1,bad.stdout+bad.stderr);assert.equal(JSON.parse(bad.stderr).code,"BAD_CONFIG");
+  await assert.rejects(readFile(marker),{code:"ENOENT"});
+  await writeFile(f.configPath,JSON.stringify({...f.config,wire:"safe"}));
+  const good=invoke();assert.equal(good.status,0,good.stdout+good.stderr);assert.equal(JSON.parse(good.stdout).ok,true);assert.equal(await readFile(marker,"utf8"),"called");
 });
