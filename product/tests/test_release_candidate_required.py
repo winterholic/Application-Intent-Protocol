@@ -304,6 +304,17 @@ class WorkflowStructureTest(unittest.TestCase):
                 self.assertTrue((WORKFLOWS / file).exists(), file)
                 self.assertIn("workflow_call:", trigger_block(read(file), "workflow_call"), file)
 
+    def test_tag_publication_requires_both_fixed_sha_workflows_before_publish_output(self):
+        block = job_block(read("release.yml"), "verify")
+        self.assertIn('--workflow aip-release-gate.yml --commit "$GITHUB_SHA"', block)
+        self.assertIn('--workflow release-candidate.yml --commit "$GITHUB_SHA"', block)
+        self.assertEqual(block.count("--event workflow_dispatch --status success"), 2)
+        self.assertIn('python3 scripts/require-release-evidence.py --sha "$GITHUB_SHA"', block)
+        self.assertIn("--config product/release.config.json", block)
+        self.assertLess(block.index("scripts/require-release-evidence.py"), block.index("publish=true"))
+        self.assertIn("publish=false", block)
+        self.assertIn("set -euo pipefail", block)
+
     def test_no_called_workflow_can_publish_or_tag(self):
         for file in set(called_workflows()) | {"release-candidate.yml"}:
             text = "\n".join(line for line in read(file).splitlines() if not line.lstrip().startswith("#"))

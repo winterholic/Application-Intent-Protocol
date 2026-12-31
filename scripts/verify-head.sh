@@ -56,6 +56,7 @@ add() { PLAN+=("$1|$2|$3"); }
 add fast scripts-syntax "for f in tools/verify.sh scripts/*.sh; do bash -n \"\$f\"; done && python3 -m py_compile scripts/release-candidate-required.py"
 add fast workflow-structure "python3 -W error::ResourceWarning -m unittest product.tests.test_release_candidate_required product.tests.test_rust_lint_gate"
 add fast rc-job-evidence "python3 -W error::ResourceWarning -m unittest discover -s scripts -p test_collect_rc_job_evidence.py"
+add fast release-admission "python3 -W error::ResourceWarning -m unittest discover -s scripts -p test_require_release_evidence.py"
 # Script discovery includes the real-CLI OpenAPI projection tests. Build the current
 # checkout first (including on a clean CI runner); their executable path is
 # CARGO_TARGET_DIR/debug/aip, or target/debug/aip by default.

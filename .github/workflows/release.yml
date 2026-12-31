@@ -70,13 +70,19 @@ jobs:
           set -euo pipefail
           publish=false
           if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF_TYPE" == "tag" ]]; then
-            publish=true
             # 태그는 main에 있는 커밋이어야 한다.
             git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::태그 커밋이 origin/main에 없습니다"; exit 1; }
             node scripts/check-versions.mjs --tag "$GITHUB_REF_NAME"
-            # 같은 커밋의 release gate가 성공해야 한다. 없으면 소유자가 gate를 먼저 실행한다.
-            passed="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow aip-release-gate.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)"
-            [[ "$passed" -ge 1 ]] || { echo "::error::$GITHUB_SHA에 성공한 'AIP 1.0 release gate' 실행이 없습니다"; exit 1; }
+            # 기술 gate와 전체 수동 RC 모두 같은 SHA에서 성공해야 한다.
+            fields=databaseId,workflowName,headSha,event,status,conclusion
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow aip-release-gate.yml --commit "$GITHUB_SHA" \
+              --event workflow_dispatch --status success --limit 100 --json "$fields" > "$RUNNER_TEMP/technical-gate-runs.json"
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow release-candidate.yml --commit "$GITHUB_SHA" \
+              --event workflow_dispatch --status success --limit 100 --json "$fields" > "$RUNNER_TEMP/rc-runs.json"
+            python3 scripts/require-release-evidence.py --sha "$GITHUB_SHA" \
+              --rc-runs "$RUNNER_TEMP/rc-runs.json" --gate-runs "$RUNNER_TEMP/technical-gate-runs.json" \
+              --config product/release.config.json | tee -a "$GITHUB_STEP_SUMMARY"
+            publish=true
           else
             node scripts/check-versions.mjs
           fi

@@ -23,6 +23,8 @@
 
 집계 단계는 각 필수 workflow에서 동일 SHA의 완료된 성공 Job이 최소 하나 이상 관측되어야 하며, 미완료·다른 SHA·알 수 없는 Job 기록은 거절한다. 예외적으로 건너뛸 수 있는 crypto repair Job은 정확한 이름으로만 허용하며, 이름이 비슷한 다른 Job이나 skip만 있는 workflow에는 적용되지 않는다. 이 판정은 CI 증거의 일관성 검사이지 독립 검증 또는 출시 승인이 아니다.
 
+태그 게시 경로는 기존 기술 gate와 전체 수동 RC의 성공 기록을 태그의 정확한 commit SHA로 각각 조회하고, 실행 identity·상태·결론과 `namesApprovedByOwner`를 검사한 뒤에만 게시 flag를 켠다. 이름 override는 dry-run에만 허용한다. 이 검사는 G1~G9 독립 검토·소유자 승인 및 GitHub environment 승인 자체를 대체하지 않는다.
+
 이 연결은 실행 지점만 제공한다. 해당 main SHA의 workflow 성공, artifact의 source SHA, 독립 검증 및 1.0 출시는 별도 증거가 필요하다.
 
 ## 실행 기록 (2026-10-18)
