@@ -443,6 +443,53 @@ The neutral service policy regression declares `Record.publicVoteCount` in `crat
 
 조회 캐시(DATA-22, 결정 기록 `plan-docs/decisions/DATA-22-server-query-cache-2026-12-26-claude.md`): 서버는 조회 결과 캐시를 두지 않는다. 채택한 DB의 외부 쓰기, 다른 인스턴스, 정책이 읽는 다른 표의 권한 변경, `now`를 쓰는 정책은 서버가 무효화 시점을 알 수 없어 다른 actor 유출과 stale을 배제할 수 없기 때문이다. 모든 JSON 응답은 `cache-control: private, no-store`이고 `cache` 선언은 정의에서 거절된다. TypeScript의 일반 `client.read`는 클라이언트 인스턴스별 SDK 캐시를 사용한다. `/read` 응답의 `deps`(결과가 의존하는 resource)와 `maxAgeMs`(최대 1초, `now` 정책은 0, 토큰 잔여 수명 이하)를 따르며, 같은 클라이언트의 쓰기 태그와 actor 전환으로 무효화된다. 다른 SDK 인스턴스나 외부 쓰기는 알 수 없다. 직전에 다른 클라이언트가 변경한 결과를 확인할 때는 새 `connect(...)`로 만든 TypeScript 클라이언트에서 읽으면 이전 인스턴스의 로컬 캐시를 사용하지 않는다. 이는 서버가 반환한 읽기 결과를 얻는 방법이며 분산 캐시 무효화나 모든 동시 쓰기에 대한 최신성 보장은 아니다.
 
+### Opt-in typed Python window request sidecar
+
+The standard Python window helper accepts dictionary request options and
+continues to validate them at runtime. For statically typed partition keys,
+their declared value types (including nullable fields and generated resource ID
+aliases), and the names of ranking-only windows, opt into a separate local
+module generated from the same definition and ID wire:
+
+```sh
+aip service gen app.aip --wire decimal --lang python --out bindings.py
+aip service gen app.aip --wire decimal --lang python --window-requests --binding-import bindings --out windows.py
+```
+
+For an exposed ordinary Event window with nullable `sector: Sector?` and
+`label: Text?` partitions, a ranking window `top` and cumulative window
+`running`:
+
+```python
+from aip_sdk import connect
+from bindings import CONTRACT_FINGERPRINT, SectorId
+from windows import window_event
+
+client = connect(base, token, CONTRACT_FINGERPRINT)
+rows = window_event(
+    client, window=["top", "running"], select=["id", "sector", "label"],
+    partition={"sector": SectorId("1"), "label": None}, rank_at_most={"top": 2},
+)
+```
+
+Use the generated resource ID alias from the matching binding (with the safe
+numeric ID wire, the underlying literal is an integer). TypedDict keys are
+optional independently of nullable values; omitting a partition key and
+selecting its explicit null bucket are different. The sidecar types the union
+of all declared partition keys for that resource, matching the existing
+TypeScript typed request scope. Runtime validation still rejects a partition
+key outside the intersection of selected windows, an unselected ranking
+window, invalid scalar formats/ranges, invalid limits and other invalid
+requests. No new query feature or permission is introduced; the helper
+delegates directly to the existing generated window function.
+
+This Python-only `aip-window-request-sidecar/1` option checks the imported
+normal binding fingerprint. It cannot replace the normal binding or be used
+with `--aggregate-requests`, `--write-requests`, or `--read-only`;
+`--binding-import` is required. TypeScript already exposes typed window
+request options and does not need this sidecar. Default generated output,
+contract fingerprints and runtime semantics remain unchanged.
+
 ### Opt-in ordinary create request sidecar (existing server domain)
 
 Discover the corresponding typed request structure before authoring a client:
