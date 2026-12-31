@@ -76,7 +76,7 @@ print(json.dumps(out))
    const source=sc.kind==="direct"?"${S}.observation o":"${S}.route r LEFT JOIN ${S}.observation o ON o.id=r.observation_id";
    const row=sc.kind==="direct"?"json_build_object('id',o.id::text,'label',o.label,'occurred',o.occurred)":"json_build_object('id',r.id::text,'label',r.label,'observation',CASE WHEN o.id IS NULL THEN NULL ELSE json_build_object('id',o.id::text,'label',o.label,'occurred',o.occurred) END)";
    const idCol=sc.kind==="direct"?"o.id":"r.id";
-   const expected=JSON.parse(f.sql("SELECT json_agg("+row+" ORDER BY o.occurred "+order+","+idCol+" ASC) FROM "+source));
+   const expected=JSON.parse(f.sql("SET TIME ZONE 'UTC'; SELECT json_agg("+row+" ORDER BY o.occurred "+order+","+idCol+" ASC) FROM "+source).split("\n").at(-1));
    const query={read:sc.resource,select:sc.select,sort:[{field:sc.field,dir},{field:"id",dir:"asc"}],limit:20};
    const full=await client.read(query);assert.deepEqual(full.rows.map(x=>canon(x,sc.kind)),expected);
    assert.deepEqual(py([{helper:sc.helper,query}]),[{ok:true,rows:expected}]);
