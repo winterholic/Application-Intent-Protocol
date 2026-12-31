@@ -102,6 +102,7 @@ jobs:
           product/tests/ordinary-report-utc-boundary-native.test.mjs
           product/tests/ordinary-decimal-report-precision-native.test.mjs
           product/tests/ordinary-generated-decimal-aggregate-native.test.mjs
+          product/tests/ordinary-write-sidecar-native.test.mjs
           product/tests/ordinary-counter-int8-native.test.mjs
           product/tests/ordinary-adopted-read-ranges-native.test.mjs
           product/tests/ordinary-reference-publication-native.test.mjs

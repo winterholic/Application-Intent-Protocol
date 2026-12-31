@@ -26,7 +26,7 @@ fn scalar(facts: &Value, ty: &str) -> Result<WireType, &'static str> {
     Ok(t)
 }
 
-fn py_type(facts: &Value, t: &WireType) -> String {
+pub(crate) fn py_type(facts: &Value, t: &WireType) -> String {
     if let Base::Id { resource, .. } = &t.base {
         let name = format!("_binding.{resource}Id");
         if t.nullable {
@@ -39,7 +39,7 @@ fn py_type(facts: &Value, t: &WireType) -> String {
     }
 }
 
-fn import_valid(module: &str) -> bool {
+pub(crate) fn import_valid(module: &str) -> bool {
     const KEYWORDS: &[&str] = &[
         "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except",
         "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while",
@@ -52,7 +52,7 @@ fn import_valid(module: &str) -> bool {
     })
 }
 
-fn py_union(items: &[String]) -> String {
+pub(crate) fn py_union(items: &[String]) -> String {
     match items.len() {
         0 => "NoReturn".into(),
         1 => items[0].clone(),

@@ -1,0 +1,108 @@
+// Real compiler and pinned language typecheckers for opt-in ordinary creates.
+import assert from "node:assert/strict";
+import {spawnSync} from "node:child_process";
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join,resolve} from "node:path";
+import {test} from "node:test";
+import {source} from "./fixtures/ordinary-write-sidecar-source.mjs";
+const root=resolve(import.meta.dirname,"../..");
+const binary=resolve(process.env.AIP_BIN || resolve(root,process.env.CARGO_TARGET_DIR || "target","debug/aip"));
+const baseline=process.env.AIP_BASELINE_BIN;
+const tsc=process.env.AIP_TSC || join(root,"product/sdk-toolchain/node_modules/.bin/tsc");
+const typeRoots=process.env.AIP_TS_TYPE_ROOTS || join(root,"product/sdk-toolchain/node_modules/@types");
+const sdk=process.env.AIP_INSTALLED_TS_SDK || join(root,"product/sdk/index.ts");
+const pythonSdk=process.env.AIP_INSTALLED_PY_SDK || join(root,"product/python");
+const env=Object.fromEntries(["PATH","HOME","TMPDIR","LANG","UV_OFFLINE"].filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]]));
+const mypy=process.env.AIP_MYPY ? [process.env.AIP_MYPY] : spawnSync("mypy",["--version"],{env,encoding:"utf8"}).status===0 ? ["mypy"] : ["uv","run","--no-project","--with","mypy==2.4.0","mypy"];
+function invoke(program,args,cwd,extra={}){
+ const r=spawnSync(program,args,{cwd,env:{...env,...extra},encoding:"utf8",timeout:120000,maxBuffer:8*1024*1024});assert.ifError(r.error);assert.equal(r.signal,null);return r;
+}
+function ok(r){assert.equal(r.status,0,r.stdout+r.stderr);return r.stdout;}
+function gen(dir,app,wire,lang,out,sidecar=false,bin=binary){
+ const args=["service","gen",app,"--wire",wire,"--lang",lang,"--out",out];
+ if(lang==="ts")args.push("--sdk-import",sdk);
+ if(sidecar)args.push("--write-requests","--binding-import",lang==="ts"?"./binding.ts":"binding");
+ return JSON.parse(ok(invoke(bin,args,dir)));
+}
+for(const wire of ["decimal","safe"])test("ordinary write sidecar typed Time/Url and omission ("+wire+")",{timeout:240000},()=>{
+ const dir=mkdtempSync(join(tmpdir(),"aip-write-sidecar-"));
+ try{
+  const app=join(dir,"app.aip");writeFileSync(app,source);
+  for(const [lang,ext] of [["ts","ts"],["python","py"]]){
+   const normal=gen(dir,app,wire,lang,join(dir,"binding."+ext));
+   const bytes=readFileSync(join(dir,"binding."+ext));
+   const sidecar=gen(dir,app,wire,lang,join(dir,"write."+ext),true);
+   assert.equal(sidecar.writeSidecarVersion,"aip-ordinary-write-sidecar/1");assert.equal(sidecar.fingerprint,normal.fingerprint);
+   assert.deepEqual(readFileSync(join(dir,"binding."+ext)),bytes);
+   gen(dir,app,wire,lang,join(dir,"binding-repeat."+ext));assert.deepEqual(readFileSync(join(dir,"binding-repeat."+ext)),bytes);
+   if(baseline){gen(dir,app,wire,lang,join(dir,"binding-baseline."+ext),false,baseline);assert.deepEqual(readFileSync(join(dir,"binding-baseline."+ext)),bytes);}
+   const generated=readFileSync(join(dir,"write."+ext),"utf8");assert.doesNotMatch(generated,/"Plain"|"Hidden"/);
+  }
+  const tsPrelude=`import {connect} from ${JSON.stringify(sdk)};\nimport {contract} from "./binding.ts";\nimport type {Id} from "./binding.ts";\nimport {createOrdinary} from "./write.ts";\nconst c=connect("http://aip.test",null,contract);\ndeclare const owner:Id<"Editor">;declare const folder:Id<"Folder">;\n`;
+  const tsGood=`createOrdinary(c,{create:"Draft",values:{title:"x",owner,occurred:"2026-12-31T03:00:00Z",link:"https://example.test",fallback:null}});\ncreateOrdinary(c,{create:"Draft",values:{title:"x",owner,folder,occurred:"2026-12-31T03:00:00Z",link:"https://example.test",priority:3,memo:null}},{key:"ordinary"});\n`;
+  const tsBad=[
+    'createOrdinary(c,{create:"Draft",values:{owner,occurred:"2026-12-31T03:00:00Z",link:"https://example.test"}});',
+    'createOrdinary(c,{create:"Draft",values:{title:"x",owner,link:"https://example.test"}});',
+    'createOrdinary(c,{create:"Draft",values:{title:"x",owner,occurred:5,link:"https://example.test"}});',
+    'createOrdinary(c,{create:"Draft",values:{title:"x",owner,occurred:"2026-12-31T03:00:00Z",link:3}});',
+    'createOrdinary(c,{create:"Draft",values:{title:"x",owner,occurred:"2026-12-31T03:00:00Z",link:"https://example.test",priority:null}});',
+    'createOrdinary(c,{create:"Draft",values:{title:"x",owner:folder,occurred:"2026-12-31T03:00:00Z",link:"https://example.test"}});',
+    'createOrdinary(c,{create:"Draft",values:{title:"x",owner,occurred:"2026-12-31T03:00:00Z",link:"https://example.test",bogus:true}});',
+    'createOrdinary(c,{create:"Plain",values:{label:"x"}});'
+  ];
+  writeFileSync(join(dir,"ok.ts"),tsPrelude+tsGood);
+  writeFileSync(join(dir,"bad.ts"),tsPrelude+tsBad.join("\n")+"\n");
+  const args=["--noEmit","--strict","--target","esnext","--module","nodenext","--moduleResolution","nodenext","--allowImportingTsExtensions","--skipLibCheck","--pretty","false","--typeRoots",typeRoots];
+  ok(invoke(tsc,[...args,"ok.ts"],dir));
+  const tsNegative=invoke(tsc,[...args,"bad.ts"],dir);assert.notEqual(tsNegative.status,0);
+  const lines=[...tsNegative.stdout.matchAll(/^bad\.ts\((\d+),\d+\): error:/gm)].map(m=>Number(m[1]));
+  assert.deepEqual([...new Set(lines)].sort((a,b)=>a-b),tsBad.map((_,i)=>tsPrelude.split("\n").length+i),tsNegative.stdout);
+  const pyPrelude=`from aip_sdk import Client\nfrom binding import EditorId, FolderId\nfrom write import create_ordinary\ndef probe(c: Client, owner: EditorId, folder: FolderId) -> None:\n`;
+  const pyGood=[
+    'create_ordinary(c,{"create":"Draft","values":{"title":"x","owner":owner,"occurred":"2026-12-31T03:00:00Z","link":"https://example.test","fallback":None}})',
+    'create_ordinary(c,{"create":"Draft","values":{"title":"x","owner":owner,"folder":folder,"occurred":"2026-12-31T03:00:00Z","link":"https://example.test","priority":3,"memo":None}},key="ordinary")'
+  ];
+  const pyBad=[
+    'create_ordinary(c,{"create":"Draft","values":{"owner":owner,"occurred":"2026-12-31T03:00:00Z","link":"https://example.test"}})',
+    'create_ordinary(c,{"create":"Draft","values":{"title":"x","owner":owner,"link":"https://example.test"}})',
+    'create_ordinary(c,{"create":"Draft","values":{"title":"x","owner":owner,"occurred":5,"link":"https://example.test"}})',
+    'create_ordinary(c,{"create":"Draft","values":{"title":"x","owner":owner,"occurred":"2026-12-31T03:00:00Z","link":3}})',
+    'create_ordinary(c,{"create":"Draft","values":{"title":"x","owner":owner,"occurred":"2026-12-31T03:00:00Z","link":"https://example.test","priority":None}})',
+    'create_ordinary(c,{"create":"Draft","values":{"title":"x","owner":folder,"occurred":"2026-12-31T03:00:00Z","link":"https://example.test"}})',
+    'create_ordinary(c,{"create":"Draft","values":{"title":"x","owner":owner,"occurred":"2026-12-31T03:00:00Z","link":"https://example.test","bogus":True}})',
+    'create_ordinary(c,{"create":"Plain","values":{"label":"x"}})'
+  ];
+  writeFileSync(join(dir,"ok.py"),pyPrelude+pyGood.map(x=>"    "+x).join("\n")+"\n");
+  writeFileSync(join(dir,"bad.py"),pyPrelude+pyBad.map(x=>"    "+x).join("\n")+"\n");
+  const pyargs=[...mypy.slice(1),"--strict","--follow-imports=silent","--no-incremental","--cache-dir",join(dir,"mypy-cache")];
+  const pyenv={MYPYPATH:pythonSdk};
+  ok(invoke(mypy[0],[...pyargs,"binding.py","write.py","ok.py"],dir,pyenv));
+  const pyNegative=invoke(mypy[0],[...pyargs,"bad.py"],dir,pyenv);assert.equal(pyNegative.status,1,pyNegative.stdout+pyNegative.stderr);
+  const pyLines=[...pyNegative.stdout.matchAll(/^bad\.py:(\d+): error:/gm)].map(m=>Number(m[1]));
+  assert.deepEqual([...new Set(pyLines)].sort((a,b)=>a-b),pyBad.map((_,i)=>pyPrelude.split("\n").length+i),pyNegative.stdout);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+test("ordinary write sidecar explicit flags, empty definitions and mismatched pairing",{timeout:120000},()=>{
+ const dir=mkdtempSync(join(tmpdir(),"aip-write-sidecar-pair-"));
+ try{
+  const app=join(dir,"app.aip");writeFileSync(app,source);
+  const empty=join(dir,"empty.aip");writeFileSync(empty,"actor principal\nresource Item { fields { id: Id } rows read when true }\n");
+  for(const flags of [
+   ["--write-requests"],["--binding-import","./binding.ts"],
+   ["--write-requests","--binding-import","./binding.ts","--read-only"],
+   ["--write-requests","--aggregate-requests","--binding-import","./binding.ts"]
+  ]){const r=invoke(binary,["service","gen",app,"--out",join(dir,"invalid.ts"),...flags],dir);assert.equal(r.status,2,r.stderr);}
+  const invalid=invoke(binary,["service","gen",app,"--out",join(dir,"bad.py"),"--lang","python","--write-requests","--binding-import","./binding.py"],dir);
+  assert.equal(invalid.status,1);assert.equal(JSON.parse(invalid.stderr).code,"BAD_SDK_IMPORT");
+  for(const [lang,ext] of [["ts","ts"],["python","py"]]){
+   gen(dir,empty,"decimal",lang,join(dir,"binding."+ext));gen(dir,empty,"decimal",lang,join(dir,"write."+ext),true);
+   assert.doesNotMatch(readFileSync(join(dir,"write."+ext),"utf8"),/OrdinaryCreateRequest|createOrdinary|create_ordinary/);
+   const program=lang==="ts"?["node",["--input-type=module","-e","await import('./write.ts')"]]:["python3",["-c","import write"]];
+   const pyenv=lang==="python"?{PYTHONPATH:pythonSdk,PYTHONDONTWRITEBYTECODE:"1"}:{};
+   ok(invoke(program[0],program[1],dir,pyenv));
+   gen(dir,empty,"safe",lang,join(dir,"binding."+ext));
+   const mismatch=invoke(program[0],program[1],dir,pyenv);assert.notEqual(mismatch.status,0);assert.match(mismatch.stderr,/Write sidecar and binding fingerprint differ/);
+  }
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
