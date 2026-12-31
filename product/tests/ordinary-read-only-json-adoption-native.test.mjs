@@ -16,6 +16,8 @@ actor Operator
 resource Observation {
  fields { id: Id; label: Text; metadata: Json; annotation: Json? }
  rows read when true
+ transition relabel { from true; allow true; patch label }
+ expose apply relabel { target id; bulk maxRows 1 }
  expose read { select id,label,metadata,annotation; filter metadata.eq,annotation.isNull; sort id; budget { rows 12; depth 1; deadline 2s; cost 1000 } }
 }
 `;
@@ -74,7 +76,11 @@ async function adopt(f){
    definition.replace("metadata: Json;","metadata: Text;"),
    definition.replace("metadata: Json;","metadata: Json?;"),
    definition.replace("metadata: Json;","metadata: Json default database;"),
-   definition.replace(" expose read {"," transition edit { from true; allow true; patch metadata }\n expose apply edit { target id; bulk maxRows 1 }\n expose read {")
+   definition.replace(" expose read {"," transition edit { from true; allow true; patch metadata }\n expose apply edit { target id; bulk maxRows 1 }\n expose read {"),
+   definition.replace(" expose read {"," expose create { allow true; fields label, metadata, annotation }\n expose read {"),
+   definition.replace(" expose read {"," expose create { allow true; fields label, metadata, annotation }\n expose compose { bulk maxRows 1; create Observation from label, metadata, annotation }\n expose read {"),
+   definition.replace(" expose read {"," transition snapshot { from true; allow true; to label = label; create Observation { label = label; metadata = metadata; annotation = annotation } }\n expose apply snapshot { target id; bulk maxRows 1 }\n expose read {"),
+   definition.replace(" expose read {"," transition copyNote { from true; allow true; to label = label; update Observation where id = this.id { metadata = this.metadata } }\n expose apply copyNote { target id; bulk maxRows 1 }\n expose read {")
   ];
   for(const [i,variant] of variants.entries()){
    const path=join(f.dir,"mismatch-"+i+".aip");writeFileSync(path,variant);
@@ -95,7 +101,7 @@ async function adopt(f){
     const before=psql("SELECT pg_catalog.format_type(a.atttypid,a.atttypmod)||':'||COALESCE(pg_catalog.pg_get_expr(d.adbin,d.adrelid),'') FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid='"+bad+".observation'::regclass AND a.attname='metadata'");
     const badConfig=join(f.dir,"bad-config.json"),badMapping=join(f.dir,"bad-mapping.json");
     writeFileSync(badConfig,JSON.stringify(settings));
-    const inspect=["introspect","--config",badConfig,"--source-schema",bad,"--out",join(f.dir,"bad-draft.aip"),"--mapping-out",join(f.dir,"bad-discovered.json")];
+    const inspect=["introspect","--config",badConfig,"--source-schema",bad,"--out",join(f.dir,bad+"-draft.aip"),"--mapping-out",join(f.dir,bad+"-discovered.json")];
     if(introspectionRefuses)refuse(...inspect);else assert.equal(aip(...inspect).ok,true);
     writeFileSync(badMapping,JSON.stringify({...originalMapping,schema:bad}));
     writeFileSync(badConfig,JSON.stringify({...settings,external_mapping:badMapping}));
@@ -103,6 +109,28 @@ async function adopt(f){
     assert.equal(psql("SELECT pg_catalog.format_type(a.atttypid,a.atttypmod)||':'||COALESCE(pg_catalog.pg_get_expr(d.adbin,d.adrelid),'') FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid='"+bad+".observation'::regclass AND a.attname='metadata'"),before);
    }finally{psql("DROP SCHEMA "+bad+" CASCADE");}
   }
+  // A nullable Json omitted from create fields would still receive implicit
+  // SQL NULL. Permit the read-only plan but refuse creating the same resource,
+  // including compose, without assigning Json explicitly.
+  const nullableSrc="aip_src_"+randomUUID().replaceAll("-","").slice(0,20);
+  assert.equal(psql("SELECT count(*) FROM pg_namespace WHERE nspname='"+nullableSrc+"'"),"0");
+  psql("BEGIN; CREATE SCHEMA "+nullableSrc+"; CREATE TABLE "+nullableSrc+".operator(id bigint PRIMARY KEY); CREATE TABLE "+nullableSrc+".observation(id bigserial PRIMARY KEY,label text NOT NULL,metadata jsonb,annotation jsonb); COMMIT;");
+  try{
+   const nullableMapping=join(f.dir,"nullable-mapping.json"),nullableConfig=join(f.dir,"nullable-config.json"),nullableApp=join(f.dir,"nullable-read.aip");
+   writeFileSync(nullableMapping,JSON.stringify({...originalMapping,schema:nullableSrc}));
+   writeFileSync(nullableConfig,JSON.stringify({...settings,external_mapping:nullableMapping}));
+   const readOnly=definition.replace("metadata: Json;","metadata: Json?;");
+   writeFileSync(nullableApp,readOnly);assert.equal(aip("check",nullableApp).ok,true);
+   assert.deepEqual(aip("adopt-external",nullableApp,"--config",nullableConfig).businessDDL,[]);assert.equal(namespaceCount(),"0");
+   for(const [i,variant] of [
+    readOnly.replace(" expose read {"," expose create { allow true; fields label }\n expose read {"),
+    readOnly.replace(" expose read {"," expose create { allow true; fields label }\n expose compose { bulk maxRows 1; create Observation from label }\n expose read {")
+   ].entries()){
+    const path=join(f.dir,"nullable-create-"+i+".aip");writeFileSync(path,variant);
+    assert.equal(aip("check",path).ok,true);
+    refuse("adopt-external",path,"--config",nullableConfig);
+   }
+  }finally{psql("DROP SCHEMA "+nullableSrc+" CASCADE");}
   const plan=aip("adopt-external",f.appPath,"--config",config);
   assert.deepEqual(plan.businessDDL,[]);attempted=true;
   assert.equal(aip("adopt-external",f.appPath,"--config",config,"--apply",plan.digest).ok,true);
@@ -143,6 +171,12 @@ print(json.dumps(out))
   assert.deepEqual(py,expected);
   assert.deepEqual(expected.map(rows=>rows.map(r=>r.id)),[["1","2","3","4","5"],["1","2"],["3"],["4"],["1","4","5"]]);
   assert.deepEqual(snapshot(),before);assert.equal(psql("SELECT count(*) FROM "+env.schema+".aip_idem"),"0");assert.equal(psql("SELECT count(*) FROM "+env.infra+".aip_audit"),"0");env.structureUnchanged();
-  console.log(JSON.stringify({wire,profile,fingerprint:f.fingerprint,matched:expected.map(rows=>rows.map(r=>r.id)),rows:before,businessWriteCount:0,mappingRefusals:profile==="adopted"?8:0}));
+  // Explicit ordinary non-Json update remains usable; preceding reads wrote nothing.
+  const changed=await client.apply({apply:"Observation.relabel",target:{ids:[wire==="safe"?2:"2"]},values:{label:"east-reviewed"}},{key:"relabel"});
+  assert.equal(changed.ok,true,JSON.stringify(changed));
+  const after=before.map(r=>r.id==="2"?{...r,label:"east-reviewed"}:r);
+  assert.deepEqual(snapshot(),after);assert.deepEqual(canonical((await client.read(base)).rows),after);
+  assert.equal(psql("SELECT count(*) FROM "+env.schema+".aip_idem"),"1");assert.equal(psql("SELECT count(*) FROM "+env.infra+".aip_audit"),"1");env.structureUnchanged();
+  console.log(JSON.stringify({wire,profile,fingerprint:f.fingerprint,matched:expected.map(rows=>rows.map(r=>r.id)),rows:before,readOnlyBusinessWriteCount:0,ordinaryRelabel:changed.changed,mappingRefusals:profile==="adopted"?14:0}));
  }finally{try{await cleanup();}finally{await f.stop();}}
 });

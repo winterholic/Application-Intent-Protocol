@@ -296,11 +296,13 @@ async fn validate(db: &impl GenericClient, target: &str, facts: &Value, mapping:
             let expected = if field == "id" || sqlgen::ref_target(base).is_some() { spike_v2_read::id_wire::id_cast(facts, base) } else { base };
             let ok = if expected == "Json" {
                 // Existing opaque read-only Json only; do not adopt SQL json,
-                // implicit/default-backed writes, or encrypted fields.
+                // resource creation (including implicit NULL), field assignments,
+                // default-backed writes, or encrypted fields.
                 col.ty == "jsonb"
                     && col.default.is_none()
                     && fd["databaseDefault"] != true
                     && fd.get("encrypted").is_none()
+                    && !footprint.creates(res)
                     && !footprint.assigns(res, field)
             } else if let Some(decimal) = spike_v2_read::scalar::decimal_type(expected) {
                 // A declared Decimal must match the exact physical precision
