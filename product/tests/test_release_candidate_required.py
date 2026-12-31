@@ -304,6 +304,22 @@ class WorkflowStructureTest(unittest.TestCase):
                 self.assertTrue((WORKFLOWS / file).exists(), file)
                 self.assertIn("workflow_call:", trigger_block(read(file), "workflow_call"), file)
 
+
+    def test_independent_native_receipt_migration_remains_in_the_required_order_lane(self):
+        candidate = read("release-candidate.yml")
+        self.assertIn("uses: ./.github/workflows/flaskbb-post-order.yml",
+                      job_block(candidate, "flaskbb-post-order"))
+        block = job_block(read("flaskbb-post-order.yml"), "native-order")
+        step = re.search(r"(?m)^      - name:[^\n]+\n        id: active-native-ordering\n(?:        [^\n]+\n?)*", block)
+        self.assertIsNotNone(step)
+        command = step.group()
+        self.assertIn("run: node --test --test-concurrency=1", command)
+        self.assertNotIn("continue-on-error:", command)
+        for test in ("ordinary-artifact-projection-native.test.mjs",
+                     "ordinary-receipt-ledger-native.test.mjs", "ordinary-receipt-import-native.test.mjs",
+                     "ordinary-depot-reconciliation-native.test.mjs"):
+            self.assertEqual(command.count(f"product/tests/{test}"), 1, test)
+
     def test_tag_publication_requires_both_fixed_sha_workflows_before_publish_output(self):
         block = job_block(read("release.yml"), "verify")
         self.assertIn('--workflow aip-release-gate.yml --commit "$GITHUB_SHA"', block)

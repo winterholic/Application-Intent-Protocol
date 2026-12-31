@@ -45,6 +45,7 @@ for(const wire of ["decimal","safe"]) test(`independent field receipt migration 
       const plan=JSON.parse(run(binary,args));
       assert.equal(plan.ok,true,JSON.stringify(plan));
       assert.equal(plan.blocked,false,JSON.stringify(plan));
+      assert.equal(plan.requiresReview,true,JSON.stringify(plan));
       assert.match(plan.digest,/^[a-f0-9]{64}$/u);
       assert.notEqual(plan.oldDigest,plan.newDigest);
       assert.equal(columns(sql),"0","preview cannot apply columns");
