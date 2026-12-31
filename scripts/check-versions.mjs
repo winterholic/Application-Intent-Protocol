@@ -126,28 +126,15 @@ if (options["npm-tarball"]) {
     fail(`npm tarball 검사 실패: ${error.message}`);
   }
 }
-if (options.wheel) {
+if (options.wheel || options.sdist) {
   try {
-    const members = sh("unzip", ["-Z1", options.wheel]).split("\n").filter(Boolean);
-    const metadataName = members.find((name) => /\.dist-info\/METADATA$/u.test(name));
-    const metadata = sh("unzip", ["-p", options.wheel, metadataName]);
-    if (!new RegExp(`^Name: ${config.pypiDistribution}$`, "mu").test(metadata)) fail(`wheel METADATA Name이 ${config.pypiDistribution}이 아닙니다`);
-    if (!new RegExp(`^Version: ${pyVersion.replace(/\./gu, "\\.")}$`, "mu").test(metadata)) fail(`wheel METADATA Version이 ${pyVersion}이 아닙니다`);
-    if (!members.some((name) => /\.dist-info\/licenses\/LICENSE$/u.test(name))) fail("wheel에 LICENSE가 없습니다");
-    if (!/^Description-Content-Type:/mu.test(metadata) || !metadata.includes("# AIP Python SDK")) fail("wheel METADATA에 README(long_description)가 없습니다");
-    if (!members.includes(`${config.pythonImport}/py.typed`)) fail("wheel에 py.typed가 없습니다");
+    const args = [resolve(repoRoot, "scripts/verify-python-distribution.py"), "--name", config.pypiDistribution,
+      "--version", pyVersion, "--module", config.pythonImport];
+    if (options.wheel) args.push("--wheel", options.wheel);
+    if (options.sdist) args.push("--sdist", options.sdist);
+    sh(process.env.PYTHON || "python3", args);
   } catch (error) {
-    fail(`wheel 검사 실패: ${error.message}`);
-  }
-}
-if (options.sdist) {
-  try {
-    const listing = sh("tar", ["-tzf", options.sdist]).split("\n").filter(Boolean);
-    for (const required of ["LICENSE", "README.md", "pyproject.toml"]) {
-      if (!listing.some((name) => name.endsWith(`/${required}`) && name.split("/").length === 2)) fail(`sdist에 ${required}가 없습니다`);
-    }
-  } catch (error) {
-    fail(`sdist 검사 실패: ${error.message}`);
+    fail(`Python 배포 검사 실패: ${error.message}`);
   }
 }
 

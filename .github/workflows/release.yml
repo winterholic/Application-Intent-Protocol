@@ -409,8 +409,10 @@ jobs:
           mkdir pypi-dist
           wheel="dist/$(node product/tools/version.mjs wheel-file)"
           test -f "$wheel"
-          cp "$wheel" pypi-dist/
-          cp dist/*-"$(node product/tools/version.mjs python-version)".tar.gz pypi-dist/
+          sdist="${wheel%-py3-none-any.whl}.tar.gz"
+          test -f "$sdist"
+          node scripts/check-versions.mjs --wheel "$wheel" --sdist "$sdist"
+          cp "$wheel" "$sdist" pypi-dist/
           ls pypi-dist
       # 장기 토큰 없이 OIDC trusted publishing만 쓴다. PyPI 쪽 trusted publisher는 workflow release.yml, environment release로 등록한다.
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

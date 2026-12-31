@@ -124,6 +124,10 @@ for (const name of [releaseConfig({}).pypiDistribution, "Neutral.Probe_SDK"]) {
     assert.equal(made.status, 0, made.stderr);
     const installedPython = join(venv, "bin/python");
     const wheel = wheelFileName(name);
+    const inspection = runPython([join(repo, "scripts/verify-python-distribution.py"), "--name", name,
+      "--version", pythonVersion(workspaceVersion()), "--module", "aip_sdk", "--wheel", join(dist, wheel),
+      "--sdist", join(dist, wheel.replace(/-py3-none-any\.whl$/u, ".tar.gz"))]);
+    assert.equal(inspection.status, 0, inspection.stderr);
     const installed = spawnSync(installedPython, ["-m", "pip", "install", "--no-index", "--no-deps", join(dist, wheel)], { cwd: dir, encoding: "utf8", env: { ...process.env, ...packageEnv } });
     assert.equal(installed.status, 0, installed.stderr);
     const verified = spawnSync(installedPython, ["-I", "-c", assertArtifacts, dist, name, wheel, pythonVersion(workspaceVersion())], { cwd: dir, encoding: "utf8", env: { ...process.env, ...packageEnv } });

@@ -18,7 +18,7 @@ function sandbox(t) {
     cpSync(join(repo, name), join(root, name), { recursive: true });
   };
   for (const name of [
-    "Cargo.toml", "Cargo.lock", "prototype/Cargo.lock", "LICENSE", "COMPATIBILITY.md", "scripts/check-versions.mjs", "product/tools/version.mjs",
+    "Cargo.toml", "Cargo.lock", "prototype/Cargo.lock", "LICENSE", "COMPATIBILITY.md", "scripts/check-versions.mjs", "scripts/verify-python-distribution.py", "product/tools/version.mjs",
     "product/release.config.json", "product/python/pyproject.toml", "product/python/README.md", "product/python/LICENSE", "product/python/aip_sdk/__init__.py", "product/sdk/version.ts",
     "crates/aip-protocol/src/lib.rs", "crates/aip-ir/src/lib.rs",
   ]) copy(name);
