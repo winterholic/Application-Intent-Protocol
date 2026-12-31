@@ -1,0 +1,14 @@
+// Ordinary inspection lot readiness, one business rule reused by count and transition.
+actor Inspector
+resource Inspector { fields { id: Id } rows read when true }
+predicate ready(l: Lot) = l.reviewed = true and l.score >= 60 and l.state = "open"
+access lotObservation(a: Inspector) = true
+resource Lot {
+ fields { id: Id; label: Text(1..30); score: Int(0..100); reviewed: Bool; state: Text(1..20) }
+ rows read when true
+ expose read { select id,label,score,reviewed,state; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+ aggregate readyCount: Int { source Lot; sourceAccess lotObservation(actor); where ready(this); callerFilter none; rowOutput none; release count }
+ expose aggregate readyCount
+ transition complete { from ready(this); allow actor != null; to state = "done" }
+ expose apply complete { target id; bulk maxRows 2 }
+}
