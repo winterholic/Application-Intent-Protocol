@@ -1,0 +1,335 @@
+Exact final linked source 3c2cd94786f9c69f40e69b425aac43050a7adbe4 tree 09808e69fbc4509b196ccdd79858d0508e2a92a6
+CLI SHA256 af80db0f733d15e1b49ebcaa41e3db786cd7dca374e31befd3b5bb544b1ec5ad
+
+ACTUAL BASELINE
+{"wire":"decimal","profile":"managed","fingerprint":"a1705700f7a5f5fdfc0aea7522a9bdc8cd55cc8e56f5d4873dbe5b916713e780","matched":[["1","2","3","4","5"],["1","2"],["3"],["4"],["1","4","5"]],"rows":[{"id":"1","label":"north","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":null},{"id":"2","label":"east","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":{"remark":"reviewed"}},{"id":"3","label":"south","metadata":[1,"ice",false],"annotation":["manual"]},{"id":"4","label":"west","metadata":true,"annotation":null},{"id":"5","label":"station","metadata":"clear","annotation":null}],"businessWriteCount":0}
+✔ ordinary read-only opaque Json managed (decimal) (1330.02349ms)
+✖ ordinary read-only opaque Json adopted (decimal) (376.168009ms)
+{"wire":"safe","profile":"managed","fingerprint":"4d61603142b8b572483dd9ec250848f479484fa0b0094a68e9ec26a5bb7f5672","matched":[["1","2","3","4","5"],["1","2"],["3"],["4"],["1","4","5"]],"rows":[{"id":"1","label":"north","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":null},{"id":"2","label":"east","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":{"remark":"reviewed"}},{"id":"3","label":"south","metadata":[1,"ice",false],"annotation":["manual"]},{"id":"4","label":"west","metadata":true,"annotation":null},{"id":"5","label":"station","metadata":"clear","annotation":null}],"businessWriteCount":0}
+✔ ordinary read-only opaque Json managed (safe) (965.085151ms)
+✖ ordinary read-only opaque Json adopted (safe) (374.313065ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 2
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3277.18954
+
+✖ failing tests:
+
+test at product/tests/ordinary-read-only-json-adoption-native.test.mjs:76:81
+✖ ordinary read-only opaque Json adopted (decimal) (376.168009ms)
+  AssertionError [ERR_ASSERTION]: /workspace/scratch/a5b0dbb5ae2c/handoff-recovery/decimal-candidate-build/aip service introspect --config /tmp/aip-semantic-3coEVY/1c4a4939-a6b8-410e-b388-a513c0a14678/adopt.json --source-schema aip_src_45daadb9788a4d17a2d5 --out /tmp/aip-semantic-3coEVY/1c4a4939-a6b8-410e-b388-a513c0a14678/adopt-draft.aip --mapping-out /tmp/aip-semantic-3coEVY/1c4a4939-a6b8-410e-b388-a513c0a14678/mapping.json failed:
+  
+  {"code":"EXTERNAL_SCHEMA","message":"지원하지 않는 컬럼 타입: observation.metadata (jsonb)","ok":false}
+  
+  
+  1 !== 0
+  
+      at run (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/test-support/service-fixture.mjs:34:10)
+      at aip (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-read-only-json-adoption-native.test.mjs:60:35)
+      at adopt (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-read-only-json-adoption-native.test.mjs:61:23)
+      at TestContext.<anonymous> (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-read-only-json-adoption-native.test.mjs:80:37)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at product/tests/ordinary-read-only-json-adoption-native.test.mjs:76:81
+✖ ordinary read-only opaque Json adopted (safe) (374.313065ms)
+  AssertionError [ERR_ASSERTION]: /workspace/scratch/a5b0dbb5ae2c/handoff-recovery/decimal-candidate-build/aip service introspect --config /tmp/aip-semantic-3coEVY/6fd32250-2c26-4383-9a4b-0e249b3da5a2/adopt.json --source-schema aip_src_168535c1a0534bac9b5e --out /tmp/aip-semantic-3coEVY/6fd32250-2c26-4383-9a4b-0e249b3da5a2/adopt-draft.aip --mapping-out /tmp/aip-semantic-3coEVY/6fd32250-2c26-4383-9a4b-0e249b3da5a2/mapping.json failed:
+  
+  {"code":"EXTERNAL_SCHEMA","message":"지원하지 않는 컬럼 타입: observation.metadata (jsonb)","ok":false}
+  
+  
+  1 !== 0
+  
+      at run (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/test-support/service-fixture.mjs:34:10)
+      at aip (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-read-only-json-adoption-native.test.mjs:60:35)
+      at adopt (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-read-only-json-adoption-native.test.mjs:61:23)
+      at TestContext.<anonymous> (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-read-only-json-adoption-native.test.mjs:80:37)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+
+FIRST CANDIDATE OUTPUT-PATH FIXTURE FAILURE
+{"wire":"decimal","profile":"managed","fingerprint":"a1705700f7a5f5fdfc0aea7522a9bdc8cd55cc8e56f5d4873dbe5b916713e780","matched":[["1","2","3","4","5"],["1","2"],["3"],["4"],["1","4","5"]],"rows":[{"id":"1","label":"north","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":null},{"id":"2","label":"east","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":{"remark":"reviewed"}},{"id":"3","label":"south","metadata":[1,"ice",false],"annotation":["manual"]},{"id":"4","label":"west","metadata":true,"annotation":null},{"id":"5","label":"station","metadata":"clear","annotation":null}],"businessWriteCount":0,"mappingRefusals":0}
+✔ ordinary read-only opaque Json managed (decimal) (1421.379213ms)
+✖ ordinary read-only opaque Json adopted (decimal) (1291.536238ms)
+{"wire":"safe","profile":"managed","fingerprint":"4d61603142b8b572483dd9ec250848f479484fa0b0094a68e9ec26a5bb7f5672","matched":[["1","2","3","4","5"],["1","2"],["3"],["4"],["1","4","5"]],"rows":[{"id":"1","label":"north","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":null},{"id":"2","label":"east","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":{"remark":"reviewed"}},{"id":"3","label":"south","metadata":[1,"ice",false],"annotation":["manual"]},{"id":"4","label":"west","metadata":true,"annotation":null},{"id":"5","label":"station","metadata":"clear","annotation":null}],"businessWriteCount":0,"mappingRefusals":0}
+✔ ordinary read-only opaque Json managed (safe) (944.11885ms)
+✖ ordinary read-only opaque Json adopted (safe) (1121.607994ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 2
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4920.569651
+
+✖ failing tests:
+
+test at product/tests/ordinary-read-only-json-adoption-native.test.mjs:117:81
+✖ ordinary read-only opaque Json adopted (decimal) (1291.536238ms)
+  AssertionError [ERR_ASSERTION]: {"code":"OUTPUT_EXISTS","message":"introspect 출력 파일은 새 경로여야 함","ok":false}
+  + actual - expected
+  
+  + 'OUTPUT_EXISTS'
+  - 'EXTERNAL_SCHEMA'
+  
+      at refuse (file:///workspace/scratch/a5b0dbb5ae2c/aip-json-adoption-candidate-1231/product/tests/ordinary-read-only-json-adoption-native.test.mjs:69:11)
+      at adopt (file:///workspace/scratch/a5b0dbb5ae2c/aip-json-adoption-candidate-1231/product/tests/ordinary-read-only-json-adoption-native.test.mjs:99:29)
+      at TestContext.<anonymous> (file:///workspace/scratch/a5b0dbb5ae2c/aip-json-adoption-candidate-1231/product/tests/ordinary-read-only-json-adoption-native.test.mjs:121:37)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'OUTPUT_EXISTS',
+    expected: 'EXTERNAL_SCHEMA',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at product/tests/ordinary-read-only-json-adoption-native.test.mjs:117:81
+✖ ordinary read-only opaque Json adopted (safe) (1121.607994ms)
+  AssertionError [ERR_ASSERTION]: {"code":"OUTPUT_EXISTS","message":"introspect 출력 파일은 새 경로여야 함","ok":false}
+  + actual - expected
+  
+  + 'OUTPUT_EXISTS'
+  - 'EXTERNAL_SCHEMA'
+  
+      at refuse (file:///workspace/scratch/a5b0dbb5ae2c/aip-json-adoption-candidate-1231/product/tests/ordinary-read-only-json-adoption-native.test.mjs:69:11)
+      at adopt (file:///workspace/scratch/a5b0dbb5ae2c/aip-json-adoption-candidate-1231/product/tests/ordinary-read-only-json-adoption-native.test.mjs:99:29)
+      at TestContext.<anonymous> (file:///workspace/scratch/a5b0dbb5ae2c/aip-json-adoption-candidate-1231/product/tests/ordinary-read-only-json-adoption-native.test.mjs:121:37)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'OUTPUT_EXISTS',
+    expected: 'EXTERNAL_SCHEMA',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+
+FINAL MAPPER UNIT
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-service/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+42 ~ hmac = "0.12.1"
+43 + [lints]
+44 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+42 ~ hmac = "0.12.1"
+43 + [lints]
+   |
+warning: `aip-service` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-test-support/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+15 ~ url = "2"
+16 + [lints]
+17 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+15 ~ url = "2"
+16 + [lints]
+   |
+warning: `aip-test-support` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-execution/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+41 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+42 + [lints]
+43 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+41 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+42 + [lints]
+   |
+warning: `aip-execution` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-test-fault-proxy/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+11 ~ tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "time", "macros"] }
+12 + [lints]
+13 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+11 ~ tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "time", "macros"] }
+12 + [lints]
+   |
+warning: `aip-test-fault-proxy` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-migrate/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+30 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+31 + [lints]
+32 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+30 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+31 + [lints]
+   |
+warning: `aip-migrate` (manifest) generated 1 warning
+   Compiling aip-migrate v1.0.0 (/workspace/scratch/a5b0dbb5ae2c/aip-json-adoption-candidate-1231/crates/aip-migrate)
+    Finished `test` profile [unoptimized] target(s) in 4.85s
+     Running unittests src/lib.rs (/tmp/aip-recovered-target-1231/debug/build/aip-migrate/cdc526577d768267/out/aip_migrate-cdc526577d768267)
+
+running 3 tests
+test external::lock_order_tests::only_physical_jsonb_maps_to_existing_opaque_json ... ok
+test external::lock_order_tests::bounded_postgres_numeric_uses_the_exact_canonical_decimal_domain ... ok
+test external::lock_order_tests::source_locks_are_sorted_by_physical_name_and_deduplicated ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s
+
+
+
+FINAL NEW NATIVE
+{"wire":"decimal","profile":"managed","fingerprint":"ef49a50a2f0b9faff68a8f0d8da2df0cf70f675ba5d77558586a4d16397af4de","matched":[["1","2","3","4","5"],["1","2"],["3"],["4"],["1","4","5"]],"rows":[{"id":"1","label":"north","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":null},{"id":"2","label":"east","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":{"remark":"reviewed"}},{"id":"3","label":"south","metadata":[1,"ice",false],"annotation":["manual"]},{"id":"4","label":"west","metadata":true,"annotation":null},{"id":"5","label":"station","metadata":"clear","annotation":null}],"readOnlyBusinessWriteCount":0,"ordinaryRelabel":["2"],"mappingRefusals":0}
+✔ ordinary read-only opaque Json managed (decimal) (1544.493417ms)
+{"wire":"decimal","profile":"adopted","fingerprint":"ef49a50a2f0b9faff68a8f0d8da2df0cf70f675ba5d77558586a4d16397af4de","matched":[["1","2","3","4","5"],["1","2"],["3"],["4"],["1","4","5"]],"rows":[{"id":"1","label":"north","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":null},{"id":"2","label":"east","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":{"remark":"reviewed"}},{"id":"3","label":"south","metadata":[1,"ice",false],"annotation":["manual"]},{"id":"4","label":"west","metadata":true,"annotation":null},{"id":"5","label":"station","metadata":"clear","annotation":null}],"readOnlyBusinessWriteCount":0,"ordinaryRelabel":["2"],"mappingRefusals":14}
+✔ ordinary read-only opaque Json adopted (decimal) (2826.537462ms)
+{"wire":"safe","profile":"managed","fingerprint":"1e94c53f012538373ad6e7ac766c485198be5e3ad1b25cabbd54d04cc84c80e7","matched":[["1","2","3","4","5"],["1","2"],["3"],["4"],["1","4","5"]],"rows":[{"id":"1","label":"north","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":null},{"id":"2","label":"east","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":{"remark":"reviewed"}},{"id":"3","label":"south","metadata":[1,"ice",false],"annotation":["manual"]},{"id":"4","label":"west","metadata":true,"annotation":null},{"id":"5","label":"station","metadata":"clear","annotation":null}],"readOnlyBusinessWriteCount":0,"ordinaryRelabel":[2],"mappingRefusals":0}
+✔ ordinary read-only opaque Json managed (safe) (1132.417618ms)
+{"wire":"safe","profile":"adopted","fingerprint":"1e94c53f012538373ad6e7ac766c485198be5e3ad1b25cabbd54d04cc84c80e7","matched":[["1","2","3","4","5"],["1","2"],["3"],["4"],["1","4","5"]],"rows":[{"id":"1","label":"north","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":null},{"id":"2","label":"east","metadata":{"tags":["snow","얼음"],"values":[1,2,null],"quality":true},"annotation":{"remark":"reviewed"}},{"id":"3","label":"south","metadata":[1,"ice",false],"annotation":["manual"]},{"id":"4","label":"west","metadata":true,"annotation":null},{"id":"5","label":"station","metadata":"clear","annotation":null}],"readOnlyBusinessWriteCount":0,"ordinaryRelabel":[2],"mappingRefusals":14}
+✔ ordinary read-only opaque Json adopted (safe) (3002.680172ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8633.744113
+
+
+FINAL RETAINED SELECTORS
+product/tests/adopt-existing-db.test.mjs
+product/tests/ordinary-adopted-default-native.test.mjs
+product/tests/ordinary-adopted-read-ranges-native.test.mjs
+product/tests/ordinary-exact-numeric-workflow-native.test.mjs
+product/tests/ordinary-pg-decimal-adoption-domain-native.test.mjs
+product/tests/ordinary-cross-profile-capacity-native.test.mjs
+product/tests/ordinary-deferred-calibration-handoff-native.test.mjs
+product/tests/ordinary-inspection-adoption-native.test.mjs
+
+
+FINAL RETAINED NATIVE
+✔ an existing PostgreSQL schema is introspected, reviewed, adopted and served in place (992.254181ms)
+{"label":"direct omit","receipt":{"applied":[],"created":[{"id":"1","resource":"Label"}],"ok":true,"tags":["Label"]},"persisted":[["direct omit","factory memo"]]}
+{"label":"direct null","receipt":{"applied":[],"created":[{"id":"2","resource":"Label"}],"ok":true,"tags":["Label"]},"persisted":[["direct omit","factory memo"],["direct null",null]]}
+{"label":"direct value","receipt":{"applied":[],"created":[{"id":"3","resource":"Label"}],"ok":true,"tags":["Label"]},"persisted":[["direct omit","factory memo"],["direct null",null],["direct value","assigned memo"]]}
+{"label":"compose omit","receipt":{"applied":[],"created":[{"id":"4","resource":"Label"}],"ok":true,"tags":["Draft","Label"]},"persisted":[["direct omit","factory memo"],["direct null",null],["direct value","assigned memo"],["compose omit","factory memo"]]}
+{"label":"compose null","receipt":{"applied":[],"created":[{"id":"5","resource":"Label"}],"ok":true,"tags":["Draft","Label"]},"persisted":[["direct omit","factory memo"],["direct null",null],["direct value","assigned memo"],["compose omit","factory memo"],["compose null",null]]}
+{"label":"compose value","receipt":{"applied":[],"created":[{"id":"6","resource":"Label"}],"ok":true,"tags":["Draft","Label"]},"persisted":[["direct omit","factory memo"],["direct null",null],["direct value","assigned memo"],["compose omit","factory memo"],["compose null",null],["compose value","linked memo"]]}
+{"fingerprint":"3a7a2cd20d7e1f91bd8b70854c0dc7dc7a5b04f7ce5cafce43b7c15ad6347db1","expected":[["direct omit","factory memo"],["direct null",null],["direct value","assigned memo"],["compose omit","factory memo"],["compose null",null],["compose value","linked memo"]]}
+✔ adopted nullable database defaults distinguish omission, null and linked values (1908.985286ms)
+{"wire":"decimal","ts":[{"ok":true,"rows":[{"id":"1","label":"a😀é中","note":null,"quantity":0}]},{"ok":true,"rows":[{"id":"2","label":"four","note":"ok","quantity":10}]},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":true,"rows":[]}],"py":[{"ok":true,"rows":[{"id":"1","label":"a😀é中","note":null,"quantity":0}]},{"ok":true,"rows":[{"id":"2","label":"four","note":"ok","quantity":10}]},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":true,"rows":[]}],"tsWindow":{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},"pyWindow":{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},"pyTextWindow":{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},"rawWindow":[{"id":"3","label":"good","note":null,"position":1,"quantity":11},{"id":"2","label":"four","note":"ok","position":2,"quantity":10},{"id":"4","label":"abcde","note":null,"position":3,"quantity":5},{"id":"5","label":"ok","note":"oversize","position":3,"quantity":5},{"id":"6","label":"","note":null,"position":5,"quantity":4},{"id":"1","label":"a😀é中","note":null,"position":6,"quantity":0}]}
+✔ ordinary adopted read ranges (decimal) (3364.309965ms)
+{"wire":"safe","ts":[{"ok":true,"rows":[{"id":1,"label":"a😀é中","note":null,"quantity":0}]},{"ok":true,"rows":[{"id":2,"label":"four","note":"ok","quantity":10}]},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":true,"rows":[]}],"py":[{"ok":true,"rows":[{"id":1,"label":"a😀é中","note":null,"quantity":0}]},{"ok":true,"rows":[{"id":2,"label":"four","note":"ok","quantity":10}]},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":true,"rows":[]}],"tsWindow":{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},"pyWindow":{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},"pyTextWindow":{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},"rawWindow":[{"id":3,"label":"good","note":null,"position":1,"quantity":11},{"id":2,"label":"four","note":"ok","position":2,"quantity":10},{"id":4,"label":"abcde","note":null,"position":3,"quantity":5},{"id":5,"label":"ok","note":"oversize","position":3,"quantity":5},{"id":6,"label":"","note":null,"position":5,"quantity":4},{"id":1,"label":"a😀é中","note":null,"position":6,"quantity":0}]}
+✔ ordinary adopted read ranges (safe) (2088.807557ms)
+{"wire":"decimal","profile":"managed","fingerprint":"f74d41f26bbfcbb250ad2809a537d929061e64ba67c714090ecb3825a6f1f09f","final":{"rows":[[1,1,true,"A"],[2,1,false,"B"],[3,1,true,"C"],[4,1,false,"R4"],[5,2,true,"D"],[6,2,false,"E"]],"journal":["annotated-reservation","release-annotated","reopen-capacity","reserve-b","reserve-c"],"audits":6},"competition":[2,"WIRE.INVARIANT_VIOLATED"],"replay":true}
+✔ ordinary locked count capacity managed (decimal) (1549.223938ms)
+{"wire":"decimal","profile":"adopted","fingerprint":"f74d41f26bbfcbb250ad2809a537d929061e64ba67c714090ecb3825a6f1f09f","final":{"rows":[[1,1,true,"A"],[2,1,false,"B"],[3,1,true,"C"],[4,1,false,"R4"],[5,2,true,"D"],[6,2,false,"E"]],"journal":["annotated-reservation","release-annotated","reopen-capacity","reserve-b","reserve-c"],"audits":6},"competition":[2,"WIRE.INVARIANT_VIOLATED"],"replay":true}
+✔ ordinary locked count capacity adopted (decimal) (2454.820675ms)
+{"wire":"safe","profile":"managed","fingerprint":"dedcf0041b58436920f59ab6b432077793592cf1a930e20eb641fb48dda4ed15","final":{"rows":[[1,1,true,"A"],[2,1,false,"B"],[3,1,true,"C"],[4,1,false,"R4"],[5,2,true,"D"],[6,2,false,"E"]],"journal":["annotated-reservation","release-annotated","reopen-capacity","reserve-b","reserve-c"],"audits":6},"competition":[2,"WIRE.INVARIANT_VIOLATED"],"replay":true}
+✔ ordinary locked count capacity managed (safe) (1302.322111ms)
+{"wire":"safe","profile":"adopted","fingerprint":"dedcf0041b58436920f59ab6b432077793592cf1a930e20eb641fb48dda4ed15","final":{"rows":[[1,1,true,"A"],[2,1,false,"B"],[3,1,true,"C"],[4,1,false,"R4"],[5,2,true,"D"],[6,2,false,"E"]],"journal":["annotated-reservation","release-annotated","reopen-capacity","reserve-b","reserve-c"],"audits":6},"competition":[2,"WIRE.INVARIANT_VIOLATED"],"replay":true}
+✔ ordinary locked count capacity adopted (safe) (2123.997419ms)
+{"wire":"decimal","fingerprint":"1ec3af3809629848d712c6707648254c71d455f917ec5f9103019f0b05014f91","constraint":[["x",true,true,"EXCLUDE USING btree (station_id WITH =) WHERE ((current = true)) DEFERRABLE INITIALLY DEFERRED"]],"final":{"rows":[[1,1,false,true],[2,1,false,true],[3,1,true,true],[4,2,false,true],[5,2,false,true],[6,2,true,true],[7,2,false,true]],"journal":["candidate-f","certified-handoff","secondary-handoff","standalone-two","standalone-zero"],"audits":8},"winner":6,"loser":"WIRE.INVARIANT_VIOLATED","adopted":"EXTERNAL_SCHEMA","replay":true}
+✔ ordinary deferred capacity and commit check atomic calibration handoff (decimal) (2408.692225ms)
+{"wire":"safe","fingerprint":"7caf949696fc7589b31e2cb21c0c5c6f246de14c83d5b060450fd5ccff082d38","constraint":[["x",true,true,"EXCLUDE USING btree (station_id WITH =) WHERE ((current = true)) DEFERRABLE INITIALLY DEFERRED"]],"final":{"rows":[[1,1,false,true],[2,1,false,true],[3,1,true,true],[4,2,false,true],[5,2,false,true],[6,2,true,true],[7,2,false,true]],"journal":["candidate-f","certified-handoff","secondary-handoff","standalone-two","standalone-zero"],"audits":8},"winner":6,"loser":"WIRE.INVARIANT_VIOLATED","adopted":"EXTERNAL_SCHEMA","replay":true}
+✔ ordinary deferred capacity and commit check atomic calibration handoff (safe) (1502.876414ms)
+{"wire":"decimal","profile":"managed","fingerprint":"0d13580780f1d4a2f7ad4a88db146b315e16a77898470efa0180d533d498710c","final":{"mixers":[[1,"2.40","1.25",1],[2,"0.01","0.01",7],[3,"9999.99","0.01",1],[4,"20.00","0.25",60]],"reservoir":"7.30","receipts":[["1",1,"2.50"],["3",1,"0.30"]],"journal":["chain","divided","scaled","transfer","transfer-divide"],"audits":6},"replayed":true}
+✔ ordinary exact numeric workflow managed (decimal) (1260.942145ms)
+{"wire":"decimal","profile":"adopted","fingerprint":"0d13580780f1d4a2f7ad4a88db146b315e16a77898470efa0180d533d498710c","final":{"mixers":[[1,"2.40","1.25",1],[2,"0.01","0.01",7],[3,"9999.99","0.01",1],[4,"20.00","0.25",60]],"reservoir":"7.30","receipts":[["1",1,"2.50"],["3",1,"0.30"]],"journal":["chain","divided","scaled","transfer","transfer-divide"],"audits":6},"replayed":true}
+✔ ordinary exact numeric workflow adopted (decimal) (1773.966267ms)
+{"wire":"safe","profile":"managed","fingerprint":"7286043e4e1bfaf1d102bb8dc3e3fe83bd606f585ea461373b961e2e9b3eecf3","final":{"mixers":[[1,"2.40","1.25",1],[2,"0.01","0.01",7],[3,"9999.99","0.01",1],[4,"20.00","0.25",60]],"reservoir":"7.30","receipts":[["1",1,"2.50"],["3",1,"0.30"]],"journal":["chain","divided","scaled","transfer","transfer-divide"],"audits":6},"replayed":true}
+✔ ordinary exact numeric workflow managed (safe) (1232.513449ms)
+{"wire":"safe","profile":"adopted","fingerprint":"7286043e4e1bfaf1d102bb8dc3e3fe83bd606f585ea461373b961e2e9b3eecf3","final":{"mixers":[[1,"2.40","1.25",1],[2,"0.01","0.01",7],[3,"9999.99","0.01",1],[4,"20.00","0.25",60]],"reservoir":"7.30","receipts":[["1",1,"2.50"],["3",1,"0.30"]],"journal":["chain","divided","scaled","transfer","transfer-divide"],"audits":6},"replayed":true}
+✔ ordinary exact numeric workflow adopted (safe) (1601.982436ms)
+▶ neutral inspection register uses existing UUID/default schema and installed consumer SDKs
+  ✔ introspection finds UUID/FKs/defaults and does not invent public authority (67.343532ms)
+  ✔ adopt only metadata/views; exact replay does not change business schema (229.385654ms)
+  ✔ installed TypeScript and Python generation agree; immutable identity and missing CAS types reject (287.746119ms)
+  ✔ minimal runtime grants: lock refusal leaves no row; primary key column grants suffice (93.965729ms)
+  ✔ UUID created by database and optional DB defaults survive actual native transport (114.50414ms)
+  ✔ typed traversal returns related inspector's UUID and display value (27.814403ms)
+  ✔ same key replays exact UUID; changed request and duplicate daily inspection refused (132.595434ms)
+  ✔ public read by a different inspector does not authorize correction (86.647167ms)
+  ✔ anonymous inspection read is permitted but anonymous create is refused (121.060899ms)
+  ✔ server refuses forged author and unavailable instrument (102.595322ms)
+  ✔ direct server scalar bounds, Unicode length and protected DB defaults (242.418498ms)
+  ✔ partial correction changes severity but not note; audit/revision and timestamp (83.844791ms)
+  ✔ two concurrent corrections with one expected revision; one winner (69.896672ms)
+  ✔ second write unauthorized rolls back first correction byte-identically (117.485505ms)
+  ✔ instrument retirement hides all dependent records on filtered and general reads (228.992011ms)
+  ✔ committed response lost; installed SDK recovers once with same key (76.062812ms)
+  ✔ generated Python helper operates on same UUID row and revision (204.697711ms)
+  ✔ soft withdrawal denies unrelated user, retains source row, rejects later writes (121.934913ms)
+  ✔ adopted source DB default drift blocks writes and closes readiness (60.567709ms)
+✔ neutral inspection register uses existing UUID/default schema and installed consumer SDKs (5058.260832ms)
+{"wire":"decimal","fingerprint":"1520bfec729b52cf2673cb0ffecd57de5ff9a537b2a2efa331bf49cdd10b6807","structureDigest":"e15e6b5ffacf69d8d735fb42697683fd8e37148799df05311134ae8994987566","baselineBusinessDDL":[],"state":[[1,"-9999.99","0.75","1.25","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"],[2,"0.00","0.75","1.25","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"],[3,"1.23",null,"0.00","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"]],"mismatchCases":6,"unsupportedTypmods":4}
+✔ exact adopted numeric typmods, null and valid database defaults (decimal) (1845.194057ms)
+{"wire":"safe","fingerprint":"eea18902a1506cfa8605ba9cd61b376b8f5c1079e4cfad724b138e56ab5faaee","structureDigest":"cf52becac918ae6801ca63cde0bcad9a2afa4ce599f8778c7f805656fbeafe64","baselineBusinessDDL":[],"state":[[1,"-9999.99","0.75","1.25","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"],[2,"0.00","0.75","1.25","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"],[3,"1.23",null,"0.00","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"]],"mismatchCases":6,"unsupportedTypmods":4}
+✔ exact adopted numeric typmods, null and valid database defaults (safe) (1801.060635ms)
+ℹ tests 36
+ℹ suites 0
+ℹ pass 36
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 65758.631644
+
+
+FINAL ALL FIXTURE NAMESPACE COUNT
+0
+
+
+FINAL BEFORE-AFTER GENERATOR
+json decimal ts ef49a50a2f0b9faff68a8f0d8da2df0cf70f675ba5d77558586a4d16397af4de 42a41d23ddb3d9eea64bb7512a5795d8b9a8e274a91eaa1acde57e9c958f2534 exact
+json decimal python ef49a50a2f0b9faff68a8f0d8da2df0cf70f675ba5d77558586a4d16397af4de f799ddd542b8a680f8e6be9a8256e9aafbba29e78c80e09a688b1a88654bb3e7 exact
+json safe ts 1e94c53f012538373ad6e7ac766c485198be5e3ad1b25cabbd54d04cc84c80e7 4072579ad0cec15e92936f6f21729ecb660e986cceadec06dc9a2bb58da1bcae exact
+json safe python 1e94c53f012538373ad6e7ac766c485198be5e3ad1b25cabbd54d04cc84c80e7 354c60cd03a8f9b0f7bacb31b30130b14770e8493094ac18b5f66ddf918d6048 exact
+decimal decimal ts 0d13580780f1d4a2f7ad4a88db146b315e16a77898470efa0180d533d498710c 6f322220f1ffe0e6b7dda7f32daa1adc71d2e236b45d63dea9917728a27f7fce exact
+decimal decimal python 0d13580780f1d4a2f7ad4a88db146b315e16a77898470efa0180d533d498710c 6d2e7a55f0895538e2b1e358edc7a5fe6246a7e1d2a77fff9617180beeb707e0 exact
+decimal safe ts 7286043e4e1bfaf1d102bb8dc3e3fe83bd606f585ea461373b961e2e9b3eecf3 b9c1988fee9d0d37a74a39585a0f8d4ab398eb6180b55331e4b287fee2a9dc46 exact
+decimal safe python 7286043e4e1bfaf1d102bb8dc3e3fe83bd606f585ea461373b961e2e9b3eecf3 bba49216f813e610425a92a1580b9248640472e9eda10c77ee34d8491a28ae6c exact
+8/8 exact generated bytes and fingerprints; no bless
