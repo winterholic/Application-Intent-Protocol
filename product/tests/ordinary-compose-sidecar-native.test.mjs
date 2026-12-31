@@ -29,6 +29,12 @@ from compose import compose_declared
 requests=json.loads(os.environ['COMPOSE'])
 first=compose_declared(client,requests['constants'],key='compose-const')
 second=compose_declared(client,requests['items'],key='compose-items')
+from aip_sdk import AipError
+try:
+ compose_declared(client,{'compose':'Draft','targets':requests['items']['targets'],'steps':[]},key='empty')
+ raise AssertionError('empty compose accepted')
+except AipError as e:
+ assert e.code=='WIRE.BAD_REQUEST'
 print(json.dumps({'replay':first,'items':second}))
 `,{token:"editor",env:{COMPOSE:JSON.stringify({constants,items})}});
   assert.equal(py.replay.ok,true);assert.equal(py.replay.replayed,true);assert.deepEqual(py.replay.created,first.created);assert.deepEqual(py.replay.applied,first.applied);assert.equal(py.items.ok,true);

@@ -56,3 +56,20 @@ for(const wire of ["decimal","safe"])test("local compose request types match exa
   writeFileSync(join(dir,"binding.py"),'CONTRACT_FINGERPRINT = "different"\n');const mismatch=invoke("python3",["-c","import compose"],dir,{PYTHONPATH:pythonSdk});assert.notEqual(mismatch.status,0);assert.match(mismatch.stderr,/Compose sidecar and binding fingerprint differ/);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test("compose request sidecar empty, unsupported structured constants and output aliases",{timeout:120000},()=>{
+ const dir=mkdtempSync(join(tmpdir(),"aip-compose-scope-"));
+ try{
+  const app=join(dir,"plain.aip"),out=join(dir,"compose.py");
+  writeFileSync(app,"resource Plain { fields { id: Id } rows read when true expose read { select id; sort id; budget { rows 5; depth 1; deadline 1s; cost 100 } } }");
+  const gen=(input,args)=>invoke(bin,["service","gen",input,"--wire","decimal",...args],dir);
+  ok(gen(app,["--lang","python","--compose-requests","--binding-import","binding","--out",out]));
+  assert.doesNotMatch(readFileSync(out,"utf8"),/def compose_declared|DeclaredComposeRequest/);
+  const unsupported=join(dir,"unsupported.aip");
+  writeFileSync(unsupported,`resource Editor { fields { id: Id } }\nactor Editor\nresource A { fields { id: Id; meta: Json } rows read when true expose compose { bulk maxRows 2; create B from meta } }\nresource B { fields { id: Id; meta: Json } expose create { allow actor != null; fields meta } }\n`);
+  const normal=join(dir,"normal.py");ok(gen(unsupported,["--lang","python","--out",normal]));
+  const bytes=readFileSync(normal),before=readFileSync(out);
+  const notSupported=gen(unsupported,["--lang","python","--compose-requests","--binding-import","normal","--out",out]);assert.notEqual(notSupported.status,0);assert.match(notSupported.stdout+notSupported.stderr,/UNSUPPORTED_COMPOSE_REQUEST_TYPE/);assert.deepEqual(readFileSync(normal),bytes);assert.deepEqual(readFileSync(out),before);
+  const direct=gen(app,["--lang","python","--compose-requests","--binding-import","compose","--out",out]);assert.notEqual(direct.status,0);assert.match(direct.stdout+direct.stderr,/OUTPUT_CONFLICT/);assert.deepEqual(readFileSync(out),before);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
