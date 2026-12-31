@@ -46,6 +46,7 @@ fn scalar(ty: &str) -> Option<&'static str> {
         "bigint" | "integer" | "smallint" => Some("Int"),
         "timestamp with time zone" => Some("Time"),
         "date" => Some("Date"),
+        "jsonb" => Some("Json"),
         _ if ty.starts_with("character varying") || ty.starts_with("character(") => Some("Text"),
         _ => None,
     }
@@ -196,6 +197,10 @@ pub async fn introspect_with_ca(url: &str, source: &str, _database_ca_file: Opti
                 logical(fk)
             } else if let Some((precision, scale)) = pg_decimal_type(&c.ty) {
                 format!("Decimal({precision},{scale})")
+            } else if c.ty == "jsonb" && c.default.is_some() {
+                // Do not infer a default-backed Json field from a physical
+                // default: this adoption slice is strictly read-only.
+                return Err(failure("Json 기본값 매핑은 아직 지원하지 않음"));
             } else {
                 scalar(&c.ty).ok_or_else(|| failure(&format!("지원하지 않는 컬럼 타입: {}.{} ({})", t.table, c.name, c.ty)))?.into()
             };
@@ -289,7 +294,15 @@ async fn validate(db: &impl GenericClient, target: &str, facts: &Value, mapping:
             let ty = fd["ty"].as_str().unwrap();
             let base = ty.trim_end_matches('?');
             let expected = if field == "id" || sqlgen::ref_target(base).is_some() { spike_v2_read::id_wire::id_cast(facts, base) } else { base };
-            let ok = if let Some(decimal) = spike_v2_read::scalar::decimal_type(expected) {
+            let ok = if expected == "Json" {
+                // Existing opaque read-only Json only; do not adopt SQL json,
+                // implicit/default-backed writes, or encrypted fields.
+                col.ty == "jsonb"
+                    && col.default.is_none()
+                    && fd["databaseDefault"] != true
+                    && fd.get("encrypted").is_none()
+                    && !footprint.assigns(res, field)
+            } else if let Some(decimal) = spike_v2_read::scalar::decimal_type(expected) {
                 // A declared Decimal must match the exact physical precision
                 // and scale. The existing encrypted-frame path is not expanded.
                 fd.get("encrypted").is_none() && pg_decimal_type(&col.ty) == Some(decimal)
@@ -583,6 +596,14 @@ pub async fn deployment_facts(url: &str, schema: &str, facts: &Value, mapping: &
 #[cfg(test)]
 mod lock_order_tests {
     use super::*;
+
+    #[test]
+    fn only_physical_jsonb_maps_to_existing_opaque_json() {
+        assert_eq!(scalar("jsonb"), Some("Json"));
+        assert_eq!(scalar("json"), None);
+        assert_eq!(scalar("text"), Some("Text"));
+        assert_eq!(scalar("jsonb[]"), None);
+    }
 
     #[test]
     fn bounded_postgres_numeric_uses_the_exact_canonical_decimal_domain() {
