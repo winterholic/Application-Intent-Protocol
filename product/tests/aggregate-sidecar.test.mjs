@@ -127,7 +127,9 @@ import {source as aggregateResponseSource} from "./fixtures/aggregate-response-b
 for(const wire of ["decimal","safe"])test(`Python aggregate sidecar checks declared count and signed sum results (${wire})`,{timeout:120000},()=>{
  const dir=mkdtempSync(join(tmpdir(),"aip-aggregate-result-"));
  try{
-  const app=join(dir,"app.aip");writeFileSync(app,aggregateResponseSource);
+  const app=join(dir,"app.aip");
+  // A real legal nullable integer aggregate must retain the old generic path.
+  writeFileSync(app,aggregateResponseSource.replace(" expose aggregate signedTotal", ` expose aggregate signedTotal\n aggregate nullableTotal: Int? { input { category: Text(1..20) }; source Entry; sourceAccess viewTotals(actor); where category = input.category; callerFilter none; rowOutput none; release sum(adjustment) }\n expose aggregate nullableTotal`));
   gen(dir,app,wire,"python","binding.py",false);gen(dir,app,wire,"python","sidecar.py",true);
   const pythonSdk=process.env.AIP_INSTALLED_PY_SDK || join(root,"product/python");
   const runtime=`import json, os, pathlib
@@ -163,6 +165,9 @@ for name, invalids, valid in [("entryCount",[None,-3,True,2**53],0),("distinctCo
     if name=="signedTotal":
         value=0
         assert sidecar.aggregate_integer(client,request)==0
+# A separately declared nullable integer sum is not tightened by this opt-in check.
+value=None
+assert sidecar.aggregate_integer(client,{"aggregate":"Summary.nullableTotal","input":{"category":"negative"}}) is None
 # Existing server refusal classification is preserved as-is, not a malformed success.
 def denied(url, headers, body, timeout):
     if url.endswith("/session"): return b'{"ok":true,"principal":{"actorId":"1"},"remainingMs":60000}'
