@@ -1,0 +1,107 @@
+// Ordinary read-only opaque Json on the same managed and adopted PostgreSQL
+// schema. Not typed Record/List storage and no write authority.
+import assert from "node:assert/strict";
+import {after,test} from "node:test";
+import {createHash,randomUUID} from "node:crypto";
+import {readFileSync,writeFileSync} from "node:fs";
+import {join} from "node:path";
+import {spawn} from "node:child_process";
+import {once} from "node:events";
+import {cleanupTemp,startFixture,psql,run,binary,root} from "../test-support/service-fixture.mjs";
+import {requireTestDatabase} from "../test-support/postgres-guard.mjs";
+import {pythonRun,tsClient,sdkEntry} from "./final-support.mjs";
+const definition=`
+resource Operator { fields { id: Id } }
+actor Operator
+resource Observation {
+ fields { id: Id; label: Text; metadata: Json; annotation: Json? }
+ rows read when true
+ expose read { select id,label,metadata,annotation; filter metadata.eq,annotation.isNull; sort id; budget { rows 12; depth 1; deadline 2s; cost 1000 } }
+}
+`;
+const seed="INSERT INTO ${S}.operator(id) VALUES(1); INSERT INTO ${S}.observation(id,label,metadata,annotation) VALUES "+
+"(1,'north','{\"quality\":true,\"values\":[1,2,null],\"tags\":[\"snow\",\"얼음\"]}',NULL),"+
+"(2,'east','{\"tags\":[\"snow\",\"얼음\"],\"values\":[1,2,null],\"quality\":true}','{\"remark\":\"reviewed\"}'),"+
+"(3,'south','[1,\"ice\",false]','[\"manual\"]'),(4,'west','true',NULL),(5,'station','\"clear\"',NULL);";
+const db=requireTestDatabase().raw;
+const infraName=s=>"aip_infra_"+createHash("sha256").update(s).digest("hex").slice(0,52);
+after(cleanupTemp);
+async function launch(app,config,fingerprint){
+ const child=spawn(binary,["service","serve",app,"--config",config],{cwd:root,env:{...process.env,AIP_TEST_DATABASE:db},stdio:["ignore","pipe","pipe"]});
+ let out="",err="";
+ child.stdout.setEncoding("utf8");child.stderr.setEncoding("utf8");
+ child.stderr.on("data",c=>err+=c);
+ const stop=async()=>{if(child.exitCode===null&&child.signalCode===null){const ended=once(child,"exit");child.kill("SIGTERM");await ended;}};
+ try{
+  const event=await new Promise((resolve,reject)=>{
+   const t=setTimeout(()=>reject(Error("service start timeout "+err)),20000);
+   child.stdout.on("data",c=>{out+=c;const n=out.indexOf("\n");if(n>=0){clearTimeout(t);try{resolve(JSON.parse(out.slice(0,n)));}catch(e){reject(e);}}});
+   child.once("error",e=>{clearTimeout(t);reject(e);});
+   child.once("exit",code=>{clearTimeout(t);reject(Error("service exit "+code+" "+err));});
+  });
+  assert.equal(event.ok,true,JSON.stringify(event));assert.equal(event.event,"listening");assert.equal(event.fingerprint,fingerprint);
+  return {base:"http://"+event.address,stop};
+ }catch(e){await stop();throw e;}
+}
+async function adopt(f){
+ const suffix=randomUUID().replaceAll("-","").slice(0,20);
+ const src="aip_src_"+suffix,schema="aip_deploy_"+suffix,infra=infraName(schema);
+ const config=join(f.dir,"adopt.json"),mapping=join(f.dir,"mapping.json");
+ const settings={...JSON.parse(readFileSync(f.configPath,"utf8")),schema};
+ assert.equal(psql("SELECT count(*) FROM pg_namespace WHERE nspname IN ('"+src+"','"+schema+"','"+infra+"')"),"0");
+ let created=false,attempted=false,primary,peer;
+ const cleanup=async()=>{await peer?.stop();await primary?.stop();if(attempted)psql("DROP SCHEMA IF EXISTS "+schema+" CASCADE; DROP SCHEMA IF EXISTS "+infra+" CASCADE");if(created)psql("DROP SCHEMA "+src+" CASCADE");};
+ const structure=()=>JSON.parse(psql("SELECT json_build_object('columns',(SELECT json_agg(json_build_array(table_name,column_name,data_type,is_nullable,column_default) ORDER BY table_name,column_name) FROM information_schema.columns WHERE table_schema='"+src+"'),'constraints',(SELECT json_agg(pg_get_constraintdef(c.oid) ORDER BY r.relname,c.conname) FROM pg_constraint c JOIN pg_class r ON r.oid=c.conrelid JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='"+src+"'))"));
+ try{
+  psql("BEGIN; CREATE SCHEMA "+src+"; CREATE TABLE "+src+".operator(id bigint PRIMARY KEY); CREATE TABLE "+src+".observation(id bigint PRIMARY KEY,label text NOT NULL,metadata jsonb NOT NULL,annotation jsonb); "+seed.replaceAll("${S}",src)+" COMMIT;");
+  created=true;
+  const baseline=structure();
+  writeFileSync(config,JSON.stringify(settings));
+  const aip=(...args)=>JSON.parse(run(binary,["service",...args],{cwd:f.dir}));
+  const introspection=aip("introspect","--config",config,"--source-schema",src,"--out",join(f.dir,"adopt-draft.aip"),"--mapping-out",mapping);
+  assert.equal(introspection.ok,true);const draft=readFileSync(join(f.dir,"adopt-draft.aip"),"utf8");
+  assert.ok(draft.includes("metadata: Json;")&&draft.includes("annotation: Json?;"),draft);
+  writeFileSync(config,JSON.stringify({...settings,external_mapping:mapping}));
+  const plan=aip("adopt-external",f.appPath,"--config",config);
+  assert.deepEqual(plan.businessDDL,[]);attempted=true;
+  assert.equal(aip("adopt-external",f.appPath,"--config",config,"--apply",plan.digest).ok,true);
+  assert.equal(aip("provision","--config",config).ok,true);
+  assert.equal(aip("principal","--config",config,"bind","--subject","operator","--actor","1").ok,true);
+  assert.deepEqual(structure(),baseline);
+  primary=await launch(f.appPath,config,f.fingerprint);
+  return {src,schema,infra,base:primary.base,dir:f.dir,tokens:f.tokens,structureUnchanged:()=>assert.deepEqual(structure(),baseline),
+   restart:async()=>{await primary.stop();primary=await launch(f.appPath,config,f.fingerprint);return primary.base;},cleanup};
+ }catch(e){await cleanup();throw e;}
+}
+for(const wire of ["decimal","safe"])for(const profile of ["managed","adopted"])test("ordinary read-only opaque Json "+profile+" ("+wire+")",{timeout:120000},async()=>{
+ const f=await startFixture({definition,seed,wire,actors:{operator:1},sdkImport:sdkEntry,serve:profile==="managed"});
+ let env,cleanup=async()=>{};
+ try{
+  if(profile==="adopted"){env=await adopt(f);cleanup=env.cleanup;}
+  else env={src:f.schema,schema:f.schema,infra:infraName(f.schema),base:f.base,dir:f.dir,tokens:f.tokens,structureUnchanged:()=>{}};
+  const snapshot=()=>JSON.parse(psql("SELECT json_agg(json_build_object('id',id::text,'label',label,'metadata',metadata,'annotation',annotation) ORDER BY id) FROM "+env.src+".observation"));
+  const before=snapshot(),client=await tsClient(env,"operator");
+  const object={values:[1,2,null],quality:true,tags:["snow","얼음"]};
+  const base={read:"Observation",select:["id","label","metadata","annotation"],sort:[{field:"id"}]};
+  const queries=[base,{...base,filter:[{field:"metadata",op:"eq",value:object}]},{...base,filter:[{field:"metadata",op:"eq",value:[1,"ice",false]}]},{...base,filter:[{field:"metadata",op:"eq",value:true}]},{...base,filter:[{field:"annotation",op:"isNull",value:true}]}];
+  const oracle=filter=>JSON.parse(psql("SELECT COALESCE(json_agg(json_build_object('id',id::text,'label',label,'metadata',metadata,'annotation',annotation) ORDER BY id),'[]'::json) FROM "+env.src+".observation"+filter));
+  // Literal source oracle is independent of the SDK request builder.
+  const expected=[before,oracle(` WHERE metadata = '{"quality":true,"values":[1,2,null],"tags":["snow","얼음"]}'::jsonb`),oracle(` WHERE metadata='[1,"ice",false]'::jsonb`),oracle(" WHERE metadata='true'::jsonb"),oracle(" WHERE annotation IS NULL")];
+  const canonical=rows=>rows.map(r=>{assert.equal(typeof r.id,wire==="safe"?"number":"string");return {...r,id:String(r.id)};});
+  for(let i=0;i<queries.length;i++)assert.deepEqual(canonical((await client.read(queries[i])).rows),expected[i]);
+  const py=pythonRun(env,`
+qs=json.loads(os.environ["QUERIES"])
+kind=int if binding.ID_WIRE=="safe-number-v13" else str
+out=[]
+for q in qs:
+ rows=binding.read_observation(client,q)
+ assert all(type(r["id"]) is kind for r in rows)
+ out.append([{**r,"id":str(r["id"])} for r in rows])
+print(json.dumps(out))
+`,{token:"operator",env:{QUERIES:JSON.stringify(queries)}});
+  assert.deepEqual(py,expected);
+  assert.deepEqual(expected.map(rows=>rows.map(r=>r.id)),[["1","2","3","4","5"],["1","2"],["3"],["4"],["1","4","5"]]);
+  assert.deepEqual(snapshot(),before);assert.equal(psql("SELECT count(*) FROM "+env.schema+".aip_idem"),"0");env.structureUnchanged();
+  console.log(JSON.stringify({wire,profile,fingerprint:f.fingerprint,matched:expected.map(rows=>rows.map(r=>r.id)),rows:before,businessWriteCount:0}));
+ }finally{try{await cleanup();}finally{await f.stop();}}
+});
