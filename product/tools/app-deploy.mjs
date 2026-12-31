@@ -356,6 +356,14 @@ export async function prepareCommand({ root: input, action, config: configInput,
   // The preflight command otherwise runs definition-only check, so invalid
   // external config must be rejected here before a service process starts.
   if (Object.hasOwn(config, "wire") && config.wire !== "decimal" && config.wire !== "safe") fail("BAD_CONFIG", "운영 설정의 wire는 decimal 또는 safe여야 합니다");
+  // Match Adapter::parse_setting for the optional explicit adapter literal.
+  // Rust trim uses Unicode White_Space (not ECMAScript trim's BOM handling).
+  // The engine still resolves environment/DSN precedence and feature support.
+  const adapter = config.database_adapter;
+  if (adapter != null && (typeof adapter !== "string" ||
+      !["postgres", "mysql", "mariadb"].includes(adapter.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "").replace(/[A-Z]/gu, c => c.toLowerCase())))) {
+    fail("BAD_CONFIG", "운영 설정의 database_adapter는 postgres, mysql 또는 mariadb여야 합니다");
+  }
   requireEnv(config, ["init", "plan", "migrate"].includes(action), environment);
   const extensions = pkg.contract.app.extensions;
   if (extensions) {

@@ -592,3 +592,41 @@ test("external deployment CLI refuses invalid wire before invoking packaged engi
   await writeFile(f.configPath,JSON.stringify({...f.config,wire:"safe"}));
   const good=invoke();assert.equal(good.status,0,good.stdout+good.stderr);assert.equal(JSON.parse(good.stdout).ok,true);assert.equal(await readFile(marker,"utf8"),"called");
 });
+
+// Match the already-defined explicit adapter setting grammar; actual adapter
+// availability, environment selection and DB scheme remain engine decisions.
+for (const adapter of ["", " ", "postgresql", "sqlite", "\uFEFFpostgres", 1, true, [], {}]) test(`external deployment rejects invalid explicit adapter ${JSON.stringify(adapter)}`,async t=>{
+  const f=await fixture(t,{withExtensions:false});
+  await writeFile(f.configPath,JSON.stringify({...f.config,database_adapter:adapter}));
+  for(const action of ["preflight","init","plan","migrate","serve"]){
+    const args={root:f.root,action,config:f.configPath,...(action==="migrate"?{digest:"b".repeat(64)}:{})};
+    await assert.rejects(module.prepareCommand(args,f.environment),{code:"BAD_CONFIG"});
+  }
+  assert.equal((await module.prepareCommand({root:f.root,action:"health",config:f.configPath},f.environment)).endpoint,"http://127.0.0.1:23199/health");
+});
+for (const adapter of [undefined,null,"postgres","mysql","mariadb"," POSTGRES\u0085","\u00A0MySQL\t"]) test(`external deployment retains explicit adapter spelling ${JSON.stringify(adapter)}`,async t=>{
+  const f=await fixture(t,{withExtensions:false});
+  await writeFile(f.configPath,JSON.stringify({...f.config,...(adapter===undefined?{}:{database_adapter:adapter})}));
+  const preflight=await module.prepareCommand({root:f.root,action:"preflight",config:f.configPath},f.environment);
+  assert.deepEqual(preflight.args,["service","check",join(f.root,"app/app.aip")]);
+  for(const action of ["init","plan","migrate","serve"]){
+    const args={root:f.root,action,config:f.configPath,...(action==="migrate"?{digest:"b".repeat(64)}:{})};
+    const prepared=await module.prepareCommand(args,f.environment);
+    assert.equal(prepared.args[prepared.args.indexOf("--config")+1],f.configPath);
+  }
+});
+
+test("external deployment CLI rejects invalid adapter before packaged engine",async t=>{
+  const f=await fixture(t,{withExtensions:false});
+  const marker=join(f.base,"engine-called");
+  await f.put("bin/aip",`#!/bin/sh\nprintf called > "${marker}"\nprintf '{"ok":true}\\n'\n`);
+  await chmod(join(f.root,"bin/aip"),0o755);
+  await f.resealEngine();
+  const script=new URL("../tools/app-deploy.mjs",import.meta.url);
+  const invoke=()=>spawnSync(process.execPath,[script.pathname,"preflight","--package",f.root,"--config",f.configPath],{cwd:f.base,env:f.environment,encoding:"utf8",timeout:10000});
+  await writeFile(f.configPath,JSON.stringify({...f.config,database_adapter:"sqlite"}));
+  const bad=invoke();assert.equal(bad.status,1,bad.stdout+bad.stderr);assert.equal(JSON.parse(bad.stderr).code,"BAD_CONFIG");
+  await assert.rejects(readFile(marker),{code:"ENOENT"});
+  await writeFile(f.configPath,JSON.stringify({...f.config,database_adapter:" POSTGRES "}));
+  const good=invoke();assert.equal(good.status,0,good.stdout+good.stderr);assert.equal(JSON.parse(good.stdout).ok,true);assert.equal(await readFile(marker,"utf8"),"called");
+});

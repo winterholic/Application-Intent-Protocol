@@ -46,7 +46,7 @@ worker가 있는 앱은 `workers.directory`를 **설치한 패키지의 `app/<ex
 node /srv/my-app/1.0.0/tools/app-deploy.mjs preflight --config /srv/my-app/operator/service.json
 ```
 
-패키지의 `config.example.json`은 manifest에 `extensions`가 있으면 `workers` 블록(`directory: "./app/<확장 디렉터리>"`, `language`, `enable_writes`, `isolation: "auto"`)을 이미 싣는다. `directory`는 설정 파일 기준이므로 설정을 패키지 밖으로 옮기면 설치 경로의 절대 경로로 바꾼다. 앱 manifest가 `config_template`을 직접 정하면 그 파일을 그대로 쓴다. 패키지의 `bindings.ts`는 실제 해시가 확인된 템플릿의 `wire`와 같은 ID wire로 생성되며, 템플릿이 없거나 `wire`가 생략됐으면 엔진 기본값인 `decimal`을 사용한다. 명시할 값은 `decimal` 또는 `safe`뿐이다. 외부 운영 설정의 다른 값은 `preflight`, `init`, `plan`, `migrate`, `serve`에서 명령 실행 전에 거부하며, 생략과 두 유효한 값은 허용한다. 운영자가 패키지 밖의 설정에서 wire를 달리 정하면, 배포와 같은 wire로 client binding을 별도 작업 디렉터리에 다시 생성해야 한다.
+패키지의 `config.example.json`은 manifest에 `extensions`가 있으면 `workers` 블록(`directory: "./app/<확장 디렉터리>"`, `language`, `enable_writes`, `isolation: "auto"`)을 이미 싣는다. `directory`는 설정 파일 기준이므로 설정을 패키지 밖으로 옮기면 설치 경로의 절대 경로로 바꾼다. 앱 manifest가 `config_template`을 직접 정하면 그 파일을 그대로 쓴다. 패키지의 `bindings.ts`는 실제 해시가 확인된 템플릿의 `wire`와 같은 ID wire로 생성되며, 템플릿이 없거나 `wire`가 생략됐으면 엔진 기본값인 `decimal`을 사용한다. 명시할 값은 `decimal` 또는 `safe`뿐이다. 외부 운영 설정의 다른 값은 `preflight`, `init`, `plan`, `migrate`, `serve`에서 명령 실행 전에 거부하며, 생략과 두 유효한 값은 허용한다. 운영자가 패키지 밖의 설정에서 wire를 달리 정하면, 배포와 같은 wire로 client binding을 별도 작업 디렉터리에 다시 생성해야 한다. 외부 운영 설정의 선택적 `database_adapter`는 생략 또는 null을 허용하며, 명시한 값은 기존 엔진과 같이 주변 공백과 영문 대소문자를 무시한 `postgres`, `mysql`, `mariadb`만 허용한다. 이 검사는 값 형식만 확인하며 DB 연결 방식, 환경 변수에서 선택한 adapter, feature 또는 실제 지원 범위를 확장하지 않는다.
 
 ### 실패 원인 분류
 
