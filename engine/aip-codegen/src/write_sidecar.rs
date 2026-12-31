@@ -216,6 +216,33 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
             if !cases.is_empty() {
                 writeln!(out, "OrdinaryCreateRequest = {}\nOrdinaryCreateResult = {}\n_CREATE_IDENTITIES: dict[str, Literal[\"Id\", \"Uuid\", \"None\"]] = {{{}}}\n\ndef create_ordinary(client: Client, request: OrdinaryCreateRequest, *, key: Optional[str] = None) -> OrdinaryCreateResult:\n    resource = request[\"create\"]\n    identity = _CREATE_IDENTITIES.get(resource)\n    if identity is None:\n        raise AipError(\"WIRE.BAD_REQUEST\", \"Unsupported ordinary create helper resource\")\n    return cast(OrdinaryCreateResult, _generated_create(client, resource, cast(Mapping[str, Any], request[\"values\"]), key, identity, _binding.ID_WIRE))", py_union(&cases), py_union(&results), identities.join(", ")).unwrap();
             }
+            // Reuse the frozen normal upsert request/result types. Only an
+            // explicit Python write sidecar opts into a declared receipt; the
+            // create-only catalog and existing create helper are unchanged.
+            let mut upserts = String::new();
+            for (resource, rf) in facts["resources"].as_object().into_iter().flatten() {
+                if rf["exposeCreate"]["fields"].as_array().is_none() || rf["exposeUpsert"]["onConflict"].as_str().is_none() {
+                    continue;
+                }
+                let identity = match canonical::parse(facts, &format!("Id<{resource}>")).base {
+                    Base::Id { uuid: true, .. } => "Uuid",
+                    Base::Id { uuid: false, .. } => "Id",
+                    _ => return Err("UNSUPPORTED_ORDINARY_UPSERT_ID"),
+                };
+                // The compiler already requires an identity-bearing resource.
+                if rf["fields"].get("id").is_none() {
+                    return Err("UNSUPPORTED_ORDINARY_UPSERT_ID");
+                }
+                let helper = super::python::snake(resource);
+                writeln!(upserts, "\ndef upsert_{helper}(client: Client, values: _binding.{resource}CreateValues, update: Optional[_binding.{resource}UpsertUpdate] = None, *, key: Optional[str] = None) -> _binding.{resource}UpsertResult:\n    return cast(_binding.{resource}UpsertResult, _generated_upsert(client, {resource:?}, values, update, key, {identity:?}, _binding.ID_WIRE))").unwrap();
+            }
+            if !upserts.is_empty() {
+                if cases.is_empty() {
+                    out.push_str("from typing import Optional, cast\nfrom aip_sdk import Client\n");
+                }
+                out.push_str("from aip_sdk import _generated_upsert\n");
+                out.push_str(&upserts);
+            }
             Ok(out)
         }
     }

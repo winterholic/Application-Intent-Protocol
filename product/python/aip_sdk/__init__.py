@@ -869,11 +869,18 @@ class _GeneratedCreateReceiptExpectation:
     wire: str
 
 
-_WriteReceiptExpectation = Union[tuple[dict[str, Any], str], _GeneratedCreateReceiptExpectation]
+@dataclass(frozen=True)
+class _GeneratedUpsertReceiptExpectation:
+    resource: str
+    identity: Literal["Id", "Uuid"]
+    wire: str
+
+
+_WriteReceiptExpectation = Union[tuple[dict[str, Any], str], _GeneratedCreateReceiptExpectation, _GeneratedUpsertReceiptExpectation]
 
 
 def _same_write_expectation(left: _WriteReceiptExpectation, right: _WriteReceiptExpectation) -> bool:
-    if isinstance(left, _GeneratedCreateReceiptExpectation) or isinstance(right, _GeneratedCreateReceiptExpectation):
+    if not isinstance(left, tuple) or not isinstance(right, tuple):
         return left == right
     return left[1] == right[1] and json.dumps(left[0], sort_keys=True) == json.dumps(right[0], sort_keys=True)
 
@@ -891,6 +898,17 @@ def _valid_generated_write_success(response: dict[str, Any], expectation: Option
             return False
         return (row["id"] is None if expectation.identity == "None" else
                 _operation_scalar(row["id"], {"type": expectation.identity, "nullable": False}, expectation.wire))
+    if isinstance(expectation, _GeneratedUpsertReceiptExpectation):
+        descriptor = {"type": expectation.identity, "nullable": False}
+        if not _operation_scalar(response.get("id"), descriptor, expectation.wire):
+            return False
+        if response.get("outcome") == "created":
+            return _operation_scalar(response.get("created"), descriptor, expectation.wire)
+        if response.get("outcome") == "updated":
+            return all(type(response.get(field)) is list and all(
+                _operation_scalar(value, descriptor, expectation.wire) for value in response[field])
+                for field in ("changed", "unchanged"))
+        return False
     if fingerprint is None or response.get("contractFingerprint") != fingerprint:
         return False
     try:
@@ -2631,6 +2649,19 @@ def _generated_create(client: Client, resource: str, values: Mapping[str, Any], 
         raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid generated create receipt descriptor")
     return client._apply({"atomic": [{"create": resource, "values": _generated_input_object(values)}]}, key, 2,
                          _GeneratedCreateReceiptExpectation(resource, identity, wire))
+
+
+def _generated_upsert(client: Client, resource: str, values: Mapping[str, Any], update: Optional[Mapping[str, Any]],
+                      key: Optional[str], identity: Literal["Id", "Uuid"], wire: str) -> dict[str, Any]:
+    """Internal opt-in helper: keep the declared upsert receipt identity until settlement."""
+    if not isinstance(resource, str) or not resource:
+        raise AipError("WIRE.BAD_REQUEST", "upsert에는 resource 이름이 필요함")
+    if identity not in ("Id", "Uuid") or wire not in ("decimal-string-v13", "safe-number-v13"):
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid generated upsert receipt descriptor")
+    request: dict[str, Any] = {"upsert": resource, "values": _generated_input_object(values)}
+    if update is not None:
+        request["update"] = _generated_input_object(update)
+    return client._apply(request, key, 2, _GeneratedUpsertReceiptExpectation(resource, identity, wire))
 
 
 def _generated_write_extension(client: Client, name: str, input: Mapping[str, Any], key: Optional[str],
