@@ -1,0 +1,5 @@
+# Depot reconciliation before native certificate issuance
+
+A restoration depot has legacy specimens bearing independently imported numbered certificates. It cannot issue a new certificate until all historical specimens in that depot have a known certificate. A different depot need not wait. The ordinary domain action is one AIP declaration: a reusable absence predicate, business-state guard, internal create, and latest-reference update in the owned transaction. No custom Worker, application server, external middleware or product API change.
+
+The native regression checks actual SQL state and sequence before/after, no allocation on incomplete reconciliation or repeated already-admitted action, independent depot allocation, subsequent approved historical mapping, atomic reverse/forward reference, restart replay, and fresh empty ledger same-request concurrency using two service instances. Both numeric ID wire modes are tested. Historical mappings are deliberately installed by fixture operator SQL; general AIP import is not claimed. Upstream-specific ORM/UI, exact different auth-denial code, first-pointer import, and other legacy gates are not replaced here.
