@@ -25,6 +25,8 @@ resource Station {
 resource Depot {
  fields { id: Id; label: Text; station: Station? }
  rows read when true
+ transition reroute { from true; allow true; patch station }
+ expose apply reroute { target id; bulk maxRows 1 }
  expose read { select id,label,station; traverse station { select id,label,opened,total,mean }; sort id; budget { rows 20; depth 2; deadline 2s; cost 1000 } }
 }
 resource District {
@@ -70,7 +72,7 @@ async function adopt(f){
  assert.equal(psql("SELECT count(*) FROM pg_namespace WHERE nspname IN ('"+src+"','"+schema+"','"+infra+"')"),"0");
  let created=false,attempted=false,primary;
  const cleanup=async()=>{await primary?.stop();if(attempted)psql("DROP SCHEMA IF EXISTS "+schema+" CASCADE; DROP SCHEMA IF EXISTS "+infra+" CASCADE");if(created)psql("DROP SCHEMA "+src+" CASCADE");};
- const structure=()=>JSON.parse(psql("SELECT json_build_object('columns',(SELECT json_agg(json_build_array(table_name,column_name,data_type,is_nullable,column_default) ORDER BY table_name,column_name) FROM information_schema.columns WHERE table_schema='"+src+"'),'constraints',(SELECT json_agg(pg_get_constraintdef(c.oid) ORDER BY r.relname,c.conname) FROM pg_constraint c JOIN pg_class r ON r.oid=c.conrelid JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='"+src+"'))"));
+ const structure=()=>JSON.parse(psql("SELECT json_build_object('columns',(SELECT json_agg(json_build_array(table_name,column_name,data_type,is_nullable,column_default,numeric_precision,numeric_scale) ORDER BY table_name,column_name) FROM information_schema.columns WHERE table_schema='"+src+"'),'constraints',(SELECT json_agg(pg_get_constraintdef(c.oid) ORDER BY r.relname,c.conname) FROM pg_constraint c JOIN pg_class r ON r.oid=c.conrelid JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='"+src+"'))"));
  try{
   const create="CREATE TABLE "+src+".analyst(id bigint PRIMARY KEY); "+
   "CREATE TABLE "+src+".station(id bigint PRIMARY KEY,label text NOT NULL,opened date NOT NULL); "+
@@ -101,7 +103,7 @@ for(const wire of ["decimal","safe"])for(const profile of ["managed","adopted"])
   const src=env.src,id=n=>wire==="safe"?n:String(n),client=await tsClient(env,"analyst");
   const query={read:"Route",select:["id","label","priority",{district:{select:["id","label",{depot:{select:["id","label",{station:{select:["id","label","opened","total","mean"]}}]}}]}}],sort:[{field:"priority",dir:"asc"},{field:"id",dir:"asc"}],limit:2};
   const oracle=()=>JSON.parse(psql("SELECT json_agg(json_build_object('id',r.id::text,'label',r.label,'priority',r.priority,'district',CASE WHEN d.id IS NULL THEN NULL ELSE json_build_object('id',d.id::text,'label',d.label,'depot',CASE WHEN p.id IS NULL THEN NULL ELSE json_build_object('id',p.id::text,'label',p.label,'station',CASE WHEN s.id IS NULL THEN NULL ELSE json_build_object('id',s.id::text,'label',s.label,'opened',s.opened::text,'total',a.total,'mean',a.mean) END) END) END) ORDER BY r.priority,r.id) FROM "+src+".route r LEFT JOIN "+src+".district d ON r.district_id=d.id LEFT JOIN "+src+".depot p ON d.depot_id=p.id LEFT JOIN "+src+".station s ON p.station_id=s.id CROSS JOIN LATERAL (SELECT COALESCE(sum(amount),0)::numeric(12,2)::text total,avg(amount)::numeric(6,2)::text mean FROM "+src+".sample WHERE station_id=s.id)a"));
-  const norm=(row,key)=>row===null?null:((assert.equal(typeof row.id,wire==="safe"?"number":"string")),{...row,id:String(row.id),...(key?{[key]:norm(row[key],({district:"depot",depot:"station"})[key])}:{})});
+  const norm=(row,key)=>{if(row===null)return null;assert.equal(typeof row.id,wire==="safe"?"number":"string");return {...row,id:String(row.id),...(key?{[key]:norm(row[key],({district:"depot",depot:"station"})[key])}:{})};};
   const canonical=rows=>rows.map(r=>norm(r,"district"));
   const walk=async()=>{
    let q=query;const rows=[];for(let i=0;i<5;i++){const page=(await client.read(q)).rows;rows.push(...page);if(page.length<2)break;const last=page.at(-1);q={...query,after:{priority:last.priority,id:last.id}};}
@@ -139,7 +141,19 @@ print(json.dumps(rows))
   const current=await client.read(warm);assert.equal(current.cached,false,"dependent nested aggregate projection must invalidate after same-client source mutation");
   assert.deepEqual(canonical(current.rows),expected.slice(2,4));
   assert.deepEqual(await walk(),expected);assert.deepEqual(pyWalk(),expected);
-  assert.equal(psql("SELECT count(*) FROM "+env.schema+".aip_idem"),"1");env.structureUnchanged();
-  console.log(JSON.stringify({wire,profile,before,after:expected,releasedSourceMutationInvalidated:true}));
+  assert.equal(psql("SELECT count(*) FROM "+env.schema+".aip_idem"),"1");
+  // An intermediate reference reassignment is a different dependency than
+  // changing the aggregate source. The previously null leaf becomes an
+  // existing station without changing a root Route row.
+  await client.read(query);assert.equal((await client.read(query)).cached,true);
+  const rerouted=await client.apply({apply:"Depot.reroute",target:{ids:[id(2)]},values:{station:id(1)}},{key:"reroute-depot"});
+  assert.equal(rerouted.ok,true,JSON.stringify(rerouted));assert.deepEqual(rerouted.changed,[id(2)]);
+  const changedTopology=oracle(),fresh=await client.read(query);
+  assert.equal(fresh.cached,false,"dependent depth-four projection must invalidate after intermediate-reference mutation");
+  assert.deepEqual(changedTopology[1].district.depot.station,changedTopology[2].district.depot.station);
+  assert.deepEqual(canonical(fresh.rows),changedTopology.slice(0,2));
+  assert.deepEqual(await walk(),changedTopology);assert.deepEqual(pyWalk(),changedTopology);
+  assert.equal(psql("SELECT count(*) FROM "+env.schema+".aip_idem"),"2");env.structureUnchanged();
+  console.log(JSON.stringify({wire,profile,before,after:expected,rerouted:changedTopology,releasedSourceMutationInvalidated:true,intermediateMutationInvalidated:true}));
  }finally{try{await cleanup()}finally{await f.stop();}}
 });
