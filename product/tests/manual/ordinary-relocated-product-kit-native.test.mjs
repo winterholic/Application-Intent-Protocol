@@ -14,6 +14,8 @@ const input=process.env.AIP_PRODUCT_KIT_DIR;
 assert.ok(input,"explicit AIP_PRODUCT_KIT_DIR is required");
 const artifact=resolve(input);
 const tsc=process.env.AIP_TSC,types=process.env.AIP_TS_TYPE_ROOTS;
+const python=process.env.AIP_PRODUCT_PYTHON,wheel=process.env.AIP_PRODUCT_PYTHON_WHEEL;
+assert.equal(Boolean(python),Boolean(wheel),"manual Python proof requires both explicit interpreter and wheel");
 assert.ok(tsc&&types,"explicit pinned AIP_TSC and AIP_TS_TYPE_ROOTS required");
 const db=requireTestDatabase().raw;
 const definition=`
@@ -67,6 +69,47 @@ assert.equal(again.ok,true);assert.equal(again.replayed,true);assert.equal(again
 const review=await client.apply({apply:"Calibration.review",target:{ids:[id]}},{key:"kit-review"});
 assert.equal(review.ok,true);assert.equal(review.replayed,true);
 console.log(JSON.stringify({restart:true,createReplay:again.replayed,reviewReplay:review.replayed}));
+`;
+const pyConsumer=`
+import json, os, sys
+from pathlib import Path
+import aip_sdk
+import binding
+from aip_sdk import connect
+assert Path(aip_sdk.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
+assert sys.prefix != sys.base_prefix
+client=connect(os.environ["BASE"],os.environ["TOKEN"],binding.CONTRACT_FINGERPRINT)
+wire=os.environ["WIRE"]
+one=1 if wire=="safe" else "1"
+two=2 if wire=="safe" else "2"
+query={"read":"Calibration","select":["id","label","stage"]}
+rows=binding.read_calibration(client,query)
+assert rows==[{"id":one,"label":"Optical standard","stage":"REVIEWED"}]
+prior=client.create("Calibration",{"inspector":one,"label":"Optical standard","stage":"OPEN"},key="kit-create")
+assert prior["ok"] and prior["replayed"] and prior["created"][0]["id"]==one
+prior_review=client.apply({"apply":"Calibration.review","target":{"ids":[one]}},key="kit-review")
+assert prior_review["ok"] and prior_review["replayed"]
+new=client.create("Calibration",{"inspector":one,"label":"Thermal standard","stage":"OPEN"},key="kit-python-create")
+assert new["ok"] and new["created"][0]["id"]==two
+review=client.apply({"apply":"Calibration.review","target":{"ids":[two]}},key="kit-python-review")
+assert review["ok"] and review["changed"]==[two]
+assert binding.read_calibration(client,query)==[{"id":one,"label":"Optical standard","stage":"REVIEWED"},{"id":two,"label":"Thermal standard","stage":"REVIEWED"}]
+print(json.dumps({"python":sys.version.split()[0],"installed":True,"crossLanguageReplays":True,"created":two}))
+`;
+const crossConsumer=`
+import assert from "node:assert/strict";
+import {connect} from "@aip/sdk";
+import {contract} from "./binding.ts";
+assert.ok(import.meta.resolve("@aip/sdk").includes("/node_modules/@aip/sdk/"));
+const client=connect(process.env.BASE!,process.env.TOKEN!,contract);
+const one=__WIRE_ID__,two=__SECOND_ID__;
+const rows=(await client.read({read:"Calibration",select:["id","label","stage"]} as const)).rows;
+assert.deepEqual(rows,[{id:one,label:"Optical standard",stage:"REVIEWED"},{id:two,label:"Thermal standard",stage:"REVIEWED"}]);
+const create=await client.bundle(b=>{b.create("Calibration",{inspector:one,label:"Thermal standard",stage:"OPEN"});},{key:"kit-python-create"});
+assert.equal(create.ok,true);assert.equal(create.replayed,true);assert.equal(create.created[0].id,two);
+const review=await client.apply({apply:"Calibration.review",target:{ids:[two]}},{key:"kit-python-review"});
+assert.equal(review.ok,true);assert.equal(review.replayed,true);
+console.log(JSON.stringify({restart:true,pythonCreateReplay:true,pythonReviewReplay:true}));
 `;
 function run(cmd,args,{cwd,env={}}={}){
  const result=spawnSync(cmd,args,{cwd,env:{...process.env,...env},encoding:"utf8",timeout:30000});
@@ -129,7 +172,28 @@ for(const wire of ["decimal","safe"])test("relocated independently installed deb
   assert.deepEqual(restart,{restart:true,createReplay:true,reviewReplay:true});
   assert.deepEqual(JSON.parse(sql("SELECT json_build_array(count(*),min(label),min(stage)) FROM "+schema+".calibration")),[1,"Optical standard","REVIEWED"]);
   assert.equal(sql("SELECT count(*) FROM "+schema+".aip_idem"),"2");
-  console.log(JSON.stringify({wire,result,restart,artifactSums:9,strictTypecheck:true}));
+  let pythonResult,cross;
+  if(python&&wheel){
+   const venv=join(app,"venv"),py=join(venv,"bin","python");
+   run(python,["-m","venv","--without-pip",venv],{cwd:app});
+   run("uv",["pip","install","--offline","--no-index","--no-deps","--python",py,resolve(wheel)],{cwd:app,env:{UV_CACHE_DIR:join(app,"uv-cache"),UV_OFFLINE:"1"}});
+   run(bin,["service","gen","app.aip","--wire",wire,"--lang","python","--out","binding.py"],{cwd:app});
+   writeFileSync(join(app,"consumer.py"),pyConsumer);
+   pythonResult=JSON.parse(run(py,["consumer.py"],{cwd:app,env:{BASE:server.base,TOKEN:token,WIRE:wire,PYTHONPATH:"",PYTHONNOUSERSITE:"1"}}));
+   assert.equal(pythonResult.installed,true);assert.equal(pythonResult.crossLanguageReplays,true);
+   const expected=[[1,"Optical standard","REVIEWED"],[2,"Thermal standard","REVIEWED"]];
+   assert.deepEqual(JSON.parse(sql("SELECT json_agg(json_build_array(id,label,stage) ORDER BY id) FROM "+schema+".calibration")),expected);
+   assert.equal(sql("SELECT count(*) FROM "+schema+".aip_idem"),"4");
+   await server.stop();server=await launch(bin,app,config);
+   assert.equal((await fetch(server.base+"/ready")).status,200);
+   writeFileSync(join(app,"cross.ts"),crossConsumer.replace("__WIRE_ID__",literal).replace("__SECOND_ID__",wire==="safe"?"2":'"2"'));
+   run(tsc,["--noEmit","--strict","--module","NodeNext","--moduleResolution","NodeNext","--target","ES2022","--allowImportingTsExtensions","--types","node","--typeRoots",types,"cross.ts"],{cwd:app});
+   cross=JSON.parse(run("node",["cross.ts"],{cwd:app,env:{BASE:server.base,TOKEN:token,WIRE:wire,NODE_PATH:""}}));
+   assert.deepEqual(cross,{restart:true,pythonCreateReplay:true,pythonReviewReplay:true});
+   assert.deepEqual(JSON.parse(sql("SELECT json_agg(json_build_array(id,label,stage) ORDER BY id) FROM "+schema+".calibration")),expected);
+   assert.equal(sql("SELECT count(*) FROM "+schema+".aip_idem"),"4");
+  }
+  console.log(JSON.stringify({wire,result,restart,artifactSums:9,strictTypecheck:true,pythonResult,cross}));
  }finally{
   await server?.stop();
   if(owned)sql("DROP SCHEMA IF EXISTS "+schema+" CASCADE; DROP SCHEMA IF EXISTS "+infra+" CASCADE");
