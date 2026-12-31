@@ -445,6 +445,21 @@ The neutral service policy regression declares `Record.publicVoteCount` in `crat
 
 ### Opt-in ordinary create request sidecar (existing server domain)
 
+Discover the corresponding typed request structure before authoring a client:
+`aip service catalog app.aip --write-requests --wire decimal` emits the local-only
+`aip-ordinary-write-requests/1` JSON projection ([schema](../spec/ordinary-write-requests.schema.json)).
+Only exposed direct creates affected by the existing sidecar are listed. Each
+field uses the existing shared wire-type description with `required` (presence
+in the typed request), `nullable` (explicit null allowed), and `databaseDefault`
+(declared database-owned omission), independently. A non-null database-default
+field is omittable but not nullable; a nullable default field can be omitted or
+explicitly null. The catalog and generator share the same eligibility/type
+refusal rules. This is not the ordinary/canonical/public catalog and asserts
+no adapter capability, actual DB default value, permission, deployment or
+successful execution. Use `explain-write` for structural preflight separately;
+it does not prove runtime constraints or required-field completeness. The
+other catalog projection options cannot be combined with this one.
+
 Generate the normal full binding first. To use existing ordinary direct create
 values that the frozen generated binding cannot yet represent (Time/Url and
 omission of declared non-null `default database` fields), generate a separate

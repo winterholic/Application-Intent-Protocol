@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aip:ordinary-write-requests:1",
+  "title": "Local AIP ordinary create request discovery for the opt-in sidecar",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "catalogVersion", "sidecarVersion", "scope", "availabilityScope", "idWire", "executed", "authorizationChecked", "deploymentChecked", "adapterChecked", "executionDigest", "contractFingerprint", "writeRequests"],
+  "properties": {
+    "ok": { "const": true },
+    "catalogVersion": { "const": "aip-ordinary-write-requests/1" },
+    "sidecarVersion": { "const": "aip-ordinary-write-sidecar/1" },
+    "scope": { "const": "local-definition" },
+    "availabilityScope": { "const": "declared-only" },
+    "idWire": { "enum": ["decimal-string-v13", "safe-number-v13"] },
+    "executed": { "const": false },
+    "authorizationChecked": { "const": false },
+    "deploymentChecked": { "const": false },
+    "adapterChecked": { "const": false },
+    "executionDigest": { "$ref": "#/$defs/digest" },
+    "contractFingerprint": { "$ref": "#/$defs/digest" },
+    "writeRequests": { "type": "object", "additionalProperties": { "$ref": "#/$defs/create" } }
+  },
+  "$defs": {
+    "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "wireType": {
+      "type": "object",
+      "required": ["kind", "json", "nullable"],
+      "properties": {
+        "kind": { "enum": ["Text", "Email", "Url", "Time", "Date", "Int", "Decimal", "Bool", "Json", "Id", "Enum"] },
+        "json": { "enum": ["string", "integer", "boolean", "any"] },
+        "nullable": { "type": "boolean" },
+        "range": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer" } }
+      }
+    },
+    "create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fields", "idOutput"],
+      "properties": {
+        "fields": { "type": "object", "additionalProperties": { "$ref": "#/$defs/field" } },
+        "idOutput": { "oneOf": [{ "type": "null" }, { "allOf": [{ "$ref": "#/$defs/wireType" }, { "properties": { "kind": { "const": "Id" }, "nullable": { "const": false } } }] }] }
+      }
+    },
+    "field": {
+      "allOf": [
+        { "$ref": "#/$defs/wireType" },
+        {
+          "required": ["required", "databaseDefault"],
+          "properties": {
+            "required": { "type": "boolean", "description": "Required member of the generated sidecar request structure; not a runtime or database admission proof." },
+            "databaseDefault": { "type": "boolean", "description": "A declared database-owned default permits omission. No actual database default value or adapter support is inferred." }
+          },
+          "if": { "anyOf": [{ "properties": { "nullable": { "const": true } } }, { "properties": { "databaseDefault": { "const": true } } }] },
+          "then": { "properties": { "required": { "const": false } } },
+          "else": { "properties": { "required": { "const": true } } }
+        }
+      ]
+    }
+  }
+}

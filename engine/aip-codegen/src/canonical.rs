@@ -285,12 +285,16 @@ impl WireType {
     }
 }
 
-fn typed(facts: &Value, ty: &str, wire: IdWire, range: Option<&Value>) -> Value {
-    let mut value = parse(facts, ty).json(wire);
+pub(crate) fn typed_with_range(ty: &WireType, wire: IdWire, range: Option<&Value>) -> Value {
+    let mut value = ty.json(wire);
     if let Some([low, high]) = range.and_then(Value::as_array).map(Vec::as_slice) {
         value["range"] = json!([low, high]);
     }
     value
+}
+
+fn typed(facts: &Value, ty: &str, wire: IdWire, range: Option<&Value>) -> Value {
+    typed_with_range(&parse(facts, ty), wire, range)
 }
 
 fn sorted_strings<'a>(items: impl IntoIterator<Item = &'a Value>) -> Vec<String> {
@@ -496,7 +500,8 @@ fn create_fields_json(facts: &Value, rf: &Value, allowed: &[String], wire: IdWir
                 let ty = field["ty"].as_str().unwrap_or("Other");
                 let mut value = typed(facts, ty, wire, Some(&field["range"]));
                 value["optional"] = json!(optional.contains(name));
-                // A create cannot carry a Time or Url value: the generated type is `never` and the server refuses it.
+                // Frozen default binding represents Time/Url as `never`. The existing opt-in local write sidecar
+                // uses the broader already-supported ordinary runtime values without changing this canonical model.
                 value["acceptsValue"] = json!(!matches!(parse(facts, ty).base, Base::Time | Base::Url));
                 (name.clone(), value)
             })
