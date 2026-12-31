@@ -26,3 +26,7 @@ node product/tools/package.mjs --manifest product/examples/folder-notes --out /a
 Node/Python worker를 사용하는 패키지와 실제 실행 예시는 `app-package-e2e.test.mjs`, `app-deploy-live.test.mjs`가 임시 입력부터 생성해 검사한다. 두 입력·중간 bundle은 검사 종료 시 회수한다.
 
 기능별 실행 예제와 쿡북은 [`product/templates`](../templates)와 [COOKBOOK](../COOKBOOK.md)에 있다. 그 README, 색인, 잠금 파일은 정의·단계에서 생성하며 `node product/tools/templates.mjs check`가 오래된 문서를 잡는다.
+
+## 오프라인 작성 예제
+
+[calibration-authoring](calibration-authoring/README.md)은 전이·compose·단독 집계·확장·managed operation을 한 독립 정의에서 탐색하고 검증하는 CLI 작성 흐름이다. 별도 앱/포팅 코드나 DB 설정이 없으며 패키징 또는 실제 서비스 실행 예제가 아니다. [개발자 작업 루프](../DEVELOPER-WORKFLOW.md)와 동일한 정의를 사용한다.

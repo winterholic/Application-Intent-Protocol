@@ -57,13 +57,15 @@ aip service gen parcel.h.ts --wire decimal --lang ts --out parcel.binding.ts
 
 ## 작은 피드백 사이클
 
-아래는 저장소 루트에서 실행할 명령이다. 원본 정의를 변경하지 않는 확인부터 실행한다.
+아래는 저장소 루트에서 실행할 명령이다. 독립 [calibration 작성 예제](examples/calibration-authoring/README.md)는 실제 CLI의 선언 검사·계약 탐색·계획 및 binding 생성을 위한 예이며 worker 구현이나 운영 설정은 포함하지 않는다. 원본 정의를 변경하지 않는 확인부터 실행한다.
 
 ```sh
 aip --version --verbose
-aip service check product/tests/fixtures/facereview-mysql/facereview.aip
-aip service catalog product/tests/fixtures/facereview-mysql/facereview.aip --wire decimal
-aip service explain-operation product/tests/fixtures/facereview-mysql/facereview.aip --name rebuildRecommendationPool --wire decimal
+app=product/examples/calibration-authoring/app.aip
+aip service check "$app"
+aip service catalog "$app" --wire decimal
+aip service catalog "$app" --aggregate-requests --wire decimal
+aip service explain-operation "$app" --name prepareInspectionDigest --wire decimal
 ```
 
 `catalog`는 local-definition의 공개 read/apply/create/compose/aggregate/extension/operation 범위를 보여 준다. `readDescriptors`는 TypeScript 생성기와 같은 projector에서 가져온다. `contractFingerprint`와 `readOnlyContractFingerprint`는 서로 다른 binding scope다. 로컬 결과는 로그인한 호출자의 권한이나 실제 배포 상태를 증명하지 않는다. 실행 시 /capabilities와 고정 지문을 비교한다.
@@ -74,26 +76,31 @@ aip service explain-operation product/tests/fixtures/facereview-mysql/facereview
 
 - `explain-extension`은 SDK에 공개된 resource read/write extension만 대상으로 한다. `--name Resource.name`과 선택적 `--input INPUT.json`을 받아 실제 worker 입력 검증기를 재사용한다. 계약 descriptor, effect, 선언 기한과 write의 key 요구 및 PostgreSQL 격리 수준을 표시한다. internal extension, 미공개/미지원 kind-effect 조합은 입력 없이도 거절한다. 구현 이름·입력값·원본 검증 오류는 표시하지 않으며 worker를 실행하지 않는다. 확장의 입력 범위 검사는 생성 descriptor에 범위가 없더라도 런타임과 동일한 입력 검증기에 따른다.
 
-네 명령의 JSON 입력 파일은 transport와 같은 1 MiB 상한을 적용하며, 잘못된 JSON의 원문을 오류에 포함하지 않는다. 성공은 실제 인가, DB 행 존재·가시성·제약, 암호화 등 runtime preparation, 배포/adapter 지원, 실제 비용 또는 idempotency envelope 검증을 증명하지 않는다. 특히 write preflight는 실행용 SQL을 만드는 기능이 아니며 누락된 DB 기본값/제약과 runtime 변환은 별도 검증 대상이다.
+네 명령은 JSON 파일 또는 명시적으로 선택한 stdin에서 EOF까지 하나의 JSON을 읽는다. `explain-read`·`explain-write`에는 `--request FILE` 또는 `--request-stdin` 중 하나가 필수이고, `explain-operation`·`explain-extension`에는 필요할 때만 `--input FILE` 또는 `--input-stdin` 중 하나를 준다. 기존 파일 인자와 stdin 옵션은 동시에 쓸 수 없으며, 파일 입력과 같은 UTF-8·1 MiB 상한·JSON parser·검증기를 사용한다. 잘못된 JSON의 원문을 오류에 포함하지 않는다. 성공은 실제 인가, DB 행 존재·가시성·제약, 암호화 등 runtime preparation, 배포/adapter 지원, 실제 비용 또는 idempotency envelope 검증을 증명하지 않는다. 특히 write preflight는 실행용 SQL을 만드는 기능이 아니며 누락된 DB 기본값/제약과 runtime 변환은 별도 검증 대상이다.
 
 ```sh
-printf '%s\n' '{"apply":"Cart.checkout","target":{"ids":["1"]}}' > /tmp/aip-author-write.json
-aip service explain-write plan-docs/expressiveness-1.0/fixtures/s17_compose_copy.aip --request /tmp/aip-author-write.json --wire decimal
+app=product/examples/calibration-authoring/app.aip
+printf '%s\n' '{"read":"Calibration","select":["id"],"limit":1}' | aip service explain-read "$app" --request-stdin --wire decimal --now 2026-12-31T00:00:00Z
+printf '%s\n' '{"apply":"Calibration.archive","target":{"ids":["1"]}}' | aip service explain-write "$app" --request-stdin --wire decimal
+printf '%s\n' '{"aggregate":"Measurement.completedCount","input":{"stationId":"1"}}' | aip service explain-read "$app" --request-stdin --wire decimal --now 2026-12-31T00:00:00Z
 ```
 
-읽기 확장 예시:
+읽기 확장과 지속 operation 입력도 파일 없이 바로 검증할 수 있다:
 
 ```sh
-printf '%s\n' '{"clubId":"1"}' > /tmp/aip-author-extension.json
-aip service explain-extension spikes/spike-v1-fixture/fixture/recruitment.aip --name Recruitment.stats --input /tmp/aip-author-extension.json
+app=product/examples/calibration-authoring/app.aip
+printf '%s\n' '{"stationId":"1"}' | aip service explain-extension "$app" --name Calibration.stationSummary --input-stdin --wire decimal
+printf '%s\n' '{}' | aip service explain-operation "$app" --name prepareInspectionDigest --input-stdin --wire decimal
 ```
 
 생성 계약은 출력 경로를 분리해서 생성한다(기존 파일은 교체될 수 있으므로 작업용 디렉터리를 선택한다).
 
 ```sh
-mkdir -p /tmp/aip-author-example
-aip service gen product/tests/fixtures/facereview-mysql/facereview.aip --wire decimal --lang ts --out /tmp/aip-author-example/bindings.ts
-aip service gen product/tests/fixtures/facereview-mysql/facereview.aip --wire decimal --lang python --out /tmp/aip-author-example/bindings.py
+out=$(mktemp -d)
+app=product/examples/calibration-authoring/app.aip
+aip service gen "$app" --wire decimal --lang ts --out "$out/bindings.ts"
+aip service gen "$app" --wire decimal --lang python --out "$out/bindings.py"
+printf 'Generated bindings: %s\n' "$out"
 ```
 
 정의 변경 뒤 `aip service diff NEW_DEFINITION --against OLD_DEFINITION --wire decimal`을 실행한다. 실행 digest, 전체/읽기 전용 fingerprint, 변경 member 이름, row/field policy 및 exposure 변화가 표시된다. `impact=requires-review`는 호환/비호환을 결정하지 않았다는 뜻이다. `identical-definition`도 live DB 또는 구성의 일치를 증명하지 않는다. 실제 migration plan과 적용 전 승인·schema fence는 별도로 필요하다.

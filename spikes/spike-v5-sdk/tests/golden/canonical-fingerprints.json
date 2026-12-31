@@ -575,6 +575,15 @@
     "safe-number-v13/apply": "3cd09c8fe03720ade84df67ed58dbd641401d7eeca1ce57ae363c90d4f2544ec",
     "safe-number-v13/extensions": "e383707fd41254cf3acd0401bc7a56cb12db46a6d197852250d5c0a937661d3e"
   },
+  "product/examples/calibration-authoring/app.aip": {
+    "decimal-string-v13/all-extensions": "cb939c301e39bec494e52edf0a81421604760fc683f789b22039fe1f2cd092d4",
+    "decimal-string-v13/apply": "ec8c5270325a56e1ab16be7bb1d3d131f4dc2801aa66bc2774c27a9a1afc407b",
+    "decimal-string-v13/extensions": "3aec851c18cc9f5f0c89d9c6b05727796cf7306b86e42332f66b46c62d1acfd7",
+    "executionDigest": "c36acf50191a587b2c8b89e061e7640bc57eb102a1193683e1322d6e1e9b3f19",
+    "safe-number-v13/all-extensions": "d284f20406659f8286192b1ca85fa11ab392b4a44d9141c0c14efc24a8d27464",
+    "safe-number-v13/apply": "ead583d98ae48fa3ea7355975b5b949ac8878c07743f13a99fc2c78c5a5394e9",
+    "safe-number-v13/extensions": "0462ca5549f43a60c4ea6f463378e208470ff2194f70d8af4359ddb41124f6f4"
+  },
   "product/examples/default-starter/app.aip": {
     "decimal-string-v13/all-extensions": "b36920ea689cdcfe43832195d38596af147768b481fbe3d16d8811c23efee43c",
     "decimal-string-v13/apply": "4b66eb46940361981d27626a2510930a05ef4ae42ba83738d41e234bd3c52e5d",
