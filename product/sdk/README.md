@@ -23,6 +23,18 @@ import { contract } from "./binding.js";
 const client = connect("https://api.example.com", accessToken, contract);
 ```
 
+### Json 읽기 정수 범위 검사 (선택 사항)
+
+```ts
+const strict = connect("https://api.example.com", accessToken, contract, undefined, {
+  rejectUnsafeJsonIntegers: true,
+});
+```
+
+기본값은 기존과 같은 `false`입니다. 켜면 생성 읽기 descriptor가 선택한 `Json` 필드(직접 읽기 및 연결된 관계의 투영) 내부의 배열과 객체를 검사합니다. JavaScript로 해석된 정수형 숫자가 안전 정수 범위(±9,007,199,254,740,991)를 벗어나면 `CLIENT.PROTOCOL_ERROR`로 캐시 저장이나 구독 행 반환 전에 거부합니다. 문자열, null, 안전한 정수, 일반적인 소수 및 다른 scalar 필드의 기존 판정은 그대로입니다. 이 설정은 개별 client 생성 때 고정됩니다.
+
+이는 무손실 JSON parser가 아닙니다. JSON.parse 이후 검사하므로 이미 반올림되어 안전 정수 또는 다른 소수가 된 원래 소수 표기의 정확도는 보증하지 않습니다. 요청, equality filter 입력, 쓰기, 확장 및 비생성 동적 client는 이 설정으로 검증되지 않습니다. 정확한 큰 정수와 십진수를 왕복해야 하는 애플리케이션은 Json 내부에서 문자열 표현을 계약으로 정하거나, 해당 값에 맞는 개별 선언 scalar를 사용하십시오. 기본 client에서 큰 Json 숫자를 읽어 그대로 equality filter로 재사용하면 원래 저장된 값과 다를 수 있습니다.
+
 ### 일반 standalone 집계: 생성된 타입 사용
 
 설치한 SDK를 사용하는 별도 client 프로젝트에서 실제 정의 파일(여기서는 예시 `app.aip`)로 전체 binding과 선택적 집계 helper를 생성합니다. `--sdk-import`에는 설치한 npm 패키지 이름을 쓰고, NodeNext로 컴파일할 TypeScript에서는 생성 binding의 **실행 시 `.js` 경로**를 helper에 지정합니다. 동일 정의와 ID wire를 사용해야 합니다.
