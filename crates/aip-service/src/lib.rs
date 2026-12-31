@@ -227,10 +227,13 @@ pub enum Command {
         #[arg(long)]
         read_only: bool,
         /// Generate a separate local typed aggregate request sidecar, not the normal binding.
-        #[arg(long, conflicts_with = "read_only", requires = "binding_import")]
+        #[arg(long, conflicts_with_all = ["read_only", "write_requests"], requires = "binding_import", group = "author_sidecar")]
         aggregate_requests: bool,
-        /// Import path of the normal full generated binding (required for aggregate sidecar).
-        #[arg(long, requires = "aggregate_requests")]
+        /// Generate separate local typed ordinary create requests for Time/Url and database-default omission.
+        #[arg(long, conflicts_with_all = ["read_only", "aggregate_requests"], requires = "binding_import", group = "author_sidecar")]
+        write_requests: bool,
+        /// Import path of the normal full generated binding (required for a local authoring sidecar).
+        #[arg(long, requires = "author_sidecar")]
         binding_import: Option<String>,
     },
     /// Read an external schema; write a deny-all definition draft and physical mapping.
@@ -2923,7 +2926,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             let record = read_author_input(input.as_deref(), input_stdin)?;
             explain_extension(&facts, &name, wire, record.as_ref())
         }
-        Command::Gen { file, wire, out, sdk_import, lang, read_only, aggregate_requests, binding_import } => {
+        Command::Gen { file, wire, out, sdk_import, lang, read_only, aggregate_requests, write_requests, binding_import } => {
             let facts = load(&file, false)?.output.execution;
             if sdk_import.trim().is_empty() {
                 return Err(error("BAD_SDK_IMPORT", "SDK import 경로가 필요함"));
@@ -2940,6 +2943,21 @@ async fn run_command(command: Command) -> Result<Value, Value> {
                 write_binding(&file, &out, &content)?;
                 return Ok(
                     json!({"ok":true,"fingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire.id_wire()),"idWire":wire.id_wire().label(),"aggregateSidecarVersion":VERSION,"scope":"local-definition"}),
+                );
+            }
+            if write_requests {
+                use spike_v5_sdk::aggregate_sidecar::Language;
+                use spike_v5_sdk::write_sidecar::{VERSION, generate};
+                let language = match lang {
+                    BindingLanguage::Ts => Language::Ts,
+                    BindingLanguage::Python => Language::Python,
+                };
+                let module = binding_import.as_deref().ok_or_else(|| error("BAD_SDK_IMPORT", "write sidecar binding import is required"))?;
+                let content = generate(&facts, wire.id_wire(), module, &sdk_import, language)
+                    .map_err(|reason| error(if reason == "BAD_WRITE_BINDING_IMPORT" { "BAD_SDK_IMPORT" } else { "BINDING_SCOPE" }, reason))?;
+                write_binding(&file, &out, &content)?;
+                return Ok(
+                    json!({"ok":true,"fingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire.id_wire()),"idWire":wire.id_wire().label(),"writeSidecarVersion":VERSION,"scope":"local-definition"}),
                 );
             }
             let (content, fingerprint) = generate_binding(&facts, &sdk_import, wire, lang, read_only)?;

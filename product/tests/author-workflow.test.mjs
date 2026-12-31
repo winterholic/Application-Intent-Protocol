@@ -10,6 +10,7 @@ import "./aggregate-authoring-catalog.test.mjs"; // Local request discovery also
 import "./author-stdin.test.mjs"; // Actual explicit pipe/file parity for offline explanations.
 import "./parcel-authoring-doc.test.mjs"; // Exact public five-form authoring recipe.
 import "./aggregate-sidecar.test.mjs"; // Real generated sidecar type checks.
+import "./write-sidecar.test.mjs"; // Ordinary create sidecar type checks.
 
 const root = resolve(import.meta.dirname, "../..");
 const binary = resolve(process.env.AIP_BIN || resolve(root, process.env.CARGO_TARGET_DIR || "target", "debug/aip"));

@@ -33,7 +33,8 @@ function audit({check,cross,matrix}){
   for(const [id,deps] of graph)for(const dep of deps){edges++;if(!tasks.has(dep))fail("unknown dependency: "+id+" -> "+dep);else if(tasks.get(id)?.[1]==="P0"&&tasks.get(dep)[1]!=="P0")fail("P0 depends on non-P0: "+id+" -> "+dep);}
   const seen=new Set(),active=new Set();function visit(id){if(active.has(id)){fail("dependency cycle at "+id);return;}if(seen.has(id))return;active.add(id);for(const dep of graph.get(id)||[])if(graph.has(dep))visit(dep);active.delete(id);seen.add(id);}for(const id of graph.keys())visit(id);
   const items=[...tasks].map(([id,row])=>({id,priority:row[1],status:row[5],title:row[2],acceptance:row[3],verification:row[4],historicalIds:reverse.get(id),dependencies:graph.get(id)||[],unacceptedDependencies:(graph.get(id)||[]).filter(dep=>tasks.get(dep)?.[5]!=="DONE")}));
-  return {errors,summary:{newTasks:tasks.size,oldTasks:historical.size,mappedOld:mappings.size,unmappedNew:unmapped,graphNodes:graph.size,graphEdges:edges,priorityCounts,statusCounts,p0Counts},items};
+  const declaredDoneWithUnacceptedDependencies=items.filter(item=>item.status==="DONE"&&item.unacceptedDependencies.length).map(({id,unacceptedDependencies})=>({id,unacceptedDependencies}));
+  return {errors,summary:{newTasks:tasks.size,oldTasks:historical.size,mappedOld:mappings.size,unmappedNew:unmapped,graphNodes:graph.size,graphEdges:edges,priorityCounts,statusCounts,p0Counts,p0NotDeclaredDone:(priorityCounts.P0||0)-(p0Counts.DONE||0),declaredDoneWithUnacceptedDependencies},items};
 }
 function controls(inputs){
   const baseline=audit(inputs);if(baseline.errors.length)throw Error(JSON.stringify(baseline.errors));
@@ -50,7 +51,15 @@ function controls(inputs){
     ["priority drift","check",s=>s.replace("| PHI-01 | P0 |","| PHI-01 | P1 |"),"priority denominator changed"]
   ];
   for(const [name,key,mutate,expected] of cases){const candidate=mutate(inputs[key]);if(candidate===inputs[key])throw Error("control did not mutate: "+name);const result=audit({...inputs,[key]:candidate});if(!result.errors.some(e=>e.includes(expected)))throw Error(name+": "+JSON.stringify(result.errors));}
-  return cases.map(x=>x[0]);
+  // A consistency diagnostic is not a semantic acceptance test. Build a
+  // synthetic conflict without assuming how the real checklist is marked.
+  const setStatus=(text,id,status)=>text.replace(new RegExp("^\\| "+id+" \\|.*$","m"),line=>line.replace(/\| [A-Z_]+ \|$/,"| "+status+" |"));
+  const conflictCheck=setStatus(setStatus(inputs.check,"PHI-03","DONE"),"RC-01","IN_PROGRESS");
+  const conflict=audit({...inputs,check:conflictCheck});
+  if(conflict.errors.length||!conflict.summary.declaredDoneWithUnacceptedDependencies.some(item=>item.id==="PHI-03"&&item.unacceptedDependencies.includes("RC-01")))throw Error("DONE dependency conflict not reported");
+  const cleared=audit({...inputs,check:setStatus(conflictCheck,"PHI-03","IN_PROGRESS")});
+  if(cleared.errors.length||cleared.summary.declaredDoneWithUnacceptedDependencies.some(item=>item.id==="PHI-03"))throw Error("resolved declared conflict still reported");
+  return [...cases.map(x=>x[0]),"declared DONE dependency conflict","cleared declared conflict"];
 }
 const root=fileURLToPath(new URL('../',import.meta.url));
 const paths={
@@ -60,8 +69,10 @@ const paths={
 };
 const inputs=Object.fromEntries(Object.entries(paths).map(([k,p])=>[k,readFileSync(resolve(root,p),'utf8')]));
 const flags=process.argv.slice(2);
-if(flags.some(x=>!['--self-test','--json'].includes(x))){console.error('Usage: node tools/audit-product-standard.mjs [--self-test] [--json]');process.exit(2);}
+if(flags.some(x=>!['--self-test','--json','--require-no-done-dependency-conflicts'].includes(x))){console.error('Usage: node tools/audit-product-standard.mjs [--self-test] [--json] [--require-no-done-dependency-conflicts]');process.exit(2);}
 const result=audit(inputs);
 if(flags.includes('--self-test')&&!result.errors.length)result.controlsPassed=controls(inputs).length;
 if(flags.includes('--json'))console.log(JSON.stringify(result,null,2));else{console.log(JSON.stringify(result.summary,null,2));if(result.controlsPassed!==undefined)console.log('Negative controls passed:',result.controlsPassed);for(const e of result.errors)console.error(e);}
-process.exitCode=result.errors.length?1:0;
+const requireConsistent=flags.includes('--require-no-done-dependency-conflicts');
+if(requireConsistent&&result.summary.declaredDoneWithUnacceptedDependencies.length)console.error('Declared DONE items have unaccepted dependencies; this is not an acceptance or release verdict.');
+process.exitCode=result.errors.length||(requireConsistent&&result.summary.declaredDoneWithUnacceptedDependencies.length)?1:0;
