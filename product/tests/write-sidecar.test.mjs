@@ -119,3 +119,70 @@ test("ordinary write sidecar explicit flags, empty definitions and mismatched pa
   }
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+// The actual local write catalog describes exactly the already-supported
+// sidecar request shape, not default binding or runtime admission.
+for(const wire of ["decimal","safe"])test(`ordinary write catalog discovers shared sidecar shape (${wire})`,{timeout:120000},()=>{
+ const dir=mkdtempSync(join(tmpdir(),"aip-write-request-catalog-"));
+ try{
+  const app=join(dir,"app.aip");writeFileSync(app,source+`
+resource OptionalOnly { fields { id: Id; label: Text; memo: Text? default database } rows read when true expose create { allow actor != null; fields label,memo } }
+resource UnexposedTime { fields { id: Id; label: Text; occurred: Time? } rows read when true expose create { allow actor != null; fields label } }
+`);
+  const command=(args,bin=binary)=>invoke(bin,["service",...args],dir);
+  const catalog=(args=[])=>JSON.parse(ok(command(["catalog",app,"--wire",wire,...args])));
+  const ordinary=catalog();const projected=catalog(["--write-requests"]);
+  assert.equal(projected.catalogVersion,"aip-ordinary-write-requests/1");assert.equal(projected.sidecarVersion,"aip-ordinary-write-sidecar/1");
+  assert.equal(projected.scope,"local-definition");assert.equal(projected.availabilityScope,"declared-only");
+  for(const key of ["executed","authorizationChecked","deploymentChecked","adapterChecked"])assert.equal(projected[key],false);
+  assert.equal(projected.executionDigest,ordinary.executionDigest);assert.equal(projected.contractFingerprint,ordinary.contractFingerprint);assert.equal(projected.idWire,ordinary.idWire);
+  assert.deepEqual(Object.keys(projected.writeRequests),["Draft","Ticket"]);
+  const {Draft,Ticket}=projected.writeRequests;
+  assert.deepEqual(Object.keys(Draft.fields),["fallback","folder","link","memo","occurred","owner","priority","title"]);
+  assert.deepEqual(Object.keys(Ticket.fields),["memo","priority","title"]);
+  const expected=(kind,json,nullable,required,databaseDefault)=>({kind,json,nullable,required,databaseDefault});
+  const select=field=>Object.fromEntries(["kind","json","nullable","required","databaseDefault"].map(k=>[k,field[k]]));
+  assert.deepEqual(select(Ticket.fields.title),expected("Text","string",false,true,false));
+  assert.deepEqual(select(Ticket.fields.priority),expected("Int","integer",false,false,true));
+  assert.deepEqual(Ticket.fields.priority.range,[0,5]);
+  assert.deepEqual(select(Ticket.fields.memo),expected("Text","string",true,false,true));
+  assert.deepEqual(select(Draft.fields.fallback),expected("Url","string",true,false,false));
+  assert.deepEqual(select(Draft.fields.link),expected("Url","string",false,true,false));assert.equal(Draft.fields.link.format,"url");
+  assert.deepEqual(select(Draft.fields.occurred),expected("Time","string",false,true,false));assert.equal(Draft.fields.occurred.format,"rfc3339");
+  assert.deepEqual(Draft.fields.title.range,[1,30]);
+  assert.equal(Draft.fields.owner.resource,"Editor");assert.equal(Draft.fields.owner.identity,"integer");assert.equal(Draft.fields.owner.json,wire==="decimal"?"string":"integer");
+  assert.equal(Draft.fields.folder.resource,"Folder");assert.equal(Draft.fields.folder.identity,"uuid");assert.equal(Draft.fields.folder.json,"string");
+  assert.equal(Ticket.idOutput.resource,"Ticket");assert.equal(Ticket.idOutput.json,wire==="decimal"?"string":"integer");
+  assert.equal(ordinary.createContractDescriptors.Draft.fields.occurred.tsType,"never");assert.ok(!ordinary.createContractDescriptors.Ticket.optional.includes("priority"));
+  for(const name of ["Plain","Hidden","OptionalOnly","UnexposedTime","allow","sourceAccess","implementation","defaultValue"])assert.ok(!JSON.stringify(projected).includes(`"${name}"`),name);
+  // Derive the required request fields from local discovery, then separately
+  // exercise the existing structural planner. Its constraintsChecked:false
+  // report is not proof of DB requiredness, default materialization or policy.
+  const examples={title:"Reference",owner:wire==="decimal"?"1":1,occurred:"2026-12-31T03:00:00Z",link:"https://example.test/reference"};
+  const values=resource=>Object.fromEntries(Object.entries(resource.fields).filter(([,d])=>d.required).map(([name])=>{assert.ok(Object.hasOwn(examples,name));return [name,examples[name]];}));
+  const plan=(resource,body,code)=>{
+   const request=join(dir,"request.json");writeFileSync(request,JSON.stringify({atomic:[{create:resource,values:body}]}));
+   const result=command(["explain-write",app,"--wire",wire,"--request",request]);
+   if(code){assert.equal(result.status,1,result.stderr);assert.equal(JSON.parse(result.stderr).code,code);return;}
+   const check=JSON.parse(ok(result));assert.equal(check.structuralPreflightPassed,true);assert.equal(check.executed,false);assert.equal(check.constraintsChecked,false);assert.equal(check.contractFingerprint,projected.contractFingerprint);
+  };
+  const ticket=values(Ticket),draft=values(Draft);assert.deepEqual(Object.keys(ticket),["title"]);assert.deepEqual(Object.keys(draft),["link","occurred","owner","title"]);
+  plan("Ticket",ticket);plan("Ticket",{...ticket,priority:0,memo:null});plan("Draft",draft);plan("Draft",{...draft,fallback:null});
+  plan("Ticket",{...ticket,priority:null},"WIRE.BAD_VALUE");plan("Ticket",{...ticket,priority:6},"WIRE.BAD_VALUE");plan("Draft",{...draft,occurred:"not-time"},"WIRE.BAD_VALUE");
+  // Default, public, canonical and existing aggregate-request catalogs remain
+  // independent selections and are byte-identical to the prior real CLI.
+  for(const flag of [[],["--public"],["--canonical"],["--aggregate-requests"]]){
+   const args=["catalog",app,"--wire",wire,...flag];const previous=command(args);const report=JSON.parse(ok(previous));assert.equal(report.writeRequests,undefined);
+   if(baseline){const old=command(args,baseline);assert.equal(old.status,previous.status);assert.equal(old.stdout,previous.stdout);assert.equal(old.stderr,previous.stderr);}
+   if(flag.length){const conflict=command([...args,"--write-requests"]);assert.equal(conflict.status,2);assert.equal(conflict.stdout,"");}
+  }
+  const empty=join(dir,"empty.aip");writeFileSync(empty,"actor principal\nresource Sample { fields { id: Id } rows read when true }\n");
+  assert.deepEqual(JSON.parse(ok(command(["catalog",empty,"--write-requests","--wire",wire]))).writeRequests,{});
+  // Existing unsupported resource types still reject in the definition
+  // compiler; no catalog option widens that grammar or sidecar eligibility.
+  const invalid=join(dir,"unsupported.aip");writeFileSync(invalid,source.replace("title: Text(1..30)","title: Float"));
+  for(const args of [["catalog",invalid,"--write-requests","--wire",wire],["gen",invalid,"--write-requests","--binding-import","./binding.js","--out",join(dir,"invalid.ts"),"--wire",wire]]){
+    const rejected=command(args);assert.equal(rejected.status,1,rejected.stdout);assert.equal(JSON.parse(rejected.stderr).code,"DEF.INVALID_DEFINITION");
+  }
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});

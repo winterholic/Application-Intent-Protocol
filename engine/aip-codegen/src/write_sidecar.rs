@@ -2,23 +2,40 @@
 //! that the frozen default binding cannot yet represent. No wire or policy change.
 use crate::{
     aggregate_sidecar::{import_valid, py_type, py_union, Language},
-    canonical::{self, Base},
+    canonical::{self, Base, WireType},
     create_fields,
 };
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 use spike_v1_fixture::contract_metadata::IdWire;
 use std::fmt::Write;
 
 pub const VERSION: &str = "aip-ordinary-write-sidecar/1";
 
-pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &str, lang: Language) -> Result<String, &'static str> {
-    if binding_import.trim().is_empty() || sdk_import.trim().is_empty() || (matches!(lang, Language::Python) && !import_valid(binding_import)) {
-        return Err("BAD_WRITE_BINDING_IMPORT");
+/// Independent version of the explicitly selected local request catalog.
+pub const REQUEST_CATALOG_VERSION: &str = "aip-ordinary-write-requests/1";
+
+struct CreateField {
+    name: String,
+    ty: WireType,
+    database_default: bool,
+    range: Value,
+}
+impl CreateField {
+    fn optional(&self) -> bool {
+        self.ty.nullable || self.database_default
     }
-    let fingerprint = crate::contract_fingerprint_with_all_extensions(facts, wire);
-    let mut body = String::new();
-    let mut cases = Vec::new();
-    let mut results = Vec::new();
+}
+struct CreateRequest {
+    resource: String,
+    fields: Vec<CreateField>,
+    has_id: bool,
+}
+
+// One pure extraction drives both the opt-in binding helper and local
+// authoring discovery. Keep existing eligible resources, declaration order,
+// omission behavior and unsupported-type refusal; do not widen the helper.
+fn requests(facts: &Value) -> Result<Vec<CreateRequest>, &'static str> {
+    let mut requests = Vec::new();
     // Restrict the helper to the ordinary exposed create contracts with a
     // known frozen representation gap. Unaffected creates keep normal SDK use.
     for (resource, rf) in facts["resources"].as_object().into_iter().flatten() {
@@ -41,9 +58,49 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
             if matches!(ty.base, Base::Other(_) | Base::List { .. } | Base::Record { .. } | Base::Float | Base::Int64) || ty.python(facts).is_none() {
                 return Err("UNSUPPORTED_ORDINARY_WRITE_TYPE");
             }
-            let optional = ty.nullable || fd["databaseDefault"] == true;
-            fields.push((field, ty, optional));
+            fields.push(CreateField { name: field, ty, database_default: fd["databaseDefault"] == true, range: fd["range"].clone() });
         }
+        requests.push(CreateRequest { resource: resource.to_owned(), fields, has_id: rf["fields"].get("id").is_some() });
+    }
+    Ok(requests)
+}
+
+/// Local-only typed ordinary write request discovery. Exposes only the exact
+/// affected create members supported by the existing opt-in sidecar, not the
+/// frozen binding, private policy fields or runtime availability. The declared
+/// DB default is metadata only: no default value or adapter proof is inferred.
+pub fn request_descriptors(facts: &Value, wire: IdWire) -> Result<Value, &'static str> {
+    let creates: Map<String, Value> = requests(facts)?
+        .into_iter()
+        .map(|request| {
+            let fields: Map<String, Value> = request
+                .fields
+                .iter()
+                .map(|field| {
+                    let mut value = canonical::typed_with_range(&field.ty, wire, Some(&field.range));
+                    value["required"] = json!(!field.optional());
+                    value["databaseDefault"] = json!(field.database_default);
+                    (field.name.clone(), value)
+                })
+                .collect();
+            let id_output = if request.has_id { canonical::parse(facts, &format!("Id<{}>", request.resource)).json(wire) } else { Value::Null };
+            (request.resource, json!({"fields":fields,"idOutput":id_output}))
+        })
+        .collect();
+    Ok(Value::Object(creates))
+}
+
+pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &str, lang: Language) -> Result<String, &'static str> {
+    if binding_import.trim().is_empty() || sdk_import.trim().is_empty() || (matches!(lang, Language::Python) && !import_valid(binding_import)) {
+        return Err("BAD_WRITE_BINDING_IMPORT");
+    }
+    let fingerprint = crate::contract_fingerprint_with_all_extensions(facts, wire);
+    let mut body = String::new();
+    let mut cases = Vec::new();
+    let mut results = Vec::new();
+    for request in requests(facts)? {
+        let resource = &request.resource;
+        let fields = &request.fields;
         let index = cases.len();
         let values = format!("CreateValues{index}");
         let request = format!("CreateRequest{index}");
@@ -54,7 +111,7 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
                     "type {values} = {{ {} }};",
                     fields
                         .iter()
-                        .map(|(name, ty, optional)| format!("readonly {name:?}{}: {}", if *optional { "?" } else { "" }, ty.ts()))
+                        .map(|field| format!("readonly {:?}{}: {}", field.name, if field.optional() { "?" } else { "" }, field.ty.ts()))
                         .collect::<Vec<_>>()
                         .join("; ")
                 )
@@ -67,9 +124,9 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
                     "{values} = TypedDict({values:?}, {{{}}})",
                     fields
                         .iter()
-                        .map(|(name, ty, optional)| {
-                            let ty = py_type(facts, ty);
-                            format!("{name:?}: {}", if *optional { format!("NotRequired[{ty}]") } else { ty })
+                        .map(|field| {
+                            let ty = py_type(facts, &field.ty);
+                            format!("{:?}: {}", field.name, if field.optional() { format!("NotRequired[{ty}]") } else { ty })
                         })
                         .collect::<Vec<_>>()
                         .join(", ")
