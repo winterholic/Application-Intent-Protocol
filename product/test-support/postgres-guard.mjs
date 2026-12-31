@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import {isIP} from "node:net";
 
 function parseKeywords(raw) {
@@ -150,4 +151,59 @@ export function withUser(raw, user) {
   const fields = parseKeywords(raw);
   fields.set("user", user);
   return [...fields].map(([key, value]) => `${key}='${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`).join(" ");
+}
+
+
+// Test-only canonical paired fixture admission. This narrower guard is
+// separate from validateTestDsn's general test DB parsing. A caller must
+// explicitly declare approved fixture identities and cannot infer a target
+// from either raw DSN. No socket, external host, default or options override.
+export function assertApprovedFixtureDsnPair({
+  databaseDsn, aliasDsn, adminDsn, fixtures,
+  aliasName = "fixture alias DSN", fixtureLabel = "approved test fixture",
+}) {
+  assert.equal(typeof databaseDsn, "string", "AIP_TEST_DATABASE_URL must be explicit");
+  assert.ok(databaseDsn, "AIP_TEST_DATABASE_URL must be explicit");
+  assert.equal(aliasDsn, databaseDsn, `${aliasName} must be identical to AIP_TEST_DATABASE_URL`);
+
+  assert.ok(Array.isArray(fixtures) && fixtures.length > 0, "explicit fixture identities are required");
+  const approved = new Map();
+  const safeName = value => typeof value === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/u.test(value);
+  for (const fixture of fixtures) {
+    assert.ok(Number.isInteger(fixture.port) && fixture.port > 1024 && fixture.port <= 65535 && fixture.port !== 5432,
+      "approved fixture port must be dedicated and explicit");
+    assert.ok(safeName(fixture.user) && safeName(fixture.adminUser) && safeName(fixture.dbname) && fixture.dbname.startsWith("aip_test_"),
+      "approved fixture must name explicit test and maintenance roles/database");
+    const identity = `${fixture.port}:${fixture.user}:${fixture.dbname}`;
+    assert.ok(!approved.has(identity), "duplicate approved fixture identity");
+    approved.set(identity, fixture);
+    approved.set(`${fixture.port}:${fixture.adminUser}:postgres`, fixture);
+  }
+
+  function validate(raw, {admin = false} = {}) {
+    if (/^postgres(?:ql)?:\/\//i.test(raw)) {
+      const url = new URL(raw);
+      assert.equal([...url.searchParams.keys()].some(key => key.toLowerCase() === "options"), false,
+        "DSN connection options must not override the validated fixture identity");
+    } else {
+      assert.doesNotMatch(raw, /(?:^|\s)options\s*=/i,
+        "DSN connection options must not override the validated fixture identity");
+    }
+    const target = validateTestDsn(raw, {admin});
+    assert.equal(target.host, "127.0.0.1", `${fixtureLabel} must use IPv4 loopback`);
+    const fixture = approved.get(`${target.port}:${target.user}:${target.dbname}`);
+    assert.ok(fixture, `${fixtureLabel} must use an approved port, user, and database`);
+    if (admin) {
+      assert.equal(target.dbname, "postgres", "admin DSN must name the fixture maintenance database");
+      assert.equal(target.user, fixture.adminUser, "admin DSN user must match the fixture role");
+    }
+    return target;
+  }
+  const target = validate(databaseDsn);
+  const fixture = approved.get(`${target.port}:${target.user}:${target.dbname}`);
+  const adminTarget = validate(adminDsn, {admin: true});
+  assert.equal(adminTarget.host, target.host, "admin and test DSNs must use the same loopback host");
+  assert.equal(adminTarget.port, target.port, "admin and test DSNs must use the same fixture port");
+  assert.equal(adminTarget.user, fixture.adminUser, "admin DSN must use the fixture-specific safe role");
+  return target;
 }
