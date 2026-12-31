@@ -23,6 +23,31 @@ import { contract } from "./binding.js";
 const client = connect("https://api.example.com", accessToken, contract);
 ```
 
+### 일반 standalone 집계: 생성된 타입 사용
+
+설치한 SDK를 사용하는 별도 client 프로젝트에서 실제 정의 파일(여기서는 예시 `app.aip`)로 전체 binding과 선택적 집계 helper를 생성합니다. `--sdk-import`에는 설치한 npm 패키지 이름을 쓰고, NodeNext로 컴파일할 TypeScript에서는 생성 binding의 **실행 시 `.js` 경로**를 helper에 지정합니다. 동일 정의와 ID wire를 사용해야 합니다.
+
+```sh
+aip service gen app.aip --wire decimal --lang ts --sdk-import @aip/sdk --out binding.ts
+aip service gen app.aip --wire decimal --lang ts --aggregate-requests --binding-import ./binding.js --out aggregates.ts
+```
+
+정의에 `Measurement.completedCount` standalone Int 집계와 필수 `stationId: Station.Id` 입력이 선언된 경우, 별도의 요청 타입이나 cast 없이 다음처럼 호출합니다.
+
+```ts
+import { connect } from "@aip/sdk";
+import { contract, type Id } from "./binding.js";
+import { aggregateInteger } from "./aggregates.js";
+
+const client = connect("https://api.example.com", accessToken, contract);
+const stationId: Id<"Station"> = "1";
+const completed = await aggregateInteger(client, {
+  aggregate: "Measurement.completedCount", input: { stationId },
+}); // number | null
+```
+
+`aggregateDecimal`은 선언된 Decimal 집계에만 생성되며 정확한 문자열을 돌려줍니다. 일반 binding의 지문과 기존 SDK 호출은 바뀌지 않습니다. helper는 binding 지문이 다르면 import 시 거절하지만 서버의 실제 권한·값 범위·필터 상한을 대신 검증하지 않습니다. 번들러나 TypeScript 원본 실행기에서 쓰는 상대 import 경로는 해당 실행 환경을 따릅니다. 생성물은 배포 묶음이 아닌 별도 client 작업 디렉터리에 둡니다.
+
 전체 설명은 저장소의 `product/SDK.md`를 보십시오.
 
 ## 실험적 query WebSocket 읽기 구독
