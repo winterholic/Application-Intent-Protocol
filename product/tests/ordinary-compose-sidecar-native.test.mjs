@@ -22,7 +22,7 @@ for(const wire of ["decimal","safe"])test("ordinary declared compose requests ex
   const id=wire==="safe"?1:"1",c=await tsClient(f,"editor"),{composeDeclared}=await import(pathToFileURL(join(f.dir,"compose.ts")));
   const req=(values,transition=false)=>({compose:"Draft",targets:{ids:[id]},steps:[...(transition?[{transition:"mark"}]:[]),{create:"Note",values}]});
   const constants=req({owner:{item:"owner"},title:{const:"written"},occurred:{const:"2026-12-31T03:10:00Z"},link:{const:"https://example.test/written"}},true);
-  const items=req({owner:{item:"owner"},title:{item:"title"},occurred:{item:"occurred"},link:{item:"link"},memo:{item:"memo"}});
+  const items=req({owner:{item:"owner"},title:{item:"title"},occurred:{item:"occurred"},link:{item:"link"},memo:{item:"memo"},draft:{item:""}});
   const first=await composeDeclared(c,constants,{key:"compose-const"});assert.equal(first.ok,true,JSON.stringify(first));
   const py=pythonRun(f,`
 from compose import compose_declared
@@ -38,12 +38,14 @@ except AipError as e:
 print(json.dumps({'replay':first,'items':second}))
 `,{token:"editor",env:{COMPOSE:JSON.stringify({constants,items})}});
   assert.equal(py.replay.ok,true);assert.equal(py.replay.replayed,true);assert.deepEqual(py.replay.created,first.created);assert.deepEqual(py.replay.applied,first.applied);assert.equal(py.items.ok,true);
-  const malformed=req({owner:{item:"owner"},title:{item:"memo"},occurred:{item:"link"},link:{item:"occurred"}});
-  const denied=await composeDeclared(c,malformed,{key:"compose-refused"});assert.equal(denied.code,"WIRE.TYPE_MISMATCH");
-  const state=JSON.parse(f.sql("SELECT json_agg(json_build_array(title,to_char(occurred AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),link,memo,owner_id) ORDER BY id) FROM ${S}.note"));
-  assert.deepEqual(state,[["written","2026-12-31 03:10:00","https://example.test/written",null,1],["draft","2026-12-31 03:00:00","https://example.test/original","memo",1]]);
+  const ordinary={owner:{item:"owner"},title:{item:"title"},occurred:{item:"occurred"},link:{item:"link"}};
+  const malformed=[req({...ordinary,title:{item:"memo"}}),req({...ordinary,owner:{const:id}}),req({...ordinary,draft:{const:null}}),req({...ordinary,draft:{item:"owner"}}),req({...ordinary,draft:{item:"id"}}),req({...ordinary,title:{item:"unrelated"}}),req({...ordinary,occurred:{item:"link"}})];
+  const refused=[];for(let i=0;i<malformed.length;i++){const denied=await composeDeclared(c,malformed[i],{key:"compose-refused-"+i});refused.push(denied.code);}
+  assert.deepEqual(refused,["WIRE.TYPE_MISMATCH","WIRE.VALUE_SOURCE_NOT_ALLOWED","WIRE.VALUE_SOURCE_NOT_ALLOWED","WIRE.TYPE_MISMATCH","WIRE.VALUE_SOURCE_NOT_ALLOWED","WIRE.VALUE_SOURCE_NOT_ALLOWED","WIRE.TYPE_MISMATCH"]);
+  const state=JSON.parse(f.sql("SELECT json_agg(json_build_array(title,to_char(occurred AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),link,memo,owner_id,draft_id) ORDER BY id) FROM ${S}.note"));
+  assert.deepEqual(state,[["written","2026-12-31 03:10:00","https://example.test/written",null,1,null],["draft","2026-12-31 03:00:00","https://example.test/original","memo",1,1]]);
   assert.equal(f.sql("SELECT state FROM ${S}.draft WHERE id=1"),"marked");
   assert.deepEqual((await c.read({read:"Note",select:["id","title","occurred","link","memo"],sort:[{field:"id"}]})).rows.map(r=>[r.title,r.link,r.memo]),state.map(r=>[r[0],r[2],r[3]]));
-  console.log(JSON.stringify({wire,fingerprint:f.fingerprint,state,replayed:py.replay.replayed,refused:denied.code}));
+  console.log(JSON.stringify({wire,fingerprint:f.fingerprint,state,replayed:py.replay.replayed,refused}));
  }finally{await f.stop();}
 });

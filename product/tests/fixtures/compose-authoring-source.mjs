@@ -10,12 +10,12 @@ resource Draft {
  transition mark { from true; allow true; to state = "marked" }
  expose apply mark { target id; bulk maxRows 2 }
  expose read { select id,title,occurred,link,memo,state; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
- expose compose { bulk maxRows 2; transitions mark; create Note from owner, title, occurred, link, memo }
+ expose compose { bulk maxRows 2; transitions mark; create Note from id, owner, title, occurred, link, memo }
 }
 resource Note {
- fields { id: Id; owner: Editor; title: Text; occurred: Time; link: Url; memo: Text? }
+ fields { id: Id; owner: Editor; draft: Draft?; title: Text; occurred: Time; link: Url; memo: Text? }
  rows read when true
- expose create { allow actor != null; fields owner,title,occurred,link,memo }
+ expose create { allow actor != null; fields owner,draft,title,occurred,link,memo }
  expose read { select id,title,occurred,link,memo; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
 }
 `;
