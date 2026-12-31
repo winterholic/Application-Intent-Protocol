@@ -25,7 +25,9 @@ resource Reading {
  fields { id: Id; station: Station; category: Text; observed: Time; amount: Decimal(8,2)? }
  rows read when true
  transition revise { from true; allow true; patch amount }
+ transition revisePresent { from amount != null; allow true; patch amount }
  expose apply revise { target id; bulk maxRows 1 }
+ expose apply revisePresent { target id; bulk maxRows 1 }
  expose read {
   select id,station,category,observed,amount
   refIds station
@@ -99,7 +101,7 @@ for(const wire of ["decimal","safe"])for(const profile of ["managed","adopted"])
   const windowOptions={window:["running","moving"],select:["id","station","amount"]};
   const subsetOptions={...windowOptions,partition:{station:id(1)}};
   const parentOracle=()=>JSON.parse(psql("SELECT json_agg(json_build_object('id',s.id::text,'label',s.label,'total',a.total,'mean',a.mean,'readings',r.items) ORDER BY s.id) FROM "+src+".station s CROSS JOIN LATERAL (SELECT COALESCE(sum(amount),0)::numeric(14,2)::text total,avg(amount)::numeric(8,2)::text mean FROM "+src+".reading WHERE station_id=s.id)a CROSS JOIN LATERAL (SELECT COALESCE(json_agg(json_build_object('id',x.id::text,'amount',x.amount::text) ORDER BY x.id),'[]'::json) items FROM (SELECT id,amount FROM "+src+".reading WHERE station_id=s.id ORDER BY id LIMIT 1)x)r"));
-  const reportOracle=()=>JSON.parse(psql("SELECT json_agg(json_build_object('group0',category,'group1',day,'count',n,'sum',total) ORDER BY category,day) FROM (SELECT category,(observed AT TIME ZONE 'UTC')::date::text day,count(*) n,COALESCE(sum(amount),0)::numeric(38,2)::text total FROM "+src+".reading GROUP BY 1,2)q"));
+  const reportOracle=()=>JSON.parse(psql("SELECT json_agg(json_build_object('group0',category,'group1',utc_day,'count',n,'sum',total) ORDER BY category,utc_day) FROM (SELECT category,(observed AT TIME ZONE 'UTC')::date::text AS utc_day,count(*) n,COALESCE(sum(amount),0)::numeric(38,2)::text total FROM "+src+".reading GROUP BY 1,2)q"));
   const windowOracle=only=>JSON.parse(psql("SELECT json_agg(json_build_object('id',id::text,'station',station_id::text,'amount',amount::text,'running',running,'moving',moving) ORDER BY station_id,observed,id) FROM (SELECT id,station_id,observed,amount,sum(amount) OVER (PARTITION BY station_id ORDER BY observed,id ROWS UNBOUNDED PRECEDING)::numeric(38,2)::text running,round(avg(amount) OVER (PARTITION BY station_id ORDER BY observed,id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW),6)::numeric(38,6)::text moving FROM "+src+".reading"+(only?" WHERE station_id=1":"")+")q"));
   const idString=r=>{assert.equal(typeof r.id,wire==="safe"?"number":"string");return {...r,id:String(r.id)};};
   const parentCanonical=rows=>rows.map(r=>({...idString(r),readings:r.readings.map(idString)}));
@@ -138,6 +140,18 @@ print(json.dumps({"parent":parent,"report":report,"window":rows,"subset":subset}
   assert.deepEqual(after.window.slice(0,4).map(r=>[r.id,r.running,r.moving]),[["4",null,null],["1","2.50","2.500000"],["2","3.51","1.755000"],["3","3.51","1.010000"]]);
   assert.equal(after.report[1].sum,"3.51");assert.deepEqual(after.report.slice(2),before.report.slice(2));
   assert.equal(psql("SELECT count(*) FROM "+env.schema+".aip_idem"),"1");env.structureUnchanged();
-  console.log(JSON.stringify({wire,profile,fingerprint:f.fingerprint,before,after,changed:changed.changed}));
+  const patch=(transition,n,amount)=>({apply:"Reading."+transition,target:{ids:[id(n)]},values:{amount}});
+  const invalid=await client.bundle({atomic:[patch("revise",1,"4.00"),patch("revisePresent",3,"0.50")]},{key:"atomic-revise"});
+  assert.equal(invalid.ok,false,JSON.stringify(invalid));assert.equal(invalid.code,"WIRE.INVALID_STATE");
+  assert.deepEqual(await all(),after,"late transaction refusal must not change any released result");
+  assert.equal(psql("SELECT count(*) FROM "+env.schema+".aip_idem"),"1");
+  const repaired=await client.bundle({atomic:[patch("revise",1,"4.00"),patch("revisePresent",2,"1.50")]},{key:"atomic-revise"});
+  assert.equal(repaired.ok,true,JSON.stringify(repaired));assert.deepEqual(repaired.applied.map(x=>x.changed),[[id(1)],[id(2)]]);
+  const committed=await all();
+  assert.deepEqual(committed.parent.map(r=>[r.total,r.mean]),[["5.50","2.75"],["-5.00","-1.67"],["0.00",null]]);
+  assert.deepEqual(committed.window.slice(0,4).map(r=>[r.id,r.running,r.moving]),[["4",null,null],["1","4.00","4.000000"],["2","5.50","2.750000"],["3","5.50","1.500000"]]);
+  assert.equal(committed.report[1].sum,"5.50");assert.deepEqual(committed.report.slice(2),before.report.slice(2));
+  assert.deepEqual(JSON.parse(psql("SELECT json_agg(key ORDER BY key) FROM "+env.schema+".aip_idem")),["atomic-revise","revise-reading"]);env.structureUnchanged();
+  console.log(JSON.stringify({wire,profile,fingerprint:f.fingerprint,before,after,committed,changed:changed.changed,lateRollback:invalid.code}));
  }finally{try{await cleanup();}finally{await f.stop();}}
 });

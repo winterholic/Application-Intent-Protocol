@@ -119,6 +119,7 @@ jobs:
           product/tests/ordinary-exact-numeric-workflow-native.test.mjs
           product/tests/ordinary-pg-decimal-adoption-domain-native.test.mjs
           product/tests/ordinary-read-only-json-adoption-native.test.mjs
+          product/tests/ordinary-cross-profile-analytics-native.test.mjs
           product/tests/ordinary-direct-loan-filter-target-native.test.mjs
           product/tests/ordinary-direct-loan-concurrent-native.test.mjs
           product/tests/ordinary-nullable-where-native.test.mjs
