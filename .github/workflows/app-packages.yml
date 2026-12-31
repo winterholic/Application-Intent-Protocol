@@ -56,7 +56,7 @@ jobs:
       - name: Verify the single version source and the release tooling
         run: |
           node scripts/check-versions.mjs
-          node --test product/tests/version-check.test.mjs product/tests/release-manifest.test.mjs product/tests/sdk-package.test.mjs product/tests/release-graph.test.mjs
+          node --test product/tests/version-check.test.mjs product/tests/release-manifest.test.mjs product/tests/release-distribution-verify.test.mjs product/tests/sdk-package.test.mjs product/tests/release-graph.test.mjs
           # This suite must exercise the real offline build frontend, not only skip it when unavailable.
           python -m venv "$RUNNER_TEMP/aip-python-package-tools"
           "$RUNNER_TEMP/aip-python-package-tools/bin/python" -m pip install --no-cache-dir build==1.6.1 setuptools==84.2.1

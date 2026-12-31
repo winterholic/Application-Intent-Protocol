@@ -268,6 +268,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/make-release-manifest.mjs dist --tag "$TAG" --git-sha "$GITHUB_SHA"
+          node scripts/verify-release-manifest.mjs dist --tag "$TAG" --git-sha "$GITHUB_SHA"
           (cd dist && sha256sum -c SHA256SUMS)
           ls -l dist | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -292,10 +293,18 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-dist
           path: dist
+      - name: Verify the downloaded distribution on the expected SHA
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        shell: bash
+        run: node scripts/verify-release-manifest.mjs dist --tag "$TAG" --git-sha "$GITHUB_SHA"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
@@ -335,6 +344,11 @@ jobs:
         with:
           name: release-dist
           path: dist
+      - name: Verify the downloaded distribution on the expected SHA
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        shell: bash
+        run: node scripts/verify-release-manifest.mjs dist --tag "$TAG" --git-sha "$GITHUB_SHA"
       - name: Publish with provenance
         env:
           PACKAGE: ${{ needs.verify.outputs.npm_package }}
@@ -377,6 +391,11 @@ jobs:
         with:
           name: release-dist
           path: dist
+      - name: Verify the downloaded distribution on the expected SHA
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        shell: bash
+        run: node scripts/verify-release-manifest.mjs dist --tag "$TAG" --git-sha "$GITHUB_SHA"
       - name: Select the Python distributions
         shell: bash
         run: |
