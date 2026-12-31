@@ -27,7 +27,7 @@
 ## RC-01 재사용 도구
 
 - [최신 구조 검사 및 증거 탐색](evidence/RC-01-structural-reconciliation-2026-12-30.md): 이전 126개와 신규 103개 ID·상태·의존성 검사, 최근 실행 증거의 후보 연결. 수용 완료 판정이 아니다.
-- `node tools/audit-product-standard.mjs --self-test --json`: 구조 오류 및 분모 변경 탐지, 기계 판독 결과 출력. 실행 결과와 별개로 제품·독립 검증은 계속 요구한다.
+- `node tools/audit-product-standard.mjs --self-test --json`: 구조 오류 및 분모 변경 탐지, P0의 선언상 DONE 아닌 수와 DONE 상태의 미완료 선행 항목을 기계 판독 결과로 출력. `--require-no-done-dependency-conflicts`를 별도로 지정하면 선언상 DONE의 미완료 선행 항목이 있으면 실패한다. 기본 구조 검사와 별개이며 어느 쪽도 제품 수용·출시 합격을 뜻하지 않는다.
 
 ## Execution queue (read-only)
 
