@@ -119,6 +119,7 @@ jobs:
           product/tests/ordinary-audit-operator-native.test.mjs
           product/tests/ordinary-predicate-reuse-native.test.mjs
           product/tests/ordinary-upsert-effect-boundary-native.test.mjs
+          product/tests/ordinary-natural-key-concurrency-native.test.mjs
           product/tests/ordinary-reading-catalogue-native.test.mjs
           product/tests/ordinary-gallery-pdf-native.test.mjs
           product/tests/ordinary-archive-cabinet-pages-native.test.mjs
