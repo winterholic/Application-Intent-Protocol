@@ -73,6 +73,32 @@ completed = aggregate_integer(client, {"aggregate": "Measurement.completedCount"
 
 `aggregate_decimal`은 선언된 Decimal 집계에만 생성되며 정확한 문자열을 돌려줍니다. 두 생성 파일의 기존 계약 지문을 확인하고 기존 SDK 호출에 위임합니다. 서버의 실제 권한·값 범위·필터 상한 검증은 그대로입니다. helper가 없는 기존 binding과 SDK도 변경 없이 사용할 수 있습니다.
 
+### 일반 create: Time/Url 및 DB 기본값 생략
+
+배포된 정의에 기존 ordinary `expose create`가 있고, 현재 고정 binding이 표현하지 못하는 Time/Url 또는 non-null `default database` 필드가 있다면 별도 client 작업 디렉터리에 선택적 write helper를 생성합니다. 두 파일은 같은 정의와 ID wire를 사용하고, `--binding-import`에는 파일 경로가 아닌 Python import 모듈 이름을 지정합니다(아래 decimal 예시).
+
+```sh
+aip service gen app.aip --wire decimal --lang python --out binding.py
+aip service gen app.aip --wire decimal --lang python --write-requests --binding-import binding --out writes.py
+```
+
+예시 정의에서 `Ticket.title: Text`, `Ticket.priority: Int default database`와 `Draft.title`, `Draft.owner: Editor`, `Draft.occurred: Time`, `Draft.link: Url`이 ordinary create에 노출되었다면 별도 요청 타입이나 cast 없이 다음처럼 씁니다. `access_token`은 기존 앱의 실제 액세스 토큰입니다.
+
+```python
+from aip_sdk import connect
+import binding
+from writes import create_ordinary
+
+client = connect("https://api.example.com", access_token, binding.CONTRACT_FINGERPRINT)
+owner = binding.EditorId("1")
+ticket = create_ordinary(client, {"create": "Ticket", "values": {"title": "Example"}}, key="ticket-example")
+draft = create_ordinary(client, {
+    "create": "Draft", "values": {"title": "Reference", "owner": owner, "occurred": "2026-12-31T03:00:00Z", "link": "https://example.test/reference"},
+}, key="draft-example")
+```
+
+`priority` 생략은 채택한 DB에 실제로 존재하는 선언된 기본값을 적용할 수 있게 하며, 명시적 None과 다릅니다. Time/Url은 기존 문자열 wire를 사용합니다. 키는 동일 논리 요청의 재전송에 동일하게 유지합니다. helper는 binding 지문을 확인하고 기존 create 호출에 위임할 뿐이며 서버의 값·권한·DB 기본값 검증을 바꾸지 않습니다. 영향을 받지 않는 create는 기존 binding으로 호출하고, compose/upsert용 helper가 아닙니다. 기존 binding, 지문 및 SDK wire API는 변경되지 않습니다. `--write-requests`는 `--aggregate-requests`, `--read-only`와 동시에 쓸 수 없습니다.
+
 전체 설명은 저장소의 `product/SDK.md`를 보십시오.
 
 ## 실험적 읽기 SSE helper
