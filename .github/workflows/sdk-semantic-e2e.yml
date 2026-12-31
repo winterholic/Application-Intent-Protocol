@@ -95,6 +95,7 @@ jobs:
           product/tests/ordinary-observation-keyset-native.test.mjs
           product/tests/ordinary-protocol-identity-native.test.mjs
           product/tests/ordinary-kiln-dispatch-native.test.mjs
+          product/tests/ordinary-shared-lot-rule-native.test.mjs
           product/tests/ordinary-service-default-admission-native.test.mjs
           product/tests/ordinary-effective-object-config.test.mjs
           product/tests/ordinary-preflight-local-readonly-native.test.mjs
@@ -102,6 +103,7 @@ jobs:
           product/tests/ordinary-report-utc-boundary-native.test.mjs
           product/tests/ordinary-decimal-report-precision-native.test.mjs
           product/tests/ordinary-generated-decimal-aggregate-native.test.mjs
+          product/tests/ordinary-derived-aggregate-pages-native.test.mjs
           product/tests/ordinary-write-sidecar-native.test.mjs
           product/tests/ordinary-counter-int8-native.test.mjs
           product/tests/ordinary-adopted-read-ranges-native.test.mjs
@@ -118,6 +120,7 @@ jobs:
           product/tests/ordinary-audit-operator-native.test.mjs
           product/tests/ordinary-predicate-reuse-native.test.mjs
           product/tests/ordinary-upsert-effect-boundary-native.test.mjs
+          product/tests/ordinary-natural-key-concurrency-native.test.mjs
           product/tests/ordinary-reading-catalogue-native.test.mjs
           product/tests/ordinary-gallery-pdf-native.test.mjs
           product/tests/ordinary-archive-cabinet-pages-native.test.mjs
