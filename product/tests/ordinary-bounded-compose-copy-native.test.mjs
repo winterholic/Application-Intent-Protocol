@@ -1,4 +1,4 @@
-// Existing empty internal effects plus ordinary numeric input composition.
+// Ordinary logical bounded dynamic Text under adopted TEXT and matching VARCHAR(3).
 // Disposable uniquely named schemas only, no new database or external data.
 import assert from "node:assert/strict";
 import {spawn,spawnSync} from "node:child_process";
@@ -32,8 +32,9 @@ resource Draft {
  expose compose { bulk maxRows 2; transitions mark; create Label from title, amount, note, rating }
 }
 `;
-for(const wire of ["decimal","safe"])test("ordinary bounded compose copied values ("+wire+")",{timeout:120000},async()=>{
+for(const wire of ["decimal","safe"])for(const profile of ["text","varchar"])test("ordinary bounded compose copied values "+profile+" ("+wire+")",{timeout:120000},async()=>{
 const here=mkdtempSync(join(tmpdir(),"aip-adopted-default-"));
+const physical=profile==="varchar"?"varchar(3)":"text";
 const suffix=randomUUID().replaceAll("-","").slice(0,20);
 const env={AIP_DEFAULT_TEST_DB:dsn};
 const source="aip_src_"+suffix;
@@ -52,14 +53,15 @@ try {
  assert.equal(sql(`SELECT count(*) FROM pg_namespace WHERE nspname IN ('${source}','${schema}','${infra}')`),"0");
  sql(`BEGIN; CREATE SCHEMA ${source};
  CREATE TABLE ${source}.maker(id bigint PRIMARY KEY);
- CREATE TABLE ${source}.label(id bigserial PRIMARY KEY,title text NOT NULL,amount bigint NOT NULL,note text,rating bigint);
+ CREATE TABLE ${source}.label(id bigserial PRIMARY KEY,title ${physical} NOT NULL,amount bigint NOT NULL,note ${physical},rating bigint);
  CREATE TABLE ${source}.draft(id bigint PRIMARY KEY,title text NOT NULL,amount bigint NOT NULL,note text,rating bigint,done boolean NOT NULL);
  INSERT INTO ${source}.maker VALUES(1);
  INSERT INTO ${source}.draft VALUES
  (1,'雪🧊a',5,NULL,NULL,false),(2,'four',3,NULL,0,false),(3,'ok',7,NULL,1,false),
  (4,'ok',2,'four',2,false),(5,'ok',3,NULL,6,false),(6,'',3,NULL,NULL,false),
  (7,'ok',-1,NULL,NULL,false),(8,'ok',3,'',NULL,false),(9,'ok',3,NULL,-1,false),
- (10,'é',0,'雪',5,false),(11,'too long',99,'too long',99,false);
+ (10,'é',0,'雪',5,false),(11,'too long',99,'too long',99,false),
+ (12,'abc ',2,NULL,NULL,false),(13,'ok',2,'xyz ',NULL,false),(14,'x ',2,'y ',NULL,false);
  COMMIT;`);
  createdSource=true;
  const idp=join(here,"idp");mkdirSync(idp,{recursive:true});
@@ -85,25 +87,35 @@ try {
  const f={dir:here,base,tokens:{user:token}};
  const post=async(path,body)=>{const r=await fetch(base+path,{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token,"x-aip-contract":fingerprint},body:JSON.stringify(body)});return r.json();};
  const client=await tsClient(f);
+ const capture=async promise=>{try{return await promise;}catch(error){return {ok:false,code:error.code,thrown:true};}};
  const id=n=>wire==="safe"?n:String(n), ids=ns=>ns.map(id);
  const itemValues={title:{item:"title"},amount:{item:"amount"},note:{item:"note"},rating:{item:"rating"}};
  const request=(ns,values=itemValues)=>({compose:"Draft",targets:{ids:ids(ns)},steps:[{transition:"mark"},{create:"Label",values}]});
  const state=()=>JSON.parse(sql(`SELECT json_build_array((SELECT json_agg(json_build_array(id,done) ORDER BY id) FROM ${source}.draft),(SELECT COALESCE(json_agg(json_build_array(title,amount,note,rating) ORDER BY id),'[]'::json) FROM ${source}.label),(SELECT count(*) FROM ${infra}.aip_audit))`));
  const initial=state();
  const failures=[];
+ assert.equal(sql(`SELECT count(*) FROM information_schema.columns WHERE table_schema='${source}' AND table_name='label' AND column_name IN ('title','note') AND character_maximum_length ${profile==="varchar"?"=3":"IS NULL"}`),"2");
  for(const [ns,key] of [
    [[1,2],"title-high"],[[1,3],"amount-high"],[[1,4],"note-high"],[[1,5],"rating-high"],
    [[1,6],"title-low"],[[1,7],"amount-low"],[[1,8],"note-low"],[[1,9],"rating-low"]
  ]){
-   const r=await client.compose(request(ns),{key});
-   if(r.ok!==false||r.code!=="WIRE.BAD_VALUE"||JSON.stringify(state())!==JSON.stringify(initial)){
-     failures.push({key,reply:r,unchanged:JSON.stringify(state())===JSON.stringify(initial)});
-     break;
-   }
+   const r=await capture(client.compose(request(ns),{key}));
+   assert.equal(r.ok,false,JSON.stringify(r));assert.deepEqual(state(),initial);
    assert.equal(sql(`SELECT count(*) FROM ${schema}.aip_idem WHERE key='${key}'`),"0");
    assert.equal(sql(`SELECT count(*) FROM ${infra}.aip_audit WHERE request_key='${key}'`),"0");
+   const raw=await post("/apply",{request:request(ns),key:key+"-raw"});assert.equal(raw.ok,false);assert.equal(raw.code,"WIRE.BAD_VALUE",JSON.stringify(raw));
+   const sdkCode="WIRE.BAD_VALUE";assert.equal(r.code,sdkCode);
+   const py=pythonRun(f,`
+from aip_sdk import AipError
+q=json.loads(os.environ["REQUEST"])
+try: r=client.compose(q["compose"],q["targets"]["ids"],q["steps"],key=os.environ["KEY"])
+except AipError as error: r={"ok":False,"code":error.code,"thrown":True}
+print(json.dumps(r))
+`,{env:{REQUEST:JSON.stringify(request(ns)),KEY:key+"-py"}});
+   assert.equal(py.code,sdkCode);assert.equal(py.ok,false);assert.deepEqual(state(),initial);
+   assert.equal(sql(`SELECT count(*) FROM ${schema}.aip_idem WHERE key IN ('${key}','${key}-raw','${key}-py')`),"0");
+   failures.push({key,raw:raw.code,ts:r.code,python:py.code,message:raw.message??raw.msg??"",unchanged:true});
  }
- assert.deepEqual(failures,[],JSON.stringify(failures));
  const success=await client.compose(request([1,10]),{key:"valid-pair"});assert.equal(success.ok,true,JSON.stringify(success));
  assert.deepEqual(state()[1],[["雪🧊a",5,null,null],["é",0,"雪",5]]);
  const override=await client.compose(request([11],{title:{const:"ok"},amount:{const:2}}),{key:"valid-const-override"});assert.equal(override.ok,true,JSON.stringify(override));
@@ -118,7 +130,26 @@ print(json.dumps({"replay":r,"rows":rows}))
  assert.equal(replay.replay.replayed,true);assert.deepEqual(replay.rows.map(r=>[r.title,r.amount,r.note,r.rating]),state()[1]);
  assert.deepEqual(state()[0].filter(r=>r[1]),[[1,true],[10,true],[11,true]]);
  assert.equal(state()[2],6);
- console.log(JSON.stringify({wire,fingerprint,state:state(),replayed:replay.replay.replayed}));
+ const tails=[];
+ for(const [n,column,original] of [[12,"title","abc "],[13,"note","xyz "]]){
+  const key="trailing-"+column,before=state();assert.equal(sql(`SELECT char_length(${column}) FROM ${source}.draft WHERE id=${n}`),"4");
+  const r=await capture(client.compose(request([n]),{key}));
+  assert.equal(r.ok,false,JSON.stringify(r));assert.equal(r.code,"WIRE.BAD_VALUE",JSON.stringify(r));
+  const raw=await post("/apply",{request:request([n]),key:key+"-raw"});assert.equal(raw.ok,false);assert.equal(raw.code,"WIRE.BAD_VALUE");
+  const py=pythonRun(f,`
+q=json.loads(os.environ["REQUEST"])
+r=client.compose(q["compose"],q["targets"]["ids"],q["steps"],key=os.environ["KEY"])
+print(json.dumps(r))
+`,{env:{REQUEST:JSON.stringify(request([n])),KEY:key+"-py"}});
+  assert.equal(py.ok,false);assert.equal(py.code,"WIRE.BAD_VALUE");
+  assert.deepEqual(state(),before);
+  assert.equal(sql(`SELECT count(*) FROM ${schema}.aip_idem WHERE key IN ('${key}','${key}-raw','${key}-py')`),"0");
+  assert.equal(sql(`SELECT count(*) FROM ${infra}.aip_audit WHERE request_key IN ('${key}','${key}-raw','${key}-py')`),"0");
+  tails.push({column,source:original,committed:false,code:r.code});
+ }
+ const spaces=await client.compose(request([14]),{key:"valid-trailing-spaces"});assert.equal(spaces.ok,true,JSON.stringify(spaces));
+ assert.equal(sql(`SELECT count(*) FROM ${source}.label WHERE title='x ' AND note='y ' AND char_length(title)=2 AND char_length(note)=2`),"1");
+ console.log(JSON.stringify({wire,profile,fingerprint,failures,tails,replayed:replay.replay.replayed,validSpaces:true}));
 } finally {
  if(server&&server.exitCode===null&&server.signalCode===null){const ended=once(server,"exit");server.kill("SIGTERM");await ended;}
  lines?.close();

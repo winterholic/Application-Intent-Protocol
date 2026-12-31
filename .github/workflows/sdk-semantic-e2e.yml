@@ -115,6 +115,7 @@ jobs:
           product/tests/ordinary-internal-default-composition-native.test.mjs
           product/tests/ordinary-bounded-text-assignment-native.test.mjs
           product/tests/ordinary-bounded-compose-copy-native.test.mjs
+          product/tests/ordinary-bounded-compose-authorization-native.test.mjs
           product/tests/ordinary-managed-domain-composition-native.test.mjs
           product/tests/ordinary-deferred-calibration-handoff-native.test.mjs
           product/tests/ordinary-cross-profile-capacity-native.test.mjs
