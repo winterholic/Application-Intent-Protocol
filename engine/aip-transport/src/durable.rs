@@ -3335,6 +3335,58 @@ mod safety_tests {
         assert_eq!(rows.iter().map(|row| row.get::<_, i32>(0)).collect::<Vec<_>>(), vec![2, 1]);
     }
 
+    #[tokio::test]
+    async fn postgres_owned_request_retry_recovers_actual_deadlock() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let url = aip_test_support::test_database_url!();
+        let control = spike_v2_read::connect_owned_with_url(url).await.unwrap();
+        let mut one = spike_v2_read::connect_owned_with_url(url).await.unwrap();
+        let mut two = spike_v2_read::connect_owned_with_url(url).await.unwrap();
+        let table = format!("aip_retry_{}", uuid::Uuid::new_v4().simple());
+        control
+            .batch_execute(&format!("CREATE TABLE {table}(id int PRIMARY KEY, n int NOT NULL); INSERT INTO {table} VALUES(1,0),(2,0)"))
+            .await
+            .unwrap();
+        let barrier = tokio::sync::Barrier::new(2);
+        let a = AtomicUsize::new(0);
+        let b = AtomicUsize::new(0);
+        type Context<'a> = (&'a AtomicUsize, &'a tokio::sync::Barrier, &'a str, i32, i32);
+        fn attempt<'a>(
+            db: &'a mut Client,
+            context: &'a Context<'_>,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value>> + Send + 'a>> {
+            Box::pin(async move {
+                let (attempts, barrier, table, first, second) = *context;
+                let tx = db.transaction().await.map_err(db_error)?;
+                let first_attempt = attempts.fetch_add(1, Ordering::SeqCst) == 0;
+                let response = async {
+                    tx.batch_execute("SET LOCAL deadlock_timeout='100ms'").await.map_err(db_error)?;
+                    tx.execute(&format!("UPDATE {table} SET n=n+1 WHERE id=$1"), &[&first]).await.map_err(db_error)?;
+                    if first_attempt {
+                        barrier.wait().await;
+                    }
+                    tx.execute(&format!("UPDATE {table} SET n=n+1 WHERE id=$1"), &[&second]).await.map_err(db_error)?;
+                    Ok(json!({"ok":true}))
+                }
+                .await;
+                finish_request(tx, response).await
+            })
+        }
+        let left = (&a, &barrier, table.as_str(), 1, 2);
+        let right = (&b, &barrier, table.as_str(), 2, 1);
+        let result = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(retry_request(&mut one, "/jobs/enqueue", &left, attempt), retry_request(&mut two, "/jobs/enqueue", &right, attempt))
+        })
+        .await;
+        let rows = control.query(&format!("SELECT n FROM {table} ORDER BY id"), &[]).await.unwrap();
+        control.batch_execute(&format!("DROP TABLE {table}")).await.unwrap();
+        let (one, two) = result.unwrap();
+        assert_eq!(one, Ok(json!({"ok":true})));
+        assert_eq!(two, Ok(json!({"ok":true})));
+        assert_eq!(a.load(Ordering::SeqCst) + b.load(Ordering::SeqCst), 3);
+        assert_eq!(rows.iter().map(|row| row.get::<_, i32>(0)).collect::<Vec<_>>(), vec![2, 2]);
+    }
+
     /// 서버가 끝낸 backend의 연결로 열린 트랜잭션을 돌려준다. 클라이언트가 닫힘을 알아챈 뒤에만 돌려주므로 COMMIT은 나갈 수 없다.
     async fn transaction_on_a_terminated_backend(victim: &mut tokio_postgres::Client) -> tokio_postgres::Transaction<'_> {
         let control = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
