@@ -852,8 +852,8 @@ async fn update(
         }
     }
     sets.extend(sealed::sealed_index_sets(&mut cx, &sealed_update));
-    // Int ranges are enforced by the write engine, not a managed DDL CHECK. Check every
-    // declarative assignment, including copied values, not just arithmetic.
+    // Check bounded Int results and ordinary copied Text against their declared domain.
+    // Already validated request literals, DB-owned defaults and sealed cells keep their existing paths.
     let mut ranged = vec![];
     // The statement returns one flag for all checks, so the refusal names the fields it checked rather than the one that failed.
     let mut ranged_fields = std::collections::BTreeSet::<String>::new();
@@ -864,7 +864,7 @@ async fn update(
             ranged.push(format!("t.{} IS NULL", column(facts, res, f).unwrap()));
             ranged_fields.insert(f.clone());
         }
-        if let Some(check) = integer_range_violation(facts, res, f, "t")? {
+        if let Some(check) = assignment_range_violation(facts, res, f, "t", v)? {
             ranged.push(check);
             ranged_fields.insert(f.clone());
         }
@@ -1202,12 +1202,12 @@ async fn effects(
                 env.clone()
             };
             let mut sets = vec![];
-            // Check the declared Int ranges of all changed fields in the same statement.
+            // Check existing bounded Int results and ordinary copied Text in the same statement.
             let mut ranged = vec![];
             let mut ranged_fields = std::collections::BTreeSet::<String>::new();
             for (f, v) in e["values"].as_object().unwrap() {
                 let col = column(facts, target, f).unwrap();
-                if let Some(check) = integer_range_violation(facts, target, f, "u")? {
+                if let Some(check) = assignment_range_violation(facts, target, f, "u", v)? {
                     ranged.push(check);
                     ranged_fields.insert(f.clone());
                 }
@@ -1391,7 +1391,7 @@ async fn effects(
                 cols.push(column(facts, target, f).unwrap());
                 create_effect_numeric_input(facts, target, f, v, input)?;
                 vals.push(cx.value(v, &env).map_err(internal)?);
-                if let Some(check) = integer_range_violation(facts, target, f, "u")? {
+                if let Some(check) = assignment_range_violation(facts, target, f, "u", v)? {
                     ranged.push(check);
                 }
             }
@@ -2187,12 +2187,18 @@ pub fn create_effect_numeric_input(
     Ok(Some((text, cast)))
 }
 
-// Returns a total boolean expression for an assigned bounded Int. NULL is legal only
-// for nullable fields; never treat a nullable value as an out-of-range assignment.
-fn integer_range_violation(facts: &Value, resource: &str, field: &str, alias: &str) -> Result<Option<String>, Reject> {
+// The existing Int result guard also applies to ordinary dynamic Text copies:
+// PostgreSQL char_length agrees with the Unicode scalar count of our validated
+// Text literals. Scope Text to a declarative path and an unprotected target;
+// literal/default/patch/opaque sealed storage keep their existing contracts.
+fn assignment_range_violation(facts: &Value, resource: &str, field: &str, alias: &str, expression: &Value) -> Result<Option<String>, Reject> {
     let descriptor = &facts["resources"][resource]["fields"][field];
     let ty = descriptor["ty"].as_str().unwrap_or("");
-    if !matches!(ty, "Int" | "Int?") {
+    let text = matches!(ty, "Text" | "Text?")
+        && expression.get("path").is_some()
+        && descriptor.get("encrypted").is_none()
+        && facts["resources"][resource]["fieldRead"][field].is_null();
+    if !matches!(ty, "Int" | "Int?") && !text {
         return Ok(None);
     }
     let range = &descriptor["range"];
@@ -2200,37 +2206,56 @@ fn integer_range_violation(facts: &Value, resource: &str, field: &str, alias: &s
         return Ok(None);
     }
     let (Some(lo), Some(hi)) = (range[0].as_i64(), range[1].as_i64()) else {
-        return Err(internal("정수 범위 형식 오류"));
+        return Err(internal(if text { "텍스트 범위 형식 오류" } else { "정수 범위 형식 오류" }));
     };
-    let column = column(facts, resource, field).ok_or_else(|| internal("정수 범위 대상 열 누락"))?;
+    let column = column(facts, resource, field).ok_or_else(|| internal(if text { "텍스트 범위 대상 열 누락" } else { "정수 범위 대상 열 누락" }))?;
     let value = format!("{alias}.{column}");
-    let null_is_invalid = ty == "Int";
+    let value = if text { format!("char_length({value})") } else { value };
+    let null_is_invalid = matches!(ty, "Int" | "Text");
     Ok(Some(format!("COALESCE({value} NOT BETWEEN {lo} AND {hi}, {})", if null_is_invalid { "TRUE" } else { "FALSE" })))
 }
 
 #[cfg(test)]
-mod integer_assignment_range_tests {
-    use super::integer_range_violation;
+mod assignment_range_tests {
+    use super::assignment_range_violation;
     use serde_json::json;
 
     #[test]
-    fn every_bounded_integer_assignment_has_a_null_aware_result_guard() {
+    fn bounded_assignments_have_null_aware_result_guards_without_changing_literal_or_opaque_paths() {
         let facts = json!({"resources":{"Item":{"fields":{
             "amount":{"ty":"Int","range":[-10,20]},
             "optional":{"ty":"Int?","range":[0,5]},
             "unbounded":{"ty":"Int","range":null},
-            "label":{"ty":"Text","range":[1,10]}
-        }}}});
+            "label":{"ty":"Text","range":[1,10]},
+            "memo":{"ty":"Text?","range":[1,3]},
+            "opaque":{"ty":"Text","range":[1,3],"encrypted":{}},
+            "protected":{"ty":"Text","range":[1,3]}
+        },"fieldRead":{"protected":{"literal":true}}}}});
+        let path = json!({"path":{"root":"this","segs":["source"]}});
+        let literal = json!({"literal":"ok"});
         assert_eq!(
-            integer_range_violation(&facts, "Item", "amount", "t").unwrap().as_deref(),
+            assignment_range_violation(&facts, "Item", "amount", "t", &literal).unwrap().as_deref(),
             Some("COALESCE(t.amount NOT BETWEEN -10 AND 20, TRUE)")
         );
         assert_eq!(
-            integer_range_violation(&facts, "Item", "optional", "u").unwrap().as_deref(),
+            assignment_range_violation(&facts, "Item", "optional", "u", &path).unwrap().as_deref(),
             Some("COALESCE(u.optional NOT BETWEEN 0 AND 5, FALSE)")
         );
-        assert_eq!(integer_range_violation(&facts, "Item", "unbounded", "t").unwrap(), None);
-        assert_eq!(integer_range_violation(&facts, "Item", "label", "t").unwrap(), None);
+        assert_eq!(assignment_range_violation(&facts, "Item", "unbounded", "t", &path).unwrap(), None);
+        assert_eq!(
+            assignment_range_violation(&facts, "Item", "label", "t", &path).unwrap().as_deref(),
+            Some("COALESCE(char_length(t.label) NOT BETWEEN 1 AND 10, TRUE)")
+        );
+        assert_eq!(
+            assignment_range_violation(&facts, "Item", "memo", "u", &path).unwrap().as_deref(),
+            Some("COALESCE(char_length(u.memo) NOT BETWEEN 1 AND 3, FALSE)")
+        );
+        for field in ["label", "memo"] {
+            assert_eq!(assignment_range_violation(&facts, "Item", field, "t", &literal).unwrap(), None);
+        }
+        for field in ["opaque", "protected"] {
+            assert_eq!(assignment_range_violation(&facts, "Item", field, "t", &path).unwrap(), None);
+        }
     }
 }
 
