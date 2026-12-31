@@ -426,20 +426,31 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
     for (const name of (request.select as string[] | undefined) ?? []) fields[name] = descriptor.fields[name];
     for (const name of request.window as string[]) fields[name] = descriptor.windows[name].type;
     const hasTime = Object.values(fields).some(d => d.type === "Time");
+    const rankingNames = (request.window as string[]).filter(name => descriptor.windows[name].ranking);
+    const rankBounds = (request.rankAtMost ?? {}) as Readonly<Record<string, number>>;
     for (const row of rows) {
       // Window projections are database reads, not worker outputs. Keep the
       // ordinary flat record checks, admitting only the existing read Time domain.
       if (!hasTime) {
         validateRecord(row, fields, wire, "CLIENT.PROTOCOL_ERROR");
-        continue;
+      } else {
+        if (!row || typeof row !== "object" || Array.isArray(row)) reject();
+        const value = row as Record<string, unknown>;
+        if ((Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) ||
+            Object.getOwnPropertySymbols(value).length !== 0 || Object.keys(value).length !== Object.keys(fields).length ||
+            !Object.entries(fields).every(([key, d]) => Object.hasOwn(value, key) &&
+              (validScalar(value[key], d, wire) || (d.type === "Time" && d.range === undefined &&
+                typeof value[key] === "string" && validReadTime(value[key]))))) reject();
       }
-      if (!row || typeof row !== "object" || Array.isArray(row)) reject();
+      // SQL rank/denseRank/rowNumber start at one; rankAtMost is applied to
+      // each named ranking expression before the final row limit. Check this
+      // declared response invariant before the read cache can retain it.
       const value = row as Record<string, unknown>;
-      if ((Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) ||
-          Object.getOwnPropertySymbols(value).length !== 0 || Object.keys(value).length !== Object.keys(fields).length ||
-          !Object.entries(fields).every(([key, d]) => Object.hasOwn(value, key) &&
-            (validScalar(value[key], d, wire) || (d.type === "Time" && d.range === undefined &&
-              typeof value[key] === "string" && validReadTime(value[key]))))) reject();
+      for (const name of rankingNames) {
+        const rank = value[name];
+        if (typeof rank !== "number" || !Number.isSafeInteger(rank) || rank < 1 ||
+            (Object.hasOwn(rankBounds, name) && rank > rankBounds[name])) reject();
+      }
     }
     return;
   }
