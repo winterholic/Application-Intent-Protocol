@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import * as packager from "../tools/app-package.mjs";
 import { FORMAL_ARTIFACT_SOURCE_FILES, HISTORICAL_COMPATIBILITY_SOURCE_DIRS } from "../tools/embedded-inputs.mjs";
@@ -669,4 +670,71 @@ test("static build admission reports feature and dependency errors without a too
     throw Object.assign(new Error("unavailable toolchain"),{code:"TEST_TOOLCHAIN"});
   }), e => e.code === "TEST_TOOLCHAIN");
   assert.equal(existsSync(f.out), false);
+});
+
+// A manifest-owned config template and its shipped binding have to use the
+// same existing service ID wire. No new app manifest or layout field.
+for(const [label,template,expected] of [
+  ["generated default template",undefined,"decimal"],
+  ["template without wire",{},"decimal"],
+  ["explicit decimal wire",{wire:"decimal"},"decimal"],
+  ["explicit safe wire",{wire:"safe"},"safe"],
+]) test(`packaged binding follows ${label}`,async t=>{
+  const f=fixture(t,template===undefined?{}:{config_template:"config.example.json"});
+  if(template!==undefined)f.put(join(f.app,"config.example.json"),JSON.stringify(template));
+  assert.equal((await build(f)).ok,true);
+  const binding=f.commands.find(c=>c.stage==="bindings");assert.ok(binding);
+  assert.equal(binding.args[binding.args.indexOf("--wire")+1],expected);
+  const contract=JSON.parse(readFileSync(join(f.out,"APP_CONTRACT.json")));
+  const config=JSON.parse(readFileSync(join(f.out,contract.packageLayout.config),"utf8"));
+  assert.equal(Object.hasOwn(config,"wire")?config.wire:"decimal",expected);
+  assert.equal(contract.packageLayout.bindings,"bindings.ts");
+  verifySums(f.out,"SHA256SUMS");
+  verifySums(f.out,"APP_SHA256SUMS");
+});
+
+for(const value of [null,false,42,[],{},"SAFE","legacy"," safe "]) test(`packaging rejects invalid configured wire ${JSON.stringify(value)}`,async t=>{
+  const f=fixture(t,{config_template:"config.example.json"});
+  f.put(join(f.app,"config.example.json"),JSON.stringify({wire:value}));
+  await assert.rejects(build(f),e=>e.code==="BAD_MANIFEST"&&e.stage==="config");
+  assert.deepEqual(f.commands,[],"invalid existing wire value fails before toolchain/build");
+  assert.equal(existsSync(f.out),false);
+});
+
+test("packaging rechecks pinned configured wire after toolchain discovery before engine build",async t=>{
+  const f=fixture(t,{config_template:"config.example.json"});
+  const config=join(f.app,"config.example.json");f.put(config,'{"wire":"safe"}');
+  await assert.rejects(build(f,(program,args,stage)=>{
+    if(stage==="toolchain")f.put(config,'{"wire":"decimal"}');
+    return f.run(program,args,stage);
+  }),e=>e.code==="SOURCE_CHANGED");
+  assert.equal(f.commands.some(c=>c.stage==="engine-build"),false);
+  assert.equal(existsSync(f.out),false);
+});
+
+test("packaging refuses changed wire config after preflight instead of shipping inconsistent binding",async t=>{
+  const f=fixture(t,{config_template:"config.example.json"});
+  const config=join(f.app,"config.example.json");f.put(config,'{"wire":"safe"}');
+  await assert.rejects(build(f,(program,args,stage)=>{
+    if(stage==="engine-build")f.put(config,'{"wire":"decimal"}');
+    return f.run(program,args,stage);
+  }),e=>e.code==="SOURCE_CHANGED");
+  assert.equal(f.commands.some(c=>c.stage==="bindings"),false);
+  assert.equal(existsSync(f.out),false);
+});
+
+test("validate-only uses the same existing wire enum without adding contract fields",async t=>{
+  const f=fixture(t,{config_template:"config.example.json"});
+  const config=join(f.app,"config.example.json");
+  const script=fileURLToPath(new URL("../tools/package.mjs",import.meta.url));
+  const invoke=()=>spawnSync(process.execPath,[script,"--manifest",f.app,"--validate-only"],{encoding:"utf8"});
+  for(const value of [undefined,"safe","decimal"]){
+    f.put(config,JSON.stringify(value===undefined?{}:{wire:value}));
+    const r=invoke();assert.equal(r.status,0,r.stdout+r.stderr);
+    const report=JSON.parse(r.stdout);assert.equal(report.ok,true);
+    assert.ok(report.app && typeof report.app === "object");
+    assert.equal(Object.hasOwn(report.app,"wire"),false);
+    assert.equal(Object.hasOwn(report,"wire"),false);
+  }
+  f.put(config,'{"wire":"legacy"}');const wrong=invoke();assert.equal(wrong.status,1);assert.equal(JSON.parse(wrong.stderr).code,"BAD_MANIFEST");
 });

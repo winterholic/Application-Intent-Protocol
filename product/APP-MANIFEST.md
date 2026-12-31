@@ -83,7 +83,7 @@ AIP는 Spring의 Gradle/JAR/WAR 배포 모델처럼 임의의 AIP 앱을 선언 
 | `dependencies.python` | 선택 | 객체 | Python 의존성 명세 (`requirements` 또는 `lockfile`) |
 | `targets` | 선택 | 문자열 배열 | 배포 지원 대상 OS/CPU 트리플 (예: `x86_64-unknown-linux-gnu`) |
 | `features` | 선택 | 문자열 배열 | 선택 Cargo feature: `mysql`, `external-brokers`, `poc-runtime`. 기본 기능은 별도 feature로 지정하지 않는다 |
-| `config_template` | 선택 | 상대 경로 (`*.json`) | 배포 시 참조할 예시 설정 파일 (비밀 없는 템플릿) |
+| `config_template` | 선택 | 상대 경로 (`*.json`) | 배포 시 참조할 예시 설정 파일 (비밀 없는 템플릿). 명시된 `wire`는 `decimal` 또는 `safe`; 생략 시 `decimal` |
 
 ---
 
