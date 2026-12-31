@@ -376,6 +376,29 @@ For a standalone `expose aggregate` whose result is a Decimal, use the generated
 
 Regenerate bindings for definitions exposing standalone Decimal sums: their fingerprint changes to include the result descriptor. Integer-only definitions do not change.
 
+## Optional typed aggregate request sidecar
+
+`aip service gen FILE --aggregate-requests --binding-import MODULE --lang ts|python --out FILE` emits a **separate, explicitly selected local authoring module** (`aip-aggregate-sidecar/1`), not the ordinary binding. First generate the ordinary full binding from the same definition and ID wire, then select its actual module import (for example `./bindings.ts` for TypeScript or `bindings` for Python). The sidecar checks the imported binding's existing fingerprint when loaded. Use a client connected with that binding. The normal generated module bytes, public declarations, SDK wire API, and canonical/legacy fingerprints remain unchanged. `--read-only` is not combined with this option. Python import names must be dotted absolute module identifiers, not file paths.
+
+The sidecar exposes `IntegerAggregateRequest` / `DecimalAggregateRequest` and `aggregateInteger` / `aggregateDecimal` (TypeScript), or `aggregate_integer` / `aggregate_decimal` (Python), for the declared result kinds present. It uses generated resource ID types, requires all declared input keys including nullable keys, permits omitted input when no input is declared, and types only the same eligible direct source-field filters and nonnested `or` groups as local aggregate request discovery. An aggregate with no filter member does not accept one, not even `[]`. A Decimal result remains an exact string and an integer result remains `number | null` / `Optional[int]`. Unknown/internal names and wrong result-kind helper calls are type errors.
+
+Use the existing connection and the generated helper, without writing a per-app request type or unsafe cast:
+
+```ts
+import type { Id } from "./bindings.ts";
+import { aggregateInteger } from "./aggregates.ts";
+const stationId: Id<"Station"> = "1";
+const completed = await aggregateInteger(client, {aggregate: "Measurement.completedCount", input: {stationId}});
+```
+
+```python
+from bindings import StationId
+from aggregates import aggregate_integer
+completed = aggregate_integer(client, {"aggregate": "Measurement.completedCount", "input": {"stationId": StationId("1")}})
+```
+
+The helper does not implement a second planner or request validator. Existing runtime SDK and server validation remain authoritative for exact values, ranges, JSON shape, filter cardinality, authorization, adapter capability, and response semantics. The generated Python Decimal helper still validates its declared precision and scale. Type annotations alone do not validate dynamic inputs; the local `explain-read` and `catalog --aggregate-requests` flows can examine them before deployment. No runtime or adapter support is inferred from successful sidecar generation.
+
 ## Aggregate authorization contract
 
 An aggregate is a separately exposed capability. `sourceAccess` determines which source rows the aggregate may read; the source resource's ordinary `rows read` policy is not uniformly inherited by every measure. The current service contract is intentionally asymmetric:

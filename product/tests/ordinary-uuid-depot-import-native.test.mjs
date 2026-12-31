@@ -124,3 +124,37 @@ for(const wire of ["decimal","safe"]) test(`ordinary targeted UUID import and su
   console.log(JSON.stringify({wire,targetBinding:true,lockRefusal:true,rollback:true,imported:complete.existingReceipts.length,allocation:current.allocatedHighWater}));
  }finally{if(wrong)await wrong.stop();await f.stop();}
 });
+
+ // A new installation receives its first certificate through the same native
+ // generated sequence used by regular ongoing registrations, not an import.
+for(const wire of ["decimal","safe"])test(`ordinary fresh depot initial certificate shares native allocator (${wire})`,{timeout:120000},async()=>{
+ const freshSeed=[
+  "BEGIN",
+  "INSERT INTO ${S}.clerk(id) VALUES(1),(2)",
+  "INSERT INTO ${S}.depot(id,name) VALUES(1,'New conservation depot')",
+  "INSERT INTO ${S}.specimen(id,depot_id,tag,custodian_id,measured_at,visible,retired,legacy,admitted) VALUES ('"+a+"',1,'Opening certificate',1,'2026-12-01T10:00:00Z',true,false,false,true),('"+d+"',1,'First continuing registration',1,'2026-12-02T10:00:00Z',true,false,false,false)",
+  "INSERT INTO ${S}.certificate(specimen_id) VALUES ('"+a+"')",
+  "UPDATE ${S}.specimen s SET certificate_id=c.id FROM ${S}.certificate c WHERE s.id=c.specimen_id AND s.id='"+a+"'",
+  "COMMIT"
+ ].join(";")+";";
+ const f=await startFixture({definition,seed:freshSeed,wire,sdkImport:join(root,"product/sdk/index.ts")});
+ try{
+  const exact=()=>JSON.parse(f.sql("SELECT json_agg(json_build_array(c.id::text,c.specimen_id::text,s.certificate_id::text) ORDER BY c.id) FROM ${S}.certificate c JOIN ${S}.specimen s ON s.id=c.specimen_id"));
+  const opened=exact();
+  assert.equal(opened.length,1);assert.equal(opened[0][0],"1");assert.equal(f.sql("SELECT last_value::text || '|' || is_called::text FROM ${S}.certificate_id_seq"),"1|true");assert.deepEqual(opened[0],[opened[0][0],a,opened[0][0]]);
+  assert.equal(f.sql("SELECT count(*) FROM ${S}.specimen WHERE admitted AND certificate_id IS NULL"),"0");
+  const {contract}=await import(join(f.dir,"binding.ts"));
+  const client=()=>connect(f.base,f.tokens.user,contract);
+  const apply=()=>client().bundle({atomic:[{apply:"Specimen.register",target:{ids:[d]}}]},{key:"fresh-depot-next-certificate"});
+  const result=await apply();assert.equal(result.ok,true,JSON.stringify(result));
+  const recorded=exact();assert.equal(recorded.length,2);assert.deepEqual(recorded[0],opened[0]);
+  assert.equal(recorded[1][0],"2");assert.equal(f.sql("SELECT last_value::text || '|' || is_called::text FROM ${S}.certificate_id_seq"),"2|true");
+  assert.deepEqual(recorded[1],[recorded[1][0],d,recorded[1][0]]);
+  assert.equal(f.sql("SELECT count(*) FROM ${S}.specimen WHERE admitted AND certificate_id IS NULL"),"0");
+  const completed=state(f);await f.restart();
+  const replay=await apply();assert.equal(replay.ok,true);assert.equal(replay.replayed,true);assert.equal(state(f),completed);
+  const read=await client().read({read:"Certificate",select:["id","specimen"],sort:[{field:"id",dir:"asc"}]});
+  assert.deepEqual(read.rows.map(row=>[String(row.id),row.specimen]),recorded.map(row=>row.slice(0,2)));
+  console.log(JSON.stringify({wire,freshNative:opened[0][0],liveNative:recorded[1][0],replayed:true,reverseLinks:true}));
+ }finally{await f.stop()}
+});

@@ -226,6 +226,12 @@ pub enum Command {
         /// TypeScript legacy binding scope: omit worker write-extension descriptors, retaining ordinary read/apply/operation descriptors. Not an authorization mode.
         #[arg(long)]
         read_only: bool,
+        /// Generate a separate local typed aggregate request sidecar, not the normal binding.
+        #[arg(long, conflicts_with = "read_only", requires = "binding_import")]
+        aggregate_requests: bool,
+        /// Import path of the normal full generated binding (required for aggregate sidecar).
+        #[arg(long, requires = "aggregate_requests")]
+        binding_import: Option<String>,
     },
     /// Read an external schema; write a deny-all definition draft and physical mapping.
     Introspect {
@@ -2917,10 +2923,24 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             let record = read_author_input(input.as_deref(), input_stdin)?;
             explain_extension(&facts, &name, wire, record.as_ref())
         }
-        Command::Gen { file, wire, out, sdk_import, lang, read_only } => {
+        Command::Gen { file, wire, out, sdk_import, lang, read_only, aggregate_requests, binding_import } => {
             let facts = load(&file, false)?.output.execution;
             if sdk_import.trim().is_empty() {
                 return Err(error("BAD_SDK_IMPORT", "SDK import 경로가 필요함"));
+            }
+            if aggregate_requests {
+                use spike_v5_sdk::aggregate_sidecar::{Language, VERSION, generate};
+                let language = match lang {
+                    BindingLanguage::Ts => Language::Ts,
+                    BindingLanguage::Python => Language::Python,
+                };
+                let module = binding_import.as_deref().ok_or_else(|| error("BAD_SDK_IMPORT", "aggregate sidecar binding import is required"))?;
+                let content = generate(&facts, wire.id_wire(), module, language)
+                    .map_err(|reason| error(if reason == "BAD_AGGREGATE_BINDING_IMPORT" { "BAD_SDK_IMPORT" } else { "BINDING_SCOPE" }, reason))?;
+                write_binding(&file, &out, &content)?;
+                return Ok(
+                    json!({"ok":true,"fingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire.id_wire()),"idWire":wire.id_wire().label(),"aggregateSidecarVersion":VERSION,"scope":"local-definition"}),
+                );
             }
             let (content, fingerprint) = generate_binding(&facts, &sdk_import, wire, lang, read_only)?;
             write_binding(&file, &out, &content)?;

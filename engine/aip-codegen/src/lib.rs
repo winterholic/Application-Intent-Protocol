@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use spike_v1_fixture::contract_metadata::IdWire;
 use std::fmt::Write;
 pub mod aggregate_requests;
+pub mod aggregate_sidecar;
 pub mod canonical;
 pub mod compatibility;
 pub mod compatibility_manifest;

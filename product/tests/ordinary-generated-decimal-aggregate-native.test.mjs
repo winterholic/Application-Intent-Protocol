@@ -58,3 +58,52 @@ print(json.dumps({'results':results,'errors':errors}))
   console.log(JSON.stringify({wire,expected,python:py}));
  }finally{await f.stop()}
 });
+
+// Sidecar uses the same independently authored request shapes as the local
+// catalog and generated type checks, preserving earlier Decimal test above.
+import { source as sidecarDefinition } from "./fixtures/aggregate-authoring-source.mjs";
+import { binary, run } from "../test-support/service-fixture.mjs";
+import { join } from "node:path";
+const firstSite="00000000-0000-4000-8000-000000000001",secondSite="00000000-0000-4000-8000-000000000002";
+const sidecarSeed=`INSERT INTO \${S}.researcher(id,active) VALUES(1,true);
+INSERT INTO \${S}.site(id,label) VALUES('${firstSite}','Optical'),('${secondSite}','Acoustic');
+INSERT INTO \${S}.gauge(id,site_id,label,reading,note,state,amount) VALUES
+ (1,'${firstSite}','Low',1,NULL,'READY',1.25),
+ (2,'${firstSite}','Medium',5,'calibrated','SERVICED',2.50),
+ (3,'${firstSite}','High',8,NULL,'READY',3.75),
+ (4,'${secondSite}','Other',10,NULL,'SERVICED',4.50);
+INSERT INTO \${S}.raw_reading(id,reading) VALUES(1,4),(2,9);`;
+for(const wire of ["decimal","safe"])test(`generated standalone aggregate sidecar through native TS and Python SDKs (${wire})`,{timeout:120000},async()=>{
+ const f=await startFixture({definition:sidecarDefinition,seed:sidecarSeed,wire,actors:{reviewer:1},sdkImport:sdkEntry});
+ try{
+  for(const [lang,ext,importName] of [["ts","ts","./binding.ts"],["python","py","binding"]]){
+   const receipt=JSON.parse(run(binary,["service","gen",f.appPath,"--wire",wire,"--lang",lang,"--out",join(f.dir,`sidecar.${ext}`),"--aggregate-requests","--binding-import",importName]));
+   assert.equal(receipt.aggregateSidecarVersion,"aip-aggregate-sidecar/1");assert.equal(receipt.fingerprint,f.fingerprint);
+  }
+  const client=await tsClient(f,"reviewer");const sidecar=await import(`file://${join(f.dir,"sidecar.ts")}`);
+  const input={siteId:firstSite,gaugeId:wire==="decimal"?"2":2,minimum:2,note:null};
+  const count={aggregate:"Report.countByInput",input};
+  const intQueries=[count,{...count,filter:[{or:[{field:"reading",op:"gte",value:7},{field:"note",op:"isNull",value:true}]}]},{aggregate:"Report.fixedCount"},{aggregate:"Report.rawCount"}];
+  const dec={aggregate:"Report.totalAmount",input:{siteId:firstSite}};
+  const decQueries=[dec,{...dec,filter:[{field:"amount",op:"lte",value:"2.50"}]}];
+  const intOracle=[Number(f.sql(`SELECT count(*) FROM \${S}.gauge WHERE site_id='${firstSite}' AND reading>=2`)),Number(f.sql(`SELECT count(*) FROM \${S}.gauge WHERE site_id='${firstSite}' AND reading>=2 AND (reading>=7 OR note IS NULL)`)),Number(f.sql("SELECT count(*) FROM ${S}.gauge")),Number(f.sql("SELECT count(*) FROM ${S}.raw_reading"))];
+  const decOracle=[f.sql(`SELECT sum(amount)::numeric(22,2)::text FROM \${S}.gauge WHERE site_id='${firstSite}'`),f.sql(`SELECT sum(amount)::numeric(22,2)::text FROM \${S}.gauge WHERE site_id='${firstSite}' AND amount<=2.50`)];
+  assert.deepEqual(intOracle,[2,1,4,2]);assert.deepEqual(decOracle,["7.50","3.75"]);
+  for(const [i,q] of intQueries.entries()){
+   assert.equal(await sidecar.aggregateInteger(client,q),intOracle[i]);assert.equal(await client.aggregate(q),intOracle[i]);
+   const raw=(await f.post("/read",{query:q},{token:"reviewer"})).body;assert.equal(raw.ok,true);assert.deepEqual(raw.rows,[intOracle[i]]);
+  }
+  for(const [i,q] of decQueries.entries()){
+   assert.equal(await sidecar.aggregateDecimal(client,q),decOracle[i]);assert.equal(await client.aggregateDecimal(q),decOracle[i]);
+   const raw=(await f.post("/read",{query:q},{token:"reviewer"})).body;assert.equal(raw.ok,true);assert.deepEqual(raw.rows,[decOracle[i]]);
+  }
+  const py=pythonRun(f,`
+import sidecar
+integers=json.loads(os.environ['INTEGERS']); decimals=json.loads(os.environ['DECIMALS'])
+assert sidecar.CONTRACT_FINGERPRINT == binding.CONTRACT_FINGERPRINT
+print(json.dumps({'integers':[sidecar.aggregate_integer(client,q) for q in integers], 'decimals':[sidecar.aggregate_decimal(client,q) for q in decimals]}))
+`,{token:"reviewer",env:{INTEGERS:JSON.stringify(intQueries),DECIMALS:JSON.stringify(decQueries)}});
+  assert.deepEqual(py,{integers:intOracle,decimals:decOracle});
+  console.log(JSON.stringify({wire,sidecar:py,sqlOracle:true,rawParity:true}));
+ }finally{await f.stop()}
+});
