@@ -186,3 +186,59 @@ resource UnexposedTime { fields { id: Id; label: Text; occurred: Time? } rows re
   }
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+for(const wire of ["decimal","safe"])test("ordinary Python create validates declared receipt identity before settlement ("+wire+")",{timeout:120000},()=>{
+ const dir=mkdtempSync(join(tmpdir(),"aip-write-identity-"));
+ try{
+  const app=join(dir,"app.aip");writeFileSync(app,source+`\nresource Publication { fields { id: Uuid; title: Text; occurred: Time } rows read when true expose create { allow actor != null; fields title,occurred } }\nresource FolderLink { fields { owner: Editor; folder: Folder; occurred: Time } unique owner,folder expose create { allow actor != null; fields owner,folder,occurred } }\n`);
+  gen(dir,app,wire,"python",join(dir,"binding.py"));gen(dir,app,wire,"python",join(dir,"write.py"),true);
+  const probe=`import json
+from aip_sdk import AipError, WriteUnsettled, connect
+from binding import CONTRACT_FINGERPRINT
+from write import create_ordinary
+integer = ${wire==="decimal"?'"7"':'7'}
+wrong = ${wire==="decimal"?'7':'"7"'}
+uid = "12345678-1234-1234-1234-123456789abc"
+values = {"Ticket":{"title":"Example"},"Publication":{"title":"Example","occurred":"2026-12-31T03:00:00Z"},"FolderLink":{"owner":integer,"folder":uid,"occurred":"2026-12-31T03:00:00Z"}}
+for resource, invalid, valid in [("Ticket",wrong,integer),("Ticket",None,integer),("Publication",wrong,uid),("Publication",None,uid),("FolderLink",integer,None)]:
+    calls = []
+    reply_id = invalid
+    def transport(url, headers, body, timeout):
+        if url.endswith("/session"):
+            return json.dumps({"ok":True,"principal":{"actorId":"1"},"remainingMs":60000})
+        request = json.loads(body)
+        calls.append((url.rsplit("/",1)[-1],request))
+        return json.dumps({"ok":True,"contractFingerprint":CONTRACT_FINGERPRINT,"applied":[],"created":[{"resource":resource,"id":reply_id}],"tags":[resource]})
+    client = connect("http://aip.test","fixture",CONTRACT_FINGERPRINT,transport=transport)
+    request={"create":resource,"values":values[resource]}
+    atomic={"atomic":[request]}
+    key="receipt-identity"
+    try:
+        create_ordinary(client,request,key=key)
+        raise AssertionError("malformed typed create settled")
+    except WriteUnsettled as failure:
+        assert failure.key==key and client.pending()==[key]
+    assert len(calls)==3 and all(body=={"request":atomic,"key":key} for _,body in calls)
+    try:
+        client.status(atomic,key)
+        raise AssertionError("malformed status accepted")
+    except AipError as failure:
+        assert failure.code=="CLIENT.PROTOCOL_ERROR" and client.pending()==[key]
+    assert calls[-1]==("status",{"request":atomic,"key":key})
+    assert client.retry_pending()==[] and client.pending()==[key]
+    reply_id=valid
+    assert client.status(atomic,key)["created"][0]["id"]==valid and client.pending()==[key]
+    replay=client.retry_pending()
+    assert len(replay)==1 and replay[0]["key"]==key and replay[0]["recovered"] is True and replay[0]["created"][0]["id"]==valid
+    assert client.pending()==[] and all(body=={"request":atomic,"key":key} for _,body in calls)
+    # Frozen public/dynamic create still uses its historical shape-only receipt contract.
+    reply_id=invalid
+    assert client.create(resource,values[resource],key="dynamic",retries=0)["ok"] is True and client.pending()==[]
+`;
+  writeFileSync(join(dir,"receipt.py"),probe);
+  ok(invoke("python3",["receipt.py"],dir,{PYTHONPATH:pythonSdk}));
+  const checked=`from typing import Literal\nfrom write import OrdinaryCreateResult\ndef validate(reply: OrdinaryCreateResult) -> None:\n    if reply["ok"]:\n        for row in reply["created"]:\n            if row["resource"] == "FolderLink":\n                empty: None = row["id"]\n`;
+  writeFileSync(join(dir,"identity_type.py"),checked);
+  ok(invoke(mypy[0],[...mypy.slice(1),"--strict","--follow-imports=silent","--no-incremental","--cache-dir",join(dir,"mypy-cache"),"binding.py","write.py","identity_type.py"],dir,{MYPYPATH:pythonSdk}));
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});

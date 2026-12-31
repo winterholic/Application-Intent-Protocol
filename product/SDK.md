@@ -542,6 +542,20 @@ client = connect(base, token, CONTRACT_FINGERPRINT)
 result = create_ordinary(client, {"create": "Ticket", "values": {"title": "Example"}}, key="ticket-example")
 ```
 
+The newly generated Python opt-in helper retains the declared created-row
+identity expectation until a definitive write result: `Id` must use the
+selected exact ID wire, `Uuid` must be the declared UUID string shape, and an
+id-less relation's created row must carry `id: None` (including the local
+result type). A malformed success remains unsettled under the original key;
+`status` validates the receipt without settling it, and `retry_pending()` or
+the same-key replay can settle a later valid receipt. Regenerate this helper
+and install the matching SDK wheel from the same build. Existing generated
+helpers using the dynamic SDK API continue to work with their original
+receipt validation; they do not gain this opt-in check without regeneration.
+The TypeScript opt-in still uses its existing bundle validator and has not
+closed the separate null-on-id-bearing-receipt gap. No default binding output
+or dynamic `Client.create` receipt contract is changed.
+
 This helper is available only for resources with exposed affected direct
 create fields. It preserves required vs omitted vs explicit nullable values;
 the server still decides validity, authorization and defaults, including all

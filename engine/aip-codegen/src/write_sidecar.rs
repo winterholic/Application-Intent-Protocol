@@ -98,12 +98,14 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
     let mut body = String::new();
     let mut cases = Vec::new();
     let mut results = Vec::new();
+    let mut identities = Vec::new();
+    let mut has_idless = false;
     for request in requests(facts)? {
         let resource = &request.resource;
         let fields = &request.fields;
         let index = cases.len();
         let values = format!("CreateValues{index}");
-        let request = format!("CreateRequest{index}");
+        let request_type = format!("CreateRequest{index}");
         match lang {
             Language::Ts => {
                 writeln!(
@@ -116,7 +118,7 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
                         .join("; ")
                 )
                 .unwrap();
-                writeln!(body, "type {request} = {{ readonly create: {resource:?}; readonly values: {values} }};").unwrap();
+                writeln!(body, "type {request_type} = {{ readonly create: {resource:?}; readonly values: {values} }};").unwrap();
             }
             Language::Python => {
                 writeln!(
@@ -132,17 +134,37 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
                         .join(", ")
                 )
                 .unwrap();
-                writeln!(body, "{request} = TypedDict({request:?}, {{\"create\": Literal[{resource:?}], \"values\": {values}}})").unwrap();
+                writeln!(body, "{request_type} = TypedDict({request_type:?}, {{\"create\": Literal[{resource:?}], \"values\": {values}}})").unwrap();
             }
         }
-        cases.push(request);
+        cases.push(request_type);
+        if matches!(lang, Language::Python) {
+            let identity = if !request.has_id {
+                "None"
+            } else if matches!(canonical::parse(facts, &format!("Id<{resource}>")).base, Base::Id { uuid: true, .. }) {
+                "Uuid"
+            } else {
+                "Id"
+            };
+            identities.push(format!("{resource:?}: {identity:?}"));
+            if !request.has_id {
+                has_idless = true;
+                let row = format!("CreateReceiptRow{index}");
+                let ok = format!("CreateReceiptOk{index}");
+                writeln!(body, "{row} = TypedDict({row:?}, {{\"resource\": Literal[{resource:?}], \"id\": None}})\n{ok} = TypedDict({ok:?}, {{\"ok\": Literal[True], \"applied\": list[dict[str, Any]], \"created\": list[{row}], \"tags\": list[str], \"replayed\": NotRequired[bool], \"recovered\": NotRequired[bool]}})").unwrap();
+                results.push(format!("Union[{ok}, WriteFailure]"));
+                continue;
+            }
+        }
         results.push(format!("_binding.{resource}CreateResult"));
     }
     match lang {
         Language::Ts => {
             let binding_import = serde_json::to_string(binding_import).expect("serialize module path");
             let sdk_import = serde_json::to_string(sdk_import).expect("serialize SDK path");
-            let mut out = format!("// Generated local ordinary write sidecar; {VERSION}. Do not edit.\nimport {{ contractFingerprint as bindingFingerprint }} from {binding_import};\n");
+            let mut out = format!(
+                "// Generated local ordinary write sidecar; {VERSION}. Do not edit.\nimport {{ contractFingerprint as bindingFingerprint }} from {binding_import};\n"
+            );
             writeln!(out, "export const writeSidecarVersion = {VERSION:?};\nexport const contractFingerprint = {fingerprint:?};\nif (bindingFingerprint !== contractFingerprint) throw new Error(\"Write sidecar and binding fingerprint differ\");").unwrap();
             if !cases.is_empty() {
                 let has_compose = facts["resources"].as_object().is_some_and(|resources| resources.values().any(|rf| !rf["exposeCompose"].is_null()));
@@ -166,17 +188,25 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
             Ok(out)
         }
         Language::Python => {
-            let mut out = format!("# Generated local ordinary write sidecar; {VERSION}. Do not edit.\nfrom __future__ import annotations\nimport {binding_import} as _binding\n");
+            let mut out = format!(
+                "# Generated local ordinary write sidecar; {VERSION}. Do not edit.\nfrom __future__ import annotations\nimport {binding_import} as _binding\n"
+            );
             if !cases.is_empty() {
                 let mut imports = vec!["Any", "Mapping", "Optional", "TypedDict", "Literal", "cast"];
-                if cases.len() > 1 {
+                if cases.len() > 1 || has_idless {
                     imports.push("Union");
                 }
                 if body.contains("NotRequired[") {
                     imports.push("TYPE_CHECKING");
                     out.push_str("import sys\n");
                 }
-                writeln!(out, "from typing import {}\nfrom aip_sdk import Client, _generated_input_object", imports.join(", ")).unwrap();
+                writeln!(
+                    out,
+                    "from typing import {}\nfrom aip_sdk import AipError, Client, _generated_create{}",
+                    imports.join(", "),
+                    if has_idless { ", WriteFailure" } else { "" }
+                )
+                .unwrap();
                 if body.contains("NotRequired[") {
                     out.push_str("if sys.version_info >= (3, 11):\n    from typing import NotRequired\nelif TYPE_CHECKING:\n    from typing_extensions import NotRequired\nelse:\n    class NotRequired:\n        def __class_getitem__(cls, item):\n            return item\n");
                 }
@@ -184,7 +214,7 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
             writeln!(out, "WRITE_SIDECAR_VERSION = {VERSION:?}\nCONTRACT_FINGERPRINT = {fingerprint:?}\nif _binding.CONTRACT_FINGERPRINT != CONTRACT_FINGERPRINT:\n    raise ValueError(\"Write sidecar and binding fingerprint differ\")").unwrap();
             out.push_str(&body);
             if !cases.is_empty() {
-                writeln!(out, "OrdinaryCreateRequest = {}\nOrdinaryCreateResult = {}\n\ndef create_ordinary(client: Client, request: OrdinaryCreateRequest, *, key: Optional[str] = None) -> OrdinaryCreateResult:\n    values = _generated_input_object(cast(Mapping[str, Any], request[\"values\"]))\n    return cast(OrdinaryCreateResult, client.create(request[\"create\"], values, key=key))", py_union(&cases), py_union(&results)).unwrap();
+                writeln!(out, "OrdinaryCreateRequest = {}\nOrdinaryCreateResult = {}\n_CREATE_IDENTITIES: dict[str, Literal[\"Id\", \"Uuid\", \"None\"]] = {{{}}}\n\ndef create_ordinary(client: Client, request: OrdinaryCreateRequest, *, key: Optional[str] = None) -> OrdinaryCreateResult:\n    resource = request[\"create\"]\n    identity = _CREATE_IDENTITIES.get(resource)\n    if identity is None:\n        raise AipError(\"WIRE.BAD_REQUEST\", \"Unsupported ordinary create helper resource\")\n    return cast(OrdinaryCreateResult, _generated_create(client, resource, cast(Mapping[str, Any], request[\"values\"]), key, identity, _binding.ID_WIRE))", py_union(&cases), py_union(&results), identities.join(", ")).unwrap();
             }
             Ok(out)
         }
