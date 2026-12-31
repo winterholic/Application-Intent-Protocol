@@ -48,6 +48,28 @@ function privacyReceipt(path: string, r: Record<string, unknown>): void {
   }
 }
 
+function eraseReceipt(response: Record<string, unknown>, requireComplete: boolean): EraseStatus {
+  const request = response.request;
+  const invalid = () => fail("CLIENT.PROTOCOL_ERROR", response);
+  if (!record(request) || !Number.isSafeInteger(request.id) || (request.id as number) <= 0 ||
+      !Number.isSafeInteger(request.actorId) || !privacyText(request.createdAt, 128) ||
+      (request.completedAt !== null && !privacyText(request.completedAt, 128)) || !Array.isArray(request.targets)) return invalid();
+  const seen = new Set<string>();
+  let failed = false, pending = false;
+  for (const target of request.targets) {
+    if (!record(target) || typeof target.target !== "string" || !target.target || seen.has(target.target) ||
+        typeof target.state !== "string" || !["DONE", "PENDING", "FAILED"].includes(target.state) ||
+        !Number.isSafeInteger(target.attempts) || (target.attempts as number) < 0 || (target.attempts as number) > 2147483647 ||
+        (target.code !== null && typeof target.code !== "string")) return invalid();
+    seen.add(target.target);
+    failed ||= target.state === "FAILED";
+    pending ||= target.state === "PENDING";
+  }
+  const state = failed ? "FAILED" : pending ? "PENDING" : "DONE";
+  if (request.state !== state || (requireComplete && response.complete !== (state === "DONE"))) return invalid();
+  return request as EraseStatus;
+}
+
 export function createPrivacyClient(send: ManagedSend, fingerprint: string) {
   if (typeof send !== "function" || typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(fingerprint) || fingerprint.length !== 64) fail("WIRE.BAD_VALUE");
   async function call(path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -106,17 +128,11 @@ export function createPrivacyClient(send: ManagedSend, fingerprint: string) {
      */
     async erase(): Promise<EraseResult> {
       const r = await call("/privacy/erase", { confirm: "erase-my-data" });
-      if (typeof r.complete !== "boolean" || !record(r.request)) fail("CLIENT.PROTOCOL_ERROR", r);
-      if (r.complete && (r.request.state !== "DONE" || !Array.isArray(r.request.targets)
-          || r.request.targets.some((target: unknown) => !record(target) || target.state !== "DONE"))) {
-        fail("CLIENT.PROTOCOL_ERROR", r);
-      }
-      return Object.freeze({ complete: r.complete, request: r.request as EraseStatus });
+      return Object.freeze({ complete: r.complete as boolean, request: eraseReceipt(r, true) });
     },
     async eraseStatus(): Promise<EraseStatus> {
       const r = await call("/privacy/erase/status", {});
-      if (!record(r.request)) fail("CLIENT.PROTOCOL_ERROR", r);
-      return r.request as EraseStatus;
+      return eraseReceipt(r, false);
     },
   });
 }

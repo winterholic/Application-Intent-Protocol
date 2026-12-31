@@ -30,7 +30,7 @@ class PythonSdkPrivacyTest(unittest.TestCase):
         server.script("/privacy/consent", reply(given=False))
         client.privacy.consent_give("marketing", "v1")
         client.privacy.consent_withdraw("marketing", "v1")
-        server.script("/privacy/erase", reply(complete=False, request={"id": 1, "state": "FAILED", "targets": []}))
+        server.script("/privacy/erase", reply(complete=False, request={"id": 1, "actorId": 1, "state": "FAILED", "createdAt": "2026-12-31 00:00:00+00", "completedAt": None, "targets": [{"target": "synthetic", "state": "FAILED", "attempts": 1, "code": "WIRE.BAD_VALUE"}]}))
         result = client.privacy.erase()
         self.assertFalse(result["complete"])
         bodies = {path: body for path, _, body in server.calls if path.startswith(("/verify", "/privacy"))}

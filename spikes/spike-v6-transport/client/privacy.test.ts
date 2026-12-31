@@ -8,7 +8,7 @@ test("privacy client sends the documented bodies, verifies the contract and reje
   const privacy = createPrivacyClient(async (path, body) => {
     calls.push([path, body]);
     if (path === "/verify/start") return { ok: true, accepted: true, expiresInSecs: 600, contractFingerprint: fingerprint };
-    if (path === "/privacy/erase") return { ok: true, complete: false, request: { id: 1, state: "FAILED", targets: [] }, contractFingerprint: fingerprint };
+    if (path === "/privacy/erase") return { ok: true, complete: false, request: { id: 1, actorId: 1, state: "FAILED", createdAt: "2026-12-31 00:00:00+00", completedAt: null, targets: [{target:"synthetic",state:"FAILED",attempts:1,code:"WIRE.BAD_VALUE"}] }, contractFingerprint: fingerprint };
     if (path === "/verify/confirm") return { ok: false, code: "WIRE.VERIFICATION_FAILED", msg: "x", retry: "never" };
     return { ok: true, consents: [], contractFingerprint: "b".repeat(64) };
   }, fingerprint);

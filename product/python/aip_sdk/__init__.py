@@ -2067,6 +2067,40 @@ def _privacy_receipt(path: str, reply: dict[str, Any]) -> dict[str, Any]:
     return reply
 
 
+def _erase_receipt(reply: dict[str, Any], require_complete: bool) -> dict[str, Any]:
+    def invalid():
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid erase receipt", _request_id(reply), _retry(reply))
+
+    def stamp(value):
+        return (isinstance(value, str) and bool(value) and _unicode_scalar_text(value)
+                and len(value.encode("utf-8")) <= 128 and not any(ord(c) < 0x20 for c in value))
+
+    def safe_integer(value):
+        return type(value) is int and abs(value) <= (1 << 53) - 1
+
+    request = reply.get("request")
+    if (type(request) is not dict or not safe_integer(request.get("id")) or request["id"] <= 0
+            or not safe_integer(request.get("actorId")) or not stamp(request.get("createdAt"))
+            or "completedAt" not in request or (request["completedAt"] is not None and not stamp(request["completedAt"]))
+            or type(request.get("targets")) is not list):
+        invalid()
+    seen = set()
+    failed = pending = False
+    for target in request["targets"]:
+        if (type(target) is not dict or not isinstance(target.get("target"), str) or not target["target"]
+                or target["target"] in seen or target.get("state") not in ("DONE", "PENDING", "FAILED")
+                or type(target.get("attempts")) is not int or not 0 <= target["attempts"] <= 2147483647
+                or "code" not in target or (target["code"] is not None and not isinstance(target["code"], str))):
+            invalid()
+        seen.add(target["target"])
+        failed |= target["state"] == "FAILED"
+        pending |= target["state"] == "PENDING"
+    state = "FAILED" if failed else "PENDING" if pending else "DONE"
+    if request.get("state") != state or (require_complete and reply.get("complete") is not (state == "DONE")):
+        invalid()
+    return request
+
+
 class _Privacy:
     """Identity verification, consent, data export and erase for the signed-in account (SEC-13, SEC-14).
 
@@ -2121,19 +2155,12 @@ class _Privacy:
 
     def erase(self) -> dict[str, Any]:
         reply = self._client._managed("/privacy/erase", {"confirm": "erase-my-data"})
-        if not isinstance(reply.get("complete"), bool) or not isinstance(reply.get("request"), dict):
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid erase result", _request_id(reply), _retry(reply))
-        request = reply["request"]
-        if reply["complete"] and (request.get("state") != "DONE" or not isinstance(request.get("targets"), list)
-                or any(not isinstance(target, dict) or target.get("state") != "DONE" for target in request["targets"])):
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Inconsistent erase result", _request_id(reply), _retry(reply))
-        return {"complete": reply["complete"], "request": reply["request"]}
+        request = _erase_receipt(reply, True)
+        return {"complete": reply["complete"], "request": request}
 
     def erase_status(self) -> dict[str, Any]:
         reply = self._client._managed_read("/privacy/erase/status", {}, self._client._session_generation)
-        if not isinstance(reply.get("request"), dict):
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid erase status", _request_id(reply), _retry(reply))
-        return cast(dict[str, Any], reply["request"])
+        return _erase_receipt(reply, False)
 
 
 class _Jobs:
