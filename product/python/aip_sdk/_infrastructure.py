@@ -127,7 +127,12 @@ class _Objects:
             body["contentType"] = content_type
         if id is not None:
             body["id"] = id.lower()
-        reply = self._client._managed("/objects/sign", body)
+        # GET/HEAD issue a read capability, not an object reservation or deletion.
+        # Do not deliver an old observation to a renewed client session.
+        if method in ("GET", "HEAD"):
+            reply = self._client._managed_read("/objects/sign", body, self._client._session_generation)
+        else:
+            reply = self._client._managed("/objects/sign", body)
         rid = reply.get("id")
         if (not _uuid(rid) or rid.lower() != body.get("id", rid.lower()) or reply.get("method") != method
                 or not _int(reply.get("expiresIn"), 1, 604800)):
@@ -411,6 +416,10 @@ class _Rag:
         corpus = body["corpus"]
         if not isinstance(corpus, str) or len(corpus) > 128 or not _CORPUS.fullmatch(corpus):
             raise _bad()
+        # Search/answer observe data; index/delete may commit durable changes.
+        # Reuse the existing read scope fence, not a new automatic retry policy.
+        if path in ("/rag/search", "/rag/answer"):
+            return cast(dict[str, Any], self._client._managed_read(path, body, self._client._session_generation))
         return cast(dict[str, Any], self._client._managed(path, body))
 
     def search(self, corpus: str, query: str, top_k: Optional[int] = None, min_score: Optional[float] = None) -> list[Any]:

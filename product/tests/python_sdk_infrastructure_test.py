@@ -339,5 +339,57 @@ class DiscardPending(unittest.TestCase):
         self.assertEqual(len(server.managed()), before)
 
 
+
+class InfrastructureObservationScope(unittest.TestCase):
+    def test_read_observations_discard_old_scope_without_replaying_mutations(self):
+        for route, method, response, observational in (
+            ("/objects/sign", lambda c: c.objects.sign("GET", id=ID), {"id": ID, "method": "GET", "url": "/file", "expiresIn": 300}, True),
+            ("/objects/sign", lambda c: c.objects.sign("HEAD", id=ID), {"id": ID, "method": "HEAD", "url": "/file", "expiresIn": 300}, True),
+            ("/objects/sign", lambda c: c.objects.sign("PUT", size=1, content_type="text/plain"),
+             {"id": ID, "method": "PUT", "url": "/file", "expiresIn": 300, "headers": {"content-length": "1", "content-type": "text/plain"}}, False),
+            ("/objects/sign", lambda c: c.objects.sign("DELETE", id=ID), {"id": ID, "method": "DELETE", "url": "/file", "expiresIn": 300}, False),
+            ("/rag/search", lambda c: c.rag.search("kb", "question"), {"hits": []}, True),
+            ("/rag/answer", lambda c: c.rag.answer("kb", "question"), {"answer": "answer", "citations": []}, True),
+            ("/rag/index", lambda c: c.rag.index("kb", "doc", "source", "text"), {"chunks": 1}, False),
+            ("/rag/delete", lambda c: c.rag.delete("kb", "doc"), {"deleted": 1}, False),
+        ):
+            for change in ("session", "contract", "none"):
+                with self.subTest(route=route, method=response.get("method"), change=change):
+                    calls = []
+                    served = FP
+                    armed = True
+
+                    def transport(url, headers, body, timeout):
+                        nonlocal armed, served
+                        path = url.split("http://aip", 1)[1]
+                        if path == "/session":
+                            return json.dumps({"ok": True, "principal": {"actorId": "7"}, "remainingMs": 1000}).encode()
+                        if path == "/capabilities":
+                            return json.dumps({"ok": True, "contractFingerprint": served}).encode()
+                        self.assertEqual(path, route)
+                        calls.append((headers.get("authorization"), headers.get("x-aip-contract")))
+                        receipt = {"ok": True, "contractFingerprint": served, **response}
+                        if armed:
+                            armed = False
+                            if change == "session":
+                                self.assertEqual(c.replace_session("t2"), [])
+                            elif change == "contract":
+                                served = "b" * 64
+                                c.discover()
+                        return json.dumps(receipt).encode()
+
+                    c = connect("http://aip", "t1", None if change == "contract" else FP, transport=transport)
+                    if observational and change != "none":
+                        with self.assertRaises(AipError) as caught:
+                            method(c)
+                        self.assertEqual(caught.exception.code, "CLIENT.SCOPE_CHANGED" if change == "session" else "WIRE.CONTRACT_MISMATCH")
+                    else:
+                        self.assertIsNotNone(method(c))
+                    self.assertEqual(calls, [("Bearer t1", FP)], "no automatic managed retry")
+                    self.assertIsNotNone(method(c))
+                    self.assertEqual(calls[-1], ("Bearer t2" if change == "session" else "Bearer t1", served))
+                    self.assertEqual(len(calls), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
