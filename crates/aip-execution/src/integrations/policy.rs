@@ -1,11 +1,10 @@
 //! Pure integration admission shared by operator configuration and the broker.
 //! No transport, credential resolution, or dispatch occurs here.
-use super::{MAX_BODY_BYTES, MAX_TIMEOUT, MAX_QUERY_PARAMS, MAX_STREAM_BYTES, MAX_STREAM_FRAMES, MAX_STREAM_TIMEOUT, valid_query_name};
+use super::{MAX_BODY_BYTES, MAX_QUERY_PARAMS, MAX_STREAM_BYTES, MAX_STREAM_FRAMES, MAX_STREAM_TIMEOUT, MAX_TIMEOUT, valid_query_name};
 use std::{collections::BTreeSet, time::Duration};
 
 pub fn valid_endpoint_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 128
-        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    !name.is_empty() && name.len() <= 128 && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
 pub fn valid_endpoint_method(method: &str) -> bool {

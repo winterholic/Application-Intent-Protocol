@@ -226,7 +226,9 @@ fn auth_policy_provenance_preserves_defaults_without_identity_details() {
     assert_eq!(actual["fields"]["credentials.access_ttl_secs"], json!({"value":600,"source":"default"}));
     assert_eq!(actual["fields"]["credentials.mail.max_attempts"], json!({"value":3,"source":"explicit"}));
     assert_eq!(actual["fields"]["credentials.mail.code_ttl_secs"], json!({"value":300,"source":"default"}));
-    for secret in ["private-claim","PrivateAccount","private_hash","private_email","PrivateRole","private-key-path","private-kid","private-mail"] {
+    for secret in
+        ["private-claim", "PrivateAccount", "private_hash", "private_email", "PrivateRole", "private-key-path", "private-kid", "private-mail"]
+    {
         assert!(!actual.to_string().contains(secret), "{secret}");
     }
 }

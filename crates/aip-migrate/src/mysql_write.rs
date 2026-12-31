@@ -2035,7 +2035,7 @@ fn plan_mysql_compose<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Res
                 if *on_self {
                     return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL compose selfRow not supported");
                 }
-                 validate_conditional_update_effects(facts, plan.res, tr)?;
+                validate_conditional_update_effects(facts, plan.res, tr)?;
                 refuse_limited_arithmetic(facts, plan.res, tr)?;
             }
             Step::Create(target, values) => {

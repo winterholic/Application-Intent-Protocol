@@ -5,12 +5,12 @@ use spike_v1_fixture::contract_metadata::IdWire;
 use std::fmt::Write;
 pub mod aggregate_requests;
 pub mod aggregate_sidecar;
-pub mod write_sidecar;
 pub mod canonical;
 pub mod compatibility;
 pub mod compatibility_manifest;
 pub mod public_catalog;
 mod python;
+pub mod write_sidecar;
 pub use python::contract_module_python;
 
 // The output guard consumes these same generated headers; keep them in one

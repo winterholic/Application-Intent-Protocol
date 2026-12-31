@@ -36,7 +36,8 @@ impl SessionPolicy {
         Self {
             idle_secs: idle_days.checked_mul(SECONDS_PER_DAY).ok_or(PolicyError::Overflow)?,
             absolute_secs: absolute_days.checked_mul(SECONDS_PER_DAY).ok_or(PolicyError::Overflow)?,
-        }.validate()
+        }
+        .validate()
     }
 }
 

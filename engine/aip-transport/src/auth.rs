@@ -203,13 +203,8 @@ mod lifecycle_tests {
 
     #[test]
     fn malformed_grants_are_not_valid_bindings() {
-        let edits: [fn(&mut DurablePrincipal); 5] = [
-            |g| g.issuer.clear(),
-            |g| g.subject.clear(),
-            |g| g.actor_id = 0,
-            |g| g.min_iat = -1,
-            |g| g.issued_at = 49,
-        ];
+        let edits: [fn(&mut DurablePrincipal); 5] =
+            [|g| g.issuer.clear(), |g| g.subject.clear(), |g| g.actor_id = 0, |g| g.min_iat = -1, |g| g.issued_at = 49];
         for edit in edits {
             let mut g = grant();
             edit(&mut g);

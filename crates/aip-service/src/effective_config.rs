@@ -113,8 +113,16 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
     let raw_fixed = raw_provisioning.and_then(|p| p.get("fixed_defaults"));
     for (name, value, origin) in [
         ("auth.provisioning.enabled", json!(provisioning.enabled), source(raw_provisioning.and_then(|p| p.get("enabled")))),
-        ("auth.provisioning.require_email_verified", json!(provisioning.require_email_verified), source(raw_provisioning.and_then(|p| p.get("require_email_verified")))),
-        ("auth.provisioning.fixed_defaults.activated", json!(provisioning.fixed_defaults.activated), source(raw_fixed.and_then(|p| p.get("activated")))),
+        (
+            "auth.provisioning.require_email_verified",
+            json!(provisioning.require_email_verified),
+            source(raw_provisioning.and_then(|p| p.get("require_email_verified"))),
+        ),
+        (
+            "auth.provisioning.fixed_defaults.activated",
+            json!(provisioning.fixed_defaults.activated),
+            source(raw_fixed.and_then(|p| p.get("activated"))),
+        ),
     ] {
         fields.insert(name.into(), entry(value, origin));
     }
@@ -133,7 +141,8 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
         ] {
             fields.insert(format!("credentials.{key}"), field(&raw, "credentials", key, value));
         }
-        fields.insert("credentials.mail.enabled".into(), entry(json!(credentials.mail.is_some()), source(raw_credentials.and_then(|c| c.get("mail")))));
+        fields
+            .insert("credentials.mail.enabled".into(), entry(json!(credentials.mail.is_some()), source(raw_credentials.and_then(|c| c.get("mail")))));
         if let Some(mail) = &credentials.mail {
             let raw_mail = raw_credentials.and_then(|c| c.get("mail"));
             for (key, value) in [

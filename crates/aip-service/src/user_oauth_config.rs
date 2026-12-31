@@ -4,8 +4,8 @@
 use super::{OAuthClientAuth, error, resolve_destination, secrets, valid_env_name};
 use aip_crypto::cell::DataKey;
 use aip_execution::user_oauth::{
-    ProviderConfig, ProviderPolicy, UserOAuth, DEFAULT_FLOW_TTL, DEFAULT_DNS_REFRESH, DEFAULT_PROVIDER_TIMEOUT,
-    id_token::{IdTokenAlgorithm, IdTokenConfig, DEFAULT_LEEWAY, DEFAULT_MAX_AGE},
+    DEFAULT_DNS_REFRESH, DEFAULT_FLOW_TTL, DEFAULT_PROVIDER_TIMEOUT, ProviderConfig, ProviderPolicy, UserOAuth,
+    id_token::{DEFAULT_LEEWAY, DEFAULT_MAX_AGE, IdTokenAlgorithm, IdTokenConfig},
 };
 use base64::Engine as _;
 use serde::Deserialize;
@@ -143,8 +143,11 @@ pub(crate) fn shape_problem(config: &UserOAuthConfig) -> Option<String> {
             return Some(problem("name (duplicate)"));
         }
         let policy = ProviderPolicy {
-            name: &provider.name, authorize_url: &provider.authorize_url, redirect_uri: &provider.redirect_uri,
-            scopes: &provider.scopes, allow_loopback: provider.allow_loopback,
+            name: &provider.name,
+            authorize_url: &provider.authorize_url,
+            redirect_uri: &provider.redirect_uri,
+            scopes: &provider.scopes,
+            allow_loopback: provider.allow_loopback,
             timeout: Duration::from_millis(provider.timeout_ms),
             flow_ttl: Duration::from_secs(provider.flow_ttl_seconds),
             dns_refresh: Duration::from_secs(provider.dns_refresh_seconds),
@@ -267,7 +270,8 @@ mod policy_tests {
                 "scopes":["openid"],
                 "id_token":{"issuer":"https://idp.example.test","jwks_url":"https://idp.example.test/jwks"}
             }]
-        })).unwrap()
+        }))
+        .unwrap()
     }
 
     #[test]
@@ -308,9 +312,7 @@ mod policy_tests {
     #[test]
     fn provider_and_key_identity_metadata_are_checked_without_secrets() {
         let mut c = fixture();
-        c.previous_keys.push(PreviousKeyConfig {
-            encryption_key_env: "OLD_KEY".into(), key_id: c.key_id.clone(), key_version: c.key_version,
-        });
+        c.previous_keys.push(PreviousKeyConfig { encryption_key_env: "OLD_KEY".into(), key_id: c.key_id.clone(), key_version: c.key_version });
         assert!(shape_problem(&c).is_some());
         c.previous_keys[0].key_version = 2;
         assert!(shape_problem(&c).is_none());

@@ -59,8 +59,8 @@ struct IntrospectionTable {
 }
 
 fn introspection_primary_key(keys: &Value) -> Result<String, Value> {
-    let pk = keys.as_array().unwrap().iter().find(|k| k["kind"] == "p")
-        .ok_or_else(|| failure("단일 Id 기본키가 없는 테이블은 자동 채택할 수 없음"))?;
+    let pk =
+        keys.as_array().unwrap().iter().find(|k| k["kind"] == "p").ok_or_else(|| failure("단일 Id 기본키가 없는 테이블은 자동 채택할 수 없음"))?;
     let pks = pk["columns"].as_array().unwrap();
     if pks.len() != 1 {
         return Err(failure("복합 기본키는 아직 지원하지 않음"));

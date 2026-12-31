@@ -405,10 +405,9 @@ async fn rotation_does_not_issue_after_the_absolute_session_deadline() {
     let Consume::Fresh(consumed) = s.consume(&mut tx, &first.refresh_token).await.unwrap() else { panic!("expected fresh fixture") };
     // Model the database clock having crossed the absolute deadline
     // without relying on a sleep or on a wall-clock race in the test.
-    tx.exec_drop(
-        format!("UPDATE {META}.aip_auth_sessions SET absolute_expires_at = UTC_TIMESTAMP(6) WHERE family = ?"),
-        (&consumed.family,),
-    ).await.unwrap();
+    tx.exec_drop(format!("UPDATE {META}.aip_auth_sessions SET absolute_expires_at = UTC_TIMESTAMP(6) WHERE family = ?"), (&consumed.family,))
+        .await
+        .unwrap();
     assert_eq!(s.issue_next(&mut tx, &consumed).await.unwrap_err(), Error::Revoked);
     tx.commit().await.unwrap();
     assert!(!s.is_active(&mut conn, &first.family, "session-fixture").await.unwrap());

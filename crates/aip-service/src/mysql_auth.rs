@@ -747,9 +747,7 @@ impl CredentialService {
             .await
             .map_err(db)?;
         if !principal.is_some_and(|(actor, enabled, floor, issuer, stored_subject)| {
-            grant.matches_binding(actor, enabled == 1, floor)
-                && grant.matches_identity(&issuer, &stored_subject)
-                && stored_subject == subject
+            grant.matches_binding(actor, enabled == 1, floor) && grant.matches_identity(&issuer, &stored_subject) && stored_subject == subject
         }) {
             return Err(denied());
         }

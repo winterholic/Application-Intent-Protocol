@@ -18,7 +18,8 @@ pub(crate) fn valid_subject(subject: &str) -> bool {
 /// Profile time checks after cryptographic verification; no clock skew or
 /// additional lifetime is introduced by this helper.
 pub(crate) fn valid_access_window(iat: i64, nbf: Option<i64>, exp: i64, now: i64) -> bool {
-    iat >= 0 && iat <= now
+    iat >= 0
+        && iat <= now
         && nbf.is_none_or(|nbf| nbf >= 0 && nbf <= now)
         && exp > now
         && matches!(exp.checked_sub(iat), Some(ttl) if (1..=i64::from(MAX_ACCESS_TTL_SECS)).contains(&ttl))
@@ -157,11 +158,7 @@ impl LocalIssuer {
     /// `subject` is the identity the service resolved itself and `session` the login session it belongs to. Neither comes
     /// from a request.
     pub fn issue(&self, subject: &str, session: &str) -> Result<AccessToken, IssuerError> {
-        if !valid_subject(subject)
-            || session.is_empty()
-            || session.len() > 64
-            || session.chars().any(char::is_control)
-        {
+        if !valid_subject(subject) || session.is_empty() || session.len() > 64 || session.chars().any(char::is_control) {
             return Err(IssuerError::BadClaim);
         }
         let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| IssuerError::Clock)?.as_secs();

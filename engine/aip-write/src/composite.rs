@@ -1,8 +1,8 @@
 //! Common composite-write admission and receipt projection.
 //! Adapters retain their own transaction, locking, capability and policy execution.
-use crate::{BundleResult, ComposePlan, BUNDLE_MAX_OPS, BUNDLE_MAX_ROWS, bad, internal, rej};
-use serde_json::{Value, json};
-use spike_v2_read::id_wire::{IdWire, emit_entity_id};
+use crate::{bad, internal, rej, BundleResult, ComposePlan, BUNDLE_MAX_OPS, BUNDLE_MAX_ROWS};
+use serde_json::{json, Value};
+use spike_v2_read::id_wire::{emit_entity_id, IdWire};
 use spike_v2_read::plan::Reject;
 
 pub(super) fn validate_operation_count(count: usize) -> Result<(), Reject> {
@@ -112,7 +112,13 @@ fn validate_result(out: &BundleResult, request: &Value) -> Result<(), Reject> {
     }
     let (mut applied, mut created) = (0usize, 0usize);
     for (op, span) in ops.iter().zip(&out.ops) {
-        let kind = if op.get("apply").is_some() { "apply" } else if op.get("compose").is_some() { "compose" } else { "create" };
+        let kind = if op.get("apply").is_some() {
+            "apply"
+        } else if op.get("compose").is_some() {
+            "compose"
+        } else {
+            "create"
+        };
         if span.kind != kind
             || span.applied.start != applied
             || span.created.start != created
@@ -161,9 +167,13 @@ pub fn encode_result(out: BundleResult, request: &Value, wire: IdWire, tags: Vec
     }
     let mut result = json!({"ok":true,"applied":applied,"created":created,"tags":tags});
     if include_spans {
-        result["ops"] = json!(out.ops.iter().map(|span| json!({
-            "kind":span.kind,"applied":[span.applied.start,span.applied.end],"created":[span.created.start,span.created.end]
-        })).collect::<Vec<_>>());
+        result["ops"] = json!(out
+            .ops
+            .iter()
+            .map(|span| json!({
+                "kind":span.kind,"applied":[span.applied.start,span.applied.end],"created":[span.created.start,span.created.end]
+            }))
+            .collect::<Vec<_>>());
     }
     Ok(result)
 }

@@ -1485,7 +1485,10 @@ fn read_bounded(path: &Path, limit: usize, code: &str) -> Result<String, Value> 
 // reader is used for the explicitly selected stdin stream, to EOF.
 fn read_bounded_utf8(reader: impl Read, limit: usize, code: &str, subject: &str) -> Result<String, Value> {
     let mut bytes = Vec::new();
-    reader.take((limit + 1) as u64).read_to_end(&mut bytes).map_err(|_| error_with_reason(code, "READ_FAILED", &format!("{subject}을 읽을 수 없음")))?;
+    reader
+        .take((limit + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| error_with_reason(code, "READ_FAILED", &format!("{subject}을 읽을 수 없음")))?;
     if bytes.len() > limit {
         return Err(error_with_reason("INPUT_TOO_LARGE", "OVER_LIMIT", &format!("{subject}의 제품 입력 상한 초과")));
     }
@@ -1807,7 +1810,9 @@ fn integration_shape_problem(item: &IntegrationConfig) -> Option<String> {
     match limits.problem(item.stream.is_some()) {
         Some("timeout_ms") => return Some(format!("'{name}': timeout_ms는 1~30000이어야 함(받은 값 {})", item.timeout_ms)),
         Some("max_request_bytes") => return Some(format!("'{name}': max_request_bytes는 1~{max_body}이어야 함(받은 값 {})", item.max_request_bytes)),
-        Some("max_response_bytes") => return Some(format!("'{name}': max_response_bytes는 1~{max_response}이어야 함(받은 값 {})", item.max_response_bytes)),
+        Some("max_response_bytes") => {
+            return Some(format!("'{name}': max_response_bytes는 1~{max_response}이어야 함(받은 값 {})", item.max_response_bytes));
+        }
         Some(field) => return Some(format!("'{name}': {field} 설정이 올바르지 않음")),
         None => {}
     }
@@ -1836,14 +1841,14 @@ fn integration_shape_problem(item: &IntegrationConfig) -> Option<String> {
     if item.secret_query_env.as_ref().is_some_and(|secret| !valid_env_name(&secret.env)) {
         return Some(format!("'{name}': secret_query_env.env는 대문자·숫자·'_'로 된 환경 변수 이름이어야 함"));
     }
-    if let Some(field) = http::query_policy_problem(&item.method, &item.query_params, item.secret_query_env.as_ref().map(|secret| secret.name.as_str())) {
+    if let Some(field) =
+        http::query_policy_problem(&item.method, &item.query_params, item.secret_query_env.as_ref().map(|secret| secret.name.as_str()))
+    {
         return Some(format!("'{name}': {field} 설정이 올바르지 않음"));
     }
     if let Some(breaker) = &item.circuit_breaker {
-        let policy = http::CircuitBreaker {
-            failure_threshold: breaker.failure_threshold,
-            open_for: std::time::Duration::from_millis(breaker.open_ms),
-        };
+        let policy =
+            http::CircuitBreaker { failure_threshold: breaker.failure_threshold, open_for: std::time::Duration::from_millis(breaker.open_ms) };
         if let Some(field) = policy.policy_problem() {
             return Some(format!("'{name}': circuit_breaker.{field} 설정이 허용 범위를 벗어남"));
         }
@@ -2930,12 +2935,14 @@ async fn run_command(command: Command) -> Result<Value, Value> {
         }
         Command::ExplainRead { file, request, request_stdin, wire, actor, now, sql } => {
             let facts = load(&file, false)?.output.execution;
-            let request = read_author_input(request.as_deref(), request_stdin)?.ok_or_else(|| error("BAD_REQUEST", "Read request input is required"))?;
+            let request =
+                read_author_input(request.as_deref(), request_stdin)?.ok_or_else(|| error("BAD_REQUEST", "Read request input is required"))?;
             explain_read(&facts, &request, wire, actor, &now, sql)
         }
         Command::ExplainWrite { file, request, request_stdin, wire } => {
             let facts = load(&file, false)?.output.execution;
-            let request = read_author_input(request.as_deref(), request_stdin)?.ok_or_else(|| error("BAD_REQUEST", "Write request input is required"))?;
+            let request =
+                read_author_input(request.as_deref(), request_stdin)?.ok_or_else(|| error("BAD_REQUEST", "Write request input is required"))?;
             explain_write(&facts, &request, wire)
         }
         Command::ExplainOperation { file, name, input, input_stdin, wire } => {
@@ -4274,10 +4281,13 @@ mod managed_config_tests {
 
     #[test]
     fn integration_preflight_refuses_ambiguous_names_and_query_configuration() {
-        let item = || serde_json::from_value::<IntegrationConfig>(json!({
-            "name":"fixture", "url":"https://api.example.test/data", "method":"GET",
-            "timeout_ms":1000, "max_request_bytes":1024, "max_response_bytes":1024
-        })).unwrap();
+        let item = || {
+            serde_json::from_value::<IntegrationConfig>(json!({
+                "name":"fixture", "url":"https://api.example.test/data", "method":"GET",
+                "timeout_ms":1000, "max_request_bytes":1024, "max_response_bytes":1024
+            }))
+            .unwrap()
+        };
         assert!(validate_integrations_shape(&[item()]).is_ok());
         assert!(validate_integrations_shape(&[item(), item()]).is_err());
         let mut duplicate = item();

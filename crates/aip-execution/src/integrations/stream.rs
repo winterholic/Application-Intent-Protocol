@@ -63,18 +63,13 @@ impl Broker {
         let mut entries = Vec::new();
         for mut config in streams {
             let total_bytes = config.endpoint.max_response_bytes;
-            let limits = EndpointLimits {
-                timeout: config.endpoint.timeout,
-                request_bytes: config.endpoint.max_request_bytes,
-                response_bytes: total_bytes,
-            };
-            let stream_limits = StreamLimits {
-                frame_bytes: config.max_frame_bytes,
-                frames: config.max_frames,
-                timeout: config.stream_timeout,
-            };
-            if limits.problem(true).is_some() || stream_limits.problem(&limits).is_some()
-                || self.endpoints.contains_key(&config.endpoint.name) || self.webhooks.contains_key(&config.endpoint.name)
+            let limits =
+                EndpointLimits { timeout: config.endpoint.timeout, request_bytes: config.endpoint.max_request_bytes, response_bytes: total_bytes };
+            let stream_limits = StreamLimits { frame_bytes: config.max_frame_bytes, frames: config.max_frames, timeout: config.stream_timeout };
+            if limits.problem(true).is_some()
+                || stream_limits.problem(&limits).is_some()
+                || self.endpoints.contains_key(&config.endpoint.name)
+                || self.webhooks.contains_key(&config.endpoint.name)
             {
                 return Err(Error::InvalidConfiguration);
             }

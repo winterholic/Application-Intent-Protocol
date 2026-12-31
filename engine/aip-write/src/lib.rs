@@ -1817,9 +1817,12 @@ async fn create_row_with_conflict(
     let copy_ranges = values
         .iter()
         .filter_map(|(field, value)| match value {
-            Src::Item { path, .. } if facts["resources"][target]["fields"][field].get("encrypted").is_none()
-                && facts["resources"][target]["fieldRead"][field].is_null() =>
-                Some(assignment_range_violation(facts, target, field, "u", path)),
+            Src::Item { path, .. }
+                if facts["resources"][target]["fields"][field].get("encrypted").is_none()
+                    && facts["resources"][target]["fieldRead"][field].is_null() =>
+            {
+                Some(assignment_range_violation(facts, target, field, "u", path))
+            }
             _ => None,
         })
         .collect::<Result<Vec<_>, Reject>>()?
@@ -2232,7 +2235,8 @@ fn assignment_range_violation(facts: &Value, resource: &str, field: &str, alias:
     let (Some(lo), Some(hi)) = (range[0].as_i64(), range[1].as_i64()) else {
         return Err(internal(if text { "텍스트 범위 형식 오류" } else { "정수 범위 형식 오류" }));
     };
-    let column = column(facts, resource, field).ok_or_else(|| internal(if text { "텍스트 범위 대상 열 누락" } else { "정수 범위 대상 열 누락" }))?;
+    let column = column(facts, resource, field)
+        .ok_or_else(|| internal(if text { "텍스트 범위 대상 열 누락" } else { "정수 범위 대상 열 누락" }))?;
     let value = format!("{alias}.{column}");
     let value = if text { format!("char_length({value})") } else { value };
     let null_is_invalid = matches!(ty, "Int" | "Text");

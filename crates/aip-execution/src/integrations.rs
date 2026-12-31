@@ -16,13 +16,13 @@ pub const MAX_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_RETRY_AFTER_SECONDS: u64 = 3600;
 // v2: the fingerprint names hosts, not the addresses they currently resolve to (periodic DNS refresh changes those).
 mod model;
-mod stream;
 mod policy;
-pub use policy::{EndpointLimits, StreamLimits, valid_endpoint_name, valid_endpoint_method, query_policy_problem};
+mod stream;
 pub use model::{
     DEFAULT_ACCOUNTING_WINDOW, FrameMeaning, FrameProblem, MAX_BUDGET_WINDOW, MAX_MODEL_INPUT_BYTES, MAX_MODEL_MESSAGES, MAX_MODEL_OUTPUT_TOKENS,
     MIN_BUDGET_WINDOW, ModelBudget, ModelCall, ModelConfig, ModelProtocol, RequestProblem, read_frame,
 };
+pub use policy::{EndpointLimits, StreamLimits, query_policy_problem, valid_endpoint_method, valid_endpoint_name};
 pub use stream::{MAX_STREAM_BYTES, MAX_STREAM_FRAMES, MAX_STREAM_TIMEOUT, StreamEndpointConfig, StreamFormat, StreamResponse};
 
 const BROKER_ABI: &str = "aip-http-broker-v2";
@@ -1048,11 +1048,9 @@ fn fingerprint(configs: &[EndpointConfig]) -> Result<String, Error> {
 
 fn build_endpoint(config: EndpointConfig) -> Result<(String, Endpoint), Error> {
     if !valid_endpoint_name(&config.name)
-        || (EndpointLimits {
-            timeout: config.timeout,
-            request_bytes: config.max_request_bytes,
-            response_bytes: config.max_response_bytes,
-        }).problem(false).is_some()
+        || (EndpointLimits { timeout: config.timeout, request_bytes: config.max_request_bytes, response_bytes: config.max_response_bytes })
+            .problem(false)
+            .is_some()
         || config.resolved.is_empty()
     {
         return Err(Error::InvalidConfiguration);
@@ -1125,8 +1123,7 @@ fn build_endpoint(config: EndpointConfig) -> Result<(String, Endpoint), Error> {
         })
         .transpose()?;
     let breaker = match config.circuit_breaker {
-        Some(breaker) if breaker.policy_problem().is_some() =>
-        {
+        Some(breaker) if breaker.policy_problem().is_some() => {
             return Err(Error::InvalidConfiguration);
         }
         Some(breaker) => Some(Breaker { config: breaker, state: Mutex::new((0, BreakerState::Closed { failures: 0 })) }),

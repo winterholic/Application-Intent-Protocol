@@ -1,7 +1,7 @@
 use serde_json::Value;
 use spike_v1_fixture::{
-    isolation::requires_serializable_condition,
     diag::{Diag, Span},
+    isolation::requires_serializable_condition,
     sema::Output,
     Form,
 };

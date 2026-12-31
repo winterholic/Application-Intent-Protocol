@@ -72,8 +72,7 @@ pub struct IdTokenConfig {
 
 impl IdTokenConfig {
     pub fn valid_policy(issuer: &str, leeway: Duration, max_age: Duration) -> bool {
-        !issuer.is_empty() && issuer.len() <= 512 && leeway <= MAX_LEEWAY
-            && !max_age.is_zero() && max_age <= Duration::from_secs(3600)
+        !issuer.is_empty() && issuer.len() <= 512 && leeway <= MAX_LEEWAY && !max_age.is_zero() && max_age <= Duration::from_secs(3600)
     }
 
     pub fn new(issuer: &str, jwks_url: &str, jwks_resolved: Vec<SocketAddr>) -> Self {

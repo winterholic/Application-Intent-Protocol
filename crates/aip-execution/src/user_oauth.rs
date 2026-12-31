@@ -328,7 +328,8 @@ impl ProviderPolicy<'_> {
         if !valid_provider_name(self.name) {
             return Err("provider.name");
         }
-        if self.scopes.len() > 32 || !self.scopes.iter().all(|scope| valid_scope_token(scope))
+        if self.scopes.len() > 32
+            || !self.scopes.iter().all(|scope| valid_scope_token(scope))
             || (self.requires_id_token && !self.scopes.iter().any(|scope| scope == "openid"))
         {
             return Err("provider.scopes");
@@ -343,12 +344,13 @@ impl ProviderPolicy<'_> {
             return Err("provider.dns_refresh_seconds");
         }
         let authorize = Url::parse(self.authorize_url).map_err(|_| "provider.authorize_url")?;
-        let scheme_ok = |url: &Url| {
-            url.scheme() == "https" || (self.allow_loopback && url.scheme() == "http" && is_loopback_host(url))
-        };
-        if authorize.query().is_some() || authorize.fragment().is_some()
-            || !authorize.username().is_empty() || authorize.password().is_some()
-            || authorize.host_str().is_none() || !scheme_ok(&authorize)
+        let scheme_ok = |url: &Url| url.scheme() == "https" || (self.allow_loopback && url.scheme() == "http" && is_loopback_host(url));
+        if authorize.query().is_some()
+            || authorize.fragment().is_some()
+            || !authorize.username().is_empty()
+            || authorize.password().is_some()
+            || authorize.host_str().is_none()
+            || !scheme_ok(&authorize)
         {
             return Err("provider.authorize_url");
         }
@@ -363,9 +365,15 @@ impl ProviderPolicy<'_> {
 impl ProviderConfig {
     fn policy(&self) -> ProviderPolicy<'_> {
         ProviderPolicy {
-            name: &self.name, authorize_url: &self.authorize_url, redirect_uri: &self.redirect_uri,
-            scopes: &self.scopes, allow_loopback: self.allow_loopback, timeout: self.timeout,
-            flow_ttl: self.flow_ttl, dns_refresh: self.dns_refresh, requires_id_token: self.id_token.is_some(),
+            name: &self.name,
+            authorize_url: &self.authorize_url,
+            redirect_uri: &self.redirect_uri,
+            scopes: &self.scopes,
+            allow_loopback: self.allow_loopback,
+            timeout: self.timeout,
+            flow_ttl: self.flow_ttl,
+            dns_refresh: self.dns_refresh,
+            requires_id_token: self.id_token.is_some(),
         }
     }
 }
@@ -377,9 +385,7 @@ impl UserOAuth {
         }
         let mut map = HashMap::new();
         for config in providers {
-            if config.client_id.is_empty() || config.client_id.len() > 512
-                || config.client_secret.is_empty() || config.client_secret.len() > 8192
-            {
+            if config.client_id.is_empty() || config.client_id.len() > 512 || config.client_secret.is_empty() || config.client_secret.len() > 8192 {
                 return Err(Error::InvalidInput);
             }
             let authorize = config.policy().validate().map_err(|_| Error::InvalidInput)?;

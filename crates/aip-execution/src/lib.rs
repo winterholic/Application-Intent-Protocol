@@ -7,10 +7,10 @@ pub mod storage_identity;
 
 pub mod durable_admission;
 pub mod durable_lifecycle;
-/// Shared execution durable principal and error value contract.
-pub mod principal;
 /// PostgreSQL pool operation telemetry, independent of transport rendering.
 pub mod pg_pool_telemetry;
+/// Shared execution durable principal and error value contract.
+pub mod principal;
 /// Shared values for relational execution adapters.
 pub mod relational_contract;
 

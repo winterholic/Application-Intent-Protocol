@@ -4,8 +4,8 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
 pub mod grouped_report;
-mod window;
 mod query_contract;
+mod window;
 
 pub use aip_execution::relational_contract::{Caller, Plan, Reject};
 
@@ -105,7 +105,10 @@ fn out_ty(ty: &str, redactable: bool) -> Value {
 /// 모든 집계는 원본 행 정책을 건다. 정의가 `release count public`으로 명시한 공개 count(`countScope: "public"`)만
 /// sourceAccess와 where가 고른 모든 행을 정책 없이 센다(숨은 행 포함, fail-closed 기본).
 fn measure(facts: &Value, cx: &mut Ctx<'_>, aggregate: &Value, alias: &str) -> Result<String, Reject> {
-    let source = aggregate["source"].as_str().filter(|source| facts["resources"][*source].is_object()).ok_or_else(|| internal("aggregate source missing".into()))?;
+    let source = aggregate["source"]
+        .as_str()
+        .filter(|source| facts["resources"][*source].is_object())
+        .ok_or_else(|| internal("aggregate source missing".into()))?;
     let field = aggregate["releaseField"].as_str();
     let col = |f: &str| column(facts, source, f).ok_or_else(|| internal(format!("집계 필드 `{f}` 없음")));
     let release = aggregate["release"].as_str();
@@ -258,7 +261,10 @@ fn aggregate_value_expr(
     owner_alias: &str,
     owner_env: &Env,
 ) -> Result<(String, Value), Reject> {
-    let source = aggregate["source"].as_str().filter(|source| facts["resources"][*source].is_object()).ok_or_else(|| internal("aggregate source missing".into()))?;
+    let source = aggregate["source"]
+        .as_str()
+        .filter(|source| facts["resources"][*source].is_object())
+        .ok_or_else(|| internal("aggregate source missing".into()))?;
     let group_key = aggregate["groupKey"].as_str().ok_or_else(|| internal("aggregate group key missing".into()))?;
     let key_ty = facts["resources"][source]["fields"][group_key]["ty"].as_str().ok_or_else(|| internal("aggregate group key type missing".into()))?;
     if sqlgen::ref_target(key_ty) != Some(owner) {
@@ -373,9 +379,7 @@ fn input_descriptors(declared: &[Value]) -> Result<Vec<(&str, &str, &Value)>, Re
 
 /// The caller still owns required-key, unknown-key and range validation.
 /// A nullable scalar null is a SQL NULL handle, not a missing input.
-fn bind_scalar_input(
-    cx: &mut Ctx<'_>, facts: &Value, name: &str, ty: &str, value: &Value, wire: crate::id_wire::IdWire,
-) -> Result<Handle, Reject> {
+fn bind_scalar_input(cx: &mut Ctx<'_>, facts: &Value, name: &str, ty: &str, value: &Value, wire: crate::id_wire::IdWire) -> Result<Handle, Reject> {
     let bound = if value.is_null() && ty.ends_with('?') {
         "NULL".to_string()
     } else {
@@ -409,7 +413,7 @@ fn json_object(dialect: Dialect, pairs: &[String]) -> String {
     }
 }
 
-use query_contract::{ReadBudget, cursor_boundary, lexicographic_after, order_term, sort_desc, text_predicate, validate_text_search};
+use query_contract::{cursor_boundary, lexicographic_after, order_term, sort_desc, text_predicate, validate_text_search, ReadBudget};
 
 pub fn plan_operation_authorization(facts: &Value, name: &str, input: &Value, caller: &Caller, wire: crate::id_wire::IdWire) -> Result<Plan, Reject> {
     plan_operation_authorization_in(Dialect::Postgres, facts, name, input, caller, wire)
@@ -1393,7 +1397,8 @@ fn plan_traverse_one(
         return rej("WIRE.COST_EXCEEDED", "to-one traversal count exceeds 64");
     }
     counts.traversals += 1;
-    let target = tr["target"].as_str().filter(|target| facts["resources"][*target].is_object()).ok_or_else(|| internal("traverse target missing".into()))?;
+    let target =
+        tr["target"].as_str().filter(|target| facts["resources"][*target].is_object()).ok_or_else(|| internal("traverse target missing".into()))?;
     let selected = tr["select"].as_array().ok_or_else(|| internal("traverse selection descriptor missing".into()))?;
     let fk_ty = rf["fields"][rel]["ty"].as_str().ok_or_else(|| internal("traverse source reference missing".into()))?;
     if sqlgen::ref_target(fk_ty) != Some(target) {
@@ -1546,7 +1551,10 @@ fn plan_traverse_many(
     if limit > def_limit {
         return rej("WIRE.ROWS_EXCEEDED", format!("`{res}.{rel}` limit {limit} > 정의 상한 {def_limit}"));
     }
-    let target = tm["target"].as_str().filter(|target| facts["resources"][*target].is_object()).ok_or_else(|| internal("traverseMany target missing".into()))?;
+    let target = tm["target"]
+        .as_str()
+        .filter(|target| facts["resources"][*target].is_object())
+        .ok_or_else(|| internal("traverseMany target missing".into()))?;
     let selected = tm["select"].as_array().ok_or_else(|| internal("traverseMany selection descriptor missing".into()))?;
     let tf = &facts["resources"][target];
     let (ta, ob) = (cx.alias("r"), cx.alias("o"));
@@ -1614,7 +1622,8 @@ fn plan_traverse_many(
         return Err(internal("traverseMany via target mismatch".into()));
     }
     let fk = column(facts, target, via).ok_or_else(|| internal("traverseMany via column missing".into()))?;
-    let sort_col = column(facts, target, tm["sort"]["field"].as_str().unwrap_or("id")).ok_or_else(|| internal("traverseMany sort column missing".into()))?;
+    let sort_col =
+        column(facts, target, tm["sort"]["field"].as_str().unwrap_or("id")).ok_or_else(|| internal("traverseMany sort column missing".into()))?;
     let desc = tm["sort"]["desc"] == true;
     let dialect = cx.dialect;
     let lp = cx.params.bind_count(limit, "bigint");
@@ -1863,12 +1872,12 @@ mod data_descriptor_tests {
         let edits: [fn(&mut Value); 9] = [
             |f| f["resources"]["Report"]["aggregates"]["total"]["input"] = Value::Null,
             |f| f["resources"]["Report"]["aggregates"]["total"]["input"] = json!([["x"]]),
-            |f| f["resources"]["Report"]["aggregates"]["total"]["input"] = json!([["x","Int",null],["x","Int",null]]),
+            |f| f["resources"]["Report"]["aggregates"]["total"]["input"] = json!([["x", "Int", null], ["x", "Int", null]]),
             |f| f["resources"]["Report"]["aggregates"]["total"]["callerFilter"] = json!("unknown"),
             |f| f["resources"]["Report"]["aggregates"]["total"]["source"] = json!("Missing"),
             |f| f["resources"]["Report"]["aggregates"]["total"]["sourceAccess"]["ref"] = Value::Null,
             |f| f["resources"]["Report"]["aggregates"]["total"]["sourceAccess"]["args"] = Value::Null,
-            |f| f["accesses"]["allowed"]["params"] = json!([["x","Int"]]),
+            |f| f["accesses"]["allowed"]["params"] = json!([["x", "Int"]]),
             |f| f["resources"]["Report"]["aggregates"]["total"]["ty"] = Value::Null,
         ];
         for dialect in [Dialect::Postgres, Dialect::MySql] {
@@ -1896,7 +1905,10 @@ mod data_descriptor_tests {
             let mut corrupted = facts.clone();
             corrupted["resources"]["Parent"]["exposeRead"]["traverse"]["child"]["target"] = json!("Missing");
             let mut cx = Ctx::new(&corrupted, None, "2026-12-30T00:00:00Z").with_dialect(dialect);
-            assert_eq!(plan_traverse_one(&mut cx, "Parent", "child", &json!({"select":["id"]}), "t", 1, &mut counts).err().unwrap().code, "WIRE.INTERNAL");
+            assert_eq!(
+                plan_traverse_one(&mut cx, "Parent", "child", &json!({"select":["id"]}), "t", 1, &mut counts).err().unwrap().code,
+                "WIRE.INTERNAL"
+            );
         }
     }
     #[test]
@@ -1924,5 +1936,4 @@ mod data_descriptor_tests {
             assert_eq!(aggregate_value_expr(&facts, &mut cx, &invalid, "Report", "t", &Env::default()).err().unwrap().code, "WIRE.INTERNAL");
         }
     }
-
 }

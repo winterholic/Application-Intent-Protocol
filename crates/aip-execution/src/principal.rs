@@ -40,11 +40,7 @@ impl DurablePrincipal {
     /// Structural checks shared by the session constructor and persisted-grant consumers.
     /// Provider-specific subject and issuer constraints are checked at the provider boundary.
     pub fn valid_shape(&self) -> bool {
-        !self.issuer.is_empty()
-            && !self.subject.is_empty()
-            && self.actor_id > 0
-            && self.min_iat >= 0
-            && self.issued_at >= self.min_iat
+        !self.issuer.is_empty() && !self.subject.is_empty() && self.actor_id > 0 && self.min_iat >= 0 && self.issued_at >= self.min_iat
     }
 
     /// Recheck the binding that was observed when this grant was issued.
@@ -83,13 +79,8 @@ mod lifecycle_tests {
 
     #[test]
     fn malformed_grants_are_not_valid_bindings() {
-        let edits: [fn(&mut DurablePrincipal); 5] = [
-            |g| g.issuer.clear(),
-            |g| g.subject.clear(),
-            |g| g.actor_id = 0,
-            |g| g.min_iat = -1,
-            |g| g.issued_at = 49,
-        ];
+        let edits: [fn(&mut DurablePrincipal); 5] =
+            [|g| g.issuer.clear(), |g| g.subject.clear(), |g| g.actor_id = 0, |g| g.min_iat = -1, |g| g.issued_at = 49];
         for edit in edits {
             let mut g = grant();
             edit(&mut g);

@@ -12,9 +12,7 @@ pub(super) struct ReadBudget {
 
 impl ReadBudget {
     pub fn from_facts(budget: &Value) -> Result<Self, Reject> {
-        let positive = |name: &str| {
-            budget[name].as_i64().filter(|n| *n > 0).ok_or_else(|| internal(format!("invalid read budget {name}")))
-        };
+        let positive = |name: &str| budget[name].as_i64().filter(|n| *n > 0).ok_or_else(|| internal(format!("invalid read budget {name}")));
         Ok(Self {
             rows: positive("rows")?,
             cost: positive("cost")?,
@@ -25,7 +23,9 @@ impl ReadBudget {
     pub fn limit(&self, raw: Option<&Value>) -> Result<i64, Reject> {
         let value = match raw {
             None => self.rows,
-            Some(value) => value.as_i64().filter(|n| *n > 0).ok_or_else(|| Reject { code: "WIRE.BAD_VALUE", msg: "limit must be a positive integer".into() })?,
+            Some(value) => {
+                value.as_i64().filter(|n| *n > 0).ok_or_else(|| Reject { code: "WIRE.BAD_VALUE", msg: "limit must be a positive integer".into() })?
+            }
         };
         if value > self.rows {
             return rej("WIRE.ROWS_EXCEEDED", format!("limit {value} > budget rows {}", self.rows));
@@ -36,7 +36,8 @@ impl ReadBudget {
 
 pub(super) fn offset(raw: Option<&Value>, max: Option<i64>) -> Result<Option<i64>, Reject> {
     let Some(raw) = raw else { return Ok(None) };
-    let value = raw.as_i64().filter(|n| *n >= 0).ok_or_else(|| Reject { code: "WIRE.BAD_VALUE", msg: "offset must be a non-negative integer".into() })?;
+    let value =
+        raw.as_i64().filter(|n| *n >= 0).ok_or_else(|| Reject { code: "WIRE.BAD_VALUE", msg: "offset must be a non-negative integer".into() })?;
     let Some(max) = max else { return rej("WIRE.BAD_VALUE", "offset not declared") };
     if max < 0 {
         return Err(internal("invalid read offset budget".into()));
@@ -78,11 +79,13 @@ pub(super) fn cursor_boundary(column: &str, parameter: Option<&str>, nullable: b
 }
 
 pub(super) fn lexicographic_after(bounds: &[(String, String)]) -> String {
-    let ors: Vec<_> = (0..bounds.len()).map(|i| {
-        let mut terms: Vec<_> = bounds[..i].iter().map(|(equal, _)| equal.clone()).collect();
-        terms.push(bounds[i].1.clone());
-        format!("({})", terms.join(" AND "))
-    }).collect();
+    let ors: Vec<_> = (0..bounds.len())
+        .map(|i| {
+            let mut terms: Vec<_> = bounds[..i].iter().map(|(equal, _)| equal.clone()).collect();
+            terms.push(bounds[i].1.clone());
+            format!("({})", terms.join(" AND "))
+        })
+        .collect();
     format!("({})", ors.join(" OR "))
 }
 

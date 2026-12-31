@@ -188,30 +188,12 @@ fn ordinary_calibration_catalog_matches_independent_key_matrix() {
     use serde_json::Value;
     use std::collections::{BTreeMap, BTreeSet};
 
-    let tables: Value = serde_json::from_str(include_str!(
-        "fixtures/ordinary_calibration_catalog_rows.json"
-    ))
-    .unwrap();
-    let expected: Value = serde_json::from_str(include_str!(
-        "fixtures/ordinary_calibration_catalog_expectations.json"
-    ))
-    .unwrap();
+    let tables: Value = serde_json::from_str(include_str!("fixtures/ordinary_calibration_catalog_rows.json")).unwrap();
+    let expected: Value = serde_json::from_str(include_str!("fixtures/ordinary_calibration_catalog_expectations.json")).unwrap();
     let tables = tables.as_array().unwrap();
     assert_eq!(tables.len(), 11);
-    assert_eq!(
-        tables
-            .iter()
-            .map(|t| t["columns"].as_array().unwrap().len())
-            .sum::<usize>(),
-        81
-    );
-    assert_eq!(
-        tables
-            .iter()
-            .map(|t| t["references"].as_array().unwrap().len())
-            .sum::<usize>(),
-        13
-    );
+    assert_eq!(tables.iter().map(|t| t["columns"].as_array().unwrap().len()).sum::<usize>(), 81);
+    assert_eq!(tables.iter().map(|t| t["references"].as_array().unwrap().len()).sum::<usize>(), 13);
 
     fn text(value: &Value) -> String {
         value.as_str().expect("literal fixture value").to_owned()
@@ -223,57 +205,23 @@ fn ordinary_calibration_catalog_matches_independent_key_matrix() {
     type Ref = (String, String, String, String, String, String, String);
     let mut planned_indexes = BTreeSet::<Key>::new();
     for (table, col) in expected["primary"].as_object().unwrap() {
-        assert!(planned_indexes.insert((
-            table.clone(),
-            "PRIMARY".into(),
-            vec![text(col)],
-            true,
-            true
-        )));
+        assert!(planned_indexes.insert((table.clone(), "PRIMARY".into(), vec![text(col)], true, true)));
     }
     assert_eq!(planned_indexes.len(), 11);
     for (group, unique) in [("unique_indexes", true), ("ordinary_indexes", false)] {
         for row in expected[group].as_array().unwrap() {
-            assert!(planned_indexes.insert((
-                text(&row[0]),
-                text(&row[1]),
-                texts(&row[2]),
-                unique,
-                false
-            )));
+            assert!(planned_indexes.insert((text(&row[0]), text(&row[1]), texts(&row[2]), unique, false)));
         }
     }
     let planned_refs = expected["foreign_keys"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|r| {
-            (
-                text(&r[0]),
-                text(&r[1]),
-                text(&r[2]),
-                text(&r[3]),
-                text(&r[4]),
-                text(&r[5]),
-                text(&r[6]),
-            )
-        })
+        .map(|r| (text(&r[0]), text(&r[1]), text(&r[2]), text(&r[3]), text(&r[4]), text(&r[5]), text(&r[6])))
         .collect::<BTreeSet<Ref>>();
     assert_eq!(planned_refs.len(), 13);
-    assert_eq!(
-        planned_refs
-            .iter()
-            .filter(|r| r.5 == "CASCADE" && r.6 == "CASCADE")
-            .count(),
-        12
-    );
-    assert_eq!(
-        planned_refs
-            .iter()
-            .filter(|r| r.5 == "SET NULL" && r.6 == "CASCADE")
-            .count(),
-        1
-    );
+    assert_eq!(planned_refs.iter().filter(|r| r.5 == "CASCADE" && r.6 == "CASCADE").count(), 12);
+    assert_eq!(planned_refs.iter().filter(|r| r.5 == "SET NULL" && r.6 == "CASCADE").count(), 1);
 
     // Run the complete shape in two independent namespaces; no cross-namespace
     // row or constraint identity is conflated during normalization.
@@ -308,19 +256,9 @@ fn ordinary_calibration_catalog_matches_independent_key_matrix() {
                 .iter()
                 .flat_map(|spec| {
                     let unique = spec[1].as_bool().unwrap();
-                    spec[2]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .enumerate()
-                        .map(move |(i, col)| {
-                            IndexRow::column(
-                                spec[0].as_str().unwrap(),
-                                if unique { 0 } else { 1 },
-                                i as u64 + 1,
-                                col.as_str().unwrap(),
-                            )
-                        })
+                    spec[2].as_array().unwrap().iter().enumerate().map(move |(i, col)| {
+                        IndexRow::column(spec[0].as_str().unwrap(), if unique { 0 } else { 1 }, i as u64 + 1, col.as_str().unwrap())
+                    })
                 })
                 .collect::<Vec<_>>();
             let refs = table["references"]
@@ -340,66 +278,28 @@ fn ordinary_calibration_catalog_matches_independent_key_matrix() {
                     update_rule: Some(text(&spec[5])),
                 })
                 .collect::<Vec<_>>();
-            columns_all.extend(columns.iter().cloned().map(|column| SchemaColumnRow {
-                table_name: name.clone(),
-                column,
-            }));
-            indexes_all.extend(indexes.iter().cloned().map(|index| SchemaIndexRow {
-                table_name: name.clone(),
-                index,
-            }));
+            columns_all.extend(columns.iter().cloned().map(|column| SchemaColumnRow { table_name: name.clone(), column }));
+            indexes_all.extend(indexes.iter().cloned().map(|index| SchemaIndexRow { table_name: name.clone(), index }));
             refs_all.extend(refs.iter().cloned());
-            let colnames = columns
-                .iter()
-                .map(|col| col.name.clone())
-                .collect::<Vec<_>>();
+            let colnames = columns.iter().map(|col| col.name.clone()).collect::<Vec<_>>();
             // Input order is deliberately reversed; ordinal rules must recover
             // the declaration rather than depend on row return order.
-            let manifest = normalize_table(
-                &name,
-                columns.iter().rev().cloned().collect(),
-                indexes.iter().rev().cloned().collect(),
-            )
-            .unwrap();
-            let fks = normalize_foreign_keys(
-                schema,
-                &name,
-                &colnames,
-                refs.iter().rev().cloned().collect(),
-            )
-            .unwrap();
+            let manifest = normalize_table(&name, columns.iter().rev().cloned().collect(), indexes.iter().rev().cloned().collect()).unwrap();
+            let fks = normalize_foreign_keys(schema, &name, &colnames, refs.iter().rev().cloned().collect()).unwrap();
             assert_eq!(manifest.name, name);
             assert_eq!(manifest.columns.len(), columns.len());
             for (actual, source) in manifest.columns.iter().zip(columns.iter()) {
                 assert_eq!(actual.name, source.name);
                 assert_eq!(actual.ordinal_position, source.ordinal_position);
                 assert_eq!(actual.nullable, source.is_nullable == "YES");
-                assert_eq!(
-                    actual.default,
-                    source
-                        .column_default
-                        .clone()
-                        .map(CatalogDefault::Value)
-                        .unwrap_or(CatalogDefault::NullOrAbsent)
-                );
+                assert_eq!(actual.default, source.column_default.clone().map(CatalogDefault::Value).unwrap_or(CatalogDefault::NullOrAbsent));
                 if source.data_type == "varchar" {
                     assert_eq!(actual.logical_type, LogicalType::Text);
-                    assert!(
-                        manifest
-                            .diagnostics
-                            .iter()
-                            .any(|d| d.field == actual.name && d.reason.contains("length"))
-                    );
+                    assert!(manifest.diagnostics.iter().any(|d| d.field == actual.name && d.reason.contains("length")));
                 }
             }
             for index in &manifest.indexes {
-                assert!(actual_indexes.insert((
-                    name.clone(),
-                    index.name.clone(),
-                    index.columns.clone(),
-                    index.unique,
-                    index.primary
-                )));
+                assert!(actual_indexes.insert((name.clone(), index.name.clone(), index.columns.clone(), index.unique, index.primary)));
             }
             for fk in &fks {
                 assert_eq!(fk.source_schema, schema);
@@ -430,75 +330,30 @@ fn ordinary_calibration_catalog_matches_independent_key_matrix() {
                 let target_column = target.columns.iter().find(|col| col.name == fk.referenced_columns[0]).unwrap();
                 assert_eq!(source_column.logical_type, target_column.logical_type);
                 assert!(target.indexes.iter().any(|index| index.unique && index.columns == fk.referenced_columns));
-                if fk.on_delete.to_string() == "SET NULL" { assert!(source_column.nullable); }
+                if fk.on_delete.to_string() == "SET NULL" {
+                    assert!(source_column.nullable);
+                }
             }
         }
         let shared = &sequential["instrument_state"];
-        assert_eq!(
-            shared.0.indexes.iter().find(|i| i.primary).unwrap().columns,
-            ["serial"]
-        );
+        assert_eq!(shared.0.indexes.iter().find(|i| i.primary).unwrap().columns, ["serial"]);
         assert_eq!(shared.1[0].columns, ["serial"]);
         assert_eq!(shared.1[0].referenced_table, "instrument");
-        let getcol = |table: &str, name: &str| {
-            sequential[table]
-                .0
-                .columns
-                .iter()
-                .find(|c| c.name == name)
-                .unwrap()
-        };
-        assert_eq!(
-            getcol("laboratory", "zone").logical_type,
-            LogicalType::Enum(vec!["LOCAL".into(), "REGIONAL".into(), "EXTERNAL".into()])
-        );
-        assert!(matches!(
-            getcol("laboratory", "lab_no").logical_type,
-            LogicalType::Integer {
-                bits: 64,
-                unsigned: true,
-                ..
-            }
-        ));
-        assert!(matches!(
-            getcol("instrument", "withdrawn").logical_type,
-            LogicalType::Integer {
-                bits: 8,
-                boolean_alias: true,
-                ..
-            }
-        ));
-        assert!(
-            matches!(getcol("instrument","configuration").logical_type, LogicalType::Unsupported(ref ty) if ty=="json")
-        );
-        assert!(
-            matches!(getcol("instrument","commissioned").logical_type, LogicalType::Unsupported(ref ty) if ty=="datetime")
-        );
-        assert!(
-            sequential["instrument"]
-                .0
-                .diagnostics
-                .iter()
-                .any(|d| d.field == "configuration")
-        );
+        let getcol = |table: &str, name: &str| sequential[table].0.columns.iter().find(|c| c.name == name).unwrap();
+        assert_eq!(getcol("laboratory", "zone").logical_type, LogicalType::Enum(vec!["LOCAL".into(), "REGIONAL".into(), "EXTERNAL".into()]));
+        assert!(matches!(getcol("laboratory", "lab_no").logical_type, LogicalType::Integer { bits: 64, unsigned: true, .. }));
+        assert!(matches!(getcol("instrument", "withdrawn").logical_type, LogicalType::Integer { bits: 8, boolean_alias: true, .. }));
+        assert!(matches!(getcol("instrument","configuration").logical_type, LogicalType::Unsupported(ref ty) if ty=="json"));
+        assert!(matches!(getcol("instrument","commissioned").logical_type, LogicalType::Unsupported(ref ty) if ty=="datetime"));
+        assert!(sequential["instrument"].0.diagnostics.iter().any(|d| d.field == "configuration"));
 
         table_names.reverse();
         columns_all.reverse();
         indexes_all.reverse();
         refs_all.reverse();
-        let wide = introspect_schema_from_schema_rows(
-            schema,
-            table_names,
-            columns_all,
-            indexes_all,
-            refs_all,
-        )
-        .unwrap();
+        let wide = introspect_schema_from_schema_rows(schema, table_names, columns_all, indexes_all, refs_all).unwrap();
         assert_eq!(sequential, wide);
-        assert_eq!(
-            serde_json::to_vec(&sequential).unwrap(),
-            serde_json::to_vec(&wide).unwrap()
-        );
+        assert_eq!(serde_json::to_vec(&sequential).unwrap(), serde_json::to_vec(&wide).unwrap());
     }
 }
 

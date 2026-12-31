@@ -9,32 +9,15 @@ fn source(form: Form, maximum: i32, invalid: bool) -> String {
     let mut text = format!("actor principal\npredicate calibratedLevel(n: Int) = {body}\n");
     let mut host = json!({"actor":"principal", "predicates":{"calibratedLevel":{"params":{"n":"Int"},"body":body}}, "resources":{}});
     for (name, id_kind, value, flag, check, transition) in [
-        (
-            "GaugeReading",
-            "Id",
-            "level",
-            "recorded",
-            "validLevel",
-            "record",
-        ),
-        (
-            "ValveSetting",
-            "Uuid",
-            "opening",
-            "inspected",
-            "validOpening",
-            "inspect",
-        ),
+        ("GaugeReading", "Id", "level", "recorded", "validLevel", "record"),
+        ("ValveSetting", "Uuid", "opening", "inspected", "validOpening", "inspect"),
     ] {
-        let field = if invalid && name == "ValveSetting" {
-            "unknownLevel"
-        } else {
-            value
-        };
+        let field = if invalid && name == "ValveSetting" { "unknownLevel" } else { value };
         let call = format!("calibratedLevel({field})");
         let from = format!("{flag} = false and calibratedLevel({value})");
         let to = format!("{flag} = true");
-        text.push_str(&format!(r#"resource {name} {{
+        text.push_str(&format!(
+            r#"resource {name} {{
  fields {{ id: {id_kind}; {value}: Int; {flag}: Bool }}
  rows read when true
  check {check} when {call}
@@ -42,7 +25,8 @@ fn source(form: Form, maximum: i32, invalid: bool) -> String {
  expose apply {transition} {{ target id; bulk maxRows 1 }}
  expose read {{ select id,{value},{flag}; sort id; budget {{ rows 10; depth 1; cost 100; deadline 1s }} }}
 }}
-"#));
+"#
+        ));
         host["resources"][name] = json!({
             "fields":{"id":id_kind,(value):"Int",(flag):"Bool"}, "rows":"true",
             "checks":{(check):call}, "transitions":{(transition):{"from":from,"to":to,"allow":"true"}},
@@ -62,8 +46,7 @@ fn source(form: Form, maximum: i32, invalid: bool) -> String {
 }
 
 fn facts(maximum: i32, form: Form) -> (Value, Value) {
-    let result = load_str(&source(form, maximum, false), form)
-        .unwrap_or_else(|diagnostics| panic!("{form:?}: {diagnostics:?}"));
+    let result = load_str(&source(form, maximum, false), form).unwrap_or_else(|diagnostics| panic!("{form:?}: {diagnostics:?}"));
     (result.execution, result.metadata)
 }
 
@@ -93,12 +76,7 @@ fn one_shared_predicate_edit_changes_only_one_canonical_fact() {
 #[test]
 fn unknown_field_in_reused_predicate_call_is_refused_in_all_five_forms() {
     for form in FORMS {
-        let errors = load_str(&source(form, 100, true), form)
-            .err()
-            .expect("unresolved operand must fail");
-        assert!(
-            errors.iter().any(|d| d.code == "DEF.UNRESOLVED_NAME"),
-            "{form:?}: {errors:?}"
-        );
+        let errors = load_str(&source(form, 100, true), form).err().expect("unresolved operand must fail");
+        assert!(errors.iter().any(|d| d.code == "DEF.UNRESOLVED_NAME"), "{form:?}: {errors:?}");
     }
 }

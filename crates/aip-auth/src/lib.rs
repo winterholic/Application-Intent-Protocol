@@ -749,7 +749,10 @@ impl AuthenticatorImpl {
         })?;
         let claims = decoded.claims;
         let now = now_secs()?;
-        if !issuer::valid_subject(&claims.sub) || claims.iss != self.config.issuer || !issuer::valid_access_window(claims.iat, claims.nbf, claims.exp, now) {
+        if !issuer::valid_subject(&claims.sub)
+            || claims.iss != self.config.issuer
+            || !issuer::valid_access_window(claims.iat, claims.nbf, claims.exp, now)
+        {
             return Err(if claims.exp <= now { AuthError::Expired } else { AuthError::Rejected("auth.claims_invalid") });
         }
         Ok(VerifiedClaims { issuer: claims.iss, subject: claims.sub, issued_at: claims.iat, expires_at: claims.exp, claims: claims.claims })
@@ -1527,15 +1530,14 @@ mod tests {
         let expected = ProvisioningConfig::default();
         let omitted: Config = serde_json::from_value(serde_json::json!({
             "issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}
-        })).unwrap();
+        }))
+        .unwrap();
         assert_eq!(omitted.provisioning, expected);
         assert_eq!(serde_json::from_str::<ProvisioningConfig>("{}").unwrap(), expected);
         let enabled: ProvisioningConfig = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
         assert_eq!(enabled, ProvisioningConfig { enabled: true, ..expected.clone() });
         let partial: ProvisioningConfig = serde_json::from_str(r#"{"fixed_defaults":{"activated":false}}"#).unwrap();
-        assert_eq!(partial.fixed_defaults, ProvisioningFixedDefaults {
-            activated: false, ..expected.fixed_defaults.clone()
-        });
+        assert_eq!(partial.fixed_defaults, ProvisioningFixedDefaults { activated: false, ..expected.fixed_defaults.clone() });
         assert!(partial.require_email_verified);
         assert_eq!(partial.actor_resource, "User");
         assert_eq!(partial.fixed_defaults.primary_group_name, "Member");
@@ -1545,7 +1547,8 @@ mod tests {
     #[test]
     fn static_auth_admission_needs_no_jwks_file_or_database() {
         let mut config = Config {
-            issuer: "https://issuer.example".into(), audience: "aip".into(),
+            issuer: "https://issuer.example".into(),
+            audience: "aip".into(),
             jwks: JwksSource::File { path: "/nonexistent/jwks.json".into() },
             provisioning: ProvisioningConfig { enabled: true, ..Default::default() },
         };

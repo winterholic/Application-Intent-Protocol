@@ -208,7 +208,8 @@ mod policy_tests {
             "name_field":"name", "role_field":"role", "active_field":"disabled",
             "default_role":"Member", "verify_operation":"VerifyPassword", "hash_operation":"HashPassword",
             "signing_key_file":"fixture.pem", "kid":"fixture"
-        })).unwrap()
+        }))
+        .unwrap()
     }
 
     #[test]
@@ -256,9 +257,10 @@ mod policy_tests {
         assert_eq!(refresh_cookie("custom", Some(&format!("custom={token}; custom={token}"))), None);
         assert_eq!(refresh_cookie("custom", Some("custom=short")), None);
         assert_eq!(refresh_cookie("custom", None), None);
-        assert_eq!(refresh_set_cookie("custom", "/auth", true, "None", &token, 600),
-            format!("custom={token}; Max-Age=600; Path=/auth; HttpOnly; Secure; SameSite=None"));
-        assert_eq!(refresh_set_cookie("custom", "/auth", true, "None", "", 0),
-            "custom=; Max-Age=0; Path=/auth; HttpOnly; Secure; SameSite=None");
+        assert_eq!(
+            refresh_set_cookie("custom", "/auth", true, "None", &token, 600),
+            format!("custom={token}; Max-Age=600; Path=/auth; HttpOnly; Secure; SameSite=None")
+        );
+        assert_eq!(refresh_set_cookie("custom", "/auth", true, "None", "", 0), "custom=; Max-Age=0; Path=/auth; HttpOnly; Secure; SameSite=None");
     }
 }

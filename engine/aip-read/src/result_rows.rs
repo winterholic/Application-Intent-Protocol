@@ -1,6 +1,6 @@
 //! Shared relational read result boundary. SQL NULL is different from a JSON
 //! null document; neither adapter may panic or truncate on a malformed cell.
-use crate::plan::{MAX_OUTPUT_BYTES, Plan, Reject};
+use crate::plan::{Plan, Reject, MAX_OUTPUT_BYTES};
 use crate::sqlgen::Dialect;
 use serde_json::Value;
 
@@ -84,12 +84,19 @@ mod tests {
 
     #[test]
     fn nested_relationship_and_aggregate_result_shapes_match() {
-        let p = plan(json!({"rows":{
-            "parent":{"object":{"active":{"ty":"Bool","nullable":false}},"nullable":true},
-            "children":{"array":{"count":{"ty":"Int","nullable":false},"price":{"ty":"Decimal<5,2>","nullable":true}},"nullable":false}
-        }}), false);
-        let pg = Decoder::new(&p, Dialect::Postgres).decode(Some(r#"{"parent":{"active":true},"children":[{"count":3,"price":"1.20"},{"count":0,"price":null}]}"#)).unwrap();
-        let my = Decoder::new(&p, Dialect::MySql).decode(Some(r#"{"parent":{"active":1},"children":[{"count":3,"price":"1.20"},{"count":0,"price":null}]}"#)).unwrap();
+        let p = plan(
+            json!({"rows":{
+                "parent":{"object":{"active":{"ty":"Bool","nullable":false}},"nullable":true},
+                "children":{"array":{"count":{"ty":"Int","nullable":false},"price":{"ty":"Decimal<5,2>","nullable":true}},"nullable":false}
+            }}),
+            false,
+        );
+        let pg = Decoder::new(&p, Dialect::Postgres)
+            .decode(Some(r#"{"parent":{"active":true},"children":[{"count":3,"price":"1.20"},{"count":0,"price":null}]}"#))
+            .unwrap();
+        let my = Decoder::new(&p, Dialect::MySql)
+            .decode(Some(r#"{"parent":{"active":1},"children":[{"count":3,"price":"1.20"},{"count":0,"price":null}]}"#))
+            .unwrap();
         assert_eq!(pg, my);
         let p = plan(json!({"value":{"ty":"Int","nullable":false}}), false);
         assert!(Decoder::new(&p, Dialect::MySql).decode(Some("\"9223372036854775808\"")).is_err());
