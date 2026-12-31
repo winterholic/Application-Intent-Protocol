@@ -173,6 +173,23 @@ function verifyMetadataShape(build, contract) {
   }
 }
 
+async function verifyStaticAssetRoots(root, contract, sums) {
+  const assets = contract.app.static_assets;
+  if (assets === undefined) return;
+  if (!Array.isArray(assets) || contract.packageLayout.static !== "app/") fail("PACKAGE_METADATA", "정적 자산 layout이 올바르지 않습니다");
+  for (const asset of assets) {
+    if (!asset || typeof asset !== "object" || Array.isArray(asset) || typeof asset.mount !== "string" ||
+        !asset.mount.startsWith("/") || typeof asset.path !== "string") fail("PACKAGE_METADATA", "정적 자산 선언이 올바르지 않습니다");
+    // The author-side manifest normalizes an explicit app-root mount to "".
+    const name = asset.path === "" ? "app" : `app/${asset.path}`;
+    const path = safePath(root, name);
+    const info = await lstat(path).catch(() => undefined);
+    if (!info || (!info.isDirectory() && !info.isFile()) || (info.isFile() && !sums.has(name))) {
+      fail("PACKAGE_METADATA", "선언된 정적 자산이 패키지에 없습니다");
+    }
+  }
+}
+
 export async function verifyPackage(input) {
   const root = await realpath(resolve(input));
   const files = await inventory(root);
@@ -203,6 +220,7 @@ export async function verifyPackage(input) {
   }
   if (contract.packageLayout.bin !== "bin/aip" || contract.packageLayout.definition !== `app/${contract.app.definition}` || !contract.packageLayout.manifest.startsWith("app/")) fail("PACKAGE_METADATA", "실행 파일 또는 정의 layout이 올바르지 않습니다");
   verifyContractMetadata(contract, build, sums);
+  await verifyStaticAssetRoots(root, contract, sums);
   return { root, contract, build, files, sums };
 }
 

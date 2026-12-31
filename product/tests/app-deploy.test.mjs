@@ -408,3 +408,33 @@ test("operator and package JSON accept identical names in distinct objects and q
   assert.deepEqual(prepared.args, ["service", "migrate", join(f.root, "app/app.aip"), "--config", f.configPath]);
   assert.equal((await module.verifyPackage(f.root)).contract.app.name, "fixture");
 });
+
+test("install verifies declared asset roots even when empty directories have no checksum entry", async t => {
+  const f = await fixture(t);
+  await mkdir(join(f.root,"app/empty"));
+  f.contract.app.static_assets = [{mount:"/empty",path:"empty"},{mount:"/definition",path:"app.aip"},{mount:"/root",path:""}];
+  f.contract.packageLayout.static = "app/";
+  await f.put("app/aip.app.json",f.contract.app);
+  f.contract.files.find(file=>file.role==="manifest").sha256 = createHash("sha256").update(await readFile(join(f.root,"app/aip.app.json"))).digest("hex");
+  const app = f.contract.app;
+  f.contract.contractDigest = createHash("sha256").update(JSON.stringify({
+    name:app.name,version:app.version,definition:app.definition,extensions:app.extensions,
+    static_assets:app.static_assets,dependencies:app.dependencies,targets:app.targets,features:app.features,
+    config_template:app.config_template,files:f.contract.files
+  })).digest("hex");
+  f.build.contract_digest = f.contract.contractDigest;
+  await f.put("APP_CONTRACT.json",f.contract);
+  await f.put("BUILD.json",f.build);
+  await f.put("APP_SHA256SUMS",f.contract.files.map(file=>file.sha256+"  app/"+file.path).join("\n")+"\n");
+  await f.seal();
+  const out = join(f.base,"installed-assets");
+  await module.installPackage(f.root,out);
+  const {stat}=await import("node:fs/promises");
+  assert.equal((await stat(join(out,"app/empty"))).isDirectory(),true);
+  assert.equal((await module.verifyPackage(out)).contract.app.static_assets.length,3);
+  await rm(join(f.root,"app/empty"),{recursive:true});
+  await assert.rejects(module.verifyPackage(f.root),e=>e.code==="PACKAGE_METADATA");
+  const rejected = join(f.base,"rejected-assets");
+  await assert.rejects(module.installPackage(f.root,rejected),e=>e.code==="PACKAGE_METADATA");
+  await assert.rejects(stat(rejected),{code:"ENOENT"});
+});
