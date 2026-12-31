@@ -134,6 +134,7 @@ jobs:
           product/tests/ordinary-depth4-affiliation-native.test.mjs
           product/tests/ordinary-boolean-tree-keyset-native.test.mjs
           product/tests/ordinary-expedition-catalogue-native.test.mjs
+          product/tests/ordinary-commissioned-series-projection-native.test.mjs
           product/tests/ordinary-http-admission-native.test.mjs
       # DX-01/02 declarations parity (CLI = HTTP = TS = Python), DX-07 author loop, DX-08 templates and a fresh-clone walkthrough.
       - name: Run declarations parity, author loop, templates and fresh-clone walkthrough on PostgreSQL 17
