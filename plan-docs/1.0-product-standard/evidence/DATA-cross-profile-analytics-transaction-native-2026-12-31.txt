@@ -1,0 +1,146 @@
+Exact runtime source 3c2cd94786f9c69f40e69b425aac43050a7adbe4 tree 09808e69fbc4509b196ccdd79858d0508e2a92a6 SHA256 af80db0f733d15e1b49ebcaa41e3db786cd7dca374e31befd3b5bb544b1ec5ad
+
+INITIAL FIXTURE SQL ALIAS ERROR
+✖ ordinary cross-profile analytics workflow managed (decimal) (642.984372ms)
+✖ ordinary cross-profile analytics workflow adopted (decimal) (1182.376983ms)
+✖ ordinary cross-profile analytics workflow managed (safe) (449.832117ms)
+✖ ordinary cross-profile analytics workflow adopted (safe) (906.040122ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 0
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3320.247052
+
+✖ failing tests:
+
+test at product/tests/ordinary-cross-profile-analytics-native.test.mjs:91:81
+✖ ordinary cross-profile analytics workflow managed (decimal) (642.984372ms)
+  AssertionError [ERR_ASSERTION]: psql host=127.0.0.1 port=55483 dbname=aip_test_compose user=agent -X -v ON_ERROR_STOP=1 -At -c SELECT json_agg(json_build_object('group0',category,'group1',day,'count',n,'sum',total) ORDER BY category,day) FROM (SELECT category,(observed AT TIME ZONE 'UTC')::date::text day,count(*) n,COALESCE(sum(amount),0)::numeric(38,2)::text total FROM aip_sem_ceeed4aeb9844224a22b4c33.reading GROUP BY 1,2)q failed:
+  
+  ERROR:  syntax error at or near "day"
+  LINE 1: ...ategory,(observed AT TIME ZONE 'UTC')::date::text day,count(...
+                                                               ^
+  
+  
+  1 !== 0
+  
+      at run (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/test-support/service-fixture.mjs:34:10)
+      at psql (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/test-support/service-fixture.mjs:39:10)
+      at reportOracle (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-cross-profile-analytics-native.test.mjs:102:37)
+      at all (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-cross-profile-analytics-native.test.mjs:108:49)
+      at TestContext.<anonymous> (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-cross-profile-analytics-native.test.mjs:130:22)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at product/tests/ordinary-cross-profile-analytics-native.test.mjs:91:81
+✖ ordinary cross-profile analytics workflow adopted (decimal) (1182.376983ms)
+  AssertionError [ERR_ASSERTION]: psql host=127.0.0.1 port=55483 dbname=aip_test_compose user=agent -X -v ON_ERROR_STOP=1 -At -c SELECT json_agg(json_build_object('group0',category,'group1',day,'count',n,'sum',total) ORDER BY category,day) FROM (SELECT category,(observed AT TIME ZONE 'UTC')::date::text day,count(*) n,COALESCE(sum(amount),0)::numeric(38,2)::text total FROM aip_src_d95c6847f0124d1ea0aa.reading GROUP BY 1,2)q failed:
+  
+  ERROR:  syntax error at or near "day"
+  LINE 1: ...ategory,(observed AT TIME ZONE 'UTC')::date::text day,count(...
+                                                               ^
+  
+  
+  1 !== 0
+  
+      at run (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/test-support/service-fixture.mjs:34:10)
+      at psql (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/test-support/service-fixture.mjs:39:10)
+      at reportOracle (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-cross-profile-analytics-native.test.mjs:102:37)
+      at all (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-cross-profile-analytics-native.test.mjs:108:49)
+      at TestContext.<anonymous> (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-cross-profile-analytics-native.test.mjs:130:22)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at product/tests/ordinary-cross-profile-analytics-native.test.mjs:91:81
+✖ ordinary cross-profile analytics workflow managed (safe) (449.832117ms)
+  AssertionError [ERR_ASSERTION]: psql host=127.0.0.1 port=55483 dbname=aip_test_compose user=agent -X -v ON_ERROR_STOP=1 -At -c SELECT json_agg(json_build_object('group0',category,'group1',day,'count',n,'sum',total) ORDER BY category,day) FROM (SELECT category,(observed AT TIME ZONE 'UTC')::date::text day,count(*) n,COALESCE(sum(amount),0)::numeric(38,2)::text total FROM aip_sem_d9fbbc614cef4b7788f82aac.reading GROUP BY 1,2)q failed:
+  
+  ERROR:  syntax error at or near "day"
+  LINE 1: ...ategory,(observed AT TIME ZONE 'UTC')::date::text day,count(...
+                                                               ^
+  
+  
+  1 !== 0
+  
+      at run (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/test-support/service-fixture.mjs:34:10)
+      at psql (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/test-support/service-fixture.mjs:39:10)
+      at reportOracle (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-cross-profile-analytics-native.test.mjs:102:37)
+      at all (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-cross-profile-analytics-native.test.mjs:108:49)
+      at TestContext.<anonymous> (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-cross-profile-analytics-native.test.mjs:130:22)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at product/tests/ordinary-cross-profile-analytics-native.test.mjs:91:81
+✖ ordinary cross-profile analytics workflow adopted (safe) (906.040122ms)
+  AssertionError [ERR_ASSERTION]: psql host=127.0.0.1 port=55483 dbname=aip_test_compose user=agent -X -v ON_ERROR_STOP=1 -At -c SELECT json_agg(json_build_object('group0',category,'group1',day,'count',n,'sum',total) ORDER BY category,day) FROM (SELECT category,(observed AT TIME ZONE 'UTC')::date::text day,count(*) n,COALESCE(sum(amount),0)::numeric(38,2)::text total FROM aip_src_f24dff2726934919b9ce.reading GROUP BY 1,2)q failed:
+  
+  ERROR:  syntax error at or near "day"
+  LINE 1: ...ategory,(observed AT TIME ZONE 'UTC')::date::text day,count(...
+                                                               ^
+  
+  
+  1 !== 0
+  
+      at run (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/test-support/service-fixture.mjs:34:10)
+      at psql (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/test-support/service-fixture.mjs:39:10)
+      at reportOracle (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-cross-profile-analytics-native.test.mjs:102:37)
+      at all (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-cross-profile-analytics-native.test.mjs:108:49)
+      at TestContext.<anonymous> (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-cross-profile-analytics-native.test.mjs:130:22)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+FINAL ACTUAL NATIVE STDOUT
+{"wire":"decimal","profile":"managed","fingerprint":"b7c860d2fd548cb30b740deb0d0f39148b917a2a320004abefa7beba533ba423","before":{"parent":[{"id":"1","label":"north","total":"2.01","mean":"1.01","readings":[{"id":"1","amount":"1.00"}]},{"id":"2","label":"south","total":"-5.00","mean":"-1.67","readings":[{"id":"5","amount":"-2.00"}]},{"id":"3","label":"empty","total":"0.00","mean":null,"readings":[]}],"report":[{"group0":"north","group1":"2026-12-31","count":1,"sum":"0.00"},{"group0":"north","group1":"2027-01-01","count":3,"sum":"2.01"},{"group0":"south","group1":"2026-12-31","count":1,"sum":"-2.00"},{"group0":"south","group1":"2027-01-01","count":3,"sum":"-3.00"}],"window":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"1.00","running":"1.00","moving":"1.000000"},{"id":"2","station":"1","amount":"1.01","running":"2.01","moving":"1.005000"},{"id":"3","station":"1","amount":null,"running":"2.01","moving":"1.010000"},{"id":"5","station":"2","amount":"-2.00","running":"-2.00","moving":"-2.000000"},{"id":"6","station":"2","amount":"-3.25","running":"-5.25","moving":"-2.625000"},{"id":"7","station":"2","amount":"0.25","running":"-5.00","moving":"-1.500000"},{"id":"8","station":"2","amount":null,"running":"-5.00","moving":"0.250000"}],"subset":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"1.00","running":"1.00","moving":"1.000000"},{"id":"2","station":"1","amount":"1.01","running":"2.01","moving":"1.005000"},{"id":"3","station":"1","amount":null,"running":"2.01","moving":"1.010000"}]},"after":{"parent":[{"id":"1","label":"north","total":"3.51","mean":"1.76","readings":[{"id":"1","amount":"2.50"}]},{"id":"2","label":"south","total":"-5.00","mean":"-1.67","readings":[{"id":"5","amount":"-2.00"}]},{"id":"3","label":"empty","total":"0.00","mean":null,"readings":[]}],"report":[{"group0":"north","group1":"2026-12-31","count":1,"sum":"0.00"},{"group0":"north","group1":"2027-01-01","count":3,"sum":"3.51"},{"group0":"south","group1":"2026-12-31","count":1,"sum":"-2.00"},{"group0":"south","group1":"2027-01-01","count":3,"sum":"-3.00"}],"window":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"2.50","running":"2.50","moving":"2.500000"},{"id":"2","station":"1","amount":"1.01","running":"3.51","moving":"1.755000"},{"id":"3","station":"1","amount":null,"running":"3.51","moving":"1.010000"},{"id":"5","station":"2","amount":"-2.00","running":"-2.00","moving":"-2.000000"},{"id":"6","station":"2","amount":"-3.25","running":"-5.25","moving":"-2.625000"},{"id":"7","station":"2","amount":"0.25","running":"-5.00","moving":"-1.500000"},{"id":"8","station":"2","amount":null,"running":"-5.00","moving":"0.250000"}],"subset":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"2.50","running":"2.50","moving":"2.500000"},{"id":"2","station":"1","amount":"1.01","running":"3.51","moving":"1.755000"},{"id":"3","station":"1","amount":null,"running":"3.51","moving":"1.010000"}]},"committed":{"parent":[{"id":"1","label":"north","total":"5.50","mean":"2.75","readings":[{"id":"1","amount":"4.00"}]},{"id":"2","label":"south","total":"-5.00","mean":"-1.67","readings":[{"id":"5","amount":"-2.00"}]},{"id":"3","label":"empty","total":"0.00","mean":null,"readings":[]}],"report":[{"group0":"north","group1":"2026-12-31","count":1,"sum":"0.00"},{"group0":"north","group1":"2027-01-01","count":3,"sum":"5.50"},{"group0":"south","group1":"2026-12-31","count":1,"sum":"-2.00"},{"group0":"south","group1":"2027-01-01","count":3,"sum":"-3.00"}],"window":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"4.00","running":"4.00","moving":"4.000000"},{"id":"2","station":"1","amount":"1.50","running":"5.50","moving":"2.750000"},{"id":"3","station":"1","amount":null,"running":"5.50","moving":"1.500000"},{"id":"5","station":"2","amount":"-2.00","running":"-2.00","moving":"-2.000000"},{"id":"6","station":"2","amount":"-3.25","running":"-5.25","moving":"-2.625000"},{"id":"7","station":"2","amount":"0.25","running":"-5.00","moving":"-1.500000"},{"id":"8","station":"2","amount":null,"running":"-5.00","moving":"0.250000"}],"subset":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"4.00","running":"4.00","moving":"4.000000"},{"id":"2","station":"1","amount":"1.50","running":"5.50","moving":"2.750000"},{"id":"3","station":"1","amount":null,"running":"5.50","moving":"1.500000"}]},"changed":["1"],"lateRollback":"WIRE.INVALID_STATE"}
+✔ ordinary cross-profile analytics workflow managed (decimal) (3172.74808ms)
+{"wire":"decimal","profile":"adopted","fingerprint":"b7c860d2fd548cb30b740deb0d0f39148b917a2a320004abefa7beba533ba423","before":{"parent":[{"id":"1","label":"north","total":"2.01","mean":"1.01","readings":[{"id":"1","amount":"1.00"}]},{"id":"2","label":"south","total":"-5.00","mean":"-1.67","readings":[{"id":"5","amount":"-2.00"}]},{"id":"3","label":"empty","total":"0.00","mean":null,"readings":[]}],"report":[{"group0":"north","group1":"2026-12-31","count":1,"sum":"0.00"},{"group0":"north","group1":"2027-01-01","count":3,"sum":"2.01"},{"group0":"south","group1":"2026-12-31","count":1,"sum":"-2.00"},{"group0":"south","group1":"2027-01-01","count":3,"sum":"-3.00"}],"window":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"1.00","running":"1.00","moving":"1.000000"},{"id":"2","station":"1","amount":"1.01","running":"2.01","moving":"1.005000"},{"id":"3","station":"1","amount":null,"running":"2.01","moving":"1.010000"},{"id":"5","station":"2","amount":"-2.00","running":"-2.00","moving":"-2.000000"},{"id":"6","station":"2","amount":"-3.25","running":"-5.25","moving":"-2.625000"},{"id":"7","station":"2","amount":"0.25","running":"-5.00","moving":"-1.500000"},{"id":"8","station":"2","amount":null,"running":"-5.00","moving":"0.250000"}],"subset":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"1.00","running":"1.00","moving":"1.000000"},{"id":"2","station":"1","amount":"1.01","running":"2.01","moving":"1.005000"},{"id":"3","station":"1","amount":null,"running":"2.01","moving":"1.010000"}]},"after":{"parent":[{"id":"1","label":"north","total":"3.51","mean":"1.76","readings":[{"id":"1","amount":"2.50"}]},{"id":"2","label":"south","total":"-5.00","mean":"-1.67","readings":[{"id":"5","amount":"-2.00"}]},{"id":"3","label":"empty","total":"0.00","mean":null,"readings":[]}],"report":[{"group0":"north","group1":"2026-12-31","count":1,"sum":"0.00"},{"group0":"north","group1":"2027-01-01","count":3,"sum":"3.51"},{"group0":"south","group1":"2026-12-31","count":1,"sum":"-2.00"},{"group0":"south","group1":"2027-01-01","count":3,"sum":"-3.00"}],"window":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"2.50","running":"2.50","moving":"2.500000"},{"id":"2","station":"1","amount":"1.01","running":"3.51","moving":"1.755000"},{"id":"3","station":"1","amount":null,"running":"3.51","moving":"1.010000"},{"id":"5","station":"2","amount":"-2.00","running":"-2.00","moving":"-2.000000"},{"id":"6","station":"2","amount":"-3.25","running":"-5.25","moving":"-2.625000"},{"id":"7","station":"2","amount":"0.25","running":"-5.00","moving":"-1.500000"},{"id":"8","station":"2","amount":null,"running":"-5.00","moving":"0.250000"}],"subset":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"2.50","running":"2.50","moving":"2.500000"},{"id":"2","station":"1","amount":"1.01","running":"3.51","moving":"1.755000"},{"id":"3","station":"1","amount":null,"running":"3.51","moving":"1.010000"}]},"committed":{"parent":[{"id":"1","label":"north","total":"5.50","mean":"2.75","readings":[{"id":"1","amount":"4.00"}]},{"id":"2","label":"south","total":"-5.00","mean":"-1.67","readings":[{"id":"5","amount":"-2.00"}]},{"id":"3","label":"empty","total":"0.00","mean":null,"readings":[]}],"report":[{"group0":"north","group1":"2026-12-31","count":1,"sum":"0.00"},{"group0":"north","group1":"2027-01-01","count":3,"sum":"5.50"},{"group0":"south","group1":"2026-12-31","count":1,"sum":"-2.00"},{"group0":"south","group1":"2027-01-01","count":3,"sum":"-3.00"}],"window":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"4.00","running":"4.00","moving":"4.000000"},{"id":"2","station":"1","amount":"1.50","running":"5.50","moving":"2.750000"},{"id":"3","station":"1","amount":null,"running":"5.50","moving":"1.500000"},{"id":"5","station":"2","amount":"-2.00","running":"-2.00","moving":"-2.000000"},{"id":"6","station":"2","amount":"-3.25","running":"-5.25","moving":"-2.625000"},{"id":"7","station":"2","amount":"0.25","running":"-5.00","moving":"-1.500000"},{"id":"8","station":"2","amount":null,"running":"-5.00","moving":"0.250000"}],"subset":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"4.00","running":"4.00","moving":"4.000000"},{"id":"2","station":"1","amount":"1.50","running":"5.50","moving":"2.750000"},{"id":"3","station":"1","amount":null,"running":"5.50","moving":"1.500000"}]},"changed":["1"],"lateRollback":"WIRE.INVALID_STATE"}
+✔ ordinary cross-profile analytics workflow adopted (decimal) (4513.972132ms)
+{"wire":"safe","profile":"managed","fingerprint":"474d3bddae96c5232e7a93e83e94adc219a1302d7135d69a02b301f85b7b930f","before":{"parent":[{"id":"1","label":"north","total":"2.01","mean":"1.01","readings":[{"id":"1","amount":"1.00"}]},{"id":"2","label":"south","total":"-5.00","mean":"-1.67","readings":[{"id":"5","amount":"-2.00"}]},{"id":"3","label":"empty","total":"0.00","mean":null,"readings":[]}],"report":[{"group0":"north","group1":"2026-12-31","count":1,"sum":"0.00"},{"group0":"north","group1":"2027-01-01","count":3,"sum":"2.01"},{"group0":"south","group1":"2026-12-31","count":1,"sum":"-2.00"},{"group0":"south","group1":"2027-01-01","count":3,"sum":"-3.00"}],"window":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"1.00","running":"1.00","moving":"1.000000"},{"id":"2","station":"1","amount":"1.01","running":"2.01","moving":"1.005000"},{"id":"3","station":"1","amount":null,"running":"2.01","moving":"1.010000"},{"id":"5","station":"2","amount":"-2.00","running":"-2.00","moving":"-2.000000"},{"id":"6","station":"2","amount":"-3.25","running":"-5.25","moving":"-2.625000"},{"id":"7","station":"2","amount":"0.25","running":"-5.00","moving":"-1.500000"},{"id":"8","station":"2","amount":null,"running":"-5.00","moving":"0.250000"}],"subset":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"1.00","running":"1.00","moving":"1.000000"},{"id":"2","station":"1","amount":"1.01","running":"2.01","moving":"1.005000"},{"id":"3","station":"1","amount":null,"running":"2.01","moving":"1.010000"}]},"after":{"parent":[{"id":"1","label":"north","total":"3.51","mean":"1.76","readings":[{"id":"1","amount":"2.50"}]},{"id":"2","label":"south","total":"-5.00","mean":"-1.67","readings":[{"id":"5","amount":"-2.00"}]},{"id":"3","label":"empty","total":"0.00","mean":null,"readings":[]}],"report":[{"group0":"north","group1":"2026-12-31","count":1,"sum":"0.00"},{"group0":"north","group1":"2027-01-01","count":3,"sum":"3.51"},{"group0":"south","group1":"2026-12-31","count":1,"sum":"-2.00"},{"group0":"south","group1":"2027-01-01","count":3,"sum":"-3.00"}],"window":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"2.50","running":"2.50","moving":"2.500000"},{"id":"2","station":"1","amount":"1.01","running":"3.51","moving":"1.755000"},{"id":"3","station":"1","amount":null,"running":"3.51","moving":"1.010000"},{"id":"5","station":"2","amount":"-2.00","running":"-2.00","moving":"-2.000000"},{"id":"6","station":"2","amount":"-3.25","running":"-5.25","moving":"-2.625000"},{"id":"7","station":"2","amount":"0.25","running":"-5.00","moving":"-1.500000"},{"id":"8","station":"2","amount":null,"running":"-5.00","moving":"0.250000"}],"subset":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"2.50","running":"2.50","moving":"2.500000"},{"id":"2","station":"1","amount":"1.01","running":"3.51","moving":"1.755000"},{"id":"3","station":"1","amount":null,"running":"3.51","moving":"1.010000"}]},"committed":{"parent":[{"id":"1","label":"north","total":"5.50","mean":"2.75","readings":[{"id":"1","amount":"4.00"}]},{"id":"2","label":"south","total":"-5.00","mean":"-1.67","readings":[{"id":"5","amount":"-2.00"}]},{"id":"3","label":"empty","total":"0.00","mean":null,"readings":[]}],"report":[{"group0":"north","group1":"2026-12-31","count":1,"sum":"0.00"},{"group0":"north","group1":"2027-01-01","count":3,"sum":"5.50"},{"group0":"south","group1":"2026-12-31","count":1,"sum":"-2.00"},{"group0":"south","group1":"2027-01-01","count":3,"sum":"-3.00"}],"window":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"4.00","running":"4.00","moving":"4.000000"},{"id":"2","station":"1","amount":"1.50","running":"5.50","moving":"2.750000"},{"id":"3","station":"1","amount":null,"running":"5.50","moving":"1.500000"},{"id":"5","station":"2","amount":"-2.00","running":"-2.00","moving":"-2.000000"},{"id":"6","station":"2","amount":"-3.25","running":"-5.25","moving":"-2.625000"},{"id":"7","station":"2","amount":"0.25","running":"-5.00","moving":"-1.500000"},{"id":"8","station":"2","amount":null,"running":"-5.00","moving":"0.250000"}],"subset":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"4.00","running":"4.00","moving":"4.000000"},{"id":"2","station":"1","amount":"1.50","running":"5.50","moving":"2.750000"},{"id":"3","station":"1","amount":null,"running":"5.50","moving":"1.500000"}]},"changed":[1],"lateRollback":"WIRE.INVALID_STATE"}
+✔ ordinary cross-profile analytics workflow managed (safe) (3296.785793ms)
+{"wire":"safe","profile":"adopted","fingerprint":"474d3bddae96c5232e7a93e83e94adc219a1302d7135d69a02b301f85b7b930f","before":{"parent":[{"id":"1","label":"north","total":"2.01","mean":"1.01","readings":[{"id":"1","amount":"1.00"}]},{"id":"2","label":"south","total":"-5.00","mean":"-1.67","readings":[{"id":"5","amount":"-2.00"}]},{"id":"3","label":"empty","total":"0.00","mean":null,"readings":[]}],"report":[{"group0":"north","group1":"2026-12-31","count":1,"sum":"0.00"},{"group0":"north","group1":"2027-01-01","count":3,"sum":"2.01"},{"group0":"south","group1":"2026-12-31","count":1,"sum":"-2.00"},{"group0":"south","group1":"2027-01-01","count":3,"sum":"-3.00"}],"window":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"1.00","running":"1.00","moving":"1.000000"},{"id":"2","station":"1","amount":"1.01","running":"2.01","moving":"1.005000"},{"id":"3","station":"1","amount":null,"running":"2.01","moving":"1.010000"},{"id":"5","station":"2","amount":"-2.00","running":"-2.00","moving":"-2.000000"},{"id":"6","station":"2","amount":"-3.25","running":"-5.25","moving":"-2.625000"},{"id":"7","station":"2","amount":"0.25","running":"-5.00","moving":"-1.500000"},{"id":"8","station":"2","amount":null,"running":"-5.00","moving":"0.250000"}],"subset":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"1.00","running":"1.00","moving":"1.000000"},{"id":"2","station":"1","amount":"1.01","running":"2.01","moving":"1.005000"},{"id":"3","station":"1","amount":null,"running":"2.01","moving":"1.010000"}]},"after":{"parent":[{"id":"1","label":"north","total":"3.51","mean":"1.76","readings":[{"id":"1","amount":"2.50"}]},{"id":"2","label":"south","total":"-5.00","mean":"-1.67","readings":[{"id":"5","amount":"-2.00"}]},{"id":"3","label":"empty","total":"0.00","mean":null,"readings":[]}],"report":[{"group0":"north","group1":"2026-12-31","count":1,"sum":"0.00"},{"group0":"north","group1":"2027-01-01","count":3,"sum":"3.51"},{"group0":"south","group1":"2026-12-31","count":1,"sum":"-2.00"},{"group0":"south","group1":"2027-01-01","count":3,"sum":"-3.00"}],"window":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"2.50","running":"2.50","moving":"2.500000"},{"id":"2","station":"1","amount":"1.01","running":"3.51","moving":"1.755000"},{"id":"3","station":"1","amount":null,"running":"3.51","moving":"1.010000"},{"id":"5","station":"2","amount":"-2.00","running":"-2.00","moving":"-2.000000"},{"id":"6","station":"2","amount":"-3.25","running":"-5.25","moving":"-2.625000"},{"id":"7","station":"2","amount":"0.25","running":"-5.00","moving":"-1.500000"},{"id":"8","station":"2","amount":null,"running":"-5.00","moving":"0.250000"}],"subset":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"2.50","running":"2.50","moving":"2.500000"},{"id":"2","station":"1","amount":"1.01","running":"3.51","moving":"1.755000"},{"id":"3","station":"1","amount":null,"running":"3.51","moving":"1.010000"}]},"committed":{"parent":[{"id":"1","label":"north","total":"5.50","mean":"2.75","readings":[{"id":"1","amount":"4.00"}]},{"id":"2","label":"south","total":"-5.00","mean":"-1.67","readings":[{"id":"5","amount":"-2.00"}]},{"id":"3","label":"empty","total":"0.00","mean":null,"readings":[]}],"report":[{"group0":"north","group1":"2026-12-31","count":1,"sum":"0.00"},{"group0":"north","group1":"2027-01-01","count":3,"sum":"5.50"},{"group0":"south","group1":"2026-12-31","count":1,"sum":"-2.00"},{"group0":"south","group1":"2027-01-01","count":3,"sum":"-3.00"}],"window":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"4.00","running":"4.00","moving":"4.000000"},{"id":"2","station":"1","amount":"1.50","running":"5.50","moving":"2.750000"},{"id":"3","station":"1","amount":null,"running":"5.50","moving":"1.500000"},{"id":"5","station":"2","amount":"-2.00","running":"-2.00","moving":"-2.000000"},{"id":"6","station":"2","amount":"-3.25","running":"-5.25","moving":"-2.625000"},{"id":"7","station":"2","amount":"0.25","running":"-5.00","moving":"-1.500000"},{"id":"8","station":"2","amount":null,"running":"-5.00","moving":"0.250000"}],"subset":[{"id":"4","station":"1","amount":null,"running":null,"moving":null},{"id":"1","station":"1","amount":"4.00","running":"4.00","moving":"4.000000"},{"id":"2","station":"1","amount":"1.50","running":"5.50","moving":"2.750000"},{"id":"3","station":"1","amount":null,"running":"5.50","moving":"1.500000"}]},"changed":[1],"lateRollback":"WIRE.INVALID_STATE"}
+✔ ordinary cross-profile analytics workflow adopted (safe) (3747.15015ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14948.118084
+
+FINAL NAMESPACE RESIDUE
+0
