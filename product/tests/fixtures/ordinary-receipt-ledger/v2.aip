@@ -1,0 +1,18 @@
+// A later lab revision adds a receipt register and optional editorial pointers.
+actor Technician
+resource Technician { fields { id: Id; name: Text } rows read when true }
+resource Tray {
+  fields { id: Uuid; title: Text; reviewSample: Reading? on delete set null }
+  rows read when true
+}
+resource Reading {
+  fields { id: Uuid; tray: Tray; technician: Technician; label: Text; observedAt: Time; value: Decimal(7,2); reviewReceipt: Receipt? on delete set null }
+  rows read when true
+}
+resource Receipt {
+  fields { id: Id; reading: Reading; registeredAt: Time }
+  unique reading
+  rows read when true
+  expose read { select id, reading, registeredAt; sort id; budget { rows 20; depth 1; cost 1000; deadline 2s } }
+  expose create { allow actor != null; fields reading, registeredAt }
+}
