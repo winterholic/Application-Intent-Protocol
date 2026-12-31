@@ -317,12 +317,14 @@ class WorkflowStructureTest(unittest.TestCase):
         self.assertNotIn("continue-on-error:", command)
         for test in ("ordinary-artifact-projection-native.test.mjs",
                      "ordinary-receipt-ledger-native.test.mjs", "ordinary-receipt-import-native.test.mjs",
-                     "ordinary-depot-reconciliation-native.test.mjs", "ordinary-uuid-depot-import-native.test.mjs"):
+                     "ordinary-depot-reconciliation-native.test.mjs", "ordinary-uuid-depot-import-native.test.mjs",
+                     "ordinary-calibration-reference-native.test.mjs"):
             self.assertEqual(command.count(f"product/tests/{test}"), 1, test)
         review = re.search(r"(?m)^      - name: Verify independent receipt history review fixture\n        run: ([^\n]+)$", block)
         self.assertIsNotNone(review)
         for test in ("manifest.test.mjs", "targeted-manifest.test.mjs"):
             self.assertEqual(review.group(1).count(f"product/tests/fixtures/ordinary-receipt-ledger/{test}"), 1, test)
+        self.assertEqual(review.group(1).count("product/tests/fixtures/calibration-reference/reference-designations.test.mjs"), 1)
 
     def test_tag_publication_requires_both_fixed_sha_workflows_before_publish_output(self):
         block = job_block(read("release.yml"), "verify")
