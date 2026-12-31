@@ -67,6 +67,7 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, lang: Languag
     let fingerprint = crate::contract_fingerprint_with_all_extensions(facts, wire);
     let mut body = String::new();
     let mut int_cases = Vec::new();
+    let mut integer_expectations = Vec::new();
     let mut decimal_cases = Vec::new();
     let mut index = 0;
     for (resource, resource_body) in facts["resources"].as_object().into_iter().flatten() {
@@ -80,6 +81,19 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, lang: Languag
                 _ => return Err("UNSUPPORTED_AGGREGATE_REQUEST_TYPE"),
             };
             let full_name = format!("{resource}.{name}");
+            // Only the explicit Python helper uses these already-declared
+            // standalone integer release invariants. Nullable/other release
+            // kinds retain the historical generic result path.
+            if matches!(output.base, Base::Int) && !output.nullable {
+                let kind = match decl["release"].as_str() {
+                    Some("count" | "countDistinct") => Some("count"),
+                    Some("sum") => Some("sum"),
+                    _ => None,
+                };
+                if let Some(kind) = kind {
+                    integer_expectations.push(format!("{full_name:?}: {kind:?}"));
+                }
+            }
             let input_name = format!("RequestInput{index}");
             let req_name = format!("Request{index}");
             let mut inputs = Vec::new();
@@ -196,13 +210,23 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, lang: Languag
                     imports.push("TYPE_CHECKING");
                     out.push_str("import sys\n");
                 }
-                writeln!(out, "from typing import {}\nfrom aip_sdk import Client", imports.join(", ")).unwrap();
+                writeln!(
+                    out,
+                    "from typing import {}\nfrom aip_sdk import Client{}",
+                    imports.join(", "),
+                    if integer_expectations.is_empty() { "" } else { ", AipError, _request_id, _retry, validate_operation_output" }
+                )
+                .unwrap();
                 if body.contains("NotRequired[") {
                     out.push_str("if sys.version_info >= (3, 11):\n    from typing import NotRequired\nelif TYPE_CHECKING:\n    from typing_extensions import NotRequired\nelse:\n    class NotRequired:\n        def __class_getitem__(cls, item):\n            return item\n");
                 }
             }
             writeln!(out,"AGGREGATE_SIDECAR_VERSION = {VERSION:?}\nCONTRACT_FINGERPRINT = {fingerprint:?}\nif _binding.CONTRACT_FINGERPRINT != CONTRACT_FINGERPRINT:\n    raise ValueError(\"Aggregate sidecar and binding fingerprint differ\")").unwrap();
             out.push_str(&body);
+            if !integer_expectations.is_empty() {
+                writeln!(out, "_INTEGER_EXPECTATIONS: dict[str, str] = {{{}}}", integer_expectations.join(", ")).unwrap();
+                out.push_str("\ndef _declared_integer(client: Client, name: str, input: Optional[Mapping[str, Any]], filter: Optional[list[Any]]) -> Optional[int]:\n    kind = _INTEGER_EXPECTATIONS.get(name)\n    if kind is None:\n        return client.aggregate(name, input, filter)\n    # The existing SDK primitive preserves one-row cardinality, request shape and server error handling.\n    rows, response = client._aggregate_rows(name, input, filter)\n    try:\n        value = cast(int, validate_operation_output({\"value\": rows[0]}, {\"value\": {\"type\": \"Int\", \"nullable\": False}}, _binding.ID_WIRE)[\"value\"])\n        if kind == \"count\" and value < 0:\n            raise AipError(\"CLIENT.PROTOCOL_ERROR\", \"Invalid declared count response\")\n    except AipError:\n        raise AipError(\"CLIENT.PROTOCOL_ERROR\", \"Invalid declared integer aggregate response\", _request_id(response), _retry(response)) from None\n    return value\n");
+            }
             for (cases, name, method, result) in
                 [(&int_cases, "Integer", "aggregate_integer", "Optional[int]"), (&decimal_cases, "Decimal", "aggregate_decimal", "str")]
             {
@@ -211,7 +235,11 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, lang: Languag
                 }
                 writeln!(out, "{name}AggregateRequest = {}", py_union(cases)).unwrap();
                 let delegate = if name == "Integer" {
-                    "client.aggregate(request[\"aggregate\"], input, filter)".to_owned()
+                    if integer_expectations.is_empty() {
+                        "client.aggregate(request[\"aggregate\"], input, filter)".to_owned()
+                    } else {
+                        "_declared_integer(client, request[\"aggregate\"], input, filter)".to_owned()
+                    }
                 } else {
                     "cast(Callable[[Client, str, Optional[Mapping[str, Any]], Optional[list[Any]]], str], _binding.aggregate_decimal)(client, request[\"aggregate\"], input, filter)".into()
                 };
