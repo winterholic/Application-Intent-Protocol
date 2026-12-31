@@ -44,7 +44,7 @@ jobs:
         id: record-command-tests
         env:
           PYTHONDONTWRITEBYTECODE: '1'
-        run: PYTHONPATH=porting/flaskbb/tests python3 -B -m unittest -v test_record_command test_topic_move_fixture
+        run: PYTHONPATH=porting/flaskbb/tests python3 -B -m unittest -v test_record_command test_topic_move_fixture tools.test_command_receipt
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26'
@@ -87,18 +87,18 @@ jobs:
         id: upstream-venv
         if: ${{ always() && steps.setup-upstream-python.outcome == 'success' }}
         continue-on-error: true
-        run: python3 porting/flaskbb/tests/record_command.py --name upstream-venv -- python3 -m venv "$RUNNER_TEMP/flaskbb-upstream"
+        run: python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name upstream-venv -- python3 -m venv "$RUNNER_TEMP/flaskbb-upstream"
       - name: Bootstrap pinned ORM installer
         id: upstream-installer
         if: ${{ always() && steps.upstream-venv.outcome == 'success' }}
         continue-on-error: true
-        run: python3 porting/flaskbb/tests/record_command.py --name upstream-installer -- "$RUNNER_TEMP/flaskbb-upstream/bin/pip" install --upgrade 'pip<24' 'setuptools<68' 'wheel<0.43'
+        run: python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name upstream-installer -- "$RUNNER_TEMP/flaskbb-upstream/bin/pip" install --upgrade 'pip<24' 'setuptools<68' 'wheel<0.43'
       - name: Prepare upstream requirements
         id: upstream-requirements
         if: ${{ always() && steps.upstream-installer.outcome == 'success' }}
         continue-on-error: true
         run: >-
-          python3 porting/flaskbb/tests/record_command.py --name upstream-requirements --
+          python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name upstream-requirements --
           bash -euo pipefail -c 'cd porting/flaskbb/upstream && sed -e "/^git+https:\/\/github.com\/justanr\/flask-allows.git/d" -e "s|^-e \\.\$|-e $GITHUB_WORKSPACE/porting/flaskbb/upstream|" requirements.txt > "$RUNNER_TEMP/flaskbb-upstream-requirements.txt"'
       - name: Install pinned FlaskBB ORM dependencies
         id: upstream-install
@@ -108,7 +108,7 @@ jobs:
           PIP_DISABLE_PIP_VERSION_CHECK: '1'
           PYTHONDONTWRITEBYTECODE: '1'
         run: >-
-          python3 porting/flaskbb/tests/record_command.py --name upstream-install --
+          python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name upstream-install --
           "$RUNNER_TEMP/flaskbb-upstream/bin/pip" install --no-cache-dir
           -r "$RUNNER_TEMP/flaskbb-upstream-requirements.txt"
           -r porting/flaskbb/compat/requirements.extra.txt
@@ -117,7 +117,7 @@ jobs:
         if: ${{ always() && steps.upstream-install.outcome == 'success' }}
         continue-on-error: true
         run: >-
-          python3 porting/flaskbb/tests/record_command.py --name upstream-import --
+          python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name upstream-import --
           env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$GITHUB_WORKSPACE/porting/flaskbb/upstream"
           "$RUNNER_TEMP/flaskbb-upstream/bin/python" -c
           'import sqlalchemy; from flaskbb import create_app; assert create_app.__module__ == "flaskbb.app"; assert sqlalchemy.__version__ == "1.3.10"; print("APP_IMPORT", create_app.__module__, "SQLALCHEMY", sqlalchemy.__version__)'
@@ -125,7 +125,7 @@ jobs:
         id: oracle-schema
         if: ${{ always() }}
         continue-on-error: true
-        run: python3 porting/flaskbb/tests/record_command.py --name oracle-schema-create -- psql "$AIP_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA flaskbb_orm_oracle'
+        run: python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name oracle-schema-create -- psql "$AIP_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA flaskbb_orm_oracle'
       - name: Run actual ORM regression suite on PostgreSQL
         id: oracle-regression
         if: ${{ always() && steps.upstream-install.outcome == 'success' && steps.upstream-import.outcome == 'success' && steps.oracle-schema.outcome == 'success' }}
@@ -135,7 +135,7 @@ jobs:
           FLASKBB_TOPIC_MOVE_ORACLE_OUTPUT: ${{ runner.temp }}/topic-move-orm-oracle.json
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONPATH: ${{ github.workspace }}/porting/flaskbb/upstream
-        run: python3 porting/flaskbb/tests/record_command.py --name oracle-regression -- "$RUNNER_TEMP/flaskbb-upstream/bin/python" -m unittest porting.flaskbb.tests.test_post_oracle_gap -v
+        run: python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name oracle-regression -- "$RUNNER_TEMP/flaskbb-upstream/bin/python" -m unittest porting.flaskbb.tests.test_post_oracle_gap -v
       - name: Reject date ordering negative control
         id: negative-date
         if: ${{ always() && steps.upstream-install.outcome == 'success' && steps.oracle-schema.outcome == 'success' }}
@@ -145,7 +145,7 @@ jobs:
           FLASKBB_ORACLE_NEGATIVE_CONTROL: date-sort
           PYTHONPATH: ${{ github.workspace }}/porting/flaskbb/upstream
         run: >-
-          python3 porting/flaskbb/tests/record_command.py --name negative-date-sort
+          python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name negative-date-sort
           --expect-failure-marker 'negative control: date sort must be rejected' --
           "$RUNNER_TEMP/flaskbb-upstream/bin/python" -m unittest
           porting.flaskbb.tests.test_post_oracle_gap.PostOracleGap.test_wrong_date_sort_negative_control_is_detected
@@ -158,7 +158,7 @@ jobs:
           FLASKBB_ORACLE_NEGATIVE_CONTROL: topic-filter
           PYTHONPATH: ${{ github.workspace }}/porting/flaskbb/upstream
         run: >-
-          python3 porting/flaskbb/tests/record_command.py --name negative-topic-visibility
+          python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name negative-topic-visibility
           --expect-failure-marker 'negative control: Topic visibility filter must be rejected' --
           "$RUNNER_TEMP/flaskbb-upstream/bin/python" -m unittest
           porting.flaskbb.tests.test_post_oracle_gap.PostOracleGap.test_wrong_visibility_filter_negative_control_is_detected
@@ -166,7 +166,7 @@ jobs:
         id: oracle-schema-cleanup
         if: ${{ always() }}
         continue-on-error: true
-        run: python3 porting/flaskbb/tests/record_command.py --name oracle-schema-drop -- psql "$AIP_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'DROP SCHEMA IF EXISTS flaskbb_orm_oracle CASCADE'
+        run: python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name oracle-schema-drop -- psql "$AIP_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'DROP SCHEMA IF EXISTS flaskbb_orm_oracle CASCADE'
       - name: Build the product CLI
         id: product-build
         run: cargo build -p aip-cli --locked
@@ -212,7 +212,7 @@ jobs:
           trap 'cp "$RUNNER_TEMP/write.rs.restore" "$source"' EXIT
           sed -i 's/} else if m\["op"\] == "read" {/} else if m["op"] == "read-disabled" {/' "$source"
           ! cmp -s "$source" "$RUNNER_TEMP/write.rs.restore"
-          python3 porting/flaskbb/tests/record_command.py --name negative-write-extension-read --expect-failure-marker 'peek refused: WIRE.EXTENSION_ERROR' -- cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --test write_read_in_transaction
+          python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name negative-write-extension-read --expect-failure-marker 'peek refused: WIRE.EXTENSION_ERROR' -- cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --test write_read_in_transaction
       - name: Verify PostgreSQL write-extension ctx.data.read policy inside the owned transaction
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
         env:
@@ -220,13 +220,13 @@ jobs:
         run: |
           set -euo pipefail
           git diff --exit-code -- engine/aip-worker/src/write.rs
-          python3 porting/flaskbb/tests/record_command.py --name write-extension-read -- cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --test write_read_in_transaction
+          python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name write-extension-read -- cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --test write_read_in_transaction
           cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --lib ctx_read_tests
       - name: Verify native FlaskBB delete metadata on the official SDK
         id: native-delete-metadata
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
         run: >-
-          python3 porting/flaskbb/tests/record_command.py --name native-delete-metadata --
+          python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name native-delete-metadata --
           bash -euo pipefail -c 'node --test --test-reporter=tap --test-concurrency=1 porting/flaskbb/tests/native-delete-metadata-dsn.test.mjs porting/flaskbb/tests/native-delete-metadata-runtime.test.mjs | tee "$RUNNER_TEMP/flaskbb-native-delete-metadata.tap"; ! grep -Eq "^# (skipped|todo) [1-9][0-9]*$" "$RUNNER_TEMP/flaskbb-native-delete-metadata.tap"'
       - name: Verify native registration ordering and the legacy allocation fence
         id: active-native-ordering
@@ -276,7 +276,7 @@ jobs:
           NATIVE_DELETE_METADATA: ${{ steps.native-delete-metadata.outcome }}
           UI_HOST: ${{ steps.ui-host.outcome }}
         run: >-
-          python3 porting/flaskbb/tests/record_command.py --name stage-outcomes --
+          python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name stage-outcomes --
           python3 -c 'import os,sys; keys=("RECORD_COMMAND_TESTS","FIXTURE_TOOLS","SETUP_PYTHON","VENV","INSTALLER","REQUIREMENTS","INSTALL","IMPORT","SCHEMA","REGRESSION","TOPIC_MOVE_HTTP","UNHIDE_HTTP","NEGATIVE_DATE","NEGATIVE_TOPIC_VISIBILITY","SCHEMA_CLEANUP","PRODUCT_BUILD","ACTIVATION_MODE","LATEST_EFFECT_CONTRACT","SELECTED_TARGET","ACTIVE_NATIVE_ORDERING","NATIVE_DELETE_METADATA","UI_HOST"); results={key:os.environ.get(key,"missing") for key in keys}; print("FLASKBB_STAGE_OUTCOMES", results); failed=[key for key,value in results.items() if value != "success"]; sys.exit(1 if failed else 0)'
       - name: Upload stage-by-stage FlaskBB evidence
         if: ${{ always() }}
