@@ -72,7 +72,7 @@ try {
  (3,'ok','é雪🧊',NULL,102,false),(4,'ok','four',NULL,103,false),
  (5,'',NULL,NULL,104,false),(6,'ok','',NULL,105,false),
  (7,'雪',NULL,NULL,106,false),(8,'é','🧊',NULL,107,false),
- (9,'abc ',NULL,NULL,108,false),(10,'xyz ',NULL,NULL,109,false),(11,'qrs ',NULL,NULL,110,false),(12,'x ',NULL,NULL,111,false);
+ (9,'abc ',NULL,NULL,108,false),(10,'xyz ',NULL,NULL,109,false),(11,'qrs ',NULL,NULL,110,false),(12,'x ',NULL,NULL,111,false),(13,'ok',NULL,NULL,111,false),(14,'abc ',NULL,NULL,111,false);
  COMMIT;`);
  createdSource=true;
  const idp=join(here,"idp");mkdirSync(idp,{recursive:true});
@@ -161,6 +161,22 @@ print(json.dumps(r))
   assert.equal(sql(`SELECT count(*) FROM ${infra}.aip_audit WHERE request_key IN ('${key}','${key}-raw','${key}-py')`),"0");
   tails.push({name,source:original,committed:false,code:r.code});
  }
+ // Two eligible parents matching one child must be refused by the
+ // existing pair-ambiguity decision before raw-domain checks. One parent
+ // has an invalid Text source; neither parent nor child may be changed.
+ const ambiguousBefore=state(),ambiguousReq=req("revise",[13,14]),ambiguousKey="ambiguous-before-domain";
+ const ambiguous=await capture(client.apply(ambiguousReq,{key:ambiguousKey}));
+ assert.equal(ambiguous.code,"WIRE.EFFECT_TARGET_MISSING");
+ const ambiguousRaw=await post("/apply",{request:ambiguousReq,key:ambiguousKey+"-raw"});
+ assert.equal(ambiguousRaw.code,"WIRE.EFFECT_TARGET_MISSING");
+ const ambiguousPy=pythonRun(f,`
+r=client.apply(json.loads(os.environ["REQUEST"]),key=os.environ["KEY"])
+print(json.dumps(r))
+`,{env:{REQUEST:JSON.stringify(ambiguousReq),KEY:ambiguousKey+"-py"}});
+ assert.equal(ambiguousPy.code,"WIRE.EFFECT_TARGET_MISSING");
+ assert.deepEqual(state(),ambiguousBefore);
+ assert.equal(sql(`SELECT count(*) FROM ${schema}.aip_idem WHERE key IN ('${ambiguousKey}','${ambiguousKey}-raw','${ambiguousKey}-py')`),"0");
+ assert.equal(sql(`SELECT count(*) FROM ${infra}.aip_audit WHERE request_key IN ('${ambiguousKey}','${ambiguousKey}-raw','${ambiguousKey}-py')`),"0");
  // Domain check follows the original judge: stale CAS and denied
  // transition must not report the source length, even for an invalid copy.
  const before=state();
@@ -176,7 +192,7 @@ print(json.dumps(r))
  const noop=await action("copyOnce",[12],"valid-repeat");assert.equal(noop.ok,true,JSON.stringify(noop));assert.deepEqual(noop.unchanged,[id(12)]);
  assert.equal(sql(`SELECT count(*) FROM ${infra}.aip_audit WHERE request_key='valid-repeat'`),"0");
  assert.equal(sql(`SELECT count(*) FROM ${schema}.aip_idem WHERE key IN ('stale-before-domain','denied-before-domain','cas-domain')`),"0");
- console.log(JSON.stringify({wire,profile,fingerprint,failures,tails,casAndDeniedPrecedence:true,validRepeat:true}));
+ console.log(JSON.stringify({wire,profile,fingerprint,failures,tails,ambiguityBeforeDomain:true,casAndDeniedPrecedence:true,validRepeat:true}));
 } finally {
  if(server&&server.exitCode===null&&server.signalCode===null){const ended=once(server,"exit");server.kill("SIGTERM");await ended;}
  lines?.close();
