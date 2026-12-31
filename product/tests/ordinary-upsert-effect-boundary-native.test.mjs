@@ -118,7 +118,7 @@ print(json.dumps(records))
 `,{token:"alice"});
   assert.equal(typeof result[0][0].id,wire==="safe"?"number":"string");
   assert.match(result[1][0].id,/^[0-9a-f-]{36}$/u);
-  const sql="SELECT json_build_array((SELECT json_agg(json_build_array(id::text,code,quantity)) FROM ${S}.inventorybin),(SELECT json_agg(json_build_array(id::text,code,quantity)) FROM ${S}.archivebin))";
+  const sql="SELECT json_build_array((SELECT json_agg(json_build_array(id::text,code,quantity)) FROM ${S}.inventory_bin),(SELECT json_agg(json_build_array(id::text,code,quantity)) FROM ${S}.archive_bin))";
   assert.deepEqual(JSON.parse(f.sql(sql)),[[[String(result[0][0].id),"stock",6]],[[result[1][0].id,"stock",6]]]);
  }finally{await f.stop();}
 });
