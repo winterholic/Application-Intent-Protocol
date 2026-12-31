@@ -1,0 +1,587 @@
+Exact build checkpoint 7819cbac71f389154cd6d5a94767149ffefa5086 tree 2c30aa69f5c0d2276618627b95f409bc38b0d069
+CLI SHA256 b4e4fbf8f042f4fddfc52f42a089aaad2766ea3f4e6bb604075563cbcbb998f1
+
+INITIAL BASELINE
+{"wire":"decimal","profile":"managed","fingerprint":"0d13580780f1d4a2f7ad4a88db146b315e16a77898470efa0180d533d498710c","final":{"mixers":[[1,"2.40","1.25",1],[2,"0.01","0.01",7],[3,"9999.99","0.01",1],[4,"20.00","0.25",60]],"reservoir":"7.30","receipts":[["1",1,"2.50"],["3",1,"0.30"]],"journal":["chain","divided","scaled","transfer","transfer-divide"],"audits":6},"replayed":true}
+✔ ordinary exact numeric workflow managed (decimal) (1393.906661ms)
+✖ ordinary exact numeric workflow adopted (decimal) (352.502495ms)
+{"wire":"safe","profile":"managed","fingerprint":"7286043e4e1bfaf1d102bb8dc3e3fe83bd606f585ea461373b961e2e9b3eecf3","final":{"mixers":[[1,"2.40","1.25",1],[2,"0.01","0.01",7],[3,"9999.99","0.01",1],[4,"20.00","0.25",60]],"reservoir":"7.30","receipts":[["1",1,"2.50"],["3",1,"0.30"]],"journal":["chain","divided","scaled","transfer","transfer-divide"],"audits":6},"replayed":true}
+✔ ordinary exact numeric workflow managed (safe) (1483.650768ms)
+✖ ordinary exact numeric workflow adopted (safe) (518.069086ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 2
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3920.1321
+
+✖ failing tests:
+
+test at product/tests/ordinary-exact-numeric-workflow-native.test.mjs:93:81
+✖ ordinary exact numeric workflow adopted (decimal) (352.502495ms)
+  AssertionError [ERR_ASSERTION]: /workspace/scratch/a5b0dbb5ae2c/aip-runtime-recovery-receipts/f6aeb568/aip service introspect --config /tmp/aip-semantic-WSPyCh/ce1db60d-ff58-4e48-b357-d763cc58a7ae/adopt.json --source-schema aip_src_c02560dff5e14f0b8647 --out /tmp/aip-semantic-WSPyCh/ce1db60d-ff58-4e48-b357-d763cc58a7ae/adopt-draft.aip --mapping-out /tmp/aip-semantic-WSPyCh/ce1db60d-ff58-4e48-b357-d763cc58a7ae/mapping.json failed:
+  
+  {"code":"EXTERNAL_SCHEMA","message":"지원하지 않는 컬럼 타입: mixer.amount (numeric(6,2))","ok":false}
+  
+  
+  1 !== 0
+  
+      at run (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/test-support/service-fixture.mjs:34:10)
+      at aip (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-exact-numeric-workflow-native.test.mjs:79:35)
+      at adopt (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-exact-numeric-workflow-native.test.mjs:80:16)
+      at TestContext.<anonymous> (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-exact-numeric-workflow-native.test.mjs:98:14)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at product/tests/ordinary-exact-numeric-workflow-native.test.mjs:93:81
+✖ ordinary exact numeric workflow adopted (safe) (518.069086ms)
+  AssertionError [ERR_ASSERTION]: /workspace/scratch/a5b0dbb5ae2c/aip-runtime-recovery-receipts/f6aeb568/aip service introspect --config /tmp/aip-semantic-WSPyCh/3460b66d-1b8f-4869-846a-d7ddc412dc19/adopt.json --source-schema aip_src_1e56bd53b89444e08457 --out /tmp/aip-semantic-WSPyCh/3460b66d-1b8f-4869-846a-d7ddc412dc19/adopt-draft.aip --mapping-out /tmp/aip-semantic-WSPyCh/3460b66d-1b8f-4869-846a-d7ddc412dc19/mapping.json failed:
+  
+  {"code":"EXTERNAL_SCHEMA","message":"지원하지 않는 컬럼 타입: mixer.amount (numeric(6,2))","ok":false}
+  
+  
+  1 !== 0
+  
+      at run (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/test-support/service-fixture.mjs:34:10)
+      at aip (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-exact-numeric-workflow-native.test.mjs:79:35)
+      at adopt (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-exact-numeric-workflow-native.test.mjs:80:16)
+      at TestContext.<anonymous> (file:///workspace/scratch/a5b0dbb5ae2c/handoff-recovery/overlay/product/tests/ordinary-exact-numeric-workflow-native.test.mjs:98:14)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+
+ACTUAL BROAD SELECTORS
+product/tests/ordinary-exact-numeric-workflow-native.test.mjs
+product/tests/ordinary-pg-decimal-adoption-domain-native.test.mjs
+product/tests/adopt-existing-db.test.mjs
+product/tests/ordinary-adopted-default-native.test.mjs
+product/tests/ordinary-adopted-read-ranges-native.test.mjs
+product/tests/ordinary-internal-default-composition-native.test.mjs
+product/tests/ordinary-bounded-text-assignment-native.test.mjs
+product/tests/ordinary-bounded-compose-copy-native.test.mjs
+product/tests/ordinary-inspection-adoption-native.test.mjs
+product/tests/ordinary-cross-profile-capacity-native.test.mjs
+product/tests/ordinary-deferred-calibration-handoff-native.test.mjs
+
+
+ACTUAL BROAD OUTPUT
+✔ an existing PostgreSQL schema is introspected, reviewed, adopted and served in place (991.41648ms)
+{"label":"direct omit","receipt":{"applied":[],"created":[{"id":"1","resource":"Label"}],"ok":true,"tags":["Label"]},"persisted":[["direct omit","factory memo"]]}
+{"label":"direct null","receipt":{"applied":[],"created":[{"id":"2","resource":"Label"}],"ok":true,"tags":["Label"]},"persisted":[["direct omit","factory memo"],["direct null",null]]}
+{"label":"direct value","receipt":{"applied":[],"created":[{"id":"3","resource":"Label"}],"ok":true,"tags":["Label"]},"persisted":[["direct omit","factory memo"],["direct null",null],["direct value","assigned memo"]]}
+{"label":"compose omit","receipt":{"applied":[],"created":[{"id":"4","resource":"Label"}],"ok":true,"tags":["Draft","Label"]},"persisted":[["direct omit","factory memo"],["direct null",null],["direct value","assigned memo"],["compose omit","factory memo"]]}
+{"label":"compose null","receipt":{"applied":[],"created":[{"id":"5","resource":"Label"}],"ok":true,"tags":["Draft","Label"]},"persisted":[["direct omit","factory memo"],["direct null",null],["direct value","assigned memo"],["compose omit","factory memo"],["compose null",null]]}
+{"label":"compose value","receipt":{"applied":[],"created":[{"id":"6","resource":"Label"}],"ok":true,"tags":["Draft","Label"]},"persisted":[["direct omit","factory memo"],["direct null",null],["direct value","assigned memo"],["compose omit","factory memo"],["compose null",null],["compose value","linked memo"]]}
+{"fingerprint":"3a7a2cd20d7e1f91bd8b70854c0dc7dc7a5b04f7ce5cafce43b7c15ad6347db1","expected":[["direct omit","factory memo"],["direct null",null],["direct value","assigned memo"],["compose omit","factory memo"],["compose null",null],["compose value","linked memo"]]}
+✔ adopted nullable database defaults distinguish omission, null and linked values (1114.138572ms)
+{"wire":"decimal","ts":[{"ok":true,"rows":[{"id":"1","label":"a😀é中","note":null,"quantity":0}]},{"ok":true,"rows":[{"id":"2","label":"four","note":"ok","quantity":10}]},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":true,"rows":[]}],"py":[{"ok":true,"rows":[{"id":"1","label":"a😀é中","note":null,"quantity":0}]},{"ok":true,"rows":[{"id":"2","label":"four","note":"ok","quantity":10}]},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":true,"rows":[]}],"tsWindow":{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},"pyWindow":{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},"pyTextWindow":{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},"rawWindow":[{"id":"3","label":"good","note":null,"position":1,"quantity":11},{"id":"2","label":"four","note":"ok","position":2,"quantity":10},{"id":"4","label":"abcde","note":null,"position":3,"quantity":5},{"id":"5","label":"ok","note":"oversize","position":3,"quantity":5},{"id":"6","label":"","note":null,"position":5,"quantity":4},{"id":"1","label":"a😀é中","note":null,"position":6,"quantity":0}]}
+✔ ordinary adopted read ranges (decimal) (3037.463875ms)
+{"wire":"safe","ts":[{"ok":true,"rows":[{"id":1,"label":"a😀é中","note":null,"quantity":0}]},{"ok":true,"rows":[{"id":2,"label":"four","note":"ok","quantity":10}]},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":true,"rows":[]}],"py":[{"ok":true,"rows":[{"id":1,"label":"a😀é中","note":null,"quantity":0}]},{"ok":true,"rows":[{"id":2,"label":"four","note":"ok","quantity":10}]},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},{"ok":true,"rows":[]}],"tsWindow":{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},"pyWindow":{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},"pyTextWindow":{"ok":false,"code":"CLIENT.PROTOCOL_ERROR"},"rawWindow":[{"id":3,"label":"good","note":null,"position":1,"quantity":11},{"id":2,"label":"four","note":"ok","position":2,"quantity":10},{"id":4,"label":"abcde","note":null,"position":3,"quantity":5},{"id":5,"label":"ok","note":"oversize","position":3,"quantity":5},{"id":6,"label":"","note":null,"position":5,"quantity":4},{"id":1,"label":"a😀é中","note":null,"position":6,"quantity":0}]}
+✔ ordinary adopted read ranges (safe) (3186.142662ms)
+{"wire":"decimal","fingerprint":"0fd531f45481a28f1b103583af75f771620b7d395b6c55b93e8972810472b77a","state":[[[1,true],[2,false],[3,false],[4,false],[5,false],[6,false],[7,false],[8,false],[9,false],[10,true],[11,true]],[["雪🧊a",5,null,null],["é",0,"雪",5],["ok",2,null,null]],6],"replayed":true}
+✔ ordinary bounded compose copied values (decimal) (1924.013117ms)
+{"wire":"safe","fingerprint":"6c43cc0e2e33abce0f80b9340129bb53a18b0a92f8ab73eb3487805189c22202","state":[[[1,true],[2,false],[3,false],[4,false],[5,false],[6,false],[7,false],[8,false],[9,false],[10,true],[11,true]],[["雪🧊a",5,null,null],["é",0,"雪",5],["ok",2,null,null]],6],"replayed":true}
+✔ ordinary bounded compose copied values (safe) (2369.440016ms)
+{"wire":"decimal","fingerprint":"20c79daa5e20d5b2ea53cccc5f16af118d9595fcf3e720c8aa08d61a70f91086","state":[[[1,null,true],[2,null,false],[3,"é雪🧊",true],[4,null,false],[5,null,false],[6,null,false],[7,null,true],[8,null,true]],[[5,"雪🧊a",null],[6,"ok","é雪🧊"],[100,"old",null],[101,"old","ok"],[102,"old",null],[103,"old",null],[104,"old",null],[105,"old",null],[106,"雪",null],[107,"é","🧊"]]]}
+✔ ordinary bounded Text assignment (decimal) (2511.994751ms)
+{"wire":"safe","fingerprint":"8b0046086f7991b4ac1f1e22e073a0c26a453956098139a3befea8eaa71495fd","state":[[[1,null,true],[2,null,false],[3,"é雪🧊",true],[4,null,false],[5,null,false],[6,null,false],[7,null,true],[8,null,true]],[[5,"雪🧊a",null],[6,"ok","é雪🧊"],[100,"old",null],[101,"old","ok"],[102,"old",null],[103,"old",null],[104,"old",null],[105,"old",null],[106,"雪",null],[107,"é","🧊"]]]}
+✔ ordinary bounded Text assignment (safe) (1932.118081ms)
+{"wire":"decimal","profile":"managed","fingerprint":"f74d41f26bbfcbb250ad2809a537d929061e64ba67c714090ecb3825a6f1f09f","final":{"rows":[[1,1,true,"A"],[2,1,false,"B"],[3,1,true,"C"],[4,1,false,"R4"],[5,2,true,"D"],[6,2,false,"E"]],"journal":["annotated-reservation","release-annotated","reopen-capacity","reserve-b","reserve-c"],"audits":6},"competition":[2,"WIRE.INVARIANT_VIOLATED"],"replay":true}
+✔ ordinary locked count capacity managed (decimal) (1746.555804ms)
+{"wire":"decimal","profile":"adopted","fingerprint":"f74d41f26bbfcbb250ad2809a537d929061e64ba67c714090ecb3825a6f1f09f","final":{"rows":[[1,1,true,"A"],[2,1,false,"B"],[3,1,true,"C"],[4,1,false,"R4"],[5,2,true,"D"],[6,2,false,"E"]],"journal":["annotated-reservation","release-annotated","reopen-capacity","reserve-b","reserve-c"],"audits":6},"competition":[2,"WIRE.INVARIANT_VIOLATED"],"replay":true}
+✔ ordinary locked count capacity adopted (decimal) (2197.360322ms)
+{"wire":"safe","profile":"managed","fingerprint":"dedcf0041b58436920f59ab6b432077793592cf1a930e20eb641fb48dda4ed15","final":{"rows":[[1,1,true,"A"],[2,1,false,"B"],[3,1,true,"C"],[4,1,false,"R4"],[5,2,true,"D"],[6,2,false,"E"]],"journal":["annotated-reservation","release-annotated","reopen-capacity","reserve-b","reserve-c"],"audits":6},"competition":[2,"WIRE.INVARIANT_VIOLATED"],"replay":true}
+✔ ordinary locked count capacity managed (safe) (1182.740757ms)
+{"wire":"safe","profile":"adopted","fingerprint":"dedcf0041b58436920f59ab6b432077793592cf1a930e20eb641fb48dda4ed15","final":{"rows":[[1,1,true,"A"],[2,1,false,"B"],[3,1,true,"C"],[4,1,false,"R4"],[5,2,true,"D"],[6,2,false,"E"]],"journal":["annotated-reservation","release-annotated","reopen-capacity","reserve-b","reserve-c"],"audits":6},"competition":[2,"WIRE.INVARIANT_VIOLATED"],"replay":true}
+✔ ordinary locked count capacity adopted (safe) (2092.678521ms)
+{"wire":"decimal","fingerprint":"1ec3af3809629848d712c6707648254c71d455f917ec5f9103019f0b05014f91","constraint":[["x",true,true,"EXCLUDE USING btree (station_id WITH =) WHERE ((current = true)) DEFERRABLE INITIALLY DEFERRED"]],"final":{"rows":[[1,1,false,true],[2,1,false,true],[3,1,true,true],[4,2,false,true],[5,2,false,true],[6,2,true,true],[7,2,false,true]],"journal":["candidate-f","certified-handoff","secondary-handoff","standalone-two","standalone-zero"],"audits":8},"winner":6,"loser":"WIRE.INVARIANT_VIOLATED","adopted":"EXTERNAL_SCHEMA","replay":true}
+✔ ordinary deferred capacity and commit check atomic calibration handoff (decimal) (2326.903446ms)
+{"wire":"safe","fingerprint":"7caf949696fc7589b31e2cb21c0c5c6f246de14c83d5b060450fd5ccff082d38","constraint":[["x",true,true,"EXCLUDE USING btree (station_id WITH =) WHERE ((current = true)) DEFERRABLE INITIALLY DEFERRED"]],"final":{"rows":[[1,1,false,true],[2,1,false,true],[3,1,true,true],[4,2,false,true],[5,2,false,true],[6,2,false,true],[7,2,true,true]],"journal":["candidate-g","certified-handoff","secondary-handoff","standalone-two","standalone-zero"],"audits":8},"winner":7,"loser":"WIRE.INVARIANT_VIOLATED","adopted":"EXTERNAL_SCHEMA","replay":true}
+✔ ordinary deferred capacity and commit check atomic calibration handoff (safe) (2297.063923ms)
+{"wire":"decimal","profile":"managed","fingerprint":"0d13580780f1d4a2f7ad4a88db146b315e16a77898470efa0180d533d498710c","final":{"mixers":[[1,"2.40","1.25",1],[2,"0.01","0.01",7],[3,"9999.99","0.01",1],[4,"20.00","0.25",60]],"reservoir":"7.30","receipts":[["1",1,"2.50"],["3",1,"0.30"]],"journal":["chain","divided","scaled","transfer","transfer-divide"],"audits":6},"replayed":true}
+✔ ordinary exact numeric workflow managed (decimal) (2815.600018ms)
+{"wire":"decimal","profile":"adopted","fingerprint":"0d13580780f1d4a2f7ad4a88db146b315e16a77898470efa0180d533d498710c","final":{"mixers":[[1,"2.40","1.25",1],[2,"0.01","0.01",7],[3,"9999.99","0.01",1],[4,"20.00","0.25",60]],"reservoir":"7.30","receipts":[["1",1,"2.50"],["3",1,"0.30"]],"journal":["chain","divided","scaled","transfer","transfer-divide"],"audits":6},"replayed":true}
+✔ ordinary exact numeric workflow adopted (decimal) (2616.627187ms)
+{"wire":"safe","profile":"managed","fingerprint":"7286043e4e1bfaf1d102bb8dc3e3fe83bd606f585ea461373b961e2e9b3eecf3","final":{"mixers":[[1,"2.40","1.25",1],[2,"0.01","0.01",7],[3,"9999.99","0.01",1],[4,"20.00","0.25",60]],"reservoir":"7.30","receipts":[["1",1,"2.50"],["3",1,"0.30"]],"journal":["chain","divided","scaled","transfer","transfer-divide"],"audits":6},"replayed":true}
+✔ ordinary exact numeric workflow managed (safe) (1469.425443ms)
+{"wire":"safe","profile":"adopted","fingerprint":"7286043e4e1bfaf1d102bb8dc3e3fe83bd606f585ea461373b961e2e9b3eecf3","final":{"mixers":[[1,"2.40","1.25",1],[2,"0.01","0.01",7],[3,"9999.99","0.01",1],[4,"20.00","0.25",60]],"reservoir":"7.30","receipts":[["1",1,"2.50"],["3",1,"0.30"]],"journal":["chain","divided","scaled","transfer","transfer-divide"],"audits":6},"replayed":true}
+✔ ordinary exact numeric workflow adopted (safe) (2414.720569ms)
+▶ neutral inspection register uses existing UUID/default schema and installed consumer SDKs
+  ✔ introspection finds UUID/FKs/defaults and does not invent public authority (110.417783ms)
+  ✔ adopt only metadata/views; exact replay does not change business schema (322.522557ms)
+✖ neutral inspection register uses existing UUID/default schema and installed consumer SDKs (1046.076426ms)
+{"wire":"decimal","fingerprint":"545474c8ba58fb604e3bc0812fb1215b4a64b356613b9f867f11b284ae8dd279","state":[8,7,7,7,["unit-1","unit-2","unit-3","unit-4","unit-5","unit-6","unit-7","unit-8"],2,[[2,0,null]]],"replay":true,"numericReplay":true}
+✔ ordinary internal default composition (decimal) (3011.975705ms)
+{"wire":"safe","fingerprint":"77e1a94ddcdb6a62113ff2a6b6bf42787670281ed73b5c2ede5b1042ec840606","state":[8,7,7,7,["unit-1","unit-2","unit-3","unit-4","unit-5","unit-6","unit-7","unit-8"],2,[[2,0,null]]],"replay":true,"numericReplay":true}
+✔ ordinary internal default composition (safe) (2910.123804ms)
+{"wire":"decimal","fingerprint":"1520bfec729b52cf2673cb0ffecd57de5ff9a537b2a2efa331bf49cdd10b6807","structureDigest":"5b64dd2ac5195d3be3998000bf9875f5820bd28b529d7aa07610e750740d7833","baselineBusinessDDL":[],"state":[[1,"-9999.99","0.75","1.25","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"],[2,"0.00","0.75","1.25","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"],[3,"1.23",null,"0.00","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"]],"mismatchCases":6,"unsupportedTypmods":4}
+✔ exact adopted numeric typmods, null and valid database defaults (decimal) (2614.26268ms)
+{"wire":"safe","fingerprint":"eea18902a1506cfa8605ba9cd61b376b8f5c1079e4cfad724b138e56ab5faaee","structureDigest":"1a3da98ee1ab607481a77d0d8456cdd667349e194b6127153f14ed029427ab07","baselineBusinessDDL":[],"state":[[1,"-9999.99","0.75","1.25","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"],[2,"0.00","0.75","1.25","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"],[3,"1.23",null,"0.00","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"]],"mismatchCases":6,"unsupportedTypmods":4}
+✔ exact adopted numeric typmods, null and valid database defaults (safe) (2388.252775ms)
+ℹ tests 25
+ℹ suites 0
+ℹ pass 24
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 81504.779258
+
+✖ failing tests:
+
+test at product/tests/ordinary-inspection-adoption-native.test.mjs:20:1
+✖ neutral inspection register uses existing UUID/default schema and installed consumer SDKs (1046.076426ms)
+  AssertionError [ERR_ASSERTION]: /opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node product/tools/build-sdk.mjs --out /tmp/aip-inspection-MG3wdq/sdk
+  
+  {"ok":false,"code":"SDK_TOOLCHAIN_MISSING","msg":"저장소 루트에서 npm ci --prefix product/sdk-toolchain 실행 후 SDK를 빌드하십시오"}
+  
+  
+  1 !== 0
+  
+      at run (file:///workspace/scratch/a5b0dbb5ae2c/aip-decimal-adoption-candidate-1231/product/tests/ordinary-inspection-adoption-native.test.mjs:32:12)
+      at TestContext.<anonymous> (file:///workspace/scratch/a5b0dbb5ae2c/aip-decimal-adoption-candidate-1231/product/tests/ordinary-inspection-adoption-native.test.mjs:93:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+
+ACTUAL INSPECTION FULL RERUN
+▶ neutral inspection register uses existing UUID/default schema and installed consumer SDKs
+  ✔ introspection finds UUID/FKs/defaults and does not invent public authority (140.060116ms)
+  ✔ adopt only metadata/views; exact replay does not change business schema (505.889827ms)
+  ✔ installed TypeScript and Python generation agree; immutable identity and missing CAS types reject (615.18354ms)
+  ✔ minimal runtime grants: lock refusal leaves no row; primary key column grants suffice (125.457878ms)
+  ✔ UUID created by database and optional DB defaults survive actual native transport (218.516444ms)
+  ✔ typed traversal returns related inspector's UUID and display value (51.770803ms)
+  ✔ same key replays exact UUID; changed request and duplicate daily inspection refused (228.97969ms)
+  ✔ public read by a different inspector does not authorize correction (239.939469ms)
+  ✔ anonymous inspection read is permitted but anonymous create is refused (320.744773ms)
+  ✔ server refuses forged author and unavailable instrument (138.844124ms)
+  ✔ direct server scalar bounds, Unicode length and protected DB defaults (350.033911ms)
+  ✔ partial correction changes severity but not note; audit/revision and timestamp (140.703851ms)
+  ✔ two concurrent corrections with one expected revision; one winner (120.08061ms)
+  ✔ second write unauthorized rolls back first correction byte-identically (171.507223ms)
+  ✔ instrument retirement hides all dependent records on filtered and general reads (252.856004ms)
+  ✔ committed response lost; installed SDK recovers once with same key (181.18063ms)
+  ✔ generated Python helper operates on same UUID row and revision (326.097665ms)
+  ✔ soft withdrawal denies unrelated user, retains source row, rejects later writes (249.763429ms)
+  ✔ adopted source DB default drift blocks writes and closes readiness (83.398495ms)
+✔ neutral inspection register uses existing UUID/default schema and installed consumer SDKs (7919.753957ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8094.297035
+
+
+ACTUAL CORRECTED BOUNDARY
+{"wire":"decimal","fingerprint":"1520bfec729b52cf2673cb0ffecd57de5ff9a537b2a2efa331bf49cdd10b6807","structureDigest":"7fe72c0d5f439944249d384966a9aa8d1a55ffd76ae0ef794df0172708224158","baselineBusinessDDL":[],"state":[[1,"-9999.99","0.75","1.25","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"],[2,"0.00","0.75","1.25","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"],[3,"1.23",null,"0.00","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"]],"mismatchCases":6,"unsupportedTypmods":4}
+✔ exact adopted numeric typmods, null and valid database defaults (decimal) (2618.642154ms)
+{"wire":"safe","fingerprint":"eea18902a1506cfa8605ba9cd61b376b8f5c1079e4cfad724b138e56ab5faaee","structureDigest":"e2227d97b13578a17512afc489a2f2c89916cacc74f0c605576e1998a8beb031","baselineBusinessDDL":[],"state":[[1,"-9999.99","0.75","1.25","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"],[2,"0.00","0.75","1.25","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"],[3,"1.23",null,"0.00","99999999999999999999999999999999999999","0.99999999999999999999999999999999999999"]],"mismatchCases":6,"unsupportedTypmods":4}
+✔ exact adopted numeric typmods, null and valid database defaults (safe) (2407.788019ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5494.755477
+
+
+ACTUAL GENERATOR COMPARISON
+workflow decimal ts 0d13580780f1d4a2f7ad4a88db146b315e16a77898470efa0180d533d498710c 6f322220f1ffe0e6b7dda7f32daa1adc71d2e236b45d63dea9917728a27f7fce exact
+workflow decimal python 0d13580780f1d4a2f7ad4a88db146b315e16a77898470efa0180d533d498710c 6d2e7a55f0895538e2b1e358edc7a5fe6246a7e1d2a77fff9617180beeb707e0 exact
+workflow safe ts 7286043e4e1bfaf1d102bb8dc3e3fe83bd606f585ea461373b961e2e9b3eecf3 b9c1988fee9d0d37a74a39585a0f8d4ab398eb6180b55331e4b287fee2a9dc46 exact
+workflow safe python 7286043e4e1bfaf1d102bb8dc3e3fe83bd606f585ea461373b961e2e9b3eecf3 bba49216f813e610425a92a1580b9248640472e9eda10c77ee34d8491a28ae6c exact
+domain decimal ts 1520bfec729b52cf2673cb0ffecd57de5ff9a537b2a2efa331bf49cdd10b6807 00baae1c4f78489f8a524e2f47d3ac8fdda5a02855b32a20e7713f86cce774a3 exact
+domain decimal python 1520bfec729b52cf2673cb0ffecd57de5ff9a537b2a2efa331bf49cdd10b6807 4672cc5d5c4c69a5d10fa2e70fc68ac810cfa5cdd0e8ebf47d4ec8ad06fb48ef exact
+domain safe ts eea18902a1506cfa8605ba9cd61b376b8f5c1079e4cfad724b138e56ab5faaee 07e2d135c96599bf66cc845cd04ff8bdcc17d5b84533fad808dc1360da8856f8 exact
+domain safe python eea18902a1506cfa8605ba9cd61b376b8f5c1079e4cfad724b138e56ab5faaee 71c316b6376cd3a8d2899c20b3938bc3b0f0ebc38001b218abf6a70cc5cf8af7 exact
+8/8 exact generated bytes and fingerprints; no bless
+
+
+ACTUAL SELECTED PARSER
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-execution/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+41 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+42 + [lints]
+43 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+41 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+42 + [lints]
+   |
+warning: `aip-execution` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-test-fault-proxy/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+11 ~ tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "time", "macros"] }
+12 + [lints]
+13 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+11 ~ tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "time", "macros"] }
+12 + [lints]
+   |
+warning: `aip-test-fault-proxy` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-migrate/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+30 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+31 + [lints]
+32 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+30 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+31 + [lints]
+   |
+warning: `aip-migrate` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-service/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+42 ~ hmac = "0.12.1"
+43 + [lints]
+44 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+42 ~ hmac = "0.12.1"
+43 + [lints]
+   |
+warning: `aip-service` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-test-support/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+15 ~ url = "2"
+16 + [lints]
+17 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+15 ~ url = "2"
+16 + [lints]
+   |
+warning: `aip-test-support` (manifest) generated 1 warning
+   Compiling aip-test-support v1.0.0 (/workspace/scratch/a5b0dbb5ae2c/aip-decimal-adoption-candidate-1231/crates/aip-test-support)
+   Compiling aip-migrate v1.0.0 (/workspace/scratch/a5b0dbb5ae2c/aip-decimal-adoption-candidate-1231/crates/aip-migrate)
+    Finished `test` profile [unoptimized] target(s) in 4.66s
+     Running unittests src/lib.rs (/tmp/aip-recovered-target-1231/debug/build/aip-migrate/cdc526577d768267/out/aip_migrate-cdc526577d768267)
+
+running 1 test
+test external::lock_order_tests::bounded_postgres_numeric_uses_the_exact_canonical_decimal_domain ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.00s
+
+
+
+FIRST CANDIDATE RUN, FIXTURE-ONLY SHADOW FAILURE
+{"wire":"decimal","profile":"managed","fingerprint":"0d13580780f1d4a2f7ad4a88db146b315e16a77898470efa0180d533d498710c","final":{"mixers":[[1,"2.40","1.25",1],[2,"0.01","0.01",7],[3,"9999.99","0.01",1],[4,"20.00","0.25",60]],"reservoir":"7.30","receipts":[["1",1,"2.50"],["3",1,"0.30"]],"journal":["chain","divided","scaled","transfer","transfer-divide"],"audits":6},"replayed":true}
+✔ ordinary exact numeric workflow managed (decimal) (1374.294678ms)
+{"wire":"decimal","profile":"adopted","fingerprint":"0d13580780f1d4a2f7ad4a88db146b315e16a77898470efa0180d533d498710c","final":{"mixers":[[1,"2.40","1.25",1],[2,"0.01","0.01",7],[3,"9999.99","0.01",1],[4,"20.00","0.25",60]],"reservoir":"7.30","receipts":[["1",1,"2.50"],["3",1,"0.30"]],"journal":["chain","divided","scaled","transfer","transfer-divide"],"audits":6},"replayed":true}
+✔ ordinary exact numeric workflow adopted (decimal) (1704.053871ms)
+{"wire":"safe","profile":"managed","fingerprint":"7286043e4e1bfaf1d102bb8dc3e3fe83bd606f585ea461373b961e2e9b3eecf3","final":{"mixers":[[1,"2.40","1.25",1],[2,"0.01","0.01",7],[3,"9999.99","0.01",1],[4,"20.00","0.25",60]],"reservoir":"7.30","receipts":[["1",1,"2.50"],["3",1,"0.30"]],"journal":["chain","divided","scaled","transfer","transfer-divide"],"audits":6},"replayed":true}
+✔ ordinary exact numeric workflow managed (safe) (1088.206763ms)
+{"wire":"safe","profile":"adopted","fingerprint":"7286043e4e1bfaf1d102bb8dc3e3fe83bd606f585ea461373b961e2e9b3eecf3","final":{"mixers":[[1,"2.40","1.25",1],[2,"0.01","0.01",7],[3,"9999.99","0.01",1],[4,"20.00","0.25",60]],"reservoir":"7.30","receipts":[["1",1,"2.50"],["3",1,"0.30"]],"journal":["chain","divided","scaled","transfer","transfer-divide"],"audits":6},"replayed":true}
+✔ ordinary exact numeric workflow adopted (safe) (1590.934181ms)
+✖ exact adopted numeric typmods, null and valid database defaults (decimal) (237.060936ms)
+✖ exact adopted numeric typmods, null and valid database defaults (safe) (275.091978ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 4
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6565.881912
+
+✖ failing tests:
+
+test at product/tests/ordinary-pg-decimal-adoption-domain-native.test.mjs:45:38
+✖ exact adopted numeric typmods, null and valid database defaults (decimal) (237.060936ms)
+  ReferenceError [Error]: Cannot access 'created' before initialization
+      at TestContext.<anonymous> (file:///workspace/scratch/a5b0dbb5ae2c/aip-decimal-adoption-candidate-1231/product/tests/ordinary-pg-decimal-adoption-domain-native.test.mjs:57:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3)
+
+test at product/tests/ordinary-pg-decimal-adoption-domain-native.test.mjs:45:38
+✖ exact adopted numeric typmods, null and valid database defaults (safe) (275.091978ms)
+  ReferenceError [Error]: Cannot access 'created' before initialization
+      at TestContext.<anonymous> (file:///workspace/scratch/a5b0dbb5ae2c/aip-decimal-adoption-candidate-1231/product/tests/ordinary-pg-decimal-adoption-domain-native.test.mjs:57:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+
+
+FIRST CANDIDATE OWNED NAMESPACE RESIDUE BEFORE DISPOSABLE CLUSTER STOP
+2
+
+
+PARSER BUILD GUARD REFUSAL WITHOUT EXPLICIT DB
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-execution/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+41 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+42 + [lints]
+43 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+41 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+42 + [lints]
+   |
+warning: `aip-execution` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-test-fault-proxy/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+11 ~ tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "time", "macros"] }
+12 + [lints]
+13 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+11 ~ tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "time", "macros"] }
+12 + [lints]
+   |
+warning: `aip-test-fault-proxy` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-migrate/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+30 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+31 + [lints]
+32 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+30 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+31 + [lints]
+   |
+warning: `aip-migrate` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-service/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+42 ~ hmac = "0.12.1"
+43 + [lints]
+44 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+42 ~ hmac = "0.12.1"
+43 + [lints]
+   |
+warning: `aip-service` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-test-support/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+15 ~ url = "2"
+16 + [lints]
+17 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+15 ~ url = "2"
+16 + [lints]
+   |
+warning: `aip-test-support` (manifest) generated 1 warning
+   Compiling tokio v1.53.3
+   Compiling once_cell v1.21.4
+   Compiling futures-util v0.3.34
+   Compiling rustls v0.23.46
+   Compiling smallvec v1.16.2
+   Compiling icu_normalizer v2.3.0
+   Compiling tracing-core v0.1.36
+   Compiling hyper v1.11.1
+   Compiling tracing v0.1.44
+   Compiling idna_adapter v1.2.2
+   Compiling uuid v1.26.1
+   Compiling tokio-rustls v0.26.6
+   Compiling percent-encoding v2.3.2
+   Compiling ipnet v2.12.2
+   Compiling num-traits v0.2.19
+   Compiling hyper-util v0.1.21
+   Compiling tower v0.5.3
+   Compiling form_urlencoded v1.2.3
+   Compiling postgres-types v0.2.14
+   Compiling idna v1.1.0
+   Compiling tokio-util v0.7.19
+   Compiling getrandom v0.3.4
+   Compiling hyper-rustls v0.27.10
+   Compiling tokio-postgres v0.7.18
+   Compiling url v2.5.9
+   Compiling tower-http v0.6.11
+   Compiling reqwest v0.12.28
+   Compiling aip-crypto v1.0.0 (/workspace/scratch/a5b0dbb5ae2c/aip-decimal-adoption-candidate-1231/crates/aip-crypto)
+   Compiling aip-test-support v1.0.0 (/workspace/scratch/a5b0dbb5ae2c/aip-decimal-adoption-candidate-1231/crates/aip-test-support)
+   Compiling aip-execution v1.0.0 (/workspace/scratch/a5b0dbb5ae2c/aip-decimal-adoption-candidate-1231/crates/aip-execution)
+   Compiling chrono v0.4.45
+error: failed to run custom build command for `aip-test-support v1.0.0 (/workspace/scratch/a5b0dbb5ae2c/aip-decimal-adoption-candidate-1231/crates/aip-test-support)`
+
+Caused by:
+  process didn't exit successfully: `/tmp/aip-recovered-target-1231/debug/build/aip-test-support/994eb020e9f41a34/out/build_script_build` (exit status: 101)
+  --- stdout
+  cargo:rerun-if-env-changed=AIP_TEST_DATABASE_URL
+  cargo:rerun-if-env-changed=AIP_TEST_ADMIN_URL
+  cargo:rerun-if-env-changed=PGHOST
+  cargo:rerun-if-env-changed=PGPORT
+  cargo:rerun-if-env-changed=PGDATABASE
+  cargo:rerun-if-env-changed=PGUSER
+  cargo:rerun-if-env-changed=PGPASSWORD
+  cargo:rerun-if-env-changed=PGSERVICE
+  cargo:rerun-if-env-changed=PGSERVICEFILE
+  cargo:rerun-if-env-changed=AIP_TEST_NO_DB
+
+  --- stderr
+
+  thread 'main' (441) panicked at crates/aip-test-support/build.rs:18:9:
+  AIP_TEST_DATABASE_URL is required; refusing PostgreSQL defaults
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+warning: build failed, waiting for other jobs to finish...
+
+
+PARSER COMPILE GUARD REFUSAL PURE-ONLY MODE
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-execution/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+41 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+42 + [lints]
+43 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+41 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+42 + [lints]
+   |
+warning: `aip-execution` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-test-fault-proxy/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+11 ~ tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "time", "macros"] }
+12 + [lints]
+13 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+11 ~ tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "time", "macros"] }
+12 + [lints]
+   |
+warning: `aip-test-fault-proxy` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-migrate/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+30 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+31 + [lints]
+32 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+30 ~ aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+31 + [lints]
+   |
+warning: `aip-migrate` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-service/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+42 ~ hmac = "0.12.1"
+43 + [lints]
+44 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+42 ~ hmac = "0.12.1"
+43 + [lints]
+   |
+warning: `aip-service` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/aip-test-support/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+15 ~ url = "2"
+16 + [lints]
+17 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+15 ~ url = "2"
+16 + [lints]
+   |
+warning: `aip-test-support` (manifest) generated 1 warning
+   Compiling aip-test-support v1.0.0 (/workspace/scratch/a5b0dbb5ae2c/aip-decimal-adoption-candidate-1231/crates/aip-test-support)
+   Compiling tokio-postgres-rustls v0.14.0
+   Compiling spike-v2-read v0.0.0 (/workspace/scratch/a5b0dbb5ae2c/aip-decimal-adoption-candidate-1231/engine/aip-read)
+   Compiling aip-migrate v1.0.0 (/workspace/scratch/a5b0dbb5ae2c/aip-decimal-adoption-candidate-1231/crates/aip-migrate)
+error: AIP_TEST_DATABASE_URL is required; refusing PostgreSQL defaults
+    --> crates/aip-migrate/src/lib.rs:1934:19
+     |
+1934 |         let url = aip_test_support::test_database_url!();
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: this error originates in the macro `env` which comes from the expansion of the macro `aip_test_support::test_database_url` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: AIP_TEST_DATABASE_URL is required; refusing PostgreSQL defaults
+    --> crates/aip-migrate/src/lib.rs:2308:19
+     |
+2308 |         let url = aip_test_support::test_database_url!();
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: this error originates in the macro `env` which comes from the expansion of the macro `aip_test_support::test_database_url` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: could not compile `aip-migrate` (lib test) due to 2 previous errors

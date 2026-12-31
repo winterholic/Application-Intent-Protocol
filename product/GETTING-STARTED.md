@@ -352,6 +352,8 @@ aip service provision --config service.json                                    #
 aip service principal --config service.json bind --subject user-1 --actor 1    # 토큰의 사용자와 customers.id = 1을 연결한다
 ```
 
+기존 PostgreSQL의 `numeric(p,s)`는 동일한 `Decimal(p,s)`로 introspect·채택한다(정확히 같은 precision/scale, 기존 허용 범위 `1 ≤ p ≤ 38`, `0 ≤ s ≤ p`, nullable 일치). 무제한 `numeric`, 음수 scale, precision을 넘는 scale 및 다른 typmod의 자동 변환은 거절한다. 유효한 기존 DB default의 생략·명시 null 처리는 기존 계약 그대로이고, 이 매핑은 원본 데이터의 정제·변경이나 암호화 타입 지원 확대가 아니다. [실제 검증](../plan-docs/1.0-product-standard/evidence/DATA-01-PG-Decimal-adoption-and-numeric-workflow-2026-12-31.md).
+
 이후 `gen`, `serve`, 호출은 4~5단계와 같다. `Orders.cancel`을 호출하면 `shop_legacy.orders`의 행이 직접 바뀐다. 다른 고객의 주문은 정책 때문에 읽히지도 바뀌지도 않는다. `serve`는 `adopt-external` 뒤 기존 테이블의 열 기본값이나 구조가 달라지면 기동을 거부한다. 운영에서는 `serve`가 쓰는 DB 역할과 `adopt-external`을 실행하는 migration 역할을 나눈다([DB 역할](DATABASE-ROLES.md)). 정의를 바꿔 다시 배포하는 절차는 [변경 배포](OPERATIONS.md#변경-배포와-기존-데이터-이관)를 따른다.
 
 ## 정리하고 다음으로
