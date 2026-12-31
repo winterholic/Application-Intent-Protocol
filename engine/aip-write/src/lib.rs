@@ -815,6 +815,7 @@ async fn update(
     };
     let mut sets = vec![];
     let mut term_guards = vec![];
+    let mut source_text_ranges = vec![];
     for (f, v) in t["to"].as_object().unwrap() {
         let col = column(facts, res, f).unwrap();
         if let Some(delta) = v.get("increment") {
@@ -839,7 +840,11 @@ async fn update(
             }
             continue;
         }
-        sets.push(format!("{col} = {}", cx.value(v, &env).map_err(internal)?));
+        let value = cx.value(v, &env).map_err(internal)?;
+        if let Some(check) = source_text_range_violation(facts, res, f, v, &value)? {
+            source_text_ranges.push(check);
+        }
+        sets.push(format!("{col} = {value}"));
     }
     if let Some(input) = input {
         for (field, src) in &input.values {
@@ -874,9 +879,32 @@ async fn update(
     // 검사식이 NULL(판정 불가)이면 거절 쪽으로 읽는다. 위의 `IS NULL` 항이 주된 방어이고 이것은 NULL이 행 읽기에서 터지지 않게 하는 안전망이다.
     ranged.extend(term_guards);
     let out_of_range = if ranged.is_empty() { "FALSE".to_string() } else { format!("COALESCE(({}), TRUE)", ranged.join(" OR ")) };
+    // The source rows have already been judged and locked. Evaluate the
+    // uncoerced Text values within this same statement and exact predicate;
+    // all writes (including audit) are suppressed on any invalid source.
+    let (source_cte, source_gate, source_invalid) = if source_text_ranges.is_empty() {
+        (String::new(), "", "")
+    } else {
+        (
+            format!(
+                "aip_copy_check AS MATERIALIZED (SELECT t.id, COALESCE(({}), TRUE) AS invalid FROM {} t WHERE t.id = ANY({ip}) AND {from}), ",
+                source_text_ranges.join(" OR "),
+                table(res)
+            ),
+            " AND NOT EXISTS (SELECT 1 FROM aip_copy_check WHERE invalid)",
+            " UNION ALL SELECT id, TRUE FROM aip_copy_check WHERE invalid",
+        )
+    };
     let audit_table = AUDIT_TABLE.read().map_err(|_| internal("감사 테이블 잠금"))?.clone();
     let up = match audit_table {
-        None => format!("UPDATE {} t SET {} WHERE t.id = ANY({ip}) AND {from} RETURNING t.id, {out_of_range}", table(res), sets.join(", ")),
+        None if source_text_ranges.is_empty() => {
+            format!("UPDATE {} t SET {} WHERE t.id = ANY({ip}) AND {from} RETURNING t.id, {out_of_range}", table(res), sets.join(", "))
+        }
+        None => format!(
+            "WITH {source_cte}changed AS (UPDATE {} t SET {} WHERE t.id = ANY({ip}) AND {from}{source_gate} RETURNING t.id, {out_of_range} AS out_of_range) SELECT id, out_of_range FROM changed{source_invalid}",
+            table(res),
+            sets.join(", ")
+        ),
         Some(audit) => {
             // Keep both aliases in RETURNING scope. The self-join reads the
             // old tuple; t is the updated tuple. Project only redacted JSON
@@ -918,11 +946,11 @@ async fn update(
             let transition = cx.params.bind(Some(tr.to_string()), "text");
             let (acols, avals) = audit_columns(knobs.delegation.as_ref(), res, tr, |v, ty| cx.params.bind(v, ty));
             format!(
-                "WITH changed AS (UPDATE {table} t SET {sets} FROM {table} aip_p \
-                 WHERE t.id = aip_p.id AND t.id = ANY({ip}) AND {from} RETURNING t.id, {out_of_range} AS out_of_range, {before} AS before, {after} AS after), \
+                "WITH {source_cte}changed AS (UPDATE {table} t SET {sets} FROM {table} aip_p \
+                 WHERE t.id = aip_p.id AND t.id = ANY({ip}) AND {from}{source_gate} RETURNING t.id, {out_of_range} AS out_of_range, {before} AS before, {after} AS after), \
                  recorded AS (INSERT INTO {audit}(actor_id, via, request_key, resource, transition, target_id, before, after{acols}) \
                  SELECT {actor}, {via}, {key}, {resource}, {transition}, id, before, after{avals} FROM changed) \
-                 SELECT id, out_of_range FROM changed",
+                 SELECT id, out_of_range FROM changed{source_invalid}",
                 table = table(res),
                 sets = sets.join(", "),
                 before = snapshot("aip_p"),
@@ -1204,6 +1232,7 @@ async fn effects(
             let mut sets = vec![];
             // Check existing bounded Int results and ordinary copied Text in the same statement.
             let mut ranged = vec![];
+            let mut source_text_ranges = vec![];
             let mut ranged_fields = std::collections::BTreeSet::<String>::new();
             for (f, v) in e["values"].as_object().unwrap() {
                 let col = column(facts, target, f).unwrap();
@@ -1227,7 +1256,11 @@ async fn effects(
                     }
                     continue;
                 }
-                sets.push(format!("{col} = {}", cx.value(v, &value_env).map_err(internal)?));
+                let value = cx.value(v, &value_env).map_err(internal)?;
+                if let Some(check) = source_text_range_violation(facts, target, f, v, &value)? {
+                    source_text_ranges.push(check);
+                }
+                sets.push(format!("{col} = {value}"));
             }
             let out_of_range = if ranged.is_empty() { "FALSE".to_string() } else { format!("COALESCE(({}), TRUE)", ranged.join(" OR ")) };
             let ip = cx.params.bind(Some(id_array(effect_change)), id_array_cast(facts, res));
@@ -1269,12 +1302,26 @@ async fn effects(
             } else {
                 format!("{} t", table(res))
             };
-            let sql = format!(
-                "UPDATE {} u SET {} FROM {from_source} WHERE t.id = ANY({ip}) AND {} RETURNING t.id, u.id, {out_of_range}",
-                table(target),
-                sets.join(", "),
-                conds.join(" AND ")
-            );
+            let conds = conds.join(" AND ");
+            let sql = if source_text_ranges.is_empty() {
+                format!(
+                    "UPDATE {} u SET {} FROM {from_source} WHERE t.id = ANY({ip}) AND {conds} RETURNING t.id, u.id, {out_of_range}",
+                    table(target),
+                    sets.join(", ")
+                )
+            } else {
+                // The same exact authorized, locked parent/child pairs and
+                // optional pre-transition snapshot feed both the guard and DML.
+                format!(
+                    "WITH aip_copy_check AS MATERIALIZED (SELECT t.id AS parent_id, u.id AS child_id, COALESCE(({}), TRUE) AS invalid FROM {} u CROSS JOIN {from_source} WHERE t.id = ANY({ip}) AND {conds}), \
+                     changed AS (UPDATE {} u SET {} FROM {from_source} WHERE t.id = ANY({ip}) AND {conds} AND NOT EXISTS (SELECT 1 FROM aip_copy_check WHERE invalid) RETURNING t.id, u.id, {out_of_range}) \
+                     SELECT * FROM changed UNION ALL SELECT parent_id, child_id, TRUE FROM aip_copy_check WHERE invalid",
+                    source_text_ranges.join(" OR "),
+                    table(target),
+                    table(target),
+                    sets.join(", ")
+                )
+            };
             let params = cx.params.values.clone();
             let updated = typed_query(tx, sql.as_str(), &params).await.map_err(|e| write_err("전이 효과", e))?;
             // 하나라도 범위를 벗어나면 전체 트랜잭션이 롤백된다.
@@ -1387,10 +1434,15 @@ async fn effects(
             }
             let (mut cols, mut vals) = (vec![], vec![]);
             let mut ranged = vec![];
+            let mut source_text_ranges = vec![];
             for (f, v) in e["values"].as_object().unwrap() {
                 cols.push(column(facts, target, f).unwrap());
                 create_effect_numeric_input(facts, target, f, v, input)?;
-                vals.push(cx.value(v, &env).map_err(internal)?);
+                let value = cx.value(v, &env).map_err(internal)?;
+                if let Some(check) = source_text_range_violation(facts, target, f, v, &value)? {
+                    source_text_ranges.push(check);
+                }
+                vals.push(value);
                 if let Some(check) = assignment_range_violation(facts, target, f, "u", v)? {
                     ranged.push(check);
                 }
@@ -1400,7 +1452,20 @@ async fn effects(
             // zero-column SELECT. Omit the column list, not the source rows:
             // PostgreSQL then assigns defaults once per changed parent.
             let insert_cols = if cols.is_empty() { String::new() } else { format!(" ({})", cols.join(", ")) };
-            if ranged.is_empty() {
+            if !source_text_ranges.is_empty() {
+                check_created_ranges = true;
+                format!(
+                    "WITH aip_copy_check AS MATERIALIZED (SELECT COALESCE(({}), TRUE) AS invalid FROM {} t WHERE t.id = ANY({ip})), \
+                     inserted AS (INSERT INTO {} AS u{insert_cols} SELECT {} FROM {} t WHERE t.id = ANY({ip}) AND NOT EXISTS (SELECT 1 FROM aip_copy_check WHERE invalid) RETURNING COALESCE(({}), TRUE) AS out_of_range) \
+                     SELECT out_of_range FROM inserted UNION ALL SELECT TRUE FROM aip_copy_check WHERE invalid",
+                    source_text_ranges.join(" OR "),
+                    table(res),
+                    table(target),
+                    vals.join(", "),
+                    table(res),
+                    ranged.join(" OR ")
+                )
+            } else if ranged.is_empty() {
                 format!("INSERT INTO {}{insert_cols} SELECT {} FROM {} t WHERE t.id = ANY({ip})", table(target), vals.join(", "), table(res))
             } else {
                 check_created_ranges = true;
@@ -1836,8 +1901,58 @@ async fn create_row_with_conflict(
     } else {
         (" AS u", format!(", COALESCE(({}), TRUE) AS aip_copy_range_violation", copy_ranges.join(" OR ")), ", aip_copy_range_violation")
     };
+    let source_text_ranges = values
+        .iter()
+        .filter_map(|(field, value)| match value {
+            Src::Item { path, .. } => Some(
+                column(facts, target, field)
+                    .ok_or_else(|| internal("Text copy source column missing"))
+                    .and_then(|column| source_text_range_violation(facts, target, field, path, &format!("v.{column}"))),
+            ),
+            _ => None,
+        })
+        .collect::<Result<Vec<_>, Reject>>()?
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
     let audit = if has_id { create_audit_clause(facts, target, caller, knobs, &mut cx)? } else { CreateAudit::default() };
-    let sql = if audit.recorded.is_empty() {
+    let sql = if !source_text_ranges.is_empty() {
+        // The materialized candidate retains the raw logical Text value
+        // before PostgreSQL coerces it to a physical varchar column.
+        // Managed allow is final. For external storage only a provably
+        // row-independent allow is final before insertion; otherwise retain
+        // the existing persisted-row authorization before judging this flag.
+        let reject_early = !external || (has_id && row_independent_copy_allow(facts, &ec["allow"]));
+        let gate = if reject_early { " WHERE NOT v.aip_source_invalid" } else { "" };
+        let projection = cols.iter().map(|c| format!("v.{c}")).collect::<Vec<_>>().join(", ");
+        let candidate = format!(
+            "aip_copy_candidate AS MATERIALIZED (SELECT {projection}, COALESCE(({}), TRUE) AS aip_source_invalid FROM (SELECT {}{from}) v WHERE {allow})",
+            source_text_ranges.join(" OR "),
+            exprs.join(", ")
+        );
+        let inserted = if audit.recorded.is_empty() {
+            format!(
+                "INSERT INTO {}{insert_alias}{insert_cols}{overriding} SELECT {projection} FROM aip_copy_candidate v{gate} RETURNING {returning} AS id{copy_returning}",
+                table(target)
+            )
+        } else {
+            format!(
+                "INSERT INTO {}{insert_alias}{insert_cols}{overriding} SELECT {projection} FROM aip_copy_candidate v{gate} RETURNING u.id{}{copy_returning}",
+                table(target),
+                audit.returning
+            )
+        };
+        let rejected = if reject_early {
+            let cast = if has_id { id_kind(facts, target) } else { "integer" };
+            format!(" UNION ALL SELECT NULL::{cast}, TRUE, TRUE FROM aip_copy_candidate WHERE aip_source_invalid")
+        } else {
+            String::new()
+        };
+        format!(
+            "WITH {candidate}, inserted AS ({inserted}){} SELECT id, (aip_copy_range_violation OR (SELECT aip_source_invalid FROM aip_copy_candidate)), FALSE FROM inserted{rejected}",
+            audit.recorded
+        )
+    } else if audit.recorded.is_empty() {
         format!(
             "INSERT INTO {}{insert_alias}{insert_cols}{overriding} SELECT {} FROM (SELECT {}{from}) v WHERE {allow} RETURNING {returning}{copy_returning}",
             table(target),
@@ -1860,6 +1975,11 @@ async fn create_row_with_conflict(
     let rows = typed_query(tx, sql.as_str(), &params).await.map_err(|e| write_err("생성", e))?;
     if rows.len() != 1 {
         return rej("WIRE.FORBIDDEN", format!("`{target}` 생성 권한 없음"));
+    }
+    if !source_text_ranges.is_empty() && rows[0].get::<_, bool>(2) {
+        // Only the final managed/row-independent allow can produce this
+        // synthetic rejection row; no insert or audit took place.
+        return rej("WIRE.BAD_VALUE", "복사한 생성 값이 선언된 필드 범위를 벗어남");
     }
     let id = has_id.then(|| rows[0].get::<_, EntityId>(0));
     if external {
@@ -2218,13 +2338,18 @@ pub fn create_effect_numeric_input(
 // PostgreSQL char_length agrees with the Unicode scalar count of our validated
 // Text literals. Scope Text to a declarative path and an unprotected target;
 // literal/default/patch/opaque sealed storage keep their existing contracts.
+fn ordinary_dynamic_text(facts: &Value, resource: &str, field: &str, expression: &Value) -> bool {
+    let descriptor = &facts["resources"][resource]["fields"][field];
+    matches!(descriptor["ty"].as_str(), Some("Text" | "Text?"))
+        && expression.get("path").is_some()
+        && descriptor.get("encrypted").is_none()
+        && facts["resources"][resource]["fieldRead"][field].is_null()
+}
+
 fn assignment_range_violation(facts: &Value, resource: &str, field: &str, alias: &str, expression: &Value) -> Result<Option<String>, Reject> {
     let descriptor = &facts["resources"][resource]["fields"][field];
     let ty = descriptor["ty"].as_str().unwrap_or("");
-    let text = matches!(ty, "Text" | "Text?")
-        && expression.get("path").is_some()
-        && descriptor.get("encrypted").is_none()
-        && facts["resources"][resource]["fieldRead"][field].is_null();
+    let text = ordinary_dynamic_text(facts, resource, field, expression);
     if !matches!(ty, "Int" | "Int?") && !text {
         return Ok(None);
     }
@@ -2243,9 +2368,43 @@ fn assignment_range_violation(facts: &Value, resource: &str, field: &str, alias:
     Ok(Some(format!("COALESCE({value} NOT BETWEEN {lo} AND {hi}, {})", if null_is_invalid { "TRUE" } else { "FALSE" })))
 }
 
+// Check the same declared plain dynamic Text domain on the source expression,
+// before physical assignment coercion can truncate or reject it.
+fn source_text_range_violation(facts: &Value, resource: &str, field: &str, expression: &Value, value: &str) -> Result<Option<String>, Reject> {
+    if !ordinary_dynamic_text(facts, resource, field, expression) {
+        return Ok(None);
+    }
+    let descriptor = &facts["resources"][resource]["fields"][field];
+    let range = &descriptor["range"];
+    if range.is_null() {
+        return Ok(None);
+    }
+    let (Some(lo), Some(hi)) = (range[0].as_i64(), range[1].as_i64()) else {
+        return Err(internal("텍스트 범위 형식 오류"));
+    };
+    let null_is_invalid = descriptor["ty"] == "Text";
+    Ok(Some(format!("COALESCE(char_length({value}) NOT BETWEEN {lo} AND {hi}, {})", if null_is_invalid { "TRUE" } else { "FALSE" })))
+}
+
+// External insert authorization is re-evaluated on the stored row. Only a
+// constant or bare numeric actor-null comparison is provably independent of
+// row values, defaults, predicate/exists reads, and physical insert coercion.
+fn row_independent_copy_allow(facts: &Value, allow: &Value) -> bool {
+    if allow.get("lit").is_some_and(Value::is_boolean) {
+        return true;
+    }
+    if !matches!(allow["cmp"].as_str(), Some("=" | "!=")) {
+        return false;
+    }
+    let bare_actor = |value: &Value| value["path"]["root"] == "actor" && value["path"]["segs"].as_array().is_some_and(Vec::is_empty);
+    let actor_null = (bare_actor(&allow["l"]) && allow["r"].get("lit") == Some(&Value::Null))
+        || (bare_actor(&allow["r"]) && allow["l"].get("lit") == Some(&Value::Null));
+    actor_null && facts["actor"].as_str().is_some_and(|actor| id_kind(facts, actor) == "bigint")
+}
+
 #[cfg(test)]
 mod assignment_range_tests {
-    use super::assignment_range_violation;
+    use super::{assignment_range_violation, row_independent_copy_allow, source_text_range_violation};
     use serde_json::json;
 
     #[test]
@@ -2284,6 +2443,40 @@ mod assignment_range_tests {
         for field in ["opaque", "protected"] {
             assert_eq!(assignment_range_violation(&facts, "Item", field, "t", &path).unwrap(), None);
         }
+        assert_eq!(
+            source_text_range_violation(&facts, "Item", "label", &path, "t.source").unwrap().as_deref(),
+            Some("COALESCE(char_length(t.source) NOT BETWEEN 1 AND 10, TRUE)")
+        );
+        assert_eq!(
+            source_text_range_violation(&facts, "Item", "memo", &path, "v.memo").unwrap().as_deref(),
+            Some("COALESCE(char_length(v.memo) NOT BETWEEN 1 AND 3, FALSE)")
+        );
+        for field in ["amount", "unbounded", "opaque", "protected"] {
+            assert_eq!(source_text_range_violation(&facts, "Item", field, &path, "t.source").unwrap(), None);
+        }
+        assert_eq!(source_text_range_violation(&facts, "Item", "label", &literal, "$1::text").unwrap(), None);
+    }
+
+    #[test]
+    fn early_external_copy_guard_requires_provably_row_independent_allow() {
+        let facts = json!({"actor":"Actor","resources":{"Actor":{"idKind":"bigint","fields":{"id":{"ty":"Id<Actor>"}}}}});
+        let actor = json!({"path":{"root":"actor","segs":[]}});
+        let null = json!({"lit":null});
+        assert!(row_independent_copy_allow(&facts, &json!({"lit":true})));
+        assert!(row_independent_copy_allow(&facts, &json!({"lit":false})));
+        assert!(row_independent_copy_allow(&facts, &json!({"cmp":"!=","l":actor,"r":null})));
+        assert!(row_independent_copy_allow(&facts, &json!({"cmp":"=","l":null,"r":actor})));
+        for allow in [
+            json!({"cmp":"!=","l":{"path":{"root":"this","segs":["title"]}},"r":{"lit":"abc"}}),
+            json!({"cmp":"=","l":{"path":{"root":"this","segs":["priority"]}},"r":{"lit":1}}),
+            json!({"exists":"Item","where":{"lit":true}}),
+            json!({"call":"named","args":[]}),
+            json!({"cmp":"!=","l":{"path":{"root":"actor","segs":["name"]}},"r":{"lit":null}}),
+        ] {
+            assert!(!row_independent_copy_allow(&facts, &allow));
+        }
+        let uuid = json!({"actor":"Actor","resources":{"Actor":{"idKind":"uuid","fields":{"id":{"ty":"Id<Actor>"}}}}});
+        assert!(!row_independent_copy_allow(&uuid, &json!({"cmp":"!=","l":actor,"r":null})));
     }
 }
 
