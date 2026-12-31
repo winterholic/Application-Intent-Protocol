@@ -3,7 +3,10 @@
 // infer support for a conflict-driven internal create or broaden permissions.
 import assert from "node:assert/strict";
 import {after,test} from "node:test";
-import {cleanupTemp,startFixture} from "../test-support/service-fixture.mjs";
+import {binary,cleanupTemp,startFixture} from "../test-support/service-fixture.mjs";
+import {spawnSync} from "node:child_process";
+import {join} from "node:path";
+import {source as upsertReceiptSource} from "./fixtures/ordinary-upsert-receipt-source.mjs";
 import {pythonRun,sdkEntry,tsClient} from "./final-support.mjs";
 const definition=`
 resource Stockkeeper { fields { id: Id } rows read when true }
@@ -87,5 +90,35 @@ print(json.dumps({"upsert":replay,"record":replay_record,"rows":rows}))
   assert.equal(py.upsert.replayed,true);assert.equal(py.upsert.outcome,"updated");assert.equal(py.record.replayed,true);
   assert.deepEqual(py.rows.map(x=>x.delta).sort(),[1,2]);assert.deepEqual(state(),afterDirect);
   console.log(JSON.stringify({wire,rejected:[hidden.code,foreign.code,atomic.code,rejectedRecord.code,badDirect.code],created,updated,recorded,partial:separate,final:state(),replays:[py.upsert.replayed,py.record.replayed]}));
+ }finally{await f.stop();}
+});
+
+for(const wire of ["decimal","safe"])test("ordinary typed Python upsert receipts retain existing natural-key behavior ("+wire+")",{timeout:120000},async()=>{
+ const f=await startFixture({definition:upsertReceiptSource,seed:"INSERT INTO ${S}.keeper(id) VALUES(1);",wire,actors:{alice:1},sdkImport:sdkEntry});
+ try{
+  const generated=spawnSync(binary,["service","gen",f.appPath,"--wire",wire,"--lang","python","--write-requests","--binding-import","binding","--out",join(f.dir,"write.py")],{encoding:"utf8",timeout:30000});
+  assert.equal(generated.status,0,generated.stdout+generated.stderr);
+  assert.equal(JSON.parse(generated.stdout).fingerprint,f.fingerprint);
+  const result=pythonRun(f,`
+import write
+keeper=1 if binding.ID_WIRE=="safe-number-v13" else "1"
+values={"keeper":keeper,"code":"stock","quantity":4}
+update={"input":{"delta":2}}
+records=[]
+for helper, resource in [(write.upsert_inventory_bin,"InventoryBin"),(write.upsert_archive_bin,"ArchiveBin")]:
+    first=helper(client,values,update,key=resource+"-created")
+    assert first["ok"] and first["outcome"]=="created" and first["id"]==first["created"]
+    second=helper(client,values,update,key=resource+"-updated")
+    assert second["ok"] and second["outcome"]=="updated" and second["id"]==first["id"] and second["changed"]==[first["id"]]
+    replay=helper(client,values,update,key=resource+"-updated")
+    assert replay["replayed"] and replay["id"]==first["id"]
+    assert client.pending()==[]
+    records.append([first,second,replay])
+print(json.dumps(records))
+`,{token:"alice"});
+  assert.equal(typeof result[0][0].id,wire==="safe"?"number":"string");
+  assert.match(result[1][0].id,/^[0-9a-f-]{36}$/u);
+  const sql="SELECT json_build_array((SELECT json_agg(json_build_array(id::text,code,quantity)) FROM ${S}.inventory_bin),(SELECT json_agg(json_build_array(id::text,code,quantity)) FROM ${S}.archive_bin))";
+  assert.deepEqual(JSON.parse(f.sql(sql)),[[[String(result[0][0].id),"stock",6]],[[result[1][0].id,"stock",6]]]);
  }finally{await f.stop();}
 });

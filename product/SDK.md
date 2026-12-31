@@ -632,13 +632,35 @@ The TypeScript opt-in still uses its existing bundle validator and has not
 closed the separate null-on-id-bearing-receipt gap. No default binding output
 or dynamic `Client.create` receipt contract is changed.
 
-This helper is available only for resources with exposed affected direct
+The same explicit Python `--write-requests` generator also emits
+`upsert_<resource>` for each exposed natural-key upsert. For example, with
+an existing declared `InventoryBin` using `keeper, code` and the declared
+conflict input `delta`, import the opt-in helper instead of the normal one:
+
+```python
+from writes import upsert_inventory_bin
+receipt = upsert_inventory_bin(client,
+    {"keeper": keeper_id, "code": "stock", "quantity": 4},
+    {"input": {"delta": 2}}, key="stock-upsert")
+```
+
+This reuses the normal generated request/result types; it makes no claim
+about new request typing, default omission or upsert capability. The helper
+validates the declared `Id` wire or `Uuid` on both `created` and `updated`
+receipts before accepting a definitive result. A malformed receipt keeps the
+same pending key for status and replay, as with the opt-in create helper.
+Regenerate the local sidecar using the matching SDK wheel. The local
+create-only request catalog, existing TypeScript sidecar, and unaffected
+Python sidecars without an exposed upsert are unchanged. Normal generated
+upsert and dynamic `Client.upsert` retain their historical receipt checks.
+
+The create helper is available only for resources with exposed affected direct
 create fields. It preserves required vs omitted vs explicit nullable values;
 the server still decides validity, authorization and defaults, including all
 existing database-owned default behavior. Time/Url use their existing string
 wire types. No default/canonical binding bytes or fingerprints, normal SDK
 wire shape, public permissions, compose/upsert capability, or database default
-authority change. Use the normal binding for unaffected operations. The local
+authority change. For other unaffected operations, use the normal binding. The local
 `aip-ordinary-write-sidecar/1` option is mutually exclusive with
 `--aggregate-requests` and `--read-only`; `--binding-import` is required. This
 is an explicit compatibility-preserving authoring surface, not a claim that

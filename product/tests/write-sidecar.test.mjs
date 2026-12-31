@@ -6,6 +6,7 @@ import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {test} from "node:test";
 import {source} from "./fixtures/ordinary-write-sidecar-source.mjs";
+import {source as upsertSource} from "./fixtures/ordinary-upsert-receipt-source.mjs";
 const root=resolve(import.meta.dirname,"../..");
 const binary=resolve(process.env.AIP_BIN || resolve(root,process.env.CARGO_TARGET_DIR || "target","debug/aip"));
 const baseline=process.env.AIP_BASELINE_BIN;
@@ -240,5 +241,86 @@ for resource, invalid, valid in [("Ticket",wrong,integer),("Ticket",None,integer
   const checked=`from typing import Literal\nfrom write import OrdinaryCreateResult\ndef validate(reply: OrdinaryCreateResult) -> None:\n    if reply["ok"]:\n        for row in reply["created"]:\n            if row["resource"] == "FolderLink":\n                empty: None = row["id"]\n`;
   writeFileSync(join(dir,"identity_type.py"),checked);
   ok(invoke(mypy[0],[...mypy.slice(1),"--strict","--follow-imports=silent","--no-incremental","--cache-dir",join(dir,"mypy-cache"),"binding.py","write.py","identity_type.py"],dir,{MYPYPATH:pythonSdk}));
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+for(const wire of ["decimal","safe"])test("ordinary Python upsert sidecar keeps declared receipt until settlement ("+wire+")",{timeout:120000},()=>{
+ const dir=mkdtempSync(join(tmpdir(),"aip-upsert-receipt-"));
+ try{
+  const app=join(dir,"app.aip");writeFileSync(app,upsertSource);
+  gen(dir,app,wire,"python",join(dir,"binding.py"));
+  const normal=readFileSync(join(dir,"binding.py"));
+  gen(dir,app,wire,"python",join(dir,"write.py"),true);
+  assert.deepEqual(readFileSync(join(dir,"binding.py")),normal);
+  if(baseline){gen(dir,app,wire,"python",join(dir,"old.py"),false,baseline);assert.deepEqual(readFileSync(join(dir,"old.py")),normal);}
+  const typed=`from aip_sdk import Client
+from binding import KeeperId, InventoryBinId, ArchiveBinId
+from write import upsert_inventory_bin, upsert_archive_bin
+def check(client: Client, keeper: KeeperId) -> None:
+    numeric = upsert_inventory_bin(client, {"keeper": keeper, "code": "stored", "quantity": 3}, {"input": {"delta": 2}})
+    textual = upsert_archive_bin(client, {"keeper": keeper, "code": "stored", "quantity": 3}, {"input": {"delta": 2}})
+    if numeric["ok"]: result_id: InventoryBinId = numeric["id"]
+    if textual["ok"]: archive_id: ArchiveBinId = textual["id"]
+`;
+  writeFileSync(join(dir,"typed.py"),typed);
+  ok(invoke(mypy[0],[...mypy.slice(1),"--strict","--follow-imports=silent","--no-incremental","--cache-dir",join(dir,"mypy-cache"),"binding.py","write.py","typed.py"],dir,{MYPYPATH:pythonSdk}));
+  let probe=`import json
+from aip_sdk import AipError, WriteUnsettled, connect
+from binding import CONTRACT_FINGERPRINT, upsert_inventory_bin as old_inventory, upsert_archive_bin as old_archive
+from write import upsert_inventory_bin, upsert_archive_bin
+integer = ${wire==="decimal"?'"7"':'7'}
+wrong = ${wire==="decimal"?'7':'"7"'}
+uid = "12345678-1234-1234-1234-123456789abc"
+values = {"keeper":integer,"code":"stored","quantity":3}
+update = {"input":{"delta":2}}
+for resource, helper, old, valid, invalids in [("InventoryBin",upsert_inventory_bin,old_inventory,integer,[wrong,uid]),("ArchiveBin",upsert_archive_bin,old_archive,uid,[wrong,integer])]:
+    request={"upsert":resource,"values":values,"update":update}
+    for outcome in ("created","updated"):
+        def receipt(top, nested):
+            reply={"ok":True,"contractFingerprint":CONTRACT_FINGERPRINT,"outcome":outcome,"id":top,"tags":[resource]}
+            reply.update({"created":nested} if outcome=="created" else {"changed":[nested],"unchanged":[]})
+            return reply
+        for bad in invalids:
+            calls=[]
+            reply=receipt(bad,bad)
+            def transport(url, headers, body, timeout):
+                if url.endswith("/session"):
+                    return json.dumps({"ok":True,"principal":{"actorId":"1"},"remainingMs":60000})
+                calls.append((url.rsplit("/",1)[-1],json.loads(body)))
+                return json.dumps(reply)
+            client=connect("http://aip.test","fixture",CONTRACT_FINGERPRINT,transport=transport)
+            key="ordinary-upsert-receipt"
+            try:
+                helper(client,values,update,key=key)
+                raise AssertionError("malformed typed upsert settled")
+            except WriteUnsettled as failure:
+                assert failure.key==key and client.pending()==[key]
+            try:
+                client.status(request,key)
+                raise AssertionError("malformed status accepted")
+            except AipError as failure:
+                assert failure.code=="CLIENT.PROTOCOL_ERROR" and client.pending()==[key]
+            assert client.retry_pending()==[] and client.pending()==[key]
+            reply=receipt(valid,valid)
+            assert client.status(request,key)["id"]==valid and client.pending()==[key]
+            assert len(client.retry_pending())==1 and client.pending()==[]
+            assert all(body=={"request":request,"key":key} for _,body in calls)
+            # The default generated and public dynamic paths retain shape-only acceptance.
+            reply=receipt(bad,bad)
+            assert old(client,values,update,key="frozen")["ok"] and client.pending()==[]
+            assert client.upsert(resource,values,update,key="dynamic")["ok"] and client.pending()==[]
+        # A mismatched nested ID may compare equal by string representation in updated receipts.
+        if resource=="InventoryBin" and outcome=="updated":
+            reply=receipt(valid,wrong)
+            try:
+                helper(client,values,update,key="nested")
+                raise AssertionError("wrong nested ID settled")
+            except WriteUnsettled:
+                assert client.pending()==["nested"]
+            reply=receipt(valid,valid)
+            assert helper(client,values,update,key="nested")["recovered"] and client.pending()==[]
+`;
+  writeFileSync(join(dir,"receipt.py"),probe);
+  ok(invoke("python3",["receipt.py"],dir,{PYTHONPATH:pythonSdk}));
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
