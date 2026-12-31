@@ -1,0 +1,13 @@
+# PostgreSQL real deadlock and HTTP retry validation — 2026-12-31 KST
+
+Baseline 6c0c569eddead2dc134d8b10c8b0c41d5199844f. Verified main test commit df721de04aaffe87d7ce235eb1d2d468fa3eb51f. HTTP candidate 1b620433dbcf3ccf6c2921c4115f9e4b9e808f9e on verify/postgres-http-transaction-retry, not merged.
+
+Actual PostgreSQL 18.7, pinned Rust 1.101.0, isolated loopback DB. Reused the previously prepared sandbox; initial large package download was slow. Installed a minimal toolchain and PostgreSQL with normal package integrity verification.
+
+- Real PostgreSQL deadlock: two transactions, two rows acquired in reverse order, three attempts total, two successful commits, final counts [2,2]. Uses the production owned retry and completion helpers. Passed. SHA256 005766bc6059156d862d1733b8ac2cb80dc202593f54c03cd28ff9a1742709f5.
+- Full transport library: cargo test --locked --manifest-path spikes/spike-v6-transport/Cargo.toml --lib -- --test-threads=1. 241 passed, 0 failed, 0 ignored, 0 filtered; includes new deadlock test and previous serialization/rollback tests. SHA256 5f28f71829b858467ff385423c3ff5f3d0b7fd41f77bd8ef049ea0b9b5192ca8.
+- cargo check --locked -p aip-cli --features mysql --target-dir spikes/spike-v6-transport/target passed, including new durable error enum translation. SHA256 e23f56d0dfe10fddb3a845c6ec12091df2204a73a3703bc39b73ce3d7d24c8a2. This is compilation, not a new MySQL live DB run.
+- New HTTP suite adds five tests: job enqueue serialization SQLSTATE, message enqueue deadlock SQLSTATE, job cancel serialization SQLSTATE, six-attempt exhaustion, and no retry for lock timeout. The test-owned trigger and nontransactional counter simulate server SQLSTATE responses; they are not a genuine HTTP deadlock experiment. All nine tests (four existing commit-classification tests plus five new) compiled, but all failed before HTTP assertions at worker runtime probe: Bubblewrap reported "Unexpected capabilities but not setuid, old file caps config?". SHA256 0385cc7a378277d95cf2f60555e6f2723e9f44f5511c1c2e1897280f188acaf2. No isolation weakening or bypass. Candidate branch includes exact suite invocation in Linux worker workflow for future isolated validation; hosted CI was not run. Do not count these nine tests as passing.
+- Structural product-standard audit: 103 tasks, 73 P0, 3 DONE, 19 IN_PROGRESS, 81 BASELINE_REVIEW, no structural errors. No checklist completion inflated. git diff --check and tested blob verification passed.
+
+Release matrix PostgreSQL 17 and MariaDB 11.4, HTTP worker-isolated run, and complete RC gate remain unverified. RELEASE_BLOCKED unchanged.
