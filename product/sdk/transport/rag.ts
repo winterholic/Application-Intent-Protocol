@@ -18,6 +18,10 @@ function text(value: unknown, max: number): value is string {
   if (typeof value !== "string" || value.length === 0 || value.length > max || value.includes("\0") || /[\uD800-\uDFFF]/u.test(value)) return false;
   return new TextEncoder().encode(value).length <= max;
 }
+function nonBlank(value: string): boolean {
+  // Rust str::trim uses Unicode White_Space, unlike ECMAScript trim (FEFF/NEL).
+  return /[^\p{White_Space}]/u.test(value);
+}
 // A JSON array has a data property at every index. Do not trust injected
 // transport arrays to implement map or invoke element accessors.
 function resultArray(value: unknown, max: number, response: unknown): unknown[] {
@@ -72,7 +76,7 @@ export function createRagClient(send: ManagedSend, fingerprint: string) {
   }
   return Object.freeze({
     async search(corpus: string, query: string, searchOptions: RagSearchOptions = {}): Promise<readonly RagHit[]> {
-      if (!text(query,8192) || !query.trim()) fail("WIRE.BAD_VALUE");
+      if (!text(query,8192) || !nonBlank(query)) fail("WIRE.BAD_VALUE");
       const opts=options(searchOptions);
       const result=await call("/rag/search",{corpus,query,...opts});
       const values = resultArray(result.hits, opts.topK ?? 5, result);
@@ -88,14 +92,14 @@ export function createRagClient(send: ManagedSend, fingerprint: string) {
       return Object.freeze(hits.map((hit,index)=>Object.freeze({...hit,citation:checked[index]})));
     },
     async answer(corpus: string, question: string, searchOptions: RagSearchOptions = {}): Promise<RagAnswer> {
-      if (!text(question,8192) || !question.trim()) fail("WIRE.BAD_VALUE");
+      if (!text(question,8192) || !nonBlank(question)) fail("WIRE.BAD_VALUE");
       const opts=options(searchOptions);
       const result=await call("/rag/answer",{corpus,question,...opts});
       if (!text(result.answer,1<<20)) fail("CLIENT.PROTOCOL_ERROR", result);
       return Object.freeze({answer:result.answer,citations:citations(resultArray(result.citations, opts.topK ?? 5, result), result)});
     },
     async index(corpus: string, documentId: string, source: string, content: string): Promise<number> {
-      if (!text(documentId,256) || !text(source,2048) || !text(content,900*1024) || !content.trim()) fail("WIRE.BAD_VALUE");
+      if (!text(documentId,256) || !text(source,2048) || !text(content,900*1024) || !nonBlank(content)) fail("WIRE.BAD_VALUE");
       const result=await call("/rag/index",{corpus,documentId,source,text:content});
       if (!Number.isSafeInteger(result.chunks) || (result.chunks as number)<1 || (result.chunks as number)>MAX_CORPUS_CHUNKS) fail("CLIENT.PROTOCOL_ERROR", result);
       return result.chunks as number;

@@ -364,6 +364,11 @@ def _rag_text(value: Any, maximum: int) -> bool:
             and len(value.encode("utf-8")) <= maximum)
 
 
+def _rag_nonblank(value: str) -> bool:
+    # Match Rust str::trim (Unicode White_Space), not Python str.strip's extra C0 separators.
+    return re.search(r"[^\x09-\x0d\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]", value) is not None
+
+
 def _rag_options(top_k: Optional[int], min_score: Optional[float]) -> dict[str, Any]:
     if top_k is not None and not _int(top_k, 1, 100):
         raise _bad()
@@ -423,7 +428,7 @@ class _Rag:
         return cast(dict[str, Any], self._client._managed(path, body))
 
     def search(self, corpus: str, query: str, top_k: Optional[int] = None, min_score: Optional[float] = None) -> list[Any]:
-        if not _rag_text(query, 8192) or not query.strip():
+        if not _rag_text(query, 8192) or not _rag_nonblank(query):
             raise _bad()
         options = _rag_options(top_k, min_score)
         reply = self._call("/rag/search", {"corpus": corpus, "query": query, **options})
@@ -442,7 +447,7 @@ class _Rag:
         return [{"text": hit["text"], "score": hit["score"], "citation": checked[i]} for i, hit in enumerate(hits)]
 
     def answer(self, corpus: str, question: str, top_k: Optional[int] = None, min_score: Optional[float] = None) -> dict[str, Any]:
-        if not _rag_text(question, 8192) or not question.strip():
+        if not _rag_text(question, 8192) or not _rag_nonblank(question):
             raise _bad()
         options = _rag_options(top_k, min_score)
         reply = self._call("/rag/answer", {"corpus": corpus, "question": question, **options})
@@ -453,7 +458,7 @@ class _Rag:
 
     def index(self, corpus: str, document_id: str, source: str, content: str) -> int:
         if (not _rag_text(document_id, 256) or not _rag_text(source, 2048) or not _rag_text(content, 900 * 1024)
-                or not content.strip()):
+                or not _rag_nonblank(content)):
             raise _bad()
         reply = self._call("/rag/index", {"corpus": corpus, "documentId": document_id, "source": source, "text": content})
         if not _int(reply.get("chunks"), 1, _MAX_CORPUS_CHUNKS):

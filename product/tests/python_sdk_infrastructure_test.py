@@ -94,6 +94,26 @@ class InputNeverReachesTheTransport(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.refuse(bad)
 
+    def test_rag_native_whitespace_corpus(self):
+        with open(os.path.join(os.path.dirname(__file__), "fixtures", "rag-whitespace-parity.json"), encoding="utf-8") as file:
+            rows = json.load(file)
+        for value, valid in rows:
+            with self.subTest(value=value):
+                if valid:
+                    c, server = client(ok(hits=[]), ok(answer="answer", citations=[]), ok(chunks=1))
+                    c.rag.search("manuals", value)
+                    c.rag.answer("manuals", value)
+                    c.rag.index("manuals", "doc", "source", value)
+                    self.assertEqual(server.managed(), [
+                        ("/rag/search", {"corpus": "manuals", "query": value}),
+                        ("/rag/answer", {"corpus": "manuals", "question": value}),
+                        ("/rag/index", {"corpus": "manuals", "documentId": "doc", "source": "source", "text": value}),
+                    ])
+                else:
+                    self.refuse(lambda c: c.rag.search("manuals", value))
+                    self.refuse(lambda c: c.rag.answer("manuals", value))
+                    self.refuse(lambda c: c.rag.index("manuals", "doc", "source", value))
+
     def test_rag(self):
         for bad in (
             lambda c: c.rag.search("bad corpus!", "q"),

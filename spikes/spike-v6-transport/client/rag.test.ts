@@ -187,3 +187,31 @@ test("real product RAG HTTP responses enforce native absolute chunk bounds", {ti
     await new Promise<void>(resolve => server.close(()=>resolve()));
   }
 });
+
+test("RAG request whitespace follows the native Unicode White_Space contract", async () => {
+  const { readFileSync } = await import("node:fs");
+  const rows = JSON.parse(readFileSync(new URL("../../../product/tests/fixtures/rag-whitespace-parity.json", import.meta.url), "utf8"));
+  for (const [value, valid] of rows) {
+    const calls: unknown[] = [];
+    const rag = createRagClient(async (path, body) => {
+      calls.push([path, body]);
+      const receipt = path === "/rag/search" ? {hits: []} : path === "/rag/answer" ? {answer: "answer", citations: []} : {chunks: 1};
+      return {ok: true, contractFingerprint: fingerprint, ...receipt};
+    }, fingerprint);
+    if (valid) {
+      await rag.search("manuals", value);
+      await rag.answer("manuals", value);
+      await rag.index("manuals", "doc", "source", value);
+      assert.deepEqual(calls, [
+        ["/rag/search", {corpus: "manuals", query: value}],
+        ["/rag/answer", {corpus: "manuals", question: value}],
+        ["/rag/index", {corpus: "manuals", documentId: "doc", source: "source", text: value}],
+      ]);
+    } else {
+      await assert.rejects(rag.search("manuals", value), {code: "WIRE.BAD_VALUE"});
+      await assert.rejects(rag.answer("manuals", value), {code: "WIRE.BAD_VALUE"});
+      await assert.rejects(rag.index("manuals", "doc", "source", value), {code: "WIRE.BAD_VALUE"});
+      assert.deepEqual(calls, []);
+    }
+  }
+});
