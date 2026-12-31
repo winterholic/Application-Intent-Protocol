@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 from typing import Any, Optional, cast
+from urllib.parse import urlsplit
 
 from . import AipError, _encode_request, _request_id, _retry, _unicode_scalar_text
 
@@ -65,26 +66,37 @@ def _json_snapshot(value: Any, receipt: bool = False, reply: Any = None) -> Any:
 
 
 def _object_url(value: Any, reply: Any) -> str:
-    if not isinstance(value, str) or len(value) > 8192 or re.search(r"[\x00-\x20\x7f-\x9f]", value):
+    if (not isinstance(value, str) or not _unicode_scalar_text(value) or len(value.encode("utf-16-le")) // 2 > 8192
+            or re.search(r"[\x00-\x20\x7f-\x9f]", value)):
         raise _protocol(reply)
-    # "//host" and "/\host" name another origin, so a relative value must be a plain absolute path.
-    if "\\" in value or value.startswith("//") or not (value.startswith("/") or re.match(r"^https://", value, re.I)):
+    # Preserve the signed URL bytes; never repair a malformed authority or fragment.
+    if "\\" in value or "#" in value or value.startswith("//"):
         raise _protocol(reply)
-    rest = value[8:] if value[:8].lower() == "https://" else ""
-    authority = re.split(r"[/?#]", rest, maxsplit=1)[0] if rest else ""
-    if "#" in value or (rest and ("@" in authority or not authority)):
+    if value.startswith("/"):
+        return value
+    if value[:8].lower() != "https://":
         raise _protocol(reply)
+    authority = re.split(r"[/?#]", value[8:], maxsplit=1)[0]
+    if not authority or "@" in authority or re.search(r"[<>^|]", authority):
+        raise _protocol(reply)
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme != "https" or not parsed.hostname:
+            raise ValueError("missing HTTPS host")
+        # Accessing port validates its syntax and range.
+        _ = parsed.port
+    except ValueError:
+        raise _protocol(reply) from None
     return value
 
 
 def _signed_headers(value: Any, reply: Any) -> dict[str, Any]:
-    if value is None:
-        return {}
     if not isinstance(value, dict) or len(value) > 32:
         raise _protocol(reply)
     headers: dict[str, Any] = {}
     for name, header in value.items():
-        if (not isinstance(name, str) or not _HEADER_NAME.fullmatch(name) or not isinstance(header, str) or len(header) > 4096
+        if (not isinstance(name, str) or not _HEADER_NAME.fullmatch(name) or not isinstance(header, str)
+                or not _unicode_scalar_text(header) or len(header.encode("utf-16-le")) // 2 > 4096
                 or re.search(r"[\r\n\x00]", header)):
             raise _protocol(reply)
         lower = name.lower()
@@ -121,7 +133,7 @@ class _Objects:
                 or not _int(reply.get("expiresIn"), 1, 604800)):
             raise _protocol(reply)
         url = _object_url(reply.get("url"), reply)
-        headers = _signed_headers(reply.get("headers"), reply)
+        headers = _signed_headers(reply["headers"], reply) if "headers" in reply else {}
         if method == "PUT" and (headers.get("content-length") != str(size) or headers.get("content-type") != content_type):
             raise _protocol(reply)
         return {"id": rid.lower(), "method": method, "url": url, "headers": headers, "expiresIn": reply["expiresIn"]}
@@ -154,7 +166,7 @@ class _Objects:
                 or reply.get("method") != "PUT"):
             raise _protocol(reply)
         url = _object_url(reply.get("url"), reply)
-        headers = _signed_headers(reply.get("headers"), reply)
+        headers = _signed_headers(reply["headers"], reply) if "headers" in reply else {}
         if headers.get("content-length") != str(size) or not _int(reply.get("expiresIn"), 1, 604800):
             raise _protocol(reply)
         return {**body, "method": "PUT", "url": url, "headers": headers, "expiresIn": reply["expiresIn"]}

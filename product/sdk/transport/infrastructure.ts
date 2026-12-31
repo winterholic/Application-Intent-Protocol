@@ -298,13 +298,18 @@ export function validContentType(value: unknown): value is string {
 }
 
 function validateObjectUrl(value: unknown, response: unknown): asserts value is string {
-  if (typeof value !== "string" || value.length > 8192 || /[\u0000-\u0020\u007f-\u009f]/u.test(value)) protocolError(response);
-  // `//host` and `/\host` are parsed as another origin by URL, so a "relative" value must be a plain absolute path.
-  if (value.includes("\\") || value.startsWith("//") || !(value.startsWith("/") || /^https:\/\//i.test(value))) protocolError(response);
+  if (typeof value !== "string" || value.length > 8192 || /[\u0000-\u0020\u007f-\u009f\uD800-\uDFFF]/u.test(value)) protocolError(response);
+  // Preserve the signed URL bytes; never repair a malformed authority or fragment.
+  if (value.includes("\\") || value.includes("#") || value.startsWith("//")) protocolError(response);
+  const relative = value.startsWith("/");
+  if (!relative) {
+    if (!/^https:\/\//i.test(value)) protocolError(response);
+    const authority = value.slice(8).split(/[/?#]/, 1)[0] ?? "";
+    if (!authority || authority.includes("@")) protocolError(response);
+  }
   try {
-    const url = new URL(value, "https://managed.invalid");
-    if (url.protocol !== "https:" && !(value.startsWith("/") && url.origin === "https://managed.invalid")) protocolError(response);
-    if (url.username || url.password || url.hash) protocolError(response);
+    const url = relative ? new URL(value, "https://managed.invalid") : new URL(value);
+    if (url.protocol !== "https:" || (relative && url.origin !== "https://managed.invalid") || !url.hostname || url.username || url.password || url.hash) protocolError(response);
   } catch {
     protocolError(response);
   }
@@ -318,7 +323,7 @@ function validateHeaders(value: unknown, response: unknown): Readonly<Record<str
   const headers: Record<string, string> = {};
   const seen = new Set<string>();
   for (const [name, header] of Object.entries(value)) {
-    if (/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/.exec(name)?.[0] !== name || typeof header !== "string" || header.length > 4096 || /[\r\n\0]/.test(header)) protocolError(response);
+    if (/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/.exec(name)?.[0] !== name || typeof header !== "string" || header.length > 4096 || /[\r\n\0\uD800-\uDFFF]/u.test(header)) protocolError(response);
     // A signed-request header list may carry content metadata, never credentials.
     const lower = name.toLowerCase();
     if (FORBIDDEN_SIGNED_HEADERS.has(lower) || seen.has(lower) || lower === "__proto__") protocolError(response);

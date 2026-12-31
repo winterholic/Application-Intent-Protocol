@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createInfrastructureClient, readSse } from "./infrastructure.ts";
 
 const fingerprint = "a".repeat(64);
@@ -951,3 +952,26 @@ test("ordinary one-byte object upload metadata and omitted/undefined optional id
   });
 
 }
+
+test("signed receipt validation agrees with the shared URL/header corpus", async () => {
+  const cases = JSON.parse(readFileSync(new URL("../../../product/tests/fixtures/object-receipt-parity.json", import.meta.url), "utf8"));
+  const reject = (error: any) => error.code === "CLIENT.PROTOCOL_ERROR";
+  for (const [url, valid] of [...cases.urls, ["/" + "😀".repeat(4096), false], ["/" + "😀".repeat(4095), true]]) {
+    const client = createInfrastructureClient(async () => ok({ id, method: "GET", url, expiresIn: 300 }), fingerprint);
+    const result = client.objects.sign({ method: "GET", id });
+    if (valid) assert.equal((await result).url, url);
+    else await assert.rejects(result, reject);
+    const partClient = createInfrastructureClient(async () => ok({ id, method: "PUT", url, expiresIn: 300, partNumber: 1, headers: { "content-length": "1" } }), fingerprint);
+    const part = partClient.objects.part({ id, uploadId: "u", partNumber: 1, size: 1 });
+    if (valid) assert.equal((await part).url, url);
+    else await assert.rejects(part, reject);
+  }
+  for (const [headers, valid] of [...cases.headers, [{ "x-meta": "😀".repeat(2049) }, false], [{ "x-meta": "😀".repeat(2048) }, true]]) {
+    const client = createInfrastructureClient(async () => ok({ id, method: "GET", url: "/file", expiresIn: 300, headers }), fingerprint);
+    const result = client.objects.sign({ method: "GET", id });
+    if (valid) assert.deepEqual((await result).headers, Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value])));
+    else await assert.rejects(result, reject);
+  }
+  const missing = createInfrastructureClient(async () => ok({ id, method: "GET", url: "/file", expiresIn: 300 }), fingerprint);
+  assert.deepEqual((await missing.objects.sign({ method: "GET", id })).headers, {});
+});

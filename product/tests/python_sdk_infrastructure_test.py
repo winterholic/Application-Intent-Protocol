@@ -130,6 +130,34 @@ class ForgedRepliesAreProtocolErrors(unittest.TestCase):
             call(c)
         self.assertEqual(raised.exception.code, "CLIENT.PROTOCOL_ERROR", reply)
 
+    def test_shared_signed_receipt_corpus(self):
+        with open(os.path.join(os.path.dirname(__file__), "fixtures", "object-receipt-parity.json"), encoding="utf-8") as file:
+            cases = json.load(file)
+        for url, valid in cases["urls"] + [["/" + "😀" * 4096, False], ["/" + "😀" * 4095, True]]:
+            with self.subTest(url=url):
+                reply = ok(id=ID, method="GET", url=url, expiresIn=300)
+                if valid:
+                    c, _ = client(reply)
+                    self.assertEqual(c.objects.sign("GET", id=ID)["url"], url)
+                else:
+                    self.protocol_error(reply, lambda c: c.objects.sign("GET", id=ID))
+                part = ok(id=ID, method="PUT", url=url, expiresIn=300, partNumber=1, headers={"content-length": "1"})
+                if valid:
+                    c, _ = client(part)
+                    self.assertEqual(c.objects.part(ID, "u", 1, 1)["url"], url)
+                else:
+                    self.protocol_error(part, lambda c: c.objects.part(ID, "u", 1, 1))
+        for headers, valid in cases["headers"] + [[{"x-meta": "😀" * 2049}, False], [{"x-meta": "😀" * 2048}, True]]:
+            with self.subTest(headers=headers):
+                reply = ok(id=ID, method="GET", url="/file", expiresIn=300, headers=headers)
+                if valid:
+                    c, _ = client(reply)
+                    self.assertEqual(c.objects.sign("GET", id=ID)["headers"], {key.lower(): value for key, value in headers.items()})
+                else:
+                    self.protocol_error(reply, lambda c: c.objects.sign("GET", id=ID))
+        c, _ = client(ok(id=ID, method="GET", url="/file", expiresIn=300))
+        self.assertEqual(c.objects.sign("GET", id=ID)["headers"], {})
+
     def test_signed_urls_are_checked(self):
         base = {"id": ID, "method": "PUT", "headers": {"content-length": "5", "content-type": "text/plain"}, "expiresIn": 300}
         for url in ("http://store.example/x", "//evil.example/x", "https://user:pw@store.example/x", "/ok#frag", "javascript:1", "/a b", "/x\\y"):
