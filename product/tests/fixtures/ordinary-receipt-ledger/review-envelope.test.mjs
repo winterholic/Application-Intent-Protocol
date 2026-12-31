@@ -85,8 +85,8 @@ test("strict stdin review mode, no partial output on duplicate or invalid envelo
  for(const [args,body,reason] of rejects){const r=invoke(args,body);assert.ifError(r.error);assert.equal(r.status,1);assert.equal(r.stdout,"");assert.match(r.stderr,new RegExp(reason,"u"))}
 });
 test("other explicit mode accepts reference review only and emits no execution intent",()=>{
- const source={edition:"empty-calibration",sampleHighWater:"0",series:[],samples:[]};
- const request={source,identity:{edition:source.edition,series:[],samples:[]},designations:{edition:source.edition,references:[]},current:{series:[],samples:[],receipts:[],references:[],allocatorNext:"1"},target:{installation:"archive-lab-west",database:"aip_test_calibration_reference",schema:"aip_sem_0123456789abcdef01234567",definition:"a".repeat(64),structure:"b".repeat(64)}};
+ const source={edition:"empty-calibration",sampleHighWater:"0",census:{series:0,specimens:0},series:[],samples:[]};
+ const request={source,identity:{edition:source.edition,series:[],samples:[]},designations:{edition:source.edition,references:[]},current:{series:[],samples:[],receipts:[],references:[],allocator:{last:"1",consumed:false}},target:{installation:"archive-lab-west",database:"aip_test_calibration_reference",schema:"aip_sem_0123456789abcdef01234567",definition:"a".repeat(64),structure:"b".repeat(64)}};
  const ok=invoke(["reference-review"],JSON.stringify(request));assert.equal(ok.status,0,ok.stderr);
  const p=JSON.parse(ok.stdout);assert.deepEqual(p.missing,[]);assert.equal(p.activationAuthorized,false);
  const wrong=invoke(["order-review"],JSON.stringify(request));assert.equal(wrong.status,1);assert.equal(wrong.stdout,"");

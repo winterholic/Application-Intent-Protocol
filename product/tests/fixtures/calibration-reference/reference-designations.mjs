@@ -25,19 +25,22 @@ const requireUuid=v=>{if(!uuid(v))reject("BAD_PHYSICAL_UUID")};
 const sourceTag=v=>typeof v==="string"&&/^[a-z][a-z0-9-]{2,39}$/u.test(v);
 
 export function planReferenceDesignations(source,identity,designations,current,target) {
- requireShape(source,["edition","sampleHighWater","series","samples"]);
+ requireShape(source,["edition","sampleHighWater","census","series","samples"]);
  requireShape(identity,["edition","series","samples"]);
  requireShape(designations,["edition","references"]);
- requireShape(current,["series","samples","receipts","references","allocatorNext"]);
+ requireShape(current,["series","samples","receipts","references","allocator"]);
  requireShape(target,["installation","database","schema","definition","structure"]);
  if(!sourceTag(source.edition)||source.edition!==identity.edition||source.edition!==designations.edition)reject("EDITION_MISMATCH");
  if(!sourceTag(target.installation)||typeof target.database!=="string"||!/^aip_test_[a-z0-9_]+$/u.test(target.database)||typeof target.schema!=="string"||!/^aip_sem_[0-9a-f]{24}$/u.test(target.schema)||!hash(target.definition)||!hash(target.structure))reject("BAD_INSTALLATION");
+ requireShape(source.census,["series","specimens"]);
+ if(!Number.isSafeInteger(source.census.series)||source.census.series<0||!Number.isSafeInteger(source.census.specimens)||source.census.specimens<0)reject("SOURCE_CENSUS_INVALID");
  const importedHigh=water(source.sampleHighWater);
  const sourceSeries=map(source.series,"number",r=>{requireShape(r,["number"]);id(r.number)},"DUPLICATE_SERIES");
  const sourceSamples=map(source.samples,"number",r=>{
-  requireShape(r,["number","series","retained"]);
-  if(BigInt(id(r.number))>importedHigh||!sourceSeries.has(id(r.series))||typeof r.retained!=="boolean")reject("SOURCE_MEMBERSHIP");
+  requireShape(r,["number","series","retained","calibrated"]);
+  if(BigInt(id(r.number))>importedHigh||!sourceSeries.has(id(r.series))||(typeof r.retained!=="boolean"||typeof r.calibrated!=="boolean"))reject("SOURCE_MEMBERSHIP");
  },"DUPLICATE_SAMPLE");
+ if(sourceSeries.size!==source.census.series||sourceSamples.size!==source.census.specimens)reject("SOURCE_CENSUS_MISMATCH");
  const seriesMap=map(identity.series,"number",r=>{requireShape(r,["number","entity"]);id(r.number);requireUuid(r.entity)},"DUPLICATE_SERIES_TRANSLATION");
  const sampleMap=map(identity.samples,"number",r=>{requireShape(r,["number","entity"]);id(r.number);requireUuid(r.entity)},"DUPLICATE_SAMPLE_TRANSLATION");
  coverage(sourceSeries,seriesMap,"INCOMPLETE_SERIES_TRANSLATION");coverage(sourceSamples,sampleMap,"INCOMPLETE_SAMPLE_TRANSLATION");
@@ -46,16 +49,20 @@ export function planReferenceDesignations(source,identity,designations,current,t
  const sourceReferences=map(designations.references,"series",r=>{requireShape(r,["series","specimen"]);id(r.series);id(r.specimen)},"DUPLICATE_DESIGNATION");
  coverage(sourceSeries,sourceReferences,"INCOMPLETE_DESIGNATION");
  const physicalSeries=map(current.series,"entity",r=>{requireShape(r,["entity"]);requireUuid(r.entity)},"DUPLICATE_PHYSICAL_SERIES");
- const physicalSamples=map(current.samples,"entity",r=>{requireShape(r,["entity","series","retained"]);requireUuid(r.entity);requireUuid(r.series);if(typeof r.retained!=="boolean"||!physicalSeries.has(r.series))reject("ORPHAN_SAMPLE")},"DUPLICATE_PHYSICAL_SAMPLE");
+ const physicalSamples=map(current.samples,"entity",r=>{requireShape(r,["entity","series","retained","calibrated"]);requireUuid(r.entity);requireUuid(r.series);if(typeof r.retained!=="boolean"||typeof r.calibrated!=="boolean"||!physicalSeries.has(r.series))reject("ORPHAN_SAMPLE")},"DUPLICATE_PHYSICAL_SAMPLE");
  const receipts=map(current.receipts,"entity",r=>{requireShape(r,["entity","sequence"]);requireUuid(r.entity);id(r.sequence);if(!physicalSamples.has(r.entity))reject("ORPHAN_RECEIPT")},"DUPLICATE_RECEIPT");
  map(current.receipts,"sequence",()=>{},"DUPLICATE_SEQUENCE");
  const currentReferences=map(current.references,"series",r=>{requireShape(r,["series","specimen"]);requireUuid(r.series);requireUuid(r.specimen);if(physicalSamples.get(r.specimen)?.series!==r.series)reject("REFERENCE_MEMBERSHIP")},"DUPLICATE_REFERENCE");
- const next=BigInt(id(current.allocatorNext));
+ requireShape(current.allocator,["last","consumed"]);
+ const last=BigInt(id(current.allocator.last));
+ if(typeof current.allocator.consumed!=="boolean")reject("ALLOCATOR_METADATA_INVALID");
+ const next=last+(current.allocator.consumed?1n:0n);
+ if(next>max)reject("ALLOCATOR_EXHAUSTED");
  if(next<=importedHigh||[...receipts.values()].some(r=>BigInt(r.sequence)>=next))reject("ALLOCATOR_NOT_AHEAD");
  for(const [entity,row] of seriesIds)if(!physicalSeries.has(entity))reject("MISSING_PHYSICAL_SERIES");
  for(const [entity,row] of sampleIds){
   const src=sourceSamples.get(row.number),expectedSeries=seriesMap.get(src.series).entity;
-  if(physicalSamples.get(entity)?.series!==expectedSeries||physicalSamples.get(entity)?.retained!==src.retained)reject("TRANSLATED_MEMBERSHIP");
+  if(physicalSamples.get(entity)?.series!==expectedSeries||physicalSamples.get(entity)?.retained!==src.retained||physicalSamples.get(entity)?.calibrated!==src.calibrated)reject("TRANSLATED_MEMBERSHIP");
   const observed=receipts.get(entity);
   if(observed&&observed.sequence!==src.number)reject("TRANSLATED_SEQUENCE");
  }
@@ -77,7 +84,7 @@ export function planReferenceDesignations(source,identity,designations,current,t
   if(observed&&observed.specimen!==translated.specimen)reject("DESIGNATION_CONFLICT");
   if(!observed)missing.push(translated);
  }
- const normalized={format:"calibration-reference-review/1",edition:source.edition,sampleHighWater:source.sampleHighWater,target:{...target},sourceSeries:sorted(source.series),sourceSamples:sorted(source.samples),translatedSeries:sorted(identity.series),translatedSamples:sorted(identity.samples),designations:sorted(designations.references),physicalSeries:sorted(current.series),physicalSamples:sorted(current.samples),receipts:sorted(current.receipts),physicalReferences:sorted(current.references),allocatorNext:current.allocatorNext,missing:sorted(missing),activationAuthorized:false};
+ const normalized={format:"calibration-reference-review/1",edition:source.edition,sampleHighWater:source.sampleHighWater,census:{...source.census},target:{...target},sourceSeries:sorted(source.series),sourceSamples:sorted(source.samples),translatedSeries:sorted(identity.series),translatedSamples:sorted(identity.samples),designations:sorted(designations.references),physicalSeries:sorted(current.series),physicalSamples:current.samples.map(canonical).sort((a,b)=>a.entity<b.entity?-1:a.entity>b.entity?1:0),receipts:sorted(current.receipts),physicalReferences:sorted(current.references),allocator:{last:current.allocator.last,consumed:current.allocator.consumed},allocatorNext:next.toString(),missing:sorted(missing),activationAuthorized:false,sourceProvenanceVerified:false};
  return {...normalized,digest:digest(normalized)};
 }
 export function approveReferenceDesignations(source,identity,designations,current,target,approved){
@@ -94,12 +101,13 @@ export function designationFixtureSql(plan) {
  const quote=x=>"'"+JSON.stringify(x).replaceAll("'","''")+"'::jsonb";
  const observations=[
   ["physicalSeries","SELECT COALESCE(jsonb_agg(jsonb_build_object('entity',id::text) ORDER BY id),'[]'::jsonb) FROM ${S}.calibration_series"],
-  ["physicalSamples","SELECT COALESCE(jsonb_agg(jsonb_build_object('entity',id::text,'series',series_id::text,'retained',retained) ORDER BY id),'[]'::jsonb) FROM ${S}.calibration_sample"],
+  ["physicalSamples","SELECT COALESCE(jsonb_agg(jsonb_build_object('entity',id::text,'series',series_id::text,'retained',retained,'calibrated',calibrated) ORDER BY id),'[]'::jsonb) FROM ${S}.calibration_sample"],
   ["receipts","SELECT COALESCE(jsonb_agg(jsonb_build_object('entity',sample_id::text,'sequence',id::text) ORDER BY sample_id),'[]'::jsonb) FROM ${S}.measurement_receipt"],
   ["physicalReferences","SELECT COALESCE(jsonb_agg(jsonb_build_object('series',id::text,'specimen',reference_id::text) ORDER BY id),'[]'::jsonb) FROM ${S}.calibration_series WHERE reference_id IS NOT NULL"],
  ];
  const conditions=observations.map(([key,query])=>"("+query+") IS DISTINCT FROM "+quote(plan[key]));
- conditions.push("(SELECT last_value + CASE WHEN is_called THEN 1 ELSE 0 END FROM ${S}.measurement_receipt_id_seq)::text <> '"+id(plan.allocatorNext)+"'");
+ if(typeof plan.allocator.consumed!=="boolean")reject("PLAN_CHANGED");
+ conditions.push("(SELECT last_value::text FROM ${S}.measurement_receipt_id_seq) <> '"+id(plan.allocator.last)+"' OR (SELECT is_called FROM ${S}.measurement_receipt_id_seq) IS DISTINCT FROM "+String(plan.allocator.consumed).toUpperCase());
  const updates=plan.missing.map(r=>{
   requireUuid(r.series);requireUuid(r.specimen);
   return "UPDATE ${S}.calibration_series SET reference_id = '"+r.specimen+"'::uuid WHERE id = '"+r.series+"'::uuid AND reference_id IS NULL";
