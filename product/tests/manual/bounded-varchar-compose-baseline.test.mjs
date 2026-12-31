@@ -86,6 +86,7 @@ try {
  const f={dir:here,base,tokens:{user:token}};
  const post=async(path,body)=>{const r=await fetch(base+path,{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token,"x-aip-contract":fingerprint},body:JSON.stringify(body)});return r.json();};
  const client=await tsClient(f);
+ const capture=async promise=>{try{return await promise;}catch(error){return {ok:false,code:error.code,thrown:true};}};
  const id=n=>wire==="safe"?n:String(n), ids=ns=>ns.map(id);
  const itemValues={title:{item:"title"},amount:{item:"amount"},note:{item:"note"},rating:{item:"rating"}};
  const request=(ns,values=itemValues)=>({compose:"Draft",targets:{ids:ids(ns)},steps:[{transition:"mark"},{create:"Label",values}]});
@@ -97,19 +98,22 @@ try {
    [[1,2],"title-high"],[[1,3],"amount-high"],[[1,4],"note-high"],[[1,5],"rating-high"],
    [[1,6],"title-low"],[[1,7],"amount-low"],[[1,8],"note-low"],[[1,9],"rating-low"]
  ]){
-   const r=await client.compose(request(ns),{key});
-   assert.equal(r.ok,false,JSON.stringify(r));assert.ok(["WIRE.BAD_VALUE","WIRE.INTERNAL"].includes(r.code),JSON.stringify(r));assert.deepEqual(state(),initial);
+   const r=await capture(client.compose(request(ns),{key}));
+   assert.equal(r.ok,false,JSON.stringify(r));assert.deepEqual(state(),initial);
    assert.equal(sql(`SELECT count(*) FROM ${schema}.aip_idem WHERE key='${key}'`),"0");
    assert.equal(sql(`SELECT count(*) FROM ${infra}.aip_audit WHERE request_key='${key}'`),"0");
-   const raw=await post("/apply",{request:request(ns),key:key+"-raw"});assert.equal(raw.ok,false);assert.equal(raw.code,r.code);
+   const raw=await post("/apply",{request:request(ns),key:key+"-raw"});assert.equal(raw.ok,false);assert.ok(["WIRE.BAD_VALUE","WIRE.INTERNAL"].includes(raw.code),JSON.stringify(raw));
+   const sdkCode=raw.code==="WIRE.INTERNAL"?"CLIENT.WRITE_UNSETTLED":raw.code;assert.equal(r.code,sdkCode);
    const py=pythonRun(f,`
+from aip_sdk import AipError
 q=json.loads(os.environ["REQUEST"])
-r=client.compose(q["compose"],q["targets"]["ids"],q["steps"],key=os.environ["KEY"])
+try: r=client.compose(q["compose"],q["targets"]["ids"],q["steps"],key=os.environ["KEY"])
+except AipError as error: r={"ok":False,"code":error.code,"thrown":True}
 print(json.dumps(r))
 `,{env:{REQUEST:JSON.stringify(request(ns)),KEY:key+"-py"}});
-   assert.equal(py.code,r.code);assert.equal(py.ok,false);assert.deepEqual(state(),initial);
+   assert.equal(py.code,sdkCode);assert.equal(py.ok,false);assert.deepEqual(state(),initial);
    assert.equal(sql(`SELECT count(*) FROM ${schema}.aip_idem WHERE key IN ('${key}','${key}-raw','${key}-py')`),"0");
-   failures.push({key,code:r.code,message:r.message??r.msg??"",unchanged:true});
+   failures.push({key,raw:raw.code,ts:r.code,python:py.code,message:raw.message??raw.msg??"",unchanged:true});
  }
  const success=await client.compose(request([1,10]),{key:"valid-pair"});assert.equal(success.ok,true,JSON.stringify(success));
  assert.deepEqual(state()[1],[["雪🧊a",5,null,null],["é",0,"雪",5]]);
@@ -128,13 +132,13 @@ print(json.dumps({"replay":r,"rows":rows}))
  const tails=[];
  for(const [n,column,original,physical] of [[12,"title","abc ","abc"],[13,"note","xyz ","xyz"]]){
   const key="trailing-"+column,before=state();assert.equal(sql(`SELECT char_length(${column}) FROM ${source}.draft WHERE id=${n}`),"4");
-  const r=await client.compose(request([n]),{key});
+  const r=await capture(client.compose(request([n]),{key}));
   const count=sql(`SELECT count(*) FROM ${schema}.aip_idem WHERE key='${key}'`);
   if(r.ok===true){
    const actual=sql(`SELECT ${column} FROM ${source}.label WHERE ${column}='${physical}'`);
    assert.equal(actual,physical);assert.equal(count,"1");assert.notDeepEqual(state(),before);tails.push({column,source:original,stored:actual,committed:true});
   }else{
-   assert.ok(["WIRE.BAD_VALUE","WIRE.INTERNAL"].includes(r.code),JSON.stringify(r));assert.equal(count,"0");assert.deepEqual(state(),before);tails.push({column,source:original,code:r.code,committed:false});
+   assert.ok(["WIRE.BAD_VALUE","CLIENT.WRITE_UNSETTLED"].includes(r.code),JSON.stringify(r));assert.equal(count,"0");assert.deepEqual(state(),before);tails.push({column,source:original,code:r.code,committed:false});
   }
  }
  console.log(JSON.stringify({wire,fingerprint,failures,tails,replayed:replay.replay.replayed}));

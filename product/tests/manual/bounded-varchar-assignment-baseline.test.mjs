@@ -91,6 +91,7 @@ try {
  const f={dir:here,base,tokens:{user:token}};
  const post=async(path,body)=>{const r=await fetch(base+path,{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token,"x-aip-contract":fingerprint},body:JSON.stringify(body)});return r.json();};
  const client=await tsClient(f);
+ const capture=async promise=>{try{return await promise;}catch(error){return {ok:false,code:error.code,thrown:true};}};
  const id=n=>wire==="safe"?n:String(n), ids=ns=>ns.map(id);
  const req=(name,ns)=>({apply:"Draft."+name,target:{ids:ids(ns)}});
  const state=()=>JSON.parse(sql(`SELECT json_build_array((SELECT json_agg(json_build_array(id,short,done) ORDER BY id) FROM ${source}.draft),(SELECT json_agg(json_build_array(id,title,memo) ORDER BY id) FROM ${source}.label))`));
@@ -108,21 +109,24 @@ try {
    ["publish",[1,2],"create-title"],["publish",[3,4],"create-memo"],
    ["revise",[1,2],"update-title"],["revise",[3,4],"update-memo"],
  ]){
-   const r=await action(name,ns,key);
-   assert.equal(r.ok,false,JSON.stringify(r));assert.ok(["WIRE.BAD_VALUE","WIRE.INTERNAL"].includes(r.code),JSON.stringify(r));
+   const r=await capture(action(name,ns,key));
+   assert.equal(r.ok,false,JSON.stringify(r));
    assert.deepEqual(state(),initial);
    assert.equal(sql(`SELECT count(*) FROM ${schema}.aip_idem WHERE key='${key}'`),"0");
    assert.equal(sql(`SELECT count(*) FROM ${infra}.aip_audit`),auditsBefore);
    const raw=await post("/apply",{request:req(name,ns),key:key+"-raw"});
-   assert.equal(raw.code,r.code);assert.equal(raw.ok,false);
+   assert.ok(["WIRE.BAD_VALUE","WIRE.INTERNAL"].includes(raw.code),JSON.stringify(raw));assert.equal(raw.ok,false);
+   const sdkCode=raw.code==="WIRE.INTERNAL"?"CLIENT.WRITE_UNSETTLED":raw.code;assert.equal(r.code,sdkCode);
    const py=pythonRun(f,`
-r=client.apply(json.loads(os.environ["REQUEST"]),key=os.environ["KEY"])
+from aip_sdk import AipError
+try: r=client.apply(json.loads(os.environ["REQUEST"]),key=os.environ["KEY"])
+except AipError as error: r={"ok":False,"code":error.code,"thrown":True}
 print(json.dumps(r))
 `,{env:{REQUEST:JSON.stringify(req(name,ns)),KEY:key+"-py"}});
-   assert.equal(py.code,r.code);assert.equal(py.ok,false);
+   assert.equal(py.code,sdkCode);assert.equal(py.ok,false);
    assert.deepEqual(state(),initial);
    assert.equal(sql(`SELECT count(*) FROM ${schema}.aip_idem WHERE key IN ('${key}','${key}-raw','${key}-py')`),"0");
-   failures.push({name,key,code:r.code,message:r.message??r.msg??"",unchanged:true});
+   failures.push({name,key,raw:raw.code,ts:r.code,python:py.code,message:raw.message??raw.msg??"",unchanged:true});
  }
  const pub=await action("publish",[1,3],"publish-valid");assert.equal(pub.ok,true,JSON.stringify(pub));
  const revised=await action("revise",[7,8],"revise-valid");assert.equal(revised.ok,true,JSON.stringify(revised));
@@ -137,14 +141,14 @@ print(json.dumps(binding.read_label(client,{"read":"Label","select":["id","title
  for(const [name,n,original,physical] of [["copyTitle",9,"abc ","abc"],["publish",10,"xyz ","xyz"],["revise",11,"qrs ","qrs"]]){
   const key="trailing-"+name,before=state();
   assert.equal(sql(`SELECT char_length(title) FROM ${source}.draft WHERE id=${n}`),"4");
-  const r=await action(name,[n],key);
+  const r=await capture(action(name,[n],key));
   const count=sql(`SELECT count(*) FROM ${schema}.aip_idem WHERE key='${key}'`);
   if(r.ok===true){
    const actual=name==="copyTitle"?sql(`SELECT short FROM ${source}.draft WHERE id=${n}`):name==="publish"?sql(`SELECT title FROM ${source}.label WHERE title='${physical}'`):sql(`SELECT title FROM ${source}.label WHERE id=110`);
    assert.equal(actual,physical);assert.equal(count,"1");assert.notDeepEqual(state(),before);
    tails.push({name,source:original,stored:actual,committed:true});
   }else{
-   assert.ok(["WIRE.BAD_VALUE","WIRE.INTERNAL"].includes(r.code),JSON.stringify(r));assert.equal(count,"0");assert.deepEqual(state(),before);
+   assert.ok(["WIRE.BAD_VALUE","CLIENT.WRITE_UNSETTLED"].includes(r.code),JSON.stringify(r));assert.equal(count,"0");assert.deepEqual(state(),before);
    tails.push({name,source:original,code:r.code,committed:false});
   }
  }
