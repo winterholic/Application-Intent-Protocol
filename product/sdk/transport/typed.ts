@@ -320,7 +320,8 @@ function validWindowOptions(request: {window?: unknown; select?: unknown; partit
   const names = request.window;
   if (!Array.isArray(names) || names.length < 1 || names.length > MAX_WINDOWS || new Set(names).size !== names.length ||
       !names.every(n => typeof n === "string" && Object.hasOwn(d.windows, n))) return false;
-  const select = request.select ?? [];
+  // Only omission uses the default projection; explicit JSON null is not an array.
+  const select = request.select === undefined ? [] : request.select;
   if (!Array.isArray(select) || new Set(select).size !== select.length || !select.every(f => typeof f === "string" && Object.hasOwn(d.fields, f))) return false;
   if (request.limit !== undefined && !(typeof request.limit === "number" && Number.isSafeInteger(request.limit) && request.limit >= 1 && request.limit <= d.maxRows)) return false;
   if (request.partition !== undefined) {
@@ -472,7 +473,8 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
         const target = Object.hasOwn(descriptors, relation.target) ? descriptors[relation.target] : undefined;
         if (!target || fields.length === 0 || !Number.isSafeInteger(relation.maxLimit) || relation.maxLimit < 1 ||
             Object.keys(sub).some(k => k !== "select" && k !== "limit")) reject();
-        const limit = (sub as {limit?: unknown}).limit ?? relation.maxLimit;
+        const requestedLimit = (sub as {limit?: unknown}).limit;
+        const limit = requestedLimit === undefined ? relation.maxLimit : requestedLimit;
         if (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > relation.maxLimit) reject();
         checkSelection(target, fields, relation.select, 0);
       }
@@ -514,7 +516,8 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
           const target = Object.hasOwn(descriptors, relation.target) ? descriptors[relation.target] : undefined;
           const keys = Object.keys(sub);
           if (!target || fields.length === 0 || !Number.isSafeInteger(relation.maxLimit) || relation.maxLimit < 1 || keys.some(k => k !== "select" && k !== "limit")) reject();
-          const limit = (sub as {limit?: unknown}).limit ?? relation.maxLimit;
+          const requestedLimit = (sub as {limit?: unknown}).limit;
+          const limit = requestedLimit === undefined ? relation.maxLimit : requestedLimit;
           if (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > relation.maxLimit ||
             !fields.every(field => typeof field === "string" && relation.select.includes(field)) ||
             !Array.isArray(row[key]) || (row[key] as unknown[]).length > (limit as number)) reject();

@@ -288,6 +288,13 @@ class ReadSelectionCardinalityTest(unittest.TestCase):
             ("empty duplicate collection", self.query(self.rel("samples", "id", "id")), [{"samples": []}], 2, False),
             ("empty collection selection", self.query(self.rel("samples")), [{"samples": []}], 2, False),
             ("collection limit too large", self.query(self.rel("samples", "id", limit=3)), [], 2, False),
+            ("omitted root limit", self.query("id"), [{"id": id_value}], 2, True),
+            ("explicit root limit", {**self.query("id"), "limit": 1}, [{"id": id_value}], 2, True),
+            ("null root limit empty reply", {**self.query("id"), "limit": None}, [], 2, False),
+            ("null root limit populated reply", {**self.query("id"), "limit": None}, [{"id": id_value}], 2, False),
+            ("omitted collection limit", self.query(self.rel("samples", "id")), [{"samples": [{"id": id_value}]}], 2, True),
+            ("null collection limit empty reply", self.query(self.rel("samples", "id", limit=None)), [], 2, False),
+            ("null collection limit populated reply", self.query(self.rel("samples", "id", limit=None)), [{"samples": [{"id": id_value}]}], 2, False),
             ("collection nested relation", self.query(self.rel("samples", self.rel("station", "id"))), [{"samples": []}], 2, False),
             ("to-many nested under to-one", self.query(self.rel("site", self.rel("samples", "id"))), [{"site": None}], 3, False),
             ("default depth exceeded by null", self.query(nested), [{"site": None}], 2, False),
@@ -362,6 +369,33 @@ class ReadSelectionCardinalityTest(unittest.TestCase):
                 peer.shutdown()
                 thread.join(5)
         self.assertEqual(len(requests), 2 * len(self.cases("safe-number-v13")))
+
+
+
+class ReportStoredIntegerValidationTest(unittest.TestCase):
+    """Private generated report consumer, executable without a product binary."""
+
+    def test_exact_signed_group_values_not_computed_count(self):
+        from aip_sdk import _validate_report_output, validate_operation_output
+        descriptors = {"group0": {"type": "Int", "nullable": True, "storedInt": True},
+                       "group1": {"type": "Int", "nullable": False, "storedInt": True, "range": [-10, 10]},
+                       "count": {"type": "Int", "nullable": False},
+                       "sum": {"type": "Decimal<38,2>", "nullable": False}}
+        for wire in ("decimal-string-v13", "safe-number-v13"):
+            for value in (-9223372036854775808, -9007199254740992, None, 0, 9007199254740992, 9223372036854775807):
+                row = {"group0": value, "group1": 10, "count": 1, "sum": "1.00"}
+                self.assertEqual(_validate_report_output(row, descriptors, wire, {}), row)
+            row = {"group0": 0, "group1": -10, "count": 1, "sum": "1.00"}
+            for key, bad in (("group0", -9223372036854775809), ("group0", 9223372036854775808),
+                             ("group0", True), ("group0", "7"), ("group0", 7.0),
+                             ("group1", -11), ("group1", 11), ("group1", None),
+                             ("count", 9007199254740992), ("count", False), ("sum", 1)):
+                with self.subTest(wire=wire, key=key, bad=bad), self.assertRaises(AipError) as caught:
+                    _validate_report_output({**row, key: bad}, descriptors, wire, {})
+                self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+            with self.assertRaises(AipError) as caught:
+                validate_operation_output({"value": 9007199254740992}, {"value": {"type": "Int", "nullable": False}}, wire)
+            self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
 
 
 if __name__ == "__main__":

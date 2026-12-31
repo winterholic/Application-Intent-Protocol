@@ -512,8 +512,23 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
         if let Some(fields) = super::report_fields(rf) {
             let row_name = format!("{res}ReportRow");
             let row = fields.iter().map(|(key, ty)| format!("{key:?}: {}", value_type(facts, ty))).collect::<Vec<_>>().join(", ");
-            let descriptors: serde_json::Map<String, Value> =
+            let mut descriptors: serde_json::Map<String, Value> =
                 fields.iter().map(|(key, ty)| (key.clone(), super::scalar_descriptor(facts, ty, false))).collect();
+            // A value-group derived directly from a stored Int retains the
+            // relational signed-i64 domain. The computed count remains the
+            // ordinary callable Int domain. This is private Python metadata.
+            for (index, dimension) in rf["exposeRead"]["report"]["dimensions"].as_array().into_iter().flatten().enumerate() {
+                if dimension["bucket"] != "value" {
+                    continue;
+                }
+                let Some(source) = dimension["field"].as_str() else { continue };
+                if let Some(descriptor) = descriptors.get_mut(&format!("group{index}")) {
+                    if descriptor["type"] == "Int" {
+                        stored_read_descriptor(descriptor, &rf["fields"][source]);
+                    }
+                }
+            }
+            let has_stored_int = descriptors.values().any(|field| field["storedInt"] == true);
             let descriptor = Value::Object(descriptors).to_string();
             let time_buckets: serde_json::Map<String, Value> = rf["exposeRead"]["report"]["dimensions"]
                 .as_array()
@@ -527,10 +542,10 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                     (ty == "Time" && matches!(bucket, "day" | "week" | "month")).then(|| (format!("group{index}"), Value::String(bucket.to_string())))
                 })
                 .collect();
-            // Only persisted Time-bucket report outputs can use the exact
-            // PostgreSQL UTC-boundary Date spellings; ordinary Date reports
-            // and generated operation/input contracts remain byte-identical.
-            let validator = if time_buckets.is_empty() {
+            // Only persisted Time-bucket or Int value-group outputs need
+            // read-specific validation. Other report, operation and input
+            // contracts remain byte-identical.
+            let validator = if time_buckets.is_empty() && !has_stored_int {
                 "validate_operation_output(row, fields, ID_WIRE)".to_string()
             } else {
                 format!("_validate_report_output(row, fields, ID_WIRE, _json.loads({:?}))", Value::Object(time_buckets).to_string())

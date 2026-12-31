@@ -171,3 +171,27 @@ async fn pg_policy_redaction_limit_and_empty_array() {
     assert_eq!(rows[0]["comments"], json!([{ "id": 15 }, { "id": 13 }]));
     db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
 }
+
+#[test]
+fn ordinary_root_and_collection_limits_default_only_when_omitted() {
+    ensure_test_schema();
+    let f = facts();
+    let caller = who(Some(1));
+    for wire in [spike_v2_read::id_wire::IdWire::DecimalString, spike_v2_read::id_wire::IdWire::SafeNumber] {
+        use spike_v2_read::plan::plan_read_with_wire;
+        let omitted = req(json!({"select":["id"]}));
+        let mut explicit = req(json!({"select":["id"],"limit":3}));
+        explicit["limit"] = json!(10);
+        let a = plan_read_with_wire(&f, &omitted, &caller, wire).unwrap();
+        let b = plan_read_with_wire(&f, &explicit, &caller, wire).unwrap();
+        assert_eq!((a.sql, a.params, a.output_type, a.cost, a.deadline_ms, a.deps), (b.sql, b.params, b.output_type, b.cost, b.deadline_ms, b.deps));
+        let narrow = req(json!({"select":["id"],"limit":1}));
+        let narrow = plan_read_with_wire(&f, &narrow, &caller, wire).unwrap();
+        assert!(narrow.cost < a.cost);
+        let mut null_root = omitted.clone();
+        null_root["limit"] = Value::Null;
+        for invalid in [null_root, req(json!({"select":["id"],"limit":null}))] {
+            assert_eq!(plan_read_with_wire(&f, &invalid, &caller, wire).err().unwrap().code, "WIRE.BAD_VALUE");
+        }
+    }
+}

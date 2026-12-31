@@ -150,3 +150,29 @@ fn postgres_and_mysql_sql_are_both_generated_without_caller_text() {
     }
     assert_eq!(pg.output_type["rows"]["top"]["ty"], "Int");
 }
+
+#[test]
+fn ordinary_window_projection_defaults_and_explicit_null_are_distinct() {
+    schema();
+    let facts = load_str(DEF, Form::A).unwrap().execution;
+    let omitted = json!({"read":"Trade","window":["top"]});
+    let explicit = json!({"read":"Trade","window":["top"],"select":[],"limit":50});
+    for dialect in [Dialect::Postgres, Dialect::MySql] {
+        for wire in [IdWire::DecimalString, IdWire::SafeNumber] {
+            let c = caller(Some(1));
+            let a = plan_read_in(dialect, &facts, &omitted, &c, wire).unwrap();
+            let b = plan_read_in(dialect, &facts, &explicit, &c, wire).unwrap();
+            assert_eq!(
+                (a.sql, a.params, a.output_type, a.cost, a.deadline_ms, a.deps),
+                (b.sql, b.params, b.output_type, b.cost, b.deadline_ms, b.deps)
+            );
+            for (field, code) in
+                [("select", "WIRE.BAD_REQUEST"), ("limit", "WIRE.BAD_VALUE"), ("partition", "WIRE.BAD_REQUEST"), ("rankAtMost", "WIRE.BAD_REQUEST")]
+            {
+                let mut invalid = omitted.clone();
+                invalid[field] = Value::Null;
+                assert_eq!(plan_read_in(dialect, &facts, &invalid, &c, wire).err().unwrap().code, code);
+            }
+        }
+    }
+}

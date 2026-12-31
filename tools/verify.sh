@@ -25,6 +25,7 @@ portable_node_tests=(
   product/tests/session-lifecycle.test.mjs
   spikes/spike-v6-transport/client/aggregate.test.ts
   spikes/spike-v6-transport/client/grouped-report.test.ts
+  spikes/spike-v6-transport/client/window.test.ts
   spikes/spike-v6-transport/client/hardening.test.ts
   spikes/spike-v6-transport/client/request-id.test.ts
   spikes/spike-v6-transport/client/session.test.ts
@@ -106,7 +107,11 @@ if [[ "${1:-}" == --portable ]]; then
   node --experimental-strip-types --test "${portable_node_tests[@]}" || status=$?
   # Collect independent Python evidence even if Node fails.
   verify_portable_python || { rc=$?; if (( status == 0 )); then status=$rc; fi; }
-  python3 -W error::ResourceWarning -m unittest "${portable_python_sdk_tests[@]}" || { rc=$?; if (( status == 0 )); then status=$rc; fi; }
+  # Full verification runs the complete read-rows module with generated bindings.
+  # The portable run selects only source-local classes.
+  python3 -W error::ResourceWarning -m unittest "${portable_python_sdk_tests[@]}" \
+    product.tests.python_sdk_read_rows_test.ReadSelectionCardinalityTest \
+    product.tests.python_sdk_read_rows_test.ReportStoredIntegerValidationTest || { rc=$?; if (( status == 0 )); then status=$rc; fi; }
   if (( status != 0 )); then exit "$status"; fi
   printf 'AIP portable verification passed (not the full release gate).\n'
   exit 0
@@ -234,7 +239,6 @@ node --test \
   porting/facereview/ui-overlay/tests/readAdapter.test.ts \
   porting/facereview/ui-overlay/tests/sessionClient.test.ts \
   porting/facereview/ui-overlay/tests/writeAdapter.test.ts \
-  spikes/spike-v6-transport/client/window.test.ts \
   spikes/spike-v6-transport/client/upsert.test.ts \
   spikes/spike-v6-transport/client/v12-contract.test.ts \
   spikes/spike-v6-transport/client/v13-binding.test.ts \
