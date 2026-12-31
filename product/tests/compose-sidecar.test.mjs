@@ -75,7 +75,7 @@ test("compose request sidecar empty, unsupported structured constants and output
  const dir=mkdtempSync(join(tmpdir(),"aip-compose-scope-"));
  try{
   const app=join(dir,"plain.aip"),out=join(dir,"compose.py");
-  writeFileSync(app,"resource Plain { fields { id: Id } rows read when true expose read { select id; sort id; budget { rows 5; depth 1; deadline 1s; cost 100 } } }");
+  writeFileSync(app,"resource Plain { fields { id: Id } rows read when true expose read { select id; sort id; budget { rows 5; depth 1; deadline 1s; cost 100 } } }\nactor Plain");
   const gen=(input,args)=>invoke(bin,["service","gen",input,"--wire","decimal",...args],dir);
   ok(gen(app,["--lang","python","--compose-requests","--binding-import","binding","--out",out]));
   assert.doesNotMatch(readFileSync(out,"utf8"),/def compose_declared|DeclaredComposeRequest/);

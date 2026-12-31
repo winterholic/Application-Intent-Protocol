@@ -42,6 +42,15 @@ print(json.dumps({'replay':first,'items':second}))
   const malformed=[req({...ordinary,title:{item:"memo"}}),req({...ordinary,owner:{const:id}}),req({...ordinary,draft:{const:null}}),req({...ordinary,draft:{item:"owner"}}),req({...ordinary,draft:{item:"id"}}),req({...ordinary,title:{item:"unrelated"}}),req({...ordinary,occurred:{item:"link"}})];
   const refused=[];for(let i=0;i<malformed.length;i++){const denied=await composeDeclared(c,malformed[i],{key:"compose-refused-"+i});refused.push(denied.code);}
   assert.deepEqual(refused,["WIRE.TYPE_MISMATCH","WIRE.VALUE_SOURCE_NOT_ALLOWED","WIRE.VALUE_SOURCE_NOT_ALLOWED","WIRE.TYPE_MISMATCH","WIRE.VALUE_SOURCE_NOT_ALLOWED","WIRE.VALUE_SOURCE_NOT_ALLOWED","WIRE.TYPE_MISMATCH"]);
+  const pyRefused=pythonRun(f,`
+from compose import compose_declared
+requests=json.loads(os.environ['COMPOSE'])
+result=[]
+for i,q in enumerate(requests):
+ result.append(compose_declared(client,q,key='compose-py-refused-'+str(i))['code'])
+print(json.dumps(result))
+`,{token:"editor",env:{COMPOSE:JSON.stringify(malformed)}});
+  assert.deepEqual(pyRefused,refused);
   const state=JSON.parse(f.sql("SELECT json_agg(json_build_array(title,to_char(occurred AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),link,memo,owner_id,draft_id) ORDER BY id) FROM ${S}.note"));
   assert.deepEqual(state,[["written","2026-12-31 03:10:00","https://example.test/written",null,1,null],["draft","2026-12-31 03:00:00","https://example.test/original","memo",1,1]]);
   assert.equal(f.sql("SELECT state FROM ${S}.draft WHERE id=1"),"marked");
