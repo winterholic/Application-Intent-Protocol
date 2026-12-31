@@ -8,9 +8,9 @@ resource CalibrationSeries {
  expose read { select id,label,reference; sort id; budget { rows 30; depth 1; cost 1000; deadline 2s } }
 }
 resource CalibrationSample {
- fields { id: Uuid; series: CalibrationSeries; label: Text; retained: Bool }
+ fields { id: Uuid; series: CalibrationSeries; label: Text; retained: Bool; calibrated: Bool }
  rows read when true
- expose read { select id,series,label,retained; sort id; budget { rows 30; depth 1; cost 1000; deadline 2s } }
+ expose read { select id,series,label,retained,calibrated; sort id; budget { rows 30; depth 1; cost 1000; deadline 2s } }
 }
 resource MeasurementReceipt {
  fields { id: Id; sample: CalibrationSample }
