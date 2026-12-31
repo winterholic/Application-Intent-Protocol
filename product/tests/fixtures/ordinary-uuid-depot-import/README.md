@@ -1,0 +1,7 @@
+# UUID-preserving depot archive import
+
+This fixture extends the independently authored depot-certificate domain with UUID specimen identities, recorded custodian, measurement date, visibility and retired historical status. Existing historical rows remain in the authoritative source inventory, even retired and invisible. The draft remains unassigned until the real declared specimen registration action.
+
+The fixture-only reviewed target adapter binds source revision/label, exact target database/schema and definition/structure digests, complete source identity/retirement/status/link inventory and current sequence. It uses the existing product-owned PostgreSQL shared/exclusive deployment writer-lock convention plus table locks for its test-owned SQL, and transactional sequence restart. It checks wrong destination and target metadata, observed shared writer lock refusal, status drift, failure after mapping/linking/restart with no effects, exact reapproval and next native generated certificate. The reverse pointer is updated by the fixture transaction for imported rows, and by the first-party AIP declaration for the next new specimen. No public AIP generic importer, application runtime fence expansion, or alternate DB support claim.
+
+The production declaration is only the ordinary reusable predicate and native atomic registration action; history ingestion remains independent fixture tooling. Existing source-specific pure planner/ORM/UI and other old verification stay until equivalent native scope is established.

@@ -1,0 +1,28 @@
+// UUID inventory from a restored laboratory archive retains exact historical identity.
+// Legacy specimens must have their imported certificate before issuing a new one
+// in that depot. Specimens at a different depot have independent reconciliation.
+actor Clerk
+resource Clerk { fields { id: Id } rows read when true }
+predicate depotReconciled(d: Depot) = not exists Specimen where depot = d and legacy = true and certificate = null
+resource Depot { fields { id: Id; name: Text } rows read when true }
+resource Certificate {
+  fields { id: Id; specimen: Specimen }
+  unique specimen
+  rows read when true
+  expose read { select id, specimen; sort id; budget { rows 30; depth 1; cost 1000; deadline 2s } }
+}
+resource Specimen {
+  fields { id: Uuid; depot: Depot; tag: Text(1..60); custodian: Clerk; measuredAt: Time; visible: Bool; retired: Bool; legacy: Bool; admitted: Bool; certificate: Certificate? on delete set null }
+  rows read when true
+  expose read { select id,depot,tag,custodian,measuredAt,visible,retired,legacy,admitted,certificate; sort id; budget { rows 30; depth 1; cost 1000; deadline 2s } }
+  transition register {
+    from legacy = false and admitted = false and depotReconciled(this.depot)
+    allow actor != null
+    to admitted = true
+    create Certificate { specimen = this.id }
+    update Specimen where id = this.id {
+      certificate = latest Certificate c where c.specimen = this.id order by c.id select c.id
+    }
+  }
+  expose apply register { target id; bulk maxRows 1 }
+}
