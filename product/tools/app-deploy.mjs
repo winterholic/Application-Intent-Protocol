@@ -147,12 +147,35 @@ function verifyContractMetadata(contract, build, sums) {
 }
 
 // JSON syntax and outer checksums do not guarantee the format-1 object shape.
+function validAppName(value) {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9_-]{0,62}$/u.exec(value)?.[0] === value;
+}
+
+function validAppVersion(value) {
+  if (typeof value !== "string") return false;
+  const match = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u.exec(value);
+  if (!match || match[0] !== value) return false;
+  return !match[4] || match[4].split(".").every(part => !/^0[0-9]+$/u.test(part));
+}
+
+function verifyBuildSelection(app, build) {
+  const stringList = value => Array.isArray(value) && value.every(item => typeof item === "string" && item.trim().length > 0);
+  if (app.targets !== undefined && (!stringList(app.targets) || (app.targets.length > 0 && !app.targets.includes(build.target)))) {
+    fail("PACKAGE_METADATA", "앱 targets와 실제 빌드 대상이 일치하지 않습니다");
+  }
+  if (app.features !== undefined && !stringList(app.features)) fail("PACKAGE_METADATA", "앱 feature 선언이 올바르지 않습니다");
+  const expected = [...new Set(app.features ?? [])].sort();
+  if (!stringList(build.features) || build.features.length !== expected.length || build.features.some((item, index) => item !== expected[index])) {
+    fail("PACKAGE_METADATA", "앱 feature와 실제 빌드 feature 기록이 일치하지 않습니다");
+  }
+}
+
 function verifyMetadataShape(build, contract) {
   const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
   const nonempty = value => typeof value === "string" && value.trim().length > 0;
   if (!object(build) || !object(build.app) || !object(contract) ||
       !object(contract.app) || !object(contract.packageLayout) ||
-      !nonempty(contract.app.name) || !nonempty(contract.app.version) || !nonempty(contract.app.definition)) {
+      !validAppName(contract.app.name) || !validAppVersion(contract.app.version) || !nonempty(contract.app.definition)) {
     fail("PACKAGE_METADATA", "빌드와 앱 계약의 메타데이터 형식이 올바르지 않습니다");
   }
   const { app, packageLayout } = contract;
@@ -220,6 +243,7 @@ export async function verifyPackage(input) {
   }
   if (contract.packageLayout.bin !== "bin/aip" || contract.packageLayout.definition !== `app/${contract.app.definition}` || !contract.packageLayout.manifest.startsWith("app/")) fail("PACKAGE_METADATA", "실행 파일 또는 정의 layout이 올바르지 않습니다");
   verifyContractMetadata(contract, build, sums);
+  verifyBuildSelection(contract.app, build);
   await verifyStaticAssetRoots(root, contract, sums);
   return { root, contract, build, files, sums };
 }

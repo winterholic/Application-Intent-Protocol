@@ -17,7 +17,7 @@ async function fixture(t) {
   const app = { name: "fixture", version: "1.0.0", definition: "app.aip", extensions: extension };
   const contract = { app, contractDigest: "", files: [], packageLayout: { bin: "bin/aip", definition: "app/app.aip", extensions: "app/workers", manifest: "app/aip.app.json", config: "config.example.json", sdk: "sdk/aip-sdk-1.0.0.tgz", bindings: "bindings.ts", deploy: "tools/app-deploy.mjs" } };
   const targets = { "darwin-arm64": "aarch64-apple-darwin", "darwin-x64": "x86_64-apple-darwin", "linux-x64": "x86_64-unknown-linux-gnu", "linux-arm64": "aarch64-unknown-linux-gnu" };
-  const build = { format: 1, target: targets[`${process.platform}-${process.arch}`], app: { name: app.name, version: app.version }, contract_digest: contract.contractDigest };
+  const build = { format: 1, features: [], target: targets[`${process.platform}-${process.arch}`], app: { name: app.name, version: app.version }, contract_digest: contract.contractDigest };
   const files = { "BUILD.json": build, "APP_CONTRACT.json": contract, "app/aip.app.json": app, "app/app.aip": "resource Item {}", "app/workers/event.mjs": "export {};", "bin/aip": '#!/bin/sh\nprintf \'{"ok":true}\\n\'\n', "config.example.json": "{}", "sdk/aip-sdk-1.0.0.tgz": "sdk", "bindings.ts": "export {};", "tools/app-deploy.mjs": "export {};", "APP_SHA256SUMS": "" };
   const seal = async () => { const lines = []; for (const name of Object.keys(files)) lines.push(`${createHash("sha256").update(await readFile(join(root, name))).digest("hex")}  ${name}`); await put("SHA256SUMS", lines.join("\n") + "\n"); };
   for (const [name, value] of Object.entries(files)) await put(name, value);
@@ -437,4 +437,51 @@ test("install verifies declared asset roots even when empty directories have no 
   const rejected = join(f.base,"rejected-assets");
   await assert.rejects(module.installPackage(f.root,rejected),e=>e.code==="PACKAGE_METADATA");
   await assert.rejects(stat(rejected),{code:"ENOENT"});
+});
+
+async function resealBuildSelection(f) {
+  const app = f.contract.app;
+  await f.put("app/aip.app.json", app);
+  f.contract.files.find(file => file.role === "manifest").sha256 = createHash("sha256").update(await readFile(join(f.root, "app/aip.app.json"))).digest("hex");
+  f.contract.contractDigest = createHash("sha256").update(JSON.stringify({
+    name:app.name,version:app.version,definition:app.definition,extensions:app.extensions,
+    static_assets:app.static_assets,dependencies:app.dependencies,targets:app.targets,features:app.features,
+    config_template:app.config_template,files:f.contract.files
+  })).digest("hex");
+  f.build.app = {name:app.name,version:app.version};
+  f.build.contract_digest = f.contract.contractDigest;
+  await f.put("APP_CONTRACT.json",f.contract);
+  await f.put("BUILD.json",f.build);
+  await f.put("APP_SHA256SUMS",f.contract.files.map(file=>file.sha256+"  app/"+file.path).join("\n")+"\n");
+  await f.seal();
+}
+
+test("build selection agrees with normalized feature declarations and target", async t => {
+  const f = await fixture(t);
+  f.contract.app.features = ["mysql","external-brokers","mysql"];
+  f.contract.app.targets = [f.build.target];
+  f.contract.app.version = "1.0.0-rc.1+build.001";
+  f.build.features = ["external-brokers","mysql"];
+  await resealBuildSelection(f);
+  assert.deepEqual((await module.verifyPackage(f.root)).build.features,["external-brokers","mysql"]);
+});
+
+test("resealed packages refuse inconsistent build selection and invalid app identity", async t => {
+  for (const patch of [
+    f=>{f.contract.app.name="bad name";},
+    f=>{f.contract.app.version="1.0.0-01";},
+    f=>{f.contract.app.targets=["other"];},
+    f=>{f.contract.app.targets="bad";},
+    f=>{f.contract.app.features=["mysql"];f.build.features=[];},
+    f=>{f.contract.app.features=["mysql"];f.build.features=["mysql","mysql"];},
+    f=>{f.contract.app.features=["mysql","external-brokers"];f.build.features=["mysql","external-brokers"];},
+    f=>{f.contract.app.features=["mysql"];f.build.features=["external-brokers"];},
+    f=>{delete f.build.features;},
+    f=>{f.contract.app.features=[1];},
+  ]) {
+    const f = await fixture(t);
+    patch(f);
+    await resealBuildSelection(f);
+    await assert.rejects(module.verifyPackage(f.root),e=>e.code==="PACKAGE_METADATA");
+  }
 });
