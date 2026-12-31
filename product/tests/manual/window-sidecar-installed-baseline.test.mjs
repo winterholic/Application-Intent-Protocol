@@ -153,8 +153,9 @@ print(json.dumps({"valid":[execute(q) for q in data["valid"]],"refused":refused}
   const pyOk=mypy("valid.py"),pyBad=mypy("invalid_accepted.py"),pyControl=mypy("control.py");
   assert.equal(pyOk.status,0,pyOk.stdout+pyOk.stderr);
   assert.equal(pyBad.status,0,pyBad.stdout+pyBad.stderr);
-  const sidePrelude=pyHead.replace("from binding import CONTRACT_FINGERPRINT, window_event","from typed_window import CONTRACT_FINGERPRINT, window_event");
-  writeFileSync(join(staticDir,"typed_valid.py"),sidePrelude+pyValid.join("\n")+"\n");
+  const sidePrelude=pyHead.replace("from binding import CONTRACT_FINGERPRINT, window_event","from typed_window import CONTRACT_FINGERPRINT, window_event; from binding import SectorId");
+  const sideValid=[pyValid[0],pyValid[1].replace('{"sector":'+literal,'{"sector":SectorId('+literal+')')];
+  writeFileSync(join(staticDir,"typed_valid.py"),sidePrelude+sideValid.join("\n")+"\n");
   writeFileSync(join(staticDir,"typed_invalid.py"),sidePrelude+[...pyInvalidAccepted,'window_event(client,window=["top","running"],rank_at_most={"top":"2"})'].join("\n")+"\n");
   const typedOk=mypy("typed_valid.py"),typedBad=mypy("typed_invalid.py");
   assert.equal(typedOk.status,0,typedOk.stdout+typedOk.stderr);
