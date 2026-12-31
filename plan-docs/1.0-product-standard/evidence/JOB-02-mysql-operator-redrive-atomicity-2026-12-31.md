@@ -1,0 +1,14 @@
+# JOB-02: MySQL operator redrive and effect journal atomicity — 2026-12-31 KST
+
+Baseline c5f807dbaa458f9c212f94ef256c771e12b65aea. Implementation e02897028d1ee26bf72ff28cd80fe48d6f985d8a.
+
+Previously the MySQL operator checked unresolved effects outside the store-owned redrive transaction. A concurrent job/effect transition could commit between that check and the row lock. The operator now owns one repeatable-read transaction, locks the READY marker with FOR SHARE, locks the job first, checks the journal with a locking read using the existing shared unsettled-effect predicate, then executes the store's existing eligibility and state transition through redrive_in_transaction. All locks survive through completion. The standalone store method retains its transaction ownership, early ID validation, and rollback behavior. No new automatic retry. A failed commit is conservatively JOBS_UNSETTLED (matching PostgreSQL operator behavior); refusal/error explicitly rolls back.
+
+Actual MySQL 8.4.13 (Ubuntu package), Rust 1.101.0, locked dependencies, disposable local fixture. The new deterministic test holds the job lock, inserts a PENDING effect in the same transaction and waits for the operator's real row lock wait (performance_schema.data_lock_waits) before committing. The baseline unexpectedly returns QUEUED; candidate refuses WIRE.EFFECT_UNKNOWN, preserves FAILED and PENDING. After the effect is resolved, two concurrent operator retries yield exactly one queued result and one JOB_NOT_FAILED, same run ID, exactly one row. The test uses an isolated fixture and the same lock order as worker and operator settlement. Baseline log SHA256 3cc17133b0fcd6b51137c55609d3a2ce6a02466ee03529ead0c3d18e878239ab.
+
+Final candidate:
+- cargo test --locked -p aip-service --features mysql --test mysql_effects_cli -- --ignored --test-threads=1: 1 passed (all existing assertions and new concurrency scenarios), SHA256 067b8ddd3202c561345f9e96834c6e43d956b1154ade3cc12456279fee7f167f.
+- cargo test --locked -p aip-migrate --features mysql --test mysql_jobs --test mysql_workflows --test mysql_workflow_redrive_eligibility -- --ignored --test-threads=1: 19 + 5 + 1 = 25 passed. SHA256 a7cb5e465ba28bc5863e57581522e2f31b486612b619cdbc1fd3d0abfd805358.
+- 26 distinct live test cases passed. git diff --check and formatting passed; all three changed blobs verified against tested sandbox prior to CAS main update.
+
+Scope: normal operator/runtime writers obeying the same job-row lock; no claim that arbitrary out-of-band DB modifications are safe. No production database access. PostgreSQL code unchanged. Commit acknowledgement loss is mapped conservatively but not newly fault-injected on MySQL in this increment. MariaDB operator CLI support and full release matrix not proven; PostgreSQL HTTP isolated candidate remains unmerged. No hosted CI dispatch. RELEASE_BLOCKED unchanged.
