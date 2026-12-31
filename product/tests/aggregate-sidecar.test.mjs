@@ -1,7 +1,7 @@
 // Real compiler sidecar plus actual pinned language typecheckers; DB-free.
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
-import {mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
+import {existsSync,linkSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,symlinkSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {test} from "node:test";
@@ -72,3 +72,53 @@ test("sidecar flags, empty definitions and wrong generated binding pair are expl
   }
  }finally{rmSync(dir,{recursive:true,force:true})}
 });
+
+// Both opt-in authoring sidecars must stay separate from the ordinary binding.
+// Exercise the actual product entrypoint and ensure rejected paths are unchanged.
+import {source as ordinaryWriteSource} from "./fixtures/ordinary-write-sidecar-source.mjs";
+for(const [mode,definition] of [["aggregate",source],["write",ordinaryWriteSource]]){
+ for(const wire of ["decimal","safe"])for(const [lang,ext] of [["ts","ts"],["python","py"]])test(`${mode} sidecar output conflicts preserve normal binding (${lang}, ${wire})`,{timeout:120000},()=>{
+  const dir=mkdtempSync(join(tmpdir(),"aip-sidecar-output-"));
+  try{
+   const app=join(dir,"app.aip");writeFileSync(app,definition);
+   const normal=`binding.${ext}`;const module=lang==="ts"?"./binding.js":"binding";
+   const run=(out,sidecar,importName=module,selected=wire)=>invoke(binary,["service","gen",app,"--wire",selected,"--lang",lang,"--out",out,...(sidecar?[`--${mode}-requests`,"--binding-import",importName]:[])],dir);
+   const rejected=(out,importName)=>{
+    const before=readdirSync(dir).sort();const path=join(dir,out);const exists=existsSync(path);const bytes=exists?readFileSync(path):undefined;
+    const r=run(out,true,importName);assert.equal(r.status,1,r.stdout+r.stderr);assert.equal(JSON.parse(r.stderr).code,"OUTPUT_CONFLICT");assert.equal(r.stdout,"");
+    assert.equal(existsSync(path),exists);if(exists)assert.deepEqual(readFileSync(path),bytes);
+    assert.deepEqual(readdirSync(dir).sort(),before,"no output or temporary file on rejection");
+   };
+   // Self-import must be rejected even before any normal binding exists.
+   rejected(normal,module);
+   ok(run(normal,false));const normalBytes=readFileSync(join(dir,normal));
+   rejected(normal,module);
+   if(lang==="ts"){
+    rejected(normal,"./binding.ts");
+    rejected(normal,join(dir,"binding.ts"));
+   }
+   // The exact normal generated header identifies other accidental replacement
+   // paths even when the requested module is not that output's direct name.
+   rejected(normal,lang==="ts"?"./other.js":"other");
+   const hard=`hard-copy.${ext}`;linkSync(join(dir,normal),join(dir,hard));rejected(hard,module);
+   assert.deepEqual(readFileSync(join(dir,normal)),normalBytes);
+   // Directory aliases resolve to the same local module; ordinary separate
+   // output remains supported, and a prior sidecar can be regenerated.
+   mkdirSync(join(dir,"pkg"));symlinkSync(join(dir,"pkg"),join(dir,"alias"),"dir");
+   const nested=`alias/nested.${ext}`;
+   rejected(nested,lang==="ts"?"../pkg/nested.js":"pkg.nested");
+   assert.deepEqual(readdirSync(join(dir,"pkg")),[]);
+   // A same-stem normal binding in a genuinely different directory is not
+   // ambiguous: no global stem-based refusal of a valid sidecar.
+   const distinct=`pkg/binding.${ext}`;ok(run(distinct,true,lang==="ts"?"../binding.js":"binding"));
+   assert.ok(existsSync(join(dir,distinct)));assert.deepEqual(readFileSync(join(dir,normal)),normalBytes);
+   const side=`sidecar.${ext}`;ok(run(side,true));const sideBytes=readFileSync(join(dir,side));
+   ok(run(side,true));assert.deepEqual(readFileSync(join(dir,side)),sideBytes);
+   // Existing unrecognized caller output and normal generator regeneration
+   // keep the previous behavior; the guard is not a broader overwrite policy.
+   const other=`caller-output.${ext}`;writeFileSync(join(dir,other),"caller-selected output\n");ok(run(other,true));assert.deepEqual(readFileSync(join(dir,other)),sideBytes);
+   const alternative=wire==="decimal"?"safe":"decimal";ok(run(normal,false,module,alternative));assert.notDeepEqual(readFileSync(join(dir,normal)),normalBytes);
+   ok(run(normal,false));assert.deepEqual(readFileSync(join(dir,normal)),normalBytes);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+ });
+}
