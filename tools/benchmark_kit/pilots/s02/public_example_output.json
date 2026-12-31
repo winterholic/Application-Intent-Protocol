@@ -1,0 +1,1269 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "case_id": "public-initial",
+      "phase": "initial",
+      "mode": "native",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "PLACED",
+          "order": {
+            "order_id": "first",
+            "state": "RESERVED",
+            "quoted_total_cents": 299,
+            "remaining_total_cents": 299,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 2,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 198,
+                "state": "RESERVED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 1,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 101,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r2",
+          "code": "READ_INVENTORY",
+          "order": null,
+          "inventory": [
+            {
+              "sku": "seed",
+              "initial": 20,
+              "available": 19,
+              "reserved": 1,
+              "committed": 0
+            },
+            {
+              "sku": "soil",
+              "initial": 20,
+              "available": 18,
+              "reserved": 2,
+              "committed": 0
+            }
+          ],
+          "http_status": null
+        },
+        {
+          "request_id": "r3",
+          "code": "REPLAYED",
+          "order": {
+            "order_id": "first",
+            "state": "RESERVED",
+            "quoted_total_cents": 299,
+            "remaining_total_cents": 299,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 2,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 198,
+                "state": "RESERVED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 1,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 101,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r4",
+          "code": "CONFIRMED",
+          "order": {
+            "order_id": "first",
+            "state": "CONFIRMED",
+            "quoted_total_cents": 299,
+            "remaining_total_cents": 299,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 2,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 198,
+                "state": "CONFIRMED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 1,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 101,
+                "state": "CONFIRMED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r5",
+          "code": "REPLAYED",
+          "order": {
+            "order_id": "first",
+            "state": "CONFIRMED",
+            "quoted_total_cents": 299,
+            "remaining_total_cents": 299,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 2,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 198,
+                "state": "CONFIRMED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 1,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 101,
+                "state": "CONFIRMED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r6",
+          "code": "READ_ORDER",
+          "order": {
+            "order_id": "first",
+            "state": "CONFIRMED",
+            "quoted_total_cents": 299,
+            "remaining_total_cents": 299,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 2,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 198,
+                "state": "CONFIRMED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 1,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 101,
+                "state": "CONFIRMED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r7",
+          "code": "STATE_CONFLICT",
+          "order": null,
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r8",
+          "code": "PLACED",
+          "order": {
+            "order_id": "second",
+            "state": "RESERVED",
+            "quoted_total_cents": 499,
+            "remaining_total_cents": 499,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 3,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 297,
+                "state": "RESERVED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 2,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 202,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r9",
+          "code": "DECLINED",
+          "order": {
+            "order_id": "second",
+            "state": "DECLINED",
+            "quoted_total_cents": 499,
+            "remaining_total_cents": 0,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 3,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 297,
+                "state": "RELEASED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 2,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 202,
+                "state": "RELEASED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r10",
+          "code": "READ_INVENTORY",
+          "order": null,
+          "inventory": [
+            {
+              "sku": "seed",
+              "initial": 20,
+              "available": 19,
+              "reserved": 0,
+              "committed": 1
+            },
+            {
+              "sku": "soil",
+              "initial": 20,
+              "available": 18,
+              "reserved": 0,
+              "committed": 2
+            }
+          ],
+          "http_status": null
+        }
+      ]
+    },
+    {
+      "case_id": "public-initial",
+      "phase": "initial",
+      "mode": "integration",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "PLACED",
+          "order": {
+            "order_id": "first",
+            "state": "RESERVED",
+            "quoted_total_cents": 299,
+            "remaining_total_cents": 299,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 2,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 198,
+                "state": "RESERVED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 1,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 101,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r2",
+          "code": "READ_INVENTORY",
+          "order": null,
+          "inventory": [
+            {
+              "sku": "seed",
+              "initial": 20,
+              "available": 19,
+              "reserved": 1,
+              "committed": 0
+            },
+            {
+              "sku": "soil",
+              "initial": 20,
+              "available": 18,
+              "reserved": 2,
+              "committed": 0
+            }
+          ],
+          "http_status": 200
+        },
+        {
+          "request_id": "r3",
+          "code": "REPLAYED",
+          "order": {
+            "order_id": "first",
+            "state": "RESERVED",
+            "quoted_total_cents": 299,
+            "remaining_total_cents": 299,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 2,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 198,
+                "state": "RESERVED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 1,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 101,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r4",
+          "code": "CONFIRMED",
+          "order": {
+            "order_id": "first",
+            "state": "CONFIRMED",
+            "quoted_total_cents": 299,
+            "remaining_total_cents": 299,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 2,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 198,
+                "state": "CONFIRMED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 1,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 101,
+                "state": "CONFIRMED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r5",
+          "code": "REPLAYED",
+          "order": {
+            "order_id": "first",
+            "state": "CONFIRMED",
+            "quoted_total_cents": 299,
+            "remaining_total_cents": 299,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 2,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 198,
+                "state": "CONFIRMED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 1,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 101,
+                "state": "CONFIRMED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r6",
+          "code": "READ_ORDER",
+          "order": {
+            "order_id": "first",
+            "state": "CONFIRMED",
+            "quoted_total_cents": 299,
+            "remaining_total_cents": 299,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 2,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 198,
+                "state": "CONFIRMED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 1,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 101,
+                "state": "CONFIRMED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r7",
+          "code": "STATE_CONFLICT",
+          "order": null,
+          "inventory": null,
+          "http_status": 409
+        },
+        {
+          "request_id": "r8",
+          "code": "PLACED",
+          "order": {
+            "order_id": "second",
+            "state": "RESERVED",
+            "quoted_total_cents": 499,
+            "remaining_total_cents": 499,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 3,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 297,
+                "state": "RESERVED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 2,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 202,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r9",
+          "code": "DECLINED",
+          "order": {
+            "order_id": "second",
+            "state": "DECLINED",
+            "quoted_total_cents": 499,
+            "remaining_total_cents": 0,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 3,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 297,
+                "state": "RELEASED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 2,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 202,
+                "state": "RELEASED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r10",
+          "code": "READ_INVENTORY",
+          "order": null,
+          "inventory": [
+            {
+              "sku": "seed",
+              "initial": 20,
+              "available": 19,
+              "reserved": 0,
+              "committed": 1
+            },
+            {
+              "sku": "soil",
+              "initial": 20,
+              "available": 18,
+              "reserved": 0,
+              "committed": 2
+            }
+          ],
+          "http_status": 200
+        }
+      ]
+    },
+    {
+      "case_id": "public-tier",
+      "phase": "change1",
+      "mode": "native",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "PLACED",
+          "order": {
+            "order_id": "tier",
+            "state": "RESERVED",
+            "quoted_total_cents": 850,
+            "remaining_total_cents": 850,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 4,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 396,
+                "state": "RESERVED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 5,
+                "unit_cents": 101,
+                "discount_cents": 51,
+                "line_total_cents": 454,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r2",
+          "code": "READ_ORDER",
+          "order": {
+            "order_id": "tier",
+            "state": "RESERVED",
+            "quoted_total_cents": 850,
+            "remaining_total_cents": 850,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 4,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 396,
+                "state": "RESERVED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 5,
+                "unit_cents": 101,
+                "discount_cents": 51,
+                "line_total_cents": 454,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r3",
+          "code": "CONFIRMED",
+          "order": {
+            "order_id": "tier",
+            "state": "CONFIRMED",
+            "quoted_total_cents": 850,
+            "remaining_total_cents": 850,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 4,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 396,
+                "state": "CONFIRMED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 5,
+                "unit_cents": 101,
+                "discount_cents": 51,
+                "line_total_cents": 454,
+                "state": "CONFIRMED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r4",
+          "code": "READ_INVENTORY",
+          "order": null,
+          "inventory": [
+            {
+              "sku": "seed",
+              "initial": 20,
+              "available": 15,
+              "reserved": 0,
+              "committed": 5
+            },
+            {
+              "sku": "soil",
+              "initial": 20,
+              "available": 16,
+              "reserved": 0,
+              "committed": 4
+            }
+          ],
+          "http_status": null
+        }
+      ]
+    },
+    {
+      "case_id": "public-tier",
+      "phase": "change1",
+      "mode": "integration",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "PLACED",
+          "order": {
+            "order_id": "tier",
+            "state": "RESERVED",
+            "quoted_total_cents": 850,
+            "remaining_total_cents": 850,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 4,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 396,
+                "state": "RESERVED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 5,
+                "unit_cents": 101,
+                "discount_cents": 51,
+                "line_total_cents": 454,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r2",
+          "code": "READ_ORDER",
+          "order": {
+            "order_id": "tier",
+            "state": "RESERVED",
+            "quoted_total_cents": 850,
+            "remaining_total_cents": 850,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 4,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 396,
+                "state": "RESERVED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 5,
+                "unit_cents": 101,
+                "discount_cents": 51,
+                "line_total_cents": 454,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r3",
+          "code": "CONFIRMED",
+          "order": {
+            "order_id": "tier",
+            "state": "CONFIRMED",
+            "quoted_total_cents": 850,
+            "remaining_total_cents": 850,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 4,
+                "unit_cents": 99,
+                "discount_cents": 0,
+                "line_total_cents": 396,
+                "state": "CONFIRMED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 5,
+                "unit_cents": 101,
+                "discount_cents": 51,
+                "line_total_cents": 454,
+                "state": "CONFIRMED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r4",
+          "code": "READ_INVENTORY",
+          "order": null,
+          "inventory": [
+            {
+              "sku": "seed",
+              "initial": 20,
+              "available": 15,
+              "reserved": 0,
+              "committed": 5
+            },
+            {
+              "sku": "soil",
+              "initial": 20,
+              "available": 16,
+              "reserved": 0,
+              "committed": 4
+            }
+          ],
+          "http_status": 200
+        }
+      ]
+    },
+    {
+      "case_id": "public-cancel",
+      "phase": "change2",
+      "mode": "native",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "PLACED",
+          "order": {
+            "order_id": "partial",
+            "state": "RESERVED",
+            "quoted_total_cents": 647,
+            "remaining_total_cents": 647,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 5,
+                "unit_cents": 99,
+                "discount_cents": 50,
+                "line_total_cents": 445,
+                "state": "RESERVED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 2,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 202,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r2",
+          "code": "CANCELLED",
+          "order": {
+            "order_id": "partial",
+            "state": "RESERVED",
+            "quoted_total_cents": 647,
+            "remaining_total_cents": 202,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 5,
+                "unit_cents": 99,
+                "discount_cents": 50,
+                "line_total_cents": 445,
+                "state": "CANCELLED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 2,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 202,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r3",
+          "code": "REPLAYED",
+          "order": {
+            "order_id": "partial",
+            "state": "RESERVED",
+            "quoted_total_cents": 647,
+            "remaining_total_cents": 202,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 5,
+                "unit_cents": 99,
+                "discount_cents": 50,
+                "line_total_cents": 445,
+                "state": "CANCELLED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 2,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 202,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r4",
+          "code": "STATE_CONFLICT",
+          "order": null,
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r5",
+          "code": "READ_INVENTORY",
+          "order": null,
+          "inventory": [
+            {
+              "sku": "seed",
+              "initial": 20,
+              "available": 18,
+              "reserved": 2,
+              "committed": 0
+            },
+            {
+              "sku": "soil",
+              "initial": 20,
+              "available": 20,
+              "reserved": 0,
+              "committed": 0
+            }
+          ],
+          "http_status": null
+        },
+        {
+          "request_id": "r6",
+          "code": "CONFIRMED",
+          "order": {
+            "order_id": "partial",
+            "state": "CONFIRMED",
+            "quoted_total_cents": 647,
+            "remaining_total_cents": 202,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 5,
+                "unit_cents": 99,
+                "discount_cents": 50,
+                "line_total_cents": 445,
+                "state": "CANCELLED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 2,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 202,
+                "state": "CONFIRMED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r7",
+          "code": "STATE_CONFLICT",
+          "order": null,
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r8",
+          "code": "READ_ORDER",
+          "order": {
+            "order_id": "partial",
+            "state": "CONFIRMED",
+            "quoted_total_cents": 647,
+            "remaining_total_cents": 202,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 5,
+                "unit_cents": 99,
+                "discount_cents": 50,
+                "line_total_cents": 445,
+                "state": "CANCELLED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 2,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 202,
+                "state": "CONFIRMED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r9",
+          "code": "READ_INVENTORY",
+          "order": null,
+          "inventory": [
+            {
+              "sku": "seed",
+              "initial": 20,
+              "available": 18,
+              "reserved": 0,
+              "committed": 2
+            },
+            {
+              "sku": "soil",
+              "initial": 20,
+              "available": 20,
+              "reserved": 0,
+              "committed": 0
+            }
+          ],
+          "http_status": null
+        }
+      ]
+    },
+    {
+      "case_id": "public-cancel",
+      "phase": "change2",
+      "mode": "integration",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "PLACED",
+          "order": {
+            "order_id": "partial",
+            "state": "RESERVED",
+            "quoted_total_cents": 647,
+            "remaining_total_cents": 647,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 5,
+                "unit_cents": 99,
+                "discount_cents": 50,
+                "line_total_cents": 445,
+                "state": "RESERVED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 2,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 202,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r2",
+          "code": "CANCELLED",
+          "order": {
+            "order_id": "partial",
+            "state": "RESERVED",
+            "quoted_total_cents": 647,
+            "remaining_total_cents": 202,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 5,
+                "unit_cents": 99,
+                "discount_cents": 50,
+                "line_total_cents": 445,
+                "state": "CANCELLED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 2,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 202,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r3",
+          "code": "REPLAYED",
+          "order": {
+            "order_id": "partial",
+            "state": "RESERVED",
+            "quoted_total_cents": 647,
+            "remaining_total_cents": 202,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 5,
+                "unit_cents": 99,
+                "discount_cents": 50,
+                "line_total_cents": 445,
+                "state": "CANCELLED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 2,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 202,
+                "state": "RESERVED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r4",
+          "code": "STATE_CONFLICT",
+          "order": null,
+          "inventory": null,
+          "http_status": 409
+        },
+        {
+          "request_id": "r5",
+          "code": "READ_INVENTORY",
+          "order": null,
+          "inventory": [
+            {
+              "sku": "seed",
+              "initial": 20,
+              "available": 18,
+              "reserved": 2,
+              "committed": 0
+            },
+            {
+              "sku": "soil",
+              "initial": 20,
+              "available": 20,
+              "reserved": 0,
+              "committed": 0
+            }
+          ],
+          "http_status": 200
+        },
+        {
+          "request_id": "r6",
+          "code": "CONFIRMED",
+          "order": {
+            "order_id": "partial",
+            "state": "CONFIRMED",
+            "quoted_total_cents": 647,
+            "remaining_total_cents": 202,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 5,
+                "unit_cents": 99,
+                "discount_cents": 50,
+                "line_total_cents": 445,
+                "state": "CANCELLED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 2,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 202,
+                "state": "CONFIRMED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r7",
+          "code": "STATE_CONFLICT",
+          "order": null,
+          "inventory": null,
+          "http_status": 409
+        },
+        {
+          "request_id": "r8",
+          "code": "READ_ORDER",
+          "order": {
+            "order_id": "partial",
+            "state": "CONFIRMED",
+            "quoted_total_cents": 647,
+            "remaining_total_cents": 202,
+            "lines": [
+              {
+                "line_id": "a",
+                "sku": "soil",
+                "quantity": 5,
+                "unit_cents": 99,
+                "discount_cents": 50,
+                "line_total_cents": 445,
+                "state": "CANCELLED"
+              },
+              {
+                "line_id": "b",
+                "sku": "seed",
+                "quantity": 2,
+                "unit_cents": 101,
+                "discount_cents": 0,
+                "line_total_cents": 202,
+                "state": "CONFIRMED"
+              }
+            ]
+          },
+          "inventory": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r9",
+          "code": "READ_INVENTORY",
+          "order": null,
+          "inventory": [
+            {
+              "sku": "seed",
+              "initial": 20,
+              "available": 18,
+              "reserved": 0,
+              "committed": 2
+            },
+            {
+              "sku": "soil",
+              "initial": 20,
+              "available": 20,
+              "reserved": 0,
+              "committed": 0
+            }
+          ],
+          "http_status": 200
+        }
+      ]
+    }
+  ]
+}

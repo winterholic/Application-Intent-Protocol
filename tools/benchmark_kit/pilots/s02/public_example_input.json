@@ -1,0 +1,239 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "case_id": "public-initial",
+      "phase": "initial",
+      "catalogue": [
+        {
+          "sku": "soil",
+          "stock": 20,
+          "unit_cents": 99
+        },
+        {
+          "sku": "seed",
+          "stock": 20,
+          "unit_cents": 101
+        }
+      ],
+      "operations": [
+        {
+          "request_id": "r1",
+          "kind": "place",
+          "order_id": "first",
+          "lines": [
+            {
+              "line_id": "a",
+              "sku": "soil",
+              "quantity": 2
+            },
+            {
+              "line_id": "b",
+              "sku": "seed",
+              "quantity": 1
+            }
+          ]
+        },
+        {
+          "request_id": "r2",
+          "kind": "read_inventory"
+        },
+        {
+          "request_id": "r3",
+          "kind": "place",
+          "order_id": "first",
+          "lines": [
+            {
+              "line_id": "a",
+              "sku": "soil",
+              "quantity": 2
+            },
+            {
+              "line_id": "b",
+              "sku": "seed",
+              "quantity": 1
+            }
+          ]
+        },
+        {
+          "request_id": "r4",
+          "kind": "provider_result",
+          "order_id": "first",
+          "result": "confirmed"
+        },
+        {
+          "request_id": "r5",
+          "kind": "provider_result",
+          "order_id": "first",
+          "result": "confirmed"
+        },
+        {
+          "request_id": "r6",
+          "kind": "read_order",
+          "order_id": "first"
+        },
+        {
+          "request_id": "r7",
+          "kind": "provider_result",
+          "order_id": "first",
+          "result": "declined"
+        },
+        {
+          "request_id": "r8",
+          "kind": "place",
+          "order_id": "second",
+          "lines": [
+            {
+              "line_id": "a",
+              "sku": "soil",
+              "quantity": 3
+            },
+            {
+              "line_id": "b",
+              "sku": "seed",
+              "quantity": 2
+            }
+          ]
+        },
+        {
+          "request_id": "r9",
+          "kind": "provider_result",
+          "order_id": "second",
+          "result": "declined"
+        },
+        {
+          "request_id": "r10",
+          "kind": "read_inventory"
+        }
+      ]
+    },
+    {
+      "case_id": "public-tier",
+      "phase": "change1",
+      "catalogue": [
+        {
+          "sku": "soil",
+          "stock": 20,
+          "unit_cents": 99
+        },
+        {
+          "sku": "seed",
+          "stock": 20,
+          "unit_cents": 101
+        }
+      ],
+      "operations": [
+        {
+          "request_id": "r1",
+          "kind": "place",
+          "order_id": "tier",
+          "lines": [
+            {
+              "line_id": "a",
+              "sku": "soil",
+              "quantity": 4
+            },
+            {
+              "line_id": "b",
+              "sku": "seed",
+              "quantity": 5
+            }
+          ]
+        },
+        {
+          "request_id": "r2",
+          "kind": "read_order",
+          "order_id": "tier"
+        },
+        {
+          "request_id": "r3",
+          "kind": "provider_result",
+          "order_id": "tier",
+          "result": "confirmed"
+        },
+        {
+          "request_id": "r4",
+          "kind": "read_inventory"
+        }
+      ]
+    },
+    {
+      "case_id": "public-cancel",
+      "phase": "change2",
+      "catalogue": [
+        {
+          "sku": "soil",
+          "stock": 20,
+          "unit_cents": 99
+        },
+        {
+          "sku": "seed",
+          "stock": 20,
+          "unit_cents": 101
+        }
+      ],
+      "operations": [
+        {
+          "request_id": "r1",
+          "kind": "place",
+          "order_id": "partial",
+          "lines": [
+            {
+              "line_id": "a",
+              "sku": "soil",
+              "quantity": 5
+            },
+            {
+              "line_id": "b",
+              "sku": "seed",
+              "quantity": 2
+            }
+          ]
+        },
+        {
+          "request_id": "r2",
+          "kind": "cancel_line",
+          "order_id": "partial",
+          "line_id": "a"
+        },
+        {
+          "request_id": "r3",
+          "kind": "cancel_line",
+          "order_id": "partial",
+          "line_id": "a"
+        },
+        {
+          "request_id": "r4",
+          "kind": "cancel_line",
+          "order_id": "partial",
+          "line_id": "b"
+        },
+        {
+          "request_id": "r5",
+          "kind": "read_inventory"
+        },
+        {
+          "request_id": "r6",
+          "kind": "provider_result",
+          "order_id": "partial",
+          "result": "confirmed"
+        },
+        {
+          "request_id": "r7",
+          "kind": "cancel_line",
+          "order_id": "partial",
+          "line_id": "b"
+        },
+        {
+          "request_id": "r8",
+          "kind": "read_order",
+          "order_id": "partial"
+        },
+        {
+          "request_id": "r9",
+          "kind": "read_inventory"
+        }
+      ]
+    }
+  ]
+}

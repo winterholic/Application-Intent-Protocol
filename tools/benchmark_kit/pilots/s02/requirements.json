@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "domain": "S02",
+  "status": "PUBLIC_PILOT_SPECIFICATION_NOT_APPROVED",
+  "title": "Community garden supply order",
+  "modes": {
+    "native": "Ordinary framework-native application API with normalized observed results.",
+    "integration": "Exact external HTTP contract; count any app-specific mapping/gateway code."
+  },
+  "registered_assertions": [
+    "S02.initial.native.01", "S02.initial.integration.01",
+    "S02.change1.native.01", "S02.change1.integration.01",
+    "S02.change2.native.01", "S02.change2.integration.01"
+  ],
+  "fixture": {
+    "state": "Each case starts with the provided inventory catalogue and no orders. All identifiers use nonempty ASCII letters/digits/hyphen/underscore. Catalogue has unique sku, nonnegative available stock, fixed positive integer unit_cents. Each order has exactly two distinct line IDs, known SKU and positive whole quantity; both lines may refer to one SKU.",
+    "units": "Quantities and balances are integers; currency is a fictional fixed unit with integer cents, no exchange or actual payment. Exact catalogue price and tier rounding at order placement.",
+    "bounds": "Stock and quantity 0..1000000 (quantity positive); unit_cents 1..100000. All computed values satisfy safe integer range. No concurrent stress, hostile input, service credentials or real payment/provider.",
+    "provider": "Only a declared deterministic fixture outcome confirmed/declined; no external provider, financial transaction or delivery. This public reference computes expected observations, not actual HTTP/provider behavior."
+  },
+  "phases": {
+    "initial": "Place two-line order atomically or refuse without changing either stock balance. Success reserves stock. Fixture confirmed moves active quantities from reserved to committed; declined releases active quantities without charging anything. Same placement body replay and repeated identical fixture outcome cannot reserve or finalize twice.",
+    "change1": "Retain initial behavior, add per-line quantity-tier discount: quantity below 5 no discount; quantity >= 5 gives 10 percent of the line subtotal, rounded half-up to integer cents. Unit prices and discounts are frozen at placement; no aggregation of quantities across separate line IDs.",
+    "change2": "Retain prior behavior; cancel one line only before terminal provider outcome, releasing its exact reservation. Keep immutable quote and line price history; remaining total excludes cancelled line. Repeated cancellation of the same line is observational replay; cannot cancel the second remaining line or cancel a new line after terminal outcome. Later confirm or decline applies to remaining reserved line only."
+  },
+  "actions": {
+    "place": {"fields": ["order_id", "lines"], "http": {"method": "POST", "path": "/orders"}, "rule": "Exactly two lines with line_id, sku, quantity; array order is part of the recorded request. Exact same order ID/body replay returns existing receipt, conflicting body yields STATE_CONFLICT. Aggregate demand by SKU before atomic reserve. Unknown SKU yields NOT_FOUND; insufficient available stock yields INSUFFICIENT_STOCK; refused attempts retain no order or reservation."},
+    "provider_result": {"fields": ["order_id", "result"], "http": {"method": "POST", "path": "/orders/{order_id}/receipt"}, "rule": "Test fixture only; result confirmed or declined. Unknown order yields NOT_FOUND; same terminal outcome replays, opposite outcome conflicts. Active RESERVED lines transition to CONFIRMED or RELEASED, cancelled lines unchanged."},
+    "cancel_line": {"fields": ["order_id", "line_id"], "http": {"method": "PATCH", "path": "/orders/{order_id}/lines/{line_id}/cancel"}, "rule": "Only change2. Unknown order/line is NOT_FOUND. If previously cancelled, replay. Otherwise order must be RESERVED and no prior cancelled line; release only the selected line and set CANCELLED."},
+    "read_order": {"fields": ["order_id"], "http": {"method": "GET", "path": "/orders/{order_id}"}, "rule": "Return stored order or NOT_FOUND without mutation."},
+    "read_inventory": {"fields": [], "http": {"method": "GET", "path": "/inventory"}, "rule": "Return all stock rows sorted by ASCII sku. Every stock row maintains initial = available + reserved + committed."
+    }
+  },
+  "codes": {"PLACED": 201, "CONFIRMED": 200, "DECLINED": 200, "CANCELLED": 200, "REPLAYED": 200, "READ_ORDER": 200, "READ_INVENTORY": 200, "NOT_FOUND": 404, "INSUFFICIENT_STOCK": 409, "STATE_CONFLICT": 409, "UNSUPPORTED_OPERATION": 405},
+  "observation": {
+    "input": "schema_version=1, cases array with case_id, phase, catalogue=[{sku,stock,unit_cents}], operations exact request_id/kind/declared fields. All public fixture inputs well-formed, no hostile input.",
+    "output": "schema_version=1, cases array with case_id, phase, mode, observations; exactly one observation per request in original order.",
+    "fields": ["request_id", "code", "order", "inventory", "http_status"],
+    "order_fields": ["order_id", "state", "quoted_total_cents", "remaining_total_cents", "lines"],
+    "line_fields": ["line_id", "sku", "quantity", "unit_cents", "discount_cents", "line_total_cents", "state"],
+    "inventory_fields": ["sku", "initial", "available", "reserved", "committed"],
+    "body": "Successful place/provider/cancel/replay/read_order return order; read_inventory returns inventory; ordinary refusal returns both null. Lines sorted by ASCII line_id; order quoted total sums original computed line totals; remaining excludes CANCELLED/RELEASED and includes RESERVED/CONFIRMED. Native http_status null; integration expected status from codes must be compared to actual observed app response in a future real run."
+  },
+  "limits": "Draft public pilot choices (tier, rounding, replay, exact status and cancellation boundaries) are provisional and require reviewer adjudication before sealed benchmark. No financial payment, real provider, model/competitor or performance, private held-out source, actual HTTP or release claim."
+}
