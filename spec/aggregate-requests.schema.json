@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aip:aggregate-requests:1",
+  "title": "Local AIP standalone aggregate request discovery",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "catalogVersion", "scope", "availabilityScope", "idWire", "executed", "authorizationChecked", "deploymentChecked", "adapterChecked", "executionDigest", "contractFingerprint", "aggregateRequests", "filterLimits"],
+  "properties": {
+    "ok": { "const": true },
+    "catalogVersion": { "const": "aip-aggregate-requests/1" },
+    "scope": { "const": "local-definition" },
+    "availabilityScope": { "const": "declared-only" },
+    "idWire": { "enum": ["decimal-string-v13", "safe-number-v13"] },
+    "executed": { "const": false },
+    "authorizationChecked": { "const": false },
+    "deploymentChecked": { "const": false },
+    "adapterChecked": { "const": false },
+    "executionDigest": { "$ref": "#/$defs/digest" },
+    "contractFingerprint": { "$ref": "#/$defs/digest" },
+    "aggregateRequests": { "type": "object", "additionalProperties": { "$ref": "#/$defs/aggregate" } },
+    "filterLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maxInValues", "maxOrGroups", "maxOrConditions", "maxConditions"],
+      "properties": {
+        "maxInValues": { "type": "integer", "minimum": 1 },
+        "maxOrGroups": { "type": "integer", "minimum": 1 },
+        "maxOrConditions": { "type": "integer", "minimum": 1 },
+        "maxConditions": { "type": "integer", "minimum": 1 }
+      }
+    }
+  },
+  "$defs": {
+    "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "wireType": {
+      "type": "object",
+      "required": ["kind", "json", "nullable"],
+      "properties": {
+        "kind": { "type": "string" },
+        "json": { "enum": ["string", "integer", "number", "boolean", "object", "array", "any"] },
+        "nullable": { "type": "boolean" },
+        "element": { "$ref": "#/$defs/wireType" }
+      }
+    },
+    "aggregate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inputRequired", "input", "output", "filter"],
+      "properties": {
+        "inputRequired": { "type": "boolean" },
+        "input": {
+          "description": "Every named input is required even when nullable; the empty record can be omitted.",
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/wireType" }
+        },
+        "output": { "$ref": "#/$defs/wireType" },
+        "filter": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "memberAllowed", "orGroupsAllowed", "direct"],
+          "properties": {
+            "mode": { "enum": ["none", "read"] },
+            "memberAllowed": { "type": "boolean" },
+            "orGroupsAllowed": { "type": "boolean" },
+            "direct": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["field", "op", "value"],
+                "properties": {
+                  "field": { "type": "string" },
+                  "op": { "enum": ["eq", "in", "isNull", "gte", "lte", "gt", "lt", "prefix", "contains", "like"] },
+                  "value": { "$ref": "#/$defs/wireType" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

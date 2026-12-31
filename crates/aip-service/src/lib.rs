@@ -93,6 +93,10 @@ pub enum Command {
         /// legacy public fingerprint for each scope. The legacy value is still the one clients pin (FINAL-01).
         #[arg(long)]
         canonical: bool,
+        /// Print a local standalone aggregate request catalog: required typed inputs and declared direct caller filters,
+        /// without checking a deployed service or changing its public declaration projection.
+        #[arg(long, conflicts_with_all = ["public", "canonical"])]
+        aggregate_requests: bool,
     },
     /// Compare two local definitions using normalized execution facts and SDK fingerprints
     Diff {
@@ -2370,6 +2374,18 @@ fn public_catalog(facts: &Value, wire: Wire) -> Value {
     })
 }
 
+/// Local request discovery; independent of the deployed public projection.
+fn aggregate_request_catalog(facts: &Value, wire: Wire) -> Value {
+    json!({
+        "ok":true,"catalogVersion":spike_v5_sdk::aggregate_requests::VERSION,"scope":"local-definition","availabilityScope":"declared-only",
+        "idWire":wire.id_wire().label(),"executed":false,"authorizationChecked":false,"deploymentChecked":false,"adapterChecked":false,
+        "executionDigest":spike_v1_fixture::digest(facts),
+        "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "aggregateRequests":spike_v5_sdk::aggregate_requests::descriptors(facts, wire.id_wire()),
+        "filterLimits":spike_v2_read::plan::flat_filter_request_limits()
+    })
+}
+
 /// FINAL-01: the canonical contract next to the legacy fingerprint, per deployment scope. Local author tool; nothing is pinned to it yet.
 fn canonical_catalog(facts: &Value, wire: Wire) -> Value {
     use spike_v5_sdk::compatibility::Scope;
@@ -2810,13 +2826,16 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             Ok(check_report(&checked, worker_extensions))
         }
         Command::Preflight { file, config, adapter, live } => preflight::run(preflight::Request { file, config, adapter, live }).await,
-        Command::Catalog { file, wire, public, canonical } => {
+        Command::Catalog { file, wire, public, canonical, aggregate_requests } => {
             let facts = load(&file, false)?.output.execution;
             if public {
                 return Ok(public_catalog(&facts, wire));
             }
             if canonical {
                 return Ok(canonical_catalog(&facts, wire));
+            }
+            if aggregate_requests {
+                return Ok(aggregate_request_catalog(&facts, wire));
             }
             Ok(definition_catalog(&facts, wire))
         }

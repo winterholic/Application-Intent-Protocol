@@ -302,7 +302,7 @@ fn id_type(facts: &Value, resource: &str, wire: IdWire) -> Value {
 }
 
 /// `[name, type, range]` triples of an operation or extension side, keyed by name (the wire is a JSON object, key order is meaningless).
-fn side(facts: &Value, fields: &Value, wire: IdWire) -> Value {
+pub(crate) fn side(facts: &Value, fields: &Value, wire: IdWire) -> Value {
     Value::Object(
         fields
             .as_array()

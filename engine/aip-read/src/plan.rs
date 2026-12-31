@@ -562,6 +562,11 @@ const MAX_OR_CONDITIONS: usize = 10;
 const MAX_OR_GROUPS: usize = 1;
 const MAX_FILTER_CONDITIONS: usize = 32;
 
+/// Limits on the existing flat filter array, for local request authoring.
+pub fn flat_filter_request_limits() -> Value {
+    json!({"maxInValues":MAX_IN_VALUES,"maxOrGroups":MAX_OR_GROUPS,"maxOrConditions":MAX_OR_CONDITIONS,"maxConditions":MAX_FILTER_CONDITIONS})
+}
+
 struct FilterContext<'a, 'b> {
     dialect: Dialect,
     facts: &'b Value,

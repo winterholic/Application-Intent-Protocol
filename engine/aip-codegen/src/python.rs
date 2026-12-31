@@ -434,19 +434,10 @@ fn push_decimal_aggregates(s: &mut String, facts: &Value) {
             .join(", ");
         writeln!(s, "{input_name} = TypedDict({input_name:?}, {{{fields}}})").unwrap();
         let typed_input = if inputs.is_empty() { format!("Optional[{input_name}] = None") } else { input_name };
-        let source = &facts["resources"][decl["source"].as_str().expect("aggregate source")];
-        let read = &source["exposeRead"];
-        let filter = if decl["callerFilter"] == "read" && read.is_object() {
-            // Standalone aggregate planning allows direct source-field filters,
-            // not root-only aggregate, relation, fullText or sameChild filters.
+        let filter = if let Some(entries) = super::aggregate_requests::direct_filter_entries(facts, decl) {
             let mut item_types = Vec::new();
-            for entry in read["filter"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                let Some((field, op)) = entry.rsplit_once('.') else { continue };
-                if field.contains('.') || op == "fullText" {
-                    continue;
-                }
-                let Some(ty) = source["fields"][field]["ty"].as_str() else { continue };
-                let ty = try_value_type(facts, ty.trim_end_matches('?')).unwrap_or_else(|| "Any".into());
+            for (field, op, ty) in entries {
+                let ty = try_value_type(facts, ty).unwrap_or_else(|| "Any".into());
                 let value = match op {
                     "in" => format!("list[{ty}]"),
                     "isNull" => "bool".into(),
