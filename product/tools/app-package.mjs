@@ -4,7 +4,7 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, wr
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadAndValidateAppManifest, ManifestFailure, parseUniqueJsonInput } from "./app-manifest.mjs";
+import { configuredIdWire, loadAndValidateAppManifest, ManifestFailure, parseUniqueJsonInput } from "./app-manifest.mjs";
 import { npmTarballName, releaseConfig, workspaceVersion } from "./version.mjs";
 import { FORMAL_ARTIFACT_SOURCE_FILES, historicalCompatibilitySourceDirs } from "./embedded-inputs.mjs";
 
@@ -184,6 +184,20 @@ async function readVerifiedAppInput(appRoot, appReal, file) {
   return bytes;
 }
 
+// The binding must match the exact config template that the package ships,
+// not a mutable path read after build or an unconditional decimal assumption.
+async function verifiedBindingWire(contract, appRoot, appReal) {
+  if (!contract.app.config_template) return configuredIdWire({});
+  const file = contract.files.find(file => file.path === contract.app.config_template);
+  if (!file) fail("SOURCE_CHANGED", "manifest에 config_template 입력이 없습니다", "source-manifest");
+  const bytes = await readVerifiedAppInput(appRoot, appReal, file);
+  let config;
+  try { config = parseUniqueJsonInput(bytes).value; }
+  catch { fail("SOURCE_CHANGED", "config_template 입력을 다시 읽을 수 없습니다", "source-manifest"); }
+  if (!config || typeof config !== "object" || Array.isArray(config)) fail("SOURCE_CHANGED", "config_template 입력 형식이 변경됐습니다", "source-manifest");
+  return configuredIdWire(config);
+}
+
 async function validateDependencies(contract, appRoot, appReal) {
   const readDependency = path => {
     const file = contract.files.find(file => file.path === path);
@@ -225,7 +239,7 @@ async function validateDependencies(contract, appRoot, appReal) {
 
 function safeConfig(name, extensions) {
   const config = {
-    schema: `aip_${name.replaceAll("-", "_").slice(0, 59)}`, database_url_env: "AIP_DATABASE_URL", listen: "127.0.0.1:8080", wire: "decimal",
+    schema: `aip_${name.replaceAll("-", "_").slice(0, 59)}`, database_url_env: "AIP_DATABASE_URL", listen: "127.0.0.1:8080", wire: configuredIdWire({}),
     allowed_origins: ["https://app.example.com"],
     auth: { issuer: "https://issuer.example", audience: "aip-api", jwks: { kind: "file", path: "./jwks.json" } },
   };
@@ -262,6 +276,7 @@ export async function packageApplication({ manifest, out, profile = "release" },
   if (!["debug", "release"].includes(profile)) fail("BAD_ARGS", "지원하지 않는 빌드 profile", "arguments");
   // Report static application input errors even when Rust is not installed.
   const features = await validateBuildInputs(contract, appRoot, appReal, root);
+  const bindingWire = await verifiedBindingWire(contract, appRoot, appReal);
   const rustc = run("rustc", ["-vV"], "toolchain", root);
   const target = rustc.match(/^host: (\S+)$/mu)?.[1];
   if (!target) fail("TOOLCHAIN_TARGET", "Rust host target을 확인하지 못했습니다", "toolchain");
@@ -322,7 +337,7 @@ export async function packageApplication({ manifest, out, profile = "release" },
     await write("tools/app-deploy.mjs", await readFile(join(root, "product/tools/app-deploy.mjs")));
     for (const name of ["Dockerfile", "compose.yaml", "aip-app.service"]) await write(`deploy/${name}`, await readFile(join(root, "product/deploy", name)));
     await write(".dockerignore", await readFile(join(root, "product/deploy/dockerignore")));
-    run(join(out, "bin/aip"), ["service", "gen", join(out, "app", contract.app.definition), "--wire", "decimal", "--out", join(out, "bindings.ts"), "--sdk-import", releaseNames.npmPackage], "bindings", out);
+    run(join(out, "bin/aip"), ["service", "gen", join(out, "app", contract.app.definition), "--wire", bindingWire, "--out", join(out, "bindings.ts"), "--sdk-import", releaseNames.npmPackage], "bindings", out);
     if (!(await stat(join(out, "bindings.ts"))).isFile()) fail("BINDINGS_MISSING", "binding 산출물이 없습니다", "bindings");
     packagedFiles.add("bindings.ts");
     const finalContract = await loadAndValidateAppManifest(input);

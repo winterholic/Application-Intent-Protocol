@@ -158,6 +158,17 @@ function validateConfigTemplate(configObj, configText) {
   inspect(configObj);
 }
 
+// Service Config deserializes the existing lowercase Wire enum and defaults
+// to decimal only when the member is absent. Keep the same projection for
+// manifest validation and the later hash-pinned package binding step.
+export function configuredIdWire(config) {
+  const wire = Object.hasOwn(config, "wire") ? config.wire : "decimal";
+  if (wire !== "decimal" && wire !== "safe") {
+    fail("BAD_MANIFEST", "config_template의 wire는 decimal 또는 safe여야 합니다", "config");
+  }
+  return wire;
+}
+
 export function validAppName(value) {
   return typeof value === "string" && /^[a-z0-9][a-z0-9_-]{0,62}$/u.exec(value)?.[0] === value;
 }
@@ -582,6 +593,7 @@ export async function loadAndValidateAppManifest(targetPath) {
       fail("BAD_MANIFEST", "config_template은 JSON 객체여야 합니다", "config");
     }
     validateConfigTemplate(configObj, configRaw);
+    configuredIdWire(configObj);
 
     const configDigest = createHash("sha256").update(configBytes).digest("hex");
     filesToTrack.push({
