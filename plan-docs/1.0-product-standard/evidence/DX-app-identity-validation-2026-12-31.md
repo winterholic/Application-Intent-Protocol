@@ -1,0 +1,5 @@
+# DX-01 / DX-03 — exact app identity validation (2026-12-31)
+
+Baseline beaf0ce99649741f86d0e92b60078284f6f2c47e. Existing documented app identifier and SemVer validation admitted invalid version syntax (leading zeroes, empty dot-separated identifiers). Now enforce full ASCII identifier and SemVer 2.0 syntax, retaining arbitrary-length numeric identifiers as text, valid prerelease/build metadata, existing manifest keys and normalized contract digest for accepted input. Error code remains BAD_MANIFEST; invalid version text no longer echoed.
+
+Executed Node 22.16.0 isolated exact exported helpers: node --test identity.test.mjs, 2/2 test methods, 51 individual positive/negative assertions (19 names and 32 versions), Git blob fc1d8f81c6291f904dae5544992fcadc93c9165e. Added actual manifest CLI and package --validate-only regression for identical cases, not executed from full checkout. No native build, release or new public contract. UX0 consistent default manifest validation; no new application-authored code removed, override or composition capability. RELEASE_BLOCKED unchanged.

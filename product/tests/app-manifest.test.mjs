@@ -937,3 +937,26 @@ test("ambiguous manifest/config duplicate decoded keys and malformed manifest UT
   assert.equal(valid.status, 0, valid.stderr);
   assert.equal(JSON.parse(valid.stdout).ok, true);
 });
+
+test("app identity uses exact full names and SemVer 2.0 on both manifest entrypoints", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "aip-app-identity-"));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  const app = join(root, "app");
+  mkdirSync(app);
+  writeFileSync(join(app,"app.aip"), "resource Event { read }\n");
+  const base = {name:"event-app",version:"1.0.0",definition:"app.aip"};
+  for (const [patch, valid] of [
+    ...["a", "0", "event-app", "a_b-0", "a".repeat(63)].map(name => [{name},true]),
+    ...["", "A", "-app", "app\n", "app\r", "app\u2028", "app\u2029", "app ", " app", "한글", "a".repeat(64), null, 1, ["app"]].map(name => [{name},false]),
+    ...["0.0.0", "1.2.3", "1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-0.3.7", "1.0.0-x.7.z.92", "1.0.0-01a", "1.0.0+001", "1.0.0-rc.1+build.0001", "1.0.0--", "999999999999999999999.0.0"].map(version => [{version},true]),
+    ...["", "1", "1.2", "v1.2.3", "01.2.3", "1.02.3", "1.2.03", "1.2.3-01", "1.2.3-rc.01", "1.2.3-", "1.2.3+", "1.2.3-a..b", "1.2.3+.a", "1.2.3+a.", "1.2.3-α", "1.2.3+abc_def", "1.2.3\n", "1.2.3\u2028", null, 1, ["1.2.3"]].map(version => [{version},false]),
+  ]) {
+    writeFileSync(join(app,"aip.app.json"), JSON.stringify({...base,...patch}));
+    for (const [script,args] of [[manifestScript,[app]],[packageScript,["--manifest",app,"--validate-only"]]]) {
+      const result = runCommand(process.execPath,[script,...args]);
+      assert.equal(result.status,valid?0:1,JSON.stringify(patch)+result.stderr);
+      if(valid) assert.equal(JSON.parse(result.stdout).app.version,patch.version ?? base.version);
+      else assert.equal(JSON.parse(result.stderr).code,"BAD_MANIFEST");
+    }
+  }
+});

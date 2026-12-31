@@ -158,6 +158,17 @@ function validateConfigTemplate(configObj, configText) {
   inspect(configObj);
 }
 
+export function validAppName(value) {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9_-]{0,62}$/u.exec(value)?.[0] === value;
+}
+
+export function validAppVersion(value) {
+  if (typeof value !== "string") return false;
+  const match = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u.exec(value);
+  if (!match || match[0] !== value) return false;
+  return !match[4] || match[4].split(".").every(part => !/^0[0-9]+$/u.test(part));
+}
+
 export async function loadAndValidateAppManifest(targetPath) {
   let resolvedTarget = resolve(process.cwd(), targetPath);
   let targetStat = await stat(resolvedTarget).catch(() => undefined);
@@ -219,7 +230,7 @@ export async function loadAndValidateAppManifest(targetPath) {
   if (typeof manifest.name !== "string" || !manifest.name.trim()) {
     fail("BAD_MANIFEST", "name 필드가 필요합니다", "schema");
   }
-  if (!/^[a-z0-9][a-z0-9_-]{0,62}$/u.test(manifest.name)) {
+  if (!validAppName(manifest.name)) {
     fail("BAD_MANIFEST", "name은 1~63자의 소문자, 숫자, '-', '_'여야 합니다", "schema");
   }
 
@@ -227,8 +238,8 @@ export async function loadAndValidateAppManifest(targetPath) {
   if (typeof manifest.version !== "string" || !manifest.version.trim()) {
     fail("BAD_MANIFEST", "version 필드가 필요합니다", "schema");
   }
-  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u.test(manifest.version)) {
-    fail("BAD_MANIFEST", `version은 유효한 시맨틱 버전이어야 합니다: ${manifest.version}`, "schema");
+  if (!validAppVersion(manifest.version)) {
+    fail("BAD_MANIFEST", "version은 유효한 SemVer 2.0 형식이어야 합니다", "schema");
   }
 
   // Description validation
