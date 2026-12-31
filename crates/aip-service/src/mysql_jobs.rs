@@ -122,37 +122,91 @@ async fn bounded_heartbeat(deadline: tokio::time::Instant, beat: impl std::futur
     tokio::time::timeout_at(deadline, beat).await.unwrap_or(Err("WIRE.DB_UNAVAILABLE"))
 }
 
-/// The refusal a client sees for any database failure, plus one operator log line that names the MySQL error number (never the
-/// message, which can quote row data) so a transient `retry: later` such as a deadlock victim is attributable afterwards.
-fn db<T: std::fmt::Debug>(error: T) -> &'static str {
-    unavailable(&format!("{error:?}"))
+/// Record only structured server errors, never parse arbitrary Debug text to
+/// decide whether a transaction can be retried.
+fn db<T: std::fmt::Debug + 'static>(error: T) -> &'static str {
+    let errno = (&error as &dyn std::any::Any).downcast_ref::<mysql_async::Error>().and_then(|error| match error {
+        mysql_async::Error::Server(server) => Some(server.code),
+        _ => None,
+    });
+    unavailable(errno)
 }
+
 tokio::task_local! {
-    /// The MySQL error number of the last database failure inside one `request`, so the caller can tell a deadlock victim (1213) from
-    /// an outage. Unset outside a request.
-    static LAST_ERRNO: std::cell::Cell<Option<u32>>;
+    /// Candidate conflict from a statement in this request. It is eligible for
+    /// retry only after the owned transaction has been explicitly rolled back.
+    static LAST_ERRNO: std::cell::Cell<Option<u16>>;
+    static ROLLBACK_CONFIRMED: std::cell::Cell<bool>;
 }
-/// How many times a deadlock victim of an idempotent request is tried again before the client sees the failure.
 const DEADLOCK_RETRIES: u32 = 5;
-/// InnoDB picked this transaction as the victim of a deadlock and rolled all of it back.
-const ER_LOCK_DEADLOCK: u32 = 1213;
-fn unavailable(detail: &str) -> &'static str {
-    let errno = ["code: ", "errno "]
-        .iter()
-        .find_map(|marker| detail.split_once(marker))
-        .map(|(_, rest)| rest.chars().take_while(char::is_ascii_digit).collect::<String>())
-        .filter(|digits| !digits.is_empty());
-    let _ = LAST_ERRNO.try_with(|cell| cell.set(errno.as_deref().and_then(|digits| digits.parse().ok())));
+const ER_LOCK_DEADLOCK: u16 = 1213;
+const ER_RECORD_CHANGED: u16 = 1020;
+
+fn clear_retry_candidate() {
+    let _ = LAST_ERRNO.try_with(|cell| cell.set(None));
+    let _ = ROLLBACK_CONFIRMED.try_with(|cell| cell.set(false));
+}
+
+fn confirm_rollback() {
+    let _ = ROLLBACK_CONFIRMED.try_with(|cell| cell.set(true));
+}
+
+fn unavailable(errno: Option<u16>) -> &'static str {
+    let _ = ROLLBACK_CONFIRMED.try_with(|cell| cell.set(false));
+    let _ = LAST_ERRNO.try_with(|cell| cell.set(errno));
     spike_v6_transport::log_line!("{}", json!({"event":"mysql_job_db_unavailable","errno":errno}));
     "WIRE.DB_UNAVAILABLE"
 }
+
+/// The durable adapters emit an exact, redacted errno string, not arbitrary
+/// driver Debug output. No substring match may authorize a retry.
+fn store_errno(reason: &str) -> Option<u16> {
+    reason.strip_prefix("mysql errno ")?.parse().ok()
+}
+
 fn store_error(error: aip_execution::Error) -> &'static str {
     match error {
         aip_execution::Error::InvalidRun => "WIRE.BAD_VALUE",
         aip_execution::Error::IdempotencyConflict => "WIRE.IDEMPOTENCY_MISMATCH",
         aip_execution::Error::PayloadTooLarge => "WIRE.PAYLOAD_TOO_LARGE",
-        aip_execution::Error::SnapshotConflict => unavailable("mysql errno 1020"),
-        other => unavailable(&format!("{other:?}")),
+        aip_execution::Error::SnapshotConflict => unavailable(Some(ER_RECORD_CHANGED)),
+        aip_execution::Error::Database(reason) => unavailable(store_errno(&reason)),
+        _ => unavailable(None),
+    }
+}
+
+fn retryable_request(path: &str, code: &str, errno: Option<u16>, attempt: u32) -> bool {
+    matches!(path, "/jobs/enqueue" | "/jobs/cancel" | "/messages/enqueue")
+        && code == "WIRE.DB_UNAVAILABLE"
+        && matches!(errno, Some(ER_LOCK_DEADLOCK | ER_RECORD_CHANGED))
+        && attempt < DEADLOCK_RETRIES
+}
+
+async fn retry_request<F, Fut>(path: &str, mut request: F) -> Result<Value>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<Value>>,
+{
+    let mut attempt = 0u32;
+    loop {
+        let (outcome, errno) = ROLLBACK_CONFIRMED
+            .scope(
+                std::cell::Cell::new(false),
+                LAST_ERRNO.scope(std::cell::Cell::new(None), async {
+                    let outcome = request().await;
+                    let errno = if ROLLBACK_CONFIRMED.with(std::cell::Cell::get) { LAST_ERRNO.with(std::cell::Cell::get) } else { None };
+                    (outcome, errno)
+                }),
+            )
+            .await;
+        match outcome {
+            Err(code) if retryable_request(path, code, errno, attempt) => {
+                attempt += 1;
+                let jitter = u64::from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos()) % 9);
+                tokio::time::sleep(std::time::Duration::from_millis(5 * u64::from(attempt) + jitter)).await;
+            }
+            other => return other,
+        }
     }
 }
 fn fence_error(error: aip_migrate::mysql_catalog::CatalogError) -> &'static str {
@@ -186,7 +240,8 @@ fn message_error(error: aip_execution::messages::Error) -> &'static str {
     use aip_execution::messages::Error;
     match error {
         Error::IdempotencyConflict => "WIRE.IDEMPOTENCY_MISMATCH",
-        Error::Database(_) | Error::SnapshotConflict => "WIRE.DB_UNAVAILABLE",
+        Error::Database(reason) => unavailable(store_errno(&reason)),
+        Error::SnapshotConflict => unavailable(Some(ER_RECORD_CHANGED)),
         Error::PayloadTooLarge => "WIRE.PAYLOAD_TOO_LARGE",
         _ => "WIRE.BAD_VALUE",
     }
@@ -643,8 +698,44 @@ impl MysqlJobs {
     }
 
     async fn request(&self, path: &str, body: &Value, grant: &DurablePrincipal) -> Result<Value> {
-        let mut fenced = self.begin(grant).await?;
-        let tx = fenced.as_mut().map_err(db)?;
+        let mut fenced = match self.begin(grant).await {
+            Ok(fenced) => fenced,
+            Err(code) => {
+                // The fence did not return an owned transaction to roll back.
+                clear_retry_candidate();
+                return Err(code);
+            }
+        };
+        let response = match fenced.as_mut() {
+            Ok(tx) => self.request_in(tx, path, body, grant).await,
+            Err(error) => Err(db(error)),
+        };
+        Self::finish_request(fenced, response).await
+    }
+
+    async fn finish_request(fenced: FencedMysqlTransaction, response: Result<Value>) -> Result<Value> {
+        match response {
+            Ok(value) => {
+                // Never let a statement error from before COMMIT authorize
+                // replay after a commit failure, especially a lost reply.
+                clear_retry_candidate();
+                Self::commit(fenced).await?;
+                Ok(value)
+            }
+            Err(code) => {
+                // mysql_async can defer rollback on drop. Await explicit
+                // rollback before the outer loop may acquire a new transaction.
+                if fenced.rollback().await.is_ok() {
+                    confirm_rollback();
+                } else {
+                    clear_retry_candidate();
+                }
+                Err(code)
+            }
+        }
+    }
+
+    async fn request_in(&self, tx: &mut Transaction<'static>, path: &str, body: &Value, grant: &DurablePrincipal) -> Result<Value> {
         let owner = owner(grant);
         let store = self.store()?;
         let response = match path {
@@ -791,7 +882,6 @@ impl MysqlJobs {
             path if path.starts_with("/messages/") => self.messages_request(tx, &owner, path, body).await?,
             _ => return Err("WIRE.NOT_FOUND"),
         };
-        Self::commit(fenced).await?;
         Ok(response)
     }
 
@@ -1350,26 +1440,11 @@ impl MysqlJobs {
 impl RelationalJobs for MysqlJobs {
     fn handle<'a>(&'a self, path: &'a str, body: &'a Value, grant: &'a DurablePrincipal) -> BackendFuture<'a, Value> {
         Box::pin(async move {
-            // A deadlock victim was rolled back as a whole. Enqueue and cancel are idempotent (a replayed key returns the stored run), so
-            // they are tried again a few times instead of handing a healthy database's deadlock to the client as `DB_UNAVAILABLE`.
-            let retryable = matches!(path, "/jobs/enqueue" | "/jobs/cancel");
-            let mut attempt = 0u32;
-            loop {
-                let (outcome, errno) = LAST_ERRNO
-                    .scope(std::cell::Cell::new(None), async { (self.request(path, body, grant).await, LAST_ERRNO.with(std::cell::Cell::get)) })
-                    .await;
-                // `errno` is read after the request returned, so it is the error that ended it.
-                match outcome {
-                    Ok(value) => return value,
-                    Err("WIRE.DB_UNAVAILABLE") if retryable && errno == Some(ER_LOCK_DEADLOCK) && attempt < DEADLOCK_RETRIES => {
-                        attempt += 1;
-                        // Jitter, so two victims do not collide again in step.
-                        let jitter =
-                            u64::from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos()) % 9);
-                        tokio::time::sleep(std::time::Duration::from_millis(5 * u64::from(attempt) + jitter)).await;
-                    }
-                    Err(code) => return json!({"ok":false,"code":code}),
-                }
+            // Only DB-local idempotent requests may replay a fully rolled
+            // back statement conflict. Authorization and fencing rerun each time.
+            match retry_request(path, || self.request(path, body, grant)).await {
+                Ok(value) => value,
+                Err(code) => json!({"ok":false,"code":code}),
             }
         })
     }
@@ -2722,6 +2797,92 @@ impl JobHost {
 #[cfg(test)]
 mod tests {
     use spike_v3_write::tenant_ctx::{TenantContext, bind, run_as_owner, with_request_cell};
+
+    #[tokio::test]
+    async fn request_retry_requires_exact_conflict_route_and_bounded_attempts() {
+        use super::*;
+        use std::cell::Cell;
+        for path in ["/jobs/enqueue", "/jobs/cancel", "/messages/enqueue"] {
+            for errno in [ER_LOCK_DEADLOCK, ER_RECORD_CHANGED] {
+                let attempts = Cell::new(0);
+                let result = retry_request(path, || async {
+                    attempts.set(attempts.get() + 1);
+                    if attempts.get() == 1 {
+                        let error = unavailable(Some(errno));
+                        confirm_rollback();
+                        return Err(error);
+                    }
+                    Ok(json!({"ok":true}))
+                })
+                .await;
+                assert_eq!(result, Ok(json!({"ok":true})));
+                assert_eq!(attempts.get(), 2);
+            }
+        }
+        for (path, code, errno) in [
+            ("/messages/claim", "WIRE.DB_UNAVAILABLE", Some(ER_LOCK_DEADLOCK)),
+            ("/oauth/begin", "WIRE.DB_UNAVAILABLE", Some(ER_RECORD_CHANGED)),
+            ("/jobs/signal", "WIRE.DB_UNAVAILABLE", Some(ER_RECORD_CHANGED)),
+            ("/jobs/enqueue", "WIRE.COMMIT_UNKNOWN", Some(ER_LOCK_DEADLOCK)),
+            ("/jobs/enqueue", "WIRE.DB_UNAVAILABLE", Some(1205)),
+            ("/jobs/enqueue", "WIRE.DB_UNAVAILABLE", None),
+            ("/jobs/enqueue", "WIRE.IDEMPOTENCY_MISMATCH", Some(ER_RECORD_CHANGED)),
+        ] {
+            let attempts = Cell::new(0);
+            assert_eq!(
+                retry_request(path, || async {
+                    attempts.set(attempts.get() + 1);
+                    unavailable(errno);
+                    confirm_rollback();
+                    Err(code)
+                })
+                .await,
+                Err(code)
+            );
+            assert_eq!(attempts.get(), 1, "{path} {code} {errno:?}");
+        }
+        let attempts = Cell::new(0);
+        assert_eq!(
+            retry_request("/jobs/enqueue", || async {
+                attempts.set(attempts.get() + 1);
+                let code = unavailable(Some(ER_RECORD_CHANGED));
+                confirm_rollback();
+                Err(code)
+            })
+            .await,
+            Err("WIRE.DB_UNAVAILABLE")
+        );
+        assert_eq!(attempts.get(), DEADLOCK_RETRIES + 1);
+        let attempts = Cell::new(0);
+        assert_eq!(
+            retry_request("/jobs/enqueue", || async {
+                attempts.set(attempts.get() + 1);
+                Err(unavailable(Some(ER_RECORD_CHANGED)))
+            })
+            .await,
+            Err("WIRE.DB_UNAVAILABLE")
+        );
+        assert_eq!(attempts.get(), 1, "a conflict without confirmed rollback cannot replay");
+    }
+
+    #[tokio::test]
+    async fn request_retry_does_not_infer_errno_from_unstructured_error() {
+        use super::*;
+        LAST_ERRNO
+            .scope(std::cell::Cell::new(None), async {
+                assert_eq!(db("arbitrary diagnostic code: 1213"), "WIRE.DB_UNAVAILABLE");
+                assert_eq!(LAST_ERRNO.with(std::cell::Cell::get), None);
+                assert_eq!(store_error(aip_execution::Error::Database("mysql errno 1213 extra".into())), "WIRE.DB_UNAVAILABLE");
+                assert_eq!(LAST_ERRNO.with(std::cell::Cell::get), None);
+                assert_eq!(store_error(aip_execution::Error::SnapshotConflict), "WIRE.DB_UNAVAILABLE");
+                assert_eq!(LAST_ERRNO.with(std::cell::Cell::get), Some(ER_RECORD_CHANGED));
+                assert_eq!(message_error(aip_execution::messages::Error::Database("mysql errno 1213".into())), "WIRE.DB_UNAVAILABLE");
+                assert_eq!(LAST_ERRNO.with(std::cell::Cell::get), Some(ER_LOCK_DEADLOCK));
+                clear_retry_candidate();
+                assert_eq!(LAST_ERRNO.with(std::cell::Cell::get), None);
+            })
+            .await;
+    }
 
     /// SEC-02: a principal's durable objects belong to the tenant they were made under, and the background run of a queued job finds
     /// the very same owner string again (the lease check compares it with the stored grant's owner).

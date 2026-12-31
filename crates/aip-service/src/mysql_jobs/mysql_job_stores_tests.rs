@@ -1056,3 +1056,84 @@ async fn mysql_job_status_keeps_uncertainty_after_expiry_and_id_normalization() 
     drop(conn);
     fixture.finish("job_uncertain").await;
 }
+
+/// Exercise the production transaction completion and retry loop with actual
+/// database writes, injecting a classified pre-commit conflict after attempt 1.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a run-owned MySQL 8.4 fixture"]
+async fn mysql_owned_request_retry_rolls_back_before_replaying() {
+    use std::cell::Cell;
+    let mut fixture = Fixture::start("owned_retry", "events.audit").await;
+    let runtime = &fixture.runtime;
+    let actor = grant(1);
+    let attempts = Cell::new(0u32);
+    let query = format!("UPDATE {} SET views=views+1 WHERE id=10", runtime.table("video"));
+    let result = retry_request("/jobs/enqueue", || async {
+        let mut fenced = runtime.begin(&actor).await?;
+        let tx = fenced.as_mut().map_err(db)?;
+        tx.query_drop(&query).await.map_err(db)?;
+        attempts.set(attempts.get() + 1);
+        let response = if attempts.get() == 1 { Err(store_error(aip_execution::Error::SnapshotConflict)) } else { Ok(json!({"ok":true})) };
+        MysqlJobs::finish_request(fenced, response).await
+    })
+    .await
+    .unwrap();
+    assert_eq!(result, json!({"ok":true}));
+    assert_eq!(attempts.get(), 2);
+    let views: Option<i64> = fixture.setup.query_first(format!("SELECT views FROM {} WHERE id=10", runtime.table("video"))).await.unwrap();
+    assert_eq!(views, Some(1), "only the second transaction committed");
+    let mut fenced = runtime.begin(&actor).await.unwrap();
+    fenced.as_mut().unwrap().query_drop(&query).await.unwrap();
+    let result = LAST_ERRNO
+        .scope(Cell::new(None), async {
+            let failure = MysqlJobs::finish_request(fenced, Err(unavailable(Some(ER_LOCK_DEADLOCK)))).await;
+            (failure, LAST_ERRNO.with(Cell::get))
+        })
+        .await;
+    assert_eq!(result, (Err("WIRE.DB_UNAVAILABLE"), Some(ER_LOCK_DEADLOCK)));
+    let views: Option<i64> = fixture.setup.query_first(format!("SELECT views FROM {} WHERE id=10", runtime.table("video"))).await.unwrap();
+    assert_eq!(views, Some(1), "failed request explicitly rolled back");
+}
+
+/// Both participants own the transaction they replay. Force a genuine InnoDB
+/// deadlock by taking two rows in reverse order, then assert exactly-once writes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a run-owned MySQL 8.4 fixture"]
+async fn mysql_owned_request_retry_recovers_actual_deadlock() {
+    use std::cell::Cell;
+    let mut fixture = Fixture::start("owned_deadlock", "events.audit").await;
+    let runtime = &fixture.runtime;
+    fixture.setup.query_drop(format!("INSERT INTO {} (id,owner_id,views) VALUES(20,1,0)", runtime.table("video"))).await.unwrap();
+    let actor = grant(1);
+    let barrier = tokio::sync::Barrier::new(2);
+    let one_attempts = Cell::new(0u32);
+    let two_attempts = Cell::new(0u32);
+    let participant = async |first: i64, second: i64, attempts: &Cell<u32>| {
+        retry_request("/jobs/enqueue", || async {
+            let mut fenced = runtime.begin(&actor).await?;
+            let tx = fenced.as_mut().map_err(db)?;
+            attempts.set(attempts.get() + 1);
+            let response = async {
+                tx.query_drop(format!("UPDATE {} SET views=views+1 WHERE id={first}", runtime.table("video"))).await.map_err(db)?;
+                if attempts.get() == 1 {
+                    barrier.wait().await;
+                }
+                tx.query_drop(format!("UPDATE {} SET views=views+1 WHERE id={second}", runtime.table("video"))).await.map_err(db)?;
+                Ok(json!({"ok":true}))
+            }
+            .await;
+            MysqlJobs::finish_request(fenced, response).await
+        })
+        .await
+    };
+    let (one, two) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(participant(10, 20, &one_attempts), participant(20, 10, &two_attempts))
+    })
+    .await
+    .unwrap();
+    assert_eq!(one, Ok(json!({"ok":true})));
+    assert_eq!(two, Ok(json!({"ok":true})));
+    assert_eq!(one_attempts.get() + two_attempts.get(), 3, "one real deadlock victim should replay");
+    let rows: Vec<(i64, i64)> = fixture.setup.query(format!("SELECT id,views FROM {} ORDER BY id", runtime.table("video"))).await.unwrap();
+    assert_eq!(rows, vec![(10, 2), (20, 2)], "each successful transaction updated each row once");
+}

@@ -179,6 +179,16 @@ jobs:
           cargo test -p aip-service --features mysql --lib --locked
           mysql_jobs::tests::mysql_external_writes_are_journaled_and_only_repeatable_unknowns_are_sent_again
           -- --ignored --exact --nocapture
+      - name: Verify MySQL service-owned rollback before retry
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::mysql_job_stores_tests::mysql_owned_request_retry_rolls_back_before_replaying
+          -- --ignored --exact --nocapture
+      - name: Verify MySQL service-owned retry of a real InnoDB deadlock
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::mysql_job_stores_tests::mysql_owned_request_retry_recovers_actual_deadlock
+          -- --ignored --exact --nocapture
       - name: Verify MySQL job grants, leases and replay quotas use exact identity
         run: >-
           cargo test -p aip-service --features mysql --lib --locked
