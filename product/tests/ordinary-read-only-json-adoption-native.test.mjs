@@ -1,5 +1,5 @@
 // Ordinary read-only opaque Json on the same managed and adopted PostgreSQL
-// schema. Not typed Record/List storage and no write authority.
+// schema. Not typed Record/List storage and no Json write authority.
 import assert from "node:assert/strict";
 import {after,test} from "node:test";
 import {createHash,randomUUID} from "node:crypto";
@@ -176,6 +176,11 @@ print(json.dumps(out))
   assert.equal(changed.ok,true,JSON.stringify(changed));
   const after=before.map(r=>r.id==="2"?{...r,label:"east-reviewed"}:r);
   assert.deepEqual(snapshot(),after);assert.deepEqual(canonical((await client.read(base)).rows),after);
+  const reread=pythonRun(env,`
+rows=binding.read_observation(client,json.loads(os.environ["QUERY"]))
+print(json.dumps([{**r,"id":str(r["id"])} for r in rows]))
+`,{token:"operator",env:{QUERY:JSON.stringify(base)}});
+  assert.deepEqual(reread,after);
   assert.equal(psql("SELECT count(*) FROM "+env.schema+".aip_idem"),"1");assert.equal(psql("SELECT count(*) FROM "+env.infra+".aip_audit"),"1");env.structureUnchanged();
   console.log(JSON.stringify({wire,profile,fingerprint:f.fingerprint,matched:expected.map(rows=>rows.map(r=>r.id)),rows:before,readOnlyBusinessWriteCount:0,ordinaryRelabel:changed.changed,mappingRefusals:profile==="adopted"?14:0}));
  }finally{try{await cleanup();}finally{await f.stop();}}
