@@ -315,6 +315,68 @@ async fn an_operator_settles_an_unknown_effect_on_mysql_and_the_redrive_replays_
     let queued = aip_service::run(Command::Jobs { config: config.clone(), command: Jobs::Retry { id: id.clone() } }).await.unwrap();
     assert_eq!((queued["state"].as_str(), queued["id"].as_str()), (Some("QUEUED"), Some(id.as_str())), "{queued}");
 
+    // A concurrent job/effect transition holds the same job lock as the
+    // runtime. The operator must wait, then see the newly committed journal
+    // row before deciding whether redrive is permitted.
+    let concurrent = store.enqueue(&mut db, new_run("concurrent-redrive")).await.unwrap().id;
+    db.exec_drop(
+        format!("UPDATE `{META}`.`aip_jobs` SET state='FAILED',error='WIRE.EFFECT_UNKNOWN',result_expires_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 1 HOUR) WHERE id=?"),
+        (&concurrent,),
+    ).await.unwrap();
+    let mut writer = db.start_transaction(Default::default()).await.unwrap();
+    let locked: Option<String> =
+        writer.exec_first(format!("SELECT id FROM `{META}`.`aip_jobs` WHERE id=? FOR UPDATE"), (&concurrent,)).await.unwrap();
+    assert_eq!(locked.as_deref(), Some(concurrent.as_str()));
+    writer
+        .exec_drop(
+            format!("INSERT INTO `{META}`.`aip_effects`(run_id,effect_key,request_digest,state,result) VALUES(?,?,?,'PENDING',NULL)"),
+            (&concurrent, &key, &digest),
+        )
+        .await
+        .unwrap();
+
+    let mut observer = driver.pool().get_conn().await.unwrap();
+    let request = aip_service::run(Command::Jobs { config: config.clone(), command: Jobs::Retry { id: concurrent.clone() } });
+    let release = async {
+        // Wait for the actual row lock wait, not a timing-dependent sleep.
+        let observed = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            loop {
+                let waiting: Option<u64> = observer.exec_first(
+                    "SELECT COUNT(*) FROM performance_schema.data_lock_waits w JOIN performance_schema.data_locks l ON w.REQUESTING_ENGINE_LOCK_ID=l.ENGINE_LOCK_ID WHERE l.OBJECT_SCHEMA=? AND l.OBJECT_NAME='aip_jobs'",
+                    (META,)
+                ).await.unwrap();
+                if waiting.is_some_and(|n| n>0) { break; }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await;
+        writer.commit().await.unwrap();
+        assert!(observed.is_ok(), "operator must reach the job row lock before the journal is committed");
+    };
+    let (outcome, ()) = tokio::join!(request, release);
+    let refused = outcome.unwrap_err();
+    assert_eq!(refused["code"], "WIRE.EFFECT_UNKNOWN", "{refused}");
+    assert_eq!(cell(format!("SELECT state FROM `{META}`.`aip_jobs` WHERE id='{concurrent}'")).await.as_deref(), Some("FAILED"));
+    assert_eq!(cell(format!("SELECT state FROM `{META}`.`aip_effects` WHERE run_id='{concurrent}'")).await.as_deref(), Some("PENDING"));
+
+    // With the effect settled, two operator commands racing for the same
+    // retained run can queue it exactly once.
+    db.exec_drop(
+        format!("UPDATE `{META}`.`aip_effects` SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?"),
+        (json!({"ok":true}).to_string(), &concurrent, &key),
+    )
+    .await
+    .unwrap();
+    let retry_same = || aip_service::run(Command::Jobs { config: config.clone(), command: Jobs::Retry { id: concurrent.clone() } });
+    let (a, b) = tokio::join!(retry_same(), retry_same());
+    let (accepted, rejected) = match (a, b) {
+        (Ok(value), Err(failure)) | (Err(failure), Ok(value)) => (value, failure),
+        other => panic!("expected one queued result and one refusal: {other:?}"),
+    };
+    assert_eq!(accepted["state"], "QUEUED");
+    assert_eq!(rejected["code"], "JOB_NOT_FAILED");
+    assert_eq!(cell(format!("SELECT COUNT(*) FROM `{META}`.`aip_jobs` WHERE id='{concurrent}'")).await.as_deref(), Some("1"));
+    drop(observer);
+
     // G. Not applied: the redrive reopens the entry as a certain-not-sent failure and resends under the same provider key.
     let second = store.enqueue(&mut db, new_run("settle-2")).await.unwrap().id;
     let key2 = effect_hash("crm", "charge-1");

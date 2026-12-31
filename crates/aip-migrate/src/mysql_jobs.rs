@@ -669,64 +669,68 @@ impl MysqlJobStore {
     /// and `lease_epoch` keeps growing so a stale worker of an earlier attempt stays fenced.
     pub async fn redrive(&self, conn: &mut Conn, id: &str, deployment: &str) -> Result<Redrive, Error> {
         let id = parse_id(id)?;
-        let table = self.table();
         let mut tx = conn.start_transaction(TxOpts::default()).await.map_err(db)?;
-        // The connection is caller-owned. Dropping a mysql_async transaction can
-        // defer its rollback until the connection's next operation, retaining
-        // the row lock while other connections wait. End every outcome here.
-        let result = async {
-            let row: Option<Row> = tx
-                .exec_first(
-                    format!(
-                        "SELECT state, deployment_digest, COALESCE((result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0),false), timeout_ms, max_attempts, implementation_digest \
-                         FROM {table} WHERE id = ? FOR UPDATE"
-                    ),
-                    (id.as_str(),),
-                )
-                .await
-                .map_err(db)?;
-            let Some(row) = row else { return Ok(Redrive::NotFound) };
-            let state = text(row.as_ref(0)).ok_or_else(|| Error::Database("invalid redrive state".into()))?;
-            let implementation = text(row.as_ref(5)).ok_or_else(|| Error::Database("invalid redrive implementation".into()))?;
-            let retained = match int(row.as_ref(2)) {
-                Some(0) => false,
-                Some(1) => true,
-                _ => return Err(Error::Database("invalid redrive eligibility".into())),
-            };
-            let stored_deployment = text(row.as_ref(1)).ok_or_else(|| Error::Database("invalid redrive deployment".into()))?;
-            if let Some(refusal) = redrive_refusal(&state, &implementation, retained, &stored_deployment, deployment)? {
-                return Ok(refusal);
-            }
-            let invalid = || Error::Database("invalid persisted job retry policy".into());
-            let timeout = int(row.as_ref(3)).ok_or_else(invalid)?;
-            let attempts = attempt(row.as_ref(4))?;
-            let budget = redrive_budget(timeout, attempts)?;
-            tx.exec_drop(
-                format!(
-                    "UPDATE {table} SET state = 'QUEUED', attempt = 0, error = NULL, reject_code = NULL, reject_message = NULL, output = NULL, lease_owner = NULL, lease_until = NULL, \
-                       attempt_deadline = NULL, cancel_requested_at = NULL, result_expires_at = NULL, next_run_at = UTC_TIMESTAMP(6), run_deadline = {} \
-                     WHERE id = ? AND state = 'FAILED' AND CAST(state AS BINARY) = 'FAILED' AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0",
-                    after("?")
-                ),
-                (budget, id.as_str()),
-            )
-            .await
-            .map_err(db)?;
-            let changed: Option<u64> = tx.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
-            match changed {
-                Some(1) => {}
-                Some(0) => return Ok(Redrive::Expired),
-                _ => return Err(Error::Database("unexpected redrive row count".into())),
-            }
-            Ok(Redrive::Queued)
-        }
-        .await;
+        let result = self.redrive_in_transaction(&mut tx, &id, deployment).await;
+        // End the caller-owned connection's transaction on every outcome.
         if matches!(&result, Ok(Redrive::Queued)) {
             tx.commit().await.map_err(db)?;
         } else {
             tx.rollback().await.map_err(db)?;
         }
         result
+    }
+
+    /// Redrive within a caller-owned transaction. The operator can lock the
+    /// job, reconcile eligibility against its effect journal and deployment,
+    /// then call this method without releasing those locks. The caller must
+    /// commit only Queued and explicitly roll back refusals/errors.
+    pub async fn redrive_in_transaction(&self, tx: &mut mysql_async::Transaction<'_>, id: &str, deployment: &str) -> Result<Redrive, Error> {
+        let id = parse_id(id)?;
+        let table = self.table();
+        let row: Option<Row> = tx
+            .exec_first(
+                format!(
+                    "SELECT state, deployment_digest, COALESCE((result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0),false), timeout_ms, max_attempts, implementation_digest \
+                     FROM {table} WHERE id = ? FOR UPDATE"
+                ),
+                (id.as_str(),),
+            )
+            .await
+            .map_err(db)?;
+        let Some(row) = row else { return Ok(Redrive::NotFound) };
+        let state = text(row.as_ref(0)).ok_or_else(|| Error::Database("invalid redrive state".into()))?;
+        let implementation = text(row.as_ref(5)).ok_or_else(|| Error::Database("invalid redrive implementation".into()))?;
+        let retained = match int(row.as_ref(2)) {
+            Some(0) => false,
+            Some(1) => true,
+            _ => return Err(Error::Database("invalid redrive eligibility".into())),
+        };
+        let stored_deployment = text(row.as_ref(1)).ok_or_else(|| Error::Database("invalid redrive deployment".into()))?;
+        if let Some(refusal) = redrive_refusal(&state, &implementation, retained, &stored_deployment, deployment)? {
+            return Ok(refusal);
+        }
+        let invalid = || Error::Database("invalid persisted job retry policy".into());
+        let timeout = int(row.as_ref(3)).ok_or_else(invalid)?;
+        let attempts = attempt(row.as_ref(4))?;
+        let budget = redrive_budget(timeout, attempts)?;
+        tx.exec_drop(
+            format!(
+                "UPDATE {table} SET state = 'QUEUED', attempt = 0, error = NULL, reject_code = NULL, reject_message = NULL, output = NULL, lease_owner = NULL, lease_until = NULL, \
+                   attempt_deadline = NULL, cancel_requested_at = NULL, result_expires_at = NULL, next_run_at = UTC_TIMESTAMP(6), run_deadline = {} \
+                 WHERE id = ? AND state = 'FAILED' AND CAST(state AS BINARY) = 'FAILED' AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0",
+                after("?")
+            ),
+            (budget, id.as_str()),
+        )
+        .await
+        .map_err(db)?;
+        let changed: Option<u64> = tx.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
+        match changed {
+            Some(1) => {}
+            Some(0) => return Ok(Redrive::Expired),
+            _ => return Err(Error::Database("unexpected redrive row count".into())),
+        }
+        Ok(Redrive::Queued)
     }
 }
 

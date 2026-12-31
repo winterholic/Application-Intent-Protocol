@@ -197,32 +197,52 @@ async fn retry(config: Config, id: String) -> Result<Value, Value> {
         let (_driver, mut conn) = connect(&config).await?;
         jobs_present(&mut conn, &schema).await?;
         let store = aip_migrate::mysql_jobs::MysqlJobStore::new(&schema).map_err(|_| error("JOBS_FAILED", "schema 이름 오류"))?;
-        let deployment: Option<String> = conn
-            .query_first(format!("SELECT facts_digest FROM `{schema}`.`aip_migrate_meta` WHERE singleton = 1 AND status = 'READY'"))
-            .await
-            .map_err(|_| error("JOBS_FAILED", "배포 정의 조회 실패"))?;
-        let deployment = deployment.ok_or_else(|| error("JOBS_FAILED", "배포 정의 조회 실패"))?;
-        // A redrive would hit the same uncertain provider call; the operator reconciles it first.
-        let unsettled: Option<i64> = conn
-            .exec_first(
-                format!(
-                    "SELECT COUNT(*) FROM `{schema}`.`aip_effects` e JOIN `{schema}`.`aip_jobs` j ON j.id=e.run_id WHERE e.run_id=? AND {}",
-                    spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT
-                ),
-                (canonical.as_str(),),
-            )
-            .await
-            .map_err(|_| error("JOBS_FAILED", "effect 조회 실패"))?;
-        if unsettled.ok_or_else(|| error("JOBS_FAILED", "effect 집계 결과 오류"))? > 0 {
-            return Err(error("WIRE.EFFECT_UNKNOWN", "결과를 모르는 외부 효과가 있어 재처리하지 않음; provider에서 결과를 확인해야 함"));
-        }
-        match store.redrive(&mut conn, &canonical, &deployment).await.map_err(|_| error("JOBS_FAILED", "job 재처리 실패"))? {
-            aip_execution::Redrive::Queued => Ok(json!({"ok":true,"id":id,"state":"QUEUED"})),
-            aip_execution::Redrive::NotFound => Err(error("JOB_NOT_FOUND", "job이 없음")),
-            aip_execution::Redrive::NotFailed => Err(error("JOB_NOT_FAILED", "FAILED 상태의 job만 재처리할 수 있음")),
-            aip_execution::Redrive::Expired => Err(error("JOB_EXPIRED", "입력 보존 기간이 지나 재처리할 수 없음; 새 job으로 제출해야 함")),
-            aip_execution::Redrive::DeploymentChanged => {
-                Err(error("WIRE.DEPLOYMENT_CHANGED", "다른 배포에서 수락한 job이라 재처리할 수 없음; 새 job으로 제출해야 함"))
+        let failed = |message: &str| error("JOBS_FAILED", message);
+        let mut opts = TxOpts::default();
+        opts.with_isolation_level(mysql_async::IsolationLevel::RepeatableRead);
+        let mut tx = conn.start_transaction(opts).await.map_err(|_| failed("트랜잭션 시작 실패"))?;
+        let result = async {
+            // Keep the READY marker stable through the mutation. Take the
+            // job lock before consulting the journal, matching settlement
+            // and worker lock ordering. Locking reads see the current rows,
+            // not an earlier consistent-read snapshot.
+            let deployment: Option<String> = tx
+                .query_first(format!("SELECT facts_digest FROM `{schema}`.`aip_migrate_meta` WHERE singleton=1 AND status='READY' FOR SHARE"))
+                .await
+                .map_err(|_| failed("배포 정의 조회 실패"))?;
+            let deployment = deployment.filter(|value| !value.is_empty()).ok_or_else(|| failed("배포 정의 조회 실패"))?;
+            let locked: Option<String> = tx.exec_first(
+                format!("SELECT id FROM `{schema}`.`aip_jobs` WHERE id=? FOR UPDATE"), (canonical.as_str(),)
+            ).await.map_err(|_| failed("job 잠금 실패"))?;
+            if locked.is_none() {
+                return Err(error("JOB_NOT_FOUND", "job이 없음"));
+            }
+            let unsettled: Option<String> = tx.exec_first(
+                format!("SELECT e.effect_key FROM `{schema}`.`aip_effects` e JOIN `{schema}`.`aip_jobs` j ON j.id=e.run_id WHERE e.run_id=? AND {} LIMIT 1 FOR UPDATE",
+                    spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT),
+                (canonical.as_str(),)
+            ).await.map_err(|_| failed("effect 조회 실패"))?;
+            if unsettled.is_some() {
+                return Err(error("WIRE.EFFECT_UNKNOWN", "결과를 모르는 외부 효과가 있어 재처리하지 않음; provider에서 결과를 확인해야 함"));
+            }
+            match store.redrive_in_transaction(&mut tx, &canonical, &deployment).await.map_err(|_| failed("job 재처리 실패"))? {
+                aip_execution::Redrive::Queued => Ok(json!({"ok":true,"id":id,"state":"QUEUED"})),
+                aip_execution::Redrive::NotFound => Err(error("JOB_NOT_FOUND", "job이 없음")),
+                aip_execution::Redrive::NotFailed => Err(error("JOB_NOT_FAILED", "FAILED 상태의 job만 재처리할 수 있음")),
+                aip_execution::Redrive::Expired => Err(error("JOB_EXPIRED", "입력 보존 기간이 지나 재처리할 수 없음; 새 job으로 제출해야 함")),
+                aip_execution::Redrive::DeploymentChanged => Err(error("WIRE.DEPLOYMENT_CHANGED", "다른 배포에서 수락한 job이라 재처리할 수 없음; 새 job으로 제출해야 함")),
+            }
+        }.await;
+        match result {
+            Ok(value) => {
+                // Do not report a retryable failure when COMMIT may have
+                // succeeded. Match the PostgreSQL operator command.
+                tx.commit().await.map_err(|_| error("JOBS_UNSETTLED", "커밋 결과 불명; 상태 확인 필요"))?;
+                Ok(value)
+            }
+            Err(failure) => {
+                tx.rollback().await.map_err(|_| failed("job 트랜잭션 롤백 실패"))?;
+                Err(failure)
             }
         }
     };
