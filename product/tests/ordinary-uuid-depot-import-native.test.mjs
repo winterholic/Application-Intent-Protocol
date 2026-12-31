@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {spawn} from "node:child_process";
+import {spawn,spawnSync} from "node:child_process";
 import {once} from "node:events";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
@@ -21,9 +21,17 @@ const seed=[
 const snapshot=f=>({target:JSON.parse(f.sql("SELECT json_build_object('database',current_database(),'schema','${S}','definitionDigest',facts_digest,'structureDigest',structure_digest) FROM ${S}.aip_migrate_meta WHERE singleton=true")),revision:manifest.revision,sourceLabel:manifest.sourceLabel,expectedReadings:[a,b],
  existingReceipts:JSON.parse(f.sql("SELECT coalesce(json_agg(json_build_object('reading',specimen_id::text,'ordinal',id::text) ORDER BY id),'[]'::json) FROM ${S}.certificate")),
  allocatedHighWater:f.sql("SELECT CASE WHEN is_called THEN last_value ELSE last_value-1 END FROM ${S}.certificate_id_seq"),
+ allocator:JSON.parse(f.sql("SELECT json_build_object('increment',seqincrement::text,'cache',seqcache::text,'cycle',seqcycle,'max',seqmax::text) FROM pg_sequence WHERE seqrelid=to_regclass('${S}.certificate_id_seq')")),
  links:JSON.parse(f.sql("SELECT json_agg(json_build_object('reading',id::text,'ordinal',certificate_id::text,'legacy',legacy,'admitted',admitted,'visible',visible,'retired',retired) ORDER BY id) FROM ${S}.specimen"))});
 const state=f=>f.sql("SELECT jsonb_build_object('specimens',(SELECT jsonb_agg(to_jsonb(s) ORDER BY id) FROM ${S}.specimen s),'certificates',(SELECT jsonb_agg(to_jsonb(c) ORDER BY id) FROM ${S}.certificate c),'sequence',(SELECT jsonb_build_array(last_value,is_called) FROM ${S}.certificate_id_seq))");
 const facts=(f,afterNative=false)=>f.sql("SELECT jsonb_agg(to_jsonb(s)-'certificate_id'"+(afterNative?"-'admitted'":"")+" ORDER BY id) FROM ${S}.specimen s");
+function refuseSql(f,statement,marker){
+ const command=statement.replaceAll("${S}",f.schema);
+ const result=spawnSync("psql",[process.env.AIP_TEST_DATABASE_URL,"-X","-v","ON_ERROR_STOP=1","-Atq","-c",command],{encoding:"utf8",timeout:15000});
+ assert.equal(result.error,undefined);
+ assert.notEqual(result.status,0);
+ assert.match(result.stderr,marker,"actual PostgreSQL stderr, not command text");
+}
 async function lockedRefusal(f,sql){
  const locker=spawn("psql",[process.env.AIP_TEST_DATABASE_URL,"-X","-v","ON_ERROR_STOP=1","-c",`BEGIN; SELECT pg_advisory_xact_lock_shared(1095323725,hashtext('${f.schema}')); SELECT pg_sleep(2); COMMIT;`],{stdio:["ignore","ignore","pipe"],env:{...process.env,PGAPPNAME:"aip_fixture_shared_fence_holder"}});
  const ended=once(locker,"exit");
@@ -35,7 +43,7 @@ async function lockedRefusal(f,sql){
    await pause(40);
   }
   assert.equal(held,true,"test holder must acquire real shared deployment writer fence");
-  assert.throws(()=>f.sql(sql),/lock timeout/u);
+  refuseSql(f,sql,/ERROR:.*lock timeout/u);
  }finally{
   const [code]=await ended;
   assert.equal(code,0,stderr);
@@ -59,22 +67,32 @@ for(const wire of ["decimal","safe"]) test(`ordinary targeted UUID import and su
   assert.equal(reviewedSql.includes(manifest.sourceLabel),false);
   wrong=await startFixture({definition,seed,wire,serve:false});
   const wrongBefore=state(wrong);
-  assert.throws(()=>wrong.sql(reviewedSql),/IMPORT_TARGET_CHANGED/u);
+  refuseSql(wrong,reviewedSql,/ERROR:\s+IMPORT_TARGET_CHANGED/u);
   assert.equal(state(wrong),wrongBefore);assert.equal(state(f),original);
   await wrong.stop();wrong=undefined;
   for(const field of ["definitionDigest","structureDigest"]){
    const wrongDefinition={...initial,target:{...initial.target,[field]:"0".repeat(64)}};
    const wrongPlan=planTargetedImport(manifest,wrongDefinition);
-   assert.throws(()=>f.sql(targetedFixtureSql(approveTargetedImport(manifest,wrongDefinition,wrongPlan.digest))),/IMPORT_TARGET_CHANGED/u);
+   refuseSql(f,targetedFixtureSql(approveTargetedImport(manifest,wrongDefinition,wrongPlan.digest)),/ERROR:\s+IMPORT_TARGET_CHANGED/u);
    assert.equal(state(f),original);
   }
   await lockedRefusal(f,reviewedSql);
   assert.equal(state(f),original);
+  // The native allocator contract must still be the standard generated
+  // bigint sequence when the approved import transaction starts.
+  for(const [change,restore] of [["CACHE 2","CACHE 1"],["INCREMENT BY 2","INCREMENT BY 1"],["CYCLE","NO CYCLE"],["MAXVALUE 1000","NO MAXVALUE"]]){
+   f.sql("ALTER SEQUENCE ${S}.certificate_id_seq "+change);
+   assert.throws(()=>planTargetedImport(manifest,snapshot(f)),/IMPORT_ALLOCATOR_UNSUPPORTED/u);
+   refuseSql(f,reviewedSql,/ERROR:\s+IMPORT_ALLOCATOR_UNSUPPORTED/u);
+   assert.equal(state(f),original);
+   f.sql("ALTER SEQUENCE ${S}.certificate_id_seq "+restore);
+   assert.deepEqual(snapshot(f).allocator,initial.allocator);
+  }
   // A historical retired specimen's admission flag changed while review
   // was outstanding. Reject the old native SQL even though IDs are unchanged.
   f.sql("UPDATE ${S}.specimen SET admitted=false WHERE id='"+b+"'");
   const stale=state(f);
-  assert.throws(()=>f.sql(reviewedSql),/IMPORT_SNAPSHOT_CHANGED/u);
+  refuseSql(f,reviewedSql,/ERROR:\s+IMPORT_SNAPSHOT_CHANGED/u);
   assert.equal(state(f),stale);
   assert.throws(()=>approveTargetedImport(manifest,snapshot(f),initialPlan.digest),/PLAN_CHANGED/u);
   f.sql("UPDATE ${S}.specimen SET admitted=true WHERE id='"+b+"'");
@@ -82,9 +100,9 @@ for(const wire of ["decimal","safe"]) test(`ordinary targeted UUID import and su
   const approvedSql=reviewedSql;
   // Fail after the inserts, reverse link and transactional sequence restart,
   // before COMMIT. Every physical state field, including sequence, rolls back.
-  const aborted=approvedSql.replace(/COMMIT;$/u,"DO $$ BEGIN RAISE EXCEPTION 'FIXTURE_ROLLBACK'; END $$;COMMIT;");
+  const aborted=approvedSql.replace(/COMMIT;$/u,()=>"DO $$ BEGIN RAISE EXCEPTION 'FIXTURE_ROLLBACK'; END $$;COMMIT;");
   assert.notEqual(aborted,approvedSql);
-  assert.throws(()=>f.sql(aborted),/FIXTURE_ROLLBACK/u);
+  refuseSql(f,aborted,/ERROR:\s+FIXTURE_ROLLBACK/u);
   assert.equal(state(f),original,"rollback must restore mappings, links and allocator");
   f.sql(approvedSql);
   assert.equal(facts(f),originalFacts);
@@ -93,7 +111,7 @@ for(const wire of ["decimal","safe"]) test(`ordinary targeted UUID import and su
   assert.deepEqual(complete.links.filter(r=>r.reading===a||r.reading===b).map(({reading,ordinal})=>({reading,ordinal})).sort((x,y)=>x.ordinal.localeCompare(y.ordinal)),manifest.receipts);
   assert.equal(complete.links.find(r=>r.reading===d).ordinal,null);
   assert.equal(f.sql("SELECT last_value||'|'||is_called FROM ${S}.certificate_id_seq"),"121|false");
-  assert.throws(()=>f.sql(approvedSql),/IMPORT_SNAPSHOT_CHANGED/u);
+  refuseSql(f,approvedSql,/ERROR:\s+IMPORT_SNAPSHOT_CHANGED/u);
   assert.equal(state(f),applied);
   const {contract}=await import(join(f.dir,"binding.ts"));
   const client=()=>connect(f.base,f.tokens.user,contract);

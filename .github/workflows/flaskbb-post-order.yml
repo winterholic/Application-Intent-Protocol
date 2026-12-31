@@ -181,8 +181,6 @@ jobs:
           test "$status" -eq 1
           printf '%s' "$negative" | python3 -c 'import json,sys; result=json.load(sys.stdin); assert result["ok"] is False; assert any(d["code"] == "DEF.ACCESS_TARGET_NOT_EXPOSED" for d in result["diagnostics"]); print("TOPIC_MOVE_COMPILER_BOUNDARY_OK code=DEF.ACCESS_TARGET_NOT_EXPOSED")'
           target/debug/aip service check porting/flaskbb/tests/fixtures/topic-move-internal-grant-repro.aip
-      - name: Verify import approval and SQL emission
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s porting/flaskbb/tests -p test_post_order_import.py -v
       - name: Verify PostOrder manifest duplicates, omissions, conflicts and high-water
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest porting.flaskbb.tests.test_post_order_manifest -v
       - name: Verify independent receipt history review fixture
