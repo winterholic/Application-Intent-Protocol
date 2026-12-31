@@ -2012,7 +2012,7 @@ _PRIVACY_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
 
 def _privacy_text(value: Any, maximum: int) -> str:
     if (not isinstance(value, str) or not value or len(value) > maximum or any(ord(c) < 0x20 for c in value)
-            or not _unicode_scalar_text(value)):
+            or not _unicode_scalar_text(value) or len(value.encode("utf-8")) > maximum):
         raise AipError("WIRE.BAD_VALUE", "Invalid privacy request value")
     return value
 
@@ -2021,6 +2021,50 @@ def _privacy_purpose(value: Any) -> str:
     if not isinstance(value, str) or not _PRIVACY_NAME.fullmatch(value):
         raise AipError("WIRE.BAD_VALUE", "Invalid privacy purpose")
     return value
+
+
+def _privacy_receipt(path: str, reply: dict[str, Any]) -> dict[str, Any]:
+    def invalid():
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid privacy receipt", _request_id(reply), _retry(reply))
+
+    def purpose(value):
+        return isinstance(value, str) and _PRIVACY_NAME.fullmatch(value) is not None
+
+    def text(value, limit):
+        return (isinstance(value, str) and bool(value) and _unicode_scalar_text(value)
+                and len(value.encode("utf-8")) <= limit and not any(ord(c) < 0x20 for c in value))
+
+    def integer(value, minimum, maximum):
+        return type(value) is int and minimum <= value <= maximum
+
+    if path == "/verify/start":
+        if reply.get("accepted") is not True or not integer(reply.get("expiresInSecs"), 30, 86400):
+            invalid()
+    elif path == "/verify/status":
+        verified = reply.get("verified")
+        if (reply.get("state") not in ("PENDING", "ACTIVE", "SUSPENDED", "CLOSED")
+                or type(verified) is not list or not all(purpose(value) for value in verified)
+                or len(set(verified)) != len(verified)):
+            invalid()
+    elif path == "/privacy/consents":
+        items = reply.get("consents")
+        if type(items) is not list:
+            invalid()
+        seen = set()
+        for item in items:
+            if (type(item) is not dict or not purpose(item.get("purpose")) or not text(item.get("version"), 32)
+                    or type(item.get("given")) is not bool or not text(item.get("at"), 128) or item["purpose"] in seen):
+                invalid()
+            seen.add(item["purpose"])
+    elif path == "/privacy/export":
+        ident = reply.get("id")
+        if (not isinstance(ident, str) or re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", ident) is None
+                or not text(reply.get("expiresAt"), 128) or not integer(reply.get("bytes"), 1, 5 * 1024 * 1024)):
+            invalid()
+    elif path == "/privacy/export/get":
+        if type(reply.get("export")) is not dict or not text(reply.get("expiresAt"), 128):
+            invalid()
+    return reply
 
 
 class _Privacy:
@@ -2035,6 +2079,7 @@ class _Privacy:
     def verify_start(self, purpose: str, target: str) -> dict[str, Any]:
         """The answer is the same whether a code was sent, the resend floor held it back or the destination belongs to another account."""
         reply = self._client._managed("/verify/start", {"purpose": _privacy_purpose(purpose), "target": _privacy_text(target, 254)})
+        _privacy_receipt("/verify/start", reply)
         return {"expires_in_secs": reply.get("expiresInSecs")}
 
     def verify_confirm(self, purpose: str, target: str, code: str) -> None:
@@ -2044,6 +2089,7 @@ class _Privacy:
 
     def verify_status(self) -> dict[str, Any]:
         reply = self._client._managed_read("/verify/status", {}, self._client._session_generation)
+        _privacy_receipt("/verify/status", reply)
         if not isinstance(reply.get("state"), str) or not isinstance(reply.get("verified"), list):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid verification status", _request_id(reply), _retry(reply))
         return {"state": reply["state"], "verified": list(reply["verified"])}
@@ -2056,18 +2102,21 @@ class _Privacy:
 
     def consents(self) -> list[Any]:
         reply = self._client._managed_read("/privacy/consents", {}, self._client._session_generation)
+        _privacy_receipt("/privacy/consents", reply)
         if not isinstance(reply.get("consents"), list):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid consent list", _request_id(reply), _retry(reply))
         return [dict(c) for c in reply["consents"]]
 
     def export_data(self) -> dict[str, Any]:
         reply = self._client._managed("/privacy/export", {})
+        _privacy_receipt("/privacy/export", reply)
         if not isinstance(reply.get("id"), str) or not isinstance(reply.get("expiresAt"), str):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid export receipt", _request_id(reply), _retry(reply))
         return {"id": reply["id"], "expires_at": reply["expiresAt"], "bytes": reply.get("bytes")}
 
     def get_export(self, id: str) -> dict[str, Any]:
         reply = self._client._managed_read("/privacy/export/get", {"id": _privacy_text(id, 36)}, self._client._session_generation)
+        _privacy_receipt("/privacy/export/get", reply)
         return {"export": reply.get("export"), "expires_at": reply.get("expiresAt")}
 
     def erase(self) -> dict[str, Any]:

@@ -12,19 +12,51 @@ export type ExportReceipt = Readonly<{ id: string; expiresAt: string; bytes: num
 function fail(code: string, response?: unknown): never { throw failure(code, code, response); }
 function record(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value); }
 const NAME = /^[a-z][a-z0-9_]{0,31}$/u;
-function name(value: unknown): asserts value is string { if (typeof value !== "string" || !NAME.test(value)) fail("WIRE.BAD_VALUE"); }
+function name(value: unknown): asserts value is string { if (!privacyPurpose(value)) fail("WIRE.BAD_VALUE"); }
 function bounded(value: unknown, max: number): asserts value is string {
-  if (typeof value !== "string" || value.length === 0 || value.length > max || /[\u0000-\u001f\uD800-\uDFFF]/u.test(value)) fail("WIRE.BAD_VALUE");
+  if (!privacyText(value, max)) fail("WIRE.BAD_VALUE");
+}
+
+function privacyPurpose(value: unknown): value is string {
+  return typeof value === "string" && NAME.exec(value)?.[0] === value;
+}
+function privacyText(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= max &&
+    !/[\u0000-\u001f\uD800-\uDFFF]/u.test(value) && new TextEncoder().encode(value).length <= max;
+}
+function privacyReceipt(path: string, r: Record<string, unknown>): void {
+  const invalid = () => fail("CLIENT.PROTOCOL_ERROR", r);
+  const integer = (v: unknown, min: number, max: number) => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
+  if (path === "/verify/start") {
+    if (r.accepted !== true || !integer(r.expiresInSecs, 30, 86400)) invalid();
+  } else if (path === "/verify/status") {
+    if (typeof r.state !== "string" || !["PENDING", "ACTIVE", "SUSPENDED", "CLOSED"].includes(r.state) ||
+        !Array.isArray(r.verified) || !r.verified.every(privacyPurpose) || new Set(r.verified).size !== r.verified.length) invalid();
+  } else if (path === "/privacy/consents") {
+    if (!Array.isArray(r.consents)) return invalid();
+    const seen = new Set<string>();
+    for (const item of r.consents) {
+      if (!record(item) || !privacyPurpose(item.purpose) || !privacyText(item.version, 32) ||
+          typeof item.given !== "boolean" || !privacyText(item.at, 128) || seen.has(item.purpose)) return invalid();
+      seen.add(item.purpose);
+    }
+  } else if (path === "/privacy/export") {
+    if (typeof r.id !== "string" || r.id.length !== 36 || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(r.id) ||
+        !privacyText(r.expiresAt, 128) || !integer(r.bytes, 1, 5 * 1024 * 1024)) invalid();
+  } else if (path === "/privacy/export/get") {
+    if (!record(r.export) || !privacyText(r.expiresAt, 128)) invalid();
+  }
 }
 
 export function createPrivacyClient(send: ManagedSend, fingerprint: string) {
-  if (typeof send !== "function" || !/^[a-f0-9]{64}$/u.test(fingerprint)) fail("WIRE.BAD_VALUE");
+  if (typeof send !== "function" || typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(fingerprint) || fingerprint.length !== 64) fail("WIRE.BAD_VALUE");
   async function call(path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const result = await send(path, body);
     if (!record(result)) fail("CLIENT.PROTOCOL_ERROR");
     if (result.ok === false && typeof result.code === "string") throw failure(result.code, result.code, result);
     if (result.ok !== true) fail("CLIENT.PROTOCOL_ERROR", result);
     if (result.contractFingerprint !== fingerprint) fail("WIRE.CONTRACT_MISMATCH", result);
+    privacyReceipt(path, result);
     return result;
   }
   const verify = Object.freeze({
@@ -32,7 +64,7 @@ export function createPrivacyClient(send: ManagedSend, fingerprint: string) {
     async start(purpose: string, target: string): Promise<Readonly<{ expiresInSecs: number }>> {
       name(purpose); bounded(target, 254);
       const r = await call("/verify/start", { purpose, target });
-      return Object.freeze({ expiresInSecs: Number(r.expiresInSecs) });
+      return Object.freeze({ expiresInSecs: r.expiresInSecs as number });
     },
     /** A wrong, expired, locked or unknown code all reject with `WIRE.VERIFICATION_FAILED`. */
     async confirm(purpose: string, target: string, code: string): Promise<void> {
@@ -61,12 +93,12 @@ export function createPrivacyClient(send: ManagedSend, fingerprint: string) {
     async exportData(): Promise<ExportReceipt> {
       const r = await call("/privacy/export", {});
       if (typeof r.id !== "string" || typeof r.expiresAt !== "string") fail("CLIENT.PROTOCOL_ERROR", r);
-      return Object.freeze({ id: r.id, expiresAt: r.expiresAt, bytes: Number(r.bytes) });
+      return Object.freeze({ id: r.id, expiresAt: r.expiresAt, bytes: r.bytes as number });
     },
     async getExport(id: string): Promise<Readonly<{ export: unknown; expiresAt: string }>> {
       bounded(id, 36);
       const r = await call("/privacy/export/get", { id });
-      return Object.freeze({ export: r.export, expiresAt: String(r.expiresAt) });
+      return Object.freeze({ export: r.export, expiresAt: r.expiresAt as string });
     },
     /**
      * Erases the account's data target by target and returns the state of every target. `complete` is true only when all targets are

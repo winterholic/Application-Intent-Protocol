@@ -28,3 +28,28 @@ test("privacy client sends the documented bodies, verifies the contract and reje
   ]) await assert.rejects(bad(), { code: "WIRE.BAD_VALUE" });
   assert.equal(calls.length, before, "nothing is sent for rejected input");
 });
+
+test("privacy receipt validation matches the shared native-contract corpus", async () => {
+  const { readFileSync } = await import("node:fs");
+  const rows = JSON.parse(readFileSync(new URL("../../../product/tests/fixtures/privacy-receipt-parity.json", import.meta.url), "utf8"));
+  for (const row of rows) {
+    const client = createPrivacyClient(async () => ({ok:true, contractFingerprint:fingerprint, requestId:"privacy-trace-1", ...row.reply}), fingerprint);
+    const actions: Record<string, () => Promise<unknown>> = {
+      "/verify/start": () => client.verify.start("contact_email","a@example.com"),
+      "/verify/status": () => client.verify.status(),
+      "/privacy/consents": () => client.consent.list(),
+      "/privacy/export": () => client.exportData(),
+      "/privacy/export/get": () => client.getExport("00000000-0000-4000-8000-000000000000"),
+    };
+    if (row.valid) await actions[row.path]();
+    else await assert.rejects(actions[row.path](), {code:"CLIENT.PROTOCOL_ERROR", requestId:"privacy-trace-1"});
+  }
+});
+
+test("privacy request length is measured in native UTF-8 bytes", async () => {
+  const client = createPrivacyClient(async () => { throw Error("unexpected dispatch"); }, fingerprint);
+  await assert.rejects(client.verify.start("contact_email", "한".repeat(85)), {code:"WIRE.BAD_VALUE"});
+  await assert.rejects(client.verify.confirm("contact_email", "a@example.com", "한".repeat(6)), {code:"WIRE.BAD_VALUE"});
+  await assert.rejects(client.consent.give("marketing", "한".repeat(11)), {code:"WIRE.BAD_VALUE"});
+  await assert.rejects(client.verify.start("contact_email\n", "a@example.com"), {code:"WIRE.BAD_VALUE"});
+});

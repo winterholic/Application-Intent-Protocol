@@ -1,4 +1,5 @@
 """SEC-13 / SEC-14: the Python caller SDK privacy methods validate locally and verify the managed-reply contract (injected transport)."""
+import json
 import os
 import sys
 import unittest
@@ -61,6 +62,41 @@ class PythonSdkPrivacyTest(unittest.TestCase):
         with self.assertRaises(AipError) as caught:
             client.privacy.consents()
         self.assertEqual(caught.exception.code, "WIRE.CONTRACT_MISMATCH")
+
+
+    def test_shared_native_privacy_receipt_corpus(self):
+        with open(os.path.join(os.path.dirname(__file__), "fixtures", "privacy-receipt-parity.json"), encoding="utf-8") as stream:
+            rows = json.load(stream)
+        for row in rows:
+            with self.subTest(row=row):
+                c, _ = self.client(row["path"], reply(requestId="privacy-trace-1", **row["reply"]))
+                actions = {
+                    "/verify/start": lambda: c.privacy.verify_start("contact_email", "a@example.com"),
+                    "/verify/status": c.privacy.verify_status,
+                    "/privacy/consents": c.privacy.consents,
+                    "/privacy/export": c.privacy.export_data,
+                    "/privacy/export/get": lambda: c.privacy.get_export("00000000-0000-4000-8000-000000000000"),
+                }
+                if row["valid"]:
+                    actions[row["path"]]()
+                else:
+                    with self.assertRaises(AipError) as caught:
+                        actions[row["path"]]()
+                    self.assertEqual((caught.exception.code, caught.exception.request_id), ("CLIENT.PROTOCOL_ERROR", "privacy-trace-1"))
+
+    def test_native_utf8_request_length(self):
+        for call in (
+            lambda c: c.privacy.verify_start("contact_email", "한" * 85),
+            lambda c: c.privacy.verify_confirm("contact_email", "a@example.com", "한" * 6),
+            lambda c: c.privacy.consent_give("marketing", "한" * 11),
+            lambda c: c.privacy.verify_start("contact_email\n", "a@example.com"),
+        ):
+            server = FakeServer()
+            c = connect("http://aip", "t1", FP, transport=server)
+            with self.assertRaises(AipError) as caught:
+                call(c)
+            self.assertEqual(caught.exception.code, "WIRE.BAD_VALUE")
+            self.assertFalse(any(path.startswith(("/privacy", "/verify")) for path, _, _ in server.calls))
 
 
 if __name__ == "__main__":
