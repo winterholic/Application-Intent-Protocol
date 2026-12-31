@@ -1,5 +1,5 @@
 use crate::plan::Reject;
-use chrono::{DateTime, Datelike, Timelike, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Timelike, Utc};
 use serde_json::Value;
 pub use spike_v1_fixture::sema::valid_email;
 use spike_v1_fixture::sema::{valid_date, valid_decimal};
@@ -53,6 +53,37 @@ fn time_binding(s: &str) -> Result<String, Reject> {
     let (year, era) = if year <= 0 { (1 - year, " BC") } else { (year, "") };
     let second = utc.second() + u32::from(utc.nanosecond() >= 1_000_000_000);
     Ok(format!("{year:04}-{:02}-{:02}T{:02}:{:02}:{second:02}{fraction}+00:00{era}", utc.month(), utc.day(), utc.hour(), utc.minute()))
+}
+
+/// A PostgreSQL keyset cursor may echo the exact UTC representation of an
+/// existing stored Time read on either recognized boundary year. The ordinary
+/// Time input parser remains unchanged: these are not write/filter values.
+pub(crate) fn valid_time_cursor_echo(value: &str) -> bool {
+    let (year, rest) = if let Some(rest) = value.strip_prefix("10000-").and_then(|s| s.strip_suffix("+00:00")) {
+        (10000, rest)
+    } else if let Some(rest) = value.strip_prefix("0001-").and_then(|s| s.strip_suffix("+00:00 BC")) {
+        (0, rest)
+    } else {
+        return false;
+    };
+    let b = rest.as_bytes();
+    if !(14..=21).contains(&b.len()) || !b.is_ascii() || b[2] != b'-' || b[5] != b'T' || b[8] != b':' || b[11] != b':' {
+        return false;
+    }
+    if ![&b[..2], &b[3..5], &b[6..8], &b[9..11], &b[12..14]].iter().all(|part| part.iter().all(u8::is_ascii_digit)) {
+        return false;
+    }
+    let fraction = &b[14..];
+    if !fraction.is_empty() && (fraction.len() < 2 || fraction[0] != b'.' || !fraction[1..].iter().all(u8::is_ascii_digit)) {
+        return false;
+    }
+    let part = |start| rest[start..start + 2].parse::<u32>().ok();
+    let (Some(month), Some(day), Some(hour), Some(minute), Some(second)) = (part(0), part(3), part(6), part(9), part(12)) else {
+        return false;
+    };
+    // The astronomical year zero is 1 BC. Both boundary years are leap years;
+    // PostgreSQL's canonical stored Time output never has a leap second.
+    NaiveDate::from_ymd_opt(year, month, day).and_then(|date| date.and_hms_opt(hour, minute, second)).is_some()
 }
 
 pub fn validate_range(field: &Value, value: &Value, code: &'static str) -> Result<(), Reject> {
@@ -223,5 +254,51 @@ mod json_input_tests {
             assert_eq!(cast, "jsonb");
         }
         assert!(supported("Json"));
+    }
+}
+
+#[cfg(test)]
+mod time_cursor_echo_tests {
+    use super::{parse, valid_time_cursor_echo};
+    use serde_json::json;
+
+    #[test]
+    fn exact_recognized_utc_cursor_output_is_not_generic_time_input() {
+        let facts = json!({});
+        for value in [
+            "10000-01-01T01:30:00+00:00",
+            "10000-01-01T01:30:00.654321+00:00",
+            "10000-02-29T23:59:59.1+00:00",
+            "0001-12-31T22:30:00.123456+00:00 BC",
+            "0001-02-29T00:00:00+00:00 BC",
+        ] {
+            assert!(valid_time_cursor_echo(value), "{value}");
+            assert!(parse(&facts, "Time", &json!(value)).is_err(), "{value}");
+        }
+        for value in [
+            "10001-01-01T00:00:00+00:00",
+            "0000-12-31T00:00:00+00:00",
+            "+10000-01-01T00:00:00+00:00",
+            "10000-02-30T00:00:00+00:00",
+            "0001-02-30T00:00:00+00:00 BC",
+            "10000-13-01T00:00:00+00:00",
+            "10000-01-01T24:00:00+00:00",
+            "10000-01-01T00:60:00+00:00",
+            "0001-12-31T22:30:60+00:00 BC",
+            "10000-01-01T00:00:00.1234567+00:00",
+            "0001-12-31T00:00:00.+00:00 BC",
+            "10000-01-01t00:00:00+00:00",
+            "10000-01-01T00:00:00Z",
+            "0001-12-31T00:00:00-00:00 BC",
+            "10000-01-01T00:00:00+01:00",
+            "10000-01-01T00:00:00+00:00 BC",
+            "0001-12-31T00:00:00+00:00 bc",
+            "0001-12-31T00:00:00+00:00 BC ",
+            "0001-12-31T00:00:00+00:00",
+            "10000-01-01T00:00:00.한+00:00",
+        ] {
+            assert!(!valid_time_cursor_echo(value), "{value}");
+        }
+        assert!(parse(&facts, "Time", &json!("2026-12-31T23:30:00-02:00")).is_ok());
     }
 }
