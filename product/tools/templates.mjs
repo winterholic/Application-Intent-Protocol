@@ -15,6 +15,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { assertTemplateReply, interpolateTemplateBody, validateTemplateStep } from "./template-contract.mjs";
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 // The locations are variables only so that the regression test can run the same checks on a mutated copy.
@@ -175,57 +176,6 @@ function buildLock(templates) {
   return { version: LOCK_VERSION, templates: entries };
 }
 
-// Template variables are existing string placeholders, not an expression language.
-// Walk the original parsed JSON once; never reinterpret SQL results as JSON or placeholders.
-function templateVariableQueries(template, body) {
-  if (body === undefined) throw new Error("step body is required");
-  const tokens = new Set();
-  const collectString = (value) => {
-    for (const match of value.match(/\$[A-Za-z]+/g) ?? []) tokens.add(match);
-  };
-  function collect(value) {
-    if (typeof value === "string") collectString(value);
-    else if (Array.isArray(value)) value.forEach(collect);
-    else if (value !== null && typeof value === "object") {
-      for (const [key, item] of Object.entries(value)) {
-        collectString(key);
-        collect(item);
-      }
-    }
-  }
-  collect(body);
-  const queries = new Map();
-  for (const token of tokens) {
-    const name = token.slice(1);
-    const vars = template.meta.vars;
-    if (!vars || typeof vars !== "object" || Array.isArray(vars) || !Object.hasOwn(vars, name)) {
-      throw new Error(`step uses ${token} but template.json has no vars.${name}`);
-    }
-    const query = vars[name];
-    if (typeof query !== "string" || !query.trim()) {
-      throw new Error(`step uses ${token} but template.json vars.${name} must be a non-empty SQL string`);
-    }
-    queries.set(token, query);
-  }
-  return queries;
-}
-
-function interpolateTemplateBody(template, body, fixture) {
-  const queries = templateVariableQueries(template, body);
-  const values = new Map([...queries].map(([token, query]) => [token, String(fixture.sql(query))]));
-  const substitute = (value) => value.replace(/\$[A-Za-z]+/g, (token) => values.get(token));
-  function interpolate(value) {
-    if (typeof value === "string") return substitute(value);
-    if (Array.isArray(value)) return value.map(interpolate);
-    if (value !== null && typeof value === "object") {
-      // Preserve existing interpolation of text keys as well as text values.
-      return Object.fromEntries(Object.entries(value).map(([key, item]) => [substitute(key), interpolate(item)]));
-    }
-    return value;
-  }
-  return interpolate(body);
-}
-
 function validateMeta(template, registry, problems) {
   const { name, meta } = template;
   const need = (ok, message) => { if (!ok) problems.push(`${name}: ${message}`); };
@@ -235,8 +185,7 @@ function validateMeta(template, registry, problems) {
   for (const doc of meta.docs ?? []) need(existsSync(join(root, doc)), `doc link target ${doc} does not exist`);
   need(Array.isArray(meta.steps) && meta.steps.length > 0, "steps are required");
   for (const [index, step] of (meta.steps ?? []).entries()) {
-    need(step.name && step.actor in meta.actors && ["/read", "/apply"].includes(step.post) && typeof step.expect?.ok === "boolean", `step ${index + 1} needs name, a declared actor, post /read|/apply and expect.ok`);
-    try { templateVariableQueries(template, step.body); }
+    try { validateTemplateStep(template, step); }
     catch (error) { need(false, `step ${index + 1}: ${error.message}`); }
   }
 }
@@ -280,12 +229,6 @@ export function write() {
 }
 
 // ---- live run ----------------------------------------------------------------------------------------------------------------
-function matches(actual, wanted) {
-  if (Array.isArray(wanted)) return Array.isArray(actual) && actual.length === wanted.length && wanted.every((w, i) => matches(actual[i], w));
-  if (wanted && typeof wanted === "object") return actual && typeof actual === "object" && Object.entries(wanted).every(([k, w]) => matches(actual[k], w));
-  return actual === wanted;
-}
-
 /** Runs the steps of one template on a disposable service. Returns [{name, ok, why}]. */
 export async function runTemplate(name, fixtureModule) {
   const { startFixture } = fixtureModule;
@@ -297,22 +240,19 @@ export async function runTemplate(name, fixtureModule) {
   });
   const results = [];
   try {
-    for (const step of template.meta.steps) {
+    for (const [index, step] of template.meta.steps.entries()) {
       try {
+        validateTemplateStep(template, step);
         const body = interpolateTemplateBody(template, step.body, fixture);
         const reply = await fixture.post(step.post, body, { token: step.actor });
-        const want = step.expect;
-        if (reply.body.ok !== want.ok) throw new Error(`expected ok=${want.ok}, got ${JSON.stringify(reply.body).slice(0, 300)}`);
-        if (want.code && reply.body.code !== want.code) throw new Error(`expected ${want.code}, got ${reply.body.code}`);
-        if (want.replayed && reply.body.replayed !== true) throw new Error("expected a replayed reply");
-        if (want.rows && !matches(reply.body.rows, want.rows)) throw new Error(`rows ${JSON.stringify(reply.body.rows)} do not match ${JSON.stringify(want.rows)}`);
+        assertTemplateReply(reply.body, step.expect);
         if (step.sql) {
           const got = fixture.sql(step.sql.query);
           if (got !== step.sql.equals) throw new Error(`SQL ${step.sql.query} returned ${JSON.stringify(got)}, expected ${JSON.stringify(step.sql.equals)}`);
         }
         results.push({ name: step.name, ok: true });
       } catch (error) {
-        results.push({ name: step.name, ok: false, why: String(error.message ?? error) });
+        results.push({ name: step?.name ?? `step ${index + 1}`, ok: false, why: String(error.message ?? error) });
       }
     }
   } finally {

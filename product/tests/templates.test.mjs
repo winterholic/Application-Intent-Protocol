@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import * as tools from "../tools/templates.mjs";
+import "./template-contract.test.mjs";
 import "./templates-variable.test.mjs"; // Local runner regressions are part of the existing template verification suite.
 
 const original = { templates: tools.templatesDir, cookbook: join(tools.root, "product/COOKBOOK.md") };
