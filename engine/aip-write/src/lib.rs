@@ -3352,7 +3352,7 @@ pub fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Resul
                         return rej("WIRE.VALUE_SOURCE_NOT_ALLOWED", format!("출처 `{p}`는 조합 계약에 없음"));
                     };
                     let sty = src["ty"].as_str().unwrap();
-                    if sty.trim_end_matches('?') != fty.trim_end_matches('?') || (sty.ends_with('?') && !fty.ends_with('?')) {
+                    if !spike_v1_fixture::contract_metadata::compose_source_assignable(sty, fty) {
                         return rej("WIRE.TYPE_MISMATCH", format!("`{p}`({sty})를 `{target}.{f}`({fty})에 넣을 수 없음"));
                     }
                     vals.push((f.clone(), Value::Null, Some(src.clone())));

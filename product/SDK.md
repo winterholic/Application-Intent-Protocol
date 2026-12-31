@@ -503,6 +503,69 @@ with `--aggregate-requests`, `--write-requests`, or `--read-only`;
 request options and does not need this sidecar. Default generated output and contract fingerprints remain unchanged; valid
 server, request, and response semantics are unchanged.
 
+### Opt-in local compose request sidecar (existing server domain)
+
+The existing normal TypeScript compose binding is frozen; some existing
+Time/Url constant fields appear as `never`, and source compatibility inferred
+from TypeScript primitive types cannot distinguish, for example, Time from
+Url or Text from Email. Generate a separate local request helper from the
+same definition and ID wire to express the existing declared request precisely:
+
+```sh
+aip service gen app.aip --wire decimal --out bindings.ts
+aip service gen app.aip --wire decimal --compose-requests --binding-import ./bindings.ts --out compose.ts
+aip service gen app.aip --wire decimal --lang python --out bindings.py
+aip service gen app.aip --wire decimal --lang python --compose-requests --binding-import bindings --out compose.py
+```
+
+For a declared `Draft` compose with `Note` creation from `owner, title,
+occurred, link, memo` and parameterless `mark`, use the existing connected
+client and explicit local request helper:
+
+```ts
+import { composeDeclared } from "./compose.ts";
+const result = await composeDeclared(client, {
+  compose: "Draft", targets: { ids: [draftId] }, steps: [
+    { transition: "mark" },
+    { create: "Note", values: { owner: { item: "owner" },
+      title: { item: "title" }, occurred: { const: "2026-12-31T03:00:00Z" },
+      link: { item: "link" } } },
+  ],
+}, { key: "draft-note" });
+```
+
+```python
+from compose import compose_declared
+result = compose_declared(client, {
+    "compose": "Draft", "targets": {"ids": [draft_id]}, "steps": [
+        {"transition": "mark"},
+        {"create": "Note", "values": {"owner": {"item": "owner"},
+            "title": {"item": "title"}, "occurred": {"const": "2026-12-31T03:00:00Z"},
+            "link": {"item": "link"}}},
+    ],
+}, key="draft-note")
+```
+
+A source literal is selected using the exact declared normalized source path
+and type: matching raw type (including reference target and Decimal precision/
+scale), with nullable source allowed only when the target is nullable. A
+normalized direct root identity source (declared `id`) has the literal `""`;
+reference constants are not allowed. Nullable create fields remain optional,
+and non-reference supported scalar constants use their existing wire values.
+Structured/unsupported constants refuse this explicit local generation rather
+than widening types. The compiler and server still decide actual admission,
+value/range validity, operation limits, transaction and write policy. TS
+requires a nonempty step tuple, and Python retains the existing dynamic
+nonempty-step check and historical dictionary receipt; no new Python receipt
+validation is claimed. Use the generated normal client of the same build.
+
+The explicit module checks the imported binding fingerprint. It cannot replace
+the ordinary binding or combine with `--aggregate-requests`, `--write-requests`,
+`--window-requests`, or `--read-only`; `--binding-import` is required. This is
+`aip-compose-request-sidecar/1`, not a new server capability or public catalog.
+Normal/canonical/public binding bytes, fingerprints, and the existing local
+ordinary create-only catalog and prior sidecars remain unchanged.
+
 ### Opt-in ordinary create request sidecar (existing server domain)
 
 Discover the corresponding typed request structure before authoring a client:
