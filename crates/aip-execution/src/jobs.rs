@@ -19,6 +19,8 @@ pub enum Error {
     /// The transaction's snapshot cannot support this operation. Roll back the
     /// whole caller-owned transaction before any retry; not a committed outcome.
     SnapshotConflict,
+    /// The server chose this transaction as a deadlock victim. Roll back before retry.
+    DeadlockConflict,
     Database(String),
 }
 
@@ -38,6 +40,9 @@ impl From<tokio_postgres::Error> for Error {
     fn from(error: tokio_postgres::Error) -> Self {
         if error.code() == Some(&tokio_postgres::error::SqlState::T_R_SERIALIZATION_FAILURE) {
             return Self::SnapshotConflict;
+        }
+        if error.code() == Some(&tokio_postgres::error::SqlState::T_R_DEADLOCK_DETECTED) {
+            return Self::DeadlockConflict;
         }
         Self::Database(format!("{error:?}"))
     }

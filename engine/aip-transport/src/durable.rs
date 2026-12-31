@@ -25,8 +25,76 @@ async fn bounded_heartbeat(deadline: tokio::time::Instant, beat: impl std::futur
     tokio::time::timeout_at(deadline, beat).await.unwrap_or(Err("WIRE.DB_UNAVAILABLE"))
 }
 
-fn db_error<T>(_: T) -> &'static str {
+tokio::task_local! {
+    static REQUEST_CONFLICT: std::cell::Cell<bool>;
+    static REQUEST_ROLLED_BACK: std::cell::Cell<bool>;
+}
+
+/// Record a typed pre-commit transaction conflict without changing the wire
+/// error contract for callers that do not own the transaction.
+pub(crate) fn request_conflict() -> &'static str {
+    let _ = REQUEST_CONFLICT.try_with(|cell| cell.set(true));
     "WIRE.DB_UNAVAILABLE"
+}
+
+pub(crate) fn db_error<T: 'static>(error: T) -> &'static str {
+    let conflict = (&error as &dyn std::any::Any).downcast_ref::<tokio_postgres::Error>().and_then(tokio_postgres::Error::code).is_some_and(|code| {
+        matches!(*code, tokio_postgres::error::SqlState::T_R_SERIALIZATION_FAILURE | tokio_postgres::error::SqlState::T_R_DEADLOCK_DETECTED)
+    });
+    if conflict {
+        return request_conflict();
+    }
+    let _ = REQUEST_CONFLICT.try_with(|cell| cell.set(false));
+    "WIRE.DB_UNAVAILABLE"
+}
+
+fn retryable_request(path: &str, code: &str, confirmed: bool, attempt: u32) -> bool {
+    matches!(path, "/jobs/enqueue" | "/jobs/cancel" | "/messages/enqueue") && code == "WIRE.DB_UNAVAILABLE" && confirmed && attempt < 5
+}
+
+async fn retry_request<C: Sync>(
+    db: &mut Client,
+    path: &str,
+    context: &C,
+    mut request: impl for<'a> FnMut(&'a mut Client, &'a C) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value>> + Send + 'a>>,
+) -> Result<Value> {
+    let mut attempt = 0u32;
+    loop {
+        let (outcome, confirmed) = REQUEST_CONFLICT
+            .scope(
+                std::cell::Cell::new(false),
+                REQUEST_ROLLED_BACK.scope(std::cell::Cell::new(false), async {
+                    let outcome = request(db, context).await;
+                    let confirmed = REQUEST_CONFLICT.with(std::cell::Cell::get) && REQUEST_ROLLED_BACK.with(std::cell::Cell::get);
+                    (outcome, confirmed)
+                }),
+            )
+            .await;
+        match outcome {
+            Err(code) if retryable_request(path, code, confirmed, attempt) => {
+                attempt += 1;
+                let jitter = u64::from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos()) % 9);
+                tokio::time::sleep(Duration::from_millis(5 * u64::from(attempt) + jitter)).await;
+            }
+            other => return other,
+        }
+    }
+}
+
+async fn finish_request(tx: tokio_postgres::Transaction<'_>, response: Result<Value>) -> Result<Value> {
+    match response {
+        Ok(value) => {
+            // A failed or unknown COMMIT can never authorize another attempt.
+            let _ = REQUEST_CONFLICT.try_with(|cell| cell.set(false));
+            commit_request(tx).await?;
+            Ok(value)
+        }
+        Err(code) => {
+            let confirmed = tx.rollback().await.is_ok();
+            let _ = REQUEST_ROLLED_BACK.try_with(|cell| cell.set(confirmed));
+            Err(code)
+        }
+    }
 }
 /// 쓰기 요청(job 접수·파일·메시지)의 COMMIT 한 번. 이 요청의 결과는 호출자에게 그대로 간다.
 /// COMMIT이 나가지 못했으면 커밋된 것이 없어 DB_UNAVAILABLE이다. 보낸 뒤의 연결 끊김·해석 불가 응답은 COMMIT_UNKNOWN이다.
@@ -117,7 +185,8 @@ fn store_error(e: aip_execution::Error) -> &'static str {
         aip_execution::Error::InvalidRun => "WIRE.BAD_VALUE",
         // The input is too large once serialised; no retry will change that, so it must not look like a database outage.
         aip_execution::Error::PayloadTooLarge => "WIRE.PAYLOAD_TOO_LARGE",
-        _ => "WIRE.DB_UNAVAILABLE",
+        aip_execution::Error::SnapshotConflict | aip_execution::Error::DeadlockConflict => request_conflict(),
+        _ => db_error(()),
     }
 }
 pub(crate) fn enabled(facts: &Value) -> bool {
@@ -1067,200 +1136,215 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
         if !configured_oauth && (!enabled(facts) || rt.extensions.is_none()) {
             return Err("WIRE.NOT_AVAILABLE");
         }
-        let tx = db.transaction().await.map_err(db_error)?;
-        guard(&tx, rt, grant).await?;
-        let s = schema(rt)?;
-        let owner = owner(grant);
-        let store = Store::new(s).map_err(store_error)?;
-        let response = match path {
-            "/jobs/enqueue" => {
-                if !exact(body, &["operation", "input", "key", "delayMs"]) {
-                    return Err("WIRE.BAD_REQUEST");
-                }
-                // SEC-07: a delegated enqueue needs an active `job` grant; the lease then carries it and every effect re-resolves it.
-                let subject = spike_v3_write::delegation::current_subject();
-                let admitted = spike_v3_write::delegation::admission(
-                    &tx,
-                    Some(grant.actor_id),
-                    subject.as_deref(),
-                    "job",
-                    spike_v3_write::delegation::JOB_RESOURCE,
-                    text(body, "operation")?,
-                )
-                .await
-                .map_err(|e| e.code)?;
-                let binding = subject.zip(admitted);
-                let mut run = spike_v3_write::delegation::job_scope(
-                    binding,
-                    submit(
-                        &tx,
-                        rt,
-                        facts,
-                        wire,
-                        grant,
-                        text(body, "operation")?,
-                        &body["input"],
-                        text(body, "key")?,
-                        body["delayMs"].as_i64().ok_or("WIRE.BAD_REQUEST")?,
-                        false,
-                    ),
-                )
-                .await?;
-                // An idempotent enqueue may return an existing terminal run.
-                // Use the same conservative projection as status; an enqueue
-                // replay is not independent proof of a successful effect.
-                if matches!(run.state.as_str(), "FAILED" | "CANCELLED" | "SUCCEEDED") && run_has_unsettled_effect(&tx, s, &run.id, &owner).await? {
-                    crate::relational_jobs::project_unsettled_run(&mut run, false);
-                }
-                json!({"ok":true,"run":run})
-            }
-            "/jobs/status" | "/jobs/cancel" | "/jobs/result" => {
-                if !exact(body, &["id"]) {
-                    return Err("WIRE.BAD_REQUEST");
-                }
-                let id = text(body, "id")?;
-                if path == "/jobs/result" {
-                    let run = store.status(&tx, id, &owner).await.map_err(store_error)?.ok_or("WIRE.NOT_FOUND")?;
-                    if run.state == "SUCCEEDED" && run_has_unsettled_effect(&tx, s, &run.id, &owner).await? {
-                        return Err("WIRE.JOB_FAILED");
-                    }
-                    let result = store.result(&tx, id, &owner).await.map_err(store_error)?.ok_or(if run.state == "SUCCEEDED" {
-                        "WIRE.RESULT_EXPIRED"
-                    } else if run.state == "FAILED" {
-                        "WIRE.JOB_FAILED"
-                    } else {
-                        "WIRE.JOB_NOT_READY"
-                    })?;
-                    let row = tx
-                        .query_one(
-                            &format!("SELECT input,deployment_digest,contract_digest FROM {s}.aip_jobs WHERE id=$1::text::uuid AND owner=$2"),
-                            &[&run.id, &owner],
-                        )
-                        .await
-                        .map_err(db_error)?;
-                    if row.try_get::<_, String>(1).map_err(db_error)? != rt.deployment.as_ref().ok_or("WIRE.NOT_AVAILABLE")?.expected_digest
-                        || row.try_get::<_, String>(2).map_err(db_error)? != spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire)
-                    {
-                        return Err("WIRE.DEPLOYMENT_CHANGED");
-                    }
-                    authorize(&tx, facts, &result.operation, &row.try_get::<_, Value>(0).map_err(db_error)?, grant.actor_id, wire).await?;
-                    result.wire_success()
-                } else {
-                    let mut run = if path == "/jobs/cancel" { store.cancel(&tx, id, &owner).await } else { store.status(&tx, id, &owner).await }
-                        .map_err(store_error)?
-                        .ok_or("WIRE.NOT_FOUND")?;
-                    if matches!(run.state.as_str(), "FAILED" | "CANCELLED" | "SUCCEEDED") && run_has_unsettled_effect(&tx, s, &run.id, &owner).await?
-                    {
-                        // cancel() holds the row lock through this transaction.
-                        // A queued retry may have retained an unresolved effect.
-                        if path == "/jobs/cancel" && run.state == "CANCELLED" {
-                            persist_unconfirmed_cancel(&tx, s, &run.id, &owner).await?;
-                        }
-                        crate::relational_jobs::project_unsettled_run(&mut run, path == "/jobs/cancel");
-                    }
-                    if path == "/jobs/cancel" && workflows::declared(facts) {
-                        // A cancelled workflow stops its children at the next look, not after the idle sleep.
-                        aip_execution::workflow::Store::new(s).map_err(store_error)?.wake(&tx, &run.id).await.map_err(store_error)?;
-                    }
-                    run.output = None;
-                    json!({"ok":true,"run":run})
-                }
-            }
-            "/jobs/signal" => workflows::signal(&tx, rt, facts, wire, s, grant, body).await?,
-            "/files/put" => {
-                if !rt.enable_file_uploads {
-                    return Err("WIRE.NOT_EXPOSED");
-                }
-                if !exact(body, &["bucket", "name", "mediaType", "base64"]) {
-                    return Err("WIRE.BAD_REQUEST");
-                }
-                let bucket = text(body, "bucket")?;
-                if !allowed(facts, "files", bucket) {
-                    return Err("WIRE.NOT_EXPOSED");
-                }
-                let (file, scan) =
-                    put_file(&tx, s, &owner, bucket, body, None, "", rt.infrastructure.file_policies.get(bucket), quarantined(rt, bucket)).await?;
-                json!({"ok":true,"file":file.wire_metadata(scan)})
-            }
-            "/files/get" | "/files/delete" => {
-                if !exact(body, &["id"]) {
-                    return Err("WIRE.BAD_REQUEST");
-                }
-                let id = text(body, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
-                let files = file_store(rt, s)?;
-                // An owner can delete a file that is still in quarantine or was rejected, but never read it.
-                let file = if path == "/files/delete" { files.get_any(&tx, &owner, &id).await } else { files.get(&tx, &owner, &id).await }
-                    .map_err(file_read_error)?
-                    .ok_or("WIRE.NOT_FOUND")?;
-                if !allowed(facts, "files", &file.bucket) {
-                    return Err("WIRE.NOT_EXPOSED");
-                }
-                if path == "/files/delete" {
-                    files.delete(&tx, &owner, &id).await.map_err(db_error)?;
-                    json!({"ok":true,"deleted":true})
-                } else {
-                    json!({"ok":true,"file":file.wire_metadata(None),"base64":B64.encode(&file.bytes)})
-                }
-            }
-            "/files/mount-get" => {
-                if !exact(body, &["id", "bucket"]) {
-                    return Err("WIRE.BAD_REQUEST");
-                }
-                let bucket = text(body, "bucket")?;
-                if !allowed(facts, "files", bucket) {
-                    return Err("WIRE.NOT_EXPOSED");
-                }
-                let id = text(body, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
-                let file = file_store(rt, s)?.get_in_bucket(&tx, &owner, &id, bucket).await.map_err(file_read_error)?.ok_or("WIRE.NOT_FOUND")?;
-                json!({"ok":true,"file":file.wire_metadata(None),"base64":B64.encode(&file.bytes)})
-            }
-            "/events/read" => {
-                if !exact(body, &["stream", "after", "limit"]) {
-                    return Err("WIRE.BAD_REQUEST");
-                }
-                let stream = text(body, "stream")?;
-                if !allowed(facts, "events", stream) {
-                    return Err("WIRE.NOT_EXPOSED");
-                }
-                let limit = body["limit"].as_i64().filter(|n| (1..=100).contains(n)).ok_or("WIRE.BAD_VALUE")?;
-                let page =
-                    aip_execution::events::Store::new(s).map_err(db_error)?.scan(&tx, &owner, stream, text(body, "after")?, limit).await.map_err(
-                        |e| match e {
-                            aip_execution::events::Error::CursorExpired => "WIRE.CURSOR_EXPIRED",
-                            aip_execution::events::Error::InvalidEvent => "WIRE.BAD_VALUE",
-                            _ => "WIRE.DB_UNAVAILABLE",
-                        },
-                    )?;
-                page.wire_success()
-            }
-            "/events/head" => {
-                if !exact(body, &["stream"]) {
-                    return Err("WIRE.BAD_REQUEST");
-                }
-                let stream = text(body, "stream")?;
-                if !allowed(facts, "events", stream) {
-                    return Err("WIRE.NOT_EXPOSED");
-                }
-                let head = aip_execution::events::Store::new(s).map_err(db_error)?.head(&tx, &owner, stream).await.map_err(|e| match e {
-                    aip_execution::events::Error::InvalidEvent => "WIRE.BAD_VALUE",
-                    _ => "WIRE.DB_UNAVAILABLE",
-                })?;
-                json!({"ok":true,"cursor":head})
-            }
-            path if path.starts_with("/messages/") => crate::messaging_transport::handle(&tx, rt, facts, s, &owner, path, body).await?,
-            path if path.starts_with("/oauth/") => {
-                crate::oauth_transport::handle(rt.infrastructure.user_oauth.as_deref(), &owner, path, body).await?
-            }
-            _ => return Err("WIRE.NOT_FOUND"),
-        };
-        commit_request(tx).await?;
-        Ok(response)
+        retry_request(db, path, &(rt, facts, wire, path, body, grant), |db, context| {
+            Box::pin(async move {
+                let (rt, facts, wire, path, body, grant) = *context;
+                let tx = db.transaction().await.map_err(db_error)?;
+                let response = request_in(&tx, rt, facts, wire, path, body, grant).await;
+                finish_request(tx, response).await
+            })
+        })
+        .await
     };
     match tokio::time::timeout(Duration::from_secs(5), operation).await {
         Ok(Ok(response)) => response,
         Ok(Err(code)) => json!({"ok":false,"code":code}),
         Err(_) => json!({"ok":false,"code":"WIRE.COMMIT_UNKNOWN"}),
     }
+}
+
+async fn request_in(
+    tx: &tokio_postgres::Transaction<'_>,
+    rt: &Runtime,
+    facts: &Value,
+    wire: IdWire,
+    path: &str,
+    body: &Value,
+    grant: &DurablePrincipal,
+) -> Result<Value> {
+    guard(tx, rt, grant).await?;
+    let s = schema(rt)?;
+    let owner = owner(grant);
+    let store = Store::new(s).map_err(store_error)?;
+    let response = match path {
+        "/jobs/enqueue" => {
+            if !exact(body, &["operation", "input", "key", "delayMs"]) {
+                return Err("WIRE.BAD_REQUEST");
+            }
+            // SEC-07: a delegated enqueue needs an active `job` grant; the lease then carries it and every effect re-resolves it.
+            let subject = spike_v3_write::delegation::current_subject();
+            let admitted = spike_v3_write::delegation::admission(
+                tx,
+                Some(grant.actor_id),
+                subject.as_deref(),
+                "job",
+                spike_v3_write::delegation::JOB_RESOURCE,
+                text(body, "operation")?,
+            )
+            .await
+            .map_err(|e| e.code)?;
+            let binding = subject.zip(admitted);
+            let mut run = spike_v3_write::delegation::job_scope(
+                binding,
+                submit(
+                    tx,
+                    rt,
+                    facts,
+                    wire,
+                    grant,
+                    text(body, "operation")?,
+                    &body["input"],
+                    text(body, "key")?,
+                    body["delayMs"].as_i64().ok_or("WIRE.BAD_REQUEST")?,
+                    false,
+                ),
+            )
+            .await?;
+            // An idempotent enqueue may return an existing terminal run.
+            // Use the same conservative projection as status; an enqueue
+            // replay is not independent proof of a successful effect.
+            if matches!(run.state.as_str(), "FAILED" | "CANCELLED" | "SUCCEEDED") && run_has_unsettled_effect(tx, s, &run.id, &owner).await? {
+                crate::relational_jobs::project_unsettled_run(&mut run, false);
+            }
+            json!({"ok":true,"run":run})
+        }
+        "/jobs/status" | "/jobs/cancel" | "/jobs/result" => {
+            if !exact(body, &["id"]) {
+                return Err("WIRE.BAD_REQUEST");
+            }
+            let id = text(body, "id")?;
+            if path == "/jobs/result" {
+                let run = store.status(tx, id, &owner).await.map_err(store_error)?.ok_or("WIRE.NOT_FOUND")?;
+                if run.state == "SUCCEEDED" && run_has_unsettled_effect(tx, s, &run.id, &owner).await? {
+                    return Err("WIRE.JOB_FAILED");
+                }
+                let result = store.result(tx, id, &owner).await.map_err(store_error)?.ok_or(if run.state == "SUCCEEDED" {
+                    "WIRE.RESULT_EXPIRED"
+                } else if run.state == "FAILED" {
+                    "WIRE.JOB_FAILED"
+                } else {
+                    "WIRE.JOB_NOT_READY"
+                })?;
+                let row = tx
+                    .query_one(
+                        &format!("SELECT input,deployment_digest,contract_digest FROM {s}.aip_jobs WHERE id=$1::text::uuid AND owner=$2"),
+                        &[&run.id, &owner],
+                    )
+                    .await
+                    .map_err(db_error)?;
+                if row.try_get::<_, String>(1).map_err(db_error)? != rt.deployment.as_ref().ok_or("WIRE.NOT_AVAILABLE")?.expected_digest
+                    || row.try_get::<_, String>(2).map_err(db_error)? != spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire)
+                {
+                    return Err("WIRE.DEPLOYMENT_CHANGED");
+                }
+                authorize(tx, facts, &result.operation, &row.try_get::<_, Value>(0).map_err(db_error)?, grant.actor_id, wire).await?;
+                result.wire_success()
+            } else {
+                let mut run = if path == "/jobs/cancel" { store.cancel(tx, id, &owner).await } else { store.status(tx, id, &owner).await }
+                    .map_err(store_error)?
+                    .ok_or("WIRE.NOT_FOUND")?;
+                if matches!(run.state.as_str(), "FAILED" | "CANCELLED" | "SUCCEEDED") && run_has_unsettled_effect(tx, s, &run.id, &owner).await? {
+                    // cancel() holds the row lock through this transaction.
+                    // A queued retry may have retained an unresolved effect.
+                    if path == "/jobs/cancel" && run.state == "CANCELLED" {
+                        persist_unconfirmed_cancel(tx, s, &run.id, &owner).await?;
+                    }
+                    crate::relational_jobs::project_unsettled_run(&mut run, path == "/jobs/cancel");
+                }
+                if path == "/jobs/cancel" && workflows::declared(facts) {
+                    // A cancelled workflow stops its children at the next look, not after the idle sleep.
+                    aip_execution::workflow::Store::new(s).map_err(store_error)?.wake(tx, &run.id).await.map_err(store_error)?;
+                }
+                run.output = None;
+                json!({"ok":true,"run":run})
+            }
+        }
+        "/jobs/signal" => workflows::signal(tx, rt, facts, wire, s, grant, body).await?,
+        "/files/put" => {
+            if !rt.enable_file_uploads {
+                return Err("WIRE.NOT_EXPOSED");
+            }
+            if !exact(body, &["bucket", "name", "mediaType", "base64"]) {
+                return Err("WIRE.BAD_REQUEST");
+            }
+            let bucket = text(body, "bucket")?;
+            if !allowed(facts, "files", bucket) {
+                return Err("WIRE.NOT_EXPOSED");
+            }
+            let (file, scan) =
+                put_file(tx, s, &owner, bucket, body, None, "", rt.infrastructure.file_policies.get(bucket), quarantined(rt, bucket)).await?;
+            json!({"ok":true,"file":file.wire_metadata(scan)})
+        }
+        "/files/get" | "/files/delete" => {
+            if !exact(body, &["id"]) {
+                return Err("WIRE.BAD_REQUEST");
+            }
+            let id = text(body, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
+            let files = file_store(rt, s)?;
+            // An owner can delete a file that is still in quarantine or was rejected, but never read it.
+            let file = if path == "/files/delete" { files.get_any(tx, &owner, &id).await } else { files.get(tx, &owner, &id).await }
+                .map_err(file_read_error)?
+                .ok_or("WIRE.NOT_FOUND")?;
+            if !allowed(facts, "files", &file.bucket) {
+                return Err("WIRE.NOT_EXPOSED");
+            }
+            if path == "/files/delete" {
+                files.delete(tx, &owner, &id).await.map_err(db_error)?;
+                json!({"ok":true,"deleted":true})
+            } else {
+                json!({"ok":true,"file":file.wire_metadata(None),"base64":B64.encode(&file.bytes)})
+            }
+        }
+        "/files/mount-get" => {
+            if !exact(body, &["id", "bucket"]) {
+                return Err("WIRE.BAD_REQUEST");
+            }
+            let bucket = text(body, "bucket")?;
+            if !allowed(facts, "files", bucket) {
+                return Err("WIRE.NOT_EXPOSED");
+            }
+            let id = text(body, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
+            let file = file_store(rt, s)?.get_in_bucket(tx, &owner, &id, bucket).await.map_err(file_read_error)?.ok_or("WIRE.NOT_FOUND")?;
+            json!({"ok":true,"file":file.wire_metadata(None),"base64":B64.encode(&file.bytes)})
+        }
+        "/events/read" => {
+            if !exact(body, &["stream", "after", "limit"]) {
+                return Err("WIRE.BAD_REQUEST");
+            }
+            let stream = text(body, "stream")?;
+            if !allowed(facts, "events", stream) {
+                return Err("WIRE.NOT_EXPOSED");
+            }
+            let limit = body["limit"].as_i64().filter(|n| (1..=100).contains(n)).ok_or("WIRE.BAD_VALUE")?;
+            let page =
+                aip_execution::events::Store::new(s).map_err(db_error)?.scan(tx, &owner, stream, text(body, "after")?, limit).await.map_err(|e| {
+                    match e {
+                        aip_execution::events::Error::CursorExpired => "WIRE.CURSOR_EXPIRED",
+                        aip_execution::events::Error::InvalidEvent => "WIRE.BAD_VALUE",
+                        _ => "WIRE.DB_UNAVAILABLE",
+                    }
+                })?;
+            page.wire_success()
+        }
+        "/events/head" => {
+            if !exact(body, &["stream"]) {
+                return Err("WIRE.BAD_REQUEST");
+            }
+            let stream = text(body, "stream")?;
+            if !allowed(facts, "events", stream) {
+                return Err("WIRE.NOT_EXPOSED");
+            }
+            let head = aip_execution::events::Store::new(s).map_err(db_error)?.head(tx, &owner, stream).await.map_err(|e| match e {
+                aip_execution::events::Error::InvalidEvent => "WIRE.BAD_VALUE",
+                _ => "WIRE.DB_UNAVAILABLE",
+            })?;
+            json!({"ok":true,"cursor":head})
+        }
+        path if path.starts_with("/messages/") => crate::messaging_transport::handle(tx, rt, facts, s, &owner, path, body).await?,
+        path if path.starts_with("/oauth/") => crate::oauth_transport::handle(rt.infrastructure.user_oauth.as_deref(), &owner, path, body).await?,
+        _ => return Err("WIRE.NOT_FOUND"),
+    };
+    Ok(response)
 }
 
 /// Per principal, matching the 64 MiB message quota. Counted at submission, so outputs written afterwards by jobs that are
@@ -3160,6 +3244,95 @@ mod safety_tests {
         {
             assert_eq!(check_file_quota(count, bytes, replay, size), Err("WIRE.DB_UNAVAILABLE"));
         }
+    }
+
+    #[test]
+    fn owned_request_retry_is_bounded_and_requires_rollback_proof() {
+        for path in ["/jobs/enqueue", "/jobs/cancel", "/messages/enqueue"] {
+            assert!(retryable_request(path, "WIRE.DB_UNAVAILABLE", true, 0));
+            assert!(retryable_request(path, "WIRE.DB_UNAVAILABLE", true, 4));
+            assert!(!retryable_request(path, "WIRE.DB_UNAVAILABLE", true, 5));
+            assert!(!retryable_request(path, "WIRE.DB_UNAVAILABLE", false, 0));
+            assert!(!retryable_request(path, "WIRE.COMMIT_UNKNOWN", true, 0));
+        }
+        for path in ["/jobs/signal", "/messages/claim", "/oauth/complete", "/files/put"] {
+            assert!(!retryable_request(path, "WIRE.DB_UNAVAILABLE", true, 0));
+        }
+    }
+
+    #[tokio::test]
+    async fn postgres_owned_request_retry_requires_typed_conflict_and_rollback() {
+        let mut db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        let outcome = retry_request(&mut db, "/jobs/enqueue", &attempts, |_, attempts| {
+            Box::pin(async move {
+                attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Err(request_conflict())
+            })
+        })
+        .await;
+        assert_eq!(outcome, Err("WIRE.DB_UNAVAILABLE"));
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 1, "no confirmed rollback, no retry");
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        let outcome = retry_request(&mut db, "/jobs/enqueue", &attempts, |db, attempts| {
+            Box::pin(async move {
+                let tx = db.transaction().await.map_err(db_error)?;
+                attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let error = db_error("diagnostic SQLSTATE 40001");
+                finish_request(tx, Err(error)).await
+            })
+        })
+        .await;
+        assert_eq!(outcome, Err("WIRE.DB_UNAVAILABLE"));
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 1, "untyped diagnostic, no retry");
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        let outcome = retry_request(&mut db, "/jobs/enqueue", &attempts, |db, attempts| {
+            Box::pin(async move {
+                let tx = db.transaction().await.map_err(db_error)?;
+                attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let response = Err(request_conflict());
+                finish_request(tx, response).await
+            })
+        })
+        .await;
+        assert_eq!(outcome, Err("WIRE.DB_UNAVAILABLE"));
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 6);
+    }
+
+    #[tokio::test]
+    async fn postgres_owned_request_retry_recovers_actual_serialization_conflict() {
+        let url = aip_test_support::test_database_url!();
+        let mut db = spike_v2_read::connect_owned_with_url(url).await.unwrap();
+        let control = spike_v2_read::connect_owned_with_url(url).await.unwrap();
+        let table = format!("aip_retry_{}", uuid::Uuid::new_v4().simple());
+        control
+            .batch_execute(&format!("CREATE TABLE {table}(id int PRIMARY KEY, n int NOT NULL); INSERT INTO {table} VALUES(1,0),(2,0)"))
+            .await
+            .unwrap();
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        let outcome = retry_request(&mut db, "/jobs/enqueue", &(&attempts, &control, &table), |db, context| {
+            Box::pin(async move {
+                let (attempts, control, table) = *context;
+                let tx = db.build_transaction().isolation_level(tokio_postgres::IsolationLevel::RepeatableRead).start().await.map_err(db_error)?;
+                attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let response = async {
+                    tx.execute(&format!("UPDATE {table} SET n=n+1 WHERE id=2"), &[]).await.map_err(db_error)?;
+                    if attempts.load(std::sync::atomic::Ordering::SeqCst) == 1 {
+                        control.execute(&format!("UPDATE {table} SET n=n+1 WHERE id=1"), &[]).await.map_err(db_error)?;
+                    }
+                    tx.execute(&format!("UPDATE {table} SET n=n+1 WHERE id=1"), &[]).await.map_err(db_error)?;
+                    Ok(json!({"ok":true}))
+                }
+                .await;
+                finish_request(tx, response).await
+            })
+        })
+        .await;
+        let rows = control.query(&format!("SELECT n FROM {table} ORDER BY id"), &[]).await.unwrap();
+        control.batch_execute(&format!("DROP TABLE {table}")).await.unwrap();
+        assert_eq!(outcome, Ok(json!({"ok":true})));
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(rows.iter().map(|row| row.get::<_, i32>(0)).collect::<Vec<_>>(), vec![2, 1]);
     }
 
     /// 서버가 끝낸 backend의 연결로 열린 트랜잭션을 돌려준다. 클라이언트가 닫힘을 알아챈 뒤에만 돌려주므로 COMMIT은 나갈 수 없다.

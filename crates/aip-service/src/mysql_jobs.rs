@@ -170,6 +170,7 @@ fn store_error(error: aip_execution::Error) -> &'static str {
         aip_execution::Error::IdempotencyConflict => "WIRE.IDEMPOTENCY_MISMATCH",
         aip_execution::Error::PayloadTooLarge => "WIRE.PAYLOAD_TOO_LARGE",
         aip_execution::Error::SnapshotConflict => unavailable(Some(ER_RECORD_CHANGED)),
+        aip_execution::Error::DeadlockConflict => unavailable(Some(ER_LOCK_DEADLOCK)),
         aip_execution::Error::Database(reason) => unavailable(store_errno(&reason)),
         _ => unavailable(None),
     }
@@ -242,6 +243,7 @@ fn message_error(error: aip_execution::messages::Error) -> &'static str {
         Error::IdempotencyConflict => "WIRE.IDEMPOTENCY_MISMATCH",
         Error::Database(reason) => unavailable(store_errno(&reason)),
         Error::SnapshotConflict => unavailable(Some(ER_RECORD_CHANGED)),
+        Error::DeadlockConflict => unavailable(Some(ER_LOCK_DEADLOCK)),
         Error::PayloadTooLarge => "WIRE.PAYLOAD_TOO_LARGE",
         _ => "WIRE.BAD_VALUE",
     }
