@@ -131,6 +131,7 @@ jobs:
           product/tests/ordinary-reading-catalogue-native.test.mjs
           product/tests/ordinary-gallery-pdf-native.test.mjs
           product/tests/ordinary-archive-cabinet-pages-native.test.mjs
+          product/tests/ordinary-depth4-affiliation-native.test.mjs
           product/tests/ordinary-boolean-tree-keyset-native.test.mjs
           product/tests/ordinary-expedition-catalogue-native.test.mjs
           product/tests/ordinary-http-admission-native.test.mjs
