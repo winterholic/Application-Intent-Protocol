@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, sign, randomUUID } from "node:crypto";
+import { createHash, generateKeyPairSync, sign, randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,7 +70,7 @@ async function fixture(language) {
   const dir = join(temp, `${language}-${randomUUID()}`);
   mkdirSync(dir);
   const schema = `aip_sdk_sem_${randomUUID().replaceAll("-", "").slice(0, 24)}`;
-  const owned = { dir, schema, child: null };
+  const owned = { dir, schema, child: null, ownsNamespaces: false };
   let transferred = false;
   try {
     const appPath = join(dir, "semantic.aip");
@@ -89,6 +89,7 @@ async function fixture(language) {
     if (language === "python") {
       run(binary, ["service", "gen", appPath, "--lang", "python", "--wire", "decimal", "--out", join(dir, "binding.py")]);
     }
+    claimFixtureNamespaces(owned);
     run(binary, ["service", "init", appPath, "--config", configPath]);
     psql(`INSERT INTO ${schema}.member(id,org) VALUES (42,'red'),(99,'red'); INSERT INTO ${schema}.record(id,org,owner_id,title,note,amount,secret,checked,applies) VALUES (1,'red',42,'seed','preserve-me','1.2345','owner-only',false,0),(2,'red',42,'nullable',NULL,NULL,'also-private',false,0),(3,'red',99,'peer','peer-note','2.0001','hidden-secret',false,0),(4,'blue',99,'outside','outside-note','3.0001','outside-secret',false,0);`);
     run(binary, ["service", "principal", "--config", configPath, "bind", "--subject", "sdk-semantic-user", "--actor", "42"]);
@@ -145,9 +146,25 @@ async function stopFixtureService(value) {
   value.child = null;
 }
 
+function fixtureInfrastructureSchema(schema) {
+  assert.match(schema, /^aip_sdk_sem_[0-9a-f]{24}$/u);
+  return `aip_infra_${createHash("sha256").update(schema).digest("hex").slice(0, 52)}`;
+}
+
+function claimFixtureNamespaces(value) {
+  const infrastructure = fixtureInfrastructureSchema(value.schema);
+  assert.equal(psql(`SELECT to_regnamespace('${value.schema}') IS NULL AND to_regnamespace('${infrastructure}') IS NULL`), "t", "fixture namespaces must be new");
+  value.ownsNamespaces = true;
+}
+
 async function closeFixture(value) {
   await stopFixtureService(value);
-  psql(`DROP SCHEMA IF EXISTS ${value.schema} CASCADE`);
+  // Only names proved unused before fixture init belong to this fixture.
+  // A failed ownership claim must never drop an existing namespace.
+  if (!value.ownsNamespaces) return;
+  const infrastructure = fixtureInfrastructureSchema(value.schema);
+  psql(`DROP SCHEMA IF EXISTS ${value.schema} CASCADE; DROP SCHEMA IF EXISTS ${infrastructure} CASCADE`);
+  value.ownsNamespaces = false;
 }
 
 function assertStored(fixtureValue, title) {
@@ -192,6 +209,42 @@ before(() => {
   assert.ok(readFileSync(binary).byteLength > 0, "build target/debug/aip before running this suite");
 });
 after(() => rmSync(temp, { recursive: true, force: true }));
+
+test("SDK fixture refuses either preexisting namespace and cleans only its proven names", async () => {
+  for (const collision of ["business", "infrastructure"]) {
+    const schema = `aip_sdk_sem_${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const infrastructure = fixtureInfrastructureSchema(schema);
+    const name = collision === "business" ? schema : infrastructure;
+    const value = { schema, child: null, ownsNamespaces: false };
+    assert.equal(psql(`SELECT to_regnamespace('${schema}') IS NULL AND to_regnamespace('${infrastructure}') IS NULL`), "t");
+    psql(`CREATE SCHEMA ${name}`);
+    try {
+      assert.throws(() => claimFixtureNamespaces(value), /fixture namespaces must be new/);
+      assert.equal(value.ownsNamespaces, false);
+      await closeFixture(value);
+      assert.equal(psql(`SELECT to_regnamespace('${name}') IS NOT NULL`), "t");
+    } finally {
+      // This test owns only the explicitly created sentinel.
+      psql(`DROP SCHEMA ${name}`);
+    }
+  }
+  const schema = `aip_sdk_sem_${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+  const infrastructure = fixtureInfrastructureSchema(schema);
+  const sentinel = `aip_sdk_sem_${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+  const value = { schema, child: null, ownsNamespaces: false };
+  assert.equal(psql(`SELECT to_regnamespace('${sentinel}') IS NULL`), "t");
+  psql(`CREATE SCHEMA ${sentinel}`);
+  try {
+    claimFixtureNamespaces(value);
+    psql(`CREATE SCHEMA ${schema}; CREATE SCHEMA ${infrastructure}`);
+    await closeFixture(value);
+    assert.equal(value.ownsNamespaces, false);
+    assert.equal(psql(`SELECT to_regnamespace('${schema}') IS NULL AND to_regnamespace('${infrastructure}') IS NULL AND to_regnamespace('${sentinel}') IS NOT NULL`), "t");
+  } finally {
+    await closeFixture(value);
+    psql(`DROP SCHEMA ${sentinel}`);
+  }
+});
 
 test("generated TypeScript SDK preserves nullable, decimal, policy, replay, and error semantics over PG17", { timeout: 180_000 }, async () => {
   const sdk = await prepareSdk();
