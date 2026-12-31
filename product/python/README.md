@@ -102,7 +102,7 @@ draft = create_ordinary(client, {
 }, key="draft-example")
 ```
 
-`priority` 생략은 채택한 DB에 실제로 존재하는 선언된 기본값을 적용할 수 있게 하며, 명시적 None과 다릅니다. Time/Url은 기존 문자열 wire를 사용합니다. 키는 동일 논리 요청의 재전송에 동일하게 유지합니다. helper는 binding 지문을 확인하고 기존 create 호출에 위임할 뿐이며 서버의 값·권한·DB 기본값 검증을 바꾸지 않습니다. 영향을 받지 않는 create는 기존 binding으로 호출하고, compose/upsert용 helper가 아닙니다. 기존 binding, 지문 및 SDK wire API는 변경되지 않습니다. `--write-requests`는 `--aggregate-requests`, `--read-only`와 동시에 쓸 수 없습니다.
+`priority` 생략은 채택한 DB에 실제로 존재하는 선언된 기본값을 적용할 수 있게 하며, 명시적 None과 다릅니다. Time/Url은 기존 문자열 wire를 사용합니다. 키는 동일 논리 요청의 재전송에 동일하게 유지합니다. helper는 binding 지문을 확인하고 동일한 기존 atomic create 요청을 보내며, 선언된 생성 ID 타입까지 확인한 뒤에만 키를 확정합니다. Id는 선택한 ID wire, Uuid는 UUID 문자열, id가 없는 관계는 null이어야 합니다. 잘못된 성공 응답은 미확정 키를 유지하므로 `status`로 관찰하거나 `retry_pending()` 또는 동일 키로 재시도할 수 있습니다. 이 검증은 새로 생성한 Python opt-in helper와 같은 빌드의 SDK wheel을 함께 사용해야 적용되며, 이전 생성 helper 및 동적 `Client.create`의 기존 동작이나 서버의 값·권한·DB 기본값 검증을 바꾸지 않습니다. 영향을 받지 않는 create는 기존 binding으로 호출하고, compose/upsert용 helper가 아닙니다. 기존 binding, 지문 및 SDK wire API는 변경되지 않습니다. `--write-requests`는 `--aggregate-requests`, `--read-only`와 동시에 쓸 수 없습니다.
 
 전체 설명은 저장소의 `product/SDK.md`를 보십시오.
 
