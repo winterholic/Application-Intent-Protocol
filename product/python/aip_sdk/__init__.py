@@ -862,10 +862,35 @@ def _well_formed_write_success(response: dict[str, Any], request: dict[str, Any]
     return False
 
 
-def _valid_generated_write_success(response: dict[str, Any], expectation: Optional[tuple[dict[str, Any], str]],
+@dataclass(frozen=True)
+class _GeneratedCreateReceiptExpectation:
+    resource: str
+    identity: Literal["Id", "Uuid", "None"]
+    wire: str
+
+
+_WriteReceiptExpectation = Union[tuple[dict[str, Any], str], _GeneratedCreateReceiptExpectation]
+
+
+def _same_write_expectation(left: _WriteReceiptExpectation, right: _WriteReceiptExpectation) -> bool:
+    if isinstance(left, _GeneratedCreateReceiptExpectation) or isinstance(right, _GeneratedCreateReceiptExpectation):
+        return left == right
+    return left[1] == right[1] and json.dumps(left[0], sort_keys=True) == json.dumps(right[0], sort_keys=True)
+
+
+def _valid_generated_write_success(response: dict[str, Any], expectation: Optional[_WriteReceiptExpectation],
                                    fingerprint: Optional[str]) -> bool:
     if expectation is None:
         return True  # The public dynamic write API retains its historical shape-only check.
+    if isinstance(expectation, _GeneratedCreateReceiptExpectation):
+        rows = response.get("created")
+        if type(rows) is not list or len(rows) != 1 or type(rows[0]) is not dict:
+            return False
+        row = rows[0]
+        if row.get("resource") != expectation.resource or "id" not in row:
+            return False
+        return (row["id"] is None if expectation.identity == "None" else
+                _operation_scalar(row["id"], {"type": expectation.identity, "nullable": False}, expectation.wire))
     if fingerprint is None or response.get("contractFingerprint") != fingerprint:
         return False
     try:
@@ -1258,7 +1283,7 @@ class Client:
         self._principal_epoch = 0
         self._pending: dict[str, Any] = {}
         # Generated write helpers retain their output contract only while the key is unsettled.
-        self._pending_write_expectations: dict[str, tuple[dict[str, Any], str]] = {}
+        self._pending_write_expectations: dict[str, _WriteReceiptExpectation] = {}
         self._active_writes: set[str] = set()
         self._operations: dict[str, dict[str, Any]] = {}
         self._capabilities_loaded = False
@@ -1593,7 +1618,7 @@ class Client:
         return self._apply(request, key, retries)
 
     def _apply(self, request: Mapping[str, Any], key: Optional[str], retries: int,
-               expected_output: Optional[tuple[dict[str, Any], str]] = None) -> dict[str, Any]:
+               expected_output: Optional[_WriteReceiptExpectation] = None) -> dict[str, Any]:
         generation = self._session_generation
         if type(retries) is not int or retries < 0:
             raise AipError("WIRE.BAD_VALUE", "Invalid write retry count")
@@ -1627,9 +1652,7 @@ class Client:
             # for ownership of that pending entry.
             raise WriteUnsettled(key, copy.deepcopy(snapshot))
         bound = self._pending_write_expectations.get(key)
-        if bound is not None and expected_output is not None and (
-                bound[1] != expected_output[1]
-                or json.dumps(bound[0], sort_keys=True) != json.dumps(expected_output[0], sort_keys=True)):
+        if bound is not None and expected_output is not None and not _same_write_expectation(bound, expected_output):
             # An in-doubt key keeps its original typed receipt contract.
             # A later incompatible generated caller cannot replace it.
             raise WriteUnsettled(key, copy.deepcopy(snapshot))
@@ -1644,7 +1667,7 @@ class Client:
             self._active_writes.remove(key)
 
     def _send_pending_write(self, snapshot: dict[str, Any], key: str, previous: Any, retries: int,
-                            expectation: Optional[tuple[dict[str, Any], str]]) -> dict[str, Any]:
+                            expectation: Optional[_WriteReceiptExpectation]) -> dict[str, Any]:
         last_request_id: Optional[str] = None
         last_retry: Optional[str] = None
         generation = self._session_generation
@@ -2597,6 +2620,17 @@ class _Events:
             cursor = page["cursor"]
             if not page["events"]:
                 time.sleep(interval)
+
+
+def _generated_create(client: Client, resource: str, values: Mapping[str, Any], key: Optional[str],
+                      identity: Literal["Id", "Uuid", "None"], wire: str) -> dict[str, Any]:
+    """Internal opt-in binding helper: validate the declared created ID before settling the key."""
+    if not isinstance(resource, str) or not resource:
+        raise AipError("WIRE.BAD_REQUEST", "create에는 resource 이름이 필요함")
+    if identity not in ("Id", "Uuid", "None") or wire not in ("decimal-string-v13", "safe-number-v13"):
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid generated create receipt descriptor")
+    return client._apply({"atomic": [{"create": resource, "values": _generated_input_object(values)}]}, key, 2,
+                         _GeneratedCreateReceiptExpectation(resource, identity, wire))
 
 
 def _generated_write_extension(client: Client, name: str, input: Mapping[str, Any], key: Optional[str],
