@@ -18,7 +18,7 @@ test("a failed fixture teardown retains the evaluated revision, scenario counts 
     const trace = join(dir,"trace.jsonl");
     mkdirSync(join(task,"start"),{recursive:true});
     mkdirSync(support,{recursive:true});
-    for (const name of ["eval.mjs","lib.mjs"]) copyFileSync(join(root,"tools/author-loop",name),join(loop,name));
+    for (const name of ["eval.mjs","lib.mjs","arguments.mjs"]) copyFileSync(join(root,"tools/author-loop",name),join(loop,name));
     writeFileSync(join(task,"TASK.md"),"# Independent parcel authoring orchestration fixture\n");
     const source = "actor principal\n";
     writeFileSync(join(task,"start/app.aip"),source);
@@ -51,7 +51,7 @@ import { appendFileSync,readFileSync } from "node:fs";
 const [service,check,path,...extra] = process.argv.slice(2);
 assert.deepEqual([service,check,...extra],["service","check"]);
 appendFileSync(process.env.CONTROLLED_TRACE,JSON.stringify({action:"check",definition:readFileSync(path,"utf8")})+"\\n");
-console.log(JSON.stringify({ok:true,advisories:[]}));
+console.log(JSON.stringify({ok:true,executionDigest:"a".repeat(64),advisories:[]}));
 `);
     chmodSync(compiler,0o700);
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("PG") && !k.startsWith("AIP_TEST_DATABASE") && k!=="AIP_TEST_ADMIN_URL"));

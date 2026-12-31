@@ -12,11 +12,11 @@
 // The workspace is a single-file authoring task; check and scenarios run the same captured app.aip revision.
 // Evaluate/record-usage serialize ledger writes. Retry a busy workspace after its writer finishes; after a crash,
 // inspect .author-loop/ledger.lock and verify the recorded owner process stopped before removing the marker.
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { LEDGER_VERSION, initialRevision, lineEdits, readLedger, renderComparison, sha256, summarize, validateUsage, withLedgerMutation, withRevisionSnapshot, writeLedger } from "./lib.mjs";
+import { LEDGER_VERSION, captureTask, initialRevision, lineEdits, readLedger, renderComparison, sha256, summarize, validateUsage, verifyTaskRevision, withLedgerMutation, withRevisionSnapshot, writeLedger } from "./lib.mjs";
 
 import { parseAuthorArgs } from "./arguments.mjs";
 
@@ -37,13 +37,14 @@ export function listTasks() {
 export function init(task, workspace, agent) {
   if (!listTasks().includes(task)) throw new Error(`unknown task ${task}; tasks: ${listTasks().join(", ")}`);
   if (existsSync(workspace) && readdirSync(workspace).length) throw new Error("workspace must be new or empty");
+  const { files, revision } = captureTask(join(tasksDir, task));
   mkdirSync(workspace, { recursive: true });
   mkdirSync(join(workspace, ".author-loop"));
-  const starter = join(workspace, ".author-loop", "start.aip");
-  cpSync(join(tasksDir, task, "start", "app.aip"), starter);
-  cpSync(starter, join(workspace, "app.aip"));
-  cpSync(join(tasksDir, task, "TASK.md"), join(workspace, "TASK.md"));
-  writeLedger(workspace, { version: LEDGER_VERSION, task, agent: agent ?? null, startedAt: new Date().toISOString(), startSha256: sha256(readFileSync(starter, "utf8")), rounds: [] });
+  const starter = files["start/app.aip"];
+  writeFileSync(join(workspace, ".author-loop", "start.aip"), starter);
+  writeFileSync(join(workspace, "app.aip"), starter);
+  writeFileSync(join(workspace, "TASK.md"), files["TASK.md"]);
+  writeLedger(workspace, { version: LEDGER_VERSION, task, agent: agent ?? null, startedAt: new Date().toISOString(), startSha256: sha256(starter), taskRevision: revision, rounds: [] });
 }
 
 // A definition check is offline. Do not import the DB fixture (which
@@ -75,14 +76,20 @@ function checkRevision(path) {
   if (!report || report.ok !== true || (report.advisories !== undefined && !Array.isArray(report.advisories))) {
     return failed("compiler check returned malformed success JSON");
   }
+  if (typeof report.executionDigest !== "string" || /^[a-f0-9]{64}$/u.exec(report.executionDigest)?.[0] !== report.executionDigest) {
+    return failed("compiler check returned malformed success JSON: missing or invalid executionDigest");
+  }
   const advisories = (report.advisories ?? []).filter((a) => a && typeof a === "object").slice(0, 10)
     .map((a) => ({ code: a.code, line: a.line, message: a.message }));
-  return { ok: true, advisories };
+  return { ok: true, executionDigest: report.executionDigest, advisories };
 }
 
 /** Runs one evaluation of the workspace's current `app.aip`, appends the round to the ledger and returns it. */
 export async function evaluate(workspace) {
   return withLedgerMutation(workspace, async (ledger) => {
+    if (!listTasks().includes(ledger.task)) throw new Error("author-loop ledger refers to an unknown task");
+    const taskDir = join(tasksDir, ledger.task);
+    const taskRevision = verifyTaskRevision(workspace, ledger, taskDir);
     const source = readFileSync(join(workspace, "app.aip"));
     const text = source.toString("utf8");
     // The ledger and fixture store text. Refuse invalid UTF-8 rather than
@@ -91,19 +98,43 @@ export async function evaluate(workspace) {
     const previous = ledger.rounds.length ? ledger.rounds.at(-1).text : initialRevision(workspace, ledger, join(tasksDir, ledger.task, "start", "app.aip"));
     const started = Date.now();
     const monotonicStart = performance.now();
-    const round = { n: ledger.rounds.length + 1, at: new Date(started).toISOString(), sha256: sha256(text), edit: lineEdits(previous, text), text };
+    const round = { n: ledger.rounds.length + 1, at: new Date(started).toISOString(), sha256: sha256(text), edit: lineEdits(previous, text), text,
+      taskRevision: taskRevision.digest, taskRevisionVerified: true };
     const check = await withRevisionSnapshot(workspace, source, checkRevision);
-    if (!check.ok) {
+    const verified = () => {
+      try { verifyTaskRevision(workspace, ledger, taskDir, taskRevision); return true; }
+      catch {
+        round.taskRevisionVerified = false;
+        round.code = "TASK_REVISION_CHANGED";
+        round.ok = false;
+        return false;
+      }
+    };
+    if (check.ok) round.executionDigest = check.executionDigest;
+    if (!verified()) {
+      round.stage = "check";
+      round.diagnostics = [{ code: round.code, message: "task revision changed during evaluation; restore it and retry" }];
+    } else if (!check.ok) {
       round.stage = "check";
       round.ok = false;
       round.code = check.code;
       round.diagnostics = check.diagnostics;
     } else {
-      const oracle = await import(pathToFileURL(join(tasksDir, ledger.task, "oracle.mjs")).href);
-      let fixture;
+      let fixture, total = null;
       round.stage = "scenarios";
       const results = [];
       try {
+        const oracleUrl = pathToFileURL(join(taskDir, "oracle.mjs"));
+        // If an in-process caller evaluates an updated task in a new
+        // workspace, Node must not reuse an import of the earlier oracle.
+        oracleUrl.searchParams.set("revision", taskRevision.digest);
+        const oracle = await import(oracleUrl.href);
+        if (!Array.isArray(oracle.scenarios) || !oracle.scenarios.length ||
+            oracle.scenarios.some(scenario => !Array.isArray(scenario) || typeof scenario[0] !== "string" || !scenario[0].trim() || typeof scenario[1] !== "function") ||
+            new Set(oracle.scenarios.map(scenario => scenario[0])).size !== oracle.scenarios.length) {
+          throw new Error("task oracle must declare nonempty, uniquely named scenarios");
+        }
+        total = oracle.scenarios.length;
         // Importing here retains the fixture's existing DB isolation guard.
         // A missing/invalid DB is a failed scenario setup, never an accepted round.
         serviceFixture = await import("../../product/test-support/service-fixture.mjs");
@@ -112,7 +143,7 @@ export async function evaluate(workspace) {
           try { await body(fixture); results.push({ name, ok: true }); } catch (error) { results.push({ name, ok: false, why: String(error.message ?? error).slice(0, 400) }); }
         }
       } catch (error) {
-        results.push({ name: "service start and schema/seed", ok: false, why: String(error.message ?? error).slice(0, 600) });
+        results.push({ name: total === null ? "task oracle setup" : "service start and schema/seed", ok: false, why: String(error.message ?? error).slice(0, 600) });
       } finally {
         if (fixture) {
           try { await fixture.stop(); }
@@ -123,9 +154,10 @@ export async function evaluate(workspace) {
           }
         }
       }
-      round.scenarios = { passed: results.filter((r) => r.ok).length, total: oracle.scenarios.length, results };
-      round.ok = results.length === oracle.scenarios.length && results.every((r) => r.ok);
+      round.scenarios = { passed: results.filter((r) => r.ok).length, total, results };
+      round.ok = total !== null && results.length === total && results.every((r) => r.ok);
       round.diagnostics = check.advisories;
+      if (!verified()) results.push({ name: "task revision", ok: false, why: "task revision changed during evaluation; restore it and retry" });
     }
     round.durationMs = Math.round(performance.now() - monotonicStart);
     ledger.rounds.push(round);
@@ -140,10 +172,12 @@ export async function cleanup() {
 }
 
 function feedback(round) {
-  const out = { evaluation: round.n, ok: round.ok, stage: round.stage, editLinesSincePrevious: round.edit };
+  const out = { evaluation: round.n, ok: round.ok, stage: round.stage, editLinesSincePrevious: round.edit,
+    taskRevision: round.taskRevision, taskRevisionVerified: round.taskRevisionVerified };
+  if (round.executionDigest) out.executionDigest = round.executionDigest;
   if (round.stage === "check") out.diagnostics = round.diagnostics;
   else {
-    out.scenarios = `${round.scenarios.passed}/${round.scenarios.total}`;
+    out.scenarios = `${round.scenarios.passed}/${round.scenarios.total ?? "?"}`;
     out.failed = round.scenarios.results.filter((r) => !r.ok).map(({ name, why }) => ({ name, why }));
     if (round.diagnostics?.length) out.advisories = round.diagnostics;
   }

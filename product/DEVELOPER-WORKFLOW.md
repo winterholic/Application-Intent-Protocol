@@ -131,6 +131,10 @@ node tools/author-loop/eval.mjs report /absolute/ws-a /absolute/ws-b --markdown
 
 정의 검사 단계에는 빌드한 `aip`(`AIP_BIN`)만 필요하다. 정의가 거절되면 PostgreSQL을 준비하지 않아도 진단과 check 평가가 ledger에 남는다. 정의가 통과한 뒤 실제 시나리오를 실행하려면 `AIP_TEST_DATABASE_URL`과 `psql`이 필요하며 기존 격리 DB 검증은 그대로 적용된다. DB 설정이나 서비스 초기화가 막히면 scenarios 단계의 실패로 기록하고 성공으로 처리하지 않는다. task는 `tools/author-loop/tasks/<이름>/`에 `TASK.md`(에이전트가 읽는 명세), `start/app.aip`, `reference/app.aip`(정답, 시험이 통과를 확인), `oracle.mjs`(시나리오)로 있다. 현재 task: `notes-archive`(전이+filter), `tickets-create`(create+소유자 검증), `stock-ledger`(입력 있는 전이·낙관적 동시성·멱등 key), `stock-fix`(같은 명세에 결함 세 개가 든 정의를 고치는 수정 task).
 
+새 workspace는 명세(`TASK.md`), upstream starter(`start/app.aip`), 시나리오(`oracle.mjs`)의 파일별 SHA-256과 합성 `taskRevision`을 ledger에 기록한다. 명세·starter의 workspace 사본과 원래 task가 달라지면 다음 평가 전에 복구 또는 새 workspace 초기화를 요청한다. 실행 중 변화도 실패한 평가로 남기며 기존 시나리오 집계는 보존한다. 성공한 compiler check의 `executionDigest`는 source SHA-256과 별도로 기록하며 값이 없거나 올바른 digest 형식이 아니면 시나리오를 실행하지 않는다. oracle 자체를 읽지 못하거나 등록 시나리오가 비어 있거나 모호하면 실패 및 `0/?`(분모 미확인)로 남긴다.
+
+`report`는 taskRevision과 상태(`pinned`, `drift-observed`, `unverified-round`, `legacy-unpinned`)를 표시한다. 이전 ledger의 원래 task를 소급해 확인하지 않으며, 동일 task 이름만으로 서로 다른 버전이나 pin 없는 과거 기록을 공정한 비교로 취급하지 않는다. 이 pin은 task 자체의 관측된 일치 여부이며 compiler binary, DB, 모델, 환경 또는 전체 비교의 동일성을 보증하지 않는다.
+
 토큰은 런타임이 잰 값만 `record-usage`로 넣을 수 있다(`--total` 또는 `--input`과 `--output`, 그리고 값을 가져온 곳 `--source`). 값이 없으면 보고서에 `unavailable`로 나오며 추정하지 않는다. 명령별 허용 인자만 받으며 중복·누락·알 수 없는 옵션은 작업공간에 접근하기 전에 거부한다. 숫자 측정값은 정확한 정수 형식만 허용하고, 런타임이 명시한 total은 다른 토큰 범주를 포함할 수 있으므로 input/output으로 덮어쓰지 않는다. 하네스 자체는 `product/tests/author-loop.test.mjs`가 검증한다: 모든 task가 시작 상태에서 실패하고 정답에서 통과하는지, 일부러 약하게 만든 정답과 오타 정의를 시나리오·진단이 거르는지, 요약이 성공·수정 횟수·토큰 없음을 정직하게 보고하는지. 2026-12-27의 에이전트 측정 결과(모델 둘, 같은 task 네 개, 열두 번의 실행)는 [dxgap 증거](../plan-docs/backend-capability/dxgap-gaps-2026-12-27-claude.md)와 `plan-docs/backend-capability/dxgap-evidence/author-loop-*.json`에 있다.
 
 ### 호출자에게 보이는 선언 카탈로그 (`aip-public-declarations/1`)
