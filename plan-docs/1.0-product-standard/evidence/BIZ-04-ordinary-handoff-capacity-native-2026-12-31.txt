@@ -1,0 +1,37 @@
+Exact source f6aeb568cf3f6b60a9537416946e57b3c63b1e53, tree c84af48e9c3eac0719ed4ecb01e6e03de90b92ac
+CLI SHA256 7f79ba7c12996d01554a60ba958d8bd2cf774f79766c4256413a75574c900541
+
+HANDOFF ACTUAL STDOUT
+{"wire":"decimal","fingerprint":"1ec3af3809629848d712c6707648254c71d455f917ec5f9103019f0b05014f91","constraint":[["x",true,true,"EXCLUDE USING btree (station_id WITH =) WHERE ((current = true)) DEFERRABLE INITIALLY DEFERRED"]],"final":{"rows":[[1,1,false,true],[2,1,false,true],[3,1,true,true],[4,2,false,true],[5,2,false,true],[6,2,true,true],[7,2,false,true]],"journal":["candidate-f","certified-handoff","secondary-handoff","standalone-two","standalone-zero"],"audits":8},"winner":6,"loser":"WIRE.INVARIANT_VIOLATED","adopted":"EXTERNAL_SCHEMA","replay":true}
+✔ ordinary deferred capacity and commit check atomic calibration handoff (decimal) (2021.254563ms)
+{"wire":"safe","fingerprint":"7caf949696fc7589b31e2cb21c0c5c6f246de14c83d5b060450fd5ccff082d38","constraint":[["x",true,true,"EXCLUDE USING btree (station_id WITH =) WHERE ((current = true)) DEFERRABLE INITIALLY DEFERRED"]],"final":{"rows":[[1,1,false,true],[2,1,false,true],[3,1,true,true],[4,2,false,true],[5,2,false,true],[6,2,false,true],[7,2,true,true]],"journal":["candidate-g","certified-handoff","secondary-handoff","standalone-two","standalone-zero"],"audits":8},"winner":7,"loser":"WIRE.INVARIANT_VIOLATED","adopted":"EXTERNAL_SCHEMA","replay":true}
+✔ ordinary deferred capacity and commit check atomic calibration handoff (safe) (2549.461682ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4751.094228
+
+CAPACITY ACTUAL STDOUT
+{"wire":"decimal","profile":"managed","fingerprint":"f74d41f26bbfcbb250ad2809a537d929061e64ba67c714090ecb3825a6f1f09f","final":{"rows":[[1,1,true,"A"],[2,1,false,"B"],[3,1,true,"C"],[4,1,false,"R4"],[5,2,true,"D"],[6,2,false,"E"]],"journal":["annotated-reservation","release-annotated","reopen-capacity","reserve-b","reserve-c"],"audits":6},"competition":[2,"WIRE.INVARIANT_VIOLATED"],"replay":true}
+✔ ordinary locked count capacity managed (decimal) (1306.502105ms)
+{"wire":"decimal","profile":"adopted","fingerprint":"f74d41f26bbfcbb250ad2809a537d929061e64ba67c714090ecb3825a6f1f09f","final":{"rows":[[1,1,true,"A"],[2,1,false,"B"],[3,1,true,"C"],[4,1,false,"R4"],[5,2,true,"D"],[6,2,false,"E"]],"journal":["annotated-reservation","release-annotated","reopen-capacity","reserve-b","reserve-c"],"audits":6},"competition":[2,"WIRE.INVARIANT_VIOLATED"],"replay":true}
+✔ ordinary locked count capacity adopted (decimal) (1861.911265ms)
+{"wire":"safe","profile":"managed","fingerprint":"dedcf0041b58436920f59ab6b432077793592cf1a930e20eb641fb48dda4ed15","final":{"rows":[[1,1,true,"A"],[2,1,false,"B"],[3,1,true,"C"],[4,1,false,"R4"],[5,2,true,"D"],[6,2,false,"E"]],"journal":["annotated-reservation","release-annotated","reopen-capacity","reserve-b","reserve-c"],"audits":6},"competition":[2,"WIRE.INVARIANT_VIOLATED"],"replay":true}
+✔ ordinary locked count capacity managed (safe) (1380.712923ms)
+{"wire":"safe","profile":"adopted","fingerprint":"dedcf0041b58436920f59ab6b432077793592cf1a930e20eb641fb48dda4ed15","final":{"rows":[[1,1,true,"A"],[2,1,false,"B"],[3,1,true,"C"],[4,1,false,"R4"],[5,2,true,"D"],[6,2,false,"E"]],"journal":["annotated-reservation","release-annotated","reopen-capacity","reserve-b","reserve-c"],"audits":6},"competition":[2,"WIRE.INVARIANT_VIOLATED"],"replay":true}
+✔ ordinary locked count capacity adopted (safe) (1721.808091ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6402.294189
+
+FINAL FIXTURE NAMESPACE COUNT
+0
