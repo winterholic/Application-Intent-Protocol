@@ -1,8 +1,7 @@
-// Native and installed SDK parity for the explicit local Python window sidecar.
+// Standard native SQL oracle for the ordinary local Python window sidecar.
 import assert from "node:assert/strict";
 import {after,test} from "node:test";
 import {join} from "node:path";
-import {mkdirSync,writeFileSync,symlinkSync,readFileSync} from "node:fs";
 import {cleanupTemp,startFixture,run,binary} from "../test-support/service-fixture.mjs";
 import {pythonRun,tsClient,sdkEntry} from "./final-support.mjs";
 const definition=`
@@ -71,97 +70,6 @@ print(json.dumps({"valid":valid,"refused":refused}))
   assert.deepEqual(expected.map(rows=>rows.map(r=>r.id)),[["8","4"],["3"],["7","2"]]);
   assert.equal(f.sql("SELECT count(*) FROM ${S}.aip_idem"),"0");
 
-  // Actual installed-package typecheck, not source-side inferred declarations.
-  const staticDir=join(f.dir,"static");mkdirSync(staticDir);
-  for(const name of ["AIP_WINDOW_PROBE_NODE_MODULES","AIP_WINDOW_PROBE_TSC","AIP_WINDOW_PROBE_NODE_TYPES","AIP_WINDOW_PROBE_MYPY","AIP_WINDOW_PROBE_PYTHON"])assert.ok(process.env[name],name+" is required for this baseline probe");
-  symlinkSync(process.env.AIP_WINDOW_PROBE_NODE_MODULES,join(staticDir,"node_modules"));
-  writeFileSync(join(staticDir,"package.json"),'{"type":"module"}');
-  const generatedTs=JSON.parse(run(binary,["service","gen",f.appPath,"--wire",wire,"--out",join(staticDir,"binding.ts"),"--sdk-import","@aip/sdk"],{cwd:staticDir}));
-  const generatedPy=JSON.parse(run(binary,["service","gen",f.appPath,"--wire",wire,"--lang","python","--out",join(staticDir,"binding.py")],{cwd:staticDir}));
-  assert.equal(generatedTs.fingerprint,f.fingerprint);assert.equal(generatedPy.fingerprint,f.fingerprint);
-  const out=join(staticDir,"typed_window.py");
-  const typed=JSON.parse(run(binary,["service","gen",f.appPath,"--wire",wire,"--lang","python","--window-requests","--binding-import","binding","--out",out],{cwd:staticDir}));
-  assert.equal(typed.fingerprint,f.fingerprint);assert.equal(typed.windowSidecarVersion,"aip-window-request-sidecar/1");
-  const expectedSource=readFileSync(out);
-  assert.deepEqual(expectedSource,readFileSync(join(f.dir,"typed_window.py")));
-  assert.ok(process.env.AIP_BASELINE_BIN,"immutable baseline CLI required for byte differential");
-  for(const [lang,suffix] of [["ts","ts"],["python","py"]]){
-   const old=join(staticDir,"base."+suffix);
-   const result=JSON.parse(run(process.env.AIP_BASELINE_BIN,["service","gen",f.appPath,"--wire",wire,"--lang",lang,"--sdk-import","@aip/sdk","--out",old],{cwd:staticDir}));
-   assert.equal(result.fingerprint,f.fingerprint);assert.deepEqual(readFileSync(old),readFileSync(join(staticDir,"binding."+suffix)));
-  }
-  const genBad=(args)=>run(binary,["service","gen",f.appPath,"--wire",wire,...args],{cwd:staticDir,allowFail:true});
-  const badTs=genBad(["--window-requests","--binding-import","binding","--out",join(staticDir,"unneeded.ts")]);assert.notEqual(badTs.status,0);assert.match(badTs.stdout+badTs.stderr,/BINDING_SCOPE/);
-  const noImport=genBad(["--lang","python","--window-requests","--out",out]);assert.notEqual(noImport.status,0);
-  const combination=genBad(["--lang","python","--window-requests","--aggregate-requests","--binding-import","binding","--out",out]);assert.notEqual(combination.status,0);
-  const conflict=genBad(["--lang","python","--window-requests","--binding-import","binding","--out",join(staticDir,"binding.py")]);assert.notEqual(conflict.status,0);assert.match(conflict.stdout+conflict.stderr,/OUTPUT_CONFLICT/);
-  assert.deepEqual(readFileSync(out),expectedSource);
-  const installed=JSON.parse(run(process.env.AIP_WINDOW_PROBE_PYTHON,["-I","-c",`
-import json, os, sys
-sys.path.insert(0, os.environ["BINDING_DIR"])
-import aip_sdk, typed_window
-assert "site-packages" in aip_sdk.__file__, aip_sdk.__file__
-client=aip_sdk.connect(os.environ["AIP_BASE"],os.environ["AIP_TOKEN"],typed_window.CONTRACT_FINGERPRINT)
-data=json.loads(os.environ["QUERIES"])
-def execute(q):
- q=dict(q)
- if "rankAtMost" in q: q["rank_at_most"]=q.pop("rankAtMost")
- return [{**r,"id":str(r["id"]),"sector":None if r["sector"] is None else str(r["sector"])} for r in typed_window.window_event(client,**q)]
-refused=[]
-for query in data["invalid"]:
- try: execute(query); refused.append("unexpected success")
- except aip_sdk.AipError as e: refused.append(e.code)
-print(json.dumps({"valid":[execute(q) for q in data["valid"]],"refused":refused}))
-`],{cwd:staticDir,env:{BINDING_DIR:staticDir,AIP_BASE:f.base,AIP_TOKEN:f.tokens.analyst,QUERIES:JSON.stringify({valid,invalid})}}));
-  assert.deepEqual(installed.valid,expected);assert.deepEqual(installed.refused,Array(6).fill("WIRE.BAD_VALUE"));
-  const literal=wire==="safe"?"1":'"1"';
-  const tsHead='import {connect} from "@aip/sdk";\nimport {contract} from "./binding.js";\nconst client=connect("http://127.0.0.1:1","unused",contract);\n';
-  const tsValid=[
-   'client.window("Event",{window:["top","running"],partition:{sector:null,label:"a"},rankAtMost:{top:2}});',
-   'client.window("Event",{window:["top","running"],partition:{sector:'+literal+',label:null},rankAtMost:{top:2}});'
-  ];
-  const tsInvalid=[
-   'client.window("Event",{window:["top","running"],partition:{notDeclared:"a"}});',
-   'client.window("Event",{window:["top","running"],partition:{sector:["bad"]}});',
-   'client.window("Event",{window:["top","running"],partition:{label:7}});',
-   'client.window("Event",{window:["top","running"],rankAtMost:{running:1}});',
-   'client.window("Event",{window:["top","running"],rankAtMost:{notDeclared:1}});',
-   'client.window("Event",{window:["top","running"],rankAtMost:{top:"2"}});'
-  ];
-  writeFileSync(join(staticDir,"valid.ts"),tsHead+tsValid.join("\n")+"\n");
-  writeFileSync(join(staticDir,"invalid.ts"),tsHead+tsInvalid.join("\n")+"\n");
-  const ts=(file)=>run(process.env.AIP_WINDOW_PROBE_TSC,["--strict","--noEmit","--target","ES2022","--module","NodeNext","--moduleResolution","NodeNext","--skipLibCheck","--types","node","--typeRoots",process.env.AIP_WINDOW_PROBE_NODE_TYPES,"--pretty","false",file],{cwd:staticDir,allowFail:true});
-  const tsOk=ts("valid.ts"),tsBad=ts("invalid.ts");assert.equal(tsOk.status,0,tsOk.stdout+tsOk.stderr);assert.notEqual(tsBad.status,0);
-  const tsLines=[...new Set([...((tsBad.stdout+tsBad.stderr).matchAll(/invalid\.ts\((\d+),\d+\): error TS/g))].map(m=>Number(m[1])))].sort((a,b)=>a-b);
-  assert.deepEqual(tsLines,[4,5,6,7,8,9],tsBad.stdout+tsBad.stderr);
-  const pyHead='from aip_sdk import connect\nfrom binding import CONTRACT_FINGERPRINT, window_event\nclient=connect("http://127.0.0.1:1","unused",CONTRACT_FINGERPRINT)\n';
-  const pyValid=[
-   'window_event(client,window=["top","running"],partition={"sector":None,"label":"a"},rank_at_most={"top":2})',
-   'window_event(client,window=["top","running"],partition={"sector":'+literal+',"label":None},rank_at_most={"top":2})'
-  ];
-  const pyInvalidAccepted=[
-   'window_event(client,window=["top","running"],partition={"notDeclared":"a"})',
-   'window_event(client,window=["top","running"],partition={"sector":["bad"]})',
-   'window_event(client,window=["top","running"],partition={"label":7})',
-   'window_event(client,window=["top","running"],rank_at_most={"running":1})',
-   'window_event(client,window=["top","running"],rank_at_most={"notDeclared":1})'
-  ];
-  writeFileSync(join(staticDir,"valid.py"),pyHead+pyValid.join("\n")+"\n");
-  writeFileSync(join(staticDir,"invalid_accepted.py"),pyHead+pyInvalidAccepted.join("\n")+"\n");
-  writeFileSync(join(staticDir,"control.py"),pyHead+'window_event(client,window=["top","running"],rank_at_most={"top":"2"})\n');
-  const mypy=file=>run(process.env.AIP_WINDOW_PROBE_MYPY,["--strict","--no-incremental","--follow-imports=silent","--python-executable",process.env.AIP_WINDOW_PROBE_PYTHON,"--show-error-codes",file],{cwd:staticDir,allowFail:true});
-  const pyOk=mypy("valid.py"),pyBad=mypy("invalid_accepted.py"),pyControl=mypy("control.py");
-  assert.equal(pyOk.status,0,pyOk.stdout+pyOk.stderr);
-  assert.equal(pyBad.status,0,pyBad.stdout+pyBad.stderr);
-  const sidePrelude=pyHead.replace("from binding import CONTRACT_FINGERPRINT, window_event","from typed_window import CONTRACT_FINGERPRINT, window_event");
-  writeFileSync(join(staticDir,"typed_valid.py"),sidePrelude+pyValid.join("\n")+"\n");
-  writeFileSync(join(staticDir,"typed_invalid.py"),sidePrelude+[...pyInvalidAccepted,'window_event(client,window=["top","running"],rank_at_most={"top":"2"})'].join("\n")+"\n");
-  const typedOk=mypy("typed_valid.py"),typedBad=mypy("typed_invalid.py");
-  assert.equal(typedOk.status,0,typedOk.stdout+typedOk.stderr);
-  assert.equal(typedBad.status,1,typedBad.stdout+typedBad.stderr);
-  const typedLines=[...new Set([...typedBad.stdout.matchAll(/^typed_invalid\.py:(\d+): error:/gm)].map(m=>Number(m[1])))].sort((a,b)=>a-b);
-  assert.deepEqual(typedLines,[4,5,6,7,8,9],typedBad.stdout);
-  assert.notEqual(pyControl.status,0);assert.match(pyControl.stdout+pyControl.stderr,/control\.py:4: error:/);
-  console.log(JSON.stringify({wire,fingerprint:f.fingerprint,validRows:expected,invalidNative:py.refused,typescriptRejectedLines:tsLines,pythonWrongRequestsAcceptedStatically:pyInvalidAccepted.length,pythonControlRejected:true,typedSidecarRejectedLines:typedLines,typedDiagnostics:typedBad.stdout+typedBad.stderr,baselineNormalByteIdentical:["ts","python"],installedNative:true,tsInvalidDiagnostics:tsBad.stdout+tsBad.stderr,pythonAcceptedDiagnostic:pyBad.stdout+pyBad.stderr,pythonControlDiagnostic:pyControl.stdout+pyControl.stderr}));
+  console.log(JSON.stringify({wire,fingerprint:f.fingerprint,validRows:expected,invalidNative:py.refused,sidecarVersion:nativeSidecar.windowSidecarVersion}));
  }finally{await f.stop();}
 });

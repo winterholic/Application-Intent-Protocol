@@ -50,9 +50,14 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str) -> Result<Str
         )
         .unwrap();
     }
-    let mut out = format!("# Generated local Python window request sidecar; {VERSION}. Do not edit.\nfrom __future__ import annotations\nimport {binding_import} as _binding\n");
+    let mut out = format!(
+        "# Generated local Python window request sidecar; {VERSION}. Do not edit.\nfrom __future__ import annotations\nimport {binding_import} as _binding\n"
+    );
     if !body.is_empty() {
-        out.push_str("from typing import Any, Optional, TypedDict, Literal, cast\nfrom aip_sdk import Client\n");
+        if body.contains("Literal[") {
+            out.push_str("from typing import Literal\n");
+        }
+        out.push_str("from typing import Any, Optional, TypedDict, cast\nfrom aip_sdk import Client\n");
     }
     writeln!(
         out,
