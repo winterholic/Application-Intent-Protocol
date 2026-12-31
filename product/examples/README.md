@@ -30,3 +30,5 @@ Node/Python worker를 사용하는 패키지와 실제 실행 예시는 `app-pac
 ## 오프라인 작성 예제
 
 [calibration-authoring](calibration-authoring/README.md)은 전이·compose·단독 집계·확장·managed operation을 한 독립 정의에서 탐색하고 검증하는 CLI 작성 흐름이다. 별도 앱/포팅 코드나 DB 설정이 없으며 패키징 또는 실제 서비스 실행 예제가 아니다. [개발자 작업 루프](../DEVELOPER-WORKFLOW.md)와 동일한 정의를 사용한다.
+
+[parcel-authoring](parcel-authoring/README.md)은 같은 선언의 다섯 작성 형식을 직접 비교하고 nullable 부분 수정·고정 전이 조합·atomic 묶음의 실제 local CLI 계약을 확인하는 작은 예제다.

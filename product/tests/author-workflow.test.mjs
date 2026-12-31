@@ -8,6 +8,7 @@ import { test } from "node:test";
 import "./aggregate-authoring-catalog.test.mjs"; // Local request discovery also runs through the official CLI.
 
 import "./author-stdin.test.mjs"; // Actual explicit pipe/file parity for offline explanations.
+import "./parcel-authoring-doc.test.mjs"; // Exact public five-form authoring recipe.
 
 const root = resolve(import.meta.dirname, "../..");
 const binary = resolve(process.env.AIP_BIN || resolve(root, process.env.CARGO_TARGET_DIR || "target", "debug/aip"));

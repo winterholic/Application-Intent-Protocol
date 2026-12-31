@@ -16,44 +16,9 @@
 
 E의 본문은 같은 DSL이다. H는 `resources`, `fields`, `rows`, `read` 등 정형 키와 값으로 같은 의미를 쓴다. H에서 타입과 조건식은 문자열 리터럴이다. 호스트 코드를 실행하는 API나 임의 JS/Python 표현식이 아니다. 각 형식의 선언은 CLI가 직접 읽고 검사한다. 형식만 바꿀 때는 `aip service diff new.h.ts --against old.aip --wire decimal --canonical`로 실행 digest 및 계약 지문 유지 여부를 확인한다. 별도 DB 실행을 뜻하지 않는다.
 
-### H 형식: 조합과 부분 수정
+### 조합과 부분 수정: 다섯 작성 형식 비교
 
-다음은 `parcel.h.ts`에 쓰는 기존 정형 리터럴이다. TypeScript/Python 코드 실행 없이 CLI에서 읽는다.
-
-```ts
-import { define } from "@aip/define";
-export const app = define({
-  "actor": "Technician",
-  "resources": {
-    "Technician": { "fields": { "id": "Id" } },
-    "Parcel": {
-      "fields": { "id": "Id", "label": "Text(1..50)", "packed": "Bool", "note": "Text(1..120)?" },
-      "rows": "true",
-      "read": {
-        "select": ["id", "label", "packed", "note"],
-        "filter": ["packed.eq"], "sort": ["id"],
-        "budget": { "rows": 30, "depth": 1, "deadline": "1s", "cost": 100 }
-      },
-      "transitions": {
-        "pack": { "from": "packed = false", "to": "packed = true", "allow": "actor != null" },
-        "annotate": { "from": "true", "patch": ["note"], "allow": "actor != null" }
-      },
-      "exposeApply": {
-        "pack": { "target": ["id"], "bulkMaxRows": 2 },
-        "annotate": { "target": ["id"], "bulkMaxRows": 1 }
-      },
-      "exposeCompose": { "bulkMaxRows": 2, "transitions": ["pack"] }
-    }
-  }
-});
-```
-
-Python의 `parcel.h.py`도 같은 객체 본문을 쓴다. 첫 두 줄을 `from aip.define import define`와 `definition = define({`로, 마지막 줄을 `})`로 바꾼다(이 본문은 문자열·숫자·배열·객체뿐이다). 고정 상태 전이 `pack`은 `exposeCompose.transitions`에 넣어 최대 두 행의 조합에 사용한다. nullable `note`의 부분 수정 `annotate`는 공개 apply로 열되, 입력 `values`가 필요한 전이이므로 compose 내부 단계에 넣지 않는다. 같은 원자적 묶음이 필요하면 별도의 `bundle.apply` 연산에 값을 전달한다. [일반·부분 수정](GENERAL-UPDATE.md)과 [SDK 묶음과 조합](SDK.md#묶음bundle과-조합compose)을 참고한다.
-
-```sh
-aip service check parcel.h.ts --for-postgres-init
-aip service gen parcel.h.ts --wire decimal --lang ts --out parcel.binding.ts
-```
+[Parcel 작성 예제](examples/parcel-authoring/README.md)에서 같은 일반 요구를 독립 DSL과 H 리터럴로 작성하고, E·H의 TypeScript/Python 형식을 포함한 다섯 형식의 `check`·`diff`·SDK 생성을 실제 CLI로 비교한다. nullable note 부분 수정, 최대 두 행의 고정 전이 조합, 수정과 조합을 하나의 atomic 요청으로 묶는 예까지 그대로 실행할 수 있다. 사용한 형식만 달라지면 실행 digest와 계약 지문이 같아야 한다. 실제 DB 쓰기나 배포 검증은 아니다.
 
 ## 작은 피드백 사이클
 

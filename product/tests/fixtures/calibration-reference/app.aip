@@ -1,0 +1,21 @@
+// Neutral calibration archive: explicit reference specimens are editorial
+// designations, not receipt order. Reference review is a fixture migration.
+actor Calibrator
+resource Calibrator { fields { id: Id; name: Text } rows read when true }
+resource CalibrationSeries {
+ fields { id: Uuid; label: Text; reference: CalibrationSample? on delete set null }
+ rows read when true
+ expose read { select id,label,reference; sort id; budget { rows 30; depth 1; cost 1000; deadline 2s } }
+}
+resource CalibrationSample {
+ fields { id: Uuid; series: CalibrationSeries; label: Text; retained: Bool }
+ rows read when true
+ expose read { select id,series,label,retained; sort id; budget { rows 30; depth 1; cost 1000; deadline 2s } }
+}
+resource MeasurementReceipt {
+ fields { id: Id; sample: CalibrationSample }
+ unique sample
+ rows read when true
+ expose read { select id,sample; sort id; budget { rows 30; depth 1; cost 1000; deadline 2s } }
+ expose create { allow actor != null; fields sample }
+}
