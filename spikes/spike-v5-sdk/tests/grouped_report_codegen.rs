@@ -96,3 +96,63 @@ for options in [dict(limit=True), dict(limit=11), dict(min_count=0), dict(order=
     let result = child.wait_with_output().unwrap();
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
 }
+
+#[test]
+fn generated_python_groups_preserve_signed_stored_int_without_widening_count() {
+    let source = SOURCE
+        .replace("category: Text?;", "category: Int?; band: Int(-10..10);")
+        .replace("id, category, occurred, amount;", "id, category, band, occurred, amount;")
+        .replace("sort id;", "sort id; report category.value, band.value, occurred.month; reportSum amount;");
+    let facts = load_str(&source, Form::A).unwrap().execution;
+    let script = r#"
+import sys
+sys.path.insert(0, sys.argv[1])
+from aip_sdk import AipError, validate_operation_output
+scope = {}
+exec(sys.stdin.read(), scope)
+report = scope['report_sale']
+class Stub:
+    def __init__(self, rows):
+        self.rows = rows
+        self.calls = []
+    def read(self, query):
+        self.calls.append(query)
+        return self.rows
+rows = [dict(group0=v, group1=band, group2='2026-12-01',count=1,sum='2.00')
+        for v,band in [(-9223372036854775808,-10),(-9007199254740992,0),
+                       (0,1),(9007199254740992,2),(9223372036854775807,10),(None,0)]]
+stub = Stub(rows)
+assert report(stub, limit=6) == rows
+assert stub.calls == [dict(read='Sale', report=True, limit=6)]
+assert report(Stub([dict(rows[0], group2='0001-12-01 BC')]))[0]['group2'] == '0001-12-01 BC'
+for field, values in [
+    ('group0',[-9223372036854775809,9223372036854775808,False,'1',1.0]),
+    ('group1',[-11,11,None,False,'1',1.0]),
+    ('group2',['0001-12-31 BC','10000-01-02']),
+    ('count',[None,False,0,9007199254740992,'1',1.0]),
+    ('sum',[2,None,'1.001']),
+]:
+    for value in values:
+        try: report(Stub([dict(rows[2], **{field:value})]))
+        except AipError as e: assert e.code == 'CLIENT.PROTOCOL_ERROR', (field,value,e.code)
+        else: raise AssertionError((field,value))
+for value in [-9007199254740992,9007199254740992]:
+    try: validate_operation_output({'count':value},{'count':{'type':'Int','nullable':False}},scope['ID_WIRE'])
+    except AipError as e: assert e.code == 'CLIENT.PROTOCOL_ERROR'
+    else: raise AssertionError('operation Int domain widened')
+"#;
+    for wire in [IdWire::DecimalString, IdWire::SafeNumber] {
+        let generated = contract_module_python(&facts, wire);
+        let mut child = Command::new("python3")
+            .args(["-c", script, concat!(env!("CARGO_MANIFEST_DIR"), "/../../product/python")])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(generated.as_bytes()).unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert!(result.status.success(), "{wire:?}: {}", String::from_utf8_lossy(&result.stderr));
+        assert!(generated.contains(r#"storedInt"#), "{generated}");
+    }
+}

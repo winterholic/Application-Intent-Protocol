@@ -87,3 +87,73 @@ print(json.dumps({"raw":canonical(raw),"generated":generated,"window":projected,
     assert.ok(py.negative.every(code=>code==="CLIENT.PROTOCOL_ERROR"),JSON.stringify(py.negative));
   }finally{await f.stop();}
 });
+
+// DATA-03: the value dimension of an ordinary report is a persisted Int,
+// not a computed count. Keep existing fixture fingerprints untouched.
+const reportDefinition = `
+resource Technician { fields { id: Id } rows read when true }
+actor Technician
+resource Sample {
+  fields { id: Id; technician: Technician; reading: Int?; band: Int(-10..10); quantity: Decimal(10,2) }
+  rows read when technician = actor
+  expose read {
+    select id, reading, band, quantity
+    sort id
+    report reading.value, band.value
+    reportSum quantity
+    budget { rows 20; depth 1; deadline 2s; cost 1000 }
+  }
+}
+`;
+const reportSeed = [
+  'INSERT INTO ${S}.technician(id) VALUES (1),(2);',
+  'INSERT INTO ${S}.sample(id,technician_id,reading,band,quantity) VALUES',
+  '(1,1,-9223372036854775808,-10,1.00),',
+  '(2,1,-9007199254740992,0,2.00),',
+  '(3,1,7,0,1.00),(4,1,7,0,2.00),(5,1,7,0,3.00),',
+  '(6,1,9007199254740992,0,4.00),',
+  '(7,1,9223372036854775807,10,5.00),',
+  '(8,1,NULL,0,6.00),(9,2,7,0,999.99)'
+].join(" ");
+for(const wire of ["decimal","safe"])test("ordinary exact grouped Int data ("+wire+")",{timeout:120000},async()=>{
+  const f=await startFixture({definition:reportDefinition,seed:reportSeed,wire,actors:{reader:1,other:2},sdkImport:sdkEntry});
+  try{
+    const oracle=JSON.parse(f.sql(`SELECT json_agg(json_build_object('group0',reading::text,'group1',band,'count',n,'sum',total::text) ORDER BY reading NULLS LAST,band)
+       FROM (SELECT reading,band,count(*) n,sum(quantity)::numeric(38,2) total FROM ${"${S}"}.sample WHERE technician_id=1 GROUP BY reading,band) groups`));
+    assert.deepEqual(oracle,[
+      {group0:"-9223372036854775808",group1:-10,count:1,sum:"1.00"},{group0:"-9007199254740992",group1:0,count:1,sum:"2.00"},
+      {group0:"7",group1:0,count:3,sum:"6.00"},{group0:"9007199254740992",group1:0,count:1,sum:"4.00"},
+      {group0:"9223372036854775807",group1:10,count:1,sum:"5.00"},{group0:null,group1:0,count:1,sum:"6.00"}
+    ]);
+    async function observe(){
+      const py=pythonRun(f,`
+from aip_sdk import AipError,validate_operation_output
+q={"read":"Sample","report":True}
+def canonical(rows):
+    assert all((v["group0"] is None or type(v["group0"]) is int) and type(v["group1"]) is int and type(v["count"]) is int for v in rows)
+    return [{**row,"group0":None if row["group0"] is None else str(row["group0"])} for row in rows]
+raw=client.read(q)
+typed=binding.report_sample(client)
+selected=binding.report_sample(client,limit=1,min_count=2,order="countDesc")
+class Stub:
+    def __init__(self,row): self.row=row
+    def read(self,query): return [self.row]
+checks=[]
+for field,values in [("group0",[-9223372036854775809,9223372036854775808,False,"7",7.0]),("group1",[-11,11,None]),("count",[9007199254740992,None,False,0])]:
+    for value in values:
+        try: binding.report_sample(Stub({**typed[2],field:value}))
+        except AipError as e: checks.append(e.code)
+        else: checks.append("ACCEPTED")
+print(json.dumps({"raw":canonical(raw),"typed":canonical(typed),"selected":canonical(selected),"negative":checks}))
+`,{token:"reader"});
+      assert.deepEqual(py.raw,oracle);
+      assert.deepEqual(py.typed,oracle);
+      assert.deepEqual(py.selected,[oracle[2]]);
+      assert.deepEqual(py.negative,Array(12).fill("CLIENT.PROTOCOL_ERROR"));
+      const ts=await tsClient(f,"reader");
+      await assert.rejects(ts.report("Sample"),{code:"CLIENT.PROTOCOL_ERROR"});
+      assert.deepEqual((await ts.report("Sample",{limit:1,minCount:2,order:"countDesc"})).rows,[{...oracle[2],group0:7}]);
+    }
+    await observe();await f.restart();await observe();
+  }finally{await f.stop();}
+});

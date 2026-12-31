@@ -25,6 +25,7 @@ portable_node_tests=(
   product/tests/session-lifecycle.test.mjs
   spikes/spike-v6-transport/client/aggregate.test.ts
   spikes/spike-v6-transport/client/grouped-report.test.ts
+  spikes/spike-v6-transport/client/window.test.ts
   spikes/spike-v6-transport/client/hardening.test.ts
   spikes/spike-v6-transport/client/request-id.test.ts
   spikes/spike-v6-transport/client/session.test.ts
@@ -53,6 +54,7 @@ portable_python_sdk_tests=(
   product.tests.python_sdk_contract_test
   product.tests.python_sdk_wire_json_test
   product.tests.python_sdk_compatibility_reads_test
+  product.tests.python_sdk_read_rows_test.ReadSelectionCardinalityTest
   product.tests.python_sdk_operation_stream_test
   product.tests.python_sdk_read_sse_test
   product.tests.python_sdk_read_ws_test

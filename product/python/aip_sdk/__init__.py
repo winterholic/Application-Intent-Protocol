@@ -509,7 +509,7 @@ def validate_operation_output(value: object, fields: dict[str, Any], wire: str) 
 
 def _validate_report_output(value: object, fields: dict[str, Any], wire: str,
                             time_buckets: dict[str, str]) -> dict[str, object]:
-    """Generated Time-bucket report rows, not general Date or operation input/output."""
+    """Generated stored value-group and Time-bucket rows, not general operation input/output."""
     boundaries = {
         "day": ("10000-01-01", "0001-12-31 BC"),
         "week": ("0001-12-25 BC",),
@@ -523,7 +523,11 @@ def _validate_report_output(value: object, fields: dict[str, Any], wire: str,
                    or fields[name].get("range") is not None for name, bucket in time_buckets.items())):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Report output does not match the generated contract")
     for name, descriptor in fields.items():
-        if _operation_scalar(value[name], descriptor, wire):
+        stored_int_group = (name in ("group0", "group1", "group2")
+                            and isinstance(descriptor, dict) and descriptor.get("type") == "Int"
+                            and descriptor.get("storedInt") is True)
+        if (_read_scalar(value[name], descriptor, wire) if stored_int_group
+                else _operation_scalar(value[name], descriptor, wire)):
             continue
         # The same precise UTC bucket dates as the server emits for legal
         # four-digit AD Time inputs crossing either supported year boundary.
@@ -594,7 +598,7 @@ def validate_read_rows(rows: object, query: Mapping[str, Any], descriptors: Mapp
     max_rows = resource.get("maxRows") if isinstance(resource, dict) else None
     if (not isinstance(resource, dict) or resource.get("root") is not True or type(select) is not list or not select
             or type(max_rows) is not int or max_rows < 1
-            or (limit is not None and (type(limit) is not int or not 1 <= limit <= max_rows))
+            or ("limit" in query and (type(limit) is not int or not 1 <= limit <= max_rows))
             or type(rows) is not list or len(rows) > min(limit if limit is not None else max_rows, max_rows)):
         fail()
     depth = resource.get("traverseDepth", 2)

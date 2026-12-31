@@ -117,3 +117,26 @@ export async function windowTypeCases() {
   // @ts-expect-error callers cannot choose partitions or frames
   await client.window("Trade", { window: ["top"], partitionBy: ["market"] });
 }
+
+test("window defaults apply only to omitted projection options and preserve explicit empty selection",async()=>{
+  const seen:any[]=[];
+  for(const options of [{window:["top"]},{window:["top"],select:[]}]) {
+    const rows=[{top:1}];
+    assert.deepEqual((await clientFor(rows,seen).window("Trade",options as any)).rows,rows);
+  }
+  assert.deepEqual(seen.map(request=>request.query),Array(2).fill({read:"Trade",window:["top"],select:[]}));
+  // Raw wire requests distinguish explicit null and absent select. The
+  // TypeScript helper's declared options deliberately use [] or omission.
+  const outcomes=[];
+  for(const rows of [[],[{top:1}]]) {
+    const client=clientFor(rows);
+    try{await (client as any).read({read:"Trade",window:["top"],select:null});outcomes.push("ACCEPTED");}
+    catch(error:any){outcomes.push(error.code);}
+  }
+  assert.deepEqual(outcomes,Array(2).fill("CLIENT.PROTOCOL_ERROR"));
+  for(const invalid of [{select:null},{partition:null},{rankAtMost:null},{limit:null}]) {
+    const calls:any[]=[];
+    await assert.rejects((clientFor([],calls) as any).window("Trade",{window:["top"],...invalid}),{code:"WIRE.BAD_VALUE"});
+    assert.equal(calls.length,0);
+  }
+});

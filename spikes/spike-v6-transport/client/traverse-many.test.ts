@@ -203,3 +203,25 @@ test("empty JSON and SSE responses validate exact projection before cache/yield 
     assert.equal(seen.filter(path=>path==="/events/subscribe").length,2);
   });
 });
+
+test("ordinary partial read options preserve omission, explicit limits and nullable relation values", async () => {
+  const omitted = { read:"Post", select:["id",{comments:{select:["id"]}},{author:{select:["body"]}}] };
+  const explicit = { ...omitted, limit:1, select:["id",{comments:{select:["id"],limit:1}},{author:{select:["body"]}}] };
+  const row = {id:1, comments:[{id:2}], author:null};
+  for (const query of [omitted,explicit]) {
+    assert.deepEqual((await clientFor([row]).read(query as any)).rows,[row]);
+  }
+  // The server rejects null on optional numeric bounds. An absent bound
+  // uses the declaration; a successful row containing a null relation is legal.
+  const invalid = [
+    {...omitted,limit:null},
+    {...omitted,select:["id",{comments:{select:["id"],limit:null}},{author:{select:["body"]}}]},
+  ];
+  const outcomes=[];
+  for(const query of invalid)for(const rows of [[],[row]]) {
+    const client=clientFor(rows);
+    try { await client.read(query as any);outcomes.push("ACCEPTED"); }
+    catch(error:any){outcomes.push(error.code);}
+  }
+  assert.deepEqual(outcomes,Array(4).fill("CLIENT.PROTOCOL_ERROR"));
+});
