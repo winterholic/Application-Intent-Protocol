@@ -307,6 +307,10 @@ for (const [label, checkOutput] of [
   ["unknown worker kind", '{"ok":true,"workers":{"required":true,"extensions":[{"name":"x","kind":"unknown","implementation":"main.run"}]}}'],
   ["empty module", workersRequired(".run")],
   ["empty export", workersRequired("main.")],
+  ["extra export segment", workersRequired("main.run.extra")],
+  ["duplicate decoded success key", workersRequired().replace('"ok":true','"ok":false,"o\\u006b":true')],
+  ["duplicate required key", workersRequired().replace('"required":true','"required":false,"required":true')],
+  ["duplicate implementation key", workersRequired().replace('"implementation":"main.helper"','"implementation":"missing.run","implement\\u0061tion":"main.helper"')],
   ["duplicate worker name", JSON.stringify({ok:true,workers:{required:true,extensions:[{name:"x",kind:"read",implementation:"main.run"},{name:"x",kind:"write",implementation:"main.run"}]}})],
   ["non-success check", '{"ok":false,"workers":{"required":false,"extensions":[]}}'],
 ]) {

@@ -34,14 +34,14 @@ function command(program, args, stage, cwd) {
 function verifyWorkerExtensions(checkOutput, contract) {
   // 종료 코드 0인 check의 출력은 항상 `workers` 객체를 가진 JSON이다. 읽지 못하면 확장 검증을 건너뛰지 않고 멈춘다(fail-closed).
   let report;
-  try { report = JSON.parse(checkOutput); } catch { report = undefined; }
+  try { report = parseUniqueJsonInput(Buffer.from(checkOutput, "utf8")).value; } catch { report = undefined; }
   const workers = report?.workers;
   if (report?.ok !== true || typeof workers !== "object" || workers === null || Array.isArray(workers) ||
       typeof workers.required !== "boolean" || !Array.isArray(workers.extensions) ||
       workers.required !== (workers.extensions.length > 0) ||
       !workers.extensions.every(item => item && typeof item.name === "string" && item.name.length > 0 &&
         ["read", "write", "job", "stream"].includes(item.kind) && typeof item.implementation === "string" &&
-        item.implementation.includes(".") && item.implementation.split(".").every(part => part.length > 0)) ||
+        item.implementation.split(".").length === 2 && item.implementation.split(".").every(part => part.length > 0)) ||
       new Set(workers.extensions.map(item => item.name)).size !== workers.extensions.length) {
     fail("CHECK_OUTPUT_INVALID", "aip service check의 성공 출력을 JSON으로 읽을 수 없거나 workers가 없습니다. 확장 검증을 건너뛸 수 없어 패키징을 멈춥니다", "definition-check");
   }
