@@ -10,6 +10,7 @@ pub mod compatibility;
 pub mod compatibility_manifest;
 pub mod public_catalog;
 mod python;
+pub mod window_sidecar;
 pub mod write_sidecar;
 pub use python::contract_module_python;
 
