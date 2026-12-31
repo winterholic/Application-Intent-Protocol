@@ -108,3 +108,71 @@ for(const wire of ["decimal","safe"])test("opt-in Python window sidecar statutor
   assert.notEqual(mismatched.status,0);assert.match(mismatched.stderr,/Window request sidecar and binding fingerprint differ/);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+for(const wire of ["decimal","safe"])test("typed window rankings respect positivity and captured request cap ("+wire+")",{timeout:120000},()=>{
+ const dir=mkdtempSync(join(tmpdir(),"aip-window-ranking-"));
+ try{
+  const app=join(dir,"app.aip");writeFileSync(app,source);
+  const sdk=process.env.AIP_INSTALLED_TS_SDK || join(root,"product/sdk/index.ts");
+  for(const args of [["--lang","python","--out",join(dir,"binding.py")],["--lang","python","--window-requests","--binding-import","binding","--out",join(dir,"windows.py")],["--lang","ts","--sdk-import",sdk,"--out",join(dir,"binding.ts")]])ok(invoke(binary,["service","gen",app,"--wire",wire,...args],dir));
+  const ts=`import assert from 'node:assert/strict';
+import {connect} from ${JSON.stringify(sdk)};
+import {contract,contractFingerprint} from './binding.ts';
+for(const invalid of [0,-1,3]) {
+  let rank=invalid,calls=0;
+  const cap={top:2};
+  const transport=async(url,init)=>{
+    if(new URL(url).pathname==='/session')return new Response(JSON.stringify({ok:true,principal:{actorId:'1'},remainingMs:60000}));
+    calls++;assert.equal(JSON.parse(init.body).query.rankAtMost.top,2);
+    cap.top=999; // A caller's mutation during I/O cannot replace the captured cap.
+    return new Response(JSON.stringify({ok:true,contractFingerprint,rows:[{top:rank}],deps:['Event'],maxAgeMs:60000}));
+  };
+  const c=connect('http://aip.test','fixture',contract,transport);
+  await assert.rejects(c.window('Event',{window:['top'],rankAtMost:cap}),{code:'CLIENT.PROTOCOL_ERROR'});
+  assert.equal(calls,1);rank=2;cap.top=2;
+  assert.deepEqual((await c.window('Event',{window:['top'],rankAtMost:cap})).rows,[{top:2}]);
+  assert.equal(calls,2);cap.top=2;
+  assert.deepEqual((await c.window('Event',{window:['top'],rankAtMost:cap})).rows,[{top:2}]);
+  assert.equal(calls,2); // Valid retry, not the earlier malformed set, is cacheable.
+}
+for(const [rows,options,accepted] of [[[{top:0}],{window:['top']},false],[[{top:8}],{window:['top']},true],[[{top:1},{top:2},{top:2},{top:4}],{window:['top']},true],[[{top:2},{top:2}],{window:['top'],rankAtMost:{top:2}},true],[[{running:'-1.50'}],{window:['running']},true]]) {
+ const transport=async(url)=>new Response(JSON.stringify(new URL(url).pathname==='/session'?{ok:true,principal:{actorId:'1'},remainingMs:60000}:{ok:true,contractFingerprint,rows,deps:['Event'],maxAgeMs:0}));
+ const c=connect('http://aip.test','fixture',contract,transport);
+ if(accepted)assert.deepEqual((await c.window('Event',options)).rows,rows);else await assert.rejects(c.window('Event',options),{code:'CLIENT.PROTOCOL_ERROR'});
+}
+`;
+  writeFileSync(join(dir,"probe.mjs"),ts);ok(invoke(process.execPath,["probe.mjs"],dir));
+  const py=`import json
+from aip_sdk import AipError,connect
+from binding import CONTRACT_FINGERPRINT, window_event as legacy_window
+from windows import window_event
+for invalid in (0,-1,3):
+    rank=invalid
+    calls=[]
+    cap={'top':2}
+    def transport(url,headers,body,timeout):
+        if url.endswith('/session'):return json.dumps({'ok':True,'principal':{'actorId':'1'},'remainingMs':60000})
+        calls.append(json.loads(body));assert calls[-1]['query']['rankAtMost']['top']==2
+        cap['top']=999
+        return json.dumps({'ok':True,'contractFingerprint':CONTRACT_FINGERPRINT,'rows':[{'top':rank}],'deps':['Event'],'maxAgeMs':60000})
+    c=connect('http://aip.test','fixture',CONTRACT_FINGERPRINT,transport=transport)
+    try:window_event(c,window=['top'],rank_at_most=cap);raise AssertionError('accepted malformed rank')
+    except AipError as e:assert e.code=='CLIENT.PROTOCOL_ERROR'
+    assert len(calls)==1
+    rank=2;cap['top']=2
+    assert window_event(c,window=['top'],rank_at_most=cap)==[{'top':2}] and len(calls)==2
+    rank=invalid;cap['top']=2
+    # Frozen default Python generator remains unchanged; this is opt-in.
+    assert legacy_window(c,window=['top'],rank_at_most=cap)==[{'top':invalid}]
+for rows,options,accepted in [([{'top':0}],{'window':['top']},False),([{'top':8}],{'window':['top']},True),([{'top':1},{'top':2},{'top':2},{'top':4}],{'window':['top']},True),([{'top':2},{'top':2}],{'window':['top'],'rank_at_most':{'top':2}},True),([{'running':'-1.50'}],{'window':['running']},True)]:
+    def transport(url,headers,body,timeout):
+        return json.dumps({'ok':True,'principal':{'actorId':'1'},'remainingMs':60000} if url.endswith('/session') else {'ok':True,'contractFingerprint':CONTRACT_FINGERPRINT,'rows':rows,'deps':['Event'],'maxAgeMs':0})
+    c=connect('http://aip.test','fixture',CONTRACT_FINGERPRINT,transport=transport)
+    if accepted: assert window_event(c,**options)==rows
+    else:
+        try:window_event(c,**options);raise AssertionError('accepted malformed rank')
+        except AipError as e:assert e.code=='CLIENT.PROTOCOL_ERROR'
+`;
+  writeFileSync(join(dir,"probe.py"),py);ok(invoke(process.env.AIP_WINDOW_PROBE_PYTHON || "python3",["probe.py"],dir,{PYTHONPATH:pythonSdk}));
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});

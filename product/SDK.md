@@ -482,14 +482,24 @@ TypeScript typed request scope. Runtime validation still rejects a partition
 key outside the intersection of selected windows, an unselected ranking
 window, invalid scalar formats/ranges, invalid limits and other invalid
 requests. No new query feature or permission is introduced; the helper
-delegates directly to the existing generated window function.
+delegates to the existing generated window function, then checks each returned
+ranking value against the declared ranking kind and original request cap. A
+rank/rowNumber/denseRank must be at least one and, when `rankAtMost`/`rank_at_most`
+was specified for that name, at most that exact captured cap. Equal ranks and
+rank gaps from ties are valid, and nonranking sum/avg fields retain their own
+existing scalar contracts. TypeScript checks this during its existing typed
+read validation before caching. A malformed ranking result is
+`CLIENT.PROTOCOL_ERROR`; a subsequent valid response can be read normally.
+The generated normal Python window helper retains its frozen existing response
+checks; regenerate the explicit Python opt-in sidecar to gain this additional
+rank validation.
 
 This Python-only `aip-window-request-sidecar/1` option checks the imported
 normal binding fingerprint. It cannot replace the normal binding or be used
 with `--aggregate-requests`, `--write-requests`, or `--read-only`;
 `--binding-import` is required. TypeScript already exposes typed window
-request options and does not need this sidecar. Default generated output,
-contract fingerprints and runtime semantics remain unchanged.
+request options and does not need this sidecar. Default generated output and contract fingerprints remain unchanged; valid
+server, request, and response semantics are unchanged.
 
 ### Opt-in ordinary create request sidecar (existing server domain)
 

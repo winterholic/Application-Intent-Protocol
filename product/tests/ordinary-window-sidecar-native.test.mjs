@@ -69,6 +69,24 @@ print(json.dumps({"valid":valid,"refused":refused}))
   assert.deepEqual(py.valid,expected);assert.deepEqual(py.refused,Array(6).fill("WIRE.BAD_VALUE"));
   assert.deepEqual(expected.map(rows=>rows.map(r=>r.id)),[["8","4"],["3"],["7","2"]]);
   assert.equal(f.sql("SELECT count(*) FROM ${S}.aip_idem"),"0");
+  // Ties are legal: rank may skip a number, and the cap includes all tied
+  // rows regardless of the count of distinct rank values.
+  f.sql("INSERT INTO ${S}.event(id,sector_id,label,score) VALUES (9,1,'a',20.00)");
+  const tieBase={window:["top"],select:["id"],partition:{sector:id(1),label:"a"}};
+  const tieRequests=[tieBase,{...tieBase,rankAtMost:{top:1}},{...tieBase,rankAtMost:{top:2}}];
+  const tieExpected=[[["7",1],["2",2],["9",2],["1",4]],[["7",1]],[["7",1],["2",2],["9",2]]];
+  for(let i=0;i<tieRequests.length;i++)assert.deepEqual((await client.window("Event",tieRequests[i])).rows.map(r=>[String(r.id),r.top]),tieExpected[i]);
+  const tiePy=pythonRun(f,`
+import typed_window
+queries=json.loads(os.environ["QUERY"])
+result=[]
+for q in queries:
+ if "rankAtMost" in q: q["rank_at_most"]=q.pop("rankAtMost")
+ result.append([[str(r["id"]),r["top"]] for r in typed_window.window_event(client,**q)])
+print(json.dumps(result))
+`,{token:"analyst",env:{QUERY:JSON.stringify(tieRequests)}});
+  assert.deepEqual(tiePy,tieExpected);
+
 
   console.log(JSON.stringify({wire,fingerprint:f.fingerprint,validRows:expected,invalidNative:py.refused,sidecarVersion:nativeSidecar.windowSidecarVersion}));
  }finally{await f.stop();}
