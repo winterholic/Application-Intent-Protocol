@@ -33,8 +33,13 @@ rows = client.read({"read": "Event", "select": ["id", "checked"]})
 초과할 수 없습니다. `None`, 불리언, 0, 음수, NaN, 무한대 및 상한 초과는
 클라이언트 생성 시 `WIRE.BAD_VALUE`로 거부됩니다. 요청 전체의 마감 시간은 아닙니다.
 
-`aip service gen --lang python`으로 만든 binding은 읽기 질의, 쓰기 입력과 결과를 TypedDict로 타입 검사합니다
-(설치한 이 패키지에 대해 `mypy --strict`와 pyright strict를 통과). 쓰기는 값으로 결과를 돌려주며 `ok`로 좁힙니다.
+`aip service gen --lang python`으로 만든 binding은 읽기 질의, 쓰기 입력과 결과를 TypedDict로 타입 검사합니다.
+현재 설치 wheel을 사용한 `mypy --strict` 검증은 통과했습니다. 다만 pyright 1.1.414 strict는
+기존 생성 binding의 SDK 내부 helper import를 `reportPrivateUsage`로 거절하는 알려진 문제가 있으며,
+필수 pyright 검증은 아직 FAIL입니다(저장소의 `product/tests/python-type-rejection.test.mjs`,
+`plan-docs/1.0-product-standard/evidence/SDK-strict-installed-python-2026-12-31.md` 참고).
+검사기 오류를 무시하도록 설정하는 방법을 공식적으로 권장하지 않습니다.
+쓰기는 값으로 결과를 돌려주며 `ok`로 좁힙니다.
 
 ```python
 import binding
