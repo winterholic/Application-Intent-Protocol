@@ -120,6 +120,7 @@ jobs:
           product/tests/ordinary-reading-catalogue-native.test.mjs
           product/tests/ordinary-gallery-pdf-native.test.mjs
           product/tests/ordinary-archive-cabinet-pages-native.test.mjs
+          product/tests/ordinary-boolean-tree-keyset-native.test.mjs
           product/tests/ordinary-expedition-catalogue-native.test.mjs
           product/tests/ordinary-http-admission-native.test.mjs
       # DX-01/02 declarations parity (CLI = HTTP = TS = Python), DX-07 author loop, DX-08 templates and a fresh-clone walkthrough.
