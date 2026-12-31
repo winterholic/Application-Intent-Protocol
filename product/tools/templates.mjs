@@ -16,6 +16,8 @@ import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assertTemplateReply, interpolateTemplateBody, validateTemplateStep } from "./template-contract.mjs";
+import { LOCK_VERSION, compareTemplateLock, compilerExecutionDigest } from "./template-lock.mjs";
+import { parseUniqueJsonInput } from "./app-manifest.mjs";
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 // The locations are variables only so that the regression test can run the same checks on a mutated copy.
@@ -29,7 +31,7 @@ export function relocate({ templates, cookbook }) {
 }
 const binary = process.env.AIP_BIN ?? join(root, "target/debug/aip");
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
-export const LOCK_VERSION = "aip-templates-lock/1";
+export { LOCK_VERSION };
 
 export function listTemplates() {
   return readdirSync(templatesDir, { withFileTypes: true })
@@ -64,7 +66,7 @@ function aip(args) {
 function compilerCheck(name) {
   const result = aip(["service", "check", join(templatesDir, name, "app.aip")]);
   if (result.status !== 0) throw new Error(`${name}: aip service check failed: ${result.stderr || result.stdout}`);
-  return JSON.parse(result.stdout);
+  return parseUniqueJsonInput(Buffer.from(result.stdout, "utf8")).value;
 }
 
 function registryIds() {
@@ -167,7 +169,7 @@ function buildLock(templates) {
   for (const template of templates) {
     const checked = compilerCheck(template.name);
     entries[template.name] = {
-      executionDigest: checked.executionDigest,
+      executionDigest: compilerExecutionDigest(checked),
       definitionSha256: sha256(template.files["app.aip"]),
       inputsSha256: inputsHash(template),
       stepCount: template.meta.steps.length,
@@ -190,6 +192,11 @@ function validateMeta(template, registry, problems) {
   }
 }
 
+function validateManifest(template, problems) {
+  const manifest = spawnSync(process.execPath, [join(root, "product/tools/app-manifest.mjs"), join(templatesDir, template.name)], { encoding: "utf8", timeout: 120_000, maxBuffer: 8 << 20 });
+  if (manifest.error || manifest.signal || manifest.status !== 0) problems.push(`${template.name}: manifest invalid: ${(manifest.stderr || manifest.stdout || "manifest check failed").slice(0, 300)}`);
+}
+
 export function check() {
   const names = listTemplates();
   const templates = names.map(loadTemplate);
@@ -197,22 +204,17 @@ export function check() {
   const problems = [];
   for (const template of templates) {
     validateMeta(template, registry, problems);
-    const manifest = spawnSync(process.execPath, [join(root, "product/tools/app-manifest.mjs"), join(templatesDir, template.name)], { encoding: "utf8" });
-    if (manifest.status !== 0) problems.push(`${template.name}: manifest invalid: ${(manifest.stderr || manifest.stdout).slice(0, 300)}`);
+    validateManifest(template, problems);
     const readmePath = join(templatesDir, template.name, "README.md");
     if (!existsSync(readmePath) || readFileSync(readmePath, "utf8") !== renderReadme(template, registry)) problems.push(`${template.name}: README.md is stale (run: node product/tools/templates.mjs write)`);
   }
   if (!existsSync(cookbookPath) || readFileSync(cookbookPath, "utf8") !== renderCookbook(templates, registry)) problems.push("product/COOKBOOK.md is stale (run: node product/tools/templates.mjs write)");
   if (!existsSync(lockPath)) problems.push("templates.lock.json is missing");
   else {
-    const lock = JSON.parse(readFileSync(lockPath, "utf8"));
-    const now = buildLock(templates);
-    for (const name of new Set([...Object.keys(lock.templates), ...Object.keys(now.templates)])) {
-      const a = lock.templates[name];
-      const b = now.templates[name];
-      if (!a || !b) problems.push(`${name}: ${a ? "template directory is gone" : "missing from templates.lock.json"}`);
-      else for (const key of Object.keys(b)) if (a[key] !== b[key]) problems.push(`${name}: ${key} changed (${String(a[key]).slice(0, 12)} -> ${String(b[key]).slice(0, 12)}); review the change and run: node product/tools/templates.mjs write`);
-    }
+    let lock;
+    try { lock = parseUniqueJsonInput(readFileSync(lockPath)).value; }
+    catch { problems.push("templates.lock.json has invalid or ambiguous JSON"); }
+    if (lock !== undefined) problems.push(...compareTemplateLock(lock, buildLock(templates)));
   }
   return problems;
 }
@@ -221,11 +223,17 @@ export function write() {
   const templates = listTemplates().map(loadTemplate);
   const registry = registryIds();
   const problems = [];
-  for (const template of templates) validateMeta(template, registry, problems);
+  for (const template of templates) {
+    validateMeta(template, registry, problems);
+    validateManifest(template, problems);
+  }
   if (problems.length) throw new Error(problems.join("\n"));
-  for (const template of templates) writeFileSync(join(templatesDir, template.name, "README.md"), renderReadme(template, registry));
-  writeFileSync(cookbookPath, renderCookbook(templates, registry));
-  writeFileSync(lockPath, `${JSON.stringify(buildLock(templates), null, 2)}\n`);
+  // Compile and render every output before changing any generated file.
+  // This avoids partial regeneration on admission/compiler/render failure.
+  const lock = buildLock(templates);
+  const outputs = templates.map(template => [join(templatesDir, template.name, "README.md"), renderReadme(template, registry)]);
+  outputs.push([cookbookPath, renderCookbook(templates, registry)], [lockPath, `${JSON.stringify(lock, null, 2)}\n`]);
+  for (const [path, contents] of outputs) writeFileSync(path, contents);
 }
 
 // ---- live run ----------------------------------------------------------------------------------------------------------------

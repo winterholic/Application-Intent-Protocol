@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import * as tools from "../tools/templates.mjs";
 import "./template-contract.test.mjs";
+import "./template-lock.test.mjs";
 import "./templates-variable.test.mjs"; // Local runner regressions are part of the existing template verification suite.
 
 const original = { templates: tools.templatesDir, cookbook: join(tools.root, "product/COOKBOOK.md") };
@@ -100,4 +101,30 @@ test("an example whose definition drifted from its steps fails when it is run", 
   const failed = results.filter((r) => !r.ok).map((r) => r.name);
   assert.ok(failed.includes("reserve lowers the stock"), JSON.stringify(results));
   tools.relocate(original);
+});
+
+test("invalid lock format and failed regeneration do not replace generated docs", () => {
+  try {
+    mutatedCopy("invalid-lock-version", dir => {
+      const path = join(dir, "templates.lock.json");
+      const lock = JSON.parse(readFileSync(path, "utf8"));
+      lock.version = "wrong";
+      writeFileSync(path, JSON.stringify(lock));
+    });
+    assert.match(tools.check().join("\n"), /invalid format or version/u);
+    const dir = mutatedCopy("invalid-manifest-write", templates => {
+      writeFileSync(join(templates, "order-extension/aip.app.json"), JSON.stringify({name:"order-extension",version:"1.0.0",definition:"missing.aip"}));
+    });
+    const paths = [join(dir,"COOKBOOK.md"),join(dir,"templates/templates.lock.json"),
+      ...tools.listTemplates().map(name=>join(dir,"templates",name,"README.md"))];
+    const before = paths.map(path=>readFileSync(path,"utf8"));
+    assert.throws(()=>tools.write(),/manifest invalid/u);
+    assert.deepEqual(paths.map(path=>readFileSync(path,"utf8")),before);
+    mutatedCopy("ambiguous-lock", templates => {
+      const path = join(templates,"templates.lock.json");
+      const content = readFileSync(path,"utf8").replace('"version": "aip-templates-lock/1"', '"version": "bad", "version": "aip-templates-lock/1"');
+      writeFileSync(path,content);
+    });
+    assert.match(tools.check().join("\n"),/invalid or ambiguous JSON/u);
+  } finally { tools.relocate(original); }
 });

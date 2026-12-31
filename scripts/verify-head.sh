@@ -68,7 +68,7 @@ add fast product-standard-audit "node tools/audit-product-standard.mjs --self-te
 add fast benchmark-s08-controls "node tools/benchmark_kit/pilots/s08/acceptance.mjs --self-test"
 add fast sdk-relocation "node --test product/tests/sdk-relocation.test.mjs"
 add fast author-loop-arguments "node --test product/tests/author-loop-arguments.test.mjs"
-add fast template-contract "node --test product/tests/template-contract.test.mjs product/tests/templates-variable.test.mjs"
+add fast template-contract "node --test product/tests/template-contract.test.mjs product/tests/template-lock.test.mjs product/tests/templates-variable.test.mjs"
 add fast app-packaging-contract "node --test product/tests/app-package.test.mjs product/tests/app-manifest.test.mjs product/tests/app-deploy.test.mjs"
 add fast release-distribution "node --test product/tests/release-manifest.test.mjs product/tests/release-distribution-verify.test.mjs"
 add fast sdk-privacy-parity "node --experimental-strip-types --test spikes/spike-v6-transport/client/privacy.test.ts product/tests/privacy-erase-consistency.test.ts && PYTHONPATH=product/python:product/tests python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_privacy_test product.tests.python_sdk_privacy_erase_consistency_test"
