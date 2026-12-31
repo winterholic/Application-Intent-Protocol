@@ -1,0 +1,13 @@
+# Existing adopted database-owned default domain: decision checkpoint (2026-12-31)
+**BLOCKED_DECISION**, no product change, no release acceptance. Separate investigative fixture (not selected by CI) preserved on private work branch.
+
+Base 5a69967c78154addbe5b2a59fecce37d84a285be, exact tree ca33a16da38a68c304d5581a7af5bed168989c4e; actual linked Rust1.101 root lock/offline CLI SHA256 06259c172ae9d5720d62942b586aad7e828e07f684ab7442d52c7187e6e32ac3, link1m27s. Actual official PG17.12 disposable, Node24/Python3.12, both ID wires. Neutral adopted Card/Factory physical schema has Text/Int defaults outside author's narrower ordinary declared domains. Existing explicit valid override persisted ["雪🧊a",2,null]; explicit invalid supplied value refused WIRE.BAD_VALUE. Actual omitted-all direct create succeeded, and bulk empty internal create succeeded, adding three rows ["four",7,"long"] while definition declared Text(1..3), Int(0..5), optional Text(1..3). SQL confirms exact stored rows and completed both parents. Raw read returns all rows; official generated TS and Python typed reads both reject as contract mismatch. This is a measured inconsistency, not a new public capability or a completed test: observational test2/2 PASS, snapshots captured. No external data; fixture namespace residue0 after both investigations and server stopped.
+
+Decision needed: current published external adoption contract explicitly preserves DB-owned defaults and checks actual default-derived create authorization; changing successful omitted out-of-domain defaults to transactional BAD_VALUE would alter runtime authority/acceptance. Recommended narrow product interpretation is declared ordinary scalar domain remains mandatory even when value originates in a DB default, with explicit documented post-default range validation (after existing authorization) and compatibility plan; alternatively DB defaults take precedence but typed read/domain contract must be reconciled. Do not silently implement either. No default authority, grammar, SDK, or runtime edits here. Distinct from approved ordinary dynamic copied scalar validation.
+
+Exact exploratory source blob 09033eb47c444abe4d00718b9014b86fac31b7d9. Command node --test --test-concurrency=1 product/tests/ordinary-default-domain-investigation.test.mjs. Actual log digests:
+1661912491cf9953a77cff6acc038490f5830a5b71cf6bd83c8e72a41449fef9  default-observation.log
+48ceec8a2289010f4251291187f2e8a5f3f4f5453fffaf82a5955932cfc5aca3  separate-compose-baseline.log
+9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa  residue.log
+026f204cff906367788774b91389de35daad9e6112ab63bfb5870f46f16e810c  linked-build.log
+
