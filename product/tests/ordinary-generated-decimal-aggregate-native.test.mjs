@@ -107,3 +107,23 @@ print(json.dumps({'integers':[sidecar.aggregate_integer(client,q) for q in integ
   console.log(JSON.stringify({wire,sidecar:py,sqlOracle:true,rawParity:true}));
  }finally{await f.stop()}
 });
+
+import {source as aggregateResponseSource} from "./fixtures/aggregate-response-boundary-source.mjs";
+const aggregateBoundarySeed="INSERT INTO ${S}.reader(id,active) VALUES(1,true),(2,false); INSERT INTO ${S}.entry(id,category,adjustment) VALUES(1,'negative',-5),(2,'negative',2),(3,'negative',-5)";
+for(const wire of ["decimal","safe"])test(`native standalone count and signed sum response boundary (${wire})`,{timeout:120000},async()=>{
+ const f=await startFixture({definition:aggregateResponseSource,seed:aggregateBoundarySeed,wire,actors:{reviewer:1,inactive:2},sdkImport:sdkEntry});
+ try{
+  for(const [lang,ext,importName] of [["ts","ts","./binding.ts"],["python","py","binding"]])run(binary,["service","gen",f.appPath,"--wire",wire,"--lang",lang,"--out",join(f.dir,`sidecar.${ext}`),"--aggregate-requests","--binding-import",importName]);
+  const client=await tsClient(f,"reviewer");const sidecar=await import(`file://${join(f.dir,"sidecar.ts")}`);
+  const queries=["negative","empty"].flatMap(category=>["entryCount","distinctCount","signedTotal"].map(name=>({aggregate:"Summary."+name,input:{category}})));
+  const sql=JSON.parse(f.sql("SELECT json_build_array((SELECT json_build_array(count(*),count(DISTINCT adjustment),COALESCE(sum(adjustment),0)) FROM ${S}.entry WHERE category='negative'),(SELECT json_build_array(count(*),count(DISTINCT adjustment),COALESCE(sum(adjustment),0)) FROM ${S}.entry WHERE category='empty'))"));
+  assert.deepEqual(sql,[[3,2,-8],[0,0,0]]);
+  for(const [i,q] of queries.entries()){
+   assert.equal(await sidecar.aggregateInteger(client,q),sql.flat()[i]);assert.equal(await client.aggregate(q),sql.flat()[i]);
+   const raw=(await f.post("/read",{query:q},{token:"reviewer"})).body;assert.equal(raw.ok,true);assert.deepEqual(raw.rows,[sql.flat()[i]]);
+   const denied=(await f.post("/read",{query:q},{token:"inactive"})).body;assert.equal(denied.ok,false);assert.equal(denied.code,"WIRE.ACCESS_DENIED");assert.equal(denied.rows,undefined);
+  }
+  const py=pythonRun(f,`import sidecar\nqueries=json.loads(os.environ['QUERIES'])\nprint(json.dumps([sidecar.aggregate_integer(client,q) for q in queries]))`,{token:"reviewer",env:{QUERIES:JSON.stringify(queries)}});
+  assert.deepEqual(py,sql.flat());console.log(JSON.stringify({wire,sql:sql.flat(),denied:"WIRE.ACCESS_DENIED"}));
+ }finally{await f.stop()}
+});

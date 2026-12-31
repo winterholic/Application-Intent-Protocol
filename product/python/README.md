@@ -76,7 +76,7 @@ client = connect("https://api.example.com", access_token, binding.CONTRACT_FINGE
 completed = aggregate_integer(client, {"aggregate": "Measurement.completedCount", "input": {"stationId": binding.StationId("1")}})
 ```
 
-`aggregate_decimal`은 선언된 Decimal 집계에만 생성되며 정확한 문자열을 돌려줍니다. 두 생성 파일의 기존 계약 지문을 확인하고 기존 SDK 호출에 위임합니다. 서버의 실제 권한·값 범위·필터 상한 검증은 그대로입니다. helper가 없는 기존 binding과 SDK도 변경 없이 사용할 수 있습니다.
+`aggregate_decimal`은 선언된 Decimal 집계에만 생성되며 정확한 문자열을 돌려줍니다. 새로 생성한 Python integer helper는 선언된 non-null count/countDistinct가 0 이상의 정수인지, signed sum이 null이 아닌 정수인지 확인합니다. 빈 집합의 성공 count/sum은 0이며 signed sum은 음수도 가능합니다. 기존 반환 타입과 동적 `Client.aggregate`의 동작은 그대로입니다. 두 생성 파일의 기존 계약 지문을 확인하고 기존 SDK 호출에 위임합니다. 서버의 실제 권한·값 범위·필터 상한 검증은 그대로입니다. helper가 없는 기존 binding과 SDK도 변경 없이 사용할 수 있습니다.
 
 ### 일반 create: Time/Url 및 DB 기본값 생략
 
