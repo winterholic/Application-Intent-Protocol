@@ -122,10 +122,49 @@ def normal_manifest_contract(data: dict, manifest: Path) -> dict:
         "features": {key: sorted(value) for key, value in data.get("features", {}).items()},
         "library target options": lib,
         "package compile options": {
-            key: package[key] for key in ("version", "edition", "rust-version", "links", "build", "autolib")
+            key: package[key] for key in ("version", "edition", "rust-version", "links", "autolib")
             if key in package
         },
     }
+
+def check_entrypoints(name, historical, canonical, old, new):
+    """Ensure both entrypoints compile the same formal library and build hook."""
+    errors = []
+    expected = canonical / "src/lib.rs"
+    for label, root, data in (("formal", canonical, new), ("historical", historical, old)):
+        lib = data.get("lib", {})
+        target = root / lib.get("path", "src/lib.rs")
+        if (data["package"].get("autolib") is False and "lib" not in data
+                or not target.is_file() or target.resolve() != expected or expected.resolve() != expected):
+            errors.append(f"{name}: {label} library entrypoint is not the canonical source")
+
+    def build_hook(root, data):
+        setting = data["package"].get("build", True)
+        if setting is False:
+            return None
+        if setting is True:
+            candidate = root / "build.rs"
+            if not candidate.exists() and not candidate.is_symlink():
+                return None
+        elif isinstance(setting, str) and setting:
+            candidate = root / setting
+        else:
+            raise ValueError("invalid package build setting")
+        if not candidate.is_file():
+            raise ValueError("missing or invalid build script")
+        return candidate.resolve()
+
+    try:
+        formal = build_hook(canonical, new)
+        wrapper = build_hook(historical, old)
+        if formal is not None and not formal.is_relative_to(canonical):
+            errors.append(f"{name}: formal build hook is outside its engine owner")
+        if formal != wrapper:
+            errors.append(f"{name}: compatibility build hook differs from formal source")
+    except ValueError as error:
+        errors.append(f"{name}: {error}")
+    return errors
+
 
 def check_sources() -> list[str]:
     errors = []
@@ -144,9 +183,7 @@ def check_sources() -> list[str]:
         new = tomllib.loads(canonical_manifest.read_text())
         if old["package"]["name"] != name or new["package"]["name"] != name:
             errors.append(f"{name}: changed compatibility package identity")
-        target = historical / old.get("lib", {}).get("path", "src/lib.rs")
-        if target.resolve() != canonical / "src/lib.rs" or not target.is_file():
-            errors.append(f"{name}: historical test entrypoint is not the canonical source")
+        errors.extend(check_entrypoints(name, historical, canonical, old, new))
         historical_contract = normal_manifest_contract(old, historical_manifest)
         formal_contract = normal_manifest_contract(new, canonical_manifest)
         for section in formal_contract:
