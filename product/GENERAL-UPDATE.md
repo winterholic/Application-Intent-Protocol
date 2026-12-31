@@ -47,7 +47,7 @@ rows read와 allow는 변경 전 행으로 평가한다. 안 보이는 행은 `W
 
 ## 입력량으로 증감(`input`과 제한 산술)
 
-재고 차감처럼 호출자가 정한 양만큼 숫자 필드를 늘리거나 줄일 때는 호출자가 새 값을 계산해 `patch`로 보내지 않는다(읽고 계산해 쓰는 사이의 갱신 유실과 호출자 신뢰 문제). 전이에 `input` 블록을 선언하고 자기 필드에 항 하나만 더하거나 뺀다.
+재고 차감처럼 호출자가 정한 양만큼 숫자 필드를 늘리거나 줄일 때는 호출자가 새 값을 계산해 `patch`로 보내지 않는다(읽고 계산해 쓰는 사이의 갱신 유실과 호출자 신뢰 문제). 전이에 `input` 블록을 선언하고 서버가 잠근 자기 필드에 선언된 제한 산술을 적용한다.
 
 ```aip
 resource Product {
@@ -69,17 +69,17 @@ await client.apply({ apply: "Product.take", target: { ids: [productId] }, input:
 
 규칙은 다음과 같다. 정의 문법의 전체 표는 [정의 문법](../spec/definition-syntax.md)이다.
 
-- 대입은 `f = f + 항`과 `f = f - 항` 두 형태뿐이다. 항은 하나이며 양수 정수 리터럴, 양수 Decimal 문자열 리터럴(`"0.50"`), `input.p`, 같은 행의 non-null 숫자 필드(`this.g`) 중 하나다. 곱셈·나눗셈·함수·두 항 이상(`f = f + a - b`)은 없다. `to f = input.p`처럼 입력을 그대로 대입하는 형태는 `DEF.UNSUPPORTED`다(값을 그대로 쓰려면 `patch`).
-- 같은 대입을 효과 `update ... { f = f - input.qty }`의 값으로도 쓴다. 이때 앞의 `f`는 효과 대상 행의 현재 값이고, 항의 이름과 `this.`는 전이 대상 행이다.
+- 기본 대입은 `f = f + 항` 또는 `f = f - 항`이다. 양수 정수 리터럴, 양수 Decimal 문자열 리터럴(`"0.50"`), `input.p`, 같은 행의 non-null 숫자 필드(`this.g`)를 항으로 쓴다. PostgreSQL의 현재 제한 산술은 자기 필드에서 시작하는 2~4개 덧셈·뺄셈 항(왼쪽부터 계산), 양의 Int 한 항을 곱하거나 나누는 `f = f * input.factor`·`f = f / input.divisor`도 받는다. Int 나눗셈은 0 방향 절삭이고 Decimal 나눗셈은 선언 scale에서 정확히 나누어져야 한다. 반올림으로 맞추지 않는다. Decimal 나눗셈의 Decimal 항, 복합 곱셈·나눗셈, 함수, 우측 중첩 산식은 미지원이다. `to f = input.p`처럼 입력을 그대로 대입하는 형태는 `DEF.UNSUPPORTED`다(값을 그대로 쓰려면 `patch`).
+- 같은 대입을 효과 `update ... { stored = stored + input.qty }`의 값으로도 쓴다. 이때 `stored`는 효과 대상 행의 현재 값이고, 항의 이름과 `this.`는 전이 대상 행이다. 전이 행에도 같은 이름의 필드가 있으면 모호한 대입을 `DEF.AMBIGUOUS_NAME`으로 거절하므로 서로 다른 이름을 사용한다.
 - `input`의 매개변수는 Int 또는 Decimal이고 null을 받지 않으며 8개 이하다. 선언한 키는 요청에 모두 있어야 한다. Int는 하한 1 이상인 range가 필요하다(없거나 미만이면 `DEF.BAD_RANGE`). 항이 0 이하가 되는 요청은 서버가 DB에 닿기 전에 `WIRE.BAD_VALUE`로 거절한다. 0 정수 리터럴, 0 이하 Decimal 리터럴은 `DEF.ARITH_NOT_ALLOWED`다.
 - 타입: Int 필드에는 Int 항, `Decimal(p,s)` 필드에는 소수 자릿수가 s 이하인 Decimal 항이나 Int 항이다. Decimal 항을 Int 필드에 쓰면 `DEF.TYPE_MISMATCH`다. 대상 필드와 항은 non-null이어야 한다.
 - `from`·`allow`에서는 `input.p`와 비교할 수 있다(`from stock >= input.qty`). 읽기 정책이 있는 필드와 `input.p`를 한 비교식에 쓰면 숨은 값 비교 통로가 되므로 `DEF.POLICY_FIELD_NOT_USABLE_IN_TRANSITION`이다. `repeat unchanged`와는 함께 쓸 수 없다(`DEF.UNSUPPORTED`).
-- 계산은 서버가 잠근 행에서 같은 `UPDATE` 문으로 한다. 동시 차감은 행 잠금으로 직렬화되고 `from`은 잠근 뒤 판정하므로 음수가 되지 않는다. 결과가 필드의 Int range나 Decimal 자릿수를 벗어나거나 실행 시점의 값이 NULL이면 `WIRE.BAD_VALUE`이고 트랜잭션 전체가 롤백된다(감싸기·포화는 없다). 효과로 줄이는 Decimal 대상에 하한 `check`가 없으면 `DEF.ADVISORY_EFFECT_NO_LOWER_BOUND` 조언이 나온다(`aip service check --dev-checks`에서만. 기본 `check`에는 나오지 않는다).
+- 계산은 서버가 잠근 행에서 같은 `UPDATE` 문으로 한다. 동시 차감은 행 잠금으로 직렬화되고 `from`은 잠근 뒤 판정하므로 음수가 되지 않는다. 결과가 필드의 Int range나 Decimal 자릿수를 벗어나거나 실행 시점의 값이 NULL이면 `WIRE.BAD_VALUE`이고 트랜잭션 전체가 롤백된다(감싸기·포화는 없다). 각 중간 결과도 물리 숫자 범위 안에 있어야 하므로 최종값이 범위 안으로 돌아오더라도 중간 overflow는 허용하지 않는다. 정확하지 않은 Decimal 나눗셈도 같은 오류로 전체 롤백된다. 효과로 줄이는 Decimal 대상에 하한 `check`가 없으면 `DEF.ADVISORY_EFFECT_NO_LOWER_BOUND` 조언이 나온다(`aip service check --dev-checks`에서만. 기본 `check`에는 나오지 않는다).
 - 요청의 `input`에 모르는 키는 `WIRE.FIELD_NOT_EXPOSED`, `input`을 선언하지 않은 전이에 보내면 `WIRE.UNKNOWN_KEY`다. 같은 key 재전송은 다시 계산하지 않는다(이중 차감 없음). `input`은 `bundle`의 `apply` 연산과 PostgreSQL 쓰기 확장의 `ctx.data.apply`(일곱 번째 인자)도 받는다.
 - 생성 계약의 `input` 타입(range 주석 포함)은 TypeScript `ApplyRequest`와 Python 생성 helper의 `input=` 키워드에 나온다. `input`을 선언한 전이가 있는 정의의 계약 지문은 바뀌지만, 선언하지 않은 기존 정의의 facts·지문·digest는 그대로다. 구서버는 `input` 키를 `WIRE.UNKNOWN_KEY`로 거절한다.
-- PostgreSQL 전용이다. MySQL 쓰기는 `input`·제한 산술을 `WIRE.UNSUPPORTED`로 거절한다.
+- 위 상세 규칙의 이번 실제 검증 범위는 PostgreSQL 관리형 및 정확한 Decimal typmod를 매핑한 채택 DB이다. [수용 근거](../plan-docs/1.0-product-standard/evidence/DATA-01-PG-Decimal-adoption-and-numeric-workflow-2026-12-31.md)는 두 ID wire의 생성 SDK·HTTP·실제 DB를 대조한다. MySQL은 [관리형 실행의 별도 어댑터 계약](MANAGED-EXECUTION.md)을 따른다. 이 PostgreSQL 검증을 MySQL 지원 판정으로 확대하지 않는다.
 
-호환 경계 전체는 [COMPATIBILITY](../COMPATIBILITY.md#표현력-변경의-호환-경계)에, 실행 근거(주문·재고 앱의 `take`)는 [소비자 앱 실행 기록](../plan-docs/expressiveness-1.0/consumer-apps.md)에 있다. 곱셈이 필요한 계산(`Σ 수량×단가`)은 선언으로 표현하지 못하며 [표현력 한계 E3](LIMITS.md#e3-계산-집계의-제한)의 확장 경로를 쓴다.
+호환 경계 전체는 [COMPATIBILITY](../COMPATIBILITY.md#표현력-변경의-호환-경계)에, 실행 근거(주문·재고 앱의 `take`)는 [소비자 앱 실행 기록](../plan-docs/expressiveness-1.0/consumer-apps.md)에 있다. 두 숫자 필드의 곱 합산(`Σ 수량×단가`)은 PostgreSQL의 제한된 `release sumProduct(qty,unitPrice)`로 표현할 수 있다. 임의 산식·다중 항 집계는 여전히 [표현력 한계 E3](LIMITS.md#e3-계산-집계의-제한)를 따른다.
 
 다섯 작성 형식은 동일하다. 객체형 TS/Python은 `transitions: {edit: {from:"deleted = false", allow:"owner = actor", patch:["title","content"], expect:["version"], to:"version = version + 1"}}`를 쓴다. 다른 host 선언 구조는 기존과 같다. 독립 `.aip`와 TS/Python 내 선언 블록도 위 문법을 그대로 사용한다.
 
