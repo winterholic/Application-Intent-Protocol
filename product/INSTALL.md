@@ -106,7 +106,7 @@ python -c "import aip_sdk; print(aip_sdk.__version__, aip_sdk.PROTOCOL)"
 pip install ./application_intent_protocol_sdk-1.0.0-py3-none-any.whl
 ```
 
-소스에서는 `pip install ./product/python`이다. SDK는 Python 3.9 이상, 외부 의존성은 없다(서버의 Python worker 확장은 3.11 이상이라 다르다, [Python 요구](#python-요구)). **가상환경 안에서 설치한다.** Homebrew·Debian 계열 Python은 시스템 환경에 직접 설치하는 것을 막고(PEP 668 `externally-managed-environment`), macOS에는 `pip` 명령이 없고 `pip3`만 있을 수 있다. `uv`를 쓰면 `uv venv .venv && uv pip install --python .venv/bin/python <wheel>`이다. 3.9와 3.14에서 wheel 설치와 호출을 확인했다(2026-11-21).
+소스에서는 `pip install ./product/python`이다. SDK는 Python 3.9 이상, 외부 의존성은 없다(서버의 Python worker 확장은 3.11 이상이라 다르다, [Python 요구](#python-요구)). **가상환경 안에서 설치한다.** Homebrew·Debian 계열 Python은 시스템 환경에 직접 설치하는 것을 막고(PEP 668 `externally-managed-environment`), macOS에는 `pip` 명령이 없고 `pip3`만 있을 수 있다. `uv`를 쓰면 `uv venv .venv && uv pip install --python .venv/bin/python <wheel>`이다. 3.9와 3.14에서 wheel 설치와 호출을 확인했다(2026-11-21). 이후 2026-12-31에는 실제 CPython 3.9.25의 독립 설치 wheel로 두 ID wire의 일반 write sidecar와 standalone Decimal/Int 집계 helper를 PostgreSQL 17.12에서 다시 확인했다([현재 집중 검증](../plan-docs/1.0-product-standard/evidence/SDK-installed-python39-native-2026-12-31.md)). 이 증거는 전체 Python 버전 행렬이나 현재 pyright/RC gate 통과를 뜻하지 않는다.
 
 ### Python wheel을 직접 빌드할 때(네트워크 요구사항)
 

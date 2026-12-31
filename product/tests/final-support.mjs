@@ -4,10 +4,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { root } from "../test-support/service-fixture.mjs";
 
-export const sdkEntry = join(root, "product/sdk/index.ts");
+// Default source-mode tests remain unchanged. An explicit installed-mode
+// receipt must use the requested installed paths, never fall back to source.
+const installedTsSdk = process.env.AIP_INSTALLED_TS_SDK;
+const installedPythonSdk = process.env.AIP_INSTALLED_PY_SDK;
+if (installedTsSdk !== undefined) assert.ok(isAbsolute(installedTsSdk), "installed TypeScript SDK path must be absolute");
+if (installedPythonSdk !== undefined) assert.ok(isAbsolute(installedPythonSdk), "installed Python SDK directory must be absolute");
+export const sdkEntry = installedTsSdk ?? join(root, "product/sdk/index.ts");
 
 export async function until(what, check, { tries = 300, ms = 100 } = {}) {
   let last;
@@ -26,13 +32,24 @@ export async function tsClient(fixture, token = "user") {
   return connect(fixture.base, fixture.tokens[token] ?? token, binding.contract);
 }
 
-/** 공식 Python SDK(`product/python`)와 생성 binding으로 한 조각의 스크립트를 실행하고 마지막 줄 JSON을 돌려준다. */
+/** 공식 Python SDK와 생성 binding으로 실행한다. 기본 source mode 또는 명시적 설치 환경의 실제 import를 검증한다. */
 export function pythonRun(fixture, script, { token = "user", env = {} } = {}) {
+  const sourceImport = installedPythonSdk === undefined ? `sys.path.insert(0, ${JSON.stringify(join(root, "product/python"))})` : "";
+  // Installed mode uses the actual selected interpreter/venv's import system;
+  // no source or alternate SDK path is inserted into sys.path.
+  const installedCheck = installedPythonSdk === undefined ? "" : `
+from pathlib import Path
+import aip_sdk
+installed_file = Path(aip_sdk.__file__).resolve()
+assert installed_file.is_relative_to(Path(${JSON.stringify(installedPythonSdk)}).resolve()), 'unexpected installed SDK path'
+assert installed_file.is_relative_to(Path(sys.prefix).resolve()), 'SDK is not installed in the selected interpreter environment'
+`;
   const preamble = `
 import json, os, sys
-sys.path.insert(0, ${JSON.stringify(join(root, "product/python"))})
+${sourceImport}
 sys.path.insert(0, ${JSON.stringify(fixture.dir)})
 from aip_sdk import connect
+${installedCheck}
 import binding
 client = connect(os.environ["AIP_BASE"], os.environ["AIP_TOKEN"], binding.CONTRACT_FINGERPRINT)
 `;
