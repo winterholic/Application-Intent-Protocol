@@ -8,7 +8,7 @@ import {once} from "node:events";
 import {createHash} from "node:crypto";
 import {readFileSync,realpathSync,writeFileSync} from "node:fs";
 import {isAbsolute,join} from "node:path";
-import {connect} from "../sdk/index.ts";
+import {connect} from "../../sdk/index.ts";
 
 const oldBin=process.env.AIP_OLD_BIN,newBin=process.env.AIP_BIN;
 assert.ok(oldBin&&newBin&&isAbsolute(oldBin)&&isAbsolute(newBin),"explicit absolute AIP_OLD_BIN and AIP_BIN required");
@@ -17,7 +17,7 @@ const hash=p=>createHash("sha256").update(readFileSync(p)).digest("hex");
 const oldHash=hash(oldBin),newHash=hash(newBin);
 assert.notEqual(oldHash,newHash,"distinct binary contents required");
 process.env.AIP_BIN=oldBin; // fixture's existing exact binary selection.
-const {binary,root,run,psql,startFixture,cleanupTemp}=await import("../test-support/service-fixture.mjs");
+const {binary,root,run,psql,startFixture,cleanupTemp}=await import("../../test-support/service-fixture.mjs");
 assert.equal(binary,oldBin);
 assert.equal(run(oldBin,["--version"]), "aip 1.0.0");
 assert.equal(run(newBin,["--version"]), "aip 1.0.0");
