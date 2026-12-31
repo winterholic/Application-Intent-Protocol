@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { lineEdits, renderComparison, summarize, validateUsage } from "../../tools/author-loop/lib.mjs";
+import "./author-loop-arguments.test.mjs";
 import "./author-loop-offline-check.test.mjs"; // The existing verification suite retains live tests and includes local check-stage regressions.
 import "./author-loop-cleanup.test.mjs"; // The same suite includes the controlled cleanup-failure ledger regression.
 

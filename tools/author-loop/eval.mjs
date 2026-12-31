@@ -18,6 +18,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { LEDGER_VERSION, initialRevision, lineEdits, readLedger, renderComparison, sha256, summarize, validateUsage, withLedgerMutation, withRevisionSnapshot, writeLedger } from "./lib.mjs";
 
+import { parseAuthorArgs } from "./arguments.mjs";
+
 const here = dirname(fileURLToPath(import.meta.url));
 export const tasksDir = join(here, "tasks");
 const SDK_ENTRY = resolve(here, "../../product/sdk/index.ts");
@@ -26,11 +28,6 @@ let serviceFixture;
 function fail(message) {
   process.stderr.write(`${message}\n`);
   process.exit(2);
-}
-
-function flag(args, name) {
-  const index = args.indexOf(`--${name}`);
-  return index === -1 ? undefined : args[index + 1];
 }
 
 export function listTasks() {
@@ -154,11 +151,13 @@ function feedback(round) {
 }
 
 async function main(argv) {
-  const [command, ...rest] = argv;
+  let parsed;
+  try { parsed = parseAuthorArgs(argv); } catch (error) { fail(error.message); }
+  const { command, positionals: rest, flags } = parsed;
   if (command === "init") {
     const [task, workspace] = rest;
     if (!task || !workspace) fail("usage: init <task> <workspace> [--agent NAME]");
-    init(task, resolve(workspace), flag(rest, "agent"));
+    init(task, resolve(workspace), flags.agent);
     console.log(JSON.stringify({ ok: true, workspace: resolve(workspace), tasks: listTasks() }));
   } else if (command === "evaluate") {
     if (!rest[0]) fail("usage: evaluate <workspace>");
@@ -170,16 +169,16 @@ async function main(argv) {
     const workspace = rest[0] && resolve(rest[0]);
     if (!workspace) fail("usage: record-usage <workspace> --total N [--input N --output N] --source TEXT");
     const usage = await withLedgerMutation(workspace, (ledger) => {
-      ledger.usage = validateUsage({ input: flag(rest, "input"), output: flag(rest, "output"), total: flag(rest, "total"), source: flag(rest, "source") });
+      ledger.usage = validateUsage({ input: flags.input, output: flags.output, total: flags.total, source: flags.source });
       writeLedger(workspace, ledger);
       return ledger.usage;
     });
     console.log(JSON.stringify({ ok: true, usage }));
   } else if (command === "report") {
-    const workspaces = rest.filter((arg) => !arg.startsWith("--")).map((p) => resolve(p));
+    const workspaces = rest.map((p) => resolve(p));
     if (!workspaces.length) fail("usage: report <workspace>... [--markdown]");
     const summaries = workspaces.map((workspace) => summarize(readLedger(workspace)));
-    console.log(rest.includes("--markdown") ? renderComparison(summaries) : JSON.stringify(summaries, null, 2));
+    console.log(flags.markdown ? renderComparison(summaries) : JSON.stringify(summaries, null, 2));
   } else fail("usage: init | evaluate | record-usage | report");
 }
 

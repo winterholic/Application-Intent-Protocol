@@ -2,6 +2,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { markdownCell } from "./arguments.mjs";
+export { validateUsage } from "./arguments.mjs";
 
 export const LEDGER_VERSION = "aip-author-loop-ledger/1";
 export const sha256 = (text) => createHash("sha256").update(text).digest("hex");
@@ -102,20 +104,6 @@ export function initialRevision(workspace, ledger, fallbackPath) {
   return source;
 }
 
-/** Token usage is a measurement or it is null. A missing counter is never replaced by an estimate. */
-export function validateUsage({ input, output, total, source }) {
-  const integer = (value, name) => {
-    if (value === undefined) return null;
-    if (!/^\d{1,12}$/u.test(String(value))) throw new Error(`${name} must be a non-negative integer`);
-    return Number(value);
-  };
-  const usage = { inputTokens: integer(input, "input"), outputTokens: integer(output, "output"), totalTokens: integer(total, "total") };
-  if (usage.totalTokens === null && usage.inputTokens !== null && usage.outputTokens !== null) usage.totalTokens = usage.inputTokens + usage.outputTokens;
-  if (usage.totalTokens === null) throw new Error("give --total, or both --input and --output");
-  if (typeof source !== "string" || source.trim().length < 3 || source.length > 200) throw new Error("--source must name where the number came from");
-  return { ...usage, source: source.trim(), measured: true };
-}
-
 /** One arm's summary from its ledger. */
 export function summarize(ledger) {
   const rounds = ledger.rounds;
@@ -154,5 +142,5 @@ export function renderComparison(summaries) {
     s.agent ?? "?", s.task, s.succeeded ? "yes" : "no", s.evaluations, s.firstSuccessAtEvaluation ?? "-", s.totalEditLinesFromStart, s.correctionEditLines,
     s.finalScenarios ?? "-", s.tokens ?? "unavailable", s.usage?.source ?? "-",
   ]);
-  return [header, ...rows].map((row, index) => `| ${row.join(" | ")} |${index === 0 ? `\n|${row.map(() => " --- |").join("")}` : ""}`).join("\n");
+  return [header, ...rows].map((row, index) => `| ${row.map(markdownCell).join(" | ")} |${index === 0 ? `\n|${row.map(() => " --- |").join("")}` : ""}`).join("\n");
 }
