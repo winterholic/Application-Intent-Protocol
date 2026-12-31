@@ -1,5 +1,6 @@
 //! Product assembly reuses the validated definition, authorization, SQL and SDK engines.
 mod adapter;
+mod author_output;
 mod brokers;
 mod config_json;
 mod delegation;
@@ -2940,6 +2941,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
                 let module = binding_import.as_deref().ok_or_else(|| error("BAD_SDK_IMPORT", "aggregate sidecar binding import is required"))?;
                 let content = generate(&facts, wire.id_wire(), module, language)
                     .map_err(|reason| error(if reason == "BAD_AGGREGATE_BINDING_IMPORT" { "BAD_SDK_IMPORT" } else { "BINDING_SCOPE" }, reason))?;
+                author_output::ensure_sidecar_output(&out, module, lang)?;
                 write_binding(&file, &out, &content)?;
                 return Ok(
                     json!({"ok":true,"fingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire.id_wire()),"idWire":wire.id_wire().label(),"aggregateSidecarVersion":VERSION,"scope":"local-definition"}),
@@ -2955,6 +2957,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
                 let module = binding_import.as_deref().ok_or_else(|| error("BAD_SDK_IMPORT", "write sidecar binding import is required"))?;
                 let content = generate(&facts, wire.id_wire(), module, &sdk_import, language)
                     .map_err(|reason| error(if reason == "BAD_WRITE_BINDING_IMPORT" { "BAD_SDK_IMPORT" } else { "BINDING_SCOPE" }, reason))?;
+                author_output::ensure_sidecar_output(&out, module, lang)?;
                 write_binding(&file, &out, &content)?;
                 return Ok(
                     json!({"ok":true,"fingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire.id_wire()),"idWire":wire.id_wire().label(),"writeSidecarVersion":VERSION,"scope":"local-definition"}),
