@@ -1814,10 +1814,29 @@ async fn create_row_with_conflict(
             None => CreateAttempt::Conflict,
         });
     }
+    let copy_ranges = values
+        .iter()
+        .filter_map(|(field, value)| match value {
+            Src::Item { path, .. } if facts["resources"][target]["fields"][field].get("encrypted").is_none()
+                && facts["resources"][target]["fieldRead"][field].is_null() =>
+                Some(assignment_range_violation(facts, target, field, "u", path)),
+            _ => None,
+        })
+        .collect::<Result<Vec<_>, Reject>>()?
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+    // Preserve exact existing SQL for creates without an ordinary copied
+    // bounded field. Check actual inserted values, not defaults or literals.
+    let (insert_alias, copy_returning, copy_projection) = if copy_ranges.is_empty() {
+        ("", String::new(), "")
+    } else {
+        (" AS u", format!(", COALESCE(({}), TRUE) AS aip_copy_range_violation", copy_ranges.join(" OR ")), ", aip_copy_range_violation")
+    };
     let audit = if has_id { create_audit_clause(facts, target, caller, knobs, &mut cx)? } else { CreateAudit::default() };
     let sql = if audit.recorded.is_empty() {
         format!(
-            "INSERT INTO {}{insert_cols}{overriding} SELECT {} FROM (SELECT {}{from}) v WHERE {allow} RETURNING {returning}",
+            "INSERT INTO {}{insert_alias}{insert_cols}{overriding} SELECT {} FROM (SELECT {}{from}) v WHERE {allow} RETURNING {returning}{copy_returning}",
             table(target),
             cols.iter().map(|c| format!("v.{c}")).collect::<Vec<_>>().join(", "),
             exprs.join(", ")
@@ -1825,8 +1844,8 @@ async fn create_row_with_conflict(
     } else {
         // The audit row is written by the same statement as the new row: a rejected or rolled back create leaves neither.
         format!(
-            "WITH inserted AS (INSERT INTO {} AS u{insert_cols}{overriding} SELECT {} FROM (SELECT {}{from}) v WHERE {allow} RETURNING u.id{}){} \
-             SELECT id FROM inserted",
+            "WITH inserted AS (INSERT INTO {} AS u{insert_cols}{overriding} SELECT {} FROM (SELECT {}{from}) v WHERE {allow} RETURNING u.id{}{copy_returning}){} \
+             SELECT id{copy_projection} FROM inserted",
             table(target),
             cols.iter().map(|c| format!("v.{c}")).collect::<Vec<_>>().join(", "),
             exprs.join(", "),
@@ -1851,6 +1870,11 @@ async fn create_row_with_conflict(
         if typed_query(tx, &sql, &policy.params.values).await.map_err(|e| write_err("생성 후 인가", e))?.is_empty() {
             return rej("WIRE.FORBIDDEN", "DB 기본값 적용 후 생성 권한 없음");
         }
+    }
+    // Keep both existing create authorization decisions ahead of the result
+    // range verdict; a failed domain check rolls back the row and any audit.
+    if !copy_ranges.is_empty() && rows[0].get::<_, bool>(1) {
+        return rej("WIRE.BAD_VALUE", "복사한 생성 값이 선언된 필드 범위를 벗어남");
     }
     Ok(CreateAttempt::Created(id))
 }
