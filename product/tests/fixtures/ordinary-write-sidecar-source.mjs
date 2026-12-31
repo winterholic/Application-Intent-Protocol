@@ -9,6 +9,11 @@ resource Draft {
  rows read when true
  expose create { allow actor != null; fields title, owner, folder, occurred, link, fallback, priority, memo }
 }
+resource Ticket {
+ fields { id: Id; title: Text; priority: Int(0..5) default database; memo: Text? default database }
+ rows read when true
+ expose create { allow actor != null; fields title, priority, memo }
+}
 resource Plain {
  fields { id: Id; label: Text }
  rows read when true

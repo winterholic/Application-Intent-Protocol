@@ -38,9 +38,10 @@ for(const wire of ["decimal","safe"])test("ordinary write sidecar typed Time/Url
    gen(dir,app,wire,lang,join(dir,"binding-repeat."+ext));assert.deepEqual(readFileSync(join(dir,"binding-repeat."+ext)),bytes);
    if(baseline){gen(dir,app,wire,lang,join(dir,"binding-baseline."+ext),false,baseline);assert.deepEqual(readFileSync(join(dir,"binding-baseline."+ext)),bytes);}
    const generated=readFileSync(join(dir,"write."+ext),"utf8");assert.doesNotMatch(generated,/"Plain"|"Hidden"/);
+   if(lang==="python")ok(invoke("python3",["-c","import ast,sys; ast.parse(open(sys.argv[1]).read(), feature_version=(3,9))",join(dir,"write.py")],dir));
   }
   const tsPrelude=`import {connect} from ${JSON.stringify(sdk)};\nimport {contract} from "./binding.ts";\nimport type {Id} from "./binding.ts";\nimport {createOrdinary} from "./write.ts";\nconst c=connect("http://aip.test",null,contract);\ndeclare const owner:Id<"Editor">;declare const folder:Id<"Folder">;\n`;
-  const tsGood=`createOrdinary(c,{create:"Draft",values:{title:"x",owner,occurred:"2026-12-31T03:00:00Z",link:"https://example.test",fallback:null}});\ncreateOrdinary(c,{create:"Draft",values:{title:"x",owner,folder,occurred:"2026-12-31T03:00:00Z",link:"https://example.test",priority:3,memo:null}},{key:"ordinary"});\n`;
+  const tsGood=`createOrdinary(c,{create:"Draft",values:{title:"x",owner,occurred:"2026-12-31T03:00:00Z",link:"https://example.test",fallback:null}});\ncreateOrdinary(c,{create:"Draft",values:{title:"x",owner,folder,occurred:"2026-12-31T03:00:00Z",link:"https://example.test",priority:3,memo:null}},{key:"ordinary"});\ncreateOrdinary(c,{create:"Ticket",values:{title:"omitted"}});\ncreateOrdinary(c,{create:"Ticket",values:{title:"explicit",priority:0,memo:null}});\n`;
   const tsBad=[
     'createOrdinary(c,{create:"Draft",values:{owner,occurred:"2026-12-31T03:00:00Z",link:"https://example.test"}});',
     'createOrdinary(c,{create:"Draft",values:{title:"x",owner,link:"https://example.test"}});',
@@ -49,19 +50,26 @@ for(const wire of ["decimal","safe"])test("ordinary write sidecar typed Time/Url
     'createOrdinary(c,{create:"Draft",values:{title:"x",owner,occurred:"2026-12-31T03:00:00Z",link:"https://example.test",priority:null}});',
     'createOrdinary(c,{create:"Draft",values:{title:"x",owner:folder,occurred:"2026-12-31T03:00:00Z",link:"https://example.test"}});',
     'createOrdinary(c,{create:"Draft",values:{title:"x",owner,occurred:"2026-12-31T03:00:00Z",link:"https://example.test",bogus:true}});',
-    'createOrdinary(c,{create:"Plain",values:{label:"x"}});'
+    'createOrdinary(c,{create:"Plain",values:{label:"x"}});',
+    'createOrdinary(c,{create:"Ticket",values:{priority:3}});',
+    'createOrdinary(c,{create:"Ticket",values:{title:"x",priority:null}});',
+    'createOrdinary(c,{create:"Ticket",values:{title:"x",priority:"3"}});'
   ];
   writeFileSync(join(dir,"ok.ts"),tsPrelude+tsGood);
   writeFileSync(join(dir,"bad.ts"),tsPrelude+tsBad.join("\n")+"\n");
   const args=["--noEmit","--strict","--target","esnext","--module","nodenext","--moduleResolution","nodenext","--allowImportingTsExtensions","--skipLibCheck","--pretty","false","--typeRoots",typeRoots];
   ok(invoke(tsc,[...args,"ok.ts"],dir));
+  writeFileSync(join(dir,"base-omission.ts"),tsPrelude+'c.bundle({atomic:[{create:"Ticket",values:{title:"omitted"}}]});\n');
+  const baseOmit=invoke(tsc,[...args,"base-omission.ts"],dir);assert.notEqual(baseOmit.status,0);assert.match(baseOmit.stdout,/priority/);
   const tsNegative=invoke(tsc,[...args,"bad.ts"],dir);assert.notEqual(tsNegative.status,0);
-  const lines=[...tsNegative.stdout.matchAll(/^bad\.ts\((\d+),\d+\): error:/gm)].map(m=>Number(m[1]));
+  const lines=[...tsNegative.stdout.matchAll(/^bad\.ts\((\d+),\d+\): error TS\d+:/gm)].map(m=>Number(m[1]));
   assert.deepEqual([...new Set(lines)].sort((a,b)=>a-b),tsBad.map((_,i)=>tsPrelude.split("\n").length+i),tsNegative.stdout);
   const pyPrelude=`from aip_sdk import Client\nfrom binding import EditorId, FolderId\nfrom write import create_ordinary\ndef probe(c: Client, owner: EditorId, folder: FolderId) -> None:\n`;
   const pyGood=[
     'create_ordinary(c,{"create":"Draft","values":{"title":"x","owner":owner,"occurred":"2026-12-31T03:00:00Z","link":"https://example.test","fallback":None}})',
-    'create_ordinary(c,{"create":"Draft","values":{"title":"x","owner":owner,"folder":folder,"occurred":"2026-12-31T03:00:00Z","link":"https://example.test","priority":3,"memo":None}},key="ordinary")'
+    'create_ordinary(c,{"create":"Draft","values":{"title":"x","owner":owner,"folder":folder,"occurred":"2026-12-31T03:00:00Z","link":"https://example.test","priority":3,"memo":None}},key="ordinary")',
+    'create_ordinary(c,{"create":"Ticket","values":{"title":"omitted"}})',
+    'create_ordinary(c,{"create":"Ticket","values":{"title":"explicit","priority":0,"memo":None}})'
   ];
   const pyBad=[
     'create_ordinary(c,{"create":"Draft","values":{"owner":owner,"occurred":"2026-12-31T03:00:00Z","link":"https://example.test"}})',
@@ -71,13 +79,18 @@ for(const wire of ["decimal","safe"])test("ordinary write sidecar typed Time/Url
     'create_ordinary(c,{"create":"Draft","values":{"title":"x","owner":owner,"occurred":"2026-12-31T03:00:00Z","link":"https://example.test","priority":None}})',
     'create_ordinary(c,{"create":"Draft","values":{"title":"x","owner":folder,"occurred":"2026-12-31T03:00:00Z","link":"https://example.test"}})',
     'create_ordinary(c,{"create":"Draft","values":{"title":"x","owner":owner,"occurred":"2026-12-31T03:00:00Z","link":"https://example.test","bogus":True}})',
-    'create_ordinary(c,{"create":"Plain","values":{"label":"x"}})'
+    'create_ordinary(c,{"create":"Plain","values":{"label":"x"}})',
+    'create_ordinary(c,{"create":"Ticket","values":{"priority":3}})',
+    'create_ordinary(c,{"create":"Ticket","values":{"title":"x","priority":None}})',
+    'create_ordinary(c,{"create":"Ticket","values":{"title":"x","priority":"3"}})'
   ];
   writeFileSync(join(dir,"ok.py"),pyPrelude+pyGood.map(x=>"    "+x).join("\n")+"\n");
   writeFileSync(join(dir,"bad.py"),pyPrelude+pyBad.map(x=>"    "+x).join("\n")+"\n");
   const pyargs=[...mypy.slice(1),"--strict","--follow-imports=silent","--no-incremental","--cache-dir",join(dir,"mypy-cache")];
   const pyenv={MYPYPATH:pythonSdk};
   ok(invoke(mypy[0],[...pyargs,"binding.py","write.py","ok.py"],dir,pyenv));
+  writeFileSync(join(dir,"base_omission.py"),'from aip_sdk import Client\nfrom binding import create_ticket\ndef probe(c: Client) -> None:\n    create_ticket(c,{"title":"omitted"})\n');
+  const pyBaseOmit=invoke(mypy[0],[...pyargs,"base_omission.py"],dir,pyenv);assert.equal(pyBaseOmit.status,1);assert.match(pyBaseOmit.stdout,/priority/);
   const pyNegative=invoke(mypy[0],[...pyargs,"bad.py"],dir,pyenv);assert.equal(pyNegative.status,1,pyNegative.stdout+pyNegative.stderr);
   const pyLines=[...pyNegative.stdout.matchAll(/^bad\.py:(\d+): error:/gm)].map(m=>Number(m[1]));
   assert.deepEqual([...new Set(pyLines)].sort((a,b)=>a-b),pyBad.map((_,i)=>pyPrelude.split("\n").length+i),pyNegative.stdout);
