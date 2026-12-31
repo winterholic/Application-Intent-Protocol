@@ -8,6 +8,7 @@ pub mod aggregate_sidecar;
 pub mod canonical;
 pub mod compatibility;
 pub mod compatibility_manifest;
+pub mod compose_sidecar;
 pub mod public_catalog;
 mod python;
 pub mod window_sidecar;
