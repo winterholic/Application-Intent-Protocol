@@ -3523,7 +3523,9 @@ async fn compose_exec(
                     let a_col = column(facts, res, sr["actorField"].as_str().unwrap()).unwrap();
                     let b_col = column(facts, res, sr["by"].as_str().unwrap()).unwrap();
                     let mut cx = Ctx::new(facts, caller.actor_id, &caller.now);
-                    let pa = cx.params.bind(caller.actor_id.map(|x| x.to_string()), "bigint");
+                    // Resolve the actor through the same typed identity expression as ordinary policies:
+                    // a UUID actor has an internal bigint handle but a UUID business reference.
+                    let pa = cx.value(&json!({"path":{"root":"actor","segs":[]}}), &Env::default()).map_err(internal)?;
                     let pb = cx.params.bind(scopes[0].clone(), "text");
                     let sql = format!("SELECT t.id FROM {} t WHERE t.{a_col} = {pa} AND t.{b_col}::text = {pb}", table(res));
                     let params = cx.params.values.clone();
