@@ -107,6 +107,7 @@ jobs:
           product/tests/ordinary-derived-aggregate-pages-native.test.mjs
           product/tests/ordinary-write-sidecar-native.test.mjs
           product/tests/ordinary-window-sidecar-native.test.mjs
+          product/tests/ordinary-compose-sidecar-native.test.mjs
           product/tests/ordinary-counter-int8-native.test.mjs
           product/tests/ordinary-adopted-read-ranges-native.test.mjs
           product/tests/ordinary-reference-publication-native.test.mjs

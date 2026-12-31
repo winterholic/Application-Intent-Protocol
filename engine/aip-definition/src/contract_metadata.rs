@@ -60,6 +60,14 @@ pub fn reference_identity_kind(facts: &Value, ty: &str) -> &'static str {
     reference_target(ty).map_or("bigint", |r| identity_kind(facts, r))
 }
 
+/// Exact normalized-facts source assignment used by ordinary compose. Do not
+/// replace this with TS/Python primitive equality: e.g. Time and Url are both
+/// strings but are not interchangeable. Ref and Id retain their exact facts
+/// types; a nullable source cannot be assigned to a non-null target.
+pub fn compose_source_assignable(source: &str, target: &str) -> bool {
+    source.trim_end_matches('?') == target.trim_end_matches('?') && (!source.ends_with('?') || target.ends_with('?'))
+}
+
 /// 서버가 정하는 묶음·조합 크기 상한. 실행기(`spike-v3-write`)가 강제하고 생성 계약이 같은 값을 싣는다.
 pub mod write_limits {
     /// 묶음 하나가 담을 수 있는 연산 수. 커밋 시점 검사와 잠금이 연산 수만큼 늘기 때문이다.
@@ -74,6 +82,35 @@ pub mod write_limits {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn compose_source_assignability_is_exact_old_decision() {
+        let types = [
+            "Text",
+            "Email",
+            "Url",
+            "Time",
+            "Date",
+            "Int",
+            "Bool",
+            "Decimal<8,2>",
+            "Decimal<10,2>",
+            "Enum<State>",
+            "Ref<Book>",
+            "Id<Book>",
+            "Ref<Shelf>",
+            "Json",
+            "List<Int,3>",
+            "Other",
+        ];
+        let variants = types.into_iter().flat_map(|base| [base.to_owned(), format!("{base}?")]).collect::<Vec<_>>();
+        for source in &variants {
+            for target in &variants {
+                let old_refusal = source.trim_end_matches('?') != target.trim_end_matches('?') || (source.ends_with('?') && !target.ends_with('?'));
+                assert_eq!(compose_source_assignable(source, target), !old_refusal, "{source} -> {target}");
+            }
+        }
+    }
 
     #[test]
     fn shared_metadata_preserves_existing_identity_and_wire_labels() {
