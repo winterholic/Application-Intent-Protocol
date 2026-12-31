@@ -1,0 +1,1761 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "case_id": "public-quorum",
+      "phase": "initial",
+      "mode": "native",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "CREATED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 0,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              }
+            ],
+            "history": [],
+            "event_count": 1
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r2",
+          "code": "REVIEWED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "birch",
+                "order": 1
+              }
+            ],
+            "event_count": 2
+          },
+          "reviews": null,
+          "review_id": "r-review2",
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r3",
+          "code": "REPLAYED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "birch",
+                "order": 1
+              }
+            ],
+            "event_count": 2
+          },
+          "reviews": null,
+          "review_id": "r-review2",
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r4",
+          "code": "READ_APPLICATION",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "birch",
+                "order": 1
+              }
+            ],
+            "event_count": 2
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r5",
+          "code": "REVIEWED",
+          "application": {
+            "application_id": "grant",
+            "state": "CONFIRMED",
+            "completed_reviews": 2,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "birch",
+                "order": 1
+              },
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 2
+              }
+            ],
+            "event_count": 3
+          },
+          "reviews": null,
+          "review_id": "r-review1",
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r6",
+          "code": "READ_APPLICATION",
+          "application": {
+            "application_id": "grant",
+            "state": "CONFIRMED",
+            "completed_reviews": 2,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "birch",
+                "order": 1
+              },
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 2
+              }
+            ],
+            "event_count": 3
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        }
+      ]
+    },
+    {
+      "case_id": "public-quorum",
+      "phase": "initial",
+      "mode": "integration",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "CREATED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 0,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              }
+            ],
+            "history": [],
+            "event_count": 1
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r2",
+          "code": "REVIEWED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "birch",
+                "order": 1
+              }
+            ],
+            "event_count": 2
+          },
+          "reviews": null,
+          "review_id": "r-review2",
+          "resumed_steps": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r3",
+          "code": "REPLAYED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "birch",
+                "order": 1
+              }
+            ],
+            "event_count": 2
+          },
+          "reviews": null,
+          "review_id": "r-review2",
+          "resumed_steps": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r4",
+          "code": "READ_APPLICATION",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "birch",
+                "order": 1
+              }
+            ],
+            "event_count": 2
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r5",
+          "code": "REVIEWED",
+          "application": {
+            "application_id": "grant",
+            "state": "CONFIRMED",
+            "completed_reviews": 2,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "birch",
+                "order": 1
+              },
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 2
+              }
+            ],
+            "event_count": 3
+          },
+          "reviews": null,
+          "review_id": "r-review1",
+          "resumed_steps": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r6",
+          "code": "READ_APPLICATION",
+          "application": {
+            "application_id": "grant",
+            "state": "CONFIRMED",
+            "completed_reviews": 2,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "birch",
+                "order": 1
+              },
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 2
+              }
+            ],
+            "event_count": 3
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": 200
+        }
+      ]
+    },
+    {
+      "case_id": "public-reassign",
+      "phase": "change1",
+      "mode": "native",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "CREATED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 0,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              }
+            ],
+            "history": [],
+            "event_count": 1
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r2",
+          "code": "REVIEWED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              }
+            ],
+            "event_count": 2
+          },
+          "reviews": null,
+          "review_id": "r-review1",
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r3",
+          "code": "REASSIGNED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "cedar",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              }
+            ],
+            "event_count": 3
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r4",
+          "code": "READ_REVIEWS",
+          "application": null,
+          "reviews": [
+            {
+              "step_id": "first",
+              "reviewer": "amber",
+              "due_tick": 4,
+              "completed": true,
+              "review_id": "r-review1",
+              "resumed": false
+            },
+            {
+              "step_id": "second",
+              "reviewer": "cedar",
+              "due_tick": 9,
+              "completed": false,
+              "review_id": null,
+              "resumed": false
+            }
+          ],
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r5",
+          "code": "ASSIGNMENT_MISMATCH",
+          "application": null,
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r6",
+          "code": "REVIEWED",
+          "application": {
+            "application_id": "grant",
+            "state": "CONFIRMED",
+            "completed_reviews": 2,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "cedar",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              },
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "cedar",
+                "order": 2
+              }
+            ],
+            "event_count": 4
+          },
+          "reviews": null,
+          "review_id": "r-review2",
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r7",
+          "code": "READ_APPLICATION",
+          "application": {
+            "application_id": "grant",
+            "state": "CONFIRMED",
+            "completed_reviews": 2,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "cedar",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              },
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "cedar",
+                "order": 2
+              }
+            ],
+            "event_count": 4
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        }
+      ]
+    },
+    {
+      "case_id": "public-reassign",
+      "phase": "change1",
+      "mode": "integration",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "CREATED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 0,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              }
+            ],
+            "history": [],
+            "event_count": 1
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r2",
+          "code": "REVIEWED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              }
+            ],
+            "event_count": 2
+          },
+          "reviews": null,
+          "review_id": "r-review1",
+          "resumed_steps": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r3",
+          "code": "REASSIGNED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "cedar",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              }
+            ],
+            "event_count": 3
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r4",
+          "code": "READ_REVIEWS",
+          "application": null,
+          "reviews": [
+            {
+              "step_id": "first",
+              "reviewer": "amber",
+              "due_tick": 4,
+              "completed": true,
+              "review_id": "r-review1",
+              "resumed": false
+            },
+            {
+              "step_id": "second",
+              "reviewer": "cedar",
+              "due_tick": 9,
+              "completed": false,
+              "review_id": null,
+              "resumed": false
+            }
+          ],
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r5",
+          "code": "ASSIGNMENT_MISMATCH",
+          "application": null,
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": 409
+        },
+        {
+          "request_id": "r6",
+          "code": "REVIEWED",
+          "application": {
+            "application_id": "grant",
+            "state": "CONFIRMED",
+            "completed_reviews": 2,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "cedar",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              },
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "cedar",
+                "order": 2
+              }
+            ],
+            "event_count": 4
+          },
+          "reviews": null,
+          "review_id": "r-review2",
+          "resumed_steps": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r7",
+          "code": "READ_APPLICATION",
+          "application": {
+            "application_id": "grant",
+            "state": "CONFIRMED",
+            "completed_reviews": 2,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "cedar",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              },
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "cedar",
+                "order": 2
+              }
+            ],
+            "event_count": 4
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": 200
+        }
+      ]
+    },
+    {
+      "case_id": "public-restart",
+      "phase": "change2",
+      "mode": "native",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "CREATED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 0,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              }
+            ],
+            "history": [],
+            "event_count": 1
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r2",
+          "code": "REVIEWED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              }
+            ],
+            "event_count": 2
+          },
+          "reviews": null,
+          "review_id": "r-review1",
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r3",
+          "code": "CLOCK_ADVANCED",
+          "application": null,
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r4",
+          "code": "RESUMED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              }
+            ],
+            "event_count": 2
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": [],
+          "http_status": null
+        },
+        {
+          "request_id": "r5",
+          "code": "RESTARTED",
+          "application": null,
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r6",
+          "code": "CLOCK_ADVANCED",
+          "application": null,
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r7",
+          "code": "RESUMED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": true
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              }
+            ],
+            "event_count": 3
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": [
+            "second"
+          ],
+          "http_status": null
+        },
+        {
+          "request_id": "r8",
+          "code": "RESTARTED",
+          "application": null,
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r9",
+          "code": "RESUMED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": true
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              }
+            ],
+            "event_count": 3
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": [],
+          "http_status": null
+        },
+        {
+          "request_id": "r10",
+          "code": "READ_APPLICATION",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": true
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              }
+            ],
+            "event_count": 3
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r11",
+          "code": "REVIEWED",
+          "application": {
+            "application_id": "grant",
+            "state": "CONFIRMED",
+            "completed_reviews": 2,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": true
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              },
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "birch",
+                "order": 2
+              }
+            ],
+            "event_count": 4
+          },
+          "reviews": null,
+          "review_id": "r-review2",
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r12",
+          "code": "RESTARTED",
+          "application": null,
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r13",
+          "code": "READ_APPLICATION",
+          "application": {
+            "application_id": "grant",
+            "state": "CONFIRMED",
+            "completed_reviews": 2,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": true
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              },
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "birch",
+                "order": 2
+              }
+            ],
+            "event_count": 4
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        }
+      ]
+    },
+    {
+      "case_id": "public-restart",
+      "phase": "change2",
+      "mode": "integration",
+      "observations": [
+        {
+          "request_id": "r1",
+          "code": "CREATED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 0,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              }
+            ],
+            "history": [],
+            "event_count": 1
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r2",
+          "code": "REVIEWED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              }
+            ],
+            "event_count": 2
+          },
+          "reviews": null,
+          "review_id": "r-review1",
+          "resumed_steps": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r3",
+          "code": "CLOCK_ADVANCED",
+          "application": null,
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r4",
+          "code": "RESUMED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": false
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              }
+            ],
+            "event_count": 2
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": [],
+          "http_status": null
+        },
+        {
+          "request_id": "r5",
+          "code": "RESTARTED",
+          "application": null,
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r6",
+          "code": "CLOCK_ADVANCED",
+          "application": null,
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r7",
+          "code": "RESUMED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": true
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              }
+            ],
+            "event_count": 3
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": [
+            "second"
+          ],
+          "http_status": null
+        },
+        {
+          "request_id": "r8",
+          "code": "RESTARTED",
+          "application": null,
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r9",
+          "code": "RESUMED",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": true
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              }
+            ],
+            "event_count": 3
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": [],
+          "http_status": null
+        },
+        {
+          "request_id": "r10",
+          "code": "READ_APPLICATION",
+          "application": {
+            "application_id": "grant",
+            "state": "PENDING",
+            "completed_reviews": 1,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": false,
+                "review_id": null,
+                "resumed": true
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              }
+            ],
+            "event_count": 3
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": 200
+        },
+        {
+          "request_id": "r11",
+          "code": "REVIEWED",
+          "application": {
+            "application_id": "grant",
+            "state": "CONFIRMED",
+            "completed_reviews": 2,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": true
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              },
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "birch",
+                "order": 2
+              }
+            ],
+            "event_count": 4
+          },
+          "reviews": null,
+          "review_id": "r-review2",
+          "resumed_steps": null,
+          "http_status": 201
+        },
+        {
+          "request_id": "r12",
+          "code": "RESTARTED",
+          "application": null,
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": null
+        },
+        {
+          "request_id": "r13",
+          "code": "READ_APPLICATION",
+          "application": {
+            "application_id": "grant",
+            "state": "CONFIRMED",
+            "completed_reviews": 2,
+            "steps": [
+              {
+                "step_id": "first",
+                "reviewer": "amber",
+                "due_tick": 4,
+                "completed": true,
+                "review_id": "r-review1",
+                "resumed": false
+              },
+              {
+                "step_id": "second",
+                "reviewer": "birch",
+                "due_tick": 9,
+                "completed": true,
+                "review_id": "r-review2",
+                "resumed": true
+              }
+            ],
+            "history": [
+              {
+                "review_id": "r-review1",
+                "step_id": "first",
+                "reviewer": "amber",
+                "order": 1
+              },
+              {
+                "review_id": "r-review2",
+                "step_id": "second",
+                "reviewer": "birch",
+                "order": 2
+              }
+            ],
+            "event_count": 4
+          },
+          "reviews": null,
+          "review_id": null,
+          "resumed_steps": null,
+          "http_status": 200
+        }
+      ]
+    }
+  ]
+}

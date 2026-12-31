@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "domain": "S07",
+  "status": "PUBLIC_PILOT_SPECIFICATION_NOT_APPROVED",
+  "title": "Community center grant review workflow",
+  "modes": {"native": "Ordinary native application API, normalized observations.", "integration": "Specified external HTTP contract; capture actual observed status in a future implementation run."},
+  "registered_assertions": ["S07.initial.native.01", "S07.initial.integration.01", "S07.change1.native.01", "S07.change1.integration.01", "S07.change2.native.01", "S07.change2.integration.01"],
+  "fixture": {
+    "state": "Per case, start with no applications, a nonnegative integer logical clock_start, an empty event journal. Each application contains exactly two distinct stable review step IDs, assigned reviewer labels and nonnegative due_tick. Identifiers are nonempty ASCII letters/digits/hyphen/underscore.",
+    "labels": "Reviewer labels are fictional business data, not credentials or permission. Assignment match is a workflow data rule only; no actual authorization, identity provider or role enforcement. Quorum counts distinct completed steps, not distinct labels; steps may complete in either order.",
+    "journal": "Committed create, review, reassignment and due-resume events are appended. Test fixture restart discards materialized views and reconstructs solely from a serialized journal; logical clock is supplied by harness and retained. No actual durable database, process crash, Worker, scheduling or property of real provider.",
+    "due": "Due tick affects resume harness operation only; direct review completion is a separate ordinary operation. No real clock or background task. Only pending, not-previously-resumed steps with due_tick <= harness tick resume, in step ID order."
+  },
+  "phases": {
+    "initial": "Create an application with two assigned review steps. Completed review records maintain step identity, reviewer label and actual completion order. Two distinct completed steps confirm the application. Review submission replay never advances quorum twice; refused submissions leave journal and view unchanged.",
+    "change1": "Retain initial behavior and reassign pending review step before completion. Completed history/assignee cannot change; same pending assignee replays without a journal event. Reviewer labels on future reviews must match the current assigned label as an ordinary domain rule.",
+    "change2": "Retain prior behavior. Logical harness advances and restarts fixture; rebuild views from journal. Resume due pending steps once (explicit harness action) even across repeated restarts; no resumed marker for completed steps and no quorum change until review completion."
+  },
+  "actions": {
+    "create": {"fields": ["application_id", "steps"], "http": {"method": "POST", "path": "/applications"}, "rule": "Exactly two steps with step_id, reviewer, due_tick. Same application ID and order-sensitive exact original body replays existing view; conflicting body STATE_CONFLICT."},
+    "review": {"fields": ["application_id", "step_id", "review_id", "reviewer"], "http": {"method": "POST", "path": "/applications/{application_id}/reviews"}, "rule": "Review ID scoped per application. Repeated exact review ID/body replays same receipt, conflicting body STATE_CONFLICT. Unknown application/step NOT_FOUND; completed step STATE_CONFLICT; mismatched business assignee ASSIGNMENT_MISMATCH. Successful review records actual completion order, advances quorum once."},
+    "reassign": {"fields": ["application_id", "step_id", "reviewer"], "http": {"method": "PATCH", "path": "/reviews/{step_id}/assignee"}, "rule": "Only change1/change2; application_id identifies parent. Unknown application/step NOT_FOUND; completed step STATE_CONFLICT. Same assignment REPLAYED, no event; different assignment modifies only pending step."},
+    "read_application": {"fields": ["application_id"], "http": {"method": "GET", "path": "/applications/{application_id}"}, "rule": "Return current application or NOT_FOUND."},
+    "read_reviews": {"fields": ["application_id"], "http": {"method": "GET", "path": "/reviews?application_id={application_id}"}, "rule": "Return current review step views sorted by ASCII step id or NOT_FOUND."},
+    "advance_clock": {"fields": ["ticks"], "http": null, "rule": "Harness only. Advance logical clock by nonnegative integer."},
+    "restart": {"fields": [], "http": null, "rule": "Only change2 harness. Rebuild views from serialized committed journal; no new event."},
+    "resume_due": {"fields": ["application_id"], "http": null, "rule": "Only change2 harness. Unknown application NOT_FOUND. Mark each due, incomplete, not-previously-resumed step once; return list of newly resumed step IDs, even if empty. No real Worker/HTTP invocation."}
+  },
+  "codes": {"CREATED": 201, "REVIEWED": 201, "REASSIGNED": 200, "REPLAYED": 200, "READ_APPLICATION": 200, "READ_REVIEWS": 200, "NOT_FOUND": 404, "STATE_CONFLICT": 409, "ASSIGNMENT_MISMATCH": 409, "UNSUPPORTED_OPERATION": 405, "CLOCK_ADVANCED": null, "RESTARTED": null, "RESUMED": null},
+  "observation": {
+    "input": "schema_version=1, cases array with case_id, phase, clock_start, operations exact request_id/kind/action fields. Public well-formed fixture only.",
+    "output": "schema_version=1, cases array with case_id, phase, mode, observations, one exact observation per operation in order.",
+    "fields": ["request_id", "code", "application", "reviews", "review_id", "resumed_steps", "http_status"],
+    "application_fields": ["application_id", "state", "completed_reviews", "steps", "history", "event_count"],
+    "step_fields": ["step_id", "reviewer", "due_tick", "completed", "review_id", "resumed"],
+    "history_fields": ["review_id", "step_id", "reviewer", "order"],
+    "body": "Successful create/review/reassign/read_application/replay/resume_due return application; read_reviews returns sorted step array. Only successful/replayed review returns review_id; only RESUMED returns list of newly resumed step IDs. Refusal or harness clock/restart returns null data. Application event_count is its exact committed journal count. Native http_status always null; integration expected status for application actions and null for all harness actions regardless of result."
+  },
+  "limits": "Public draft assumptions only. No actual authorization/Worker/restart durability, real process/provider/API, hidden held-out test, application execution, model comparison or release claim. Reviewer must independently adjudicate and seal real benchmark inputs before use."
+}

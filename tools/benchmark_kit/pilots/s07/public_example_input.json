@@ -1,0 +1,215 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "case_id": "public-quorum",
+      "phase": "initial",
+      "clock_start": 0,
+      "operations": [
+        {
+          "request_id": "r1",
+          "kind": "create",
+          "application_id": "grant",
+          "steps": [
+            {
+              "step_id": "first",
+              "reviewer": "amber",
+              "due_tick": 4
+            },
+            {
+              "step_id": "second",
+              "reviewer": "birch",
+              "due_tick": 9
+            }
+          ]
+        },
+        {
+          "request_id": "r2",
+          "kind": "review",
+          "application_id": "grant",
+          "step_id": "second",
+          "review_id": "r-review2",
+          "reviewer": "birch"
+        },
+        {
+          "request_id": "r3",
+          "kind": "review",
+          "application_id": "grant",
+          "step_id": "second",
+          "review_id": "r-review2",
+          "reviewer": "birch"
+        },
+        {
+          "request_id": "r4",
+          "kind": "read_application",
+          "application_id": "grant"
+        },
+        {
+          "request_id": "r5",
+          "kind": "review",
+          "application_id": "grant",
+          "step_id": "first",
+          "review_id": "r-review1",
+          "reviewer": "amber"
+        },
+        {
+          "request_id": "r6",
+          "kind": "read_application",
+          "application_id": "grant"
+        }
+      ]
+    },
+    {
+      "case_id": "public-reassign",
+      "phase": "change1",
+      "clock_start": 0,
+      "operations": [
+        {
+          "request_id": "r1",
+          "kind": "create",
+          "application_id": "grant",
+          "steps": [
+            {
+              "step_id": "first",
+              "reviewer": "amber",
+              "due_tick": 4
+            },
+            {
+              "step_id": "second",
+              "reviewer": "birch",
+              "due_tick": 9
+            }
+          ]
+        },
+        {
+          "request_id": "r2",
+          "kind": "review",
+          "application_id": "grant",
+          "step_id": "first",
+          "review_id": "r-review1",
+          "reviewer": "amber"
+        },
+        {
+          "request_id": "r3",
+          "kind": "reassign",
+          "application_id": "grant",
+          "step_id": "second",
+          "reviewer": "cedar"
+        },
+        {
+          "request_id": "r4",
+          "kind": "read_reviews",
+          "application_id": "grant"
+        },
+        {
+          "request_id": "r5",
+          "kind": "review",
+          "application_id": "grant",
+          "step_id": "second",
+          "review_id": "wrong",
+          "reviewer": "birch"
+        },
+        {
+          "request_id": "r6",
+          "kind": "review",
+          "application_id": "grant",
+          "step_id": "second",
+          "review_id": "r-review2",
+          "reviewer": "cedar"
+        },
+        {
+          "request_id": "r7",
+          "kind": "read_application",
+          "application_id": "grant"
+        }
+      ]
+    },
+    {
+      "case_id": "public-restart",
+      "phase": "change2",
+      "clock_start": 0,
+      "operations": [
+        {
+          "request_id": "r1",
+          "kind": "create",
+          "application_id": "grant",
+          "steps": [
+            {
+              "step_id": "first",
+              "reviewer": "amber",
+              "due_tick": 4
+            },
+            {
+              "step_id": "second",
+              "reviewer": "birch",
+              "due_tick": 9
+            }
+          ]
+        },
+        {
+          "request_id": "r2",
+          "kind": "review",
+          "application_id": "grant",
+          "step_id": "first",
+          "review_id": "r-review1",
+          "reviewer": "amber"
+        },
+        {
+          "request_id": "r3",
+          "kind": "advance_clock",
+          "ticks": 8
+        },
+        {
+          "request_id": "r4",
+          "kind": "resume_due",
+          "application_id": "grant"
+        },
+        {
+          "request_id": "r5",
+          "kind": "restart"
+        },
+        {
+          "request_id": "r6",
+          "kind": "advance_clock",
+          "ticks": 1
+        },
+        {
+          "request_id": "r7",
+          "kind": "resume_due",
+          "application_id": "grant"
+        },
+        {
+          "request_id": "r8",
+          "kind": "restart"
+        },
+        {
+          "request_id": "r9",
+          "kind": "resume_due",
+          "application_id": "grant"
+        },
+        {
+          "request_id": "r10",
+          "kind": "read_application",
+          "application_id": "grant"
+        },
+        {
+          "request_id": "r11",
+          "kind": "review",
+          "application_id": "grant",
+          "step_id": "second",
+          "review_id": "r-review2",
+          "reviewer": "birch"
+        },
+        {
+          "request_id": "r12",
+          "kind": "restart"
+        },
+        {
+          "request_id": "r13",
+          "kind": "read_application",
+          "application_id": "grant"
+        }
+      ]
+    }
+  ]
+}
