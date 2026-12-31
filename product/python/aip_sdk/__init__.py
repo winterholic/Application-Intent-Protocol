@@ -2028,17 +2028,17 @@ def _privacy_purpose(value: Any) -> str:
 
 
 def _privacy_receipt(path: str, reply: dict[str, Any]) -> dict[str, Any]:
-    def invalid():
+    def invalid() -> NoReturn:
         raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid privacy receipt", _request_id(reply), _retry(reply))
 
-    def purpose(value):
+    def purpose(value: object) -> bool:
         return isinstance(value, str) and _PRIVACY_NAME.fullmatch(value) is not None
 
-    def text(value, limit):
+    def text(value: object, limit: int) -> bool:
         return (isinstance(value, str) and bool(value) and _unicode_scalar_text(value)
                 and len(value.encode("utf-8")) <= limit and not any(ord(c) < 0x20 for c in value))
 
-    def integer(value, minimum, maximum):
+    def integer(value: object, minimum: int, maximum: int) -> bool:
         return type(value) is int and minimum <= value <= maximum
 
     if path == "/verify/start":
@@ -2072,14 +2072,14 @@ def _privacy_receipt(path: str, reply: dict[str, Any]) -> dict[str, Any]:
 
 
 def _erase_receipt(reply: dict[str, Any], require_complete: bool) -> dict[str, Any]:
-    def invalid():
+    def invalid() -> NoReturn:
         raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid erase receipt", _request_id(reply), _retry(reply))
 
-    def stamp(value):
+    def stamp(value: object) -> bool:
         return (isinstance(value, str) and bool(value) and _unicode_scalar_text(value)
                 and len(value.encode("utf-8")) <= 128 and not any(ord(c) < 0x20 for c in value))
 
-    def safe_integer(value):
+    def safe_integer(value: object) -> bool:
         return type(value) is int and abs(value) <= (1 << 53) - 1
 
     request = reply.get("request")
