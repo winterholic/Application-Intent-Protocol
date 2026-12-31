@@ -68,6 +68,19 @@ aip service gen "$app" --wire decimal --lang python --out "$out/bindings.py"
 printf 'Generated bindings: %s\n' "$out"
 ```
 
+일반 standalone 집계의 입력 타입·필터를 애플리케이션에 다시 정의할 필요가 없다. 기존 전체 binding과 별도로 선택적인 local helper를 생성한다. 기존 출력 파일·공개 지문은 바뀌지 않는다. 같은 wire와 정의로 생성한 binding의 실제 import 경로를 지정한다.
+
+```sh
+out=$(mktemp -d)
+app=product/examples/calibration-authoring/app.aip
+aip service gen "$app" --wire decimal --lang ts --out "$out/bindings.ts"
+aip service gen "$app" --wire decimal --lang ts --out "$out/aggregates.ts" --aggregate-requests --binding-import ./bindings.ts
+aip service gen "$app" --wire decimal --lang python --out "$out/bindings.py"
+aip service gen "$app" --wire decimal --lang python --out "$out/aggregates.py" --aggregate-requests --binding-import bindings
+```
+
+TypeScript에서는 생성된 `aggregateInteger(client, { aggregate: "Measurement.completedCount", input: { stationId: "1" } })`를, Python에서는 `aggregate_integer(client, {"aggregate": "Measurement.completedCount", "input": {"stationId": bindings.StationId("1")}})`를 사용한다. 두 helper는 기존 SDK 연결을 받으므로 서버 호출·정확한 결과 처리·오류는 계속 기존 SDK가 담당한다. [생성 sidecar의 입력/결과 타입과 제약](SDK.md#optional-typed-aggregate-request-sidecar)을 참고한다.
+
 정의 변경 뒤 `aip service diff NEW_DEFINITION --against OLD_DEFINITION --wire decimal`을 실행한다. 실행 digest, 전체/읽기 전용 fingerprint, 변경 member 이름, row/field policy 및 exposure 변화가 표시된다. `impact=requires-review`는 호환/비호환을 결정하지 않았다는 뜻이다. `identical-definition`도 live DB 또는 구성의 일치를 증명하지 않는다. 실제 migration plan과 적용 전 승인·schema fence는 별도로 필요하다.
 
 `--canonical`을 더하면 언어 독립 계약 모델(`aip-canonical-contract/1`)의 지문을 현재 공개 지문 옆에 보여 준다. `aip service diff NEW --against OLD --canonical`은 두 지문이 "같음/달라짐"에 동의하는지(`agreement`: `identical`·`both-changed`·`legacy-only`·`canonical-only`)와 계약 의미가 달라진 경로를 낸다. `aip service catalog FILE --canonical`은 지문 비교와 정규화된 모델을 낸다. 클라이언트가 고정하는 값은 여전히 기존 공개 지문이고 정규 지문은 비교용이다([FINAL-01 증거](../plan-docs/final-1.0/evidence/FINAL-01-canonical-contract.md)).
