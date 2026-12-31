@@ -138,3 +138,30 @@ print(json.dumps({"replay":replay,"second":second,"rows":rows}))
   finally{try{if(sourceOwned)sql(`DROP SCHEMA ${source} CASCADE;`);}finally{rmSync(dir,{recursive:true,force:true});}}
  }
 });
+
+const identityManaged=`
+resource Editor { fields { id: Id } }
+actor Editor
+resource Folder { fields { id: Uuid } rows read when true }
+resource Publication { fields { id: Uuid; title: Text; occurred: Time } rows read when true expose create { allow actor != null; fields title,occurred } }
+resource FolderLink { fields { owner: Editor; folder: Folder; occurred: Time } unique owner,folder expose create { allow actor != null; fields owner,folder,occurred } }
+`;
+for(const wire of ["decimal","safe"])test("ordinary typed Python UUID and id-less create receipts on managed service ("+wire+")",{timeout:120000},async()=>{
+ const folder="12345678-1234-1234-1234-123456789abc";
+ const f=await startFixture({definition:identityManaged,seed:`INSERT INTO \${S}.editor(id)VALUES(1); INSERT INTO \${S}.folder(id)VALUES('${folder}');`,wire,actors:{user:1},sdkImport:sdk});
+ try{
+  genSidecars(f,wire);
+  const result=py(f,"user",`
+publication={"create":"Publication","values":{"title":"journal","occurred":"2026-12-31T03:00:00Z"}}
+link={"create":"FolderLink","values":{"owner":${wire==="decimal"?'"1"':'1'},"folder":"${folder}","occurred":"2026-12-31T03:00:00Z"}}
+first=write.create_ordinary(client,publication,key="uuid-first")
+second=write.create_ordinary(client,link,key="idless-first")
+replay=write.create_ordinary(client,link,key="idless-first")
+print(json.dumps({"first":first,"second":second,"replay":replay,"pending":client.pending()}))
+`);
+  assert.equal(result.first.ok,true,JSON.stringify(result));assert.match(result.first.created[0].id,/^[0-9a-f-]{36}$/);
+  assert.equal(result.second.ok,true,JSON.stringify(result));assert.deepEqual(result.second.created,[{resource:"FolderLink",id:null}]);
+  assert.equal(result.replay.replayed,true);assert.deepEqual(result.replay.created,result.second.created);assert.deepEqual(result.pending,[]);
+  assert.equal(f.sql("SELECT count(*) FROM ${S}.publication"),"1");assert.equal(f.sql("SELECT count(*) FROM ${S}.folder_link"),"1");
+ }finally{await f.stop();}
+});
