@@ -1311,7 +1311,14 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
             let bound = if raw.is_null() && nullable {
                 cursor_boundary(&col, None, nullable, *desc)
             } else {
-                let (v, cast) = check_field_value(facts, f, fty, raw, wire)?;
+                let (v, cast) = match raw {
+                    // Reuse a legal persisted Time read result as a keyset
+                    // boundary. No other caller input or adapter is widened.
+                    Value::String(s) if !dialect.is_mysql() && fty.trim_end_matches('?') == "Time" && crate::scalar::valid_time_cursor_echo(s) => {
+                        (s.clone(), "timestamptz")
+                    }
+                    _ => check_field_value(facts, f, fty, raw, wire)?,
+                };
                 let param = cx.params.bind(Some(v), cast);
                 cursor_boundary(&col, Some(&param), nullable, *desc)
             };

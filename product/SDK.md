@@ -86,6 +86,7 @@ rows = client.read({
 - `filter`는 객체가 아니라 `{field, op, value}`의 배열이다. 연산 이름(`eq`, `prefix`, `lte`, `in` 등)은 정의의 `filter <field>.<op>` 선언이 연 것만 쓸 수 있고, 열지 않은 필터는 `WIRE.FILTER_NOT_ALLOWED`다. 배열이 아닌 객체(`filter: {title: "al"}`)는 `WIRE.BAD_REQUEST`다. `in`의 값은 배열(상한 50), `isNull`의 값은 bool이다.
 - 정렬 방향 키는 `direction`이 아니라 `dir`이다(`direction`은 `WIRE.UNKNOWN_KEY`).
 - 다음 쪽은 `offset`(정의가 허용한 resource만) 또는 `after`(cursor를 연 resource만)로 연다. `after`는 객체이고 키는 **요청의 `sort`에 쓴 필드 전부와 `id`**다: `sort: [{"field":"rank","dir":"asc"}]`이면 `after: {"rank": 30, "id": "3"}`(마지막 행의 값), `sort`가 없으면 `after: {"id": "3"}`. 키가 모자라거나 남으면 `WIRE.BAD_CURSOR`다. `limit`은 `expose read`의 `budget { rows N }` 이하여야 하며, 넘으면 잘라 주지 않고 `WIRE.ROWS_EXCEEDED`("limit 4 > budget rows 3")다. 생략하면 `rows`만큼 돌려준다. cursor는 `budget { ...; cursor }`로 연다. `nullableCursor`를 함께 선언하면 nullable 정렬 필드의 `null`을 경계값으로 쓸 수 있다. PostgreSQL의 선언된 관계 정렬 경계도 가시 scalar 또는 `null`을 쓴다. 일반 non-null 필드는 변경되지 않으며 생성 TS/Python 요청 타입과 서버 모두 `null`을 거부한다.
+- PostgreSQL의 `Time` 정렬 경계는 이전 행에서 반환된 값을 그대로 `after`에 넣는다. 유효한 4자리 연도의 입력이 UTC 정규화로 10000년 또는 1 BC에 걸쳐 기존 저장 조회 형식(`10000-01-01T01:30:00+00:00`, `0001-12-31T22:30:00+00:00 BC`)으로 반환된 경우에도, 선언된 직접/관계 Time 정렬의 다음 페이지에서 그 정확한 UTC 값을 사용할 수 있다. 달력·시각·최대 6자리 소수초를 검증하며 일반 쓰기·필터 Time 입력이나 MySQL의 지원 범위를 확장하지 않는다.
 - Id는 생성 binding의 wire를 따른다(`decimal-string-v13`은 문자열, `safe-number-v13`은 숫자).
 
 ## 익명 호출과 빈 토큰
