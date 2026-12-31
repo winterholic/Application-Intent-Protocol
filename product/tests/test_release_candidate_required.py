@@ -315,6 +315,12 @@ class WorkflowStructureTest(unittest.TestCase):
         command = step.group()
         self.assertIn("run: node --test --test-concurrency=1", command)
         self.assertNotIn("continue-on-error:", command)
+        # The retired pure application-specific selector is replaced by the
+        # independent review cases below; distinct native legacy cases remain.
+        self.assertNotIn("porting.flaskbb.tests.test_post_order_manifest", block)
+        for legacy in ("post-order-native.test.mjs", "post-order-topic-projection.test.mjs",
+                       "post-order-pointer.test.mjs", "aip-read.test.mjs"):
+            self.assertEqual(command.count(f"porting/flaskbb/tests/{legacy}"), 1, legacy)
         for test in ("ordinary-artifact-projection-native.test.mjs",
                      "ordinary-receipt-ledger-native.test.mjs", "ordinary-receipt-import-native.test.mjs",
                      "ordinary-depot-reconciliation-native.test.mjs", "ordinary-uuid-depot-import-native.test.mjs",
