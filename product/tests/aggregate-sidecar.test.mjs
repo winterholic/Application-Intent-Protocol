@@ -176,7 +176,7 @@ except AipError as failure:
   writeFileSync(join(dir,"runtime.py"),runtime);
   ok(invoke("python3",["runtime.py"],dir,{PYTHONPATH:pythonSdk,SDK_PATH:pythonSdk}));
   const types=`from aip_sdk import Client\nfrom sidecar import aggregate_integer\nfrom typing import Optional\ndef run(client: Client) -> None:\n    count: Optional[int] = aggregate_integer(client,{"aggregate":"Summary.entryCount","input":{"category":"negative"}})\n    signed: Optional[int] = aggregate_integer(client,{"aggregate":"Summary.signedTotal","input":{"category":"negative"}})\n`;
-  writeFileSync(join(dir,"types.py"),types);
-  ok(invoke(mypy[0],[...mypy.slice(1),"--strict","--follow-imports=silent","--no-incremental","--cache-dir",join(dir,"cache"),"binding.py","sidecar.py","types.py"],dir,{MYPYPATH:pythonSdk}));
+  writeFileSync(join(dir,"result_types.py"),types);
+  ok(invoke(mypy[0],[...mypy.slice(1),"--strict","--follow-imports=silent","--no-incremental","--cache-dir",join(dir,"cache"),"binding.py","sidecar.py","result_types.py"],dir,{MYPYPATH:pythonSdk}));
  }finally{rmSync(dir,{recursive:true,force:true})}
 });
