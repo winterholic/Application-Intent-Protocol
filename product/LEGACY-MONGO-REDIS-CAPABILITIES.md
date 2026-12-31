@@ -1,0 +1,40 @@
+# Legacy MongoDB and Redis capability reference
+
+This reference preserves the exact historical application-derived capability
+names, configuration examples, limits and adapter-specific behavior.
+They are not a generic independent database API or a 1.0 release-artifact
+support claim. In particular, the optional MySQL source-build adapter
+paths and the existing permission/capability contracts retain their
+established restrictions; callers cannot infer authorization from a
+configured adapter or change the grants described here.
+
+For independent business row operations and general service execution see
+[Managed execution](MANAGED-EXECUTION.md). Product support boundaries and
+historical proof remain in [SUPPORT](SUPPORT.md) and
+[VERIFICATION](VERIFICATION.md). This is a retained compatibility reference,
+not approval to broaden or remove the underlying capabilities.
+
+## Preserved configuration and capability behavior
+
+The following historical technical section is preserved verbatim.
+
+```json
+{
+  "workers": {
+    "directory": "./extensions",
+    "language": "python",
+    "mongo": {"uri_env":"AIP_MONGO_URL", "database":"facereview", "max_pool_size":8, "timeout_ms":2000},
+    "redis": {"uri_env":"AIP_REDIS_URL", "prefixes":["facereview:reco:"], "max_in_flight":32, "timeout_ms":2000}
+  }
+}
+```
+
+**Redis over TLS (RT-12).** `workers.redis.uri_env` may hold a `rediss://` address. The server then verifies the certificate chain and the host name against the trust anchors it is given: `"tls_ca_file": "./redis-ca.pem"` (relative to the configuration file, at most 64 KiB of PEM) is the only CA trusted for that connection, and without it the platform trust store is used (rustls with the same `ring` provider as the HTTP integrations). Verification cannot be disabled: `#insecure` and a `tls_ca_file` on a plaintext `redis://` address are `REDIS_CAPABILITY_CONFIG` errors, a CA file that cannot be read is `REDIS_CA_IO`, and an untrusted certificate, a host name outside the certificate, an unreadable CA or an unreachable server stop startup as `REDIS_CAPABILITY_UNAVAILABLE`. A `rediss://` address never falls back to plaintext and a `redis://` address is never upgraded or retried over TLS. Client certificates (mutual TLS) and Mongo TLS options are not part of this setting. The adapter is wired in the MySQL `service serve` path, the one that reads `workers.redis`. Evidence: `plan-docs/backend-capability/followups2-2026-12-26-claude.md`.
+
+Each extension must separately declare a least-privilege `access` grant such as `mongo.video_distribution` or `redis.facereview:reco:*`. The server checks the grant on every call. `youtube_watching_data` is private: the server requires an authenticated actor and adds its `user_id` predicate; a caller supplied predicate for another user is denied. Redis `facereview:session:` is not a supported capability because there is no server-owned session-to-principal mapping. A configured Redis prefix alone does not grant access. Mongo supports only allowlisted collections, fields and read commands; filter/projection/sort shapes, positive limits, result bytes, command time and Redis MGET key count/bytes are bounded. Extension reads still reject `ctx.data.apply` with `WIRE.ACCESS_DENIED`.
+
+Read extensions declare Redis grants with `access redis "<key or prefix:*>"` (a key, or a prefix ending in `:` followed by one `*`); `mongo.video_emotion_timeline` is a derived Mongo collection: the server sums every viewer's `emotion_score_timeline` of one video into 100 buckets (`{command:"timeline", video_id, duration}`) and returns only those averages, so a grant to it never opens the private `youtube_watching_data`. `mongo.video_distribution_stats` (WBS 7.2.9) is a derived collection too: `{command:"health"}` runs the administrator dashboard's `$facet` pipeline over the `video_distribution` documents that have frames and returns the rounded averages and the dominant emotion counts, no document; the extension that holds the grant decides who may ask. `mongo.server_status` answers the allowlisted `host` (CPU, memory and disk usage of the server's machine on Linux, `null` elsewhere) and `ping`; `mongo.video_session_stats` (`distribution_sums`, one video) returns only the sums of the sessions of every viewer, so a job can recompute a distribution without the private sessions leaving. A job writes the private MongoDB documents of its owner under the owner's UUID, like an extension (before WBS 7.2.9 it wrote the internal integer handle).
+
+**Writes to MongoDB and Redis (WBS 7.2.5).** A `write` extension may declare the same grants and write through `ctx.mongo` (`insert_one`, `update_one`, `find_one_and_update`, `delete_one`) and `ctx.redis` (`set_ex`, `set_nx_ex`, `delete`, `getdel`, `incr_expire`, `expire`, `push_trim_expire`, `replace_hash_ex`). Mongo writes need `workers.mongo.write_collections` (an allowlist out of `youtube_watching_data`, `video_distribution`, `video_timeline_emotion_count`; empty keeps Mongo read-only) and may set `ensure_indexes` to create the unique and lookup indexes of the original repositories and of the saga log at start. Writes are bounded: per-collection top-level field allowlists, update operators `$set`/`$setOnInsert`/`$inc` only, dotted paths of at most four segments, no `$` keys in values, 1 MB documents, filters limited to allowlisted fields and `$in`, Redis TTL 1 s to 30 days, 1 MB values (hashes: 64 fields, 2 MB in total, replaced as a whole), 20 calls per invocation. Redis reads add `lrange` (a window of at most 1000 elements) next to `get`, `hgetall`, `exists` and `mget`. `youtube_watching_data` stays private: the server forces `user_id` to the verified actor in filters, inserts and updates.
+
+**Writes from durable jobs (WBS 7.2.7, MySQL).** A `job` declares the same grants (`access mongo.video_distribution, redis "facereview:reco:*"`) and writes through the same `ctx.mongo` and `ctx.redis` helpers, adding a stable effect key (Python: `key=` for Mongo, `effect_key=` for Redis; Node: a last argument `{key}`). The server journals each write like an HTTP effect: the intent first, the answer in the same fenced transaction, a finished key replayed and never sent twice, another input under the same key refused (`WIRE.IDEMPOTENCY_MISMATCH`). A definite refusal retains a digest-bound FAILED receipt and returns its code. On an uncertain transport outcome, the existing Redis convergence policy allows `set_ex`, `replace_hash_ex`, `del`, and `expire` to be sent again under the same key (`WIRE.ADAPTER_UNAVAILABLE`, catch and call `ctx.retryLater()`). Mongo replay is limited to `delete_one` and non-upsert `update_one` with only a nonempty `$set`, an exact single `_id` equality (string, signed integer or ObjectId), and no `_id` update. Arbitrary filters, `$in`, upserts and other mutations remain unresolved (`WIRE.EFFECT_UNKNOWN`) instead of being sent again; an acknowledged mutation whose receipt cannot be encoded also retains uncertainty. Repeating a convergent operation does not protect against concurrent changes, resetting relative Redis TTLs, or external effects occurring more than once; it is not exactly-once. Only an exact host-generated retryable UNKNOWN marker authorizes another native write; an unmarked PENDING intent (including a lost receipt or interrupted attempt) and an unmarked UNKNOWN stay unresolved even for otherwise convergent commands. The marker is consumed before each permitted resend; only another eligible transport failure or a definite refusal that leaves the earlier uncertainty intact can restore it. A lost receipt on the resend cannot inherit the previous permission. Older broad-filter retry markers do not authorize dispatch under the tightened rule. A job has no saga: `compensate` is refused, because a retry converges on the journaled results. The allowlists above (`write_collections`, Redis `prefixes`) apply unchanged; without `workers.mongo` or `workers.redis` the call fails with `WIRE.NOT_EXPOSED`. One job run makes at most 64 ctx calls; raise it with `limits.job_calls` (1 to 2000), counting one call per page, chunk or effect.
