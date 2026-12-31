@@ -246,6 +246,7 @@ node --test \
   spikes/spike-v6-transport/client/bundle-result-ids.test.ts \
   product/tests/general-update.test.mjs \
   product/tests/postgres-guard.test.mjs \
+  product/tests/postgres-paired-fixture-guard.test.mjs \
   product/tests/uuid-external.test.mjs \
   product/tests/ordinary-inspection-adoption-native.test.mjs \
   product/tests/memoir-folder-rename.test.mjs \
