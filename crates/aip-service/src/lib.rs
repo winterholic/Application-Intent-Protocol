@@ -5413,8 +5413,8 @@ mod binding_generation_tests {
     use super::*;
 
     fn fixture_facts() -> Value {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../product/tests/fixtures/facereview-mysql/facereview.aip");
-        load(&path, false).expect("FaceReview fixture loads").output.execution
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../product/tests/fixtures/ordinary-archive-authoring/app.aip");
+        load(&path, false).expect("neutral archive authoring fixture loads").output.execution
     }
 
     // Use disposable paths only; no DB, provider, or service is needed.
@@ -6010,9 +6010,9 @@ resource Instrument { fields { id: Id; observatory: Observatory } rows read when
     #[test]
     fn extension_explanation_reuses_write_validation_and_isolation_without_invocation() {
         let mut facts = fixture_facts();
-        let name = "VideoRequest.recommend";
-        let user = "123e4567-e89b-12d3-a456-426614174000";
-        let valid = json!({"user":user,"youtube_url_list":"private-marker"});
+        let name = "ArchiveRecord.registerBatch";
+        let curator = "123e4567-e89b-12d3-a456-426614174000";
+        let valid = json!({"curatorId":curator,"inventoryNotes":"private-marker"});
         let report = explain_extension(&facts, name, Wire::Decimal, Some(&valid)).unwrap();
         assert_eq!(report["kind"], "write");
         assert_eq!(report["effect"], "db");
@@ -6037,17 +6037,17 @@ resource Instrument { fields { id: Id; observatory: Observatory } rows read when
             assert_eq!(report[key], false, "{key}");
         }
         assert!(!report.to_string().contains("private-marker"));
-        assert!(!report.to_string().contains("slice14g_request"));
+        assert!(!report.to_string().contains("archiveRegistration"));
         assert_eq!(explain_extension(&facts, name, Wire::Decimal, None).unwrap()["inputValidated"], false);
-        for invalid in [json!({}), json!({"user":user,"youtube_url_list":"x"}), json!({"user":1,"youtube_url_list":"private-marker"})] {
+        for invalid in [json!({}), json!({"curatorId":curator,"inventoryNotes":"x"}), json!({"curatorId":1,"inventoryNotes":"private-marker"})] {
             let rejected = explain_extension(&facts, name, Wire::Decimal, Some(&invalid)).unwrap_err();
             assert_eq!(rejected["code"], "WIRE.BAD_VALUE");
             assert!(!rejected.to_string().contains("private-marker"));
         }
-        facts["resources"]["VideoRequest"]["exposeCreate"]["isolation"] = json!("serializable");
+        facts["resources"]["ArchiveRecord"]["exposeCreate"]["isolation"] = json!("serializable");
         assert_eq!(explain_extension(&facts, name, Wire::Decimal, None).unwrap()["postgresIsolation"], "serializable");
-        assert_eq!(explain_extension(&facts, "User.startWatching", Wire::Decimal, None).unwrap_err()["code"], "WIRE.NOT_EXPOSED");
-        facts["resources"]["VideoRequest"]["extensions"]["recommend"]["effect"] = json!("none");
+        assert_eq!(explain_extension(&facts, "ArchiveRecord.markDraft", Wire::Decimal, None).unwrap_err()["code"], "WIRE.NOT_EXPOSED");
+        facts["resources"]["ArchiveRecord"]["extensions"]["registerBatch"]["effect"] = json!("none");
         assert_eq!(explain_extension(&facts, name, Wire::Decimal, Some(&valid)).unwrap_err()["code"], "WIRE.NOT_EXPOSED");
     }
 

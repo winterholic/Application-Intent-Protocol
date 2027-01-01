@@ -1,0 +1,68 @@
+resource Curator { fields { id: Uuid } }
+actor Curator
+resource ArchiveRecord {
+  fields { id: Id; caption: Text(2..1500); curator: Curator; filed: Bool; reviewCount: Int(0..100) }
+  rows read when true
+  expose create { fields caption, curator, filed, reviewCount; allow actor != null }
+  transition file { from filed = false; allow actor != null; to filed = true }
+  expose apply file { target id; bulk maxRows 2 }
+  transition annotate { input { delta: Int(1..9) }; from true; allow actor != null; to reviewCount = reviewCount + input.delta }
+  expose apply annotate { target id; bulk maxRows 1 }
+  expose read { select id, caption, filed; sort id; budget { rows 12; depth 1; deadline 2s; cost 1000 } }
+  extension write registerBatch {
+    input { curatorId: Curator.Id; inventoryNotes: Text(2..1500) }
+    output { recordsAdded: Int(1..20) }
+    access create.ArchiveRecord
+    effect db
+    deadline 20s
+    implementation "archiveRegistration.registerBatch"
+  }
+  extension write fileSelected {
+    input { id: ArchiveRecord.Id }
+    output { filedCount: Int }
+    access ArchiveRecord.file
+    effect db
+    deadline 2s
+    implementation "archiveRegistration.fileSelected"
+  }
+  extension write markDraft {
+    input { id: ArchiveRecord.Id }
+    output { marked: Bool }
+    access ArchiveRecord.file
+    effect db
+    deadline 2s
+    implementation "archiveRegistration.markDraft"
+    internal
+  }
+}
+access publicDisplayCount = totalOfVisible(DisplayCabinet)
+resource DisplayCabinet {
+  fields { id: Id; name: Text(1..90) }
+  rows read when true
+  aggregate objects: Int {
+    source ExhibitObject
+    sourceAccess publicDisplayCount
+    groupKey cabinet
+    callerFilter none
+    rowOutput none
+    release count
+  }
+  expose read { select id, name, objects; sort id; budget { rows 10; depth 1; deadline 2s; cost 1000 } }
+  extension read overview {
+    input { cabinetId: DisplayCabinet.Id }
+    output { displayed: Int }
+    access DisplayCabinet.objects
+    effect none
+    deadline 2s
+    implementation "displayCabinet.overview"
+  }
+  extension read labelSummary {
+    input { cabinetId: DisplayCabinet.Id }
+    output { label: Text }
+    access read.DisplayCabinet
+    effect none
+    deadline 2s
+    implementation "displayCabinet.labelSummary"
+  }
+}
+resource ExhibitObject { fields { id: Id; cabinet: DisplayCabinet } rows read when true }
