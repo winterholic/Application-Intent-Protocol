@@ -116,7 +116,15 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
             let target_facts = resources.get(target).ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
             let allowed = create_fields(target_facts);
             let sources = compose_sources(decl);
-            let optional = optional_create_fields(target_facts, &allowed);
+            // This explicitly requested local helper may omit declared database defaults.
+            // The frozen normal binding uses optional_create_fields unchanged; no default
+            // value is inferred locally and explicit null still follows the declared type.
+            let mut optional = optional_create_fields(target_facts, &allowed);
+            for field in &allowed {
+                if target_facts["fields"][field]["databaseDefault"] == true && !optional.contains(field) {
+                    optional.push(field.clone());
+                }
+            }
             let constants = compose_constant_fields(target_facts, &allowed);
             let mut fields = Vec::new();
             for (field_index, field) in allowed.iter().enumerate() {

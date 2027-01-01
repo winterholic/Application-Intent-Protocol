@@ -1,0 +1,16 @@
+resource Registrar { fields { id: Id } }
+actor Registrar
+resource Tray {
+ fields { id: Id; label: Text(1..30); published: Bool }
+ rows read when true
+ transition publish { from published = false; allow true; to published = true }
+ expose apply publish { target id; bulk maxRows 3 }
+ expose compose { transitions publish; create Intake from id,label; bulk maxRows 3 }
+ expose read { select id,label,published; sort id; budget { rows 10; depth 1; deadline 2s; cost 1000 } }
+}
+resource Intake {
+ fields { id: Id; tray: Tray; label: Text(1..30); priority: Int(0..5) default database; memo: Text? default database }
+ rows read when true
+ expose create { allow true; fields tray,label,priority,memo }
+ expose read { select id,tray,label,priority,memo; refIds tray; sort id; budget { rows 10; depth 1; deadline 2s; cost 1000 } }
+}
