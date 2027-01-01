@@ -4,8 +4,8 @@ import { fileURLToPath } from "node:url";
 import { buildQueue } from "./product-standard-queue.mjs";
 
 const flags = process.argv.slice(2);
-if (flags.some(flag=>flag!=="--json") || flags.length>1) {
-  console.error("Usage: node tools/plan-product-standard.mjs [--json]");
+if (flags.some(flag=>!["--json","--frontier"].includes(flag)) || flags.length>1) {
+  console.error("Usage: node tools/plan-product-standard.mjs [--json | --frontier]");
   process.exitCode=2;
 } else {
   try {
@@ -17,6 +17,15 @@ if (flags.some(flag=>flag!=="--json") || flags.length>1) {
     else {
       console.log(queue.disclaimer);
       console.log("Tasks: "+queue.taskCount+"; open P0: "+queue.openP0.length);
+      console.log("Dependency-ready: "+queue.workFrontier.dependencyReady.join(", "));
+      console.log("Parallel investigation (acceptance prerequisites unresolved): "+queue.workFrontier.investigateInParallel.length);
+      console.log("Root prerequisites and downstream open P0 (overlapping counts):");
+      for (const root of queue.workFrontier.rootPrerequisites)
+        console.log("  "+root.id+" ["+root.lane+"] "+root.downstreamOpenP0+" — "+queue.taskMap[root.id].title);
+      if (flags.includes("--frontier")) {
+        console.log("Explicitly blocked/deferred: "+JSON.stringify(queue.blocked));
+        console.log("Completed tasks with outstanding prerequisites: "+JSON.stringify(queue.completedWithOutstandingPrerequisites));
+      } else {
       console.log("Lanes: "+JSON.stringify(queue.byLane));
       for(const batch of queue.batches) {
         console.log("Batch "+batch.group+" ("+batch.taskIds.length+", P0 "+batch.p0+")");
@@ -27,6 +36,7 @@ if (flags.some(flag=>flag!=="--json") || flags.length>1) {
       }
       console.log("Explicitly blocked/deferred: "+JSON.stringify(queue.blocked));
       console.log("Completed tasks with outstanding prerequisites: "+JSON.stringify(queue.completedWithOutstandingPrerequisites));
+      }
     }
   } catch(error) {
     console.error(error.message);

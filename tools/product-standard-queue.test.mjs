@@ -68,3 +68,19 @@ test("invalid options do not start a planning run",()=>{
   const r=spawnSync(process.execPath,[path,"--publish"],{encoding:"utf8",timeout:5000});
   assert.equal(r.status,2);
 });
+
+test("compact frontier agrees with full JSON and does not print the backlog",()=>{
+  const path=fileURLToPath(new URL("./plan-product-standard.mjs",import.meta.url));
+  const invoke=flags=>spawnSync(process.execPath,[path,...flags],{encoding:"utf8",timeout:40000,maxBuffer:8*1024*1024});
+  const full=invoke(["--json"]), compact=invoke(["--frontier"]);
+  assert.equal(full.status,0,full.stderr);
+  assert.equal(compact.status,0,compact.stderr);
+  const q=JSON.parse(full.stdout);
+  assert.ok(compact.stdout.includes("Dependency-ready: "+q.workFrontier.dependencyReady.join(", ")));
+  assert.ok(compact.stdout.includes("Parallel investigation (acceptance prerequisites unresolved): "+q.workFrontier.investigateInParallel.length));
+  for(const root of q.workFrontier.rootPrerequisites)
+    assert.ok(compact.stdout.includes(root.id+" ["+root.lane+"] "+root.downstreamOpenP0));
+  assert.ok(compact.stdout.includes("Completed tasks with outstanding prerequisites: "+JSON.stringify(q.completedWithOutstandingPrerequisites)));
+  assert.ok(!compact.stdout.includes("Batch "));
+  assert.equal(invoke(["--frontier","--json"]).status,2);
+});
