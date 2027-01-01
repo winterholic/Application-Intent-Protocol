@@ -340,3 +340,31 @@ regression remain separate acceptance checks. Even a clean complete
 portable result would not approve new public storage syntax, Float
 zero policy, migration/adoption, MySQL, mixed operation/effect paths
 or formal 1.0 release. Candidate remains private default OFF.
+
+### Actual feature-on old corpus after environment recovery
+
+First low-priority execution was interrupted by cloud disconnection; last
+observed 79/364 source-wire tasks, 553/2548 comparisons and 1422 pins,
+no observed mismatches. That incomplete run is **NOT_RUN** for the full gate.
+No cause of the reset or relationship to quota was established.
+
+After normal root-coordinated reattachment, from clean detached source
+0036d09a07bda2dcc62c7a955937a9b308e3a1dc tree
+3d4c353c76a792e59a8fe6dde9bc21a3adc5e34f (unchanged production sources
+from linked1fccbdce), restored exact binaries from durable Library:
+formal old b1fa97b5189188192ddcda8f229924b8953576c4736be1c7d8fb26827b790524
+and feature-on e2bfe24687d94f8fb50b67810b73c6a36c0a65c11a0d1baf1316f029454ebb06.
+Both checksum-pinned, actual --version. Fresh complete feature-on phase
+with nice19, one CLI worker, workspace TMPDIR, no provider/database access,
+no Cargo and no changed pins: exit0, **2548/2548 pairs and 6552 pin checks,
+0 command failures, 0 mismatches** (182 definitions × 2 ID wire modes ×
+7 modes). Actual wall 69.17s. Raw complete log SHA256
+b92b4d4bae867b50bb7cde44b398ba869bc0e37cf852ff3fc510ed7b7e6bc504,
+Library libfile_05b77222682481918f0ca1cfee51097f. This is observed evidence
+for feature-on compatibility of the pinned old portable artifact corpus,
+not native old runtime regression or new public contract acceptance.
+Default-off same-source actual linked binary remains **NOT_RUN**;
+recovered official pinned toolchain has no existing compiled target cache.
+Another root-coordinated quiet build lease is required, and default-off
+cannot be inferred from the feature-on success or independently linked
+old baseline. No production change or main/release action.
