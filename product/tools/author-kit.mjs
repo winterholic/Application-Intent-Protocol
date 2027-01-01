@@ -56,7 +56,7 @@ function parseArgs(args) {
     if (flag==="--sdk-import") options.sdkImport=value;
     if (flag==="--helpers") options.helpers=value.split(",");
   }
-  if (options.sdkImport!==undefined && !/^(?:@[a-z0-9][a-z0-9._~-]*\/[a-z0-9][a-z0-9._~-]*|[a-z0-9][a-z0-9._~-]*)$/u.test(options.sdkImport)) fail("BAD_ARGS","arguments",usage());
+  if (options.sdkImport!==undefined && /^(?:@[a-z0-9][a-z0-9._~-]*\/[a-z0-9][a-z0-9._~-]*|[a-z0-9][a-z0-9._~-]*)$/u.exec(options.sdkImport)?.[0]!==options.sdkImport) fail("BAD_ARGS","arguments",usage());
   if (!options.out || !Object.hasOwn(WIRES,options.wire) || new Set(options.helpers).size!==options.helpers.length ||
       options.helpers.some(item=>!Object.hasOwn(HELPERS,item))) fail("BAD_ARGS","arguments",usage());
   // Explicit AIP_BIN may be PATH name or relative path; pin relative paths to

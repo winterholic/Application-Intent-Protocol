@@ -593,8 +593,10 @@ test("relocated opt-in author artifact generates and imports against its actual 
     good(run(process.execPath,["--input-type=module","-e","import assert from 'node:assert/strict'; import {pathToFileURL} from 'node:url'; const stem=process.argv[1]; for(const name of ['binding','aggregate_requests','write_requests','compose_requests'])assert.ok(await import(pathToFileURL(stem+'/'+name+'.ts').href)); assert.ok(new URL(import.meta.resolve(process.argv[2])).pathname.includes('/node_modules/'));",join(out,"ts"),selected]));
   }
   // Invalid package specifier is refused before creating a workspace.
-  const invalid=run(process.execPath,[tool,app,"--aip",compiler,"--out",join(consumer,"bad-kit"),"--sdk-import","https://example.invalid/sdk"]);
-  assert.equal(invalid.status,1,invalid.stdout.toString());
-  assert.equal(JSON.parse(invalid.stderr.toString()).code,"BAD_ARGS");
-  assert.equal(existsSync(join(consumer,"bad-kit")),false);
+  for(const specifier of ["https://example.invalid/sdk","@aip/sdk\n","../sdk"]){
+    const invalid=run(process.execPath,[tool,app,"--aip",compiler,"--out",join(consumer,"bad-kit"),"--sdk-import",specifier]);
+    assert.equal(invalid.status,1,invalid.stdout.toString());
+    assert.equal(JSON.parse(invalid.stderr.toString()).code,"BAD_ARGS");
+    assert.equal(existsSync(join(consumer,"bad-kit")),false);
+  }
 });
