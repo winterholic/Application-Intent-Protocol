@@ -117,6 +117,7 @@ jobs:
           product/tests/ordinary-direct-loan-bulk-native.test.mjs
           product/tests/ordinary-internal-default-composition-native.test.mjs
           product/tests/ordinary-bounded-text-assignment-native.test.mjs
+          product/tests/ordinary-external-unbounded-text-literal-native.test.mjs
           product/tests/ordinary-json-integer-read-native.test.mjs
           product/tests/sdk-json-integer-read.test.ts
           product/tests/ordinary-bounded-compose-copy-native.test.mjs
