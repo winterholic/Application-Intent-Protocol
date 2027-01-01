@@ -87,3 +87,32 @@ test("compose request sidecar empty, unsupported structured constants and output
   const direct=gen(app,["--lang","python","--compose-requests","--binding-import","compose","--out",out]);assert.notEqual(direct.status,0);assert.match(direct.stdout+direct.stderr,/OUTPUT_CONFLICT/);assert.deepEqual(readFileSync(out),before);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+for(const wire of ["decimal","safe"])test("declared compose scalar partial patch sidecars require a nonempty targets-only value ("+wire+")",{timeout:120000},()=>{
+ const dir=mkdtempSync(join(tmpdir(),"aip-compose-patch-sidecar-"));
+ try {
+  const app=join(dir,"app.aip");writeFileSync(app,readFileSync(new URL("./fixtures/ordinary-compose-patch/app.aip",import.meta.url)));
+  const gen=(args,binary=bin)=>invoke(binary,["service","gen",app,"--wire",wire,...args],dir);
+  for(const [lang,ext] of [["ts","ts"],["python","py"]]){
+   const normal=join(dir,"binding."+ext),out=join(dir,"compose."+ext),args=["--lang",lang,"--sdk-import",sdk];
+   const meta=JSON.parse(ok(gen([...args,"--out",normal]))),before=readFileSync(normal);
+   const sidecar=JSON.parse(ok(gen([...args,"--compose-requests","--binding-import",lang==="ts"?"./binding.ts":"binding","--out",out])));
+   assert.equal(sidecar.fingerprint,meta.fingerprint);assert.deepEqual(readFileSync(normal),before);
+   if(baseline)assert.notEqual(gen([...args,"--out",join(dir,"old."+ext)],baseline).status,0);
+  }
+  const tsPre=`import {connect} from ${JSON.stringify(sdk)};\nimport {contract} from './binding.ts';\nimport type {Id} from './binding.ts';\nimport {composeDeclared} from './compose.ts';\nconst c=connect('http://aip.test',null,contract);declare const piece:Id<'Piece'>;\n`;
+  const tsCall=step=>`composeDeclared(c,{compose:'Piece',targets:{ids:[piece]},steps:[${step}]});`;
+  const tsGood=["{transition:'relabel',values:{label:'ready'}}","{transition:'relabel',values:{memo:null},on:'targets'}","{transition:'relabel',values:{label:'ready',memo:'paper'}}","{transition:'close'}"].map(tsCall);
+  const tsBad=["{transition:'relabel'}","{transition:'relabel',values:{}}","{transition:'relabel',values:{label:null}}","{transition:'relabel',values:{closed:true}}","{transition:'relabel',values:{label:{item:'label'}}}","{transition:'relabel',on:'self',values:{label:'ready'}}","{transition:'close',values:{label:'ready'}}"].map(tsCall);
+  writeFileSync(join(dir,"ok.ts"),tsPre+tsGood.join("\n")+"\n");writeFileSync(join(dir,"bad.ts"),tsPre+tsBad.join("\n")+"\n");
+  const tsArgs=["--noEmit","--strict","--target","esnext","--module","nodenext","--moduleResolution","nodenext","--allowImportingTsExtensions","--skipLibCheck","--pretty","false","--typeRoots",typeRoots];
+  ok(invoke(tsc,[...tsArgs,"ok.ts"],dir));const tsFail=invoke(tsc,[...tsArgs,"bad.ts"],dir);assert.notEqual(tsFail.status,0);assert.deepEqual([...new Set([...tsFail.stdout.matchAll(/^bad\.ts\((\d+),\d+\): error TS\d+:/gm)].map(m=>Number(m[1])))].sort((a,b)=>a-b),tsBad.map((_,i)=>tsPre.split("\n").length+i),tsFail.stdout);
+  const pyPre="from aip_sdk import Client\nfrom binding import PieceId\nfrom compose import compose_declared\ndef probe(c: Client, piece: PieceId) -> None:\n";
+  const pyCall=step=>`compose_declared(c,{'compose':'Piece','targets':{'ids':[piece]},'steps':[${step}]})`;
+  const pyGood=["{'transition':'relabel','values':{'label':'ready'}}","{'transition':'relabel','values':{'memo':None},'on':'targets'}","{'transition':'relabel','values':{'label':'ready','memo':'paper'}}","{'transition':'close'}"].map(pyCall);
+  const pyBad=["{'transition':'relabel'}","{'transition':'relabel','values':{}}","{'transition':'relabel','values':{'label':None}}","{'transition':'relabel','values':{'closed':True}}","{'transition':'relabel','values':{'label':{'item':'label'}}}","{'transition':'relabel','on':'self','values':{'label':'ready'}}","{'transition':'close','values':{'label':'ready'}}"].map(pyCall);
+  writeFileSync(join(dir,"ok.py"),pyPre+pyGood.map(s=>"    "+s).join("\n")+"\n");writeFileSync(join(dir,"bad.py"),pyPre+pyBad.map(s=>"    "+s).join("\n")+"\n");
+  const pyArgs=[...mypy.slice(1),"--strict","--follow-imports=silent","--no-incremental","--cache-dir",join(dir,"mypy-cache")],extra={MYPYPATH:pythonSdk};
+  ok(invoke(mypy[0],[...pyArgs,"binding.py","compose.py","ok.py"],dir,extra));const fail=invoke(mypy[0],[...pyArgs,"bad.py"],dir,extra);assert.equal(fail.status,1);assert.deepEqual([...new Set([...fail.stdout.matchAll(/^bad\.py:(\d+): error:/gm)].map(m=>Number(m[1])))].sort((a,b)=>a-b),pyBad.map((_,i)=>pyPre.split("\n").length+i),fail.stdout);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
