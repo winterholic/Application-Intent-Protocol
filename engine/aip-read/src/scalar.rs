@@ -121,6 +121,25 @@ pub fn valid_float(value: &Value) -> bool {
     value.as_f64().is_some_and(f64::is_finite)
 }
 
+/// The private stored-field path is separate from the existing scalar
+/// parameter parser: feature-on must not widen old DTO/operation consumers.
+/// Call only after the compiler-owned persisted-field marker is checked.
+pub fn parse_prospective_storage(ty: &str, value: &Value) -> Result<(String, &'static str), Reject> {
+    let base = ty.trim_end_matches('?');
+    if !spike_v1_fixture::contract_metadata::prospective_storage_scalar(ty) {
+        return Err(bad(base));
+    }
+    match (base, value) {
+        ("Int64", Value::String(s)) if valid_int64(value) => Ok((s.clone(), "bigint")),
+        ("Float", Value::Number(n)) if valid_float(value) => {
+            // The private candidate delegates accepted finite binary64 to
+            // PostgreSQL. No public signed-zero normalization is ratified.
+            Ok((n.as_f64().ok_or_else(|| bad(base))?.to_string(), "double precision"))
+        }
+        _ => Err(bad(base)),
+    }
+}
+
 /// Extension lists have an identical wire domain across Rust, JavaScript and Python.
 /// They are not SQL values or database column types.
 pub fn valid_list(ty: &str, value: &Value) -> bool {
@@ -179,14 +198,6 @@ pub fn parse(facts: &Value, ty: &str, value: &Value) -> Result<(String, &'static
     match (base, value) {
         ("Bool", Value::Bool(b)) => Ok((b.to_string(), "boolean")),
         ("Int", Value::Number(n)) if n.is_i64() => Ok((n.to_string(), "bigint")),
-        ("Int64", Value::String(s)) if spike_v1_fixture::contract_metadata::prospective_storage_scalar(base) && valid_int64(value) => {
-            Ok((s.clone(), "bigint"))
-        }
-        ("Float", Value::Number(n)) if spike_v1_fixture::contract_metadata::prospective_storage_scalar(base) && valid_float(value) => {
-            // The private candidate delegates accepted finite binary64 to
-            // PostgreSQL. No public signed-zero normalization is ratified.
-            Ok((n.as_f64().ok_or_else(|| bad(base))?.to_string(), "double precision"))
-        }
         ("Text" | "Url", Value::String(s)) if !s.contains('\0') => Ok((s.clone(), "text")),
         ("Email", Value::String(s)) if valid_email(s) => Ok((s.clone(), "text")),
         ("Time", Value::String(s)) => time_binding(s).map(|s| (s, "timestamptz")),

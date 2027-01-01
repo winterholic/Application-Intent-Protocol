@@ -283,6 +283,18 @@ pub fn analyze(spec: &Spec) -> Result<Output, Vec<Diag>> {
         advisories: vec![],
     };
     cx.collect();
+    if spec.resources.iter().any(|r| r.fields.iter().any(|f| prospective_field_type(&f.ty).is_some())) {
+        // Legacy extensions without explicit read grants may read any
+        // exposed resource. Until the new stored-value domain is proven in
+        // worker/native operation paths, do not admit a mixed application
+        // definition, even when its explicit grants appear unrelated.
+        for operation in &spec.operations {
+            cx.d("DEF.UNSUPPORTED", "prospective stored scalars cannot yet coexist with operation declarations", operation.span);
+        }
+        for extension in spec.resources.iter().flat_map(|resource| &resource.extensions) {
+            cx.d("DEF.UNSUPPORTED", "prospective stored scalars cannot yet coexist with extension declarations", extension.span);
+        }
+    }
     cx.diags.extend(crate::encryption::validate(spec));
     let execution = cx.build();
     if !cx.diags.is_empty() {
@@ -614,6 +626,17 @@ impl<'a> Ctx<'a> {
     }
 
     fn reject_encrypted_path(&self, resource: &str, field: &str, span: Span) -> Result<(), Diag> {
+        // Direct declaration-selected read/filter/sort and ordinary
+        // patch/expect do not use expression path resolution. Do not admit
+        // a candidate field into policy, arithmetic or effect expressions
+        // until those typed paths have their own verified semantics.
+        if self
+            .res
+            .get(resource)
+            .is_some_and(|r| r.fields.iter().any(|candidate| candidate.name == field && prospective_field_type(&candidate.ty).is_some()))
+        {
+            return Err(Diag::new("DEF.UNSUPPORTED", "prospective stored scalar is not yet supported in an expression path", span));
+        }
         if self
             .res
             .get(resource)

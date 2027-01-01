@@ -1684,6 +1684,9 @@ pub async fn plan(db_url: &str, schema: &str, new_facts: &Value, migration: &Opt
 async fn plan_inner(db_url: &str, schema: &str, new_facts: &Value, migration: &Option<Value>) -> Result<Value, Value> {
     configure_schema(schema)?;
     validate_facts(new_facts)?;
+    if spike_v1_fixture::contract_metadata::has_prospective_storage(new_facts) {
+        return Err(err("BAD_MIGRATION", "prospective stored scalars support fresh managed init only; migration is not yet approved"));
+    }
     let mut db = connect(db_url).await?;
     let tx = db.transaction().await.map_err(|_| err("DB_PLAN", "계획 snapshot 시작 실패"))?;
     tx.batch_execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL statement_timeout='10s'; SET LOCAL TimeZone TO 'UTC'")
@@ -1704,6 +1707,9 @@ async fn apply_inner(db_url: &str, schema: &str, new_facts: &Value, migration: &
     configure_schema(schema)?;
     validate_facts(new_facts)?;
     parse_directives(migration)?;
+    if spike_v1_fixture::contract_metadata::has_prospective_storage(new_facts) {
+        return Err(err("BAD_MIGRATION", "prospective stored scalars support fresh managed init only; migration is not yet approved"));
+    }
     let mut db = connect(db_url).await?;
     let tx = db.transaction().await.map_err(|_| err("DB_APPLY", "적용 트랜잭션 시작 실패"))?;
     // UTC makes Time <-> Date conversions (they go through text) mean the same thing in every session that runs a migration.

@@ -106,6 +106,11 @@ pub(crate) async fn adopt_external(file: &Path, config: &Path, apply: Option<Str
     let c = configuration_for_runtime(config)?;
     reject_unsupported_infrastructure(&c)?;
     let facts = load(file, false)?.output.execution;
+    if spike_v1_fixture::contract_metadata::has_prospective_storage(&facts)
+        && let Some(problem) = preflight::facts_gate(&facts, Adapter::Mysql).into_iter().next()
+    {
+        return Err(problem.into_error());
+    }
     let mapping = adapter::required_mapping(&c)?;
     let url = migrate_database_url(&c)?;
     match apply {

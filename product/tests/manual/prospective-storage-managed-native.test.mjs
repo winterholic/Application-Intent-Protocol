@@ -2,7 +2,9 @@
 // Requires CLI built with aip-cli/prospective-storage-scalars and disposable PG.
 import assert from "node:assert/strict";
 import {after,test} from "node:test";
-import {createHash} from "node:crypto";
+import {createHash,randomUUID} from "node:crypto";
+import {readFileSync,writeFileSync} from "node:fs";
+import {join} from "node:path";
 import {cleanupTemp,startFixture,run,binary} from "../../test-support/service-fixture.mjs";
 import {pythonRun,tsClient,sdkEntry} from "../final-support.mjs";
 const definition=`
@@ -51,6 +53,25 @@ for(const wire of ["decimal","safe"])test("prospective managed stored scalars "+
   assert.deepEqual(columns,[["amplitude","double precision","YES"],["counter","bigint","NO"],["id","bigint","NO"]]);
   const constraints=JSON.parse(f.sql("SELECT json_agg(pg_get_constraintdef(oid) ORDER BY contype,conname) FROM pg_constraint WHERE conrelid='${S}.measurement'::regclass"));
   assert.ok(constraints.some(c=>c.includes("NaN")&&c.includes("Infinity")));
+  // The source-level candidate must refuse adoption before a business DB
+  // connection. Explicitly target a separate unused namespace and a local
+  // unserved port; this is not a real adoption workflow or adapter claim.
+  const suffix=randomUUID().replaceAll("-","").slice(0,20);
+  const mappingPath=join(f.dir,"candidate-adopt-mapping.json"), cfgPath=join(f.dir,"candidate-adopt.json");
+  const badSource="aip_unserved_source_"+suffix,badTarget="aip_unserved_target_"+suffix;
+  writeFileSync(mappingPath,JSON.stringify({schema:badSource,tables:{
+   Technician:{table:"technician",columns:{id:"id"}},
+   Measurement:{table:"measurement",columns:{id:"id",counter:"counter",amplitude:"amplitude"}}
+  }}));
+  writeFileSync(cfgPath,JSON.stringify({...JSON.parse(readFileSync(f.configPath,"utf8")),schema:badTarget,external_mapping:mappingPath}));
+  const refused=run(binary,["service","adopt-external",f.appPath,"--config",cfgPath],{
+   allowFail:true,cwd:f.dir,env:{AIP_TEST_DATABASE:"host=127.0.0.1 port=1 dbname=aip_test_compose user=agent"}
+  });
+  assert.notEqual(refused.status,0);
+  const refusal=JSON.parse(refused.stdout||refused.stderr);
+  assert.equal(refusal.code,"EXTERNAL_SCHEMA",JSON.stringify(refusal));
+  assert.ok(JSON.stringify(refusal).includes("prospective stored scalars"),JSON.stringify(refusal));
+  assert.equal(f.sql("SELECT count(*) FROM pg_namespace WHERE nspname IN ('"+badSource+"','"+badTarget+"')"),"0");
   const canon=rows=>rows.map(r=>{assert.equal(typeof r.id,wire==="safe"?"number":"string");assert.equal(typeof r.counter,"string");assert.ok(r.amplitude===null||typeof r.amplitude==="number");return {...r,id:String(r.id)};});
   const query=(sort)=>({read:"Measurement",select:["id","counter","amplitude"],sort,limit:20});
   const sqlRows=sort=>JSON.parse(f.sql("SELECT coalesce(json_agg(json_build_object('id',id::text,'counter',counter::text,'amplitude',amplitude) ORDER BY "+sort+"),'[]') FROM ${S}.measurement"));

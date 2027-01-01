@@ -24,6 +24,11 @@ resource Meter {
  rows read when true
  expose read { select id,peer,level,group; sort id; budget { rows 4; depth 2; deadline 2s; cost 1000 } }
 }
+operation read inspect {
+ input { target: Scalar.Id }
+ output { value: Text }
+ allow actor != null effect none deadline 2s implementation "sdk.inspect"
+}
 """
 NEW = """
 resource Technician { fields { id: Id } }
@@ -77,6 +82,8 @@ with tempfile.TemporaryDirectory(prefix="aip-scalar-contract-") as tmp:
         success(BINS["AIP_CANDIDATE_BIN"],"check",path,"--for-postgres-init")
     for wire in ("decimal","safe"):
         baseline=success(BINS["AIP_BASELINE_BIN"],"catalog",old,"--canonical","--wire",wire)
+        old_target=json.loads(baseline)["model"]["operations"]["inspect"]["input"]["target"]
+        assert old_target["kind"]=="Id" and old_target["resource"]=="Scalar"
         for which in ("AIP_DEFAULT_BIN","AIP_CANDIDATE_BIN"):
             assert success(BINS[which],"catalog",old,"--canonical","--wire",wire)==baseline
         for lang in ("ts","python"):
@@ -102,6 +109,8 @@ with tempfile.TemporaryDirectory(prefix="aip-scalar-contract-") as tmp:
         NEW.replace("Scalar.Float?","Scalar.Float(0..1)?"),
         NEW.replace("id: Id; counter","id: Scalar.Int64; counter"),
         NEW.replace("rows read when true\n expose read","unique counter\n rows read when true\n expose read"),
+        NEW.replace("rows read when true", "rows read when counter = counter"),
+        NEW + 'operation read unrelated { output { value: Text } allow actor != null effect none deadline 2s implementation "sdk.unrelated" }',
     ]):
         bad=folder/f"negative-{i}.aip";bad.write_text(source)
         d=refused(candidate,"check",bad)

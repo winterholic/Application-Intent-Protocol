@@ -2870,7 +2870,12 @@ pub fn literal(facts: &Value, res: &str, field: &str, v: &Value, wire: IdWire) -
             }
         }
     }
-    let (s, cast) = spike_v2_read::scalar::parse(facts, base, v).map_err(|error| error.in_field(field))?;
+    let (s, cast) = if facts["resources"][res]["fields"][field]["storageScalar"] == true {
+        spike_v2_read::scalar::parse_prospective_storage(ty, v)
+    } else {
+        spike_v2_read::scalar::parse(facts, base, v)
+    }
+    .map_err(|error| error.in_field(field))?;
     let range = &facts["resources"][res]["fields"][field]["range"];
     spike_v2_read::scalar::validate_range(&json!([field, base, range]), v, "WIRE.BAD_VALUE")?;
     Ok(Src::Lit(s, cast))

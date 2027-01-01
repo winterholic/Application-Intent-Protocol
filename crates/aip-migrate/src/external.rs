@@ -407,6 +407,9 @@ async fn plan_external_inner(url: &str, schema: &str, facts: &Value, mapping: &M
     configure_schema(schema)?;
     wire_label(wire)?;
     validate_facts(facts)?;
+    if spike_v1_fixture::contract_metadata::has_prospective_storage(facts) {
+        return Err(failure("prospective stored scalars do not support external adoption"));
+    }
     let mut db = connect(url).await?;
     let tx = db.transaction().await.map_err(|_| failure("계획 transaction 실패"))?;
     tx.batch_execute(
@@ -495,6 +498,9 @@ async fn adopt_external_inner(url: &str, schema: &str, facts: &Value, mapping: &
     configure_schema(schema)?;
     wire_label(wire)?;
     validate_facts(facts)?;
+    if spike_v1_fixture::contract_metadata::has_prospective_storage(facts) {
+        return Err(failure("prospective stored scalars do not support external adoption"));
+    }
     let mut db = connect(url).await?;
     let tx = db.transaction().await.map_err(|_| failure("채택 transaction 실패"))?;
     tx.batch_execute("SET LOCAL statement_timeout='15s'; SET LOCAL lock_timeout='2s'; SET LOCAL search_path=pg_catalog")

@@ -409,6 +409,15 @@ fn mysql_feature_problem() -> Problem {
 /// metadata and rekey have no MySQL implementation).
 pub(crate) fn facts_gate(facts: &Value, adapter: Adapter) -> Vec<Problem> {
     let mut problems = Vec::new();
+    if adapter != Adapter::Postgres && spike_v1_fixture::contract_metadata::has_prospective_storage(facts) {
+        problems.push(Problem::new(
+            "adapter",
+            "field.prospectiveStorageScalar",
+            "FEATURE_ADAPTER_UNSUPPORTED",
+            "prospective stored scalars are restricted to fresh managed PostgreSQL",
+            "use a managed PostgreSQL candidate or remove prospective scalar declarations",
+        ));
+    }
     if encryption_runtime::requirements(facts).encrypted && adapter != Adapter::Postgres {
         problems.push(Problem::new(
             "adapter",

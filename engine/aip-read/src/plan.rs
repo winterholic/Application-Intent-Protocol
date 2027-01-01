@@ -846,7 +846,11 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
         }
         return Ok((key, and_visible(format!("({tcol} IN ({}))", marks.join(", ")))));
     }
-    let (v, cast) = check_field_value(facts, field, fty, raw, *wire)?;
+    let (v, cast) = if rf["fields"][field]["storageScalar"] == true {
+        crate::scalar::parse_prospective_storage(fty, raw).map_err(|error| error.in_field(field))?
+    } else {
+        check_field_value(facts, field, fty, raw, *wire)?
+    };
     if op == "eq" && rf["fields"][field].get("encrypted").is_some() {
         if let Some(tags) = encrypted_tags(res, field, fty, &v)? {
             let marks: Vec<String> = tags.into_iter().map(|tag| cx.params.bind(Some(tag), "text")).collect();
@@ -1149,7 +1153,7 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
                             let c = cx.cond(&rf["fieldRead"][f], &env).map_err(internal)?;
                             expr = format!("CASE WHEN {c} THEN {expr} END");
                         }
-                        cols.push((f.clone(), cx.json_scalar(fty, &expr)));
+                        cols.push((f.clone(), cx.stored_json_scalar(&rf["fields"][f], fty, &expr)));
                         let mut meta = out_ty(fty, policy || guarded);
                         if cx.dialect.is_mysql() {
                             meta = crate::mysql_rows::scalar_output_type(facts, fty, meta);
@@ -1322,6 +1326,9 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
                     Value::String(s) if !dialect.is_mysql() && fty.trim_end_matches('?') == "Time" && crate::scalar::valid_time_cursor_echo(s) => {
                         (s.clone(), "timestamptz")
                     }
+                    _ if rf["fields"][f.as_str()]["storageScalar"] == true => {
+                        crate::scalar::parse_prospective_storage(fty, raw).map_err(|error| error.in_field(f))?
+                    }
                     _ => check_field_value(facts, f, fty, raw, wire)?,
                 };
                 let param = cx.params.bind(Some(v), cast);
@@ -1473,7 +1480,7 @@ fn plan_traverse_one(
             counts.policies += 1;
             e = format!("CASE WHEN {} THEN {e} END", cx.cond(&tf["fieldRead"][f], &tenv).map_err(internal)?);
         }
-        pairs.push(format!("'{f}', {}", cx.json_scalar(fty, &e)));
+        pairs.push(format!("'{f}', {}", cx.stored_json_scalar(&tf["fields"][f], fty, &e)));
         let mut meta = out_ty(fty, redact || guarded);
         if cx.dialect.is_mysql() {
             meta = crate::mysql_rows::scalar_output_type(facts, fty, meta);
@@ -1598,7 +1605,7 @@ fn plan_traverse_many(
             n_fp += 1;
             e = format!("CASE WHEN {} THEN {e} END", cx.cond(&tf["fieldRead"][f], &outer_env).map_err(internal)?);
         }
-        pairs.push(format!("'{f}', {}", cx.json_scalar(fty, &e)));
+        pairs.push(format!("'{f}', {}", cx.stored_json_scalar(&tf["fields"][f], fty, &e)));
         let mut meta = out_ty(fty, redact || guarded);
         if cx.dialect.is_mysql() {
             meta = crate::mysql_rows::scalar_output_type(facts, fty, meta);

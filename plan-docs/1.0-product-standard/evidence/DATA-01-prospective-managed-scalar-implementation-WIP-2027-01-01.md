@@ -97,3 +97,49 @@ Keep immutable exact binary evidence. The default-off candidate build
 must be separate and byte/canonical compared; do not clobber either
 binary or claim default-off parity based only on source. Use actual
 official pinned toolchain, one shared Cargo lease, no hosted RC/release.
+
+## Independent source review hardening (second private source)
+
+The initial source checkpoint cb18291898bf22b9ab317e5c365d86d8f97d552f
+was reviewed source-only. The subsequent private patch narrows the feature
+further, not broadens it:
+- Real legacy `Scalar.Id` operation parameter (resource Scalar) added
+  to the old-name collision fixture. Already executed on immutable prior
+  current runtime e4e52cea...: both wire catalogs resolve its target as
+  kind Id of resource Scalar (decimal JSON string and safe JSON integer).
+  Actual old-only log SHA256
+  1b5559a527ef70c29c7bd6ebed13769b3e022d588f8630972ea3c793bad77e77.
+  All new-source/default-off/feature-on byte comparisons remain NOT_RUN.
+- Existing operation/extension implicit read semantics mean checking only
+  explicit grants is insufficient. Candidate-containing applications now
+  fail closed for **all** operation/extension declarations in this first
+  private slice. Candidate values also reject arbitrary expression paths
+  (including policies, copy/effect/arithmetic terms); existing ordinary
+  authority based on legacy fields and direct declared select/filter/
+  sort/create/patch/expect remain the intended scope. No old app is
+  restricted absent explicit candidate fields. Mixed worker/operation
+  applications need deliberate later product implementation/proof.
+- Existing generic `scalar::parse` and `json_scalar` are no longer
+  modified. Separate compiler-marked stored-field parser and projection
+  helper are called only by direct declared read filters/cursors,
+  ordinary field writes and eligible root/nested field projections.
+  This avoids changing existing DTO/operation parameter/result behavior
+  in a feature-on build; actual old corpus remains a required gate.
+- Candidate-only unsupported adapter facts preflight exists at MySQL
+  serving/adoption before adapter connection. PG external adoption
+  rejects candidate fields before business DB connection; general old
+  adoption and config/auth precedence preserved. Fresh-init-only
+  migration also rejects incoming candidate facts before connect, and
+  rejects retiring/migrating already deployed candidate facts at the
+  existing marker snapshot. No new current public adapter registration.
+  Native fixture includes an explicit local unserved-port config for
+  PG external refusal; actual MySQL feature-on no-connection test needs
+  a separately available official MySQL build/adapter path, NOT_RUN.
+- No public signed-zero normalization added: the actual managed test sends
+  raw JSON -0.0 explicitly, records stored float8 sign and typed numeric
+  zero sign observation, then replay after service-only restart. No
+  normative signed-zero result asserted other than finite zero.
+
+All changes remain private and default OFF. Actual candidate product
+compiler/native/SDK/adapter verification is still NOT_RUN. No Cargo
+invocation in this package or release claim.

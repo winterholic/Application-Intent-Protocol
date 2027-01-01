@@ -62,9 +62,7 @@ fn ddl_string_literal(value: &str) -> R<String> {
 /// PostgreSQL JSON constructors otherwise encode numeric values as JSON numbers, which JavaScript
 /// decodes through a binary float. Keep fixed-point values as decimal strings at every projection.
 pub fn json_scalar(ty: &str, sql: &str) -> String {
-    if decimal_type(ty.trim_end_matches('?')).is_some()
-        || (ty.trim_end_matches('?') == "Int64" && spike_v1_fixture::contract_metadata::prospective_storage_scalar(ty))
-    {
+    if decimal_type(ty.trim_end_matches('?')).is_some() {
         format!("({sql})::text")
     } else {
         sql.to_string()
@@ -435,6 +433,21 @@ impl<'a> Ctx<'a> {
             Dialect::Postgres => json_scalar(ty, sql),
             Dialect::MySql if decimal_type(ty.trim_end_matches('?')).is_some() => format!("CAST({sql} AS CHAR)"),
             Dialect::MySql => sql.to_string(),
+        }
+    }
+
+    /// New stored-field output only, not the existing DTO/operation
+    /// projection helper. Default-off and old feature-on facts take exactly
+    /// the previous projection, including existing Decimal behavior.
+    pub fn stored_json_scalar(&self, field: &Value, ty: &str, sql: &str) -> String {
+        if !self.dialect.is_mysql()
+            && field["storageScalar"] == true
+            && ty.trim_end_matches('?') == "Int64"
+            && spike_v1_fixture::contract_metadata::prospective_storage_scalar(ty)
+        {
+            format!("({sql})::text")
+        } else {
+            self.json_scalar(ty, sql)
         }
     }
 
