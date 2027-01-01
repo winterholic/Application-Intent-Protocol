@@ -470,6 +470,15 @@ fn credential(name: &str, lookup: &impl Fn(&str) -> Option<String>) -> Result<St
     lookup(name).filter(|value| !value.is_empty()).ok_or_else(configuration_error)
 }
 
+/// Static namespace/adapter inputs only, shared with the transport gate.
+pub(super) fn validate_rest_openapi(config: &super::Config, relational: bool) -> Result<(), Value> {
+    let occupied = config.static_mounts.iter().map(|mount| mount.prefix.as_str())
+        .chain(config.file_mounts.iter().map(|mount| mount.prefix.as_str()))
+        .chain(config.webhooks.iter().map(|hook| hook.path.as_str()));
+    spike_v6_transport::rest_transport::validate_context(&config.rest_routes, occupied, relational)
+        .map_err(|message| super::error("REST_CONFIG", message))
+}
+
 pub fn build(config: &super::Config) -> Result<Infrastructure, Value> {
     build_with_environment(config, &|name| crate::secrets::var(name).ok())
 }

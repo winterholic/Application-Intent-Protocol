@@ -48,6 +48,7 @@ pub mod privacy;
 pub mod rag_transport;
 pub mod realtime;
 pub mod rest_transport;
+pub mod rest_openapi;
 mod relational;
 pub mod relational_jobs;
 pub mod rollout;

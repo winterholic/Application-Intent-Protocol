@@ -15,6 +15,7 @@ mod objects_cli;
 mod preflight;
 mod privacy_cli;
 mod rag;
+mod rest_openapi;
 mod rollout_cli;
 mod secrets;
 mod tenancy_cli;
@@ -102,6 +103,12 @@ pub enum Command {
         /// nullable values and declared database-default omission without checking a deployed service.
         #[arg(long, conflicts_with_all = ["public", "canonical", "aggregate_requests"])]
         write_requests: bool,
+    },
+    /// Generate offline OpenAPI 3.1 for explicitly configured native REST routes (no database, network or secret provider).
+    RestOpenapi {
+        file: PathBuf,
+        #[arg(long)]
+        config: PathBuf,
     },
     /// Compare two local definitions using normalized execution facts and SDK fingerprints
     Diff {
@@ -2919,6 +2926,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             }
             Ok(definition_catalog(&facts, wire))
         }
+        Command::RestOpenapi { file, config } => rest_openapi::generate(&file, &config),
         Command::CompatPlan { old, new, wire, scope, allow_read, allow_resource_read, allow_write, allow_write_extension, allow_job, out } => {
             compat_plan(CompatRequest {
                 old: &old,
