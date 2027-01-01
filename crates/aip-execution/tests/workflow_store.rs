@@ -304,3 +304,25 @@ async fn delayed_cancel_wakes_immediately_and_failed_pass_backoff_does_not_stall
     tx.commit().await.unwrap();
     assert_eq!(db.jobs().status(&db.client, &cancelled, "owner-1").await.unwrap().unwrap().state, "CANCELLED");
 }
+
+#[tokio::test]
+async fn a_deferred_workflow_that_outlives_its_acceptance_deadline_is_due_only_for_expiry() {
+    let db = Db::new().await;
+    let store = db.store();
+    let mut short = spec();
+    short.expire_ms = 1_000;
+    let mut delayed = start("expired-before-pass", json!({"urls":[]}));
+    delayed.delay_ms = 500;
+    let run = store.start(&db.client, delayed, &short).await.unwrap().id;
+    assert!(store.lock_due(&db.client).await.unwrap().is_none());
+    // No coordinator runs during the actual delay or the remaining budget.
+    tokio::time::sleep(std::time::Duration::from_millis(1_050)).await;
+    let mut restarted = Client2::new().await;
+    let tx = restarted.tx().await;
+    let due = store.lock_due(&tx).await.unwrap().unwrap();
+    assert_eq!(due.run_id, run);
+    assert!(due.parent_expired);
+    assert!(store.snapshot(&tx, &run).await.unwrap().iter().all(|step| step.state == "PENDING"));
+    assert!(db.jobs().claim(&tx, "restart-worker").await.unwrap().is_none());
+    tx.rollback().await.unwrap();
+}

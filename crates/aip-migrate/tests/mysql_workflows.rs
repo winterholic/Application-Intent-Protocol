@@ -340,3 +340,26 @@ async fn delayed_cancel_wakes_immediately_and_failed_pass_backoff_does_not_stall
     coordinator.query_drop("COMMIT").await.unwrap();
     assert_eq!(h.jobs.status(&mut conn, &cancelled, "owner-1").await.unwrap().unwrap().state, "CANCELLED");
 }
+
+#[tokio::test]
+#[ignore = "live: needs a run-owned MySQL 8.4 or MariaDB 11.4 fixture (AIP_TEST_MYSQL_URL / AIP_TEST_JOBS_URL)"]
+async fn a_deferred_workflow_that_outlives_its_acceptance_deadline_is_due_only_for_expiry() {
+    let h = Harness::new().await;
+    let mut conn = h.conn().await;
+    let mut short = spec();
+    short.expire_ms = 1_000;
+    let mut delayed = start("expired-before-pass", json!({"urls":[]}));
+    delayed.delay_ms = 500;
+    let run = h.store.start(&mut conn, delayed, &short).await.unwrap().id;
+    assert!(!h.store.any_due(&mut conn).await.unwrap());
+    assert!(h.store.lock_due(&mut conn).await.unwrap().is_none());
+    tokio::time::sleep(std::time::Duration::from_millis(1_050)).await;
+    let mut restarted = h.conn().await;
+    restarted.query_drop("START TRANSACTION").await.unwrap();
+    let due = h.store.lock_due(&mut restarted).await.unwrap().unwrap();
+    assert_eq!(due.run_id, run);
+    assert!(due.parent_expired);
+    assert!(h.store.snapshot(&mut restarted, &run).await.unwrap().iter().all(|step| step.state == "PENDING"));
+    assert!(h.jobs.claim(&mut restarted, "restart-worker").await.unwrap().is_none());
+    restarted.query_drop("ROLLBACK").await.unwrap();
+}
