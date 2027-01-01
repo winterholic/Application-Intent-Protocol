@@ -105,6 +105,22 @@ TypeScript에서는 생성된 `aggregateInteger(client, { aggregate: "Measuremen
 
 실제 API 실행은 [SDK](SDK.md), [EXECUTION](EXECUTION.md), [MANAGED-EXECUTION](MANAGED-EXECUTION.md)에 따라 격리된 테스트 배포에서 한다. 오류는 `aip explain-code WIRE.BAD_VALUE --json`으로 확인한다. 정의 오류(`DEF.*`)는 `check` 출력의 `diagnostics[]`가 코드, 줄·열, 범위, 고치는 방법을 주고, 설정·DB 같은 정의 밖의 실패는 `{"ok":false,"code":"BAD_CONFIG","message":...}`처럼 영역 접두가 없는 코드로 나온다. `SOURCE_IO`, `BAD_CONFIG`, `BAD_SCHEMA`, `DB_CONFIG`, `DB_CONNECT`처럼 `aip service`가 내는 이런 코드는 모두 `aip explain-code BAD_CONFIG`가 원인과 조치를 말해 준다(시험이 소스에서 내보내는 코드 전체를 대조한다)(`aip diagnostics` 목록에는 없다. 영역 코드로 등록할지는 열린 결정이다). 필수 검사를 끄거나 토큰·실제 사용자 데이터·미확정 쓰기를 새 key로 재전송하지 않는다.
 
+## 구/신 SDK 계약 공존 후보 탐색 (compat-inspect)
+
+새 버전이 기존 의미를 바꾸지 않고 동작을 추가하는 경우에도, 배포 전 공존할 호출을 운영자가 명시적으로 선택해야 한다. 기존 `compat-plan`은 이 선택을 입력으로 받아 manifest를 만든다. 아직 서로 공유하는 공개 호출 후보를 모르면 다음 **조회 전용** 명령을 먼저 쓴다.
+
+```sh
+aip service compat-inspect --old old.aip --new new.aip --wire decimal
+```
+
+`aip-compat-inspect/1`은 기존 additive-pair eligibility 검사를 그대로 사용한다. `eligible:true`일 때만 old/new execution digest와 해당 scope의 기존 지문, 양쪽 공개 선언에서 실제로 노출한 공유 후보(동기 effect-none reads, root reads/standalone aggregate, apply/create/compose/upsert, 공개 write extension, durable job) 및 새 read/job 이름을 돌려준다. 기존 계약에 내부적으로 존재하는 전이·미노출 resource/생성은 후보로 내보내지 않는다. `--scope apply|extensions|all-extensions`의 기본은 현재 serving scope인 all-extensions이고 좁은 legacy scope에는 해당 범위의 family만 포함한다.
+
+정의 의미가 달라지거나 기존 동작이 삭제/변경되거나 허용 범위 밖의 동작이 추가되면 `eligible:false`와 고정 reason을 반환하고 후보 목록은 비운다. 두 정의가 각각 유효하면 지문/digest는 비교를 위해 유지하며, 잘못된 정의는 identity를 null로 남긴다. 동일한 정의는 no-addition, 선택한 scope의 지문이 동일하면 fingerprint-unchanged다. 이러한 보고서의 `ok:true`는 조회 성공이지 공존 승인/인가 또는 운영 지원 판정이 아니다.
+
+`manifestCreated:false, allowlistSelected:false, approvalRequired:true, executed:false, authorizationChecked:false, deploymentChecked:false, adapterChecked:false`. 이 명령은 source text, private 구현명·정책, 연결 정보나 비밀 값을 출력하지 않고 manifest 파일을 쓰거나 자동으로 항목을 선택하지 않는다. 현재 배포의 계약/marker 확인과 운영자가 기존 `aip service compat-plan --allow-*` 및 호환 manifest를 명시적으로 선택하는 절차는 변하지 않는다. 후보에 이름이 있어도 호출 시점의 정책 검사와 서버·adapter 지원 검사가 필요하다.
+
+[실제 중립 calibration 구/신 정의 예제](examples/compat-inspect/README.md)와 `node --test product/tests/compat-inspect.test.mjs`(빌드된 CLI 필요)를 참고한다. 기존 compatibility runtime/두 SDK/native 공존 검증을 대체하지 않는다.
+
 ## 소비자 앱 검증의 계약 일치 조건
 
 기존 `product/tests/fixtures/expr-apps/run.mjs`는 TypeScript 생성 결과와 (Python 실행 단위이면) Python 생성 결과의 fingerprint 및 decimal Id wire를 일치시킨 뒤, 실제 serve 기동 응답에서도 같은 값을 확인한다. 불일치는 해당 실행 단위의 harness 실패이며, 시나리오 호출로 넘어가지 않는다. 기동 주소는 fixture가 요청한 IPv4 loopback의 유효 포트, 인증 표시는 jwt-access-token이어야 한다. 이는 테스트 토큰을 예상하지 않은 주소로 보내거나 다른 계약으로 실행한 결과를 증거로 채택하지 않기 위한 검사다. 실제 서버 구현의 진위, 권한 검사, live DB 동작 또는 정식 지원을 입증하는 것은 아니다.

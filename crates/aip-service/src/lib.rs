@@ -2,6 +2,7 @@
 mod adapter;
 mod author_output;
 mod brokers;
+mod compat_inspect;
 mod config_json;
 mod delegation;
 mod deployed;
@@ -151,6 +152,17 @@ pub enum Command {
         /// Write the manifest here instead of printing it
         #[arg(long)]
         out: Option<PathBuf>,
+    },
+    /// Inspect candidate public compatibility actions between two local definitions without creating a manifest or granting access.
+    CompatInspect {
+        #[arg(long)]
+        old: PathBuf,
+        #[arg(long)]
+        new: PathBuf,
+        #[arg(long, value_enum, default_value = "decimal")]
+        wire: Wire,
+        #[arg(long, default_value = "all-extensions")]
+        scope: String,
     },
     /// Plan a PostgreSQL read or aggregate from a JSON request without executing it
     ExplainRead {
@@ -2933,6 +2945,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
                 out: out.as_deref(),
             })
         }
+        Command::CompatInspect { old, new, wire, scope } => compat_inspect::run(&old, &new, wire, &scope),
         Command::Diff { file, against, wire, canonical } => {
             let before = load(&against, false)?.output.execution;
             let after = load(&file, false)?.output.execution;
