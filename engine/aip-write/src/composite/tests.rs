@@ -171,6 +171,23 @@ fn prior_created_compose_receipt_uses_actual_direct_create_resource_and_singleto
             invalid.created_rows[0] = prior;
             assert_eq!(encode_result(invalid, &request, wire, vec![], true).unwrap_err().code, "WIRE.INTERNAL");
         }
+        for affected in [
+            Applied {changed:vec![],unchanged:vec![]},
+            Applied {changed:vec![EntityId::Number(7)],unchanged:vec![]},
+            Applied {changed:vec![EntityId::Number(1)],unchanged:vec![EntityId::Number(1)]},
+        ] {
+            let mut invalid = result();
+            invalid.applied[0] = affected;
+            assert_eq!(encode_result(invalid, &request, wire, vec![], true).unwrap_err().code, "WIRE.INTERNAL");
+        }
+        let mut self_request = request.clone();
+        self_request["atomic"][1]["steps"][0]["on"] = json!("self");
+        let mut self_result = result();
+        self_result.applied[0] = Applied {changed:vec![],unchanged:vec![EntityId::Number(7)]};
+        assert!(encode_result(self_result,&self_request,wire,vec![],true).is_ok());
+        let mut unchanged = result();
+        unchanged.applied[0] = Applied {changed:vec![],unchanged:vec![EntityId::Number(1)]};
+        assert!(encode_result(unchanged,&request,wire,vec![],true).is_ok());
         let mut invalid = result();
         invalid.created = 3;
         invalid.created_rows.push(("Note".into(), Some(EntityId::Number(3))));
