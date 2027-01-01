@@ -65,6 +65,32 @@ class InventoryTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(main(["--repo", str(self.repo)]), 2)
 
+    def test_replacement_objects_do_not_change_pinned_inventory(self):
+        path = self.repo / "original.txt"
+        path.write_text("original-marker\n", encoding="utf-8")
+        self.commit()
+        sha = self.git("rev-parse", "HEAD").decode().strip()
+        original = self.git("rev-parse", "HEAD:original.txt").decode().strip()
+        path.write_text("replacement-marker\n", encoding="utf-8")
+        replacement = self.git("hash-object", "-w", str(path)).decode().strip()
+        self.git("replace", original, replacement)
+        report = inventory(self.repo, sha, ["original-marker"], 1024)
+        self.assertEqual(report["matches"], [{"path": "original.txt", "path_match": False, "line_numbers": [1]}])
+        self.assertTrue(inventory(self.repo, sha, ["replacement-marker"], 1024)["clean"])
+
+    def test_external_lfs_content_remains_unscanned(self):
+        (self.repo / "asset.txt").write_text(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:" + "a" * 64 + "\nsize 123\n", encoding="utf-8")
+        (self.repo / "ordinary.txt").write_text("version https://git-lfs.github.com/spec/v1 is documented here\n", encoding="utf-8")
+        self.commit()
+        report = inventory(self.repo, "HEAD", ["absent"], 1024)
+        self.assertEqual(report["skipped"], [{"path": "asset.txt", "reason": "lfs_pointer"}])
+        self.assertFalse(report["clean"])
+        self.assertEqual(report["blobs"], 2)
+        self.assertEqual(inventory(self.repo, "HEAD", ["git-lfs"], 1024)["matched_files"], 2)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["--repo", str(self.repo), "--term", "absent", "--require-clean"]), 1)
+
     def test_unicode_and_odd_path(self):
         (self.repo / "line\nbreak.txt").write_text("다른 말\nStraße\n", encoding="utf-8")
         self.commit()

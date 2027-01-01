@@ -6,13 +6,14 @@ Reports paths, matching line numbers, and counts, never matched source text.
 """
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 
 def git(repo, *args):
-    return subprocess.check_output(["git", "-C", str(repo), *args])
+    return subprocess.check_output(["git", "--no-replace-objects", "-C", str(repo), *args])
 
 
 def inventory(repo, ref, terms, max_bytes):
@@ -26,7 +27,7 @@ def inventory(repo, ref, terms, max_bytes):
     matches, skipped = [], []
     blobs = 0
     with subprocess.Popen(
-        ["git", "-C", str(repo), "cat-file", "--batch"],
+        ["git", "--no-replace-objects", "-C", str(repo), "cat-file", "--batch"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
     ) as proc:
         try:
@@ -68,6 +69,8 @@ def inventory(repo, ref, terms, max_bytes):
                             except UnicodeDecodeError:
                                 skipped.append({"path": path, "reason": "non_utf8"})
                             else:
+                                if re.fullmatch(r"version https://git-lfs\.github\.com/spec/v1\n(?:ext-[^\n]+\n)*oid sha256:[0-9a-f]{64}\nsize [0-9]+\n?", content):
+                                    skipped.append({"path": path, "reason": "lfs_pointer"})
                                 lines = [
                                     i for i, line in enumerate(content.splitlines(), 1)
                                     if any(n in line.casefold() for n in needles)
