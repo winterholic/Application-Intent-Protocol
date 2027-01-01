@@ -2,12 +2,12 @@
 
 Exact base `d6e705d54a3db6089ba940ca33e8ab928fa75f08`. Conservation pieces are documented in explicitly selected batches of at most three within one physical workbench; undocumented pieces may be relabeled before final documentation. An independently seeded register has seven pieces at two workbenches, one already documented. Every test row is ordinary visible synthetic data in a disposable database, no access-policy expansion or hidden-row test.
 
-Retained `crates/aip-cli/tests/ariari_e2e.rs` blob `4dff07d1a00fc2120f27a77cdf020d219f3cfdef` lines145–154 tests mixed applications, refusal on invalid lifecycle, empty and ghost IDs; authorization and POC-specific behavior remain mandatory. Independent technical slice:
+Retained `crates/aip-cli/tests/ariari_e2e.rs` blob `4dff07d1a00fc2120f27a77cdf020d219f3cfdef` lines145–154 tests multi-application approval and refusal on invalid lifecycle, empty and ghost IDs. The historical variable named `mixed` is a single-row non-admin authority refusal, not a cross-workbench target-set test. App-specific authority and POC-specific behavior remain mandatory. Independent technical slice:
 
 | Historical technical aspect | New independent intended native assertion |
 | --- | --- |
-| Invalid target set must not silently select a subset | Raw actual /apply rejects empty, duplicate, over-cap and absent ID arrays, with complete physical SQL row/key/audit snapshot equality and no key settling. |
-| Scope coherence across selected targets | Explicit documented `sameScope bench` refuses otherwise-valid cross-workbench IDs; same-workbench two IDs supplied in reverse order produce exact sorted changed IDs, no selected subset omission or unrelated row changes. |
+| Invalid target set must not silently select a subset | Raw actual /apply rejects empty and absent ID arrays, plus independent new duplicate and over-cap controls, with complete physical SQL row/key/audit snapshot equality and no key settling. |
+| Independent added control: scope coherence across selected targets (not historical authority equivalence) | Explicit documented `sameScope bench` refuses otherwise-valid cross-workbench IDs; same-workbench two IDs supplied in reverse order produce exact sorted changed IDs, no selected subset omission or unrelated row changes. |
 | Invalid lifecycle must not partially mutate | Mixed documented/undocumented batch is rejected and state unchanged; no change even for the eligible row. |
 | Real atomic late failure rollback | Prior relabel and later wrong-scope operation are one atomic bundle; no relabel/key/audit persists. Corrected same-key bundle updates exact intended same-workbench set. |
 | Durable exact set and identity | Original failed cross-scope key reused with valid independently scoped two-item Python batch; actual physical ordered SQL rows and both SDK reads expected identical throughout; genuine restart replays three earlier successful TS/Python receipts without re-evaluating now-ineligible changed rows. Final three committed keys/seven audits. |
