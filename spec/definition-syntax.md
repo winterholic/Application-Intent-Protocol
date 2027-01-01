@@ -223,6 +223,8 @@
 | `key` | `key a, b` | 자연키로 만들거나 바꾸는 쓰기의 충돌 대상. 선언한 `unique`와 같은 필드를 같은 순서로 쓰고 null이 아닌 Text·Int·참조여야 하며 암호화하거나 field read 정책으로 가릴 수 없다. expose create fields에 있어야 한다. resource에는 expose create(삽입 경로 allow)가 필요하다. 요청은 `{upsert:"R", values:{새 행 값}, update:{values,expect,input}}`이고 응답은 `outcome`이 created 또는 updated다 |
 | `onConflict` | `onConflict transition` | 같은 key의 행이 호출자에게 보일 때 그 행에 적용하는 전이. `expose apply T { target id }`로 공개된 전이여야 하며 delete·effect가 없고 key 필드를 바꾸지 않는다. 삽입은 expose create의 allow, 갱신은 전이 자신의 policy로 각각 인가한다. 호출자에게 보이지 않는 행과 충돌하면 만들기와 같은 WIRE.ALREADY_EXISTS이고 행을 바꾸지 않는다. PostgreSQL은 관리형 저장소, MySQL은 채택한 업무 DB에서만 쓴다(SERIALIZABLE, 동시 요청은 한 쪽만 만들고 나머지는 갱신) |
 
+충돌 전이의 입력 계약은 삽입 여부를 결정하기 전에 검사한다. 따라서 아직 행이 없어 생성되는 첫 호출에서도 선언된 `input`과 `expect`의 모든 키가 필요하며, `patch`가 있으면 `update.values`에 선언된 필드를 하나 이상 넣어야 한다. 선언하지 않은 입력 객체는 보내지 않는다. 세 가지 모두 선언하지 않은 전이의 경우에만 `update` 전체를 생략할 수 있다. 이 검사는 기존 생성/갱신 인가를 대체하지 않는다.
+
 ### docs
 
 | 키 | 형태 | 뜻 |

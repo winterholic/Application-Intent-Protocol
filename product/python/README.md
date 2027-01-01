@@ -122,6 +122,8 @@ receipt = upsert_inventory_bin(client,
 
 서버가 기존 자연키 쓰기를 실행하면 생성(`created`) 또는 갱신(`updated`) 응답을 받습니다. 이 선택적 Python helper는 응답의 선언된 Id wire 또는 Uuid 타입을 확인한 뒤에만 같은 키를 확정합니다. 잘못된 응답은 `WriteUnsettled`로 남으며, `client.status()`는 해당 키를 관찰하고 `client.retry_pending()` 또는 동일 키 재호출은 올바른 응답으로 복구합니다. 같은 빌드의 SDK wheel과 새로 생성한 helper를 함께 사용하십시오. 기본 generated upsert와 동적 `Client.upsert`의 기존 동작, create 전용 로컬 catalog, 서버 권한 및 충돌 규칙은 바꾸지 않습니다.
 
+위 예시의 `update`는 충돌 여부가 결정되기 전, **첫 생성에서도** 필요합니다. 전이가 `input` 또는 `expect`를 선언하면 모든 선언 키를 보내고, `patch`가 있으면 `update["values"]`에 하나 이상의 선언 필드를 넣습니다. 셋 모두 없는 전이만 `update` 전체를 생략할 수 있습니다. 현재 기존 및 선택적 생성 Python 시그니처는 생략을 정적으로 허용하므로 서버 계약을 판단할 때 참조할 수 없습니다. 해당 helper는 기존과 동일한 요청을 보내며 정적 입력 검증을 강화하는 helper가 아닙니다.
+
 전체 설명은 저장소의 `product/SDK.md`를 보십시오.
 
 ## 실험적 읽기 SSE helper
