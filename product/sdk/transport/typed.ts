@@ -216,15 +216,22 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
     cache: { size: client.cache.size },
     invalidateMutationReceipt: () => client.cache.invalidate(),
     /** Grouped report over server-declared dimensions and measures. */
-    async report<R extends ReportRoot<C>>(resource: R, options: ReportOptions<C, R> = {}): Promise<ReadEnvelope<ReportRow<C, R>>> {
+    async report<R extends ReportRoot<C>>(resource: R, options: ReportOptions<C, R> = {} as ReportOptions<C, R>): Promise<ReadEnvelope<ReportRow<C, R>>> {
       const descriptor = descriptors && Object.hasOwn(descriptors, resource) ? descriptors[resource].report : undefined;
       if (!descriptor) throw Object.assign(new Error("Report is not declared; regenerate the binding"), {code:"WIRE.NOT_EXPOSED"});
-      if (!options || typeof options !== "object" || Array.isArray(options) || Object.keys(options).some(key => !["limit", "minCount", "order"].includes(key))) {
+      const allowedFilters = descriptor.definition?.filter;
+      const permitsFilter = Array.isArray(allowedFilters) && allowedFilters.length > 0;
+      if (!options || typeof options !== "object" || Array.isArray(options) || Object.keys(options).some(key =>
+          !["limit", "minCount", "order"].includes(key) && !(key === "filter" && permitsFilter))) {
         throw Object.assign(new Error("Invalid report options"), {code:"WIRE.BAD_VALUE"});
       }
       options = requestSnapshot(options);
+      const filter = (options as {readonly filter?: unknown}).filter;
       if (!validReportOptions(options, descriptor)) {
         throw Object.assign(new Error("Invalid report bounds or order"), {code:"WIRE.BAD_VALUE"});
+      }
+      if (filter !== undefined && !validReportCallerFilter(filter, allowedFilters)) {
+        throw Object.assign(new Error("Invalid declared report caller filter"), {code:"WIRE.BAD_VALUE"});
       }
       const query = {read:resource, report:true, ...options};
       return client.read(query) as Promise<ReadEnvelope<ReportRow<C, R>>>;
@@ -376,7 +383,10 @@ type ReportDescription = {
   readonly maxRows: number;
   readonly fields: Readonly<Record<string, ScalarDescriptor>>;
   // Existing private generated descriptor, not a new wire field.
-  readonly definition?: { readonly dimensions?: readonly { readonly field: string; readonly bucket: string }[] };
+  readonly definition?: {
+    readonly dimensions?: readonly { readonly field: string; readonly bucket: string }[];
+    readonly filter?: readonly string[];
+  };
 };
 function reportBoundaryDate(value: unknown, bucket: string | undefined): boolean {
   // A valid four-digit AD Time can cross at most one UTC date at either
@@ -385,6 +395,17 @@ function reportBoundaryDate(value: unknown, bucket: string | undefined): boolean
     : bucket === "week" ? value === "0001-12-25 BC"
     : bucket === "month" ? value === "10000-01-01" || value === "0001-12-01 BC"
     : false;
+}
+// Only the typed convenience method checks this new explicit declaration.
+// Scalar-domain values, policy and SQL remain authoritative in the server.
+function validReportCallerFilter(filter: unknown, allowed: readonly string[] | undefined): boolean {
+  return Array.isArray(allowed) && allowed.length > 0 && Array.isArray(filter) && filter.every(item => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    const keys = Object.keys(item);
+    return keys.length === 3 && ["field", "op", "value"].every(key => Object.hasOwn(item, key)) &&
+      typeof item.field === "string" && typeof item.op === "string" &&
+      allowed.includes(item.field + "." + item.op);
+  });
 }
 function validReportOptions(request: {limit?: unknown; minCount?: unknown; order?: unknown}, descriptor: ReportDescription): boolean {
   return Number.isSafeInteger(descriptor.maxRows) && descriptor.maxRows >= 1 && descriptor.maxRows <= 100 &&
