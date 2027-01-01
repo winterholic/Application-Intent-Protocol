@@ -39,6 +39,8 @@ for(const wire of ["decimal","safe"]){
         'client.report("Metric",{filter:[]});',
         'client.report("Metric",{filter:[{field:"status",op:"eq",value:"ready"},{field:"happened",op:"gte",value:"2026-12-01T00:00:00Z"},{field:"happened",op:"lt",value:"2027-01-01T00:00:00Z"},{field:"amount",op:"isNull",value:false}],order:"sumDesc"});',
         'old.report("Metric",{limit:1});',
+        'client.read({read:"Metric",select:["region"],filter:[{field:"cleared",op:"eq",value:true}]});',
+        'old.read({read:"Metric",select:["region"],filter:[{field:"cleared",op:"eq",value:true}]});',
       ];
       const negatives=[
         'client.report("Metric",{filter:[{field:"cleared",op:"eq",value:true}]});',
@@ -65,8 +67,8 @@ const filters=contract.readDescriptors.Metric.report.definition.filter;
 assert.deepEqual([...filters].sort(),["amount.isNull","happened.gte","happened.lt","status.eq"]);
 const fetcher=(fingerprint:string):typeof fetch=>async(url,init)=>{
   if(new URL(String(url)).pathname==="/session")return new Response(JSON.stringify({ok:true,principal:{actorId:"1"},remainingMs:60000}));
-  assert.equal(new URL(String(url)).pathname,"/read");calls.push(JSON.parse(String(init?.body)).query);
-  return new Response(JSON.stringify({ok:true,contractFingerprint:fingerprint,deps:[],rows:[row],maxAgeMs:0}));
+  assert.equal(new URL(String(url)).pathname,"/read");const query=JSON.parse(String(init?.body)).query;calls.push(query);
+  return new Response(JSON.stringify({ok:true,contractFingerprint:fingerprint,deps:[],rows:query.report===true?[row]:[{region:"North"}],maxAgeMs:0}));
 };
 const client=connect("http://aip.invalid","fixture",contract,fetcher(contractFingerprint));
 const old=connect("http://aip.invalid","fixture",legacy,fetcher(oldFingerprint));
@@ -77,6 +79,9 @@ assert.deepEqual((await client.report("Metric",{filter:[]})).rows,[row]);
 assert.deepEqual(calls.pop(),{read:"Metric",report:true,filter:[]});
 assert.deepEqual((await old.report("Metric")).rows,[row]);
 assert.deepEqual(calls.pop(),{read:"Metric",report:true});
+const ordinary={read:"Metric",select:["region"],filter:[{field:"cleared",op:"eq",value:true}]} as const;
+assert.deepEqual((await client.read(ordinary)).rows,[{region:"North"}]);assert.deepEqual(calls.pop(),ordinary);
+assert.deepEqual((await old.read(ordinary)).rows,[{region:"North"}]);assert.deepEqual(calls.pop(),ordinary);
 for(const filter of [null,{},[{field:"cleared",op:"eq",value:true}],[{field:"status",op:"contains",value:"x"}],[{field:"status",op:"eq"}],[{field:"status",op:"eq",value:"x",extra:true}],[{and:[]}]]) {
   await assert.rejects((client as any).report("Metric",{filter}),{code:"WIRE.BAD_VALUE"});
 }
