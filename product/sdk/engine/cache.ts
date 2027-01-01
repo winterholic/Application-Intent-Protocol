@@ -11,6 +11,18 @@ export class ScopeChanged extends Error {
 // 캐시와 호출자가 같은 객체를 나눠 갖지 않게 한다. 화면이 고쳐도 캐시는 서버 값 그대로(r5 R5-03).
 const own = <T>(v: T): T => freezeDataTree(structuredClone(v));
 
+// Object member order is not JSON request identity; array order is. First
+// serialize exactly as before (including omission/null/toJSON behavior for
+// direct cache callers), then normalize only the admitted JSON representation.
+function queryIdentity(query: unknown): string {
+  const encoded = JSON.stringify(query);
+  if (encoded === undefined) return encoded;
+  return JSON.stringify(JSON.parse(encoded), (_key, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+      : value);
+}
+
 export function createCache({ now = () => performance.now(), maxEntries = 128 }: { now?: () => number; maxEntries?: number } = {}) {
   if (!Number.isSafeInteger(maxEntries) || maxEntries < 0 || maxEntries > 1024) throw new RangeError("Invalid cache capacity");
   let actor: string | null = null;
@@ -73,7 +85,7 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
     },
     async read(query: unknown, fetch: () => Promise<ReadResult>, acceptCached?: (rows: readonly unknown[]) => boolean) {
       const scope = actorEpoch;
-      const key = JSON.stringify(query);
+      const key = queryIdentity(query);
       const hit = entries.get(key);
       if (hit && now() < Math.min(hit.expiresAt, deadline) && (!acceptCached || acceptCached(hit.rows))) {
         entries.delete(key);
