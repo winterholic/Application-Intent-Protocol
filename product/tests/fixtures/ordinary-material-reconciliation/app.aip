@@ -1,0 +1,52 @@
+resource Technician {
+  fields { id: Id }
+}
+actor Technician
+access labReadable(a: Technician) = true
+
+resource MaterialBatch {
+  fields { id: Id; label: Text(1..80) }
+  rows read when true
+  aggregate netMass: Decimal(28,2) {
+    source Weighing
+    sourceAccess labReadable(actor)
+    groupKey batch
+    callerFilter none
+    rowOutput none
+    release sum(delta)
+  }
+  expose read {
+    select id,label,netMass
+    sort id
+    budget { rows 20; depth 1; deadline 2s; cost 2000 }
+  }
+}
+
+resource Weighing {
+  fields {
+    id: Id
+    batch: MaterialBatch
+    observed: Time
+    delta: Decimal(22,2)
+    note: Text(1..100)
+    revision: Int(0..1000000)
+  }
+  rows read when true
+  expose create { allow true; fields batch,observed,delta,note,revision }
+  transition correct {
+    from true
+    allow true
+    expect revision
+    patch delta,note
+    to revision = revision + 1
+  }
+  expose apply correct { target id; bulk maxRows 1 }
+  expose read {
+    select id,batch,observed,delta,note,revision
+    refIds batch
+    filter batch.eq
+    sort observed,id
+    window runningMass = sum delta partition batch order observed rows unbounded preceding
+    budget { rows 20; depth 1; deadline 2s; cost 2000; cursor; windowRows 100 }
+  }
+}
