@@ -4752,25 +4752,47 @@ mod shared_identity_kind_tests {
 mod extension_access_duplicate_tests {
     use crate::{load_str, Form};
 
+    // Ordinary neutral declarations retain one aggregate and one transition
+    // access without depending on the historical compiler fixture.
+    const SOURCE: &str = r#"actor principal
+access visibleSeedlingCount = totalOfVisible(Greenhouse)
+resource Greenhouse {
+  fields { id: Id; name: Text(1..60) }
+  rows read when true
+  aggregate seedlingCount: Int {
+    source Seedling
+    sourceAccess visibleSeedlingCount
+    groupKey greenhouse
+    callerFilter none
+    rowOutput none
+    release count
+  }
+  expose read { select id, name, seedlingCount; sort id; budget { rows 12; depth 1; deadline 2s; cost 1000 } }
+}
+resource Seedling { fields { id: Id; greenhouse: Greenhouse } rows read when true }
+resource GreenhouseLedger {
+  fields { id: Id; complete: Bool }
+  rows read when true
+  transition confirm { from complete = false; allow actor != null; to complete = true }
+  expose apply confirm { target id; bulk maxRows 1 }
+  extension read seedlingSummary { input { greenhouseId: Greenhouse.Id } output { count: Int } access Greenhouse.seedlingCount effect none deadline 2s implementation "greenhouseLedger.seedlingSummary" }
+  extension write confirmOnce { input { id: GreenhouseLedger.Id } output { count: Int } access GreenhouseLedger.confirm effect db deadline 2s implementation "greenhouseLedger.confirmOnce" }
+}"#;
+
     #[test]
     fn repeated_aggregate_access_is_not_silently_normalized() {
-        let source = include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip");
-        assert!(load_str(source, Form::A).is_ok());
-        let duplicate = source.replace("access Apply.approvedCount", "access Apply.approvedCount, Apply.approvedCount");
+        assert!(load_str(SOURCE, Form::A).is_ok());
+        let duplicate = SOURCE.replace("access Greenhouse.seedlingCount", "access Greenhouse.seedlingCount, Greenhouse.seedlingCount");
         let errors = load_str(&duplicate, Form::A).err().expect("duplicate aggregate access");
-        assert!(errors.iter().any(|error| error.code == "DEF.DUPLICATE" && error.msg.contains("Apply.approvedCount")));
+        assert!(errors.iter().any(|error| error.code == "DEF.DUPLICATE" && error.msg.contains("Greenhouse.seedlingCount")));
     }
 
     #[test]
     fn repeated_transition_access_is_not_silently_normalized() {
-        let source = include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip").replace(
-            "  transition close {",
-            "  expose apply close { target id; bulk maxRows 1 }\n  extension write closeOnce { input { id: Recruitment.Id } output { count: Int } access Recruitment.close effect db deadline 2s implementation \"recruitment.closeOnce\" }\n  transition close {",
-        );
-        assert!(load_str(&source, Form::A).is_ok(), "single transition access should remain valid");
-        let duplicate = source.replace("access Recruitment.close effect", "access Recruitment.close, Recruitment.close effect");
+        assert!(load_str(SOURCE, Form::A).is_ok(), "single transition access should remain valid");
+        let duplicate = SOURCE.replace("access GreenhouseLedger.confirm effect", "access GreenhouseLedger.confirm, GreenhouseLedger.confirm effect");
         let errors = load_str(&duplicate, Form::A).err().expect("duplicate transition access");
-        assert!(errors.iter().any(|error| error.code == "DEF.DUPLICATE" && error.msg.contains("Recruitment.close")));
+        assert!(errors.iter().any(|error| error.code == "DEF.DUPLICATE" && error.msg.contains("GreenhouseLedger.confirm")));
     }
 }
 
