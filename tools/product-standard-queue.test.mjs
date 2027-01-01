@@ -23,6 +23,8 @@ function controls(build) {
     ["P0 to P1 inversion fails",()=>fails(()=>build(audit([task("A-01","TODO",["B-01"]),task("B-01","TODO",[],"P1")])),"Priority inversion")],
     ["unknown status fails",()=>fails(()=>build(audit([task("A-01","MAGIC")])),"Invalid or duplicate")],
     ["missing task details fail",()=>fails(()=>build(audit([{...task("A-01"),acceptance:""}])),"Missing task metadata")],
+    ["root prerequisites traverse declared DONE intermediates",()=>{const q=build(audit([task("CLEAN-01","IN_PROGRESS"),task("CLEAN-02","DONE",["CLEAN-01"]),task("CLEAN-03","TODO",["CLEAN-02"]),task("ARCH-01","BLOCKED_ENV"),task("ARCH-02","TODO",["ARCH-01"])]));check(q.taskMap["CLEAN-03"].rootOutstandingPrerequisites.join(",")==="CLEAN-01","root through DONE intermediate");check(q.taskMap["CLEAN-03"].acceptanceDependenciesSatisfied===false,"not dependency ready");check(q.workFrontier.dependencyReady.join(",")==="CLEAN-01","frontier ready");check(q.workFrontier.investigateInParallel.length===2,"parallel investigation");check(q.workFrontier.rootPrerequisites.some(row=>row.id==="ARCH-01"&&row.lane==="blocked"),"blocked root retained");check(q.workFrontier.rootPrerequisites.some(row=>row.id==="CLEAN-01"&&row.downstreamOpenP0===1),"impact excludes declared DONE");}],
+    ["root prerequisites deduplicate diamonds",()=>{const q=build(audit([task("ARCH-01"),task("ARCH-02","TODO",["ARCH-01"]),task("ARCH-03","TODO",["ARCH-01"]),task("ARCH-04","TODO",["ARCH-02","ARCH-03"])]));check(q.taskMap["ARCH-04"].rootOutstandingPrerequisites.join(",")==="ARCH-01","diamond root");check(q.taskMap["ARCH-01"].downstreamOpenP0===3,"diamond impact");}],
     ["task map preserves full criteria",()=>{const q=build(audit([task("ARCH-01"),task("AUTH-01","TODO",["ARCH-01"])]));const row=q.taskMap["AUTH-01"];check(row.title==="Task AUTH-01"&&row.acceptance==="Acceptance AUTH-01"&&row.verification==="Verification AUTH-01"&&row.acceptanceBlockedBy[0]==="ARCH-01","map metadata");check(Object.keys(q.taskMap).length===2,"map coverage");}],
   ];
   for(const [,run] of cases)run();
@@ -30,7 +32,7 @@ function controls(build) {
 }
 
 test("queue controls preserve prioritization, dependencies and acceptance boundaries",()=>{
-  assert.equal(controls(buildQueue).length,14);
+  assert.equal(controls(buildQueue).length,16);
 });
 test("real checklist produces every task exactly once without changing acceptance state",()=>{
   const path=fileURLToPath(new URL("./plan-product-standard.mjs",import.meta.url));
@@ -41,6 +43,9 @@ test("real checklist produces every task exactly once without changing acceptanc
   assert.equal(new Set(queue.items.map(row=>row.id)).size,103);
   assert.equal(Object.values(queue.byLane).reduce((a,b)=>a+b,0),103);
   const scheduled=queue.batches.flatMap(b=>b.taskIds);
+  assert.deepEqual([...queue.workFrontier.dependencyReady,...queue.workFrontier.investigateInParallel].sort(),[...scheduled].sort());
+  for(const id of queue.workFrontier.dependencyReady)assert.equal(queue.taskMap[id].acceptanceDependenciesSatisfied,true);
+  for(const root of queue.workFrontier.rootPrerequisites)assert.equal(queue.taskMap[root.id].acceptanceDependenciesSatisfied,true);
   assert.equal(new Set(scheduled).size,scheduled.length);
   assert.equal(scheduled.length+queue.byLane.done+queue.byLane.blocked+queue.byLane.deferred,103);
   assert.equal(queue.openP0.length,queue.items.filter(r=>r.priority==="P0"&&r.status!=="DONE").length);
@@ -52,6 +57,10 @@ test("real checklist produces every task exactly once without changing acceptanc
     assert.deepEqual(mapped.dependencies,row.dependencies);
     assert.equal(mapped.status,row.status);
     assert.equal(mapped.acceptance,row.acceptance);
+    assert.deepEqual(mapped.historicalIds,row.historicalIds);
+    assert.deepEqual(mapped.rootOutstandingPrerequisites,row.rootOutstandingPrerequisites);
+    assert.equal(mapped.downstreamOpenP0,row.downstreamOpenP0);
+    assert.equal(mapped.acceptanceDependenciesSatisfied,row.acceptanceDependenciesSatisfied);
   }
 });
 test("invalid options do not start a planning run",()=>{
