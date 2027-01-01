@@ -167,7 +167,7 @@ def wrong_output(input,ctx):
     return {"length":"wrong"}
 def refused(input,ctx):
     raise ctx.reject("NOT_READY","Not ready")
-async def slow():
+async def slow(input,ctx):
     await asyncio.sleep(2)
     return {"length":1}
 "#,
