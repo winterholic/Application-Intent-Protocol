@@ -273,6 +273,66 @@ async fn native_host_replans_failfast_before_remaining_admissions() {
     }
     assert_eq!(f.start("reviewPriorJob", json!({"prior":10,"first":1,"later":2,"approver":2}), "prior-job").await, prior_job);
     assert_eq!(f.jobs(&prior_job).await, vec![("reviewCheck".into(), "CANCELLED".into())]);
+    // New first-party deferred workflow uses the real enqueue/cancel route
+    // and the real pooled coordinator, not a test-only scheduler or Worker.
+    f.rt.db_pool = Some(Arc::new(crate::pool::ConnectionPool::new(DB, crate::pool::PoolOptions::default()).unwrap()));
+    let request = json!({"operation":"reviewFast","input":{"first":1,"later":10,"approver":2},"key":"deferred-native","delayMs":2000});
+    let accepted = handle(&mut *f.db, &f.rt, &f.facts, WIRE, "/jobs/enqueue", &request, &f.grant).await;
+    assert_eq!(accepted["ok"], true, "{accepted}");
+    let id = accepted["run"]["id"].as_str().unwrap().to_owned();
+    let replay = handle(&mut *f.db, &f.rt, &f.facts, WIRE, "/jobs/enqueue", &request, &f.grant).await;
+    assert_eq!(replay["run"]["id"], id);
+    assert_eq!(replay["run"]["replayed"], true);
+    let mut mismatch = request.clone();
+    mismatch["delayMs"] = json!(2001);
+    assert_eq!(handle(&mut *f.db, &f.rt, &f.facts, WIRE, "/jobs/enqueue", &mismatch, &f.grant).await["code"], "WIRE.IDEMPOTENCY_MISMATCH");
+    let mut invalid = request.clone();
+    invalid["key"] = json!("delay-expiry");
+    invalid["delayMs"] = json!(3_600_000);
+    assert_eq!(handle(&mut *f.db, &f.rt, &f.facts, WIRE, "/jobs/enqueue", &invalid, &f.grant).await["code"], "WIRE.BAD_VALUE");
+    sweep(&f.rt, &f.facts, WIRE).await.unwrap();
+    assert!(f.rows(&id).await.iter().all(|row| row.2 == "PENDING"));
+    assert!(f.jobs(&id).await.is_empty());
+    let early = handle(&mut *f.db, &f.rt, &f.facts, WIRE, "/jobs/signal",
+        &json!({"id":id,"signal":"approve","key":"early","payload":{"approved":true}}), &f.approver).await;
+    assert_eq!(early["code"], "WIRE.JOB_NOT_READY");
+    tokio::time::sleep(Duration::from_millis(2_050)).await;
+    sweep(&f.rt, &f.facts, WIRE).await.unwrap();
+    assert_eq!(f.rows(&id).await, vec![denied("aFirst",0),skipped("bLater",0),skipped("zWait",0)]);
+    assert!(f.jobs(&id).await.is_empty());
+
+    let mut cancel_request = request.clone();
+    cancel_request["key"] = json!("deferred-cancel");
+    cancel_request["delayMs"] = json!(60_000);
+    let cancelled = handle(&mut *f.db, &f.rt, &f.facts, WIRE, "/jobs/enqueue", &cancel_request, &f.grant).await;
+    assert_eq!(cancelled["ok"],true,"{cancelled}");
+    let cancelled_id = cancelled["run"]["id"].as_str().unwrap().to_owned();
+    let cancelled = handle(&mut *f.db, &f.rt, &f.facts, WIRE, "/jobs/cancel", &json!({"id":cancelled_id}), &f.grant).await;
+    assert_eq!(cancelled["run"]["state"],"CANCEL_REQUESTED");
+    sweep(&f.rt, &f.facts, WIRE).await.unwrap();
+    let cancelled = handle(&mut *f.db, &f.rt, &f.facts, WIRE, "/jobs/status", &json!({"id":cancelled_id}), &f.grant).await;
+    assert_eq!(cancelled["run"]["state"],"CANCELLED");
+    assert!(f.jobs(&cancelled_id).await.is_empty());
+    assert!(f.rows(&cancelled_id).await.iter().all(|row| !row.4 && !row.5));
+
+    // Poison a fixture-owned grant after acceptance. A real failed pass
+    // must roll its intermediate fan-out expansion back, defer under its
+    // due lock, and continue the next admitted workflow in the same sweep.
+    let poison = f.start("reviewFanFast", json!({"values":[1,2],"approver":2}), "poison").await;
+    f.db.execute(&format!("UPDATE {}.aip_jobs SET grant_data='{{}}'::jsonb WHERE id=$1::text::uuid",f.schema), &[&poison]).await.unwrap();
+    let healthy = f.start("reviewFast", json!({"first":1,"later":10,"approver":2}), "healthy-after-poison").await;
+    sweep(&f.rt, &f.facts, WIRE).await.unwrap();
+    let poison_rows = f.rows(&poison).await;
+    assert_eq!(poison_rows,vec![step("aFan",0,"PENDING",None,false,false),step("zWait",0,"PENDING",None,false,false)]);
+    assert!(f.jobs(&poison).await.is_empty());
+    assert!(f.db.query_one(&format!("SELECT next_check_at>clock_timestamp() FROM {}.aip_workflows WHERE run_id=$1::text::uuid",f.schema), &[&poison]).await.unwrap().get::<_,bool>(0));
+    assert_eq!(f.rows(&healthy).await,vec![denied("aFirst",0),skipped("bLater",0),skipped("zWait",0)]);
+    f.db.execute(&format!("UPDATE {}.aip_jobs SET grant_data=$2 WHERE id=$1::text::uuid",f.schema), &[&poison,&serde_json::to_value(&f.grant).unwrap()]).await.unwrap();
+    wf::Store::new(&f.schema).unwrap().wake(&*f.db,&poison).await.unwrap();
+    sweep(&f.rt, &f.facts, WIRE).await.unwrap();
+    assert_eq!(f.rows(&poison).await, vec![denied("aFan",0),skipped("aFan",1),skipped("zWait",0)]);
+    assert!(f.jobs(&poison).await.is_empty());
+
     f.db.batch_execute(&format!("DROP SCHEMA {} CASCADE", f.schema)).await.unwrap();
     assert!(false_admissions.is_empty(), "native host admitted further work after failure: {false_admissions:?}");
 }
