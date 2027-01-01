@@ -295,3 +295,52 @@ test("real typed write-extension status validates committed output without settl
     await closed;
   }
 });
+
+test("real ordinary write status requires existing WIRE failure syntax without settling", {timeout:5000}, async()=>{
+  for(const idWire of ["safe-number-v13","decimal-string-v13"] as const)for(const typed of [false,true]){
+    const id=idWire==="safe-number-v13"?11:"11";
+    const request={apply:"Event.mark",target:{ids:[id]}};
+    const good={ok:true,contractFingerprint:fingerprint,changed:[id],unchanged:[],tags:["Event"]};
+    const invalid=["not-wire","WIRE.bad","WIRE.","WIRE.BAD_VALUE\n","",1,null];
+    const future={ok:false,code:"WIRE.FUTURE_RESULT",retry:"later"};
+    const missing={ok:false,code:"WIRE.NOT_FOUND",retry:"never"};
+    const states=invalid.map(code=>({status:200,value:{ok:false,code}}));
+    states.push({status:409,value:future},{status:404,value:missing},{status:200,value:good} as any);
+    const seen: WaitRequest[]=[];
+    let applies=0;
+    const server=createServer((req,res)=>{
+      void(async()=>{
+        req.setEncoding("utf8");let raw="";for await(const part of req)raw+=part;
+        const body=JSON.parse(raw),path=req.url??"";
+        seen.push({path,body,headers:req.headers});
+        const result=path==="/session"?{status:200,value:{ok:true,principal:{actorId:"1"},remainingMs:60000}}
+          :path==="/apply"?{status:200,value:++applies===1?{ok:false,code:"not-wire"}:good}:states.shift()!;
+        res.writeHead(result.status,{"content-type":"application/json","x-request-id":"fixture-status-1"});
+        res.end(JSON.stringify(result.value));
+      })().catch(()=>res.destroy());
+    });
+    await new Promise<void>((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
+    try{
+      const addr=server.address();assert.ok(addr&&typeof addr==="object");
+      const base="http://127.0.0.1:"+addr.port;
+      const c:any=typed?connect(base,"token",{...binding,idWire} as any):rawConnect(base,"token",fetch,{contractFingerprint:fingerprint,idWire});
+      await assert.rejects(c.apply(request,{key:"status-key",retries:0}),{code:"CLIENT.WRITE_UNSETTLED"});
+      for(const code of invalid){
+        await assert.rejects(c.status(request,"status-key"),{code:"CLIENT.PROTOCOL_ERROR",requestId:"fixture-status-1"},String(code));
+        assert.deepEqual(c.pending(),["status-key"]);
+      }
+      assert.deepEqual(await c.status(request,"status-key"),future);
+      assert.deepEqual(await c.status(request,"status-key"),missing);
+      assert.deepEqual(await c.status(request,"status-key"),good);
+      assert.deepEqual(c.pending(),["status-key"]);
+      assert.deepEqual((await c.retryPending())[0],{...good,recovered:true,key:"status-key"});
+      assert.deepEqual(c.pending(),[]);
+      assert.equal(states.length,0);
+      assert.deepEqual(seen.map(r=>r.path),["/session","/apply",...Array(invalid.length+3).fill("/status"),"/apply"]);
+      assert.deepEqual(seen.slice(1).map(r=>r.body),Array(seen.length-1).fill({request,key:"status-key"}));
+    }finally{
+      const closed=new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+      server.closeAllConnections();await closed;
+    }
+  }
+});

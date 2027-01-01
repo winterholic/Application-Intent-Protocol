@@ -203,6 +203,10 @@ function validUntypedResultId(value: unknown): boolean {
   return n >= -(1n << 63n) && n < (1n << 63n);
 }
 
+function validWireErrorCode(value: unknown): value is string {
+  return typeof value === "string" && /^WIRE\.[A-Z][A-Z0-9_]*$/.exec(value)?.[0] === value;
+}
+
 function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false, request?: any, kinds?: Readonly<Record<string,"uuid"|"bigint">>): boolean {
   const valid = (v:unknown,res:string|undefined) => wire === undefined ? validUntypedResultId(v) : validResultId(v,wire,(res === undefined ? undefined : kinds?.[res]) ?? "bigint");
   const appliedIds = (row: any, resource: string | undefined, requested?: unknown, count?: number): boolean => {
@@ -231,7 +235,7 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
   if (!metadata) return false;
   // A malformed failure cannot settle a pending write. Accept future WIRE codes
   // by documented syntax rather than requiring a closed registry.
-  if (res?.ok === false) return typeof res.code === "string" && /^WIRE\.[A-Z][A-Z0-9_]*$/.exec(res.code)?.[0] === res.code &&
+  if (res?.ok === false) return validWireErrorCode(res.code) &&
     (wire === undefined || res.msg === undefined || typeof res.msg === "string");
   if (res?.ok !== true || !Array.isArray(res.tags) || !res.tags.every((tag: unknown) => typeof tag === "string")) return false;
   if (extensionWrite) return res.output !== null && typeof res.output === "object" && !Array.isArray(res.output);
@@ -854,7 +858,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
             throw cause;
           }
         }
-      } else if (res?.ok !== false || typeof res.code !== "string") {
+      } else if (res?.ok !== false || !validWireErrorCode(res.code)) {
         throw failure("CLIENT.PROTOCOL_ERROR", "Invalid write status response", res);
       }
       return freezeOutcome(res);

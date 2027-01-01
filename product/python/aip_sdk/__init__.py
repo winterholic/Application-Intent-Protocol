@@ -1829,7 +1829,8 @@ class Client:
                                _retry(response) if expectation is not None else None)
             if not _valid_generated_write_success(response, expectation, self.contract_fingerprint):
                 raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid generated write receipt", _request_id(response), _retry(response))
-        elif response.get("ok") is not False or not isinstance(response.get("code"), str):
+        elif (response.get("ok") is not False or not isinstance(response.get("code"), str)
+              or _WIRE_ERROR_CODE.fullmatch(response["code"]) is None):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid write status response", _request_id(response))
         # Status is observational: NOT_FOUND or a malformed reply does not
         # settle a pending write or authorize a fresh key.
