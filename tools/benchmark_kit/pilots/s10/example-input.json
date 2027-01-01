@@ -1,0 +1,236 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "case_id": "receipt",
+      "phase": "initial",
+      "operations": [
+        {
+          "request_id": "submit",
+          "kind": "submit",
+          "update_id": "u",
+          "payload": {
+            "resource_id": "seed",
+            "quantity": 12
+          }
+        },
+        {
+          "request_id": "before",
+          "kind": "stock",
+          "resource_id": "seed"
+        },
+        {
+          "request_id": "deliver",
+          "kind": "deliver",
+          "update_id": "u",
+          "outcome": "success"
+        },
+        {
+          "request_id": "read",
+          "kind": "read",
+          "update_id": "u"
+        },
+        {
+          "request_id": "replay",
+          "kind": "submit",
+          "update_id": "u",
+          "payload": {
+            "resource_id": "seed",
+            "quantity": 12
+          }
+        },
+        {
+          "request_id": "again",
+          "kind": "deliver",
+          "update_id": "u",
+          "outcome": "success"
+        },
+        {
+          "request_id": "conflict",
+          "kind": "submit",
+          "update_id": "u",
+          "payload": {
+            "resource_id": "seed",
+            "quantity": 13
+          }
+        },
+        {
+          "request_id": "after",
+          "kind": "stock",
+          "resource_id": "seed"
+        },
+        {
+          "request_id": "unsupported",
+          "kind": "configure",
+          "provider": "south"
+        }
+      ]
+    },
+    {
+      "case_id": "mapping",
+      "phase": "change1",
+      "operations": [
+        {
+          "request_id": "wrong",
+          "kind": "submit",
+          "update_id": "u",
+          "payload": {
+            "resource_id": "seed",
+            "quantity": 12
+          }
+        },
+        {
+          "request_id": "submit",
+          "kind": "submit",
+          "update_id": "u",
+          "payload": {
+            "seed_code": "seed",
+            "available_units": 12
+          }
+        },
+        {
+          "request_id": "deliver",
+          "kind": "deliver",
+          "update_id": "u",
+          "outcome": "success"
+        },
+        {
+          "request_id": "next",
+          "kind": "submit",
+          "update_id": "v",
+          "payload": {
+            "seed_code": "seed",
+            "available_units": 7
+          }
+        },
+        {
+          "request_id": "nextdelivery",
+          "kind": "deliver",
+          "update_id": "v",
+          "outcome": "success"
+        },
+        {
+          "request_id": "first",
+          "kind": "read",
+          "update_id": "u"
+        },
+        {
+          "request_id": "second",
+          "kind": "read",
+          "update_id": "v"
+        },
+        {
+          "request_id": "stock",
+          "kind": "stock",
+          "resource_id": "seed"
+        },
+        {
+          "request_id": "other",
+          "kind": "submit",
+          "update_id": "w",
+          "payload": {
+            "seed_code": "other",
+            "available_units": 3
+          }
+        },
+        {
+          "request_id": "after",
+          "kind": "stock",
+          "resource_id": "seed"
+        }
+      ]
+    },
+    {
+      "case_id": "retry",
+      "phase": "change2",
+      "operations": [
+        {
+          "request_id": "switch",
+          "kind": "configure",
+          "provider": "south"
+        },
+        {
+          "request_id": "submit",
+          "kind": "submit",
+          "update_id": "u",
+          "payload": {
+            "seed_code": "seed",
+            "available_units": 10
+          }
+        },
+        {
+          "request_id": "delay",
+          "kind": "deliver",
+          "update_id": "u",
+          "outcome": "temporary_unavailable"
+        },
+        {
+          "request_id": "pending",
+          "kind": "read",
+          "update_id": "u"
+        },
+        {
+          "request_id": "before",
+          "kind": "stock",
+          "resource_id": "seed"
+        },
+        {
+          "request_id": "switchback",
+          "kind": "configure",
+          "provider": "north"
+        },
+        {
+          "request_id": "other",
+          "kind": "submit",
+          "update_id": "v",
+          "payload": {
+            "seed_code": "seed",
+            "available_units": 8
+          }
+        },
+        {
+          "request_id": "otherdone",
+          "kind": "deliver",
+          "update_id": "v",
+          "outcome": "success"
+        },
+        {
+          "request_id": "retry",
+          "kind": "deliver",
+          "update_id": "u",
+          "outcome": "success"
+        },
+        {
+          "request_id": "read",
+          "kind": "read",
+          "update_id": "u"
+        },
+        {
+          "request_id": "again",
+          "kind": "deliver",
+          "update_id": "u",
+          "outcome": "success"
+        },
+        {
+          "request_id": "replay",
+          "kind": "submit",
+          "update_id": "u",
+          "payload": {
+            "seed_code": "seed",
+            "available_units": 10
+          }
+        },
+        {
+          "request_id": "after",
+          "kind": "stock",
+          "resource_id": "seed"
+        },
+        {
+          "request_id": "missing",
+          "kind": "read",
+          "update_id": "z"
+        }
+      ]
+    }
+  ]
+}
