@@ -1,0 +1,2 @@
+actor principal
+resource Item { fields { id: Id; label: Text } rows read when true }

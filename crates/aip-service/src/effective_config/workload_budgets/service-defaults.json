@@ -1,0 +1,109 @@
+{
+  "schema": "aip_workload_budget_example",
+  "database_adapter": "postgres",
+  "auth": {
+    "issuer": "https://budget-issuer.example",
+    "audience": "aip",
+    "jwks": {
+      "kind": "file",
+      "path": "budget-local-jwks.json"
+    }
+  },
+  "workers": {
+    "directory": "budget-worker-directory",
+    "language": "node",
+    "environment": {
+      "BUDGET_EXAMPLE_ENV": "private-environment-value"
+    },
+    "integrations": [
+      {
+        "name": "private-model-stream",
+        "url": "https://budget-provider.example/model",
+        "method": "POST",
+        "timeout_ms": 2000,
+        "max_request_bytes": 65536,
+        "max_response_bytes": 1048576,
+        "stream": {
+          "format": "sse",
+          "max_frame_bytes": 8192,
+          "max_frames": 64,
+          "timeout_ms": 20000
+        }
+      },
+      {
+        "name": "private-fixed-http",
+        "url": "https://budget-provider.example/fixed",
+        "method": "POST",
+        "timeout_ms": 1500,
+        "max_request_bytes": 8192,
+        "max_response_bytes": 32768
+      }
+    ],
+    "models": [
+      {
+        "name": "private-model",
+        "integration": "private-model-stream",
+        "provider_model": "private-model-id",
+        "max_input_bytes": 8192,
+        "max_output_tokens": 256
+      }
+    ],
+    "outbound_webhooks": [
+      {
+        "name": "private-hook",
+        "signing_secret_env": "PRIVATE_HOOK_SECRET"
+      }
+    ]
+  },
+  "rag": {
+    "corpora": [
+      {
+        "name": "private-corpus",
+        "embedding_provider": "private-embed",
+        "answer_provider": "private-answer",
+        "dimensions": 8,
+        "chunk_chars": 256,
+        "max_document_bytes": 65536,
+        "max_document_chunks": 64,
+        "max_corpus_chunks": 1024,
+        "max_top_k": 8,
+        "max_context_chars": 2048,
+        "max_prompt_tokens": 1024,
+        "max_answer_tokens": 128,
+        "timeout_ms": 3000
+      }
+    ],
+    "embedding_providers": [
+      {
+        "name": "private-embed",
+        "endpoint": "https://budget-provider.example/embedding",
+        "model": "private-embed-model",
+        "api_key_env": "PRIVATE_EMBED_KEY"
+      },
+      {
+        "name": "private-embed-second",
+        "endpoint": "https://budget-provider.example/embedding2",
+        "model": "private-embed-model2",
+        "api_key_env": "PRIVATE_EMBED_KEY2",
+        "max_in_flight": 3
+      }
+    ],
+    "answer_providers": [
+      {
+        "name": "private-answer",
+        "endpoint": "https://budget-provider.example/answer",
+        "model": "private-answer-model",
+        "api_key_env": "PRIVATE_ANSWER_KEY"
+      }
+    ]
+  },
+  "otlp": {
+    "endpoint": "https://budget-observe.example/v1/traces",
+    "headers": {
+      "x-example-marker": "private-header-value"
+    },
+    "header_envs": {
+      "authorization": "PRIVATE_OTLP_KEY"
+    }
+  }
+}
