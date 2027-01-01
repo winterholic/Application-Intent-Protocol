@@ -120,6 +120,8 @@ node tools/author-loop/eval.mjs report /absolute/ws-a /absolute/ws-b --markdown
 
 `report`는 taskRevision과 상태(`pinned`, `drift-observed`, `unverified-round`, `legacy-unpinned`)를 표시한다. 이전 ledger의 원래 task를 소급해 확인하지 않으며, 동일 task 이름만으로 서로 다른 버전이나 pin 없는 과거 기록을 공정한 비교로 취급하지 않는다. 이 pin은 task 자체의 관측된 일치 여부이며 compiler binary, DB, 모델, 환경 또는 전체 비교의 동일성을 보증하지 않는다.
 
+평가 기록을 읽거나 갱신할 때 JSON 중복 키, 후보 소스의 기록된 해시, 평가 순번·시나리오 집계·성공 상태를 확인한다. 실패한 검증 결과나 모호한 기록을 성공으로 보고하지 않는다. 이전에 기록하지 않은 측정값은 소급해 채우지 않는다.
+
 토큰은 런타임이 잰 값만 `record-usage`로 넣을 수 있다(`--total` 또는 `--input`과 `--output`, 그리고 값을 가져온 곳 `--source`). 값이 없으면 보고서에 `unavailable`로 나오며 추정하지 않는다. 명령별 허용 인자만 받으며 중복·누락·알 수 없는 옵션은 작업공간에 접근하기 전에 거부한다. 숫자 측정값은 정확한 정수 형식만 허용하고, 런타임이 명시한 total은 다른 토큰 범주를 포함할 수 있으므로 input/output으로 덮어쓰지 않는다. 하네스 자체는 `product/tests/author-loop.test.mjs`가 검증한다: 모든 task가 시작 상태에서 실패하고 정답에서 통과하는지, 일부러 약하게 만든 정답과 오타 정의를 시나리오·진단이 거르는지, 요약이 성공·수정 횟수·토큰 없음을 정직하게 보고하는지. 2026-12-27의 에이전트 측정 결과(모델 둘, 같은 task 네 개, 열두 번의 실행)는 [dxgap 증거](../plan-docs/backend-capability/dxgap-gaps-2026-12-27-claude.md)와 `plan-docs/backend-capability/dxgap-evidence/author-loop-*.json`에 있다.
 
 ### 실행 가능한 cookbook 예제

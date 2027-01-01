@@ -7,13 +7,11 @@ import { fileURLToPath } from "node:url";
 import { requireTestDatabase } from "../test-support/postgres-guard.mjs";
 import { releaseConfig, workspaceVersion } from "./version.mjs";
 import { waitForServiceStart, stopServiceProcess } from "./service-process.mjs";
+import { verificationArgs } from "./verification-args.mjs";
 
 const productDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoDir = resolve(productDir, "..");
-const testDb = requireTestDatabase();
-const testDatabase = testDb.raw;
-const sdkName = releaseConfig().npmPackage;
-const sdkVersion = workspaceVersion();
+let testDatabase, sdkName, sdkVersion;
 const issuer = "https://issuer.example";
 const audience = "aip-api";
 
@@ -26,47 +24,20 @@ class SmokeFailure extends Error {
   }
 }
 
+const SMOKE_USAGE = "usage: node product/tools/smoke.mjs [--bin <aip-binary>] [--sdk-package <package.tgz>] [--app-definition <packaged-app.aip>] [--wire decimal|safe] [--workers node|python] [--extension-dir <directory>]";
 function argumentsFrom(argv) {
-  let binary = join(repoDir, "target", "debug", "aip");
-  let sdkPackage;
-  let worker;
-  let extensionDir;
-  let appDefinition = join(repoDir, "product", "examples", "default-starter", "app.aip");
-  let wires = ["decimal", "safe"];
-  for (let index = 0; index < argv.length; index++) {
-    const arg = argv[index];
-    if (arg === "--help" || arg === "-h") {
-      console.log("usage: node product/tools/smoke.mjs [--bin <aip-binary>] [--sdk-package <package.tgz>] [--app-definition <packaged-app.aip>] [--wire decimal|safe] [--workers node|python] [--extension-dir <directory>]");
-      process.exit(0);
-    }
-    if (arg === "--bin" && argv[index + 1]) {
-      binary = resolve(argv[++index]);
-      continue;
-    }
-    if (arg === "--sdk-package" && argv[index + 1]) {
-      sdkPackage = resolve(argv[++index]);
-      continue;
-    }
-    if (arg === "--workers" && ["node", "python"].includes(argv[index + 1])) {
-      worker = argv[++index];
-      continue;
-    }
-    if (arg === "--extension-dir" && argv[index + 1]) {
-      extensionDir = resolve(argv[++index]);
-      continue;
-    }
-    if (arg === "--app-definition" && argv[index + 1]) {
-      appDefinition = resolve(argv[++index]);
-      continue;
-    }
-    if (arg === "--wire" && ["decimal", "safe"].includes(argv[index + 1])) {
-      wires = [argv[++index]];
-      continue;
-    }
-    throw new SmokeFailure("arguments", "BAD_ARGS", "알 수 없는 인자 또는 인자값이 없습니다");
-  }
-  if (extensionDir && !worker) throw new SmokeFailure("arguments", "BAD_ARGS", "--extension-dir는 --workers와 함께 지정해야 합니다");
-  return { binary, sdkPackage, worker, extensionDir, wires, appDefinition };
+  let parsed;
+  try {
+    parsed = verificationArgs(argv, {"--bin":null,"--sdk-package":null,"--app-definition":null,"--wire":["decimal","safe"],"--workers":["node","python"],"--extension-dir":null});
+  } catch { throw new SmokeFailure("arguments", "BAD_ARGS", SMOKE_USAGE); }
+  if (parsed.help) return {help:true};
+  const v=parsed.values;
+  if (v["--extension-dir"] && !v["--workers"]) throw new SmokeFailure("arguments", "BAD_ARGS", "--extension-dir는 --workers와 함께 지정해야 합니다");
+  return {binary:resolve(v["--bin"]??join(repoDir,"target/debug/aip")),
+    sdkPackage:v["--sdk-package"]?resolve(v["--sdk-package"]):undefined,
+    worker:v["--workers"], extensionDir:v["--extension-dir"]?resolve(v["--extension-dir"]):undefined,
+    wires:v["--wire"]?[v["--wire"]]:["decimal","safe"],
+    appDefinition:resolve(v["--app-definition"]??join(repoDir,"product/examples/default-starter/app.aip"))};
 }
 
 const childEnv = (extra = {}) => ({
@@ -411,9 +382,13 @@ async function buildAndPack(workRoot, suppliedPackage) {
   return { tarball: join(packDir, result[0].filename), metadata: result[0] };
 }
 
-async function smoke() {
-  const { binary, sdkPackage, worker, extensionDir, wires, appDefinition } = argumentsFrom(process.argv.slice(2));
+async function smoke(options) {
+  const { binary, sdkPackage, worker, extensionDir, wires, appDefinition } = options;
   if (!(await stat(appDefinition).catch(() => undefined))?.isFile()) throw new SmokeFailure("arguments", "APP_MISSING", "지정한 앱 정의 파일이 없습니다");
+  try { testDatabase = requireTestDatabase().raw; }
+  catch (error) { throw new SmokeFailure("database", "TEST_DATABASE_REQUIRED", error.message); }
+  sdkName = releaseConfig().npmPackage;
+  sdkVersion = workspaceVersion();
   const workRoot = await mkdtemp(join(tmpdir(), "aip-product-sdk-smoke-"));
   try {
     const sdk = await buildAndPack(workRoot, sdkPackage);
@@ -431,12 +406,14 @@ async function smoke() {
 }
 
 try {
-  console.log(JSON.stringify(await smoke()));
+  const options = argumentsFrom(process.argv.slice(2));
+  if (options.help) console.log(SMOKE_USAGE);
+  else console.log(JSON.stringify(await smoke(options)));
 } catch (error) {
   const safeMessage = error instanceof Error
-    ? error.message.replaceAll(testDatabase, "[redacted database]").replace(/Bearer\s+\S+/gu, "Bearer [redacted]").replace(/[A-Za-z0-9_-]{96,}/gu, "[redacted token]")
+    ? (testDatabase ? error.message.replaceAll(testDatabase, "[redacted database]") : error.message).replace(/Bearer\s+\S+/gu, "Bearer [redacted]").replace(/[A-Za-z0-9_-]{96,}/gu, "[redacted token]")
     : "제품 SDK 통합 smoke가 실패했습니다";
   const failure = error instanceof SmokeFailure ? error : new SmokeFailure("internal", "SMOKE_FAILED", safeMessage);
-  console.error(JSON.stringify({ ok: false, stage: failure.stage, code: failure.code, message: failure.message, exitCode: failure.exitCode }));
+  console.error(JSON.stringify({ ok: false, stage: failure.stage, code: failure.code, message: safeMessage, exitCode: failure.exitCode }));
   process.exitCode = 1;
 }

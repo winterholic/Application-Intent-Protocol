@@ -10,6 +10,9 @@ portable_node_tests=(
   spikes/spike-v6-transport/client/wire-json.test.ts
   product/tests/sdk-relocation.test.mjs
   product/tests/service-process.test.mjs
+  product/tests/verification-args.test.mjs
+  product/tests/smoke-options.test.mjs
+  product/tests/upgrade-drill.test.mjs
   spikes/spike-v6-transport/client/json-validation.test.ts
   spikes/spike-v6-transport/client/websocket.test.ts
   spikes/spike-v5-sdk/sdk/cache.test.ts
@@ -273,7 +276,6 @@ node --test \
   product/tests/app-manifest.test.mjs \
   product/tests/app-package.test.mjs \
   product/tests/app-deploy.test.mjs \
-  product/tests/smoke-options.test.mjs \
   product/tests/smoke-package-name.test.mjs \
   product/tests/doc-aip-examples.test.mjs \
   product/tests/adopt-existing-db.test.mjs \
@@ -286,7 +288,6 @@ node --test \
   product/tests/failure-contract-parity.test.mjs \
   product/tests/dev-jwt.test.mjs \
   product/tests/external-create-order.test.mjs \
-  product/tests/upgrade-drill.test.mjs \
   product/tests/google-storage-provider.test.mjs \
   spikes/spike-v6-transport/client/uuid.test.ts \
   spikes/spike-v6-transport/client/extension-rejection.test.ts \

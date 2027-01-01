@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {EventEmitter} from "node:events";
-import {spawn} from "node:child_process";
+import {spawn,spawnSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
 import {test} from "node:test";
 import {finalizeDrill, rollbackBinaryOutcome, startService, stopOwnedService, upgradeJobResultOutcome} from "../tools/upgrade-drill.mjs";
 
@@ -224,4 +225,15 @@ test("startup rejects off-host, invalid-port and oversized announcements", async
     assert.equal(ownedChildren.size, 0);
     assert.ok(outcome.child.exitCode !== null || outcome.child.signalCode !== null);
   }
+});
+
+test("upgrade help and malformed selections stop before the DB guard",()=>{
+  const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>!name.startsWith("PG")&&!name.startsWith("AIP_TEST_DATABASE")&&name!=="AIP_TEST_ADMIN_URL"));
+  const cli=fileURLToPath(new URL("../tools/upgrade-drill.mjs",import.meta.url));
+  const invoke=args=>spawnSync(process.execPath,[cli,...args],{env,encoding:"utf8",timeout:5000});
+  const help=invoke(["--help"]);assert.equal(help.status,0,help.stderr);assert.match(help.stdout,/usage:/);
+  for(const args of [[],["--old-bin","--new-bin"],["--old-bin","a","--old-bin","b","--new-bin","c"],["--workers","ruby"]]){
+    const out=invoke(args);assert.equal(out.status,1);assert.equal(JSON.parse(out.stderr).failure.stage,"arguments");
+  }
+  const noDb=invoke(["--old-bin","old","--new-bin","new"]);assert.equal(noDb.status,1);assert.equal(JSON.parse(noDb.stderr).failure.stage,"database");
 });

@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { requireTestDatabase } from "../test-support/postgres-guard.mjs";
 import { waitForServiceStart, stopServiceProcess } from "./service-process.mjs";
+import { verificationArgs } from "./verification-args.mjs";
 
 const productDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoDir = resolve(productDir, "..");
@@ -34,18 +35,15 @@ function assert(condition, stage, message) {
   if (!condition) throw new DrillFailure(stage, message);
 }
 
+const UPGRADE_USAGE = "usage: node product/tools/upgrade-drill.mjs --old-bin <aip> --new-bin <aip> [--workers node|python|none] [--app <file.aip>]";
 function parseArgs(argv) {
-  const options = { oldBin: undefined, newBin: undefined, workers: "python", app: join(repoDir, "product", "examples", "default-starter", "app.aip") };
-  for (let index = 0; index < argv.length; index++) {
-    const [name, value] = [argv[index], argv[index + 1]];
-    if (name === "--old-bin" && value) options.oldBin = resolve(argv[++index]);
-    else if (name === "--new-bin" && value) options.newBin = resolve(argv[++index]);
-    else if (name === "--workers" && ["node", "python", "none"].includes(value)) options.workers = argv[++index];
-    else if (name === "--app" && value) options.app = resolve(argv[++index]);
-    else throw new DrillFailure("arguments", "usage: node product/tools/upgrade-drill.mjs --old-bin <aip> --new-bin <aip> [--workers node|python|none] [--app <file.aip>]");
-  }
-  assert(options.oldBin && options.newBin, "arguments", "--old-bin and --new-bin are required");
-  return options;
+  let parsed;
+  try { parsed=verificationArgs(argv,{"--old-bin":null,"--new-bin":null,"--workers":["node","python","none"],"--app":null}); }
+  catch { throw new DrillFailure("arguments",UPGRADE_USAGE); }
+  if (parsed.help) return {help:true};
+  const v=parsed.values;
+  assert(v["--old-bin"] && v["--new-bin"], "arguments", "--old-bin and --new-bin are required");
+  return {oldBin:resolve(v["--old-bin"]),newBin:resolve(v["--new-bin"]),workers:v["--workers"]??"python",app:resolve(v["--app"]??join(repoDir,"product/examples/default-starter/app.aip"))};
 }
 
 const childEnv = () => ({ PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, LANG: process.env.LANG, AIP_TEST_DATABASE: database });
@@ -176,8 +174,19 @@ const eventQuery = { query: { read: "Event", select: ["id", "checked"] } };
 const markRequest = (id) => ({ apply: "Event.mark", target: { ids: [id] } });
 
 async function main() {
-  const options = parseArgs(process.argv.slice(2));
-  database = requireTestDatabase().raw;
+  let options;
+  try {
+    options = parseArgs(process.argv.slice(2));
+    if (options.help) { console.log(UPGRADE_USAGE); return; }
+  } catch (error) {
+    console.error(JSON.stringify({ok:false,failure:{stage:"arguments",message:error.message}}));
+    process.exitCode=1; return;
+  }
+  try { database = requireTestDatabase().raw; }
+  catch (error) {
+    console.error(JSON.stringify({ok:false,failure:{stage:"database",message:error.message}}));
+    process.exitCode=1; return;
+  }
   const schema = `aip_drill_${randomUUID().replaceAll("-", "")}`;
   const infra = infraSchema(schema);
   const workDir = await mkdtemp(join(tmpdir(), "aip-upgrade-drill-"));
