@@ -220,7 +220,8 @@ function buildAuthorKit(options) {
       try {
         const {report:r,bytes}=run(stage,args,entry.bytes);
         same(r,stage);offline(r,stage);
-        expect(r.costMeasured===false && (!member || (r.name===entry.member && r.inputValidated===true)) &&\n          (entry.kind!=="write" || r.structuralPreflightPassed===true),stage);
+        expect(r.costMeasured===false && (!member || (r.name===entry.member && r.inputValidated===true)) &&
+          (entry.kind!=="write" || r.structuralPreflightPassed===true),stage);
         add("requests/"+entry.name+".json",bytes,"request-plan");
         receipt.outcome="PASS";
         receipt.report="requests/"+entry.name+".json";
