@@ -13,6 +13,7 @@ use std::{
 use tokio::{io::AsyncReadExt, sync::Mutex};
 
 pub mod issuer;
+pub mod scoped_session;
 
 const MAX_JWKS_BYTES: usize = 256 * 1024;
 const MAX_TOKEN_BYTES: usize = 4096;
@@ -764,6 +765,16 @@ impl AuthenticatorImpl {
 
     async fn session_for_with_pool(&self, token: &str, shared_pool: bool) -> Result<spike_v6_transport::auth::Session, AuthError> {
         let claims = self.verify_token(token).await?;
+        self.session_for_verified_claims(&claims, shared_pool).await
+    }
+
+    // Only callers in this crate holding actual verified claims may use it.
+    // No provisioning or different credential profile is introduced here.
+    async fn session_for_verified_claims(
+        &self,
+        claims: &VerifiedClaims,
+        shared_pool: bool,
+    ) -> Result<spike_v6_transport::auth::Session, AuthError> {
         let lookup = self.lookup_connection(shared_pool).await?;
         let db = lookup.client();
         let extra = self.actor_resource_sql.as_ref().map_or(String::new(), |sql| format!(", ({sql})"));
@@ -774,7 +785,7 @@ impl AuthenticatorImpl {
             .map_err(|_| AuthError::Unavailable)?;
         lookup.finish().await;
         let row = row.ok_or(AuthError::Rejected("auth.principal_unbound"))?;
-        self.session_from_principal_row(&row, &claims, None)
+        self.session_from_principal_row(&row, claims, None)
     }
 
     pub async fn provision_or_session_for(&self, token: &str) -> Result<spike_v6_transport::auth::Session, AuthError> {

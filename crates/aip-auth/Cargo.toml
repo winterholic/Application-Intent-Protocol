@@ -14,6 +14,8 @@ serde_json.workspace = true
 # its unused P-256/P-384 RustCrypto implementation into the auth dependency graph.
 jsonwebtoken = { version = "11.1", default-features = false, features = ["aws_lc_rs"] }
 base64 = "0.22"
+getrandom = "0.2"
+sha2 = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 tokio = { version = "1", features = ["fs", "io-util", "sync", "time", "rt", "macros"] }
 tokio-postgres = "0.7"
