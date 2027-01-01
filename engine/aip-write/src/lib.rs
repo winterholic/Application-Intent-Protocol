@@ -816,6 +816,7 @@ async fn update(
     let mut sets = vec![];
     let mut term_guards = vec![];
     let mut source_text_ranges = vec![];
+    let mut literal_width_fields = std::collections::BTreeSet::<String>::new();
     for (f, v) in t["to"].as_object().unwrap() {
         let col = column(facts, res, f).unwrap();
         if let Some(delta) = v.get("increment") {
@@ -852,7 +853,14 @@ async fn update(
             if let Some(case) = sealed::sealed_set_expr(&mut cx, facts, res, change, &sealed_update, field) {
                 sets.push(format!("{col} = {case}"));
             } else {
-                sets.push(format!("{col} = {}", input_sql(&mut cx, res, field, src)?));
+                let value = input_sql(&mut cx, res, field, src)?;
+                if matches!(src, Src::Lit(_, "text")) {
+                    if let Some(check) = external_literal_text_width_violation(&mut cx, facts, res, field, &value)? {
+                        source_text_ranges.push(check);
+                        literal_width_fields.insert(field.clone());
+                    }
+                }
+                sets.push(format!("{col} = {value}"));
             }
         }
     }
@@ -861,7 +869,7 @@ async fn update(
     // Already validated request literals, DB-owned defaults and sealed cells keep their existing paths.
     let mut ranged = vec![];
     // The statement returns one flag for all checks, so the refusal names the fields it checked rather than the one that failed.
-    let mut ranged_fields = std::collections::BTreeSet::<String>::new();
+    let mut ranged_fields = literal_width_fields;
     for (f, v) in t["to"].as_object().unwrap() {
         // 정의는 대상·항을 non-null로 고정하지만 물리 컬럼이 사후에 nullable이 되면(외부 DB 채택, 스키마 드리프트) `NULL ± n`이 NULL로
         // 남고 `NOT BETWEEN`도 NULL이라 조용히 통과한다. 계산 결과가 NULL이면 BAD_VALUE로 전체를 롤백한다.
@@ -1894,14 +1902,8 @@ async fn create_row_with_conflict(
         .into_iter()
         .flatten()
         .collect::<Vec<_>>();
-    // Preserve exact existing SQL for creates without an ordinary copied
-    // bounded field. Check actual inserted values, not defaults or literals.
-    let (insert_alias, copy_returning, copy_projection) = if copy_ranges.is_empty() {
-        ("", String::new(), "")
-    } else {
-        (" AS u", format!(", COALESCE(({}), TRUE) AS aip_copy_range_violation", copy_ranges.join(" OR ")), ", aip_copy_range_violation")
-    };
-    let source_text_ranges = values
+    // Check raw source text before coercion; keep all earlier dynamic checks.
+    let mut source_text_ranges = values
         .iter()
         .filter_map(|(field, value)| match value {
             Src::Item { path, .. } => Some(
@@ -1915,6 +1917,28 @@ async fn create_row_with_conflict(
         .into_iter()
         .flatten()
         .collect::<Vec<_>>();
+    let mut literal_width_guard = false;
+    for (field, value) in values {
+        if matches!(value, Src::Lit(_, "text")) {
+            let col = column(facts, target, field).ok_or_else(|| internal("Text literal source column missing"))?;
+            if let Some(check) = external_literal_text_width_violation(&mut cx, facts, target, field, &format!("v.{col}"))? {
+                source_text_ranges.push(check);
+                literal_width_guard = true;
+            }
+        }
+    }
+    // The raw candidate flag is returned in the same shape as copied range
+    // flags. Literal-only checks do not manufacture a false result-range
+    // violation, and existing non-guarded inserts keep their original SQL.
+    let (insert_alias, copy_returning, copy_projection) = if copy_ranges.is_empty() {
+        if source_text_ranges.is_empty() {
+            ("", String::new(), "")
+        } else {
+            (" AS u", ", FALSE AS aip_copy_range_violation".to_string(), ", aip_copy_range_violation")
+        }
+    } else {
+        (" AS u", format!(", COALESCE(({}), TRUE) AS aip_copy_range_violation", copy_ranges.join(" OR ")), ", aip_copy_range_violation")
+    };
     let audit = if has_id { create_audit_clause(facts, target, caller, knobs, &mut cx)? } else { CreateAudit::default() };
     let sql = if !source_text_ranges.is_empty() {
         // The materialized candidate retains the raw logical Text value
@@ -1979,7 +2003,12 @@ async fn create_row_with_conflict(
     if !source_text_ranges.is_empty() && rows[0].get::<_, bool>(2) {
         // Only the final managed/row-independent allow can produce this
         // synthetic rejection row; no insert or audit took place.
-        return rej("WIRE.BAD_VALUE", "복사한 생성 값이 선언된 필드 범위를 벗어남");
+        let message = if literal_width_guard {
+            "생성 값이 저장 가능한 필드 범위를 벗어남"
+        } else {
+            "복사한 생성 값이 선언된 필드 범위를 벗어남"
+        };
+        return rej("WIRE.BAD_VALUE", message);
     }
     let id = has_id.then(|| rows[0].get::<_, EntityId>(0));
     if external {
@@ -1996,8 +2025,13 @@ async fn create_row_with_conflict(
     }
     // Keep both existing create authorization decisions ahead of the result
     // range verdict; a failed domain check rolls back the row and any audit.
-    if !copy_ranges.is_empty() && rows[0].get::<_, bool>(1) {
-        return rej("WIRE.BAD_VALUE", "복사한 생성 값이 선언된 필드 범위를 벗어남");
+    if (!copy_ranges.is_empty() || !source_text_ranges.is_empty()) && rows[0].get::<_, bool>(1) {
+        let message = if literal_width_guard {
+            "생성 값이 저장 가능한 필드 범위를 벗어남"
+        } else {
+            "복사한 생성 값이 선언된 필드 범위를 벗어남"
+        };
+        return rej("WIRE.BAD_VALUE", message);
     }
     Ok(CreateAttempt::Created(id))
 }
@@ -2384,6 +2418,45 @@ fn source_text_range_violation(facts: &Value, resource: &str, field: &str, expre
     };
     let null_is_invalid = descriptor["ty"] == "Text";
     Ok(Some(format!("COALESCE(char_length({value}) NOT BETWEEN {lo} AND {hi}, {})", if null_is_invalid { "TRUE" } else { "FALSE" })))
+}
+
+/// Legacy unbounded Text declarations may map to a physical varchar(n).
+/// Check only an ordinary supplied literal, before its physical cast, using
+/// the exact validated external mapping and current catalog. The boolean is
+/// consumed by the already-authorized candidate/row guard; physical names
+/// and capacity are never returned in the refusal. Fixed-width CHAR and all
+/// bounded, protected, encrypted, dynamic, default and managed paths retain
+/// their existing semantics.
+fn external_literal_text_width_violation(
+    cx: &mut Ctx<'_>,
+    facts: &Value,
+    resource: &str,
+    field: &str,
+    value: &str,
+) -> Result<Option<String>, Reject> {
+    let storage = &facts["externalStorage"];
+    let rf = &facts["resources"][resource];
+    let descriptor = &rf["fields"][field];
+    if storage["mode"] != "external-v1"
+        || !matches!(descriptor["ty"].as_str(), Some("Text" | "Text?"))
+        || !descriptor["range"].is_null()
+        || descriptor.get("encrypted").is_some()
+        || !rf["fieldRead"][field].is_null()
+    {
+        return Ok(None);
+    }
+    let mapping = &storage["mapping"];
+    let table = &mapping["tables"][resource];
+    let mapped = |value: &Value| value.as_str().map(str::to_string).ok_or_else(|| internal("Text literal mapping missing"));
+    let schema = cx.params.bind(Some(mapped(&mapping["schema"])?), "text");
+    let name = cx.params.bind(Some(mapped(&table["table"])?), "text");
+    let column = cx.params.bind(Some(mapped(&table["columns"][field])?), "text");
+    // PostgreSQL stores varchar(n)'s character capacity as typmod n+4.
+    // EXISTS is false for unconstrained varchar, other physical types, or a
+    // nullable value. The adopted schema's ordinary drift check stays intact.
+    Ok(Some(format!(
+        "EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid = a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname::text = {schema} AND c.relname::text = {name} AND a.attname::text = {column} AND a.attnum > 0 AND NOT a.attisdropped AND a.atttypid = 'pg_catalog.varchar'::regtype AND a.atttypmod >= 4 AND char_length({value}) > a.atttypmod - 4)"
+    )))
 }
 
 // External insert authorization is re-evaluated on the stored row. Only a
