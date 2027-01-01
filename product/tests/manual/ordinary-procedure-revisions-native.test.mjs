@@ -29,6 +29,8 @@ for(const wire of ["decimal","safe"])test("ordinary historical inspection revisi
   const readQuery={read:"SpecimenInspection",select:["id","specimen","result",{procedure:{select:["id","revision","instructions"]}}],sort:[{field:"id",dir:"asc"}],limit:10};
   const readRows=async()=>{const rows=(await client.read(readQuery)).rows;return rows.map(x=>[canonical(x.id),x.specimen,x.result,canonical(x.procedure.id),x.procedure.revision,x.procedure.instructions]);};
   assert.deepEqual(state(),{revisions:[],inspections:[],keys:[],audits:0});
+  assert.equal(f.sql("SELECT count(*) FROM pg_constraint WHERE conrelid='${S}.specimen_inspection'::regclass AND confrelid='${S}.method_revision'::regclass AND contype='f'"),"1");
+  assert.equal(f.sql("SELECT count(*) FROM pg_index i WHERE i.indrelid='${S}.method_revision'::regclass AND i.indisunique AND NOT i.indisprimary AND (SELECT array_agg(a.attname::text ORDER BY k.n) FROM unnest(i.indkey::smallint[]) WITH ORDINALITY k(attnum,n) JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.attnum)=ARRAY['method_id','revision']"),"1");
 
   // Independently seeded methods use a local unique revision-number namespace.
   // The first inspection explicitly captures the earlier revision's identity.
