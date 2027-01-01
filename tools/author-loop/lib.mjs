@@ -138,8 +138,12 @@ export async function withRevisionSnapshot(workspace, source, action) {
 
 export function initialRevision(workspace, ledger, fallbackPath) {
   const pinned = join(workspace, ".author-loop", "start.aip");
-  const source = readFileSync(existsSync(pinned) ? pinned : fallbackPath, "utf8");
-  if (sha256(source) !== ledger.startSha256) {
+  const bytes = readFileSync(existsSync(pinned) ? pinned : fallbackPath);
+  const source = bytes.toString("utf8");
+  if (!Buffer.from(source, "utf8").equals(bytes)) {
+    throw new Error("author-loop initial revision must be valid UTF-8; restore the exact original starter before evaluating");
+  }
+  if (sha256(bytes) !== ledger.startSha256) {
     throw new Error("author-loop initial revision differs from its recorded pin; restore the original starter before evaluating");
   }
   return source;
@@ -151,7 +155,10 @@ export function previousRevision(workspace, ledger, fallbackPath, current) {
   const previous = ledger.rounds.at(-1);
   if (!previous) return initialRevision(workspace, ledger, fallbackPath);
   const expected = previous.sha256;
-  const matches = source => typeof source === "string" && sha256(source) === expected;
+  // JSON strings can contain unpaired UTF-16 surrogates. Hashing such a
+  // string substitutes U+FFFD, which is not the same text for lineEdits.
+  const matches = source => typeof source === "string" &&
+    Buffer.from(source, "utf8").toString("utf8") === source && sha256(source) === expected;
   if (matches(previous.text)) return previous.text;
   if (matches(current)) return current;
   // A repeated older revision can retain the exact prior source even when

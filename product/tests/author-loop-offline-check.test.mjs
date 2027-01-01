@@ -255,3 +255,63 @@ test("historical resume never trusts an earlier source with an inconsistent dige
     assert.deepEqual(readFileSync(saved),before);assert.equal(w.checked().length,checks);w.clean();
   }finally{rmSync(w.temp,{recursive:true,force:true});}
 });
+
+test("historical resume distinguishes canonical UTF-8 from replacement-decoded starter bytes", { skip: process.platform==="win32" },async t=>{
+  for(const corrupt of [false,true])await t.test(corrupt?"invalid raw starter":"exact U+FFFD starter",()=>{
+    const w=isolatedWorkspace();
+    try{
+      const saved=join(w.workspace,".author-loop/ledger.json");
+      const pinned=join(w.workspace,".author-loop/start.aip");
+      const prior="actor principal\n// historical \uFFFD\n";
+      const draft="actor principal\n// new draft\n";
+      writeFileSync(w.live,prior);
+      feedback(w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"}));
+      const ledger=w.ledger();delete ledger.taskRevision;
+      ledger.startSha256=digest(prior);delete ledger.rounds.at(-1).text;
+      writeFileSync(saved,JSON.stringify(ledger));
+      const raw=corrupt?Buffer.concat([Buffer.from("actor principal\n// historical "),Buffer.from([0xff]),Buffer.from("\n")]):Buffer.from(prior);
+      assert.equal(raw.toString("utf8"),prior);
+      assert.equal(digest(raw)===ledger.startSha256,!corrupt);
+      writeFileSync(pinned,raw);writeFileSync(w.live,draft);
+      const before=readFileSync(saved),checks=w.checked().length;
+      const result=w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"});
+      if(corrupt){
+        assert.ifError(result.error);assert.notEqual(result.status,0);
+        assert.match(result.stderr,/initial revision must be valid UTF-8/);
+        assert.equal(w.checked().length,checks);assert.deepEqual(readFileSync(saved),before);
+      }else{
+        const out=feedback(result);
+        assert.deepEqual(out.editLinesSincePrevious,{added:1,removed:1});
+        assert.equal(w.checked().length,checks+1);
+        assert.deepEqual(w.ledger().rounds.slice(0,-1),ledger.rounds);
+      }
+      assert.deepEqual(readFileSync(pinned),raw);assert.equal(readFileSync(w.live,"utf8"),draft);w.clean();
+    }finally{rmSync(w.temp,{recursive:true,force:true});}
+  });
+});
+
+test("historical resume refuses unpaired surrogate source despite matching replacement digest", { skip: process.platform==="win32" },async t=>{
+  for(const where of ["last round","earlier round"])await t.test(where,()=>{
+    const w=isolatedWorkspace();
+    try{
+      const saved=join(w.workspace,".author-loop/ledger.json");
+      const prior="actor principal\n// historical \uFFFD\n";
+      const malformed="actor principal\n// historical \uD800\n";
+      const draft="actor principal\n// new draft\n";
+      assert.notEqual(malformed,prior);assert.equal(digest(malformed),digest(prior));
+      writeFileSync(w.live,prior);
+      feedback(w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"}));
+      if(where==="earlier round")feedback(w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"}));
+      const ledger=w.ledger();
+      ledger.rounds[0].text=malformed;
+      if(where==="earlier round")delete ledger.rounds.at(-1).text;
+      writeFileSync(saved,JSON.stringify(ledger));writeFileSync(w.live,draft);
+      const before=readFileSync(saved),checks=w.checked().length;
+      const refusal=w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"});
+      assert.ifError(refusal.error);assert.notEqual(refusal.status,0);
+      assert.match(refusal.stderr,/previous revision source unavailable/i);
+      assert.equal(w.checked().length,checks);assert.deepEqual(readFileSync(saved),before);
+      assert.equal(readFileSync(w.live,"utf8"),draft);w.clean();
+    }finally{rmSync(w.temp,{recursive:true,force:true});}
+  });
+});
