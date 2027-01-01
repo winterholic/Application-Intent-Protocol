@@ -152,10 +152,21 @@ export function evaluate(r) {
     const g = growth(usable.map((s) => s.rssKiB), 3);
     checks.push(check(`rss_growth_instance_B_epoch_${epoch}`, g === null || g <= b.segmentRssGrowthKiB, `${round(g)} KiB growth over ${usable.length} samples (bound ${b.segmentRssGrowthKiB} KiB)`));
   }
-  const maxConnections = Math.max(0, ...r.samples.map((s) => s.dbConnections ?? 0));
-  checks.push(check("db_connections_bounded", maxConnections <= b.dbConnectionsMax, `peak ${maxConnections} server-side connections of the runtime role (bound ${b.dbConnectionsMax})`));
-  const depths = r.samples.map((s) => s.queueDepth ?? 0);
-  checks.push(check("queue_depth_bounded", Math.max(0, ...depths) <= b.queueDepthMax && median(depths) <= b.queueDepthMedianMax, `peak ${Math.max(0, ...depths)}, median ${median(depths)} queued or running jobs (bounds ${b.queueDepthMax} / ${b.queueDepthMedianMax})`));
+  // sample() records an error and omits unavailable DB readings, rather than measuring zero.
+  // A fault window may legitimately leave a reading absent; only actual readings contribute to the full-mode bounds.
+  const countSeries = (field) => {
+    if (!fullEvidence) return { values: r.samples.map((s) => s[field] ?? 0), complete: true, detail: "" };
+    const valid = (v) => Number.isSafeInteger(v) && v >= 0;
+    const values = r.samples.map((s) => s[field]).filter(valid);
+    const unavailable = r.samples.filter((s) => s[field] === undefined && s.inFaultWindow === true && typeof s.error === "string").length;
+    const invalid = r.samples.length - values.length - unavailable;
+    return { values, complete: values.length > 0 && invalid === 0, detail: `, ${values.length} measured, ${unavailable} unavailable in fault windows, ${invalid} unexplained missing or malformed` };
+  };
+  const connections = countSeries("dbConnections");
+  const maxConnections = Math.max(0, ...connections.values);
+  checks.push(check("db_connections_bounded", connections.complete && maxConnections <= b.dbConnectionsMax, `peak ${connections.values.length || !fullEvidence ? maxConnections : "n/a"} server-side connections of the runtime role (bound ${b.dbConnectionsMax})${connections.detail}`));
+  const queue = countSeries("queueDepth"), depths = queue.values;
+  checks.push(check("queue_depth_bounded", queue.complete && Math.max(0, ...depths) <= b.queueDepthMax && median(depths) <= b.queueDepthMedianMax, `peak ${depths.length || !fullEvidence ? Math.max(0, ...depths) : "n/a"}, median ${median(depths)} queued or running jobs (bounds ${b.queueDepthMax} / ${b.queueDepthMedianMax})${queue.detail}`));
 
   // Exactly-once and settlement (journal check against the database).
   const j = r.journal;

@@ -1,0 +1,15 @@
+# RC-03 — distinguish measured database zero from unavailable count (2027-01-01)
+
+Exact base `9166eac96248fc13d849ddbc998f4bb90f67f14d`, tree `a128997b89e4ed9b976c9c9dcfa5cfce4ace7bfa`. Pure local verdict regression only.
+
+The existing OPERATIONS long-soak section specifies per-minute database connections and queue depth. In `soak.mjs`, sample() initializes the entry without either count, assigns the connection count after its query succeeds, then assigns queueDepth after queueCounts succeeds. Any exception records a string `entry.error` and leaves the not-yet-measured property absent; `entry.inFaultWindow` is recorded after sampling. Both PostgreSQL and MySQL count implementations return Number from SQL counts; a zero is a valid actual measurement. A connection measurement already assigned before a subsequent queue query error is still valid. Previously verdict peak and queue median substituted zero for every missing reading; an absent complete series could PASS and artificial zeros could lower the existing median.
+
+Full mode now distinguishes explicitly measured counts (safe nonnegative integers) from missing counts in a marked fault window with the sampler's recorded error. Other absence and malformed readings fail the corresponding existing check; no entire missing series can pass. Actual observed counts alone enter the existing peak/median calculations. A deliberately absent fault-window sample contributes no fictional zero. No new performance threshold or sampling interval, no change to the overall metric-sample denominator, fault window calculation, self-test semantics, existing check names or existing profile. Error text itself is not copied into the new verdict checks; only measurement/omission/invalid counts. No invented numeric per-series completeness percentage is used; exact required observation coverage beyond these checks remains OPEN.
+
+Actual pure `node --test product/tests/long-soak-lib.test.mjs`, Node 24.24.0:
+- Test-first 17 pass / 2 fail / 0 skip; SHA256 `1f6010a93f0dedd669bce4d385b8a3848c094dfd74ac2c60146502f4b4cfb8bd`.
+- Initial correction 19/19 pass; SHA256 `0ff3e60774e7a76ee0581ac2716c6ea9952324b21b4f917738a4465ef15c2263`.
+- Added unexplained absence/no recorded error controls: 19/19 pass; SHA256 `d88e16fda76d7c2e447b0f11cb913e21bd12455c0477142ebedd4dc6a0853f21`.
+- Final with partially successful connection query and missing queue query controls: 19/19 pass, 0 fail/skip; SHA256 `c21a6dcbd47ec0177d2807b34bb0d61c8ae08852bebc5501296ac602e7f3e0df`.
+
+The prior 17 tests remain. New controls cover entire absent series (even inside fault windows), missing outside a fault despite a recorded error, unexplained omission inside a fault, malformed/null/nonfinite/negative/noninteger/string count, measured zero, partial successful sample with both zero and over-bound measured connection count, genuine fault-window absence, observed-only median 26 (FAIL, earlier fictional zeros incorrectly gave 0), exact bound 25 (PASS), unchanged self-test exemptions. Actual full-mode live soak, DB/Worker/fault infrastructure and release remain NOT_RUN. This evidence is not a release or acceptance-status change.

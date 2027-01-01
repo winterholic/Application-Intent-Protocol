@@ -213,3 +213,59 @@ test("self-test retains short-window evidence exemptions and full mode retains o
   full.harnessRss = undefined;
   assert.deepEqual(failing(full), []);
 });
+
+test("full mode rejects absent or malformed required database count series", () => {
+  for (const [field, name] of [["dbConnections", "db_connections_bounded"], ["queueDepth", "queue_depth_bounded"]]) {
+    const absent = passingRun();
+    absent.samples.forEach((s) => { delete s[field]; s.inFaultWindow = true; s.error = "sample unavailable"; });
+    assert.deepEqual(failing(absent), [name]);
+    const unexplained = passingRun();
+    unexplained.samples[30].inFaultWindow = true;
+    delete unexplained.samples[30][field];
+    assert.deepEqual(failing(unexplained), [name]);
+    const missingOutside = passingRun();
+    missingOutside.samples[30].inFaultWindow = false;
+    missingOutside.samples[30].error = "sample unavailable";
+    delete missingOutside.samples[30][field];
+    assert.deepEqual(failing(missingOutside), [name]);
+    for (const value of [null, NaN, Infinity, -1, 1.5, "0"]) {
+      const malformed = passingRun();
+      malformed.samples[30].inFaultWindow = true;
+      malformed.samples[30][field] = value;
+      assert.deepEqual(failing(malformed), [name]);
+    }
+    const zero = passingRun();
+    zero.samples.forEach((s) => { s[field] = 0; });
+    assert.deepEqual(failing(zero), []);
+  }
+});
+
+test("full mode omits genuinely unmeasured fault-window counts rather than inventing zeros", () => {
+  const run = passingRun();
+  run.samples.forEach((s, i) => {
+    s.inFaultWindow = i % 2 === 0;
+    if (s.inFaultWindow) { delete s.dbConnections; delete s.queueDepth; s.error = "sample unavailable"; }
+    else { s.dbConnections = 12; s.queueDepth = 26; }
+  });
+  // All observed queue values are above the existing median bound, though
+  // the old artificial zeros made the median zero. Connection peak is valid.
+  assert.deepEqual(failing(run), ["queue_depth_bounded"]);
+  run.samples.forEach((s) => { if (!s.inFaultWindow) s.queueDepth = 25; });
+  assert.deepEqual(failing(run), []);
+  // The sampler queries connections before queueCounts. If the second
+  // query throws, the connection count already stored remains measured.
+  const partial = passingRun();
+  partial.samples[30].inFaultWindow = true;
+  partial.samples[30].error = "queue sample unavailable";
+  partial.samples[30].dbConnections = 0;
+  delete partial.samples[30].queueDepth;
+  assert.deepEqual(failing(partial), []);
+  partial.samples[30].dbConnections = profile.bounds.dbConnectionsMax + 1;
+  assert.deepEqual(failing(partial), ["db_connections_bounded"]);
+  const selfTest = passingRun();
+  selfTest.config.mode = "self-test";
+  selfTest.profile = PROFILES.selfTest;
+  selfTest.config.durationS = selfTest.config.elapsedS = 300;
+  selfTest.samples.forEach((s) => { delete s.dbConnections; delete s.queueDepth; });
+  assert.deepEqual(failing(selfTest), []);
+});
