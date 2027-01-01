@@ -1805,8 +1805,12 @@ class Client:
         return self.apply({"atomic": list(operations)}, key=key, retries=retries)
 
     def compose(self, resource: str, ids: Union[list[Any], tuple[Any, ...]], steps: Union[list[Any], tuple[Any, ...]], key: Optional[str] = None, retries: int = 2) -> dict[str, Any]:
-        """Runs an exposed compose: the steps (`{"transition": "t"}` or `{"create": "R", "values": {field: {"item":
-        "path"} | {"const": value}}}`) apply to every target id. Values come from the target row the server reads.
+        """Runs an exposed compose: fixed transition steps (`{"transition": "t"}`) and create steps
+        (`{"create": "R", "values": {field: {"item": "path"} | {"const": value}}}`) use the server's declared contract.
+        When the definition explicitly exposes a patch-bearing compose transition, its target step has
+        `{"transition": "t", "values": {"field": value}}` with at least one declared caller-valued field.
+        Omission leaves that field unchanged; explicit null is permitted only by its declared type.
+        This form is target-only, not a self-row step. The server validates the declared fields and values.
         The outer ids and steps sequences may be native lists or tuples; nested values must be native JSON."""
         # Unlike list(arbitrary_iterable), these native sequence conversions
         # cannot run caller-defined callbacks or split a string into IDs.
