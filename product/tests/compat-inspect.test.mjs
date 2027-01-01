@@ -25,8 +25,8 @@ function good(args){
   assert.equal(r.stderr,"");
   return JSON.parse(r.stdout);
 }
-function inspect(old,new,wire="decimal",scope="all-extensions"){
-  return good(["compat-inspect","--old",old,"--new",new,"--wire",wire,"--scope",scope]);
+function inspect(old,newer,wire="decimal",scope="all-extensions"){
+  return good(["compat-inspect","--old",old,"--new",newer,"--wire",wire,"--scope",scope]);
 }
 function flags(result){
   assert.equal(result.ok,true);

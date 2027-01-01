@@ -154,7 +154,7 @@ fn validate_result(out: &BundleResult, request: &Value) -> Result<(), Reject> {
         return Err(internal("bundle result operation count mismatch"));
     }
     let (mut applied, mut created) = (0usize, 0usize);
-    for (op, span) in ops.iter().zip(&out.ops) {
+    for (at, (op, span)) in ops.iter().zip(&out.ops).enumerate() {
         let kind = if op.get("apply").is_some() {
             "apply"
         } else if op.get("compose").is_some() {
@@ -177,10 +177,45 @@ fn validate_result(out: &BundleResult, request: &Value) -> Result<(), Reject> {
             "create" => (0, 1),
             _ => {
                 let steps = op["steps"].as_array().ok_or_else(|| internal("missing composed steps"))?;
-                let ids = op["targets"]["ids"].as_array().ok_or_else(|| internal("missing composed targets"))?;
+                let targets = op["targets"].as_object().ok_or_else(|| internal("missing composed targets"))?;
+                let count = if let Some(reference) = targets.get("created") {
+                    let index = reference.as_u64().and_then(|index| usize::try_from(index).ok()).filter(|index| *index < at)
+                        .ok_or_else(|| internal("invalid composed created reference"))?;
+                    let resource = op["compose"].as_str().ok_or_else(|| internal("missing compose resource"))?;
+                    let prior = &out.ops[index];
+                    // Earlier spans have already been validated in this same
+                    // loop. The exact direct create must have returned a real
+                    // id of the same resource, never an inferred result slot.
+                    if targets.len() != 1 || ops[index]["create"].as_str() != Some(resource) || prior.kind != "create"
+                        || prior.created.end - prior.created.start != 1
+                        || !out.created_rows.get(prior.created.start).is_some_and(|(name, id)| name == resource && id.is_some())
+                    {
+                        return Err(internal("invalid composed created target receipt"));
+                    }
+                    let id = out.created_rows.get(prior.created.start).and_then(|(_, id)| *id).ok_or_else(|| internal("missing composed created id"))?;
+                    let mut offset = 0usize;
+                    for step in steps {
+                        if step.get("transition").is_none() {
+                            continue;
+                        }
+                        let result = out.applied.get(applied + offset).ok_or_else(|| internal("missing composed transition receipt"))?;
+                        let mut affected = result.changed.iter().chain(&result.unchanged);
+                        let affected_id = affected.next().copied().ok_or_else(|| internal("empty composed created transition receipt"))?;
+                        // The existing selfRow step can refer to a different
+                        // row, but it still settles exactly one row. A targets
+                        // step must settle precisely the earlier created id.
+                        if affected.next().is_some() || (step["on"] != "self" && affected_id != id) {
+                            return Err(internal("invalid composed created transition receipt"));
+                        }
+                        offset += 1;
+                    }
+                    1
+                } else {
+                    targets.get("ids").and_then(Value::as_array).ok_or_else(|| internal("missing composed targets"))?.len()
+                };
                 let transitions = steps.iter().filter(|step| step.get("transition").is_some()).count();
                 let creates = steps.len() - transitions;
-                (transitions, ids.len().checked_mul(creates).ok_or_else(|| internal("compose result count overflow"))?)
+                (transitions, count.checked_mul(creates).ok_or_else(|| internal("compose result count overflow"))?)
             }
         };
         if (span.applied.end - applied, span.created.end - created) != expected {

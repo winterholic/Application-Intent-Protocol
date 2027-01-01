@@ -138,3 +138,60 @@ fn unrepresentable_id_aborts_before_receipt_serialization() {
     value.created_rows[0].1 = Some(EntityId::Number(9_007_199_254_740_992));
     assert!(encode_result(value, &request(), IdWire::SafeNumber, vec![], true).is_err());
 }
+
+#[test]
+fn prior_created_compose_receipt_uses_actual_direct_create_resource_and_singleton_count() {
+    let request = json!({"atomic":[
+        {"create":"Item","values":{}},
+        {"compose":"Item","targets":{"created":0},"steps":[{"transition":"touch"},{"create":"Note","values":{}}]}
+    ]});
+    let result = || BundleResult {
+        applied: vec![Applied { changed: vec![EntityId::Number(1)], unchanged: vec![] }],
+        created: 2,
+        created_rows: vec![("Item".into(), Some(EntityId::Number(1))), ("Note".into(), Some(EntityId::Number(2)))],
+        ops: vec![
+            OpSpan { kind: "create", applied: 0..0, created: 0..1 },
+            OpSpan { kind: "compose", applied: 0..1, created: 1..2 },
+        ],
+    };
+    for wire in [IdWire::DecimalString, IdWire::SafeNumber] {
+        let encoded = encode_result(result(), &request, wire, vec![], true).expect("valid earlier created target");
+        assert_eq!(encoded["ops"][1], json!({"kind":"compose","applied":[0,1],"created":[1,2]}));
+        assert_eq!(encoded["created"][0]["id"], encoded["applied"][0]["changed"][0]);
+        for target in [json!({"created":1}), json!({"created":-1}), json!({"created":0,"ids":["1"]})] {
+            let mut invalid = request.clone();
+            invalid["atomic"][1]["targets"] = target;
+            assert_eq!(encode_result(result(), &invalid, wire, vec![], true).unwrap_err().code, "WIRE.INTERNAL");
+        }
+        let mut invalid = request.clone();
+        invalid["atomic"][0]["create"] = json!("Other");
+        assert_eq!(encode_result(result(), &invalid, wire, vec![], true).unwrap_err().code, "WIRE.INTERNAL");
+        for prior in [("Other".into(), Some(EntityId::Number(1))), ("Item".into(), None)] {
+            let mut invalid = result();
+            invalid.created_rows[0] = prior;
+            assert_eq!(encode_result(invalid, &request, wire, vec![], true).unwrap_err().code, "WIRE.INTERNAL");
+        }
+        for affected in [
+            Applied {changed:vec![],unchanged:vec![]},
+            Applied {changed:vec![EntityId::Number(7)],unchanged:vec![]},
+            Applied {changed:vec![EntityId::Number(1)],unchanged:vec![EntityId::Number(1)]},
+        ] {
+            let mut invalid = result();
+            invalid.applied[0] = affected;
+            assert_eq!(encode_result(invalid, &request, wire, vec![], true).unwrap_err().code, "WIRE.INTERNAL");
+        }
+        let mut self_request = request.clone();
+        self_request["atomic"][1]["steps"][0]["on"] = json!("self");
+        let mut self_result = result();
+        self_result.applied[0] = Applied {changed:vec![],unchanged:vec![EntityId::Number(7)]};
+        assert!(encode_result(self_result,&self_request,wire,vec![],true).is_ok());
+        let mut unchanged = result();
+        unchanged.applied[0] = Applied {changed:vec![],unchanged:vec![EntityId::Number(1)]};
+        assert!(encode_result(unchanged,&request,wire,vec![],true).is_ok());
+        let mut invalid = result();
+        invalid.created = 3;
+        invalid.created_rows.push(("Note".into(), Some(EntityId::Number(3))));
+        invalid.ops[1].created.end = 3;
+        assert_eq!(encode_result(invalid, &request, wire, vec![], true).unwrap_err().code, "WIRE.INTERNAL");
+    }
+}
