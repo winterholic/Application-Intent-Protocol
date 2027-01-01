@@ -1066,7 +1066,11 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
             try { value = parseWireJson(event.data); }
             catch { throw failure("CLIENT.PROTOCOL_ERROR", "operation stream JSON 오류", context); }
             if (event.event === "chunk") {
-              if (value === null || typeof value !== "object" || value.seq !== chunks + 1 || chunks >= limits.maxChunks ||
+              // The server chunk envelope has exactly seq and chunk, as in
+              // the Python SDK. Validate it before handing data to the caller.
+              if (value === null || typeof value !== "object" || Array.isArray(value) ||
+                  Object.keys(value).length !== 2 || !Object.hasOwn(value, "seq") || !Object.hasOwn(value, "chunk") ||
+                  value.seq !== chunks + 1 || chunks >= limits.maxChunks ||
                   value.chunk === null || typeof value.chunk !== "object" || Array.isArray(value.chunk)) {
                 throw failure("CLIENT.PROTOCOL_ERROR", "operation stream chunk 계약 오류", context);
               }

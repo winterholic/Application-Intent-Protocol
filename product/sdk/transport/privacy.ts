@@ -1,5 +1,6 @@
 import type { ManagedSend } from "./infrastructure.ts";
 import { failure } from "./request-id.ts";
+import { freezeDataTree } from "./json-validation.ts";
 
 // SEC-13 / SEC-14: identity verification, consent, data export and erase for the signed-in account. Every route acts only on that
 // account. A delegation (`onBehalfOf`) is refused by the server on these routes.
@@ -67,7 +68,9 @@ function eraseReceipt(response: Record<string, unknown>, requireComplete: boolea
   }
   const state = failed ? "FAILED" : pending ? "PENDING" : "DONE";
   if (request.state !== state || (requireComplete && response.complete !== (state === "DONE"))) return invalid();
-  return request as EraseStatus;
+  // The public receipt is deeply readonly. Own the validated snapshot so
+  // callers cannot mutate a shared transport fixture or later status result.
+  return freezeDataTree(structuredClone(request)) as EraseStatus;
 }
 
 function privacyMutationReceipt(path: string, body: Record<string, unknown>, reply: Record<string, unknown>): void {

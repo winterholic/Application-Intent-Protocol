@@ -7,6 +7,7 @@ Wire: `event: chunk` frames `{"seq":n,"chunk":{...}}`, then exactly one `event: 
 from __future__ import annotations
 
 import asyncio
+import copy
 import http.client
 import socket
 import urllib.error
@@ -37,7 +38,11 @@ class OperationStream(Generic[ChunkT, OutputT]):
         self._client = client
         self._name = name
         self._snapshot = snapshot
-        self._descriptor = descriptor
+        # The request was admitted against this contract when stream() was
+        # called. Rediscovery before iteration must not retarget it silently.
+        self._descriptor = copy.deepcopy(descriptor)
+        self._fingerprint = client.contract_fingerprint
+        self._wire = client._id_wire
         self._generation = generation
         self._token = client._token
         self._response: Any = None
@@ -93,7 +98,7 @@ class OperationStream(Generic[ChunkT, OutputT]):
     def result(self) -> OutputT:
         if self._output is None:
             raise AipError("CLIENT.STREAM_UNFINISHED", "operation stream이 아직 정상 종료되지 않음")
-        return dict(self._output)  # type: ignore[return-value]
+        return copy.deepcopy(self._output)  # type: ignore[return-value]
 
     @property
     def chunk_count(self) -> int:
@@ -102,9 +107,9 @@ class OperationStream(Generic[ChunkT, OutputT]):
     # -- wire ---------------------------------------------------------------------------------
     def _run(self) -> Generator[ChunkT, None, None]:
         client = self._client
-        fingerprint = client.contract_fingerprint
+        fingerprint = self._fingerprint
         descriptor = self._descriptor
-        wire = client._id_wire
+        wire = self._wire
         max_chunks = descriptor["maxChunks"]
         request_id: Optional[str] = None
 
@@ -112,7 +117,7 @@ class OperationStream(Generic[ChunkT, OutputT]):
             if self._closed:
                 raise _Cancelled()
             client._check_scope(self._generation)
-            if client.contract_fingerprint != fingerprint:
+            if client.contract_fingerprint != fingerprint or client._id_wire != wire:
                 raise AipError("WIRE.CONTRACT_MISMATCH", "operation stream contract changed")
 
         try:

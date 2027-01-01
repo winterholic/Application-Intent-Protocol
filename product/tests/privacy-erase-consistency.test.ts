@@ -28,3 +28,24 @@ test("native erase status and complete agree for both SDK paths", async () => {
     else await assert.rejects(c.eraseStatus(),{code:"CLIENT.PROTOCOL_ERROR",requestId:"erase-trace-1"});
   }
 });
+
+test("erase and eraseStatus return independently owned deeply readonly receipts", async () => {
+  const request={id:1,actorId:1,state:"DONE",createdAt:"2026-12-31 00:00:00+00",completedAt:null,targets:[target("DONE")]};
+  const c=createPrivacyClient(async()=>({ok:true,contractFingerprint:fp,complete:true,request}),fp);
+  const first=(await c.erase()).request;
+  const second=await c.eraseStatus();
+  assert.deepEqual(first,request);
+  assert.deepEqual(second,request);
+  assert.notEqual(first,request);
+  assert.notEqual(first.targets,second.targets);
+  assert.notEqual(first.targets[0],second.targets[0]);
+  for(const result of [first,second]){
+    assert.equal(Object.isFrozen(result),true);
+    assert.equal(Object.isFrozen(result.targets),true);
+    assert.equal(Object.isFrozen(result.targets[0]),true);
+  }
+  request.targets[0].attempts=2;
+  assert.equal(first.targets[0].attempts,1);
+  assert.equal(second.targets[0].attempts,1);
+  assert.equal((await c.eraseStatus()).targets[0].attempts,2);
+});

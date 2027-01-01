@@ -1,6 +1,7 @@
 """Real loopback tests for the typed `operation stream` iterators (sync and async)."""
 import asyncio
 import contextlib
+import copy
 import http.server
 import json
 import os
@@ -11,6 +12,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
 from aip_sdk import AipError, ExtensionRejected, connect
+from aip_sdk._operation_stream import OperationStream
 
 FP = "a" * 64
 DEPS = {"worker": [], "authorization": ["database", "principal", "deployment"]}
@@ -137,6 +139,33 @@ class OperationStreamTests(unittest.TestCase):
         self.assertEqual(headers["authorization"], "Bearer tok")
         self.assertEqual(headers["x-aip-contract"], FP)
         self.assertEqual(headers["accept"], "text/event-stream")
+
+    def test_unpinned_rediscovery_before_iteration_refuses_old_stream(self):
+        server = Server([])
+        with server.open() as url:
+            client = connect(url, "tok")
+            stream = client.stream("chat", {"prompt": "hi"})
+            from unittest.mock import patch
+            other = copy.deepcopy(CATALOG)
+            other["contractFingerprint"] = "c" * 64
+            with patch.dict(CATALOG, other, clear=True):
+                client.discover()
+            self.assertEqual(client.contract_fingerprint, "c" * 64)
+            self.assert_fails(stream, "WIRE.CONTRACT_MISMATCH")
+        self.assertNotIn("/operation/stream", [path for path, _, _ in server.calls])
+
+    def test_result_and_descriptor_are_owned_snapshots(self):
+        from types import SimpleNamespace
+        descriptor = {"chunk": {"text": {"type": "Text"}}, "output": {"nested": {"type": "Json"}}, "maxChunks": 3}
+        client = SimpleNamespace(contract_fingerprint=FP, _id_wire="safe-number-v13", _token="tok")
+        stream = OperationStream(client, "chat", {"prompt": "hi"}, descriptor, 0)
+        descriptor["chunk"]["text"]["type"] = "Int"
+        self.assertEqual(stream._descriptor["chunk"]["text"]["type"], "Text")
+        # Isolate the result accessor from transport and generated descriptors.
+        stream._output = {"nested": {"items": [{"value": 1}]}}
+        returned = stream.result
+        returned["nested"]["items"][0]["value"] = 2
+        self.assertEqual(stream.result, {"nested": {"items": [{"value": 1}]}})
 
     def test_terminal_error_keeps_the_server_code_and_gives_no_result(self):
         server = Server([sse(chunk(1, "a"), failed("WIRE.UNAUTHENTICATED"))])
