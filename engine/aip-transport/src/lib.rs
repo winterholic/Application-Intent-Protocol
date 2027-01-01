@@ -49,6 +49,7 @@ pub mod rag_transport;
 pub mod realtime;
 mod relational;
 pub mod relational_jobs;
+pub mod rest_transport;
 pub mod rollout;
 pub mod schedule;
 pub mod server;
@@ -62,12 +63,12 @@ pub mod triggers;
 pub mod user_oauth_store;
 pub mod wire_codes;
 pub mod write_extension;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use spike_v2_read::backend::{RelationalWorkerWrite, RelationalWorkerWriteStart};
-use spike_v2_read::id_wire::{emit_entity_id, IdWire};
-use spike_v2_read::plan::{plan_read_with_wire, Caller, Reject};
+use spike_v2_read::id_wire::{IdWire, emit_entity_id};
+use spike_v2_read::plan::{Caller, Reject, plan_read_with_wire};
 use spike_v2_read::{execute, sqlgen};
-use spike_v3_write::{apply_in_with_wire, checks_in, classify_write_error, Knobs};
+use spike_v3_write::{Knobs, apply_in_with_wire, checks_in, classify_write_error};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -524,11 +525,7 @@ fn principal_key(actor: Option<i64>, wire: IdWire) -> String {
     let mut principal = actor.map_or_else(|| "anonymous".to_string(), |id| format!("actor:{id}"));
     // SEC-02: a receipt of one active tenant must never replay under another.
     principal.push_str(&tenancy::namespace());
-    if wire == IdWire::Legacy {
-        principal
-    } else {
-        format!("{principal}:ids:{}", wire.label())
-    }
+    if wire == IdWire::Legacy { principal } else { format!("{principal}:ids:{}", wire.label()) }
 }
 
 // 제어 문자는 DB text에 들어가지 못하거나(NUL) 로그·화면을 오염시키므로 key에서 받지 않는다.
@@ -540,13 +537,10 @@ fn managed_file_id<'a>(mount: &hosting::ManagedFileMount, target: &'a str) -> Re
     let path = target.split_once('?').map_or(target, |(path, _)| path);
     let rest = path.strip_prefix(&mount.prefix).ok_or(())?.strip_prefix('/').ok_or(())?;
     if rest.len() != 36
-        || !rest.bytes().enumerate().all(|(index, byte)| {
-            if [8, 13, 18, 23].contains(&index) {
-                byte == b'-'
-            } else {
-                byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()
-            }
-        })
+        || !rest
+            .bytes()
+            .enumerate()
+            .all(|(index, byte)| if [8, 13, 18, 23].contains(&index) { byte == b'-' } else { byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase() })
     {
         return Err(());
     }
@@ -569,7 +563,7 @@ fn invisible_format(c: char) -> bool {
 /// its structural validators, never run a transaction, worker or authorization.
 /// This deliberately excludes the transport envelope and runtime preparation.
 pub fn public_write_preflight(facts: &Value, req: &Value, wire: IdWire) -> Result<Value, Reject> {
-    use spike_v3_write::{apply_input, bundle_ops, bundle_plan_with_bound, compose_plan, exposed, keys, parse_target, refuse_internal, TargetSpec};
+    use spike_v3_write::{TargetSpec, apply_input, bundle_ops, bundle_plan_with_bound, compose_plan, exposed, keys, parse_target, refuse_internal};
     let knobs = Knobs::default();
     let mut summary = if req.get("upsert").is_some() {
         let upsert = spike_v3_write::conflict::parse_public_upsert(facts, req)?;
@@ -700,7 +694,7 @@ async fn upsert_response(
     knobs: &Knobs,
     wire: IdWire,
 ) -> Result<Value, Reject> {
-    use spike_v3_write::conflict::{upsert_in_with_knobs, UpsertOutcome};
+    use spike_v3_write::conflict::{UpsertOutcome, upsert_in_with_knobs};
     let outcome = upsert_in_with_knobs(tx, facts, spec, candidate, update, caller, wire, knobs).await?;
     let tags = [spec.resource];
     let emit_all = |ids: Vec<spike_v2_read::id_wire::EntityId>| ids.into_iter().map(|id| emit_entity_id(id, wire)).collect::<Result<Vec<_>, _>>();
@@ -1252,11 +1246,7 @@ pub(crate) async fn resolve_tenant(
     }
     let context = tenancy::TenantContext { actor, tenant };
     // Naming the same tenant again (a path that resolved it early) is fine; a different one never replaces the first.
-    if tenancy::current().as_ref() == Some(&context) || tenancy::bind(context) {
-        Ok(())
-    } else {
-        Err("WIRE.INTERNAL")
-    }
+    if tenancy::current().as_ref() == Some(&context) || tenancy::bind(context) { Ok(()) } else { Err("WIRE.INTERNAL") }
 }
 
 /// Whether `actor` holds an active membership of `tenant` right now, answered by the adapter's own database. `Err` is a bounded
@@ -1291,11 +1281,7 @@ pub(crate) async fn tenant_is_member(
 /// relying on the fence alone to return empty answers. A request without an active tenant has nothing to re-check.
 pub(crate) async fn recheck_tenant(runtime: &server::Runtime, deadline: tokio::time::Instant) -> Result<(), &'static str> {
     let Some(context) = tenancy::current() else { return Ok(()) };
-    if tenant_is_member(runtime, &context.actor, &context.tenant, deadline).await? {
-        Ok(())
-    } else {
-        Err("WIRE.TENANT_FORBIDDEN")
-    }
+    if tenant_is_member(runtime, &context.actor, &context.tenant, deadline).await? { Ok(()) } else { Err("WIRE.TENANT_FORBIDDEN") }
 }
 
 /// The named actions of a data request, as the policies spell them: a read resource (`Note`) or aggregate (`Note.total`), a
@@ -2142,6 +2128,35 @@ async fn serve_request(
         }
         return reply_metrics(&mut w, metrics::render()).await;
     }
+    // REST names exist only with a configured alias. Route lookup does not
+    // grant execution or decode typed business input.
+    let rest_match = if !runtime.infrastructure.rest_routes.is_empty() && rest_transport::namespace(&path) {
+        let route_method = if method == "OPTIONS" { request_method.as_deref().unwrap_or("").to_ascii_uppercase() } else { method.clone() };
+        match rest_transport::lookup(&runtime.infrastructure.rest_routes, &route_method, &path) {
+            Ok(matched) => {
+                // Canonical fixed label, never caller path/query/id in metrics.
+                w.trace.begin(&method, matched.route.canonical_path());
+                Some(matched)
+            }
+            Err(rest_transport::LookupError::NotFound) => {
+                return reply(&mut w, &err("WIRE.NOT_FOUND", "REST route not registered")).await;
+            }
+            Err(rest_transport::LookupError::InvalidTarget) => {
+                return reply(&mut w, &err("WIRE.BAD_REQUEST", "REST request target invalid")).await;
+            }
+            Err(rest_transport::LookupError::MethodNotAllowed(methods)) => {
+                return reply_with_status(
+                    &mut w,
+                    "405 Method Not Allowed",
+                    &err("WIRE.BAD_REQUEST", "REST method not allowed"),
+                    &format!("allow: {methods}\r\n"),
+                )
+                .await;
+            }
+        }
+    } else {
+        None
+    };
     if let Some(webhook) = runtime.infrastructure.triggers.webhooks.iter().find(|hook| hook.path == path) {
         return serve_webhook(&mut w, &mut rd, webhook, &method, len, &header_values, &facts, wire, &runtime, deadline).await;
     }
@@ -2193,10 +2208,23 @@ async fn serve_request(
         && !messages_path
         && !credential_path
         && !privacy_path
+        && rest_match.is_none()
     {
         return reply(&mut w, &err("WIRE.NOT_FOUND", "알 수 없는 경로")).await;
     }
     if method == "OPTIONS" {
+        if let Some(matched) = rest_match.as_ref() {
+            let write = matched.route.write();
+            if w.origin.is_none() || !cors::allowed_rest_request_headers(request_headers.as_deref(), write) || len.is_some_and(|len| len != 0) {
+                return reply(&mut w, &err("WIRE.BAD_REQUEST", "REST preflight invalid")).await;
+            }
+            let key = if write { ", idempotency-key" } else { "" };
+            let extra = format!(
+                "vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers\r\naccess-control-allow-methods: {}\r\naccess-control-allow-headers: authorization, content-type, x-aip-contract, x-aip-sdk, x-aip-tenant{key}\r\n",
+                matched.route.method()
+            );
+            return reply_with_headers(&mut w, &json!({"ok":true}).to_string(), &extra).await;
+        }
         let Some(requested_method) = request_method.as_deref() else {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "잘못된 preflight")).await;
         };
@@ -2256,7 +2284,7 @@ async fn serve_request(
                 return reply_object(&mut w, &err("WIRE.TOKEN_EXPIRED", "세션 만료")).await;
             }
             Err(auth::AuthError::Unavailable) => {
-                return reply_object(&mut w, &err("WIRE.DB_UNAVAILABLE", "인증 제공자 또는 사용자 연결 조회 실패")).await
+                return reply_object(&mut w, &err("WIRE.DB_UNAVAILABLE", "인증 제공자 또는 사용자 연결 조회 실패")).await;
             }
             Err(error) => {
                 let body = token_refused(&mut w.trace, runtime.options.developer_diagnostics, &error);
@@ -2300,7 +2328,12 @@ async fn serve_request(
     let websocket = path == "/events/socket" || socketio;
     let sse = path == "/events/subscribe";
     let mut raw_body = Vec::new();
-    let body = if websocket {
+    let mut body = if rest_match.as_ref().is_some_and(|matched| !matched.route.write()) {
+        if len.is_some_and(|length| length != 0) {
+            return reply(&mut w, &err("WIRE.BAD_REQUEST", "REST GET must not have a body")).await;
+        }
+        json!({})
+    } else if websocket {
         let valid_connection = connection.as_deref().is_some_and(|value| value.split(',').any(|token| token.trim().eq_ignore_ascii_case("upgrade")));
         let key_valid = ws_key.as_deref().is_some_and(|key| {
             use base64::Engine;
@@ -2333,6 +2366,13 @@ async fn serve_request(
         if method != "POST" {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "POST만")).await;
         }
+        if rest_match.is_some()
+            && content_type
+                .as_deref()
+                .is_none_or(|value| !value.split(';').next().is_some_and(|media| media.trim().eq_ignore_ascii_case("application/json")))
+        {
+            return reply(&mut w, &err("WIRE.BAD_REQUEST", "REST POST requires application/json")).await;
+        }
         if sse && accept.as_deref() != Some("text/event-stream") {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "Accept: text/event-stream 필요")).await;
         }
@@ -2354,11 +2394,25 @@ async fn serve_request(
             Ok(Err(_)) => return,
             Ok(Ok(_)) => {}
         }
-        let Ok(body) = serde_json::from_slice::<Value>(&raw_body) else {
-            return reply(&mut w, &err("WIRE.BAD_REQUEST", "JSON 형식 오류")).await;
-        };
-        body
+        if rest_match.is_some() {
+            match rest_transport::parse_json(&raw_body) {
+                Ok(body) => body,
+                Err(message) => return reply(&mut w, &err("WIRE.BAD_REQUEST", message)).await,
+            }
+        } else {
+            let Ok(body) = serde_json::from_slice::<Value>(&raw_body) else {
+                return reply(&mut w, &err("WIRE.BAD_REQUEST", "JSON 형식 오류")).await;
+            };
+            body
+        }
     };
+    // All authenticated execution, tenant/admission, rollout, deployment
+    // fence and response handling reuse the existing wire path.
+    let path = match rest_match.as_ref() {
+        Some(matched) => matched.route.canonical_path().to_owned(),
+        None => path,
+    };
+    let method = if rest_match.is_some() { "POST".to_owned() } else { method };
     let is_session_route = path == "/session" && method == "POST";
     let verification = match token.as_deref() {
         None => None,
@@ -2412,6 +2466,32 @@ async fn serve_request(
         if enforce_admission(&mut w, &runtime, session.as_ref(), route, deadline).await {
             return;
         }
+    }
+    if let Some(matched) = rest_match.as_ref() {
+        // Configuration creates no principal and grants no authority. Bind
+        // only after shared authentication, membership and route admission;
+        // peer-contract/delegated REST is not enabled.
+        if session.is_none() {
+            return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "REST requires a verified session")).await;
+        }
+        if expected_contract.is_none() {
+            return reply(&mut w, &err("WIRE.CONTRACT_REQUIRED", "REST requires x-aip-contract")).await;
+        }
+        if contract_fingerprint.is_none() || expected_contract.as_deref() != contract_fingerprint.as_deref() {
+            return reply(&mut w, &err("WIRE.CONTRACT_MISMATCH", "REST requires the current contract")).await;
+        }
+        if on_behalf_of.is_some() {
+            return reply(&mut w, &err("WIRE.BAD_REQUEST", "REST delegation is not enabled")).await;
+        }
+        let mut keys = header_values.iter().filter(|(name, _)| name == "idempotency-key").map(|(_, value)| value.as_str());
+        let key = keys.next();
+        if keys.next().is_some() {
+            return reply(&mut w, &err("WIRE.BAD_REQUEST", "REST accepts one Idempotency-Key")).await;
+        }
+        body = match matched.bind(&facts, wire, body, key) {
+            Ok(body) => body,
+            Err(message) => return reply(&mut w, &err("WIRE.BAD_REQUEST", message)).await,
+        };
     }
     if path == "/objects/sign" || path == "/objects/confirm" || path.starts_with("/objects/multipart/") {
         if expected_contract.as_deref() != contract_fingerprint.as_deref() || expected_contract.is_none() {
@@ -2640,7 +2720,7 @@ async fn serve_request(
         let owner = match tokio::time::timeout_at(deadline, durable::validate_principal(&runtime, &facts, wire, session)).await {
             Ok(Ok(owner)) => owner,
             Ok(Err("WIRE.UNAUTHENTICATED" | "WIRE.TOKEN_EXPIRED")) => {
-                return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "제품 principal 검증 실패")).await
+                return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "제품 principal 검증 실패")).await;
             }
             Ok(Err(_)) | Err(_) => return reply(&mut w, &err("WIRE.DB_UNAVAILABLE", "제품 principal 검증 실패")).await,
         };
@@ -2697,7 +2777,7 @@ async fn serve_request(
         let owner = match tokio::time::timeout_at(deadline, durable::validate_principal(&runtime, &facts, wire, session)).await {
             Ok(Ok(owner)) => owner,
             Ok(Err("WIRE.UNAUTHENTICATED" | "WIRE.TOKEN_EXPIRED")) => {
-                return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "RAG 제품 principal 검증 실패")).await
+                return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "RAG 제품 principal 검증 실패")).await;
             }
             Ok(Err("WIRE.TENANT_FORBIDDEN")) => return reply(&mut w, &err("WIRE.TENANT_FORBIDDEN", "tenant를 사용할 수 없음")).await,
             Ok(Err(_)) | Err(_) => return reply(&mut w, &err("WIRE.DB_UNAVAILABLE", "RAG 제품 principal 검증 실패")).await,
@@ -2716,7 +2796,7 @@ async fn serve_request(
             match tokio::time::timeout_at(deadline, durable::validate_principal(&runtime, &facts, wire, session)).await {
                 Ok(Ok(current_owner)) if current_owner == owner => {}
                 Ok(Err("WIRE.UNAUTHENTICATED" | "WIRE.TOKEN_EXPIRED")) => {
-                    return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "RAG 처리 중 신원 폐기 또는 만료")).await
+                    return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "RAG 처리 중 신원 폐기 또는 만료")).await;
                 }
                 Ok(Err("WIRE.TENANT_FORBIDDEN")) => return reply(&mut w, &err("WIRE.TENANT_FORBIDDEN", "RAG 처리 중 tenant 멤버십 폐기")).await,
                 _ => return reply(&mut w, &err("WIRE.DB_UNAVAILABLE", "RAG 반환 전 신원 검증 실패")).await,

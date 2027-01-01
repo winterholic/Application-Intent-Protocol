@@ -712,6 +712,7 @@ fn build_with_environment_mode(config: &super::Config, lookup: &impl Fn(&str) ->
         rate_policies: config.rate_policies.clone(),
         mounts,
         file_mounts,
+        rest_routes: config.rest_routes.clone(),
         objects,
         realtime,
         socketio: config.socketio.as_ref().and_then(SocketIoConfig::build),
@@ -912,5 +913,43 @@ mod tests {
             }))
             .is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod rest_configuration_tests {
+    use super::*;
+
+    fn config(extra: Value) -> super::super::Config {
+        let mut source = serde_json::json!({
+            "schema":"aip_test",
+            "auth":{"issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}}
+        });
+        source.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        serde_json::from_value(source).unwrap()
+    }
+
+    #[test]
+    fn rest_aliases_are_opt_in_and_constrained_to_operator_static_mapping() {
+        let disabled = build_with_environment(&config(serde_json::json!({})), &|_| None).unwrap();
+        assert!(disabled.rest_routes.is_empty());
+        assert!(disabled.catalog().get("restRoutes").is_none());
+
+        let enabled = build_with_environment(
+            &config(serde_json::json!({"rest_routes":[
+                {"kind":"read","path":"/rest/items/{item}","operation":"inspect"},
+                {"kind":"apply","path":"/rest/items/{id}","transition":"Item.archive"},
+                {"kind":"create","path":"/rest/items","resource":"Item"}
+            ]})),
+            &|_| None,
+        )
+        .unwrap();
+        assert_eq!(enabled.rest_routes.len(), 3);
+        assert_eq!(enabled.catalog()["restRoutes"][0]["method"], "GET");
+        assert_eq!(enabled.catalog()["restRoutes"][1]["method"], "POST");
+
+        let malformed = config(serde_json::json!({"rest_routes":[{"kind":"read","path":"/read","operation":"inspect"}]}));
+        assert_eq!(build_with_environment(&malformed, &|_| None).err().unwrap()["code"], "INFRASTRUCTURE_CONFIG");
+        assert!(super::super::parse_configuration(r#"{"schema":"aip_test","auth":{"issuer":"i","audience":"a","jwks":{"kind":"file","path":"j"}},"rest_routes":[{"kind":"read","path":"/rest/a","operation":"inspect","operation":"other"}]}"#).is_err());
     }
 }

@@ -50,11 +50,7 @@ pub fn reference_target(ty: &str) -> Option<&str> {
 }
 
 pub fn identity_kind(facts: &Value, resource: &str) -> &'static str {
-    if facts["resources"][resource]["idKind"] == "uuid" {
-        "uuid"
-    } else {
-        "bigint"
-    }
+    if facts["resources"][resource]["idKind"] == "uuid" { "uuid" } else { "bigint" }
 }
 pub fn reference_identity_kind(facts: &Value, ty: &str) -> &'static str {
     reference_target(ty).map_or("bigint", |r| identity_kind(facts, r))
@@ -66,6 +62,12 @@ pub fn reference_identity_kind(facts: &Value, ty: &str) -> &'static str {
 /// types; a nullable source cannot be assigned to a non-null target.
 pub fn compose_source_assignable(source: &str, target: &str) -> bool {
     source.trim_end_matches('?') == target.trim_end_matches('?') && (!source.ends_with('?') || target.ends_with('?'))
+}
+
+/// First-party compose patch steps intentionally use ordinary, non-reference
+/// scalar literals. Existing richer apply inputs remain a separate operation.
+pub fn compose_patch_scalar(ty: &str) -> bool {
+    scalar_supported(ty) && ty.trim_end_matches('?') != "Json"
 }
 
 /// 서버가 정하는 묶음·조합 크기 상한. 실행기(`spike-v3-write`)가 강제하고 생성 계약이 같은 값을 싣는다.

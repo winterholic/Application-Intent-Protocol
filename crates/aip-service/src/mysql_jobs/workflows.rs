@@ -7,11 +7,17 @@ use aip_execution::workflow::{self as wf, Inst, Mode, State};
 use aip_migrate::mysql_workflows::MysqlWorkflowStore;
 
 /// A pass over one instance that cannot proceed backs off this long, so a poisoned instance does not spin.
-const RETRY_AFTER_MS: i64 = 5_000;
+const RETRY_AFTER_MS: i64 = wf::WORKFLOW_PASS_BACKOFF_MS;
 /// Children are polled at this period while any is running. A signal or a cancel wakes the instance immediately.
 const POLL_MS: i64 = 500;
 const PASSES_PER_TICK: usize = 16;
 const MAX_ROUNDS: usize = 8;
+
+enum PassOutcome {
+    Idle,
+    Advanced,
+    Deferred(&'static str),
+}
 
 impl MysqlJobs {
     pub(super) fn workflows_declared(&self) -> bool {
@@ -24,38 +30,57 @@ impl MysqlJobs {
 
     /// Advances due instances. Each instance runs in its own fenced transaction under a row lock other service instances skip.
     pub(super) async fn workflow_sweep(&self) -> Result<()> {
+        let mut first_failure = None;
         for _ in 0..PASSES_PER_TICK {
-            if !self.workflow_pass().await? {
-                break;
+            match self.workflow_pass().await? {
+                PassOutcome::Idle => break,
+                PassOutcome::Advanced => {}
+                PassOutcome::Deferred(code) => {
+                    first_failure.get_or_insert(code);
+                }
             }
         }
-        Ok(())
+        first_failure.map_or(Ok(()), Err)
     }
 
-    async fn workflow_pass(&self) -> Result<bool> {
+    async fn workflow_pass(&self) -> Result<PassOutcome> {
         let store = self.workflow_store()?;
         {
             let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
             if !store.any_due(&mut conn).await.map_err(store_error)? {
-                return Ok(false);
+                return Ok(PassOutcome::Idle);
             }
         }
         // Read committed: the candidate scan must not take shared range locks that other instances' passes would queue behind.
         let mut fenced = self.driver.begin_fenced_write_transaction(&self.fence, false).await.map_err(fence_error)?;
-        let mut run_id = None;
-        let outcome: Result<bool> = async {
+        let outcome: Result<PassOutcome> = async {
             let tx = fenced.as_mut().map_err(db)?;
             tx.query_drop("SET SESSION time_zone = '+00:00', SESSION innodb_lock_wait_timeout = 2, SESSION max_execution_time = 5000")
                 .await
                 .map_err(db)?;
-            match store.lock_due(tx).await.map_err(store_error)? {
-                Some(due) => {
-                    run_id = Some(due.run_id.clone());
-                    self.workflow_advance(tx, &store, &due).await?;
-                    Ok(true)
+            let Some(due) = store.lock_due(tx).await.map_err(store_error)? else {
+                return Ok(PassOutcome::Idle);
+            };
+            // The workflow row is locked before the savepoint. Recovery
+            // retains both this lock and the deployment fence until commit.
+            tx.query_drop("SAVEPOINT aip_workflow_attempt").await.map_err(db)?;
+            let result = match self.workflow_advance(tx, &store, &due).await {
+                Ok(()) => {
+                    tx.query_drop("RELEASE SAVEPOINT aip_workflow_attempt").await.map_err(db)?;
+                    PassOutcome::Advanced
                 }
-                None => Ok(false),
-            }
+                Err(code) => {
+                    spike_v6_transport::log_line!("{}", json!({"event":"workflow_pass_failed","code":code}));
+                    // A deadlock may have invalidated the whole transaction.
+                    // In that case rollback-to fails, no backoff is written,
+                    // and the connection is not used to claim a success.
+                    tx.query_drop("ROLLBACK TO SAVEPOINT aip_workflow_attempt").await.map_err(db)?;
+                    tx.query_drop("RELEASE SAVEPOINT aip_workflow_attempt").await.map_err(db)?;
+                    store.defer_failed_pass(tx, &due.run_id).await.map_err(store_error)?;
+                    PassOutcome::Deferred(code)
+                }
+            };
+            Ok(result)
         }
         .await;
         match outcome {
@@ -64,20 +89,7 @@ impl MysqlJobs {
                 Ok(worked)
             }
             Err(code) => {
-                spike_v6_transport::log_line!("{}", json!({"event":"workflow_pass_failed","code":code}));
-                // The pass rolled back, so the instance is exactly as before. Back off instead of retrying at once.
                 let _ = fenced.rollback().await;
-                if let (Some(run_id), Ok(mut conn)) = (run_id, self.driver.get_conn_with_timeout().await) {
-                    let _ = conn
-                        .exec_drop(
-                            format!(
-                                "UPDATE {} SET next_check_at = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? MICROSECOND) WHERE run_id = ? AND state = 'ACTIVE'",
-                                self.table("aip_workflows")
-                            ),
-                            (RETRY_AFTER_MS * 1000, run_id),
-                        )
-                        .await;
-                }
                 Err(code)
             }
         }
@@ -159,6 +171,7 @@ impl MysqlJobs {
                 }
             }
             let mut immediate = false;
+            let fail_fast = spec.as_ref().is_some_and(|spec| spec.fail_fast);
             for job in &plan.cancel_jobs {
                 jobs.cancel(tx, job, &due.owner).await.map_err(store_error)?;
             }
@@ -169,12 +182,18 @@ impl MysqlJobs {
                     Err(code) => {
                         immediate = true;
                         store.set_state(tx, &due.run_id, &d.step, d.idx, State::Failed, None, None, Some(code)).await.map_err(store_error)?;
+                        if fail_fast {
+                            break;
+                        }
                         continue;
                     }
                 };
                 if let Some(code) = self.workflow_child_refusal(tx, &d.operation, input, due.actor).await? {
                     immediate = true;
                     store.set_state(tx, &due.run_id, &d.step, d.idx, State::Failed, None, None, Some(code)).await.map_err(store_error)?;
+                    if fail_fast {
+                        break;
+                    }
                     continue;
                 }
                 if implementation.is_none() {
@@ -204,6 +223,11 @@ impl MysqlJobs {
                     .await
                     .map_err(store_error)?;
                 store.set_state(tx, &due.run_id, &d.step, d.idx, State::Dispatched, Some(&run.id), None, None).await.map_err(store_error)?;
+            }
+            // Match PostgreSQL: a synchronous refusal must run failFast
+            // cancellation/closure before another sibling or wait starts.
+            if immediate && fail_fast {
+                continue;
             }
             if let Some(spec) = &spec {
                 for step in &plan.open_waits {

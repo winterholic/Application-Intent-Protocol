@@ -50,3 +50,12 @@ spike-v6-transport = { path = ".", features = ["test-db"] }
 # 전체 DWARF 대신 줄 정보만 남겨 target 용량을 줄인다.
 [profile.dev]
 debug = "line-tables-only"
+
+# Formal REST integration tests share this locked official compatibility wrapper.
+[[test]]
+name = "rest_http_safe"
+path = "../../engine/aip-transport/tests/rest_http_safe.rs"
+
+[[test]]
+name = "rest_http_decimal"
+path = "../../engine/aip-transport/tests/rest_http_decimal.rs"

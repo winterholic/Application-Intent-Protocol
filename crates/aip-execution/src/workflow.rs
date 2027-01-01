@@ -9,7 +9,7 @@
 //!
 //! This module holds the pure decision logic (`plan`) and the PostgreSQL store. The host adds what needs runtime facts:
 //! principal and deployment checks, authorization of each child and the actual enqueue.
-use crate::durable_admission::prepare_workflow;
+use crate::durable_admission::{prepare_workflow, validate_workflow_delay};
 use crate::durable_lifecycle::{RunReplay, signal_not_accepted, signal_replay};
 use crate::jobs::{Error, NewRun, Run, Store as JobStore};
 use serde_json::{Map, Value, json};
@@ -26,6 +26,8 @@ pub const IMPLEMENTATION: &str = "workflow";
 /// Running children of one workflow at a time, across all its steps.
 pub const MAX_PARALLEL: usize = 16;
 pub const MAX_WORKFLOW_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+/// Bounded poison-instance retry after a confirmed savepoint rollback.
+pub const WORKFLOW_PASS_BACKOFF_MS: i64 = 5_000;
 // Same existing limits as definition workflow_facts; cross-crate admission tests
 // compile the boundary definitions, without adding a product compiler dependency.
 const MAX_WORKFLOW_STEPS: usize = 32;
@@ -665,6 +667,7 @@ impl Store {
     /// Idempotent on the same key as an ordinary job; a different request under the key is a conflict.
     pub async fn start(&self, client: &impl GenericClient, new: NewRun, spec: &Spec) -> Result<Run, Error> {
         let input_digest = prepare_workflow(&new)?.digest;
+        validate_workflow_delay(new.delay_ms, spec.expire_ms)?;
         let jobs = self.jobs();
         let id = Uuid::new_v4();
         let inserted = client
@@ -672,10 +675,10 @@ impl Store {
                 &format!(
                     "WITH t AS (SELECT clock_timestamp() AS now, clock_timestamp()+($11::bigint*interval '1 millisecond') AS due) \
                      INSERT INTO {jobs} (id,owner,actor_id,grant_data,operation,contract_digest,deployment_digest,implementation_digest,input,input_digest,idempotency_key,state,attempt,max_attempts,lease_epoch,lease_owner,lease_until,attempt_deadline,timeout_ms,result_ttl_ms,initial_delay_ms,next_run_at,run_deadline,trace_id) \
-                     SELECT $1,$2,$3,$4,$5,$6,$7,'workflow',$8,$9,$10,'RUNNING',1,1,1,'{LEASE_OWNER}',t.due,t.due,$11,$12,0,t.now,t.due,$13 FROM t \
+                     SELECT $1,$2,$3,$4,$5,$6,$7,'workflow',$8,$9,$10,'RUNNING',1,1,1,'{LEASE_OWNER}',t.due,t.due,$11,$12,$13,t.now+($13::bigint*interval '1 millisecond'),t.due,$14 FROM t \
                      ON CONFLICT (owner,operation,contract_digest,deployment_digest,idempotency_key) DO NOTHING RETURNING id"
                 ),
-                &[&id, &new.owner, &new.actor, &new.grant, &new.operation, &new.contract, &new.deployment, &new.input, &input_digest, &new.key, &spec.expire_ms, &new.ttl_ms, &new.trace_id],
+                &[&id, &new.owner, &new.actor, &new.grant, &new.operation, &new.contract, &new.deployment, &new.input, &input_digest, &new.key, &spec.expire_ms, &new.ttl_ms, &new.delay_ms, &new.trace_id],
             )
             .await?;
         let replayed = inserted.is_none();
@@ -685,7 +688,7 @@ impl Store {
                 client
                     .execute(
                         &format!(
-                            "INSERT INTO {s}.aip_workflows(run_id,operation,contract_digest,deployment_digest,state) VALUES($1,$2,$3,$4,'ACTIVE')",
+                            "INSERT INTO {s}.aip_workflows(run_id,operation,contract_digest,deployment_digest,state,next_check_at) SELECT $1,$2,$3,$4,'ACTIVE',next_run_at FROM {jobs} WHERE id=$1",
                             s = self.schema
                         ),
                         &[&run_id, &new.operation, &new.contract, &new.deployment],
@@ -705,7 +708,7 @@ impl Store {
                 let row = client
                     .query_one(
                         &format!(
-                            "SELECT id,input_digest,actor_id,timeout_ms,result_ttl_ms,implementation_digest FROM {jobs} \
+                            "SELECT id,input_digest,actor_id,timeout_ms,result_ttl_ms,implementation_digest,initial_delay_ms FROM {jobs} \
                              WHERE owner=$1 AND operation=$2 AND contract_digest=$3 AND deployment_digest=$4 AND idempotency_key=$5"
                         ),
                         &[&new.owner, &new.operation, &new.contract, &new.deployment, &new.key],
@@ -717,7 +720,7 @@ impl Store {
                     actor: Some(row.try_get(2)?),
                     timeout_ms: Some(row.try_get(3)?),
                     ttl_ms: Some(row.try_get(4)?),
-                    delay_ms: None,
+                    delay_ms: Some(row.try_get(6)?),
                 };
                 let same = replay.matches_workflow(&new, &input_digest, spec.expire_ms);
                 if !same {
@@ -742,7 +745,7 @@ impl Store {
                 &format!(
                     "SELECT w.run_id,w.operation,w.contract_digest,w.deployment_digest,j.owner,j.actor_id,j.grant_data,j.input,j.trace_id,j.state,j.run_deadline<=clock_timestamp(),j.result_ttl_ms \
                      FROM {s}.aip_workflows w JOIN {jobs} j ON j.id=w.run_id \
-                     WHERE w.state='ACTIVE' AND w.next_check_at<=clock_timestamp() ORDER BY w.next_check_at,w.run_id FOR UPDATE OF w SKIP LOCKED LIMIT 1",
+                     WHERE w.state='ACTIVE' AND w.next_check_at<=clock_timestamp() AND (j.state<>'RUNNING' OR j.next_run_at<=clock_timestamp() OR j.run_deadline<=clock_timestamp()) ORDER BY w.next_check_at,w.run_id FOR UPDATE OF w SKIP LOCKED LIMIT 1",
                     s = self.schema
                 ),
                 &[],
@@ -891,6 +894,21 @@ impl Store {
                 &[&id, &soon_ms],
             )
             .await?;
+        Ok(())
+    }
+
+    /// Delay a failed pass while the original due-row lock is still held and
+    /// its nested writes have been confirmed rolled back. A later committed
+    /// signal/cancel can wake this row; no post-commit or unlocked overwrite.
+    pub async fn defer_failed_pass(&self, client: &impl GenericClient, run_id: &str) -> Result<(), Error> {
+        let id = Uuid::parse_str(run_id).map_err(|_| Error::InvalidRun)?;
+        let changed = client.execute(
+            &format!("WITH t AS (SELECT clock_timestamp() AS now) UPDATE {s}.aip_workflows w SET next_check_at=CASE WHEN j.run_deadline>t.now THEN LEAST(t.now+($2::bigint*interval '1 millisecond'),j.run_deadline) ELSE t.now+($2::bigint*interval '1 millisecond') END FROM {jobs} j,t WHERE w.run_id=$1 AND w.state='ACTIVE' AND j.id=w.run_id", s=self.schema,jobs=self.jobs()),
+            &[&id, &WORKFLOW_PASS_BACKOFF_MS],
+        ).await?;
+        if changed != 1 {
+            return Err(Error::Database("active workflow disappeared during failed pass".into()));
+        }
         Ok(())
     }
 

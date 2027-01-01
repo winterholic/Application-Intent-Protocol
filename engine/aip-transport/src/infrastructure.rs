@@ -179,6 +179,8 @@ pub struct Infrastructure {
     pub rate_policies: Vec<crate::admission::RatePolicy>,
     pub mounts: Vec<crate::hosting::StaticMount>,
     pub file_mounts: Vec<crate::hosting::ManagedFileMount>,
+    /// Explicit /rest aliases; empty preserves the former route namespace.
+    pub rest_routes: Vec<crate::rest_transport::RestRoute>,
     pub objects: Option<ObjectStorage>,
     pub realtime: crate::realtime::RealTimeOptions,
     /// The Socket.IO-compatible endpoint (`/socket.io/`) of the FaceReview watch player. Off unless configured; it shares the
@@ -261,6 +263,7 @@ impl Default for Infrastructure {
             rate_policies: Vec::new(),
             mounts: Vec::new(),
             file_mounts: Vec::new(),
+            rest_routes: Vec::new(),
             objects: None,
             realtime: crate::realtime::RealTimeOptions::default(),
             socketio: None,
@@ -317,7 +320,7 @@ impl Infrastructure {
         let static_mounts: Vec<_> = self.mounts.iter().map(|mount| json!({"prefix":mount.prefix,"access":match mount.access {crate::hosting::MountAccess::Public=>"public", crate::hosting::MountAccess::Authenticated=>"authenticated"}})).collect();
         let file_mounts: Vec<_> =
             self.file_mounts.iter().map(|mount| json!({"prefix":mount.prefix,"bucket":mount.bucket,"access":"owner"})).collect();
-        json!({
+        let mut catalog = json!({
             "version":"aip-infrastructure/1", "staticMounts":static_mounts, "fileMounts":file_mounts,
             "objects":{"backend":backend,"transferLifetimeMs":self.object_transfer_lifetime.as_millis()},
             "events":{"polling":true,"sse":self.realtime.enabled,"websocket":self.realtime.enabled,"dataSubscriptions":self.realtime.enabled,"maxConnections":self.resource_limits.realtime_capacity(self.realtime.max_connections)},
@@ -330,7 +333,11 @@ impl Infrastructure {
             "limits":{"connections":self.resource_limits.connections,"workers":self.resource_limits.workers,"jobs":self.resource_limits.jobs,"uploads":self.resource_limits.uploads},
             "rag":{"enabled":self.rag.is_some(),"clientIndex":self.rag.is_some() && self.rag_client_index},
             "otlp":{"enabled":self.otlp.is_some()}
-        })
+        });
+        if !self.rest_routes.is_empty() {
+            catalog["restRoutes"] = json!(self.rest_routes.iter().map(|route| json!({"method":route.method(),"mapping":route})).collect::<Vec<_>>());
+        }
+        catalog
     }
 
     pub fn validate(&self) -> std::io::Result<()> {
@@ -339,6 +346,14 @@ impl Infrastructure {
             policy.validate().map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
         }
         crate::admission::validate_policies(&self.rate_policies).map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
+        crate::rest_transport::validate_routes(&self.rest_routes)
+            .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
+        if !self.rest_routes.is_empty()
+            && (self.mounts.iter().any(|mount| crate::rest_transport::overlaps_namespace(&mount.prefix))
+                || self.file_mounts.iter().any(|mount| crate::rest_transport::overlaps_namespace(&mount.prefix)))
+        {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "REST routes conflict with a mounted namespace"));
+        }
         self.realtime.validate()?;
         self.streams.validate()?;
         if let Some(socketio) = &self.socketio {

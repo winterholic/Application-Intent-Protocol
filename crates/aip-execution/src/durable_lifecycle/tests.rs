@@ -77,9 +77,15 @@ fn workflow_replay_compares_compiled_parent_expiry_not_job_retry_fields() {
     let mut stored = snapshot(&new);
     stored.implementation = Some(IMPLEMENTATION.into());
     stored.timeout_ms = Some(60000);
-    stored.delay_ms = None;
+    stored.delay_ms = Some(0);
     new.timeout_ms = 5;
     new.max_attempts = 1;
+    assert!(stored.matches_workflow(&new, "digest", 60000));
+    stored.delay_ms = None;
+    assert!(!stored.matches_workflow(&new, "digest", 60000));
+    stored.delay_ms = Some(1);
+    assert!(!stored.matches_workflow(&new, "digest", 60000));
+    new.delay_ms = 1;
     assert!(stored.matches_workflow(&new, "digest", 60000));
     assert!(!stored.matches_workflow(&new, "digest", 60001));
     assert!(!stored.matches_job(&new, "digest"));

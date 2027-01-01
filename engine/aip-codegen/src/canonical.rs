@@ -20,7 +20,7 @@ use super::{
     optional_create_fields, report_fields, window_shape,
 };
 use crate::compatibility::Scope;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use spike_v1_fixture::contract_metadata::IdWire;
 use spike_v1_fixture::sema::{list_type, record_type};
@@ -243,11 +243,7 @@ impl WireType {
             Base::Json => "unknown /* Json */".into(),
             Base::Other(name) => format!("unknown /* {name} */"),
         };
-        if self.nullable {
-            format!("{t} | null")
-        } else {
-            t
-        }
+        if self.nullable { format!("{t} | null") } else { t }
     }
 
     /// Python projection, or `None` for a type this generator cannot name (unknown resource, undeclared enum, `principal` without a
@@ -542,14 +538,18 @@ fn compose_section(facts: &Value, resource: &str, rf: &Value, wire: IdWire) -> O
             }),
         );
     }
-    Some(json!({
+    let mut section = json!({
         "idInput": id_type(facts, resource, wire),
         "idOutput": id_type(facts, resource, wire),
         "maxRows": cp["bulkMaxRows"].as_i64().unwrap_or(1),
         "transitions": sorted_strings(cp["transitions"].as_array().into_iter().flatten()),
         "self": !cp["selfRow"].is_null(),
         "creates": creates,
-    }))
+    });
+    if cp["patchTransitions"].is_object() {
+        section["patchTransitions"] = super::compose_patch_descriptors(facts, rf, wire);
+    }
+    Some(section)
 }
 
 fn extension_section(facts: &Value, wire: IdWire, kind: &str, effect: &str) -> BTreeMap<String, Map<String, Value>> {

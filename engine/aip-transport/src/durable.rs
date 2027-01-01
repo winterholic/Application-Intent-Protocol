@@ -1,14 +1,14 @@
 use crate::job_spans::{effect_span_data, job_span_data, provider_span_data};
 use crate::{auth::DurablePrincipal, server::Runtime};
 use aip_execution::{Lease, NewRun, Store};
-use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use serde_json::{json, Value};
+use base64::{Engine, engine::general_purpose::STANDARD as B64};
+use serde_json::{Value, json};
 use spike_v2_read::{
     id_wire::IdWire,
     plan::{Caller, Reject},
 };
 use std::{sync::Arc, time::Duration};
-use tokio_postgres::{types::ToSql, Client, GenericClient};
+use tokio_postgres::{Client, GenericClient, types::ToSql};
 
 mod workflows;
 
@@ -378,7 +378,7 @@ async fn refresh_lease_budget_in_schema(db: &impl GenericClient, s: &str, lease:
 
 #[cfg(test)]
 mod lease_budget_tests {
-    use super::{lease_statement_limits, lock_running_lease, refresh_lease_budget_in_schema, Lease};
+    use super::{Lease, lease_statement_limits, lock_running_lease, refresh_lease_budget_in_schema};
 
     #[tokio::test]
     async fn effect_lease_fence_checks_owner_epoch_and_all_deadlines() {
@@ -609,10 +609,9 @@ async fn submit(
     // The trace of the request that enqueues, and that request's span, so the run's span can be its child.
     let trace_id = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate).job_value();
     if let Some(spec) = workflows::spec_of(facts, name) {
-        // A workflow has no attempt to delay or retry; its steps carry their own policy.
-        if delay != 0 {
-            return Err("WIRE.BAD_VALUE");
-        }
+        // A workflow is never a worker attempt. Its existing delayMs defers
+        // the coordinator's first eligible pass within the compiled expiry.
+        aip_execution::durable_admission::validate_workflow_delay(delay, spec.expire_ms).map_err(store_error)?;
         return aip_execution::workflow::Store::new(s)
             .map_err(store_error)?
             .start(
@@ -630,7 +629,7 @@ async fn submit(
                     timeout_ms: spec.expire_ms,
                     max_attempts: 1,
                     ttl_ms: 86_400_000,
-                    delay_ms: 0,
+                    delay_ms: delay,
                     trace_id: Some(trace_id),
                 },
                 &spec,
@@ -1489,7 +1488,7 @@ async fn collect_expired(db: &mut Client, s: &str, sweep: &Sweep<'_>) -> Result<
 // Maintenance lanes have their own owned task set. A stalled trigger or GC
 // cannot hold the dispatcher loop, and no sweep overlaps its own next tick.
 async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: String) {
-    use crate::relational_jobs::{next_sweep_start, observed_maintenance, MaintenanceBackend, MaintenanceLane};
+    use crate::relational_jobs::{MaintenanceBackend, MaintenanceLane, next_sweep_start, observed_maintenance};
     let schedules = async {
         let mut cursor = 0;
         loop {
@@ -1582,8 +1581,8 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
 }
 
 pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire) {
-    use crate::job_pools::{observe_claim, observe_lease_event, set_pool, ClaimOutcome, LeaseEvent, Slot};
-    use crate::relational_jobs::{observed_maintenance, MaintenanceBackend, MaintenanceLane};
+    use crate::job_pools::{ClaimOutcome, LeaseEvent, Slot, observe_claim, observe_lease_event, set_pool};
+    use crate::relational_jobs::{MaintenanceBackend, MaintenanceLane, observed_maintenance};
     let mut tasks = tokio::task::JoinSet::new();
     let worker =
         format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
@@ -1666,7 +1665,7 @@ pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire
 /// Samples the jobs table every few seconds for the per-queue depth gauges. A failed or slow sample keeps the previous values and
 /// counts an error; it never blocks claiming.
 async fn sample_queue_depth(rt: Arc<Runtime>, facts: Arc<Value>) {
-    use crate::job_pools::{observe_sample_error, record_depth, Depth, DepthRow};
+    use crate::job_pools::{Depth, DepthRow, observe_sample_error, record_depth};
     use crate::relational_jobs::MaintenanceBackend;
     const INTERVAL: Duration = Duration::from_secs(2);
     loop {
@@ -1759,11 +1758,7 @@ fn lease_trace_id(lease: &Lease) -> String {
     let stored = lease.trace_id.as_deref().unwrap_or_default();
     let trace = stored.split_once('-').map_or(stored, |(trace, _)| trace);
     let valid = trace.len() == 32 && trace.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) && trace.bytes().any(|b| b != b'0');
-    if valid {
-        trace.to_owned()
-    } else {
-        "0".repeat(32)
-    }
+    if valid { trace.to_owned() } else { "0".repeat(32) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1950,7 +1945,7 @@ async fn settle_stopped_run(
     // The worker is gone; what is left is recording how the run ended. A step that fails before the decision changed nothing, so it is
     // tried again a few times: giving up silently would leave a cancelled run in CANCEL_REQUESTED until its lease expires, and it would
     // then fail as CANCELLATION_UNCONFIRMED although the stop was observed.
-    use crate::relational_jobs::{observe_abandoned_settlement, observe_settlement, MaintenanceBackend, SettlementEvent};
+    use crate::relational_jobs::{MaintenanceBackend, SettlementEvent, observe_abandoned_settlement, observe_settlement};
     let backend = MaintenanceBackend::Postgres;
     let mut outcome_unknown = None;
     let mut last_failure = "";
@@ -2095,11 +2090,7 @@ impl OutcomeExpectation {
 /// A worker that has not been observed exiting must not publish a success
 /// or trigger another attempt. Retain any more specific COMMIT uncertainty.
 pub(crate) fn stopped_worker_outcome(result: Result<Value>, stopped: bool) -> Result<Value> {
-    if stopped || matches!(result, Err("WIRE.COMMIT_UNKNOWN")) {
-        result
-    } else {
-        Err("WIRE.CANCELLATION_UNCONFIRMED")
-    }
+    if stopped || matches!(result, Err("WIRE.COMMIT_UNKNOWN")) { result } else { Err("WIRE.CANCELLATION_UNCONFIRMED") }
 }
 
 pub(crate) fn cancellation_can_be_confirmed(result: &Result<Value>, pending: bool) -> bool {
@@ -3596,7 +3587,7 @@ mod safety_tests {
     // rolled-back settlement. Exercise the real PostgreSQL protocol, not a mock.
     #[tokio::test]
     async fn terminal_settlement_reconciles_real_commit_ack_loss() {
-        use aip_test_fault_proxy::{start, Fault};
+        use aip_test_fault_proxy::{Fault, start};
 
         let s = format!("aip_job_ack_loss_{}", std::process::id());
         let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();

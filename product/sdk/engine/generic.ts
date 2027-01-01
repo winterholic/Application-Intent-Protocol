@@ -203,7 +203,7 @@ export type BundleResult<A extends ApplyContractShape<A>, Cr extends CreateContr
 
 /** `expose compose`: 대상 목록 하나에 서버가 허용한 전이·생성 단계를 조합한다. 값은 서버가 읽은 대상 행의 경로(`item`)나 상수(`const`)다. */
 export type ComposeCreateShape = { readonly idOutput: unknown; readonly fields: Record<string, unknown>; readonly optional: string; readonly sources: Record<string, unknown>; readonly constants: string };
-export type ComposeShape = { readonly idInput: unknown; readonly idOutput: unknown; readonly maxRows: number; readonly transitions: string; readonly self: boolean; readonly creates: Record<string, ComposeCreateShape> };
+export type ComposeShape = { readonly idInput: unknown; readonly idOutput: unknown; readonly maxRows: number; readonly transitions: string; readonly self: boolean; readonly creates: Record<string, ComposeCreateShape>; readonly patchTransitions?: Record<string, Record<string, unknown>> };
 export type ComposeContractShape<Cp> = { [K in keyof Cp]: ComposeShape };
 type ComposeValue<C extends ComposeCreateShape, F extends keyof C["fields"] & string> =
   | { readonly item: { [S in keyof C["sources"] & string]: [C["sources"][S]] extends [C["fields"][F]] ? S : never }[keyof C["sources"] & string] }
@@ -211,8 +211,19 @@ type ComposeValue<C extends ComposeCreateShape, F extends keyof C["fields"] & st
 type ComposeCreateValues<C extends ComposeCreateShape> =
   & { readonly [F in Exclude<keyof C["fields"] & string, C["optional"]>]: ComposeValue<C, F> }
   & { readonly [F in C["optional"] & keyof C["fields"] & string]?: ComposeValue<C, F> };
+// The canonical generator adds patchTransitions only for a definition that
+// explicitly declares caller-valued compose steps. Keep the older generated
+// shape's transition union untouched when that conditional descriptor is absent.
+type NonemptyPatch<F extends Record<string, unknown>> = {
+  [K in keyof F & string]: Readonly<Required<Pick<F, K>> & Partial<Omit<F, K>>>
+}[keyof F & string];
+type ComposeTransitionStep<S extends ComposeShape> =
+  S extends { readonly patchTransitions: infer P extends Record<string, Record<string, unknown>> }
+    ? { readonly transition: Exclude<S["transitions"], keyof P>; readonly on?: S["self"] extends true ? "targets" | "self" : "targets"; readonly values?: never }
+      | { [T in keyof P & string]: { readonly transition: T; readonly on?: "targets"; readonly values: NonemptyPatch<P[T]> } }[keyof P & string]
+    : { readonly transition: S["transitions"]; readonly on?: S["self"] extends true ? "targets" | "self" : "targets" };
 export type ComposeStep<S extends ComposeShape> =
-  | { readonly transition: S["transitions"]; readonly on?: S["self"] extends true ? "targets" | "self" : "targets" }
+  | ComposeTransitionStep<S>
   | { [T in keyof S["creates"] & string]: { readonly create: T; readonly values: ComposeCreateValues<S["creates"][T]> } }[keyof S["creates"] & string];
 export type ComposeRequest<Cp extends ComposeContractShape<Cp>, K extends keyof Cp & string = keyof Cp & string> = {
   [N in K]: { readonly compose: N; readonly targets: { readonly ids: readonly Cp[N]["idInput"][] }; readonly steps: readonly [ComposeStep<Cp[N]>, ...ComposeStep<Cp[N]>[]] }
