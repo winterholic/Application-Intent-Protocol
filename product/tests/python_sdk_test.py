@@ -2712,6 +2712,39 @@ class TransportBoundaryTest(unittest.TestCase):
                 self.assertEqual(seen, [seen[0]] * 5)
                 self.assertEqual(frames, [])
 
+    def test_real_write_status_requires_wire_failure_code_without_settling(self):
+        for identity in ("11", 11):
+            with self.subTest(identity=identity):
+                request = {"apply": "Event.mark", "target": {"ids": [identity]}}
+                good = {"ok": True, "contractFingerprint": FP, "changed": [identity], "unchanged": [], "tags": ["Event"]}
+                invalid = ["not-wire", "WIRE.bad", "WIRE.", "WIRE.BAD_VALUE\n", "", 1, None]
+                future = {"ok": False, "code": "WIRE.FUTURE_RESULT", "retry": "later"}
+                missing = {"ok": False, "code": "WIRE.NOT_FOUND", "retry": "never"}
+                # Apply already refuses malformed codes; status must not
+                # treat identical malformed failure shape as a receipt.
+                frames = [("length", 200, {"ok": False, "code": "not-wire"})]
+                frames += [("length", 200, {"ok": False, "code": code}) for code in invalid]
+                frames += [("length", 409, future), ("length", 404, missing), ("length", 200, good), ("length", 200, good)]
+                client, seen = self._loopback_frames(frames)
+                with self.assertRaises(WriteUnsettled):
+                    client.apply(request, key="status-key", retries=0)
+                for code in invalid:
+                    with self.subTest(code=code):
+                        with self.assertRaises(AipError) as failure:
+                            client.status(request, "status-key")
+                        self.assertEqual((failure.exception.code, failure.exception.request_id),
+                                         ("CLIENT.PROTOCOL_ERROR", "req_0123456789abcdef01234567"))
+                        self.assertEqual(client.pending(), ["status-key"])
+                self.assertEqual(client.status(request, "status-key"), future)
+                self.assertEqual(client.status(request, "status-key"), missing)
+                self.assertEqual(client.status(request, "status-key"), good)
+                self.assertEqual(client.pending(), ["status-key"])
+                self.assertEqual(client.retry_pending(), [{**good, "recovered": True, "key": "status-key"}])
+                self.assertEqual(client.pending(), [])
+                self.assertEqual([path for path, *_ in seen], ["/apply"] + ["/status"] * (len(invalid) + 3) + ["/apply"])
+                self.assertEqual([body for _, body, *_ in seen], [seen[0][1]] * len(seen))
+                self.assertEqual(frames, [])
+
     def test_real_preheader_framing_failure_retains_write_key_until_same_key_recovery(self):
         for identity in ("1", 1):
             for kind in ("invalid-status", "long-status"):
