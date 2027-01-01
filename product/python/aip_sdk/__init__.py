@@ -2341,6 +2341,17 @@ class _Jobs:
         expected_operation = expected[0] if expected is not None else None
         if not _job_text(id):
             raise AipError("WIRE.BAD_VALUE", "Invalid job id")
+        if expected is not None:
+            # Generated output descriptors are mutable caller-owned JSON.
+            # Preserve the admitted expectation before discovery or transport
+            # can refresh the module while this result is in flight.
+            try:
+                fields = json.loads(_encode_request(expected[1]))
+            except AipError:
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid generated job output descriptor") from None
+            if type(fields) is not dict:
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid generated job output descriptor")
+            expected = (expected[0], fields, expected[2])
         generation = self._client._session_generation
         self._client._ensure_principal()
         self._client._check_scope(generation)

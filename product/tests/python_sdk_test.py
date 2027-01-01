@@ -1266,6 +1266,89 @@ class PythonSdkTest(unittest.TestCase):
                     client.jobs.result("j1")
                 self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
 
+    def test_generated_job_result_snapshot_preserves_dispatch_descriptor(self):
+        from aip_sdk import _generated_job_result
+        for wire in ("decimal-string-v13", "safe-number-v13"):
+            for phase in ("/session", "/capabilities", "/jobs/result"):
+                with self.subTest(wire=wire, phase=phase):
+                    owner = 7 if wire == "safe-number-v13" else "7"
+                    output = {"detail": {"count": 2}, "owner": owner}
+                    fields = {"detail": {"type": "Record", "fields": {"count": {"type": "Int"}}},
+                              "owner": {"type": "Id"}}
+                    other_fields = {"detail": {"type": "Record", "fields": {"count": {"type": "Text"}}},
+                                    "owner": {"type": "Id"}}
+                    server = FakeServer()
+                    server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "idWire": wire})
+                    server.script("/jobs/result",
+                                  {"ok": True, "contractFingerprint": FP, "id": "j1",
+                                   "operation": "report", "output": output},
+                                  {"ok": True, "contractFingerprint": FP, "id": "j2",
+                                   "operation": "other", "output": {"detail": {"count": "two"}, "owner": owner}},
+                                  {"ok": True, "contractFingerprint": FP, "id": "j1",
+                                   "operation": "report", "output": output})
+                    refreshed = False
+                    def transport(url, headers, body, timeout):
+                        nonlocal refreshed
+                        if not refreshed and url.endswith(phase):
+                            refreshed = True
+                            fields["detail"]["fields"]["count"] = {"type": "Text"}
+                        return server(url, headers, body, timeout)
+                    client = connect("http://aip", "t1", FP, transport=transport)
+                    self.assertEqual(_generated_job_result(client, "j1", "report", fields, wire), output)
+                    self.assertEqual(_generated_job_result(client, "j2", "other", other_fields, wire),
+                                     {"detail": {"count": "two"}, "owner": owner})
+                    # A later call admits the newly refreshed descriptor; it
+                    # must not silently reuse the earlier call's snapshot.
+                    with self.assertRaises(AipError) as failure:
+                        _generated_job_result(client, "j1", "report", fields, wire)
+                    self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+                    self.assertEqual([c[0] for c in server.calls],
+                                     ["/session", "/capabilities", "/jobs/result", "/jobs/result", "/jobs/result"])
+
+    def test_generated_job_result_snapshots_are_independent(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from aip_sdk import _generated_job_result
+        for wire in ("decimal-string-v13", "safe-number-v13"):
+            with self.subTest(wire=wire):
+                fields = {"count": {"type": "Int"}}
+                admitted = threading.Event()
+                resume = threading.Event()
+                server = FakeServer()
+                server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "idWire": wire})
+                server.script("/jobs/result", {"ok": True, "contractFingerprint": FP, "id": "j1",
+                                               "operation": "report", "output": {"count": 2}})
+                second = FakeServer()
+                second.script("/capabilities", {"ok": True, "contractFingerprint": FP, "idWire": wire})
+                second.script("/jobs/result", {"ok": True, "contractFingerprint": FP, "id": "j2",
+                                               "operation": "report", "output": {"count": "two"}})
+                def transport(url, headers, body, timeout):
+                    if url.endswith("/jobs/result"):
+                        admitted.set()
+                        self.assertTrue(resume.wait(5))
+                    return server(url, headers, body, timeout)
+                first_client = connect("http://aip", "t1", FP, transport=transport)
+                second_client = connect("http://aip", "t1", FP, transport=second)
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    active = executor.submit(_generated_job_result, first_client, "j1", "report", fields, wire)
+                    try:
+                        self.assertTrue(admitted.wait(5))
+                        fields["count"] = {"type": "Text"}
+                        self.assertEqual(_generated_job_result(second_client, "j2", "report", fields, wire), {"count": "two"})
+                    finally:
+                        resume.set()
+                    self.assertEqual(active.result(timeout=5), {"count": 2})
+                self.assertEqual([c[0] for c in server.calls], ["/session", "/capabilities", "/jobs/result"])
+                self.assertEqual([c[0] for c in second.calls], ["/session", "/capabilities", "/jobs/result"])
+                before = len(server.calls)
+                for invalid in (None, [], {"count": object()}):
+                    with self.assertRaises(AipError) as failure:
+                        _generated_job_result(first_client, "j1", "report", invalid, wire)
+                    self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+                with self.assertRaises(AipError) as failure:
+                    _generated_job_result(first_client, "", "report", None, wire)
+                self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+                self.assertEqual(len(server.calls), before)
+
     def test_descriptorless_job_catalog_retains_legacy_result_compatibility(self):
         server = FakeServer()
         server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {}})
