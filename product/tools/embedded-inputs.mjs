@@ -6,6 +6,12 @@ import { join } from "node:path";
 // compatibility-sensitive resources only by walking optional directories.
 // Keep the registry itself in the provenance inventory.
 export const FORMAL_ARTIFACT_SOURCE_FILES = Object.freeze([
+  // Cargo resolves the root workspace dev/optional path package even when
+  // the default CLI normal/build graph does not link this test guard. Keep
+  // the actual local resolver inputs in both package provenance inventories.
+  "crates/aip-test-support/Cargo.toml",
+  "crates/aip-test-support/build.rs",
+  "crates/aip-test-support/src/lib.rs",
   "crates/aip-service/src/effective_config/service-defaults-v1.json",
   "engine/aip-definition/src/syntax_card.rs",
   "engine/aip-definition/examples/sensor-network.aip",
