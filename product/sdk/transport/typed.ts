@@ -121,7 +121,27 @@ function buildBundle<A extends ApplyContractShape<A>, Cr extends CreateContractS
     },
     compose(request: object) {
       requireOpen();
-      ops.push(requestSnapshot(request));
+      // The new nested reference is a matching direct-create handle, never
+      // an arbitrary numeric index passed through the callback builder.
+      // Existing ID-target requests retain their original JSON snapshot path.
+      let targets: unknown;
+      let createdTarget: boolean;
+      try {
+        const descriptor = request !== null && typeof request === "object"
+          ? Object.getOwnPropertyDescriptor(request, "targets") : undefined;
+        targets = descriptor && descriptor.enumerable && "value" in descriptor ? descriptor.value : undefined;
+        createdTarget = typeof targets === "object" && targets !== null && (mine.has(targets) || Object.hasOwn(targets, "created"));
+      } catch {
+        throw Object.assign(new Error("Invalid request JSON"), {code:"WIRE.BAD_VALUE"});
+      }
+      if (createdTarget && typeof targets === "object" && targets !== null) {
+        const record = data(request);
+        if (typeof record.compose !== "string" || Object.hasOwn(targets, "ids")) fail("Invalid bundle compose target");
+        record.targets = wire(targets, record.compose as string);
+        ops.push(requestSnapshot(record));
+      } else {
+        ops.push(requestSnapshot(request));
+      }
     },
   };
   try {

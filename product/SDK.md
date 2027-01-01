@@ -191,7 +191,34 @@ TypeScript에서는 `client.bundle((b) => { ... }, { key })`의 `b.create(resour
 
 Python에서는 `from aip_sdk import created`로 가져온 `created(0)`을 같은 위치에 넣을 수 있다. 두 경로 모두 앞의 공개 create만 참조하며 필드·전이의 리소스 타입과 행 가시성은 서버가 검사한다. 같은 키로 결과를 재생하면 처음에 만든 ID를 돌려준다.
 
-`compose` 연산을 `bundle`에 넣으면 다른 apply·create와 트랜잭션을 공유한다. 조합 내부의 `item`은 해당 단계에서 읽은 현재 행을 가리키므로 같은 조합의 앞 단계가 바꾼 값도 반영한다. 이 동작은 전이 자체의 조건부 효과가 전이 시작 시점의 대상 및 값을 읽는 것과 다르다. 뒤 단계가 실패하면 앞 단계의 행 변경·효과·생성 결과도 함께 롤백된다. 조합이 만든 행에는 바깥 묶음의 `refs`나 `target.created`를 연결할 수 없다. 전이에 검증된 입력을 전달하려면 묶음의 별도 apply 연산에 `input`을 넣는다.
+`compose` 연산을 `bundle`에 넣으면 다른 apply·create와 트랜잭션을 공유한다. 조합 내부의 `item`은 해당 단계에서 읽은 현재 행을 가리키므로 같은 조합의 앞 단계가 바꾼 값도 반영한다. 이 동작은 전이 자체의 조건부 효과가 전이 시작 시점의 대상 및 값을 읽는 것과 다르다. 뒤 단계가 실패하면 앞 단계의 행 변경·효과·생성 결과도 함께 롤백된다. 조합이 만든 행에는 바깥 묶음의 `refs`, `target.created` 또는 compose `targets.created`를 연결할 수 없다. 전이에 검증된 입력을 전달하려면 묶음의 별도 apply 연산에 `input`을 넣는다.
+
+### 앞에서 만든 행을 대상으로 한 묶음 내부 조합
+
+원시 `atomic` 배열 내부의 compose 대상은 기존 명시 ID 배열 또는 같은 resource의 앞 직접 create 연산을 가리키는 `targets: { created: 0 }`를 사용할 수 있다. 번호는 기존 `target.created`와 같은 **요청 연산 위치**다. 한 번의 요청으로 create → 조합 전이/부분 수정/내부 create를 적용할 수 있으므로 새 행 ID를 받으려고 별도 쓰기를 먼저 전송할 필요가 없다.
+
+```ts
+const done = await client.bundle(b => {
+  const tray = b.create("Tray", { label: "draft", published: false });
+  b.compose({ compose: "Tray", targets: tray, steps: [
+    { transition: "relabel", values: { label: "ready" } },
+    { transition: "publish" },
+  ] });
+}, { key: "create-and-publish" });
+```
+
+```python
+from aip_sdk import created
+done = client.bundle([
+    {"create": "Tray", "values": {"label": "draft", "published": False}},
+    {"compose": "Tray", "targets": created(0), "steps": [
+        {"transition": "relabel", "values": {"label": "ready"}},
+        {"transition": "publish"},
+    ]},
+], key="create-and-publish")
+```
+
+기존 빌더의 핸들은 그 빌더의 실제 앞 직접 create만, 그리고 같은 resource만 가리킬 수 있다. raw 숫자 참조는 기존 서버가 같은 조건을 검사한다. standalone `client.compose`와 직접 서버 compose 요청은 기존 명시 ID 배열 전용이다. 조합 내부 create의 결과·id 없는 행·뒤 연산·다른 resource는 대상 참조가 아니며, 명시 IDs와 created를 함께 보낼 수 없다. 결과에서 직접 생성 행의 실제 ID와 각 대상 전이의 singleton 행 결과가 일치해야 하고 조합 create 단계의 결과 수는 하나다. 기존 `ops` 구간, 전체 원자성, 권한/범위/필수값 검증, 실패 및 같은 key의 미확정 결과 복구를 유지한다. 이 새 형태에는 성공한 id-bearing 직접 create가 필요하므로 null prior receipt를 정상 성공으로 해석하지 않는다.
 
 ## 계약 헤더와 실패 응답
 

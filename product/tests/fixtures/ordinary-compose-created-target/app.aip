@@ -1,0 +1,24 @@
+resource Registrar { fields { id: Id } }
+actor Registrar
+resource Tray {
+ fields { id: Id; label: Text(1..30); published: Bool }
+ rows read when true
+ transition relabel { from true; allow true; patch label }
+ transition publish { from published = false; allow true; to published = true }
+ expose create { allow true; fields label,published }
+ expose apply relabel { target id; bulk maxRows 2 }
+ expose apply publish { target id; bulk maxRows 2 }
+ expose compose { transitions relabel,publish; create Intake from id,label; bulk maxRows 2 }
+ expose read { select id,label,published; sort id; budget { rows 12; depth 1; deadline 2s; cost 1000 } }
+}
+resource Intake {
+ fields { id: Id; tray: Tray; label: Text }
+ rows read when true
+ expose create { allow true; fields tray,label }
+ expose read { select id,tray,label; refIds tray; sort id; budget { rows 12; depth 1; deadline 2s; cost 1000 } }
+}
+resource Marker {
+ fields { id: Id; label: Text }
+ rows read when true
+ expose create { allow true; fields label }
+}

@@ -104,6 +104,18 @@ pub(crate) fn overlaps_namespace(path: &str) -> bool {
     path == "/" || namespace(path) || PREFIX.strip_prefix(path).is_some_and(|tail| tail.starts_with('/'))
 }
 
+/// Shared static namespace and adapter gate used by startup and offline tooling.
+pub fn validate_context<'a>(routes: &[RestRoute], occupied: impl IntoIterator<Item = &'a str>, relational: bool) -> Result<(), &'static str> {
+    if routes.is_empty() { return Ok(()); }
+    if occupied.into_iter().any(overlaps_namespace) {
+        return Err("REST routes conflict with an existing mount or webhook namespace");
+    }
+    if relational && routes.iter().any(|route| route.method() == "GET") {
+        return Err("REST native keyed read is not supported by this relational adapter");
+    }
+    Ok(())
+}
+
 pub fn validate_routes(routes: &[RestRoute]) -> Result<(), &'static str> {
     if routes.len() > MAX_ROUTES {
         return Err("REST route count exceeds 128");
