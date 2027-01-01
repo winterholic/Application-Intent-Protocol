@@ -6,6 +6,8 @@ pub mod id_wire;
 pub mod mysql_rows;
 pub mod opened;
 pub mod plan;
+#[cfg(feature = "prospective-storage-collections-proto")]
+pub mod prospective_structured;
 pub mod result_rows;
 pub mod scalar;
 pub mod sqlgen;

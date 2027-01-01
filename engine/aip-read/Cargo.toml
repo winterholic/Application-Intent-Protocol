@@ -24,6 +24,8 @@ aip-test-support = { path = "../../crates/aip-test-support", optional = true }
 
 [features]
 default = []
+# Private DATA-01 feasibility module; never forwarded by CLI/service.
+prospective-storage-collections-proto = []
 test-db = ["dep:aip-test-support"]
 
 [dev-dependencies]
