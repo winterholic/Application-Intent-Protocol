@@ -37,3 +37,9 @@ spike-v2-read = { path = ".", features = ["test-db"] }
 # 전체 DWARF 대신 줄 정보만 남겨 target 용량을 줄인다.
 [profile.dev]
 debug = "line-tables-only"
+
+# Explicit private verification entrypoint; omitted from normal builds.
+[[example]]
+name = "prospective_structured_domain_oracle"
+path = "examples/prospective_structured_domain_oracle.rs"
+required-features = ["prospective-storage-collections-proto"]
