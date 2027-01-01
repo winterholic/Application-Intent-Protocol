@@ -20,6 +20,24 @@ E의 본문은 같은 DSL이다. H는 `resources`, `fields`, `rows`, `read` 등 
 
 [Parcel 작성 예제](examples/parcel-authoring/README.md)에서 같은 일반 요구를 독립 DSL과 H 리터럴로 작성하고, E·H의 TypeScript/Python 형식을 포함한 다섯 형식의 `check`·`diff`·SDK 생성을 실제 CLI로 비교한다. nullable note 부분 수정, 최대 두 행의 고정 전이 조합, 수정과 조합을 하나의 atomic 요청으로 묶는 예까지 그대로 실행할 수 있다. 사용한 형식만 달라지면 실행 digest와 계약 지문이 같아야 한다. 실제 DB 쓰기나 배포 검증은 아니다.
 
+## 통합 로컬 작성 kit (author-kit)
+
+반복 개발 중에는 app-package의 빌드·운영 manifest·extension 파일 요구를 갖출 필요가 없다. 같은 제품 CLI의 check/catalog/gen/explain을 연결하는 로컬 작성 명령으로, 기존 명령 각각을 수동 실행하지 않고 작성자용 JSON과 실제 생성 binding을 한 작업공간에 준비한다. 새로운 DSL, 기본값, planner 또는 SDK 생성기는 아니다.
+
+```sh
+node product/tools/author-kit.mjs product/examples/calibration-authoring/app.aip \
+  --out ./calibration-kit --wire decimal --helpers aggregate,write,compose \
+  --requests product/examples/author-kit/cases-decimal.json
+```
+
+- 기본 kit: 현재 check, author/public/canonical catalog, 기존 전체 TypeScript/Python binding과 각각의 CLI 결과. `--wire decimal|safe`의 default는 기존 decimal이다. `--aip PATH` 또는 `AIP_BIN`으로 같은 revision의 CLI를 선택한다. output은 부모 디렉토리가 존재하는 새 디렉토리여야 한다. 선택된 CLI 실행 파일은 호출자가 제공하는 도구이며 kit의 계약 지문 일치 검사는 설치본·정식 release provenance를 인증하지 않는다. 위 예제는 기존 수동 19개 명령(check/catalog 4 + request catalog 2 + binding/helper gen 8 + explain 5)을 하나의 진입점으로 연결한다. 내부 compiler 호출 역시 19개이며 실행 시간·토큰 절감은 실측 전 주장하지 않는다.
+- `--helpers aggregate,write,compose,window`에서 필요한 것만 명시한다. Aggregate/write는 기존 request catalog와 양쪽 typed sidecar, compose는 양쪽 typed sidecar, window는 기존 Python-only sidecar다. 기존 전체 binding 및 공개 지문은 변경하지 않는다. 지원되지 않는 선택형 helper는 실패로 기록한다.
+- `--requests CASES.json`은 `aip-author-kit-requests/1`의 1~32개 독립 named case를 받는다. 각 case는 `name`, `kind`(read/write/operation/extension), manifest 디렉토리 내부의 상대 `file`을 갖는다. Read에는 명시적인 `now`, operation/extension에는 기존 선언의 `member`가 필요하다. 요청 파일은 1 MiB 이하이고 원래 바이트를 기존 stdin 검사에 전달한다. 요청 값/정책을 새로 추론하지 않으며 입력 파일 자체는 복사하지 않는다.
+- `index.json`은 원본 파일 SHA, execution digest, 기존 full/read-only fingerprint, wire, 파일별 bytes/SHA, 각 case의 실제 구조 검사 결과, 실패 코드/stage와 `ok`를 준다. compiler 출력과 generated binding을 복제 구현하지 않고 원래 바이트 그대로 보존한다. source 변경이나 실패가 발생하면 incomplete 및 nonzero; 기존 output을 덮어쓰지 않는다. 오류의 원문/입력값은 자동 출력하지 않으므로 자세한 진단은 해당 기존 CLI 명령에서 확인한다.
+- 정의에 선언된 기능과 입력 모양의 로컬 검사만 한다. `executed/authorizationChecked/deploymentChecked/adapterChecked/costMeasured:false`; 실제 DB·worker·provider·권한·배포 검사는 기존 경로를 따른다. 운영 패키지에는 기존 app-package를 사용한다.
+
+[Calibration 실제 다섯 요청 예제 및 생성 helper 사용법](examples/author-kit/README.md)을 참고한다. `node --test product/tests/author-kit.test.mjs`는 빌드된 CLI로 decimal/safe 결과를 각각 직접 CLI 호출과 비교한다. 기존 서브커맨드·생성 및 native 검수를 대체하지 않는다.
+
 ## 작은 피드백 사이클
 
 아래는 저장소 루트에서 실행할 명령이다. 독립 [calibration 작성 예제](examples/calibration-authoring/README.md)는 실제 CLI의 선언 검사·계약 탐색·계획 및 binding 생성을 위한 예이며 worker 구현이나 운영 설정은 포함하지 않는다. 원본 정의를 변경하지 않는 확인부터 실행한다.

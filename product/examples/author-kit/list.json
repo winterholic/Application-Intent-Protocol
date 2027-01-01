@@ -1,0 +1,8 @@
+{
+  "read": "Calibration",
+  "select": [
+    "id",
+    "sampleCode"
+  ],
+  "limit": 1
+}

@@ -1,0 +1,6 @@
+{
+  "aggregate": "Measurement.completedCount",
+  "input": {
+    "stationId": 1
+  }
+}
