@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check real locked product dependency ownership, not just manifest text."""
+import argparse
 from pathlib import Path
 import re
 import subprocess
@@ -145,33 +146,38 @@ def normal_manifest_contract(data: dict, manifest: Path) -> dict:
         },
     }
 
+def library_entrypoint_errors(name, label, root, data, expected):
+    lib = data.get("lib", {})
+    target = root / lib.get("path", "src/lib.rs")
+    if (data["package"].get("autolib") is False and "lib" not in data
+            or not target.is_file() or target.resolve() != expected or expected.resolve() != expected):
+        return [f"{name}: {label} library entrypoint is not the canonical source"]
+    return []
+
+
+def build_hook(root, data):
+    setting = data["package"].get("build", True)
+    if setting is False:
+        return None
+    if setting is True:
+        candidate = root / "build.rs"
+        if not candidate.exists() and not candidate.is_symlink():
+            return None
+    elif isinstance(setting, str) and setting:
+        candidate = root / setting
+    else:
+        raise ValueError("invalid package build setting")
+    if not candidate.is_file():
+        raise ValueError("missing or invalid build script")
+    return candidate.resolve()
+
+
 def check_entrypoints(name, historical, canonical, old, new):
     """Ensure both entrypoints compile the same formal library and build hook."""
     errors = []
     expected = canonical / "src/lib.rs"
     for label, root, data in (("formal", canonical, new), ("historical", historical, old)):
-        lib = data.get("lib", {})
-        target = root / lib.get("path", "src/lib.rs")
-        if (data["package"].get("autolib") is False and "lib" not in data
-                or not target.is_file() or target.resolve() != expected or expected.resolve() != expected):
-            errors.append(f"{name}: {label} library entrypoint is not the canonical source")
-
-    def build_hook(root, data):
-        setting = data["package"].get("build", True)
-        if setting is False:
-            return None
-        if setting is True:
-            candidate = root / "build.rs"
-            if not candidate.exists() and not candidate.is_symlink():
-                return None
-        elif isinstance(setting, str) and setting:
-            candidate = root / setting
-        else:
-            raise ValueError("invalid package build setting")
-        if not candidate.is_file():
-            raise ValueError("missing or invalid build script")
-        return candidate.resolve()
-
+        errors.extend(library_entrypoint_errors(name, label, root, data, expected))
     try:
         formal = build_hook(canonical, new)
         wrapper = build_hook(historical, old)
@@ -181,6 +187,54 @@ def check_entrypoints(name, historical, canonical, old, new):
             errors.append(f"{name}: compatibility build hook differs from formal source")
     except ValueError as error:
         errors.append(f"{name}: {error}")
+    return errors
+
+
+def check_protocol_identity():
+    protocol = tomllib.loads((ROOT / "crates/aip-protocol/Cargo.toml").read_text())
+    if (protocol["package"]["name"] != "aip-protocol" or protocol.get("dependencies")
+            or protocol.get("build-dependencies") or protocol.get("target")):
+        return ["aip-protocol must remain a dependency-free protocol identity"]
+    return []
+
+
+def check_formal_sources() -> list[str]:
+    """Distinct diagnostic for a source archive without the historical wrappers.
+
+    Refuse even an incomplete or broken historical wrapper rather than
+    mistaking a partial compatibility checkout for a formal-only source.
+    The required full-mode compatibility comparison remains unchanged.
+    """
+    errors = []
+    if (ROOT / "spikes").is_symlink():
+        errors.append("historical compatibility root is a symlink; use the full ownership gate")
+    for name, owner in OWNERS.items():
+        historical = ROOT / "spikes" / name
+        canonical = ROOT / "engine" / owner
+        manifest = canonical / "Cargo.toml"
+        if historical.exists() or historical.is_symlink():
+            errors.append(f"{name}: historical compatibility source is present; use the full ownership gate")
+        if not manifest.is_file():
+            errors.append(f"{name}: mandatory formal engine manifest missing: {manifest}")
+            continue
+        if manifest.resolve() != manifest:
+            errors.append(f"{name}: formal engine manifest is outside its canonical source")
+            continue
+        new = tomllib.loads(manifest.read_text())
+        if new["package"]["name"] != name:
+            errors.append(f"{name}: changed formal package identity")
+        errors.extend(library_entrypoint_errors(name, "formal", canonical, new, canonical / "src/lib.rs"))
+        try:
+            formal = build_hook(canonical, new)
+            if formal is not None and not formal.is_relative_to(canonical):
+                errors.append(f"{name}: formal build hook is outside its engine owner")
+        except ValueError as error:
+            errors.append(f"{name}: {error}")
+    protocol = ROOT / "crates/aip-protocol/Cargo.toml"
+    if not protocol.is_file() or protocol.resolve() != protocol:
+        errors.append("aip-protocol mandatory identity manifest missing or outside its canonical source")
+    else:
+        errors.extend(check_protocol_identity())
     return errors
 
 
@@ -209,15 +263,23 @@ def check_sources() -> list[str]:
                 errors.append(f"{name}: compatibility manifest differs from formal {section}")
         if any(p.name != "main.rs" for p in (historical / "src").rglob("*.rs")):
             errors.append(f"{name}: duplicate historical Rust implementation")
-    protocol = tomllib.loads((ROOT / "crates/aip-protocol/Cargo.toml").read_text())
-    if (protocol["package"]["name"] != "aip-protocol" or protocol.get("dependencies")
-            or protocol.get("build-dependencies") or protocol.get("target")):
-        errors.append("aip-protocol must remain a dependency-free protocol identity")
+    errors.extend(check_protocol_identity())
     return errors
 
 
-def main() -> int:
-    errors = check_sources()
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--formal-source-only", action="store_true",
+                        help="diagnostic for formal-only archives; historical compatibility checks NOT_RUN")
+    options = parser.parse_args(argv)
+    errors = check_formal_sources() if options.formal_source_only else check_sources()
+    if options.formal_source_only:
+        print("Formal-source-only diagnostic: 12 product graph rows applicable; 2 historical static rows NOT_RUN; full ownership gate not evaluated.")
+        if errors:
+            for error in errors:
+                print(error, file=sys.stderr)
+            print("Formal graph rows NOT_RUN: invalid source inputs", file=sys.stderr)
+            return 1
     # Inspect actual resolved normal and build edges, not dev/test graphs or
     # a text-only manifest scan. The three original CLI variants are retained,
     # and the additional service/feature rows make feature leakage visible.
@@ -246,7 +308,7 @@ def main() -> int:
     # Inspect both static libraries independently: an aggregate service graph
     # already contains read and codegen, which would hide accidental coupling.
     for scope in ("spike-v11-dev-checks", "spike-v5-sdk"):
-        for historical in (False, True):
+        for historical in ((False,) if options.formal_source_only else (False, True)):
             command = ["cargo", "tree", "--locked"]
             command += (["--manifest-path", f"spikes/{scope}/Cargo.toml"]
                         if historical else ["-p", scope])

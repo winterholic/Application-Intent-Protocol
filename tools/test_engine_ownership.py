@@ -1,5 +1,8 @@
 """Negative controls for the locked dependency ownership guard."""
 import importlib.util
+import io
+from contextlib import redirect_stdout
+from types import SimpleNamespace
 from pathlib import Path
 import shutil
 import tempfile
@@ -212,6 +215,87 @@ class StaticEngineOwnershipTests(unittest.TestCase):
             self.assertEqual(guard.check_static_tree("\n".join(lines), scope, historical=historical), [])
             for bad in (entry("spike-v2-read", "engine/aip-read"), entry("aip-execution", "crates/aip-execution"), entry("fake-local-macro", "crates/fake-local-macro") + " (proc-macro)", "tokio-postgres v0.7.18"):
                 self.assertTrue(guard.check_static_tree("\n".join(lines + [bad]), scope, historical=historical))
+
+
+class FormalSourceDiagnosticTests(unittest.TestCase):
+    def test_formal_source_checks_canonical_ownership_and_refuses_historical_presence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for owner in guard.OWNERS.values():
+                for relative in (f"engine/{owner}/Cargo.toml", f"engine/{owner}/src/lib.rs"):
+                    destination = root / relative
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(guard.ROOT / relative, destination)
+            (root / "crates/aip-protocol").mkdir(parents=True)
+            shutil.copyfile(guard.ROOT / "crates/aip-protocol/Cargo.toml", root / "crates/aip-protocol/Cargo.toml")
+            with patch.object(guard, "ROOT", root):
+                self.assertEqual(guard.check_formal_sources(), [])
+                self.assertEqual(len(guard.check_sources()), len(guard.OWNERS))
+                wrapper = root / "spikes/spike-v1-fixture"
+                wrapper.parent.mkdir()
+                wrapper.symlink_to(root / "missing-wrapper")
+                self.assertTrue(any("historical" in error for error in guard.check_formal_sources()))
+                wrapper.unlink()
+                wrapper.mkdir()
+                self.assertTrue(any("historical" in error for error in guard.check_formal_sources()))
+                wrapper.rmdir()
+                wrapper.parent.rmdir()
+                wrapper.parent.symlink_to(root / "missing-tree")
+                self.assertTrue(any("historical compatibility root" in error for error in guard.check_formal_sources()))
+                wrapper.parent.unlink()
+                manifest = root / "engine/aip-definition/Cargo.toml"
+                original = manifest.read_text()
+                manifest.unlink()
+                self.assertTrue(any("formal engine manifest missing" in error for error in guard.check_formal_sources()))
+                manifest.write_text(original.replace('name = "spike-v1-fixture"', 'name = "wrong-owner"', 1))
+                self.assertTrue(any("package identity" in error for error in guard.check_formal_sources()))
+                manifest.write_text(original)
+                entrypoint = root / "engine/aip-definition/src/lib.rs"
+                source = entrypoint.read_bytes()
+                outside = root / "engine/foreign.rs"
+                outside.write_bytes(source)
+                entrypoint.unlink()
+                entrypoint.symlink_to(outside)
+                self.assertTrue(any("formal library entrypoint" in error for error in guard.check_formal_sources()))
+                entrypoint.unlink()
+                entrypoint.write_bytes(source)
+                manifest.write_text(original.replace("[package]\n", '[package]\nbuild = "../foreign.rs"\n', 1))
+                self.assertTrue(any("formal build hook is outside" in error for error in guard.check_formal_sources()))
+                manifest.write_text(original)
+                protocol = root / "crates/aip-protocol/Cargo.toml"
+                protocol_data = protocol.read_bytes()
+                protocol.unlink()
+                self.assertTrue(any("aip-protocol" in error for error in guard.check_formal_sources()))
+                protocol.write_bytes(protocol_data)
+                self.assertEqual(guard.check_formal_sources(), [])
+
+    def test_explicit_formal_mode_only_runs_product_rows_default_retains_fourteen(self):
+        result = SimpleNamespace(returncode=0, stdout="", stderr="")
+        with patch.object(guard, "check_sources", return_value=[]) as full, \
+                patch.object(guard, "check_formal_sources", return_value=[]) as formal, \
+                patch.object(guard, "check_tree", return_value=[]), \
+                patch.object(guard, "check_static_tree", return_value=[]), \
+                patch.object(guard.subprocess, "run", return_value=result) as run:
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(guard.main(["--formal-source-only"]), 0)
+            self.assertEqual(run.call_count, 12)
+            self.assertFalse(any("--manifest-path" in call.args[0] for call in run.call_args_list))
+            self.assertIn("historical", out.getvalue())
+            self.assertIn("NOT_RUN", out.getvalue())
+            formal.assert_called_once()
+            full.assert_not_called()
+            run.reset_mock()
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(guard.main([]), 0)
+            self.assertEqual(run.call_count, 14)
+            self.assertEqual(sum("--manifest-path" in call.args[0] for call in run.call_args_list), 2)
+            full.assert_called_once()
+            run.reset_mock()
+            with patch.object(guard, "check_formal_sources", return_value=["invalid partial group"]), \
+                    patch.object(guard.sys, "stderr", io.StringIO()), redirect_stdout(io.StringIO()):
+                self.assertEqual(guard.main(["--formal-source-only"]), 1)
+            run.assert_not_called()
 
 
 if __name__ == "__main__":
