@@ -1721,8 +1721,18 @@ class Client:
                 continue
             # A malformed failure is not a definitive outcome. Accept future
             # WIRE codes by syntax rather than requiring a closed registry.
-            if response.get("ok") is False and _WIRE_ERROR_CODE.fullmatch(cast(str, code)) is None:
-                continue
+            if response.get("ok") is False:
+                if _WIRE_ERROR_CODE.fullmatch(cast(str, code)) is None:
+                    continue
+                # A generated typed write expectation requires the same
+                # refusal metadata as the typed TypeScript receipt. An
+                # ill-formed refusal cannot settle the original key. Keep
+                # historical dynamic-client compatibility without an expectation.
+                if expectation is not None and (
+                        ("msg" in response and type(response["msg"]) is not str)
+                        or any(field in response and type(response[field]) is not bool
+                               for field in ("replayed", "recovered"))):
+                    continue
             # A pending key may have committed in an earlier apply() invocation, not just this retry loop.
             if code in _UNSETTLED or ((previous is not None or attempt > 0) and code in _NOT_EXECUTED):
                 continue
