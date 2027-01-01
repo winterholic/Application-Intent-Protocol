@@ -38,6 +38,7 @@ pub mod infrastructure;
 pub mod job_pools;
 pub mod job_spans;
 mod messaging_transport;
+mod multipart_ingress;
 mod metrics;
 pub mod oauth_transport;
 mod object_transport;
@@ -1100,6 +1101,8 @@ pub async fn handle(db: &mut Client, facts: &Value, path: &str, body: &Value, ca
 }
 
 pub const MAX_BODY: usize = 1 << 20;
+/// Existing canonical base64 envelope budget for managed client/job files.
+pub const MAX_MANAGED_UPLOAD_BYTES: usize = 768 * 1024 - 1024;
 pub const MAX_HEADER_LINE: usize = 8 << 10;
 pub const MAX_HEADERS: usize = 16 << 10;
 pub const MAX_TOKEN: usize = 4 << 10;
@@ -2394,7 +2397,13 @@ async fn serve_request(
             Ok(Err(_)) => return,
             Ok(Ok(_)) => {}
         }
-        if rest_match.is_some() {
+        if path == "/files/put" && runtime.infrastructure.multipart_file_ingress
+            && content_type.as_deref().is_some_and(multipart_ingress::is_multipart) {
+            match multipart_ingress::parse(content_type.as_deref().unwrap_or_default(), &raw_body) {
+                Ok(body) => body,
+                Err(code) => return reply(&mut w, &err(code, "Invalid bounded managed-file multipart form")).await,
+            }
+        } else if rest_match.is_some() {
             match rest_transport::parse_json(&raw_body) {
                 Ok(body) => body,
                 Err(message) => return reply(&mut w, &err("WIRE.BAD_REQUEST", message)).await,

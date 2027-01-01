@@ -470,7 +470,7 @@ fn text<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
 }
 fn decode(body: &Value) -> Result<Vec<u8>> {
     let b = B64.decode(text(body, "base64")?).map_err(|_| "WIRE.BAD_VALUE")?;
-    if b.len() > 768 * 1024 - 1024 || B64.encode(&b) != body["base64"] {
+    if b.len() > crate::MAX_MANAGED_UPLOAD_BYTES || B64.encode(&b) != body["base64"] {
         return Err("WIRE.PAYLOAD_TOO_LARGE");
     }
     Ok(b)
