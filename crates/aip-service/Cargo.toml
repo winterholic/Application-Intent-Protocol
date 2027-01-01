@@ -7,6 +7,8 @@ license.workspace = true
 
 [features]
 default = []
+# Private candidate; not included in ordinary runtime profiles.
+prospective-storage-scalars = ["spike-v1-fixture/prospective-storage-scalars"]
 external-brokers = ["aip-execution/external-brokers", "spike-v6-transport/external-brokers"]
 mysql = ["aip-execution/mysql", "aip-migrate/mysql"]
 

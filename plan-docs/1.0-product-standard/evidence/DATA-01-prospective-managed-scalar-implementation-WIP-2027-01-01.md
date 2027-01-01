@@ -143,3 +143,20 @@ further, not broadens it:
 All changes remain private and default OFF. Actual candidate product
 compiler/native/SDK/adapter verification is still NOT_RUN. No Cargo
 invocation in this package or release claim.
+
+### Feature forwarding correction before compile
+
+Static TOML inspection caught that aip-cli's direct definition crate entry
+is a **dev-dependency**, so forwarding through it was not a valid normal
+runtime proof. Corrected private normal dependency chain:
+
+`aip-cli/prospective-storage-scalars` →
+`aip-service/prospective-storage-scalars` →
+`spike-v1-fixture/prospective-storage-scalars`.
+
+Actual static manifest path/feature assertions pass, all three default
+feature lists empty; no new dependency or lock change, no normal production
+selector references the private feature. The previous source checkpoint
+remains NOT_RUN, not a runtime proof. Candidate compile itself still
+NOT_RUN until exclusive Cargo allocation. A future decision to ship a
+feature would also need deliberate production/all-features-profile review.
