@@ -6,6 +6,11 @@
 
 use chrono::{DateTime, Datelike, Duration, LocalResult, NaiveDate, TimeZone, Utc};
 use chrono_tz::Tz;
+use std::collections::BTreeSet;
+
+/// Maximum historical slots considered per configured schedule per sweep.
+/// The default of one retains the previous coalescing policy exactly.
+pub const MAX_CATCH_UP_LIMIT: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -29,6 +34,7 @@ pub struct Cron {
     weekday_restricted: bool,
     hour_restricted: bool,
     zone: Tz,
+    catch_up_limit: usize,
 }
 
 fn field<const N: usize>(text: &str, min: u32, max: u32, names: &[&str]) -> Result<([bool; N], bool), Error> {
@@ -100,8 +106,22 @@ impl Cron {
         let (months, _) = field::<13>(month, 1, 12, &MONTHS)?;
         let (weekdays, _) = field::<7>(weekday, 0, 6, &DAYS)?;
         let weekday_restricted = !weekday.starts_with('*');
-        let cron = Cron { minutes, hours, days, months, weekdays, day_restricted, weekday_restricted, hour_restricted, zone };
+        let cron = Cron { minutes, hours, days, months, weekdays, day_restricted, weekday_restricted, hour_restricted, zone, catch_up_limit: 1 };
         cron.latest_at_or_before(Utc::now()).map(|_| cron).map_err(|_| Error::NoSlot)
+    }
+
+    /// Optional bounded replay of the most recent matching UTC slots. This
+    /// does not change parsing or the default one-slot behavior.
+    pub fn with_catch_up_limit(mut self, limit: usize) -> Result<Self, &'static str> {
+        if !(1..=MAX_CATCH_UP_LIMIT).contains(&limit) {
+            return Err("schedule catch_up_limit must be between 1 and 16");
+        }
+        self.catch_up_limit = limit;
+        Ok(self)
+    }
+
+    pub fn catch_up_limit(&self) -> usize {
+        self.catch_up_limit
     }
 
     fn date_matches(&self, date: NaiveDate) -> bool {
@@ -174,6 +194,65 @@ impl Cron {
         }
         latest.ok_or(Error::NoSlot)
     }
+    /// Up to the newest configured number of slots, oldest retained first.
+    /// The default delegates to the old exact latest-slot operation. The
+    /// opt-in path scans each relevant local minute once and keeps only the
+    /// bounded best UTC instants; it never enumerates an unbounded backlog.
+    pub(crate) fn recent_with_lookback(&self, now: DateTime<Utc>, days: i64) -> Vec<DateTime<Utc>> {
+        if self.catch_up_limit == 1 {
+            return self.latest_with_lookback(now, days).into_iter().collect();
+        }
+        let local = now.with_timezone(&self.zone).naive_local();
+        let mut newest = BTreeSet::new();
+        for back in -1..days.clamp(1, MAX_LOOKBACK_DAYS) {
+            let Some(date) = local.date().checked_sub_signed(Duration::days(back)) else {
+                if back < 0 {
+                    continue;
+                }
+                break;
+            };
+            let upper = date.and_hms_opt(23, 59, 0).and_then(|end| end.and_utc().checked_add_signed(Duration::days(1)));
+            if newest.len() == self.catch_up_limit {
+                if let (Some(upper), Some(oldest)) = (upper, newest.first()) {
+                    if upper <= *oldest {
+                        break;
+                    }
+                }
+            }
+            if !self.date_matches(date) {
+                continue;
+            }
+            for hour in (0..24u32).rev().filter(|h| self.hours[*h as usize]) {
+                for minute in (0..60u32).rev().filter(|m| self.minutes[*m as usize]) {
+                    let Some(candidate) = date.and_hms_opt(hour, minute, 0) else { continue };
+                    let mut retain = |instant: DateTime<Tz>| {
+                        let instant = instant.with_timezone(&Utc);
+                        if instant <= now {
+                            newest.insert(instant);
+                            if newest.len() > self.catch_up_limit {
+                                let _ = newest.pop_first();
+                            }
+                        }
+                    };
+                    // Identical fixed-hour and wildcard-hour DST distinction
+                    // as latest_with_lookback, except retain both real UTC
+                    // occurrences of wildcard matches when both are eligible.
+                    match self.zone.from_local_datetime(&candidate) {
+                        LocalResult::Single(instant) => retain(instant),
+                        LocalResult::Ambiguous(first, second) => {
+                            retain(first);
+                            if !self.hour_restricted {
+                                retain(second);
+                            }
+                        }
+                        LocalResult::None => {}
+                    }
+                }
+            }
+        }
+        newest.into_iter().collect()
+    }
+
 }
 
 #[cfg(test)]
@@ -278,4 +357,33 @@ mod tests {
         }
         assert_eq!(Cron::parse("0 0 * * *", "Mars/Olympus"), Err(Error::InvalidTimeZone));
     }
+    #[test]
+    fn bounded_recent_slots_default_and_explicit_selection_are_utc_ordered() {
+        let now = at("2026-10-13T10:07:12Z");
+        let default = Cron::parse("* * * * *", "UTC").unwrap();
+        assert_eq!(default.recent_with_lookback(now, 3), vec![default.latest_with_lookback(now, 3).unwrap()]);
+        let explicit = default.clone().with_catch_up_limit(1).unwrap();
+        assert_eq!(explicit, default);
+        assert!(default.clone().with_catch_up_limit(0).is_err());
+        assert!(default.clone().with_catch_up_limit(MAX_CATCH_UP_LIMIT + 1).is_err());
+        let recent = default.clone().with_catch_up_limit(3).unwrap();
+        assert_eq!(recent.recent_with_lookback(now, 3), vec![at("2026-10-13T10:05:00Z"),at("2026-10-13T10:06:00Z"),at("2026-10-13T10:07:00Z")]);
+        let max = default.with_catch_up_limit(MAX_CATCH_UP_LIMIT).unwrap().recent_with_lookback(now, 3);
+        assert_eq!(max.len(), MAX_CATCH_UP_LIMIT);
+        assert_eq!(max.last(),Some(&at("2026-10-13T10:07:00Z")));
+        assert!(max.windows(2).all(|w| w[1]-w[0] == Duration::minutes(1)));
+    }
+
+    #[test]
+    fn bounded_recent_slots_keep_fold_gap_and_cross_midnight_policy() {
+        let wildcard = Cron::parse("*/5 * * * *", "America/New_York").unwrap().with_catch_up_limit(4).unwrap();
+        assert_eq!(wildcard.recent_with_lookback(at("2026-11-01T06:12:00Z"), 2), vec![at("2026-11-01T05:55:00Z"),at("2026-11-01T06:00:00Z"),at("2026-11-01T06:05:00Z"),at("2026-11-01T06:10:00Z")]);
+        let fixed = Cron::parse("5,50 1 * * *", "America/New_York").unwrap().with_catch_up_limit(4).unwrap();
+        assert_eq!(fixed.recent_with_lookback(at("2026-11-01T06:55:00Z"), 1), vec![at("2026-11-01T05:05:00Z"),at("2026-11-01T05:50:00Z")]);
+        let gap = Cron::parse("0,30 2 * * *", "America/New_York").unwrap().with_catch_up_limit(2).unwrap();
+        assert_eq!(gap.recent_with_lookback(at("2026-03-08T12:00:00Z"), 2), vec![at("2026-03-07T07:00:00Z"),at("2026-03-07T07:30:00Z")]);
+        let across = Cron::parse("0,30 * * * *", "America/Goose_Bay").unwrap().with_catch_up_limit(2).unwrap();
+        assert_eq!(across.recent_with_lookback(at("2009-11-01T03:35:00Z"), 1), vec![at("2009-11-01T03:00:00Z"),at("2009-11-01T03:30:00Z")]);
+    }
+
 }

@@ -845,11 +845,13 @@ async fn submit_as_service_in_tenant(
 async fn fire_schedules(rt: &Runtime, facts: &Value, wire: IdWire, start: usize) -> Result<()> {
     let mut first_error = None;
     for schedule in crate::relational_jobs::sweep_order(&rt.infrastructure.triggers.schedules, start) {
-        let Some(slot) = schedule.due_slot() else { continue };
-        let key = crate::triggers::schedule_key(&schedule.name, slot);
-        if let Err(code) = submit_as_service(rt, facts, wire, &schedule.principal, &schedule.operation, &schedule.input, &key, None).await {
-            crate::log_line!("{}", json!({"event":"schedule_submit_failed","schedule":schedule.name,"code":code}));
-            first_error.get_or_insert(code);
+        for slot in schedule.due_slots() {
+            let key = crate::triggers::schedule_key(&schedule.name, slot);
+            if let Err(code) = submit_as_service(rt, facts, wire, &schedule.principal, &schedule.operation, &schedule.input, &key, None).await {
+                crate::log_line!("{}", json!({"event":"schedule_submit_failed","schedule":schedule.name,"code":code}));
+                first_error.get_or_insert(code);
+                break;
+            }
         }
     }
     first_error.map_or(Ok(()), Err)
@@ -4302,3 +4304,7 @@ mod retention_tests {
         assert_eq!(store.scan(&*fixture.db, "owner", "orders", "2", 10).await.unwrap().events.len(), 1);
     }
 }
+
+#[cfg(test)]
+#[path = "durable/schedule_catchup_tests.rs"]
+mod schedule_catchup_tests;
