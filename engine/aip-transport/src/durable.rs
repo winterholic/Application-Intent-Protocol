@@ -4315,3 +4315,7 @@ mod retention_tests {
         assert_eq!(store.scan(&*fixture.db, "owner", "orders", "2", 10).await.unwrap().events.len(), 1);
     }
 }
+
+#[cfg(test)]
+#[path = "durable/schedule_catchup_tests.rs"]
+mod schedule_catchup_tests;

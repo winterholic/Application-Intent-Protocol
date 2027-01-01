@@ -5013,3 +5013,5 @@ operation job cacheJob {
 
 #[cfg(test)]
 mod mysql_job_stores_tests;
+#[cfg(test)]
+mod schedule_catchup_tests;
