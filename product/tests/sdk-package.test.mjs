@@ -95,6 +95,10 @@ test("build emits the installable SDK JS and declaration closure with publishabl
   assert.ok(files.includes("product/sdk/transport/transport.js"));
   assert.ok(files.includes("product/sdk/engine/cache.js"));
   assert.ok(files.includes("product/sdk/engine/generic.d.ts"));
+  assert.ok(files.includes("product/sdk/engine/owned-data.js"));
+  assert.ok(files.includes("product/sdk/engine/owned-data.d.ts"));
+  assert.ok(files.includes("product/sdk/transport/json-validation.js"));
+  assert.ok(files.includes("product/sdk/transport/json-validation.d.ts"));
   assert.ok(files.includes("LICENSE"));
   assert.ok(files.includes("README.md"));
   assert.ok(!files.some((name) => name.includes("spike")), "internal spike paths must not be built into the package");
@@ -123,6 +127,8 @@ test("build emits the installable SDK JS and declaration closure with publishabl
 
   assert.ok(packedFiles.includes("product/sdk/index.js"));
   assert.ok(packedFiles.includes("product/sdk/index.d.ts"));
+  assert.ok(packedFiles.includes("product/sdk/engine/owned-data.js"));
+  assert.ok(packedFiles.includes("product/sdk/engine/owned-data.d.ts"));
   assert.ok(packedFiles.includes("LICENSE") && packedFiles.includes("README.md") && packedFiles.includes("package.json"));
   assert.deepEqual(packedFiles.filter((name) => name.includes("spike")), [], "the tarball must not expose internal spike paths");
   assert.ok(readFileSync(tarballPath).byteLength > 0);
