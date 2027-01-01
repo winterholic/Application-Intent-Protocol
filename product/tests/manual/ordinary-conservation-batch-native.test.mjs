@@ -92,6 +92,9 @@ print(json.dumps({"changed":r["changed"]}))
   const final=state();
   const expectedFinal=expectedBundle.map(x=>["6","7"].includes(x[0])?[...x.slice(0,3),true]:x);
   assert.deepEqual(final,{rows:expectedFinal,keys:["amend-document","folio-sketch","mixed-benches"],audits:7});
+  // A different SDK process wrote this batch. Observe committed SQL through
+  // a new TS client rather than assume cross-client cache invalidation.
+  client=await tsClient(f,"clerk");
   await verifyReads(expectedFinal);
 
   // Fresh real service process: historical TS and Python requests replay
