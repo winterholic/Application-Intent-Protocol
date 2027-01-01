@@ -272,6 +272,7 @@ node --test \
   product/tests/compose-sidecar.test.mjs \
   product/tests/compose-patch-sdk.test.mjs \
   product/tests/bundle-compose-created-sdk.test.mjs \
+  product/tests/filtered-report-sdk.test.mjs \
   product/tests/sdk-type-rejection.test.mjs \
   product/tests/python-type-rejection.test.mjs \
   prototype/tests/sdk-package.test.mjs \
