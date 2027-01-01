@@ -104,7 +104,60 @@
             "type": "integer"
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "Id"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "identity",
+              "resource"
+            ],
+            "properties": {
+              "identity": {
+                "enum": [
+                  "uuid",
+                  "integer"
+                ]
+              },
+              "resource": {
+                "type": "string",
+                "minLength": 1
+              },
+              "json": {
+                "enum": [
+                  "string",
+                  "integer"
+                ]
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "identity": {
+                      "const": "uuid"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "json": {
+                      "const": "string"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
     },
     "compose": {
       "type": "object",

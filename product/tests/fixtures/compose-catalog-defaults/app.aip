@@ -1,0 +1,13 @@
+// Existing database-default field declaration in a composition create target.
+// This fixture is checked/cataloged/generated only, never initializes an adapter.
+resource Curator { fields { id: Id } }
+actor Curator
+resource Manifest {
+ fields { id: Uuid; level: Int(0..5); memo: Text? }
+ rows read when true
+ expose compose { bulk maxRows 3; create Shipment from id,level,memo }
+}
+resource Shipment {
+ fields { id: Id; manifest: Manifest; level: Int(0..5) default database; memo: Text? default database }
+ expose create { allow actor != null; fields manifest,level,memo }
+}

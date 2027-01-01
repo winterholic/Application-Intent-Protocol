@@ -139,6 +139,46 @@ for(const wire of ["decimal","safe"])test("local compose catalog is the exact pe
   if(baseline)assert.notEqual(catalog(["--compose-requests"],baseline).status,0);
   assert.deepEqual(readFileSync(app),bytes,"catalog must not change the definition");
 
+  // Explicit database-owned defaults are declarations, not a new compose
+  // omission rule. Also verify a UUID composition target on both ID wires.
+  const defaults=join(root,"product/tests/fixtures/compose-catalog-defaults/app.aip");
+  const declared=JSON.parse(ok(catalog(["--compose-requests"],bin,defaults)));
+  assert.deepEqual(Object.keys(declared.composeRequests),["Manifest"]);
+  const manifest=declared.composeRequests.Manifest;
+  assert.deepEqual(manifest.targetId,{kind:"Id",identity:"uuid",json:"string",nullable:false,resource:"Manifest"});
+  assert.equal(manifest.maxRows,3);assert.deepEqual(manifest.transitions,{});
+  const assignments=manifest.creates.Shipment.fields;
+  assert.equal(assignments.level.required,true);assert.equal(assignments.level.databaseDefault,true);
+  assert.equal(assignments.level.nullable,false);assert.equal(assignments.level.constantAllowed,true);
+  assert.deepEqual(assignments.level.range,[0,5]);
+  assert.deepEqual(Object.keys(assignments.level.itemSources),["level"]);
+  assert.equal(assignments.memo.required,false);assert.equal(assignments.memo.databaseDefault,true);
+  assert.equal(assignments.memo.nullable,true);assert.equal(assignments.memo.constantAllowed,true);
+  assert.deepEqual(Object.keys(assignments.memo.itemSources),["memo"]);
+  assert.equal(assignments.manifest.required,true);assert.equal(assignments.manifest.databaseDefault,false);
+  assert.equal(assignments.manifest.constantAllowed,false);
+  assert.deepEqual(assignments.manifest.itemSources[""],manifest.targetId);
+  for(const [lang,ext,module] of [["ts","ts","./default_binding.ts"],["python","py","default_binding"]]){
+    const out=join(dir,"default-compose."+ext),binding=join(dir,"default_binding."+ext);
+    const args=["service","gen",defaults,"--wire",wire,"--lang",lang,"--sdk-import",sdk];
+    const normal=JSON.parse(ok(invoke(bin,[...args,"--out",binding],dir))),bindingBytes=readFileSync(binding);
+    const sidecarArgs=[...args,"--compose-requests","--binding-import",module];
+    const result=JSON.parse(ok(invoke(bin,[...sidecarArgs,"--out",out],dir)));
+    assert.equal(normal.fingerprint,declared.contractFingerprint);
+    assert.equal(result.fingerprint,declared.contractFingerprint);
+    assert.deepEqual(readFileSync(binding),bindingBytes);
+    if(baseline){
+      const before=join(dir,"old-default-compose."+ext),oldBinding=join(dir,"old-default-binding."+ext);
+      ok(invoke(baseline,[...args,"--out",oldBinding],dir));
+      assert.deepEqual(readFileSync(oldBinding),bindingBytes);
+      ok(invoke(baseline,[...sidecarArgs,"--out",before],dir));
+      assert.deepEqual(readFileSync(before),readFileSync(out));
+    }
+  }
+  if(baseline)for(const mode of [[],["--public"],["--canonical"],["--aggregate-requests"],["--write-requests"]]){
+    assert.equal(ok(catalog(mode,bin,defaults)),ok(catalog(mode,baseline,defaults)));
+  }
+
   const plain=join(dir,"plain.aip");
   writeFileSync(plain,"resource Plain { fields { id: Id } rows read when true }\nactor Plain");
   assert.deepEqual(JSON.parse(ok(catalog(["--compose-requests"],bin,plain))).composeRequests,{});

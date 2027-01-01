@@ -132,5 +132,48 @@ class PublicDeclarationsSchemaTest(unittest.TestCase):
             self.assertTrue(re.fullmatch(r"[a-z][a-z0-9.-]*[a-z0-9]", item["id"]))
 
 
+class LocalComposeRequestSchemaTest(unittest.TestCase):
+    """Existing Draft202012 validator against actual local opt-in CLI output."""
+    def test_uuid_default_assignment_catalog_and_negative_shapes(self):
+        with open(os.path.join(ROOT, "spec", "compose-requests.schema.json"), encoding="utf-8") as source:
+            schema = json.load(source)
+        jsonschema.Draft202012Validator.check_schema(schema)
+        validator = jsonschema.Draft202012Validator(schema)
+        fixture = os.path.join(ROOT, "product", "tests", "fixtures", "compose-catalog-defaults", "app.aip")
+        env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "LANG") if k in os.environ}
+        for wire in ("decimal", "safe"):
+            with self.subTest(wire=wire):
+                raw = subprocess.run([AIP, "service", "catalog", fixture, "--wire", wire, "--compose-requests"],
+                                     capture_output=True, check=True, timeout=60, env=env, cwd=ROOT).stdout
+                report = json.loads(raw)
+                self.assertEqual(list(validator.iter_errors(report)), [])
+                root = report["composeRequests"]["Manifest"]
+                self.assertEqual(root["targetId"], {"kind": "Id", "json": "string", "nullable": False,
+                                                    "resource": "Manifest", "identity": "uuid"})
+                fields = root["creates"]["Shipment"]["fields"]
+                self.assertEqual((fields["level"]["required"], fields["level"]["databaseDefault"]), (True, True))
+                self.assertEqual((fields["memo"]["required"], fields["memo"]["databaseDefault"]), (False, True))
+                def assign(value, field):
+                    return value["composeRequests"]["Manifest"]["creates"]["Shipment"]["fields"][field]
+                def target(value):
+                    return value["composeRequests"]["Manifest"]["targetId"]
+                cases = {
+                    "execution claim": lambda value: value.update(executed=True),
+                    "deployment claim": lambda value: value.update(deploymentChecked=True),
+                    "extra catalog field": lambda value: value.update(extra=None),
+                    "missing constant flag": lambda value: assign(value, "level").pop("constantAllowed"),
+                    "default does not make required field optional": lambda value: assign(value, "level").update(required=False),
+                    "nullable remains optional": lambda value: assign(value, "memo").update(required=True),
+                    "invalid source wire type": lambda value: assign(value, "manifest")["itemSources"][""].pop("nullable"),
+                    "UUID target not numeric": lambda value: target(value).update(json="integer"),
+                    "missing target resource": lambda value: target(value).pop("resource"),
+                }
+                for name, mutate in cases.items():
+                    with self.subTest(case=name):
+                        value = copy.deepcopy(report)
+                        mutate(value)
+                        self.assertFalse(validator.is_valid(value), name)
+
+
 if __name__ == "__main__":
     unittest.main()
