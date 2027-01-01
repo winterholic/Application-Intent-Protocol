@@ -282,6 +282,7 @@ node --test \
   product/tests/adopt-existing-db.test.mjs \
   product/tests/doc-drift.test.mjs \
   product/tests/author-workflow.test.mjs \
+  product/tests/author-kit.test.mjs \
   product/tests/public-declarations-parity.test.mjs \
   product/tests/author-loop.test.mjs \
   product/tests/templates.test.mjs \

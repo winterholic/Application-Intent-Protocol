@@ -1,0 +1,34 @@
+{
+  "version": "aip-author-kit-requests/1",
+  "cases": [
+    {
+      "name": "list-calibrations",
+      "kind": "read",
+      "file": "list.json",
+      "now": "2026-12-31T00:00:00Z"
+    },
+    {
+      "name": "completed-count",
+      "kind": "read",
+      "file": "count-decimal.json",
+      "now": "2026-12-31T00:00:00Z"
+    },
+    {
+      "name": "archive-and-create",
+      "kind": "write",
+      "file": "compose-decimal.json"
+    },
+    {
+      "name": "prepare-digest",
+      "kind": "operation",
+      "member": "prepareInspectionDigest",
+      "file": "operation.json"
+    },
+    {
+      "name": "station-summary",
+      "kind": "extension",
+      "member": "Calibration.stationSummary",
+      "file": "extension-decimal.json"
+    }
+  ]
+}

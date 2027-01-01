@@ -1,0 +1,30 @@
+{
+  "compose": "Calibration",
+  "targets": {
+    "ids": [
+      "1"
+    ]
+  },
+  "steps": [
+    {
+      "transition": "archive"
+    },
+    {
+      "create": "Measurement",
+      "values": {
+        "technician": {
+          "item": "technician"
+        },
+        "station": {
+          "item": "station"
+        },
+        "sampleCode": {
+          "item": "sampleCode"
+        },
+        "reading": {
+          "item": "reading"
+        }
+      }
+    }
+  ]
+}
