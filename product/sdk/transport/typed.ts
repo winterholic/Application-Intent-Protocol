@@ -404,10 +404,11 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
     const descriptor = description.report;
     if (!descriptor || !descriptor.fields || typeof descriptor.fields !== "object" || Array.isArray(descriptor.fields) ||
         !validReportOptions(request, descriptor) || rows.length > Math.min(request.limit ?? descriptor.maxRows, descriptor.maxRows)) reject();
-    // Canonical generated report dimensions are one to three scalar groupN
-    // fields. Only exact tuples are compared; do not infer DB collation or
-    // re-interpret values. A legacy/manual descriptor with a different
-    // shape keeps its existing per-row contract.
+    // Canonical report dimensions are one to three scalar groupN fields.
+    // The same shape contract covers generated and manually supplied
+    // descriptors. Only exact tuples are compared; do not infer DB collation
+    // or re-interpret values. Noncanonical legacy shapes retain their
+    // existing per-row contract.
     const groupNames = Object.keys(descriptor.fields).filter(name => /^group[0-2]$/.test(name)).sort();
     const canonicalGroups = groupNames.length > 0 &&
       groupNames.every((name, index) => name === `group${index}` &&

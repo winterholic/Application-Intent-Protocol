@@ -168,3 +168,28 @@ test("exact grouped tuples distinguish positions, booleans and text boundaries",
   assert.deepEqual((await (make(distinct) as any).report("Sample")).rows,distinct);
   await assert.rejects((make([first,{...first,count:2}]) as any).report("Sample"),{code:"CLIENT.PROTOCOL_ERROR"});
 });
+
+
+for (const idWire of ["decimal-string-v13", "safe-number-v13"] as const) {
+  test(`canonical manual report dimensions preserve Int/null values and legacy noncanonical shapes, ${idWire}`, async () => {
+    const group = {type:"Int",nullable:true};
+    const count = {type:"Int",nullable:false};
+    const canonical = {group0:group,count};
+    const noncanonical = {group0:group,group2:group,count};
+    const make=(fields:Record<string,unknown>,rows:unknown[])=>connect("https://api.example.test",null,{
+      fingerprint,idWire,readDescriptors:{
+        Sample:{root:true,maxRows:3,fields:{},traverse:{},report:{maxRows:3,fields}},
+      },
+    } as any,async input=>new Response(JSON.stringify(String(input).endsWith("/session")?
+      {ok:true,principal:{actorId:null},remainingMs:null}:
+      {ok:true,contractFingerprint:fingerprint,deps:[],rows,maxAgeMs:0})));
+    const distinct=[{group0:0,count:1},{group0:null,count:1},{group0:-1,count:2}];
+    assert.deepEqual((await (make(canonical,distinct) as any).report("Sample")).rows,distinct);
+    await assert.rejects((make(canonical,[{group0:0,count:1},{group0:-0,count:2}]) as any).report("Sample"),{code:"CLIENT.PROTOCOL_ERROR"});
+    // The historical per-row validator also accepted a manual report with
+    // a noncanonical group-name gap. Preserve that compatibility; never
+    // infer group uniqueness from a shape outside the generated contract.
+    const legacyRows=[{group0:0,group2:null,count:1},{group0:0,group2:null,count:2}];
+    assert.deepEqual((await (make(noncanonical,legacyRows) as any).report("Sample")).rows,legacyRows);
+  });
+}
