@@ -46,6 +46,14 @@ operation read wrongOutput {{
   deadline 4s
   implementation "compute.wrong_output"
 }}
+operation read refused {{
+  input {{}}
+  output {{ length: Int }}
+  allow true
+  effect none
+  deadline 4s
+  implementation "compute.refused"
+}}
 operation read slow {{
   input {{}}
   output {{ length: Int }}
@@ -87,6 +95,11 @@ fn local_cli_refuses_conditional_policy_and_bad_input_before_launch() {
     assert!(!ok);assert_eq!(r["result"]["code"],"WIRE.BAD_VALUE");assert_eq!(r["result"]["workerStarted"],false);
     let (ok,r)=run(&f,"missing","node","--input",&input);
     assert!(!ok);assert_eq!(r["result"]["code"],"WIRE.NOT_EXPOSED");assert_eq!(r["result"]["workerStarted"],false);
+    for raw in [r#"{"text":"a","text":"abcd"}"#,r#"{"text":"a","\u0074ext":"b"}"#] {
+        let dup=f.write("input.json",raw);let (ok,r)=run(&f,"measure","node","--input",&dup);assert!(!ok);assert_eq!(r["code"],"LOCAL_INPUT_JSON_INVALID");
+    }
+    let dup=f.write("dups.json",r#"[{"input":{},"expect":{"code":"WIRE.BAD_VALUE","\u0063ode":"WIRE.OUTPUT_INVALID"}}]"#);
+    let (ok,r)=run(&f,"measure","node","--cases",&dup);assert!(!ok);assert_eq!(r["code"],"LOCAL_INPUT_JSON_INVALID");
     let cases=f.write("cases.json",r#"[{"input":{},"expect":{"code":"LOCAL_WORKER_START_FAILED"}}]"#);
     let (ok,r)=run(&f,"measure","node","--cases",&cases);
     assert!(!ok);assert_eq!(r["code"],"LOCAL_CASES_INVALID");
@@ -101,6 +114,7 @@ let visits=0;
 export function measure(input,ctx) { visits++; return {length:[...input.text].length,fresh:visits===1&&ctx.actor===null,secretAbsent:process.env.AIP_LOCAL_PRIVATE_MARKER===undefined}; }
 export async function caught(input,ctx) {try {await ctx.data.aggregate("Hidden","total",{});}catch{} return {length:1};}
 export function wrong_output(){return {length:"wrong"};}
+export function refused(input,ctx){throw ctx.reject("NOT_READY","Not ready");}
 export async function slow(){await new Promise(r=>setTimeout(r,2000));return {length:1};}
 "#);
     f.write("ext/compute.py",r#"
@@ -118,6 +132,8 @@ async def caught(input,ctx):
     return {"length":1}
 def wrong_output(input,ctx):
     return {"length":"wrong"}
+def refused(input,ctx):
+    raise ctx.reject("NOT_READY","Not ready")
 async def slow():
     await asyncio.sleep(2)
     return {"length":1}
@@ -128,12 +144,16 @@ async def slow():
         {"input":{"text":"한"},"expect":{"output":{"length":1,"fresh":true,"secretAbsent":true}}}
     ]).to_string());
     let empty=f.write("empty.json","{}");
+    let refusals=f.write("refusals.json",r#"[{"input":{},"expect":{"code":"WIRE.EXTENSION_REJECTED","appCode":"NOT_READY"}},{"input":{},"expect":{"code":"WIRE.EXTENSION_REJECTED","appCode":"WRONG"}},{"input":{},"expect":{"code":"WIRE.EXTENSION_REJECTED"}}]"#);
     for lang in ["node","python"] {
         let (ok,r)=run(&f,"measure",lang,"--cases",&case);
         assert!(ok,"actual Auto must run; no Isolation::None fallback: {lang}: {r}");
         assert_eq!(r["result"]["passed"],3);assert_eq!(r["result"]["notRun"],0);
         for index in [0,2] { assert_eq!(r["result"]["cases"][index]["actual"]["cleanupConfirmed"],true); }
         assert_eq!(r["result"]["cases"][1]["actual"]["workerStarted"],false);
+        let (ok,r)=run(&f,"refused",lang,"--cases",&refusals);
+        assert!(!ok);assert_eq!(r["result"]["passed"],2);assert_eq!(r["result"]["completed"],3);assert_eq!(r["result"]["cases"][0]["actual"]["appCode"],"NOT_READY");
+        assert_eq!(r["result"]["cases"][1]["passed"],false);assert_eq!(r["result"]["cases"][2]["passed"],true);
         for (operation,code) in [("caught","WIRE.ACCESS_NOT_DECLARED"),("wrongOutput","WIRE.OUTPUT_INVALID"),("slow","WIRE.DEADLINE_EXCEEDED")] {
             let (ok,r)=run(&f,operation,lang,"--input",&empty);
             assert!(!ok,"{lang} {operation}: {r}");

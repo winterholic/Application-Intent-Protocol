@@ -10,10 +10,12 @@ use std::{future::Future, time::Duration};
 
 pub const MAX_LOCAL_OPERATION_DEADLINE_MS: u64 = 30_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalOperationFailure {
     pub code: &'static str,
     pub stage: &'static str,
+    /// Only the existing validated application refusal envelope, never raw stderr or exception text.
+    pub application: Option<(String, String)>,
 }
 
 #[derive(Debug)]
@@ -24,7 +26,7 @@ pub struct LocalOperationReceipt {
 }
 
 fn failure(code: &'static str, stage: &'static str) -> LocalOperationFailure {
-    LocalOperationFailure { code, stage }
+    LocalOperationFailure { code, stage, application: None }
 }
 
 fn early(error: LocalOperationFailure) -> LocalOperationReceipt {
@@ -78,14 +80,17 @@ pub async fn run_local_operation(
     // Default launch config intentionally has Auto, no extra environment,
     // no host mounts and no caller-selected executable.
     let launch = WorkerLaunchConfig::default();
-    let mut worker = tokio::select! {
-        biased;
-        _ = &mut cancel => return early(failure("LOCAL_OPERATION_CANCELLED", "launch")),
-        started = tokio::time::timeout_at(expires, Worker::try_start_configured(lang, directory, launch)) => match started {
-            Ok(Ok(worker)) => worker,
-            Ok(Err(_)) => return early(failure("LOCAL_WORKER_START_FAILED", "launch")),
-            Err(_) => return early(failure("WIRE.DEADLINE_EXCEEDED", "launch")),
-        },
+    // Do not drop a launch future after process creation. The successful
+    // launcher has no suspension before returning the owned Worker; its
+    // exceptional partial-pipe branch now performs physical cleanup. Check
+    // cancellation before launch and again in invoke, on the owned handle.
+    let cancelled_before_launch = tokio::select! { biased; _ = &mut cancel => true, _ = std::future::ready(()) => false };
+    if cancelled_before_launch {
+        return early(failure("LOCAL_OPERATION_CANCELLED", "launch"));
+    }
+    let mut worker = match Worker::try_start_configured(lang, directory, launch).await {
+        Ok(worker) => worker,
+        Err(_) => return early(failure("LOCAL_WORKER_START_FAILED", "launch")),
     };
     // No identity and no provider. The fixed internal time is not a simulated
     // application clock: operation read cannot use host ctx or deployment facts.
@@ -98,7 +103,7 @@ pub async fn run_local_operation(
             _ = &mut cancel => Err(failure("LOCAL_OPERATION_CANCELLED", "invoke")),
             value = tokio::time::timeout_at(expires, invoke_operation(&mut worker, facts, name, input, &caller, wire)) => match value {
                 Ok(Ok(output)) => Ok(output),
-                Ok(Err(error)) => Err(failure(error.code, "invoke")),
+                Ok(Err(error)) => Err(LocalOperationFailure { code: error.code, stage: "invoke", application: super::job_rejection(&error) }),
                 Err(_) => Err(failure("WIRE.DEADLINE_EXCEEDED", "invoke")),
             },
         }
