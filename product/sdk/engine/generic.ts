@@ -165,12 +165,13 @@ export type CreateOpWithRefs<Cr extends CreateContractShape<Cr>, K extends keyof
 /** 한 요청에 묶는 공개 동작: 서버가 선언한 `expose apply` 전이와 `expose create`만 고를 수 있다. 하나 이상. */
 export type BundleOp<A extends ApplyContractShape<A>, Cr extends CreateContractShape<Cr>, Cp extends ComposeContractShape<Cp> = {}> =
   | BundleApplyRequest<A> | CreateOp<Cr> | CreateOpWithRefs<Cr>
-  // P0-D: 서버가 공개한 조합(`expose compose`)도 묶음의 연산이 된다. 단계에는 입력 슬롯이 없다(patch·expect·input 전이는 apply 연산으로 쓴다).
-  | ComposeRequest<Cp>;
+  // A compose in an atomic bundle may also target an earlier direct create of
+  // its own resource. Standalone ComposeRequest remains IDs-only.
+  | BundleComposeRequest<Cr, Cp>;
 /** `T`의 키 가운데 `Allowed`에 없는 것은 값을 never로 만들어 추론된 객체의 초과 키를 거부한다. */
 export type NoExtraKeys<T, Allowed> = { readonly [K in Exclude<keyof T, keyof Allowed>]: never };
 /**
- * 묶음 빌더(`client.bundle(b => { ... })`). 연산은 호출 순서대로 쌓이고 `create`가 돌려주는 핸들을 뒤 연산의 `refs`·`target`에 넣는다.
+ * 묶음 빌더(`client.bundle(b => { ... })`). 연산은 호출 순서대로 쌓이고 `create`가 돌려주는 핸들을 뒤 연산의 `refs`·`target`·compose `targets`에 넣는다.
  * 핸들은 이 빌더가 만든 것만 받는다. 요청은 빌더가 끝난 뒤 한 번에 보내진다.
  */
 export interface BundleBuilder<A extends ApplyContractShape<A>, Cr extends CreateContractShape<Cr>, Cp extends ComposeContractShape<Cp> = {}> {
@@ -181,8 +182,8 @@ export interface BundleBuilder<A extends ApplyContractShape<A>, Cr extends Creat
     refs?: Rf & NoExtraKeys<Rf, CreateRefs<Cr[N]>>,
   ): Created<N>;
   apply<const K extends keyof A & string>(request: BundleApplyRequest<A, K> & { readonly apply: K }): void;
-  /** 서버가 공개한 조합을 묶음의 한 연산으로 더한다(P0-D). 만든 행이 여럿이라 핸들을 돌려주지 않고 뒤 연산이 가리킬 수 없다. */
-  compose<const N extends keyof Cp & string>(request: ComposeRequest<Cp, N> & { readonly compose: N }): void;
+  /** 서버가 공개한 조합을 묶음의 한 연산으로 더한다. 대상은 명시 ID 또는 같은 resource의 앞 직접 create 핸들이다. 조합 자체는 뒤 연산용 핸들을 돌려주지 않는다. */
+  compose<const N extends keyof Cp & string>(request: BundleComposeRequest<Cr, Cp, N> & { readonly compose: N }): void;
 }
 export type BundleRequest<A extends ApplyContractShape<A>, Cr extends CreateContractShape<Cr> = {}, Cp extends ComposeContractShape<Cp> = {}> = {
   readonly atomic: readonly [BundleOp<A, Cr, Cp>, ...BundleOp<A, Cr, Cp>[]];
@@ -227,6 +228,15 @@ export type ComposeStep<S extends ComposeShape> =
   | { [T in keyof S["creates"] & string]: { readonly create: T; readonly values: ComposeCreateValues<S["creates"][T]> } }[keyof S["creates"] & string];
 export type ComposeRequest<Cp extends ComposeContractShape<Cp>, K extends keyof Cp & string = keyof Cp & string> = {
   [N in K]: { readonly compose: N; readonly targets: { readonly ids: readonly Cp[N]["idInput"][] }; readonly steps: readonly [ComposeStep<Cp[N]>, ...ComposeStep<Cp[N]>[]] }
+}[K];
+/** The nested bundle target is one earlier direct create of the same publicly
+ * creatable resource, or the existing explicit IDs. The raw index is an
+ * operation index; builders retain the existing matching-handle check. */
+type BundleComposeRequest<Cr extends CreateContractShape<Cr>, Cp extends ComposeContractShape<Cp>, K extends keyof Cp & string = keyof Cp & string> = {
+  [N in K]: { readonly compose: N; readonly targets:
+    | { readonly ids: readonly Cp[N]["idInput"][]; readonly created?: never }
+    | (N extends keyof Cr ? Created<N> & { readonly ids?: never } : never);
+    readonly steps: readonly [ComposeStep<Cp[N]>, ...ComposeStep<Cp[N]>[]] }
 }[K];
 type ComposeCreated<S extends ComposeShape> = { [T in keyof S["creates"] & string]: { readonly resource: T; readonly id: S["creates"][T]["idOutput"] } }[keyof S["creates"] & string];
 export type ComposeResult<Cp extends ComposeContractShape<Cp>, K extends keyof Cp & string = keyof Cp & string> =

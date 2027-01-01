@@ -802,15 +802,28 @@ def _well_formed_bundle_result(response: dict[str, Any], request: dict[str, Any]
         elif isinstance(op.get("compose"), str):
             kind = "compose"
             targets = op.get("targets")
-            ids = targets.get("ids") if isinstance(targets, dict) else None
             steps = op.get("steps")
-            if not isinstance(ids, list) or not ids or not isinstance(steps, list) or not steps:
+            if not isinstance(targets, dict) or not isinstance(steps, list) or not steps:
+                return False
+            from_created = "created" in targets
+            ids = targets.get("ids")
+            if from_created:
+                # Only a nested atomic compose can reference an actual prior
+                # direct created row with its own visible, id-bearing receipt.
+                if not atomic or set(targets) != {"created"}:
+                    return False
+                reference = targets["created"]
+                prior = created_by_operation.get(reference) if type(reference) is int and reference >= 0 else None
+                if prior is None or prior["resource"] != op["compose"] or prior["id"] is None:
+                    return False
+                ids = [prior["id"]]
+            if not isinstance(ids, list) or not ids:
                 return False
             for step in steps:
                 if not isinstance(step, dict):
                     return False
                 if isinstance(step.get("transition"), str):
-                    if not applied_row(None if step.get("on") == "self" else ids, 1 if step.get("on") == "self" else None):
+                    if not applied_row(None if step.get("on") == "self" else ids, 1 if step.get("on") == "self" or from_created else None):
                         return False
                 elif isinstance(step.get("create"), str):
                     if not created_rows(step["create"], len(ids)):
@@ -1792,7 +1805,9 @@ class Client:
         """Runs exposed transitions (`{"apply": "R.t", "target": {...}}`) and exposed creates
         (`{"create": "R", "values": {...}, "refs": {"field": created(i)}}`) as one atomic request: all succeed or nothing
         changes. A create's `refs` and an apply's `target` may name an earlier create with `created(i)`. An exposed compose
-        (`{"compose": "R", "targets": {"ids": [...]}, "steps": [...]}`) is one more operation; when the bundle has one, the result
+        (`{"compose": "R", "targets": {"ids": [...]}, "steps": [...]}`) is one more operation. Within the bundle only,
+        its `targets` can instead be `created(i)` for an earlier direct create of the same resource with an ID.
+        The index is the operation position, not a created-result position. When the bundle has a compose, the result
         also carries `"ops": [{"kind", "applied": [start, end], "created": [start, end]}...]`, the slice of `applied` and `created`
         that belongs to each operation (a compose adds one `applied` per step). The result is
         `{"ok": True, "applied": [{"changed", "unchanged"}...], "created": [{"resource", "id"}...], "tags"}` or a
