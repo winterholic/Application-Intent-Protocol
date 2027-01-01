@@ -185,3 +185,116 @@ except AipError as failure:
   ok(invoke(mypy[0],[...mypy.slice(1),"--strict","--follow-imports=silent","--no-incremental","--cache-dir",join(dir,"cache"),"binding.py","sidecar.py","result_types.py"],dir,{MYPYPATH:pythonSdk}));
  }finally{rmSync(dir,{recursive:true,force:true})}
 });
+
+// The existing local typed request envelope must be admitted before the
+// generated helper delegates to the generic SDK's wire-shaped request.
+for(const wire of ["decimal","safe"])test(`aggregate sidecar admits exact local request envelopes without dispatch on invalid shape (${wire})`,{timeout:120000},()=>{
+ const dir=mkdtempSync(join(tmpdir(),"aip-aggregate-request-envelope-"));
+ try{
+  const app=join(dir,"app.aip");writeFileSync(app,source);
+  for(const [lang,ext] of [["ts","ts"],["python","py"]]){
+   gen(dir,app,wire,lang,`binding.${ext}`,false);gen(dir,app,wire,lang,`sidecar.${ext}`,true);
+  }
+  const sdk=process.env.AIP_INSTALLED_TS_SDK || join(root,"product/sdk/index.ts");
+  const ts=`import assert from "node:assert/strict";
+import {connect} from ${JSON.stringify(sdk)};
+import {contract} from "./binding.ts";
+import {aggregateInteger,aggregateDecimal} from "./sidecar.ts";
+const calls=[];
+const c=connect("http://aip.test","fixture",contract,async (url,init)=>{
+ const path=new URL(url).pathname, body=JSON.parse(init.body);
+ calls.push([path,body]);
+ if(path==="/session")return new Response(JSON.stringify({ok:true,principal:{actorId:"1"},remainingMs:60000}));
+ assert.equal(path,"/read");
+ return new Response(JSON.stringify({ok:true,contractFingerprint:contract.fingerprint,rows:[body.query.aggregate==="Report.totalAmount"?"2.50":2],deps:[],maxAgeMs:0}));
+});
+const fixed={aggregate:"Report.fixedCount"}, raw={aggregate:"Report.rawCount"};
+const siteId="00000000-0000-4000-8000-000000000001";
+const amount={aggregate:"Report.totalAmount",input:{siteId}};
+let accessed=0;
+for(const [helper,request] of [
+ [aggregateInteger,{...fixed,limti:1}], [aggregateInteger,{}], [aggregateInteger,[]],
+ [aggregateInteger,null], [aggregateInteger,amount], [aggregateInteger,{aggregate:1}],
+ [aggregateDecimal,fixed], [aggregateDecimal,{...amount,limti:1}], [aggregateDecimal,{}],
+ [aggregateInteger,{get aggregate(){accessed++;return fixed.aggregate;}}]
+]) await assert.rejects(helper(c,request),{code:"WIRE.BAD_VALUE"});
+assert.equal(accessed,0);assert.deepEqual(calls,[]);
+// Match the existing SDK encoder's refusal of a serialization hook even
+// when that own property is nonenumerable. A structural SDK adapter must
+// not receive it from the generated local helper either.
+let delegated=0;
+const structural={aggregate(){delegated++;return Promise.resolve(2);}};
+for(const request of [
+ Object.defineProperty({...fixed},"toJSON",{get(){accessed++;return ()=>fixed;}}),
+ Object.defineProperty({...fixed},"toJSON",{value(){accessed++;return fixed;}})
+]){
+ await assert.rejects(aggregateInteger(structural,request),{code:"WIRE.BAD_VALUE"});
+ await assert.rejects(aggregateInteger(c,request),{code:"WIRE.BAD_VALUE"});
+}
+assert.equal(accessed,0);assert.equal(delegated,0);assert.deepEqual(calls,[]);
+const count={aggregate:"Report.countByInput",input:{siteId,gaugeId:contract.idWire==="safe-number-v13"?1:"1",minimum:2,note:null},filter:[]};
+for(const [request,query] of [
+ [fixed,{...fixed,input:{}}], [{...fixed,input:undefined,filter:undefined},{...fixed,input:{}}],
+ [{...fixed,input:{}},{...fixed,input:{}}], [raw,{...raw,input:{}}], [count,count],
+ [Object.defineProperty({...fixed},"toJSON",{value:"metadata"}),{...fixed,input:{}}]
+]){
+ assert.equal(await aggregateInteger(c,request),2);
+ assert.deepEqual(calls.at(-1),["/read",{query}]);
+}
+assert.equal(await aggregateDecimal(c,{...amount,filter:[]}),"2.50");
+assert.deepEqual(calls.at(-1),["/read",{query:{...amount,filter:[]}}]);
+assert.equal(await c.aggregate({...fixed,limti:1}),2);
+assert.deepEqual(calls.at(-1),["/read",{query:{...fixed,input:{}}}]);
+assert.equal(calls.filter(([path])=>path==="/read").length,8);
+`;
+  writeFileSync(join(dir,"request-runtime.ts"),ts);
+  ok(invoke("node",["request-runtime.ts"],dir));
+  const pythonSdk=process.env.AIP_INSTALLED_PY_SDK || join(root,"product/python");
+  const py=`import json, os, pathlib
+import aip_sdk, binding, sidecar
+from aip_sdk import AipError, connect
+assert pathlib.Path(aip_sdk.__file__).resolve().is_relative_to(pathlib.Path(os.environ["SDK_PATH"]).resolve())
+calls=[]
+def peer(url, headers, body, timeout):
+    path=url.rsplit("/",1)[-1]
+    body=json.loads(body)
+    calls.append((path,body))
+    if path=="session":
+        return b'{"ok":true,"principal":{"actorId":"1"},"remainingMs":60000}'
+    assert path=="read"
+    return json.dumps({"ok":True,"contractFingerprint":binding.CONTRACT_FINGERPRINT,"rows":["2.50" if body["query"]["aggregate"]=="Report.totalAmount" else 2],"deps":[],"maxAgeMs":0}).encode()
+c=connect("http://aip.test","fixture",binding.CONTRACT_FINGERPRINT,transport=peer)
+fixed={"aggregate":"Report.fixedCount"}
+raw={"aggregate":"Report.rawCount"}
+site_id="00000000-0000-4000-8000-000000000001"
+amount={"aggregate":"Report.totalAmount","input":{"siteId":site_id}}
+for helper,request in [
+    (sidecar.aggregate_integer,{**fixed,"limti":1}),(sidecar.aggregate_integer,{}),
+    (sidecar.aggregate_integer,[]),(sidecar.aggregate_integer,None),
+    (sidecar.aggregate_integer,amount),(sidecar.aggregate_integer,{"aggregate":1}),
+    (sidecar.aggregate_decimal,fixed),(sidecar.aggregate_decimal,{**amount,"limti":1}),
+    (sidecar.aggregate_decimal,{})
+]:
+    try:
+        helper(c,request)
+        raise AssertionError("invalid aggregate request admitted")
+    except AipError as failure:
+        assert failure.code=="WIRE.BAD_VALUE",failure.code
+assert calls==[]
+count={"aggregate":"Report.countByInput","input":{"siteId":site_id,"gaugeId":1 if binding.ID_WIRE=="safe-number-v13" else "1","minimum":2,"note":None},"filter":[]}
+for request,query in [
+    (fixed,{**fixed,"input":{}}),({**fixed,"input":None,"filter":None},{**fixed,"input":{}}),
+    ({**fixed,"input":{}},{**fixed,"input":{}}),(raw,{**raw,"input":{}}),(count,count)
+]:
+    assert sidecar.aggregate_integer(c,request)==2
+    assert calls[-1]==("read",{"query":query}),calls[-1]
+assert sidecar.aggregate_decimal(c,{**amount,"filter":[]})=="2.50"
+assert calls[-1]==("read",{"query":{**amount,"filter":[]}})
+assert c.aggregate("Report.fixedCount",None,None)==2
+assert calls[-1]==("read",{"query":{**fixed,"input":{}}})
+assert len([call for call in calls if call[0]=="read"])==7
+`;
+  writeFileSync(join(dir,"request-runtime.py"),py);
+  ok(invoke("python3",["request-runtime.py"],dir,{PYTHONPATH:pythonSdk,SDK_PATH:pythonSdk}));
+ }finally{rmSync(dir,{recursive:true,force:true})}
+});
