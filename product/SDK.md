@@ -520,6 +520,26 @@ aip service gen app.aip --wire decimal --lang python --out bindings.py
 aip service gen app.aip --wire decimal --lang python --compose-requests --binding-import bindings --out compose.py
 ```
 
+For AI or other authoring tools, the matching explicitly selected catalog
+projects the same request declarations without creating a binding:
+
+```sh
+aip service catalog app.aip --wire decimal --compose-requests
+```
+
+The local `aip-compose-requests/1` result ([schema](../spec/compose-requests.schema.json))
+contains each declared target identity and maximum selected rows, transition
+`on` options and their default, and each create field's exact assignable
+`itemSources`, `constantAllowed`, canonical wire type, and `required` flag.
+The empty source path names the root identity, not a missing field. Nullable
+and optional are distinct from a supplied null; the catalog follows the
+current compose sidecar's omission rules. `databaseDefault` reports only a
+declaration, not a guaranteed omitted-value admission or concrete default.
+This mode does not combine with public/canonical/aggregate/write catalog
+modes, does not authorize or execute a request, and refuses the same
+unsupported constant domains as the existing sidecar. Neither normal catalog
+output nor normal or local generated binding bytes change.
+
 For a declared `Draft` compose with `Note` creation from `owner, title,
 occurred, link, memo` and parameterless `mark`, use the existing connected
 client and explicit local request helper:

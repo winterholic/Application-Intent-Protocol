@@ -29,7 +29,13 @@ for(const wire of ["decimal","safe"])test("local compose request types match exa
    const normal=JSON.parse(ok(generate([...args,"--out",normalPath]))), bytes=readFileSync(normalPath);
    const local=JSON.parse(ok(generate([...args,"--compose-requests","--binding-import",module,"--out",out])));
    assert.equal(local.composeSidecarVersion,"aip-compose-request-sidecar/1");assert.equal(local.scope,"local-definition");assert.equal(local.fingerprint,normal.fingerprint);assert.deepEqual(readFileSync(normalPath),bytes);
-   if(baseline){ok(generate([...args,"--out",join(dir,"old."+ext)],baseline));assert.deepEqual(readFileSync(join(dir,"old."+ext)),bytes);}
+   if(baseline){
+    ok(generate([...args,"--out",join(dir,"old."+ext)],baseline));
+    assert.deepEqual(readFileSync(join(dir,"old."+ext)),bytes);
+    const oldSidecar=join(dir,"old-compose."+ext);
+    ok(generate([...args,"--compose-requests","--binding-import",module,"--out",oldSidecar],baseline));
+    assert.deepEqual(readFileSync(oldSidecar),readFileSync(out),"existing opt-in compose sidecar must remain byte-identical");
+   }
    for(const other of ["--aggregate-requests","--write-requests","--window-requests","--read-only"])assert.notEqual(generate([...args,"--compose-requests",other,"--binding-import",module,"--out",out]).status,0);
    assert.notEqual(generate([...args,"--compose-requests","--out",out]).status,0);
    assert.notEqual(generate([...args,"--compose-requests","--binding-import",module,"--out",normalPath]).status,0);
@@ -85,5 +91,79 @@ test("compose request sidecar empty, unsupported structured constants and output
   const bytes=readFileSync(normal),before=readFileSync(out);
   const notSupported=gen(unsupported,["--lang","python","--compose-requests","--binding-import","normal","--out",out]);assert.notEqual(notSupported.status,0);assert.match(notSupported.stdout+notSupported.stderr,/UNSUPPORTED_COMPOSE_REQUEST_TYPE/);assert.deepEqual(readFileSync(normal),bytes);assert.deepEqual(readFileSync(out),before);
   const direct=gen(app,["--lang","python","--compose-requests","--binding-import","compose","--out",out]);assert.notEqual(direct.status,0);assert.match(direct.stdout+direct.stderr,/OUTPUT_CONFLICT/);assert.deepEqual(readFileSync(out),before);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+for(const wire of ["decimal","safe"])test("local compose catalog is the exact per-field sidecar request projection ("+wire+")",{timeout:120000},()=>{
+ const dir=mkdtempSync(join(tmpdir(),"aip-compose-catalog-"));
+ try{
+  const app=join(dir,"app.aip");writeFileSync(app,source);
+  const catalog=(flags=[],binary=bin,input=app)=>invoke(binary,["service","catalog",input,"--wire",wire,...flags],dir);
+  const bytes=readFileSync(app);
+  const report=JSON.parse(ok(catalog(["--compose-requests"])));
+  assert.equal(report.catalogVersion,"aip-compose-requests/1");
+  assert.equal(report.sidecarVersion,"aip-compose-request-sidecar/1");
+  assert.equal(report.scope,"local-definition");assert.equal(report.availabilityScope,"declared-only");
+  for(const field of ["executed","authorizationChecked","deploymentChecked","adapterChecked"])assert.equal(report[field],false);
+  assert.equal(report.idWire,wire==="decimal"?"decimal-string-v13":"safe-number-v13");
+  assert.match(report.executionDigest,/^[a-f0-9]{64}$/u);
+  const normal=JSON.parse(ok(invoke(bin,["service","gen",app,"--wire",wire,"--out",join(dir,"binding.ts")],dir)));
+  assert.equal(report.contractFingerprint,normal.fingerprint);
+  assert.deepEqual(Object.keys(report.composeRequests),["Draft"]);
+  const draft=report.composeRequests.Draft;
+  assert.equal(draft.targetId.kind,"Id");assert.equal(draft.targetId.resource,"Draft");
+  assert.equal(draft.targetId.json,wire==="decimal"?"string":"integer");
+  assert.equal(draft.targetId.nullable,false);assert.equal(draft.maxRows,2);
+  assert.deepEqual(draft.transitions,{mark:{on:["targets"],defaultOn:"targets"}});
+  assert.deepEqual(Object.keys(draft.creates),["Note"]);
+  const fields=draft.creates.Note.fields;
+  assert.deepEqual(Object.keys(fields).sort(),["draft","link","memo","occurred","owner","title"]);
+  const items=(field,names)=>assert.deepEqual(Object.keys(fields[field].itemSources).sort(),names.sort(),field);
+  items("owner",["owner"]);items("draft",[""]);items("title",["title"]);items("memo",["memo","title"]);
+  items("occurred",["occurred"]);items("link",["link"]);
+  for(const field of ["owner","draft"])assert.equal(fields[field].constantAllowed,false);
+  for(const field of ["title","memo","occurred","link"])assert.equal(fields[field].constantAllowed,true);
+  for(const field of ["draft","memo"]){assert.equal(fields[field].required,false);assert.equal(fields[field].nullable,true);}
+  for(const field of ["owner","title","occurred","link"]){assert.equal(fields[field].required,true);assert.equal(fields[field].nullable,false);}
+  assert.equal(fields.draft.itemSources[""].resource,"Draft");
+  assert.equal(fields.owner.itemSources.owner.resource,"Editor");
+  assert.equal(fields.memo.itemSources.memo.nullable,true);assert.equal(fields.memo.itemSources.title.nullable,false);
+  assert.equal(fields.occurred.kind,"Time");assert.equal(fields.link.kind,"Url");
+  assert.ok(!Object.values(fields).some(field=>field.databaseDefault));
+  assert.doesNotMatch(JSON.stringify(report.composeRequests),/unrelated|sourceAccess|selfRow/);
+  // No existing catalog output mode changes, including previous opt-in modes.
+  for(const mode of [[],["--public"],["--canonical"],["--aggregate-requests"],["--write-requests"]]){
+    const result=ok(catalog(mode));if(baseline)assert.equal(result,ok(catalog(mode,baseline)));
+    if(mode.length)assert.notEqual(catalog(["--compose-requests",...mode]).status,0);
+  }
+  if(baseline)assert.notEqual(catalog(["--compose-requests"],baseline).status,0);
+  assert.deepEqual(readFileSync(app),bytes,"catalog must not change the definition");
+
+  const plain=join(dir,"plain.aip");
+  writeFileSync(plain,"resource Plain { fields { id: Id } rows read when true }\nactor Plain");
+  assert.deepEqual(JSON.parse(ok(catalog(["--compose-requests"],bin,plain))).composeRequests,{});
+  // Transition-only roots keep their declared self option and bound; no
+  // authorization decision or execution is made by this catalog.
+  const transitionOnly=join(dir,"transition-only.aip");
+  writeFileSync(transitionOnly,`resource Keeper { fields { id: Id } rows read when true }
+actor Keeper
+resource Gallery { fields { id: Id } rows read when true }
+resource Shift {
+ fields { id: Id; keeper: Keeper; gallery: Gallery; active: Bool }
+ rows read when true
+ unique keeper,gallery
+ transition mark { allow true; from true; to active = true }
+ expose apply mark { target id; bulk maxRows 4 }
+ expose compose { bulk maxRows 4; sameScope gallery; transitions mark; selfRow keeper by gallery }
+}
+`);
+  const only=JSON.parse(ok(catalog(["--compose-requests"],bin,transitionOnly))).composeRequests;
+  assert.deepEqual(Object.keys(only),["Shift"]);assert.equal(only.Shift.maxRows,4);
+  assert.deepEqual(only.Shift.transitions,{mark:{on:["targets","self"],defaultOn:"targets"}});
+  assert.deepEqual(only.Shift.creates,{});
+  const unsupported=join(dir,"unsupported.aip");
+  writeFileSync(unsupported,`resource Editor { fields { id: Id } }\nactor Editor\nresource A { fields { id: Id; meta: Json } rows read when true expose compose { bulk maxRows 2; create B from meta } }\nresource B { fields { id: Id; meta: Json } expose create { allow actor != null; fields meta } }\n`);
+  const refusal=catalog(["--compose-requests"],bin,unsupported);
+  assert.notEqual(refusal.status,0);assert.match(refusal.stdout+refusal.stderr,/UNSUPPORTED_COMPOSE_REQUEST_TYPE/);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });

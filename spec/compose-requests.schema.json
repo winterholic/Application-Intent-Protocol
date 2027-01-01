@@ -1,0 +1,256 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aip:compose-requests:1",
+  "title": "Local AIP compose request discovery for the opt-in sidecar",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ok",
+    "catalogVersion",
+    "sidecarVersion",
+    "scope",
+    "availabilityScope",
+    "idWire",
+    "executed",
+    "authorizationChecked",
+    "deploymentChecked",
+    "adapterChecked",
+    "executionDigest",
+    "contractFingerprint",
+    "composeRequests"
+  ],
+  "properties": {
+    "ok": {
+      "const": true
+    },
+    "catalogVersion": {
+      "const": "aip-compose-requests/1"
+    },
+    "sidecarVersion": {
+      "const": "aip-compose-request-sidecar/1"
+    },
+    "scope": {
+      "const": "local-definition"
+    },
+    "availabilityScope": {
+      "const": "declared-only"
+    },
+    "idWire": {
+      "enum": [
+        "decimal-string-v13",
+        "safe-number-v13"
+      ]
+    },
+    "executed": {
+      "const": false
+    },
+    "authorizationChecked": {
+      "const": false
+    },
+    "deploymentChecked": {
+      "const": false
+    },
+    "adapterChecked": {
+      "const": false
+    },
+    "executionDigest": {
+      "$ref": "#/$defs/digest"
+    },
+    "contractFingerprint": {
+      "$ref": "#/$defs/digest"
+    },
+    "composeRequests": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/compose"
+      }
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "wireType": {
+      "type": "object",
+      "required": [
+        "kind",
+        "json",
+        "nullable"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "json": {
+          "enum": [
+            "string",
+            "integer",
+            "number",
+            "boolean",
+            "object",
+            "array",
+            "any"
+          ]
+        },
+        "nullable": {
+          "type": "boolean"
+        },
+        "range": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "compose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "targetId",
+        "maxRows",
+        "transitions",
+        "creates"
+      ],
+      "properties": {
+        "targetId": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/wireType"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "Id"
+                },
+                "nullable": {
+                  "const": false
+                }
+              }
+            }
+          ]
+        },
+        "maxRows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "transitions": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/transition"
+          }
+        },
+        "creates": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/create"
+          }
+        }
+      }
+    },
+    "transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "on",
+        "defaultOn"
+      ],
+      "properties": {
+        "on": {
+          "oneOf": [
+            {
+              "const": [
+                "targets"
+              ]
+            },
+            {
+              "const": [
+                "targets",
+                "self"
+              ]
+            }
+          ]
+        },
+        "defaultOn": {
+          "const": "targets"
+        }
+      }
+    },
+    "create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fields"
+      ],
+      "properties": {
+        "fields": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/field"
+          }
+        }
+      }
+    },
+    "field": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/wireType"
+        },
+        {
+          "required": [
+            "required",
+            "databaseDefault",
+            "itemSources",
+            "constantAllowed"
+          ],
+          "properties": {
+            "required": {
+              "type": "boolean",
+              "description": "Required assignment in the existing local typed helper, not a deployment admission proof."
+            },
+            "databaseDefault": {
+              "type": "boolean",
+              "description": "Declared database default only; does not imply omission is permitted in the local compose sidecar."
+            },
+            "itemSources": {
+              "type": "object",
+              "description": "Exactly compatible declared item paths; the empty key is the root identity source.",
+              "additionalProperties": {
+                "$ref": "#/$defs/wireType"
+              }
+            },
+            "constantAllowed": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "nullable": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "required": {
+                "const": false
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "required": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
