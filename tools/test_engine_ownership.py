@@ -69,6 +69,22 @@ class EngineOwnershipTests(unittest.TestCase):
                 self.assertEqual(errors(cli, "aip-cli", poc_runtime=True), [])
                 self.assertTrue(errors(cli, "aip-cli"))
 
+    def test_originless_registry_entries_cannot_shadow_framework_owners(self):
+        for name in (*guard.OWNERS, "aip-protocol", "aip-service", "aip-runtime"):
+            for marker in ("", " (*)", " (proc-macro) (*)"):
+                with self.subTest(name=name, marker=marker):
+                    self.assertTrue(any("without a local origin" in item for item in errors(
+                        tree() + [f"{name} v9.0.0{marker}"]
+                    )))
+
+    def test_originless_poc_and_test_only_names_are_checked(self):
+        for name in (*guard.POC_COMPILER, *guard.TEST_ONLY, "aip-runtime"):
+            with self.subTest(name=name):
+                self.assertTrue(errors(tree() + [f"{name} v9.0.0"]))
+        self.assertEqual(errors(tree() + ["serde v2.0.0 (*)"]), [])
+        cli = tree("aip-cli") + [entry("aip-runtime", "crates/aip-runtime")]
+        self.assertTrue(errors(cli + ["aip-runtime v9.0.0"], "aip-cli", poc_runtime=True))
+
     def test_duplicate_wrong_owner_rejected(self):
         alias = next(iter(guard.OWNERS))
         self.assertTrue(errors(tree() + [entry(alias, f"spikes/{alias}")]))
@@ -177,6 +193,16 @@ class StaticEngineOwnershipTests(unittest.TestCase):
                     self.assertTrue(guard.check_static_tree("\n".join(lines + [bad]), scope, historical=historical))
                 self.assertTrue(guard.check_static_tree("\n".join(lines[1:]), scope, historical=historical))
 
+
+    def test_static_registry_framework_name_cannot_bypass_local_boundary(self):
+        scope = "spike-v5-sdk"
+        lines = [entry(scope, "engine/aip-codegen"), entry("spike-v1-fixture", "engine/aip-definition")]
+        for name in (*guard.OWNERS, *guard.POC_COMPILER, *guard.TEST_ONLY, "aip-protocol", "aip-runtime"):
+            with self.subTest(name=name):
+                self.assertTrue(any("without a local origin" in item for item in guard.check_static_tree(
+                    "\n".join(lines + [f"{name} v9.0.0 (proc-macro) (*)"]), scope
+                )))
+        self.assertEqual(guard.check_static_tree("\n".join(lines + ["serde_derive v1.0.0 (proc-macro)"]), scope), [])
 
     def test_codegen_has_no_sql_adapter_or_tokio_dependency(self):
         scope = "spike-v5-sdk"

@@ -38,12 +38,12 @@ def check_tree(output: str, scope: str = "aip-cli", *, poc_runtime: bool = False
     errors = []
     seen = {name: set() for name in (*OWNERS, "aip-protocol", "aip-runtime", scope)}
     for line in output.splitlines():
-        match = re.fullmatch(r"(\S+) v\S+ \((.+?)\)", tree_entry(line))
+        match = re.fullmatch(r"(\S+) v\S+(?: \((.+?)\))?", tree_entry(line))
         if not match:
             continue
         name, path = match.groups()
-        location = Path(path).resolve()
-        if any(location.is_relative_to(ROOT / directory) for directory in ("spikes", "prototype", "porting")):
+        location = Path(path).resolve() if path else None
+        if location is not None and any(location.is_relative_to(ROOT / directory) for directory in ("spikes", "prototype", "porting")):
             errors.append(f"historical runtime dependency: {name} at {location}")
         if name in TEST_ONLY:
             errors.append(f"test-only dependency entered normal/build graph: {name}")
@@ -51,8 +51,13 @@ def check_tree(output: str, scope: str = "aip-cli", *, poc_runtime: bool = False
             errors.append(f"PoC dependency entered product service graph: {name}")
         if name == "aip-runtime" and not poc_runtime:
             errors.append("PoC runtime entered graph without explicit poc-runtime feature")
+        # A registry entry has no filesystem origin. It must not silently
+        # shadow a required local owner, even when the local owner also occurs.
         if name in seen:
-            seen[name].add(location)
+            if location is None:
+                errors.append(f"{name}: required local identity also appears without a local origin")
+            else:
+                seen[name].add(location)
     for name, owner in OWNERS.items():
         expected = ROOT / "engine" / owner
         if seen[name] != {expected}:
@@ -84,6 +89,8 @@ def check_static_tree(output: str, scope: str, *, historical: bool = False) -> l
         name, path = match.groups()
         if name.startswith(("tokio", "postgres", "mysql", "mongodb", "redis")):
             errors.append(f"{scope}: static engine acquired runtime package {name}")
+        if name in (*OWNERS, "aip-protocol", "aip-runtime", *POC_COMPILER, *TEST_ONLY) and not path:
+            errors.append(f"{scope}: reserved framework package without a local origin: {name}")
         if path:
             location = Path(path).resolve()
             seen.setdefault(name, set()).add(location)
