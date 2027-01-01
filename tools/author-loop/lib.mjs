@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { markdownCell } from "./arguments.mjs";
+import { decodeAuthorJson, validateAuthorLedger } from "./ledger-contract.mjs";
 export { validateUsage } from "./arguments.mjs";
 
 export const LEDGER_VERSION = "aip-author-loop-ledger/1";
@@ -72,12 +73,11 @@ export function ledgerPath(workspace) {
 export function readLedger(workspace) {
   const path = ledgerPath(workspace);
   if (!existsSync(path)) throw new Error(`not an author-loop workspace: ${workspace}`);
-  const ledger = JSON.parse(readFileSync(path, "utf8"));
-  if (ledger.version !== LEDGER_VERSION) throw new Error("unknown ledger version");
-  return ledger;
+  return validateAuthorLedger(decodeAuthorJson(readFileSync(path, "utf8")), LEDGER_VERSION);
 }
 
 export function writeLedger(workspace, ledger) {
+  validateAuthorLedger(ledger, LEDGER_VERSION);
   const path = ledgerPath(workspace);
   const dir = mkdtempSync(join(dirname(path), "ledger-"));
   const temporary = join(dir, "ledger.json");

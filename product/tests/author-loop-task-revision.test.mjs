@@ -19,7 +19,7 @@ function fixture(oracleSource) {
   const trace = join(dir, "check.log");
   mkdirSync(join(task, "start"), { recursive: true });
   mkdirSync(support, { recursive: true });
-  for (const name of ["eval.mjs", "lib.mjs", "arguments.mjs"]) copyFileSync(join(root, "tools/author-loop", name), join(loop, name));
+  for (const name of ["eval.mjs", "lib.mjs", "arguments.mjs", "ledger-contract.mjs"]) copyFileSync(join(root, "tools/author-loop", name), join(loop, name));
   const sources = {
     "TASK.md": "# Record an instrument inspection\n",
     "start/app.aip": "actor principal\n",

@@ -19,6 +19,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { LEDGER_VERSION, captureTask, initialRevision, lineEdits, readLedger, renderComparison, sha256, summarize, validateUsage, verifyTaskRevision, withLedgerMutation, withRevisionSnapshot, writeLedger } from "./lib.mjs";
 
 import { parseAuthorArgs } from "./arguments.mjs";
+import { decodeAuthorJson } from "./ledger-contract.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const tasksDir = join(here, "tasks");
@@ -61,7 +62,7 @@ function checkRevision(path) {
   if (result.status !== 0) {
     let parsed;
     const raw = result.stderr?.trim() || result.stdout?.trim() || "";
-    try { parsed = JSON.parse(raw); } catch { return failed(raw.slice(0, 300) || "compiler check failed without diagnostics"); }
+    try { parsed = decodeAuthorJson(raw); } catch { return failed(raw.slice(0, 300) || "compiler check failed without diagnostics"); }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return failed("compiler check returned malformed diagnostics");
     const code = typeof parsed.code === "string" ? parsed.code : "CHECK_FAILED";
     const diagnostics = (Array.isArray(parsed.diagnostics) ? parsed.diagnostics : [])
@@ -72,7 +73,7 @@ function checkRevision(path) {
     }] };
   }
   let report;
-  try { report = JSON.parse(result.stdout); } catch { return failed("compiler check returned malformed success JSON"); }
+  try { report = decodeAuthorJson(result.stdout); } catch { return failed("compiler check returned malformed success JSON"); }
   if (!report || report.ok !== true || (report.advisories !== undefined && !Array.isArray(report.advisories))) {
     return failed("compiler check returned malformed success JSON");
   }

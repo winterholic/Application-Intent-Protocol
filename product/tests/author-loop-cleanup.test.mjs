@@ -18,7 +18,7 @@ test("a failed fixture teardown retains the evaluated revision, scenario counts 
     const trace = join(dir,"trace.jsonl");
     mkdirSync(join(task,"start"),{recursive:true});
     mkdirSync(support,{recursive:true});
-    for (const name of ["eval.mjs","lib.mjs","arguments.mjs"]) copyFileSync(join(root,"tools/author-loop",name),join(loop,name));
+    for (const name of ["eval.mjs","lib.mjs","arguments.mjs","ledger-contract.mjs"]) copyFileSync(join(root,"tools/author-loop",name),join(loop,name));
     writeFileSync(join(task,"TASK.md"),"# Independent parcel authoring orchestration fixture\n");
     const source = "actor principal\n";
     writeFileSync(join(task,"start/app.aip"),source);
