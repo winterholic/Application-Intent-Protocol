@@ -52,9 +52,12 @@ for(const wire of ["decimal","safe"])test("ordinary adoption plan source drift a
  const apply=digest=>aip("adopt-external",f.appPath,"--config",config,"--apply",digest);
  const id=n=>wire==="safe"?Number(n):String(n);
  const canonical=x=>{assert.equal(typeof x,wire==="safe"?"number":"string");return String(x);};
- let primary,created=false,attempted=false;
+ let primary,created=false,ownsDeployment=false;
  try{
   assert.equal(psql("SELECT count(*) FROM pg_namespace WHERE nspname IN ('"+src+"','"+schema+"','"+infra+"')"),"0");
+  // Arm cleanup only after the exact new namespaces have been proven absent.
+  // Unexpected planner side effects before ACK are still test-owned.
+  ownsDeployment=true;
   psql("BEGIN; CREATE SCHEMA "+src+"; CREATE TABLE "+src+".delivery_clerk(id bigint PRIMARY KEY); CREATE TABLE "+src+".delivery_lot(id bigint PRIMARY KEY,label text NOT NULL); CREATE TABLE "+src+".specimen_delivery(id bigserial PRIMARY KEY,lot_id bigint NOT NULL REFERENCES "+src+".delivery_lot(id),label text NOT NULL,accepted boolean NOT NULL); INSERT INTO "+src+".delivery_clerk(id) VALUES(1); INSERT INTO "+src+".delivery_lot(id,label) VALUES(1,'linen lot'); COMMIT;");
   created=true;
   writeFileSync(config,JSON.stringify(settings));
@@ -97,7 +100,6 @@ for(const wire of ["decimal","safe"])test("ordinary adoption plan source drift a
 
   // Existing exact ACK rule, not an authorization event. Deliberately
   // refuse the previous plan while current source remains untouched.
-  attempted=true;
   rejected("PLAN_CHANGED","adopt-external",f.appPath,"--config",config,"--apply",firstPlan.digest);
   absent();assert.deepEqual(structure(),changedStructure);assert.deepEqual(business(),initialRows);
   const approved=apply(fresh.digest);
@@ -168,9 +170,13 @@ print(json.dumps({"replayed":r["replayed"]}))
   assert.equal(psql("SELECT count(*) FROM "+infra+".aip_audit"),"2");
   console.log(JSON.stringify({wire,old:firstPlan.digest,current:fresh.digest,structure:fresh.structureDigest,marker,initialRows,finalRows,receipts:receipts(),replayed:true}));
  }finally{
-  await primary?.stop();
-  if(attempted)psql("DROP SCHEMA IF EXISTS "+schema+" CASCADE; DROP SCHEMA IF EXISTS "+infra+" CASCADE");
-  if(created)psql("DROP SCHEMA "+src+" CASCADE");
-  await f.stop();
+  try{await primary?.stop();}
+  finally{
+   try{if(ownsDeployment)psql("DROP SCHEMA IF EXISTS "+schema+" CASCADE; DROP SCHEMA IF EXISTS "+infra+" CASCADE");}
+   finally{
+    try{if(created)psql("DROP SCHEMA "+src+" CASCADE");}
+    finally{await f.stop();}
+   }
+  }
  }
 });
