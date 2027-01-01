@@ -284,12 +284,8 @@ async fn native_host_replans_failfast_before_remaining_admissions() {
     assert_eq!(replay["run"]["id"], id);
     assert_eq!(replay, accepted);
     assert!(replay["run"].get("replayed").is_none(), "internal trigger receipt is not a wire field");
-    let admitted: i64 = f
-        .db
-        .query_one(&format!("SELECT count(*) FROM {}.aip_jobs WHERE idempotency_key=$1", f.schema), &[&"deferred-native"])
-        .await
-        .unwrap()
-        .get(0);
+    let admitted: i64 =
+        f.db.query_one(&format!("SELECT count(*) FROM {}.aip_jobs WHERE idempotency_key=$1", f.schema), &[&"deferred-native"]).await.unwrap().get(0);
     assert_eq!(admitted, 1);
     let mut mismatch = request.clone();
     mismatch["delayMs"] = json!(2001);

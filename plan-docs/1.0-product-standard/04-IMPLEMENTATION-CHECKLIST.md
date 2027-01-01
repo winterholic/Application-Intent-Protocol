@@ -74,7 +74,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| DEFAULT-01 | P0 | 공통 해석 모델 | 생략/명시/null, 병합/교체/상속, 보안 하한을 명시 | 기본/부분 변경/충돌/알 수 없는 키 시험 | BASELINE_REVIEW |
+| DEFAULT-01 | P0 | 공통 해석 모델 | 생략/명시/null, 병합/교체/상속, 보안 하한을 명시 | 기본/부분 변경/충돌/알 수 없는 키 시험 | IN_PROGRESS |
 | DEFAULT-02 | P0 | 정책 재사용 | 동일 정책을 리소스·동작 간 참조, 불필요한 복제 방지 | 두 도메인 및 다경로 조합 시험 | BASELINE_REVIEW |
 | DEFAULT-03 | P0 | 최종 설정 가시성 | default와 override의 최종 의미/출처 조회, 비밀 redaction | CLI machine output 및 docs parity | BASELINE_REVIEW |
 | DEFAULT-04 | P0 | 기본값 변경 호환 | 기본값의 버전·변경 영향·보안 정책을 검증 | 구·신 설정 동작 차이 및 거부 시험 | BASELINE_REVIEW |
@@ -90,7 +90,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | DATA-03 | P0 | 계산과 집계 | 조건부 집계, 계산 필드 및 그룹화의 대표 실제 요구 충족 | 값·null·overflow·권한·DB oracle | BASELINE_REVIEW |
 | DATA-04 | P0 | 내부 전용 create | 공개 create 없이 허용된 업무/extension에서 생성, 공개 경로 거부 | 각 applicable ingress/SDK/job/worker 경로 검증 | BASELINE_REVIEW |
 | DATA-05 | P0 | 참조 사용 정책 | 참조 가능성·읽기 가시성의 의미를 분리하거나 안전한 대안 확정 | 권한 변화, 비가시 대상, 다중 tenant 시험 | BASELINE_REVIEW |
-| DATA-06 | P0 | 복합 원자 쓰기 | bundle/compose/upsert의 typed 결과·잠금·멱등·실패 계약 | 동시성·rollback·실DB | BASELINE_REVIEW |
+| DATA-06 | P0 | 복합 원자 쓰기 | bundle/compose/upsert의 typed 결과·잠금·멱등·실패 계약 | 동시성·rollback·실DB | IN_PROGRESS |
 | DATA-07 | P1 | 시간 및 검색 | 업무 timezone, 기간, 검색 언어·랭킹 등 선언 요구 | DST/경계·검색 oracle | BASELINE_REVIEW |
 | DATA-08 | P1 | bulk 처리 선택 | 원자와 부분 성공의 명시적 계약, 제한·오류·회복 | 실DB 혼합 성공·실패·재시도 | BASELINE_REVIEW |
 
@@ -123,9 +123,9 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| HTTP-01 | P0 | REST ingress | method/path와 기존 operation 연결; 별도 앱 업무 코드 없이 처리 | native wire/REST 의미 동등성 | BASELINE_REVIEW |
-| HTTP-02 | P0 | typed mapping·response | path/query/body/result/status/header 및 표준 오류의 선언 변경 | 실제 HTTP 정상/거부/경계 | BASELINE_REVIEW |
-| HTTP-03 | P0 | 공통 요청 정책 | CORS/rate limit/trace/검증 및 필요한 제한 hook 재사용 | 교차 route의 정책 차이·우회 없음 | BASELINE_REVIEW |
+| HTTP-01 | P0 | REST ingress | method/path와 기존 operation 연결; 별도 앱 업무 코드 없이 처리 | native wire/REST 의미 동등성 | IN_PROGRESS |
+| HTTP-02 | P0 | typed mapping·response | path/query/body/result/status/header 및 표준 오류의 선언 변경 | 실제 HTTP 정상/거부/경계 | IN_PROGRESS |
+| HTTP-03 | P0 | 공통 요청 정책 | CORS/rate limit/trace/검증 및 필요한 제한 hook 재사용 | 교차 route의 정책 차이·우회 없음 | IN_PROGRESS |
 | HTTP-04 | P0 | webhook 응답 모델 | 기존 async 유지, 필요한 sync 응답·실패·중복 정책 선택 | 실제 HTTP 및 durable 경계 | BASELINE_REVIEW |
 | HTTP-05 | P0 | multipart/binary | 파일 입력·메타데이터·제한을 typed contract에 연결 | 실제 streaming/크기/거부 시험 | BASELINE_REVIEW |
 | HTTP-06 | P0 | OpenAPI | REST 선언에서 schema 생성하고 실제 wire와 일치 | 계약 검증 및 독립 client 소비 | BASELINE_REVIEW |
@@ -140,7 +140,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | BIZ-01 | P0 | 조건·분기 | 기존 동작을 typed 조건과 중간 결과로 재사용; 일반 분기에 extension 강제하지 않음 | 두 도메인 및 오류/권한·정적 거부 | BASELINE_REVIEW |
 | BIZ-02 | P0 | bounded 반복 | 목록·일괄 처리에 실행 상한 및 실패 의미 | 경계/부분 실패/동시성 검증 | BASELINE_REVIEW |
 | BIZ-03 | P0 | 재사용 업무 규칙 | 읽기·쓰기·job에서 하나의 규칙과 typed 업무 오류 | 규칙 변경 1곳 및 다경로 회귀 | BASELINE_REVIEW |
-| BIZ-04 | P0 | transaction 경계 | 일반 원자 조합·격리·충돌·재시도 의미 통일; 특수 제어의 필요성 재평가 | 실DB 복합 업무 및 rollback | BASELINE_REVIEW |
+| BIZ-04 | P0 | transaction 경계 | 일반 원자 조합·격리·충돌·재시도 의미 통일; 특수 제어의 필요성 재평가 | 실DB 복합 업무 및 rollback | IN_PROGRESS |
 
 ### FLOW — 업무 워크플로
 
@@ -148,7 +148,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| FLOW-01 | P0 | 선언형 지속 조합 | 기존 graph·wait·signal을 업무 동작·조건과 결합 | 재시작 후 지속 실행/실패 | BASELINE_REVIEW |
+| FLOW-01 | P0 | 선언형 지속 조합 | 기존 graph·wait·signal을 업무 동작·조건과 결합 | 재시작 후 지속 실행/실패 | IN_PROGRESS |
 | FLOW-02 | P0 | 보상·Saga | 재사용 가능한 실패·보상 계약; 외부 효과의 불확실성 보존 | 중단·중복·부분 완료·대사 | BASELINE_REVIEW |
 | FLOW-03 | P1 | 승인 패턴 | quorum·반려·기한·재할당을 재사용 가능한 조합으로 표현 | 담당 변경·동시 승인·재시작 | BASELINE_REVIEW |
 | FLOW-04 | P1 | 업무 변경 | 진행 중 workflow 정의 변경의 호환·버전·운영 처리 | 구/신 실행 및 migration 시나리오 | BASELINE_REVIEW |
@@ -159,8 +159,8 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| JOB-01 | P0 | Job 수명 및 공정성 | queue/priority/lease/cancel/budget/recovery 통합 | 부하·재시작·취소·동시 실행 | BASELINE_REVIEW |
-| JOB-02 | P0 | 재시도·DLQ | 조건·backoff·횟수·오류 분류 및 대사; 기존 UNKNOWN 보장 유지 | 실패/재시도·중복·미확정 효과 | BASELINE_REVIEW |
+| JOB-01 | P0 | Job 수명 및 공정성 | queue/priority/lease/cancel/budget/recovery 통합 | 부하·재시작·취소·동시 실행 | IN_PROGRESS |
+| JOB-02 | P0 | 재시도·DLQ | 조건·backoff·횟수·오류 분류 및 대사; 기존 UNKNOWN 보장 유지 | 실패/재시도·중복·미확정 효과 | IN_PROGRESS |
 | JOB-03 | P1 | Scheduler | cron/timezone/misfire/동시 실행 정책 및 시간 기반 전이 | DST·다중 인스턴스·재시작 | BASELINE_REVIEW |
 | JOB-04 | P1 | 장기 운영 비용 | retention/cleanup/index·queue depth·메모리/FD 안정성 | 대량 데이터 및 soak | BASELINE_REVIEW |
 
@@ -235,8 +235,8 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| AI-01 | P0 | 기능 탐색 | 지원/선택/실험 여부·문법·기본값·필요 인프라의 기계 판독 탐색 | 새 agent가 없는 문법을 발명하지 않고 사용 | BASELINE_REVIEW |
-| AI-02 | P0 | 진단 및 수정 | parse/semantic/preflight/runtime 오류의 원인·수정 안내 | 대표 잘못된 선언과 독립 agent 수정 | BASELINE_REVIEW |
+| AI-01 | P0 | 기능 탐색 | 지원/선택/실험 여부·문법·기본값·필요 인프라의 기계 판독 탐색 | 새 agent가 없는 문법을 발명하지 않고 사용 | IN_PROGRESS |
+| AI-02 | P0 | 진단 및 수정 | parse/semantic/preflight/runtime 오류의 원인·수정 안내 | 대표 잘못된 선언과 독립 agent 수정 | IN_PROGRESS |
 | AI-03 | P1 | 의미 diff·실행 계획 | 변경 영향·최종 권한·비용·호환의 조회 가능성 | 변경 시나리오 및 redaction | BASELINE_REVIEW |
 | AI-04 | P0 | 독립 AI 구현 일관성 | 서로 다른 모델 계열 및 세션에서 같은 요구의 의미 수렴 | 고정 조건 반복·raw evidence | BASELINE_REVIEW |
 
@@ -249,7 +249,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | DX-01 | P0 | 최초 설치·실행 | 빈 환경에서 공식 문서로 제품 시작·인증·SDK 호출 | 독립 소비자 clean install | IN_PROGRESS |
 | DX-02 | P1 | 개발 테스트 | 시드·격리·시간 제어·reset의 개발 전용 계약 | 운영 접근 거부 및 재현 시험 | BASELINE_REVIEW |
 | DX-03 | P0 | 문서 정본 | 지원/문법/SDK/CLI·예제가 actual behavior와 일치 | 문서 snippet·schema·catalog 대조 | IN_PROGRESS |
-| DX-04 | P1 | 작은 사용 예 | 기본→변형→조합→확장을 일관된 범용 예제로 설명 | 독립 사용자 최초 구현 및 변경 | BASELINE_REVIEW |
+| DX-04 | P1 | 작은 사용 예 | 기본→변형→조합→확장을 일관된 범용 예제로 설명 | 독립 사용자 최초 구현 및 변경 | IN_PROGRESS |
 
 ### OPS — 운영 및 이행
 
@@ -416,6 +416,10 @@ RC-05: RC-01 RC-02 RC-03 RC-04 BENCH-05 AI-04
 - [RC-01/PHI-03 기존 126개 → 신규 ID 대응표](evidence/RC-01-crosswalk.md)
 
 위 5개 항목은 조사 진행 상태이지 수용 완료가 아니다. 남은 검증을 수행해 독립 review 후에만 DONE으로 바꾼다.
+
+## 2027-01-02 통합 기능 증거
+
+- [선언형 복합 쓰기·DB 기본값·예약 워크플로·네이티브 REST·AI 작성 도구 통합 검증](evidence/PRODUCT-capability-batch-2027-01-02.md): 실제 제품 경로의 부분 수용 증거. 관련 12개 항목은 구현 및 검증 진행 중(IN_PROGRESS)이며, 전체 수용 조건/선행 계약/출시 게이트가 남아 있다. 기존 DONE, 103개 분모와 P0 우선순위는 변경하지 않는다.
 
 ## 증거 장부 양식
 
