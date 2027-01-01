@@ -542,14 +542,18 @@ fn compose_section(facts: &Value, resource: &str, rf: &Value, wire: IdWire) -> O
             }),
         );
     }
-    Some(json!({
+    let mut section = json!({
         "idInput": id_type(facts, resource, wire),
         "idOutput": id_type(facts, resource, wire),
         "maxRows": cp["bulkMaxRows"].as_i64().unwrap_or(1),
         "transitions": sorted_strings(cp["transitions"].as_array().into_iter().flatten()),
         "self": !cp["selfRow"].is_null(),
         "creates": creates,
-    }))
+    });
+    if cp["patchTransitions"].is_object() {
+        section["patchTransitions"] = super::compose_patch_descriptors(facts, rf, wire);
+    }
+    Some(section)
 }
 
 fn extension_section(facts: &Value, wire: IdWire, kind: &str, effect: &str) -> BTreeMap<String, Map<String, Value>> {

@@ -2097,16 +2097,40 @@ impl<'a> Ctx<'a> {
                     self.reject_hidden_reads(scope, &r.name, "compose의 sameScope", c.span);
                 }
                 let mut trs = BTreeSet::new();
+                let mut patch_transitions = Map::new();
                 for (t, sp) in &c.transitions {
                     if !r.transitions.iter().any(|x| &x.name == t) {
                         self.d("DEF.UNKNOWN_SYMBOL", format!("compose 전이 `{t}` 없음"), *sp);
                     }
-                    if r.transitions.iter().any(|x| &x.name == t && (!x.patch.is_empty() || !x.expect.is_empty() || !x.input.is_empty())) {
-                        self.d(
-                            "DEF.UNSUPPORTED",
-                            "compose의 전이 단계는 patch/expect/input 입력을 제공하지 않는다. 이 전이는 bundle.apply로 묶는다",
-                            *sp,
-                        );
+                    if let Some(transition) = r.transitions.iter().find(|x| &x.name == t) {
+                        if !transition.patch.is_empty() || !transition.expect.is_empty() || !transition.input.is_empty() {
+                            // Newly admitted steps explicitly name a patch transition in compose
+                            // and already expose ordinary id-target apply. Never infer broader
+                            // input/expect/effect, reference, protected-field or self authority.
+                            let normalized = &o["transitions"][t];
+                            let exposure = &o["exposeApply"][t];
+                            let patch = &normalized["patch"];
+                            let plain = patch.as_array().is_some_and(|fields| !fields.is_empty() && fields.iter().all(|name| {
+                                let Some(name) = name.as_str() else { return false };
+                                let field = &o["fields"][name];
+                                name != "id"
+                                    && field["encrypted"].is_null()
+                                    && !r.field_read.iter().any(|(hidden, _, _)| hidden == name)
+                                    && field["ty"].as_str().is_some_and(crate::contract_metadata::compose_patch_scalar)
+                            }));
+                            let public_id = exposure["target"].as_array().is_some_and(|targets| targets.iter().any(|target| target == "id"))
+                                && exposure["internal"] == false && exposure["targetAccess"].is_null();
+                            if plain && public_id && transition.expect.is_empty() && transition.input.is_empty()
+                                && transition.effects.is_empty() && !transition.delete && transition.to.is_empty() {
+                                patch_transitions.insert(t.clone(), patch.clone());
+                            } else {
+                                self.d(
+                                    "DEF.UNSUPPORTED",
+                                    "compose의 전이 단계는 patch/expect/input 입력을 제공하지 않는다. 이 전이는 bundle.apply로 묶는다",
+                                    *sp,
+                                );
+                            }
+                        }
                     }
                     if r.expose_apply.iter().any(|x| &x.transition == t && x.internal) {
                         self.d("DEF.UNSUPPORTED", "compose는 internal 전이를 부를 수 없다(compose는 공개 호출이다)", *sp);
@@ -2171,7 +2195,11 @@ impl<'a> Ctx<'a> {
                         json!({ "actorField": a, "by": by })
                     }
                 };
-                json!({ "bulkMaxRows": c.bulk, "sameScope": scope, "transitions": trs, "creates": creates, "selfRow": self_row })
+                let mut compose = json!({ "bulkMaxRows": c.bulk, "sameScope": scope, "transitions": trs, "creates": creates, "selfRow": self_row });
+                if !patch_transitions.is_empty() {
+                    compose["patchTransitions"] = Value::Object(patch_transitions);
+                }
+                compose
             }
         };
         o.insert("exposeCompose".into(), cp);

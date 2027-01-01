@@ -80,6 +80,30 @@ pub(super) fn validate_transition_step(facts: &Value, res: &str, transition: &st
     Ok(())
 }
 
+/// A newly declared patch step must remain a normal public id-target apply.
+pub(super) fn validate_patch_step<'a>(facts: &'a Value, res: &str, transition: &str) -> Result<&'a Value, Reject> {
+    let rf = &facts["resources"][res];
+    let t = &rf["transitions"][transition];
+    let ex = &rf["exposeApply"][transition];
+    let declared = &rf["exposeCompose"]["patchTransitions"][transition];
+    let fields = declared.as_array().ok_or_else(|| bad("compose patch declaration missing"))?;
+    if declared != &t["patch"] || fields.is_empty() || t.get("expect").is_some() || t.get("input").is_some()
+        || t["delete"] == true || !t["effects"].as_array().is_some_and(Vec::is_empty)
+        || !t["to"].as_object().is_some_and(serde_json::Map::is_empty)
+        || ex["internal"] != false || !ex["target"].as_array().is_some_and(|targets| targets.iter().any(|target| target == "id"))
+        || !ex["targetAccess"].is_null()
+        || !fields.iter().all(|name| {
+            let Some(name) = name.as_str() else { return false };
+            let field = &rf["fields"][name];
+            name != "id" && field["encrypted"].is_null() && rf["fieldRead"][name].is_null()
+                && field["ty"].as_str().is_some_and(spike_v1_fixture::contract_metadata::compose_patch_scalar)
+        })
+    {
+        return rej("WIRE.BAD_VALUE", "compose patch requires declared ordinary scalar public apply");
+    }
+    Ok(ex)
+}
+
 /// Invoke only after the step policies have been evaluated. Do not expose
 /// the scope comparison ahead of transactional authorization.
 pub fn validate_scope(contract: &Value, scopes: &[Option<String>]) -> Result<(), Reject> {

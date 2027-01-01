@@ -232,6 +232,21 @@ pub fn create_contract_descriptors(facts: &Value, wire: IdWire) -> Value {
     Value::Object(items)
 }
 
+/// The optional descriptor only exists for newly admitted patch-bearing
+/// composition declarations; old default catalog and binding bytes stay frozen.
+fn compose_patch_descriptors(facts: &Value, rf: &Value, wire: IdWire) -> Value {
+    Value::Object(
+        rf["exposeCompose"]["patchTransitions"].as_object().into_iter().flatten().map(|(transition, fields)| {
+            let descriptors: serde_json::Map<String, Value> = fields.as_array().into_iter().flatten().filter_map(Value::as_str).map(|field| {
+                let fd = &rf["fields"][field];
+                let ty = canonical::parse(facts, fd["ty"].as_str().unwrap_or(""));
+                (field.to_owned(), canonical::typed_with_range(&ty, wire, Some(&fd["range"])))
+            }).collect();
+            (transition.clone(), Value::Object(descriptors))
+        }).collect()
+    )
+}
+
 /// Local author projection of the generated compose type. No policy expressions.
 pub fn compose_contract_descriptors(facts: &Value, wire: IdWire) -> Value {
     let mut items = serde_json::Map::new();
@@ -261,15 +276,16 @@ pub fn compose_contract_descriptors(facts: &Value, wire: IdWire) -> Value {
             );
         }
         let input = if wire == IdWire::Legacy { "string".to_owned() } else { format!("Id<\"{resource}\">") };
-        items.insert(
-            resource.clone(),
-            serde_json::json!({
-                "idInput":input,"idOutput":format!("Id<\"{resource}\">"),
-                "maxRows":cp["bulkMaxRows"].as_i64().unwrap_or(1),
-                "transitions":cp["transitions"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>(),
-                "self":!cp["selfRow"].is_null(),"creates":creates
-            }),
-        );
+        let mut descriptor = serde_json::json!({
+            "idInput":input,"idOutput":format!("Id<\"{resource}\">"),
+            "maxRows":cp["bulkMaxRows"].as_i64().unwrap_or(1),
+            "transitions":cp["transitions"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>(),
+            "self":!cp["selfRow"].is_null(),"creates":creates
+        });
+        if cp["patchTransitions"].is_object() {
+            descriptor["patchTransitions"] = compose_patch_descriptors(facts, rf, wire);
+        }
+        items.insert(resource.clone(), descriptor);
     }
     Value::Object(items)
 }
@@ -350,9 +366,19 @@ fn push_write_contract(s: &mut String, facts: &Value, wire: IdWire) {
                 ));
             }
             let self_row = !cp["selfRow"].is_null();
+            let patch = cp["patchTransitions"].as_object().map(|steps| {
+                let fields = steps.iter().map(|(transition, fields)| {
+                    let values = fields.as_array().into_iter().flatten().filter_map(Value::as_str).map(|field| {
+                        let ty = resources[res.as_str()]["fields"][field]["ty"].as_str().unwrap_or("");
+                        format!("{field:?}: {};", canonical::parse(facts, ty).ts())
+                    }).collect::<Vec<_>>().join(" ");
+                    format!("{transition:?}: {{ {values} }}")
+                }).collect::<Vec<_>>().join("; ");
+                format!("; patchTransitions: {{ {fields} }}")
+            }).unwrap_or_default();
             writeln!(
                 s,
-                "  \"{res}\": {{ idInput: {input}; idOutput: Id<\"{res}\">; maxRows: {}; transitions: {transitions}; self: {self_row}; creates: {{ {} }} }};",
+                "  \"{res}\": {{ idInput: {input}; idOutput: Id<\"{res}\">; maxRows: {}; transitions: {transitions}; self: {self_row}; creates: {{ {} }}{patch} }};",
                 cp["bulkMaxRows"].as_i64().unwrap_or(1),
                 creates_ts.join("; ")
             )

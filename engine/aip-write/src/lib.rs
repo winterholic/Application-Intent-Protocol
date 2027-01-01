@@ -2329,7 +2329,7 @@ fn validate_target_access_allow(ex: &Value, transition: &Value, request_target: 
     Ok(true)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ApplyInput {
     pub values: Vec<(String, Src)>,
     pub expected: Vec<(String, Src)>,
@@ -3208,7 +3208,7 @@ fn bundle_reference_locks<'a>(facts: &Value, plan: &[OpPlan<'a>], knobs: &Knobs)
     for (index, op) in plan.iter().enumerate().skip(first_create + 1) {
         if let Some(composed) = &op.compose {
             let transitions: Vec<&str> =
-                composed.steps.iter().filter_map(|step| if let Step::Tr(transition, _) = step { Some(*transition) } else { None }).collect();
+                composed.steps.iter().filter_map(Step::transition_name).collect();
             let lock = row_lock(facts, composed.res, &transitions);
             for id in &composed.ids {
                 reserve(&mut locks.rows, (composed.res, *id), index, lock);
@@ -3243,7 +3243,7 @@ fn bundle_target_rows<'a>(facts: &Value, plan: &[OpPlan<'a>]) -> BTreeMap<(&'a s
     for op in plan {
         if let Some(composed) = &op.compose {
             let transitions: Vec<&str> =
-                composed.steps.iter().filter_map(|step| if let Step::Tr(transition, _) = step { Some(*transition) } else { None }).collect();
+                composed.steps.iter().filter_map(Step::transition_name).collect();
             let lock = row_lock(facts, composed.res, &transitions);
             for id in &composed.ids {
                 add((composed.res, *id), lock);
@@ -3397,7 +3397,12 @@ pub fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Resul
     for st in steps {
         let m = st.as_object().ok_or(bad("단계는 객체"))?;
         if let Some(t) = m.get("transition").and_then(Value::as_str) {
-            keys(m, &["transition", "on"], "transition 단계")?;
+            let declared_patch = cp["patchTransitions"].get(t).is_some();
+            if declared_patch {
+                keys(m, &["transition", "on", "values"], "transition 단계")?;
+            } else {
+                keys(m, &["transition", "on"], "transition 단계")?;
+            }
             let on_self = match m.get("on") {
                 None => false,
                 Some(Value::String(on)) if on == "targets" => false,
@@ -3413,10 +3418,24 @@ pub fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Resul
             if facts["resources"][res]["exposeApply"][t]["internal"] == true {
                 return rej("WIRE.NOT_EXPOSED", format!("`{res}.{t}`는 공개된 쓰기 동작이 아님"));
             }
-            // A compose step carries no parameters. Refuse at planning time,
-            // before locking targets or executing an earlier step.
-            composite::validate_transition_step(facts, res, t)?;
-            plan.push(Step::Tr(t, on_self));
+            // Legacy parameterless steps keep exactly the old admission.
+            // The new explicit patch declaration validates ordinary apply
+            // values and its own target bound before any row is locked.
+            if declared_patch {
+                if on_self {
+                    return rej("WIRE.STEP_NOT_ALLOWED", "compose patch steps apply only to explicit targets");
+                }
+                let exposure = composite::validate_patch_step(facts, res, t)?;
+                let step_bulk = exposure["bulkMaxRows"].as_i64().filter(|limit| *limit > 0).ok_or_else(|| bad("compose patch target bound missing"))?;
+                if ids.len() as i64 > step_bulk {
+                    return rej("WIRE.BULK_LIMIT", "compose patch target count exceeds exposed apply bound");
+                }
+                let input = apply_input(facts, res, t, m, wire)?;
+                plan.push(Step::Patch(t, input));
+            } else {
+                composite::validate_transition_step(facts, res, t)?;
+                plan.push(Step::Tr(t, on_self));
+            }
         } else {
             keys(m, &["create", "values"], "create 단계")?;
             let target = m.get("create").and_then(Value::as_str).unwrap_or("");
@@ -3475,7 +3494,17 @@ pub struct ComposePlan<'a> {
 
 pub enum Step<'a> {
     Tr(&'a str, bool),
+    Patch(&'a str, ApplyInput),
     Create(&'a str, Vec<(String, Value, Option<Value>)>),
+}
+
+impl<'a> Step<'a> {
+    pub fn transition_name(&self) -> Option<&'a str> {
+        match self {
+            Self::Tr(transition, _) | Self::Patch(transition, _) => Some(*transition),
+            Self::Create(..) => None,
+        }
+    }
 }
 
 async fn compose_once(
@@ -3575,8 +3604,10 @@ async fn compose_exec(
     let cp: &Value = cp;
     if knobs.seal.is_some() {
         for step in &plan.steps {
-            if let Step::Tr(transition, _) = step {
-                sealed::reject_sealed_assignments(facts, res, transition, None)?;
+            match step {
+                Step::Tr(transition, _) => sealed::reject_sealed_assignments(facts, res, transition, None)?,
+                Step::Patch(transition, input) => sealed::reject_sealed_assignments(facts, res, transition, Some(input))?,
+                Step::Create(..) => {}
             }
         }
     }
@@ -3591,7 +3622,7 @@ async fn compose_exec(
         let scope =
             if cp["sameScope"].is_null() { "NULL::text".into() } else { format!("({})::text", cx.value(&cp["sameScope"], &env).map_err(internal)?) };
         let p = cx.params.bind(Some(id_array(ids)), id_array_cast(facts, res));
-        let step_transitions: Vec<&str> = plan.steps.iter().filter_map(|step| if let Step::Tr(t, _) = step { Some(*t) } else { None }).collect();
+        let step_transitions: Vec<&str> = plan.steps.iter().filter_map(Step::transition_name).collect();
         let sql = format!(
             "SELECT t.id, {scope} FROM {} t WHERE t.id = ANY({p}) AND {vis} ORDER BY t.id{}",
             table(res),
@@ -3639,6 +3670,12 @@ async fn compose_exec(
                     effects(tx, facts, res, t, &j.change, &effect_targets, &decided, knobs, None).await?;
                 }
                 out.applied.push(Applied { changed: j.change, unchanged: j.unchanged });
+            }
+            Step::Patch(transition, input) => {
+                let exposure = composite::validate_patch_step(facts, res, transition)?;
+                let prepared = PreparedApply { res, tr: transition, ex: exposure, input: input.clone(), target_access_allow: false };
+                let target = TargetSpec::Ids(ids.clone());
+                out.applied.push(execute_prepared_apply(tx, facts, &prepared, &target, caller, knobs).await?);
             }
             Step::Create(target, vals) => {
                 for id in ids {
