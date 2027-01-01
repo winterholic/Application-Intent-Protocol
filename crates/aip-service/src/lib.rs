@@ -5761,9 +5761,12 @@ mod binding_generation_tests {
 
     #[test]
     fn local_read_explanation_is_not_an_execution_or_authorization_result() {
-        let source = include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip");
+        // Local plan analysis needs only a neutral, declared read surface.
+        let source = "actor principal resource Observatory { \
+            fields { id: Id; label: Text(1..60) } rows read when true \
+            expose read { select id, label; sort id; budget { rows 8; depth 1; deadline 2s; cost 1000 } } }";
         let facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).unwrap().execution;
-        let request = json!({"read":"Recruitment","select":["id"],"limit":1});
+        let request = json!({"read":"Observatory","select":["id"],"limit":1});
         let report = explain_read(&facts, &request, Wire::Decimal, None, "2026-12-06T00:00:00Z", false).unwrap();
         assert_eq!(report["executed"], false);
         assert_eq!(report["authorizationChecked"], false);
