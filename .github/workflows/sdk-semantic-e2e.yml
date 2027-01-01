@@ -124,6 +124,7 @@ jobs:
           product/tests/ordinary-managed-domain-composition-native.test.mjs
           product/tests/ordinary-deferred-calibration-handoff-native.test.mjs
           product/tests/ordinary-cross-profile-capacity-native.test.mjs
+          product/tests/ordinary-bounded-many-effect-native.test.mjs
           product/tests/ordinary-exact-numeric-workflow-native.test.mjs
           product/tests/ordinary-pg-decimal-adoption-domain-native.test.mjs
           product/tests/ordinary-read-only-json-adoption-native.test.mjs

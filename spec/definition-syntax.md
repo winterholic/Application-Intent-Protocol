@@ -184,7 +184,7 @@
 | 키 | 형태 | 뜻 |
 |---|---|---|
 | `create` | `create R { f = v }` | 같은 트랜잭션에서 행을 만든다 |
-| `update` | `update R where f = v { g = w }  \|  update many R maxRows N where f = v { g = w }` | 같은 트랜잭션에서 다른 행을 바꾼다. many는 maxRows(1~1000)와 부모 참조 조건이 필요하다 |
+| `update` | `update R [when condition] where f = v { g = w }  \|  update many R maxRows N [when condition] where f = v { g = w }` | 같은 트랜잭션에서 다른 행을 바꾼다. many는 maxRows(1~1000)와 부모 참조 조건이 필요하고, 한 효과의 전체 대상 행 수에 상한을 적용한다. 여러 부모의 대상 행을 합쳐 상한을 넘으면 WIRE.EFFECT_TARGET_MISSING으로 전체 쓰기가 취소된다. many는 대상 행이 0개일 때도 성공할 수 있다. `when` 조건은 부모의 전이 전 상태에서 평가하고 조건을 만족하는 부모만 효과를 실행한다. 조건부 update의 값 식에 쓰는 부모의 필드도 전이 전 값을 읽는다. |
 | `latest` | `latest R row where condition order by row.created select row.field [otherwise fallback]` | update 값 또는 대상 일치 조건에서 서버가 고른 최신 행의 필드를 사용한다. 대상 조건은 선택 행이 없으면 일치하지 않아 단일 대상 효과가 전체 전이를 거부하며, 필수 필드 대입의 NULL 제한은 그대로다. 선택 부재까지 보호하도록 SERIALIZABLE을 요구한다. 정렬은 Int·Decimal·날짜/시각·참조 필드만 허용하며 NULL 마지막·내림차순이고 동률은 id 내림차순이다. 행이 없으면 NULL 또는 같은 타입의 `otherwise`를 쓰며, 선택한 행의 필드가 NULL이면 그 NULL을 보존한다. 갱신 대상 resource를 다시 조회할 수 없고 field-read로 가린 값도 사용할 수 없다 |
 | `delete` | `delete R where f = v  \|  delete many R maxRows N where f = v` | 같은 트랜잭션에서 다른 행을 물리 삭제한다. many는 maxRows(1~1000)와 부모 참조 조건이 필요하다 |
 | `notify` | `notify actorRef "topic"` | 알림. 대상은 actor 타입 참조여야 한다 |
