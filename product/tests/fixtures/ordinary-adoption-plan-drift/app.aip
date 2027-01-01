@@ -1,0 +1,26 @@
+resource DeliveryClerk { fields { id: Id } }
+actor DeliveryClerk
+
+resource DeliveryLot {
+ fields { id: Id; label: Text }
+ rows read when true
+}
+
+resource SpecimenDelivery {
+ fields {
+  id: Id
+  lot: DeliveryLot
+  label: Text
+  accepted: Bool
+ }
+ rows read when true
+ expose create { allow true; fields lot,label,accepted }
+ transition revise { from true; allow true; patch label,accepted }
+ expose apply revise { target id; bulk maxRows 1 }
+ expose read {
+  select id,lot,label,accepted
+  refIds lot
+  sort id
+  budget { rows 12; depth 1; deadline 2s; cost 2000 }
+ }
+}
