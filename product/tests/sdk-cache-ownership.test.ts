@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
+import {cpSync, existsSync, mkdtempSync, rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {fileURLToPath, pathToFileURL} from "node:url";
 import {createCache} from "../sdk/engine/cache.ts";
+import {freezeDataTree as freezeOwnedDataTree} from "../sdk/engine/owned-data.ts";
+import {freezeDataTree as freezeViaTransport} from "../sdk/transport/json-validation.ts";
 import {connect as connectRaw} from "../sdk/transport/transport.ts";
 import {connect as connectTyped} from "../sdk/index.ts";
 test("formal cache snapshots nested result trees and separates each caller",async()=>{
@@ -128,4 +134,40 @@ test("ordinary read protocol errors never populate another member ordering",asyn
  assert.equal((await client.read(b)).cached,false);
  assert.equal((await client.read(a)).cached,true);
  assert.equal(reads,2);
+});
+
+
+test("formal cache engine owns data snapshots without a transport implementation",async()=>{
+ const root=mkdtempSync(join(tmpdir(),"aip-sdk-engine-only-"));
+ try{
+  cpSync(fileURLToPath(new URL("../sdk/engine/",import.meta.url)),join(root,"engine"),{recursive:true});
+  assert.equal(existsSync(join(root,"transport")),false);
+  const isolated=await import(pathToFileURL(join(root,"engine/cache.ts")).href) as typeof import("../sdk/engine/cache.ts");
+  const cache=isolated.createCache({now:()=>0});
+  const source={nested:{values:[{label:"before"}]}};
+  const fetch=async()=>({rows:[source],deps:["Fixture"],maxAgeMs:1000});
+  const query={read:"Fixture",select:["nested"]};
+  const first=await cache.read(query,fetch);
+  source.nested.values[0].label="after";
+  const second=await cache.read(query,fetch);
+  assert.deepEqual(first.rows,[{nested:{values:[{label:"before"}]}}]);
+  assert.deepEqual(second.rows,first.rows);
+  assert.notEqual(second.rows,first.rows);
+  const row=second.rows[0] as typeof source;
+  assert.ok(Object.isFrozen(row.nested.values[0]));
+  assert.equal(existsSync(join(root,"transport")),false);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+
+test("shared data ownership retains the old transport function identity",()=>{
+ assert.equal(freezeViaTransport,freezeOwnedDataTree);
+ const nested=Object.freeze({items:[{label:"owned"}]});
+ const bytes=new Uint8Array([1,2]);
+ const tree={nested,bytes};
+ assert.equal(freezeOwnedDataTree(tree),tree);
+ assert.ok(Object.isFrozen(tree));
+ assert.ok(Object.isFrozen(nested.items));
+ assert.ok(Object.isFrozen(nested.items[0]));
+ assert.equal(Object.isFrozen(bytes),false);
 });

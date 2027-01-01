@@ -1,5 +1,5 @@
 // SDK 캐시 런타임(실험). 서버가 준 읽기 deps와 쓰기 태그로 무효화한다.
-import { freezeDataTree } from "../transport/json-validation.ts";
+import { freezeDataTree } from "./owned-data.ts";
 export type WriteOutcome = { status: "ok"; changed: string[] } | { status: "unknown" };
 type ReadResult = { rows: unknown[]; deps: string[]; maxAgeMs?: number };
 type Entry = { rows: readonly unknown[]; deps: string[]; expiresAt: number; readOrder: number };
