@@ -100,8 +100,8 @@ async fn a_workflow_is_one_idempotent_unclaimable_parent_with_one_row_per_step()
     let other = h.store.start(&mut conn, start("k", json!({"urls":["b"]})), &spec()).await;
     assert!(matches!(other, Err(Error::IdempotencyConflict)), "a different request under the key is a conflict: {other:?}");
     let mut delayed = start("k2", json!({}));
-    delayed.delay_ms = 1;
-    assert!(matches!(h.store.start(&mut conn, delayed, &spec()).await, Err(Error::InvalidRun)), "a workflow has no delay");
+    delayed.delay_ms = spec().expire_ms;
+    assert!(matches!(h.store.start(&mut conn, delayed, &spec()).await, Err(Error::InvalidRun)), "a delay cannot consume the whole workflow expiry");
 
     let steps = h.store.steps(&mut conn, &first.id, "owner-1").await.unwrap().unwrap();
     assert_eq!(
@@ -263,4 +263,80 @@ async fn mysql_workflow_replay_sees_committed_duplicate_after_repeatable_read_sn
     let count: Option<u64> = other.query_first(format!("SELECT COUNT(*) FROM {META}.aip_workflow_steps")).await.unwrap();
     assert_eq!(count, Some(2));
     assert!(h.jobs.claim(&mut other, "worker").await.unwrap().is_none());
+}
+
+#[tokio::test]
+#[ignore = "live: needs a run-owned MySQL 8.4 or MariaDB 11.4 fixture (AIP_TEST_MYSQL_URL / AIP_TEST_JOBS_URL)"]
+async fn deferred_workflow_preserves_acceptance_expiry_and_delay_identity_across_connections() {
+    let h = Harness::new().await;
+    let mut conn = h.conn().await;
+    let mut delayed = start("deferred", json!({"urls":[]}));
+    delayed.delay_ms = 2_000;
+    let run = h.store.start(&mut conn, delayed, &spec()).await.unwrap();
+    assert_eq!(run.state, "RUNNING");
+    assert!(!run.replayed);
+    let mut replay = start("deferred", json!({"urls":[]}));
+    replay.delay_ms = 2_000;
+    let replayed = h.store.start(&mut conn, replay, &spec()).await.unwrap();
+    assert_eq!(replayed.id, run.id);
+    assert!(replayed.replayed);
+    let mut mismatch = start("deferred", json!({"urls":[]}));
+    mismatch.delay_ms = 2_001;
+    assert!(matches!(h.store.start(&mut conn, mismatch, &spec()).await, Err(Error::IdempotencyConflict)));
+    let schedule: Option<(i64,i64,i64,i64,i64)> = conn.exec_first(format!(
+        "SELECT j.initial_delay_ms,j.next_run_at=w.next_check_at,j.next_run_at>UTC_TIMESTAMP(6),j.run_deadline>j.next_run_at,abs(TIMESTAMPDIFF(MICROSECOND,j.next_run_at,j.run_deadline)-3598000000)<10000 FROM {META}.aip_jobs j JOIN {META}.aip_workflows w ON w.run_id=j.id WHERE j.id=?"
+    ), (&run.id,)).await.unwrap();
+    assert_eq!(schedule, Some((2_000,1,1,1,1)));
+    assert!(h.jobs.claim(&mut conn, "worker-delay").await.unwrap().is_none());
+    assert!(!h.store.any_due(&mut conn).await.unwrap());
+    assert!(h.store.lock_due(&mut conn).await.unwrap().is_none());
+    assert_eq!(h.store.record_signal(&mut conn, &run.id, "approval", "early", &json!({"approved":true}), 9).await.unwrap(), SignalOutcome::NotOpen);
+    h.store.wake(&mut conn, &run.id).await.unwrap();
+    let mut second = h.conn().await;
+    assert!(!h.store.any_due(&mut second).await.unwrap());
+    assert!(h.store.lock_due(&mut second).await.unwrap().is_none());
+    tokio::time::sleep(std::time::Duration::from_millis(2_050)).await;
+    second.query_drop("START TRANSACTION").await.unwrap();
+    let due = h.store.lock_due(&mut second).await.unwrap().expect("due after actual persisted delay");
+    assert_eq!(due.run_id, run.id);
+    assert!(!due.parent_expired);
+    assert!(h.store.snapshot(&mut second, &run.id).await.unwrap().iter().all(|step| step.state == "PENDING"));
+    second.query_drop("ROLLBACK").await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "live: needs a run-owned MySQL 8.4 or MariaDB 11.4 fixture (AIP_TEST_MYSQL_URL / AIP_TEST_JOBS_URL)"]
+async fn delayed_cancel_wakes_immediately_and_failed_pass_backoff_does_not_stall_another_instance() {
+    let h = Harness::new().await;
+    let mut conn = h.conn().await;
+    let mut delayed = start("cancel-before-start", json!({"urls":[]}));
+    delayed.delay_ms = 60_000;
+    let cancelled = h.store.start(&mut conn, delayed, &spec()).await.unwrap().id;
+    conn.query_drop("START TRANSACTION").await.unwrap();
+    assert_eq!(h.jobs.cancel(&mut conn, &cancelled, "owner-1").await.unwrap().unwrap().state, "CANCEL_REQUESTED");
+    h.store.wake(&mut conn, &cancelled).await.unwrap();
+    conn.query_drop("COMMIT").await.unwrap();
+    let mut coordinator = h.conn().await;
+    coordinator.query_drop("START TRANSACTION").await.unwrap();
+    let due = h.store.lock_due(&mut coordinator).await.unwrap().unwrap();
+    assert_eq!((due.run_id.as_str(), due.parent_state.as_str()), (cancelled.as_str(), "CANCEL_REQUESTED"));
+    assert!(h.store.snapshot(&mut coordinator, &cancelled).await.unwrap().iter().all(|step| step.state == "PENDING"));
+    coordinator.query_drop("SAVEPOINT aip_test_failed_pass").await.unwrap();
+    h.store.open_wait(&mut coordinator, &cancelled, "approval", 60_000).await.unwrap();
+    coordinator.query_drop("ROLLBACK TO SAVEPOINT aip_test_failed_pass").await.unwrap();
+    coordinator.query_drop("RELEASE SAVEPOINT aip_test_failed_pass").await.unwrap();
+    h.store.defer_failed_pass(&mut coordinator, &cancelled).await.unwrap();
+    coordinator.query_drop("COMMIT").await.unwrap();
+    assert!(h.store.snapshot(&mut conn, &cancelled).await.unwrap().iter().all(|step| step.state == "PENDING"));
+    let other = h.store.start(&mut conn, start("other", json!({"urls":[]})), &spec()).await.unwrap().id;
+    coordinator.query_drop("START TRANSACTION").await.unwrap();
+    assert_eq!(h.store.lock_due(&mut coordinator).await.unwrap().unwrap().run_id, other);
+    h.store.finish(&mut coordinator, &other, &Finish::Cancelled).await.unwrap();
+    coordinator.query_drop("COMMIT").await.unwrap();
+    h.store.wake(&mut conn, &cancelled).await.unwrap();
+    coordinator.query_drop("START TRANSACTION").await.unwrap();
+    assert_eq!(h.store.lock_due(&mut coordinator).await.unwrap().unwrap().run_id, cancelled);
+    h.store.finish(&mut coordinator, &cancelled, &Finish::Cancelled).await.unwrap();
+    coordinator.query_drop("COMMIT").await.unwrap();
+    assert_eq!(h.jobs.status(&mut conn, &cancelled, "owner-1").await.unwrap().unwrap().state, "CANCELLED");
 }

@@ -609,10 +609,9 @@ async fn submit(
     // The trace of the request that enqueues, and that request's span, so the run's span can be its child.
     let trace_id = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate).job_value();
     if let Some(spec) = workflows::spec_of(facts, name) {
-        // A workflow has no attempt to delay or retry; its steps carry their own policy.
-        if delay != 0 {
-            return Err("WIRE.BAD_VALUE");
-        }
+        // A workflow is never a worker attempt. Its existing delayMs defers
+        // the coordinator's first eligible pass within the compiled expiry.
+        aip_execution::durable_admission::validate_workflow_delay(delay, spec.expire_ms).map_err(store_error)?;
         return aip_execution::workflow::Store::new(s)
             .map_err(store_error)?
             .start(
@@ -630,7 +629,7 @@ async fn submit(
                     timeout_ms: spec.expire_ms,
                     max_attempts: 1,
                     ttl_ms: 86_400_000,
-                    delay_ms: 0,
+                    delay_ms: delay,
                     trace_id: Some(trace_id),
                 },
                 &spec,

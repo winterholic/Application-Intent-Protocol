@@ -1027,10 +1027,8 @@ impl MysqlJobs {
         }
         let trace = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate).job_value();
         if let Some(spec) = aip_execution::workflow::Spec::from_facts(&self.facts["operations"][name]) {
-            // A workflow has no attempt to delay or retry; its steps carry their own policy.
-            if delay != 0 {
-                return Err("WIRE.BAD_VALUE");
-            }
+            // Defer only the first coordinator pass, never the children or expiry budget.
+            aip_execution::durable_admission::validate_workflow_delay(delay, spec.expire_ms).map_err(store_error)?;
             return self
                 .workflow_store()?
                 .start(
@@ -1048,7 +1046,7 @@ impl MysqlJobs {
                         timeout_ms: spec.expire_ms,
                         max_attempts: 1,
                         ttl_ms: 86_400_000,
-                        delay_ms: 0,
+                        delay_ms: delay,
                         trace_id: Some(trace),
                     },
                     &spec,

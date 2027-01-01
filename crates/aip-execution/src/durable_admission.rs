@@ -88,10 +88,19 @@ pub fn prepare_job(new: &NewRun) -> Result<PreparedDocument, Error> {
 /// Parent jobs take implementation and deadline from the compiled workflow Spec.
 pub fn prepare_workflow(new: &NewRun) -> Result<PreparedDocument, Error> {
     validate_run_identity(new)?;
-    if new.delay_ms != 0 {
+    if !(0..=JOB_MAX_TIMEOUT_MS).contains(&new.delay_ms) {
         return Err(Error::InvalidRun);
     }
     document_text(&new.input, JOB_MAX_PAYLOAD_BYTES).map(document).map_err(run_error)
+}
+
+/// A deferred workflow consumes its existing expiry budget from acceptance.
+/// The delay uses the existing job envelope bound and cannot exhaust that budget.
+pub fn validate_workflow_delay(delay_ms: i64, expiry_ms: i64) -> Result<(), Error> {
+    if !(0..=JOB_MAX_TIMEOUT_MS).contains(&delay_ms) || delay_ms >= expiry_ms {
+        return Err(Error::InvalidRun);
+    }
+    Ok(())
 }
 
 pub fn prepare_job_output(output: &Value) -> Result<String, Error> {
