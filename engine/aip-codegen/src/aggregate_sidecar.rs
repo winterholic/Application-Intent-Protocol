@@ -236,7 +236,7 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, lang: Languag
             writeln!(out,"AGGREGATE_SIDECAR_VERSION = {VERSION:?}\nCONTRACT_FINGERPRINT = {fingerprint:?}\nif _binding.CONTRACT_FINGERPRINT != CONTRACT_FINGERPRINT:\n    raise ValueError(\"Aggregate sidecar and binding fingerprint differ\")").unwrap();
             out.push_str(&body);
             if !int_cases.is_empty() || !decimal_cases.is_empty() {
-                out.push_str("\ndef _request_name(request: object, names: list[str]) -> str:\n    if type(request) is not dict or any(type(key) is not str or key not in (\"aggregate\", \"input\", \"filter\") for key in request) or \"aggregate\" not in request or type(request[\"aggregate\"]) is not str or request[\"aggregate\"] not in names:\n        raise AipError(\"WIRE.BAD_VALUE\", \"Invalid declared aggregate request\")\n    return cast(str, request[\"aggregate\"])\n");
+                out.push_str("\ndef _request_name(request: object, names: list[str]) -> str:\n    if type(request) is not dict or any(type(key) is not str or key not in (\"aggregate\", \"input\", \"filter\") for key in request) or \"aggregate\" not in request or type(request[\"aggregate\"]) is not str or request[\"aggregate\"] not in names:\n        raise AipError(\"WIRE.BAD_VALUE\", \"Invalid declared aggregate request\")\n    return request[\"aggregate\"]\n");
             }
             if !integer_expectations.is_empty() {
                 writeln!(out, "_INTEGER_EXPECTATIONS: dict[str, str] = {{{}}}", integer_expectations.join(", ")).unwrap();
