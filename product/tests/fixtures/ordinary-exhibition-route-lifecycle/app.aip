@@ -1,0 +1,31 @@
+resource ExhibitionKeeper { fields { id: Id } }
+actor ExhibitionKeeper
+
+resource ExhibitRoute {
+  fields { id: Id; label: Text(1..60) }
+  rows read when true
+}
+
+resource ExhibitStop {
+  fields {
+    id: Id
+    route: ExhibitRoute
+    ordinal: Int(1..100)
+    label: Text(1..80)
+    detail: Text(1..100)
+  }
+  rows read when true
+  unique route,ordinal
+  expose create { allow true; fields route,ordinal,label,detail }
+  transition revise { from true; allow true; patch ordinal,label,detail }
+  transition remove { from true; allow true; delete }
+  expose apply revise { target id; bulk maxRows 1 }
+  expose apply remove { target id; bulk maxRows 1 }
+  expose read {
+    select id,route,ordinal,label,detail
+    refIds route
+    filter route.eq
+    sort ordinal,id
+    budget { rows 12; depth 1; deadline 2s; cost 2000; cursor }
+  }
+}
