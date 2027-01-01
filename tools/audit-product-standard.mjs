@@ -32,9 +32,24 @@ function audit({check,cross,matrix}){
   let edges=0;
   for(const [id,deps] of graph)for(const dep of deps){edges++;if(!tasks.has(dep))fail("unknown dependency: "+id+" -> "+dep);else if(tasks.get(id)?.[1]==="P0"&&tasks.get(dep)[1]!=="P0")fail("P0 depends on non-P0: "+id+" -> "+dep);}
   const seen=new Set(),active=new Set();function visit(id){if(active.has(id)){fail("dependency cycle at "+id);return;}if(seen.has(id))return;active.add(id);for(const dep of graph.get(id)||[])if(graph.has(dep))visit(dep);active.delete(id);seen.add(id);}for(const id of graph.keys())visit(id);
-  const items=[...tasks].map(([id,row])=>({id,priority:row[1],status:row[5],title:row[2],acceptance:row[3],verification:row[4],historicalIds:reverse.get(id),dependencies:graph.get(id)||[],unacceptedDependencies:(graph.get(id)||[]).filter(dep=>tasks.get(dep)?.[5]!=="DONE")}));
+  // Traverse with a visited set even when the structural input is invalid;
+  // cycles and unknown IDs are reported above, not allowed to hang diagnostics.
+  const transitiveUnaccepted=id=>{
+    const seen=new Set([id]),pending=[...(graph.get(id)||[])],out=[];
+    while(pending.length){
+      const dep=pending.pop();
+      if(seen.has(dep))continue;
+      seen.add(dep);
+      if(!tasks.has(dep))continue;
+      if(tasks.get(dep)[5]!=="DONE")out.push(dep);
+      for(const ancestor of graph.get(dep)||[])pending.push(ancestor);
+    }
+    return out.sort();
+  };
+  const items=[...tasks].map(([id,row])=>({id,priority:row[1],status:row[5],title:row[2],acceptance:row[3],verification:row[4],historicalIds:reverse.get(id),dependencies:graph.get(id)||[],unacceptedDependencies:(graph.get(id)||[]).filter(dep=>tasks.get(dep)?.[5]!=="DONE"),transitiveUnacceptedDependencies:transitiveUnaccepted(id)}));
   const declaredDoneWithUnacceptedDependencies=items.filter(item=>item.status==="DONE"&&item.unacceptedDependencies.length).map(({id,unacceptedDependencies})=>({id,unacceptedDependencies}));
-  return {errors,summary:{newTasks:tasks.size,oldTasks:historical.size,mappedOld:mappings.size,unmappedNew:unmapped,graphNodes:graph.size,graphEdges:edges,priorityCounts,statusCounts,p0Counts,p0NotDeclaredDone:(priorityCounts.P0||0)-(p0Counts.DONE||0),declaredDoneWithUnacceptedDependencies},items};
+  const declaredDoneWithTransitiveUnacceptedDependencies=items.filter(item=>item.status==="DONE"&&item.transitiveUnacceptedDependencies.length).map(({id,transitiveUnacceptedDependencies})=>({id,unacceptedDependencies:transitiveUnacceptedDependencies}));
+  return {errors,summary:{newTasks:tasks.size,oldTasks:historical.size,mappedOld:mappings.size,unmappedNew:unmapped,graphNodes:graph.size,graphEdges:edges,priorityCounts,statusCounts,p0Counts,p0NotDeclaredDone:(priorityCounts.P0||0)-(p0Counts.DONE||0),declaredDoneWithUnacceptedDependencies,declaredDoneWithTransitiveUnacceptedDependencies},items};
 }
 function controls(inputs){
   const baseline=audit(inputs);if(baseline.errors.length)throw Error(JSON.stringify(baseline.errors));
@@ -59,7 +74,13 @@ function controls(inputs){
   if(conflict.errors.length||!conflict.summary.declaredDoneWithUnacceptedDependencies.some(item=>item.id==="PHI-03"&&item.unacceptedDependencies.includes("RC-01")))throw Error("DONE dependency conflict not reported");
   const cleared=audit({...inputs,check:setStatus(conflictCheck,"PHI-03","IN_PROGRESS")});
   if(cleared.errors.length||cleared.summary.declaredDoneWithUnacceptedDependencies.some(item=>item.id==="PHI-03"))throw Error("resolved declared conflict still reported");
-  return [...cases.map(x=>x[0]),"declared DONE dependency conflict","cleared declared conflict"];
+  const chainCheck=setStatus(setStatus(setStatus(inputs.check,"CLEAN-01","IN_PROGRESS"),"CLEAN-02","DONE"),"CLEAN-03","DONE");
+  const chain=audit({...inputs,check:chainCheck});
+  const indirect=chain.items.find(item=>item.id==="CLEAN-03");
+  if(chain.errors.length||indirect.unacceptedDependencies.length||indirect.transitiveUnacceptedDependencies.join(",")!=="CLEAN-01"||!chain.summary.declaredDoneWithTransitiveUnacceptedDependencies.some(item=>item.id==="CLEAN-03"&&item.unacceptedDependencies.join(",")==="CLEAN-01"))throw Error("indirect DONE dependency conflict not reported");
+  const accepted=audit({...inputs,check:setStatus(chainCheck,"CLEAN-01","DONE")});
+  if(accepted.errors.length||accepted.summary.declaredDoneWithTransitiveUnacceptedDependencies.some(item=>["CLEAN-02","CLEAN-03"].includes(item.id)))throw Error("resolved transitive conflict still reported");
+  return [...cases.map(x=>x[0]),"declared DONE dependency conflict","cleared declared conflict","indirect DONE dependency conflict","cleared indirect conflict"];
 }
 const root=fileURLToPath(new URL('../',import.meta.url));
 const paths={
@@ -74,5 +95,5 @@ const result=audit(inputs);
 if(flags.includes('--self-test')&&!result.errors.length)result.controlsPassed=controls(inputs).length;
 if(flags.includes('--json'))console.log(JSON.stringify(result,null,2));else{console.log(JSON.stringify(result.summary,null,2));if(result.controlsPassed!==undefined)console.log('Negative controls passed:',result.controlsPassed);for(const e of result.errors)console.error(e);}
 const requireConsistent=flags.includes('--require-no-done-dependency-conflicts');
-if(requireConsistent&&result.summary.declaredDoneWithUnacceptedDependencies.length)console.error('Declared DONE items have unaccepted dependencies; this is not an acceptance or release verdict.');
-process.exitCode=result.errors.length||(requireConsistent&&result.summary.declaredDoneWithUnacceptedDependencies.length)?1:0;
+if(requireConsistent&&result.summary.declaredDoneWithTransitiveUnacceptedDependencies.length)console.error('Declared DONE items have direct or transitive unaccepted dependencies; this is not an acceptance or release verdict.');
+process.exitCode=result.errors.length||(requireConsistent&&result.summary.declaredDoneWithTransitiveUnacceptedDependencies.length)?1:0;
