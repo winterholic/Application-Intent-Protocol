@@ -697,6 +697,65 @@ test("bundle builder closes after callback and rejects asynchronous partial bund
   assert.equal(requests, 0);
 });
 
+test("bundle rejects genuine async callbacks across realms without dispatch and keeps synchronous returns", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  const { runInNewContext } = await import("node:vm");
+  for (const wire of ["safe-number-v13", "decimal-string-v13"] as const) {
+    const calls: {path:string; body:unknown}[] = [];
+    const client = connect("https://aip.invalid", "old", {...readBinding,idWire:wire}, async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      calls.push({path,body:JSON.parse(String(init?.body))});
+      if (path === "/session") return sessionReply();
+      return new Response(JSON.stringify(ok({applied:[],created:[{resource:"Order",id:wire === "safe-number-v13" ? 1 : "1"}],tags:[]})));
+    }) as any;
+    const values = {qty:1};
+    let resolvePause!: () => void;
+    const pause = new Promise<void>(resolve => { resolvePause = resolve; });
+    const foreign = (code:string) => runInNewContext(code, {values,pause});
+    const callbacks = [
+      async (b:any) => { b.create("Order",values); },
+      foreign('(async b => { b.create("Order",values); })'),
+      foreign('(async b => { b.create("Order",values); throw new Error("foreign refusal"); })'),
+      foreign('(async b => { b.create("Order",values); await pause; b.create("Line",values); })'),
+    ];
+    for (const [index, callback] of callbacks.entries()) {
+      let admitted:any;
+      let returned:Promise<unknown> | undefined;
+      await assert.rejects(client.bundle((b:any) => {
+        admitted = b;
+        returned = callback(b);
+        return returned;
+      }, {key:"async-builder",retries:0}), {code:"CLIENT.PROTOCOL_ERROR"});
+      assert.throws(() => admitted.create("Line",values), {code:"CLIENT.PROTOCOL_ERROR"});
+      assert.deepEqual(calls, []);
+      assert.deepEqual(client.pending(), []);
+      // A rejected result is already observed by the SDK before this test
+      // awaits it. Pending continuations also see the closed builder.
+      if (index === callbacks.length - 1) resolvePause();
+      await returned!.then(() => {}, () => {});
+    }
+    // Do not observe this returned rejection in the test: the builder must
+    // own that observation, and node:test would report an unhandled rejection.
+    await assert.rejects(client.bundle(foreign('(async b => { b.create("Order",values); throw new Error("unobserved foreign refusal"); })'),
+      {key:"unobserved",retries:0}), {code:"CLIENT.PROTOCOL_ERROR"});
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, []);
+    let access = 0;
+    const synchronous = { get then() { access++; return () => {}; } };
+    const foreignSync = foreign('(b => { b.create("Order",values); return 5; })');
+    assert.equal((await client.bundle(foreignSync, {key:"foreign-sync",retries:0})).ok, true);
+    assert.equal((await client.bundle((b:any) => { b.create("Order",values); return synchronous; }, {key:"sync-return",retries:0})).ok, true);
+    assert.equal((await client.bundle({atomic:[{create:"Order",values}]}, {key:"raw",retries:0})).ok, true);
+    assert.equal(access, 0);
+    assert.deepEqual(calls.map(c => c.path), ["/session","/apply","/apply","/apply"]);
+    assert.deepEqual(calls.filter(c => c.path === "/apply").map(c => c.body), [
+      {key:"foreign-sync",request:{atomic:[{create:"Order",values}]}},
+      {key:"sync-return",request:{atomic:[{create:"Order",values}]}},
+      {key:"raw",request:{atomic:[{create:"Order",values}]}},
+    ]);
+  }
+});
+
 test("bundle snapshots each admitted operation and preserves valid same-builder references", async () => {
   const { connect } = await import("../../../product/sdk/index.ts");
   let dispatched: unknown;

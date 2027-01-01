@@ -128,10 +128,21 @@ function buildBundle<A extends ApplyContractShape<A>, Cr extends CreateContractS
     const result: unknown = build(builder as unknown as BundleBuilder<A, Cr, Cp>);
     // A void callback can still be async in TypeScript. Reject it instead of
     // sending only the synchronous prefix; observe a later rejection.
-    if (result instanceof Promise) {
-      void result.catch(() => {});
-      fail("Bundle builder callback must be synchronous");
+    let asynchronous = result instanceof Promise;
+    if (asynchronous) {
+      void (result as Promise<unknown>).catch(() => {});
+    } else {
+      // instanceof is realm-local. Ask the native Promise intrinsic to
+      // observe a genuine foreign Promise's rejection as well, without
+      // reading or calling an arbitrary returned object's then property.
+      try {
+        void Promise.prototype.then.call(result, undefined, () => {});
+        asynchronous = true;
+      } catch {
+        // Ordinary synchronous return values are not Promise receivers.
+      }
     }
+    if (asynchronous) fail("Bundle builder callback must be synchronous");
     if (ops.length === 0) fail("묶음에 연산이 하나는 있어야 한다");
   } finally {
     open = false;
