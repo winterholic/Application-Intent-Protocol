@@ -4,7 +4,7 @@ function taskMetadata(item) {
   return {title:item.title,acceptance:item.acceptance,verification:item.verification};
 }
 function taskMap(records) {
-  return Object.fromEntries(records.map(row=>[row.id,{title:row.title,acceptance:row.acceptance,verification:row.verification,priority:row.priority,status:row.status,lane:row.lane,group:row.group,dependencies:row.dependencies,acceptanceBlockedBy:row.acceptanceBlockedBy,upstreamHardBlockers:row.upstreamHardBlockers}]));
+  return Object.fromEntries(records.map(row=>[row.id,{title:row.title,acceptance:row.acceptance,verification:row.verification,priority:row.priority,status:row.status,lane:row.lane,group:row.group,dependencies:row.dependencies,historicalIds:row.historicalIds,acceptanceBlockedBy:row.acceptanceBlockedBy,upstreamHardBlockers:row.upstreamHardBlockers,rootOutstandingPrerequisites:row.rootOutstandingPrerequisites,downstreamOpenP0:row.downstreamOpenP0,acceptanceDependenciesSatisfied:row.acceptanceDependenciesSatisfied}]));
 }
 
 export function buildQueue(audit) {
@@ -65,12 +65,13 @@ export function buildQueue(audit) {
   const records = [...byId.values()].map(item=>{
     const upstream = [...ancestors(item.id)].sort();
     const outstanding = upstream.filter(id=>byId.get(id).status!=="DONE");
+    const rootOutstandingPrerequisites = outstanding.filter(id=>[...ancestors(id)].every(ancestor=>byId.get(ancestor).status==="DONE"));
     const hardBlockers = outstanding.filter(id=>["blocked","deferred"].includes(lanes[byId.get(id).status]));
     const impact = [...descendants(item.id)].filter(id=>byId.get(id).priority==="P0" && byId.get(id).status!=="DONE").length;
     return {
       id:item.id, ...taskMetadata(item), priority:item.priority, status:item.status, lane:lanes[item.status], group:groupFor(item.id),
       dependencies:[...item.dependencies].sort(), historicalIds:[...(item.historicalIds??[])].sort(),
-      acceptanceBlockedBy:outstanding, upstreamHardBlockers:hardBlockers, downstreamOpenP0:impact,
+      acceptanceBlockedBy:outstanding, upstreamHardBlockers:hardBlockers, rootOutstandingPrerequisites, downstreamOpenP0:impact,
       acceptanceDependenciesSatisfied:outstanding.length===0,
     };
   });
@@ -90,12 +91,17 @@ export function buildQueue(audit) {
   const byLane = Object.fromEntries(Object.values(lanes).map(lane=>[lane,0]));
   for (const row of records) byLane[row.lane]++;
   const openP0 = records.filter(row=>row.priority==="P0" && row.status!=="DONE").map(row=>row.id);
+  const workFrontier = {
+    dependencyReady:actionable.filter(row=>row.acceptanceDependenciesSatisfied).map(row=>row.id),
+    investigateInParallel:actionable.filter(row=>!row.acceptanceDependenciesSatisfied).map(row=>row.id),
+    rootPrerequisites:records.filter(row=>row.status!=="DONE"&&row.acceptanceDependenciesSatisfied&&row.downstreamOpenP0>0).map(row=>({id:row.id,lane:row.lane,status:row.status,downstreamOpenP0:row.downstreamOpenP0})),
+  };
   return {
     disclaimer:"Planning only; dependency readiness is not product acceptance. No state or release approval is granted.",
     taskCount:records.length, byLane, openP0, releaseBlockedByP0:openP0.length>0,
     completedWithOutstandingPrerequisites:records.filter(row=>row.lane==="done"&&!row.acceptanceDependenciesSatisfied).map(row=>({id:row.id,blockedBy:row.acceptanceBlockedBy})),
     reviewCandidates:actionable.filter(row=>row.lane==="independent-review"&&row.acceptanceDependenciesSatisfied).map(row=>row.id),
     blocked:records.filter(row=>["blocked","deferred"].includes(row.lane)).map(row=>({id:row.id,status:row.status})),
-    batches,items:records,taskMap:taskMap(records),
+    workFrontier,batches,items:records,taskMap:taskMap(records),
   };
 }
