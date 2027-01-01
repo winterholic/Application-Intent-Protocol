@@ -76,7 +76,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | --- | --- | --- | --- | --- | --- |
 | DEFAULT-01 | P0 | 공통 해석 모델 | 생략/명시/null, 병합/교체/상속, 보안 하한을 명시 | 기본/부분 변경/충돌/알 수 없는 키 시험 | IN_PROGRESS |
 | DEFAULT-02 | P0 | 정책 재사용 | 동일 정책을 리소스·동작 간 참조, 불필요한 복제 방지 | 두 도메인 및 다경로 조합 시험 | BASELINE_REVIEW |
-| DEFAULT-03 | P0 | 최종 설정 가시성 | default와 override의 최종 의미/출처 조회, 비밀 redaction | CLI machine output 및 docs parity | BASELINE_REVIEW |
+| DEFAULT-03 | P0 | 최종 설정 가시성 | default와 override의 최종 의미/출처 조회, 비밀 redaction | CLI machine output 및 docs parity | IN_PROGRESS |
 | DEFAULT-04 | P0 | 기본값 변경 호환 | 기본값의 버전·변경 영향·보안 정책을 검증 | 구·신 설정 동작 차이 및 거부 시험 | BASELINE_REVIEW |
 
 ### DATA — 데이터·영속성
@@ -128,7 +128,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | HTTP-03 | P0 | 공통 요청 정책 | CORS/rate limit/trace/검증 및 필요한 제한 hook 재사용 | 교차 route의 정책 차이·우회 없음 | IN_PROGRESS |
 | HTTP-04 | P0 | webhook 응답 모델 | 기존 async 유지, 필요한 sync 응답·실패·중복 정책 선택 | 실제 HTTP 및 durable 경계 | BASELINE_REVIEW |
 | HTTP-05 | P0 | multipart/binary | 파일 입력·메타데이터·제한을 typed contract에 연결 | 실제 streaming/크기/거부 시험 | BASELINE_REVIEW |
-| HTTP-06 | P0 | OpenAPI | REST 선언에서 schema 생성하고 실제 wire와 일치 | 계약 검증 및 독립 client 소비 | BASELINE_REVIEW |
+| HTTP-06 | P0 | OpenAPI | REST 선언에서 schema 생성하고 실제 wire와 일치 | 계약 검증 및 독립 client 소비 | IN_PROGRESS |
 | HTTP-07 | P2 | 특수 프로토콜 경계 | gRPC 등 별도 요구를 adapter로 수용 가능한 구조 검토 | 설계 및 대표 feasibility, 미지원 명시 | BASELINE_REVIEW |
 
 ### BIZ — 비즈니스 선언
@@ -161,7 +161,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | --- | --- | --- | --- | --- | --- |
 | JOB-01 | P0 | Job 수명 및 공정성 | queue/priority/lease/cancel/budget/recovery 통합 | 부하·재시작·취소·동시 실행 | IN_PROGRESS |
 | JOB-02 | P0 | 재시도·DLQ | 조건·backoff·횟수·오류 분류 및 대사; 기존 UNKNOWN 보장 유지 | 실패/재시도·중복·미확정 효과 | IN_PROGRESS |
-| JOB-03 | P1 | Scheduler | cron/timezone/misfire/동시 실행 정책 및 시간 기반 전이 | DST·다중 인스턴스·재시작 | BASELINE_REVIEW |
+| JOB-03 | P1 | Scheduler | cron/timezone/misfire/동시 실행 정책 및 시간 기반 전이 | DST·다중 인스턴스·재시작 | IN_PROGRESS |
 | JOB-04 | P1 | 장기 운영 비용 | retention/cleanup/index·queue depth·메모리/FD 안정성 | 대량 데이터 및 soak | BASELINE_REVIEW |
 
 ### CACHE — 캐싱
@@ -227,7 +227,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | SDK-01 | P0 | 생성 타입 수정 | Time/Url never 등 알려진 서버/TS/Python 불일치 해소 | 실제 설치 SDK roundtrip·negative typecheck | IN_PROGRESS |
 | SDK-02 | P0 | 언어 간 의미 동등 | read/write/job/file/event/stream의 적용 범위와 오류·재시도 일치 | 실서버 TS/Python 대조 | IN_PROGRESS |
 | SDK-03 | P0 | 기존 계약과 지문 | canonical/legacy fingerprint 호환 및 의미 변화 분석 | golden, replay, upgrade 검증 | IN_PROGRESS |
-| SDK-04 | P1 | 구/신 client 공존 | 계약 버전 정책과 점진적 배포의 안전한 대안 확정 | 두 버전 실제 호출·권한/변경 시험 | BASELINE_REVIEW |
+| SDK-04 | P1 | 구/신 client 공존 | 계약 버전 정책과 점진적 배포의 안전한 대안 확정 | 두 버전 실제 호출·권한/변경 시험 | IN_PROGRESS |
 
 ### AI — AI-native 경험
 
@@ -237,7 +237,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | --- | --- | --- | --- | --- | --- |
 | AI-01 | P0 | 기능 탐색 | 지원/선택/실험 여부·문법·기본값·필요 인프라의 기계 판독 탐색 | 새 agent가 없는 문법을 발명하지 않고 사용 | IN_PROGRESS |
 | AI-02 | P0 | 진단 및 수정 | parse/semantic/preflight/runtime 오류의 원인·수정 안내 | 대표 잘못된 선언과 독립 agent 수정 | IN_PROGRESS |
-| AI-03 | P1 | 의미 diff·실행 계획 | 변경 영향·최종 권한·비용·호환의 조회 가능성 | 변경 시나리오 및 redaction | BASELINE_REVIEW |
+| AI-03 | P1 | 의미 diff·실행 계획 | 변경 영향·최종 권한·비용·호환의 조회 가능성 | 변경 시나리오 및 redaction | IN_PROGRESS |
 | AI-04 | P0 | 독립 AI 구현 일관성 | 서로 다른 모델 계열 및 세션에서 같은 요구의 의미 수렴 | 고정 조건 반복·raw evidence | BASELINE_REVIEW |
 
 ### DX — 개발자 경험
@@ -420,6 +420,8 @@ RC-05: RC-01 RC-02 RC-03 RC-04 BENCH-05 AI-04
 ## 2027-01-02 통합 기능 증거
 
 - [선언형 복합 쓰기·DB 기본값·예약 워크플로·네이티브 REST·AI 작성 도구 통합 검증](evidence/PRODUCT-capability-batch-2027-01-02.md): 실제 제품 경로의 부분 수용 증거. 관련 12개 항목은 구현 및 검증 진행 중(IN_PROGRESS)이며, 전체 수용 조건/선행 계약/출시 게이트가 남아 있다. 기존 DONE, 103개 분모와 P0 우선순위는 변경하지 않는다.
+
+- [두 번째 제품 기능 통합 검증](evidence/PRODUCT-capability-batch-2-2027-01-02.md): 단일 atomic 신규 생성 대상 조합, 예약 catch-up, 네이티브 REST OpenAPI, 실제 workload 기본값·부분 변경 조회, 공개 호환 후보 조회의 부분 수용 증거. DEFAULT-03, JOB-03, HTTP-06, AI-03, SDK-04는 IN_PROGRESS로 이동한다. 전체 수용·RC 미완료이며 DONE 및 정본 분모를 변경하지 않는다.
 
 ## 증거 장부 양식
 
