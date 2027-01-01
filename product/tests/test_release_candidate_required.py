@@ -804,6 +804,48 @@ class EntryPointTest(unittest.TestCase):
                 if delegated:
                     self.assertNotIn("provenance-unit", [step["name"] for step in record["steps"]])
 
+    def test_repeated_only_executes_distinct_selected_steps_in_canonical_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, out = self.scratch_repo(directory), Path(directory) / "out"
+            # A scratch repository can pass syntax but must fail workflow-structure.
+            # Reverse request order must not change canonical execution order.
+            result = self.run_script(root, "--only", "workflow-structure", "--only", "scripts-syntax", "--out", str(out))
+            self.assertEqual(result.returncode, 1, result.stdout)
+            record = json.loads((out / "result.json").read_text())
+            self.assertEqual(record["scope"], "selected-steps")
+            self.assertIsNone(record["requested_step"])
+            self.assertEqual(record["requested_steps"], ["workflow-structure", "scripts-syntax"])
+            self.assertEqual([(step["name"], step["status"]) for step in record["steps"]],
+                             [("scripts-syntax", "PASS"), ("workflow-structure", "FAIL")])
+            self.assertFalse(record["proven"])
+            self.assertFalse(record["full_local_regression_proven"])
+            self.assertFalse(record["release_gate_step_proven"])
+            self.assertEqual(len(list((out / "logs").iterdir())), 2)
+
+    def test_grouped_only_dry_run_and_invalid_selectors_never_claim_execution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, out = self.scratch_repo(directory), Path(directory) / "out"
+            result = self.run_script(root, "--dry-run", "--only", "versions", "--only", "scripts-syntax", "--out", str(out))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            record = json.loads((out / "result.json").read_text())
+            self.assertEqual(record["scope"], "selected-steps")
+            self.assertEqual(record["requested_steps"], ["versions", "scripts-syntax"])
+            self.assertEqual([(s["name"], s["status"]) for s in record["steps"]],
+                             [("scripts-syntax", "NOT RUN"), ("versions", "NOT RUN")])
+            self.assertFalse(record["proven"])
+            self.assertFalse(record["full_local_regression_proven"])
+            self.assertEqual(list((out / "logs").iterdir()), [])
+        for invalid, message in (("scripts-syntax", "duplicate --only step"),
+                                 ("not-a-step", "unknown --only step"),
+                                 ("release-gate", "unknown --only step")):
+            with self.subTest(invalid=invalid), tempfile.TemporaryDirectory() as directory:
+                root, out = self.scratch_repo(directory), Path(directory) / "out"
+                result = self.run_script(root, "--only", "scripts-syntax", "--only", invalid, "--out", str(out))
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn(message, result.stderr)
+                self.assertFalse((out / "result.json").exists())
+                self.assertFalse(any((out / "logs").glob("*.log")))
+
     def test_a_failing_step_fails_the_run_and_is_not_proven(self):
         with tempfile.TemporaryDirectory() as directory:
             root, out = self.scratch_repo(directory), Path(directory) / "out"
