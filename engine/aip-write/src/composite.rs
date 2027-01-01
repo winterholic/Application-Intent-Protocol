@@ -179,20 +179,26 @@ fn validate_result(out: &BundleResult, request: &Value) -> Result<(), Reject> {
                 let steps = op["steps"].as_array().ok_or_else(|| internal("missing composed steps"))?;
                 let targets = op["targets"].as_object().ok_or_else(|| internal("missing composed targets"))?;
                 let count = if let Some(reference) = targets.get("created") {
-                    let index = reference.as_u64().and_then(|index| usize::try_from(index).ok()).filter(|index| *index < at)
+                    let index = reference
+                        .as_u64()
+                        .and_then(|index| usize::try_from(index).ok())
+                        .filter(|index| *index < at)
                         .ok_or_else(|| internal("invalid composed created reference"))?;
                     let resource = op["compose"].as_str().ok_or_else(|| internal("missing compose resource"))?;
                     let prior = &out.ops[index];
                     // Earlier spans have already been validated in this same
                     // loop. The exact direct create must have returned a real
                     // id of the same resource, never an inferred result slot.
-                    if targets.len() != 1 || ops[index]["create"].as_str() != Some(resource) || prior.kind != "create"
+                    if targets.len() != 1
+                        || ops[index]["create"].as_str() != Some(resource)
+                        || prior.kind != "create"
                         || prior.created.end - prior.created.start != 1
                         || !out.created_rows.get(prior.created.start).is_some_and(|(name, id)| name == resource && id.is_some())
                     {
                         return Err(internal("invalid composed created target receipt"));
                     }
-                    let id = out.created_rows.get(prior.created.start).and_then(|(_, id)| *id).ok_or_else(|| internal("missing composed created id"))?;
+                    let id =
+                        out.created_rows.get(prior.created.start).and_then(|(_, id)| *id).ok_or_else(|| internal("missing composed created id"))?;
                     let mut offset = 0usize;
                     for step in steps {
                         if step.get("transition").is_none() {
