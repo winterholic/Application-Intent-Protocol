@@ -103,8 +103,19 @@ function protocolError(response?: unknown): never {
 export async function* readSse(response: Response, signal?: AbortSignal): AsyncGenerator<SseEvent, void, unknown> {
   const context = {};
   if (response instanceof Response) rememberRequestId(context, response);
-  if (!(response instanceof Response) || !response.ok || !response.body || !/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get("content-type") ?? "")) protocolError(context);
-  if (signal?.aborted) throw signal.reason ?? new DOMException("SSE 읽기가 취소되었습니다", "AbortError");
+  const discardBody = () => {
+    if (response instanceof Response && response.body && !response.body.locked) {
+      void response.body.cancel().catch(() => {});
+    }
+  };
+  if (!(response instanceof Response) || !response.ok || !response.body || !/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get("content-type") ?? "")) {
+    discardBody();
+    protocolError(context);
+  }
+  if (signal?.aborted) {
+    discardBody();
+    throw signal.reason ?? new DOMException("SSE 읽기가 취소되었습니다", "AbortError");
+  }
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let pending = "";
@@ -183,7 +194,16 @@ export async function* readSse(response: Response, signal?: AbortSignal): AsyncG
     return events;
   };
 
-  const onAbort = () => { void reader.cancel(signal?.reason).catch(() => {}); };
+  let cancellationRequested = false;
+  const cancelReader = (reason?: unknown) => {
+    if (cancellationRequested) return;
+    cancellationRequested = true;
+    // An underlying stream may defer or reject its cancellation promise.
+    // Request disposal, observe its rejection, and never hold the caller's
+    // protocol result or iterator return behind that external cleanup.
+    void reader.cancel(reason).catch(() => {});
+  };
+  const onAbort = () => cancelReader(signal?.reason);
   signal?.addEventListener("abort", onAbort, { once: true });
   try {
     while (true) {
@@ -229,7 +249,7 @@ export async function* readSse(response: Response, signal?: AbortSignal): AsyncG
     // never publish an unterminated event or advance its resume cursor.
   } finally {
     signal?.removeEventListener("abort", onAbort);
-    await reader.cancel().catch(() => {});
+    cancelReader();
     reader.releaseLock();
   }
 }
