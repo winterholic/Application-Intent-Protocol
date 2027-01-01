@@ -1,0 +1,31 @@
+resource Keeper { fields { id: Id } }
+actor Keeper
+
+resource DryingCabinet {
+  fields { id: Id; label: Text(1..60) }
+  rows read when true
+}
+
+limit maxDrying on SpecimenEnvelope = atMost 3 where drying = true
+
+resource SpecimenEnvelope {
+  fields {
+    id: Id
+    cabinet: DryingCabinet
+    label: Text(1..80)
+    drying: Bool
+  }
+  rows read when true
+  invariant maxDrying per cabinet
+  transition load { from drying = false; allow true; to drying = true }
+  transition unload { from drying = true; allow true; to drying = false }
+  expose apply load { target id; bulk maxRows 5 }
+  expose apply unload { target id; bulk maxRows 5 }
+  expose read {
+    select id,cabinet,label,drying
+    refIds cabinet
+    filter cabinet.eq
+    sort id
+    budget { rows 12; depth 1; deadline 2s; cost 2000; cursor }
+  }
+}
