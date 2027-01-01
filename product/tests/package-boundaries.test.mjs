@@ -82,6 +82,7 @@ if (mutation === "nested-data-add") writeFileSync("engine/aip-definition/src/add
 if (mutation === "native-engine") writeFileSync("engine/aip-definition/src/lib.rs", "changed native definition\\n");
 if (mutation === "native-transport") writeFileSync("engine/aip-transport/src/lib.rs", "changed native transport\\n");
 if (mutation === "sdk-engine") writeFileSync("product/sdk/engine/cache.ts", "changed product engine\\n");
+if (mutation === "sdk-owned-data") writeFileSync("product/sdk/engine/owned-data.ts", "changed owned data\\n");
 if (mutation === "sdk-transport") writeFileSync("product/sdk/transport/transport.ts", "changed product transport\\n");
 `);
   }
@@ -240,7 +241,7 @@ test("product source inventory includes production crypto, CLI build script and 
   assert.equal(result.status, 0, result.stderr);
   const sourceManifest = readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8");
   for (const path of ["crates/aip-crypto/Cargo.toml", "crates/aip-crypto/src/lib.rs", "crates/aip-cli/build.rs", "crates/aip-protocol/Cargo.toml", "crates/aip-protocol/src/lib.rs",
-    "product/sdk-toolchain/package.json", "product/sdk-toolchain/package-lock.json", "product/sdk/compatibility.ts", "product/tools/sdk-relocation.mjs"]) {
+    "product/sdk-toolchain/package.json", "product/sdk-toolchain/package-lock.json", "product/sdk/compatibility.ts", "product/sdk/engine/owned-data.ts", "product/tools/sdk-relocation.mjs"]) {
     const actual = createHash("sha256").update(readFileSync(join(root, path))).digest("hex");
     assert.ok(sourceManifest.includes(`${actual}  ${path}\n`), path);
   }
@@ -271,6 +272,7 @@ for (const [mutation, culprit] of [
   ["sdk-compatibility-remove", "product/sdk/compatibility.ts"],
   ["sdk-relocation", "product/tools/sdk-relocation.mjs"],
   ["sdk-engine", "product/sdk/engine/cache.ts"],
+  ["sdk-owned-data", "product/sdk/engine/owned-data.ts"],
   ["formal-doc-example", "engine/aip-definition/examples/sensor-network.aip"],
   ["native-catalog-owner", "engine/aip-read/src/catalog.rs"],
   ["native-bootstrap", "engine/aip-worker/src/bootstrap.rs"],
