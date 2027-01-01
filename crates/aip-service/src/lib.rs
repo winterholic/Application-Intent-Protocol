@@ -928,6 +928,9 @@ pub struct Config {
     pub static_mounts: Vec<infrastructure::MountConfig>,
     #[serde(default)]
     pub file_mounts: Vec<infrastructure::FileMountConfig>,
+    /// Optional static REST aliases for existing declared native operations.
+    #[serde(default)]
+    pub rest_routes: Vec<spike_v6_transport::rest_transport::RestRoute>,
     pub objects: Option<infrastructure::ObjectsConfig>,
     #[serde(default)]
     pub realtime: infrastructure::RealtimeConfig,
