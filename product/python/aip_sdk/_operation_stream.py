@@ -226,25 +226,37 @@ class AsyncOperationStream(Generic[ChunkT, OutputT]):
     def __init__(self, stream: OperationStream[ChunkT, OutputT]):
         self._stream = stream
         self._iterator: Optional[Iterator[ChunkT]] = None
+        # A synchronous generator cannot be advanced by two worker threads
+        # at once. Queue async reads like the TypeScript async iterator.
+        self._next_lock = asyncio.Lock()
+        self._closed = False
 
     def __aiter__(self) -> "AsyncOperationStream[ChunkT, OutputT]":
         return self
 
     async def __anext__(self) -> ChunkT:
-        if self._iterator is None:
-            self._iterator = iter(self._stream)
-        iterator = self._iterator
-        sentinel = object()
         try:
-            value = await asyncio.to_thread(next, iterator, sentinel)
+            async with self._next_lock:
+                if self._closed:
+                    raise StopAsyncIteration
+                if self._iterator is None:
+                    self._iterator = iter(self._stream)
+                sentinel = object()
+                value = await asyncio.to_thread(next, self._iterator, sentinel)
+                if self._closed or value is sentinel:
+                    self._closed = True
+                    raise StopAsyncIteration
+                return value  # type: ignore[return-value]
         except asyncio.CancelledError:
+            # Keep the existing cancellation contract even for a waiter.
+            # A cancelled to_thread future can leave its worker advancing the
+            # generator until the socket closes; queued reads must not race it.
+            self._closed = True
             self._stream.close()
             raise
-        if value is sentinel:
-            raise StopAsyncIteration
-        return value  # type: ignore[return-value]
 
     async def aclose(self) -> None:
+        self._closed = True
         await asyncio.to_thread(self._stream.close)
 
     async def __aenter__(self) -> "AsyncOperationStream[ChunkT, OutputT]":
