@@ -2801,10 +2801,10 @@ fn explain_operation(facts: &Value, name: &str, wire: Wire, input: Option<&Value
     let descriptor = descriptors.get(name).ok_or_else(|| error("WIRE.NOT_EXPOSED", "Operation is not declared in this definition"))?;
     let durable = descriptor["lifetime"] == "durable";
     if let Some(input) = input {
-        let validated = if durable {
-            spike_v4_worker::validate_job(facts, name, input, wire.id_wire())
-        } else {
-            spike_v4_worker::validate_operation(facts, name, input, wire.id_wire())
+        let validated = match descriptor["lifetime"].as_str() {
+            Some("durable") => spike_v4_worker::validate_job(facts, name, input, wire.id_wire()),
+            Some("stream") => spike_v4_worker::validate_stream(facts, name, input, wire.id_wire()),
+            _ => spike_v4_worker::validate_operation(facts, name, input, wire.id_wire()),
         };
         validated.map_err(|reject| error(reject.code, "Operation input validation rejected the record"))?;
     }

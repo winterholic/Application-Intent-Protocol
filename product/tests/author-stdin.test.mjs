@@ -106,3 +106,84 @@ test("explicit stdin preserves bounded input, UTF-8, parser diagnostics and mutu
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+
+// Same ordinary contract across every supported operation lifetime: the
+// local explanation must use exactly the corresponding existing validator.
+const lifetimeDefinition = `actor principal
+resource Entry { fields { id: Id; label: Text } rows read when true }
+operation read inspect {
+ input { entry: Entry; label: Text(1..4)?; limit: Int(1..3) }
+ output { count: Int }
+ allow actor != null
+ effect none
+ deadline 2s
+ implementation "compute.inspect"
+}
+operation stream display {
+ input { entry: Entry; label: Text(1..4)?; limit: Int(1..3) }
+ chunk { label: Text(1..4) }
+ output { count: Int }
+ allow actor != null
+ effect none
+ deadline 2s
+ maxChunks 3
+ maxBytes 1000
+ implementation "compute.display"
+}
+operation job prepare {
+ input { entry: Entry; label: Text(1..4)?; limit: Int(1..3) }
+ output { count: Int }
+ allow actor != null
+ effect none
+ deadline 2s
+ implementation "compute.prepare"
+}`;
+for (const wire of ["decimal", "safe"]) test(`offline explain-operation validates stream, sync and durable inputs, ${wire}`, () => {
+  const dir=mkdtempSync(join(tmpdir(),"aip-author-lifetime-"));
+  try {
+    const definition=join(dir,"app.aip"), file=join(dir,"input.json");
+    writeFileSync(definition,lifetimeDefinition);
+    const catalogResult=command(["catalog",definition,"--wire",wire]);
+    assert.equal(catalogResult.status,0,catalogResult.stderr);
+    const catalog=JSON.parse(catalogResult.stdout);
+    const id=wire==="decimal"?"1":1, wrongId=wire==="decimal"?1:"1";
+    const valid={entry:id,label:"雪",limit:2};
+    const cases=[
+      [valid,true],[{...valid,label:null},true],
+      [{...valid,label:"private-marker"},false],[{entry:id,limit:2},false],
+      [{...valid,entry:wrongId},false],[{...valid,limit:4},false],
+      [{...valid,extra:"private-marker"},false],[null,false],
+    ];
+    for (const [name,lifetime] of [["inspect","sync"],["display","stream"],["prepare","durable"]]) {
+      const args=["explain-operation",definition,"--name",name,"--wire",wire];
+      const description=command(args);
+      assert.equal(description.status,0,description.stderr);
+      const base=JSON.parse(description.stdout);
+      assert.equal(base.inputValidated,false);
+      assert.equal(base.contract.lifetime,lifetime);
+      assert.deepEqual(base.contract,catalog.operations[name]);
+      assert.equal(base.contractFingerprint,catalog.contractFingerprint);
+      assert.equal(base.executionDigest,catalog.executionDigest);
+      assert.equal(base.idempotencyKeyRequired,lifetime==="durable");
+      for(const key of ["executed","authorizationChecked","deploymentChecked","adapterChecked","dependenciesChecked","costMeasured","outputValidated","workerChecked","requestEnvelopeChecked"]) assert.equal(base[key],false,key);
+      for(const [value,ok] of cases){
+        const payload=JSON.stringify(value);
+        writeFileSync(file,payload);
+        const disk=command([...args,"--input",file]);
+        const pipe=command([...args,"--input-stdin"],{input:payload});
+        assert.equal(disk.status,ok?0:1,disk.stderr);
+        assert.equal(pipe.status,disk.status);
+        assert.equal(pipe.stdout,disk.stdout);
+        assert.equal(pipe.stderr,disk.stderr);
+        if(ok){
+          assert.deepEqual(JSON.parse(disk.stdout),{...base,inputValidated:true});
+          assert.equal(disk.stderr,"");
+          assert.doesNotMatch(disk.stdout,/雪|private-marker/u);
+        } else {
+          asError(disk,"WIRE.BAD_VALUE");
+        }
+      }
+    }
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});

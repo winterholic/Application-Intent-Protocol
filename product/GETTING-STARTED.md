@@ -194,7 +194,7 @@ aip service explain-read app.aip --request read.json --wire decimal --actor 1 --
 
 - JSON 요청/입력 파일 대신 `printf '%s\n' '{"read":"Event","select":["id"],"limit":1}' | aip service explain-read app.aip --request-stdin --wire decimal --now 2026-12-06T00:00:00Z`처럼 명시적인 stdin을 사용할 수 있다. `explain-write`도 `--request-stdin`, operation/extension은 `--input-stdin`을 쓴다. 기존 파일 옵션과 동시에 쓰지 않으며 같은 UTF-8·1 MiB 상한과 검증을 적용한다.
 
-- `explain-operation`: `aip service explain-operation app.aip --name <선언된 operation 이름> --wire decimal`로 동기/durable operation descriptor와 key 요구 여부를 확인한다. `--input input.json`을 추가하면 동기 operation 또는 durable job의 실제 worker 입력 validator를 사용해 로컬에서 입력 record를 검사한다(최대 1 MiB 파일). 입력값이나 validator의 원문 오류 메시지는 출력하지 않는다. `inputValidated`만 해당 검사 결과를 나타내며, worker 실행·출력 검증·인증·인가·배포·요청 envelope(멱등 키 포함) 검사는 하지 않는다. 입력 파일이 없으면 기존 설명 전용 동작을 유지한다.
+- `explain-operation`: `aip service explain-operation app.aip --name <선언된 operation 이름> --wire decimal`로 동기/stream/durable operation descriptor와 key 요구 여부를 확인한다. `--input input.json`을 추가하면 동기 operation·stream operation·durable job의 기존 실제 worker 입력 validator를 사용해 로컬에서 입력 record를 검사한다(최대 1 MiB 파일). 입력값이나 validator의 원문 오류 메시지는 출력하지 않는다. `inputValidated`만 해당 검사 결과를 나타내며, worker 실행·출력 검증·인증·인가·배포·요청 envelope(멱등 키 포함) 검사는 하지 않는다. 입력 파일이 없으면 기존 설명 전용 동작을 유지한다.
 
 `explain-read`와 `explain-operation`은 `executionDigest`와 `contractFingerprint`를 함께 제공한다. `explain-read`는 런타임 요청 준비(예: 암호화 필터의 blind index 변환), 실제 adapter 연결, 배포 확인을 하지 않는다. index 후보는 정의 기준 추정이며 인덱스 존재 여부나 실제 성능 측정이 아니다.
 
