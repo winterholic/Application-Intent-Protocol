@@ -1,11 +1,11 @@
 //! V3-1 단일 표준 전이 쓰기. 대상 판정과 변경을 한 트랜잭션에서 하고, 일부만 바꾼 성공 응답을 만들지 않는다.
-use serde_json::{json, Map, Value};
-use spike_v2_read::id_wire::{id_array_cast, id_kind, parse_entity_id, parse_typed_id, EntityId, IdWire};
+use serde_json::{Map, Value, json};
+use spike_v2_read::id_wire::{EntityId, IdWire, id_array_cast, id_kind, parse_entity_id, parse_typed_id};
 use spike_v2_read::plan::{Caller, Reject};
-use spike_v2_read::sqlgen::{self, table, Ctx, Env, Handle};
+use spike_v2_read::sqlgen::{self, Ctx, Env, Handle, table};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
-use tokio_postgres::{types::ToSql, Client, Transaction};
+use tokio_postgres::{Client, Transaction, types::ToSql};
 
 pub mod composite;
 pub mod conflict;
@@ -145,13 +145,9 @@ pub fn remaining_write_ms(started: std::time::Instant) -> Result<u64, Reject> {
 
 pub async fn refresh_write_timeout(tx: &Transaction<'_>, started: std::time::Instant) -> Result<(), Reject> {
     let ms = remaining_write_ms(started)?;
-    tx.batch_execute(&format!("SET LOCAL statement_timeout = '{ms}ms'")).await.map_err(|error| {
-        if connection_failed(&error) {
-            lost_before_commit()
-        } else {
-            classify_write_error("쓰기 기한 설정", error)
-        }
-    })
+    tx.batch_execute(&format!("SET LOCAL statement_timeout = '{ms}ms'"))
+        .await
+        .map_err(|error| if connection_failed(&error) { lost_before_commit() } else { classify_write_error("쓰기 기한 설정", error) })
 }
 
 #[cfg(test)]
@@ -218,11 +214,7 @@ fn row_lock(facts: &Value, res: &str, transitions: &[&str]) -> &'static str {
             || t["patch"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|f| key.contains(f))
             || t["effects"].as_array().into_iter().flatten().any(|effect| effect.get("update").is_some() || effect.get("delete").is_some())
     });
-    if requires_full_lock {
-        " FOR UPDATE OF t"
-    } else {
-        " FOR NO KEY UPDATE OF t"
-    }
+    if requires_full_lock { " FOR UPDATE OF t" } else { " FOR NO KEY UPDATE OF t" }
 }
 
 fn db_err(stage: &str, e: tokio_postgres::Error) -> Reject {
@@ -285,7 +277,7 @@ mod row_lock_tests {
 
 #[cfg(test)]
 mod scalar_literal_tests {
-    use super::{literal, retry_owned_transaction, IdWire, Reject, Src, SERIALIZATION_RETRIES};
+    use super::{IdWire, Reject, SERIALIZATION_RETRIES, Src, literal, retry_owned_transaction};
     use serde_json::json;
 
     #[test]
@@ -660,7 +652,7 @@ pub fn require_mutated_targets(expected: &[EntityId], selected: &[EntityId]) -> 
 
 #[cfg(test)]
 mod rejudgment_lock_tests {
-    use super::{ensure_rejudged_targets_locked, is_retryable, require_mutated_targets, require_visible_targets, EntityId};
+    use super::{EntityId, ensure_rejudged_targets_locked, is_retryable, require_mutated_targets, require_visible_targets};
 
     #[test]
     fn exact_target_identity_distinguishes_invisible_from_changed_or_duplicate() {
@@ -958,11 +950,7 @@ async fn update(
                     .collect();
                 // jsonb_build_object takes at most 100 arguments, so wide transitions are built in parts.
                 let parts: Vec<String> = pairs.chunks(50).map(|chunk| format!("jsonb_build_object({})", chunk.join(", "))).collect();
-                if parts.is_empty() {
-                    "'{}'::jsonb".to_string()
-                } else {
-                    parts.join(" || ")
-                }
+                if parts.is_empty() { "'{}'::jsonb".to_string() } else { parts.join(" || ") }
             };
             let actor = cx.params.bind(caller.actor_id.map(|id| id.to_string()), "bigint");
             let via = cx.params.bind(Some(knobs.audit_via.unwrap_or("apply").to_string()), "text");
@@ -1082,11 +1070,7 @@ pub fn lost_before_commit() -> Reject {
 
 /// COMMIT 전 단계에서 쓰기 엔진이 오류 원본을 지우고 돌려준 거절이, 연결이 이미 닫힌 뒤의 것이라면 내부 오류가 아니라 연결 끊김이다.
 pub fn before_commit_rejection(tx: &Transaction<'_>, reject: Reject) -> Reject {
-    if reject.code == "WIRE.INTERNAL" && tx.client().is_closed() {
-        lost_before_commit()
-    } else {
-        reject
-    }
+    if reject.code == "WIRE.INTERNAL" && tx.client().is_closed() { lost_before_commit() } else { reject }
 }
 
 /// COMMIT 한 번의 실패를 보낸 시점 기준으로 나눈 것. 모든 COMMIT 경로가 이 분류를 같이 쓴다.
@@ -1191,7 +1175,7 @@ pub fn effect_child_parents(
 
 #[cfg(test)]
 mod effect_pair_tests {
-    use super::{effect_child_parents, EntityId};
+    use super::{EntityId, effect_child_parents};
 
     #[test]
     fn exact_effect_pairs_reject_ambiguous_or_missing_children() {
@@ -2182,7 +2166,8 @@ async fn run_checks(tx: &Transaction<'_>, facts: &Value, caller: &Caller, knobs:
             let max_idx = groups_idx + 1;
             let sql = format!(
                 "SELECT t.{per_col} FROM {} t WHERE t.{per_col} = ANY(${groups_idx}::text::{group_cast}[]) AND ({cond}) IS TRUE GROUP BY t.{per_col} HAVING count(*) > ${max_idx} LIMIT 1",
-                table(res), group_cast=spike_v2_read::id_wire::id_cast(facts,rf["fields"][per]["ty"].as_str().unwrap()),
+                table(res),
+                group_cast = spike_v2_read::id_wire::id_cast(facts, rf["fields"][per]["ty"].as_str().unwrap()),
             );
             let groups = format!("{{{}}}", groups.join(","));
             let mut query_params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = predicate_params.iter().map(|value| value as _).collect();
@@ -2220,11 +2205,7 @@ async fn run_checks(tx: &Transaction<'_>, facts: &Value, caller: &Caller, knobs:
 
 /// 다른 행을 읽는 정책에 의존하는 쓰기는 SERIALIZABLE로 실행한다(O-26). 컴파일 단계가 facts에 `isolation`을 표시한다.
 pub fn isolation_sql(serializable: bool) -> &'static str {
-    if serializable {
-        "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"
-    } else {
-        "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"
-    }
+    if serializable { "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE" } else { "SET TRANSACTION ISOLATION LEVEL READ COMMITTED" }
 }
 
 fn is_serializable(marker: &Value) -> bool {
@@ -2270,11 +2251,7 @@ pub fn compose_needs_serializable(facts: &Value, req: &Value) -> bool {
 }
 
 fn begin_failure(e: tokio_postgres::Error) -> Reject {
-    if connection_failed(&e) {
-        lost_before_commit()
-    } else {
-        internal(e)
-    }
+    if connection_failed(&e) { lost_before_commit() } else { internal(e) }
 }
 
 async fn begin<'a>(db: &'a mut Client, serializable: bool, started: std::time::Instant) -> Result<Transaction<'a>, Reject> {
@@ -3207,8 +3184,7 @@ fn bundle_reference_locks<'a>(facts: &Value, plan: &[OpPlan<'a>], knobs: &Knobs)
     let Some(first_create) = plan.iter().position(|op| op.create.is_some()) else { return locks };
     for (index, op) in plan.iter().enumerate().skip(first_create + 1) {
         if let Some(composed) = &op.compose {
-            let transitions: Vec<&str> =
-                composed.steps.iter().filter_map(Step::transition_name).collect();
+            let transitions: Vec<&str> = composed.steps.iter().filter_map(Step::transition_name).collect();
             let lock = row_lock(facts, composed.res, &transitions);
             for id in &composed.ids {
                 reserve(&mut locks.rows, (composed.res, *id), index, lock);
@@ -3242,8 +3218,7 @@ fn bundle_target_rows<'a>(facts: &Value, plan: &[OpPlan<'a>]) -> BTreeMap<(&'a s
     };
     for op in plan {
         if let Some(composed) = &op.compose {
-            let transitions: Vec<&str> =
-                composed.steps.iter().filter_map(Step::transition_name).collect();
+            let transitions: Vec<&str> = composed.steps.iter().filter_map(Step::transition_name).collect();
             let lock = row_lock(facts, composed.res, &transitions);
             for id in &composed.ids {
                 add((composed.res, *id), lock);
@@ -3426,7 +3401,8 @@ pub fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Resul
                     return rej("WIRE.STEP_NOT_ALLOWED", "compose patch steps apply only to explicit targets");
                 }
                 let exposure = composite::validate_patch_step(facts, res, t)?;
-                let step_bulk = exposure["bulkMaxRows"].as_i64().filter(|limit| *limit > 0).ok_or_else(|| bad("compose patch target bound missing"))?;
+                let step_bulk =
+                    exposure["bulkMaxRows"].as_i64().filter(|limit| *limit > 0).ok_or_else(|| bad("compose patch target bound missing"))?;
                 if ids.len() as i64 > step_bulk {
                     return rej("WIRE.BULK_LIMIT", "compose patch target count exceeds exposed apply bound");
                 }
@@ -3814,7 +3790,7 @@ mod compose_reauthorization_boundary_tests {
 #[cfg(test)]
 mod named_predicate_cross_path_tests {
     use super::*;
-    use spike_v1_fixture::{load_str, Form};
+    use spike_v1_fixture::{Form, load_str};
     use spike_v2_read::{
         plan::{plan_operation_authorization_in, plan_read_in},
         sqlgen::Dialect,
@@ -3919,7 +3895,7 @@ operation job inspect {
 #[cfg(test)]
 mod keyed_target_access_tests {
     use super::*;
-    use spike_v1_fixture::{load_str, Form};
+    use spike_v1_fixture::{Form, load_str};
 
     fn facts() -> Value {
         load_str(
@@ -4025,43 +4001,43 @@ mod compose_patch_admission_tests {
     #[test]
     fn explicit_partial_patch_admits_same_declared_values_and_keeps_omission() {
         let facts = facts();
-        let req = request(json!(["1","2"]),json!({"transition":"amend","values":{"memo":null}}));
+        let req = request(json!(["1", "2"]), json!({"transition":"amend","values":{"memo":null}}));
         let plan = compose_plan(&facts, &req, IdWire::DecimalString).expect("valid nullable partial patch");
         let Step::Patch(name, input) = &plan.steps[0] else { panic!("expected explicit patch") };
         assert_eq!(*name, "amend");
-        assert_eq!(input.values.len(),1);
-        assert_eq!(input.values[0].0,"memo");
-        assert!(matches!(&input.values[0].1,Src::Null));
-        let req = request(json!(["1"]),json!({"transition":"close"}));
-        assert!(matches!(&compose_plan(&facts,&req,IdWire::DecimalString).unwrap().steps[0],Step::Tr("close",false)));
+        assert_eq!(input.values.len(), 1);
+        assert_eq!(input.values[0].0, "memo");
+        assert!(matches!(&input.values[0].1, Src::Null));
+        let req = request(json!(["1"]), json!({"transition":"close"}));
+        assert!(matches!(&compose_plan(&facts, &req, IdWire::DecimalString).unwrap().steps[0], Step::Tr("close", false)));
     }
 
     #[test]
     fn invalid_patch_admission_refuses_before_any_execution() {
         let facts = facts();
         for (step, code) in [
-            (json!({"transition":"amend"}),"WIRE.BAD_REQUEST"),
-            (json!({"transition":"amend","values":{}}),"WIRE.BAD_VALUE"),
-            (json!({"transition":"amend","values":{"title":null}}),"WIRE.BAD_VALUE"),
-            (json!({"transition":"amend","values":{"closed":true}}),"WIRE.FIELD_NOT_EXPOSED"),
-            (json!({"transition":"amend","values":{"title":""}}),"WIRE.BAD_VALUE"),
-            (json!({"transition":"amend","values":{"title":{"item":"title"}}}),"WIRE.BAD_VALUE"),
-            (json!({"transition":"amend","values":{"title":"ok"},"on":"self"}),"WIRE.STEP_NOT_ALLOWED"),
-            (json!({"transition":"close","values":{"title":"ok"}}),"WIRE.UNKNOWN_KEY"),
+            (json!({"transition":"amend"}), "WIRE.BAD_REQUEST"),
+            (json!({"transition":"amend","values":{}}), "WIRE.BAD_VALUE"),
+            (json!({"transition":"amend","values":{"title":null}}), "WIRE.BAD_VALUE"),
+            (json!({"transition":"amend","values":{"closed":true}}), "WIRE.FIELD_NOT_EXPOSED"),
+            (json!({"transition":"amend","values":{"title":""}}), "WIRE.BAD_VALUE"),
+            (json!({"transition":"amend","values":{"title":{"item":"title"}}}), "WIRE.BAD_VALUE"),
+            (json!({"transition":"amend","values":{"title":"ok"},"on":"self"}), "WIRE.STEP_NOT_ALLOWED"),
+            (json!({"transition":"close","values":{"title":"ok"}}), "WIRE.UNKNOWN_KEY"),
         ] {
-            let req = request(json!(["1"]),step);
-            let rejected = compose_plan(&facts,&req,IdWire::DecimalString).err().expect("malformed patch");
-            assert_eq!(rejected.code,code);
+            let req = request(json!(["1"]), step);
+            let rejected = compose_plan(&facts, &req, IdWire::DecimalString).err().expect("malformed patch");
+            assert_eq!(rejected.code, code);
         }
-        let req = request(json!(["1","2","3"]),json!({"transition":"amend","values":{"title":"ok"}}));
+        let req = request(json!(["1", "2", "3"]), json!({"transition":"amend","values":{"title":"ok"}}));
         assert!(matches!(compose_plan(&facts,&req,IdWire::DecimalString),Err(e) if e.code=="WIRE.BULK_LIMIT"));
     }
 
     #[test]
     fn mismatched_or_unsupported_patch_metadata_is_not_admitted() {
-        let req = request(json!(["1"]),json!({"transition":"amend","values":{"title":"ok"}}));
+        let req = request(json!(["1"]), json!({"transition":"amend","values":{"title":"ok"}}));
         for (key, value) in [
-            ("input", json!([["x","Int"]])),
+            ("input", json!([["x", "Int"]])),
             ("expect", json!(["title"])),
             ("to", json!({"closed":true})),
             ("effects", json!([{}])),
@@ -4069,15 +4045,15 @@ mod compose_patch_admission_tests {
         ] {
             let mut bad_facts = facts();
             bad_facts["resources"]["Journal"]["transitions"]["amend"][key] = value;
-            assert!(compose_plan(&bad_facts,&req,IdWire::DecimalString).is_err());
+            assert!(compose_plan(&bad_facts, &req, IdWire::DecimalString).is_err());
         }
         for ty in ["Ref<Journal>", "Json"] {
             let mut bad_facts = facts();
             bad_facts["resources"]["Journal"]["fields"]["title"]["ty"] = json!(ty);
-            assert!(compose_plan(&bad_facts,&req,IdWire::DecimalString).is_err());
+            assert!(compose_plan(&bad_facts, &req, IdWire::DecimalString).is_err());
         }
         let mut bad_facts = facts();
         bad_facts["resources"]["Journal"]["fields"]["title"]["encrypted"] = json!({"mode":"sealed"});
-        assert!(compose_plan(&bad_facts,&req,IdWire::DecimalString).is_err());
+        assert!(compose_plan(&bad_facts, &req, IdWire::DecimalString).is_err());
     }
 }

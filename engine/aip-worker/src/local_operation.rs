@@ -3,8 +3,8 @@
 //! effect-none worker operation whose policy is literally true is eligible.
 //! Every case starts a fresh automatically isolated worker, owns its lifecycle,
 //! passes the normal typed input/output checks, and never has a host/DB grant.
-use super::{invoke_operation, validate_operation, Lang, Worker, WorkerLaunchConfig};
-use serde_json::{json, Value};
+use super::{Lang, Worker, WorkerLaunchConfig, invoke_operation, validate_operation};
+use serde_json::{Value, json};
 use spike_v2_read::{id_wire::IdWire, plan::Caller};
 use std::{future::Future, time::Duration};
 
@@ -40,8 +40,11 @@ pub fn validate_local_operation(facts: &Value, name: &str, input: &Value, wire: 
     if !op.is_object() {
         return Err(failure("WIRE.NOT_EXPOSED", "validation"));
     }
-    if op["kind"] != "read" || op["effect"] != "none" || !op["access"].as_object().is_some_and(|access| access.is_empty())
-        || op.get("nativePlan").is_some() || !op["implementation"].as_str().is_some_and(|implementation| !implementation.is_empty())
+    if op["kind"] != "read"
+        || op["effect"] != "none"
+        || !op["access"].as_object().is_some_and(|access| access.is_empty())
+        || op.get("nativePlan").is_some()
+        || !op["implementation"].as_str().is_some_and(|implementation| !implementation.is_empty())
     {
         return Err(failure("LOCAL_OPERATION_UNSUPPORTED", "admission"));
     }
@@ -53,7 +56,9 @@ pub fn validate_local_operation(facts: &Value, name: &str, input: &Value, wire: 
     if !op["input"].is_array() || !op["output"].is_array() {
         return Err(failure("LOCAL_OPERATION_UNSUPPORTED", "admission"));
     }
-    let deadline = op["deadlineMs"].as_u64().filter(|ms| (1..=MAX_LOCAL_OPERATION_DEADLINE_MS).contains(ms))
+    let deadline = op["deadlineMs"]
+        .as_u64()
+        .filter(|ms| (1..=MAX_LOCAL_OPERATION_DEADLINE_MS).contains(ms))
         .ok_or_else(|| failure("LOCAL_OPERATION_UNSUPPORTED", "admission"))?;
     validate_operation(facts, name, input, wire).map_err(|error| failure(error.code, "validation"))?;
     Ok(Duration::from_millis(deadline))
@@ -114,7 +119,11 @@ pub async fn run_local_operation(
     // late success when the declared deadline included cleanup.
     let cleaned = worker.stop_checked().await.is_ok();
     let already_cancelled = result.as_ref().err().is_some_and(|error| error.code == "LOCAL_OPERATION_CANCELLED");
-    let cancelled_during_cleanup = if already_cancelled { false } else { tokio::select! { biased; _ = &mut cancel => true, _ = std::future::ready(()) => false } };
+    let cancelled_during_cleanup = if already_cancelled {
+        false
+    } else {
+        tokio::select! { biased; _ = &mut cancel => true, _ = std::future::ready(()) => false }
+    };
     let result = if !cleaned {
         Err(failure("LOCAL_WORKER_CLEANUP_UNCONFIRMED", "cleanup"))
     } else if cancelled_during_cleanup {
@@ -130,10 +139,12 @@ pub async fn run_local_operation(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use spike_v1_fixture::{load_str, Form};
+    use spike_v1_fixture::{Form, load_str};
 
     fn facts(allow: &str) -> Value {
-        load_str(&format!(r#"
+        load_str(
+            &format!(
+                r#"
 actor principal
 operation read sample {{
   input {{ text: Text(1..3) }}
@@ -143,7 +154,12 @@ operation read sample {{
   deadline 2s
   implementation "compute.sample"
 }}
-"#), Form::A).unwrap().execution
+"#
+            ),
+            Form::A,
+        )
+        .unwrap()
+        .execution
     }
 
     #[test]
@@ -151,39 +167,75 @@ operation read sample {{
         let valid = facts("true");
         assert_eq!(validate_local_operation(&valid, "sample", &json!({"text":"가😀A"}), IdWire::DecimalString), Ok(Duration::from_secs(2)));
         for denied in ["false", "actor != null", "true and true"] {
-            assert_eq!(validate_local_operation(&facts(denied), "sample", &json!({"text":"a"}), IdWire::DecimalString).unwrap_err().code, "LOCAL_POLICY_UNSUPPORTED");
+            assert_eq!(
+                validate_local_operation(&facts(denied), "sample", &json!({"text":"a"}), IdWire::DecimalString).unwrap_err().code,
+                "LOCAL_POLICY_UNSUPPORTED"
+            );
         }
         for bad in [json!({}), json!({"text":"abcd"}), json!({"text":null}), json!({"text":"a","other":1})] {
             assert_eq!(validate_local_operation(&valid, "sample", &bad, IdWire::DecimalString).unwrap_err().code, "WIRE.BAD_VALUE");
         }
-        for (field, value) in [("kind",json!("job")),("effect",json!("managed")),("access",json!({"read.Item":true})),("implementation",json!("")),("nativePlan",json!({})),("deadlineMs",json!(30001))] {
+        for (field, value) in [
+            ("kind", json!("job")),
+            ("effect", json!("managed")),
+            ("access", json!({"read.Item":true})),
+            ("implementation", json!("")),
+            ("nativePlan", json!({})),
+            ("deadlineMs", json!(30001)),
+        ] {
             let mut modified = valid.clone();
             modified["operations"]["sample"][field] = value;
-            assert_eq!(validate_local_operation(&modified, "sample", &json!({"text":"a"}), IdWire::DecimalString).unwrap_err().code, "LOCAL_OPERATION_UNSUPPORTED");
+            assert_eq!(
+                validate_local_operation(&modified, "sample", &json!({"text":"a"}), IdWire::DecimalString).unwrap_err().code,
+                "LOCAL_OPERATION_UNSUPPORTED"
+            );
         }
     }
 
     #[tokio::test]
     #[ignore = "requires actual automatic OS worker isolation and both Node/Python"]
     async fn cancellation_waits_for_actual_isolated_worker_cleanup() {
-        static NEXT:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0);
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         struct Fixture(std::path::PathBuf);
-        impl Drop for Fixture { fn drop(&mut self) { let _=std::fs::remove_dir_all(&self.0); } }
-        let root=Fixture(std::env::temp_dir().join(format!("aip-local-cancel-{}-{}",std::process::id(),NEXT.fetch_add(1,std::sync::atomic::Ordering::Relaxed))));
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let root = Fixture(std::env::temp_dir().join(format!(
+            "aip-local-cancel-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        )));
         std::fs::create_dir(&root.0).unwrap();
-        std::fs::write(root.0.join("compute.mjs"),"export async function sample(){await new Promise(r=>setTimeout(r,750));return {length:1};}").unwrap();
-        std::fs::write(root.0.join("compute.py"),"import asyncio\nasync def sample(input,ctx):\n    await asyncio.sleep(0.75)\n    return {'length':1}\n").unwrap();
-        let valid=facts("true");
-        let input=json!({"text":"a"});
-        for lang in [Lang::Node,Lang::Python] {
+        std::fs::write(root.0.join("compute.mjs"), "export async function sample(){await new Promise(r=>setTimeout(r,750));return {length:1};}")
+            .unwrap();
+        std::fs::write(
+            root.0.join("compute.py"),
+            "import asyncio\nasync def sample(input,ctx):\n    await asyncio.sleep(0.75)\n    return {'length':1}\n",
+        )
+        .unwrap();
+        let valid = facts("true");
+        let input = json!({"text":"a"});
+        for lang in [Lang::Node, Lang::Python] {
             // First genuine success rules out unavailable/broken sandbox.
-            let receipt=run_local_operation(lang,root.0.to_str().unwrap(),&valid,"sample",&input,IdWire::DecimalString,std::future::pending()).await;
-            assert_eq!(receipt.result.unwrap(),json!({"length":1}));
-            assert_eq!(receipt.cleanup_confirmed,Some(true));
-            let receipt=run_local_operation(lang,root.0.to_str().unwrap(),&valid,"sample",&input,IdWire::DecimalString,tokio::time::sleep(Duration::from_millis(250))).await;
-            assert_eq!(receipt.result.unwrap_err().code,"LOCAL_OPERATION_CANCELLED");
+            let receipt =
+                run_local_operation(lang, root.0.to_str().unwrap(), &valid, "sample", &input, IdWire::DecimalString, std::future::pending()).await;
+            assert_eq!(receipt.result.unwrap(), json!({"length":1}));
+            assert_eq!(receipt.cleanup_confirmed, Some(true));
+            let receipt = run_local_operation(
+                lang,
+                root.0.to_str().unwrap(),
+                &valid,
+                "sample",
+                &input,
+                IdWire::DecimalString,
+                tokio::time::sleep(Duration::from_millis(250)),
+            )
+            .await;
+            assert_eq!(receipt.result.unwrap_err().code, "LOCAL_OPERATION_CANCELLED");
             assert!(receipt.worker_started);
-            assert_eq!(receipt.cleanup_confirmed,Some(true));
+            assert_eq!(receipt.cleanup_confirmed, Some(true));
         }
     }
 
@@ -191,7 +243,8 @@ operation read sample {{
     async fn prelaunch_cancel_or_invalid_does_not_require_even_a_runtime_or_directory() {
         let valid = facts("true");
         let absent = "/nonexistent-aip-local-worker-path";
-        let receipt = run_local_operation(Lang::Node, absent, &valid, "sample", &json!({"text":"a"}), IdWire::SafeNumber, std::future::ready(())).await;
+        let receipt =
+            run_local_operation(Lang::Node, absent, &valid, "sample", &json!({"text":"a"}), IdWire::SafeNumber, std::future::ready(())).await;
         assert_eq!(receipt.result.unwrap_err().code, "LOCAL_OPERATION_CANCELLED");
         assert!(!receipt.worker_started && receipt.cleanup_confirmed.is_none());
         let receipt = run_local_operation(Lang::Python, absent, &valid, "sample", &json!({}), IdWire::SafeNumber, std::future::pending()).await;

@@ -13,7 +13,11 @@ const POLL_MS: i64 = 500;
 const PASSES_PER_TICK: usize = 16;
 const MAX_ROUNDS: usize = 8;
 
-enum PassOutcome { Idle, Advanced, Deferred(&'static str) }
+enum PassOutcome {
+    Idle,
+    Advanced,
+    Deferred(&'static str),
+}
 
 impl MysqlJobs {
     pub(super) fn workflows_declared(&self) -> bool {
@@ -30,8 +34,10 @@ impl MysqlJobs {
         for _ in 0..PASSES_PER_TICK {
             match self.workflow_pass().await? {
                 PassOutcome::Idle => break,
-                PassOutcome::Advanced => {},
-                PassOutcome::Deferred(code) => { first_failure.get_or_insert(code); },
+                PassOutcome::Advanced => {}
+                PassOutcome::Deferred(code) => {
+                    first_failure.get_or_insert(code);
+                }
             }
         }
         first_failure.map_or(Ok(()), Err)
@@ -59,7 +65,10 @@ impl MysqlJobs {
             // retains both this lock and the deployment fence until commit.
             tx.query_drop("SAVEPOINT aip_workflow_attempt").await.map_err(db)?;
             let result = match self.workflow_advance(tx, &store, &due).await {
-                Ok(()) => {tx.query_drop("RELEASE SAVEPOINT aip_workflow_attempt").await.map_err(db)?; PassOutcome::Advanced },
+                Ok(()) => {
+                    tx.query_drop("RELEASE SAVEPOINT aip_workflow_attempt").await.map_err(db)?;
+                    PassOutcome::Advanced
+                }
                 Err(code) => {
                     spike_v6_transport::log_line!("{}", json!({"event":"workflow_pass_failed","code":code}));
                     // A deadlock may have invalidated the whole transaction.

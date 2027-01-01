@@ -124,10 +124,13 @@ pub(crate) fn allowed_request_headers(value: Option<&str>) -> bool {
 
 /// REST aliases add only their explicit idempotency header to the old CORS set.
 pub(crate) fn allowed_rest_request_headers(value: Option<&str>, write: bool) -> bool {
-    value.is_none_or(|headers| !headers.is_empty() && headers.split(',').all(|header| {
-        let header = header.trim();
-        allowed_request_headers(Some(header)) || (write && header.eq_ignore_ascii_case("idempotency-key"))
-    }))
+    value.is_none_or(|headers| {
+        !headers.is_empty()
+            && headers.split(',').all(|header| {
+                let header = header.trim();
+                allowed_request_headers(Some(header)) || (write && header.eq_ignore_ascii_case("idempotency-key"))
+            })
+    })
 }
 
 /// Route-level preflight methods. A caller must first validate and echo the request origin.

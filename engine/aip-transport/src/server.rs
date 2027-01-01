@@ -274,7 +274,8 @@ pub fn static_infrastructure_problems(
     if !infrastructure.rest_routes.is_empty() {
         if infrastructure.mounts.iter().any(|mount| crate::rest_transport::overlaps_namespace(&mount.prefix))
             || infrastructure.file_mounts.iter().any(|mount| crate::rest_transport::overlaps_namespace(&mount.prefix))
-            || infrastructure.triggers.webhooks.iter().any(|hook| crate::rest_transport::overlaps_namespace(&hook.path)) {
+            || infrastructure.triggers.webhooks.iter().any(|hook| crate::rest_transport::overlaps_namespace(&hook.path))
+        {
             problems.push(("config.rest_routes", "REST routes conflict with an existing mount or webhook namespace".to_owned()));
         }
         if infrastructure.relational.is_some() && infrastructure.rest_routes.iter().any(|route| route.method() == "GET") {

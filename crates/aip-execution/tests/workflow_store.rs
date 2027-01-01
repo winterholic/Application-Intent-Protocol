@@ -249,7 +249,9 @@ async fn deferred_workflow_preserves_acceptance_expiry_and_delay_identity_across
         "SELECT j.initial_delay_ms, j.next_run_at=w.next_check_at, j.next_run_at>clock_timestamp(), j.run_deadline>j.next_run_at, abs(extract(epoch FROM (j.run_deadline-j.next_run_at))*1000-3598000)<10 FROM {}.aip_jobs j JOIN {}.aip_workflows w ON w.run_id=j.id WHERE j.id=$1::text::uuid",
         db.schema, db.schema), &[&run.id]).await.unwrap();
     assert_eq!(schedule.get::<_, i64>(0), 2_000);
-    for i in 1..=4 { assert!(schedule.get::<_, bool>(i)); }
+    for i in 1..=4 {
+        assert!(schedule.get::<_, bool>(i));
+    }
     assert!(db.jobs().claim(&db.client, "worker-delay").await.unwrap().is_none());
     assert!(store.lock_due(&db.client).await.unwrap().is_none());
     assert_eq!(store.record_signal(&db.client, &run.id, "approval", "early", &json!({"approved":true}), 9).await.unwrap(), SignalOutcome::NotOpen);
@@ -333,20 +335,34 @@ async fn failed_pass_backoff_respects_future_expiry_but_remains_bounded_after_ex
     let store = db.store();
     let mut short = spec();
     short.expire_ms = 2_000;
-    let id = store.start(&db.client,start("backoff-deadline",json!({"urls":[]})),&short).await.unwrap().id;
+    let id = store.start(&db.client, start("backoff-deadline", json!({"urls":[]})), &short).await.unwrap().id;
     let mut coordinator = Client2::new().await;
     let tx = coordinator.tx().await;
-    assert_eq!(store.lock_due(&tx).await.unwrap().unwrap().run_id,id);
-    store.defer_failed_pass(&tx,&id).await.unwrap();
-    assert!(tx.query_one(&format!("SELECT w.next_check_at=j.run_deadline FROM {}.aip_workflows w JOIN {}.aip_jobs j ON j.id=w.run_id WHERE w.run_id=$1::text::uuid",db.schema,db.schema), &[&id]).await.unwrap().get::<_,bool>(0));
+    assert_eq!(store.lock_due(&tx).await.unwrap().unwrap().run_id, id);
+    store.defer_failed_pass(&tx, &id).await.unwrap();
+    assert!(
+        tx.query_one(
+            &format!(
+                "SELECT w.next_check_at=j.run_deadline FROM {}.aip_workflows w JOIN {}.aip_jobs j ON j.id=w.run_id WHERE w.run_id=$1::text::uuid",
+                db.schema, db.schema
+            ),
+            &[&id]
+        )
+        .await
+        .unwrap()
+        .get::<_, bool>(0)
+    );
     tx.commit().await.unwrap();
     // Expire the fixture-owned parent and wake, as a recovered coordinator
     // would see after the acceptance deadline. Do not spin on a poison due row.
-    db.client.execute(&format!("UPDATE {}.aip_jobs SET run_deadline=clock_timestamp()-interval '1 second' WHERE id=$1::text::uuid",db.schema), &[&id]).await.unwrap();
-    store.wake(&db.client,&id).await.unwrap();
+    db.client
+        .execute(&format!("UPDATE {}.aip_jobs SET run_deadline=clock_timestamp()-interval '1 second' WHERE id=$1::text::uuid", db.schema), &[&id])
+        .await
+        .unwrap();
+    store.wake(&db.client, &id).await.unwrap();
     let tx = coordinator.tx().await;
     assert!(store.lock_due(&tx).await.unwrap().unwrap().parent_expired);
-    store.defer_failed_pass(&tx,&id).await.unwrap();
+    store.defer_failed_pass(&tx, &id).await.unwrap();
     assert!(tx.query_one(&format!("SELECT next_check_at>clock_timestamp() AND next_check_at<=clock_timestamp()+interval '5 seconds' FROM {}.aip_workflows WHERE run_id=$1::text::uuid",db.schema), &[&id]).await.unwrap().get::<_,bool>(0));
     tx.rollback().await.unwrap();
 }

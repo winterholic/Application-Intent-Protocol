@@ -1186,59 +1186,80 @@ operation job reviewFan {
     assert_eq!(accepted["ok"], true, "{accepted}");
     let id = accepted["run"]["id"].as_str().unwrap().to_owned();
     let replay = f.runtime.handle("/jobs/enqueue", &request, &actor).await;
-    assert_eq!(replay["run"]["id"],id);
-    assert_eq!(replay["run"]["replayed"],true);
+    assert_eq!(replay["run"]["id"], id);
+    assert_eq!(replay["run"]["replayed"], true);
     let mut mismatch = request.clone();
     mismatch["delayMs"] = json!(2001);
-    assert_eq!(f.runtime.handle("/jobs/enqueue", &mismatch, &actor).await["code"],"WIRE.IDEMPOTENCY_MISMATCH");
+    assert_eq!(f.runtime.handle("/jobs/enqueue", &mismatch, &actor).await["code"], "WIRE.IDEMPOTENCY_MISMATCH");
     let mut invalid = request.clone();
     invalid["key"] = json!("delay-expiry");
     invalid["delayMs"] = json!(3_600_000);
-    assert_eq!(f.runtime.handle("/jobs/enqueue", &invalid, &actor).await["code"],"WIRE.BAD_VALUE");
+    assert_eq!(f.runtime.handle("/jobs/enqueue", &invalid, &actor).await["code"], "WIRE.BAD_VALUE");
     f.runtime.workflow_sweep().await.unwrap();
-    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_workflow_steps WHERE run_id='{id}' AND state='PENDING'",f.meta)).await,3);
-    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_jobs WHERE idempotency_key LIKE 'wf:{id}:%'",f.meta)).await,0);
+    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_workflow_steps WHERE run_id='{id}' AND state='PENDING'", f.meta)).await, 3);
+    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_jobs WHERE idempotency_key LIKE 'wf:{id}:%'", f.meta)).await, 0);
     let early = f.runtime.handle("/jobs/signal", &json!({"id":id,"signal":"approve","key":"early","payload":{"approved":true}}), &actor).await;
-    assert_eq!(early["code"],"WIRE.JOB_NOT_READY");
+    assert_eq!(early["code"], "WIRE.JOB_NOT_READY");
     tokio::time::sleep(Duration::from_millis(2_050)).await;
     f.runtime.workflow_sweep().await.unwrap();
-    let rows: Vec<(String,String,i64,i64)> = f.setup.query(format!(
-        "SELECT step,state,wait_until IS NOT NULL,job_id IS NOT NULL FROM {}.aip_workflow_steps WHERE run_id='{id}' ORDER BY step,idx",f.meta
-    )).await.unwrap();
-    assert_eq!(rows, vec![("aFirst".into(),"FAILED".into(),0,0),("bLater".into(),"SKIPPED".into(),0,0),("zWait".into(),"SKIPPED".into(),0,0)]);
-    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_jobs WHERE idempotency_key LIKE 'wf:{id}:%'",f.meta)).await,0);
+    let rows: Vec<(String, String, i64, i64)> = f
+        .setup
+        .query(format!(
+            "SELECT step,state,wait_until IS NOT NULL,job_id IS NOT NULL FROM {}.aip_workflow_steps WHERE run_id='{id}' ORDER BY step,idx",
+            f.meta
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![("aFirst".into(), "FAILED".into(), 0, 0), ("bLater".into(), "SKIPPED".into(), 0, 0), ("zWait".into(), "SKIPPED".into(), 0, 0)]
+    );
+    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_jobs WHERE idempotency_key LIKE 'wf:{id}:%'", f.meta)).await, 0);
 
     let mut cancel_request = request.clone();
     cancel_request["key"] = json!("deferred-cancel");
     cancel_request["delayMs"] = json!(60_000);
     let run = f.runtime.handle("/jobs/enqueue", &cancel_request, &actor).await;
-    assert_eq!(run["ok"],true,"{run}");
+    assert_eq!(run["ok"], true, "{run}");
     let cancelled = run["run"]["id"].as_str().unwrap().to_owned();
-    assert_eq!(f.runtime.handle("/jobs/cancel", &json!({"id":cancelled}), &actor).await["run"]["state"],"CANCEL_REQUESTED");
+    assert_eq!(f.runtime.handle("/jobs/cancel", &json!({"id":cancelled}), &actor).await["run"]["state"], "CANCEL_REQUESTED");
     f.runtime.workflow_sweep().await.unwrap();
-    assert_eq!(f.runtime.handle("/jobs/status", &json!({"id":cancelled}), &actor).await["run"]["state"],"CANCELLED");
-    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_workflow_steps WHERE run_id='{cancelled}' AND (wait_until IS NOT NULL OR job_id IS NOT NULL)",f.meta)).await,0);
+    assert_eq!(f.runtime.handle("/jobs/status", &json!({"id":cancelled}), &actor).await["run"]["state"], "CANCELLED");
+    assert_eq!(
+        f.count(format!(
+            "SELECT COUNT(*) FROM {}.aip_workflow_steps WHERE run_id='{cancelled}' AND (wait_until IS NOT NULL OR job_id IS NOT NULL)",
+            f.meta
+        ))
+        .await,
+        0
+    );
 
-    let poison = f.runtime.handle("/jobs/enqueue", &json!({"operation":"reviewFan","input":{"values":[1,2],"approver":"1"},"key":"poison","delayMs":0}), &actor).await;
-    assert_eq!(poison["ok"],true,"{poison}");
+    let poison = f
+        .runtime
+        .handle("/jobs/enqueue", &json!({"operation":"reviewFan","input":{"values":[1,2],"approver":"1"},"key":"poison","delayMs":0}), &actor)
+        .await;
+    assert_eq!(poison["ok"], true, "{poison}");
     let poison = poison["run"]["id"].as_str().unwrap().to_owned();
-    f.setup.exec_drop(format!("UPDATE {}.aip_jobs SET grant_data='{{}}' WHERE id=?",f.meta), (&poison,)).await.unwrap();
+    f.setup.exec_drop(format!("UPDATE {}.aip_jobs SET grant_data='{{}}' WHERE id=?", f.meta), (&poison,)).await.unwrap();
     let mut healthy = request.clone();
     healthy["key"] = json!("healthy-after-poison");
     healthy["delayMs"] = json!(0);
     let healthy = f.runtime.handle("/jobs/enqueue", &healthy, &actor).await;
-    assert_eq!(healthy["ok"],true,"{healthy}");
+    assert_eq!(healthy["ok"], true, "{healthy}");
     let healthy = healthy["run"]["id"].as_str().unwrap().to_owned();
-    assert_eq!(f.runtime.workflow_sweep().await,Err("WIRE.DB_UNAVAILABLE"));
-    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_workflow_steps WHERE run_id='{poison}' AND state='PENDING'",f.meta)).await,2);
-    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_workflows WHERE run_id='{poison}' AND next_check_at>UTC_TIMESTAMP(6)",f.meta)).await,1);
-    assert_eq!(f.runtime.handle("/jobs/status", &json!({"id":healthy}), &actor).await["run"]["state"],"FAILED");
-    f.setup.exec_drop(format!("UPDATE {}.aip_jobs SET grant_data=? WHERE id=?",f.meta), (serde_json::to_string(&actor).unwrap(), &poison)).await.unwrap();
+    assert_eq!(f.runtime.workflow_sweep().await, Err("WIRE.DB_UNAVAILABLE"));
+    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_workflow_steps WHERE run_id='{poison}' AND state='PENDING'", f.meta)).await, 2);
+    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_workflows WHERE run_id='{poison}' AND next_check_at>UTC_TIMESTAMP(6)", f.meta)).await, 1);
+    assert_eq!(f.runtime.handle("/jobs/status", &json!({"id":healthy}), &actor).await["run"]["state"], "FAILED");
+    f.setup
+        .exec_drop(format!("UPDATE {}.aip_jobs SET grant_data=? WHERE id=?", f.meta), (serde_json::to_string(&actor).unwrap(), &poison))
+        .await
+        .unwrap();
     let mut conn = f.driver.pool().get_conn().await.unwrap();
-    f.runtime.workflow_store().unwrap().wake(&mut conn,&poison).await.unwrap();
+    f.runtime.workflow_store().unwrap().wake(&mut conn, &poison).await.unwrap();
     drop(conn);
     f.runtime.workflow_sweep().await.unwrap();
-    assert_eq!(f.runtime.handle("/jobs/status", &json!({"id":poison}), &actor).await["run"]["state"],"FAILED");
-    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_jobs WHERE idempotency_key LIKE 'wf:{poison}:%'",f.meta)).await,0);
+    assert_eq!(f.runtime.handle("/jobs/status", &json!({"id":poison}), &actor).await["run"]["state"], "FAILED");
+    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_jobs WHERE idempotency_key LIKE 'wf:{poison}:%'", f.meta)).await, 0);
     f.finish(TAG).await;
 }

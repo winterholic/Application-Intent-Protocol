@@ -1,9 +1,9 @@
 //! Opt-in REST aliases for existing public native operations. This module
 //! translates bounded HTTP input into the existing wire envelope; it does
 //! not authenticate, query, authorize, execute, or create a second engine.
-use serde::{de, Deserialize, Deserializer, Serialize};
-use serde_json::{json, Map, Value};
-use spike_v2_read::id_wire::{id_cast, parse_typed_id, IdWire};
+use serde::{Deserialize, Deserializer, Serialize, de};
+use serde_json::{Map, Value, json};
+use spike_v2_read::id_wire::{IdWire, id_cast, parse_typed_id};
 use std::collections::{BTreeMap, BTreeSet};
 
 const PREFIX: &str = "/rest";
@@ -56,9 +56,7 @@ enum Part<'a> {
 
 fn identifier(s: &str) -> bool {
     let mut bytes = s.bytes();
-    s.len() <= 64
-        && bytes.next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    s.len() <= 64 && bytes.next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_') && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 fn template(path: &str) -> Result<Vec<Part<'_>>, &'static str> {
@@ -86,10 +84,13 @@ fn template(path: &str) -> Result<Vec<Part<'_>>, &'static str> {
 }
 
 fn parameters(parts: &[Part<'_>]) -> BTreeSet<String> {
-    parts.iter().filter_map(|p| match p {
-        Part::Parameter(name) => Some((*name).to_owned()),
-        _ => None,
-    }).collect()
+    parts
+        .iter()
+        .filter_map(|p| match p {
+            Part::Parameter(name) => Some((*name).to_owned()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Reserve /rest only on opt-in deployments. Empty configuration preserves
@@ -113,8 +114,7 @@ pub fn validate_routes(routes: &[RestRoute]) -> Result<(), &'static str> {
         match route {
             RestRoute::Read { operation, .. } if !identifier(operation) => return Err("REST operation name is invalid"),
             RestRoute::Apply { transition, .. }
-                if transition.split_once('.').is_none_or(|(r, t)| !identifier(r) || !identifier(t))
-                    || names.len() != 1 || !names.contains("id") =>
+                if transition.split_once('.').is_none_or(|(r, t)| !identifier(r) || !identifier(t)) || names.len() != 1 || !names.contains("id") =>
             {
                 return Err("REST apply requires one {id} path parameter and a declared Resource.transition");
             }
@@ -164,8 +164,12 @@ pub fn validate_facts(routes: &[RestRoute], facts: &Value) -> Result<(), &'stati
                 let key = &op["nativePlan"]["key"];
                 let resource = op["nativePlan"]["resource"].as_str().filter(|name| identifier(name)).ok_or("REST native source invalid")?;
                 let name = key["input"].as_str().filter(|name| identifier(name)).ok_or("REST native key input invalid")?;
-                if inputs.len() != 1 || inputs[0][0].as_str() != Some(name) || inputs[0][1] != format!("Id<{resource}>")
-                    || key["field"] != "id" || op["deadlineMs"] != 2000 || !facts["resources"][resource].is_object()
+                if inputs.len() != 1
+                    || inputs[0][0].as_str() != Some(name)
+                    || inputs[0][1] != format!("Id<{resource}>")
+                    || key["field"] != "id"
+                    || op["deadlineMs"] != 2000
+                    || !facts["resources"][resource].is_object()
                 {
                     return Err("REST read requires the compiler's exact one non-null typed Id keyed plan");
                 }
@@ -251,7 +255,8 @@ pub(crate) fn lookup<'a>(routes: &'a [RestRoute], method: &str, target: &str) ->
         return Err(LookupError::InvalidTarget);
     }
     let (path, query) = target.split_once('?').map_or((target, None), |(p, q)| (p, Some(q)));
-    let parts: Vec<String> = path.strip_prefix('/').ok_or(LookupError::InvalidTarget)?.split('/').map(|p| decode(p, false)).collect::<Result<_, _>>()?;
+    let parts: Vec<String> =
+        path.strip_prefix('/').ok_or(LookupError::InvalidTarget)?.split('/').map(|p| decode(p, false)).collect::<Result<_, _>>()?;
     if parts.len() > MAX_SEGMENTS {
         return Err(LookupError::InvalidTarget);
     }
@@ -382,13 +387,27 @@ impl<'de> Deserialize<'de> for Unique {
 }
 impl<'de> de::Visitor<'de> for UniqueVisitor {
     type Value = Unique;
-    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("unique JSON keys") }
-    fn visit_bool<E: de::Error>(self, _: bool) -> Result<Unique, E> { Ok(Unique) }
-    fn visit_i64<E: de::Error>(self, _: i64) -> Result<Unique, E> { Ok(Unique) }
-    fn visit_u64<E: de::Error>(self, _: u64) -> Result<Unique, E> { Ok(Unique) }
-    fn visit_f64<E: de::Error>(self, _: f64) -> Result<Unique, E> { Ok(Unique) }
-    fn visit_str<E: de::Error>(self, _: &str) -> Result<Unique, E> { Ok(Unique) }
-    fn visit_unit<E: de::Error>(self) -> Result<Unique, E> { Ok(Unique) }
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("unique JSON keys")
+    }
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<Unique, E> {
+        Ok(Unique)
+    }
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<Unique, E> {
+        Ok(Unique)
+    }
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<Unique, E> {
+        Ok(Unique)
+    }
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<Unique, E> {
+        Ok(Unique)
+    }
+    fn visit_str<E: de::Error>(self, _: &str) -> Result<Unique, E> {
+        Ok(Unique)
+    }
+    fn visit_unit<E: de::Error>(self) -> Result<Unique, E> {
+        Ok(Unique)
+    }
     fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Unique, A::Error> {
         while seq.next_element::<Unique>()?.is_some() {}
         Ok(Unique)
@@ -396,7 +415,9 @@ impl<'de> de::Visitor<'de> for UniqueVisitor {
     fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Unique, A::Error> {
         let mut keys = BTreeSet::new();
         while let Some(key) = map.next_key::<String>()? {
-            if !keys.insert(key) { return Err(de::Error::custom("duplicate object key")); }
+            if !keys.insert(key) {
+                return Err(de::Error::custom("duplicate object key"));
+            }
             map.next_value::<Unique>()?;
         }
         Ok(Unique)
@@ -434,7 +455,8 @@ mod tests {
             {"kind":"read","path":"/rest/by-key","operation":"inspect"},
             {"kind":"apply","path":"/rest/items/{id}","transition":"Item.archive"},
             {"kind":"create","path":"/rest/items","resource":"Item"}
-        ])).unwrap()
+        ]))
+        .unwrap()
     }
 
     #[test]
@@ -459,7 +481,7 @@ mod tests {
         }
         assert!(serde_json::from_value::<RestRoute>(json!({"kind":"read","path":"/rest/{item}","operation":"inspect","bypass_auth":true})).is_err());
         let mut stale = f.clone();
-        stale["operations"]["inspect"]["input"] = json!([["item","Text"]]);
+        stale["operations"]["inspect"]["input"] = json!([["item", "Text"]]);
         assert!(validate_facts(&r, &stale).is_err());
         assert!(overlaps_namespace("/rest") && overlaps_namespace("/rest/a") && overlaps_namespace("/"));
         assert!(!overlaps_namespace("/restaurant") && !overlaps_namespace("/static"));
@@ -471,22 +493,48 @@ mod tests {
         let r = routes();
         for (wire, id) in [(IdWire::SafeNumber, json!(13)), (IdWire::DecimalString, json!("13"))] {
             for target in ["/rest/items/13", "/rest/items/%31%33", "/rest/by-key?item=13"] {
-                assert_eq!(lookup(&r, "GET", target).unwrap().bind(&f, wire, json!({}), None).unwrap(), json!({"operation":"inspect","input":{"item":id}}));
+                assert_eq!(
+                    lookup(&r, "GET", target).unwrap().bind(&f, wire, json!({}), None).unwrap(),
+                    json!({"operation":"inspect","input":{"item":id}})
+                );
             }
             let apply = lookup(&r, "POST", "/rest/items/13").unwrap();
-            assert_eq!(apply.bind(&f, wire, json!({}), Some("request-1")).unwrap(), json!({"key":"request-1","request":{"apply":"Item.archive","target":{"ids":[id]}}}));
+            assert_eq!(
+                apply.bind(&f, wire, json!({}), Some("request-1")).unwrap(),
+                json!({"key":"request-1","request":{"apply":"Item.archive","target":{"ids":[id]}}})
+            );
             let create = lookup(&r, "POST", "/rest/items").unwrap();
-            assert_eq!(create.bind(&f, wire, json!({"title":"item"}), Some("write-1")).unwrap(), json!({"key":"write-1","request":{"atomic":[{"create":"Item","values":{"title":"item"}}]}}));
+            assert_eq!(
+                create.bind(&f, wire, json!({"title":"item"}), Some("write-1")).unwrap(),
+                json!({"key":"write-1","request":{"atomic":[{"create":"Item","values":{"title":"item"}}]}})
+            );
             for body in [json!({"apply":"Item.secret"}), json!({"target":{"where":[]}}), json!({"key":"caller"})] {
                 assert!(apply.bind(&f, wire, body, Some("k")).is_err());
             }
             assert!(apply.bind(&f, wire, json!({}), None).is_err());
             assert!(create.bind(&f, wire, json!({"title":"item","hidden":true}), Some("k")).is_err());
         }
-        for target in ["/rest/items/01", "/rest/items/1?item=1", "/rest/items/1?other=1", "/rest/by-key", "/rest/by-key?other=1", "/rest/by-key?item=9007199254740992"] {
+        for target in [
+            "/rest/items/01",
+            "/rest/items/1?item=1",
+            "/rest/items/1?other=1",
+            "/rest/by-key",
+            "/rest/by-key?other=1",
+            "/rest/by-key?item=9007199254740992",
+        ] {
             assert!(lookup(&r, "GET", target).unwrap().bind(&f, IdWire::SafeNumber, json!({}), None).is_err(), "{target}");
         }
-        for target in ["/rest/items/a%2Fb", "/rest/items/%2e%2e", "/rest/items/%25", "/rest/items/%00", "/rest/items/%ZZ", "/rest/items/%FF", "/rest/by-key?item=1&%69tem=2", "/rest/by-key?item", "/rest/items/1#x"] {
+        for target in [
+            "/rest/items/a%2Fb",
+            "/rest/items/%2e%2e",
+            "/rest/items/%25",
+            "/rest/items/%00",
+            "/rest/items/%ZZ",
+            "/rest/items/%FF",
+            "/rest/by-key?item=1&%69tem=2",
+            "/rest/by-key?item",
+            "/rest/items/1#x",
+        ] {
             assert!(matches!(lookup(&r, "GET", target), Err(LookupError::InvalidTarget)), "{target}");
         }
         assert!(matches!(lookup(&r, "DELETE", "/rest/items/1"), Err(LookupError::MethodNotAllowed("GET, POST"))));

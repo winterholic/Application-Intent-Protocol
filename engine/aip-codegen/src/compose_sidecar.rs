@@ -2,12 +2,12 @@
 //! bytes stay frozen; only declared request source/constant alternatives are
 //! projected here. The existing SDK sends the same atomic operation.
 use crate::{
-    aggregate_sidecar::{import_valid, py_type, py_union, Language},
+    aggregate_sidecar::{Language, import_valid, py_type, py_union},
     canonical::{self, Base, WireType},
     compose_constant_fields, compose_sources, create_fields, optional_create_fields,
 };
 use serde_json::Value;
-use spike_v1_fixture::contract_metadata::{compose_source_assignable, IdWire};
+use spike_v1_fixture::contract_metadata::{IdWire, compose_source_assignable};
 use std::fmt::Write;
 
 pub const VERSION: &str = "aip-compose-request-sidecar/1";
@@ -50,8 +50,14 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
         }
         let index = roots.len();
         let mut steps = Vec::new();
-        let transitions = cp["transitions"].as_array().into_iter().flatten().filter_map(Value::as_str)
-            .filter(|transition| cp["patchTransitions"].get(*transition).is_none()).map(str::to_owned).collect::<Vec<_>>();
+        let transitions = cp["transitions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|transition| cp["patchTransitions"].get(*transition).is_none())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
         if !transitions.is_empty() {
             let name = format!("ComposeTransition{index}");
             let on = if cp["selfRow"].is_null() { vec!["targets".into()] } else { vec!["targets".into(), "self".into()] };
@@ -76,14 +82,19 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
         // Newly declared patch steps accept the same nonempty partial scalar
         // values as ordinary apply. Older compose helpers emit identical bytes.
         for (patch_index, (transition, declared)) in cp["patchTransitions"].as_object().into_iter().flatten().enumerate() {
-            let fields = declared.as_array().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?.iter().map(|name| {
-                let name = name.as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
-                let ty = rf["fields"][name]["ty"].as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
-                if !spike_v1_fixture::contract_metadata::compose_patch_scalar(ty) {
-                    return Err("UNSUPPORTED_COMPOSE_REQUEST_TYPE");
-                }
-                Ok((name, supported_constant(facts, ty)?))
-            }).collect::<Result<Vec<_>, &'static str>>()?;
+            let fields = declared
+                .as_array()
+                .ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?
+                .iter()
+                .map(|name| {
+                    let name = name.as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
+                    let ty = rf["fields"][name]["ty"].as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
+                    if !spike_v1_fixture::contract_metadata::compose_patch_scalar(ty) {
+                        return Err("UNSUPPORTED_COMPOSE_REQUEST_TYPE");
+                    }
+                    Ok((name, supported_constant(facts, ty)?))
+                })
+                .collect::<Result<Vec<_>, &'static str>>()?;
             if fields.is_empty() {
                 return Err("UNSUPPORTED_COMPOSE_REQUEST_TYPE");
             }
@@ -99,11 +110,15 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
                     let mut alternatives = Vec::new();
                     for (required_index, _) in fields.iter().enumerate() {
                         let variant = format!("{values}_{required_index}");
-                        let members = fields.iter().enumerate().map(|(field_index, (field, ty))| {
-                            let t = py_type(facts, ty);
-                            if field_index == required_index { format!("{field:?}: {t}") }
-                            else { format!("{field:?}: NotRequired[{t}]") }
-                        }).collect::<Vec<_>>().join(", ");
+                        let members = fields
+                            .iter()
+                            .enumerate()
+                            .map(|(field_index, (field, ty))| {
+                                let t = py_type(facts, ty);
+                                if field_index == required_index { format!("{field:?}: {t}") } else { format!("{field:?}: NotRequired[{t}]") }
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ");
                         writeln!(body, "{variant} = TypedDict({variant:?}, {{{members}}})").unwrap();
                         alternatives.push(variant);
                     }
@@ -207,7 +222,9 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
         Language::Ts => {
             let binding = serde_json::to_string(binding_import).expect("module path");
             let sdk = serde_json::to_string(sdk_import).expect("SDK path");
-            let mut out = format!("// Generated local compose request sidecar; {VERSION}. Do not edit.\nimport {{ contractFingerprint as bindingFingerprint }} from {binding};\nexport const composeSidecarVersion = {VERSION:?};\nexport const contractFingerprint = {fingerprint:?};\nif (bindingFingerprint !== contractFingerprint) throw new Error(\"Compose sidecar and binding fingerprint differ\");\n");
+            let mut out = format!(
+                "// Generated local compose request sidecar; {VERSION}. Do not edit.\nimport {{ contractFingerprint as bindingFingerprint }} from {binding};\nexport const composeSidecarVersion = {VERSION:?};\nexport const contractFingerprint = {fingerprint:?};\nif (bindingFingerprint !== contractFingerprint) throw new Error(\"Compose sidecar and binding fingerprint differ\");\n"
+            );
             if !roots.is_empty() {
                 writeln!(out, "import type {{ ComposeContract, Id }} from {binding};\nimport type {{ ComposeRequest, ComposeResult }} from {sdk};")
                     .unwrap();
@@ -217,7 +234,9 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
             Ok(out)
         }
         Language::Python => {
-            let mut out = format!("# Generated local compose request sidecar; {VERSION}. Do not edit.\nfrom __future__ import annotations\nimport {binding_import} as _binding\n");
+            let mut out = format!(
+                "# Generated local compose request sidecar; {VERSION}. Do not edit.\nfrom __future__ import annotations\nimport {binding_import} as _binding\n"
+            );
             if !roots.is_empty() {
                 let mut imports = vec!["Any", "Literal", "Optional", "TypedDict", "cast"];
                 if body.contains("Union[") || roots.len() > 1 {

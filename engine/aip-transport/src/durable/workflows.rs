@@ -25,14 +25,20 @@ pub(super) async fn sweep(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<(
     for _ in 0..PASSES_PER_TICK {
         match pass(rt, facts, wire).await? {
             PassOutcome::Idle => break,
-            PassOutcome::Advanced => {},
-            PassOutcome::Deferred(code) => { first_failure.get_or_insert(code); },
+            PassOutcome::Advanced => {}
+            PassOutcome::Deferred(code) => {
+                first_failure.get_or_insert(code);
+            }
         }
     }
     first_failure.map_or(Ok(()), Err)
 }
 
-enum PassOutcome { Idle, Advanced, Deferred(&'static str) }
+enum PassOutcome {
+    Idle,
+    Advanced,
+    Deferred(&'static str),
+}
 
 async fn pass(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<PassOutcome> {
     let s = schema(rt)?;
@@ -51,7 +57,10 @@ async fn pass(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<PassOutcome> 
         // coordinator or signal cannot race an unlocked backoff update.
         let attempt = tx.transaction().await.map_err(db_error)?;
         let result = match advance(&attempt, rt, facts, wire, s, &store, &due).await {
-            Ok(()) => { attempt.commit().await.map_err(db_error)?; PassOutcome::Advanced },
+            Ok(()) => {
+                attempt.commit().await.map_err(db_error)?;
+                PassOutcome::Advanced
+            }
             Err(code) => {
                 crate::log_line!("{}", json!({"event":"workflow_pass_failed","code":code}));
                 // No recovery mutation unless rollback is acknowledged.
@@ -64,7 +73,8 @@ async fn pass(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<PassOutcome> 
         // second mutation; a later sweep reads the durable state.
         commit_request(tx).await?;
         Ok(result)
-    }.await;
+    }
+    .await;
     let _ = db.release().await;
     outcome
 }

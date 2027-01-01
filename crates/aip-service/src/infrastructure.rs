@@ -942,13 +942,14 @@ mod rest_configuration_tests {
                 {"kind":"create","path":"/rest/items","resource":"Item"}
             ]})),
             &|_| None,
-        ).unwrap();
-        assert_eq!(enabled.rest_routes.len(),3);
-        assert_eq!(enabled.catalog()["restRoutes"][0]["method"],"GET");
-        assert_eq!(enabled.catalog()["restRoutes"][1]["method"],"POST");
+        )
+        .unwrap();
+        assert_eq!(enabled.rest_routes.len(), 3);
+        assert_eq!(enabled.catalog()["restRoutes"][0]["method"], "GET");
+        assert_eq!(enabled.catalog()["restRoutes"][1]["method"], "POST");
 
         let malformed = config(serde_json::json!({"rest_routes":[{"kind":"read","path":"/read","operation":"inspect"}]}));
-        assert_eq!(build_with_environment(&malformed,&|_|None).err().unwrap()["code"],"INFRASTRUCTURE_CONFIG");
+        assert_eq!(build_with_environment(&malformed, &|_| None).err().unwrap()["code"], "INFRASTRUCTURE_CONFIG");
         assert!(super::super::parse_configuration(r#"{"schema":"aip_test","auth":{"issuer":"i","audience":"a","jwks":{"kind":"file","path":"j"}},"rest_routes":[{"kind":"read","path":"/rest/a","operation":"inspect","operation":"other"}]}"#).is_err());
     }
 }

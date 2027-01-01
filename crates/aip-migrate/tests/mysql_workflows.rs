@@ -286,7 +286,7 @@ async fn deferred_workflow_preserves_acceptance_expiry_and_delay_identity_across
     let schedule: Option<(i64,i64,i64,i64,i64)> = conn.exec_first(format!(
         "SELECT j.initial_delay_ms,j.next_run_at=w.next_check_at,j.next_run_at>UTC_TIMESTAMP(6),j.run_deadline>j.next_run_at,abs(TIMESTAMPDIFF(MICROSECOND,j.next_run_at,j.run_deadline)-3598000000)<10000 FROM {META}.aip_jobs j JOIN {META}.aip_workflows w ON w.run_id=j.id WHERE j.id=?"
     ), (&run.id,)).await.unwrap();
-    assert_eq!(schedule, Some((2_000,1,1,1,1)));
+    assert_eq!(schedule, Some((2_000, 1, 1, 1, 1)));
     assert!(h.jobs.claim(&mut conn, "worker-delay").await.unwrap().is_none());
     assert!(!h.store.any_due(&mut conn).await.unwrap());
     assert!(h.store.lock_due(&mut conn).await.unwrap().is_none());
@@ -371,20 +371,34 @@ async fn failed_pass_backoff_respects_future_expiry_but_remains_bounded_after_ex
     let mut conn = h.conn().await;
     let mut short = spec();
     short.expire_ms = 2_000;
-    let id = h.store.start(&mut conn,start("backoff-deadline",json!({"urls":[]})),&short).await.unwrap().id;
+    let id = h.store.start(&mut conn, start("backoff-deadline", json!({"urls":[]})), &short).await.unwrap().id;
     let mut coordinator = h.conn().await;
     coordinator.query_drop("START TRANSACTION").await.unwrap();
-    assert_eq!(h.store.lock_due(&mut coordinator).await.unwrap().unwrap().run_id,id);
-    h.store.defer_failed_pass(&mut coordinator,&id).await.unwrap();
-    let clamped: Option<i64> = coordinator.exec_first(format!("SELECT w.next_check_at=j.run_deadline FROM {META}.aip_workflows w JOIN {META}.aip_jobs j ON j.id=w.run_id WHERE w.run_id=?"), (&id,)).await.unwrap();
-    assert_eq!(clamped,Some(1));
+    assert_eq!(h.store.lock_due(&mut coordinator).await.unwrap().unwrap().run_id, id);
+    h.store.defer_failed_pass(&mut coordinator, &id).await.unwrap();
+    let clamped: Option<i64> = coordinator
+        .exec_first(
+            format!("SELECT w.next_check_at=j.run_deadline FROM {META}.aip_workflows w JOIN {META}.aip_jobs j ON j.id=w.run_id WHERE w.run_id=?"),
+            (&id,),
+        )
+        .await
+        .unwrap();
+    assert_eq!(clamped, Some(1));
     coordinator.query_drop("COMMIT").await.unwrap();
     conn.exec_drop(format!("UPDATE {META}.aip_jobs SET run_deadline=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE id=?"), (&id,)).await.unwrap();
-    h.store.wake(&mut conn,&id).await.unwrap();
+    h.store.wake(&mut conn, &id).await.unwrap();
     coordinator.query_drop("START TRANSACTION").await.unwrap();
     assert!(h.store.lock_due(&mut coordinator).await.unwrap().unwrap().parent_expired);
-    h.store.defer_failed_pass(&mut coordinator,&id).await.unwrap();
-    let bounded: Option<i64> = coordinator.exec_first(format!("SELECT next_check_at>UTC_TIMESTAMP(6) AND next_check_at<=UTC_TIMESTAMP(6)+INTERVAL 5 SECOND FROM {META}.aip_workflows WHERE run_id=?"), (&id,)).await.unwrap();
-    assert_eq!(bounded,Some(1));
+    h.store.defer_failed_pass(&mut coordinator, &id).await.unwrap();
+    let bounded: Option<i64> = coordinator
+        .exec_first(
+            format!(
+                "SELECT next_check_at>UTC_TIMESTAMP(6) AND next_check_at<=UTC_TIMESTAMP(6)+INTERVAL 5 SECOND FROM {META}.aip_workflows WHERE run_id=?"
+            ),
+            (&id,),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bounded, Some(1));
     coordinator.query_drop("ROLLBACK").await.unwrap();
 }

@@ -346,9 +346,12 @@ impl Infrastructure {
             policy.validate().map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
         }
         crate::admission::validate_policies(&self.rate_policies).map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
-        crate::rest_transport::validate_routes(&self.rest_routes).map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
-        if !self.rest_routes.is_empty() && (self.mounts.iter().any(|mount| crate::rest_transport::overlaps_namespace(&mount.prefix))
-            || self.file_mounts.iter().any(|mount| crate::rest_transport::overlaps_namespace(&mount.prefix))) {
+        crate::rest_transport::validate_routes(&self.rest_routes)
+            .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
+        if !self.rest_routes.is_empty()
+            && (self.mounts.iter().any(|mount| crate::rest_transport::overlaps_namespace(&mount.prefix))
+                || self.file_mounts.iter().any(|mount| crate::rest_transport::overlaps_namespace(&mount.prefix)))
+        {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "REST routes conflict with a mounted namespace"));
         }
         self.realtime.validate()?;

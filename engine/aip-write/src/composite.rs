@@ -1,8 +1,8 @@
 //! Common composite-write admission and receipt projection.
 //! Adapters retain their own transaction, locking, capability and policy execution.
-use crate::{bad, internal, rej, BundleResult, ComposePlan, BUNDLE_MAX_OPS, BUNDLE_MAX_ROWS};
-use serde_json::{json, Value};
-use spike_v2_read::id_wire::{emit_entity_id, IdWire};
+use crate::{BUNDLE_MAX_OPS, BUNDLE_MAX_ROWS, BundleResult, ComposePlan, bad, internal, rej};
+use serde_json::{Value, json};
+use spike_v2_read::id_wire::{IdWire, emit_entity_id};
 use spike_v2_read::plan::Reject;
 
 pub(super) fn validate_operation_count(count: usize) -> Result<(), Reject> {
@@ -87,15 +87,22 @@ pub(super) fn validate_patch_step<'a>(facts: &'a Value, res: &str, transition: &
     let ex = &rf["exposeApply"][transition];
     let declared = &rf["exposeCompose"]["patchTransitions"][transition];
     let fields = declared.as_array().ok_or_else(|| bad("compose patch declaration missing"))?;
-    if declared != &t["patch"] || fields.is_empty() || t.get("expect").is_some() || t.get("input").is_some()
-        || t["delete"] == true || !t["effects"].as_array().is_some_and(Vec::is_empty)
+    if declared != &t["patch"]
+        || fields.is_empty()
+        || t.get("expect").is_some()
+        || t.get("input").is_some()
+        || t["delete"] == true
+        || !t["effects"].as_array().is_some_and(Vec::is_empty)
         || !t["to"].as_object().is_some_and(serde_json::Map::is_empty)
-        || ex["internal"] != false || !ex["target"].as_array().is_some_and(|targets| targets.iter().any(|target| target == "id"))
+        || ex["internal"] != false
+        || !ex["target"].as_array().is_some_and(|targets| targets.iter().any(|target| target == "id"))
         || !ex["targetAccess"].is_null()
         || !fields.iter().all(|name| {
             let Some(name) = name.as_str() else { return false };
             let field = &rf["fields"][name];
-            name != "id" && field["encrypted"].is_null() && rf["fieldRead"][name].is_null()
+            name != "id"
+                && field["encrypted"].is_null()
+                && rf["fieldRead"][name].is_null()
                 && field["ty"].as_str().is_some_and(spike_v1_fixture::contract_metadata::compose_patch_scalar)
         })
     {
@@ -191,13 +198,14 @@ pub fn encode_result(out: BundleResult, request: &Value, wire: IdWire, tags: Vec
     }
     let mut result = json!({"ok":true,"applied":applied,"created":created,"tags":tags});
     if include_spans {
-        result["ops"] = json!(out
-            .ops
-            .iter()
-            .map(|span| json!({
-                "kind":span.kind,"applied":[span.applied.start,span.applied.end],"created":[span.created.start,span.created.end]
-            }))
-            .collect::<Vec<_>>());
+        result["ops"] = json!(
+            out.ops
+                .iter()
+                .map(|span| json!({
+                    "kind":span.kind,"applied":[span.applied.start,span.applied.end],"created":[span.created.start,span.created.end]
+                }))
+                .collect::<Vec<_>>()
+        );
     }
     Ok(result)
 }

@@ -14,7 +14,7 @@ pub mod local_operation;
 pub mod outbox;
 mod stream;
 pub mod write;
-pub use stream::{invoke_stream, validate_stream, StreamHost, StreamOutcome, StreamSink};
+pub use stream::{StreamHost, StreamOutcome, StreamSink, invoke_stream, validate_stream};
 
 pub use capability::{
     CapabilityPrincipal, EffectOutcome, MemoryMongoCapability, MemoryRedisCapability, MongoCapability, MongoDriverCapability, RedisCapability,
@@ -30,7 +30,7 @@ mod grant_tests;
 mod value_tests;
 #[cfg(test)]
 mod stable_key_tests {
-    use super::{rej, requires_stable_key, retry_after_ms, Reject, RETRY_AFTER_KEY, RETRY_LATER_MESSAGE};
+    use super::{RETRY_AFTER_KEY, RETRY_LATER_MESSAGE, Reject, rej, requires_stable_key, retry_after_ms};
     use serde_json::json;
 
     #[test]
@@ -113,7 +113,7 @@ mod stable_key_tests {
 }
 
 use framing::BoundedLines;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use spike_v2_read::id_wire::IdWire;
 use spike_v2_read::plan::{Caller, Reject};
 use std::collections::{HashMap, VecDeque};
@@ -519,9 +519,9 @@ impl Worker {
 /// Acquire all promised pipes or signal and observe the partially launched
 /// child. The successful path has no suspension between spawn and Worker
 /// ownership. No bare ? after spawn can discard an unsignalled process tree.
-async fn take_worker_pipes(child: &mut Child, cgroup: &mut Option<cgroup::CgroupGuard>) -> std::io::Result<(ChildStdin,ChildStdout,ChildStderr)> {
+async fn take_worker_pipes(child: &mut Child, cgroup: &mut Option<cgroup::CgroupGuard>) -> std::io::Result<(ChildStdin, ChildStdout, ChildStderr)> {
     match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
-        (Some(stdin), Some(stdout), Some(stderr)) => Ok((stdin,stdout,stderr)),
+        (Some(stdin), Some(stdout), Some(stderr)) => Ok((stdin, stdout, stderr)),
         _ => {
             signal_worker_child(child, cgroup.as_ref());
             let cleanup = await_worker_child_cleanup(child, cgroup.take()).await;
@@ -534,18 +534,18 @@ async fn take_worker_pipes(child: &mut Child, cgroup: &mut Option<cgroup::Cgroup
     }
 }
 
-#[cfg(all(test,unix))]
+#[cfg(all(test, unix))]
 #[tokio::test]
 async fn partial_worker_pipe_admission_observes_real_child_exit() {
     // Intentional incomplete pipe fixture, never an unsandboxed extension
     // execution fallback. The same real cleanup helper is called after spawn.
-    let mut command=Command::new("sleep");
+    let mut command = Command::new("sleep");
     command.arg("30").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true).process_group(0);
-    let mut child=command.spawn().unwrap();
-    let mut cgroup=None;
-    let result=take_worker_pipes(&mut child,&mut cgroup).await;
+    let mut child = command.spawn().unwrap();
+    let mut cgroup = None;
+    let result = take_worker_pipes(&mut child, &mut cgroup).await;
     assert!(matches!(result, Err(error) if error.to_string()=="worker pipe 생성 실패"));
-    assert!(child.try_wait().unwrap().is_some(),"partial child exit not observed");
+    assert!(child.try_wait().unwrap().is_some(), "partial child exit not observed");
 }
 
 // The launch-failure and normal Worker paths own exactly the same process

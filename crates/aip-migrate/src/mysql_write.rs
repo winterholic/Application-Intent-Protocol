@@ -3075,7 +3075,8 @@ mod conditional_effect_tests {
         use super::{Knobs, plan_bundle, plan_mysql_compose};
         use spike_v1_fixture::{Form, load_str};
         use spike_v2_read::id_wire::IdWire;
-        let facts = load_str(r#"
+        let facts = load_str(
+            r#"
 resource Clerk { fields { id: Id } }
 actor Clerk
 resource Lot {
@@ -3087,9 +3088,14 @@ resource Lot {
  expose apply accept { target id; bulk maxRows 3 }
  expose compose { transitions relabel,accept; bulk maxRows 3 }
 }
-"#, Form::A).expect("ordinary compose declaration").execution;
+"#,
+            Form::A,
+        )
+        .expect("ordinary compose declaration")
+        .execution;
         for (wire, id) in [(IdWire::DecimalString, json!("1")), (IdWire::SafeNumber, json!(1))] {
-            let patch = json!({"compose":"Lot","targets":{"ids":[id.clone()]},"steps":[{"transition":"relabel","values":{"label":"ready","note":null}}]});
+            let patch =
+                json!({"compose":"Lot","targets":{"ids":[id.clone()]},"steps":[{"transition":"relabel","values":{"label":"ready","note":null}}]});
             assert!(spike_v3_write::compose_plan(&facts, &patch, wire).is_ok());
             assert!(matches!(plan_mysql_compose(&facts, &patch, wire), Err(e) if e.code == "WIRE.ADAPTER_UNSUPPORTED"));
             let bundle = json!({"atomic":[patch]});

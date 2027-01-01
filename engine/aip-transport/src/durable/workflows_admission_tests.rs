@@ -293,25 +293,33 @@ async fn native_host_replans_failfast_before_remaining_admissions() {
     sweep(&f.rt, &f.facts, WIRE).await.unwrap();
     assert!(f.rows(&id).await.iter().all(|row| row.2 == "PENDING"));
     assert!(f.jobs(&id).await.is_empty());
-    let early = handle(&mut *f.db, &f.rt, &f.facts, WIRE, "/jobs/signal",
-        &json!({"id":id,"signal":"approve","key":"early","payload":{"approved":true}}), &f.approver).await;
+    let early = handle(
+        &mut *f.db,
+        &f.rt,
+        &f.facts,
+        WIRE,
+        "/jobs/signal",
+        &json!({"id":id,"signal":"approve","key":"early","payload":{"approved":true}}),
+        &f.approver,
+    )
+    .await;
     assert_eq!(early["code"], "WIRE.JOB_NOT_READY");
     tokio::time::sleep(Duration::from_millis(2_050)).await;
     sweep(&f.rt, &f.facts, WIRE).await.unwrap();
-    assert_eq!(f.rows(&id).await, vec![denied("aFirst",0),skipped("bLater",0),skipped("zWait",0)]);
+    assert_eq!(f.rows(&id).await, vec![denied("aFirst", 0), skipped("bLater", 0), skipped("zWait", 0)]);
     assert!(f.jobs(&id).await.is_empty());
 
     let mut cancel_request = request.clone();
     cancel_request["key"] = json!("deferred-cancel");
     cancel_request["delayMs"] = json!(60_000);
     let cancelled = handle(&mut *f.db, &f.rt, &f.facts, WIRE, "/jobs/enqueue", &cancel_request, &f.grant).await;
-    assert_eq!(cancelled["ok"],true,"{cancelled}");
+    assert_eq!(cancelled["ok"], true, "{cancelled}");
     let cancelled_id = cancelled["run"]["id"].as_str().unwrap().to_owned();
     let cancelled = handle(&mut *f.db, &f.rt, &f.facts, WIRE, "/jobs/cancel", &json!({"id":cancelled_id}), &f.grant).await;
-    assert_eq!(cancelled["run"]["state"],"CANCEL_REQUESTED");
+    assert_eq!(cancelled["run"]["state"], "CANCEL_REQUESTED");
     sweep(&f.rt, &f.facts, WIRE).await.unwrap();
     let cancelled = handle(&mut *f.db, &f.rt, &f.facts, WIRE, "/jobs/status", &json!({"id":cancelled_id}), &f.grant).await;
-    assert_eq!(cancelled["run"]["state"],"CANCELLED");
+    assert_eq!(cancelled["run"]["state"], "CANCELLED");
     assert!(f.jobs(&cancelled_id).await.is_empty());
     assert!(f.rows(&cancelled_id).await.iter().all(|row| !row.4 && !row.5));
 
@@ -319,18 +327,28 @@ async fn native_host_replans_failfast_before_remaining_admissions() {
     // must roll its intermediate fan-out expansion back, defer under its
     // due lock, and continue the next admitted workflow in the same sweep.
     let poison = f.start("reviewFanFast", json!({"values":[1,2],"approver":2}), "poison").await;
-    f.db.execute(&format!("UPDATE {}.aip_jobs SET grant_data='{{}}'::jsonb WHERE id=$1::text::uuid",f.schema), &[&poison]).await.unwrap();
+    f.db.execute(&format!("UPDATE {}.aip_jobs SET grant_data='{{}}'::jsonb WHERE id=$1::text::uuid", f.schema), &[&poison]).await.unwrap();
     let healthy = f.start("reviewFast", json!({"first":1,"later":10,"approver":2}), "healthy-after-poison").await;
     assert_eq!(sweep(&f.rt, &f.facts, WIRE).await, Err("WIRE.DB_UNAVAILABLE"));
     let poison_rows = f.rows(&poison).await;
-    assert_eq!(poison_rows,vec![step("aFan",0,"PENDING",None,false,false),step("zWait",0,"PENDING",None,false,false)]);
+    assert_eq!(poison_rows, vec![step("aFan", 0, "PENDING", None, false, false), step("zWait", 0, "PENDING", None, false, false)]);
     assert!(f.jobs(&poison).await.is_empty());
-    assert!(f.db.query_one(&format!("SELECT next_check_at>clock_timestamp() FROM {}.aip_workflows WHERE run_id=$1::text::uuid",f.schema), &[&poison]).await.unwrap().get::<_,bool>(0));
-    assert_eq!(f.rows(&healthy).await,vec![denied("aFirst",0),skipped("bLater",0),skipped("zWait",0)]);
-    f.db.execute(&format!("UPDATE {}.aip_jobs SET grant_data=$2 WHERE id=$1::text::uuid",f.schema), &[&poison,&serde_json::to_value(&f.grant).unwrap()]).await.unwrap();
-    wf::Store::new(&f.schema).unwrap().wake(&*f.db,&poison).await.unwrap();
+    assert!(
+        f.db.query_one(&format!("SELECT next_check_at>clock_timestamp() FROM {}.aip_workflows WHERE run_id=$1::text::uuid", f.schema), &[&poison])
+            .await
+            .unwrap()
+            .get::<_, bool>(0)
+    );
+    assert_eq!(f.rows(&healthy).await, vec![denied("aFirst", 0), skipped("bLater", 0), skipped("zWait", 0)]);
+    f.db.execute(
+        &format!("UPDATE {}.aip_jobs SET grant_data=$2 WHERE id=$1::text::uuid", f.schema),
+        &[&poison, &serde_json::to_value(&f.grant).unwrap()],
+    )
+    .await
+    .unwrap();
+    wf::Store::new(&f.schema).unwrap().wake(&*f.db, &poison).await.unwrap();
     sweep(&f.rt, &f.facts, WIRE).await.unwrap();
-    assert_eq!(f.rows(&poison).await, vec![denied("aFan",0),skipped("aFan",1),skipped("zWait",0)]);
+    assert_eq!(f.rows(&poison).await, vec![denied("aFan", 0), skipped("aFan", 1), skipped("zWait", 0)]);
     assert!(f.jobs(&poison).await.is_empty());
 
     f.db.batch_execute(&format!("DROP SCHEMA {} CASCADE", f.schema)).await.unwrap();
