@@ -85,7 +85,7 @@ import { connect } from ${JSON.stringify(sdk)};
 import { contract, contractFingerprint } from "./binding.ts";
 import type { Id } from "./binding.ts";
 const id: Id<"Piece">=${id};
-const actor=${id};
+const actor="1";
 const calls: unknown[]=[];
 const fetcher: typeof fetch=async (url,init)=>{
   const path=new URL(String(url)).pathname;
