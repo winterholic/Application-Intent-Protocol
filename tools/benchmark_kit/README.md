@@ -143,9 +143,11 @@ categories contains two lines. No AI/model/provider/product ran.
 
 ## Public pilot reference inventory (not hidden holdout)
 
-A reference draft now exists for every registered domain S01–S10. Existing
-Python pilots S01/S02/S04/S06/S07/S08 retain their own requirements and
-commands; four new dependency-free Node 18+ pilots S03/S05/S09/S10 cover
+All ten domains have public pilot material. Eight domains have public
+reference source (S01/S02/S03/S05/S07/S08/S09/S10); S04 and S06 intentionally
+keep the independent reference and holdout under reviewer custody and
+publish requirements, examples and acceptance comparators only. Existing
+Python pilots retain their own requirements and commands; four new dependency-free Node 18+ pilots S03/S05/S09/S10 cover
 membership/department changes, ordered messages, deterministic draft streams,
 and typed provider exchange. Use their individual READMEs for provisional
 business rules. The new runner only generates public draft observations:
@@ -160,8 +162,9 @@ node --test tools/benchmark_kit/pilots/run-public-draft.test.mjs \
 
 Domain flag is lowercase s03/s05/s09/s10 only. Each new pilot has one
 public case per phase, independent mode executions, expected HTTP status
-mappings, and explicit synthetic controls. These four pilots do not yet
-have pinned-observation acceptance comparators. The public runner parses
+mappings, and explicit synthetic controls. All four new pilots now have a common pinned-observation acceptance comparator,
+with explicit domain, phase, mode, exact expected digest and actual trace.
+Run `node --test tools/benchmark_kit/pilots/compare-public-draft.test.mjs`. The public runner parses
 ordinary JSON (not a strict duplicate-key holdout parser); it is not an
 acceptance gate, and it never executes a product, network request, model,
 or provider. The 60 public assertion IDs and release gate are unchanged.
