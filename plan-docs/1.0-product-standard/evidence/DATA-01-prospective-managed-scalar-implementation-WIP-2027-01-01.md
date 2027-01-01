@@ -1,6 +1,6 @@
 # DATA-01 private managed typed scalar implementation checkpoint
 
-**PRIVATE WIP / feature-on linked and paired static PASS; native and default-off candidate proof NOT_RUN. Default OFF in source.**
+**PRIVATE WIP / feature-on link, paired static and managed native PASS; default-off same-source build and broader compatibility/adapter proof NOT_RUN. Default OFF in source.**
 Exact base main 7aef9629dc189147f98bfa51ad4e3cd60ea72765 tree
 1b8ffa1757cb0dfc01200df58e5f6a4b8b88228a. This is private development,
 not product acceptance or a release/public language decision. No change
@@ -208,3 +208,68 @@ static exit0. Worktree and all product sources unchanged from exact
 linked private commit; later manual phase script/evidence only.
 No public/main integration, deployment, release or checklist status
 promotion.
+
+
+## Actual private feature-on managed PostgreSQL native vertical slice
+
+Exact production runtime source 1fccbdce37425fd2f992285a1f297154445feb46
+tree fed985447bb114c17c29f184e1bdb87b8ea73c47, linked feature-on binary
+e2bfe24687d94f8fb50b67810b73c6a36c0a65c11a0d1baf1316f029454ebb06.
+Native fixture source e325b10b9fe48888a97053d90b1d48942c75e781.
+Before database execution the exact fixture definition actual
+`service check --for-postgres-init` PASS: execution digest
+2470752ecdcab63d442c2b7196e5dad33c007bb67855cde183afee6c048e7f0e.
+Actual generated TS/Python bindings (decimal and safe respectively):
+596a997102815139cdad4ded308553baa9cf4fb776afd2c4f31cd5fa94e11c03,
+7a01ca1c7f98c50250901e16401fdf518be3fe1adc1d4a7e5c0d571ec9a09ef1,
+b53edc5063e0a0a6c9a447f9a1d2cedd7a1fb3772a0b911419fddba8118f7255,
+2cd630addb928f24478e89712a81258644484e831b178b3ed2bdd4f2be71c4ee.
+Generated counter string/str, amplitude number/float nullable are
+observed in actual default-generated files of the feature-on binary.
+
+Actual fresh local disposable PostgreSQL17.12 UTF8, Node24.24.0,
+Python3.12.16, raw HTTP and real generated source SDKs. **2/2 PASS**
+(decimal/safe ID wire), zero fail/skip/cancel, 7.175s. No watchdog
+stop and exact schema residue zero, clean PG stop. Observed:
+
+- Actual service-generated PostgreSQL bigint counter NOT NULL and
+  nullable double precision amplitude; actual finite CHECK plus primary
+  key in physical catalog. Direct physical nonfinite NaN/+Inf/-Inf
+  rejected independently of application values.
+- Exact signed bigint string preserved at both i64 extrema and
+  +/-9007199254740993 in SQL/raw/TypeScript/Python; actual Float
+  binary64 bit oracle at both finite maxima, +/-0.125 and smallest
+  signed subnormal, nullable values. Direct eq/range/isNull and
+  repeated ASC/DESC nullable keyset pages equal numeric SQL order
+  without duplication/omission.
+- Direct create/patch, Python create+patch, null/omission in ordinary
+  input, nine wrong JSON/value shapes refuse without business/audit/
+  journal change. Existing definite stale CAS and denied operation,
+  late ordinary bundle failure roll back all previous steps, corrected
+  ordinary receipts and same-key service restart replay settle as
+  before. Audit counter values actual JSON strings; other audit
+  semantics reused.
+- Private external PG adoption request with local unserved port
+  definitively refused as unsupported prospective storage rather
+  than a database connection error; no namespace creation. This
+  proves the specific PG external guard, not MySQL runtime, general
+  adoption or any migration support.
+- Raw JSON -0.0 stored exact binary64 negative-zero bits
+  8000000000000000, generated TS read returned negative zero
+  (`Object.is(value,-0)` true) in both ID modes. This is observed
+  behavior of this source/runtime only, not approval for a
+  public cross-language signed-zero policy. No explicit normalization
+  or new default behavior is enabled.
+
+Raw native log SHA256
+de5530ce56f165018594628458ddfea912a70a4ab1a7fade7930d30ee7cf749d;
+server log e6b4cae3ce7030237b79be74e206e9d5a8f4dec7bb6f833d46cecbbc701c37b3;
+archive ed5f43ea4d0a645c350e245b2a807dc76a22d75c7435067778e15b28dbb06568.
+
+Still NOT_RUN: separate same-source default-off binary and full old 182
+corpus/old native regression against both new build modes; installed
+SDK strict compile/type negatives, managed migration/restore,
+adoption and MySQL feature/runtime proof (the latter intentionally
+unsupported), broader operations/aggregate/effects/worker paths and
+official release. Do not promote checklist or main/public language
+acceptance; private feature remains default OFF.
