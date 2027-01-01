@@ -1,0 +1,34 @@
+resource TransportClerk { fields { id: Id } }
+actor TransportClerk
+
+resource SpecimenBatch {
+ fields { id: Id; label: Text(1..60) }
+ rows read when true
+}
+
+resource SpecimenCarrier {
+ fields { id: Id; batch: SpecimenBatch; label: Text(1..60) }
+ rows read when true
+ expose read { select id,label; sort id; budget { rows 12; depth 1; deadline 2s; cost 2000 } }
+}
+
+resource TransportAssignment {
+ fields {
+  id: Id
+  batch: SpecimenBatch
+  carrier: SpecimenCarrier
+  note: Text(1..100)
+ }
+ rows read when true
+ check sameBatch when batch = carrier.batch
+ expose create { allow true; fields batch,carrier,note }
+ transition revise { from true; allow true; patch batch,carrier,note }
+ expose apply revise { target id; bulk maxRows 1 }
+ expose read {
+  select id,batch,carrier,note
+  refIds batch
+  traverse carrier { select id,label }
+  sort id
+  budget { rows 12; depth 2; deadline 2s; cost 2000 }
+ }
+}
