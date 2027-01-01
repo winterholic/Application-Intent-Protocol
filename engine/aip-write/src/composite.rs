@@ -36,10 +36,22 @@ pub fn plan_admission<'a>(
     wire: IdWire,
     plan_compose: impl Fn(&'a Value, &'a Value, IdWire) -> Result<ComposePlan<'a>, Reject>,
 ) -> Result<(Vec<Option<ComposePlan<'a>>>, usize), Reject> {
+    plan_admission_with_context(facts, ops, wire, |facts, _, _, op, wire| plan_compose(facts, op, wire))
+}
+
+/// PostgreSQL nested composition needs prior operation context to resolve a
+/// typed created target before execution. The public adapter callback above
+/// retains the existing standalone compose form and admission contract.
+pub(super) fn plan_admission_with_context<'a>(
+    facts: &'a Value,
+    ops: &'a [Value],
+    wire: IdWire,
+    plan_compose: impl Fn(&'a Value, &'a [Value], usize, &'a Value, IdWire) -> Result<ComposePlan<'a>, Reject>,
+) -> Result<(Vec<Option<ComposePlan<'a>>>, usize), Reject> {
     validate_operation_count(ops.len())?;
     let mut total = 0usize;
     let mut composes = Vec::with_capacity(ops.len());
-    for op in ops {
+    for (at, op) in ops.iter().enumerate() {
         let object = op.as_object().ok_or_else(|| bad("연산은 객체"))?;
         let mut compose = None;
         let bound = if object.contains_key("apply") {
@@ -60,8 +72,8 @@ pub fn plan_admission<'a>(
                 }
             }
         } else if object.contains_key("compose") {
-            let planned = plan_compose(facts, op, wire)?;
-            let count = compose_row_bound(planned.ids.len(), planned.steps.len())?;
+            let planned = plan_compose(facts, ops, at, op, wire)?;
+            let count = compose_row_bound(planned.target_count(), planned.steps.len())?;
             compose = Some(planned);
             count
         } else {

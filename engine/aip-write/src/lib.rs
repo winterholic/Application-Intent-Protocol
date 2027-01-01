@@ -3053,7 +3053,7 @@ pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: 
 /// The same validated plan and conservative target-row budget used by execution.
 /// The budget counts requested target slots, not actual changed rows or effects.
 pub fn bundle_plan_with_bound<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: IdWire) -> Result<(Vec<OpPlan<'a>>, usize), Reject> {
-    let (composes, rows) = composite::plan_admission(facts, ops, wire, compose_plan)?;
+    let (composes, rows) = composite::plan_admission_with_context(facts, ops, wire, bundle_compose_plan)?;
     let mut plan: Vec<OpPlan<'a>> = Vec::with_capacity(ops.len());
     let mut composes = composes.into_iter();
     for (at, op) in ops.iter().enumerate() {
@@ -3319,7 +3319,16 @@ async fn bundle_run(
             out.applied.push(execute_prepared_apply(tx, facts, &apply, &target, caller, knobs).await?);
             made.push(None);
             "apply"
-        } else if let Some(composed) = op.compose {
+        } else if let Some(mut composed) = op.compose {
+            if let Some(index) = composed.target_created.take() {
+                // The earlier direct INSERT returned the real typed identity,
+                // and already owns the row lock. No placeholder ID was admitted.
+                let id = made[index].ok_or_else(|| internal("created compose reference has no id"))?;
+                if !composed.ids.is_empty() {
+                    return Err(internal("created compose target also contains explicit ids"));
+                }
+                composed.ids.push(id);
+            }
             let result = compose_exec(tx, facts, &composed, caller, knobs, wire).await?;
             out.applied.extend(result.applied);
             out.created += result.created;
@@ -3372,6 +3381,30 @@ pub async fn compose(db: &mut Client, facts: &Value, req: &Value, caller: &Calle
 
 /// 조합 요청을 트랜잭션 전에 해석하고 허용 단계·값 출처·크기를 모두 검사한다.
 pub fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Result<ComposePlan<'a>, Reject> {
+    compose_plan_with_created(facts, req, wire, None)
+}
+
+/// Only a nested bundle may resolve one earlier direct create as its target.
+/// Reuse the ordinary created-slot resolver; never infer or synthesize an id.
+fn bundle_compose_plan<'a>(facts: &'a Value, ops: &'a [Value], at: usize, req: &'a Value, wire: IdWire) -> Result<ComposePlan<'a>, Reject> {
+    let Some(targets) = req.get("targets").and_then(Value::as_object).filter(|t| t.contains_key("created")) else {
+        return compose_plan(facts, req, wire);
+    };
+    let res = req.get("compose").and_then(Value::as_str).unwrap_or("");
+    if facts["resources"][res]["exposeCompose"].is_null() {
+        return rej("WIRE.NOT_EXPOSED", format!("`{res}` compose is not exposed"));
+    }
+    if targets.len() != 1 {
+        return rej("WIRE.BAD_VALUE", "targets.created cannot be combined with ids or other target forms");
+    }
+    let (index, made) = resolve_created(facts, ops, at, &Value::Object(targets.clone()), "targets.created")?;
+    if made != res {
+        return rej("WIRE.TYPE_MISMATCH", format!("targets.created resolves `{made}`, not `{res}`"));
+    }
+    compose_plan_with_created(facts, req, wire, Some(index))
+}
+
+fn compose_plan_with_created<'a>(facts: &'a Value, req: &'a Value, wire: IdWire, target_created: Option<usize>) -> Result<ComposePlan<'a>, Reject> {
     let o = req.as_object().ok_or(bad("요청은 객체"))?;
     keys(o, &["compose", "targets", "steps"], "조합 요청")?;
     let res = o.get("compose").and_then(Value::as_str).unwrap_or("");
@@ -3382,8 +3415,17 @@ pub fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Resul
     let res = facts["resources"].as_object().unwrap().keys().find(|k| *k == res).unwrap().as_str();
     let bulk = cp["bulkMaxRows"].as_i64().unwrap_or(1);
     let tg = o.get("targets").and_then(Value::as_object).ok_or(bad("targets 객체 필요"))?;
-    keys(tg, &["ids"], "targets")?;
-    let ids = parse_ids(facts, res, tg.get("ids").unwrap_or(&Value::Null), bulk, wire)?;
+    let ids = if target_created.is_some() {
+        keys(tg, &["created"], "targets")?;
+        if bulk < 1 {
+            return rej("WIRE.BULK_LIMIT", "compose created target exceeds declared bound");
+        }
+        Vec::new()
+    } else {
+        keys(tg, &["ids"], "targets")?;
+        parse_ids(facts, res, tg.get("ids").unwrap_or(&Value::Null), bulk, wire)?
+    };
+    let target_count = if target_created.is_some() { 1 } else { ids.len() };
     let steps = o.get("steps").and_then(Value::as_array).ok_or(bad("steps 배열 필요"))?;
     if steps.is_empty() {
         return Err(bad("steps에 단계가 하나는 있어야 함"));
@@ -3392,7 +3434,7 @@ pub fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Resul
         return rej("WIRE.BULK_LIMIT", format!("조합의 단계 {}개 > 상한 {COMPOSE_MAX_STEPS}", steps.len()));
     }
     // 단계마다 대상 행 전체를 건드리므로 행 수는 대상 수 × 단계 수다.
-    composite::compose_row_bound(ids.len(), steps.len())?;
+    composite::compose_row_bound(target_count, steps.len())?;
     let mut plan = vec![];
     for st in steps {
         let m = st.as_object().ok_or(bad("단계는 객체"))?;
@@ -3427,7 +3469,7 @@ pub fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Resul
                 }
                 let exposure = composite::validate_patch_step(facts, res, t)?;
                 let step_bulk = exposure["bulkMaxRows"].as_i64().filter(|limit| *limit > 0).ok_or_else(|| bad("compose patch target bound missing"))?;
-                if ids.len() as i64 > step_bulk {
+                if target_count as i64 > step_bulk {
                     return rej("WIRE.BULK_LIMIT", "compose patch target count exceeds exposed apply bound");
                 }
                 let input = apply_input(facts, res, t, m, wire)?;
@@ -3480,7 +3522,7 @@ pub fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Resul
             plan.push(Step::Create(target, vals));
         }
     }
-    Ok(ComposePlan { res, cp, bulk, ids, steps: plan })
+    Ok(ComposePlan { res, cp, bulk, ids, target_created, steps: plan })
 }
 
 /// 해석한 조합 요청.
@@ -3489,7 +3531,16 @@ pub struct ComposePlan<'a> {
     pub cp: &'a Value,
     pub bulk: i64,
     pub ids: Vec<EntityId>,
+    /// Only nested bundle admission may retain a validated earlier create slot.
+    /// It is resolved to the real typed id before compose_exec can execute.
+    pub target_created: Option<usize>,
     pub steps: Vec<Step<'a>>,
+}
+
+impl ComposePlan<'_> {
+    pub fn target_count(&self) -> usize {
+        if self.target_created.is_some() { 1 } else { self.ids.len() }
+    }
 }
 
 pub enum Step<'a> {
@@ -3598,7 +3649,10 @@ async fn compose_exec(
     knobs: &Knobs,
     wire: IdWire,
 ) -> Result<BundleResult, Reject> {
-    let ComposePlan { res, cp, bulk, ids, steps: _ } = plan;
+    if plan.target_created.is_some() {
+        return Err(internal("unresolved compose created target"));
+    }
+    let ComposePlan { res, cp, bulk, ids, .. } = plan;
     let ids: &Vec<EntityId> = ids;
     let (res, bulk) = (*res, *bulk);
     let cp: &Value = cp;
@@ -4079,5 +4133,79 @@ mod compose_patch_admission_tests {
         let mut bad_facts = facts();
         bad_facts["resources"]["Journal"]["fields"]["title"]["encrypted"] = json!({"mode":"sealed"});
         assert!(compose_plan(&bad_facts,&req,IdWire::DecimalString).is_err());
+    }
+}
+
+#[cfg(test)]
+mod compose_created_target_tests {
+    use super::*;
+
+    const SOURCE: &str = "
+resource Registrar { fields { id: Id } }
+actor Registrar
+resource Tray {
+ fields { id: Id; label: Text(1..30); published: Bool }
+ rows read when true
+ transition relabel { from true; allow true; patch label }
+ transition publish { from published = false; allow true; to published = true }
+ expose create { allow true; fields label,published }
+ expose apply relabel { target id; bulk maxRows 2 }
+ expose apply publish { target id; bulk maxRows 2 }
+ expose compose { transitions relabel,publish; create Intake from id,label; bulk maxRows 2 }
+}
+resource Intake { fields { id: Id; tray: Tray; label: Text } rows read when true expose create { allow true; fields tray,label } }
+resource Label { fields { id: Id; name: Text } rows read when true expose create { allow true; fields name } }
+resource Mark { fields { name: Text } unique name expose create { allow true; fields name } }
+";
+
+    fn facts() -> Value {
+        spike_v1_fixture::load_str(SOURCE, spike_v1_fixture::Form::A).unwrap().execution
+    }
+
+    fn steps() -> Value {
+        json!([{"transition":"relabel","values":{"label":"ready"}},{"create":"Intake","values":{"tray":{"item":""},"label":{"item":"label"}}},{"transition":"publish"}])
+    }
+
+    #[test]
+    fn nested_compose_reserves_exact_one_real_created_slot_and_counts_all_steps() {
+        let facts = facts();
+        for wire in [IdWire::DecimalString, IdWire::SafeNumber] {
+            let ops = vec![json!({"create":"Tray","values":{"label":"draft","published":false}}),json!({"compose":"Tray","targets":{"created":0},"steps":steps()})];
+            let (plan, count) = bundle_plan_with_bound(&facts,&ops,&Knobs::default(),wire).expect("valid earlier direct create");
+            assert_eq!(count,4);
+            let cp = plan[1].compose.as_ref().unwrap();
+            assert_eq!(cp.target_created,Some(0));
+            assert!(cp.ids.is_empty());
+            assert_eq!(cp.target_count(),1);
+            assert_eq!(compose_plan(&facts,&ops[1],wire).err().unwrap().code,"WIRE.UNKNOWN_KEY");
+            // Explicit older wire requests still use their real typed ids.
+            let ids = if wire==IdWire::SafeNumber {json!([1,2])} else {json!(["1","2"])};
+            let explicit = json!({"compose":"Tray","targets":{"ids":ids},"steps":steps()});
+            let old = compose_plan(&facts,&explicit,wire).unwrap();
+            assert!(old.target_created.is_none());
+            assert_eq!(old.ids.len(),2);
+        }
+    }
+
+    #[test]
+    fn nested_compose_refuses_non_backward_or_wrong_resource_created_slot_before_execution() {
+        let facts = facts();
+        let create = json!({"create":"Tray","values":{"label":"draft","published":false}});
+        for (prior, targets, code) in [
+            (create.clone(),json!({"created":1}),"WIRE.BAD_VALUE"),
+            (create.clone(),json!({"created":9}),"WIRE.BAD_VALUE"),
+            (create.clone(),json!({"created":0,"ids":["1"]}),"WIRE.BAD_VALUE"),
+            (create.clone(),json!({"created":-1}),"WIRE.BAD_VALUE"),
+            (json!({"create":"Label","values":{"name":"tag"}}),json!({"created":0}),"WIRE.TYPE_MISMATCH"),
+            (json!({"create":"Mark","values":{"name":"tag"}}),json!({"created":0}),"WIRE.VALUE_SOURCE_NOT_ALLOWED"),
+            (json!({"apply":"Tray.publish","target":{"ids":["1"]}}),json!({"created":0}),"WIRE.VALUE_SOURCE_NOT_ALLOWED"),
+            (json!({"compose":"Tray","targets":{"ids":["1"]},"steps":[{"transition":"publish"}]}),json!({"created":0}),"WIRE.VALUE_SOURCE_NOT_ALLOWED"),
+        ] {
+            let ops = vec![prior,json!({"compose":"Tray","targets":targets,"steps":steps()})];
+            let error = bundle_plan_with_bound(&facts,&ops,&Knobs::default(),IdWire::DecimalString).err().expect("invalid created reference");
+            assert_eq!(error.code,code);
+        }
+        let ops = vec![json!({"compose":"Tray","targets":{"created":0},"steps":steps()}),create];
+        assert_eq!(bundle_plan(&facts,&ops,&Knobs::default(),IdWire::DecimalString).err().unwrap().code,"WIRE.BAD_VALUE");
     }
 }
