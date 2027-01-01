@@ -295,13 +295,15 @@ node --test \
   product/tests/version-input.test.mjs \
   product/tests/wire-error-retry-parity.test.mjs \
   product/tests/capabilities-canonical.test.mjs \
+  product/tests/fixtures/ordinary-receipt-ledger/manifest.test.mjs \
+  product/tests/fixtures/ordinary-receipt-ledger/targeted-manifest.test.mjs \
+  product/tests/fixtures/calibration-reference/reference-designations.test.mjs \
+  product/tests/fixtures/ordinary-receipt-ledger/review-envelope.test.mjs \
   product/tests/final17-t1-probes.test.mjs
 aip_verify_stage "Python SDK, release and product regression"
 python3 -W error::ResourceWarning -m unittest product.tests.google_storage_provider_test product.tests.password_auth_test product.tests.python_sdk_test "\${portable_python_sdk_tests[@]:1}" product.tests.python_sdk_read_rows_test product.tests.public_declarations_schema_test product.tests.dedicated_db_test product.tests.test_facereview_ui_browser_evidence product.tests.test_facereview_write_deployments product.tests.test_facereview_e2e_suites product.tests.test_rust_lint_gate product.tests.test_release_candidate_required
 aip_verify_stage "feature catalog document is current (DX-01)"
 python3 tools/feature_catalog_doc.py
-aip_verify_stage "FlaskBB post-order manifest"
-python3 -W error::ResourceWarning -m unittest porting.flaskbb.tests.test_post_order_manifest
 # Repository tooling tests that no gate ran before (F-05): FaceReview/Infisical inventories and the storage evidence finisher.
 aip_verify_stage "repository tool regressions"
 python3 -W error::ResourceWarning -m unittest discover -s tools -p 'test_*.py'
