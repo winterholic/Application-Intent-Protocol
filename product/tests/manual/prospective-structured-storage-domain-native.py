@@ -23,7 +23,7 @@ def descriptor(fields):
 
 
 NESTED = descriptor([["active", False, "Bool"], ["samples", False, "List<Int,4>"]])
-RECORD = descriptor([["label", False, "Text"], ["meta", False, NESTED], ["note", True, "Text?"], ["required", False, "Text?"]])
+RECORD = descriptor([["backup", True, NESTED + "?"], ["label", False, "Text"], ["meta", False, NESTED], ["note", True, "Text?"], ["required", False, "Text?"], ["tag", True, "Text"]])
 BASE = {"label": "ice", "meta": {"active": True, "samples": [1, -1, 0]}, "required": None}
 CASES = []
 
@@ -59,6 +59,13 @@ for nullable in (False, True):
     for name, value, ok in [
         ("optional-absent",BASE,True),("optional-null",{**BASE,"note":None},True),
         ("optional-value",{**BASE,"note":"ok"},True),
+        ("optional-nonnull-value",{**BASE,"tag":"tagged"},True),
+        ("optional-nonnull-null",{**BASE,"tag":None},False),
+        ("optional-nonnull-wrong-type",{**BASE,"tag":3},False),
+        ("optional-nested-null",{**BASE,"backup":None},True),
+        ("optional-nested-value",{**BASE,"backup":{"active":False,"samples":[]}},True),
+        ("optional-nested-extra",{**BASE,"backup":{"active":False,"samples":[],"extra":1}},False),
+        ("optional-nested-missing",{**BASE,"backup":{"active":False}},False),
         ("required-missing",{k:v for k,v in BASE.items() if k!="required"},False),
         ("required-value",{**BASE,"required":"ready"},True),
         ("required-nullable-invalid",{**BASE,"required":5},False),
@@ -84,6 +91,8 @@ for n in (4095,4096,4097):
     val(f"text-utf8-{n}","List<Text,2>",[value],n<=4096)
     val(f"record-text-utf8-{n}",RECORD,{**BASE,"label":value},n<=4096)
 val("text-empty","List<Text,2>",["","雪☀"],True)
+val("text-number","List<Text,2>",[1],False)
+val("text-bool","List<Text,2>",[True],False)
 case("text-nul","List<Text,2>",'["\\u0000"]',False,"INPUT_ERROR",lexical=True)
 case("text-unpaired-surrogate","List<Text,2>",'["\\uD800"]',False,"INPUT_ERROR",lexical=True)
 # Locked serde_json1.0.157 parser de.rs uses f64 for decimal/exponent/-0;
@@ -92,13 +101,20 @@ case("text-unpaired-surrogate","List<Text,2>",'["\\uD800"]',False,"INPUT_ERROR",
 # agreed public lexeme contract. Do not change existing DTO acceptance.
 case("numeric-fraction","List<Int,4>","[1.25]",False,"23514")
 case("numeric-integral-decimal-spelling","List<Int,4>","[1.0]",False,"23514",lexical=True)
-case("numeric-integral-exponent-spelling","List<Int,4>","[1e0]",False,"UNRATIFIED",lexical=True)
-case("numeric-negative-zero-spelling","List<Int,4>","[-0]",False,"UNRATIFIED",lexical=True)
+case("numeric-integral-exponent-spelling","List<Int,4>","[1e0]",False,"UNRATIFIED",expected=[1],lexical=True)
+case("numeric-safe-extreme-exponent","List<Int,4>","[9007199254740991e0]",False,"UNRATIFIED",expected=[MAX_SAFE],lexical=True)
+case("numeric-unsafe-extreme-exponent","List<Int,4>","[9007199254740992e0]",False,"23514",lexical=True)
+case("numeric-negative-zero-spelling","List<Int,4>","[-0]",False,"UNRATIFIED",expected=[0],lexical=True)
 case("numeric-extreme","List<Int,4>","[9223372036854775808]",False,"23514")
 for name, ty in [("bad-list-bound-zero","List<Int,0>"),("bad-list-bound-65","List<Int,65>"),
                  ("bad-list-element","List<Float,4>"),("bad-double-nullability","List<Int,4>??"),
                  ("opaque-json-not-structured","Json?"),("unknown-record-key",'Record<[["bad key",false,"Text"]]>'),
-                 ("unsorted-record",'Record<[["z",false,"Text"],["a",false,"Bool"]]>')]:
+                 ("unsorted-record",'Record<[["z",false,"Text"],["a",false,"Bool"]]>'),
+                 ("empty-record",descriptor([])),
+                 ("too-many-record-fields",descriptor([[f"key{i}",False,"Bool"] for i in range(9)])),
+                 ("duplicate-record-key",descriptor([["same",False,"Text"],["same",True,"Int"]])),
+                 ("nested-list-over-limit",descriptor([["samples",False,"List<Int,9>"]])),
+                 ("third-level-record",descriptor([["top",False,descriptor([["middle",False,NESTED]])]]))]:
     case(name,ty,"null",False,"NOT_APPLICABLE",physical="none")
 assert len(CASES)==len({c["name"] for c in CASES})
 
@@ -112,6 +128,12 @@ def run_oracle():
     results = [json.loads(line) for line in r.stdout.splitlines()]
     assert [r["name"] for r in results] == [c["name"] for c in CASES]
     return results
+
+
+def exact_json_equal(left, right):
+    # Python equality conflates True with 1 and integer 1 with float 1.0.
+    # Canonical member ordering is irrelevant, numeric and boolean types are not.
+    return json.dumps(left,ensure_ascii=True,separators=(",",":"),sort_keys=True) == json.dumps(right,ensure_ascii=True,separators=(",",":"),sort_keys=True)
 
 
 def postgres_probe(c, check, operation):
@@ -155,7 +177,7 @@ ROLLBACK;
     state = [line.split("=",1)[1] for line in lines if line.startswith("PROBE_SQLSTATE=")]
     assert len(state)==1,(c["name"],operation,lines)
     after = [json.loads(line.split("=",1)[1]) for line in lines if line.startswith("AFTER=")]
-    assert after==[[[1,json.loads(initial)]]],(c["name"],operation,after)
+    assert exact_json_equal(after,[[[1,json.loads(initial)]]]),(c["name"],operation,after)
     vals = [json.loads(line.split("=",1)[1]) for line in lines if line.startswith("PROBE_VALUE=")]
     assert len(vals)==(1 if state[0]=="00000" else 0),(c["name"],operation,vals)
     return state[0],vals[0] if vals else None
@@ -175,13 +197,18 @@ def native():
             state,value = postgres_probe(c,r["check"],operation)
             counts["physical_operations"]+=1
             if c["pg"]=="UNRATIFIED":
+                # Whether the equivalent lexical spelling passes the physical
+                # contract is unratified; unrelated DB error is never success.
+                assert state in ("00000","23514"),(c["name"],operation,state)
+                if state=="00000":
+                    assert exact_json_equal(value,{"value":c["expected"],"sqlNull":False}),(c["name"],operation,value)
                 counts["unresolved_lexical_observations"]+=1
             else:
-                good = (state=="00000" if c["pg"]=="OK" else state.startswith("22") if c["pg"]=="INPUT_ERROR" else state==c["pg"])
+                good = (state=="00000" if c["pg"]=="OK" else state in ("22P05","22P02") if c["pg"]=="INPUT_ERROR" else state==c["pg"])
                 assert good,(c["name"],operation,state)
                 counts["expected_observations"]+=1
                 if c["pg"]=="OK":
-                    assert value=={"value":c["expected"],"sqlNull":c["physical"]=="sql-null"},(c["name"],operation,value)
+                    assert exact_json_equal(value,{"value":c["expected"],"sqlNull":c["physical"]=="sql-null"}),(c["name"],operation,value)
             print(compact(dict(name=c["name"],operation=operation,expected=c["pg"],state=state,sqlValue=value)),flush=True)
     print(compact(counts),flush=True)
 
