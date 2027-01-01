@@ -736,6 +736,8 @@ AIP의 HTTP 표면은 고정이다: `/read`, `/apply`, `/extension`, `/operation
 
 **하지 않는 것.** 이 구조는 AIP에 새 라우트나 DSL을 더하지 않는다. 게이트웨이를 제품이 생성하거나 OpenAPI를 만들어 주지 않으며, 게이트웨이의 정확성은 AIP 시험이 보증하지 않는다. 응답 모양이 AIP의 고정 wire로 충분하면 게이트웨이를 두지 않는 편이 단순하다(위 [요구사항에서 기능 찾기](GETTING-STARTED.md#요구사항에서-기능-찾기)).
 
+저장소의 오프라인 보조 도구 `python3 scripts/generate-operation-openapi.py APP.aip --operation NAME --wire decimal --aip target/debug/aip`는 기존 `POST /operation`의 단일 동기 none-effect 선언을 OpenAPI 3.1 문서로 투영한다. 기존 Text/Int/Bool/Enum/Id/Ref/Decimal/Uuid 및 제한된 Int/Bool 목록 출력에 더해 Url은 URI 형식 검사가 아닌 기존 NUL 없는 문자열로, Int64는 출력에서만 정규 signed 64-bit 십진 문자열로 표현한다. 지원하지 않는 타입·동작은 문서 없이 거부하며, 게이트웨이 route·인가·배포·실행 가능성을 생성하거나 확인하지 않는다.
+
 ## TLS reverse proxy 검증
 
 서비스는 loopback HTTP만 연다. 외부 HTTPS는 reverse proxy가 종단한다. `node product/tools/proxy-check.mjs`는 실제 Caddy를 앞에 두고 임시 schema의 서비스에 16개 검사를 실행한다: Authorization·본문 통과, CORS preflight의 Origin 일치와 외부 Origin 거부, `x-request-id` 유지·생성, `X-Forwarded-*`가 인증에 영향을 주지 않음, 1MiB 초과 본문의 서비스 거부, SSE 첫 keepalive가 버퍼링 없이 도착, WebSocket의 Origin 필수·외부 Origin 거부·101 업그레이드·첫 프레임 인증. 필요한 것은 `caddy`(`brew install caddy`), `openssl`, `psql`, 빌드된 `target/debug/aip`다.

@@ -15,6 +15,7 @@ import sys
 
 SAFE = 9007199254740991
 I64_MAX = "9223372036854775807"
+I64_MIN_MAGNITUDE = "9223372036854775808"
 FINGERPRINT = re.compile(r"[0-9a-f]{64}\Z")
 CODE = re.compile(r"WIRE\.[A-Z][A-Z0-9_]*\Z")
 WIRES = {"decimal": "decimal-string-v13", "safe": "safe-number-v13"}
@@ -35,18 +36,29 @@ def cli(aip, args):
     return json.loads(result.stdout)
 
 
-def decimal_id_pattern():
-    # Canonical nonnegative i64 decimal string, including the exact 19-digit
-    # upper bound. The separate non-digit constraint prevents '$' accepting
-    # a trailing newline in regex implementations with that anchor behavior.
+def positive_decimal_alternatives(bound):
+    # Canonical strictly positive decimal magnitudes through a 19-digit
+    # inclusive bound. Keep the existing ID alternatives in the same order.
     lower = []
-    for i, digit in enumerate(I64_MAX):
+    for i, digit in enumerate(bound):
         minimum = 1 if i == 0 else 0
         maximum = int(digit) - 1
         if maximum >= minimum:
             part = str(minimum) if minimum == maximum else f"[{minimum}-{maximum}]"
-            lower.append(I64_MAX[:i] + part + (f"[0-9]{{{18-i}}}" if i < 18 else ""))
-    return "^(?:0|[1-9][0-9]{0,17}|" + "|".join(lower + [I64_MAX]) + ")$"
+            lower.append(bound[:i] + part + (f"[0-9]{{{18-i}}}" if i < 18 else ""))
+    return "[1-9][0-9]{0,17}|" + "|".join(lower + [bound])
+
+
+def decimal_id_pattern():
+    # Canonical nonnegative i64 decimal string, including the exact 19-digit
+    # upper bound. Separate character-set exclusion is applied by scalar.
+    return "^(?:0|" + positive_decimal_alternatives(I64_MAX) + ")$"
+
+
+def int64_pattern():
+    # Int64 is an output-only operation scalar; never reinterpret it as
+    # Id or JS Number. Negative zero and leading zeros are not canonical.
+    return "^(?:0|" + positive_decimal_alternatives(I64_MAX) + "|-(?:" + positive_decimal_alternatives(I64_MIN_MAGNITUDE) + "))$"
 
 
 def decimal_schema(kind):
@@ -76,7 +88,8 @@ def scalar(desc, wire, *, allow_output_list=False):
     if kind in ("Text", "Int"):
         allowed.add("range")
     require(set(desc) <= allowed, "unsupported scalar metadata")
-    if kind == "Text":
+    if kind in ("Text", "Url"):
+        # Url is the existing opaque string value domain, not URI-format validation.
         out = {"type": "string", "not": {"pattern": "\\u0000"}}
     elif kind == "Int":
         out = {"type": "integer", "minimum": -SAFE, "maximum": SAFE}
@@ -84,6 +97,8 @@ def scalar(desc, wire, *, allow_output_list=False):
         out = {"type": "boolean"}
     elif kind.startswith("Decimal<"):
         out = decimal_schema(kind)
+    elif allow_output_list and kind == "Int64":
+        out = {"type": "string", "pattern": int64_pattern(), "not": {"pattern": r"[^0-9\-]"}}
     elif kind == "Uuid":
         # Both ID wire modes retain the exact lowercase 36-character UUID
         # representation; no RFC version or variant restriction is implied.

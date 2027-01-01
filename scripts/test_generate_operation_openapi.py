@@ -220,7 +220,7 @@ class OfflineDecimalProjectionTest(unittest.TestCase):
                     self.projection.project(catalog, registry, "inspect", name)
             op["input"] = input_fields
             for kind in ("List<Text,1>", "List<Uuid,1>", "List<Int,0>", "List<Int,65>",
-                         "List<Bool,01>", "List<Bool, 1>", "Record", "Int64", "Float"):
+                         "List<Bool,01>", "List<Bool, 1>", "Record", "Float"):
                 op["output"] = {"value": {"type": kind, "nullable": False}}
                 with self.assertRaises(ValueError):
                     self.projection.project(catalog, registry, "inspect", name)
@@ -228,6 +228,40 @@ class OfflineDecimalProjectionTest(unittest.TestCase):
                                {"type": "List<Int,1>", "nullable": False, "optional": True}):
                 with self.assertRaises(ValueError):
                     self.projection.scalar(descriptor, wire, allow_output_list=True)
+
+    def test_int64_output_and_opaque_url_exact_domains(self):
+        import random
+        rng = random.Random(20270101)
+        samples = ["0", "-0", "00", "01", "-01", "+1", "1.0", "1e2", "1\n", " 1",
+                   "１", 1, 1.0, True, None, "", "--1", "9223372036854775807",
+                   "-9223372036854775808", "9223372036854775808", "-9223372036854775809"]
+        numbers = [0, 1, -1, 2**53 - 1, 2**53, 2**53 + 1, -(2**53 + 1), 2**63 - 1, -(2**63)]
+        for digits in range(1, 20):
+            numbers.extend([10**digits - 1, 10**digits, -10**digits, -(10**digits - 1)])
+        numbers.extend(rng.randrange(-(2**64), 2**64) for _ in range(512))
+        samples.extend(str(n) for n in numbers)
+        for wire in self.projection.WIRES.values():
+            for nullable in (True, False):
+                field = {"type": "Int64", "nullable": nullable}
+                schema = Draft202012Validator(self.projection.scalar(field, wire, allow_output_list=True))
+                for sample in samples:
+                    expected = sample is None and nullable
+                    if type(sample) is str:
+                        try:
+                            number = int(sample)
+                        except ValueError:
+                            pass
+                        else:
+                            expected = str(number) == sample and -(2**63) <= number < 2**63
+                    # Independent integer oracle plus the SDK value validator.
+                    self.check_value(schema, {"amount": field}, wire, sample, expected)
+                with self.assertRaises(ValueError):
+                    self.projection.scalar(field, wire)
+                url = {"type": "Url", "nullable": nullable}
+                schema = Draft202012Validator(self.projection.scalar(url, wire))
+                for sample, expected in [("", True), ("ordinary text 😀", True), ("https://example.test/a?b=1", True),
+                                         ("line\nbreak", True), ("x\0y", False), (1, False), (None, nullable)]:
+                    self.check_value(schema, {"amount": url}, wire, sample, expected)
 
 @unittest.skipUnless(REQUIRE_REAL_CLI or BIN.is_file(), f"the AIP CLI is not built at {BIN}")
 class ProjectionTest(unittest.TestCase):
@@ -392,6 +426,47 @@ operation read inspect {
                     self.assertEqual(report.returncode == 0, expected)
                 self.assertTrue(success.is_valid({"ok": True, "output": {"device": None, "checks": None, "samples": [1, 2, 3]},
                                                   "contractFingerprint": catalog["contractFingerprint"]}))
+
+    def test_actual_cli_url_input_and_int64_output_projection(self):
+        with tempfile.TemporaryDirectory(prefix="aip-openapi-int64-") as directory:
+            definition = Path(directory) / "describe.aip"
+            definition.write_text("""actor principal
+operation read describe {
+ input { link: Url; optional: Url? }
+ output { exact: Int64; optional: Int64?; link: Url }
+ allow actor != null
+ effect none
+ deadline 2s
+ implementation "compute.describe"
+}
+""")
+            input_path = Path(directory) / "input.json"
+            for wire in ("decimal", "safe"):
+                catalog = cli("service", "catalog", definition, "--wire", wire)
+                operation = catalog["operations"]["describe"]
+                self.assertEqual(operation["input"]["link"], {"type": "Url", "nullable": False})
+                self.assertEqual(operation["output"]["exact"], {"type": "Int64", "nullable": False})
+                result = generate(wire, "describe", definition)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                value = json.loads(result.stdout)
+                fp = catalog["contractFingerprint"]
+                self.assertEqual(value["x-aip-projection"]["contractFingerprint"], fp)
+                request = Draft202012Validator(value["components"]["schemas"]["Request"])
+                success = Draft202012Validator(value["components"]["schemas"]["Success"])
+                for sample, expected in [({"link": "", "optional": None}, True),
+                                         ({"link": "ordinary text 😀", "optional": "https://example.test"}, True),
+                                         ({"link": "x\0y", "optional": None}, False),
+                                         ({"link": 1, "optional": None}, False)]:
+                    self.assertEqual(request.is_valid({"operation": "describe", "input": sample}), expected)
+                    input_path.write_text(json.dumps(sample))
+                    outcome = run([str(BIN), "service", "explain-operation", str(definition),
+                                   "--name", "describe", "--input", str(input_path), "--wire", wire])
+                    self.assertEqual(outcome.returncode == 0, expected)
+                for exact, expected in [("-9223372036854775808", True), ("9223372036854775807", True),
+                                        ("9223372036854775808", False), ("-9223372036854775809", False),
+                                        ("-0", False), (1, False)]:
+                    self.assertEqual(success.is_valid({"ok": True, "output": {"exact": exact, "optional": None,
+                                                                             "link": "ordinary text"}, "contractFingerprint": fp}), expected)
 
     def test_registry_projections_and_fail_closed_unsupported(self):
         value = doc("decimal", "ranged")
