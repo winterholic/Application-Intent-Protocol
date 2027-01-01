@@ -1020,8 +1020,7 @@ def _urllib_transport(url: str, headers: dict[str, Any], body: bytes, timeout: f
     _check_url(url)
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
-        with _OPENER.open(request, timeout=timeout) as response:
-            return _read_bounded_response(response), {"x-request-id": response.headers.get("x-request-id")}
+        response = _OPENER.open(request, timeout=timeout)
     except urllib.error.HTTPError as error:
         with error:
             # Redirects are forbidden even if their body happens to contain
@@ -1040,6 +1039,15 @@ def _urllib_transport(url: str, headers: dict[str, Any], body: bytes, timeout: f
             if isinstance(parsed, dict) and parsed.get("ok") is True:
                 raise AipError("CLIENT.PROTOCOL_ERROR", "Success over HTTP error refused", _reply_request_id(error.headers))
             return raw, {"x-request-id": error.headers.get("x-request-id")}
+    except http.client.HTTPException as error:
+        # An invalid status/header frame is not a confirmed receipt. Preserve
+        # the existing pre-header OSError behavior (RemoteDisconnected is
+        # both), and do not expose malformed response text or infer an ID.
+        if isinstance(error, OSError):
+            raise
+        raise AipError("CLIENT.NETWORK_ERROR", "Response HTTP framing incomplete") from None
+    with response:
+        return _read_bounded_response(response), {"x-request-id": response.headers.get("x-request-id")}
 
 
 class ReadWebSocketAdapter(Protocol):

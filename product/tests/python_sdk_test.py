@@ -2594,6 +2594,14 @@ class TransportBoundaryTest(unittest.TestCase):
                 self.close_connection = True
                 if kind == "disconnect":
                     return  # actual TCP EOF before any response headers
+                if kind == "invalid-status":
+                    self.wfile.write(b"NOT AN HTTP RESPONSE\r\n\r\n")
+                    self.wfile.flush()
+                    return
+                if kind == "long-status":
+                    self.wfile.write(b"HTTP/1.1 200 " + b"x" * 65537 + b"\r\n\r\n")
+                    self.wfile.flush()
+                    return
                 data = json.dumps(value).encode("utf-8")
                 self.send_response(status)
                 self.send_header("content-type", "application/json")
@@ -2676,6 +2684,62 @@ class TransportBoundaryTest(unittest.TestCase):
         self.assertEqual(client.read(query), [{"id": "1"}])
         self.assertEqual(seen, [seen[0]] * 3)
         self.assertEqual(frames, [])
+
+    def test_real_preheader_framing_failure_preserves_read_diagnostics_both_wires(self):
+        for identity in ("1", 1):
+            with self.subTest(identity=identity):
+                query = {"read": "Event", "select": ["id"]}
+                good = {"ok": True, "contractFingerprint": FP, "rows": [{"id": identity}], "deps": ["Event"]}
+                refusal = {"ok": False, "code": "WIRE.DB_UNAVAILABLE", "retry": "later"}
+                frames = [("invalid-status", 200, good), ("long-status", 200, good),
+                          ("disconnect", 200, good), ("length", 503, refusal), ("length", 200, good)]
+                client, seen = self._loopback_frames(frames)
+                for kind in ("invalid-status", "long-status"):
+                    with self.subTest(kind=kind):
+                        with self.assertRaises(AipError) as failure:
+                            client.read(query)
+                        self.assertEqual((failure.exception.code, failure.exception.request_id, failure.exception.retry),
+                                         ("CLIENT.NETWORK_ERROR", None, None))
+                        self.assertEqual(str(failure.exception), "Response HTTP framing incomplete")
+                # The existing preheader disconnect/OSError contract remains.
+                with self.assertRaises(OSError):
+                    client.read(query)
+                with self.assertRaises(AipError) as failure:
+                    client.read(query)
+                self.assertEqual((failure.exception.code, failure.exception.request_id, failure.exception.retry),
+                                 ("WIRE.DB_UNAVAILABLE", "req_0123456789abcdef01234567", "later"))
+                self.assertEqual(client.read(query), good["rows"])
+                self.assertEqual(seen, [seen[0]] * 5)
+                self.assertEqual(frames, [])
+
+    def test_real_preheader_framing_failure_retains_write_key_until_same_key_recovery(self):
+        for identity in ("1", 1):
+            for kind in ("invalid-status", "long-status"):
+                with self.subTest(identity=identity, kind=kind):
+                    good = {"ok": True, "contractFingerprint": FP, "changed": [identity], "unchanged": [], "tags": ["Event"]}
+                    frames = [(kind, 200, good), ("length", 200, good), ("length", 200, good)]
+                    client, seen = self._loopback_frames(frames)
+                    request = {"apply": "Event.mark", "target": {"ids": [identity]}}
+                    with self.assertRaises(WriteUnsettled) as failure:
+                        client.apply(request, key="preheader-key", retries=0)
+                    self.assertEqual((failure.exception.key, failure.exception.request, failure.exception.request_id,
+                                      failure.exception.retry), ("preheader-key", request, None, None))
+                    self.assertEqual(client.pending(), ["preheader-key"])
+                    self.assertEqual(client.status(request, "preheader-key"), good)
+                    self.assertEqual(client.pending(), ["preheader-key"])
+                    self.assertEqual(client.retry_pending(), [{**good, "recovered": True, "key": "preheader-key"}])
+                    self.assertEqual(client.pending(), [])
+                    self.assertEqual([path for path, *_ in seen], ["/apply", "/status", "/apply"])
+                    self.assertEqual([body for _, body, *_ in seen], [seen[0][1]] * 3)
+                    self.assertEqual(frames, [])
+
+    def test_injected_transport_http_exception_retains_existing_caller_contract(self):
+        import http.client
+        server = FakeServer()
+        server.script("/read", http.client.BadStatusLine("custom transport failure"))
+        client = connect("http://aip", "t1", FP, transport=server)
+        with self.assertRaises(http.client.BadStatusLine):
+            client.read({"read": "Event", "select": ["id"]})
 
     def test_real_body_timeout_write_retains_pending_identity_and_replay(self):
         good = {"ok": True, "contractFingerprint": FP, "changed": ["1"], "unchanged": [], "tags": ["Event"]}
