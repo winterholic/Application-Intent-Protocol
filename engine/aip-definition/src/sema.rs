@@ -236,6 +236,8 @@ struct Scope {
     latest_target: Option<String>,
     vars: Vec<(String, TT)>,
     input: Vec<(String, TT)>,
+    // Diagnostic context only: an effect guard still has no caller-input scope.
+    conditional_effect_guard: bool,
 }
 
 const UNRESOLVED: &str = "DEF.UNRESOLVED_NAME";
@@ -539,7 +541,14 @@ impl<'a> Ctx<'a> {
                 let n = segs.get(1).ok_or_else(|| Diag::new("DEF.PARSE_EXPECTED", "`input.<이름>` 필요", sp))?;
                 match sc.input.iter().find(|(x, _)| x == n) {
                     Some((_, t)) => (format!("input.{n}"), t.clone(), &segs[2..]),
-                    None => return Err(Diag::new("DEF.UNKNOWN_FIELD", format!("input에 `{n}` 없음"), sp)),
+                    None => {
+                        let error = Diag::new("DEF.UNKNOWN_FIELD", format!("input에 `{n}` 없음"), sp);
+                        return Err(if sc.conditional_effect_guard {
+                            error.with_help("Transition input is not available inside a conditional update effect's `when` guard, even if declared. Declaring the input again does not make it available here.")
+                        } else {
+                            error
+                        });
+                    }
                 }
             }
             _ => match (this_field, var) {
@@ -2394,7 +2403,8 @@ impl<'a> Ctx<'a> {
                 // Assignments retain their required-field nullability check.
                 let value_scope = Scope { allow_latest: true, latest_target: Some(resource.clone()), ..sc.clone() };
                 let m = typed(matches, "조건", &value_scope, true, self);
-                let when = when.as_ref().and_then(|condition| self.run(self.bool_of(condition, sc)));
+                let guard_scope = Scope { conditional_effect_guard: true, ..sc.clone() };
+                let when = when.as_ref().and_then(|condition| self.run(self.bool_of(condition, &guard_scope)));
                 if let Some(when) = &when {
                     self.reject_hidden_input_compare(when, &r.name, &format!("update `{resource}` 효과의 when"), *span, false);
                 }
@@ -4761,5 +4771,58 @@ mod extension_access_duplicate_tests {
         let duplicate = source.replace("access Recruitment.close effect", "access Recruitment.close, Recruitment.close effect");
         let errors = load_str(&duplicate, Form::A).err().expect("duplicate transition access");
         assert!(errors.iter().any(|error| error.code == "DEF.DUPLICATE" && error.msg.contains("Recruitment.close")));
+    }
+}
+
+#[cfg(test)]
+mod conditional_effect_input_diagnostic_tests {
+    use crate::{load_str, Form};
+
+    const SOURCE: &str = "
+resource Reader { fields { id: Id } }
+actor Reader
+resource Batch {
+ fields { id: Id; remaining: Int(0..20); ceiling: Int(1..5); flag: Bool }
+ rows read when true
+ transition issue {
+  input { amount: Int(1..5) }
+  from remaining >= input.amount
+  allow ceiling >= input.amount
+  to remaining = remaining - input.amount
+  update Sample when this.flag = true where batch = this.id { score = score + input.amount }
+ }
+ expose apply issue { target id; bulk maxRows 1 }
+}
+resource Sample {
+ fields { id: Id; batch: Batch; score: Int(0..20) }
+ rows read when true
+}
+";
+
+    #[test]
+    fn declared_transition_input_remains_unavailable_in_conditional_effect_guard() {
+        assert!(load_str(SOURCE, Form::A).is_ok());
+        let cases = [("input.amount >= 2", 22), ("this.ceiling >= input.amount", 38), ("this.flag = true and input.amount >= 2", 43)];
+        for (condition, column) in cases {
+            let source = SOURCE.replace("when this.flag = true where", &format!("when {condition} where"));
+            let errors = load_str(&source, Form::A).err().expect("same unsupported definition remains rejected");
+            assert_eq!(errors.len(), 1);
+            let error = &errors[0];
+            assert_eq!(error.code, "DEF.UNKNOWN_FIELD");
+            assert_eq!((error.span.line, error.span.col), (12, column));
+            assert_eq!(error.scope_path(), ["resource Batch", "transition issue", "update Sample"]);
+            assert!(error.msg.contains("input에 `amount` 없음"));
+            let help = error.help().expect("diagnostic must explain the existing scope");
+            assert!(help.contains("not available inside a conditional update effect's `when` guard"));
+            assert!(help.contains("Declaring the input again does not make it available"));
+        }
+    }
+
+    #[test]
+    fn unrelated_missing_input_diagnostic_retains_its_existing_scope() {
+        let source = SOURCE.replace("from remaining >= input.amount", "from remaining >= input.missing");
+        let errors = load_str(&source, Form::A).err().expect("unknown input remains rejected");
+        let error = errors.iter().find(|error| error.code == "DEF.UNKNOWN_FIELD" && error.msg.contains("missing")).unwrap();
+        assert!(!error.help().unwrap_or_default().contains("conditional update effect"));
     }
 }
