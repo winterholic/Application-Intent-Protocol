@@ -41,11 +41,19 @@ def failed(code):
     return ("event: error\ndata: " + json.dumps({"ok": False, "code": code, "msg": code}) + "\n\n").encode()
 
 
+class Pause:
+    """A deterministic test-owned barrier before the first stream chunk."""
+    def __init__(self):
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+
 class Server:
     def __init__(self, responses):
         self.responses = list(responses)
         self.calls = []
         self.disconnected = threading.Event()
+        self.stream_started = threading.Event()
 
     @contextlib.contextmanager
     def open(self):
@@ -80,8 +88,14 @@ class Server:
                     self.send_header(k, str(v))
                 self.send_header("connection", "close")
                 self.end_headers()
+                outer.stream_started.set()
                 try:
                     for part in parts:
+                        if isinstance(part, Pause):
+                            part.entered.set()
+                            if not part.release.wait(5):
+                                break
+                            continue
                         if part == "hold":
                             # Keep the connection open until the client goes away.
                             self.connection.settimeout(5)
@@ -428,6 +442,95 @@ class OperationStreamBusinessRefusalTests(unittest.TestCase):
         with server.open() as url:
             asyncio.run(run(url))
         self.assertEqual(sum(path == "/operation/stream" for path, _, _ in server.calls), 1)
+
+class AsyncOperationStreamConcurrencyTests(unittest.TestCase):
+    def assert_unfinished(self, stream):
+        with self.assertRaises(AipError) as error:
+            stream.result
+        self.assertEqual(error.exception.code, "CLIENT.STREAM_UNFINISHED")
+
+    def test_queued_async_reads_preserve_order_terminal_and_owned_result(self):
+        from unittest.mock import patch
+        descriptor = copy.deepcopy(CATALOG)
+        descriptor["operations"]["chat"]["output"]["nested"] = {"type": "Json", "nullable": False}
+        gate = Pause()
+        output = {"tokens": 2, "nested": {"items": [{"value": 1}]}}
+        server = Server([sse(gate, chunk(1, "one"), chunk(2, "two"), done(output, 2))])
+
+        async def run(stream):
+            tasks = []
+            try:
+                tasks.append(asyncio.create_task(stream.__anext__()))
+                self.assertTrue(await asyncio.to_thread(gate.entered.wait, 2))
+                tasks.extend(asyncio.create_task(stream.__anext__()) for _ in range(2))
+                await asyncio.sleep(0.1)
+                self.assertTrue(all(not task.done() for task in tasks), "concurrent reads must wait, not race the generator")
+                self.assert_unfinished(stream)
+                gate.release.set()
+                results = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 3)
+                self.assertEqual(results[:2], [{"text": "one"}, {"text": "two"}])
+                self.assertIsInstance(results[2], StopAsyncIteration)
+                self.assertEqual(stream.result, output)
+                returned = stream.result
+                returned["nested"]["items"][0]["value"] = 2
+                self.assertEqual(stream.result, output)
+                with self.assertRaises(StopAsyncIteration):
+                    await stream.__anext__()
+            finally:
+                gate.release.set()
+                await stream.aclose()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+        with patch.dict(CATALOG, descriptor, clear=True), server.open() as url:
+            # Admission outside the event loop is still a supported usage.
+            stream = connect(url, "tok", FP).astream("chat", {"prompt": "hi"})
+            asyncio.run(run(stream))
+        requests = [body for path, _, body in server.calls if path == "/operation/stream"]
+        self.assertEqual(requests, [{"operation": "chat", "input": {"prompt": "hi"}}])
+
+    def assert_cancelled_concurrent_reads(self, action):
+        server = Server([sse("hold")])
+
+        async def run(url):
+            stream = connect(url, "tok", FP).astream("chat", {"prompt": "hi"})
+            tasks = []
+            try:
+                tasks.append(asyncio.create_task(stream.__anext__()))
+                self.assertTrue(await asyncio.to_thread(server.stream_started.wait, 2))
+                tasks.extend(asyncio.create_task(stream.__anext__()) for _ in range(2))
+                await asyncio.sleep(0.1)
+                self.assertTrue(all(not task.done() for task in tasks))
+                if action == "aclose":
+                    await asyncio.wait_for(stream.aclose(), 2)
+                else:
+                    tasks[0 if action == "active" else 1].cancel()
+                results = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 3)
+                for index, result in enumerate(results):
+                    if action != "aclose" and index == (0 if action == "active" else 1):
+                        self.assertIsInstance(result, asyncio.CancelledError)
+                    else:
+                        self.assertIsInstance(result, StopAsyncIteration)
+                self.assertTrue(await asyncio.to_thread(server.disconnected.wait, 2), "socket close must unblock the active read")
+                self.assert_unfinished(stream)
+                with self.assertRaises(StopAsyncIteration):
+                    await stream.__anext__()
+            finally:
+                await stream.aclose()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+        with server.open() as url:
+            asyncio.run(run(url))
+        self.assertEqual(sum(path == "/operation/stream" for path, _, _ in server.calls), 1)
+
+    def test_waiting_cancel_closes_active_read_and_later_waiters(self):
+        self.assert_cancelled_concurrent_reads("waiting")
+
+    def test_active_cancel_closes_later_waiters(self):
+        self.assert_cancelled_concurrent_reads("active")
+
+    def test_aclose_interrupts_active_and_waiting_reads(self):
+        self.assert_cancelled_concurrent_reads("aclose")
+
 
 if __name__ == "__main__":
     unittest.main()

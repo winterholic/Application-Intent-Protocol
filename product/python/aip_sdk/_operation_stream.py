@@ -228,15 +228,21 @@ class AsyncOperationStream(Generic[ChunkT, OutputT]):
         self._iterator: Optional[Iterator[ChunkT]] = None
         # A synchronous generator cannot be advanced by two worker threads
         # at once. Queue async reads like the TypeScript async iterator.
-        self._next_lock = asyncio.Lock()
+        self._next_lock: Optional[asyncio.Lock] = None
         self._closed = False
 
     def __aiter__(self) -> "AsyncOperationStream[ChunkT, OutputT]":
         return self
 
     async def __anext__(self) -> ChunkT:
+        # Python 3.9 binds Lock to the current loop when constructed. Stream
+        # admission can occur before a loop exists; initialize on first use.
+        lock = self._next_lock
+        if lock is None:
+            lock = asyncio.Lock()
+            self._next_lock = lock
         try:
-            async with self._next_lock:
+            async with lock:
                 if self._closed:
                     raise StopAsyncIteration
                 if self._iterator is None:
