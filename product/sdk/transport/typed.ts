@@ -404,6 +404,16 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
     const descriptor = description.report;
     if (!descriptor || !descriptor.fields || typeof descriptor.fields !== "object" || Array.isArray(descriptor.fields) ||
         !validReportOptions(request, descriptor) || rows.length > Math.min(request.limit ?? descriptor.maxRows, descriptor.maxRows)) reject();
+    // Canonical generated report dimensions are one to three scalar groupN
+    // fields. Only exact tuples are compared; do not infer DB collation or
+    // re-interpret values. A legacy/manual descriptor with a different
+    // shape keeps its existing per-row contract.
+    const groupNames = Object.keys(descriptor.fields).filter(name => /^group[0-2]$/.test(name)).sort();
+    const canonicalGroups = groupNames.length > 0 &&
+      groupNames.every((name, index) => name === `group${index}` &&
+        ["Int", "Bool", "Text", "Date"].includes(descriptor.fields[name]?.type ?? "")) &&
+      Object.keys(descriptor.fields).every(name => groupNames.includes(name) || name === "count" || name === "sum");
+    const seenGroups = new Set<string>();
     const timeBuckets = new Map<string, string>();
     const valueRanges = new Map<string, ScalarDescriptor>();
     if (description.fields && typeof description.fields === "object" && !Array.isArray(description.fields) &&
@@ -443,6 +453,11 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
       }
       const count = value.count;
       if (typeof count !== "number" || count < (request.minCount ?? 1)) reject();
+      if (canonicalGroups) {
+        const tuple = JSON.stringify(groupNames.map(name => value[name]));
+        if (seenGroups.has(tuple)) reject();
+        seenGroups.add(tuple);
+      }
     }
     return;
   }

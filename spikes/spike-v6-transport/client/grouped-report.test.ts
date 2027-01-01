@@ -108,3 +108,63 @@ test("direct report value groups retain declared stored ranges without affecting
   }
   assert.deepEqual(errors,Array(14).fill("CLIENT.PROTOCOL_ERROR"));
 });
+
+
+for (const idWire of ["decimal-string-v13", "safe-number-v13"] as const) {
+  test(`exact repeated report dimension tuples refuse before cache, ${idWire}`, async () => {
+    const first = {group0:null, group1:"2026-12-01", count:2, sum:"2.00"};
+    const duplicate = {...first, count:3, sum:"3.00"};
+    const distinct = {...first, group0:"null"};
+    let rows: {group0:string|null;group1:string;count:number;sum:string}[] = [first, duplicate];
+    let reads = 0;
+    const client = connect<Contract, {}>("https://api.example.test", null, {
+      fingerprint, idWire, readDescriptors: {
+        Sale:{root:true,maxRows:10,fields:{},traverse:{},report},
+        CountOnly:{root:true,maxRows:10,fields:{},traverse:{},report:{maxRows:2,fields:{group0:{type:"Text",nullable:false},count:{type:"Int",nullable:false}}}},
+        Other:{root:true,maxRows:10,fields:{},traverse:{}},
+      },
+    }, async input => {
+      if (String(input).endsWith("/session")) return new Response(JSON.stringify({ok:true,principal:{actorId:null},remainingMs:null}));
+      reads++;
+      return new Response(JSON.stringify({ok:true,contractFingerprint:fingerprint,deps:["Sale"],rows,maxAgeMs:1000}));
+    });
+    const options = {limit:2,minCount:2} as const;
+    // Two valid rows fit the declared limit; only the identical group tuple
+    // violates the report's grouping contract. The measure values differ.
+    await assert.rejects(client.report("Sale", options), {code:"CLIENT.PROTOCOL_ERROR"});
+    assert.equal(reads,1);
+    assert.equal(client.cache.size(),0);
+    rows = [first, distinct];
+    const fresh = await client.report("Sale", options);
+    assert.deepEqual(fresh.rows,rows);
+    assert.equal(fresh.cached,false);
+    assert.equal(reads,2);
+    // The null and literal "null" dimensions are distinct, not string-coerced.
+    assert.deepEqual((await client.report("Sale", options)).rows,rows);
+    assert.equal(reads,2);
+    assert.equal(client.cache.size(),1);
+    rows = [first,{...first,group1:"2026-12-02"}];
+    assert.deepEqual((await client.report("Sale",{limit:2,minCount:1})).rows,rows);
+    assert.equal(reads,3);
+  });
+}
+
+test("exact grouped tuples distinguish positions, booleans and text boundaries", async () => {
+  const fields = {
+    group0:{type:"Text",nullable:false},
+    group1:{type:"Text",nullable:false},
+    group2:{type:"Bool",nullable:false},
+    count:{type:"Int",nullable:false},
+  };
+  const first={group0:"a,b",group1:"c",group2:true,count:1};
+  const distinct=[first,{group0:"a",group1:"b,c",group2:true,count:1},{...first,group2:false}];
+  const make=(rows:unknown[])=>connect("https://api.example.test",null,{
+    fingerprint,idWire:"decimal-string-v13",readDescriptors:{
+      Sample:{root:true,maxRows:3,fields:{},traverse:{},report:{maxRows:3,fields}},
+    },
+  } as any,async input=>new Response(JSON.stringify(String(input).endsWith("/session")?
+    {ok:true,principal:{actorId:null},remainingMs:null}:
+    {ok:true,contractFingerprint:fingerprint,deps:[],rows,maxAgeMs:0})));
+  assert.deepEqual((await (make(distinct) as any).report("Sample")).rows,distinct);
+  await assert.rejects((make([first,{...first,count:2}]) as any).report("Sample"),{code:"CLIENT.PROTOCOL_ERROR"});
+});
