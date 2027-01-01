@@ -10,6 +10,8 @@ pub mod encryption_runtime;
 mod extension_scan;
 mod file_scan_config;
 mod infrastructure;
+mod local_operation;
+pub use local_operation::LocalLanguage;
 mod oauth_cli;
 mod objects_cli;
 mod preflight;
@@ -64,6 +66,25 @@ pub enum Command {
         /// Also validate the definition against the PostgreSQL owned-schema init path (no database connection).
         #[arg(long)]
         for_postgres_init: bool,
+    },
+    /// Run a local developer-only pure worker operation (not deployment authorization or an HTTP call)
+    LocalOperation {
+        file: PathBuf,
+        operation: String,
+        /// Explicit directory of the local trusted extension source
+        #[arg(long)]
+        extensions: PathBuf,
+        /// Use the actual embedded Node or Python worker with automatic OS isolation
+        #[arg(long, value_enum, default_value = "node")]
+        language: LocalLanguage,
+        #[arg(long, value_enum, default_value = "decimal")]
+        wire: Wire,
+        /// One JSON input regular file (no DB or service configuration)
+        #[arg(long, required_unless_present = "cases", conflicts_with = "cases")]
+        input: Option<PathBuf>,
+        /// JSON array of input/expect cases, each with a fresh isolated worker
+        #[arg(long, required_unless_present = "input", conflicts_with = "input")]
+        cases: Option<PathBuf>,
     },
     /// Deployment pre-flight: report, as one machine-readable document (`aip-preflight/1`), whether this definition, configuration,
     /// binary and database adapter can be served, which feature each part needs and how SUPPORT.md classifies it, what is unmet and
@@ -928,6 +949,9 @@ pub struct Config {
     pub static_mounts: Vec<infrastructure::MountConfig>,
     #[serde(default)]
     pub file_mounts: Vec<infrastructure::FileMountConfig>,
+    /// Optional static REST aliases for existing declared native operations.
+    #[serde(default)]
+    pub rest_routes: Vec<spike_v6_transport::rest_transport::RestRoute>,
     pub objects: Option<infrastructure::ObjectsConfig>,
     #[serde(default)]
     pub realtime: infrastructure::RealtimeConfig,
@@ -2898,6 +2922,9 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             }
             let worker_extensions = worker_extensions(&checked.output.execution);
             Ok(check_report(&checked, worker_extensions))
+        }
+        Command::LocalOperation { file, operation, extensions, language, wire, input, cases } => {
+            local_operation::run(local_operation::Request { file, operation, extensions, language, wire, input, cases }).await
         }
         Command::Preflight { file, config, adapter, live } => preflight::run(preflight::Request { file, config, adapter, live }).await,
         Command::Catalog { file, wire, public, canonical, aggregate_requests, write_requests } => {

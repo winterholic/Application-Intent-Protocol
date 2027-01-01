@@ -5,7 +5,7 @@ use super::*;
 use aip_execution::workflow::{self as wf, Inst, Mode, Spec, State};
 
 /// A pass over one instance that cannot proceed backs off this long, so a poisoned instance does not spin.
-const RETRY_AFTER_MS: i64 = 5_000;
+const RETRY_AFTER_MS: i64 = wf::WORKFLOW_PASS_BACKOFF_MS;
 /// Children are polled at this period while any is running. A signal or a cancel wakes the instance immediately.
 const POLL_MS: i64 = 500;
 const PASSES_PER_TICK: usize = 16;
@@ -21,48 +21,50 @@ pub(super) fn spec_of(facts: &Value, operation: &str) -> Option<Spec> {
 
 /// Advances due instances. Each instance runs in its own transaction under a row lock that other service instances skip.
 pub(super) async fn sweep(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<()> {
+    let mut first_failure = None;
     for _ in 0..PASSES_PER_TICK {
-        if !pass(rt, facts, wire).await? {
-            break;
+        match pass(rt, facts, wire).await? {
+            PassOutcome::Idle => break,
+            PassOutcome::Advanced => {},
+            PassOutcome::Deferred(code) => { first_failure.get_or_insert(code); },
         }
     }
-    Ok(())
+    first_failure.map_or(Ok(()), Err)
 }
 
-async fn pass(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<bool> {
+enum PassOutcome { Idle, Advanced, Deferred(&'static str) }
+
+async fn pass(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<PassOutcome> {
     let s = schema(rt)?;
     let store = wf::Store::new(s).map_err(store_error)?;
     let mut db = connect(rt).await?;
-    let mut run_id = String::new();
-    let outcome = {
-        let tx = db.transaction().await.map_err(db_error)?;
+    let outcome: Result<PassOutcome> = async {
+        let mut tx = db.transaction().await.map_err(db_error)?;
         tx.batch_execute("SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'").await.map_err(db_error)?;
         tx.query_one("SELECT pg_advisory_xact_lock_shared(1095323725,hashtext($1))", &[&s]).await.map_err(db_error)?;
-        match store.lock_due(&tx).await.map_err(store_error) {
-            Ok(Some(due)) => {
-                run_id = due.run_id.clone();
-                match advance(&tx, rt, facts, wire, s, &store, &due).await {
-                    Ok(()) => tx.commit().await.map_err(db_error).map(|()| true),
-                    Err(code) => Err(code),
-                }
+        let Some(due) = store.lock_due(&tx).await.map_err(store_error)? else {
+            return Ok(PassOutcome::Idle);
+        };
+
+        // Acquire the due lock before the savepoint. On a refused pass the
+        // child/step mutations roll back under that same lock. Another
+        // coordinator or signal cannot race an unlocked backoff update.
+        let attempt = tx.transaction().await.map_err(db_error)?;
+        let result = match advance(&attempt, rt, facts, wire, s, &store, &due).await {
+            Ok(()) => { attempt.commit().await.map_err(db_error)?; PassOutcome::Advanced },
+            Err(code) => {
+                crate::log_line!("{}", json!({"event":"workflow_pass_failed","code":code}));
+                // No recovery mutation unless rollback is acknowledged.
+                attempt.rollback().await.map_err(db_error)?;
+                store.defer_failed_pass(&tx, &due.run_id).await.map_err(store_error)?;
+                PassOutcome::Deferred(code)
             }
-            Ok(None) => Ok(false),
-            Err(code) => Err(code),
-        }
-    };
-    if let Err(code) = &outcome {
-        crate::log_line!("{}", json!({"event":"workflow_pass_failed","code":code}));
-        // The pass rolled back, so the instance is exactly as before. Back off instead of retrying at once.
-        if let Ok(tx) = db.transaction().await {
-            let _ = tx
-                .execute(
-                    &format!("UPDATE {s}.aip_workflows SET next_check_at=clock_timestamp()+($2::bigint*interval '1 millisecond') WHERE run_id=$1::text::uuid"),
-                    &[&run_id, &RETRY_AFTER_MS],
-                )
-                .await;
-            let _ = tx.commit().await;
-        }
-    }
+        };
+        // An unknown COMMIT is never treated as rollback or followed by a
+        // second mutation; a later sweep reads the durable state.
+        commit_request(tx).await?;
+        Ok(result)
+    }.await;
     let _ = db.release().await;
     outcome
 }

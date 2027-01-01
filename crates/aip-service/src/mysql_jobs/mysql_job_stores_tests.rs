@@ -1137,3 +1137,108 @@ async fn mysql_owned_request_retry_recovers_actual_deadlock() {
     let rows: Vec<(i64, i64)> = fixture.setup.query(format!("SELECT id,views FROM {} ORDER BY id", runtime.table("video"))).await.unwrap();
     assert_eq!(rows, vec![(10, 2), (20, 2)], "each successful transaction updated each row once");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a run-owned MySQL 8.4 fixture; actual coordinator and job routes, no worker launch"]
+async fn mysql_deferred_workflow_failfast_and_poison_recovery_use_the_managed_host() {
+    const TAG: &str = "workflow_delay";
+    const DEFINITION: &str = r#"
+operation job reviewCheck {
+ input { n: Int }
+ output { count: Int }
+ allow actor != null and input.n >= 10
+ effect none
+ deadline 5s
+ implementation "worker.jobView"
+}
+operation job reviewFast {
+ input { first: Int; later: Int; approver: Member.Id }
+ output { approved: Bool }
+ allow actor != null
+ effect none
+ workflow {
+   expire 1 hours
+   failure failFast
+   step aFirst { operation reviewCheck; with { n: input.first } }
+   step bLater { operation reviewCheck; with { n: input.later } }
+   step zWait { wait approve timeout 30s; payload { approved: Bool }; allow actor != null and actor.id = input.approver }
+   result { approved: zWait.approved }
+ }
+}
+operation job reviewFan {
+ input { values: List(Int,4); approver: Member.Id }
+ output { approved: Bool }
+ allow actor != null
+ effect none
+ workflow {
+   expire 1 hours
+   failure failFast
+   step aFan { each input.values as item max 2; operation reviewCheck; with { n: item } }
+   step zWait { wait approve timeout 30s; payload { approved: Bool }; allow actor != null and actor.id = input.approver }
+   result { approved: zWait.approved }
+ }
+}
+"#;
+    let mut f = Fixture::start_full(TAG, "events.audit", DEFINITION, false, |_| {}).await;
+    let actor = grant(1);
+    let request = json!({"operation":"reviewFast","input":{"first":1,"later":10,"approver":"1"},"key":"deferred-native","delayMs":2000});
+    let accepted = f.runtime.handle("/jobs/enqueue", &request, &actor).await;
+    assert_eq!(accepted["ok"], true, "{accepted}");
+    let id = accepted["run"]["id"].as_str().unwrap().to_owned();
+    let replay = f.runtime.handle("/jobs/enqueue", &request, &actor).await;
+    assert_eq!(replay["run"]["id"],id);
+    assert_eq!(replay["run"]["replayed"],true);
+    let mut mismatch = request.clone();
+    mismatch["delayMs"] = json!(2001);
+    assert_eq!(f.runtime.handle("/jobs/enqueue", &mismatch, &actor).await["code"],"WIRE.IDEMPOTENCY_MISMATCH");
+    let mut invalid = request.clone();
+    invalid["key"] = json!("delay-expiry");
+    invalid["delayMs"] = json!(3_600_000);
+    assert_eq!(f.runtime.handle("/jobs/enqueue", &invalid, &actor).await["code"],"WIRE.BAD_VALUE");
+    f.runtime.workflow_sweep().await.unwrap();
+    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_workflow_steps WHERE run_id='{id}' AND state='PENDING'",f.meta)).await,3);
+    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_jobs WHERE idempotency_key LIKE 'wf:{id}:%'",f.meta)).await,0);
+    let early = f.runtime.handle("/jobs/signal", &json!({"id":id,"signal":"approve","key":"early","payload":{"approved":true}}), &actor).await;
+    assert_eq!(early["code"],"WIRE.JOB_NOT_READY");
+    tokio::time::sleep(Duration::from_millis(2_050)).await;
+    f.runtime.workflow_sweep().await.unwrap();
+    let rows: Vec<(String,String,i64,i64)> = f.setup.query(format!(
+        "SELECT step,state,wait_until IS NOT NULL,job_id IS NOT NULL FROM {}.aip_workflow_steps WHERE run_id='{id}' ORDER BY step,idx",f.meta
+    )).await.unwrap();
+    assert_eq!(rows, vec![("aFirst".into(),"FAILED".into(),0,0),("bLater".into(),"SKIPPED".into(),0,0),("zWait".into(),"SKIPPED".into(),0,0)]);
+    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_jobs WHERE idempotency_key LIKE 'wf:{id}:%'",f.meta)).await,0);
+
+    let mut cancel_request = request.clone();
+    cancel_request["key"] = json!("deferred-cancel");
+    cancel_request["delayMs"] = json!(60_000);
+    let run = f.runtime.handle("/jobs/enqueue", &cancel_request, &actor).await;
+    assert_eq!(run["ok"],true,"{run}");
+    let cancelled = run["run"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(f.runtime.handle("/jobs/cancel", &json!({"id":cancelled}), &actor).await["run"]["state"],"CANCEL_REQUESTED");
+    f.runtime.workflow_sweep().await.unwrap();
+    assert_eq!(f.runtime.handle("/jobs/status", &json!({"id":cancelled}), &actor).await["run"]["state"],"CANCELLED");
+    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_workflow_steps WHERE run_id='{cancelled}' AND (wait_until IS NOT NULL OR job_id IS NOT NULL)",f.meta)).await,0);
+
+    let poison = f.runtime.handle("/jobs/enqueue", &json!({"operation":"reviewFan","input":{"values":[1,2],"approver":"1"},"key":"poison","delayMs":0}), &actor).await;
+    assert_eq!(poison["ok"],true,"{poison}");
+    let poison = poison["run"]["id"].as_str().unwrap().to_owned();
+    f.setup.exec_drop(format!("UPDATE {}.aip_jobs SET grant_data='{{}}' WHERE id=?",f.meta), (&poison,)).await.unwrap();
+    let mut healthy = request.clone();
+    healthy["key"] = json!("healthy-after-poison");
+    healthy["delayMs"] = json!(0);
+    let healthy = f.runtime.handle("/jobs/enqueue", &healthy, &actor).await;
+    assert_eq!(healthy["ok"],true,"{healthy}");
+    let healthy = healthy["run"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(f.runtime.workflow_sweep().await,Err("WIRE.DB_UNAVAILABLE"));
+    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_workflow_steps WHERE run_id='{poison}' AND state='PENDING'",f.meta)).await,2);
+    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_workflows WHERE run_id='{poison}' AND next_check_at>UTC_TIMESTAMP(6)",f.meta)).await,1);
+    assert_eq!(f.runtime.handle("/jobs/status", &json!({"id":healthy}), &actor).await["run"]["state"],"FAILED");
+    f.setup.exec_drop(format!("UPDATE {}.aip_jobs SET grant_data=? WHERE id=?",f.meta), (serde_json::to_string(&actor).unwrap(), &poison)).await.unwrap();
+    let mut conn = f.driver.pool().get_conn().await.unwrap();
+    f.runtime.workflow_store().unwrap().wake(&mut conn,&poison).await.unwrap();
+    drop(conn);
+    f.runtime.workflow_sweep().await.unwrap();
+    assert_eq!(f.runtime.handle("/jobs/status", &json!({"id":poison}), &actor).await["run"]["state"],"FAILED");
+    assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_jobs WHERE idempotency_key LIKE 'wf:{poison}:%'",f.meta)).await,0);
+    f.finish(TAG).await;
+}

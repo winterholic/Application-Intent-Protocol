@@ -87,8 +87,8 @@ async fn a_workflow_is_one_idempotent_unclaimable_parent_with_one_row_per_step()
     let other = store.start(&db.client, start("k", json!({"urls":["b"]})), &spec()).await;
     assert!(matches!(other, Err(Error::IdempotencyConflict)), "a different request under the key is a conflict: {other:?}");
     let mut delayed = start("k2", json!({}));
-    delayed.delay_ms = 1;
-    assert!(matches!(store.start(&db.client, delayed, &spec()).await, Err(Error::InvalidRun)), "a workflow has no delay");
+    delayed.delay_ms = spec().expire_ms;
+    assert!(matches!(store.start(&db.client, delayed, &spec()).await, Err(Error::InvalidRun)), "a delay cannot consume the whole workflow expiry");
 
     let steps = store.steps(&db.client, &first.id, "owner-1").await.unwrap().unwrap();
     assert_eq!(
@@ -226,4 +226,127 @@ async fn postgres_workflow_admission_refuses_nonportable_parent_without_consumin
     let replay = store.start(&db.client, request, &spec).await.unwrap();
     assert_eq!(accepted.id, replay.id);
     assert_eq!(accepted.state, "RUNNING");
+}
+
+#[tokio::test]
+async fn deferred_workflow_preserves_acceptance_expiry_and_delay_identity_across_connections() {
+    let db = Db::new().await;
+    let store = db.store();
+    let mut delayed = start("deferred", json!({"urls":[]}));
+    delayed.delay_ms = 2_000;
+    let run = store.start(&db.client, delayed, &spec()).await.unwrap();
+    assert_eq!(run.state, "RUNNING");
+    assert!(!run.replayed);
+    let mut replay = start("deferred", json!({"urls":[]}));
+    replay.delay_ms = 2_000;
+    let replayed = store.start(&db.client, replay, &spec()).await.unwrap();
+    assert_eq!(replayed.id, run.id);
+    assert!(replayed.replayed);
+    let mut mismatch = start("deferred", json!({"urls":[]}));
+    mismatch.delay_ms = 2_001;
+    assert!(matches!(store.start(&db.client, mismatch, &spec()).await, Err(Error::IdempotencyConflict)));
+    let schedule = db.client.query_one(&format!(
+        "SELECT j.initial_delay_ms, j.next_run_at=w.next_check_at, j.next_run_at>clock_timestamp(), j.run_deadline>j.next_run_at, abs(extract(epoch FROM (j.run_deadline-j.next_run_at))*1000-3598000)<10 FROM {}.aip_jobs j JOIN {}.aip_workflows w ON w.run_id=j.id WHERE j.id=$1::text::uuid",
+        db.schema, db.schema), &[&run.id]).await.unwrap();
+    assert_eq!(schedule.get::<_, i64>(0), 2_000);
+    for i in 1..=4 { assert!(schedule.get::<_, bool>(i)); }
+    assert!(db.jobs().claim(&db.client, "worker-delay").await.unwrap().is_none());
+    assert!(store.lock_due(&db.client).await.unwrap().is_none());
+    assert_eq!(store.record_signal(&db.client, &run.id, "approval", "early", &json!({"approved":true}), 9).await.unwrap(), SignalOutcome::NotOpen);
+    // A spurious wake does not promote a delayed running parent.
+    store.wake(&db.client, &run.id).await.unwrap();
+    let mut second = Client2::new().await;
+    let tx = second.tx().await;
+    assert!(store.lock_due(&tx).await.unwrap().is_none());
+    tx.rollback().await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(2_050)).await;
+    let tx = second.tx().await;
+    let due = store.lock_due(&tx).await.unwrap().expect("due after actual persisted delay");
+    assert_eq!(due.run_id, run.id);
+    assert!(!due.parent_expired);
+    assert!(store.snapshot(&tx, &run.id).await.unwrap().iter().all(|step| step.state == "PENDING"));
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn delayed_cancel_wakes_immediately_and_failed_pass_backoff_does_not_stall_another_instance() {
+    let db = Db::new().await;
+    let store = db.store();
+    let mut delayed = start("cancel-before-start", json!({"urls":[]}));
+    delayed.delay_ms = 60_000;
+    let cancelled = store.start(&db.client, delayed, &spec()).await.unwrap().id;
+    let mut owner = Client2::new().await;
+    let tx = owner.tx().await;
+    assert_eq!(db.jobs().cancel(&tx, &cancelled, "owner-1").await.unwrap().unwrap().state, "CANCEL_REQUESTED");
+    store.wake(&tx, &cancelled).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut coordinator = Client2::new().await;
+    let mut tx = coordinator.tx().await;
+    let due = store.lock_due(&tx).await.unwrap().unwrap();
+    assert_eq!((due.run_id.as_str(), due.parent_state.as_str()), (cancelled.as_str(), "CANCEL_REQUESTED"));
+    assert!(store.snapshot(&tx, &cancelled).await.unwrap().iter().all(|step| step.state == "PENDING"));
+    let savepoint = tx.transaction().await.unwrap();
+    store.open_wait(&savepoint, &cancelled, "approval", 60_000).await.unwrap();
+    savepoint.rollback().await.unwrap();
+    store.defer_failed_pass(&tx, &cancelled).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(store.snapshot(&db.client, &cancelled).await.unwrap().iter().all(|step| step.state == "PENDING"));
+    let other = store.start(&db.client, start("other", json!({"urls":[]})), &spec()).await.unwrap().id;
+    let tx = coordinator.tx().await;
+    assert_eq!(store.lock_due(&tx).await.unwrap().unwrap().run_id, other);
+    store.finish(&tx, &other, &Finish::Cancelled).await.unwrap();
+    tx.commit().await.unwrap();
+    // A later wake wins over the committed bounded backoff.
+    store.wake(&db.client, &cancelled).await.unwrap();
+    let tx = coordinator.tx().await;
+    assert_eq!(store.lock_due(&tx).await.unwrap().unwrap().run_id, cancelled);
+    store.finish(&tx, &cancelled, &Finish::Cancelled).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(db.jobs().status(&db.client, &cancelled, "owner-1").await.unwrap().unwrap().state, "CANCELLED");
+}
+
+#[tokio::test]
+async fn a_deferred_workflow_that_outlives_its_acceptance_deadline_is_due_only_for_expiry() {
+    let db = Db::new().await;
+    let store = db.store();
+    let mut short = spec();
+    short.expire_ms = 1_000;
+    let mut delayed = start("expired-before-pass", json!({"urls":[]}));
+    delayed.delay_ms = 500;
+    let run = store.start(&db.client, delayed, &short).await.unwrap().id;
+    assert!(store.lock_due(&db.client).await.unwrap().is_none());
+    // No coordinator runs during the actual delay or the remaining budget.
+    tokio::time::sleep(std::time::Duration::from_millis(1_050)).await;
+    let mut restarted = Client2::new().await;
+    let tx = restarted.tx().await;
+    let due = store.lock_due(&tx).await.unwrap().unwrap();
+    assert_eq!(due.run_id, run);
+    assert!(due.parent_expired);
+    assert!(store.snapshot(&tx, &run).await.unwrap().iter().all(|step| step.state == "PENDING"));
+    assert!(db.jobs().claim(&tx, "restart-worker").await.unwrap().is_none());
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn failed_pass_backoff_respects_future_expiry_but_remains_bounded_after_expiry() {
+    let db = Db::new().await;
+    let store = db.store();
+    let mut short = spec();
+    short.expire_ms = 2_000;
+    let id = store.start(&db.client,start("backoff-deadline",json!({"urls":[]})),&short).await.unwrap().id;
+    let mut coordinator = Client2::new().await;
+    let tx = coordinator.tx().await;
+    assert_eq!(store.lock_due(&tx).await.unwrap().unwrap().run_id,id);
+    store.defer_failed_pass(&tx,&id).await.unwrap();
+    assert!(tx.query_one(&format!("SELECT w.next_check_at=j.run_deadline FROM {}.aip_workflows w JOIN {}.aip_jobs j ON j.id=w.run_id WHERE w.run_id=$1::text::uuid",db.schema,db.schema), &[&id]).await.unwrap().get::<_,bool>(0));
+    tx.commit().await.unwrap();
+    // Expire the fixture-owned parent and wake, as a recovered coordinator
+    // would see after the acceptance deadline. Do not spin on a poison due row.
+    db.client.execute(&format!("UPDATE {}.aip_jobs SET run_deadline=clock_timestamp()-interval '1 second' WHERE id=$1::text::uuid",db.schema), &[&id]).await.unwrap();
+    store.wake(&db.client,&id).await.unwrap();
+    let tx = coordinator.tx().await;
+    assert!(store.lock_due(&tx).await.unwrap().unwrap().parent_expired);
+    store.defer_failed_pass(&tx,&id).await.unwrap();
+    assert!(tx.query_one(&format!("SELECT next_check_at>clock_timestamp() AND next_check_at<=clock_timestamp()+interval '5 seconds' FROM {}.aip_workflows WHERE run_id=$1::text::uuid",db.schema), &[&id]).await.unwrap().get::<_,bool>(0));
+    tx.rollback().await.unwrap();
 }

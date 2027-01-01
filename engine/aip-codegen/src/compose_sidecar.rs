@@ -50,7 +50,8 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
         }
         let index = roots.len();
         let mut steps = Vec::new();
-        let transitions = cp["transitions"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();
+        let transitions = cp["transitions"].as_array().into_iter().flatten().filter_map(Value::as_str)
+            .filter(|transition| cp["patchTransitions"].get(*transition).is_none()).map(str::to_owned).collect::<Vec<_>>();
         if !transitions.is_empty() {
             let name = format!("ComposeTransition{index}");
             let on = if cp["selfRow"].is_null() { vec!["targets".into()] } else { vec!["targets".into(), "self".into()] };
@@ -72,11 +73,58 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
             }
             steps.push(name);
         }
+        // Newly declared patch steps accept the same nonempty partial scalar
+        // values as ordinary apply. Older compose helpers emit identical bytes.
+        for (patch_index, (transition, declared)) in cp["patchTransitions"].as_object().into_iter().flatten().enumerate() {
+            let fields = declared.as_array().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?.iter().map(|name| {
+                let name = name.as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
+                let ty = rf["fields"][name]["ty"].as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
+                if !spike_v1_fixture::contract_metadata::compose_patch_scalar(ty) {
+                    return Err("UNSUPPORTED_COMPOSE_REQUEST_TYPE");
+                }
+                Ok((name, supported_constant(facts, ty)?))
+            }).collect::<Result<Vec<_>, &'static str>>()?;
+            if fields.is_empty() {
+                return Err("UNSUPPORTED_COMPOSE_REQUEST_TYPE");
+            }
+            let step = format!("ComposePatch{index}_{patch_index}");
+            let values = format!("ComposePatchValues{index}_{patch_index}");
+            match lang {
+                Language::Ts => {
+                    let optional = fields.iter().map(|(field, ty)| format!("readonly {field:?}?: {}", ty.ts())).collect::<Vec<_>>().join("; ");
+                    let required = fields.iter().map(|(field, ty)| format!("{{ readonly {field:?}: {} }}", ty.ts())).collect::<Vec<_>>().join(" | ");
+                    writeln!(body, "type {values} = {{ {optional} }} & ({required});\ntype {step} = {{ readonly transition: {transition:?}; readonly on?: \"targets\"; readonly values: {values} }};").unwrap();
+                }
+                Language::Python => {
+                    let mut alternatives = Vec::new();
+                    for (required_index, _) in fields.iter().enumerate() {
+                        let variant = format!("{values}_{required_index}");
+                        let members = fields.iter().enumerate().map(|(field_index, (field, ty))| {
+                            let t = py_type(facts, ty);
+                            if field_index == required_index { format!("{field:?}: {t}") }
+                            else { format!("{field:?}: NotRequired[{t}]") }
+                        }).collect::<Vec<_>>().join(", ");
+                        writeln!(body, "{variant} = TypedDict({variant:?}, {{{members}}})").unwrap();
+                        alternatives.push(variant);
+                    }
+                    writeln!(body, "{values} = {}\n{step} = TypedDict({step:?}, {{\"transition\": Literal[{transition:?}], \"on\": NotRequired[Literal[\"targets\"]], \"values\": {values}}})", py_union(&alternatives)).unwrap();
+                }
+            }
+            steps.push(step);
+        }
         for (target_index, (target, decl)) in cp["creates"].as_object().into_iter().flatten().enumerate() {
             let target_facts = resources.get(target).ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
             let allowed = create_fields(target_facts);
             let sources = compose_sources(decl);
-            let optional = optional_create_fields(target_facts, &allowed);
+            // This explicitly requested local helper may omit declared database defaults.
+            // The frozen normal binding uses optional_create_fields unchanged; no default
+            // value is inferred locally and explicit null still follows the declared type.
+            let mut optional = optional_create_fields(target_facts, &allowed);
+            for field in &allowed {
+                if target_facts["fields"][field]["databaseDefault"] == true && !optional.contains(field) {
+                    optional.push(field.clone());
+                }
+            }
             let constants = compose_constant_fields(target_facts, &allowed);
             let mut fields = Vec::new();
             for (field_index, field) in allowed.iter().enumerate() {

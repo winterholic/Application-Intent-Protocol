@@ -47,6 +47,7 @@ pub mod pool;
 pub mod privacy;
 pub mod rag_transport;
 pub mod realtime;
+pub mod rest_transport;
 mod relational;
 pub mod relational_jobs;
 pub mod rollout;
@@ -2142,6 +2143,33 @@ async fn serve_request(
         }
         return reply_metrics(&mut w, metrics::render()).await;
     }
+    // REST names exist only with a configured alias. Route lookup does not
+    // grant execution or decode typed business input.
+    let rest_match = if !runtime.infrastructure.rest_routes.is_empty() && rest_transport::namespace(&path) {
+        let route_method = if method == "OPTIONS" {
+            request_method.as_deref().unwrap_or("").to_ascii_uppercase()
+        } else {
+            method.clone()
+        };
+        match rest_transport::lookup(&runtime.infrastructure.rest_routes, &route_method, &path) {
+            Ok(matched) => {
+                // Canonical fixed label, never caller path/query/id in metrics.
+                w.trace.begin(&method, matched.route.canonical_path());
+                Some(matched)
+            }
+            Err(rest_transport::LookupError::NotFound) => {
+                return reply(&mut w, &err("WIRE.NOT_FOUND", "REST route not registered")).await;
+            }
+            Err(rest_transport::LookupError::InvalidTarget) => {
+                return reply(&mut w, &err("WIRE.BAD_REQUEST", "REST request target invalid")).await;
+            }
+            Err(rest_transport::LookupError::MethodNotAllowed(methods)) => {
+                return reply_with_status(&mut w, "405 Method Not Allowed", &err("WIRE.BAD_REQUEST", "REST method not allowed"), &format!("allow: {methods}\r\n")).await;
+            }
+        }
+    } else {
+        None
+    };
     if let Some(webhook) = runtime.infrastructure.triggers.webhooks.iter().find(|hook| hook.path == path) {
         return serve_webhook(&mut w, &mut rd, webhook, &method, len, &header_values, &facts, wire, &runtime, deadline).await;
     }
@@ -2193,10 +2221,20 @@ async fn serve_request(
         && !messages_path
         && !credential_path
         && !privacy_path
+        && rest_match.is_none()
     {
         return reply(&mut w, &err("WIRE.NOT_FOUND", "알 수 없는 경로")).await;
     }
     if method == "OPTIONS" {
+        if let Some(matched) = rest_match.as_ref() {
+            let write = matched.route.write();
+            if w.origin.is_none() || !cors::allowed_rest_request_headers(request_headers.as_deref(), write) || len.is_some_and(|len| len != 0) {
+                return reply(&mut w, &err("WIRE.BAD_REQUEST", "REST preflight invalid")).await;
+            }
+            let key = if write { ", idempotency-key" } else { "" };
+            let extra = format!("vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers\r\naccess-control-allow-methods: {}\r\naccess-control-allow-headers: authorization, content-type, x-aip-contract, x-aip-sdk, x-aip-tenant{key}\r\n", matched.route.method());
+            return reply_with_headers(&mut w, &json!({"ok":true}).to_string(), &extra).await;
+        }
         let Some(requested_method) = request_method.as_deref() else {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "잘못된 preflight")).await;
         };
@@ -2300,7 +2338,12 @@ async fn serve_request(
     let websocket = path == "/events/socket" || socketio;
     let sse = path == "/events/subscribe";
     let mut raw_body = Vec::new();
-    let body = if websocket {
+    let mut body = if rest_match.as_ref().is_some_and(|matched| !matched.route.write()) {
+        if len.is_some_and(|length| length != 0) {
+            return reply(&mut w, &err("WIRE.BAD_REQUEST", "REST GET must not have a body")).await;
+        }
+        json!({})
+    } else if websocket {
         let valid_connection = connection.as_deref().is_some_and(|value| value.split(',').any(|token| token.trim().eq_ignore_ascii_case("upgrade")));
         let key_valid = ws_key.as_deref().is_some_and(|key| {
             use base64::Engine;
@@ -2333,6 +2376,9 @@ async fn serve_request(
         if method != "POST" {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "POST만")).await;
         }
+        if rest_match.is_some() && content_type.as_deref().is_none_or(|value| !value.split(';').next().is_some_and(|media| media.trim().eq_ignore_ascii_case("application/json"))) {
+            return reply(&mut w, &err("WIRE.BAD_REQUEST", "REST POST requires application/json")).await;
+        }
         if sse && accept.as_deref() != Some("text/event-stream") {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "Accept: text/event-stream 필요")).await;
         }
@@ -2354,11 +2400,25 @@ async fn serve_request(
             Ok(Err(_)) => return,
             Ok(Ok(_)) => {}
         }
-        let Ok(body) = serde_json::from_slice::<Value>(&raw_body) else {
-            return reply(&mut w, &err("WIRE.BAD_REQUEST", "JSON 형식 오류")).await;
-        };
-        body
+        if rest_match.is_some() {
+            match rest_transport::parse_json(&raw_body) {
+                Ok(body) => body,
+                Err(message) => return reply(&mut w, &err("WIRE.BAD_REQUEST", message)).await,
+            }
+        } else {
+            let Ok(body) = serde_json::from_slice::<Value>(&raw_body) else {
+                return reply(&mut w, &err("WIRE.BAD_REQUEST", "JSON 형식 오류")).await;
+            };
+            body
+        }
     };
+    // All authenticated execution, tenant/admission, rollout, deployment
+    // fence and response handling reuse the existing wire path.
+    let path = match rest_match.as_ref() {
+        Some(matched) => matched.route.canonical_path().to_owned(),
+        None => path,
+    };
+    let method = if rest_match.is_some() { "POST".to_owned() } else { method };
     let is_session_route = path == "/session" && method == "POST";
     let verification = match token.as_deref() {
         None => None,
@@ -2412,6 +2472,32 @@ async fn serve_request(
         if enforce_admission(&mut w, &runtime, session.as_ref(), route, deadline).await {
             return;
         }
+    }
+    if let Some(matched) = rest_match.as_ref() {
+        // Configuration creates no principal and grants no authority. Bind
+        // only after shared authentication, membership and route admission;
+        // peer-contract/delegated REST is not enabled.
+        if session.is_none() {
+            return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "REST requires a verified session")).await;
+        }
+        if expected_contract.is_none() {
+            return reply(&mut w, &err("WIRE.CONTRACT_REQUIRED", "REST requires x-aip-contract")).await;
+        }
+        if contract_fingerprint.is_none() || expected_contract.as_deref() != contract_fingerprint.as_deref() {
+            return reply(&mut w, &err("WIRE.CONTRACT_MISMATCH", "REST requires the current contract")).await;
+        }
+        if on_behalf_of.is_some() {
+            return reply(&mut w, &err("WIRE.BAD_REQUEST", "REST delegation is not enabled")).await;
+        }
+        let mut keys = header_values.iter().filter(|(name, _)| name == "idempotency-key").map(|(_, value)| value.as_str());
+        let key = keys.next();
+        if keys.next().is_some() {
+            return reply(&mut w, &err("WIRE.BAD_REQUEST", "REST accepts one Idempotency-Key")).await;
+        }
+        body = match matched.bind(&facts, wire, body, key) {
+            Ok(body) => body,
+            Err(message) => return reply(&mut w, &err("WIRE.BAD_REQUEST", message)).await,
+        };
     }
     if path == "/objects/sign" || path == "/objects/confirm" || path.starts_with("/objects/multipart/") {
         if expected_contract.as_deref() != contract_fingerprint.as_deref() || expected_contract.is_none() {

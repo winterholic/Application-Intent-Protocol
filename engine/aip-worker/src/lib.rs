@@ -10,6 +10,7 @@ pub use isolation::{Isolation, WorkerLaunchConfig};
 pub mod capability;
 pub mod external;
 pub mod host;
+pub mod local_operation;
 pub mod outbox;
 mod stream;
 pub mod write;
@@ -119,7 +120,7 @@ use std::collections::{HashMap, VecDeque};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio_postgres::Client;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -358,17 +359,16 @@ impl Worker {
         // Own process group so teardown can signal the worker's whole tree, not just the direct child.
         #[cfg(unix)]
         cmd.process_group(0);
-        let cgroup = cgroup::create(config.cgroup_root.as_deref(), config.resource_limits)?;
+        let mut cgroup = cgroup::create(config.cgroup_root.as_deref(), config.resource_limits)?;
         if let Some(cgroup) = &cgroup {
             cgroup.attach(&mut cmd)?;
         }
         let mut child = cmd.spawn().map_err(|error| std::io::Error::new(error.kind(), format!("worker 실행 실패: {error}")))?;
-        let missing_pipe = || std::io::Error::other("worker pipe 생성 실패");
-        let stdin = child.stdin.take().ok_or_else(missing_pipe)?;
-        let lines = BoundedLines::new(BufReader::new(child.stdout.take().ok_or_else(missing_pipe)?), limits.stdout_frame_bytes);
+        let (stdin, stdout, stderr) = take_worker_pipes(&mut child, &mut cgroup).await?;
+        let lines = BoundedLines::new(BufReader::new(stdout), limits.stdout_frame_bytes);
         let stderr_tail = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let tail = stderr_tail.clone();
-        let mut err_lines = BoundedLines::new(BufReader::new(child.stderr.take().ok_or_else(missing_pipe)?), limits.stderr_frame_bytes);
+        let mut err_lines = BoundedLines::new(BufReader::new(stderr), limits.stderr_frame_bytes);
         let stderr_task = tokio::spawn(async move {
             loop {
                 let line = match err_lines.next_line().await {
@@ -492,13 +492,7 @@ impl Worker {
 
     /// Kills the worker, its descendants and its cgroup. Safe to call repeatedly.
     fn kill_all(&mut self) {
-        if let Some(pid) = self.child.id() {
-            reap::kill_tree(pid);
-        }
-        let _ = self.child.start_kill();
-        if let Some(cgroup) = &self.cgroup {
-            let _ = cgroup.kill();
-        }
+        signal_worker_child(&mut self.child, self.cgroup.as_ref());
     }
 
     /// Stop and observe the direct child's exit, plus an empty cgroup
@@ -510,22 +504,9 @@ impl Worker {
         // Signal the unreaped process tree first (above). Once signalled,
         // observe child exit and cgroup emptiness concurrently, rather than
         // consuming two consecutive five-second cleanup budgets.
-        let cgroup = self.cgroup.take();
-        let exited = async {
-            tokio::time::timeout(Duration::from_secs(5), self.child.wait())
-                .await
-                .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "worker exit not observed"))
-                .and_then(|result| result.map(|_| ()))
-        };
-        let group = async {
-            match cgroup {
-                Some(cgroup) => cgroup.terminate().await,
-                None => Ok(()),
-            }
-        };
-        let (exited, group) = tokio::join!(exited, group);
+        let cleanup = await_worker_child_cleanup(&mut self.child, self.cgroup.take()).await;
         let _ = (&mut self.stderr_task).await;
-        exited.and(group)
+        cleanup
     }
 
     pub async fn stop(self) {
@@ -533,6 +514,68 @@ impl Worker {
             eprintln!("worker cleanup not confirmed: {error}");
         }
     }
+}
+
+/// Acquire all promised pipes or signal and observe the partially launched
+/// child. The successful path has no suspension between spawn and Worker
+/// ownership. No bare ? after spawn can discard an unsignalled process tree.
+async fn take_worker_pipes(child: &mut Child, cgroup: &mut Option<cgroup::CgroupGuard>) -> std::io::Result<(ChildStdin,ChildStdout,ChildStderr)> {
+    match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
+        (Some(stdin), Some(stdout), Some(stderr)) => Ok((stdin,stdout,stderr)),
+        _ => {
+            signal_worker_child(child, cgroup.as_ref());
+            let cleanup = await_worker_child_cleanup(child, cgroup.take()).await;
+            Err(std::io::Error::other(if cleanup.is_ok() {
+                "worker pipe 생성 실패"
+            } else {
+                "worker pipe 생성 실패; worker cleanup not confirmed"
+            }))
+        }
+    }
+}
+
+#[cfg(all(test,unix))]
+#[tokio::test]
+async fn partial_worker_pipe_admission_observes_real_child_exit() {
+    // Intentional incomplete pipe fixture, never an unsandboxed extension
+    // execution fallback. The same real cleanup helper is called after spawn.
+    let mut command=Command::new("sleep");
+    command.arg("30").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true).process_group(0);
+    let mut child=command.spawn().unwrap();
+    let mut cgroup=None;
+    let result=take_worker_pipes(&mut child,&mut cgroup).await;
+    assert!(matches!(result, Err(error) if error.to_string()=="worker pipe 생성 실패"));
+    assert!(child.try_wait().unwrap().is_some(),"partial child exit not observed");
+}
+
+// The launch-failure and normal Worker paths own exactly the same process
+// tree and cleanup budget. Signal before awaiting so cancellation cannot
+// leave an unsignalled partially-created worker.
+fn signal_worker_child(child: &mut Child, cgroup: Option<&cgroup::CgroupGuard>) {
+    if let Some(pid) = child.id() {
+        reap::kill_tree(pid);
+    }
+    let _ = child.start_kill();
+    if let Some(cgroup) = cgroup {
+        let _ = cgroup.kill();
+    }
+}
+
+async fn await_worker_child_cleanup(child: &mut Child, cgroup: Option<cgroup::CgroupGuard>) -> std::io::Result<()> {
+    let exited = async {
+        tokio::time::timeout(Duration::from_secs(5), child.wait())
+            .await
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "worker exit not observed"))
+            .and_then(|result| result.map(|_| ()))
+    };
+    let group = async {
+        match cgroup {
+            Some(cgroup) => cgroup.terminate().await,
+            None => Ok(()),
+        }
+    };
+    let (exited, group) = tokio::join!(exited, group);
+    exited.and(group)
 }
 
 impl Drop for Worker {

@@ -6,7 +6,7 @@
 //! settles the wait in the same transaction that records it. Differences InnoDB needs: lock reads instead of `RETURNING`,
 //! `ROW_COUNT()` after updates, a SHA-256 key digest for the unique job key, and all instants from `UTC_TIMESTAMP(6)`.
 use crate::mysql_durable_codec::{after, int, text};
-use aip_execution::durable_admission::prepare_workflow;
+use aip_execution::durable_admission::{prepare_workflow, validate_workflow_delay};
 use aip_execution::durable_lifecycle::{RunReplay, matches_run_scope, signal_not_accepted, signal_replay};
 use aip_execution::workflow::{self as wf, Due, Finish, SignalOutcome, SnapshotRow, Spec, State, Target};
 use aip_execution::{Error, NewRun, Run};
@@ -130,6 +130,7 @@ impl MysqlWorkflowStore {
     /// request is the same one and conflicts otherwise.
     pub async fn start<Q: Queryable>(&self, conn: &mut Q, new: NewRun, spec: &Spec) -> Result<Run, Error> {
         let prepared = prepare_workflow(&new)?;
+        validate_workflow_delay(new.delay_ms, spec.expire_ms)?;
         let input_text = prepared.text;
         let input_digest = prepared.digest;
         let key_digest = crate::mysql_jobs::job_key_digest(&new.owner, &new.operation, &new.contract, &new.deployment, &new.key);
@@ -139,14 +140,15 @@ impl MysqlWorkflowStore {
             "INSERT INTO {jobs} (id, owner, actor_id, grant_data, operation, contract_digest, deployment_digest, implementation_digest, input, input_digest, \
                idempotency_key, key_digest, state, attempt, max_attempts, lease_epoch, lease_owner, lease_until, attempt_deadline, timeout_ms, result_ttl_ms, \
                initial_delay_ms, next_run_at, run_deadline, created_at, trace_id) \
-             VALUES (?, ?, ?, {json}, ?, ?, ?, '{implementation}', {json}, ?, ?, ?, 'RUNNING', 1, 1, 1, '{marker}', {due}, {due}, ?, ?, 0, UTC_TIMESTAMP(6), {due}, UTC_TIMESTAMP(6), ?)",
+             VALUES (?, ?, ?, {json}, ?, ?, ?, '{implementation}', {json}, ?, ?, ?, 'RUNNING', 1, 1, 1, '{marker}', {due}, {due}, ?, ?, ?, {start}, {due}, UTC_TIMESTAMP(6), ?)",
             json = self.json_param(),
             implementation = wf::IMPLEMENTATION,
             marker = wf::LEASE_OWNER,
             due = after("?"),
+            start = after("?"),
         );
         // Placeholder order of the statement: identity and request columns, then lease_until, attempt_deadline, timeout_ms,
-        // result_ttl_ms, run_deadline and trace_id. The parent's lease, attempt and run deadlines are all the workflow's expiry.
+        // result_ttl_ms, initial_delay_ms, next_run_at, run_deadline and trace_id. The parent's lease, attempt and run deadlines are all the workflow's expiry.
         let params: Vec<MyValue> = vec![
             id.clone().into(),
             new.owner.clone().into(),
@@ -163,6 +165,8 @@ impl MysqlWorkflowStore {
             spec.expire_ms.into(),
             spec.expire_ms.into(),
             new.ttl_ms.into(),
+            new.delay_ms.into(),
+            new.delay_ms.into(),
             spec.expire_ms.into(),
             new.trace_id.clone().map_or(MyValue::NULL, Into::into),
         ];
@@ -172,10 +176,10 @@ impl MysqlWorkflowStore {
                 conn.exec_drop(
                     format!(
                         "INSERT INTO {} (run_id, operation, contract_digest, deployment_digest, state, next_check_at, created_at) \
-                         VALUES (?, ?, ?, ?, 'ACTIVE', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))",
+                         SELECT ?, ?, ?, ?, 'ACTIVE', next_run_at, UTC_TIMESTAMP(6) FROM {jobs} WHERE id = ?",
                         self.flows()
                     ),
-                    (id.as_str(), &new.operation, &new.contract, &new.deployment),
+                    (id.as_str(), &new.operation, &new.contract, &new.deployment, id.as_str()),
                 )
                 .await
                 .map_err(db)?;
@@ -197,7 +201,7 @@ impl MysqlWorkflowStore {
                 let row: Option<Row> = conn
                     .exec_first(
                         format!(
-                            "SELECT id, input_digest, actor_id, timeout_ms, result_ttl_ms, implementation_digest, owner, operation, contract_digest, deployment_digest, idempotency_key \
+                            "SELECT id, input_digest, actor_id, timeout_ms, result_ttl_ms, implementation_digest, owner, operation, contract_digest, deployment_digest, idempotency_key, initial_delay_ms \
                              FROM {jobs} WHERE key_digest = ? FOR UPDATE"
                         ),
                         (key_digest,),
@@ -211,7 +215,7 @@ impl MysqlWorkflowStore {
                     actor: int(row.as_ref(2)),
                     timeout_ms: int(row.as_ref(3)),
                     ttl_ms: int(row.as_ref(4)),
-                    delay_ms: None,
+                    delay_ms: int(row.as_ref(11)),
                 };
                 let scope = [text(row.as_ref(6)), text(row.as_ref(7)), text(row.as_ref(8)), text(row.as_ref(9)), text(row.as_ref(10))];
                 let same = replay.matches_workflow(&new, &input_digest, spec.expire_ms)
@@ -235,7 +239,7 @@ impl MysqlWorkflowStore {
     /// Whether any instance is due. A plain read on an autocommit connection, so an idle sweep never opens a fenced transaction.
     pub async fn any_due<Q: Queryable>(&self, conn: &mut Q) -> Result<bool, Error> {
         let row: Option<i64> = conn
-            .query_first(format!("SELECT 1 FROM {} WHERE state = 'ACTIVE' AND next_check_at <= UTC_TIMESTAMP(6) LIMIT 1", self.flows()))
+            .query_first(format!("SELECT 1 FROM {} w JOIN {} j ON j.id=w.run_id WHERE w.state='ACTIVE' AND w.next_check_at<=UTC_TIMESTAMP(6) AND (CAST(j.state AS BINARY)<>'RUNNING' OR j.next_run_at<=UTC_TIMESTAMP(6) OR j.run_deadline<=UTC_TIMESTAMP(6)) LIMIT 1", self.flows(), self.jobs()))
             .await
             .map_err(db)?;
         Ok(row.is_some())
@@ -247,7 +251,7 @@ impl MysqlWorkflowStore {
         let flows = self.flows();
         let candidates: Vec<String> = conn
             .query(format!(
-                "SELECT run_id FROM {flows} WHERE state = 'ACTIVE' AND next_check_at <= UTC_TIMESTAMP(6) ORDER BY next_check_at, run_id LIMIT 8"
+                "SELECT w.run_id FROM {flows} w JOIN {} j ON j.id=w.run_id WHERE w.state='ACTIVE' AND w.next_check_at<=UTC_TIMESTAMP(6) AND (CAST(j.state AS BINARY)<>'RUNNING' OR j.next_run_at<=UTC_TIMESTAMP(6) OR j.run_deadline<=UTC_TIMESTAMP(6)) ORDER BY w.next_check_at,w.run_id LIMIT 8", self.jobs()
             ))
             .await
             .map_err(db)?;
@@ -267,7 +271,7 @@ impl MysqlWorkflowStore {
                     format!(
                         "SELECT w.run_id, w.operation, w.contract_digest, w.deployment_digest, j.owner, j.actor_id, CAST(j.grant_data AS CHAR), CAST(j.input AS CHAR), \
                            j.trace_id, j.state, j.run_deadline <= UTC_TIMESTAMP(6), j.result_ttl_ms \
-                         FROM {flows} w JOIN {} j ON j.id = w.run_id WHERE w.run_id = ?",
+                         FROM {flows} w JOIN {} j ON j.id = w.run_id WHERE w.run_id = ? AND (CAST(j.state AS BINARY)<>'RUNNING' OR j.next_run_at<=UTC_TIMESTAMP(6) OR j.run_deadline<=UTC_TIMESTAMP(6))",
                         self.jobs()
                     ),
                     (id.as_str(),),
@@ -430,6 +434,19 @@ impl MysqlWorkflowStore {
         )
         .await
         .map_err(db)?;
+        Ok(())
+    }
+
+    pub async fn defer_failed_pass<Q: Queryable>(&self, conn: &mut Q, run_id: &str) -> Result<(), Error> {
+        let id = parse_id(run_id)?;
+        conn.exec_drop(
+            format!("UPDATE {} w JOIN {} j ON j.id=w.run_id SET w.next_check_at=CASE WHEN j.run_deadline>UTC_TIMESTAMP(6) THEN LEAST(DATE_ADD(UTC_TIMESTAMP(6),INTERVAL ? MICROSECOND),j.run_deadline) ELSE DATE_ADD(UTC_TIMESTAMP(6),INTERVAL ? MICROSECOND) END WHERE w.run_id=? AND w.state='ACTIVE'", self.flows(), self.jobs()),
+            (wf::WORKFLOW_PASS_BACKOFF_MS * 1000, wf::WORKFLOW_PASS_BACKOFF_MS * 1000, id),
+        ).await.map_err(db)?;
+        let changed: Option<u64> = conn.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
+        if changed != Some(1) {
+            return Err(Error::Database("active workflow disappeared during failed pass".into()));
+        }
         Ok(())
     }
 

@@ -246,7 +246,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     ("expose create", "fields", "fields a, b", "호출자가 값을 줄 수 있는 필드"),
     ("expose compose", "bulk", "bulk maxRows N", "최대 대상 수"),
     ("expose compose", "sameScope", "sameScope field", "대상이 같은 범위"),
-    ("expose compose", "transitions", "transitions a, b", "허용하는 전이 단계"),
+    ("expose compose", "transitions", "transitions a, b", "허용하는 전이 단계. 공개 id 대상의 일반 scalar patch 전이는 targets에만 같은 비어 있지 않은 부분 values를 전달할 수 있다(PostgreSQL). input·expect·to·효과·delete와 결합하거나 self에 적용하는 patch는 지원하지 않는다."),
     ("expose compose", "selfRow", "selfRow actorRef by scopeField", "대상과 같은 범위의 요청자 자신의 행"),
     ("expose compose", "create", "create R from source, ...", "값을 서버가 읽은 행에서 가져와 만드는 행"),
     (

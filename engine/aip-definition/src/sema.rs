@@ -2097,16 +2097,40 @@ impl<'a> Ctx<'a> {
                     self.reject_hidden_reads(scope, &r.name, "compose의 sameScope", c.span);
                 }
                 let mut trs = BTreeSet::new();
+                let mut patch_transitions = Map::new();
                 for (t, sp) in &c.transitions {
                     if !r.transitions.iter().any(|x| &x.name == t) {
                         self.d("DEF.UNKNOWN_SYMBOL", format!("compose 전이 `{t}` 없음"), *sp);
                     }
-                    if r.transitions.iter().any(|x| &x.name == t && (!x.patch.is_empty() || !x.expect.is_empty() || !x.input.is_empty())) {
-                        self.d(
-                            "DEF.UNSUPPORTED",
-                            "compose의 전이 단계는 patch/expect/input 입력을 제공하지 않는다. 이 전이는 bundle.apply로 묶는다",
-                            *sp,
-                        );
+                    if let Some(transition) = r.transitions.iter().find(|x| &x.name == t) {
+                        if !transition.patch.is_empty() || !transition.expect.is_empty() || !transition.input.is_empty() {
+                            // Newly admitted steps explicitly name a patch transition in compose
+                            // and already expose ordinary id-target apply. Never infer broader
+                            // input/expect/effect, reference, protected-field or self authority.
+                            let normalized = &o["transitions"][t];
+                            let exposure = &o["exposeApply"][t];
+                            let patch = &normalized["patch"];
+                            let plain = patch.as_array().is_some_and(|fields| !fields.is_empty() && fields.iter().all(|name| {
+                                let Some(name) = name.as_str() else { return false };
+                                let field = &o["fields"][name];
+                                name != "id"
+                                    && field["encrypted"].is_null()
+                                    && !r.field_read.iter().any(|(hidden, _, _)| hidden == name)
+                                    && field["ty"].as_str().is_some_and(crate::contract_metadata::compose_patch_scalar)
+                            }));
+                            let public_id = exposure["target"].as_array().is_some_and(|targets| targets.iter().any(|target| target == "id"))
+                                && exposure["internal"] == false && exposure["targetAccess"].is_null();
+                            if plain && public_id && transition.expect.is_empty() && transition.input.is_empty()
+                                && transition.effects.is_empty() && !transition.delete && transition.to.is_empty() {
+                                patch_transitions.insert(t.clone(), patch.clone());
+                            } else {
+                                self.d(
+                                    "DEF.UNSUPPORTED",
+                                    "compose의 전이 단계는 patch/expect/input 입력을 제공하지 않는다. 이 전이는 bundle.apply로 묶는다",
+                                    *sp,
+                                );
+                            }
+                        }
                     }
                     if r.expose_apply.iter().any(|x| &x.transition == t && x.internal) {
                         self.d("DEF.UNSUPPORTED", "compose는 internal 전이를 부를 수 없다(compose는 공개 호출이다)", *sp);
@@ -2171,7 +2195,11 @@ impl<'a> Ctx<'a> {
                         json!({ "actorField": a, "by": by })
                     }
                 };
-                json!({ "bulkMaxRows": c.bulk, "sameScope": scope, "transitions": trs, "creates": creates, "selfRow": self_row })
+                let mut compose = json!({ "bulkMaxRows": c.bulk, "sameScope": scope, "transitions": trs, "creates": creates, "selfRow": self_row });
+                if !patch_transitions.is_empty() {
+                    compose["patchTransitions"] = Value::Object(patch_transitions);
+                }
+                compose
             }
         };
         o.insert("exposeCompose".into(), cp);
@@ -4846,5 +4874,46 @@ resource Sample {
         let errors = load_str(&source, Form::A).err().expect("unknown input remains rejected");
         let error = errors.iter().find(|error| error.code == "DEF.UNKNOWN_FIELD" && error.msg.contains("missing")).unwrap();
         assert!(!error.help().unwrap_or_default().contains("conditional update effect"));
+    }
+}
+
+#[cfg(test)]
+mod compose_patch_definition_tests {
+    use crate::{Form, load_str};
+
+    const PATCH: &str = r#"resource ComposeClerk { fields { id: Id } }
+actor ComposeClerk
+resource Journal {
+ fields { id: Id; title: Text(1..50); memo: Text?; closed: Bool }
+ rows read when true
+ transition amend { from closed = false; allow true; patch title,memo }
+ transition close { from closed = false; allow true; to closed = true }
+ expose apply amend { target id; bulk maxRows 4 }
+ expose compose { transitions amend,close; bulk maxRows 4 }
+}"#;
+
+    #[test]
+    fn explicitly_exposed_patch_steps_have_conditional_metadata() {
+        let output = load_str(PATCH, Form::A).expect("ordinary explicit composition patch");
+        assert_eq!(output.execution["resources"]["Journal"]["exposeCompose"]["patchTransitions"]["amend"], serde_json::json!(["memo","title"]));
+        let old = PATCH.replace("transitions amend,close", "transitions close");
+        let output = load_str(&old, Form::A).expect("ordinary parameterless composition");
+        assert!(output.execution["resources"]["Journal"]["exposeCompose"].get("patchTransitions").is_none());
+    }
+
+    #[test]
+    fn new_patch_scope_rejects_other_transition_payloads_and_nonpublic_exposure() {
+        for source in [
+            PATCH.replace("expose apply amend { target id; bulk maxRows 4 }", ""),
+            PATCH.replace("patch title,memo", "patch title,memo; expect closed"),
+            PATCH.replace("patch title,memo", "patch title,memo; to closed = true"),
+            PATCH.replace("title: Text(1..50)", "title: Json"),
+            PATCH.replace("title: Text(1..50)", "title: Journal"),
+            PATCH.replace("transition amend", "field title read when false\n transition amend"),
+            PATCH.replace("target id; bulk maxRows 4", "target id; bulk maxRows 4; internal"),
+        ] {
+            let errors = load_str(&source, Form::A).err().expect("unsupported compose patch shape");
+            assert!(errors.iter().any(|error| error.code == "DEF.UNSUPPORTED"));
+        }
     }
 }

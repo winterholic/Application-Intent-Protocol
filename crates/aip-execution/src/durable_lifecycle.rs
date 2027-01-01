@@ -32,7 +32,7 @@ impl RunReplay {
     }
 
     pub fn matches_workflow(&self, new: &NewRun, digest: &str, expiry_ms: i64) -> bool {
-        self.matches(new, digest, IMPLEMENTATION, expiry_ms)
+        self.matches(new, digest, IMPLEMENTATION, expiry_ms) && self.delay_ms == Some(new.delay_ms)
     }
 }
 

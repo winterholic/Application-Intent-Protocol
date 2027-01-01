@@ -82,7 +82,12 @@ fn jobs_and_workflows_preserve_distinct_policy() {
     let mut r = run();
     r.delay_ms = 1;
     assert!(prepare_job(&r).is_ok());
-    assert!(matches!(prepare_workflow(&r), Err(Error::InvalidRun)));
+    assert!(prepare_workflow(&r).is_ok());
+    assert!(validate_workflow_delay(r.delay_ms, 2).is_ok());
+    assert!(matches!(validate_workflow_delay(r.delay_ms, 1), Err(Error::InvalidRun)));
+    assert!(matches!(validate_workflow_delay(-1, 100), Err(Error::InvalidRun)));
+    assert!(matches!(validate_workflow_delay(JOB_MAX_TIMEOUT_MS + 1, JOB_MAX_TIMEOUT_MS + 2), Err(Error::InvalidRun)));
+    assert!(validate_workflow_delay(JOB_MAX_TIMEOUT_MS, JOB_MAX_TIMEOUT_MS + 1).is_ok());
     r.delay_ms = JOB_MAX_TIMEOUT_MS;
     r.timeout_ms = JOB_MAX_TIMEOUT_MS;
     r.max_attempts = JOB_MAX_ATTEMPTS;
