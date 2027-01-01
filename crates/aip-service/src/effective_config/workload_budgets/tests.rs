@@ -11,7 +11,7 @@ fn resolved(original: &str) -> (super::super::super::Config, Value) {
     (config, report)
 }
 
-fn expect(report: &Value, path: &str, value: Value, origin: &str) {
+fn expect(report: &Value, path: &str, value: Value, origin: &'static str) {
     assert_eq!(report.pointer(path), Some(&entry(value, origin)), "{path}");
 }
 
