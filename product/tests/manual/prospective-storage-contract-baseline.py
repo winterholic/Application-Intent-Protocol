@@ -1,4 +1,4 @@
-"""Private full compiler/canonical/generator differential, requires three actual binaries."""
+"""Private compiler differential; explicit feature-on or complete three-binary phase."""
 import hashlib
 import json
 import os
@@ -7,8 +7,11 @@ import pprint
 import subprocess
 import tempfile
 
+PHASE = os.environ["AIP_PROSPECTIVE_PHASE"]
+assert PHASE in ("feature-on", "complete")
 BINS = {}
-for name in ("AIP_BASELINE_BIN", "AIP_DEFAULT_BIN", "AIP_CANDIDATE_BIN"):
+names = ("AIP_BASELINE_BIN", "AIP_DEFAULT_BIN", "AIP_CANDIDATE_BIN") if PHASE == "complete" else ("AIP_BASELINE_BIN", "AIP_CANDIDATE_BIN")
+for name in names:
     binary = Path(os.environ[name])
     assert binary.is_absolute()
     assert hashlib.sha256(binary.read_bytes()).hexdigest() == os.environ[name + "_SHA256"]
@@ -75,7 +78,7 @@ with tempfile.TemporaryDirectory(prefix="aip-scalar-contract-") as tmp:
     new=[]
     for name,source in paths:
         path=folder/name;path.write_text(source);new.append(path)
-    for which in ("AIP_BASELINE_BIN","AIP_DEFAULT_BIN"):
+    for which in (name for name in BINS if name != "AIP_CANDIDATE_BIN"):
         for path in new:
             refused(BINS[which],"check",path)
     for path in new:
@@ -84,7 +87,7 @@ with tempfile.TemporaryDirectory(prefix="aip-scalar-contract-") as tmp:
         baseline=success(BINS["AIP_BASELINE_BIN"],"catalog",old,"--canonical","--wire",wire)
         old_target=json.loads(baseline)["model"]["operations"]["inspect"]["input"]["target"]
         assert old_target["kind"]=="Id" and old_target["resource"]=="Scalar"
-        for which in ("AIP_DEFAULT_BIN","AIP_CANDIDATE_BIN"):
+        for which in (name for name in BINS if name != "AIP_BASELINE_BIN"):
             assert success(BINS[which],"catalog",old,"--canonical","--wire",wire)==baseline
         for lang in ("ts","python"):
             out=folder/("old.ts" if lang=="ts" else "old.py")
@@ -92,7 +95,7 @@ with tempfile.TemporaryDirectory(prefix="aip-scalar-contract-") as tmp:
             for which in BINS:
                 success(BINS[which],"gen",old,"--lang",lang,"--wire",wire,"--out",out)
                 old_bytes.append(out.read_bytes())
-            assert old_bytes[0]==old_bytes[1]==old_bytes[2]
+            assert all(value == old_bytes[0] for value in old_bytes)
         catalogs=[json.loads(success(BINS["AIP_CANDIDATE_BIN"],"catalog",p,"--canonical","--wire",wire)) for p in new]
         assert all(c["executionDigest"]==catalogs[0]["executionDigest"] for c in catalogs)
         assert all(c["canonicalFingerprints"]==catalogs[0]["canonicalFingerprints"] for c in catalogs)
@@ -115,4 +118,4 @@ with tempfile.TemporaryDirectory(prefix="aip-scalar-contract-") as tmp:
         bad=folder/f"negative-{i}.aip";bad.write_text(source)
         d=refused(candidate,"check",bad)
         print(json.dumps({"negative":i,"diagnostics":d.get("diagnostics",[])},ensure_ascii=False))
-print("PASS prospective storage compiler/facts/default-off compatibility matrix")
+print(json.dumps({"phase":PHASE,"result":"PASS","comparedBinaries":list(BINS),"defaultOffCandidate":"PASS" if PHASE=="complete" else "NOT_RUN"}))

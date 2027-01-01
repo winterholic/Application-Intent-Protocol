@@ -1,6 +1,6 @@
 # DATA-01 private managed typed scalar implementation checkpoint
 
-**WIP / NOT_RUN product compile and native verification; default OFF.**
+**PRIVATE WIP / feature-on linked and paired static PASS; native and default-off candidate proof NOT_RUN. Default OFF in source.**
 Exact base main 7aef9629dc189147f98bfa51ad4e3cd60ea72765 tree
 1b8ffa1757cb0dfc01200df58e5f6a4b8b88228a. This is private development,
 not product acceptance or a release/public language decision. No change
@@ -160,3 +160,51 @@ selector references the private feature. The previous source checkpoint
 remains NOT_RUN, not a runtime proof. Candidate compile itself still
 NOT_RUN until exclusive Cargo allocation. A future decision to ship a
 feature would also need deliberate production/all-features-profile review.
+
+
+## Actual feature-on compiler and paired compatibility phase
+
+Exact runtime source checkpoint 1fccbdce37425fd2f992285a1f297154445feb46
+tree fed985447bb114c17c29f184e1bdb87b8ea73c47. Actual official pinned
+Rust/Cargo1.101 locked offline j1 feature-on CLI link PASS, 1m19s;
+no renderer or parallel Cargo. Binary SHA256
+e2bfe24687d94f8fb50b67810b73c6a36c0a65c11a0d1baf1316f029454ebb06;
+build log 359431fb71fb2675cb15fc48987ab780b8dbd214c17186ef3cb342509c403b12;
+raw build archive 7c86cdb81e857ba58e75ed3f2c539e7cdfa2f9edc0ab009e073a4e37d1e47c13.
+Watchdog polled capacity with 500 MiB stopping threshold; linked
+successfully, then actual /tmp fell to 485 MiB at completion. Cargo
+released, all further build/PG work paused under capacity rule.
+
+Actual lightweight static phase used independently linked formal baseline
+b1fa97b5189188192ddcda8f229924b8953576c4736be1c7d8fb26827b790524
+(exact current 9046 source; production compiler before candidate
+equivalent to candidate base). Updated explicit two-binary phase manual
+source blob b2761503453fe37ba9d2bca8052828244a03ece4. Results PASS:
+- Actual existing formal baseline refuses new namespaced syntax in all
+  five authoring forms. Feature-on compiler check including
+  `--for-postgres-init` accepts each form.
+- Both ID wires canonical new five-form catalogs agree on exact execution
+  digest d507180601aed9ddbdb2aab9f5c2a2c2d09d37cba600e706cec700512bd35f7b
+  and per-wire canonical fingerprints. Int64 descriptor decimal string,
+  Float finite binary64 JSON number; identity remains appropriate to
+  chosen ID wire.
+- Legacy resource Int64, enum Float and genuine Scalar.Id input
+  canonical catalog bytes identical baseline/feature-on in both wires.
+  Normal generated legacy TS/Python binding bytes identical in both
+  wires. No full 182-definition corpus parity inferred from this scoped
+  fixture.
+- All nine explicit negative candidate definitions rejected, including bare
+  names, wrong case, range, primary identity, default, unique, expression
+  path and mixed operation.
+- **Default-off same-candidate-source build and full three-binary
+  differential NOT_RUN** (not substituted by formal baseline).
+  Native managed PG, actual stored create/read/write/CAS/Float bit
+  evidence, raw zero and restart/rollback/adapter fences also NOT_RUN.
+  Existing standalone physical feasibility proof remains separate.
+
+Actual static log SHA256
+a686960fd639ed119aef0ca316317f8852ddca737c5632037c08948cefe20a76;
+static exit0. Worktree and all product sources unchanged from exact
+linked private commit; later manual phase script/evidence only.
+No public/main integration, deployment, release or checklist status
+promotion.
