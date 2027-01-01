@@ -200,3 +200,38 @@ No checklist advancement. Next stage requires agreement on explicit
 namespace and Float zero/physical adoption scope; then one coherent
 end-to-end product implementation/verification package in a suitable
 environment with old contract preservation, not a partial parser enablement.
+
+## Actual private physical PostgreSQL feasibility probe
+
+Separate manual SQL `product/tests/manual/prospective-storage-scalar-pg.sql`
+blob acc4adbadc162278bee8f9d98e2606afc769cb58. Actual disposable local
+PostgreSQL17.12 UTF8, low-memory TCP cluster, temporary table in an explicit
+transaction, no application deployment or generated DDL. Command exit0,
+all assertions passed, rollback, schema residue zero and server stopped.
+Observed:
+- Exact bigint decimal-string output preserves both signed i64 extrema and
+  +/-9007199254740993 without JSON-number conversion.
+- Native binary64 exact bit oracle for negative/positive maximum finite,
+  +/-0.125, negative/positive smallest subnormal, physical -0 and null.
+  Ascending native numeric order/nulls last matches the independent
+  expected IDs; actual projection emits +/-5e-324 for subnormals.
+- Candidate physical CHECK `approx IS NULL OR approx NOT IN
+  ('NaN'::double precision, 'Infinity'::double precision,
+  '-Infinity'::double precision)` definitively rejects each of all 3
+  nonfinite values, zero row residue from refusals. This establishes
+  the raw constraint idea only; actual generated managed DDL/catalog
+  remains NOT_RUN.
+- The database can physically distinguish -0 (hex 8000000000000000).
+  Proposed explicit zero-normalized projection produces positive 0
+  (hex 0000000000000000); this remains a **proposed policy**.
+- Actual PostgreSQL JSON constructors represent unguarded NaN and Infinity
+  as JSON strings, not JSON numbers. This reinforces the need for physical
+  finite guarantees and typed result validation; no silent null/clamp.
+
+Actual SQL log SHA256
+7e525a02165e71ac3242dd0d621b505fb85dd90dff26810b2a493f6a6fe1b593,
+server log 8d65a03400f48ae2bdddddd872877abc484641f0edd17d163af168493d288e20;
+raw archive SHA256
+b91befdf364d892225e9fa16bf320c028dce7311826c1f3cbd80cb03a32e2d62.
+The temporary SQL test validates physical feasibility, not an AIP
+managed/adopted migration, compiler, SDK, HTTP or MySQL implementation.
