@@ -817,6 +817,7 @@ async fn update(
     let mut term_guards = vec![];
     let mut source_text_ranges = vec![];
     let mut literal_width_fields = std::collections::BTreeSet::<String>::new();
+    let mut literal_width_values = vec![];
     for (f, v) in t["to"].as_object().unwrap() {
         let col = column(facts, res, f).unwrap();
         if let Some(delta) = v.get("increment") {
@@ -858,6 +859,12 @@ async fn update(
                     if let Some(check) = external_literal_text_width_violation(&mut cx, facts, res, field, &value)? {
                         source_text_ranges.push(check);
                         literal_width_fields.insert(field.clone());
+                        // Keep the raw assignment row-bound. A direct parameter
+                        // assignment can be coerced to varchar before the guard.
+                        let alias = format!("aip_literal_{}", literal_width_values.len());
+                        literal_width_values.push(format!("{value} AS {alias}"));
+                        sets.push(format!("{col} = aip_literal_values.{alias}"));
+                        continue;
                     }
                 }
                 sets.push(format!("{col} = {value}"));
@@ -890,12 +897,22 @@ async fn update(
     // The source rows have already been judged and locked. Evaluate the
     // uncoerced Text values within this same statement and exact predicate;
     // all writes (including audit) are suppressed on any invalid source.
+    let (literal_projection, literal_from, literal_join_from, literal_join) = if literal_width_values.is_empty() {
+        (String::new(), "", "", "")
+    } else {
+        (
+            format!(", {}", literal_width_values.join(", ")),
+            " FROM aip_copy_check aip_literal_values",
+            ", aip_copy_check aip_literal_values",
+            " AND t.id = aip_literal_values.id",
+        )
+    };
     let (source_cte, source_gate, source_invalid) = if source_text_ranges.is_empty() {
         (String::new(), "", "")
     } else {
         (
             format!(
-                "aip_copy_check AS MATERIALIZED (SELECT t.id, COALESCE(({}), TRUE) AS invalid FROM {} t WHERE t.id = ANY({ip}) AND {from}), ",
+                "aip_copy_check AS MATERIALIZED (SELECT t.id, COALESCE(({}), TRUE) AS invalid{literal_projection} FROM {} t WHERE t.id = ANY({ip}) AND {from}), ",
                 source_text_ranges.join(" OR "),
                 table(res)
             ),
@@ -909,7 +926,7 @@ async fn update(
             format!("UPDATE {} t SET {} WHERE t.id = ANY({ip}) AND {from} RETURNING t.id, {out_of_range}", table(res), sets.join(", "))
         }
         None => format!(
-            "WITH {source_cte}changed AS (UPDATE {} t SET {} WHERE t.id = ANY({ip}) AND {from}{source_gate} RETURNING t.id, {out_of_range} AS out_of_range) SELECT id, out_of_range FROM changed{source_invalid}",
+            "WITH {source_cte}changed AS (UPDATE {} t SET {}{literal_from} WHERE t.id = ANY({ip}) AND {from}{source_gate}{literal_join} RETURNING t.id, {out_of_range} AS out_of_range) SELECT id, out_of_range FROM changed{source_invalid}",
             table(res),
             sets.join(", ")
         ),
@@ -954,8 +971,8 @@ async fn update(
             let transition = cx.params.bind(Some(tr.to_string()), "text");
             let (acols, avals) = audit_columns(knobs.delegation.as_ref(), res, tr, |v, ty| cx.params.bind(v, ty));
             format!(
-                "WITH {source_cte}changed AS (UPDATE {table} t SET {sets} FROM {table} aip_p \
-                 WHERE t.id = aip_p.id AND t.id = ANY({ip}) AND {from}{source_gate} RETURNING t.id, {out_of_range} AS out_of_range, {before} AS before, {after} AS after), \
+                "WITH {source_cte}changed AS (UPDATE {table} t SET {sets} FROM {table} aip_p{literal_join_from} \
+                 WHERE t.id = aip_p.id AND t.id = ANY({ip}) AND {from}{source_gate}{literal_join} RETURNING t.id, {out_of_range} AS out_of_range, {before} AS before, {after} AS after), \
                  recorded AS (INSERT INTO {audit}(actor_id, via, request_key, resource, transition, target_id, before, after{acols}) \
                  SELECT {actor}, {via}, {key}, {resource}, {transition}, id, before, after{avals} FROM changed) \
                  SELECT id, out_of_range FROM changed{source_invalid}",
