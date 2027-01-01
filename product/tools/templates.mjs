@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { assertTemplateReply, interpolateTemplateBody, validateTemplateStep } from "./template-contract.mjs";
 import { LOCK_VERSION, compareTemplateLock, compilerExecutionDigest } from "./template-lock.mjs";
 import { parseUniqueJsonInput } from "./app-manifest.mjs";
+import { decodeTemplateText, featureRegistry } from "./template-input.mjs";
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 // The locations are variables only so that the regression test can run the same checks on a mutated copy.
@@ -39,7 +40,11 @@ export function listTemplates() {
     .map((entry) => entry.name).sort();
 }
 
-const read = (name, file) => readFileSync(join(templatesDir, name, file), "utf8");
+const read = (name, file) => {
+  const bytes = readFileSync(join(templatesDir, name, file));
+  try { return decodeTemplateText(bytes); }
+  catch { throw new Error(`${name}: ${file} is not valid UTF-8`); }
+};
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const nonempty = value => typeof value === "string" && value.trim().length > 0;
 
@@ -72,7 +77,7 @@ export function inputsHash(template) {
 }
 
 function aip(args) {
-  const result = spawnSync(binary, args, { cwd: root, encoding: "utf8", timeout: 120_000, maxBuffer: 8 << 20 });
+  const result = spawnSync(binary, args, { cwd: root, timeout: 120_000, maxBuffer: 8 << 20 });
   if (result.error) throw new Error(`cannot start ${binary}: ${result.error.message}`);
   return result;
 }
@@ -80,15 +85,14 @@ function aip(args) {
 function compilerCheck(name) {
   const result = aip(["service", "check", join(templatesDir, name, "app.aip")]);
   if (result.status !== 0) throw new Error(`${name}: aip service check failed: ${result.stderr || result.stdout}`);
-  return parseUniqueJsonInput(Buffer.from(result.stdout, "utf8")).value;
+  return parseUniqueJsonInput(result.stdout).value;
 }
 
 function registryIds() {
   const name = listTemplates()[0];
   const result = aip(["service", "catalog", join(templatesDir, name, "app.aip"), "--public"]);
   if (result.status !== 0) throw new Error(`aip service catalog --public failed: ${result.stderr}`);
-  const features = JSON.parse(result.stdout).featureCatalog.features;
-  return new Map(features.map((feature) => [feature.id, feature]));
+  return featureRegistry(parseUniqueJsonInput(result.stdout).value);
 }
 
 // ---- generated documents -----------------------------------------------------------------------------------------------------
@@ -145,7 +149,7 @@ ${meta.steps.map(describeStep).join("\n")}
 
 ## Next
 
-${meta.docs.map((doc) => `- [${doc}](../../../${doc})`).join("\n")}
+${(meta.docs ?? []).map((doc) => `- [${doc}](../../../${doc})`).join("\n")}
 `;
 }
 

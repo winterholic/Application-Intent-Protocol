@@ -103,7 +103,7 @@ test("actual cookbook CLI starts its fixture lazily, preserves cleanup accountin
     const product=join(temp,"product"), toolsDir=join(product,"tools"), support=join(product,"test-support");
     const trace=join(temp,"trace.log");
     mkdirSync(toolsDir,{recursive:true}); mkdirSync(support,{recursive:true});
-    for(const name of ["templates.mjs","template-contract.mjs","template-lock.mjs","app-manifest.mjs","version.mjs"]){
+    for(const name of ["templates.mjs","template-contract.mjs","template-lock.mjs","app-manifest.mjs","version.mjs","template-input.mjs"]){
       copyFileSync(join(tools.root,"product/tools",name),join(toolsDir,name));
     }
     writeFileSync(join(support,"service-fixture.mjs"),`
@@ -162,4 +162,26 @@ test("all committed cookbook inputs retain their exact locked bytes and register
     total+=entry.stepCount;
   }
   assert.equal(total,28);
+});
+
+test("invalid source encoding is rejected before check, run or regeneration", async()=>{
+  for(const file of ["app.aip","aip.app.json","seed.sql","worker.mjs"]){
+    const w=workspace(file==="worker.mjs"?{extensions:{"worker.mjs":"worker.mjs"}}:{});
+    try {
+      writeFileSync(join(w.dir,file),Buffer.from([0xff]));
+      assert.match(tools.check().join("\n"),/not valid UTF-8/u);
+      assert.throws(()=>tools.write(),/not valid UTF-8/u);
+      await assert.rejects(tools.runTemplate("instrument",()=>assert.fail("fixture should not start")),/not valid UTF-8/u);
+      assert.equal(readFileSync(w.cookbook,"utf8"),"old cookbook");
+    } finally {w.cleanup();}
+  }
+});
+
+test("readme renders when optional docs are absent",()=>{
+  const w=workspace({docs:undefined});
+  try {
+    const template=tools.loadTemplate("instrument");
+    const registry=new Map([["expose.read",{title:"Read",adapters:["postgres"]}]]);
+    assert.match(tools.renderReadme(template,registry),/Instrument inspection/u);
+  } finally {w.cleanup();}
 });
