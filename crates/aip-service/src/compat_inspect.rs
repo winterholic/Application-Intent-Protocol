@@ -1,10 +1,10 @@
 //! Local-only compatibility candidate discovery. It reuses the exact
 //! existing additive-pair eligibility gate and public declarations. Never
 //! construct a manifest, select an allow-list, or make a deployment decision.
-use super::{error, read_bounded, Wire};
-use serde_json::{json, Value};
-use spike_v1_fixture::{digest, form_of, load_str, Form};
-use spike_v5_sdk::compatibility::{additive_operation_pair_scoped, Ineligible, Scope};
+use super::{Wire, error, read_bounded};
+use serde_json::{Value, json};
+use spike_v1_fixture::{Form, digest, form_of, load_str};
+use spike_v5_sdk::compatibility::{Ineligible, Scope, additive_operation_pair_scoped};
 use spike_v5_sdk::public_catalog::public_declarations;
 use std::{collections::BTreeSet, path::Path};
 
@@ -112,8 +112,11 @@ pub(super) fn run(old: &Path, new: &Path, wire: Wire, scope: &str) -> Result<Val
     report["old"] = json!({"executionDigest":digest(&old_facts),"contractFingerprint":scope.fingerprint(&old_facts,wire)});
     report["new"] = json!({"executionDigest":digest(&new_facts),"contractFingerprint":scope.fingerprint(&new_facts,wire)});
     let Ok(pair) = pair else { return Ok(report) };
-    if report["old"]["executionDigest"] != pair.old_digest() || report["new"]["executionDigest"] != pair.new_digest() ||
-        report["old"]["contractFingerprint"] != pair.old_fingerprint() || report["new"]["contractFingerprint"] != pair.new_fingerprint() {
+    if report["old"]["executionDigest"] != pair.old_digest()
+        || report["new"]["executionDigest"] != pair.new_digest()
+        || report["old"]["contractFingerprint"] != pair.old_fingerprint()
+        || report["new"]["contractFingerprint"] != pair.new_fingerprint()
+    {
         return Err(error("COMPAT_PLAN", "정의 확인 결과가 일치하지 않음"));
     }
     let old = names(&public_declarations(&old_facts, wire));
@@ -124,8 +127,11 @@ pub(super) fn run(old: &Path, new: &Path, wire: Wire, scope: &str) -> Result<Val
         (BTreeSet::new(), BTreeSet::new())
     };
     let (jobs, added_jobs, write_extensions) = if scope == Scope::AllExtensions {
-        (selected(pair.shared_jobs(), &old.jobs, &new.jobs), added(pair.added_jobs(), &new.jobs),
-            selected(pair.shared_write_extensions(), &old.write_extensions, &new.write_extensions))
+        (
+            selected(pair.shared_jobs(), &old.jobs, &new.jobs),
+            added(pair.added_jobs(), &new.jobs),
+            selected(pair.shared_write_extensions(), &old.write_extensions, &new.write_extensions),
+        )
     } else {
         (BTreeSet::new(), BTreeSet::new(), BTreeSet::new())
     };

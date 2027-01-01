@@ -4146,20 +4146,23 @@ resource Mark { fields { name: Text } unique name expose create { allow true; fi
     fn nested_compose_reserves_exact_one_real_created_slot_and_counts_all_steps() {
         let facts = facts();
         for wire in [IdWire::DecimalString, IdWire::SafeNumber] {
-            let ops = vec![json!({"create":"Tray","values":{"label":"draft","published":false}}),json!({"compose":"Tray","targets":{"created":0},"steps":steps()})];
-            let (plan, count) = bundle_plan_with_bound(&facts,&ops,&Knobs::default(),wire).expect("valid earlier direct create");
-            assert_eq!(count,4);
+            let ops = vec![
+                json!({"create":"Tray","values":{"label":"draft","published":false}}),
+                json!({"compose":"Tray","targets":{"created":0},"steps":steps()}),
+            ];
+            let (plan, count) = bundle_plan_with_bound(&facts, &ops, &Knobs::default(), wire).expect("valid earlier direct create");
+            assert_eq!(count, 4);
             let cp = plan[1].compose.as_ref().unwrap();
-            assert_eq!(cp.target_created,Some(0));
+            assert_eq!(cp.target_created, Some(0));
             assert!(cp.ids.is_empty());
-            assert_eq!(cp.target_count(),1);
-            assert_eq!(compose_plan(&facts,&ops[1],wire).err().unwrap().code,"WIRE.UNKNOWN_KEY");
+            assert_eq!(cp.target_count(), 1);
+            assert_eq!(compose_plan(&facts, &ops[1], wire).err().unwrap().code, "WIRE.UNKNOWN_KEY");
             // Explicit older wire requests still use their real typed ids.
-            let ids = if wire==IdWire::SafeNumber {json!([1,2])} else {json!(["1","2"])};
+            let ids = if wire == IdWire::SafeNumber { json!([1, 2]) } else { json!(["1", "2"]) };
             let explicit = json!({"compose":"Tray","targets":{"ids":ids},"steps":steps()});
-            let old = compose_plan(&facts,&explicit,wire).unwrap();
+            let old = compose_plan(&facts, &explicit, wire).unwrap();
             assert!(old.target_created.is_none());
-            assert_eq!(old.ids.len(),2);
+            assert_eq!(old.ids.len(), 2);
         }
     }
 
@@ -4168,20 +4171,24 @@ resource Mark { fields { name: Text } unique name expose create { allow true; fi
         let facts = facts();
         let create = json!({"create":"Tray","values":{"label":"draft","published":false}});
         for (prior, targets, code) in [
-            (create.clone(),json!({"created":1}),"WIRE.BAD_VALUE"),
-            (create.clone(),json!({"created":9}),"WIRE.BAD_VALUE"),
-            (create.clone(),json!({"created":0,"ids":["1"]}),"WIRE.BAD_VALUE"),
-            (create.clone(),json!({"created":-1}),"WIRE.BAD_VALUE"),
-            (json!({"create":"Label","values":{"name":"tag"}}),json!({"created":0}),"WIRE.TYPE_MISMATCH"),
-            (json!({"create":"Mark","values":{"name":"tag"}}),json!({"created":0}),"WIRE.VALUE_SOURCE_NOT_ALLOWED"),
-            (json!({"apply":"Tray.publish","target":{"ids":["1"]}}),json!({"created":0}),"WIRE.VALUE_SOURCE_NOT_ALLOWED"),
-            (json!({"compose":"Tray","targets":{"ids":["1"]},"steps":[{"transition":"publish"}]}),json!({"created":0}),"WIRE.VALUE_SOURCE_NOT_ALLOWED"),
+            (create.clone(), json!({"created":1}), "WIRE.BAD_VALUE"),
+            (create.clone(), json!({"created":9}), "WIRE.BAD_VALUE"),
+            (create.clone(), json!({"created":0,"ids":["1"]}), "WIRE.BAD_VALUE"),
+            (create.clone(), json!({"created":-1}), "WIRE.BAD_VALUE"),
+            (json!({"create":"Label","values":{"name":"tag"}}), json!({"created":0}), "WIRE.TYPE_MISMATCH"),
+            (json!({"create":"Mark","values":{"name":"tag"}}), json!({"created":0}), "WIRE.VALUE_SOURCE_NOT_ALLOWED"),
+            (json!({"apply":"Tray.publish","target":{"ids":["1"]}}), json!({"created":0}), "WIRE.VALUE_SOURCE_NOT_ALLOWED"),
+            (
+                json!({"compose":"Tray","targets":{"ids":["1"]},"steps":[{"transition":"publish"}]}),
+                json!({"created":0}),
+                "WIRE.VALUE_SOURCE_NOT_ALLOWED",
+            ),
         ] {
-            let ops = vec![prior,json!({"compose":"Tray","targets":targets,"steps":steps()})];
-            let error = bundle_plan_with_bound(&facts,&ops,&Knobs::default(),IdWire::DecimalString).err().expect("invalid created reference");
-            assert_eq!(error.code,code);
+            let ops = vec![prior, json!({"compose":"Tray","targets":targets,"steps":steps()})];
+            let error = bundle_plan_with_bound(&facts, &ops, &Knobs::default(), IdWire::DecimalString).err().expect("invalid created reference");
+            assert_eq!(error.code, code);
         }
-        let ops = vec![json!({"compose":"Tray","targets":{"created":0},"steps":steps()}),create];
-        assert_eq!(bundle_plan(&facts,&ops,&Knobs::default(),IdWire::DecimalString).err().unwrap().code,"WIRE.BAD_VALUE");
+        let ops = vec![json!({"compose":"Tray","targets":{"created":0},"steps":steps()}), create];
+        assert_eq!(bundle_plan(&facts, &ops, &Knobs::default(), IdWire::DecimalString).err().unwrap().code, "WIRE.BAD_VALUE");
     }
 }

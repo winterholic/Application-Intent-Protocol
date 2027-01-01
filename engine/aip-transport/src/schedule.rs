@@ -131,11 +131,7 @@ impl Cron {
         let day = self.days[date.day() as usize];
         let weekday = self.weekdays[date.weekday().num_days_from_sunday() as usize];
         // Vixie cron: only when neither day field starts with `*` may either one match; otherwise both must.
-        if self.day_restricted && self.weekday_restricted {
-            day || weekday
-        } else {
-            day && weekday
-        }
+        if self.day_restricted && self.weekday_restricted { day || weekday } else { day && weekday }
     }
 
     /// The latest slot at or before `now`. Local times skipped by a DST gap do not fire. In a repeated
@@ -252,7 +248,6 @@ impl Cron {
         }
         newest.into_iter().collect()
     }
-
 }
 
 #[cfg(test)]
@@ -367,23 +362,25 @@ mod tests {
         assert!(default.clone().with_catch_up_limit(0).is_err());
         assert!(default.clone().with_catch_up_limit(MAX_CATCH_UP_LIMIT + 1).is_err());
         let recent = default.clone().with_catch_up_limit(3).unwrap();
-        assert_eq!(recent.recent_with_lookback(now, 3), vec![at("2026-10-13T10:05:00Z"),at("2026-10-13T10:06:00Z"),at("2026-10-13T10:07:00Z")]);
+        assert_eq!(recent.recent_with_lookback(now, 3), vec![at("2026-10-13T10:05:00Z"), at("2026-10-13T10:06:00Z"), at("2026-10-13T10:07:00Z")]);
         let max = default.with_catch_up_limit(MAX_CATCH_UP_LIMIT).unwrap().recent_with_lookback(now, 3);
         assert_eq!(max.len(), MAX_CATCH_UP_LIMIT);
-        assert_eq!(max.last(),Some(&at("2026-10-13T10:07:00Z")));
-        assert!(max.windows(2).all(|w| w[1]-w[0] == Duration::minutes(1)));
+        assert_eq!(max.last(), Some(&at("2026-10-13T10:07:00Z")));
+        assert!(max.windows(2).all(|w| w[1] - w[0] == Duration::minutes(1)));
     }
 
     #[test]
     fn bounded_recent_slots_keep_fold_gap_and_cross_midnight_policy() {
         let wildcard = Cron::parse("*/5 * * * *", "America/New_York").unwrap().with_catch_up_limit(4).unwrap();
-        assert_eq!(wildcard.recent_with_lookback(at("2026-11-01T06:12:00Z"), 2), vec![at("2026-11-01T05:55:00Z"),at("2026-11-01T06:00:00Z"),at("2026-11-01T06:05:00Z"),at("2026-11-01T06:10:00Z")]);
+        assert_eq!(
+            wildcard.recent_with_lookback(at("2026-11-01T06:12:00Z"), 2),
+            vec![at("2026-11-01T05:55:00Z"), at("2026-11-01T06:00:00Z"), at("2026-11-01T06:05:00Z"), at("2026-11-01T06:10:00Z")]
+        );
         let fixed = Cron::parse("5,50 1 * * *", "America/New_York").unwrap().with_catch_up_limit(4).unwrap();
-        assert_eq!(fixed.recent_with_lookback(at("2026-11-01T06:55:00Z"), 1), vec![at("2026-11-01T05:05:00Z"),at("2026-11-01T05:50:00Z")]);
+        assert_eq!(fixed.recent_with_lookback(at("2026-11-01T06:55:00Z"), 1), vec![at("2026-11-01T05:05:00Z"), at("2026-11-01T05:50:00Z")]);
         let gap = Cron::parse("0,30 2 * * *", "America/New_York").unwrap().with_catch_up_limit(2).unwrap();
-        assert_eq!(gap.recent_with_lookback(at("2026-03-08T12:00:00Z"), 2), vec![at("2026-03-07T07:00:00Z"),at("2026-03-07T07:30:00Z")]);
+        assert_eq!(gap.recent_with_lookback(at("2026-03-08T12:00:00Z"), 2), vec![at("2026-03-07T07:00:00Z"), at("2026-03-07T07:30:00Z")]);
         let across = Cron::parse("0,30 * * * *", "America/Goose_Bay").unwrap().with_catch_up_limit(2).unwrap();
-        assert_eq!(across.recent_with_lookback(at("2009-11-01T03:35:00Z"), 1), vec![at("2009-11-01T03:00:00Z"),at("2009-11-01T03:30:00Z")]);
+        assert_eq!(across.recent_with_lookback(at("2009-11-01T03:35:00Z"), 1), vec![at("2009-11-01T03:00:00Z"), at("2009-11-01T03:30:00Z")]);
     }
-
 }

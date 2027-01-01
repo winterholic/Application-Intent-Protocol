@@ -456,25 +456,24 @@ mod tests {
     fn schedule_catch_up_defaults_to_coalesced_and_rejects_out_of_bounds() {
         let source = serde_json::json!({"name":"collection","operation":"collectWindow","cron":"* * * * *","principal":"collector"});
         let omitted: ScheduleConfig = serde_json::from_value(source.clone()).unwrap();
-        assert_eq!(omitted.catch_up_limit,1);
-        assert_eq!(build(&[omitted],&[],&[],"issuer",&|_| None).unwrap().schedules[0].cron.catch_up_limit(),1);
+        assert_eq!(omitted.catch_up_limit, 1);
+        assert_eq!(build(&[omitted], &[], &[], "issuer", &|_| None).unwrap().schedules[0].cron.catch_up_limit(), 1);
         let mut selected = source.clone();
         selected["catch_up_limit"] = serde_json::json!(3);
         let selected: ScheduleConfig = serde_json::from_value(selected).unwrap();
-        let built = build(&[selected],&[],&[],"issuer",&|_| None).unwrap();
-        assert_eq!(built.schedules[0].cron.catch_up_limit(),3);
-        assert_eq!(built.schedules[0].misfire_grace,Duration::from_secs(60));
-        for invalid in [0,17] {
+        let built = build(&[selected], &[], &[], "issuer", &|_| None).unwrap();
+        assert_eq!(built.schedules[0].cron.catch_up_limit(), 3);
+        assert_eq!(built.schedules[0].misfire_grace, Duration::from_secs(60));
+        for invalid in [0, 17] {
             let mut bad = source.clone();
             bad["catch_up_limit"] = serde_json::json!(invalid);
             let bad: ScheduleConfig = serde_json::from_value(bad).unwrap();
-            assert!(build(&[bad],&[],&[],"issuer",&|_| None).is_err());
+            assert!(build(&[bad], &[], &[], "issuer", &|_| None).is_err());
         }
-        for invalid in [serde_json::json!(-1),serde_json::json!(1.5),Value::Null] {
+        for invalid in [serde_json::json!(-1), serde_json::json!(1.5), Value::Null] {
             let mut bad = source.clone();
             bad["catch_up_limit"] = invalid;
             assert!(serde_json::from_value::<ScheduleConfig>(bad).is_err());
         }
     }
-
 }

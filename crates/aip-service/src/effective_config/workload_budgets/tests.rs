@@ -40,7 +40,18 @@ fn typed_defaults_and_partial_workload_overrides_are_visible() {
     expect(old, "/rag/corpora/0/fields/overlap_chars", json!(0), "default");
     expect(old, "/rag/corpora/0/fields/max_owner_chunks", Value::Null, "default");
     expect(new, "/rag/corpora/0/fields/max_owner_chunks", Value::Null, "explicit-null");
-    for key in ["dimensions","chunk_chars","max_document_bytes","max_document_chunks","max_corpus_chunks","max_top_k","max_context_chars","max_prompt_tokens","max_answer_tokens","timeout_ms"] {
+    for key in [
+        "dimensions",
+        "chunk_chars",
+        "max_document_bytes",
+        "max_document_chunks",
+        "max_corpus_chunks",
+        "max_top_k",
+        "max_context_chars",
+        "max_prompt_tokens",
+        "max_answer_tokens",
+        "timeout_ms",
+    ] {
         assert_eq!(old["rag"]["corpora"][0]["fields"][key], new["rag"]["corpora"][0]["fields"][key], "{key}");
     }
     expect(old, "/workers/resourceLimits/configured", json!(false), "default");
@@ -65,7 +76,7 @@ fn typed_defaults_and_partial_workload_overrides_are_visible() {
 #[test]
 fn omitted_workload_sections_keep_old_report_shape_and_null_has_own_origin() {
     let mut base: Value = serde_json::from_str(DEFAULTS).unwrap();
-    for section in ["workers","rag","otlp"] {
+    for section in ["workers", "rag", "otlp"] {
         base.as_object_mut().unwrap().remove(section);
     }
     let (_, old) = resolved(&base.to_string());
@@ -75,13 +86,13 @@ fn omitted_workload_sections_keep_old_report_shape_and_null_has_own_origin() {
         projection.as_object_mut().unwrap().remove("workloadBudgets");
         assert_eq!(projection, old, "original effective-config fields must stay unchanged");
     }
-    for section in ["workers","rag","otlp"] {
+    for section in ["workers", "rag", "otlp"] {
         base[section] = Value::Null;
     }
     let (_, mut null_report) = resolved(&base.to_string());
     let added = null_report.as_object_mut().unwrap().remove("workloadBudgets").unwrap();
     assert_eq!(null_report, old);
-    for section in ["workers","rag","otlp"] {
+    for section in ["workers", "rag", "otlp"] {
         assert_eq!(added[section], json!({"configured":entry(json!(false),"explicit-null")}));
     }
     let mut nested: Value = serde_json::from_str(DEFAULTS).unwrap();
@@ -99,10 +110,19 @@ fn omitted_workload_sections_keep_old_report_shape_and_null_has_own_origin() {
 
 #[test]
 fn projection_does_not_copy_names_endpoints_paths_or_secret_material() {
-    for input in [DEFAULTS,OVERRIDES] {
+    for input in [DEFAULTS, OVERRIDES] {
         let (_, report) = resolved(input);
         let shown = report["workloadBudgets"].to_string();
-        for forbidden in ["private-","PRIVATE_","budget-provider.example","budget-observe.example","budget-worker-directory","BUDGET_EXAMPLE_ENV","x-example-marker","authorization"] {
+        for forbidden in [
+            "private-",
+            "PRIVATE_",
+            "budget-provider.example",
+            "budget-observe.example",
+            "budget-worker-directory",
+            "BUDGET_EXAMPLE_ENV",
+            "x-example-marker",
+            "authorization",
+        ] {
             assert!(!shown.contains(forbidden), "{forbidden}");
         }
         // Report metadata is structural, with only numeric/boolean/null values.
@@ -110,9 +130,13 @@ fn projection_does_not_copy_names_endpoints_paths_or_secret_material() {
             if let Some(value) = node.get("value") {
                 assert!(value.is_number() || value.is_boolean() || value.is_null(), "{value}");
             } else if let Some(object) = node.as_object() {
-                for child in object.values() { walk(child); }
+                for child in object.values() {
+                    walk(child);
+                }
             } else if let Some(array) = node.as_array() {
-                for child in array { walk(child); }
+                for child in array {
+                    walk(child);
+                }
             }
         }
         walk(&report["workloadBudgets"]);
@@ -136,26 +160,27 @@ fn invalid_values_still_use_original_typed_parser() {
 async fn preflight_projects_workload_budgets_from_the_actual_static_entrypoint() {
     struct Temp(PathBuf);
     impl Drop for Temp {
-        fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
     let dir = Temp(std::env::temp_dir().join(format!("aip-workload-budget-{}", uuid::Uuid::new_v4())));
     fs::create_dir(&dir.0).unwrap();
     let app = dir.0.join("app.aip");
     let config = dir.0.join("service.json");
     fs::write(&app, DEFINITION).unwrap();
-    for original in [DEFAULTS,OVERRIDES] {
+    for original in [DEFAULTS, OVERRIDES] {
         fs::write(&config, original).unwrap();
-        let report = crate::preflight::run(crate::preflight::Request {
-            file: app.clone(), config: Some(config.clone()), adapter: None, live: false,
-        }).await.unwrap_or_else(|error| error);
+        let report = crate::preflight::run(crate::preflight::Request { file: app.clone(), config: Some(config.clone()), adapter: None, live: false })
+            .await
+            .unwrap_or_else(|error| error);
         assert_eq!(report["schema"], "aip-preflight/1");
         assert_eq!(report["target"]["configChecked"], true, "{report}");
         let (_, direct) = resolved(original);
         assert_eq!(report["effectiveConfig"]["workloadBudgets"], direct["workloadBudgets"]);
         assert_eq!(report["effectiveConfig"]["workloadBudgets"]["readinessChecked"], false);
     }
-    let report = crate::preflight::run(crate::preflight::Request {
-        file: app, config: None, adapter: None, live: false,
-    }).await.unwrap_or_else(|error| error);
+    let report =
+        crate::preflight::run(crate::preflight::Request { file: app, config: None, adapter: None, live: false }).await.unwrap_or_else(|error| error);
     assert!(report.get("effectiveConfig").is_none());
 }

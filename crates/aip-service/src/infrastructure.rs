@@ -472,7 +472,10 @@ fn credential(name: &str, lookup: &impl Fn(&str) -> Option<String>) -> Result<St
 
 /// Static namespace/adapter inputs only, shared with the transport gate.
 pub(super) fn validate_rest_openapi(config: &super::Config, relational: bool) -> Result<(), Value> {
-    let occupied = config.static_mounts.iter().map(|mount| mount.prefix.as_str())
+    let occupied = config
+        .static_mounts
+        .iter()
+        .map(|mount| mount.prefix.as_str())
         .chain(config.file_mounts.iter().map(|mount| mount.prefix.as_str()))
         .chain(config.webhooks.iter().map(|hook| hook.path.as_str()));
     spike_v6_transport::rest_transport::validate_context(&config.rest_routes, occupied, relational)

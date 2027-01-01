@@ -2069,9 +2069,11 @@ fn plan_mysql_compose<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Res
 // bundle path. Preserve the standalone parser and refuse the recognized
 // nested target before planning or executing any operations on this adapter.
 fn plan_mysql_bundle_compose<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Result<ComposePlan<'a>, Reject> {
-    if req.get("targets").and_then(Value::as_object).is_some_and(|targets| {
-        targets.len() == 1 && targets.get("created").is_some_and(|created| created.as_u64().is_some())
-    }) {
+    if req
+        .get("targets")
+        .and_then(Value::as_object)
+        .is_some_and(|targets| targets.len() == 1 && targets.get("created").is_some_and(|created| created.as_u64().is_some()))
+    {
         return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL compose prior-created target not supported");
     }
     plan_mysql_compose(facts, req, wire)
@@ -3125,7 +3127,8 @@ resource Lot {
         use super::{Knobs, plan_bundle, plan_mysql_compose};
         use spike_v1_fixture::{Form, load_str};
         use spike_v2_read::id_wire::IdWire;
-        let facts = load_str(r#"
+        let facts = load_str(
+            r#"
 resource Clerk { fields { id: Id } }
 actor Clerk
 resource Lot {
@@ -3136,7 +3139,11 @@ resource Lot {
  expose apply accept { target id; bulk maxRows 3 }
  expose compose { transitions accept; bulk maxRows 3 }
 }
-"#, Form::A).expect("ordinary compose declaration").execution;
+"#,
+            Form::A,
+        )
+        .expect("ordinary compose declaration")
+        .execution;
         for (wire, id) in [(IdWire::DecimalString, json!("1")), (IdWire::SafeNumber, json!(1))] {
             let create = json!({"create":"Lot","values":{"label":"new","accepted":false}});
             let nested = json!({"compose":"Lot","targets":{"created":0},"steps":[{"transition":"accept"}]});
@@ -3165,7 +3172,14 @@ resource Lot {
         };
         let plans = [
             apply("Z", vec![EntityId::Number(3)]),
-            BundleOp::Compose(ComposePlan { res: "A", cp: &ex, bulk: 5, target_created: None, ids: vec![EntityId::Number(9), EntityId::Number(2)], steps: vec![] }),
+            BundleOp::Compose(ComposePlan {
+                res: "A",
+                cp: &ex,
+                bulk: 5,
+                target_created: None,
+                ids: vec![EntityId::Number(9), EntityId::Number(2)],
+                steps: vec![],
+            }),
             apply("A", vec![EntityId::Number(2), EntityId::Number(1)]),
         ];
         let rows = explicit_bundle_targets(&plans);

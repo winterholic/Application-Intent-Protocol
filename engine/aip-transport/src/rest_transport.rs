@@ -106,7 +106,9 @@ pub(crate) fn overlaps_namespace(path: &str) -> bool {
 
 /// Shared static namespace and adapter gate used by startup and offline tooling.
 pub fn validate_context<'a>(routes: &[RestRoute], occupied: impl IntoIterator<Item = &'a str>, relational: bool) -> Result<(), &'static str> {
-    if routes.is_empty() { return Ok(()); }
+    if routes.is_empty() {
+        return Ok(());
+    }
     if occupied.into_iter().any(overlaps_namespace) {
         return Err("REST routes conflict with an existing mount or webhook namespace");
     }

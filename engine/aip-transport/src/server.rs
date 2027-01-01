@@ -271,7 +271,10 @@ pub fn static_infrastructure_problems(
     if let Err(message) = crate::rest_transport::validate_facts(&infrastructure.rest_routes, facts) {
         problems.push(("config.rest_routes", message.to_owned()));
     }
-    let occupied = infrastructure.mounts.iter().map(|mount| mount.prefix.as_str())
+    let occupied = infrastructure
+        .mounts
+        .iter()
+        .map(|mount| mount.prefix.as_str())
         .chain(infrastructure.file_mounts.iter().map(|mount| mount.prefix.as_str()))
         .chain(infrastructure.triggers.webhooks.iter().map(|hook| hook.path.as_str()));
     if let Err(message) = crate::rest_transport::validate_context(&infrastructure.rest_routes, occupied, infrastructure.relational.is_some()) {
