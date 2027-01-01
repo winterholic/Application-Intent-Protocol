@@ -153,3 +153,105 @@ test("check process failures and malformed success become honest recorded check 
     });
   }
 });
+
+// Historical accepted ledgers may have a digest but no persisted source text.
+// A resumed author must compare the exact prior revision, not invent a diff.
+test("historical author rounds resume from exact recoverable previous bytes", { skip: process.platform==="win32" }, async t=>{
+  const old="actor principal\r\n// prior author revision 한글😀\r\n";
+  const next="actor principal\n// next author revision\n";
+  for(const scenario of ["current","starter","earlier round"])await t.test(scenario,()=>{
+    const w=isolatedWorkspace();
+    try{
+      const saved=join(w.workspace,".author-loop/ledger.json");
+      const starter=readFileSync(w.live,"utf8");
+      if(scenario==="earlier round"){
+        writeFileSync(w.live,old);
+        feedback(w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"}));
+        writeFileSync(w.live,next);
+        feedback(w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"}));
+        writeFileSync(w.live,old);
+      }else if(scenario==="current")writeFileSync(w.live,old);
+      feedback(w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"}));
+      const ledger=w.ledger();const previous=ledger.rounds.at(-1);
+      assert.equal(previous.sha256,digest(scenario==="starter"?starter:old));
+      delete previous.text;
+      // Old ledgers without the richer task pin remain accepted; do not
+      // retroactively claim that earlier rounds were verified against it.
+      delete ledger.taskRevision;
+      writeFileSync(saved,JSON.stringify(ledger));
+      if(scenario!=="current")writeFileSync(w.live,next);
+      const expected=readFileSync(w.live,"utf8");
+      const before=w.checked().length;
+      const out=feedback(w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"}));
+      assert.equal(out.evaluation,ledger.rounds.length+1);
+      if(scenario==="current")assert.deepEqual(out.editLinesSincePrevious,{added:0,removed:0});
+      if(scenario==="earlier round")assert.deepEqual(out.editLinesSincePrevious,{added:1,removed:1});
+      if(scenario==="starter"){
+        const {added,removed}=out.editLinesSincePrevious;
+        // The original starter includes a multi-line task; compute the
+        // independent multiset for the expected comparison, not current file twice.
+        const lines=s=>s.split("\n").map(l=>l.trimEnd()).filter(l=>l.trim());
+        const only=(a,b)=>{const remaining=[...lines(b)];let n=0;for(const line of lines(a)){const i=remaining.indexOf(line);if(i<0)n++;else remaining.splice(i,1);}return n;};
+        assert.deepEqual({added,removed},{added:only(expected,starter),removed:only(starter,expected)});
+      }
+      assert.equal(w.checked().length,before+1);
+      assert.equal(w.checked().at(-1).sha,digest(expected));
+      const after=w.ledger();assert.equal(after.taskRevision,undefined);
+      assert.deepEqual(after.rounds.slice(0,-1),ledger.rounds,"historical evidence is not rewritten");
+      assert.equal(after.rounds.at(-1).text,expected);
+      assert.equal(after.rounds.at(-1).sha256,digest(expected));
+      w.clean();
+    }finally{rmSync(w.temp,{recursive:true,force:true});}
+  });
+});
+
+test("unavailable previous author bytes refuse explicitly without evaluating or rewriting evidence", { skip: process.platform==="win32" },async t=>{
+  for(const scenario of ["different current draft","noncanonical legacy digest","mismatching earlier revision"])await t.test(scenario,()=>{
+    const w=isolatedWorkspace();
+    try{
+      const saved=join(w.workspace,".author-loop/ledger.json");
+      const old="actor principal\n// missing previous source\n";
+      const next="actor principal\n// new draft\n";
+      if(scenario==="mismatching earlier revision"){
+        writeFileSync(w.live,next);
+        feedback(w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"}));
+      }
+      writeFileSync(w.live,old);
+      feedback(w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"}));
+      const ledger=w.ledger(),previous=ledger.rounds.at(-1);delete previous.text;
+      if(scenario==="noncanonical legacy digest")previous.sha256="historical-revision-label";
+      writeFileSync(saved,JSON.stringify(ledger));
+      writeFileSync(w.live,next);
+      const before=readFileSync(saved),checks=w.checked().length;
+      const refusal=w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"});
+      assert.ifError(refusal.error);assert.notEqual(refusal.status,0);
+      assert.match(refusal.stderr,/previous revision source unavailable/i);
+      assert.match(refusal.stderr,/restore|initialize/i);
+      assert.equal(w.checked().length,checks,"no compiler for an unaccountable edit baseline");
+      assert.deepEqual(readFileSync(saved),before);
+      assert.equal(readFileSync(w.live,"utf8"),next);
+      w.clean();
+    }finally{rmSync(w.temp,{recursive:true,force:true});}
+  });
+});
+
+// The existing source-digest gate still rejects an earlier entry that merely
+// asserts a matching digest while retaining different bytes.
+test("historical resume never trusts an earlier source with an inconsistent digest", { skip: process.platform==="win32" },()=>{
+  const w=isolatedWorkspace();
+  try{
+    const saved=join(w.workspace,".author-loop/ledger.json");
+    writeFileSync(w.live,"actor principal\n// first draft\n");
+    feedback(w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"}));
+    writeFileSync(w.live,"actor principal\n// second draft\n");
+    feedback(w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"}));
+    const ledger=w.ledger();const previous=ledger.rounds.at(-1);delete previous.text;
+    ledger.rounds[0].sha256=previous.sha256;
+    writeFileSync(saved,JSON.stringify(ledger));
+    const before=readFileSync(saved),checks=w.checked().length;
+    const refusal=w.invoke(["evaluate",w.workspace],{AIP_CHECK_MODE:"diagnostic"});
+    assert.ifError(refusal.error);assert.notEqual(refusal.status,0);
+    assert.match(refusal.stderr,/round 1 source digest/);
+    assert.deepEqual(readFileSync(saved),before);assert.equal(w.checked().length,checks);w.clean();
+  }finally{rmSync(w.temp,{recursive:true,force:true});}
+});

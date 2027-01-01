@@ -145,6 +145,26 @@ export function initialRevision(workspace, ledger, fallbackPath) {
   return source;
 }
 
+/** Legacy ledgers may omit a round's source text. The edit metric must
+ * still use exact prior bytes, not a guessed starter or today's draft. */
+export function previousRevision(workspace, ledger, fallbackPath, current) {
+  const previous = ledger.rounds.at(-1);
+  if (!previous) return initialRevision(workspace, ledger, fallbackPath);
+  const expected = previous.sha256;
+  const matches = source => typeof source === "string" && sha256(source) === expected;
+  if (matches(previous.text)) return previous.text;
+  if (matches(current)) return current;
+  // A repeated older revision can retain the exact prior source even when
+  // its most recent historical occurrence kept only the digest.
+  for (let i = ledger.rounds.length - 2; i >= 0; i--) {
+    const round = ledger.rounds[i];
+    if (round.sha256 === expected && matches(round.text)) return round.text;
+  }
+  if (expected === ledger.startSha256) return initialRevision(workspace, ledger, fallbackPath);
+  const pin = typeof expected === "string" && /^[a-f0-9]{64}$/u.exec(expected)?.[0] === expected ? ` (${expected})` : "";
+  throw new Error(`author-loop previous revision source unavailable${pin}; save the current draft, restore the exact prior app.aip for one evaluation, then resume editing; or initialize a new workspace. Existing ledger and current draft were not changed.`);
+}
+
 /** One arm's summary from its ledger. */
 export function summarize(ledger) {
   const rounds = ledger.rounds;

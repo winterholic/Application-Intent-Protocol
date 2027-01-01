@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { LEDGER_VERSION, captureTask, initialRevision, lineEdits, readLedger, renderComparison, sha256, summarize, validateUsage, verifyTaskRevision, withLedgerMutation, withRevisionSnapshot, writeLedger } from "./lib.mjs";
+import { LEDGER_VERSION, captureTask, previousRevision, lineEdits, readLedger, renderComparison, sha256, summarize, validateUsage, verifyTaskRevision, withLedgerMutation, withRevisionSnapshot, writeLedger } from "./lib.mjs";
 
 import { parseAuthorArgs } from "./arguments.mjs";
 import { decodeAuthorJson } from "./ledger-contract.mjs";
@@ -96,7 +96,7 @@ export async function evaluate(workspace) {
     // The ledger and fixture store text. Refuse invalid UTF-8 rather than
     // silently measuring a replacement-decoded revision as source bytes.
     if (!Buffer.from(text, "utf8").equals(source)) throw new Error("author-loop app.aip must be valid UTF-8");
-    const previous = ledger.rounds.length ? ledger.rounds.at(-1).text : initialRevision(workspace, ledger, join(tasksDir, ledger.task, "start", "app.aip"));
+    const previous = previousRevision(workspace, ledger, join(tasksDir, ledger.task, "start", "app.aip"), text);
     const started = Date.now();
     const monotonicStart = performance.now();
     const round = { n: ledger.rounds.length + 1, at: new Date(started).toISOString(), sha256: sha256(text), edit: lineEdits(previous, text), text,
