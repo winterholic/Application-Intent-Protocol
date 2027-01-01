@@ -1,0 +1,349 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "case_id": "reconnect",
+      "phase": "initial",
+      "operations": [
+        {
+          "request_id": "ja",
+          "kind": "join",
+          "channel_id": "c",
+          "member_id": "a",
+          "label": "Ari"
+        },
+        {
+          "request_id": "jb",
+          "kind": "join",
+          "channel_id": "c",
+          "member_id": "b",
+          "label": "Bo"
+        },
+        {
+          "request_id": "jo",
+          "kind": "join",
+          "channel_id": "other",
+          "member_id": "a",
+          "label": "Other"
+        },
+        {
+          "request_id": "first",
+          "kind": "append",
+          "channel_id": "c",
+          "member_id": "a",
+          "message_id": "z",
+          "body": "Warm up"
+        },
+        {
+          "request_id": "second",
+          "kind": "append",
+          "channel_id": "c",
+          "member_id": "b",
+          "message_id": "a",
+          "body": "Ready"
+        },
+        {
+          "request_id": "external",
+          "kind": "append",
+          "channel_id": "other",
+          "member_id": "a",
+          "message_id": "a",
+          "body": "Other room"
+        },
+        {
+          "request_id": "before",
+          "kind": "messages",
+          "channel_id": "c",
+          "member_id": "a",
+          "cursor": 0
+        },
+        {
+          "request_id": "again",
+          "kind": "append",
+          "channel_id": "c",
+          "member_id": "b",
+          "message_id": "a",
+          "body": "Ready"
+        },
+        {
+          "request_id": "conflict",
+          "kind": "append",
+          "channel_id": "c",
+          "member_id": "b",
+          "message_id": "a",
+          "body": "Changed"
+        },
+        {
+          "request_id": "third",
+          "kind": "append",
+          "channel_id": "c",
+          "member_id": "a",
+          "message_id": "m",
+          "body": "Begin"
+        },
+        {
+          "request_id": "reconnect",
+          "kind": "messages",
+          "channel_id": "c",
+          "member_id": "a",
+          "cursor": 2
+        },
+        {
+          "request_id": "empty",
+          "kind": "messages",
+          "channel_id": "c",
+          "member_id": "a",
+          "cursor": 3
+        },
+        {
+          "request_id": "future",
+          "kind": "messages",
+          "channel_id": "c",
+          "member_id": "a",
+          "cursor": 4
+        },
+        {
+          "request_id": "other",
+          "kind": "messages",
+          "channel_id": "other",
+          "member_id": "a",
+          "cursor": 0
+        },
+        {
+          "request_id": "unsupported",
+          "kind": "pin",
+          "channel_id": "c",
+          "member_id": "a",
+          "message_id": "z"
+        }
+      ]
+    },
+    {
+      "case_id": "pin",
+      "phase": "change1",
+      "operations": [
+        {
+          "request_id": "ja",
+          "kind": "join",
+          "channel_id": "c",
+          "member_id": "a",
+          "label": "Ari"
+        },
+        {
+          "request_id": "jb",
+          "kind": "join",
+          "channel_id": "c",
+          "member_id": "b",
+          "label": "Bo"
+        },
+        {
+          "request_id": "jo",
+          "kind": "join",
+          "channel_id": "other",
+          "member_id": "a",
+          "label": "Other"
+        },
+        {
+          "request_id": "first",
+          "kind": "append",
+          "channel_id": "c",
+          "member_id": "a",
+          "message_id": "z",
+          "body": "Warm up"
+        },
+        {
+          "request_id": "second",
+          "kind": "append",
+          "channel_id": "c",
+          "member_id": "b",
+          "message_id": "a",
+          "body": "Ready"
+        },
+        {
+          "request_id": "external",
+          "kind": "append",
+          "channel_id": "other",
+          "member_id": "a",
+          "message_id": "a",
+          "body": "Other room"
+        },
+        {
+          "request_id": "before",
+          "kind": "messages",
+          "channel_id": "c",
+          "member_id": "a",
+          "cursor": 0
+        },
+        {
+          "request_id": "pin2",
+          "kind": "pin",
+          "channel_id": "c",
+          "member_id": "a",
+          "message_id": "a"
+        },
+        {
+          "request_id": "pin1",
+          "kind": "pin",
+          "channel_id": "c",
+          "member_id": "a",
+          "message_id": "z"
+        },
+        {
+          "request_id": "again",
+          "kind": "pin",
+          "channel_id": "c",
+          "member_id": "a",
+          "message_id": "a"
+        },
+        {
+          "request_id": "missing",
+          "kind": "pin",
+          "channel_id": "c",
+          "member_id": "a",
+          "message_id": "no"
+        },
+        {
+          "request_id": "pinned",
+          "kind": "pins",
+          "channel_id": "c",
+          "member_id": "a"
+        },
+        {
+          "request_id": "after",
+          "kind": "messages",
+          "channel_id": "c",
+          "member_id": "a",
+          "cursor": 0
+        },
+        {
+          "request_id": "unsupported",
+          "kind": "archive_member",
+          "channel_id": "c",
+          "member_id": "b",
+          "archived_label": "Former"
+        }
+      ]
+    },
+    {
+      "case_id": "archive",
+      "phase": "change2",
+      "operations": [
+        {
+          "request_id": "ja",
+          "kind": "join",
+          "channel_id": "c",
+          "member_id": "a",
+          "label": "Ari"
+        },
+        {
+          "request_id": "jb",
+          "kind": "join",
+          "channel_id": "c",
+          "member_id": "b",
+          "label": "Bo"
+        },
+        {
+          "request_id": "jo",
+          "kind": "join",
+          "channel_id": "other",
+          "member_id": "a",
+          "label": "Other"
+        },
+        {
+          "request_id": "first",
+          "kind": "append",
+          "channel_id": "c",
+          "member_id": "a",
+          "message_id": "z",
+          "body": "Warm up"
+        },
+        {
+          "request_id": "second",
+          "kind": "append",
+          "channel_id": "c",
+          "member_id": "b",
+          "message_id": "a",
+          "body": "Ready"
+        },
+        {
+          "request_id": "external",
+          "kind": "append",
+          "channel_id": "other",
+          "member_id": "a",
+          "message_id": "a",
+          "body": "Other room"
+        },
+        {
+          "request_id": "pin",
+          "kind": "pin",
+          "channel_id": "c",
+          "member_id": "a",
+          "message_id": "a"
+        },
+        {
+          "request_id": "before",
+          "kind": "messages",
+          "channel_id": "c",
+          "member_id": "a",
+          "cursor": 0
+        },
+        {
+          "request_id": "archive",
+          "kind": "archive_member",
+          "channel_id": "c",
+          "member_id": "b",
+          "archived_label": "Former Bo"
+        },
+        {
+          "request_id": "again",
+          "kind": "archive_member",
+          "channel_id": "c",
+          "member_id": "b",
+          "archived_label": "Former Bo"
+        },
+        {
+          "request_id": "conflict",
+          "kind": "archive_member",
+          "channel_id": "c",
+          "member_id": "b",
+          "archived_label": "Other label"
+        },
+        {
+          "request_id": "departed",
+          "kind": "append",
+          "channel_id": "c",
+          "member_id": "b",
+          "message_id": "new",
+          "body": "Bye"
+        },
+        {
+          "request_id": "departedread",
+          "kind": "messages",
+          "channel_id": "c",
+          "member_id": "b",
+          "cursor": 0
+        },
+        {
+          "request_id": "after",
+          "kind": "messages",
+          "channel_id": "c",
+          "member_id": "a",
+          "cursor": 0
+        },
+        {
+          "request_id": "pinned",
+          "kind": "pins",
+          "channel_id": "c",
+          "member_id": "a"
+        },
+        {
+          "request_id": "other",
+          "kind": "messages",
+          "channel_id": "other",
+          "member_id": "a",
+          "cursor": 0
+        }
+      ]
+    }
+  ]
+}
