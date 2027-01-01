@@ -1,0 +1,10 @@
+# SDK/AI authoring delivery — checkpoint (2027-01-02)
+
+Current implementation WIP, source-only, execution NOT_RUN at checkpoint. Base c11fd16e (first native group integrated). Fixed independent local consumer workflow: repository author-kit previously required checkout-relative tool/import closure and examples; ordinary local product artifact contained only nine listed outputs and no author-kit.
+
+- Explicit opt-in product package `--author-tools`: copies only the three actual tool modules and eleven neutral example inputs; all are tracked by the existing input and copied-output digest checks. Default output list and SDK tar generation path remain unchanged, and app-manifest mode refuses the option.
+- Existing author-kit gains optional validated npm package specifier `--sdk-import`, forwarded exclusively to the existing full TypeScript generator. Default @aip/sdk outputs unchanged. Existing SDK build child receives only the already validated explicit AIP_NPM_PACKAGE override; otherwise existing sanitized environment is unchanged.
+- Existing package-boundaries suite contains new actual packaging controls, default substantive byte comparison, mutation rollback, configured-file artifact, and independent relocated artifact consumer. It requires the existing pinned Node/TS toolchain and actual built CLI, tests both wire modes, exact compiler report and generated binding outputs and strict/import of bundled SDK offline. No provider/database/server execution, new authority, registry operation or release claim.
+- Intended before/after result: no checkout/import closure/manual tool copy for the consuming app; same single author-kit command and same internal 19 compiler operations. No unmeasured time/token savings. Existing release and canonical product gates remain intact.
+
+Actual linked and installed test result, source pins and compatibility output receipts will be recorded once the grouped toolchain owner runs the source. This evidence does not mark any canonical checklist item complete.
