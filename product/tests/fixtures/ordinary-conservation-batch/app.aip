@@ -1,0 +1,27 @@
+resource ConservationClerk { fields { id: Id } }
+actor ConservationClerk
+
+resource ConservationBench {
+ fields { id: Id; label: Text(1..60) }
+ rows read when true
+}
+
+resource ConservationPiece {
+ fields {
+  id: Id
+  bench: ConservationBench
+  label: Text(1..60)
+  documented: Bool
+ }
+ rows read when true
+ transition document { from documented = false; allow true; to documented = true }
+ transition relabel { from documented = false; allow true; patch label }
+ expose apply document { target id; sameScope bench; bulk maxRows 3 }
+ expose apply relabel { target id; bulk maxRows 1 }
+ expose read {
+  select id,bench,label,documented
+  refIds bench
+  sort id
+  budget { rows 12; depth 1; deadline 2s; cost 2000 }
+ }
+}
