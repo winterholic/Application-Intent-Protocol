@@ -24,6 +24,22 @@ impl IdWire {
 
 pub const MAX_SAFE_ID: i64 = 9_007_199_254_740_991;
 
+/// Private typed-storage candidate. Existing DTO scalar support and the
+/// ordinary generic scalar allowlist are not widened by default.
+pub fn prospective_storage_scalar(ty: &str) -> bool {
+    cfg!(feature = "prospective-storage-scalars") && matches!(ty.strip_suffix('?').unwrap_or(ty), "Int64" | "Float")
+}
+
+/// Recognize the explicit persisted-field marker regardless of feature
+/// activation so adapters and migration can refuse candidate facts.
+pub fn has_prospective_storage(facts: &serde_json::Value) -> bool {
+    facts["resources"].as_object().into_iter().flatten().any(|(_, resource)| {
+        resource["fields"].as_object().into_iter().flatten().any(|(_, field)| {
+            field["storageScalar"] == true || field["ty"].as_str().is_some_and(|ty| matches!(ty.trim_end_matches('?'), "Int64" | "Float"))
+        })
+    })
+}
+
 pub fn scalar_supported(ty: &str) -> bool {
     let ty = ty.trim_end_matches('?');
     matches!(ty, "Bool" | "Int" | "Text" | "Email" | "Url" | "Time" | "Date" | "Json")

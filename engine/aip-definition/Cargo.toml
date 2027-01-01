@@ -8,6 +8,11 @@ license = "MIT"
 # 본 workspace(crates/*)와 분리된 검증 실험. 본 crate에 의존하지 않는다.
 [workspace]
 
+[features]
+default = []
+# Private forward-compatible implementation; not enabled in any product profile.
+prospective-storage-scalars = []
+
 [dependencies]
 serde_json = "1.0.151"
 sha2 = "0.10.9"

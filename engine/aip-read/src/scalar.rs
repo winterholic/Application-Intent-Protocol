@@ -179,6 +179,14 @@ pub fn parse(facts: &Value, ty: &str, value: &Value) -> Result<(String, &'static
     match (base, value) {
         ("Bool", Value::Bool(b)) => Ok((b.to_string(), "boolean")),
         ("Int", Value::Number(n)) if n.is_i64() => Ok((n.to_string(), "bigint")),
+        ("Int64", Value::String(s)) if spike_v1_fixture::contract_metadata::prospective_storage_scalar(base) && valid_int64(value) => {
+            Ok((s.clone(), "bigint"))
+        }
+        ("Float", Value::Number(n)) if spike_v1_fixture::contract_metadata::prospective_storage_scalar(base) && valid_float(value) => {
+            // The private candidate delegates accepted finite binary64 to
+            // PostgreSQL. No public signed-zero normalization is ratified.
+            Ok((n.as_f64().ok_or_else(|| bad(base))?.to_string(), "double precision"))
+        }
         ("Text" | "Url", Value::String(s)) if !s.contains('\0') => Ok((s.clone(), "text")),
         ("Email", Value::String(s)) if valid_email(s) => Ok((s.clone(), "text")),
         ("Time", Value::String(s)) => time_binding(s).map(|s| (s, "timestamptz")),

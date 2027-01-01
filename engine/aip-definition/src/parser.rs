@@ -396,8 +396,15 @@ impl Parser {
         let name = self.ident()?;
         let mut t = TypeRef { database_default: false, encrypted: None, name, id_of: false, nullable: false, range: None, decimal: None, span };
         if self.eat_sym(".") {
-            self.expect_kw("Id")?;
-            t.id_of = true;
+            // The old X.Id path remains valid even when X is named Scalar.
+            // The new dotted scalar name is never a bare resource/enum name
+            // and is disabled in the ordinary product build.
+            if cfg!(feature = "prospective-storage-scalars") && t.name == "Scalar" && (self.is_kw("Int64") || self.is_kw("Float")) {
+                t.name = format!("Scalar.{}", self.ident()?);
+            } else {
+                self.expect_kw("Id")?;
+                t.id_of = true;
+            }
         }
         if self.eat_sym("(") {
             if t.name == "Record" && !t.id_of {

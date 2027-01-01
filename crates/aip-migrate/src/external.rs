@@ -262,6 +262,9 @@ async fn validate_encrypted_rows(
 }
 
 async fn validate(db: &impl GenericClient, target: &str, facts: &Value, mapping: &Mapping) -> Result<(), Value> {
+    if spike_v1_fixture::contract_metadata::has_prospective_storage(facts) {
+        return Err(failure("prospective stored scalars do not support external adoption"));
+    }
     if !spike_v2_read::external::valid_name(&mapping.schema)
         || mapping.schema == target
         || mapping.tables.len() != facts["resources"].as_object().unwrap().len()

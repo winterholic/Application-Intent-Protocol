@@ -308,6 +308,18 @@ fn metadata_of(spec: &Spec) -> (Value, Value) {
     (Value::Object(md), Value::Object(spans))
 }
 
+fn prospective_field_type(t: &TypeRef) -> Option<TT> {
+    if !cfg!(feature = "prospective-storage-scalars") || t.id_of {
+        return None;
+    }
+    let ty = match t.name.as_str() {
+        "Scalar.Int64" => Ty::Int64,
+        "Scalar.Float" => Ty::Float,
+        _ => return None,
+    };
+    Some(TT { ty, nullable: t.nullable })
+}
+
 fn b_window_rows(budget: &Option<Budget>) -> Option<i64> {
     budget.as_ref().and_then(|b| b.window_rows)
 }
@@ -446,6 +458,9 @@ impl<'a> Ctx<'a> {
         let fd = res.fields.iter().find(|x| x.name == f)?;
         // 여기서는 진단을 내지 않는다. 필드 타입 오류는 resource 검사에서 한 번만 낸다.
         let t = &fd.ty;
+        if let Some(tt) = prospective_field_type(t) {
+            return Some(tt);
+        }
         let base = if t.id_of {
             Ty::Id(t.name.clone())
         } else {
@@ -1721,6 +1736,59 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
+        // The first private vertical slice is ordinary managed direct fields.
+        // Unsupported paths must fail at definition admission rather than
+        // accepting a field whose value domain is not enforced end to end.
+        let candidate_fields: BTreeSet<&str> = r.fields.iter().filter(|f| prospective_field_type(&f.ty).is_some()).map(|f| f.name.as_str()).collect();
+        let stores_candidate =
+            |name: &str| self.res.get(name).is_some_and(|target| target.fields.iter().any(|f| prospective_field_type(&f.ty).is_some()));
+        let mut unsupported = Vec::new();
+        if !candidate_fields.is_empty() {
+            if r.expose_upsert.is_some() || r.expose_compose.is_some() || !r.aggregates.is_empty() || !r.extensions.is_empty() {
+                unsupported.push(r.span);
+            }
+            if r.expose_read.as_ref().is_some_and(|e| !e.report.is_empty() || e.report_sum.is_some() || !e.windows.is_empty()) {
+                unsupported.push(r.span);
+            }
+            for (key, span) in &r.uniques {
+                if key.iter().any(|(name, _)| candidate_fields.contains(name.as_str())) {
+                    unsupported.push(*span);
+                }
+            }
+            for transition in &r.transitions {
+                if transition.delete
+                    || transition.to.iter().any(|(name, _)| candidate_fields.contains(name.as_str()))
+                    || !transition.effects.is_empty()
+                {
+                    unsupported.push(transition.span);
+                }
+            }
+            for exposed in &r.expose_apply {
+                if exposed.internal || exposed.targets.iter().any(|(name, _)| name != "id") {
+                    unsupported.push(exposed.span);
+                }
+            }
+        }
+        for transition in &r.transitions {
+            for effect in &transition.effects {
+                match effect {
+                    Effect::Create { resource, span, .. } | Effect::Update { resource, span, .. } if stores_candidate(resource) => {
+                        unsupported.push(*span);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if let Some(compose) = &r.expose_compose {
+            for (resource, _, span) in &compose.creates {
+                if stores_candidate(resource) {
+                    unsupported.push(*span);
+                }
+            }
+        }
+        for span in unsupported {
+            self.d("DEF.UNSUPPORTED", "prospective stored scalars currently support ordinary managed direct create/patch/read only", span);
+        }
         let mut fields = Map::new();
         let mut seen = BTreeSet::new();
         for f in &r.fields {
@@ -1742,7 +1810,15 @@ impl<'a> Ctx<'a> {
                 self.d("DEF.ID_FIELD_NEEDS_REFERENCE", msg, f.ty.span);
                 continue;
             }
-            if let Some(tt) = self.type_of(Some(&r.name), &f.ty) {
+            let prospective = prospective_field_type(&f.ty);
+            if prospective.is_some()
+                && (f.name == "id" || f.ty.range.is_some() || f.ty.decimal.is_some() || f.ty.encrypted.is_some() || f.ty.database_default)
+            {
+                self.d("DEF.UNSUPPORTED", "prospective stored scalar cannot be an id, ranged, encrypted or database-default field", f.span);
+                continue;
+            }
+            let stored = prospective.is_some();
+            if let Some(tt) = prospective.or_else(|| self.type_of(Some(&r.name), &f.ty)) {
                 if f.on_delete.is_some() && !matches!(&tt.ty, Ty::Ref(_)) {
                     self.d("DEF.TYPE_MISMATCH", "`on delete`는 resource 참조 필드에만 적용할 수 있음", f.span);
                 }
@@ -1756,6 +1832,9 @@ impl<'a> Ctx<'a> {
                     }
                 }
                 fields.insert(f.name.clone(), json!({ "ty": tt.show(), "range": f.ty.range.map(|(a, b)| json!([a, b])) }));
+                if stored {
+                    fields.get_mut(&f.name).unwrap()["storageScalar"] = json!(true);
+                }
                 if let Some(action) = f.on_delete {
                     fields.get_mut(&f.name).unwrap()["onDelete"] = json!(match action {
                         RefAction::Cascade => "CASCADE",
@@ -3055,7 +3134,7 @@ impl<'a> Ctx<'a> {
                 "in" => matches!(tt.ty, Ty::Text | Ty::Email | Ty::Enum(_) | Ty::Id(_) | Ty::Ref(_)),
                 // isNull: bool 값. 항상 값이 있는 필드에는 의미가 없으므로 nullable 필드에만 연다.
                 "isNull" => tt.nullable,
-                "gte" | "lte" | "gt" | "lt" => matches!(tt.ty, Ty::Time | Ty::Date | Ty::Int | Ty::Decimal(_, _) | Ty::Id(_)),
+                "gte" | "lte" | "gt" | "lt" => matches!(tt.ty, Ty::Time | Ty::Date | Ty::Int | Ty::Decimal(_, _) | Ty::Id(_) | Ty::Int64 | Ty::Float),
                 "prefix" => tt.ty == Ty::Text,
                 // contains: 리터럴 부분일치(Text만). 대소문자 무시(icontains)는 DB collation 의존이라 보류.
                 "contains" => tt.ty == Ty::Text,

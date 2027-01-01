@@ -7,6 +7,8 @@ license.workspace = true
 
 [features]
 default = []
+# Private development only: accepted definitions remain unchanged by default.
+prospective-storage-scalars = ["spike-v1-fixture/prospective-storage-scalars"]
 external-brokers = ["aip-service/external-brokers"]
 mysql = ["aip-service/mysql"]
 # The PoC runtime behind `aip run/migrate/rekey/token/diff --against deployed`: HTTP server, outbox, jobs, encrypted fields.

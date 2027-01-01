@@ -557,6 +557,11 @@ pub fn plan_read_with_wire(facts: &Value, req: &Value, caller: &Caller, wire: cr
 }
 
 pub fn plan_read_in(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller, wire: crate::id_wire::IdWire) -> Result<Plan, Reject> {
+    if spike_v1_fixture::contract_metadata::has_prospective_storage(facts)
+        && (dialect.is_mysql() || !facts["externalStorage"].is_null() || !spike_v1_fixture::contract_metadata::prospective_storage_scalar("Int64"))
+    {
+        return rej("WIRE.ADAPTER_UNSUPPORTED", "prospective stored scalars require the explicit managed PostgreSQL candidate");
+    }
     let mut p = plan_read_inner(dialect, facts, req, caller, wire)?;
     p.deps = deps_of_in(dialect, facts, &p.sql);
     Ok(p)

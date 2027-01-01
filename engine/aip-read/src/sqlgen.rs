@@ -62,7 +62,9 @@ fn ddl_string_literal(value: &str) -> R<String> {
 /// PostgreSQL JSON constructors otherwise encode numeric values as JSON numbers, which JavaScript
 /// decodes through a binary float. Keep fixed-point values as decimal strings at every projection.
 pub fn json_scalar(ty: &str, sql: &str) -> String {
-    if decimal_type(ty.trim_end_matches('?')).is_some() {
+    if decimal_type(ty.trim_end_matches('?')).is_some()
+        || (ty.trim_end_matches('?') == "Int64" && spike_v1_fixture::contract_metadata::prospective_storage_scalar(ty))
+    {
         format!("({sql})::text")
     } else {
         sql.to_string()
@@ -957,6 +959,12 @@ fn create_ddl_in_mode(namespace: &str, facts: &Value, legacy_shared_id: bool) ->
                         // Int 범위는 DDL CHECK로 만들지 않는다. 이미 배포된 schema의 구조 지문이 바뀌어 마이그레이션 없이 막히기 때문이다.
                         // 쓰기 경로(sema의 상수 대입 검사, v3 증감 뒤 검사)에서 집행한다.
                         "Int" => "bigint".into(),
+                        "Int64" if fd["storageScalar"] == true && spike_v1_fixture::contract_metadata::prospective_storage_scalar(base) => {
+                            "bigint".into()
+                        }
+                        "Float" if fd["storageScalar"] == true && spike_v1_fixture::contract_metadata::prospective_storage_scalar(base) => {
+                            format!("double precision CHECK ({col} IS NULL OR {col} NOT IN ('NaN'::double precision, 'Infinity'::double precision, '-Infinity'::double precision))")
+                        }
                         "Bool" => "boolean".into(),
                         "Json" => "jsonb".into(),
                         b => return Err(format!("DDL 미지원 타입 {b}")),

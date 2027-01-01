@@ -64,7 +64,9 @@ fn valid_ident(name: &str) -> bool {
 fn valid_field_type(ty: &str) -> bool {
     // The compiler emits at most one nullable suffix.
     let base = ty.strip_suffix('?').unwrap_or(ty);
-    if matches!(base, "Text" | "Email" | "Url" | "Time" | "Date" | "Int" | "Bool" | "Json") {
+    if matches!(base, "Text" | "Email" | "Url" | "Time" | "Date" | "Int" | "Bool" | "Json")
+        || spike_v1_fixture::contract_metadata::prospective_storage_scalar(base)
+    {
         return true;
     }
     if decimal_type(base).is_some() {
@@ -118,6 +120,11 @@ pub fn allow_encrypted_facts() {
 }
 
 fn validate_inner(facts: &Value, fenced: bool) -> Result<(), Value> {
+    if spike_v1_fixture::contract_metadata::has_prospective_storage(facts)
+        && (!facts["externalStorage"].is_null() || !spike_v1_fixture::contract_metadata::prospective_storage_scalar("Int64"))
+    {
+        return Err(err("BAD_FACTS", "prospective stored scalars require explicit managed PostgreSQL candidate"));
+    }
     if fenced && !ENCRYPTED_FACTS_ALLOWED.load(std::sync::atomic::Ordering::SeqCst) {
         // Header inspection and DDL generation do not authenticate existing cells or make a runtime
         // safe to deploy. Keep initialization, adoption and migrations closed for encrypted facts.
@@ -200,6 +207,12 @@ fn validate_inner(facts: &Value, fenced: bool) -> Result<(), Value> {
             let col = if field != "id" && ty.starts_with("Ref<") { format!("{}_id", sqlgen::snake(field)) } else { sqlgen::snake(field) };
             if !valid_ident(field) || !valid_ident(&col) || !columns.insert(col) || !valid_field_type(ty) {
                 return Err(err("BAD_FACTS", "필드 이름/타입 오류"));
+            }
+            let prospective = spike_v1_fixture::contract_metadata::prospective_storage_scalar(ty);
+            if prospective != (desc["storageScalar"] == true)
+                || (prospective && (!desc["range"].is_null() || desc.get("encrypted").is_some() || desc["databaseDefault"] == true))
+            {
+                return Err(err("BAD_FACTS", "invalid prospective stored scalar marker or modifier"));
             }
             if field == "id" {
                 let own = ty == format!("Id<{name}>");
@@ -976,6 +989,8 @@ fn physical_type(facts: &Value, ty: &str) -> Option<String> {
     match ty.trim_end_matches('?') {
         "Text" | "Email" | "Url" => Some("text".into()),
         "Int" => Some("bigint".into()),
+        "Int64" if spike_v1_fixture::contract_metadata::prospective_storage_scalar(ty) => Some("bigint".into()),
+        "Float" if spike_v1_fixture::contract_metadata::prospective_storage_scalar(ty) => Some("double precision".into()),
         "Bool" => Some("boolean".into()),
         "Time" => Some("timestamptz".into()),
         "Date" => Some("date".into()),
@@ -1172,6 +1187,11 @@ async fn classify_capacity_changes(
 async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migration: &Option<Value>) -> Result<(Value, Vec<Step>), Value> {
     let mut directives = parse_directives(migration)?;
     let (old, historical) = verified_marker_for_migration(db, schema).await?;
+    if spike_v1_fixture::contract_metadata::has_prospective_storage(&old.facts)
+        || spike_v1_fixture::contract_metadata::has_prospective_storage(new_facts)
+    {
+        return Err(err("BAD_MIGRATION", "prospective stored scalars support fresh managed init only; migration is not yet approved"));
+    }
     if !old.facts["externalStorage"].is_null() {
         return Err(err("EXTERNAL_DDL_FORBIDDEN", "외부 배포에는 일반 DDL migration을 실행하지 않음"));
     }

@@ -952,7 +952,9 @@ async fn update(
                                  ) END"
                             )
                         } else {
-                            format!("'{f}', to_jsonb({alias}.{col})")
+                            let fd = &facts["resources"][res]["fields"][f];
+                            let value = prospective_audit_scalar(fd, &format!("{alias}.{col}"));
+                            format!("'{f}', to_jsonb({value})")
                         }
                     })
                     .collect();
@@ -1666,6 +1668,19 @@ struct CreateAudit {
 /// Transition label of the audit row a create leaves. It is not a valid identifier, so it never collides with a declared transition.
 pub const AUDIT_CREATE_TRANSITION: &str = "$create";
 
+// Preserve exact Int64 values through ordinary audit storage. All existing
+// audit scalar encodings and encrypted branches remain unchanged.
+fn prospective_audit_scalar(field: &Value, sql: &str) -> String {
+    if field["storageScalar"] == true
+        && field["ty"].as_str().is_some_and(|ty| ty.trim_end_matches('?') == "Int64")
+        && spike_v1_fixture::contract_metadata::prospective_storage_scalar("Int64")
+    {
+        format!("({sql})::text")
+    } else {
+        sql.to_string()
+    }
+}
+
 fn create_audit_clause(facts: &Value, target: &str, caller: &Caller, knobs: &Knobs, cx: &mut Ctx) -> Result<CreateAudit, Reject> {
     let Some(audit) = AUDIT_TABLE.read().map_err(|_| internal("감사 테이블 잠금"))?.clone() else {
         return Ok(CreateAudit::default());
@@ -1687,7 +1702,9 @@ fn create_audit_clause(facts: &Value, target: &str, caller: &Caller, knobs: &Kno
                      ELSE jsonb_build_object('$encrypted', true, 'changed', true, 'keyVersion', NULLIF(split_part(u.{col}, ':', 4), '')::int) END"
                 )
             } else {
-                format!("'{key}', to_jsonb(u.{col})")
+                let fd = &facts["resources"][target]["fields"][field];
+                let value = prospective_audit_scalar(fd, &format!("u.{col}"));
+                format!("'{key}', to_jsonb({value})")
             })
         })
         .collect::<Result<_, Reject>>()?;
@@ -2831,6 +2848,13 @@ pub fn literal(facts: &Value, res: &str, field: &str, v: &Value, wire: IdWire) -
         .as_str()
         .ok_or(Reject { code: "WIRE.UNKNOWN_FIELD", msg: format!("`{res}.{field}` 없음") })?;
     let base = ty.trim_end_matches('?');
+    if matches!(base, "Int64" | "Float")
+        && (!spike_v1_fixture::contract_metadata::prospective_storage_scalar(base)
+            || facts["resources"][res]["fields"][field]["storageScalar"] != true
+            || !facts["externalStorage"].is_null())
+    {
+        return rej("WIRE.ADAPTER_UNSUPPORTED", "prospective stored scalar requires explicit managed PostgreSQL candidate");
+    }
     if v.is_null() {
         return if ty.ends_with('?') { Ok(Src::Null) } else { rej("WIRE.BAD_VALUE", format!("`{field}`는 null일 수 없음")) };
     }

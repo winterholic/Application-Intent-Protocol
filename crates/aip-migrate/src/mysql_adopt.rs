@@ -193,6 +193,9 @@ async fn validate<Q: Queryable>(
     mapping: &Mapping,
     catalog: &crate::mysql_catalog::CanonicalSchemaCatalog,
 ) -> Result<(), Value> {
+    if spike_v1_fixture::contract_metadata::has_prospective_storage(facts) {
+        return Err(failure("prospective stored scalars do not support MySQL adoption"));
+    }
     let resources = facts["resources"].as_object().ok_or_else(|| failure("facts에 resources가 없음"))?;
     if !spike_v2_read::external::valid_name(&mapping.schema) || mapping.schema == meta_schema || mapping.tables.len() != resources.len() {
         return Err(failure("원본/인프라 schema는 서로 달라야 하며 모든 resource 매핑이 필요함"));
