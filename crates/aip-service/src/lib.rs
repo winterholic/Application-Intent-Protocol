@@ -11,6 +11,7 @@ mod extension_scan;
 mod file_scan_config;
 mod infrastructure;
 mod local_operation;
+mod local_stream;
 pub use local_operation::LocalLanguage;
 mod oauth_cli;
 mod objects_cli;
@@ -83,6 +84,23 @@ pub enum Command {
         #[arg(long, required_unless_present = "cases", conflicts_with = "cases")]
         input: Option<PathBuf>,
         /// JSON array of input/expect cases, each with a fresh isolated worker
+        #[arg(long, required_unless_present = "input", conflicts_with = "input")]
+        cases: Option<PathBuf>,
+    },
+    /// Capture a developer-local pure typed worker stream after confirmed cleanup (not an HTTP stream)
+    LocalStream {
+        file: PathBuf,
+        operation: String,
+        #[arg(long)]
+        extensions: PathBuf,
+        #[arg(long, value_enum, default_value = "node")]
+        language: LocalLanguage,
+        #[arg(long, value_enum, default_value = "decimal")]
+        wire: Wire,
+        /// One JSON input regular file
+        #[arg(long, required_unless_present = "cases", conflicts_with = "cases")]
+        input: Option<PathBuf>,
+        /// JSON cases asserting exact chunk order/prefix and terminal output or refusal
         #[arg(long, required_unless_present = "input", conflicts_with = "input")]
         cases: Option<PathBuf>,
     },
@@ -2922,6 +2940,9 @@ async fn run_command(command: Command) -> Result<Value, Value> {
         }
         Command::LocalOperation { file, operation, extensions, language, wire, input, cases } => {
             local_operation::run(local_operation::Request { file, operation, extensions, language, wire, input, cases }).await
+        }
+        Command::LocalStream { file, operation, extensions, language, wire, input, cases } => {
+            local_stream::run(local_stream::Request { file, operation, extensions, language, wire, input, cases }).await
         }
         Command::Preflight { file, config, adapter, live } => preflight::run(preflight::Request { file, config, adapter, live }).await,
         Command::Catalog { file, wire, public, canonical, aggregate_requests, write_requests } => {

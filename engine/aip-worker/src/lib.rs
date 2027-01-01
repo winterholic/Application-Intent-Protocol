@@ -11,6 +11,7 @@ pub mod capability;
 pub mod external;
 pub mod host;
 pub mod local_operation;
+pub mod local_stream;
 pub mod outbox;
 mod stream;
 pub mod write;

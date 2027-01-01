@@ -3,7 +3,7 @@
 //! effect-none worker operation whose policy is literally true is eligible.
 //! Every case starts a fresh automatically isolated worker, owns its lifecycle,
 //! passes the normal typed input/output checks, and never has a host/DB grant.
-use super::{invoke_operation, validate_operation, Lang, Worker, WorkerLaunchConfig};
+use super::{invoke_operation, invoke_stream, validate_operation, Lang, StreamSink, Worker, WorkerLaunchConfig};
 use serde_json::{json, Value};
 use spike_v2_read::{id_wire::IdWire, plan::Caller};
 use std::{future::Future, time::Duration};
@@ -25,22 +25,28 @@ pub struct LocalOperationReceipt {
     pub cleanup_confirmed: Option<bool>,
 }
 
-fn failure(code: &'static str, stage: &'static str) -> LocalOperationFailure {
+pub(crate) fn failure(code: &'static str, stage: &'static str) -> LocalOperationFailure {
     LocalOperationFailure { code, stage, application: None }
 }
 
-fn early(error: LocalOperationFailure) -> LocalOperationReceipt {
+pub(crate) fn early(error: LocalOperationFailure) -> LocalOperationReceipt {
     LocalOperationReceipt { result: Err(error), worker_started: false, cleanup_confirmed: None }
 }
 
 /// A local-only pre-launch check over compiler-checked facts. Never interpret
 /// actor/input/DB policy locally, even if a test caller could appear to satisfy it.
 pub fn validate_local_operation(facts: &Value, name: &str, input: &Value, wire: IdWire) -> Result<Duration, LocalOperationFailure> {
+    let budget = validate_local_pure(facts, name, "read", MAX_LOCAL_OPERATION_DEADLINE_MS)?;
+    validate_operation(facts, name, input, wire).map_err(|error| failure(error.code, "validation"))?;
+    Ok(budget)
+}
+
+pub(crate) fn validate_local_pure(facts: &Value, name: &str, kind: &str, max_deadline_ms: u64) -> Result<Duration, LocalOperationFailure> {
     let op = &facts["operations"][name];
     if !op.is_object() {
         return Err(failure("WIRE.NOT_EXPOSED", "validation"));
     }
-    if op["kind"] != "read" || op["effect"] != "none" || !op["access"].as_object().is_some_and(|access| access.is_empty())
+    if op["kind"] != kind || op["effect"] != "none" || !op["access"].as_object().is_some_and(|access| access.is_empty())
         || op.get("nativePlan").is_some() || !op["implementation"].as_str().is_some_and(|implementation| !implementation.is_empty())
     {
         return Err(failure("LOCAL_OPERATION_UNSUPPORTED", "admission"));
@@ -53,9 +59,8 @@ pub fn validate_local_operation(facts: &Value, name: &str, input: &Value, wire: 
     if !op["input"].is_array() || !op["output"].is_array() {
         return Err(failure("LOCAL_OPERATION_UNSUPPORTED", "admission"));
     }
-    let deadline = op["deadlineMs"].as_u64().filter(|ms| (1..=MAX_LOCAL_OPERATION_DEADLINE_MS).contains(ms))
+    let deadline = op["deadlineMs"].as_u64().filter(|ms| (1..=max_deadline_ms).contains(ms))
         .ok_or_else(|| failure("LOCAL_OPERATION_UNSUPPORTED", "admission"))?;
-    validate_operation(facts, name, input, wire).map_err(|error| failure(error.code, "validation"))?;
     Ok(Duration::from_millis(deadline))
 }
 
@@ -71,7 +76,31 @@ pub async fn run_local_operation(
     wire: IdWire,
     cancel: impl Future<Output = ()>,
 ) -> LocalOperationReceipt {
-    let budget = match validate_local_operation(facts, name, input, wire) {
+    let budget = validate_local_operation(facts, name, input, wire);
+    run_local_worker(lang, directory, facts, name, input, wire, budget, LocalInvocation::Read, cancel).await
+}
+
+pub(crate) enum LocalInvocation<'a> {
+    Read,
+    Stream(&'a mut dyn StreamSink),
+}
+
+// The only caller modes are the explicit read and pure stream developer
+// commands. Both pass their checked admission budget and share the same
+// process ownership, cancellation, deadline and cleanup path.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_local_worker(
+    lang: Lang,
+    directory: &str,
+    facts: &Value,
+    name: &str,
+    input: &Value,
+    wire: IdWire,
+    budget: Result<Duration, LocalOperationFailure>,
+    invocation: LocalInvocation<'_>,
+    cancel: impl Future<Output = ()>,
+) -> LocalOperationReceipt {
+    let budget = match budget {
         Ok(budget) => budget,
         Err(error) => return early(error),
     };
@@ -101,7 +130,13 @@ pub async fn run_local_operation(
         tokio::select! {
             biased;
             _ = &mut cancel => Err(failure("LOCAL_OPERATION_CANCELLED", "invoke")),
-            value = tokio::time::timeout_at(expires, invoke_operation(&mut worker, facts, name, input, &caller, wire)) => match value {
+            value = tokio::time::timeout_at(expires, async {
+                match invocation {
+                    LocalInvocation::Read => invoke_operation(&mut worker, facts, name, input, &caller, wire).await,
+                    LocalInvocation::Stream(sink) => invoke_stream(&mut worker, facts, name, input, &caller, wire, sink, None).await
+                        .map(|stream| json!({"output":stream.output,"chunks":stream.chunks,"bytes":stream.bytes})),
+                }
+            }) => match value {
                 Ok(Ok(output)) => Ok(output),
                 Ok(Err(error)) => Err(LocalOperationFailure { code: error.code, stage: "invoke", application: super::job_rejection(&error) }),
                 Err(_) => Err(failure("WIRE.DEADLINE_EXCEEDED", "invoke")),
