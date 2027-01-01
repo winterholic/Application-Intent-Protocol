@@ -21,6 +21,11 @@ portable_node_tests=(
   plan-docs/backend-capability/check-crosswalk.test.mjs
   plan-docs/backend-capability/status-report.test.mjs
   tools/product-standard-queue.test.mjs
+  product/tests/sdk-operation-stream-receipt.test.ts
+  product/tests/sdk-cache-ownership.test.ts
+  product/tests/privacy-erase-consistency.test.ts
+  tools/benchmark_kit/pilots/compare-public-draft.test.mjs
+  tools/benchmark_kit/pilots/run-public-draft.test.mjs
   product/tests/declarations-contract-parity.test.mjs
   product/tests/session-lifecycle.test.mjs
   spikes/spike-v6-transport/client/aggregate.test.ts
