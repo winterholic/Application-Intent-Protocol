@@ -1034,3 +1034,90 @@ test("signed receipt validation agrees with the shared URL/header corpus", async
   const missing = createInfrastructureClient(async () => ok({ id, method: "GET", url: "/file", expiresIn: 300 }), fingerprint);
   assert.deepEqual((await missing.objects.sign({ method: "GET", id })).headers, {});
 });
+
+
+test("managed message methods admit and dispatch a single observation of known input properties", async t => {
+  const calls: unknown[][] = [];
+  const client = createInfrastructureClient(async (route, body) => {
+    calls.push([route, body]);
+    if (route === "/messages/enqueue") return ok({message:{
+      id, owner:"issuer|alice", queue:"uploads", payload:{key:id}, state:"READY", deliveries:0, max_deliveries:4, last_error:null,
+    }});
+    if (route === "/messages/claim") return ok({lease});
+    if (route === "/messages/ack") return ok({acknowledged:true});
+    if (route === "/messages/nack") return ok({released:true});
+    if (route === "/messages/dead") return ok({items:[],next_cursor:null});
+    if (route === "/messages/redrive") return ok({redriven:true});
+    throw new Error("Unexpected fixture route");
+  }, fingerprint);
+
+  // Computed readonly inputs are structurally valid. Keep their observable
+  // values stable and count reads; do not depend on a changing getter or
+  // external side effects to distinguish validation from body construction.
+  async function tracked<T extends object, R>(values:T, action:(input:T)=>Promise<R>, expected:unknown[], inherited=false): Promise<R> {
+    const reads: Record<string,number> = {};
+    const props = {};
+    for (const [key,value] of Object.entries(values)) {
+      reads[key]=0;
+      Object.defineProperty(props,key,{enumerable:true,get(){reads[key]++;return value;}});
+    }
+    const input = (inherited ? Object.create(props) : props) as T;
+    const before = calls.length;
+    const result = await action(input);
+    assert.equal(calls.length,before+1);
+    assert.deepEqual(calls[before],expected);
+    assert.deepEqual(reads,Object.fromEntries(Object.keys(values).map(key=>[key,1])));
+    return result;
+  }
+  const payload={key:id};
+  // A plain successful claim receipt is the preexisting public lease shape.
+  const claimed={id,owner:lease.owner,queue:lease.queue,payload:lease.payload,
+    deliveries:lease.deliveries,maxDeliveries:lease.max_deliveries,epoch:lease.epoch,
+    token:lease.token,worker:lease.worker,leaseUntil:lease.lease_until};
+  await t.test("enqueue",async()=>{
+    const enqueued = await tracked({queue:"uploads",key:"message-1",payload,delayMs:0,ttlMs:1000,maxDeliveries:4},
+      input=>client.messages.enqueue(input),["/messages/enqueue",{queue:"uploads",key:"message-1",payload,delayMs:0,ttlMs:1000,maxDeliveries:4}]);
+    assert.equal(enqueued.state,"READY");
+  });
+  await t.test("claim",async()=>{
+    assert.deepEqual(await tracked({queue:"uploads",worker:"worker-1",leaseMs:1000},
+      input=>client.messages.claim(input),["/messages/claim",{queue:"uploads",worker:"worker-1",leaseMs:1000}],true),claimed);
+  });
+  await t.test("ack",async()=>{
+    assert.equal(await tracked({queue:"uploads",lease:claimed},input=>client.messages.ack(input),
+      ["/messages/ack",{queue:"uploads",lease}]),true);
+  });
+  await t.test("nack",async()=>{
+    assert.equal(await tracked({queue:"uploads",lease:claimed,error:"TEMPORARY"},input=>client.messages.nack(input),
+      ["/messages/nack",{queue:"uploads",lease,error:"TEMPORARY"}],true),true);
+  });
+  await t.test("dead",async()=>{
+    assert.deepEqual(await tracked({queue:"uploads",limit:10,cursor:id},input=>client.messages.dead(input),
+      ["/messages/dead",{queue:"uploads",limit:10,after:id}]),{items:[],nextCursor:null});
+  });
+  await t.test("redrive",async()=>{
+    assert.equal(await tracked({queue:"uploads",id,maxDeliveries:5},input=>client.messages.redrive(input),
+      ["/messages/redrive",{queue:"uploads",id,maxDeliveries:5}],true),true);
+  });
+});
+
+test("managed message optional values distinguish omission from malformed explicit inputs", async () => {
+  const calls: unknown[][] = [];
+  const client = createInfrastructureClient(async (route, body) => {
+    calls.push([route, body]);
+    if (route === "/messages/dead") return ok({items:[],next_cursor:null});
+    throw new Error("Malformed fixture input must not dispatch");
+  }, fingerprint);
+  assert.deepEqual(await client.messages.dead({queue:"uploads"}),{items:[],nextCursor:null});
+  assert.deepEqual(await client.messages.dead({queue:"uploads",limit:undefined,cursor:undefined}),{items:[],nextCursor:null});
+  assert.deepEqual(calls,[["/messages/dead",{queue:"uploads",limit:50}],["/messages/dead",{queue:"uploads",limit:50}]]);
+  for (const action of [
+    ()=>client.messages.enqueue({queue:"uploads",key:"message-1",payload:{},delayMs:null} as any),
+    ()=>client.messages.claim({queue:"uploads",worker:"worker-1",leaseMs:null} as any),
+    ()=>client.messages.ack({queue:"uploads",lease:null} as any),
+    ()=>client.messages.nack({queue:"uploads",lease:null,error:"TEMPORARY"} as any),
+    ()=>client.messages.dead({queue:"uploads",limit:null} as any),
+    ()=>client.messages.redrive({queue:"uploads",id,maxDeliveries:null} as any),
+  ]) await assert.rejects(action(),{code:"WIRE.BAD_VALUE"});
+  assert.equal(calls.length,2);
+});

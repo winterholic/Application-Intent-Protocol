@@ -517,16 +517,19 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
   const messages = {
     async enqueue(input: { readonly queue: string; readonly key: string; readonly payload: unknown; readonly delayMs?: number; readonly ttlMs?: number; readonly maxDeliveries?: number }): Promise<Message> {
       if (!input) badValue();
-      validateQueue(input.queue);
-      if (!isBoundedText(input.key, 256) || input.delayMs !== undefined && (!Number.isSafeInteger(input.delayMs) || input.delayMs < 0 || input.delayMs > 86_400_000) ||
-          input.ttlMs !== undefined && (!Number.isSafeInteger(input.ttlMs) || input.ttlMs < 1 || input.ttlMs > 86_400_000) ||
-          input.maxDeliveries !== undefined && (!Number.isSafeInteger(input.maxDeliveries) || input.maxDeliveries < 1 || input.maxDeliveries > 100)) badValue();
-      const payload = snapshotJson(input.payload, MAX_PAYLOAD_BYTES);
+      // Keep structural readonly inputs (including computed properties), but
+      // admit and send the same single observation of each known input.
+      const { queue, key, payload: rawPayload, delayMs, ttlMs, maxDeliveries } = input;
+      validateQueue(queue);
+      if (!isBoundedText(key, 256) || delayMs !== undefined && (!Number.isSafeInteger(delayMs) || delayMs < 0 || delayMs > 86_400_000) ||
+          ttlMs !== undefined && (!Number.isSafeInteger(ttlMs) || ttlMs < 1 || ttlMs > 86_400_000) ||
+          maxDeliveries !== undefined && (!Number.isSafeInteger(maxDeliveries) || maxDeliveries < 1 || maxDeliveries > 100)) badValue();
+      const payload = snapshotJson(rawPayload, MAX_PAYLOAD_BYTES);
       const body = {
-        queue: input.queue, key: input.key, payload,
-        ...(input.delayMs === undefined ? {} : { delayMs: input.delayMs }),
-        ...(input.ttlMs === undefined ? {} : { ttlMs: input.ttlMs }),
-        ...(input.maxDeliveries === undefined ? {} : { maxDeliveries: input.maxDeliveries }),
+        queue, key, payload,
+        ...(delayMs === undefined ? {} : { delayMs }),
+        ...(ttlMs === undefined ? {} : { ttlMs }),
+        ...(maxDeliveries === undefined ? {} : { maxDeliveries }),
       };
       const response = await call("/messages/enqueue", body);
       return normalizeMessage(response.message, body.queue, response);
@@ -534,9 +537,10 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
 
     async claim(input: { readonly queue: string; readonly worker: string; readonly leaseMs?: number }): Promise<MessageLease | null> {
       if (!input) badValue();
-      validateQueue(input.queue);
-      if (!isBoundedText(input.worker, 256) || input.leaseMs !== undefined && (!Number.isSafeInteger(input.leaseMs) || input.leaseMs < 100 || input.leaseMs > 300_000)) badValue();
-      const body = { queue: input.queue, worker: input.worker, ...(input.leaseMs === undefined ? {} : { leaseMs: input.leaseMs }) };
+      const { queue, worker, leaseMs } = input;
+      validateQueue(queue);
+      if (!isBoundedText(worker, 256) || leaseMs !== undefined && (!Number.isSafeInteger(leaseMs) || leaseMs < 100 || leaseMs > 300_000)) badValue();
+      const body = { queue, worker, ...(leaseMs === undefined ? {} : { leaseMs }) };
       const response = await call("/messages/claim", body);
       if (response.lease === null) return null;
       const lease = validateLease(response.lease, body.queue, response);
@@ -546,31 +550,35 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
 
     async ack(input: { readonly queue: string; readonly lease: MessageLease }): Promise<boolean> {
       if (!input) badValue();
-      validateQueue(input.queue);
-      if (!plainRecord(input.lease)) badValue();
-      const lease = validateLease(leaseToWire(input.lease), input.queue, undefined, true);
-      const response = await call("/messages/ack", { queue: input.queue, lease: leaseToWire(lease) });
+      const { queue, lease: rawLease } = input;
+      validateQueue(queue);
+      if (!plainRecord(rawLease)) badValue();
+      const lease = validateLease(leaseToWire(rawLease), queue, undefined, true);
+      const response = await call("/messages/ack", { queue, lease: leaseToWire(lease) });
       if (typeof response.acknowledged !== "boolean") protocolError(response);
       return response.acknowledged;
     },
 
     async nack(input: { readonly queue: string; readonly lease: MessageLease; readonly error?: string }): Promise<boolean> {
       if (!input) badValue();
-      validateQueue(input.queue);
-      if (input.error !== undefined && !isBoundedText(input.error, 512)) badValue();
-      if (!plainRecord(input.lease)) badValue();
-      const lease = validateLease(leaseToWire(input.lease), input.queue, undefined, true);
-      const response = await call("/messages/nack", { queue: input.queue, lease: leaseToWire(lease), ...(input.error === undefined ? {} : { error: input.error }) });
+      const { queue, lease: rawLease, error } = input;
+      validateQueue(queue);
+      if (error !== undefined && !isBoundedText(error, 512)) badValue();
+      if (!plainRecord(rawLease)) badValue();
+      const lease = validateLease(leaseToWire(rawLease), queue, undefined, true);
+      const response = await call("/messages/nack", { queue, lease: leaseToWire(lease), ...(error === undefined ? {} : { error }) });
       if (typeof response.released !== "boolean") protocolError(response);
       return response.released;
     },
 
     async dead(input: { readonly queue: string; readonly limit?: number; readonly cursor?: string }): Promise<DeadLetterPage> {
       if (!input) badValue();
-      validateQueue(input.queue);
-      const limit = input.limit ?? MAX_DLQ_ITEMS;
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_DLQ_ITEMS || input.cursor !== undefined && !isUuid(input.cursor)) badValue();
-      const body = { queue: input.queue, limit, ...(input.cursor === undefined ? {} : { after: input.cursor.toLowerCase() }) };
+      const { queue, limit: requestedLimit, cursor } = input;
+      validateQueue(queue);
+      // Only omission uses the default; an explicit non-integer value is invalid.
+      const limit = requestedLimit === undefined ? MAX_DLQ_ITEMS : requestedLimit;
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_DLQ_ITEMS || cursor !== undefined && !isUuid(cursor)) badValue();
+      const body = { queue, limit, ...(cursor === undefined ? {} : { after: cursor.toLowerCase() }) };
       const response = await call("/messages/dead", body);
       if (!Array.isArray(response.items) || response.items.length > limit || !(response.next_cursor === null || isUuid(response.next_cursor))) protocolError(response);
       const items = response.items.map(item => normalizeDeadLetter(item, body.queue, response));
@@ -587,9 +595,10 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
 
     async redrive(input: { readonly queue: string; readonly id: string; readonly maxDeliveries?: number }): Promise<boolean> {
       if (!input) badValue();
-      validateQueue(input.queue);
-      if (!isUuid(input.id) || input.maxDeliveries !== undefined && (!Number.isSafeInteger(input.maxDeliveries) || input.maxDeliveries < 1 || input.maxDeliveries > 100)) badValue();
-      const response = await call("/messages/redrive", { queue: input.queue, id: input.id.toLowerCase(), ...(input.maxDeliveries === undefined ? {} : { maxDeliveries: input.maxDeliveries }) });
+      const { queue, id, maxDeliveries } = input;
+      validateQueue(queue);
+      if (!isUuid(id) || maxDeliveries !== undefined && (!Number.isSafeInteger(maxDeliveries) || maxDeliveries < 1 || maxDeliveries > 100)) badValue();
+      const response = await call("/messages/redrive", { queue, id: id.toLowerCase(), ...(maxDeliveries === undefined ? {} : { maxDeliveries }) });
       if (typeof response.redriven !== "boolean") protocolError(response);
       return response.redriven;
     },
