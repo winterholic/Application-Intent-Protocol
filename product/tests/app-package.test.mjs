@@ -10,6 +10,14 @@ import * as packager from "../tools/app-package.mjs";
 import { FORMAL_ARTIFACT_SOURCE_FILES, HISTORICAL_COMPATIBILITY_SOURCE_DIRS } from "../tools/embedded-inputs.mjs";
 import { npmTarballName, releaseConfig, workspaceVersion } from "../tools/version.mjs";
 
+// These exact workspace resolver inputs are independently pinned by the
+// actual locked metadata proof; do not derive the regression solely from the registry.
+const CARGO_RESOLUTION_SOURCE_INPUTS = Object.freeze([
+  "crates/aip-test-support/Cargo.toml",
+  "crates/aip-test-support/build.rs",
+  "crates/aip-test-support/src/lib.rs"
+]);
+
 function fixture(t, overrides = {}, options = {}) {
   const base = mkdtempSync(join(tmpdir(), "aip-app-package-test-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -23,7 +31,7 @@ function fixture(t, overrides = {}, options = {}) {
   put(join(root, "crates/aip-cli/src/main.rs"), 'fn main() {}\n');
   put(join(root, "product/tools/app-deploy.mjs"), readFileSync(new URL("../tools/app-deploy.mjs", import.meta.url), "utf8"));
   for (const name of ["Dockerfile", "dockerignore", "compose.yaml", "aip-app.service"]) put(join(root, "product/deploy", name), readFileSync(new URL(`../deploy/${name}`, import.meta.url), "utf8"));
-  for (const name of FORMAL_ARTIFACT_SOURCE_FILES) put(join(root, name), readFileSync(new URL("../../" + name, import.meta.url)));
+  for (const name of new Set([...FORMAL_ARTIFACT_SOURCE_FILES, ...CARGO_RESOLUTION_SOURCE_INPUTS])) put(join(root, name), readFileSync(new URL("../../" + name, import.meta.url)));
   put(join(app, "defs/service.aip"), 'resource Member { fields { id: Id } }\nactor Member\n');
   put(join(app, "workers/main.mjs"), 'export { value } from "./helper.mjs";\n');
   put(join(app, "workers/helper.mjs"), 'export const value = 1;\n');
@@ -165,7 +173,7 @@ test("app provenance records every formal artifact and the sole registry byte fo
   const f = fixture(t);
   assert.equal((await build(f)).ok, true);
   const source = readFileSync(join(f.out, "SOURCE_SHA256SUMS"), "utf8");
-  for (const name of FORMAL_ARTIFACT_SOURCE_FILES) {
+  for (const name of new Set([...FORMAL_ARTIFACT_SOURCE_FILES, ...CARGO_RESOLUTION_SOURCE_INPUTS])) {
     const digest = createHash("sha256").update(readFileSync(join(f.root, name))).digest("hex");
     assert.ok(source.includes(digest + "  " + name + "\n"), name);
   }
@@ -193,7 +201,7 @@ for (const config of [".cargo/config", ".cargo/config.toml"]) {
   });
 }
 
-for (const name of FORMAL_ARTIFACT_SOURCE_FILES) {
+for (const name of new Set([...FORMAL_ARTIFACT_SOURCE_FILES, ...CARGO_RESOLUTION_SOURCE_INPUTS])) {
   test(`app package rejects missing formal artifact ${name} before engine build`, async t => {
     const f = fixture(t);
     rmSync(join(f.root, name));
@@ -214,7 +222,7 @@ for (const name of FORMAL_ARTIFACT_SOURCE_FILES) {
   });
 }
 
-for (const name of ["engine/aip-read/src/schema_catalog_v1.sql", "engine/aip-worker/src/bootstrap.rs", "product/tools/embedded-inputs.mjs"]) {
+for (const name of ["engine/aip-read/src/schema_catalog_v1.sql", "engine/aip-worker/src/bootstrap.rs", "product/tools/embedded-inputs.mjs", ...CARGO_RESOLUTION_SOURCE_INPUTS]) {
   test(`app package rejects removal of formal artifact ${name} during SDK build`, async t => {
     const f = fixture(t);
     const run = (program, args, stage) => {

@@ -10,6 +10,13 @@ import { npmTarballName, releaseConfig, workspaceVersion } from "../tools/versio
 import { FORMAL_ARTIFACT_SOURCE_FILES, HISTORICAL_COMPATIBILITY_SOURCE_DIRS } from "../tools/embedded-inputs.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+// These exact workspace resolver inputs are independently pinned by the
+// actual locked metadata proof; do not derive the regression solely from the registry.
+const CARGO_RESOLUTION_SOURCE_INPUTS = Object.freeze([
+  "crates/aip-test-support/Cargo.toml",
+  "crates/aip-test-support/build.rs",
+  "crates/aip-test-support/src/lib.rs"
+]);
 const sourceDirectories = [
   "crates/aip-execution", "crates/aip-cli", "crates/aip-service", "crates/aip-auth", "crates/aip-migrate", "crates/aip-contract", "crates/aip-crypto", "crates/aip-protocol",
   "crates/aip-syntax", "crates/aip-sema", "crates/aip-ir", "crates/aip-pg", "crates/aip-plan", "crates/aip-runtime",
@@ -30,7 +37,7 @@ function fixture(t, mutation = "none", realBuilder = false) {
     }
   }
   for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/aip-cli/build.rs", "prototype/src/schema_catalog.sql", "spikes/spike-v1-fixture/fixture/recruitment.aip", "prototype/example", "product/sdk", "product/tools", "product/release.config.json", "LICENSE"]) copy(name);
-  for (const name of FORMAL_ARTIFACT_SOURCE_FILES) copy(name);
+  for (const name of new Set([...FORMAL_ARTIFACT_SOURCE_FILES, ...CARGO_RESOLUTION_SOURCE_INPUTS])) copy(name);
   mkdirSync(join(root, "target/debug"), { recursive: true });
   writeFileSync(join(root, "target/debug/aip"), "fixture executable\n");
   chmodSync(join(root, "target/debug/aip"), 0o755);
@@ -72,6 +79,7 @@ if (mutation === "formal-doc-example") writeFileSync("engine/aip-definition/exam
 if (mutation === "native-catalog-owner") writeFileSync("engine/aip-read/src/catalog.rs", "changed catalog owner\\n");
 if (mutation === "native-bootstrap") rmSync("engine/aip-worker/src/bootstrap.rs");
 if (mutation === "native-registry") writeFileSync("product/tools/embedded-inputs.mjs", "changed registry source\\n");
+if (mutation.startsWith("resolver-change:")) writeFileSync(mutation.slice("resolver-change:".length), "changed resolver input\\n");
 if (mutation === "native-worker") writeFileSync("engine/aip-worker/workers/worker.py", "changed embedded worker\\n");
 if (mutation === "native-catalog") writeFileSync("engine/aip-read/src/schema_catalog_v1.sql", "changed catalog source\\n");
 if (mutation === "service-defaults") writeFileSync("crates/aip-service/src/effective_config/service-defaults-v1.json", "changed defaults\\n");
@@ -160,7 +168,7 @@ test("product source manifest includes every required formal owner, artifact and
   const result = runPackage(root);
   assert.equal(result.status, 0, result.stderr);
   const source = readFileSync(join(root, "bundle/SOURCE_SHA256SUMS"), "utf8");
-  for (const name of FORMAL_ARTIFACT_SOURCE_FILES) {
+  for (const name of new Set([...FORMAL_ARTIFACT_SOURCE_FILES, ...CARGO_RESOLUTION_SOURCE_INPUTS])) {
     const digest = createHash("sha256").update(readFileSync(join(root, name))).digest("hex");
     assert.ok(source.includes(digest + "  " + name + "\n"), name);
   }
@@ -277,6 +285,7 @@ for (const [mutation, culprit] of [
   ["native-catalog-owner", "engine/aip-read/src/catalog.rs"],
   ["native-bootstrap", "engine/aip-worker/src/bootstrap.rs"],
   ["native-registry", "product/tools/embedded-inputs.mjs"],
+  ...CARGO_RESOLUTION_SOURCE_INPUTS.map(name => ["resolver-change:" + name, name]),
   ["native-worker", "engine/aip-worker/workers/worker.py"],
   ["native-catalog", "engine/aip-read/src/schema_catalog_v1.sql"],
   ["service-defaults", "crates/aip-service/src/effective_config/service-defaults-v1.json"],
@@ -312,7 +321,7 @@ test("missing canonical starter definition preserves the existing example failur
   assert.equal(existsSync(join(root, "bundle")), false);
 });
 
-for (const missing of ["Cargo.lock", "rust-toolchain.toml", ...FORMAL_ARTIFACT_SOURCE_FILES.filter(name => name.startsWith("engine/") || name.startsWith("product/examples/default-starter/extensions/")), "crates/aip-cli/Cargo.toml",
+for (const missing of ["Cargo.lock", "rust-toolchain.toml", ...FORMAL_ARTIFACT_SOURCE_FILES.filter(name => name.startsWith("engine/") || name.startsWith("product/examples/default-starter/extensions/")), ...CARGO_RESOLUTION_SOURCE_INPUTS, "crates/aip-cli/Cargo.toml",
   "crates/aip-crypto/Cargo.toml", "crates/aip-protocol/Cargo.toml", "crates/aip-protocol/src/lib.rs", "crates/aip-cli/build.rs", "product/sdk-toolchain/package.json", "product/sdk-toolchain/package-lock.json", "product/sdk/compatibility.ts", "product/sdk/engine/owned-data.ts", "product/tools/sdk-relocation.mjs"]) {
   test(`missing source input ${missing} fails before starting the SDK build`, (t) => {
     const root = fixture(t, "edit");
