@@ -122,12 +122,12 @@ test("declaration fetch rejects explicit non-integer limit before reading later 
   await assert.rejects(fetchDeclarations("http://x","tok",{fetch:fake,maxResponseBytes:null as unknown as number}),{code:"CLIENT.PROTOCOL_ERROR"});
   await assert.rejects(fetchDeclarations("http://x","tok",{
     maxResponseBytes:0,
-    get contractFingerprint(){laterReads++;throw new Error("Unexpected later option read");},
-    get fetch(){laterReads++;throw new Error("Unexpected later option read");},
+    get contractFingerprint(): never {laterReads++;throw new Error("Unexpected later option read");},
+    get fetch(): never {laterReads++;throw new Error("Unexpected later option read");},
   }),{code:"CLIENT.PROTOCOL_ERROR"});
   await assert.rejects(fetchDeclarations("http://x","tok",{
     contractFingerprint:"bad",
-    get fetch(){laterReads++;throw new Error("Unexpected later option read");},
+    get fetch(): never {laterReads++;throw new Error("Unexpected later option read");},
   }),{code:"CLIENT.PROTOCOL_ERROR"});
   assert.equal(laterReads,0);
   assert.equal(dispatches,0);
