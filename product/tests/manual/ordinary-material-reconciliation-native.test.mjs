@@ -92,7 +92,9 @@ print(json.dumps({"id":receipt["created"][0]["id"]}))
   const correction=(revision,delta,note)=>({apply:"Weighing.correct",target:{ids:[firstIds[2]]},expect:{revision},values:{delta,note}});
   const missing={...correction(0,"-0.02","missing version")};delete missing.expect;
   const absent=await raw(missing,"missing-revision");
-  assert.equal(absent.ok,false);assert.equal(absent.code,"WIRE.BAD_VALUE",JSON.stringify(absent));
+  assert.equal(absent.ok,false);assert.equal(absent.code,"WIRE.BAD_REQUEST",JSON.stringify(absent));
+  const incomplete=await raw({...correction(0,"-0.02","empty version"),expect:{}},"empty-revision");
+  assert.equal(incomplete.ok,false);assert.equal(incomplete.code,"WIRE.BAD_VALUE",JSON.stringify(incomplete));
   assert.deepEqual(physical(),initial);
   const approved=correction(0,"-0.02","corrected sample");
   const edit=await client.apply(approved,{key:"correct-1"});
