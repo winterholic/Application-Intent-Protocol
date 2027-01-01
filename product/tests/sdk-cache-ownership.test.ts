@@ -100,3 +100,32 @@ test("installed-facing raw and typed reads share reordered objects but preserve 
   assert.equal(JSON.stringify(sent[1]),JSON.stringify(different));
  }
 });
+test("reordered keys do not bridge cache actor epochs or unknown mutation fences",async()=>{
+ const cache=createCache({now:()=>0});
+ const a={read:"Entry",select:["id"],limit:1},b={limit:1,select:["id"],read:"Entry"};
+ cache.setActor("alpha");
+ const fetch=(id:number)=>async()=>({rows:[{id}],deps:["Entry"],maxAgeMs:1000});
+ assert.deepEqual((await cache.read(a,fetch(1))).rows,[{id:1}]);
+ assert.equal((await cache.read(b,fetch(9))).cached,true);
+ cache.setActor("beta");
+ const beta=await cache.read(b,fetch(2));assert.equal(beta.cached,false);assert.deepEqual(beta.rows,[{id:2}]);
+ cache.onWrite({status:"unknown"});
+ assert.equal((await cache.read(a,fetch(3))).stored,false);
+ assert.equal((await cache.read(b,fetch(4))).cached,false);
+ cache.resolveUnknown();
+ assert.deepEqual((await cache.read(a,fetch(5))).rows,[{id:5}]);
+ assert.equal((await cache.read(b,fetch(9))).cached,true);
+});
+test("ordinary read protocol errors never populate another member ordering",async()=>{
+ const fingerprint="a".repeat(64);let reads=0;
+ const client=connectRaw("https://fixture.example","token",async url=>{
+  if(String(url).endsWith("/session"))return new Response(JSON.stringify({ok:true,principal:{actorId:"1"},remainingMs:60000}));
+  reads++;
+  return new Response(JSON.stringify({ok:true,contractFingerprint:fingerprint,rows:reads===1?null:[{id:1}],deps:["Entry"],maxAgeMs:1000}),{headers:{"x-request-id":"fixture-cache-1"}});
+ },{contractFingerprint:fingerprint});
+ const a={read:"Entry",select:["id"],limit:1},b={limit:1,select:["id"],read:"Entry"};
+ await assert.rejects(client.read(a),{code:"CLIENT.PROTOCOL_ERROR",requestId:"fixture-cache-1"});
+ assert.equal((await client.read(b)).cached,false);
+ assert.equal((await client.read(a)).cached,true);
+ assert.equal(reads,2);
+});
