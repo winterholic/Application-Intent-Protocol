@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, copyFile, lstat, mkdir, readFile, readdir, realpath, rm } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { chmod, copyFile, lstat, mkdir, open, opendir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -309,6 +310,368 @@ export async function installPackage(input, output) {
   } catch (error) { await rm(out, { recursive: true, force: true }); throw error; }
 }
 
+
+// Explicit operator-prepared Node dependency staging. This is a filesystem
+// delivery contract, not a package manager, registry provenance or sandbox probe.
+// Never executes package code, scripts, native binaries, or accesses a network.
+const NODE_STAGE_SCHEMA = "aip-node-worker-stage/1";
+const NODE_STAGE_RECEIPT = "WORKER_NODE_DEPENDENCIES.json";
+const NODE_STAGE_LIMITS = Object.freeze({ packages: 512, files: 25000, directories: 25000, bytes: 512 * 1024 * 1024, fileBytes: 64 * 1024 * 1024, metadataBytes: 8 * 1024 * 1024, depth: 32 });
+const nodeObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
+const nodeOwn = (object, key) => Object.hasOwn(object, key);
+const nodeFields = ["dependencies", "optionalDependencies", "peerDependencies"];
+const nodeAllFields = [...nodeFields, "devDependencies"];
+const nodeStageFail = code => fail(code, "Node worker 의존성 staging 계약 또는 무결성 확인 실패 (경로·내용은 출력하지 않음)");
+const nodeName = name => typeof name === "string" && /^(?:@[A-Za-z0-9][A-Za-z0-9._-]*\/)?[A-Za-z0-9][A-Za-z0-9._-]*$/u.exec(name)?.[0] === name && name.length <= 214;
+const nodeLocalSpec = value => typeof value === "string" && /^(?:\.\.?(?:[\\/]|$)|~[\\/]|file:|link:|workspace:|npm:|[\\/]|[A-Za-z]:)/iu.test(value.trim());
+const nodeMeta = (value, key) => {
+  const field = nodeOwn(value,key)?value[key]:{};
+  if (!nodeObject(field) || !Object.entries(field).every(([name, spec]) => nodeName(name) && typeof spec === "string" && spec.trim() && !nodeLocalSpec(spec))) nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED");
+  return field;
+};
+const orderedMap = value => JSON.stringify(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+const exactVersion = spec => validAppVersion(spec);
+const sameVersion = (left, right) => left.split("+")[0] === right.split("+")[0];
+
+// Parse only npm's actual nested package slots, including scopes. A lock
+// entry may not denote an arbitrary path, workspace link or alias.
+function nodePackageSlot(path) {
+  if (typeof path !== "string" || Buffer.byteLength(path) > 512) nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED");
+  const segments = path.split("/");
+  let i = 0, name = "", parent = "";
+  while (i < segments.length) {
+    if (segments[i++] !== "node_modules" || i >= segments.length) nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED");
+    name = segments[i++];
+    if (name.startsWith("@")) { if (i >= segments.length) nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED"); name += "/" + segments[i++]; }
+    if (!nodeName(name)) nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED");
+    if (i < segments.length) parent = segments.slice(0, i).join("/");
+  }
+  if (!name) nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED");
+  return { name, parent };
+}
+
+function nodePlatform(value){
+  // This portable Node-only stage does not claim native platform
+  // compatibility. Reject explicitly incompatible packages and libc-bound
+  // packages rather than infer an ABI from the archived app.
+  if(value.libc!==undefined)nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED");
+  for(const [field,current] of [["os",process.platform],["cpu",process.arch]]){
+    if(value[field]===undefined)continue;
+    const values=value[field];
+    if(!Array.isArray(values)||!values.length||!values.every(item=>typeof item==="string"&&/^!?[A-Za-z0-9_-]+$/u.exec(item)?.[0]===item))nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED");
+    if(values.includes("!"+current)||values.some(item=>!item.startsWith("!"))&&!values.includes(current))nodeStageFail("NODE_STAGE_PLATFORM_UNSUPPORTED");
+  }
+}
+function nodeLockClosure(pkg, lock) {
+  if (!nodeObject(pkg) || !nodeObject(lock) || ![2, 3].includes(lock.lockfileVersion) || !nodeObject(lock.packages) || !nodeObject(lock.packages[""])) nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED");
+  const root = lock.packages[""];
+  if((root.name!==undefined&&root.name!==pkg.name)||(root.version!==undefined&&root.version!==pkg.version))nodeStageFail("NODE_STAGE_LOCK_MISMATCH");
+  for (const key of nodeAllFields) if (orderedMap(nodeMeta(pkg, key)) !== orderedMap(nodeMeta(root, key))) nodeStageFail("NODE_STAGE_LOCK_MISMATCH");
+  const entries = new Map();
+  const caseFolded = new Set();
+  for (const [path, item] of Object.entries(lock.packages)) {
+    if (!path) continue;
+    const slot = nodePackageSlot(path);
+    const folded=path.toLowerCase();if(caseFolded.has(folded))nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED");caseFolded.add(folded);
+    if (!nodeObject(item) || item.link === true || !validAppVersion(item.version) ||
+        (item.name !== undefined && item.name !== slot.name) ||
+        nodeLocalSpec(item.version) || nodeLocalSpec(item.resolved)) nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED");
+    // Stage only registry-style or bundled package slots. No source URL is
+    // fetched, and no digest in the lock is claimed verified against a tarball.
+    if (item.resolved !== undefined) {
+      if(typeof item.resolved!=="string")nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED");
+      let url; try { url = new URL(item.resolved); } catch { nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED"); }
+      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED");
+    }
+    for (const field of nodeAllFields) nodeMeta(item, field);
+    entries.set(path, { path, ...slot, item });
+    if (entries.size > NODE_STAGE_LIMITS.packages) nodeStageFail("NODE_STAGE_LIMIT");
+  }
+  for (const entry of entries.values()) if (entry.parent && !entries.has(entry.parent)) nodeStageFail("NODE_STAGE_LOCK_MISMATCH");
+
+  // Resolve package slots in Node's ancestor lookup order. We verify the
+  // actual complete runtime closure represented by the lock, not a new npm
+  // resolver. Literal semver must match; range resolution remains lock-owned.
+  const resolveDependency = (from, name, spec) => {
+    let at = from;
+    for (;;) {
+      const slot = (at ? at + "/" : "") + "node_modules/" + name;
+      const target = entries.get(slot);
+      if (target) {
+        if (exactVersion(spec) && !sameVersion(spec, target.item.version)) nodeStageFail("NODE_STAGE_LOCK_MISMATCH");
+        return target;
+      }
+      if (!at) nodeStageFail("NODE_STAGE_LOCK_INCOMPLETE"); // including absent optional/peer: fail closed for this strict staging mode
+      at = entries.get(at)?.parent ?? "";
+    }
+  };
+  const visited = new Set();
+  const queue = [];
+  const enqueue = (from, item, fields) => {
+    for (const field of fields) for (const [name, spec] of Object.entries(nodeMeta(item, field))) {
+      const target = resolveDependency(from, name, spec);
+      if (!visited.has(target.path)) { visited.add(target.path); queue.push(target); }
+    }
+  };
+  enqueue("", root, nodeFields);
+  for (let index = 0; index < queue.length; index++) enqueue(queue[index].path, queue[index].item, nodeFields);
+  // A nested package requires its physical ancestor slot, and runtime
+  // closure must not accidentally include a dev-only package.
+  for (const slot of queue){if ((slot.parent && !visited.has(slot.parent)) || slot.item.dev === true)nodeStageFail("NODE_STAGE_LOCK_MISMATCH");nodePlatform(slot.item);}
+  // Remaining entries may only be complete dev-only closure, never an
+  // unexplained orphan runtime package. Stage prepared input must omit them.
+  const devSeen = new Set(), devQueue = [];
+  const enqueueDev = (from, item, fields) => {
+    for (const field of fields) for (const [name, spec] of Object.entries(nodeMeta(item, field))) {
+      const target = resolveDependency(from, name, spec);
+      if (!devSeen.has(target.path)) { devSeen.add(target.path); devQueue.push(target); }
+    }
+  };
+  enqueueDev("",root,["devDependencies"]);
+  for (let i=0; i<devQueue.length;i++) enqueueDev(devQueue[i].path,devQueue[i].item,nodeFields);
+  for (const entry of entries.values()) if (!visited.has(entry.path) && (entry.item.dev !== true || !devSeen.has(entry.path))) nodeStageFail("NODE_STAGE_LOCK_MISMATCH");
+  if (!queue.length) nodeStageFail("NODE_STAGE_LOCK_INCOMPLETE");
+  return new Map(queue.sort((a,b)=>a.path < b.path ? -1 : a.path > b.path ? 1 : 0).map(slot => [slot.path, slot]));
+}
+
+// Only explicitly selected, canonical, single-link regular file bytes are
+// read. O_NOFOLLOW on the opened descriptor, identity and post-read checks
+// avoid following a substituted final symlink or claiming a changed file.
+// An operator must not mutate the prepared tree concurrently.
+const nodeSame = (a,b) => a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+async function nodeDirectory(path) {
+  const info = await lstat(path).catch(() => nodeStageFail("NODE_STAGE_PATH"));
+  if (info.isSymbolicLink() || !info.isDirectory() || await realpath(path).catch(() => null) !== path) nodeStageFail("NODE_STAGE_PATH");
+  return info;
+}
+async function nodeRead(path, maxBytes) {
+  const before = await lstat(path).catch(() => nodeStageFail("NODE_STAGE_FILE_TYPE"));
+  if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1 || await realpath(path).catch(() => null) !== path) nodeStageFail("NODE_STAGE_FILE_TYPE");
+  if (before.size > maxBytes) nodeStageFail("NODE_STAGE_LIMIT");
+  const handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK).catch(() => nodeStageFail("NODE_STAGE_FILE_TYPE"));
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.nlink !== 1 || !nodeSame(before,info) || await realpath(path).catch(()=>null)!==path ||
+        !nodeSame(info,await lstat(path).catch(()=>nodeStageFail("NODE_STAGE_CHANGED")))) nodeStageFail("NODE_STAGE_CHANGED");
+    const buffer = Buffer.alloc(info.size + 1);
+    let at=0;
+    while (at < buffer.length) { const {bytesRead}=await handle.read(buffer,at,buffer.length-at,at); if (!bytesRead) break; at+=bytesRead; }
+    if (at!==info.size || !nodeSame(info,await handle.stat()) || await realpath(path).catch(()=>null)!==path ||
+        !nodeSame(info,await lstat(path).catch(()=>nodeStageFail("NODE_STAGE_CHANGED")))) nodeStageFail("NODE_STAGE_CHANGED");
+    return buffer.subarray(0,at);
+  } finally { await handle.close(); }
+}
+function nodeRelative(path) {
+  if (Buffer.byteLength(path)>512 || path.split("/").length>NODE_STAGE_LIMITS.depth || /[\\\r\n\0]/u.test(path)) nodeStageFail("NODE_STAGE_LIMIT");
+  safePath(".",path);
+}
+function nodeNoSecretOrNative(path) {
+  const name=posix.basename(path);
+  if (/^(?:\.env(?:\..*)?|\.npmrc|\.netrc|\.git|\.ssh|\.aws|id_rsa|id_ed25519)$/iu.test(name) ||
+      /\.(?:pem|key|p12|pfx|node|so(?:\.\d+)*|dylib|dll|exe|a|lib)$/iu.test(name)) nodeStageFail("NODE_STAGE_UNSUPPORTED_FILE");
+}
+function nodeNoNativeBytes(buffer) {
+  const peOffset=buffer.length>=64&&buffer[0]===0x4d&&buffer[1]===0x5a?buffer.readUInt32LE(60):-1;
+  if (buffer.length>=4 && (buffer.subarray(0,4).equals(Buffer.from([0x7f,0x45,0x4c,0x46])) ||
+      [0xfeedface,0xfeedfacf,0xcefaedfe,0xcffaedfe,0xcafebabe,0xbebafeca].includes(buffer.readUInt32BE(0))) ||
+      peOffset>=0&&peOffset<=buffer.length-4&&buffer.subarray(peOffset,peOffset+4).equals(Buffer.from([0x50,0x45,0,0]))) nodeStageFail("NODE_STAGE_UNSUPPORTED_FILE");
+}
+
+async function nodeDependencyContract(pkg) {
+  const ext=pkg.contract.app.extensions, dep=pkg.contract.app.dependencies?.node;
+  if (ext?.language!=="node" || !dep || pkg.contract.app.dependencies?.python) nodeStageFail("NODE_STAGE_NOT_DECLARED");
+  if(pkg.files.some(file=>file.split("/").includes("node_modules")))nodeStageFail("NODE_STAGE_PACKAGE_LOCATION");
+  const extensionDir=safePath(pkg.root,"app/"+ext.directory);await nodeDirectory(extensionDir);
+  // No bundled ancestor may shadow the staged dependency resolver.
+  for(let dir=extensionDir;within(pkg.root,dir);dir=dirname(dir)){
+    if(await lstat(join(dir,"node_modules")).catch(error=>{if(error.code!=="ENOENT")throw error;return null;}))nodeStageFail("NODE_STAGE_PACKAGE_LOCATION");
+    if(dir===pkg.root)break;
+  }
+  const packagePath="app/"+dep.package_json, lockPath="app/"+dep.lockfile;
+  const readPinned=async path=>{
+    const bytes=await nodeRead(safePath(pkg.root,path),NODE_STAGE_LIMITS.metadataBytes);
+    if (digest(bytes)!==pkg.sums.get(path)) nodeStageFail("NODE_STAGE_CHANGED");
+    return bytes;
+  };
+  const packageBytes=await readPinned(packagePath), lockBytes=await readPinned(lockPath);
+  let manifest,lock;
+  try { manifest=parseUniqueJsonInput(packageBytes).value;lock=parseUniqueJsonInput(lockBytes).value; } catch {nodeStageFail("NODE_STAGE_LOCK_UNSUPPORTED");}
+  const slots=nodeLockClosure(manifest,lock);
+  const sumsBytes=await nodeRead(join(pkg.root,"SHA256SUMS"),NODE_STAGE_LIMITS.metadataBytes);
+  const lines=sumsBytes.toString("utf8").replace(/\n$/u,"");
+  if (lines!==[...pkg.sums].map(([name,sha])=>sha+"  "+name).join("\n")) nodeStageFail("NODE_STAGE_CHANGED");
+  return {slots,identity:{contractDigest:pkg.contract.contractDigest,bundleChecksumSha256:digest(sumsBytes),packageJsonSha256:digest(packageBytes),lockSha256:digest(lockBytes),app:pkg.contract.app.name,version:pkg.contract.app.version}};
+}
+
+async function nodeList(path,limit){
+  const directory=await opendir(path);const names=[];
+  for await(const entry of directory){
+    if(names.length>=limit)nodeStageFail("NODE_STAGE_LIMIT");
+    names.push(entry.name);
+  }
+  return names.sort();
+}
+async function nodeInventory(modulesRoot, slots, { omitNpmMetadata = false, destination = null } = {}) {
+  await nodeDirectory(modulesRoot);
+  const observed=new Set(), directories=[], files=[];
+  const claimedPaths=new Set(),foldedPaths=new Set();
+  let totalBytes=0;
+  const relativeToRoot = path => {
+    const rel=relative(modulesRoot,path).split("/").join("/");
+    return rel ? "node_modules/"+rel : "node_modules";
+  };
+  const claim = path => {
+    const rel=relativeToRoot(path);nodeRelative(rel);
+    if (claimedPaths.has(rel)||foldedPaths.has(rel.toLowerCase())) nodeStageFail("NODE_STAGE_CHANGED");
+    claimedPaths.add(rel);foldedPaths.add(rel.toLowerCase());return rel;
+  };
+  const ensureOwned = path => {if (!within(modulesRoot,path)) nodeStageFail("NODE_STAGE_PATH");};
+  const enter = async path => {
+    ensureOwned(path);nodeNoSecretOrNative(path);
+    const before=await nodeDirectory(path), rel=claim(path);
+    directories.push(rel);
+    if(directories.length>NODE_STAGE_LIMITS.directories)nodeStageFail("NODE_STAGE_LIMIT");
+    if(destination)await mkdir(safePath(destination,rel),{mode:0o700});
+    return before;
+  };
+  const leave = async (path,before) => {
+    const after=await nodeDirectory(path);
+    if(!nodeSame(before,after))nodeStageFail("NODE_STAGE_CHANGED");
+  };
+  const list = path => nodeList(path,NODE_STAGE_LIMITS.files+NODE_STAGE_LIMITS.directories);
+  const verifyPackageManifest = (bytes,slot) => {
+    let value;try{value=parseUniqueJsonInput(bytes).value;}catch{nodeStageFail("NODE_STAGE_PACKAGE_INVALID");}
+    if(!nodeObject(value)||value.name!==slot.name||value.version!==slot.item.version||value.gypfile===true)nodeStageFail("NODE_STAGE_PACKAGE_MISMATCH");
+    nodePlatform(value);
+    for(const field of nodeFields)if(orderedMap(nodeMeta(value,field))!==orderedMap(nodeMeta(slot.item,field)))nodeStageFail("NODE_STAGE_PACKAGE_MISMATCH");
+  };
+  const copyFileBytes = async (path,slot=null) => {
+    ensureOwned(path);nodeNoSecretOrNative(path);
+    const rel=claim(path), before=await lstat(path).catch(()=>nodeStageFail("NODE_STAGE_FILE_TYPE"));
+    if(!before.isFile()||before.isSymbolicLink()||before.nlink!==1)nodeStageFail("NODE_STAGE_FILE_TYPE");
+    if(files.length>=NODE_STAGE_LIMITS.files || totalBytes+before.size>NODE_STAGE_LIMITS.bytes)nodeStageFail("NODE_STAGE_LIMIT");
+    const bytes=await nodeRead(path,slot?NODE_STAGE_LIMITS.metadataBytes:NODE_STAGE_LIMITS.fileBytes);
+    if(totalBytes+bytes.length>NODE_STAGE_LIMITS.bytes || bytes.length>NODE_STAGE_LIMITS.fileBytes)nodeStageFail("NODE_STAGE_LIMIT");
+    nodeNoNativeBytes(bytes);
+    if(slot)verifyPackageManifest(bytes,slot);
+    const row={path:rel,bytes:bytes.length,sha256:digest(bytes)};
+    files.push(row);totalBytes+=bytes.length;
+    if(destination)await writeFile(safePath(destination,rel),bytes,{flag:"wx",mode:0o444});
+  };
+  const walkPackageFiles = async (path,slot,top) => {
+    const before=await enter(path);
+    let manifestSeen=false;
+    for(const name of await list(path)){
+      const child=join(path,name), info=await lstat(child).catch(()=>nodeStageFail("NODE_STAGE_CHANGED"));
+      nodeNoSecretOrNative(child);
+      if(info.isSymbolicLink())nodeStageFail("NODE_STAGE_FILE_TYPE");
+      if(name==="node_modules"){
+        if(!top || !info.isDirectory())nodeStageFail("NODE_STAGE_TREE_MISMATCH");
+        await walkModuleDirectory(child);continue;
+      }
+      if(info.isDirectory())await walkPackageFiles(child,slot,false);
+      else if(info.isFile()){
+        const manifest=top && name==="package.json";
+        if(manifest)manifestSeen=true;
+        await copyFileBytes(child,manifest?slot:null);
+      } else nodeStageFail("NODE_STAGE_FILE_TYPE");
+    }
+    if(top&&!manifestSeen)nodeStageFail("NODE_STAGE_PACKAGE_MISMATCH");
+    await leave(path,before);
+  };
+  const walkPackage = async path => {
+    const rel=relativeToRoot(path), slot=slots.get(rel);
+    if(!slot||observed.has(rel))nodeStageFail("NODE_STAGE_TREE_MISMATCH");
+    observed.add(rel);await walkPackageFiles(path,slot,true);
+  };
+  const walkModuleDirectory = async path => {
+    const before=await enter(path);
+    for(const name of await list(path)){
+      const child=join(path,name),info=await lstat(child).catch(()=>nodeStageFail("NODE_STAGE_CHANGED"));
+      // Standard npm bookkeeping, never copied, traversed, opened or used.
+      // .bin contains runtime-irrelevant symlinks on normal npm installs;
+      // reject a symlink to the entire omitted directory itself.
+      if(omitNpmMetadata&&name===".bin"&&info.isDirectory()&&!info.isSymbolicLink()){await nodeDirectory(child);continue;}
+      if(omitNpmMetadata&&name===".package-lock.json"&&info.isFile()&&!info.isSymbolicLink())continue;
+      if(info.isSymbolicLink()||!info.isDirectory())nodeStageFail("NODE_STAGE_TREE_MISMATCH");
+      if(name.startsWith("@")){
+        if(!nodeName(name+"/placeholder"))nodeStageFail("NODE_STAGE_TREE_MISMATCH");
+        const scopePrefix=relativeToRoot(child)+"/";
+        if(![...slots.keys()].some(slot=>slot.startsWith(scopePrefix)))nodeStageFail("NODE_STAGE_TREE_MISMATCH");
+        const scopeBefore=await enter(child);
+        for(const scoped of await list(child))await walkPackage(join(child,scoped));
+        await leave(child,scopeBefore);
+      }else await walkPackage(child);
+    }
+    await leave(path,before);
+  };
+  await walkModuleDirectory(modulesRoot);
+  if(observed.size!==slots.size || [...slots.keys()].some(path=>!observed.has(path)))nodeStageFail("NODE_STAGE_TREE_MISMATCH");
+  directories.sort();files.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+  return {packages:[...slots.values()].map(slot=>({path:slot.path,name:slot.name,version:slot.item.version})),directories,files,totalBytes};
+}
+
+function nodeStageResult(out, pkg, record) {
+  return {ok:true,format:NODE_STAGE_SCHEMA,out,bundle:pkg.root,receipt:join(out,NODE_STAGE_RECEIPT),
+    app:record.identity.app,version:record.identity.version,packageCount:record.inventory.packages.length,fileCount:record.inventory.files.length,totalBytes:record.inventory.totalBytes,
+    receiptSha256:digest(JSON.stringify(record)+"\n"),registryIntegrity:"not-verified-from-prepared-tree",sandboxExecution:"not-run",
+    workers:{directory:safePath(pkg.root,"app/"+pkg.contract.app.extensions.directory),language:"node",enable_writes:pkg.contract.app.extensions.enable_writes??false,isolation:"auto",read_only_paths:[join(out,"node_modules")]}};
+}
+function nodeStageRecord(identity,inventory){
+  return {format:NODE_STAGE_SCHEMA,identity,inventory,registryIntegrity:"not-verified-from-prepared-tree",sandboxExecution:"not-run"};
+}
+async function verifyNodeStageForPackage(pkg,outInput) {
+  const out=resolve(outInput);await nodeDirectory(out);
+  if(pkg.root!==join(out,"bundle"))nodeStageFail("NODE_STAGE_PACKAGE_LOCATION");
+  const roots=await nodeList(out,64);
+  if(JSON.stringify(roots)!==JSON.stringify([NODE_STAGE_RECEIPT,"bundle","node_modules"].sort()))nodeStageFail("NODE_STAGE_LAYOUT");
+  await nodeDirectory(join(out,"bundle"));
+  const contract=await nodeDependencyContract(pkg);
+  const actual=await nodeInventory(join(out,"node_modules"),contract.slots);
+  const record=nodeStageRecord(contract.identity,actual);
+  const bytes=await nodeRead(join(out,NODE_STAGE_RECEIPT),NODE_STAGE_LIMITS.metadataBytes);
+  // Exact canonical generated bytes, not a self-supplied manifest schema.
+  // Any added key, altered inventory or duplicate key is a mismatch.
+  if(!bytes.equals(Buffer.from(JSON.stringify(record)+"\n")))nodeStageFail("NODE_STAGE_RECEIPT_MISMATCH");
+  return nodeStageResult(out,pkg,record);
+}
+export async function verifyNodeWorkerStage(input,out){
+  const packagePath=resolve(input);await nodeDirectory(packagePath);
+  return verifyNodeStageForPackage(await verifyPackage(packagePath),out);
+}
+export async function stageNodeWorker(input, dependencies, output){
+  const requestedPackage=resolve(input), source=resolve(dependencies), out=resolve(output);
+  await nodeDirectory(requestedPackage);await nodeDirectory(source);
+  if(basename(source)!=="node_modules")nodeStageFail("NODE_STAGE_PATH");
+  await nodeDirectory(dirname(out)); // Existing canonical parent; never create a speculative chain.
+  if(await lstat(out).catch(error=>{if(error.code!=="ENOENT")throw error;return null;}))fail("OUTPUT_EXISTS","새 worker staging 디렉터리가 필요합니다");
+  if(within(requestedPackage,source)||within(source,requestedPackage)||within(source,out)||within(out,source)||
+     within(requestedPackage,out)||within(out,requestedPackage))nodeStageFail("NODE_STAGE_PATH");
+  const pkg=await verifyPackage(requestedPackage);
+  const contract=await nodeDependencyContract(pkg);
+  // Validate and hash the prepared runtime closure BEFORE creating output.
+  const sourceInventory=await nodeInventory(source,contract.slots,{omitNpmMetadata:true});
+  await mkdir(out,{mode:0o700});
+  const ownership=await nodeDirectory(out);
+  try {
+    await installPackage(pkg.root,join(out,"bundle"));
+    const copied=await nodeInventory(source,contract.slots,{omitNpmMetadata:true,destination:out});
+    if(JSON.stringify(copied)!==JSON.stringify(sourceInventory))nodeStageFail("NODE_STAGE_CHANGED");
+    const record=nodeStageRecord(contract.identity,copied);
+    const bytes=Buffer.from(JSON.stringify(record)+"\n");
+    if(bytes.length>NODE_STAGE_LIMITS.metadataBytes)nodeStageFail("NODE_STAGE_LIMIT");
+    await writeFile(join(out,NODE_STAGE_RECEIPT),bytes,{flag:"wx",mode:0o444});
+    // Actual new immutable bundle and staged bytes independently re-read.
+    return await verifyNodeWorkerStage(join(out,"bundle"),out);
+  }catch(error){
+    const current=await lstat(out).catch(()=>null);
+    if(current?.isDirectory()&&!current.isSymbolicLink()&&current.dev===ownership.dev&&current.ino===ownership.ino&&await realpath(out).catch(()=>null)===out){
+      await rm(out,{recursive:true,force:true});
+    }
+    throw error;
+  }
+}
+
 function noSecrets(value) {
   if (typeof value === "string" && (/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/u.test(value) || /[a-zA-Z0-9+.-]+:\/\/[^\s/:]+:[^\s@]+@/u.test(value))) fail("CONFIG_SECRET", "설정의 비밀은 환경 변수로 주입하십시오");
   if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) {
@@ -331,11 +694,12 @@ function executable(program, args, cwd) {
   if (result.error || result.signal || result.status !== 0) fail("RUNTIME_MISSING", "필수 runtime 또는 격리 도구의 사전 검사 실패");
 }
 
-export async function prepareCommand({ root: input, action, config: configInput, digest: acknowledged, migration }, environment = process.env) {
+export async function prepareCommand({ root: input, action, config: configInput, digest: acknowledged, migration, workerStage }, environment = process.env) {
   if (!["check", "preflight", "init", "plan", "migrate", "serve", "health", "ready"].includes(action)) fail("BAD_ARGS", "지원하지 않는 배포 동작입니다");
   if (acknowledged !== undefined && action !== "migrate") fail("BAD_ARGS", "--digest는 migrate에만 사용할 수 있습니다");
   if (migration !== undefined && !["plan", "migrate"].includes(action)) fail("BAD_ARGS", "--migration은 plan/migrate에만 사용할 수 있습니다");
   if (action === "check" && configInput !== undefined) fail("BAD_ARGS", "check에는 --config를 지정하지 마십시오");
+  if(workerStage!==undefined&&(!["preflight","serve"].includes(action)||typeof workerStage!=="string"||!workerStage.trim()))fail("BAD_ARGS","--worker-stage는 preflight/serve에서만 지정할 수 있습니다");
   if (action !== "check" && (typeof configInput !== "string" || !configInput.trim())) fail("CONFIG_REQUIRED", "외부 운영 설정 파일을 명시하십시오");
   if (migration !== undefined && (typeof migration !== "string" || !migration.trim())) fail("BAD_ARGS", "--migration에는 파일 경로가 필요합니다");
   if (action === "migrate" && (typeof acknowledged !== "string" || !/^[a-f0-9]{64}$/u.test(acknowledged) || acknowledged.length !== 64)) fail("DIGEST_REQUIRED", "plan에서 확인한 64자리 digest를 --digest로 명시하십시오");
@@ -382,6 +746,12 @@ export async function prepareCommand({ root: input, action, config: configInput,
     if (!workerPath || !expectedPath || workerPath !== expectedPath || !(await lstat(workerPath)).isDirectory()) fail("WORKER_CONFIG", "worker 디렉터리가 이 패키지의 확장 경로와 다릅니다");
     const isolation = worker.isolation ?? "auto";
     if (!(process.platform === "linux" ? ["auto", "linux_bubblewrap"] : ["auto", "mac_sandbox"]).includes(isolation)) fail("WORKER_ISOLATION", "이 배포 도구는 완전한 OS worker 격리를 요구합니다");
+    if(workerStage!==undefined){
+      const stage=await verifyNodeStageForPackage(pkg,workerStage);
+      const paths=worker.read_only_paths;
+      if(!Array.isArray(paths)||paths.length!==1||paths[0]!==stage.workers.read_only_paths[0]||
+         worker.environment!==undefined&&(!nodeObject(worker.environment)||nodeOwn(worker.environment,"NODE_PATH")||nodeOwn(worker.environment,"NODE_OPTIONS")))nodeStageFail("NODE_STAGE_WORKER_CONFIG");
+    }
     if (["preflight", "serve"].includes(action)) {
       // Run the same relative executable/PATH resolution as the engine,
       // which runDeployment starts in the verified package root.
@@ -390,6 +760,7 @@ export async function prepareCommand({ root: input, action, config: configInput,
       executable(process.platform === "linux" ? "bwrap" : "/bin/sh", process.platform === "linux" ? ["--version"] : ["-c", "test -x /usr/bin/sandbox-exec"], pkg.root);
     }
   } else if (config.workers) fail("WORKER_CONFIG", "앱 manifest에 없는 worker는 활성화할 수 없습니다");
+  else if(workerStage!==undefined)nodeStageFail("NODE_STAGE_NOT_DECLARED");
   const args = ["service", ["plan", "migrate"].includes(action) ? "migrate" : action === "preflight" ? "check" : action, definition];
   if (action !== "preflight") args.push("--config", configPath);
   if (migration) {
@@ -436,17 +807,28 @@ export async function runDeployment(options) {
 
 function argumentsFor(args) {
   const action = args.shift(); const options = { action };
-  const keys = { "--package": "root", "--out": "out", "--config": "config", "--digest": "digest", "--migration": "migration" };
+  const keys = { "--package": "root", "--out": "out", "--config": "config", "--digest": "digest", "--migration": "migration", "--dependencies":"dependencies", "--worker-stage":"workerStage" };
   while (args.length) { const key = keys[args.shift()]; if (!key || options[key] !== undefined || !args[0] || args[0].startsWith("--")) fail("BAD_ARGS", "잘못된 배포 인자입니다"); options[key] = args.shift(); }
   if (!options.root) options.root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  if(action==="stage-node-worker"){
+    if(!options.out||!options.dependencies||[options.config,options.digest,options.migration,options.workerStage].some(value=>value!==undefined))fail("BAD_ARGS","stage-node-worker --package <bundle> --dependencies <prepared/node_modules> --out <fresh-stage>");
+    return options;
+  }
+  if(action==="verify-node-worker"){
+    if(!options.workerStage||[options.out,options.dependencies,options.config,options.digest,options.migration].some(value=>value!==undefined))fail("BAD_ARGS","verify-node-worker --package <stage/bundle> --worker-stage <stage>");
+    return options;
+  }
+  if(options.dependencies!==undefined||options.workerStage!==undefined&&!["preflight","serve"].includes(action))fail("BAD_ARGS","worker dependency stage 인자가 맞지 않습니다");
   if (action === "install" && !options.out) fail("BAD_ARGS", "install --package <bundle> --out <fresh-directory>");
   if (action === "install" && [options.config, options.digest, options.migration].some(value => value !== undefined)) fail("BAD_ARGS", "install에는 --package와 --out만 지정하십시오");
-  if (!action || (action !== "install" && options.out)) fail("BAD_ARGS", "install|check|preflight|init|plan|migrate|serve|health|ready --package <bundle> [--config <external.json>] [--digest <plan-digest>]");
+  if (!action || (action !== "install" && options.out)) fail("BAD_ARGS", "install|check|preflight|init|plan|migrate|serve|health|ready|stage-node-worker|verify-node-worker --package <bundle> [--config <external.json>] [--worker-stage <stage>] [--digest <plan-digest>]");
   return options;
 }
 if (process.argv[1] && await realpath(resolve(process.argv[1])).catch(() => "") === fileURLToPath(import.meta.url)) {
   try {
     const options = argumentsFor(process.argv.slice(2));
-    console.log(JSON.stringify(options.action === "install" ? await installPackage(options.root, options.out) : await runDeployment(options)));
+    console.log(JSON.stringify(options.action==="stage-node-worker"?await stageNodeWorker(options.root,options.dependencies,options.out):
+      options.action==="verify-node-worker"?await verifyNodeWorkerStage(options.root,options.workerStage):
+      options.action === "install" ? await installPackage(options.root, options.out) : await runDeployment(options)));
   } catch (error) { console.error(JSON.stringify({ ok: false, code: error instanceof DeployFailure ? error.code : "DEPLOY_IO", ...(error instanceof DeployFailure && error.cause ? { cause: error.cause, ...(error.engineCode ? { engineCode: error.engineCode } : {}) } : {}), message: error instanceof DeployFailure ? error.message : "배포 입출력 실패 (민감한 값은 출력하지 않음)" })); process.exitCode = 1; }
 }
