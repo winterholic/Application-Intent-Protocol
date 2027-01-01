@@ -305,19 +305,57 @@ class WorkflowStructureTest(unittest.TestCase):
                 self.assertIn("workflow_call:", trigger_block(read(file), "workflow_call"), file)
 
 
-    def test_independent_native_receipt_migration_remains_in_the_required_order_lane(self):
-        candidate = read("release-candidate.yml")
+    MANIFEST_LEGACY_MODULE = "porting.flaskbb.tests.test_post_order_manifest"
+    MANIFEST_LEGACY_RUN = "python3 -W error::ResourceWarning -m unittest " + MANIFEST_LEGACY_MODULE
+    MANIFEST_NEUTRAL_FILES = (
+        "product/tests/fixtures/ordinary-receipt-ledger/manifest.test.mjs",
+        "product/tests/fixtures/ordinary-receipt-ledger/targeted-manifest.test.mjs",
+        "product/tests/fixtures/calibration-reference/reference-designations.test.mjs",
+        "product/tests/fixtures/ordinary-receipt-ledger/review-envelope.test.mjs",
+    )
+    MANIFEST_NEUTRAL_RUN = "node --test " + " ".join(MANIFEST_NEUTRAL_FILES)
+
+    def assert_receipt_manifest_lane_separation(self, candidate, historical, verify):
         self.assertIn("uses: ./.github/workflows/flaskbb-post-order.yml",
                       job_block(candidate, "flaskbb-post-order"))
-        block = job_block(read("flaskbb-post-order.yml"), "native-order")
+        self.assertRegex(job_block(candidate, "required"), r"(?m)^\s+- flaskbb-post-order$")
+        block = job_block(historical, "native-order")
+        legacy = re.search(r"(?ms)^      - name: Verify historical source-order manifest compatibility\n(.*?)(?=^      - |\Z)", block)
+        self.assertIsNotNone(legacy)
+        self.assertEqual(legacy.group(1).rstrip(), "        run: " + self.MANIFEST_LEGACY_RUN)
+        self.assertEqual(block.count(self.MANIFEST_LEGACY_MODULE), 1)
+        # The existing legacy pure command must run on the runner's modern
+        # Python immediately after checkout, before the upstream 3.8 setup.
+        self.assertLess(block.index("Verify historical source-order manifest compatibility"), block.index("actions/setup-python@"))
+        self.assertNotIn(self.MANIFEST_LEGACY_MODULE, verify)
+        lines = verify.splitlines()
+        starts = [i for i, line in enumerate(lines) if line == "node --test \\"]
+        self.assertEqual(len(starts), 1)
+        command = []
+        for line in lines[starts[0]:]:
+            command.extend(line.strip().rstrip("\\").split())
+            if not line.endswith("\\"):
+                break
+        self.assertEqual(command[:2], ["node", "--test"])
+        self.assertFalse(any(arg.startswith("--test-name-pattern") for arg in command))
+        for path in self.MANIFEST_NEUTRAL_FILES:
+            self.assertEqual(command.count(path), 1, path)
+        # Both product Verify and the historical lane retain the exact
+        # independent neutral semantic control suite, without a name filter.
+        self.assertIn("        run: " + self.MANIFEST_NEUTRAL_RUN + "\n", block + "\n")
+
+    def test_independent_native_receipt_migration_remains_in_the_required_order_lane(self):
+        candidate = read("release-candidate.yml")
+        historical = read("flaskbb-post-order.yml")
+        self.assert_receipt_manifest_lane_separation(candidate, historical, (ROOT / "tools/verify.sh").read_text())
+        block = job_block(historical, "native-order")
         step = re.search(r"(?m)^      - name:[^\n]+\n        id: active-native-ordering\n(?:        [^\n]+\n?)*", block)
         self.assertIsNotNone(step)
         command = step.group()
         self.assertIn("run: node --test --test-concurrency=1", command)
         self.assertNotIn("continue-on-error:", command)
-        # The retired pure application-specific selector is replaced by the
-        # independent review cases below; distinct native legacy cases remain.
-        self.assertNotIn("porting.flaskbb.tests.test_post_order_manifest", block)
+        # The application-specific pure source-format compatibility check runs
+        # only in the required historical lane; native legacy cases remain.
         for legacy in ("post-order-native.test.mjs", "post-order-topic-projection.test.mjs",
                        "post-order-pointer.test.mjs", "aip-read.test.mjs"):
             self.assertEqual(command.count(f"porting/flaskbb/tests/{legacy}"), 1, legacy)
@@ -331,6 +369,26 @@ class WorkflowStructureTest(unittest.TestCase):
         for test in ("manifest.test.mjs", "targeted-manifest.test.mjs", "review-envelope.test.mjs"):
             self.assertEqual(review.group(1).count(f"product/tests/fixtures/ordinary-receipt-ledger/{test}"), 1, test)
         self.assertEqual(review.group(1).count("product/tests/fixtures/calibration-reference/reference-designations.test.mjs"), 1)
+
+    def test_receipt_manifest_lane_separation_refuses_gate_loss(self):
+        candidate = read("release-candidate.yml")
+        historical = read("flaskbb-post-order.yml")
+        verify = (ROOT / "tools/verify.sh").read_text()
+        self.assert_receipt_manifest_lane_separation(candidate, historical, verify)
+        legacy = "        run: " + self.MANIFEST_LEGACY_RUN
+        controls = (
+            (candidate.replace("      - flaskbb-post-order\n", ""), historical, verify),
+            (candidate.replace("uses: ./.github/workflows/flaskbb-post-order.yml", "uses: ./.github/workflows/flaskbb-parity.yml"), historical, verify),
+            (candidate, historical.replace(legacy, legacy + " -k one"), verify),
+            (candidate, historical.replace(legacy, "        if: false\n" + legacy), verify),
+            (candidate, historical.replace(legacy, "        continue-on-error: true\n" + legacy), verify),
+            (candidate, historical.replace(legacy, "        run: echo skipped"), verify),
+            (candidate, historical, verify.replace(self.MANIFEST_NEUTRAL_FILES[-1], "product/tests/final17-t1-probes.test.mjs")),
+            (candidate, historical, verify + "\n" + self.MANIFEST_LEGACY_RUN),
+        )
+        for index, control in enumerate(controls):
+            with self.subTest(control=index), self.assertRaises(AssertionError):
+                self.assert_receipt_manifest_lane_separation(*control)
 
     def test_tag_publication_requires_both_fixed_sha_workflows_before_publish_output(self):
         block = job_block(read("release.yml"), "verify")

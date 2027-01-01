@@ -40,6 +40,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      # This is the historical source-format and exact command compatibility lane,
+      # not the independent product manifest check. Keep all legacy assertions.
+      - name: Verify historical source-order manifest compatibility
+        run: python3 -W error::ResourceWarning -m unittest porting.flaskbb.tests.test_post_order_manifest
       - name: Verify command evidence recorder with standard-library tests
         id: record-command-tests
         env:

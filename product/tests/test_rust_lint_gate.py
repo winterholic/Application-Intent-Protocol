@@ -222,6 +222,11 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
         self.assertIn("prototype/tests/sdk-package.test.mjs", node_calls[0])
         # 문서 ```aip 예제 검사는 위에서 빌드한 target/debug/aip로 도는 Verify의 node 단계에 있어야 한다. 빠지면 예제가 낡아도 CI가 모른다.
         self.assertIn("product/tests/doc-aip-examples.test.mjs", node_calls[0])
+        for neutral in ("product/tests/fixtures/ordinary-receipt-ledger/manifest.test.mjs",
+                        "product/tests/fixtures/ordinary-receipt-ledger/targeted-manifest.test.mjs",
+                        "product/tests/fixtures/calibration-reference/reference-designations.test.mjs",
+                        "product/tests/fixtures/ordinary-receipt-ledger/review-envelope.test.mjs"):
+            self.assertEqual(node_calls[0].count(neutral), 1, neutral)
         self.assertEqual(node_calls[1], ["node", "--test", "--test-name-pattern=^(a transition the caller may not make|a create the caller may not make)",
                                          "product/tests/policy-residual-paths.test.mjs"])
         self.assertIn(["prototype-binary", "target/debug/aip-prototype"], calls)
