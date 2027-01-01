@@ -15,6 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { requireTestDatabase } from "../test-support/postgres-guard.mjs";
+import { waitForServiceStart, stopServiceProcess } from "./service-process.mjs";
 
 const productDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoDir = resolve(productDir, "..");
@@ -82,92 +83,21 @@ function tokenFor(jwk, privateKey) {
   return `${unsigned}.${sign("RSA-SHA256", Buffer.from(unsigned), privateKey).toString("base64url")}`;
 }
 
-function validListenAddress(address) {
-  const match = typeof address === "string" ? /^127\.0\.0\.1:([0-9]+)$/u.exec(address) : null;
-  return Boolean(match && match[0] === address && Number(match[1]) >= 1 && Number(match[1]) <= 65535);
-}
-
 export async function startService(binary, appPath, configPath, stage, {ownedChildren, spawnProcess = spawn, stopProcess = stopService} = {}) {
   const child = spawnProcess(binary, ["service", "serve", appPath, "--config", configPath], { cwd: repoDir, env: childEnv(), stdio: ["ignore", "pipe", "pipe"] });
   ownedChildren?.add(child);
-  let output = "";
-  let errors = "";
-  child.stderr.setEncoding("utf8");
-  child.stderr.on("data", chunk => { errors = (errors + chunk).slice(-4096); });
-  child.stdout.setEncoding("utf8");
-  const outcome = await new Promise(resolveOutcome => {
-    let settled = false;
-    let refusal;
-    const finish = result => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      output = "";
-      resolveOutcome(result);
-    };
-    const timer = setTimeout(() => finish({ started: false, code: "START_TIMEOUT", errors: errors.slice(-400) }), 20_000);
-    child.stdout.on("data", chunk => {
-      if (settled || refusal) return;
-      const newline = chunk.indexOf("\n");
-      const part = newline < 0 ? chunk : chunk.slice(0, newline);
-      if (output.length + part.length > 65_536) {
-        finish({ started: false, code: "BAD_OUTPUT" });
-        return;
-      }
-      output += part;
-      if (newline < 0) return;
-      try {
-        const line = JSON.parse(output);
-        if (line?.ok === true && line.event === "listening") {
-          finish(validListenAddress(line.address) ? { started: true, address: line.address } : { started: false, code: "BAD_OUTPUT" });
-        } else {
-          // Wait for close so the refusal's final stderr diagnostics are drained.
-          refusal = { started: false, code: typeof line?.code === "string" ? line.code : "UNKNOWN", line };
-          output = "";
-        }
-      } catch {
-        finish({ started: false, code: "BAD_OUTPUT" });
-      }
-    });
-    child.once("error", () => finish({ started: false, code: "SPAWN_FAILED" }));
-    child.once("close", () => finish({ ...(refusal ?? { started: false, code: output.trim() ? "BAD_OUTPUT" : "EXITED_WITHOUT_OUTPUT" }), errors: errors.slice(-400) }));
-  });
+  const outcome = await waitForServiceStart(child);
   if (!outcome.started) {
-    // A failed spawn with no PID has no process to signal or reap.
     if (outcome.code !== "SPAWN_FAILED" || child.pid !== undefined) await stopProcess(child);
     ownedChildren?.delete(child);
   }
-  return { child, ...outcome, stage };
+  // Preserve the existing upgrade result shape for successful starts.
+  return outcome.started ? {child,started:true,address:outcome.address,stage} : {child,...outcome,stage};
 }
 
 async function stopService(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  await new Promise((resolveStop, rejectStop) => {
-    let timer;
-    let settled = false;
-    const finish = error => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      child.off("exit", onExit);
-      child.off("error", onError);
-      if (error) rejectStop(error);
-      else resolveStop();
-    };
-    const onExit = () => finish();
-    const onError = () => finish(new DrillFailure("cleanup-service", "cannot signal owned service"));
-    child.once("exit", onExit);
-    child.once("error", onError);
-    const signal = name => {
-      try { child.kill(name); }
-      catch { onError(); }
-    };
-    timer = setTimeout(() => {
-      timer = setTimeout(() => finish(new DrillFailure("cleanup-service", "owned service did not exit after SIGKILL")), 5_000);
-      signal("SIGKILL");
-    }, 5_000);
-    signal("SIGTERM");
-  });
+  try { await stopServiceProcess(child); }
+  catch (error) { throw new DrillFailure("cleanup-service", error.message); }
 }
 
 export async function stopOwnedService(ownedChildren, child, stop = stopService) {

@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.."
 portable_node_tests=(
   spikes/spike-v6-transport/client/wire-json.test.ts
   product/tests/sdk-relocation.test.mjs
+  product/tests/service-process.test.mjs
   spikes/spike-v6-transport/client/json-validation.test.ts
   spikes/spike-v6-transport/client/websocket.test.ts
   spikes/spike-v5-sdk/sdk/cache.test.ts

@@ -69,6 +69,7 @@ add fast capability-audit "node plan-docs/backend-capability/checklist-progress.
 add fast product-standard-audit "node tools/audit-product-standard.mjs --self-test --json"
 add fast benchmark-s08-controls "node tools/benchmark_kit/pilots/s08/acceptance.mjs --self-test"
 add fast sdk-relocation "node --test product/tests/sdk-relocation.test.mjs"
+add fast verification-service-lifecycle "node --test product/tests/service-process.test.mjs product/tests/upgrade-drill.test.mjs"
 add fast author-loop-arguments "node --test product/tests/author-loop-arguments.test.mjs"
 add fast template-contract "node --test product/tests/template-contract.test.mjs product/tests/template-lock.test.mjs product/tests/templates-variable.test.mjs"
 add fast app-packaging-contract "node --test product/tests/app-package.test.mjs product/tests/app-manifest.test.mjs product/tests/app-deploy.test.mjs"

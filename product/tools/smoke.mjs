@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { requireTestDatabase } from "../test-support/postgres-guard.mjs";
 import { releaseConfig, workspaceVersion } from "./version.mjs";
+import { waitForServiceStart, stopServiceProcess } from "./service-process.mjs";
 
 const productDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoDir = resolve(productDir, "..");
@@ -148,72 +149,24 @@ async function writeConfig(directory, schema, wire, jwksPath, worker, extensionD
   return configPath;
 }
 
-function parseJsonLine(line, stage) {
-  try {
-    return JSON.parse(line);
-  } catch {
-    throw new SmokeFailure(stage, "BAD_SERVER_OUTPUT", "서비스가 기동 결과 JSON을 반환하지 않았습니다");
-  }
-}
-
 async function startService(binary, appPath, configPath) {
   const child = spawn(binary, ["service", "serve", appPath, "--config", configPath], {
     cwd: repoDir,
     env: childEnv(),
     stdio: ["ignore", "pipe", "pipe"],
   });
-  let output = "";
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  const listening = new Promise((resolveListening, rejectListening) => {
-    const timeout = setTimeout(() => rejectListening(new SmokeFailure("serve", "START_TIMEOUT", "서비스 기동 시간이 초과됐습니다")), 15_000);
-    const fail = (error) => {
-      clearTimeout(timeout);
-      rejectListening(error);
-    };
-    child.once("error", () => fail(new SmokeFailure("serve", "COMMAND_START", "서비스 실행 파일을 시작하지 못했습니다")));
-    child.once("exit", (code) => {
-      if (output.trim()) {
-        const firstLine = output.split(/\r?\n/u)[0];
-        const payload = parseJsonLine(firstLine, "serve");
-        if (payload?.ok === true && payload.event === "listening") return;
-        fail(new SmokeFailure("serve", payload?.code ?? "SERVER_EXITED", "서비스가 수신 대기 전에 종료됐습니다", code ?? undefined));
-      } else {
-        fail(new SmokeFailure("serve", "SERVER_EXITED", "서비스가 수신 대기 전에 종료됐습니다", code ?? undefined));
-      }
-    });
-    child.stdout.on("data", (chunk) => {
-      output += chunk;
-      const newline = output.indexOf("\n");
-      if (newline < 0) return;
-      clearTimeout(timeout);
-      const firstLine = output.slice(0, newline).trim();
-      const payload = parseJsonLine(firstLine, "serve");
-      if (payload?.ok !== true || payload.event !== "listening" || typeof payload.address !== "string") {
-        fail(new SmokeFailure("serve", payload?.code ?? "SERVER_START_FAILED", "서비스가 수신 대기를 시작하지 못했습니다"));
-        return;
-      }
-      resolveListening({ child, address: payload.address });
-    });
-  });
-  try {
-    return await listening;
-  } catch (error) {
-    await stopService(child);
-    throw error;
-  }
+  const outcome = await waitForServiceStart(child, {timeoutMs:15_000});
+  if (outcome.started) return {child,address:outcome.address};
+  await stopService(child);
+  const code = outcome.code === "SPAWN_FAILED" ? "COMMAND_START" :
+    outcome.code === "BAD_OUTPUT" ? "BAD_SERVER_OUTPUT" :
+    outcome.code === "EXITED_WITHOUT_OUTPUT" ? "SERVER_EXITED" : outcome.code;
+  throw new SmokeFailure("serve", code, "서비스가 수신 대기를 시작하지 못했습니다");
 }
 
 async function stopService(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  await new Promise((resolveStop) => {
-    const timeout = setTimeout(() => child.kill("SIGKILL"), 5_000);
-    child.once("exit", () => {
-      clearTimeout(timeout);
-      resolveStop();
-    });
-    child.kill("SIGTERM");
-  });
+  try { await stopServiceProcess(child); }
+  catch { throw new SmokeFailure("cleanup", "SERVICE_CLEANUP_FAILED", "smoke 서비스 종료를 확인하지 못했습니다"); }
 }
 
 function makeSmokeConsumer(wire) {
@@ -397,15 +350,23 @@ async function runWire({ binary, wire, workRoot, tarball, worker, extensionDir, 
     failure = error;
     throw error;
   } finally {
-    if (server) await stopService(server.child);
+    let stopFailure;
+    if (server) {
+      try { await stopService(server.child); }
+      catch (error) { stopFailure = error; }
+    }
     if (ownsSchema) {
       try {
         run("psql", ["-X", "-v", "ON_ERROR_STOP=1", "--dbname", testDatabase, "-c", `DROP SCHEMA ${schema} CASCADE`], "cleanup");
         ownsSchema = false;
       } catch {
-        if (failure) failure.message = `${failure.message}; smoke가 소유한 임시 schema cleanup도 실패했습니다`;
+        if (failure || stopFailure) (failure ?? stopFailure).message += "; smoke가 소유한 임시 schema cleanup도 실패했습니다";
         else throw new SmokeFailure("cleanup", "SCHEMA_CLEANUP_FAILED", "smoke가 소유한 임시 schema를 정리하지 못했습니다");
       }
+    }
+    if (stopFailure) {
+      if (failure) failure.message += "; smoke 서비스 종료 확인도 실패했습니다";
+      else throw stopFailure;
     }
   }
 }
