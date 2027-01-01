@@ -368,3 +368,53 @@ recovered official pinned toolchain has no existing compiled target cache.
 Another root-coordinated quiet build lease is required, and default-off
 cannot be inferred from the feature-on success or independently linked
 old baseline. No production change or main/release action.
+
+### Actual same-source default-off and complete three-binary portable gate
+
+Root allocated one exclusive pinned incremental build after recovery, from
+local clean evidence-only detached 673898ca7fc707d80116d95f666d7dc217976917
+(tree 06e161cfc06329ad64eba10ba82d0625800740a0, byte-identical remote
+c290227673f93d05be81b492bd6917d1eb72ad89 evidence tree). Diff from exact
+feature-on product source1fccbdce contains only this evidence and two
+manual test scripts. Actual `cargo build --locked --offline -j 1 -p aip-cli
+--no-default-features` with official Rust/Cargo1.101.0, shared target,
+watchdog >=500MiB /tmp and >=350MiB workspace. Exit0, watchdog0, 56.49s;
+post-link /tmp1.6GB and workspace2.3GB. Actual exact immutable separate
+binary SHA256 d702eb0b089df5f29fde6f9673d747f81ef3a36596376c8fea5d315e23f0529d,
+Library libfile_06c46f00b22c8191857decdbdc3eb967, actual aip1.0.0.
+Build/source/disk logs SHA256 respectively
+841e5b200405ac0a80594872823b39f36a166631d3c0939b820106b72f7839ab,
+e4e1f67d2217b7cbb6f7266e94435a41704b45cea64835f3beafd25c7e16370f,
+eb512da70e5647dba69d54495b66462a8095202a231fae11fc4e2f0c4d58955a.
+Raw archive SHA256 66138985d330c6104c78a4f931b4ec022b01006efb38ba1f5f9c80ac2a27d4d1,
+Library libfile_9372531237d481919ec3d870d95e97d3.
+
+Actual focused `prospective-storage-contract-baseline.py` complete phase,
+three exact checksum-pinned executables old b1fa..., explicit default-off
+d702..., feature-on e2bf..., exit0 PASS: default-off and baseline refuse
+new namespaced storage through all five authoring forms, old actual
+`Scalar.Id` operation and resource/enum collision outputs unchanged,
+feature-on five-form canonical facts through both wires and nine explicit
+negative controls retained. Raw SHA256
+630b5482af56e99a240980ff051a20f0d9a086f84b6e1eb12ff354b494520d57,
+Library libfile_3ccc46cc9bc08191bd334f3a1584033f. Cargo released before
+full comparator.
+
+Actual complete `prospective-storage-old-corpus-differential.py` phase,
+three exact binaries and existing 182 legacy/canonical pinned definitions,
+2 wires, 7 gen/catalog modes, 2 old-vs-new pairs each, one CLI worker
+nice19 workspace TMPDIR, no provider/database or Cargo: exit0,
+**5096/5096 exact pair comparisons and 9828 pin checks, zero failed commands
+and zero byte/pin mismatches**. Actual wall99.28s. Raw log SHA256
+6071a95362ea21d2be88e1e162362ba01d0325d5bd40020c2e59cd1fa2d50c5d,
+Library libfile_99f229e307d88191af7d95d24754fe27. This supersedes the
+previous NOT_RUN gate while retaining the initial partial interrupted
+attempt and separately verified feature-on result.
+
+The candidate remains **private and default OFF**. This proves old
+portable pinned artifacts and explicit disabled type refusal, not exact
+full old native regression, installed new-type SDK strict typing,
+public format/semantic ratification, Float signed-zero policy, migration,
+adoption, MySQL, unsupported combinations, full RC or release readiness.
+Feature-on fresh managed ordinary native2/2 remains separately scoped.
+No production merge or acceptance status upgrade.
