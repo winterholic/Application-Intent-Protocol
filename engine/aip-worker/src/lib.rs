@@ -10,6 +10,7 @@ pub use isolation::{Isolation, WorkerLaunchConfig};
 pub mod capability;
 pub mod external;
 pub mod host;
+pub mod local_operation;
 pub mod outbox;
 mod stream;
 pub mod write;
