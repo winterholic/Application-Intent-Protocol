@@ -28,8 +28,15 @@ for(const wire of ["decimal","safe"])test("ordinary historical inspection revisi
   const evidence=()=>JSON.parse(f.sql("SELECT COALESCE(json_agg(json_build_array(i.id::text,i.specimen,i.result,r.id::text,r.revision,r.instructions) ORDER BY i.id),'[]'::json) FROM ${S}.specimen_inspection i JOIN ${S}.method_revision r ON r.id=i.procedure_id"));
   const readQuery={read:"SpecimenInspection",select:["id","specimen","result",{procedure:{select:["id","revision","instructions"]}}],sort:[{field:"id",dir:"asc"}],limit:10};
   const readRows=async()=>{const rows=(await client.read(readQuery)).rows;return rows.map(x=>[canonical(x.id),x.specimen,x.result,canonical(x.procedure.id),x.procedure.revision,x.procedure.instructions]);};
+  const readPython=()=>pythonRun(f,`
+rows=binding.read_specimen_inspection(client,json.loads(os.environ["QUERY"]))
+kind=int if binding.ID_WIRE=="safe-number-v13" else str
+for row in rows:
+ assert type(row["id"]) is kind and type(row["procedure"]["id"]) is kind
+print(json.dumps([[str(row["id"]),row["specimen"],row["result"],str(row["procedure"]["id"]),row["procedure"]["revision"],row["procedure"]["instructions"]] for row in rows]))
+`,{token:"clerk",env:{QUERY:JSON.stringify(readQuery)}});
   assert.deepEqual(state(),{revisions:[],inspections:[],keys:[],audits:0});
-  assert.equal(f.sql("SELECT count(*) FROM pg_constraint WHERE conrelid='${S}.specimen_inspection'::regclass AND confrelid='${S}.method_revision'::regclass AND contype='f'"),"1");
+  assert.equal(f.sql("SELECT count(*) FROM pg_constraint WHERE conrelid='${S}.specimen_inspection'::regclass AND confrelid='${S}.method_revision'::regclass AND contype='f' AND convalidated AND conkey=ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid='${S}.specimen_inspection'::regclass AND attname='procedure_id')] AND confkey=ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid='${S}.method_revision'::regclass AND attname='id')]"),"1");
   assert.equal(f.sql("SELECT count(*) FROM pg_index i WHERE i.indrelid='${S}.method_revision'::regclass AND i.indisunique AND NOT i.indisprimary AND (SELECT array_agg(a.attname::text ORDER BY k.n) FROM unnest(i.indkey::smallint[]) WITH ORDINALITY k(attnum,n) JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.attnum)=ARRAY['method_id','revision']"),"1");
 
   // Independently seeded methods use a local unique revision-number namespace.
@@ -44,7 +51,7 @@ print(json.dumps({"id":r["created"][0]["id"]}))
 `,{token:"clerk",env:{VALUES:JSON.stringify(firstValues)}}).id;
   canonical(first);
   const beforePublish=[[String(first),"specimen-A","dry surface clear",String(v1),1,"observe dry surface"]];
-  assert.deepEqual(evidence(),beforePublish);assert.deepEqual(await readRows(),beforePublish);
+  assert.deepEqual(evidence(),beforePublish);assert.deepEqual(await readRows(),beforePublish);assert.deepEqual(readPython(),beforePublish);
 
   // Publication creates a fresh row, not an overwrite. Same ordinal in an
   // independent method must be valid; a duplicate within one method must fail.
@@ -57,7 +64,7 @@ print(json.dumps({"id":r["created"][0]["id"]}))
   assert.deepEqual(published.inspections,[[String(first),String(v1),"specimen-A","dry surface clear"],[String(second),String(v2),"specimen-B","wet surface clear"]]);
   assert.deepEqual(published.keys,["inspection-first","inspection-second","method-one","method-two","other-method"]);assert.equal(published.audits,5);
   const afterPublication=[...beforePublish,[String(second),"specimen-B","wet surface clear",String(v2),2,"observe wet surface"]];
-  assert.deepEqual(evidence(),afterPublication);assert.deepEqual(await readRows(),afterPublication);
+  assert.deepEqual(evidence(),afterPublication);assert.deepEqual(await readRows(),afterPublication);assert.deepEqual(readPython(),afterPublication);
 
   // Same-method duplicate and a late invalid publication both leave physical
   // state and receipts unchanged. Reuse the rejected key with a corrected
@@ -74,7 +81,7 @@ print(json.dumps({"id":r["created"][0]["id"]}))
   assert.deepEqual(final.inspections,[[String(first),String(v1),"specimen-A","dry surface confirmed"],published.inspections[1]]);
   assert.deepEqual(final.keys,[...published.keys,"amend-and-publish"].sort());assert.equal(final.audits,7);
   const expected=[[String(first),"specimen-A","dry surface confirmed",String(v1),1,"observe dry surface"],afterPublication[1]];
-  assert.deepEqual(evidence(),expected);assert.deepEqual(await readRows(),expected);
+  assert.deepEqual(evidence(),expected);assert.deepEqual(await readRows(),expected);assert.deepEqual(readPython(),expected);
 
   // Real restart, both durable receipts, current nested projection from
   // historical FK, and no replay of an obsolete specimen value.
