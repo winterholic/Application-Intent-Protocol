@@ -219,10 +219,24 @@ for(const [helper,request] of [
  [aggregateInteger,{get aggregate(){accessed++;return fixed.aggregate;}}]
 ]) await assert.rejects(helper(c,request),{code:"WIRE.BAD_VALUE"});
 assert.equal(accessed,0);assert.deepEqual(calls,[]);
+// Match the existing SDK encoder's refusal of a serialization hook even
+// when that own property is nonenumerable. A structural SDK adapter must
+// not receive it from the generated local helper either.
+let delegated=0;
+const structural={aggregate(){delegated++;return Promise.resolve(2);}};
+for(const request of [
+ Object.defineProperty({...fixed},"toJSON",{get(){accessed++;return ()=>fixed;}}),
+ Object.defineProperty({...fixed},"toJSON",{value(){accessed++;return fixed;}})
+]){
+ await assert.rejects(aggregateInteger(structural,request),{code:"WIRE.BAD_VALUE"});
+ await assert.rejects(aggregateInteger(c,request),{code:"WIRE.BAD_VALUE"});
+}
+assert.equal(accessed,0);assert.equal(delegated,0);assert.deepEqual(calls,[]);
 const count={aggregate:"Report.countByInput",input:{siteId,gaugeId:contract.idWire==="safe-number-v13"?1:"1",minimum:2,note:null},filter:[]};
 for(const [request,query] of [
  [fixed,{...fixed,input:{}}], [{...fixed,input:undefined,filter:undefined},{...fixed,input:{}}],
- [{...fixed,input:{}},{...fixed,input:{}}], [raw,{...raw,input:{}}], [count,count]
+ [{...fixed,input:{}},{...fixed,input:{}}], [raw,{...raw,input:{}}], [count,count],
+ [Object.defineProperty({...fixed},"toJSON",{value:"metadata"}),{...fixed,input:{}}]
 ]){
  assert.equal(await aggregateInteger(c,request),2);
  assert.deepEqual(calls.at(-1),["/read",{query}]);
@@ -231,7 +245,7 @@ assert.equal(await aggregateDecimal(c,{...amount,filter:[]}),"2.50");
 assert.deepEqual(calls.at(-1),["/read",{query:{...amount,filter:[]}}]);
 assert.equal(await c.aggregate({...fixed,limti:1}),2);
 assert.deepEqual(calls.at(-1),["/read",{query:{...fixed,input:{}}}]);
-assert.equal(calls.filter(([path])=>path==="/read").length,7);
+assert.equal(calls.filter(([path])=>path==="/read").length,8);
 `;
   writeFileSync(join(dir,"request-runtime.ts"),ts);
   ok(invoke("node",["request-runtime.ts"],dir));
