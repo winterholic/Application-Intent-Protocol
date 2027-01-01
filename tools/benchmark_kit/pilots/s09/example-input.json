@@ -1,0 +1,186 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "case_id": "stream",
+      "phase": "initial",
+      "operations": [
+        {
+          "request_id": "create",
+          "kind": "create",
+          "draft_id": "d",
+          "prompt": "Specimen audio",
+          "budget": 4
+        },
+        {
+          "request_id": "first",
+          "kind": "advance",
+          "draft_id": "d",
+          "steps": 2
+        },
+        {
+          "request_id": "partial",
+          "kind": "events",
+          "draft_id": "d"
+        },
+        {
+          "request_id": "finish",
+          "kind": "advance",
+          "draft_id": "d",
+          "steps": 9
+        },
+        {
+          "request_id": "final",
+          "kind": "events",
+          "draft_id": "d"
+        },
+        {
+          "request_id": "again",
+          "kind": "create",
+          "draft_id": "d",
+          "prompt": "Specimen audio",
+          "budget": 4
+        },
+        {
+          "request_id": "cancel",
+          "kind": "cancel",
+          "draft_id": "d"
+        },
+        {
+          "request_id": "unsupported",
+          "kind": "configure",
+          "model": "detailed"
+        }
+      ]
+    },
+    {
+      "case_id": "models",
+      "phase": "change1",
+      "operations": [
+        {
+          "request_id": "a",
+          "kind": "create",
+          "draft_id": "a",
+          "prompt": "Specimen audio",
+          "budget": 4
+        },
+        {
+          "request_id": "switch",
+          "kind": "configure",
+          "model": "detailed"
+        },
+        {
+          "request_id": "b",
+          "kind": "create",
+          "draft_id": "b",
+          "prompt": "Specimen audio",
+          "budget": 4
+        },
+        {
+          "request_id": "finishA",
+          "kind": "advance",
+          "draft_id": "a",
+          "steps": 10
+        },
+        {
+          "request_id": "finishB",
+          "kind": "advance",
+          "draft_id": "b",
+          "steps": 10
+        },
+        {
+          "request_id": "readA",
+          "kind": "events",
+          "draft_id": "a"
+        },
+        {
+          "request_id": "readB",
+          "kind": "events",
+          "draft_id": "b"
+        },
+        {
+          "request_id": "again",
+          "kind": "create",
+          "draft_id": "a",
+          "prompt": "Specimen audio",
+          "budget": 4
+        },
+        {
+          "request_id": "conflict",
+          "kind": "create",
+          "draft_id": "a",
+          "prompt": "changed",
+          "budget": 4
+        }
+      ]
+    },
+    {
+      "case_id": "cancel",
+      "phase": "change2",
+      "operations": [
+        {
+          "request_id": "switch",
+          "kind": "configure",
+          "model": "detailed"
+        },
+        {
+          "request_id": "create",
+          "kind": "create",
+          "draft_id": "d",
+          "prompt": "Specimen audio",
+          "budget": 8
+        },
+        {
+          "request_id": "partial",
+          "kind": "advance",
+          "draft_id": "d",
+          "steps": 2
+        },
+        {
+          "request_id": "cancel",
+          "kind": "cancel",
+          "draft_id": "d"
+        },
+        {
+          "request_id": "later",
+          "kind": "advance",
+          "draft_id": "d",
+          "steps": 8
+        },
+        {
+          "request_id": "read",
+          "kind": "events",
+          "draft_id": "d"
+        },
+        {
+          "request_id": "again",
+          "kind": "cancel",
+          "draft_id": "d"
+        },
+        {
+          "request_id": "short",
+          "kind": "create",
+          "draft_id": "s",
+          "prompt": "Specimen audio",
+          "budget": 1
+        },
+        {
+          "request_id": "exhaust",
+          "kind": "advance",
+          "draft_id": "s",
+          "steps": 8
+        },
+        {
+          "request_id": "ended",
+          "kind": "cancel",
+          "draft_id": "s"
+        },
+        {
+          "request_id": "missing",
+          "kind": "read",
+          "draft_id": "missing"
+        }
+      ]
+    }
+  ]
+}
