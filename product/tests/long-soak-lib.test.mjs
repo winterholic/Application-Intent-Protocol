@@ -160,3 +160,56 @@ test("statistics: percentile, growth and slope", () => {
   const points = Array.from({ length: 30 }, (_, i) => ({ tS: i * 60, v: 1000 + i * 25 }));
   assert.ok(Math.abs(slopePerMinute(points) - 25) < 1e-9);
 });
+
+test("full mode requires measured latency and job settlement percentiles", () => {
+  const invalid = [undefined, null, { n: 19, p99: 99999 }, { n: 0, p99: 0 }, { n: 20.5, p99: 0 }, { n: 20, p99: null }, { n: 20, p99: NaN }, { n: 20, p99: Infinity }, { n: 20, p99: -1 }];
+  for (const kind of Object.keys(profile.bounds.latencyP99Ms)) {
+    for (const value of invalid) {
+      const run = passingRun();
+      run.latency[kind] = value;
+      assert.deepEqual(failing(run), [`latency_p99_${kind}`], `${kind} must have measured evidence`);
+    }
+  }
+  for (const value of invalid) {
+    const run = passingRun();
+    run.jobs.settle = value;
+    assert.deepEqual(failing(run), ["job_settle_latency_p99"]);
+  }
+  const run = passingRun();
+  for (const [kind, bound] of Object.entries(profile.bounds.latencyP99Ms)) run.latency[kind] = { n: 20, p99: bound };
+  run.jobs.settle = { n: 20, p99: profile.bounds.jobSettleP99Ms };
+  assert.deepEqual(failing(run), []);
+});
+
+test("full mode requires sufficient finite uninterrupted instance trend measurements", () => {
+  for (const name of ["A", "C"]) {
+    const missing = passingRun();
+    missing.samples.forEach((s) => { delete s.instances[name]; });
+    assert.deepEqual(failing(missing), [`rss_growth_instance_${name}`, `fd_growth_instance_${name}`]);
+    const short = passingRun();
+    short.samples.forEach((s, i) => { if (i >= 24) s.instances[name].up = false; });
+    assert.deepEqual(failing(short), [`rss_growth_instance_${name}`, `fd_growth_instance_${name}`]);
+    for (const value of [null, undefined, NaN, Infinity, -1]) {
+      for (const [field, checkName] of [["rssKiB", "rss"], ["fds", "fd"]]) {
+        const corrupt = passingRun();
+        corrupt.samples[30].instances[name][field] = value;
+        assert.deepEqual(failing(corrupt), [`${checkName}_growth_instance_${name}`]);
+      }
+    }
+  }
+});
+
+test("self-test retains short-window evidence exemptions and full mode retains optional restarted segments", () => {
+  const run = passingRun();
+  run.config.mode = "self-test";
+  run.profile = PROFILES.selfTest;
+  run.config.durationS = run.config.elapsedS = 300;
+  run.latency = {};
+  run.jobs.settle = null;
+  run.samples.forEach((s) => { delete s.instances.A; delete s.instances.C; });
+  assert.deepEqual(failing(run), []);
+  const full = passingRun();
+  full.segments = { 1: [{ sinceStartS: 300, rssKiB: 80000 }] };
+  full.harnessRss = undefined;
+  assert.deepEqual(failing(full), []);
+});

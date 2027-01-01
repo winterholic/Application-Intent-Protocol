@@ -111,21 +111,31 @@ export function evaluate(r) {
   checks.push(check("tolerated_retryable_outcomes_bounded", toleratedRatio <= b.toleratedRatio, `${r.attempts.tolerated}/${r.attempts.total} attempts ended WIRE.CONFLICT and were retried (${round(toleratedRatio * 100, 3)}%, bound ${b.toleratedRatio * 100}%)`));
   checks.push(check("tenant_isolation_held", r.attempts.isolationViolations === 0, `${r.attempts.isolationViolations} reads returned a row of another principal or a wrong row count`));
 
+  // All latency lanes and job settlement are exercised in full mode. The short self-test may lack enough samples.
+  const fullEvidence = r.config.mode === "full";
+  const measured = (s) => s && Number.isSafeInteger(s.n) && s.n >= 20 && Number.isFinite(s.p99) && s.p99 >= 0;
+  const latencyOk = (s, bound) => fullEvidence ? measured(s) && s.p99 <= bound : !s || s.n < 20 || s.p99 <= bound;
+  const latencyDetail = (s, detail) => fullEvidence && !measured(s) ? `insufficient full-mode evidence (requires at least 20 samples and finite nonnegative p99): ${detail}` : detail;
   for (const [kind, limit] of Object.entries(b.latencyP99Ms)) {
     const s = r.latency[kind];
-    checks.push(check(`latency_p99_${kind}`, !s || s.n < 20 || s.p99 <= limit, s ? `n=${s.n} p50=${round(s.p50)} p95=${round(s.p95)} p99=${round(s.p99)} ms (bound ${limit} ms, steady state outside fault windows)` : "no samples"));
+    checks.push(check(`latency_p99_${kind}`, latencyOk(s, limit), latencyDetail(s, s ? `n=${s.n} p50=${round(s.p50)} p95=${round(s.p95)} p99=${round(s.p99)} ms (bound ${limit} ms, steady state outside fault windows)` : "no samples")));
     const t = r.latencyTrend[kind];
     if (t && t.firstN >= 50 && t.lastN >= 50) {
       checks.push(check(`latency_no_drift_${kind}`, t.lastP50 <= t.firstP50 * b.latencyTrendFactor + b.latencyTrendSlackMs,
         `p50 first third ${round(t.firstP50)} ms, last third ${round(t.lastP50)} ms (bound ${b.latencyTrendFactor}x + ${b.latencyTrendSlackMs} ms)`));
     }
   }
-  checks.push(check("job_settle_latency_p99", !r.jobs.settle || r.jobs.settle.n < 20 || r.jobs.settle.p99 <= b.jobSettleP99Ms,
-    r.jobs.settle ? `n=${r.jobs.settle.n} p50=${round(r.jobs.settle.p50)} p99=${round(r.jobs.settle.p99)} ms (bound ${b.jobSettleP99Ms} ms, enqueue to terminal state, outside windows)` : "no samples"));
+  checks.push(check("job_settle_latency_p99", latencyOk(r.jobs.settle, b.jobSettleP99Ms),
+    latencyDetail(r.jobs.settle, r.jobs.settle ? `n=${r.jobs.settle.n} p50=${round(r.jobs.settle.p50)} p99=${round(r.jobs.settle.p99)} ms (bound ${b.jobSettleP99Ms} ms, enqueue to terminal state, outside windows)` : "no samples")));
 
   // Memory, descriptors, connections and queue over time.
   const trend = (name, series, bound, unit) => {
-    const g = growth(series.map((s) => s.v));
+    const values = series.map((s) => s.v);
+    const g = growth(values);
+    if (fullEvidence && (g === null || !values.every((v) => Number.isFinite(v) && v >= 0) || !Number.isFinite(g))) {
+      checks.push(check(name, false, "insufficient full-mode evidence: too few or invalid post-warmup measurements"));
+      return;
+    }
     checks.push(check(name, g === null || g <= bound, g === null ? "too few post-warmup samples" : `${round(g)} ${unit} growth after warmup over ${series.length} samples (bound ${bound} ${unit})`));
   };
   // A (Node workers) and C (Python workers) are never restarted: they carry the uninterrupted trend of the whole run.
