@@ -5951,9 +5951,37 @@ mod binding_generation_tests {
 
     #[test]
     fn extension_explanation_uses_public_read_descriptor_and_native_input_validation() {
-        let source = include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip");
+        // A neutral aggregate descriptor exercises the same local read-extension validation.
+        let source = r#"actor principal
+access visibleInventory = totalOfVisible(Observatory)
+resource Observatory {
+  fields { id: Id }
+  rows read when true
+  aggregate instrumentCount: Int {
+    source Instrument
+    sourceAccess visibleInventory
+    groupKey observatory
+    callerFilter none
+    rowOutput none
+    release count
+  }
+  expose read { select id, instrumentCount; sort id; budget { rows 8; depth 1; deadline 2s; cost 1000 } }
+}
+resource InstrumentLog {
+  fields { id: Id; label: Text(1..40) }
+  rows read when true
+  extension read inventorySummary {
+    input { observatoryId: Observatory.Id }
+    output { instrumentCount: Int }
+    access Observatory.instrumentCount
+    effect none
+    deadline 2s
+    implementation "instrumentLog.inventorySummary"
+  }
+}
+resource Instrument { fields { id: Id; observatory: Observatory } rows read when true }"#;
         let mut facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).unwrap().execution;
-        let name = "Recruitment.stats";
+        let name = "InstrumentLog.inventorySummary";
         let report = explain_extension(&facts, name, Wire::Decimal, None).unwrap();
         assert_eq!(report["kind"], "read");
         assert_eq!(report["effect"], "none");
@@ -5962,17 +5990,17 @@ mod binding_generation_tests {
         assert_eq!(report["inputValidated"], false);
         assert_eq!(report["idempotencyKeyRequired"], false);
         assert!(report.get("postgresIsolation").is_none());
-        let valid = json!({"clubId":"876543210987654321"});
+        let valid = json!({"observatoryId":"876543210987654321"});
         let report = explain_extension(&facts, name, Wire::Decimal, Some(&valid)).unwrap();
         assert_eq!(report["inputValidated"], true);
         assert!(!report.to_string().contains("876543210987654321"));
-        assert!(!report.to_string().contains("recruitment.stats"));
-        for invalid in [Value::Null, json!({}), json!({"clubId":1}), json!({"clubId":"1","private-marker":true})] {
+        assert!(!report.to_string().contains("instrumentLog.inventorySummary"));
+        for invalid in [Value::Null, json!({}), json!({"observatoryId":1}), json!({"observatoryId":"1","private-marker":true})] {
             let rejected = explain_extension(&facts, name, Wire::Decimal, Some(&invalid)).unwrap_err();
             assert_eq!(rejected["code"], "WIRE.BAD_VALUE");
             assert!(!rejected.to_string().contains("private-marker"));
         }
-        facts["resources"]["Recruitment"]["extensions"]["stats"]["internal"] = json!(true);
+        facts["resources"]["InstrumentLog"]["extensions"]["inventorySummary"]["internal"] = json!(true);
         for input in [None, Some(&valid)] {
             assert_eq!(explain_extension(&facts, name, Wire::Decimal, input).unwrap_err()["code"], "WIRE.NOT_EXPOSED");
         }
