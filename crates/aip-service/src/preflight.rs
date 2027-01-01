@@ -40,7 +40,8 @@ pub(crate) struct Section {
     /// A cargo feature the section needs in addition to the adapter's, and whether this binary has it.
     pub cargo: Option<(&'static str, bool)>,
     pub support: Support,
-    pub infra: &'static [&'static str],
+    /// Infrastructure for the configured mode, without evaluating provider readiness.
+    pub infra: fn(&Config) -> &'static [&'static str],
     pub present: fn(&Config) -> bool,
     /// The refusal an adapter that does not implement the section gets: stable code and the sentence an operator reads.
     pub refusals: &'static [(Adapter, &'static str, &'static str)],
@@ -63,7 +64,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &[],
         cargo: None,
         support: outside("excluded", "SUPPORT.md 지원하지 않는 것: 로그인, 가입, refresh는 외부 IdP가 처리한다"),
-        infra: &["MySQL auth store", "signing_key_file whose public key is in auth.jwks"],
+        infra: |_| &["MySQL auth store", "signing_key_file whose public key is in auth.jwks"],
         present: |c| c.credentials.is_some(),
         refusals: &[(
             Adapter::Postgres,
@@ -80,7 +81,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &["security.identity-verification", "security.consent", "security.export-erase"],
         cargo: None,
         support: outside("not-classified", "SUPPORT.md PostgreSQL 17 한정 절. 표의 행이 아니다"),
-        infra: &["PostgreSQL privacy tables (`aip service privacy enable`)"],
+        infra: |_| &["PostgreSQL privacy tables (`aip service privacy enable`)"],
         present: |c| c.privacy.is_some(),
         refusals: &[(Adapter::Mysql, "PRIVACY_UNSUPPORTED", PRIVACY_REFUSAL), (Adapter::Mariadb, "PRIVACY_UNSUPPORTED", PRIVACY_REFUSAL)],
         fix: "privacy 섹션을 지우거나 PostgreSQL adapter로 배포한다",
@@ -93,7 +94,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &[],
         cargo: None,
         support: row(13, "conditional"),
-        infra: &["row-level-security fence installed by `aip service tenancy enable`"],
+        infra: |_| &["row-level-security fence installed by `aip service tenancy enable`"],
         present: |c| c.tenancy.is_some(),
         refusals: &[(Adapter::Mariadb, "TENANCY_UNSUPPORTED", "tenancy(자동 tenant 격리)는 PostgreSQL과 MySQL 배포에서만 지원함")],
         fix: "tenancy 섹션을 지우거나 PostgreSQL 또는 MySQL adapter로 배포한다",
@@ -106,7 +107,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &[],
         cargo: None,
         support: outside("excluded", "SUPPORT.md PostgreSQL 17 한정 절: 1.0이 보장하는 기능으로 쓰지 않는다"),
-        infra: &["object store directory or S3/GCS bucket", "PostgreSQL object ledger"],
+        infra: |_| &["object store directory or S3/GCS bucket", "PostgreSQL object ledger"],
         present: |c| c.objects.is_some(),
         refusals: &[(
             Adapter::Mysql,
@@ -123,7 +124,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &[],
         cargo: Some(("external-brokers", cfg!(feature = "external-brokers"))),
         support: outside("excluded", "SUPPORT.md PostgreSQL 17 한정 절: external-brokers feature가 필요해 출시 묶음에 없다"),
-        infra: &["Kafka or RabbitMQ broker", "PostgreSQL broker offsets and outbox"],
+        infra: |_| &["Kafka or RabbitMQ broker", "PostgreSQL broker offsets and outbox"],
         present: |c| c.broker.is_some(),
         refusals: &[(
             Adapter::Mysql,
@@ -140,7 +141,21 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &[],
         cargo: None,
         support: outside("not-classified", "SUPPORT.md에 행이 없다"),
-        infra: &["PostgreSQL JSONB vector store", "embedding and answer provider"],
+        // An explicitly search-only corpus does not need an answer
+        // provider. Configured answer providers still require their own
+        // setup even when no corpus currently references them.
+        infra: |c| {
+            if c.rag.as_ref().is_some_and(|rag| {
+                !rag.corpora.is_empty()
+                    && !rag.embedding_providers.is_empty()
+                    && rag.answer_providers.is_empty()
+                    && rag.corpora.iter().all(|corpus| corpus.answer_provider.is_none())
+            }) {
+                &["PostgreSQL JSONB vector store", "embedding provider"]
+            } else {
+                &["PostgreSQL JSONB vector store", "embedding and answer provider"]
+            }
+        },
         present: |c| c.rag.is_some(),
         refusals: &[(
             Adapter::Mysql,
@@ -157,7 +172,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &[],
         cargo: None,
         support: outside("not-classified", "SUPPORT.md에 행이 없다"),
-        infra: &["server directory"],
+        infra: |_| &["server directory"],
         present: |c| !c.static_mounts.is_empty(),
         refusals: &[(
             Adapter::Mysql,
@@ -174,7 +189,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &[],
         cargo: None,
         support: outside("not-classified", "SUPPORT.md에 행이 없다"),
-        infra: &["PostgreSQL managed files"],
+        infra: |_| &["PostgreSQL managed files"],
         present: |c| !c.file_mounts.is_empty(),
         refusals: &[(
             Adapter::Mysql,
@@ -193,7 +208,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &["expose.extension", "operation.job"],
         cargo: None,
         support: row(16, "conditional"),
-        infra: &["extension directory", "node or python3 runtime", "Linux bubblewrap or macOS sandbox-exec isolation"],
+        infra: |_| &["extension directory", "node or python3 runtime", "Linux bubblewrap or macOS sandbox-exec isolation"],
         present: |c| c.workers.is_some(),
         refusals: &[],
         fix: "",
@@ -206,7 +221,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &["operation.job"],
         cargo: None,
         support: row(17, "conditional"),
-        infra: &["durable job store", "workers"],
+        infra: |_| &["durable job store", "workers"],
         present: |c| !c.schedules.is_empty() || !c.webhooks.is_empty() || !c.outbox_handlers.is_empty() || !c.message_handlers.is_empty(),
         refusals: &[],
         fix: "",
@@ -219,7 +234,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &[],
         cargo: None,
         support: outside("not-classified", "SUPPORT.md에 행이 없다"),
-        infra: &["rate store in the selected database"],
+        infra: |_| &["rate store in the selected database"],
         present: |c| !c.rate_policies.is_empty(),
         refusals: &[],
         fix: "",
@@ -232,7 +247,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &[],
         cargo: None,
         support: outside("not-classified", "SUPPORT.md에 행이 없다"),
-        infra: &["rollout generations table in the selected database"],
+        infra: |_| &["rollout generations table in the selected database"],
         present: |c| c.rollout.is_some(),
         refusals: &[],
         fix: "",
@@ -248,7 +263,7 @@ pub(crate) const SECTIONS: &[Section] = &[
             "not-classified",
             "SUPPORT.md 14행은 구버전 클라이언트 동시 지원이 없다고 적는다. 이 섹션은 운영자가 승인한 인접 두 버전의 예외다",
         ),
-        infra: &["manifest from `aip service compat-plan` that matches the verified deployment marker"],
+        infra: |_| &["manifest from `aip service compat-plan` that matches the verified deployment marker"],
         present: |c| c.compatibility.is_some(),
         refusals: &[],
         fix: "",
@@ -261,7 +276,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &[],
         cargo: None,
         support: outside("not-classified", "SUPPORT.md에 행이 없다"),
-        infra: &["external OAuth provider", "link store in the selected database"],
+        infra: |_| &["external OAuth provider", "link store in the selected database"],
         present: |c| c.user_oauth.is_some(),
         refusals: &[],
         fix: "",
@@ -274,7 +289,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &[],
         cargo: None,
         support: outside("not-classified", "SUPPORT.md에 행이 없다"),
-        infra: &["scanner endpoint", "quarantine table in the selected database"],
+        infra: |_| &["scanner endpoint", "quarantine table in the selected database"],
         present: |c| c.file_scan.is_some(),
         refusals: &[],
         fix: "",
@@ -287,7 +302,13 @@ pub(crate) const SECTIONS: &[Section] = &[
         registry: &[],
         cargo: None,
         support: row(18, "conditional"),
-        infra: &["OTLP collector", "scrape token"],
+        // Export and scrape are separately enabled; do not tell an
+        // operator that configuring either one requires the other.
+        infra: |c| match (c.otlp.is_some(), c.metrics.is_some()) {
+            (true, false) => &["OTLP collector"],
+            (false, true) => &["scrape token"],
+            _ => &["OTLP collector", "scrape token"],
+        },
         present: |c| c.otlp.is_some() || c.metrics.is_some(),
         refusals: &[],
         fix: "",
@@ -765,7 +786,7 @@ fn section_entry(section: &Section, config: &Config, adapter: Adapter, unmet: &[
         "adapterSupported": supported,
         "cargoFeature": section.cargo.map(|(name, built)| json!({"name":name,"built":built})),
         "builtIn": built,
-        "requires": {"infrastructure": section.infra},
+        "requires": {"infrastructure": (section.infra)(config)},
         "activatable": supported && built && unmet.is_empty(),
         "status": if !unmet.is_empty() { "blocked" } else if !present { "unused" } else { "ready" },
         "unmet": unmet.iter().map(|p| p.json()).collect::<Vec<_>>(),

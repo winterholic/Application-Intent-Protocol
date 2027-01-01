@@ -99,6 +99,7 @@ jobs:
           product/tests/ordinary-shared-lot-rule-native.test.mjs
           product/tests/ordinary-service-default-admission-native.test.mjs
           product/tests/ordinary-effective-object-config.test.mjs
+          product/tests/ordinary-preflight-configured-requirements.test.mjs
           product/tests/ordinary-preflight-local-readonly-native.test.mjs
           product/tests/ordinary-repair-board-realtime-native.test.mjs
           product/tests/ordinary-report-utc-boundary-native.test.mjs
