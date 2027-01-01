@@ -263,7 +263,10 @@ class AsyncOperationStream(Generic[ChunkT, OutputT]):
 
     async def aclose(self) -> None:
         self._closed = True
-        await asyncio.to_thread(self._stream.close)
+        # The read may occupy the only executor worker. Use the existing
+        # cancellation path: socket shutdown wakes the blocked read before
+        # closing the response, without scheduling behind that read.
+        self._stream.close()
 
     async def __aenter__(self) -> "AsyncOperationStream[ChunkT, OutputT]":
         return self

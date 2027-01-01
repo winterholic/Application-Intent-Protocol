@@ -532,5 +532,54 @@ class AsyncOperationStreamConcurrencyTests(unittest.TestCase):
         self.assert_cancelled_concurrent_reads("aclose")
 
 
+    def test_aclose_releases_single_worker_executor_without_waiting_for_read_timeout(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import patch
+
+        async def wait_event(event):
+            # The fixture must not consume an executor worker.
+            for _ in range(200):
+                if event.is_set():
+                    return
+                await asyncio.sleep(0.01)
+            self.fail("loopback event not observed")
+
+        async def run(url, server):
+            loop = asyncio.get_running_loop()
+            loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+            stream = connect(url, "tok", FP).astream("chat", {"prompt": "hi"})
+            tasks = [asyncio.create_task(stream.__anext__())]
+            try:
+                await wait_event(server.stream_started)
+                tasks.append(asyncio.create_task(stream.__anext__()))
+                await asyncio.sleep(0.1)
+                self.assertTrue(all(not task.done() for task in tasks))
+                started = time.monotonic()
+                await asyncio.wait_for(stream.aclose(), 0.5)
+                self.assertLess(time.monotonic() - started, 0.5)
+                self.assertTrue(all(isinstance(result, StopAsyncIteration) for result in
+                                    await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 1)))
+                await wait_event(server.disconnected)
+                # The sole worker is available again, and the loop remains usable.
+                self.assertEqual(await asyncio.wait_for(asyncio.to_thread(lambda: "ready"), 0.5), "ready")
+                self.assert_unfinished(stream)
+                await stream.aclose()
+                with self.assertRaises(StopAsyncIteration):
+                    await stream.__anext__()
+            finally:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                await stream.aclose()
+
+        for wire in ("safe-number-v13", "decimal-string-v13"):
+            with self.subTest(wire=wire):
+                server = Server([sse("hold")])
+                with patch.dict(CATALOG, {"idWire": wire}), server.open() as url:
+                    asyncio.run(run(url, server))
+                self.assertEqual(sum(path == "/operation/stream" for path, _, _ in server.calls), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
