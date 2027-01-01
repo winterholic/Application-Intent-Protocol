@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One entry point that reproduces the required verification of the latest HEAD, locally and in CI, and records which SHA it proved.
 #
-#   scripts/verify-head.sh [--stage fast|heavy|all] [--dry-run] [--only <step>] [--out <fresh dir>] [--allow-dirty]
+#   scripts/verify-head.sh [--stage fast|heavy|all] [--dry-run] [--only <step>]... [--out <fresh dir>] [--allow-dirty]
 #                          [--skip-provenance-unit]
 #                          [--pg-port <port>] [--with-release-gate] [--list]
 #
@@ -17,6 +17,7 @@
 # so). The run writes summary.txt and result.json under --out with the SHA, the dirty flag, each step's status and log. The verdict is
 # PROVEN only when every requested step passed; a step that did not run is NOT RUN, never a pass.
 # result.json records the requested scope; proven means the selected steps, not an entire RC.
+# Repeated --only selects distinct named steps in canonical plan order, never a full-stage proof.
 # full_local_regression_proven requires both stages without delegated provenance; no field is release approval.
 # Nothing here tags, releases or publishes. `--with-release-gate` adds scripts/release-gate.sh, which builds and smoke-tests an
 # artifact in a temporary directory and uploads nothing; it needs docker native-store fixtures and PostgreSQL client tools 17.
@@ -26,12 +27,22 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-stage="all"; dry_run=0; only=""; out=""; allow_dirty=0; pg_port="${AIP_VERIFY_HEAD_PG_PORT:-55432}"; with_release_gate=0; skip_provenance_unit=0; list=0
+stage="all"; dry_run=0; only=""; only_count=0; out=""; allow_dirty=0; pg_port="${AIP_VERIFY_HEAD_PG_PORT:-55432}"; with_release_gate=0; skip_provenance_unit=0; list=0
+declare -a only_steps=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --stage) stage="${2:?--stage needs fast, heavy or all}"; shift 2 ;;
     --dry-run) dry_run=1; shift ;;
-    --only) only="${2:?--only needs a step name}"; shift 2 ;;
+    --only)
+      step="${2:?--only needs a step name}"
+      [[ "$step" =~ ^[a-z0-9-]+$ ]] || { echo "invalid --only step: $step" >&2; exit 2; }
+      if (( only_count )); then
+        for prior in "${only_steps[@]}"; do
+          [[ "$prior" != "$step" ]] || { echo "duplicate --only step: $step" >&2; exit 2; }
+        done
+      fi
+      only_steps+=("$step"); only_count=$((only_count + 1))
+      only="${only:+$only,}$step"; shift 2 ;;
     --out) out="${2:?--out needs a directory}"; shift 2 ;;
     --allow-dirty) allow_dirty=1; shift ;;
     --pg-port) pg_port="${2:?--pg-port needs a port}"; shift 2 ;;
@@ -130,10 +141,24 @@ note() { printf '%s\n' "$*" | tee -a "$summary"; }
 
 export AIP_VERIFY_HEAD_SHA="$sha" AIP_VERIFY_HEAD_OUT="$out"
 selected=()
+if (( only_count )); then
+  # Validate every requested selector before running anything, including when
+  # a valid name precedes an unknown or conditionally absent name.
+  for requested in "${only_steps[@]}"; do
+    found=0
+    for entry in "${PLAN[@]}"; do
+      IFS='|' read -r _ entry_name _ <<<"$entry"
+      if [[ "$entry_name" == "$requested" ]]; then found=1; break; fi
+    done
+    (( found )) || { echo "unknown --only step: $requested; see --list" >&2; exit 2; }
+  done
+fi
 for entry in "${PLAN[@]}"; do
   IFS='|' read -r entry_stage entry_name _ <<<"$entry"
-  if [[ -n "$only" ]]; then
-    [[ "$entry_name" == "$only" ]] && selected+=("$entry")
+  if (( only_count )); then
+    for requested in "${only_steps[@]}"; do
+      if [[ "$entry_name" == "$requested" ]]; then selected+=("$entry"); break; fi
+    done
   elif [[ "$stage" == "all" || "$stage" == "$entry_stage" ]]; then
     selected+=("$entry")
   fi
@@ -226,17 +251,21 @@ import json, sys
 path, sha, dirty, relation, stage, dry_run, only, with_release_gate, skip_provenance, *results = sys.argv[1:]
 steps = [dict(zip(("name", "status", "seconds"), r.split("|"))) for r in results]
 proven = dry_run == "0" and dirty == "0" and bool(steps) and all(s["status"] == "PASS" for s in steps)
-scope = "single-step" if only else ("all-stages" if stage == "all" else "stage")
+requested = only.split(",") if only else []
+scope = "selected-steps" if len(requested) > 1 else ("single-step" if requested else ("all-stages" if stage == "all" else "stage"))
 # Keep the historical `proven` field scoped to the requested steps. A scoped or
 # externally delegated check must not be interpreted as a complete local regression.
 full_local_regression_proven = proven and scope == "all-stages" and skip_provenance == "0"
 release_gate_step_proven = proven and any(s["name"] == "release-gate" for s in steps)
-with open(path, "w", encoding="utf-8") as output:
-    json.dump({"sha": sha, "dirty": dirty == "1", "relation_to_origin_main": relation, "stage": stage, "dry_run": dry_run == "1",
-               "steps": steps, "proven": proven, "scope": scope, "requested_step": only or None,
+record = {"sha": sha, "dirty": dirty == "1", "relation_to_origin_main": relation, "stage": stage, "dry_run": dry_run == "1",
+               "steps": steps, "proven": proven, "scope": scope, "requested_step": requested[0] if len(requested) == 1 else None,
                "release_gate_requested": with_release_gate == "1", "provenance_delegated": skip_provenance == "1",
                "full_local_regression_proven": full_local_regression_proven,
-               "release_gate_step_proven": release_gate_step_proven}, output, indent=2)
+               "release_gate_step_proven": release_gate_step_proven}
+if len(requested) > 1:
+    record["requested_steps"] = requested
+with open(path, "w", encoding="utf-8") as output:
+    json.dump(record, output, indent=2)
 PY
 note "evidence: $out (summary.txt, result.json, logs/)"
 for result in "${RESULTS[@]}"; do [[ "$result" == *"|FAIL|"* ]] && exit 1; done
