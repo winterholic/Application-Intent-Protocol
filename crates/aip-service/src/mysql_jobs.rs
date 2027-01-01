@@ -1329,16 +1329,18 @@ impl MysqlJobs {
         Ok(true)
     }
 
-    /// Fires the latest due slot of each schedule once. Older missed slots are skipped by design (coalesced), and the per-slot
-    /// job key makes concurrent instances and restarts converge on one run.
+    /// Same bounded UTC selection and chronological per-sweep processing
+    /// as PostgreSQL. The default retains latest-only coalescing.
     async fn fire_schedules(&self, start: usize) -> Result<()> {
         let mut first_error = None;
         for schedule in spike_v6_transport::relational_jobs::sweep_order(&self.triggers.schedules, start) {
-            let Some(slot) = schedule.due_slot() else { continue };
-            let key = spike_v6_transport::triggers::schedule_key(&schedule.name, slot);
-            if let Err(code) = self.submit_trigger(&schedule.principal, &schedule.operation, &schedule.input, &key, Trigger::default()).await {
-                spike_v6_transport::log_line!("{}", json!({"event":"schedule_submit_failed","schedule":schedule.name,"code":code}));
-                first_error.get_or_insert(code);
+            for slot in schedule.due_slots() {
+                let key = spike_v6_transport::triggers::schedule_key(&schedule.name, slot);
+                if let Err(code) = self.submit_trigger(&schedule.principal, &schedule.operation, &schedule.input, &key, Trigger::default()).await {
+                    spike_v6_transport::log_line!("{}", json!({"event":"schedule_submit_failed","schedule":schedule.name,"code":code}));
+                    first_error.get_or_insert(code);
+                    break;
+                }
             }
         }
         first_error.map_or(Ok(()), Err)

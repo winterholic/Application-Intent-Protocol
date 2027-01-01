@@ -25,7 +25,8 @@ pub struct Schedule {
     pub cron: crate::schedule::Cron,
     pub input: Value,
     pub principal: ServicePrincipal,
-    /// Slots older than this are not caught up after downtime; only the latest slot is considered.
+    /// Slots older than this are not caught up after downtime. The default
+    /// cron selection coalesces to the latest slot; explicit catch-up is bounded.
     pub misfire_grace: Duration,
 }
 
@@ -34,6 +35,22 @@ impl Schedule {
     /// Older missed slots are skipped by design (coalesced).
     pub fn due_slot(&self) -> Option<i64> {
         self.due_slot_at(chrono::Utc::now())
+    }
+
+    /// Eligible UTC slot keys for a single sweep, oldest retained first.
+    /// Existing due_slot remains available for the latest-slot observer.
+    pub fn due_slots(&self) -> Vec<i64> {
+        self.due_slots_at(chrono::Utc::now())
+    }
+
+    fn due_slots_at(&self, now: chrono::DateTime<chrono::Utc>) -> Vec<i64> {
+        if self.cron.catch_up_limit() == 1 {
+            return self.due_slot_at(now).into_iter().collect();
+        }
+        let days = (self.misfire_grace.as_secs().min(MAX_MISFIRE_GRACE.as_secs()) / 86_400) as i64 + 3;
+        self.cron.recent_with_lookback(now, days).into_iter().filter_map(|slot| {
+            ((now - slot).to_std().ok()? <= self.misfire_grace).then(|| slot.timestamp())
+        }).collect()
     }
 
     fn due_slot_at(&self, now: chrono::DateTime<chrono::Utc>) -> Option<i64> {
@@ -886,4 +903,27 @@ mod tests {
         assert!(message(vec![vec![1; 16], vec![2; 16], vec![3; 16]]).starts_with(rule), "at most two");
         assert!(!message(vec![vec![1; 16], vec![2; 16]]).starts_with(rule));
     }
+    #[test]
+    fn schedule_bounded_catch_up_respects_exact_grace_and_oldest_first_keys() {
+        let mut schedule = Schedule {
+            name: "collection".into(),
+            operation: "collectWindow".into(),
+            cron: crate::schedule::Cron::parse("* * * * *", "UTC").unwrap(),
+            input: json!({}),
+            principal: ServicePrincipal { issuer: "issuer".into(), subject: "collector".into(), tenant: None },
+            misfire_grace: Duration::from_secs(180),
+        };
+        let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&chrono::Utc);
+        let now = at("2026-12-21T10:04:00Z");
+        assert_eq!(schedule.due_slots_at(now), vec![schedule.due_slot_at(now).unwrap()]);
+        schedule.cron = schedule.cron.clone().with_catch_up_limit(3).unwrap();
+        let slots = schedule.due_slots_at(now);
+        assert_eq!(slots, vec![at("2026-12-21T10:02:00Z").timestamp(),at("2026-12-21T10:03:00Z").timestamp(),at("2026-12-21T10:04:00Z").timestamp()]);
+        assert_eq!(slots.iter().map(|slot| schedule_key(&schedule.name,*slot)).collect::<std::collections::BTreeSet<_>>().len(),3);
+        schedule.cron = schedule.cron.clone().with_catch_up_limit(16).unwrap();
+        schedule.misfire_grace = Duration::from_secs(60);
+        assert_eq!(schedule.due_slots_at(now), vec![at("2026-12-21T10:03:00Z").timestamp(),at("2026-12-21T10:04:00Z").timestamp()]);
+        assert_eq!(schedule.due_slots_at(at("2026-12-21T10:04:00.001Z")),vec![at("2026-12-21T10:04:00Z").timestamp()]);
+    }
+
 }

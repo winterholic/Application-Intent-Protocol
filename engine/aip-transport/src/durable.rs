@@ -841,16 +841,20 @@ async fn submit_as_service_in_tenant(
     Ok(run)
 }
 
-/// Fires the latest due slot of each schedule once. Older missed slots are skipped by design (coalesced),
-/// and the per-slot job key makes concurrent instances and restarts converge on one run.
+/// Fires the configured bounded set of due slots, defaulting to the exact
+/// previous latest-only selection. Per-slot keys converge across restarts
+/// and instances; ordering is chronological within each sweep, not a global
+/// delivery-order guarantee. A failed older slot stops only its schedule.
 async fn fire_schedules(rt: &Runtime, facts: &Value, wire: IdWire, start: usize) -> Result<()> {
     let mut first_error = None;
     for schedule in crate::relational_jobs::sweep_order(&rt.infrastructure.triggers.schedules, start) {
-        let Some(slot) = schedule.due_slot() else { continue };
-        let key = crate::triggers::schedule_key(&schedule.name, slot);
-        if let Err(code) = submit_as_service(rt, facts, wire, &schedule.principal, &schedule.operation, &schedule.input, &key, None).await {
-            crate::log_line!("{}", json!({"event":"schedule_submit_failed","schedule":schedule.name,"code":code}));
-            first_error.get_or_insert(code);
+        for slot in schedule.due_slots() {
+            let key = crate::triggers::schedule_key(&schedule.name, slot);
+            if let Err(code) = submit_as_service(rt, facts, wire, &schedule.principal, &schedule.operation, &schedule.input, &key, None).await {
+                crate::log_line!("{}", json!({"event":"schedule_submit_failed","schedule":schedule.name,"code":code}));
+                first_error.get_or_insert(code);
+                break;
+            }
         }
     }
     first_error.map_or(Ok(()), Err)
