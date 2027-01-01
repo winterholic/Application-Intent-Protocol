@@ -11,7 +11,7 @@ async fn mysql_schedule_catches_up_bounded_slots_via_existing_service_admission(
     const TAG: &str = "schedule_catchup";
     let principal = ServicePrincipal { issuer: "https://test.example".into(), subject: "user-1".into(), tenant: None };
     let f = Fixture::start_with(TAG, "events.audit", |infra| {
-        infra.triggers.schedules.push(Schedule {
+        std::sync::Arc::get_mut(&mut infra.triggers).expect("unshared fixture triggers").schedules.push(Schedule {
             name: "collection".into(),
             operation: "storeJob".into(),
             cron: spike_v6_transport::schedule::Cron::parse("* * * * *", "UTC").unwrap().with_catch_up_limit(3).unwrap(),

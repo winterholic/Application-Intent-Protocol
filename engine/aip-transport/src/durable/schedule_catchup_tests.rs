@@ -79,7 +79,7 @@ async fn native_postgres_schedule_catches_up_bounded_slots_via_existing_service_
     let extensions = ReadExtensions { lang: WorkerLang::Node, dir }.validate(&facts, wire).unwrap();
     let principal = ServicePrincipal { issuer: "test".into(), subject: "collector".into(), tenant: None };
     let mut infrastructure = crate::infrastructure::Infrastructure::default();
-    infrastructure.triggers.schedules.push(Schedule {
+    std::sync::Arc::get_mut(&mut infrastructure.triggers).expect("unshared fixture triggers").schedules.push(Schedule {
         name: "collection".into(),
         operation: "collectWindow".into(),
         cron: crate::schedule::Cron::parse("* * * * *", "UTC").unwrap().with_catch_up_limit(3).unwrap(),
