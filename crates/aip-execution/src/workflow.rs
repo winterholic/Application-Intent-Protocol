@@ -903,7 +903,7 @@ impl Store {
     pub async fn defer_failed_pass(&self, client: &impl GenericClient, run_id: &str) -> Result<(), Error> {
         let id = Uuid::parse_str(run_id).map_err(|_| Error::InvalidRun)?;
         let changed = client.execute(
-            &format!("UPDATE {s}.aip_workflows SET next_check_at=clock_timestamp()+($2::bigint*interval '1 millisecond') WHERE run_id=$1 AND state='ACTIVE'", s=self.schema),
+            &format!("WITH t AS (SELECT clock_timestamp() AS now) UPDATE {s}.aip_workflows w SET next_check_at=CASE WHEN j.run_deadline>t.now THEN LEAST(t.now+($2::bigint*interval '1 millisecond'),j.run_deadline) ELSE t.now+($2::bigint*interval '1 millisecond') END FROM {jobs} j,t WHERE w.run_id=$1 AND w.state='ACTIVE' AND j.id=w.run_id", s=self.schema,jobs=self.jobs()),
             &[&id, &WORKFLOW_PASS_BACKOFF_MS],
         ).await?;
         if changed != 1 {

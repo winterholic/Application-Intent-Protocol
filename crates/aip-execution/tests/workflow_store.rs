@@ -326,3 +326,27 @@ async fn a_deferred_workflow_that_outlives_its_acceptance_deadline_is_due_only_f
     assert!(db.jobs().claim(&tx, "restart-worker").await.unwrap().is_none());
     tx.rollback().await.unwrap();
 }
+
+#[tokio::test]
+async fn failed_pass_backoff_respects_future_expiry_but_remains_bounded_after_expiry() {
+    let db = Db::new().await;
+    let store = db.store();
+    let mut short = spec();
+    short.expire_ms = 2_000;
+    let id = store.start(&db.client,start("backoff-deadline",json!({"urls":[]})),&short).await.unwrap().id;
+    let mut coordinator = Client2::new().await;
+    let tx = coordinator.tx().await;
+    assert_eq!(store.lock_due(&tx).await.unwrap().unwrap().run_id,id);
+    store.defer_failed_pass(&tx,&id).await.unwrap();
+    assert!(tx.query_one(&format!("SELECT w.next_check_at=j.run_deadline FROM {}.aip_workflows w JOIN {}.aip_jobs j ON j.id=w.run_id WHERE w.run_id=$1::text::uuid",db.schema,db.schema), &[&id]).await.unwrap().get::<_,bool>(0));
+    tx.commit().await.unwrap();
+    // Expire the fixture-owned parent and wake, as a recovered coordinator
+    // would see after the acceptance deadline. Do not spin on a poison due row.
+    db.client.execute(&format!("UPDATE {}.aip_jobs SET run_deadline=clock_timestamp()-interval '1 second' WHERE id=$1::text::uuid",db.schema), &[&id]).await.unwrap();
+    store.wake(&db.client,&id).await.unwrap();
+    let tx = coordinator.tx().await;
+    assert!(store.lock_due(&tx).await.unwrap().unwrap().parent_expired);
+    store.defer_failed_pass(&tx,&id).await.unwrap();
+    assert!(tx.query_one(&format!("SELECT next_check_at>clock_timestamp() AND next_check_at<=clock_timestamp()+interval '5 seconds' FROM {}.aip_workflows WHERE run_id=$1::text::uuid",db.schema), &[&id]).await.unwrap().get::<_,bool>(0));
+    tx.rollback().await.unwrap();
+}

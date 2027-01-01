@@ -363,3 +363,28 @@ async fn a_deferred_workflow_that_outlives_its_acceptance_deadline_is_due_only_f
     assert!(h.jobs.claim(&mut restarted, "restart-worker").await.unwrap().is_none());
     restarted.query_drop("ROLLBACK").await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "live: needs a run-owned MySQL 8.4 or MariaDB 11.4 fixture (AIP_TEST_MYSQL_URL / AIP_TEST_JOBS_URL)"]
+async fn failed_pass_backoff_respects_future_expiry_but_remains_bounded_after_expiry() {
+    let h = Harness::new().await;
+    let mut conn = h.conn().await;
+    let mut short = spec();
+    short.expire_ms = 2_000;
+    let id = h.store.start(&mut conn,start("backoff-deadline",json!({"urls":[]})),&short).await.unwrap().id;
+    let mut coordinator = h.conn().await;
+    coordinator.query_drop("START TRANSACTION").await.unwrap();
+    assert_eq!(h.store.lock_due(&mut coordinator).await.unwrap().unwrap().run_id,id);
+    h.store.defer_failed_pass(&mut coordinator,&id).await.unwrap();
+    let clamped: Option<i64> = coordinator.exec_first(format!("SELECT w.next_check_at=j.run_deadline FROM {META}.aip_workflows w JOIN {META}.aip_jobs j ON j.id=w.run_id WHERE w.run_id=?"), (&id,)).await.unwrap();
+    assert_eq!(clamped,Some(1));
+    coordinator.query_drop("COMMIT").await.unwrap();
+    conn.exec_drop(format!("UPDATE {META}.aip_jobs SET run_deadline=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE id=?"), (&id,)).await.unwrap();
+    h.store.wake(&mut conn,&id).await.unwrap();
+    coordinator.query_drop("START TRANSACTION").await.unwrap();
+    assert!(h.store.lock_due(&mut coordinator).await.unwrap().unwrap().parent_expired);
+    h.store.defer_failed_pass(&mut coordinator,&id).await.unwrap();
+    let bounded: Option<i64> = coordinator.exec_first(format!("SELECT next_check_at>UTC_TIMESTAMP(6) AND next_check_at<=UTC_TIMESTAMP(6)+INTERVAL 5 SECOND FROM {META}.aip_workflows WHERE run_id=?"), (&id,)).await.unwrap();
+    assert_eq!(bounded,Some(1));
+    coordinator.query_drop("ROLLBACK").await.unwrap();
+}

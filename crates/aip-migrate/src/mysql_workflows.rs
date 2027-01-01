@@ -239,7 +239,7 @@ impl MysqlWorkflowStore {
     /// Whether any instance is due. A plain read on an autocommit connection, so an idle sweep never opens a fenced transaction.
     pub async fn any_due<Q: Queryable>(&self, conn: &mut Q) -> Result<bool, Error> {
         let row: Option<i64> = conn
-            .query_first(format!("SELECT 1 FROM {} w JOIN {} j ON j.id=w.run_id WHERE w.state='ACTIVE' AND w.next_check_at<=UTC_TIMESTAMP(6) AND (j.state<>'RUNNING' OR j.next_run_at<=UTC_TIMESTAMP(6) OR j.run_deadline<=UTC_TIMESTAMP(6)) LIMIT 1", self.flows(), self.jobs()))
+            .query_first(format!("SELECT 1 FROM {} w JOIN {} j ON j.id=w.run_id WHERE w.state='ACTIVE' AND w.next_check_at<=UTC_TIMESTAMP(6) AND (CAST(j.state AS BINARY)<>'RUNNING' OR j.next_run_at<=UTC_TIMESTAMP(6) OR j.run_deadline<=UTC_TIMESTAMP(6)) LIMIT 1", self.flows(), self.jobs()))
             .await
             .map_err(db)?;
         Ok(row.is_some())
@@ -251,7 +251,7 @@ impl MysqlWorkflowStore {
         let flows = self.flows();
         let candidates: Vec<String> = conn
             .query(format!(
-                "SELECT w.run_id FROM {flows} w JOIN {} j ON j.id=w.run_id WHERE w.state='ACTIVE' AND w.next_check_at<=UTC_TIMESTAMP(6) AND (j.state<>'RUNNING' OR j.next_run_at<=UTC_TIMESTAMP(6) OR j.run_deadline<=UTC_TIMESTAMP(6)) ORDER BY w.next_check_at,w.run_id LIMIT 8", self.jobs()
+                "SELECT w.run_id FROM {flows} w JOIN {} j ON j.id=w.run_id WHERE w.state='ACTIVE' AND w.next_check_at<=UTC_TIMESTAMP(6) AND (CAST(j.state AS BINARY)<>'RUNNING' OR j.next_run_at<=UTC_TIMESTAMP(6) OR j.run_deadline<=UTC_TIMESTAMP(6)) ORDER BY w.next_check_at,w.run_id LIMIT 8", self.jobs()
             ))
             .await
             .map_err(db)?;
@@ -271,7 +271,7 @@ impl MysqlWorkflowStore {
                     format!(
                         "SELECT w.run_id, w.operation, w.contract_digest, w.deployment_digest, j.owner, j.actor_id, CAST(j.grant_data AS CHAR), CAST(j.input AS CHAR), \
                            j.trace_id, j.state, j.run_deadline <= UTC_TIMESTAMP(6), j.result_ttl_ms \
-                         FROM {flows} w JOIN {} j ON j.id = w.run_id WHERE w.run_id = ? AND (j.state<>'RUNNING' OR j.next_run_at<=UTC_TIMESTAMP(6) OR j.run_deadline<=UTC_TIMESTAMP(6))",
+                         FROM {flows} w JOIN {} j ON j.id = w.run_id WHERE w.run_id = ? AND (CAST(j.state AS BINARY)<>'RUNNING' OR j.next_run_at<=UTC_TIMESTAMP(6) OR j.run_deadline<=UTC_TIMESTAMP(6))",
                         self.jobs()
                     ),
                     (id.as_str(),),
@@ -440,8 +440,8 @@ impl MysqlWorkflowStore {
     pub async fn defer_failed_pass<Q: Queryable>(&self, conn: &mut Q, run_id: &str) -> Result<(), Error> {
         let id = parse_id(run_id)?;
         conn.exec_drop(
-            format!("UPDATE {} SET next_check_at = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? MICROSECOND) WHERE run_id = ? AND state = 'ACTIVE'", self.flows()),
-            (wf::WORKFLOW_PASS_BACKOFF_MS * 1000, id),
+            format!("UPDATE {} w JOIN {} j ON j.id=w.run_id SET w.next_check_at=CASE WHEN j.run_deadline>UTC_TIMESTAMP(6) THEN LEAST(DATE_ADD(UTC_TIMESTAMP(6),INTERVAL ? MICROSECOND),j.run_deadline) ELSE DATE_ADD(UTC_TIMESTAMP(6),INTERVAL ? MICROSECOND) END WHERE w.run_id=? AND w.state='ACTIVE'", self.flows(), self.jobs()),
+            (wf::WORKFLOW_PASS_BACKOFF_MS * 1000, wf::WORKFLOW_PASS_BACKOFF_MS * 1000, id),
         ).await.map_err(db)?;
         let changed: Option<u64> = conn.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
         if changed != Some(1) {
