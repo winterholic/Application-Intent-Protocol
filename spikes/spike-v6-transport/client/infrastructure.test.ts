@@ -1121,3 +1121,68 @@ test("managed message optional values distinguish omission from malformed explic
   ]) await assert.rejects(action(),{code:"WIRE.BAD_VALUE"});
   assert.equal(calls.length,2);
 });
+
+test("managed message validation stops before later fields when an earlier input is invalid", async () => {
+  let calls = 0;
+  let laterReads = 0;
+  const client = createInfrastructureClient(async () => {
+    calls++;
+    throw new Error("Unexpected fixture dispatch");
+  }, fingerprint);
+  const later = () => { laterReads++; throw new Error("Unexpected later read"); };
+  for (const action of [
+    () => client.messages.enqueue({queue:"", get key(){return later();}, payload:{}}),
+    () => client.messages.claim({queue:"", get worker(){return later();}}),
+    () => client.messages.ack({queue:"", get lease(){return later();}}),
+    () => client.messages.nack({queue:"", get error(){return later();}, get lease(){return later();}}),
+    () => client.messages.dead({queue:"", get limit(){return later();}}),
+    () => client.messages.redrive({queue:"", get id(){return later();}}),
+    () => client.messages.enqueue({queue:"uploads", key:"", get delayMs(){return later();}, payload:{}}),
+    () => client.messages.enqueue({queue:"uploads", key:"message-1", delayMs:-1, get ttlMs(){return later();}, payload:{}}),
+    () => client.messages.enqueue({queue:"uploads", key:"message-1", ttlMs:0, get maxDeliveries(){return later();}, payload:{}}),
+    () => client.messages.enqueue({queue:"uploads", key:"message-1", maxDeliveries:0, get payload(){return later();}}),
+    () => client.messages.claim({queue:"uploads", worker:"", get leaseMs(){return later();}}),
+    () => client.messages.nack({queue:"uploads", error:"", get lease(){return later();}}),
+    () => client.messages.dead({queue:"uploads", limit:0, get cursor(){return later();}}),
+    () => client.messages.redrive({queue:"uploads", id:"", get maxDeliveries(){return later();}}),
+  ]) await assert.rejects(action(), {code:"WIRE.BAD_VALUE"});
+  assert.equal(laterReads, 0);
+  assert.equal(calls, 0);
+});
+
+test("managed message payload and lease remain owned snapshots while dispatch is pending", async () => {
+  const calls: unknown[][] = [];
+  let release!: (value: unknown) => void;
+  const client = createInfrastructureClient(async (route, body) => {
+    calls.push([route, body]);
+    return new Promise(resolve => { release = resolve; });
+  }, fingerprint);
+  const payload = {nested:{value:"original"}};
+  const enqueued = client.messages.enqueue({queue:"uploads",key:"message-1",payload});
+  payload.nested.value = "changed";
+  release(ok({message:{
+    id,owner:lease.owner,queue:"uploads",payload:{nested:{value:"original"}},
+    state:"READY",deliveries:0,max_deliveries:4,last_error:null,
+  }}));
+  assert.equal((await enqueued).state,"READY");
+  assert.deepEqual(calls[0],["/messages/enqueue",{queue:"uploads",key:"message-1",payload:{nested:{value:"original"}}}]);
+  for (const action of ["ack","nack"] as const) {
+    const inputLease = {
+      id,owner:lease.owner,queue:lease.queue,payload:{nested:{value:"original"}},
+      deliveries:lease.deliveries,maxDeliveries:lease.max_deliveries,epoch:lease.epoch,
+      token:lease.token,worker:lease.worker,leaseUntil:lease.lease_until,
+    };
+    const pending = action === "ack"
+      ? client.messages.ack({queue:"uploads",lease:inputLease})
+      : client.messages.nack({queue:"uploads",lease:inputLease,error:"TEMPORARY"});
+    inputLease.payload.nested.value = "changed";
+    inputLease.worker = "other-worker";
+    release(action === "ack" ? ok({acknowledged:true}) : ok({released:true}));
+    assert.equal(await pending,true);
+    assert.deepEqual(calls[calls.length-1],[
+      "/messages/"+action,
+      {queue:"uploads",lease:{...lease,payload:{nested:{value:"original"}}},...(action === "nack" ? {error:"TEMPORARY"} : {})},
+    ]);
+  }
+  assert.equal(calls.length,3);
+});
