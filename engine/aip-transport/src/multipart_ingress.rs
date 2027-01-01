@@ -65,7 +65,8 @@ fn part_headers(bytes: &[u8]) -> Result<Part, &'static str> {
         (Some("bucket"),None,None) => Ok(Part::Bucket),
         (Some("bucket"),None,Some(t)) if t.eq_ignore_ascii_case("text/plain") => Ok(Part::Bucket),
         (Some("file"),Some(name),Some(media)) => {
-            if !valid_component(name) || !aip_execution::files::valid_media_type(media) { return Err(VALUE); }
+            if !valid_component(name) || !aip_execution::files::valid_media_type(media)
+                || media.split_once('/').is_some_and(|(kind,_)|kind.eq_ignore_ascii_case("multipart")) { return Err(VALUE); }
             Ok(Part::File{name:name.to_owned(),media:media.to_owned()})
         }
         _=>Err(BAD),
@@ -159,6 +160,7 @@ mod tests {
         for name in ["../a.txt","a/b.txt","a\\b.txt","..","a%2fb.txt","a\"\r\nX: y"] {assert!(parse(MEDIA,&body("notes",name,"text/plain",b"abc")).is_err());}
         assert_eq!(parse(MEDIA,&body("../notes","a.txt","text/plain",b"x")),Err(VALUE));
         assert_eq!(parse(MEDIA,&body("notes","a.txt","text/plain; charset=utf-8",b"x")),Err(VALUE));
+        assert_eq!(parse(MEDIA,&body("notes","a.txt","Multipart/mixed",b"nested")),Err(VALUE));
         let text=String::from_utf8(valid.clone()).unwrap();
         for changed in [
             text.replace("name=\"file\"","name=\"bucket\""),
