@@ -2712,6 +2712,56 @@ class TransportBoundaryTest(unittest.TestCase):
                 self.assertEqual(seen, [seen[0]] * 5)
                 self.assertEqual(frames, [])
 
+    def test_real_generated_typed_refusal_metadata_keeps_pending_until_recovery(self):
+        from aip_sdk import _generated_create, _generated_upsert, _generated_write_extension
+        fields = {"count": {"type": "Int", "nullable": False}}
+        for wire in ("decimal-string-v13", "safe-number-v13"):
+            identity = "11" if wire == "decimal-string-v13" else 11
+            create = lambda c, key: _generated_create(c, "Event", {"title": "journal"}, key, "Id", wire)
+            upsert = lambda c, key: _generated_upsert(c, "Event", {"title": "journal"}, {"values": {"title": "new"}}, key, "Id", wire)
+            extension = lambda c, key: _generated_write_extension(c, "Event.write", {}, key, fields, wire)
+            create_receipt = {"ok": True, "contractFingerprint": FP, "applied": [], "created": [{"resource": "Event", "id": identity}], "tags": ["Event"]}
+            upsert_receipt = {"ok": True, "contractFingerprint": FP, "outcome": "created", "id": identity, "created": identity, "tags": ["Event"]}
+            extension_receipt = {"ok": True, "contractFingerprint": FP, "output": {"count": 2}, "tags": ["Event"]}
+            cases = [(create, create_receipt, "msg", 123), (create, create_receipt, "replayed", "true"),
+                     (create, create_receipt, "recovered", None), (upsert, upsert_receipt, "msg", 123),
+                     (extension, extension_receipt, "replayed", 1)]
+            for helper, receipt, field, value in cases:
+                with self.subTest(wire=wire, field=field, receipt=receipt):
+                    bad = {"ok": False, "code": "WIRE.BAD_VALUE", field: value}
+                    frames = [("length", 200, bad)] * 3 + [("length", 200, receipt)]
+                    client, seen = self._loopback_frames(frames)
+                    with self.assertRaises(WriteUnsettled) as failure:
+                        helper(client, "typed-refusal")
+                    self.assertEqual((failure.exception.key, failure.exception.request_id),
+                                     ("typed-refusal", "req_0123456789abcdef01234567"))
+                    self.assertEqual(client.pending(), ["typed-refusal"])
+                    self.assertEqual(len(seen), 3)
+                    recovered = client.retry_pending()
+                    self.assertEqual(recovered, [{**receipt, "recovered": True, "key": "typed-refusal"}])
+                    self.assertEqual(client.pending(), [])
+                    self.assertEqual(seen, [seen[0]] * 4)
+                    self.assertEqual(frames, [])
+
+    def test_real_typed_valid_refusal_and_historical_dynamic_failure_behavior_unchanged(self):
+        from aip_sdk import _generated_create
+        for wire in ("decimal-string-v13", "safe-number-v13"):
+            with self.subTest(wire=wire):
+                valid = {"ok": False, "code": "WIRE.FUTURE_RESULT", "msg": "later result", "retry": "never", "replayed": False}
+                normal = {"ok": False, "code": "WIRE.BAD_VALUE", "msg": "invalid title"}
+                malformed = {"ok": False, "code": "WIRE.BAD_VALUE", "msg": 123}
+                frames = [("length", 200, valid), ("length", 200, normal), ("length", 200, malformed)]
+                client, seen = self._loopback_frames(frames)
+                for key, expected in (("future-refusal", valid), ("ordinary-refusal", normal)):
+                    result = _generated_create(client, "Event", {"title": "journal"}, key, "Id", wire)
+                    self.assertEqual(result, {**expected, "requestId": "req_0123456789abcdef01234567"})
+                    self.assertEqual(client.pending(), [])
+                dynamic = client.create("Event", {"title": "journal"}, key="dynamic", retries=0)
+                self.assertEqual(dynamic, {**malformed, "requestId": "req_0123456789abcdef01234567"})
+                self.assertEqual(client.pending(), [])
+                self.assertEqual([body["key"] for _, body, *_ in seen], ["future-refusal", "ordinary-refusal", "dynamic"])
+                self.assertEqual(frames, [])
+
     def test_real_write_status_requires_wire_failure_code_without_settling(self):
         for identity in ("11", 11):
             with self.subTest(identity=identity):
