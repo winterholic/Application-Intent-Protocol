@@ -1,0 +1,47 @@
+// Independent laboratory specimen inspection: versioned procedure texts are
+// append-only; each inspection stores its explicit version identity.
+resource InspectionClerk { fields { id: Id } }
+actor InspectionClerk
+
+resource InspectionMethod {
+ fields { id: Id; label: Text(1..50) }
+ rows read when true
+}
+
+resource MethodRevision {
+ fields {
+  id: Id
+  method: InspectionMethod
+  revision: Int(1..100)
+  instructions: Text(1..100)
+ }
+ rows read when true
+ unique method,revision
+ expose create { allow true; fields method,revision,instructions }
+ expose read {
+  select id,method,revision,instructions
+  refIds method
+  filter method.eq
+  sort revision,id
+  budget { rows 12; depth 1; deadline 2s; cost 2000; cursor }
+ }
+}
+
+resource SpecimenInspection {
+ fields {
+  id: Id
+  procedure: MethodRevision
+  specimen: Text(1..50)
+  result: Text(1..100)
+ }
+ rows read when true
+ expose create { allow true; fields procedure,specimen,result }
+ transition annotate { from true; allow true; patch result }
+ expose apply annotate { target id; bulk maxRows 1 }
+ expose read {
+  select id,procedure,specimen,result
+  traverse procedure { select id,revision,instructions }
+  sort id
+  budget { rows 12; depth 2; deadline 2s; cost 2000; cursor }
+ }
+}
