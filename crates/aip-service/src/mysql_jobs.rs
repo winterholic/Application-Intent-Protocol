@@ -48,6 +48,8 @@ pub(crate) struct MysqlJobs {
     launch: spike_v4_worker::WorkerLaunchConfig,
     policies: std::collections::HashMap<String, spike_v6_transport::triggers::JobPolicy>,
     triggers: Arc<spike_v6_transport::triggers::Triggers>,
+    /// Explicit existing opt-in only. None never opens an outbox age collector.
+    outbox_unhandled_days: Option<u32>,
     /// The pools this instance runs, one claim loop per queue it serves (JOB-12).
     pools: Vec<spike_v6_transport::job_pools::Pool>,
     /// SEC-02: the tenant model and the membership answer a trigger firing is bound to (both set together, or neither).
@@ -333,6 +335,7 @@ impl MysqlJobs {
             launch: infrastructure.worker_launch.clone(),
             policies: infrastructure.job_policies.clone(),
             triggers: infrastructure.triggers.clone(),
+            outbox_unhandled_days: infrastructure.retention.outbox_unhandled_days,
             pools,
             tenancy: infrastructure.tenancy.clone(),
             membership: infrastructure.tenant_membership.clone(),
@@ -364,6 +367,22 @@ impl MysqlJobs {
             .query(format!("SELECT run_id,effect_key,request_digest,state,result FROM {} WHERE 1=0", self.table("aip_effects")))
             .await
             .map_err(db)?;
+        if self.outbox_unhandled_days.is_some() {
+            for (table, columns) in [
+                ("aip_outbox", "id,topic,created_at"),
+                ("aip_outbox_dispatch", "outbox_id,outbox_created_at,job_id"),
+            ] {
+                let engine: Option<String> = conn
+                    .exec_first("SELECT ENGINE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME=?", (&self.schema, table))
+                    .await
+                    .map_err(db)?;
+                if engine.as_deref() != Some("InnoDB") {
+                    return Err("WIRE.NOT_AVAILABLE");
+                }
+                let _: Vec<mysql_async::Row> =
+                    conn.query(format!("SELECT {columns} FROM {} WHERE 1=0", self.table(table))).await.map_err(|_| "WIRE.NOT_AVAILABLE")?;
+            }
+        }
         if self.declares("events.") {
             for (table, columns) in [
                 ("aip_event_streams", "owner,stream,head,retained_from"),
@@ -1833,6 +1852,32 @@ impl MysqlJobs {
         }
     }
 
+    /// Existing unhandled outbox age policy, only when explicitly configured.
+    /// Retention uses its own catalog-fenced transaction; no actor or tenant
+    /// trigger is impersonated. A completed COMMIT is required before the
+    /// count is reported; unknown outcomes are not classified as success.
+    async fn collect_unhandled_outbox(&self) -> Result<u64> {
+        let Some(days) = self.outbox_unhandled_days else { return Ok(0) };
+        let topics: Vec<String> = self.triggers.outbox.iter().map(|handler| handler.topic.clone()).collect();
+        let store = aip_migrate::mysql_outbox::MysqlOutboxRelay::new(&self.schema).map_err(store_error)?;
+        let mut fenced = self.driver.begin_fenced_write_transaction(&self.fence, false).await.map_err(fence_error)?;
+        let tx = fenced.as_mut().map_err(db)?;
+        tx.query_drop("SET SESSION time_zone = '+00:00', SESSION innodb_lock_wait_timeout = 2, SESSION max_execution_time = 5000")
+            .await
+            .map_err(db)?;
+        let mut removed = 0;
+        // Same bounded 10 × 1,000 head batches as the PostgreSQL collector.
+        for _ in 0..10 {
+            let batch = store.prune_unhandled(tx, &topics, days, 1000).await.map_err(store_error)?;
+            removed += batch;
+            if batch < 1000 {
+                break;
+            }
+        }
+        Self::commit(fenced).await?;
+        Ok(removed)
+    }
+
     async fn maintenance(&self, worker: &str) {
         use spike_v6_transport::relational_jobs::{MaintenanceBackend, MaintenanceLane, next_sweep_start, observed_maintenance};
         let messages = async {
@@ -1880,6 +1925,8 @@ impl MysqlJobs {
             }
         };
         let cleanup = async {
+            let outbox_tick = Duration::from_secs(60);
+            let mut last_outbox = tokio::time::Instant::now();
             loop {
                 tokio::time::sleep(Duration::from_secs(30)).await;
                 let sweep = observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Cleanup, async {
@@ -1901,6 +1948,13 @@ impl MysqlJobs {
                                 break;
                             }
                         }
+                    }
+                    // Release this independent collector's connection before
+                    // opening the deployment-fenced outbox transaction.
+                    drop(conn);
+                    if self.outbox_unhandled_days.is_some() && last_outbox.elapsed() >= outbox_tick {
+                        self.collect_unhandled_outbox().await?;
+                        last_outbox = tokio::time::Instant::now();
                     }
                     Ok(())
                 })
@@ -5013,3 +5067,5 @@ operation job cacheJob {
 mod mysql_job_stores_tests;
 #[cfg(test)]
 mod schedule_catchup_tests;
+#[cfg(test)]
+mod outbox_retention_tests;

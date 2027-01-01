@@ -59,6 +59,97 @@ impl MysqlOutboxRelay {
         self
     }
 
+    /// Remove one bounded batch of age-expired rows of explicitly unhandled
+    /// topics, inside the caller's deployment-fenced transaction. The
+    /// configured handler set is a deployment-wide policy (same as PG).
+    /// Never touch a row whose id has any dispatch receipt: MySQL's receipt
+    /// identity has a unique id, unlike the PG composite key, and its
+    /// dispatched-retention policy is intentionally not changed here.
+    /// Returns only the acknowledged DML row count; caller owns COMMIT.
+    pub async fn prune_unhandled(
+        &self,
+        tx: &mut mysql_async::Transaction<'_>,
+        handled_topics: &[String],
+        days: u32,
+        limit: u32,
+    ) -> Result<u64, Error> {
+        use mysql_async::{Params, Value};
+        if !(1..=3650).contains(&days) || !(1..=1000).contains(&limit) {
+            return Err(Error::InvalidRun);
+        }
+        // Every topic configured for *any* tenant is protected. Bound the
+        // number of SQL parameters and fail closed on an excessive policy.
+        let topics: std::collections::BTreeSet<&str> = handled_topics.iter().map(String::as_str).collect();
+        if topics.len() > 1024 || topics.iter().any(|topic| topic.is_empty() || topic.len() > 200 || topic.chars().any(char::is_control)) {
+            return Err(Error::InvalidRun);
+        }
+        let topic_predicate = if topics.is_empty() {
+            String::new()
+        } else {
+            format!(" AND CAST(o.topic AS BINARY) NOT IN ({})", vec!["CAST(? AS BINARY)"; topics.len()].join(","))
+        };
+        let topic_params: Vec<Value> = topics.iter().map(|topic| Value::Bytes(topic.as_bytes().to_vec())).collect();
+        let (outbox, dispatch) = (format!("`{}`.`aip_outbox`", self.schema), format!("`{}`.`aip_outbox_dispatch`", self.schema));
+        let locking = if self.jobs.is_mariadb() { "FOR UPDATE SKIP LOCKED" } else { "FOR UPDATE OF o SKIP LOCKED" };
+        // Like PG, examine the first bounded unhandled rows in id order:
+        // age is an additional predicate, not a license to remove handled
+        // pending work. UTC session time is established by the fenced host.
+        let mut select_params = vec![Value::Int(-i64::from(days))];
+        select_params.extend(topic_params.iter().cloned());
+        let head: Vec<(i64, i64, String, i64)> = tx
+            .exec(
+                format!(
+                    "SELECT o.id,CAST(TIMESTAMPDIFF(MICROSECOND,'1970-01-01 00:00:00',o.created_at) AS SIGNED),o.topic, \
+                     CAST(o.created_at<TIMESTAMPADD(DAY,?,UTC_TIMESTAMP(6)) AS SIGNED) FROM {outbox} o \
+                     WHERE NOT EXISTS (SELECT 1 FROM {dispatch} d WHERE d.outbox_id=o.id){topic_predicate} \
+                     ORDER BY o.id LIMIT {limit} {locking}"
+                ),
+                Params::Positional(select_params),
+            )
+            .await
+            .map_err(db)?;
+        let mut old = Vec::new();
+        for (id, created_us, topic, expired) in head {
+            if id <= 0 || topics.contains(topic.as_str()) || !matches!(expired, 0 | 1) {
+                return Err(Error::InvalidRun);
+            }
+            if expired == 1 {
+                old.push((id, created_us));
+            }
+        }
+        if old.is_empty() {
+            return Ok(0);
+        }
+        // The selected rows remain locked. Recheck exact id+creation time,
+        // binary topic, UTC age and absence of any receipt in the DELETE;
+        // an unexpected count makes the surrounding transaction fail closed.
+        let pairs = vec!["(?,?)"; old.len()].join(",");
+        let ids = vec!["?"; old.len()].join(",");
+        let mut params = Vec::with_capacity(old.len() * 3 + 1 + topics.len());
+        params.extend(old.iter().map(|(id, _)| Value::Int(*id)));
+        for (id, created_us) in &old {
+            params.push(Value::Int(*id));
+            params.push(Value::Int(*created_us));
+        }
+        params.push(Value::Int(-i64::from(days)));
+        params.extend(topic_params);
+        tx.exec_drop(
+            format!(
+                "DELETE o FROM {outbox} o WHERE o.id IN ({ids}) AND (o.id,CAST(TIMESTAMPDIFF(MICROSECOND,'1970-01-01 00:00:00',o.created_at) AS SIGNED)) IN ({pairs}) \
+                 AND o.created_at<TIMESTAMPADD(DAY,?,UTC_TIMESTAMP(6)) \
+                 AND NOT EXISTS (SELECT 1 FROM {dispatch} d WHERE d.outbox_id=o.id){topic_predicate}"
+            ),
+            Params::Positional(params),
+        )
+        .await
+        .map_err(db)?;
+        let removed: Option<i64> = tx.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
+        if removed != Some(old.len() as i64) {
+            return Err(Error::Database("outbox retention lost locked candidate".into()));
+        }
+        Ok(old.len() as u64)
+    }
+
     /// Dispatch up to `limit` pending rows of `topic`. `make_run` builds the job for a row; if it fails for any row the whole batch
     /// is rolled back (nothing dispatched, every row stays pending) and its error is returned. Returns the number dispatched.
     pub async fn relay_once<F, E>(&self, conn: &mut Conn, topic: &str, limit: u32, make_run: F) -> Result<usize, RelayError<E>>
