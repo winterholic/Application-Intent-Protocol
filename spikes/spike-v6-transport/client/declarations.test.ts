@@ -71,3 +71,64 @@ test("declaration fetch uses normalized deployment prefix and SDK identity, reje
     fetch: async()=>new Response(JSON.stringify(reply()),{status:302,headers:{"content-type":"application/json","x-request-id":"decl-redirect-1"}}),
   }), {code:"CLIENT.PROTOCOL_ERROR",requestId:"decl-redirect-1"});
 });
+
+test("declaration fetch owns the selected options across concurrent ordinary requests", async () => {
+  const otherFingerprint = "d".repeat(64);
+  const responses: Array<(response: Response) => void> = [];
+  const fake: typeof fetch = async (input, init) => {
+    assert.equal(String(input), "http://x/capabilities");
+    assert.deepEqual(JSON.parse(String(init?.body)), { projection: DECLARATIONS_VERSION });
+    return new Promise(resolve => { responses.push(resolve); });
+  };
+  const options = { fetch: fake, contractFingerprint: fingerprint, maxResponseBytes: 65536 };
+  const first = fetchDeclarations("http://x", "tok", options);
+  // A caller may reuse its options object for the next app's declaration fetch.
+  // The already-dispatched request should still use its admitted local values.
+  options.contractFingerprint = otherFingerprint;
+  options.maxResponseBytes = 131072;
+  const second = fetchDeclarations("http://x", "tok", options);
+  assert.equal(responses.length, 2);
+  responses[1](json(reply({contractFingerprint: otherFingerprint})));
+  assert.equal((await second).contractFingerprint, otherFingerprint);
+  responses[0](json(reply()));
+  assert.equal((await first).contractFingerprint, fingerprint);
+  assert.equal(responses.length, 2);
+  // The usual explicit mismatch continues to fail without retry.
+  await assert.rejects(fetchDeclarations("http://x", "tok", {
+    fetch: async () => json(reply()), contractFingerprint: otherFingerprint,
+  }), {code:"WIRE.CONTRACT_MISMATCH"});
+});
+
+test("declaration fetch observes each valid structural option once and retains omission", async () => {
+  let dispatches = 0;
+  const fake: typeof fetch = async () => { dispatches++; return json(reply()); };
+  const reads = {limit:0,pin:0,fetch:0};
+  const getters = {
+    get maxResponseBytes(){reads.limit++;return undefined;},
+    get contractFingerprint(){reads.pin++;return fingerprint;},
+    get fetch(){reads.fetch++;return fake;},
+  };
+  assert.equal((await fetchDeclarations("http://x","tok",Object.create(getters))).contractFingerprint,fingerprint);
+  assert.deepEqual(reads,{limit:1,pin:1,fetch:1});
+  assert.equal((await fetchDeclarations("http://x","tok",{fetch:fake,contractFingerprint:undefined,maxResponseBytes:undefined})).contractFingerprint,fingerprint);
+  assert.equal((await fetchDeclarations("http://x","tok",{fetch:fake})).contractFingerprint,fingerprint);
+  assert.equal(dispatches,3);
+});
+
+test("declaration fetch rejects explicit non-integer limit before reading later options", async () => {
+  let laterReads = 0;
+  let dispatches = 0;
+  const fake: typeof fetch = async () => { dispatches++; return json(reply()); };
+  await assert.rejects(fetchDeclarations("http://x","tok",{fetch:fake,maxResponseBytes:null as unknown as number}),{code:"CLIENT.PROTOCOL_ERROR"});
+  await assert.rejects(fetchDeclarations("http://x","tok",{
+    maxResponseBytes:0,
+    get contractFingerprint(){laterReads++;throw new Error("Unexpected later option read");},
+    get fetch(){laterReads++;throw new Error("Unexpected later option read");},
+  }),{code:"CLIENT.PROTOCOL_ERROR"});
+  await assert.rejects(fetchDeclarations("http://x","tok",{
+    contractFingerprint:"bad",
+    get fetch(){laterReads++;throw new Error("Unexpected later option read");},
+  }),{code:"CLIENT.PROTOCOL_ERROR"});
+  assert.equal(laterReads,0);
+  assert.equal(dispatches,0);
+});

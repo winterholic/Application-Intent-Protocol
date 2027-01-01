@@ -168,9 +168,13 @@ export async function fetchDeclarations(
 ): Promise<CapabilityDeclarations> {
   assertToken(token);
   if (typeof token !== "string") throw failure("CLIENT.INVALID_TOKEN", "Declarations require an authenticated token");
-  const limit = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+  // Admit and use the same call-local options, even when the caller reuses
+  // its options object while the request or response body is pending.
+  const requestedLimit = options.maxResponseBytes;
+  const limit = requestedLimit === undefined ? DEFAULT_MAX_RESPONSE_BYTES : requestedLimit;
   if (!positiveInteger(limit)) throw failure("CLIENT.PROTOCOL_ERROR", "Invalid declaration response limit");
-  if (options.contractFingerprint !== undefined && !fingerprintOk(options.contractFingerprint)) {
+  const pinned = options.contractFingerprint;
+  if (pinned !== undefined && !fingerprintOk(pinned)) {
     throw failure("CLIENT.PROTOCOL_ERROR", "Invalid pinned contract fingerprint");
   }
   const fetcher = options.fetch ?? fetch;
@@ -189,5 +193,5 @@ export async function fetchDeclarations(
   }
   const reply = await readJsonBounded(response, limit);
   rememberRequestId(reply, response);
-  return validateDeclarations(reply, options.contractFingerprint);
+  return validateDeclarations(reply, pinned);
 }
