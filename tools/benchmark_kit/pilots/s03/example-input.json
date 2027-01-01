@@ -1,0 +1,368 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "case_id": "roster",
+      "phase": "initial",
+      "operations": [
+        {
+          "request_id": "o1",
+          "kind": "create_org",
+          "org_id": "o1",
+          "label": "Woodwork"
+        },
+        {
+          "request_id": "o2",
+          "kind": "create_org",
+          "org_id": "o2",
+          "label": "Print"
+        },
+        {
+          "request_id": "d1",
+          "kind": "create_department",
+          "org_id": "o1",
+          "department_id": "d1"
+        },
+        {
+          "request_id": "d2",
+          "kind": "create_department",
+          "org_id": "o1",
+          "department_id": "d2"
+        },
+        {
+          "request_id": "d3",
+          "kind": "create_department",
+          "org_id": "o2",
+          "department_id": "d3"
+        },
+        {
+          "request_id": "t1",
+          "kind": "create_team",
+          "org_id": "o1",
+          "department_id": "d1",
+          "team_id": "t1"
+        },
+        {
+          "request_id": "t2",
+          "kind": "create_team",
+          "org_id": "o2",
+          "department_id": "d3",
+          "team_id": "t2"
+        },
+        {
+          "request_id": "m1",
+          "kind": "add_member",
+          "org_id": "o1",
+          "member_id": "m1",
+          "person_id": "p1",
+          "role": "member",
+          "team_id": "t1"
+        },
+        {
+          "request_id": "m2",
+          "kind": "add_member",
+          "org_id": "o1",
+          "member_id": "m2",
+          "person_id": "p2",
+          "role": "organizer",
+          "team_id": "t1"
+        },
+        {
+          "request_id": "m3",
+          "kind": "add_member",
+          "org_id": "o2",
+          "member_id": "m3",
+          "person_id": "p1",
+          "role": "member",
+          "team_id": "t2"
+        },
+        {
+          "request_id": "read1",
+          "kind": "roster",
+          "org_id": "o1",
+          "person_id": "p1"
+        },
+        {
+          "request_id": "read2",
+          "kind": "roster",
+          "org_id": "o2",
+          "person_id": "p1"
+        },
+        {
+          "request_id": "absent",
+          "kind": "roster",
+          "org_id": "o2",
+          "person_id": "p2"
+        },
+        {
+          "request_id": "unsupported",
+          "kind": "delegate",
+          "org_id": "o1",
+          "member_id": "m1",
+          "role": "planner"
+        }
+      ]
+    },
+    {
+      "case_id": "delegation",
+      "phase": "change1",
+      "operations": [
+        {
+          "request_id": "o1",
+          "kind": "create_org",
+          "org_id": "o1",
+          "label": "Woodwork"
+        },
+        {
+          "request_id": "o2",
+          "kind": "create_org",
+          "org_id": "o2",
+          "label": "Print"
+        },
+        {
+          "request_id": "d1",
+          "kind": "create_department",
+          "org_id": "o1",
+          "department_id": "d1"
+        },
+        {
+          "request_id": "d2",
+          "kind": "create_department",
+          "org_id": "o1",
+          "department_id": "d2"
+        },
+        {
+          "request_id": "d3",
+          "kind": "create_department",
+          "org_id": "o2",
+          "department_id": "d3"
+        },
+        {
+          "request_id": "t1",
+          "kind": "create_team",
+          "org_id": "o1",
+          "department_id": "d1",
+          "team_id": "t1"
+        },
+        {
+          "request_id": "t2",
+          "kind": "create_team",
+          "org_id": "o2",
+          "department_id": "d3",
+          "team_id": "t2"
+        },
+        {
+          "request_id": "m1",
+          "kind": "add_member",
+          "org_id": "o1",
+          "member_id": "m1",
+          "person_id": "p1",
+          "role": "member",
+          "team_id": "t1"
+        },
+        {
+          "request_id": "m2",
+          "kind": "add_member",
+          "org_id": "o1",
+          "member_id": "m2",
+          "person_id": "p2",
+          "role": "organizer",
+          "team_id": "t1"
+        },
+        {
+          "request_id": "m3",
+          "kind": "add_member",
+          "org_id": "o2",
+          "member_id": "m3",
+          "person_id": "p1",
+          "role": "member",
+          "team_id": "t2"
+        },
+        {
+          "request_id": "before",
+          "kind": "roster",
+          "org_id": "o1",
+          "person_id": "p1"
+        },
+        {
+          "request_id": "change",
+          "kind": "delegate",
+          "org_id": "o1",
+          "member_id": "m1",
+          "role": "planner"
+        },
+        {
+          "request_id": "again",
+          "kind": "delegate",
+          "org_id": "o1",
+          "member_id": "m1",
+          "role": "planner"
+        },
+        {
+          "request_id": "wrong",
+          "kind": "delegate",
+          "org_id": "o1",
+          "member_id": "m2",
+          "role": "planner"
+        },
+        {
+          "request_id": "foreign",
+          "kind": "delegate",
+          "org_id": "o1",
+          "member_id": "m3",
+          "role": "planner"
+        },
+        {
+          "request_id": "after",
+          "kind": "roster",
+          "org_id": "o1",
+          "person_id": "p1"
+        },
+        {
+          "request_id": "unsupported",
+          "kind": "move_team",
+          "org_id": "o1",
+          "team_id": "t1",
+          "department_id": "d2"
+        }
+      ]
+    },
+    {
+      "case_id": "move",
+      "phase": "change2",
+      "operations": [
+        {
+          "request_id": "o1",
+          "kind": "create_org",
+          "org_id": "o1",
+          "label": "Woodwork"
+        },
+        {
+          "request_id": "o2",
+          "kind": "create_org",
+          "org_id": "o2",
+          "label": "Print"
+        },
+        {
+          "request_id": "d1",
+          "kind": "create_department",
+          "org_id": "o1",
+          "department_id": "d1"
+        },
+        {
+          "request_id": "d2",
+          "kind": "create_department",
+          "org_id": "o1",
+          "department_id": "d2"
+        },
+        {
+          "request_id": "d3",
+          "kind": "create_department",
+          "org_id": "o2",
+          "department_id": "d3"
+        },
+        {
+          "request_id": "t1",
+          "kind": "create_team",
+          "org_id": "o1",
+          "department_id": "d1",
+          "team_id": "t1"
+        },
+        {
+          "request_id": "t2",
+          "kind": "create_team",
+          "org_id": "o2",
+          "department_id": "d3",
+          "team_id": "t2"
+        },
+        {
+          "request_id": "m1",
+          "kind": "add_member",
+          "org_id": "o1",
+          "member_id": "m1",
+          "person_id": "p1",
+          "role": "member",
+          "team_id": "t1"
+        },
+        {
+          "request_id": "m2",
+          "kind": "add_member",
+          "org_id": "o1",
+          "member_id": "m2",
+          "person_id": "p2",
+          "role": "organizer",
+          "team_id": "t1"
+        },
+        {
+          "request_id": "m3",
+          "kind": "add_member",
+          "org_id": "o2",
+          "member_id": "m3",
+          "person_id": "p1",
+          "role": "member",
+          "team_id": "t2"
+        },
+        {
+          "request_id": "before",
+          "kind": "roster",
+          "org_id": "o1",
+          "person_id": "p1"
+        },
+        {
+          "request_id": "old",
+          "kind": "teams",
+          "org_id": "o1",
+          "department_id": "d1",
+          "person_id": "p1"
+        },
+        {
+          "request_id": "foreign",
+          "kind": "move_team",
+          "org_id": "o1",
+          "team_id": "t1",
+          "department_id": "d3"
+        },
+        {
+          "request_id": "move",
+          "kind": "move_team",
+          "org_id": "o1",
+          "team_id": "t1",
+          "department_id": "d2"
+        },
+        {
+          "request_id": "again",
+          "kind": "move_team",
+          "org_id": "o1",
+          "team_id": "t1",
+          "department_id": "d2"
+        },
+        {
+          "request_id": "oldafter",
+          "kind": "teams",
+          "org_id": "o1",
+          "department_id": "d1",
+          "person_id": "p1"
+        },
+        {
+          "request_id": "newafter",
+          "kind": "teams",
+          "org_id": "o1",
+          "department_id": "d2",
+          "person_id": "p1"
+        },
+        {
+          "request_id": "after",
+          "kind": "roster",
+          "org_id": "o1",
+          "person_id": "p1"
+        },
+        {
+          "request_id": "other",
+          "kind": "roster",
+          "org_id": "o2",
+          "person_id": "p1"
+        }
+      ]
+    }
+  ]
+}
