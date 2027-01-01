@@ -4876,3 +4876,44 @@ resource Sample {
         assert!(!error.help().unwrap_or_default().contains("conditional update effect"));
     }
 }
+
+#[cfg(test)]
+mod compose_patch_definition_tests {
+    use crate::{Form, load_str};
+
+    const PATCH: &str = r#"resource ComposeClerk { fields { id: Id } }
+actor ComposeClerk
+resource Journal {
+ fields { id: Id; title: Text(1..50); memo: Text?; closed: Bool }
+ rows read when true
+ transition amend { from closed = false; allow true; patch title,memo }
+ transition close { from closed = false; allow true; to closed = true }
+ expose apply amend { target id; bulk maxRows 4 }
+ expose compose { transitions amend,close; bulk maxRows 4 }
+}"#;
+
+    #[test]
+    fn explicitly_exposed_patch_steps_have_conditional_metadata() {
+        let output = load_str(PATCH, Form::A).expect("ordinary explicit composition patch");
+        assert_eq!(output.execution["resources"]["Journal"]["exposeCompose"]["patchTransitions"]["amend"], serde_json::json!(["memo","title"]));
+        let old = PATCH.replace("transitions amend,close", "transitions close");
+        let output = load_str(&old, Form::A).expect("ordinary parameterless composition");
+        assert!(output.execution["resources"]["Journal"]["exposeCompose"].get("patchTransitions").is_none());
+    }
+
+    #[test]
+    fn new_patch_scope_rejects_other_transition_payloads_and_nonpublic_exposure() {
+        for source in [
+            PATCH.replace("expose apply amend { target id; bulk maxRows 4 }", ""),
+            PATCH.replace("patch title,memo", "patch title,memo; expect closed"),
+            PATCH.replace("patch title,memo", "patch title,memo; to closed = true"),
+            PATCH.replace("title: Text(1..50)", "title: Json"),
+            PATCH.replace("title: Text(1..50)", "title: Journal"),
+            PATCH.replace("transition amend", "field title read when false\n transition amend"),
+            PATCH.replace("target id; bulk maxRows 4", "target id; bulk maxRows 4; internal"),
+        ] {
+            let errors = load_str(&source, Form::A).err().expect("unsupported compose patch shape");
+            assert!(errors.iter().any(|error| error.code == "DEF.UNSUPPORTED"));
+        }
+    }
+}

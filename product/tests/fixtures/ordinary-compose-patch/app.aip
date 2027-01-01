@@ -1,0 +1,19 @@
+resource ComposeClerk { fields { id: Id } }
+actor ComposeClerk
+resource Workbench { fields { id: Id; name: Text } rows read when true }
+resource Piece {
+ fields { id: Id; bench: Workbench; label: Text(1..50); memo: Text?; closed: Bool }
+ rows read when true
+ transition relabel { from true; allow true; patch label,memo }
+ transition close { from closed = false; allow true; to closed = true }
+ expose apply relabel { target id; sameScope bench; bulk maxRows 2 }
+ expose apply close { target id; sameScope bench; bulk maxRows 3 }
+ expose compose { sameScope bench; bulk maxRows 3; transitions relabel,close; create InspectionRecord from id,label,memo }
+ expose read { select id,bench,label,memo,closed; refIds bench; sort id; budget { rows 12; depth 1; deadline 2s; cost 2000 } }
+}
+resource InspectionRecord {
+ fields { id: Id; piece: Piece; label: Text(1..50); memo: Text? }
+ rows read when true
+ expose create { allow true; fields piece,label,memo }
+ expose read { select id,piece,label,memo; refIds piece; sort id; budget { rows 12; depth 1; deadline 2s; cost 2000 } }
+}

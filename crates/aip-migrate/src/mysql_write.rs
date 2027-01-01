@@ -2038,6 +2038,9 @@ fn plan_mysql_compose<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Res
                 validate_conditional_update_effects(facts, plan.res, tr)?;
                 refuse_limited_arithmetic(facts, plan.res, tr)?;
             }
+            // The newly admitted ordinary patch step has PostgreSQL product
+            // support only until the MySQL transition/input parity gate runs.
+            Step::Patch(_, _) => return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL compose patch step not supported"),
             Step::Create(target, values) => {
                 for (field, _, source) in values {
                     if facts["resources"][*target]["fields"][field].get("encrypted").is_some() {
@@ -2293,6 +2296,7 @@ impl Session<'_> {
                     );
                 }
                 Step::Tr(_, true) => return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL compose selfRow not supported"),
+                Step::Patch(_, _) => return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL compose patch step not supported"),
                 Step::Create(target, values) => {
                     let fields: Vec<String> = values
                         .iter()
@@ -3063,6 +3067,35 @@ mod conditional_effect_tests {
             json!({"ok":true}),
         ] {
             assert!(!retryable_owned_write(&result, 0));
+        }
+    }
+
+    #[test]
+    fn mysql_compose_patch_is_explicitly_refused_before_execution() {
+        use super::{Knobs, plan_bundle, plan_mysql_compose};
+        use spike_v1_fixture::{Form, load_str};
+        use spike_v2_read::id_wire::IdWire;
+        let facts = load_str(r#"
+resource Clerk { fields { id: Id } }
+actor Clerk
+resource Lot {
+ fields { id: Id; label: Text(1..60); note: Text?; accepted: Bool }
+ rows read when true
+ transition relabel { from true; allow true; patch label,note }
+ transition accept { from true; allow true; to accepted = true }
+ expose apply relabel { target id; bulk maxRows 3 }
+ expose apply accept { target id; bulk maxRows 3 }
+ expose compose { transitions relabel,accept; bulk maxRows 3 }
+}
+"#, Form::A).expect("ordinary compose declaration").execution;
+        for (wire, id) in [(IdWire::DecimalString, json!("1")), (IdWire::SafeNumber, json!(1))] {
+            let patch = json!({"compose":"Lot","targets":{"ids":[id.clone()]},"steps":[{"transition":"relabel","values":{"label":"ready","note":null}}]});
+            assert!(spike_v3_write::compose_plan(&facts, &patch, wire).is_ok());
+            assert!(matches!(plan_mysql_compose(&facts, &patch, wire), Err(e) if e.code == "WIRE.ADAPTER_UNSUPPORTED"));
+            let bundle = json!({"atomic":[patch]});
+            assert!(matches!(plan_bundle(&facts, &bundle, &Knobs::default(), wire), Err(e) if e.code == "WIRE.ADAPTER_UNSUPPORTED"));
+            let legacy = json!({"compose":"Lot","targets":{"ids":[id]},"steps":[{"transition":"accept"}]});
+            assert!(plan_mysql_compose(&facts, &legacy, wire).is_ok());
         }
     }
 

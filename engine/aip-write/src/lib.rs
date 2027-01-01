@@ -4003,3 +4003,81 @@ mod keyed_target_access_tests {
         assert_eq!(validate_target_access_allow(exposure, &not_delete, &json!({"ids": [1]})).unwrap_err().code, "WIRE.INTERNAL");
     }
 }
+
+#[cfg(test)]
+mod compose_patch_admission_tests {
+    use super::*;
+
+    fn facts() -> Value {
+        json!({"resources":{"Journal":{
+            "fields":{"id":{"ty":"Id<Journal>"},"title":{"ty":"Text","range":[1,50]},"memo":{"ty":"Text?"},"closed":{"ty":"Bool"}},
+            "fieldRead":{},
+            "transitions":{"amend":{"patch":["memo","title"],"to":{},"effects":[]},"close":{"to":{},"effects":[]}},
+            "exposeApply":{"amend":{"internal":false,"target":["id"],"bulkMaxRows":2}},
+            "exposeCompose":{"bulkMaxRows":3,"transitions":["amend","close"],"patchTransitions":{"amend":["memo","title"]},"creates":{}}
+        }}})
+    }
+
+    fn request(ids: Value, step: Value) -> Value {
+        json!({"compose":"Journal","targets":{"ids":ids},"steps":[step]})
+    }
+
+    #[test]
+    fn explicit_partial_patch_admits_same_declared_values_and_keeps_omission() {
+        let facts = facts();
+        let req = request(json!(["1","2"]),json!({"transition":"amend","values":{"memo":null}}));
+        let plan = compose_plan(&facts, &req, IdWire::DecimalString).expect("valid nullable partial patch");
+        let Step::Patch(name, input) = &plan.steps[0] else { panic!("expected explicit patch") };
+        assert_eq!(*name, "amend");
+        assert_eq!(input.values.len(),1);
+        assert_eq!(input.values[0].0,"memo");
+        assert!(matches!(&input.values[0].1,Src::Null));
+        let req = request(json!(["1"]),json!({"transition":"close"}));
+        assert!(matches!(&compose_plan(&facts,&req,IdWire::DecimalString).unwrap().steps[0],Step::Tr("close",false)));
+    }
+
+    #[test]
+    fn invalid_patch_admission_refuses_before_any_execution() {
+        let facts = facts();
+        for (step, code) in [
+            (json!({"transition":"amend"}),"WIRE.BAD_REQUEST"),
+            (json!({"transition":"amend","values":{}}),"WIRE.BAD_VALUE"),
+            (json!({"transition":"amend","values":{"title":null}}),"WIRE.BAD_VALUE"),
+            (json!({"transition":"amend","values":{"closed":true}}),"WIRE.FIELD_NOT_EXPOSED"),
+            (json!({"transition":"amend","values":{"title":""}}),"WIRE.BAD_VALUE"),
+            (json!({"transition":"amend","values":{"title":{"item":"title"}}}),"WIRE.BAD_VALUE"),
+            (json!({"transition":"amend","values":{"title":"ok"},"on":"self"}),"WIRE.STEP_NOT_ALLOWED"),
+            (json!({"transition":"close","values":{"title":"ok"}}),"WIRE.UNKNOWN_KEY"),
+        ] {
+            let req = request(json!(["1"]),step);
+            let rejected = compose_plan(&facts,&req,IdWire::DecimalString).err().expect("malformed patch");
+            assert_eq!(rejected.code,code);
+        }
+        let req = request(json!(["1","2","3"]),json!({"transition":"amend","values":{"title":"ok"}}));
+        assert!(matches!(compose_plan(&facts,&req,IdWire::DecimalString),Err(e) if e.code=="WIRE.BULK_LIMIT"));
+    }
+
+    #[test]
+    fn mismatched_or_unsupported_patch_metadata_is_not_admitted() {
+        let req = request(json!(["1"]),json!({"transition":"amend","values":{"title":"ok"}}));
+        for (key, value) in [
+            ("input", json!([["x","Int"]])),
+            ("expect", json!(["title"])),
+            ("to", json!({"closed":true})),
+            ("effects", json!([{}])),
+            ("delete", json!(true)),
+        ] {
+            let mut bad_facts = facts();
+            bad_facts["resources"]["Journal"]["transitions"]["amend"][key] = value;
+            assert!(compose_plan(&bad_facts,&req,IdWire::DecimalString).is_err());
+        }
+        for ty in ["Ref<Journal>", "Json"] {
+            let mut bad_facts = facts();
+            bad_facts["resources"]["Journal"]["fields"]["title"]["ty"] = json!(ty);
+            assert!(compose_plan(&bad_facts,&req,IdWire::DecimalString).is_err());
+        }
+        let mut bad_facts = facts();
+        bad_facts["resources"]["Journal"]["fields"]["title"]["encrypted"] = json!({"mode":"sealed"});
+        assert!(compose_plan(&bad_facts,&req,IdWire::DecimalString).is_err());
+    }
+}
