@@ -92,14 +92,15 @@ if (mutation === "native-transport") writeFileSync("engine/aip-transport/src/lib
 if (mutation === "sdk-engine") writeFileSync("product/sdk/engine/cache.ts", "changed product engine\\n");
 if (mutation === "sdk-owned-data") writeFileSync("product/sdk/engine/owned-data.ts", "changed owned data\\n");
 if (mutation === "sdk-transport") writeFileSync("product/sdk/transport/transport.ts", "changed product transport\\n");
+if (mutation === "author-kit-input") writeFileSync("product/examples/author-kit/list.json", "changed author case\\n");
 `);
   }
   return root;
 }
 
-function runPackage(root) {
-  return spawnSync(process.execPath, [join(root, "product/tools/package.mjs"), "--out", join(root, "bundle")], {
-    cwd: root, encoding: "utf8", timeout: 45_000, maxBuffer: 1024 * 1024,
+function runPackage(root, args = [], env = process.env) {
+  return spawnSync(process.execPath, [join(root, "product/tools/package.mjs"), "--out", join(root, "bundle"), ...args], {
+    cwd: root, env, encoding: "utf8", timeout: 45_000, maxBuffer: 1024 * 1024,
   });
 }
 
@@ -442,4 +443,160 @@ test("product package rejects a missing manifest in a present historical wrapper
   assert.equal(diagnostic.stage, "source-manifest");
   assert.ok(diagnostic.message.includes(name));
   assert.equal(existsSync(join(root, "bundle")), false);
+});
+
+const AUTHOR_EXAMPLE_INPUTS = [
+  ["product/examples/calibration-authoring/app.aip", "examples/author-kit/app.aip"],
+  ...["cases-decimal.json", "cases-safe.json", "list.json", "count-decimal.json",
+    "count-safe.json", "compose-decimal.json", "compose-safe.json", "operation.json",
+    "extension-decimal.json", "extension-safe.json"].map(name => [
+      "product/examples/author-kit/" + name, "examples/author-kit/" + name,
+    ]),
+];
+const AUTHOR_CLOSURE = [
+  ["product/tools/author-kit.mjs", "tools/author-kit.mjs"],
+  ["product/tools/app-manifest.mjs", "tools/app-manifest.mjs"],
+  ["product/tools/version.mjs", "tools/version.mjs"],
+  ...AUTHOR_EXAMPLE_INPUTS,
+];
+function authorInputs(root) {
+  for (const [source] of AUTHOR_EXAMPLE_INPUTS) {
+    const path = join(root, source);
+    mkdirSync(dirname(path), {recursive:true});
+    cpSync(join(repo, source), path);
+  }
+}
+function assertAuthorInputs(root, artifact) {
+  for (const [source, destination] of AUTHOR_CLOSURE) {
+    assert.deepEqual(readFileSync(join(artifact,destination)),readFileSync(join(root,source)),destination);
+    assert.ok(readFileSync(join(artifact,"SOURCE_SHA256SUMS"),"utf8").includes("  "+source+"\n"),source);
+    assert.ok(readFileSync(join(artifact,"SHA256SUMS"),"utf8").includes("  "+destination+"\n"),destination);
+  }
+}
+test("author tools are explicit product-only opt-in and conserve the default layout", t => {
+  const root = fixture(t);
+  authorInputs(root);
+  const defaultRun = runPackage(root);
+  assert.equal(defaultRun.status,0,defaultRun.stderr);
+  const standard = join(root,"bundle");
+  assert.equal(JSON.parse(defaultRun.stdout).files,9);
+  assert.equal(existsSync(join(standard,"tools/author-kit.mjs")),false);
+  const defaultNames = readFileSync(join(standard,"SHA256SUMS"),"utf8").trim().split("\n").map(line=>line.split("  ")[1]);
+  const oldBytes = new Map(defaultNames.filter(name=>!["README.md","SOURCE_SHA256SUMS"].includes(name)).map(name=>[name,readFileSync(join(standard,name))]));
+  rmSync(standard,{recursive:true});
+  const explicit = runPackage(root,["--author-tools"]);
+  assert.equal(explicit.status,0,explicit.stderr);
+  assert.equal(JSON.parse(explicit.stdout).files,9+AUTHOR_CLOSURE.length);
+  for (const [name,bytes] of oldBytes) assert.deepEqual(readFileSync(join(standard,name)),bytes,name);
+  assertAuthorInputs(root,standard);
+  assertManifest(root,"SOURCE_SHA256SUMS",root);
+  assertManifest(root,"SHA256SUMS",standard);
+  rmSync(standard,{recursive:true});
+  const bad = runPackage(root,["--author-tools","--manifest","app.json","--validate-only"]);
+  assert.equal(bad.status,1,bad.stdout);
+  assert.equal(JSON.parse(bad.stderr).code,"BAD_ARGS");
+  assert.equal(existsSync(standard),false);
+});
+test("author tool input mutation cannot produce a partial opted artifact", t => {
+  const root=fixture(t,"author-kit-input");
+  authorInputs(root);
+  const result=runPackage(root,["--author-tools"]);
+  assert.equal(result.status,1,result.stdout);
+  assert.equal(JSON.parse(result.stderr).code,"SOURCE_CHANGED");
+  assert.equal(existsSync(join(root,"bundle")),false);
+});
+test("configured file package name stays supported with author tools", t => {
+  const root=fixture(t,"none",true);
+  authorInputs(root);
+  const cfg=join(root,"product/release.config.json");
+  const selected="@aip/author-file-consumer";
+  writeFileSync(cfg,JSON.stringify({...JSON.parse(readFileSync(cfg,"utf8")),npmPackage:selected}));
+  const environment={...process.env};
+  delete environment.AIP_NPM_PACKAGE;
+  const result=runPackage(root,["--author-tools"],environment);
+  assert.equal(result.status,0,result.stderr);
+  const artifact=join(root,"bundle");
+  assert.ok(existsSync(join(artifact,"sdk",npmTarballName(selected,workspaceVersion()))));
+  assert.ok(readFileSync(join(artifact,"README.md"),"utf8").includes("--sdk-import "+selected));
+  assertAuthorInputs(root,artifact);
+  assertManifest(root,"SHA256SUMS",artifact);
+});
+test("relocated opt-in author artifact generates and imports against its actual offline installed SDK on both wires", {timeout:180000}, t => {
+  const root=fixture(t,"none",true);
+  authorInputs(root);
+  const binary=resolve(process.env.AIP_BIN || resolve(repo,process.env.CARGO_TARGET_DIR || "target","debug/aip"));
+  cpSync(binary,join(root,"target/debug/aip"));
+  chmodSync(join(root,"target/debug/aip"),0o755);
+  const selected="@aip/author-offline-consumer";
+  const result=runPackage(root,["--author-tools"],{...process.env,AIP_NPM_PACKAGE:selected});
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(JSON.parse(result.stdout).files,9+AUTHOR_CLOSURE.length);
+  assertAuthorInputs(root,join(root,"bundle"));
+  assertManifest(root,"SOURCE_SHA256SUMS",root);
+  assertManifest(root,"SHA256SUMS",join(root,"bundle"));
+  const installation=mkdtempSync(join(tmpdir(),"aip-author-installed-"));
+  t.after(()=>rmSync(installation,{recursive:true,force:true}));
+  const artifact=join(installation,"artifact"), consumer=join(installation,"consumer");
+  cpSync(join(root,"bundle"),artifact,{recursive:true});
+  // Remove this test's disposable source fixture before executing the
+  // relocated product artifact. No checkout lookup or internal SDK imports.
+  rmSync(root,{recursive:true,force:true});
+  mkdirSync(consumer);
+  assert.equal(existsSync(join(installation,"Cargo.toml")),false);
+  assert.equal(existsSync(join(artifact,"product")),false);
+  assert.equal(existsSync(join(artifact,".git")),false);
+  writeFileSync(join(consumer,"package.json"),JSON.stringify({private:true,type:"module"}));
+  const env=Object.fromEntries(["PATH","HOME","TMPDIR","LANG"].filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]]));
+  const run=(program,args,input)=>spawnSync(program,args,{cwd:consumer,env,input,timeout:45000,maxBuffer:16*1024*1024});
+  const good=(output)=>{
+    assert.ifError(output.error);assert.equal(output.signal,null);
+    assert.equal(output.status,0,output.stderr.toString("utf8").slice(0,2000));
+    return output.stdout;
+  };
+  good(run("npm",["install","--offline","--ignore-scripts","--no-audit","--no-fund","--cache",join(installation,"npm-cache"),join(artifact,"sdk",npmTarballName(selected,workspaceVersion()))]));
+  const compiler=join(artifact,"bin/aip"),tool=join(artifact,"tools/author-kit.mjs"),example=join(artifact,"examples/author-kit");
+  const app=join(example,"app.aip");
+  for(const wire of ["decimal","safe"]){
+    const out=join(consumer,"kit-"+wire),manifest=join(example,"cases-"+wire+".json");
+    const index=JSON.parse(good(run(process.execPath,[tool,app,"--aip",compiler,"--out",out,"--wire",wire,"--helpers","aggregate,write,compose","--requests",manifest,"--sdk-import",selected])));
+    assert.equal(index.ok,true);
+    assert.equal(index.requests.length,5);
+    assert.ok(index.requests.every(r=>r.outcome==="PASS"));
+    for(const key of ["executed","authorizationChecked","deploymentChecked","adapterChecked","costMeasured"])assert.equal(index[key],false,key);
+    for(const item of index.artifacts){
+      const bytes=readFileSync(join(out,item.path));
+      assert.equal(createHash("sha256").update(bytes).digest("hex"),item.sha256,item.path);
+      assert.equal(bytes.length,item.bytes,item.path);
+    }
+    const cli=(args,input)=>good(run(compiler,["service",...args],input));
+    for(const [name,extra] of [["catalog",[]],["public",["--public"]],["canonical",["--canonical"]],["aggregate-requests",["--aggregate-requests"]],["write-requests",["--write-requests"]]]) {
+      assert.deepEqual(readFileSync(join(out,"reports",name+".json")),cli(["catalog",app,"--wire",wire,...extra]),name);
+    }
+    for(const language of ["ts","python"]){
+      for(const [stem,flag] of [["binding",null],["aggregate_requests","--aggregate-requests"],["write_requests","--write-requests"],["compose_requests","--compose-requests"]]){
+        const ext=language==="ts"?".ts":".py",direct=join(consumer,"direct-"+wire+"-"+language+"-"+stem+ext);
+        const options=flag?[flag,"--binding-import",language==="ts"?"./binding.ts":"binding"]:(language==="ts"?["--sdk-import",selected]:[]);
+        cli(["gen",app,"--wire",wire,"--lang",language,"--out",direct,...options]);
+        assert.deepEqual(readFileSync(join(out,language,stem+ext)),readFileSync(direct),stem);
+      }
+    }
+    for(const entry of JSON.parse(readFileSync(manifest,"utf8")).cases){
+      const member=["operation","extension"].includes(entry.kind);
+      const args=["explain-"+entry.kind,app,"--wire",wire,...(member?["--name",entry.member,"--input-stdin"]:["--request-stdin"]),...(entry.kind==="read"?["--now",entry.now]:[])];
+      assert.deepEqual(readFileSync(join(out,"requests",entry.name+".json")),cli(args,readFileSync(join(example,entry.file))),entry.name);
+    }
+    const imported=join(out,"ts","binding.ts");
+    // Use actual generated modules with the installed package, without
+    // calling a service. The sidecars import the matching full binding.
+    const tsc=join(repo,"product/sdk-toolchain/node_modules/.bin/tsc");
+    good(run(tsc,["--noEmit","--strict","--module","NodeNext","--moduleResolution","NodeNext","--target","ES2022","--lib","ES2022,DOM","--allowImportingTsExtensions",imported,join(out,"ts/aggregate_requests.ts"),join(out,"ts/write_requests.ts"),join(out,"ts/compose_requests.ts")]));
+    good(run(process.execPath,["--input-type=module","-e","import assert from 'node:assert/strict'; import {pathToFileURL} from 'node:url'; const stem=process.argv[1]; for(const name of ['binding','aggregate_requests','write_requests','compose_requests'])assert.ok(await import(pathToFileURL(stem+'/'+name+'.ts').href)); assert.ok(new URL(import.meta.resolve(process.argv[2])).pathname.includes('/node_modules/'));",join(out,"ts"),selected]));
+  }
+  // Invalid package specifier is refused before creating a workspace.
+  for(const specifier of ["https://example.invalid/sdk","@aip/sdk\n","../sdk"]){
+    const invalid=run(process.execPath,[tool,app,"--aip",compiler,"--out",join(consumer,"bad-kit"),"--sdk-import",specifier]);
+    assert.equal(invalid.status,1,invalid.stdout.toString());
+    assert.equal(JSON.parse(invalid.stderr.toString()).code,"BAD_ARGS");
+    assert.equal(existsSync(join(consumer,"bad-kit")),false);
+  }
 });

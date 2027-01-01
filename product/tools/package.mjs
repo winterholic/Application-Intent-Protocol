@@ -18,6 +18,19 @@ const artifactNames = [
   "bin/aip", "config.example.json", "example.aip", "extensions/event.mjs", "extensions/event.py",
   "README.md", `sdk/${sdkTarball}`, "tools/dev-jwt.mjs", "SOURCE_SHA256SUMS",
 ];
+// Optional checkout-free authoring material. Exact paths only; no source tree,
+// package publication, credentials, runtime config, or app deployment material.
+const authorToolFiles = [
+  ["product/tools/author-kit.mjs", "tools/author-kit.mjs"],
+  ["product/tools/app-manifest.mjs", "tools/app-manifest.mjs"],
+  ["product/tools/version.mjs", "tools/version.mjs"],
+  ["product/examples/calibration-authoring/app.aip", "examples/author-kit/app.aip"],
+  ...["cases-decimal.json", "cases-safe.json", "list.json", "count-decimal.json",
+    "count-safe.json", "compose-decimal.json", "compose-safe.json", "operation.json",
+    "extension-decimal.json", "extension-safe.json"].map(name => [
+      "product/examples/author-kit/" + name, "examples/author-kit/" + name,
+    ]),
+];
 const manifestFiles = [
   "Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
   "crates/aip-execution", "crates/aip-cli", "crates/aip-service", "crates/aip-auth", "crates/aip-migrate", "crates/aip-contract", "crates/aip-crypto", "crates/aip-protocol",
@@ -44,8 +57,9 @@ function parseArgs(args) {
   let profile;
   let manifest;
   let validateOnly = false;
+  let authorTools = false;
   const seen = new Set();
-  const usage = () => new PackageFailure("BAD_ARGS", "usage: node product/tools/package.mjs [--out <fresh-directory>] [--profile debug|release] [--manifest <aip.app.json>] [--validate-only]", "arguments");
+  const usage = () => new PackageFailure("BAD_ARGS", "usage: node product/tools/package.mjs [--out <fresh-directory>] [--profile debug|release] [--author-tools] [--manifest <aip.app.json>] [--validate-only]", "arguments");
   const validPath = value => Boolean(value?.trim()) && !value.startsWith("-");
   for (let index = 0; index < args.length; index++) {
     const option = args[index];
@@ -57,8 +71,10 @@ function parseArgs(args) {
     else if (option === "--profile" && ["debug", "release"].includes(args[index + 1])) profile = args[++index];
     else if (option === "--manifest" && validPath(args[index + 1])) manifest = resolve(args[++index]);
     else if (identity === "--validate-only") validateOnly = true;
+    else if (option === "--author-tools") authorTools = true;
     else throw usage();
   }
+  if (authorTools && manifest) throw new PackageFailure("BAD_ARGS", "--author-tools는 제품 artifact 모드에만 사용할 수 있습니다", "arguments");
   if (validateOnly && !manifest) {
     throw new PackageFailure("BAD_ARGS", "--validate-only는 --manifest와 함께 지정해야 합니다", "arguments");
   }
@@ -66,16 +82,16 @@ function parseArgs(args) {
     const stamp = new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-");
     out = resolve(productDir, "dist", stamp);
   }
-  return { out, profile: profile ?? (manifest ? "release" : "debug"), manifest, validateOnly };
+  return { out, profile: profile ?? (manifest ? "release" : "debug"), manifest, validateOnly, authorTools };
 }
 
-function command(program, args, stage, cwd = repoDir) {
+function command(program, args, stage, cwd = repoDir, extraEnv = {}) {
   const result = spawnSync(program, args, {
     cwd,
     encoding: "utf8",
     timeout: 90_000,
     maxBuffer: 4 * 1024 * 1024,
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, LANG: process.env.LANG },
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, LANG: process.env.LANG, ...extraEnv },
   });
   if (result.error) throw new PackageFailure("COMMAND_START", "로컬 빌드 명령을 실행할 수 없습니다", stage);
   if (result.signal) throw new PackageFailure("COMMAND_SIGNAL", `로컬 빌드 명령이 ${result.signal} 신호로 종료됐습니다`, stage);
@@ -83,7 +99,7 @@ function command(program, args, stage, cwd = repoDir) {
   return result.stdout;
 }
 
-function packageReadme() {
+function packageReadme(authorTools = false) {
   return `# AIP product artifact
 
 이 디렉터리는 로컬 제품 통합을 위한 실행 파일과 SDK 패키지입니다.
@@ -113,7 +129,23 @@ function packageReadme() {
 \`SOURCE_SHA256SUMS\`의 경로는 생성 시점의 source workspace에 상대적입니다. 이 artifact는 Git commit provenance를 주장하지 않습니다.
 원본 workspace가 있으면 workspace root에서 \`shasum -a 256 -c <artifact>/SOURCE_SHA256SUMS\`로 source 입력을 확인할 수 있습니다.
 패키징 전후의 입력 해시와 복사한 예시·실행 파일을 비교합니다. 중간에 소스 추가·삭제·수정 또는 실행 파일 교체를 감지하면 \`SOURCE_CHANGED\`로 실패하고 불완전한 출력을 정리합니다. 이 비교는 workspace 잠금이 아니며, 두 검사 사이에서 변경됐다가 원복된 소스까지 보장하지 않습니다. 실행 파일이 현재 소스에서 빌드됐다는 보증도 제공하지 않습니다.
-`;
+${authorTools ? `
+## 체크아웃 없는 오프라인 author kit
+
+이 옵션으로 만든 번들에는 기존 author-kit 진입점과 정확한 로컬 의존 파일,
+중립 예제 정의/요청 입력이 포함됩니다. 앱 프로젝트의 임의 작업 디렉터리에서
+번들의 절대 경로를 사용하세요 (Node.js와 실행 가능한 로컬 CLI가 필요합니다).
+
+\`\`\`sh
+node /path/to/artifact/tools/author-kit.mjs /path/to/artifact/examples/author-kit/app.aip --aip /path/to/artifact/bin/aip --out ./calibration-kit --wire decimal --helpers aggregate,write,compose --requests /path/to/artifact/examples/author-kit/cases-decimal.json --sdk-import ${releaseNames.npmPackage}
+\`\`\`
+
+safe wire는 --wire safe와 cases-safe.json을 함께 사용합니다. 내 앱 정의와
+요청 manifest로 바꿔 실행할 수 있습니다. 생성한 TypeScript binding은 위 SDK
+tarball을 설치한 앱에서 사용합니다. Python SDK wheel은 이 기존 제품 artifact에
+포함하지 않으므로 별도 설치해야 합니다. 두 내부 모듈은 author-kit의 로컬
+import 폐쇄를 위해서만 복사됩니다. 런타임 설치/배포 또는 registry 공개가 아닙니다.
+` : ""}`;
 }
 
 function exampleConfig() {
@@ -131,7 +163,9 @@ function exampleConfig() {
   };
 }
 
-async function packageArtifacts({ out, profile }) {
+async function packageArtifacts({ out, profile, authorTools }) {
+  const extraFiles = authorTools ? authorToolFiles : [];
+  const outputNames = [...artifactNames, ...extraFiles.map(([, artifact]) => artifact)];
   const binaryName = `target/${profile}/aip`;
   const binary = resolve(repoDir, "target", profile, "aip");
   const binaryInfo = await stat(binary).catch(() => undefined);
@@ -153,7 +187,7 @@ async function packageArtifacts({ out, profile }) {
 
   let scratch;
   try {
-    const sourceFiles = await collectManifestSources();
+    const sourceFiles = await collectManifestSources(extraFiles);
     const inputs = new Map();
     for (const name of [...sourceFiles, binaryName]) {
       const digest = await fileDigest(join(repoDir, name)).catch((error) => {
@@ -165,7 +199,8 @@ async function packageArtifacts({ out, profile }) {
     const sdkDir = join(scratch, "sdk");
     const packDir = join(scratch, "pack");
     await mkdir(packDir);
-    command(process.execPath, [builder, "--out", sdkDir], "sdk-build");
+    command(process.execPath, [builder, "--out", sdkDir], "sdk-build", repoDir,
+      process.env.AIP_NPM_PACKAGE ? { AIP_NPM_PACKAGE: releaseNames.npmPackage } : {});
     const packedText = command("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--cache", join(scratch, "npm-cache"), "--pack-destination", packDir, sdkDir], "sdk-pack");
     let packed;
     try {
@@ -190,20 +225,25 @@ async function packageArtifacts({ out, profile }) {
     await copyFile(nodeExtension, join(out, "extensions", "event.mjs"));
     await copyFile(pythonExtension, join(out, "extensions", "event.py"));
     await writeFile(join(out, "config.example.json"), JSON.stringify(exampleConfig(), null, 2) + "\n", { flag: "wx" });
-    await writeFile(join(out, "README.md"), packageReadme(), { flag: "wx" });
+    for (const [source, artifact] of extraFiles) {
+      const path = join(out, artifact);
+      await mkdir(dirname(path), { recursive: true });
+      await copyFile(join(repoDir, source), path);
+    }
+    await writeFile(join(out, "README.md"), packageReadme(authorTools), { flag: "wx" });
 
-    await verifyInputs(inputs, out, binaryName);
+    await verifyInputs(inputs, out, binaryName, extraFiles);
     const sourceSums = sourceFiles.map((name) => `${inputs.get(name)}  ${name}`);
     await writeFile(join(out, "SOURCE_SHA256SUMS"), `${sourceSums.join("\n")}\n`, { flag: "wx" });
 
     const sums = [];
-    for (const name of artifactNames) {
+    for (const name of outputNames) {
       const bytes = await readFile(join(out, name));
       const digest = createHash("sha256").update(bytes).digest("hex");
       sums.push(`${digest}  ${name}`);
     }
     await writeFile(join(out, "SHA256SUMS"), `${sums.join("\n")}\n`, { flag: "wx" });
-    return { ok: true, out, files: artifactNames.length, manifest: "SHA256SUMS" };
+    return { ok: true, out, files: outputNames.length, manifest: "SHA256SUMS" };
   } catch (error) {
     await rm(out, { recursive: true, force: true });
     throw error;
@@ -220,10 +260,10 @@ function changedInput(name) {
   return new PackageFailure("SOURCE_CHANGED", `패키징 중 입력이 변경됐습니다: ${name}`, "source-manifest");
 }
 
-async function verifyInputs(inputs, out, binaryName) {
+async function verifyInputs(inputs, out, binaryName, extraFiles) {
   let sourceFiles;
   try {
-    sourceFiles = await collectManifestSources();
+    sourceFiles = await collectManifestSources(extraFiles);
   } catch (error) {
     if (error.code === "SOURCE_MISSING") throw changedInput(error.message);
     throw error;
@@ -240,12 +280,13 @@ async function verifyInputs(inputs, out, binaryName) {
     ["product/examples/default-starter/extensions/event.mjs", "extensions/event.mjs"],
     ["product/examples/default-starter/extensions/event.py", "extensions/event.py"],
     ["product/tools/dev-jwt.mjs", "tools/dev-jwt.mjs"],
+    ...extraFiles,
   ]) {
     if (await fileDigest(join(out, artifact)) !== inputs.get(source)) throw changedInput(source);
   }
 }
 
-async function collectManifestSources() {
+async function collectManifestSources(extraFiles = []) {
   const files = new Set(["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ...FORMAL_ARTIFACT_SOURCE_FILES]);
   const plainFile = (name) => /\.(?:toml|lock|sql|json|md)$/u.test(name) || name === "LICENSE";
   // Retain complete historical checksums when present, but do not require
@@ -297,6 +338,7 @@ async function collectManifestSources() {
     if (error.code === "ENOENT") return false;
     throw error;
   })) files.add(".cargo/config");
+  for (const [source] of extraFiles) files.add(source);
   return [...files].sort();
 }
 

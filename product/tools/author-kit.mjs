@@ -37,14 +37,14 @@ class KitError extends Error {
 const fail = (code, stage, message) => { throw new KitError(code,stage,message); };
 
 function usage() {
-  return "Usage: node product/tools/author-kit.mjs DEFINITION --out NEW_DIRECTORY [--wire decimal|safe] [--helpers aggregate,write,compose,window] [--requests CASES.json] [--aip PATH]";
+  return "Usage: node product/tools/author-kit.mjs DEFINITION --out NEW_DIRECTORY [--wire decimal|safe] [--helpers aggregate,write,compose,window] [--requests CASES.json] [--aip PATH] [--sdk-import NPM_PACKAGE]";
 }
 
 function parseArgs(args) {
   if (!args.length || args[0].startsWith("-")) fail("BAD_ARGS","arguments",usage());
   const options = {definition:resolve(args[0]),wire:"decimal",helpers:[],binary:process.env.AIP_BIN || "aip"};
   const used = new Set();
-  const flags = new Set(["--out","--wire","--helpers","--requests","--aip"]);
+  const flags = new Set(["--out","--wire","--helpers","--requests","--aip","--sdk-import"]);
   for (let i=1;i<args.length;i+=2) {
     const flag=args[i], value=args[i+1];
     if (!flags.has(flag) || used.has(flag) || typeof value !== "string" || !value.trim() || value.startsWith("--")) fail("BAD_ARGS","arguments",usage());
@@ -53,8 +53,10 @@ function parseArgs(args) {
     if (flag==="--wire") options.wire=value;
     if (flag==="--requests") options.requests=resolve(value);
     if (flag==="--aip") options.binary=resolve(value);
+    if (flag==="--sdk-import") options.sdkImport=value;
     if (flag==="--helpers") options.helpers=value.split(",");
   }
+  if (options.sdkImport!==undefined && /^(?:@[a-z0-9][a-z0-9._~-]*\/[a-z0-9][a-z0-9._~-]*|[a-z0-9][a-z0-9._~-]*)$/u.exec(options.sdkImport)?.[0]!==options.sdkImport) fail("BAD_ARGS","arguments",usage());
   if (!options.out || !Object.hasOwn(WIRES,options.wire) || new Set(options.helpers).size!==options.helpers.length ||
       options.helpers.some(item=>!Object.hasOwn(HELPERS,item))) fail("BAD_ARGS","arguments",usage());
   // Explicit AIP_BIN may be PATH name or relative path; pin relative paths to
@@ -186,7 +188,8 @@ function buildAuthorKit(options) {
     const generate=(lang,stem,helper)=>{
       const stage="gen-"+lang+"-"+stem;
       const path=lang+"/"+stem+(lang==="ts"?".ts":".py");
-      const extra=helper?[helper.flag,"--binding-import",lang==="ts"?"./binding.ts":"binding"]:[];
+      const extra=helper?[helper.flag,"--binding-import",lang==="ts"?"./binding.ts":"binding"]:
+        (lang==="ts" && options.sdkImport!==undefined?["--sdk-import",options.sdkImport]:[]);
       const output=run(stage,["gen",options.definition,...common,"--lang",lang,"--out",join(options.out,path),...extra]);
       const r=output.report;
       expect(r.fingerprint===index.contractFingerprint && r.idWire===index.idWire &&
@@ -245,7 +248,7 @@ function buildAuthorKit(options) {
     "# AIP offline author kit","",index.ok?"Complete local author kit.":"INCOMPLETE: inspect index.json errors; do not treat this kit as complete.","",
     "Use reports/catalog.json for local names and descriptors; reports/public.json is caller-visible declarations, not permission.",
     "Use reports/canonical.json for compatibility inspection; generated bindings continue to pin the legacy contract.",
-    "TypeScript: import the generated contract from ts/binding.ts and connect using the matching installed @aip/sdk.",
+    "TypeScript: import the generated contract from ts/binding.ts and connect using the matching installed "+(options.sdkImport??"@aip/sdk")+".",
     "Python: import python/binding.py (place its directory on your module path) and use the matching installed aip_sdk.",
     "Selected request sidecars import the colocated full binding; use the generated typed request forms rather than copying metadata into app code.",
     "Request reports certify only the existing offline compiler checks. Input files are not copied. No DB, deployment, provider, authority or actual cost was checked.",
