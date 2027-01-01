@@ -321,7 +321,7 @@ async fn native_host_replans_failfast_before_remaining_admissions() {
     let poison = f.start("reviewFanFast", json!({"values":[1,2],"approver":2}), "poison").await;
     f.db.execute(&format!("UPDATE {}.aip_jobs SET grant_data='{{}}'::jsonb WHERE id=$1::text::uuid",f.schema), &[&poison]).await.unwrap();
     let healthy = f.start("reviewFast", json!({"first":1,"later":10,"approver":2}), "healthy-after-poison").await;
-    sweep(&f.rt, &f.facts, WIRE).await.unwrap();
+    assert_eq!(sweep(&f.rt, &f.facts, WIRE).await, Err("WIRE.DB_UNAVAILABLE"));
     let poison_rows = f.rows(&poison).await;
     assert_eq!(poison_rows,vec![step("aFan",0,"PENDING",None,false,false),step("zWait",0,"PENDING",None,false,false)]);
     assert!(f.jobs(&poison).await.is_empty());

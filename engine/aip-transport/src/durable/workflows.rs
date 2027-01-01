@@ -21,43 +21,49 @@ pub(super) fn spec_of(facts: &Value, operation: &str) -> Option<Spec> {
 
 /// Advances due instances. Each instance runs in its own transaction under a row lock that other service instances skip.
 pub(super) async fn sweep(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<()> {
+    let mut first_failure = None;
     for _ in 0..PASSES_PER_TICK {
-        if !pass(rt, facts, wire).await? {
-            break;
+        match pass(rt, facts, wire).await? {
+            PassOutcome::Idle => break,
+            PassOutcome::Advanced => {},
+            PassOutcome::Deferred(code) => { first_failure.get_or_insert(code); },
         }
     }
-    Ok(())
+    first_failure.map_or(Ok(()), Err)
 }
 
-async fn pass(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<bool> {
+enum PassOutcome { Idle, Advanced, Deferred(&'static str) }
+
+async fn pass(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<PassOutcome> {
     let s = schema(rt)?;
     let store = wf::Store::new(s).map_err(store_error)?;
     let mut db = connect(rt).await?;
-    let outcome: Result<bool> = async {
+    let outcome: Result<PassOutcome> = async {
         let mut tx = db.transaction().await.map_err(db_error)?;
         tx.batch_execute("SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'").await.map_err(db_error)?;
         tx.query_one("SELECT pg_advisory_xact_lock_shared(1095323725,hashtext($1))", &[&s]).await.map_err(db_error)?;
         let Some(due) = store.lock_due(&tx).await.map_err(store_error)? else {
-            return Ok(false);
+            return Ok(PassOutcome::Idle);
         };
 
         // Acquire the due lock before the savepoint. On a refused pass the
         // child/step mutations roll back under that same lock. Another
         // coordinator or signal cannot race an unlocked backoff update.
         let attempt = tx.transaction().await.map_err(db_error)?;
-        match advance(&attempt, rt, facts, wire, s, &store, &due).await {
-            Ok(()) => attempt.commit().await.map_err(db_error)?,
+        let result = match advance(&attempt, rt, facts, wire, s, &store, &due).await {
+            Ok(()) => { attempt.commit().await.map_err(db_error)?; PassOutcome::Advanced },
             Err(code) => {
                 crate::log_line!("{}", json!({"event":"workflow_pass_failed","code":code}));
                 // No recovery mutation unless rollback is acknowledged.
                 attempt.rollback().await.map_err(db_error)?;
                 store.defer_failed_pass(&tx, &due.run_id).await.map_err(store_error)?;
+                PassOutcome::Deferred(code)
             }
-        }
+        };
         // An unknown COMMIT is never treated as rollback or followed by a
         // second mutation; a later sweep reads the durable state.
         commit_request(tx).await?;
-        Ok(true)
+        Ok(result)
     }.await;
     let _ = db.release().await;
     outcome

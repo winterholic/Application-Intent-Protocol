@@ -1229,7 +1229,7 @@ operation job reviewFan {
     let healthy = f.runtime.handle("/jobs/enqueue", &healthy, &actor).await;
     assert_eq!(healthy["ok"],true,"{healthy}");
     let healthy = healthy["run"]["id"].as_str().unwrap().to_owned();
-    f.runtime.workflow_sweep().await.unwrap();
+    assert_eq!(f.runtime.workflow_sweep().await,Err("WIRE.DB_UNAVAILABLE"));
     assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_workflow_steps WHERE run_id='{poison}' AND state='PENDING'",f.meta)).await,2);
     assert_eq!(f.count(format!("SELECT COUNT(*) FROM {}.aip_workflows WHERE run_id='{poison}' AND next_check_at>UTC_TIMESTAMP(6)",f.meta)).await,1);
     assert_eq!(f.runtime.handle("/jobs/status", &json!({"id":healthy}), &actor).await["run"]["state"],"FAILED");

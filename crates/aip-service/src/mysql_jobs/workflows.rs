@@ -13,6 +13,8 @@ const POLL_MS: i64 = 500;
 const PASSES_PER_TICK: usize = 16;
 const MAX_ROUNDS: usize = 8;
 
+enum PassOutcome { Idle, Advanced, Deferred(&'static str) }
+
 impl MysqlJobs {
     pub(super) fn workflows_declared(&self) -> bool {
         self.facts["operations"].as_object().is_some_and(|ops| ops.values().any(|op| op.get("workflow").is_some_and(|w| !w.is_null())))
@@ -24,37 +26,40 @@ impl MysqlJobs {
 
     /// Advances due instances. Each instance runs in its own fenced transaction under a row lock other service instances skip.
     pub(super) async fn workflow_sweep(&self) -> Result<()> {
+        let mut first_failure = None;
         for _ in 0..PASSES_PER_TICK {
-            if !self.workflow_pass().await? {
-                break;
+            match self.workflow_pass().await? {
+                PassOutcome::Idle => break,
+                PassOutcome::Advanced => {},
+                PassOutcome::Deferred(code) => { first_failure.get_or_insert(code); },
             }
         }
-        Ok(())
+        first_failure.map_or(Ok(()), Err)
     }
 
-    async fn workflow_pass(&self) -> Result<bool> {
+    async fn workflow_pass(&self) -> Result<PassOutcome> {
         let store = self.workflow_store()?;
         {
             let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
             if !store.any_due(&mut conn).await.map_err(store_error)? {
-                return Ok(false);
+                return Ok(PassOutcome::Idle);
             }
         }
         // Read committed: the candidate scan must not take shared range locks that other instances' passes would queue behind.
         let mut fenced = self.driver.begin_fenced_write_transaction(&self.fence, false).await.map_err(fence_error)?;
-        let outcome: Result<bool> = async {
+        let outcome: Result<PassOutcome> = async {
             let tx = fenced.as_mut().map_err(db)?;
             tx.query_drop("SET SESSION time_zone = '+00:00', SESSION innodb_lock_wait_timeout = 2, SESSION max_execution_time = 5000")
                 .await
                 .map_err(db)?;
             let Some(due) = store.lock_due(tx).await.map_err(store_error)? else {
-                return Ok(false);
+                return Ok(PassOutcome::Idle);
             };
             // The workflow row is locked before the savepoint. Recovery
             // retains both this lock and the deployment fence until commit.
             tx.query_drop("SAVEPOINT aip_workflow_attempt").await.map_err(db)?;
-            match self.workflow_advance(tx, &store, &due).await {
-                Ok(()) => tx.query_drop("RELEASE SAVEPOINT aip_workflow_attempt").await.map_err(db)?,
+            let result = match self.workflow_advance(tx, &store, &due).await {
+                Ok(()) => {tx.query_drop("RELEASE SAVEPOINT aip_workflow_attempt").await.map_err(db)?; PassOutcome::Advanced },
                 Err(code) => {
                     spike_v6_transport::log_line!("{}", json!({"event":"workflow_pass_failed","code":code}));
                     // A deadlock may have invalidated the whole transaction.
@@ -63,9 +68,10 @@ impl MysqlJobs {
                     tx.query_drop("ROLLBACK TO SAVEPOINT aip_workflow_attempt").await.map_err(db)?;
                     tx.query_drop("RELEASE SAVEPOINT aip_workflow_attempt").await.map_err(db)?;
                     store.defer_failed_pass(tx, &due.run_id).await.map_err(store_error)?;
+                    PassOutcome::Deferred(code)
                 }
-            }
-            Ok(true)
+            };
+            Ok(result)
         }
         .await;
         match outcome {
