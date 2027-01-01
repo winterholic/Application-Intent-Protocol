@@ -130,6 +130,12 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "expose read",
+        "reportFilter",
+        "reportFilter status.eq, occurred.gte, occurred.lt",
+        "PostgreSQL opt-in 보고서 필터. 기존 ordinary filter에 열려 있고 select한 비보호 direct scalar field.operator만 명시할 수 있다. 호출자의 flat AND 값 조건은 원본 행 정책과 함께 집계 전에 적용된다. 관계·집계·보호 필드와 OR/트리 미지원",
+    ),
+    (
+        "expose read",
         "relationFilter",
         "relationFilter category.title.eq, category.title.contains, category.rank.gte, category.rank.isNull",
         "제한된 PostgreSQL 루트 read 경로(실제 인증 HTTP·generated SDK 회귀 통과, 정식 지원 범위 확대 아님). 명시된 to-one traverse의 비보호 scalar 필드 eq, 숫자/날짜/시간 범위 비교, 명시적 isNull(bool), Text의 리터럴 contains/prefix(대소문자 구분, 최대 200자). 관계가 없거나 대상 행이 비가시이거나 공개 scalar가 NULL이면 동일하게 NULL로 취급한다(원시 FK 검사 아님). 대상 scalar가 non-null이어도 관계의 비가시성 때문에 isNull 선언 가능. 명시된 to-many traverse의 비보호 scalar eq는 가시 자식 중 하나라도 일치하면 부모를 선택한다(출력 limit과 독립, 기본 조건마다 별도 EXISTS; wire filter의 sameChild 배열은 한 관계의 선언된 eq 2~10개를 같은 가시 자식에 AND 적용). PostgreSQL 루트 read 전용이며 일반 중첩/all/negation 및 MySQL 관계 조건 미지원",

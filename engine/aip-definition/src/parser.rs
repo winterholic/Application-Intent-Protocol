@@ -885,6 +885,14 @@ impl Parser {
                     }
                 },
                 "reportSum" => e.report_sum = Some((self.ident()?, sp)),
+                "reportFilter" => loop {
+                    let fsp = self.span();
+                    let field = self.ident()?;
+                    self.expect_sym(".")?;
+                    let op = self.ident()?;
+                    e.report_filter.push((format!("{field}.{op}"), fsp));
+                    if !self.eat_sym(",") { break; }
+                },
                 "window" => {
                     let name = self.ident()?;
                     self.expect_sym("=")?;
