@@ -2,7 +2,7 @@
 
 This is an offline authoring example, not a service or deployment. It reuses the existing [calibration definition](../calibration-authoring/app.aip), including its ordinary read, count aggregate, bounded archive-and-create compose, durable job and read extension. The example inputs are synthetic; the application/database/worker are not executed.
 
-Previously an author needed to run check, the author/public/canonical catalogs, each required request catalog, each TS/Python binding and sidecar generation command, and each individual request explanation. This command produces all of those exact outputs in one fresh workspace:
+For this concrete five-case, three-helper example the manual sequence is 19 CLI invocations: check + author/public/canonical catalogs (4), aggregate/write request catalogs (2), full TS/Python bindings and three pairs of helper bindings (8), and five request explanations (5). The one author-kit invocation below calls the same 19 existing compiler commands internally, producing reusable exact outputs in one fresh workspace. It reduces manual command coordination, not the number of compiler calls. No elapsed-time, token or independent AI-effort improvement is claimed before actual measurement:
 
 ```sh
 node product/tools/author-kit.mjs product/examples/calibration-authoring/app.aip \
@@ -10,7 +10,7 @@ node product/tools/author-kit.mjs product/examples/calibration-authoring/app.aip
   --requests product/examples/author-kit/cases-decimal.json
 ```
 
-Use `--aip /absolute/path/to/aip` (or the existing `AIP_BIN` environment variable) if the matching installed CLI is not on PATH. For safe-number IDs, choose `--wire safe` and `cases-safe.json` in a different new output directory.
+Use `--aip /absolute/path/to/aip` (or the existing `AIP_BIN` environment variable) if the intended CLI is not on PATH. This is the caller-selected executable; the kit checks report identity consistency but does not attest the compiler build or installed release provenance. For safe-number IDs, choose `--wire safe` and `cases-safe.json` in a different new output directory.
 
 The output contains index.json with exact definition SHA, execution digest, wire, existing full/read-only fingerprints, artifact byte hashes and per-request PASS/FAIL; reports/check.json, reports/catalog.json, reports/public.json, reports/canonical.json and selected request catalogs; ts/binding.ts and python/binding.py plus selected sidecars; and five request-planner reports under requests/. All report and binding bytes come directly from the existing CLI. Optional helper `window` generates a Python-only sidecar because TypeScript already describes window requests. `compose` currently generates the helper but no separate compose catalog is implied.
 

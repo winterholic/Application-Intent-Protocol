@@ -30,7 +30,7 @@ node product/tools/author-kit.mjs product/examples/calibration-authoring/app.aip
   --requests product/examples/author-kit/cases-decimal.json
 ```
 
-- 기본 kit: 현재 check, author/public/canonical catalog, 기존 전체 TypeScript/Python binding과 각각의 CLI 결과. `--wire decimal|safe`의 default는 기존 decimal이다. `--aip PATH` 또는 `AIP_BIN`으로 같은 revision의 CLI를 선택한다. output은 부모 디렉토리가 존재하는 새 디렉토리여야 한다.
+- 기본 kit: 현재 check, author/public/canonical catalog, 기존 전체 TypeScript/Python binding과 각각의 CLI 결과. `--wire decimal|safe`의 default는 기존 decimal이다. `--aip PATH` 또는 `AIP_BIN`으로 같은 revision의 CLI를 선택한다. output은 부모 디렉토리가 존재하는 새 디렉토리여야 한다. 선택된 CLI 실행 파일은 호출자가 제공하는 도구이며 kit의 계약 지문 일치 검사는 설치본·정식 release provenance를 인증하지 않는다. 위 예제는 기존 수동 19개 명령(check/catalog 4 + request catalog 2 + binding/helper gen 8 + explain 5)을 하나의 진입점으로 연결한다. 내부 compiler 호출 역시 19개이며 실행 시간·토큰 절감은 실측 전 주장하지 않는다.
 - `--helpers aggregate,write,compose,window`에서 필요한 것만 명시한다. Aggregate/write는 기존 request catalog와 양쪽 typed sidecar, compose는 양쪽 typed sidecar, window는 기존 Python-only sidecar다. 기존 전체 binding 및 공개 지문은 변경하지 않는다. 지원되지 않는 선택형 helper는 실패로 기록한다.
 - `--requests CASES.json`은 `aip-author-kit-requests/1`의 1~32개 독립 named case를 받는다. 각 case는 `name`, `kind`(read/write/operation/extension), manifest 디렉토리 내부의 상대 `file`을 갖는다. Read에는 명시적인 `now`, operation/extension에는 기존 선언의 `member`가 필요하다. 요청 파일은 1 MiB 이하이고 원래 바이트를 기존 stdin 검사에 전달한다. 요청 값/정책을 새로 추론하지 않으며 입력 파일 자체는 복사하지 않는다.
 - `index.json`은 원본 파일 SHA, execution digest, 기존 full/read-only fingerprint, wire, 파일별 bytes/SHA, 각 case의 실제 구조 검사 결과, 실패 코드/stage와 `ok`를 준다. compiler 출력과 generated binding을 복제 구현하지 않고 원래 바이트 그대로 보존한다. source 변경이나 실패가 발생하면 incomplete 및 nonzero; 기존 output을 덮어쓰지 않는다. 오류의 원문/입력값은 자동 출력하지 않으므로 자세한 진단은 해당 기존 CLI 명령에서 확인한다.
