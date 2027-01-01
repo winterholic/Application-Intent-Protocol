@@ -150,6 +150,36 @@ pub async fn run(wire: IdWire, wire_name: &str) {
     let _cleanup = Cleanup(schema.clone());
     let facts = load_str(SOURCE, Form::A).unwrap_or_else(|e| panic!("{e:?}")).execution;
     assert!(spike_v6_transport::rest_transport::validate_facts(&routes(), &facts).is_ok());
+    // Independently consume the offline document produced for the actual
+    // compiled facts and the exact route configuration we will serve.
+    let openapi=spike_v6_transport::rest_openapi::generate(&routes(),&facts,wire,false).unwrap();
+    assert_eq!(openapi["openapi"],"3.1.0");
+    assert_eq!(openapi["paths"].as_object().unwrap().len(),4);
+    let get=&openapi["paths"]["/rest/projects/{project}"]["get"];
+    let q=&openapi["paths"]["/rest/inspect"]["get"];
+    assert_eq!(get["parameters"][1]["in"],"path");
+    assert_eq!(q["parameters"][1]["in"],"query");
+    assert_eq!(get["parameters"][1]["schema"]["type"],"string");
+    assert_eq!(get["parameters"][0]["schema"]["const"],spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts,wire));
+    assert_eq!(get["security"],json!([{"aipBearer":[]}]));
+    assert!(get.get("requestBody").is_none());
+    let create=&openapi["paths"]["/rest/notes"]["post"];
+    let body=&create["requestBody"]["content"]["application/json"]["schema"];
+    assert_eq!(body["required"],json!(["label","owner"]));
+    assert_eq!(body["properties"]["owner"]["type"],if wire==IdWire::SafeNumber {"integer"}else{"string"});
+    assert_eq!(create["parameters"][1]["name"],"Idempotency-Key");
+    assert!(openapi["paths"].get("/operation").is_none());
+    assert!(openapi["paths"].get("/apply").is_none());
+    assert!(!openapi.to_string().contains("secret"));
+    let cross:Vec<RestRoute>=serde_json::from_value(json!([
+        {"kind":"read","path":"/rest/projects/{project}","operation":"inspectProject"},
+        {"kind":"apply","path":"/rest/projects/{id}","transition":"Project.archive"}
+    ])).unwrap();
+    let cross=spike_v6_transport::rest_openapi::generate(&cross,&facts,wire,false).unwrap();
+    assert_eq!(cross["paths"].as_object().unwrap().len(),1);
+    assert_eq!(cross["paths"]["/rest/projects/{id}"]["get"]["parameters"][1]["name"],"id");
+    assert_eq!(cross["paths"]["/rest/projects/{id}"]["get"]["parameters"][1]["x-aip-input-name"],"project");
+    assert!(cross["paths"]["/rest/projects/{id}"]["post"].is_object());
     let url = aip_test_support::test_database_url!();
     aip_migrate::init_with_wire(url, &schema, &facts, wire_name).await.unwrap();
     let db = spike_v2_read::connect_owned_with_url(url).await.unwrap();

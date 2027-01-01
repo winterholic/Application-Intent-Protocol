@@ -186,7 +186,7 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
             "retry_uncaught_errors": entry(json!(runtime.retry_uncaught), source(raw_policy.and_then(|policy| policy.get("retry_uncaught_errors")))),
         })
     }).collect();
-    Ok(json!({
+    let mut report = json!({
         "schema": "aip-effective-config/1",
         "scope": "static-config-only",
         "fields": fields,
@@ -204,10 +204,15 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
             "job_pool_count": entry(json!(pool_count), "derived"),
             "job_pool_mode": entry(json!(if config.job_pools.is_some() { "explicit-pools" } else { "all-queues" }), "derived")
         }
-    }))
+    });
+    if let Some(budgets) = workload_budgets::report(config, &raw) {
+        report["workloadBudgets"] = budgets;
+    }
+    Ok(report)
 }
 
 mod defaults_contract;
+mod workload_budgets;
 
 #[cfg(test)]
 mod tests;

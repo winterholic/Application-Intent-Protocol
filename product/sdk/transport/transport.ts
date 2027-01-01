@@ -288,12 +288,28 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
         } else if (!appliedRow(resource, op.target?.ids)) return false;
       } else if (typeof op?.compose === "string") {
         kind = "compose";
-        if (!Array.isArray(op.steps) || op.steps.length === 0 || !Array.isArray(op.targets?.ids) || op.targets.ids.length === 0) return false;
+        if (!Array.isArray(op.steps) || op.steps.length === 0 || !op.targets || typeof op.targets !== "object" || Array.isArray(op.targets)) return false;
+        const fromCreated = Object.hasOwn(op.targets, "created");
+        let ids = op.targets.ids;
+        if (fromCreated) {
+          // Only a nested atomic compose may reference a prior direct create.
+          // The server's id-bearing referenced create must include its real
+          // ID in the receipt. Never invent an ID or accept a null reference.
+          if (!atomic || Object.keys(op.targets).length !== 1) return false;
+          const reference = op.targets.created;
+          const prior = Number.isSafeInteger(reference) && reference >= 0 ? createdByOperation.get(reference) : undefined;
+          if (!prior || prior.resource !== op.compose || prior.id === null || !valid(prior.id, op.compose)) return false;
+          ids = [prior.id];
+        }
+        if (!Array.isArray(ids) || ids.length === 0) return false;
         for (const step of op.steps) {
           if (typeof step?.transition === "string") {
-            if (!appliedRow(op.compose, step.on === "self" ? undefined : op.targets.ids, step.on === "self" ? 1 : undefined)) return false;
+            if (!appliedRow(op.compose, step.on === "self" ? undefined : ids, step.on === "self" || fromCreated ? 1 : undefined)) return false;
+            // For the newly admitted singleton target, cardinality is exact
+            // even on a legacy/untyped transport where unsafe IDs may alias.
+            if (fromCreated && res.applied[appliedEnd - 1].changed.length + res.applied[appliedEnd - 1].unchanged.length !== 1) return false;
           } else if (typeof step?.create === "string") {
-            if (!createdRows(step.create, op.targets.ids.length)) return false;
+            if (!createdRows(step.create, ids.length)) return false;
           } else return false;
         }
       } else if (typeof op?.create === "string") {

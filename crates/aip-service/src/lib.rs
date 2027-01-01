@@ -2,6 +2,7 @@
 mod adapter;
 mod author_output;
 mod brokers;
+mod compat_inspect;
 mod config_json;
 mod delegation;
 mod deployed;
@@ -15,6 +16,7 @@ mod objects_cli;
 mod preflight;
 mod privacy_cli;
 mod rag;
+mod rest_openapi;
 mod rollout_cli;
 mod secrets;
 mod tenancy_cli;
@@ -103,6 +105,12 @@ pub enum Command {
         #[arg(long, conflicts_with_all = ["public", "canonical", "aggregate_requests"])]
         write_requests: bool,
     },
+    /// Generate offline OpenAPI 3.1 for explicitly configured native REST routes (no database, network or secret provider).
+    RestOpenapi {
+        file: PathBuf,
+        #[arg(long)]
+        config: PathBuf,
+    },
     /// Compare two local definitions using normalized execution facts and SDK fingerprints
     Diff {
         file: PathBuf,
@@ -151,6 +159,17 @@ pub enum Command {
         /// Write the manifest here instead of printing it
         #[arg(long)]
         out: Option<PathBuf>,
+    },
+    /// Inspect candidate public compatibility actions between two local definitions without creating a manifest or granting access.
+    CompatInspect {
+        #[arg(long)]
+        old: PathBuf,
+        #[arg(long)]
+        new: PathBuf,
+        #[arg(long, value_enum, default_value = "decimal")]
+        wire: Wire,
+        #[arg(long, default_value = "all-extensions")]
+        scope: String,
     },
     /// Plan a PostgreSQL read or aggregate from a JSON request without executing it
     ExplainRead {
@@ -2919,6 +2938,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             }
             Ok(definition_catalog(&facts, wire))
         }
+        Command::RestOpenapi { file, config } => rest_openapi::generate(&file, &config),
         Command::CompatPlan { old, new, wire, scope, allow_read, allow_resource_read, allow_write, allow_write_extension, allow_job, out } => {
             compat_plan(CompatRequest {
                 old: &old,
@@ -2933,6 +2953,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
                 out: out.as_deref(),
             })
         }
+        Command::CompatInspect { old, new, wire, scope } => compat_inspect::run(&old, &new, wire, &scope),
         Command::Diff { file, against, wire, canonical } => {
             let before = load(&against, false)?.output.execution;
             let after = load(&file, false)?.output.execution;

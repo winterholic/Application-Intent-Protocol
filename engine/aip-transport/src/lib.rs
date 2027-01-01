@@ -49,6 +49,7 @@ pub mod rag_transport;
 pub mod realtime;
 mod relational;
 pub mod relational_jobs;
+pub mod rest_openapi;
 pub mod rest_transport;
 pub mod rollout;
 pub mod schedule;

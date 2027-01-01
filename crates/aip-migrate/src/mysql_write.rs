@@ -2065,9 +2065,21 @@ fn plan_mysql_compose<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Res
     Ok(plan)
 }
 
+// A prior-created compose target is admitted only by the new PostgreSQL
+// bundle path. Preserve the standalone parser and refuse the recognized
+// nested target before planning or executing any operations on this adapter.
+fn plan_mysql_bundle_compose<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Result<ComposePlan<'a>, Reject> {
+    if req.get("targets").and_then(Value::as_object).is_some_and(|targets| {
+        targets.len() == 1 && targets.get("created").is_some_and(|created| created.as_u64().is_some())
+    }) {
+        return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL compose prior-created target not supported");
+    }
+    plan_mysql_compose(facts, req, wire)
+}
+
 fn plan_bundle<'a>(facts: &'a Value, req: &'a Value, knobs: &Knobs, wire: IdWire) -> Result<Vec<BundleOp<'a>>, Reject> {
     let ops = spike_v3_write::bundle_ops(req)?;
-    let (composes, _) = spike_v3_write::composite::plan_admission(facts, ops, wire, plan_mysql_compose)?;
+    let (composes, _) = spike_v3_write::composite::plan_admission(facts, ops, wire, plan_mysql_bundle_compose)?;
     let mut plans = Vec::with_capacity(ops.len());
     for (at, (op, compose)) in ops.iter().zip(composes).enumerate() {
         let m = op.as_object().ok_or_else(|| bad("연산은 객체"))?;
@@ -2268,7 +2280,10 @@ impl Session<'_> {
     /// The shared planner validates contracts, source allowlists and budgets.
     /// This adapter executes only direct scalar/Ref copies and target steps.
     async fn compose(&mut self, plan: ComposePlan<'_>, caller: &Caller, wire: IdWire) -> Result<BundleResult, Reject> {
-        let ComposePlan { res, cp, bulk, ids, steps } = plan;
+        let ComposePlan { res, cp, bulk, ids, steps, target_created } = plan;
+        if target_created.is_some() {
+            return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL compose prior-created target not supported");
+        }
         let facts = self.facts;
         let mut cx = self.ctx(caller.actor_id, &caller.now, !self.knobs.skip_policy_lock);
         let env = Env { this: Some(("t".into(), res.to_string())), ..Default::default() };
@@ -3106,6 +3121,34 @@ resource Lot {
     }
 
     #[test]
+    fn mysql_bundle_compose_prior_created_target_is_explicitly_refused() {
+        use super::{Knobs, plan_bundle, plan_mysql_compose};
+        use spike_v1_fixture::{Form, load_str};
+        use spike_v2_read::id_wire::IdWire;
+        let facts = load_str(r#"
+resource Clerk { fields { id: Id } }
+actor Clerk
+resource Lot {
+ fields { id: Id; label: Text(1..60); accepted: Bool }
+ rows read when true
+ transition accept { from true; allow true; to accepted = true }
+ expose create { allow true; fields label,accepted }
+ expose apply accept { target id; bulk maxRows 3 }
+ expose compose { transitions accept; bulk maxRows 3 }
+}
+"#, Form::A).expect("ordinary compose declaration").execution;
+        for (wire, id) in [(IdWire::DecimalString, json!("1")), (IdWire::SafeNumber, json!(1))] {
+            let create = json!({"create":"Lot","values":{"label":"new","accepted":false}});
+            let nested = json!({"compose":"Lot","targets":{"created":0},"steps":[{"transition":"accept"}]});
+            assert!(matches!(plan_mysql_compose(&facts, &nested, wire), Err(e) if e.code == "WIRE.UNKNOWN_KEY"));
+            let bundle = json!({"atomic":[create.clone(),nested]});
+            assert!(matches!(plan_bundle(&facts, &bundle, &Knobs::default(), wire), Err(e) if e.code == "WIRE.ADAPTER_UNSUPPORTED"));
+            let explicit = json!({"atomic":[create,{"compose":"Lot","targets":{"ids":[id]},"steps":[{"transition":"accept"}]}]});
+            assert!(plan_bundle(&facts, &explicit, &Knobs::default(), wire).is_ok());
+        }
+    }
+
+    #[test]
     fn explicit_bundle_targets_merge_compose_and_apply_in_stable_order() {
         use super::{ApplyPlan, ApplyTarget, BundleOp, ComposePlan, TargetSpec, explicit_bundle_targets};
         use spike_v2_read::id_wire::EntityId;
@@ -3122,7 +3165,7 @@ resource Lot {
         };
         let plans = [
             apply("Z", vec![EntityId::Number(3)]),
-            BundleOp::Compose(ComposePlan { res: "A", cp: &ex, bulk: 5, ids: vec![EntityId::Number(9), EntityId::Number(2)], steps: vec![] }),
+            BundleOp::Compose(ComposePlan { res: "A", cp: &ex, bulk: 5, target_created: None, ids: vec![EntityId::Number(9), EntityId::Number(2)], steps: vec![] }),
             apply("A", vec![EntityId::Number(2), EntityId::Number(1)]),
         ];
         let rows = explicit_bundle_targets(&plans);
