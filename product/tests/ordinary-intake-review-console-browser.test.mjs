@@ -80,7 +80,7 @@ with sync_playwright() as p:
         if c["valid"]:assert immediate==["Loading",0,True],immediate
         else:assert immediate==["Unavailable",0,False],immediate
         page.wait_for_function("document.querySelector('[role=status]').textContent !== 'Loading'")
-        status=page.get_by_role("status");info=page.locator("#pageInfo").inner_text()
+        status=page.locator('p[role=status]');info=page.locator("#pageInfo").inner_text()
         rows=page.locator("tbody tr").evaluate_all("(rows)=>rows.map(row=>[...row.cells].map(cell=>cell.textContent))")
         captured=reads[before_read:]
         if not c["valid"]:assert len(net)==before_net and captured==[],net[before_net:]
