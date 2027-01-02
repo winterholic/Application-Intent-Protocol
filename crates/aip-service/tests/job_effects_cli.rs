@@ -691,3 +691,192 @@ fn effects_list_lookup_is_an_explicit_cli_flag() {
         }
     }
 }
+
+/** Worker-free operator evidence: the engine's actual managed table DDL and
+ * job store produce the journal context. No Worker, Auto isolation override,
+ * server listener, or provider mutation is invoked. Only the owned status
+ * endpoint receives requests. Set AIP_D8_CLI_BIN to the exact linked CLI for
+ * subprocess proof; otherwise exercise production service parsing/execution. */
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_bulk_lookup_observes_owned_journal_without_worker() {
+    use aip_execution::{NewRun, Store, application_schema::{self, Features}};
+    use clap::Parser;
+    #[derive(Parser)]
+    struct TestCli {
+        #[command(subcommand)]
+        command: Command,
+    }
+    const LOOKUP_DB_ENV: &str = "AIP_D8_OWNED_LOOKUP_DB";
+    aip_test_support::validate_database_url(DB).expect("exclusive dedicated fixture database");
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let schema = format!("aip_d8_{nonce}");
+    let infra = aip_execution::infrastructure_schema(&schema).unwrap();
+    let role = format!("aip_d8_unused_{nonce}");
+    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    Cleanup::claim_absent(&db, &schema, &infra, &role).await;
+    let directory = std::env::temp_dir().join(format!("aip-d8-owned-{nonce}"));
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(&directory).unwrap();
+    let config_path = directory.join("service.json");
+    let mut cleanup = Cleanup { schemas: vec![], role: None, config: config_path.clone(), directory };
+    db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
+    cleanup.record_schema(&db, &schema).await;
+    db.batch_execute(&format!("CREATE SCHEMA {infra}")).await.unwrap();
+    cleanup.record_schema(&db, &infra).await;
+    for statement in application_schema::ddl(&schema, Features { jobs: true, ..Default::default() }).unwrap() {
+        db.batch_execute(&statement).await.unwrap();
+    }
+    let store = Store::new(schema.clone()).unwrap();
+    let new_run = |key: &str| NewRun {
+        owner: "owned-fixture".into(), actor: 1, grant: json!({}), operation: "callout".into(),
+        contract: "fixture-contract".into(), deployment: "fixture-deployment".into(), implementation: "fixture-impl".into(),
+        input: json!({}), key: key.into(), timeout_ms: 30_000, max_attempts: 2, ttl_ms: 60_000, delay_ms: 0, trace_id: None,
+    };
+    let failed = store.enqueue(&db, new_run("failed")).await.unwrap();
+    let lease = store.claim(&db, "owned-operator-fixture").await.unwrap().unwrap();
+    assert_eq!(lease.run_id.to_string(), failed.id);
+    assert!(store.fail(&db, &lease, "WIRE.EFFECT_UNKNOWN").await.unwrap());
+    let id = failed.id;
+    let live = store.enqueue(&db, new_run("live")).await.unwrap().id;
+    let digest_key = |name: &str| spike_v1_fixture::digest(&json!(name));
+    let unknown = format!("http.crm:{}", digest_key("unknown"));
+    let nested = format!("jobs.callout:{}/http.crm:{}", digest_key("parent"), digest_key("pending"));
+    let undeclared = format!("http.other:{}", digest_key("undeclared"));
+    let webhook = format!("http.delivery:{}", digest_key("webhook"));
+    let non_http = format!("apply.Memo:{}", digest_key("apply"));
+    let terminal = format!("http.crm:{}", digest_key("terminal"));
+    let live_key = format!("http.crm:{}", digest_key("live"));
+    let malformed = [
+        "http.crm:".to_owned(),
+        format!("garbage/http.crm:{}", digest_key("prefix")),
+        format!("jobs.callout:short/http.crm:{}", digest_key("short")),
+        format!("http.crm:{}", "A".repeat(64)),
+    ];
+    let mut entries = vec![
+        (unknown.clone(), "UNKNOWN"), (nested.clone(), "PENDING"), (undeclared.clone(), "UNKNOWN"),
+        (webhook.clone(), "UNKNOWN"), (non_http.clone(), "UNKNOWN"),
+    ];
+    entries.extend(malformed.iter().cloned().map(|key| (key, "UNKNOWN")));
+    for (key, state) in &entries {
+        db.execute(&format!("INSERT INTO {schema}.aip_effects(run_id,effect_key,request_digest,state) VALUES($1::text::uuid,$2,'fixture',$3)"),
+            &[&id, key, state]).await.unwrap();
+    }
+    db.execute(&format!("INSERT INTO {schema}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES($1::text::uuid,$2,'fixture','SUCCEEDED','{{}}'::jsonb)"), &[&id,&terminal]).await.unwrap();
+    db.execute(&format!("INSERT INTO {schema}.aip_effects(run_id,effect_key,request_digest,state) VALUES($1::text::uuid,$2,'fixture','UNKNOWN')"), &[&live,&live_key]).await.unwrap();
+
+    let provider = Arc::new(Provider { post_mode: AtomicU8::new(1), lookup: Mutex::new((200, json!({"state":"captured","private":"redact-me"}))), seen: Mutex::new(Vec::new()) });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider_task = tokio::spawn(serve_provider(listener, provider.clone()));
+    let integration = |name: &str, path: &str, method: &str, extra: Value| {
+        let mut value = json!({"name":name,"url":format!("http://{address}{path}"),"method":method,"timeout_ms":1000,"max_request_bytes":4096,
+            "max_response_bytes":4096,"allow_loopback":true,"dns_refresh_seconds":0});
+        value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        value
+    };
+    let config = json!({"schema":schema,"database_url_env":LOOKUP_DB_ENV,"migrate_database_url_env":LOOKUP_DB_ENV,
+        "auth":{"issuer":"test","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}},
+        "workers":{"directory":cleanup.directory,"language":"node","integrations":[
+            integration("crm","/crm","POST",json!({"status_lookup":{"endpoint":"crm.status","key_param":"key","applied_statuses":[200],
+                "applied_json_pointer":"/state","applied_values":["captured"],"not_applied_statuses":[404]}})),
+            integration("crm.status","/status","GET",json!({"query_params":["key"]}))],
+            "outbound_webhooks":[{"name":"delivery","signing_secret_env":"AIP_EFFECTS_CLI_TEST_WEBHOOK_SECRET","allow_loopback":true}]}});
+    std::fs::write(&config_path, config.to_string()).unwrap();
+    // SAFETY: only this test owns this distinct environment variable.
+    unsafe { std::env::set_var(LOOKUP_DB_ENV, DB); }
+    let binary = std::env::var_os("AIP_D8_CLI_BIN");
+    let list = |run: String, limit: i64, lookup: bool| {
+        let binary = binary.clone();
+        let config_path = config_path.clone();
+        async move {
+            let mut args = vec!["jobs".to_owned(), "--config".into(), config_path.to_str().unwrap().into(),
+                "effects".into(), "list".into(), "--run".into(), run, "--limit".into(), limit.to_string()];
+            if lookup { args.push("--lookup".into()); }
+            if let Some(binary) = binary {
+                let output = tokio::task::spawn_blocking(move || std::process::Command::new(binary)
+                    .arg("service").args(args).env(LOOKUP_DB_ENV, DB).output().unwrap()).await.unwrap();
+                if output.status.success() {
+                    Ok(serde_json::from_slice::<Value>(&output.stdout).expect("actual CLI JSON"))
+                } else {
+                    Err(json!({"exit":output.status.code()}))
+                }
+            } else {
+                let parsed = TestCli::try_parse_from(std::iter::once("service".to_owned()).chain(args)).unwrap();
+                aip_service::run(parsed.command).await
+            }
+        }
+    };
+    let ledger = format!("{infra}.aip_effect_settlements");
+    let effect_snapshot = format!("SELECT jsonb_agg(to_jsonb(e) ORDER BY run_id,effect_key)::text FROM {schema}.aip_effects e");
+    let job_snapshot = format!("SELECT jsonb_agg(to_jsonb(j) ORDER BY id)::text FROM {schema}.aip_jobs j");
+    let snapshot = |sql: String| {
+        let db = &db;
+        async move { db.query_one(&sql, &[]).await.unwrap().get::<_,String>(0) }
+    };
+    let effects_before = snapshot(effect_snapshot.clone()).await;
+    let jobs_before = snapshot(job_snapshot.clone()).await;
+    assert!(!db.query_one("SELECT to_regclass($1) IS NOT NULL", &[&ledger]).await.unwrap().get::<_,bool>(0));
+    assert!(list(id.clone(), 0, true).await.is_err());
+    assert!(provider.seen.lock().unwrap().is_empty());
+    let first = list(id.clone(), 20, true).await.unwrap();
+    assert_eq!(first["effects"].as_array().unwrap().len(), entries.len());
+    assert_eq!(first["effects"].as_array().unwrap().iter().filter(|row| row["lookup"]["outcome"] == "APPLIED").count(), 2);
+    assert_eq!(provider.seen.lock().unwrap().len(), 2);
+    assert!(!db.query_one("SELECT to_regclass($1) IS NOT NULL", &[&ledger]).await.unwrap().get::<_,bool>(0));
+    assert_eq!(snapshot(effect_snapshot.clone()).await, effects_before);
+    assert_eq!(snapshot(job_snapshot.clone()).await, jobs_before);
+
+    let before = provider.seen.lock().unwrap().len();
+    let ordinary = list(id.clone(), 20, false).await.unwrap();
+    assert_eq!(ordinary["effects"].as_array().unwrap().len(), entries.len());
+    assert!(ordinary["effects"].as_array().unwrap().iter().all(|row| row.get("lookup").is_none()));
+    assert_eq!(provider.seen.lock().unwrap().len(), before);
+    let ledger_snapshot = format!("SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY id),'[]'::jsonb)::text FROM {ledger} l");
+    let ledger_before = snapshot(ledger_snapshot.clone()).await;
+    assert_eq!(ledger_before, "[]");
+    let keys = [sh_digest(&format!("aip-effect:crm:{id}:{unknown}")), sh_digest(&format!("aip-effect:crm:{id}:{nested}"))];
+    for (status, body, expected) in [
+        (200, json!({"state":"captured","private":"redact-me"}), json!({"status":"conclusive","outcome":"APPLIED","httpStatus":200})),
+        (404, json!({"private":"redact-me"}), json!({"status":"conclusive","outcome":"NOT_APPLIED","httpStatus":404})),
+        (200, json!({"state":"pending","private":"redact-me"}), json!({"status":"inconclusive","code":"LOOKUP_INCONCLUSIVE"})),
+        (500, json!({"private":"redact-me"}), json!({"status":"inconclusive","code":"LOOKUP_INCONCLUSIVE"})),
+    ] {
+        *provider.lookup.lock().unwrap() = (status, body);
+        let before = provider.seen.lock().unwrap().len();
+        let mut bulk = list(id.clone(), 20, true).await.unwrap();
+        assert!(!bulk.to_string().contains("redact-me"));
+        for row in bulk["effects"].as_array_mut().unwrap() {
+            let observation = row.as_object_mut().unwrap().remove("lookup").unwrap();
+            let key = row["effectKey"].as_str().unwrap();
+            if key == unknown || key == nested { assert_eq!(observation, expected); }
+            else if key == undeclared { assert_eq!(observation, json!({"status":"inconclusive","code":"LOOKUP_NOT_DECLARED"})); }
+            else {
+                assert!(key == webhook || key == non_http || malformed.iter().any(|item| item == key));
+                assert_eq!(observation, json!({"status":"inconclusive","code":"EFFECT_NOT_SETTLEABLE"}));
+            }
+        }
+        assert_eq!(bulk, ordinary);
+        let calls = provider.seen.lock().unwrap()[before..].to_vec();
+        assert_eq!(calls.len(), 2);
+        assert!(calls.iter().all(|call| call.method == "GET" && call.idempotency_key.is_none()));
+        for key in &keys { assert_eq!(calls.iter().filter(|call| call.path == format!("/status?key={key}")).count(), 1); }
+        assert_eq!(snapshot(effect_snapshot.clone()).await, effects_before);
+        assert_eq!(snapshot(job_snapshot.clone()).await, jobs_before);
+        assert_eq!(snapshot(ledger_snapshot.clone()).await, ledger_before);
+    }
+    let before = provider.seen.lock().unwrap().len();
+    let live_result = list(live, 5, true).await.unwrap();
+    assert_eq!(live_result["effects"][0]["lookup"], json!({"status":"inconclusive","code":"EFFECT_NOT_SETTLEABLE"}));
+    assert_eq!(provider.seen.lock().unwrap().len(), before);
+    assert!(provider.seen.lock().unwrap().iter().all(|call| call.method == "GET"));
+    assert_eq!(snapshot(effect_snapshot).await, effects_before);
+    assert_eq!(snapshot(job_snapshot).await, jobs_before);
+    assert_eq!(snapshot(ledger_snapshot).await, ledger_before);
+    provider_task.abort();
+    let _ = provider_task.await;
+}
