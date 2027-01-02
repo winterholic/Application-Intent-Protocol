@@ -6,7 +6,7 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 
 | Package / owner | Product outcome and targeted standards | Durable source and ownership boundary |
 | --- | --- | --- |
-| FILTERED-REPORT / definition, read, SDK | Explicit selected ordinary scalar filters before grouped aggregate, row visibility and existing filter authority unchanged; DATA-02/03 | `55a1f3396aaf9741a38488364037807f2cecf46e` core and `87aed5d02c721a1e8b2fc675ff3ebf40fb86ea77` SDK. Compiler/read/codegen/SDK, actual combined native4/4+SDK2/2 and old728 byte parity verified on `53b16b7`; founder explicitly approved opt-in syntax on 2027-01-02; exact current re-anchor under fresh linked verification, no activation yet; unopted behavior frozen. |
+| FILTERED-REPORT / definition, read, SDK | Explicit selected ordinary scalar filters before grouped aggregate, row visibility and existing filter authority unchanged; DATA-02/03 | [Verified approved native filtered report](evidence/PRODUCT-approved-filtered-report-2027-01-02.md), exact 423151fb; founder approved opt-in syntax on 2027-01-02; both wire/adapter profiles, 728 exact legacy default outputs and public catalog/SDK proof. MySQL explicitly unsupported; DATA-02/03 partial. |
 | MULTIPART / native HTTP, files | Explicit opt-in bounded browser FormData to existing canonical file lifecycle; HTTP-05/FILE-01 | [Verified native multipart](evidence/PRODUCT-native-multipart-2027-01-02.md), candidate `57508acc`; same canonical size/policy/owner/quota/quarantine/replay. Synthetic trusted fixture distinct from supported Auto; no full streaming acceptance claim. |
 | AUTHOR-TOOLS / installed DX | Explicit local artifact option includes existing author-kit closure and examples for independent consumer, configured SDK name and original default packaging preserved | [Verified installed delivery](evidence/PRODUCT-installed-delivery-2027-01-02.md), candidate `e48727da`; actual independent relocated offline consumer. No registry publication. |
 | WORKER-STAGE / extension delivery | Fresh verified immutable bundle and prepared local Node lock closure staging/receipt for ESM dependency resolution without npm scripts/network | [Verified prepared Node staging](evidence/PRODUCT-installed-delivery-2027-01-02.md), exact unchanged source. Existing Auto native host separately NOT_PROVEN, no registry provenance claim. EXT-04 partial. |
@@ -15,7 +15,7 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 
 ## Most recent independent product slice
 
-[Verified stream input and compose discovery](evidence/PRODUCT-stream-compose-discovery-2027-01-02.md): valid Stream operation input and explicit local compose catalog reflect actual current generator. Existing default behavior unchanged. Approved reportFilter grammar separate candidate under fresh verification.
+[Verified stream input and compose discovery](evidence/PRODUCT-stream-compose-discovery-2027-01-02.md): valid Stream operation input and explicit local compose catalog reflect actual current generator. Existing default behavior unchanged. Approved reportFilter grammar verified and integrated below.
 
 ## Developer test workflow
 
@@ -32,6 +32,10 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 ## Neutral public declaration verification dependency retired
 
 [Verified independent metrology conservation](evidence/PRODUCT-neutral-public-declaration-conservation-2027-01-02.md) replaces the historical personal-project catalog fixture in the public declaration schema corpus with independently authored technical shapes and frozen required atoms, both wires. Other historical project gates remain unchanged until independent equivalent proof. CLEAN-02 partial.
+
+## Selected actual report filtering
+
+`reportFilter` is now an explicit optional public declaration. Only approved direct root scalar filters selected from the ordinary public set are applied before grouped SQL aggregation and existing row visibility; existing unopted declarations keep the same bytes/fingerprint, as confirmed by the [grouped proof](evidence/PRODUCT-approved-filtered-report-2027-01-02.md). No new delegated authority, hidden fields or MySQL support.
 
 ## Coordination
 

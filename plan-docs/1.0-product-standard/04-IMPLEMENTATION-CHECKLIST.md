@@ -87,7 +87,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | --- | --- | --- | --- | --- | --- |
 | DATA-01 | P0 | 저장·wire 타입 일치 | 저장 Int64/Float/배열/객체의 필요 범위와 의미 확정; 안전한 직렬화, 검증 | 실DB/HTTP/TS/Python 경계 roundtrip | BASELINE_REVIEW |
 | DATA-02 | P0 | 관계 및 복합 조회 | 다단계 관계, 조건·정렬·페이지 조합의 일반 사례; 정책 가시성 유지 | SQL oracle 및 숨은 데이터 부정 대조 | IN_PROGRESS |
-| DATA-03 | P0 | 계산과 집계 | 조건부 집계, 계산 필드 및 그룹화의 대표 실제 요구 충족 | 값·null·overflow·권한·DB oracle | BASELINE_REVIEW |
+| DATA-03 | P0 | 계산과 집계 | 조건부 집계, 계산 필드 및 그룹화의 대표 실제 요구 충족 | 값·null·overflow·권한·DB oracle | IN_PROGRESS |
 | DATA-04 | P0 | 내부 전용 create | 공개 create 없이 허용된 업무/extension에서 생성, 공개 경로 거부 | 각 applicable ingress/SDK/job/worker 경로 검증 | BASELINE_REVIEW |
 | DATA-05 | P0 | 참조 사용 정책 | 참조 가능성·읽기 가시성의 의미를 분리하거나 안전한 대안 확정 | 권한 변화, 비가시 대상, 다중 tenant 시험 | BASELINE_REVIEW |
 | DATA-06 | P0 | 복합 원자 쓰기 | bundle/compose/upsert의 typed 결과·잠금·멱등·실패 계약 | 동시성·rollback·실DB | IN_PROGRESS |
