@@ -119,7 +119,7 @@ impl Fx {
         self.compensation(Compensation::Show { id: run.into() }).await.unwrap()
     }
     async fn resume(&self, run: &str) -> Result<Value, Value> {
-        self.compensation(Compensation::Resume { id: run.into(), operator: "ops-bob".into(), reason: None }).await
+        self.compensation(Compensation::Resume { id: run.into(), operator: "ops-bob".into(), reason: None, repin: false }).await
     }
     async fn waive(&self, run: &str, step: &str, reason: &str) -> Result<Value, Value> {
         self.compensation(Compensation::Waive { id: run.into(), step: step.into(), operator: "ops-bob".into(), reason: reason.into() }).await
@@ -293,6 +293,16 @@ impl Fx {
         let row = self.db.query_one(&format!("SELECT state,attempt FROM {}.aip_jobs WHERE id=$1::text::uuid", self.schema), &[&job]).await.unwrap();
         (row.get(0), row.get(1))
     }
+    /// The stored input of a compensating job as the host would have built it from the declaration (`refundCard`).
+    async fn fit_input(&self, job: &str) {
+        self.db
+            .execute(
+                &format!("UPDATE {}.aip_jobs SET input='{{\"chargeId\":77,\"orderId\":12}}'::jsonb WHERE id=$1::text::uuid", self.schema),
+                &[&job],
+            )
+            .await
+            .unwrap();
+    }
     async fn job_count(&self) -> i64 {
         self.db.query_one(&format!("SELECT count(*) FROM {}.aip_jobs", self.schema), &[]).await.unwrap().get(0)
     }
@@ -406,11 +416,14 @@ async fn resume_redrives_the_same_failed_compensating_job_and_leaves_an_audit_ro
 
     // The operator name and reason are validated before anything is touched.
     assert_eq!(
-        code(fx.compensation(Compensation::Resume { id: saga.run.clone(), operator: " ".into(), reason: None }).await),
+        code(fx.compensation(Compensation::Resume { id: saga.run.clone(), operator: " ".into(), reason: None, repin: false }).await),
         "BAD_COMPENSATION_INPUT"
     );
     assert_eq!(
-        code(fx.compensation(Compensation::Resume { id: saga.run.clone(), operator: "ops".into(), reason: Some("x".repeat(1001)) }).await),
+        code(
+            fx.compensation(Compensation::Resume { id: saga.run.clone(), operator: "ops".into(), reason: Some("x".repeat(1001)), repin: false })
+                .await
+        ),
         "BAD_COMPENSATION_INPUT"
     );
     assert_eq!(code(fx.resume("nope").await), "BAD_JOB_ID");
@@ -789,7 +802,7 @@ async fn a_deployment_without_compensation_or_without_an_audit_table_says_so() {
     for command in [
         Compensation::List { state: None, limit: 5 },
         Compensation::Show { id: uuid::Uuid::new_v4().to_string() },
-        Compensation::Resume { id: uuid::Uuid::new_v4().to_string(), operator: "ops".into(), reason: None },
+        Compensation::Resume { id: uuid::Uuid::new_v4().to_string(), operator: "ops".into(), reason: None, repin: false },
         Compensation::Waive { id: uuid::Uuid::new_v4().to_string(), step: "reserve".into(), operator: "ops".into(), reason: "r".into() },
     ] {
         assert_eq!(code(fx.compensation(command).await), "COMPENSATION_UNAVAILABLE");
@@ -816,4 +829,378 @@ async fn an_audit_table_that_lacks_the_operator_columns_refuses_the_write_and_ro
     let refused = fx.waive(&saga.run, "reserve", "handled").await.unwrap_err();
     assert_eq!(refused["code"], "AUDIT_FAILED", "{refused}");
     assert_eq!(fx.row_of(&saga.run, "reserve").await.0, "FAILED", "an unrecorded write is not made");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Review fixes: H2, M1, M2, M3, M5, L1, L2, L3
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// H2: a plain `jobs retry` of a forward child of an ended saga ran the step's effect again, with nothing left to undo it. Only the
+/// designed path (a step whose row is STEP_UNKNOWN and that declares an undo) may be redriven.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn jobs_retry_of_a_forward_step_of_an_ended_saga_is_refused_unless_its_row_is_step_unknown() {
+    let mut fx = Fx::saga("retry_guard").await;
+    // ship failed: the run ended, reserve and charge are to be undone, ship's forward job is FAILED and retryable by every other rule.
+    let failed =
+        fx.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 1}))), ("charge", Fwd::Ok(json!({"chargeId": 77}))), ("ship", Fwd::Failed)]).await;
+    let ship = failed.jobs["ship"].clone();
+    let untouched = fx.job_state(&ship).await;
+    let refused = fx.retry(&ship).await.unwrap_err();
+    assert_eq!(refused["code"], "COMPENSATION_NOT_REDRIVABLE", "{refused}");
+    let message = refused["message"].as_str().unwrap();
+    assert!(
+        message.contains(&failed.run) && message.contains("compensation resume") && message.contains("waive"),
+        "guidance names the way on: {message}"
+    );
+    assert_eq!(fx.job_state(&ship).await, untouched, "the job was not touched");
+    // A succeeded forward step (its row is PENDING) is refused the same way, before any other rule speaks.
+    assert_eq!(code(fx.retry(&failed.jobs["reserve"]).await), "COMPENSATION_NOT_REDRIVABLE");
+    assert!(fx.audit().await.is_empty(), "a refusal leaves no audit row");
+
+    // A step with an unknown outcome and a declared undo: the designed path. Unsettled it is refused by the existing rule, settled it
+    // is redriven.
+    let unknown = fx.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 1}))), ("charge", Fwd::Unknown)]).await;
+    fx.halt(&unknown).await;
+    let forward = unknown.jobs["charge"].clone();
+    assert_eq!(code(fx.retry(&forward).await), "WIRE.EFFECT_UNKNOWN", "unsettled: the existing rule, not the new one");
+    fx.settle(&forward, "applied").await;
+    fx.retry(&forward).await.unwrap();
+    assert_eq!(fx.job_state(&forward).await.0, "QUEUED");
+
+    // A step with an unknown outcome and NO declared undo (notify): redriving it could only apply an effect nothing will undo.
+    let guard = fx
+        .failed_run(&[
+            ("reserve", Fwd::Ok(json!({"holdId": 1}))),
+            ("charge", Fwd::Ok(json!({"chargeId": 77}))),
+            ("ship", Fwd::Ok(json!({"trackingId": 5}))),
+            ("notify", Fwd::Unknown),
+        ])
+        .await;
+    fx.halt(&guard).await;
+    fx.settle(&guard.jobs["notify"], "not-applied").await;
+    let refused = fx.retry(&guard.jobs["notify"]).await.unwrap_err();
+    assert_eq!(refused["code"], "COMPENSATION_NOT_REDRIVABLE", "{refused}");
+    assert!(refused["message"].as_str().unwrap().contains("보상이 없어"), "{refused}");
+    assert_eq!(fx.job_state(&guard.jobs["notify"]).await.0, "FAILED");
+
+    // A workflow that is still running is not an ended saga: its forward children are unaffected (the guard reads the workflow state).
+    let spec = spec();
+    let active = fx.wf().start(&*fx.db, fx.new_run("placeOrder", "still-active", 60_000), &spec).await.unwrap().id;
+    let child = fx.jobs().enqueue(&*fx.db, fx.new_run("reserveStock", &format!("wf:{active}:reserve:0"), 86_400_000)).await.unwrap().id;
+    fx.worker("reserveStock", None).await;
+    fx.retry(&child).await.unwrap();
+    assert_eq!(fx.job_state(&child).await.0, "QUEUED");
+}
+
+/// `effects settle` on a job that belongs to a compensation row says where to continue, not only `jobs retry`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn effects_settle_of_a_forward_step_points_at_compensation_resume() {
+    let mut fx = Fx::saga("settle_next").await;
+    let saga = fx.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 1}))), ("charge", Fwd::Unknown)]).await;
+    fx.halt(&saga).await;
+    let settled = fx.settle(&saga.jobs["charge"], "not-applied").await;
+    let next = settled["next"].as_str().unwrap();
+    assert!(next.starts_with(&format!("aip service jobs compensation resume --id {}", saga.run)), "{settled}");
+    assert!(!next.starts_with("aip service jobs retry"), "{settled}");
+    assert_eq!(settled["nextCompensation"], format!("aip service jobs compensation resume --id {}", saga.run));
+}
+
+/// M1 (operator side): the halt of a step that declares no undo is resolved with the same evidence rules as any STEP_UNKNOWN row, and
+/// the guidance never offers a `jobs retry` that could not undo anything.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unknown_step_without_an_undo_needs_settlement_evidence_and_is_then_skipped_whatever_the_answer() {
+    for outcome in ["not-applied", "applied"] {
+        let mut fx = Fx::saga(&format!("guard_{}", outcome.replace('-', "_"))).await;
+        let saga = fx
+            .failed_run(&[
+                ("reserve", Fwd::Ok(json!({"holdId": 1}))),
+                ("charge", Fwd::Ok(json!({"chargeId": 77}))),
+                ("ship", Fwd::Ok(json!({"trackingId": 5}))),
+                ("notify", Fwd::Unknown),
+            ])
+            .await;
+        fx.halt(&saga).await;
+        let forward = saga.jobs["notify"].clone();
+        assert_eq!(
+            fx.rows(&saga.run).await.iter().map(|(s, st, _)| (s.as_str(), st.as_str())).collect::<Vec<_>>(),
+            [("notify", "STEP_UNKNOWN"), ("ship", "PENDING"), ("charge", "PENDING"), ("reserve", "PENDING")],
+            "the walk halts before ship"
+        );
+        let listed = fx.list(Some("HALTED")).await;
+        assert_eq!(
+            (
+                listed["compensations"][0]["reason"].as_str(),
+                listed["compensations"][0]["head"]["step"].as_str(),
+                listed["compensations"][0]["forwardJob"].as_str()
+            ),
+            (Some("UNKNOWN"), Some("notify"), Some(forward.as_str())),
+            "{listed}"
+        );
+        let shown = fx.show(&saga.run).await;
+        let next = shown["next"].as_str().unwrap();
+        assert!(next.contains(&format!("effects settle --run {forward}")) && !next.contains("jobs retry --id"), "{shown}");
+        // Unsettled, then resolved by other means without a record: refused; only a recorded settlement decides.
+        assert_eq!(code(fx.resume(&saga.run).await), "WIRE.EFFECT_UNKNOWN");
+        fx.settle(&forward, outcome).await;
+        let resumed = fx.resume(&saga.run).await.unwrap();
+        assert_eq!(resumed["step"], "notify", "{resumed}");
+        let (state, error, own) = fx.row_of(&saga.run, "notify").await;
+        assert_eq!((state.as_str(), own), ("SKIPPED", None), "{outcome}");
+        assert_eq!(error.as_deref(), Some(if outcome == "applied" { "settled_applied_no_undo" } else { "settled_not_applied" }));
+        assert_eq!(fx.row_of(&saga.run, "ship").await.0, "PENDING", "the declared rows are next, in reverse order");
+        assert!(fx.due(&saga.run).await);
+        assert_eq!(fx.job_count().await, 5, "parent and four forward children; the command made no job");
+    }
+}
+
+/// M2 (operator side): a compensating job whose recorded outcome is of the unknown class is unresolved whatever its result window.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unknown_class_outcome_of_a_compensating_job_stays_unresolved_after_its_result_window() {
+    let mut fx = Fx::saga("m2_cli").await;
+    let saga =
+        fx.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 1}))), ("charge", Fwd::Ok(json!({"chargeId": 77}))), ("ship", Fwd::Failed)]).await;
+    let child = fx.undo(&saga, "charge", "refundCard", None).await;
+    fx.db
+        .batch_execute(&format!(
+            "INSERT INTO {s}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES('{child}'::uuid,'http.crm:k','d','FAILED','{{\"code\":\"WIRE.COMMIT_UNKNOWN\"}}'::jsonb); \
+             UPDATE {s}.aip_jobs SET result_expires_at=clock_timestamp()-interval '1 hour' WHERE id='{child}'::uuid",
+            s = fx.schema
+        ))
+        .await
+        .unwrap();
+    assert!(fx.comp().mark(&*fx.db, &saga.run, "charge", &[CompState::Failed], CompState::Unknown, Some("WIRE.EFFECT_UNKNOWN")).await.unwrap());
+    fx.halt(&saga).await;
+    let listed = fx.list(Some("HALTED")).await;
+    assert_eq!(listed["compensations"][0]["unsettledEffects"], 1, "{listed}");
+    let refused = fx.resume(&saga.run).await.unwrap_err();
+    assert_eq!(refused["code"], "WIRE.EFFECT_UNKNOWN", "a window that is over does not make a provider's unknown answer known: {refused}");
+    assert_eq!(fx.row_of(&saga.run, "charge").await.0, "UNKNOWN");
+    assert!(fx.audit().await.is_empty());
+}
+
+/// M3: `resume --repin` moves a FAILED compensating job onto the current deployment when the undo operation still exists with a
+/// compatible input contract; the sweeper then does the pinning (`engine/aip-transport`, proven there). Otherwise it refuses.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn resume_repin_is_explicit_audited_and_refused_when_the_undo_operation_is_gone_or_the_input_does_not_fit() {
+    let mut fx = Fx::saga("repin").await;
+    let saga =
+        fx.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 1}))), ("charge", Fwd::Ok(json!({"chargeId": 77}))), ("ship", Fwd::Failed)]).await;
+    let child = fx.undo(&saga, "charge", "refundCard", None).await;
+    fx.fit_input(&child).await;
+    fx.halt(&saga).await;
+    let repin =
+        |reason: Option<&str>| Compensation::Resume { id: saga.run.clone(), operator: "ops-bob".into(), reason: reason.map(Into::into), repin: true };
+
+    // Redeployed with a changed undo operation: the job's pinned deployment is gone, so a plain resume cannot redrive it.
+    let mut facts = saga_facts();
+    facts["operations"]["refundCard"]["deadlineMs"] = json!(45_000);
+    redeploy(&fx, &facts).await;
+    assert_eq!(code(fx.resume(&saga.run).await), "WIRE.DEPLOYMENT_CHANGED", "without the explicit flag nothing moves");
+    assert!(fx.audit().await.is_empty());
+    let before = fx.job_count().await;
+    let done = fx.compensation(repin(Some("fixed refund worker rolled out"))).await.unwrap();
+    assert_eq!(
+        (done["action"].as_str(), done["step"].as_str(), done["priorState"].as_str()),
+        (Some("repin_requested"), Some("charge"), Some("FAILED")),
+        "{done}"
+    );
+    assert_eq!(fx.job_count().await, before, "the same job, no second compensating job");
+    let (state, _, _) = fx.row_of(&saga.run, "charge").await;
+    assert_eq!(state, "PENDING", "the sweeper picks the row up and pins its job");
+    let row_job: Option<String> = fx
+        .db
+        .query_one(
+            &format!("SELECT job_id::text FROM {}.aip_workflow_compensations WHERE run_id=$1::text::uuid AND step='charge'", fx.schema),
+            &[&saga.run],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(row_job.as_deref(), Some(child.as_str()), "the row keeps its job");
+    assert_eq!(fx.job_state(&child).await.0, "FAILED", "the command itself never touches the job");
+    assert!(fx.due(&saga.run).await);
+    let audit = fx.audit().await;
+    assert_eq!(audit.len(), 1, "{audit:?}");
+    assert_eq!(audit[0].3["action"], "repin_requested");
+    assert_eq!(audit[0].3["reason"], "fixed refund worker rolled out");
+
+    // The flag is only for a halt on a failed or unknown undo job.
+    let mut other = Fx::saga("repin_other").await;
+    let unknown = other.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 1}))), ("charge", Fwd::Unknown)]).await;
+    other.halt(&unknown).await;
+    let refused = other
+        .compensation(Compensation::Resume { id: unknown.run.clone(), operator: "ops-bob".into(), reason: None, repin: true })
+        .await
+        .unwrap_err();
+    assert_eq!(refused["code"], "BAD_COMPENSATION_INPUT", "{refused}");
+
+    // The undo operation no longer exists: refuse and point at waive.
+    let mut gone = Fx::saga("repin_gone").await;
+    let saga =
+        gone.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 1}))), ("charge", Fwd::Ok(json!({"chargeId": 77}))), ("ship", Fwd::Failed)]).await;
+    let child = gone.undo(&saga, "charge", "refundCard", None).await;
+    gone.fit_input(&child).await;
+    gone.halt(&saga).await;
+    let mut facts = saga_facts();
+    facts["operations"].as_object_mut().unwrap().remove("refundCard");
+    redeploy(&gone, &facts).await;
+    let refused =
+        gone.compensation(Compensation::Resume { id: saga.run.clone(), operator: "ops-bob".into(), reason: None, repin: true }).await.unwrap_err();
+    assert_eq!(refused["code"], "COMPENSATION_NOT_REDRIVABLE", "{refused}");
+    assert!(refused["message"].as_str().unwrap().contains("waive"), "{refused}");
+    assert_eq!(gone.row_of(&saga.run, "charge").await.0, "FAILED");
+    assert!(gone.audit().await.is_empty());
+
+    // The undo operation's input changed and the stored input no longer fits.
+    let mut shape = Fx::saga("repin_shape").await;
+    let saga =
+        shape.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 1}))), ("charge", Fwd::Ok(json!({"chargeId": 77}))), ("ship", Fwd::Failed)]).await;
+    let child = shape.undo(&saga, "charge", "refundCard", None).await;
+    shape.fit_input(&child).await;
+    shape.halt(&saga).await;
+    let mut facts = saga_facts();
+    facts["operations"]["refundCard"]["input"].as_array_mut().unwrap().push(json!(["reason", "Text"]));
+    redeploy(&shape, &facts).await;
+    let refused =
+        shape.compensation(Compensation::Resume { id: saga.run.clone(), operator: "ops-bob".into(), reason: None, repin: true }).await.unwrap_err();
+    assert_eq!(refused["code"], "COMPENSATION_NOT_REDRIVABLE", "{refused}");
+    assert!(refused["message"].as_str().unwrap().contains("입력 계약"), "{refused}");
+    assert_eq!(shape.row_of(&saga.run, "charge").await.0, "FAILED");
+}
+
+/// The migration marker and the deployed facts, as a redeploy leaves them.
+async fn redeploy(fx: &Fx, facts: &Value) {
+    fx.db
+        .execute(
+            &format!("UPDATE {}.aip_migrate_meta SET facts_digest=$1,facts=$2 WHERE singleton=true", fx.schema),
+            &[&spike_v1_fixture::digest(facts), facts],
+        )
+        .await
+        .unwrap();
+}
+
+/// M5: a job with two effects applied one before the other was left unknown. Settling the second as not-applied says nothing about the
+/// first: the journal says it was applied, so the step is undone, not skipped.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_step_whose_journal_shows_an_applied_effect_is_undone_even_when_the_unknown_one_was_not_applied() {
+    let mut fx = Fx::saga("multi_effect").await;
+    let saga = fx.failed_run(&[("reserve", Fwd::Unknown)]).await;
+    fx.halt(&saga).await;
+    let forward = saga.jobs["reserve"].clone();
+    fx.db
+        .execute(
+            &format!("INSERT INTO {}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES($1::text::uuid,'http.crm:first','digest','SUCCEEDED','{{\"status\":200}}'::jsonb)", fx.schema),
+            &[&forward],
+        )
+        .await
+        .unwrap();
+    fx.settle(&forward, "not-applied").await;
+    let resumed = fx.resume(&saga.run).await.unwrap();
+    assert_eq!(resumed["action"], "step_settled_applied", "{resumed}");
+    assert_eq!(fx.row_of(&saga.run, "reserve").await, ("PENDING".into(), None, None), "undone, not skipped");
+    assert!(fx.due(&saga.run).await);
+}
+
+/// L1: a row whose job a plain `jobs retry` put back in flight cannot be waived.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn waive_is_refused_while_the_rows_job_is_queued_again_and_allowed_once_it_has_ended() {
+    let mut fx = Fx::saga("waive_inflight").await;
+    let saga =
+        fx.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 1}))), ("charge", Fwd::Ok(json!({"chargeId": 77}))), ("ship", Fwd::Failed)]).await;
+    let child = fx.undo(&saga, "charge", "refundCard", None).await;
+    fx.halt(&saga).await;
+    fx.retry(&child).await.unwrap();
+    assert_eq!(fx.job_state(&child).await.0, "QUEUED");
+    let refused = fx.waive(&saga.run, "charge", "by hand").await.unwrap_err();
+    assert_eq!(refused["code"], "COMPENSATION_NOT_WAIVABLE", "{refused}");
+    assert!(refused["message"].as_str().unwrap().contains("실행 중"), "{refused}");
+    assert_eq!(fx.row_of(&saga.run, "charge").await.0, "FAILED");
+    assert!(fx.audit().await.is_empty());
+    fx.worker("refundCard", None).await;
+    fx.waive(&saga.run, "charge", "by hand").await.unwrap();
+    assert_eq!(fx.row_of(&saga.run, "charge").await.0, "WAIVED");
+}
+
+/// L2: the operator's reason is kept on the row and in the audit detail for every resume action, not only for a settlement.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_reason_of_every_resume_action_is_stored_on_the_row_and_in_the_audit_detail() {
+    let mut fx = Fx::saga("reason").await;
+    let with =
+        |reason: &str, run: &str| Compensation::Resume { id: run.into(), operator: "ops-bob".into(), reason: Some(reason.into()), repin: false };
+    // redriven
+    let saga =
+        fx.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 1}))), ("charge", Fwd::Ok(json!({"chargeId": 77}))), ("ship", Fwd::Failed)]).await;
+    fx.undo(&saga, "charge", "refundCard", None).await;
+    fx.halt(&saga).await;
+    assert_eq!(fx.compensation(with("provider fixed their outage", &saga.run)).await.unwrap()["action"], "redriven");
+    let shown = fx.show(&saga.run).await;
+    let step = shown["steps"].as_array().unwrap().iter().find(|s| s["step"] == "charge").unwrap();
+    assert!(step["resolution"].as_str().unwrap().contains("provider fixed their outage"), "{shown}");
+    assert_eq!(step["resolvedBy"], "ops-bob");
+    // settled not-applied
+    let unknown = fx.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 1}))), ("charge", Fwd::Unknown)]).await;
+    fx.halt(&unknown).await;
+    fx.settle(&unknown.jobs["charge"], "not-applied").await;
+    assert_eq!(fx.compensation(with("console says no charge", &unknown.run)).await.unwrap()["action"], "step_settled_not_applied");
+    // hold released
+    let held = fx.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 1})))]).await;
+    fx.comp().set_hold(&*fx.db, &held.run, "reserve", comp::HOLD_UNAUTHENTICATED).await.unwrap();
+    assert_eq!(fx.compensation(with("principal re-enabled", &held.run)).await.unwrap()["action"], "hold_released");
+    // re-dispatched (the row failed before its job existed)
+    let fresh = fx.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 1})))]).await;
+    assert!(fx.comp().mark(&*fx.db, &fresh.run, "reserve", &[CompState::Pending], CompState::Failed, Some("WIRE.NOT_EXPOSED")).await.unwrap());
+    fx.halt(&fresh).await;
+    assert_eq!(fx.compensation(with("operation exposed again", &fresh.run)).await.unwrap()["action"], "re_dispatched");
+
+    let audit = fx.audit().await;
+    let reasons: Vec<(&str, &str)> = audit.iter().map(|a| (a.3["action"].as_str().unwrap(), a.3["reason"].as_str().unwrap_or("-"))).collect();
+    assert_eq!(
+        reasons,
+        [
+            ("redriven", "provider fixed their outage"),
+            ("step_settled_not_applied", "console says no charge"),
+            ("hold_released", "principal re-enabled"),
+            ("re_dispatched", "operation exposed again")
+        ]
+    );
+    for (run, step) in [(&unknown.run, "charge"), (&held.run, "reserve"), (&fresh.run, "reserve")] {
+        let shown = fx.show(run).await;
+        let row = shown["steps"].as_array().unwrap().iter().find(|s| s["step"] == step).unwrap();
+        assert!(row["resolution"].as_str().is_some_and(|text| text.contains("operator: ")), "{shown}");
+    }
+}
+
+/// L3: the state filter and the page are decided in SQL, so a filtered listing is not cut by unrelated runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn list_filters_by_state_before_it_pages_and_says_when_more_exist() {
+    let mut fx = Fx::saga("list_sql").await;
+    let mut halted = vec![];
+    for _ in 0..3 {
+        let saga = fx.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 1}))), ("charge", Fwd::Unknown)]).await;
+        fx.halt(&saga).await;
+        halted.push(saga.run);
+    }
+    // More running runs than the page, created after the halted ones (a newest-first read would have filled the page with them).
+    let mut running = vec![];
+    for _ in 0..3 {
+        running.push(fx.failed_run(&[("reserve", Fwd::Ok(json!({"holdId": 2})))]).await.run);
+    }
+    let page = fx.compensation(Compensation::List { state: Some("halted".into()), limit: 2 }).await.unwrap();
+    assert_eq!(page["compensations"].as_array().unwrap().len(), 2, "{page}");
+    assert_eq!(page["truncated"], true);
+    assert!(
+        page["compensations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["state"] == "HALTED" && halted.contains(&item["runId"].as_str().unwrap().to_string()))
+    );
+    let all = fx.compensation(Compensation::List { state: Some("halted".into()), limit: 3 }).await.unwrap();
+    assert_eq!((all["compensations"].as_array().unwrap().len(), all["truncated"].clone()), (3, json!(false)), "{all}");
+    let run = fx.compensation(Compensation::List { state: Some("running".into()), limit: 50 }).await.unwrap();
+    let mut listed: Vec<String> = run["compensations"].as_array().unwrap().iter().map(|item| item["runId"].as_str().unwrap().to_string()).collect();
+    listed.sort();
+    running.sort();
+    assert_eq!(listed, running);
+    assert_eq!(fx.list(None).await["compensations"].as_array().unwrap().len(), 6);
 }

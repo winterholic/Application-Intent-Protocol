@@ -9,6 +9,13 @@ use crate::{Error, JOB_STATE_QUEUED, Lease, NewRun, Redrive, messages};
 /// they cannot be redriven. Only exact terminal states qualify for that exception; unrecognized states remain unresolved even after expiry.
 pub const PG_UNSETTLED_EFFECT: &str = "(e.state IS NULL OR e.state NOT IN ('SUCCEEDED','FAILED') OR ((j.result_expires_at IS NULL OR j.result_expires_at>clock_timestamp()) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR jsonb_typeof(e.result->'code') IS DISTINCT FROM 'string' OR length(e.result->>'code')=0 OR e.result->>'code' IN ('WIRE.EFFECT_UNKNOWN','WIRE.COMMIT_UNKNOWN','WIRE.CANCELLATION_UNCONFIRMED')))))";
 
+/// The same predicate for a saga compensation decision. The result window of the job does not decide here: a journal row whose
+/// recorded outcome is of the unknown class (`WIRE.EFFECT_UNKNOWN`, `WIRE.COMMIT_UNKNOWN`, `WIRE.CANCELLATION_UNCONFIRMED`) stays
+/// unresolved after the window, because an undo must never be decided on an outcome nobody observed. Only the exemption for
+/// receipts that were legitimately pruned (no result at all after the window) is kept, as in [`PG_UNSETTLED_EFFECT`]. Aliases as
+/// there: e (effect), j (owning job).
+pub const PG_UNSETTLED_EFFECT_FOR_COMPENSATION: &str = "(e.state IS NULL OR e.state NOT IN ('SUCCEEDED','FAILED') OR ((j.result_expires_at IS NULL OR j.result_expires_at>clock_timestamp()) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR jsonb_typeof(e.result->'code') IS DISTINCT FROM 'string' OR length(e.result->>'code')=0))) OR (e.state='FAILED' AND e.result->>'code' IN ('WIRE.EFFECT_UNKNOWN','WIRE.COMMIT_UNKNOWN','WIRE.CANCELLATION_UNCONFIRMED')))";
+
 pub const JOB_STATES: [&str; 6] = [JOB_STATE_QUEUED, "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"];
 
 /// Decoded request fields from an existing job row. Missing/malformed fields

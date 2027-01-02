@@ -462,12 +462,12 @@ async fn the_operator_reads_open_runs_without_a_lock_and_a_row_that_never_got_a_
     let busy = db.wf().start(&db.client, start("b"), &spec()).await.unwrap().id;
     let quiet = db.wf().start(&db.client, start("q"), &spec()).await.unwrap().id;
     // A running workflow has only armed rows: it is not an undo yet.
-    assert!(comp.open_runs(&db.client, 10).await.unwrap().is_empty());
+    assert!(comp.open_runs(&db.client, 10, None).await.unwrap().is_empty());
     assert_eq!(comp.run_info(&db.client, &idle).await.unwrap().unwrap().state, "ACTIVE");
     fail_run(&db, &busy, &[inst("reserve", State::Succeeded, Some(json!({})))], &BTreeSet::new()).await;
     fail_run(&db, &quiet, &[inst("reserve", State::Failed, None)], &BTreeSet::new()).await;
-    assert_eq!(comp.open_runs(&db.client, 10).await.unwrap(), [busy.clone()], "finished and skipped-only runs are not open");
-    assert!(comp.open_runs(&db.client, 0).await.unwrap().is_empty());
+    assert_eq!(comp.open_runs(&db.client, 10, None).await.unwrap(), [busy.clone()], "finished and skipped-only runs are not open");
+    assert!(comp.open_runs(&db.client, 0, None).await.unwrap().is_empty());
     let info = comp.lock_run(&db.client, &busy).await.unwrap().unwrap();
     assert_eq!((info.operation.as_str(), info.state.as_str(), info.owner.as_str(), info.payload_live), ("placeOrder", "FAILED", "owner-1", true));
     assert!(comp.lock_run(&db.client, &uuid_for("missing")).await.unwrap().is_none());
@@ -516,4 +516,246 @@ async fn compensation_rows_go_with_their_run() {
     let steps =
         db.client.batch_execute(&format!("UPDATE {}.aip_workflow_steps SET state='STEP_UNKNOWN' WHERE run_id='{other}'::uuid", db.schema)).await;
     assert!(steps.is_err());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Review fixes (M1, M2, L1, L3, L8)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// A forward step that declares no undo and whose outcome is unknown still stops the walk: its guard row sorts ahead of every declared
+/// row, is never dispatchable, and only an operator's evidence (or a waive) resolves it. An `each` instance is a guard row of its own.
+#[tokio::test]
+async fn an_unknown_step_without_an_undo_halts_the_walk_before_anything_is_dispatched_until_an_operator_resolves_it() {
+    let db = Db::new().await;
+    let run = db.wf().start(&db.client, start("g"), &spec()).await.unwrap().id;
+    let mut fan = inst("fan", State::Unknown, None);
+    fan.idx = 2;
+    fan.fan_n = Some(3);
+    let insts = [
+        inst("reserve", State::Succeeded, Some(json!({}))),
+        inst("charge", State::Succeeded, Some(json!({"id":"c"}))),
+        inst("ship", State::Succeeded, Some(json!({}))),
+        inst("notify", State::Unknown, None),
+        fan,
+    ];
+    let begun = fail_run(&db, &run, &insts, &BTreeSet::new()).await;
+    assert_eq!(begun, comp::Begun { pending: 3, step_unknown: 2, skipped: 0 });
+    let rows = db.comp().rows(&db.client, &run).await.unwrap();
+    assert_eq!(
+        rows.iter().map(|row| (row.step.as_str(), row.state, row.guard)).collect::<Vec<_>>(),
+        [
+            ("notify", CompState::StepUnknown, true),
+            ("fan#2", CompState::StepUnknown, true),
+            ("ship", CompState::Pending, false),
+            ("charge", CompState::Pending, false),
+            ("reserve", CompState::Pending, false),
+        ]
+    );
+    assert_eq!(rows[0].step_job_id, Some(uuid_for("notify")), "the forward child is the operator's evidence");
+    assert!(rows[0].decl.is_none(), "a guard row has no declaration, so it can never be dispatched");
+    assert_eq!(comp::compensation_plan(&rows), comp::CompPlan::Halted { step: "notify".into(), halt: comp::Halt::StepUnknown });
+    assert_eq!(comp::status_section(&rows)["reason"], "UNKNOWN");
+    // Evidence: not applied -> skipped. Applied -> skipped too (the definition declared no undo), with its own reason.
+    let comp = db.comp();
+    assert!(comp.resolve_step_unknown(&db.client, &run, "notify", &StepResolution::NotApplied, "ops", "n").await.unwrap());
+    assert!(
+        comp.resolve_step_unknown(&db.client, &run, "fan#2", &StepResolution::Applied { own_output: Some(json!({"x": 1})) }, "ops", "a")
+            .await
+            .unwrap()
+    );
+    let rows = comp.rows(&db.client, &run).await.unwrap();
+    assert_eq!(
+        rows.iter().take(2).map(|row| (row.step.as_str(), row.state, row.error.as_deref(), row.own_output.clone())).collect::<Vec<_>>(),
+        [("notify", CompState::Skipped, Some("settled_not_applied"), None), ("fan#2", CompState::Skipped, Some(comp::SETTLED_APPLIED_NO_UNDO), None)]
+    );
+    assert_eq!(comp::compensation_plan(&rows), comp::CompPlan::Dispatch("ship".into()), "now the declared rows walk in reverse order");
+    // A replayed finish adds no second guard row.
+    assert_eq!(db.comp().begin(&db.client, &run, &insts, &BTreeSet::new()).await.unwrap().step_unknown, 0);
+    assert_eq!(db.states(&run).await.len(), 5);
+}
+
+/// A finished step that still carries an unresolved effect is unknown whatever its state (succeeded, failed, cancelled), declared undo
+/// or not, and whether or not it has one.
+#[tokio::test]
+async fn a_finished_step_with_an_unresolved_effect_is_unknown_in_every_terminal_state() {
+    let db = Db::new().await;
+    let run = db.wf().start(&db.client, start("fin"), &spec()).await.unwrap().id;
+    let insts = [
+        inst("reserve", State::Succeeded, Some(json!({}))),
+        inst("charge", State::Failed, None),
+        inst("ship", State::Cancelled, None),
+        inst("notify", State::Failed, None),
+    ];
+    let unsettled = BTreeSet::from([uuid_for("charge"), uuid_for("ship"), uuid_for("notify")]);
+    let begun = fail_run(&db, &run, &insts, &unsettled).await;
+    assert_eq!(begun, comp::Begun { pending: 1, step_unknown: 3, skipped: 0 });
+    let states: Vec<_> = db.states(&run).await.into_iter().map(|(step, state, _)| (step, state)).collect();
+    assert_eq!(
+        states,
+        [("notify", "STEP_UNKNOWN"), ("ship", "STEP_UNKNOWN"), ("charge", "STEP_UNKNOWN"), ("reserve", "PENDING")]
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+    );
+}
+
+/// M2: an outcome of the unknown class (`WIRE.EFFECT_UNKNOWN` and its kin) stays unresolved after the job's result window for a
+/// compensation decision. The generic predicate forgives it then; a pruned receipt (no result at all) is forgiven by both.
+#[tokio::test]
+async fn an_unknown_class_outcome_is_still_unknown_after_the_result_window_for_a_compensation_decision() {
+    let db = Db::new().await;
+    let run = db.wf().start(&db.client, start("m2"), &spec()).await.unwrap().id;
+    // The journal of the application schema (the store-level schema of this file does not build it).
+    db.client
+        .batch_execute(&format!(
+            "CREATE TABLE {s}.aip_effects (run_id uuid NOT NULL REFERENCES {s}.aip_jobs(id), effect_key text NOT NULL, request_digest text NOT NULL, state text NOT NULL CHECK(state IN ('PENDING','SUCCEEDED','UNKNOWN','FAILED')), result jsonb, PRIMARY KEY(run_id,effect_key))",
+            s = db.schema
+        ))
+        .await
+        .unwrap();
+    let past = |sql: String| {
+        let db = &db;
+        async move { db.client.batch_execute(&sql).await.unwrap() }
+    };
+    past(format!("UPDATE {}.aip_jobs SET result_expires_at=clock_timestamp()-interval '1 hour' WHERE id='{run}'::uuid", db.schema)).await;
+    let effect = |key: &str, state: &str, result: &str| {
+        format!(
+            "INSERT INTO {}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES('{run}'::uuid,'{key}','d','{state}',{result})",
+            db.schema
+        )
+    };
+    async fn generic(db: &Db, run: &str) -> String {
+        let sql = format!(
+            "SELECT count(*)::text FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON j.id=e.run_id WHERE e.run_id='{run}'::uuid AND {}",
+            aip_execution::durable_lifecycle::PG_UNSETTLED_EFFECT,
+            s = db.schema
+        );
+        db.text(&sql).await.unwrap()
+    }
+    async fn strict(db: &Db, run: &str) -> usize {
+        db.comp().unsettled_jobs(&db.client, &[run.to_string()], None).await.unwrap().len()
+    }
+    // A pruned receipt after the window is resolved for both.
+    past(effect("pruned", "FAILED", "NULL")).await;
+    assert_eq!((generic(&db, &run).await.as_str(), strict(&db, &run).await), ("0", 0));
+    for code in ["WIRE.EFFECT_UNKNOWN", "WIRE.COMMIT_UNKNOWN", "WIRE.CANCELLATION_UNCONFIRMED"] {
+        past(format!("DELETE FROM {}.aip_effects", db.schema)).await;
+        past(effect("k", "FAILED", &format!("'{{\"code\":\"{code}\"}}'::jsonb"))).await;
+        assert_eq!(generic(&db, &run).await, "0", "{code}: the generic predicate forgives it after the window");
+        assert_eq!(strict(&db, &run).await, 1, "{code}: a compensation never does");
+    }
+    // A settled outcome (a known code) is resolved for both, in the window or not.
+    past(format!("DELETE FROM {}.aip_effects", db.schema)).await;
+    past(effect("k", "FAILED", "'{\"code\":\"WIRE.PROVIDER_REFUSED\"}'::jsonb")).await;
+    assert_eq!((generic(&db, &run).await.as_str(), strict(&db, &run).await), ("0", 0));
+    // Inside the window nothing changes for either.
+    past(format!("UPDATE {}.aip_jobs SET result_expires_at=clock_timestamp()+interval '1 hour' WHERE id='{run}'::uuid", db.schema)).await;
+    past(format!("DELETE FROM {}.aip_effects", db.schema)).await;
+    past(effect("k", "FAILED", "'{\"code\":\"WIRE.EFFECT_UNKNOWN\"}'::jsonb")).await;
+    assert_eq!((generic(&db, &run).await.as_str(), strict(&db, &run).await), ("1", 1));
+    // An effect that never resolved is unresolved for both, window or not.
+    past(format!("UPDATE {}.aip_jobs SET result_expires_at=clock_timestamp()-interval '1 hour' WHERE id='{run}'::uuid", db.schema)).await;
+    past(format!("DELETE FROM {}.aip_effects", db.schema)).await;
+    past(effect("k", "UNKNOWN", "NULL")).await;
+    assert_eq!((generic(&db, &run).await.as_str(), strict(&db, &run).await), ("1", 1));
+}
+
+/// L1: a row whose compensating job (or forward job) was put back in flight by a plain `jobs retry` cannot be waived: the job is about
+/// to act, so "handled by hand" would be false.
+#[tokio::test]
+async fn waive_is_refused_while_the_rows_job_is_queued_or_running() {
+    let db = Db::new().await;
+    let comp = db.comp();
+    let run = db.wf().start(&db.client, start("l1"), &spec()).await.unwrap().id;
+    fail_run(&db, &run, &[inst("reserve", State::Succeeded, Some(json!({}))), inst("charge", State::Unknown, None)], &BTreeSet::new()).await;
+    // The forward child of the unknown step: put it in flight.
+    let forward = uuid_for("charge");
+    db.client
+        .batch_execute(&format!(
+            "INSERT INTO {s}.aip_jobs(id,owner,actor_id,grant_data,operation,contract_digest,deployment_digest,implementation_digest,input,input_digest,idempotency_key,state,max_attempts,timeout_ms,run_deadline,result_ttl_ms,initial_delay_ms) \
+             VALUES('{forward}','owner-1',7,'{{}}','chargeCard','c','d','i','{{}}','x','fwd','QUEUED',3,1000,clock_timestamp()+interval '1 hour',86400000,0)",
+            s = db.schema
+        ))
+        .await
+        .unwrap();
+    for state in ["QUEUED", "RUNNING", "CANCEL_REQUESTED"] {
+        db.client.batch_execute(&format!("UPDATE {}.aip_jobs SET state='{state}' WHERE id='{forward}'::uuid", db.schema)).await.unwrap();
+        assert!(!comp.waive(&db.client, &run, "charge", "ops", "by hand").await.unwrap(), "forward job {state}");
+    }
+    db.client.batch_execute(&format!("UPDATE {}.aip_jobs SET state='FAILED' WHERE id='{forward}'::uuid", db.schema)).await.unwrap();
+    assert!(comp.waive(&db.client, &run, "charge", "ops", "by hand").await.unwrap(), "a finished job does not stand in the way");
+
+    // The compensating job of a failed row.
+    let undo = uuid_for("reserve-undo");
+    db.client
+        .batch_execute(&format!(
+            "INSERT INTO {s}.aip_jobs(id,owner,actor_id,grant_data,operation,contract_digest,deployment_digest,implementation_digest,input,input_digest,idempotency_key,state,max_attempts,timeout_ms,run_deadline,result_ttl_ms,initial_delay_ms) \
+             VALUES('{undo}','owner-1',7,'{{}}','releaseStock','c','d','i','{{}}','x','wf:{run}:reserve:c','FAILED',3,1000,clock_timestamp()+interval '1 hour',86400000,0)",
+            s = db.schema
+        ))
+        .await
+        .unwrap();
+    assert!(comp.dispatched(&db.client, &run, "reserve", &undo).await.unwrap());
+    comp.mark(&db.client, &run, "reserve", &[CompState::Dispatched], CompState::Failed, Some("WIRE.JOB_FAILED")).await.unwrap();
+    db.client.batch_execute(&format!("UPDATE {}.aip_jobs SET state='QUEUED' WHERE id='{undo}'::uuid", db.schema)).await.unwrap();
+    assert!(!comp.waive(&db.client, &run, "reserve", "ops", "by hand").await.unwrap(), "the undo job was redriven: it is about to act");
+    db.client.batch_execute(&format!("UPDATE {}.aip_jobs SET state='FAILED' WHERE id='{undo}'::uuid", db.schema)).await.unwrap();
+    assert!(comp.waive(&db.client, &run, "reserve", "ops", "by hand").await.unwrap());
+}
+
+/// L3: the listing filters by the head row in SQL and pages there, with one more row than asked telling `truncated`.
+#[tokio::test]
+async fn open_runs_filter_on_the_head_row_in_sql() {
+    let db = Db::new().await;
+    let comp = db.comp();
+    let mut halted = vec![];
+    for key in ["h1", "h2"] {
+        let run = db.wf().start(&db.client, start(key), &spec()).await.unwrap().id;
+        fail_run(&db, &run, &[inst("reserve", State::Succeeded, Some(json!({}))), inst("charge", State::Unknown, None)], &BTreeSet::new()).await;
+        halted.push(run);
+    }
+    let running = db.wf().start(&db.client, start("r1"), &spec()).await.unwrap().id;
+    fail_run(&db, &running, &[inst("reserve", State::Succeeded, Some(json!({})))], &BTreeSet::new()).await;
+    let held = db.wf().start(&db.client, start("hold"), &spec()).await.unwrap().id;
+    fail_run(&db, &held, &[inst("reserve", State::Succeeded, Some(json!({})))], &BTreeSet::new()).await;
+    comp.set_hold(&db.client, &held, "reserve", comp::HOLD_UNAUTHENTICATED).await.unwrap();
+    let sorted = |mut ids: Vec<String>| {
+        ids.sort();
+        ids
+    };
+    let mut expected_halted = halted.clone();
+    expected_halted.push(held.clone());
+    assert_eq!(
+        sorted(comp.open_runs(&db.client, 10, Some(true)).await.unwrap()),
+        sorted(expected_halted),
+        "unknown heads and a held head are halted"
+    );
+    assert_eq!(comp.open_runs(&db.client, 10, Some(false)).await.unwrap(), std::slice::from_ref(&running), "a pending unheld head is the sweeper's");
+    assert_eq!(comp.open_runs(&db.client, 10, None).await.unwrap().len(), 4);
+    assert_eq!(comp.open_runs(&db.client, 2, Some(true)).await.unwrap().len(), 2, "the page is cut in SQL");
+    // The rows of every listed run come back in one read, each in execution order.
+    let all = comp.rows_for(&db.client, &[halted[0].clone(), running.clone(), uuid_for("none")]).await.unwrap();
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[&halted[0]].iter().map(|row| row.step.as_str()).collect::<Vec<_>>(), ["ship", "charge", "reserve"]);
+    assert_eq!(comp.run_infos(&db.client, &[halted[0].clone(), running.clone()]).await.unwrap().len(), 2);
+}
+
+/// L8: a row that became `SUCCEEDED` after a failure does not keep the failure's error.
+#[tokio::test]
+async fn a_row_that_succeeds_after_a_failure_loses_the_stale_error() {
+    let db = Db::new().await;
+    let comp = db.comp();
+    let run = db.wf().start(&db.client, start("l8"), &spec()).await.unwrap().id;
+    fail_run(&db, &run, &[inst("reserve", State::Succeeded, Some(json!({})))], &BTreeSet::new()).await;
+    assert!(comp.dispatched(&db.client, &run, "reserve", &uuid_for("l8-undo")).await.unwrap());
+    comp.mark(&db.client, &run, "reserve", &[CompState::Dispatched], CompState::Failed, Some("WIRE.JOB_FAILED")).await.unwrap();
+    assert_eq!(db.states(&run).await[2], ("reserve".into(), "FAILED".into(), Some("WIRE.JOB_FAILED".into())));
+    comp.mark(&db.client, &run, "reserve", &[CompState::Failed], CompState::Dispatched, None).await.unwrap();
+    comp.mark(&db.client, &run, "reserve", &[CompState::Dispatched], CompState::Succeeded, None).await.unwrap();
+    assert_eq!(db.states(&run).await[2], ("reserve".into(), "SUCCEEDED".into(), None), "the stale WIRE.JOB_FAILED is gone");
+    // Every other move still keeps an error it was not given a new one for.
+    let other = db.wf().start(&db.client, start("l8b"), &spec()).await.unwrap().id;
+    fail_run(&db, &other, &[inst("reserve", State::Succeeded, Some(json!({})))], &BTreeSet::new()).await;
+    assert!(comp.dispatched(&db.client, &other, "reserve", &uuid_for("l8b-undo")).await.unwrap());
+    comp.mark(&db.client, &other, "reserve", &[CompState::Dispatched], CompState::Failed, Some("WIRE.JOB_FAILED")).await.unwrap();
+    comp.mark(&db.client, &other, "reserve", &[CompState::Failed], CompState::Unknown, None).await.unwrap();
+    assert_eq!(db.states(&other).await[2].2.as_deref(), Some("WIRE.JOB_FAILED"));
 }

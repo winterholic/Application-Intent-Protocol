@@ -32,6 +32,14 @@ pub const COMP_CHILD_TTL_MS: i64 = crate::workflow::MAX_WORKFLOW_MS;
 const STATES: &str = "'ARMED','PENDING','DISPATCHED','SUCCEEDED','FAILED','UNKNOWN','STEP_UNKNOWN','SKIPPED','WAIVED'";
 /// Hold reason recorded when the run's principal can no longer authorize the undo.
 pub const HOLD_UNAUTHENTICATED: &str = "WIRE.UNAUTHENTICATED";
+/// Forward job states in which the child is still in flight (or about to be): nothing about it may be waived or skipped.
+pub const IN_FLIGHT: &str = "'QUEUED','RUNNING','CANCEL_REQUESTED'";
+/// `decl` of a guard row. A forward step that has no compensation of its own (no `compensate`, or one instance of an `each` step)
+/// still stops the walk when its outcome is unknown; its row carries this marker instead of a declaration, so it can never be
+/// dispatched and only an operator's evidence (or a waive) resolves it.
+pub const GUARD_DECL: &str = r#"{"guard":"unknown_forward_step"}"#;
+/// Reason of a guard row an operator settled as applied: the effect happened and the definition declared no undo for it.
+pub const SETTLED_APPLIED_NO_UNDO: &str = "settled_applied_no_undo";
 
 /// The table and its indexes, as `;`-separated statements that each start with `CREATE`. The caller adds this only for a
 /// deployment that declares compensation, so every other deployment keeps exactly its previous schema.
@@ -176,6 +184,8 @@ pub struct Row {
     pub hold: Option<String>,
     pub child_state: Option<String>,
     pub child_error: Option<String>,
+    /// A guard row (see [`GUARD_DECL`]): it has no declaration because its step declared no undo.
+    pub guard: bool,
 }
 
 /// What the end of the run decides for one armed step.
@@ -190,9 +200,12 @@ pub enum Disposition {
 }
 
 /// Per armed step: undo it (it succeeded), stop at it (its outcome is unknown) or skip it (nothing to undo), in declaration
-/// order. `unsettled` holds forward child ids that still carry an unresolved effect; a succeeded step among them is treated
-/// as unknown rather than undone on a guess. A failed step is not undone: its own effects were not applied or were journaled
-/// as failed.
+/// order. `unsettled` holds forward child ids that still carry an unresolved effect: a finished step among them is treated as
+/// unknown rather than undone or skipped on a guess.
+///
+/// A failed step is not undone: the saga treats a step as one local unit whose failure leaves nothing to undo. That holds for
+/// a step with one effect. A job with several effects that applied some and then failed is NOT compensated for the applied ones
+/// (recorded product gap; see the design's section 14). Only a step whose outcome is unknown (an unresolved effect) stops the walk.
 pub fn verdicts(armed: &[String], insts: &[Inst], unsettled: &BTreeSet<String>) -> Vec<(String, Disposition)> {
     armed
         .iter()
@@ -201,7 +214,7 @@ pub fn verdicts(armed: &[String], insts: &[Inst], unsettled: &BTreeSet<String>) 
             let disposition = match inst {
                 None => Disposition::Skipped("not_reached"),
                 Some(inst) => match inst.state {
-                    State::Succeeded if inst.job_id.as_ref().is_some_and(|job| unsettled.contains(job)) => {
+                    State::Succeeded | State::Failed | State::Cancelled if inst.job_id.as_ref().is_some_and(|job| unsettled.contains(job)) => {
                         Disposition::StepUnknown { step_job: inst.job_id.clone() }
                     }
                     State::Succeeded => Disposition::Pending,
@@ -215,6 +228,26 @@ pub fn verdicts(armed: &[String], insts: &[Inst], unsettled: &BTreeSet<String>) 
             (step.clone(), disposition)
         })
         .collect()
+}
+
+/// Forward instances of steps that declared no compensation (or instances of an `each` step) whose outcome is unknown: the
+/// `(row step name, forward job)` of each. The row name is the step, or `step#idx` for an `each` instance. An instance is unknown
+/// when its state is `UNKNOWN`, or when it finished and still carries an unresolved effect (`unsettled`, decided without the
+/// job's result window). Sorted by row name, so replays agree.
+pub fn unknown_unarmed(armed: &[String], insts: &[Inst], unsettled: &BTreeSet<String>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = insts
+        .iter()
+        .filter(|inst| !armed.contains(&inst.step))
+        .filter_map(|inst| {
+            let job = inst.job_id.as_ref()?;
+            let unknown = inst.state == State::Unknown
+                || (matches!(inst.state, State::Succeeded | State::Failed | State::Cancelled) && unsettled.contains(job));
+            let name = if inst.fan_n.is_some() { format!("{}#{}", inst.step, inst.idx) } else { inst.step.clone() };
+            unknown.then(|| (name, job.clone()))
+        })
+        .collect();
+    out.sort();
+    out
 }
 
 /// Why the walk stopped.
@@ -517,6 +550,20 @@ impl Store {
                 )
                 .await?;
         }
+        // A forward step with no undo of its own whose outcome is unknown halts the walk before anything further is dispatched: a guard
+        // row sorts ahead of every declared row and only operator evidence (or a waive) resolves it.
+        for (name, job) in unknown_unarmed(&armed, insts, unsettled) {
+            let job = parse_id(&job)?;
+            begun.step_unknown += client
+                .execute(
+                    &format!(
+                        "INSERT INTO {table}(run_id,step,ord,decl,state,step_job_id) \
+                         SELECT $1::uuid,$2::text,COALESCE(MAX(ord),-1)+1,$3::jsonb,'STEP_UNKNOWN',$4::uuid FROM {table} WHERE run_id=$1 ON CONFLICT DO NOTHING"
+                    ),
+                    &[&id, &name, &serde_json::from_str::<Value>(GUARD_DECL).map_err(|_| Error::InvalidRun)?, &job],
+                )
+                .await? as usize;
+        }
         if begun.pending + begun.step_unknown > 0 {
             client
                 .execute(&format!("UPDATE {} SET result_expires_at=NULL WHERE id=$1 AND state IN ('FAILED','CANCELLED')", self.jobs()), &[&id])
@@ -525,38 +572,68 @@ impl Store {
         Ok(begun)
     }
 
-    /// Every row of one run with the compensating child's state, in execution order (reverse declaration).
-    pub async fn rows(&self, client: &impl GenericClient, run_id: &str) -> Result<Vec<Row>, Error> {
-        let id = parse_id(run_id)?;
+    /// Which of these jobs still carry an unresolved effect, decided for a compensation (no result-window exemption for an outcome of
+    /// the unknown class: see [`crate::durable_lifecycle::PG_UNSETTLED_EFFECT_FOR_COMPENSATION`]). `owner` narrows to one principal's jobs.
+    pub async fn unsettled_jobs(&self, client: &impl GenericClient, jobs: &[String], owner: Option<&str>) -> Result<BTreeSet<String>, Error> {
+        if jobs.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let ids = jobs.iter().map(|job| parse_id(job)).collect::<Result<Vec<_>, _>>()?;
         let rows = client
             .query(
                 &format!(
-                    "SELECT c.step,c.ord,c.decl,c.state,c.job_id,c.step_job_id,c.own_output,c.error,c.hold,j.state,j.error \
-                     FROM {table} c LEFT JOIN {jobs} j ON j.id=c.job_id WHERE c.run_id=$1 ORDER BY c.ord DESC",
+                    "SELECT DISTINCT e.run_id::text FROM {s}.aip_effects e JOIN {jobs} j ON j.id=e.run_id \
+                     WHERE e.run_id=ANY($1) AND ($2::text IS NULL OR j.owner=$2) AND {}",
+                    crate::durable_lifecycle::PG_UNSETTLED_EFFECT_FOR_COMPENSATION,
+                    s = self.schema,
+                    jobs = self.jobs()
+                ),
+                &[&ids, &owner],
+            )
+            .await?;
+        rows.iter().map(|row| Ok(row.try_get(0)?)).collect()
+    }
+
+    /// Every row of one run with the compensating child's state, in execution order (reverse declaration).
+    pub async fn rows(&self, client: &impl GenericClient, run_id: &str) -> Result<Vec<Row>, Error> {
+        Ok(self.rows_for(client, &[run_id.to_string()]).await?.remove(run_id).unwrap_or_default())
+    }
+
+    /// The rows of several runs in one query, each in execution order. A run without rows is absent from the map.
+    pub async fn rows_for(&self, client: &impl GenericClient, run_ids: &[String]) -> Result<std::collections::BTreeMap<String, Vec<Row>>, Error> {
+        let ids = run_ids.iter().map(|id| parse_id(id)).collect::<Result<Vec<_>, _>>()?;
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT c.run_id::text,c.step,c.ord,c.decl,c.state,c.job_id,c.step_job_id,c.own_output,c.error,c.hold,j.state,j.error \
+                     FROM {table} c LEFT JOIN {jobs} j ON j.id=c.job_id WHERE c.run_id=ANY($1) ORDER BY c.run_id,c.ord DESC,c.step",
                     table = self.table(),
                     jobs = self.jobs()
                 ),
-                &[&id],
+                &[&ids],
             )
             .await?;
-        rows.into_iter()
-            .map(|row| {
-                let state: String = row.try_get(3)?;
-                Ok(Row {
-                    step: row.try_get(0)?,
-                    ord: row.try_get(1)?,
-                    decl: Compensate::from_fact(&row.try_get::<_, Value>(2)?),
-                    state: CompState::parse(&state).ok_or_else(|| Error::Database("unknown compensation state".into()))?,
-                    job_id: row.try_get::<_, Option<Uuid>>(4)?.map(|id| id.to_string()),
-                    step_job_id: row.try_get::<_, Option<Uuid>>(5)?.map(|id| id.to_string()),
-                    own_output: row.try_get(6)?,
-                    error: row.try_get(7)?,
-                    hold: row.try_get(8)?,
-                    child_state: row.try_get(9)?,
-                    child_error: row.try_get(10)?,
-                })
-            })
-            .collect()
+        let mut out: std::collections::BTreeMap<String, Vec<Row>> = Default::default();
+        for row in rows {
+            let state: String = row.try_get(4)?;
+            let decl: Value = row.try_get(3)?;
+            let run: String = row.try_get(0)?;
+            out.entry(run).or_default().push(Row {
+                step: row.try_get(1)?,
+                ord: row.try_get(2)?,
+                guard: decl.get("guard").is_some(),
+                decl: Compensate::from_fact(&decl),
+                state: CompState::parse(&state).ok_or_else(|| Error::Database("unknown compensation state".into()))?,
+                job_id: row.try_get::<_, Option<Uuid>>(5)?.map(|id| id.to_string()),
+                step_job_id: row.try_get::<_, Option<Uuid>>(6)?.map(|id| id.to_string()),
+                own_output: row.try_get(7)?,
+                error: row.try_get(8)?,
+                hold: row.try_get(9)?,
+                child_state: row.try_get(10)?,
+                child_error: row.try_get(11)?,
+            });
+        }
+        Ok(out)
     }
 
     /// The next run with compensation work due, locked on its workflow row. Other sweepers and operator commands wait or skip.
@@ -606,7 +683,7 @@ impl Store {
         let changed = client
             .execute(
                 &format!(
-                    "UPDATE {} SET state=$4,error=COALESCE($5,error),due_at=NULL,updated_at=clock_timestamp() \
+                    "UPDATE {} SET state=$4,error=CASE WHEN $4='SUCCEEDED' THEN NULL ELSE COALESCE($5,error) END,due_at=NULL,updated_at=clock_timestamp() \
                      WHERE run_id=$1 AND step=$2 AND state=ANY($3::text[])",
                     self.table()
                 ),
@@ -709,14 +786,19 @@ impl Store {
     }
 
     /// An operator recorded that the undo was handled by hand. Refused for a running row and for a finished one.
+    ///
+    /// Refused while the row's compensating child or forward child is still queued or running (for example a plain `jobs retry` put
+    /// it back in flight): waiving then would record "handled by hand" for a job that is about to act.
     pub async fn waive(&self, client: &impl GenericClient, run_id: &str, step: &str, operator: &str, reason: &str) -> Result<bool, Error> {
         let id = parse_id(run_id)?;
         let changed = client
             .execute(
                 &format!(
-                    "UPDATE {} SET state='WAIVED',resolved_by=$3,resolved_at=clock_timestamp(),resolution=$4,due_at=NULL,hold=NULL,updated_at=clock_timestamp() \
-                     WHERE run_id=$1 AND step=$2 AND (state IN ('FAILED','UNKNOWN','STEP_UNKNOWN') OR (state='PENDING' AND hold IS NOT NULL))",
-                    self.table()
+                    "UPDATE {table} c SET state='WAIVED',resolved_by=$3,resolved_at=clock_timestamp(),resolution=$4,due_at=NULL,hold=NULL,updated_at=clock_timestamp() \
+                     WHERE c.run_id=$1 AND c.step=$2 AND (c.state IN ('FAILED','UNKNOWN','STEP_UNKNOWN') OR (c.state='PENDING' AND c.hold IS NOT NULL)) \
+                       AND NOT EXISTS (SELECT 1 FROM {jobs} j WHERE j.id IN (c.job_id,c.step_job_id) AND j.state IN ({IN_FLIGHT}))",
+                    table = self.table(),
+                    jobs = self.jobs()
                 ),
                 &[&id, &step, &operator, &reason],
             )
@@ -745,11 +827,14 @@ impl Store {
             StepResolution::NotApplied => ("SKIPPED", Some("settled_not_applied"), None),
             StepResolution::Applied { own_output } => ("PENDING", None, own_output.as_ref()),
         };
+        // A guard row has no undo to run: an applied effect that the definition declared no undo for is recorded and the walk goes on.
         let changed = client
             .execute(
                 &format!(
-                    "UPDATE {} SET state=$3,error=$4,own_output=$5,resolved_by=$6,resolved_at=clock_timestamp(),resolution=$7, \
-                       due_at=CASE WHEN $3='PENDING' THEN clock_timestamp() END,updated_at=clock_timestamp() \
+                    "UPDATE {} SET state=CASE WHEN $3::text='PENDING' AND jsonb_exists(decl,'guard') THEN 'SKIPPED' ELSE $3::text END, \
+                       error=CASE WHEN $3::text='PENDING' AND jsonb_exists(decl,'guard') THEN '{SETTLED_APPLIED_NO_UNDO}' ELSE $4::text END, \
+                       own_output=CASE WHEN jsonb_exists(decl,'guard') THEN NULL ELSE $5::jsonb END,resolved_by=$6,resolved_at=clock_timestamp(),resolution=$7, \
+                       due_at=CASE WHEN $3::text='PENDING' AND NOT jsonb_exists(decl,'guard') THEN clock_timestamp() END,updated_at=clock_timestamp() \
                      WHERE run_id=$1 AND step=$2 AND state='STEP_UNKNOWN'",
                     self.table()
                 ),
@@ -765,19 +850,86 @@ impl Store {
     }
 
     /// Runs that still have undo work (a row that is neither finished nor waiting for the run to end), oldest activity first.
-    /// For the operator listing; `limit` bounds the page.
-    pub async fn open_runs(&self, client: &impl GenericClient, limit: i64) -> Result<Vec<String>, Error> {
+    /// For the operator listing; `limit` bounds the page. `halted` filters on the head row in SQL: `Some(true)` keeps the runs an
+    /// operator must act on (head failed, unknown or held), `Some(false)` the ones the sweeper is on (head running or due).
+    pub async fn open_runs(&self, client: &impl GenericClient, limit: i64, halted: Option<bool>) -> Result<Vec<String>, Error> {
         let rows = client
             .query(
                 &format!(
-                    "SELECT run_id::text FROM {} WHERE state IN ('PENDING','DISPATCHED','FAILED','UNKNOWN','STEP_UNKNOWN') \
-                     GROUP BY run_id ORDER BY min(updated_at),run_id LIMIT $1",
-                    self.table()
+                    "WITH head AS (SELECT DISTINCT ON (run_id) run_id,state,hold FROM {table} \
+                                     WHERE state NOT IN ('SKIPPED','SUCCEEDED','WAIVED') ORDER BY run_id,ord DESC,step), \
+                          activity AS (SELECT run_id,min(updated_at) AS since FROM {table} \
+                                     WHERE state IN ('PENDING','DISPATCHED','FAILED','UNKNOWN','STEP_UNKNOWN') GROUP BY run_id) \
+                     SELECT h.run_id::text FROM head h JOIN activity a USING (run_id) \
+                     WHERE h.state<>'ARMED' AND ($2::bool IS NULL OR $2::bool=(h.state IN ('FAILED','UNKNOWN','STEP_UNKNOWN') OR (h.state='PENDING' AND h.hold IS NOT NULL))) \
+                     ORDER BY a.since,h.run_id LIMIT $1",
+                    table = self.table()
                 ),
-                &[&limit],
+                &[&limit, &halted],
             )
             .await?;
         rows.iter().map(|row| Ok(row.try_get(0)?)).collect()
+    }
+
+    /// Keeps what an operator said on the row they acted on (who, when, and the reason with the action), so the reason of every
+    /// `resume` action is on the record and not only that of a settled unknown step.
+    pub async fn record_resolution(&self, client: &impl GenericClient, run_id: &str, step: &str, operator: &str, note: &str) -> Result<(), Error> {
+        let id = parse_id(run_id)?;
+        client
+            .execute(
+                &format!("UPDATE {} SET resolved_by=$3,resolved_at=clock_timestamp(),resolution=$4 WHERE run_id=$1 AND step=$2", self.table()),
+                &[&id, &step, &operator, &note],
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// An operator asked to re-pin a failed compensating child to the current deployment (`resume --repin`): the row goes back to
+    /// `PENDING` **with its job id**, which is what tells the sweeper to re-pin and redrive that same job instead of creating one.
+    pub async fn request_repin(&self, client: &impl GenericClient, run_id: &str, step: &str, from: CompState) -> Result<bool, Error> {
+        let id = parse_id(run_id)?;
+        let changed = client
+            .execute(
+                &format!(
+                    "UPDATE {} SET state='PENDING',error=NULL,hold=NULL,due_at=clock_timestamp(),updated_at=clock_timestamp() \
+                     WHERE run_id=$1 AND step=$2 AND state=$3 AND job_id IS NOT NULL",
+                    self.table()
+                ),
+                &[&id, &step, &from.name()],
+            )
+            .await?;
+        Ok(changed == 1)
+    }
+
+    /// The operator facts of several runs in one query (see [`Store::run_info`]).
+    pub async fn run_infos(&self, client: &impl GenericClient, run_ids: &[String]) -> Result<std::collections::BTreeMap<String, LockedRun>, Error> {
+        let ids = run_ids.iter().map(|id| parse_id(id)).collect::<Result<Vec<_>, _>>()?;
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT w.run_id::text,w.operation,w.state,j.owner,j.created_at::text, \
+                       jsonb_typeof(j.grant_data)='object' AND j.grant_data<>'{{}}'::jsonb \
+                     FROM {s}.aip_workflows w JOIN {jobs} j ON j.id=w.run_id WHERE w.run_id=ANY($1)",
+                    s = self.schema,
+                    jobs = self.jobs()
+                ),
+                &[&ids],
+            )
+            .await?;
+        rows.into_iter()
+            .map(|row| {
+                Ok((
+                    row.try_get(0)?,
+                    LockedRun {
+                        operation: row.try_get(1)?,
+                        state: row.try_get(2)?,
+                        owner: row.try_get(3)?,
+                        created_at: row.try_get(4)?,
+                        payload_live: row.try_get(5)?,
+                    },
+                ))
+            })
+            .collect()
     }
 
     /// Locks the run's workflow row (waits for a sweeper that holds it) and returns what an operator command needs to know about
@@ -895,6 +1047,7 @@ mod tests {
             hold: None,
             child_state: None,
             child_error: None,
+            guard: false,
         }
     }
 
@@ -939,6 +1092,57 @@ mod tests {
             ]
         );
         assert_eq!(got.iter().map(|(step, _)| step.as_str()).collect::<Vec<_>>(), armed.iter().map(String::as_str).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_finished_step_with_an_unresolved_effect_is_unknown_in_every_terminal_state() {
+        let insts = vec![
+            inst("ok", 0, None, State::Succeeded, Some(json!({}))),
+            inst("bad", 0, None, State::Failed, None),
+            inst("stopped", 0, None, State::Cancelled, None),
+        ];
+        let armed = names(&["ok", "bad", "stopped"]);
+        let unsettled = BTreeSet::from(["job-ok-0".to_string(), "job-bad-0".to_string(), "job-stopped-0".to_string()]);
+        let got: Vec<_> = verdicts(&armed, &insts, &unsettled).into_iter().map(|(_, verdict)| verdict).collect();
+        assert_eq!(
+            got,
+            vec![
+                Disposition::StepUnknown { step_job: Some("job-ok-0".into()) },
+                Disposition::StepUnknown { step_job: Some("job-bad-0".into()) },
+                Disposition::StepUnknown { step_job: Some("job-stopped-0".into()) },
+            ],
+            "a failed or cancelled step with an effect nobody observed is not a step that never ran"
+        );
+        assert_eq!(
+            verdicts(&armed, &insts, &BTreeSet::new()).into_iter().map(|(_, verdict)| verdict).collect::<Vec<_>>(),
+            vec![Disposition::Pending, Disposition::Skipped("step_failed"), Disposition::Skipped("step_cancelled")]
+        );
+    }
+
+    #[test]
+    fn a_step_without_an_undo_is_a_guard_when_its_outcome_is_unknown_and_an_each_instance_is_named_by_its_index() {
+        let mut fan = inst("fan", 2, Some(3), State::Succeeded, Some(json!({})));
+        fan.job_id = Some("job-fan-2".into());
+        let insts = vec![
+            inst("declared", 0, None, State::Unknown, None),
+            inst("plain_unknown", 0, None, State::Unknown, None),
+            inst("plain_ok", 0, None, State::Succeeded, Some(json!({}))),
+            inst("plain_unsettled", 0, None, State::Failed, None),
+            inst("plain_skipped", 0, None, State::Skipped, None),
+            fan,
+        ];
+        let armed = names(&["declared"]);
+        let unsettled = BTreeSet::from(["job-plain_unsettled-0".to_string(), "job-fan-2".to_string()]);
+        assert_eq!(
+            unknown_unarmed(&armed, &insts, &unsettled),
+            [
+                ("fan#2".to_string(), "job-fan-2".to_string()),
+                ("plain_unknown".to_string(), "job-plain_unknown-0".to_string()),
+                ("plain_unsettled".to_string(), "job-plain_unsettled-0".to_string())
+            ],
+            "sorted, armed steps are decided by their own row, a skipped or settled step is not unknown"
+        );
+        assert!(unknown_unarmed(&armed, &insts[..1], &BTreeSet::new()).is_empty());
     }
 
     #[test]

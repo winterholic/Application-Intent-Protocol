@@ -446,7 +446,7 @@ async fn a_failed_workflow_is_undone_in_reverse_order_one_job_at_a_time_and_its_
 }
 
 #[tokio::test]
-async fn a_cancelled_workflow_is_undone_too_and_the_owner_cannot_cancel_the_undo() {
+async fn a_cancelled_workflow_is_undone_too_and_cancelling_the_terminal_parent_again_changes_nothing() {
     let mut f = Fixture::saga("cancel").await;
     let id = f.enqueue(order(), "c1").await;
     f.forward(&id).await;
@@ -474,15 +474,48 @@ async fn a_cancelled_workflow_is_undone_too_and_the_owner_cannot_cancel_the_undo
     assert_eq!(f.parent(&id).await, ("CANCELLED".into(), None));
 }
 
+/// H1: the owner cannot cancel the undo of their own workflow over the wire. A compensating child is an owner job, so the cancel used to
+/// work and turned the row `FAILED('cancelled')`, which `resume` then refuses (a cancelled job is not redrivable).
 #[tokio::test]
-async fn a_cancelled_compensating_job_halts_the_undo_in_place_and_an_operator_waives_it() {
+async fn the_owner_cannot_cancel_a_compensating_job_over_the_wire_and_the_answer_is_that_of_a_job_they_cannot_see() {
     let mut f = Fixture::saga("owner_cancel").await;
     let id = f.enqueue(order(), "oc").await;
     fail_at_ship(&mut f, &id).await;
     f.undo(&id).await;
     let child = f.undo_jobs(&id).await[0].4.clone();
-    // The compensating child is an ordinary job of the owner: a direct cancel turns the undo into a failed row.
-    assert_eq!(f.cancel(&child).await["run"]["state"], "CANCELLED");
+    // The status of the child lists its id (`compensation.steps[].job`), so the id is known to the owner: the cancel is what is refused.
+    assert_eq!(f.status(&id).await["run"]["compensation"]["steps"][1]["job"], child.as_str());
+    let refused = f.cancel(&child).await;
+    assert_eq!((refused["ok"].clone(), refused["code"].clone()), (json!(false), json!("WIRE.NOT_FOUND")), "{refused}");
+    let approver = f.approver.clone();
+    let unseen = f.request("/jobs/cancel", json!({"id": child}), approver).await;
+    assert_eq!(refused, unseen, "identical to what another principal is told about the same job");
+    let missing = f.cancel("00000000-0000-4000-8000-00000000dead").await;
+    assert_eq!(refused, missing, "and to a job that does not exist");
+    assert_eq!(f.undo_jobs(&id).await[0].2, "QUEUED", "the job was not touched");
+    f.undo(&id).await;
+    assert_eq!(f.comp_rows(&id).await[1], row("charge", "DISPATCHED", None), "the row was not turned into a halted one");
+    // The undo goes on to the end as if nobody had tried.
+    f.work("refundCard", json!({"refunded": true})).await;
+    f.undo(&id).await;
+    f.work("releaseStock", json!({"released": true})).await;
+    f.undo(&id).await;
+    assert_eq!(f.status(&id).await["run"]["compensation"]["state"], "COMPLETED");
+    // A forward child and the parent are still cancelled as before.
+    let other = f.enqueue(order(), "oc2").await;
+    assert_eq!(f.cancel(&other).await["ok"], true);
+}
+
+#[tokio::test]
+async fn a_cancelled_compensating_job_halts_the_undo_in_place_and_an_operator_waives_it() {
+    let mut f = Fixture::saga("owner_cancel_halt").await;
+    let id = f.enqueue(order(), "och").await;
+    fail_at_ship(&mut f, &id).await;
+    f.undo(&id).await;
+    let child = f.undo_jobs(&id).await[0].4.clone();
+    // Something outside the wire (an operator's SQL, a store-level cancel) still can: the row then fails in place.
+    let cancelled = Store::new(&f.schema).unwrap().cancel(&*f.db, &child, &owner(&f.grant)).await.unwrap().unwrap();
+    assert_eq!(cancelled.state, "CANCELLED");
     f.undo(&id).await;
     assert_eq!(
         f.comp_rows(&id).await,
@@ -557,21 +590,6 @@ async fn a_restart_between_begin_and_dispatch_and_between_dispatches_creates_one
     f.undo(&id).await;
     assert_eq!(f.status(&id).await["run"]["compensation"]["state"], "COMPLETED");
     assert_eq!(f.undo_jobs(&id).await.len(), 2);
-}
-
-#[tokio::test]
-async fn two_sweepers_on_one_run_start_exactly_one_compensating_job() {
-    let mut f = Fixture::saga("twosweep").await;
-    let id = f.enqueue(order(), "s1").await;
-    fail_at_ship(&mut f, &id).await;
-    let (a, b) = tokio::join!(pass(&f.rt, &f.facts, WIRE), pass(&f.rt, &f.facts, WIRE));
-    let (a, b) = (a.unwrap(), b.unwrap());
-    assert!(matches!(a, PassOutcome::Advanced) || matches!(b, PassOutcome::Advanced), "one of the two did the work");
-    assert_eq!(f.undo_jobs(&id).await.len(), 1);
-    assert_eq!(f.comp_rows(&id).await[1], row("charge", "DISPATCHED", None));
-    // Later passes (either sweeper) find the head running and do not start a second job.
-    let _ = tokio::join!(pass(&f.rt, &f.facts, WIRE), pass(&f.rt, &f.facts, WIRE));
-    assert_eq!(f.undo_jobs(&id).await.len(), 1);
 }
 
 #[tokio::test]
@@ -1000,4 +1018,287 @@ async fn a_compiled_saga_stops_at_an_unknown_step_and_continues_after_the_operat
     f.work("releaseStock", json!({"released": true})).await;
     f.undo(&id).await;
     assert_eq!(f.status(&id).await["run"]["compensation"]["state"], "COMPLETED");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Review fixes: M1 (unknown step without an undo), M2 (unknown class after the window), M3 (repin), L6 (real overlap, indirect when)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// notify declares no `compensate`. Its outcome becomes unknown after reserve, charge and ship succeeded.
+async fn unknown_at_notify(f: &mut Fixture, id: &str) -> String {
+    f.forward(id).await;
+    f.work("reserveStock", json!({"holdId": 5})).await;
+    f.forward(id).await;
+    f.work("chargeCard", json!({"chargeId": 77})).await;
+    f.forward(id).await;
+    f.work("shipOrder", json!({"trackingId": 3})).await;
+    f.forward(id).await;
+    let notify = f.work_fail("notifyUser", true).await;
+    f.forward(id).await;
+    notify
+}
+
+/// M1: a step with no undo of its own whose outcome is unknown used to be invisible to the walk, so the undo of every step before it
+/// ran over an effect nobody knew the outcome of.
+#[tokio::test]
+async fn an_unknown_step_that_declares_no_undo_halts_the_walk_before_anything_is_dispatched_until_it_is_settled() {
+    let mut f = Fixture::saga("m1").await;
+    let id = f.enqueue(order(), "m1").await;
+    let notify = unknown_at_notify(&mut f, &id).await;
+    assert_eq!(f.parent(&id).await, ("FAILED".into(), Some("WIRE.EFFECT_UNKNOWN".into())), "the workflow's code is today's code");
+    // The guard row sorts ahead of every declared row; nothing is dispatched, whatever the sweeper does.
+    assert_eq!(
+        f.comp_rows(&id).await,
+        [row("notify", "STEP_UNKNOWN", None), row("ship", "PENDING", None), row("charge", "PENDING", None), row("reserve", "PENDING", None)]
+    );
+    for _ in 0..3 {
+        f.undo(&id).await;
+    }
+    assert!(f.undo_jobs(&id).await.is_empty(), "no job before the unknown step is resolved");
+    let section = f.status(&id).await["run"]["compensation"].clone();
+    assert_eq!(
+        (section["state"].as_str(), section["reason"].as_str(), section["code"].as_str()),
+        (Some("HALTED"), Some("UNKNOWN"), Some("WIRE.EFFECT_UNKNOWN"))
+    );
+    assert_eq!(section["steps"][0], json!({"step":"notify","state":"UNKNOWN","unknown":"step","job":null}), "the status names the step");
+    assert!(f.expiry_is_null(&id).await, "the payload stays for the undo");
+    let cs = comp::Store::new(&f.schema).unwrap();
+    assert!(cs.lock_due_run(&*f.db).await.unwrap().is_none(), "nothing is due: only an operator moves a halted run");
+    // Settled by evidence, the walk goes on in reverse declaration order.
+    f.settle_effect(&notify).await;
+    assert!(cs.resolve_step_unknown(&*f.db, &id, "notify", &comp::StepResolution::NotApplied, "ops", "n").await.unwrap());
+    assert!(f.undo(&id).await);
+    assert_eq!(f.undo_jobs(&id).await.iter().map(|j| j.1.clone()).collect::<Vec<_>>(), ["recallShipment"]);
+    f.work("recallShipment", json!({"recalled": true})).await;
+    f.undo(&id).await;
+    f.work("refundCard", json!({"refunded": true})).await;
+    f.undo(&id).await;
+    f.work("releaseStock", json!({"released": true})).await;
+    f.undo(&id).await;
+    assert_eq!(f.status(&id).await["run"]["compensation"]["state"], "COMPLETED");
+    assert_eq!(f.comp_rows(&id).await[0], row("notify", "SKIPPED", Some("settled_not_applied")));
+}
+
+/// M2 (forward): a step that succeeded, carries an unknown-class outcome and whose result window is over is still unknown at the end of
+/// the run. The generic predicate forgave it after the window and the undo ran over it.
+#[tokio::test]
+async fn a_succeeded_step_with_an_unknown_class_outcome_is_unknown_even_after_its_result_window() {
+    let mut f = Fixture::saga("m2f").await;
+    let id = f.enqueue(order(), "m2f").await;
+    f.forward(&id).await;
+    f.work("reserveStock", json!({"holdId": 5})).await;
+    f.forward(&id).await;
+    f.work("chargeCard", json!({"chargeId": 77})).await;
+    f.forward(&id).await;
+    f.work("shipOrder", json!({"trackingId": 3})).await;
+    f.forward(&id).await;
+    let ship: String =
+        f.db.query_one(&format!("SELECT job_id::text FROM {}.aip_workflow_steps WHERE run_id=$1::text::uuid AND step='ship'", f.schema), &[&id])
+            .await
+            .unwrap()
+            .get(0);
+    f.db.batch_execute(&format!(
+        "INSERT INTO {s}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES('{ship}'::uuid,'provider-call','d','FAILED','{{\"code\":\"WIRE.EFFECT_UNKNOWN\"}}'::jsonb); \
+         UPDATE {s}.aip_jobs SET result_expires_at=clock_timestamp()-interval '1 hour' WHERE id='{ship}'::uuid",
+        s = f.schema
+    ))
+    .await
+    .unwrap();
+    f.work_fail("notifyUser", false).await;
+    f.forward(&id).await;
+    assert_eq!(f.parent(&id).await.0, "FAILED");
+    assert_eq!(
+        f.comp_rows(&id).await,
+        [row("ship", "STEP_UNKNOWN", None), row("charge", "PENDING", None), row("reserve", "PENDING", None)],
+        "ship is not undone on a guess"
+    );
+    for _ in 0..3 {
+        f.undo(&id).await;
+    }
+    assert!(f.undo_jobs(&id).await.is_empty());
+}
+
+/// M2 (compensating child): the same for the undo's own job, which the sweeper used to call `SUCCEEDED` once its window was over.
+#[tokio::test]
+async fn a_compensating_job_with_an_unknown_class_outcome_is_unknown_even_after_its_result_window() {
+    let mut f = Fixture::saga("m2c").await;
+    let id = f.enqueue(order(), "m2c").await;
+    fail_at_ship(&mut f, &id).await;
+    f.undo(&id).await;
+    let child = f.undo_jobs(&id).await[0].4.clone();
+    f.work("refundCard", json!({"refunded": true})).await;
+    f.db.batch_execute(&format!(
+        "INSERT INTO {s}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES('{child}'::uuid,'provider-call','d','FAILED','{{\"code\":\"WIRE.COMMIT_UNKNOWN\"}}'::jsonb); \
+         UPDATE {s}.aip_jobs SET result_expires_at=clock_timestamp()-interval '1 hour' WHERE id='{child}'::uuid",
+        s = f.schema
+    ))
+    .await
+    .unwrap();
+    f.undo(&id).await;
+    assert_eq!(
+        f.comp_rows(&id).await,
+        [row("ship", "SKIPPED", Some("step_failed")), row("charge", "UNKNOWN", Some("WIRE.EFFECT_UNKNOWN")), row("reserve", "PENDING", None)]
+    );
+    for _ in 0..3 {
+        f.undo(&id).await;
+    }
+    assert_eq!(f.undo_jobs(&id).await.len(), 1, "nothing behind an unknown undo runs");
+}
+
+/// M3: the undo operation was fixed and redeployed after its job failed. `request_repin` is what `resume --repin` writes; the sweeper
+/// then moves the SAME job to the current deployment, contract and implementation and redrives it.
+#[tokio::test]
+async fn a_failed_undo_is_repinned_to_the_current_deployment_and_redriven_as_the_same_job() {
+    let mut f = Fixture::saga("m3").await;
+    let id = f.enqueue(order(), "m3").await;
+    fail_at_ship(&mut f, &id).await;
+    f.undo(&id).await;
+    let child = f.undo_jobs(&id).await[0].4.clone();
+    f.work_fail("refundCard", false).await;
+    f.undo(&id).await;
+    assert_eq!(f.comp_rows(&id).await[1], row("charge", "FAILED", Some("WIRE.JOB_FAILED")));
+    let old_deployment: String =
+        f.db.query_one(&format!("SELECT deployment_digest FROM {}.aip_jobs WHERE id=$1::text::uuid", f.schema), &[&child]).await.unwrap().get(0);
+    f.db.batch_execute(&format!("UPDATE {}.aip_jobs SET implementation_digest='an-older-worker-bundle' WHERE id='{child}'::uuid", f.schema))
+        .await
+        .unwrap();
+
+    // The undo operation is fixed and the service redeployed: the child is pinned to a deployment that is gone.
+    let mut facts = saga_facts();
+    facts["operations"]["refundCard"]["deadlineMs"] = json!(45_000);
+    let mut f = f.redeploy(facts.clone()).await;
+    assert_ne!(spike_v1_fixture::digest(&facts), old_deployment);
+    let cs = comp::Store::new(&f.schema).unwrap();
+    // Without the request nothing moves: a plain redrive would be refused `WIRE.DEPLOYMENT_CHANGED`.
+    for _ in 0..3 {
+        f.undo(&id).await;
+    }
+    assert_eq!(f.comp_rows(&id).await[1], row("charge", "FAILED", Some("WIRE.JOB_FAILED")));
+    assert!(cs.request_repin(&*f.db, &id, "charge", CompState::Failed).await.unwrap());
+    assert!(!cs.request_repin(&*f.db, &id, "charge", CompState::Failed).await.unwrap(), "once");
+    assert_eq!(f.comp_rows(&id).await[1], row("charge", "PENDING", None), "a pending row that already has its job is the request");
+    assert!(f.undo(&id).await);
+    assert_eq!(f.comp_rows(&id).await[1], row("charge", "DISPATCHED", None));
+    let jobs = f.undo_jobs(&id).await;
+    assert_eq!(jobs.len(), 1, "the same job, never a second one for the step");
+    assert_eq!((jobs[0].4.as_str(), jobs[0].2.as_str()), (child.as_str(), "QUEUED"));
+    let pins: (String, String, String) = {
+        let r =
+            f.db.query_one(
+                &format!("SELECT deployment_digest,contract_digest,implementation_digest FROM {}.aip_jobs WHERE id=$1::text::uuid", f.schema),
+                &[&child],
+            )
+            .await
+            .unwrap();
+        (r.get(0), r.get(1), r.get(2))
+    };
+    assert_eq!(
+        pins,
+        (spike_v1_fixture::digest(&facts), spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, WIRE), bundle(&f.rt).unwrap()),
+        "deployment, contract and implementation are the current ones"
+    );
+    // A Worker of the current deployment runs it; the undo then goes on.
+    assert_eq!(f.work("refundCard", json!({"refunded": true})).await, json!({"chargeId": 77, "orderId": 12}), "with the input it had");
+    f.undo(&id).await;
+    assert_eq!(f.comp_rows(&id).await[1], row("charge", "SUCCEEDED", None), "and the stale failure is gone");
+    assert_eq!(f.undo_jobs(&id).await.iter().map(|j| j.1.clone()).collect::<Vec<_>>(), ["refundCard", "releaseStock"]);
+}
+
+/// M3: re-pinning needs the undo operation to still exist as a job whose input contract the stored input fits; otherwise the row fails
+/// with the code, the job is not touched and only a waive is left.
+#[tokio::test]
+async fn a_repin_is_refused_when_the_undo_operation_is_gone_or_its_input_no_longer_fits() {
+    for (tag, gone) in [("m3gone", true), ("m3shape", false)] {
+        let mut f = Fixture::saga(tag).await;
+        let id = f.enqueue(order(), tag).await;
+        fail_at_ship(&mut f, &id).await;
+        f.undo(&id).await;
+        let child = f.undo_jobs(&id).await[0].4.clone();
+        f.work_fail("refundCard", false).await;
+        f.undo(&id).await;
+        let before: (String, String) = {
+            let r = f
+                .db
+                .query_one(&format!("SELECT deployment_digest,implementation_digest FROM {}.aip_jobs WHERE id=$1::text::uuid", f.schema), &[&child])
+                .await
+                .unwrap();
+            (r.get(0), r.get(1))
+        };
+        let mut facts = saga_facts();
+        if gone {
+            facts["operations"].as_object_mut().unwrap().remove("refundCard");
+        } else {
+            // The undo now also demands a field the stored input does not have.
+            facts["operations"]["refundCard"]["input"].as_array_mut().unwrap().push(json!(["reason", "Text"]));
+            assert!(
+                spike_v4_worker::validate_job(&facts, "refundCard", &json!({"chargeId": 77, "orderId": 12}), WIRE).is_err(),
+                "the changed contract rejects the old input"
+            );
+        }
+        let mut f = f.redeploy(facts).await;
+        let cs = comp::Store::new(&f.schema).unwrap();
+        assert!(cs.request_repin(&*f.db, &id, "charge", CompState::Failed).await.unwrap());
+        f.undo(&id).await;
+        let row_now = f.comp_rows(&id).await[1].clone();
+        assert_eq!((row_now.0.as_str(), row_now.1.as_str()), ("charge", "FAILED"), "{tag}: {row_now:?}");
+        assert!(
+            matches!(row_now.2.as_deref(), Some("WIRE.NOT_EXPOSED" | "WIRE.BAD_VALUE" | "WIRE.BAD_REQUEST" | "WIRE.BAD_INPUT")),
+            "{tag}: {row_now:?}"
+        );
+        let after: (String, String) = {
+            let r = f
+                .db
+                .query_one(&format!("SELECT deployment_digest,implementation_digest FROM {}.aip_jobs WHERE id=$1::text::uuid", f.schema), &[&child])
+                .await
+                .unwrap();
+            (r.get(0), r.get(1))
+        };
+        assert_eq!(before, after, "{tag}: the job was not re-pinned");
+        assert_eq!(f.undo_jobs(&id).await.len(), 1, "{tag}: and no second job was made");
+        // The way out is the operator's waive.
+        assert!(cs.waive(&*f.db, &id, "charge", "ops", "by hand").await.unwrap());
+    }
+}
+
+/// L6: two sweepers that really overlap. One holds the run's workflow row inside an open transaction (as a pass does while it decides),
+/// and the other sweeps meanwhile: it must skip the run (nothing to do for it), and the holder's work is the only dispatch.
+#[tokio::test]
+async fn two_sweepers_on_one_run_start_exactly_one_compensating_job_and_the_second_really_overlaps_the_first() {
+    let mut f = Fixture::saga("overlap").await;
+    let id = f.enqueue(order(), "ov").await;
+    fail_at_ship(&mut f, &id).await;
+    let store = comp::Store::new(&f.schema).unwrap();
+    store.wake(&*f.db, &id).await.unwrap();
+    let mut holder = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    let tx = holder.transaction().await.unwrap();
+    let due = store.lock_due_run(&tx).await.unwrap().expect("the holder locked the due run");
+    assert_eq!(due.run_id, id);
+    // The second sweeper runs while the first still holds the lock (open transaction, nothing committed yet).
+    let concurrent = pass(&f.rt, &f.facts, WIRE).await.unwrap();
+    assert!(matches!(concurrent, PassOutcome::Idle), "the locked run is skipped, not waited for and not done twice");
+    assert!(f.undo_jobs(&id).await.is_empty(), "nothing was dispatched by the overlapping sweeper");
+    // The holder acts and commits; the run is free again.
+    advance(&tx, &f.rt, &f.facts, WIRE, &f.schema, &store, &due).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(f.undo_jobs(&id).await.len(), 1);
+    assert_eq!(f.comp_rows(&id).await[1], row("charge", "DISPATCHED", None));
+    // Raced from the start: both begin together, exactly one job exists afterwards.
+    let (a, b) = tokio::join!(pass(&f.rt, &f.facts, WIRE), pass(&f.rt, &f.facts, WIRE));
+    let _ = (a.unwrap(), b.unwrap());
+    assert_eq!(f.undo_jobs(&id).await.len(), 1);
+}
+
+/// L6: the refusal of a compensation that reads an ancestor a `when` may have bypassed also holds when that ancestor is not the direct
+/// parent (ship -> charge -> reserve).
+#[tokio::test]
+async fn a_compensation_that_reads_a_bypassable_ancestor_two_levels_up_is_not_a_workflow_this_build_accepts() {
+    let mut facts = saga_facts();
+    let (reserve, ship) = (step_index(&facts, "reserve"), step_index(&facts, "ship"));
+    steps_mut(&mut facts)[reserve]["when"] = json!({"compare": {"op": "=", "left": {"path": ["input", "orderId"]}, "right": {"literal": 12}}});
+    assert!(spec_of(&facts, "placeOrder").is_some(), "a `when` alone is fine");
+    steps_mut(&mut facts)[ship]["compensate"]["with"]["orderId"] = json!({"path": ["reserve", "holdId"]});
+    assert!(spec_of(&facts, "placeOrder").is_none(), "ship reads reserve through charge");
+    // Without the `when` the same indirect read is fine: the refusal is about bypassing, not about depth.
+    steps_mut(&mut facts)[reserve].as_object_mut().unwrap().remove("when");
+    assert!(spec_of(&facts, "placeOrder").is_some());
 }

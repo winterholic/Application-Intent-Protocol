@@ -1060,10 +1060,7 @@ impl MysqlJobs {
         }
         let trace = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate).job_value();
         if let Some(spec) = aip_execution::workflow::Spec::from_facts(&self.facts["operations"][name]) {
-            // FLOW-02: compensation is PostgreSQL only until a live MySQL twin exists. Refuse rather than run a saga uncompensated.
-            if spec.has_compensation() {
-                return Err("WIRE.NOT_AVAILABLE");
-            }
+            compensation_gate(&spec)?;
             // Defer only the first coordinator pass, never the children or expiry budget.
             aip_execution::durable_admission::validate_workflow_delay(delay, spec.expire_ms).map_err(store_error)?;
             return self
@@ -2882,9 +2879,28 @@ impl JobHost {
     }
 }
 
+/// FLOW-02: compensation is PostgreSQL only until a live MySQL twin exists. Refuse rather than run a saga uncompensated.
+fn compensation_gate(spec: &aip_execution::workflow::Spec) -> Result<()> {
+    if spec.has_compensation() { Err("WIRE.NOT_AVAILABLE") } else { Ok(()) }
+}
+
 #[cfg(test)]
 mod tests {
     use spike_v3_write::tenant_ctx::{TenantContext, bind, run_as_owner, with_request_cell};
+
+    #[test]
+    fn a_workflow_that_declares_compensation_is_refused_on_mysql_and_a_plain_one_is_not() {
+        use aip_execution::workflow::Spec;
+        let workflow = |compensate: serde_json::Value| {
+            let mut step = serde_json::json!({"name":"a","after":[],"operation":"x","with":{}});
+            if !compensate.is_null() {
+                step["compensate"] = compensate;
+            }
+            Spec::from_facts(&serde_json::json!({"workflow": {"expireMs": 1000, "failure": "failFast", "steps": [step], "result": {}}})).unwrap()
+        };
+        assert_eq!(super::compensation_gate(&workflow(serde_json::json!({"operation":"undo","with":{}}))), Err("WIRE.NOT_AVAILABLE"));
+        assert_eq!(super::compensation_gate(&workflow(serde_json::Value::Null)), Ok(()));
+    }
 
     #[tokio::test]
     async fn request_retry_requires_exact_conflict_route_and_bounded_attempts() {

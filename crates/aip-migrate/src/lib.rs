@@ -1170,6 +1170,79 @@ async fn classify_capacity_changes(
     Ok(())
 }
 
+/// FLOW-02: what a migration may do to the saga compensation table.
+///
+/// - Removing the last `compensate` declaration while a compensation row is still open (armed for a run in flight, pending, running,
+///   failed, unknown, or waiting for an operator) is blocked, as is removing or changing into a non-job the undo operation an open
+///   row still names: the undo would lose its way out in the middle of a run. `Unsupported`, the refusal the other "last capability"
+///   removals use.
+/// - Removing the declaration with nothing open drops the table as a reviewed `Destructive` step (the finished rows are history).
+///   The generated schema of the new definition has no such table, and a table that stays behind fails the post-apply structure check.
+/// - Declaring it again afterwards creates the table like any new one: removal left nothing behind. A table left by an earlier
+///   build's removal is drift against the recorded definition and is refused by the structure check before any plan is made.
+async fn classify_compensation_change(
+    db: &impl GenericClient,
+    schema: &str,
+    new_facts: &Value,
+    changes: &mut Vec<Value>,
+    blocked: &mut bool,
+    steps: &mut Vec<Step>,
+) -> Result<(), Value> {
+    let table = aip_execution::workflow_compensate::TABLE;
+    let live: bool = db
+        .query_one("SELECT to_regclass($1) IS NOT NULL", &[&format!("{schema}.{table}")])
+        .await
+        .and_then(|row| row.try_get(0))
+        .map_err(|_| err("DB_PLAN", "보상 테이블 확인 실패"))?;
+    if !live {
+        return Ok(());
+    }
+    let open = db
+        .query(
+            &format!(
+                "SELECT decl->>'operation',count(*) FROM {schema}.{table} WHERE state NOT IN ('SKIPPED','SUCCEEDED','WAIVED') GROUP BY 1 ORDER BY 1"
+            ),
+            &[],
+        )
+        .await
+        .map_err(|_| err("DB_PLAN", "열린 보상 행 조회 실패"))?;
+    let finished: i64 = db
+        .query_one(&format!("SELECT count(*) FROM {schema}.{table} WHERE state IN ('SKIPPED','SUCCEEDED','WAIVED')"), &[])
+        .await
+        .and_then(|row| row.try_get(0))
+        .map_err(|_| err("DB_PLAN", "보상 행 수 조회 실패"))?;
+    let mut open_total = 0_i64;
+    for row in &open {
+        let (operation, count): (Option<String>, i64) = (row.get(0), row.get(1));
+        open_total += count;
+        let usable = |name: &str| {
+            let op = &new_facts["operations"][name];
+            op["kind"] == "job" && !op.get("workflow").is_some_and(|workflow| !workflow.is_null())
+        };
+        if let Some(operation) = operation.filter(|operation| !usable(operation)) {
+            *blocked = true;
+            changes.push(json!({"class":"Unsupported","reason":format!(
+                "열린 보상 행 {count}개가 쓰는 보상 operation `{operation}`을 새 정의에서 제거하거나 job이 아니게 바꿀 수 없음; 보상이 끝나거나 waive될 때까지 유지해야 함")}));
+        }
+    }
+    if !spike_v1_fixture::jobs::declares_compensation_storage(new_facts) {
+        if open_total > 0 {
+            *blocked = true;
+            changes.push(json!({"class":"Unsupported","reason":format!(
+                "열린 보상 행 {open_total}개가 있는 동안 마지막 `compensate` 선언을 제거할 수 없음; `aip service jobs compensation list`로 확인하고 끝내거나 waive한 뒤 다시 시도")}));
+        } else {
+            changes.push(json!({"class":"Destructive","reason":format!("마지막 `compensate` 선언 제거: 보상 테이블 {table}을 삭제하며 끝난 보상 기록 {finished}개가 사라짐")}));
+            steps.push(Step {
+                sql: format!("DROP TABLE {schema}.{table}"),
+                class: "Destructive",
+                value: None,
+                reason: format!("마지막 `compensate` 선언 제거로 보상 테이블 {table} 삭제(끝난 기록 {finished}개)"),
+            });
+        }
+    }
+    Ok(())
+}
+
 async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migration: &Option<Value>) -> Result<(Value, Vec<Step>), Value> {
     let mut directives = parse_directives(migration)?;
     let (old, historical) = verified_marker_for_migration(db, schema).await?;
@@ -1264,6 +1337,7 @@ async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migrat
         changes
             .push(json!({"class":"Unsupported","reason":"마지막 durable job 제거는 저장소를 보존하기 위해 차단됨; 명시적 보존/정리 계획이 필요함"}));
     }
+    classify_compensation_change(db, schema, new_facts, &mut changes, &mut blocked, &mut steps).await?;
     if old.facts["actor"] != new_facts["actor"] || old.facts["actorMode"] != new_facts["actorMode"] {
         blocked = true;
         changes.push(json!({"class":"Unsupported","reason":"actor 변경은 principal FK 재매핑 계획이 필요함"}));

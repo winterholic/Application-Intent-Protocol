@@ -722,9 +722,17 @@ job step은 자기 효과를 되돌리는 operation을 step마다 하나 선언�
 - **불확실한 것은 자동으로 다루지 않는다.** step의 결과를 모르면(미확정 효과가 남은 `UNKNOWN`) 그 뒤에 있는 모든 보상이 멈춘다. 보상 job 자신이 모르는 결과로 끝나도 같다. 서버는 재전송하지도, 추측하지도 않는다. 운영자가 provider에서 확인해 `effects settle`로 기록해야 이어진다.
 - **실패하면 멈춘다.** 보상 job이 끝내 실패하면(자기 `job_policies` 재시도 뒤) 그 자리에서 멈추고 뒤의 보상은 시작하지 않는다(뒤 보상이 앞 보상에 의존할 수 있다). 자동 재개는 없다.
 - **회수된 principal은 덮어쓰지 않는다.** 부모 owner의 principal이 회수되면 보상은 `WIRE.UNAUTHENTICATED`로 보류(hold)된다. 운영자 권한으로 대신 실행하는 경로는 없다(인가 모델 변경이라 별도 결정). 원래 주체를 복구하고 `resume`하거나, 손으로 처리하고 `waive`한다.
-- **사용자가 보상을 취소할 수는 없다.** 보상은 결정 D-5의 안전망이다. 보상 job의 직접 취소는 그 단계를 `FAILED`(`cancelled`)로 멈추고, 운영자의 `waive`가 감사되는 유일한 출구다.
+- **사용자가 보상을 취소할 수는 없다.** 보상은 결정 D-5의 안전망이다. owner가 `/jobs/cancel`로 보상 job(key `wf:<run>:<step>:c`)을 취소하려 하면 볼 수 없는 job과 같은 `WIRE.NOT_FOUND`로 거절하고 job은 그대로다. 보상 job이 다른 경로(운영자 SQL 등)로 취소되면 그 단계는 `FAILED`(`cancelled`)로 멈추고, 운영자의 `waive`가 감사되는 유일한 출구다.
+- **보상이 없는 step의 불확실한 결과도 멈춘다.** `compensate`가 없는 step(또는 `each` 인스턴스)의 결과를 모르면(`UNKNOWN`이거나 끝났는데 미확정 효과가 남음) 그 뒤에 있는 보상을 하나도 보내기 전에 멈춘다. 상태에는 그 step이 `UNKNOWN`(`unknown: step`)으로 나오고 풀 때는 `STEP_UNKNOWN`과 같은 정산 근거가 필요하다. 보상이 선언되지 않았으므로 `applied`로 정산해도 되돌릴 것이 없어 `SKIPPED(settled_applied_no_undo)`로 끝나고, 그 step의 `jobs retry`는 거절된다(되돌릴 수단이 없는 효과를 다시 만들 수 있다).
+- **불확실함의 기준은 result 보존 기한과 무관하다.** 보상 판단(워크플로가 끝날 때, 보상 job 정산, 운영자 명령)에서 journal에 `WIRE.EFFECT_UNKNOWN`·`WIRE.COMMIT_UNKNOWN`·`WIRE.CANCELLATION_UNCONFIRMED`로 남은 결과는 job의 결과 기한이 지나도 불확실로 센다. 기한이 지나면 잊어 주는 것은 일반 `jobs retry`의 기준이고 보상에는 쓰지 않는다. 기한이 지나 영수증이 정리된 기록(결과 없음)만 예외로 남는다.
+- **`each` step은 보상하지 않는다.** `each` step에 `compensate`를 선언하면 정의 단계에서 `DEF.UNSUPPORTED`다. 선언하지 않은 `each`의 성공한 인스턴스는 되돌려지지 않으며(기록만 남고 컴파일러 경고는 없다), 결과를 모르는 인스턴스는 위 규칙대로 보상 전체를 멈춘다.
+- **알려진 한계.** 실패한 step의 job이 효과를 여러 개 내다가 일부만 적용하고 끝났다면 그 step은 보상 대상이 아니다(결과가 확정된 실패로 보고 `SKIPPED(step_failed)`). 실패한 step 안의 부분 적용은 그 step의 job이 자기 안에서 정리해야 한다.
 
 **상태 보기.** `/jobs/status`·`/jobs/cancel`의 `run.compensation`(owner에게만, 끝난 `FAILED`/`CANCELLED` workflow에만, 보상 행이 있을 때만)은 `state`(`RUNNING`·`HALTED`·`COMPLETED`)와 step별 `PENDING`·`RUNNING`·`SUCCEEDED`·`FAILED`(`error`)·`UNKNOWN`(`unknown`: `step` 또는 `compensation`)·`SKIPPED`(`reason`)·`WAIVED`를 실행 순서로 준다. 멈췄다면 `reason`(`UNKNOWN`·`FAILED`·`HELD`)과 `code`(`WIRE.EFFECT_UNKNOWN`·`WIRE.COMPENSATION_FAILED`·`WIRE.UNAUTHENTICATED`)가 있다. 코드와 id만 있고 입력·출력은 없다. 클라이언트의 `wait`는 부모가 끝나면 돌아오므로 보상을 따라가려면 `status`를 계속 읽는다. TypeScript `JobReceipt.compensation`(`JobCompensation`), Python `run["compensation"]`은 받은 값을 다시 검사하며 모르는 키·상태는 `CLIENT.PROTOCOL_ERROR`다.
+
+**재배포 뒤 보상 job 다시 고정.** 보상 job은 만들어진 배포에 고정돼 있어 재배포하면 같은 job을 그냥 `resume`으로 다시 큐에 넣을 수 없다(`WIRE.DEPLOYMENT_CHANGED`). 보상 operation을 고쳐 배포했다면 `compensation resume --id <run> --repin`(감사됨)이 **같은 job**을 현재 배포의 구현·계약·배포 digest로 다시 고정해 큐에 넣는다. 보상 operation이 현재 배포에 (workflow가 아닌) job으로 남아 있고 보존된 입력이 그 입력 계약에 맞을 때만 되고, 아니면 `COMPENSATION_NOT_REDRIVABLE`(입력 기한이 지났으면 `JOB_EXPIRED`)로 거절하며 `waive`가 출구다. 운영자 명령은 행만 `PENDING`으로 돌리고 실제 고정은 sweeper가 한다(새 job을 만들지 않고 effect journal은 그대로 재생).
+
+**마이그레이션.** 열린 보상 행(`ARMED`·`PENDING`·`DISPATCHED`·`FAILED`·`UNKNOWN`·`STEP_UNKNOWN`)이 남아 있는 동안 마지막 `compensate` 선언을 지우거나, 열린 행이 쓰는 보상 operation을 지우거나 job이 아니게 바꾸는 마이그레이션은 `plan`에서 `blocked`(`Unsupported`)다. 열린 행이 없으면 선언 제거는 보상 테이블을 `DROP`하는 `Destructive` 검토 단계를 계획에 넣고(끝난 기록이 사라짐), 다시 선언하면 테이블을 새로 만든다.
 
 **운영자 명령.** 멈춘 보상은 `aip service jobs compensation`으로 본다(`docs`: `product/OPERATIONS.md`). `list`·`show`는 읽기 전용이고 `resume`·`waive`는 감사된다. 서버는 어떤 명령에서도 provider를 호출하거나 같은 step에 두 번째 보상 job을 만들지 않는다.
 

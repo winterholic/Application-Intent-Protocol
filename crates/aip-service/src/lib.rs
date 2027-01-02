@@ -3764,6 +3764,8 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                     return Err(error("JOB_NOT_FOUND", "job이 없음"));
                 };
                 let operation: String = locked.try_get(0).map_err(|_| error("JOBS_FAILED", "job operation 조회 실패"))?;
+                // FLOW-02: a forward step of a workflow that ended with compensation rows is redriven only as the designed STEP_UNKNOWN path.
+                compensation_cli::retry_guard(&tx, &schema, &canonical).await?;
                 // A redrive would hit the same uncertain provider call; the operator reconciles it first.
                 let pending: i64 = tx
                     .query_one(&unsettled, &[&canonical])
@@ -3973,7 +3975,10 @@ async fn job_effects(config: Config, command: Effects) -> Result<Value, Value> {
                 let mut printed = json!({"ok":true,"settlementId":settled.id,"runId":run,"effectKey":args.key,"outcome":outcome.label(),"priorState":settled.prior_state,
                        "next":format!("aip service jobs retry --id {run} (nothing was resent)")});
                 if let Some(workflow) = compensation_owner(&tx, &schema, &run).await {
+                    // This job belongs to a saga's compensation row: the way on is `compensation resume`, and a plain `jobs retry` of a
+                    // forward step is refused unless the step is the designed STEP_UNKNOWN one.
                     printed["nextCompensation"] = json!(format!("aip service jobs compensation resume --id {workflow}"));
+                    printed["next"] = json!(format!("aip service jobs compensation resume --id {workflow} (nothing was resent; this job belongs to a saga compensation, so continue there: `jobs retry` of a workflow's forward step is refused unless its compensation row is STEP_UNKNOWN)"));
                 }
                 printed
             }

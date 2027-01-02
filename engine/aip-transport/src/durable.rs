@@ -1288,6 +1288,11 @@ async fn request_in(
                 authorize(tx, facts, &result.operation, &row.try_get::<_, Value>(0).map_err(db_error)?, grant.actor_id, wire).await?;
                 result.wire_success()
             } else {
+                // FLOW-02: the undo of a workflow is the server's safety net, not the owner's job. Cancelling a compensating child would halt
+                // the walk and leave only an operator waive, so the wire answers as it does for a job the caller cannot see.
+                if path == "/jobs/cancel" && workflows::declared(facts) && workflows::is_compensation_child(tx, s, id, &owner).await? {
+                    return Err("WIRE.NOT_FOUND");
+                }
                 let mut run = if path == "/jobs/cancel" { store.cancel(tx, id, &owner).await } else { store.status(tx, id, &owner).await }
                     .map_err(store_error)?
                     .ok_or("WIRE.NOT_FOUND")?;

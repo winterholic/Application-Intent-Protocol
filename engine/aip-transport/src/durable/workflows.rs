@@ -22,6 +22,11 @@ pub(super) async fn attach_compensation(tx: &tokio_postgres::Transaction<'_>, s:
     compensation::attach_status(tx, s, owner, run).await
 }
 
+/// A compensating child of a saga (see `compensation::is_child`): the owner cannot cancel it over the wire.
+pub(super) async fn is_compensation_child(tx: &tokio_postgres::Transaction<'_>, s: &str, id: &str, owner: &str) -> Result<bool> {
+    compensation::is_child(tx, s, id, owner).await
+}
+
 pub(super) fn spec_of(facts: &Value, operation: &str) -> Option<Spec> {
     Spec::from_facts(&facts["operations"][operation])
 }

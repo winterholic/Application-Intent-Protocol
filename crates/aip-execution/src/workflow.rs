@@ -283,6 +283,19 @@ impl Spec {
         format!("wf:{run_id}:{step}:c")
     }
 
+    /// Whether a job key is a compensating child's (`wf:<run>:<step>:c`). `wf:` is a reserved prefix no caller can submit.
+    pub fn is_comp_key(key: &str) -> bool {
+        key.strip_prefix("wf:").is_some_and(|rest| rest.ends_with(":c") && rest.matches(':').count() >= 2)
+    }
+
+    /// `(run, step, idx)` of a forward child's key (`wf:<run>:<step>:<idx>`), `None` for any other key.
+    pub fn parse_child_key(key: &str) -> Option<(&str, &str, i32)> {
+        let rest = key.strip_prefix("wf:")?;
+        let (run, rest) = rest.split_once(':')?;
+        let (step, idx) = rest.rsplit_once(':')?;
+        Some((run, step, idx.parse().ok().filter(|idx| *idx >= 0)?))
+    }
+
     /// The deterministic idempotency key of one child job. Server-minted, never accepted from a client.
     pub fn child_key(run_id: &str, step: &str, idx: i32) -> String {
         format!("wf:{run_id}:{step}:{idx}")
@@ -1742,6 +1755,10 @@ mod tests {
         assert_eq!(declared, [Some("releaseStock"), Some("refundCard"), None]);
         assert_eq!(Spec::comp_key("run", "charge"), "wf:run:charge:c");
         assert_ne!(Spec::comp_key("run", "charge"), Spec::child_key("run", "charge", 0));
+        assert!(Spec::is_comp_key(&Spec::comp_key("run", "charge")));
+        assert!(!Spec::is_comp_key(&Spec::child_key("run", "charge", 0)) && !Spec::is_comp_key("outbox:x:c") && !Spec::is_comp_key("wf:c"));
+        assert_eq!(Spec::parse_child_key(&Spec::child_key("run", "charge", 3)), Some(("run", "charge", 3)));
+        assert_eq!(Spec::parse_child_key(&Spec::comp_key("run", "charge")), None);
         // The same workflow without the key is the workflow that existed before the feature.
         let mut plain = saga_facts();
         for step in plain["workflow"]["steps"].as_array_mut().unwrap() {

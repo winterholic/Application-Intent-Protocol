@@ -13,7 +13,6 @@
 //! uncertain, failed or held step runs until an operator acts.
 use super::*;
 use aip_execution::workflow_compensate::{self as comp, CompPlan, CompState};
-use std::collections::BTreeSet;
 use std::time::Instant;
 
 /// A deployment that does not declare compensation still drains work left by an earlier declaration, but asks the catalog
@@ -61,15 +60,15 @@ pub(super) async fn after_finish(
     if armed.is_empty() {
         return Ok(());
     }
-    // A succeeded step whose effect journal is still unresolved is not undone on a guess.
-    let mut unsettled = BTreeSet::new();
-    for inst in insts.iter().filter(|inst| inst.state == State::Succeeded && armed.contains(&inst.step)) {
-        if let Some(job) = &inst.job_id {
-            if run_has_unsettled_effect(tx, s, job, &due.owner).await? {
-                unsettled.insert(job.clone());
-            }
-        }
-    }
+    // A finished step whose effect journal is still unresolved is not undone, skipped or passed over on a guess. Decided without the
+    // child's result window: an outcome of the unknown class stays unknown after the window (M2), and a step that has no undo of its
+    // own stops the walk too (M1), so every finished forward child of the run is looked at, in one query.
+    let jobs: Vec<String> = insts
+        .iter()
+        .filter(|inst| matches!(inst.state, State::Succeeded | State::Failed | State::Cancelled))
+        .filter_map(|inst| inst.job_id.clone())
+        .collect();
+    let unsettled = store.unsettled_jobs(tx, &jobs, Some(&due.owner)).await.map_err(store_error)?;
     store.begin(tx, &due.run_id, insts, &unsettled).await.map_err(store_error)?;
     Ok(())
 }
@@ -157,7 +156,8 @@ pub(super) async fn advance(
     for row in rows.iter_mut().filter(|row| row.state == CompState::Dispatched) {
         let job = row.job_id.clone().ok_or("WIRE.DB_UNAVAILABLE")?;
         let finished = matches!(row.child_state.as_deref(), Some("SUCCEEDED" | "FAILED" | "CANCELLED"));
-        let unsettled = finished && run_has_unsettled_effect(tx, s, &job, &due.owner).await?;
+        // Without the result-window exemption of the generic predicate: an unknown-class outcome of the undo is never "resolved" by time.
+        let unsettled = finished && !store.unsettled_jobs(tx, std::slice::from_ref(&job), Some(&due.owner)).await.map_err(store_error)?.is_empty();
         if let Some((state, error)) = comp::settle_comp_child(row.child_state.as_deref(), row.child_error.as_deref(), unsettled) {
             store.mark(tx, &due.run_id, &row.step, &[CompState::Dispatched], state, error.as_deref()).await.map_err(store_error)?;
             row.state = state;
@@ -212,6 +212,11 @@ async fn dispatch(
         Err("WIRE.DEPLOYMENT_CHANGED") => return store.defer_due(tx, run_id, comp::COMP_RETRY_MS).await.map_err(store_error),
         Err(code) => return Err(code),
     }
+    // A `PENDING` head that already has its compensating job is an operator's `resume --repin`: the same job is re-pinned to this
+    // deployment and redriven. Nothing else leaves a job id on a pending row, so this never creates a second child for a step.
+    if row.job_id.is_some() {
+        return repin(tx, rt, facts, wire, store, due, row).await;
+    }
     let forward = wf::Store::new(s).map_err(store_error)?.snapshot(tx, run_id).await.map_err(store_error)?;
     let mut insts = Vec::with_capacity(forward.len());
     for inst in &forward {
@@ -264,6 +269,108 @@ async fn dispatch(
         return Err("WIRE.DB_UNAVAILABLE");
     }
     Ok(())
+}
+
+/// `resume --repin`: a compensating child that failed under an earlier deployment (its undo operation was fixed and redeployed since)
+/// is moved to the current deployment, contract and implementation and redriven as **the same job** (same run, same effect journal,
+/// replay instead of resend). It is refused, and the row fails with the code, when the current definition no longer has the undo
+/// operation as a plain job, when the stored input no longer satisfies its input contract, or when the operation's own `allow` or
+/// `require` refuses it. The input of the child is what it was (the value the declaration produced at the first dispatch); nothing
+/// is recomputed, so the undo still acts on the outputs the run recorded.
+async fn repin(
+    tx: &tokio_postgres::Transaction<'_>,
+    rt: &Runtime,
+    facts: &Value,
+    wire: IdWire,
+    store: &comp::Store,
+    due: &comp::DueComp,
+    row: &comp::Row,
+) -> Result<()> {
+    let s = schema(rt)?;
+    let (run_id, step) = (due.run_id.as_str(), row.step.as_str());
+    let fail = |code: String| async move {
+        store.mark(tx, run_id, step, &[CompState::Pending], CompState::Failed, Some(&code)).await.map_err(store_error).map(|_| ())
+    };
+    let job = row.job_id.clone().ok_or("WIRE.DB_UNAVAILABLE")?;
+    let child = tx
+        .query_opt(
+            &format!("SELECT operation,input,state,idempotency_key FROM {s}.aip_jobs WHERE id=$1::text::uuid AND owner=$2 FOR UPDATE"),
+            &[&job, &due.owner],
+        )
+        .await
+        .map_err(db_error)?;
+    let Some(child) = child else { return fail("WIRE.RESULT_EXPIRED".into()).await };
+    let (operation, input, state, key): (String, Value, String, String) = (
+        child.try_get(0).map_err(db_error)?,
+        child.try_get(1).map_err(db_error)?,
+        child.try_get(2).map_err(db_error)?,
+        child.try_get(3).map_err(db_error)?,
+    );
+    // Someone already put the same job back in flight (a plain `jobs retry`): follow it, do not touch it.
+    if state != "FAILED" {
+        if !store.dispatched(tx, run_id, step, &job).await.map_err(store_error)? {
+            return Err("WIRE.DB_UNAVAILABLE");
+        }
+        return Ok(());
+    }
+    if let Some(code) = child_refusal(tx, rt, facts, wire, &operation, &input, due.actor).await? {
+        return fail(code).await;
+    }
+    let deployment = &rt.deployment.as_ref().ok_or("WIRE.NOT_AVAILABLE")?.expected_digest;
+    let contract = spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire);
+    let implementation = bundle(rt)?;
+    // The job's unique key includes the digests; never move it onto a row that already holds that place.
+    let taken = tx
+        .query_opt(
+            &format!(
+                "SELECT 1 FROM {s}.aip_jobs WHERE owner=$1 AND operation=$2 AND contract_digest=$3 AND deployment_digest=$4 AND idempotency_key=$5 AND id<>$6::text::uuid"
+            ),
+            &[&due.owner, &operation, &contract, deployment, &key, &job],
+        )
+        .await
+        .map_err(db_error)?;
+    if taken.is_some() {
+        return fail("WIRE.CONFLICT".into()).await;
+    }
+    let moved = tx
+        .execute(
+            &format!(
+                "UPDATE {s}.aip_jobs SET contract_digest=$2,deployment_digest=$3,implementation_digest=$4 WHERE id=$1::text::uuid AND state='FAILED'"
+            ),
+            &[&job, &contract, deployment, &implementation],
+        )
+        .await
+        .map_err(db_error)?;
+    if moved != 1 {
+        return Err("WIRE.DB_UNAVAILABLE");
+    }
+    let redriven =
+        Store::new(s).map_err(store_error)?.redrive_with_backoff(tx, &job, deployment, backoff(rt, &operation)).await.map_err(store_error)?;
+    match redriven {
+        aip_execution::Redrive::Queued => {}
+        aip_execution::Redrive::Expired => return fail("WIRE.RESULT_EXPIRED".into()).await,
+        aip_execution::Redrive::UnresolvedEffect => return fail("WIRE.EFFECT_UNKNOWN".into()).await,
+        aip_execution::Redrive::NotFound | aip_execution::Redrive::NotFailed | aip_execution::Redrive::DeploymentChanged => {
+            return fail("WIRE.CONFLICT".into()).await;
+        }
+    }
+    crate::log_line!("{}", json!({"event":"workflow_compensation_repinned","run":run_id,"step":step,"job":job,"deployment":deployment}));
+    if !store.dispatched(tx, run_id, step, &job).await.map_err(store_error)? {
+        return Err("WIRE.DB_UNAVAILABLE");
+    }
+    Ok(())
+}
+
+/// A compensating child is the server's, not the owner's: the wire cancel answers as it does for a job the caller cannot see
+/// (`WIRE.NOT_FOUND`), so an owner can never turn the undo of their own workflow into a halted row. Only the operator's
+/// `waive` is an exit. A compensating job's key is `wf:<run>:<step>:c`; `wf:` is a reserved prefix no caller can submit.
+pub(super) async fn is_child(tx: &tokio_postgres::Transaction<'_>, s: &str, id: &str, owner: &str) -> Result<bool> {
+    let Ok(id) = uuid::Uuid::parse_str(id).map(|id| id.to_string()) else { return Ok(false) };
+    let row = tx
+        .query_opt(&format!("SELECT idempotency_key FROM {s}.aip_jobs WHERE id=$1::text::uuid AND owner=$2"), &[&id, &owner])
+        .await
+        .map_err(db_error)?;
+    Ok(row.is_some_and(|row| Spec::is_comp_key(&row.get::<_, String>(0))))
 }
 
 #[cfg(test)]

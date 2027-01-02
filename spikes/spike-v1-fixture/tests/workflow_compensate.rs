@@ -368,6 +368,19 @@ fn every_illegal_compensation_is_refused_with_a_reason_in_the_text_forms() {
             "DEF.UNSUPPORTED",
             "charge.chargeId",
         ),
+        // C9, indirect (review L6): the bypassable step is two levels up (ship -> charge -> reserve), not a direct parent.
+        (
+            "an ancestor two levels up that carries a when may have been bypassed",
+            Box::new(|s| {
+                s.replace(
+                    "    step reserve {\n      operation reserveStock",
+                    "    step reserve {\n      when input.orderId > 0\n      operation reserveStock",
+                )
+                .replace("compensate recallShipment with { orderId: input.orderId }", "compensate recallShipment with { orderId: reserve.holdId }")
+            }),
+            "DEF.UNSUPPORTED",
+            "reserve.holdId",
+        ),
         // C10
         (
             "compensate twice on one step",

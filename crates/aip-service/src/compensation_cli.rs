@@ -14,7 +14,6 @@ use aip_execution::workflow_compensate::{self as comp, CompPlan, CompState, Halt
 use tokio_postgres::GenericClient;
 
 const DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
-const OPEN_RUN_CAP: i64 = 2000;
 
 #[derive(Subcommand)]
 pub enum Compensation {
@@ -40,9 +39,14 @@ pub enum Compensation {
         /// Who is acting. Stored as asserted by the invoking operator.
         #[arg(long)]
         operator: String,
-        /// Free text up to 1000 characters kept with the resolution
+        /// Free text up to 1000 characters kept with the resolution and in the audit row
         #[arg(long)]
         reason: Option<String>,
+        /// For a failed undo job whose operation was fixed and redeployed since: move that same job to the current deployment,
+        /// contract and implementation and redrive it (the sweeper does it). Refused when the undo operation no longer exists as a
+        /// plain job, or the job's input no longer fits its contract; then only `waive` is left
+        #[arg(long)]
+        repin: bool,
     },
     /// Record that the undo of one step was handled by hand, so the walk continues behind it. Never calls a provider
     Waive {
@@ -99,7 +103,7 @@ pub(crate) async fn run(config: Config, command: Compensation) -> Result<Value, 
         Compensation::Show { id } => {
             canonical_run(id)?;
         }
-        Compensation::Resume { id, operator, reason } => {
+        Compensation::Resume { id, operator, reason, .. } => {
             canonical_run(id)?;
             settlement::validate_operator_reason(operator, reason.as_deref()).map_err(settle_input)?;
         }
@@ -143,12 +147,14 @@ pub(crate) async fn run(config: Config, command: Compensation) -> Result<Value, 
             return Err(error("COMPENSATION_UNAVAILABLE", "이 배포의 정의에는 saga 보상(compensate)이 없어 보상 테이블이 없음"));
         }
         let outcome = match command {
-            Compensation::List { state, limit } => list(&tx, &schema, &store, state, limit).await?,
+            Compensation::List { state, limit } => list(&tx, &store, state, limit).await?,
             Compensation::Show { id } => show(&tx, &schema, &store, &canonical_run(&id)?).await?,
-            Compensation::Resume { id, operator, reason } => {
-                resume(&tx, &config, &schema, &infra, &store, &canonical_run(&id)?, &operator, reason.as_deref()).await?
+            Compensation::Resume { id, operator, reason, repin } => {
+                resume(&tx, &config, &schema, &infra, &store, &canonical_run(&id)?, &operator, reason.as_deref(), repin).await?
             }
-            Compensation::Waive { id, step, operator, reason } => waive(&tx, &store, &canonical_run(&id)?, &step, &operator, &reason).await?,
+            Compensation::Waive { id, step, operator, reason } => {
+                waive(&tx, &schema, &store, &canonical_run(&id)?, &step, &operator, &reason).await?
+            }
         };
         let mut result = outcome.result;
         if let Some((transition, run, detail)) = outcome.audit {
@@ -220,11 +226,13 @@ fn evidence_job(row: &Row) -> Option<&str> {
     }
 }
 
+/// Whether the job still carries an unresolved effect, decided for a compensation: an outcome of the unknown class stays unresolved
+/// after the job's result window (the generic predicate of `jobs retry` forgives it then; an undo decision must not).
 async fn unsettled_effects(db: &impl GenericClient, schema: &str, job: &str) -> Result<bool, Value> {
     db.query_one(
         &format!(
             "SELECT EXISTS(SELECT 1 FROM {schema}.aip_effects e JOIN {schema}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1::text::uuid AND {})",
-            spike_v6_transport::relational_jobs::PG_UNSETTLED_EFFECT
+            aip_execution::durable_lifecycle::PG_UNSETTLED_EFFECT_FOR_COMPENSATION
         ),
         &[&job],
     )
@@ -244,32 +252,32 @@ fn summary(run: &comp::LockedRun, id: &str, rows: &[Row]) -> Value {
     out
 }
 
-async fn list(db: &impl GenericClient, schema: &str, store: &comp::Store, state: Option<String>, limit: i64) -> Result<Outcome, Value> {
-    let wanted = state.map(|state| state.to_ascii_uppercase());
-    let ids = store.open_runs(db, OPEN_RUN_CAP + 1).await.map_err(|_| failed("보상 목록 조회 실패"))?;
-    let truncated = ids.len() as i64 > OPEN_RUN_CAP;
+async fn list(db: &impl GenericClient, store: &comp::Store, state: Option<String>, limit: i64) -> Result<Outcome, Value> {
+    let halted = state.map(|state| state.to_ascii_uppercase()).map(|state| state == "HALTED");
+    // The state filter and the page are decided in SQL (one row per run, by its head); one more than asked tells `truncated`.
+    let mut ids = store.open_runs(db, limit + 1, halted).await.map_err(|_| failed("보상 목록 조회 실패"))?;
+    let truncated = ids.len() as i64 > limit;
+    ids.truncate(limit as usize);
+    // Not locked: a listing is an observation. A run that moved on between the reads is simply not listed. Three batched reads for
+    // the whole page (runs, rows, unsettled effects) instead of several per run.
+    let runs = store.run_infos(db, &ids).await.map_err(|_| failed("워크플로 조회 실패"))?;
+    let all_rows = store.rows_for(db, &ids).await.map_err(|_| failed("보상 행 조회 실패"))?;
+    let evidence: Vec<String> = all_rows.values().filter_map(|rows| head(rows)).filter_map(|head| evidence_job(head).map(str::to_owned)).collect();
+    let unsettled = store.unsettled_jobs(db, &evidence, None).await.map_err(|_| failed("effect 조회 실패"))?;
     let mut out = Vec::new();
-    for id in ids.iter().take(OPEN_RUN_CAP as usize) {
-        if out.len() as i64 >= limit {
-            break;
-        }
-        // Not locked: a listing is an observation. A run that moved on between the two reads is simply not listed.
-        let Some(run) = store.run_info(db, id).await.map_err(|_| failed("워크플로 조회 실패"))? else { continue };
-        let rows = store.rows(db, id).await.map_err(|_| failed("보상 행 조회 실패"))?;
-        if !begun(&rows) {
+    for id in &ids {
+        let (Some(run), Some(rows)) = (runs.get(id), all_rows.get(id)) else { continue };
+        if !begun(rows) {
             continue;
         }
-        let mut item = summary(&run, id, &rows);
-        if wanted.as_deref().is_some_and(|wanted| item["state"] != wanted) {
-            continue;
-        }
-        if let Some(head) = head(&rows) {
+        let mut item = summary(run, id, rows);
+        if let Some(head) = head(rows) {
             item["head"] = json!({"step": head.step, "state": head.state.name(), "hold": head.hold, "error": head.error,
                 "operation": head.decl.as_ref().map(|decl| decl.operation.clone())});
             item["compensationJob"] = json!(head.job_id);
             item["forwardJob"] = json!(head.step_job_id);
             if let Some(job) = evidence_job(head) {
-                item["unsettledEffects"] = json!(i64::from(unsettled_effects(db, schema, job).await?));
+                item["unsettledEffects"] = json!(i64::from(unsettled.contains(job)));
             }
         }
         out.push(item);
@@ -329,6 +337,11 @@ fn next_hint(id: &str, rows: &[Row]) -> Option<String> {
     let CompPlan::Halted { step, halt } = comp::compensation_plan(rows) else { return None };
     let row = rows.iter().find(|row| row.step == step)?;
     Some(match halt {
+        Halt::StepUnknown if row.guard => format!(
+            "forward step `{step}` has no undo of its own and its outcome is unknown, so nothing behind it runs: `aip service jobs effects settle --run {}` with the provider's evidence, \
+             then `aip service jobs compensation resume --id {id}`, or `waive --id {id} --step {step}` after handling it by hand (`jobs retry` of this job is refused: nothing would undo it)",
+            row.step_job_id.as_deref().unwrap_or("<forward job>"),
+        ),
         Halt::StepUnknown => format!(
             "forward step `{step}` has an unknown outcome: `aip service jobs effects settle --run {}` with the provider's evidence, then `aip service jobs compensation resume --id {id}` \
              (or `jobs retry --id {}` first when the undo needs the step's own output), or `waive --id {id} --step {step}`",
@@ -340,7 +353,7 @@ fn next_hint(id: &str, rows: &[Row]) -> Option<String> {
             row.job_id.as_deref().unwrap_or("<compensating job>"),
         ),
         Halt::Failed => format!(
-            "the undo of `{step}` failed: `aip service jobs compensation resume --id {id}` redrives the same job, or `waive --id {id} --step {step}` after handling it by hand"
+            "the undo of `{step}` failed: `aip service jobs compensation resume --id {id}` redrives the same job (`--repin` when its operation was fixed and redeployed since), or `waive --id {id} --step {step}` after handling it by hand"
         ),
         Halt::Held(_) => format!(
             "the run's principal can no longer authorize the undo: restore the principal and run `aip service jobs compensation resume --id {id}`, or `waive --id {id} --step {step}`"
@@ -362,7 +375,8 @@ struct Forward {
     output: Option<Value>,
     /// The output already stored on the forward step instance (it finished before the run ended).
     step_output: Option<Value>,
-    /// Effect keys whose latest settlement says the provider did the work / did not.
+    /// Effect keys the provider did the work for (the journal records them done, or their latest settlement says applied) / that
+    /// were settled as not applied and are not done by either measure.
     applied: usize,
     not_applied: usize,
 }
@@ -437,6 +451,9 @@ enum Undo {
     MarkSucceeded,
     /// The child failed: requeue the same job.
     Redrive,
+    /// The child failed and `--repin` was given: the row goes back to the sweeper with its job, which re-pins that same job to the
+    /// current deployment and redrives it.
+    Repin,
     /// The child was already requeued by `jobs retry`: the row follows it again.
     MarkRunning,
     /// The row failed before its job existed: dispatch it again.
@@ -444,7 +461,7 @@ enum Undo {
     Refuse(&'static str, String),
 }
 
-fn decide_undo(row: &Row, unsettled: bool, payload_live: bool) -> Undo {
+fn decide_undo(row: &Row, unsettled: bool, payload_live: bool, repin: bool) -> Undo {
     let step = &row.step;
     let waive = format!("`jobs compensation waive --step {step}`로 손으로 처리했음을 기록해야 함");
     if unsettled {
@@ -458,6 +475,12 @@ fn decide_undo(row: &Row, unsettled: bool, payload_live: bool) -> Undo {
         );
     }
     if row.job_id.is_none() {
+        if repin {
+            return Undo::Refuse(
+                "BAD_COMPENSATION_INPUT",
+                "--repin은 보상 job이 이미 있는 단계에만 쓸 수 있음(이 단계는 job이 아직 없어 그냥 resume하면 새로 만든다)".into(),
+            );
+        }
         return if payload_live {
             Undo::ReDispatch
         } else {
@@ -468,18 +491,98 @@ fn decide_undo(row: &Row, unsettled: bool, payload_live: bool) -> Undo {
         None => Undo::Refuse("COMPENSATION_NOT_REDRIVABLE", format!("보상 job의 기록이 더는 없음; {waive}")),
         Some("QUEUED" | "RUNNING" | "CANCEL_REQUESTED") => Undo::MarkRunning,
         Some("SUCCEEDED") => Undo::MarkSucceeded,
+        Some("FAILED") if repin => Undo::Repin,
         Some("FAILED") => Undo::Redrive,
         Some(_) => Undo::Refuse("COMPENSATION_NOT_REDRIVABLE", format!("보상 job이 취소돼 재처리할 수 없음; {waive}")),
     }
+}
+
+/// `--repin` needs the undo operation to still exist as a plain job in the deployed definition and the job's own input to still fit
+/// its input contract. The sweeper checks the rest (`allow`, `require`, the principal) under the run's stored grant when it acts.
+fn repin_refusal(facts: &Value, wire: spike_v2_read::id_wire::IdWire, step: &str, operation: &str, input: &Value, retained: bool) -> Option<Value> {
+    let waive = format!("`jobs compensation waive --step {step}`로 손으로 처리했음을 기록해야 함");
+    let op = &facts["operations"][operation];
+    if op["kind"] != "job" || op.get("workflow").is_some_and(|workflow| !workflow.is_null()) {
+        return Some(error(
+            "COMPENSATION_NOT_REDRIVABLE",
+            &format!("현재 배포에 보상 operation `{operation}`이 (workflow가 아닌) job으로 없어 다시 고정할 수 없음; {waive}"),
+        ));
+    }
+    if !retained {
+        return Some(error("JOB_EXPIRED", &format!("입력 보존 기간이 지나 보상 job을 다시 고정할 수 없음; {waive}")));
+    }
+    if let Err(reject) = spike_v4_worker::validate_job(facts, operation, input, wire) {
+        return Some(error(
+            "COMPENSATION_NOT_REDRIVABLE",
+            &format!("보상 job의 입력이 현재 배포의 `{operation}` 입력 계약({})과 맞지 않아 다시 고정할 수 없음; {waive}", reject.code),
+        ));
+    }
+    None
+}
+
+/// `jobs retry` of a forward child of a workflow that already ended and has compensation rows. Such a retry would run the step's
+/// effect again after the workflow's other effects were (or are being) undone, and nothing would undo this one. The designed path is
+/// only a step whose row is `STEP_UNKNOWN` and has a declared undo: settle its effect, `jobs retry` it so it produces its own
+/// output, then `compensation resume`. Every other forward child is refused, with the way on. A workflow that ended without any
+/// compensation row (no `compensate` declared) is unchanged.
+pub(crate) async fn retry_guard(db: &impl GenericClient, schema: &str, job: &str) -> Result<(), Value> {
+    let key: Option<String> = db
+        .query_opt(&format!("SELECT idempotency_key FROM {schema}.aip_jobs WHERE id=$1::text::uuid"), &[&job])
+        .await
+        .map_err(|_| error("JOBS_FAILED", "job 조회 실패"))?
+        .and_then(|row| row.try_get(0).ok());
+    let Some(key) = key else { return Ok(()) };
+    let Some((run, step, idx)) = aip_execution::workflow::Spec::parse_child_key(&key) else { return Ok(()) };
+    let table = format!("{schema}.{}", comp::TABLE);
+    let present: bool = db
+        .query_one("SELECT to_regclass($1) IS NOT NULL", &[&table])
+        .await
+        .and_then(|row| row.try_get(0))
+        .map_err(|_| error("JOBS_FAILED", "보상 테이블 확인 실패"))?;
+    if !present {
+        return Ok(());
+    }
+    let ended: Option<bool> = db
+        .query_opt(&format!("SELECT state<>'ACTIVE' FROM {schema}.aip_workflows WHERE run_id=$1::text::uuid"), &[&run])
+        .await
+        .map_err(|_| error("JOBS_FAILED", "workflow 조회 실패"))?
+        .and_then(|row| row.try_get(0).ok());
+    if ended != Some(true) {
+        return Ok(());
+    }
+    let rows = db
+        .query(&format!("SELECT step,state,jsonb_exists(decl,'guard') FROM {table} WHERE run_id=$1::text::uuid"), &[&run])
+        .await
+        .map_err(|_| error("JOBS_FAILED", "보상 행 조회 실패"))?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let names = [step.to_string(), format!("{step}#{idx}")];
+    let mine = rows.iter().find(|row| names.contains(&row.get::<_, String>(0)));
+    if mine.is_some_and(|row| row.get::<_, String>(1) == "STEP_UNKNOWN" && !row.get::<_, bool>(2)) {
+        return Ok(());
+    }
+    let why = match mine {
+        Some(row) if row.get::<_, String>(1) == "STEP_UNKNOWN" => "이 step은 보상이 없어 다시 실행해도 되돌릴 수 없음".to_string(),
+        Some(row) => format!("이 step의 보상 행이 {} 상태라 다시 실행하면 되돌려지지 않는 효과가 생길 수 있음", row.get::<_, String>(1)),
+        None => "이 step에는 보상이 없어 다시 실행하면 되돌려지지 않는 효과가 생길 수 있음".to_string(),
+    };
+    Err(error(
+        "COMPENSATION_NOT_REDRIVABLE",
+        &format!(
+            "이 job은 이미 끝난 workflow {run}의 전진 step `{step}`이고 그 workflow에는 보상이 걸려 있어 `jobs retry`로 재처리하지 않음: {why}. \
+             결과를 모르는 step이면 `aip service jobs effects settle`로 근거를 기록한 뒤 `aip service jobs compensation resume --id {run}`을 실행하고, 손으로 처리했다면 `compensation waive --id {run} --step {step}`"
+        ),
+    ))
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Writing
 // ---------------------------------------------------------------------------------------------------------------------
 
-fn audit_detail(id: &str, step: &str, action: &str, operator: &str, row: &Row) -> Value {
+fn audit_detail(id: &str, step: &str, action: &str, operator: &str, row: &Row, reason: Option<&str>) -> Value {
     json!({"runId": id, "step": step, "action": action, "priorState": row.state.name(), "declaredOperator": operator,
-           "compensationJob": row.job_id, "forwardJob": row.step_job_id})
+           "compensationJob": row.job_id, "forwardJob": row.step_job_id, "reason": reason})
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -492,6 +595,7 @@ async fn resume(
     id: &str,
     operator: &str,
     reason: Option<&str>,
+    repin: bool,
 ) -> Result<Outcome, Value> {
     let run = store
         .lock_run(tx, id)
@@ -510,21 +614,23 @@ async fn resume(
             // Due and unheld: the sweeper owns it. Waking only shortens the wait; it decides nothing.
             store.wake(tx, id).await.map_err(|_| failed("깨우기 실패"))?;
             let row = rows.iter().find(|row| row.step == step).ok_or_else(|| failed("head 단계 없음"))?;
-            return Ok(written(&run, id, &step, "woken", row, operator, json!({"next": "sweeper가 곧 이어감"})));
+            store.record_resolution(tx, id, &step, operator, &note_for(reason, "woken")).await.map_err(|_| failed("조치 기록 실패"))?;
+            return Ok(written(&run, id, &step, "woken", row, operator, reason, json!({"next": "sweeper가 곧 이어감"})));
         }
         CompPlan::Halted { step, halt } => (step, halt),
     };
     let row = rows.iter().find(|row| row.step == step).ok_or_else(|| failed("head 단계 없음"))?.clone();
     let changed_under_us = || not_halted("그 사이 단계 상태가 바뀜; `jobs compensation show`로 확인한 뒤 다시 실행");
-    let note = |evidence: &str| match reason {
-        Some(reason) => format!("{evidence}; operator: {reason}"),
-        None => evidence.to_string(),
-    };
+    let note = |evidence: &str| note_for(reason, evidence);
+    if repin && !matches!(halt, Halt::Failed | Halt::CompensationUnknown) {
+        return Err(input_error("--repin은 실패했거나 결과를 모르는 보상 job이 멈춘 단계에만 쓸 수 있음"));
+    }
     let (action, extra) = match halt {
         Halt::Held(_) => {
             if !store.release_hold(tx, id).await.map_err(|_| failed("hold 해제 실패"))? {
                 return Err(changed_under_us());
             }
+            store.record_resolution(tx, id, &row.step, operator, &note("hold_released")).await.map_err(|_| failed("조치 기록 실패"))?;
             ("hold_released", json!({"next": "principal이 여전히 무효면 sweeper가 다시 hold함"}))
         }
         Halt::StepUnknown => {
@@ -550,14 +656,48 @@ async fn resume(
                 Some(job) => unsettled_effects(tx, schema, job).await?,
                 None => false,
             };
-            match decide_undo(&row, unsettled, run.payload_live) {
+            match decide_undo(&row, unsettled, run.payload_live, repin) {
                 Undo::Refuse(code, message) => return Err(error(code, &message)),
+                Undo::Repin => {
+                    let job = row.job_id.clone().ok_or_else(|| failed("보상 job id 없음"))?;
+                    let child = tx
+                        .query_opt(
+                            &format!(
+                                "SELECT operation,input,COALESCE(result_expires_at>clock_timestamp(),false) AND jsonb_typeof(grant_data)='object' AND grant_data<>'{{}}'::jsonb \
+                                 FROM {schema}.aip_jobs WHERE id=$1::text::uuid FOR UPDATE"
+                            ),
+                            &[&job],
+                        )
+                        .await
+                        .map_err(|_| failed("보상 job 조회 실패"))?
+                        .ok_or_else(|| error("COMPENSATION_NOT_REDRIVABLE", "보상 job의 기록이 더는 없음"))?;
+                    let (operation, input, retained): (String, Value, bool) = (
+                        child.try_get(0).map_err(|_| failed("보상 job 조회 결과 오류"))?,
+                        child.try_get(1).map_err(|_| failed("보상 job 조회 결과 오류"))?,
+                        child.try_get(2).map_err(|_| failed("보상 job 조회 결과 오류"))?,
+                    );
+                    let facts =
+                        deployed::read(tx, schema, true, deployed::Caller { code: "COMPENSATION_COMMAND_FAILED", unreadable: "배포 정의 조회 실패" })
+                            .await?;
+                    if let Some(refusal) = repin_refusal(&facts, config.wire.id_wire(), &row.step, &operation, &input, retained) {
+                        return Err(refusal);
+                    }
+                    if !store.request_repin(tx, id, &row.step, row.state).await.map_err(|_| failed("재고정 기록 실패"))? {
+                        return Err(changed_under_us());
+                    }
+                    store.record_resolution(tx, id, &row.step, operator, &note("repin_requested")).await.map_err(|_| failed("조치 기록 실패"))?;
+                    (
+                        "repin_requested",
+                        json!({"next": "sweeper가 같은 보상 job을 현재 배포로 다시 고정하고 큐에 넣음(새 job 없음, 효과 journal은 재생)"}),
+                    )
+                }
                 Undo::MarkSucceeded => {
                     if !store.mark(tx, id, &row.step, &[row.state], CompState::Succeeded, None).await.map_err(|_| failed("단계 기록 실패"))? {
                         return Err(changed_under_us());
                     }
                     store.wake(tx, id).await.map_err(|_| failed("깨우기 실패"))?;
                     store.finalize(tx, id).await.map_err(|_| failed("결과 보존 복원 실패"))?;
+                    store.record_resolution(tx, id, &row.step, operator, &note("marked_succeeded")).await.map_err(|_| failed("조치 기록 실패"))?;
                     ("marked_succeeded", json!({"next": "보상 job이 정산 뒤 정상 종료했음"}))
                 }
                 Undo::MarkRunning => {
@@ -565,12 +705,17 @@ async fn resume(
                         return Err(changed_under_us());
                     }
                     store.wake(tx, id).await.map_err(|_| failed("깨우기 실패"))?;
+                    store
+                        .record_resolution(tx, id, &row.step, operator, &note("following_retried_job"))
+                        .await
+                        .map_err(|_| failed("조치 기록 실패"))?;
                     ("following_retried_job", json!({"next": "이미 재처리된 같은 job을 sweeper가 따라감"}))
                 }
                 Undo::ReDispatch => {
                     if !store.retry_dispatch(tx, id, &row.step).await.map_err(|_| failed("재전달 기록 실패"))? {
                         return Err(changed_under_us());
                     }
+                    store.record_resolution(tx, id, &row.step, operator, &note("re_dispatched")).await.map_err(|_| failed("조치 기록 실패"))?;
                     ("re_dispatched", json!({"next": "sweeper가 보상 job을 새로 만듦(이 단계의 job은 아직 없었음)"}))
                 }
                 Undo::Redrive => {
@@ -619,24 +764,35 @@ async fn resume(
                         return Err(changed_under_us());
                     }
                     store.wake(tx, id).await.map_err(|_| failed("깨우기 실패"))?;
+                    store.record_resolution(tx, id, &row.step, operator, &note("redriven")).await.map_err(|_| failed("조치 기록 실패"))?;
                     ("redriven", json!({"next": "같은 보상 job을 다시 큐에 넣음(효과 journal은 재생, 재전송 없음)"}))
                 }
             }
         }
     };
-    Ok(written(&run, id, &row.step, action, &row, operator, extra))
+    Ok(written(&run, id, &row.step, action, &row, operator, reason, extra))
 }
 
-fn written(run: &comp::LockedRun, id: &str, step: &str, action: &str, row: &Row, operator: &str, extra: Value) -> Outcome {
+/// What is kept on the row and in the audit: the action or its evidence, then the operator's own words.
+fn note_for(reason: Option<&str>, evidence: &str) -> String {
+    match reason {
+        Some(reason) => format!("{evidence}; operator: {reason}"),
+        None => evidence.to_string(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn written(run: &comp::LockedRun, id: &str, step: &str, action: &str, row: &Row, operator: &str, reason: Option<&str>, extra: Value) -> Outcome {
     let mut result = json!({"ok": true, "runId": id, "operation": run.operation, "step": step, "action": action, "priorState": row.state.name()});
     if let (Some(object), Value::Object(extra)) = (result.as_object_mut(), extra) {
         object.extend(extra);
     }
-    Outcome { result, audit: Some(("$compensation.resume", id.to_string(), audit_detail(id, step, action, operator, row))) }
+    Outcome { result, audit: Some(("$compensation.resume", id.to_string(), audit_detail(id, step, action, operator, row, reason))) }
 }
 
 async fn waive(
     tx: &tokio_postgres::Transaction<'_>,
+    schema: &str,
     store: &comp::Store,
     id: &str,
     step: &str,
@@ -653,7 +809,21 @@ async fn waive(
         return Err(error("COMPENSATION_NOT_FOUND", &format!("이 run에 보상 단계 `{step}`가 없음")));
     };
     if !store.waive(tx, id, step, operator, reason).await.map_err(|_| failed("waive 기록 실패"))? {
+        let in_flight = |state: Option<&str>| matches!(state, Some("QUEUED" | "RUNNING" | "CANCEL_REQUESTED"));
+        let forward_state: Option<String> = match row.step_job_id.as_deref() {
+            Some(job) => tx
+                .query_opt(&format!("SELECT state FROM {schema}.aip_jobs WHERE id=$1::text::uuid"), &[&job])
+                .await
+                .map_err(|_| failed("전진 job 조회 실패"))?
+                .and_then(|found| found.try_get(0).ok()),
+            None => None,
+        };
         let why = match row.state {
+            CompState::Failed | CompState::Unknown | CompState::StepUnknown | CompState::Pending
+                if in_flight(row.child_state.as_deref()) || in_flight(forward_state.as_deref()) =>
+            {
+                "이 단계의 job이 다시 큐에 들어가 실행 중이라 waive할 수 없음(`jobs retry`로 재처리된 경우); 끝난 뒤 다시 하거나 `resume`으로 그 job을 따라가게 함".to_string()
+            }
             CompState::Dispatched => "보상 job이 실행 중이라 waive할 수 없음(끝나거나 실패한 뒤 다시)".to_string(),
             CompState::Pending => "아직 멈추지 않은 단계(보상 job을 보내는 중)라 waive할 수 없음".to_string(),
             state => format!("{} 상태의 단계는 waive할 수 없음(FAILED·UNKNOWN·STEP_UNKNOWN 또는 principal hold로 멈춘 단계만)", state.name()),
@@ -664,7 +834,7 @@ async fn waive(
     if matches!(row.state, CompState::Unknown | CompState::StepUnknown) {
         result["note"] = json!("불확실한 효과는 journal에 그대로 남아 `jobs effects list`에 계속 보임");
     }
-    Ok(Outcome { result, audit: Some(("$compensation.waive", id.to_string(), audit_detail(id, step, "waived", operator, row))) })
+    Ok(Outcome { result, audit: Some(("$compensation.waive", id.to_string(), audit_detail(id, step, "waived", operator, row, Some(reason)))) })
 }
 
 /// The forward child's state, unresolved effects, output and the latest settlement per effect key. Read-only.
@@ -693,17 +863,28 @@ async fn gather_forward(db: &impl GenericClient, schema: &str, infra: &str, run:
         .map_err(|_| failed("단계 출력 조회 실패"))?
         .and_then(|row| row.get::<_, Option<Value>>(0)),
     );
-    // The ledger is installed on first use of `effects settle`; without it there is simply no evidence.
+    // An effect the journal already records as done counts as applied, settled or not: a job with several effects may have applied
+    // one before another was left unknown, and the operator's settlement of that other one says nothing about the first.
+    let mut applied: std::collections::BTreeSet<String> = db
+        .query(&format!("SELECT effect_key FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND state='SUCCEEDED'"), &[&job])
+        .await
+        .map_err(|_| failed("effect journal 조회 실패"))?
+        .iter()
+        .map(|row| row.try_get(0))
+        .collect::<Result<_, _>>()
+        .map_err(|_| failed("effect journal 형식 오류"))?;
+    // The ledger is installed on first use of `effects settle`; without it there is simply no settlement evidence.
     let ledger: bool = db
         .query_one("SELECT to_regclass($1) IS NOT NULL", &[&format!("{infra}.aip_effect_settlements")])
         .await
         .and_then(|row| row.try_get(0))
         .map_err(|_| failed("정산 기록 테이블 확인 실패"))?;
+    let mut not_applied = std::collections::BTreeSet::new();
     if ledger {
         let rows = db
             .query(
                 &format!(
-                    "SELECT outcome FROM (SELECT DISTINCT ON (effect_key) outcome FROM {infra}.aip_effect_settlements \
+                    "SELECT effect_key,outcome FROM (SELECT DISTINCT ON (effect_key) effect_key,outcome FROM {infra}.aip_effect_settlements \
                      WHERE run_id=$1::text::uuid ORDER BY effect_key,id DESC) latest"
                 ),
                 &[&job],
@@ -711,12 +892,19 @@ async fn gather_forward(db: &impl GenericClient, schema: &str, infra: &str, run:
             .await
             .map_err(|_| failed("정산 기록 조회 실패"))?;
         for row in rows {
-            match row.try_get::<_, String>(0).map_err(|_| failed("정산 기록 형식 오류"))?.as_str() {
-                "APPLIED" => forward.applied += 1,
-                _ => forward.not_applied += 1,
+            let key: String = row.try_get(0).map_err(|_| failed("정산 기록 형식 오류"))?;
+            match row.try_get::<_, String>(1).map_err(|_| failed("정산 기록 형식 오류"))?.as_str() {
+                "APPLIED" => {
+                    applied.insert(key);
+                }
+                _ => {
+                    not_applied.insert(key);
+                }
             }
         }
     }
+    forward.applied = applied.len();
+    forward.not_applied = not_applied.difference(&applied).count();
     Ok(forward)
 }
 
@@ -783,21 +971,57 @@ mod tests {
             hold: None,
             child_state: child.map(Into::into),
             child_error: None,
+            guard: false,
         }
     }
 
     #[test]
     fn a_stopped_undo_is_redriven_followed_completed_or_handed_to_the_operator() {
-        let failed = |child| decide_undo(&row(CompState::Failed, Some("j"), child), false, true);
+        let failed = |child| decide_undo(&row(CompState::Failed, Some("j"), child), false, true, false);
         assert_eq!(failed(Some("FAILED")), Undo::Redrive);
         assert_eq!(failed(Some("QUEUED")), Undo::MarkRunning);
         assert_eq!(failed(Some("RUNNING")), Undo::MarkRunning);
-        assert_eq!(decide_undo(&row(CompState::Unknown, Some("j"), Some("SUCCEEDED")), false, true), Undo::MarkSucceeded);
+        assert_eq!(decide_undo(&row(CompState::Unknown, Some("j"), Some("SUCCEEDED")), false, true, false), Undo::MarkSucceeded);
         assert!(matches!(failed(Some("CANCELLED")), Undo::Refuse("COMPENSATION_NOT_REDRIVABLE", _)));
         assert!(matches!(failed(None), Undo::Refuse("COMPENSATION_NOT_REDRIVABLE", _)));
-        assert!(matches!(decide_undo(&row(CompState::Unknown, Some("j"), Some("FAILED")), true, true), Undo::Refuse("WIRE.EFFECT_UNKNOWN", _)));
+        assert!(matches!(
+            decide_undo(&row(CompState::Unknown, Some("j"), Some("FAILED")), true, true, false),
+            Undo::Refuse("WIRE.EFFECT_UNKNOWN", _)
+        ));
         // No job yet: the row is dispatched again, never a second job for a step that has one.
-        assert_eq!(decide_undo(&row(CompState::Failed, None, None), false, true), Undo::ReDispatch);
-        assert!(matches!(decide_undo(&row(CompState::Failed, None, None), false, false), Undo::Refuse("COMPENSATION_NOT_REDRIVABLE", _)));
+        assert_eq!(decide_undo(&row(CompState::Failed, None, None), false, true, false), Undo::ReDispatch);
+        assert!(matches!(decide_undo(&row(CompState::Failed, None, None), false, false, false), Undo::Refuse("COMPENSATION_NOT_REDRIVABLE", _)));
+    }
+    #[test]
+    fn repin_applies_only_to_a_failed_job_that_exists_and_never_overrides_an_unresolved_effect() {
+        let repin = |row: Row, unsettled: bool| decide_undo(&row, unsettled, true, true);
+        assert_eq!(repin(row(CompState::Failed, Some("j"), Some("FAILED")), false), Undo::Repin);
+        assert_eq!(repin(row(CompState::Unknown, Some("j"), Some("FAILED")), false), Undo::Repin);
+        assert!(matches!(repin(row(CompState::Failed, Some("j"), Some("FAILED")), true), Undo::Refuse("WIRE.EFFECT_UNKNOWN", _)));
+        assert!(matches!(repin(row(CompState::Failed, None, None), false), Undo::Refuse("BAD_COMPENSATION_INPUT", _)));
+        // A job that is already back in flight or finished is followed, not moved.
+        assert_eq!(repin(row(CompState::Failed, Some("j"), Some("QUEUED")), false), Undo::MarkRunning);
+        assert_eq!(repin(row(CompState::Failed, Some("j"), Some("SUCCEEDED")), false), Undo::MarkSucceeded);
+        assert!(matches!(repin(row(CompState::Failed, Some("j"), Some("CANCELLED")), false), Undo::Refuse("COMPENSATION_NOT_REDRIVABLE", _)));
+    }
+
+    #[test]
+    fn a_repin_needs_a_plain_job_a_retained_input_and_a_fitting_contract() {
+        let wire = spike_v2_read::id_wire::IdWire::SafeNumber;
+        let facts = json!({"operations": {
+            "undo": {"kind":"job","effect":"none","input":[["orderId","Int"]]},
+            "flow": {"kind":"job","effect":"none","input":[["orderId","Int"]],"workflow":{"steps":[]}},
+            "query": {"kind":"read","input":[["orderId","Int"]]}
+        }});
+        let input = json!({"orderId": 1});
+        assert!(repin_refusal(&facts, wire, "s", "undo", &input, true).is_none());
+        for missing in ["gone", "flow", "query"] {
+            let refusal = repin_refusal(&facts, wire, "s", missing, &input, true).unwrap();
+            assert_eq!(refusal["code"], "COMPENSATION_NOT_REDRIVABLE", "{missing}");
+            assert!(refusal["message"].as_str().unwrap().contains("waive"));
+        }
+        assert_eq!(repin_refusal(&facts, wire, "s", "undo", &input, false).unwrap()["code"], "JOB_EXPIRED");
+        assert_eq!(repin_refusal(&facts, wire, "s", "undo", &json!({"orderId": "x"}), true).unwrap()["code"], "COMPENSATION_NOT_REDRIVABLE");
+        assert_eq!(repin_refusal(&facts, wire, "s", "undo", &json!({}), true).unwrap()["code"], "COMPENSATION_NOT_REDRIVABLE");
     }
 }
