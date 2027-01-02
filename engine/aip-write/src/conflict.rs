@@ -248,7 +248,7 @@ pub async fn upsert_in_with_knobs(
     if isolation != "serializable" {
         return rej("WIRE.UNSUPPORTED", "upsert requires serializable transaction");
     }
-    match create_row_with_conflict(tx, facts, resource, &row, caller, knobs, Some(spec.key), |_, _| " FOR SHARE OF t").await? {
+    match create_row_with_conflict(tx, facts, resource, &row, caller, knobs, Some(spec.key), |_, _| " FOR SHARE OF t", |_| true).await? {
         CreateAttempt::Created(Some(id)) => Ok(UpsertOutcome::Created(id)),
         CreateAttempt::Created(None) => Err(internal("upsert created row without id")),
         CreateAttempt::Conflict => {
