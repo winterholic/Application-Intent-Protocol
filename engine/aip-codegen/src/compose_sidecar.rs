@@ -6,11 +6,12 @@ use crate::{
     canonical::{self, Base, WireType},
     compose_constant_fields, compose_sources, create_fields, optional_create_fields,
 };
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 use spike_v1_fixture::contract_metadata::{IdWire, compose_source_assignable};
 use std::fmt::Write;
 
 pub const VERSION: &str = "aip-compose-request-sidecar/1";
+pub const REQUEST_CATALOG_VERSION: &str = "aip-compose-requests/1";
 
 fn supported_constant(facts: &Value, ty: &str) -> Result<WireType, &'static str> {
     let wire = canonical::parse(facts, ty);
@@ -22,6 +23,145 @@ fn supported_constant(facts: &Value, ty: &str) -> Result<WireType, &'static str>
         return Err("UNSUPPORTED_COMPOSE_REQUEST_TYPE");
     }
     Ok(wire)
+}
+
+struct ComposeField {
+    name: String,
+    ty: WireType,
+    range: Value,
+    database_default: bool,
+    optional: bool,
+    item_sources: Vec<(String, WireType)>,
+    constant: Option<WireType>,
+}
+
+struct ComposeCreate {
+    target: String,
+    fields: Vec<ComposeField>,
+}
+
+struct ComposeRequest {
+    resource: String,
+    max_rows: i64,
+    transitions: Vec<String>,
+    on: Vec<String>,
+    patches: Vec<(String, Vec<(String, WireType, Value)>)>,
+    bundle_created: bool,
+    creates: Vec<ComposeCreate>,
+}
+
+// One exact projection drives both the local generator and the local catalog.
+// In particular, a source declared for one create is not necessarily assignable
+// to every field, and an omitted field is not the same as an explicit null.
+fn requests(facts: &Value) -> Result<Vec<ComposeRequest>, &'static str> {
+    let resources = facts["resources"].as_object().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
+    let mut requests = Vec::new();
+    for (resource, rf) in resources {
+        let cp = &rf["exposeCompose"];
+        if !cp.is_object() {
+            continue;
+        }
+        let transitions = cp["transitions"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|name| cp["patchTransitions"].get(*name).is_none()).map(str::to_owned).collect::<Vec<_>>();
+        let on = if cp["selfRow"].is_null() { vec!["targets".into()] } else { vec!["targets".into(), "self".into()] };
+        let mut patches = Vec::new();
+        for (transition, declared) in cp["patchTransitions"].as_object().into_iter().flatten() {
+            let fields = declared.as_array().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?.iter().map(|name| {
+                let name = name.as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
+                let fd = &rf["fields"][name];
+                let ty = fd["ty"].as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
+                if !spike_v1_fixture::contract_metadata::compose_patch_scalar(ty) {
+                    return Err("UNSUPPORTED_COMPOSE_REQUEST_TYPE");
+                }
+                Ok((name.to_owned(), supported_constant(facts, ty)?, fd["range"].clone()))
+            }).collect::<Result<Vec<_>, &'static str>>()?;
+            if fields.is_empty() { return Err("UNSUPPORTED_COMPOSE_REQUEST_TYPE"); }
+            patches.push((transition.clone(), fields));
+        }
+        let mut creates = Vec::new();
+        for (target, decl) in cp["creates"].as_object().into_iter().flatten() {
+            let target_facts = resources.get(target).ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
+            let allowed = create_fields(target_facts);
+            let sources = compose_sources(decl);
+            let mut optional = optional_create_fields(target_facts, &allowed);
+            for field in &allowed {
+                if target_facts["fields"][field]["databaseDefault"] == true && !optional.contains(field) {
+                    optional.push(field.clone());
+                }
+            }
+            let constants = compose_constant_fields(target_facts, &allowed);
+            let mut fields = Vec::new();
+            for field in allowed {
+                let fd = &target_facts["fields"][&field];
+                let ty = fd["ty"].as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
+                let item_sources = sources
+                    .iter()
+                    .filter(|(_, source)| compose_source_assignable(source, ty))
+                    .map(|(path, source)| (path.clone(), canonical::parse(facts, source)))
+                    .collect();
+                let constant = if constants.contains(&field) { Some(supported_constant(facts, ty)?) } else { None };
+                fields.push(ComposeField {
+                    ty: canonical::parse(facts, ty),
+                    range: fd["range"].clone(),
+                    database_default: fd["databaseDefault"] == true,
+                    optional: optional.contains(&field),
+                    item_sources,
+                    constant,
+                    name: field,
+                });
+            }
+            creates.push(ComposeCreate { target: target.clone(), fields });
+        }
+        if !transitions.is_empty() || !patches.is_empty() || !creates.is_empty() {
+            requests.push(ComposeRequest {
+                resource: resource.clone(),
+                max_rows: cp["bulkMaxRows"].as_i64().unwrap_or(1),
+                transitions,
+                on,
+                patches,
+                bundle_created: !rf["exposeCreate"].is_null() && rf["fields"].get("id").is_some(),
+                creates,
+            });
+        }
+    }
+    Ok(requests)
+}
+
+/// Local request authoring only; neither policy evaluation nor execution.
+/// Required/optional follows the existing opt-in helper, including declared
+/// database-default omission. No actual database default is read. Explicit null follows the wire
+/// type and is distinct from the absence of the assignment.
+pub fn request_descriptors(facts: &Value, wire: IdWire) -> Result<Value, &'static str> {
+    let roots: Map<String, Value> = requests(facts)?
+        .into_iter()
+        .map(|request| {
+            let mut transitions: Map<String, Value> = request.transitions.iter()
+                .map(|name| (name.clone(), json!({"on":request.on,"defaultOn":"targets"})))
+                .collect();
+            for (name, fields) in &request.patches {
+                let values: Map<String, Value> = fields.iter().map(|(field, ty, range)| {
+                    (field.clone(), canonical::typed_with_range(ty, wire, Some(range)))
+                }).collect();
+                transitions.insert(name.clone(), json!({"on":["targets"],"defaultOn":"targets","patchValues":{"minFields":1,"fields":values}}));
+            }
+            let creates: Map<String, Value> = request.creates.iter()
+                .map(|create| {
+                    let fields: Map<String, Value> = create.fields.iter().map(|field| {
+                        let sources: Map<String, Value> = field.item_sources.iter()
+                            .map(|(path, ty)| (path.clone(), ty.json(wire)))
+                            .collect();
+                        let mut desc = canonical::typed_with_range(&field.ty, wire, Some(&field.range));
+                        desc["required"] = json!(!field.optional);
+                        desc["databaseDefault"] = json!(field.database_default);
+                        desc["itemSources"] = Value::Object(sources);
+                        desc["constantAllowed"] = json!(field.constant.is_some());
+                        (field.name.clone(), desc)
+                    }).collect();
+                    (create.target.clone(), json!({"fields":fields}))
+                }).collect();
+            let id = canonical::parse(facts, &format!("Id<{}>", request.resource)).json(wire);
+            (request.resource, json!({"targetId":id,"maxRows":request.max_rows,"targetForms":{"standalone":["ids"],"atomicCreated":request.bundle_created},"transitions":transitions,"creates":creates}))
+        }).collect();
+    Ok(Value::Object(roots))
 }
 
 fn literals(names: &[String], lang: Language) -> String {
@@ -42,31 +182,20 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
     let fingerprint = crate::contract_fingerprint_with_all_extensions(facts, wire);
     let mut body = String::new();
     let mut roots = Vec::new();
-    let resources = facts["resources"].as_object().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
-    for (resource, rf) in resources {
-        let cp = &rf["exposeCompose"];
-        if !cp.is_object() {
-            continue;
-        }
+    for request in requests(facts)? {
+        let resource = &request.resource;
         let index = roots.len();
         let mut steps = Vec::new();
-        let transitions = cp["transitions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .filter(|transition| cp["patchTransitions"].get(*transition).is_none())
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
+        let transitions = &request.transitions;
         if !transitions.is_empty() {
             let name = format!("ComposeTransition{index}");
-            let on = if cp["selfRow"].is_null() { vec!["targets".into()] } else { vec!["targets".into(), "self".into()] };
+            let on = &request.on;
             match lang {
                 Language::Ts => writeln!(
                     body,
                     "type {name} = {{ readonly transition: {}; readonly on?: {} }};",
-                    literals(&transitions, lang),
-                    literals(&on, lang)
+                    literals(transitions, lang),
+                    literals(on, lang)
                 )
                 .unwrap(),
                 Language::Python => writeln!(
@@ -81,23 +210,8 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
         }
         // Newly declared patch steps accept the same nonempty partial scalar
         // values as ordinary apply. Older compose helpers emit identical bytes.
-        for (patch_index, (transition, declared)) in cp["patchTransitions"].as_object().into_iter().flatten().enumerate() {
-            let fields = declared
-                .as_array()
-                .ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?
-                .iter()
-                .map(|name| {
-                    let name = name.as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
-                    let ty = rf["fields"][name]["ty"].as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
-                    if !spike_v1_fixture::contract_metadata::compose_patch_scalar(ty) {
-                        return Err("UNSUPPORTED_COMPOSE_REQUEST_TYPE");
-                    }
-                    Ok((name, supported_constant(facts, ty)?))
-                })
-                .collect::<Result<Vec<_>, &'static str>>()?;
-            if fields.is_empty() {
-                return Err("UNSUPPORTED_COMPOSE_REQUEST_TYPE");
-            }
+        for (patch_index, (transition, declared)) in request.patches.iter().enumerate() {
+            let fields = declared.iter().map(|(name, ty, _)| (name, ty)).collect::<Vec<_>>();
             let step = format!("ComposePatch{index}_{patch_index}");
             let values = format!("ComposePatchValues{index}_{patch_index}");
             match lang {
@@ -127,28 +241,12 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
             }
             steps.push(step);
         }
-        for (target_index, (target, decl)) in cp["creates"].as_object().into_iter().flatten().enumerate() {
-            let target_facts = resources.get(target).ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
-            let allowed = create_fields(target_facts);
-            let sources = compose_sources(decl);
-            // This explicitly requested local helper may omit declared database defaults.
-            // The frozen normal binding uses optional_create_fields unchanged; no default
-            // value is inferred locally and explicit null still follows the declared type.
-            let mut optional = optional_create_fields(target_facts, &allowed);
-            for field in &allowed {
-                if target_facts["fields"][field]["databaseDefault"] == true && !optional.contains(field) {
-                    optional.push(field.clone());
-                }
-            }
-            let constants = compose_constant_fields(target_facts, &allowed);
+        for (target_index, create) in request.creates.iter().enumerate() {
+            let target = &create.target;
             let mut fields = Vec::new();
-            for (field_index, field) in allowed.iter().enumerate() {
-                let ty = target_facts["fields"][field]["ty"].as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
+            for (field_index, field) in create.fields.iter().enumerate() {
                 let mut alternatives = Vec::new();
-                // Exact same normalized-facts assignment as the ordinary
-                // runtime. Do not infer compatibility from a language type.
-                let compatible =
-                    sources.iter().filter(|(_, source)| compose_source_assignable(source, ty)).map(|(path, _)| path.clone()).collect::<Vec<_>>();
+                let compatible = field.item_sources.iter().map(|(path, _)| path.clone()).collect::<Vec<_>>();
                 if !compatible.is_empty() {
                     let name = format!("ComposeItem{index}_{target_index}_{field_index}");
                     match lang {
@@ -159,18 +257,18 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
                         }
                     }
                 }
-                if constants.contains(field) {
-                    let scalar = supported_constant(facts, ty)?;
+                if let Some(scalar) = &field.constant {
                     let name = format!("ComposeConst{index}_{target_index}_{field_index}");
                     match lang {
                         Language::Ts => alternatives.push(format!("{{ readonly const: {} }}", scalar.ts())),
                         Language::Python => {
-                            writeln!(body, "{name} = TypedDict({name:?}, {{\"const\": {}}})", py_type(facts, &scalar)).unwrap();
+                            writeln!(body, "{name} = TypedDict({name:?}, {{\"const\": {}}})", py_type(facts, scalar)).unwrap();
                             alternatives.push(name);
                         }
                     }
                 }
-                let optional = optional.contains(field);
+                let optional = field.optional;
+                let field = &field.name;
                 match lang {
                     Language::Ts => fields.push(format!(
                         "readonly {field:?}{}: {}",

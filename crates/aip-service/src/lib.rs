@@ -98,12 +98,15 @@ pub enum Command {
         canonical: bool,
         /// Print a local standalone aggregate request catalog: required typed inputs and declared direct caller filters,
         /// without checking a deployed service or changing its public declaration projection.
-        #[arg(long, conflicts_with_all = ["public", "canonical", "write_requests"])]
+        #[arg(long, conflicts_with_all = ["public", "canonical", "write_requests", "compose_requests"])]
         aggregate_requests: bool,
         /// Print local ordinary create requests covered by the opt-in write sidecar: typed fields,
         /// nullable values and declared database-default omission without checking a deployed service.
-        #[arg(long, conflicts_with_all = ["public", "canonical", "aggregate_requests"])]
+        #[arg(long, conflicts_with_all = ["public", "canonical", "aggregate_requests", "compose_requests"])]
         write_requests: bool,
+        /// Print local declared typed compose requests without execution or adapter checks.
+        #[arg(long, conflicts_with_all = ["public", "canonical", "aggregate_requests", "write_requests"])]
+        compose_requests: bool,
     },
     /// Generate offline OpenAPI 3.1 for explicitly configured native REST routes (no database, network or secret provider).
     RestOpenapi {
@@ -2472,6 +2475,19 @@ fn ordinary_write_request_catalog(facts: &Value, wire: Wire) -> Result<Value, Va
     }))
 }
 
+/// Local composition discovery shares the existing opt-in generator projection.
+fn compose_request_catalog(facts: &Value, wire: Wire) -> Result<Value, Value> {
+    let requests = spike_v5_sdk::compose_sidecar::request_descriptors(facts, wire.id_wire()).map_err(|reason| error("BINDING_SCOPE", reason))?;
+    Ok(json!({
+        "ok":true,"catalogVersion":spike_v5_sdk::compose_sidecar::REQUEST_CATALOG_VERSION,"sidecarVersion":spike_v5_sdk::compose_sidecar::VERSION,
+        "scope":"local-definition","availabilityScope":"declared-only","idWire":wire.id_wire().label(),
+        "executed":false,"authorizationChecked":false,"deploymentChecked":false,"adapterChecked":false,
+        "executionDigest":spike_v1_fixture::digest(facts),
+        "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "composeRequests":requests
+    }))
+}
+
 /// FINAL-01: the canonical contract next to the legacy fingerprint, per deployment scope. Local author tool; nothing is pinned to it yet.
 fn canonical_catalog(facts: &Value, wire: Wire) -> Value {
     use spike_v5_sdk::compatibility::Scope;
@@ -2928,7 +2944,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             Ok(check_report(&checked, worker_extensions))
         }
         Command::Preflight { file, config, adapter, live } => preflight::run(preflight::Request { file, config, adapter, live }).await,
-        Command::Catalog { file, wire, public, canonical, aggregate_requests, write_requests } => {
+        Command::Catalog { file, wire, public, canonical, aggregate_requests, write_requests, compose_requests } => {
             let facts = load(&file, false)?.output.execution;
             if public {
                 return Ok(public_catalog(&facts, wire));
@@ -2941,6 +2957,9 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             }
             if write_requests {
                 return ordinary_write_request_catalog(&facts, wire);
+            }
+            if compose_requests {
+                return compose_request_catalog(&facts, wire);
             }
             Ok(definition_catalog(&facts, wire))
         }

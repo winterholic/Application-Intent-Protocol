@@ -193,6 +193,29 @@ Python에서는 `from aip_sdk import created`로 가져온 `created(0)`을 같�
 
 `compose` 연산을 `bundle`에 넣으면 다른 apply·create와 트랜잭션을 공유한다. 조합 내부의 `item`은 해당 단계에서 읽은 현재 행을 가리키므로 같은 조합의 앞 단계가 바꾼 값도 반영한다. 이 동작은 전이 자체의 조건부 효과가 전이 시작 시점의 대상 및 값을 읽는 것과 다르다. 뒤 단계가 실패하면 앞 단계의 행 변경·효과·생성 결과도 함께 롤백된다. 조합이 만든 행에는 바깥 묶음의 `refs`, `target.created` 또는 compose `targets.created`를 연결할 수 없다. 전이에 검증된 입력을 전달하려면 묶음의 별도 apply 연산에 `input`을 넣는다.
 
+### 로컬 compose 요청 발견 (명시적 opt-in)
+
+`aip service catalog app.aip --wire decimal --compose-requests`는 기존 opt-in
+compose TS/Python 생성기와 같은 source/constant/default/patch projection을
+`aip-compose-requests/1` JSON으로 출력한다
+([schema](../spec/compose-requests.schema.json)). 앱 작성 도구는 각 create 필드의
+`itemSources`, `constantAllowed`, canonical wire type, `required`를 읽을 수 있다.
+빈 item path는 현재 조합 행의 실제 id다. 선언된 DB 기본값이 있거나 nullable인
+필드는 기존 opt-in compose sidecar에서 생략 가능하며, DB 기본값 자체를 조회하지
+않는다. 명시 null과 생략은 서로 다르다.
+
+`transitions`에는 기존 `on` 선택과 기본값 targets를 표시한다. 명시 patch
+전이에는 targets 전용 `patchValues`가 있으며 `minFields: 1`과 정확한 scalar
+필드 타입을 제공한다. 현재 MySQL adapter는 이 patch 단계를 명시적으로 거절한다.
+`targetForms.standalone`은 ids만, `targetForms.atomicCreated`는 같은 resource의
+공개 id-bearing 직접 create 선언이 있어 앞 연산 참조 후보가 될 수 있는지 나타낸다.
+실제 앞 연산/리소스/ID 검증과 adapter 지원은 서버가 결정한다. 이 보고서는
+standalone sidecar의 targets를 확장하지 않는다.
+
+이 모드는 public/canonical/aggregate/write 카탈로그와 동시에 선택할 수 없으며
+정의만 읽는다. 명시 요청의 현재 sidecar 지원 범위 밖의 구조화 값은 거절한다.
+인가·실행·adapter·배포 상태를 검사하지 않으며 호출 허용 목록을 생성하지 않는다.
+
 ### 앞에서 만든 행을 대상으로 한 묶음 내부 조합
 
 원시 `atomic` 배열 내부의 compose 대상은 기존 명시 ID 배열 또는 같은 resource의 앞 직접 create 연산을 가리키는 `targets: { created: 0 }`를 사용할 수 있다. 번호는 기존 `target.created`와 같은 **요청 연산 위치**다. 한 번의 요청으로 create → 조합 전이/부분 수정/내부 create를 적용할 수 있으므로 새 행 ID를 받으려고 별도 쓰기를 먼저 전송할 필요가 없다.
