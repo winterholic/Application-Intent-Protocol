@@ -317,6 +317,8 @@ The relational transaction cannot include these writes, so they follow the origi
 
 ### 확장 ABI
 
+기존 ABI1 Worker를 작성하는 개발자·AI는 실제 선언 member 하나의 타입과 capability 이름을 private local declaration-only artifact로 선택적으로 생성할 수 있다. 제품 runtime/ABI 또는 공개 SDK가 바뀌지 않으며, 설치·접근 권한이나 기능 지원 검증은 별도다. 정확한 명령과 지원 범위는 [Worker authoring](WORKER-AUTHORING.md)을 참고한다.
+
 등급(안정·실험적·내부), 오류와 예산·취소·정산 계약, worker frame protocol의 정본은 [확장 ABI](EXTENSION-ABI.md)다. 아래는 ABI 선언의 동작이다.
 
 확장 모듈은 자신이 기대하는 worker ABI 버전을 선언할 수 있다. Node는 `export const aipAbi = 1;`, Python은 모듈 변수 `AIP_ABI = 1`이다. 선언하지 않은 확장은 ABI 1로 본다(기존 확장은 수정 없이 계속 동작한다). 현재 worker가 지원하는 ABI는 1이며 `ctx.abi`로 확인할 수 있다(`ctx.d.ts`, `aip_ctx.py`).
