@@ -43,7 +43,7 @@ for(const [phaseIndex,phase] of phases.entries())for(const wire of ["decimal","s
    assert.deepEqual(await observe(expectedStocks),expectedOrders,"ordinary refusal rolls back all reservation/order writes");
   };
   const partial=placement(inputs("uncommitted",1,2,2,2));
-  await fail(partial.atomic[0],"draft-direct",original,[],"WIRE.CHECK_FAILED");
+  await fail(partial.atomic[0],"draft-direct",original,[],"WIRE.UNKNOWN_KEY");
   await fail({atomic:[partial.atomic[0]]},"draft-bundle",original,[],"WIRE.CHECK_FAILED");
   const prefix=structuredClone(partial);prefix.atomic[1].steps=[{transition:"prepareQuote"}];
   await fail(prefix,"truncated-compose",original,[],"WIRE.CHECK_FAILED");
