@@ -12,12 +12,13 @@ use super::*;
 /// Rows whose guard is true, plus a JSON snapshot of every judged row before the transition (used by an update's guarded values).
 pub(super) struct Resolved {
     pub eligible: Vec<EntityId>,
-    /// Each element is `to_jsonb(t)::text` of one judged row, in id order.
+    /// Each element is `to_jsonb(t)::text` of one judged row, in id order. Empty unless the caller asked (`want_rows`).
     pub pre_rows: Vec<String>,
 }
 
 /// Evaluate `condition` for each row of `change`. `require_mutated_targets` keeps the existing guarantee that every judged row is
-/// still present, locked and visible to the guard statement.
+/// still present, locked and visible to the guard statement. `want_rows` asks for the row snapshots; only an update effect with a guard
+/// reads them, so create, delete and notify guards skip serializing every judged row.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn resolve(
     tx: &Transaction<'_>,
@@ -29,6 +30,7 @@ pub(super) async fn resolve(
     caller: &Caller,
     knobs: &Knobs,
     input: Option<&ApplyInput>,
+    want_rows: bool,
 ) -> Result<Resolved, Reject> {
     if change.is_empty() {
         return Ok(Resolved { eligible: Vec::new(), pre_rows: Vec::new() });
@@ -40,8 +42,9 @@ pub(super) async fn resolve(
     let env = Env { this: Some(("t".into(), res.to_string())), input: input_handles(&mut cx, input), ..Default::default() };
     let condition = cx.cond(condition, &env).map_err(internal)?;
     let ids = cx.params.bind(Some(id_array(change)), id_array_cast(facts, res));
+    let snapshot = if want_rows { "to_jsonb(t)::text" } else { "NULL::text" };
     let sql = format!(
-        "SELECT t.id, ({condition}) IS TRUE AS enabled, to_jsonb(t)::text FROM {} t WHERE t.id = ANY({ids}) ORDER BY t.id{}",
+        "SELECT t.id, ({condition}) IS TRUE AS enabled, {snapshot} FROM {} t WHERE t.id = ANY({ids}) ORDER BY t.id{}",
         table(res),
         row_lock(facts, res, &[tr])
     );
@@ -50,6 +53,6 @@ pub(super) async fn resolve(
     require_mutated_targets(change, &selected)?;
     Ok(Resolved {
         eligible: rows.iter().filter(|row| row.get::<_, bool>(1)).map(|row| row.get(0)).collect(),
-        pre_rows: rows.iter().map(|row| row.get::<_, String>(2)).collect(),
+        pre_rows: if want_rows { rows.iter().map(|row| row.get::<_, String>(2)).collect() } else { Vec::new() },
     })
 }

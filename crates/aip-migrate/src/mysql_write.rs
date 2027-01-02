@@ -3291,6 +3291,57 @@ resource Lot {
         assert!(refuse_limited_arithmetic(&effect, "Item", "add").is_ok());
     }
 
+    /// BIZ-01: an effect `when` that reads the declared input has no MySQL path of its own. The adapter refuses every transition that
+    /// declares input and also has a create, delete or notify effect, with or without a guard, when the request arrives (not at startup and
+    /// not in `aip service check`). A guard on an update effect, and a guard that reads only the row, stay supported.
+    #[test]
+    fn mysql_refuses_input_transitions_with_non_update_effects_whether_or_not_they_are_guarded() {
+        use spike_v1_fixture::{Form, load_str};
+        let facts = load_str(
+            r#"
+actor Member
+resource Member { fields { id: Id; name: Text } rows read when true }
+resource Stock { fields { id: Id; low: Int(0..1000) } rows read when true }
+resource Receipt { fields { id: Id; purchase: Purchase; qty: Int(1..100) } rows read when true }
+resource Hold { fields { id: Id; purchase: Purchase } rows read when true }
+resource Purchase {
+  fields { id: Id; owner: Member; stock: Stock; rush: Bool; done: Bool }
+  rows read when true
+  transition guardedCreate { input { qty: Int(1..100) } from done = false allow owner = actor to done = true
+    create Receipt when input.qty >= 10 { purchase = this.id; qty = input.qty } }
+  transition guardedDelete { input { qty: Int(1..100) } from done = false allow owner = actor to done = true
+    delete Hold when input.qty >= 10 where purchase = this.id }
+  transition guardedNotify { input { qty: Int(1..100) } from done = false allow owner = actor to done = true
+    notify owner "settled" when input.qty >= 10 }
+  transition unguardedCreate { input { qty: Int(1..100) } from done = false allow owner = actor to done = true
+    create Receipt { purchase = this.id; qty = input.qty } }
+  transition guardedUpdate { input { qty: Int(1..100) } from done = false allow owner = actor to done = true
+    update Stock when input.qty < 10 where id = this.stock { low = low + 1 } }
+  transition rowGuards { from done = false allow owner = actor to done = true
+    create Receipt when this.rush = true { purchase = this.id; qty = 1 }
+    delete Hold when this.rush = false where purchase = this.id
+    notify owner "rushed" when this.rush = true }
+  expose apply guardedCreate { target id; bulk maxRows 1 }
+  expose apply guardedDelete { target id; bulk maxRows 1 }
+  expose apply guardedNotify { target id; bulk maxRows 1 }
+  expose apply unguardedCreate { target id; bulk maxRows 1 }
+  expose apply guardedUpdate { target id; bulk maxRows 1 }
+  expose apply rowGuards { target id; bulk maxRows 1 }
+}
+"#,
+            Form::A,
+        )
+        .expect("effect guards compile")
+        .execution;
+        for name in ["guardedCreate", "guardedDelete", "guardedNotify", "unguardedCreate"] {
+            let refused = refuse_limited_arithmetic(&facts, "Purchase", name).unwrap_err();
+            assert_eq!(refused.code, "WIRE.UNSUPPORTED", "{name}");
+        }
+        for name in ["guardedUpdate", "rowGuards"] {
+            assert!(refuse_limited_arithmetic(&facts, "Purchase", name).is_ok(), "{name}");
+        }
+    }
+
     #[test]
     fn exact_arithmetic_checks_each_intermediate_and_never_rounds() {
         use super::calculate_arithmetic;

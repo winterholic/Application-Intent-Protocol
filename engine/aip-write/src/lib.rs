@@ -1553,8 +1553,10 @@ async fn effect_targets_at_transition_start(
             eligible.push(change.to_vec());
             continue;
         };
-        let guarded = effect_guard::resolve(tx, facts, res, tr, change, condition, caller, knobs, input).await?;
-        if pre_rows_json.is_none() && !change.is_empty() {
+        // Only an update's guarded values read the pre-transition row snapshot.
+        let want_rows = pre_rows_json.is_none() && effect["update"].is_string();
+        let guarded = effect_guard::resolve(tx, facts, res, tr, change, condition, caller, knobs, input, want_rows).await?;
+        if want_rows && !change.is_empty() {
             pre_rows_json = Some(format!("[{}]", guarded.pre_rows.join(",")));
         }
         eligible.push(guarded.eligible);

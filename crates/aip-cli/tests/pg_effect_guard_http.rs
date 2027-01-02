@@ -102,6 +102,46 @@ resource Loan {
 }
 "#;
 
+/// Domain 3: ticket handling. Guards that differ per row in one bulk request, a guard that is NULL on some rows, and a guard that reads the
+/// pre-transition `phase` while the created row's value reads the post-transition one.
+const TICKETS: &str = r#"
+actor Member
+enum Phase { OPEN, DONE }
+resource Member { fields { id: Id; name: Text } rows read when true }
+resource Trail { fields { id: Id; ticket: Ticket; phase: Phase } rows read when true }
+resource Mark { fields { id: Id; ticket: Ticket } rows read when true }
+
+resource Ticket {
+  fields { id: Id; owner: Member; phase: Phase; urgent: Bool; weight: Int(0..100)? }
+  rows read when true
+  transition close {
+    from phase = OPEN
+    allow owner = actor
+    to phase = DONE
+    create Trail when this.phase = OPEN { ticket = this.id; phase = this.phase }
+  }
+  transition sweep {
+    from phase = OPEN
+    allow owner = actor
+    to phase = DONE
+    create Trail when this.urgent = true { ticket = this.id; phase = this.phase }
+    delete Mark when this.urgent = false where ticket = this.id
+    notify owner "sweep" when this.urgent = true
+  }
+  transition weigh {
+    from phase = OPEN
+    allow owner = actor
+    to phase = DONE
+    create Trail when this.weight > 5 { ticket = this.id; phase = this.phase }
+    delete Mark when this.weight > 5 where ticket = this.id
+    notify owner "weighed" when this.weight > 5
+  }
+  expose apply close { target id; bulk maxRows 1 }
+  expose apply sweep { target id; bulk maxRows 4 }
+  expose apply weigh { target id; bulk maxRows 4 }
+}
+"#;
+
 async fn service(config: &Path, args: &[&str]) -> Value {
     let mut child = Command::new(env!("CARGO_BIN_EXE_aip"));
     child.arg("service");
@@ -399,6 +439,75 @@ async fn library_effect_guards_cover_absence_reads_and_compound_input_conditions
         assert_eq!(rows(&db, s, "fine").await.len(), 2, "the guarded create was rolled back");
         assert!(!flag(&rows(&db, s, "loan").await[3], "returned"));
         assert_eq!(rows(&db, s, "book").await[2]["copies"], 50);
+    })
+    .await;
+}
+
+const TICKET_SEED: &str = "INSERT INTO {S}.member(id,name) VALUES (5,'m');
+    INSERT INTO {S}.ticket(id,owner_id,phase,urgent,weight) VALUES (1,5,'OPEN',true,9),(2,5,'OPEN',false,NULL),(3,5,'OPEN',true,5),(4,5,'OPEN',false,6),(5,5,'OPEN',false,1);
+    INSERT INTO {S}.mark(id,ticket_id) VALUES (1,1),(2,2),(3,3),(4,4),(5,5);";
+
+fn ids_of(rows: &[Value], column: &str) -> Vec<i64> {
+    let mut ids: Vec<i64> = rows.iter().map(|row| row[column].as_i64().unwrap()).collect();
+    ids.sort_unstable();
+    ids
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_bulk_transition_decides_each_effect_guard_per_row_for_create_delete_and_notify() {
+    run(TICKETS, TICKET_SEED, &[("member-5", 5)], |server, db, schema| async move {
+        let s = schema.as_str();
+        // Rows 1 and 3 are urgent, 2 and 4 are not. One request judges all four rows and each guard decides per row.
+        let reply = server.apply("member-5", "t1", json!({"apply": "Ticket.sweep", "target": {"ids": ["1", "2", "3", "4"]}})).await;
+        assert!(succeeded(&reply), "{reply}");
+        assert_eq!(ids_of(&rows(&db, s, "trail").await, "ticket_id"), vec![1, 3], "create ran for the urgent rows only");
+        assert_eq!(
+            ids_of(&rows(&db, s, "mark").await, "ticket_id"),
+            vec![1, 3, 5],
+            "delete ran for the non-urgent rows only (row 5 was not in the request)"
+        );
+        let outbox = rows(&db, s, "aip_outbox").await;
+        assert_eq!(ids_of(&outbox, "source_id"), vec![1, 3], "notify went out for the urgent rows only: {outbox:?}");
+        assert!(outbox.iter().all(|row| row["topic"] == "sweep" && row["recipient_id"] == 5), "{outbox:?}");
+        let tickets = rows(&db, s, "ticket").await;
+        assert_eq!(tickets.iter().filter(|t| t["phase"] == "DONE").count(), 4, "the transition applied to every judged row");
+        assert_eq!(tickets[4]["phase"], "OPEN");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_null_effect_guard_skips_the_effect_for_that_row_only() {
+    run(TICKETS, TICKET_SEED, &[("member-5", 5)], |server, db, schema| async move {
+        let s = schema.as_str();
+        // weight: row 1 = 9 (true), row 2 = NULL (unknown), row 3 = 5 (false), row 4 = 6 (true). Unknown is not true: row 2 skips like row 3.
+        let reply = server.apply("member-5", "t2", json!({"apply": "Ticket.weigh", "target": {"ids": ["1", "2", "3", "4"]}})).await;
+        assert!(succeeded(&reply), "{reply}");
+        assert_eq!(ids_of(&rows(&db, s, "trail").await, "ticket_id"), vec![1, 4], "create skipped on NULL and on false");
+        assert_eq!(ids_of(&rows(&db, s, "mark").await, "ticket_id"), vec![2, 3, 5], "delete skipped on NULL and on false");
+        assert_eq!(ids_of(&rows(&db, s, "aip_outbox").await, "source_id"), vec![1, 4], "notify skipped on NULL and on false");
+        let tickets = rows(&db, s, "ticket").await;
+        assert_eq!(tickets.iter().filter(|t| t["phase"] == "DONE").count(), 4, "a NULL guard never blocks the transition itself");
+
+        // The single NULL row alone: nothing runs and the request still succeeds.
+        let only = server.apply("member-5", "t3", json!({"apply": "Ticket.weigh", "target": {"ids": ["5"]}})).await;
+        assert!(succeeded(&only), "{only}");
+        assert_eq!(ids_of(&rows(&db, s, "trail").await, "ticket_id"), vec![1, 4], "weight 1 is false: still no trail");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_guard_reads_the_pre_transition_row_while_a_created_value_reads_the_post_transition_row() {
+    run(TICKETS, TICKET_SEED, &[("member-5", 5)], |server, db, schema| async move {
+        let s = schema.as_str();
+        // `close` sets phase = DONE. The guard `this.phase = OPEN` is true only on the pre-transition row, so the trail exists;
+        // its `phase = this.phase` is copied after the update, so it holds DONE.
+        let reply = server.transition("member-5", "t4", "Ticket.close", 1, None).await;
+        assert!(succeeded(&reply), "{reply}");
+        let trails = rows(&db, s, "trail").await;
+        assert_eq!(trails.len(), 1, "guard read the pre-transition OPEN: {trails:?}");
+        assert_eq!((trails[0]["ticket_id"].as_i64(), trails[0]["phase"].as_str()), (Some(1), Some("DONE")), "value read the post-transition row");
     })
     .await;
 }
