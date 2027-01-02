@@ -34,13 +34,13 @@ portable_node_tests=(
   tools/benchmark_kit/pilots/run-public-draft.test.mjs
   product/tests/declarations-contract-parity.test.mjs
   product/tests/session-lifecycle.test.mjs
-  product/tests/sdk-source/aggregate.test.ts
+  spikes/spike-v6-transport/client/aggregate.test.ts
   product/tests/sdk-source/grouped-report.test.ts
   product/tests/sdk-source/window.test.ts
   spikes/spike-v6-transport/client/hardening.test.ts
   product/tests/sdk-source/request-id.test.ts
   spikes/spike-v6-transport/client/session.test.ts
-  product/tests/sdk-source/job-cache.test.ts
+  spikes/spike-v6-transport/client/job-cache.test.ts
   spikes/spike-v6-transport/client/recovery.test.ts
   product/tests/sdk-source/read-sse-refusal.test.ts
   product/tests/sdk-source/query-websocket.test.ts

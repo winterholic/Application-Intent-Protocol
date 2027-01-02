@@ -17,11 +17,9 @@ FORMAL_SDK_SOURCE_TESTS = (
     "wire-json.test.ts",
     "json-validation.test.ts",
     "websocket.test.ts",
-    "aggregate.test.ts",
     "grouped-report.test.ts",
     "window.test.ts",
     "request-id.test.ts",
-    "job-cache.test.ts",
     "read-sse-refusal.test.ts",
     "query-websocket.test.ts",
     "operation-stream.test.ts",
@@ -311,7 +309,7 @@ sys.exit(int(os.environ["{variable}"]))
                 self.assertIn("product/tests/sdk-source/websocket.test.ts", calls[0])
                 self.assertIn("test_data.py", calls[1])
                 self.assertIn("spikes/spike-v4-worker/tests/python_frame_limit.py", calls[2])
-                self.assertIn("product/tests/sdk-source/aggregate.test.ts", calls[0])
+                self.assertIn("spikes/spike-v6-transport/client/aggregate.test.ts", calls[0])
                 self.assertIn("product/tests/sdk-source/request-id.test.ts", calls[0])
                 self.assertIn("product/tests/sdk-parity-wire.test.mjs", calls[0])
                 for name in FORMAL_SDK_SOURCE_TESTS:

@@ -63,8 +63,8 @@ if [[ "$mode" != compile ]]; then
     product/tests/sdk-source/infrastructure.test.ts \
     product/tests/sdk-source/rag.test.ts \
     product/tests/sdk-source/scalar-validation.test.ts \
-    product/tests/sdk-source/aggregate.test.ts \
-    product/tests/sdk-source/job-cache.test.ts \
+    spikes/spike-v6-transport/client/aggregate.test.ts \
+    spikes/spike-v6-transport/client/job-cache.test.ts \
     product/tests/sdk-source/websocket.test.ts \
     spikes/spike-v6-transport/client/hardening.test.ts \
     product/tests/sdk-source/request-id.test.ts \
