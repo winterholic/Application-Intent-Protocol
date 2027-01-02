@@ -949,6 +949,8 @@ class EntryPointTest(unittest.TestCase):
             "product/tests/sdk-neutral-http-framing.test.ts",
             "product/tests/sdk-neutral-session-timeline.test.ts",
             "product/tests/sdk-neutral-write-journal.test.ts",
+            "product/tests/sdk-neutral-jobs-direct.test.ts",
+            "product/tests/sdk-neutral-job-uuid-framing.test.ts",
         ):
             self.assertEqual(selected.count(path), 1, path)
             self.assertEqual(preflight.count(path), 1, path)
@@ -957,6 +959,7 @@ class EntryPointTest(unittest.TestCase):
             "spikes/spike-v6-transport/client/session.test.ts",
             "spikes/spike-v6-transport/client/recovery.test.ts",
             "spikes/spike-v6-transport/client/unsettled-codes.test.ts",
+            "spikes/spike-v6-transport/client/jobs.test.ts",
         ):
             self.assertNotIn(path, selected)
             self.assertNotIn(path, preflight)
@@ -966,6 +969,8 @@ class EntryPointTest(unittest.TestCase):
                      "product/tests/sdk-source/json-validation.test.ts", "product/tests/sdk-neutral-cache-policy.test.ts",
                      "product/tests/sdk-neutral-aggregate-receipts.test.ts", "product/tests/sdk-source/request-id.test.ts"):
             self.assertEqual(selected.count(path), 1, path)
+        self.assertEqual(selected.count("product/tests/sdk-neutral-job-cache.test.ts"), 1)
+        self.assertEqual(preflight.count("product/tests/sdk-neutral-job-cache.test.ts"), 1)
         self.assertNotIn("product/tests/sdk-neutral-protocol-timeline.ts", selected)
         self.assertNotIn("product/tests/sdk-neutral-protocol-timeline.ts", preflight)
 

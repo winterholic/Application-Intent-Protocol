@@ -52,7 +52,8 @@ portable_node_tests=(
   product/tests/sdk-accounts.test.ts
   product/tests/sdk-accounts-parity.test.mjs
   product/tests/sdk-accounts-types.test.mjs
-  spikes/spike-v6-transport/client/jobs.test.ts
+  product/tests/sdk-neutral-jobs-direct.test.ts
+  product/tests/sdk-neutral-job-uuid-framing.test.ts
   product/tests/sdk-source/privacy.test.ts
   product/tests/sdk-source/rag.test.ts
   product/tests/sdk-source/infrastructure.test.ts
