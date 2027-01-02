@@ -972,17 +972,17 @@ mod multipart_configuration_tests {
     use super::*;
     #[test]
     fn managed_multipart_is_explicit_and_keeps_default_catalog_bytes() {
-        let mut value=serde_json::json!({"schema":"aip_test","auth":{"issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}}});
-        let plain:super::super::Config=serde_json::from_value(value.clone()).unwrap();
-        let disabled=build_with_environment(&plain,&|_|None).unwrap();
+        let mut value = serde_json::json!({"schema":"aip_test","auth":{"issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}}});
+        let plain: super::super::Config = serde_json::from_value(value.clone()).unwrap();
+        let disabled = build_with_environment(&plain, &|_| None).unwrap();
         assert!(!disabled.multipart_file_ingress);
         assert!(disabled.catalog().get("multipartFileIngress").is_none());
-        value["multipart_file_ingress"]=serde_json::json!(true);
-        value["workers"]=serde_json::json!({"directory":"w","language":"node","enable_file_uploads":true});
-        let config:super::super::Config=serde_json::from_value(value).unwrap();
-        let enabled=build_with_environment(&config,&|_|None).unwrap();
+        value["multipart_file_ingress"] = serde_json::json!(true);
+        value["workers"] = serde_json::json!({"directory":"w","language":"node","enable_file_uploads":true});
+        let config: super::super::Config = serde_json::from_value(value).unwrap();
+        let enabled = build_with_environment(&config, &|_| None).unwrap();
         assert!(enabled.multipart_file_ingress);
-        assert_eq!(enabled.catalog()["multipartFileIngress"]["maxBodyBytes"],spike_v6_transport::MAX_BODY);
-        assert_eq!(enabled.catalog()["multipartFileIngress"]["maxFileBytes"],spike_v6_transport::MAX_MANAGED_UPLOAD_BYTES);
+        assert_eq!(enabled.catalog()["multipartFileIngress"]["maxBodyBytes"], spike_v6_transport::MAX_BODY);
+        assert_eq!(enabled.catalog()["multipartFileIngress"]["maxFileBytes"], spike_v6_transport::MAX_MANAGED_UPLOAD_BYTES);
     }
 }

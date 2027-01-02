@@ -183,7 +183,20 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
         let ro = obj(rd, rds, "read")?;
         keys(
             ro,
-            &["select", "refIds", "filter", "sort", "traverse", "budget", "report", "reportSum", "reportFilter", "window", "relationFilter", "relationSort"],
+            &[
+                "select",
+                "refIds",
+                "filter",
+                "sort",
+                "traverse",
+                "budget",
+                "report",
+                "reportSum",
+                "reportFilter",
+                "window",
+                "relationFilter",
+                "relationSort",
+            ],
             "read",
         )?;
         let mut e = ExposeRead { span: rds, ..Default::default() };
@@ -492,11 +505,7 @@ fn aggregate(name: &str, l: &Lit, span: Span) -> R<Aggregate> {
         release: get(o, "release")
             .map(|(v, vs)| {
                 let release = s(v, vs, "release")?;
-                if release.contains('(') {
-                    parse_aggregate_release_call_str(release, inner(vs))
-                } else {
-                    Ok(release.to_string())
-                }
+                if release.contains('(') { parse_aggregate_release_call_str(release, inner(vs)) } else { Ok(release.to_string()) }
             })
             .transpose()?,
         span,

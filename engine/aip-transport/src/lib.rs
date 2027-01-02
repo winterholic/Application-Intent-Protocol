@@ -38,8 +38,8 @@ pub mod infrastructure;
 pub mod job_pools;
 pub mod job_spans;
 mod messaging_transport;
-mod multipart_ingress;
 mod metrics;
+mod multipart_ingress;
 pub mod oauth_transport;
 mod object_transport;
 mod operation;
@@ -2398,8 +2398,10 @@ async fn serve_request(
             Ok(Err(_)) => return,
             Ok(Ok(_)) => {}
         }
-        if path == "/files/put" && runtime.infrastructure.multipart_file_ingress
-            && content_type.as_deref().is_some_and(multipart_ingress::is_multipart) {
+        if path == "/files/put"
+            && runtime.infrastructure.multipart_file_ingress
+            && content_type.as_deref().is_some_and(multipart_ingress::is_multipart)
+        {
             match multipart_ingress::parse(content_type.as_deref().unwrap_or_default(), &raw_body) {
                 Ok(body) => body,
                 Err(code) => return reply(&mut w, &err(code, "Invalid bounded managed-file multipart form")).await,

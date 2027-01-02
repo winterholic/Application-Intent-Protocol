@@ -1,9 +1,9 @@
 //! Server-owned reporting planner and opt-in request adapter.
 //! Counts only readable rows, unlike the existing explicitly public scalar count.
-use super::{deps_of, estimate, internal, keys, out_ty, rej, Caller, Plan, Reject, FilterContext, compile_filters, Dialect};
+use super::{Caller, Dialect, FilterContext, Plan, Reject, compile_filters, deps_of, estimate, internal, keys, out_ty, rej};
 use crate::id_wire::IdWire;
-use crate::sqlgen::{column, Ctx, Env};
-use serde_json::{json, Map, Value};
+use crate::sqlgen::{Ctx, Env, column};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 
 const MAX_DIMENSIONS: usize = 3;
@@ -120,8 +120,9 @@ fn plan_with_filter(facts: &Value, report: &Report<'_>, caller: &Caller, filter:
     let mut visible = cx.cond(&rf["rowRead"], &env).map_err(internal)?;
     let mut filter_count = 0usize;
     if let Some(filter) = filter {
-        let permitted = ex["report"]["filter"].as_array().ok_or_else(|| Reject {code:"WIRE.UNKNOWN_KEY",msg:"report filter is not declared".into()})?;
-        let entries = filter.as_array().ok_or_else(|| Reject {code:"WIRE.BAD_REQUEST",msg:"report filter must be an array".into()})?;
+        let permitted =
+            ex["report"]["filter"].as_array().ok_or_else(|| Reject { code: "WIRE.UNKNOWN_KEY", msg: "report filter is not declared".into() })?;
+        let entries = filter.as_array().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "report filter must be an array".into() })?;
         if entries.len() > super::MAX_FILTER_CONDITIONS {
             return rej("WIRE.OR_LIST_EXCEEDED", "report filter condition limit exceeded");
         }
@@ -129,18 +130,35 @@ fn plan_with_filter(facts: &Value, report: &Report<'_>, caller: &Caller, filter:
         // fields even from hand-built facts. The ordinary scalar compiler
         // validates values, operators, duplicates, in-list and total limits.
         for item in entries {
-            let item = item.as_object().ok_or_else(|| Reject {code:"WIRE.BAD_REQUEST",msg:"report filter item must be an object".into()})?;
-            keys(item, &["field","op","value"], "report filter")?;
+            let item = item.as_object().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "report filter item must be an object".into() })?;
+            keys(item, &["field", "op", "value"], "report filter")?;
             let field = item.get("field").and_then(Value::as_str).unwrap_or("");
             let op = item.get("op").and_then(Value::as_str).unwrap_or("");
             let ty = field_type(rf, field)?.trim_end_matches('?');
-            let scalar = matches!(ty, "Int"|"Bool"|"Text"|"Email"|"Url"|"Date"|"Time") || crate::scalar::decimal_type(ty).is_some() || ty.starts_with("Enum<");
+            let scalar = matches!(ty, "Int" | "Bool" | "Text" | "Email" | "Url" | "Date" | "Time")
+                || crate::scalar::decimal_type(ty).is_some()
+                || ty.starts_with("Enum<");
             let key = format!("{field}.{op}");
-            if field.contains('.') || !scalar || !matches!(op, "eq" | "in" | "contains" | "prefix" | "gte" | "lte" | "gt" | "lt" | "isNull") || !permitted.iter().any(|entry| entry == &key) {
+            if field.contains('.')
+                || !scalar
+                || !matches!(op, "eq" | "in" | "contains" | "prefix" | "gte" | "lte" | "gt" | "lt" | "isNull")
+                || !permitted.iter().any(|entry| entry == &key)
+            {
                 return rej("WIRE.FILTER_NOT_ALLOWED", "report filter requires declared direct scalar field.operator");
             }
         }
-        let mut context = FilterContext { dialect: Dialect::Postgres, facts, res, rf, ex, cx: &mut cx, alias: &alias, wire, allow_aggregate_filters: false, aggregate_filters: 0 };
+        let mut context = FilterContext {
+            dialect: Dialect::Postgres,
+            facts,
+            res,
+            rf,
+            ex,
+            cx: &mut cx,
+            alias: &alias,
+            wire,
+            allow_aggregate_filters: false,
+            aggregate_filters: 0,
+        };
         let clauses = compile_filters(&mut context, filter)?;
         filter_count = clauses.len();
         if !clauses.is_empty() {
@@ -188,7 +206,8 @@ fn plan_with_filter(facts: &Value, report: &Report<'_>, caller: &Caller, filter:
         ));
         output.insert("sum".into(), out_ty(&format!("Decimal<{precision},{scale}>"), false));
     }
-    let cost = estimate(report.limit, 0, 0, report.dimensions.len() + measures.len() + filter_count, 0, 0).ok_or_else(|| internal("report cost overflow".into()))?;
+    let cost = estimate(report.limit, 0, 0, report.dimensions.len() + measures.len() + filter_count, 0, 0)
+        .ok_or_else(|| internal("report cost overflow".into()))?;
     if cost > max_cost {
         return rej("WIRE.COST_EXCEEDED", "report estimated cost exceeds budget");
     }
@@ -219,7 +238,9 @@ pub(super) fn plan_request(facts: &Value, query: &Map<String, Value>, caller: &C
     let resource = query.get("read").and_then(Value::as_str).unwrap_or("");
     let filter_on = facts["resources"][resource]["exposeRead"]["report"]["filter"].is_array();
     let mut allowed = vec!["read", "report", "limit", "minCount", "order"];
-    if filter_on { allowed.push("filter"); }
+    if filter_on {
+        allowed.push("filter");
+    }
     keys(query, &allowed, "grouped report")?;
     if query.get("report") != Some(&Value::Bool(true)) {
         return rej("WIRE.BAD_VALUE", "report must be true");
@@ -294,20 +315,20 @@ resource Metric {
             assert!(p.sql.contains("GROUP BY"));
             assert!(p.sql.contains("status") && p.sql.contains("happened") && p.sql.contains("cleared"));
             assert!(!p.sql.contains("'ready'"));
-            assert!(p.params.iter().flatten().any(|param| param=="ready"));
-            assert_eq!(plan_read_in(Dialect::MySql,&full,&query,&caller,wire).err().unwrap().code,"WIRE.UNSUPPORTED");
+            assert!(p.params.iter().flatten().any(|param| param == "ready"));
+            assert_eq!(plan_read_in(Dialect::MySql, &full, &query, &caller, wire).err().unwrap().code, "WIRE.UNSUPPORTED");
             let mut old = full.clone();
             old["resources"]["Metric"]["exposeRead"]["report"].as_object_mut().unwrap().remove("filter");
-            assert_eq!(plan_read_in(Dialect::Postgres,&old,&query,&caller,wire).err().unwrap().code,"WIRE.UNKNOWN_KEY");
+            assert_eq!(plan_read_in(Dialect::Postgres, &old, &query, &caller, wire).err().unwrap().code, "WIRE.UNKNOWN_KEY");
             let mut unfiltered = query.clone();
             unfiltered.as_object_mut().unwrap().remove("filter");
-            let previous = plan_read_in(Dialect::Postgres,&old,&unfiltered,&caller,wire).unwrap();
-            let opted = plan_read_in(Dialect::Postgres,&full,&unfiltered,&caller,wire).unwrap();
-            assert_eq!(previous.sql,opted.sql);
-            assert_eq!(previous.params,opted.params);
+            let previous = plan_read_in(Dialect::Postgres, &old, &unfiltered, &caller, wire).unwrap();
+            let opted = plan_read_in(Dialect::Postgres, &full, &unfiltered, &caller, wire).unwrap();
+            assert_eq!(previous.sql, opted.sql);
+            assert_eq!(previous.params, opted.params);
             let mut invalid = query.clone();
             invalid["filter"] = json!([{"field":"cleared","op":"eq","value":true}]);
-            assert_eq!(plan_read_in(Dialect::Postgres,&full,&invalid,&caller,wire).err().unwrap().code,"WIRE.FILTER_NOT_ALLOWED");
+            assert_eq!(plan_read_in(Dialect::Postgres, &full, &invalid, &caller, wire).err().unwrap().code, "WIRE.FILTER_NOT_ALLOWED");
         }
     }
 }

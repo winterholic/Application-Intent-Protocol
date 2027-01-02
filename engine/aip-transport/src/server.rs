@@ -269,7 +269,7 @@ pub fn static_infrastructure_problems(
 ) -> Vec<(&'static str, String)> {
     let mut problems = Vec::new();
     if infrastructure.multipart_file_ingress && !spike_v1_fixture::jobs::job_holds_domain(facts, "files.") {
-        problems.push(("config.multipart_file_ingress","multipart_file_ingress requires a declared managed files bucket".to_owned()));
+        problems.push(("config.multipart_file_ingress", "multipart_file_ingress requires a declared managed files bucket".to_owned()));
     }
     if let Err(message) = crate::rest_transport::validate_facts(&infrastructure.rest_routes, facts) {
         problems.push(("config.rest_routes", message.to_owned()));
@@ -326,9 +326,11 @@ pub(crate) async fn listen_with_fingerprint(
     fingerprint: Option<Arc<str>>,
 ) -> io::Result<Server> {
     if runtime.infrastructure.multipart_file_ingress
-        && (runtime.authenticator.is_none() || (runtime.infrastructure.relational_jobs.is_none()
-            && (!runtime.enable_file_uploads || runtime.deployment.is_none() || runtime.extensions.is_none()))) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput,"multipart_file_ingress requires the existing authenticated managed upload runtime"));
+        && (runtime.authenticator.is_none()
+            || (runtime.infrastructure.relational_jobs.is_none()
+                && (!runtime.enable_file_uploads || runtime.deployment.is_none() || runtime.extensions.is_none())))
+    {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "multipart_file_ingress requires the existing authenticated managed upload runtime"));
     }
     // A process-local key map does not establish deployment key readiness, scope isolation, writer fencing, or journal safety.
     // Only the product boundary built from the operator's key source (`Infrastructure::encryption`) opens a deployment that

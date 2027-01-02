@@ -3430,10 +3430,18 @@ impl<'a> Ctx<'a> {
                         continue;
                     };
                     let ty = self.field_tt(&r.name, field);
-                    let scalar = matches!(ty.as_ref().map(|tt| &tt.ty), Some(Ty::Int | Ty::Decimal(..) | Ty::Bool | Ty::Text | Ty::Email | Ty::Url | Ty::Date | Ty::Time | Ty::Enum(_)));
+                    let scalar = matches!(
+                        ty.as_ref().map(|tt| &tt.ty),
+                        Some(Ty::Int | Ty::Decimal(..) | Ty::Bool | Ty::Text | Ty::Email | Ty::Url | Ty::Date | Ty::Time | Ty::Enum(_))
+                    );
                     let ordinary = out["filter"].as_array().is_some_and(|keys| keys.iter().any(|key| key == entry));
                     let encrypted = r.fields.iter().any(|f| f.name == field && f.ty.encrypted.is_some());
-                    if !scalar || !ordinary || !matches!(op, "eq" | "in" | "contains" | "prefix" | "gte" | "lte" | "gt" | "lt" | "isNull") || out["select"][field] != "field" || encrypted {
+                    if !scalar
+                        || !ordinary
+                        || !matches!(op, "eq" | "in" | "contains" | "prefix" | "gte" | "lte" | "gt" | "lt" | "isNull")
+                        || out["select"][field] != "field"
+                        || encrypted
+                    {
                         self.d("DEF.UNSUPPORTED", format!("reportFilter {entry} requires an exposed unguarded direct scalar ordinary filter"), *sp);
                         continue;
                     }
@@ -4964,27 +4972,30 @@ resource Metric {
     fn report_filter_is_explicit_and_common_across_authoring_forms() {
         let normal = load_str(SOURCE, Form::A).unwrap().execution;
         for (form, source) in [
-            (Form::ETs,format!("import {{ aip }} from \"@aip/define\";\nexport const app = aip`\n{SOURCE}`;")),
-            (Form::EPy,format!("from aip.define import aip\ndefinition = aip(\"\"\"\n{SOURCE}\"\"\")")),
-            (Form::HTs,format!("import {{ define }} from \"@aip/define\";\nexport const app = define({HOST});")),
-            (Form::HPy,format!("from aip.define import define\ndefinition = define({HOST})")),
+            (Form::ETs, format!("import {{ aip }} from \"@aip/define\";\nexport const app = aip`\n{SOURCE}`;")),
+            (Form::EPy, format!("from aip.define import aip\ndefinition = aip(\"\"\"\n{SOURCE}\"\"\")")),
+            (Form::HTs, format!("import {{ define }} from \"@aip/define\";\nexport const app = define({HOST});")),
+            (Form::HPy, format!("from aip.define import define\ndefinition = define({HOST})")),
         ] {
-            assert_eq!(load_str(&source,form).unwrap().execution,normal);
+            assert_eq!(load_str(&source, form).unwrap().execution, normal);
         }
-        assert_eq!(normal["resources"]["Metric"]["exposeRead"]["report"]["filter"],serde_json::json!(["amount.isNull","happened.gte","happened.lt","status.eq"]));
-        let old = SOURCE.replace("reportFilter status.eq,happened.gte,happened.lt,amount.isNull;","");
-        let baseline = load_str(&old,Form::A).unwrap().execution;
+        assert_eq!(
+            normal["resources"]["Metric"]["exposeRead"]["report"]["filter"],
+            serde_json::json!(["amount.isNull", "happened.gte", "happened.lt", "status.eq"])
+        );
+        let old = SOURCE.replace("reportFilter status.eq,happened.gte,happened.lt,amount.isNull;", "");
+        let baseline = load_str(&old, Form::A).unwrap().execution;
         assert!(baseline["resources"]["Metric"]["exposeRead"]["report"].get("filter").is_none());
     }
     #[test]
     fn report_filter_requires_existing_direct_scalar_filter_and_report() {
         for source in [
-            SOURCE.replace("reportFilter status.eq,happened.gte,happened.lt,amount.isNull","reportFilter region.eq"),
-            SOURCE.replace("reportFilter status.eq,happened.gte,happened.lt,amount.isNull","reportFilter status.eq,status.eq"),
-            SOURCE.replace("report region.value,happened.month; reportSum amount;",""),
-            SOURCE.replace("select id,region,happened,status,amount,cleared","select id,region,happened,amount,cleared"),
+            SOURCE.replace("reportFilter status.eq,happened.gte,happened.lt,amount.isNull", "reportFilter region.eq"),
+            SOURCE.replace("reportFilter status.eq,happened.gte,happened.lt,amount.isNull", "reportFilter status.eq,status.eq"),
+            SOURCE.replace("report region.value,happened.month; reportSum amount;", ""),
+            SOURCE.replace("select id,region,happened,status,amount,cleared", "select id,region,happened,amount,cleared"),
         ] {
-            assert!(load_str(&source,Form::A).is_err());
+            assert!(load_str(&source, Form::A).is_err());
         }
     }
 }
