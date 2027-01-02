@@ -238,7 +238,8 @@ jobs:
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
         env:
           AIP_FLASKBB_TEST_PYTHON: ${{ runner.temp }}/flaskbb-ui/bin/python
-        run: node --test --test-concurrency=1 porting/flaskbb/tests/post-order-native.test.mjs porting/flaskbb/tests/post-order-topic-projection.test.mjs porting/flaskbb/tests/post-order-pointer.test.mjs product/tests/ordinary-artifact-projection-native.test.mjs product/tests/ordinary-receipt-ledger-native.test.mjs product/tests/ordinary-receipt-import-native.test.mjs product/tests/ordinary-depot-reconciliation-native.test.mjs product/tests/ordinary-uuid-depot-import-native.test.mjs product/tests/ordinary-calibration-reference-native.test.mjs porting/flaskbb/tests/aip-read.test.mjs
+          AIP_BIN: ${{ github.workspace }}/target/debug/aip
+        run: node --test --test-concurrency=1 porting/flaskbb/tests/post-order-installer-native.test.mjs product/tests/ordinary-uuid-intake-native.test.mjs porting/flaskbb/tests/post-order-topic-projection.test.mjs porting/flaskbb/tests/post-order-pointer.test.mjs product/tests/ordinary-artifact-projection-native.test.mjs product/tests/ordinary-receipt-ledger-native.test.mjs product/tests/ordinary-receipt-import-native.test.mjs product/tests/ordinary-depot-reconciliation-native.test.mjs product/tests/ordinary-uuid-depot-import-native.test.mjs product/tests/ordinary-calibration-reference-native.test.mjs porting/flaskbb/tests/aip-read.test.mjs
       - name: Reproduce Topic.move over the shared fixture through Service HTTP and PostgreSQL
         id: topic-move-http
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}

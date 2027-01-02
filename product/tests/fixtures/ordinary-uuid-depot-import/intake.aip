@@ -1,0 +1,34 @@
+// Independent variant of UUID depot receipt registration: a custody worker
+// certifies an accession, advancing the public intake pointer. An admitted
+// visible archive accession without a registration blocks new certification
+// within its own depot. Both links share the physical sequence.
+actor Custodian
+resource Custodian { fields { id: Id } rows read when true }
+resource IntakeDepot {
+ fields { id: Id; label: Text(1..80); current: Accession? on delete set null }
+ rows read when true
+ expose read { select id,label,current; refIds current; budget { rows 20; depth 1; cost 500; deadline 2s } }
+}
+resource IntakeReceipt {
+ fields { id: Id; accession: Accession }
+ unique accession
+ rows read when true
+ expose read { select id,accession; refIds accession; sort id; budget { rows 20; depth 1; cost 500; deadline 2s } }
+}
+predicate intakeReconciled(d: IntakeDepot) = not exists Accession where depot = d and admitted = true and visible = true and retired = false and receipt = null
+resource Accession {
+ fields { id: Uuid; depot: IntakeDepot; custodian: Custodian; label: Text(1..80); observed: Time; visible: Bool; retired: Bool; admitted: Bool; receipt: IntakeReceipt? on delete set null }
+ rows read when true
+ expose read { select id,depot,custodian,label,observed,visible,retired,admitted,receipt; refIds depot,custodian,receipt; budget { rows 20; depth 1; cost 800; deadline 2s } }
+ transition certify {
+  from admitted = false and visible = true and retired = false
+  allow custodian = actor and intakeReconciled(this.depot)
+  to admitted = true
+  create IntakeReceipt { accession = this.id }
+  update Accession where id = this.id {
+   receipt = latest IntakeReceipt r where r.accession = this.id order by r.id select r.id
+  }
+  update IntakeDepot where id = this.depot { current = this.id }
+ }
+ expose apply certify { target id; bulk maxRows 1 }
+}
