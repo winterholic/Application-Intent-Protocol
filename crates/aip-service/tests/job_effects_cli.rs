@@ -737,12 +737,12 @@ async fn operator_bulk_lookup_observes_owned_journal_without_worker() {
         contract: "fixture-contract".into(), deployment: "fixture-deployment".into(), implementation: "fixture-impl".into(),
         input: json!({}), key: key.into(), timeout_ms: 30_000, max_attempts: 2, ttl_ms: 60_000, delay_ms: 0, trace_id: None,
     };
-    let failed = store.enqueue(&db, new_run("failed")).await.unwrap();
-    let lease = store.claim(&db, "owned-operator-fixture").await.unwrap().unwrap();
+    let failed = store.enqueue(&*db, new_run("failed")).await.unwrap();
+    let lease = store.claim(&*db, "owned-operator-fixture").await.unwrap().unwrap();
     assert_eq!(lease.run_id.to_string(), failed.id);
-    assert!(store.fail(&db, &lease, "WIRE.EFFECT_UNKNOWN").await.unwrap());
+    assert!(store.fail(&*db, &lease, "WIRE.EFFECT_UNKNOWN").await.unwrap());
     let id = failed.id;
-    let live = store.enqueue(&db, new_run("live")).await.unwrap().id;
+    let live = store.enqueue(&*db, new_run("live")).await.unwrap().id;
     let digest_key = |name: &str| spike_v1_fixture::digest(&json!(name));
     let unknown = format!("http.crm:{}", digest_key("unknown"));
     let nested = format!("jobs.callout:{}/http.crm:{}", digest_key("parent"), digest_key("pending"));
