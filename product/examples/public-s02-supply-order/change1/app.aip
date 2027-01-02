@@ -44,23 +44,23 @@ resource SupplyOrder {
   from state = "priced"
   allow owner = actor
   to state = "reserved"
-  update SupplyStock where id = this.stockA { available = available - this.qtyA, reserved = reserved + this.qtyA }
-  update SupplyStock where id = this.stockB { available = available - this.qtyB, reserved = reserved + this.qtyB }
+  update SupplyStock where id = this.stockA { available = available - this.qtyA; reserved = reserved + this.qtyA }
+  update SupplyStock where id = this.stockB { available = available - this.qtyB; reserved = reserved + this.qtyB }
  }
  expose compose { transitions prepareQuote,quote,tierNone,tierFirst,tierSecond,tierBoth,roundTier,scaleTier,priceNone,priceFirst,priceSecond,priceBoth,reserve; bulk maxRows 1 }
  transition confirm {
   from state = "reserved"
   allow actor.fixtureOperator = true
   to state = "confirmed"
-  update SupplyStock where id = this.stockA { reserved = reserved - this.qtyA, committed = committed + this.qtyA }
-  update SupplyStock where id = this.stockB { reserved = reserved - this.qtyB, committed = committed + this.qtyB }
+  update SupplyStock where id = this.stockA { reserved = reserved - this.qtyA; committed = committed + this.qtyA }
+  update SupplyStock where id = this.stockB { reserved = reserved - this.qtyB; committed = committed + this.qtyB }
  }
  transition decline {
   from state = "reserved"
   allow actor.fixtureOperator = true
   to state = "declined"
-  update SupplyStock where id = this.stockA { reserved = reserved - this.qtyA, available = available + this.qtyA }
-  update SupplyStock where id = this.stockB { reserved = reserved - this.qtyB, available = available + this.qtyB }
+  update SupplyStock where id = this.stockA { reserved = reserved - this.qtyA; available = available + this.qtyA }
+  update SupplyStock where id = this.stockB { reserved = reserved - this.qtyB; available = available + this.qtyB }
  }
  expose apply confirm { target id; bulk maxRows 1 }
  expose apply decline { target id; bulk maxRows 1 }
