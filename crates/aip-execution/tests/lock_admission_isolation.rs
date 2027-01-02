@@ -10,6 +10,8 @@ const DB: &str=aip_test_support::test_database_url!();
 static NEXT:AtomicU64=AtomicU64::new(0);
 
 async fn client(url:&str)->Client {
+    assert_eq!(aip_test_support::database_url(),DB,"one explicit test DSN");
+    aip_test_support::validate_database_url(url).expect("explicit owned test DB");
     let (db,driver)=tokio_postgres::connect(url,tokio_postgres::NoTls).await.unwrap();
     tokio::spawn(async move { let _=driver.await; });
     db

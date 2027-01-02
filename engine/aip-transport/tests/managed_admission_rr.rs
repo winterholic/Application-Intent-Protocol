@@ -115,7 +115,7 @@ async fn race(addr:SocketAddr,fp:&str,app:&str,path:&str,namespace:Option<i32>,k
    tokio::spawn(async move {call(addr,&path,"u1",&fp,body).await})
  };
  let a=start(bodies[0].clone()); let b=start(bodies[1].clone());
- let observed=tokio::time::timeout(Duration::from_secs(2),async {
+ let observed=tokio::time::timeout(Duration::from_millis(1300),async {
    loop {
      let n:i64=watch.query_one("SELECT count(*) FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock' AND wait_event='advisory' AND $2=ANY(pg_blocking_pids(pid))",&[&app,&pid]).await.unwrap().get(0);
      if n==2 {break}
@@ -139,6 +139,7 @@ async fn replay(addr:SocketAddr,fp:&str,path:&str,field:&str,bodies:[Value;2],re
 }
 #[tokio::test(flavor="multi_thread",worker_threads=4)]
 async fn one_remaining_managed_owner_slot_admits_exactly_once() {
+ assert_eq!(aip_test_support::database_url(),DB,"one explicit test DSN");
  aip_test_support::validate_database_url(DB).unwrap();
  let schema=format!("aip_admission_{}",uuid::Uuid::new_v4().simple());
  sqlgen::try_set_schema(&schema).unwrap();
@@ -158,6 +159,7 @@ async fn one_remaining_managed_owner_slot_admits_exactly_once() {
  let app=format!("quota_{}",uuid::Uuid::new_v4().simple());
  let url=aip_test_support::database_url_with_option(DB,"options",r"-c default_transaction_isolation=repeatable\ read");
  let url=aip_test_support::database_url_with_option(&url,"application_name",&app);
+ aip_test_support::validate_database_url(&url).unwrap();
  let probe=spike_v2_read::connect_owned_with_url(&url).await.unwrap();
  assert_eq!(probe.query_one("SHOW application_name",&[]).await.unwrap().get::<_,String>(0),app);
  assert_eq!(probe.query_one("SHOW default_transaction_isolation",&[]).await.unwrap().get::<_,String>(0),"repeatable read");
