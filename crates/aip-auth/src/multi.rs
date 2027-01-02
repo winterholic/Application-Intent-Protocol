@@ -68,7 +68,9 @@ pub(crate) fn validate_entries(config: &super::Config) -> Result<(), ConfigFailu
     let mut issuers: HashSet<&str> = HashSet::from([config.issuer.as_str()]);
     for entry in &config.issuers {
         if !valid_name(&entry.name) || entry.name == DEFAULT_NAME || ACCOUNT_KINDS.contains(&entry.name.as_str()) {
-            return Err(invalid("auth.issuers[].name은 a-z, 0-9, _, -로 1~32자여야 하고 default와 내장 계정 자격 이름(accounts_session, accounts_cookie, api_key)은 쓸 수 없음"));
+            return Err(invalid(
+                "auth.issuers[].name은 a-z, 0-9, _, -로 1~32자여야 하고 default와 내장 계정 자격 이름(accounts_session, accounts_cookie, api_key)은 쓸 수 없음",
+            ));
         }
         if !names.insert(entry.name.as_str()) {
             return Err(invalid("auth.issuers[].name이 겹침"));

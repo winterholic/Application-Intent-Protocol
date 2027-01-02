@@ -722,6 +722,7 @@ fn build_with_environment_mode(config: &super::Config, lookup: &impl Fn(&str) ->
         db_pool,
         rate_limit,
         rate_policies: config.rate_policies.clone(),
+        route_policies: config.auth.route_policies.clone(),
         mounts,
         file_mounts,
         multipart_file_ingress: config.multipart_file_ingress,

@@ -334,6 +334,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
     variant("auth.issuers[].jwks<file>").keys(&["path!"]),
     variant("auth.issuers[].jwks<https>").keys(&["url!"]),
     dflt("auth.issuers[].clock_skew_secs", "0").range(0, 300),
+    // Which credential kinds may call which routes (AUTH-05, D-2): only ever narrows; absent means no route is narrowed.
+    list("auth.route_policies").text("at most 32; policies that cover one request must all allow its credential"),
+    element("auth.route_policies[]").keys(&["name!", "routes!", "actions", "credentials", "anonymous"]),
     section("auth.provisioning"),
     dflt("auth.provisioning.enabled", "false"),
     dflt("auth.provisioning.actor_resource", "\"User\""),

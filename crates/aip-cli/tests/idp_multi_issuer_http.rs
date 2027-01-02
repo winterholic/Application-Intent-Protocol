@@ -7,8 +7,6 @@
 //!
 //! The matrices each test prints (`--nocapture`) are recorded in `CL-IDP-multi-issuer-route-policy-2027-01-02.md`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-// The route-policy tests of the next commit use the helpers below that the credential-routing tests do not.
-#![allow(dead_code)]
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
@@ -39,10 +37,11 @@ resource Member {
 }
 actor Member
 resource Note {
-  fields { id: Id; owner: Member; body: Text; done: Bool }
+  fields { id: Id; owner: Member; body: Text; done: Bool default false }
   rows read when owner = actor
   transition close { from done = false; allow owner = actor; to done = true }
   expose apply close { target id; bulk maxRows 1 }
+  expose create { allow owner = actor; fields owner, body }
   expose read { select id, body, done; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
 }
 resource Secret {
@@ -75,6 +74,7 @@ enum Accounts {
 
 struct Reply {
     status: u16,
+    head: String,
     body: Value,
 }
 
@@ -90,7 +90,7 @@ async fn http(address: &str, path: &str, headers: &[(&str, &str)], body: &Value)
     tokio::time::timeout(Duration::from_secs(30), socket.read_to_string(&mut response)).await.expect("response deadline").expect("read response");
     let (head, body) = response.split_once("\r\n\r\n").expect("HTTP response");
     let status = head.lines().next().unwrap().split_whitespace().nth(1).unwrap().parse().unwrap();
-    Reply { status, body: serde_json::from_str(body).unwrap_or(Value::Null) }
+    Reply { status, head: head.to_owned(), body: serde_json::from_str(body).unwrap_or(Value::Null) }
 }
 
 fn now() -> u64 {
@@ -183,6 +183,7 @@ impl Fixture {
             "allowed_origins": [ORIGIN],
             "auth": {"issuer": PRIMARY, "audience": AUDIENCE, "jwks": {"kind": "file", "path": "jwks-primary.json"}, "issuers": issuers},
             "workers": {"directory": "extensions", "language": "python"},
+            "rest_routes": [{"kind": "create", "path": "/rest/notes", "resource": "Note"}],
         });
         if policies != json!([]) {
             service["auth"]["route_policies"] = policies;
@@ -394,7 +395,12 @@ impl Fixture {
     // ---- requests ---------------------------------------------------------------------------------------------------------
 
     async fn post(&self, credential: &Credential, path: &str, body: Value) -> Reply {
+        self.post_with(credential, path, &[], body).await
+    }
+
+    async fn post_with(&self, credential: &Credential, path: &str, extra: &[(&str, &str)], body: Value) -> Reply {
         let mut headers: Vec<(String, String)> = vec![("x-aip-contract".into(), self.fingerprint.clone()), ("Origin".into(), ORIGIN.into())];
+        headers.extend(extra.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())));
         match credential {
             Credential::Bearer(token) => headers.push(("Authorization".into(), format!("Bearer {token}"))),
             Credential::Cookie(value) => {
@@ -418,6 +424,21 @@ impl Fixture {
             self.post(credential, "/apply", json!({"key": key, "request": {"apply": "Note.close", "target": {"ids": [note.to_string()]}}})).await;
         let done = self.scalar(&format!("SELECT done::text FROM {{schema}}.note WHERE id = {note}")).await;
         format!("{} done={done}", shape(&reply))
+    }
+
+    /// `POST /rest/notes`, the REST alias of a create: the request behind it is the same `/apply`.
+    async fn rest_create(&self, credential: &Credential, owner: i64) -> String {
+        let key = self.next_key("rest");
+        shape(
+            &self
+                .post_with(
+                    credential,
+                    "/rest/notes",
+                    &[("idempotency-key", &key), ("Content-Type", "application/json")],
+                    json!({"owner": owner.to_string(), "body": "via-rest"}),
+                )
+                .await,
+        )
     }
 
     async fn enqueue(&self, credential: &Credential) -> String {
@@ -676,5 +697,288 @@ async fn shared_accounts_issuer_keeps_today_s_namespace_next_to_extra_issuers() 
     let spoof = Credential::Bearer(fx.jwt(&fx.keys.staff, "acct", STAFF, "aip-staff", &subject, json!({"sid": claims["sid"]})));
     assert!(refused(&fx.read(&spoof, "Note").await));
     assert_eq!(fx.read(&mine, "Note").await, "ok rows=[\"my-note\"]");
+    fx.finish().await;
+}
+
+// =====================================================================================================================================
+// D-2: route policies, the allow/deny matrix per credential kind
+// =====================================================================================================================================
+
+/// A policy refusal is the generic unauthenticated one: anonymous or a credential of the wrong kind, the same answer.
+fn policy_refused(answer: &str) -> bool {
+    answer.contains("WIRE.UNAUTHENTICATED")
+}
+
+fn matrix_policies() -> Value {
+    json!([
+        // Action level on a route with no route-level policy: only staff-issuer tokens and the accounts' own session read `Secret`.
+        {"name": "secret-read", "routes": ["read"], "actions": ["Secret"], "credentials": ["staff", "accounts_session"]},
+        // Route level: writes (the native `/apply` and the REST alias) only for the primary IdP and API keys.
+        {"name": "writes", "routes": ["write"], "credentials": ["default", "api_key"]},
+        // The job `gate` only for the staff issuer, on both routes that can run an operation.
+        {"name": "gate", "routes": ["operation", "managed"], "actions": ["gate"], "credentials": ["staff"]},
+    ])
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn route_policies_allow_and_deny_per_credential_kind() {
+    let fx = Fixture::start(Accounts::SeparateToken, matrix_policies()).await;
+    // Every principal below is a `staff`-role actor, so the product's own authorization would let each of them do everything: what a
+    // credential is refused here, only the policy refused.
+    let (account_token, account_subject, account_actor) = fx.signup("matrix@example.com").await;
+    fx.sql(&format!("UPDATE {{schema}}.member SET role = 'staff' WHERE id = {account_actor}")).await;
+    for (actor, role) in [(201, Some("staff")), (202, Some("staff")), (203, Some("staff")), (204, Some("staff")), (205, None)] {
+        fx.member(actor, role).await;
+    }
+    fx.bind(None, "p-user", 201).await;
+    fx.bind(Some("staff"), "s-user", 202).await;
+    fx.bind(Some("partner"), "t-user", 203).await;
+    fx.bind(Some("staff"), "svc-user", 204).await;
+    fx.bind(None, "plain-user", 205).await;
+    fx.sql("INSERT INTO {schema}.secret(body) VALUES ('s1')").await;
+    let account_key = fx.api_key(&account_subject, None).await;
+    let staff_key = fx.api_key("svc-user", Some("staff")).await;
+
+    struct Case {
+        label: &'static str,
+        credential: Credential,
+        actor: i64,
+        /// Refused by the policy, in this order: read Note, read Secret, close own Note, REST create, enqueue gate.
+        refused: [bool; 5],
+    }
+    let cases = vec![
+        Case { label: "anonymous (no credential)", credential: Credential::Anonymous, actor: 201, refused: [false, true, true, true, true] },
+        Case { label: "default: primary IdP JWT", credential: fx.primary("p-user"), actor: 201, refused: [false, true, false, false, true] },
+        Case { label: "staff: auth.issuers JWT", credential: fx.staff("s-user"), actor: 202, refused: [false, false, true, true, false] },
+        Case { label: "partner: auth.issuers JWT", credential: fx.partner("t-user"), actor: 203, refused: [false, true, true, true, true] },
+        Case {
+            label: "accounts_session: built-in token",
+            credential: account_token,
+            actor: account_actor,
+            refused: [false, false, true, true, true],
+        },
+        Case {
+            label: "api_key: key of a built-in account",
+            credential: account_key,
+            actor: account_actor,
+            refused: [false, true, false, false, true],
+        },
+        Case { label: "api_key: key of a staff-issuer principal", credential: staff_key, actor: 204, refused: [false, true, false, false, true] },
+    ];
+    let mut table = vec![];
+    let mut first_refusal: Option<Reply> = None;
+    for case in &cases {
+        let note = fx.note_for(case.actor, &format!("own-{}", case.actor)).await;
+        let answers = [
+            fx.read(&case.credential, "Note").await,
+            fx.read(&case.credential, "Secret").await,
+            fx.close(&case.credential, note).await,
+            fx.rest_create(&case.credential, case.actor).await,
+            fx.enqueue(&case.credential).await,
+        ];
+        table.push(format!(
+            "| {} | {} | {} | {} | {} | {} |",
+            case.label,
+            answers[0].split(" done=").next().unwrap(),
+            answers[1],
+            answers[2],
+            answers[3],
+            answers[4]
+        ));
+        for (index, (answer, expected)) in answers.iter().zip(case.refused).enumerate() {
+            let step = ["read Note", "read Secret", "close own Note", "REST create", "enqueue gate"][index];
+            assert_eq!(policy_refused(answer), expected, "{} / {step}: {answer}", case.label);
+            if !expected {
+                assert!(answer.starts_with("ok"), "{} / {step}: allowed by the policy and by the product, so it runs: {answer}", case.label);
+            }
+        }
+        // A refused write changed nothing.
+        assert_eq!(
+            fx.scalar(&format!("SELECT done::text FROM {{schema}}.note WHERE id = {note}")).await,
+            if case.refused[2] { "false" } else { "true" },
+            "{}",
+            case.label
+        );
+        if case.refused[3] {
+            assert_eq!(
+                fx.scalar(&format!("SELECT count(*)::text FROM {{schema}}.note WHERE owner_id = {} AND body = 'via-rest'", case.actor)).await,
+                "0"
+            );
+        }
+        if case.label.starts_with("anonymous") || case.label.starts_with("partner") {
+            let reply = fx.post(&case.credential, "/read", json!({"query": {"read": "Secret", "select": ["id", "body"]}})).await;
+            match &first_refusal {
+                None => first_refusal = Some(reply),
+                Some(other) => {
+                    // The body of a refused kind does not differ from the body of no credential except for its request id.
+                    let strip = |mut body: Value| {
+                        body.as_object_mut().unwrap().remove("requestId");
+                        body
+                    };
+                    assert_eq!(strip(other.body.clone()), strip(reply.body.clone()), "anonymous and a refused kind answer alike");
+                }
+            }
+        }
+    }
+    println!(
+        "\n### route policy matrix (policy refusals are 200 WIRE.UNAUTHENTICATED)\n| credential | read Note (no policy) | read Secret | close own Note | REST create | enqueue gate |\n|---|---|---|---|---|---|\n{}",
+        table.join("\n")
+    );
+    let refusal = first_refusal.unwrap();
+    assert_eq!(refusal.body["code"], "WIRE.UNAUTHENTICATED");
+    assert!(refusal.body.get("cause").is_none() && refusal.body.get("detail").is_none(), "no diagnostics outside developer mode: {}", refusal.body);
+
+    // A policy only narrows: a credential it allows is still the same principal under the same rules. The primary IdP user may write
+    // by policy, yet cannot close a note that is another actor's.
+    let foreign = fx.note_for(202, "not-mine").await;
+    let answer = fx.close(&fx.primary("p-user"), foreign).await;
+    assert!(!policy_refused(&answer) && answer.ends_with("done=false"), "refused by the product's own rule, not the policy: {answer}");
+    // And an actor without the role is refused by the product where the policy allows the credential (staff-issuer may run `gate`).
+    fx.bind(Some("staff"), "plain-staff", 205).await;
+    let answer = fx.enqueue(&fx.staff("plain-staff")).await;
+    assert!(!policy_refused(&answer) && !answer.starts_with("ok"), "{answer}");
+    // Routes no policy names are unchanged for every kind, including `/session`.
+    for case in &cases[1..] {
+        assert!(fx.session_actor(&case.credential).await.starts_with("ok actor="), "{}", case.label);
+    }
+    // The refused kinds keep working where nothing narrows them: the partner's token reads its own rows.
+    fx.finish().await;
+}
+
+/// A policy that lists no kinds only requires a credential; `anonymous: true` is the one way to let an unauthenticated request through, and
+/// several policies on one request must all allow it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn anonymous_is_refused_where_a_policy_exists_unless_it_says_otherwise_and_policies_combine() {
+    let policies = json!([
+        {"name": "signed-in-notes", "routes": ["read"], "actions": ["Note"]},
+        {"name": "anon-ok-secrets", "routes": ["read"], "actions": ["Secret"], "credentials": ["default"], "anonymous": true},
+        {"name": "staff-or-primary-session", "routes": ["session"], "credentials": ["default", "staff"]},
+        {"name": "members-partner-only", "routes": ["read"], "actions": ["Member"], "credentials": ["partner"]},
+        {"name": "members-not-partner", "routes": ["read"], "actions": ["Member"], "credentials": ["default", "staff"]},
+    ]);
+    let fx = Fixture::start(Accounts::None, policies).await;
+    fx.member(301, Some("staff")).await;
+    fx.bind(None, "p", 301).await;
+    fx.bind(Some("staff"), "s", 301).await;
+    fx.bind(Some("partner"), "t", 301).await;
+    fx.sql("INSERT INTO {schema}.secret(body) VALUES ('s1')").await;
+    fx.note_for(301, "mine").await;
+    let (anonymous, primary, staff, partner) = (Credential::Anonymous, fx.primary("p"), fx.staff("s"), fx.partner("t"));
+    // No `credentials`: any authenticated kind, never anonymous.
+    assert!(policy_refused(&fx.read(&anonymous, "Note").await));
+    for credential in [&primary, &staff, &partner] {
+        assert!(fx.read(credential, "Note").await.starts_with("ok rows=[\"mine\"]"));
+    }
+    // `anonymous: true` with a list: anonymous and the listed kind only.
+    assert!(fx.read(&anonymous, "Secret").await.starts_with("ok"), "anonymous is allowed by the policy (the product then shows it nothing)");
+    assert!(fx.read(&primary, "Secret").await.starts_with("ok rows=[\"s1\"]"));
+    assert!(policy_refused(&fx.read(&staff, "Secret").await) && policy_refused(&fx.read(&partner, "Secret").await));
+    // Two policies on `Member` that cannot both be satisfied: AND, so nobody reads `Member` (a misconfiguration is closed, never open).
+    for credential in [&anonymous, &primary, &staff, &partner] {
+        assert!(policy_refused(&fx.read(credential, "Member").await));
+    }
+    // A route-level policy on `/session`.
+    assert!(policy_refused(&fx.session_actor(&anonymous).await) && policy_refused(&fx.session_actor(&partner).await));
+    assert!(fx.session_actor(&primary).await.starts_with("ok") && fx.session_actor(&staff).await.starts_with("ok"));
+    // A bad token stays what it always was, whatever the policy says.
+    let bad = Credential::Bearer("not-a-token".into());
+    assert!(policy_refused(&fx.read(&bad, "Secret").await), "a token that does not verify is refused before any policy could admit it");
+    fx.finish().await;
+}
+
+/// Cookie mode: `accounts_cookie` is a kind of its own, `api_key` and an IdP token are different kinds, and a refusal by policy leaves
+/// the browser's session cookie alone (the session itself is fine).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn route_policies_tell_the_cookie_session_from_api_keys_and_idp_tokens_and_keep_the_cookie() {
+    let policies = json!([
+        {"name": "cookie-only-writes", "routes": ["write"], "credentials": ["accounts_cookie"]},
+        {"name": "keys-only-secrets", "routes": ["read"], "actions": ["Secret"], "credentials": ["api_key", "partner"]},
+    ]);
+    let fx = Fixture::start(Accounts::SeparateCookie, policies).await;
+    let (cookie, subject, actor) = fx.signup("cookie-policy@example.com").await;
+    fx.sql(&format!("UPDATE {{schema}}.member SET role = 'staff' WHERE id = {actor}")).await;
+    fx.sql("INSERT INTO {schema}.secret(body) VALUES ('s1')").await;
+    fx.bind(Some("partner"), "t", actor).await;
+    let Credential::Cookie(value) = &cookie else { panic!("cookie mode") };
+    let as_bearer = Credential::Bearer(format!("aips_{value}"));
+    let key = fx.api_key(&subject, None).await;
+    let partner = fx.partner("t");
+    let primary_bound = {
+        fx.bind(None, "p", actor).await;
+        fx.primary("p")
+    };
+
+    let note = fx.note_for(actor, "n1").await;
+    assert_eq!(fx.close(&cookie, note).await, "ok done=true", "the cookie session writes");
+    let second = fx.note_for(actor, "n2").await;
+    assert_eq!(fx.close(&as_bearer, second).await, "ok done=true", "an `aips_` bearer is the same kind as the cookie");
+    for (label, credential) in [("api key", &key), ("primary IdP", &primary_bound), ("partner IdP", &partner)] {
+        let third = fx.note_for(actor, &format!("n-{label}")).await;
+        let answer = fx.close(credential, third).await;
+        assert!(policy_refused(&answer) && answer.ends_with("done=false"), "{label}: {answer}");
+    }
+    assert!(policy_refused(&fx.read(&cookie, "Secret").await) && policy_refused(&fx.read(&as_bearer, "Secret").await));
+    assert!(fx.read(&key, "Secret").await.starts_with("ok rows=[\"s1\"]") && fx.read(&partner, "Secret").await.starts_with("ok rows=[\"s1\"]"));
+    assert!(policy_refused(&fx.read(&primary_bound, "Secret").await), "the primary issuer is not on that list");
+
+    // The refused cookie request does not clear the cookie, and the session still works where the policy allows it.
+    let refused = fx.post(&cookie, "/read", json!({"query": {"read": "Secret", "select": ["id", "body"]}})).await;
+    assert!(policy_refused(&shape(&refused)));
+    assert!(!refused.head.to_ascii_lowercase().contains("set-cookie"), "a policy refusal is not a dead session: {}", refused.head);
+    assert!(fx.read(&cookie, "Note").await.starts_with("ok"));
+    fx.finish().await;
+}
+
+/// Every authenticating ingress goes through the policy, not just the four data routes: the same `staff`-only policy on each route class,
+/// a `staff` token (allowed) against a `partner` token (refused). What `staff` gets back is whatever the route itself answers for a
+/// request this small (often a validation error): the point is that it is *not* the policy's refusal, and the partner's always is.
+/// Routes of a feature the test deployment does not enable (`/privacy/*`, class `other`) answer 404 before any credential is looked at and are
+/// not ingresses here.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_route_class_that_authenticates_is_covered_by_a_route_policy() {
+    let classes = ["read", "write", "session", "extension", "operation", "managed", "objects", "messages", "rag", "realtime", "other"];
+    let policies = json!([{"name": "staff-only", "routes": classes, "credentials": ["staff"]}]);
+    let fx = Fixture::start(Accounts::None, policies).await;
+    fx.member(401, Some("staff")).await;
+    fx.bind(Some("staff"), "s", 401).await;
+    fx.bind(Some("partner"), "t", 401).await;
+    let (staff, partner) = (fx.staff("s"), fx.partner("t"));
+    let paths = [
+        ("read", "/read"),
+        ("write", "/apply"),
+        ("write", "/status"),
+        ("session", "/session"),
+        ("session", "/capabilities"),
+        ("extension", "/extension"),
+        ("operation", "/operation"),
+        ("operation", "/operation/stream"),
+        ("managed", "/jobs/enqueue"),
+        ("managed", "/jobs/cancel"),
+        ("managed", "/events/read"),
+        ("managed", "/events/head"),
+        ("managed", "/files/put"),
+        ("objects", "/objects/sign"),
+        ("messages", "/messages/enqueue"),
+        ("rag", "/rag/search"),
+        ("realtime", "/events/subscribe"),
+    ];
+    let mut table = vec![];
+    for (class, path) in paths {
+        let staff_answer =
+            shape(&fx.post_with(&staff, path, &[("Accept", "text/event-stream"), ("Content-Type", "application/json")], json!({})).await);
+        let partner_answer =
+            shape(&fx.post_with(&partner, path, &[("Accept", "text/event-stream"), ("Content-Type", "application/json")], json!({})).await);
+        let anonymous_answer = shape(
+            &fx.post_with(&Credential::Anonymous, path, &[("Accept", "text/event-stream"), ("Content-Type", "application/json")], json!({})).await,
+        );
+        table.push(format!("| {class} | {path} | {staff_answer} | {partner_answer} | {anonymous_answer} |"));
+        assert!(!policy_refused(&staff_answer), "{path}: the allowed kind is not refused by the policy: {staff_answer}");
+        assert!(policy_refused(&partner_answer), "{path}: a refused kind never gets past the policy: {partner_answer}");
+        assert!(policy_refused(&anonymous_answer), "{path}: nor does a request with no credential: {anonymous_answer}");
+    }
+    println!(
+        "\n### route classes covered by one policy\n| class | path | staff (allowed) | partner | anonymous |\n|---|---|---|---|---|\n{}",
+        table.join("\n")
+    );
     fx.finish().await;
 }

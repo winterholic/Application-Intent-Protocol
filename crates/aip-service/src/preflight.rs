@@ -384,21 +384,15 @@ fn section_problem(section: &Section, adapter: Adapter) -> Option<Problem> {
 /// Shared static auth admission. Keep it separate from adapter support:
 /// selecting a supported adapter does not establish a valid issuer or key source.
 pub(crate) fn auth_shape_problem(config: &Config) -> Option<Problem> {
-    config
-        .auth
-        .validate_shape()
-        .err()
-        .map(|failure| failure.reason)
-        .or_else(|| crate::idp_config::check(config).err())
-        .map(|reason| {
-            Problem::new(
-                "config",
-                "config.auth",
-                "AUTH_CONFIG",
-                format!("인증 설정 오류: {reason}"),
-                "auth.issuer, auth.audience, auth.jwks, auth.issuers, auth.provisioning 또는 accounts.issuer 설정을 고친다",
-            )
-        })
+    config.auth.validate_shape().err().map(|failure| failure.reason.to_owned()).or_else(|| crate::idp_config::check(config).err()).map(|reason| {
+        Problem::new(
+            "config",
+            "config.auth",
+            "AUTH_CONFIG",
+            format!("인증 설정 오류: {reason}"),
+            "auth.issuer, auth.audience, auth.jwks, auth.issuers, auth.route_policies, auth.provisioning 또는 accounts.issuer 설정을 고친다",
+        )
+    })
 }
 
 pub(crate) fn config_gate(config: &Config, adapter: Adapter) -> Vec<Problem> {

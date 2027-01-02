@@ -201,6 +201,8 @@ impl MysqlAuthenticator {
                 Some(found.ok_or(AuthError::Rejected("auth.actor_missing"))?)
             }
         };
+        // The kind of credential for `auth.route_policies`: the configured name of the issuer that signed the token.
+        let credential = self.verifier.issuer_name(&claims.issuer).map(str::to_owned);
         let grant = spike_v6_transport::auth::DurablePrincipal {
             issuer: claims.issuer,
             subject: claims.subject,
@@ -210,6 +212,7 @@ impl MysqlAuthenticator {
         };
         spike_v6_transport::auth::Session::new_durable(grant, claims.expires_at).map(|mut session| {
             session.actor_resource_id = public_id;
+            session.credential = credential;
             (session, login_session)
         })
     }

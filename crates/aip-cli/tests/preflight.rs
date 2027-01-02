@@ -372,6 +372,62 @@ async fn auth_shape_preflight_matches_serve_without_provider_or_database_io() {
     }
 }
 
+/// AUTH-05: the settings of several issuers and route policies fail the same way, before any key file or database is touched.
+#[tokio::test]
+async fn idp_and_route_policy_settings_are_refused_by_preflight_and_serve_alike() {
+    let fx = Fixture::new();
+    let definition = fx.definition("idp-shape.aip", PLAIN);
+    let missing_db_env = format!("AIP_PF_MISSING_{}", uuid::Uuid::new_v4().simple());
+    let entry =
+        |name: &str, issuer: &str| json!({"name": name, "issuer": issuer, "audience": "aip-staff", "jwks": {"kind": "file", "path": "missing.json"}});
+    let auth = |extra: Value| {
+        let mut auth = json!({"issuer": "https://issuer.example", "audience": "aip-api", "jwks": {"kind": "file", "path": "missing.json"}});
+        for (key, value) in extra.as_object().unwrap() {
+            auth[key] = value.clone();
+        }
+        auth
+    };
+    let invalid = [
+        auth(json!({"issuers": [entry("staff", "https://issuer.example")]})),
+        auth(json!({"issuers": [entry("staff", "https://a.example"), entry("staff", "https://b.example")]})),
+        auth(json!({"issuers": [entry("default", "https://a.example")]})),
+        auth(json!({"issuers": [entry("api_key", "https://a.example")]})),
+        auth(json!({"issuers": [entry("Staff Realm", "https://a.example")]})),
+        auth(json!({"issuers": [entry("staff", "http://redaction-marker.example")]})),
+        auth(json!({"issuers": [{"name": "s", "issuer": "https://a.example", "audience": [], "jwks": {"kind": "file", "path": "x.json"}}]})),
+        auth(
+            json!({"issuers": [{"name": "s", "issuer": "https://a.example", "audience": "a", "jwks": {"kind": "file", "path": "x.json"}, "clock_skew_secs": 301}]}),
+        ),
+        auth(json!({"route_policies": [{"name": "p", "routes": ["nowhere"]}]})),
+        auth(json!({"route_policies": [{"name": "p", "routes": ["read"], "credentials": ["unknown-issuer"]}]})),
+        auth(json!({"route_policies": [{"name": "p", "routes": ["read"], "credentials": ["api_key"]}]})),
+        auth(json!({"route_policies": [{"name": "p", "routes": ["read"], "anonymous": true}]})),
+        auth(json!({"route_policies": [{"name": "p", "routes": ["read"]}, {"name": "p", "routes": ["write"]}]})),
+    ];
+    for auth in &invalid {
+        let config = fx.config("idp-invalid.json", json!({"database_url_env": missing_db_env, "auth": auth}));
+        let (code, report) = fx.preflight(&definition, &["--config", config.to_str().unwrap()]);
+        assert_eq!(code, 1, "{report}");
+        let matching: Vec<_> = report["blocking"].as_array().unwrap().iter().filter(|p| p["code"] == "AUTH_CONFIG").collect();
+        assert_eq!(matching.len(), 1, "{auth}: {report}");
+        let refusal = fx.serve_refusal(&definition, &config).await.expect("serve must reject it");
+        assert_eq!(refusal["code"], "AUTH_CONFIG", "{refusal}");
+        assert_eq!(refusal["message"], matching[0]["message"], "preflight and serve share the diagnostic");
+        assert!(!report.to_string().contains("redaction-marker") && !refusal.to_string().contains("redaction-marker"));
+    }
+    // A valid shape is not an auth shape error, and the effective configuration counts the new entries without copying their values.
+    let valid = auth(json!({
+        "issuers": [entry("staff", "https://staff.example")],
+        "route_policies": [{"name": "ops", "routes": ["operation"], "credentials": ["default", "staff"]}]
+    }));
+    let config = fx.config("idp-valid.json", json!({"database_url_env": missing_db_env, "auth": valid}));
+    let (_, report) = fx.preflight(&definition, &["--config", config.to_str().unwrap()]);
+    assert!(!codes(&report).contains(&"AUTH_CONFIG".to_owned()), "{report}");
+    let fields = report["effectiveConfig"]["fields"].to_string();
+    assert!(fields.contains("auth.issuers.count") && fields.contains("auth.route_policies.count"), "{fields}");
+    assert!(!report.to_string().contains("https://staff.example"), "no issuer value is copied into the report");
+}
+
 #[tokio::test]
 async fn what_the_server_only_notices_at_start_or_at_the_first_request_is_blocked_by_the_preflight() {
     let fx = Fixture::new();

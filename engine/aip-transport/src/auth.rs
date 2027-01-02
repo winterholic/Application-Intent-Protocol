@@ -50,6 +50,9 @@ pub fn explain_cause(cause: &str) -> Option<&'static str> {
         }
         "auth.email_unverified" => "auto-provisioning requires an email_verified claim that is true",
         "auth.provision_claims" => "the username or email claim that auto-provisioning reads is missing or malformed",
+        "auth.credential_not_allowed" => {
+            "no credential, or a credential of a kind that auth.route_policies does not allow for this route (issuer name, accounts_session, accounts_cookie or api_key)"
+        }
         _ => return None,
     })
 }
@@ -110,6 +113,10 @@ pub struct Session {
     pub actor_id: i64,
     pub actor_resource_id: Option<String>,
     pub durable: Option<DurablePrincipal>,
+    /// The kind of credential that authenticated this session (AUTH-05, `route_policy`): the configured name of the issuer whose token was
+    /// verified, or `accounts_session`, `accounts_cookie`, `api_key`. `None` where the authenticator does not say, which a route policy
+    /// that lists kinds treats as not allowed.
+    pub credential: Option<String>,
     expires_at: i64,
 }
 
@@ -123,7 +130,7 @@ impl Session {
         if expires_at <= seconds {
             return Err(AuthError::Expired);
         }
-        Ok(Self { actor_id, actor_resource_id: None, durable: None, expires_at })
+        Ok(Self { actor_id, actor_resource_id: None, durable: None, credential: None, expires_at })
     }
     pub fn new_durable(grant: DurablePrincipal, expires_at: i64) -> Result<Self, AuthError> {
         let mut session = Self::new(grant.actor_id, expires_at)?;
@@ -184,7 +191,7 @@ impl Keyring {
         if exp <= now_secs() {
             return Err(AuthError::Expired);
         }
-        Ok(Session { actor_id: sub, actor_resource_id: None, durable: None, expires_at: exp })
+        Ok(Session { actor_id: sub, actor_resource_id: None, durable: None, credential: None, expires_at: exp })
     }
 }
 

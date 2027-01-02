@@ -102,6 +102,57 @@ aip service idp-readiness --discovery-url 'https://<tenant>/<realm>/.well-known/
 - **시작할 때 모든 발급자의 키 집합을 한 번 읽는다.** 하나라도 읽지 못하면 서비스가 시작하지 않는다(기본 발급자와 같다). 실행 중에는 발급자별로 캐시와 갱신 잠금이 따로라서 한 IdP의 장애가 다른 IdP의 토큰 검증을 막지 않는다.
 - **키 회전과 장애 대응**은 위 절차를 발급자마다 그대로 적용한다.
 
+## 경로별 credential 정책 (`auth.route_policies`)
+
+어떤 종류의 credential이 어떤 경로를 부를 수 있는지 좁힌다. 기본은 없음이고, 정책이 없는 경로는 이전과 똑같이 동작한다. 정책은 **좁히기만** 한다. 정책이 허용한 credential도 같은 principal, 같은 actor, 같은 `rows read when`·`allow` 규칙을 그대로 거친다. 정책이 권한을 더해 주는 일은 없다.
+
+```json
+"auth": {
+  "issuer": "https://login.example.com/", "audience": "aip-api", "jwks": {"kind": "https", "url": "https://login.example.com/jwks"},
+  "issuers": [{"name": "partner", "issuer": "https://partner.example", "audience": "aip-api", "jwks": {"kind": "file", "path": "jwks-partner.json"}}],
+  "route_policies": [
+    {"name": "writes", "routes": ["write"], "credentials": ["default", "api_key"]},
+    {"name": "secrets", "routes": ["read"], "actions": ["Secret"], "credentials": ["default"], "anonymous": false},
+    {"name": "jobs", "routes": ["operation", "managed"], "actions": ["chargeCard"], "credentials": ["default", "accounts_session"]}
+  ]
+}
+```
+
+| 키 | 기본 | 비고 |
+|---|---|---|
+| `name` | 필수 | `[a-z0-9_-]`, 1~32자, 정책끼리 겹치면 안 된다 |
+| `routes` | 필수 | route class: `read`, `write`(`/apply`, `/status`, REST 별칭의 쓰기), `session`, `extension`, `operation`, `managed`(`/jobs/*`, `/events/read|head`, `/files/*`, `/oauth/*`), `objects`, `messages`, `rag`, `realtime`(SSE·WebSocket), `static`, `managed-files`, `other`. `rate_policies`와 같은 이름이다 |
+| `actions` | 없음 | 없으면 그 route의 모든 요청. 있으면 그 action을 수행하는 요청만: 읽기 resource(`Note`)·집계, 전이(`Note.close`), `Res.$create`·`$compose`·`$upsert`, extension·operation 이름. `/jobs/enqueue`는 enqueue하는 operation 이름이다. 원자 묶음은 단계마다 센다 |
+| `credentials` | 없음 | 허용하는 credential 종류. 없으면 모든 종류(인증만 요구한다) |
+| `anonymous` | `false` | credential 없는 요청의 통과 여부. `credentials` 없이 `true`는 아무것도 좁히지 못하므로 시작할 때 거부한다 |
+
+credential 종류는 **검증된 세션이 어떻게 인증됐는가**의 이름이다.
+
+| 종류 | 뜻 |
+|---|---|
+| `default` | `auth.issuer`의 외부 IdP JWT |
+| `<auth.issuers[].name>` | 그 발급자의 외부 IdP JWT |
+| `accounts_session` | 내장 계정의 access token (토큰 모드) |
+| `accounts_cookie` | 내장 계정의 서버 세션 쿠키 (쿠키 모드. `Authorization: Bearer aips_...`도 같은 종류) |
+| `api_key` | API key. key가 묶인 principal의 발급자와 상관없이 `api_key`다 |
+
+`accounts.issuer` 없이 내장 계정이 `auth.issuer`를 공유할 때도 내장 토큰은 `accounts_session`, 같은 발급자의 외부 토큰은 `default`로 갈라진다.
+
+규칙:
+
+- **여러 정책이 한 요청에 걸리면 전부 허용해야 한다(AND).** 양립 불가능한 두 정책은 아무도 통과시키지 않는다. 열리는 쪽이 아니라 닫히는 쪽으로 틀린다.
+- **거절은 기존의 `WIRE.UNAUTHENTICATED`("토큰 검증 실패") 하나다.** credential이 없어서인지 종류가 틀려서인지, 어떤 종류가 허용되는지는 응답에 없다. 서버 로그의 `cause`는 `auth.credential_not_allowed`이고 `developer_diagnostics`에서만 응답에도 붙는다. 정책 거절은 브라우저 쿠키를 지우지 않는다(세션 자체는 유효하다).
+- **검증되지 않는 토큰은 정책 이전에 거절된다.** 정책이 `anonymous: true`여도 나쁜 토큰이 익명으로 낮아지지는 않는다.
+- **시작할 때 검사한다.** 모르는 route class, 형식 오류, 중복 이름, 그리고 이 설정에서 존재할 수 없는 종류(`credentials`에 없는 발급자 이름, 켜지지 않은 `accounts_session`·`accounts_cookie`·`api_key`, 내장 계정 토큰만 검증하는 `auth.issuers` 항목)를 `AUTH_CONFIG`로 거부한다. `aip service preflight`도 같은 문구를 낸다. 아무도 통과시키지 못하는 정책이 조용히 운영에 들어가지 않게 하기 위해서다.
+- **적용 범위**: HTTP `/read`·`/apply`·`/extension`·`/operation`, REST 별칭(정규화된 `/apply`·`/read`와 같은 정책), `/jobs/*`, `/events/*`, SSE 열기, 정적·managed 파일 mount, 원시 object 전송, WebSocket(브라우저 소켓은 첫 프레임의 토큰 검증 뒤), 그리고 열린 연결을 다시 확인할 때 credential 종류가 달라졌으면 같은 principal로 보지 않는다.
+
+한계(모두 의도한 범위이며 지원한다고 말하지 않는다):
+
+- 정책은 자기가 적은 route class에만 걸린다. `/read`의 `actions` 정책은 같은 resource를 **쿼리와 함께 구독하는** `realtime` 경로를 덮지 않는다. 막으려면 `realtime` route 자체에 정책을 건다.
+- 이미 큐에 들어간 job은 실행할 때 정책을 다시 보지 않는다. enqueue 요청 때의 credential 종류는 job의 principal grant에 저장되지 않는다. 큐에 넣는 요청은 위처럼 막을 수 있다.
+- 외부 webhook은 서명으로 인증하는 별도 경로이고 정책의 대상이 아니다.
+- 정책은 인증 경계이지 데이터 접근 규칙이 아니다. 어떤 행을 누가 보는지는 여전히 `rows read when`이 정한다.
+
 ## 서명 키 회전
 
 서비스는 JWKS를 60초 TTL로 캐시한다. 캐시에 없는 `kid`의 토큰이 오면 5초에 한 번까지 즉시 갱신을 시도한다.

@@ -43,6 +43,7 @@ fn fixture() -> (tempfile::TempDir, Config, EncodingKey) {
         jwks: JwksSource::File { path },
         provisioning: Default::default(),
         issuers: Vec::new(),
+        route_policies: Vec::new(),
     };
     (dir, config, key)
 }

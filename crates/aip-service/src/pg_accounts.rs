@@ -1261,14 +1261,17 @@ impl AccountsRuntime {
     /// token of any other key, `sid` claim or not, is an external token and takes the external path as before.
     async fn verified(&self, token: &str, shared_pool: bool) -> Result<(Session, Option<String>), TransportError> {
         if let Some(secret) = self.session_secret(token) {
-            return self.verify_cookie_session(secret, shared_pool).await.map(|(session, family, _)| (session, Some(family)));
+            return self
+                .verify_cookie_session(secret, shared_pool)
+                .await
+                .map(|(session, family, _)| (credential_kind(session, "accounts_cookie"), Some(family)));
         }
         if let Some((key_id, secret)) = pg_auth::parse_api_key(token) {
             if !self.api_keys_enabled {
                 // The same refusal as a key that does not exist, so a deployment without keys does not look different.
                 return Err(TransportError::Rejected("auth.api_key_invalid"));
             }
-            return self.verify_api_key(key_id, secret, shared_pool).await.map(|session| (session, None));
+            return self.verify_api_key(key_id, secret, shared_pool).await.map(|session| (credential_kind(session, "api_key"), None));
         }
         let claims = self.verifier.verify_token(token).await.map_err(aip_auth::AuthError::into_transport)?;
         let own = self.is_own(token, &claims);
@@ -1279,6 +1282,7 @@ impl AccountsRuntime {
         self.refuse_account_claim(&claims, own, shared_pool).await?;
         let session = self.verifier.session_for_verified_claims(&claims, shared_pool).await.map_err(aip_auth::AuthError::into_transport)?;
         let (true, Some(sid)) = (own, sid) else { return Ok((session, None)) };
+        let session = credential_kind(session, "accounts_session");
         let lookup = self.verifier.lookup(shared_pool).await.map_err(aip_auth::AuthError::into_transport)?;
         let live = tokio::time::timeout(DB_TIMEOUT, self.store.is_active(lookup.client(), sid, &claims.subject)).await;
         lookup.finish().await;
@@ -1363,7 +1367,9 @@ impl AccountsRuntime {
         lookup.finish().await;
         let row = row.map_err(|_| TransportError::Unavailable)?.map_err(|_| TransportError::Unavailable)?.ok_or(invalid)?;
         // Unknown key and wrong secret answer alike; the digest comparison does not exit early.
-        if !pg_auth::constant_time_eq(&row.secret_hash, &PgAuthStore::api_key_digest(secret)) || (row.issuer != self.issuer_name && self.verifier.issuer_name(&row.issuer).is_none()) {
+        if !pg_auth::constant_time_eq(&row.secret_hash, &PgAuthStore::api_key_digest(secret))
+            || (row.issuer != self.issuer_name && self.verifier.issuer_name(&row.issuer).is_none())
+        {
             return Err(TransportError::Rejected("auth.api_key_invalid"));
         }
         if row.revoked {
@@ -1384,6 +1390,13 @@ impl AccountsRuntime {
         };
         self.verifier.session_for_verified_claims(&claims, shared_pool).await.map_err(aip_auth::AuthError::into_transport)
     }
+}
+
+/// The kind of credential a route policy (`auth.route_policies`) sees for the built-in accounts' own credentials: what they are, not
+/// which issuer's namespace their principal lives in.
+fn credential_kind(mut session: Session, kind: &str) -> Session {
+    session.credential = Some(kind.to_owned());
+    session
 }
 
 /// The exact row the password was checked against: same account, same hash, still active and not locked.

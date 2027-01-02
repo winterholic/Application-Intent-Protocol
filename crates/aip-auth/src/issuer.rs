@@ -203,7 +203,14 @@ mod tests {
     async fn verifier(jwk: &serde_json::Value, dir: &tempfile::TempDir) -> AuthenticatorImpl {
         let path = dir.path().join("jwks.json");
         std::fs::write(&path, serde_json::json!({"keys":[jwk]}).to_string()).expect("write JWKS");
-        let config = Config { issuer: ISSUER.into(), audience: AUDIENCE.into(), jwks: JwksSource::File { path }, provisioning: Default::default(), issuers: Vec::new() };
+        let config = Config {
+            issuer: ISSUER.into(),
+            audience: AUDIENCE.into(),
+            jwks: JwksSource::File { path },
+            provisioning: Default::default(),
+            issuers: Vec::new(),
+            route_policies: Vec::new(),
+        };
         AuthenticatorImpl::new_explained(config, "host=unused".into(), "aip_app".into()).await.expect("verifier")
     }
 

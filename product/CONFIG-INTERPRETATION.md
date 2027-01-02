@@ -164,6 +164,8 @@
 | `auth.issuers[].jwks<file>` | n/a | refused | per-key |  |  | `path!` |
 | `auth.issuers[].jwks<https>` | n/a | refused | per-key |  |  | `url!` |
 | `auth.issuers[].clock_skew_secs` | default `0` | refused | leaf | 0..=300 |  |  |
+| `auth.route_policies` | empty | refused | replace | at most 32; policies that cover one request must all allow its credential |  |  |
+| `auth.route_policies[]` | n/a | refused | per-key |  |  | `name!` `routes!` `actions` `credentials` `anonymous` |
 | `auth.provisioning` | default `every key at its default` | refused | per-key |  |  |  |
 | `auth.provisioning.enabled` | default `false` | refused | leaf |  |  |  |
 | `auth.provisioning.actor_resource` | default `"User"` | refused | leaf |  |  |  |

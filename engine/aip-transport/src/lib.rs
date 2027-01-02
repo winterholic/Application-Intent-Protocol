@@ -54,6 +54,7 @@ pub mod relational_jobs;
 pub mod rest_openapi;
 pub mod rest_transport;
 pub mod rollout;
+pub mod route_policy;
 #[doc(hidden)]
 pub mod rule_refusal;
 pub mod schedule;
@@ -1344,7 +1345,7 @@ pub(crate) async fn recheck_tenant(runtime: &server::Runtime, deadline: tokio::t
 /// The named actions of a data request, as the policies spell them: a read resource (`Note`) or aggregate (`Note.total`), a
 /// transition (`Note.close`), `Resource.$create`, `Resource.$compose`, `Resource.$upsert`, an extension (`Note.closeNow`) or
 /// an operation name. A bundle contributes one entry per step.
-fn request_actions(path: &str, body: &Value) -> Vec<String> {
+pub(crate) fn request_actions(path: &str, body: &Value) -> Vec<String> {
     fn collect(op: &Value, out: &mut Vec<String>) {
         if let Some(name) = op["apply"].as_str() {
             out.push(name.to_owned());
@@ -1414,9 +1415,36 @@ async fn enforce_admission(
     route: admission::Route,
     deadline: tokio::time::Instant,
 ) -> bool {
+    if enforce_route_policy(w, runtime, session, route, None).await {
+        return true;
+    }
     let Some(admission) = runtime.admission.as_ref() else { return false };
     let outcome = admission.check(&admission::principal(session), route, deadline).await;
     reply_admission_outcome(w, outcome).await
+}
+
+/// AUTH-05 (D-2): refuse a credential kind `auth.route_policies` does not allow here. `actions` is `None` at the route stage, before the
+/// body is read, and the request's actions at the action stage. The refusal is the generic unauthenticated one and does not end the
+/// caller's login session: the cookie stays, because the session itself is fine.
+async fn enforce_route_policy(
+    w: &mut Response<impl AsyncWriteExt + Unpin>,
+    runtime: &server::Runtime,
+    session: Option<&auth::Session>,
+    route: admission::Route,
+    actions: Option<&[String]>,
+) -> bool {
+    let policies = &runtime.infrastructure.route_policies;
+    let allowed = match actions {
+        None => route_policy::allows_route(policies, session, route.key()),
+        Some(actions) => route_policy::allows_actions(policies, session, route.key(), actions),
+    };
+    if allowed {
+        return false;
+    }
+    let body = route_policy::refusal(&mut w.trace, runtime.options.developer_diagnostics);
+    w.clear_session = None;
+    reply(w, &body).await;
+    true
 }
 
 async fn reply_admission_outcome(
@@ -1675,7 +1703,10 @@ async fn serve_credentials<R: tokio::io::AsyncRead + Unpin>(
 // accept the same bearer at a raised floor, but that is a different grant;
 // it cannot authorize an earlier admitted execution or pinned connection.
 fn same_write_principal(original: &auth::Session, current: &auth::Session) -> bool {
-    original.actor_id == current.actor_id && original.actor_resource_id == current.actor_resource_id && original.durable == current.durable
+    original.actor_id == current.actor_id
+        && original.actor_resource_id == current.actor_resource_id
+        && original.durable == current.durable
+        && original.credential == current.credential
 }
 
 async fn recheck_execution_principal(
@@ -2724,6 +2755,15 @@ async fn serve_request(
         }
         if let Err(message) = spike_v5_sdk::public_catalog::projection_request(&body) {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", message)).await;
+        }
+    }
+    // AUTH-05 (D-2): a route policy that names actions needs the (REST-bound) request, and refuses before any rate budget is spent.
+    if route_policy::wants_actions(&runtime.infrastructure.route_policies, admission::Route::from_request(&path, &method).key()) {
+        let route = admission::Route::from_request(&path, &method);
+        if !(websocket && token.is_none())
+            && enforce_route_policy(&mut w, &runtime, session.as_ref(), route, Some(&route_policy::actions_of(&path, &body))).await
+        {
+            return;
         }
     }
     // SEC-12: policies that name actions or spend a cost budget need the request, so they are admitted after it is validated and

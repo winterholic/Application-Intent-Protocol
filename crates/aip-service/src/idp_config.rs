@@ -45,10 +45,18 @@ pub(crate) fn effective_fields(config: &Config, fields: &mut serde_json::Map<Str
     if !config.auth.issuers.is_empty() {
         fields.insert("auth.issuers.count".into(), serde_json::json!({"value": config.auth.issuers.len(), "source": "explicit"}));
     }
+    if !config.auth.route_policies.is_empty() {
+        fields.insert("auth.route_policies.count".into(), serde_json::json!({"value": config.auth.route_policies.len(), "source": "explicit"}));
+    }
 }
 
 /// The rules between sections. Each section's own shape is checked where it is parsed (`Config::validate_shape`, `AccountsConfig::check`).
-pub(crate) fn check(config: &Config) -> Result<(), &'static str> {
+pub(crate) fn check(config: &Config) -> Result<(), String> {
+    accounts_issuer_rules(config).map_err(str::to_owned)?;
+    route_policy_rules(config)
+}
+
+fn accounts_issuer_rules(config: &Config) -> Result<(), &'static str> {
     let Some(accounts) = &config.accounts else { return Ok(()) };
     let Some(issuer) = accounts.issuer.as_deref() else { return Ok(()) };
     if issuer == config.auth.issuer {
@@ -56,14 +64,47 @@ pub(crate) fn check(config: &Config) -> Result<(), &'static str> {
     }
     let entry = config.auth.issuers.iter().find(|entry| entry.issuer == issuer);
     match (accounts.session.mode, entry) {
-        (SessionMode::Token, None) => Err(
-            "accounts.issuer는 auth.issuers 한 항목의 issuer와 같아야 함: 그 항목의 jwks가 accounts.signing_key_file의 공개 키를 가진다",
-        ),
-        (SessionMode::Cookie, Some(_)) => Err(
-            "서버 세션 쿠키 모드는 access token을 만들지 않으므로 accounts.issuer는 auth.issuers의 issuer와 달라야 함: 이름공간으로만 쓴다",
-        ),
+        (SessionMode::Token, None) => {
+            Err("accounts.issuer는 auth.issuers 한 항목의 issuer와 같아야 함: 그 항목의 jwks가 accounts.signing_key_file의 공개 키를 가진다")
+        }
+        (SessionMode::Cookie, Some(_)) => {
+            Err("서버 세션 쿠키 모드는 access token을 만들지 않으므로 accounts.issuer는 auth.issuers의 issuer와 달라야 함: 이름공간으로만 쓴다")
+        }
         _ => Ok(()),
     }
+}
+
+/// `auth.route_policies`: the policies' own shape, then that every credential kind they name can exist in this configuration. A kind that
+/// can never authenticate a request would make a policy silently deny everyone, so it is refused at start instead.
+fn route_policy_rules(config: &Config) -> Result<(), String> {
+    use spike_v6_transport::route_policy::{ACCOUNT_KINDS, validate_policies};
+    validate_policies(&config.auth.route_policies)?;
+    let accounts = config.accounts.as_ref();
+    let token_mode = accounts.is_some_and(|accounts| accounts.session.mode == SessionMode::Token);
+    for policy in &config.auth.route_policies {
+        for kind in &policy.credentials {
+            let available = match kind.as_str() {
+                "accounts_session" => token_mode,
+                "accounts_cookie" => accounts.is_some_and(|accounts| accounts.session.mode == SessionMode::Cookie),
+                "api_key" => accounts.is_some_and(|accounts| accounts.api_keys.enabled),
+                name if ACCOUNT_KINDS.contains(&name) => false,
+                name if name == aip_auth::multi::DEFAULT_NAME => true,
+                // The entry that verifies the built-in accounts' own tokens is reached as `accounts_session`, never as an issuer name.
+                name => config
+                    .auth
+                    .issuers
+                    .iter()
+                    .any(|entry| entry.name == name && !(accounts_issuer_is_separate(config) && entry.issuer == accounts_issuer(config))),
+            };
+            if !available {
+                return Err(format!(
+                    "auth.route_policies `{}`: credentials `{kind}`는 이 설정에서 인증할 수 없음 (default, auth.issuers 이름, 또는 켜진 accounts_session·accounts_cookie·api_key)",
+                    policy.name
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The `iss` half of a principal an operator names with `--issuer`: an issuer name (`default` or an `auth.issuers[].name`) or its exact
@@ -139,6 +180,46 @@ mod tests {
         assert!(matches!(&config.auth.issuers[0].jwks, aip_auth::JwksSource::File { path } if path == std::path::Path::new("/srv/app/extra.json")));
     }
 
+    fn with_policies(accounts: Value, issuers: Value, policies: Value) -> Config {
+        let mut raw = json!({
+            "schema": "s",
+            "auth": {"issuer": "https://idp.example", "audience": "api", "jwks": {"kind": "file", "path": "j.json"}, "issuers": issuers, "route_policies": policies},
+        });
+        if !accounts.is_null() {
+            raw["accounts"] = accounts;
+        }
+        crate::parse_configuration(&raw.to_string()).expect("parses")
+    }
+
+    #[test]
+    fn route_policies_may_only_name_credential_kinds_that_can_exist() {
+        let policy = |credentials: Value| json!([{"name": "p", "routes": ["read"], "credentials": credentials}]);
+        let ok = |accounts: Value, issuers: Value, credentials: Value| check(&with_policies(accounts, issuers, policy(credentials)));
+        // `default` is always there; an extra issuer is named by its entry.
+        assert_eq!(ok(Value::Null, json!([]), json!(["default"])), Ok(()));
+        assert_eq!(ok(Value::Null, local_entry(), json!(["local"])), Ok(()));
+        assert!(ok(Value::Null, json!([]), json!(["local"])).is_err(), "an unknown issuer name would deny everyone");
+        // Built-in kinds need the feature that produces them.
+        assert!(ok(Value::Null, json!([]), json!(["accounts_session"])).is_err());
+        assert!(ok(Value::Null, json!([]), json!(["api_key"])).is_err());
+        assert_eq!(ok(TOKEN(), local_entry(), json!(["accounts_session"])), Ok(()));
+        assert!(ok(TOKEN(), local_entry(), json!(["accounts_cookie"])).is_err(), "token mode has no cookie session");
+        assert!(ok(TOKEN(), local_entry(), json!(["api_key"])).is_err(), "API keys are off by default");
+        let mut keys = TOKEN();
+        keys["api_keys"] = json!({"enabled": true});
+        assert_eq!(ok(keys, local_entry(), json!(["api_key", "default"])), Ok(()));
+        let cookie = json!({"actor": "Member", "session": {"mode": "cookie"}, "issuer": "https://accounts.example"});
+        assert_eq!(ok(cookie.clone(), json!([]), json!(["accounts_cookie"])), Ok(()));
+        assert!(ok(cookie, json!([]), json!(["accounts_session"])).is_err());
+        // The entry that only verifies the accounts' own tokens is never an issuer name a policy can allow: those tokens are `accounts_session`.
+        assert!(ok(TOKEN(), local_entry(), json!(["local"])).is_err());
+        // Shape errors come first and say what is wrong.
+        let bad = check(&with_policies(Value::Null, json!([]), json!([{"name": "p", "routes": ["nowhere"]}])));
+        assert!(bad.unwrap_err().contains("route classes"));
+        let anonymous = check(&with_policies(Value::Null, json!([]), json!([{"name": "p", "routes": ["read"], "anonymous": true}])));
+        assert!(anonymous.is_err(), "anonymous for everyone narrows nothing");
+    }
+
     #[test]
     fn the_effective_report_mentions_extra_issuers_only_when_there_are_some() {
         let mut fields = serde_json::Map::new();
@@ -146,6 +227,10 @@ mod tests {
         assert!(fields.is_empty());
         effective_fields(&config(TOKEN(), local_entry()), &mut fields);
         assert_eq!(fields["auth.issuers.count"], json!({"value": 1, "source": "explicit"}));
+        assert!(!fields.contains_key("auth.route_policies.count"));
+        let mut fields = serde_json::Map::new();
+        effective_fields(&with_policies(Value::Null, json!([]), json!([{"name": "p", "routes": ["read"]}])), &mut fields);
+        assert_eq!(fields["auth.route_policies.count"], json!({"value": 1, "source": "explicit"}));
         assert!(!Value::Object(fields.clone()).to_string().contains("accounts.example"), "no issuer value is copied into the report");
     }
 

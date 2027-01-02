@@ -177,6 +177,8 @@ pub struct Infrastructure {
     pub rate_limit: Option<aip_execution::rate_limit::Policy>,
     /// Operator-declared tenant, action, global and cost policies on top of `rate_limit` (SEC-12).
     pub rate_policies: Vec<crate::admission::RatePolicy>,
+    /// Which credential kinds may call which routes (`auth.route_policies`, AUTH-05). Empty: no route is narrowed.
+    pub route_policies: Vec<crate::route_policy::RoutePolicy>,
     pub mounts: Vec<crate::hosting::StaticMount>,
     pub file_mounts: Vec<crate::hosting::ManagedFileMount>,
     /// Explicit bounded browser multipart/form-data encoding for /files/put.
@@ -265,6 +267,7 @@ impl Default for Infrastructure {
             db_pool: crate::pool::PoolOptions::default(),
             rate_limit: None,
             rate_policies: Vec::new(),
+            route_policies: Vec::new(),
             mounts: Vec::new(),
             file_mounts: Vec::new(),
             multipart_file_ingress: false,
@@ -355,6 +358,8 @@ impl Infrastructure {
             policy.validate().map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
         }
         crate::admission::validate_policies(&self.rate_policies).map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
+        crate::route_policy::validate_policies(&self.route_policies)
+            .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
         crate::rest_transport::validate_routes(&self.rest_routes)
             .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
         if !self.rest_routes.is_empty()

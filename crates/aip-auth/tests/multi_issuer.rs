@@ -72,6 +72,7 @@ async fn fixture(staff_skew: u32) -> Fixture {
             entry("staff", STAFF, Audience::Many(vec!["staff-api".into(), "staff-mobile".into()]), &staff.path, staff_skew),
             entry("partner", PARTNER, Audience::One("partner-api".into()), &partner.path, 0),
         ],
+        route_policies: Vec::new(),
     };
     let auth = AuthenticatorImpl::new(config, "host=unused".into(), "aip_example".into()).await.expect("verifier");
     Fixture { _dir: dir, primary, staff, partner, auth }
@@ -107,15 +108,33 @@ async fn a_token_is_verified_by_the_issuer_it_names_and_only_with_that_issuers_k
     assert_eq!(pairs.iter().collect::<std::collections::HashSet<_>>().len(), 3);
 
     // A key of another provider never verifies a token that names this issuer, even under the same kid.
-    assert_eq!(cause(verified(sign(&f.partner.key, "k1", claims(STAFF, "staff-api", "alice"))).await.expect_err("foreign key")), "auth.bad_signature");
-    assert_eq!(cause(verified(sign(&f.staff.key, "k1", claims(PARTNER, "partner-api", "alice"))).await.expect_err("foreign key")), "auth.bad_signature");
-    assert_eq!(cause(verified(sign(&f.primary.key, "k1", claims(STAFF, "staff-api", "alice"))).await.expect_err("foreign key")), "auth.bad_signature");
+    assert_eq!(
+        cause(verified(sign(&f.partner.key, "k1", claims(STAFF, "staff-api", "alice"))).await.expect_err("foreign key")),
+        "auth.bad_signature"
+    );
+    assert_eq!(
+        cause(verified(sign(&f.staff.key, "k1", claims(PARTNER, "partner-api", "alice"))).await.expect_err("foreign key")),
+        "auth.bad_signature"
+    );
+    assert_eq!(
+        cause(verified(sign(&f.primary.key, "k1", claims(STAFF, "staff-api", "alice"))).await.expect_err("foreign key")),
+        "auth.bad_signature"
+    );
     // Right key, but `iss` claims another issuer: the chosen issuer's key set refuses it.
     assert_eq!(cause(verified(sign(&f.staff.key, "k1", claims(PARTNER, "partner-api", "alice"))).await.expect_err("mixed")), "auth.bad_signature");
     // The audience is the issuer's own: another issuer's audience does not carry over, for any issuer.
-    assert_eq!(cause(verified(sign(&f.staff.key, "k1", claims(STAFF, "partner-api", "alice"))).await.expect_err("audience")), "auth.audience_mismatch");
-    assert_eq!(cause(verified(sign(&f.partner.key, "k1", claims(PARTNER, "staff-api", "alice"))).await.expect_err("audience")), "auth.audience_mismatch");
-    assert_eq!(cause(verified(sign(&f.primary.key, "k1", claims(PRIMARY, "staff-api", "alice"))).await.expect_err("audience")), "auth.audience_mismatch");
+    assert_eq!(
+        cause(verified(sign(&f.staff.key, "k1", claims(STAFF, "partner-api", "alice"))).await.expect_err("audience")),
+        "auth.audience_mismatch"
+    );
+    assert_eq!(
+        cause(verified(sign(&f.partner.key, "k1", claims(PARTNER, "staff-api", "alice"))).await.expect_err("audience")),
+        "auth.audience_mismatch"
+    );
+    assert_eq!(
+        cause(verified(sign(&f.primary.key, "k1", claims(PRIMARY, "staff-api", "alice"))).await.expect_err("audience")),
+        "auth.audience_mismatch"
+    );
     // A kid the named issuer does not have is unknown there, whatever other key sets hold.
     assert_eq!(cause(verified(sign(&f.staff.key, "other", claims(STAFF, "staff-api", "alice"))).await.expect_err("kid")), "auth.unknown_kid");
 }
@@ -142,6 +161,7 @@ async fn an_unknown_issuer_is_refused_the_way_a_single_issuer_service_refuses_it
         jwks: JwksSource::File { path: only.path.clone() },
         provisioning: Default::default(),
         issuers: Vec::new(),
+        route_policies: Vec::new(),
     };
     let single = AuthenticatorImpl::new(config, "host=unused".into(), "aip_example".into()).await.expect("verifier");
     let token = sign(&only.key, "k1", claims("https://nobody.example", "primary-api", "alice"));
@@ -199,6 +219,7 @@ async fn the_shape_of_auth_issuers_is_checked_before_anything_is_read() {
         jwks: JwksSource::File { path: base.path.clone() },
         provisioning: Default::default(),
         issuers,
+        route_policies: Vec::new(),
     };
     let good = |name: &str, issuer: &str| entry(name, issuer, Audience::One("a".into()), &other.path, 0);
     assert!(make(vec![good("staff", STAFF)]).validate_shape().is_ok());
@@ -260,6 +281,7 @@ async fn a_second_issuer_whose_keys_cannot_be_read_stops_the_start() {
         jwks: JwksSource::File { path: base.path.clone() },
         provisioning: Default::default(),
         issuers: vec![entry("staff", STAFF, Audience::One("a".into()), &dir.path().join("missing.json"), 0)],
+        route_policies: Vec::new(),
     };
     let failure = AuthenticatorImpl::new_explained(config, "host=unused".into(), "aip_example".into()).await.err().expect("refused");
     assert!(failure.reason.contains("jwks.path"), "{}", failure.reason);

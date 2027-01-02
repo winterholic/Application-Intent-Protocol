@@ -39,6 +39,9 @@ pub struct Config {
     /// More identity providers next to the one above (`auth.issuers`, see [`multi`]). Omitted: the single issuer above, exactly as before.
     #[serde(default)]
     pub issuers: Vec<multi::IssuerConfig>,
+    /// Which credential kinds may call which routes (`auth.route_policies`, see `spike_v6_transport::route_policy`). Omitted: none narrowed.
+    #[serde(default)]
+    pub route_policies: Vec<spike_v6_transport::route_policy::RoutePolicy>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -648,12 +651,15 @@ pub(crate) fn validate_issuer_parts(issuer: &str, audiences: &[&str], jwks: &Jwk
         }
         _ => {}
     }
-Ok(())
+    Ok(())
 }
 
 /// The first key set of one issuer. A provider whose keys cannot be read at start stops the start, for every issuer alike: serving
 /// with an issuer that can verify nothing would only turn its users away later and less visibly.
-async fn load_initial_keys(jwks: &JwksSource, http: &reqwest::Client) -> Result<(HashMap<String, Arc<DecodingKey>>, Option<FileStamp>), ConfigFailure> {
+async fn load_initial_keys(
+    jwks: &JwksSource,
+    http: &reqwest::Client,
+) -> Result<(HashMap<String, Arc<DecodingKey>>, Option<FileStamp>), ConfigFailure> {
     let loaded = match jwks {
         JwksSource::File { path } => read_stamped_jwks(path).await.map(|(bytes, stamp)| (bytes, Some(stamp))),
         JwksSource::Https { .. } => read_jwks(jwks, http).await.map(|bytes| (bytes, None)),
@@ -1148,9 +1154,12 @@ impl AuthenticatorImpl {
             issued_at: claims.issued_at,
             min_iat,
         };
+        // The kind of credential is the configured name of the issuer the token named; the built-in accounts' own credentials override it.
+        let credential = self.issuer_name(&claims.issuer).map(str::to_owned);
         spike_v6_transport::auth::Session::new_durable(grant, claims.expires_at)
             .map(|mut session| {
                 session.actor_resource_id = public_id;
+                session.credential = credential;
                 session
             })
             .map_err(|error| match error {
@@ -1495,6 +1504,7 @@ mod tests {
             jwks: JwksSource::Https { url: format!("https://localhost:{port}/keys") },
             provisioning: Default::default(),
             issuers: Vec::new(),
+            route_policies: Vec::new(),
         };
 
         let env_lookup = |name: &str| if name == "SSL_CERT_FILE" { Some(ca_path.clone()) } else { None };
@@ -1525,6 +1535,7 @@ mod tests {
                 jwks: JwksSource::Https { url: format!("https://localhost:{port}/keys") },
                 provisioning: Default::default(),
                 issuers: Vec::new(),
+                route_policies: Vec::new(),
             };
             let env_lookup = |name: &str| if name == "AIP_AUTH_CA_PEM" { Some(ca_path.clone()) } else { None };
             let auth = AuthenticatorImpl::new_explained_with_lookup(config, "host=unused".into(), "aip_app".into(), &env_lookup)
@@ -1543,6 +1554,7 @@ mod tests {
                 jwks: JwksSource::Https { url: format!("https://localhost:{port}/keys") },
                 provisioning: Default::default(),
                 issuers: Vec::new(),
+                route_policies: Vec::new(),
             };
             let env_lookup = |name: &str| match name {
                 "SSL_CERT_FILE" => Some(ca_path.clone()),
@@ -1565,6 +1577,7 @@ mod tests {
                 jwks: JwksSource::Https { url: format!("https://localhost:{port}/keys") },
                 provisioning: Default::default(),
                 issuers: Vec::new(),
+                route_policies: Vec::new(),
             };
             let no_env = |_: &str| None;
             let err = AuthenticatorImpl::new_explained_with_lookup(config, "host=unused".into(), "aip_app".into(), &no_env)
@@ -1584,6 +1597,7 @@ mod tests {
                 jwks: JwksSource::Https { url: format!("https://localhost:{port}/keys") },
                 provisioning: Default::default(),
                 issuers: Vec::new(),
+                route_policies: Vec::new(),
             };
             let bad_path_env = |name: &str| if name == "SSL_CERT_FILE" { Some("/nonexistent/invalid-ca.pem".into()) } else { None };
             let err = AuthenticatorImpl::new_explained_with_lookup(config, "host=unused".into(), "aip_app".into(), &bad_path_env)
@@ -1603,6 +1617,7 @@ mod tests {
                 jwks: JwksSource::Https { url: format!("https://127.0.0.1:{port}/keys") },
                 provisioning: Default::default(),
                 issuers: Vec::new(),
+                route_policies: Vec::new(),
             };
             let env_lookup = |name: &str| if name == "SSL_CERT_FILE" { Some(ca_path.clone()) } else { None };
             let err = AuthenticatorImpl::new_explained_with_lookup(config, "host=unused".into(), "aip_app".into(), &env_lookup)
@@ -1615,7 +1630,14 @@ mod tests {
     }
 
     async fn explain(issuer: &str, audience: &str, jwks: JwksSource) -> ConfigFailure {
-        let config = Config { issuer: issuer.into(), audience: audience.into(), jwks, provisioning: Default::default(), issuers: Vec::new() };
+        let config = Config {
+            issuer: issuer.into(),
+            audience: audience.into(),
+            jwks,
+            provisioning: Default::default(),
+            issuers: Vec::new(),
+            route_policies: Vec::new(),
+        };
         AuthenticatorImpl::new_explained(config, "host=x".into(), "aip_app".into()).await.err().expect("configuration must be rejected")
     }
 
@@ -1631,6 +1653,7 @@ mod tests {
             jwks: JwksSource::File { path: jwks },
             provisioning: Default::default(),
             issuers: Vec::new(),
+            route_policies: Vec::new(),
         };
         // A deliberately unusable independent connection string proves that
         // this path does not open a second connection.
@@ -1666,6 +1689,7 @@ mod tests {
             jwks: JwksSource::File { path: jwks },
             provisioning: Default::default(),
             issuers: Vec::new(),
+            route_policies: Vec::new(),
         };
         let mut auth = AuthenticatorImpl::new(config, "host=unused".into(), "aip_app".into()).await.expect("fixture operation");
         let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.expect("fixture operation");
@@ -1718,6 +1742,7 @@ mod tests {
             jwks: JwksSource::File { path: "/nonexistent/jwks.json".into() },
             provisioning: ProvisioningConfig { enabled: true, ..Default::default() },
             issuers: Vec::new(),
+            route_policies: Vec::new(),
         };
         assert!(config.validate_shape().is_ok());
         config.provisioning.username_claim.clear();

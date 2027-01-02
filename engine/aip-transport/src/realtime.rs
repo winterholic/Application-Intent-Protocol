@@ -503,6 +503,10 @@ pub(crate) async fn admit_browser_session(
     let provider = runtime.authenticator.as_ref().ok_or("WIRE.UNAUTHENTICATED")?;
     match tokio::time::timeout(crate::server::DB_PREFLIGHT_TIMEOUT, provider.verify_session(token)).await {
         Ok(Ok(session)) if session.remaining_ms() > 0 && session.durable.is_some() => {
+            // AUTH-05 (D-2): a browser socket authenticates in its first frame, so its route policy is decided here, with the verified session.
+            if !crate::route_policy::allows_route(&runtime.infrastructure.route_policies, Some(&session), crate::admission::Route::Realtime.key()) {
+                return Err("WIRE.UNAUTHENTICATED");
+            }
             if let Some(admission) = runtime.admission.as_ref() {
                 let principal = crate::admission::principal(Some(&session));
                 match admission

@@ -168,6 +168,7 @@ PostgreSQL 읽기의 선언 기한이 2초 이하이면 해당 읽기 트랜잭�
 | `auth.claims_invalid`, `auth.claim_missing`, `auth.not_yet_valid` | `sub`·`iat`·`exp`가 프로필 밖이거나(수명 1~900초, `iat`가 미래) 필수 claim이 없거나 `nbf`가 미래다 | 발급 쪽 claim과 시계 |
 | `auth.malformed` | JWT 모양이 아니다(빈 값, 크기 초과, 헤더 해독 불가) | 호출하는 쪽이 `Bearer` 뒤에 토큰만 보내는지 |
 | `auth.expired` | 토큰이 만료됐다(응답은 `WIRE.TOKEN_EXPIRED`) | 새 토큰 |
+| `auth.credential_not_allowed` | 토큰은 올바르거나 없는데, 이 경로의 `auth.route_policies`가 그 credential 종류(또는 credential 없음)를 허용하지 않는다. 호출자에게는 위와 같은 `WIRE.UNAUTHENTICATED`이고 어떤 종류가 허용되는지 알려 주지 않는다 | `auth.route_policies`의 `credentials`·`anonymous`, [IDP-RUNBOOK](IDP-RUNBOOK.md#경로별-credential-정책-authroute_policies) |
 | `auth.email_unverified`, `auth.provision_claims` | 자동 provisioning을 켠 서비스에서 `email_verified`가 true가 아니거나 username·email claim이 없거나 모양이 틀리다 | IdP claim 설정 |
 
 **바인딩되지 않은 subject는 `/capabilities`도 거절한다.** 의도된 동작이다. AIP는 서명이 맞는 토큰만으로 호출자를 정하지 않고 서버 DB의 `bind`가 정한 actor로만 호출자를 정한다(토큰의 role이나 actor id는 권한이 아니다). 그래서 `bind`하기 전의 사용자는 `/read`·`/apply`·`/capabilities` 어디서든 `WIRE.UNAUTHENTICATED`이고, 서명이 맞다고 익명으로 낮춰 주지도 않는다. 토큰이 없는 `/capabilities`는 별개의 거절이다("capability 탐색은 검증된 세션이 필요함"): 이 경로는 익명을 받지 않는다. 가입 직후 사용자의 첫 호출이 실패한다면 먼저 `bind`했는지, 앱이 가입 시 `bind`를 부르는지(또는 `auth.provisioning`을 쓰는지)를 확인한다.

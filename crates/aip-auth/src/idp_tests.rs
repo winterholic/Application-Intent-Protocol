@@ -120,6 +120,7 @@ impl Idp {
             jwks: JwksSource::Https { url: jwks_url.into() },
             provisioning: Default::default(),
             issuers: Vec::new(),
+            route_policies: Vec::new(),
         };
         let http = self.client();
         let document = read_jwks(&config.jwks, &http).await.expect("initial JWKS fetch");
@@ -330,6 +331,7 @@ async fn file_auth(path: &std::path::Path, document: &[u8]) -> AuthenticatorImpl
             jwks: JwksSource::File { path: path.to_owned() },
             provisioning: Default::default(),
             issuers: Vec::new(),
+            route_policies: Vec::new(),
         },
         db_url: "host=unused".into(),
         schema: "aip_app".into(),
