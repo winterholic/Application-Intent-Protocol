@@ -1,0 +1,12 @@
+# Independent owned relation, note and settings consumer — 2027-01-02
+
+Exact independent neutral declaration and native test `65206a217c360ad8530617461b91266e7460a478`, tree `78c86b0b29f04bbecea4485fd8c71be2154100dd`, source-only from ffc547. Actual compiler workers=false executionDigest `7519812b5d8ffd30e99ac0d58ffa9a35b0b0a10c19361bccaedc521cb9d71d8e`, verified runtime source content6a4593. Existing workshop fixture unchanged. New declaration independent conservation/watch/notes rather than historical app model or UI. Real SDK request observer forwards actual fetch unchanged, no fake network results.
+
+Actual native4/4 both safe/decimal, zero fail/skip:
+- Owned filtered selection toggle/add/remove and no-op, same-key replay, no write for missing/hidden target, owner note actual create/edit/destroy, foreign denied, typed parent/owner link and exact SQL/sequence snapshot. Invisible refs specifically MISSING_TARGET (not visible policy FORBIDDEN), actual ordinary read/write contract preserved.
+- Existing neutral workshop fresh selected-instrument reconciliation with stale local state, actual direct atomic patch/delta HTTP, invalid visible choice rollback, real failed-read no write, scope guard and unrelated owner unchanged. Generated Python read verification.
+- Actual raw libfile_05bbf3236a048191827a4c0569aeaa44, combined libfile_032659efcf748191a7bfacb7f80ec45b SHA256 `e06803dd8b41e4398834bbfc73a62b2a43a84f79a2f4f1e79eebf13bc8dfc0e2`, stopped owned47MB PG removed no residual schemas libfile_fd6ea218123881918c54683c7c948123.
+
+Actual existing golden unblessed before4/4 libfile_a29a2b197380819189b160a9090662f0, three official generators, all183 prior entries in each corpus exact unchanged, 35 other unpinned generated keys intentionally not added. Exact sole new fixture key additions 9+4+21 lines, patch libfile_bec6312aa6d481919d431edd11a56584 SHA256 `5c62c6ff6076001ed8518d59504d8318849dac9826269b7ed3ed4259b9205892`, key data libfile_f5af4cf856a88191adb67d9fb61df756; exact golden blobs f4c5d440c82721d8abe18b4e9a55cf6893edcea9,1437dee58a26c872f627ef0bb5357c1377c1afcf,f5a332a46420fd8f768b9d419f9ac0c1bd201042. After exact unblessed4/4 libfile_e03ef50bd1288191b560de78c71992b2.
+
+Independent generic native foundation only, not FaceReview UI adapter/action/withdrawal/session/worker behavior or browser equivalence. Historical active FaceReview gates remain unchanged; no source-specific role/Mongo/host behavior copied, no selector removal or new public authority. CLEAN-02 remains IN_PROGRESS; no release acceptance or new DONE.

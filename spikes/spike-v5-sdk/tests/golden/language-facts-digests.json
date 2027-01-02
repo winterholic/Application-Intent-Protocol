@@ -411,6 +411,10 @@
     "executionDigest": "80e7878bc300919a63ba19bf0194c19ca9dd0ea5c3dcb7a934f8aa7828fdb5de",
     "sourceSha256": "25cfded58535e7b6f2b65701e6758f4ee1594de13b60631f7b174cc0f15b564a"
   },
+  "product/tests/fixtures/ordinary-conservation-watch-notes/app.aip": {
+    "executionDigest": "7519812b5d8ffd30e99ac0d58ffa9a35b0b0a10c19361bccaedc521cb9d71d8e",
+    "sourceSha256": "8ad4f1103dd8ee9aa55baccb92b55f7e1418c8fdcddc90c85bf2b34113fec15b"
+  },
   "product/tests/fixtures/ordinary-counter-int8/app.aip": {
     "executionDigest": "5e94f571fe7f3637db00b60df0636cf90630d5f34ff5e638c937921a7e2e4d06",
     "sourceSha256": "b12604a8e7c50f99371510c68b00ad5cbda26046176b870964b62e4cf266aa36"
