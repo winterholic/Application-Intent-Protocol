@@ -126,7 +126,10 @@ pub fn render_markdown() -> String {
 pub const BLOCK_KEYS: &[(&str, &[&str])] = &[
     ("선언", &["enum", "actor", "predicate", "access", "limit", "budget", "resource", "operation"]),
     ("resource", &["fields", "rows", "field", "expose", "aggregate", "transition", "unique", "check", "invariant", "extension", "docs"]),
-    ("expose read", &["select", "refIds", "report", "reportSum", "window", "relationFilter", "relationSort", "filter", "sort", "traverse", "budget"]),
+    (
+        "expose read",
+        &["select", "refIds", "report", "reportSum", "reportFilter", "window", "relationFilter", "relationSort", "filter", "sort", "traverse", "budget"],
+    ),
     ("budget", &["rows", "depth", "deadline", "cost", "offset", "cursor", "nullableCursor", "booleanFilter", "windowRows"]),
     ("traverse", &["select", "sort", "limit"]),
     ("aggregate", &["input", "source", "sourceAccess", "groupKey", "where", "callerFilter", "rowOutput", "release"]),
