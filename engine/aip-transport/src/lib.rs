@@ -1624,17 +1624,14 @@ async fn serve_credentials<R: tokio::io::AsyncRead + Unpin>(
     reply_with_status(w, credential_auth::status_line(reply.status), &reply.body.to_string(), &extra).await;
 }
 
-// Revalidation must bind the actual resource identity and durable subject,
-// not only the numeric actor surrogate. A changed grant cannot settle or replay
-// an earlier invocation under a different identity.
+// Revalidation binds the actual actor resource and the complete captured
+// durable grant, including its revocation floor. A fresh verification may
+// accept the same bearer at a raised floor, but that is a different grant;
+// it cannot authorize an earlier admitted execution or pinned connection.
 fn same_write_principal(original: &auth::Session, current: &auth::Session) -> bool {
     original.actor_id == current.actor_id
         && original.actor_resource_id == current.actor_resource_id
-        && match (&original.durable, &current.durable) {
-            (None, None) => true,
-            (Some(a), Some(b)) => a.issuer == b.issuer && a.subject == b.subject && a.actor_id == b.actor_id && a.issued_at == b.issued_at,
-            _ => false,
-        }
+        && original.durable == current.durable
 }
 
 async fn recheck_execution_principal(
@@ -3846,6 +3843,12 @@ mod relational_write_principal_tests {
         assert!(!same_write_principal(&original, &same));
         same.durable = Some(auth::DurablePrincipal { issued_at: 11, ..grant("one") });
         assert!(!same_write_principal(&original, &same));
+        // The token's iat remains valid at the new floor, but the captured
+        // grant is no longer the one that admitted this request.
+        same.durable = Some(auth::DurablePrincipal { min_iat: 1, ..grant("one") });
+        assert!(same.durable.as_ref().unwrap().valid_shape());
+        assert!(!same_write_principal(&original, &same));
+        assert!(!same_write_principal(&same, &original));
         same.durable = Some(auth::DurablePrincipal { issuer: "another".into(), ..grant("one") });
         assert!(!same_write_principal(&original, &same));
         same.durable = None;
