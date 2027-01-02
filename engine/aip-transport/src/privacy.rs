@@ -384,6 +384,7 @@ pub async fn issue(db: &mut Client, infra: &str, cfg: &PurposeConfig, actor_id: 
     let subject = subject_of(actor_id);
     let target_digest = digest(&["target", purpose, &target]);
     let mut tx = db.transaction().await.map_err(db_error)?;
+    lock_open_account(&tx, infra, actor_id).await?;
     let owner = tx
         .query_opt(&format!("SELECT actor_id FROM {infra}.aip_account_contacts WHERE purpose=$1 AND target_digest=$2"), &[&purpose, &target_digest])
         .await
@@ -465,6 +466,7 @@ pub async fn redeem(db: &mut Client, infra: &str, cfg: &PurposeConfig, actor_id:
     let subject = subject_of(actor_id);
     let target_digest = digest(&["target", purpose, &target]);
     let tx = db.transaction().await.map_err(db_error)?;
+    lock_open_account(&tx, infra, actor_id).await?;
     let row = tx
         .query_opt(
             &format!(
@@ -541,6 +543,63 @@ pub async fn redeem(db: &mut Client, infra: &str, cfg: &PurposeConfig, actor_id:
 
 pub const STATES: [&str; 4] = ["PENDING", "ACTIVE", "SUSPENDED", "CLOSED"];
 
+/// The state row may not exist yet. Serialize lifecycle changes and privacy
+/// mutations on this deployment+actor, even for that first state insertion.
+/// A hash collision only serializes unrelated actors; it never changes a
+/// state or grants authority. Always take this before account/principal rows.
+async fn lock_account(tx: &tokio_postgres::Transaction<'_>, infra: &str, actor_id: i64) -> R<()> {
+    let key = format!("{infra}.aip_account_state:{actor_id}");
+    tx.query_one("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", &[&key]).await.map_err(db_error)?;
+    Ok(())
+}
+
+async fn lock_open_account(tx: &tokio_postgres::Transaction<'_>, infra: &str, actor_id: i64) -> R<()> {
+    lock_account(tx, infra, actor_id).await?;
+    let state = tx
+        .query_opt(&format!("SELECT state FROM {infra}.aip_account_state WHERE actor_id=$1"), &[&actor_id])
+        .await
+        .map_err(db_error)?;
+    if state.is_some_and(|row| row.get::<_, String>(0) == "CLOSED") {
+        return Err("WIRE.UNAUTHENTICATED");
+    }
+    Ok(())
+}
+
+/// Disable every currently bound principal in the existing lifecycle model.
+/// Their ordinary native write and durable grant checks take FOR SHARE on
+/// these rows, so those transactions commit before closure or refuse after it.
+async fn disable_principals(tx: &tokio_postgres::Transaction<'_>, schema: &str, actor_id: i64) -> R<()> {
+    tx.execute(
+        &format!("UPDATE {schema}.aip_principals SET enabled=false, min_iat=GREATEST(min_iat, floor(extract(epoch FROM clock_timestamp()))::bigint+1) WHERE actor_id=$1"),
+        &[&actor_id],
+    )
+    .await
+    .map_err(db_error)?;
+    Ok(())
+}
+
+/// Caller holds the account lock. Closing again is safe, including the
+/// operator retry of requests persisted by older versions.
+async fn close_for_erase(tx: &tokio_postgres::Transaction<'_>, schema: &str, infra: &str, actor_id: i64) -> R<()> {
+    let state = tx
+        .query_opt(&format!("SELECT state FROM {infra}.aip_account_state WHERE actor_id=$1"), &[&actor_id])
+        .await
+        .map_err(db_error)?;
+    if state.is_some_and(|row| row.get::<_, String>(0) == "CLOSED") {
+        // Repeating an existing closure does not raise the floor again. A
+        // principal newly enabled outside this lifecycle is still disabled.
+        tx.execute(
+            &format!("UPDATE {schema}.aip_principals SET enabled=false, min_iat=GREATEST(min_iat, floor(extract(epoch FROM clock_timestamp()))::bigint+1) WHERE actor_id=$1 AND enabled"),
+            &[&actor_id],
+        )
+        .await
+        .map_err(db_error)?;
+        return Ok(());
+    }
+    disable_principals(tx, schema, actor_id).await?;
+    transition_in(tx, infra, actor_id, "CLOSED", "erased", None).await
+}
+
 /// Moves an account to `to` and records the event. With `only_from`, a different current state is left alone. CLOSED is final.
 async fn transition_in(db: &impl GenericClient, infra: &str, actor_id: i64, to: &str, reason: &str, only_from: Option<&str>) -> R<()> {
     let current: Option<String> = db
@@ -579,6 +638,7 @@ pub async fn set_account_state(db: &mut Client, schema: &str, infra: &str, actor
         return Err("invalid account state request".into());
     }
     let tx = db.transaction().await.map_err(|e| e.to_string())?;
+    lock_account(&tx, infra, actor_id).await.map_err(str::to_string)?;
     let current: Option<String> = tx
         .query_opt(&format!("SELECT state FROM {infra}.aip_account_state WHERE actor_id=$1 FOR UPDATE"), &[&actor_id])
         .await
@@ -590,12 +650,7 @@ pub async fn set_account_state(db: &mut Client, schema: &str, infra: &str, actor
     transition_in(&tx, infra, actor_id, to, reason, None).await.map_err(str::to_string)?;
     match to {
         "SUSPENDED" | "CLOSED" => {
-            tx.execute(
-                &format!("UPDATE {schema}.aip_principals SET enabled=false, min_iat=GREATEST(min_iat, floor(extract(epoch FROM clock_timestamp()))::bigint+1) WHERE actor_id=$1"),
-                &[&actor_id],
-            )
-            .await
-            .map_err(|e| e.to_string())?;
+            disable_principals(&tx, schema, actor_id).await.map_err(str::to_string)?;
         }
         "ACTIVE" if current.as_deref() == Some("SUSPENDED") => {
             tx.execute(&format!("UPDATE {schema}.aip_principals SET enabled=true WHERE actor_id=$1"), &[&actor_id])
@@ -799,11 +854,30 @@ fn erase_targets(config: &PrivacyConfig, scope: Option<(&crate::tenancy::Model, 
     t
 }
 
-/// Records an erase request and its targets. At most one request per account is open; asking again returns it.
+/// Record the request, all targets and irrevocable logical account closure
+/// in one transaction. Physical deletion follows separately. A concurrent
+/// already-admitted repeat observes the same request, even if it just finished.
 pub async fn request_erase(db: &mut Client, ctx: &EraseContext<'_>, actor_id: i64, owner: &str) -> R<i64> {
     let infra = ctx.infra;
+    let tx = db.transaction().await.map_err(db_error)?;
+    lock_account(&tx, infra, actor_id).await?;
+    if let Some(existing) = tx
+        .query_opt(
+            &format!("SELECT id FROM {infra}.aip_erase_requests WHERE actor_id=$1 ORDER BY id DESC LIMIT 1"),
+            &[&actor_id],
+        )
+        .await
+        .map_err(db_error)?
+    {
+        close_for_erase(&tx, ctx.schema, infra, actor_id).await?;
+        tx.commit().await.map_err(db_error)?;
+        return Ok(existing.get(0));
+    }
+    close_for_erase(&tx, ctx.schema, infra, actor_id).await?;
+    // Membership enumeration follows the principal fence, so an admitted
+    // native mutation of this actor has committed before this snapshot.
     let tenants: Vec<String> = match ctx.tenancy {
-        Some(model) => crate::tenancy::member_tenants(model, db, ctx.schema, ctx.actor_ref)
+        Some(model) => crate::tenancy::member_tenants_in(model, &tx, ctx.schema, ctx.actor_ref)
             .await
             .map_err(db_error)?
             .into_iter()
@@ -811,15 +885,6 @@ pub async fn request_erase(db: &mut Client, ctx: &EraseContext<'_>, actor_id: i6
             .collect(),
         None => Vec::new(),
     };
-    let tx = db.transaction().await.map_err(db_error)?;
-    if let Some(open) = tx
-        .query_opt(&format!("SELECT id FROM {infra}.aip_erase_requests WHERE actor_id=$1 AND completed_at IS NULL"), &[&actor_id])
-        .await
-        .map_err(db_error)?
-    {
-        tx.commit().await.map_err(db_error)?;
-        return Ok(open.get(0));
-    }
     let id: i64 = tx
         .query_one(&format!("INSERT INTO {infra}.aip_erase_requests(actor_id, owner) VALUES($1,$2) RETURNING id"), &[&actor_id, &owner])
         .await
@@ -848,6 +913,14 @@ pub async fn run_erase(db: &mut Client, ctx: &EraseContext<'_>, request_id: i64)
         .map_err(db_error)?
         .ok_or("WIRE.NOT_FOUND")?;
     let (actor_id, owner): (i64, String) = (request.get(0), request.get(1));
+    // Also fence an open request created by an older binary before retrying
+    // any remaining physical target. Already-DONE target receipts stay intact.
+    {
+        let tx = db.transaction().await.map_err(db_error)?;
+        lock_account(&tx, infra, actor_id).await?;
+        close_for_erase(&tx, ctx.schema, infra, actor_id).await?;
+        tx.commit().await.map_err(db_error)?;
+    }
     let targets: Vec<String> = db
         .query(&format!("SELECT target FROM {infra}.aip_erase_targets WHERE request_id=$1 AND state<>'DONE' ORDER BY ord"), &[&request_id])
         .await
@@ -1184,13 +1257,8 @@ async fn erase_target_in(
             None
         }
         "account" => {
-            tx.execute(
-                &format!("UPDATE {schema}.aip_principals SET enabled=false, min_iat=GREATEST(min_iat, floor(extract(epoch FROM clock_timestamp()))::bigint+1) WHERE actor_id=$1"),
-                &[&actor_id],
-            )
-            .await
-            .map_err(db_error)?;
-            transition_in(&tx, infra, actor_id, "CLOSED", "erased", None).await?;
+            lock_account(&tx, infra, actor_id).await?;
+            close_for_erase(&tx, schema, infra, actor_id).await?;
             None
         }
         _ => return Err("WIRE.ERASE_TARGET_UNKNOWN"),
@@ -1333,12 +1401,15 @@ impl Handler<'_> {
                 if !c.purposes.get(purpose).is_some_and(|p| p.versions.iter().any(|v| v == version)) {
                     return Err("WIRE.BAD_REQUEST");
                 }
-                db.execute(
+                let tx = db.transaction().await.map_err(db_error)?;
+                lock_open_account(&tx, infra, self.actor_id).await?;
+                tx.execute(
                     &format!("INSERT INTO {infra}.aip_consent_events(actor_id,purpose,version,action) VALUES($1,$2,$3,$4)"),
                     &[&self.actor_id, &purpose, &version, &action],
                 )
                 .await
                 .map_err(db_error)?;
+                tx.commit().await.map_err(db_error)?;
                 Ok(json!({"ok": true, "purpose": purpose, "version": version, "given": action == "GIVE"}))
             }
             "/privacy/export" => {
@@ -1364,7 +1435,9 @@ impl Handler<'_> {
                 }
                 let id = uuid::Uuid::new_v4().to_string();
                 let ttl = f64::from(e.ttl_secs);
-                let row = db
+                let tx = db.transaction().await.map_err(db_error)?;
+                lock_open_account(&tx, infra, self.actor_id).await?;
+                let row = tx
                     .query_one(
                         &format!(
                             "INSERT INTO {infra}.aip_privacy_exports(id,actor_id,expires_at,content,bytes) VALUES($1::text::uuid,$2,clock_timestamp()+make_interval(secs=>$3),$4,$5) RETURNING expires_at::text"
@@ -1373,6 +1446,7 @@ impl Handler<'_> {
                     )
                     .await
                     .map_err(db_error)?;
+                tx.commit().await.map_err(db_error)?;
                 Ok(json!({"ok": true, "id": id, "expiresAt": row.get::<_, String>(0), "bytes": text.len()}))
             }
             "/privacy/export/get" => {
