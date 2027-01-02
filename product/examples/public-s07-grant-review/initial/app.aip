@@ -20,13 +20,13 @@ resource GrantApplication {
   from firstComplete = false
   allow firstReviewer = actor
   to firstComplete = true, completedReviews = completedReviews + 1, confirmed = secondComplete
-  create GrantReview { application = this.id, step = "first", reviewer = firstReviewer, completionOrder = completedReviews }
+  create GrantReview { application = this.id; step = "first"; reviewer = firstReviewer; completionOrder = completedReviews }
  }
  transition completeSecond {
   from secondComplete = false
   allow secondReviewer = actor
   to secondComplete = true, completedReviews = completedReviews + 1, confirmed = firstComplete
-  create GrantReview { application = this.id, step = "second", reviewer = secondReviewer, completionOrder = completedReviews }
+  create GrantReview { application = this.id; step = "second"; reviewer = secondReviewer; completionOrder = completedReviews }
  }
  expose apply completeFirst { target id; bulk maxRows 1 }
  expose apply completeSecond { target id; bulk maxRows 1 }

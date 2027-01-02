@@ -88,6 +88,7 @@ for(const phase of phases)for(const wire of ["decimal","safe"])test("public S07 
   }else{
    // Logical public-pilot clock is explicit harness input, not a background scheduler.
    await deny("harbor","resumeFirst",app,"before-due",{input:{tick:14}});
+   assert.equal(await deny("moss","resumeFirst",app,"not-coordinator-resume",{input:{tick:15}}),"WIRE.FORBIDDEN");
    assert.deepEqual(snapshot(),before);
    await f.restart();
    await reconnect();
