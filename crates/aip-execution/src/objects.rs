@@ -275,6 +275,12 @@ impl LocalStore {
 
     pub fn delete(&self, key: &ObjectKey) -> Result<bool, Error> {
         let _quota_lock = acquire_quota_lock(&self.root_dir)?;
+        self.delete_locked(key)
+    }
+
+    /// Caller holds this namespace's quota lock. Erase uses the same deletion
+    /// routine without reacquiring its already-held nonblocking lock.
+    fn delete_locked(&self, key: &ObjectKey) -> Result<bool, Error> {
         let name = key.as_str();
         let directory = match open_directory_at(&self.root_dir, &name) {
             Ok(directory) => directory,
@@ -296,6 +302,12 @@ impl LocalStore {
     /// The owner's namespace directory itself stays: it is a hash and holds nothing personal once emptied. An entry that is neither an
     /// object nor this store's own staging directory stops the erase with `UnsafeObjectPath` instead of being guessed at.
     pub fn erase_owner(&self, owner: &str) -> Result<usize, Error> {
+        self.erase_owner_after_list(owner, || {})
+    }
+
+    // The private callback allows a deterministic regression at the exact
+    // enumeration/deletion boundary; production uses the same path with a no-op.
+    fn erase_owner_after_list(&self, owner: &str, after_list: impl FnOnce()) -> Result<usize, Error> {
         if owner.is_empty() || owner.len() > 2048 || owner.chars().any(char::is_control) {
             return Err(Error::InvalidConfig);
         }
@@ -315,21 +327,44 @@ impl LocalStore {
             max_owner_bytes: self.max_owner_bytes,
             max_objects: self.max_objects,
         };
-        let mut removed = 0;
-        for name in directory_names(&scoped.root_dir, usize::MAX)? {
+        // An upload holds this lock until the staging directory is renamed
+        // (or discarded). Listing before taking it can remember a stage that
+        // becomes a committed object before deletion, then report false success.
+        // A busy namespace retains the existing retryable Capacity refusal.
+        let _quota_lock = acquire_quota_lock(&scoped.root_dir)?;
+        let names = directory_names(&scoped.root_dir, usize::MAX)?;
+        after_list();
+
+        // Classify names before removing anything. A lookalike staging path or
+        // a noncanonical object directory is not proof that this store owns it.
+        let mut stages = Vec::new();
+        let mut keys = Vec::new();
+        for name in names {
             if name == ".quota-lock" {
                 continue;
             }
-            if name.starts_with(".stage-") {
-                let _quota_lock = acquire_quota_lock(&scoped.root_dir)?;
-                unlink_directory_at(&scoped.root_dir, &name)?;
+            if generated_stage_name(&name)? {
+                stages.push(name);
                 continue;
             }
             let key = ObjectKey::parse(&name).map_err(|_| Error::UnsafeObjectPath)?;
-            if scoped.delete(&key)? {
+            if key.as_str() != name {
+                return Err(Error::UnsafeObjectPath);
+            }
+            keys.push(key);
+        }
+        for stage in stages {
+            unlink_directory_at(&scoped.root_dir, &stage)?;
+        }
+        let mut removed = 0;
+        for key in keys {
+            if scoped.delete_locked(&key)? {
                 removed += 1;
             }
         }
+        // Stage-only erasures must also persist the directory removals before
+        // their caller records a successful target.
+        scoped.root_dir.sync_all()?;
         Ok(removed)
     }
 
@@ -340,14 +375,7 @@ impl LocalStore {
             if name == ".quota-lock" {
                 continue;
             }
-            if let Some(suffix) = name.strip_prefix(".stage-") {
-                // Only begin_upload's exact generated staging namespace may be
-                // reclaimed. A different prefix-shaped directory is not proof
-                // of an interrupted upload and must be left for the operator.
-                let id = Uuid::parse_str(suffix).map_err(|_| Error::UnsafeObjectPath)?;
-                if id.to_string() != suffix || id.get_version_num() != 4 || id.get_variant() != uuid::Variant::RFC4122 {
-                    return Err(Error::UnsafeObjectPath);
-                }
+            if generated_stage_name(&name)? {
                 unlink_directory_at(&self.root_dir, &name)?;
                 continue;
             }
@@ -1257,6 +1285,17 @@ fn ensure_quota_lock(root: &File) -> Result<(), Error> {
     let lock = open_quota_lock(root)?;
     set_private_file_handle(&lock)
 }
+/// Only begin_upload's exact generated staging namespace may be reclaimed
+/// or erased. A prefix-shaped directory is not proof of an interrupted upload.
+fn generated_stage_name(name: &str) -> Result<bool, Error> {
+    let Some(suffix) = name.strip_prefix(".stage-") else { return Ok(false) };
+    let id = Uuid::parse_str(suffix).map_err(|_| Error::UnsafeObjectPath)?;
+    if id.to_string() != suffix || id.get_version_num() != 4 || id.get_variant() != uuid::Variant::RFC4122 {
+        return Err(Error::UnsafeObjectPath);
+    }
+    Ok(true)
+}
+
 fn acquire_quota_lock(root: &File) -> Result<File, Error> {
     use std::os::fd::AsRawFd;
     let lock = open_quota_lock(root)?;
@@ -2015,5 +2054,58 @@ mod multipart_completion_receipt_tests {
         assert!(parse_multipart_page(&page(&own, "maybe"), &owner, 10, true).is_err());
         assert!(parse_multipart_page(&page(&format!("{own}{own}"), "false"), &owner, 1, true).is_err(), "more entries than requested");
         assert!(parse_multipart_page("<Error><Code>AccessDenied</Code></Error>", &owner, 10, true).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod local_erase_race_tests {
+    use super::*;
+
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn local_erase_excludes_a_stage_to_commit_race_before_listing_and_through_deletion() {
+        let scratch = Scratch(std::env::temp_dir().join(format!("aip-local-erase-{}", Uuid::new_v4())));
+        let base = LocalStore::new(LocalConfig::new(&scratch.0)).unwrap();
+        let owner = "fixture-owner";
+        let scoped = base.for_owner(owner).unwrap();
+        let mut upload = Some(scoped.begin_upload("text/plain").unwrap());
+        upload.as_mut().unwrap().write_chunk(b"committing").unwrap();
+        let planned = upload.as_ref().unwrap().key().clone();
+        let mut reached = false;
+        // If erase enumerated before locking, the active upload could finish
+        // at this exact boundary. The stale list would then contain only its
+        // vanished stage, not the committed key.
+        let refused = base.erase_owner_after_list(owner, || {
+            reached = true;
+            upload.take().unwrap().finish().unwrap();
+        });
+        assert!(matches!(refused, Err(Error::Capacity)), "the namespace must be locked before enumeration");
+        assert!(!reached, "the stage→commit interleaving never reached enumeration");
+        assert!(scoped.stat(&planned).unwrap().is_none(), "the active stage is still unpublished");
+        let (key, metadata) = upload.take().unwrap().finish().unwrap();
+        assert_eq!(key, planned);
+        assert_eq!(scoped.stat(&key).unwrap(), Some(metadata));
+
+        // The retry now lists the committed key. Other same-namespace
+        // mutators must still refuse while the list is held for deletion.
+        let removed = base
+            .erase_owner_after_list(owner, || {
+                assert!(matches!(scoped.begin_upload("text/plain"), Err(Error::Capacity)));
+                assert!(matches!(scoped.delete(&key), Err(Error::Capacity)));
+                assert!(scoped.stat(&key).unwrap().is_some(), "read-only stat does not deadlock on the quota lock");
+            })
+            .unwrap();
+        assert_eq!(removed, 1);
+        assert!(scoped.stat(&key).unwrap().is_none());
+        assert_eq!(base.erase_owner(owner).unwrap(), 0);
+        let entries = directory_names(&scoped.root_dir, usize::MAX).unwrap();
+        assert_eq!(entries, vec![".quota-lock".to_owned()]);
     }
 }

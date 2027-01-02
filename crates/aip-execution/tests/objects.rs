@@ -331,3 +331,46 @@ fn http03_mime_and_size_boundary_never_treat_form_data_as_parsed_parts() {
     assert_eq!(object_entries(&dir), 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+
+#[test]
+fn local_erase_refuses_unrecognized_staging_and_object_alias_paths_without_deleting_contents() {
+    let dir = temp_dir();
+    let base = LocalStore::new(LocalConfig::new(&dir)).unwrap();
+    let owner = "fixture-owner";
+    let scoped = base.for_owner(owner).unwrap();
+    let (committed, metadata) = scoped.put(&b"keep until validated"[..], "text/plain").unwrap();
+    let namespace = dir.join(aip_execution::objects::owner_prefix(owner).unwrap());
+    assert!(namespace.join(committed.as_str()).exists());
+
+    // Match the exact existing reclaim rule and reject an uppercase object
+    // alias too: parsing a key is case-normalizing, but the filesystem name
+    // must be canonical for successful erasure.
+    for name in [
+        ".stage-not-generated",
+        ".stage-00000000-0000-1000-8000-000000000001",
+        ".stage-00000000-0000-4000-0000-000000000001",
+        ".stage-ABCDEF00-0000-4000-8000-000000000001",
+        "ABCDEF00-0000-4000-8000-000000000001",
+    ] {
+        let path = namespace.join(name);
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("data"), b"unowned path contents").unwrap();
+        std::fs::write(path.join("metadata.json"), b"{}").unwrap();
+        assert!(matches!(base.erase_owner(owner), Err(Error::UnsafeObjectPath)), "must refuse {name}");
+        assert_eq!(std::fs::read(path.join("data")).unwrap(), b"unowned path contents");
+        assert_eq!(std::fs::read(path.join("metadata.json")).unwrap(), b"{}");
+        assert_eq!(scoped.stat(&committed).unwrap(), Some(metadata.clone()), "classification precedes destructive work");
+        // Only the fixture explicitly deletes the synthetic foreign entry.
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    let abandoned = namespace.join(format!(".stage-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&abandoned).unwrap();
+    std::fs::write(abandoned.join("data"), b"partial").unwrap();
+    assert_eq!(base.erase_owner(owner).unwrap(), 1);
+    assert!(!abandoned.exists());
+    assert_eq!(scoped.stat(&committed).unwrap(), None);
+    assert_eq!(object_entries(&namespace), 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
