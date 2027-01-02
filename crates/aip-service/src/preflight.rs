@@ -74,6 +74,32 @@ pub(crate) const SECTIONS: &[Section] = &[
         fix: "PostgreSQL 배포는 credentials 섹션을 지우고 외부 IdP(auth.jwks)로 로그인한다",
     },
     Section {
+        id: "config.accounts",
+        key: "accounts",
+        title: "Built-in account provider: signup, login, refresh sessions, mailbox proof and API keys (/auth/*)",
+        adapters: PG,
+        registry: &[],
+        cargo: None,
+        support: outside("not-classified", "product/ACCOUNTS.md: PostgreSQL 배포의 내장 계정 provider(AUTH-01~04). SUPPORT.md 표의 행이 아니다"),
+        infra: |_| {
+            &["PostgreSQL account tables in the infrastructure schema (`aip service provision`)", "signing_key_file whose public key is in auth.jwks"]
+        },
+        present: |c| c.accounts.is_some(),
+        refusals: &[
+            (
+                Adapter::Mysql,
+                "ACCOUNTS_UNSUPPORTED",
+                "accounts(내장 계정 provider)는 PostgreSQL 배포에서만 지원함: MySQL 배포의 비밀번호 로그인은 `credentials` 호환 설정이다",
+            ),
+            (
+                Adapter::Mariadb,
+                "ACCOUNTS_UNSUPPORTED",
+                "accounts(내장 계정 provider)는 PostgreSQL 배포에서만 지원함: MySQL 배포의 비밀번호 로그인은 `credentials` 호환 설정이다",
+            ),
+        ],
+        fix: "accounts 섹션을 지우거나 PostgreSQL adapter로 배포한다",
+    },
+    Section {
         id: "config.privacy",
         key: "privacy",
         title: "Identity verification, consent, export and erase (SEC-13, SEC-14)",

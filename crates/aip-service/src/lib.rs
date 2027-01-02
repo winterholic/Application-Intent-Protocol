@@ -404,6 +404,20 @@ pub enum Command {
         #[command(subcommand)]
         command: Principal,
     },
+    /// Operator-only administration of built-in accounts (PostgreSQL, `accounts` in service.json): create, show, disable, enable
+    Accounts {
+        #[arg(long)]
+        config: PathBuf,
+        #[command(subcommand)]
+        command: accounts_cli::AccountsCommand,
+    },
+    /// Operator-only built-in API keys bound to an existing principal: issue, list, rotate, revoke
+    ApiKey {
+        #[arg(long)]
+        config: PathBuf,
+        #[command(subcommand)]
+        command: accounts_cli::ApiKeyCommand,
+    },
     /// Operator-only durable job inspection and dead-letter redrive across every owner
     Jobs {
         #[arg(long)]
@@ -1038,6 +1052,9 @@ pub struct Config {
     /// Password login served by the service itself under the `/auth/*` paths (MySQL adapter only).
     #[serde(default)]
     pub credentials: Option<credentials::CredentialsConfig>,
+    /// The service's own account provider: signup, login, refresh, mailbox proof and API keys (PostgreSQL only). Independent of `credentials`.
+    #[serde(default)]
+    pub accounts: Option<accounts_config::AccountsConfig>,
     #[serde(default)]
     pub otlp: Option<infrastructure::OtlpServiceConfig>,
     /// How long history that nothing else removes is kept (outbox rows, events). See `RetentionConfig`.
@@ -1555,6 +1572,8 @@ fn read_bounded_utf8(reader: impl Read, limit: usize, code: &str, subject: &str)
 }
 /// The definition diagnostic registry of the product path, for `aip explain-code` and `aip diagnostics --area def`.
 pub use spike_v1_fixture::codes as definition_registry;
+mod accounts_cli;
+mod accounts_config;
 mod credentials;
 mod effective_config;
 #[cfg(feature = "mysql")]
@@ -1570,6 +1589,7 @@ mod mysql_rollout;
 mod mysql_service;
 #[cfg(feature = "mysql")]
 pub mod mysql_tenancy;
+mod pg_accounts;
 pub use spike_v6_transport::client_codes as client_registry;
 /// The codes of the product HTTP API (retry and fix), for `aip explain-code`.
 pub use spike_v6_transport::wire_codes as wire_registry;
@@ -1762,6 +1782,12 @@ fn anchor_paths(config: &mut Config, parent: &Path) {
     {
         credentials.signing_key_file = parent.join(&credentials.signing_key_file);
     }
+    if let Some(accounts) = &mut config.accounts
+        && !accounts.signing_key_file.as_os_str().is_empty()
+        && accounts.signing_key_file.is_relative()
+    {
+        accounts.signing_key_file = parent.join(&accounts.signing_key_file);
+    }
 }
 
 /// Every rule a configuration must satisfy on its own, before any gate asks what this build or adapter supports. It reads nothing but
@@ -1773,6 +1799,9 @@ fn validate_configuration(config: &Config) -> Result<(), Value> {
     }
     if let Some(credentials) = &config.credentials {
         credentials.checked_refresh_seconds().map_err(|reason| error("CREDENTIALS_CONFIG", reason))?;
+    }
+    if let Some(accounts) = &config.accounts {
+        accounts.check().map_err(|reason| error("ACCOUNTS_CONFIG", reason))?;
     }
     if let Some(oauth) = &config.user_oauth
         && let Some(problem) = user_oauth_config::shape_problem(oauth)
@@ -3252,6 +3281,8 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             mysql_service::principal(configuration_for_runtime(&config)?, command).await
         }
         Command::Principal { config, command } => principal(configuration(&config)?, command).await,
+        Command::Accounts { config, command } => accounts_cli::run_accounts(configuration(&config)?, command).await,
+        Command::ApiKey { config, command } => accounts_cli::run_api_key(configuration(&config)?, command).await,
         #[cfg(feature = "mysql")]
         Command::Jobs { config, command } if mysql_selected(&config)? => mysql_effects::jobs(configuration_for_runtime(&config)?, command).await,
         Command::Jobs { config, command: Jobs::Effects { command } } => job_effects(configuration(&config)?, command).await,
@@ -3289,6 +3320,13 @@ async fn provision(config: Config) -> Result<Value, Value> {
         spike_v6_transport::server::provision_infrastructure_with(&db_url, &config.schema, config.file_scan.is_some())
             .await
             .map_err(|_| error("PROVISION_FAILED", "인프라 테이블 생성 실패(migration 역할의 CREATE 권한과 DB 연결을 확인)"))?;
+        if config.accounts.is_some() {
+            let infra = aip_execution::infrastructure_schema(&config.schema).map_err(|_| error("PROVISION_FAILED", "schema 이름 오류"))?;
+            let db = spike_v2_read::connect_owned_with_url(&db_url).await.map_err(|_| error("PROVISION_FAILED", "DB 연결 실패"))?;
+            db.batch_execute(&aip_migrate::pg_auth::ddl(&infra))
+                .await
+                .map_err(|_| error("PROVISION_FAILED", "계정 테이블 생성 실패(migration 역할의 CREATE 권한을 확인)"))?;
+        }
         let rag = config.rag.is_some();
         if let Some(rag_config) = &config.rag {
             rag::provision(rag_config, &db_url, &config.schema, config.db_pool.build()?)
@@ -4093,12 +4131,30 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     let deployment = spike_v6_transport::server::DeploymentFence::new(config.schema.clone(), spike_v1_fixture::digest(&facts))
         .map_err(|_| error("SCHEMA_CONTEXT", "배포 fence 설정 실패"))?;
     sqlgen::try_set_schema(&config.schema).map_err(|_| error("SCHEMA_CONTEXT", "프로세스당 한 schema만 실행할 수 있음"))?;
-    let auth = Arc::new(
-        aip_auth::AuthenticatorImpl::new_explained(config.auth, db_url.clone(), config.schema)
-            .await
-            .map_err(|failure| error("AUTH_CONFIG", &format!("인증 설정 오류: {}", failure.reason)))?
-            .with_resource_actor(&facts),
-    );
+    let (issuer_name, audience_name, schema_name) = (config.auth.issuer.clone(), config.auth.audience.clone(), config.schema.clone());
+    let verifier = aip_auth::AuthenticatorImpl::new_explained(config.auth, db_url.clone(), config.schema)
+        .await
+        .map_err(|failure| error("AUTH_CONFIG", &format!("인증 설정 오류: {}", failure.reason)))?
+        .with_resource_actor(&facts);
+    // Built-in accounts wrap the unchanged verifier (login-session check, API keys) and serve the `/auth/*` routes.
+    let auth: Arc<dyn spike_v6_transport::auth::Authenticator> = match &config.accounts {
+        None => Arc::new(verifier),
+        Some(accounts) => {
+            let inputs = pg_accounts::Inputs {
+                config: accounts,
+                facts: &facts,
+                schema: &schema_name,
+                db_url: &db_url,
+                id_wire: config.wire.id_wire(),
+                issuer: &issuer_name,
+                audience: &audience_name,
+                broker: broker.clone(),
+            };
+            let built = pg_accounts::build(inputs, verifier).await?;
+            infrastructure.credential_auth = Some(built.runtime);
+            built.authenticator
+        }
+    };
     let enable_writes = config.workers.as_ref().is_some_and(|w| w.enable_writes);
     let enable_file_uploads = config.workers.as_ref().is_some_and(|w| w.enable_file_uploads);
     let extensions = config.workers.as_ref().map(read_extensions);

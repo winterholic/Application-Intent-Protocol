@@ -1,0 +1,486 @@
+//! Settings of the built-in account provider (`accounts` in the service configuration, PostgreSQL only). The provider itself is
+//! `pg_accounts`; the settings are plain data, parse on every build, and every field except the three that cannot have a default
+//! (`actor`, `signing_key_file`, `kid`) is omitted-means-default, present-means-override. Unknown keys are refused at every level.
+//!
+//! This section never reads or reinterprets `credentials` (the MySQL compatibility settings) or the external JWT profile `auth`.
+use aip_migrate::session_policy::{DEFAULT_ABSOLUTE_DAYS, DEFAULT_IDLE_DAYS, SECONDS_PER_DAY, SessionPolicy};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::path::PathBuf;
+
+/// Refresh lifetimes are bounded so a typo cannot create a session that outlives any reasonable review of its account.
+pub const MAX_ABSOLUTE_SECS: u32 = 365 * SECONDS_PER_DAY;
+pub const MIN_IDLE_SECS: u32 = 60;
+pub const MAX_API_KEY_DAYS: u32 = 3650;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccountsConfig {
+    /// The deployment's actor resource (`actor Member` in the definition), or `principal` for a deployment with managed principals.
+    pub actor: String,
+    /// RSA private key (PKCS#1 or PKCS#8 PEM) and its key id. The matching public key must be in `auth.jwks`; tokens carry the
+    /// `auth.issuer` and `auth.audience` of the service, exactly as an external identity provider's tokens do.
+    pub signing_key_file: PathBuf,
+    pub kid: String,
+    /// `closed` (default): `/auth/signup` and `/auth/check-email` refuse, and accounts are created by `aip service accounts create`.
+    /// `open`: anyone who can reach the service may register. Public registration is a product decision, not a default.
+    #[serde(default)]
+    pub signup: Signup,
+    /// Columns of the actor resource the provider fills when it creates an account. A resource actor needs at least `email`
+    /// or nothing at all; every other non-optional field of the actor resource must be listed here, because the provider
+    /// writes no value the definition did not name.
+    #[serde(default)]
+    pub actor_fields: ActorFields,
+    /// The role of every new account (an enum member or text). It is not a request field. Required exactly when `actor_fields.role` is set.
+    #[serde(default)]
+    pub default_role: Option<String>,
+    #[serde(default)]
+    pub password: PasswordConfig,
+    #[serde(default)]
+    pub name: NameConfig,
+    #[serde(default)]
+    pub session: SessionConfig,
+    /// Mailbox proof (email confirmation and password reset). Absent: those routes answer 404.
+    #[serde(default)]
+    pub mail: Option<MailConfig>,
+    #[serde(default)]
+    pub api_keys: ApiKeysConfig,
+    #[serde(default)]
+    pub login_lockout: LockoutConfig,
+}
+
+#[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Signup {
+    Open,
+    #[default]
+    Closed,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct ActorFields {
+    /// Text or Email field that holds the address.
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Text field that holds the display name the signup body's `name` carries. Absent: `name` is not accepted.
+    #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+    /// Bool field set true when the mailbox code is confirmed.
+    #[serde(default)]
+    pub email_verified: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PasswordConfig {
+    #[serde(default = "default_password_min")]
+    pub min_chars: usize,
+    #[serde(default = "default_password_max")]
+    pub max_chars: usize,
+}
+
+impl Default for PasswordConfig {
+    fn default() -> Self {
+        Self { min_chars: default_password_min(), max_chars: default_password_max() }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NameConfig {
+    #[serde(default = "default_name_min")]
+    pub min_chars: usize,
+    #[serde(default = "default_name_max")]
+    pub max_chars: usize,
+}
+
+impl Default for NameConfig {
+    fn default() -> Self {
+        Self { min_chars: default_name_min(), max_chars: default_name_max() }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionConfig {
+    /// Access token lifetime. At most 900 (the external JWT profile's ceiling), which this section cannot raise.
+    #[serde(default = "default_access_ttl")]
+    pub access_ttl_secs: u32,
+    /// A refresh token that is not used within this time ends the session (each use issues the next token for this time).
+    #[serde(default = "default_idle_secs")]
+    pub refresh_idle_secs: u32,
+    /// The session ends this long after login however often it is refreshed.
+    #[serde(default = "default_absolute_secs")]
+    pub refresh_absolute_secs: u32,
+    #[serde(default)]
+    pub cookie: CookieConfig,
+}
+
+impl Default for SessionConfig {
+    fn default() -> Self {
+        Self {
+            access_ttl_secs: default_access_ttl(),
+            refresh_idle_secs: default_idle_secs(),
+            refresh_absolute_secs: default_absolute_secs(),
+            cookie: CookieConfig::default(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CookieConfig {
+    #[serde(default = "default_cookie_name")]
+    pub name: String,
+    #[serde(default = "default_cookie_path")]
+    pub path: String,
+    /// `false` needs `insecure_loopback_test: true` as well, so a plain-HTTP cookie is always a visible, deliberate test setting.
+    #[serde(default = "default_true")]
+    pub secure: bool,
+    #[serde(default)]
+    pub insecure_loopback_test: bool,
+    /// `Lax` (default) sends the cookie on same-site requests. A front end on another site needs `None`, which requires `secure`.
+    #[serde(default = "default_same_site")]
+    pub same_site: String,
+}
+
+impl Default for CookieConfig {
+    fn default() -> Self {
+        Self { name: default_cookie_name(), path: default_cookie_path(), secure: true, insecure_loopback_test: false, same_site: default_same_site() }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MailConfig {
+    /// A `workers.integrations` endpoint (POST, JSON) the service calls to send the code. It receives `{to, template, code, expires_in_secs}`.
+    pub integration: String,
+    #[serde(default = "default_code_ttl")]
+    pub code_ttl_secs: u32,
+    #[serde(default = "default_reset_ttl")]
+    pub reset_ttl_secs: u32,
+    /// Wrong answers a code or token accepts before it locks.
+    #[serde(default = "default_attempts")]
+    pub max_attempts: u32,
+    /// A new code is refused until this long after the previous one, so the route cannot be used to flood a mailbox.
+    #[serde(default = "default_resend")]
+    pub resend_interval_secs: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApiKeysConfig {
+    /// Off: a bearer value that looks like an API key is refused like any other malformed token.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Every key expires; this is the longest lifetime `aip service api-key issue` accepts and the default when none is given.
+    #[serde(default = "default_key_days")]
+    pub max_lifetime_days: u32,
+}
+
+impl Default for ApiKeysConfig {
+    fn default() -> Self {
+        Self { enabled: false, max_lifetime_days: default_key_days() }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockoutConfig {
+    /// Consecutive wrong passwords that lock an account. Answers during the lock are the same `invalid_credentials` as any wrong
+    /// password, so the lock is no oracle for which emails have accounts.
+    #[serde(default = "default_lock_failures")]
+    pub max_failures: u32,
+    #[serde(default = "default_lock_secs")]
+    pub lock_secs: u32,
+}
+
+impl Default for LockoutConfig {
+    fn default() -> Self {
+        Self { max_failures: default_lock_failures(), lock_secs: default_lock_secs() }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+fn default_access_ttl() -> u32 {
+    aip_auth::issuer::MAX_ACCESS_TTL_SECS
+}
+fn default_idle_secs() -> u32 {
+    DEFAULT_IDLE_DAYS * SECONDS_PER_DAY
+}
+fn default_absolute_secs() -> u32 {
+    DEFAULT_ABSOLUTE_DAYS * SECONDS_PER_DAY
+}
+fn default_cookie_name() -> String {
+    "refresh_token".into()
+}
+fn default_cookie_path() -> String {
+    "/auth".into()
+}
+fn default_same_site() -> String {
+    "Lax".into()
+}
+fn default_password_min() -> usize {
+    8
+}
+fn default_password_max() -> usize {
+    128
+}
+fn default_name_min() -> usize {
+    2
+}
+fn default_name_max() -> usize {
+    50
+}
+fn default_code_ttl() -> u32 {
+    300
+}
+fn default_reset_ttl() -> u32 {
+    600
+}
+fn default_attempts() -> u32 {
+    5
+}
+fn default_resend() -> u32 {
+    60
+}
+fn default_key_days() -> u32 {
+    365
+}
+fn default_lock_failures() -> u32 {
+    10
+}
+fn default_lock_secs() -> u32 {
+    300
+}
+
+/// The values the runtime uses after validation.
+pub struct Checked {
+    pub policy: SessionPolicy,
+}
+
+impl AccountsConfig {
+    /// Every rule a configuration must satisfy on its own: pure, no file, key, database or network. The reasons are fixed labels and
+    /// never echo a configured value.
+    pub fn check(&self) -> Result<Checked, &'static str> {
+        if self.actor.is_empty() || self.kid.is_empty() || self.signing_key_file.as_os_str().is_empty() {
+            return Err("accounts.actor, signing_key_file, kid는 비어 있을 수 없음");
+        }
+        let session = &self.session;
+        if !(1..=aip_auth::issuer::MAX_ACCESS_TTL_SECS).contains(&session.access_ttl_secs) {
+            return Err("accounts.session.access_ttl_secs는 1 이상 900 이하여야 함(외부 JWT 프로필 상한을 넘길 수 없음)");
+        }
+        if session.refresh_idle_secs < MIN_IDLE_SECS || session.refresh_absolute_secs > MAX_ABSOLUTE_SECS {
+            return Err("accounts.session의 refresh 수명이 허용 범위(idle 60초 이상, absolute 365일 이하)를 벗어남");
+        }
+        let policy = SessionPolicy { idle_secs: session.refresh_idle_secs, absolute_secs: session.refresh_absolute_secs }
+            .validate()
+            .map_err(|_| "accounts.session.refresh_absolute_secs는 refresh_idle_secs 이상이어야 함")?;
+        let cookie = &session.cookie;
+        if cookie.name.is_empty()
+            || !cookie.name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            || !cookie.path.starts_with('/')
+            || cookie.path.bytes().any(|b| b.is_ascii_control() || b == b';' || b == b' ')
+            || !matches!(cookie.same_site.as_str(), "None" | "Lax" | "Strict")
+        {
+            return Err("accounts.session.cookie의 이름·경로·same_site가 올바르지 않음");
+        }
+        if !cookie.secure && !cookie.insecure_loopback_test {
+            return Err("accounts.session.cookie.secure=false는 insecure_loopback_test=true와 함께일 때만 허용됨");
+        }
+        if cookie.secure && cookie.insecure_loopback_test {
+            return Err("accounts.session.cookie.insecure_loopback_test는 secure=false일 때만 의미가 있음");
+        }
+        if cookie.same_site == "None" && !cookie.secure {
+            return Err("accounts.session.cookie.same_site=None은 secure가 필요함");
+        }
+        if self.password.min_chars < 8 || self.password.max_chars < self.password.min_chars || self.password.max_chars > 1024 {
+            return Err("accounts.password 길이는 min 8 이상, max는 min 이상 1024 이하여야 함");
+        }
+        if self.name.min_chars == 0 || self.name.max_chars < self.name.min_chars || self.name.max_chars > 200 {
+            return Err("accounts.name 길이가 올바르지 않음");
+        }
+        if self.actor_fields.role.is_some() != self.default_role.is_some() {
+            return Err("accounts.actor_fields.role과 default_role은 함께 있어야 함");
+        }
+        if self.default_role.as_deref().is_some_and(|role| role.is_empty() || role.len() > 100 || role.chars().any(char::is_control)) {
+            return Err("accounts.default_role 값이 올바르지 않음");
+        }
+        for mapped in [&self.actor_fields.email, &self.actor_fields.display_name, &self.actor_fields.role, &self.actor_fields.email_verified]
+            .into_iter()
+            .flatten()
+        {
+            if mapped.is_empty() || mapped == "id" {
+                return Err("accounts.actor_fields 값은 actor resource의 id가 아닌 필드 이름이어야 함");
+            }
+        }
+        let mapped: Vec<&String> =
+            [&self.actor_fields.email, &self.actor_fields.display_name, &self.actor_fields.role, &self.actor_fields.email_verified]
+                .into_iter()
+                .flatten()
+                .collect();
+        if mapped.iter().enumerate().any(|(index, field)| mapped[..index].contains(field)) {
+            return Err("accounts.actor_fields는 한 필드를 두 용도로 쓸 수 없음");
+        }
+        if let Some(mail) = &self.mail
+            && (mail.integration.is_empty()
+                || mail.code_ttl_secs == 0
+                || mail.reset_ttl_secs == 0
+                || mail.max_attempts == 0
+                || mail.resend_interval_secs > 3600)
+        {
+            return Err("accounts.mail의 수명·시도 횟수는 0보다 커야 하고 resend_interval_secs는 3600 이하여야 함");
+        }
+        if self.api_keys.max_lifetime_days == 0 || self.api_keys.max_lifetime_days > MAX_API_KEY_DAYS {
+            return Err("accounts.api_keys.max_lifetime_days는 1 이상 3650 이하여야 함");
+        }
+        if self.login_lockout.max_failures == 0
+            || self.login_lockout.max_failures > 1000
+            || self.login_lockout.lock_secs == 0
+            || self.login_lockout.lock_secs > 86_400
+        {
+            return Err("accounts.login_lockout 값이 올바르지 않음");
+        }
+        Ok(Checked { policy })
+    }
+}
+
+/// `field` rows for the effective configuration: a redacted value and whether it is the default or an override. Never a path, key id,
+/// integration name, role or column name: only fixed labels, numbers and booleans.
+pub(crate) fn effective_fields(config: &crate::Config, raw: &Value, fields: &mut serde_json::Map<String, Value>) {
+    let source = |value: Option<&Value>| match value {
+        None => "default",
+        Some(Value::Null) => "explicit-null",
+        Some(_) => "explicit",
+    };
+    let entry = |value: Value, origin: &'static str| json!({"value": value, "source": origin});
+    fields.insert("accounts.enabled".into(), entry(json!(config.accounts.is_some()), source(raw.get("accounts"))));
+    let Some(accounts) = &config.accounts else { return };
+    let section = raw.get("accounts");
+    let at = |path: &[&str]| -> Option<&Value> { path.iter().try_fold(section?, |node, key| node.get(*key)) };
+    let mut put = |key: &str, value: Value, path: &[&str]| {
+        fields.insert(format!("accounts.{key}"), entry(value, source(at(path))));
+    };
+    put("signup", json!(if accounts.signup == Signup::Open { "open" } else { "closed" }), &["signup"]);
+    put("session.access_ttl_secs", json!(accounts.session.access_ttl_secs), &["session", "access_ttl_secs"]);
+    put("session.refresh_idle_secs", json!(accounts.session.refresh_idle_secs), &["session", "refresh_idle_secs"]);
+    put("session.refresh_absolute_secs", json!(accounts.session.refresh_absolute_secs), &["session", "refresh_absolute_secs"]);
+    put("session.cookie.secure", json!(accounts.session.cookie.secure), &["session", "cookie", "secure"]);
+    put("session.cookie.same_site", json!(accounts.session.cookie.same_site), &["session", "cookie", "same_site"]);
+    put("password.min_chars", json!(accounts.password.min_chars), &["password", "min_chars"]);
+    put("password.max_chars", json!(accounts.password.max_chars), &["password", "max_chars"]);
+    put("name.min_chars", json!(accounts.name.min_chars), &["name", "min_chars"]);
+    put("name.max_chars", json!(accounts.name.max_chars), &["name", "max_chars"]);
+    put("login_lockout.max_failures", json!(accounts.login_lockout.max_failures), &["login_lockout", "max_failures"]);
+    put("login_lockout.lock_secs", json!(accounts.login_lockout.lock_secs), &["login_lockout", "lock_secs"]);
+    put("api_keys.enabled", json!(accounts.api_keys.enabled), &["api_keys", "enabled"]);
+    put("api_keys.max_lifetime_days", json!(accounts.api_keys.max_lifetime_days), &["api_keys", "max_lifetime_days"]);
+    put("mail.enabled", json!(accounts.mail.is_some()), &["mail"]);
+    if let Some(mail) = &accounts.mail {
+        put("mail.code_ttl_secs", json!(mail.code_ttl_secs), &["mail", "code_ttl_secs"]);
+        put("mail.reset_ttl_secs", json!(mail.reset_ttl_secs), &["mail", "reset_ttl_secs"]);
+        put("mail.max_attempts", json!(mail.max_attempts), &["mail", "max_attempts"]);
+        put("mail.resend_interval_secs", json!(mail.resend_interval_secs), &["mail", "resend_interval_secs"]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(extra: Value) -> Result<AccountsConfig, serde_json::Error> {
+        let mut base = json!({"actor": "Member", "signing_key_file": "k.pem", "kid": "k1"});
+        base.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        serde_json::from_value(base)
+    }
+
+    fn refused(extra: Value) -> bool {
+        parse(extra).map_or(true, |config| config.check().is_err())
+    }
+
+    #[test]
+    fn a_minimal_declaration_gets_every_safe_default() {
+        let config = parse(json!({})).unwrap();
+        let checked = config.check().unwrap();
+        assert_eq!(config.signup, Signup::Closed);
+        assert_eq!(config.session.access_ttl_secs, 900);
+        assert_eq!(checked.policy, SessionPolicy::default());
+        assert_eq!((config.session.cookie.secure, config.session.cookie.same_site.as_str()), (true, "Lax"));
+        assert_eq!((config.session.cookie.name.as_str(), config.session.cookie.path.as_str()), ("refresh_token", "/auth"));
+        assert_eq!((config.password.min_chars, config.password.max_chars), (8, 128));
+        assert!(config.mail.is_none() && !config.api_keys.enabled);
+        assert_eq!((config.login_lockout.max_failures, config.login_lockout.lock_secs), (10, 300));
+    }
+
+    #[test]
+    fn a_partial_override_changes_only_what_it_names() {
+        let config = parse(json!({"session": {"refresh_idle_secs": 5400, "refresh_absolute_secs": 5400}})).unwrap();
+        let checked = config.check().unwrap();
+        assert_eq!(checked.policy, SessionPolicy { idle_secs: 5400, absolute_secs: 5400 });
+        assert_eq!(config.session.access_ttl_secs, 900);
+        assert_eq!(config.session.cookie.same_site, "Lax");
+        let config = parse(json!({"session": {"cookie": {"name": "sid2"}}})).unwrap();
+        config.check().unwrap();
+        assert_eq!((config.session.cookie.name.as_str(), config.session.cookie.path.as_str(), config.session.cookie.secure), ("sid2", "/auth", true));
+        assert_eq!(config.session.refresh_idle_secs, default_idle_secs());
+    }
+
+    #[test]
+    fn unknown_keys_are_refused_at_every_level() {
+        for extra in [
+            json!({"nope": 1}),
+            json!({"session": {"nope": 1}}),
+            json!({"session": {"cookie": {"nope": 1}}}),
+            json!({"password": {"nope": 1}}),
+            json!({"mail": {"integration": "m", "nope": 1}}),
+            json!({"api_keys": {"nope": 1}}),
+            json!({"actor_fields": {"nope": "x"}}),
+            json!({"login_lockout": {"nope": 1}}),
+            json!({"signup": "maybe"}),
+        ] {
+            assert!(parse(extra.clone()).is_err(), "{extra}");
+        }
+        for missing in ["actor", "signing_key_file", "kid"] {
+            let mut base = json!({"actor": "Member", "signing_key_file": "k.pem", "kid": "k1"});
+            base.as_object_mut().unwrap().remove(missing);
+            assert!(serde_json::from_value::<AccountsConfig>(base).is_err(), "{missing}");
+        }
+    }
+
+    #[test]
+    fn security_floors_cannot_be_relaxed_silently() {
+        assert!(refused(json!({"session": {"access_ttl_secs": 901}})));
+        assert!(refused(json!({"session": {"access_ttl_secs": 0}})));
+        assert!(refused(json!({"session": {"refresh_idle_secs": 59}})));
+        assert!(refused(json!({"session": {"refresh_idle_secs": 7200, "refresh_absolute_secs": 3600}})));
+        assert!(refused(json!({"session": {"refresh_absolute_secs": MAX_ABSOLUTE_SECS + 1}})));
+        assert!(refused(json!({"session": {"cookie": {"secure": false}}})));
+        assert!(refused(json!({"session": {"cookie": {"insecure_loopback_test": true}}})));
+        assert!(refused(json!({"session": {"cookie": {"secure": false, "insecure_loopback_test": true, "same_site": "None"}}})));
+        assert!(!refused(json!({"session": {"cookie": {"secure": false, "insecure_loopback_test": true}}})));
+        assert!(!refused(json!({"session": {"cookie": {"same_site": "None"}}})));
+        assert!(refused(json!({"session": {"cookie": {"same_site": "none"}}})));
+        assert!(refused(json!({"session": {"cookie": {"name": "a b"}}})));
+        assert!(refused(json!({"session": {"cookie": {"path": "auth"}}})));
+        assert!(refused(json!({"password": {"min_chars": 7}})));
+        assert!(refused(json!({"password": {"min_chars": 20, "max_chars": 10}})));
+        assert!(refused(json!({"api_keys": {"max_lifetime_days": 0}})));
+        assert!(refused(json!({"api_keys": {"max_lifetime_days": MAX_API_KEY_DAYS + 1}})));
+        assert!(refused(json!({"mail": {"integration": "m", "max_attempts": 0}})));
+        assert!(refused(json!({"login_lockout": {"max_failures": 0}})));
+    }
+
+    #[test]
+    fn field_mapping_rules() {
+        assert!(refused(json!({"actor_fields": {"role": "role"}})));
+        assert!(refused(json!({"default_role": "Member"})));
+        assert!(!refused(json!({"actor_fields": {"role": "role"}, "default_role": "Member"})));
+        assert!(refused(json!({"actor_fields": {"email": "email", "display_name": "email"}})));
+        assert!(refused(json!({"actor_fields": {"email": "id"}})));
+    }
+}
