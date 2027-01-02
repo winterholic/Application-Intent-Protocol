@@ -42,7 +42,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | --- | --- | --- | --- | --- | --- |
 | CLEAN-01 | P0 | 전수 inventory | 개인·특정 앱 코드, 파생 fixture, overlay, 도구, 문서, CI와 의존 경로 식별 | 최신 tree 및 내용 검사, 범위 목록 | IN_PROGRESS |
 | CLEAN-02 | P0 | 독립 fixture 대체 | 기존 보안·동시성·업무 패턴을 독립 설계 fixture로 치환; 이름 변경 복제 금지 | 이전/신규 assertion 매핑 및 부정 대조 | IN_PROGRESS |
-| CLEAN-03 | P0 | 포팅 의존 제거 | 제품·패키지·CI에서 특정 앱 필요성 제거; 미해결 참조 없음 | clean checkout 실제 빌드·테스트 | BASELINE_REVIEW |
+| CLEAN-03 | P0 | 포팅 의존 제거 | 제품·패키지·CI에서 특정 앱 필요성 제거; 미해결 참조 없음 | clean checkout 실제 빌드·테스트 | IN_PROGRESS |
 | CLEAN-04 | P0 | 문서·라이선스 정리 | 개인 정보나 내부 식별자를 노출하지 않고 검사; 사용자 문서 제품 중심 | 잔존 참조 검사 및 라이선스 검토; 이력은 변경하지 않음 | BASELINE_REVIEW |
 
 ### ARCH — 제품 아키텍처
