@@ -326,7 +326,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "workflow",
         "failure",
         "failure failFast | collect",
-        "failFast(기본)는 첫 실패·취소 때 남은 step을 취소하고 실패한다. collect는 독립 가지를 끝까지 돌리고, 실패한 step에 기대는 step은 건너뛰며, fan-out은 성공한 항목만 모으고, 실패한 항목은 `step.failures`(List<Text>, 항목 순서대로 `번호:코드` 또는 선언한 거절이면 `번호:WIRE.RULE_REFUSED:이름`)로 읽을 수 있다. 결과를 못 만들면 FAILED다",
+        "failFast(기본)는 첫 실패·취소 때 남은 step을 취소하고 실패한다. collect는 독립 가지를 끝까지 돌리고, 실패한 step에 기대는 step은 건너뛰며, fan-out은 성공한 항목만 모으고, 실패한 항목은 `step.failures`(List<Text>, 항목 순서대로 `번호:코드`, 선언한 거절이면 `번호:WIRE.RULE_REFUSED:이름`, 밖에서 취소된 항목은 `번호:CANCELLED`)로 읽을 수 있다. 결과를 못 만들면 FAILED다",
     ),
     (
         "workflow",

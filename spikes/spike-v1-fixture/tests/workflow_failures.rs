@@ -130,7 +130,7 @@ operation job ingest {{
 }}
 "#
     );
-    assert!(diagnostics(&single).contains("DEF.UNKNOWN_SYMBOL"), "a step without a fan-out has no failure list");
+    assert!(diagnostics(&single).contains("DEF.UNSUPPORTED"), "a step without a fan-out has no failure list");
     // A child that itself declares an output `failures` is collected from the succeeded items, as before this feature.
     let old = CHILDREN.replace("output { length: Int }", "output { failures: Text(1..20) }");
     let text = format!(

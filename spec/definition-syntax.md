@@ -146,7 +146,7 @@
 | 키 | 형태 | 뜻 |
 |---|---|---|
 | `expire` | `expire 3 days  \|  expire 90m` | 인스턴스 전체 수명(1초~7 days, 기본 1 day). 지나면 남은 step을 취소하고 FAILED deadline_exceeded다. 시간 값은 90m 같은 단위 또는 `N hours`, `N days` |
-| `failure` | `failure failFast \| collect` | failFast(기본)는 첫 실패·취소 때 남은 step을 취소하고 실패한다. collect는 독립 가지를 끝까지 돌리고, 실패한 step에 기대는 step은 건너뛰며, fan-out은 성공한 항목만 모으고, 실패한 항목은 `step.failures`(List<Text>, 항목 순서대로 `번호:코드` 또는 선언한 거절이면 `번호:WIRE.RULE_REFUSED:이름`)로 읽을 수 있다. 결과를 못 만들면 FAILED다 |
+| `failure` | `failure failFast \| collect` | failFast(기본)는 첫 실패·취소 때 남은 step을 취소하고 실패한다. collect는 독립 가지를 끝까지 돌리고, 실패한 step에 기대는 step은 건너뛰며, fan-out은 성공한 항목만 모으고, 실패한 항목은 `step.failures`(List<Text>, 항목 순서대로 `번호:코드`, 선언한 거절이면 `번호:WIRE.RULE_REFUSED:이름`, 밖에서 취소된 항목은 `번호:CANCELLED`)로 읽을 수 있다. 결과를 못 만들면 FAILED다 |
 | `step` | `step name { after a, b; operation op; with { f: source }; each ...; wait ... }` | 그래프의 한 단계. 이름은 유일하고 `after`는 앞서 선언한 step만 가리킨다(순환이 문법으로 불가능). step은 최대 32개, 인스턴스 합계 256개 |
 | `result` | `result { out: source; ... }` | workflow의 output 필드마다 값 출처를 하나씩 적는다. 빠지거나 타입이 다르면 오류 |
 

@@ -4066,6 +4066,11 @@ impl<'a> Ctx<'a> {
                     }
                     match info.outputs.iter().find(|(name, _)| name == field) {
                         Some((_, tt)) => Some((json!({"path": [step, field]}), tt.clone())),
+                        // BIZ-02: a step without `each` has no item failures (a child output named `failures` was found above).
+                        None if field == "failures" => {
+                            self.d("DEF.UNSUPPORTED", format!("`{owner}`: `{step}.failures`는 `each` step에서만 읽을 수 있음(이 step은 항목으로 펼치지 않음)"), *at);
+                            None
+                        }
                         None => {
                             self.d("DEF.UNKNOWN_SYMBOL", format!("`{owner}`: step `{step}`에 출력 `{field}`가 없음"), *at);
                             None

@@ -470,17 +470,32 @@ fn failure_code(spec: &Spec, insts: &[Inst]) -> String {
     "WIRE.JOB_FAILED".into()
 }
 
-/// One entry of `step.failures`: the item index and the code the item's job ended with. A declared refusal keeps its name
-/// (`WIRE.RULE_REFUSED NOT_READY` is `3:WIRE.RULE_REFUSED:NOT_READY`); an item without a recorded `WIRE.` code is a plain job failure.
+/// One entry of `step.failures`: the item index and what the item ended with. A failed item carries the code its job ended with, and a
+/// declared refusal keeps its name (`WIRE.RULE_REFUSED NOT_READY` is stored, and listed as `3:WIRE.RULE_REFUSED:NOT_READY`). Any other
+/// failure without a recorded `WIRE.` code is `WIRE.JOB_FAILED`. An item whose job was cancelled from outside, or that never ran, has no
+/// code to report (no wire code means "cancelled"), so it is listed by state: `4:CANCELLED`, `5:SKIPPED`.
 fn item_failure(inst: &Inst) -> String {
-    let mut words = inst.error.as_deref().unwrap_or("").split(' ');
-    match words.next() {
-        Some(code) if code.starts_with("WIRE.") => {
-            match words.next().filter(|name| name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')) {
-                Some(app_code) if !app_code.is_empty() => format!("{}:{code}:{app_code}", inst.idx),
-                _ => format!("{}:{code}", inst.idx),
-            }
-        }
+    let wire_code = |word: &str| {
+        word.strip_prefix("WIRE.").is_some_and(|rest| {
+            rest.starts_with(|c: char| c.is_ascii_uppercase()) && rest.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        })
+    };
+    let app_name = |word: &str| {
+        word.len() <= 48
+            && word.starts_with(|c: char| c.is_ascii_uppercase())
+            && word.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    };
+    match inst.state {
+        State::Cancelled => return format!("{}:CANCELLED", inst.idx),
+        State::Skipped => return format!("{}:SKIPPED", inst.idx),
+        _ => {}
+    }
+    let stored = inst.error.as_deref().unwrap_or("");
+    match stored.split_once(' ') {
+        // The one stored form with a second word: exactly `WIRE.RULE_REFUSED NAME`.
+        Some(("WIRE.RULE_REFUSED", name)) if app_name(name) => format!("{}:WIRE.RULE_REFUSED:{name}", inst.idx),
+        Some((code, _)) if wire_code(code) => format!("{}:{code}", inst.idx),
+        None if wire_code(stored) => format!("{}:{stored}", inst.idx),
         _ => format!("{}:WIRE.JOB_FAILED", inst.idx),
     }
 }
@@ -1363,24 +1378,34 @@ mod tests {
     fn biz02_collected_failures_list_item_index_code_and_declared_refusal_name_in_item_order() {
         let spec = failures_spec(false, true).unwrap();
         let mut insts = vec![
-            inst("fetch", 0, Some(4), State::Succeeded, Some(json!({"length":10}))),
+            inst("fetch", 0, Some(6), State::Succeeded, Some(json!({"length":10}))),
             Inst { error: Some("WIRE.RULE_REFUSED NOT_READY".into()), ..inst("fetch", 1, None, State::Failed, None) },
             Inst { error: Some("WIRE.EXTENSION_REJECTED".into()), ..inst("fetch", 2, None, State::Failed, None) },
             Inst { error: Some("boom".into()), ..inst("fetch", 3, None, State::Failed, None) },
+            inst("fetch", 4, None, State::Cancelled, None),
+            inst("fetch", 5, None, State::Skipped, None),
         ];
-        let done = plan(&spec, &json!({"urls":["a","b","c","d"]}), &insts, Mode::Run);
+        let input = json!({"urls":["a","b","c","d","e","f"]});
+        let done = plan(&spec, &input, &insts, Mode::Run);
         assert_eq!(
             done.finish,
             Some(Finish::Succeeded(json!({
-                "failures": ["1:WIRE.RULE_REFUSED:NOT_READY", "2:WIRE.EXTENSION_REJECTED", "3:WIRE.JOB_FAILED"],
-                "failed": 3
+                "failures": ["1:WIRE.RULE_REFUSED:NOT_READY", "2:WIRE.EXTENSION_REJECTED", "3:WIRE.JOB_FAILED", "4:CANCELLED", "5:SKIPPED"],
+                "failed": 5
             })))
         );
-        // A free-text refusal name never leaks: only an UPPER_SNAKE word after the code is an appCode.
-        insts[1].error = Some("WIRE.RULE_REFUSED not a name".into());
-        let done = plan(&spec, &json!({"urls":["a","b","c","d"]}), &insts, Mode::Run);
-        let Some(Finish::Succeeded(out)) = done.finish else { panic!("{done:?}") };
-        assert_eq!(out["failures"][0], "1:WIRE.RULE_REFUSED");
+        // Only the exact stored form carries a name: free text, other codes' tails and a name on another code never leak.
+        for (stored, entry) in [
+            ("WIRE.RULE_REFUSED not a name", "1:WIRE.RULE_REFUSED"),
+            ("WIRE.RULE_REFUSED NOT_READY extra", "1:WIRE.RULE_REFUSED"),
+            ("WIRE.EXTENSION_REJECTED CUSTOM", "1:WIRE.EXTENSION_REJECTED"),
+            ("wire.lower", "1:WIRE.JOB_FAILED"),
+            ("", "1:WIRE.JOB_FAILED"),
+        ] {
+            insts[1].error = Some(stored.into());
+            let Some(Finish::Succeeded(out)) = plan(&spec, &input, &insts, Mode::Run).finish else { panic!("{stored}") };
+            assert_eq!(out["failures"][0], entry, "stored {stored:?}");
+        }
     }
 
     #[test]
