@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createHash } from "node:crypto";
-import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { HISTORICAL_COMPATIBILITY_SOURCE_DIRS } from "../product/tools/embedded-inputs.mjs";
-import { classifyInput, projectCliManifest, REQUIRED_BUILD_INPUTS, OPTIONAL_AUTHOR_BUILD_INPUTS, stageBuildSource } from "./stage-formal-build-source.mjs";
+import { classifyInput, projectCliManifest, REQUIRED_BUILD_INPUTS, OPTIONAL_AUTHOR_BUILD_INPUTS, HISTORICAL_BUILD_INPUTS, stageBuildSource, cleanupOwnedOutput } from "./stage-formal-build-source.mjs";
 
 const tmp=await mkdtemp(join(tmpdir(),"aip-build-source-stage-tests-"));
 after(()=>rm(tmp,{recursive:true,force:true}));
@@ -44,6 +43,10 @@ test("strict manifest projection rejects ambiguous/new test registration rather 
     cli.replace(marker,marker+'\n# unreviewed target-specific option'),
     cli.replace("[package]\n","[package]\nautotests = true\n"),
     cli.replace('name = "adapter_differential"','name = "mysql_adoption_flow"'),
+    cli.replace('name = "adapter_differential"','name = "unknown_target"'),
+    cli.replace(marker,marker.replace('mysql"]','poc-runtime"]')),
+    cli.replace('[[test]]\n'+marker+'\n\n',''),
+    cli+'\n[[test]]\nname = "unknown_target"\nrequired-features = ["mysql"]\n',
   ])assert.throws(()=>projectCliManifest(Buffer.from(text)),/CLI/);
 });
 
@@ -57,10 +60,7 @@ async function fixture({history=false,authorTools=false}={}){
   const files=new Map(REQUIRED_BUILD_INPUTS.map(name=>[name,Buffer.from("fixture bytes: "+name+"\n")]));
   files.set(cliPath,original);
   if(authorTools)for(const name of OPTIONAL_AUTHOR_BUILD_INPUTS)files.set(name,Buffer.from("author tool input: "+name+"\n"));
-  if(history)for(const dir of HISTORICAL_COMPATIBILITY_SOURCE_DIRS){
-    files.set(dir+"/Cargo.toml",Buffer.from("historical fixture manifest\n"));
-    files.set(dir+"/src/lib.rs",Buffer.from("historical fixture source\n"));
-  }
+  if(history)for(const name of HISTORICAL_BUILD_INPUTS)files.set(name,Buffer.from("historical fixture source: "+name+"\n"));
   for(const [name,bytes] of files){
     const path=join(root,name);await mkdir(dirname(path),{recursive:true});await writeFile(path,bytes);
   }
@@ -79,7 +79,7 @@ for(const history of [false,true])for(const authorTools of [false,true])test("fu
   const result=await stageBuildSource(f.options);
   const selected=[...f.files].filter(([name])=>classifyInput(name)==="formal");
   assert.equal(result.stagedSourceFiles,selected.length);
-  assert.equal(result.excludedHistoricalRows,history?14:0);
+  assert.equal(result.excludedHistoricalRows,history?112:0);
   if(authorTools)for(const name of OPTIONAL_AUTHOR_BUILD_INPUTS)assert.deepEqual(await readFile(join(f.out,name)),f.files.get(name));
   assert.equal(result.cliManifest.removedExplicitTestTargets,32);
   assert.equal(result.cliManifest.originalSha256,sha(original));
@@ -105,7 +105,7 @@ test("tampered input or manifest cannot create staging output incl omitted histo
   const f=await fixture({history:true});
   await assert.rejects(stageBuildSource({...f.options,expectedSha256:"0".repeat(64)}),/manifest digest mismatch/);
   await missing(f.out);
-  const omitted=HISTORICAL_COMPATIBILITY_SOURCE_DIRS[0]+"/src/lib.rs";
+  const omitted=HISTORICAL_BUILD_INPUTS[2];
   await writeFile(join(f.root,omitted),"tampered");
   await assert.rejects(stageBuildSource(f.options),/source digest mismatch/);
   await missing(f.out);
@@ -119,7 +119,8 @@ test("reject missing required input, unsupported paths, traversal, and partial h
   const f=await fixture();
   const extra=sha("extra")+"  ";
   for(const name of ["../secret", "/private/file", "crates/aip-cli/tests/ariari_e2e.rs",
-    "porting/facereview/secret.json",".cargo/credentials.toml","crates/aip-cli/src/target/generated.rs","product/tools/private-key.json"]){
+    "porting/facereview/secret.json",".cargo/credentials.toml","crates/aip-cli/src/target/generated.rs","product/tools/private-key.json", "crates/aip-cli/src/credentials.json",
+    "crates/aip-cli/src/.env.json", "product/sdk/private-token.json", "spikes/spike-v6-transport/client/unreviewed.ts"]){
     await assert.rejects(stageBuildSource(await f.setManifest([...f.rows,extra+name])),/unsafe source path|unsupported source inventory path/);
     await missing(f.out);
   }
@@ -129,7 +130,7 @@ test("reject missing required input, unsupported paths, traversal, and partial h
   await missing(f.out);
   await assert.rejects(stageBuildSource(await f.setManifest([...f.rows,extra+OPTIONAL_AUTHOR_BUILD_INPUTS[0]])),/partial optional author-tool source group/);
   await missing(f.out);
-  await assert.rejects(stageBuildSource(await f.setManifest([...f.rows,extra+HISTORICAL_COMPATIBILITY_SOURCE_DIRS[0]+"/Cargo.toml"])),/partial historical compatibility group/);
+  await assert.rejects(stageBuildSource(await f.setManifest([...f.rows,extra+HISTORICAL_BUILD_INPUTS[0]])),/partial historical compatibility group/);
   await missing(f.out);
 });
 
@@ -151,7 +152,10 @@ test("normal file only, explicit fresh output outside input and original untouch
   await rm(src,{recursive:true});await symlink(outside,src);
   await assert.rejects(stageBuildSource(f.options),/normal non-symlink file/);
   await missing(f.out);
-  await rm(src);await mkdir(src);await writeFile(join(src,"main.rs"),f.files.get("crates/aip-cli/src/main.rs"));
+  await rm(src);await mkdir(src);
+  for(const [name,bytes] of f.files)if(name.startsWith("crates/aip-cli/src/")){
+    const path=join(f.root,name);await mkdir(dirname(path),{recursive:true});await writeFile(path,bytes);
+  }
   await assert.rejects(stageBuildSource({...f.options,out:join(f.root,"stage")}),/outside source root/);
   await missing(join(f.root,"stage"));
   await assert.rejects(stageBuildSource({...f.options,formalOnly:false}),/explicit --formal-only/);
@@ -159,4 +163,33 @@ test("normal file only, explicit fresh output outside input and original untouch
   await mkdir(f.out);await writeFile(join(f.out,"keep"),"do not touch");
   await assert.rejects(stageBuildSource(f.options),{code:"EEXIST"});
   assert.equal(await readFile(join(f.out,"keep"),"utf8"),"do not touch");
+});
+
+
+test("exact audited input profiles reject missing known formal or historical rows",async()=>{
+  assert.equal(REQUIRED_BUILD_INPUTS.length,400);
+  assert.equal(OPTIONAL_AUTHOR_BUILD_INPUTS.length,12);
+  assert.equal(HISTORICAL_BUILD_INPUTS.length,112);
+  const f=await fixture({history:true,authorTools:true});
+  await assert.rejects(stageBuildSource(await f.setManifest(f.rows.filter(row=>!row.endsWith("  "+HISTORICAL_BUILD_INPUTS.at(-1))))),/partial historical compatibility group/);
+  await missing(f.out);
+  await assert.rejects(stageBuildSource(await f.setManifest(f.rows.filter(row=>!row.endsWith("  "+REQUIRED_BUILD_INPUTS.at(-1))))),/required formal input missing/);
+  await missing(f.out);
+});
+
+test("cleanup removes only the exact owned directory identity",async()=>{
+  const f=await fixture();
+  await mkdir(f.out,{mode:0o700});
+  const identity=await lstat(f.out,{bigint:true});
+  const original=join(dirname(f.out),"original-owned");
+  await rename(f.out,original);
+  await mkdir(f.out);await writeFile(join(f.out,"keep"),"replacement");
+  await assert.rejects(cleanupOwnedOutput(f.out,identity),/identity changed/);
+  assert.equal(await readFile(join(f.out,"keep"),"utf8"),"replacement");
+  await rm(f.out,{recursive:true});await symlink(original,f.out);
+  await assert.rejects(cleanupOwnedOutput(f.out,identity),/identity changed/);
+  assert.ok((await lstat(f.out)).isSymbolicLink());
+  await rm(f.out);
+  await cleanupOwnedOutput(original,identity);
+  await missing(original);
 });
