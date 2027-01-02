@@ -12,7 +12,7 @@ import {request as httpRequest} from "node:http";
 import {isDeepStrictEqual} from "node:util";
 import {parseUniqueJsonInput} from "./app-manifest.mjs";
 import {verificationArgs} from "./verification-args.mjs";
-import {waitForServiceStart,stopServiceProcess} from "./service-process.mjs";
+import {validListenAddress,waitForServiceStart,stopServiceProcess} from "./service-process.mjs";
 
 const MAX_BYTES=1024*1024, VERSION="aip-dev-fixture/1";
 const usage="node product/tools/dev-fixture.mjs --aip PATH --pg-bin DIRECTORY --definition FILE --fixture FILE --wire decimal|safe";
@@ -211,8 +211,7 @@ async function execute(options,input,definition){
       if(bound.affected!==1)fail("principal","NOT_BOUND");
     }
     child=spawn(options.aip,["service","serve",source,"--config",config],{env:{...env,...dbEnv},cwd:work,stdio:["ignore","pipe","pipe"]});
-    const ready=await waitForServiceStart(child,{accept:line=>/^127\.0\.0\.1:[0-9]+$/u.test(line.address??"")&&
-      Number(line.address.split(":")[1])>=1&&Number(line.address.split(":")[1])<=65535&&
+    const ready=await waitForServiceStart(child,{accept:line=>validListenAddress(line.address)&&
       line.fingerprint===fingerprint&&line.idWire===(options.wire==="decimal"?"decimal-string-v13":"safe-number-v13")&&line.authentication==="jwt-access-token"});
     if(!ready.started)fail("serve","NOT_READY");
     for(const entry of input.cases){
