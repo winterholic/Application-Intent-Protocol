@@ -291,3 +291,83 @@ async fn a_provider_hint_is_a_floor_under_the_wait_including_a_full_jitter_draw(
     }
     f.cleanup().await;
 }
+
+#[tokio::test]
+async fn default_provider_hint_cannot_queue_past_the_accepted_deadline() {
+    let mut f = Fixture::new().await;
+    let store = f.store();
+    let policy = BackoffPolicy::default();
+    let code = "WIRE.INTEGRATION_RETRY_STATUS";
+    let mut observed = Vec::new();
+    // Keep the attempt/lease live, but leave less than its ordinary 1 s wait.
+    // Even a larger provider hint may extend only the excess over that wait.
+    for (key, hint) in [("default-tight-short", 500), ("default-tight-long", 5000)] {
+        let run = store.enqueue_with_backoff(&f.db, job(key, 3, 30000), policy).await.unwrap();
+        let lease = store.claim(&f.db, "worker").await.unwrap().unwrap();
+        assert_eq!(lease.run_id.to_string(), run.id);
+        assert_eq!(lease.attempt, 1);
+        f.db.execute(
+            &format!("UPDATE {}.aip_jobs SET run_deadline=clock_timestamp()+interval '800 milliseconds' WHERE id=$1::text::uuid", f.schema),
+            &[&run.id],
+        )
+        .await
+        .unwrap();
+        let prior = f.row(&run.id).await;
+        let before = f.now().await;
+        assert!((1..1000).contains(&(prior.2 - before)), "{key}: fixture needs a live deadline shorter than the ordinary wait");
+        let state = store.retry_after_state_with_hint(&f.db, &lease, code, None, Some(hint), policy).await.unwrap();
+        let after = f.now().await;
+        assert!(after < prior.2, "{key}: fixture expired during settlement; no valid observation");
+        let row = f.row(&run.id).await;
+        let result = store.status(&f.db, &run.id, OWNER).await.unwrap().unwrap();
+        let terminal_metadata = f.db.query_one(
+            &format!(
+                "SELECT lease_owner IS NULL AND lease_until IS NULL, result_expires_at>clock_timestamp() FROM {}.aip_jobs WHERE id=$1::text::uuid",
+                f.schema
+            ),
+            &[&run.id],
+        )
+        .await
+        .unwrap();
+        observed.push((key, state, prior, row, result.error, terminal_metadata.get::<_, bool>(0), terminal_metadata.get::<_, Option<bool>>(1)));
+        // Baseline queues the broken run. Keep that observation but prevent it
+        // from being claimed by a later case in this owned fixture.
+        assert!(store.cancel(&f.db, &run.id, OWNER).await.unwrap().is_some());
+    }
+
+    // Controls: no provider preference is the ordinary default, and an
+    // explicit worker wait overrides even a much larger provider hint.
+    for (key, hint, asked, wait, extension) in [
+        ("default-no-hint", None, None, 1000, 0),
+        ("default-zero-hint", Some(0), None, 1000, 0),
+        ("default-negative-hint", Some(-1), None, 1000, 0),
+        ("default-short-hint", Some(500), None, 1000, 0),
+        ("default-long-hint", Some(5000), None, 5000, 4000),
+        ("default-explicit", Some(60000), Some(3000), 3000, 2000),
+    ] {
+        let run = store.enqueue_with_backoff(&f.db, job(key, 3, 30000), policy).await.unwrap();
+        let prior = f.row(&run.id).await;
+        let lease = store.claim(&f.db, "worker").await.unwrap().unwrap();
+        assert_eq!(lease.run_id.to_string(), run.id);
+        assert_eq!(lease.attempt, 1);
+        let before = f.now().await;
+        assert_eq!(store.retry_after_state_with_hint(&f.db, &lease, code, asked, hint, policy).await.unwrap(), Some("QUEUED"));
+        let after = f.now().await;
+        let row = f.row(&run.id).await;
+        within(row.1, before + wait, after + wait);
+        assert_eq!(row.2 - prior.2, extension, "{key}");
+        assert!(row.1 < row.2, "{key}");
+        assert!(store.cancel(&f.db, &run.id, OWNER).await.unwrap().is_some());
+    }
+    f.cleanup().await;
+    eprintln!("default provider hint deadline observations: {observed:?}");
+    for (key, state, prior, row, error, cleared, expires) in observed {
+        assert_eq!(state, Some("FAILED"), "{key}: no queued retry can fit the deadline");
+        assert_eq!(row.3, "FAILED", "{key}");
+        assert_eq!(row.1, prior.1, "{key}: terminal settlement keeps the old due time");
+        assert_eq!(row.2, prior.2, "{key}: terminal settlement must not extend the deadline");
+        assert_eq!(error.as_deref(), Some(code), "{key}");
+        assert!(cleared, "{key}: lease released");
+        assert_eq!(expires, Some(true), "{key}: terminal result retention");
+    }
+}
