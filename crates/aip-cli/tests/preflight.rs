@@ -288,6 +288,34 @@ async fn the_operator_sections_an_adapter_lacks_are_reported_with_the_codes_serv
     assert!(!codes(&report).contains(&"PRIVACY_UNSUPPORTED".to_owned()), "{report}");
 }
 
+/// The built-in account provider is a PostgreSQL feature. A MySQL-shaped deployment keeps its own `credentials` section, and the new key is
+/// refused there with its own code instead of being read as that section.
+#[tokio::test]
+async fn the_built_in_account_provider_is_refused_on_mysql_and_accepted_on_postgres() {
+    let fx = Fixture::new();
+    let definition = fx.definition("app.aip", PLAIN);
+    std::fs::write(
+        fx.path("mapping.json"),
+        json!({"schema":"business","tables":{"Item":{"table":"item","columns":{"id":"id","name":"name"}}}}).to_string(),
+    )
+    .unwrap();
+    let accounts = json!({"actor": "Item", "signing_key_file": "k.pem", "kid": "k1"});
+    let mysql = fx.config(
+        "mysql-accounts.json",
+        json!({"database_adapter": "mysql", "database_url_env": "AIP_PF_MYSQL", "external_mapping": "mapping.json", "accounts": accounts}),
+    );
+    let (code, report) = fx.preflight(&definition, &["--config", mysql.to_str().unwrap()]);
+    assert_eq!(code, 1);
+    assert!(codes(&report).contains(&"ACCOUNTS_UNSUPPORTED".to_owned()), "{report}");
+    assert_eq!(feature(&report, "config.accounts")["adapterSupported"], false);
+    let pg = fx.config("pg-accounts.json", json!({"accounts": accounts}));
+    let (_, report) = fx.preflight(&definition, &["--config", pg.to_str().unwrap()]);
+    assert!(!codes(&report).contains(&"ACCOUNTS_UNSUPPORTED".to_owned()), "{report}");
+    assert_eq!(feature(&report, "config.accounts")["adapterSupported"], true, "{report}");
+    // The effective-config projection names the new section's defaults and never a path or a key.
+    assert_eq!(report["effectiveConfig"]["fields"]["accounts.signup"]["value"], "closed", "{report}");
+}
+
 /// The public CLI and both built adapters must use the same auth admission before opening a DB or JWKS.
 #[tokio::test]
 async fn auth_shape_preflight_matches_serve_without_provider_or_database_io() {
