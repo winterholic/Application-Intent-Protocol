@@ -64,7 +64,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
 | LANG-01 | P0 | 작성 표면 의미 동등성 | 다섯 형식의 유효·거부 의미 및 canonical facts/contract 일치 | 언어 간 golden 및 differential | IN_PROGRESS |
-| LANG-02 | P0 | 타입·오류 정본 | 서버/SDK/worker의 타입과 오류를 공통 정의에서 파생 | roundtrip/negative/golden | BASELINE_REVIEW |
+| LANG-02 | P0 | 타입·오류 정본 | 서버/SDK/worker의 타입과 오류를 공통 정의에서 파생 | roundtrip/negative/golden | IN_PROGRESS |
 | LANG-03 | P0 | 선언 조합 의미 | 참조·순서·타입·권한·예산의 정적 의미, 실패 의미 통일 | 정상/무효/경계 실행 | IN_PROGRESS |
 | LANG-04 | P1 | 문법 복잡도 감사 | 동일 의도를 표현하는 중복 문법과 임시 특례 제거 또는 호환 근거 | 대표 요구별 최소 표현 비교 | IN_PROGRESS |
 
@@ -181,7 +181,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
 | RT-01 | P1 | 구독 및 채널 정책 | room/group/tenant/멤버십 및 데이터 가시성 재사용 | 실제 다주체 SSE/WS, 권한 변화 | IN_PROGRESS |
-| RT-02 | P1 | 재연결·전달 | resume/cursor/중복/순서/종료의 명시 계약 | 재시작·단절·재연결 | BASELINE_REVIEW |
+| RT-02 | P1 | 재연결·전달 | resume/cursor/중복/순서/종료의 명시 계약 | 재시작·단절·재연결 | IN_PROGRESS |
 | RT-03 | P1 | backpressure·stream | 느린 소비자·budget·취소·오류 처리 | 실제 다클라이언트 시험 | IN_PROGRESS |
 | RT-04 | P1 | 이벤트와 업무 조합 | 전이·job·파일·구독이 같은 계약·권한 정책 이용 | 복합 서비스 E2E | BASELINE_REVIEW |
 

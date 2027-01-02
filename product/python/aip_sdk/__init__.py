@@ -14,7 +14,6 @@ from dataclasses import dataclass
 import http.client
 import json
 import re
-import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -153,14 +152,22 @@ _BUSINESS_TEXT_DENIED = re.compile(
 )
 
 
+def _valid_business_code(value: str) -> bool:
+    return _BUSINESS_CODE.fullmatch(value) is not None
+
+
+def _valid_business_text(value: str) -> bool:
+    return bool(value.strip()) and len(value) <= 200 and _BUSINESS_TEXT_DENIED.search(value) is None
+
+
 def _business_refusal(result: Any, code: str) -> Optional[tuple[str, str, Optional[str], Optional[str]]]:
     """The validated `(appCode, msg, request id, retry)` of a failure result with this business code, or None."""
     if not isinstance(result, dict) or result.get("ok") is not False or result.get("code") != code:
         return None
     app_code, text = result.get("appCode"), result.get("msg")
-    if not isinstance(app_code, str) or not _BUSINESS_CODE.fullmatch(app_code):
+    if not isinstance(app_code, str) or not _valid_business_code(app_code):
         return None
-    if not isinstance(text, str) or not text.strip() or len(text) > 200 or _BUSINESS_TEXT_DENIED.search(text):
+    if not isinstance(text, str) or not _valid_business_text(text):
         return None
     body_id = result.get("requestId")
     safe_id = body_id if isinstance(body_id, str) and _SAFE_REQUEST_ID.fullmatch(body_id) else None
@@ -209,7 +216,7 @@ def bulk_failures(result: Any) -> Optional[list[BulkFailure]]:
             return None
         if not isinstance(code, str) or _WIRE_ERROR_CODE.fullmatch(code) is None:
             return None
-        if "appCode" in entry and (code != "WIRE.RULE_REFUSED" or not isinstance(app_code, str) or not _BUSINESS_CODE.fullmatch(app_code)):
+        if "appCode" in entry and (code != "WIRE.RULE_REFUSED" or not isinstance(app_code, str) or not _valid_business_code(app_code)):
             return None
         found.append(cast(BulkFailure, {"target": target, "code": code} if "appCode" not in entry else {"target": target, "code": code, "appCode": app_code}))
     return found
@@ -2129,21 +2136,14 @@ def _job_text(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip()) and "\0" not in value and _unicode_scalar_text(value)
 
 
-_REJECT_CODE = re.compile(r"[A-Z][A-Z0-9_]*")
-_REJECT_INVISIBLE = re.compile("[\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f]")
-
-
 def _valid_rejection(value: Any) -> bool:
     """The business reason of a rejected job, under the limits the server applies before it stores one: a code of at most 48 bytes
     and a message of 1 to 200 characters without control or invisible formatting characters."""
     if not isinstance(value, dict) or set(value) != {"appCode", "message"}:
         return False
     code, message = value["appCode"], value["message"]
-    return (isinstance(code, str) and len(code) <= 48 and _REJECT_CODE.fullmatch(code) is not None
-            and isinstance(message, str) and bool(message.strip()) and len(message) <= 200
-            and _unicode_scalar_text(message)
-            and not any(unicodedata.category(c) == "Cc" for c in message)
-            and _REJECT_INVISIBLE.search(message) is None)
+    return (isinstance(code, str) and _valid_business_code(code)
+            and isinstance(message, str) and _valid_business_text(message))
 
 
 _COMPENSATION_HALTS = {"UNKNOWN": "WIRE.EFFECT_UNKNOWN", "FAILED": "WIRE.COMPENSATION_FAILED", "HELD": "WIRE.UNAUTHENTICATED"}
