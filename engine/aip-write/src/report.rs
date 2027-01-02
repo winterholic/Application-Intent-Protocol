@@ -14,9 +14,13 @@
 //! the answer the request would have had without the option; `failures` is an additional field. Whole-request refusals that have no
 //! single culprit (bad request, bound exceeded, duplicate id, same-scope, delegation, effects, commit checks) carry no list.
 //!
-//! The list rides through the layers that already carry a [`Reject`] as a JSON suffix after a control character the ordinary
-//! messages never contain. Only the public `/apply` path (`Knobs::report_failures`) can produce it, and the transport splits it
-//! off again before anything is sent.
+//! Order: the refused rows first, in the order the database judged them (`ORDER BY id`, so the first entry is the row the top-level
+//! answer is about), then the targets nobody answered for (hidden or absent), in ascending id order.
+//!
+//! The list rides through the layers that already carry a [`Reject`] as a suffix `MARK nonce MARK json`. Only the public `/apply` path
+//! with the option on (`Knobs::report_failures` and `report: "all"`) builds it. The nonce is random per process and never leaves it, so
+//! a string a caller managed to get echoed into an ordinary message cannot pass for it; the transport takes the suffix off again, checks
+//! its shape, and otherwise leaves the message exactly as it was.
 
 use serde_json::{json, Map, Value};
 use spike_v2_read::id_wire::{emit_entity_id, EntityId, IdWire};
@@ -30,6 +34,26 @@ pub const APPLY_KEYS: [&str; 6] = ["apply", "target", "values", "expect", "input
 pub const PLAIN_APPLY_KEYS: [&str; 5] = ["apply", "target", "values", "expect", "input"];
 
 const MARK: char = '\u{1e}';
+
+/// The declared `bulk maxRows` ceiling (`MAX_BULK_ROWS` of the definition checker): no valid list is longer.
+const MAX_ENTRIES: usize = 10_000;
+
+/// The codes a listed target can carry: exactly what the judgment of one target can answer.
+const LISTED_CODES: [&str; 4] = ["WIRE.FORBIDDEN", "WIRE.INVALID_STATE", "WIRE.RULE_REFUSED", "WIRE.MISSING_TARGET"];
+
+fn nonce() -> &'static str {
+    use std::hash::{BuildHasher, Hasher};
+    static NONCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NONCE.get_or_init(|| {
+        // `RandomState` is keyed from the operating system, so the value cannot be guessed from outside the process.
+        let word = |salt: u8| {
+            let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+            hasher.write_u8(salt);
+            hasher.finish()
+        };
+        format!("{:016x}{:016x}", word(1), word(2))
+    })
+}
 
 /// `Some(wire)` when the request asked for the full list; the wire is what the listed target ids are written in.
 pub fn requested(request: &Map<String, Value>, wire: IdWire) -> Result<Option<IdWire>, Reject> {
@@ -67,16 +91,18 @@ impl Failures {
         if self.found.is_empty() && missing.is_empty() {
             return Ok(());
         }
-        // Same top-level answer as without the option: the first refused row, else the missing count.
+        // Same top-level answer as without the option: the first refused row, else the missing count. The refused rows stay in the
+        // order they were judged, so that row is also the first entry of the list.
         let top = match self.found.first() {
             Some((_, first)) => first.clone(),
             None => Reject { code: "WIRE.MISSING_TARGET", msg: format!("대상 {}개를 찾을 수 없음", missing.len()) },
         };
+        let mut missing = missing.to_vec();
+        missing.sort();
         for id in missing {
-            self.found.push((*id, Reject { code: "WIRE.MISSING_TARGET", msg: String::new() }));
+            self.found.push((id, Reject { code: "WIRE.MISSING_TARGET", msg: String::new() }));
         }
-        self.found.sort_by_key(|(id, _)| *id);
-        self.found.truncate(usize::try_from(bulk.max(1)).unwrap_or(1));
+        self.found.truncate(usize::try_from(bulk.max(1)).unwrap_or(1).min(MAX_ENTRIES));
         let mut list = Vec::with_capacity(self.found.len());
         for (id, error) in &self.found {
             let mut entry = json!({"target": emit_entity_id(*id, wire)?, "code": error.code});
@@ -85,16 +111,45 @@ impl Failures {
             }
             list.push(entry);
         }
-        Err(Reject { code: top.code, msg: format!("{}{MARK}{}", top.msg, Value::Array(list)) })
+        Err(Reject { code: top.code, msg: format!("{}{MARK}{}{MARK}{}", top.msg, nonce(), Value::Array(list)) })
     }
 }
 
-/// The ordinary refusal and the failure list of a report refusal, or `None` for every other refusal. A suffix that does not parse
-/// as a list is dropped, so a malformed one fails closed to the plain refusal.
-pub fn split(error: &Reject) -> Option<(Reject, Option<Value>)> {
-    let (message, list) = error.msg.split_once(MARK)?;
-    let list = serde_json::from_str::<Value>(list).ok().filter(|list| list.is_array());
-    Some((Reject { code: error.code, msg: message.to_string() }, list))
+/// The ordinary refusal and the failure list of a report refusal, or `None` for every other refusal (the message is then left as it
+/// is). A suffix counts only when it carries this process's nonce and its list is well formed: a JSON array of at most
+/// [`MAX_ENTRIES`] objects `{target, code[, appCode]}` whose `code` is one of [`LISTED_CODES`] and whose `appCode` (declared refusals
+/// only) has the shape of a declared error name.
+pub fn split(error: &Reject) -> Option<(Reject, Value)> {
+    let (head, list) = error.msg.rsplit_once(MARK)?;
+    let (message, carried) = head.rsplit_once(MARK)?;
+    if carried != nonce() {
+        return None;
+    }
+    let list: Value = serde_json::from_str(list).ok()?;
+    well_formed(&list).then(|| (Reject { code: error.code, msg: message.to_string() }, list))
+}
+
+fn well_formed(list: &Value) -> bool {
+    let Some(entries) = list.as_array().filter(|entries| !entries.is_empty() && entries.len() <= MAX_ENTRIES) else { return false };
+    entries.iter().all(|entry| {
+        let Some(entry) = entry.as_object().filter(|entry| entry.keys().all(|key| matches!(key.as_str(), "target" | "code" | "appCode"))) else {
+            return false;
+        };
+        let target = entry.get("target").is_some_and(|target| target.is_string() || target.is_i64() || target.is_u64());
+        let code = entry.get("code").and_then(Value::as_str).filter(|code| LISTED_CODES.contains(code));
+        let app_code = match entry.get("appCode") {
+            None => true,
+            Some(name) => {
+                code == Some("WIRE.RULE_REFUSED")
+                    && name.as_str().is_some_and(|name| {
+                        name.len() <= 48
+                            && name.starts_with(|c: char| c.is_ascii_uppercase())
+                            && name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+                    })
+            }
+        };
+        target && code.is_some() && app_code
+    })
 }
 
 #[cfg(test)]

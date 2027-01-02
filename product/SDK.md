@@ -228,7 +228,9 @@ if (failed := bulk_failures(result)):    # [{"target": "2", "code": "WIRE.RULE_R
 # 생성 binding의 요청 타입(`ApplyInput`)은 `report`를 받는다. 생성 helper(`apply_lot_ship`)의 인자는 그대로라 옵션은 client.apply로 보낸다
 ```
 
-- 최상위 `code`·`appCode`·`msg`는 `report` 없이 받는 것과 같다(ID 순서로 첫 거절 행). `failures`는 거기에 더해지는 목록이며 `target` 오름차순, 항목은 `{target, code}`이고 `WIRE.RULE_REFUSED`일 때만 선언한 `appCode`가 붙는다. 목록은 `bulk maxRows`보다 길어질 수 없다(대상 개수가 이미 그 상한 안이다).
+- 최상위 `code`·`appCode`·`msg`는 `report` 없이 받는 것과 같다(ID 순서로 첫 거절 행). `failures`는 거기에 더해지는 목록이다. 항목은 `{target, code}`이고 `WIRE.RULE_REFUSED`일 때만 선언한 `appCode`가 붙는다. 순서는 거절된 행이 ID 오름차순(첫 항목이 최상위 답이 가리키는 행), 그 뒤에 아무도 답하지 못한 대상(`WIRE.MISSING_TARGET`)이 ID 오름차순이다. 목록은 `bulk maxRows`보다 길어질 수 없다(대상 개수가 이미 그 상한 안이다).
+- **목록이 담는 범위.** 한 번의 판정에서 나오는 거절만 담는다: `allow`(`WIRE.FORBIDDEN`), `from`(`WIRE.INVALID_STATE`), 선언한 `require`(`WIRE.RULE_REFUSED`), 없거나 보이지 않는 대상(`WIRE.MISSING_TARGET`). `expect`가 낡아서 생기는 낙관적 동시성 충돌과 커밋 시점 검사는 판정 뒤에 하나로 나오므로 목록에 없고 단일 `WIRE.CONFLICT`로 온다.
+- **`ids` 대상에만 쓴다.** `where` 대상과 함께 보내면 `WIRE.BAD_REQUEST`다(`where`는 행을 미리 지정하지 않아 목록이 실패한 행의 ID를 열거하게 되기 때문이다). `where` 요청은 옵션 없이 그대로 첫 거절을 받는다.
 - 보이지 않는 행과 없는 행은 둘 다 `WIRE.MISSING_TARGET`으로 올라 같은 모양이다. `allow`를 통과하지 못한 대상은 `WIRE.FORBIDDEN`(코드만)이고, 선언한 거절 이름은 `allow`와 `from`을 통과한 행에만 붙는다. `from` 실패는 `WIRE.INVALID_STATE`다. 각 항목의 코드는 그 대상 하나만 보낸 호출이 받는 코드와 같다. 그래서 이 목록은 단일 대상 호출로 알 수 있는 것보다 더 알려 주지 않는다.
 - 요청 전체가 거절되는 경우(`WIRE.BULK_LIMIT`, 중복 대상 `WIRE.DUPLICATE_TARGET`, 같은 범위가 아님, 위임·동의, 효과, 커밋 검사)는 목록이 없다. `bulkFailures`·`bulk_failures`는 성공, 옵션 없는 거절, 모양이 틀린 목록에 `undefined`/`None`을 준다.
 - 값은 `"all"`뿐이다(`"first"`·`true`·배열은 `WIRE.BAD_VALUE`). 묶음(`atomic`)·조합·확장·job 안의 `apply`는 이 옵션을 받지 않는다(`WIRE.UNKNOWN_KEY`). `report`는 멱등 기록의 요청에 들어가므로 같은 key로 옵션만 빼고 다시 보내면 `WIRE.IDEMPOTENCY_MISMATCH`다. 일부만 적용하는 모드는 없다.

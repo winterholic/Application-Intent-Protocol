@@ -2716,6 +2716,10 @@ pub fn apply_input(facts: &Value, res: &str, tr: &str, request: &Map<String, Val
     }
     input.args = transition_args(facts, res, tr, request)?;
     input.report = report::requested(request, wire)?;
+    // BIZ-02: a `where` target names no rows up front, so a full list would enumerate which rows fail. The option is for `ids` only.
+    if input.report.is_some() && request.get("target").and_then(Value::as_object).is_some_and(|target| target.contains_key("where")) {
+        return rej("WIRE.BAD_REQUEST", "report는 ids 대상에만 쓸 수 있음(where 대상은 첫 거절만 돌려줌)");
+    }
     Ok(input)
 }
 

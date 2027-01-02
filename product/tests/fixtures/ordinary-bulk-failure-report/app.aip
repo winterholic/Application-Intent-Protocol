@@ -17,7 +17,7 @@ resource Lot {
     require level >= 60 else NOT_READY
     to shipped = true
   }
-  expose apply ship { target id; bulk maxRows 6 }
+  expose apply ship { target id, where; bulk maxRows 6 }
 }
 operation job gateJob {
   input { level: Int }

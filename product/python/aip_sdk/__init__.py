@@ -190,7 +190,7 @@ _MAX_BULK_FAILURES = 10_000
 
 
 def bulk_failures(result: Any) -> Optional[list[BulkFailure]]:
-    """Every failed target of a refused bulk `apply()` sent with `report="all"`, in ascending id order, or None for any other result
+    """Every failed target of a refused bulk `apply()` sent with `report="all"`, refused rows first (in id order, the first is the row the top-level answer is about), then the targets nobody answered for, or None for any other result
     (a success, a refusal without the option, a whole-request refusal such as `WIRE.BULK_LIMIT`, or a malformed list).
 
     Nothing was written. A target the caller may not see is listed as `WIRE.MISSING_TARGET`, the same as one that does not exist,

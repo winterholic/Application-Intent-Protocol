@@ -319,9 +319,7 @@ fn err(e: Reject) -> Value {
     // BIZ-02: a refused bulk apply that asked `report: "all"` carries its failure list next to the ordinary refusal.
     if let Some((ordinary, failures)) = spike_v3_write::report::split(&e) {
         let mut body = err(ordinary);
-        if let Some(failures) = failures {
-            body["failures"] = failures;
-        }
+        body["failures"] = failures;
         return body;
     }
     // BIZ-03: a declared refusal carries its `appCode` and declared `msg`, the shape of an extension rejection.

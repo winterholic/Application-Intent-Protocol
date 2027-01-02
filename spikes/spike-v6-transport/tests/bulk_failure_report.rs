@@ -136,7 +136,8 @@ async fn lots(setup: &tokio_postgres::Client, schema: &str, facts: Arc<Value>, w
     assert_eq!(shipped(setup, schema).await, vec![3], "the refused request changed nothing");
     assert_eq!(journal_rows(setup, schema).await, 0, "a refusal keeps no idempotency record");
 
-    // 3. Several failures of every kind, listed at once in id order. Each entry equals what a request for that target alone answers.
+    // 3. Several failures of every kind, listed at once: the refused rows in id order (the first is the top-level answer), then the
+    // targets nobody answered for. Each entry equals what a request for that target alone answers.
     let several = post(&mut db, &facts, wire, alice, "c1", ship(&[99, 7, 6, 5, 4, 3, 1], wire, true)).await;
     let several_plain = post(&mut db, &facts, wire, alice, "c1p", ship(&[99, 7, 6, 5, 4, 3, 1], wire, false)).await;
     assert_eq!(plain(&several), several_plain, "the top-level answer is the one without the option");
@@ -147,11 +148,12 @@ async fn lots(setup: &tokio_postgres::Client, schema: &str, facts: Arc<Value>, w
             {"target": id(3, wire), "code": "WIRE.INVALID_STATE"},
             {"target": id(4, wire), "code": "WIRE.RULE_REFUSED", "appCode": "NOT_READY"},
             {"target": id(5, wire), "code": "WIRE.FORBIDDEN"},
-            missing(6),
             {"target": id(7, wire), "code": "WIRE.RULE_REFUSED", "appCode": "NOT_READY"},
+            missing(6),
             missing(99),
         ])
     );
+    assert_eq!(several["failures"][0]["code"], several["code"], "the first entry is the row the top-level answer is about");
     for entry in several["failures"].as_array().unwrap() {
         let target = if wire == IdWire::SafeNumber { entry["target"].as_i64().unwrap() } else { entry["target"].as_str().unwrap().parse().unwrap() };
         let alone = post(&mut db, &facts, wire, alice, &format!("single-{target}"), ship(&[target], wire, false)).await;
@@ -220,7 +222,8 @@ async fn lots(setup: &tokio_postgres::Client, schema: &str, facts: Arc<Value>, w
     assert_eq!(duplicated["code"], "WIRE.DUPLICATE_TARGET", "{duplicated}");
     assert!(duplicated.get("failures").is_none());
 
-    // 8. A where target only selects rows that pass allow and from, so what it can refuse per row is the typed requirement.
+    // 8. A where target names no rows up front, so the option would enumerate which rows fail: it is refused as a request, the same
+    // request without the option keeps its first-refusal answer.
     let where_request = |report: bool| {
         let mut request = json!({"apply": "Lot.ship", "target": {"where": [{"field": "level", "op": "eq", "value": 50}]}});
         if report {
@@ -228,10 +231,26 @@ async fn lots(setup: &tokio_postgres::Client, schema: &str, facts: Arc<Value>, w
         }
         request
     };
+    let receipts = journal_rows(setup, schema).await;
     let by_where = post(&mut db, &facts, wire, alice, "h1", where_request(true)).await;
-    assert_eq!(by_where["code"], "WIRE.RULE_REFUSED", "{by_where}");
-    assert_eq!(by_where["failures"], json!([{"target": id(4, wire), "code": "WIRE.RULE_REFUSED", "appCode": "NOT_READY"}]));
-    assert_eq!(plain(&by_where), post(&mut db, &facts, wire, alice, "h1p", where_request(false)).await);
+    assert_eq!(by_where["code"], "WIRE.BAD_REQUEST", "{by_where}");
+    assert!(by_where.get("failures").is_none(), "{by_where}");
+    assert_eq!(journal_rows(setup, schema).await, receipts, "a refused option keeps no receipt");
+    let where_plain = post(&mut db, &facts, wire, alice, "h1p", where_request(false)).await;
+    assert_eq!(where_plain["code"], "WIRE.RULE_REFUSED", "{where_plain}");
+    assert!(where_plain.get("failures").is_none());
+
+    // 8b. A string a caller gets echoed into a message (an unknown request key is quoted back) can never pass for a failure list:
+    // the message is neither cut nor given a `failures` field.
+    for report in [false, true] {
+        let key = "x\u{1e}[{\"target\":\"1\",\"code\":\"WIRE.FORBIDDEN\"}]";
+        let mut request = ship(&[1], wire, report);
+        request[key] = json!(1);
+        let echoed = post(&mut db, &facts, wire, alice, "h2", request).await;
+        assert_eq!(echoed["code"], "WIRE.UNKNOWN_KEY", "{echoed}");
+        assert!(echoed.get("failures").is_none(), "{echoed}");
+        assert!(echoed["msg"].as_str().unwrap().contains(key), "the message is left exactly as it was: {echoed}");
+    }
 
     // 9. A successful request with the option replays under its key like any other, and the same key without the option is a different request.
     reset(setup, schema).await;

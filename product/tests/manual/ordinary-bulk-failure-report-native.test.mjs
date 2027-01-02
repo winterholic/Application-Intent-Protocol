@@ -68,6 +68,15 @@ test("a refused bulk apply lists every failed target, stays all or nothing, and 
   assert.equal(over.code,"WIRE.BULK_LIMIT",JSON.stringify(over));
   assert.equal(Object.hasOwn(over,"failures"),false);
 
+  // 4b. A `where` target names no rows up front, so the option is refused for it (it would enumerate failing rows); without it the
+  // request is unchanged.
+  const whereRequest={apply:"Lot.ship",target:{where:[{field:"id",op:"eq",value:"2"}]}};
+  const byWhere=await apply("alice","where-with",{...whereRequest,report:"all"});
+  assert.equal(byWhere.code,"WIRE.BAD_REQUEST",JSON.stringify(byWhere));
+  assert.equal(Object.hasOwn(byWhere,"failures"),false);
+  const whereAlone=await apply("alice","where-without",whereRequest);
+  assert.deepEqual([whereAlone.code,whereAlone.appCode],["WIRE.RULE_REFUSED","NOT_READY"],JSON.stringify(whereAlone));
+
   // 5. The option is strict.
   for(const bad of ["first",true,["all"],null]){
    const r=await apply("alice","bad-"+JSON.stringify(bad),{...ship([1],false),report:bad});

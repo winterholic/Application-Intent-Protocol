@@ -90,7 +90,7 @@ export type BulkFailure<I = string | number> = { readonly target: I; readonly co
 const MAX_BULK_FAILURES = 10_000;
 
 /**
- * Every failed target of a refused bulk `apply` that was sent with `report: "all"`, in ascending id order, or `undefined` for any
+ * Every failed target of a refused bulk `apply` that was sent with `report: "all"`, refused rows first (in id order, the first is the row the top-level answer is about), then the targets nobody answered for, or `undefined` for any
  * other result (a success, a refusal without the option, a whole-request refusal such as `WIRE.BULK_LIMIT`, or a malformed list).
  * Nothing was written. A target the caller may not see is listed as `WIRE.MISSING_TARGET`, the same as one that does not exist,
  * so the list never tells more than a single-target call would.
