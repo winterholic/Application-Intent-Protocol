@@ -62,8 +62,7 @@ function validate(input){
 }
 
 function fixtureJson(data){
-  const input=parseUniqueJsonInput(data);
-  const text=new TextDecoder("utf-8",{fatal:true}).decode(data);
+  const {value:input,text}=parseUniqueJsonInput(data);
   // Grammar and unique keys are established by the existing parser. Avoid
   // silent rounding of fixture values before they are seeded or sent.
   for(const token of text.matchAll(/"(?:\\.|[^"\\])*"|(-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)/gu)){
@@ -99,7 +98,7 @@ function run(program,args,stage,extraEnv={},options={}){
 }
 function json(program,args,stage,extraEnv={},options={}){
   let value;
-  try{value=parseUniqueJsonInput(Buffer.from(run(program,args,stage,extraEnv,options)));}
+  try{value=parseUniqueJsonInput(Buffer.from(run(program,args,stage,extraEnv,options))).value;}
   catch(e){if(e instanceof FixtureFailure)throw e;fail(stage,"BAD_COMMAND_OUTPUT");}
   if(value?.ok!==true)fail(stage,"COMMAND_REJECTED");
   return value;
@@ -149,7 +148,7 @@ function localRequest(port,route,token,fingerprint,body){
       response.on("error",()=>finish(new FixtureFailure("case","BAD_RESPONSE")));
       response.on("aborted",()=>finish(new FixtureFailure("case","BAD_RESPONSE")));
       response.on("end",()=>{
-        try{finish(null,{status:response.statusCode,body:parseUniqueJsonInput(Buffer.concat(chunks))});}
+        try{finish(null,{status:response.statusCode,body:parseUniqueJsonInput(Buffer.concat(chunks)).value});}
         catch{finish(new FixtureFailure("case","BAD_RESPONSE"));}
       });
     });
@@ -158,15 +157,26 @@ function localRequest(port,route,token,fingerprint,body){
     request.end(payload);
   });
 }
+async function directoryIdentity(path){
+  const info=await lstat(path,{bigint:true});
+  if(!info.isDirectory()||info.isSymbolicLink())throw new FixtureFailure("lifecycle","OWNERSHIP_MISMATCH");
+  return {dev:info.dev,ino:info.ino,real:await realpath(path)};
+}
+async function unchangedDirectory(path,identity){
+  if(!identity)return false;
+  try{const current=await directoryIdentity(path);return current.dev===identity.dev&&current.ino===identity.ino&&current.real===identity.real;}
+  catch{return false;}
+}
 async function execute(options,input,definition){
   const result={ok:false,version:VERSION,scope:"owned-local-disposable-postgres",wire:options.wire,
     deploymentChecked:false,providerChecked:false,cases:[],cleanupConfirmed:false};
-  let work,pg,started=false,attempted=false,child;
+  let work,pg,workIdentity,pgIdentity,started=false,attempted=false,child;
   const onSignal=()=>{cancelled=true;};
   process.on("SIGINT",onSignal);process.on("SIGTERM",onSignal);
   try{
     work=await mkdtemp(join(tmpdir(),"aip-dev-fixture-"));
     // mkdtemp creates a new private directory; never open a supplied data dir.
+    workIdentity=await directoryIdentity(work);
     pg=join(work,"pg");
     // Retain the actual original authoring form and file suffix rather than
     // turning embedded definitions into a different grammar.
@@ -184,6 +194,7 @@ async function execute(options,input,definition){
     const pgTool=name=>join(options.pgBin,name);
     run(pgTool("initdb"),["-D",pg,"--username=aip_fixture","--pwfile="+pwfile,
       "--auth-local=scram-sha-256","--auth-host=scram-sha-256","--encoding=UTF8","--no-locale"],"postgres-init",{},{timeout:60000});
+    pgIdentity=await directoryIdentity(pg);
     attempted=true;
     run(pgTool("pg_ctl"),["-D",pg,"-l",join(work,"postgres.log"),"-w","-t","20","-o",
       "-h 127.0.0.1 -p "+port+" -c unix_socket_directories='' -c listen_addresses=127.0.0.1","start"],"postgres-start",{},{timeout:30000});
@@ -216,14 +227,16 @@ async function execute(options,input,definition){
     if(!ready.started)fail("serve","NOT_READY");
     for(const entry of input.cases){
       checkpoint();
+      if(child.pid===undefined||child.exitCode!==null||child.signalCode!==null)fail("serve","SERVICE_EXITED");
       const report={name:entry.name,passed:false};
       result.cases.push(report);
       let response;
       try{
         response=await localRequest(Number(ready.address.split(":")[1]),entry.route,tokens.get(entry.subject),fingerprint,entry.body);
+        if(child.exitCode!==null||child.signalCode!==null)fail("serve","SERVICE_EXITED");
         report.status=response.status;
         report.passed=response.status===entry.expect.status&&expected(response.body,entry.expect.body);
-      }catch{fail("case","REQUEST_FAILED");}
+      }catch(e){if(e instanceof FixtureFailure)throw e;fail("case","REQUEST_FAILED");}
       if(!report.passed)fail("case","EXPECTATION_FAILED");
     }
     result.ok=true;
@@ -232,7 +245,11 @@ async function execute(options,input,definition){
   }finally{
     let clean=true;
     if(child)try{await stopServiceProcess(child);}catch{clean=false;}
-    if(attempted){
+    const sameWork=work?await unchangedDirectory(work,workIdentity):true;
+    if(!sameWork)clean=false;
+    const samePg=attempted&&sameWork?await unchangedDirectory(pg,pgIdentity):false;
+    if(attempted&&!samePg)clean=false;
+    if(attempted&&samePg){
       // Only control the exact cluster this invocation initialized. Never
       // remove its data if process shutdown cannot be confirmed.
       const pgctl=join(options.pgBin,"pg_ctl");
@@ -249,7 +266,10 @@ async function execute(options,input,definition){
         clean=false;
       }
     }
-    if(work&&clean)try{await rm(work,{recursive:true,force:true});}catch{clean=false;}
+    if(work&&clean)try{
+      if(!await unchangedDirectory(work,workIdentity))clean=false;
+      else await rm(work,{recursive:true,force:true});
+    }catch{clean=false;}
     result.cleanupConfirmed=clean;
     if(!clean){result.ok=false;result.failure={stage:"cleanup",code:"OWNED_CLEANUP_UNCONFIRMED"};}
     process.removeListener("SIGINT",onSignal);process.removeListener("SIGTERM",onSignal);
