@@ -34,6 +34,9 @@ pub struct AuthRequest<'a> {
     pub cookie: Option<&'a str>,
     /// The bearer token of the request, unverified: the routes that act for a logged-in account verify it themselves.
     pub bearer: Option<&'a str>,
+    /// Whether the request carried the `X-AIP-Session: 1` marker (`session_cookie`). Only an adapter that serves server-session
+    /// cookies reads it: there the cookie authenticates a request only together with the marker.
+    pub session_marker: bool,
 }
 
 pub struct AuthReply {
@@ -51,6 +54,12 @@ impl AuthReply {
 
 pub trait CredentialAuth: Send + Sync {
     fn handle<'a>(&'a self, request: AuthRequest<'a>) -> BackendFuture<'a, AuthReply>;
+
+    /// The name of the cookie whose value authenticates ordinary service requests on its own (a server-session adapter). `None`, the
+    /// default, means cookies authenticate only the `/auth/*` routes, and the service routes accept nothing but a bearer.
+    fn session_cookie_name(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// The status line for the statuses an adapter may answer with. Anything else is a server fault, never passed through.

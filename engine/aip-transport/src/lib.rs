@@ -57,6 +57,7 @@ pub mod rollout;
 pub mod rule_refusal;
 pub mod schedule;
 pub mod server;
+pub mod session_cookie;
 pub mod shutdown;
 pub(crate) mod slots;
 pub mod socketio;
@@ -1142,11 +1143,23 @@ fn v_length_over_limit(header: &str) -> bool {
     header_field(header).and_then(|(_, value)| value.strip_prefix("Bearer ")).is_some_and(|token| token.len() > MAX_TOKEN)
 }
 
+/// What a server-session deployment adds to a preflight: the marker header it accepts, and the credentials grant its cookie needs.
+/// Both are empty otherwise, so the preflight of every other deployment is unchanged.
+fn session_cookie_cors(enabled: bool) -> (&'static str, &'static str) {
+    if enabled {
+        (", x-aip-session", "access-control-allow-credentials: true\r\n")
+    } else {
+        ("", "")
+    }
+}
+
 struct Response<W> {
     writer: W,
     origin: Option<String>,
     private_object: bool,
     head_only: bool,
+    /// The reply carries the origin's credentials grant: a server-session deployment, whose cookie travels on every service route.
+    credentials: bool,
     deadline: tokio::time::Instant,
     /// Request id and the line logged when the request ends (dropped with the response).
     trace: trace::Trace,
@@ -1209,10 +1222,11 @@ async fn reply_with_status(w: &mut Response<impl AsyncWriteExt + Unpin>, status:
     };
     w.trace.record(status, &out);
     // A browser reads x-request-id only when the reply exposes it.
+    let credentials = if w.credentials { "access-control-allow-credentials: true\r\n" } else { "" };
     let origin = w
         .origin
         .as_ref()
-        .map(|origin| format!("access-control-allow-origin: {origin}\r\naccess-control-expose-headers: x-request-id\r\n"))
+        .map(|origin| format!("access-control-allow-origin: {origin}\r\naccess-control-expose-headers: x-request-id\r\n{credentials}"))
         .unwrap_or_default();
     let request_id = w.trace.id();
     let cache = json_cache_header(extra);
@@ -1625,7 +1639,9 @@ async fn serve_credentials<R: tokio::io::AsyncRead + Unpin>(
     }
     let cookie = headers.iter().find(|(key, _)| key == "cookie").map(|(_, value)| value.as_str());
     let bearer = headers.iter().find(|(key, _)| key == "authorization").and_then(|(_, value)| value.strip_prefix("Bearer "));
-    let reply = adapter.handle(credential_auth::AuthRequest { route: path, body, cookie, bearer }).await;
+    let reply = adapter
+        .handle(credential_auth::AuthRequest { route: path, body, cookie, bearer, session_marker: session_cookie::marker_present(headers) })
+        .await;
     let mut extra = String::from(no_store);
     if w.origin.is_some() {
         extra.push_str("access-control-allow-credentials: true\r\n");
@@ -2004,7 +2020,8 @@ async fn serve_request(
         return;
     };
     let (r, w) = sock.split();
-    let mut w = Response { writer: w, origin: None, private_object: false, head_only: false, deadline, trace: trace::Trace::default() };
+    let mut w =
+        Response { writer: w, origin: None, private_object: false, head_only: false, credentials: false, deadline, trace: trace::Trace::default() };
     w.trace.set_otlp_exporter(runtime.otlp.clone());
     let mut rd = BufReader::new(r);
     // A connection that has not sent a byte when the server starts draining is closed at once: it holds no work, and waiting for
@@ -2146,6 +2163,12 @@ async fn serve_request(
         }
     }
     let err = |code: &str, msg: &str| json!({ "ok": false, "code": code, "msg": msg }).to_string();
+    // A server-session deployment (accounts.session.mode = "cookie"): without a bearer, the marked session cookie is the credential.
+    let session_cookie = runtime.infrastructure.credential_auth.as_ref().and_then(|adapter| adapter.session_cookie_name());
+    if let Some(name) = session_cookie.filter(|_| token.is_none() && !credential_auth::is_route(&path)) {
+        token = session_cookie::bearer(name, &header_values).filter(|bearer| bearer.len() <= MAX_TOKEN);
+    }
+    w.credentials = session_cookie.is_some() && !credential_auth::is_route(&path);
     if let Some(origin) = origin.as_deref() {
         if invalid_browser_headers || !runtime.options.allows(origin, host.as_deref(), local) {
             return reply(&mut w, &err("WIRE.ORIGIN_NOT_ALLOWED", "허용하지 않은 로컬 출처")).await;
@@ -2273,15 +2296,18 @@ async fn serve_request(
     if method == "OPTIONS" {
         if let Some(matched) = rest_match.as_ref() {
             let write = matched.route.write();
-            if w.origin.is_none() || !cors::allowed_rest_request_headers(request_headers.as_deref(), write) || len.is_some_and(|len| len != 0) {
+            let requested =
+                if session_cookie.is_some() { session_cookie::without_marker(request_headers.as_deref()) } else { request_headers.clone() };
+            if w.origin.is_none() || !cors::allowed_rest_request_headers(requested.as_deref(), write) || len.is_some_and(|len| len != 0) {
                 return reply(&mut w, &err("WIRE.BAD_REQUEST", "REST preflight invalid")).await;
             }
             if on_behalf_of.is_some() {
                 return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
             }
             let key = if write { ", idempotency-key" } else { "" };
+            let (marker, credentials) = session_cookie_cors(session_cookie.is_some());
             let extra = format!(
-                "vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers\r\naccess-control-allow-methods: {}\r\naccess-control-allow-headers: authorization, content-type, x-aip-contract, x-aip-sdk, x-aip-tenant{key}\r\n",
+                "vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers\r\naccess-control-allow-methods: {}\r\naccess-control-allow-headers: authorization, content-type, x-aip-contract, x-aip-sdk, x-aip-tenant{key}{marker}\r\n{credentials}",
                 matched.route.method()
             );
             return reply_with_headers(&mut w, &json!({"ok":true}).to_string(), &extra).await;
@@ -2294,16 +2320,18 @@ async fn serve_request(
         else {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "이 경로에서 허용하지 않는 preflight method")).await;
         };
-        if w.origin.is_none() || !cors::allowed_request_headers(request_headers.as_deref()) || len.is_some_and(|len| len != 0) {
+        let requested = if session_cookie.is_some() { session_cookie::without_marker(request_headers.as_deref()) } else { request_headers.clone() };
+        if w.origin.is_none() || !cors::allowed_request_headers(requested.as_deref()) || len.is_some_and(|len| len != 0) {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "잘못된 preflight")).await;
         }
         if on_behalf_of.is_some() {
             return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
         }
         // The origin was matched exactly against the allow-list above, so credentials may be allowed for it. Only the cookie routes need that.
-        let credentials = if credential_path { "access-control-allow-credentials: true\r\n" } else { "" };
+        let (marker, session_credentials) = session_cookie_cors(session_cookie.is_some());
+        let credentials = if credential_path || !session_credentials.is_empty() { "access-control-allow-credentials: true\r\n" } else { "" };
         let extra = format!(
-            "vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers\r\naccess-control-allow-methods: {methods}\r\naccess-control-allow-headers: authorization, content-type, x-aip-contract, x-aip-sdk, x-aip-tenant\r\n{credentials}"
+            "vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers\r\naccess-control-allow-methods: {methods}\r\naccess-control-allow-headers: authorization, content-type, x-aip-contract, x-aip-sdk, x-aip-tenant{marker}\r\n{credentials}"
         );
         return reply_with_headers(&mut w, &json!({"ok":true}).to_string(), &extra).await;
     }
@@ -3746,6 +3774,7 @@ mod capability_tests {
                     origin: None,
                     private_object: false,
                     head_only: false,
+                    credentials: false,
                     deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(1),
                     trace: trace::Trace::default(),
                 };
@@ -3805,8 +3834,15 @@ mod capability_tests {
     async fn regular_reply_keeps_send_window_after_ingress_deadline() {
         let (mut client, server) = tokio::io::duplex(1024);
         let deadline = tokio::time::Instant::now() - std::time::Duration::from_millis(1);
-        let mut response =
-            Response { writer: server, origin: None, private_object: false, head_only: false, deadline, trace: trace::Trace::default() };
+        let mut response = Response {
+            writer: server,
+            origin: None,
+            private_object: false,
+            head_only: false,
+            credentials: false,
+            deadline,
+            trace: trace::Trace::default(),
+        };
 
         reply_with_headers(&mut response, "{\"ok\":true}", "").await;
 
@@ -3822,8 +3858,15 @@ mod capability_tests {
     async fn private_reply_respects_expired_ingress_deadline() {
         let (mut client, server) = tokio::io::duplex(1024);
         let deadline = tokio::time::Instant::now() - std::time::Duration::from_millis(1);
-        let mut response =
-            Response { writer: server, origin: None, private_object: true, head_only: false, deadline, trace: trace::Trace::default() };
+        let mut response = Response {
+            writer: server,
+            origin: None,
+            private_object: true,
+            head_only: false,
+            credentials: false,
+            deadline,
+            trace: trace::Trace::default(),
+        };
 
         reply_with_headers(&mut response, "{\"ok\":true}", "").await;
 
