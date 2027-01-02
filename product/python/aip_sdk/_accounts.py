@@ -13,6 +13,13 @@ The server decides every outcome; this module carries the credentials and keeps 
 
 Token, refresh cookie and password values are never put in an error, a message or a log line. Results keep the TypeScript key names
 (camelCase), like the other helpers of this SDK.
+
+`session="cookie"` is the service's opt-in server-session mode (`accounts.session.mode = "cookie"`): there is no access token and no
+reissue. The session cookie authenticates every call on its own, together with the `X-AIP-Session: 1` header this client adds to every
+request (the server ignores a cookie without it, which is its CSRF defense). `reissue()` then only asks whether the session is still
+live and slides its idle window; a refused call means the session ended, so the client signs out and raises `session-ended`. A connected
+client is bound to the login it was made under: a later login or logout retires it (`principal-changed`), because its cookie could now
+belong to someone else.
 """
 from __future__ import annotations
 
@@ -30,7 +37,7 @@ from typing import Any, Callable, Literal, Mapping, Optional, Protocol, Sequence
 
 from . import (
     SDK_IDENTITY, AipError, Client, WriteUnsettled, _check_url, _OPENER, _parse_wire_json, _read_bounded_response, _reply_request_id,
-    _retry, _valid_json, connect as _connect,
+    _retry, _urllib_transport as _client_transport, _valid_json, connect as _connect,
 )
 
 AccountErrorKind = Literal[
@@ -63,6 +70,9 @@ _MESSAGES: dict[str, str] = {
     "protocol": "The account service answered with an unexpected reply",
     "rejected": "The account service refused the request",
 }
+
+
+_SESSION_STAND_IN = "aip-session-cookie"
 
 
 class AccountError(AipError):
@@ -273,6 +283,9 @@ class _Binding:
 
     def wrap(self, function: Callable[..., Any], name: str) -> Callable[..., Any]:
         def call(*args: Any, **kwargs: Any) -> Any:
+            # In cookie mode the client holds no token to compare principals with, so a change of login (a logout, a new login) retires it.
+            if self.accounts._cookie_mode and self.retired is None and self.loaded != self.accounts._snapshot()[1]:
+                self.retired = AccountError("principal-changed", "CLIENT.SCOPE_CONFLICT")
             # A retired client sends nothing more; its local accessors (`pending`, `discard_pending`) still answer.
             if self.retired is not None and name not in _LOCAL:
                 raise self.retired
@@ -321,9 +334,12 @@ class Accounts:
     """Use `create_accounts(...)`."""
 
     def __init__(self, base_url: str, *, api_key: Optional[str], cookies: Optional[RefreshCookieStore], transport: Optional[AccountsTransport],
-                 timeout: float, origin: Optional[str], now: Callable[[], float]) -> None:
-        if not isinstance(base_url, str):
+                 timeout: float, origin: Optional[str], now: Callable[[], float], session: str = "token") -> None:
+        if not isinstance(base_url, str) or session not in ("token", "cookie"):
             raise AccountError("protocol", "WIRE.BAD_VALUE")
+        if session == "cookie" and api_key is not None:
+            raise AccountError("api-key-mode", "WIRE.BAD_VALUE")
+        self._cookie_mode = session == "cookie"
         self._base = base_url.rstrip("/")
         parts = urllib.parse.urlsplit(self._base)
         if parts.scheme not in ("http", "https") or not parts.hostname:
@@ -343,6 +359,8 @@ class Accounts:
         self._now = now
         self._lock = threading.RLock()
         self._token: Optional[str] = api_key
+        # The signed-in flag of cookie mode, where no token is held; `_version` changes when the login changes, never on a renewal there.
+        self._live = False
         self._expires_at: Optional[int] = None
         self._version = 0
         self._starting = False
@@ -354,16 +372,26 @@ class Accounts:
         return "apiKey" if self._api_key is not None else "session"
 
     @property
+    def session_mode(self) -> Literal["token", "cookie"]:
+        """`"cookie"` for a client made with `session="cookie"`; `"token"` otherwise (also with an API key)."""
+        return "cookie" if self._cookie_mode else "token"
+
+    @property
     def signed_in(self) -> bool:
-        return self._token is not None
+        return self._signed()
+
+    def _signed(self) -> bool:
+        return self._live if self._cookie_mode else self._token is not None
 
     @property
     def expires_at(self) -> Optional[int]:
-        """Epoch seconds at which the current access token expires, as the server reported it."""
+        """Epoch seconds at which the current access token expires, as the server reported it. In cookie mode: when the session ends if
+        it is not used."""
         return self._expires_at
 
     def access_token(self) -> Optional[str]:
-        """The bearer value, for a transport this client does not manage. Treat it as a secret."""
+        """The bearer value, for a transport this client does not manage. Treat it as a secret. Always None in cookie mode: the credential
+        is the session cookie."""
         return self._token
 
     def _snapshot(self) -> Tuple[Optional[str], int]:
@@ -377,6 +405,7 @@ class Accounts:
     def _clear(self) -> None:
         with self._lock:
             self._token = None
+            self._live = False
             self._expires_at = None
             self._version += 1
             if self._jar is not None:
@@ -442,6 +471,8 @@ class Accounts:
         headers = {"content-type": "application/json", "x-aip-sdk": SDK_IDENTITY}
         if bearer:
             headers["authorization"] = f"Bearer {bearer}"
+        if self._cookie_mode:
+            headers["x-aip-session"] = "1"
         if self._origin is not None:
             headers["origin"] = self._origin
         cookie_header = self._cookie_header(route) if cookie else None
@@ -485,6 +516,20 @@ class Accounts:
             self._version += 1
         return {"expiresAt": expires_at}
 
+    def _adopt_cookie(self, reply: Mapping[str, Any], new_login: bool) -> dict[str, Any]:
+        """A cookie-mode reply carries no token: the cookie set with it is the credential. A status check does not bump the version, only
+        a login does, so a connected client stays valid while the same login lives."""
+        expires_at = reply.get("expires_at")
+        if (reply.get("token_type") != "Cookie" or "access_token" in reply or isinstance(expires_at, bool) or not isinstance(expires_at, int)
+                or expires_at <= 0):
+            raise AccountError("protocol", "CLIENT.PROTOCOL_ERROR")
+        with self._lock:
+            self._live = True
+            self._expires_at = expires_at
+            if new_login:
+                self._version += 1
+        return {"expiresAt": expires_at}
+
     @staticmethod
     def _text(value: Any) -> str:
         if not isinstance(value, str) or value == "" or len(value) > 4096:
@@ -494,11 +539,12 @@ class Accounts:
     def _begin(self, route: str, body: dict[str, Any]) -> dict[str, Any]:
         self._session_mode()
         with self._lock:
-            if self._token is not None or self._starting:
+            if self._signed() or self._starting:
                 raise AccountError("already-signed-in", "WIRE.BAD_VALUE")
             self._starting = True
         try:
-            return self._adopt(self._call(route, body))
+            reply = self._call(route, body)
+            return self._adopt_cookie(reply, True) if self._cookie_mode else self._adopt(reply)
         finally:
             with self._lock:
                 self._starting = False
@@ -509,7 +555,11 @@ class Accounts:
             self._clear()
             raise AccountError("session-ended", "WIRE.UNAUTHENTICATED", reason="refresh_token_missing", status=401)
         try:
-            self._adopt(self._call("/auth/reissue", {}, cookie=True))
+            reply = self._call("/auth/reissue", {}, cookie=True)
+            if self._cookie_mode:
+                self._adopt_cookie(reply, False)
+            else:
+                self._adopt(reply)
         except AccountError as error:
             # A refusal is definite: the refresh token is spent or gone. A lost connection or a busy server is not, so the session stays.
             if error.kind == "session-ended":
@@ -518,15 +568,33 @@ class Accounts:
 
     def _renew(self, stale_version: int) -> None:
         """Called with the version of the token a refused call used. Another caller may already have renewed it."""
-        token, version = self._snapshot()
-        if token is None:
+        if not self._signed():
             raise _signed_out()
+        version = self._snapshot()[1]
         if version != stale_version:
             return
+        # A server session cannot be renewed: a refused call means the session is over, so this client is signed out.
+        if self._cookie_mode:
+            self._clear()
+            raise AccountError("session-ended", "WIRE.UNAUTHENTICATED", reason="session_ended", status=401)
         self._reissue_flight.run(self._reissue_once)
+
+    def _cookie_call(self, route: str, body: Mapping[str, Any]) -> dict[str, Any]:
+        """The routes that act for the signed-in account: the bearer in token mode, the marked cookie in cookie mode."""
+        if not self._live:
+            raise _signed_out()
+        try:
+            return self._call(route, body, cookie=True)
+        except AccountError as error:
+            if error.kind in ("session-ended", "unauthenticated"):
+                self._clear()
+                raise AccountError("session-ended", "WIRE.UNAUTHENTICATED", reason=error.reason or "session_ended", status=401) from None
+            raise
 
     def _bearer_call(self, route: str, body: Mapping[str, Any]) -> dict[str, Any]:
         self._session_mode()
+        if self._cookie_mode:
+            return self._cookie_call(route, body)
         token, version = self._snapshot()
         if token is None:
             raise _signed_out()
@@ -565,7 +633,7 @@ class Accounts:
     def reissue(self) -> dict[str, Any]:
         """Exchanges the refresh cookie for a new access token (single-flight). A refusal ends the session."""
         self._session_mode()
-        if self._token is None:
+        if not self._signed():
             raise _signed_out()
         self._reissue_flight.run(self._reissue_once)
         return {"expiresAt": self._expires_at}
@@ -574,7 +642,7 @@ class Accounts:
         """After a restart: a session from a surviving refresh cookie, or None when there is none."""
         self._session_mode()
         with self._lock:
-            if self._token is not None:
+            if self._signed():
                 return {"expiresAt": self._expires_at}
             if self._starting:
                 raise AccountError("already-signed-in", "WIRE.BAD_VALUE")
@@ -652,6 +720,31 @@ class Accounts:
         API key the plain client is returned: the key is sent as the bearer value and nothing is reissued."""
         if self._api_key is not None:
             return _connect(self._base, self._api_key, contract_fingerprint, **options)
+        if self._cookie_mode:
+            if not self._live:
+                raise _signed_out()
+            version = self._snapshot()[1]
+            inner = options.pop("transport", None) or _client_transport
+
+            def marked(url: str, headers: dict[str, Any], body: bytes, timeout: float) -> Any:
+                # Every data call carries the marker and the cookie from the jar (there is no browser here to attach it). The typed client needs
+                # a credential to treat the session as authenticated; the cookie is the real one, so the stand-in bearer never leaves.
+                headers = {key: value for key, value in headers.items() if key.lower() != "authorization"}
+                headers["x-aip-session"] = "1"
+                held = self._cookie_header("/read")
+                if held is not None:
+                    headers["cookie"] = held
+                return inner(url, headers, body, timeout)
+
+            client = _connect(self._base, _SESSION_STAND_IN, contract_fingerprint, transport=marked, **options)
+            try:
+                # The principal is established now, with the cookie alone, so the client has something to compare against.
+                client.session()
+            except AipError as error:
+                if _refused_error(error):
+                    self._renew(version)
+                raise
+            return cast(Client, _Guarded(_Binding(self, client, version), client))
         for attempt in range(2):
             token, version = self._snapshot()
             if token is None:
@@ -671,7 +764,9 @@ class Accounts:
 
 def create_accounts(base_url: str, *, api_key: Optional[str] = None, cookies: Optional[RefreshCookieStore] = None,
                     transport: Optional[AccountsTransport] = None, timeout: float = 30.0, origin: Optional[str] = None,
-                    now: Callable[[], float] = time.time) -> Accounts:
+                    now: Callable[[], float] = time.time, session: str = "token") -> Accounts:
     """Accounts for a service. `api_key` (`aipk_...`) is sent as the bearer value, turns reissue off and cannot be combined with
-    `cookies`. Without it the refresh cookie is kept in `cookies` (default: memory only, scoped to the path the service set)."""
-    return Accounts(base_url, api_key=api_key, cookies=cookies, transport=transport, timeout=timeout, origin=origin, now=now)
+    `cookies`. Without it the refresh cookie is kept in `cookies` (default: memory only, scoped to the path the service set).
+    `session="cookie"` is for a service that runs `accounts.session.mode = "cookie"`: one opaque session cookie is the whole credential
+    (kept in `cookies`), every request carries `X-AIP-Session: 1`, and there is no access token. It must match the service."""
+    return Accounts(base_url, api_key=api_key, cookies=cookies, transport=transport, timeout=timeout, origin=origin, now=now, session=session)

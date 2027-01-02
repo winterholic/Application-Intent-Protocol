@@ -1,7 +1,8 @@
 // The account clients (TypeScript and Python) against a REAL `aip service serve` with an `accounts` section on a real PostgreSQL:
 // no mock. Sign up (signup open) -> log in -> a read through the generated binding as the account's own actor -> an access token that
 // really expires -> ONE automatic reissue -> a server-side session end -> log out -> an API key read; plus the logged-out password
-// recovery, the typed refusals of the provider's new reasons, and the same journey from the Python SDK.
+// recovery, the typed refusals of the provider's new reasons, and the same journey from the Python SDK. A second service runs
+// `accounts.session.mode = "cookie"` (server-session cookie, no access token) for the cookie-mode journey of both SDKs.
 //
 // Needs a dedicated test PostgreSQL (postgres-guard) and the product binary (AIP_BIN, or $CARGO_TARGET_DIR/debug/aip):
 //   AIP_TEST_DATABASE_URL="host=127.0.0.1 port=<port> dbname=aip_test_<x> user=$USER" CARGO_TARGET_DIR=<target> \
@@ -110,6 +111,8 @@ async function startService(label, accounts = {}) {
     mail: { integration: "mail_send", max_attempts: 3, resend_interval_secs: 3 }, rate_limit: { per_email_per_minute: 1000 },
     ...accounts,
   };
+  // A `null` override removes the default (cookie mode refuses the signing key, its kid and the access token lifetime).
+  for (const [key, value] of Object.entries(declaration)) if (value === null) delete declaration[key];
   const configPath = join(dir, "service.json");
   writeFileSync(configPath, JSON.stringify({
     schema, database_url_env: "AIP_TEST_DATABASE", listen: "127.0.0.1:0", wire: "decimal", rate_limit: null,
@@ -441,4 +444,123 @@ print(json.dumps(out))
   assert.deepEqual(out, { first: ["py-note"], renewed: ["py-note"], reissues: 1, token_changed: true, after_logout: "signed-out", key: ["py-note"], key_login: "api-key-mode",
     code_digits: 8, wrong_code: ["verification-invalid", "verification_invalid", 400], old_password: "invalid-credentials", new_password: true });
   assert.equal(service.refreshTokensOf(email) - before, 2, "server side: the Python login and its one reissue each issued a refresh token");
+});
+
+/** A cookie-mode service: no signing key, kid or access token lifetime; one opaque session cookie is the whole credential. */
+const COOKIE = { signing_key_file: null, kid: null, session: { mode: "cookie" } };
+
+test("cookie mode, TypeScript: login, a read with the cookie alone as the account's actor, status check, idle end, logout and password reset end it", { timeout: 180_000 }, async () => {
+  const cookieService = await startService("cookie", COOKIE);
+  try {
+    const cookieBinding = (await import(join(cookieService.dir, "binding.ts"))).contract;
+    const email = unique("hana");
+    const other = unique("ivan");
+    const { accounts, store, calls, count } = counted(cookieService, { session: "cookie" });
+    const session = await accounts.signUp({ email, password: PASSWORD, name: "Hana" });
+    assert.deepEqual(Object.keys(session), ["expiresAt"]);
+    assert.equal(accounts.accessToken(), null);
+    const jar = store.load();
+    assert.deepEqual([jar.name, jar.path, jar.value.length], ["aip_session", "/", 64]);
+    const ivan = counted(cookieService, { session: "cookie" });
+    await ivan.accounts.signUp({ email: other, password: PASSWORD, name: "Ivan" });
+    cookieService.sql(`INSERT INTO {schema}.note(owner_id, body) VALUES (${cookieService.actorOf(email)}, 'hana-note'), (${cookieService.actorOf(other)}, 'ivan-note')`);
+    const client = await accounts.connect(cookieBinding);
+    assert.deepEqual(await notes(client), ["hana-note"], "the cookie alone makes the read run as the account's own actor");
+    // Ordinary read, no SDK: the cookie without the session header is the anonymous caller, so it sees nothing.
+    const raw = (headers = {}) => fetch(`${cookieService.base}/read`, { method: "POST", headers: { "content-type": "application/json", "x-aip-contract": cookieService.fingerprint, cookie: `${jar.name}=${jar.value}`, ...headers },
+      body: JSON.stringify({ query: { read: "Note", select: ["id", "body"] } }) }).then(reply => reply.json());
+    assert.deepEqual((await raw()).rows, [], "no header, no session");
+    assert.deepEqual((await raw({ "x-aip-session": "1" })).rows.map(row => row.body), ["hana-note"]);
+    // The status check slides the session and mints nothing.
+    const before = store.load().value;
+    const checked = await accounts.reissue();
+    assert.ok(checked.expiresAt > Date.now() / 1000);
+    assert.equal(store.load().value, before, "the cookie is not rotated");
+    assert.equal(count("/auth/reissue"), 1);
+    // Idle end: the server forgets a session that was not used; the next call is a sign-out, with no reissue loop.
+    cookieService.sql(`UPDATE {infra}.aip_auth_refresh_tokens SET expires_at = clock_timestamp() - interval '1 second' WHERE family IN (SELECT family FROM {infra}.aip_auth_sessions WHERE subject = '${cookieService.subjectOf(email)}')`);
+    const ended = await notes(client).catch(error => error);
+    assert.ok(ended instanceof AccountError && ended.kind === "session-ended", String(ended));
+    assert.equal(count("/auth/reissue"), 1, "a server session cannot be renewed, so nothing is retried");
+    assert.equal(accounts.signedIn, false);
+    // Log in again, log out: the cookie is dead on the server afterwards.
+    await accounts.logIn({ email, password: PASSWORD });
+    const second = store.load();
+    const again = await accounts.connect(cookieBinding);
+    assert.deepEqual(await notes(again), ["hana-note"]);
+    await accounts.logOut();
+    const dead = await fetch(`${cookieService.base}/auth/reissue`, { method: "POST", headers: { "content-type": "application/json", cookie: `${second.name}=${second.value}`, "x-aip-session": "1" }, body: "{}" });
+    assert.equal(dead.status, 401);
+    assert.equal((await dead.json()).reason, "session_ended");
+    assert.ok(!JSON.stringify(calls).includes(second.value), "no secret in the recorded call list");
+    // Password recovery ends every session of the account, including the one on another device.
+    const device = counted(cookieService, { session: "cookie" });
+    await device.accounts.logIn({ email, password: PASSWORD });
+    const phone = await device.accounts.connect(cookieBinding);
+    assert.deepEqual(await notes(phone), ["hana-note"]);
+    const stranger = counted(cookieService, { session: "cookie" });
+    await stranger.accounts.requestPasswordRecovery({ email });
+    const code = await cookieService.mailer.codeFor(email);
+    const { resetToken } = await stranger.accounts.verifyRecoveryCode({ email, code });
+    await stranger.accounts.recoverPassword({ email, resetToken, newPassword: NEW_PASSWORD });
+    const revoked = await notes(phone).catch(error => error);
+    assert.ok(revoked instanceof AccountError && revoked.kind === "session-ended", String(revoked?.kind ?? revoked));
+    assert.equal(device.accounts.signedIn, false);
+    await sleep(1200);
+    await accounts.logIn({ email, password: NEW_PASSWORD });
+    assert.deepEqual(await notes(await accounts.connect(cookieBinding)), ["hana-note"]);
+    await accounts.logOut();
+    // A client of the other mode is refused plainly instead of half-working.
+    const mismatch = counted(cookieService);
+    const refused = await mismatch.accounts.logIn({ email, password: NEW_PASSWORD }).catch(error => error);
+    assert.ok(refused instanceof AccountError && refused.kind === "protocol", String(refused?.kind ?? refused));
+    assert.equal(mismatch.accounts.signedIn, false);
+  } finally {
+    await cookieService.stop();
+  }
+});
+
+test("cookie mode, Python: the same journey against the same real cookie service", { timeout: 180_000 }, async () => {
+  const cookieService = await startService("cookie-py", COOKIE);
+  try {
+    const email = unique("jun");
+    const seed = counted(cookieService, { session: "cookie" });
+    await seed.accounts.signUp({ email, password: PASSWORD, name: "Jun" });
+    await seed.accounts.logOut();
+    cookieService.sql(`INSERT INTO {schema}.note(owner_id, body) VALUES (${cookieService.actorOf(email)}, 'jun-note')`);
+    const script = join(cookieService.dir, "journey.py");
+    writeFileSync(script, `
+import json, sys
+sys.path.insert(0, ${JSON.stringify(join(root, "product/python"))})
+sys.path.insert(0, ${JSON.stringify(cookieService.dir)})
+from aip_sdk import AccountError, MemoryCookieStore, create_accounts
+from binding import CONTRACT_FINGERPRINT, read_note
+
+base, email, password = sys.argv[1:4]
+out = {}
+jar = MemoryCookieStore()
+accounts = create_accounts(base, cookies=jar, session="cookie")
+out["login"] = sorted(accounts.log_in(email, password))
+out["token"] = accounts.access_token()
+out["cookie"] = [jar.load().name, jar.load().path, len(jar.load().value)]
+client = accounts.connect(CONTRACT_FINGERPRINT)
+query = {"read": "Note", "select": ["id", "body"]}
+out["first"] = [row["body"] for row in read_note(client, query)]
+out["status"] = sorted(accounts.reissue())
+out["resumed"] = sorted(create_accounts(base, cookies=jar, session="cookie").resume())
+accounts.log_out()
+try:
+    read_note(client, query)
+    out["after_logout"] = "no error"
+except AccountError as error:
+    out["after_logout"] = error.kind
+out["resume_after_logout"] = create_accounts(base, cookies=jar, session="cookie").resume()
+print(json.dumps(out))
+`);
+    const out = JSON.parse(await runAsync("python3", ["-I", script, cookieService.base, email, PASSWORD]));
+    assert.deepEqual(out, { login: ["expiresAt"], token: null, cookie: ["aip_session", "/", 64], first: ["jun-note"], status: ["expiresAt"], resumed: ["expiresAt"],
+      after_logout: "principal-changed", resume_after_logout: null });
+  } finally {
+    await cookieService.stop();
+  }
 });

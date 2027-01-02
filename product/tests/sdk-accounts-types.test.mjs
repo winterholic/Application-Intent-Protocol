@@ -32,6 +32,8 @@ export async function main(): Promise<AccountErrorKind | number> {
   try { await accounts.logOut(); } catch (error) { if (error instanceof AccountError) return error.kind; }
   const mode: "session" | "apiKey" = accounts.mode;
   void mode;
+  const sessions: "token" | "cookie" = createAccounts({ base: "https://api.example.test", session: "cookie", cookies: memoryCookieStore() }).sessionMode;
+  void sessions;
   return expiresAt;
 }
 `;
@@ -42,6 +44,7 @@ const bad = [
   ["cookies are a store or \"browser\"", inside(`createAccounts({ base: "x", cookies: 5 });`), "TS2322"],
   ["the reset token is a string", inside(`await accounts.changePassword({ resetToken: 1, newPassword: "x" });`), "TS2322"],
   ["the recovery code is a string", inside(`await accounts.verifyRecoveryCode({ email: "a@b.co", code: 12345678 });`), "TS2322"],
+  ["the session mode is token or cookie", inside(`createAccounts({ base: "x", session: "server" });`), "TS2322"],
   ["recovery needs the address", inside(`await accounts.recoverPassword({ resetToken: "t", newPassword: "x" });`), "TS2741"],
   ["an unknown error kind", inside(`const kind: AccountErrorKind = "made-up"; void kind;`), "TS2322"],
   ["results carry no token", inside(`const session = await accounts.logIn({ email: "a", password: "b" }); void session.accessToken;`), "TS2339"],

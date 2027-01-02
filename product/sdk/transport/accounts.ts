@@ -8,6 +8,13 @@
 //    check and the pending-write recovery are the transport's, not a copy. A renewal that yields another principal retires the client;
 //  - a failed reissue ends the session (typed `AccountError`), it is never retried into a loop.
 // Token, refresh cookie and password values are never put in an error, a message or a log line.
+//
+// `session: "cookie"` is the service's opt-in server-session mode (`accounts.session.mode = "cookie"`): there is no access token and no
+// reissue. The HttpOnly session cookie authenticates every call on its own, together with the `X-AIP-Session: 1` header this client adds
+// to every request (the server ignores a cookie without it, which is its CSRF defense). `reissue()` then only asks whether the session
+// is still live and slides its idle window; a refused call means the session ended, so the client signs out and raises `session-ended`.
+// A connected client is bound to the login it was made under: a later login or logout retires it (`principal-changed`), because its
+// cookie could now belong to someone else.
 import { ScopeChanged } from "../engine/cache.ts";
 import type { ApplyContractShape, ComposeContractShape, ContractShape, CreateContractShape, ExtensionContractShape } from "../engine/generic.ts";
 import { SDK_IDENTITY } from "../version.ts";
@@ -84,6 +91,12 @@ export function memoryCookieStore(): RefreshCookieStore {
 export type AccountsOptions = Readonly<{
   /** Base URL of the service, as for `connect`. */
   base: string;
+  /**
+   * `"token"` (default): a short access token plus a rotating refresh cookie, as the service's default session. `"cookie"`: the service runs
+   * `accounts.session.mode = "cookie"`, where one opaque HttpOnly session cookie is the whole credential. Must match the service; a
+   * mismatch is a `protocol` error at login. Cannot be combined with `apiKey`.
+   */
+  session?: "token" | "cookie";
   /** A built-in API key (`aipk_...`). Sent as the bearer value; reissue is off; login is refused. Cannot be combined with `cookies`. */
   apiKey?: string;
   /** `"browser"` lets the browser keep the HttpOnly cookie (`credentials: "include"`). Default: `"browser"` where `document` exists, else memory. */
@@ -108,16 +121,18 @@ type Connected<C extends ContractShape<C>, A extends ApplyContractShape<A>, E ex
 
 export interface Accounts {
   readonly mode: "session" | "apiKey";
-  /** True with an access token (or an API key). */
+  /** `"cookie"` for a client made with `session: "cookie"`; `"token"` otherwise (also with an API key). */
+  readonly sessionMode: "token" | "cookie";
+  /** True with an access token (or an API key), or in cookie mode after a login or a successful `resume`. */
   readonly signedIn: boolean;
-  /** Epoch seconds at which the current access token expires, as the server reported it. */
+  /** Epoch seconds at which the current access token expires, as the server reported it. In cookie mode: when the session ends if it is not used. */
   readonly expiresAt: number | null;
-  /** The bearer value, for a transport this client does not manage (a WebSocket). Treat it as a secret. */
+  /** The bearer value, for a transport this client does not manage (a WebSocket). Treat it as a secret. Always `null` in cookie mode: the credential is the HttpOnly cookie. */
   accessToken(): string | null;
   checkEmail(email: string): Promise<{ available: boolean }>;
   signUp(input: SignUpInput): Promise<AccountSession>;
   logIn(input: LogInInput): Promise<AccountSession>;
-  /** Exchanges the refresh cookie for a new access token (single-flight). A refusal ends the session. */
+  /** Exchanges the refresh cookie for a new access token (single-flight). A refusal ends the session. In cookie mode it mints nothing: it confirms the session is live and slides its idle window. */
   reissue(): Promise<AccountSession>;
   /** After a page reload or restart: a session from a surviving refresh cookie, or `null` when there is none. */
   resume(): Promise<AccountSession | null>;
@@ -214,6 +229,9 @@ export function createAccounts(options: AccountsOptions): Accounts {
     if (typeof apiKey !== "string" || !API_KEY.test(apiKey)) throw new AccountError("invalid-api-key", "CLIENT.INVALID_TOKEN");
     if (options.cookies !== undefined) throw new AccountError("api-key-mode", "WIRE.BAD_VALUE");
   }
+  if (options.session !== undefined && options.session !== "token" && options.session !== "cookie") throw new AccountError("protocol", "WIRE.BAD_VALUE");
+  const cookieMode = options.session === "cookie";
+  if (cookieMode && apiKey !== undefined) throw new AccountError("api-key-mode", "WIRE.BAD_VALUE");
   const timeoutMs = options.timeoutMs ?? 30_000;
   const maxBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
   const now = options.now ?? (() => Date.now());
@@ -222,7 +240,23 @@ export function createAccounts(options: AccountsOptions): Accounts {
   const browser = options.cookies === "browser" || (options.cookies === undefined && apiKey === undefined && typeof (globalThis as { document?: unknown }).document !== "undefined");
   const jar: RefreshCookieStore | undefined = apiKey !== undefined || browser ? undefined : (options.cookies as RefreshCookieStore | undefined) ?? memoryCookieStore();
 
-  const state: { token: string | null; expiresAt: number | null; version: number } = { token: apiKey ?? null, expiresAt: null, version: 0 };
+  // `live` is the signed-in flag of cookie mode, where no token is held. `version` changes when the login changes, never on a renewal there.
+  // Cookie mode: every data call carries the marker header, and the cookie travels by the browser (`credentials: "include"`) or from the jar.
+  const SESSION_STAND_IN = "aip-session-cookie";
+  const sessionFetch: typeof fetch = (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("x-aip-sdk", SDK_IDENTITY);
+    headers.set("x-aip-session", "1");
+    // The typed client needs a credential to treat the session as authenticated; the cookie is the real one, so the stand-in never leaves.
+    headers.delete("authorization");
+    if (!browser) {
+      const held = cookieHeader("/read");
+      if (held !== undefined) headers.set("cookie", held);
+    }
+    return rawFetch(input, { ...init, headers: Object.fromEntries(headers.entries()), ...(browser ? { credentials: "include" as const } : {}) });
+  };
+  const state: { token: string | null; live: boolean; expiresAt: number | null; version: number } = { token: apiKey ?? null, live: false, expiresAt: null, version: 0 };
+  const signed = (): boolean => cookieMode ? state.live : state.token !== null;
   let starting = false;
   let reissueFlight: Promise<void> | undefined;
 
@@ -232,6 +266,7 @@ export function createAccounts(options: AccountsOptions): Accounts {
   }
   function clearSession(): void {
     state.token = null;
+    state.live = false;
     state.expiresAt = null;
     state.version++;
     jar?.save(undefined);
@@ -279,6 +314,7 @@ export function createAccounts(options: AccountsOptions): Accounts {
   async function call(route: string, body: unknown, use: { bearer?: string | null; cookie?: boolean }): Promise<any> {
     const headers: Record<string, string> = { "content-type": "application/json", "x-aip-sdk": SDK_IDENTITY };
     if (use.bearer) headers.authorization = `Bearer ${use.bearer}`;
+    if (cookieMode) headers["x-aip-session"] = "1";
     if (options.origin !== undefined && !browser) headers.origin = options.origin;
     const cookie = use.cookie ? cookieHeader(route) : undefined;
     if (cookie !== undefined) headers.cookie = cookie;
@@ -316,6 +352,18 @@ export function createAccounts(options: AccountsOptions): Accounts {
     state.version++;
     return Object.freeze({ expiresAt });
   }
+  // A cookie-mode reply carries no token: the cookie set with it is the credential. The version is not bumped by a status check, only by a
+  // login (adopt is its only caller there), so a connected client stays valid while the same login lives.
+  function adoptCookie(reply: any, newLogin: boolean): AccountSession {
+    const expiresAt = reply?.expires_at;
+    if (reply?.token_type !== "Cookie" || reply.access_token !== undefined || !Number.isSafeInteger(expiresAt) || expiresAt <= 0) {
+      throw new AccountError("protocol", "CLIENT.PROTOCOL_ERROR");
+    }
+    state.live = true;
+    state.expiresAt = expiresAt;
+    if (newLogin) state.version++;
+    return Object.freeze({ expiresAt });
+  }
   function shown(): AccountSession {
     return Object.freeze({ expiresAt: state.expiresAt as number });
   }
@@ -326,10 +374,11 @@ export function createAccounts(options: AccountsOptions): Accounts {
   }
   async function begin(route: "/auth/login" | "/auth/signup", body: Record<string, unknown>): Promise<AccountSession> {
     sessionMode();
-    if (state.token !== null || starting) throw new AccountError("already-signed-in", "WIRE.BAD_VALUE");
+    if (signed() || starting) throw new AccountError("already-signed-in", "WIRE.BAD_VALUE");
     starting = true;
     try {
-      return adopt(await call(route, body, {}));
+      const reply = await call(route, body, {});
+      return cookieMode ? adoptCookie(reply, true) : adopt(reply);
     } finally {
       starting = false;
     }
@@ -341,7 +390,8 @@ export function createAccounts(options: AccountsOptions): Accounts {
       throw new AccountError("session-ended", "WIRE.UNAUTHENTICATED", { reason: "refresh_token_missing", status: 401 });
     }
     try {
-      adopt(await call("/auth/reissue", {}, { cookie: true }));
+      const reply = await call("/auth/reissue", {}, { cookie: true });
+      if (cookieMode) adoptCookie(reply, false); else adopt(reply);
     } catch (error) {
       // A refusal is definite: the refresh token is spent or gone. A lost connection or a busy server is not, so the session stays.
       if (error instanceof AccountError && error.kind === "session-ended") clearSession();
@@ -354,13 +404,33 @@ export function createAccounts(options: AccountsOptions): Accounts {
   }
   // Called with the version of the token a refused call used. Another caller may already have renewed it.
   async function renew(staleVersion: number): Promise<void> {
-    if (state.token === null) throw signedOut();
+    if (!signed()) throw signedOut();
     if (state.version !== staleVersion) return;
+    // A server session cannot be renewed: a refused call means the session is over, so this client is signed out.
+    if (cookieMode) {
+      clearSession();
+      throw new AccountError("session-ended", "WIRE.UNAUTHENTICATED", { reason: "session_ended", status: 401 });
+    }
     await runReissue();
+  }
+
+  // The routes that act for the signed-in account: the bearer in token mode, the marked cookie in cookie mode.
+  async function cookieCall(route: string, body: unknown): Promise<any> {
+    if (!state.live) throw signedOut();
+    try {
+      return await call(route, body, { cookie: true });
+    } catch (error) {
+      if (error instanceof AccountError && (error.kind === "session-ended" || error.kind === "unauthenticated")) {
+        clearSession();
+        throw new AccountError("session-ended", "WIRE.UNAUTHENTICATED", { reason: error.reason ?? "session_ended", status: 401 });
+      }
+      throw error;
+    }
   }
 
   async function bearerCall(route: string, body: unknown): Promise<any> {
     sessionMode();
+    if (cookieMode) return cookieCall(route, body);
     if (state.token === null) throw signedOut();
     const version = state.version;
     try {
@@ -439,6 +509,8 @@ export function createAccounts(options: AccountsOptions): Accounts {
         if (held && held.original === value) return held.wrapper;
         const made = typeof value === "function"
           ? (...args: unknown[]) => {
+            // In cookie mode the client holds no token to compare principals with, so a change of login (a logout, a new login) retires it.
+            if (cookieMode && !retired && loaded !== state.version) retired = new AccountError("principal-changed", "CLIENT.SCOPE_CONFLICT");
             // A retired client sends nothing more; its local accessors (`pending`, `discardPending`) still answer.
             if (retired && !LOCAL.has(property)) return Promise.reject(retired);
             const repeat = () => Reflect.apply(value, owner, args);
@@ -455,7 +527,8 @@ export function createAccounts(options: AccountsOptions): Accounts {
 
   const accounts: Accounts = {
     mode: apiKey !== undefined ? "apiKey" : "session",
-    get signedIn() { return state.token !== null; },
+    sessionMode: cookieMode ? "cookie" : "token",
+    get signedIn() { return signed(); },
     get expiresAt() { return state.expiresAt; },
     accessToken: () => state.token,
     async checkEmail(email) {
@@ -485,13 +558,13 @@ export function createAccounts(options: AccountsOptions): Accounts {
     },
     async reissue() {
       sessionMode();
-      if (state.token === null) throw signedOut();
+      if (!signed()) throw signedOut();
       await runReissue();
       return shown();
     },
     async resume() {
       sessionMode();
-      if (state.token !== null) return shown();
+      if (signed()) return shown();
       if (starting) throw new AccountError("already-signed-in", "WIRE.BAD_VALUE");
       starting = true;
       try {
@@ -541,6 +614,19 @@ export function createAccounts(options: AccountsOptions): Accounts {
     },
     async connect(binding, typed) {
       if (apiKey !== undefined) return connectTypedExtensions(base, apiKey, binding, dataFetch, typed);
+      if (cookieMode) {
+        if (!state.live) throw signedOut();
+        const target = state.version;
+        const client = connectTypedExtensions(base, SESSION_STAND_IN, binding, sessionFetch, typed);
+        try {
+          // The principal is established now, with the cookie alone, so the typed client has something to compare against.
+          await client.session();
+        } catch (error) {
+          if (refusedError(error)) await renew(target);
+          throw error;
+        }
+        return bind(client, target);
+      }
       if (state.token === null) throw signedOut();
       for (let attempt = 0; ; attempt++) {
         const target = { token: state.token as string, version: state.version };
