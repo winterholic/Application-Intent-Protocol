@@ -258,8 +258,38 @@ mod tests {
             let a = a.clone();
             async move { a.finish(&clean, pending.attempts, true, "").await }
         });
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        assert!(!settler.is_finished(), "the scan row is locked");
+        // Observe the settler's actual file-row lock while this transaction
+        // still holds the scan row. NOWAIT makes this a causal barrier, not
+        // an assumption based on a task not having completed after a sleep.
+        let mut probe = spike_v2_read::connect_owned_with_url(url).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let tx = probe.transaction().await.unwrap();
+                let observed = tx
+                    .query_one(&format!("SELECT handle FROM {schema}.aip_files WHERE handle=$1 FOR UPDATE NOWAIT"), &[&clean])
+                    .await;
+                tx.rollback().await.unwrap();
+                match observed {
+                    Err(error) if error.code() == Some(&tokio_postgres::error::SqlState::LOCK_NOT_AVAILABLE) => break,
+                    Ok(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+                    Err(error) => panic!("unexpected file lock probe: {error:?}"),
+                }
+            }
+            loop {
+                let expired: bool = hold
+                    .query_one(&format!("SELECT lease_until<=clock_timestamp() FROM {schema}.aip_file_scans WHERE handle=$1"), &[&clean])
+                    .await
+                    .unwrap()
+                    .get(0);
+                if expired {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("observe actual lock contention and lease expiry");
+        assert!(!settler.is_finished(), "the scan row remains locked");
         hold.commit().await.unwrap();
         assert!(!settler.await.unwrap().unwrap(), "the acquired lease is now expired");
         let current = b.claim(1, lease).await.unwrap().pop().unwrap();

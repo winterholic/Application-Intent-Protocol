@@ -284,8 +284,43 @@ mod tests {
             let a = a.clone();
             async move { a.finish(&clean, pending.attempts, true, "").await }
         });
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        assert!(!settler.is_finished(), "the scan row is locked");
+        // The independent NOWAIT probe observes the file lock actually held
+        // by the settler, while our scan-row lock prevents its verdict.
+        let probe_driver = MysqlDriver::from_url(&url).unwrap();
+        let mut probe = probe_driver.get_conn_with_timeout().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let mut tx = probe.start_transaction(read_committed()).await.unwrap();
+                let observed: Result<Option<String>, mysql_async::Error> = tx
+                    .exec_first(
+                        format!("SELECT handle FROM `{schema}`.`aip_managed_files` WHERE handle=? FOR UPDATE NOWAIT"),
+                        (clean.to_string(),),
+                    )
+                    .await;
+                tx.rollback().await.unwrap();
+                match observed {
+                    Err(mysql_async::Error::Server(error)) if matches!(error.code, 3572 | 1205) => break,
+                    Ok(Some(_)) => tokio::time::sleep(Duration::from_millis(10)).await,
+                    other => panic!("unexpected file lock probe: {other:?}"),
+                }
+            }
+            loop {
+                let expired: Option<bool> = hold
+                    .exec_first(
+                        format!("SELECT lease_until<=UTC_TIMESTAMP(6) FROM `{schema}`.`aip_managed_file_scans` WHERE handle=?"),
+                        (clean.to_string(),),
+                    )
+                    .await
+                    .unwrap();
+                if expired == Some(true) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("observe actual lock contention and lease expiry");
+        assert!(!settler.is_finished(), "the scan row remains locked");
         hold.commit().await.unwrap();
         assert!(!settler.await.unwrap().unwrap(), "the post-lock DB clock observes expiry");
         let current = b.claim(1, lease).await.unwrap().pop().unwrap();
