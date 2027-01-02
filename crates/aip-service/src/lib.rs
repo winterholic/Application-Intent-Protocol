@@ -174,6 +174,24 @@ pub enum Command {
         #[arg(long, default_value = "all-extensions")]
         scope: String,
     },
+    /// Derive exact existing SDK client-selection arguments from an explicit operator manifest and two local definitions.
+    /// The supplied server marker digest is not inferred or verified; no deployment or authorization is checked.
+    CompatClientSelection {
+        #[arg(long)]
+        manifest: PathBuf,
+        #[arg(long)]
+        local: PathBuf,
+        #[arg(long)]
+        server_definition: PathBuf,
+        #[arg(long)]
+        peer_fingerprint: String,
+        #[arg(long)]
+        server_facts_digest: String,
+        #[arg(long, value_enum, default_value = "decimal")]
+        wire: Wire,
+        #[arg(long, default_value = "all-extensions")]
+        scope: String,
+    },
     /// Plan a PostgreSQL read or aggregate from a JSON request without executing it
     ExplainRead {
         file: PathBuf,
@@ -2979,6 +2997,24 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             })
         }
         Command::CompatInspect { old, new, wire, scope } => compat_inspect::run(&old, &new, wire, &scope),
+        Command::CompatClientSelection { manifest, local, server_definition, peer_fingerprint, server_facts_digest, wire, scope } => {
+            let scope = spike_v5_sdk::compatibility::Scope::parse(&scope)
+                .ok_or_else(|| error("COMPAT_SELECTION", "scope must be apply, extensions or all-extensions"))?;
+            let manifest = read_bounded(&manifest, 2 * 1024 * 1024, "COMPAT_SELECTION")?;
+            let local = load(&local, false).map_err(|_| error("COMPAT_SELECTION", "Local definition validation failed"))?.output.execution;
+            let server =
+                load(&server_definition, false).map_err(|_| error("COMPAT_SELECTION", "Server definition validation failed"))?.output.execution;
+            spike_v5_sdk::compatibility_manifest::client_selection(
+                &manifest,
+                &local,
+                &server,
+                wire.id_wire(),
+                scope,
+                &peer_fingerprint,
+                &server_facts_digest,
+            )
+            .map_err(|reason| error("COMPAT_SELECTION", &format!("Declared manifest selection rejected: {reason:?}")))
+        }
         Command::Diff { file, against, wire, canonical } => {
             let before = load(&against, false)?.output.execution;
             let after = load(&file, false)?.output.execution;

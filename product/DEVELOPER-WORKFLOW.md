@@ -121,6 +121,11 @@ aip service compat-inspect --old old.aip --new new.aip --wire decimal
 
 [실제 중립 calibration 구/신 정의 예제](examples/compat-inspect/README.md)와 `node --test product/tests/compat-inspect.test.mjs`(빌드된 CLI 필요)를 참고한다. 기존 compatibility runtime/두 SDK/native 공존 검증을 대체하지 않는다.
 
+운영자가 명시적으로 승인한 기존 호환 manifest가 있으면 `compat-client-selection`으로
+클라이언트의 정확한 TS/Python 연결 인자를 만들 수 있다. 별도 허용 목록을 선택하지
+않으며 실제 배포 marker digest는 운영자가 직접 명시해야 한다. 정의 지문/선언 digest와
+실제 marker digest를 혼동하지 않는다. `extensions` manifest의 경우 TypeScript는 `gen --read-only`, Python 호환 생성자는 `catalog`의 `readOnlyContractFingerprint`를 사용한다(일반 Python 생성 지문과 혼동하지 않음). [두 버전 SDK 연결 예제](examples/compat-client-selection/README.md).
+
 ## 소비자 앱 검증의 계약 일치 조건
 
 기존 `product/tests/fixtures/expr-apps/run.mjs`는 TypeScript 생성 결과와 (Python 실행 단위이면) Python 생성 결과의 fingerprint 및 decimal Id wire를 일치시킨 뒤, 실제 serve 기동 응답에서도 같은 값을 확인한다. 불일치는 해당 실행 단위의 harness 실패이며, 시나리오 호출로 넘어가지 않는다. 기동 주소는 fixture가 요청한 IPv4 loopback의 유효 포트, 인증 표시는 jwt-access-token이어야 한다. 이는 테스트 토큰을 예상하지 않은 주소로 보내거나 다른 계약으로 실행한 결과를 증거로 채택하지 않기 위한 검사다. 실제 서버 구현의 진위, 권한 검사, live DB 동작 또는 정식 지원을 입증하는 것은 아니다.

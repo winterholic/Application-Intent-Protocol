@@ -25,6 +25,10 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 
 [Current ordinary and expressiveness proof](evidence/PRODUCT-native-ordinary-expressiveness-2027-01-02.md): exact current main actual 55 business scenarios + 4 strict TS across four existing application domains, broader installed SDK/PostgreSQL 142/142 across 45 files. No claimed fixed 10-domain comparative or Worker/hosted RC. Pending SDK04 offline selection and realtime existing-policy correction remain separate private candidates.
 
+## Existing operator-approved SDK coexistence
+
+[Verified local compatibility client selection](evidence/PRODUCT-compat-client-selection-2027-01-02.md) extracts exact existing TS/Python selections from an already supplied approved manifest, without copying private definition text or other pairs. Existing startup admission and DB preflight remain mandatory. Narrow extensions scope and both directions/wires verified; SDK-04 partial.
+
 ## Coordination
 
 Refresh actual main and compare exact source branch/current checklist before editing. Reapply only feature deltas, not older whole files; shared service/lib and transport/infrastructure, SDK generics and verification selectors require exact coordinated hunks. Use one pinned retained build and grouped focused native/SDK/DB verification, not repeated installations or redundant evidence. Commit/push meaningful checkpoints; safely integrate verified non-conflicting changes into main without history rewrite. Preserve all existing public/security/compatibility and release boundaries. No new public auth trust/storage decision assumed. Additional key open areas: native stored Int64/Float and structural values (explicit compatibility decisions), first-party auth lifecycle, shared default/policy/reusable workflow, remaining HTTP/file/cache/RT, cleanup/architecture, independent comparative benchmarks and full RC. Each package reports real product capability and actual acceptance, not number of commits or tests.
