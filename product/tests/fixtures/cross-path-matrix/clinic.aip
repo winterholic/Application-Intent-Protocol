@@ -1,0 +1,182 @@
+// WP-7 cross-path matrix, domain 2: clinic appointments. The same five declared rules as the warehouse domain, written against an
+// unrelated vocabulary and effect mix (a create guarded by input and a delete guarded by input): one budget preset (Roster), one
+// predicate behind `require ... else`, field defaults on Invoice (literal, enum, actor, now), an input-driven effect `when` and a
+// workflow step `when` over an Int comparison. The test edits one token per rule.
+actor Clinician
+enum Phase { DRAFT, SENT }
+error TOO_LONG "Appointment is longer than the room allows"
+budget Roster { rows 4; depth 1; deadline 2s; cost 80 }
+predicate fits(m: Int) = m <= 60
+
+resource Clinician {
+  fields { id: Id; seats: Int(0..1000) }
+  rows read when id = actor
+  expose read { select id, seats; filter id.eq; sort id; budget Roster }
+}
+
+resource Reminder {
+  fields { id: Id; visit: Visit }
+  rows read when true
+}
+
+resource Visit {
+  fields { id: Id; clinician: Clinician; minutes: Int(5..240); closed: Bool; checkedIn: Bool }
+  rows read when clinician = actor
+  expose read { select id, minutes, closed, checkedIn; filter id.eq; sort id; budget Roster }
+  transition close {
+    input { billed: Int(1..500) }
+    from closed = false
+    allow clinician = actor
+    require fits(minutes) else TOO_LONG
+    to closed = true
+    create Invoice when input.billed >= 100 { visit = this.id; note = "billed" }
+    delete Reminder when input.billed < 100 where visit = this.id
+  }
+  expose apply close { target id; bulk maxRows 3 }
+  transition checkin {
+    from checkedIn = false
+    allow clinician = actor
+    require fits(minutes) else TOO_LONG
+    to checkedIn = true
+  }
+  expose apply checkin { target id; bulk maxRows 3 }
+  expose compose { transitions checkin; create Invoice from id; bulk maxRows 3 }
+  extension write closeVia {
+    input { visit: Visit.Id; billed: Int(1..500) }
+    output { code: Text(0..64) }
+    access Visit.close
+    effect db
+    deadline 3s
+    implementation "clinic.closeVia"
+  }
+}
+
+resource Invoice {
+  fields {
+    id: Id
+    visit: Visit
+    issuer: Clinician default actor
+    issuedAt: Time default now
+    currency: Text(3..3) default "KRW"
+    phase: Phase default DRAFT
+    note: Text(1..20)?
+  }
+  rows read when issuer = actor
+  expose create { allow issuer = actor; fields visit, currency, note }
+  expose read { select id, visit, issuer, currency, phase, note; refIds visit, issuer; filter id.eq; sort id; budget Roster }
+}
+
+operation read checkRoom {
+  input { minutes: Int(5..240) }
+  output { ok: Bool }
+  allow actor.seats > 0
+  require fits(input.minutes) else TOO_LONG
+  effect none
+  deadline 2s
+  implementation "clinic.checkRoom"
+}
+operation job holdSlot {
+  input { minutes: Int(5..240) }
+  output { ok: Bool }
+  allow actor.seats > 0
+  require fits(input.minutes) else TOO_LONG
+  effect none
+  deadline 5s
+  implementation "clinic.holdSlot"
+}
+operation job closeJob {
+  input { visit: Visit.Id; billed: Int(1..500) }
+  output { ok: Bool }
+  allow actor != null
+  access Visit.close
+  effect managed
+  deadline 20s
+  implementation "clinic.closeJob"
+}
+operation job invoiceJob {
+  input { visit: Visit.Id }
+  output { ok: Bool }
+  allow actor != null
+  access create.Invoice
+  effect managed
+  deadline 20s
+  implementation "clinic.invoiceJob"
+}
+operation job rosterJob {
+  input { limit: Int(1..100) }
+  output { rows: Int(0..1000); code: Text(0..64) }
+  allow actor != null
+  access read.Visit
+  effect managed
+  deadline 20s
+  implementation "clinic.rosterJob"
+}
+operation job viaClose {
+  input { visit: Visit.Id; billed: Int(1..500) }
+  output { ok: Bool; code: Text(0..64); app: Text(0..48) }
+  allow actor != null
+  access jobs.closeJob, Visit.close
+  effect managed
+  deadline 20s
+  implementation "clinic.viaClose"
+}
+operation job viaHold {
+  input { minutes: Int(5..240) }
+  output { ok: Bool; code: Text(0..64); app: Text(0..48) }
+  allow actor != null
+  access jobs.holdSlot
+  effect managed
+  deadline 20s
+  implementation "clinic.viaHold"
+}
+operation job viaInvoice {
+  input { visit: Visit.Id }
+  output { ok: Bool; code: Text(0..64); app: Text(0..48) }
+  allow actor != null
+  access jobs.invoiceJob, create.Invoice
+  effect managed
+  deadline 20s
+  implementation "clinic.viaInvoice"
+}
+operation job viaRoster {
+  input { limit: Int(1..100) }
+  output { rows: Int(0..1000); code: Text(0..64) }
+  allow actor != null
+  access jobs.rosterJob, read.Visit
+  effect managed
+  deadline 20s
+  implementation "clinic.viaRoster"
+}
+// Parents that do not catch: a refused child ends the parent run.
+operation job rawHold {
+  input { minutes: Int(5..240) }
+  output { ok: Bool }
+  allow actor != null
+  access jobs.holdSlot
+  effect managed
+  deadline 20s
+  implementation "clinic.rawHold"
+}
+operation job rawClose {
+  input { visit: Visit.Id; billed: Int(1..500) }
+  output { ok: Bool }
+  allow actor != null
+  access jobs.closeJob, Visit.close
+  effect managed
+  deadline 20s
+  implementation "clinic.rawClose"
+}
+operation job visitFlow {
+  input { visit: Visit.Id; minutes: Int(5..240); billed: Int(1..500) }
+  output { ok: Bool }
+  allow actor != null
+  effect none
+  workflow {
+    expire 1 hours
+    failure failFast
+    step hold { operation holdSlot; with { minutes: input.minutes } }
+    step close { after hold; operation closeJob; with { visit: input.visit; billed: input.billed } }
+    step invoice { after close; when input.billed >= 50; operation invoiceJob; with { visit: input.visit } }
+    result { ok: close.ok }
+  }
+}

@@ -1,0 +1,181 @@
+// WP-7 cross-path matrix, domain 1: warehouse dispatch. Every rule below is declared exactly once and is reached by every path the
+// matrix drives: one budget preset (Standard), one predicate behind `require ... else`, field defaults on Scan, an input-driven effect
+// `when` and a workflow step `when`. The test edits one token per rule to prove a single change moves every path.
+actor Picker
+error NOT_STAGED "Pallet is not staged for dispatch"
+budget Standard { rows 5; depth 1; deadline 2s; cost 100 }
+predicate staged(w: Int) = w >= 40
+
+resource Picker {
+  fields { id: Id; docks: Int(0..1000) }
+  rows read when id = actor
+  expose read { select id, docks; filter id.eq; sort id; budget Standard }
+}
+
+resource Bin {
+  fields { id: Id; free: Int(0..1000) }
+  rows read when true
+}
+
+resource Pallet {
+  fields { id: Id; owner: Picker; bin: Bin; weight: Int(0..1000); dispatched: Bool; released: Bool }
+  rows read when owner = actor
+  expose read { select id, weight, dispatched, released; filter id.eq; sort id; budget Standard }
+  transition dispatch {
+    input { boxes: Int(1..100) }
+    from dispatched = false
+    allow owner = actor
+    require staged(weight) else NOT_STAGED
+    to dispatched = true
+    create Scan when input.boxes >= 10 { pallet = this.id; note = "bulk" }
+    update Bin when input.boxes < 10 where id = this.bin { free = free + 1 }
+  }
+  expose apply dispatch { target id; bulk maxRows 3 }
+  transition release {
+    from released = false
+    allow owner = actor
+    require staged(weight) else NOT_STAGED
+    to released = true
+  }
+  expose apply release { target id; bulk maxRows 3 }
+  expose compose { transitions release; create Scan from id; bulk maxRows 3 }
+  extension write dispatchVia {
+    input { pallet: Pallet.Id; boxes: Int(1..100) }
+    output { code: Text(0..64) }
+    access Pallet.dispatch
+    effect db
+    deadline 3s
+    implementation "warehouse.dispatchVia"
+  }
+}
+
+resource Scan {
+  fields {
+    id: Id
+    pallet: Pallet
+    by: Picker default actor
+    at: Time default now
+    kind: Text(1..20) default "manual"
+    boxes: Int(0..100) default 0
+    note: Text(1..20)?
+  }
+  rows read when by = actor
+  expose create { allow by = actor; fields pallet, kind, note }
+  expose read { select id, pallet, by, kind, boxes, note; refIds pallet, by; filter id.eq; sort id; budget Standard }
+}
+
+operation read quote {
+  input { weight: Int(0..1000) }
+  output { ok: Bool }
+  allow actor.docks > 0
+  require staged(input.weight) else NOT_STAGED
+  effect none
+  deadline 2s
+  implementation "warehouse.quote"
+}
+operation job reserve {
+  input { weight: Int(0..1000) }
+  output { ok: Bool }
+  allow actor.docks > 0
+  require staged(input.weight) else NOT_STAGED
+  effect none
+  deadline 5s
+  implementation "warehouse.reserve"
+}
+operation job dispatchJob {
+  input { pallet: Pallet.Id; boxes: Int(1..100) }
+  output { ok: Bool }
+  allow actor != null
+  access Pallet.dispatch
+  effect managed
+  deadline 20s
+  implementation "warehouse.dispatchJob"
+}
+operation job scanJob {
+  input { pallet: Pallet.Id }
+  output { ok: Bool }
+  allow actor != null
+  access create.Scan
+  effect managed
+  deadline 20s
+  implementation "warehouse.scanJob"
+}
+operation job readJob {
+  input { limit: Int(1..100) }
+  output { rows: Int(0..1000); code: Text(0..64) }
+  allow actor != null
+  access read.Pallet
+  effect managed
+  deadline 20s
+  implementation "warehouse.readJob"
+}
+// A child runs inside the parent's attempt under the parent's grants, so a parent lists the child's own access as well.
+operation job viaDispatch {
+  input { pallet: Pallet.Id; boxes: Int(1..100) }
+  output { ok: Bool; code: Text(0..64); app: Text(0..48) }
+  allow actor != null
+  access jobs.dispatchJob, Pallet.dispatch
+  effect managed
+  deadline 20s
+  implementation "warehouse.viaDispatch"
+}
+operation job viaReserve {
+  input { weight: Int(0..1000) }
+  output { ok: Bool; code: Text(0..64); app: Text(0..48) }
+  allow actor != null
+  access jobs.reserve
+  effect managed
+  deadline 20s
+  implementation "warehouse.viaReserve"
+}
+operation job viaScan {
+  input { pallet: Pallet.Id }
+  output { ok: Bool; code: Text(0..64); app: Text(0..48) }
+  allow actor != null
+  access jobs.scanJob, create.Scan
+  effect managed
+  deadline 20s
+  implementation "warehouse.viaScan"
+}
+operation job viaRead {
+  input { limit: Int(1..100) }
+  output { rows: Int(0..1000); code: Text(0..64) }
+  allow actor != null
+  access jobs.readJob, read.Pallet
+  effect managed
+  deadline 20s
+  implementation "warehouse.viaRead"
+}
+// Parents that do not catch: a refused child ends the parent run.
+operation job rawReserve {
+  input { weight: Int(0..1000) }
+  output { ok: Bool }
+  allow actor != null
+  access jobs.reserve
+  effect managed
+  deadline 20s
+  implementation "warehouse.rawReserve"
+}
+operation job rawDispatch {
+  input { pallet: Pallet.Id; boxes: Int(1..100) }
+  output { ok: Bool }
+  allow actor != null
+  access jobs.dispatchJob, Pallet.dispatch
+  effect managed
+  deadline 20s
+  implementation "warehouse.rawDispatch"
+}
+operation job fulfil {
+  input { pallet: Pallet.Id; weight: Int(0..1000); boxes: Int(1..100); express: Bool }
+  output { ok: Bool }
+  allow actor != null
+  effect none
+  workflow {
+    expire 1 hours
+    failure failFast
+    step gate { operation reserve; with { weight: input.weight } }
+    step dispatch { after gate; operation dispatchJob; with { pallet: input.pallet; boxes: input.boxes } }
+    step scan { after dispatch; when input.express = true; operation scanJob; with { pallet: input.pallet } }
+    result { ok: dispatch.ok }
+  }
+}
