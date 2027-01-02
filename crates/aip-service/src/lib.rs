@@ -3954,6 +3954,58 @@ fn lookup_inconclusive(code: &str) -> Value {
     json!({"status":"inconclusive","code":code})
 }
 
+/// Bulk observation is intentionally stricter than the historical explicit
+/// settle parser: only a real journal-key shape can trigger provider I/O.
+/// Host::dispatch uses `<op>.<name>:<digest(json!(key))>` and nested jobs
+/// prepend at most eight `jobs.<operation>:<digest>/` segments. Operation
+/// identifiers follow the definition lexer; endpoints use broker validation.
+fn bulk_http_effect_endpoint(key: &str) -> Option<&str> {
+    let valid_digest = |value: &str| {
+        value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    };
+    let mut segments = key.rsplit('/');
+    let (endpoint, digest) = segments.next()?.strip_prefix("http.")?.split_once(':')?;
+    if !aip_execution::integrations::valid_endpoint_name(endpoint) || !valid_digest(digest) {
+        return None;
+    }
+    for (depth, segment) in segments.enumerate() {
+        if depth >= 8 {
+            return None;
+        }
+        let (name, digest) = segment.strip_prefix("jobs.")?.split_once(':')?;
+        let mut chars = name.chars();
+        if !chars.next().is_some_and(|ch| ch.is_alphabetic() || ch == '_')
+            || !chars.all(|ch| ch.is_alphanumeric() || ch == '_')
+            || !valid_digest(digest)
+        {
+            return None;
+        }
+    }
+    Some(endpoint)
+}
+
+#[cfg(test)]
+mod bulk_effect_lookup_path_tests {
+    use super::bulk_http_effect_endpoint;
+    #[test]
+    fn only_runtime_journal_http_paths_are_observed() {
+        let d = "a".repeat(64);
+        let leaf = format!("http.crm.status:{d}");
+        assert_eq!(bulk_http_effect_endpoint(&leaf), Some("crm.status"));
+        let deep = format!("{}{}", format!("jobs.측정:{d}/").repeat(8), leaf);
+        assert_eq!(bulk_http_effect_endpoint(&deep), Some("crm.status"));
+        for invalid in [
+            format!("{}{}", format!("jobs.child:{d}/").repeat(9), leaf),
+            format!("garbage/{leaf}"), format!("/{leaf}"), format!("jobs.:{d}/{leaf}"),
+            format!("jobs.1bad:{d}/{leaf}"), format!("jobs.child:short/{leaf}"),
+            format!("http.crm:{}", d.to_uppercase()), "http.crm:".into(),
+            "http.:".into(), format!("http.bad name:{d}"), format!("{leaf}/"),
+        ] {
+            assert_eq!(bulk_http_effect_endpoint(&invalid), None, "{invalid}");
+        }
+    }
+}
+
 async fn observe_effect_lookups(config: &Config, result: &mut Value) {
     use aip_execution::effect_settlement as settlement;
     let deadline = tokio::time::Instant::now() + EFFECT_LOOKUP_BATCH_DEADLINE;
@@ -3968,7 +4020,7 @@ async fn observe_effect_lookups(config: &Config, result: &mut Value) {
             let (Some(run), Some(key)) = (row["runId"].as_str(), row["effectKey"].as_str()) else {
                 return lookup_inconclusive("EFFECT_NOT_SETTLEABLE");
             };
-            let Some(endpoint) = settlement::http_effect_endpoint(key) else {
+            let Some(endpoint) = bulk_http_effect_endpoint(key) else {
                 return lookup_inconclusive("EFFECT_NOT_SETTLEABLE");
             };
             if row["endpoint"].as_str() != Some(endpoint) || refuse_webhook_endpoint(config, endpoint).is_err() {
