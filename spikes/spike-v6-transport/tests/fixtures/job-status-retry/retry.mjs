@@ -12,3 +12,11 @@ export async function chargeCatch(input, ctx) {
     return { code: error.code, attempt: ctx.job.attempt };
   }
 }
+// A nested step whose own provider call is answered with a declared status: the parent attempt ends with the same retry.
+export async function chargeChild(input, ctx) {
+  const reply = await ctx.http.call("crm", {}, "charge");
+  return { status: reply.status, attempt: ctx.job.attempt };
+}
+export async function chargeParent(input, ctx) {
+  return await ctx.jobs.run("chargeChild", {}, "child");
+}

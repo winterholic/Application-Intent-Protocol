@@ -219,3 +219,75 @@ async fn slower_new_policy_does_not_extend_or_resurrect_an_accepted_run() {
     assert_eq!(f.row(&run.id).await, failed);
     f.cleanup().await;
 }
+
+/// D-8b: a provider's `Retry-After` is a floor under the policy's own wait, decided in the statement that takes the jitter draw.
+#[tokio::test]
+async fn a_provider_hint_is_a_floor_under_the_wait_including_a_full_jitter_draw() {
+    let mut f = Fixture::new().await;
+    let store = f.store();
+    let code = "WIRE.INTEGRATION_RETRY_STATUS";
+    let hinted = |p: BackoffPolicy, key: String, attempts: i32, hint: Option<i64>, asked: Option<i64>| {
+        let (store, f) = (&store, &f);
+        async move {
+            let run = store.enqueue_with_backoff(&f.db, job(&key, attempts, 30000), p).await.unwrap();
+            let prior = f.row(&run.id).await;
+            let lease = store.claim(&f.db, "worker").await.unwrap().unwrap();
+            let before = f.now().await;
+            let state = store.retry_after_state_with_hint(&f.db, &lease, code, asked, hint, p).await.unwrap();
+            let after = f.now().await;
+            let row = f.row(&run.id).await;
+            (run.id, state, prior, row, before, after)
+        }
+    };
+
+    // Full jitter, worst case 5 s: the wait is never below a 1 s hint, and the draw still decides above it (not one fixed wait).
+    let jitter = BackoffPolicy::new(5000, 10000, 2, Jitter::Full).unwrap();
+    let (mut above_hint, mut below_cap) = (false, false);
+    for i in 0..24 {
+        let (id, state, prior, row, before, after) = hinted(jitter, format!("floor-{i}"), 2, Some(1000), None).await;
+        assert_eq!(state, Some("QUEUED"));
+        assert!(row.1 >= before + 1000 - 1 && row.1 <= after + 5000 + 1, "wait {} outside {}..{}", row.1, before + 1000, after + 5000);
+        above_hint |= row.1 > after + 1500;
+        below_cap |= row.1 < before + 4999;
+        assert_eq!(row.2, prior.2, "a hint inside the worst case never moves the deadline");
+        f.due(&id).await;
+        let lease = store.claim(&f.db, "worker").await.unwrap().unwrap();
+        assert!(store.finish(&f.db, &lease, json!({"done":true})).await.unwrap());
+    }
+    assert!(above_hint && below_cap, "the draw must survive a hint inside the worst case");
+
+    // A hint above the worst case is the wait, and the deadline grows by the excess exactly as for retryLater.
+    let (_, state, prior, row, before, after) = hinted(jitter, "above".into(), 2, Some(8000), None).await;
+    assert_eq!(state, Some("QUEUED"));
+    within(row.1, before + 8000, after + 8000);
+    assert_eq!(row.2 - prior.2, 3000);
+
+    // No jitter (a non-default policy): the larger of hint and backoff. The default policy takes the same shape through its own path.
+    for (name, policy) in [("fixed", BackoffPolicy::new(1000, 4000, 2, Jitter::None).unwrap()), ("default", BackoffPolicy::default())] {
+        let (_, _, prior, row, before, after) = hinted(policy, format!("{name}-short"), 2, Some(500), None).await;
+        within(row.1, before + 1000, after + 1000);
+        assert_eq!(row.2, prior.2, "{name}: a shorter hint leaves the backoff and deadline alone");
+        let (_, _, prior, row, before, after) = hinted(policy, format!("{name}-long"), 2, Some(6000), None).await;
+        within(row.1, before + 6000, after + 6000);
+        assert_eq!(row.2 - prior.2, 5000, "{name}");
+        // retryLater(afterMs) from the extension replaces the backoff and the hint is not consulted.
+        let (_, _, _, row, before, after) = hinted(policy, format!("{name}-asked"), 2, Some(60000), Some(3000)).await;
+        within(row.1, before + 3000, after + 3000);
+    }
+
+    // The run deadline still ends the run: a hint cannot rescue a retry whose ordinary wait does not fit.
+    let tight = BackoffPolicy::new(5000, 5000, 1, Jitter::None).unwrap();
+    for (key, hint) in [("tight-short", 2000), ("tight-long", 8000)] {
+        let run = store.enqueue_with_backoff(&f.db, job(key, 3, 1000), tight).await.unwrap();
+        let lease = store.claim(&f.db, "worker").await.unwrap().unwrap();
+        f.db.execute(
+            &format!("UPDATE {}.aip_jobs SET run_deadline=clock_timestamp()+interval '1500 milliseconds' WHERE id=$1::text::uuid", f.schema),
+            &[&run.id],
+        )
+        .await
+        .unwrap();
+        assert_eq!(store.retry_after_state_with_hint(&f.db, &lease, code, None, Some(hint), tight).await.unwrap(), Some("FAILED"), "{key}");
+        assert_eq!(f.row(&run.id).await.3, "FAILED");
+    }
+    f.cleanup().await;
+}

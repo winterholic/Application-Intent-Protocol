@@ -18,3 +18,21 @@ operation job chargeCatch {
   deadline 10s
   implementation "retry.chargeCatch"
 }
+operation job chargeChild {
+  input {}
+  output { status: Int; attempt: Int }
+  allow actor != null
+  access http.crm
+  effect managed
+  deadline 10s
+  implementation "retry.chargeChild"
+}
+operation job chargeParent {
+  input {}
+  output { status: Int; attempt: Int }
+  allow actor != null
+  access http.crm, jobs.chargeChild
+  effect managed
+  deadline 20s
+  implementation "retry.chargeParent"
+}

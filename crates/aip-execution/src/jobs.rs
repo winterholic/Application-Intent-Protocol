@@ -323,10 +323,27 @@ impl Store {
         after_ms: Option<i64>,
         policy: crate::job_backoff::BackoffPolicy,
     ) -> Result<Option<&'static str>, Error> {
+        self.retry_after_state_with_hint(client, lease, error, after_ms, None, policy).await
+    }
+
+    /// `retry_after_state_with_backoff` with a provider's `Retry-After` (D-8b) as a floor: the wait is
+    /// `GREATEST(hint, the policy's own wait)`, where the policy's own wait is the worst-case backoff or, with full jitter, the one
+    /// draw taken in the same statement. An explicit `after_ms` (`retryLater`) wins and the hint is ignored.
+    pub async fn retry_after_state_with_hint(
+        &self,
+        client: &impl GenericClient,
+        lease: &Lease,
+        error: &str,
+        after_ms: Option<i64>,
+        hint_ms: Option<i64>,
+        policy: crate::job_backoff::BackoffPolicy,
+    ) -> Result<Option<&'static str>, Error> {
         if policy == crate::job_backoff::BackoffPolicy::default() {
-            return self.retry_after_state(client, lease, error, after_ms).await;
+            // No jitter: the policy's wait is its worst case, so the larger of the two is either unchanged or the hint itself.
+            let raised = hint_ms.filter(|hint| after_ms.is_none() && *hint > policy.wait_cap_ms(lease.attempt)).map(|hint| hint.min(3_600_000));
+            return self.retry_after_state(client, lease, error, after_ms.or(raised)).await;
         }
-        let timing = policy.retry_timing(lease.attempt, after_ms)?;
+        let timing = policy.retry_timing_with_hint(lease.attempt, after_ms, hint_ms)?;
         let table = self.table();
         // Lock the existing live attempt before taking the single clock/jitter
         // sample, so a blocked settlement cannot consume the chosen wait.
@@ -335,7 +352,7 @@ impl Store {
         let row = client.query_opt(
             &format!(
                 "WITH locked AS MATERIALIZED (SELECT id AS locked_id FROM {table} WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND attempt=$10 AND state='RUNNING' AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() AND run_deadline>clock_timestamp() FOR UPDATE), \
-                 choice AS MATERIALIZED (SELECT locked_id, clock_timestamp() AS now_at, CASE WHEN $6::bigint IS NOT NULL THEN $6::bigint WHEN $8::boolean THEN floor(random()*($7::bigint+1))::bigint ELSE $7::bigint END AS wait_ms FROM locked) \
+                 choice AS MATERIALIZED (SELECT locked_id, clock_timestamp() AS now_at, CASE WHEN $6::bigint IS NOT NULL THEN $6::bigint ELSE GREATEST(COALESCE($11::bigint,0), CASE WHEN $8::boolean THEN floor(random()*($7::bigint+1))::bigint ELSE $7::bigint END) END AS wait_ms FROM locked) \
                  UPDATE {table} SET state=CASE WHEN {exhausted} THEN 'FAILED' ELSE 'QUEUED' END, \
                    next_run_at=CASE WHEN {exhausted} THEN next_run_at ELSE choice.now_at+(choice.wait_ms*interval '1 millisecond') END, \
                    run_deadline=CASE WHEN {exhausted} THEN run_deadline ELSE run_deadline+($9::bigint*interval '1 millisecond') END, \
@@ -343,7 +360,7 @@ impl Store {
                    result_expires_at=CASE WHEN {exhausted} THEN clock_timestamp()+(result_ttl_ms::text||' milliseconds')::interval ELSE NULL END \
                  FROM choice WHERE id=choice.locked_id AND id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND attempt=$10 AND state='RUNNING' AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() AND run_deadline>clock_timestamp() RETURNING state"
             ),
-            &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner, &error, &timing.explicit_ms, &timing.cap_ms, &timing.full_jitter, &timing.explicit_extension_ms, &lease.attempt],
+            &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner, &error, &timing.explicit_ms, &timing.cap_ms, &timing.full_jitter, &timing.explicit_extension_ms, &lease.attempt, &timing.hint_ms],
         ).await?;
         match row {
             None => Ok(None),

@@ -64,9 +64,9 @@ pub(crate) struct Poison {
     pub(crate) detail: String,
     /// BIZ-03: the declared `appCode` and text when the refused call was a declarative refusal (`WIRE.RULE_REFUSED`).
     pub(crate) refusal: Option<(String, String)>,
-    /// D-8b: the message of the latest refused call when it was a durable `http` effect answered with a status its integration declared
-    /// retryable (`WIRE.INTEGRATION_RETRY_STATUS`). Lets `retry_status_passed_on` tell that answer from the same code coming back
-    /// out of a nested `ctx.jobs` step, whose own journal is terminal.
+    /// D-8b: the message of the latest refused call when it was a durable `http` effect (or a nested `ctx.jobs` step whose own http call)
+    /// was answered with a status its integration declared retryable (`WIRE.INTEGRATION_RETRY_STATUS`). The server reopens both
+    /// journal rows on the next attempt; any other op with that code is not a provider answer.
     pub(crate) retry_status: Option<String>,
 }
 
@@ -84,7 +84,7 @@ impl Poison {
         if refusal.is_some() {
             poison.refusal = refusal;
         }
-        poison.retry_status = (message["op"] == "http" && error.code == RETRY_STATUS_CODE).then(|| error.msg.clone());
+        poison.retry_status = (matches!(message["op"].as_str(), Some("http" | "jobs")) && error.code == RETRY_STATUS_CODE).then(|| error.msg.clone());
     }
 }
 

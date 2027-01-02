@@ -78,6 +78,38 @@ async fn a_listed_status_is_a_typed_retry_and_anything_else_is_the_plain_answer(
     assert!(keys.iter().all(|key| *key == keys[0]), "one key for every resend: {keys:?}");
 }
 
+fn reply_with_body(status: &str, headers: &str, content_type: &str, body: &str) -> String {
+    format!("HTTP/1.1 {status}\r\n{headers}Content-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+}
+
+/// The decision for a listed status is taken from the status and headers alone: a provider's error page is rarely JSON.
+#[tokio::test]
+async fn a_listed_status_is_retried_whatever_its_body_is() {
+    let html = "<html><body><h1>503 Service Unavailable</h1></body></html>";
+    let huge = "x".repeat(4096);
+    let (address, server) = provider(vec![
+        reply_with_body("503 Service Unavailable", "", "text/html", html),
+        reply_with_body("429 Too Many Requests", "Retry-After: 3\r\n", "application/json", ""),
+        reply_with_body("503 Service Unavailable", "Retry-After: 4\r\n", "text/plain", &huge),
+        reply_with_body("429 Too Many Requests", "Retry-After: 5\r\n", "application/json", "{not json"),
+        // An unlisted status keeps parsing its body exactly as before: the HTML page is an invalid JSON response.
+        reply_with_body("502 Bad Gateway", "", "text/html", html),
+        // `call_as` (no opt-in entry point) is unchanged too, for a listed status.
+        reply_with_body("503 Service Unavailable", "", "text/html", html),
+    ]);
+    let rule = StatusRetry::new(&[429, 503], true).unwrap();
+    let broker = Broker::new(vec![endpoint("pay", address)]).unwrap().with_status_retry(vec![("pay".into(), rule)]).unwrap();
+    let input = json!({});
+    let call = || broker.call_durable("pay", &input, Some("k"), None);
+    assert_eq!(call().await, Err(Error::RetryStatus { status: 503, retry_after_ms: None }));
+    assert_eq!(call().await, Err(Error::RetryStatus { status: 429, retry_after_ms: Some(3_000) }));
+    assert_eq!(call().await, Err(Error::RetryStatus { status: 503, retry_after_ms: Some(4_000) }));
+    assert_eq!(call().await, Err(Error::RetryStatus { status: 429, retry_after_ms: Some(5_000) }));
+    assert_eq!(call().await, Err(Error::InvalidJsonResponse));
+    assert_eq!(broker.call_as("pay", &input, Some("k"), None).await, Err(Error::InvalidJsonResponse));
+    server.join().unwrap();
+}
+
 #[tokio::test]
 async fn an_endpoint_without_the_declaration_and_every_other_entry_point_are_unchanged() {
     let (address, server) = provider(vec![

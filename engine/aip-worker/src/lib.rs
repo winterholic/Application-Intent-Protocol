@@ -123,7 +123,7 @@ mod stable_key_tests {
     }
 
     #[test]
-    fn only_a_provider_answer_of_the_extensions_own_http_call_passes_as_a_job_retry() {
+    fn only_a_provider_answer_of_an_http_call_or_a_nested_step_passes_as_a_job_retry() {
         use super::write::{retry_status_passed_on, Poison};
         let refused = |op: &str, code: &'static str, msg: &str| {
             let mut poison = None;
@@ -137,8 +137,9 @@ mod stable_key_tests {
         let poison = refused("http", code, &hint);
         let passed = retry_status_passed_on(poison.as_ref(), &ended).unwrap();
         assert_eq!((passed.code, retry_status_wait_ms(&passed)), (code, Some(4_000)));
-        // The same code out of a nested job step (its journal is terminal) or any other ctx call is not a retry.
-        assert!(retry_status_passed_on(refused("jobs", code, &hint).as_ref(), &ended).is_none());
+        // The same code out of a nested `ctx.jobs` step is the child's provider answer (its journal reopens); any other ctx call is not.
+        assert!(retry_status_passed_on(refused("jobs", code, &hint).as_ref(), &ended).is_some());
+        assert!(retry_status_passed_on(refused("apply", code, &hint).as_ref(), &ended).is_none());
         // Nothing refused, a different refusal after it, or an extension that ended with another error: the ordinary outcome.
         assert!(retry_status_passed_on(None, &ended).is_none());
         let mut later = refused("http", code, &hint);

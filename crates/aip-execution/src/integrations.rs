@@ -61,8 +61,9 @@ pub enum Error {
     /// honors it. Nothing was sent, and no other credential is substituted; the user has to link the provider again.
     UserAuthorizationRequired,
     /// The provider answered with a status the endpoint declares retryable (`StatusRetry`). Only `call_durable` returns it, and
-    /// only for an endpoint that opted in. The answer arrived, so this is certain (unlike a lost response); a durable caller can
-    /// send the call again under the same provider key. `retry_after_ms` is the provider's `Retry-After`, when honoured.
+    /// only for an endpoint that opted in. The answer arrived (unlike a lost response) and the declarable statuses (425, 429, 503) say
+    /// the provider did not process the request; a durable caller sends the call again under the same provider key, so a provider
+    /// that deduplicates by key applies it at most once. The server cannot verify that the request was not processed. `retry_after_ms` is the provider's `Retry-After`, when honoured.
     RetryStatus {
         status: u16,
         retry_after_ms: Option<u64>,
@@ -737,25 +738,20 @@ impl Broker {
     /// Like `call_with_key`, naming the principal (a job's owner) the call is made for. The principal selects the
     /// per-principal outbound rate bucket; without one the call counts in the shared system bucket.
     pub async fn call_as(&self, name: &str, input: &Value, key: Option<&str>, principal: Option<&str>) -> Result<IntegrationResponse, Error> {
-        self.send(name, input, key, principal).await.map(|(response, _)| response)
+        self.send(name, input, key, principal, false).await
     }
 
     /// `call_as` for a durable job effect. An endpoint that declared `StatusRetry` answers a matching provider status with
     /// `Error::RetryStatus` (carrying the honoured `Retry-After`) instead of the response; every other endpoint and status is
-    /// exactly `call_as`.
+    /// exactly `call_as`. The decision is taken from the status line and headers alone: the body of a listed status is never
+    /// read, so an HTML error page, an empty body or an oversized one cannot turn the retry into `InvalidJsonResponse` or
+    /// `ResponseTooLarge` (which would be journaled as a settled failure or an unknown outcome).
     pub async fn call_durable(&self, name: &str, input: &Value, key: Option<&str>, principal: Option<&str>) -> Result<IntegrationResponse, Error> {
-        let (response, date_seconds) = self.send(name, input, key, principal).await?;
-        match self.status_retry.get(name) {
-            Some(rule) if rule.matches(response.status) => {
-                Err(Error::RetryStatus { status: response.status, retry_after_ms: rule.wait_hint_ms(response.retry_after_seconds, date_seconds) })
-            }
-            _ => Ok(response),
-        }
+        self.send(name, input, key, principal, true).await
     }
 
-    /// The response and, when `Retry-After` was an HTTP-date, the seconds from now until it (`IntegrationResponse` keeps only the
-    /// delta-seconds form, which its callers already rely on).
-    async fn send(&self, name: &str, input: &Value, key: Option<&str>, principal: Option<&str>) -> Result<(IntegrationResponse, Option<u64>), Error> {
+    /// One outbound call. `durable` applies the endpoint's `StatusRetry` declaration, if any.
+    async fn send(&self, name: &str, input: &Value, key: Option<&str>, principal: Option<&str>, durable: bool) -> Result<IntegrationResponse, Error> {
         let endpoint = self.endpoints.get(name).ok_or(Error::UnknownEndpoint)?;
         // The address set is chosen once per call; a refresh during the call affects only later calls.
         let client = endpoint.pinned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).client.clone();
@@ -800,6 +796,7 @@ impl Broker {
         // provider. Leave an admitted half-open trial undispatched in that case.
         let request = build_outbound_request(request)?;
         let mut response_status = None;
+        let mut status_retried = false;
         if let Some(admission) = admission.as_mut() {
             admission.dispatched = true;
         }
@@ -817,16 +814,21 @@ impl Broker {
                 oauth.invalidate(token);
             }
             let retry_after_seconds = retry_after_hint(response.headers());
-            let date_seconds = retry_after_date_hint(response.headers());
+            if let Some(rule) = self.status_retry.get(name).filter(|rule| durable && rule.matches(status.as_u16())) {
+                // Decided on the status and headers; the body is dropped unread with the connection.
+                let date_seconds = retry_after_date_hint(response.headers());
+                status_retried = true;
+                return Err(Error::RetryStatus { status: status.as_u16(), retry_after_ms: rule.wait_hint_ms(retry_after_seconds, date_seconds) });
+            }
             let body = read_bounded(response, endpoint.max_response_bytes).await?;
             let value = if body.is_empty() { Value::Null } else { serde_json::from_slice(&body).map_err(|_| Error::InvalidJsonResponse)? };
-            Ok((IntegrationResponse { status: status.as_u16(), body: value, retry_after_seconds }, date_seconds))
+            Ok(IntegrationResponse { status: status.as_u16(), body: value, retry_after_seconds })
         }
         .await;
         if let Some(admission) = admission {
             // A malformed or oversized provider response cannot establish
-            // recovery of a half-open JSON endpoint.
-            admission.finish(outcome.is_err() || response_status.is_some_and(|status| status >= 500));
+            // recovery of a half-open JSON endpoint. A listed retry status is an answer like any other, judged by its status alone.
+            admission.finish((outcome.is_err() && !status_retried) || response_status.is_some_and(|status| status >= 500));
         }
         outcome
     }

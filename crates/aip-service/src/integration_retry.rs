@@ -10,7 +10,7 @@ use serde::Deserialize;
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IntegrationRetryConfig {
-    /// Distinct statuses out of 408, 425, 429, 500, 502, 503, 504. Only an answer that arrived can match; a lost response stays
+    /// Distinct statuses out of 425, 429, 503 (the statuses that say the request was not processed). Only an answer that arrived can match; a lost response stays
     /// an unknown effect.
     pub statuses: Vec<u16>,
     /// Lengthens the wait before the next attempt to the provider's `Retry-After` (delta-seconds or HTTP-date), cut to 300 seconds,
@@ -76,8 +76,19 @@ mod tests {
     fn the_integration_config_accepts_a_declaration_and_refuses_bad_ones_with_the_existing_code() {
         assert!(refusal(json!({})).is_none());
         assert!(refusal(json!({"retry":{"statuses":[429,503],"honor_retry_after":true}})).is_none());
-        assert!(refusal(json!({"retry":{"statuses":[408,425,429,500,502,503,504],"honor_retry_after":false}})).is_none());
-        for bad in [json!([]), json!([429, 429]), json!([200]), json!([404]), json!([501]), json!([429, 418])] {
+        assert!(refusal(json!({"retry":{"statuses":[425,429,503],"honor_retry_after":false}})).is_none());
+        for bad in [
+            json!([]),
+            json!([429, 429]),
+            json!([200]),
+            json!([404]),
+            json!([501]),
+            json!([408]),
+            json!([500]),
+            json!([502]),
+            json!([504]),
+            json!([429, 418]),
+        ] {
             let message = refusal(json!({"retry":{"statuses":bad}})).unwrap_or_else(|| panic!("accepted {bad}"));
             assert!(message.contains("retry.statuses") && message.contains("'crm'") && !message.contains("127.0.0.1"), "{bad}: {message}");
         }
@@ -107,7 +118,20 @@ mod tests {
 
     #[test]
     fn only_documented_distinct_statuses_pass() {
-        for bad in [json!([]), json!([429, 429]), json!([200]), json!([404]), json!([501]), json!([429, 418]), json!([0]), json!([65535])] {
+        for bad in [
+            json!([]),
+            json!([429, 429]),
+            json!([200]),
+            json!([404]),
+            json!([501]),
+            json!([408]),
+            json!([500]),
+            json!([502]),
+            json!([504]),
+            json!([429, 418]),
+            json!([0]),
+            json!([65535]),
+        ] {
             let config = parse(json!({"statuses":bad})).unwrap();
             assert!(config.problem("crm").is_some_and(|text| text.contains("'crm'")), "{bad}");
             assert!(config.rule().is_none(), "{bad}");

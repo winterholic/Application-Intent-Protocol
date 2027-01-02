@@ -104,6 +104,8 @@ type Seen = Vec<(Instant, Option<String>)>;
 #[derive(Clone)]
 enum Reply {
     Status(u16, String),
+    /// A status with its own content type and body (a provider's error page is rarely JSON).
+    Body(u16, String, String, String),
     /// Reads the whole request, then closes without answering: the response is lost.
     Lose,
 }
@@ -151,6 +153,13 @@ impl Provider {
                         );
                         let _ = stream.write_all(text.as_bytes()).await;
                     }
+                    Reply::Body(status, extra, content_type, body) => {
+                        let text = format!(
+                            "HTTP/1.1 {status} Reply\r\ncontent-type: {content_type}\r\n{extra}connection: close\r\ncontent-length: {}\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = stream.write_all(text.as_bytes()).await;
+                    }
                     Reply::Lose => {}
                 }
                 let _ = stream.shutdown().await;
@@ -162,6 +171,10 @@ impl Provider {
     fn requests(&self) -> Seen {
         self.seen.lock().unwrap().clone()
     }
+}
+
+fn page(status: u16, extra: &str, content_type: &str, body: &str) -> Reply {
+    Reply::Body(status, extra.to_owned(), content_type.to_owned(), body.to_owned())
 }
 
 fn reply(status: u16, extra: &str) -> Reply {
@@ -236,11 +249,14 @@ impl Env {
         attempts: i32,
         backoff: BackoffPolicy,
     ) -> (spike_v6_transport::server::Server, std::net::SocketAddr) {
-        let policies = [("charge", attempts), ("chargeCatch", attempts)]
+        let policies = [("charge", attempts), ("chargeCatch", attempts), ("chargeParent", attempts), ("chargeChild", attempts)]
             .into_iter()
             .map(|(name, max_attempts)| (name.to_string(), JobPolicy { max_attempts, retry_uncaught: false }))
             .collect();
-        let backoffs = [("charge", backoff), ("chargeCatch", backoff)].into_iter().map(|(name, policy)| (name.to_string(), policy)).collect();
+        let backoffs = [("charge", backoff), ("chargeCatch", backoff), ("chargeParent", backoff), ("chargeChild", backoff)]
+            .into_iter()
+            .map(|(name, policy)| (name.to_string(), policy))
+            .collect();
         let server = listen_with_infrastructure(
             self.facts.clone(),
             IdWire::SafeNumber,
@@ -428,6 +444,95 @@ async fn declared_provider_statuses_retry_the_job_under_one_provider_key() {
         assert_eq!(status["run"]["error"], "WIRE.EFFECT_UNKNOWN", "{lang:?}: {status}");
         assert_eq!(provider.requests().len(), 1, "{lang:?}: an unknown effect is never resent by the job retries");
         assert_eq!(env.effects(&id).await.iter().map(|(state, _)| state.as_str()).collect::<Vec<_>>(), vec!["UNKNOWN"], "{lang:?}");
+        server.shutdown().await.unwrap();
+
+        // 10. The body of a listed status is never read: an HTML error page, an empty body with Retry-After and an oversized body
+        //     all retry (they used to end as a settled INVALID_JSON_RESPONSE or RESPONSE_TOO_LARGE failure).
+        let html = "<html><body><h1>503 Service Unavailable</h1></body></html>";
+        let provider =
+            Provider::start(vec![page(503, "", "text/html", html), page(429, "retry-after: 2\r\n", "application/json", ""), reply(200, "")]).await;
+        let (server, addr) = env.run(lang, broker(&provider, rule(&[429, 503], true)), 3, fast).await;
+        let id = env.enqueue(addr, "charge", &format!("bodies-{label}")).await;
+        let status = settle(addr, &env.fp, &id).await;
+        assert_eq!((status["run"]["state"].as_str(), status["run"]["attempt"].as_i64()), (Some("SUCCEEDED"), Some(3)), "{lang:?}: {status}");
+        let requests = provider.requests();
+        assert_eq!(requests.len(), 3, "{lang:?}");
+        assert!(requests.iter().all(|(_, key)| key.is_some() && *key == requests[0].1), "{lang:?}: {requests:?}");
+        assert!(gap(&requests, 0) < Duration::from_millis(1_800), "{lang:?}: the HTML 503 had no Retry-After: {:?}", gap(&requests, 0));
+        assert!(gap(&requests, 1) >= Duration::from_millis(1_900), "{lang:?}: empty-body 429 Retry-After not honoured: {:?}", gap(&requests, 1));
+        server.shutdown().await.unwrap();
+        // An unlisted status keeps its old treatment: the same HTML page is an invalid JSON response, a settled failure.
+        let provider = Provider::start(vec![page(502, "", "text/html", html)]).await;
+        let (server, addr) = env.run(lang, broker(&provider, rule(&[429, 503], true)), 3, fast).await;
+        let id = env.enqueue(addr, "charge", &format!("html-unlisted-{label}")).await;
+        let status = settle(addr, &env.fp, &id).await;
+        assert_eq!(status["run"]["state"], "FAILED", "{lang:?}: {status}");
+        assert_ne!(status["run"]["error"], CODE, "{lang:?}: {status}");
+        assert_eq!(provider.requests().len(), 1, "{lang:?}");
+        server.shutdown().await.unwrap();
+
+        // 11. Retry-After that is not usable is no hint: two headers, and an HTTP-date in the past (no wait at all).
+        let past = "Sun, 06 Nov 1994 08:49:37 GMT";
+        for (name, extra) in [("twice", "retry-after: 5\r\nretry-after: 10\r\n".to_owned()), ("past", format!("retry-after: {past}\r\n"))] {
+            let provider = Provider::start(vec![reply(503, &extra), reply(200, "")]).await;
+            let (server, addr) = env.run(lang, broker(&provider, rule(&[503], true)), 3, fast).await;
+            let id = env.enqueue(addr, "charge", &format!("header-{name}-{label}")).await;
+            let status = settle(addr, &env.fp, &id).await;
+            assert_eq!(
+                (status["run"]["state"].as_str(), status["run"]["attempt"].as_i64()),
+                (Some("SUCCEEDED"), Some(2)),
+                "{lang:?} {name}: {status}"
+            );
+            let requests = provider.requests();
+            assert_eq!(requests.len(), 2, "{lang:?} {name}");
+            assert!(
+                gap(&requests, 0) < Duration::from_millis(1_800),
+                "{lang:?} {name}: no usable hint, the backoff decides: {:?}",
+                gap(&requests, 0)
+            );
+            server.shutdown().await.unwrap();
+        }
+
+        // 12. Full jitter does not turn a provider's wait into a shorter one.
+        let jittered = BackoffPolicy::new(100, 200, 2, Jitter::Full).unwrap();
+        let provider = Provider::start(vec![reply(429, "retry-after: 2\r\n"), reply(200, "")]).await;
+        let (server, addr) = env.run(lang, broker(&provider, rule(&[429], true)), 3, jittered).await;
+        let id = env.enqueue(addr, "charge", &format!("jitter-{label}")).await;
+        let status = settle(addr, &env.fp, &id).await;
+        assert_eq!(status["run"]["state"], "SUCCEEDED", "{lang:?}: {status}");
+        let requests = provider.requests();
+        assert!(gap(&requests, 0) >= Duration::from_millis(1_900), "{lang:?}: full jitter shortened Retry-After: {:?}", gap(&requests, 0));
+        server.shutdown().await.unwrap();
+
+        // 13. A nested `ctx.jobs` child whose own provider call is answered with a listed status: the parent attempt is retried under
+        //     the job policy (its journal row reopens) and the child resends under its one provider key.
+        let provider = Provider::start(vec![reply(429, "retry-after: 2\r\n"), reply(200, "")]).await;
+        let (server, addr) = env.run(lang, broker(&provider, rule(&[429, 503], true)), 3, fast).await;
+        let id = env.enqueue(addr, "chargeParent", &format!("nested-{label}")).await;
+        let status = settle(addr, &env.fp, &id).await;
+        assert_eq!((status["run"]["state"].as_str(), status["run"]["attempt"].as_i64()), (Some("SUCCEEDED"), Some(2)), "{lang:?}: {status}");
+        let result = post(addr, "/jobs/result", &env.fp, json!({"id":id})).await;
+        assert_eq!(result["output"], json!({"status":200,"attempt":2}), "{lang:?}: {result}");
+        let requests = provider.requests();
+        assert_eq!(requests.len(), 2, "{lang:?}");
+        assert!(requests[0].1.is_some() && requests[0].1 == requests[1].1, "{lang:?}: one provider key: {requests:?}");
+        assert!(
+            gap(&requests, 0) >= Duration::from_millis(1_900),
+            "{lang:?}: the child's Retry-After did not reach the parent: {:?}",
+            gap(&requests, 0)
+        );
+        let effects = env.effects(&id).await;
+        assert!(effects.iter().all(|(state, _)| state == "SUCCEEDED"), "{lang:?}: every journal row settled in the end: {effects:?}");
+        server.shutdown().await.unwrap();
+
+        // 14. The same child with a provider that never recovers: the parent ends FAILED with the clear code after its attempts.
+        let provider = Provider::start(vec![reply(503, "")]).await;
+        let (server, addr) = env.run(lang, broker(&provider, rule(&[503], true)), 3, fast).await;
+        let id = env.enqueue(addr, "chargeParent", &format!("nested-exhausted-{label}")).await;
+        let status = settle(addr, &env.fp, &id).await;
+        assert_eq!((status["run"]["state"].as_str(), status["run"]["attempt"].as_i64()), (Some("FAILED"), Some(3)), "{lang:?}: {status}");
+        assert_eq!(status["run"]["error"], CODE, "{lang:?}: {status}");
+        assert_eq!(provider.requests().len(), 3, "{lang:?}");
         server.shutdown().await.unwrap();
     }
 }

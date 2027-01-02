@@ -6,8 +6,10 @@
 //! touched at all.
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// The only statuses an integration can declare: the ones a provider uses to say "not now" rather than "no".
-pub const RETRYABLE_STATUSES: [u16; 7] = [408, 425, 429, 500, 502, 503, 504];
+/// The only statuses an integration can declare: the ones a provider uses to say "I did not process this, come back later" (425 Too
+/// Early, 429 Too Many Requests, 503 Service Unavailable). 408, 500, 502 and 504 are left out on purpose: they do not say the request
+/// was not processed (a gateway can time out after the provider applied it), so the server never treats them as a safe resend.
+pub const RETRYABLE_STATUSES: [u16; 3] = [425, 429, 503];
 
 /// The longest provider `Retry-After` the server honours. A larger value is cut to this, not refused: the attempt limit still
 /// ends the run. An hour-long provider wait is a decision for the application (`ctx.retryLater`, up to one hour), not for a
@@ -32,7 +34,7 @@ impl StatusRetry {
             return Err("retry.statuses must not repeat a status");
         }
         if sorted.iter().any(|status| !RETRYABLE_STATUSES.contains(status)) {
-            return Err("retry.statuses may only contain 408, 425, 429, 500, 502, 503 or 504");
+            return Err("retry.statuses may only contain 425, 429 or 503");
         }
         Ok(Self { statuses: sorted, honor_retry_after })
     }
@@ -133,7 +135,9 @@ mod tests {
     #[test]
     fn declaration_is_limited_to_the_documented_statuses() {
         assert!(StatusRetry::new(&[429, 503], true).is_ok());
-        for bad in [&[][..], &[429, 429][..], &[200][..], &[404][..], &[429, 418][..], &[501][..], &[0][..]] {
+        for bad in
+            [&[][..], &[429, 429][..], &[200][..], &[404][..], &[429, 418][..], &[501][..], &[408][..], &[500][..], &[502][..], &[504][..], &[0][..]]
+        {
             assert!(StatusRetry::new(bad, false).is_err(), "{bad:?}");
         }
         let rule = StatusRetry::new(&[503, 429], false).unwrap();

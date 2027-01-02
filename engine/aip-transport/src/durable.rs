@@ -1847,7 +1847,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
     let grant: DurablePrincipal = match serde_json::from_value(lease.grant.clone()) {
         Ok(g) => g,
         Err(_) => {
-            settle_stopped_run(&rt, &facts, wire, &store, &lease, None, &Err("WIRE.UNAUTHENTICATED"), None, None, started).await;
+            settle_stopped_run(&rt, &facts, wire, &store, &lease, None, &Err("WIRE.UNAUTHENTICATED"), None, None, None, started).await;
             return;
         }
     };
@@ -1895,12 +1895,12 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
     let (caller, attempt_deadline) = match admitted {
         Ok(c) => c,
         Err(code) => {
-            settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err(code), None, None, started).await;
+            settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err(code), None, None, None, started).await;
             return;
         }
     };
     if attempt_deadline <= tokio::time::Instant::now() {
-        settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err("WIRE.DEADLINE_EXCEEDED"), None, None, started).await;
+        settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err("WIRE.DEADLINE_EXCEEDED"), None, None, None, started).await;
         return;
     }
     let config = rt.extensions.as_ref().unwrap();
@@ -1909,7 +1909,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         {
             Ok(w) => w,
             Err(_) => {
-                settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err("WIRE.WORKER_FAILED"), None, None, started).await;
+                settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err("WIRE.WORKER_FAILED"), None, None, None, started).await;
                 return;
             }
         };
@@ -1936,15 +1936,16 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
     };
     // The wait `ctx.retryLater(reason, {afterMs})` asked for; the store bounds it.
     let mut retry_after_ms: Option<i64> = None;
+    // The provider's `Retry-After` of a retryable provider status, when the integration honours it.
+    let mut retry_hint_ms: Option<i64> = None;
     // What `ctx.reject(code, message)` said, kept for the run's status. Everything else about the failure stays a platform code.
     let mut rejection: Option<aip_execution::Rejection> = None;
     let result = {
         let future = crate::relational_jobs::within_attempt_deadline(attempt_deadline, async {
             spike_v4_worker::invoke_job(&mut worker, &facts, &lease.operation, &lease.input, &caller, wire, &mut host).await.map_err(|e| {
-                // `retryLater(afterMs)` replaces the backoff; a provider's Retry-After only raises it (D-8b).
-                retry_after_ms = spike_v4_worker::retry_after_ms(&e).or_else(|| {
-                    spike_v4_worker::retry_status_wait_ms(&e).and_then(|hint| backoff(&rt, &lease.operation).raise_to_hint(lease.attempt, hint))
-                });
+                retry_after_ms = spike_v4_worker::retry_after_ms(&e);
+                // A provider's Retry-After is a floor under the backoff, not a replacement for it (D-8b).
+                retry_hint_ms = spike_v4_worker::retry_status_wait_ms(&e);
                 rejection = spike_v4_worker::job_rejection(&e).map(|(app_code, message)| aip_execution::Rejection { app_code, message });
                 e.code
             })
@@ -1991,7 +1992,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         }
     };
     let result = stopped_worker_outcome(result, worker.stop_checked().await.is_ok());
-    settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &result, retry_after_ms, rejection.as_ref(), started).await;
+    settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &result, retry_after_ms, retry_hint_ms, rejection.as_ref(), started).await;
 }
 
 // Admission and spawn failures have no running worker, but a recovered run
@@ -2007,6 +2008,7 @@ async fn settle_stopped_run(
     grant: Option<&DurablePrincipal>,
     result: &Result<Value>,
     retry_after_ms: Option<i64>,
+    retry_hint_ms: Option<i64>,
     rejection: Option<&aip_execution::Rejection>,
     started: std::time::Instant,
 ) {
@@ -2025,7 +2027,20 @@ async fn settle_stopped_run(
         let mut attempted_outcome = None;
         let settlement = tokio::time::timeout(
             SETTLE_ATTEMPT_TIMEOUT,
-            settle_attempt(rt, facts, wire, store, lease, grant, result, retry_after_ms, rejection, outcome_unknown.as_ref(), &mut attempted_outcome),
+            settle_attempt(
+                rt,
+                facts,
+                wire,
+                store,
+                lease,
+                grant,
+                result,
+                retry_after_ms,
+                retry_hint_ms,
+                rejection,
+                outcome_unknown.as_ref(),
+                &mut attempted_outcome,
+            ),
         )
         .await;
         match settlement_after_deadline(settlement.ok(), attempted_outcome) {
@@ -2199,6 +2214,7 @@ async fn settle_attempt(
     grant: Option<&DurablePrincipal>,
     result: &Result<Value>,
     retry_after_ms: Option<i64>,
+    retry_hint_ms: Option<i64>,
     rejection: Option<&aip_execution::Rejection>,
     outcome_unknown: Option<&OutcomeExpectation>,
     attempted_outcome: &mut Option<OutcomeExpectation>,
@@ -2358,7 +2374,7 @@ async fn settle_attempt(
             outcome => outcome,
         },
         Err(code) if retryable(rt, &lease.operation, code) => {
-            store.retry_after_state_with_backoff(&tx, lease, code, retry_after_ms, backoff(rt, &lease.operation)).await.map(|state| {
+            store.retry_after_state_with_hint(&tx, lease, code, retry_after_ms, retry_hint_ms, backoff(rt, &lease.operation)).await.map(|state| {
                 if state == Some("FAILED") {
                     job_state = "FAILED";
                 }
@@ -2456,6 +2472,10 @@ impl spike_v4_worker::JobHost for Host {
         Box::pin(async move {
             let started = std::time::Instant::now();
             self.effect_span_id = crate::otlp::random_span_id();
+            // A wait kept by an earlier call must never reach this one's `Reject`.
+            if let Ok(mut slot) = self.retry_wait_ms.lock() {
+                *slot = None;
+            }
             let result = self.dispatch(op, name, input).await;
             // A nested job step is exported as its own job span; every other managed effect becomes a child span of the active step.
             if op != "jobs" {
@@ -2505,9 +2525,15 @@ fn nested_worker_failure_is_retryable(operation: &Value, result: &std::result::R
 pub(crate) fn retryable_nested_journal_result(operation: &Value, result: &Value) -> bool {
     (pure_nested_operation(operation) && *result == json!({"code":"WIRE.WORKER_FAILED","retryablePure":true}))
         || (operation["kind"] == "job" && *result == json!({"code":"WIRE.WORKER_FAILED","retryableBeforeInvoke":true}))
+        // D-8b: a child whose own `ctx.http.call` was answered with a declared retryable status. The child's effects keep their own
+        // journal rows (the http row reopens, the settled ones replay), so running the child again under the parent's retry is safe.
+        || (operation["kind"] == "job" && *result == json!({"code":"WIRE.INTEGRATION_RETRY_STATUS","retryableChild":true}))
 }
 
 pub(crate) fn nested_retry_marker(operation: &Value, code: &str, failed_before_invoke: bool, prior_uncertain: bool) -> Option<Value> {
+    if code == "WIRE.INTEGRATION_RETRY_STATUS" {
+        return (operation["kind"] == "job" && !prior_uncertain).then(|| json!({"code":code,"retryableChild":true}));
+    }
     if code != "WIRE.WORKER_FAILED" {
         return None;
     }
@@ -3109,6 +3135,13 @@ impl Host {
                     }
                     commit_active_effect(tx, &s, &self.lease).await?;
                     let _ = db.release().await;
+                    // D-8b: the child's provider answer reaches the parent like a direct `ctx.http.call` refusal, with the provider's wait.
+                    if let Some(error) = out.as_ref().err().filter(|error| error.code == crate::relational_jobs::RETRY_STATUS_CODE) {
+                        if let Some(wait) = spike_v4_worker::retry_status_wait_ms(error).and_then(|wait| u64::try_from(wait).ok()) {
+                            self.keep_retry_wait(wait);
+                        }
+                        return Err(crate::relational_jobs::RETRY_STATUS_CODE);
+                    }
                     return Err("WIRE.WORKER_FAILED");
                 }
                 let (state, value) = match &out {
@@ -3909,6 +3942,15 @@ mod safety_tests {
         assert!(retryable_nested_journal_result(&managed_job, &json!({"code":"WIRE.WORKER_FAILED","retryableBeforeInvoke":true})));
         assert!(!retryable_nested_journal_result(&managed_job, &json!({"code":"WIRE.WORKER_FAILED"})));
         assert!(!retryable_nested_journal_result(&managed_job, &json!({"code":"WIRE.COMMIT_UNKNOWN","retryableBeforeInvoke":true})));
+        // D-8b: a child's declared provider status reopens a managed child job, and nothing else does.
+        let child = json!({"code":"WIRE.INTEGRATION_RETRY_STATUS","retryableChild":true});
+        assert!(retryable_nested_journal_result(&managed_job, &child));
+        assert!(!retryable_nested_journal_result(&managed, &child));
+        assert!(!retryable_nested_journal_result(&managed_job, &json!({"code":"WIRE.INTEGRATION_RETRY_STATUS"})));
+        assert!(!retryable_nested_journal_result(&managed_job, &json!({"code":"WIRE.COMMIT_UNKNOWN","retryableChild":true})));
+        assert_eq!(nested_retry_marker(&managed_job, "WIRE.INTEGRATION_RETRY_STATUS", false, false), Some(child));
+        assert_eq!(nested_retry_marker(&managed_job, "WIRE.INTEGRATION_RETRY_STATUS", false, true), None);
+        assert_eq!(nested_retry_marker(&managed, "WIRE.INTEGRATION_RETRY_STATUS", false, false), None);
         assert!(nested_retry_marker(&managed_job, "WIRE.WORKER_FAILED", true, false).is_some());
         assert!(nested_retry_marker(&managed_job, "WIRE.WORKER_FAILED", true, true).is_none());
         assert!(nested_retry_marker(&managed_job, "WIRE.WORKER_FAILED", false, false).is_none());

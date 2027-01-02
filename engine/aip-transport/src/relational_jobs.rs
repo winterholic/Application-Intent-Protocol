@@ -287,7 +287,7 @@ pub fn http_effect_outcome(
         Err(E::RateLimited { .. }) => Err(Some("WIRE.INTEGRATION_RATE_LIMITED")),
         Err(E::RateLimitUnavailable) => Err(Some("WIRE.INTEGRATION_LIMIT_UNAVAILABLE")),
         Err(E::NotSent) => Err(Some("WIRE.DELIVERY_FAILED")),
-        // The provider answered with a status this endpoint declared retryable: a received answer, so certain, and resendable
+        // The provider answered with a status this endpoint declared retryable: a received answer that says "not processed", resendable
         // under the same key. Only `Broker::call_durable` of an endpoint that opted in produces it.
         Err(E::RetryStatus { .. }) => Err(Some(RETRY_STATUS_CODE)),
         Err(E::TokenUnavailable) => Err(Some("WIRE.INTEGRATION_AUTH_FAILED")),
@@ -500,7 +500,7 @@ mod effect_receipt_tests {
             assert_eq!(http_effect_outcome(Err(E::RateLimitUnavailable), query), Err(Some("WIRE.INTEGRATION_LIMIT_UNAVAILABLE")));
         }
         for query in [false, true] {
-            // A declared provider status is a received answer: certain and resendable, for a query endpoint too.
+            // A declared provider status is a received answer that says "not processed": resendable under the same key, for a query endpoint too.
             let retry = E::RetryStatus { status: 429, retry_after_ms: Some(7_000) };
             assert_eq!(http_effect_outcome(Err(retry), query), Err(Some(RETRY_STATUS_CODE)));
             assert!(retryable_http_journal_result(&json!({"code":RETRY_STATUS_CODE,"retryableHttp":true}), false, query));

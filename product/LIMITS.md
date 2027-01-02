@@ -201,6 +201,7 @@ transition setStock { allow actor != null; from true; patch stock; expect stock 
 | 스키마 소유 | AIP가 `init`·`migrate`로 만들고 바꾼다 | 기존 업무 DB를 `adopt-external`로 채택만 한다. 정의 이행(`migrate`)은 없다 |
 | `default database` | `init`이 `EXTERNAL_DEFAULT_REQUIRED`로 거부한다. `aip service preflight --adapter postgres`가 DB 없이 같은 코드로 먼저 알린다 | 허용(실제 DB default가 있어야 채택된다) |
 | 개인정보 보호·객체 저장·broker·RAG·정적/파일 mount·저장 암호화 | 지원 범위 안 | 시작 전에 거부된다(`PRIVACY_UNSUPPORTED`, `DB_ADAPTER_UNSUPPORTED`, `ENCRYPTION_ADAPTER_UNSUPPORTED`). `preflight`가 같은 코드를 낸다 |
+| integration `retry`(제공자 응답 상태로 job 재시도) | 지원 | 시작 전에 거부된다(`INTEGRATION_RETRY_UNSUPPORTED`). `preflight`가 같은 코드를 낸다. MySQL에서는 확장이 status를 읽고 `retryLater`를 던지는 기존 방식을 쓴다 |
 | `service preflight --live` | marker·계획·compat 확인 | 확인하지 않는다(`checked:false`). `adopt-external` 계획 출력이 같은 역할 |
 | MariaDB | 해당 없음 | `serve`·`adopt` 거부 |
 

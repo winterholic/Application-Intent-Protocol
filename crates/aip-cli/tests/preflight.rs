@@ -356,7 +356,16 @@ async fn integration_status_retry_is_refused_on_mysql_and_bad_statuses_by_prefli
     assert!(!codes(&report).contains(&"INTEGRATION_CONFIG".to_owned()), "{report}");
     assert_eq!(feature(&report, "config.integration_retry")["adapterSupported"], true, "{report}");
 
-    for bad in [json!({"statuses":[200]}), json!({"statuses":[429,429]}), json!({"statuses":[]}), json!({"statuses":[404]})] {
+    for bad in [
+        json!({"statuses":[200]}),
+        json!({"statuses":[429,429]}),
+        json!({"statuses":[]}),
+        json!({"statuses":[404]}),
+        json!({"statuses":[408]}),
+        json!({"statuses":[500]}),
+        json!({"statuses":[502]}),
+        json!({"statuses":[504]}),
+    ] {
         let config = fx.config("pg-bad-retry.json", json!({"workers":workers(bad.clone())}));
         let (code, report) = fx.preflight(&definition, &["--config", config.to_str().unwrap()]);
         assert_eq!(code, 1, "{bad}: {report}");

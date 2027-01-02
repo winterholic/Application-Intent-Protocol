@@ -62,13 +62,19 @@ impl BackoffPolicy {
         value
     }
 
-    /// A provider's `Retry-After` (D-8b) never shortens the wait of the policy. When it is longer than this attempt's worst-case
-    /// backoff it becomes the explicit wait of `retry_timing` (so the run deadline grows by the excess exactly as for
-    /// `retryLater`). When it is not, a deterministic backoff already waits at least as long and stays as it is; a full-jitter draw
-    /// could land below the provider's request, so the hint is used then. `None` keeps the ordinary backoff. The hint is already
-    /// cut to the integration's own ceiling; zero means "no preference".
-    pub fn raise_to_hint(self, attempt: i32, hint_ms: i64) -> Option<i64> {
-        (hint_ms > 0 && (hint_ms > self.wait_cap_ms(attempt) || self.jitter == Jitter::Full)).then_some(hint_ms)
+    /// Timing with a provider's `Retry-After` (D-8b) as a floor. The wait is the larger of the hint and what the policy alone would
+    /// choose (its worst-case backoff, or one full-jitter draw), so a provider's request is never shortened and a policy that
+    /// already waits longer is not replaced. The run deadline grows by the hint's excess over the worst-case backoff, as for
+    /// `retryLater`. An explicit `retryLater(afterMs)` wins and the hint is then ignored. The hint is already cut to the
+    /// integration's ceiling; zero or absent means "no preference".
+    pub fn retry_timing_with_hint(self, attempt: i32, after_ms: Option<i64>, hint_ms: Option<i64>) -> Result<RetryTiming, crate::Error> {
+        let mut timing = self.retry_timing(attempt, after_ms)?;
+        if let (None, Some(hint)) = (after_ms, hint_ms.filter(|hint| *hint > 0)) {
+            let hint = hint.min(3_600_000);
+            timing.hint_ms = Some(hint);
+            timing.explicit_extension_ms = (hint - timing.cap_ms).max(0);
+        }
+        Ok(timing)
     }
 
     /// Explicit worker delay keeps existing clamp/precedence, including
@@ -82,6 +88,7 @@ impl BackoffPolicy {
         let explicit_ms = after_ms.map(|value| value.clamp(1_000, 3_600_000));
         Ok(RetryTiming {
             cap_ms,
+            hint_ms: None,
             explicit_ms,
             full_jitter: self.jitter == Jitter::Full,
             explicit_extension_ms: explicit_ms.map_or(0, |value| (value - cap_ms).max(0)),
@@ -94,6 +101,8 @@ impl BackoffPolicy {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RetryTiming {
     pub cap_ms: i64,
+    /// A provider's wait used as a floor under the policy's own wait (never with an explicit one).
+    pub hint_ms: Option<i64>,
     pub explicit_ms: Option<i64>,
     pub full_jitter: bool,
     pub explicit_extension_ms: i64,
@@ -133,25 +142,23 @@ mod tests {
     }
 
     #[test]
-    fn a_provider_hint_never_shortens_the_wait() {
+    fn a_provider_hint_is_a_floor_under_the_policys_own_wait() {
         let default = BackoffPolicy::default();
         // Attempt 1 waits 1 s, attempt 3 waits 4 s, attempt 9 is capped at 30 s.
-        assert_eq!(default.raise_to_hint(1, 5_000), Some(5_000));
-        assert_eq!(default.raise_to_hint(1, 1_000), None);
-        assert_eq!(default.raise_to_hint(3, 3_000), None);
-        assert_eq!(default.raise_to_hint(9, 30_000), None);
-        assert_eq!(default.raise_to_hint(9, 120_000), Some(120_000));
-        assert_eq!(default.raise_to_hint(1, 0), None);
-        // A full-jitter draw can be shorter than the provider asked, so the provider's value is used.
+        let hint = |policy: BackoffPolicy, attempt, ms| policy.retry_timing_with_hint(attempt, None, Some(ms)).unwrap();
+        assert_eq!((hint(default, 1, 5_000).hint_ms, hint(default, 1, 5_000).explicit_extension_ms), (Some(5_000), 4_000));
+        assert_eq!(hint(default, 9, 30_000).explicit_extension_ms, 0);
+        assert_eq!(hint(default, 9, 120_000).explicit_extension_ms, 90_000);
+        // No preference, or an explicit retryLater: the hint is not used.
+        assert_eq!(default.retry_timing_with_hint(1, None, Some(0)).unwrap().hint_ms, None);
+        assert_eq!(default.retry_timing_with_hint(1, None, None).unwrap(), default.retry_timing(1, None).unwrap());
+        let asked = default.retry_timing_with_hint(1, Some(7_000), Some(60_000)).unwrap();
+        assert_eq!((asked.hint_ms, asked.explicit_ms, asked.explicit_extension_ms), (None, Some(7_000), 6_000));
+        // Full jitter keeps its draw (the store takes the larger of draw and hint); the deadline grows only past the worst case.
         let jittered = BackoffPolicy::new(1_000, 8_000, 2, Jitter::Full).unwrap();
-        assert_eq!(jittered.raise_to_hint(1, 900), Some(900));
-        assert_eq!(jittered.raise_to_hint(1, 9_000), Some(9_000));
-        assert_eq!(jittered.raise_to_hint(1, 0), None);
-        // A raised wait goes through the explicit path, so the deadline grows by its excess over the worst-case backoff.
-        let timing = jittered.retry_timing(2, jittered.raise_to_hint(2, 20_000)).unwrap();
-        assert_eq!((timing.explicit_ms, timing.explicit_extension_ms), (Some(20_000), 18_000));
-        let inside = jittered.retry_timing(2, jittered.raise_to_hint(2, 1_500)).unwrap();
-        assert_eq!((inside.explicit_ms, inside.explicit_extension_ms), (Some(1_500), 0));
+        let inside = hint(jittered, 2, 1_500);
+        assert_eq!((inside.hint_ms, inside.explicit_ms, inside.full_jitter, inside.explicit_extension_ms), (Some(1_500), None, true, 0));
+        assert_eq!(hint(jittered, 2, 20_000).explicit_extension_ms, 18_000);
     }
 
     #[test]
