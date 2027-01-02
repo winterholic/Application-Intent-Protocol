@@ -227,7 +227,7 @@ impl ObjectLedger {
     pub async fn reserve_put(&self, client: &mut Client, owner: &str, object_id: &str, bytes: u64, ttl_secs: u64) -> Result<(), Error> {
         let bytes = checked_bytes(bytes)?;
         let ttl = checked_secs(ttl_secs)?;
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = self.reserve_put_in(&tx, owner, object_id, bytes, ttl).await;
         finish(tx, result).await
     }
@@ -259,7 +259,7 @@ impl ObjectLedger {
     /// Records a multipart upload the store just created. No bytes are reserved until parts are signed.
     pub async fn start_multipart(&self, client: &mut Client, owner: &str, object_id: &str, upload_id: &str, idle_secs: u64) -> Result<(), Error> {
         let idle = checked_secs(idle_secs)?;
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = self.start_multipart_in(&tx, owner, object_id, upload_id, idle).await;
         finish(tx, result).await
     }
@@ -281,7 +281,7 @@ impl ObjectLedger {
         Fut: std::future::Future<Output = Result<crate::objects::MultipartUpload, crate::objects::Error>>,
     {
         let idle = checked_secs(idle_secs)?;
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = async {
             self.admit_multipart_in(&tx, owner, object_id).await?;
             let upload = match create().await {
@@ -344,7 +344,7 @@ impl ObjectLedger {
         let bytes = checked_bytes(bytes)?;
         let idle = checked_secs(idle_secs)?;
         let part = i32::from(part_number);
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = self.reserve_part_in(&tx, owner, object_id, upload_id, part, bytes, idle).await;
         finish(tx, result).await
     }
@@ -390,7 +390,7 @@ impl ObjectLedger {
     /// Whether `upload_id` is a multipart upload this owner started and has not finished. Checked before the store is
     /// asked to complete it, so an upload the ledger never charged cannot become an uncounted object.
     pub async fn require_open_multipart(&self, client: &mut Client, owner: &str, object_id: &str, upload_id: &str) -> Result<(), Error> {
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = self.pending_multipart(&tx, owner, object_id, upload_id).await;
         finish(tx, result).await
     }
@@ -413,7 +413,7 @@ impl ObjectLedger {
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = (T, MultipartEffect)>,
     {
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = async {
             self.lock(&tx, owner).await?;
             let open = match self.pending_multipart(&tx, owner, object_id, upload_id).await {
@@ -449,7 +449,7 @@ impl ObjectLedger {
 
     /// The store completed the upload: its parts become a stored object of the summed size.
     pub async fn complete_multipart(&self, client: &mut Client, owner: &str, object_id: &str, upload_id: &str) -> Result<(), Error> {
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = self.complete_multipart_in(&tx, owner, object_id, upload_id).await;
         finish(tx, result).await
     }
@@ -470,7 +470,7 @@ impl ObjectLedger {
     /// Returns false when the ledger has no such open upload. A plain object's row is never touched, so a caller
     /// cannot release the quota of a stored object by "aborting" it with an invented upload id.
     pub async fn abort_multipart(&self, client: &mut Client, owner: &str, object_id: &str, upload_id: &str) -> Result<bool, Error> {
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = async {
             self.lock(&tx, owner).await?;
             match self.pending_multipart(&tx, owner, object_id, upload_id).await {
@@ -501,7 +501,7 @@ impl ObjectLedger {
     /// (uploaded before the ledger existed) has nothing to release.
     pub async fn delete_signed(&self, client: &mut Client, owner: &str, object_id: &str, ttl_secs: u64) -> Result<(), Error> {
         let ttl = checked_secs(ttl_secs)?;
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = async {
             self.lock(&tx, owner).await?;
             tx.execute(
@@ -569,7 +569,7 @@ impl ObjectLedger {
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = Option<Outcome>>,
     {
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = async {
             self.lock(&tx, &due.owner).await?;
             if !self.lock_live_claim(&tx, due).await? {
@@ -597,7 +597,7 @@ impl ObjectLedger {
             Outcome::NotYetStored { hold_secs } if due.state == State::Pending && !due.settling => (None, Some(checked_secs(hold_secs)?)),
             Outcome::NotYetStored { .. } => (None, None),
         };
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = async {
             self.lock(&tx, &due.owner).await?;
             if !self.lock_live_claim(&tx, due).await? {
@@ -675,7 +675,7 @@ impl ObjectLedger {
     /// survive. Active multipart reservations cannot be finalized through a HEAD of an older object.
     pub async fn adopt_object(&self, client: &mut Client, owner: &str, object_id: &str, bytes: u64) -> Result<(), Error> {
         let bytes = i64::try_from(bytes).map_err(|_| Error::InvalidRequest)?;
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = self.adopt_object_in(&tx, owner, object_id, bytes).await;
         finish(tx, result).await
     }
@@ -694,7 +694,7 @@ impl ObjectLedger {
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = Result<Option<u64>, crate::objects::Error>>,
     {
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = async {
             self.lock(&tx, owner).await?;
             let observed = observe().await;
@@ -738,7 +738,7 @@ impl ObjectLedger {
     /// prefix is a one-way hash, so this table is the only way back; every ledger write registers its owner, which
     /// keeps the row after the owner's last ledger row is released. Returns the prefix.
     pub async fn register_owner(&self, client: &mut Client, owner: &str) -> Result<String, Error> {
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = async {
             self.lock(&tx, owner).await?;
             self.register_in(&tx, owner).await
@@ -759,7 +759,7 @@ impl ObjectLedger {
             .iter()
             .map(|owner| owner_prefix(owner).map(|prefix| (owner.clone(), prefix)).map_err(|_| Error::InvalidRequest))
             .collect::<Result<_, _>>()?;
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = async {
             tx.query_one("SELECT pg_advisory_xact_lock($1,hashtext($2))", &[&OWNER_SEED_LOCK, &self.schema]).await?;
             if self.owner_seed_completed_tx(&tx).await? {
@@ -958,7 +958,7 @@ impl ObjectLedger {
         }
         let rescan = checked_secs(rescan_interval_secs)?;
         let delay = checked_secs(page_delay_secs)?;
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = self
             .apply_scan_page_in(
                 &tx,
@@ -989,7 +989,7 @@ impl ObjectLedger {
     ) -> Result<ScanPageReport, Error> {
         let rescan = checked_secs(rescan_interval_secs)?;
         let delay = checked_secs(page_delay_secs)?;
-        let tx = client.transaction().await?;
+        let tx = begin_ledger_transaction(client).await?;
         let result = self.apply_scan_page_in(&tx, owner, pre_versions, items, next_token, rescan, delay, None).await;
         finish(tx, result).await
     }
@@ -1148,6 +1148,15 @@ impl ObjectLedger {
 
 /// Commits on success and rolls back explicitly on failure, so a rejected request never leaves its locks to the
 /// connection's drop handling.
+/// All owned ledger transactions lock an owner, a reservation row or the
+/// seed marker before deciding its current quota/state. Force fresh
+/// post-wait reads independently of the operator's DSN/session default.
+/// The provider callback and known/unknown outcome ordering stay inside
+/// the existing fences; this does not change caller-owned snapshots.
+async fn begin_ledger_transaction(client: &mut Client) -> Result<Transaction<'_>, Error> {
+    Ok(client.build_transaction().isolation_level(tokio_postgres::IsolationLevel::ReadCommitted).start().await?)
+}
+
 async fn finish<T>(tx: Transaction<'_>, result: Result<T, Error>) -> Result<T, Error> {
     match result {
         Ok(value) => {
