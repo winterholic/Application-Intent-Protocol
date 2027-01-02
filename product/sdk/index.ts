@@ -113,3 +113,5 @@ export type { CompatibilityReadSelection, CompatibilitySelection } from "./compa
 export { fetchDeclarations, validateDeclarations, DECLARATIONS_VERSION } from "./transport/declarations.ts";
 export type { CapabilityDeclarations, PublicDeclarations, OperationDeclaration } from "./transport/declarations.ts";
 export type { SessionInfo } from "./transport/session.ts";
+export { createAccounts, memoryCookieStore, AccountError } from "./transport/accounts.ts";
+export type { Accounts, AccountsOptions, AccountSession, AccountErrorKind, LogInInput, RefreshCookie, RefreshCookieStore, SignUpInput } from "./transport/accounts.ts";
