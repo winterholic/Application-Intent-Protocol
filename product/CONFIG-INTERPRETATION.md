@@ -314,7 +314,7 @@
 | `outbox_handlers[]` | n/a | refused | per-key |  |  | `topic!` `operation!` `principal!` `tenant?` |
 | `message_handlers[]` | n/a | refused | per-key |  |  | `queue!` `operation!` `principal!` `tenant?` `owner?` |
 | `job_policies[]` | n/a | refused | per-key |  |  | `operation` `operations` `max_attempts` `retry_uncaught_errors` `backoff` |
-| `job_policies[].backoff` | default `every key at its default` | refused | per-key |  |  |  |
+| `job_policies[].backoff` | default `every key at its default` | refused | per-key |  |  | `initial_ms` `max_ms` `multiplier` `jitter` |
 | `job_policies[].backoff.initial_ms` | default `1000` | refused | leaf | 100..=60000 |  |  |
 | `job_policies[].backoff.max_ms` | default `30000` | refused | leaf | 100..=3600000 |  |  |
 | `job_policies[].backoff.multiplier` | default `2` | refused | leaf | 1..=4 |  |  |

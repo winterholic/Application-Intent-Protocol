@@ -5,7 +5,7 @@ use tokio_postgres::{Client,NoTls};
 const DB:&str=aip_test_support::test_database_url!();
 const OWNER:&str="neutral-retry-owner";
 
-struct Fixture {db:Client,schema:String,oid:u32}
+struct Fixture {db:Client,schema:String,oid:u32,cleaned:bool}
 impl Fixture {
     async fn new()->Self {
         assert_eq!(aip_test_support::database_url(),DB,"explicit test DSN");
@@ -15,7 +15,7 @@ impl Fixture {
         assert!(db.query_one("SELECT to_regnamespace($1) IS NULL",&[&schema]).await.unwrap().get::<_,bool>(0));
         db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
         let oid=db.query_one("SELECT oid FROM pg_namespace WHERE nspname=$1 AND nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user)",&[&schema]).await.unwrap().get(0);
-        let this=Self{db,schema,oid};
+        let this=Self{db,schema,oid,cleaned:false};
         this.db.batch_execute(&aip_execution::ddl(&this.schema).unwrap()).await.unwrap();
         this
     }
@@ -30,12 +30,23 @@ impl Fixture {
     async fn due(&self,id:&str) {
         self.db.execute(&format!("UPDATE {}.aip_jobs SET next_run_at=clock_timestamp()-interval '1 millisecond' WHERE id=$1::text::uuid AND state='QUEUED'",self.schema),&[&id]).await.unwrap();
     }
+    fn cleanup_sql(&self)->String {
+        let s=&self.schema;let oid=self.oid;
+        format!("DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='{s}' AND oid={oid}::oid AND nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user)) THEN EXECUTE 'DROP SCHEMA {s} CASCADE'; END IF; END $$")
+    }
+    async fn cleanup(&mut self) {
+        self.db.batch_execute(&self.cleanup_sql()).await.unwrap();
+        assert!(self.db.query_one("SELECT to_regnamespace($1) IS NULL",&[&self.schema]).await.unwrap().get::<_,bool>(0),"owned fixture must be removed");
+        self.cleaned=true;
+    }
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
-        let s=&self.schema;let oid=self.oid;
-        let sql=format!("DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='{s}' AND oid={oid}::oid AND nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user)) THEN EXECUTE 'DROP SCHEMA {s} CASCADE'; END IF; END $$");
-        let _=std::process::Command::new("psql").args(["-X","-q","-v","ON_ERROR_STOP=1","-d",DB,"-c",&sql]).output();
+        if self.cleaned { return; }
+        let sql=self.cleanup_sql();
+        if !std::process::Command::new("psql").args(["-X","-q","-v","ON_ERROR_STOP=1","-d",DB,"-c",&sql]).output().is_ok_and(|result|result.status.success()) {
+            eprintln!("owned retry policy fixture emergency cleanup failed");
+        }
     }
 }
 fn job(key:&str,attempts:i32,timeout:i64)->NewRun {
@@ -45,7 +56,7 @@ fn within(actual:i64,lo:i64,hi:i64) {assert!((lo-1..=hi+1).contains(&actual),"ob
 
 #[tokio::test]
 async fn configured_curves_budget_replay_and_terminal_attempts() {
-    let f=Fixture::new().await;let store=f.store();
+    let mut f=Fixture::new().await;let store=f.store();
     for (name,p,expected) in [
         ("fast",BackoffPolicy::new(100,700,3,Jitter::None).unwrap(),vec![100,300,700]),
         ("fixed",BackoffPolicy::new(250,250,1,Jitter::None).unwrap(),vec![250,250,250]),
@@ -85,11 +96,12 @@ async fn configured_curves_budget_replay_and_terminal_attempts() {
         assert!(retry.epoch>last.epoch);
         assert!(store.finish(&f.db,&retry,json!({"done":true})).await.unwrap());
     }
+    f.cleanup().await;
 }
 
 #[tokio::test]
 async fn full_jitter_and_explicit_retrylater_keep_the_accepted_budget_contract() {
-    let f=Fixture::new().await;let store=f.store();
+    let mut f=Fixture::new().await;let store=f.store();
     let p=BackoffPolicy::new(5000,10000,2,Jitter::Full).unwrap();
     let mut strictly_below_cap=false;
     for i in 0..16 {
@@ -118,11 +130,12 @@ async fn full_jitter_and_explicit_retrylater_keep_the_accepted_budget_contract()
         let final_lease=store.claim(&f.db,"worker").await.unwrap().unwrap();
         assert!(store.finish(&f.db,&final_lease,json!({"done":true})).await.unwrap());
     }
+    f.cleanup().await;
 }
 
 #[tokio::test]
 async fn slower_new_policy_does_not_extend_or_resurrect_an_accepted_run() {
-    let f=Fixture::new().await;let store=f.store();
+    let mut f=Fixture::new().await;let store=f.store();
     let old=BackoffPolicy::new(100,100,1,Jitter::None).unwrap();
     let new=BackoffPolicy::new(60000,60000,1,Jitter::None).unwrap();
     let run=store.enqueue_with_backoff(&f.db,job("drift",2,5000),old).await.unwrap();
@@ -133,4 +146,5 @@ async fn slower_new_policy_does_not_extend_or_resurrect_an_accepted_run() {
     assert_eq!(failed.2,original.2);assert_eq!(failed.1,original.1);assert_eq!(failed.3,"FAILED");
     assert_eq!(store.retry_after_state_with_backoff(&f.db,&lease,"WIRE.RETRY_LATER",Some(3600000),new).await.unwrap(),None);
     assert_eq!(f.row(&run.id).await,failed);
+    f.cleanup().await;
 }
