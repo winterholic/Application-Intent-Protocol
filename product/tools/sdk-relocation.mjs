@@ -69,9 +69,17 @@ function resolveDependency(source, specifier, sources, relocate) {
   return relocate(requested);
 }
 
-async function relocateSdkWith(staging, out, relocations) {
+// Pure inventory seam of the exact formal production planner. A host with a
+// case-insensitive filesystem cannot materialize two filenames that alias;
+// logical emitted paths still must be rejected on every supported host.
+export function planFormalSdkRelocation(files) {
+  return relocationPlan([...files], path => relocated(path, FORMAL_RELOCATIONS));
+}
+
+async function relocateSdkWith(staging, out, relocations, planFiles) {
   const relocate = path => relocated(path, relocations);
-  const plan = relocationPlan(await walk(staging), relocate);
+  const files = await walk(staging);
+  const plan = planFiles ? planFiles(files) : relocationPlan(files, relocate);
   const sources = new Set(plan.map(entry => entry.source));
   // Read and validate the complete dependency map before any output writes.
   // In particular, a missing import in the last file cannot leave earlier
@@ -100,5 +108,5 @@ export async function relocateSdk(staging, out) {
 // The current product emits exactly the formal SDK source subtree. Reject
 // every historical/foreign root even if the old rules could relocate it.
 export async function relocateFormalSdk(staging, out) {
-  return relocateSdkWith(staging, out, FORMAL_RELOCATIONS);
+  return relocateSdkWith(staging, out, FORMAL_RELOCATIONS, planFormalSdkRelocation);
 }
