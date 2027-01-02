@@ -88,7 +88,7 @@ class RustLintGateTest(unittest.TestCase):
             self.assertNotIn(path, preflight)
         self.assertNotIn(POLICY_CACHE_NATIVE_TEST, preflight)
 
-    def run_gate(self, fail=(), locator_enabled=True, runtime_stop=True, through_sdk=False, fail_python="", rustc_version=None):
+    def run_gate(self, fail=(), locator_enabled=True, runtime_stop=True, through_sdk=False, fail_python="", rustc_version=None, separate_analysis=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name in ("tools", "scripts", "bin", "checkout-tmp", "spikes/spike-0-ts/node_modules/.bin", "product/sdk-toolchain/node_modules/.bin"):
@@ -134,13 +134,18 @@ if stage == "runtime" and os.environ["RUNTIME_STOP"] == "1":
                 program.write_text("#!/bin/sh\nexit 0\n")
                 program.chmod(0o755)
             (root / "bin/python3").write_text(f'''#!{sys.executable}
-import os, sys
+import json, os, sys
+with open(os.environ["PYTHON_RECEIPT"], "a") as receipt:
+    receipt.write(json.dumps([os.path.basename(sys.argv[0]), *sys.argv[1:]]) + "\\n")
 target = os.environ["FAIL_PYTHON_SUBSTR"]
 if target:
     print("fixture-python: " + " ".join(sys.argv[1:]), file=sys.stderr)
     if target in " ".join(sys.argv[1:]):
         sys.exit(89)
 ''')
+            analysis = root / "bin" / "analysis python"
+            shutil.copyfile(root / "bin/python3", analysis)
+            analysis.chmod(0o700)
             (root / "bin/npm").write_text(
                 '#!/bin/sh\ntouch "$NONCARGO_RECEIPT"\n' + ("exit 0\n" if through_sdk else "exit 67\n"))
             (root / "bin/node").write_text(f'''#!{sys.executable}
@@ -156,9 +161,12 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
             env = {**os.environ, "PATH": str(root / "bin") + os.pathsep + os.environ["PATH"],
                    "FAIL_STAGES": json.dumps(fail), "FAIL_PYTHON_SUBSTR": fail_python, "RECEIPT": str(root / "receipt"),
                    "RUNTIME_STOP": "1" if runtime_stop else "0", "NONCARGO_RECEIPT": str(root / "noncargo"),
-                   "SDK_RECEIPT": str(root / "sdk-receipt"),
+                   "SDK_RECEIPT": str(root / "sdk-receipt"), "PYTHON_RECEIPT": str(root / "python-receipt"),
                    "AIP_VERIFY_FAILURE_FILE": str(root / "failure"), "AIP_TEST_DATABASE_URL": "fixture"}
             env.pop("AIP_PROTOTYPE_BINARY", None)
+            env.pop("AIP_TOOLING_PYTHON", None)
+            if separate_analysis:
+                env["AIP_TOOLING_PYTHON"] = str(analysis)
             # Simulate inherited checkout TMPDIR and stale caller-selected tools.
             # Only the new private author stage must replace these with its own paths.
             env.update({"TMPDIR": str(root / "checkout-tmp"),
@@ -181,6 +189,8 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
                             self.assertTrue(Path(call[index]).is_absolute(), call)
                             call[index] = Path(call[index]).relative_to(root).as_posix()
                 calls.extend(sdk_calls)
+            self.python_calls = ([json.loads(line) for line in (root / "python-receipt").read_text().splitlines()]
+                                 if (root / "python-receipt").exists() else [])
             return result, calls, (root / "failure").read_text() if locator_enabled else ""
 
     def assert_all_lints_ran(self, calls):
@@ -325,6 +335,30 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
         self.assertIn(["prototype-binary", "target/debug/aip-prototype"], calls)
         self.assertTrue(any(call[0] == "test" and "prototype/Cargo.toml" in call
                             and call[call.index("--target-dir") + 1] == "target" for call in calls))
+
+    def test_analysis_python_is_explicit_and_schema_coverage_remains_mandatory(self):
+        result, _, _ = self.run_gate(runtime_stop=False, through_sdk=True, separate_analysis=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        selected = [call for call in self.python_calls if call[0] == "analysis python"]
+        self.assertEqual(selected, [
+            ["analysis python", "scripts/python_typecheck_tools.py", "analysis"],
+            ["analysis python", "-W", "error::ResourceWarning", "-m", "unittest", "product.tests.public_declarations_schema_test"],
+            ["analysis python", "-W", "error::ResourceWarning", "-m", "unittest", "discover", "-s", "tools", "-p", "test_*.py"],
+            ["analysis python", "-W", "error::ResourceWarning", "-m", "unittest", "discover", "-s", "scripts", "-p", "test_*.py"],
+        ])
+        self.assertIn(["python3", "scripts/python_typecheck_tools.py", "check"], self.python_calls)
+        self.assertEqual(sum("product.tests.public_declarations_schema_test" in call for call in self.python_calls), 1)
+        self.assertTrue(any("product.tests.python_sdk_test" in call and call[0] == "python3" for call in self.python_calls))
+        # Missing analysis dependency is a fatal precondition, not a fallback.
+        result, calls, locator = self.run_gate(runtime_stop=False, through_sdk=True,
+                                               separate_analysis=True, fail_python="python_typecheck_tools.py analysis")
+        self.assertEqual(result.returncode, 89, result.stderr)
+        self.assertEqual(calls, [])
+        self.assertIn("stage=analysis Python jsonschema dependency", locator)
+        self.assertEqual(self.python_calls, [
+            ["python3", "scripts/python_typecheck_tools.py", "check"],
+            ["analysis python", "scripts/python_typecheck_tools.py", "analysis"],
+        ])
 
     def test_worker_author_private_full_only_selector(self):
         result, calls, _ = self.run_gate(runtime_stop=False, through_sdk=True)

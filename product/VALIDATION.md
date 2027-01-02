@@ -6,7 +6,9 @@
 
 Rust/Cargo와 rustfmt·clippy, Node.js 26, npm, Python 3, PostgreSQL client/server가 필요하다. Rust는 `rust-toolchain.toml`이 고정한 1.101.0(`scripts/rust-toolchain.sh`가 CI와 게이트에서 같은 값을 따른다)과 PostgreSQL 17을 쓴다. Python 3은 호스트 문자열의 실제 의미와 정적 추출 결과를 대조하는 core 검사에도 사용한다. 아래 명령은 저장소 루트에서 실행한다.
 
-Python binding 검증에는 mypy 2.4.0 또는 uv도 필요하다. CI는 별도 임시 venv에 mypy를 설치한다.
+Python binding 및 private Worker 타입 검증은 하나의 고정 도구 resolver(`scripts/python_typecheck_tools.py`)를 공유한다. mypy는 명시한 `AIP_MYPY`(2.4.0 실행 파일), PATH의 정확한 mypy 2.4.0, 기존 `uv run --no-project --with mypy==2.4.0 mypy` 순서로 선택한다. 명시한 도구가 없거나 버전이 다르면 다른 실행 파일로 조용히 대체하지 않고 실패한다. pyright 1.1.414는 기존 로컬 미설치 조건에서만 선택 사항이며, 설치된 잘못된 버전 또는 명시한 잘못된 경로는 실패다. CI와 release의 `AIP_REQUIRE_PYRIGHT=1`은 그대로 필수다. Resolver 자체는 설치하지 않고 실제 uv 실행에 기존 고정 버전 정책만 전달한다.
+
+검증용 Python과 JSON schema/분석 도구용 Python은 분리할 수 있다. `AIP_TOOLING_PYTHON=/absolute/prepared/python`을 선택하면 FAST tooling-tests, full Verify의 public declarations schema·tools/script discovery가 해당 실행 파일을 그대로 사용한다(생략 시 `python3`). 선택한 환경에서 `jsonschema`를 import할 수 있어야 한다. 사전 검사에 실제 패키지 버전이 기록되며, CI/release의 기존 고정 버전은 4.26.0이다(FAST도 동일 pin을 별도 임시 venv에 설치). 선택한 실행 파일이나 의존성이 없다면 다른 Python을 자동 탐색·설치하거나 schema 검사를 건너뛰지 않는다. 일반 SDK/Worker typecheck용 Python 및 DB 검증은 별도 기존 경로를 유지한다.
 생성 파일의 `--warn-return-any`와 실제 소비자의 정상/잘못된 입력·반환 타입을 검사하며,
 검사기가 없으면 건너뛰어 성공으로 세지 않는다. Python SDK suite는 ResourceWarning을 오류로 실행한다.
 

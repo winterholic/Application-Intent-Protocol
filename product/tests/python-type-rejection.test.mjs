@@ -7,13 +7,14 @@
 //
 //   cargo build -p aip-cli && node --test product/tests/python-type-rejection.test.mjs
 //
-// Tools: `mypy` on PATH or AIP_MYPY (required), `pyright` on PATH or AIP_PYRIGHT (run when present, AIP_REQUIRE_PYRIGHT=1 makes it
-// required), AIP_PY_WHEEL to reuse a built wheel (otherwise `pip wheel` builds one and needs the build backend, setuptools>=77).
+// Tools: pinned mypy via AIP_MYPY, PATH or the existing pinned uv fallback; pinned pyright when installed or explicitly
+// selected (AIP_REQUIRE_PYRIGHT=1 requires it), AIP_PY_WHEEL to reuse a built wheel (otherwise `pip wheel` builds one and needs the build backend, setuptools>=77).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import {resolvePythonCheckers} from "../test-support/python-checkers.mjs";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 
@@ -21,29 +22,20 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const binary = process.env.AIP_BIN ?? join(root, process.env.CARGO_TARGET_DIR ?? "target", "debug/aip");
 const definition = join(root, "product/tests/fixtures/sdk-semantics/app.aip");
 const consumers = join(root, "product/tests/fixtures/python-consumers");
+const {mypy,pyright}=resolvePythonCheckers(root);
 const temp = mkdtempSync(join(tmpdir(), "aip-python-types-"));
 
 function run(program, args, options = {}) {
-  const result = spawnSync(program, args, { encoding: "utf8", maxBuffer: 32 << 20, ...options });
+  const [executable,...prefix]=Array.isArray(program)?program:[program];
+  const result = spawnSync(executable, [...prefix,...args], { encoding: "utf8", maxBuffer: 32 << 20, ...options });
   assert.equal(result.error, undefined, `${program}: ${result.error}`);
   return result;
 }
 
-function find(name, override) {
-  if (override) return override;
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    const candidate = join(dir, name);
-    if (run("test", ["-x", candidate]).status === 0) return candidate;
-  }
-  return undefined;
-}
-
-const mypy = find("mypy", process.env.AIP_MYPY);
-const pyright = find("pyright", process.env.AIP_PYRIGHT);
 let python;
 
 before(() => {
-  assert.ok(mypy, "mypy is required for the Python binding type check: pip install mypy, or set AIP_MYPY");
+  assert.ok(mypy, "the shared pinned mypy runner is required");
   assert.ok(!process.env.AIP_REQUIRE_PYRIGHT || pyright, "AIP_REQUIRE_PYRIGHT is set but pyright was not found");
   let wheel = process.env.AIP_PY_WHEEL;
   if (!wheel) {

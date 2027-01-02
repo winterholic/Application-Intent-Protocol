@@ -74,7 +74,7 @@ add fast python-distribution "python3 -W error::ResourceWarning -m unittest disc
 # Script discovery includes the real-CLI OpenAPI projection tests. Build the current
 # checkout first (including on a clean CI runner); their executable path is
 # CARGO_TARGET_DIR/debug/aip, or target/debug/aip by default.
-add fast tooling-tests "python3 -W error::ResourceWarning -m unittest discover -s tools -p 'test_*.py' && cargo build --locked -p aip-cli --bin aip --target-dir \"\${CARGO_TARGET_DIR:-target}\" && python3 -W error::ResourceWarning -m unittest discover -s scripts -p 'test_*.py'"
+add fast tooling-tests "\"\${AIP_TOOLING_PYTHON-python3}\" scripts/python_typecheck_tools.py analysis && \"\${AIP_TOOLING_PYTHON-python3}\" -W error::ResourceWarning -m unittest discover -s tools -p 'test_*.py' && cargo build --locked -p aip-cli --bin aip --target-dir \"\${CARGO_TARGET_DIR:-target}\" && \"\${AIP_TOOLING_PYTHON-python3}\" -W error::ResourceWarning -m unittest discover -s scripts -p 'test_*.py'"
 add fast versions "node scripts/check-versions.mjs"
 add fast capability-audit "node plan-docs/backend-capability/checklist-progress.mjs --self-test && node plan-docs/backend-capability/checklist-progress.mjs --json"
 add fast product-standard-audit "node tools/audit-product-standard.mjs --self-test --json"
