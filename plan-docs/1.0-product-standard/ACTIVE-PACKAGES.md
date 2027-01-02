@@ -1,4 +1,4 @@
-# Active product packages — 2027-01-02 03:32 KST
+# Active product packages — 2027-01-02 18:19 KST
 
 This is the cross-session ownership and handoff map, not an acceptance checklist. The [103 canonical standards](04-IMPLEMENTATION-CHECKLIST.md) remain authoritative. [First actual group](evidence/PRODUCT-capability-batch-2027-01-02.md) and [second actual group](evidence/PRODUCT-capability-batch-2-2027-01-02.md) are verified partial product capabilities, not 1.0 release acceptance. Worker Auto is separately blocked by actual host isolation restriction and not merged.
 
@@ -83,11 +83,21 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 
 [Verified independent native consumer](evidence/PRODUCT-neutral-conservation-consumer-native-2027-01-02.md): actual relation toggle/owner-note/atomic settings request+SQL both wires4/4, exact additive fixture fingerprints with existing183 each unchanged. Generic worker-free backend proof; historical UI/worker/withdrawal and adapter selectors remain required.
 
+## Current Dot compound packages and independent proof
+
+| Package / owner | Outcome and ownership boundary | State / next gate |
+| --- | --- | --- |
+| FORMAL-BUILD-SOURCE / Dot | Explicit separately staged build source only; original test registration, full checkout, CI, runtime and package contracts unchanged. | [Actual independent proof](evidence/PRODUCT-formal-build-source-projection-candidate-2027-01-02.md), main `fdb1e83`: 412 formal inputs, actual locked offline Rust build, 22 paired outputs equal. New local SDK-AUTH inventory remains deliberately fail-closed until audited, no release claim. |
+| FORMAL-SDK-TEST-OWNERS / Dot architecture | Move entire already-neutral portable SDK test owner group to formal product tests with direct formal imports, retain historical standalone entrypoints and selectors as appropriate; no personal fixture renaming/copying, no production SDK auth edits. | IN_PROGRESS; exact source rerun on independently isolated no-Spike checkout; retain seven private-shaped legacy suites until independently authored technical equivalence. Coordinate only specific verification selector hunks with CL-SDK-AUTH. |
+| PG-MAINTENANCE-SERIALIZATION / Dot runtime | Existing migrate/bind/adopt/backfill locking paths with fresh post-lock transaction visibility under operator's default isolation; precise transaction boundary only, read-only snapshot and public behavior unchanged. | IN_PROGRESS; deterministic real PostgreSQL concurrent blocker/replay controls then existing affected lanes. No overlap with CL-AUTH or DEFAULT-BIZ. |
+| NATIVE-REST/WORKFLOW / Dot product design | Candidate opt-in typed native REST binding and worker-free durable native workflow scheduled effects; existing canonical contracts remain. | BLOCKED_DECISION; exact selected scope must be agreed before public syntax activation. Other lanes continue independently. |
+| BROWSER / LIVE-MYSQL / Independent execution | Retain original gates: supported browser and live real MySQL fixture required. | NOT_RUN; one normal official Chromium retry failed CDN and current owned host has no supported browser. MySQL server/client/container runtime unavailable; do not substitute fake backend or downgrade isolation. |
+
 ## Coordination
 
 Refresh actual main and compare exact source branch/current checklist before editing. Reapply only feature deltas, not older whole files; shared service/lib and transport/infrastructure, SDK generics and verification selectors require exact coordinated hunks. Use one pinned retained build and grouped focused native/SDK/DB verification, not repeated installations or redundant evidence. Commit/push meaningful checkpoints; safely integrate verified non-conflicting changes into main without history rewrite. Preserve all existing public/security/compatibility and release boundaries. No new public auth trust/storage decision assumed. Additional key open areas: native stored Int64/Float and structural values (explicit compatibility decisions), first-party auth lifecycle, shared default/policy/reusable workflow, remaining HTTP/file/cache/RT, cleanup/architecture, independent comparative benchmarks and full RC. Each package reports real product capability and actual acceptance, not number of commits or tests.
 
-Current source-only third packages require actual verification. Main remains **RELEASE_BLOCKED**, no publication/production action.
+Main remains **RELEASE_BLOCKED**; verified product packages are partial. No publication/production action. Current local owner claims below are retained and take precedence for their listed files.
 
 ## Local Claude packages (2027-01-02, owner: local Claude agent)
 
