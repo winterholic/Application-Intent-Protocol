@@ -206,7 +206,14 @@ impl RateLimiter {
     pub async fn check_weighted(&self, db: &mut Client, scopes: &[(&str, &str, Policy, u32)]) -> Result<Decision, String> {
         let keyed = keyed_scopes(scopes)?;
         let table = format!("{}.aip_rate_limits", self.schema);
-        let tx = db.transaction().await.map_err(|_| "rate storage unavailable")?;
+        // Existing row locks and the new-scope advisory lock require the
+        // current committed window, never a DSN's pre-wait RR snapshot.
+        let tx = db
+            .build_transaction()
+            .isolation_level(tokio_postgres::IsolationLevel::ReadCommitted)
+            .start()
+            .await
+            .map_err(|_| "rate storage unavailable")?;
         tx.batch_execute("SET LOCAL statement_timeout='5s'; SET LOCAL lock_timeout='1s'").await.map_err(|_| "rate storage unavailable")?;
         // A window that already ended carries no state (the next hit starts a new one), so reclaim a bounded batch of
         // them on every check; never accumulate one row per time window.

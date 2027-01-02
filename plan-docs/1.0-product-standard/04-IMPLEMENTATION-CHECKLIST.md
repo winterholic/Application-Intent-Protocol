@@ -114,7 +114,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | --- | --- | --- | --- | --- | --- |
 | SEC-01 | P0 | 권한·역할 재사용 | row/field/operation·RBAC/ABAC 공통 조건 및 fail closed | 전체 applicable 경로의 허용/거부 | IN_PROGRESS |
 | SEC-02 | P0 | tenant 및 주체 수명 | tenant 격리, revoke/위임, 정책 변경 시 모든 surface 일관성 | 실DB 및 다경로 격리 회귀 | IN_PROGRESS |
-| SEC-03 | P0 | 감사·budget·rate limit | 선언형 제한 및 운영 trace, 보안상 민감정보 최소화 | 한도·동시성·감사 로그 검사 | BASELINE_REVIEW |
+| SEC-03 | P0 | 감사·budget·rate limit | 선언형 제한 및 운영 trace, 보안상 민감정보 최소화 | 한도·동시성·감사 로그 검사 | IN_PROGRESS |
 | SEC-04 | P1 | privacy·secret·crypto | 암호화/비밀/데이터 수명 기존 기능의 지원 범위와 provider 경계 확장 | 실제 provider 또는 제한 명시, 데이터 수명 회귀 | IN_PROGRESS |
 
 ### HTTP — HTTP 및 통신
@@ -440,6 +440,8 @@ RC-05: RC-01 RC-02 RC-03 RC-04 BENCH-05 AI-04
 - [현지 소유자 typed 업무 거부](ACTIVE-PACKAGES.md): 현지 WP4 명세와 구현, 현지 감독 native2/2 및 fixture/golden 근거가 기록되어 BIZ-03은 IN_PROGRESS. Dot의 현재 Auto host 재실행은 설정 단계 제약으로 NOT_RUN, 실제 사용자 정의 rule의 전체 다경로 수용 및 RC 남음.
 
 - [현지 소유자 effect/workflow `when` 구현](ACTIVE-PACKAGES.md): 현지 감독이 effect guard PostgreSQL HTTP2/2와 workflow38 및 native 분기3/3, 기존 fixture 통과를 기록했다. BIZ-01은 IN_PROGRESS, FLOW-01 추가 부분 증거. 조건·분기의 전체 일반 도메인/재시작/실패, 실제 MySQL 및 RC 미완료.
+
+- [관리형 잠금 기반 입장 제한 실제 검증](evidence/PRODUCT-lock-based-admission-isolation-candidate-2027-01-02.md): 기존 제한 초과 및 storage 오류 실제 재현 후 요청 경쟁에서도 정해진 file/job/message/object/rate 한도·재생 의미를 보존. SEC-03 IN_PROGRESS, ARCH-03·FILE/JOB 추가 부분 증거. 실제 trigger RR/전체 provider/Worker/MySQL/RC는 별도이다.
 
 ## 증거 장부 양식
 

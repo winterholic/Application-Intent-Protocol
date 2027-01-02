@@ -86,3 +86,7 @@ path = "../../engine/aip-transport/tests/default_owner_authority_numeric.rs"
 [[test]]
 name = "default_owner_authority_uuid"
 path = "../../engine/aip-transport/tests/default_owner_authority_uuid.rs"
+
+[[test]]
+name = "managed_admission_rr"
+path = "../../engine/aip-transport/tests/managed_admission_rr.rs"
