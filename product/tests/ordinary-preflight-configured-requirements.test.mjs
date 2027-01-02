@@ -99,7 +99,9 @@ test("offline preflight reports only configured observability and search-only RA
     assert.deepEqual(feature.unmet,[]);
    }
    // Only the explicitly configured redacted workload projection may change.
-   const {workloadBudgets,...unchangedEffective}=effective;
+   // `interpretation` restates which keys each profile wrote (`metrics`, `otlp`, `rag`), so it differs by design.
+   assert.equal(effective.interpretation.schema,"aip-config-interpretation/1");
+   const {workloadBudgets,interpretation:_interpretation,...unchangedEffective}=effective;
    const expectedBudget=expectedWorkload(extra);
    assert.equal(Object.hasOwn(effective,"workloadBudgets"),expectedBudget!==undefined,name);
    assert.deepEqual(workloadBudgets,expectedBudget,name+" exact workload settings");

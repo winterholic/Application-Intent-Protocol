@@ -10,6 +10,7 @@ pub(super) fn load(path: &Path) -> Result<(Config, Value), Value> {
     let config = configuration_from_source(&source, path, Gate::Preflight)?;
     let mut effective = report(&config, &source)?;
     effective["defaultsContract"] = defaults_contract::report();
+    effective["interpretation"] = interpretation::report(&source);
     Ok((config, effective))
 }
 
@@ -214,6 +215,7 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
 
 mod compare;
 mod defaults_contract;
+mod interpretation;
 mod workload_budgets;
 
 pub(super) use compare::diff;

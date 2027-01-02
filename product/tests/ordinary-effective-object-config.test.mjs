@@ -22,6 +22,8 @@ function stripped(e){
   const clone=structuredClone(e);
   for(const key of Object.keys(clone.fields))if(key.startsWith("objects."))delete clone.fields[key];
   delete clone.sections.objects;
+  // The interpretation law lists the `objects` key itself (given/null/omitted), which varies with the profile like its fields.
+  delete clone.interpretation.keys.objects;
   return clone;
 }
 test("offline object provider quota provenance, unchanged unrelated defaults and redaction",()=>{
