@@ -2,14 +2,14 @@
 
 This is the cross-session ownership and handoff map, not an acceptance checklist. The [103 canonical standards](04-IMPLEMENTATION-CHECKLIST.md) remain authoritative. [First actual group](evidence/PRODUCT-capability-batch-2027-01-02.md) and [second actual group](evidence/PRODUCT-capability-batch-2-2027-01-02.md) are verified partial product capabilities, not 1.0 release acceptance. Worker Auto is separately blocked by actual host isolation restriction and not merged.
 
-## Next active product packages (source only; reapply onto current verified main)
+## Next active product packages
 
 | Package / owner | Product outcome and targeted standards | Durable source and ownership boundary |
 | --- | --- | --- |
 | FILTERED-REPORT / definition, read, SDK | Explicit selected ordinary scalar filters before grouped aggregate, row visibility and existing filter authority unchanged; DATA-02/03 | `55a1f3396aaf9741a38488364037807f2cecf46e` core and `87aed5d02c721a1e8b2fc675ff3ebf40fb86ea77` SDK. Compiler/read/codegen/SDK, exact opt-in DSL decision and full verification required; unopted behavior remains frozen. |
 | MULTIPART / native HTTP, files | Explicit opt-in bounded browser FormData to existing canonical file lifecycle; HTTP-05/FILE-01 | `66188b1be42afd24fd19cfb4ed5852e551f16f71` (child7a6d); existing canonical size/policy/owner/quota/quarantine/replay, no broad upload or provider authority. Synthetic trusted fixture distinct from supported Auto; no full streaming acceptance claim. |
-| AUTHOR-TOOLS / installed DX | Explicit local artifact option includes existing author-kit closure and examples for independent consumer, configured SDK name and original default packaging preserved | `5da820141fdb19af7113403578d918508a5bde42`; product/tools/package.mjs, author-kit and package boundary tests. No registry publication. |
-| WORKER-STAGE / extension delivery | Fresh verified immutable bundle and prepared local Node lock closure staging/receipt for ESM dependency resolution without npm scripts/network | `440f7ac06f3dcd340a0f5de30cde3e21065b6506`; app-deploy tool and synthetic relocation/ESM tests. Existing Auto native host separately NOT_PROVEN, no registry provenance claim. EXT-04 partial. |
+| AUTHOR-TOOLS / installed DX | Explicit local artifact option includes existing author-kit closure and examples for independent consumer, configured SDK name and original default packaging preserved | [Verified installed delivery](evidence/PRODUCT-installed-delivery-2027-01-02.md), candidate `e48727da`; actual independent relocated offline consumer. No registry publication. |
+| WORKER-STAGE / extension delivery | Fresh verified immutable bundle and prepared local Node lock closure staging/receipt for ESM dependency resolution without npm scripts/network | [Verified prepared Node staging](evidence/PRODUCT-installed-delivery-2027-01-02.md), exact unchanged source. Existing Auto native host separately NOT_PROVEN, no registry provenance claim. EXT-04 partial. |
 | AUTH / detached trust review | Scoped short-lived existing-principal machine/session read proof code, no public route/config or default authority | `43e7dddcf70ea6e4e390588b6761505875416a32` private candidate; public issuance/trust/storage/tenant/durable decisions necessary before any activation. Not accepted or merged. |
 | LOCAL-WORKER / supported isolation | Eligible pure operation read/stream local developer runner | Existing private `cd4d638f`, `418ca9c`; explicit Auto failed current host's existing version probe. Keep isolated, no fallback/unverified main. |
 

@@ -216,7 +216,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | EXT-01 | P0 | 안정 ABI·typed ctx | JS/TS/Python 확장 계약·허용 capability·로그·오류 일관성 | 실제 worker/HTTP/SDK 및 negative | BASELINE_REVIEW |
 | EXT-02 | P0 | 격리 및 수명 | 취소·deadline·자원·데이터 경계 및 실패 시 회수 | 지원 플랫폼 실제 worker 시험 | BASELINE_REVIEW |
 | EXT-03 | P1 | 확장 성능 | 호출당 startup 비용 분석; pool 등 대안은 격리 동등성 전제 | latency/메모리/취소·교차 호출 회귀 | BASELINE_REVIEW |
-| EXT-04 | P1 | 모듈 의존 및 배포 | 패키지 설치·재사용·ABI 업그레이드·지속 job 호환 | clean install 및 구/신 모듈 시험 | BASELINE_REVIEW |
+| EXT-04 | P1 | 모듈 의존 및 배포 | 패키지 설치·재사용·ABI 업그레이드·지속 job 호환 | clean install 및 구/신 모듈 시험 | IN_PROGRESS |
 
 ### SDK — SDK·계약
 
@@ -422,6 +422,8 @@ RC-05: RC-01 RC-02 RC-03 RC-04 BENCH-05 AI-04
 - [선언형 복합 쓰기·DB 기본값·예약 워크플로·네이티브 REST·AI 작성 도구 통합 검증](evidence/PRODUCT-capability-batch-2027-01-02.md): 실제 제품 경로의 부분 수용 증거. 관련 12개 항목은 구현 및 검증 진행 중(IN_PROGRESS)이며, 전체 수용 조건/선행 계약/출시 게이트가 남아 있다. 기존 DONE, 103개 분모와 P0 우선순위는 변경하지 않는다.
 
 - [두 번째 제품 기능 통합 검증](evidence/PRODUCT-capability-batch-2-2027-01-02.md): 단일 atomic 신규 생성 대상 조합, 예약 catch-up, 네이티브 REST OpenAPI, 실제 workload 기본값·부분 변경 조회, 공개 호환 후보 조회의 부분 수용 증거. DEFAULT-03, JOB-03, HTTP-06, AI-03, SDK-04는 IN_PROGRESS로 이동한다. 전체 수용·RC 미완료이며 DONE 및 정본 분모를 변경하지 않는다.
+
+- [설치형 작성 도구 및 Node 의존성 배포 실제 검증](evidence/PRODUCT-installed-delivery-2027-01-02.md): EXT-04 부분 수용 증거, IN_PROGRESS. 기본 배포 및 격리/출시 기준은 유지한다.
 
 ## 증거 장부 양식
 
