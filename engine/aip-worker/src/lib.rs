@@ -33,6 +33,19 @@ mod stable_key_tests {
     use serde_json::json;
 
     #[test]
+    fn trusted_provider_retry_hint_is_distinct_from_extension_retrylater() {
+        for hint in [None,Some(0),Some(2000),Some(3_600_000)] {
+            let error=super::provider_retry_reject(hint);
+            assert_eq!(super::provider_retry_hint(&error),Some(hint));
+            assert_eq!(retry_after_ms(&error),hint);
+        }
+        let extension=super::rej::<()>("WIRE.RETRY_LATER",format!("{RETRY_LATER_MESSAGE}; {RETRY_AFTER_KEY}2000")).unwrap_err();
+        assert_eq!(super::provider_retry_hint(&extension),None);
+        let malformed=Reject{code:"WIRE.RETRY_LATER",msg:format!("{}; afterMs=3600001",super::PROVIDER_RETRY_MESSAGE)};
+        assert_eq!(super::provider_retry_hint(&malformed),None);
+    }
+
+    #[test]
     fn managed_effect_capabilities_require_stable_keys() {
         for op in ["http", "integrations", "operations", "jobs", "events", "messages"] {
             assert!(requires_stable_key(op, &json!({})), "{op} requires a stable key");
@@ -194,6 +207,28 @@ pub fn retry_after_ms(reject: &Reject) -> Option<i64> {
         return None;
     }
     reject.msg.split_once(RETRY_AFTER_KEY).and_then(|(_, value)| value.parse::<u64>().ok()).and_then(|value| i64::try_from(value).ok())
+}
+
+const PROVIDER_RETRY_MESSAGE: &str = "managed provider answered a configured retry status";
+
+/// A trusted managed host uses this only after the confirmed-response
+/// journal failure was acknowledged. No worker-supplied text is trusted.
+pub fn provider_retry_reject(after_ms: Option<i64>) -> Reject {
+    let msg = match after_ms.filter(|ms| (0..=3_600_000).contains(ms)) {
+        Some(ms) => format!("{PROVIDER_RETRY_MESSAGE}; {RETRY_AFTER_KEY}{ms}"),
+        None => PROVIDER_RETRY_MESSAGE.to_owned(),
+    };
+    Reject { code: "WIRE.RETRY_LATER", msg }
+}
+
+/// Distinguish the trusted host action from a normal child extension's
+/// retryLater (which remains an ordinary STEP_FAILED for its parent).
+pub fn provider_retry_hint(reject: &Reject) -> Option<Option<i64>> {
+    if reject.code != "WIRE.RETRY_LATER" { return None; }
+    if reject.msg == PROVIDER_RETRY_MESSAGE { return Some(None); }
+    let raw=reject.msg.strip_prefix(PROVIDER_RETRY_MESSAGE)?.strip_prefix("; afterMs=")?;
+    let value=raw.parse::<i64>().ok()?;
+    ((0..=3_600_000).contains(&value) && value.to_string()==raw).then_some(Some(value))
 }
 
 /// The business reason of a job that ended with `ctx.reject(code, message)`: the extension's own code and text, which passed the same limits
@@ -953,7 +988,7 @@ async fn invoke_contract(
                 }) {
                     break reply;
                 }
-                if job_host.is_some() && reply.as_ref().is_err_and(|e| fatal_job_host_error(e.code)) {
+                if job_host.is_some() && reply.as_ref().is_err_and(|e| fatal_job_host_error(e.code) || provider_retry_hint(e).is_some()) {
                     break reply;
                 }
                 if let (true, Err(e)) = (read_extension || job_host.is_some(), &reply) {

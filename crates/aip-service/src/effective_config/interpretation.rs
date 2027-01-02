@@ -427,6 +427,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
     opt_section("workers.integrations[].circuit_breaker").keys(&["failure_threshold!", "open_ms!"]),
     opt_section("workers.integrations[].rate_limit").keys(&["limit!", "window_ms!", "burst?", "burst_window_ms?"]),
     opt_section("workers.integrations[].principal_rate_limit").keys(&["limit!", "window_ms!", "burst?", "burst_window_ms?"]),
+    Entry::new("workers.integrations[].retry", Kind::Section, Omitted::Off, NullRule::Refused, Merge::PerKey),
+    Entry::new("workers.integrations[].retry.statuses", Kind::List, Omitted::Required, NullRule::Refused, Merge::Replace).text("1..32 distinct 400..599"),
+    dflt("workers.integrations[].retry.honor_retry_after", "false"),
     opt_section("workers.integrations[].oauth2").keys(&["token_url!", "client_id_env!", "client_secret_env!", "scope?", "auth_method"]),
     opt_section("workers.integrations[].status_lookup").keys(&[
         "endpoint!",

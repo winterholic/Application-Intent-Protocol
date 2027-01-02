@@ -226,6 +226,9 @@
 | `workers.integrations[].circuit_breaker` | off | same-as-omitted | per-key |  |  | `failure_threshold!` `open_ms!` |
 | `workers.integrations[].rate_limit` | off | same-as-omitted | per-key |  |  | `limit!` `window_ms!` `burst?` `burst_window_ms?` |
 | `workers.integrations[].principal_rate_limit` | off | same-as-omitted | per-key |  |  | `limit!` `window_ms!` `burst?` `burst_window_ms?` |
+| `workers.integrations[].retry` | off | refused | per-key |  |  |  |
+| `workers.integrations[].retry.statuses` | required | refused | replace | 1..32 distinct 400..599 |  |  |
+| `workers.integrations[].retry.honor_retry_after` | default `false` | refused | leaf |  |  |  |
 | `workers.integrations[].oauth2` | off | same-as-omitted | per-key |  |  | `token_url!` `client_id_env!` `client_secret_env!` `scope?` `auth_method` |
 | `workers.integrations[].status_lookup` | off | same-as-omitted | per-key |  |  | `endpoint!` `key_param!` `applied_statuses` `applied_json_pointer?` `applied_values` `not_applied_statuses` |
 | `workers.integrations[].stream` | off | same-as-omitted | per-key |  |  | `format!` `max_frame_bytes!` `max_frames!` `timeout_ms!` |
