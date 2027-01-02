@@ -701,6 +701,55 @@ async fn shared_accounts_issuer_keeps_today_s_namespace_next_to_extra_issuers() 
 }
 
 // =====================================================================================================================================
+// D-3: one person with several logins is an explicit operator decision
+// =====================================================================================================================================
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_operator_links_several_issuers_to_one_actor_and_nothing_links_them_on_its_own() {
+    let fx = Fixture::start(Accounts::SeparateToken, json!([])).await;
+    let (account, subject, account_actor) = fx.signup("linked@example.com").await;
+    fx.member(501, None).await;
+    fx.member(502, None).await;
+    fx.note_for(501, "shared-actor-note").await;
+    fx.note_for(502, "other-actor-note").await;
+    fx.note_for(account_actor, "account-note").await;
+
+    // The same person under the primary IdP, the staff IdP and the partner IdP: three `(issuer, subject)` pairs bound to one actor, by
+    // three explicit commands. The subjects even agree in two of the issuers, and that alone links nothing.
+    fx.bind(None, "carol", 501).await;
+    fx.bind(Some("staff"), "carol", 501).await;
+    fx.bind(Some("partner"), "carol-partner", 501).await;
+    fx.bind(Some("partner"), "carol", 502).await;
+    let linked = fx.scalar("SELECT count(*)::text FROM {schema}.aip_principals WHERE actor_id = 501").await;
+    assert_eq!(linked, "3", "three principals, one actor");
+    for credential in [fx.primary("carol"), fx.staff("carol"), fx.partner("carol-partner")] {
+        assert_eq!(fx.read(&credential, "Note").await, "ok rows=[\"shared-actor-note\"]", "each linked login reaches the one actor");
+    }
+    assert_eq!(
+        fx.read(&fx.partner("carol"), "Note").await,
+        "ok rows=[\"other-actor-note\"]",
+        "the same subject under a third issuer was bound elsewhere"
+    );
+
+    // Nothing links a built-in account to an external identity either: not by the email address, not by an equal subject. An operator may
+    // bind an external principal to the account's actor, and that is then a second principal of it.
+    assert!(refused(&fx.read(&fx.primary("linked@example.com"), "Note").await));
+    assert!(refused(&fx.read(&fx.staff(&subject), "Note").await));
+    fx.bind(Some("staff"), "linked-staff", account_actor).await;
+    assert_eq!(fx.read(&fx.staff("linked-staff"), "Note").await, "ok rows=[\"account-note\"]");
+    assert_eq!(fx.read(&account, "Note").await, "ok rows=[\"account-note\"]");
+
+    // The principals of one actor are separate credentials: revoking one leaves the others.
+    fx.cli(&["principal", "revoke", "--issuer", "staff", "--subject", "carol"]).await;
+    assert!(refused(&fx.read(&fx.staff("carol"), "Note").await));
+    assert!(fx.read(&fx.primary("carol"), "Note").await.starts_with("ok rows=[\"shared"));
+    assert!(fx.read(&fx.partner("carol-partner"), "Note").await.starts_with("ok rows=[\"shared"));
+    // Binding an existing pair to another actor is refused (an actor is never moved), so a link is never silently rewritten.
+    assert_eq!(fx.cli_refused(&["principal", "bind", "--issuer", "partner", "--subject", "carol", "--actor", "501"]).await, "PRINCIPAL_CONFLICT");
+    fx.finish().await;
+}
+
+// =====================================================================================================================================
 // D-2: route policies, the allow/deny matrix per credential kind
 // =====================================================================================================================================
 

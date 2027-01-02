@@ -148,6 +148,29 @@ aip service api-key --config service.json revoke --key-id ID
 
 `accounts.issuer`를 새로 쓰는 것은 기존 계정이 없는 배포에서 권장한다. 이미 계정이 있는 배포에 나중에 켜면 기존 principal이 `auth.issuer` 공간에 있어 새 공간에서 보이지 않는다. 이 이동은 자동으로 하지 않고 구현하지 않았다(확인 필요: 이전 절차가 필요하면 별도로 정한다).
 
+## 한 사람의 여러 로그인 (운영자가 연결한다)
+
+한 사람이 발급자 둘 이상으로 로그인하는 것(직원용 IdP와 파트너 IdP, 내장 계정과 회사 IdP)은 **운영자의 명시적 연결로만** 한 actor가 된다. 서비스는 이메일 주소, `sub` 값, 이름이 같다는 이유로 두 principal을 같은 사람으로 묶지 않는다. 같은 `sub`도 발급자가 다르면 서로 다른 principal이다(아래 한계).
+
+```
+aip service principal --config service.json bind --issuer staff   --subject carol          --actor 501
+aip service principal --config service.json bind --issuer partner --subject carol-partner --actor 501
+aip service principal --config service.json bind                  --subject carol          --actor 501   # auth.issuer
+```
+
+- principal마다 `enabled`, `min_iat`, 폐기가 따로다. 한 로그인을 `principal revoke --issuer`로 끊어도 같은 actor의 다른 로그인은 그대로다.
+- 이미 묶인 `(issuer, subject)`를 다른 actor에 다시 묶는 것은 거부한다(`PRINCIPAL_CONFLICT`). actor는 옮기지 않으므로 연결이 조용히 바뀌지 않는다.
+- 내장 계정의 actor에 외부 principal을 묶으려면 같은 명령을 쓴다. 계정 자신의 principal은 `accounts` 명령이 관리하고 `principal bind|revoke`는 `accounts.issuer` 공간을 거부한다.
+
+**삭제(erase)의 한계.** `privacy erase`는 **actor 하나**를 닫는다. 그 actor에 묶인 모든 principal(발급자와 무관하게 `aip_principals.actor_id`가 같은 행)을 폐기하고 계정을 CLOSED로 바꾼다. 서비스는 두 actor가 같은 사람이라는 것을 알지 못한다. 그래서:
+
+- 같은 사람이 발급자마다 **따로** actor를 갖고 있으면(연결하지 않은 경우) 한 actor를 지워도 다른 actor의 데이터와 principal은 그대로다. 사람 단위 삭제는 운영자가 actor마다 실행해야 한다.
+- 운영자가 나중에 연결한 principal은, 연결 시점이 삭제 뒤이면 삭제가 폐기하지 못한다(닫힌 actor에 새 principal을 묶는 것은 기존 "미수용 경계"다).
+- IdP 쪽 계정과 IdP가 보관한 개인정보는 서비스가 지우지 않는다. 외부 IdP 자체의 삭제는 그 제공자에서 한다.
+- 연결 정보(어느 issuer·subject가 어느 actor인지)를 자동으로 찾아 주는 기능은 없다. 삭제 대상을 정할 때 `aip_principals`를 `actor_id`로 조회하는 것은 운영자의 몫이다.
+
+이 한계는 자동 병합을 하지 않는다는 결정의 직접적인 결과이고(오병합은 한 사람의 데이터를 다른 사람에게 보이는 사고라서 병합보다 분리가 안전하다), 자동 병합이나 사람 단위 삭제 명령은 지원하지 않는다.
+
 ## 한계와 운영 주의
 
 - **요청 빈도 제한은 서비스 앞단에서도 하는 것을 권장한다.** `/auth/*`는 서비스 자체 admission 밖에 있고 전송 계층이 이 provider에 클라이언트 주소를 넘기지 않는다. 그래서 위 `rate_limit`은 프로세스 단위이고 전체와 주소(이메일)별로만 제한한다. 익명 호출자 하나가 전체 예산을 써 버려 다른 사용자의 로그인을 느리게 하거나 429를 받게 만들 수 있다. 클라이언트 IP별 제한(reverse proxy, WAF)을 앞에 두어야 이를 막을 수 있다. 여러 인스턴스를 돌리면 한도는 인스턴스마다 따로 센다.
