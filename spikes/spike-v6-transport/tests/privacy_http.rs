@@ -1282,6 +1282,149 @@ async fn export_get_rechecks_after_data_retrieval_and_before_delivery() {
     f.server.shutdown().await.unwrap();
 }
 
+
+/// The existing three-live-export cap applies to concurrent admitted builds,
+/// not just sequential calls. Hold the actual account lock and observe all
+/// contenders waiting on that exact PostgreSQL lock before letting any insert.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_export_builders_cannot_exceed_three_live_artifacts() {
+    let f = fixture_with(Setup { extensions: false, ..Setup::default() }).await;
+    let (schema, infra) = (&f.schema, &f.infra);
+    let facts: Value = f.db.query_one(&format!("SELECT facts FROM {schema}.aip_migrate_meta WHERE singleton"), &[]).await.unwrap().get(0);
+    let runtime = PrivacyRuntime {
+        config: serde_json::from_value(json!({
+            "export":{"ttl_secs":3600,"reads":[{"name":"orders","query":{"read":"Order","select":["id","paid"]}}]},
+            "erase":{"resources":[]}
+        })).unwrap(),
+        delivery_secret: None,
+    };
+    let owner = spike_v1_fixture::digest(&json!(["test", "owner", 1, 0]));
+    let other_owner = spike_v1_fixture::digest(&json!(["test", "other", 2, 0]));
+    let handler = privacy::Handler {
+        runtime: &runtime, schema, infra, facts: &facts, wire: IdWire::SafeNumber,
+        actor_id: 1, owner: &owner, objects: None, tenancy: None, actor_ref: "1",
+    };
+    let other = privacy::Handler {
+        runtime: &runtime, schema, infra, facts: &facts, wire: IdWire::SafeNumber,
+        actor_id: 2, owner: &other_owner, objects: None, tenancy: None, actor_ref: "2",
+    };
+
+    // Real HTTP creation of three artifacts, with one expired on the fixture
+    // database clock. Expiry (not delayed purge) releases the third live slot.
+    let expired = post_as(f.addr, "owner", "/privacy/export", &f.fp, json!({}), &[]).await;
+    assert_eq!(expired["ok"], true, "{expired}");
+    let expired_id = expired["id"].as_str().unwrap().to_owned();
+    f.db.execute(
+        &format!("UPDATE {infra}.aip_privacy_exports SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1::text::uuid"),
+        &[&expired_id],
+    ).await.unwrap();
+    let mut expected = Vec::new();
+    for _ in 0..2 {
+        let result = post_as(f.addr, "owner", "/privacy/export", &f.fp, json!({}), &[]).await;
+        assert_eq!(result["ok"], true, "{result}");
+        expected.push(result["id"].as_str().unwrap().to_owned());
+    }
+    let live_before: i64 = f.db.query_one(
+        &format!("SELECT count(*) FROM {infra}.aip_privacy_exports WHERE actor_id=1 AND expires_at>clock_timestamp()"), &[]
+    ).await.unwrap().get(0);
+    assert_eq!(live_before, 2);
+
+    let mut hold = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    let mut one = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    let mut two = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    let mut three = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    let mut separate = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    let holder: i32 = hold.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+    let pids = vec![
+        one.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get::<_, i32>(0),
+        two.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get::<_, i32>(0),
+        three.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get::<_, i32>(0),
+    ];
+    let tx = hold.transaction().await.unwrap();
+    tx.query_one(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        &[&format!("{infra}.aip_account_state:1")],
+    ).await.unwrap();
+    let body = json!({});
+    let release = async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                // Each contender is waiting for the exact account lock
+                // below its successful preflight/build; advisory waiters may
+                // queue behind one another, so inspect the actual lock key.
+                let blocked: i64 = f.db.query_one(
+                    "SELECT count(*) FROM pg_locks w JOIN pg_locks h USING(locktype,database,classid,objid,objsubid) \
+                     WHERE h.pid=$1 AND h.granted AND w.pid=ANY($2) AND NOT w.granted AND w.locktype='advisory'",
+                    &[&holder, &pids],
+                ).await.unwrap().get(0);
+                if blocked == 3 { break }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.expect("all three builders reached the final locked persistence boundary");
+        let count: i64 = f.db.query_one(
+            &format!("SELECT count(*) FROM {infra}.aip_privacy_exports WHERE actor_id=1 AND expires_at>clock_timestamp()"), &[]
+        ).await.unwrap().get(0);
+        assert_eq!(count, 2);
+        // Another account is not serialized on this account's lock.
+        let control = tokio::time::timeout(Duration::from_secs(5), other.handle(&mut separate, "/privacy/export", &body))
+            .await.expect("unrelated account should not wait for owner lock");
+        assert_eq!(control["ok"], true, "{control}");
+        tx.commit().await.unwrap();
+        control
+    };
+    let (a,b,c,control) = tokio::join!(
+        handler.handle(&mut one, "/privacy/export", &body),
+        handler.handle(&mut two, "/privacy/export", &body),
+        handler.handle(&mut three, "/privacy/export", &body),
+        release
+    );
+    let mut accepted = 0;
+    for answer in [a,b,c] {
+        if answer["ok"] == true {
+            accepted += 1;
+            assert!(answer["bytes"].as_u64().unwrap() > 0);
+            assert!(answer["expiresAt"].is_string());
+            expected.push(answer["id"].as_str().unwrap().to_owned());
+        } else {
+            assert_eq!(answer["code"], "WIRE.RATE_LIMITED", "{answer}");
+            for field in ["id", "expiresAt", "bytes", "export"] {
+                assert!(answer.get(field).is_none(), "{field} on refusal: {answer}");
+            }
+        }
+    }
+    assert_eq!(accepted, 1, "only one admitted builder may occupy the last live slot");
+    expected.sort();
+    let rows = f.db.query(
+        &format!("SELECT id::text, expires_at>clock_timestamp() AS live FROM {infra}.aip_privacy_exports WHERE actor_id=1 ORDER BY id::text"), &[]
+    ).await.unwrap();
+    let live: Vec<String> = rows.iter().filter(|r| r.get::<_, bool>(1)).map(|r| r.get(0)).collect();
+    assert_eq!(live, expected, "every live artifact corresponds to a successful receipt");
+    for row in rows.iter().filter(|r| !r.get::<_, bool>(1)) {
+        assert_eq!(row.get::<_, String>(0), expired_id, "rate refusal persisted no artifact");
+    }
+    assert_eq!(post_as(f.addr, "owner", "/privacy/export", &f.fp, json!({}), &[]).await["code"], "WIRE.RATE_LIMITED");
+    for id in expected {
+        assert_eq!(post_as(f.addr, "owner", "/privacy/export/get", &f.fp, json!({"id":id}), &[]).await["ok"], true);
+    }
+    assert_eq!(post_as(f.addr, "owner", "/privacy/export/get", &f.fp, json!({"id":expired_id}), &[]).await["code"], "WIRE.NOT_FOUND");
+    assert_eq!(post_as(f.addr, "other", "/privacy/export/get", &f.fp, json!({"id":control["id"]}), &[]).await["ok"], true);
+
+    // A pre-admitted direct handler still cannot write an export after a real
+    // logical closure, even though this other account has room in its quota.
+    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &runtime.config, objects: None, tenancy: None, actor_ref: "2" };
+    let id = privacy::request_erase(&mut separate, &ctx, 2, &other_owner).await.unwrap();
+    let denied = other.handle(&mut separate, "/privacy/export", &body).await;
+    assert_eq!(denied["code"], "WIRE.UNAUTHENTICATED", "{denied}");
+    assert!(denied.get("id").is_none());
+    let receipt = privacy::erase_status(&*f.db, infra, id).await.unwrap();
+    assert_eq!(receipt["state"], "PENDING");
+    let other_count: i64 = f.db.query_one(
+        &format!("SELECT count(*) FROM {infra}.aip_privacy_exports WHERE actor_id=2"), &[]
+    ).await.unwrap().get(0);
+    assert_eq!(other_count, 1, "closure refusal did not persist metadata; physical erase is still pending");
+    f.server.shutdown().await.unwrap();
+}
+
 /// Live against the TLS MinIO fixture of `scripts/test-minio-object-storage.sh` (ignored otherwise): erase removes every object under the
 /// account's prefix, aborts its unfinished multipart upload, leaves another account's objects, and refuses to call the target done while
 /// a signed upload could still land (`WIRE.ERASE_UPLOADS_IN_FLIGHT`) until that reservation has lapsed.

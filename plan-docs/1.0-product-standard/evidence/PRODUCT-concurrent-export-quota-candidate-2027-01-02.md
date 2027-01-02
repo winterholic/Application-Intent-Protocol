@@ -1,0 +1,11 @@
+# SEC-04 — concurrent privacy export quota (source-only follow-on)
+
+Base `5add699b3dfa1950afc5e3f31e53685781659cfa` (formatted atomic erase candidate; native verification concurrently pending). The existing SEC-14 founder decision specifies maximum **three live exports per account**, excess `WIRE.RATE_LIMITED`; expiry uses the database clock. Previously every concurrent build could pass the early count, then serialize its insert on the new account lock without rechecking capacity, exceeding the documented bound.
+
+Retain cheap pre-build refusal, reuse the exact live count predicate, and check again inside the final persistence transaction under the same existing per-account lock immediately after the CLOSED check. Only the admitted insert returns its artifact identity, size and expiry; a quota refusal commits no artifact. Reads remain outside the lock, so unrelated business work is not serialized unnecessarily. No schema, provider, identity, authority, wire, fingerprint, quota value or release change.
+
+New owned PostgreSQL regression `concurrent_export_builders_cannot_exceed_three_live_artifacts` (existing `privacy_http.rs`, worker-free fixture). Create two live artifacts and one expired actual artifact via HTTP, hold the exact actor advisory lock, independently observe three contenders in `pg_locks` waiting on its key (not a sleep-based assumption), verify unrelated actor can persist independently, release lock and require precisely one success and two existing quota refusals with no success metadata. Compare exact live artifact IDs against receipts, verify all accepted artifacts retrievable, expired denied, subsequent full-quota HTTP refusal, and a real logical closure of an account below quota still refuses an already-admitted direct handler without extra artifact.
+
+Required actual command:
+`cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test privacy_http concurrent_export_builders_cannot_exceed_three_live_artifacts`
+Run after the atomic admission/closure candidate passes its own checks; no restart of its current cold build. Native compile/fmt/PostgreSQL **NOT_RUN** here; connector source checkpoint only. This does not accept SEC-04 or full erase quiescence, provider/worker behavior or release readiness.

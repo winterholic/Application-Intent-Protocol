@@ -553,6 +553,20 @@ async fn lock_account(tx: &tokio_postgres::Transaction<'_>, infra: &str, actor_i
     Ok(())
 }
 
+/// The existing SEC-14 cap counts only artifacts that are live on the
+/// database clock. The preflight is an optimization; the authoritative check
+/// must hold the same account lock as the insert.
+async fn live_export_count(db: &impl GenericClient, infra: &str, actor_id: i64) -> R<i64> {
+    Ok(db
+        .query_one(
+            &format!("SELECT count(*) FROM {infra}.aip_privacy_exports WHERE actor_id=$1 AND expires_at > clock_timestamp()"),
+            &[&actor_id],
+        )
+        .await
+        .map_err(db_error)?
+        .get(0))
+}
+
 async fn lock_open_account(tx: &tokio_postgres::Transaction<'_>, infra: &str, actor_id: i64) -> R<()> {
     lock_account(tx, infra, actor_id).await?;
     let state = tx.query_opt(&format!("SELECT state FROM {infra}.aip_account_state WHERE actor_id=$1"), &[&actor_id]).await.map_err(db_error)?;
@@ -1408,15 +1422,7 @@ impl Handler<'_> {
                 if !exact(body, &[]) {
                     return Err("WIRE.BAD_REQUEST");
                 }
-                let live: i64 = db
-                    .query_one(
-                        &format!("SELECT count(*) FROM {infra}.aip_privacy_exports WHERE actor_id=$1 AND expires_at > clock_timestamp()"),
-                        &[&self.actor_id],
-                    )
-                    .await
-                    .map_err(db_error)?
-                    .get(0);
-                if live >= 3 {
+                if live_export_count(&*db, infra, self.actor_id).await? >= 3 {
                     return Err("WIRE.RATE_LIMITED");
                 }
                 let content = self.build_export(db, e).await?;
@@ -1428,6 +1434,11 @@ impl Handler<'_> {
                 let ttl = f64::from(e.ttl_secs);
                 let tx = db.transaction().await.map_err(db_error)?;
                 lock_open_account(&tx, infra, self.actor_id).await?;
+                // Several admitted builders can all have observed free space.
+                // Serialize the live count and INSERT, not the expensive reads.
+                if live_export_count(&tx, infra, self.actor_id).await? >= 3 {
+                    return Err("WIRE.RATE_LIMITED");
+                }
                 let row = tx
                     .query_one(
                         &format!(
