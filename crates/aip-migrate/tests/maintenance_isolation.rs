@@ -20,24 +20,48 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
     schema: String,
-    owned: Vec<String>,
+    claimed: Vec<String>,
+    owned: Vec<(String, u32)>,
 }
 impl Fixture {
-    fn new() -> Self {
+    async fn new() -> Self {
         aip_test_support::validate_database_url(DB).expect("requires explicit dedicated test database");
-        let schema = format!("aip_maint_{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-        Self { owned: vec![schema.clone()], schema }
+        let db = client(DB).await;
+        let random: String = db.query_one("SELECT replace(gen_random_uuid()::text, '-', '')", &[]).await.unwrap().get(0);
+        assert!(random.len() == 32 && random.bytes().all(|b| b.is_ascii_hexdigit()));
+        let schema = format!("aip_maint_{random}");
+        let mut fixture = Self { schema: schema.clone(), claimed: vec![], owned: vec![] };
+        fixture.claim(&db, &schema).await;
+        fixture
     }
-    fn remember(&mut self, name: &str) {
+    async fn claim(&mut self, db: &tokio_postgres::Client, name: &str) {
         assert!(name.starts_with("aip_") && name.len() <= 63 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
-        self.owned.push(name.to_string());
+        assert!(!self.claimed.iter().any(|n|n==name));
+        let absent: bool = db.query_one("SELECT to_regnamespace($1) IS NULL", &[&name]).await.unwrap().get(0);
+        assert!(absent, "refusing pre-existing test namespace: {name}");
+        self.claimed.push(name.to_string());
+    }
+    async fn record_created(&mut self, db: &tokio_postgres::Client, name: &str) {
+        // Call only after the fixture's create/init/adoption/provision succeeded.
+        assert!(self.claimed.iter().any(|n|n==name));
+        assert!(!self.owned.iter().any(|(n,_)|n==name));
+        let oid: u32 = db.query_one(
+            "SELECT oid FROM pg_namespace WHERE nspname=$1 AND nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user)",
+            &[&name],
+        ).await.unwrap().get(0);
+        self.owned.push((name.to_string(),oid));
     }
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
         let mut names = self.owned.clone();
         names.reverse();
-        let ddl = names.iter().map(|n| format!("DROP SCHEMA IF EXISTS {n} CASCADE")).collect::<Vec<_>>().join("; ");
+        // A failed or ambiguous creation is not an owned object. Refuse to
+        // remove a namespace that has since been replaced or changed owner.
+        let ddl = names.iter().map(|(n,oid)| format!(
+            "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='{n}' AND oid={oid}::oid AND nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user)) THEN EXECUTE 'DROP SCHEMA {n} CASCADE'; END IF; END $$"
+        )).collect::<Vec<_>>().join("; ");
+        if ddl.is_empty() { return; }
         let _ = std::thread::spawn(move || {
             let _ = std::process::Command::new("psql").args(["-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", DB, "-c", &ddl]).output();
         }).join();
@@ -69,7 +93,21 @@ fn rr_url(app: &str) -> String {
 // Both genuine product invocations reach the held database advisory key.
 // Releasing it only after pg_stat_activity/pg_blocking_pids prove the wait
 // makes the old snapshot deterministic; polling delay is not causal proof.
-async fn pair<F, Fut>(schema: &str, action: F) -> [Value; 2]
+struct PairResult {
+    observed: bool,
+    results: [Result<Value, Value>; 2],
+}
+impl PairResult {
+    fn any_created(&self, replay_flag: &str) -> bool {
+        self.results.iter().any(|v|v.as_ref().is_ok_and(|v|v["ok"]==true && v[replay_flag]!=true))
+    }
+    fn verified(self) -> [Value; 2] {
+        assert!(self.observed, "both admitted operator invocations must actually wait on the held advisory lock");
+        let [first,second]=self.results;
+        [first.expect("first approved action"), second.expect("second approved action")]
+    }
+}
+async fn pair<F, Fut>(schema: &str, action: F) -> PairResult
 where
     F: Fn(String) -> Fut,
     Fut: Future<Output = Result<Value, Value>> + Send + 'static,
@@ -79,8 +117,9 @@ where
     let prefix = format!("aip_maint_pair_{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let apps = vec![format!("{prefix}_a"), format!("{prefix}_b")];
     let urls = [rr_url(&apps[0]), rr_url(&apps[1])];
-    for url in &urls {
+    for (url,app) in urls.iter().zip(&apps) {
         let check = client(url).await;
+        assert_eq!(check.query_one("SHOW application_name", &[]).await.unwrap().get::<_, String>(0), *app);
         assert_eq!(check.query_one("SHOW default_transaction_isolation", &[]).await.unwrap().get::<_, String>(0), "repeatable read");
         assert_eq!(check.query_one("SHOW transaction_isolation", &[]).await.unwrap().get::<_, String>(0), "repeatable read");
     }
@@ -102,8 +141,7 @@ where
     hold.commit().await.unwrap();
     let first = a.await.unwrap();
     let second = b.await.unwrap();
-    assert!(observed.is_ok(), "both admitted operator invocations must actually wait on the held advisory lock");
-    [first.expect("first approved action"), second.expect("second approved action")]
+    PairResult { observed:observed.is_ok(), results:[first,second] }
 }
 fn one_replay(pair: &[Value; 2], field: &str) {
     assert!(pair.iter().all(|v| v["ok"] == true), "{pair:?}");
@@ -115,15 +153,17 @@ async fn count(db: &tokio_postgres::Client, table: &str) -> i64 {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn approved_migration_and_wire_binding_replay_follow_the_lock() {
-    let fixture = Fixture::new();
-    let schema = &fixture.schema;
+    let mut fixture = Fixture::new().await;
+    let schema = fixture.schema.clone();
+    let schema = &schema;
     let old = facts();
     let db = client(DB).await;
     init(DB, schema, &old).await.unwrap();
+    fixture.record_created(&db, schema).await;
     let binding = pair(schema, |url| {
         let schema = schema.clone();
         async move { bind_wire(&url, &schema, "decimal").await }
-    }).await;
+    }).await.verified();
     one_replay(&binding, "alreadyBound");
     assert_eq!(bind_wire(DB, schema, "safe").await.unwrap_err()["code"], "WIRE_MODE_MISMATCH");
     db.execute(&format!("INSERT INTO {schema}.member(id,note) VALUES(1,'preserved')"), &[]).await.unwrap();
@@ -136,7 +176,7 @@ async fn approved_migration_and_wire_binding_replay_follow_the_lock() {
     let results = pair(schema, |url| {
         let (schema, new, ack) = (schema.clone(), new.clone(), ack.clone());
         async move { apply(&url, &schema, &new, &None, &ack).await }
-    }).await;
+    }).await.verified();
     one_replay(&results, "alreadyApplied");
     assert_eq!(count(&db, &format!("{schema}.aip_migrate_journal")).await, 2);
     assert_eq!(db.query_one(&format!("SELECT note FROM {schema}.member WHERE id=1"), &[]).await.unwrap().get::<_,String>(0), "preserved");
@@ -154,14 +194,15 @@ async fn approved_migration_and_wire_binding_replay_follow_the_lock() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn external_adoption_replays_without_business_ddl_or_extra_journal() {
-    let mut fixture = Fixture::new();
+    let mut fixture = Fixture::new().await;
     let schema = fixture.schema.clone();
     let source = format!("{schema}_src");
-    fixture.remember(&source);
     let db = client(DB).await;
+    fixture.claim(&db, &source).await;
     db.batch_execute(&format!(
         "CREATE SCHEMA {source}; CREATE TABLE {source}.sample(id bigint PRIMARY KEY, note text); INSERT INTO {source}.sample VALUES(1,'preserved')"
     )).await.unwrap();
+    fixture.record_created(&db, &source).await;
     let before = snapshot(&db, &source).await.unwrap();
     let draft = introspect(DB, &source).await.unwrap();
     let facts = load_str(draft["definition"].as_str().unwrap(), Form::A).unwrap().execution;
@@ -171,6 +212,8 @@ async fn external_adoption_replays_without_business_ddl_or_extra_journal() {
         let (schema, facts, mapping, ack) = (schema.clone(), facts.clone(), mapping.clone(), ack.clone());
         async move { adopt_external(&url, &schema, &facts, &mapping, "decimal", &ack).await }
     }).await;
+    if result.any_created("alreadyApplied") { fixture.record_created(&db, &schema).await; }
+    let result = result.verified();
     one_replay(&result, "alreadyApplied");
     assert!(result.iter().filter(|v|v["alreadyApplied"]!=true).all(|v|v["businessDDL"] == json!([])));
     assert_eq!(snapshot(&db, &source).await.unwrap(), before);
@@ -180,8 +223,9 @@ async fn external_adoption_replays_without_business_ddl_or_extra_journal() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn prototype_marker_adoption_replays_without_losing_idempotency() {
-    let fixture = Fixture::new();
-    let schema = &fixture.schema;
+    let mut fixture = Fixture::new().await;
+    let schema = fixture.schema.clone();
+    let schema = &schema;
     let facts = facts();
     let mut db = client(DB).await;
     let tx = db.transaction().await.unwrap();
@@ -196,11 +240,12 @@ async fn prototype_marker_adoption_replays_without_losing_idempotency() {
     tx.execute(&format!("INSERT INTO {schema}.aip_proto_meta VALUES(true,$1,$2)"), &[&ddl,&structure]).await.unwrap();
     tx.batch_execute(&format!("INSERT INTO {schema}.member(id,note) VALUES(42,'preserved'); INSERT INTO {schema}.aip_idem VALUES('actor:42:ids:decimal-string-v13','saved','request','{{\"saved\":true}}')")).await.unwrap();
     tx.commit().await.unwrap();
+    fixture.record_created(&db, schema).await;
     let ack = acknowledgment(&adopt::plan_with_wire(DB, schema, &facts, "decimal").await.unwrap());
     let result = pair(schema, |url| {
         let (schema, facts, ack) = (schema.clone(), facts.clone(), ack.clone());
         async move { adopt::apply_with_wire(&url, &schema, &facts, &ack, "decimal").await }
-    }).await;
+    }).await.verified();
     one_replay(&result, "alreadyApplied");
     assert_eq!(count(&db, &format!("{schema}.aip_migrate_journal")).await, 1);
     assert_eq!(db.query_one(&format!("SELECT result FROM {schema}.aip_idem WHERE key='saved'"), &[]).await.unwrap().get::<_,Value>(0), json!({"saved":true}));
@@ -210,31 +255,34 @@ async fn prototype_marker_adoption_replays_without_losing_idempotency() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bounded_backfill_provision_start_and_step_replay_follow_the_lock() {
-    let mut fixture = Fixture::new();
+    let mut fixture = Fixture::new().await;
     let schema = fixture.schema.clone();
     let facts = facts();
     let db = client(DB).await;
     init(DB, &schema, &facts).await.unwrap();
+    fixture.record_created(&db, &schema).await;
     db.batch_execute(&format!("INSERT INTO {schema}.member(id,note) VALUES(1,'a'),(2,'b'),(3,'c')")).await.unwrap();
     let plan = chunk::plan(DB, &schema, &facts, &request()).await.unwrap();
     let sidecar = plan["descriptor"]["progressSchema"].as_str().unwrap().to_owned();
-    fixture.remember(&sidecar);
+    fixture.claim(&db, &sidecar).await;
     let provision_ack = acknowledgment(&plan);
     let provision = pair(&schema, |url| {
         let (schema, facts, ack) = (schema.clone(), facts.clone(), provision_ack.clone());
         async move { chunk::start(&url, &schema, &facts, &request(), &ack).await }
     }).await;
+    if provision.any_created("alreadyProvisioned") { fixture.record_created(&db, &sidecar).await; }
+    let provision = provision.verified();
     one_replay(&provision, "alreadyProvisioned");
     let ack = acknowledgment(&chunk::plan(DB, &schema, &facts, &request()).await.unwrap());
     let starts = pair(&schema, |url| {
         let (schema, facts, ack) = (schema.clone(), facts.clone(), ack.clone());
         async move { chunk::start(&url, &schema, &facts, &request(), &ack).await }
-    }).await;
+    }).await.verified();
     one_replay(&starts, "alreadyStarted");
     let steps = pair(&schema, |url| {
         let (schema, facts, ack) = (schema.clone(), facts.clone(), ack.clone());
         async move { chunk::step(&url, &schema, &facts, &ack, "same-step", None).await }
-    }).await;
+    }).await.verified();
     assert_eq!(steps[0], steps[1]);
     assert_eq!(steps[0]["updatedRows"], 2);
     assert_eq!(steps[0]["totalUpdatedRows"], "2");
