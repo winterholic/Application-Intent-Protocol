@@ -433,6 +433,32 @@ fn explicit_values_that_switch_off_a_safe_default_are_reported_with_their_locati
 }
 
 #[test]
+fn accounts_section_is_interpreted_and_its_safety_flags_are_reported() {
+    let relaxed = interpretation(json!({"accounts":{
+        "actor":"User","signing_key_file":"k.pem","kid":"k","signup":"open",
+        "session":{"cookie":{"secure":false,"insecure_loopback_test":true,"same_site":"None"}},
+        "api_keys":{"enabled":true},
+    }}));
+    let at: BTreeSet<&str> = relaxed["safetyDefaultsDisabled"].as_array().unwrap().iter().map(|item| item["at"].as_str().unwrap()).collect();
+    assert_eq!(
+        at,
+        BTreeSet::from([
+            "accounts.session.cookie.secure",
+            "accounts.session.cookie.insecure_loopback_test",
+            "accounts.session.cookie.same_site",
+            "accounts.api_keys.enabled",
+        ])
+    );
+    // Open signup is a product choice, not a downgrade.
+    assert_eq!(relaxed["keys"]["accounts.signup"]["given"], "value");
+    assert!(relaxed["keys"]["accounts.signup"].get("safetyDefaultDisabled").is_none());
+    assert_eq!(relaxed["keys"]["accounts"]["null"], "same-as-omitted");
+    let safe = interpretation(json!({"accounts":{"actor":"User","signing_key_file":"k.pem","kid":"k","session":{"cookie":{"same_site":"Strict"}}}}));
+    assert_eq!(safe["safetyDefaultsDisabled"], json!([]));
+    assert!(!safe.to_string().contains("k.pem"));
+}
+
+#[test]
 fn keys_report_value_source_and_only_written_nested_keys() {
     let report = interpretation(json!({"db_pool":{"max_size":8},"limits":{"workers":7}}));
     let keys = report["keys"].as_object().unwrap();

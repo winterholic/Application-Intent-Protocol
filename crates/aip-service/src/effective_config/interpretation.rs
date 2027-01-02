@@ -88,6 +88,8 @@ pub(crate) enum Relax {
     Null,
     True,
     False,
+    /// A specific string value.
+    Is(&'static str),
 }
 
 impl Relax {
@@ -96,6 +98,7 @@ impl Relax {
             Self::Null => "explicit-null",
             Self::True => "explicit-true",
             Self::False => "explicit-false",
+            Self::Is(_) => "explicit-value",
         }
     }
 
@@ -104,6 +107,7 @@ impl Relax {
             Self::Null => value.is_null(),
             Self::True => value == &Value::Bool(true),
             Self::False => value == &Value::Bool(false),
+            Self::Is(text) => value.as_str() == Some(text),
         }
     }
 }
@@ -269,6 +273,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
         "signing_key_file!",
         "kid!",
     ]),
+    opt_section("accounts").keys(&["actor!", "signing_key_file!", "kid!"]),
     opt_section("otlp").keys(&["endpoint!", "timeout_ms"]),
     section("retention"),
     opt_section("privacy"),
@@ -350,6 +355,52 @@ pub(crate) const ENTRIES: &[Entry] = &[
     dflt("credentials.mail.code_ttl_secs", "300").text("at least 1"),
     dflt("credentials.mail.reset_ttl_secs", "600").text("at least 1"),
     dflt("credentials.mail.max_attempts", "5").text("at least 1"),
+    // --- accounts (the built-in account provider, PostgreSQL only; independent of `credentials`) ---------------------
+    opt("accounts.default_role").text("requires accounts.actor_fields.role, and the reverse"),
+    dflt("accounts.signup", "\"closed\"").text(
+        "open or closed; open lets anyone register an account and is a deliberate product choice, not a safety downgrade, so it is not reported as one",
+    ),
+    section("accounts.actor_fields").keys(&["email?", "display_name?", "role?", "email_verified?"]),
+    section("accounts.password").floor(Floor::Hard("min_chars is at least 8")),
+    dflt("accounts.password.min_chars", "8").text("at least 8"),
+    dflt("accounts.password.max_chars", "128").text("at least min_chars, at most 1024"),
+    section("accounts.name"),
+    dflt("accounts.name.min_chars", "2").text("at least 1"),
+    dflt("accounts.name.max_chars", "50").text("at least min_chars, at most 200"),
+    section("accounts.session"),
+    dflt("accounts.session.access_ttl_secs", "900").range(1, 900),
+    dflt("accounts.session.refresh_idle_secs", "604800").text("at least 60; not above refresh_absolute_secs"),
+    dflt("accounts.session.refresh_absolute_secs", "2592000").text("at least refresh_idle_secs, at most 365 days"),
+    section("accounts.session.cookie"),
+    dflt("accounts.session.cookie.name", "\"refresh_token\"").text("ASCII letters, digits, _ and -"),
+    dflt("accounts.session.cookie.path", "\"/auth\"").text("starts with /, no control characters, ; or space"),
+    dflt("accounts.session.cookie.secure", "true")
+        .text("false is accepted only together with insecure_loopback_test")
+        .floor(Floor::SafeDefault(Relax::False, "refresh cookie에 Secure 속성이 붙지 않음(loopback 시험 전용)")),
+    dflt("accounts.session.cookie.insecure_loopback_test", "false")
+        .text("only meaningful with secure=false")
+        .floor(Floor::SafeDefault(Relax::True, "Secure 없는 cookie를 허용하는 loopback 시험 표시가 켜짐")),
+    dflt("accounts.session.cookie.same_site", "\"Lax\"")
+        .text("None, Lax or Strict; None requires secure")
+        .floor(Floor::SafeDefault(Relax::Is("None"), "SameSite=None: 기본 Lax보다 cross-site 전송 제한이 느슨함(Secure 필요)")),
+    opt_section("accounts.mail").keys(&[
+        "integration!",
+        "code_ttl_secs",
+        "reset_ttl_secs",
+        "max_attempts",
+        "resend_interval_secs",
+        "recovery_max_failures",
+        "recovery_window_secs",
+    ]),
+    section("accounts.api_keys"),
+    dflt("accounts.api_keys.enabled", "false").floor(Floor::SafeDefault(Relax::True, "API key bearer 인증이 켜짐(기본은 꺼짐)")),
+    dflt("accounts.api_keys.max_lifetime_days", "365").range(1, 3650),
+    section("accounts.login_lockout"),
+    dflt("accounts.login_lockout.max_failures", "10").range(1, 1000),
+    dflt("accounts.login_lockout.lock_secs", "300").range(1, 86_400),
+    section("accounts.rate_limit"),
+    dflt("accounts.rate_limit.global_per_minute", "600").range(1, 1_000_000),
+    dflt("accounts.rate_limit.per_email_per_minute", "10").range(1, 10_000),
     // --- workers ---------------------------------------------------------------------------------------------------
     // `workers.resource_limits` and `workers.cgroup_root` are given together or not at all.
     dflt("workers.enable_writes", "false"),

@@ -28,7 +28,7 @@
 ### 안전장치
 
 - **하한(`하한:`)**: 어떤 설정으로도 풀 수 없다. 시도하면 설정을 읽을 때나 서버를 구성할 때 거부한다. 예: `listen`은 loopback 주소만, `auth.issuer`는 https만, `workers.isolation`에는 격리를 끄는 값이 없다.
-- **안전 기본값 해제(`안전 기본값 해제(...)`)**: 기본으로 켜진 보호를 명시한 설정이 끌 수 있다. 기존 설정 파일이 깨지지 않도록 허용하지만 조용히 넘어가지 않는다. 표의 괄호는 끄는 명시 설정이다(`explicit-null`, `explicit-true`, `explicit-false`). 현재 항목은 `rate_limit: null`, `auth.provisioning.require_email_verified: false`, `credentials.cookie_secure: false`, `developer_diagnostics: true`와 SSRF·전송 보호를 푸는 `allow_loopback`, `allow_private_networks`, `allow_insecure_transport`다.
+- **안전 기본값 해제(`안전 기본값 해제(...)`)**: 기본으로 켜진 보호를 명시한 설정이 끌 수 있다. 기존 설정 파일이 깨지지 않도록 허용하지만 조용히 넘어가지 않는다. 표의 괄호는 끄는 명시 설정이다(`explicit-null`, `explicit-true`, `explicit-false`). 현재 항목은 `rate_limit: null`, `auth.provisioning.require_email_verified: false`, `credentials.cookie_secure: false`, `developer_diagnostics: true`, SSRF·전송 보호를 푸는 `allow_loopback`, `allow_private_networks`, `allow_insecure_transport`, 내장 계정(`accounts`)의 `session.cookie.secure: false`, `session.cookie.insecure_loopback_test: true`, `session.cookie.same_site: "None"`, `api_keys.enabled: true`다. `accounts.signup: "open"`은 누구나 가입하게 하는 제품 선택이므로 안전 기본값 해제로 보고하지 않고 표의 범위 열에 그 사실만 적는다.
 
 ## 효과 설정 출력
 
@@ -112,6 +112,7 @@
 | `message_handlers` | empty | refused | replace |  |  |  |
 | `metrics` | off | same-as-omitted | per-key |  |  | `token_env!` |
 | `credentials` | off | same-as-omitted | per-key |  |  | `resource!` `secret_column!` `identifier_field!` `name_field!` `role_field!` `active_field!` `default_role!` `verify_operation!` `hash_operation!` `signing_key_file!` `kid!` |
+| `accounts` | off | same-as-omitted | per-key |  |  | `actor!` `signing_key_file!` `kid!` |
 | `otlp` | off | same-as-omitted | per-key |  |  | `endpoint!` `timeout_ms` |
 | `retention` | default `every key at its default` | refused | per-key |  |  |  |
 | `privacy` | off | same-as-omitted | per-key |  |  |  |
@@ -184,6 +185,35 @@
 | `credentials.mail.code_ttl_secs` | default `300` | refused | leaf | at least 1 |  |  |
 | `credentials.mail.reset_ttl_secs` | default `600` | refused | leaf | at least 1 |  |  |
 | `credentials.mail.max_attempts` | default `5` | refused | leaf | at least 1 |  |  |
+| `accounts.default_role` | unset | same-as-omitted | leaf | requires accounts.actor_fields.role, and the reverse |  |  |
+| `accounts.signup` | default `"closed"` | refused | leaf | open or closed; open lets anyone register an account and is a deliberate product choice, not a safety downgrade, so it is not reported as one |  |  |
+| `accounts.actor_fields` | default `every key at its default` | refused | per-key |  |  | `email?` `display_name?` `role?` `email_verified?` |
+| `accounts.password` | default `every key at its default` | refused | per-key |  | 하한: min_chars is at least 8 |  |
+| `accounts.password.min_chars` | default `8` | refused | leaf | at least 8 |  |  |
+| `accounts.password.max_chars` | default `128` | refused | leaf | at least min_chars, at most 1024 |  |  |
+| `accounts.name` | default `every key at its default` | refused | per-key |  |  |  |
+| `accounts.name.min_chars` | default `2` | refused | leaf | at least 1 |  |  |
+| `accounts.name.max_chars` | default `50` | refused | leaf | at least min_chars, at most 200 |  |  |
+| `accounts.session` | default `every key at its default` | refused | per-key |  |  |  |
+| `accounts.session.access_ttl_secs` | default `900` | refused | leaf | 1..=900 |  |  |
+| `accounts.session.refresh_idle_secs` | default `604800` | refused | leaf | at least 60; not above refresh_absolute_secs |  |  |
+| `accounts.session.refresh_absolute_secs` | default `2592000` | refused | leaf | at least refresh_idle_secs, at most 365 days |  |  |
+| `accounts.session.cookie` | default `every key at its default` | refused | per-key |  |  |  |
+| `accounts.session.cookie.name` | default `"refresh_token"` | refused | leaf | ASCII letters, digits, _ and - |  |  |
+| `accounts.session.cookie.path` | default `"/auth"` | refused | leaf | starts with /, no control characters, ; or space |  |  |
+| `accounts.session.cookie.secure` | default `true` | refused | leaf | false is accepted only together with insecure_loopback_test | 안전 기본값 해제(explicit-false): refresh cookie에 Secure 속성이 붙지 않음(loopback 시험 전용) |  |
+| `accounts.session.cookie.insecure_loopback_test` | default `false` | refused | leaf | only meaningful with secure=false | 안전 기본값 해제(explicit-true): Secure 없는 cookie를 허용하는 loopback 시험 표시가 켜짐 |  |
+| `accounts.session.cookie.same_site` | default `"Lax"` | refused | leaf | None, Lax or Strict; None requires secure | 안전 기본값 해제(explicit-value): SameSite=None: 기본 Lax보다 cross-site 전송 제한이 느슨함(Secure 필요) |  |
+| `accounts.mail` | off | same-as-omitted | per-key |  |  | `integration!` `code_ttl_secs` `reset_ttl_secs` `max_attempts` `resend_interval_secs` `recovery_max_failures` `recovery_window_secs` |
+| `accounts.api_keys` | default `every key at its default` | refused | per-key |  |  |  |
+| `accounts.api_keys.enabled` | default `false` | refused | leaf |  | 안전 기본값 해제(explicit-true): API key bearer 인증이 켜짐(기본은 꺼짐) |  |
+| `accounts.api_keys.max_lifetime_days` | default `365` | refused | leaf | 1..=3650 |  |  |
+| `accounts.login_lockout` | default `every key at its default` | refused | per-key |  |  |  |
+| `accounts.login_lockout.max_failures` | default `10` | refused | leaf | 1..=1000 |  |  |
+| `accounts.login_lockout.lock_secs` | default `300` | refused | leaf | 1..=86400 |  |  |
+| `accounts.rate_limit` | default `every key at its default` | refused | per-key |  |  |  |
+| `accounts.rate_limit.global_per_minute` | default `600` | refused | leaf | 1..=1000000 |  |  |
+| `accounts.rate_limit.per_email_per_minute` | default `10` | refused | leaf | 1..=10000 |  |  |
 | `workers.enable_writes` | default `false` | refused | leaf |  |  |  |
 | `workers.enable_file_uploads` | default `false` | refused | leaf |  |  |  |
 | `workers.integrations` | empty | refused | replace |  |  |  |
