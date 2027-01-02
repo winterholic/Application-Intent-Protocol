@@ -126,7 +126,23 @@ pub fn render_markdown() -> String {
 pub const BLOCK_KEYS: &[(&str, &[&str])] = &[
     ("선언", &["enum", "actor", "predicate", "access", "limit", "budget", "resource", "operation"]),
     ("resource", &["fields", "rows", "field", "expose", "aggregate", "transition", "unique", "check", "invariant", "extension", "docs"]),
-    ("expose read", &["select", "refIds", "report", "reportSum", "window", "relationFilter", "relationSort", "filter", "sort", "traverse", "budget"]),
+    (
+        "expose read",
+        &[
+            "select",
+            "refIds",
+            "report",
+            "reportSum",
+            "reportFilter",
+            "window",
+            "relationFilter",
+            "relationSort",
+            "filter",
+            "sort",
+            "traverse",
+            "budget",
+        ],
+    ),
     ("budget", &["rows", "depth", "deadline", "cost", "offset", "cursor", "nullableCursor", "booleanFilter", "windowRows"]),
     ("traverse", &["select", "sort", "limit"]),
     ("aggregate", &["input", "source", "sourceAccess", "groupKey", "where", "callerFilter", "rowOutput", "release"]),
@@ -836,4 +852,3 @@ pub static REGISTRY: &[Info] = &[
         "actor Member\npredicate live(active: Bool, banned: Bool) = active = true and banned = false\nresource Member {\n  fields { id: Id; active: Bool; banned: Bool }\n  rows read when true\n  transition close { from live(active, banned); to active = false; allow true }\n  transition ban { from live(active, banned); to banned = true; allow true }\n  transition mute { from live(active, banned); to active = false; allow true }\n}\n",
     ),
 ];
-

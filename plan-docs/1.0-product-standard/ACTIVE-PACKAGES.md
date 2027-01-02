@@ -37,6 +37,8 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 
 `reportFilter` is now an explicit optional public declaration. Only approved direct root scalar filters selected from the ordinary public set are applied before grouped SQL aggregation and existing row visibility; existing unopted declarations keep the same bytes/fingerprint, as confirmed by the [grouped proof](evidence/PRODUCT-approved-filtered-report-2027-01-02.md). No new delegated authority, hidden fields or MySQL support.
 
+[Verified diagnostic/card reconciliation](evidence/PRODUCT-report-filter-syntax-card-reconciliation-candidate-2027-01-02.md): complete definition44 + CLI13 actual pass, official regeneration byte-identical; restores prior reportFilter missing key and stale generated reference without semantic change. Global fmt still reports unrelated local auth formatting drift; no owner source changed.
+
 ## Grouped existing-contract runtime, files and defaults
 
 [Verified runtime/scan/erase/config package](evidence/PRODUCT-runtime-files-config-group-2027-01-02.md): supported worker-free SSE/WS preserves current principal/tenant result fences and rejects unsupported delegation headers; notification wake is cancellation-safe. Scanner settlement fenced by active attempt/lease in PostgreSQL, MySQL compiled only, drain old workers before upgrading. Local owner-file erase acquires lock before enumeration and refuses concurrent upload with a retryable failed target; not whole-account write quiescence. Explicit offline redacted effective configuration comparison removes manual default/override comparison. Actual 55/55 focused cases; unsupported host Worker routes and live MySQL remain NOT_RUN. Pending founder auth lifecycle choice separate.

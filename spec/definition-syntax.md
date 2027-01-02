@@ -63,6 +63,7 @@
 | `refIds` | `refIds a, b` | select한 참조 필드 가운데 원시 외래 키 id를 대상 행의 가시성과 무관하게 공개할 것. 쓰지 않은 참조 select는 대상 resource의 `rows read`를 적용해 호출자가 대상 행을 볼 수 없으면 null이 된다(출력 타입도 nullable) |
 | `report` | `report category.value, occurred.month` | 제한된 PostgreSQL opt-in 보고서 경로(고정 SHA 집중 검증 통과, 정식 지원 범위 확대 아님). 이미 노출된 비보호 필드 1~3개; value 또는 Date/Time의 UTC day/week/month. 기존 read budget과 원본 행 정책을 적용 |
 | `reportSum` | `reportSum amount` | 제한된 opt-in 보고서에서 노출된 Int/Decimal 단일 합계. Decimal(38, 원본 scale) 문자열; 원본 행 정책 적용. PostgreSQL만 |
+| `reportFilter` | `reportFilter status.eq, occurred.gte, occurred.lt` | PostgreSQL opt-in 보고서 필터. 기존 ordinary filter에 열려 있고 select한 비보호 direct scalar field.operator만 명시할 수 있다. 호출자의 flat AND 값 조건은 원본 행 정책과 함께 집계 전에 적용된다. 관계·집계·보호 필드와 OR/트리 미지원 |
 | `window` | `window name = rowNumber\|rank\|denseRank\|sum f\|avg f [partition a, b] order c [desc], d [rows N preceding \| rows unbounded preceding]` | main 후보. 선언된 window 투영(PostgreSQL·MySQL 8). 정책을 통과한 행에서만 계산하고(숨은 행은 순위·누적에 영향이 없다), 분할·정렬·값 필드는 노출된 비보호 평문 필드여야 한다(분할에는 `refIds`로 원시 id를 공개한 참조도 쓸 수 있다. 공개하지 않은 참조는 대상 행이 안 보이면 null이라 묶음으로 숨은 대상이 드러나므로 `DEF.UNSUPPORTED`). 원시 SQL 없이 이름으로만 호출한다. order는 필수이며 ASC NULL 마지막, DESC NULL 처음, 같은 값은 rank·denseRank에서 같은 순위, rowNumber·sum·avg에서는 id 오름차순으로 끊는다. sum·avg에는 명시 ROWS frame(`rows N preceding`은 현재 행 포함 N+1행, `rows unbounded preceding`은 분할 시작부터 누적)이 필요하다. sum은 Decimal(38, 원본 scale), avg는 Decimal(38, 원본 scale+4)로 반올림(0에서 먼 쪽). 요청은 `{read, window: [이름], select, partition: {필드: 값}, rankAtMost: {이름: n}, limit}`이며 정렬은 첫 window의 partition, order, id 순이다. `budget windowRows`(1~100000)가 입력 행 상한이고 넘으면 `WIRE.WINDOW_INPUT_EXCEEDED`. cursor·offset·caller filter 없음 |
 | `relationFilter` | `relationFilter category.title.eq, category.title.contains, category.rank.gte, category.rank.isNull` | 제한된 PostgreSQL 루트 read 경로(실제 인증 HTTP·generated SDK 회귀 통과, 정식 지원 범위 확대 아님). 명시된 to-one traverse의 비보호 scalar 필드 eq, 숫자/날짜/시간 범위 비교, 명시적 isNull(bool), Text의 리터럴 contains/prefix(대소문자 구분, 최대 200자). 관계가 없거나 대상 행이 비가시이거나 공개 scalar가 NULL이면 동일하게 NULL로 취급한다(원시 FK 검사 아님). 대상 scalar가 non-null이어도 관계의 비가시성 때문에 isNull 선언 가능. 명시된 to-many traverse의 비보호 scalar eq는 가시 자식 중 하나라도 일치하면 부모를 선택한다(출력 limit과 독립, 기본 조건마다 별도 EXISTS; wire filter의 sameChild 배열은 한 관계의 선언된 eq 2~10개를 같은 가시 자식에 AND 적용). PostgreSQL 루트 read 전용이며 일반 중첩/all/negation 및 MySQL 관계 조건 미지원 |
 | `relationSort` | `relationSort category.rank` | 제한된 PostgreSQL 경로(실제 인증 HTTP·generated SDK 회귀 통과, 정식 지원 범위 확대 아님). to-one traverse의 비보호 scalar 필드 정렬. 비가시 관계는 NULL, id 동률 정렬, PostgreSQL 전용(to-many 정렬·일반 중첩·MySQL 미지원). cursor와 nullableCursor를 함께 선언하면 after의 관계 경로 키에 가시 scalar 값 또는 null을 사용한다 |
@@ -185,7 +186,7 @@
 | 키 | 형태 | 뜻 |
 |---|---|---|
 | `create` | `create R { f = v }` | 같은 트랜잭션에서 행을 만든다 |
-| `update` | `update R [when condition] where f = v { g = w }  \|  update many R maxRows N [when condition] where f = v { g = w }` | 같은 트랜잭션에서 다른 행을 바꾼다. many는 maxRows(1~1000)와 부모 참조 조건이 필요하고, 한 효과의 전체 대상 행 수에 상한을 적용한다. 여러 부모의 대상 행을 합쳐 상한을 넘으면 WIRE.EFFECT_TARGET_MISSING으로 전체 쓰기가 취소된다. many는 대상 행이 0개일 때도 성공할 수 있다. `when` 조건은 부모의 전이 전 상태에서 평가하고 조건을 만족하는 부모만 효과를 실행한다. 조건부 update의 값 식에 쓰는 부모의 필드도 전이 전 값을 읽는다. |
+| `update` | `update R [when condition] where f = v { g = w }  \|  update many R maxRows N [when condition] where f = v { g = w }` | 같은 트랜잭션에서 다른 행을 바꾼다. many는 maxRows(1~1000)와 부모 참조 조건이 필요하고, 한 효과의 전체 대상 행 수에 상한을 적용한다. 여러 부모의 대상 행을 합쳐 상한을 넘으면 WIRE.EFFECT_TARGET_MISSING으로 전체 쓰기가 취소된다. many는 대상 행이 0개일 때도 성공할 수 있다. `when` 조건은 부모의 전이 전 상태에서 평가하고 조건을 만족하는 부모만 효과를 실행한다. 조건부 update의 값 식에 쓰는 부모의 필드도 전이 전 값을 읽는다. `when` guard에서는 transition input을 읽을 수 없다. MySQL의 조건부 값 식은 지원되는 scalar 리터럴·직접 사전 상태 필드 및 지원되는 산술로 제한된다. |
 | `latest` | `latest R row where condition order by row.created select row.field [otherwise fallback]` | update 값 또는 대상 일치 조건에서 서버가 고른 최신 행의 필드를 사용한다. 대상 조건은 선택 행이 없으면 일치하지 않아 단일 대상 효과가 전체 전이를 거부하며, 필수 필드 대입의 NULL 제한은 그대로다. 선택 부재까지 보호하도록 SERIALIZABLE을 요구한다. 정렬은 Int·Decimal·날짜/시각·참조 필드만 허용하며 NULL 마지막·내림차순이고 동률은 id 내림차순이다. 행이 없으면 NULL 또는 같은 타입의 `otherwise`를 쓰며, 선택한 행의 필드가 NULL이면 그 NULL을 보존한다. 갱신 대상 resource를 다시 조회할 수 없고 field-read로 가린 값도 사용할 수 없다 |
 | `delete` | `delete R where f = v  \|  delete many R maxRows N where f = v` | 같은 트랜잭션에서 다른 행을 물리 삭제한다. many는 maxRows(1~1000)와 부모 참조 조건이 필요하다 |
 | `notify` | `notify actorRef "topic"` | 알림. 대상은 actor 타입 참조여야 한다 |
@@ -213,7 +214,7 @@
 |---|---|---|
 | `bulk` | `bulk maxRows N` | 최대 대상 수 |
 | `sameScope` | `sameScope field` | 대상이 같은 범위 |
-| `transitions` | `transitions a, b` | 허용하는 전이 단계 |
+| `transitions` | `transitions a, b` | 허용하는 전이 단계. 공개 id 대상의 일반 scalar patch 전이는 targets에만 같은 비어 있지 않은 부분 values를 전달할 수 있다(PostgreSQL). input·expect·to·효과·delete와 결합하거나 self에 적용하는 patch는 지원하지 않는다. |
 | `selfRow` | `selfRow actorRef by scopeField` | 대상과 같은 범위의 요청자 자신의 행 |
 | `create` | `create R from source, ...` | 값을 서버가 읽은 행에서 가져와 만드는 행 |
 
