@@ -1629,9 +1629,7 @@ async fn serve_credentials<R: tokio::io::AsyncRead + Unpin>(
 // accept the same bearer at a raised floor, but that is a different grant;
 // it cannot authorize an earlier admitted execution or pinned connection.
 fn same_write_principal(original: &auth::Session, current: &auth::Session) -> bool {
-    original.actor_id == current.actor_id
-        && original.actor_resource_id == current.actor_resource_id
-        && original.durable == current.durable
+    original.actor_id == current.actor_id && original.actor_resource_id == current.actor_resource_id && original.durable == current.durable
 }
 
 async fn recheck_execution_principal(
