@@ -491,7 +491,7 @@ async fn run_notify(lang: WorkerLang) {
     let unknown = w.job("alice", "notify", welcome(101), "n-unknown").await;
     assert_eq!(state_of(&unknown), (Some("FAILED"), Some("WIRE.EFFECT_UNKNOWN")), "{lang:?}: {unknown}");
     let id = unknown["run"]["id"].as_str().unwrap().to_owned();
-    let listed = effects(&w.config, Effects::List { run: Some(id.clone()), limit: 5 }).await.unwrap();
+    let listed = effects(&w.config, Effects::List { run: Some(id.clone()), limit: 5, lookup: false }).await.unwrap();
     let key = listed["effects"][0]["effectKey"].as_str().unwrap().to_owned();
     assert!(key.starts_with("http.mail:"), "{key}");
     let posts = w.provider.count("POST", "/mail");
@@ -618,7 +618,7 @@ async fn run_payment(lang: WorkerLang) {
     assert_eq!(w.order(204).await.0, "OPEN");
     let id = unknown["run"]["id"].as_str().unwrap().to_owned();
     let key =
-        effects(&w.config, Effects::List { run: Some(id.clone()), limit: 5 }).await.unwrap()["effects"][0]["effectKey"].as_str().unwrap().to_owned();
+        effects(&w.config, Effects::List { run: Some(id.clone()), limit: 5, lookup: false }).await.unwrap()["effects"][0]["effectKey"].as_str().unwrap().to_owned();
     assert_eq!(key, "http.pay:".to_owned() + key.trim_start_matches("http.pay:"));
     let posts = w.provider.count("POST", "/pay");
     w.provider.mode("/pay", Mode::Ok);
