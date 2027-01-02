@@ -15,6 +15,7 @@ pub mod delegation;
 mod effect_guard;
 pub mod lease;
 pub mod refusal;
+pub mod report;
 mod sealed;
 pub mod tenant_ctx;
 
@@ -61,6 +62,9 @@ pub struct Knobs {
     /// Sealed mode only: the server, not the caller, chooses the id of a row created in a resource with encrypted fields (the cell's
     /// authenticated identity binds it), and a caller-supplied `id` or `*__bidx` value is refused unless the contract exposes it.
     pub generate_ids: bool,
+    /// BIZ-02: the request may carry `report: "all"` (the full failure list of a refused bulk apply). Only the public `/apply` path sets it;
+    /// an extension's or a job's `ctx.apply` leaves it off, so `report` stays an unknown key there.
+    pub report_failures: bool,
 }
 
 static AUDIT_TABLE: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
@@ -747,6 +751,8 @@ async fn judge(
     }
     let mut j = Judged { now: now_used, change: vec![], unchanged: vec![], scopes: vec![] };
     let mut seen = vec![];
+    // BIZ-02: without `report: "all"` the first refusal returns at once, as always.
+    let mut failures = report::Failures::new(input.and_then(|i| i.report));
     for r in &rows {
         let (id, a, f, d, sc): (EntityId, Option<bool>, Option<bool>, Option<bool>, Option<String>) =
             (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4));
@@ -755,7 +761,8 @@ async fn judge(
         }
         seen.push(id);
         if a != Some(true) {
-            return rej("WIRE.FORBIDDEN", format!("{id}에 `{tr}` 권한 없음"));
+            failures.refuse(id, Reject { code: "WIRE.FORBIDDEN", msg: format!("{id}에 `{tr}` 권한 없음") })?;
+            continue;
         }
         // 이미 목표 상태면 from보다 먼저 본다(R2B-10).
         if d == Some(true) && t["repeat"] == "unchanged" {
@@ -763,17 +770,24 @@ async fn judge(
         } else if f == Some(true) {
             // BIZ-03: only a caller who passed allow and from may learn which declared requirement failed.
             if let Some(refused) = refusal::first_refusal(facts, t, |i| r.get::<_, Option<bool>>(refusal::FIRST_COLUMN + i)) {
-                return Err(refused);
+                failures.refuse(id, refused)?;
+                continue;
             }
             j.change.push(id);
         } else {
-            return rej("WIRE.INVALID_STATE", format!("{id}는 `{tr}` 이전 상태가 아님"));
+            failures.refuse(id, Reject { code: "WIRE.INVALID_STATE", msg: format!("{id}는 `{tr}` 이전 상태가 아님") })?;
+            continue;
         }
         j.scopes.push(sc);
     }
+    let unanswered: Vec<EntityId> = match target {
+        TargetSpec::Ids(ids) => ids.iter().filter(|x| !seen.contains(x)).copied().collect(),
+        TargetSpec::Where(_) => vec![],
+    };
+    failures.finish(&unanswered, bulk)?;
     match target {
-        TargetSpec::Ids(ids) => {
-            let missing = ids.iter().filter(|x| !seen.contains(x)).count();
+        TargetSpec::Ids(_) => {
+            let missing = unanswered.len();
             if missing > 0 {
                 // 없는 행과 안 보이는 행을 구분하지 않는다.
                 return rej("WIRE.MISSING_TARGET", format!("대상 {missing}개를 찾을 수 없음"));
@@ -2332,6 +2346,8 @@ pub struct ApplyInput {
     pub expected: Vec<(String, Src)>,
     /// 전이가 선언한 `input` 값(이름, 바인드 값, SQL 캐스트). 검증을 마친 값만 들어 있고 선언된 `from`·`allow`·증감 항 및 내부 create의 직접 값에서 쓴다.
     pub args: Vec<(String, String, &'static str)>,
+    /// BIZ-02: set when the request asked `report: "all"`; the wire is the one the listed target ids are written in.
+    pub report: Option<IdWire>,
 }
 
 /// `input` 값을 SQL 바인드 매개변수로 묶어 `input.<이름>` 경로가 가리킬 핸들을 만든다.
@@ -2699,6 +2715,7 @@ pub fn apply_input(facts: &Value, res: &str, tr: &str, request: &Map<String, Val
         }
     }
     input.args = transition_args(facts, res, tr, request)?;
+    input.report = report::requested(request, wire)?;
     Ok(input)
 }
 
@@ -2720,7 +2737,7 @@ async fn apply_op(
     wire: IdWire,
     created_target: Option<EntityId>,
 ) -> Result<Applied, Reject> {
-    keys(o, &["apply", "target", "values", "expect", "input"], "apply 요청")?;
+    keys(o, if knobs.report_failures { &report::APPLY_KEYS[..] } else { &report::PLAIN_APPLY_KEYS[..] }, "apply 요청")?;
     let (res, tr, ex) = exposed(facts, o.get("apply").and_then(Value::as_str).unwrap_or(""))?;
     refuse_internal(ex, knobs, o)?;
     let target_access_allow = validate_target_access_allow(ex, &facts["resources"][res]["transitions"][tr], o.get("target").unwrap_or(&Value::Null))?;

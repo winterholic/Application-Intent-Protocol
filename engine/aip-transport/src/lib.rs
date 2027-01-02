@@ -316,6 +316,14 @@ fn grant_write_tags(facts: &Value, grant: &str) -> Vec<String> {
 }
 
 fn err(e: Reject) -> Value {
+    // BIZ-02: a refused bulk apply that asked `report: "all"` carries its failure list next to the ordinary refusal.
+    if let Some((ordinary, failures)) = spike_v3_write::report::split(&e) {
+        let mut body = err(ordinary);
+        if let Some(failures) = failures {
+            body["failures"] = failures;
+        }
+        return body;
+    }
     // BIZ-03: a declared refusal carries its `appCode` and declared `msg`, the shape of an extension rejection.
     if let Some(refused) = spike_v3_write::refusal::wire_failure(&e) {
         return refused;
@@ -612,7 +620,7 @@ pub fn public_write_preflight(facts: &Value, req: &Value, wire: IdWire) -> Resul
         json!({"kind":"compose","targetCount":plan.ids.len(),"stepCount":plan.steps.len(),"stepKinds":kinds,"targetRowUpperBound":plan.ids.len()*plan.steps.len()})
     } else {
         let object = req.as_object().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "request must be an object".into() })?;
-        keys(object, &["apply", "target", "values", "expect", "input"], "apply request")?;
+        keys(object, &spike_v3_write::report::APPLY_KEYS, "apply request")?;
         let (res, tr, exposure) = exposed(facts, object.get("apply").and_then(Value::as_str).unwrap_or(""))?;
         refuse_internal(exposure, &knobs, object)?;
         apply_input(facts, res, tr, object, wire)?;
@@ -962,6 +970,8 @@ async fn prepare_apply_attempt(
         audit_key: Some(key.to_string()),
         fresh_now_after_lock: true,
         delegation: spike_v3_write::delegation::current(caller.actor_id, "apply"),
+        // BIZ-02: only this public path offers `report: "all"`.
+        report_failures: matches!(action, SqlWrite::Standard),
         ..Knobs::default()
     };
     // Sealed path: the writer seals encrypted cells, maintains blind indexes and chooses ids itself, inside this transaction.

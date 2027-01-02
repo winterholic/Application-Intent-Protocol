@@ -787,6 +787,8 @@ impl Session<'_> {
         }
         let mut judged = Judged { now: now_used, change: vec![], unchanged: vec![], scopes: vec![] };
         let mut seen = vec![];
+        // BIZ-02: without `report: "all"` the first refusal returns at once, as always.
+        let mut failures = spike_v3_write::report::Failures::new(input.report);
         for row in &rows {
             let id = entity(self.facts, res, row.as_ref(0))?;
             let (allowed, from, done) = (vtruth(row.as_ref(1)), vtruth(row.as_ref(2)), vtruth(row.as_ref(3)));
@@ -800,7 +802,8 @@ impl Session<'_> {
             }
             seen.push(id);
             if allowed != Some(true) {
-                return rej("WIRE.FORBIDDEN", format!("{id}에 `{tr}` 권한 없음"));
+                failures.refuse(id, Reject { code: "WIRE.FORBIDDEN", msg: format!("{id}에 `{tr}` 권한 없음") })?;
+                continue;
             }
             // Already at the target state is looked at before `from`.
             if done == Some(true) && t["repeat"] == "unchanged" {
@@ -810,17 +813,24 @@ impl Session<'_> {
                 if let Some(refused) =
                     spike_v3_write::refusal::first_refusal(self.facts, &t, |i| vtruth(row.as_ref(spike_v3_write::refusal::FIRST_COLUMN + i)))
                 {
-                    return Err(refused);
+                    failures.refuse(id, refused)?;
+                    continue;
                 }
                 judged.change.push(id);
             } else {
-                return rej("WIRE.INVALID_STATE", format!("{id}는 `{tr}` 이전 상태가 아님"));
+                failures.refuse(id, Reject { code: "WIRE.INVALID_STATE", msg: format!("{id}는 `{tr}` 이전 상태가 아님") })?;
+                continue;
             }
             judged.scopes.push(vtext(row.as_ref(4)));
         }
+        let unanswered: Vec<EntityId> = match target {
+            TargetSpec::Ids(ids) => ids.iter().filter(|id| !seen.contains(id)).copied().collect(),
+            TargetSpec::Where(_) => vec![],
+        };
+        failures.finish(&unanswered, bulk)?;
         match target {
-            TargetSpec::Ids(ids) => {
-                let missing = ids.iter().filter(|id| !seen.contains(id)).count();
+            TargetSpec::Ids(_) => {
+                let missing = unanswered.len();
                 if missing > 0 {
                     // A missing row and an invisible row are not told apart.
                     return rej("WIRE.MISSING_TARGET", format!("대상 {missing}개를 찾을 수 없음"));
@@ -2046,7 +2056,13 @@ fn plan_apply<'a>(
     wire: IdWire,
     preceding: Option<(&[Value], usize)>,
 ) -> Result<ApplyPlan<'a>, Reject> {
-    spike_v3_write::keys(o, &["apply", "target", "values", "expect", "input"], "apply 요청")?;
+    // BIZ-02: `report: "all"` is offered by the public direct apply only, never inside a bundle.
+    let keys = if knobs.report_failures && preceding.is_none() {
+        &spike_v3_write::report::APPLY_KEYS[..]
+    } else {
+        &spike_v3_write::report::PLAIN_APPLY_KEYS[..]
+    };
+    spike_v3_write::keys(o, keys, "apply 요청")?;
     let (res, tr, ex) = spike_v3_write::exposed(facts, o.get("apply").and_then(Value::as_str).unwrap_or(""))?;
     validate_conditional_update_effects(facts, res, tr)?;
     refuse_limited_arithmetic(facts, res, tr)?;
@@ -2847,6 +2863,14 @@ fn validate_conditional_update_effects(facts: &Value, res: &str, tr: &str) -> Re
 use spike_v3_write::composite::{bundle_tags, write_tags};
 
 fn err(e: Reject) -> Value {
+    // BIZ-02: a refused bulk apply that asked `report: "all"` carries its failure list next to the ordinary refusal.
+    if let Some((ordinary, failures)) = spike_v3_write::report::split(&e) {
+        let mut body = err(ordinary);
+        if let Some(failures) = failures {
+            body["failures"] = failures;
+        }
+        return body;
+    }
     // BIZ-03: a declared refusal carries its `appCode` and declared `msg`, the shape of an extension rejection.
     if let Some(refused) = spike_v3_write::refusal::wire_failure(&e) {
         return refused;
@@ -2955,7 +2979,13 @@ async fn attempt(
         if let Err(error) = tx.query_drop(format!("SET SESSION time_zone = '+00:00', SESSION innodb_lock_wait_timeout = {lock_wait}")).await {
             return err(classify("세션 설정", &error));
         }
-        let knobs = Knobs { audit_via: Some("apply"), audit_key: Some(key.to_string()), fresh_now_after_lock: true, ..Knobs::default() };
+        let knobs = Knobs {
+            audit_via: Some("apply"),
+            audit_key: Some(key.to_string()),
+            fresh_now_after_lock: true,
+            report_failures: true,
+            ..Knobs::default()
+        };
         let mut session = Session { tx, facts, knobs, touched: BTreeMap::new() };
         // A key that already committed is not run again: its stored result is replayed, a different request is refused.
         // Same-key requests are serialized on the key's lock bucket.
