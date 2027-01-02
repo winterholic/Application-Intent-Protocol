@@ -247,7 +247,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
 | DX-01 | P0 | 최초 설치·실행 | 빈 환경에서 공식 문서로 제품 시작·인증·SDK 호출 | 독립 소비자 clean install | IN_PROGRESS |
-| DX-02 | P1 | 개발 테스트 | 시드·격리·시간 제어·reset의 개발 전용 계약 | 운영 접근 거부 및 재현 시험 | BASELINE_REVIEW |
+| DX-02 | P1 | 개발 테스트 | 시드·격리·시간 제어·reset의 개발 전용 계약 | 운영 접근 거부 및 재현 시험 | IN_PROGRESS |
 | DX-03 | P0 | 문서 정본 | 지원/문법/SDK/CLI·예제가 actual behavior와 일치 | 문서 snippet·schema·catalog 대조 | IN_PROGRESS |
 | DX-04 | P1 | 작은 사용 예 | 기본→변형→조합→확장을 일관된 범용 예제로 설명 | 독립 사용자 최초 구현 및 변경 | IN_PROGRESS |
 
@@ -428,6 +428,8 @@ RC-05: RC-01 RC-02 RC-03 RC-04 BENCH-05 AI-04
 - [네이티브 multipart 파일 ingress 실제 검증](evidence/PRODUCT-native-multipart-2027-01-02.md): HTTP-05/FILE-01 부분 수용 증거, IN_PROGRESS. 지원 격리 worker 및 전체 streaming/출시 기준은 유지한다.
 
 - [스트림 입력 검증 및 명시적 compose 작성 카탈로그](evidence/PRODUCT-stream-compose-discovery-2027-01-02.md): 기존 Stream 입력 오류 수정과 현재 선언형 compose 작성 정보의 실제 검증. AI-01/02, SDK/DX의 추가 부분 증거로, DONE 및 정본 분모는 변경하지 않는다.
+
+- [독립 로컬 개발 fixture 실제 검증](evidence/PRODUCT-owned-dev-fixture-2027-01-02.md): DX-02 부분 수용 증거, IN_PROGRESS. 운영 DB reset 및 출시 권한 아님.
 
 ## 증거 장부 양식
 

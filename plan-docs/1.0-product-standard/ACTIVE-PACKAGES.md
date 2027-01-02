@@ -17,6 +17,10 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 
 [Verified stream input and compose discovery](evidence/PRODUCT-stream-compose-discovery-2027-01-02.md): valid Stream operation input and explicit local compose catalog reflect actual current generator. Existing default behavior unchanged. New reportFilter grammar decision remains separate.
 
+## Developer test workflow
+
+[Verified owned local dev-fixture](evidence/PRODUCT-owned-dev-fixture-2027-01-02.md): one explicit invocation creates fresh owned SCRAM PG, checks/initializes actual service, seeds structured local records, binds local synthetic principals, runs real read/apply expected cases and cleans owned processes. No inherited/external DB, provider or deployment authorization. DX-02 partial.
+
 ## Coordination
 
 Refresh actual main and compare exact source branch/current checklist before editing. Reapply only feature deltas, not older whole files; shared service/lib and transport/infrastructure, SDK generics and verification selectors require exact coordinated hunks. Use one pinned retained build and grouped focused native/SDK/DB verification, not repeated installations or redundant evidence. Commit/push meaningful checkpoints; safely integrate verified non-conflicting changes into main without history rewrite. Preserve all existing public/security/compatibility and release boundaries. No new public auth trust/storage decision assumed. Additional key open areas: native stored Int64/Float and structural values (explicit compatibility decisions), first-party auth lifecycle, shared default/policy/reusable workflow, remaining HTTP/file/cache/RT, cleanup/architecture, independent comparative benchmarks and full RC. Each package reports real product capability and actual acceptance, not number of commits or tests.
