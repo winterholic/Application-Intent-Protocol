@@ -184,7 +184,9 @@ SDK의 `readSse(response,signal)`는 streaming UTF-8·multiline·cursor·취소�
 
 `WIRE.CURSOR_EXPIRED`에서 돌아오는 표준 절차는 `events.head(stream)`(`POST /events/head`, 본문 `{stream}`만, 호출자 자신의 stream의 최신 cursor를 문자열로 반환하며 발행된 적이 없으면 `"0"`)이다. 소비자는 head를 먼저 읽고, 애플리케이션 상태를 다시 조회한 뒤, head 이후부터 다시 구독한다. 두 읽기 사이에 커밋된 이벤트는 다시 전달될 수 있으므로 소비는 멱등이어야 한다. head는 선언된 stream과 호출자 principal 범위에서만 보이며 다른 owner의 cursor는 노출하지 않는다. TypeScript와 Python SDK 모두 `events.head`를 제공하고 PostgreSQL과 MySQL 저장소가 같은 계약을 따른다. TypeScript `connectEventWebSocket`은 세션 폐기 시 소켓을 종료 코드 1000으로 닫는다(브라우저와 Node에서 클라이언트가 보낼 수 없는 1008은 예외를 던져 터미널 결과 뒤에 핸들러 밖으로 새어 나갔다). Python 소비자는 재연결 중 `/session` 확인이 끊기거나 거부되어도(URLError/RemoteDisconnected) 일시적 네트워크 장애로 분류해 같은 예산 안에서 재시도한다.
 
-실시간 구독에는 SEC-07 위임 헤더(`x-aip-on-behalf-of`)를 사용할 수 없다. 값이 올바른 위임 grant를 가리키더라도 SSE와 WebSocket 입구에서 일반 JSON `WIRE.FORBIDDEN`으로 거부한다(WS upgrade 전). 서버는 데이터가 있는 event page 또는 읽기 결과를 반환하기 전 기존 principal 결과 재검증과 활성 tenant 멤버십을 다시 확인한다. 이 확인은 조회용 DB lease 반환 뒤에 이루어지며, 거부된 page의 event/digest를 전달하지 않는다. 이미 보낸 데이터의 원격 취소나 정확히 한 번 소비를 보장하는 것은 아니다. 기존 owner stream 권한과 cursor 형식은 바뀌지 않는다.
+실시간 구독에는 SEC-07 위임 헤더(`x-aip-on-behalf-of`)를 사용할 수 없다. 값이 올바른 위임 grant를 가리키더라도 SSE와 WebSocket 입구에서 일반 JSON `WIRE.FORBIDDEN`으로 거부한다(WS upgrade 전). 서버는 데이터가 있는 event page 또는 읽기 결과를 반환하기 전 기존 principal 결과 재검증과 활성 tenant 멤버십을 다시 확인한다. 이 확인은 조회용 DB lease 반환 뒤에 이루어지며, 거부된 page의 event/digest를 전달하지 않는다. 이 검사는 page 단위 반환 경계이며 각 frame 사이의 개별 재인증을 약속하지 않는다. 이미 보낸 데이터의 원격 취소나 정확히 한 번 소비를 보장하는 것은 아니다. 기존 owner stream 권한과 cursor 형식은 바뀌지 않는다.
+
+SEC-07의 기존 위임 대상은 `/read`, `/apply`, `/extension`, `/jobs/enqueue`뿐이다. 헤더를 버리는 별도 실행 경로를 두지 않는다. operation stream·정상 preflight 요청의 실제 위임 헤더·정적 mount·object/RAG·`/session`의 위임 요청은 일반 wire `WIRE.FORBIDDEN`으로 거부한다. health/readiness/인증된 metrics scrape·서명 검증을 통과한 webhook·credential adapter 요청은 기존 HTTP 응답 형식으로 403과 같은 code를 반환하고, webhook enqueue·credential adapter 호출·`/session` 자동 provisioning을 하지 않는다. 기존 인증 없이 사용 가능한 probe/static 경로에 새 인증을 요구하지 않으며, 헤더가 없는 요청과 기존 REST/호환 계약의 별도 거부 규칙은 그대로다. CORS 허용 헤더에는 위임을 추가하지 않는다.
 
 ### 읽기 결과 구독
 

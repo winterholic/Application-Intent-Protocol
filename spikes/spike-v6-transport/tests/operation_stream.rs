@@ -279,14 +279,19 @@ enum Reply {
 }
 
 async fn request(address: SocketAddr, route: &str, token: Option<&str>, fingerprint: Option<&str>, accept: &str, body: Value) -> Reply {
+    request_with_subject(address, route, token, fingerprint, accept, body, None).await
+}
+
+async fn request_with_subject(address: SocketAddr, route: &str, token: Option<&str>, fingerprint: Option<&str>, accept: &str, body: Value, subject: Option<&str>) -> Reply {
     let mut socket = TcpStream::connect(address).await.unwrap();
     let body = body.to_string();
     let auth = token.map(|t| format!("authorization: Bearer {t}\r\n")).unwrap_or_default();
     let contract = fingerprint.map(|f| format!("x-aip-contract: {f}\r\n")).unwrap_or_default();
+    let delegation = subject.map(|subject| format!("x-aip-on-behalf-of: {subject}\r\n")).unwrap_or_default();
     socket
         .write_all(
             format!(
-                "POST {route} HTTP/1.1\r\nhost: {address}\r\n{auth}{contract}accept: {accept}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+                "POST {route} HTTP/1.1\r\nhost: {address}\r\n{auth}{contract}{delegation}accept: {accept}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
                 body.len()
             )
             .as_bytes(),
@@ -460,6 +465,13 @@ async fn everything_that_can_be_refused_is_refused_before_the_first_byte_of_the_
         let reply = refused(&f, token, fingerprint, accept, body).await;
         assert_eq!(reply["ok"], false, "{case}: {reply}");
         assert_eq!(reply["code"], code, "{case}: {reply}");
+    }
+    // SEC-07: a valid subject cannot be discarded on a supported stream.
+    // Ordinary token/contract/input checks still run before refusal, and no
+    // worker or event response is started for this request.
+    match request_with_subject(f.server.address, "/operation/stream", Some("owner"), Some(fp), "text/event-stream", body.clone(), Some("2")).await {
+        Reply::Json(reply) => assert_eq!(reply["code"], "WIRE.FORBIDDEN", "{reply}"),
+        Reply::Stream(_) => panic!("a delegated-looking stream must be refused before its first byte"),
     }
     // The one-shot `/operation` route does not run a stream operation, and a stream route does not run a read operation.
     let one_shot = match request(
