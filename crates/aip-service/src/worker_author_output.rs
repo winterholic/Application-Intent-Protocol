@@ -12,6 +12,10 @@ pub(crate) fn run(file:&Path, member:&str, out:&Path, wire:Wire, lang:BindingLan
     if source.parent().is_some_and(|source_dir|parent.starts_with(source_dir)){
         return Err(error("OUTPUT_CONFLICT","Worker author types must be stored outside the definition directory"));
     }
+    // A private subdirectory inside the checkout can still be accidentally packaged.
+    if source.ancestors().skip(1).any(|ancestor| fs::symlink_metadata(ancestor.join(".git")).is_ok() && parent.starts_with(ancestor)) {
+        return Err(error("OUTPUT_CONFLICT","Worker author types must be stored outside the source checkout"));
+    }
     let filename=target.file_name().and_then(|name|name.to_str()).ok_or_else(||error("OUTPUT_IO","Output filename unavailable"))?;
     let (language,suffix)=match lang{BindingLanguage::Ts=>(Language::Ts,".d.ts"),BindingLanguage::Python=>(Language::Python,".pyi")};
     if !filename.ends_with(suffix){
