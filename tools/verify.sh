@@ -290,6 +290,7 @@ node --test \
   product/tests/smoke-package-name.test.mjs \
   product/tests/doc-aip-examples.test.mjs \
   product/tests/adopt-existing-db.test.mjs \
+  product/tests/sdk-accounts-service.test.mjs \
   product/tests/doc-drift.test.mjs \
   product/tests/author-workflow.test.mjs \
   product/tests/author-kit.test.mjs \

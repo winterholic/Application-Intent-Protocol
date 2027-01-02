@@ -104,13 +104,18 @@ const signedIn = connect(url, accessToken, binding);
 
 서비스의 자체 계정 provider가 `/auth/*` 라우트(모두 POST·JSON, refresh token은 HttpOnly 쿠키, access token은 응답 본문)를 제공할 때, 앱이 로그인·토큰 보관·만료 시 재발급·로그아웃을 직접 쓰지 않도록 두 SDK에 같은 계정 클라이언트를 둔다. 서버가 모든 결과를 정한다. SDK는 자격 증명을 나르고 연결된 클라이언트를 계속 쓸 수 있게 유지할 뿐이다.
 
-현재 상태: MySQL 어댑터(`crates/aip-service/src/mysql_auth.rs`)가 이 라우트를 이미 제공한다. PostgreSQL 서버 쪽은 CL-AUTH 패키지에서 구현하며 이 SDK와 같은 응답 본문·`Set-Cookie`를 목표로 한다. 이 클라이언트는 MySQL 어댑터의 라우트 계약(상태 코드, `{ok, code, reason}` 거절, 토큰 응답, 쿠키 형식)을 그대로 재현한 프로세스 안 HTTP 서버로 시험했다. 실제 서비스에 붙여 본 검증은 하지 않았다.
+현재 상태: MySQL 어댑터(`crates/aip-service/src/mysql_auth.rs`)와 PostgreSQL 내장 계정 provider(`crates/aip-service/src/pg_accounts.rs`, [ACCOUNTS.md](ACCOUNTS.md))가 같은 라우트 계약(상태 코드, `{ok, code, reason}` 거절, 토큰 응답, 쿠키 형식)을 제공한다. 이 클라이언트는 두 경우를 모두 시험했다. 프로세스 안 HTTP 서버가 두 계약을 재현한 시험(`sdk-accounts*.test.*`)과, 실제 `aip service serve`를 실제 PostgreSQL에 띄워 가입·로그인·생성 binding 읽기·실제 토큰 만료·재발급·로그아웃·API 키·비밀번호 찾기를 돌리는 시험(`sdk-accounts-service.test.mjs`)이다. MySQL 서버에 붙여 본 시험은 이 패키지에 없다.
 
 ```ts
 const accounts = createAccounts({ base: url });            // Node·스크립트: refresh 쿠키는 메모리에만 둔다
 await accounts.logIn({ email, password });                  // signUp, logOut, reissue, resume, checkEmail
 const client = await accounts.connect(binding);             // connect()가 돌려주는 typed client와 같은 타입
 await client.read(query);                                   // 만료되면 재발급 한 번 뒤 같은 호출을 다시 실행한다
+
+// 로그아웃 상태의 "비밀번호 찾기"(PostgreSQL provider): 세션 없이 세 단계
+await accounts.requestPasswordRecovery({ email });                                // 항상 같은 성공. 메일은 계정이 있을 때만 나간다
+const { resetToken } = await accounts.verifyRecoveryCode({ email, code });        // 메일로 받은 6 또는 8자리 코드
+await accounts.recoverPassword({ email, resetToken, newPassword });               // 그 계정의 모든 세션이 끝난다. 로그인은 따로 한다
 ```
 
 ```python
@@ -118,6 +123,10 @@ accounts = create_accounts(url)
 accounts.log_in(email, password)                            # sign_up, log_out, reissue, resume, check_email
 client = accounts.connect(fingerprint)
 client.read(query)
+
+accounts.request_password_recovery(email)                   # 비밀번호 찾기 세 단계(세션 없이)
+token = accounts.verify_recovery_code(email, code)["resetToken"]
+accounts.recover_password(email, token, new_password)
 ```
 
 | 동작 | 규칙 |
@@ -131,14 +140,17 @@ client.read(query)
 | 브라우저 | `cookies: "browser"`(기본은 `document`가 있을 때)는 `credentials: "include"`로 브라우저가 HttpOnly 쿠키를 다룬다. 새로 고침 뒤에는 `await accounts.resume()`으로 세션을 되살린다(쿠키가 없으면 `null`) |
 | 쿠키 보관 | Node·Python 기본은 메모리이며 디스크에 쓰지 않는다. 직접 넘기는 보관소는 `load()`·`save(record)`만 구현한다(`cookies: store`, `cookies=store`) |
 | API 키 | `createAccounts({ base, apiKey: "aipk_..." })`(`create_accounts(url, api_key=...)`)는 키를 bearer 값으로 보내고 재발급을 끈다. 로그인 계열 호출과 `cookies` 옵션은 `api-key-mode`로 거절하며 요청을 보내지 않는다. 서버가 키를 거절하면 그 오류가 그대로 올라온다 |
-| 이메일·비밀번호 | `sendEmailVerification`, `verifyEmail({code})`, `requestPasswordReset`, `confirmPasswordReset({code})`(→ `{resetToken}`), `changePassword({resetToken, newPassword})`. 현재 라우트에서는 모두 로그인한 계정의 bearer가 필요하다(로그아웃 상태의 "비밀번호 찾기" 라우트는 없다). `requestPasswordReset`과 `sendEmailVerification`은 같은 라우트다. 메일 설정이 없는 서비스는 `not-enabled`다 |
+| 이메일·비밀번호(로그인한 계정) | `sendEmailVerification`, `verifyEmail({code})`, `requestPasswordReset`, `confirmPasswordReset({code})`(→ `{resetToken}`), `changePassword({resetToken, newPassword})`. 모두 로그인한 계정의 bearer가 필요하다. `requestPasswordReset`과 `sendEmailVerification`은 같은 라우트다. 메일 설정이 없는 서비스는 `not-enabled`다 |
+| 비밀번호 찾기(로그아웃 상태) | `requestPasswordRecovery({email})`, `verifyRecoveryCode({email, code})`(→ `{resetToken}`), `recoverPassword({email, resetToken, newPassword})`(Python: `request_password_recovery(email)`, `verify_recovery_code(email, code)`, `recover_password(email, reset_token, new_password)`). PostgreSQL provider의 세션 없는 변형이며 bearer와 쿠키를 보내지 않는다(이미 로그인한 클라이언트가 불러도 자기 세션은 그대로다). 요청은 주소가 있든 없든 같은 성공이라 "메일이 나갔다"는 뜻이 아니다. 코드는 6 또는 8자리이고 SDK는 길이를 제한하지 않는다(서버가 정한다. 틀린 코드, 잠긴 코드, 없는 주소는 모두 같은 `verification-invalid`). 재설정이 끝나면 서버가 그 계정의 모든 세션을 끝내므로, 그 계정으로 로그인해 있던 클라이언트는 다음 호출에서 `session-ended`를 받는다. `recoverPassword`는 로그인하지 않는다. `logIn`을 따로 부른다. API 키 모드에서는 `api-key-mode`로 거절한다. MySQL 어댑터에는 이 라우트가 없어 `not-enabled`·`unauthenticated` 등 서버의 거절이 그대로 올라온다 |
 
-오류는 `AccountError`(Python은 `AipError`의 하위 클래스)다. `kind`로 분기한다: `invalid-credentials`, `email-taken`, `invalid-input`, `account-disabled`, `verification-invalid`, `too-many-attempts`, `rate-limited`, `not-enabled`, `unauthenticated`, `session-ended`, `signed-out`, `already-signed-in`, `api-key-mode`, `invalid-api-key`, `principal-changed`, `managed-session`, `unavailable`, `network`, `protocol`, `rejected`. `code`는 서버의 `WIRE.*` 또는 SDK의 `CLIENT.*`, `reason`은 서버가 준 짧은 사유(`invalid_credentials`, `refresh_token_reused` 등), `status`는 HTTP 상태다. 메시지는 고정 문장이며 토큰·쿠키·비밀번호·재설정 토큰 값은 오류·메시지·결과에 들어가지 않는다. `accessToken()`(`access_token()`)만 값을 돌려주므로 SDK가 관리하지 않는 전송(WebSocket)에 넘길 때만 쓰고 비밀로 다룬다.
+오류는 `AccountError`(Python은 `AipError`의 하위 클래스)다. `kind`로 분기한다: `invalid-credentials`, `email-taken`, `invalid-input`, `account-disabled`, `verification-invalid`, `too-many-attempts`, `rate-limited`, `signup-closed`, `resend-too-soon`, `not-enabled`, `unauthenticated`, `session-ended`, `signed-out`, `already-signed-in`, `api-key-mode`, `invalid-api-key`, `principal-changed`, `managed-session`, `unavailable`, `network`, `protocol`, `rejected`. `code`는 서버의 `WIRE.*` 또는 SDK의 `CLIENT.*`, `reason`은 서버가 준 짧은 사유(`invalid_credentials`, `refresh_token_reused`, `signup_closed`, `resend_too_soon`, `name_required` 등), `status`는 HTTP 상태다. 메시지는 고정 문장이며 토큰·쿠키·비밀번호·재설정 토큰 값은 오류·메시지·결과에 들어가지 않는다. `accessToken()`(`access_token()`)만 값을 돌려주므로 SDK가 관리하지 않는 전송(WebSocket)에 넘길 때만 쓰고 비밀로 다룬다.
 
 한계:
 - 구독(`subscribeRead`, `stream`, WebSocket)은 재시도하지 않는다. 시작 시점의 토큰을 쓰므로 만료로 끝나면 다시 구독한다.
 - 연결은 로그인한 상태에서 만든다. 익명 호출은 `connect(url, null, binding)`이다. 로그인 중에 `logIn`·`signUp`을 또 부르면 `already-signed-in`이다(먼저 `logOut`).
-- 두 SDK의 요청 순서·본문·결과는 같은 서버로 비교했다(`product/tests/sdk-accounts-parity.test.mjs`). 시험: `sdk-accounts.test.ts`, `python_sdk_accounts_test.py`, `sdk-accounts-types.test.mjs`.
+- `signUp`의 `name`은 선택이다. 표시 이름이 있는 actor를 쓰는 서비스는 없으면 `name_required`(`invalid-input`), 표시 이름이 없는 서비스는 보내면 `unknown_field`로 거절한다. 서비스가 가입을 닫았으면 `signUp`과 `checkEmail`은 `signup-closed`다. 로그인한 계정이 코드를 다시 요청했는데 간격 안이면 `resend-too-soon`이다. 새 service reason `name_required`, `account_invalid`, `email_required`, `rate_limited`는 기존 kind(`invalid-input`, `rate-limited`)에 들어가고 `reason`으로 구분한다.
+- 두 SDK의 요청 순서·본문·결과는 같은 서버로 비교했다(`product/tests/sdk-accounts-parity.test.mjs`, 비밀번호 찾기 단계 포함). 시험: `sdk-accounts.test.ts`, `python_sdk_accounts_test.py`, `sdk-accounts-types.test.mjs`.
+- 실제 서비스 시험 `product/tests/sdk-accounts-service.test.mjs`는 전용 PostgreSQL(`AIP_TEST_DATABASE_URL`)과 제품 바이너리(`AIP_BIN` 또는 `$CARGO_TARGET_DIR/debug/aip`)가 필요하고 `tools/verify.sh`에 있다. access token 수명을 3초로 두고 실제로 만료시켜, 재발급이 정확히 한 번 일어나고(서버의 refresh 토큰 회전 수로도 센다) 동시 읽기가 재발급 하나를 공유하며, 서버에서 세션을 끝내면 `session-ended`가 한 번의 재발급 시도 뒤에 나오는 것을 확인한다. Python SDK도 같은 서비스에서 같은 여정을 돈다.
 
 ## 쓰기 확장과 create 호출, 업무 거절
 

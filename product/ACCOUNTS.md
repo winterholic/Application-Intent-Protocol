@@ -127,3 +127,5 @@ aip service accounts --config service.json show|disable|enable --email E
 - 사용자 삭제, 이메일 변경, 소셜 로그인, MFA. 이 문서에 없는 것은 없는 것이다.
 - 메일 전송은 `workers.integrations` 엔드포인트 호출뿐이다. 전달 확인과 재시도는 메일 제공자의 몫이다.
 - `SUPPORT.md`의 "로그인, 가입, refresh" 행은 이 기능 이전 기준(외부 IdP)으로 적혀 있다. 이 기능을 1.0 보장 범위에 넣을지와 그 행의 재분류는 출시 담당자의 결정이다.
+
+TypeScript와 Python SDK의 계정 클라이언트(`product/SDK.md`)는 같은 실제 서버를 상대로 `product/tests/sdk-accounts-service.test.mjs`가 확인한다: 가입, 로그인, 생성 binding 읽기(계정 자신의 actor), 실제 access token 만료와 재발급 한 번, 서버 쪽 세션 종료, 로그아웃, API 키, 세션 없는 비밀번호 복구(8자리 코드), `signup_closed`·`resend_too_soon`·`too_many_attempts` 같은 새 reason의 typed 오류.
