@@ -71,6 +71,10 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 
 [Second verified historical retirement](evidence/CLEAN-02-retired-manual-adapter-exercises-WIP-2027-01-02.md) removes 12 more inactive non-definition manual adapter/exercise files (22,387 bytes), retains all eight .aip/root compiler/goldens, pinned prior recovery and historic claims. Combined25 files/54,236 bytes removed with unchanged current product closure and existing required guards. Current active app-specific dependencies remain separate.
 
+## Exact captured existing authorization generation
+
+[Verified durable grant equality](evidence/PRODUCT-exact-captured-grant-floor-2027-01-02.md) closes prior result/stream revalidation mismatch when current principal's revocation floor is raised. Actual signed-token floor change and current fresh same-bearer behavior with existing exact write fence, SSE/WS and receipt controls4/4. Local CL-AUTH issuance/authority ownership unchanged, no new public authentication contract.
+
 ## Coordination
 
 Refresh actual main and compare exact source branch/current checklist before editing. Reapply only feature deltas, not older whole files; shared service/lib and transport/infrastructure, SDK generics and verification selectors require exact coordinated hunks. Use one pinned retained build and grouped focused native/SDK/DB verification, not repeated installations or redundant evidence. Commit/push meaningful checkpoints; safely integrate verified non-conflicting changes into main without history rewrite. Preserve all existing public/security/compatibility and release boundaries. No new public auth trust/storage decision assumed. Additional key open areas: native stored Int64/Float and structural values (explicit compatibility decisions), first-party auth lifecycle, shared default/policy/reusable workflow, remaining HTTP/file/cache/RT, cleanup/architecture, independent comparative benchmarks and full RC. Each package reports real product capability and actual acceptance, not number of commits or tests.
