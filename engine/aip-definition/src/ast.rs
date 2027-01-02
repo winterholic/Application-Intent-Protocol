@@ -363,6 +363,8 @@ pub struct WorkflowStep {
     pub wait: Option<WorkflowWait>,
     pub payload: Params,
     pub allow: Option<Expr>,
+    /// BIZ-01: the step runs only when this condition over workflow input and `after` outputs holds; otherwise it is bypassed.
+    pub when: Option<Expr>,
     pub span: Span,
 }
 

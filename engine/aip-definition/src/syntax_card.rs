@@ -343,6 +343,12 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "workflow step",
+        "when",
+        "when input.express = true and reserve.qty >= 10",
+        "조건이 참일 때만 이 step을 실행한다. 조건은 and·or·not, 비교(=, !=, >=, <=, >, <), in, null 검사(`x = null`)이며 Int·Text·Bool 값만 다룬다. 읽는 값은 workflow `input.<필드>`, 리터럴, `after`로 이어진 앞선 step의 출력뿐이다. 거짓이거나 null 값 때문에 알 수 없으면 step은 건너뛴 것으로 남고(SKIPPED, 오류 표지 `when_false`, DB 변경 없음) 그 뒤 step은 그대로 실행된다. 건너뛸 수 있는 step(`when`이 있는 step)의 출력은 다른 step의 with·each·result·when 어디서도 읽을 수 없다(`DEF.UNSUPPORTED`). 실행 중 값이 없거나 타입이 다르면 그 step이 WIRE.BAD_VALUE로 실패한다. 알 수 없는 조건 모양이 저장돼 있으면 workflow는 멈춰 서서 아무것도 시작하지 않는다. wait·each step에도 쓸 수 있고 권한·예산·step 상한은 바뀌지 않는다",
+    ),
+    (
+        "workflow step",
         "operation",
         "operation name",
         "독립 durable job으로 실행할 다른 operation job(workflow 아님). 시작 때마다 부모 principal의 allow를 다시 평가하고 그 job의 입력 계약을 검사한다",

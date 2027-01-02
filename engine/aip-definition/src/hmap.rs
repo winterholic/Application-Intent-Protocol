@@ -739,7 +739,7 @@ fn workflow(value: &Lit, span: Span) -> R<Workflow> {
     let (steps, ss) = req(wo, "steps", span, "workflow")?;
     for (name, step, st) in obj(steps, ss, "steps")? {
         let so = obj(step, *st, "workflow step")?;
-        keys(so, &["after", "operation", "each", "with", "wait", "payload", "allow"], "workflow step")?;
+        keys(so, &["after", "operation", "each", "with", "wait", "payload", "allow", "when"], "workflow step")?;
         let mut out = WorkflowStep {
             name: name.clone(),
             after: vec![],
@@ -749,6 +749,7 @@ fn workflow(value: &Lit, span: Span) -> R<Workflow> {
             wait: None,
             payload: vec![],
             allow: None,
+            when: None,
             span: *st,
         };
         if let Some((v, vs)) = get(so, "after") {
@@ -785,6 +786,9 @@ fn workflow(value: &Lit, span: Span) -> R<Workflow> {
         }
         if let Some((v, vs)) = get(so, "allow") {
             out.allow = Some(expr(v, vs, "allow")?);
+        }
+        if let Some((v, vs)) = get(so, "when") {
+            out.when = Some(expr(v, vs, "when")?);
         }
         w.steps.push(out);
     }

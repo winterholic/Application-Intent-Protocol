@@ -10,6 +10,9 @@ mod default_values;
 #[path = "refusal.rs"]
 pub mod refusal;
 
+#[path = "branch_step.rs"]
+mod branch_step;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ty {
     Id(String),
@@ -3791,6 +3794,9 @@ impl<'a> Ctx<'a> {
             let mut fan = None;
             let mut each_var: Option<(String, TT)> = None;
             let mut step_json = json!({"name": step.name, "after": after});
+            if let Some(when) = self.step_when(step, &input_types, &visible, &infos) {
+                step_json["when"] = when;
+            }
             if let Some(each) = &step.each {
                 if step.operation.is_none() {
                     self.d("DEF.UNSUPPORTED", "each는 operation step에만 쓸 수 있음", each.span);
@@ -3929,7 +3935,7 @@ impl<'a> Ctx<'a> {
                 step_json["each"]["bound"] = json!(max);
             }
             ancestors.insert(step.name.clone(), visible);
-            infos.insert(step.name.clone(), WorkflowStepTypes { outputs, fan });
+            infos.insert(step.name.clone(), WorkflowStepTypes { outputs, fan, conditional: step.when.is_some() });
             steps_json.push(step_json);
         }
         if instances > MAX_WORKFLOW_INSTANCES {
@@ -4001,6 +4007,9 @@ impl<'a> Ctx<'a> {
                         return None;
                     }
                     let info = steps.get(step)?;
+                    if info.conditional && self.refuse_bypassable_read(step, field, owner, *at) {
+                        return None;
+                    }
                     if let Some(max) = info.fan {
                         if field == "failed" || field == "succeeded" {
                             return Some((json!({"path": [step, field]}), TT::new(Ty::Int)));
@@ -4327,6 +4336,8 @@ impl<'a> Ctx<'a> {
 struct WorkflowStepTypes {
     outputs: Vec<(String, TT)>,
     fan: Option<u8>,
+    /// The step carries a `when`, so it may be bypassed and its outputs may not be read (BIZ-01).
+    conditional: bool,
 }
 
 /// A value of type `got` may fill a slot of type `want`: same type, not null into a required slot, a shorter list into a longer bound.

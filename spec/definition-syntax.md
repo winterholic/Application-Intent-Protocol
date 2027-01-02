@@ -161,6 +161,7 @@
 | `wait` | `wait signalName timeout 2 days` | job 대신 신호를 기다리는 step. 상태는 DB에 남고 worker를 잡지 않는다. 신호가 오면 payload가 이 step의 출력이 되고 timeout 안에 안 오면 step이 실패한다(wire 코드 WIRE.DEADLINE_EXCEEDED). signal 이름은 workflow 안에서 유일 |
 | `payload` | `payload { approved: Bool }` | 신호가 싣는 값의 계약(스칼라). 이 값들이 wait step의 출력이다 |
 | `allow` | `allow actor != null and input.owner = actor` | 누가 신호를 보낼 수 있는지. wait step에 반드시 쓴다(없으면 정의 오류). 신호를 보내는 호출자가 `actor`이고 workflow 입력과 payload 필드를 `input.*`로 읽는다. 거절·없는 id·모르는 workflow는 같은 WIRE.NOT_FOUND다 |
+| `when` | `when input.express = true and reserve.qty >= 10` | 조건이 참일 때만 이 step을 실행한다. 조건은 and·or·not, 비교(=, !=, >=, <=, >, <), in, null 검사(`x = null`)이며 Int·Text·Bool 값만 다룬다. 읽는 값은 workflow `input.<필드>`, 리터럴, `after`로 이어진 앞선 step의 출력뿐이다. 거짓이거나 null 값 때문에 알 수 없으면 step은 건너뛴 것으로 남고(SKIPPED, 오류 표지 `when_false`, DB 변경 없음) 그 뒤 step은 그대로 실행된다. 건너뛸 수 있는 step(`when`이 있는 step)의 출력은 다른 step의 with·each·result·when 어디서도 읽을 수 없다(`DEF.UNSUPPORTED`). 실행 중 값이 없거나 타입이 다르면 그 step이 WIRE.BAD_VALUE로 실패한다. 알 수 없는 조건 모양이 저장돼 있으면 workflow는 멈춰 서서 아무것도 시작하지 않는다. wait·each step에도 쓸 수 있고 권한·예산·step 상한은 바뀌지 않는다 |
 
 ### native keyed
 

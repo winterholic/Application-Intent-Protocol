@@ -1408,7 +1408,7 @@ impl Parser {
 
     fn workflow_step(&mut self, name: String, span: Span) -> R<WorkflowStep> {
         let mut step =
-            WorkflowStep { name, after: vec![], operation: None, each: None, with: vec![], wait: None, payload: vec![], allow: None, span };
+            WorkflowStep { name, after: vec![], operation: None, each: None, with: vec![], wait: None, payload: vec![], allow: None, when: None, span };
         let mut seen = BTreeSet::new();
         self.expect_sym("{")?;
         loop {
@@ -1440,6 +1440,7 @@ impl Parser {
                 }
                 "payload" => step.payload = self.params_block()?,
                 "allow" => step.allow = Some(self.expr()?),
+                "when" => step.when = Some(self.expr()?),
                 o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("workflow step 안 알 수 없는 키 `{o}`"), sp)),
             }
         }
