@@ -173,6 +173,203 @@ fn write_actions(request: &Value) -> Option<Vec<String>> {
     }
 }
 
+// Pure declared-pair validation, shared by offline client selection and
+// startup. It cannot construct admission or assert a live database marker.
+struct DeclaredPairs {
+    version: &'static str,
+    deployed_fingerprint: String,
+    peers: BTreeMap<String, ApprovedPair>,
+}
+
+fn manifest_bounds(operator_json: &str, wire: IdWire) -> Result<(), ManifestError> {
+    if operator_json.len() > MAX_MANIFEST_BYTES {
+        return Err(ManifestError::TooLarge);
+    }
+    if !matches!(wire, IdWire::SafeNumber | IdWire::DecimalString) {
+        return Err(ManifestError::InvalidWire);
+    }
+    Ok(())
+}
+fn declared_pairs(
+    operator_json: &str,
+    definition_facts: &Value,
+    definition_digest: &str,
+    wire: IdWire,
+    serving: Scope,
+) -> Result<DeclaredPairs, ManifestError> {
+    let manifest: OperatorManifest = serde_json::from_str(operator_json).map_err(|_| ManifestError::InvalidJson)?;
+    let (version, v2) = match manifest.manifest_version.as_str() {
+        MANIFEST_VERSION => (MANIFEST_VERSION, false),
+        MANIFEST_VERSION_2 => (MANIFEST_VERSION_2, true),
+        _ => return Err(ManifestError::InvalidVersion),
+    };
+    if manifest.pairs.is_empty() || manifest.pairs.len() > MAX_PAIRS {
+        return Err(ManifestError::InvalidPairCount);
+    }
+    let mut peers = BTreeMap::new();
+    // A matching validated pair establishes the runtime fingerprint. Do not
+    // generate from arbitrary malformed facts passed as a forged receipt.
+    let mut deployed_fingerprint = None;
+    for entry in manifest.pairs {
+        if entry.id_wire != wire.label() {
+            return Err(ManifestError::InvalidWire);
+        }
+        let v2_fields = entry.old_form.is_some()
+            || entry.new_form.is_some()
+            || entry.scope.is_some()
+            || entry.allow_resource_reads.is_some()
+            || entry.allow_writes.is_some()
+            || entry.allow_write_extensions.is_some()
+            || entry.allow_jobs.is_some();
+        if v2_fields && !v2 {
+            return Err(ManifestError::InvalidAllowList);
+        }
+        let form = |label: &Option<String>| match label {
+            None => Ok(Form::A),
+            Some(label) => parse_form(label).ok_or(ManifestError::InvalidForm),
+        };
+        let (old_form, new_form) = (form(&entry.old_form)?, form(&entry.new_form)?);
+        let scope = match &entry.scope {
+            None => Scope::AllExtensions,
+            Some(label) => Scope::parse(label).ok_or(ManifestError::InvalidScope)?,
+        };
+        if scope != serving {
+            return Err(ManifestError::InvalidScope);
+        }
+        let pair = additive_operation_pair_scoped((&entry.old_definition, old_form), (&entry.new_definition, new_form), wire, scope)
+            .map_err(ManifestError::PairIneligible)?;
+        if entry.old_facts_digest != pair.old_digest()
+            || entry.new_facts_digest != pair.new_digest()
+            || entry.old_fingerprint != pair.old_fingerprint()
+            || entry.new_fingerprint != pair.new_fingerprint()
+        {
+            return Err(ManifestError::PinMismatch);
+        }
+        let (served, peer) = if definition_digest == pair.old_digest() {
+            (pair.old_fingerprint().to_owned(), pair.new_fingerprint().to_owned())
+        } else if definition_digest == pair.new_digest() {
+            (pair.new_fingerprint().to_owned(), pair.old_fingerprint().to_owned())
+        } else {
+            return Err(ManifestError::PairNotDeployed);
+        };
+        if deployed_fingerprint.as_deref().is_some_and(|fp| fp != served) {
+            return Err(ManifestError::PinMismatch);
+        }
+        deployed_fingerprint = Some(served);
+        if entry.allow_shared_reads.len() > MAX_READS || (!v2 && entry.allow_shared_reads.is_empty()) {
+            return Err(ManifestError::InvalidReadList);
+        }
+        let mut reads = BTreeSet::new();
+        for operation in entry.allow_shared_reads {
+            if !pair.shared_reads().contains(&operation) || !reads.insert(operation) {
+                return Err(ManifestError::InvalidReadList);
+            }
+        }
+        let facts_of_both_versions = definition_facts;
+        let resource_reads = list(entry.allow_resource_reads, |name| {
+            let resource = name.split_once('.').map_or(name, |(resource, _)| resource);
+            let facts = facts_of_both_versions;
+            match name.split_once('.') {
+                None => facts["resources"][resource].is_object(),
+                Some((_, aggregate)) => facts["resources"][resource]["aggregates"][aggregate].is_object(),
+            }
+        })?;
+        let mut writes = list(entry.allow_writes, |name| pair.shared_writes().contains(name))?;
+        let extensions = list(entry.allow_write_extensions, |name| pair.shared_write_extensions().contains(name))?;
+        if !writes.is_disjoint(&extensions) {
+            return Err(ManifestError::InvalidAllowList);
+        }
+        writes.extend(extensions);
+        let jobs = list(entry.allow_jobs, |name| pair.shared_jobs().contains(&name.to_owned()))?;
+        if reads.is_empty() && resource_reads.is_empty() && writes.is_empty() && jobs.is_empty() {
+            return Err(ManifestError::InvalidReadList);
+        }
+        // Both exact duplicates and conflicting peer fingerprints are
+        // ambiguous. Never union operation sets or silently prefer one.
+        let approved = ApprovedPair { eligibility: pair, allowed: Allowed { reads, resource_reads, writes, jobs } };
+        if peers.insert(peer, approved).is_some() {
+            return Err(ManifestError::DuplicatePeer);
+        }
+    }
+    let deployed_fingerprint = deployed_fingerprint.ok_or(ManifestError::InvalidPairCount)?;
+    Ok(DeclaredPairs { version, deployed_fingerprint, peers })
+}
+
+/// Existing client selection projection from an explicitly supplied operator
+/// manifest, two local definitions, and an explicitly supplied marker digest.
+/// No preflight is simulated or constructed, and no admission is returned.
+pub fn client_selection(
+    operator_json: &str,
+    local_facts: &Value,
+    server_facts: &Value,
+    wire: IdWire,
+    scope: Scope,
+    server_fingerprint: &str,
+    server_marker_digest: &str,
+) -> Result<Value, ManifestError> {
+    let pin = |value: &str| value.len() == 64 && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if !pin(server_fingerprint) || !pin(server_marker_digest) {
+        return Err(ManifestError::PinMismatch);
+    }
+    manifest_bounds(operator_json, wire)?;
+    let server_definition_digest = digest(server_facts);
+    let local_definition_digest = digest(local_facts);
+    let local_fingerprint = scope.fingerprint(local_facts, wire);
+    let DeclaredPairs { version, deployed_fingerprint, peers } = declared_pairs(operator_json, server_facts, &server_definition_digest, wire, scope)?;
+    if deployed_fingerprint != server_fingerprint || local_fingerprint == server_fingerprint {
+        return Err(ManifestError::PinMismatch);
+    }
+    let peer = peers.get(&local_fingerprint).ok_or(ManifestError::PinMismatch)?;
+    let expected_local_digest = if peer.eligibility.old_fingerprint() == local_fingerprint {
+        peer.eligibility.old_digest()
+    } else {
+        peer.eligibility.new_digest()
+    };
+    if expected_local_digest != local_definition_digest ||
+        !peer.eligibility.is_peer_pair(&local_fingerprint, server_fingerprint, &server_definition_digest, wire) {
+        return Err(ManifestError::PinMismatch);
+    }
+    let allowed = &peer.allowed;
+    // The existing TS/Python clients cap each *combined* list and each name
+    // (TS counts UTF-16 units). A valid server manifest can have two separate
+    // write lists whose union is too large for a client; refuse projection
+    // rather than truncate or change server admission.
+    if [&allowed.reads, &allowed.resource_reads, &allowed.writes, &allowed.jobs]
+        .into_iter().any(|names| names.len() > MAX_READS || names.iter().any(|name| name.is_empty() || name.encode_utf16().count() > 128))
+    {
+        return Err(ManifestError::InvalidAllowList);
+    }
+    // SDK v2 combines write and public write-extension names in the same
+    // exact set; startup already rejects overlapping lists.
+    let (connector, ts, python) = if version == MANIFEST_VERSION {
+        ("connectCompatibilityReads", serde_json::json!({
+            "serverFingerprint":server_fingerprint,"serverFactsDigest":server_marker_digest,
+            "allowedOperations":allowed.reads
+        }), serde_json::json!({
+            "server_fingerprint":server_fingerprint,"server_facts_digest":server_marker_digest,
+            "allowed_operations":allowed.reads
+        }))
+    } else {
+        ("connectCompatibility", serde_json::json!({
+            "serverFingerprint":server_fingerprint,"serverFactsDigest":server_marker_digest,
+            "operations":allowed.reads,"resourceReads":allowed.resource_reads,"writes":allowed.writes,"jobs":allowed.jobs
+        }), serde_json::json!({
+            "server_fingerprint":server_fingerprint,"server_facts_digest":server_marker_digest,
+            "operations":allowed.reads,"resource_reads":allowed.resource_reads,"writes":allowed.writes,"jobs":allowed.jobs
+        }))
+    };
+    Ok(serde_json::json!({
+        "ok":true,"reportVersion":"aip-compat-client-selection/1","scope":"local-definition","manifestVersion":version,
+        "contractScope":scope.label(),"idWire":wire.label(),"connector":connector,
+        "localFingerprint":local_fingerprint,"localFactsDigest":local_definition_digest,
+        "serverFingerprint":server_fingerprint,"declaredServerFactsDigest":server_definition_digest,
+        "serverFactsDigest":server_marker_digest,"serverFactsDigestSource":"operator-supplied-unverified",
+        "manifestCreated":false,"allowlistSelected":false,"authorizationChecked":false,"deploymentChecked":false,
+        "adapterChecked":false,"executed":false,"operatorApprovalChecked":false,
+        "typescript":ts,"python":python
+    }))
+}
+
 impl CompatibilityAdmission {
     /// `operator_json` must come from a trusted private deployment configuration,
     /// never a request, SDK, database row or untrusted remote service. `preflight`
@@ -217,12 +414,7 @@ impl CompatibilityAdmission {
         serving: Scope,
         served_fingerprint: Option<&str>,
     ) -> Result<Self, ManifestError> {
-        if operator_json.len() > MAX_MANIFEST_BYTES {
-            return Err(ManifestError::TooLarge);
-        }
-        if !matches!(wire, IdWire::SafeNumber | IdWire::DecimalString) {
-            return Err(ManifestError::InvalidWire);
-        }
+        manifest_bounds(operator_json, wire)?;
         let deployed_digest = digest(deployed_facts);
         let definition_digest = digest(definition_facts);
         if preflight["ok"] != true
@@ -231,101 +423,7 @@ impl CompatibilityAdmission {
         {
             return Err(ManifestError::InvalidPreflight);
         }
-        let manifest: OperatorManifest = serde_json::from_str(operator_json).map_err(|_| ManifestError::InvalidJson)?;
-        let (version, v2) = match manifest.manifest_version.as_str() {
-            MANIFEST_VERSION => (MANIFEST_VERSION, false),
-            MANIFEST_VERSION_2 => (MANIFEST_VERSION_2, true),
-            _ => return Err(ManifestError::InvalidVersion),
-        };
-        if manifest.pairs.is_empty() || manifest.pairs.len() > MAX_PAIRS {
-            return Err(ManifestError::InvalidPairCount);
-        }
-        let mut peers = BTreeMap::new();
-        // A matching validated pair establishes the runtime fingerprint. Do not
-        // generate from arbitrary malformed facts passed as a forged receipt.
-        let mut deployed_fingerprint = None;
-        for entry in manifest.pairs {
-            if entry.id_wire != wire.label() {
-                return Err(ManifestError::InvalidWire);
-            }
-            let v2_fields = entry.old_form.is_some()
-                || entry.new_form.is_some()
-                || entry.scope.is_some()
-                || entry.allow_resource_reads.is_some()
-                || entry.allow_writes.is_some()
-                || entry.allow_write_extensions.is_some()
-                || entry.allow_jobs.is_some();
-            if v2_fields && !v2 {
-                return Err(ManifestError::InvalidAllowList);
-            }
-            let form = |label: &Option<String>| match label {
-                None => Ok(Form::A),
-                Some(label) => parse_form(label).ok_or(ManifestError::InvalidForm),
-            };
-            let (old_form, new_form) = (form(&entry.old_form)?, form(&entry.new_form)?);
-            let scope = match &entry.scope {
-                None => Scope::AllExtensions,
-                Some(label) => Scope::parse(label).ok_or(ManifestError::InvalidScope)?,
-            };
-            if scope != serving {
-                return Err(ManifestError::InvalidScope);
-            }
-            let pair = additive_operation_pair_scoped((&entry.old_definition, old_form), (&entry.new_definition, new_form), wire, scope)
-                .map_err(ManifestError::PairIneligible)?;
-            if entry.old_facts_digest != pair.old_digest()
-                || entry.new_facts_digest != pair.new_digest()
-                || entry.old_fingerprint != pair.old_fingerprint()
-                || entry.new_fingerprint != pair.new_fingerprint()
-            {
-                return Err(ManifestError::PinMismatch);
-            }
-            let (served, peer) = if definition_digest == pair.old_digest() {
-                (pair.old_fingerprint().to_owned(), pair.new_fingerprint().to_owned())
-            } else if definition_digest == pair.new_digest() {
-                (pair.new_fingerprint().to_owned(), pair.old_fingerprint().to_owned())
-            } else {
-                return Err(ManifestError::PairNotDeployed);
-            };
-            if deployed_fingerprint.as_deref().is_some_and(|fp| fp != served) {
-                return Err(ManifestError::PinMismatch);
-            }
-            deployed_fingerprint = Some(served);
-            if entry.allow_shared_reads.len() > MAX_READS || (!v2 && entry.allow_shared_reads.is_empty()) {
-                return Err(ManifestError::InvalidReadList);
-            }
-            let mut reads = BTreeSet::new();
-            for operation in entry.allow_shared_reads {
-                if !pair.shared_reads().contains(&operation) || !reads.insert(operation) {
-                    return Err(ManifestError::InvalidReadList);
-                }
-            }
-            let facts_of_both_versions = definition_facts;
-            let resource_reads = list(entry.allow_resource_reads, |name| {
-                let resource = name.split_once('.').map_or(name, |(resource, _)| resource);
-                let facts = facts_of_both_versions;
-                match name.split_once('.') {
-                    None => facts["resources"][resource].is_object(),
-                    Some((_, aggregate)) => facts["resources"][resource]["aggregates"][aggregate].is_object(),
-                }
-            })?;
-            let mut writes = list(entry.allow_writes, |name| pair.shared_writes().contains(name))?;
-            let extensions = list(entry.allow_write_extensions, |name| pair.shared_write_extensions().contains(name))?;
-            if !writes.is_disjoint(&extensions) {
-                return Err(ManifestError::InvalidAllowList);
-            }
-            writes.extend(extensions);
-            let jobs = list(entry.allow_jobs, |name| pair.shared_jobs().contains(&name.to_owned()))?;
-            if reads.is_empty() && resource_reads.is_empty() && writes.is_empty() && jobs.is_empty() {
-                return Err(ManifestError::InvalidReadList);
-            }
-            // Both exact duplicates and conflicting peer fingerprints are
-            // ambiguous. Never union operation sets or silently prefer one.
-            let approved = ApprovedPair { eligibility: pair, allowed: Allowed { reads, resource_reads, writes, jobs } };
-            if peers.insert(peer, approved).is_some() {
-                return Err(ManifestError::DuplicatePeer);
-            }
-        }
-        let deployed_fingerprint = deployed_fingerprint.ok_or(ManifestError::InvalidPairCount)?;
+        let DeclaredPairs { version, deployed_fingerprint, peers } = declared_pairs(operator_json, definition_facts, &definition_digest, wire, serving)?;
         if served_fingerprint.is_some_and(|served| served != deployed_fingerprint) {
             return Err(ManifestError::PinMismatch);
         }

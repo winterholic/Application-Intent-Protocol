@@ -264,6 +264,7 @@ node --test \
   product/tests/sdk-package.test.mjs \
   product/tests/sdk-compatibility-catalog.test.mjs \
   product/tests/compat-inspect.test.mjs \
+  product/tests/compat-client-selection.test.mjs \
   product/tests/sdk-json-integer-read.test.ts \
   product/tests/aggregate-authoring-catalog.test.mjs \
   product/tests/aggregate-sidecar.test.mjs \
