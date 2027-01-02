@@ -1143,13 +1143,14 @@ fn v_length_over_limit(header: &str) -> bool {
     header_field(header).and_then(|(_, value)| value.strip_prefix("Bearer ")).is_some_and(|token| token.len() > MAX_TOKEN)
 }
 
-/// What a server-session deployment adds to a preflight: the marker header it accepts, and the credentials grant its cookie needs.
-/// Both are empty otherwise, so the preflight of every other deployment is unchanged.
-fn session_cookie_cors(enabled: bool) -> (&'static str, &'static str) {
+/// What a server-session deployment adds to a preflight's allowed headers: the marker header it accepts. Empty otherwise, so the preflight
+/// of every other deployment is unchanged. The credentials grant is not added here: `Response::credentials` makes `reply_with_status`
+/// add it exactly once for service routes, and the `/auth/*` preflight adds its own below (a duplicate value is refused by browsers).
+fn session_cookie_cors(enabled: bool) -> &'static str {
     if enabled {
-        (", x-aip-session", "access-control-allow-credentials: true\r\n")
+        ", x-aip-session"
     } else {
-        ("", "")
+        ""
     }
 }
 
@@ -1160,6 +1161,8 @@ struct Response<W> {
     head_only: bool,
     /// The reply carries the origin's credentials grant: a server-session deployment, whose cookie travels on every service route.
     credentials: bool,
+    /// Set when the request's credential was the session cookie: the `Set-Cookie` that clears it, sent with a refusal of that credential.
+    clear_session: Option<String>,
     deadline: tokio::time::Instant,
     /// Request id and the line logged when the request ends (dropped with the response).
     trace: trace::Trace,
@@ -1223,6 +1226,12 @@ async fn reply_with_status(w: &mut Response<impl AsyncWriteExt + Unpin>, status:
     w.trace.record(status, &out);
     // A browser reads x-request-id only when the reply exposes it.
     let credentials = if w.credentials { "access-control-allow-credentials: true\r\n" } else { "" };
+    let dead_session = w.clear_session.as_deref().filter(|_| {
+        serde_json::from_str::<serde_json::Value>(&out)
+            .ok()
+            .is_some_and(|body| matches!(body.get("code").and_then(serde_json::Value::as_str), Some("WIRE.UNAUTHENTICATED" | "WIRE.TOKEN_EXPIRED")))
+    });
+    let dead_session = dead_session.map(|clear| format!("set-cookie: {clear}\r\n")).unwrap_or_default();
     let origin = w
         .origin
         .as_ref()
@@ -1231,7 +1240,7 @@ async fn reply_with_status(w: &mut Response<impl AsyncWriteExt + Unpin>, status:
     let request_id = w.trace.id();
     let cache = json_cache_header(extra);
     let headers = format!(
-        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\nx-request-id: {request_id}\r\n{origin}{cache}{extra}\r\n",
+        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\nx-request-id: {request_id}\r\n{origin}{cache}{dead_session}{extra}\r\n",
         out.len()
     );
     let deadline = w.deadline;
@@ -2020,8 +2029,16 @@ async fn serve_request(
         return;
     };
     let (r, w) = sock.split();
-    let mut w =
-        Response { writer: w, origin: None, private_object: false, head_only: false, credentials: false, deadline, trace: trace::Trace::default() };
+    let mut w = Response {
+        writer: w,
+        origin: None,
+        private_object: false,
+        head_only: false,
+        credentials: false,
+        clear_session: None,
+        deadline,
+        trace: trace::Trace::default(),
+    };
     w.trace.set_otlp_exporter(runtime.otlp.clone());
     let mut rd = BufReader::new(r);
     // A connection that has not sent a byte when the server starts draining is closed at once: it holds no work, and waiting for
@@ -2167,6 +2184,9 @@ async fn serve_request(
     let session_cookie = runtime.infrastructure.credential_auth.as_ref().and_then(|adapter| adapter.session_cookie_name());
     if let Some(name) = session_cookie.filter(|_| token.is_none() && !credential_auth::is_route(&path)) {
         token = session_cookie::bearer(name, &header_values).filter(|bearer| bearer.len() <= MAX_TOKEN);
+        if token.is_some() {
+            w.clear_session = runtime.infrastructure.credential_auth.as_ref().and_then(|adapter| adapter.session_cookie_clear());
+        }
     }
     w.credentials = session_cookie.is_some() && !credential_auth::is_route(&path);
     if let Some(origin) = origin.as_deref() {
@@ -2305,9 +2325,9 @@ async fn serve_request(
                 return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
             }
             let key = if write { ", idempotency-key" } else { "" };
-            let (marker, credentials) = session_cookie_cors(session_cookie.is_some());
+            let marker = session_cookie_cors(session_cookie.is_some());
             let extra = format!(
-                "vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers\r\naccess-control-allow-methods: {}\r\naccess-control-allow-headers: authorization, content-type, x-aip-contract, x-aip-sdk, x-aip-tenant{key}{marker}\r\n{credentials}",
+                "vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers\r\naccess-control-allow-methods: {}\r\naccess-control-allow-headers: authorization, content-type, x-aip-contract, x-aip-sdk, x-aip-tenant{key}{marker}\r\n",
                 matched.route.method()
             );
             return reply_with_headers(&mut w, &json!({"ok":true}).to_string(), &extra).await;
@@ -2328,8 +2348,8 @@ async fn serve_request(
             return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
         }
         // The origin was matched exactly against the allow-list above, so credentials may be allowed for it. Only the cookie routes need that.
-        let (marker, session_credentials) = session_cookie_cors(session_cookie.is_some());
-        let credentials = if credential_path || !session_credentials.is_empty() { "access-control-allow-credentials: true\r\n" } else { "" };
+        let marker = session_cookie_cors(session_cookie.is_some());
+        let credentials = if credential_path { "access-control-allow-credentials: true\r\n" } else { "" };
         let extra = format!(
             "vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers\r\naccess-control-allow-methods: {methods}\r\naccess-control-allow-headers: authorization, content-type, x-aip-contract, x-aip-sdk, x-aip-tenant{marker}\r\n{credentials}"
         );
@@ -3775,6 +3795,7 @@ mod capability_tests {
                     private_object: false,
                     head_only: false,
                     credentials: false,
+                    clear_session: None,
                     deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(1),
                     trace: trace::Trace::default(),
                 };
@@ -3840,6 +3861,7 @@ mod capability_tests {
             private_object: false,
             head_only: false,
             credentials: false,
+            clear_session: None,
             deadline,
             trace: trace::Trace::default(),
         };
@@ -3854,6 +3876,43 @@ mod capability_tests {
         assert!(count > 0);
     }
 
+    /// The head a reply to a request of the given kind gets, as text.
+    async fn head_of(origin: Option<&str>, credentials: bool, clear: Option<&str>, body: &str) -> String {
+        let (mut client, server) = tokio::io::duplex(4096);
+        let mut response = Response {
+            writer: server,
+            origin: origin.map(str::to_owned),
+            private_object: false,
+            head_only: false,
+            credentials,
+            clear_session: clear.map(str::to_owned),
+            deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(1),
+            trace: trace::Trace::default(),
+        };
+        reply(&mut response, body).await;
+        drop(response);
+        let mut bytes = Vec::new();
+        client.read_to_end(&mut bytes).await.unwrap();
+        String::from_utf8(bytes).unwrap().split("\r\n\r\n").next().unwrap().to_ascii_lowercase()
+    }
+
+    #[tokio::test]
+    async fn the_credentials_grant_and_the_session_clearing_appear_only_when_asked_and_once() {
+        let clear = "aip_session=; max-age=0; path=/; httponly; secure; samesite=lax";
+        let refused = "{\"ok\":false,\"code\":\"WIRE.UNAUTHENTICATED\"}";
+        let head = head_of(Some("https://app.example"), true, Some(clear), refused).await;
+        assert_eq!(head.matches("access-control-allow-credentials: true").count(), 1, "{head}");
+        assert_eq!(head.matches("set-cookie: ").count(), 1, "{head}");
+        assert!(head.contains(&format!("set-cookie: {clear}")), "{head}");
+        // Only a refusal of the credential clears it: a success and an unrelated refusal leave the cookie alone.
+        for body in ["{\"ok\":true}", "{\"ok\":false,\"code\":\"WIRE.BAD_REQUEST\"}"] {
+            assert!(!head_of(Some("https://app.example"), true, Some(clear), body).await.contains("set-cookie"), "{body}");
+        }
+        // Anything else is what it was before: no grant without the flag, no cookie without a clearing value.
+        let plain = head_of(Some("https://app.example"), false, None, refused).await;
+        assert!(!plain.contains("access-control-allow-credentials") && !plain.contains("set-cookie"), "{plain}");
+    }
+
     #[tokio::test]
     async fn private_reply_respects_expired_ingress_deadline() {
         let (mut client, server) = tokio::io::duplex(1024);
@@ -3864,6 +3923,7 @@ mod capability_tests {
             private_object: true,
             head_only: false,
             credentials: false,
+            clear_session: None,
             deadline,
             trace: trace::Trace::default(),
         };

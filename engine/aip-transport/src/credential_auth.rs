@@ -60,6 +60,12 @@ pub trait CredentialAuth: Send + Sync {
     fn session_cookie_name(&self) -> Option<&str> {
         None
     }
+
+    /// The complete `Set-Cookie` value that clears the session cookie (same name, path and attributes, empty, `Max-Age=0`). The server
+    /// sends it when a service request authenticated by that cookie is refused, so a dead cookie does not keep being presented.
+    fn session_cookie_clear(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The status line for the statuses an adapter may answer with. Anything else is a server fault, never passed through.
