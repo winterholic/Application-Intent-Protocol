@@ -25,44 +25,6 @@ const MAX_HASH_BYTES: usize = 2_097_152;
 const MAX_REDIS_TTL_SECONDS: u64 = 2_592_000;
 const MAX_LIST_LEN: i64 = 10_000;
 
-/// Top-level fields each writable collection accepts (the original models' documents; see `app/models/mongodb`).
-pub fn write_fields(collection: &str) -> &'static [&'static str] {
-    match collection {
-        "youtube_watching_data" => &[
-            "user_id",
-            "video_id",
-            "video_view_log_id",
-            "duration",
-            "created_at",
-            "updated_at",
-            "completion_rate",
-            "dominant_emotion",
-            "emotion_percentages",
-            "most_emotion_timeline",
-            "emotion_score_timeline",
-            "emotion_seconds",
-            "finalized_at",
-            "client_info",
-            "frame_count",
-            "emotion_sum",
-        ],
-        "video_distribution" => &[
-            "video_id",
-            "category",
-            "duration",
-            "total_frames",
-            "average_completion_rate",
-            "emotion_averages",
-            "recommendation_scores",
-            "dominant_emotion",
-            "created_at",
-            "updated_at",
-        ],
-        "video_timeline_emotion_count" => &["video_id", "emotion_labels", "counts", "created_at", "updated_at"],
-        _ => &[],
-    }
-}
-
 /// `true` for a value an extension may send: JSON scalars, arrays and objects whose keys carry no operator (`$...`) and no path dot,
 /// plus the one-key extended JSON scalars a date or id needs.
 fn check_value(value: &Value, depth: usize) -> Result<(), Reject> {
@@ -230,7 +192,7 @@ fn mongo_preimage(document: Document) -> Result<Value, Reject> {
 }
 
 impl MongoDriverCapability {
-    /// Opens `collections` for write commands. A collection outside the original models, or none at all, is refused.
+    /// Opens `collections` for write commands. Names outside the closed compatibility profile, or none at all, are refused.
     pub fn enable_writes(mut self, collections: &[&str]) -> Result<Self, Reject> {
         if collections.is_empty() || collections.iter().any(|collection| write_fields(collection).is_empty()) {
             return Err(reject("WIRE.BAD_CONFIG", "Mongo 쓰기 collection 설정 범위 오류"));
@@ -239,7 +201,7 @@ impl MongoDriverCapability {
         Ok(self)
     }
 
-    /// Creates the indexes the original repositories create (`ensure_indexes`/constructors): the unique keys the upserts rely on.
+    /// Creates the closed profile’s exact ordered indexes, including unique keys used by upserts.
     pub async fn ensure_write_indexes(&self) -> Result<(), Reject> {
         use mongodb::{options::IndexOptions, IndexModel};
         let database = self.client.database(&self.database);
@@ -247,19 +209,16 @@ impl MongoDriverCapability {
         let plain = |keys: Document| IndexModel::builder().keys(keys).build();
         let mut plans: Vec<(&str, Vec<IndexModel>)> = Vec::new();
         for collection in &self.write_collections {
-            match collection.as_str() {
-                "youtube_watching_data" => plans.push((
-                    "youtube_watching_data",
-                    vec![
-                        plain(doc! {"user_id": 1, "created_at": -1}),
-                        plain(doc! {"user_id": 1, "finalized_at": 1, "video_view_log_id": 1}),
-                        plain(doc! {"video_id": 1, "created_at": -1}),
-                        unique("video_view_log_id"),
-                    ],
-                )),
-                "video_distribution" => plans.push(("video_distribution", vec![unique("video_id")])),
-                "video_timeline_emotion_count" => plans.push(("video_timeline_emotion_count", vec![unique("video_id")])),
-                _ => {}
+            let specs = legacy_mongo::write_indexes(collection);
+            if !specs.is_empty() {
+                plans.push((collection.as_str(), specs.iter().map(|spec| {
+                    let keys: Document = spec.keys.iter().map(|(field, direction)| ((*field).to_owned(), Bson::Int32(*direction))).collect();
+                    if spec.unique {
+                        IndexModel::builder().keys(keys).options(IndexOptions::builder().unique(true).build()).build()
+                    } else {
+                        plain(keys)
+                    }
+                }).collect()));
             }
         }
         plans.push((SAGA_COLLECTION, vec![unique("transaction_id"), plain(doc! {"created_at": -1}), plain(doc! {"status": 1})]));
@@ -300,14 +259,8 @@ impl MongoDriverCapability {
             };
             checked.insert(key.clone(), condition);
         }
-        if collection == "youtube_watching_data" {
-            let Some(actor) = principal.private_user_id() else {
-                return Err(reject("WIRE.ACCESS_DENIED", "인증 principal이 필요함"));
-            };
-            if checked.get("user_id").is_some_and(|value| value != &actor) {
-                return Err(reject("WIRE.ACCESS_DENIED", "요청 actor가 인증 principal과 다름"));
-            }
-            checked.insert("user_id".into(), actor);
+        if let Some((field, actor)) = bound_actor(principal, legacy_mongo::actor_field(collection), Some(&checked), "요청 actor가 인증 principal과 다름")? {
+            checked.insert(field.into(), actor);
         }
         to_checked_document(&Value::Object(checked), "filter")
     }
@@ -321,14 +274,8 @@ impl MongoDriverCapability {
             return Err(reject("WIRE.BAD_VALUE", "Mongo document field가 허용되지 않음"));
         }
         let mut map = map.clone();
-        if collection == "youtube_watching_data" {
-            let Some(actor) = principal.private_user_id() else {
-                return Err(reject("WIRE.ACCESS_DENIED", "인증 principal이 필요함"));
-            };
-            if map.get("user_id").is_some_and(|value| value != &actor) {
-                return Err(reject("WIRE.ACCESS_DENIED", "요청 actor가 인증 principal과 다름"));
-            }
-            map.insert("user_id".into(), actor);
+        if let Some((field, actor)) = bound_actor(principal, legacy_mongo::actor_field(collection), Some(&map), "요청 actor가 인증 principal과 다름")? {
+            map.insert(field.into(), actor);
         }
         to_document(&Value::Object(map), "document")
     }
@@ -355,7 +302,7 @@ impl MongoDriverCapability {
                     return Err(reject("WIRE.BAD_VALUE", "$inc 값은 숫자여야 함"));
                 }
                 check_value(value, 1)?;
-                if path == "user_id" && collection == "youtube_watching_data" {
+                if legacy_mongo::actor_field(collection).is_some_and(|field| path == field) {
                     let Some(actor) = principal.private_user_id() else {
                         return Err(reject("WIRE.ACCESS_DENIED", "인증 principal이 필요함"));
                     };
@@ -364,9 +311,9 @@ impl MongoDriverCapability {
                     }
                 }
             }
-            if operator == "$setOnInsert" && collection == "youtube_watching_data" {
-                if let Some(actor) = principal.private_user_id() {
-                    body.entry("user_id").or_insert(actor);
+            if operator == "$setOnInsert" {
+                if let (Some(field), Some(actor)) = (legacy_mongo::actor_field(collection), principal.private_user_id()) {
+                    body.entry(field).or_insert(actor);
                 }
             }
             checked.insert(operator.clone(), Value::Object(body));
