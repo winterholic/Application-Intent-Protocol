@@ -5,7 +5,8 @@ import { lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { classifyInput, projectCliManifest, REQUIRED_BUILD_INPUTS, OPTIONAL_AUTHOR_BUILD_INPUTS, HISTORICAL_BUILD_INPUTS, stageBuildSource, cleanupOwnedOutput } from "./stage-formal-build-source.mjs";
+import { classifyInput, parseInventory, projectCliManifest, REQUIRED_BUILD_INPUTS, OPTIONAL_AUTHOR_BUILD_INPUTS, HISTORICAL_BUILD_INPUTS, stageBuildSource, cleanupOwnedOutput } from "./stage-formal-build-source.mjs";
+import { LEGACY_PROFILE_ID, CURRENT_PROFILE_ID, loadSourceProfile, verifyRegisteredProfileBytes } from "./formal-source-profiles.mjs";
 
 const tmp=await mkdtemp(join(tmpdir(),"aip-build-source-stage-tests-"));
 after(()=>rm(tmp,{recursive:true,force:true}));
@@ -51,23 +52,24 @@ test("strict manifest projection rejects ambiguous/new test registration rather 
 });
 
 let n=0;
-async function fixture({history=false,authorTools=false}={}){
+async function fixture({history=false,authorTools=false,inventoryProfile}={}){
   const base=join(tmp,String(++n));
   const root=join(base,"source"),out=join(base,"staged"),manifest=join(base,"SOURCE_SHA256SUMS");
   await mkdir(root,{recursive:true});
   // Synthetic bytes exercise the staging tool, NOT Cargo or a real source
   // closure. The actual integration inventory/manifest is tested above.
-  const files=new Map(REQUIRED_BUILD_INPUTS.map(name=>[name,Buffer.from("fixture bytes: "+name+"\n")]));
+  const groups=inventoryProfile===undefined?{required:REQUIRED_BUILD_INPUTS,optionalAuthor:OPTIONAL_AUTHOR_BUILD_INPUTS,historical:HISTORICAL_BUILD_INPUTS}:loadSourceProfile(inventoryProfile).categories;
+  const files=new Map(groups.required.map(name=>[name,Buffer.from("fixture bytes: "+name+"\n")]));
   files.set(cliPath,original);
-  if(authorTools)for(const name of OPTIONAL_AUTHOR_BUILD_INPUTS)files.set(name,Buffer.from("author tool input: "+name+"\n"));
-  if(history)for(const name of HISTORICAL_BUILD_INPUTS)files.set(name,Buffer.from("historical fixture source: "+name+"\n"));
+  if(authorTools)for(const name of groups.optionalAuthor)files.set(name,Buffer.from("author tool input: "+name+"\n"));
+  if(history)for(const name of groups.historical)files.set(name,Buffer.from("historical fixture source: "+name+"\n"));
   for(const [name,bytes] of files){
     const path=join(root,name);await mkdir(dirname(path),{recursive:true});await writeFile(path,bytes);
   }
   const rows=[...files].map(([name,bytes])=>sha(bytes)+"  "+name);
   async function setManifest(lines=rows){
     const content=lines.join("\n")+"\n";await writeFile(manifest,content);
-    return {root,manifest,expectedSha256:sha(content),out,formalOnly:true};
+    return {root,manifest,expectedSha256:sha(content),out,formalOnly:true,...(inventoryProfile===undefined?{}:{inventoryProfile})};
   }
   return {root,out,manifest,files,rows,setManifest,options:await setManifest()};
 }
@@ -192,4 +194,91 @@ test("cleanup removes only the exact owned directory identity",async()=>{
   await rm(f.out);
   await cleanupOwnedOutput(original,identity);
   await missing(original);
+});
+
+test("registered profiles preserve exact legacy category pins and verify current reviewed delta",async()=>{
+  const legacy=loadSourceProfile(LEGACY_PROFILE_ID),current=loadSourceProfile(CURRENT_PROFILE_ID);
+  assert.equal(legacy.sha256,"991dd7fc903eb678a3f7c852eba20fc5baa6ad9629fd8f7e3a8a6806e211606c");
+  assert.equal(current.sha256,"b47491a9282832c0b4d4a995602890cb7460934f9b1e6838fa38c8c6c5b003ff");
+  assert.deepEqual(legacy.categories,{required:REQUIRED_BUILD_INPUTS,optionalAuthor:OPTIONAL_AUTHOR_BUILD_INPUTS,historical:HISTORICAL_BUILD_INPUTS});
+  assert.deepEqual(current.base,{id:legacy.id,sha256:legacy.sha256});
+  assert.deepEqual(legacy.seals,{"required":{"count":400,"sha256":"b275552cc423481867634e6ac5769481adc031a825d74c5f82fd557131051030"},"optionalAuthor":{"count":12,"sha256":"cc5bd019d9a7bae59f03fe6c75ece410a87adbd6939ab28a351f3e4d562b32f3"},"historical":{"count":112,"sha256":"58b0c221835eb0116aa7e3a4140fc40903246773ca397fded5c32e49cf3bb7a2"}});
+  assert.deepEqual(current.seals,{"required":{"count":424,"sha256":"db3389e8109a208e8d9413fc1a54671b8b731698c3ac1884ed0003b4eea165f3"},"optionalAuthor":{"count":12,"sha256":"cc5bd019d9a7bae59f03fe6c75ece410a87adbd6939ab28a351f3e4d562b32f3"},"historical":{"count":112,"sha256":"58b0c221835eb0116aa7e3a4140fc40903246773ca397fded5c32e49cf3bb7a2"}});
+  assert.deepEqual(current.categories.optionalAuthor,legacy.categories.optionalAuthor);
+  assert.deepEqual(current.categories.historical,legacy.categories.historical);
+  assert.ok(legacy.categories.required.every(name=>current.categories.required.includes(name)));
+  assert.equal(current.categories.required.filter(name=>!legacy.categories.required.includes(name)).length,24);
+  assert.equal(classifyInput("engine/aip-transport/src/session_cookie.rs",CURRENT_PROFILE_ID),"formal");
+  assert.throws(()=>classifyInput("engine/aip-transport/src/session_cookie.rs"),/unsupported source inventory path/);
+  assert.ok(Object.isFrozen(current)&&Object.isFrozen(current.categories.required)&&Object.isFrozen(current.seals.required));
+  for(const id of ["../formal-source-profiles/formal-2027-01-02.json","unknown","__proto__","constructor"]){
+    assert.throws(()=>loadSourceProfile(id),/unknown formal source inventory profile/);
+  }
+  const baseBytes=await readFile(new URL("./formal-source-profiles/legacy-v1.json",import.meta.url));
+  const currentBytes=await readFile(new URL("./formal-source-profiles/formal-2027-01-02.json",import.meta.url));
+  assert.deepEqual(verifyRegisteredProfileBytes(LEGACY_PROFILE_ID,baseBytes),legacy);
+  assert.deepEqual(verifyRegisteredProfileBytes(CURRENT_PROFILE_ID,currentBytes),current);
+  const altered=JSON.parse(currentBytes.toString("utf8"));
+  altered.add.required.push("product/sdk/private-token.json");
+  for(const bytes of [baseBytes,Buffer.from(JSON.stringify(altered)),Buffer.concat([currentBytes,Buffer.from("\n")])])
+    assert.throws(()=>verifyRegisteredProfileBytes(CURRENT_PROFILE_ID,bytes),/profile digest mismatch/);
+});
+
+for(const history of [false,true])for(const authorTools of [false,true])test("current registered profile stages exact categories; history="+history+" authorTools="+authorTools,async()=>{
+  const f=await fixture({history,authorTools,inventoryProfile:CURRENT_PROFILE_ID});
+  const profile=loadSourceProfile(CURRENT_PROFILE_ID);
+  const result=await stageBuildSource(f.options);
+  assert.equal(result.inputRows,424+(authorTools?12:0)+(history?112:0));
+  assert.equal(result.stagedSourceFiles,424+(authorTools?12:0));
+  assert.equal(result.excludedHistoricalRows,history?112:0);
+  assert.deepEqual(result.inventoryProfile,{id:profile.id,sha256:profile.sha256,base:profile.base,categorySeals:profile.seals});
+  assert.equal(result.cliManifest.removedExplicitTestTargets,32);
+  assert.equal(result.cliManifest.projectedSha256,sha(projectCliManifest(original).bytes));
+  assert.equal(result.cargoLockSha256,sha(f.files.get("Cargo.lock")));
+  for(const name of profile.categories.required)assert.deepEqual(await readFile(join(f.out,name)),name===cliPath?projectCliManifest(original).bytes:f.files.get(name));
+  await missing(join(f.out,"spikes"));
+  await missing(join(f.out,"crates/aip-cli/tests"));
+  assert.equal(sha(await readFile(join(f.out,"BUILD_SOURCE_SHA256SUMS"))),result.stagedBuildInputsSha256);
+  assert.equal(sha(await readFile(join(f.out,"ORIGINAL_FORMAL_SOURCE_SHA256SUMS"))),result.originalFormalInputsSha256);
+  assert.deepEqual(JSON.parse(await readFile(join(f.out,"SOURCE_PROJECTION.json"),"utf8")),result);
+});
+
+test("legacy default receipt stays unchanged and explicit legacy profile adds provenance only",async()=>{
+  const old=await fixture({history:true,authorTools:true});
+  const explicit=await fixture({history:true,authorTools:true,inventoryProfile:LEGACY_PROFILE_ID});
+  const defaultResult=await stageBuildSource(old.options);
+  const {inventoryProfile,...explicitResult}=await stageBuildSource(explicit.options);
+  const legacy=loadSourceProfile(LEGACY_PROFILE_ID);
+  assert.equal(Object.hasOwn(defaultResult,"inventoryProfile"),false);
+  assert.deepEqual(explicitResult,defaultResult);
+  assert.deepEqual(inventoryProfile,{id:legacy.id,sha256:legacy.sha256,categorySeals:legacy.seals});
+  for(const name of ["ORIGINAL_FORMAL_SOURCE_SHA256SUMS","BUILD_SOURCE_SHA256SUMS"])
+    assert.deepEqual(await readFile(join(old.out,name)),await readFile(join(explicit.out,name)));
+});
+
+test("opt-in profile cannot admit unregistered paths, incomplete groups or mismatched manifest pins",async()=>{
+  const f=await fixture({history:true,authorTools:true,inventoryProfile:CURRENT_PROFILE_ID});
+  const current=loadSourceProfile(CURRENT_PROFILE_ID);
+  const extra=sha("unapproved")+"  ";
+  for(const name of ["engine/aip-transport/src/future_unreviewed.rs","product/sdk/private-token.json",
+    "porting/facereview/private.json","spikes/spike-v6-transport/client/unreviewed.ts",".cargo/credentials.toml"]){
+    await assert.rejects(stageBuildSource(await f.setManifest([...f.rows,extra+name])),/unsupported source inventory path/);
+    await missing(f.out);
+  }
+  for(const [name,reason] of [[current.categories.required.find(n=>!REQUIRED_BUILD_INPUTS.includes(n)),/required formal input missing/],
+    [current.categories.optionalAuthor[0],/partial optional author-tool source group/],
+    [current.categories.historical[0],/partial historical compatibility group/]]){
+    await assert.rejects(stageBuildSource(await f.setManifest(f.rows.filter(row=>!row.endsWith("  "+name)))),reason);
+    await missing(f.out);
+  }
+  const options=await f.setManifest();
+  await assert.rejects(stageBuildSource({...options,expectedSha256:"0".repeat(64)}),/manifest digest mismatch/);
+  await assert.rejects(stageBuildSource({...options,inventoryProfile:"./formal-source-profiles/formal-2027-01-02.json"}),/unknown formal source inventory profile/);
+  await assert.rejects(stageBuildSource({...options,inventoryProfile:undefined}),/unsupported source inventory path/);
+  await missing(f.out);
+  const bytes=await readFile(f.manifest);
+  assert.equal(parseInventory(bytes,CURRENT_PROFILE_ID).size,548);
+  await writeFile(join(f.root,current.categories.historical[0]),"tampered omitted path");
+  await assert.rejects(stageBuildSource(options),/source digest mismatch/);
+  await missing(f.out);
 });
