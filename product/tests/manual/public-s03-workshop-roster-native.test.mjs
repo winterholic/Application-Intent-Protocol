@@ -43,7 +43,10 @@ for(const [phaseIndex,phase] of phases.entries())for(const wire of ["decimal","s
   const d1=await member("alder",w1,4,"dune-one");
   await reject("dune",request.create("RosterSeat",{workshop:w1,person:id(5),role:"ORGANIZER"}),"ordinary-cannot-create-seat");
   await reject("alder",request.create("RosterSeat",{workshop:w1,person:id(3)}),"duplicate-membership");
-  const roster=async(who,shop)=>(await clients[who].read(request.roster(shop))).rows;
+  // SDK caches are client-local; every independent observation after a
+  // different client's write/raw request must use a fresh generated client.
+  // Do not conflate durable server state with a different client's warm cache.
+  const roster=async(who,shop)=>(await (await tsClient(f,who)).read(request.roster(shop))).rows;
   const shape=rows=>rows.map(x=>[String(x.id),String(x.workshop),String(x.person.id),x.person.label,x.role]);
   const firstExpected=[[String(lead1),String(w1),"1","Alder","ORGANIZER"],[String(c1),String(w1),"3","Cedar","MEMBER"],[String(d1),String(w1),"4","Dune","MEMBER"]];
   const otherExpected=[[String(lead2),String(w2),"2","Birch","ORGANIZER"],[String(c2),String(w2),"3","Cedar","MEMBER"]];
@@ -59,8 +62,8 @@ for(const [phaseIndex,phase] of phases.entries())for(const wire of ["decimal","s
   const link2=await create("alder","WorkTeamSeat",{team,seat:d1},"link-dune");
   await reject("alder",request.create("WorkTeam",{workshop:w1,department:dOther,code:"cross"}),"cross-org-team");
   await reject("alder",request.create("WorkTeamSeat",{team,seat:c2}),"cross-org-seat");
-  const teamView=async(who,department)=>(await clients[who].read(request.departmentTeams(department))).rows;
-  const links=async(who,which)=>(await clients[who].read(request.teamMembers(which))).rows;
+  const teamView=async(who,department)=>(await (await tsClient(f,who)).read(request.departmentTeams(department))).rows;
+  const links=async(who,which)=>(await (await tsClient(f,who)).read(request.teamMembers(which))).rows;
   const originalLinks=await links("cedar",team);
   assert.deepEqual(originalLinks.map(x=>[String(x.id),String(x.team),String(x.seat)]),[[String(link1),String(team),String(c1)],[String(link2),String(team),String(d1)]]);
   const originalTeam=(await teamView("cedar",dA))[0];
