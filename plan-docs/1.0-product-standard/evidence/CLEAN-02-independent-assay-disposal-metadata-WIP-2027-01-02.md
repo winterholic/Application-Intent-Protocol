@@ -1,0 +1,18 @@
+# CLEAN-02/03: independently authored native keyed disposal metadata and deletion (source WIP)
+
+Exact source base acd587034d8e0a5a1b59bbc27a76acfbcb570be4. Neutral geology archive, not copied or renamed historical application implementation. Core runs have UUID identifiers, assay sections carry UUID identity and a separate numeric accession receipt with reverse link, an origin marker designates one section, and shelf stores coherent five-field assay metadata. Owner policy reused by native keyed inspection and physical discard. Source is worker-free and uses current native keyed projector, ordinary transaction, cascade and latest selection.
+
+The historical required runtime dependency `porting/flaskbb/tests/native-delete-metadata-runtime.test.mjs` is retained untouched in `.github/workflows/flaskbb-post-order.yml`. Its adjacent paired DSN guard, ORM/import/UI/other source-specific tests remain separate. Do not remove either gate on source review alone. This fixture attempts technical invariant correspondence only for the one native runtime test, not equivalence of application business semantics.
+
+| Historical runtime technical assertion | Independent native test assertion |
+|---|---|
+| Generated descriptor key and parent IDs UUID; Boolean discriminator; conditional numeric reference nullable | Real generated binding inspectDisposal input.assayId Uuid, output.coreId Uuid, origin Bool, shelfId Id nullable; both existing wire profiles. |
+| Designated original record yields parent UUID, true flag and actual owning container ID; ordinary record yields same parent UUID, false flag, explicit null | Actual authorized TS operation for designated assay and follow-up, exact literal typed values; generated Python client independently reads both. |
+| Unauthorized metadata refused with exact ACCESS_DENIED, physical rows and all projections unchanged, same audit snapshot | Real other-principal request against fixture-owned existing non-anchor assay, exact code, complete all-resource SQL snapshot and audited target unchanged. Additional visible permitted source vs missing key uses same generic refusal. Operation itself is read-only. |
+| Authorized bundle physical child removal; associated reverse numeric source-order row gone, original counterpart remains | Real generated TS bundle discard; exact removed UUID, reverse accession receipt removed, origin receipt and assay retained; all marker, analyst and unrelated shelf rows unchanged. |
+| Parent latest pointer and timestamp fallback to earlier retained row | Direct SQL exact UUID and full UTC second timestamp; actual SDK read equals same instant. |
+| Owning container five denormalized fields reflect surviving child | Direct SQL exact pointer, numeric analyst identity, display label, core title, full UTC timestamp; generated SDK projection exact in both ID wires. |
+| Deletion audit transition and after value null | Real product audit list exact discard/after:null and one additional row, previous denied observation unchanged; same-key replay adds neither effects nor audit. |
+| Actual owned service and schema cleanup | Shared guarded product fixture stops only its own process and drops its own random schema pair; independent test runner must prove zero residue. |
+
+Source-only, actual declaration check, generated SDK integration, native PostgreSQL execution, exact old-vs-new assertion review, canonical golden preservation and native cleanup all NOT_RUN. Source syntax body of JS test parsed in V8 only, not a Node run. Once actual current independent proof is retained, review replacement of only the original native-runtime invocation with neutral path while preserving paired DSN and all other historic gates. Full hosted RC and official release remain unproved.

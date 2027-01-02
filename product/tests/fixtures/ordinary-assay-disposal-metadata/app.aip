@@ -1,0 +1,66 @@
+// Independently authored geological core archive. A physical assay has one
+// numeric accession receipt and its parent retains a designated anchor.
+actor Analyst
+resource Analyst {
+ fields { id: Id; label: Text(1..60) }
+ rows read when true
+}
+resource Shelf {
+ fields { id: Id; label: Text(1..60); newest: Assay? on delete set null; lead: Analyst?; display: Text(1..60)?; coreTitle: Text(1..100)?; measured: Time? }
+ rows read when true
+ expose read { select id,label,newest,lead,display,coreTitle,measured; refIds newest,lead; sort id; budget { rows 20; depth 2; cost 700; deadline 2s } }
+}
+resource CoreRun {
+ fields { id: Uuid; shelf: Shelf; title: Text(1..100); newest: Assay? on delete set null; measured: Time? }
+ rows read when true
+ expose read { select id,shelf,title,newest,measured; refIds shelf,newest; budget { rows 20; depth 2; cost 700; deadline 2s } }
+}
+resource AssayReceipt {
+ fields { id: Id; assay: Assay? on delete cascade }
+ unique assay
+ rows read when true
+}
+resource OriginMarker {
+ fields { id: Id; core: CoreRun; assay: Assay on delete cascade }
+ unique core
+ unique assay
+ rows read when true
+}
+predicate mayDiscard(who: Analyst, sample: Assay) = sample.analyst = who
+predicate isCoreOrigin(sample: Assay) = exists OriginMarker where assay = sample and core = sample.core
+resource Assay {
+ fields { id: Uuid; core: CoreRun on delete cascade; analyst: Analyst; receipt: AssayReceipt; measured: Time; label: Text(1..80) }
+ unique receipt
+ rows read when true
+ transition discard {
+  from true
+  allow mayDiscard(actor, this)
+  delete
+  update CoreRun where id = this.core {
+   newest = latest Assay a where a.core = this.core and a.id != this.id order by a.receipt.id select a.id
+   measured = latest Assay a where a.core = this.core and a.id != this.id order by a.receipt.id select a.measured
+  }
+  update Shelf where id = this.core.shelf {
+   newest = latest Assay a where a.core.shelf = this.core.shelf and a.id != this.id order by a.receipt.id select a.id
+   lead = latest Assay a where a.core.shelf = this.core.shelf and a.id != this.id order by a.receipt.id select a.analyst
+   display = latest Assay a where a.core.shelf = this.core.shelf and a.id != this.id order by a.receipt.id select a.analyst.label
+   coreTitle = latest Assay a where a.core.shelf = this.core.shelf and a.id != this.id order by a.receipt.id select a.core.title
+   measured = latest Assay a where a.core.shelf = this.core.shelf and a.id != this.id order by a.receipt.id select a.measured
+  }
+ }
+ expose apply discard { target id; bulk maxRows 1 }
+ expose read { select id,core,analyst,receipt,measured,label; refIds core,analyst,receipt; budget { rows 30; depth 2; cost 1000; deadline 2s } }
+}
+operation read inspectDisposal {
+ input { assayId: Assay.Id }
+ output { coreId: CoreRun.Id; origin: Bool; shelfId: Shelf.Id? }
+ allow mayDiscard(actor, this)
+ effect none
+ deadline 2s
+ native keyed Assay {
+  key assayId = id
+  path coreId = core.id
+  predicate origin = isCoreOrigin
+  path shelfId = core.shelf.id when origin
+ }
+}
