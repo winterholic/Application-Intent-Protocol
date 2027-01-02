@@ -2,7 +2,7 @@
 // No DB/worker process, package install or provider invocation in this lane.
 import assert from "node:assert/strict";
 import {spawn,spawnSync} from "node:child_process";
-import {chmodSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,statSync,symlinkSync,writeFileSync} from "node:fs";
+import {chmodSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,readlinkSync,lstatSync,rmSync,statSync,symlinkSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {after,test} from "node:test";
@@ -226,7 +226,7 @@ test("scope is explicit and output is private, fresh, separate from definition a
   symlinkSync(missing,dangling);
   const symlink=run(binary,["service","worker-author",orders,"--member","Order.placeAtomic","--out",dangling]);
   assert.notEqual(symlink.status,0);
-  assert.ok(readdirSync(dir).includes("dangling.d.ts"));assert.ok(!readdirSync(dir).includes("never-created"));
+  assert.ok(lstatSync(dangling).isSymbolicLink());assert.equal(readlinkSync(dangling),missing);assert.ok(!readdirSync(dir).includes("never-created"));
  }
  const raceTarget=join(dir,"race.d.ts");
  const attempt=()=>new Promise((resolve,reject)=>{
