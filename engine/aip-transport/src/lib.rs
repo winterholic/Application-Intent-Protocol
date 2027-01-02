@@ -2832,6 +2832,12 @@ async fn serve_request(
         return reply(&mut w, &result.to_string()).await;
     }
     if sse || websocket {
+        // SEC-07: subscriptions and realtime endpoints do not honor delegation.
+        // They return before the ordinary request admission gate below, so refuse
+        // the header here instead of silently dropping the named subject.
+        if on_behalf_of.is_some() {
+            return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
+        }
         if !socketio && !runtime.infrastructure.realtime.enabled {
             return reply(&mut w, &err("WIRE.NOT_AVAILABLE", "실시간 전송이 비활성화됨")).await;
         }
@@ -3295,11 +3301,7 @@ async fn serve_request(
     {
         use spike_v3_write::delegation;
         let target: Option<(&str, String, String)> = if path == "/read" {
-            let q = &body["query"];
-            q["read"]
-                .as_str()
-                .or_else(|| q["aggregate"].as_str().and_then(|a| a.split_once('.').map(|x| x.0)))
-                .map(|r| ("read", r.to_string(), delegation::READ_OPERATION.to_string()))
+            durable::read_delegation_resource(&body["query"]).map(|r| ("read", r.to_string(), delegation::READ_OPERATION.to_string()))
         } else if path == "/extension" || write_extension {
             let name = if write_extension { body["request"]["extension"].as_str() } else { body["extension"].as_str() };
             name.and_then(|n| n.split_once('.')).map(|(r, e)| ("extension", r.to_string(), e.to_string()))

@@ -1,3 +1,4 @@
+use futures_util::{SinkExt, StreamExt};
 use aip_execution::events::Store as EventStore;
 use serde_json::json;
 use spike_v1_fixture::{digest, load_str, Form};
@@ -8,7 +9,14 @@ use spike_v6_transport::{
     infrastructure::Infrastructure,
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, ServerOptions, WorkerLang},
 };
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    net::SocketAddr,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
@@ -47,6 +55,7 @@ static SCHEMA_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 struct Auth {
     schema: String,
     iat: i64,
+    refuse_result: AtomicBool,
 }
 
 impl Authenticator for Auth {
@@ -55,6 +64,17 @@ impl Authenticator for Auth {
             let grant = DurablePrincipal { issuer: "test".into(), subject: token.into(), actor_id: 1, issued_at: self.iat, min_iat: 0 };
             self.verify_durable(&grant).await?;
             Session::new_durable(grant, self.iat + 600)
+        })
+    }
+    fn verify_session_for_result<'a>(
+        &'a self,
+        token: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Session, AuthError>> + Send + 'a>> {
+        Box::pin(async move {
+            if self.refuse_result.load(Ordering::SeqCst) {
+                return Err(AuthError::BadSignature);
+            }
+            self.verify_session(token).await
         })
     }
     fn verify_durable<'a>(
@@ -88,6 +108,9 @@ impl Drop for SchemaCleanup {
             runtime.block_on(async move {
                 if let Ok(db) = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await {
                     let _ = db.batch_execute(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE")).await;
+                    if let Ok(infra) = aip_execution::infrastructure_schema(&schema) {
+                        let _ = db.batch_execute(&format!("DROP SCHEMA IF EXISTS {infra} CASCADE")).await;
+                    }
                 }
             });
         });
@@ -150,7 +173,7 @@ async fn sse_and_websocket_replay_the_same_owner_scoped_event() {
     let owner = digest(&json!(["test", "owner", 1, 0]));
     EventStore::new(&schema).unwrap().publish(&mut db, &owner, "notifications", "event-1", json!({"message":"hello"})).await.unwrap();
     let fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
-    let auth = Arc::new(Auth { schema: schema.clone(), iat });
+    let auth = Arc::new(Auth { schema: schema.clone(), iat, refuse_result: AtomicBool::new(false) });
     let mut infrastructure = Infrastructure::default();
     infrastructure.realtime.max_lifetime = Duration::from_secs(5);
     let server = listen_with_infrastructure(
@@ -161,7 +184,7 @@ async fn sse_and_websocket_replay_the_same_owner_scoped_event() {
         Some(ReadExtensions { lang: WorkerLang::Node, dir: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/jobs").into() }),
         ServerOptions::default(),
         false,
-        auth,
+        auth.clone(),
         Some(DeploymentFence::new(schema.clone(), digest(&facts)).unwrap()),
         None,
         false,
@@ -174,6 +197,25 @@ async fn sse_and_websocket_replay_the_same_owner_scoped_event() {
     assert!(sse.contains("id: 1\n"), "{sse}");
     assert!(sse.contains("data: {\"message\":\"hello\"}"), "{sse}");
 
+    // A synthetic result-boundary provider refusal must stop the actual
+    // durable event replay, not advance or leak even the first event.
+    auth.refuse_result.store(true, Ordering::SeqCst);
+    let refused_sse = sse_event(server.address, &fingerprint, "0").await;
+    assert!(refused_sse.contains("event: error\n") && refused_sse.contains("WIRE.UNAUTHENTICATED"), "{refused_sse}");
+    assert!(!refused_sse.contains("id: 1"), "{refused_sse}");
+    let mut refused_request = format!("ws://{}/events/socket", server.address).into_client_request().unwrap();
+    refused_request.headers_mut().insert("authorization", "Bearer owner".parse().unwrap());
+    refused_request.headers_mut().insert("origin", format!("http://{}", server.address).parse().unwrap());
+    let (mut refused_socket, _) = tokio_tungstenite::connect_async(refused_request).await.unwrap();
+    refused_socket.send(tokio_tungstenite::tungstenite::Message::Text(subscription(&fingerprint, "0").into())).await.unwrap();
+    let refusal = tokio::time::timeout(Duration::from_secs(5), refused_socket.next()).await.unwrap().unwrap().unwrap().into_text().unwrap();
+    let refusal: serde_json::Value = serde_json::from_str(&refusal).unwrap();
+    assert_eq!(refusal, json!({"type":"error","code":"WIRE.UNAUTHENTICATED"}));
+    auth.refuse_result.store(false, Ordering::SeqCst);
+    // The refused attempts did not advance the caller's durable cursor.
+    let replay = sse_event(server.address, &fingerprint, "0").await;
+    assert!(replay.contains("id: 1\n"), "{replay}");
+
     let mut request = format!("ws://{}/events/socket", server.address).into_client_request().unwrap();
     request.headers_mut().insert("authorization", "Bearer owner".parse().unwrap());
     request.headers_mut().insert("origin", format!("http://{}", server.address).parse().unwrap());
@@ -183,7 +225,6 @@ async fn sse_and_websocket_replay_the_same_owner_scoped_event() {
         "the upgrade reply is traceable: {:?}",
         upgrade.headers()
     );
-    use futures_util::{SinkExt, StreamExt};
     websocket.send(tokio_tungstenite::tungstenite::Message::Text(subscription(&fingerprint, "0").into())).await.unwrap();
     let message = tokio::time::timeout(Duration::from_secs(5), websocket.next()).await.unwrap().unwrap().unwrap();
     let text = message.into_text().unwrap();

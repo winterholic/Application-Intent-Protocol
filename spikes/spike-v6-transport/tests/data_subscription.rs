@@ -11,7 +11,14 @@ use spike_v6_transport::{
     realtime::RealTimeOptions,
     server::{listen_with_infrastructure, DeploymentFence, ReadExtensions, Server, ServerOptions, WorkerLang},
 };
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    net::SocketAddr,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
@@ -29,6 +36,9 @@ impl Drop for SchemaCleanup {
             runtime.block_on(async move {
                 if let Ok(db) = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await {
                     let _ = db.batch_execute(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE")).await;
+                    if let Ok(infra) = aip_execution::infrastructure_schema(&schema) {
+                        let _ = db.batch_execute(&format!("DROP SCHEMA IF EXISTS {infra} CASCADE")).await;
+                    }
                 }
             });
         });
@@ -40,6 +50,13 @@ impl Drop for SchemaCleanup {
 struct Auth {
     schema: String,
     iat: i64,
+    // Result-boundary revocation and a deterministic pause before the second
+    // durable guard let the tests separate start admission from delivery.
+    refuse_result: AtomicBool,
+    guard_calls: AtomicUsize,
+    pause_guard_at: AtomicUsize,
+    guard_entered: tokio::sync::Notify,
+    guard_release: tokio::sync::Notify,
 }
 impl Authenticator for Auth {
     fn verify_session<'a>(&'a self, token: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Session, AuthError>> + Send + 'a>> {
@@ -54,6 +71,31 @@ impl Authenticator for Auth {
                 DurablePrincipal { issuer: "test".into(), subject: token.into(), actor_id: row.get(0), issued_at: self.iat, min_iat: row.get(1) };
             self.verify_durable(&grant).await?;
             Session::new_durable(grant, self.iat + 600)
+        })
+    }
+    fn verify_session_for_result<'a>(
+        &'a self,
+        token: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Session, AuthError>> + Send + 'a>> {
+        Box::pin(async move {
+            if self.refuse_result.load(Ordering::SeqCst) {
+                return Err(AuthError::BadSignature);
+            }
+            self.verify_session(token).await
+        })
+    }
+    fn verify_durable_in<'a>(
+        &'a self,
+        grant: &'a DurablePrincipal,
+        _tx: &'a tokio_postgres::Transaction<'_>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AuthError>> + Send + 'a>> {
+        Box::pin(async move {
+            let call = self.guard_calls.fetch_add(1, Ordering::SeqCst) + 1;
+            if self.pause_guard_at.load(Ordering::SeqCst) == call {
+                self.guard_entered.notify_one();
+                self.guard_release.notified().await;
+            }
+            self.verify_durable(grant).await
         })
     }
     fn verify_durable<'a>(
@@ -107,7 +149,16 @@ async fn fixture_of(definition: &str) -> Fixture {
     .expect("seed");
     let iat = db.query_one("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint", &[]).await.expect("clock").get(0);
     let fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
-    Fixture { auth: Arc::new(Auth { schema: schema.clone(), iat }), schema, db, facts, fingerprint, _cleanup: cleanup }
+    let auth = Arc::new(Auth {
+        schema: schema.clone(),
+        iat,
+        refuse_result: AtomicBool::new(false),
+        guard_calls: AtomicUsize::new(0),
+        pause_guard_at: AtomicUsize::new(0),
+        guard_entered: tokio::sync::Notify::new(),
+        guard_release: tokio::sync::Notify::new(),
+    });
+    Fixture { auth, schema, db, facts, fingerprint, _cleanup: cleanup }
 }
 
 async fn start(fixture: &Fixture, query_poll_interval: Duration) -> Server {
@@ -116,6 +167,10 @@ async fn start(fixture: &Fixture, query_poll_interval: Duration) -> Server {
 
 async fn start_with(fixture: &Fixture, query_poll_interval: Duration, extensions: Option<ReadExtensions>) -> Server {
     let realtime = RealTimeOptions { query_poll_interval, ..RealTimeOptions::default() };
+    start_with_options(fixture, realtime, extensions).await
+}
+
+async fn start_with_options(fixture: &Fixture, realtime: RealTimeOptions, extensions: Option<ReadExtensions>) -> Server {
     listen_with_infrastructure(
         fixture.facts.clone(),
         IdWire::SafeNumber,
@@ -135,12 +190,17 @@ async fn start_with(fixture: &Fixture, query_poll_interval: Duration, extensions
 }
 
 async fn post(addr: SocketAddr, path: &str, fingerprint: &str, token: &str, body: Value) -> Value {
+    post_with_subject(addr, path, fingerprint, token, None, body).await
+}
+
+async fn post_with_subject(addr: SocketAddr, path: &str, fingerprint: &str, token: &str, subject: Option<&str>, body: Value) -> Value {
     let mut stream = TcpStream::connect(addr).await.expect("connect");
     let body = body.to_string();
+    let delegation = subject.map(|subject| format!("x-aip-on-behalf-of: {subject}\r\n")).unwrap_or_default();
     stream
         .write_all(
             format!(
-                "POST {path} HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer {token}\r\nx-aip-contract: {fingerprint}\r\ncontent-length: {}\r\n\r\n{body}",
+                "POST {path} HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer {token}\r\nx-aip-contract: {fingerprint}\r\n{delegation}content-length: {}\r\n\r\n{body}",
                 body.len()
             )
             .as_bytes(),
@@ -169,12 +229,17 @@ struct Sse {
 impl Sse {
     /// `Err` is the JSON reply of a request the server refused before it opened a stream.
     async fn open(addr: SocketAddr, token: &str, subscription: Value) -> Result<Self, Value> {
+        Self::open_with_subject(addr, token, None, subscription).await
+    }
+
+    async fn open_with_subject(addr: SocketAddr, token: &str, subject: Option<&str>, subscription: Value) -> Result<Self, Value> {
         let mut socket = TcpStream::connect(addr).await.expect("connect");
         let body = subscription.to_string();
+        let delegation = subject.map(|subject| format!("x-aip-on-behalf-of: {subject}\r\n")).unwrap_or_default();
         socket
             .write_all(
                 format!(
-                    "POST /events/subscribe HTTP/1.1\r\nhost: {addr}\r\nauthorization: Bearer {token}\r\naccept: text/event-stream\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+                    "POST /events/subscribe HTTP/1.1\r\nhost: {addr}\r\nauthorization: Bearer {token}\r\n{delegation}accept: text/event-stream\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
                     body.len()
                 )
                 .as_bytes(),
@@ -229,8 +294,9 @@ async fn next_frame(
     socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
     within: Duration,
 ) -> Option<Value> {
+    let deadline = tokio::time::Instant::now() + within;
     loop {
-        match tokio::time::timeout(within, socket.next()).await {
+        match tokio::time::timeout_at(deadline, socket.next()).await {
             Ok(Some(Ok(Message::Text(text)))) => return Some(serde_json::from_str::<Value>(&text).expect("json frame")),
             Ok(Some(Ok(_))) => continue,
             _ => return None,
@@ -370,5 +436,223 @@ async fn a_write_made_by_a_durable_job_wakes_a_subscription_too() {
         }
     }
     assert_eq!(last, json!([{"id":11,"paid":true},{"id":12,"paid":true}]), "the job's transitions reached the subscriber");
+    server.shutdown().await.expect("shutdown");
+}
+
+type QuerySocket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>;
+
+fn ws_request(addr: SocketAddr) -> tokio_tungstenite::tungstenite::handshake::client::Request {
+    let mut request = format!("ws://{addr}/events/socket").into_client_request().expect("request");
+    request.headers_mut().insert("authorization", "Bearer owner".parse().expect("header"));
+    request.headers_mut().insert("origin", format!("http://{addr}").parse().expect("header"));
+    request
+}
+
+fn query_subscription(f: &Fixture) -> Value {
+    json!({"query":query(),"contractFingerprint":f.fingerprint})
+}
+
+async fn open_query_ws(addr: SocketAddr, f: &Fixture) -> QuerySocket {
+    let (mut socket, _) = tokio_tungstenite::connect_async(ws_request(addr)).await.expect("upgrade");
+    socket.send(Message::Text(query_subscription(f).to_string().into())).await.expect("subscribe");
+    socket
+}
+
+fn assert_sse_error(frame: Option<(String, Value)>, code: &str) {
+    let (event, data) = frame.expect("an error arrived");
+    assert_eq!((event.as_str(), data["code"].as_str()), ("error", Some(code)), "{data}");
+    assert!(data.get("rows").is_none(), "{data}");
+}
+
+fn assert_ws_error(frame: Option<Value>, code: &str) {
+    let data = frame.expect("an error arrived");
+    assert_eq!((data["type"].as_str(), data["code"].as_str()), (Some("error"), Some(code)), "{data}");
+    assert!(data.get("payload").is_none(), "{data}");
+}
+
+async fn delegation_tables(f: &Fixture) -> spike_v3_write::delegation::DelegationTables {
+    use spike_v3_write::delegation;
+    let infra = aip_execution::infrastructure_schema(&f.schema).expect("infra schema");
+    f.db
+        .batch_execute(&format!(
+            "CREATE SCHEMA IF NOT EXISTS {infra}; {}; {}",
+            spike_v3_write::audit_ddl(&infra),
+            delegation::delegation_ddl(&infra)
+        ))
+        .await
+        .expect("operator provisions the delegation tables");
+    delegation::DelegationTables {
+        grants: format!("{infra}.aip_delegations"),
+        required: format!("{infra}.aip_delegation_required"),
+        owner: Some(format!("{infra}.aip_delegation_owner")),
+    }
+}
+
+/// This is the existing defensive direct read check against the operator-owned
+/// table; the public `delegation require` command still only accepts
+/// transitions/$create. Do not mistake this fixture for a new supported CLI
+/// read-delegation-only declaration.
+async fn set_read_marker(f: &Fixture, tables: &spike_v3_write::delegation::DelegationTables, required: bool) {
+    let sql = if required {
+        format!("INSERT INTO {}(resource,operation) VALUES('Order','$read') ON CONFLICT DO NOTHING", tables.required)
+    } else {
+        format!("DELETE FROM {} WHERE resource='Order' AND operation='$read'", tables.required)
+    };
+    f.db.batch_execute(&sql).await.expect("fixture marker");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn realtime_refuses_delegation_headers_even_for_a_valid_direct_read_grant_and_keeps_unattributed_reads() {
+    use spike_v3_write::delegation;
+    let _lock = SCHEMA_LOCK.lock().await;
+    let f = fixture().await;
+    let tables = delegation_tables(&f).await;
+    delegation::create_grant(
+        &f.db,
+        &tables,
+        &delegation::NewGrant {
+            grantee_actor: 1,
+            subject: "2",
+            audience: "read",
+            resource: "Order",
+            operation: delegation::READ_OPERATION,
+            valid_for_secs: 60,
+            not_before_in_secs: 0,
+            created_by: "test-operator",
+        },
+    )
+    .await
+    .expect("operator-issued grant");
+    let server = start(&f, Duration::from_millis(200)).await;
+    let addr = server.address;
+    let direct = post_with_subject(addr, "/read", &f.fingerprint, "owner", Some("2"), json!({"query":query()})).await;
+    assert_eq!(direct["ok"], true, "{direct}");
+    let expected = json!([{"id":11,"paid":false},{"id":12,"paid":false}]);
+    assert_eq!(direct["rows"], expected, "a grant does not impersonate the subject");
+
+    let refused = match Sse::open_with_subject(addr, "owner", Some("2"), query_subscription(&f)).await {
+        Err(value) => value,
+        Ok(_) => panic!("a named delegation subject must not be silently dropped by SSE"),
+    };
+    assert_eq!(refused["code"], "WIRE.FORBIDDEN");
+
+    let mut request = ws_request(addr);
+    request.headers_mut().insert("x-aip-on-behalf-of", "2".parse().expect("header"));
+    match tokio_tungstenite::connect_async(request).await {
+        Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
+            let body: Value = serde_json::from_slice(response.body().as_deref().expect("JSON refusal")).expect("JSON");
+            assert_eq!(body["code"], "WIRE.FORBIDDEN", "{body}");
+        }
+        _ => panic!("a named delegation subject must be refused before WebSocket upgrade"),
+    }
+
+    // The same request without a delegation header remains a normal read.
+    let mut sse = Sse::open(addr, "owner", query_subscription(&f)).await.expect("SSE");
+    assert_eq!(rows(&sse.next(Duration::from_secs(5)).await), ("snapshot".into(), expected.clone()));
+    let mut socket = open_query_ws(addr, &f).await;
+    let first = next_frame(&mut socket, Duration::from_secs(5)).await.expect("snapshot");
+    assert_eq!(first["payload"]["rows"], expected);
+
+    // An already-present direct-read guard cannot be bypassed by switching
+    // transports, including on a connection admitted before the marker.
+    set_read_marker(&f, &tables, true).await;
+    let refused = post(addr, "/read", &f.fingerprint, "owner", json!({"query":query()})).await;
+    assert_eq!(refused["code"], "WIRE.FORBIDDEN", "{refused}");
+    assert_sse_error(sse.next(Duration::from_secs(5)).await, "WIRE.FORBIDDEN");
+    assert_ws_error(next_frame(&mut socket, Duration::from_secs(5)).await, "WIRE.FORBIDDEN");
+    assert!(sse.next(Duration::from_secs(1)).await.is_none());
+    assert!(next_frame(&mut socket, Duration::from_secs(1)).await.is_none());
+
+    let mut new_sse = Sse::open(addr, "owner", query_subscription(&f)).await.expect("SSE");
+    assert_sse_error(new_sse.next(Duration::from_secs(5)).await, "WIRE.FORBIDDEN");
+    let mut new_socket = open_query_ws(addr, &f).await;
+    assert_ws_error(next_frame(&mut new_socket, Duration::from_secs(5)).await, "WIRE.FORBIDDEN");
+    server.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_operator_marker_added_between_query_execution_and_delivery_refuses_the_snapshot() {
+    let _lock = SCHEMA_LOCK.lock().await;
+    let f = fixture().await;
+    let tables = delegation_tables(&f).await;
+    let server = start(&f, Duration::from_secs(30)).await;
+    let addr = server.address;
+    for websocket in [false, true] {
+        // Only this connection polls. Its second durable guard runs after
+        // the business SQL and before the computed snapshot can leave.
+        f.auth.pause_guard_at.store(f.auth.guard_calls.load(Ordering::SeqCst) + 2, Ordering::SeqCst);
+        if websocket {
+            let mut socket = open_query_ws(addr, &f).await;
+            tokio::time::timeout(Duration::from_secs(5), f.auth.guard_entered.notified()).await.expect("post-read guard");
+            set_read_marker(&f, &tables, true).await;
+            f.auth.guard_release.notify_one();
+            assert_ws_error(next_frame(&mut socket, Duration::from_secs(5)).await, "WIRE.FORBIDDEN");
+        } else {
+            let mut sse = Sse::open(addr, "owner", query_subscription(&f)).await.expect("SSE");
+            tokio::time::timeout(Duration::from_secs(5), f.auth.guard_entered.notified()).await.expect("post-read guard");
+            set_read_marker(&f, &tables, true).await;
+            f.auth.guard_release.notify_one();
+            assert_sse_error(sse.next(Duration::from_secs(5)).await, "WIRE.FORBIDDEN");
+        }
+        set_read_marker(&f, &tables, false).await;
+    }
+    server.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn result_boundary_auth_refusal_stops_sse_and_websocket_before_changed_rows_leave() {
+    let _lock = SCHEMA_LOCK.lock().await;
+    let f = fixture().await;
+    let server = start(&f, Duration::from_secs(30)).await;
+    let addr = server.address;
+    let mut sse = Sse::open(addr, "owner", query_subscription(&f)).await.expect("SSE");
+    let mut socket = open_query_ws(addr, &f).await;
+    assert_eq!(rows(&sse.next(Duration::from_secs(5)).await).0, "snapshot");
+    assert_eq!(next_frame(&mut socket, Duration::from_secs(5)).await.expect("snapshot")["payload"]["type"], "snapshot");
+
+    // Synthetic provider leaves start/durable lookup successful while refusing
+    // the result check. The database read and write still execute for real.
+    f.auth.refuse_result.store(true, Ordering::SeqCst);
+    let applied = pay(addr, &f.fingerprint, "owner", 11, "result-boundary").await;
+    assert_eq!(applied["changed"], json!([11]), "{applied}");
+    let direct = post(addr, "/read", &f.fingerprint, "owner", json!({"query":query()})).await;
+    assert_eq!(direct["code"], "WIRE.UNAUTHENTICATED", "{direct}");
+    assert_sse_error(sse.next(Duration::from_secs(5)).await, "WIRE.UNAUTHENTICATED");
+    assert_ws_error(next_frame(&mut socket, Duration::from_secs(5)).await, "WIRE.UNAUTHENTICATED");
+    server.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn repeated_heartbeats_do_not_lose_a_commit_wake_in_either_transport() {
+    let _lock = SCHEMA_LOCK.lock().await;
+    let f = fixture().await;
+    let options = RealTimeOptions {
+        heartbeat_interval: Duration::from_millis(40),
+        poll_interval: Duration::from_millis(20),
+        query_poll_interval: Duration::from_secs(30),
+        ..RealTimeOptions::default()
+    };
+    let server = start_with_options(&f, options, None).await;
+    let addr = server.address;
+    let mut sse = Sse::open(addr, "owner", query_subscription(&f)).await.expect("SSE");
+    let mut socket = open_query_ws(addr, &f).await;
+    let (first_sse, first_ws) = tokio::join!(sse.next(Duration::from_secs(5)), next_frame(&mut socket, Duration::from_secs(5)));
+    assert_eq!(rows(&first_sse).0, "snapshot");
+    assert_eq!(first_ws.expect("snapshot")["payload"]["type"], "snapshot");
+
+    // The socket keeps answering pings while the real write is underway.
+    // Heartbeats are shorter than the 100 ms debounce; the 30 s safety poll
+    // cannot explain either changed frame within this deadline.
+    let (applied, changed_sse, changed_ws) = tokio::join!(
+        pay(addr, &f.fingerprint, "owner", 12, "heartbeat-wake"),
+        sse.next(Duration::from_secs(5)),
+        next_frame(&mut socket, Duration::from_secs(5))
+    );
+    assert_eq!(applied["changed"], json!([12]), "{applied}");
+    let expected = json!([{"id":11,"paid":false},{"id":12,"paid":true}]);
+    assert_eq!(rows(&changed_sse), ("changed".into(), expected.clone()));
+    let changed_ws = changed_ws.expect("a signal, not the safety poll");
+    assert_eq!(changed_ws["payload"]["type"], "changed");
+    assert_eq!(changed_ws["payload"]["rows"], expected);
     server.shutdown().await.expect("shutdown");
 }
