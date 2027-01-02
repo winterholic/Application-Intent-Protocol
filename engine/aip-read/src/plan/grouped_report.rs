@@ -331,4 +331,31 @@ resource Metric {
             assert_eq!(plan_read_in(Dialect::Postgres, &full, &invalid, &caller, wire).err().unwrap().code, "WIRE.FILTER_NOT_ALLOWED");
         }
     }
+    #[test]
+    fn filtered_report_rejects_nonpublic_fact_mutations_before_scalar_compilation() {
+        let full = spike_v1_fixture::load_str(SOURCE, spike_v1_fixture::Form::A).unwrap().execution;
+        let caller = Caller { actor_id: None, now: "2026-01-01T00:00:00Z".into() };
+        let query = json!({"read":"Metric","report":true,"filter":[{"field":"status","op":"eq","value":"ready"}]});
+        let mut hidden = full.clone();
+        hidden["resources"]["Metric"]["exposeRead"]["select"].as_object_mut().unwrap().remove("status");
+        let mut guarded = full.clone();
+        let guard = full["resources"]["Metric"]["rowRead"].clone();
+        assert!(!guard.is_null());
+        guarded["resources"]["Metric"]["fieldRead"]["status"] = guard;
+        let mut encrypted = full.clone();
+        encrypted["resources"]["Metric"]["fields"]["status"]["encrypted"] = json!({"lookup":"eq"});
+        for wire in [IdWire::DecimalString, IdWire::SafeNumber] {
+            assert!(plan_read_in(Dialect::Postgres, &full, &query, &caller, wire).is_ok());
+            for (facts, expected) in [
+                (&hidden, "WIRE.FIELD_NOT_EXPOSED"),
+                (&guarded, "WIRE.FIELD_NOT_EXPOSED"),
+                (&encrypted, "WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE"),
+            ] {
+                assert_eq!(facts["resources"]["Metric"]["exposeRead"]["report"]["filter"], full["resources"]["Metric"]["exposeRead"]["report"]["filter"]);
+                assert_eq!(facts["resources"]["Metric"]["exposeRead"]["filter"], full["resources"]["Metric"]["exposeRead"]["filter"]);
+                assert_eq!(plan_read_in(Dialect::Postgres, facts, &query, &caller, wire).err().unwrap().code, expected);
+            }
+        }
+    }
+
 }
