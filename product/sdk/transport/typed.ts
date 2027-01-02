@@ -237,7 +237,7 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
     invalidateMutationReceipt: () => client.cache.invalidate(),
     /** Grouped report over server-declared dimensions and measures. */
     async report<R extends ReportRoot<C>>(resource: R, options: ReportOptions<C, R> = {} as ReportOptions<C, R>): Promise<ReadEnvelope<ReportRow<C, R>>> {
-      const descriptor = descriptors && Object.hasOwn(descriptors, resource) ? descriptors[resource].report : undefined;
+      const descriptor: ReportDescription | undefined = descriptors && Object.hasOwn(descriptors, resource) ? descriptors[resource].report : undefined;
       if (!descriptor) throw Object.assign(new Error("Report is not declared; regenerate the binding"), {code:"WIRE.NOT_EXPOSED"});
       const allowedFilters = descriptor.definition?.filter;
       const permitsFilter = Array.isArray(allowedFilters) && allowedFilters.length > 0;
