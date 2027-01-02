@@ -1427,6 +1427,7 @@ impl MysqlJobs {
             })).await;
             if let Err(code) = route_result {
                 spike_v6_transport::log_line!("{}", json!({"event":"outbox_route_failed","topic":handler.topic,"code":code}));
+                spike_v6_transport::relational_jobs::observe_outbox_route_failure(&handler.topic, code);
             }
             spike_v6_transport::relational_jobs::remember_route_failure(&mut first_error, route_result);
         }

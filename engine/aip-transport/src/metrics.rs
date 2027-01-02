@@ -39,6 +39,17 @@ pub(crate) fn file_scan_observer() -> aip_execution::file_scan::Observer {
     })
 }
 
+/// Outbox routes that could not turn their rows into jobs in a relay tick, by configured topic (operator-defined, so bounded) and
+/// the server's own error code. A topic whose row keeps failing stops advancing until the operator fixes the cause, so an alert on
+/// an increasing count is the early signal; `aip service outbox-status` shows what is waiting.
+static OUTBOX_ROUTE_FAILURES: Mutex<BTreeMap<(String, String), u64>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn observe_outbox_route_failure(topic: &str, code: &str) {
+    if let Ok(mut counts) = OUTBOX_ROUTE_FAILURES.lock() {
+        count_bounded(&mut counts, (sanitize_label(topic), code_label(Some(code))), ("overflow".to_owned(), "unknown".to_owned()));
+    }
+}
+
 const WEBHOOK_OUTBOUND_OUTCOMES: [&str; 3] = ["delivered", "failed", "unknown"];
 static WEBHOOK_OUTBOUND: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 
@@ -347,6 +358,12 @@ pub(crate) fn render() -> String {
             out.push_str(&format!("aip_webhook_inbound_total{{webhook=\"{webhook}\",outcome=\"{outcome}\"}} {count}\n"));
         }
     }
+    out.push_str("# HELP aip_outbox_route_failures_total Relay ticks in which an outbox topic could not turn its rows into jobs, by configured topic and AIP error code. A topic with a failing row does not advance until the cause is fixed.\n# TYPE aip_outbox_route_failures_total counter\n");
+    if let Ok(counts) = OUTBOX_ROUTE_FAILURES.lock() {
+        for ((topic, code), count) in counts.iter() {
+            out.push_str(&format!("aip_outbox_route_failures_total{{topic=\"{topic}\",code=\"{code}\"}} {count}\n"));
+        }
+    }
     out.push_str("# HELP aip_webhook_outbound_total Outbound webhook delivery attempts: delivered, failed (known refusal) or unknown (lost answer).\n# TYPE aip_webhook_outbound_total counter\n");
     for (name, count) in WEBHOOK_OUTBOUND_OUTCOMES.iter().zip(&WEBHOOK_OUTBOUND) {
         out.push_str(&format!("aip_webhook_outbound_total{{outcome=\"{name}\"}} {}\n", count.load(Ordering::Relaxed)));
@@ -494,6 +511,18 @@ mod tests {
         assert!(text.contains("aip_webhook_inbound_total{webhook=\"orders\",outcome=\"secret_previous\"}"));
         assert!(text.contains("aip_webhook_outbound_total{outcome=\"unknown\"}"));
         assert!(!text.contains("subscriber.example") && !text.contains("evil\""), "no free text becomes a label");
+    }
+
+    #[test]
+    fn outbox_route_failures_are_counted_per_configured_topic_with_a_known_code_only() {
+        observe_outbox_route_failure("order.paid", "WIRE.DB_UNAVAILABLE");
+        observe_outbox_route_failure("order.paid", "WIRE.DB_UNAVAILABLE");
+        observe_outbox_route_failure("bad\"topic{}\n", "not a code");
+        let text = render();
+        assert!(text.contains("# TYPE aip_outbox_route_failures_total counter"), "{text}");
+        assert!(text.contains("aip_outbox_route_failures_total{topic=\"order.paid\",code=\"WIRE.DB_UNAVAILABLE\"} 2\n"), "{text}");
+        assert!(text.contains("aip_outbox_route_failures_total{topic=\"badtopic\",code=\"unknown\"} 1\n"), "{text}");
+        assert!(!text.contains("not a code") && !text.contains("bad\"topic"), "no free text becomes a label");
     }
 
     #[test]

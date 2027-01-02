@@ -112,6 +112,10 @@ async fn jobs_present(conn: &mut Conn, schema: &str) -> Result<(), Value> {
 pub(crate) async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
     match command {
         Jobs::Effects { command } => effects(config, command).await,
+        // The MySQL journal has no read-only waiting-row view yet; refuse instead of reporting something unverified.
+        Jobs::Outbox { .. } => {
+            Err(error("OUTBOX_UNSUPPORTED", "MySQL 배포에서는 jobs outbox를 아직 지원하지 않음; 지표 aip_outbox_route_failures_total을 쓴다"))
+        }
         Jobs::Retry { id } => retry(config, id).await,
         Jobs::List { state, operation, limit } => list(config, state, operation, limit).await,
         // Saga compensation has no MySQL twin yet (the catalog refuses the declaration there).

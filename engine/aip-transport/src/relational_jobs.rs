@@ -703,6 +703,11 @@ pub fn sweep_order<T>(items: &[T], start: usize) -> impl Iterator<Item = &T> {
 
 /// Preserve a failed sweep observation without stopping independent routes.
 /// A later success cannot erase an earlier failure.
+/// One outbox route that failed in a relay tick (both adapters): counted per configured topic for `aip_outbox_route_failures_total`.
+pub fn observe_outbox_route_failure(topic: &str, code: &str) {
+    crate::metrics::observe_outbox_route_failure(topic, code);
+}
+
 pub fn remember_route_failure(first_error: &mut Option<&'static str>, result: Result<(), &'static str>) {
     if let Err(code) = result {
         first_error.get_or_insert(code);

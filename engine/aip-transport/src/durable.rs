@@ -933,6 +933,7 @@ async fn relay_outbox(rt: &Runtime, facts: &Value, wire: IdWire, start: usize) -
         })).await;
         if let Err(code) = route_result {
             crate::log_line!("{}", json!({"event":"outbox_route_failed","topic":handler.topic,"code":code}));
+            crate::relational_jobs::observe_outbox_route_failure(&handler.topic, code);
         }
         crate::relational_jobs::remember_route_failure(&mut first_error, route_result);
     }

@@ -16,6 +16,7 @@ mod principal_links;
 mod infrastructure;
 mod oauth_cli;
 mod objects_cli;
+mod outbox_status;
 mod preflight;
 mod privacy_cli;
 mod rag;
@@ -861,6 +862,12 @@ pub enum Jobs {
     Compensation {
         #[command(subcommand)]
         command: Compensation,
+    },
+    /// Read-only: per outbox topic, the rows still waiting and the age of the oldest; a topic whose oldest row waited too long is
+    /// `stalled` (a row whose job cannot be accepted blocks its topic). Changes nothing.
+    Outbox {
+        #[arg(long, default_value_t = outbox_status::DEFAULT_STALLED_AFTER_SECONDS)]
+        stalled_after_seconds: i64,
     },
 }
 
@@ -3360,6 +3367,9 @@ async fn run_command(command: Command) -> Result<Value, Value> {
         Command::Jobs { config, command } if mysql_selected(&config)? => mysql_effects::jobs(configuration_for_runtime(&config)?, command).await,
         Command::Jobs { config, command: Jobs::Effects { command } } => job_effects(configuration(&config)?, command).await,
         Command::Jobs { config, command: Jobs::Compensation { command } } => compensation_cli::run(configuration(&config)?, command).await,
+        Command::Jobs { config, command: Jobs::Outbox { stalled_after_seconds } } => {
+            outbox_status::run(configuration(&config)?, stalled_after_seconds).await
+        }
         Command::Jobs { config, command } => jobs(configuration(&config)?, command).await,
         Command::Audit { config, command } => audit(configuration(&config)?, command).await,
         Command::Delegation { config, command } => delegation::run(configuration(&config)?, command).await,
@@ -3739,6 +3749,7 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                 json!({"ok":true,"jobs":out})
             }
             Jobs::Effects { .. } | Jobs::Compensation { .. } => return Err(error("JOBS_FAILED", "effects·compensation 명령은 별도 경로로 처리됨")),
+            Jobs::Outbox { .. } => return Err(error("JOBS_FAILED", "outbox 명령은 별도 경로로 처리됨")),
             Jobs::Retry { id } => {
                 // Separate caller validation from database failures. A failed
                 // row lock or redrive statement is not an invalid UUID.
