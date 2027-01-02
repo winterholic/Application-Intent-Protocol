@@ -1,0 +1,19 @@
+# Recycling activity — live reporting and correction slice (S08-adjacent)
+
+This is an independently authored native PostgreSQL AIP application slice, not the full public S08 pilot. It makes a real live group-by report of weights, then evolves that report and an atomic correction transaction using current grammar. It deliberately does not invent client-side materialization, timezone algorithms, or external worker/gateway glue to make an incomplete capability appear complete.
+
+| Phase | Declared behavior | Nonblank declaration LOC | Native request glue LOC |
+| --- | --- | ---: | ---: |
+| initial | Positive ingests, stable unique natural code, immediate native station counts and sums | 16 | 4 |
+| change1 | Explicit opt-in direct Time half-open range filter before grouping | 17 | 8 |
+| change2 | Signed correction, declared zero/range refusal, append-only unique correction receipt, unchanged original identity and counts | 35 | 12 |
+
+`reportSum` returns exact integer-weight sums as Decimal scale-zero **strings**, not floating-point approximations. A zero-weight corrected original remains an original record for count. The correction updates existing grams and creates the receipt in one native transition, under the owner's existing policy. Duplicate receipt code and invalid corrections must roll back the whole write. Test SQL is read-only after actor fixture setup; request glue does not compute sums, group dates, check ownership, implement replay, or update rows.
+
+The full S08 requirements include an initially empty materialized snapshot before explicit refresh, a named IANA business timezone after change1, and a configurable refresh-on-read cutoff measured from the last committed refresh after change2. Current native report is live and only has UTC buckets. This example intentionally observes the first ingest immediately and uses caller-provided UTC range boundaries, not a named-timezone conversion. No materialized/scheduled snapshot, named-zone calendar computation, atomic refresh-on-read or interval policy is claimed. These are distinct product-expression gaps, not externally implemented requirements. The exact external HTTP contract and caller-assigned IDs are likewise not implemented.
+
+```sh
+AIP_BIN=/absolute/aip AIP_TEST_DATABASE_URL=... node --test product/tests/manual/public-s08-live-dashboard-native.test.mjs
+```
+
+Both generated SDK languages and wire modes, actual native write/read, exact SQL oracle, duplicate/replay, refusal/ownership, concurrent correction and restart are proposed in the manual test. Each phase initializes independently. Actual execution: NOT_RUN. No official benchmark score, comparator, hidden corpus, complete S08 acceptance, provider support, or release evidence is asserted.

@@ -1,0 +1,17 @@
+actor WeightCollector
+resource WeightCollector { fields { id: Id } rows read when true }
+resource WeightEntry {
+ fields { id: Id; code: Text(1..40); owner: WeightCollector default actor; station: Text(1..40); occurred: Time; grams: Int(0..1000000) }
+ unique code
+ rows read when actor != null
+ expose create { allow owner = actor and grams > 0; fields code,owner,station,occurred,grams }
+ expose read {
+  select id,code,station,occurred,grams
+  filter code.eq,occurred.gte,occurred.lt
+  sort id
+  report station.value
+  reportSum grams
+  reportFilter occurred.gte,occurred.lt
+  budget { rows 30; depth 1; cost 2000; deadline 2s }
+ }
+}

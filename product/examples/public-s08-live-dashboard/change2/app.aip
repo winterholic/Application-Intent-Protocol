@@ -1,0 +1,35 @@
+actor WeightCollector
+error ZERO_CORRECTION "A correction must change the weight"
+error WEIGHT_RANGE "The corrected weight must remain within the declared range"
+resource WeightCollector { fields { id: Id } rows read when true }
+resource WeightEntry {
+ fields { id: Id; code: Text(1..40); owner: WeightCollector default actor; station: Text(1..40); occurred: Time; grams: Int(0..1000000) }
+ unique code
+ rows read when actor != null
+ expose create { allow owner = actor and grams > 0; fields code,owner,station,occurred,grams }
+ transition correct {
+  input { correctionCode: Text(1..40); delta: Int(-1000000..1000000) }
+  from true
+  allow owner = actor
+  require input.delta != 0 else ZERO_CORRECTION
+  require grams + input.delta >= 0 and grams + input.delta <= 1000000 else WEIGHT_RANGE
+  to grams = grams + input.delta
+  create WeightCorrection { entry = this.id; code = input.correctionCode; delta = input.delta }
+ }
+ expose apply correct { target id; bulk maxRows 1 }
+ expose read {
+  select id,code,station,occurred,grams
+  filter code.eq,occurred.gte,occurred.lt
+  sort id
+  report station.value
+  reportSum grams
+  reportFilter occurred.gte,occurred.lt
+  budget { rows 30; depth 1; cost 2000; deadline 2s }
+ }
+}
+resource WeightCorrection {
+ fields { id: Id; entry: WeightEntry; code: Text(1..40); delta: Int(-1000000..1000000) }
+ unique code
+ rows read when entry.owner = actor
+ expose read { select id,entry,code,delta; refIds entry; filter entry.eq; sort id; budget { rows 60; depth 1; cost 1500; deadline 2s } }
+}
