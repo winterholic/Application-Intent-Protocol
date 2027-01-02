@@ -58,3 +58,11 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 Refresh actual main and compare exact source branch/current checklist before editing. Reapply only feature deltas, not older whole files; shared service/lib and transport/infrastructure, SDK generics and verification selectors require exact coordinated hunks. Use one pinned retained build and grouped focused native/SDK/DB verification, not repeated installations or redundant evidence. Commit/push meaningful checkpoints; safely integrate verified non-conflicting changes into main without history rewrite. Preserve all existing public/security/compatibility and release boundaries. No new public auth trust/storage decision assumed. Additional key open areas: native stored Int64/Float and structural values (explicit compatibility decisions), first-party auth lifecycle, shared default/policy/reusable workflow, remaining HTTP/file/cache/RT, cleanup/architecture, independent comparative benchmarks and full RC. Each package reports real product capability and actual acceptance, not number of commits or tests.
 
 Current source-only third packages require actual verification. Main remains **RELEASE_BLOCKED**, no publication/production action.
+
+## Local Claude packages (2027-01-02, owner: local Claude agent)
+
+Separate from the packages above. Rows are claims on scope; check recent main before touching the listed files.
+
+| Package | Standards | Base SHA | Main files (new files preferred) | State |
+| --- | --- | --- | --- | --- |
+| CL-AUTH built-in accounts, sessions, API keys on PostgreSQL | AUTH-01..05, SEC-02, DEFAULT-01/03 | cfc63116 | new `crates/aip-migrate/src/pg_accounts*.rs`, new `crates/aip-service/src/pg_accounts*.rs`, new `crates/aip-auth/src/api_keys.rs`; small hunks in `aip-service` config/preflight/serve, `effective_config`, CLI | IN_PROGRESS; [founder decision](evidence/AUTH-founder-decision-first-party-accounts-2027-01-02.md) |
