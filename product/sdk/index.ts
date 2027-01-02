@@ -100,8 +100,8 @@ export type {
   ObjectMethod, SignedObject, SignedPart, SseEvent,
 } from "./transport/infrastructure.ts";
 export { WriteUnsettled, ScopeConflict } from "./transport/transport.ts";
-export { ruleRefusal } from "./transport/request-id.ts";
-export type { RuleRefusal } from "./transport/request-id.ts";
+export { ruleRefusal, bulkFailures } from "./transport/request-id.ts";
+export type { RuleRefusal, BulkFailure } from "./transport/request-id.ts";
 export { ScopeChanged } from "./engine/cache.ts";
 export type { EnqueueOptions, EventPage, FileMetadata, JobReceipt, JobRejection, JobResult, JobStatus, RetrievedFile } from "./transport/jobs.ts";
 export type {

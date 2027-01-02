@@ -23,7 +23,7 @@ import warnings
 from typing import Any, Callable, Generator, Iterator, Literal, Mapping, NoReturn, Optional, Protocol, Sequence, TypedDict, Union, cast
 
 __all__ = [
-    "connect", "Client", "AipError", "ExtensionRejected", "RuleRefused", "WriteUnsettled", "ScopeConflict", "extension_rejection", "rule_refusal", "validate_operation_output", "PROTOCOL",
+    "connect", "Client", "AipError", "ExtensionRejected", "RuleRefused", "WriteUnsettled", "ScopeConflict", "extension_rejection", "rule_refusal", "bulk_failures", "BulkFailure", "validate_operation_output", "PROTOCOL",
     "SDK_IDENTITY", "created", "AipProtocolWarning", "connect_compatibility_reads", "CompatibilityReadClient", "connect_compatibility", "CompatibilityClient",
     "ReadWebSocketAdapter", "ReadWebSocketFactory", "EventReconnectPolicy", "EventResumeError",
     "OperationStream", "AsyncOperationStream", "validate_declarations", "DECLARATIONS_VERSION",
@@ -186,6 +186,35 @@ def rule_refusal(result: Any) -> Optional[RuleRefused]:
     return None if found is None else RuleRefused(*found)
 
 
+_MAX_BULK_FAILURES = 10_000
+
+
+def bulk_failures(result: Any) -> Optional[list[BulkFailure]]:
+    """Every failed target of a refused bulk `apply()` sent with `report="all"`, in ascending id order, or None for any other result
+    (a success, a refusal without the option, a whole-request refusal such as `WIRE.BULK_LIMIT`, or a malformed list).
+
+    Nothing was written. A target the caller may not see is listed as `WIRE.MISSING_TARGET`, the same as one that does not exist,
+    so the list never tells more than a single-target call would: `if (failed := bulk_failures(result)): ... failed[0]["target"]`."""
+    if not isinstance(result, dict) or result.get("ok") is not False:
+        return None
+    listed = result.get("failures")
+    if not isinstance(listed, list) or not listed or len(listed) > _MAX_BULK_FAILURES:
+        return None
+    found: list[BulkFailure] = []
+    for entry in listed:
+        if not isinstance(entry, dict) or set(entry) - {"target", "code", "appCode"}:
+            return None
+        target, code, app_code = entry.get("target"), entry.get("code"), entry.get("appCode")
+        if type(target) is not str and type(target) is not int:
+            return None
+        if not isinstance(code, str) or _WIRE_ERROR_CODE.fullmatch(code) is None:
+            return None
+        if "appCode" in entry and (code != "WIRE.RULE_REFUSED" or not isinstance(app_code, str) or not _BUSINESS_CODE.fullmatch(app_code)):
+            return None
+        found.append(cast(BulkFailure, {"target": target, "code": code} if "appCode" not in entry else {"target": target, "code": code, "appCode": app_code}))
+    return found
+
+
 JobState = Literal["QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"]
 # The server's retry guidance for a failure code: `never`, `later`, `check-first` or `reauthenticate`.
 RetryGuidance = Literal["never", "later", "check-first", "reauthenticate"]
@@ -197,6 +226,17 @@ JobRun = TypedDict("JobRun", {"id": str, "operation": str, "state": JobState, "a
 class _WriteFailureBase(TypedDict):
     ok: Literal[False]
     code: str
+
+
+class _BulkFailureBase(TypedDict):
+    target: Union[int, str]
+    code: str
+
+
+class BulkFailure(_BulkFailureBase, total=False):
+    """One refused target of a bulk `apply` sent with `report="all"`. `appCode` is present only for a declared `WIRE.RULE_REFUSED`."""
+
+    appCode: str
 
 
 class WriteFailure(_WriteFailureBase, total=False):
@@ -212,6 +252,7 @@ class WriteFailure(_WriteFailureBase, total=False):
     appCode: str
     cause: str
     detail: str
+    failures: list["BulkFailure"]
 
 
 def created(index: int) -> dict[str, Any]:

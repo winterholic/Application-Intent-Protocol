@@ -211,6 +211,29 @@ if (refused := rule_refusal(result)):           # 선언한 거절이면 RuleRef
 - job은 enqueue 시점에 `require`를 검사한다. 거절되면 run이 만들어지지 않는다. job 안의 확장이 `ctx.data.apply`에서 거절을 받아 잡지 않으면 호출은 `WIRE.EXTENSION_REJECTED`로 끝나고 같은 `appCode`와 문장이 job 상태의 `rejection`에 남는다.
 - `aip service gen --rule-refusals --binding-import <모듈> --out <파일>`(TypeScript는 `--sdk-import`, Python은 `--lang python`)이 선택형 sidecar를 만든다. 전이와 operation마다 받을 수 있는 선언 코드의 합집합 타입과 `applyRefusal(action, result)`·`operationRefusal(name, error)`(Python은 `apply_refusal`·`operation_refusal`)를 준다. sidecar는 binding의 지문을 검사하고 일반 binding 바이트는 바꾸지 않는다. binding 지문은 `error`와 `require`가 바뀌어도 움직이지 않으므로, 낡은 sidecar는 서버의 공개 선언과 비교해 잡는다: `assertRuleContract(await client.declarations())`(Python은 `assert_rule_contract(client.declarations())`)가 다르면 던지고, sidecar의 `ruleContractDigest`(생성 결과 JSON에도 나온다)는 CI에 고정해 둘 수 있다. 선언하지 않은 정의의 facts, 지문, 생성물은 그대로다.
 
+**여러 대상이 한꺼번에 거절될 때(`report: "all"`).** 대상 여러 개를 한 요청으로 보내는 bulk `apply`는 전부 되거나 아무것도 되지 않는다. 거절되면 기본 응답은 첫 거절 하나다. 요청에 `report: "all"`을 더하면 같은 요청이 여전히 전부 되돌려지면서, 거절된 모든 대상을 코드와 함께 `failures`에 담아 한 번에 돌려준다. 옵션이 없는 요청의 응답은 바뀌지 않는다.
+
+```ts
+import { bulkFailures } from "@aip/sdk";
+const result = await client.apply({ apply: "Lot.ship", target: { ids: ["1", "2", "3"] }, report: "all" }, { key: "ship-batch" });
+const failed = bulkFailures(result);     // [{ target: "2", code: "WIRE.RULE_REFUSED", appCode: "NOT_READY" }, { target: "3", code: "WIRE.MISSING_TARGET" }] 또는 undefined
+```
+
+```python
+from aip_sdk import bulk_failures
+
+result = client.apply({"apply": "Lot.ship", "target": {"ids": ["1", "2", "3"]}, "report": "all"}, key="ship-batch")
+if (failed := bulk_failures(result)):    # [{"target": "2", "code": "WIRE.RULE_REFUSED", "appCode": "NOT_READY"}, ...] 또는 None
+    ...
+# 생성 binding의 요청 타입(`ApplyInput`)은 `report`를 받는다. 생성 helper(`apply_lot_ship`)의 인자는 그대로라 옵션은 client.apply로 보낸다
+```
+
+- 최상위 `code`·`appCode`·`msg`는 `report` 없이 받는 것과 같다(ID 순서로 첫 거절 행). `failures`는 거기에 더해지는 목록이며 `target` 오름차순, 항목은 `{target, code}`이고 `WIRE.RULE_REFUSED`일 때만 선언한 `appCode`가 붙는다. 목록은 `bulk maxRows`보다 길어질 수 없다(대상 개수가 이미 그 상한 안이다).
+- 보이지 않는 행과 없는 행은 둘 다 `WIRE.MISSING_TARGET`으로 올라 같은 모양이다. `allow`를 통과하지 못한 대상은 `WIRE.FORBIDDEN`(코드만)이고, 선언한 거절 이름은 `allow`와 `from`을 통과한 행에만 붙는다. `from` 실패는 `WIRE.INVALID_STATE`다. 각 항목의 코드는 그 대상 하나만 보낸 호출이 받는 코드와 같다. 그래서 이 목록은 단일 대상 호출로 알 수 있는 것보다 더 알려 주지 않는다.
+- 요청 전체가 거절되는 경우(`WIRE.BULK_LIMIT`, 중복 대상 `WIRE.DUPLICATE_TARGET`, 같은 범위가 아님, 위임·동의, 효과, 커밋 검사)는 목록이 없다. `bulkFailures`·`bulk_failures`는 성공, 옵션 없는 거절, 모양이 틀린 목록에 `undefined`/`None`을 준다.
+- 값은 `"all"`뿐이다(`"first"`·`true`·배열은 `WIRE.BAD_VALUE`). 묶음(`atomic`)·조합·확장·job 안의 `apply`는 이 옵션을 받지 않는다(`WIRE.UNKNOWN_KEY`). `report`는 멱등 기록의 요청에 들어가므로 같은 key로 옵션만 빼고 다시 보내면 `WIRE.IDEMPOTENCY_MISMATCH`다. 일부만 적용하는 모드는 없다.
+- MySQL 배포도 같은 코드를 쓴다. 실제 MySQL에서의 실행은 이 저장소에서 검증하지 않았다(`NOT_RUN`).
+
 ## 부분 수정의 값 (`patch`)
 
 `patch`를 선언한 전이에는 **비어 있지 않은 `values` 객체**가 필요하다. 개별 patch 필드는 생략할 수 있지만 전체 객체를 생략하거나 빈 객체를 보내는 것은 no-op을 요청하는 방법이 아니다. 예를 들어 `Checkout.returnEquipment`가 nullable `returnNote`를 patch로 선언했다면:

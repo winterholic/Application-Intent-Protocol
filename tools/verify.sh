@@ -41,6 +41,7 @@ portable_node_tests=(
   product/tests/sdk-neutral-session-timeline.test.ts
   product/tests/sdk-neutral-job-cache.test.ts
   product/tests/sdk-neutral-write-journal.test.ts
+  product/tests/sdk-bulk-failures.test.ts
   product/tests/sdk-source/read-sse-refusal.test.ts
   product/tests/sdk-source/query-websocket.test.ts
   product/tests/sdk-source/operation-stream.test.ts
@@ -66,6 +67,7 @@ portable_node_tests=(
 # Select its portable class here; the full gate still runs the entire module.
 portable_python_sdk_tests=(
   product.tests.python_sdk_test.PythonSdkTest
+  product.tests.python_sdk_bulk_failures_test
   product.tests.python_sdk_contract_test
   product.tests.python_sdk_wire_json_test
   product.tests.python_sdk_compatibility_reads_test

@@ -674,6 +674,9 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                 input_param = format!("input: {prefix}Input, ");
                 write!(body, ", \"input\": _generated_input_object(input)").unwrap();
             }
+            // BIZ-02: `report: "all"` asks a refused bulk request to list every failed target (read with `bulk_failures(result)`).
+            // Only the request type knows it; the generated helper's signature is unchanged (send it through `client.apply`).
+            apply_fields.push("\"report\": NotRequired[Literal[\"all\"]]".to_string());
             writeln!(s, "\n{prefix}ApplyInput = TypedDict(\"{prefix}ApplyInput\", {{\n    {}\n}})\n", apply_fields.join(",\n    ")).unwrap();
             all_apply_inputs.push(format!("{prefix}ApplyInput"));
             writeln!(

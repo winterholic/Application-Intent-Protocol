@@ -83,3 +83,30 @@ export function ruleRefusal(result: unknown): RuleRefusal | undefined {
   const retry = retryOf(result), requestId = requestIdOf(result);
   return { code: "WIRE.RULE_REFUSED", appCode, message: text, ...(requestId === undefined ? {} : { requestId }), ...(retry === undefined ? {} : { retry }) };
 }
+
+/** One refused target of a bulk `apply` that asked for `report: "all"`. `appCode` is present only for a declared `WIRE.RULE_REFUSED`. */
+export type BulkFailure<I = string | number> = { readonly target: I; readonly code: string; readonly appCode?: string };
+
+const MAX_BULK_FAILURES = 10_000;
+
+/**
+ * Every failed target of a refused bulk `apply` that was sent with `report: "all"`, in ascending id order, or `undefined` for any
+ * other result (a success, a refusal without the option, a whole-request refusal such as `WIRE.BULK_LIMIT`, or a malformed list).
+ * Nothing was written. A target the caller may not see is listed as `WIRE.MISSING_TARGET`, the same as one that does not exist,
+ * so the list never tells more than a single-target call would.
+ */
+export function bulkFailures<I extends string | number = string | number>(result: unknown): readonly BulkFailure<I>[] | undefined {
+  if (ownData(result, "ok") !== false) return undefined;
+  const list = ownData(result, "failures");
+  if (!Array.isArray(list) || list.length === 0 || list.length > MAX_BULK_FAILURES) return undefined;
+  const found: BulkFailure<I>[] = [];
+  for (let index = 0; index < list.length; index++) {
+    const entry = Object.getOwnPropertyDescriptor(list, index)?.value;
+    const target = ownData(entry, "target"), code = ownData(entry, "code"), appCode = ownData(entry, "appCode");
+    if (typeof target !== "string" && !(typeof target === "number" && Number.isFinite(target))) return undefined;
+    if (typeof code !== "string" || !/^WIRE\.[A-Z][A-Z0-9_]*$/.test(code)) return undefined;
+    if (appCode !== undefined && (code !== "WIRE.RULE_REFUSED" || typeof appCode !== "string" || !/^[A-Z][A-Z0-9_]{0,47}$/.test(appCode))) return undefined;
+    found.push(Object.freeze(appCode === undefined ? { target: target as I, code } : { target: target as I, code, appCode }));
+  }
+  return Object.freeze(found);
+}

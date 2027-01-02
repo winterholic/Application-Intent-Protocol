@@ -1,0 +1,46 @@
+// BIZ-02: a refused bulk apply can list every failed target (`report: "all"`), and a `failure collect` fan-out can list its failed items
+// (`step.failures`). Lots are private to their owner, so a caller only ever learns about its own rows; the rule `level >= 60` is a declared
+// refusal (BIZ-03), the same rule that admits or refuses a workflow item.
+actor Member
+error NOT_READY "Lot is not ready to ship"
+resource Member {
+  fields { id: Id }
+  rows read when id = actor
+}
+resource Lot {
+  fields { id: Id; owner: Member; level: Int(0..1000); shipped: Bool }
+  rows read when owner = actor
+  expose read { select id, level, shipped; filter id.eq; sort id; budget { rows 20; depth 1; deadline 1s; cost 100 } }
+  transition ship {
+    allow owner = actor
+    from shipped = false
+    require level >= 60 else NOT_READY
+    to shipped = true
+  }
+  expose apply ship { target id; bulk maxRows 6 }
+}
+operation job gateJob {
+  input { level: Int }
+  output { ok: Bool }
+  allow actor != null
+  require input.level >= 60 else NOT_READY
+  effect none
+  deadline 5s
+  implementation "r.gate"
+}
+operation job gateAll {
+  input { levels: List(Int,6) }
+  output { failures: List(Text,6); failed: Int }
+  allow actor != null
+  effect none
+  workflow {
+    expire 1 hours
+    failure collect
+    step gate {
+      each input.levels as level max 2
+      operation gateJob
+      with { level: level }
+    }
+    result { failures: gate.failures; failed: gate.failed }
+  }
+}

@@ -91,12 +91,14 @@ type ApplyTarget<A extends ApplyActionShape> =
 type ApplyInput<A> = (A extends { readonly values: infer V } ? { readonly values: V } : { readonly values?: never })
   & (A extends { readonly expect: infer E } ? { readonly expect: E } : { readonly expect?: never })
   & (A extends { readonly input: infer I } ? { readonly input: I } : { readonly input?: never });
+// `report: "all"` asks a refused bulk request to list every failed target (`failures` of the failure result; read it with `bulkFailures`).
+// The request stays all-or-nothing; without it the result is the single first refusal.
 export type ApplyRequest<A extends ApplyContractShape<A>, K extends keyof A & string = keyof A & string> = {
-  [Name in K]: { readonly apply: Name; readonly target: ApplyTarget<A[Name]> } & ApplyInput<A[Name]>
+  [Name in K]: { readonly apply: Name; readonly target: ApplyTarget<A[Name]>; readonly report?: "all" } & ApplyInput<A[Name]>
 }[K];
 export type ApplyResult<I> =
   | { readonly ok: true; readonly changed: readonly I[]; readonly unchanged: readonly I[]; readonly tags: readonly string[]; readonly replayed?: boolean; readonly recovered?: boolean }
-  | { readonly ok: false; readonly code: string; readonly msg?: string; readonly recovered?: boolean; readonly requestId?: string; readonly retry?: RetryGuidance; readonly appCode?: string };
+  | { readonly ok: false; readonly code: string; readonly msg?: string; readonly recovered?: boolean; readonly requestId?: string; readonly retry?: RetryGuidance; readonly appCode?: string; readonly failures?: readonly { readonly target: I; readonly code: string; readonly appCode?: string }[] };
 export type PendingResult<A extends ApplyContractShape<A>> = ApplyResult<A[keyof A]["idOutput"]> & { readonly key: string };
 
 /** 생성 binding에 create·compose 계약이 있을 때만 붙는다. 값은 타입 추론용이고 런타임에는 없다. */
