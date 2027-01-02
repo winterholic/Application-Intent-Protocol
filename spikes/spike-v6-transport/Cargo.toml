@@ -77,3 +77,12 @@ path = "../../engine/aip-transport/tests/compose_authority_safe.rs"
 [[test]]
 name = "compose_authority_decimal"
 path = "../../engine/aip-transport/tests/compose_authority_decimal.rs"
+
+# Formal paired numeric/UUID server default and explicit delegated owner audit.
+[[test]]
+name = "default_owner_authority_numeric"
+path = "../../engine/aip-transport/tests/default_owner_authority_numeric.rs"
+
+[[test]]
+name = "default_owner_authority_uuid"
+path = "../../engine/aip-transport/tests/default_owner_authority_uuid.rs"
