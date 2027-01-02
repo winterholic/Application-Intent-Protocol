@@ -1061,9 +1061,7 @@ async fn guard_subscription_read(tx: &tokio_postgres::Transaction<'_>, query: &V
         // A subscription cannot carry a delegation subject (SEC-07).
         // Match direct read's defensive no-subject admission, rather than
         // treating the alternate transport as a way around an operator gate.
-        delegation::admission(tx, Some(grant.actor_id), None, "read", resource, delegation::READ_OPERATION)
-            .await
-            .map_err(|error| error.code)?;
+        delegation::admission(tx, Some(grant.actor_id), None, "read", resource, delegation::READ_OPERATION).await.map_err(|error| error.code)?;
     }
     Ok(())
 }

@@ -178,7 +178,6 @@ impl ScanStore for MysqlFileScanStore {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,7 +274,9 @@ mod tests {
         assert_eq!(pending.handle, clean);
         let mut hold = db.start_transaction(read_committed()).await.unwrap();
         hold.exec_drop(
-            format!("UPDATE `{schema}`.`aip_managed_file_scans` SET lease_until=DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 100000 MICROSECOND) WHERE handle=?"),
+            format!(
+                "UPDATE `{schema}`.`aip_managed_file_scans` SET lease_until=DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 100000 MICROSECOND) WHERE handle=?"
+            ),
             (clean.to_string(),),
         )
         .await
@@ -292,10 +293,7 @@ mod tests {
             loop {
                 let mut tx = probe.start_transaction(read_committed()).await.unwrap();
                 let observed: Result<Option<String>, mysql_async::Error> = tx
-                    .exec_first(
-                        format!("SELECT handle FROM `{schema}`.`aip_managed_files` WHERE handle=? FOR UPDATE NOWAIT"),
-                        (clean.to_string(),),
-                    )
+                    .exec_first(format!("SELECT handle FROM `{schema}`.`aip_managed_files` WHERE handle=? FOR UPDATE NOWAIT"), (clean.to_string(),))
                     .await;
                 tx.rollback().await.unwrap();
                 match observed {
@@ -336,9 +334,8 @@ mod tests {
         assert!(!a.finish(&removed, pending.attempts, true, "").await.unwrap());
         assert!(!a.defer(&removed, pending.attempts, retry).await.unwrap());
         assert!(b.claim(1, lease).await.unwrap().is_empty());
-        let orphan: Option<i64> = db
-            .exec_first(format!("SELECT COUNT(*) FROM `{schema}`.`aip_managed_file_scans` WHERE handle=?"), (removed.to_string(),))
-            .await.unwrap();
+        let orphan: Option<i64> =
+            db.exec_first(format!("SELECT COUNT(*) FROM `{schema}`.`aip_managed_file_scans` WHERE handle=?"), (removed.to_string(),)).await.unwrap();
         assert_eq!(orphan, Some(0));
     }
 }

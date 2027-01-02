@@ -2,7 +2,10 @@
 //! values. Input documents go through the exact bounded typed config loader.
 //! Hidden values are neither emitted nor compared (including their hashes).
 use serde_json::{Value, json};
-use std::{collections::{BTreeMap, BTreeSet}, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 type Entries = BTreeMap<String, Value>;
 
@@ -17,10 +20,10 @@ fn projection_failure() -> Value {
 // A report entry is already a redacted typed value plus a fixed provenance
 // label. Do not recursively compare its inner JSON or raw Config.
 fn safe_value(value: &Value) -> bool {
-    value.is_null() || value.is_number() || value.is_boolean()
-        || value.as_str().is_some_and(|s| matches!(s,
-            "decimal" | "safe" |
-            "local" | "s3" | "gcs_hmac" | "explicit-pools" | "all-queues"))
+    value.is_null()
+        || value.is_number()
+        || value.is_boolean()
+        || value.as_str().is_some_and(|s| matches!(s, "decimal" | "safe" | "local" | "s3" | "gcs_hmac" | "explicit-pools" | "all-queues"))
 }
 
 fn collect(value: &Value, path: &str, out: &mut Entries) -> Result<(), Value> {
@@ -28,7 +31,8 @@ fn collect(value: &Value, path: &str, out: &mut Entries) -> Result<(), Value> {
         Value::Object(map) if map.contains_key("source") => {
             if map.len() != if map.contains_key("value") { 2 } else { 1 }
                 || !map["source"].as_str().is_some_and(|s| matches!(s, "default" | "explicit" | "explicit-null" | "derived"))
-                || map.get("value").is_some_and(|v| !safe_value(v)) {
+                || map.get("value").is_some_and(|v| !safe_value(v))
+            {
                 return Err(projection_failure());
             }
             out.insert(path.to_owned(), value.clone());

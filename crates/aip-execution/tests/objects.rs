@@ -332,7 +332,6 @@ fn http03_mime_and_size_boundary_never_treat_form_data_as_parsed_parts() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-
 #[test]
 fn local_erase_refuses_unrecognized_staging_and_object_alias_paths_without_deleting_contents() {
     let dir = temp_dir();

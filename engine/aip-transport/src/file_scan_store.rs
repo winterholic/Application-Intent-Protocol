@@ -159,7 +159,6 @@ impl ScanStore for PgFileScanStore {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,12 +200,9 @@ mod tests {
         let first = a.claim(1, lease).await.unwrap().pop().unwrap();
         assert_eq!((first.handle, first.attempts), (file, 1));
         assert!(b.claim(1, lease).await.unwrap().is_empty());
-        db.execute(
-            &format!("UPDATE {schema}.aip_file_scans SET lease_until=clock_timestamp()-interval '1 second' WHERE handle=$1"),
-            &[&file],
-        )
-        .await
-        .unwrap();
+        db.execute(&format!("UPDATE {schema}.aip_file_scans SET lease_until=clock_timestamp()-interval '1 second' WHERE handle=$1"), &[&file])
+            .await
+            .unwrap();
         assert!(!a.finish(&file, first.attempts, true, "").await.unwrap(), "expiry alone invalidates the attempt");
         assert!(!a.defer(&file, first.attempts, retry).await.unwrap());
         let second = b.claim(1, lease).await.unwrap().pop().unwrap();
@@ -221,19 +217,19 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!((row.get::<_, String>(0).as_str(), row.get::<_, i32>(1), row.get::<_, bool>(2), row.get::<_, Vec<u8>>(3)), ("PENDING", 2, true, b"payload".to_vec()));
+        assert_eq!(
+            (row.get::<_, String>(0).as_str(), row.get::<_, i32>(1), row.get::<_, bool>(2), row.get::<_, Vec<u8>>(3)),
+            ("PENDING", 2, true, b"payload".to_vec())
+        );
         assert_eq!(files.get(&*db, "owner", &file).await, Err(FileError::ScanPending));
 
         assert!(b.defer(&file, second.attempts, retry).await.unwrap());
         assert!(!b.finish(&file, second.attempts, true, "").await.unwrap(), "same attempt without a live lease is stale");
         assert!(!b.defer(&file, second.attempts, retry).await.unwrap());
         assert!(a.claim(1, lease).await.unwrap().is_empty(), "the defer is respected");
-        db.execute(
-            &format!("UPDATE {schema}.aip_file_scans SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE handle=$1"),
-            &[&file],
-        )
-        .await
-        .unwrap();
+        db.execute(&format!("UPDATE {schema}.aip_file_scans SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE handle=$1"), &[&file])
+            .await
+            .unwrap();
         let third = a.claim(1, lease).await.unwrap().pop().unwrap();
         assert_eq!(third.attempts, 3);
         assert!(!b.finish(&file, second.attempts, true, "").await.unwrap());
@@ -265,9 +261,7 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(3), async {
             loop {
                 let tx = probe.transaction().await.unwrap();
-                let observed = tx
-                    .query_one(&format!("SELECT handle FROM {schema}.aip_files WHERE handle=$1 FOR UPDATE NOWAIT"), &[&clean])
-                    .await;
+                let observed = tx.query_one(&format!("SELECT handle FROM {schema}.aip_files WHERE handle=$1 FOR UPDATE NOWAIT"), &[&clean]).await;
                 tx.rollback().await.unwrap();
                 match observed {
                     Err(error) if error.code() == Some(&tokio_postgres::error::SqlState::LOCK_NOT_AVAILABLE) => break,

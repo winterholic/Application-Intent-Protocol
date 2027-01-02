@@ -70,7 +70,10 @@ fn scanner_construction_and_address_vetting_are_strict() {
     }
     for ip in metadata {
         let ip: IpAddr = ip.parse().unwrap();
-        assert!(!strict.permitted(ip) && !private.permitted(ip) && !loopback.permitted(ip) && !both.permitted(ip), "{ip}: metadata ranges are never a scanner");
+        assert!(
+            !strict.permitted(ip) && !private.permitted(ip) && !loopback.permitted(ip) && !both.permitted(ip),
+            "{ip}: metadata ranges are never a scanner"
+        );
     }
     for ip in public {
         let ip: IpAddr = ip.parse().unwrap();
@@ -451,10 +454,7 @@ async fn the_worker_bounds_a_hanging_scanner_by_its_lease_and_keeps_timeout_poli
     let (observe, seen) = observer();
     // Shortened internal timing for the test, not a valid public config.
     let settings = ScanSettings { lease: Duration::from_millis(1_250), ..ScanSettings::default() };
-    assert_eq!(
-        tokio::time::timeout(Duration::from_secs(3), run_once(&dyn_store, &scanner, &settings, &observe)).await.unwrap(),
-        Ok(2)
-    );
+    assert_eq!(tokio::time::timeout(Duration::from_secs(3), run_once(&dyn_store, &scanner, &settings, &observe)).await.unwrap(), Ok(2));
     assert_eq!(hanging.0.load(Ordering::SeqCst), 2);
     assert_eq!(store.state(&young).0, ScanState::Pending);
     assert_eq!(store.state(&old), (ScanState::Rejected, 0, "timeout".into()));

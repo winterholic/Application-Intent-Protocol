@@ -211,8 +211,8 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
     Ok(report)
 }
 
-mod defaults_contract;
 mod compare;
+mod defaults_contract;
 mod workload_budgets;
 
 pub(super) use compare::diff;
