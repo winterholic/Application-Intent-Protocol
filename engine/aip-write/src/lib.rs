@@ -12,6 +12,7 @@ pub mod conflict;
 pub mod consent_gate;
 pub mod defaults;
 pub mod delegation;
+mod effect_guard;
 pub mod lease;
 pub mod refusal;
 mod sealed;
@@ -1475,7 +1476,7 @@ async fn effects(
                     ranged.push(check);
                 }
             }
-            let ip = cx.params.bind(Some(id_array(change)), id_array_cast(facts, res));
+            let ip = cx.params.bind(Some(id_array(effect_change)), id_array_cast(facts, res));
             // Like direct create, an empty supplied field set uses a
             // zero-column SELECT. Omit the column list, not the source rows:
             // PostgreSQL then assigns defaults once per changed parent.
@@ -1513,7 +1514,7 @@ async fn effects(
             let source_id = if mixed { "t.id::text" } else { "t.id" };
             let topic = cx.params.bind(Some(n["topic"].as_str().unwrap().to_string()), "text");
             let src = cx.params.bind(Some(res.to_string()), "text");
-            let ip = cx.params.bind(Some(id_array(change)), id_array_cast(facts, res));
+            let ip = cx.params.bind(Some(id_array(effect_change)), id_array_cast(facts, res));
             // 알림은 같은 트랜잭션의 outbox 행이다. 승인이 rollback되면 알림 기록도 없다.
             format!(
                 "INSERT INTO {}.aip_outbox (topic, recipient_id, source, source_id) SELECT {topic}, {to}, {src}, {source_id} FROM {} t WHERE t.id = ANY({ip})",
@@ -1532,6 +1533,8 @@ async fn effects(
 
 /// Resolve optional effect guards against each transition row while it still has its pre-transition state.
 /// The judge already holds these rows (`row_lock`); this query also makes the guard read part of the same transaction.
+/// BIZ-01: every effect kind may carry a guard, and it may read the transition's declared `input` (see `effect_guard.rs`).
+#[allow(clippy::too_many_arguments)]
 async fn effect_targets_at_transition_start(
     tx: &Transaction<'_>,
     facts: &Value,
@@ -1540,45 +1543,21 @@ async fn effect_targets_at_transition_start(
     change: &[EntityId],
     caller: &Caller,
     knobs: &Knobs,
+    input: Option<&ApplyInput>,
 ) -> Result<EffectStart, Reject> {
     let effects = facts["resources"][res]["transitions"][tr]["effects"].as_array().into_iter().flatten();
     let mut eligible = Vec::new();
     let mut pre_rows_json = None;
     for effect in effects {
-        // `when` is currently a contract only for update effects. Keep other effect kinds on their
-        // existing unconditional path instead of accidentally suppressing them from an unknown guard.
-        if effect.get("update").is_none() {
-            eligible.push(change.to_vec());
-            continue;
-        }
         let Some(condition) = effect.get("when") else {
             eligible.push(change.to_vec());
             continue;
         };
-        if change.is_empty() {
-            eligible.push(Vec::new());
-            continue;
+        let guarded = effect_guard::resolve(tx, facts, res, tr, change, condition, caller, knobs, input).await?;
+        if pre_rows_json.is_none() && !change.is_empty() {
+            pre_rows_json = Some(format!("[{}]", guarded.pre_rows.join(",")));
         }
-        let mut cx = Ctx::new(facts, caller.actor_id, &caller.now);
-        // Keep the same row-read locking contract as transition policy evaluation. A pre-state guard can
-        // read actor/reference/exists rows; SERIALIZABLE is separately selected for guards that need absence.
-        cx.lock_reads = !knobs.skip_policy_lock;
-        let env = Env { this: Some(("t".into(), res.to_string())), ..Default::default() };
-        let condition = cx.cond(condition, &env).map_err(internal)?;
-        let ids = cx.params.bind(Some(id_array(change)), id_array_cast(facts, res));
-        let sql = format!(
-            "SELECT t.id, ({condition}) IS TRUE AS enabled, to_jsonb(t)::text FROM {} t WHERE t.id = ANY({ids}) ORDER BY t.id{}",
-            table(res),
-            row_lock(facts, res, &[tr])
-        );
-        let rows = typed_query(tx, &sql, &cx.params.values).await.map_err(|error| write_err("전이 효과 조건", error))?;
-        let selected = rows.iter().map(|row| row.get::<_, EntityId>(0)).collect::<Vec<_>>();
-        require_mutated_targets(change, &selected)?;
-        if pre_rows_json.is_none() {
-            let elements: Vec<String> = rows.iter().map(|row| row.get::<_, String>(2)).collect();
-            pre_rows_json = Some(format!("[{}]", elements.join(",")));
-        }
-        eligible.push(rows.iter().filter(|row| row.get::<_, bool>(1)).map(|row| row.get(0)).collect());
+        eligible.push(guarded.eligible);
     }
     Ok(EffectStart { eligible, pre_rows_json })
 }
@@ -2819,7 +2798,7 @@ async fn execute_prepared_apply(
     authorize_transition_rows(tx, facts, knobs, res, tr, j.change.iter().chain(j.unchanged.iter()).copied()).await?;
     let decided = Caller { actor_id: caller.actor_id, now: j.now.clone() };
     ensure_refs_readable(tx, facts, res, &input.values, &decided, knobs, |_, _| "").await?;
-    let effect_targets = effect_targets_at_transition_start(tx, facts, res, tr, &j.change, &decided, knobs).await?;
+    let effect_targets = effect_targets_at_transition_start(tx, facts, res, tr, &j.change, &decided, knobs, Some(input)).await?;
     if facts["resources"][res]["transitions"][tr]["delete"] == true {
         effects(tx, facts, res, tr, &j.change, &effect_targets, &decided, knobs, Some(input)).await?;
         delete_rows(tx, facts, res, tr, &j.change, &decided, knobs, Some(input)).await?;
@@ -3797,7 +3776,7 @@ async fn compose_exec(
                 let j = judge(tx, facts, res, t, &TargetSpec::Ids(step_ids), bulk, &Value::Null, caller, false, knobs, None).await?;
                 authorize_transition_rows(tx, facts, knobs, res, t, j.change.iter().chain(j.unchanged.iter()).copied()).await?;
                 let decided = Caller { actor_id: caller.actor_id, now: j.now.clone() };
-                let effect_targets = effect_targets_at_transition_start(tx, facts, res, t, &j.change, &decided, knobs).await?;
+                let effect_targets = effect_targets_at_transition_start(tx, facts, res, t, &j.change, &decided, knobs, None).await?;
                 if facts["resources"][res]["transitions"][t]["delete"] == true {
                     effects(tx, facts, res, t, &j.change, &effect_targets, &decided, knobs, None).await?;
                     delete_rows(tx, facts, res, t, &j.change, &decided, knobs, None).await?;

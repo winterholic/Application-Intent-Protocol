@@ -178,7 +178,7 @@
 | `from` | `from condition` | 전이를 시작할 수 있는 행의 조건. 필수다(patch만 있는 전이도 마찬가지이며 `DEF.MISSING_ITEM`). 어느 행에나 허용하려면 `from true` |
 | `to` | `to f = v, g = g + 1` | 바뀌는 값. 대입은 쉼표로 구분한다(세미콜론은 `to`와 `from`·`allow` 같은 다른 항목 사이에만 쓴다) |
 | `delete` | `delete` | 대상 행 물리 삭제. to·patch·expect·repeat unchanged와 함께 쓸 수 없다 |
-| `input` | `input { qty: Int(1..100); amount: Decimal(12,2) }` | 호출자가 apply 요청의 `input`으로 넘기는 증감량(Int·Decimal, null 불가, 8개 이하, 선언한 키는 모두 필수). 증감 항은 항상 양수다. Int는 하한 1 이상의 range가 필수이고, Decimal은 0 이하이면 서버가 WIRE.BAD_VALUE로 거절한다. from·allow에서 `input.qty`와 비교하되(field read 정책 필드와 같은 비교식에는 못 쓴다) `to`와 update 효과의 산술 항(기존 +·-, main 후보 *·/는 양의 Int 항만), 또는 내부 create 효과의 직접 숫자 값(`quantity = input.qty`)으로 쓴다. create의 대상 필드 타입·범위·자릿수 검사에도 맞아야 하며, 임의 표현식이나 별도의 create 권한을 열지 않는다. 서버가 잠근 행에서 계산하고 결과가 필드 범위·자릿수를 벗어나면 WIRE.BAD_VALUE로 전체 롤백한다. compose 전이로는 쓸 수 없다 |
+| `input` | `input { qty: Int(1..100); amount: Decimal(12,2) }` | 호출자가 apply 요청의 `input`으로 넘기는 증감량(Int·Decimal, null 불가, 8개 이하, 선언한 키는 모두 필수). 증감 항은 항상 양수다. Int는 하한 1 이상의 range가 필수이고, Decimal은 0 이하이면 서버가 WIRE.BAD_VALUE로 거절한다. from·allow·효과 `when`(create·update·delete·notify 모두)에서 `input.qty`와 비교하되(field read 정책 필드와 같은 비교식에는 못 쓴다) `to`와 update 효과의 산술 항(기존 +·-, main 후보 *·/는 양의 Int 항만), 또는 내부 create 효과의 직접 숫자 값(`quantity = input.qty`)으로 쓴다. create의 대상 필드 타입·범위·자릿수 검사에도 맞아야 하며, 임의 표현식이나 별도의 create 권한을 열지 않는다. 서버가 잠근 행에서 계산하고 결과가 필드 범위·자릿수를 벗어나면 WIRE.BAD_VALUE로 전체 롤백한다. compose 전이로는 쓸 수 없다 |
 | `patch` | `patch title, content` | 호출자의 values에서 수정할 수 있는 필드. 타입·범위는 fields와 같으며 누락은 유지, null은 nullable만. 기본키·to 대입과 중복 불가 |
 | `expect` | `expect version` | 호출자의 expect에서 모두 제공해야 하는 이전 값. 인가 뒤 잠근 행과 NULL-safe 비교하며 불일치는 WIRE.CONFLICT. version 증감 to와 조합하면 낙관적 잠금 |
 | `allow` | `allow condition` | 누가 부를 수 있는지 |
@@ -189,11 +189,11 @@
 
 | 키 | 형태 | 뜻 |
 |---|---|---|
-| `create` | `create R { f = v }` | 같은 트랜잭션에서 행을 만든다. 대상 필드가 `default`를 선언했고 효과가 생략하면 그 기본값(`now`, `actor`, 리터럴)을 쓴 것과 같다 |
-| `update` | `update R [when condition] where f = v { g = w }  \|  update many R maxRows N [when condition] where f = v { g = w }` | 같은 트랜잭션에서 다른 행을 바꾼다. many는 maxRows(1~1000)와 부모 참조 조건이 필요하고, 한 효과의 전체 대상 행 수에 상한을 적용한다. 여러 부모의 대상 행을 합쳐 상한을 넘으면 WIRE.EFFECT_TARGET_MISSING으로 전체 쓰기가 취소된다. many는 대상 행이 0개일 때도 성공할 수 있다. `when` 조건은 부모의 전이 전 상태에서 평가하고 조건을 만족하는 부모만 효과를 실행한다. 조건부 update의 값 식에 쓰는 부모의 필드도 전이 전 값을 읽는다. `when` guard에서는 transition input을 읽을 수 없다. MySQL의 조건부 값 식은 지원되는 scalar 리터럴·직접 사전 상태 필드 및 지원되는 산술로 제한된다. |
+| `create` | `create R [when condition] { f = v }` | 같은 트랜잭션에서 행을 만든다. 대상 필드가 `default`를 선언했고 효과가 생략하면 그 기본값(`now`, `actor`, 리터럴)을 쓴 것과 같다. 모든 효과(create·update·delete·notify)의 `when` 조건은 부모의 전이 전 상태와 그 전이가 선언한 `input`으로 평가하고, 거짓이면 그 효과 하나만 건너뛴다(`allow`·예산·한도·뒤 효과 실패 시 전체 롤백은 그대로). create·delete·notify의 값과 대상 식은 `when` 유무와 상관없이 기존처럼 읽는다. `when`을 쓰지 않은 정의의 facts·digest는 그대로다 |
+| `update` | `update R [when condition] where f = v { g = w }  \|  update many R maxRows N [when condition] where f = v { g = w }` | 같은 트랜잭션에서 다른 행을 바꾼다. many는 maxRows(1~1000)와 부모 참조 조건이 필요하고, 한 효과의 전체 대상 행 수에 상한을 적용한다. 여러 부모의 대상 행을 합쳐 상한을 넘으면 WIRE.EFFECT_TARGET_MISSING으로 전체 쓰기가 취소된다. many는 대상 행이 0개일 때도 성공할 수 있다. `when` 조건은 부모의 전이 전 상태와 전이가 선언한 `input`(`when input.qty >= 10`)으로 평가하고 조건을 만족하는 부모만 효과를 실행한다. 선언하지 않은 input은 DEF.UNKNOWN_FIELD이고 호출자의 `input`을 field read 정책 필드와 같은 비교식에서 견주면 DEF.POLICY_FIELD_NOT_USABLE_IN_TRANSITION이다. 조건부 update의 값 식에 쓰는 부모의 필드도 전이 전 값을 읽는다. MySQL의 조건부 값 식은 지원되는 scalar 리터럴·직접 사전 상태 필드 및 지원되는 산술로 제한된다. |
 | `latest` | `latest R row where condition order by row.created select row.field [otherwise fallback]` | update 값 또는 대상 일치 조건에서 서버가 고른 최신 행의 필드를 사용한다. 대상 조건은 선택 행이 없으면 일치하지 않아 단일 대상 효과가 전체 전이를 거부하며, 필수 필드 대입의 NULL 제한은 그대로다. 선택 부재까지 보호하도록 SERIALIZABLE을 요구한다. 정렬은 Int·Decimal·날짜/시각·참조 필드만 허용하며 NULL 마지막·내림차순이고 동률은 id 내림차순이다. 행이 없으면 NULL 또는 같은 타입의 `otherwise`를 쓰며, 선택한 행의 필드가 NULL이면 그 NULL을 보존한다. 갱신 대상 resource를 다시 조회할 수 없고 field-read로 가린 값도 사용할 수 없다 |
-| `delete` | `delete R where f = v  \|  delete many R maxRows N where f = v` | 같은 트랜잭션에서 다른 행을 물리 삭제한다. many는 maxRows(1~1000)와 부모 참조 조건이 필요하다 |
-| `notify` | `notify actorRef "topic"` | 알림. 대상은 actor 타입 참조여야 한다 |
+| `delete` | `delete R [when condition] where f = v  \|  delete many R maxRows N [when condition] where f = v` | 같은 트랜잭션에서 다른 행을 물리 삭제한다. many는 maxRows(1~1000)와 부모 참조 조건이 필요하다. `when`은 create와 같은 규칙이다(거짓이면 이 삭제만 건너뜀) |
+| `notify` | `notify actorRef "topic" [when condition]` | 알림. 대상은 actor 타입 참조여야 한다. `when`은 끝에 쓰고 create와 같은 규칙이다(거짓이면 알림 행을 만들지 않음) |
 
 ### expose apply
 

@@ -239,6 +239,8 @@ pub struct Transition {
 pub enum Effect {
     Create {
         resource: String,
+        /// Optional `when` guard, see [`Effect::Update::when`]. BIZ-01: every effect kind may carry one.
+        when: Option<Expr>,
         values: Vec<(String, Expr)>,
         span: Span,
     },
@@ -246,7 +248,7 @@ pub enum Effect {
     Update {
         resource: String,
         max_rows: Option<i64>,
-        /// Optional condition evaluated against the transition's pre-state.
+        /// Optional condition evaluated against the transition's pre-state and the transition's declared `input`.
         when: Option<Expr>,
         matches: Vec<(String, Expr)>,
         values: Vec<(String, Expr)>,
@@ -255,12 +257,14 @@ pub enum Effect {
     Delete {
         resource: String,
         max_rows: Option<i64>,
+        when: Option<Expr>,
         matches: Vec<(String, Expr)>,
         span: Span,
     },
     Notify {
         to: Expr,
         topic: String,
+        when: Option<Expr>,
         span: Span,
     },
 }

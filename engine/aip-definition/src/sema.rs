@@ -4,6 +4,9 @@ use crate::limits::{MAX_POLICY_EXPANDED_DEPTH, MAX_POLICY_EXPANDED_NODES, MAX_PO
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+#[path = "branch_effect.rs"]
+mod branch_effect;
+
 #[path = "default_values.rs"]
 mod default_values;
 
@@ -245,7 +248,7 @@ struct Scope {
     latest_target: Option<String>,
     vars: Vec<(String, TT)>,
     input: Vec<(String, TT)>,
-    // Diagnostic context only: an effect guard still has no caller-input scope.
+    // Diagnostic context only: set while compiling an effect `when`, whose `input` scope is the transition's declared input.
     conditional_effect_guard: bool,
 }
 
@@ -556,7 +559,7 @@ impl<'a> Ctx<'a> {
                     None => {
                         let error = Diag::new("DEF.UNKNOWN_FIELD", format!("input에 `{n}` 없음"), sp);
                         return Err(if sc.conditional_effect_guard {
-                            error.with_help("Transition input is not available inside a conditional update effect's `when` guard, even if declared. Declaring the input again does not make it available here.")
+                            error.with_help("An effect `when` can read only the inputs its transition declares. Declare it in this transition's `input { ... }` block.")
                         } else {
                             error
                         });
@@ -2374,11 +2377,12 @@ impl<'a> Ctx<'a> {
 
     fn effect(&mut self, r: &Resource, e: &Effect, sc: &Scope, tsc: &Scope) -> Option<Value> {
         match e {
-            Effect::Create { resource, values, span } => {
+            Effect::Create { resource, when, values, span } => {
                 let Some(target) = self.res.get(resource.as_str()).copied() else {
                     self.d("DEF.UNKNOWN_SYMBOL", format!("생성 대상 `{resource}` 없음"), *span);
                     return None;
                 };
+                let guard = self.effect_guard(r, &format!("create `{resource}`"), when, tsc, *span);
                 let mut vals = Map::new();
                 for (f, v) in values {
                     if vals.contains_key(f) {
@@ -2413,7 +2417,11 @@ impl<'a> Ctx<'a> {
                     }
                 }
                 let _ = r;
-                Some(json!({ "create": resource, "values": vals }))
+                let mut effect = json!({ "create": resource, "values": vals });
+                if let Some(guard) = guard {
+                    effect["when"] = guard;
+                }
+                Some(effect)
             }
             Effect::Update { resource, max_rows, when, matches, values, span } => {
                 if !self.res.contains_key(resource.as_str()) {
@@ -2468,11 +2476,7 @@ impl<'a> Ctx<'a> {
                 // Assignments retain their required-field nullability check.
                 let value_scope = Scope { allow_latest: true, latest_target: Some(resource.clone()), ..sc.clone() };
                 let m = typed(matches, "조건", &value_scope, true, self);
-                let guard_scope = Scope { conditional_effect_guard: true, ..sc.clone() };
-                let when = when.as_ref().and_then(|condition| self.run(self.bool_of(condition, &guard_scope)));
-                if let Some(when) = &when {
-                    self.reject_hidden_input_compare(when, &r.name, &format!("update `{resource}` 효과의 when"), *span, false);
-                }
+                let when = self.effect_guard(r, &format!("update `{resource}`"), when, tsc, *span);
                 let v = typed(values, "값", &value_scope, false, self);
                 // Report absent syntax, not a second misleading missing-item error when
                 // an explicitly supplied assignment was already rejected by type checking.
@@ -2504,11 +2508,12 @@ impl<'a> Ctx<'a> {
                 }
                 Some(effect)
             }
-            Effect::Delete { resource, max_rows, matches, span } => {
+            Effect::Delete { resource, max_rows, when, matches, span } => {
                 if !self.res.contains_key(resource.as_str()) {
                     self.d("DEF.UNKNOWN_SYMBOL", format!("삭제 대상 `{resource}` 없음"), *span);
                     return None;
                 }
+                let guard = self.effect_guard(r, &format!("delete `{resource}`"), when, tsc, *span);
                 let typed = |pairs: &Vec<(String, Expr)>, what: &str, cx: &mut Self| -> Map<String, Value> {
                     let mut out = Map::new();
                     for (f, v) in pairs {
@@ -2539,6 +2544,9 @@ impl<'a> Ctx<'a> {
                     self.d("DEF.MISSING_ITEM", "delete 효과에는 찾을 조건이 필요", *span);
                 }
                 let mut effect = json!({ "delete": resource, "match": m });
+                if let Some(guard) = guard {
+                    effect["when"] = guard;
+                }
                 if let Some(max) = max_rows {
                     if !(1..=1000).contains(max) {
                         self.d("DEF.BAD_BUDGET", "many delete maxRows는 1..1000", *span);
@@ -2555,13 +2563,18 @@ impl<'a> Ctx<'a> {
                 }
                 Some(effect)
             }
-            Effect::Notify { to, topic, span } => {
+            Effect::Notify { to, topic, when, span } => {
+                let guard = self.effect_guard(r, "notify", when, tsc, *span);
                 let res = self.ex(to, sc).and_then(|(v, t)| match (&t.ty, &self.actor) {
                     (Ty::Ref(x), Some(a)) if x == a && !t.nullable => Ok(v),
                     _ => Err(Diag::new("DEF.TYPE_MISMATCH", format!("notify 대상은 actor 타입 참조여야 함, `{}`", t.show()), *span)),
                 });
                 let v = self.run(res)?;
-                Some(json!({ "notify": { "to": v, "topic": topic } }))
+                let mut effect = json!({ "notify": { "to": v, "topic": topic } });
+                if let Some(guard) = guard {
+                    effect["when"] = guard;
+                }
+                Some(effect)
             }
         }
     }
@@ -4679,12 +4692,10 @@ fn validate_policy_expansion(spec: &Spec) -> Vec<Diag> {
             roots.push((&transition.allow, transition.span));
             roots.extend(transition.to.iter().map(|(_, expr)| (expr, transition.span)));
             for effect in &transition.effects {
+                roots.extend(branch_effect::guard_of(effect));
                 match effect {
                     Effect::Create { values, span, .. } => roots.extend(values.iter().map(|(_, expr)| (expr, *span))),
-                    Effect::Update { when, matches, values, span, .. } => {
-                        if let Some(condition) = when {
-                            roots.push((condition, *span));
-                        }
+                    Effect::Update { matches, values, span, .. } => {
                         roots.extend(matches.iter().chain(values).map(|(_, expr)| (expr, *span)));
                     }
                     Effect::Delete { matches, span, .. } => {
@@ -4900,59 +4911,6 @@ resource GreenhouseLedger {
         let duplicate = SOURCE.replace("access GreenhouseLedger.confirm effect", "access GreenhouseLedger.confirm, GreenhouseLedger.confirm effect");
         let errors = load_str(&duplicate, Form::A).err().expect("duplicate transition access");
         assert!(errors.iter().any(|error| error.code == "DEF.DUPLICATE" && error.msg.contains("GreenhouseLedger.confirm")));
-    }
-}
-
-#[cfg(test)]
-mod conditional_effect_input_diagnostic_tests {
-    use crate::{load_str, Form};
-
-    const SOURCE: &str = "
-resource Reader { fields { id: Id } }
-actor Reader
-resource Batch {
- fields { id: Id; remaining: Int(0..20); ceiling: Int(1..5); flag: Bool }
- rows read when true
- transition issue {
-  input { amount: Int(1..5) }
-  from remaining >= input.amount
-  allow ceiling >= input.amount
-  to remaining = remaining - input.amount
-  update Sample when this.flag = true where batch = this.id { score = score + input.amount }
- }
- expose apply issue { target id; bulk maxRows 1 }
-}
-resource Sample {
- fields { id: Id; batch: Batch; score: Int(0..20) }
- rows read when true
-}
-";
-
-    #[test]
-    fn declared_transition_input_remains_unavailable_in_conditional_effect_guard() {
-        assert!(load_str(SOURCE, Form::A).is_ok());
-        let cases = [("input.amount >= 2", 22), ("this.ceiling >= input.amount", 38), ("this.flag = true and input.amount >= 2", 43)];
-        for (condition, column) in cases {
-            let source = SOURCE.replace("when this.flag = true where", &format!("when {condition} where"));
-            let errors = load_str(&source, Form::A).err().expect("same unsupported definition remains rejected");
-            assert_eq!(errors.len(), 1);
-            let error = &errors[0];
-            assert_eq!(error.code, "DEF.UNKNOWN_FIELD");
-            assert_eq!((error.span.line, error.span.col), (12, column));
-            assert_eq!(error.scope_path(), ["resource Batch", "transition issue", "update Sample"]);
-            assert!(error.msg.contains("input에 `amount` 없음"));
-            let help = error.help().expect("diagnostic must explain the existing scope");
-            assert!(help.contains("not available inside a conditional update effect's `when` guard"));
-            assert!(help.contains("Declaring the input again does not make it available"));
-        }
-    }
-
-    #[test]
-    fn unrelated_missing_input_diagnostic_retains_its_existing_scope() {
-        let source = SOURCE.replace("from remaining >= input.amount", "from remaining >= input.missing");
-        let errors = load_str(&source, Form::A).err().expect("unknown input remains rejected");
-        let error = errors.iter().find(|error| error.code == "DEF.UNKNOWN_FIELD" && error.msg.contains("missing")).unwrap();
-        assert!(!error.help().unwrap_or_default().contains("conditional update effect"));
     }
 }
 

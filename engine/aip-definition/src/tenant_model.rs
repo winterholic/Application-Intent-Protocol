@@ -441,9 +441,9 @@ resource Comment { fields { id: Id; org: Org; note: Note; body: Text } rows read
         s.resources[idx].transitions[0].to.push(("org".into(), Expr::Null(sp)));
         assert_eq!(validate(&s, &model()), Err(Refusal::OwnerMutation("Note".into())));
         for effect in [
-            Effect::Create { resource: "Membership".into(), values: vec![], span: sp },
+            Effect::Create { resource: "Membership".into(), when: None, values: vec![], span: sp },
             Effect::Update { resource: "Membership".into(), max_rows: None, when: None, matches: vec![], values: vec![], span: sp },
-            Effect::Delete { resource: "Membership".into(), max_rows: None, matches: vec![], span: sp },
+            Effect::Delete { resource: "Membership".into(), max_rows: None, when: None, matches: vec![], span: sp },
         ] {
             s.resources[idx].transitions[0] = t.clone();
             s.resources[idx].transitions[0].effects.push(effect);

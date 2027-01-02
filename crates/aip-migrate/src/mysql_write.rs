@@ -1197,20 +1197,34 @@ impl Session<'_> {
 type EffectProjection = BTreeMap<EntityId, BTreeMap<String, Option<String>>>;
 
 impl Session<'_> {
-    async fn effect_start(&mut self, res: &str, tr: &str, change: &[EntityId], caller: &Caller) -> Result<Vec<Option<EffectProjection>>, Reject> {
+    async fn effect_start(
+        &mut self,
+        res: &str,
+        tr: &str,
+        change: &[EntityId],
+        caller: &Caller,
+        input: &ApplyInput,
+    ) -> Result<Vec<Option<EffectProjection>>, Reject> {
         let facts = self.facts;
         let mut out = Vec::new();
         for effect in facts["resources"][res]["transitions"][tr]["effects"].as_array().into_iter().flatten() {
-            let Some(condition) = effect.get("when").filter(|_| effect["update"].is_string()) else {
+            // BIZ-01: every effect kind may carry a guard that reads the declared input. Only an update needs projected values;
+            // create, delete and notify keep just the ids whose guard is true (an empty projection per id).
+            let Some(condition) = effect.get("when") else {
                 out.push(None);
                 continue;
             };
             let mut projections = BTreeMap::new();
             if !change.is_empty() {
-                let target = effect["update"].as_str().ok_or_else(|| internal("effect target missing"))?;
-                let fields = effect["values"].as_object().ok_or_else(|| internal("effect values missing"))?;
+                let target = effect["update"].as_str().unwrap_or_default();
+                let no_values = serde_json::Map::new();
+                let fields = if effect["update"].is_string() {
+                    effect["values"].as_object().ok_or_else(|| internal("effect values missing"))?
+                } else {
+                    &no_values
+                };
                 let mut cx = self.ctx(caller.actor_id, &caller.now, !self.knobs.skip_policy_lock);
-                let env = Env { this: Some(("t".into(), res.to_string())), ..Default::default() };
+                let env = Env { this: Some(("t".into(), res.to_string())), input: input_handles(&mut cx, Some(input)), ..Default::default() };
                 let guard = cx.cond(condition, &env).map_err(internal)?;
                 let mut names = Vec::new();
                 let mut cols = vec![cx.qualified("t", "id"), format!("({guard}) IS TRUE")];
@@ -2294,7 +2308,7 @@ impl Session<'_> {
         let judged = self.judge(res, tr, target, bulk, scope, caller, input).await?;
         let decided = Caller { actor_id: caller.actor_id, now: judged.now.clone() };
         self.ensure_refs_readable(res, &input.values, &decided).await?;
-        let start = self.effect_start(res, tr, &judged.change, &decided).await?;
+        let start = self.effect_start(res, tr, &judged.change, &decided, input).await?;
         if facts["resources"][res]["transitions"][tr]["delete"] == true {
             self.effects(res, tr, &judged.change, &decided, &start, input).await?;
             self.delete_rows(res, tr, &judged.change, &decided).await?;

@@ -747,7 +747,7 @@ impl Parser {
                             && (self.is_kw("many")
                                 || (matches!(self.peek(), Tok::Ident(s) if s.chars().next().is_some_and(|c| c.is_uppercase()))
                                     && self.pos + 1 < self.toks.len()
-                                    && matches!(&self.toks[self.pos + 1].tok, Tok::Ident(w) if w == "where")));
+                                    && matches!(&self.toks[self.pos + 1].tok, Tok::Ident(w) if w == "where" || w == "when")));
                         if key != "create" && key != "notify" && key != "update" && key != "require" && !is_delete_effect {
                             once(&mut tseen, &key, ksp, "transition")?;
                         }
@@ -768,6 +768,7 @@ impl Parser {
                                 } else {
                                     None
                                 };
+                                let when = self.effect_when()?;
                                 self.expect_kw("where")?;
                                 let mut matches = vec![];
                                 loop {
@@ -779,7 +780,7 @@ impl Parser {
                                     }
                                     self.next();
                                 }
-                                effects.push(Effect::Delete { resource, max_rows, matches, span: ksp });
+                                effects.push(Effect::Delete { resource, max_rows, when, matches, span: ksp });
                             }
                             "input" => input = self.params_block()?,
                             "patch" => patch = self.ident_list()?,
@@ -788,6 +789,7 @@ impl Parser {
                             "repeat" => repeat = Some((self.ident()?, ksp)),
                             "create" => {
                                 let resource = self.ident()?;
+                                let when = self.effect_when()?;
                                 self.expect_sym("{")?;
                                 let mut values = vec![];
                                 loop {
@@ -799,7 +801,7 @@ impl Parser {
                                     self.expect_sym("=")?;
                                     values.push((f, self.unary()?));
                                 }
-                                effects.push(Effect::Create { resource, values, span: ksp });
+                                effects.push(Effect::Create { resource, when, values, span: ksp });
                             }
                             "update" => {
                                 let many = self.is_kw("many");
@@ -813,12 +815,7 @@ impl Parser {
                                 } else {
                                     None
                                 };
-                                let when = if self.is_kw("when") {
-                                    self.next();
-                                    Some(self.expr()?)
-                                } else {
-                                    None
-                                };
+                                let when = self.effect_when()?;
                                 self.expect_kw("where")?;
                                 let mut matches = vec![];
                                 loop {
@@ -845,7 +842,9 @@ impl Parser {
                             }
                             "notify" => {
                                 let to = self.unary()?;
-                                effects.push(Effect::Notify { to, topic: self.string()?, span: ksp });
+                                let topic = self.string()?;
+                                let when = self.effect_when()?;
+                                effects.push(Effect::Notify { to, topic, when, span: ksp });
                             }
                             // `to a = 1; b = 2`처럼 세미콜론으로 이은 대입은 항목 이름 자리에 필드가 와서 알 수 없는 항목으로 보인다. 원인인 구분자를 알려 준다.
                             o if !to.is_empty() && self.is_sym("=") => {
@@ -1199,6 +1198,15 @@ impl Parser {
         };
         self.expect_sym(")")?;
         Ok(format!("{name}({fields})"))
+    }
+
+    /// BIZ-01: the optional `when condition` guard of a transition effect (any kind).
+    fn effect_when(&mut self) -> R<Option<Expr>> {
+        if !self.is_kw("when") {
+            return Ok(None);
+        }
+        self.next();
+        Ok(Some(self.expr()?))
     }
 
     /// `cond else NAME` after the `require` keyword.

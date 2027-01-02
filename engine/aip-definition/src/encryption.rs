@@ -119,7 +119,7 @@ pub(crate) fn validate(spec: &Spec) -> Vec<Diag> {
             }
             for effect in &transition.effects {
                 let (target, values, update, span) = match effect {
-                    Effect::Create { resource, values, span } => (resource, values, false, span),
+                    Effect::Create { resource, values, span, .. } => (resource, values, false, span),
                     Effect::Update { resource, values, span, .. } => (resource, values, true, span),
                     _ => continue,
                 };

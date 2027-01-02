@@ -444,13 +444,13 @@ fn b2_from_and_effect_when_keep_refusing_the_same_mix() {
     let hidden =
         DEF.replace("rows read when true\n  transition take", "rows read when true\n  field risk read when owner = actor\n  transition take");
     expect_code(&hidden.replace("from stock >= input.qty", "from risk >= input.qty"), "DEF.POLICY_FIELD_NOT_USABLE_IN_TRANSITION");
-    // 효과 when에서는 input이 보이지 않는다. 호출자 값이 효과 조건으로 들어가는 길 자체가 없다.
+    // BIZ-01 (founder-approved 2027-01-02): an effect `when` may read the transition's DECLARED input (see `branch_effect` tests in
+    // `engine/aip-definition`). `settle` declares none, so the same guard, now written where `when` belongs, is still an unknown input.
     let when = DEF.replace(
         "update Wallet where owner = this.owner { funds = funds - this.total }",
-        "update Wallet where owner = this.owner when input.qty > 1 { funds = funds - this.total }",
+        "update Wallet when input.qty > 1 where owner = this.owner { funds = funds - this.total }",
     );
-    let got = code_of(&when);
-    assert!(got.contains("DEF.UNKNOWN_FIELD") || got.contains("DEF.PARSE") || got.contains("DEF.UNRESOLVED"), "{got}");
+    expect_code(&when, "DEF.UNKNOWN_FIELD");
 }
 
 /// B-2 후속: 술어 호출은 본문이 호출 지점에서 안 보여서 `input`과 가려진 필드의 비교를 술어 안으로 옮기면 B-2의 검사를 지나간다.

@@ -595,10 +595,12 @@ fn transition_effect(value: &Lit, span: Span) -> R<Effect> {
     if ["create", "update", "delete", "notify"].iter().filter(|key| get(eo, key).is_some()).count() != 1 {
         return Err(Diag::new("DEF.H_SHAPE", "effect는 create/update/delete/notify 중 하나", span));
     }
+    // BIZ-01: `when` is allowed on every effect kind.
+    let when = get(eo, "when").map(|(condition, cs)| expr(condition, cs, "when")).transpose()?;
     if let Some((target, ts)) = get(eo, "create") {
-        keys(eo, &["create", "values"], "create effect")?;
+        keys(eo, &["create", "when", "values"], "create effect")?;
         let (values, vs) = req(eo, "values", span, "create effect")?;
-        Ok(Effect::Create { resource: s(target, ts, "create")?.to_string(), values: effect_values(values, vs, "values")?, span })
+        Ok(Effect::Create { resource: s(target, ts, "create")?.to_string(), when, values: effect_values(values, vs, "values")?, span })
     } else if let Some((target, ts)) = get(eo, "update") {
         keys(eo, &["update", "when", "where", "values", "many", "maxRows"], "update effect")?;
         let max_rows = match (get(eo, "many"), get(eo, "maxRows")) {
@@ -606,7 +608,6 @@ fn transition_effect(value: &Lit, span: Span) -> R<Effect> {
             (Some((Lit::Bool(true), _)), Some((n, ns))) => Some(int(n, ns, "maxRows")?),
             _ => return Err(Diag::new("DEF.H_SHAPE", "many update에는 many:true와 maxRows가 함께 필요", span)),
         };
-        let when = get(eo, "when").map(|(condition, cs)| expr(condition, cs, "when")).transpose()?;
         let (matches, ms) = req(eo, "where", span, "update effect")?;
         let (values, vs) = req(eo, "values", span, "update effect")?;
         Ok(Effect::Update {
@@ -618,19 +619,19 @@ fn transition_effect(value: &Lit, span: Span) -> R<Effect> {
             span,
         })
     } else if let Some((target, ts)) = get(eo, "delete") {
-        keys(eo, &["delete", "where", "many", "maxRows"], "delete effect")?;
+        keys(eo, &["delete", "when", "where", "many", "maxRows"], "delete effect")?;
         let max_rows = match (get(eo, "many"), get(eo, "maxRows")) {
             (None, None) => None,
             (Some((Lit::Bool(true), _)), Some((n, ns))) => Some(int(n, ns, "maxRows")?),
             _ => return Err(Diag::new("DEF.H_SHAPE", "many delete에는 many:true와 maxRows가 함께 필요", span)),
         };
         let (matches, ms) = req(eo, "where", span, "delete effect")?;
-        Ok(Effect::Delete { resource: s(target, ts, "delete")?.to_string(), max_rows, matches: effect_values(matches, ms, "where")?, span })
+        Ok(Effect::Delete { resource: s(target, ts, "delete")?.to_string(), max_rows, when, matches: effect_values(matches, ms, "where")?, span })
     } else {
-        keys(eo, &["notify", "topic"], "notify effect")?;
+        keys(eo, &["notify", "when", "topic"], "notify effect")?;
         let (target, ts) = req(eo, "notify", span, "notify effect")?;
         let (topic, ps) = req(eo, "topic", span, "notify effect")?;
-        Ok(Effect::Notify { to: expr(target, ts, "notify")?, topic: s(topic, ps, "topic")?.to_string(), span })
+        Ok(Effect::Notify { to: expr(target, ts, "notify")?, topic: s(topic, ps, "topic")?.to_string(), when, span })
     }
 }
 
