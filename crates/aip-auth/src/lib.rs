@@ -292,6 +292,20 @@ impl Lookup<'_> {
     }
 }
 
+/// A connection for look-ups that a wrapping authenticator makes next to the principal look-up (the built-in account provider checks the
+/// login session and API-key rows with it). It shares this authenticator's pool, limits and deadline.
+pub struct AuthLookup<'a>(Lookup<'a>);
+
+impl AuthLookup<'_> {
+    pub fn client(&self) -> &tokio_postgres::Client {
+        self.0.client()
+    }
+
+    pub async fn finish(self) {
+        self.0.finish().await
+    }
+}
+
 // The private semaphore wait and connection handshake share one budget.
 // Tokio may return a ready value at the deadline; reject it rather than
 // handing an already-expired connection to authentication.
@@ -608,6 +622,11 @@ impl AuthenticatorImpl {
     /// its own: a durable re-check runs while a job already holds one, and waiting for a second could starve the pool.
     /// Through the server pool it shares that pool's size limit, acquire
     /// deadline and connection reuse; without one (tests, tools) it falls back to a private, semaphore-bounded connection.
+    /// `shared_pool: false` is the variant for a caller that already holds a pooled connection or the deployment fence.
+    pub async fn lookup(&self, shared_pool: bool) -> Result<AuthLookup<'_>, AuthError> {
+        self.lookup_connection(shared_pool).await.map(AuthLookup)
+    }
+
     async fn lookup_connection(&self, shared_pool: bool) -> Result<Lookup<'_>, AuthError> {
         let deadline = tokio::time::Instant::now() + DB_TIMEOUT;
         if let Some(pool) = self.pool.get().filter(|_| shared_pool) {
@@ -764,6 +783,17 @@ impl AuthenticatorImpl {
 
     async fn session_for_with_pool(&self, token: &str, shared_pool: bool) -> Result<spike_v6_transport::auth::Session, AuthError> {
         let claims = self.verify_token(token).await?;
+        self.session_for_verified_claims(&claims, shared_pool).await
+    }
+
+    /// The bound-principal half of `session_for`, for a caller that already ran `verify_token` (to read a claim of its own) or that
+    /// holds a credential of another kind that resolves to an issuer and subject (an API key). The principal must be bound, enabled,
+    /// not revoked by `min_iat` and its actor must exist, exactly as for a token.
+    pub async fn session_for_verified_claims(
+        &self,
+        claims: &VerifiedClaims,
+        shared_pool: bool,
+    ) -> Result<spike_v6_transport::auth::Session, AuthError> {
         let lookup = self.lookup_connection(shared_pool).await?;
         let db = lookup.client();
         let extra = self.actor_resource_sql.as_ref().map_or(String::new(), |sql| format!(", ({sql})"));
@@ -774,7 +804,7 @@ impl AuthenticatorImpl {
             .map_err(|_| AuthError::Unavailable)?;
         lookup.finish().await;
         let row = row.ok_or(AuthError::Rejected("auth.principal_unbound"))?;
-        self.session_from_principal_row(&row, &claims, None)
+        self.session_from_principal_row(&row, claims, None)
     }
 
     pub async fn provision_or_session_for(&self, token: &str) -> Result<spike_v6_transport::auth::Session, AuthError> {

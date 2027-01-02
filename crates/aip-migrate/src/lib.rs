@@ -36,6 +36,7 @@ pub mod mysql_user_oauth;
 pub mod mysql_workflows;
 #[cfg(feature = "mysql")]
 pub mod mysql_write;
+pub mod pg_auth;
 mod physical_domain;
 pub mod session_policy;
 pub mod verify;

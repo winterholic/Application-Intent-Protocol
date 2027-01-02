@@ -166,6 +166,7 @@ workspace = true
 spike-v6-transport = { path = "../../engine/aip-transport" }
 spike-v1-fixture = { path = "../../engine/aip-definition" }
 aip-migrate = { path = "../aip-migrate" }
+aip-execution = { path = "../aip-execution" }
 jsonwebtoken = { version = "11.1", default-features = false, features = ["aws_lc_rs"] }
 rsa = { version = "0.9", features = ["pem", "sha2"] }
 rand = "0.8"

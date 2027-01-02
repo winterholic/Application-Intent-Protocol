@@ -33,6 +33,7 @@ spike-v6-transport = { path = "../../engine/aip-transport" }
 spike-v11-dev-checks = { path = "../../engine/aip-dev-checks" }
 
 uuid = { version = "1", features = ["v4"] }
+argon2 = "0.5"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

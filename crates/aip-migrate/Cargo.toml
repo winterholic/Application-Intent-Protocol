@@ -7,7 +7,7 @@ license.workspace = true
 
 [features]
 default = []
-mysql = ["aip-execution/mysql", "dep:mysql_async", "dep:spike-v3-write", "dep:uuid"]
+mysql = ["aip-execution/mysql", "dep:mysql_async", "dep:spike-v3-write"]
 
 [dependencies]
 aip-crypto = { path = "../aip-crypto" }
@@ -20,7 +20,7 @@ tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
 mysql_async = { version = "=0.37.1", default-features = false, features = ["default-rustls-ring"], optional = true }
 spike-v2-read = { path = "../../engine/aip-read" }
 spike-v3-write = { path = "../../engine/aip-write", optional = true }
-uuid = { version = "1", features = ["v4"], optional = true }
+uuid = { version = "1", features = ["v4"] }
 spike-v1-fixture = { path = "../../engine/aip-definition" }
 
 [dev-dependencies]
