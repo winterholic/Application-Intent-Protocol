@@ -1,0 +1,19 @@
+# Socket.IO neutral transport / historical binding boundary (candidate)
+
+Status: source-only, actual compile and test NOT_RUN. Scope ARCH-01/03, CLEAN-01/02, HTTP-07, RT-03 (partial only). Founder goal: independent framework, no app-specific logic in reusable engine. No new public configuration, wire syntax, authority, support or acceptance.
+
+The previous formal transport `socketio.rs` directly recognized one historical application's watch-frame event, parsed video/timeline fields and returned its acknowledgement shape; the generic HTTP listener contained hardcoded application write-extension names and effect orchestration. This is not an independent general transport.
+
+Stage 1 makes the private bounded Engine.IO/Socket.IO core own packet parsing, CONNECT authentication, minted sid, namespace admission, ping/pong, size/lifetime/deadline/cancellation and ACK framing. A neutral event dispatch contract carries the parsed name/arguments and separately verified token/sid; the injected handler owns argument validation, ACK body and optional terminal close. The transport has no application event name, field, extension, or status-error envelope. It does not dispatch unacknowledged packets or before CONNECT, and timeout still closes without a success or failed acknowledgement when effects can be uncertain.
+
+The old opt-in profile explicitly routes through `legacy_watch_socketio`. Its parser, argument defaults, errors, token/tenant/rate/slot rechecks, extension calls, generated keys and timeline response remain unchanged. The existing public `SocketIoOptions`, configured route, input/output semantics and fingerprints remain unchanged. Historical application behavior is not eliminated yet: this compatibility adapter is temporarily still linked into the formal runtime. The next stage requires approved compatible retirement/separate external adapter and retained existing historical integration evidence; this change does not quietly disable or claim replacement of that profile. No generic public Socket.IO event dispatch is activated.
+
+Existing `socketio::tests::*` names and test assertions are preserved through a test-only nested historical fixture file. Added independently authored neutral dispatch tests verify real in-memory WebSocket packets with arbitrary event names and acknowledgement bodies, pinned token/sid and tenant, drop-without-ack, terminal ACK then policy close, and no dispatch before CONNECT/across an unjoined namespace.
+
+Required grouped verification on exact pinned current source:
+- `cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --offline --lib socketio::` (all old and new unit tests; preserve original names).
+- Existing live historical selector unchanged: `npm ci --ignore-scripts --no-audit --no-fund --prefix spikes/spike-v6-transport/tests/socketio-client`, then `cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test socketio_transport -- --ignored` (real Socket.IO client). Record real environment blockers rather than substituting mocks for this gate.
+- Existing MySQL FaceReview watch integration, browser/provider and Worker Auto gates remain required when supported; no unsandboxed fallback.
+- Verify product build/source inventory captures the new private module and does not include the nested test-only fixture; existing exact versioned source profiles fail closed for new paths until independently audited profile updates. No automatic source manifest or package ABI change.
+
+This refactor removes the application dependency from the reusable protocol core but not yet from the product runtime closure. It doesn't expand backend expressiveness or reduce application authoring by itself; the reusable transport/handler separation is the necessary architecture foundation for an independently designed generic protocol adapter or approved legacy retirement. UX and full RC remain unaccepted.
