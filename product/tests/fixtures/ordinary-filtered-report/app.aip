@@ -1,0 +1,14 @@
+resource Reporter { fields { id: Id } }
+actor Reporter
+resource Metric {
+ fields { id: Id; region: Text; happened: Time; status: Text; amount: Decimal(6,2)?; cleared: Bool }
+ rows read when cleared = true
+ expose read {
+  select id,region,happened,status,amount,cleared
+  filter status.eq,happened.gte,happened.lt,amount.isNull,cleared.eq
+  report region.value,happened.month
+  reportSum amount
+  reportFilter status.eq,happened.gte,happened.lt,amount.isNull
+  budget { rows 12; depth 1; deadline 2s; cost 2000 }
+ }
+}

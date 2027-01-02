@@ -3389,7 +3389,7 @@ impl<'a> Ctx<'a> {
             out["relationFilter"] = json!(filters);
             out["relationSort"] = json!(sorts);
         }
-        if !e.report.is_empty() || e.report_sum.is_some() {
+        if !e.report.is_empty() || e.report_sum.is_some() || !e.report_filter.is_empty() {
             if !root || !(1..=3).contains(&e.report.len()) {
                 self.d("DEF.BAD_BUDGET", "report requires a root read budget and one to three dimensions", e.span);
             }
@@ -3426,6 +3426,35 @@ impl<'a> Ctx<'a> {
             };
             // Additive facts only for opt-in definitions; old execution digests stay unchanged.
             out["report"] = json!({"dimensions":dims,"sum":sum});
+            if !e.report_filter.is_empty() {
+                let mut allowed = BTreeSet::new();
+                for (entry, sp) in &e.report_filter {
+                    let Some((field, op)) = entry.split_once('.') else {
+                        self.d("DEF.UNSUPPORTED", "reportFilter requires an existing direct field.operator", *sp);
+                        continue;
+                    };
+                    let ty = self.field_tt(&r.name, field);
+                    let scalar = matches!(
+                        ty.as_ref().map(|tt| &tt.ty),
+                        Some(Ty::Int | Ty::Decimal(..) | Ty::Bool | Ty::Text | Ty::Email | Ty::Url | Ty::Date | Ty::Time | Ty::Enum(_))
+                    );
+                    let ordinary = out["filter"].as_array().is_some_and(|keys| keys.iter().any(|key| key == entry));
+                    let encrypted = r.fields.iter().any(|f| f.name == field && f.ty.encrypted.is_some());
+                    if !scalar
+                        || !ordinary
+                        || !matches!(op, "eq" | "in" | "contains" | "prefix" | "gte" | "lte" | "gt" | "lt" | "isNull")
+                        || out["select"][field] != "field"
+                        || encrypted
+                    {
+                        self.d("DEF.UNSUPPORTED", format!("reportFilter {entry} requires an exposed unguarded direct scalar ordinary filter"), *sp);
+                        continue;
+                    }
+                    if !allowed.insert(entry.clone()) {
+                        self.d("DEF.DUPLICATE", format!("reportFilter {entry} repeated"), *sp);
+                    }
+                }
+                out["report"]["filter"] = json!(allowed);
+            }
         }
         if !e.windows.is_empty() || b_window_rows(&e.budget).is_some() {
             let windows = self.windows(r, e, &out);
@@ -4928,6 +4957,49 @@ resource Journal {
         ] {
             let errors = load_str(&source, Form::A).err().expect("unsupported compose patch shape");
             assert!(errors.iter().any(|error| error.code == "DEF.UNSUPPORTED"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod filtered_report_definition_tests {
+    use crate::{Form, load_str};
+    const SOURCE: &str = r#"resource Reporter { fields { id: Id } }
+actor Reporter
+resource Metric {
+ fields { id: Id; region: Text; happened: Time; status: Text; amount: Decimal(6,2)?; cleared: Bool }
+ rows read when cleared = true
+ expose read { select id,region,happened,status,amount,cleared; filter status.eq,happened.gte,happened.lt,amount.isNull,cleared.eq; report region.value,happened.month; reportSum amount; reportFilter status.eq,happened.gte,happened.lt,amount.isNull; budget { rows 12; depth 1; deadline 2s; cost 2000 } }
+}"#;
+    const HOST: &str = r#"{ "actor":"Reporter","resources":{"Reporter":{"fields":{"id":"Id"}},"Metric":{"fields":{"id":"Id","region":"Text","happened":"Time","status":"Text","amount":"Decimal(6,2)?","cleared":"Bool"},"rows":"cleared = true","read":{"select":["id","region","happened","status","amount","cleared"],"filter":["status.eq","happened.gte","happened.lt","amount.isNull","cleared.eq"],"report":["region.value","happened.month"],"reportSum":"amount","reportFilter":["status.eq","happened.gte","happened.lt","amount.isNull"],"budget":{"rows":12,"depth":1,"deadline":"2s","cost":2000}}}}}"#;
+    #[test]
+    fn report_filter_is_explicit_and_common_across_authoring_forms() {
+        let normal = load_str(SOURCE, Form::A).unwrap().execution;
+        for (form, source) in [
+            (Form::ETs, format!("import {{ aip }} from \"@aip/define\";\nexport const app = aip`\n{SOURCE}`;")),
+            (Form::EPy, format!("from aip.define import aip\ndefinition = aip(\"\"\"\n{SOURCE}\"\"\")")),
+            (Form::HTs, format!("import {{ define }} from \"@aip/define\";\nexport const app = define({HOST});")),
+            (Form::HPy, format!("from aip.define import define\ndefinition = define({HOST})")),
+        ] {
+            assert_eq!(load_str(&source, form).unwrap().execution, normal);
+        }
+        assert_eq!(
+            normal["resources"]["Metric"]["exposeRead"]["report"]["filter"],
+            serde_json::json!(["amount.isNull", "happened.gte", "happened.lt", "status.eq"])
+        );
+        let old = SOURCE.replace("reportFilter status.eq,happened.gte,happened.lt,amount.isNull;", "");
+        let baseline = load_str(&old, Form::A).unwrap().execution;
+        assert!(baseline["resources"]["Metric"]["exposeRead"]["report"].get("filter").is_none());
+    }
+    #[test]
+    fn report_filter_requires_existing_direct_scalar_filter_and_report() {
+        for source in [
+            SOURCE.replace("reportFilter status.eq,happened.gte,happened.lt,amount.isNull", "reportFilter region.eq"),
+            SOURCE.replace("reportFilter status.eq,happened.gte,happened.lt,amount.isNull", "reportFilter status.eq,status.eq"),
+            SOURCE.replace("report region.value,happened.month; reportSum amount;", ""),
+            SOURCE.replace("select id,region,happened,status,amount,cleared", "select id,region,happened,amount,cleared"),
+        ] {
+            assert!(load_str(&source, Form::A).is_err());
         }
     }
 }
