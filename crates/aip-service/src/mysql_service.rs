@@ -440,6 +440,7 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     if let Some(problem) = preflight::facts_gate(&facts, Adapter::Mysql).into_iter().next() {
         return Err(problem.into_error());
     }
+    super::idp_config::check_against_facts(&config, &facts).map_err(|reason| error("AUTH_CONFIG", &format!("인증 설정 오류: {reason}")))?;
     let warnings = preflight::startup_warnings(&config, &facts);
     let mapping: Mapping = adapter::required_mapping(&config)?;
     let url = database_url(&config)?;

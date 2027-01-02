@@ -6,9 +6,13 @@
 
 | 커밋 | 내용 |
 |---|---|
-| 27ee84ef | D-1: `auth.issuers[]`, `accounts.issuer`, `principal bind|revoke --issuer`, `api-key issue --issuer` |
-| 102850c9 | D-2: `auth.route_policies`, `Session.credential`, 전 ingress 적용 |
-| 35f98a11 | D-3: 명시적 운영자 연결 시험, 삭제(erase) 한계 문서 |
+| 53465b29 | D-1: `auth.issuers[]`, `accounts.issuer`, `principal bind|revoke --issuer`, `api-key issue --issuer` |
+| acabb558 | D-2: `auth.route_policies`, `Session.credential`, 전 ingress 적용 |
+| a4805ddc | D-3: 명시적 운영자 연결 시험, 삭제(erase) 한계 문서 |
+| dcd3d73c | 이 증거 파일 |
+| (다음 커밋) | 독립 검토 지적 F1~F8 수정 (아래 "검토 지적 수정") |
+
+(위 네 SHA는 `origin/main` 8f3e4d75로 rebase한 뒤의 값이다.)
 
 ## 정한 것(권고안 선택, 질문하지 않음)
 
@@ -16,7 +20,7 @@ D-1
 - `auth.issuers[]` 항목: `name`(`[a-z0-9_-]` 1~32자, 항목끼리 유일, `default`=`auth.issuer`의 이름이므로 예약, `accounts_session|accounts_cookie|api_key` 예약), `issuer`(`auth.issuer`와 같은 형식, 모든 발급자 사이에서 유일), `audience`(문자열 또는 8개 이하 배열), `jwks`(file|https), `clock_skew_secs`(0~300, 기본 0). 최대 16개. 기존 단일 `auth`는 그대로다.
 - 추가 발급자에는 `provisioning`을 두지 않았다. 자동 생성은 `auth.issuer`에만 적용하고 추가 발급자는 운영자가 `bind`한 principal만 해석한다(범위 밖으로 남김).
 - 라우팅: 서명 검증 전에 `iss`만 읽어 어느 발급자의 키 집합·audience·시계 여유를 쓸지 고른다. 고른 발급자가 서명, `iss`, `aud`, 수명을 다시 전부 강제한다. 모르는 `iss`는 기본 발급자 검증기로 가서 단일 발급자와 같은 오류가 난다. 키 집합·캐시·갱신 잠금은 발급자별이다(한 IdP 장애가 다른 IdP를 막지 않음). 시계 여유는 `iat`·`nbf`의 아래쪽만 움직이고 `exp`와 900초 수명 상한은 늘리지 않는다. 시작할 때 모든 발급자의 키 집합을 읽고 하나라도 못 읽으면 시작하지 않는다.
-- principal은 원래부터 `(issuer, subject)`였다(`aip_principals` PK). `principal bind|revoke --issuer`는 이름(`default` 포함) 또는 설정된 발급자의 정확한 URL이고 생략하면 `auth.issuer`다. 모르는 값은 `BAD_PRINCIPAL`.
+- principal은 원래부터 `(issuer, subject)`였다(`aip_principals` PK). `principal bind|revoke --issuer`는 이름(`default` 포함) 또는 설정된 발급자의 정확한 URL이다. `auth.issuers`가 없을 때만 생략이 `auth.issuer`이고, 있으면 생략을 `BAD_PRINCIPAL`로 거부한다(검토 F7). 모르는 값도 `BAD_PRINCIPAL`.
 - `accounts.issuer`(선택, 생략하면 이전 동작 그대로이고 8b8e06b0의 계정 id 충돌 검사도 그대로): 설정하면 내장 토큰·세션·API key·계정 principal이 그 값의 공간을 쓴다. 토큰 모드에서는 `auth.issuers` 항목 정확히 하나의 `issuer`와 같아야 하고(그 항목의 jwks가 `accounts.kid` 공개 키를 가진다), 쿠키 모드에서는 어떤 항목과도 같으면 안 되는 이름공간이다. `auth.issuer`와 달라야 한다. 이 모드에서 외부 토큰은 구조상 계정 principal에 닿지 못하고, `accounts.issuer`를 주장하지만 `accounts.kid`로 서명하지 않은 토큰은 `auth.principal_unbound`로 거부한다. "내장 토큰인가"는 `kid` 단독이 아니라 `kid`와 `iss`가 모두 맞는가다(다른 발급자의 키 집합에 같은 `kid`가 있어도 내장 토큰이 아니다).
 - `principal bind|revoke`는 분리된 `accounts.issuer` 공간을 거부한다(`accounts` 명령이 관리). `api-key issue`는 `--issuer`가 없으면 계정의 발급자, 있으면 그 발급자의 principal에 key를 묶는다. API key 검증은 key의 발급자가 계정 발급자이거나 검증기가 아는 발급자이면 받는다. `api-key rotate`는 옛 key의 발급자를 유지한다.
 - 상대 경로 `auth.issuers[].jwks.path`는 설정 파일 기준으로 풀린다(`auth.jwks`와 같음). 시험이 처음 실패해서 발견한 빈틈이고 고쳤다.
@@ -72,21 +76,21 @@ sub = 계정 id 인 토큰: primary, staff, partner, `sid`를 실은 primary 토
 
 | 명령 | 결과 |
 |---|---|
-| `cargo test -p aip-cli --test idp_multi_issuer_http` | 9 passed |
+| `cargo test -p aip-cli --test idp_multi_issuer_http` | 13 passed (검토 지적 시험 4개 추가) |
 | `cargo test -p aip-cli --test pg_accounts_http` | 23 passed |
 | `cargo test -p aip-cli --test auth_equivalence_http` | 5 passed |
-| `cargo test -p aip-cli --test preflight` | 15 passed (새 시험 `idp_and_route_policy_settings_are_refused_by_preflight_and_serve_alike` 포함) |
-| `cargo test -p aip-cli --test help_commands` / `--test codes` | 3 passed / 11 passed |
+| `cargo test -p aip-cli --test preflight` | 15 passed (새 시험 `idp_and_route_policy_settings_are_refused_by_preflight_and_serve_alike` 포함, 무효 사례 6개 추가) |
+| `cargo test -p aip-cli --test help_commands` / `--test codes` / `--test error_codes` | 3 passed / 11 passed / 6 passed |
 | `cargo test -p aip-auth --tests` | lib 37, 통합 2·11·7(`multi_issuer` 7) passed |
-| `cargo test -p aip-service --lib` | 183 passed (`idp_config` 6, `documentation_matches_registry` 포함) |
+| `cargo test -p aip-service --lib` | 190 passed (`idp_config` 9, `documentation_matches_registry` 포함) |
 | `cargo test -p aip-migrate --lib` | 25 passed, 1 ignored(기존) |
-| `cd engine/aip-transport && cargo test --lib` (spike-v6-transport, `wire_codes` 모듈 포함) | 264 passed (`route_policy` 6) |
+| `cd engine/aip-transport && cargo test --lib` (spike-v6-transport, `wire_codes` 모듈 포함) | 269 passed (`route_policy` 9) |
 | `AIP_BIN=$CARGO_TARGET_DIR/debug/aip node --test product/tests/sdk-accounts-service.test.mjs` | 9 passed |
-| `cargo check -p aip-service -p aip-cli --features aip-cli/mysql --tests` | Finished (MySQL 컴파일 확인만) |
+| `cargo check -p aip-service -p aip-cli --features aip-cli/mysql --lib --bins`, `cargo check -p aip-cli --features aip-cli/mysql --tests` | Finished (MySQL 컴파일 확인만). `-p aip-service --tests`는 main의 `job_unknown_guarantee_cli.rs`가 `Effects::lookup` 필드 없이 초기화돼 컴파일되지 않는다(13e787f4 이후 main 전체의 문제이며 이 브랜치가 건드린 파일이 아님) |
 | `cargo clippy -p aip-auth -p aip-service -p aip-cli --tests`, `cd engine/aip-transport && cargo clippy --lib` | 내가 고친 파일에 경고 없음(기존 파일의 `unwrap` 경고는 그대로) |
 | `rustfmt --check`(루트 `rustfmt.toml`)와 `cargo fmt --manifest-path engine/aip-transport/Cargo.toml --check` | 내가 고친 파일 모두 통과(`rest_openapi.rs:78`의 기존 차이만 남음) |
 
-실패한 것: `cargo test -p aip-cli --test error_codes`의 `every_failure_code_the_service_commands_emit_is_explained_and_every_explained_code_is_emitted`가 실패한다. 설명이 없는 코드 목록(`ACCOUNTS_*`, `ACCOUNT_EXISTS`, `API_KEY*`, `BAD_ACCOUNT`, `BAD_API_KEY`, `COMPAT_SELECTION`, `CONFIG_DIFF_*`, `FILE_CONFIG`, `REST_CONFIG`)는 이 작업이 건드리지 않은 `crates/aip-cli/src/operator_codes.rs`(기존 파일, 수정 없음)에 원래 없는 것들이다. 기준 커밋에서도 같다고 판단했지만 기준 커밋에서 직접 돌려 보지는 않았다(확인 필요). 이 작업은 새 오류 코드를 만들지 않았다(`BAD_PRINCIPAL`, `BAD_API_KEY`, `PRINCIPAL_CONFLICT`는 기존 코드).
+`error_codes`는 main 8f3e4d75의 수정으로 통과한다(6 passed). 새 오류 코드는 만들지 않았다.
 
 ## 실행하지 않은 것 (NOT_RUN)
 
@@ -106,3 +110,18 @@ sub = 계정 id 인 토큰: primary, staff, partner, `sid`를 실은 primary 토
 - `accounts`와 `auth.issuers`를 함께 쓰면서 `accounts.issuer`를 생략한 설정에 대한 시작 경고는 넣지 않았다(미변경 설정의 출력을 바꾸지 않으려는 선택).
 - 정책 거절이 `WIRE.UNAUTHENTICATED`라서 토큰 모드 SDK가 재발급을 한 번 시도할 수 있다(SDK의 기존 401 처리). 정책 거절에 별도 코드를 쓸지는 결정 사항이다. 이번에는 "기존 코드 사용, 종류 노출 금지"를 따랐다.
 - `origin/main`이 그동안 앞으로 갔고(Dot의 커밋) 이 브랜치는 rebase하지 않았다. 핫 파일 변경은 `crates/aip-service/src/lib.rs`(Principal 서브커맨드·`anchor_paths` 한 줄·serve 한 줄), `engine/aip-transport/src/lib.rs`(`enforce_admission` 앞 분기, 새 `enforce_route_policy`, 본 경로의 action 단계 블록 하나, `same_write_principal` 한 줄, `request_actions`의 가시성)로 작게 유지했다.
+
+## 검토 지적 수정 (독립 검토 F1~F8)
+
+| 지적 | 고른 것 | 시험 |
+|---|---|---|
+| F1 `/operation/stream`이 action 없이 통과 | `route_policy::actions_of`가 `/operation/stream`도 `body.operation`을 센다(`/jobs/enqueue`와 같다). route class는 `operation` 그대로 | `an_action_policy_is_not_bypassed_by_streams_composes_aggregates_or_the_session_route`: partner·익명은 정책 거절, staff는 정책이 막지 않음 |
+| F2 compose·집계 | compose는 `Res.$compose`에 더해 단계마다 `Res.<전이>`(전이 단계), `<Target>.$create`(create 단계)로 센다. 원자 묶음 안의 compose도 센다. 집계 읽기 `Res.name`은 `Res.name`과 `Res` 둘로 센다: `actions: ["Secret"]`은 집계까지 덮는다(fail-closed 선택. 집계만 좁히려면 `Secret.total`). 중첩 관계 읽기는 루트 resource만 action이고 나머지는 한계로 문서화(관계 쪽은 `rows read when`이 책임) | 같은 시험(compose 전이·create·atomic, 집계) + 단위 `streams_composes_and_aggregates_cannot_slip_past_an_action_policy` |
+| F3 시작 검증 | `actions`는 `read`, `write`, `extension`, `operation`, `managed` route에만 허용(`ACTION_ROUTES`), 이름은 정의에 있어야 한다(resource, `Res.전이`, `Res.집계`, `Res.extension`, `Res.$create|$compose|$upsert`, operation). 위반은 `AUTH_CONFIG`. 형식 검사는 `RoutePolicy::validate`(기존 경로), 정의 대조는 `validate_actions_against_facts`를 PostgreSQL `serve`, MySQL `serve`, `aip service preflight`가 호출한다 | preflight 시험에 무효 사례 6개(session에 actions, 여러 route 중 하나가 realtime, 오타 resource, 없는 전이, 공유 jwks 2개)와 유효 사례 하나에 `actions: ["Item"]`. 단위 `actions_are_checked_against_the_definition_and_only_on_routes_that_carry_them` |
+| F4 `accounts enable`이 `auth.issuer`를 씀 | `set_disabled`의 enable 분기도 `idp_config::accounts_issuer(config)`. 같은 issuer로 대기(min_iat)도 본다 | `accounts_disable_and_enable_round_trip_in_the_accounts_own_issuer_and_leave_external_principals_alone`: 같은 subject 문자열의 staff principal(다른 actor)이 disable·enable 전후로 `enabled`·`min_iat` 그대로, 계정 principal은 `false`→`true`, enable 뒤 로그인 성공 |
+| F5 정책이 너무 늦다 | credential 종류 판정을 인증 직후(tenant 조회, 본문·계약 검증, 나머지 admission 전)로 옮겼다. `/session`은 `default`를 허용하지 않는 정책이 있으면 자동 provisioning 대신 `verify_session`만 한다(`allows_provisioning`). REST 별칭만 본문이 네이티브 모양이 되는 뒤에 action 단계를 둔다(route 수준은 앞). raw object 경로는 `admission` 앞에서 route 수준 판정 | `the_credential_kind_is_judged_before_the_contract_and_the_body`(깨진 계약 헤더+엉뚱한 본문에서 partner·익명은 정책 거절, staff는 다른 답), 같은 시험 파일의 `/session` 정책 시험. 단위 `provisioning_is_allowed_only_when_the_session_route_admits_the_default_issuer`. **자동 provisioning 종단 시험은 하지 않았다**(provisioning은 옛 `group` 테이블과 `username` 컬럼이 있는 스키마를 요구해 이 fixture에 없다. 판정 함수와 분기만 단위 수준) |
+| F6 미적용 경로 문서 | `IDP-RUNBOOK`의 한계에 적었다: `/auth/*` 자격 증명 경로, webhook, `/metrics`, health, 토큰 없는 브라우저 WebSocket의 route 수준 판정(첫 프레임 뒤에만), Socket.IO는 `other`로 분류되지만 `realtime` 정책만 적용, `/status`·`/jobs/status|result`는 route 수준만 | 문서 |
+| F7 운영 명령 | `auth.issuers`가 있으면 `principal bind|revoke`에서 `--issuer` 생략을 `BAD_PRINCIPAL`로 거부(`idp_config::resolve_issuer`, 기존 코드). `revoke`는 같은 actor의 남은 principal(`remainingPrincipalsOfActor`, 50개까지)을 출력(`principal_links.rs`, PostgreSQL). 두 발급자(또는 `auth.jwks`)가 같은 키 집합(같은 파일, `./`·심볼릭 링크 차이 포함, 같은 URL)을 쓰면 `AUTH_CONFIG`. `ACCOUNT_KINDS`는 `spike_v6_transport::route_policy`에만 두고 `aip_auth::multi`가 재수출. `oauth --issuer` 생략은 `auth.issuer`이고 스케줄·webhook·outbox·메시지 handler의 서비스 principal 발급자도 `auth.issuer`임을 문서에 적었다 | `revoking_one_principal_lists_the_others_of_the_same_actor`, 기존 시험이 `--issuer`를 명시하도록 바뀌었고 생략 거부를 단언, `aip-auth` `the_shape_of_auth_issuers_is_checked_before_anything_is_read`에 공유 키 집합 4건, 단위 `with_several_issuers_bind_and_revoke_must_name_theirs` |
+| F8 MySQL | `credentials`(로그인 세션) 모드는 로그인이 발급한 `sid` 토큰만 받으므로 `auth.issuers`와 함께 쓰면 `AUTH_CONFIG`로 시작·preflight 모두 거부(`idp_config::login_session_rules`, 기존 preflight 메커니즘 `auth_shape_problem` 재사용). 이 모드의 내장 토큰은 `auth.issuer`의 것이라 종류가 `default`임을 문서에 적었다 | 단위 `the_login_session_mode_refuses_extra_issuers`. 실제 MySQL로는 돌리지 않았다 |
+
+실행하지 않은 것(추가): 자동 provisioning 종단(위), 실제 MySQL, 쿠키 없는 브라우저 WebSocket.

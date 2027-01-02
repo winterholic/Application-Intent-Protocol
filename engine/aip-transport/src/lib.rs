@@ -2356,6 +2356,9 @@ async fn serve_request(
                 return reply_object(&mut w, &body).await;
             }
         };
+        if enforce_route_policy(&mut w, &runtime, session.as_ref(), admission::Route::Objects, None).await {
+            return;
+        }
         // SEC-02: the raw transfer path authenticates on its own, so it names its tenant here, before any ledger or store is touched.
         // The object owner (`durable::owner`) then carries the tenant, so the local store directory, the ledger rows and the S3
         // prefix of one tenant are never those of another.
@@ -2498,7 +2501,13 @@ async fn serve_request(
                 deadline,
                 // A delegation header is never accepted on /session. Do not
                 // provision a principal while authenticating such a request.
-                if is_session_route && on_behalf_of.is_none() { provider.provision_or_verify_session(token) } else { provider.verify_session(token) },
+                // AUTH-05 (D-2): a route policy that does not admit `default` tokens on /session stops auto-provisioning too, which only
+                // ever creates a principal for such a token.
+                if is_session_route && on_behalf_of.is_none() && route_policy::allows_provisioning(&runtime.infrastructure.route_policies) {
+                    provider.provision_or_verify_session(token)
+                } else {
+                    provider.verify_session(token)
+                },
             )
             .await
             {
@@ -2520,6 +2529,20 @@ async fn serve_request(
             return reply(&mut w, &body).await;
         }
     };
+    // AUTH-05 (D-2): the credential kind is judged right after authentication, before any tenant lookup or database work of this request.
+    // A REST alias is judged at the action stage below, once its path-bound body has the native shape.
+    if !(websocket && token.is_none()) {
+        let route = if file_mount.is_some() { admission::Route::ManagedFiles } else { admission::Route::from_request(&path, &method) };
+        if enforce_route_policy(&mut w, &runtime, session.as_ref(), route, None).await {
+            return;
+        }
+        if rest_match.is_none()
+            && route_policy::wants_actions(&runtime.infrastructure.route_policies, route.key())
+            && enforce_route_policy(&mut w, &runtime, session.as_ref(), route, Some(&route_policy::actions_of(&path, &body))).await
+        {
+            return;
+        }
+    }
     // SEC-05: remember who authenticated, so a write commits only while that principal's row still allows it.
     if let Some(grant) = session.as_ref().and_then(|s| s.durable.as_ref()) {
         let lease = spike_v3_write::lease::PrincipalLease {
@@ -2758,11 +2781,11 @@ async fn serve_request(
         }
     }
     // AUTH-05 (D-2): a route policy that names actions needs the (REST-bound) request, and refuses before any rate budget is spent.
-    if route_policy::wants_actions(&runtime.infrastructure.route_policies, admission::Route::from_request(&path, &method).key()) {
+    if rest_match.is_some()
+        && route_policy::wants_actions(&runtime.infrastructure.route_policies, admission::Route::from_request(&path, &method).key())
+    {
         let route = admission::Route::from_request(&path, &method);
-        if !(websocket && token.is_none())
-            && enforce_route_policy(&mut w, &runtime, session.as_ref(), route, Some(&route_policy::actions_of(&path, &body))).await
-        {
+        if enforce_route_policy(&mut w, &runtime, session.as_ref(), route, Some(&route_policy::actions_of(&path, &body))).await {
             return;
         }
     }

@@ -378,8 +378,7 @@ async fn idp_and_route_policy_settings_are_refused_by_preflight_and_serve_alike(
     let fx = Fixture::new();
     let definition = fx.definition("idp-shape.aip", PLAIN);
     let missing_db_env = format!("AIP_PF_MISSING_{}", uuid::Uuid::new_v4().simple());
-    let entry =
-        |name: &str, issuer: &str| json!({"name": name, "issuer": issuer, "audience": "aip-staff", "jwks": {"kind": "file", "path": "missing.json"}});
+    let entry = |name: &str, issuer: &str| json!({"name": name, "issuer": issuer, "audience": "aip-staff", "jwks": {"kind": "file", "path": format!("{name}-keys.json")}});
     let auth = |extra: Value| {
         let mut auth = json!({"issuer": "https://issuer.example", "audience": "aip-api", "jwks": {"kind": "file", "path": "missing.json"}});
         for (key, value) in extra.as_object().unwrap() {
@@ -403,6 +402,15 @@ async fn idp_and_route_policy_settings_are_refused_by_preflight_and_serve_alike(
         auth(json!({"route_policies": [{"name": "p", "routes": ["read"], "credentials": ["api_key"]}]})),
         auth(json!({"route_policies": [{"name": "p", "routes": ["read"], "anonymous": true}]})),
         auth(json!({"route_policies": [{"name": "p", "routes": ["read"]}, {"name": "p", "routes": ["write"]}]})),
+        // Two issuers may not read one key set, and `actions` must name something the definition declares on a route that carries actions.
+        auth(json!({"issuers": [{"name": "s", "issuer": "https://a.example", "audience": "a", "jwks": {"kind": "file", "path": "missing.json"}}]})),
+        auth(
+            json!({"issuers": [entry("one", "https://a.example"), {"name": "two", "issuer": "https://b.example", "audience": "a", "jwks": {"kind": "file", "path": "one-keys.json"}}]}),
+        ),
+        auth(json!({"route_policies": [{"name": "p", "routes": ["session"], "actions": ["Item"]}]})),
+        auth(json!({"route_policies": [{"name": "p", "routes": ["read", "realtime"], "actions": ["Item"]}]})),
+        auth(json!({"route_policies": [{"name": "p", "routes": ["read"], "actions": ["Itme"]}]})),
+        auth(json!({"route_policies": [{"name": "p", "routes": ["write"], "actions": ["Item.archive"]}]})),
     ];
     for auth in &invalid {
         let config = fx.config("idp-invalid.json", json!({"database_url_env": missing_db_env, "auth": auth}));
@@ -418,7 +426,10 @@ async fn idp_and_route_policy_settings_are_refused_by_preflight_and_serve_alike(
     // A valid shape is not an auth shape error, and the effective configuration counts the new entries without copying their values.
     let valid = auth(json!({
         "issuers": [entry("staff", "https://staff.example")],
-        "route_policies": [{"name": "ops", "routes": ["operation"], "credentials": ["default", "staff"]}]
+        "route_policies": [
+            {"name": "ops", "routes": ["operation"], "credentials": ["default", "staff"]},
+            {"name": "items", "routes": ["read"], "actions": ["Item"], "credentials": ["staff"]}
+        ]
     }));
     let config = fx.config("idp-valid.json", json!({"database_url_env": missing_db_env, "auth": valid}));
     let (_, report) = fx.preflight(&definition, &["--config", config.to_str().unwrap()]);

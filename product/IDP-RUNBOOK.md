@@ -96,9 +96,12 @@ aip service idp-readiness --discovery-url 'https://<tenant>/<realm>/.well-known/
 동작:
 
 - **발급자로 고른다.** 서명을 검증하기 전에 토큰의 `iss`만 읽어 어느 발급자의 키 집합·audience·시계 여유로 검증할지 고른다. 고른 발급자가 서명, `iss`, `aud`, 수명을 다시 전부 확인한다. 같은 `kid`가 여러 발급자의 키 집합에 있어도 섞이지 않는다. 설정에 없는 `iss`는 기본 발급자의 검증기로 가서 단일 발급자 서비스와 똑같은 오류가 난다.
-- **principal은 `(issuer, subject)`다.** 같은 `sub` 값이 두 발급자에서 오면 서로 다른 principal이고, 한쪽의 바인딩이 다른 쪽에 영향을 주지 않는다. 바인딩은 발급자를 지정한다: `aip service principal --config service.json bind --issuer staff --subject <sub> --actor <actor id>`. `--issuer`는 이름(`default` 포함) 또는 설정된 발급자의 정확한 URL이고 생략하면 `auth.issuer`다. 모르는 값은 `BAD_PRINCIPAL`로 거부한다. `revoke`도 같다.
+- **principal은 `(issuer, subject)`다.** 같은 `sub` 값이 두 발급자에서 오면 서로 다른 principal이고, 한쪽의 바인딩이 다른 쪽에 영향을 주지 않는다. 바인딩은 발급자를 지정한다: `aip service principal --config service.json bind --issuer staff --subject <sub> --actor <actor id>`. `--issuer`는 이름(`default` 포함) 또는 설정된 발급자의 정확한 URL이다. **`auth.issuers`가 있으면 `bind`와 `revoke`에서 `--issuer`를 생략할 수 없고**(`BAD_PRINCIPAL`), 항목이 없는 단일 발급자 서비스에서만 생략이 `auth.issuer`다. 생략이 조용히 기본 발급자를 뜻하면 엉뚱한 사람을 묶거나 끊기 때문이다. 모르는 값도 `BAD_PRINCIPAL`로 거부한다. `revoke`도 같다. `auth.issuers`가 있으면 `revoke`는 같은 actor에 묶인 **남은 principal**(`remainingPrincipalsOfActor`: 발급자 이름, subject, 활성 여부, 50개까지)을 함께 출력한다. 한 로그인을 끊은 것이 그 사람을 끊은 것이 아님을 운영자가 바로 본다.
 - **한 사람이 여러 발급자로 로그인하는 경우** 운영자가 `bind`를 발급자마다 같은 `--actor`로 실행한다. 서비스는 이메일이나 `sub` 같은 값으로 두 principal을 자동으로 같은 사람이라고 판단하지 않는다(D-3). 한 actor에 principal이 여러 개 묶여도 서로의 토큰·정지·`min_iat`에는 영향이 없다.
 - **auto-provisioning(`auth.provisioning`)은 기본 발급자에만 적용한다.** 추가 발급자는 운영자가 미리 `bind`한 principal만 해석한다. 바인딩이 없으면 `WIRE.UNAUTHENTICATED`다.
+- **두 발급자가 같은 키 집합을 쓰면 시작하지 않는다.** `auth.jwks`와 `auth.issuers[].jwks`, 또는 항목끼리 같은 파일(`./`나 심볼릭 링크로 달리 적어도)·같은 URL을 가리키면 `AUTH_CONFIG`다. 키를 공유하면 한 발급자의 토큰을 다른 발급자의 이름으로도 검증할 수 있기 때문이다. 발급자마다 키 집합을 따로 둔다.
+- **`accounts.issuer`와 다른 경로의 발급자 기본값.** `aip service oauth`의 `--issuer` 생략은 `auth.issuer`(`default`)이고 `accounts.issuer`를 따르지 않는다. 내장 계정 principal로 owner를 가리키려면 `--issuer`에 `accounts.issuer` 값을 준다. 스케줄·webhook·outbox·메시지 handler가 쓰는 서비스 principal의 발급자도 `auth.issuer`이며 `accounts.issuer`로 바뀌지 않는다. `principal bind --issuer default`로 묶는다.
+- **MySQL `credentials`(로그인 세션) 모드에서는 `auth.issuers`를 쓸 수 없다.** 이 모드는 자기 로그인이 발급한 토큰(`sid`가 있고 세션이 살아 있는 것)만 받으므로 추가 발급자의 토큰은 인증될 수 없다. 그래서 두 설정을 함께 두면 시작과 `aip service preflight`가 `AUTH_CONFIG`로 거부한다. 이 모드의 내장 로그인 토큰은 `auth.issuer`의 것이라 credential 종류가 `default`이고(`accounts_session`·`api_key`는 PostgreSQL `accounts`의 종류다), `route_policies`도 `default`만 쓸 수 있다. 외부 IdP 여러 개가 필요하면 `credentials` 없이 `auth.issuers`를 쓰거나 PostgreSQL adapter를 쓴다.
 - **시작할 때 모든 발급자의 키 집합을 한 번 읽는다.** 하나라도 읽지 못하면 서비스가 시작하지 않는다(기본 발급자와 같다). 실행 중에는 발급자별로 캐시와 갱신 잠금이 따로라서 한 IdP의 장애가 다른 IdP의 토큰 검증을 막지 않는다.
 - **키 회전과 장애 대응**은 위 절차를 발급자마다 그대로 적용한다.
 
@@ -146,7 +149,18 @@ credential 종류는 **검증된 세션이 어떻게 인증됐는가**의 이름
 - **시작할 때 검사한다.** 모르는 route class, 형식 오류, 중복 이름, 그리고 이 설정에서 존재할 수 없는 종류(`credentials`에 없는 발급자 이름, 켜지지 않은 `accounts_session`·`accounts_cookie`·`api_key`, 내장 계정 토큰만 검증하는 `auth.issuers` 항목)를 `AUTH_CONFIG`로 거부한다. `aip service preflight`도 같은 문구를 낸다. 아무도 통과시키지 못하는 정책이 조용히 운영에 들어가지 않게 하기 위해서다.
 - **적용 범위**: HTTP `/read`·`/apply`·`/extension`·`/operation`, REST 별칭(정규화된 `/apply`·`/read`와 같은 정책), `/jobs/*`, `/events/*`, SSE 열기, 정적·managed 파일 mount, 원시 object 전송, WebSocket(브라우저 소켓은 첫 프레임의 토큰 검증 뒤), 그리고 열린 연결을 다시 확인할 때 credential 종류가 달라졌으면 같은 principal로 보지 않는다.
 
+`actions`가 세는 이름(요청 하나가 여러 이름을 낼 수 있고, 정책이 하나라도 걸리면 AND로 모두 허용해야 한다):
+
+- 읽기는 resource 이름이다. **집계 읽기 `Res.name`은 `Res.name`과 `Res` 둘로 센다.** 그래서 `actions: ["Secret"]`은 `Secret`의 집계 읽기까지 막는다(fail-closed). 집계 하나만 좁히려면 `Secret.total`만 적는다.
+- `$compose` 요청은 `Res.$compose`에 더해 **단계마다** 전이 단계는 `Res.<전이>`, create 단계는 `<Target>.$create`로 센다. 원자 묶음 안의 compose도 같다. 그래서 `Note.close`나 `Note.$create`를 막은 정책을 compose로 돌아갈 수 없다.
+- `/operation/stream`은 `body.operation`을 센다(`/operation`, `/jobs/enqueue`와 같다). route class는 `operation`이다.
+- 정의에 없는 이름은 시작할 때 `AUTH_CONFIG`다(오타로 경로가 조용히 열려 있는 일을 막는다). `actions`는 `read`, `write`, `extension`, `operation`, `managed` route에만 쓸 수 있고 다른 route class에 적으면 같은 오류다.
+- **credential 종류 판정은 인증 직후, tenant 조회·`/session` 자동 provisioning·요청 본문과 계약 검증보다 앞선다.** 허용되지 않는 종류는 그 요청에서 principal 행도 tenant 조회도 본문 오류 메시지도 보지 못한다. `/session` 경로에 `default`를 허용하지 않는 정책이 있으면 자동 provisioning 없이 기존 principal만 확인한다. REST 별칭은 경로에 묶인 본문이 네이티브 모양이 된 뒤 action을 본다(route 수준 정책은 그 전에 적용된다).
+
 한계(모두 의도한 범위이며 지원한다고 말하지 않는다):
+
+- **정책이 닿지 않는 경로.** `/auth/*` 자격 증명 경로(가입·로그인·재발급·로그아웃. 이 경로는 토큰을 받는 쪽이 아니라 주는 쪽이다), 외부 webhook(서명으로 인증), `/metrics`, health, 쿠키 없는 브라우저 WebSocket의 **route 수준** 판정(첫 프레임의 토큰이 검증된 뒤에만 정책이 걸린다)은 대상이 아니다. Socket.IO 경로는 route class가 `other`로 분류되지만 정책은 `realtime`만 적용된다. `/status`와 `/jobs/status|result`는 route 수준(`write`, `managed`)만 걸리고 action 이름으로는 좁힐 수 없다.
+- **중첩 관계 읽기.** 읽기의 action은 **루트 resource** 하나다. 관계를 따라 닿는 다른 resource(`include`·중첩 select)는 별도 action으로 세지 않는다. 다른 resource를 좁히려면 그 resource 자체를 읽는 `rows read when`·`allow`로 막고, 정책은 루트 기준임을 전제로 쓴다.
 
 - 정책은 자기가 적은 route class에만 걸린다. `/read`의 `actions` 정책은 같은 resource를 **쿼리와 함께 구독하는** `realtime` 경로를 덮지 않는다. 막으려면 `realtime` route 자체에 정책을 건다.
 - 이미 큐에 들어간 job은 실행할 때 정책을 다시 보지 않는다. enqueue 요청 때의 credential 종류는 job의 principal grant에 저장되지 않는다. 큐에 넣는 요청은 위처럼 막을 수 있다.

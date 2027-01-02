@@ -17,7 +17,7 @@ use std::collections::HashSet;
 pub const DEFAULT_NAME: &str = "default";
 /// Credential kinds of the built-in account provider. An issuer may not take one of these names, so a route policy that lists a name
 /// always means one thing.
-pub const ACCOUNT_KINDS: [&str; 3] = ["accounts_session", "accounts_cookie", "api_key"];
+pub use spike_v6_transport::route_policy::ACCOUNT_KINDS;
 /// Upper bound on `auth.issuers`: every entry owns a key cache and possibly a remote key fetch.
 pub const MAX_ISSUERS: usize = 16;
 /// Upper bound on one issuer's `clock_skew_secs`.
@@ -66,6 +66,7 @@ pub(crate) fn validate_entries(config: &super::Config) -> Result<(), ConfigFailu
     }
     let mut names: HashSet<&str> = HashSet::new();
     let mut issuers: HashSet<&str> = HashSet::from([config.issuer.as_str()]);
+    let mut sources: HashSet<String> = HashSet::from([source_key(&config.jwks)]);
     for entry in &config.issuers {
         if !valid_name(&entry.name) || entry.name == DEFAULT_NAME || ACCOUNT_KINDS.contains(&entry.name.as_str()) {
             return Err(invalid(
@@ -80,6 +81,10 @@ pub(crate) fn validate_entries(config: &super::Config) -> Result<(), ConfigFailu
             return Err(invalid("auth.issuers[].audience는 서로 다른 값 8개 이하여야 함"));
         }
         validate_issuer_parts(&entry.issuer, &audiences, &entry.jwks)?;
+        // Two issuers reading one key set would accept each other's tokens under either name: the point of separate issuers is separate keys.
+        if !sources.insert(source_key(&entry.jwks)) {
+            return Err(invalid("auth.jwks와 auth.issuers[].jwks는 서로 다른 키 집합이어야 함: 같은 파일·URL을 두 발급자가 쓸 수 없음"));
+        }
         if !issuers.insert(entry.issuer.as_str()) {
             return Err(invalid("issuer가 겹침: auth.issuer와 auth.issuers[].issuer는 서로 달라야 함"));
         }
@@ -88,6 +93,14 @@ pub(crate) fn validate_entries(config: &super::Config) -> Result<(), ConfigFailu
         }
     }
     Ok(())
+}
+
+/// Identity of a key set source: a file by its resolved path (symlinks and `..` do not make a second source), a URL as written.
+fn source_key(source: &super::JwksSource) -> String {
+    match source {
+        super::JwksSource::File { path } => format!("file:{}", std::fs::canonicalize(path).unwrap_or_else(|_| path.clone()).display()),
+        super::JwksSource::Https { url } => format!("https:{url}"),
+    }
 }
 
 /// The `iss` claim of a compact JWT before any signature check; `None` when the payload is not a JSON object with a string `iss`.

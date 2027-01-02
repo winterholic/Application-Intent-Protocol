@@ -19,6 +19,10 @@ use serde::Deserialize;
 /// The credential kinds of the built-in accounts. Issuer names may not take these names.
 pub const ACCOUNT_KINDS: [&str; 3] = ["accounts_session", "accounts_cookie", "api_key"];
 
+/// Route classes whose requests carry action names. A policy naming `actions` on any other route could never match, so it is refused
+/// rather than silently doing nothing.
+pub const ACTION_ROUTES: [&str; 5] = ["read", "write", "extension", "operation", "managed"];
+
 pub const MAX_POLICIES: usize = 32;
 const MAX_NAMES: usize = 64;
 
@@ -58,6 +62,9 @@ impl RoutePolicy {
         }
         if self.actions.len() > MAX_NAMES || self.actions.iter().any(|a| a.is_empty() || a.len() > 128 || a.chars().any(char::is_control)) {
             return Err(format!("route policy `{name}`: at most {MAX_NAMES} well-formed action names"));
+        }
+        if !self.actions.is_empty() && self.routes.iter().any(|route| !ACTION_ROUTES.contains(&route.as_str())) {
+            return Err(format!("route policy `{name}`: actions apply only to routes {}", ACTION_ROUTES.join(", ")));
         }
         if self.credentials.len() > MAX_NAMES || self.credentials.iter().any(|kind| !valid_kind(kind)) {
             return Err(format!("route policy `{name}`: credentials must be issuer names or {}", ACCOUNT_KINDS.join(", ")));
@@ -120,13 +127,81 @@ pub fn allows_actions(policies: &[RoutePolicy], session: Option<&Session>, route
         .all(|policy| policy.admits(session))
 }
 
-/// The action names a request performs for this purpose: those of `crate::request_actions` and the operation a `/jobs/enqueue` queues.
+/// The action names a request performs for this purpose: those of `crate::request_actions`, plus what a policy must see to fail closed.
+///
+/// - `/jobs/enqueue` and `/operation/stream` name their operation (`/operation` already does).
+/// - A `$compose` performs its steps, so each step counts too: `Res.<transition>` and `<Target>.$create`.
+/// - A resource name covers its aggregates: the read of `Note.total` also counts as `Note`, so `actions: ["Note"]` cannot be bypassed by
+///   asking for an aggregate. (A policy may still name `Note.total` alone to cover only that aggregate.)
+///
+/// A nested relation read is keyed on its root resource only; the related resources it reaches are not separate actions.
 pub(crate) fn actions_of(path: &str, body: &serde_json::Value) -> Vec<String> {
+    fn compose_steps(op: &serde_json::Value, out: &mut Vec<String>) {
+        let Some(resource) = op["compose"].as_str() else { return };
+        for step in op["steps"].as_array().into_iter().flatten().take(256) {
+            if let Some(transition) = step["transition"].as_str() {
+                out.push(format!("{resource}.{transition}"));
+            } else if let Some(target) = step["create"].as_str() {
+                out.push(format!("{target}.$create"));
+            }
+        }
+    }
     let mut actions = crate::request_actions(path, body);
-    if path == "/jobs/enqueue" {
-        actions.extend(body["operation"].as_str().map(str::to_owned));
+    match path {
+        "/jobs/enqueue" | "/operation/stream" => actions.extend(body["operation"].as_str().map(str::to_owned)),
+        "/read" => {
+            if let Some((resource, _)) = body["query"]["aggregate"].as_str().and_then(|name| name.split_once('.')) {
+                actions.push(resource.to_owned());
+            }
+        }
+        "/apply" => {
+            let request = &body["request"];
+            match request["atomic"].as_array() {
+                Some(steps) => steps.iter().take(256).for_each(|step| compose_steps(step, &mut actions)),
+                None => compose_steps(request, &mut actions),
+            }
+        }
+        _ => {}
     }
     actions
+}
+
+/// Startup check of every `actions` name against the definition: a resource, `Res.<aggregate>`, `Res.<transition>`, `Res.<extension>`,
+/// `Res.$create|$compose|$upsert` or an operation. A typo would otherwise leave a route silently unguarded.
+pub fn validate_actions_against_facts(policies: &[RoutePolicy], facts: &serde_json::Value) -> Result<(), String> {
+    for policy in policies {
+        for action in &policy.actions {
+            if !action_exists(facts, action) {
+                return Err(format!("route policy `{}`: action `{action}` is not declared by the definition", policy.name));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn action_exists(facts: &serde_json::Value, action: &str) -> bool {
+    match action.split_once('.') {
+        None => !facts["resources"][action].is_null() || !facts["operations"][action].is_null(),
+        Some((resource, member)) => {
+            let body = &facts["resources"][resource];
+            !body.is_null()
+                && (matches!(member, "$create" | "$compose" | "$upsert")
+                    || !body["aggregates"][member].is_null()
+                    || !body["transitions"][member].is_null()
+                    || !body["extensions"][member].is_null())
+        }
+    }
+}
+
+/// Whether `/session` may auto-provision a principal: provisioning only ever happens for an `auth.issuer` token, credential kind `default`,
+/// so a policy on the `session` route that does not admit `default` must stop the request before a principal row is created.
+pub fn allows_provisioning(policies: &[RoutePolicy]) -> bool {
+    let mut probe = match Session::new(1, i64::MAX / 2) {
+        Ok(session) => session,
+        Err(_) => return false,
+    };
+    probe.credential = Some("default".to_owned());
+    allows_route(policies, Some(&probe), "session")
 }
 
 /// The reply body: the one generic unauthenticated refusal. Under `developer_diagnostics` (a development setting) it also names the cause,
@@ -227,6 +302,45 @@ mod tests {
         assert!(!crate::same_write_principal(&original, &current), "the policy decided for the first kind");
         current.credential = None;
         assert!(!crate::same_write_principal(&original, &current));
+    }
+
+    #[test]
+    fn streams_composes_and_aggregates_cannot_slip_past_an_action_policy() {
+        assert_eq!(actions_of("/operation/stream", &json!({"operation": "answer"})), vec!["answer".to_owned()]);
+        assert_eq!(actions_of("/read", &json!({"query": {"aggregate": "Note.total"}})), vec!["Note.total".to_owned(), "Note".to_owned()]);
+        let compose = json!({"request": {"compose": "Note", "steps": [{"transition": "close"}, {"create": "Audit"}]}});
+        assert_eq!(actions_of("/apply", &compose), ["Note.$compose", "Note.close", "Audit.$create"].map(str::to_owned));
+        let bundle = json!({"request": {"atomic": [{"create": "Note"}, {"compose": "Note", "steps": [{"transition": "close"}]}]}});
+        assert_eq!(actions_of("/apply", &bundle), ["Note.$create", "Note.$compose", "Note.close"].map(str::to_owned));
+        let policies = [policy(json!({"name": "a", "routes": ["write"], "actions": ["Note.close"], "credentials": ["staff"]}))];
+        let partner = session(Some("partner"));
+        assert!(!allows_actions(&policies, Some(&partner), "write", &actions_of("/apply", &compose)), "a compose step is a covered action");
+    }
+
+    #[test]
+    fn actions_are_checked_against_the_definition_and_only_on_routes_that_carry_them() {
+        let facts = json!({"resources": {"Note": {"transitions": {"close": {}}, "aggregates": {"total": {}}, "extensions": {"poke": {}}}}, "operations": {"gate": {}}});
+        let ok = |actions: serde_json::Value| {
+            validate_actions_against_facts(&[policy(json!({"name": "p", "routes": ["read"], "actions": actions}))], &facts)
+        };
+        for name in ["Note", "Note.close", "Note.total", "Note.poke", "Note.$create", "Note.$compose", "Note.$upsert", "gate"] {
+            assert!(ok(json!([name])).is_ok(), "{name}");
+        }
+        for name in ["Nope", "Note.nope", "Nope.close", "gat"] {
+            assert!(ok(json!([name])).is_err(), "{name}");
+        }
+        assert!(policy(json!({"name": "p", "routes": ["read", "session"], "actions": ["Note"]})).validate().is_err());
+        assert!(policy(json!({"name": "p", "routes": ["objects"], "actions": ["Note"]})).validate().is_err());
+        assert!(policy(json!({"name": "p", "routes": ["session"]})).validate().is_ok(), "route-level policies may name any route");
+    }
+
+    #[test]
+    fn provisioning_is_allowed_only_when_the_session_route_admits_the_default_issuer() {
+        assert!(allows_provisioning(&[]));
+        assert!(allows_provisioning(&[policy(json!({"name": "a", "routes": ["read"], "credentials": ["staff"]}))]));
+        assert!(allows_provisioning(&[policy(json!({"name": "a", "routes": ["session"], "credentials": ["default", "staff"]}))]));
+        assert!(!allows_provisioning(&[policy(json!({"name": "a", "routes": ["session"], "credentials": ["staff"]}))]));
+        assert!(allows_provisioning(&[policy(json!({"name": "a", "routes": ["session"]}))]));
     }
 
     #[test]

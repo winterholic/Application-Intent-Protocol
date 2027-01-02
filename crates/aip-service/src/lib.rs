@@ -11,6 +11,7 @@ pub mod encryption_runtime;
 mod extension_scan;
 mod file_scan_config;
 mod idp_config;
+mod principal_links;
 mod infrastructure;
 mod oauth_cli;
 mod objects_cli;
@@ -942,6 +943,12 @@ pub enum Principal {
 }
 
 impl Principal {
+    fn subject(&self) -> &str {
+        match self {
+            Principal::Bind { subject, .. } | Principal::Revoke { subject, .. } => subject,
+        }
+    }
+
     /// The `--issuer` the operator named, if any.
     fn issuer(&self) -> Option<&str> {
         match self {
@@ -4156,6 +4163,7 @@ async fn principal(config: Config, command: Principal) -> Result<Value, Value> {
             return Err(error("WIRE_MODE_MISMATCH", "기존 배포 wire와 설정 wire가 다름"));
         }
         let managed = facts["actorMode"] == "principal";
+        let subject_for_report = command.subject().to_owned();
         let count=match command {
             Principal::Bind{subject,actor,not_before,..}=>{
                 if subject.is_empty()||subject.len()>256||not_before<0{return Err(error("BAD_PRINCIPAL","subject·actor·not-before 값 오류"));}
@@ -4192,8 +4200,14 @@ async fn principal(config: Config, command: Principal) -> Result<Value, Value> {
         if count == 0 {
             return Err(error("PRINCIPAL_NOT_FOUND", "연결된 신원이 없음"));
         }
+        // With several issuers a revoke cuts one login of a person who may have others: say which remain, so nobody assumes the person is out.
+        let remaining = if binding { None } else { principal_links::remaining(&tx, &config, issuer, &subject_for_report).await? };
         tx.commit().await.map_err(|_| error("PRINCIPAL_UNSETTLED", "사용자 연결 커밋 결과 불명; 상태 확인 필요"))?;
-        Ok(json!({"ok":true,"affected":count}))
+        let mut out = json!({"ok":true,"affected":count});
+        if let Some(remaining) = remaining {
+            out["remainingPrincipalsOfActor"] = remaining;
+        }
+        Ok(out)
     };
     tokio::time::timeout(std::time::Duration::from_secs(5), operation)
         .await
@@ -4248,6 +4262,7 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         return Err(refusal);
     }
     let mut facts = load(file, false)?.output.execution;
+    idp_config::check_against_facts(&config, &facts).map_err(|reason| error("AUTH_CONFIG", &format!("인증 설정 오류: {reason}")))?;
     let boundary = encryption_boundary(&config, &facts, &database_url(&config)?)?;
     if let Some(boundary) = &boundary {
         verify_encryption_ready(&database_url(&config)?, boundary).await?;

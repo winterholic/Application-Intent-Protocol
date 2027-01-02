@@ -148,12 +148,13 @@ async fn accounts(config: Config, command: AccountsCommand) -> Result<Value, Val
                 .map_err(|_| failed("해시 실패"))?
                 .map_err(|_| failed("해시 실패"))?;
             let tx = db.transaction().await.map_err(|_| failed("트랜잭션 시작 실패"))?;
-            let id =
-                create_account(&tx, &store, &actor, idp_config::accounts_issuer(&config), &email, name.as_deref(), &hash).await.map_err(|failure| match failure {
+            let id = create_account(&tx, &store, &actor, idp_config::accounts_issuer(&config), &email, name.as_deref(), &hash).await.map_err(
+                |failure| match failure {
                     CreateFail::Duplicate => error("ACCOUNT_EXISTS", "이미 있는 이메일"),
                     CreateFail::Invalid => error("BAD_ACCOUNT", "정의가 받아들이지 않는 값(이름 범위 등)"),
                     CreateFail::Database => failed("계정 생성 실패(actor 테이블·권한 확인)"),
-                })?;
+                },
+            )?;
             tx.commit().await.map_err(|_| error("ACCOUNTS_UNSETTLED", "커밋 결과 불명; `accounts show`로 확인"))?;
             Ok(json!({"ok": true, "id": id, "email": email}))
         }
@@ -198,9 +199,12 @@ async fn set_disabled(
         .await
         .map_err(|_| failed("principal 폐기 실패"))?;
     } else {
-        tx.execute(&format!("UPDATE {schema}.aip_principals SET enabled=true WHERE issuer=$1 AND subject=$2"), &[&config.auth.issuer, &account.id])
-            .await
-            .map_err(|_| failed("principal 복구 실패"))?;
+        tx.execute(
+            &format!("UPDATE {schema}.aip_principals SET enabled=true WHERE issuer=$1 AND subject=$2"),
+            &[&idp_config::accounts_issuer(config), &account.id],
+        )
+        .await
+        .map_err(|_| failed("principal 복구 실패"))?;
     }
     tx.commit().await.map_err(|_| error("ACCOUNTS_UNSETTLED", "커밋 결과 불명; `accounts show`로 확인"))?;
     if !disabled {

@@ -399,7 +399,10 @@ impl Fixture {
     }
 
     async fn post_with(&self, credential: &Credential, path: &str, extra: &[(&str, &str)], body: Value) -> Reply {
-        let mut headers: Vec<(String, String)> = vec![("x-aip-contract".into(), self.fingerprint.clone()), ("Origin".into(), ORIGIN.into())];
+        let mut headers: Vec<(String, String)> = vec![("Origin".into(), ORIGIN.into())];
+        if !extra.iter().any(|(name, _)| name.eq_ignore_ascii_case("x-aip-contract")) {
+            headers.push(("x-aip-contract".into(), self.fingerprint.clone()));
+        }
         headers.extend(extra.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())));
         match credential {
             Credential::Bearer(token) => headers.push(("Authorization".into(), format!("Bearer {token}"))),
@@ -505,9 +508,11 @@ async fn tokens_route_by_issuer_and_the_same_subject_under_two_issuers_is_two_pr
     fx.note_for(102, "note-of-staff-alice").await;
     fx.note_for(103, "note-of-bob").await;
 
-    // `principal bind` without `--issuer` is what it always was: a principal of `auth.issuer`. With one, the name or the exact value of
-    // the issuer picks the namespace.
-    fx.bind(None, "alice", 101).await;
+    // With `auth.issuers` configured, `principal bind` and `revoke` name their issuer: `default`, an `auth.issuers[].name` or the exact
+    // issuer value. (Without `--issuer` they would silently mean `auth.issuer`, and the wrong person would be bound or revoked.)
+    assert_eq!(fx.cli_refused(&["principal", "bind", "--subject", "alice", "--actor", "101"]).await, "BAD_PRINCIPAL");
+    assert_eq!(fx.cli_refused(&["principal", "revoke", "--subject", "alice"]).await, "BAD_PRINCIPAL");
+    fx.bind(Some("default"), "alice", 101).await;
     fx.bind(Some("staff"), "alice", 102).await;
     fx.bind(Some("default"), "dora", 103).await;
     fx.bind(Some(PARTNER), "partner-pat", 103).await;
@@ -563,7 +568,7 @@ async fn tokens_route_by_issuer_and_the_same_subject_under_two_issuers_is_two_pr
     assert!(refused(&fx.read(&staff_alice, "Note").await));
     assert!(fx.read(&primary_alice, "Note").await.starts_with("ok"));
     // A binding of a pair to another actor is refused, as it always was; an unknown or malformed issuer is refused before anything is written.
-    let conflict = fx.cli_refused(&["principal", "bind", "--subject", "alice", "--actor", "103"]).await;
+    let conflict = fx.cli_refused(&["principal", "bind", "--issuer", "default", "--subject", "alice", "--actor", "103"]).await;
     assert_eq!(conflict, "PRINCIPAL_CONFLICT");
     assert_eq!(fx.cli_refused(&["principal", "bind", "--issuer", "nobody", "--subject", "x", "--actor", "101"]).await, "BAD_PRINCIPAL");
     assert_eq!(
@@ -716,7 +721,7 @@ async fn an_operator_links_several_issuers_to_one_actor_and_nothing_links_them_o
 
     // The same person under the primary IdP, the staff IdP and the partner IdP: three `(issuer, subject)` pairs bound to one actor, by
     // three explicit commands. The subjects even agree in two of the issuers, and that alone links nothing.
-    fx.bind(None, "carol", 501).await;
+    fx.bind(Some("default"), "carol", 501).await;
     fx.bind(Some("staff"), "carol", 501).await;
     fx.bind(Some("partner"), "carol-partner", 501).await;
     fx.bind(Some("partner"), "carol", 502).await;
@@ -779,11 +784,11 @@ async fn route_policies_allow_and_deny_per_credential_kind() {
     for (actor, role) in [(201, Some("staff")), (202, Some("staff")), (203, Some("staff")), (204, Some("staff")), (205, None)] {
         fx.member(actor, role).await;
     }
-    fx.bind(None, "p-user", 201).await;
+    fx.bind(Some("default"), "p-user", 201).await;
     fx.bind(Some("staff"), "s-user", 202).await;
     fx.bind(Some("partner"), "t-user", 203).await;
     fx.bind(Some("staff"), "svc-user", 204).await;
-    fx.bind(None, "plain-user", 205).await;
+    fx.bind(Some("default"), "plain-user", 205).await;
     fx.sql("INSERT INTO {schema}.secret(body) VALUES ('s1')").await;
     let account_key = fx.api_key(&account_subject, None).await;
     let staff_key = fx.api_key("svc-user", Some("staff")).await;
@@ -907,7 +912,7 @@ async fn anonymous_is_refused_where_a_policy_exists_unless_it_says_otherwise_and
     ]);
     let fx = Fixture::start(Accounts::None, policies).await;
     fx.member(301, Some("staff")).await;
-    fx.bind(None, "p", 301).await;
+    fx.bind(Some("default"), "p", 301).await;
     fx.bind(Some("staff"), "s", 301).await;
     fx.bind(Some("partner"), "t", 301).await;
     fx.sql("INSERT INTO {schema}.secret(body) VALUES ('s1')").await;
@@ -953,7 +958,7 @@ async fn route_policies_tell_the_cookie_session_from_api_keys_and_idp_tokens_and
     let key = fx.api_key(&subject, None).await;
     let partner = fx.partner("t");
     let primary_bound = {
-        fx.bind(None, "p", actor).await;
+        fx.bind(Some("default"), "p", actor).await;
         fx.primary("p")
     };
 
@@ -1029,5 +1034,159 @@ async fn every_route_class_that_authenticates_is_covered_by_a_route_policy() {
         "\n### route classes covered by one policy\n| class | path | staff (allowed) | partner | anonymous |\n|---|---|---|---|---|\n{}",
         table.join("\n")
     );
+    fx.finish().await;
+}
+
+// =====================================================================================================================================
+// Review findings: bypasses of action policies, account enable/disable, operator commands
+// =====================================================================================================================================
+
+async fn stream_gate(fx: &Fixture, credential: &Credential) -> Reply {
+    let headers = [("Accept", "text/event-stream"), ("Content-Type", "application/json")];
+    fx.post_with(credential, "/operation/stream", &headers, json!({"operation": "gate", "input": {}})).await
+}
+
+async fn compose_as(fx: &Fixture, credential: &Credential, steps: Value) -> Reply {
+    fx.post(credential, "/apply", json!({"key": fx.next_key("compose"), "request": {"compose": "Note", "steps": steps}})).await
+}
+
+async fn aggregate_secret(fx: &Fixture, credential: &Credential) -> Reply {
+    fx.post(credential, "/read", json!({"query": {"aggregate": "Secret.total"}})).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_action_policy_is_not_bypassed_by_streams_composes_aggregates_or_the_session_route() {
+    let policies = json!([
+        {"name": "secret", "routes": ["read"], "actions": ["Secret"], "credentials": ["staff"]},
+        {"name": "stream", "routes": ["operation"], "actions": ["gate"], "credentials": ["staff"]},
+        {"name": "close", "routes": ["write"], "actions": ["Note.close"], "credentials": ["staff"]},
+        {"name": "create-via-compose", "routes": ["write"], "actions": ["Note.$create"], "credentials": ["staff"]},
+    ]);
+    let fx = Fixture::start(Accounts::None, policies).await;
+    fx.member(601, Some("staff")).await;
+    fx.member(602, Some("staff")).await;
+    fx.bind(Some("staff"), "s", 601).await;
+    fx.bind(Some("partner"), "t", 602).await;
+    let (staff, partner) = (fx.staff("s"), fx.partner("t"));
+    // F1: the operation a stream names is an action like any other.
+    assert!(policy_refused(&shape(&stream_gate(&fx, &partner).await)), "partner token on /operation/stream of a guarded operation");
+    assert!(policy_refused(&shape(&stream_gate(&fx, &Credential::Anonymous).await)));
+    assert!(!policy_refused(&shape(&stream_gate(&fx, &staff).await)), "the allowed kind is not stopped by the policy");
+
+    // F2: a compose performs its steps, so each step is the action it names; the policy sees them before the definition can say the
+    // compose is not exposed at all.
+    assert!(policy_refused(&shape(&compose_as(&fx, &partner, json!([{"transition": "close"}])).await)), "a step that is a guarded transition");
+    assert!(policy_refused(&shape(&compose_as(&fx, &partner, json!([{"create": "Note"}])).await)), "a step that is a guarded create");
+    assert!(
+        !policy_refused(&shape(&compose_as(&fx, &staff, json!([{"transition": "close"}])).await)),
+        "the allowed kind reaches the product's own answer"
+    );
+    let atomic = fx
+        .post(
+            &partner,
+            "/apply",
+            json!({"key": fx.next_key("atomic"), "request": {"atomic": [{"compose": "Note", "steps": [{"transition": "close"}]}]}}),
+        )
+        .await;
+    assert!(policy_refused(&shape(&atomic)), "a compose inside an atomic bundle");
+    // An aggregate of a guarded resource is covered by the resource's own action.
+    assert!(policy_refused(&shape(&aggregate_secret(&fx, &partner).await)), "Secret.total is covered by `actions: [\"Secret\"]`");
+    assert!(!policy_refused(&shape(&aggregate_secret(&fx, &staff).await)));
+    fx.finish().await;
+
+    // F5: a policy on the session route that does not admit `default` stops the request before it can provision anything, and the
+    // credential kind is judged before the body is looked at (an empty body would otherwise be answered as a contract error).
+    let fx = Fixture::start(Accounts::None, json!([{"name": "session", "routes": ["session"], "credentials": ["staff"]}])).await;
+    fx.member(611, None).await;
+    fx.bind(Some("default"), "p", 611).await;
+    fx.bind(Some("staff"), "s", 611).await;
+    assert!(policy_refused(&fx.session_actor(&fx.primary("p")).await));
+    assert!(fx.session_actor(&fx.staff("s")).await.starts_with("ok actor="));
+    fx.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_credential_kind_is_judged_before_the_contract_and_the_body() {
+    let fx = Fixture::start(Accounts::None, json!([{"name": "reads", "routes": ["read"], "credentials": ["staff"]}])).await;
+    fx.member(621, None).await;
+    fx.bind(Some("partner"), "t", 621).await;
+    let partner = fx.partner("t");
+    assert!(fx.session_actor(&partner).await.starts_with("ok actor="), "the partner token is a valid login: only the policy refuses it");
+    // A partner token with a broken contract header and a body that is not a query: the policy answer comes first, so nothing about the
+    // definition or the request shape leaks to a credential the route does not admit.
+    let stale = format!("{}0", &fx.fingerprint[..fx.fingerprint.len() - 1]);
+    let broken = fx.post_with(&partner, "/read", &[("x-aip-contract", &stale)], json!({"nonsense": true})).await;
+    assert!(policy_refused(&shape(&broken)), "{}", broken.body);
+    let anonymous = fx.post_with(&Credential::Anonymous, "/read", &[("x-aip-contract", &stale)], json!({"nonsense": true})).await;
+    assert!(policy_refused(&shape(&anonymous)), "{}", anonymous.body);
+    // Control: the admitted kind gets the product's own answer for the same broken request, so the order above is what decided it.
+    fx.member(622, None).await;
+    fx.bind(Some("staff"), "s", 622).await;
+    let control = fx.post_with(&fx.staff("s"), "/read", &[("x-aip-contract", &stale)], json!({"nonsense": true})).await;
+    assert!(!policy_refused(&shape(&control)), "{}", control.body);
+    fx.finish().await;
+}
+
+async fn principal_state(fx: &Fixture, issuer: &str, subject: &str) -> String {
+    fx.scalar(&format!(
+        "SELECT enabled::text || ':' || min_iat::text FROM {{schema}}.aip_principals WHERE issuer = '{issuer}' AND subject = '{subject}'"
+    ))
+    .await
+}
+
+/// `accounts enable` must touch the principal `accounts disable` revoked: the one in the accounts' own issuer namespace, never one of an
+/// external issuer that happens to share the subject.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn accounts_disable_and_enable_round_trip_in_the_accounts_own_issuer_and_leave_external_principals_alone() {
+    let fx = Fixture::start(Accounts::SeparateToken, json!([])).await;
+    let (token, subject, actor) = fx.signup("roundtrip@example.com").await;
+    fx.member(701, None).await;
+    // An external principal with the very same subject string, under the staff issuer, bound to another actor.
+    fx.bind(Some("staff"), &subject, 701).await;
+    let external_before = principal_state(&fx, STAFF, &subject).await;
+    assert!(external_before.starts_with("true:"), "{external_before}");
+    assert_eq!(fx.read(&token, "Note").await, "ok rows=[]");
+
+    fx.cli(&["accounts", "disable", "--email", "roundtrip@example.com"]).await;
+    assert!(principal_state(&fx, ACCOUNTS, &subject).await.starts_with("false:"), "the account's principal is revoked");
+    assert_eq!(principal_state(&fx, STAFF, &subject).await, external_before, "the external principal with the same subject is untouched by disable");
+    assert!(refused(&fx.read(&token, "Note").await));
+
+    fx.cli(&["accounts", "enable", "--email", "roundtrip@example.com"]).await;
+    assert!(principal_state(&fx, ACCOUNTS, &subject).await.starts_with("true:"), "enable restores the principal of the accounts' own issuer");
+    assert_eq!(principal_state(&fx, STAFF, &subject).await, external_before, "the external principal is untouched by enable");
+    assert_eq!(
+        fx.scalar(&format!("SELECT actor_id::text FROM {{schema}}.aip_principals WHERE issuer = '{STAFF}' AND subject = '{subject}'")).await,
+        "701"
+    );
+    let login = http(
+        &fx.address,
+        "/auth/login",
+        &[("Content-Type", "application/json"), ("Origin", ORIGIN)],
+        &json!({"email": "roundtrip@example.com", "password": PASSWORD}),
+    )
+    .await;
+    assert_eq!(login.status, 200, "{}", login.body);
+    let fresh = Credential::Bearer(login.body["access_token"].as_str().unwrap().to_owned());
+    assert_eq!(fx.read(&fresh, "Note").await, "ok rows=[]", "a login after enable works for actor {actor}");
+    fx.finish().await;
+}
+
+/// `principal revoke` under several issuers says what is left of the person, so cutting one login is never mistaken for cutting the person
+/// off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn revoking_one_principal_lists_the_others_of_the_same_actor() {
+    let fx = Fixture::start(Accounts::None, json!([])).await;
+    fx.member(801, None).await;
+    fx.bind(Some("default"), "erin", 801).await;
+    fx.bind(Some("staff"), "erin-staff", 801).await;
+    fx.bind(Some("partner"), "erin-partner", 801).await;
+    let out = fx.cli(&["principal", "revoke", "--issuer", "staff", "--subject", "erin-staff"]).await;
+    assert_eq!(out["affected"], 1);
+    let rest = out["remainingPrincipalsOfActor"]["principals"].as_array().unwrap();
+    let listed: Vec<String> =
+        rest.iter().map(|p| format!("{}:{}:{}", p["issuer"].as_str().unwrap(), p["subject"].as_str().unwrap(), p["enabled"])).collect();
+    assert_eq!(listed, ["default:erin:true", "partner:erin-partner:true"]);
+    assert_eq!(out["remainingPrincipalsOfActor"]["truncated"], false);
     fx.finish().await;
 }

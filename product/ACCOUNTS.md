@@ -144,7 +144,7 @@ aip service api-key --config service.json revoke --key-id ID
 "accounts": {"actor": "Member", "signing_key_file": "signing.pem", "kid": "acct-1", "issuer": "https://accounts.example.internal"}
 ```
 
-운영 명령도 이 공간을 따른다: `accounts create|disable|enable`과 `api-key`는 계정의 발급자를 쓴다. `principal bind|revoke`는 계정 공간을 **거부한다**(`BAD_PRINCIPAL`). 계정 principal은 `accounts` 명령만 만든다. 외부 principal이 API key를 가지려면 `api-key issue --subject <sub> --issuer <이름 또는 URL>`로 발급자를 지정한다(생략하면 계정의 발급자). key는 발급한 principal의 발급자와 권한을 그대로 따른다.
+운영 명령도 이 공간을 따른다: `accounts create|disable|enable`과 `api-key`는 계정의 발급자(`accounts.issuer`, 없으면 `auth.issuer`)를 쓴다. `accounts disable`이 폐기한 principal과 `accounts enable`이 되살리는 principal은 같은 계정 공간의 행이고, 같은 subject 문자열을 가진 외부 발급자의 principal은 두 명령 모두 건드리지 않는다. `auth.issuers`가 설정돼 있으면 `principal bind|revoke`는 `--issuer`를 생략할 수 없다(생략이 조용히 `auth.issuer`를 뜻하지 않게 하려는 것이다). `principal bind|revoke`는 계정 공간을 **거부한다**(`BAD_PRINCIPAL`). 계정 principal은 `accounts` 명령만 만든다. 외부 principal이 API key를 가지려면 `api-key issue --subject <sub> --issuer <이름 또는 URL>`로 발급자를 지정한다(생략하면 계정의 발급자). key는 발급한 principal의 발급자와 권한을 그대로 따른다.
 
 `accounts.issuer`를 새로 쓰는 것은 기존 계정이 없는 배포에서 권장한다. 이미 계정이 있는 배포에 나중에 켜면 기존 principal이 `auth.issuer` 공간에 있어 새 공간에서 보이지 않는다. 이 이동은 자동으로 하지 않고 구현하지 않았다(확인 필요: 이전 절차가 필요하면 별도로 정한다).
 

@@ -1040,6 +1040,17 @@ pub(crate) async fn run(request: Request) -> Result<Value, Value> {
         }
         blocking.extend(adapter_problems);
         blocking.extend(encryption_problems);
+        if let Some(config) = &config
+            && let Err(reason) = crate::idp_config::check_against_facts(config, facts)
+        {
+            blocking.push(Problem::new(
+                "config",
+                "config.auth",
+                "AUTH_CONFIG",
+                format!("인증 설정 오류: {reason}"),
+                "auth.route_policies의 actions를 정의가 선언한 resource, 전이, 집계, extension, operation 이름으로 고친다",
+            ));
+        }
         pending.extend(cross);
         pending.extend(infra);
         // Advice, never a blocking problem: calls in the extension sources that the definition's `access` will refuse at run time.

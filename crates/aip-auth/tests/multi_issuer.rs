@@ -221,7 +221,16 @@ async fn the_shape_of_auth_issuers_is_checked_before_anything_is_read() {
         issuers,
         route_policies: Vec::new(),
     };
-    let good = |name: &str, issuer: &str| entry(name, issuer, Audience::One("a".into()), &other.path, 0);
+    // Every entry reads a key set of its own: sharing one is refused (below).
+    let good = |name: &str, issuer: &str| {
+        entry(
+            name,
+            issuer,
+            Audience::One("a".into()),
+            &dir.path().join(format!("keys-{}.json", issuer.chars().filter(char::is_ascii_alphanumeric).collect::<String>())),
+            0,
+        )
+    };
     assert!(make(vec![good("staff", STAFF)]).validate_shape().is_ok());
     assert!(make(vec![good("staff", STAFF), good("partner", PARTNER)]).validate_shape().is_ok());
     let refused = |config: Config| config.validate_shape().is_err();
@@ -251,6 +260,19 @@ async fn the_shape_of_auth_issuers_is_checked_before_anything_is_read() {
     };
     assert!(make(vec![https("https://staff.example/keys")]).validate_shape().is_ok());
     assert!(refused(make(vec![https("http://staff.example/keys")])), "a remote key set must be https");
+    // Two issuers must not read one key set: each would accept the other's tokens. The main `auth.jwks` counts too, and so does a second
+    // spelling of the same file.
+    let same_as_primary = entry("staff", STAFF, Audience::One("a".into()), &base.path, 0);
+    assert!(refused(make(vec![same_as_primary])), "an issuer may not share auth.jwks");
+    let twin = |name: &str, issuer: &str| entry(name, issuer, Audience::One("a".into()), &other.path, 0);
+    assert!(refused(make(vec![twin("a", "https://a.example"), twin("b", "https://b.example")])), "two entries on one file");
+    let dotted = other.path.parent().unwrap().join(".").join(other.path.file_name().unwrap());
+    let spelled = entry("b", "https://b.example", Audience::One("a".into()), &dotted, 0);
+    assert!(refused(make(vec![twin("a", "https://a.example"), spelled])), "`./` does not make a second key set");
+    assert!(refused(make(vec![
+        https("https://k.example/keys"),
+        IssuerConfig { name: "other".into(), issuer: PARTNER.into(), ..https("https://k.example/keys") }
+    ])));
     let crowded: Vec<IssuerConfig> = (0..17).map(|n| good(&format!("i{n}"), &format!("https://i{n}.example"))).collect();
     assert!(refused(make(crowded)), "at most 16 issuers");
     // The same document parses from JSON: one audience as a string or several as a list, `clock_skew_secs` optional, unknown keys refused.
