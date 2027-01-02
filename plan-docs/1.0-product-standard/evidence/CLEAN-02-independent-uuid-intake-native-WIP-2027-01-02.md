@@ -1,0 +1,16 @@
+# CLEAN-02: independently authored custody intake native registration ordering (WIP)
+
+Base 3189a8d45031544a517154f3472931236672bfd6. Historical required path `porting/flaskbb/tests/post-order-native.test.mjs` remains untouched. This independently designed variant of the neutral UUID depot archive adds custody and latest intake pointer to generic registration. No historical project business code or source-format installer is copied. Historical source-specific installer is not claimed equivalent; only product technical runtime assertions are targeted. Other legacy gates remain.
+
+Existing verified independent tests: `ordinary-receipt-ledger-native` (sparse reviewed migration, native allocator and restart replay), `ordinary-receipt-import-native` (reviewed high-water), `ordinary-depot-reconciliation-native` (per-depot incomplete-history fencing, concurrent fresh issuance) and `ordinary-uuid-depot-import-native` (target bound history, bidirectional UUID references, opening native receipt and continuing sequence). Their source bytes and required selectors stay unchanged. This variant adds explicitly missing authorization and publication-pointer behavior rather than substituting broad prior positives.
+
+| Historical product runtime assertion | Exact independent assertion |
+|---|---|
+| Native allocates positive numeric ordering, public UUID reverse link, exactly one order row | Actual generated TS bundle creates receipt1, forward/back link equals same literal UUID, exactly one row, actual sequence1 called. |
+| Same key replays with unchanged sequence, exactly one order row | Real replayed receipt and complete physical state snapshot exact. |
+| Wrong actor refused before allocation; target unmodified | Actual different bound custodian exact WIRE.FORBIDDEN, all rows, pointer, sequence unchanged. |
+| Unmapped visible admitted archive blocks later allocation; exact WIRE.FORBIDDEN; staged target remains unadmitted and null link, one order and same sequence, legacy content unchanged, published pointer unchanged | Insert distinct archive accession with no receipt; exact runtime refusal, full SQL snapshot, explicit staged flags, archive label and current pointer; actual read via generated SDK. |
+| Fresh installer allocated positive numeric value, bidirectional link, opening parent pointer, no published unmapped row | Owned neutral fresh initialization executes SQL using the native generated sequence, exact opening 1 and reverse link, parent pointer and zero missing admitted receipts. No claim for historical Python installer itself. |
+| Subsequent native publish uses same allocator and exact count2 | Actual generated SDK continuation receipt2 greater than1, both bidirectional ref rows, zero missing links and current pointer moved; opposite UUID and observation time order; replay unchanged. |
+
+Both wire modes; generated official TS SDK. Actual source parsing, native service/PG/SDK, exact independent review, existing lane comparison, and residue NOT_RUN. Syntax body V8 check only. No workflow changes or legacy selector deletion. If actual technical equivalence is retained, review replacement of only the one historical product runtime invocation, not historical source-specific ground truth or any adjacent ordering/cascade/ORM/UI/import gate. 
