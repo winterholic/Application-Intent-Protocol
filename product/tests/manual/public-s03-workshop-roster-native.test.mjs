@@ -91,7 +91,15 @@ for(const [phaseIndex,phase] of phases.entries())for(const wire of ["decimal","s
    await reject("alder",{apply:"WorkTeam.move",target:{ids:[team]},values:{department:dB}},"undeclared-move");
   }else{
    await reject("cedar",request.move(team,dB),"ordinary-cannot-move","WIRE.FORBIDDEN");
-   await reject("dune",request.move(team,dOther),"cross-org-department","WIRE.CHECK_FAILED");
+   // Dune cannot reference the other organization's unreadable department.
+   await reject("dune",request.move(team,dOther),"unreadable-department","WIRE.MISSING_TARGET");
+   // Cedar is already an ordinary dual member. Grant planning in only w1.
+   // The target department is visible; the final same-workshop check must reject it.
+   await apply("alder",request.promote(c1),"promote-dual-member");
+   firstExpected[1][4]="PLANNER";
+   assert.deepEqual(shape(await roster("cedar",w1)),firstExpected);
+   assert.deepEqual(shape(await roster("cedar",w2)),otherExpected);
+   await reject("cedar",request.move(team,dOther),"cross-org-visible-department","WIRE.CHECK_FAILED");
    await apply("dune",request.move(team,dB),"move-team");
    const settled=snap();await apply("dune",request.move(team,dB),"move-team");assert.deepEqual(snap(),settled);
    assert.deepEqual(await teamView("cedar",dB),[{...originalTeam,department:dB}]);

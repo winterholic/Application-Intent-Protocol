@@ -6,7 +6,11 @@ export function utcRange(from, until) {
   return {filter:[{field:"occurred",op:"gte",value:from},
     {field:"occurred",op:"lt",value:until}]};
 }
-export function correct(id, correctionCode, delta) {
-  return {apply:"WeightEntry.correct",target:{ids:[id]},
-    input:{correctionCode,delta}};
+export function addWeight(id, correctionNo, magnitude) {
+  return {apply:"WeightEntry.addWeight",target:{ids:[id]},
+    input:{correctionNo,magnitude}};
+}
+export function removeWeight(id, correctionNo, magnitude) {
+  return {apply:"WeightEntry.removeWeight",target:{ids:[id]},
+    input:{correctionNo,magnitude}};
 }
