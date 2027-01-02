@@ -16,7 +16,7 @@ import { rememberRequestId, requestIdOf, retryOf, type RetryGuidance } from "./r
 import { DEFAULT_MAX_RESPONSE_BYTES, ScopeConflict, WriteUnsettled, readJsonBounded } from "./transport.ts";
 import { connectTypedExtensions, type TypedReadOptions } from "./typed.ts";
 
-/** What went wrong, as a value to branch on. `code` keeps the registry vocabulary (`WIRE.*` from the server, `CLIENT.*` from the SDK). */
+/** What went wrong, as a value to branch on. `code` keeps the registry vocabulary (`WIRE.*` from the server, client registry codes from the SDK). */
 export type AccountErrorKind =
   | "invalid-credentials" | "email-taken" | "invalid-input" | "account-disabled" | "verification-invalid" | "too-many-attempts"
   | "rate-limited" | "signup-closed" | "resend-too-soon" | "not-enabled" | "unauthenticated" | "session-ended" | "signed-out" | "already-signed-in" | "api-key-mode"
@@ -50,7 +50,7 @@ const MESSAGES: Record<AccountErrorKind, string> = {
 export class AccountError extends Error {
   override readonly name = "AccountError";
   readonly kind: AccountErrorKind;
-  /** `WIRE.*` of the server's refusal, or the SDK's own `WIRE.UNAUTHENTICATED`, `WIRE.BAD_VALUE`, `CLIENT.*` code. */
+  /** `WIRE.*` of the server's refusal, or the SDK's own `WIRE.UNAUTHENTICATED`, `WIRE.BAD_VALUE`, client registry code. */
   readonly code: string;
   /** The server's short machine reason (`invalid_credentials`, `refresh_token_reused`, ...), when it sent a well-formed one. */
   readonly reason?: string;

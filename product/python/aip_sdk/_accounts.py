@@ -67,7 +67,7 @@ _MESSAGES: dict[str, str] = {
 
 class AccountError(AipError):
     """A typed account failure. `kind` is the value to branch on; `code` keeps the registry vocabulary (`WIRE.*` from the server,
-    `CLIENT.*` from the SDK); `reason` is the server's short machine reason when it sent a well-formed one; `status` is the HTTP
+    client registry codes from the SDK); `reason` is the server's short machine reason when it sent a well-formed one; `status` is the HTTP
     status. The message is fixed text: it never contains a request or reply value."""
 
     def __init__(self, kind: AccountErrorKind, code: str, *, reason: Optional[str] = None, status: Optional[int] = None,
