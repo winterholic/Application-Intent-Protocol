@@ -550,7 +550,7 @@ test("relocated opt-in author artifact generates and imports against its actual 
   const run=(program,args,input)=>spawnSync(program,args,{cwd:consumer,env,input,timeout:45000,maxBuffer:16*1024*1024});
   const good=(output)=>{
     assert.ifError(output.error);assert.equal(output.signal,null);
-    assert.equal(output.status,0,output.stderr.toString("utf8").slice(0,2000));
+    assert.equal(output.status,0,(output.stdout.toString("utf8")+"\n"+output.stderr.toString("utf8")).slice(0,4000));
     return output.stdout;
   };
   good(run("npm",["install","--offline","--ignore-scripts","--no-audit","--no-fund","--cache",join(installation,"npm-cache"),join(artifact,"sdk",npmTarballName(selected,workspaceVersion()))]));
@@ -575,7 +575,7 @@ test("relocated opt-in author artifact generates and imports against its actual 
     for(const language of ["ts","python"]){
       for(const [stem,flag] of [["binding",null],["aggregate_requests","--aggregate-requests"],["write_requests","--write-requests"],["compose_requests","--compose-requests"]]){
         const ext=language==="ts"?".ts":".py",direct=join(consumer,"direct-"+wire+"-"+language+"-"+stem+ext);
-        const options=flag?[flag,"--binding-import",language==="ts"?"./binding.ts":"binding"]:(language==="ts"?["--sdk-import",selected]:[]);
+        const options=[...(flag?[flag,"--binding-import",language==="ts"?"./binding.ts":"binding"]:[]),...(language==="ts"?["--sdk-import",selected]:[])];
         cli(["gen",app,"--wire",wire,"--lang",language,"--out",direct,...options]);
         assert.deepEqual(readFileSync(join(out,language,stem+ext)),readFileSync(direct),stem);
       }

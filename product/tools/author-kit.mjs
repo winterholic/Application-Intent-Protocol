@@ -188,8 +188,8 @@ function buildAuthorKit(options) {
     const generate=(lang,stem,helper)=>{
       const stage="gen-"+lang+"-"+stem;
       const path=lang+"/"+stem+(lang==="ts"?".ts":".py");
-      const extra=helper?[helper.flag,"--binding-import",lang==="ts"?"./binding.ts":"binding"]:
-        (lang==="ts" && options.sdkImport!==undefined?["--sdk-import",options.sdkImport]:[]);
+      const extra=[...(helper?[helper.flag,"--binding-import",lang==="ts"?"./binding.ts":"binding"]:[]),
+        ...(lang==="ts" && options.sdkImport!==undefined?["--sdk-import",options.sdkImport]:[])];
       const output=run(stage,["gen",options.definition,...common,"--lang",lang,"--out",join(options.out,path),...extra]);
       const r=output.report;
       expect(r.fingerprint===index.contractFingerprint && r.idWire===index.idWire &&
