@@ -262,7 +262,7 @@ mod tests {
             Source::Literal(value) => Ok(value.clone()),
             Source::Input(field) => input.get(field).cloned().ok_or("WIRE.BAD_VALUE"),
             Source::Step { step, field } => input.get(format!("{step}.{field}")).cloned().ok_or("WIRE.BAD_VALUE"),
-            Source::Var(_) => Err("WIRE.BAD_VALUE"),
+            Source::Var(_) | Source::Failures(_) => Err("WIRE.BAD_VALUE"),
         }
     }
 

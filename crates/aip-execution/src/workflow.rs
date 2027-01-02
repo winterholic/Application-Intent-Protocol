@@ -72,6 +72,9 @@ pub enum Source {
     Var(String),
     Step { step: String, field: String },
     Literal(Value),
+    /// BIZ-02: the failed items of a `failure collect` fan-out, `"<item index>:<code>"` (plus `":<appCode>"` for a declared refusal) in item order.
+    /// Compiled only when a definition reads `step.failures`; every other definition keeps its facts and digests.
+    Failures(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -115,6 +118,7 @@ pub(crate) fn source(fact: &Value) -> Option<Source> {
     let path: Vec<&str> = fact.get("path")?.as_array()?.iter().map(Value::as_str).collect::<Option<_>>()?;
     match path.as_slice() {
         ["input", field] => Some(Source::Input((*field).into())),
+        [step, "failures"] if fact.get("failures") == Some(&Value::Bool(true)) => Some(Source::Failures((*step).into())),
         [var] => Some(Source::Var((*var).into())),
         [step, field] => Some(Source::Step { step: (*step).into(), field: (*field).into() }),
         _ => None,
@@ -123,7 +127,7 @@ pub(crate) fn source(fact: &Value) -> Option<Source> {
 
 fn step_of(source: &Source) -> Option<&str> {
     match source {
-        Source::Step { step, .. } => Some(step),
+        Source::Step { step, .. } | Source::Failures(step) => Some(step),
         _ => None,
     }
 }
@@ -249,6 +253,18 @@ impl Spec {
                 return None;
             }
             result.push((field.clone(), fact));
+        }
+        // A failure list exists only for a collecting fan-out: anything else is a shape the compiler does not produce.
+        let reads_failures = |source: &Source| match source {
+            Source::Failures(step) => !fail_fast && steps.iter().any(|s| &s.name == step && matches!(s.kind, Kind::Job { each: Some(_), .. })),
+            _ => true,
+        };
+        let sources = steps.iter().flat_map(|step| match &step.kind {
+            Kind::Job { with, each, .. } => with.iter().map(|(_, source)| source).chain(each.iter().map(|each| &each.over)).collect::<Vec<_>>(),
+            Kind::Wait { .. } => vec![],
+        });
+        if !sources.chain(result.iter().map(|(_, source)| source)).all(reads_failures) {
+            return None;
         }
         Some(Spec { expire_ms, fail_fast, steps, result })
     }
@@ -454,6 +470,21 @@ fn failure_code(spec: &Spec, insts: &[Inst]) -> String {
     "WIRE.JOB_FAILED".into()
 }
 
+/// One entry of `step.failures`: the item index and the code the item's job ended with. A declared refusal keeps its name
+/// (`WIRE.RULE_REFUSED NOT_READY` is `3:WIRE.RULE_REFUSED:NOT_READY`); an item without a recorded `WIRE.` code is a plain job failure.
+fn item_failure(inst: &Inst) -> String {
+    let mut words = inst.error.as_deref().unwrap_or("").split(' ');
+    match words.next() {
+        Some(code) if code.starts_with("WIRE.") => {
+            match words.next().filter(|name| name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')) {
+                Some(app_code) if !app_code.is_empty() => format!("{}:{code}:{app_code}", inst.idx),
+                _ => format!("{}:{code}", inst.idx),
+            }
+        }
+        _ => format!("{}:WIRE.JOB_FAILED", inst.idx),
+    }
+}
+
 /// Stops every instance: running children are cancelled, open waits and unstarted steps are closed. The workflow finishes
 /// only when no child is running any more, so a cancellation is never reported before the children confirmed it.
 pub fn stop_plan(insts: &[Inst], mode: Mode, run_failure: impl FnOnce() -> String) -> Plan {
@@ -499,6 +530,14 @@ impl Ctx<'_> {
             Source::Literal(value) => Ok(value.clone()),
             Source::Input(field) => self.input.get(field).cloned().ok_or("WIRE.BAD_VALUE"),
             Source::Var(_) => var.cloned().ok_or("WIRE.BAD_VALUE"),
+            Source::Failures(step) => {
+                let mut found = instances(self.insts, step);
+                if found.first().and_then(|inst| inst.fan_n) == Some(0) {
+                    found.clear();
+                }
+                let failed = found.iter().filter(|inst| matches!(inst.state, State::Failed | State::Cancelled | State::Skipped));
+                Ok(Value::Array(failed.map(|inst| Value::String(item_failure(inst))).collect()))
+            }
             Source::Step { step, field } => {
                 let spec = self.spec.step(step).ok_or("WIRE.BAD_VALUE")?;
                 let mut found = instances(self.insts, step);
@@ -1306,6 +1345,65 @@ mod tests {
         insts[4] = inst("approval", 0, None, State::Succeeded, Some(json!({"approved":true})));
         let done = plan(&spec, &json!({"urls":["a","b","c"]}), &insts, Mode::Run);
         assert_eq!(done.finish, Some(Finish::Succeeded(json!({"total":40,"failed":1,"approved":true}))));
+    }
+
+    fn failures_spec(fail_fast: bool, each: bool) -> Option<Spec> {
+        let over = if each { json!({"over":{"path":["input","urls"]},"as":"url","max":2,"bound":8}) } else { Value::Null };
+        let mut fetch = json!({"name":"fetch","after":[],"operation":"fetchPage","with":{"url":{"path":["input","url"]}}});
+        if each {
+            fetch["each"] = over;
+            fetch["with"] = json!({"url":{"path":["url"]}});
+        }
+        let facts = json!({"workflow": {"expireMs": 3_600_000, "failure": if fail_fast {"failFast"} else {"collect"}, "steps": [fetch],
+            "result": {"failures":{"path":["fetch","failures"],"failures":true},"failed":{"path":["fetch","failed"]}}}});
+        Spec::from_facts(&facts)
+    }
+
+    #[test]
+    fn biz02_collected_failures_list_item_index_code_and_declared_refusal_name_in_item_order() {
+        let spec = failures_spec(false, true).unwrap();
+        let mut insts = vec![
+            inst("fetch", 0, Some(4), State::Succeeded, Some(json!({"length":10}))),
+            Inst { error: Some("WIRE.RULE_REFUSED NOT_READY".into()), ..inst("fetch", 1, None, State::Failed, None) },
+            Inst { error: Some("WIRE.EXTENSION_REJECTED".into()), ..inst("fetch", 2, None, State::Failed, None) },
+            Inst { error: Some("boom".into()), ..inst("fetch", 3, None, State::Failed, None) },
+        ];
+        let done = plan(&spec, &json!({"urls":["a","b","c","d"]}), &insts, Mode::Run);
+        assert_eq!(
+            done.finish,
+            Some(Finish::Succeeded(json!({
+                "failures": ["1:WIRE.RULE_REFUSED:NOT_READY", "2:WIRE.EXTENSION_REJECTED", "3:WIRE.JOB_FAILED"],
+                "failed": 3
+            })))
+        );
+        // A free-text refusal name never leaks: only an UPPER_SNAKE word after the code is an appCode.
+        insts[1].error = Some("WIRE.RULE_REFUSED not a name".into());
+        let done = plan(&spec, &json!({"urls":["a","b","c","d"]}), &insts, Mode::Run);
+        let Some(Finish::Succeeded(out)) = done.finish else { panic!("{done:?}") };
+        assert_eq!(out["failures"][0], "1:WIRE.RULE_REFUSED");
+    }
+
+    #[test]
+    fn biz02_failures_are_empty_when_nothing_failed_or_the_list_was_empty() {
+        let spec = failures_spec(false, true).unwrap();
+        let all_ok = vec![
+            inst("fetch", 0, Some(2), State::Succeeded, Some(json!({"length":1}))),
+            inst("fetch", 1, None, State::Succeeded, Some(json!({"length":2}))),
+        ];
+        assert_eq!(plan(&spec, &json!({"urls":["a","b"]}), &all_ok, Mode::Run).finish, Some(Finish::Succeeded(json!({"failures": [], "failed": 0}))));
+        let none = vec![inst("fetch", 0, Some(0), State::Succeeded, None)];
+        assert_eq!(plan(&spec, &json!({"urls":[]}), &none, Mode::Run).finish, Some(Finish::Succeeded(json!({"failures": [], "failed": 0}))));
+    }
+
+    #[test]
+    fn biz02_failures_source_is_refused_unless_it_reads_a_collecting_fan_out() {
+        assert!(failures_spec(false, true).is_some());
+        assert!(failures_spec(true, true).is_none(), "failFast stops at the first failure: there is no list to read");
+        assert!(failures_spec(false, false).is_none(), "a single job has no item failures");
+        // A definition that does not read the list keeps the exact old facts: the marker is absent and the source is the old one.
+        let old = json!({"path":["fetch","length"]});
+        assert_eq!(source(&old), Some(Source::Step { step: "fetch".into(), field: "length".into() }));
+        assert_eq!(source(&json!({"path":["fetch","failures"]})), Some(Source::Step { step: "fetch".into(), field: "failures".into() }));
     }
 
     #[test]

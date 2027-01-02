@@ -146,7 +146,7 @@
 | 키 | 형태 | 뜻 |
 |---|---|---|
 | `expire` | `expire 3 days  \|  expire 90m` | 인스턴스 전체 수명(1초~7 days, 기본 1 day). 지나면 남은 step을 취소하고 FAILED deadline_exceeded다. 시간 값은 90m 같은 단위 또는 `N hours`, `N days` |
-| `failure` | `failure failFast \| collect` | failFast(기본)는 첫 실패·취소 때 남은 step을 취소하고 실패한다. collect는 독립 가지를 끝까지 돌리고, 실패한 step에 기대는 step은 건너뛰며, fan-out은 성공한 항목만 모은다. 결과를 못 만들면 FAILED다 |
+| `failure` | `failure failFast \| collect` | failFast(기본)는 첫 실패·취소 때 남은 step을 취소하고 실패한다. collect는 독립 가지를 끝까지 돌리고, 실패한 step에 기대는 step은 건너뛰며, fan-out은 성공한 항목만 모으고, 실패한 항목은 `step.failures`(List<Text>, 항목 순서대로 `번호:코드` 또는 선언한 거절이면 `번호:WIRE.RULE_REFUSED:이름`)로 읽을 수 있다. 결과를 못 만들면 FAILED다 |
 | `step` | `step name { after a, b; operation op; with { f: source }; each ...; wait ... }` | 그래프의 한 단계. 이름은 유일하고 `after`는 앞서 선언한 step만 가리킨다(순환이 문법으로 불가능). step은 최대 32개, 인스턴스 합계 256개 |
 | `result` | `result { out: source; ... }` | workflow의 output 필드마다 값 출처를 하나씩 적는다. 빠지거나 타입이 다르면 오류 |
 
@@ -156,7 +156,7 @@
 |---|---|---|
 | `after` | `after a, b` | 이 step이 시작하려면 성공해야 하는 앞선 step. 이 step은 이들의 출력만 읽을 수 있다(전이적으로 이어진 step 포함) |
 | `operation` | `operation name` | 독립 durable job으로 실행할 다른 operation job(workflow 아님). 시작 때마다 부모 principal의 allow를 다시 평가하고 그 job의 입력 계약을 검사한다 |
-| `each` | `each input.urls as url max 4` | List 입력 하나(또는 앞선 step의 List 출력)를 원소마다 job으로 펼친다. max는 이 step이 동시에 돌리는 job 수(1~16, 인스턴스 단위 상한). 결과는 `step.field`가 원소 순서대로 모은 List이고 `step.failed`, `step.succeeded`는 Int |
+| `each` | `each input.urls as url max 4` | List 입력 하나(또는 앞선 step의 List 출력)를 원소마다 job으로 펼친다. max는 이 step이 동시에 돌리는 job 수(1~16, 인스턴스 단위 상한). 결과는 `step.field`가 원소 순서대로 모은 List이고 `step.failed`, `step.succeeded`는 Int, `failure collect`이면 `step.failures`가 실패한 원소의 `번호:코드` List다 |
 | `with` | `with { input: input.x; other: stepName.field; n: 7 }` | 대상 operation의 입력을 빠짐없이 채운다. 출처는 `input.<필드>`, 앞선 `step.<필드>`, each 변수, 리터럴("text", 정수, true/false)이며 타입이 호환되어야 한다. 범위·길이 제약은 실행 때 다시 검사한다 |
 | `wait` | `wait signalName timeout 2 days` | job 대신 신호를 기다리는 step. 상태는 DB에 남고 worker를 잡지 않는다. 신호가 오면 payload가 이 step의 출력이 되고 timeout 안에 안 오면 step이 실패한다(wire 코드 WIRE.DEADLINE_EXCEEDED). signal 이름은 workflow 안에서 유일 |
 | `payload` | `payload { approved: Bool }` | 신호가 싣는 값의 계약(스칼라). 이 값들이 wait step의 출력이다 |

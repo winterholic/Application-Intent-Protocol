@@ -366,3 +366,54 @@ async fn failed_pass_backoff_respects_future_expiry_but_remains_bounded_after_ex
     assert!(tx.query_one(&format!("SELECT next_check_at>clock_timestamp() AND next_check_at<=clock_timestamp()+interval '5 seconds' FROM {}.aip_workflows WHERE run_id=$1::text::uuid",db.schema), &[&id]).await.unwrap().get::<_,bool>(0));
     tx.rollback().await.unwrap();
 }
+
+/// BIZ-02: `step.failures` is computed from the rows a restarted coordinator reads back, never from memory. The item errors
+/// are written by one connection and the list is planned and finished by others, as after a service restart.
+#[tokio::test]
+async fn collected_failures_survive_a_restart_and_reach_the_parent_result() {
+    let db = Db::new().await;
+    let store = db.store();
+    let facts = json!({"workflow": {"expireMs": 3_600_000, "failure": "collect", "steps": [
+        {"name":"fetch","after":[],"operation":"fetchPage","each":{"over":{"path":["input","urls"]},"as":"url","max":2,"bound":8},"with":{"url":{"path":["url"]}}}
+    ], "result": {"failures":{"path":["fetch","failures"],"failures":true},"failed":{"path":["fetch","failed"]}}}});
+    let spec = Spec::from_facts(&facts).unwrap();
+    let input = json!({"urls":["a","b","c","d"]});
+    let run = store.start(&db.client, start("collect", input.clone()), &spec).await.unwrap().id;
+    store.expand(&db.client, &run, "fetch", 4).await.unwrap();
+    let ok = json!({"length": 3});
+    store.set_state(&db.client, &run, "fetch", 0, State::Succeeded, None, Some(&ok), None).await.unwrap();
+    store.set_state(&db.client, &run, "fetch", 1, State::Failed, None, None, Some("WIRE.RULE_REFUSED NOT_READY")).await.unwrap();
+    store.set_state(&db.client, &run, "fetch", 2, State::Succeeded, None, Some(&ok), None).await.unwrap();
+    store.set_state(&db.client, &run, "fetch", 3, State::Failed, None, None, Some("WIRE.DEADLINE_EXCEEDED")).await.unwrap();
+
+    // A new connection (the restarted coordinator) reads the rows and plans from them alone.
+    let restarted = Client2::new().await;
+    let insts: Vec<workflow::Inst> = store
+        .snapshot(&restarted.0, &run)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| workflow::Inst {
+            step: row.step,
+            idx: row.idx,
+            fan_n: row.fan_n,
+            state: State::parse(&row.state).unwrap(),
+            job_id: row.job_id,
+            output: row.output,
+            error: row.error,
+            wait_expired: row.wait_expired,
+        })
+        .collect();
+    let plan = workflow::plan(&spec, &input, &insts, workflow::Mode::Run);
+    let expected = json!({"failures": ["1:WIRE.RULE_REFUSED:NOT_READY", "3:WIRE.DEADLINE_EXCEEDED"], "failed": 2});
+    assert_eq!(plan.finish, Some(Finish::Succeeded(expected.clone())));
+    let Some(finish) = plan.finish else { unreachable!() };
+    store.finish(&restarted.0, &run, &finish).await.unwrap();
+    assert_eq!(
+        db.text(&format!("SELECT output::jsonb::text FROM {}.aip_jobs WHERE id='{run}'::uuid", db.schema))
+            .await
+            .map(|text| serde_json::from_str::<Value>(&text).unwrap()),
+        Some(expected),
+        "the parent result carries the list"
+    );
+}

@@ -326,7 +326,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "workflow",
         "failure",
         "failure failFast | collect",
-        "failFast(기본)는 첫 실패·취소 때 남은 step을 취소하고 실패한다. collect는 독립 가지를 끝까지 돌리고, 실패한 step에 기대는 step은 건너뛰며, fan-out은 성공한 항목만 모은다. 결과를 못 만들면 FAILED다",
+        "failFast(기본)는 첫 실패·취소 때 남은 step을 취소하고 실패한다. collect는 독립 가지를 끝까지 돌리고, 실패한 step에 기대는 step은 건너뛰며, fan-out은 성공한 항목만 모으고, 실패한 항목은 `step.failures`(List<Text>, 항목 순서대로 `번호:코드` 또는 선언한 거절이면 `번호:WIRE.RULE_REFUSED:이름`)로 읽을 수 있다. 결과를 못 만들면 FAILED다",
     ),
     (
         "workflow",
@@ -357,7 +357,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "workflow step",
         "each",
         "each input.urls as url max 4",
-        "List 입력 하나(또는 앞선 step의 List 출력)를 원소마다 job으로 펼친다. max는 이 step이 동시에 돌리는 job 수(1~16, 인스턴스 단위 상한). 결과는 `step.field`가 원소 순서대로 모은 List이고 `step.failed`, `step.succeeded`는 Int",
+        "List 입력 하나(또는 앞선 step의 List 출력)를 원소마다 job으로 펼친다. max는 이 step이 동시에 돌리는 job 수(1~16, 인스턴스 단위 상한). 결과는 `step.field`가 원소 순서대로 모은 List이고 `step.failed`, `step.succeeded`는 Int, `failure collect`이면 `step.failures`가 실패한 원소의 `번호:코드` List다",
     ),
     (
         "workflow step",

@@ -3948,7 +3948,7 @@ impl<'a> Ctx<'a> {
                 step_json["each"]["bound"] = json!(max);
             }
             ancestors.insert(step.name.clone(), visible);
-            infos.insert(step.name.clone(), WorkflowStepTypes { outputs, fan, conditional: step.when.is_some() });
+            infos.insert(step.name.clone(), WorkflowStepTypes { outputs, fan, conditional: step.when.is_some(), collect: failure == "collect" });
             steps_json.push(step_json);
         }
         if instances > MAX_WORKFLOW_INSTANCES {
@@ -4026,6 +4026,20 @@ impl<'a> Ctx<'a> {
                     if let Some(max) = info.fan {
                         if field == "failed" || field == "succeeded" {
                             return Some((json!({"path": [step, field]}), TT::new(Ty::Int)));
+                        }
+                        // BIZ-02: the failed items of a collecting fan-out. A child output that is itself named `failures` keeps its
+                        // old meaning (collected from the succeeded items), so no existing definition changes; the marker is in the
+                        // facts only where this source is read.
+                        if field == "failures" && !info.outputs.iter().any(|(name, _)| name == "failures") {
+                            if !info.collect {
+                                self.d(
+                                    "DEF.UNSUPPORTED",
+                                    format!("`{owner}`: `{step}.failures`는 `failure collect` workflow에서만 읽을 수 있음(failFast는 첫 실패에서 멈춘다)"),
+                                    *at,
+                                );
+                                return None;
+                            }
+                            return Some((json!({"path": [step, field], "failures": true}), TT::new(Ty::List("Text".into(), max))));
                         }
                         let Some((_, tt)) = info.outputs.iter().find(|(name, _)| name == field) else {
                             self.d("DEF.UNKNOWN_SYMBOL", format!("`{owner}`: step `{step}`에 출력 `{field}`가 없음"), *at);
@@ -4351,6 +4365,8 @@ struct WorkflowStepTypes {
     fan: Option<u8>,
     /// The step carries a `when`, so it may be bypassed and its outputs may not be read (BIZ-01).
     conditional: bool,
+    /// The workflow declares `failure collect` (BIZ-02: only then a fan-out has a readable failure list).
+    collect: bool,
 }
 
 /// A value of type `got` may fill a slot of type `want`: same type, not null into a required slot, a shorter list into a longer bound.
