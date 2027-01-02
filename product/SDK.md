@@ -100,6 +100,46 @@ const signedIn = connect(url, accessToken, binding);
 
 빈 문자열(`""`, 공백만 있는 문자열)과 `undefined`(환경 변수가 설정되지 않은 경우)는 "토큰 없음"이 아니다. 두 SDK는 요청을 보내기 전에 `CLIENT.INVALID_TOKEN`으로 거절하고 메시지가 `null`/`None`을 쓰라고 말한다. 예전에는 서버의 세션 응답과 계약이 맞지 않는다는 `CLIENT.PROTOCOL_ERROR "세션 응답 계약 오류"`로 보여 원인이 가려졌다. `replaceSession`·`replace_session`에 빈 토큰을 줘도 같다. 근거 테스트: `spikes/spike-v6-transport/client/extension-rejection.test.ts`, `product/tests/python_sdk_test.py`의 `ExtensionAndTokenTest`.
 
+## 자체 계정 로그인과 API 키 (`createAccounts`, `create_accounts`)
+
+서비스의 자체 계정 provider가 `/auth/*` 라우트(모두 POST·JSON, refresh token은 HttpOnly 쿠키, access token은 응답 본문)를 제공할 때, 앱이 로그인·토큰 보관·만료 시 재발급·로그아웃을 직접 쓰지 않도록 두 SDK에 같은 계정 클라이언트를 둔다. 서버가 모든 결과를 정한다. SDK는 자격 증명을 나르고 연결된 클라이언트를 계속 쓸 수 있게 유지할 뿐이다.
+
+현재 상태: MySQL 어댑터(`crates/aip-service/src/mysql_auth.rs`)가 이 라우트를 이미 제공한다. PostgreSQL 서버 쪽은 CL-AUTH 패키지에서 구현하며 이 SDK와 같은 응답 본문·`Set-Cookie`를 목표로 한다. 이 클라이언트는 MySQL 어댑터의 라우트 계약(상태 코드, `{ok, code, reason}` 거절, 토큰 응답, 쿠키 형식)을 그대로 재현한 프로세스 안 HTTP 서버로 시험했다. 실제 서비스에 붙여 본 검증은 하지 않았다.
+
+```ts
+const accounts = createAccounts({ base: url });            // Node·스크립트: refresh 쿠키는 메모리에만 둔다
+await accounts.logIn({ email, password });                  // signUp, logOut, reissue, resume, checkEmail
+const client = await accounts.connect(binding);             // connect()가 돌려주는 typed client와 같은 타입
+await client.read(query);                                   // 만료되면 재발급 한 번 뒤 같은 호출을 다시 실행한다
+```
+
+```python
+accounts = create_accounts(url)
+accounts.log_in(email, password)                            # sign_up, log_out, reissue, resume, check_email
+client = accounts.connect(fingerprint)
+client.read(query)
+```
+
+| 동작 | 규칙 |
+|---|---|
+| 요청에 붙는 토큰 | 연결된 클라이언트의 모든 호출이 현재 access token을 `Authorization: Bearer`로 보낸다. 쿠키는 `/auth/*`에만 간다. 쿠키 범위는 서비스가 준 `Path`(기본 `/auth`)이며 메모리 보관소가 경로 일치를 확인한다 |
+| 만료 | 서버가 토큰을 HTTP 401 또는 `{ok:false, code:"WIRE.TOKEN_EXPIRED"|"WIRE.UNAUTHENTICATED"}`로 거절하면 재발급을 **한 번** 하고 거절된 호출을 한 번 다시 실행한다. 동시에 거절된 호출은 재발급 하나를 공유한다. 새 토큰으로도 거절되면 서버의 거절이 그대로 올라온다 |
+| 쓰기 재시도 | 인증 거절은 서버가 실행하지 않았다는 확정 응답이다. 그래도 쓰기는 기존 멱등 규칙을 따른다: 같은 본문의 미확정 쓰기는 기존 key로 다시 보내고(`WriteUnsettled`), 새 key로 한 번 더 실행하지 않는다. 시험은 동시 만료에서도 쓰기 실행이 정확히 한 번임을 센다 |
+| 세션 세대 | 새 토큰은 연결된 클라이언트의 `replaceSession`·`replace_session`으로 넘어간다. 같은 principal 확인, 세대 증가, 이전 세대 응답 폐기, 미확정 쓰기 복구는 기존 전송이 한다. 재발급이 다른 principal을 돌려주면 그 클라이언트는 `principal-changed`로 폐기되고 새 클라이언트를 만들어야 한다. 연결된 클라이언트의 `replaceSession`은 직접 부르면 `managed-session`이다 |
+| 재발급 실패 | refresh token이 없거나 만료·재사용·폐기(`401`)이면 세션을 지우고(쿠키 포함) `session-ended`를 던진다. 이후 호출은 네트워크 없이 `signed-out`이다. 연결 끊김·`5xx`는 세션을 지우지 않는다 |
+| 로그아웃 | 서버에서 세션을 폐기하고 로컬은 항상 지운다. 서버에 닿지 않으면 로컬을 지운 뒤 `network` 오류를 던진다 |
+| 브라우저 | `cookies: "browser"`(기본은 `document`가 있을 때)는 `credentials: "include"`로 브라우저가 HttpOnly 쿠키를 다룬다. 새로 고침 뒤에는 `await accounts.resume()`으로 세션을 되살린다(쿠키가 없으면 `null`) |
+| 쿠키 보관 | Node·Python 기본은 메모리이며 디스크에 쓰지 않는다. 직접 넘기는 보관소는 `load()`·`save(record)`만 구현한다(`cookies: store`, `cookies=store`) |
+| API 키 | `createAccounts({ base, apiKey: "aipk_..." })`(`create_accounts(url, api_key=...)`)는 키를 bearer 값으로 보내고 재발급을 끈다. 로그인 계열 호출과 `cookies` 옵션은 `api-key-mode`로 거절하며 요청을 보내지 않는다. 서버가 키를 거절하면 그 오류가 그대로 올라온다 |
+| 이메일·비밀번호 | `sendEmailVerification`, `verifyEmail({code})`, `requestPasswordReset`, `confirmPasswordReset({code})`(→ `{resetToken}`), `changePassword({resetToken, newPassword})`. 현재 라우트에서는 모두 로그인한 계정의 bearer가 필요하다(로그아웃 상태의 "비밀번호 찾기" 라우트는 없다). `requestPasswordReset`과 `sendEmailVerification`은 같은 라우트다. 메일 설정이 없는 서비스는 `not-enabled`다 |
+
+오류는 `AccountError`(Python은 `AipError`의 하위 클래스)다. `kind`로 분기한다: `invalid-credentials`, `email-taken`, `invalid-input`, `account-disabled`, `verification-invalid`, `too-many-attempts`, `rate-limited`, `not-enabled`, `unauthenticated`, `session-ended`, `signed-out`, `already-signed-in`, `api-key-mode`, `invalid-api-key`, `principal-changed`, `managed-session`, `unavailable`, `network`, `protocol`, `rejected`. `code`는 서버의 `WIRE.*` 또는 SDK의 `CLIENT.*`, `reason`은 서버가 준 짧은 사유(`invalid_credentials`, `refresh_token_reused` 등), `status`는 HTTP 상태다. 메시지는 고정 문장이며 토큰·쿠키·비밀번호·재설정 토큰 값은 오류·메시지·결과에 들어가지 않는다. `accessToken()`(`access_token()`)만 값을 돌려주므로 SDK가 관리하지 않는 전송(WebSocket)에 넘길 때만 쓰고 비밀로 다룬다.
+
+한계:
+- 구독(`subscribeRead`, `stream`, WebSocket)은 재시도하지 않는다. 시작 시점의 토큰을 쓰므로 만료로 끝나면 다시 구독한다.
+- 연결은 로그인한 상태에서 만든다. 익명 호출은 `connect(url, null, binding)`이다. 로그인 중에 `logIn`·`signUp`을 또 부르면 `already-signed-in`이다(먼저 `logOut`).
+- 두 SDK의 요청 순서·본문·결과는 같은 서버로 비교했다(`product/tests/sdk-accounts-parity.test.mjs`). 시험: `sdk-accounts.test.ts`, `python_sdk_accounts_test.py`, `sdk-accounts-types.test.mjs`.
+
 ## 쓰기 확장과 create 호출, 업무 거절
 
 | 하는 일 | TypeScript | Python |
