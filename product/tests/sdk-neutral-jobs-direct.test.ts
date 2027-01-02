@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createJobsClient, type JobsBinding } from "../sdk/transport/jobs.ts";
 import { connectTypedExtensions } from "../sdk/transport/typed.ts";
 import type { OperationBinding, OperationDescriptors } from "../sdk/engine/generic.ts";
-import { connect as connectProduct } from "../sdk/index.ts";
+import { connect as connectProduct, ruleRefusal } from "../sdk/index.ts";
+import { failure } from "../sdk/transport/request-id.ts";
 
 type Operations = {
   summarize: { input: { text: string }; output: { length: number } };
@@ -163,6 +164,43 @@ test("status exposes the business reason of a rejected job and refuses a reason 
   // The longest allowed reason is accepted, counted in characters, not bytes.
   run = { ...failed, rejection: { appCode: "A".repeat(48), message: "한".repeat(200) } };
   assert.equal((await client.status(jobId)).rejection?.message.length, 200);
+});
+
+test("returned rule, thrown refusal and durable reason share exact business metadata limits", async () => {
+  const samples=[
+    {appCode:"A".repeat(48),message:"😀".repeat(200),valid:true},
+    {appCode:"APP_1",message:"ordinary refusal",valid:true},
+    {appCode:"A".repeat(49),message:"ordinary",valid:false},
+    {appCode:"APP\n",message:"ordinary",valid:false},
+    {appCode:"APP",message:"😀".repeat(201),valid:false},
+    {appCode:"APP",message:"\ud800",valid:false},
+    {appCode:"APP",message:"bad\u0085control",valid:false},
+    {appCode:"APP",message:"bad\u202eformat",valid:false},
+    {appCode:"APP",message:"   ",valid:false},
+  ];
+  for(const idWire of ["safe-number-v13","decimal-string-v13"] as const){
+    let rejection:unknown;
+    const client=createJobsClient(async()=>ok({run:{id:jobId,operation:"summarize",state:"FAILED",attempt:1,error:"WIRE.EXTENSION_REJECTED",rejection}}),{...binding,idWire});
+    for(const {appCode,message,valid} of samples){
+      const row={ok:false,code:"WIRE.RULE_REFUSED",appCode,msg:message};
+      const thrown=failure("WIRE.RULE_REFUSED","generic",row);
+      const returned=ruleRefusal(row);
+      rejection={appCode,message};
+      if(valid){
+        assert.deepEqual(returned,{code:"WIRE.RULE_REFUSED",appCode,message});
+        assert.equal(thrown.appCode,appCode);
+        assert.equal(thrown.message,message);
+        assert.deepEqual((await client.status(jobId)).rejection,rejection);
+      }else{
+        assert.equal(returned,undefined);
+        assert.equal(thrown.appCode,undefined);
+        assert.equal(thrown.message,"generic");
+        await assert.rejects(client.status(jobId),(error:any)=>error.code==="CLIENT.PROTOCOL_ERROR");
+      }
+    }
+    rejection={appCode:"APP",get message(){throw new Error("must not read metadata accessor")}};
+    await assert.rejects(client.status(jobId),(error:any)=>error.code==="CLIENT.PROTOCOL_ERROR");
+  }
 });
 
 test("result rejects an output outside the declared descriptor", async () => {

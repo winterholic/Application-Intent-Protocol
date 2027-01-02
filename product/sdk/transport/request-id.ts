@@ -50,6 +50,17 @@ export function requestIdField(body: unknown): { requestId?: string } {
   return requestId === undefined ? {} : { requestId };
 }
 
+// Shared internal receipt predicates. The public helpers and job reader use
+// the exact same existing worker rejection limits; they do not authorize a
+// retry or infer a business refusal from unrelated error text.
+export function validBusinessCode(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Z][A-Z0-9_]{0,47}$/.exec(value)?.[0] === value;
+}
+export function validBusinessText(text: unknown): text is string {
+  return typeof text === "string" && text.trim().length > 0 && [...text].length <= 200 &&
+    !/[\p{Cc}\uD800-\uDFFF\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E007F}]/u.test(text);
+}
+
 export type RequestFailure = Error & { code: string; requestId?: string; retry?: RetryGuidance; appCode?: string };
 
 /** 서버 응답(`response`)에서 비롯된 실패. 응답이 요청 ID와 재시도 지침을 가졌으면 `requestId`와 `retry`를 싣는다. */
@@ -60,9 +71,7 @@ export function failure(code: string, message: string, response?: unknown): Requ
   const appCode = ownData(response, "appCode");
   const text = ownData(response, "msg");
   const business = (code === "WIRE.EXTENSION_REJECTED" || code === "WIRE.RULE_REFUSED") && ownData(response, "ok") === false && ownData(response, "code") === code &&
-    typeof appCode === "string" && /^[A-Z][A-Z0-9_]{0,47}$/.exec(appCode)?.[0] === appCode &&
-    typeof text === "string" && text.trim().length > 0 && [...text].length <= 200 &&
-    !/[\p{Cc}\uD800-\uDFFF\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E007F}]/u.test(text);
+    validBusinessCode(appCode) && validBusinessText(text);
   return Object.assign(new Error(business ? text : message), { code }, requestIdField(response),
     retry === undefined ? {} : { retry }, business ? { appCode } : {});
 }
@@ -77,9 +86,7 @@ export type RuleRefusal = { readonly code: "WIRE.RULE_REFUSED"; readonly appCode
 export function ruleRefusal(result: unknown): RuleRefusal | undefined {
   if (ownData(result, "ok") !== false || ownData(result, "code") !== "WIRE.RULE_REFUSED") return undefined;
   const appCode = ownData(result, "appCode"), text = ownData(result, "msg");
-  if (typeof appCode !== "string" || !/^[A-Z][A-Z0-9_]{0,47}$/.test(appCode)) return undefined;
-  if (typeof text !== "string" || text.trim().length === 0 || [...text].length > 200 ||
-    /[\p{Cc}\uD800-\uDFFF\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E007F}]/u.test(text)) return undefined;
+  if (!validBusinessCode(appCode) || !validBusinessText(text)) return undefined;
   const retry = retryOf(result), requestId = requestIdOf(result);
   return { code: "WIRE.RULE_REFUSED", appCode, message: text, ...(requestId === undefined ? {} : { requestId }), ...(retry === undefined ? {} : { retry }) };
 }
@@ -102,10 +109,16 @@ export function bulkFailures<I extends string | number = string | number>(result
   const found: BulkFailure<I>[] = [];
   for (let index = 0; index < list.length; index++) {
     const entry = Object.getOwnPropertyDescriptor(list, index)?.value;
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry) ||
+        Reflect.ownKeys(entry).some(key => key !== "target" && key !== "code" && key !== "appCode")) return undefined;
     const target = ownData(entry, "target"), code = ownData(entry, "code"), appCode = ownData(entry, "appCode");
-    if (typeof target !== "string" && !(typeof target === "number" && Number.isFinite(target))) return undefined;
-    if (typeof code !== "string" || !/^WIRE\.[A-Z][A-Z0-9_]*$/.test(code)) return undefined;
-    if (appCode !== undefined && (code !== "WIRE.RULE_REFUSED" || typeof appCode !== "string" || !/^[A-Z][A-Z0-9_]{0,47}$/.test(appCode))) return undefined;
+    // The helper is wire-neutral (string identities remain untouched; a
+    // numeric identity must be exactly representable, including legacy
+    // signed safe integers).
+    if (typeof target !== "string" && !(typeof target === "number" && Number.isSafeInteger(target))) return undefined;
+    if (typeof code !== "string" || /^WIRE\.[A-Z][A-Z0-9_]*$/.exec(code)?.[0] !== code) return undefined;
+    if (appCode === undefined && Object.hasOwn(entry, "appCode")) return undefined;
+    if (appCode !== undefined && (code !== "WIRE.RULE_REFUSED" || !validBusinessCode(appCode))) return undefined;
     found.push(Object.freeze(appCode === undefined ? { target: target as I, code } : { target: target as I, code, appCode }));
   }
   return Object.freeze(found);
