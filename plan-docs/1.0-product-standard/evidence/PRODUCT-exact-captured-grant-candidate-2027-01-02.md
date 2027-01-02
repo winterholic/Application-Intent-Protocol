@@ -1,0 +1,17 @@
+# SEC-02 / AUTH-04 — exact captured grant across native result and stream boundaries
+
+Base `b6c8c5382691e3827d41afd321ca9c8f57d609ab`. Source candidate; Rust compile, formatting, native/stream execution **NOT_RUN**. No CL-AUTH provider, schema, configuration, CLI or issuance work and no acceptance/release change.
+
+Existing `DurablePrincipal::matches_binding` expressly invalidates the captured grant if the revocation floor changes, even when the same token still meets the new floor. The approved SEC-05 native precommit lease checks that exact `min_iat`. Current product operator `principal bind --not-before` can raise the floor for the same enabled actor/subject; the JWT provider legitimately accepts an unchanged bearer whose iat is at/above the new floor and returns the *new* captured grant. The transport's shared `same_write_principal` compared issuer, subject, actor and iat but omitted min_iat, allowing earlier read/receipt/stream admissions to silently accept a different grant while the write lease denied the same ordered race.
+
+Replace the manually enumerated durable identity subset with the existing exact `DurablePrincipal` equality, preserving the actor and actor-resource checks, existing caller/transport scope, bounded result lookup, token lifetime and refusal code. New requests independently admitted under the new grant may still use that bearer; no new authentication/refresh rules, post-commit write denial or provider behavior.
+
+Existing actual-ready max-one-pool signed JWT fixture now adds independent floor controls in both ID wires. With actual business/receipt SQL demonstrably blocked after admission, invoke the real supported same-actor `principal bind --not-before` (0→1 below iat; then 1→iat inclusive for a second receipt), confirm committed enabled/floor and same blocked backend, release and require WIRE.UNAUTHENTICATED with no metadata/row/receipt changes. Covered native keyed and REST GET, ordinary new native transaction lease, status and same-key replay. The identical token then independently succeeds on every new request under the fresh grant; new write commits exactly once and replays, existing receipt stays immutable. Original revocation and unaffected actor controls remain.
+
+Shared compare also fences pinned SSE/WS. Existing worker-free actual PostgreSQL data subscription fixture adds a same-token raised-floor case: both old pinned query streams receive initial snapshot, floor changes while principal stays enabled, a real write under fresh authorization wakes both, old streams terminate with UNAUTHENTICATED, new connections under the same token receive the changed snapshot. Test-only authenticator binds the real DB principal; no actual external IdP or Worker claim. The signed-JWT fixture above separately covers actual provider and operator command behavior.
+
+Required focused runs:
+- `AIP_BIN=/path/to/verified/aip node --test product/tests/manual/native-result-principal-pool.test.mjs` (both wires)
+- `cargo test --manifest-path engine/aip-transport/Cargo.toml --locked --features test-db --lib relational_write_principal_tests`
+- existing legacy manifest `cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test data_subscription raised_floor_ends_pinned_streams_but_fresh_same_token_can_subscribe`; retain previous no-Worker suite as applicable.
+Native/Worker/relational live verification and broader product acceptance remain separate. No new credential/session/API key, public config/DSL/wire/fingerprint, or external gateway.

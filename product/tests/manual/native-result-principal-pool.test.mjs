@@ -94,8 +94,8 @@ async function blocked(f, holder, table) {
 for (const wire of ["safe","decimal"]) test("independent native operation, REST and receipt revalidation with max-one pool " + wire, {timeout:120000}, async () => {
   const f = await startFixture({
     definition, wire,
-    actors:{direct:1,rest:2,status:3,replay:4,control:5},
-    seed:"INSERT INTO ${S}.member(id) VALUES(1),(2),(3),(4),(5); INSERT INTO ${S}.project(id,owner_id,archived) VALUES(11,1,false),(12,2,false),(13,3,false),(14,4,false),(15,5,false);",
+    actors:{direct:1,rest:2,status:3,replay:4,control:5,"floor-direct":6,"floor-rest":7,"floor-write":8,"floor-receipt":9},
+    seed:"INSERT INTO ${S}.member(id) VALUES(1),(2),(3),(4),(5),(6),(7),(8),(9); INSERT INTO ${S}.project(id,owner_id,archived) VALUES(11,1,false),(12,2,false),(13,3,false),(14,4,false),(15,5,false),(16,6,false),(17,7,false),(18,8,false),(19,9,false);",
     config:{
       db_pool:{max_size:1,acquire_timeout_ms:250,idle_timeout_ms:60000},
       rest_routes:[{kind:"read",path:"/rest/projects/{project}",operation:"inspectProject"}]
@@ -189,5 +189,78 @@ for (const wire of ["safe","decimal"]) test("independent native operation, REST 
     assert.equal((await post("/status",request(15,"archive-control"),"control")).ok,true);
     assert.equal((await post("/apply",request(15,"archive-control"),"control")).replayed,true);
     assert.equal(f.sql("SELECT count(*) FROM ${S}.aip_idem"),"3");
+
+    // A floor raise below the signed token's iat changes the observed
+    // durable grant without invalidating the same bearer for *new* requests.
+    // Native write leases already reject this exact race; result paths must
+    // not silently substitute the fresh grant for an admitted older one.
+    const oldReceipt=request(19,"floor-receipt-archive");
+    const existing=await post("/apply",oldReceipt,"floor-receipt");
+    assert.equal(existing.ok,true,JSON.stringify(existing));
+    assert.deepEqual(existing.changed,[id(19)]);
+    const issuedAt=token=>JSON.parse(Buffer.from(f.tokens[token].split(".")[1],"base64url").toString("utf8")).iat;
+    const floorCases=[
+      {token:"floor-direct",actor:6,table:"project",beforeFloor:0,newFloor:1,
+       call:()=>post("/operation",native(16),"floor-direct"), fresh:r=>assert.equal(r.output.archived,false)},
+      {token:"floor-rest",actor:7,table:"project",beforeFloor:0,newFloor:1,
+       call:()=>get(17,"floor-rest"), fresh:r=>assert.equal(r.output.archived,false)},
+      {token:"floor-write",actor:8,table:"project",beforeFloor:0,newFloor:1,
+       call:()=>post("/apply",request(18,"floor-write-archive"),"floor-write"),
+       fresh:r=>{assert.deepEqual(r.changed,[id(18)]);assert.notEqual(r.replayed,true);}},
+      {token:"floor-receipt",actor:9,table:"aip_idem",beforeFloor:0,newFloor:1,
+       call:()=>post("/status",oldReceipt,"floor-receipt"), fresh:r=>assert.deepEqual(r.changed,[id(19)])},
+      {token:"floor-receipt",actor:9,table:"aip_idem",beforeFloor:1,newFloor:issuedAt("floor-receipt"),
+       call:()=>post("/apply",oldReceipt,"floor-receipt"), fresh:r=>{assert.equal(r.replayed,true);assert.deepEqual(r.changed,[id(19)]);}},
+    ];
+    for(const {token,actor,table,beforeFloor,newFloor,call,fresh} of floorCases){
+      assert.match(token,/^floor-(direct|rest|write|receipt)$/u);
+      assert.ok(Number.isSafeInteger(newFloor)&&newFloor>beforeFloor&&issuedAt(token)>=newFloor,
+        "same bearer must still satisfy the new inclusive floor");
+      const principal=()=>f.sql(`SELECT enabled,min_iat FROM ${f.schema}.aip_principals WHERE subject='${token}'`);
+      assert.equal(principal(),`t|${beforeFloor}`);
+      const before=snapshot();
+      let dataLock,pending;
+      try{
+        dataLock=await locker(f.schema,table);
+        pending=call();
+        pending.catch(()=>{});
+        const admittedPid=await blocked(f,dataLock.pid,table);
+        // The actual supported operator command raises not-before without
+        // disabling or remapping the principal. The business SQL is still
+        // blocked, so the old grant's later check must see the new floor.
+        const bound=JSON.parse(run(binary,["service","principal","--config",f.configPath,"bind",
+          "--subject",token,"--actor",String(actor),"--not-before",String(newFloor)]));
+        assert.equal(bound.ok,true,JSON.stringify(bound));
+        assert.equal(principal(),`t|${newFloor}`);
+        assert.equal(await blocked(f,dataLock.pid,table),admittedPid);
+        await dataLock.release();dataLock=undefined;
+        const old=await pending;pending=undefined;
+        assert.equal(old.ok,false,JSON.stringify(old));
+        assert.equal(old.code,"WIRE.UNAUTHENTICATED",JSON.stringify(old));
+        for(const field of ["output","rows","changed","unchanged","replayed","tags","contractFingerprint"])
+          assert.ok(!Object.hasOwn(old,field),"old grant leaked "+field);
+        assert.deepEqual(snapshot(),before,"old grant must neither mutate nor expose its settled receipt");
+
+        // The very same signed token is now independently admitted with the
+        // fresh captured grant. A new native write commits once; read and
+        // replay never alter the earlier business effect or receipt.
+        const current=await call();
+        assert.equal(current.ok,true,JSON.stringify(current));
+        fresh(current);
+        if(token!=="floor-write")assert.deepEqual(snapshot(),before);
+        else{
+          assert.equal(f.sql("SELECT archived FROM ${S}.project WHERE id=18"),"t");
+          assert.equal(f.sql("SELECT count(*) FROM ${S}.aip_idem WHERE key='floor-write-archive'"),"1");
+          const same=await call();
+          assert.equal(same.ok,true,JSON.stringify(same));
+          assert.equal(same.replayed,true);
+        }
+      }finally{
+        if(dataLock)await dataLock.abort();
+        if(pending)await pending.catch(()=>{});
+      }
+    }
+    assert.equal(f.sql("SELECT count(*) FROM ${S}.aip_idem"),"5");
+    assert.equal((await get(15,"control")).output.archived,true);
   } finally { await f.stop(); }
 });

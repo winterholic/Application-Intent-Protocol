@@ -623,6 +623,46 @@ async fn result_boundary_auth_refusal_stops_sse_and_websocket_before_changed_row
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn raised_floor_ends_pinned_streams_but_fresh_same_token_can_subscribe() {
+    let _lock = SCHEMA_LOCK.lock().await;
+    let f = fixture().await;
+    let server = start(&f, Duration::from_secs(30)).await;
+    let addr = server.address;
+    let mut old_sse = Sse::open(addr, "owner", query_subscription(&f)).await.expect("SSE");
+    let mut old_socket = open_query_ws(addr, &f).await;
+    assert_eq!(rows(&old_sse.next(Duration::from_secs(5)).await).0, "snapshot");
+    assert_eq!(next_frame(&mut old_socket, Duration::from_secs(5)).await.expect("snapshot")["payload"]["type"], "snapshot");
+    // The test provider still accepts this exact token on a new connection:
+    // it verifies the actual DB binding and its iat is above the raised floor.
+    // The already-pinned grants must not switch generation on the next poll.
+    assert!(f.auth.iat > 1);
+    f.db.execute(&format!("UPDATE {}.aip_principals SET min_iat=1 WHERE subject='owner' AND enabled", f.schema), &[]).await.expect("raise floor");
+    let current = f.auth.verify_session("owner").await.expect("same token remains valid for new requests");
+    assert_eq!(current.durable.as_ref().unwrap().min_iat, 1);
+    let applied = pay(addr, &f.fingerprint, "owner", 11, "floor-change-wake").await;
+    assert_eq!(applied["changed"], json!([11]), "{applied}");
+    let (sse_error, ws_error) = tokio::join!(old_sse.next(Duration::from_secs(5)), next_frame(&mut old_socket, Duration::from_secs(5)));
+    assert_sse_error(sse_error, "WIRE.UNAUTHENTICATED");
+    assert_ws_error(ws_error, "WIRE.UNAUTHENTICATED");
+    assert!(old_sse.next(Duration::from_secs(1)).await.is_none());
+    assert!(next_frame(&mut old_socket, Duration::from_secs(1)).await.is_none());
+    drop(old_sse);
+    drop(old_socket);
+
+    let mut fresh_sse = Sse::open(addr, "owner", query_subscription(&f)).await.expect("fresh SSE");
+    let mut fresh_socket = open_query_ws(addr, &f).await;
+    let (sse_frame, ws_frame) = tokio::join!(fresh_sse.next(Duration::from_secs(5)), next_frame(&mut fresh_socket, Duration::from_secs(5)));
+    let expected = json!([{"id":11,"paid":true},{"id":12,"paid":false}]);
+    assert_eq!(rows(&sse_frame), ("snapshot".into(), expected.clone()));
+    let ws = ws_frame.expect("fresh WS snapshot");
+    assert_eq!(ws["payload"]["type"], "snapshot");
+    assert_eq!(ws["payload"]["rows"], expected);
+    drop(fresh_sse);
+    drop(fresh_socket);
+    server.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn repeated_heartbeats_do_not_lose_a_commit_wake_in_either_transport() {
     let _lock = SCHEMA_LOCK.lock().await;
     let f = fixture().await;
