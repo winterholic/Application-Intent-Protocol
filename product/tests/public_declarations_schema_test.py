@@ -24,7 +24,6 @@ DEFINITIONS = [
     "spikes/spike-v6-transport/tests/fixtures/job-convert.aip",
     "product/examples/folder-notes/app.aip",
     "product/examples/event-checkin/app.aip",
-    "product/tests/fixtures/facereview-mysql/facereview.aip",
     "product/tests/fixtures/neutral-metrology-declarations/app.aip",
     "plan-docs/expressiveness-1.0/fixtures/s17_compose_copy.aip",
 ]
@@ -59,11 +58,11 @@ class PublicDeclarationSchemaCorpusTest(unittest.TestCase):
                 self.assertEqual(validator.is_valid(value), case["expected"])
 
 
-# Compare representation, not business names or the number of repeated
-# declarations. These atoms are the actual schema-relevant variants exercised
-# by the historical source. Do not weaken this projection to make the
-# replacement pass: extend the independently authored neutral fixture instead.
-HISTORICAL_DECLARATION_FIXTURE = "product/tests/fixtures/facereview-mysql/facereview.aip"
+# Compare representation, not business names or repeated declarations. The
+# frozen atoms are the exact technical variants conserved by the neutral
+# fixture on both wires. Extend neutral declarations instead of weakening
+# this requirement; the public schema gate needs no historical application.
+REQUIRED_DECLARATION_SHAPES = "product/tests/fixtures/public-declaration-required-shapes.json"
 NEUTRAL_DECLARATION_FIXTURE = "product/tests/fixtures/neutral-metrology-declarations/app.aip"
 
 
@@ -146,12 +145,21 @@ class PublicDeclarationsSchemaTest(unittest.TestCase):
                 self.assertEqual(result["declarations"]["idWire"], "decimal-string-v13" if wire == "decimal" else "safe-number-v13")
                 self.assertRegex(result["contractFingerprint"], r"^[0-9a-f]{64}$")
 
-    def test_neutral_metrology_covers_historical_public_declaration_shapes(self):
+    def test_neutral_metrology_covers_required_public_declaration_shapes(self):
+        with open(os.path.join(ROOT, REQUIRED_DECLARATION_SHAPES), encoding="utf-8") as source:
+            required = json.load(source)
+        self.assertEqual(set(required), {"decimal", "safe"})
+
+        def atom_tuple(value):
+            return tuple(atom_tuple(child) for child in value) if isinstance(value, list) else value
+
         for wire in ("decimal", "safe"):
             with self.subTest(wire=wire):
-                historical = self.catalogs[(HISTORICAL_DECLARATION_FIXTURE, wire)]["declarations"]
+                required_atoms = {atom_tuple(atom) for atom in required[wire]}
+                self.assertEqual(len(required_atoms), 101)
+                self.assertEqual(len(required_atoms), len(required[wire]))
                 neutral = self.catalogs[(NEUTRAL_DECLARATION_FIXTURE, wire)]["declarations"]
-                missing = declaration_shape(historical) - declaration_shape(neutral)
+                missing = required_atoms - declaration_shape(neutral)
                 self.assertEqual(sorted(missing, key=repr), [])
                 # Static projections must hide implementation/provider names
                 # and the internal CAS transition, not merely validate syntax.
