@@ -1647,6 +1647,21 @@ async fn recheck_execution_principal(
     recheck_principal(runtime, keys, original, token, deadline, false).await
 }
 
+/// A successful read-like execution or completed receipt is not a fresh
+/// committed effect. Preserve its existing authenticated-session requirement,
+/// but use the independent result lookup while the business connection holds
+/// the deployment fence. Waiting for a second checkout from the same pool
+/// would deadlock valid results at max_size=1.
+async fn recheck_execution_result_principal(
+    runtime: &server::Runtime,
+    keys: Option<&auth::Keyring>,
+    original: Option<&auth::Session>,
+    token: &str,
+    deadline: tokio::time::Instant,
+) -> Result<(), (&'static str, &'static str)> {
+    recheck_principal(runtime, keys, original, token, deadline, true).await
+}
+
 /// The read-result check cannot be replaced by expiry alone. A durable
 /// principal may have been revoked while the SQL result was being produced.
 async fn recheck_read_principal(
@@ -1661,7 +1676,7 @@ async fn recheck_read_principal(
     if !original.is_some_and(|session| session.durable.is_some()) {
         return Ok(());
     }
-    recheck_principal(runtime, keys, original, token, deadline, true).await
+    recheck_execution_result_principal(runtime, keys, original, token, deadline).await
 }
 
 async fn recheck_principal(
@@ -1739,7 +1754,7 @@ async fn run_relational_write_extension(
     };
     let session_write = match start {
         RelationalWorkerWriteStart::Replay(mut result) => {
-            if let Err((code, message)) = recheck_execution_principal(runtime, None, session, token, deadline).await {
+            if let Err((code, message)) = recheck_execution_result_principal(runtime, None, session, token, deadline).await {
                 return err(code, message);
             }
             if let Some(fingerprint) = contract_fingerprint {
@@ -3286,7 +3301,7 @@ async fn serve_request(
             }
             if result["ok"] == true || result["code"] == "WIRE.EXTENSION_REJECTED" {
                 if let Err((code, message)) =
-                    recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
+                    recheck_execution_result_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
                 {
                     return reply(&mut w, &err(code, message)).await;
                 }
@@ -3297,7 +3312,7 @@ async fn serve_request(
         let mut result = relational::handle(&*backend, &facts, &path, &body, session.as_ref().map(|s| s.actor_id), wire).await;
         if result["ok"] == true && session.is_some() && (path == "/status" || path == "/apply" && result["replayed"] == true) {
             if let Err((code, message)) =
-                recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
+                recheck_execution_result_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
             {
                 return reply(&mut w, &err(code, message)).await;
             }
@@ -3417,7 +3432,7 @@ async fn serve_request(
     }
     let mut result = if let Some(result) = early_write_result {
         if result["ok"] == true {
-            match recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), early_deadline).await {
+            match recheck_execution_result_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), early_deadline).await {
                 Ok(()) => result,
                 Err((code, message)) => json!({"ok":false,"code":code,"msg":message}),
             }
@@ -3454,7 +3469,7 @@ async fn serve_request(
             if output["ok"] != true && output["code"] != "WIRE.EXTENSION_REJECTED" {
                 return output;
             }
-            match recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await {
+            match recheck_execution_result_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await {
                 Ok(()) => output,
                 Err((code, message)) => json!({"ok":false,"code":code,"msg":message}),
             }
@@ -3539,7 +3554,7 @@ async fn serve_request(
     // be delivered after revocation or identity remapping.
     if path == "/extension" && !write_extension && (result["ok"] == true || result["code"] == "WIRE.EXTENSION_REJECTED") {
         if let Err((code, message)) =
-            recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
+            recheck_execution_result_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
         {
             std::mem::drop(db);
             return reply(&mut w, &err(code, message)).await;
@@ -3550,7 +3565,7 @@ async fn serve_request(
     // WRITE extension replays were already fenced on their own path.
     if result["ok"] == true && session.is_some() && (path == "/status" || path == "/apply" && !write_extension && result["replayed"] == true) {
         if let Err((code, message)) =
-            recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
+            recheck_execution_result_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
         {
             std::mem::drop(db);
             return reply(&mut w, &err(code, message)).await;
