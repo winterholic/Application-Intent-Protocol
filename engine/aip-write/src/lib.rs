@@ -2748,6 +2748,27 @@ struct PreparedApply<'a> {
     target_access_allow: bool,
 }
 
+/// Shared operator authority for an admitted transition, including legacy
+/// compose steps that do not have an ordinary exposeApply descriptor.
+async fn authorize_transition(
+    tx: &Transaction<'_>, caller: &Caller, knobs: &Knobs, res: &str, tr: &str,
+) -> Result<(), Reject> {
+    delegation::gate(tx, knobs.delegation.as_ref(), res, tr).await?;
+    consent_gate::gate(tx, caller.actor_id, knobs.delegation.is_some(), res, tr).await
+}
+
+/// Check exactly the transition's named rows before judgement, and selected
+/// (changed and unchanged) rows afterward. A compose self step checks its
+/// resolved self row, not the unrelated root target list.
+async fn authorize_transition_rows(
+    tx: &Transaction<'_>, facts: &Value, knobs: &Knobs, res: &str, tr: &str,
+    ids: impl Iterator<Item = EntityId>,
+) -> Result<(), Reject> {
+    if knobs.delegation.is_none() { return Ok(()); }
+    let named: Vec<String> = ids.map(|id| id.to_string()).collect();
+    delegation::require_owned_rows(tx, facts, knobs.delegation.as_ref(), res, tr, &named).await
+}
+
 /// Reuse structurally validated inputs. Authorization, visibility, effects and
 /// mutation are still evaluated inside the transaction at execution time.
 async fn execute_prepared_apply(
@@ -2760,12 +2781,10 @@ async fn execute_prepared_apply(
 ) -> Result<Applied, Reject> {
     let PreparedApply { res, tr, ex, input, target_access_allow } = prepared;
     let (res, tr) = (*res, *tr);
-    delegation::gate(tx, knobs.delegation.as_ref(), res, tr).await?;
-    consent_gate::gate(tx, caller.actor_id, knobs.delegation.is_some(), res, tr).await?;
-    if let (Some(_), TargetSpec::Ids(ids)) = (&knobs.delegation, target) {
-        // Before the judgement, so a delegated request learns nothing about another person's row (not even its state) from an error.
-        let named: Vec<String> = ids.iter().map(ToString::to_string).collect();
-        delegation::require_owned_rows(tx, facts, knobs.delegation.as_ref(), res, tr, &named).await?;
+    authorize_transition(tx, caller, knobs, res, tr).await?;
+    if let TargetSpec::Ids(ids) = target {
+        // Before judgement, including rows that would otherwise be unchanged.
+        authorize_transition_rows(tx, facts, knobs, res, tr, ids.iter().copied()).await?;
     }
     let j = judge(
         tx,
@@ -2781,10 +2800,7 @@ async fn execute_prepared_apply(
         Some(input),
     )
     .await?;
-    if knobs.delegation.is_some() {
-        let selected: Vec<String> = j.change.iter().chain(j.unchanged.iter()).map(ToString::to_string).collect();
-        delegation::require_owned_rows(tx, facts, knobs.delegation.as_ref(), res, tr, &selected).await?;
-    }
+    authorize_transition_rows(tx, facts, knobs, res, tr, j.change.iter().chain(j.unchanged.iter()).copied()).await?;
     let decided = Caller { actor_id: caller.actor_id, now: j.now.clone() };
     ensure_refs_readable(tx, facts, res, &input.values, &decided, knobs, |_, _| "").await?;
     let effect_targets = effect_targets_at_transition_start(tx, facts, res, tr, &j.change, &decided, knobs).await?;
@@ -3297,6 +3313,13 @@ async fn bundle_run(
     wire: IdWire,
 ) -> Result<BundleResult, Reject> {
     let mut out = BundleResult { applied: vec![], created: 0, created_rows: vec![], ops: vec![] };
+    // A nested compose's operation grants must be checked before even
+    // waiting on its business rows in this bundle's common pre-lock pass.
+    for op in &plan {
+        if let Some(composed) = &op.compose {
+            gate_compose_delegation(tx, composed, knobs).await?;
+        }
+    }
     let reference_locks = bundle_reference_locks(facts, &plan, knobs);
     lock_bundle_targets(tx, facts, &plan, caller, knobs).await?;
     let mut made: Vec<Option<EntityId>> = Vec::with_capacity(plan.len());
@@ -3641,6 +3664,23 @@ async fn compose_create_row_values(
     Ok(result)
 }
 
+/// Check the existing per-operation grant (or delegation-required marker)
+/// before compose reads any root target. Do not infer a grant from the
+/// compose declaration or from another step. Owner and consent checks must
+/// still use each step's actual current state and execute at that step.
+async fn gate_compose_delegation(
+    tx: &Transaction<'_>, plan: &ComposePlan<'_>, knobs: &Knobs,
+) -> Result<(), Reject> {
+    for step in &plan.steps {
+        let (resource, operation) = match step {
+            Step::Tr(t, _) | Step::Patch(t, _) => (plan.res, *t),
+            Step::Create(target, _) => (*target, delegation::CREATE_OPERATION),
+        };
+        delegation::gate(tx, knobs.delegation.as_ref(), resource, operation).await?;
+    }
+    Ok(())
+}
+
 async fn compose_exec(
     tx: &Transaction<'_>,
     facts: &Value,
@@ -3656,6 +3696,7 @@ async fn compose_exec(
     let ids: &Vec<EntityId> = ids;
     let (res, bulk) = (*res, *bulk);
     let cp: &Value = cp;
+    gate_compose_delegation(tx, plan, knobs).await?;
     if knobs.seal.is_some() {
         for step in &plan.steps {
             match step {
@@ -3692,6 +3733,7 @@ async fn compose_exec(
     for st in &plan.steps {
         match st {
             Step::Tr(t, on_self) => {
+                authorize_transition(tx, caller, knobs, res, t).await?;
                 let step_ids = if *on_self {
                     // 자기 행: actor를 가리키고 대상과 같은 범위의 행 하나. 없으면 대상 없음과 같게.
                     let sr = &cp["selfRow"];
@@ -3713,7 +3755,9 @@ async fn compose_exec(
                     ids.clone()
                 };
                 composite::validate_transition_step(facts, res, t)?;
+                authorize_transition_rows(tx, facts, knobs, res, t, step_ids.iter().copied()).await?;
                 let j = judge(tx, facts, res, t, &TargetSpec::Ids(step_ids), bulk, &Value::Null, caller, false, knobs, None).await?;
+                authorize_transition_rows(tx, facts, knobs, res, t, j.change.iter().chain(j.unchanged.iter()).copied()).await?;
                 let decided = Caller { actor_id: caller.actor_id, now: j.now.clone() };
                 let effect_targets = effect_targets_at_transition_start(tx, facts, res, t, &j.change, &decided, knobs).await?;
                 if facts["resources"][res]["transitions"][t]["delete"] == true {
