@@ -712,6 +712,7 @@ fn build_configured_infrastructure(config: &Config, preflight: bool) -> Result<s
     built.messages = triggers::build_message_handlers(&config.message_handlers, &config.auth.issuer);
     infrastructure.triggers = Arc::new(built);
     infrastructure.job_policies = triggers::build_job_policies(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
+    infrastructure.job_backoffs = triggers::build_job_backoffs(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
     infrastructure.file_policies = build_file_policies(&config.file_policies)?;
     infrastructure.file_scan = file_scan_config::build(config.file_scan.as_ref())?;
     Ok(infrastructure)

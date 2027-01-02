@@ -47,6 +47,7 @@ pub(crate) struct MysqlJobs {
     redis: Option<Arc<dyn spike_v4_worker::RedisCapability>>,
     launch: spike_v4_worker::WorkerLaunchConfig,
     policies: std::collections::HashMap<String, spike_v6_transport::triggers::JobPolicy>,
+    backoffs: std::collections::HashMap<String, aip_execution::job_backoff::BackoffPolicy>,
     triggers: Arc<spike_v6_transport::triggers::Triggers>,
     /// The pools this instance runs, one claim loop per queue it serves (JOB-12).
     pools: Vec<spike_v6_transport::job_pools::Pool>,
@@ -332,6 +333,7 @@ impl MysqlJobs {
             redis: infrastructure.redis.clone(),
             launch: infrastructure.worker_launch.clone(),
             policies: infrastructure.job_policies.clone(),
+            backoffs: infrastructure.job_backoffs.clone(),
             triggers: infrastructure.triggers.clone(),
             pools,
             tenancy: infrastructure.tenancy.clone(),
@@ -584,6 +586,10 @@ impl MysqlJobs {
     }
     fn policy(&self, name: &str) -> spike_v6_transport::triggers::JobPolicy {
         self.policies.get(name).copied().unwrap_or_default()
+    }
+
+    fn backoff(&self, name: &str) -> aip_execution::job_backoff::BackoffPolicy {
+        self.backoffs.get(name).copied().unwrap_or_default()
     }
 
     fn bundle(&self) -> Result<String> {
@@ -1083,7 +1089,7 @@ impl MysqlJobs {
         }
         let run = self
             .store()?
-            .enqueue(
+            .enqueue_with_backoff(
                 tx,
                 aip_execution::NewRun {
                     owner,
@@ -1101,6 +1107,7 @@ impl MysqlJobs {
                     delay_ms: delay,
                     trace_id: Some(trace),
                 },
+                self.backoff(name),
             )
             .await
             .map_err(store_error)?;
@@ -1832,8 +1839,8 @@ impl MysqlJobs {
             }
             match output {
                 Ok(value) => store.finish_or_fail_oversized(tx, lease, value).await.map(|state| state.is_some()),
-                Err(_) if retry_unresolved => store.retry_after(tx, lease, "WIRE.EFFECT_UNKNOWN", after).await,
-                Err(code) if retry && !pending => store.retry_after(tx, lease, code, after).await,
+                Err(_) if retry_unresolved => store.retry_after_with_backoff(tx, lease, "WIRE.EFFECT_UNKNOWN", after, self.backoff(&lease.operation)).await,
+                Err(code) if retry && !pending => store.retry_after_with_backoff(tx, lease, code, after, self.backoff(&lease.operation)).await,
                 Err(code) => match rejection {
                     Some(reason) if code == "WIRE.EXTENSION_REJECTED" => store.fail_rejected(tx, lease, code, reason).await,
                     _ => store.fail(tx, lease, code).await,

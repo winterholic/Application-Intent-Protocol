@@ -199,7 +199,7 @@ async fn advance(
             }
             let op = &facts["operations"][&d.operation];
             let run = jobs
-                .enqueue(
+                .enqueue_with_backoff(
                     tx,
                     NewRun {
                         owner: due.owner.clone(),
@@ -217,6 +217,7 @@ async fn advance(
                         delay_ms: 0,
                         trace_id: due.trace_id.clone(),
                     },
+                    super::backoff(rt, &d.operation),
                 )
                 .await
                 .map_err(store_error)?;

@@ -127,6 +127,22 @@ fn reported_limits_match_runtime_and_baseline_values() {
 }
 
 #[test]
+fn explicit_job_backoff_reports_only_selected_timing_with_partial_provenance() {
+    let (_, effective)=resolved(json!({"job_policies":[{"operation":"private_a"},{"operation":"private_b","backoff":{"initial_ms":200,"jitter":"full"}}]}));
+    let old=&effective["jobPolicy"]["overrides"][0];
+    assert!(old.get("backoff").is_none());
+    let selected=&effective["jobPolicy"]["overrides"][1]["backoff"];
+    assert_eq!(selected,json!({
+        "initial_ms":{"value":200,"source":"explicit"},
+        "max_ms":{"value":30000,"source":"default"},
+        "multiplier":{"value":2,"source":"default"},
+        "jitter":{"value":"full","source":"explicit"}
+    }));
+    assert!(!effective.to_string().contains("private_a"));
+    assert!(!effective.to_string().contains("private_b"));
+}
+
+#[test]
 fn partial_job_policy_uses_shared_defaults_without_merging_duplicate_operations() {
     let (config, effective) =
         resolved(json!({"job_policies":[{"operation":"private_job","retry_uncaught_errors":true},{"operation":"second","max_attempts":1}]}));

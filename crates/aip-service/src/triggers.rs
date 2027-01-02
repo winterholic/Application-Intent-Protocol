@@ -100,6 +100,8 @@ pub enum JobPolicyConfig {
         max_attempts: i32,
         #[serde(default = "default_job_retry_uncaught")]
         retry_uncaught_errors: bool,
+        #[serde(default, deserialize_with = "non_null_job_backoff")]
+        backoff: Option<JobBackoffConfig>,
     },
     Group {
         operations: Vec<String>,
@@ -107,7 +109,29 @@ pub enum JobPolicyConfig {
         max_attempts: i32,
         #[serde(default = "default_job_retry_uncaught")]
         retry_uncaught_errors: bool,
+        #[serde(default, deserialize_with = "non_null_job_backoff")]
+        backoff: Option<JobBackoffConfig>,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct JobBackoffConfig {
+    initial_ms: i64,
+    max_ms: i64,
+    multiplier: u32,
+    jitter: aip_execution::job_backoff::Jitter,
+}
+
+impl Default for JobBackoffConfig {
+    fn default() -> Self {
+        let policy = aip_execution::job_backoff::BackoffPolicy::default();
+        Self { initial_ms: policy.initial_ms(), max_ms: policy.max_ms(), multiplier: policy.multiplier(), jitter: policy.jitter() }
+    }
+}
+
+fn non_null_job_backoff<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<JobBackoffConfig>, D::Error> {
+    JobBackoffConfig::deserialize(deserializer).map(Some)
 }
 
 fn default_job_max_attempts() -> i32 {
@@ -124,6 +148,13 @@ impl JobPolicyConfig {
             Self::Single { operation, .. } => std::slice::from_ref(operation),
             Self::Group { operations, .. } => operations,
         }
+    }
+
+    pub(super) fn runtime_backoff(&self) -> Result<Option<aip_execution::job_backoff::BackoffPolicy>, &'static str> {
+        let configured = match self {
+            Self::Single { backoff, .. } | Self::Group { backoff, .. } => backoff,
+        };
+        configured.as_ref().map(|backoff| aip_execution::job_backoff::BackoffPolicy::new(backoff.initial_ms, backoff.max_ms, backoff.multiplier, backoff.jitter)).transpose()
     }
 
     pub(super) fn runtime(&self) -> JobPolicy {
@@ -143,6 +174,7 @@ pub fn build_job_policies(configs: &[JobPolicyConfig]) -> Result<std::collection
         if operations.is_empty() || operations.iter().any(|operation| operation.is_empty()) {
             return Err("job_policies must name at least one non-empty operation");
         }
+        config.runtime_backoff()?; // fail startup for invalid explicit timing, even when only the legacy map is requested
         let policy = config.runtime();
         for operation in operations {
             if policies.insert(operation.clone(), policy).is_some() {
@@ -151,6 +183,21 @@ pub fn build_job_policies(configs: &[JobPolicyConfig]) -> Result<std::collection
         }
     }
     Ok(policies)
+}
+
+/// The optional timing map deliberately does not alter the existing JobPolicy
+/// struct or old configuration output. Both adapters consume this same map.
+pub fn build_job_backoffs(configs: &[JobPolicyConfig]) -> Result<std::collections::HashMap<String, aip_execution::job_backoff::BackoffPolicy>, &'static str> {
+    build_job_policies(configs)?;
+    let mut backoffs = std::collections::HashMap::new();
+    for config in configs {
+        if let Some(policy) = config.runtime_backoff()? {
+            for operation in config.targets() {
+                backoffs.insert(operation.clone(), policy);
+            }
+        }
+    }
+    Ok(backoffs)
 }
 
 #[derive(Deserialize)]
@@ -281,6 +328,30 @@ mod tests {
             serde_json::from_value::<Vec<MessageHandlerConfig>>(serde_json::json!([{"queue":"q","operation":"o","principal":"p","ack":"early"}]))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn explicit_job_backoff_is_partial_grouped_and_strict() {
+        use aip_execution::job_backoff::{BackoffPolicy, Jitter};
+        let parse = |value| serde_json::from_value::<Vec<JobPolicyConfig>>(value);
+        let config = parse(serde_json::json!([
+            {"operation":"plain"},
+            {"operations":["sync","notify"],"max_attempts":5,"backoff":{"initial_ms":200,"jitter":"full"}},
+            {"operation":"steady","backoff":{"multiplier":1,"max_ms":5000}}
+        ])).unwrap();
+        let timings = build_job_backoffs(&config).unwrap();
+        assert_eq!(timings.len(),3);
+        assert_eq!(timings["sync"],BackoffPolicy::new(200,30000,2,Jitter::Full).unwrap());
+        assert_eq!(timings["notify"],timings["sync"]);
+        assert_eq!(timings["steady"],BackoffPolicy::new(1000,5000,1,Jitter::None).unwrap());
+        assert_eq!(build_job_policies(&config).unwrap()["sync"].max_attempts,5);
+        for backoff in [serde_json::json!(null), serde_json::json!({"initial_ms":null}), serde_json::json!({"jitter":"random"}), serde_json::json!({"extra":1})] {
+            assert!(parse(serde_json::json!([{"operation":"x","backoff":backoff}])).is_err());
+        }
+        for backoff in [serde_json::json!({"initial_ms":99}),serde_json::json!({"max_ms":999}),serde_json::json!({"multiplier":0})] {
+            let parsed=parse(serde_json::json!([{"operation":"x","backoff":backoff}])).unwrap();
+            assert!(build_job_policies(&parsed).is_err());
+        }
     }
 
     #[test]

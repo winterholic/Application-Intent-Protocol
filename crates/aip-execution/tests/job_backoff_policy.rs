@@ -1,0 +1,136 @@
+//! Actual PostgreSQL policy timing, accepted deadline and stale-lease controls.
+use aip_execution::{job_backoff::{BackoffPolicy,Jitter},durable_admission::run_budget_ms_with_backoff,NewRun,Store,Redrive};
+use serde_json::json;
+use tokio_postgres::{Client,NoTls};
+const DB:&str=aip_test_support::test_database_url!();
+const OWNER:&str="neutral-retry-owner";
+
+struct Fixture {db:Client,schema:String,oid:u32}
+impl Fixture {
+    async fn new()->Self {
+        assert_eq!(aip_test_support::database_url(),DB,"explicit test DSN");
+        let (db,driver)=tokio_postgres::connect(DB,NoTls).await.unwrap();
+        tokio::spawn(async move{let _=driver.await;});
+        let schema=format!("aip_retry_policy_{}",uuid::Uuid::new_v4().simple());
+        assert!(db.query_one("SELECT to_regnamespace($1) IS NULL",&[&schema]).await.unwrap().get::<_,bool>(0));
+        db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
+        let oid=db.query_one("SELECT oid FROM pg_namespace WHERE nspname=$1 AND nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user)",&[&schema]).await.unwrap().get(0);
+        let this=Self{db,schema,oid};
+        this.db.batch_execute(&aip_execution::ddl(&this.schema).unwrap()).await.unwrap();
+        this
+    }
+    fn store(&self)->Store {Store::new(&self.schema).unwrap()}
+    async fn row(&self,id:&str)->(i64,i64,i64,String,i32) {
+        let row=self.db.query_one(&format!("SELECT (extract(epoch FROM created_at)*1000)::bigint,(extract(epoch FROM next_run_at)*1000)::bigint,(extract(epoch FROM run_deadline)*1000)::bigint,state,max_attempts FROM {}.aip_jobs WHERE id=$1::text::uuid",self.schema),&[&id]).await.unwrap();
+        (row.get(0),row.get(1),row.get(2),row.get(3),row.get(4))
+    }
+    async fn now(&self)->i64 {
+        self.db.query_one("SELECT (extract(epoch FROM clock_timestamp())*1000)::bigint",&[]).await.unwrap().get(0)
+    }
+    async fn due(&self,id:&str) {
+        self.db.execute(&format!("UPDATE {}.aip_jobs SET next_run_at=clock_timestamp()-interval '1 millisecond' WHERE id=$1::text::uuid AND state='QUEUED'",self.schema),&[&id]).await.unwrap();
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let s=&self.schema;let oid=self.oid;
+        let sql=format!("DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='{s}' AND oid={oid}::oid AND nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user)) THEN EXECUTE 'DROP SCHEMA {s} CASCADE'; END IF; END $$");
+        let _=std::process::Command::new("psql").args(["-X","-q","-v","ON_ERROR_STOP=1","-d",DB,"-c",&sql]).output();
+    }
+}
+fn job(key:&str,attempts:i32,timeout:i64)->NewRun {
+    NewRun {owner:OWNER.into(),actor:1,grant:json!({"scope":"neutral"}),operation:"normalize".into(),contract:"c".into(),deployment:"d".into(),implementation:"i".into(),input:json!({"value":1}),key:key.into(),timeout_ms:timeout,max_attempts:attempts,ttl_ms:60000,delay_ms:0,trace_id:None}
+}
+fn within(actual:i64,lo:i64,hi:i64) {assert!((lo-1..=hi+1).contains(&actual),"observed {actual}, bounds {lo}..{hi}");}
+
+#[tokio::test]
+async fn configured_curves_budget_replay_and_terminal_attempts() {
+    let f=Fixture::new().await;let store=f.store();
+    for (name,p,expected) in [
+        ("fast",BackoffPolicy::new(100,700,3,Jitter::None).unwrap(),vec![100,300,700]),
+        ("fixed",BackoffPolicy::new(250,250,1,Jitter::None).unwrap(),vec![250,250,250]),
+        ("slow",BackoffPolicy::new(2500,4000,2,Jitter::None).unwrap(),vec![2500,4000,4000]),
+    ] {
+        let input=job(name,4,30000);
+        let run=store.enqueue_with_backoff(&f.db,input,p).await.unwrap();
+        let initial=f.row(&run.id).await;
+        let budget=run_budget_ms_with_backoff(30000,4,0,p);
+        within(initial.2-initial.0,budget-100,budget);
+        // Policy is operator configuration, not part of idempotency identity.
+        let replay=store.enqueue_with_backoff(&f.db,job(name,1,30000),BackoffPolicy::default()).await.unwrap();
+        assert_eq!(replay.id,run.id);assert!(replay.replayed);assert_eq!(f.row(&run.id).await,initial);
+        for (index,wait) in expected.into_iter().enumerate() {
+            f.due(&run.id).await;
+            let lease=store.claim(&f.db,"worker").await.unwrap().unwrap();
+            assert_eq!(lease.run_id.to_string(),run.id);assert_eq!(lease.attempt,(index+1) as i32);
+            let before=f.now().await;
+            assert_eq!(store.retry_after_state_with_backoff(&f.db,&lease,"WIRE.WORKER_FAILED",None,p).await.unwrap(),Some("QUEUED"));
+            let after=f.now().await;let row=f.row(&run.id).await;
+            within(row.1,before+wait,after+wait);assert_eq!(row.2,initial.2);assert_eq!(row.4,4);
+            assert_eq!(store.retry_after_state_with_backoff(&f.db,&lease,"WIRE.WORKER_FAILED",None,p).await.unwrap(),None);
+            assert_eq!(f.row(&run.id).await,row);
+        }
+        f.due(&run.id).await;
+        let last=store.claim(&f.db,"worker").await.unwrap().unwrap();
+        assert_eq!(store.retry_after_state_with_backoff(&f.db,&last,"WIRE.WORKER_FAILED",None,p).await.unwrap(),Some("FAILED"));
+        assert_eq!(f.row(&run.id).await.2,initial.2);
+        // Explicit operator redrive is a new accepted budget, retaining
+        // original attempt count, identity and lease epoch.
+        let redrive_before=f.now().await;
+        assert_eq!(store.redrive_with_backoff(&f.db,&run.id,"d",p).await.unwrap(),Redrive::Queued);
+        let redrive_after=f.now().await;
+        let row=f.row(&run.id).await;
+        within(row.2,redrive_before+budget,redrive_after+budget);assert_eq!(row.4,4);
+        let retry=store.claim(&f.db,"worker").await.unwrap().unwrap();
+        assert!(retry.epoch>last.epoch);
+        assert!(store.finish(&f.db,&retry,json!({"done":true})).await.unwrap());
+    }
+}
+
+#[tokio::test]
+async fn full_jitter_and_explicit_retrylater_keep_the_accepted_budget_contract() {
+    let f=Fixture::new().await;let store=f.store();
+    let p=BackoffPolicy::new(5000,10000,2,Jitter::Full).unwrap();
+    let mut strictly_below_cap=false;
+    for i in 0..16 {
+        let run=store.enqueue_with_backoff(&f.db,job(&format!("jitter-{i}"),2,30000),p).await.unwrap();
+        let prior=f.row(&run.id).await;
+        let lease=store.claim(&f.db,"worker").await.unwrap().unwrap();
+        let before=f.now().await;
+        assert_eq!(store.retry_after_state_with_backoff(&f.db,&lease,"WIRE.WORKER_FAILED",None,p).await.unwrap(),Some("QUEUED"));
+        let after=f.now().await;let row=f.row(&run.id).await;
+        within(row.1,before,after+5000);strictly_below_cap|=row.1<before+4999;
+        assert_eq!(row.2,prior.2);
+        f.due(&run.id).await;
+        let final_lease=store.claim(&f.db,"worker").await.unwrap().unwrap();
+        assert!(store.finish(&f.db,&final_lease,json!({"done":true})).await.unwrap());
+    }
+    assert!(strictly_below_cap,"full jitter is not a fixed cap");
+    for (key,asked,wait,extension) in [("short",5,1000,0),("long",90000,90000,85000),("cap",i64::MAX,3600000,3595000)] {
+        let run=store.enqueue_with_backoff(&f.db,job(key,2,30000),p).await.unwrap();
+        let prior=f.row(&run.id).await;
+        let lease=store.claim(&f.db,"worker").await.unwrap().unwrap();
+        let before=f.now().await;
+        assert_eq!(store.retry_after_state_with_backoff(&f.db,&lease,"WIRE.RETRY_LATER",Some(asked),p).await.unwrap(),Some("QUEUED"));
+        let after=f.now().await;let row=f.row(&run.id).await;
+        within(row.1,before+wait,after+wait);assert_eq!(row.2-prior.2,extension);
+        f.due(&run.id).await;
+        let final_lease=store.claim(&f.db,"worker").await.unwrap().unwrap();
+        assert!(store.finish(&f.db,&final_lease,json!({"done":true})).await.unwrap());
+    }
+}
+
+#[tokio::test]
+async fn slower_new_policy_does_not_extend_or_resurrect_an_accepted_run() {
+    let f=Fixture::new().await;let store=f.store();
+    let old=BackoffPolicy::new(100,100,1,Jitter::None).unwrap();
+    let new=BackoffPolicy::new(60000,60000,1,Jitter::None).unwrap();
+    let run=store.enqueue_with_backoff(&f.db,job("drift",2,5000),old).await.unwrap();
+    let original=f.row(&run.id).await;
+    let lease=store.claim(&f.db,"worker").await.unwrap().unwrap();
+    assert_eq!(store.retry_after_state_with_backoff(&f.db,&lease,"WIRE.WORKER_FAILED",None,new).await.unwrap(),Some("FAILED"));
+    let failed=f.row(&run.id).await;
+    assert_eq!(failed.2,original.2);assert_eq!(failed.1,original.1);assert_eq!(failed.3,"FAILED");
+    assert_eq!(store.retry_after_state_with_backoff(&f.db,&lease,"WIRE.RETRY_LATER",Some(3600000),new).await.unwrap(),None);
+    assert_eq!(f.row(&run.id).await,failed);
+}

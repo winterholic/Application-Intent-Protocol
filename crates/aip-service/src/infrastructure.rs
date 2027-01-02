@@ -742,6 +742,7 @@ fn build_with_environment_mode(config: &super::Config, lookup: &impl Fn(&str) ->
         rag_client_index: false,
         triggers: Default::default(),
         job_policies: Default::default(),
+        job_backoffs: Default::default(),
         file_policies: Default::default(),
         file_scan: None,
         user_oauth: None,

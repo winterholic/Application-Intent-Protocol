@@ -3710,12 +3710,11 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                 // Lock the job before reading its journal. A concurrent worker must
                 // not create an uncertain effect between this check and redrive.
                 let locked = tx
-                    .query_opt(&format!("SELECT id FROM {schema}.aip_jobs WHERE id=$1::text::uuid FOR UPDATE"), &[&canonical])
+                    .query_opt(&format!("SELECT operation FROM {schema}.aip_jobs WHERE id=$1::text::uuid FOR UPDATE"), &[&canonical])
                     .await
                     .map_err(|_| error("JOBS_FAILED", "job 잠금 실패"))?;
-                if locked.is_none() {
-                    return Err(error("JOB_NOT_FOUND", "job이 없음"));
-                }
+                let Some(locked) = locked else { return Err(error("JOB_NOT_FOUND", "job이 없음")); };
+                let operation: String = locked.try_get(0).map_err(|_| error("JOBS_FAILED", "job operation 조회 실패"))?;
                 // A redrive would hit the same uncertain provider call; the operator reconciles it first.
                 let pending: i64 = tx
                     .query_one(&unsettled, &[&canonical])
@@ -3729,8 +3728,10 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                 if pending > 0 {
                     return Err(error("WIRE.EFFECT_UNKNOWN", "결과를 모르는 외부 효과가 있어 재처리하지 않음; provider에서 결과를 확인해야 함"));
                 }
-                let outcome =
-                    store.redrive(&tx, &canonical, &spike_v1_fixture::digest(&facts)).await.map_err(|_| error("JOBS_FAILED", "job 재처리 실패"))?;
+                let policies = triggers::build_job_backoffs(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
+                let policy = policies.get(&operation).copied().unwrap_or_default();
+                let outcome = store.redrive_with_backoff(&tx, &canonical, &spike_v1_fixture::digest(&facts), policy).await
+                    .map_err(|_| error("JOBS_FAILED", "job 재처리 실패"))?;
                 match outcome {
                     aip_execution::Redrive::Queued => json!({"ok":true,"id":id,"state":"QUEUED"}),
                     aip_execution::Redrive::NotFound => return Err(error("JOB_NOT_FOUND", "job이 없음")),
