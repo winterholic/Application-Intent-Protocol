@@ -6,7 +6,7 @@ use crate::{
     canonical::{self, Base, WireType},
     compose_constant_fields, compose_sources, create_fields, optional_create_fields,
 };
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use spike_v1_fixture::contract_metadata::{IdWire, compose_source_assignable};
 use std::fmt::Write;
 
@@ -61,20 +61,34 @@ fn requests(facts: &Value) -> Result<Vec<ComposeRequest>, &'static str> {
         if !cp.is_object() {
             continue;
         }
-        let transitions = cp["transitions"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|name| cp["patchTransitions"].get(*name).is_none()).map(str::to_owned).collect::<Vec<_>>();
+        let transitions = cp["transitions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|name| cp["patchTransitions"].get(*name).is_none())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
         let on = if cp["selfRow"].is_null() { vec!["targets".into()] } else { vec!["targets".into(), "self".into()] };
         let mut patches = Vec::new();
         for (transition, declared) in cp["patchTransitions"].as_object().into_iter().flatten() {
-            let fields = declared.as_array().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?.iter().map(|name| {
-                let name = name.as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
-                let fd = &rf["fields"][name];
-                let ty = fd["ty"].as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
-                if !spike_v1_fixture::contract_metadata::compose_patch_scalar(ty) {
-                    return Err("UNSUPPORTED_COMPOSE_REQUEST_TYPE");
-                }
-                Ok((name.to_owned(), supported_constant(facts, ty)?, fd["range"].clone()))
-            }).collect::<Result<Vec<_>, &'static str>>()?;
-            if fields.is_empty() { return Err("UNSUPPORTED_COMPOSE_REQUEST_TYPE"); }
+            let fields = declared
+                .as_array()
+                .ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?
+                .iter()
+                .map(|name| {
+                    let name = name.as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
+                    let fd = &rf["fields"][name];
+                    let ty = fd["ty"].as_str().ok_or("UNSUPPORTED_COMPOSE_REQUEST_TYPE")?;
+                    if !spike_v1_fixture::contract_metadata::compose_patch_scalar(ty) {
+                        return Err("UNSUPPORTED_COMPOSE_REQUEST_TYPE");
+                    }
+                    Ok((name.to_owned(), supported_constant(facts, ty)?, fd["range"].clone()))
+                })
+                .collect::<Result<Vec<_>, &'static str>>()?;
+            if fields.is_empty() {
+                return Err("UNSUPPORTED_COMPOSE_REQUEST_TYPE");
+            }
             patches.push((transition.clone(), fields));
         }
         let mut creates = Vec::new();
@@ -191,13 +205,10 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
             let name = format!("ComposeTransition{index}");
             let on = &request.on;
             match lang {
-                Language::Ts => writeln!(
-                    body,
-                    "type {name} = {{ readonly transition: {}; readonly on?: {} }};",
-                    literals(transitions, lang),
-                    literals(on, lang)
-                )
-                .unwrap(),
+                Language::Ts => {
+                    writeln!(body, "type {name} = {{ readonly transition: {}; readonly on?: {} }};", literals(transitions, lang), literals(on, lang))
+                        .unwrap()
+                }
                 Language::Python => writeln!(
                     body,
                     "{name} = TypedDict({name:?}, {{\"transition\": {}, \"on\": NotRequired[{}]}})",
