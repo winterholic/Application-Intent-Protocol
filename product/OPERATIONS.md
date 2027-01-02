@@ -243,7 +243,7 @@ Redis를 TLS로 연결하려면 `workers.redis.uri_env`의 값을 `rediss://` �
 | principal의 actor 재배정 | 거부 | `PRINCIPAL_CONFLICT` |
 | 임의 SQL, down migration | 받지 않는다. 되돌림은 백업 복원이다 | |
 
-같은 digest를 다시 적용하면 저널이 판정한다(`alreadyApplied: true`, 아무것도 다시 실행하지 않음). 응답이 유실됐거나 커밋 결과를 모를 때 쓰는 절차다. 계획을 검토한 뒤 DB가 바뀌었으면 `PLAN_CHANGED`로 거부되므로 계획을 다시 만든다. 적용이 도중에 실패하면 DDL, 데이터, 저널이 한 트랜잭션이라 모두 되돌아가고, 같은 정의를 시작하면 이전 배포 그대로다.
+같은 digest를 다시 적용하면 저널이 판정한다(`alreadyApplied: true`, 아무것도 다시 실행하지 않음). PostgreSQL의 승인 적용, wire 고정, 외부/기존 prototype 채택, 제한된 청크 backfill 시작·step은 기존 직렬화 잠금 이후의 최신 journal·marker·receipt를 보도록 트랜잭션 격리 수준을 명시적으로 READ COMMITTED로 고정한다. DSN이나 세션의 기본 REPEATABLE READ가 잠금 대기 이전 snapshot을 남기지 않는다. 읽기 전용 계획 및 상태 snapshot은 기존 REPEATABLE READ를 유지한다. 응답이 유실됐거나 커밋 결과를 모를 때 쓰는 절차다. 계획을 검토한 뒤 DB가 바뀌었으면 `PLAN_CHANGED`로 거부되므로 계획을 다시 만든다. 적용이 도중에 실패하면 DDL, 데이터, 저널이 한 트랜잭션이라 모두 되돌아가고, 같은 정의를 시작하면 이전 배포 그대로다.
 
 **버전 공존.** 적용된 뒤 이전 정의의 서버는 `/ready`가 503(`WIRE.DEPLOYMENT_CHANGED`)이 되고 요청도 같은 코드로 거부한다(`/health`는 200). 이전 정의를 새 schema에서 시작하면 `WIRE.SCHEMA_MISMATCH`로 끝난다. 새 서버는 이전 SDK가 보낸 계약 지문을 `WIRE.CONTRACT_MISMATCH`로 거부하고 데이터를 돌려주지 않는다. 이전 SDK와 새 서버를 함께 받는 경로는 `compat-plan` manifest의 좁은 범위(기존 operation을 그대로 두고 읽기 operation·durable job만 더한 쌍)뿐이고 [계약 버전 공존(OPS-01)](#계약-버전-공존ops-01)에 있다.
 

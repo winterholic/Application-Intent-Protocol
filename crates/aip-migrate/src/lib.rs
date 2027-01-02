@@ -789,7 +789,7 @@ async fn bind_wire_inner(db_url: &str, schema: &str, wire: &str) -> Result<Value
     wire_label(wire)?;
     let mut db = connect(db_url).await?;
     let tx = db.transaction().await.map_err(|_| err("DB_WIRE_BIND", "wire 고정 트랜잭션 시작 실패"))?;
-    tx.batch_execute("SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='20s'")
+    tx.batch_execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='20s'")
         .await
         .map_err(|_| err("DB_WIRE_BIND", "wire 고정 기한 설정 실패"))?;
     tx.execute("SELECT pg_advisory_xact_lock(1095323725, hashtext($1))", &[&schema]).await.map_err(|_| err("DB_LOCK", "wire 고정 잠금 실패"))?;
@@ -1687,10 +1687,14 @@ async fn apply_inner(db_url: &str, schema: &str, new_facts: &Value, migration: &
     parse_directives(migration)?;
     let mut db = connect(db_url).await?;
     let tx = db.transaction().await.map_err(|_| err("DB_APPLY", "적용 트랜잭션 시작 실패"))?;
+    // The advisory lock precedes all state decisions. A session's REPEATABLE READ default
+    // would retain the snapshot taken while waiting for the previous operator.
     // UTC makes Time <-> Date conversions (they go through text) mean the same thing in every session that runs a migration.
-    tx.batch_execute("SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='20s'; SET LOCAL TimeZone TO 'UTC'")
-        .await
-        .map_err(|_| err("DB_APPLY", "적용 기한 설정 실패"))?;
+    tx.batch_execute(
+        "SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='20s'; SET LOCAL TimeZone TO 'UTC'",
+    )
+    .await
+    .map_err(|_| err("DB_APPLY", "적용 기한 설정 실패"))?;
     tx.execute("SELECT pg_advisory_xact_lock(1095323725, hashtext($1))", &[&schema]).await.map_err(|_| err("DB_LOCK", "migration 잠금 실패"))?;
     if !marker(&tx, schema).await?.facts["externalStorage"].is_null() {
         return Err(err("EXTERNAL_DDL_FORBIDDEN", "외부 배포에는 DDL을 실행하지 않음"));
