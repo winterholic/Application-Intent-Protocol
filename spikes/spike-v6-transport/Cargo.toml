@@ -59,3 +59,12 @@ path = "../../engine/aip-transport/tests/rest_http_safe.rs"
 [[test]]
 name = "rest_http_decimal"
 path = "../../engine/aip-transport/tests/rest_http_decimal.rs"
+
+# Native managed-file multipart lifecycle and separately explicit Auto gate.
+[[test]]
+name = "multipart_managed_fixture"
+path = "../../engine/aip-transport/tests/multipart_managed_fixture.rs"
+
+[[test]]
+name = "multipart_managed_auto"
+path = "../../engine/aip-transport/tests/multipart_managed_auto.rs"
