@@ -17,6 +17,17 @@ Status: decisions recorded; nothing here is product acceptance. Source design au
 | D-8b | Declarative HTTP status retry | **A**: per-integration opt-in `retry {statuses, honor_retry_after}`, only when the provider responded; lost responses stay UNKNOWN; same idempotency key. |
 | D-9 | Dead-lettering outbox/trigger rows | Not asked; proceed with the audit's recommended **B** (no behaviour change; make stalled topics visible via metrics/CLI). |
 
+
+## Standing founder instruction (2027-01-02)
+
+The founder instructed: stop asking mid-work; pick the recommended option whenever it fits the AIP principles (docs/PRINCIPLES.md), and record it. Applied now to the three questions left open from DEFAULT-BIZ:
+
+| Open item | Chosen (recommended, principle-fit) |
+| --- | --- |
+| Expose `appCode` to worker extension code | Not now: keeps every existing job digest identical (compatibility rule); revisit only with an opt-in that adds facts only when used. |
+| WP-3: caller override of a defaulted field | Keep current: allowed only when the field is listed in `expose create fields`; otherwise the server default applies. |
+| WP-3: defaults in the public contract fingerprint | Keep current: defaults do not change the public contract fingerprint (server-side behaviour; execution digest still covers them). |
+
 Compatibility rule applies to every package: new facts/config keys appear only when used; existing definitions keep identical digests and outputs.
 
 ## Design audit (verbatim)
