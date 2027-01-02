@@ -113,6 +113,10 @@ Local WP3 coordination: actual controlled PostgreSQL numeric/UUID bound-owner au
 
 [Actual FAST / mechanical formatting reconciliation](evidence/PRODUCT-current-fast-format-closure-2027-01-02.md): prior exact full FAST22/24, NOT_PROVEN; tooling separate170 PASS, current exact pinned rustfmt9 paths mechanical/check exit0, no semantic change. Full current FAST not rerun at formatting checkpoint; later deliberately grouped exact release verification required.
 
+## Socket.IO reusable protocol / historical compatibility boundary
+
+[Verified stage-1 neutral protocol core](evidence/ARCH-CLEAN-socketio-core-compat-boundary-candidate-2027-01-02.md): reusable bounded Engine.IO/Socket.IO core now injects neutral event/ACK handler, legacy watch parser/authority/effect binding explicit and exact. Actual original28 + neutral2 tests30/30, formatted same30. Existing live historical/Worker/Auto/MySQL gates retained, compatibility adapter still linked pending separate compatible retirement. New formal module needs reviewed profile delta; no new public activation or full purification claim.
+
 ## Coordination
 
 Refresh actual main and compare exact source branch/current checklist before editing. Reapply only feature deltas, not older whole files; shared service/lib and transport/infrastructure, SDK generics and verification selectors require exact coordinated hunks. Use one pinned retained build and grouped focused native/SDK/DB verification, not repeated installations or redundant evidence. Commit/push meaningful checkpoints; safely integrate verified non-conflicting changes into main without history rewrite. Preserve all existing public/security/compatibility and release boundaries. No new public auth trust/storage decision assumed. Additional key open areas: native stored Int64/Float and structural values (explicit compatibility decisions), first-party auth lifecycle, shared default/policy/reusable workflow, remaining HTTP/file/cache/RT, cleanup/architecture, independent comparative benchmarks and full RC. Each package reports real product capability and actual acceptance, not number of commits or tests.
