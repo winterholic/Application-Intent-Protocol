@@ -112,7 +112,7 @@
 | `message_handlers` | empty | refused | replace |  |  |  |
 | `metrics` | off | same-as-omitted | per-key |  |  | `token_env!` |
 | `credentials` | off | same-as-omitted | per-key |  |  | `resource!` `secret_column!` `identifier_field!` `name_field!` `role_field!` `active_field!` `default_role!` `verify_operation!` `hash_operation!` `signing_key_file!` `kid!` |
-| `accounts` | off | same-as-omitted | per-key |  |  | `actor!` `signing_key_file` `kid` |
+| `accounts` | off | same-as-omitted | per-key |  |  | `actor!` `signing_key_file` `kid` `issuer` |
 | `otlp` | off | same-as-omitted | per-key |  |  | `endpoint!` `timeout_ms` |
 | `retention` | default `every key at its default` | refused | per-key |  |  |  |
 | `privacy` | off | same-as-omitted | per-key |  |  |  |
@@ -158,6 +158,12 @@
 | `auth.jwks` | required | refused | variant |  | 하한: a remote key set must be an https URL without credentials |  |
 | `auth.jwks<file>` | n/a | refused | per-key |  |  | `path!` |
 | `auth.jwks<https>` | n/a | refused | per-key |  |  | `url!` |
+| `auth.issuers` | empty | refused | replace | at most 16; names and issuer values unique and different from auth.issuer |  |  |
+| `auth.issuers[]` | n/a | refused | per-key |  |  | `name!` `issuer!` `audience!` |
+| `auth.issuers[].jwks` | required | refused | variant |  | 하한: a remote key set must be an https URL without credentials |  |
+| `auth.issuers[].jwks<file>` | n/a | refused | per-key |  |  | `path!` |
+| `auth.issuers[].jwks<https>` | n/a | refused | per-key |  |  | `url!` |
+| `auth.issuers[].clock_skew_secs` | default `0` | refused | leaf | 0..=300 |  |  |
 | `auth.provisioning` | default `every key at its default` | refused | per-key |  |  |  |
 | `auth.provisioning.enabled` | default `false` | refused | leaf |  |  |  |
 | `auth.provisioning.actor_resource` | default `"User"` | refused | leaf |  |  |  |

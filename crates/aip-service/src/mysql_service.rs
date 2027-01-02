@@ -370,7 +370,7 @@ pub(crate) async fn principal(config: Config, command: Principal) -> Result<Valu
     let url = database_url(&config)?;
     let driver = driver_for(&config, &url)?;
     let schema = config.schema.clone();
-    let issuer = config.auth.issuer.clone();
+    let issuer = super::idp_config::resolve_issuer(&config, command.issuer()).map_err(|reason| error("BAD_PRINCIPAL", reason))?;
     let wire_label = config.wire.deployment_label().to_owned();
     let id_wire = config.wire.id_wire();
     let work = async {
@@ -392,11 +392,11 @@ pub(crate) async fn principal(config: Config, command: Principal) -> Result<Valu
         }
         let managed = facts["actorMode"] == "principal";
         let affected = match command {
-            Principal::Bind { subject, actor, not_before } => {
+            Principal::Bind { subject, actor, not_before, .. } => {
                 bind_principal(&mut tx, &schema, &facts, id_wire, managed, &issuer, &subject, &actor, not_before).await?;
                 1_u64
             }
-            Principal::Revoke { subject } => {
+            Principal::Revoke { subject, .. } => {
                 if subject.is_empty() || subject.chars().count() > 256 {
                     return Err(error("BAD_PRINCIPAL", "subject 값 오류"));
                 }

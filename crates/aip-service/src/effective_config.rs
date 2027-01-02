@@ -156,6 +156,7 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
         }
     }
     super::accounts_config::effective_fields(config, &raw, &mut fields);
+    super::idp_config::effective_fields(config, &mut fields);
     fields.insert("rate_limit.enabled".into(), top(&raw, "rate_limit", json!(rate.is_some())));
     fields.insert("objects.enabled".into(), top(&raw, "objects", json!(config.objects.is_some())));
     fields.insert(

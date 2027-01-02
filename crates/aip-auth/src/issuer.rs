@@ -17,10 +17,18 @@ pub(crate) fn valid_subject(subject: &str) -> bool {
 
 /// Profile time checks after cryptographic verification; no clock skew or
 /// additional lifetime is introduced by this helper.
+#[cfg(test)]
 pub(crate) fn valid_access_window(iat: i64, nbf: Option<i64>, exp: i64, now: i64) -> bool {
+    valid_access_window_with_skew(iat, nbf, exp, now, 0)
+}
+
+/// The same profile for an issuer whose clock may run ahead of this server's by at most `skew` seconds: `iat` and `nbf` may lie that
+/// far in the future. The end of the token is never stretched (`exp` must still be in the future) and neither is the lifetime.
+pub(crate) fn valid_access_window_with_skew(iat: i64, nbf: Option<i64>, exp: i64, now: i64, skew: i64) -> bool {
+    let horizon = now.saturating_add(skew);
     iat >= 0
-        && iat <= now
-        && nbf.is_none_or(|nbf| nbf >= 0 && nbf <= now)
+        && iat <= horizon
+        && nbf.is_none_or(|nbf| nbf >= 0 && nbf <= horizon)
         && exp > now
         && matches!(exp.checked_sub(iat), Some(ttl) if (1..=i64::from(MAX_ACCESS_TTL_SECS)).contains(&ttl))
 }
@@ -195,7 +203,7 @@ mod tests {
     async fn verifier(jwk: &serde_json::Value, dir: &tempfile::TempDir) -> AuthenticatorImpl {
         let path = dir.path().join("jwks.json");
         std::fs::write(&path, serde_json::json!({"keys":[jwk]}).to_string()).expect("write JWKS");
-        let config = Config { issuer: ISSUER.into(), audience: AUDIENCE.into(), jwks: JwksSource::File { path }, provisioning: Default::default() };
+        let config = Config { issuer: ISSUER.into(), audience: AUDIENCE.into(), jwks: JwksSource::File { path }, provisioning: Default::default(), issuers: Vec::new() };
         AuthenticatorImpl::new_explained(config, "host=unused".into(), "aip_app".into()).await.expect("verifier")
     }
 
@@ -310,6 +318,14 @@ mod access_profile_tests {
         assert!(!valid_access_window(now, Some(now + 1), now + 2, now));
         assert!(!valid_access_window(now, Some(-1), now + 2, now));
         assert!(!valid_access_window(i64::MIN, None, i64::MAX, now));
+        // A skew moves only the lower edges: a future `iat` or `nbf` within it passes, `exp` and the lifetime are never stretched.
+        assert!(valid_access_window_with_skew(now + 30, None, now + 60, now, 30));
+        assert!(!valid_access_window_with_skew(now + 31, None, now + 60, now, 30));
+        assert!(valid_access_window_with_skew(now, Some(now + 30), now + 60, now, 30));
+        assert!(!valid_access_window_with_skew(now, Some(now + 31), now + 60, now, 30));
+        assert!(!valid_access_window_with_skew(now - 10, None, now, now, 30));
+        assert!(!valid_access_window_with_skew(now, None, now + i64::from(MAX_ACCESS_TTL_SECS) + 1, now, 30));
+        assert!(!valid_access_window_with_skew(now + 30, None, now + 31 + i64::from(MAX_ACCESS_TTL_SECS), now, 30));
     }
 
     #[test]

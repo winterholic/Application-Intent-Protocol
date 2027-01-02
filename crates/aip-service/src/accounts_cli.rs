@@ -2,6 +2,7 @@
 //! migration role, like `aip service privacy`. Nothing here prints a password, a password hash or a stored key digest; an API key's
 //! bearer value is printed exactly once, by `issue` and `rotate`.
 use crate::diagnostics::error;
+use crate::idp_config;
 use crate::pg_accounts::{ActorSetup, CreateFail, create_account, hash_password_blocking, valid_email};
 use crate::{Config, migrate_database_url};
 use aip_migrate::pg_auth::PgAuthStore;
@@ -52,6 +53,10 @@ pub enum ApiKeyCommand {
         /// Lifetime in days; at most `accounts.api_keys.max_lifetime_days`, which is also the default
         #[arg(long)]
         ttl_days: Option<u32>,
+        /// The issuer of the principal: omitted for a built-in account (its issuer, `accounts.issuer` or `auth.issuer`), or `default`, an
+        /// `auth.issuers[].name` or an exact issuer value for a service account bound to an external identity's `(issuer, subject)`.
+        #[arg(long)]
+        issuer: Option<String>,
     },
     /// List keys (id, principal, label, expiry, state). Never a secret.
     List {
@@ -144,7 +149,7 @@ async fn accounts(config: Config, command: AccountsCommand) -> Result<Value, Val
                 .map_err(|_| failed("해시 실패"))?;
             let tx = db.transaction().await.map_err(|_| failed("트랜잭션 시작 실패"))?;
             let id =
-                create_account(&tx, &store, &actor, &config.auth.issuer, &email, name.as_deref(), &hash).await.map_err(|failure| match failure {
+                create_account(&tx, &store, &actor, idp_config::accounts_issuer(&config), &email, name.as_deref(), &hash).await.map_err(|failure| match failure {
                     CreateFail::Duplicate => error("ACCOUNT_EXISTS", "이미 있는 이메일"),
                     CreateFail::Invalid => error("BAD_ACCOUNT", "정의가 받아들이지 않는 값(이름 범위 등)"),
                     CreateFail::Database => failed("계정 생성 실패(actor 테이블·권한 확인)"),
@@ -188,7 +193,7 @@ async fn set_disabled(
         // The same revocation `aip service principal revoke` makes: tokens issued before now stop working.
         tx.execute(
             &format!("UPDATE {schema}.aip_principals SET enabled=false,min_iat=GREATEST(min_iat,floor(extract(epoch FROM clock_timestamp()))::bigint+1) WHERE issuer=$1 AND subject=$2"),
-            &[&config.auth.issuer, &account.id],
+            &[&idp_config::accounts_issuer(config), &account.id],
         )
         .await
         .map_err(|_| failed("principal 폐기 실패"))?;
@@ -206,7 +211,7 @@ async fn set_disabled(
                 &format!(
                     "SELECT COALESCE(MAX(min_iat), 0) - floor(extract(epoch FROM clock_timestamp()))::bigint FROM {schema}.aip_principals WHERE issuer=$1 AND subject=$2"
                 ),
-                &[&config.auth.issuer, &account.id],
+                &[&idp_config::accounts_issuer(config), &account.id],
             )
             .await
             .ok()
@@ -234,10 +239,10 @@ async fn api_key(config: Config, command: ApiKeyCommand) -> Result<Value, Value>
         }
         Ok(i64::from(days) * 86_400)
     };
-    let issuer = config.auth.issuer.clone();
     let schema = config.schema.clone();
     match command {
-        ApiKeyCommand::Issue { subject, label, ttl_days } => {
+        ApiKeyCommand::Issue { subject, label, ttl_days, issuer } => {
+            let issuer = idp_config::resolve_key_issuer(&config, issuer.as_deref()).map_err(|reason| error("BAD_API_KEY", reason))?;
             let ttl = ttl_secs(ttl_days)?;
             if label.as_deref().is_some_and(|label| label.is_empty() || label.len() > 100 || label.chars().any(char::is_control)) {
                 return Err(error("BAD_API_KEY", "label이 올바르지 않음"));
@@ -259,7 +264,14 @@ async fn api_key(config: Config, command: ApiKeyCommand) -> Result<Value, Value>
             let Some((issued, subject)) = rotated else {
                 return Err(error("API_KEY_NOT_FOUND", "회전할 수 있는 key가 없음(없거나 이미 폐기·만료됨)"));
             };
-            // A key of a revoked principal is not rotated into a fresh one: the whole transaction is dropped.
+            // A key of a revoked principal is not rotated into a fresh one: the whole transaction is dropped. The new key carries the old
+            // key's issuer, which is what the principal is looked up under.
+            let infra = aip_execution::infrastructure_schema(&schema).map_err(|_| failed("schema 이름 오류"))?;
+            let issuer: String = tx
+                .query_one(&format!("SELECT issuer FROM {infra}.aip_api_keys WHERE key_id = $1"), &[&issued.key_id])
+                .await
+                .and_then(|row| row.try_get(0))
+                .map_err(|_| failed("key 조회 실패"))?;
             require_enabled_principal(&tx, &schema, &issuer, &subject).await?;
             tx.commit().await.map_err(|_| error("API_KEY_UNSETTLED", "커밋 결과 불명; `api-key list`로 확인"))?;
             Ok(

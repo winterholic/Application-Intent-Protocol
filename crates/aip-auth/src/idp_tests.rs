@@ -119,6 +119,7 @@ impl Idp {
             audience: AUDIENCE.into(),
             jwks: JwksSource::Https { url: jwks_url.into() },
             provisioning: Default::default(),
+            issuers: Vec::new(),
         };
         let http = self.client();
         let document = read_jwks(&config.jwks, &http).await.expect("initial JWKS fetch");
@@ -133,6 +134,8 @@ impl Idp {
             refresh: Mutex::new(()),
             lookups: tokio::sync::Semaphore::new(MAX_LOOKUP_CONNECTIONS),
             pool: std::sync::OnceLock::new(),
+            extra: Vec::new(),
+            namespaces: Vec::new(),
         }
     }
 }
@@ -326,6 +329,7 @@ async fn file_auth(path: &std::path::Path, document: &[u8]) -> AuthenticatorImpl
             audience: AUDIENCE.into(),
             jwks: JwksSource::File { path: path.to_owned() },
             provisioning: Default::default(),
+            issuers: Vec::new(),
         },
         db_url: "host=unused".into(),
         schema: "aip_app".into(),
@@ -334,6 +338,8 @@ async fn file_auth(path: &std::path::Path, document: &[u8]) -> AuthenticatorImpl
         keys: Mutex::new(KeyState { keys, loaded: Instant::now(), last_attempt: None, failed_until: None, file_stamp: file_stamp(path) }),
         lookups: tokio::sync::Semaphore::new(MAX_LOOKUP_CONNECTIONS),
         pool: std::sync::OnceLock::new(),
+        extra: Vec::new(),
+        namespaces: Vec::new(),
     }
 }
 

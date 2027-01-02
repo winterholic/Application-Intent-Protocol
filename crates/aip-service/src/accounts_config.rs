@@ -31,6 +31,13 @@ pub struct AccountsConfig {
     pub signing_key_file: Option<PathBuf>,
     #[serde(default, deserialize_with = "given")]
     pub kid: Option<String>,
+    /// The issuer name of built-in tokens, sessions and API keys, and with it the namespace of account principals. Omitted: `auth.issuer`,
+    /// which is then shared with an external identity provider (the guard against an IdP token naming an account id stays on).
+    /// Set (recommended next to an external IdP): a name of its own, so an external token can never reach an account principal. In
+    /// `token` mode it must be the `issuer` of one `auth.issuers` entry whose key set holds the public half of `signing_key_file`; in
+    /// `cookie` mode it is only a namespace and must differ from every external issuer. See `idp_config`.
+    #[serde(default, deserialize_with = "given")]
+    pub issuer: Option<String>,
     /// `closed` (default): `/auth/signup` and `/auth/check-email` refuse, and accounts are created by `aip service accounts create`.
     /// `open`: anyone who can reach the service may register. Public registration is a product decision, not a default.
     #[serde(default)]
@@ -400,6 +407,9 @@ impl AccountsConfig {
         if cookie.same_site == "None" && !cookie.secure {
             return Err("accounts.session.cookie.same_site=None은 secure가 필요함");
         }
+        if let Some(issuer) = &self.issuer {
+            aip_auth::validate_issuer_url(issuer).map_err(|_| "accounts.issuer는 자격 증명·query·fragment 없는 https URL이어야 함")?;
+        }
         if self.password.min_chars < 8 || self.password.max_chars < self.password.min_chars || self.password.max_chars > 1024 {
             return Err("accounts.password 길이는 min 8 이상, max는 min 이상 1024 이하여야 함");
         }
@@ -473,6 +483,10 @@ pub(crate) fn effective_fields(config: &crate::Config, raw: &Value, fields: &mut
     let mut put = |key: &str, value: Value, path: &[&str]| {
         fields.insert(format!("accounts.{key}"), entry(value, source(at(path))));
     };
+    // Only whether the accounts have an issuer of their own, never the name. Absent for an unchanged configuration.
+    if accounts.issuer.is_some() {
+        put("issuer_separate", json!(true), &["issuer"]);
+    }
     put("signup", json!(if accounts.signup == Signup::Open { "open" } else { "closed" }), &["signup"]);
     put("session.mode", json!(if accounts.session.mode == SessionMode::Cookie { "cookie" } else { "token" }), &["session", "mode"]);
     if accounts.session.mode == SessionMode::Token {

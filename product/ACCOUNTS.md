@@ -122,6 +122,32 @@ aip service api-key --config service.json revoke --key-id ID
 
 `issue`와 `rotate`만 bearer 값을 한 번 출력한다. principal이 폐기(`enabled=false` 또는 `min_iat`)되면 그 key도 즉시 거부된다. `accounts.api_keys`가 꺼져 있으면 발급 명령과 bearer 모두 거부한다.
 
+## 내장 계정의 발급자 (`accounts.issuer`)
+
+기본은 위와 같다: 계정 토큰은 `auth.issuer`를 쓰고, principal도 `(auth.issuer, 계정 id)`다. `accounts.issuer`는 **선택**이고, 쓰지 않은 설정은 바이트 단위로 이전과 같게 동작한다(`auth.issuers`를 함께 써도 마찬가지다).
+
+`accounts.issuer`를 쓰면 내장 계정이 자기 발급자 값을 가진다. 계정 principal은 `(accounts.issuer, 계정 id)`이고 토큰의 `iss`도 그 값이다. 외부 토큰은 어떤 발급자든 이 공간에 닿을 수 없다. 외부 토큰의 principal은 자기 `iss`의 공간에서만 찾기 때문이다. 이름 충돌을 조회로 막는 대신 공간을 나눠서 막는 방식이다. 이 모드에서는 다음이 성립한다.
+
+- `accounts.kid`로 서명하지 않은 토큰이 `iss`로 `accounts.issuer`를 주장하면 거부한다(`auth.principal_unbound`). 키 집합에 다른 키가 섞여 있어도 계정이 되지 않는다.
+- 계정 id 충돌 검사(`refuse_account_subject`)는 필요 없어서 외부 토큰에 적용하지 않는다. 공간이 다르다.
+- `accounts.issuer`는 `auth.issuer`와 달라야 한다.
+
+| `session.mode` | `accounts.issuer`의 값 | 키 집합 |
+|---|---|---|
+| `token` | `auth.issuers` 항목 정확히 하나의 `issuer`와 같아야 한다 | 그 항목의 `jwks`에 `accounts.kid`의 공개 키가 있어야 한다. 시작할 때 서명한 확인 토큰이 이 항목의 audience(첫 값)로 검증을 통과해야 서비스가 시작한다 |
+| `cookie` | 어떤 `auth.issuers` 항목과도 같지 않은 값. 토큰이 없어서 검증할 키 집합이 없고 이 값은 공간의 이름일 뿐이다 | 없음 |
+
+```json
+"auth": {"issuer": "https://idp.example/", "audience": "aip-api", "jwks": {"kind": "https", "url": "https://idp.example/jwks"},
+         "issuers": [{"name": "accounts", "issuer": "https://accounts.example.internal", "audience": "aip-api",
+                      "jwks": {"kind": "file", "path": "jwks-accounts.json"}}]},
+"accounts": {"actor": "Member", "signing_key_file": "signing.pem", "kid": "acct-1", "issuer": "https://accounts.example.internal"}
+```
+
+운영 명령도 이 공간을 따른다: `accounts create|disable|enable`과 `api-key`는 계정의 발급자를 쓴다. `principal bind|revoke`는 계정 공간을 **거부한다**(`BAD_PRINCIPAL`). 계정 principal은 `accounts` 명령만 만든다. 외부 principal이 API key를 가지려면 `api-key issue --subject <sub> --issuer <이름 또는 URL>`로 발급자를 지정한다(생략하면 계정의 발급자). key는 발급한 principal의 발급자와 권한을 그대로 따른다.
+
+`accounts.issuer`를 새로 쓰는 것은 기존 계정이 없는 배포에서 권장한다. 이미 계정이 있는 배포에 나중에 켜면 기존 principal이 `auth.issuer` 공간에 있어 새 공간에서 보이지 않는다. 이 이동은 자동으로 하지 않고 구현하지 않았다(확인 필요: 이전 절차가 필요하면 별도로 정한다).
+
 ## 한계와 운영 주의
 
 - **요청 빈도 제한은 서비스 앞단에서도 하는 것을 권장한다.** `/auth/*`는 서비스 자체 admission 밖에 있고 전송 계층이 이 provider에 클라이언트 주소를 넘기지 않는다. 그래서 위 `rate_limit`은 프로세스 단위이고 전체와 주소(이메일)별로만 제한한다. 익명 호출자 하나가 전체 예산을 써 버려 다른 사용자의 로그인을 느리게 하거나 429를 받게 만들 수 있다. 클라이언트 IP별 제한(reverse proxy, WAF)을 앞에 두어야 이를 막을 수 있다. 여러 인스턴스를 돌리면 한도는 인스턴스마다 따로 센다.
@@ -129,7 +155,7 @@ aip service api-key --config service.json revoke --key-id ID
 - **이미 큐에 들어간 durable job은 API key 폐기나 로그아웃 뒤에도 실행된다.** job은 요청 시점의 principal grant(issuer, subject, actor, `min_iat` 기준)를 담고, 그 grant에는 key id나 로그인 세션 id가 없다. 실행할 때는 기존 외부 JWT와 같은 규칙으로 principal의 `enabled`와 `min_iat`만 다시 확인한다. 따라서 개별 API key 폐기, key 교체, 로그아웃은 이미 큐에 있는 job을 멈추지 못한다. 멈추려면 principal을 폐기하거나(`aip service principal revoke`, `accounts disable`) 비밀번호를 재설정해 `min_iat`를 올려야 한다. grant 형식은 바꾸지 않았다.
 - **쿠키 경로의 CSRF.** `/auth/reissue`와 `/auth/logout`은 쿠키로 인증하고 본문이 비어 있어도 받는다(공유 전송 계층의 동작이고 MySQL 경로와 같다). 기본 `SameSite=Lax`에서는 교차 사이트 POST에 쿠키가 실리지 않는다. `SameSite=None`으로 배포하면 서비스 앞단이나 앱에서 Origin 검사와 CSRF 방어를 따로 해야 한다.
 - `accounts.kid`는 `auth.jwks`의 다른 키와 겹치면 안 된다(위 "동작" 참고).
-- 내장 계정과 외부 IdP는 같은 `(issuer, subject)` 공간을 쓴다(계정 토큰이 `auth.issuer`를 그대로 쓰기 때문이다). 그래서 `accounts`가 켜져 있으면 다른 키로 서명된 토큰의 `sub`가 내장 계정 id이면 그 토큰은 계정이 아니라 "바인딩 없는 subject"로 거부한다(`auth.principal_unbound`, 다른 바인딩 없는 subject와 같은 응답이라 어떤 값이 계정 id인지 드러나지 않는다). 계정 id는 무작위 uuid이므로 정상 IdP의 `sub`와 겹치지 않는다. 운영자가 `principal bind`로 묶은 외부 principal은 그대로 동작한다. 공간 자체를 나누는 `accounts.issuer` 같은 설정은 아직 없다(결정 대기, D-1).
+- 내장 계정과 외부 IdP는 같은 `(issuer, subject)` 공간을 쓴다(계정 토큰이 `auth.issuer`를 그대로 쓰기 때문이다). 그래서 `accounts`가 켜져 있으면 다른 키로 서명된 토큰의 `sub`가 내장 계정 id이면 그 토큰은 계정이 아니라 "바인딩 없는 subject"로 거부한다(`auth.principal_unbound`, 다른 바인딩 없는 subject와 같은 응답이라 어떤 값이 계정 id인지 드러나지 않는다). 계정 id는 무작위 uuid이므로 정상 IdP의 `sub`와 겹치지 않는다. 운영자가 `principal bind`로 묶은 외부 principal은 그대로 동작한다. 계정의 공간을 아예 따로 두려면 `accounts.issuer`를 쓴다(아래 "내장 계정의 발급자").
 - 없는 주소와 있는 주소의 처리 시간을 같게 하려는 조치(같은 해시 계산, 같은 트랜잭션 모양, 메일은 응답 뒤에)를 했지만, 데이터베이스 쓰기 한두 번 차이는 남는다. 시간 측정으로 주소 존재를 완전히 숨긴다고 보장하지 않는다.
 
 ## 운영 명령

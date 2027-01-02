@@ -374,6 +374,9 @@ pub(crate) struct AccountsRuntime {
     /// Signs access tokens; absent in `cookie` session mode, which issues none.
     issuer: Option<LocalIssuer>,
     issuer_name: String,
+    /// `accounts.issuer` is set: account principals live in a namespace no external issuer shares, so an external token cannot name one.
+    /// Unset: the namespace is `auth.issuer`, shared with an external provider, and the account-id guard below stays on.
+    separate: bool,
     schema: String,
     pool: OnceLock<Arc<ConnectionPool>>,
     mail: Option<Mail>,
@@ -453,6 +456,9 @@ async fn install_storage(db_url: &str, infra: &str) -> Result<(), Value> {
 pub(crate) async fn build(inputs: Inputs<'_>, verifier: AuthenticatorImpl) -> Result<Built, Value> {
     let config = inputs.config;
     let checked = config.check().map_err(|reason| error("ACCOUNTS_CONFIG", reason))?;
+    let separate = verifier.issuer_name(inputs.issuer) != Some(aip_auth::multi::DEFAULT_NAME);
+    // Server-session cookie mode has no token to verify, so its separate issuer is only the namespace of the account principals.
+    let verifier = if separate { verifier.with_principal_namespace(inputs.issuer) } else { verifier };
     let actor = ActorSetup::build(config, inputs.facts, inputs.schema, inputs.id_wire)?;
     let infra = aip_execution::infrastructure_schema(inputs.schema).map_err(|_| error("ACCOUNTS_CONFIG", "schema 이름 오류"))?;
     let mut store = PgAuthStore::new(infra.clone(), checked.policy, config.mail.as_ref().map_or(5, |mail| mail.max_attempts))
@@ -476,7 +482,12 @@ pub(crate) async fn build(inputs: Inputs<'_>, verifier: AuthenticatorImpl) -> Re
             verifier
                 .verify_token(&probe.token)
                 .await
-                .map_err(|_| error("ACCOUNTS_CONFIG", "signing_key_file의 공개 키가 auth.jwks에 없거나 issuer·audience가 일치하지 않음"))?;
+                .map_err(|_| {
+                    error(
+                        "ACCOUNTS_CONFIG",
+                        "signing_key_file의 공개 키가 auth.jwks(accounts.issuer를 쓰면 그 auth.issuers 항목의 jwks)에 없거나 issuer·audience가 일치하지 않음",
+                    )
+                })?;
             Some(issuer)
         }
         _ => None,
@@ -514,6 +525,7 @@ pub(crate) async fn build(inputs: Inputs<'_>, verifier: AuthenticatorImpl) -> Re
         actor,
         issuer,
         issuer_name: inputs.issuer.to_owned(),
+        separate,
         schema: inputs.schema.to_owned(),
         pool: OnceLock::new(),
         mail,
@@ -1259,14 +1271,12 @@ impl AccountsRuntime {
             return self.verify_api_key(key_id, secret, shared_pool).await.map(|session| (session, None));
         }
         let claims = self.verifier.verify_token(token).await.map_err(aip_auth::AuthError::into_transport)?;
-        let own = self.is_own_kid(token);
+        let own = self.is_own(token, &claims);
         let sid = claims.claims.get("sid").and_then(Value::as_str);
         if own && sid.is_none() {
             return Err(TransportError::Rejected("auth.session_ended"));
         }
-        if !own {
-            self.refuse_account_subject(&claims.subject, shared_pool).await?;
-        }
+        self.refuse_account_claim(&claims, own, shared_pool).await?;
         let session = self.verifier.session_for_verified_claims(&claims, shared_pool).await.map_err(aip_auth::AuthError::into_transport)?;
         let (true, Some(sid)) = (own, sid) else { return Ok((session, None)) };
         let lookup = self.verifier.lookup(shared_pool).await.map_err(aip_auth::AuthError::into_transport)?;
@@ -1297,6 +1307,25 @@ impl AccountsRuntime {
     /// Whether the header of an already verified token names the provider's own signing key.
     fn is_own_kid(&self, token: &str) -> bool {
         self.own_kid.as_deref().is_some_and(|own| token_kid(token).is_some_and(|kid| kid == own))
+    }
+
+    /// Whether an already verified token is one this provider issued: signed with its key and naming its issuer. The issuer matters once
+    /// several issuers exist: another provider's key set may hold a key with the same `kid`, and that token is still an external one.
+    fn is_own(&self, token: &str, claims: &VerifiedClaims) -> bool {
+        claims.issuer == self.issuer_name && self.is_own_kid(token)
+    }
+
+    /// An external token must not reach an account principal. Only a token naming the accounts' issuer can: with a separate
+    /// `accounts.issuer` none but the provider's own key may use it, and with the shared `auth.issuer` a `sub` that is an account id is
+    /// refused (see `refuse_account_subject`). A token of any other issuer is a different `(issuer, subject)` namespace by construction.
+    async fn refuse_account_claim(&self, claims: &VerifiedClaims, own: bool, shared_pool: bool) -> Result<(), TransportError> {
+        if own || claims.issuer != self.issuer_name {
+            return Ok(());
+        }
+        if self.separate {
+            return Err(TransportError::Rejected("auth.principal_unbound"));
+        }
+        self.refuse_account_subject(&claims.subject, shared_pool).await
     }
 
     /// The opaque token inside a session bearer (`aips_<64 hex>`). Only a cookie-mode deployment has such bearers; elsewhere the value
@@ -1334,7 +1363,7 @@ impl AccountsRuntime {
         lookup.finish().await;
         let row = row.map_err(|_| TransportError::Unavailable)?.map_err(|_| TransportError::Unavailable)?.ok_or(invalid)?;
         // Unknown key and wrong secret answer alike; the digest comparison does not exit early.
-        if !pg_auth::constant_time_eq(&row.secret_hash, &PgAuthStore::api_key_digest(secret)) || row.issuer != self.issuer_name {
+        if !pg_auth::constant_time_eq(&row.secret_hash, &PgAuthStore::api_key_digest(secret)) || (row.issuer != self.issuer_name && self.verifier.issuer_name(&row.issuer).is_none()) {
             return Err(TransportError::Rejected("auth.api_key_invalid"));
         }
         if row.revoked {
@@ -1434,7 +1463,7 @@ impl Authenticator for AccountsAuthenticator {
             // Auto-provisioning finds an existing principal before it creates one, so it needs the same refusal as `verified`. A token
             // that does not verify falls through to the unchanged path, which reports why.
             if let Ok(claims) = self.0.verifier.verify_token(token).await {
-                self.0.refuse_account_subject(&claims.subject, true).await?;
+                self.0.refuse_account_claim(&claims, false, true).await?;
             }
             self.0.verifier.provision_or_session_for(token).await.map_err(aip_auth::AuthError::into_transport)
         })
@@ -1465,7 +1494,7 @@ impl Authenticator for AccountsAuthenticator {
 impl AccountsRuntime {
     /// Whether a token verifies and was signed with the provider's own key. Only called to route, never to trust.
     async fn is_own_token(&self, token: &str) -> bool {
-        self.verifier.verify_token(token).await.is_ok() && self.is_own_kid(token)
+        self.verifier.verify_token(token).await.is_ok_and(|claims| self.is_own(token, &claims))
     }
 }
 

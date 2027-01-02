@@ -46,6 +46,7 @@ fn fixture() -> (tempfile::TempDir, Config, EncodingKey) {
             audience: "aip-api".into(),
             jwks: JwksSource::File { path },
             provisioning: Default::default(),
+            issuers: Vec::new(),
         },
         key,
     )

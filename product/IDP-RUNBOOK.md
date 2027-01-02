@@ -68,6 +68,40 @@ aip service idp-readiness --discovery-url 'https://<tenant>/<realm>/.well-known/
 - **Keycloak**(26.2.5에서 실제 컨테이너로 확인): issuer는 `https://<host>/realms/<realm>`, JWKS는 `.../protocol/openid-connect/certs`다. 이 서비스는 https issuer만 받으므로 Keycloak을 TLS로 노출한다. 기본 access token은 header `typ`이 `JWT`라서 거부된다. 클라이언트의 **Advanced → Advanced settings**에서 "Use \"at+jwt\" as the access token header type"(속성 `access.token.header.type.rfc9068`)을 켜면 `at+jwt`가 된다. audience는 클라이언트에 *Audience* 유형의 protocol mapper를 추가해 *Included Custom Audience*에 API 이름을 넣는다. `aud`가 배열(`["aip-api","account"]`)로 나오는 것은 정상이다. 토큰에 `nbf`가 없는 것도 정상이다. 토큰 수명은 realm의 Access Token Lifespan을 900초 이하로 둔다. `sub`는 Keycloak 사용자 UUID이므로 `principal bind --subject <그 UUID>`로 연결한다. 스모크는 이 설정 그대로 12개 확인을 통과한다(`scripts/smoke-keycloak.sh`, 도커 필요).
 - **Entra ID**: v2 토큰의 issuer와 audience 형식, `typ` 값이 위 프로필과 맞는지 `확인 필요`. 맞지 않으면 사이에 토큰을 다시 발급하는 token exchange 계층이 필요하다.
 
+## 여러 IdP (`auth.issuers`)
+
+한 서비스가 둘 이상의 외부 IdP 토큰을 받아야 하면(직원용 IdP와 파트너 IdP, 이전 IdP와 새 IdP를 함께 두는 이전 기간) `auth`는 그대로 두고 `auth.issuers`에 항목을 더한다. `auth` 자체는 "기본" 발급자이고 그대로 동작한다. 항목이 없으면 동작과 출력이 이전과 같다.
+
+```json
+"auth": {
+  "issuer": "https://login.example.com/",
+  "audience": "aip-api",
+  "jwks": {"kind": "https", "url": "https://login.example.com/.well-known/jwks.json"},
+  "issuers": [
+    {"name": "staff", "issuer": "https://staff.example/realm", "audience": ["aip-api", "aip-staff"],
+     "jwks": {"kind": "file", "path": "jwks-staff.json"}, "clock_skew_secs": 30}
+  ]
+}
+```
+
+| 키 | 기본 | 비고 |
+|---|---|---|
+| `name` | 필수 | `[a-z0-9_-]`, 1~32자, 항목끼리 겹치면 안 된다. `default`(기본 발급자의 이름), `accounts_session`, `accounts_cookie`, `api_key`는 쓸 수 없다. `principal bind --issuer`와 `api-key issue --issuer`, 이후 경로 정책이 이 이름으로 가리킨다 |
+| `issuer` | 필수 | `auth.issuer`와 같은 형식(자격 증명·query·fragment 없는 https URL, 문자 그대로 비교). `auth.issuer`와 다른 항목의 값과 겹치면 안 된다 |
+| `audience` | 필수 | 문자열 또는 8개 이하의 서로 다른 문자열 배열. 토큰의 `aud`가 이 중 하나를 포함해야 한다. 발급자마다 따로 정한다 |
+| `jwks` | 필수 | `auth.jwks`와 같은 종류(`file`, `https`). 상대 경로는 설정 파일 기준이다 |
+| `clock_skew_secs` | 0 | 0~300. 미래에 발급된(`iat`, `nbf`) 토큰을 이 초만큼 허용한다. 만료(`exp`)와 900초 수명 상한은 늘리지 않는다 |
+| 최대 개수 | | `auth.issuers`는 16개까지 |
+
+동작:
+
+- **발급자로 고른다.** 서명을 검증하기 전에 토큰의 `iss`만 읽어 어느 발급자의 키 집합·audience·시계 여유로 검증할지 고른다. 고른 발급자가 서명, `iss`, `aud`, 수명을 다시 전부 확인한다. 같은 `kid`가 여러 발급자의 키 집합에 있어도 섞이지 않는다. 설정에 없는 `iss`는 기본 발급자의 검증기로 가서 단일 발급자 서비스와 똑같은 오류가 난다.
+- **principal은 `(issuer, subject)`다.** 같은 `sub` 값이 두 발급자에서 오면 서로 다른 principal이고, 한쪽의 바인딩이 다른 쪽에 영향을 주지 않는다. 바인딩은 발급자를 지정한다: `aip service principal --config service.json bind --issuer staff --subject <sub> --actor <actor id>`. `--issuer`는 이름(`default` 포함) 또는 설정된 발급자의 정확한 URL이고 생략하면 `auth.issuer`다. 모르는 값은 `BAD_PRINCIPAL`로 거부한다. `revoke`도 같다.
+- **한 사람이 여러 발급자로 로그인하는 경우** 운영자가 `bind`를 발급자마다 같은 `--actor`로 실행한다. 서비스는 이메일이나 `sub` 같은 값으로 두 principal을 자동으로 같은 사람이라고 판단하지 않는다(D-3). 한 actor에 principal이 여러 개 묶여도 서로의 토큰·정지·`min_iat`에는 영향이 없다.
+- **auto-provisioning(`auth.provisioning`)은 기본 발급자에만 적용한다.** 추가 발급자는 운영자가 미리 `bind`한 principal만 해석한다. 바인딩이 없으면 `WIRE.UNAUTHENTICATED`다.
+- **시작할 때 모든 발급자의 키 집합을 한 번 읽는다.** 하나라도 읽지 못하면 서비스가 시작하지 않는다(기본 발급자와 같다). 실행 중에는 발급자별로 캐시와 갱신 잠금이 따로라서 한 IdP의 장애가 다른 IdP의 토큰 검증을 막지 않는다.
+- **키 회전과 장애 대응**은 위 절차를 발급자마다 그대로 적용한다.
+
 ## 서명 키 회전
 
 서비스는 JWKS를 60초 TTL로 캐시한다. 캐시에 없는 `kid`의 토큰이 오면 5초에 한 번까지 즉시 갱신을 시도한다.

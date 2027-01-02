@@ -10,6 +10,7 @@ mod diagnostics;
 pub mod encryption_runtime;
 mod extension_scan;
 mod file_scan_config;
+mod idp_config;
 mod infrastructure;
 mod oauth_cli;
 mod objects_cli;
@@ -926,11 +927,27 @@ pub enum Principal {
         actor: String,
         #[arg(long, default_value_t = 0)]
         not_before: i64,
+        /// The identity provider the subject belongs to: `default` (`auth.issuer`, also the default when omitted), an `auth.issuers[].name`
+        /// or an exact issuer value. Several `(issuer, subject)` pairs may be bound to one actor; nothing links them automatically.
+        #[arg(long)]
+        issuer: Option<String>,
     },
     Revoke {
         #[arg(long)]
         subject: String,
+        /// The identity provider of the subject, as for `bind`.
+        #[arg(long)]
+        issuer: Option<String>,
     },
+}
+
+impl Principal {
+    /// The `--issuer` the operator named, if any.
+    fn issuer(&self) -> Option<&str> {
+        match self {
+            Self::Bind { issuer, .. } | Self::Revoke { issuer, .. } => issuer.as_deref(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Deserialize, ValueEnum)]
@@ -1784,6 +1801,7 @@ fn anchor_paths(config: &mut Config, parent: &Path) {
     {
         *path = parent.join(&*path);
     }
+    idp_config::anchor_paths(config, parent);
     if let Some(path) = &mut config.database_ca_file
         && path.is_relative()
     {
@@ -4119,7 +4137,7 @@ async fn principal(config: Config, command: Principal) -> Result<Value, Value> {
         .await
         .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
         .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
-    let issuer = &config.auth.issuer;
+    let issuer = &idp_config::resolve_issuer(&config, command.issuer()).map_err(|reason| error("BAD_PRINCIPAL", reason))?;
     let binding = matches!(&command, Principal::Bind { .. });
     let operation = async {
         let tx = db.transaction().await.map_err(|_| error("PRINCIPAL_FAILED", "사용자 연결 트랜잭션 시작 실패"))?;
@@ -4139,7 +4157,7 @@ async fn principal(config: Config, command: Principal) -> Result<Value, Value> {
         }
         let managed = facts["actorMode"] == "principal";
         let count=match command {
-            Principal::Bind{subject,actor,not_before}=>{
+            Principal::Bind{subject,actor,not_before,..}=>{
                 if subject.is_empty()||subject.len()>256||not_before<0{return Err(error("BAD_PRINCIPAL","subject·actor·not-before 값 오류"));}
                 let actor_res=facts["actor"].as_str().unwrap_or("principal");
                 let actor=if spike_v2_read::id_wire::id_kind(&facts,actor_res)=="uuid" {
@@ -4163,7 +4181,7 @@ async fn principal(config: Config, command: Principal) -> Result<Value, Value> {
                 }
                 tx.execute(&format!("INSERT INTO {}.aip_principals(issuer,subject,actor_id,enabled,min_iat) VALUES($1,$2,$3,true,$4) ON CONFLICT(issuer,subject) DO UPDATE SET enabled=true,min_iat=GREATEST(aip_principals.min_iat,EXCLUDED.min_iat) WHERE aip_principals.actor_id=EXCLUDED.actor_id",config.schema),&[issuer,&subject,&actor,&not_before]).await
             },
-            Principal::Revoke{subject}=>{
+            Principal::Revoke{subject,..}=>{
                 if subject.is_empty()||subject.len()>256{return Err(error("BAD_PRINCIPAL","subject 값 오류"));}
                 tx.execute(&format!("UPDATE {}.aip_principals SET enabled=false,min_iat=GREATEST(min_iat,floor(extract(epoch FROM clock_timestamp()))::bigint+1) WHERE issuer=$1 AND subject=$2",config.schema),&[issuer,&subject]).await
             },
@@ -4290,7 +4308,9 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     let deployment = spike_v6_transport::server::DeploymentFence::new(config.schema.clone(), spike_v1_fixture::digest(&facts))
         .map_err(|_| error("SCHEMA_CONTEXT", "배포 fence 설정 실패"))?;
     sqlgen::try_set_schema(&config.schema).map_err(|_| error("SCHEMA_CONTEXT", "프로세스당 한 schema만 실행할 수 있음"))?;
-    let (issuer_name, audience_name, schema_name) = (config.auth.issuer.clone(), config.auth.audience.clone(), config.schema.clone());
+    // The issuer and audience of built-in account tokens: `auth`'s own unless `accounts.issuer` gives the accounts a namespace of their own.
+    let (issuer_name, audience_name, schema_name) =
+        (idp_config::accounts_issuer(&config).to_owned(), idp_config::accounts_audience(&config), config.schema.clone());
     let verifier = aip_auth::AuthenticatorImpl::new_explained(config.auth, db_url.clone(), config.schema)
         .await
         .map_err(|failure| error("AUTH_CONFIG", &format!("인증 설정 오류: {}", failure.reason)))?

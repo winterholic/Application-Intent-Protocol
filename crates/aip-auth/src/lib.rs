@@ -13,6 +13,7 @@ use std::{
 use tokio::{io::AsyncReadExt, sync::Mutex};
 
 pub mod issuer;
+pub mod multi;
 
 const MAX_JWKS_BYTES: usize = 256 * 1024;
 const MAX_TOKEN_BYTES: usize = 4096;
@@ -35,6 +36,9 @@ pub struct Config {
     pub jwks: JwksSource,
     #[serde(default)]
     pub provisioning: ProvisioningConfig,
+    /// More identity providers next to the one above (`auth.issuers`, see [`multi`]). Omitted: the single issuer above, exactly as before.
+    #[serde(default)]
+    pub issuers: Vec<multi::IssuerConfig>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -326,6 +330,118 @@ enum CacheDecision {
     Refresh,
 }
 
+/// One issuer's key set as the verifier reads it: the source, the cache, the single-flight lock for refreshes and the HTTP client.
+/// The primary issuer and every `auth.issuers` entry own separate caches, so one provider's outage or key churn never reaches another.
+struct KeySource<'a> {
+    jwks: &'a JwksSource,
+    keys: &'a Mutex<KeyState>,
+    refresh: &'a Mutex<()>,
+    http: &'a reqwest::Client,
+}
+
+impl KeySource<'_> {
+    async fn key_for(&self, kid: &str) -> Result<Arc<DecodingKey>, AuthError> {
+        match self.jwks {
+            JwksSource::File { path } => self.file_key(path, kid).await,
+            JwksSource::Https { .. } => self.remote_key(kid).await,
+        }
+    }
+
+    /// File mode re-reads the file only when its size, modification time or inode changed, so a token costs one `stat`.
+    async fn file_key(&self, path: &std::path::Path, kid: &str) -> Result<Arc<DecodingKey>, AuthError> {
+        let mut state = self.keys.lock().await;
+        // Observe the file after acquiring the cache lock, not before
+        // waiting behind another reload that may have installed new keys.
+        let stamp = tokio::time::timeout(REMOTE_TIMEOUT, tokio::fs::metadata(path))
+            .await
+            .map_err(|_| AuthError::Unavailable)?
+            .ok()
+            .and_then(|metadata| if metadata.is_file() { stamp_of(&metadata) } else { None });
+        if stamp.is_none() || stamp != state.file_stamp {
+            let (bytes, loaded_stamp) = read_stamped_jwks(path).await?;
+            let fresh = parse_jwks(&bytes)?;
+            state.keys = fresh;
+            state.loaded = Instant::now();
+            state.file_stamp = Some(loaded_stamp);
+        }
+        state.keys.get(kid).cloned().ok_or(AuthError::Rejected("auth.unknown_kid"))
+    }
+
+    /// Decides whether `kid` can be answered from the cache or needs a fetch. Never touches the network.
+    async fn cache_decision(&self, kid: &str) -> CacheDecision {
+        let state = self.keys.lock().await;
+        let age = state.loaded.elapsed();
+        let known = state.keys.get(kid).cloned();
+        if let Some(key) = known.as_ref().filter(|_| age < KEY_TTL) {
+            return CacheDecision::Use(key.clone());
+        }
+        if state.failed_until.is_some_and(|until| Instant::now() < until) {
+            // The key endpoint just failed. A key we already hold keeps working for a bounded time; nothing else can be decided.
+            return match known {
+                Some(key) if age < MAX_STALE_KEYS => CacheDecision::Use(key),
+                _ => CacheDecision::Reject(AuthError::Unavailable),
+            };
+        }
+        if known.is_none() && state.last_attempt.is_some_and(|at| at.elapsed() < UNKNOWN_KID_REFRESH) {
+            // Unauthenticated senders choose the kid, so unknown kids may trigger a fetch only every few seconds.
+            return CacheDecision::Reject(AuthError::Rejected("auth.unknown_kid"));
+        }
+        CacheDecision::Refresh
+    }
+
+    async fn remote_key(&self, kid: &str) -> Result<Arc<DecodingKey>, AuthError> {
+        match self.cache_decision(kid).await {
+            CacheDecision::Use(key) => return Ok(key),
+            CacheDecision::Reject(error) => return Err(error),
+            CacheDecision::Refresh => {}
+        }
+        let _single_flight = self.refresh.lock().await;
+        // Another request may have refreshed (or failed) while this one waited for its turn.
+        match self.cache_decision(kid).await {
+            CacheDecision::Use(key) => return Ok(key),
+            CacheDecision::Reject(error) => return Err(error),
+            CacheDecision::Refresh => {}
+        }
+        self.keys.lock().await.last_attempt = Some(Instant::now());
+        let fetched = read_jwks(self.jwks, self.http).await.and_then(|bytes| parse_jwks(&bytes));
+        let mut state = self.keys.lock().await;
+        match fetched {
+            Ok(fresh) => {
+                state.keys = fresh;
+                state.loaded = Instant::now();
+                state.failed_until = None;
+                state.keys.get(kid).cloned().ok_or(AuthError::Rejected("auth.unknown_kid"))
+            }
+            Err(error) => {
+                state.failed_until = Some(Instant::now() + UNKNOWN_KID_REFRESH);
+                match state.keys.get(kid) {
+                    Some(key) if state.loaded.elapsed() < MAX_STALE_KEYS => Ok(key.clone()),
+                    _ => Err(error),
+                }
+            }
+        }
+    }
+}
+
+/// One `auth.issuers` entry at run time: what it accepts and its own key cache.
+struct ExtraIssuer {
+    name: String,
+    issuer: String,
+    audience: Vec<String>,
+    jwks: JwksSource,
+    skew: i64,
+    keys: Mutex<KeyState>,
+    refresh: Mutex<()>,
+}
+
+/// The issuer a token is verified against: its settings and where its keys are cached.
+struct Selected<'a> {
+    issuer: &'a str,
+    audience: Vec<&'a str>,
+    skew: i64,
+    source: KeySource<'a>,
+}
+
 pub struct AuthenticatorImpl {
     actor_resource_sql: Option<String>,
     config: Config,
@@ -338,6 +454,11 @@ pub struct AuthenticatorImpl {
     lookups: tokio::sync::Semaphore,
     /// The server's own pool, handed over by `use_pool`; principal lookups prefer it to private connections.
     pool: std::sync::OnceLock<Arc<spike_v6_transport::pool::ConnectionPool>>,
+    /// `auth.issuers`: further providers, each with its own audience, keys and cache. Empty means the single-issuer verifier of before.
+    extra: Vec<ExtraIssuer>,
+    /// Issuer strings that own principals but verify no token here (the built-in accounts' namespace in server-session cookie mode).
+    /// A durable grant under one of them is valid; a bearer naming one as `iss` is not.
+    namespaces: Vec<String>,
 }
 
 /// A COMMIT that the database answered with an error did not persist the provisioned actor, exactly like one that timed out.
@@ -490,39 +611,67 @@ fn unavailable(reason: &'static str) -> ConfigFailure {
     ConfigFailure { kind: AuthError::Unavailable, reason }
 }
 
+/// An issuer string is an https URL with a host and no credentials, query or fragment. Shared by `auth.issuer`, `auth.issuers[]` and
+/// the built-in accounts' own issuer (`accounts.issuer`), which is a name that is never fetched.
+pub fn validate_issuer_url(issuer: &str) -> Result<(), ConfigFailure> {
+    let issuer = reqwest::Url::parse(issuer).map_err(|_| invalid("issuer가 URL이 아님"))?;
+    if issuer.scheme() != "https" {
+        return Err(invalid("issuer는 https여야 함"));
+    }
+    if issuer.host_str().is_none() {
+        return Err(invalid("issuer에 호스트가 없음"));
+    }
+    if !issuer.username().is_empty() || issuer.password().is_some() {
+        return Err(invalid("issuer에 자격 증명을 넣을 수 없음"));
+    }
+    if issuer.fragment().is_some() || issuer.query().is_some() {
+        return Err(invalid("issuer에 query·fragment를 넣을 수 없음"));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_issuer_parts(issuer: &str, audiences: &[&str], jwks: &JwksSource) -> Result<(), ConfigFailure> {
+    if audiences.is_empty() || audiences.iter().any(|audience| audience.is_empty() || audience.len() > 256) {
+        return Err(invalid("audience는 1~256바이트여야 함"));
+    }
+    validate_issuer_url(issuer)?;
+    match jwks {
+        JwksSource::File { path } if path.as_os_str().is_empty() => return Err(invalid("jwks.path가 비어 있음")),
+        JwksSource::Https { url } => {
+            let parsed = reqwest::Url::parse(url).map_err(|_| invalid("jwks.url이 URL이 아님"))?;
+            if parsed.scheme() != "https" || parsed.host_str().is_none() {
+                return Err(invalid("jwks.url은 호스트가 있는 https여야 함"));
+            }
+            if !parsed.username().is_empty() || parsed.password().is_some() || parsed.fragment().is_some() {
+                return Err(invalid("jwks.url에 자격 증명·fragment를 넣을 수 없음"));
+            }
+        }
+        _ => {}
+    }
+Ok(())
+}
+
+/// The first key set of one issuer. A provider whose keys cannot be read at start stops the start, for every issuer alike: serving
+/// with an issuer that can verify nothing would only turn its users away later and less visibly.
+async fn load_initial_keys(jwks: &JwksSource, http: &reqwest::Client) -> Result<(HashMap<String, Arc<DecodingKey>>, Option<FileStamp>), ConfigFailure> {
+    let loaded = match jwks {
+        JwksSource::File { path } => read_stamped_jwks(path).await.map(|(bytes, stamp)| (bytes, Some(stamp))),
+        JwksSource::Https { .. } => read_jwks(jwks, http).await.map(|bytes| (bytes, None)),
+    };
+    let (document, stamp) = loaded.map_err(|_| match jwks {
+        JwksSource::File { .. } => unavailable("jwks.path 파일을 읽을 수 없음(없음, 일반 파일 아님, 크기 상한 초과, 읽기 기한 초과 중 하나)"),
+        JwksSource::Https { .. } => unavailable("jwks.url에서 공개키 집합을 받지 못함(연결, TLS, 성공 상태 코드, 크기 상한, 기한 중 하나)"),
+    })?;
+    let keys = parse_jwks(&document)
+        .map_err(|_| unavailable("공개키 집합(JWKS) 형식 오류: 키가 하나 이상이고 각 키가 RSA 서명용 kid·n·e와 지원 알고리즘을 가져야 함"))?;
+    Ok((keys, stamp))
+}
+
 impl Config {
     /// Static shape admission shared by preflight and both runtime adapters.
     /// No filesystem, network, database or secret resolution occurs here.
     pub fn validate_shape(&self) -> Result<(), ConfigFailure> {
-        if self.audience.is_empty() || self.audience.len() > 256 {
-            return Err(invalid("audience는 1~256바이트여야 함"));
-        }
-        let issuer = reqwest::Url::parse(&self.issuer).map_err(|_| invalid("issuer가 URL이 아님"))?;
-        if issuer.scheme() != "https" {
-            return Err(invalid("issuer는 https여야 함"));
-        }
-        if issuer.host_str().is_none() {
-            return Err(invalid("issuer에 호스트가 없음"));
-        }
-        if !issuer.username().is_empty() || issuer.password().is_some() {
-            return Err(invalid("issuer에 자격 증명을 넣을 수 없음"));
-        }
-        if issuer.fragment().is_some() || issuer.query().is_some() {
-            return Err(invalid("issuer에 query·fragment를 넣을 수 없음"));
-        }
-        match &self.jwks {
-            JwksSource::File { path } if path.as_os_str().is_empty() => return Err(invalid("jwks.path가 비어 있음")),
-            JwksSource::Https { url } => {
-                let parsed = reqwest::Url::parse(url).map_err(|_| invalid("jwks.url이 URL이 아님"))?;
-                if parsed.scheme() != "https" || parsed.host_str().is_none() {
-                    return Err(invalid("jwks.url은 호스트가 있는 https여야 함"));
-                }
-                if !parsed.username().is_empty() || parsed.password().is_some() || parsed.fragment().is_some() {
-                    return Err(invalid("jwks.url에 자격 증명·fragment를 넣을 수 없음"));
-                }
-            }
-            _ => {}
-        }
+        validate_issuer_parts(&self.issuer, &[self.audience.as_str()], &self.jwks)?;
         if self.provisioning.enabled {
             if !valid_identifier(&self.provisioning.actor_resource) {
                 return Err(invalid("provisioning actor_resource가 유효한 식별자가 아님"));
@@ -537,6 +686,7 @@ impl Config {
                 return Err(invalid("provisioning fixed_defaults.primary_group_name이 비어 있음"));
             }
         }
+        multi::validate_entries(self)?;
         Ok(())
     }
 }
@@ -594,16 +744,20 @@ impl AuthenticatorImpl {
             http_builder = http_builder.add_root_certificate(root);
         }
         let http = http_builder.build().map_err(|_| unavailable("HTTP client를 만들 수 없음"))?;
-        let loaded = match &config.jwks {
-            JwksSource::File { path } => read_stamped_jwks(path).await.map(|(bytes, stamp)| (bytes, Some(stamp))),
-            JwksSource::Https { .. } => read_jwks(&config.jwks, &http).await.map(|bytes| (bytes, None)),
-        };
-        let (document, loaded_stamp) = loaded.map_err(|_| match config.jwks {
-            JwksSource::File { .. } => unavailable("jwks.path 파일을 읽을 수 없음(없음, 일반 파일 아님, 크기 상한 초과, 읽기 기한 초과 중 하나)"),
-            JwksSource::Https { .. } => unavailable("jwks.url에서 공개키 집합을 받지 못함(연결, TLS, 성공 상태 코드, 크기 상한, 기한 중 하나)"),
-        })?;
-        let keys = parse_jwks(&document)
-            .map_err(|_| unavailable("공개키 집합(JWKS) 형식 오류: 키가 하나 이상이고 각 키가 RSA 서명용 kid·n·e와 지원 알고리즘을 가져야 함"))?;
+        let (keys, loaded_stamp) = load_initial_keys(&config.jwks, &http).await?;
+        let mut extra = Vec::with_capacity(config.issuers.len());
+        for entry in &config.issuers {
+            let (keys, stamp) = load_initial_keys(&entry.jwks, &http).await?;
+            extra.push(ExtraIssuer {
+                name: entry.name.clone(),
+                issuer: entry.issuer.clone(),
+                audience: entry.audience.values().into_iter().map(str::to_owned).collect(),
+                jwks: entry.jwks.clone(),
+                skew: i64::from(entry.clock_skew_secs),
+                keys: Mutex::new(KeyState { keys, loaded: Instant::now(), last_attempt: None, failed_until: None, file_stamp: stamp }),
+                refresh: Mutex::new(()),
+            });
+        }
         let now = Instant::now();
         Ok(Self {
             actor_resource_sql: None,
@@ -615,6 +769,8 @@ impl AuthenticatorImpl {
             refresh: Mutex::new(()),
             lookups: tokio::sync::Semaphore::new(MAX_LOOKUP_CONNECTIONS),
             pool: std::sync::OnceLock::new(),
+            extra,
+            namespaces: Vec::new(),
         })
     }
 
@@ -638,86 +794,49 @@ impl AuthenticatorImpl {
         Ok(Lookup::Private(db, permit))
     }
 
-    async fn key_for(&self, kid: &str) -> Result<Arc<DecodingKey>, AuthError> {
-        match &self.config.jwks {
-            JwksSource::File { path } => self.file_key(path, kid).await,
-            JwksSource::Https { .. } => self.remote_key(kid).await,
+    /// The issuer `token` is verified against (see `verify_token`).
+    fn select(&self, token: &str) -> Selected<'_> {
+        let primary = || Selected {
+            issuer: &self.config.issuer,
+            audience: vec![self.config.audience.as_str()],
+            skew: 0,
+            source: KeySource { jwks: &self.config.jwks, keys: &self.keys, refresh: &self.refresh, http: &self.http },
+        };
+        if self.extra.is_empty() {
+            return primary();
+        }
+        let Some(claimed) = multi::unverified_issuer(token) else { return primary() };
+        match self.extra.iter().find(|entry| entry.issuer == claimed) {
+            Some(entry) => Selected {
+                issuer: &entry.issuer,
+                audience: entry.audience.iter().map(String::as_str).collect(),
+                skew: entry.skew,
+                source: KeySource { jwks: &entry.jwks, keys: &entry.keys, refresh: &entry.refresh, http: &self.http },
+            },
+            None => primary(),
         }
     }
 
-    /// File mode re-reads the file only when its size, modification time or inode changed, so a token costs one `stat`.
-    async fn file_key(&self, path: &std::path::Path, kid: &str) -> Result<Arc<DecodingKey>, AuthError> {
-        let mut state = self.keys.lock().await;
-        // Observe the file after acquiring the cache lock, not before
-        // waiting behind another reload that may have installed new keys.
-        let stamp = tokio::time::timeout(REMOTE_TIMEOUT, tokio::fs::metadata(path))
-            .await
-            .map_err(|_| AuthError::Unavailable)?
-            .ok()
-            .and_then(|metadata| if metadata.is_file() { stamp_of(&metadata) } else { None });
-        if stamp.is_none() || stamp != state.file_stamp {
-            let (bytes, loaded_stamp) = read_stamped_jwks(path).await?;
-            let fresh = parse_jwks(&bytes)?;
-            state.keys = fresh;
-            state.loaded = Instant::now();
-            state.file_stamp = Some(loaded_stamp);
+    /// The configured name of an issuer string: `default` for `auth.issuer`, the entry's `name` for an `auth.issuers` entry. `None` for a
+    /// string that is not an issuer of this verifier.
+    pub fn issuer_name(&self, issuer: &str) -> Option<&str> {
+        if issuer == self.config.issuer {
+            return Some(multi::DEFAULT_NAME);
         }
-        state.keys.get(kid).cloned().ok_or(AuthError::Rejected("auth.unknown_kid"))
+        self.extra.iter().find(|entry| entry.issuer == issuer).map(|entry| entry.name.as_str())
     }
 
-    /// Decides whether `kid` can be answered from the cache or needs a fetch. Never touches the network.
-    async fn cache_decision(&self, kid: &str) -> CacheDecision {
-        let state = self.keys.lock().await;
-        let age = state.loaded.elapsed();
-        let known = state.keys.get(kid).cloned();
-        if let Some(key) = known.as_ref().filter(|_| age < KEY_TTL) {
-            return CacheDecision::Use(key.clone());
+    /// Declares `issuer` as a principal namespace that verifies no token here (see the `namespaces` field).
+    pub fn with_principal_namespace(mut self, issuer: &str) -> Self {
+        if self.issuer_name(issuer).is_none() && !self.namespaces.iter().any(|known| known == issuer) {
+            self.namespaces.push(issuer.to_owned());
         }
-        if state.failed_until.is_some_and(|until| Instant::now() < until) {
-            // The key endpoint just failed. A key we already hold keeps working for a bounded time; nothing else can be decided.
-            return match known {
-                Some(key) if age < MAX_STALE_KEYS => CacheDecision::Use(key),
-                _ => CacheDecision::Reject(AuthError::Unavailable),
-            };
-        }
-        if known.is_none() && state.last_attempt.is_some_and(|at| at.elapsed() < UNKNOWN_KID_REFRESH) {
-            // Unauthenticated senders choose the kid, so unknown kids may trigger a fetch only every few seconds.
-            return CacheDecision::Reject(AuthError::Rejected("auth.unknown_kid"));
-        }
-        CacheDecision::Refresh
+        self
     }
 
-    async fn remote_key(&self, kid: &str) -> Result<Arc<DecodingKey>, AuthError> {
-        match self.cache_decision(kid).await {
-            CacheDecision::Use(key) => return Ok(key),
-            CacheDecision::Reject(error) => return Err(error),
-            CacheDecision::Refresh => {}
-        }
-        let _single_flight = self.refresh.lock().await;
-        // Another request may have refreshed (or failed) while this one waited for its turn.
-        match self.cache_decision(kid).await {
-            CacheDecision::Use(key) => return Ok(key),
-            CacheDecision::Reject(error) => return Err(error),
-            CacheDecision::Refresh => {}
-        }
-        self.keys.lock().await.last_attempt = Some(Instant::now());
-        let fetched = read_jwks(&self.config.jwks, &self.http).await.and_then(|bytes| parse_jwks(&bytes));
-        let mut state = self.keys.lock().await;
-        match fetched {
-            Ok(fresh) => {
-                state.keys = fresh;
-                state.loaded = Instant::now();
-                state.failed_until = None;
-                state.keys.get(kid).cloned().ok_or(AuthError::Rejected("auth.unknown_kid"))
-            }
-            Err(error) => {
-                state.failed_until = Some(Instant::now() + UNKNOWN_KID_REFRESH);
-                match state.keys.get(kid) {
-                    Some(key) if state.loaded.elapsed() < MAX_STALE_KEYS => Ok(key.clone()),
-                    _ => Err(error),
-                }
-            }
-        }
+    /// Whether `issuer` may appear in a durable grant: a verified issuer or a declared principal namespace.
+    fn owns_issuer(&self, issuer: &str) -> bool {
+        self.issuer_name(issuer).is_some() || self.namespaces.iter().any(|known| known == issuer)
     }
 
     pub async fn verify_token(&self, token: &str) -> Result<VerifiedClaims, AuthError> {
@@ -747,16 +866,20 @@ impl AuthenticatorImpl {
             .as_deref()
             .filter(|kid| !kid.is_empty() && kid.len() <= 128 && !kid.bytes().any(|b| b.is_ascii_control()))
             .ok_or(AuthError::Rejected("auth.kid_missing"))?;
-        let key = self.key_for(kid).await?;
+        // With several issuers the unverified `iss` only picks which configured issuer to verify against: that issuer's key set, audience
+        // and skew, and it then re-enforces `iss` itself below. A token naming no configured issuer goes to the primary one, so the
+        // refusal (`auth.unknown_kid`, `auth.bad_signature`, `auth.issuer_mismatch`) is the one a single-issuer service has always given.
+        let selected = self.select(token);
+        let key = selected.source.key_for(kid).await?;
         let mut validation = Validation::new(Algorithm::RS256);
-        validation.set_issuer(&[&self.config.issuer]);
-        validation.set_audience(&[&self.config.audience]);
+        validation.set_issuer(&[selected.issuer]);
+        validation.set_audience(&selected.audience);
         // `nbf` is optional in RFC 7519 and absent from RFC 9068's required set; real providers (Keycloak) do not emit it. It would add
         // nothing here: `iat` is required and may not be in the future, and the lifetime is capped from `iat`, so a token is never usable
         // before it was issued. A present `nbf` is still enforced (`validate_nbf`, no leeway) and must be a sane integer.
         validation.set_required_spec_claims(&["iss", "aud", "sub", "exp"]);
         validation.validate_nbf = true;
-        validation.leeway = 0;
+        validation.leeway = u64::try_from(selected.skew).unwrap_or(0);
         let decoded = decode::<Claims>(token, &key, &validation).map_err(|error| match error.kind() {
             ErrorKind::ExpiredSignature => AuthError::Expired,
             ErrorKind::InvalidSignature => AuthError::Rejected("auth.bad_signature"),
@@ -769,8 +892,8 @@ impl AuthenticatorImpl {
         let claims = decoded.claims;
         let now = now_secs()?;
         if !issuer::valid_subject(&claims.sub)
-            || claims.iss != self.config.issuer
-            || !issuer::valid_access_window(claims.iat, claims.nbf, claims.exp, now)
+            || claims.iss != selected.issuer
+            || !issuer::valid_access_window_with_skew(claims.iat, claims.nbf, claims.exp, now, selected.skew)
         {
             return Err(if claims.exp <= now { AuthError::Expired } else { AuthError::Rejected("auth.claims_invalid") });
         }
@@ -812,6 +935,11 @@ impl AuthenticatorImpl {
             return self.session_for(token).await;
         }
         let claims = self.verify_token(token).await?;
+        // Auto-provisioning is a property of `auth` itself. A token of an `auth.issuers` entry resolves only to a principal an operator
+        // bound (`principal bind --issuer`), so a second provider never creates actors on its own.
+        if claims.issuer != self.config.issuer {
+            return self.session_for_verified_claims(&claims, true).await;
+        }
 
         if self.config.provisioning.require_email_verified {
             let email_verified = claims.claims.get("email_verified").and_then(Value::as_bool);
@@ -1032,7 +1160,7 @@ impl AuthenticatorImpl {
     }
 
     fn validate_durable_grant(&self, grant: &spike_v6_transport::auth::DurablePrincipal) -> Result<(), AuthError> {
-        if grant.issuer != self.config.issuer || !issuer::valid_subject(&grant.subject) || !grant.valid_shape() {
+        if !self.owns_issuer(&grant.issuer) || !issuer::valid_subject(&grant.subject) || !grant.valid_shape() {
             return Err(AuthError::Invalid);
         }
         Ok(())
@@ -1366,6 +1494,7 @@ mod tests {
             audience: "aip-api".into(),
             jwks: JwksSource::Https { url: format!("https://localhost:{port}/keys") },
             provisioning: Default::default(),
+            issuers: Vec::new(),
         };
 
         let env_lookup = |name: &str| if name == "SSL_CERT_FILE" { Some(ca_path.clone()) } else { None };
@@ -1395,6 +1524,7 @@ mod tests {
                 audience: "aip-api".into(),
                 jwks: JwksSource::Https { url: format!("https://localhost:{port}/keys") },
                 provisioning: Default::default(),
+                issuers: Vec::new(),
             };
             let env_lookup = |name: &str| if name == "AIP_AUTH_CA_PEM" { Some(ca_path.clone()) } else { None };
             let auth = AuthenticatorImpl::new_explained_with_lookup(config, "host=unused".into(), "aip_app".into(), &env_lookup)
@@ -1412,6 +1542,7 @@ mod tests {
                 audience: "aip-api".into(),
                 jwks: JwksSource::Https { url: format!("https://localhost:{port}/keys") },
                 provisioning: Default::default(),
+                issuers: Vec::new(),
             };
             let env_lookup = |name: &str| match name {
                 "SSL_CERT_FILE" => Some(ca_path.clone()),
@@ -1433,6 +1564,7 @@ mod tests {
                 audience: "aip-api".into(),
                 jwks: JwksSource::Https { url: format!("https://localhost:{port}/keys") },
                 provisioning: Default::default(),
+                issuers: Vec::new(),
             };
             let no_env = |_: &str| None;
             let err = AuthenticatorImpl::new_explained_with_lookup(config, "host=unused".into(), "aip_app".into(), &no_env)
@@ -1451,6 +1583,7 @@ mod tests {
                 audience: "aip-api".into(),
                 jwks: JwksSource::Https { url: format!("https://localhost:{port}/keys") },
                 provisioning: Default::default(),
+                issuers: Vec::new(),
             };
             let bad_path_env = |name: &str| if name == "SSL_CERT_FILE" { Some("/nonexistent/invalid-ca.pem".into()) } else { None };
             let err = AuthenticatorImpl::new_explained_with_lookup(config, "host=unused".into(), "aip_app".into(), &bad_path_env)
@@ -1469,6 +1602,7 @@ mod tests {
                 audience: "aip-api".into(),
                 jwks: JwksSource::Https { url: format!("https://127.0.0.1:{port}/keys") },
                 provisioning: Default::default(),
+                issuers: Vec::new(),
             };
             let env_lookup = |name: &str| if name == "SSL_CERT_FILE" { Some(ca_path.clone()) } else { None };
             let err = AuthenticatorImpl::new_explained_with_lookup(config, "host=unused".into(), "aip_app".into(), &env_lookup)
@@ -1481,7 +1615,7 @@ mod tests {
     }
 
     async fn explain(issuer: &str, audience: &str, jwks: JwksSource) -> ConfigFailure {
-        let config = Config { issuer: issuer.into(), audience: audience.into(), jwks, provisioning: Default::default() };
+        let config = Config { issuer: issuer.into(), audience: audience.into(), jwks, provisioning: Default::default(), issuers: Vec::new() };
         AuthenticatorImpl::new_explained(config, "host=x".into(), "aip_app".into()).await.err().expect("configuration must be rejected")
     }
 
@@ -1496,6 +1630,7 @@ mod tests {
             audience: "aip-api".into(),
             jwks: JwksSource::File { path: jwks },
             provisioning: Default::default(),
+            issuers: Vec::new(),
         };
         // A deliberately unusable independent connection string proves that
         // this path does not open a second connection.
@@ -1530,6 +1665,7 @@ mod tests {
             audience: "aip-api".into(),
             jwks: JwksSource::File { path: jwks },
             provisioning: Default::default(),
+            issuers: Vec::new(),
         };
         let mut auth = AuthenticatorImpl::new(config, "host=unused".into(), "aip_app".into()).await.expect("fixture operation");
         let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.expect("fixture operation");
@@ -1581,6 +1717,7 @@ mod tests {
             audience: "aip".into(),
             jwks: JwksSource::File { path: "/nonexistent/jwks.json".into() },
             provisioning: ProvisioningConfig { enabled: true, ..Default::default() },
+            issuers: Vec::new(),
         };
         assert!(config.validate_shape().is_ok());
         config.provisioning.username_claim.clear();
