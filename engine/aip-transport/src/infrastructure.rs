@@ -179,6 +179,8 @@ pub struct Infrastructure {
     pub rate_policies: Vec<crate::admission::RatePolicy>,
     pub mounts: Vec<crate::hosting::StaticMount>,
     pub file_mounts: Vec<crate::hosting::ManagedFileMount>,
+    /// Explicit bounded browser multipart/form-data encoding for /files/put.
+    pub multipart_file_ingress: bool,
     /// Explicit /rest aliases; empty preserves the former route namespace.
     pub rest_routes: Vec<crate::rest_transport::RestRoute>,
     pub objects: Option<ObjectStorage>,
@@ -263,6 +265,7 @@ impl Default for Infrastructure {
             rate_policies: Vec::new(),
             mounts: Vec::new(),
             file_mounts: Vec::new(),
+            multipart_file_ingress: false,
             rest_routes: Vec::new(),
             objects: None,
             realtime: crate::realtime::RealTimeOptions::default(),
@@ -334,6 +337,9 @@ impl Infrastructure {
             "rag":{"enabled":self.rag.is_some(),"clientIndex":self.rag.is_some() && self.rag_client_index},
             "otlp":{"enabled":self.otlp.is_some()}
         });
+        if self.multipart_file_ingress {
+            catalog["multipartFileIngress"] = json!({"path":"/files/put","mediaType":"multipart/form-data","maxBodyBytes":crate::MAX_BODY,"maxFileBytes":crate::MAX_MANAGED_UPLOAD_BYTES,"parts":["bucket","file"]});
+        }
         if !self.rest_routes.is_empty() {
             catalog["restRoutes"] = json!(self.rest_routes.iter().map(|route| json!({"method":route.method(),"mapping":route})).collect::<Vec<_>>());
         }

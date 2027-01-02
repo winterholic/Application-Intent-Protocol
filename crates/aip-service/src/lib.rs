@@ -995,6 +995,9 @@ pub struct Config {
     /// Content policy per managed-file bucket (RT-05); a bucket without an entry keeps accepting any well-formed bytes.
     #[serde(default)]
     pub file_policies: Vec<aip_execution::file_policy::FilePolicy>,
+    /// Opt-in bounded browser multipart encoding of the existing managed-file put.
+    #[serde(default)]
+    pub multipart_file_ingress: bool,
     /// Quarantine and asynchronous malware scanning of managed-file buckets (RT-05). Off unless configured.
     #[serde(default)]
     pub file_scan: Option<file_scan_config::FileScanConfig>,
@@ -1737,6 +1740,9 @@ fn anchor_paths(config: &mut Config, parent: &Path) {
 /// the in-memory `Config`, so a rule is testable without a file, a database or a feature build.
 fn validate_configuration(config: &Config) -> Result<(), Value> {
     aip_migrate::configure_schema(&config.schema)?;
+    if config.multipart_file_ingress && !config.workers.as_ref().is_some_and(|w| w.enable_file_uploads) {
+        return Err(error("FILE_CONFIG", "multipart_file_ingress requires workers.enable_file_uploads"));
+    }
     if let Some(credentials) = &config.credentials {
         credentials.checked_refresh_seconds().map_err(|reason| error("CREDENTIALS_CONFIG", reason))?;
     }
@@ -4191,6 +4197,7 @@ mod managed_config_tests {
             (json!({"migrate_database_url_env": "A=B"}), "BAD_CONFIG"),
             (json!({"database_adapter_env": ""}), "BAD_CONFIG"),
             (json!({"database_adapter": "oracle"}), "BAD_CONFIG"),
+            (json!({"multipart_file_ingress": true}), "FILE_CONFIG"),
             (json!({"allowed_origins": ["https://example.com/"]}), "BAD_ORIGIN"),
             (json!({"workers": {"directory": "w", "language": "node", "environment": {"STRIPE_API_KEY": "x"}}}), "WORKER_ENVIRONMENT"),
             (json!({"workers": {"directory": "w", "language": "node", "mongo": {"uri_env": "lower", "database": "d"}}}), "MONGO_CAPABILITY_CONFIG"),

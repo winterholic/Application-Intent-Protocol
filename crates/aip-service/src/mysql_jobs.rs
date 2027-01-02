@@ -232,7 +232,7 @@ fn decode_base64(body: &Value) -> Result<Vec<u8>> {
     use base64::Engine as _;
     let engine = base64::engine::general_purpose::STANDARD;
     let bytes = engine.decode(text(body, "base64")?).map_err(|_| "WIRE.BAD_VALUE")?;
-    if bytes.len() > 768 * 1024 - 1024 || engine.encode(&bytes) != body["base64"] {
+    if bytes.len() > spike_v6_transport::MAX_MANAGED_UPLOAD_BYTES || engine.encode(&bytes) != body["base64"] {
         return Err("WIRE.PAYLOAD_TOO_LARGE");
     }
     Ok(bytes)

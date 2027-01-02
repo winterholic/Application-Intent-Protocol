@@ -1057,7 +1057,7 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
         if dialect.is_mysql() {
             return rej("WIRE.UNSUPPORTED", "grouped reports require PostgreSQL");
         }
-        return grouped_report::plan_request(facts, o, caller);
+        return grouped_report::plan_request(facts, o, caller, wire);
     }
     if o.contains_key("window") {
         return window::plan_request(dialect, facts, o, caller, wire);
