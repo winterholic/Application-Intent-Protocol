@@ -379,6 +379,12 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "누가 신호를 보낼 수 있는지. wait step에 반드시 쓴다(없으면 정의 오류). 신호를 보내는 호출자가 `actor`이고 workflow 입력과 payload 필드를 `input.*`로 읽는다. 거절·없는 id·모르는 workflow는 같은 WIRE.NOT_FOUND다",
     ),
     (
+        "workflow step",
+        "compensate",
+        "compensate refundCard with { chargeId: charge.chargeId; orderId: input.orderId }",
+        "이 step이 성공한 뒤 workflow가 성공하지 못하고 끝나면(실패·취소·만료) 서버가 이 보상 job을 실행한다. 성공한 step마다 선언의 역순으로 하나씩, 일반 job(재시도·멱등·effect journal 그대로)으로 돈다. 결과를 모르는(UNKNOWN) step을 만나면 운영자가 정산할 때까지 멈추고 그 뒤 step은 되돌리지 않는다. 반드시 step의 마지막 키로 쓴다. `compensate <operation>` 바로 뒤의 `with`는 보상의 입력이므로 step 자신의 `with`는 `compensate`보다 앞에 쓴다(입력이 없는 보상 뒤에 이어 써야 하면 `;`로 끝낸다). 보상 operation은 workflow가 아닌 다른 job이어야 하고 입력을 빠짐없이 채운다(입력이 없을 때만 `with` 생략). 읽을 수 있는 값은 리터럴, workflow `input.<필드>`, `after`로 이어진 앞선 step의 출력, 이 step 자신의 출력이다. `when`이 있는 앞선 step의 출력과 `step.failures`는 읽을 수 없다(`DEF.UNSUPPORTED`). 자신의 출력은 step에 `when`이 있어도 읽을 수 있다(보상은 실행된 step에만 돈다). wait·each step에는 쓸 수 없다(`DEF.UNSUPPORTED`). PostgreSQL adapter에서만 동작하며 MySQL adapter는 지원하지 않아 거절한다(preflight `FEATURE_ADAPTER_UNSUPPORTED`)",
+    ),
+    (
         "transition",
         "from",
         "from condition",

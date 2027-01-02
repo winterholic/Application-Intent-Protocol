@@ -256,6 +256,9 @@ pub fn features_in_use(facts: &Value) -> BTreeMap<String, Vec<String>> {
                 if step["wait"].is_object() {
                     mark("operation.workflow.wait", name.clone());
                 }
+                if step["compensate"].is_object() {
+                    mark("operation.workflow.compensate", name.clone());
+                }
             }
         }
     }
@@ -303,6 +306,7 @@ const FEATURES: &[Feature] = &[
     Feature { id:"operation.workflow", area:"execution", source:"definition", adapters:PG_MYSQL, title:"Server-owned job graph with failure policy and typed result (JOB-02)", docs:"product/MANAGED-EXECUTION.md#워크플로-job-그래프-fan-outfan-in-신호-대기" },
     Feature { id:"operation.workflow.fan-out", area:"execution", source:"definition", adapters:PG_MYSQL, title:"Bounded fan-out and fan-in over a list input (JOB-03)", docs:"product/MANAGED-EXECUTION.md#워크플로-job-그래프-fan-outfan-in-신호-대기" },
     Feature { id:"operation.workflow.wait", area:"execution", source:"definition", adapters:PG_MYSQL, title:"Durable wait for a signal with a timeout, no worker held (JOB-04)", docs:"product/MANAGED-EXECUTION.md#신호-대기-wait" },
+    Feature { id:"operation.workflow.compensate", area:"execution", source:"definition", adapters:PG, title:"Per-step compensation: a declared undo job runs in reverse order when a workflow ends without success (FLOW-02)", docs:"product/MANAGED-EXECUTION.md#워크플로-job-그래프-fan-outfan-in-신호-대기" },
     Feature { id:"operation.priority", area:"execution", source:"definition", adapters:PG_MYSQL, title:"Job priority and per-owner fair claim (JOB-12)", docs:"product/MANAGED-EXECUTION.md#우선순위와-공정-claim" },
     Feature { id:"operation.queue", area:"execution", source:"definition", adapters:PG_MYSQL, title:"Named job queues: `queue` on an operation job (JOB-12)", docs:"product/MANAGED-EXECUTION.md#queue와-worker-pool" },
     Feature { id:"operation.access.files", area:"execution", source:"access", adapters:PG_MYSQL, title:"Managed file read and write from a worker", docs:"product/MANAGED-EXECUTION.md" },

@@ -16,6 +16,9 @@ pub mod refusal;
 #[path = "branch_step.rs"]
 mod branch_step;
 
+#[path = "compensate_step.rs"]
+mod compensate_step;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ty {
     Id(String),
@@ -3942,6 +3945,9 @@ impl<'a> Ctx<'a> {
                 }
                 (Some(_), Some(_)) => self.d("DEF.UNSUPPORTED", format!("step `{}`은 operation과 wait 중 하나만 가진다", step.name), at),
                 (None, None) => self.d("DEF.MISSING_ITEM", format!("step `{}`에 operation 또는 wait 필요", step.name), at),
+            }
+            if let Some(undo) = self.step_compensate(operation, step, &input_types, &visible, &mut infos, &outputs, fan, failure == "collect") {
+                step_json["compensate"] = undo;
             }
             instances += fan.map_or(1, usize::from);
             if let Some(max) = fan {

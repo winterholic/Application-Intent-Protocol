@@ -1439,6 +1439,7 @@ impl Parser {
             payload: vec![],
             allow: None,
             when: None,
+            compensate: None,
             span,
         };
         let mut seen = BTreeSet::new();
@@ -1473,9 +1474,23 @@ impl Parser {
                 "payload" => step.payload = self.params_block()?,
                 "allow" => step.allow = Some(self.expr()?),
                 "when" => step.when = Some(self.expr()?),
+                "compensate" => step.compensate = Some(self.workflow_compensate(sp)?),
                 o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("workflow step 안 알 수 없는 키 `{o}`"), sp)),
             }
         }
+    }
+
+    /// `compensate <operation> [with { ... }]`. Newlines are whitespace, so a `with` that follows `compensate <operation>` is always
+    /// the compensation's own (the step's `with` is written before it; `compensate` is the last key of the step).
+    fn workflow_compensate(&mut self, span: Span) -> R<WorkflowCompensate> {
+        let operation_span = self.span();
+        let operation = (self.ident()?, operation_span);
+        let mut with = vec![];
+        if self.is_kw("with") {
+            self.next();
+            with = self.binding_block("workflow step compensate with")?;
+        }
+        Ok(WorkflowCompensate { operation, with, span })
     }
 
     fn native_keyed(&mut self, span: Span) -> R<NativeKeyed> {

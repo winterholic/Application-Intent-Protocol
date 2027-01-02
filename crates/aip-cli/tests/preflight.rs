@@ -753,3 +753,37 @@ fn a_literal_ctx_call_that_access_does_not_allow_is_a_preflight_warning_and_noth
     assert!(warning["message"].as_str().unwrap().contains("read.Clock"), "{warning}");
     assert_eq!(warning["anchor"], "extension:Item.peek");
 }
+
+/// FLOW-02: a definition that writes `compensate` is a PostgreSQL feature. The catalog refuses it on MySQL before anything starts,
+/// and a definition that does not write it is not affected (a workflow itself runs on both adapters).
+#[test]
+fn a_definition_that_declares_compensation_is_refused_for_mysql_by_the_feature_registry() {
+    let fx = Fixture::new();
+    let base = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/spike-v6-transport/tests/fixtures/workflow-saga-base.aip"));
+    let with = "with { orderId: input.orderId }";
+    let saga = base.replace(
+        &format!("step reserve {{ operation reserveStock; {with} }}"),
+        &format!("step reserve {{ operation reserveStock; {with}; compensate releaseStock {with} }}"),
+    );
+    assert_ne!(saga, base);
+    let plain = fx.definition("plain.aip", base);
+    let saga = fx.definition("saga.aip", &saga);
+
+    let (code, report) = fx.preflight(&saga, &["--adapter", "mysql"]);
+    assert_eq!(code, 1, "{report}");
+    assert!(codes(&report).contains(&"FEATURE_ADAPTER_UNSUPPORTED".to_owned()), "{report}");
+    let entry = feature(&report, "operation.workflow.compensate");
+    assert_eq!((entry["status"].as_str(), entry["adapterSupported"].as_bool()), (Some("blocked"), Some(false)), "{entry}");
+    assert_eq!(entry["adapters"], json!(["postgres"]), "the adapter list is the public feature registry's");
+    assert_eq!(report["adapters"]["mysql"]["definitionSupported"], false);
+
+    let (code, report) = fx.preflight(&saga, &[]);
+    assert_eq!(code, 0, "the same definition is fine on PostgreSQL: {report}");
+    assert_eq!(report["adapters"]["postgres"]["definitionSupported"], true);
+    assert_eq!(feature(&report, "operation.workflow.compensate")["support"]["row"], 17);
+
+    // Without the declaration the feature is not in use and the workflow is judged as before.
+    let (_, report) = fx.preflight(&plain, &["--adapter", "mysql"]);
+    assert!(report["features"].as_array().unwrap().iter().all(|f| f["id"] != "operation.workflow.compensate"), "{report}");
+    assert!(!codes(&report).contains(&"FEATURE_ADAPTER_UNSUPPORTED".to_owned()), "{report}");
+}

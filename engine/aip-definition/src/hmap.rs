@@ -740,7 +740,7 @@ fn workflow(value: &Lit, span: Span) -> R<Workflow> {
     let (steps, ss) = req(wo, "steps", span, "workflow")?;
     for (name, step, st) in obj(steps, ss, "steps")? {
         let so = obj(step, *st, "workflow step")?;
-        keys(so, &["after", "operation", "each", "with", "wait", "payload", "allow", "when"], "workflow step")?;
+        keys(so, &["after", "operation", "each", "with", "wait", "payload", "allow", "when", "compensate"], "workflow step")?;
         let mut out = WorkflowStep {
             name: name.clone(),
             after: vec![],
@@ -751,6 +751,7 @@ fn workflow(value: &Lit, span: Span) -> R<Workflow> {
             payload: vec![],
             allow: None,
             when: None,
+            compensate: None,
             span: *st,
         };
         if let Some((v, vs)) = get(so, "after") {
@@ -790,6 +791,16 @@ fn workflow(value: &Lit, span: Span) -> R<Workflow> {
         }
         if let Some((v, vs)) = get(so, "when") {
             out.when = Some(expr(v, vs, "when")?);
+        }
+        if let Some((v, vs)) = get(so, "compensate") {
+            let co = obj(v, vs, "compensate")?;
+            keys(co, &["operation", "with"], "compensate")?;
+            let (operation, os) = req(co, "operation", vs, "compensate")?;
+            let with = match get(co, "with") {
+                Some((with, ws)) => bindings(with, ws, "with")?,
+                None => vec![],
+            };
+            out.compensate = Some(WorkflowCompensate { operation: (s(operation, os, "operation")?.to_string(), os), with, span: vs });
         }
         w.steps.push(out);
     }

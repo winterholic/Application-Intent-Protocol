@@ -169,7 +169,7 @@ pub const BLOCK_KEYS: &[(&str, &[&str])] = &[
         ],
     ),
     ("workflow", &["expire", "failure", "step", "result"]),
-    ("workflow step", &["after", "operation", "each", "with", "wait", "payload", "allow", "when"]),
+    ("workflow step", &["after", "operation", "each", "with", "wait", "payload", "allow", "when", "compensate"]),
     ("native keyed", &["key", "path", "predicate"]),
     ("transition", &["from", "to", "delete", "input", "patch", "expect", "allow", "repeat", "require"]),
     ("transition effect", &["create", "update", "delete", "notify"]),

@@ -25,3 +25,28 @@ export async function echo(input) {
   if (input.doc.startsWith("slow")) await sleep(1500);
   return {doc: input.doc};
 }
+
+// FLOW-02 saga proof (workflow-saga-worker.aip): every call leaves one event naming what it did, so the test reads the real order in
+// which a real Worker ran the forward steps and their undo. An order of 13 or more cannot be shipped; an order of 14 cannot be refunded.
+export async function sagaReserve(input, ctx) {
+  await ctx.events.publish("notifications", `do-reserve-${input.order}`, {op: "reserve", order: input.order});
+  return {hold: input.order * 100};
+}
+export async function sagaPay(input, ctx) {
+  await ctx.events.publish("notifications", `do-pay-${input.order}`, {op: "pay", order: input.order});
+  return {chargeId: input.order * 10};
+}
+export async function sagaShip(input, ctx) {
+  if (input.order >= 13) throw ctx.reject("NOT_READY", "carrier refused");
+  await ctx.events.publish("notifications", `do-ship-${input.order}`, {op: "ship", order: input.order});
+  return {tracking: input.order + 1};
+}
+export async function sagaRelease(input, ctx) {
+  await ctx.events.publish("notifications", `undo-release-${input.order}`, {op: "release", order: input.order, hold: input.hold});
+  return {ok: true};
+}
+export async function sagaRefund(input, ctx) {
+  if (input.order === 14) throw ctx.reject("NOT_READY", "provider refused the refund");
+  await ctx.events.publish("notifications", `undo-refund-${input.order}`, {op: "refund", order: input.order, chargeId: input.chargeId});
+  return {ok: true};
+}

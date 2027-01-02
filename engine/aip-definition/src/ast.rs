@@ -369,6 +369,16 @@ pub struct WorkflowStep {
     pub allow: Option<Expr>,
     /// BIZ-01: the step runs only when this condition over workflow input and `after` outputs holds; otherwise it is bypassed.
     pub when: Option<Expr>,
+    /// FLOW-02: the undo to run when the workflow ends without success after this step succeeded.
+    pub compensate: Option<WorkflowCompensate>,
+    pub span: Span,
+}
+
+/// `compensate <operation> with { field: source; ... }`: the operation that undoes one step and where its inputs come from.
+#[derive(Debug, Clone)]
+pub struct WorkflowCompensate {
+    pub operation: (String, Span),
+    pub with: Vec<(String, Binding)>,
     pub span: Span,
 }
 

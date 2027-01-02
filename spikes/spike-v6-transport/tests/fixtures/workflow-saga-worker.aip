@@ -1,0 +1,69 @@
+actor principal
+operation job sgReserve {
+  input { order: Int }
+  output { hold: Int }
+  allow actor != null
+  access events.notifications
+  effect managed
+  deadline 30s
+  implementation "wf.sagaReserve"
+}
+operation job sgPay {
+  input { order: Int }
+  output { chargeId: Int }
+  allow actor != null
+  access events.notifications
+  effect managed
+  deadline 30s
+  implementation "wf.sagaPay"
+}
+operation job sgShip {
+  input { order: Int }
+  output { tracking: Int }
+  allow actor != null
+  access events.notifications
+  effect managed
+  deadline 30s
+  implementation "wf.sagaShip"
+}
+operation job sgRelease {
+  input { order: Int; hold: Int }
+  output { ok: Bool }
+  allow actor != null
+  access events.notifications
+  effect managed
+  deadline 30s
+  implementation "wf.sagaRelease"
+}
+operation job sgRefund {
+  input { chargeId: Int; order: Int }
+  output { ok: Bool }
+  allow actor != null
+  access events.notifications
+  effect managed
+  deadline 30s
+  implementation "wf.sagaRefund"
+}
+operation job sgPlace {
+  input { order: Int }
+  output { chargeId: Int }
+  allow actor != null
+  effect none
+  workflow {
+    expire 1 hours
+    failure failFast
+    step reserve {
+      operation sgReserve
+      with { order: input.order }
+      compensate sgRelease with { order: input.order; hold: reserve.hold }
+    }
+    step pay {
+      after reserve
+      operation sgPay
+      with { order: input.order }
+      compensate sgRefund with { chargeId: pay.chargeId; order: input.order }
+    }
+    step ship { after pay; operation sgShip; with { order: input.order } }
+    result { chargeId: pay.chargeId }
+  }
+}

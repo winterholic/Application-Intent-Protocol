@@ -144,3 +144,26 @@ fn a_definition_without_new_features_reports_only_what_it_uses() {
     let used = features_in_use(&facts(plain));
     assert_eq!(used.keys().map(String::as_str).collect::<Vec<_>>(), vec!["expose.read"]);
 }
+
+/// FLOW-02: `compensate` marks one PostgreSQL-only feature, and only on an operation whose workflow declares it.
+#[test]
+fn a_workflow_compensation_is_reported_only_when_declared_and_is_a_postgres_feature() {
+    let base = include_str!("../../spike-v6-transport/tests/fixtures/workflow-saga-base.aip");
+    let with = "with { orderId: input.orderId }";
+    let saga = base.replace(
+        &format!("step reserve {{ operation reserveStock; {with} }}"),
+        &format!("step reserve {{ operation reserveStock; {with}; compensate releaseStock {with} }}"),
+    );
+    assert_ne!(saga, base);
+    assert_eq!(features_in_use(&facts(&saga)).get("operation.workflow.compensate"), Some(&vec!["placeOrder".to_owned()]));
+    let plain = features_in_use(&facts(base));
+    assert!(!plain.contains_key("operation.workflow.compensate"), "no declaration, no feature");
+    assert!(plain.contains_key("operation.workflow"));
+    let entry =
+        feature_registry().as_array().unwrap().iter().find(|entry| entry["id"] == "operation.workflow.compensate").cloned().expect("registered");
+    assert_eq!(entry["adapters"], json!(["postgres"]), "a feature missing an adapter is refused there, never emulated");
+    assert_eq!(entry["source"], "definition");
+    // The caller-visible projection of the workflow is unchanged by the declaration: the undo is server-owned.
+    let shown = |facts: &Value| public_declarations(facts, IdWire::DecimalString)["operations"]["placeOrder"]["workflow"].clone();
+    assert_eq!(shown(&facts(&saga)), shown(&facts(base)));
+}

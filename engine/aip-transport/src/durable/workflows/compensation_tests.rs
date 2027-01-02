@@ -3,8 +3,8 @@
 //! Worker process: a child job is claimed and finished (or failed) through the same `Store::claim_scoped`/`finish`/`fail` a
 //! Worker would call, and an unknown outcome is an unresolved `aip_effects` row on a failed child.
 //!
-//! The definition compiler cannot write `compensate` yet (P4), so the saga facts are the compiled base definition patched with
-//! the hand-written golden shape (`workflow-saga.facts.json`); they still pass the fail-closed reader and create the
+//! The P2 tests patch the compiled base definition with the hand-written golden shape (`workflow-saga.facts.json`); the tests at the
+//! end of the file (P4) use facts compiled from `compensate` text instead. Both pass the fail-closed reader and create the
 //! compensation table through the normal migration path. NOT covered: a Worker executing the compensating job with a real
 //! effect (F5), live MySQL.
 use super::*;
@@ -859,4 +859,145 @@ async fn the_status_section_belongs_to_the_owner_and_is_absent_for_everyone_else
     assert!(f.comp_section(&id).await.is_some());
     let cs = comp::Store::new(&f.schema).unwrap();
     assert!(cs.status(&*f.db, &id, "someone-else").await.unwrap().is_none());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// P4: the same proof over facts compiled from `compensate` text (no hand-patched facts).
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// The base saga with its three undo declarations written in the definition language.
+fn compiled_source() -> String {
+    let with = "with { orderId: input.orderId }";
+    let text = BASE
+        .replace(
+            &format!("step reserve {{ operation reserveStock; {with} }}"),
+            &format!("step reserve {{ operation reserveStock; {with}; compensate releaseStock {with} }}"),
+        )
+        .replace(
+            &format!("step charge {{ after reserve; operation chargeCard; {with} }}"),
+            &format!("step charge {{ after reserve; operation chargeCard; {with}; compensate refundCard with {{ chargeId: charge.chargeId; orderId: input.orderId }} }}"),
+        )
+        .replace(
+            &format!("step ship {{ after charge; operation shipOrder; {with} }}"),
+            &format!("step ship {{ after charge; operation shipOrder; {with}; compensate recallShipment {with} }}"),
+        );
+    assert_eq!(text.matches("compensate ").count(), 3, "{text}");
+    text
+}
+
+#[tokio::test]
+async fn the_compiler_reproduces_the_golden_facts_and_the_reader_and_the_schema_accept_them() {
+    let source = compiled_source();
+    assert!(source.contains("compensate refundCard with {"), "{source}");
+    let facts = load(&source);
+    assert_eq!(facts, saga_facts(), "definition text -> facts is exactly the shape the executor reader and the table were built for");
+    let spec = spec_of(&facts, "placeOrder").expect("the fail-closed reader accepts compiled facts");
+    assert!(spec.has_compensation());
+    let declared: Vec<_> = spec.steps.iter().map(|step| step.compensate.as_ref().map(|c| c.operation.clone())).collect();
+    assert_eq!(declared, [Some("releaseStock".into()), Some("refundCard".into()), Some("recallShipment".into()), None]);
+    assert!(spike_v1_fixture::jobs::declares_compensation_storage(&facts));
+    assert_eq!(spike_v1_fixture::digest(&facts), spike_v1_fixture::digest(&saga_facts()));
+    // Only a definition that writes `compensate` gets the table; the text without it is the plain facts.
+    assert!(Fixture::with_facts("compiled_table", facts).await.table_exists().await);
+    let stripped = source
+        .replace("; compensate releaseStock with { orderId: input.orderId }", "")
+        .replace("; compensate refundCard with { chargeId: charge.chargeId; orderId: input.orderId }", "")
+        .replace("; compensate recallShipment with { orderId: input.orderId }", "");
+    assert_eq!(load(&stripped), plain_facts());
+    assert!(!Fixture::with_facts("compiled_plain", load(&stripped)).await.table_exists().await);
+}
+
+#[tokio::test]
+async fn a_compiled_saga_that_fails_is_undone_in_reverse_order_and_reports_it() {
+    let mut f = Fixture::with_facts("c_fail", load(&compiled_source())).await;
+    let id = f.enqueue(order(), "pk1").await;
+    assert_eq!(f.comp_rows(&id).await, [row("ship", "ARMED", None), row("charge", "ARMED", None), row("reserve", "ARMED", None)]);
+    fail_at_ship(&mut f, &id).await;
+    assert_eq!(f.parent(&id).await, ("FAILED".into(), Some("WIRE.JOB_FAILED".into())), "the workflow result code is the one it always was");
+    assert_eq!(
+        f.comp_rows(&id).await,
+        [row("ship", "SKIPPED", Some("step_failed")), row("charge", "PENDING", None), row("reserve", "PENDING", None)]
+    );
+    assert!(f.undo(&id).await);
+    let jobs = f.undo_jobs(&id).await;
+    assert_eq!(jobs.iter().map(|j| (j.0.as_str(), j.1.as_str())).collect::<Vec<_>>(), [("charge", "refundCard")]);
+    assert_eq!(jobs[0].3, json!({"chargeId": 77, "orderId": 12}), "the undo input is evaluated from the declaration: own output and workflow input");
+    f.work("refundCard", json!({"refunded": true})).await;
+    f.undo(&id).await;
+    assert_eq!(f.undo_jobs(&id).await.iter().map(|j| j.1.clone()).collect::<Vec<_>>(), ["refundCard", "releaseStock"]);
+    f.work("releaseStock", json!({"released": true})).await;
+    f.undo(&id).await;
+    let section = f.status(&id).await["run"]["compensation"].clone();
+    assert_eq!(section["state"], "COMPLETED");
+    assert_eq!(f.undo_jobs(&id).await.len(), 2);
+    assert!(!f.expiry_is_null(&id).await);
+}
+
+#[tokio::test]
+async fn a_compiled_saga_that_is_cancelled_is_undone_and_a_successful_one_leaves_no_rows() {
+    let mut f = Fixture::with_facts("c_cancel", load(&compiled_source())).await;
+    let id = f.enqueue(order(), "pk2").await;
+    f.forward(&id).await;
+    f.work("reserveStock", json!({"holdId": 5})).await;
+    f.forward(&id).await;
+    assert_eq!(f.cancel(&id).await["ok"], true);
+    f.forward(&id).await;
+    f.forward(&id).await;
+    assert_eq!(f.parent(&id).await, ("CANCELLED".into(), None));
+    assert!(f.undo(&id).await);
+    assert_eq!(f.undo_jobs(&id).await.iter().map(|j| j.1.clone()).collect::<Vec<_>>(), ["releaseStock"]);
+    f.work("releaseStock", json!({"released": true})).await;
+    f.undo(&id).await;
+    assert_eq!(f.status(&id).await["run"]["compensation"]["state"], "COMPLETED");
+
+    // The happy path: the workflow succeeds, the armed rows are deleted, no compensating job exists.
+    let ok = f.enqueue(order(), "pk3").await;
+    f.forward(&ok).await;
+    f.work("reserveStock", json!({"holdId": 5})).await;
+    f.forward(&ok).await;
+    f.work("chargeCard", json!({"chargeId": 77})).await;
+    f.forward(&ok).await;
+    f.work("shipOrder", json!({"trackingId": 3})).await;
+    f.forward(&ok).await;
+    f.work("notifyUser", json!({"sent": true})).await;
+    f.forward(&ok).await;
+    assert_eq!(f.parent(&ok).await.0, "SUCCEEDED");
+    assert!(f.comp_rows(&ok).await.is_empty());
+    assert!(f.undo_jobs(&ok).await.is_empty());
+    assert!(f.status(&ok).await["run"].get("compensation").is_none());
+}
+
+#[tokio::test]
+async fn a_compiled_saga_stops_at_an_unknown_step_and_continues_after_the_operator_settles_it() {
+    // reserve, then charge and ship in parallel, notify after both: written in the language, not patched into the facts.
+    let source = compiled_source()
+        .replace("step ship { after charge;", "step ship { after reserve;")
+        .replace("step notify { after ship;", "step notify { after charge, ship;");
+    assert_ne!(source, compiled_source());
+    let mut f = Fixture::with_facts("c_unknown", load(&source)).await;
+    let id = f.enqueue(order(), "pk4").await;
+    f.forward(&id).await;
+    f.work("reserveStock", json!({"holdId": 5})).await;
+    f.forward(&id).await;
+    f.work("shipOrder", json!({"trackingId": 3})).await;
+    let charge_job = f.work_fail("chargeCard", true).await;
+    f.forward(&id).await;
+    assert_eq!(f.parent(&id).await, ("FAILED".into(), Some("WIRE.EFFECT_UNKNOWN".into())));
+    assert_eq!(f.comp_rows(&id).await, [row("ship", "PENDING", None), row("charge", "STEP_UNKNOWN", None), row("reserve", "PENDING", None)]);
+    assert!(f.undo(&id).await);
+    f.work("recallShipment", json!({"recalled": true})).await;
+    f.undo(&id).await;
+    for _ in 0..3 {
+        f.undo(&id).await;
+    }
+    assert_eq!(f.undo_jobs(&id).await.len(), 1, "nothing is undone past the uncertain step");
+    let section = f.status(&id).await["run"]["compensation"].clone();
+    assert_eq!((section["state"].as_str(), section["reason"].as_str()), (Some("HALTED"), Some("UNKNOWN")));
+    let cs = comp::Store::new(&f.schema).unwrap();
+    f.settle_effect(&charge_job).await;
+    assert!(cs.resolve_step_unknown(&*f.db, &id, "charge", &comp::StepResolution::NotApplied, "ops", "settled not-applied").await.unwrap());
+    assert!(f.undo(&id).await);
+    f.work("releaseStock", json!({"released": true})).await;
+    f.undo(&id).await;
+    assert_eq!(f.status(&id).await["run"]["compensation"]["state"], "COMPLETED");
 }

@@ -15,11 +15,11 @@ Each template under `product/templates` is a complete small application that com
 
 ## Coverage of the feature catalog
 
-8 of 41 feature ids have a runnable template. The rest are described in [FEATURE-CATALOG](FEATURE-CATALOG.md) and need infrastructure a disposable PostgreSQL does not give (providers, brokers, Mongo or Redis, a model endpoint) or have a dedicated integration test; they are listed so a gap is visible, not hidden.
+8 of 42 feature ids have a runnable template. The rest are described in [FEATURE-CATALOG](FEATURE-CATALOG.md) and need infrastructure a disposable PostgreSQL does not give (providers, brokers, Mongo or Redis, a model endpoint) or have a dedicated integration test; they are listed so a gap is visible, not hidden.
 
 Covered: `expose.read`, `expose.window`, `expose.apply`, `expose.create`, `expose.compose`, `expose.upsert`, `expose.extension`, `operation.access.apply`.
 
-Not covered by a template: `expose.report`, `expose.aggregate`, `aggregate.count-public`, `operation.read`, `operation.job`, `operation.stream`, `operation.stream.outbound`, `operation.stream.model`, `operation.workflow`, `operation.workflow.fan-out`, `operation.workflow.wait`, `operation.priority`, `operation.queue`, `operation.access.files`, `operation.access.events`, `operation.access.http`, `operation.access.model`, `operation.access.read`, `operation.access.create`, `operation.access.mongo`, `operation.access.redis`, `jobs.queue-pools`, `jobs.signal`, `jobs.settle`, `http.outbound-rate-limit`, `http.dns-refresh`, `http.provider-modules`, `security.delegation`, `security.identity-verification`, `security.consent`, `security.export-erase`, `store.redis-tls`, `data.query-cache`.
+Not covered by a template: `expose.report`, `expose.aggregate`, `aggregate.count-public`, `operation.read`, `operation.job`, `operation.stream`, `operation.stream.outbound`, `operation.stream.model`, `operation.workflow`, `operation.workflow.fan-out`, `operation.workflow.wait`, `operation.workflow.compensate`, `operation.priority`, `operation.queue`, `operation.access.files`, `operation.access.events`, `operation.access.http`, `operation.access.model`, `operation.access.read`, `operation.access.create`, `operation.access.mongo`, `operation.access.redis`, `jobs.queue-pools`, `jobs.signal`, `jobs.settle`, `http.outbound-rate-limit`, `http.dns-refresh`, `http.provider-modules`, `security.delegation`, `security.identity-verification`, `security.consent`, `security.export-erase`, `store.redis-tls`, `data.query-cache`.
 
 ## Authoring with an AI agent
 

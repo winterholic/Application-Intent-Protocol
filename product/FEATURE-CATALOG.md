@@ -37,6 +37,7 @@
 | `operation.workflow` | Server-owned job graph with failure policy and typed result (JOB-02) | 정의 선언 | postgres, mysql | [product/MANAGED-EXECUTION.md](../product/MANAGED-EXECUTION.md#워크플로-job-그래프-fan-outfan-in-신호-대기) |
 | `operation.workflow.fan-out` | Bounded fan-out and fan-in over a list input (JOB-03) | 정의 선언 | postgres, mysql | [product/MANAGED-EXECUTION.md](../product/MANAGED-EXECUTION.md#워크플로-job-그래프-fan-outfan-in-신호-대기) |
 | `operation.workflow.wait` | Durable wait for a signal with a timeout, no worker held (JOB-04) | 정의 선언 | postgres, mysql | [product/MANAGED-EXECUTION.md](../product/MANAGED-EXECUTION.md#신호-대기-wait) |
+| `operation.workflow.compensate` | Per-step compensation: a declared undo job runs in reverse order when a workflow ends without success (FLOW-02) | 정의 선언 | postgres | [product/MANAGED-EXECUTION.md](../product/MANAGED-EXECUTION.md#워크플로-job-그래프-fan-outfan-in-신호-대기) |
 | `operation.priority` | Job priority and per-owner fair claim (JOB-12) | 정의 선언 | postgres, mysql | [product/MANAGED-EXECUTION.md](../product/MANAGED-EXECUTION.md#우선순위와-공정-claim) |
 | `operation.queue` | Named job queues: `queue` on an operation job (JOB-12) | 정의 선언 | postgres, mysql | [product/MANAGED-EXECUTION.md](../product/MANAGED-EXECUTION.md#queue와-worker-pool) |
 | `operation.access.files` | Managed file read and write from a worker | operation `access` 선언 | postgres, mysql | [product/MANAGED-EXECUTION.md](../product/MANAGED-EXECUTION.md) |
