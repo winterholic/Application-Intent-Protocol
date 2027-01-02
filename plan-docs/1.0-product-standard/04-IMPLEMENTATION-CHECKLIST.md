@@ -77,7 +77,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | DEFAULT-01 | P0 | 공통 해석 모델 | 생략/명시/null, 병합/교체/상속, 보안 하한을 명시 | 기본/부분 변경/충돌/알 수 없는 키 시험 | IN_PROGRESS |
 | DEFAULT-02 | P0 | 정책 재사용 | 동일 정책을 리소스·동작 간 참조, 불필요한 복제 방지 | 두 도메인 및 다경로 조합 시험 | BASELINE_REVIEW |
 | DEFAULT-03 | P0 | 최종 설정 가시성 | default와 override의 최종 의미/출처 조회, 비밀 redaction | CLI machine output 및 docs parity | IN_PROGRESS |
-| DEFAULT-04 | P0 | 기본값 변경 호환 | 기본값의 버전·변경 영향·보안 정책을 검증 | 구·신 설정 동작 차이 및 거부 시험 | BASELINE_REVIEW |
+| DEFAULT-04 | P0 | 기본값 변경 호환 | 기본값의 버전·변경 영향·보안 정책을 검증 | 구·신 설정 동작 차이 및 거부 시험 | IN_PROGRESS |
 
 ### DATA — 데이터·영속성
 
@@ -113,9 +113,9 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
 | SEC-01 | P0 | 권한·역할 재사용 | row/field/operation·RBAC/ABAC 공통 조건 및 fail closed | 전체 applicable 경로의 허용/거부 | BASELINE_REVIEW |
-| SEC-02 | P0 | tenant 및 주체 수명 | tenant 격리, revoke/위임, 정책 변경 시 모든 surface 일관성 | 실DB 및 다경로 격리 회귀 | BASELINE_REVIEW |
+| SEC-02 | P0 | tenant 및 주체 수명 | tenant 격리, revoke/위임, 정책 변경 시 모든 surface 일관성 | 실DB 및 다경로 격리 회귀 | IN_PROGRESS |
 | SEC-03 | P0 | 감사·budget·rate limit | 선언형 제한 및 운영 trace, 보안상 민감정보 최소화 | 한도·동시성·감사 로그 검사 | BASELINE_REVIEW |
-| SEC-04 | P1 | privacy·secret·crypto | 암호화/비밀/데이터 수명 기존 기능의 지원 범위와 provider 경계 확장 | 실제 provider 또는 제한 명시, 데이터 수명 회귀 | BASELINE_REVIEW |
+| SEC-04 | P1 | privacy·secret·crypto | 암호화/비밀/데이터 수명 기존 기능의 지원 범위와 provider 경계 확장 | 실제 provider 또는 제한 명시, 데이터 수명 회귀 | IN_PROGRESS |
 
 ### HTTP — HTTP 및 통신
 
@@ -180,9 +180,9 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| RT-01 | P1 | 구독 및 채널 정책 | room/group/tenant/멤버십 및 데이터 가시성 재사용 | 실제 다주체 SSE/WS, 권한 변화 | BASELINE_REVIEW |
+| RT-01 | P1 | 구독 및 채널 정책 | room/group/tenant/멤버십 및 데이터 가시성 재사용 | 실제 다주체 SSE/WS, 권한 변화 | IN_PROGRESS |
 | RT-02 | P1 | 재연결·전달 | resume/cursor/중복/순서/종료의 명시 계약 | 재시작·단절·재연결 | BASELINE_REVIEW |
-| RT-03 | P1 | backpressure·stream | 느린 소비자·budget·취소·오류 처리 | 실제 다클라이언트 시험 | BASELINE_REVIEW |
+| RT-03 | P1 | backpressure·stream | 느린 소비자·budget·취소·오류 처리 | 실제 다클라이언트 시험 | IN_PROGRESS |
 | RT-04 | P1 | 이벤트와 업무 조합 | 전이·job·파일·구독이 같은 계약·권한 정책 이용 | 복합 서비스 E2E | BASELINE_REVIEW |
 
 ### FILE — 파일 및 객체
@@ -192,8 +192,8 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
 | FILE-01 | P0 | 파일 계약 | 업로드/다운로드·metadata·크기·권한·lifecycle | 실제 저장소 및 HTTP/SDK | IN_PROGRESS |
-| FILE-02 | P0 | 저장소 선택 | local/object provider 경계, 동일 업무 계약 유지 | provider 선택/오류·권한 대조 | BASELINE_REVIEW |
-| FILE-03 | P1 | 운영 수명 | scan·quota·cleanup·부분 실패의 정책 및 복구 | 실제 provider 또는 명시한 환경 한계 | BASELINE_REVIEW |
+| FILE-02 | P0 | 저장소 선택 | local/object provider 경계, 동일 업무 계약 유지 | provider 선택/오류·권한 대조 | IN_PROGRESS |
+| FILE-03 | P1 | 운영 수명 | scan·quota·cleanup·부분 실패의 정책 및 복구 | 실제 provider 또는 명시한 환경 한계 | IN_PROGRESS |
 
 ### INT — 외부 연동
 
