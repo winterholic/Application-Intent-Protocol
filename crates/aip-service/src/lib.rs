@@ -3002,10 +3002,18 @@ async fn run_command(command: Command) -> Result<Value, Value> {
                 .ok_or_else(|| error("COMPAT_SELECTION", "scope must be apply, extensions or all-extensions"))?;
             let manifest = read_bounded(&manifest, 2 * 1024 * 1024, "COMPAT_SELECTION")?;
             let local = load(&local, false).map_err(|_| error("COMPAT_SELECTION", "Local definition validation failed"))?.output.execution;
-            let server = load(&server_definition, false).map_err(|_| error("COMPAT_SELECTION", "Server definition validation failed"))?.output.execution;
+            let server =
+                load(&server_definition, false).map_err(|_| error("COMPAT_SELECTION", "Server definition validation failed"))?.output.execution;
             spike_v5_sdk::compatibility_manifest::client_selection(
-                &manifest, &local, &server, wire.id_wire(), scope, &peer_fingerprint, &server_facts_digest,
-            ).map_err(|reason| error("COMPAT_SELECTION", &format!("Declared manifest selection rejected: {reason:?}")))
+                &manifest,
+                &local,
+                &server,
+                wire.id_wire(),
+                scope,
+                &peer_fingerprint,
+                &server_facts_digest,
+            )
+            .map_err(|reason| error("COMPAT_SELECTION", &format!("Declared manifest selection rejected: {reason:?}")))
         }
         Command::Diff { file, against, wire, canonical } => {
             let before = load(&against, false)?.output.execution;

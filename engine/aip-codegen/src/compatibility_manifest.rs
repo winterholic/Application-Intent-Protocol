@@ -320,13 +320,11 @@ pub fn client_selection(
         return Err(ManifestError::PinMismatch);
     }
     let peer = peers.get(&local_fingerprint).ok_or(ManifestError::PinMismatch)?;
-    let expected_local_digest = if peer.eligibility.old_fingerprint() == local_fingerprint {
-        peer.eligibility.old_digest()
-    } else {
-        peer.eligibility.new_digest()
-    };
-    if expected_local_digest != local_definition_digest ||
-        !peer.eligibility.is_peer_pair(&local_fingerprint, server_fingerprint, &server_definition_digest, wire) {
+    let expected_local_digest =
+        if peer.eligibility.old_fingerprint() == local_fingerprint { peer.eligibility.old_digest() } else { peer.eligibility.new_digest() };
+    if expected_local_digest != local_definition_digest
+        || !peer.eligibility.is_peer_pair(&local_fingerprint, server_fingerprint, &server_definition_digest, wire)
+    {
         return Err(ManifestError::PinMismatch);
     }
     let allowed = &peer.allowed;
@@ -335,28 +333,37 @@ pub fn client_selection(
     // write lists whose union is too large for a client; refuse projection
     // rather than truncate or change server admission.
     if [&allowed.reads, &allowed.resource_reads, &allowed.writes, &allowed.jobs]
-        .into_iter().any(|names| names.len() > MAX_READS || names.iter().any(|name| name.is_empty() || name.encode_utf16().count() > 128))
+        .into_iter()
+        .any(|names| names.len() > MAX_READS || names.iter().any(|name| name.is_empty() || name.encode_utf16().count() > 128))
     {
         return Err(ManifestError::InvalidAllowList);
     }
     // SDK v2 combines write and public write-extension names in the same
     // exact set; startup already rejects overlapping lists.
     let (connector, ts, python) = if version == MANIFEST_VERSION {
-        ("connectCompatibilityReads", serde_json::json!({
-            "serverFingerprint":server_fingerprint,"serverFactsDigest":server_marker_digest,
-            "allowedOperations":allowed.reads
-        }), serde_json::json!({
-            "server_fingerprint":server_fingerprint,"server_facts_digest":server_marker_digest,
-            "allowed_operations":allowed.reads
-        }))
+        (
+            "connectCompatibilityReads",
+            serde_json::json!({
+                "serverFingerprint":server_fingerprint,"serverFactsDigest":server_marker_digest,
+                "allowedOperations":allowed.reads
+            }),
+            serde_json::json!({
+                "server_fingerprint":server_fingerprint,"server_facts_digest":server_marker_digest,
+                "allowed_operations":allowed.reads
+            }),
+        )
     } else {
-        ("connectCompatibility", serde_json::json!({
-            "serverFingerprint":server_fingerprint,"serverFactsDigest":server_marker_digest,
-            "operations":allowed.reads,"resourceReads":allowed.resource_reads,"writes":allowed.writes,"jobs":allowed.jobs
-        }), serde_json::json!({
-            "server_fingerprint":server_fingerprint,"server_facts_digest":server_marker_digest,
-            "operations":allowed.reads,"resource_reads":allowed.resource_reads,"writes":allowed.writes,"jobs":allowed.jobs
-        }))
+        (
+            "connectCompatibility",
+            serde_json::json!({
+                "serverFingerprint":server_fingerprint,"serverFactsDigest":server_marker_digest,
+                "operations":allowed.reads,"resourceReads":allowed.resource_reads,"writes":allowed.writes,"jobs":allowed.jobs
+            }),
+            serde_json::json!({
+                "server_fingerprint":server_fingerprint,"server_facts_digest":server_marker_digest,
+                "operations":allowed.reads,"resource_reads":allowed.resource_reads,"writes":allowed.writes,"jobs":allowed.jobs
+            }),
+        )
     };
     Ok(serde_json::json!({
         "ok":true,"reportVersion":"aip-compat-client-selection/1","scope":"local-definition","manifestVersion":version,
@@ -423,7 +430,8 @@ impl CompatibilityAdmission {
         {
             return Err(ManifestError::InvalidPreflight);
         }
-        let DeclaredPairs { version, deployed_fingerprint, peers } = declared_pairs(operator_json, definition_facts, &definition_digest, wire, serving)?;
+        let DeclaredPairs { version, deployed_fingerprint, peers } =
+            declared_pairs(operator_json, definition_facts, &definition_digest, wire, serving)?;
         if served_fingerprint.is_some_and(|served| served != deployed_fingerprint) {
             return Err(ManifestError::PinMismatch);
         }
