@@ -96,3 +96,8 @@ Separate from the packages above. Rows are claims on scope; check recent main be
 | Package | Standards | Base SHA | Main files (new files preferred) | State |
 | --- | --- | --- | --- | --- |
 | CL-AUTH built-in accounts, sessions, API keys on PostgreSQL | AUTH-01..05, SEC-02, DEFAULT-01/03 | cfc63116 | new `crates/aip-migrate/src/pg_accounts*.rs`, new `crates/aip-service/src/pg_accounts*.rs`, new `crates/aip-auth/src/api_keys.rs`; small hunks in `aip-service` config/preflight/serve, `effective_config`, CLI | IN_PROGRESS; [founder decision](evidence/AUTH-founder-decision-first-party-accounts-2027-01-02.md) |
+| CL-SDK-AUTH TS/Python account client | AUTH-02/03/04, SDK-02 | 071c7023 | new `product/sdk/transport/accounts.ts`, `product/python/aip_sdk/_accounts.py`, tests; export lines | VERIFYING |
+| CL-WP1 named budget presets, name-list expose apply, repeated-policy advisory | DEFAULT-02 | see evidence | new `engine/aip-definition/src/preset.rs`; small hunks parser/hmap/sema/codes/syntax_card | IN_PROGRESS; [decisions](evidence/DEFAULT-BIZ-design-and-founder-decisions-2027-01-02.md) |
+| CL-WP2 interpretation registry and report | DEFAULT-01/03 | see evidence | new `crates/aip-service/src/effective_config/interpretation.rs`; 1 hunk effective_config.rs | IN_PROGRESS |
+| CL-WP4 typed business refusal `error`/`require` + WIRE.RULE_REFUSED | BIZ-03 | see evidence | new refusal.rs files in aip-definition/aip-write/aip-codegen; hunks aip-write lib, aip-transport lib/durable, sema, plan.rs | IN_PROGRESS |
+| CL-WP3/5/6 field defaults, effect/step `when` | DEFAULT-01, BIZ-01 | — | queued after WP1/WP4 parser/sema merges | TODO |
