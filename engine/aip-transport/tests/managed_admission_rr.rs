@@ -207,5 +207,5 @@ async fn one_remaining_managed_owner_slot_admits_exactly_once() {
  assert!(ok(&call(addr,"/files/put","u2",&fp,file("independent")).await));
  assert!(ok(&call(addr,"/jobs/enqueue","u2",&fp,job("independent")).await));
  assert!(ok(&call(addr,"/messages/enqueue","u2",&fp,msg("independent")).await));
- drop(server);
+ server.shutdown().await.unwrap();
 }

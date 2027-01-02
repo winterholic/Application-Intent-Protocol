@@ -12,4 +12,4 @@ Actual validation required:
 - Group retained object ledger, rate limit, managed multipart and durable/trigger tests on existing owned DB/environment. Real worker Auto and external provider tests remain their existing separate gates; never substitute an unsandboxed product claim.
 - Run the new test files/wrapper registration against unchanged runtime baseline first to obtain causal actual evidence; then exact candidate with same inputs. Observe both blocked contenders through PostgreSQL activity before releasing lock, log actual results and owner totals. Cleanup only disposable owned schemas. Trusted synthetic HTTP fixture delays every job an hour; no worker callback/provider invocation. This test mode does not claim product Auto support.
 
-No acceptance or RC advancement is asserted before actual validation. No MySQL parity is projected.
+The new HTTP race directly exercises file, job and message client admissions, not trigger RR admission; retained trigger tests are required for the unchanged atomic marker behavior. No acceptance or RC advancement is asserted before actual validation. No MySQL parity is projected.
