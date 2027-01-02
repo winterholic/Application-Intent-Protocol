@@ -74,7 +74,8 @@ impl Compensate {
         let mut with = vec![];
         for (field, source) in object.get("with")?.as_object()? {
             match crate::workflow::source(source)? {
-                Source::Var(_) => return None,
+                // A compensation reads input, literals and step outputs only; `step.failures` (BIZ-02) is not a compensation input.
+                Source::Var(_) | Source::Failures(_) => return None,
                 source => with.push((field.clone(), source)),
             }
         }
@@ -90,6 +91,7 @@ impl Compensate {
                 Source::Input(field) => json!({"path": ["input", field]}),
                 Source::Var(var) => json!({"path": [var]}),
                 Source::Step { step, field } => json!({"path": [step, field]}),
+                Source::Failures(step) => json!({"path": [step, "failures"], "failures": true}),
             };
             with.insert(field.clone(), fact);
         }
@@ -99,7 +101,7 @@ impl Compensate {
     /// Names of the steps whose output this compensation reads.
     pub fn step_reads(&self) -> impl Iterator<Item = &str> {
         self.with.iter().filter_map(|(_, source)| match source {
-            Source::Step { step, .. } => Some(step.as_str()),
+            Source::Step { step, .. } | Source::Failures(step) => Some(step.as_str()),
             _ => None,
         })
     }
@@ -281,7 +283,7 @@ pub fn eval(source: &Source, input: &Value, insts: &[Inst]) -> Result<Value, &'s
     match source {
         Source::Literal(value) => Ok(value.clone()),
         Source::Input(field) => input.get(field).cloned().ok_or("WIRE.BAD_VALUE"),
-        Source::Var(_) => Err("WIRE.BAD_VALUE"),
+        Source::Var(_) | Source::Failures(_) => Err("WIRE.BAD_VALUE"),
         Source::Step { step, field } => {
             let mut found: Vec<&Inst> = insts.iter().filter(|inst| inst.step == *step).collect();
             found.sort_by_key(|inst| inst.idx);
@@ -921,6 +923,8 @@ mod tests {
             json!({"operation":"release","with":{"a":{"path":["input"]}}}),
             json!({"operation":"release","with":{"a":{"path":["a","b","c"]}}}),
             json!({"operation":"release","with":{"a":{"path":["url"]}}}),
+            // BIZ-02 `step.failures` is not a compensation input.
+            json!({"operation":"release","with":{"a":{"path":["fan","failures"],"failures":true}}}),
         ] {
             assert_eq!(Compensate::from_fact(&bad), None, "{bad}");
         }
