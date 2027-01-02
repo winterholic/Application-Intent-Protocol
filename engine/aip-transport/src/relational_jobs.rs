@@ -237,6 +237,10 @@ pub fn retryable_nested_journal_result(operation: &Value, result: &Value) -> boo
     crate::durable::retryable_nested_journal_result(operation, result)
 }
 
+pub fn retryable_provider_child_journal_result(operation: &Value, result: &Value) -> bool {
+    crate::durable::retryable_provider_child_journal_result(operation, result)
+}
+
 pub fn nested_retry_marker(operation: &Value, code: &str, failed_before_invoke: bool, prior_uncertain: bool) -> Option<Value> {
     crate::durable::nested_retry_marker(operation, code, failed_before_invoke, prior_uncertain)
 }

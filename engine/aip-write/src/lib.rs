@@ -1754,6 +1754,7 @@ async fn generated_row_id(tx: &Transaction<'_>, facts: &Value, target: &str) -> 
     Ok(Src::Lit(row.get::<_, String>(0), cast))
 }
 
+#[allow(clippy::too_many_arguments)] // Preserve both source provenance and caller's lock policy.
 async fn create_row(
     tx: &Transaction<'_>,
     facts: &Value,
@@ -1761,13 +1762,16 @@ async fn create_row(
     values: &[(String, Src)],
     caller: &Caller,
     knobs: &Knobs,
+    reference_lock: impl Fn(&str, EntityId) -> &'static str,
+    is_request_literal: impl Fn(&str) -> bool,
 ) -> Result<Option<EntityId>, Reject> {
-    match create_row_with_conflict(tx, facts, target, values, caller, knobs, None).await? {
+    match create_row_with_conflict(tx, facts, target, values, caller, knobs, None, reference_lock, is_request_literal).await? {
         CreateAttempt::Created(id) => Ok(id),
         CreateAttempt::Conflict => Err(internal("unexpected create conflict")),
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Preserve the caller's existing reference-lock reservation.
 async fn create_row_with_conflict(
     tx: &Transaction<'_>,
     facts: &Value,
@@ -1776,15 +1780,21 @@ async fn create_row_with_conflict(
     caller: &Caller,
     knobs: &Knobs,
     conflict_key: Option<&[&str]>,
+    reference_lock: impl Fn(&str, EntityId) -> &'static str,
+    is_request_literal: impl Fn(&str) -> bool,
 ) -> Result<CreateAttempt, Reject> {
     delegation::gate(tx, knobs.delegation.as_ref(), target, delegation::CREATE_OPERATION).await?;
     // A bound delegated create requires the already supplied literal owner.
     // Server defaults must not turn an omitted owner into that input.
-    delegation::require_owned_values(tx, knobs.delegation.as_ref(), target, values).await?;
+    delegation::require_owned_values_from(tx, knobs.delegation.as_ref(), target, values, is_request_literal).await?;
     // Server-owned field defaults fill every omitted field before `allow` sees the candidate row (DEFAULT-01).
     let with_defaults = defaults::fill(tx, facts, target, values, caller).await?;
-    let values = with_defaults.as_deref().unwrap_or(values);
     consent_gate::gate(tx, caller.actor_id, knobs.delegation.is_some(), target, delegation::CREATE_OPERATION).await?;
+    // The operation and its request-literal owner/consent gates must precede
+    // observable reference authorization on every create ingress. Defaults
+    // remain server-owned values, not caller-supplied reference literals.
+    ensure_refs_readable(tx, facts, target, values, caller, knobs, reference_lock).await?;
+    let values = with_defaults.as_deref().unwrap_or(values);
     let ec = &facts["resources"][target]["exposeCreate"];
     let mut cx = Ctx::new(facts, caller.actor_id, &caller.now);
     cx.lock_reads = !knobs.skip_policy_lock;
@@ -3387,12 +3397,16 @@ async fn bundle_run(
             "compose"
         } else if let Some(create) = op.create {
             let PreparedCreate { res, literals: mut row, refs } = create;
+            let derived_fields: BTreeSet<String> = refs.iter().map(|(field, _, _)| field.clone()).collect();
             for (field, i, referenced) in refs {
                 let id = made[i].ok_or_else(|| internal("created 참조가 가리키는 연산에 id가 없음"))?;
                 row.push((field, Src::Lit(id.to_string(), id_kind(facts, referenced))));
             }
-            ensure_refs_readable(tx, facts, res, &row, caller, knobs, |referenced, id| reference_locks.for_create(at, referenced, id)).await?;
-            let id = create_row(tx, facts, res, &row, caller, knobs).await?;
+            let id = create_row(
+                tx, facts, res, &row, caller, knobs,
+                |referenced, id| reference_locks.for_create(at, referenced, id),
+                |field| !derived_fields.contains(field),
+            ).await?;
             out.created += 1;
             out.created_rows.push((res.to_string(), id));
             made.push(id);
@@ -3692,7 +3706,6 @@ async fn compose_create_row_values(
         };
         result.push((field.clone(), src));
     }
-    ensure_refs_readable(tx, facts, target, &result, caller, knobs, |_, _| "").await?;
     Ok(result)
 }
 
@@ -3825,7 +3838,10 @@ async fn compose_exec(
             Step::Create(target, vals) => {
                 for id in ids {
                     let row = compose_create_row_values(tx, facts, res, target, *id, vals, caller, knobs, wire).await?;
-                    let created = create_row(tx, facts, target, &row, caller, knobs).await?;
+                    let created = create_row(
+                        tx, facts, target, &row, caller, knobs, |_, _| "",
+                        |field| vals.iter().any(|(name, _, source)| name == field && source.is_none()),
+                    ).await?;
                     out.created += 1;
                     out.created_rows.push((target.to_string(), created));
                 }

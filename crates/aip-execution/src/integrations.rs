@@ -27,6 +27,9 @@ pub use stream::{MAX_STREAM_BYTES, MAX_STREAM_FRAMES, MAX_STREAM_TIMEOUT, Stream
 
 const BROKER_ABI: &str = "aip-http-broker-v2";
 
+mod status_retry;
+pub use status_retry::{AnsweredRetry, StatusRetryPolicy, MAX_RETRY_HINT_MS, MAX_RETRY_STATUSES};
+
 #[derive(Debug, PartialEq)]
 pub enum Error {
     InvalidConfiguration,
@@ -351,6 +354,8 @@ pub struct Broker {
     /// Operator-declared outbound rate limits (HTTP-11), by endpoint name. Not part of the fingerprint: like the circuit
     /// breaker they change when a request is sent, not what it means.
     egress: HashMap<String, EgressLimits>,
+    /// Only acknowledged fixed managed effects may use this explicit retry policy.
+    status_retries: HashMap<String, StatusRetryPolicy>,
     egress_limiter: std::sync::OnceLock<Arc<dyn EgressLimiter>>,
     /// Endpoints that call with the caller's own user OAuth token (HTTP-06): endpoint name to provider name.
     user_endpoints: HashMap<String, String>,
@@ -448,6 +453,7 @@ impl Broker {
             streams: HashMap::new(),
             models: HashMap::new(),
             egress: HashMap::new(),
+            status_retries: HashMap::new(),
             egress_limiter: std::sync::OnceLock::new(),
             user_endpoints: HashMap::new(),
             user_oauth: std::sync::OnceLock::new(),
@@ -468,6 +474,39 @@ impl Broker {
             }
         }
         Ok(self)
+    }
+
+    /// Register explicit policies only for fixed non-query endpoints. The
+    /// policy changes the durable effect outcome contract, so the existing
+    /// execution fingerprint is extended only when the opt-in is present.
+    pub fn with_status_retries(mut self, policies: Vec<(String, StatusRetryPolicy)>) -> Result<Self, Error> {
+        if !self.status_retries.is_empty() { return Err(Error::InvalidConfiguration); }
+        for (name, policy) in policies {
+            if self.endpoints.get(&name).is_none_or(|endpoint| endpoint.query.is_some()) || self.status_retries.insert(name, policy).is_some() {
+                return Err(Error::InvalidConfiguration);
+            }
+        }
+        if !self.status_retries.is_empty() {
+            let mut entries: Vec<_> = self.status_retries.iter().map(|(name,policy)| (name,policy.statuses(),policy.honor_retry_after())).collect();
+            entries.sort_by(|left,right| left.0.cmp(right.0));
+            let canonical=serde_json::to_vec(&("aip-answered-status-retry/1",&self.fingerprint,entries)).map_err(|_| Error::InvalidConfiguration)?;
+            self.fingerprint=Sha256::digest(canonical).iter().map(|byte| format!("{byte:02x}")).collect();
+        }
+        Ok(self)
+    }
+
+    pub fn has_status_retries(&self) -> bool { !self.status_retries.is_empty() }
+
+    /// Called only by a durable managed effect host after a complete,
+    /// bounded response. Operator and ordinary broker calls stay unchanged.
+    pub fn answered_status_retry(&self, name: &str, response: &IntegrationResponse) -> Option<AnsweredRetry> {
+        self.status_retries.get(name)?.answered(response)
+    }
+
+    /// Only the selected endpoint policy and exact confirmed response marker
+    /// can reopen this failure. An UNKNOWN/PENDING receipt is not a marker.
+    pub fn permits_answered_retry_marker(&self, name: &str, receipt: &Value) -> bool {
+        self.status_retries.get(name).is_some_and(|policy| policy.permits_marker(receipt))
     }
 
     /// Reads the named endpoints' secrets from live sources instead of the values baked in at build time, so a rotated secret

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { relocateSdk, relocateFormalSdk } from "../tools/sdk-relocation.mjs";
+import { relocateSdk, relocateFormalSdk, planFormalSdkRelocation } from "../tools/sdk-relocation.mjs";
 
 async function fixture(t, entries) {
   const root = await mkdtemp(join(tmpdir(), "aip-sdk-relocate-"));
@@ -146,8 +146,36 @@ for (const prefix of [engine, transport]) {
   });
 }
 
+test("formal relocation retains shared case-folded formal file rejection before output", async t => {
+  const entries = [[product + "Area.js", "a"], [product + "area.js", "b"]];
+  const { staging, out } = await fixture(t, entries);
+  // Always exercise the exact production inventory planner with both logical
+  // emitted paths, including on hosts where writing the second case variant
+  // updates the same physical directory entry.
+  assert.throws(() => planFormalSdkRelocation(entries.map(([path]) => path)), /SDK output collision/);
+  assert.deepEqual(await readdir(out), []);
+  const names = (await readdir(join(staging, product))).sort();
+  if (names.length === 2) {
+    // On a case-sensitive host the real conflicting files exist: continue to
+    // require actual pre-write rejection and unchanged inputs.
+    assert.deepEqual(names, ["Area.js", "area.js"]);
+    await assert.rejects(relocateFormalSdk(staging, out), /SDK output collision/);
+    assert.deepEqual(await readdir(out), []);
+    assert.equal(await readFile(join(staging, product, "Area.js"), "utf8"), "a");
+    assert.equal(await readFile(join(staging, product, "area.js"), "utf8"), "b");
+  } else {
+    // Prove the actual host alias rather than pretending two physical files
+    // exist. A real single emitted file is valid and is not a collision.
+    assert.equal(names.length, 1);
+    assert.equal(names[0].toLowerCase(), "area.js");
+    assert.equal(await readFile(join(staging, product, names[0]), "utf8"), "b");
+    await relocateFormalSdk(staging, out);
+    assert.deepEqual(await readdir(join(out, product)), names);
+    assert.equal(await readFile(join(out, product, names[0]), "utf8"), "b");
+  }
+});
+
 for (const [label, entries, diagnostic] of [
-  ["case-folded formal file", [[product + "Area.js", "a"], [product + "area.js", "b"]], /SDK output collision/],
   ["formal missing declaration", [[product + "index.d.ts", 'export type { T } from "./missing.js";']], /dependency missing/],
   ["foreign root", [["unrelated/index.js", "other"]], /재배치 규칙/],
 ]) {

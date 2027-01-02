@@ -269,10 +269,23 @@ pub async fn require_owned_values(
     resource: &str,
     values: &[(String, crate::Src)],
 ) -> Result<(), Reject> {
+    require_owned_values_from(tx, delegation, resource, values, |_| true).await
+}
+
+/// A resolved reference is not necessarily a caller literal. Bundle `refs`
+/// and compose `item` produce the same Src::Lit representation after the DB
+/// lookup; their original source must still be excluded at the owner gate.
+pub(crate) async fn require_owned_values_from(
+    tx: &Transaction<'_>,
+    delegation: Option<&DelegationCtx>,
+    resource: &str,
+    values: &[(String, crate::Src)],
+    is_request_literal: impl Fn(&str) -> bool,
+) -> Result<(), Reject> {
     let Some(field) = bound_owner_field(tx, delegation, resource, CREATE_OPERATION).await? else { return Ok(()) };
     let Some(d) = delegation else { return Ok(()) };
     match values.iter().find(|(name, _)| *name == field) {
-        Some((_, crate::Src::Lit(value, _))) if *value == d.subject => Ok(()),
+        Some((_, crate::Src::Lit(value, _))) if is_request_literal(&field) && *value == d.subject => Ok(()),
         _ => Err(denied()),
     }
 }

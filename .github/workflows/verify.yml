@@ -56,6 +56,11 @@ jobs:
       - name: Install Rust components
         run: |
           scripts/rust-toolchain.sh install
+      - name: Install pinned schema-analysis dependency
+        run: |
+          python3 -m venv "$RUNNER_TEMP/aip-analysis-python"
+          "$RUNNER_TEMP/aip-analysis-python/bin/python" -m pip install --no-cache-dir jsonschema==4.26.0
+          echo "AIP_TOOLING_PYTHON=$RUNNER_TEMP/aip-analysis-python/bin/python" >> "$GITHUB_ENV"
       - name: Reproduce the fast verification of this SHA
         env:
           PROVENANCE_UNIT_RUNS_IN_INDEPENDENT_CONSUMERS: ${{ inputs.provenance_unit_runs_in_independent_consumers }}

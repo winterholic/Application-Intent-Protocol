@@ -3683,6 +3683,17 @@ class GeneratedSdkTest(unittest.TestCase):
         result = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, f"Generator failed:\nstdout: {result.stdout}\nstderr: {result.stderr}")
 
+    def _mypy_runner(self, repo_root: Path) -> list[str]:
+        import subprocess
+        resolved = subprocess.run(
+            [sys.executable, str(repo_root / "scripts" / "python_typecheck_tools.py"), "mypy"],
+            cwd=repo_root, capture_output=True, text=True, timeout=45,
+        )
+        self.assertEqual(resolved.returncode, 0, resolved.stderr)
+        command = json.loads(resolved.stdout)
+        self.assertTrue(isinstance(command, list) and command and all(isinstance(arg, str) for arg in command))
+        return command
+
     PYTHON_39_TYPING = {"TYPE_CHECKING", "Any", "Literal", "Mapping", "NewType", "NoReturn", "Optional", "TypedDict", "Union", "cast"}
 
     def test_generated_module_imports_on_python_3_9(self):
@@ -3725,7 +3736,7 @@ class GeneratedSdkTest(unittest.TestCase):
                 self.assertEqual(visitor.found, [], f"{fixture.name}: `|` evaluated at import time needs Python 3.10: {visitor.found}")
 
     def test_generated_types_and_runtime_helpers_from_real_fixture(self):
-        import importlib.util, shutil, subprocess, sys, tempfile
+        import importlib.util, subprocess, sys, tempfile
         repo_root = Path(__file__).resolve().parent.parent.parent
         app_fixture = repo_root / "product" / "examples" / "default-starter" / "app.aip"
         operations_fixture = repo_root / "spikes" / "spike-v6-transport" / "tests" / "fixtures" / "operations.aip"
@@ -3811,46 +3822,23 @@ class GeneratedSdkTest(unittest.TestCase):
                 if sys_path_entry in sys.path:
                     sys.path.remove(sys_path_entry)
 
-            # 3. Static type check with mypy
-            uv_path = shutil.which("uv")
-            mypy_path = shutil.which("mypy")
-            env = dict(sys.modules["os"].environ, PYTHONPATH=str(repo_root / "product" / "python"))
-            if mypy_path:
-                for gen_file in (app_out, ops_out):
-                    mypy_run = subprocess.run(
-                        [mypy_path, "--warn-return-any", "--follow-imports=silent", "--no-incremental", str(gen_file)],
-                        capture_output=True,
-                        text=True,
-                        env=env,
-                    )
-                    self.assertEqual(mypy_run.returncode, 0, f"mypy typecheck failed for {gen_file}:\n{mypy_run.stdout}\n{mypy_run.stderr}")
-            elif uv_path:
-                for gen_file in (app_out, ops_out):
-                    mypy_run = subprocess.run(
-                        [uv_path, "run", "--no-project", "--with", "mypy==2.4.0", "mypy", "--warn-return-any", "--follow-imports=silent", "--no-incremental", str(gen_file)],
-                        capture_output=True,
-                        text=True,
-                        env=env,
-                    )
-                    self.assertEqual(
-                        mypy_run.returncode,
-                        0,
-                        f"mypy typecheck failed for {gen_file}:\n{mypy_run.stdout}\n{mypy_run.stderr}",
-                    )
-            else:
-                self.fail("Python codegen verification requires mypy or uv; install the verification tools")
+            # 3. Static type check: the same pinned checker resolver as the Node consumers.
+            command = self._mypy_runner(repo_root)
+            env = dict(os.environ, PYTHONPATH=str(repo_root / "product" / "python"))
+            for gen_file in (app_out, ops_out):
+                mypy_run = subprocess.run(
+                    command + ["--warn-return-any", "--follow-imports=silent", "--no-incremental", str(gen_file)],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                )
+                self.assertEqual(mypy_run.returncode, 0, f"mypy typecheck failed for {gen_file}:\n{mypy_run.stdout}\n{mypy_run.stderr}")
 
 
     def test_generated_operation_consumer_keeps_input_and_output_types(self):
-        import shutil, subprocess, tempfile
+        import subprocess, tempfile
         repo_root = Path(__file__).resolve().parent.parent.parent
-        checker = shutil.which("mypy")
-        if checker:
-            command = [checker]
-        elif shutil.which("uv"):
-            command = ["uv", "run", "--no-project", "--with", "mypy==2.4.0", "mypy"]
-        else:
-            self.fail("Python codegen verification requires mypy or uv")
+        command = self._mypy_runner(repo_root)
         with tempfile.TemporaryDirectory() as tmpdir:
             directory = Path(tmpdir)
             self._generate_sdk_binding(repo_root / "spikes/spike-v6-transport/tests/fixtures/operations.aip", directory / "binding.py")
