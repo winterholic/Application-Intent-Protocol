@@ -25,6 +25,7 @@ DEFINITIONS = [
     "product/examples/folder-notes/app.aip",
     "product/examples/event-checkin/app.aip",
     "product/tests/fixtures/facereview-mysql/facereview.aip",
+    "product/tests/fixtures/neutral-metrology-declarations/app.aip",
     "plan-docs/expressiveness-1.0/fixtures/s17_compose_copy.aip",
 ]
 
@@ -58,6 +59,78 @@ class PublicDeclarationSchemaCorpusTest(unittest.TestCase):
                 self.assertEqual(validator.is_valid(value), case["expected"])
 
 
+# Compare representation, not business names or the number of repeated
+# declarations. These atoms are the actual schema-relevant variants exercised
+# by the historical source. Do not weaken this projection to make the
+# replacement pass: extend the independently authored neutral fixture instead.
+HISTORICAL_DECLARATION_FIXTURE = "product/tests/fixtures/facereview-mysql/facereview.aip"
+NEUTRAL_DECLARATION_FIXTURE = "product/tests/fixtures/neutral-metrology-declarations/app.aip"
+
+
+def declaration_shape(declarations):
+    atoms = set()
+
+    def type_name(name):
+        # Resource and enum names are application-specific, not wire shapes.
+        return re.sub(r"<[^>]+>", "<declared>", name)
+
+    def scalar_atoms(context, value):
+        if isinstance(value, dict):
+            if isinstance(value.get("type"), str) and isinstance(value.get("nullable"), bool):
+                atoms.add((context, "scalar", type_name(value["type"]), value["nullable"],
+                           "range" in value, value.get("range") is not None,
+                           "values" in value, value.get("optional", False)))
+            if isinstance(value.get("kind"), str) and "json" in value and isinstance(value.get("nullable"), bool):
+                atoms.add((context, "wire", type_name(value["kind"]), value["json"], value["nullable"],
+                           value.get("identity", "none"), "range" in value, value.get("range") is not None))
+            if isinstance(value.get("ty"), str):
+                atoms.add((context, "assignment", type_name(value["ty"]), "range" in value, value.get("range") is not None))
+            for child in value.values():
+                scalar_atoms(context, child)
+        elif isinstance(value, list):
+            for child in value:
+                scalar_atoms(context, child)
+
+    for feature in declarations["featuresInUse"]:
+        atoms.add(("feature", feature))
+    for resource in declarations["resources"].values():
+        for family, descriptor in resource.items():
+            atoms.add(("family", family))
+            if family == "read":
+                atoms.add(("read", "root", descriptor["root"]))
+                atoms.add(("read", "budget-members", tuple(sorted(descriptor["budget"]))))
+                atoms.add(("read", "traversal", bool(descriptor["traverse"])))
+                if descriptor["traverse"]:
+                    for edge in descriptor["traverse"].values():
+                        atoms.add(("read", "traverse-shape", tuple(sorted(edge))))
+                for item in descriptor["filter"]:
+                    atoms.add(("read", "filter-operator", item.rsplit(".", 1)[-1]))
+                atoms.add(("read", "sort", bool(descriptor["sort"])))
+                scalar_atoms("read", descriptor["fields"])
+            elif family == "create":
+                atoms.add(("create", "id-output", type_name(descriptor["idOutput"]) if isinstance(descriptor["idOutput"], str) else type(descriptor["idOutput"]).__name__))
+                atoms.add(("create", "optional-allowed", bool(descriptor["optional"])))
+                scalar_atoms("create", descriptor["fields"])
+            elif family in ("apply", "aggregates", "readExtensions", "writeExtensions"):
+                for item in descriptor.values():
+                    atoms.add((family, "members", tuple(sorted(item))))
+                    if family in ("readExtensions", "writeExtensions"):
+                        for side in ("input", "output"):
+                            atoms.add((family, side, bool(item[side])))
+                            scalar_atoms(family + "." + side, item[side])
+                    else:
+                        scalar_atoms(family, item)
+    for operation in declarations["operations"].values():
+        atoms.add(("operation", "lifetime-effect", operation["lifetime"], operation["effect"]))
+        atoms.add(("operation", "members", tuple(sorted(operation))))
+        atoms.add(("operation", "dependency-members", tuple(sorted(operation["dependencies"]))))
+        atoms.add(("operation", "access-kind-set", tuple(sorted(operation.get("accessKinds", [])))))
+        for side in ("input", "output"):
+            atoms.add(("operation", side, bool(operation[side])))
+            scalar_atoms("operation." + side, operation[side])
+    return atoms
+
+
 class PublicDeclarationsSchemaTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -72,6 +145,22 @@ class PublicDeclarationsSchemaTest(unittest.TestCase):
                 jsonschema.validate(result["featureCatalog"]["features"], FEATURES)
                 self.assertEqual(result["declarations"]["idWire"], "decimal-string-v13" if wire == "decimal" else "safe-number-v13")
                 self.assertRegex(result["contractFingerprint"], r"^[0-9a-f]{64}$")
+
+    def test_neutral_metrology_covers_historical_public_declaration_shapes(self):
+        for wire in ("decimal", "safe"):
+            with self.subTest(wire=wire):
+                historical = self.catalogs[(HISTORICAL_DECLARATION_FIXTURE, wire)]["declarations"]
+                neutral = self.catalogs[(NEUTRAL_DECLARATION_FIXTURE, wire)]["declarations"]
+                missing = declaration_shape(historical) - declaration_shape(neutral)
+                self.assertEqual(sorted(missing, key=repr), [])
+                # Static projections must hide implementation/provider names
+                # and the internal CAS transition, not merely validate syntax.
+                serialized = json.dumps(neutral)
+                for private in ("private_lab.", "neutral_measurement_feed", "neutral_observations",
+                                "neutral-lab:", "sourceAccess", "nativePlan", "executionDigest"):
+                    self.assertNotIn(private, serialized)
+                self.assertNotIn("reconcile", neutral["resources"]["CalibrationLedger"].get("apply", {}))
+                self.assertEqual(neutral["authorization"], "checked-on-call")
 
     def test_registry_ids_cover_every_feature_a_fixture_reports(self):
         known = {item["id"] for item in next(iter(self.catalogs.values()))["featureCatalog"]["features"]}

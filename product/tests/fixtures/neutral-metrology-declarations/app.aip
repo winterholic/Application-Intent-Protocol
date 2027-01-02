@@ -1,0 +1,183 @@
+// Neutral static metrology lab declaration. This catalog-only fixture never
+// runs an adapter or a worker, contacts an integration, or seeds a database.
+// Domain and names are independently authored to exercise public descriptor
+// families rather than replay a private application.
+actor Technician
+enum Grade { STANDARD, REFERENCE, QUARANTINE }
+enum Clearance { ASSOCIATE, SUPERVISOR }
+predicate supervisor(t: Technician) = t.clearance = SUPERVISOR
+access countVisible(t: Technician) = true
+access supervisorOnly(t: Technician) = supervisor(t)
+
+resource Technician {
+ fields { id: Uuid; name: Text(2..80); clearance: Clearance; locker: Int(1..400)?; available: Bool?; registered: Time default database }
+ rows read when id = actor or supervisor(actor)
+ transition changeLocker { from true; allow id = actor; patch locker }
+ expose apply changeLocker { target id; bulk maxRows 1 }
+ expose read {
+  select id,name,clearance,locker,available,registered,sampleCount
+  filter id.eq,clearance.eq,available.eq,name.contains,name.like
+  sort registered,id
+  budget { rows 60; depth 1; deadline 2s; cost 900; offset 10000 }
+ }
+ aggregate sampleCount: Int {
+  source Specimen
+  sourceAccess countVisible(actor)
+  groupKey technician
+  callerFilter none
+  rowOutput none
+  release count public
+ }
+ extension read monthlySummary {
+  input { year: Int(2000..2200)?; period: Int(1..12)? }
+  output { summary: Text }
+  access mongo.neutral_history
+  effect none
+  deadline 4s
+  implementation "private_lab.monthly_summary"
+ }
+ extension write settleLedger {
+  input { }
+  output { report: Text }
+  access read.CalibrationLedger, create.CalibrationLedger, CalibrationLedger.reconcile, mongo.neutral_history
+  effect db
+  deadline 6s
+  implementation "private_lab.settle_ledger"
+ }
+ extension write registerObservation {
+  input { instrument: Instrument.Id; sample: Specimen.Id; technician: Technician.Id; duration: Int(1..9000)? }
+  output { accepted: Bool }
+  access read.Specimen, create.Specimen, redis "neutral-lab:observations:*"
+  effect db
+  deadline 5s
+  implementation "private_lab.register_observation"
+ }
+}
+
+resource Instrument {
+ fields { id: Uuid; serial: Text(3..70); label: Text(2..120); maker: Text(1..90)?; category: Grade; drift: Int(-500..500)?; verified: Bool?; cycles: Int(0..900000) default database; registered: Time default database; updated: Time default database }
+ rows read when true
+ transition adjust { from true; allow supervisor(actor); patch label,maker,category,drift; to updated = now }
+ transition calibrate { from true; allow supervisor(actor); to cycles = this.cycles + 1, updated = now }
+ expose apply adjust { target id; bulk maxRows 3 }
+ expose apply calibrate { target id; bulk maxRows 4 }
+ expose create { fields serial,label,maker,category,drift,verified; allow supervisor(actor) }
+ expose read {
+  select id,serial,label,maker,category,drift,verified,cycles,registered,specimenCount
+  filter id.eq,id.in,category.eq,category.in,label.like,maker.like,serial.eq,serial.in,registered.gte
+  sort registered,id,cycles
+  budget { rows 60; depth 1; deadline 2s; cost 1500; offset 10000; cursor }
+ }
+ aggregate specimenCount: Int {
+  source Specimen
+  sourceAccess countVisible(actor)
+  groupKey instrument
+  callerFilter none
+  rowOutput none
+  release count public
+ }
+ aggregate totalInGrade: Int {
+  input { grade: Grade }
+  source Instrument
+  sourceAccess supervisorOnly(actor)
+  where category = input.grade
+  callerFilter none
+  rowOutput none
+  release count
+ }
+ aggregate inventoryCount: Int {
+  source Instrument
+  sourceAccess countVisible(actor)
+  callerFilter read
+  rowOutput none
+  release count
+ }
+ aggregate recentCount: Int {
+  input { start: Time; finish: Time }
+  source Instrument
+  sourceAccess supervisorOnly(actor)
+  where registered >= input.start and registered < input.finish
+  callerFilter none
+  rowOutput none
+  release count
+ }
+ expose aggregate totalInGrade
+ expose aggregate inventoryCount
+ expose aggregate recentCount
+ extension read calibrationSheet {
+  input { instrument: Instrument.Id; category: Grade; query: Text; page: Int(1..1000); size: Int(1..80) }
+  output { sheet: Text; drift: Int(-500..500)?; cycles: Int(0..900000); verified: Bool }
+  access mongo.neutral_calibration, redis "neutral-lab:cache:*"
+  effect none
+  deadline 8s
+  implementation "private_lab.calibration_sheet"
+ }
+}
+
+resource Specimen {
+ fields { id: Uuid; instrument: Instrument; technician: Technician?; caption: Text(1..300); detail: Text(1..120)?; duration: Int(0..10000)?; accepted: Bool?; captured: Time default database }
+ rows read when technician = actor or supervisor(actor)
+ expose create { fields id,instrument,technician,caption,detail,duration,accepted,captured; allow technician = actor or supervisor(actor) }
+ transition revise { from true; allow technician = actor; patch caption,detail }
+ expose apply revise { target id; bulk maxRows 2 }
+ expose read {
+  select id,instrument,technician,caption,detail,duration,accepted,captured
+  refIds instrument,technician
+  filter id.eq,instrument.eq,instrument.in,technician.eq,caption.contains,caption.like,accepted.eq
+  sort captured,id
+  traverse instrument { select id,label }
+  traverse technician { select id,name }
+  budget { rows 40; depth 2; deadline 2s; cost 1800; offset 10000 }
+ }
+ extension write submitBatch {
+  input { technician: Technician.Id; report: Text(3..600) }
+  output { scheduled: Int(1..30) }
+  access create.Specimen
+  effect db
+  deadline 7s
+  implementation "private_lab.submit_batch"
+ }
+}
+
+resource CalibrationLedger {
+ fields { id: Technician; total: Int default database; revision: Int default database; lastSample: Time?; note: Text(0..80)? }
+ rows read when id = actor
+ expose create { fields id; allow id = actor }
+ transition reconcile { from true; allow id = actor; patch total,lastSample,note; expect revision; to revision = this.revision + 1 }
+ expose apply reconcile { target id; bulk maxRows 1; internal }
+ expose read { select id,total,revision,lastSample,note; filter id.eq; budget { rows 1; depth 1; deadline 1s; cost 100 } }
+}
+
+resource ArchiveIndex {
+ fields { id: Technician; status: Text(1..100); payload: Json; total: Int; generated: Time; expires: Time }
+ rows read when id = actor
+ expose read { select id,status,payload,total,generated,expires; filter id.eq; budget { rows 1; depth 1; deadline 1s; cost 100 } }
+}
+
+operation job refreshInstrumentIndex {
+ input { }
+ output { indexed: Int(0..5000); stale: Int(0..500) }
+ allow supervisor(actor)
+ access read.Instrument, mongo.neutral_instrument_index, redis "neutral-lab:index:*"
+ effect managed
+ deadline 180s
+ implementation "private_lab.refresh_index"
+}
+operation job importObservations {
+ input { }
+ output { imported: Int(0..900); rejected: Int(0..900) }
+ allow supervisor(actor)
+ access read.Instrument, create.Specimen, http.neutral_measurement_feed, mongo.neutral_observations
+ effect managed
+ deadline 240s
+ implementation "private_lab.import_observations"
+}
+operation job reconcileBatch {
+ input { instrument: Instrument.Id; operator: Technician.Id; category: Grade; label: Text(2..120); duration: Int(1..9000) }
+ output { specimen: Specimen.Id; note: Text; processed: Int(0..300) }
+ allow supervisor(actor)
+ access read.Specimen, create.Specimen, Instrument.calibrate, mongo.neutral_observations
+ effect managed
+ deadline 60s
+ implementation "private_lab.reconcile_batch"
+}
