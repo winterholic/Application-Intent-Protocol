@@ -1,0 +1,20 @@
+resource Member { fields { id: Id } }
+actor Member
+operation job charge {
+  input {}
+  output { status: Int; attempt: Int }
+  allow actor != null
+  access http.crm
+  effect managed
+  deadline 10s
+  implementation "retry.charge"
+}
+operation job chargeCatch {
+  input {}
+  output { code: Text; attempt: Int }
+  allow actor != null
+  access http.crm
+  effect managed
+  deadline 10s
+  implementation "retry.chargeCatch"
+}

@@ -14,6 +14,7 @@ mod file_scan_config;
 mod idp_config;
 mod principal_links;
 mod infrastructure;
+mod integration_retry;
 mod oauth_cli;
 mod objects_cli;
 mod outbox_status;
@@ -1403,6 +1404,11 @@ pub struct IntegrationConfig {
     /// The same limit counted separately for each principal (a job's owner) that triggers calls to this endpoint.
     #[serde(default)]
     pub principal_rate_limit: Option<OutboundRateLimitConfig>,
+    /// Provider statuses a durable job retries (D-8b): a listed answer is journaled as a retryable failure instead of a success, and
+    /// the job attempt is retried by the job policy. Opt-in; omitted keeps every status a normal answer. PostgreSQL only. Not part
+    /// of the integration fingerprint.
+    #[serde(default)]
+    pub retry: Option<integration_retry::IntegrationRetryConfig>,
     #[serde(default)]
     pub oauth2: Option<OAuthClientCredentialsConfig>,
     /// Calls this endpoint with the calling user's own OAuth token for the named `user_oauth` provider (HTTP-06). A call without
@@ -2011,6 +2017,14 @@ fn integration_shape_problem(item: &IntegrationConfig) -> Option<String> {
             return Some(problem);
         }
     }
+    if let Some(retry) = &item.retry {
+        if let Some(problem) = retry.problem(name) {
+            return Some(problem);
+        }
+        if item.stream.is_some() {
+            return Some(format!("'{name}': stream endpoint는 retry를 쓸 수 없음"));
+        }
+    }
     if let Some(oauth) = &item.oauth2 {
         if !valid_env_name(&oauth.client_id_env) || !valid_env_name(&oauth.client_secret_env) {
             return Some(format!("'{name}': oauth2.client_id_env·client_secret_env는 대문자·숫자·'_'로 된 환경 변수 이름이어야 함"));
@@ -2278,6 +2292,13 @@ async fn build_broker_with_webhooks(
     let broker = broker
         .with_egress_limits(limits)
         .map_err(|_| error("INTEGRATION_CONFIG", "외부 연동 설정 검증 실패: rate_limit·principal_rate_limit 값이 올바르지 않음"))?;
+    let status_retry = configs
+        .iter()
+        .filter_map(|config| config.retry.as_ref().and_then(|retry| retry.rule()).map(|rule| (config.name.clone(), rule)))
+        .collect::<Vec<_>>();
+    let broker = broker
+        .with_status_retry(status_retry)
+        .map_err(|_| error("INTEGRATION_CONFIG", "외부 연동 설정 검증 실패: retry는 고정 endpoint에만 쓸 수 있고 statuses가 올바라야 함"))?;
     let user_endpoints =
         configs.iter().filter_map(|config| config.user_oauth.clone().map(|provider| (config.name.clone(), provider))).collect::<Vec<_>>();
     let broker = broker.with_user_oauth(user_endpoints).map_err(|_| {
@@ -4683,6 +4704,7 @@ mod managed_config_tests {
             circuit_breaker: None,
             rate_limit: None,
             principal_rate_limit: None,
+            retry: None,
             oauth2: None,
             user_oauth: None,
             query_params: Vec::new(),
@@ -4754,6 +4776,7 @@ mod managed_config_tests {
             circuit_breaker: None,
             rate_limit: None,
             principal_rate_limit: None,
+            retry: None,
             oauth2: None,
             user_oauth: None,
             query_params: Vec::new(),
@@ -4820,6 +4843,7 @@ mod managed_config_tests {
             circuit_breaker: None,
             rate_limit: None,
             principal_rate_limit: None,
+            retry: None,
             oauth2: None,
             user_oauth: None,
             query_params: Vec::new(),

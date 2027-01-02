@@ -62,6 +62,15 @@ impl BackoffPolicy {
         value
     }
 
+    /// A provider's `Retry-After` (D-8b) never shortens the wait of the policy. When it is longer than this attempt's worst-case
+    /// backoff it becomes the explicit wait of `retry_timing` (so the run deadline grows by the excess exactly as for
+    /// `retryLater`). When it is not, a deterministic backoff already waits at least as long and stays as it is; a full-jitter draw
+    /// could land below the provider's request, so the hint is used then. `None` keeps the ordinary backoff. The hint is already
+    /// cut to the integration's own ceiling; zero means "no preference".
+    pub fn raise_to_hint(self, attempt: i32, hint_ms: i64) -> Option<i64> {
+        (hint_ms > 0 && (hint_ms > self.wait_cap_ms(attempt) || self.jitter == Jitter::Full)).then_some(hint_ms)
+    }
+
     /// Explicit worker delay keeps existing clamp/precedence, including
     /// the existing permitted excess over the configured non-jittered wait.
     /// Ordinary backoff never extends an already accepted run deadline.
@@ -121,6 +130,28 @@ mod tests {
         assert_eq!(explicit.explicit_extension_ms, 60_000);
         assert_eq!(fast.retry_timing(1, Some(-1)).unwrap().explicit_ms, Some(1000));
         assert_eq!(slow.retry_timing(1, Some(i64::MAX)).unwrap().explicit_ms, Some(3_600_000));
+    }
+
+    #[test]
+    fn a_provider_hint_never_shortens_the_wait() {
+        let default = BackoffPolicy::default();
+        // Attempt 1 waits 1 s, attempt 3 waits 4 s, attempt 9 is capped at 30 s.
+        assert_eq!(default.raise_to_hint(1, 5_000), Some(5_000));
+        assert_eq!(default.raise_to_hint(1, 1_000), None);
+        assert_eq!(default.raise_to_hint(3, 3_000), None);
+        assert_eq!(default.raise_to_hint(9, 30_000), None);
+        assert_eq!(default.raise_to_hint(9, 120_000), Some(120_000));
+        assert_eq!(default.raise_to_hint(1, 0), None);
+        // A full-jitter draw can be shorter than the provider asked, so the provider's value is used.
+        let jittered = BackoffPolicy::new(1_000, 8_000, 2, Jitter::Full).unwrap();
+        assert_eq!(jittered.raise_to_hint(1, 900), Some(900));
+        assert_eq!(jittered.raise_to_hint(1, 9_000), Some(9_000));
+        assert_eq!(jittered.raise_to_hint(1, 0), None);
+        // A raised wait goes through the explicit path, so the deadline grows by its excess over the worst-case backoff.
+        let timing = jittered.retry_timing(2, jittered.raise_to_hint(2, 20_000)).unwrap();
+        assert_eq!((timing.explicit_ms, timing.explicit_extension_ms), (Some(20_000), 18_000));
+        let inside = jittered.retry_timing(2, jittered.raise_to_hint(2, 1_500)).unwrap();
+        assert_eq!((inside.explicit_ms, inside.explicit_extension_ms), (Some(1_500), 0));
     }
 
     #[test]

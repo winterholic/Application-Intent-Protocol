@@ -316,6 +316,57 @@ async fn the_built_in_account_provider_is_refused_on_mysql_and_accepted_on_postg
     assert_eq!(report["effectiveConfig"]["fields"]["accounts.signup"]["value"], "closed", "{report}");
 }
 
+/// D-8b: `workers.integrations[].retry` is a PostgreSQL feature. MySQL refuses it with its own code instead of starting with the key
+/// silently ignored, and a status outside the documented set is refused by the preflight and by `serve` with the same code.
+#[tokio::test]
+async fn integration_status_retry_is_refused_on_mysql_and_bad_statuses_by_preflight_and_serve_alike() {
+    let fx = Fixture::new();
+    let definition = fx.definition("http.aip", HTTP_JOB);
+    std::fs::write(fx.path("mapping.json"), json!({"schema":"business","tables":{"Item":{"table":"item","columns":{"id":"id"}}}}).to_string())
+        .unwrap();
+    let workers = |retry: Value| {
+        let mut integration = json!({"name":"billing","url":"http://127.0.0.1:9/charge","method":"POST","timeout_ms":1000,
+            "max_request_bytes":1024,"max_response_bytes":1024,"allow_loopback":true});
+        if !retry.is_null() {
+            integration["retry"] = retry;
+        }
+        json!({"directory":"extensions","language":"node","integrations":[integration]})
+    };
+    let retry = json!({"statuses":[429,503],"honor_retry_after":true});
+
+    let mysql = fx.config(
+        "mysql-retry.json",
+        json!({"database_adapter":"mysql","database_url_env":"AIP_PF_MYSQL","external_mapping":"mapping.json","workers":workers(retry.clone())}),
+    );
+    let (code, report) = fx.preflight(&definition, &["--config", mysql.to_str().unwrap()]);
+    assert_eq!(code, 1, "{report}");
+    assert!(codes(&report).contains(&"INTEGRATION_RETRY_UNSUPPORTED".to_owned()), "{report}");
+    assert_eq!(feature(&report, "config.integration_retry")["adapterSupported"], false, "{report}");
+    // The same file without `retry` is not refused for it: nothing else about the file is the cause.
+    let plain = fx.config(
+        "mysql-plain.json",
+        json!({"database_adapter":"mysql","database_url_env":"AIP_PF_MYSQL","external_mapping":"mapping.json","workers":workers(Value::Null)}),
+    );
+    let (_, report) = fx.preflight(&definition, &["--config", plain.to_str().unwrap()]);
+    assert!(!codes(&report).contains(&"INTEGRATION_RETRY_UNSUPPORTED".to_owned()), "{report}");
+
+    let pg = fx.config("pg-retry.json", json!({"workers":workers(retry)}));
+    let (_, report) = fx.preflight(&definition, &["--config", pg.to_str().unwrap()]);
+    assert!(!codes(&report).contains(&"INTEGRATION_RETRY_UNSUPPORTED".to_owned()), "{report}");
+    assert!(!codes(&report).contains(&"INTEGRATION_CONFIG".to_owned()), "{report}");
+    assert_eq!(feature(&report, "config.integration_retry")["adapterSupported"], true, "{report}");
+
+    for bad in [json!({"statuses":[200]}), json!({"statuses":[429,429]}), json!({"statuses":[]}), json!({"statuses":[404]})] {
+        let config = fx.config("pg-bad-retry.json", json!({"workers":workers(bad.clone())}));
+        let (code, report) = fx.preflight(&definition, &["--config", config.to_str().unwrap()]);
+        assert_eq!(code, 1, "{bad}: {report}");
+        assert!(codes(&report).contains(&"INTEGRATION_CONFIG".to_owned()), "{bad}: {report}");
+        let refusal = fx.serve_refusal(&definition, &config).await.expect("serve refuses the same file");
+        assert_eq!(refusal["code"], "INTEGRATION_CONFIG", "{bad}: {refusal}");
+        assert!(refusal["message"].as_str().unwrap().contains("retry.statuses"), "{bad}: {refusal}");
+    }
+}
+
 /// The public CLI and both built adapters must use the same auth admission before opening a DB or JWKS.
 #[tokio::test]
 async fn auth_shape_preflight_matches_serve_without_provider_or_database_io() {

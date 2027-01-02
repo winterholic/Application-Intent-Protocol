@@ -437,6 +437,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     opt_section("workers.integrations[].circuit_breaker").keys(&["failure_threshold!", "open_ms!"]),
     opt_section("workers.integrations[].rate_limit").keys(&["limit!", "window_ms!", "burst?", "burst_window_ms?"]),
     opt_section("workers.integrations[].principal_rate_limit").keys(&["limit!", "window_ms!", "burst?", "burst_window_ms?"]),
+    opt_section("workers.integrations[].retry").keys(&["statuses!", "honor_retry_after"]),
     opt_section("workers.integrations[].oauth2").keys(&["token_url!", "client_id_env!", "client_secret_env!", "scope?", "auth_method"]),
     opt_section("workers.integrations[].status_lookup").keys(&[
         "endpoint!",

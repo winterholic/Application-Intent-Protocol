@@ -17,12 +17,14 @@ pub const MAX_RETRY_AFTER_SECONDS: u64 = 3600;
 // v2: the fingerprint names hosts, not the addresses they currently resolve to (periodic DNS refresh changes those).
 mod model;
 mod policy;
+mod status_retry;
 mod stream;
 pub use model::{
     DEFAULT_ACCOUNTING_WINDOW, FrameMeaning, FrameProblem, MAX_BUDGET_WINDOW, MAX_MODEL_INPUT_BYTES, MAX_MODEL_MESSAGES, MAX_MODEL_OUTPUT_TOKENS,
     MIN_BUDGET_WINDOW, ModelBudget, ModelCall, ModelConfig, ModelProtocol, RequestProblem, read_frame,
 };
 pub use policy::{EndpointLimits, StreamLimits, query_policy_problem, valid_endpoint_method, valid_endpoint_name};
+pub use status_retry::{MAX_HONORED_RETRY_AFTER, RETRYABLE_STATUSES, StatusRetry};
 pub use stream::{MAX_STREAM_BYTES, MAX_STREAM_FRAMES, MAX_STREAM_TIMEOUT, StreamEndpointConfig, StreamFormat, StreamResponse};
 
 const BROKER_ABI: &str = "aip-http-broker-v2";
@@ -58,6 +60,13 @@ pub enum Error {
     /// The endpoint acts with the calling user's own OAuth link (HTTP-06) and the caller has none, or the provider no longer
     /// honors it. Nothing was sent, and no other credential is substituted; the user has to link the provider again.
     UserAuthorizationRequired,
+    /// The provider answered with a status the endpoint declares retryable (`StatusRetry`). Only `call_durable` returns it, and
+    /// only for an endpoint that opted in. The answer arrived, so this is certain (unlike a lost response); a durable caller can
+    /// send the call again under the same provider key. `retry_after_ms` is the provider's `Retry-After`, when honoured.
+    RetryStatus {
+        status: u16,
+        retry_after_ms: Option<u64>,
+    },
 }
 
 const DNS_TIMEOUT: Duration = Duration::from_secs(2);
@@ -357,6 +366,9 @@ pub struct Broker {
     user_oauth: std::sync::OnceLock<Arc<crate::user_oauth::UserOAuth>>,
     /// An operator command that sends one call by hand does not consume or consult the shared counters.
     egress_bypass: std::sync::atomic::AtomicBool,
+    /// Endpoints that turn a declared provider status into a retryable durable failure (D-8b). Not part of the fingerprint: like
+    /// the circuit breaker it changes what happens after an answer, not what a call means.
+    status_retry: HashMap<String, StatusRetry>,
     refresh_tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
@@ -452,8 +464,20 @@ impl Broker {
             user_endpoints: HashMap::new(),
             user_oauth: std::sync::OnceLock::new(),
             egress_bypass: std::sync::atomic::AtomicBool::new(false),
+            status_retry: HashMap::new(),
             refresh_tasks: Mutex::new(Vec::new()),
         })
+    }
+
+    /// Declares which provider statuses a durable effect retries (D-8b). Only fixed endpoints can take part: a streaming endpoint,
+    /// a webhook sender or an unknown name is a configuration error, as is a name given twice.
+    pub fn with_status_retry(mut self, rules: Vec<(String, StatusRetry)>) -> Result<Self, Error> {
+        for (name, rule) in rules {
+            if !self.endpoints.contains_key(&name) || self.status_retry.insert(name, rule).is_some() {
+                return Err(Error::InvalidConfiguration);
+            }
+        }
+        Ok(self)
     }
 
     /// Declares the outbound rate limits of fixed and streaming endpoints. A name that is neither (including a webhook sender,
@@ -468,6 +492,11 @@ impl Broker {
             }
         }
         Ok(self)
+    }
+
+    /// Whether `name` declares `StatusRetry` (for tests and operator reports; a call reads the rule itself).
+    pub fn has_status_retry(&self, name: &str) -> bool {
+        self.status_retry.contains_key(name)
     }
 
     /// Reads the named endpoints' secrets from live sources instead of the values baked in at build time, so a rotated secret
@@ -708,6 +737,25 @@ impl Broker {
     /// Like `call_with_key`, naming the principal (a job's owner) the call is made for. The principal selects the
     /// per-principal outbound rate bucket; without one the call counts in the shared system bucket.
     pub async fn call_as(&self, name: &str, input: &Value, key: Option<&str>, principal: Option<&str>) -> Result<IntegrationResponse, Error> {
+        self.send(name, input, key, principal).await.map(|(response, _)| response)
+    }
+
+    /// `call_as` for a durable job effect. An endpoint that declared `StatusRetry` answers a matching provider status with
+    /// `Error::RetryStatus` (carrying the honoured `Retry-After`) instead of the response; every other endpoint and status is
+    /// exactly `call_as`.
+    pub async fn call_durable(&self, name: &str, input: &Value, key: Option<&str>, principal: Option<&str>) -> Result<IntegrationResponse, Error> {
+        let (response, date_seconds) = self.send(name, input, key, principal).await?;
+        match self.status_retry.get(name) {
+            Some(rule) if rule.matches(response.status) => {
+                Err(Error::RetryStatus { status: response.status, retry_after_ms: rule.wait_hint_ms(response.retry_after_seconds, date_seconds) })
+            }
+            _ => Ok(response),
+        }
+    }
+
+    /// The response and, when `Retry-After` was an HTTP-date, the seconds from now until it (`IntegrationResponse` keeps only the
+    /// delta-seconds form, which its callers already rely on).
+    async fn send(&self, name: &str, input: &Value, key: Option<&str>, principal: Option<&str>) -> Result<(IntegrationResponse, Option<u64>), Error> {
         let endpoint = self.endpoints.get(name).ok_or(Error::UnknownEndpoint)?;
         // The address set is chosen once per call; a refresh during the call affects only later calls.
         let client = endpoint.pinned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).client.clone();
@@ -769,9 +817,10 @@ impl Broker {
                 oauth.invalidate(token);
             }
             let retry_after_seconds = retry_after_hint(response.headers());
+            let date_seconds = retry_after_date_hint(response.headers());
             let body = read_bounded(response, endpoint.max_response_bytes).await?;
             let value = if body.is_empty() { Value::Null } else { serde_json::from_slice(&body).map_err(|_| Error::InvalidJsonResponse)? };
-            Ok(IntegrationResponse { status: status.as_u16(), body: value, retry_after_seconds })
+            Ok((IntegrationResponse { status: status.as_u16(), body: value, retry_after_seconds }, date_seconds))
         }
         .await;
         if let Some(admission) = admission {
@@ -1379,6 +1428,17 @@ fn retry_after_hint(headers: &reqwest::header::HeaderMap) -> Option<u64> {
         return None;
     }
     parse_retry_after(value)
+}
+
+/// The HTTP-date form of a singleton `Retry-After`, as seconds from now. Separate from `retry_after_hint`, which has always
+/// answered `None` for a date and must keep doing so for callers that never opted in.
+fn retry_after_date_hint(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    let mut values = headers.get_all(RETRY_AFTER).iter();
+    let value = values.next()?;
+    if values.next().is_some() {
+        return None;
+    }
+    status_retry::seconds_until_http_date(value.to_str().ok()?, std::time::SystemTime::now())
 }
 
 fn parse_retry_after(value: &HeaderValue) -> Option<u64> {

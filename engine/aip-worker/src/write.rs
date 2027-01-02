@@ -64,6 +64,10 @@ pub(crate) struct Poison {
     pub(crate) detail: String,
     /// BIZ-03: the declared `appCode` and text when the refused call was a declarative refusal (`WIRE.RULE_REFUSED`).
     pub(crate) refusal: Option<(String, String)>,
+    /// D-8b: the message of the latest refused call when it was a durable `http` effect answered with a status its integration declared
+    /// retryable (`WIRE.INTEGRATION_RETRY_STATUS`). Lets `retry_status_passed_on` tell that answer from the same code coming back
+    /// out of a nested `ctx.jobs` step, whose own journal is terminal.
+    pub(crate) retry_status: Option<String>,
 }
 
 impl Poison {
@@ -71,11 +75,16 @@ impl Poison {
     /// lets an error end the call ends it with the error of its last refused call.
     pub(crate) fn note(slot: &mut Option<Poison>, message: &Value, error: &Reject) {
         let refusal = declared_refusal(error);
-        let poison =
-            slot.get_or_insert_with(|| Poison { cause: ctx_cause(op_label(message), error), detail: clip_detail(&error.msg), refusal: None });
+        let poison = slot.get_or_insert_with(|| Poison {
+            cause: ctx_cause(op_label(message), error),
+            detail: clip_detail(&error.msg),
+            refusal: None,
+            retry_status: None,
+        });
         if refusal.is_some() {
             poison.refusal = refusal;
         }
+        poison.retry_status = (message["op"] == "http" && error.code == RETRY_STATUS_CODE).then(|| error.msg.clone());
     }
 }
 
@@ -103,6 +112,17 @@ pub(crate) fn error_frame(error: &Reject) -> Value {
 pub(crate) fn refusal_passed_on(poison: Option<&Poison>, ended_with: &Value) -> Option<Reject> {
     let (app_code, message) = poison?.refusal.as_ref()?;
     (ended_with["code"].as_str() == Some("WIRE.RULE_REFUSED")).then(|| Reject { code: "WIRE.EXTENSION_REJECTED", msg: tagged(app_code, message) })
+}
+
+/// A durable `http` effect was answered with a status its integration declared retryable (D-8b).
+pub(crate) const RETRY_STATUS_CODE: &str = "WIRE.INTEGRATION_RETRY_STATUS";
+
+/// The extension let the retryable provider answer of its own `ctx.http.call` end the attempt uncaught (the worker reports the code
+/// of the refused call): the job attempt fails with that code, and the provider's wait rides in the message like `retryLater`'s.
+/// An extension that caught it and went on, or that raised something else, keeps the ordinary outcome.
+pub(crate) fn retry_status_passed_on(poison: Option<&Poison>, ended_with: &Value) -> Option<Reject> {
+    let msg = poison?.retry_status.as_ref()?;
+    (ended_with["code"].as_str() == Some(RETRY_STATUS_CODE)).then(|| Reject { code: RETRY_STATUS_CODE, msg: msg.clone() })
 }
 
 pub(crate) fn op_label(message: &Value) -> &'static str {

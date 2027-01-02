@@ -29,7 +29,7 @@ mod grant_tests;
 mod value_tests;
 #[cfg(test)]
 mod stable_key_tests {
-    use super::{rej, requires_stable_key, retry_after_ms, Reject, RETRY_AFTER_KEY, RETRY_LATER_MESSAGE};
+    use super::{rej, requires_stable_key, retry_after_ms, retry_status_message, retry_status_wait_ms, Reject, RETRY_AFTER_KEY, RETRY_LATER_MESSAGE};
     use serde_json::json;
 
     #[test]
@@ -109,6 +109,43 @@ mod stable_key_tests {
         assert_eq!(retry_after_ms(&ask("WIRE.EXTENSION_ERROR", "afterMs=9")), None);
         assert_eq!(retry_after_ms(&ask("WIRE.RETRY_LATER", "afterMs=-1")), None);
     }
+
+    #[test]
+    fn the_provider_wait_of_a_retryable_answer_is_a_hint_read_back_only_from_its_own_code() {
+        let ask = |code: &'static str, msg: String| Reject { code, msg };
+        let code = "WIRE.INTEGRATION_RETRY_STATUS";
+        assert_eq!(retry_status_wait_ms(&ask(code, retry_status_message(Some(7_000)))), Some(7_000));
+        assert_eq!(retry_status_wait_ms(&ask(code, retry_status_message(None))), None);
+        // It is neither a `retryLater` request nor readable from another code, so the two waits cannot be confused.
+        assert_eq!(retry_after_ms(&ask(code, retry_status_message(Some(7_000)))), None);
+        assert_eq!(retry_status_wait_ms(&ask("WIRE.RETRY_LATER", retry_status_message(Some(7_000)))), None);
+        assert_eq!(retry_status_wait_ms(&ask(code, "afterMs=-1".into())), None);
+    }
+
+    #[test]
+    fn only_a_provider_answer_of_the_extensions_own_http_call_passes_as_a_job_retry() {
+        use super::write::{retry_status_passed_on, Poison};
+        let refused = |op: &str, code: &'static str, msg: &str| {
+            let mut poison = None;
+            Poison::note(&mut poison, &json!({"op":op}), &Reject { code, msg: msg.to_owned() });
+            poison
+        };
+        let code = "WIRE.INTEGRATION_RETRY_STATUS";
+        let hint = retry_status_message(Some(4_000));
+        let ended = json!({"code":code});
+        // The uncaught error of the extension's own `ctx.http.call` keeps its code and the provider's wait.
+        let poison = refused("http", code, &hint);
+        let passed = retry_status_passed_on(poison.as_ref(), &ended).unwrap();
+        assert_eq!((passed.code, retry_status_wait_ms(&passed)), (code, Some(4_000)));
+        // The same code out of a nested job step (its journal is terminal) or any other ctx call is not a retry.
+        assert!(retry_status_passed_on(refused("jobs", code, &hint).as_ref(), &ended).is_none());
+        // Nothing refused, a different refusal after it, or an extension that ended with another error: the ordinary outcome.
+        assert!(retry_status_passed_on(None, &ended).is_none());
+        let mut later = refused("http", code, &hint);
+        Poison::note(&mut later, &json!({"op":"http"}), &Reject { code: "WIRE.DELIVERY_FAILED", msg: String::new() });
+        assert!(retry_status_passed_on(later.as_ref(), &ended).is_none());
+        assert!(retry_status_passed_on(poison.as_ref(), &json!({"code":"WIRE.EXTENSION_ERROR"})).is_none());
+    }
 }
 
 use framing::BoundedLines;
@@ -187,10 +224,29 @@ pub const EXTENSION_ABI: u32 = 1;
 
 const RETRY_LATER_MESSAGE: &str = "확장이 job 재시도를 요청함";
 const RETRY_AFTER_KEY: &str = "afterMs=";
+const RETRY_STATUS_MESSAGE: &str = "공급자가 재시도 가능한 상태로 응답함";
 
 /// The wait an extension asked for with `ctx.retryLater(reason, {afterMs})`, in milliseconds, when this rejection is its request.
 pub fn retry_after_ms(reject: &Reject) -> Option<i64> {
     if reject.code != "WIRE.RETRY_LATER" {
+        return None;
+    }
+    reject.msg.split_once(RETRY_AFTER_KEY).and_then(|(_, value)| value.parse::<u64>().ok()).and_then(|value| i64::try_from(value).ok())
+}
+
+/// The message of a job attempt that ended with the provider's retryable answer (`WIRE.INTEGRATION_RETRY_STATUS`): the honoured
+/// `Retry-After` in milliseconds when the integration has one.
+pub fn retry_status_message(wait_ms: Option<u64>) -> String {
+    match wait_ms {
+        Some(wait_ms) => format!("{RETRY_STATUS_MESSAGE}; {RETRY_AFTER_KEY}{wait_ms}"),
+        None => RETRY_STATUS_MESSAGE.to_owned(),
+    }
+}
+
+/// The provider's wait of an attempt that ended with `WIRE.INTEGRATION_RETRY_STATUS`. Unlike `retry_after_ms` it is a hint that can
+/// only raise the configured backoff, so the caller composes it with the job policy.
+pub fn retry_status_wait_ms(reject: &Reject) -> Option<i64> {
+    if reject.code != write::RETRY_STATUS_CODE {
         return None;
     }
     reject.msg.split_once(RETRY_AFTER_KEY).and_then(|(_, value)| value.parse::<u64>().ok()).and_then(|value| i64::try_from(value).ok())
@@ -975,6 +1031,12 @@ async fn invoke_contract(
                     // BIZ-03: a declarative refusal of the extension's own ctx call that it let end the call.
                     if let Some(refusal) = write::refusal_passed_on(poison.as_ref(), e) {
                         break Err(refusal);
+                    }
+                    // D-8b: only a durable job has a retry to give the provider's answer.
+                    if job_host.is_some() {
+                        if let Some(retry) = write::retry_status_passed_on(poison.as_ref(), e) {
+                            break Err(retry);
+                        }
                     }
                     // Only a durable job can be retried, so only there does the explicit request keep its code.
                     if job_host.is_some() && e["code"] == "WIRE.RETRY_LATER" {

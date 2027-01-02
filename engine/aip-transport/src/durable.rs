@@ -217,10 +217,11 @@ fn backoff(rt: &Runtime, operation: &str) -> aip_execution::job_backoff::Backoff
 }
 
 /// Infrastructure failures always retry. Extension failures retry only when the extension asked for it
-/// (`WIRE.RETRY_LATER`) or the operator opted the job into retrying uncaught errors. Contract, permission,
+/// (`WIRE.RETRY_LATER`), the provider answered with a status the integration declared retryable
+/// (`WIRE.INTEGRATION_RETRY_STATUS`, D-8b, produced only for an integration that opted in) or the operator opted the job into retrying uncaught errors. Contract, permission,
 /// cost and uncertain-effect errors never retry because another attempt would not change them.
 fn retryable(rt: &Runtime, operation: &str, code: &str) -> bool {
-    matches!(code, "WIRE.WORKER_FAILED" | "WIRE.DB_UNAVAILABLE" | "WIRE.RETRY_LATER")
+    matches!(code, "WIRE.WORKER_FAILED" | "WIRE.DB_UNAVAILABLE" | "WIRE.RETRY_LATER" | "WIRE.INTEGRATION_RETRY_STATUS")
         || (code == "WIRE.EXTENSION_ERROR" && policy(rt, operation).retry_uncaught)
 }
 
@@ -1931,6 +1932,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         nested_authorizations: Vec::new(),
         effect_span_id: String::new(),
         refusal: Default::default(),
+        retry_wait_ms: Default::default(),
     };
     // The wait `ctx.retryLater(reason, {afterMs})` asked for; the store bounds it.
     let mut retry_after_ms: Option<i64> = None;
@@ -1939,7 +1941,10 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
     let result = {
         let future = crate::relational_jobs::within_attempt_deadline(attempt_deadline, async {
             spike_v4_worker::invoke_job(&mut worker, &facts, &lease.operation, &lease.input, &caller, wire, &mut host).await.map_err(|e| {
-                retry_after_ms = spike_v4_worker::retry_after_ms(&e);
+                // `retryLater(afterMs)` replaces the backoff; a provider's Retry-After only raises it (D-8b).
+                retry_after_ms = spike_v4_worker::retry_after_ms(&e).or_else(|| {
+                    spike_v4_worker::retry_status_wait_ms(&e).and_then(|hint| backoff(&rt, &lease.operation).raise_to_hint(lease.attempt, hint))
+                });
                 rejection = spike_v4_worker::job_rejection(&e).map(|(app_code, message)| aip_execution::Rejection { app_code, message });
                 e.code
             })
@@ -2437,6 +2442,9 @@ struct Host {
     /// BIZ-03: the declared `appCode` and text of the last `WIRE.RULE_REFUSED` of a `ctx.apply`. Codes are `&'static str`, so the
     /// text waits here until `call` builds the `Reject` the worker reads.
     refusal: std::sync::Mutex<Option<(String, String)>>,
+    /// D-8b: the provider `Retry-After` (milliseconds, already cut to the integration's ceiling) of the last declared-status answer,
+    /// until `call` puts it into the `Reject` the worker reads.
+    retry_wait_ms: std::sync::Mutex<Option<u64>>,
 }
 impl spike_v4_worker::JobHost for Host {
     fn call<'a>(
@@ -2459,6 +2467,10 @@ impl spike_v4_worker::JobHost for Host {
                 let declared = (code == crate::rule_refusal::CODE).then(|| self.refusal.lock().ok().and_then(|mut slot| slot.take())).flatten();
                 match declared {
                     Some((app_code, message)) => Reject { code, msg: spike_v3_write::refusal::tagged(&app_code, &message) },
+                    None if code == crate::relational_jobs::RETRY_STATUS_CODE => {
+                        let wait = self.retry_wait_ms.lock().ok().and_then(|mut slot| slot.take());
+                        Reject { code, msg: spike_v4_worker::retry_status_message(wait) }
+                    }
                     None => Reject { code, msg: "managed capability 호출 거부".into() },
                 }
             })
@@ -2520,6 +2532,7 @@ pub(crate) fn retryable_http_journal_result(result: &Value, webhook: bool, query
             | "WIRE.USER_AUTHORIZATION_REQUIRED"
             | "WIRE.INTEGRATION_RATE_LIMITED"
             | "WIRE.INTEGRATION_LIMIT_UNAVAILABLE"
+            | "WIRE.INTEGRATION_RETRY_STATUS"
     ) || webhook && matches!(code, "WIRE.DESTINATION_REJECTED" | "WIRE.BAD_VALUE")
         || query && code == "WIRE.BAD_VALUE";
     allowed && *result == json!({"code":code,"retryableHttp":true})
@@ -2914,10 +2927,12 @@ impl Host {
                     crate::relational_jobs::webhook_effect_outcome(broker.deliver_webhook(name, url, &input["input"], &id).await, &id)
                 } else {
                     let key = crate::relational_jobs::job_http_provider_key(&self.lease.run_id.to_string(), &effect_key);
-                    crate::relational_jobs::http_effect_outcome(
-                        broker.call_as(name, &input["input"], Some(&key), Some(&self.lease.owner)).await,
-                        query,
-                    )
+                    let sent = broker.call_durable(name, &input["input"], Some(&key), Some(&self.lease.owner)).await;
+                    if let Err(aip_execution::integrations::Error::RetryStatus { retry_after_ms: Some(wait), .. }) = &sent {
+                        // Reaches the job's retry timing through `Host::call`; the journal keeps only the marker.
+                        self.keep_retry_wait(*wait);
+                    }
+                    crate::relational_jobs::http_effect_outcome(sent, query)
                 };
                 if let Some(otlp) = &self.rt.infrastructure.otlp_exporter {
                     // An unknown outcome is reported with the same code the effect span will carry.
@@ -3020,6 +3035,7 @@ impl Host {
                     nested_authorizations,
                     effect_span_id: String::new(),
                     refusal: Default::default(),
+                    retry_wait_ms: Default::default(),
                 };
                 let parent = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
                 let child_trace = parent.child(crate::otlp::random_span_id());
@@ -3139,6 +3155,12 @@ impl Host {
 }
 
 impl Host {
+    fn keep_retry_wait(&self, wait_ms: u64) {
+        if let Ok(mut slot) = self.retry_wait_ms.lock() {
+            *slot = Some(wait_ms);
+        }
+    }
+
     fn keep_refusal(&self, app_code: &str, message: &str) {
         if let Ok(mut slot) = self.refusal.lock() {
             *slot = Some((app_code.to_owned(), message.to_owned()));
@@ -3852,6 +3874,7 @@ mod safety_tests {
             "WIRE.INTEGRATION_AUTH_FAILED",
             "WIRE.INTEGRATION_RATE_LIMITED",
             "WIRE.INTEGRATION_LIMIT_UNAVAILABLE",
+            "WIRE.INTEGRATION_RETRY_STATUS",
         ] {
             assert!(retryable_http_journal_result(&json!({"code":code,"retryableHttp":true}), false, false));
         }

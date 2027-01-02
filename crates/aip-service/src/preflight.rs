@@ -52,6 +52,7 @@ const PG: &[Adapter] = &[Adapter::Postgres];
 const PG_MYSQL: &[Adapter] = &[Adapter::Postgres, Adapter::Mysql];
 const MYSQL: &[Adapter] = &[Adapter::Mysql];
 
+const INTEGRATION_RETRY_REFUSAL: &str = "integrations[].retry(제공자 응답 상태로 job 재시도)는 PostgreSQL 배포에서만 지원함: MySQL/MariaDB의 job effect journal은 이 재시도 표시를 아직 갖지 않음";
 const PRIVACY_REFUSAL: &str = "privacy(본인 확인·동의·export·erase)는 PostgreSQL 배포에서만 지원함";
 
 /// Order matters: it is the order the start gates report in.
@@ -241,6 +242,22 @@ pub(crate) const SECTIONS: &[Section] = &[
         present: |c| c.workers.is_some(),
         refusals: &[],
         fix: "",
+    },
+    Section {
+        id: "config.integration_retry",
+        key: "workers.integrations[].retry",
+        title: "Provider statuses a durable job retries for one integration (D-8b)",
+        adapters: PG,
+        registry: &[],
+        cargo: None,
+        support: outside("not-classified", "product/MANAGED-EXECUTION.md: PostgreSQL 배포의 integration별 상태 재시도. SUPPORT.md 표의 행이 아니다"),
+        infra: |_| &["workers", "durable job store in PostgreSQL"],
+        present: |c| c.workers.as_ref().is_some_and(|workers| workers.integrations.iter().any(|item| item.retry.is_some())),
+        refusals: &[
+            (Adapter::Mysql, "INTEGRATION_RETRY_UNSUPPORTED", INTEGRATION_RETRY_REFUSAL),
+            (Adapter::Mariadb, "INTEGRATION_RETRY_UNSUPPORTED", INTEGRATION_RETRY_REFUSAL),
+        ],
+        fix: "integrations[].retry를 지우거나 PostgreSQL adapter로 배포한다. MySQL/MariaDB의 job은 제공자 응답 상태로 재시도하지 않으므로 확장이 상태를 읽고 `ctx.retryLater`를 던진다",
     },
     Section {
         id: "config.triggers",

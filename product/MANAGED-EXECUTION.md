@@ -384,6 +384,24 @@ provider가 허용하는 호출 수를 넘기지 않도록 endpoint마다 `rate_
 - 대상은 이름이 붙은 HTTP integration이다. 구독자 URL로 보내는 outbound webhook은 대상이 아니다. 운영자가 `aip service jobs effects settle --lookup`으로 직접 보내는 한 번의 조회는 카운터를 보지도 쓰지도 않는다.
 - 이 설정은 요청의 의미를 바꾸지 않으므로 integration fingerprint에 넣지 않는다. 설정이 없는 기존 서비스는 동작도 fingerprint도 그대로다. 창은 고정 창이라 창 경계에서 최대 두 배까지 지나갈 수 있다. principal별 카운터는 PostgreSQL에서 10만 개 scope를 넘으면 가장 먼저 끝나는 창부터 밀려난다(inbound 한도와 같은 규칙).
 
+### 제공자 응답 상태로 재시도 (`retry`)
+
+기본 동작에서 provider가 준 429나 503은 확장이 읽는 정상 응답이고, effect journal은 이를 성공으로 기록해 이후 모든 시도에서 그대로 재생한다. 그래서 확장이 `retryLater`를 던져도 같은 key의 호출은 provider에 다시 가지 않는다. 이 고정 동작이 필요 없는 integration은 `retry`를 선언해 바꿀 수 있다. 선언하지 않은 integration은 journal 행, 코드, digest, 설정 해석이 모두 이전과 같다(옵트인 전용).
+
+```json
+{"workers":{"integrations":[{"name":"billing","url":"https://billing.example/charge","method":"POST","timeout_ms":5000,
+  "max_request_bytes":4096,"max_response_bytes":65536,"retry":{"statuses":[429,503],"honor_retry_after":true}}]}}
+```
+
+- `statuses`는 필수이고 408·425·429·500·502·503·504 중 서로 다른 값 1개 이상이다. 그 밖의 값, 빈 목록, 중복은 `INTEGRATION_CONFIG`로 시작을 거절한다. `honor_retry_after`의 기본은 `true`다. `stream` endpoint에는 쓸 수 없다. 이 설정은 integration fingerprint와 job digest에 들어가지 않는다.
+- **provider가 실제로 응답했을 때만 적용한다.** 나열한 status를 받으면 서버는 그 호출을 성공으로 기록하지 않고, 같은 요청 digest를 보존한 재시도 가능 실패(`FAILED {"code":"WIRE.INTEGRATION_RETRY_STATUS","retryableHttp":true}`)로 남긴다. 응답을 받지 못한 호출(시간 초과, 연결 끊김)은 이전처럼 `UNKNOWN`이고 자동으로 다시 보내지 않는다. 응답을 받고 기록하기 직전에 서버가 죽은 경우도 같은 `PENDING`→`UNKNOWN` 경로다. 나열하지 않은 status(200, 404 등)는 정상 응답이다.
+- **재시도는 같은 provider `Idempotency-Key`로 다시 보낸다.** 같은 run의 effect key는 시도마다 같은 헤더를 만든다. provider가 그 헤더로 중복을 걸러 주면 부수 효과는 한 번이다. 걸러 주지 않는 provider라면 429·503 응답이 실제로 처리되지 않았음을 provider가 보증하는 경우에만 이 설정을 쓴다. 서버는 그것을 알 수 없다.
+- **확장에는 `ctx.http.call`의 오류로 전달한다.** `error.code`가 `WIRE.INTEGRATION_RETRY_STATUS`다. 확장이 잡으면 확장이 정하고(job은 재시도하지 않는다. journal에는 재시도 가능 표시가 남는다), 잡지 않고 그대로 끝내면 그 시도가 이 코드로 실패해 job 정책이 재시도한다. 확장이 다른 오류로 바꿔 던지면 평소처럼 `WIRE.EXTENSION_ERROR`다. 성공 응답의 모양은 바뀌지 않는다. 자식 `ctx.jobs` 단계 안에서 받은 상태는 자식 journal이 종결 실패로 남으므로 재시도하지 않는다.
+- **시도 횟수와 대기는 job 정책이 정한다.** `job_policies[].max_attempts`와 `backoff`를 그대로 쓰고, 이 코드를 위한 별도 횟수나 대기 설정은 없다. `honor_retry_after`가 `true`이고 provider가 `Retry-After`(초 또는 HTTP-date)를 보냈다면 다음 대기는 job backoff의 그 시도 대기와 `Retry-After` 중 긴 쪽이다. 즉 provider의 값은 대기를 늘리기만 하고 backoff를 대신하지 않는다. 다만 `jitter: full`의 무작위 대기는 provider 값보다 짧게 나올 수 있으므로 그때는 provider 값으로 기다린다. `Retry-After`는 **300초에서 자른다**(더 긴 요구는 300초로 취급하고 시도 상한이 run을 끝낸다). 더 긴 대기는 응용이 `retryLater`로 정한다(1시간까지). 늘어난 대기만큼 run 기한도 `retryLater`와 같은 방식으로 늘어난다. 여러 값이 섞인 `Retry-After`나 해석할 수 없는 값은 없는 것으로 본다. `retryLater(afterMs)`는 여전히 우선이다.
+- 시도를 다 쓰면 run은 `FAILED`이고 `error`는 `WIRE.INTEGRATION_RETRY_STATUS`다. 운영자가 `aip service jobs retry`로 다시 올리면 같은 key로 다시 보낸다([운영](OPERATIONS.md#실패-job-조회와-재처리)).
+- PostgreSQL만 지원한다. MySQL/MariaDB 배포에 `retry`가 있으면 시작 전에 `INTEGRATION_RETRY_UNSUPPORTED`로 거절한다(`aip service preflight`도 같은 코드로 보고한다). MySQL에서는 확장이 status를 읽고 `retryLater`를 던지는 기존 방식을 쓴다.
+- 근거 테스트: `spikes/spike-v6-transport/tests/job_status_retry.rs`(실제 Node·Python worker와 로컬 가짜 provider: 429+`Retry-After` 뒤 200에서 요청 2건·같은 key·대기 준수, HTTP-date, 503 소진, 나열하지 않은 status, `retry` 없음의 journal 동일성, 잡은 오류, 응답 유실은 `UNKNOWN`).
+
 ### 알림과 결제 모듈
 
 메일·SMS·푸시 알림과 결제(checkout, 콜백 확인, 환불, 대사)는 `product/modules/`의 Node·Python 모듈로 제공한다. 위 named HTTP integration, effect journal, 서명 웹훅 수신, `ctx.data.read/apply`만 쓰므로 DSL·wire·fingerprint는 바뀌지 않는다. 앱이 파일을 worker 디렉터리(`lib/`)에 복사하면 재귀 digest가 고정한다. 수신자와 주문은 호출자가 주소나 금액으로 넘기지 않고 행 id로 넘기며, job 주체의 `rows read` 정책이 소유권 검사다. 응답을 잃은 호출은 `WIRE.EFFECT_UNKNOWN`으로 끝나고 운영자가 `jobs effects settle`로 해소한다. 사용법과 증명 범위는 [modules/README.md](modules/README.md)에 있다. 실제 SMS·푸시·결제 제공자로 증명한 것은 없다.
@@ -832,6 +850,7 @@ job은 다음 경우에만 같은 run을 다시 시도한다. 시도 사이는 1
 |---|---|---|
 | worker 비정상 종료(`WIRE.WORKER_FAILED`), DB 장애(`WIRE.DB_UNAVAILABLE`) | 항상 | 인프라 실패라 다시 하면 결과가 달라질 수 있다 |
 | 확장이 `throw ctx.retryLater("이유")`(Python `raise ctx.retry_later("이유")`)로 요청 | 항상 | 외부 서비스 준비 대기, rate limit 같은 일시 실패를 확장이 알고 있다. Celery `self.retry()`, ActiveJob `retry_job`에 해당한다 |
+| integration의 `retry`에 나열한 provider 응답 status를 확장이 잡지 않음(`WIRE.INTEGRATION_RETRY_STATUS`) | 옵트인한 integration만 | provider가 "지금은 안 된다"고 답했고 응답을 받았으므로 같은 key로 다시 보내도 된다. [제공자 응답 상태로 재시도](#제공자-응답-상태로-재시도-retry) |
 | 잡지 않은 확장 예외(`WIRE.EXTENSION_ERROR`) | 설정한 job만 | Sidekiq처럼 모든 예외를 재시도하면 코드 버그가 비용만 늘린다. 운영자가 `retry_uncaught_errors`로 고른다 |
 | 계약·권한·비용·`WIRE.EFFECT_UNKNOWN`·배포 변경 | 안 함 | 다시 시도해도 결과가 같거나, 외부 효과를 반복할 위험이 있다 |
 

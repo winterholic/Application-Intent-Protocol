@@ -187,6 +187,13 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: An integration declares an outbound rate limit and the shared counter could not be consulted, so the server did not send (fail closed). The call was not sent.
 - 수정: A job step is retried by the server with the same key. Operator: check the database that holds `aip_rate_limits` (PostgreSQL) or `aip_egress_limits` (MySQL).
 
+### `WIRE.INTEGRATION_RETRY_STATUS`
+
+`class` availability, `retry` later
+
+- 원인: The provider of an integration that declares `retry` answered a durable job call with one of the statuses it lists (408, 425, 429, 500, 502, 503 or 504). The answer arrived, so the call is a certain not-applied-for-now outcome, not an unknown effect. Without that declaration such an answer is an ordinary response. The code reaches the extension as the error of its `ctx.http.call`; an extension that lets it end the attempt fails the attempt with this code, and the run stays FAILED with it when the attempts of `job_policies` are used up.
+- 수정: A job step is retried by the server under the same provider idempotency key, after the job backoff or the provider's `Retry-After` when that is longer (cut to 300 seconds); an extension may catch it and branch instead. Operator: after exhaustion, `aip service jobs retry` redrives the run and resends under the same key; read the provider's status first if the provider does not deduplicate by key.
+
 ### `WIRE.INTEGRATION_AUTH_FAILED`
 
 `class` server, `retry` never

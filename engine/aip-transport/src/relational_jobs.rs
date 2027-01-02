@@ -270,6 +270,9 @@ pub fn job_http_provider_key(run_id: &str, effect_path: &str) -> String {
     }
 }
 
+/// A declared provider status (D-8b): journaled as a retryable failure, ends the job attempt as a retryable code.
+pub const RETRY_STATUS_CODE: &str = "WIRE.INTEGRATION_RETRY_STATUS";
+
 /// Normal HTTP and query endpoints use one classifier on both providers.
 /// A mutation without a response is unknown; a read-only query can be repeated.
 pub fn http_effect_outcome(
@@ -284,6 +287,9 @@ pub fn http_effect_outcome(
         Err(E::RateLimited { .. }) => Err(Some("WIRE.INTEGRATION_RATE_LIMITED")),
         Err(E::RateLimitUnavailable) => Err(Some("WIRE.INTEGRATION_LIMIT_UNAVAILABLE")),
         Err(E::NotSent) => Err(Some("WIRE.DELIVERY_FAILED")),
+        // The provider answered with a status this endpoint declared retryable: a received answer, so certain, and resendable
+        // under the same key. Only `Broker::call_durable` of an endpoint that opted in produces it.
+        Err(E::RetryStatus { .. }) => Err(Some(RETRY_STATUS_CODE)),
         Err(E::TokenUnavailable) => Err(Some("WIRE.INTEGRATION_AUTH_FAILED")),
         Err(E::UserAuthorizationRequired) => Err(Some("WIRE.USER_AUTHORIZATION_REQUIRED")),
         Err(E::InvalidQuery | E::RequestTooLarge) => Err(Some("WIRE.BAD_VALUE")),
@@ -492,6 +498,12 @@ mod effect_receipt_tests {
         for query in [false, true] {
             assert_eq!(http_effect_outcome(Err(E::RateLimited { retry_after_ms: 5 }), query), Err(Some("WIRE.INTEGRATION_RATE_LIMITED")));
             assert_eq!(http_effect_outcome(Err(E::RateLimitUnavailable), query), Err(Some("WIRE.INTEGRATION_LIMIT_UNAVAILABLE")));
+        }
+        for query in [false, true] {
+            // A declared provider status is a received answer: certain and resendable, for a query endpoint too.
+            let retry = E::RetryStatus { status: 429, retry_after_ms: Some(7_000) };
+            assert_eq!(http_effect_outcome(Err(retry), query), Err(Some(RETRY_STATUS_CODE)));
+            assert!(retryable_http_journal_result(&json!({"code":RETRY_STATUS_CODE,"retryableHttp":true}), false, query));
         }
         assert_eq!(http_effect_outcome(Err(E::TokenUnavailable), false), Err(Some("WIRE.INTEGRATION_AUTH_FAILED")));
         assert_eq!(http_effect_outcome(Err(E::RequestTooLarge), false), Err(Some("WIRE.BAD_VALUE")));

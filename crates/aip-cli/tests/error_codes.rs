@@ -185,6 +185,7 @@ fn every_failure_code_the_service_commands_emit_is_explained_and_every_explained
         "FEATURE_ADAPTER_UNSUPPORTED",
         "FEATURE_DISABLED",
         "INTEGRATION_NOT_CONFIGURED",
+        "INTEGRATION_RETRY_UNSUPPORTED",
         "MODEL_NOT_CONFIGURED",
         "PRIVACY_UNSUPPORTED",
         "SDK_GENERATION_FAILED",
