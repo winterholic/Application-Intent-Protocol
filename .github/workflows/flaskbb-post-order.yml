@@ -226,12 +226,12 @@ jobs:
           git diff --exit-code -- engine/aip-worker/src/write.rs
           python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name write-extension-read -- cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --test write_read_in_transaction
           cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --lib ctx_read_tests
-      - name: Verify native FlaskBB delete metadata on the official SDK
+      - name: Verify independent native disposal metadata on the official SDK
         id: native-delete-metadata
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
         run: >-
           python3 tools/record_command.py --namespace flaskbb-post-order-evidence --name native-delete-metadata --
-          bash -euo pipefail -c 'node --test --test-reporter=tap --test-concurrency=1 porting/flaskbb/tests/native-delete-metadata-dsn.test.mjs porting/flaskbb/tests/native-delete-metadata-runtime.test.mjs | tee "$RUNNER_TEMP/flaskbb-native-delete-metadata.tap"; ! grep -Eq "^# (skipped|todo) [1-9][0-9]*$" "$RUNNER_TEMP/flaskbb-native-delete-metadata.tap"'
+          bash -euo pipefail -c '"$RUNNER_TEMP/flaskbb-ui/bin/python3" -c "import sys; assert sys.version_info >= (3, 9)"; env AIP_BIN="$AIP_BINARY" PATH="$RUNNER_TEMP/flaskbb-ui/bin:$PATH" node --test --test-reporter=tap --test-concurrency=1 porting/flaskbb/tests/native-delete-metadata-dsn.test.mjs product/tests/manual/ordinary-assay-disposal-metadata-native.test.mjs | tee "$RUNNER_TEMP/flaskbb-native-delete-metadata.tap"; ! grep -Eq "^# (skipped|todo) [1-9][0-9]*$" "$RUNNER_TEMP/flaskbb-native-delete-metadata.tap"'
       - name: Verify native registration ordering and the legacy allocation fence
         id: active-native-ordering
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
