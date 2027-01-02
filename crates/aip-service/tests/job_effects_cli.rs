@@ -298,7 +298,15 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
             (Some("FAILED"), Some("WIRE.EFFECT_UNKNOWN")),
             "{lang:?}: {status}"
         );
-        let listed = effects(&config_path, Effects::List { run: Some(id.clone()), limit: 50 }).await.unwrap();
+        // The first explicit observation never installs the settlement ledger.
+        let ledger_name = format!("{infra}.aip_effect_settlements");
+        let ledger_before: bool = db.query_one("SELECT to_regclass($1) IS NOT NULL", &[&ledger_name]).await.unwrap().get(0);
+        let initial_observed = effects(&config_path, Effects::List { run: Some(id.clone()), limit: 1, lookup: true }).await.unwrap();
+        assert_eq!(initial_observed["effects"][0]["lookup"], json!({"status":"conclusive","outcome":"NOT_APPLIED","httpStatus":404}));
+        assert_eq!(initial_observed["effects"][0]["state"], "UNKNOWN");
+        assert_eq!(db.query_one("SELECT to_regclass($1) IS NOT NULL", &[&ledger_name]).await.unwrap().get::<_,bool>(0), ledger_before);
+        assert_eq!(retry(&config_path, &id).await.unwrap_err()["code"], "WIRE.EFFECT_UNKNOWN");
+        let listed = effects(&config_path, Effects::List { run: Some(id.clone()), limit: 50, lookup: false }).await.unwrap();
         let rows = listed["effects"].as_array().unwrap();
         assert_eq!(rows.len(), 1, "{listed}");
         let key = rows[0]["effectKey"].as_str().unwrap().to_owned();
@@ -420,7 +428,7 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
         let update = db.execute(&format!("UPDATE {infra}.aip_effect_settlements SET reason='x'"), &[]).await;
         let delete = db.execute(&format!("DELETE FROM {infra}.aip_effect_settlements"), &[]).await;
         assert!(update.is_err() && delete.is_err(), "the ledger is append-only");
-        let listed = effects(&config_path, Effects::List { run: Some(id.clone()), limit: 50 }).await.unwrap();
+        let listed = effects(&config_path, Effects::List { run: Some(id.clone()), limit: 50, lookup: false }).await.unwrap();
         assert!(listed["effects"].as_array().unwrap().is_empty(), "{listed}");
 
         // E. Redrive is the operator's explicit second step; the first call replays the receipt, the second goes out once.
@@ -438,7 +446,7 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
         provider.post_mode.store(0, Ordering::SeqCst);
         let id2 = enqueue(format!("settle-not-applied-{lang:?}")).await;
         assert_eq!(settled(addr, &fp, &id2).await["run"]["error"], "WIRE.EFFECT_UNKNOWN");
-        let key2 = effects(&config_path, Effects::List { run: Some(id2.clone()), limit: 5 }).await.unwrap()["effects"][0]["effectKey"]
+        let key2 = effects(&config_path, Effects::List { run: Some(id2.clone()), limit: 5, lookup: false }).await.unwrap()["effects"][0]["effectKey"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -460,10 +468,86 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
         provider.post_mode.store(0, Ordering::SeqCst);
         let id3 = enqueue(format!("settle-lookup-{lang:?}")).await;
         assert_eq!(settled(addr, &fp, &id3).await["run"]["error"], "WIRE.EFFECT_UNKNOWN");
-        let key3 = effects(&config_path, Effects::List { run: Some(id3.clone()), limit: 5 }).await.unwrap()["effects"][0]["effectKey"]
+        let key3 = effects(&config_path, Effects::List { run: Some(id3.clone()), limit: 5, lookup: false }).await.unwrap()["effects"][0]["effectKey"]
             .as_str()
             .unwrap()
             .to_owned();
+        // D-8 A: explicit bulk lookup may observe a whole bounded page, but
+        // not settle, create a ledger entry, or resend a provider mutation.
+        let extra_keys = ["http.crm:bulk-pending", "http.other:bulk", "apply.Memo:bulk"];
+        for (key, state) in extra_keys.iter().zip(["PENDING", "UNKNOWN", "UNKNOWN"]) {
+            db.execute(&format!("INSERT INTO {schema}.aip_effects(run_id,effect_key,request_digest,state) VALUES($1::text::uuid,$2,'d',$3)"),
+                &[&id3, key, &state]).await.unwrap();
+        }
+        db.execute(&format!("INSERT INTO {schema}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES($1::text::uuid,'http.crm:bulk-terminal','d','SUCCEEDED','{{}}'::jsonb)"),
+            &[&id3]).await.unwrap();
+        let snapshot = format!("SELECT jsonb_agg(to_jsonb(e) ORDER BY effect_key)::text FROM {schema}.aip_effects e WHERE run_id=$1::text::uuid");
+        let before_rows: String = db.query_one(&snapshot, &[&id3]).await.unwrap().get(0);
+        let before_job: String = db.query_one(&format!("SELECT to_jsonb(j)::text FROM {schema}.aip_jobs j WHERE id=$1::text::uuid"), &[&id3]).await.unwrap().get(0);
+        let ledger_before = effects(&config_path, Effects::History { run: Some(id3.clone()), limit: 5 }).await.unwrap();
+        let before_calls = provider.seen.lock().unwrap().len();
+        assert!(effects(&config_path, Effects::List { run: Some(id3.clone()), limit: 0, lookup: true }).await.is_err());
+        let ordinary = effects(&config_path, Effects::List { run: Some(id3.clone()), limit: 5, lookup: false }).await.unwrap();
+        assert_eq!(ordinary["effects"].as_array().unwrap().len(), 4);
+        assert!(ordinary["effects"].as_array().unwrap().iter().all(|row| row.get("lookup").is_none()));
+        assert_eq!(provider.seen.lock().unwrap().len(), before_calls, "default list never contacts a provider");
+
+        // Each eligible row receives exactly the provider key of its own
+        // journal entry; invalid kind/no declaration are isolated, not a whole-page error.
+        let expected_bulk_keys = [sh_digest(&format!("aip-effect:crm:{id3}:{key3}")), sh_digest(&format!("aip-effect:crm:{id3}:{}", extra_keys[0]))];
+        for (status, body, expected) in [
+            (200, json!({"state":"captured","private":"not-in-list"}), json!({"status":"conclusive","outcome":"APPLIED","httpStatus":200})),
+            (404, json!({"private":"not-in-list"}), json!({"status":"conclusive","outcome":"NOT_APPLIED","httpStatus":404})),
+            (200, json!({"state":"pending","private":"not-in-list"}), json!({"status":"inconclusive","code":"LOOKUP_INCONCLUSIVE"})),
+            (500, json!({"private":"not-in-list"}), json!({"status":"inconclusive","code":"LOOKUP_INCONCLUSIVE"})),
+        ] {
+            *provider.lookup.lock().unwrap() = (status, body);
+            let seen_before = provider.seen.lock().unwrap().len();
+            let bulk = effects(&config_path, Effects::List { run: Some(id3.clone()), limit: 5, lookup: true }).await.unwrap();
+            assert_eq!(bulk["ok"], true);
+            assert!(!bulk.to_string().contains("not-in-list"));
+            let mut stripped = bulk.clone();
+            for row in stripped["effects"].as_array_mut().unwrap() {
+                let lookup = row.as_object_mut().unwrap().remove("lookup").unwrap();
+                match row["effectKey"].as_str().unwrap() {
+                    value if value == key3 || value == extra_keys[0] => assert_eq!(lookup, expected),
+                    value if value == extra_keys[1] => assert_eq!(lookup, json!({"status":"inconclusive","code":"LOOKUP_NOT_DECLARED"})),
+                    value if value == extra_keys[2] => assert_eq!(lookup, json!({"status":"inconclusive","code":"EFFECT_NOT_SETTLEABLE"})),
+                    other => panic!("unexpected listed effect {other}"),
+                }
+            }
+            assert_eq!(stripped, ordinary, "only lookup observation changes output");
+            let calls = provider.seen.lock().unwrap()[seen_before..].to_vec();
+            assert_eq!(calls.len(), 2, "only eligible HTTP effects are queried once");
+            assert!(calls.iter().all(|call| call.method == "GET"));
+            for key in &expected_bulk_keys {
+                assert_eq!(calls.iter().filter(|call| call.path.contains(&format!("key={key}"))).count(), 1);
+            }
+            assert_eq!(db.query_one(&snapshot, &[&id3]).await.unwrap().get::<_,String>(0), before_rows);
+            assert_eq!(db.query_one(&format!("SELECT to_jsonb(j)::text FROM {schema}.aip_jobs j WHERE id=$1::text::uuid"), &[&id3]).await.unwrap().get::<_,String>(0), before_job);
+            assert_eq!(effects(&config_path, Effects::History { run: Some(id3.clone()), limit: 5 }).await.unwrap(), ledger_before);
+            assert_eq!(retry(&config_path, &id3).await.unwrap_err()["code"], "WIRE.EFFECT_UNKNOWN");
+        }
+        // An overlapping classification is inconclusive, not a guessed outcome.
+        let original_config = std::fs::read(&config_path).unwrap();
+        let mut overlapping: Value = serde_json::from_slice(&original_config).unwrap();
+        let crm = overlapping["workers"]["integrations"].as_array_mut().unwrap().iter_mut().find(|i| i["name"] == "crm").unwrap();
+        crm["status_lookup"]["not_applied_statuses"] = json!([200,404]);
+        std::fs::write(&config_path, overlapping.to_string()).unwrap();
+        *provider.lookup.lock().unwrap() = (200, json!({"state":"captured"}));
+        let overlap = effects(&config_path, Effects::List { run: Some(id3.clone()), limit: 5, lookup: true }).await;
+        std::fs::write(&config_path, original_config).unwrap();
+        let overlap = overlap.unwrap();
+        assert_eq!(overlap["effects"].as_array().unwrap().iter().filter(|row| row["lookup"]["code"] == "LOOKUP_INCONCLUSIVE").count(), 2);
+        assert_eq!(db.query_one(&snapshot, &[&id3]).await.unwrap().get::<_,String>(0), before_rows);
+        assert_eq!(effects(&config_path, Effects::History { run: Some(id3.clone()), limit: 5 }).await.unwrap(), ledger_before);
+
+        // Existing explicit single-effect settlement still uses the original
+        // receipt and audit semantics; remove only the synthetic extra owned rows.
+        for key in extra_keys.into_iter().chain(["http.crm:bulk-terminal"]) {
+            db.execute(&format!("DELETE FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND effect_key=$2"), &[&id3,&key]).await.unwrap();
+        }
+        let single_before = provider.seen.lock().unwrap().len();
         let lookup_args = SettleEffect { lookup: true, ..settle_args(&id3, &key3, None, None) };
         *provider.lookup.lock().unwrap() = (200, json!({"state":"pending"}));
         let inconclusive = effects(&config_path, Effects::Settle(lookup_args.clone())).await.unwrap_err();
@@ -476,7 +560,7 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
             .unwrap()
             .get(0);
         assert_eq!(still, 1, "an inconclusive lookup changes nothing");
-        let asked: Vec<Seen> = provider.seen.lock().unwrap().iter().filter(|s| s.method == "GET").cloned().collect();
+        let asked: Vec<Seen> = provider.seen.lock().unwrap()[single_before..].iter().filter(|s| s.method == "GET").cloned().collect();
         let expected_key = sh_digest(&format!("aip-effect:crm:{id3}:{key3}"));
         assert!(asked.iter().all(|s| s.path.contains(&format!("key={expected_key}"))), "{asked:?}: the lookup names the exact provider request");
         *provider.lookup.lock().unwrap() = (200, json!({"state":"captured","id":"ch_found"}));
@@ -498,6 +582,10 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
         )
         .await
         .unwrap();
+        let seen_before = provider.seen.lock().unwrap().len();
+        let observed_live = effects(&config_path, Effects::List { run: Some(id2.clone()), limit: 5, lookup: true }).await.unwrap();
+        assert_eq!(observed_live["effects"][0]["lookup"], json!({"status":"inconclusive","code":"EFFECT_NOT_SETTLEABLE"}));
+        assert_eq!(provider.seen.lock().unwrap().len(), seen_before, "non-FAILED run is never queried");
         let refused = effects(
             &config_path,
             Effects::Settle(SettleEffect { status: Some(200), ..settle_args(&id2, "http.crm:live", Some("applied"), Some("x")) }),
@@ -511,5 +599,26 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
         server.shutdown().await.unwrap();
         provider_task.abort();
         let _ = provider_task.await;
+    }
+}
+
+#[test]
+fn effects_list_lookup_is_an_explicit_cli_flag() {
+    use clap::Parser;
+    #[derive(clap::Parser)]
+    struct TestCli {
+        #[command(subcommand)]
+        command: Command,
+    }
+    for lookup in [false, true] {
+        let mut args = vec!["service", "jobs", "--config", "fixture.json", "effects", "list", "--limit", "7"];
+        if lookup { args.push("--lookup"); }
+        let parsed = TestCli::try_parse_from(args).unwrap();
+        match parsed.command {
+            Command::Jobs { command: Jobs::Effects { command: Effects::List { run, limit, lookup: selected } }, .. } => {
+                assert!(run.is_none()); assert_eq!(limit, 7); assert_eq!(selected, lookup);
+            }
+            _ => panic!("wrong parsed command"),
+        }
     }
 }

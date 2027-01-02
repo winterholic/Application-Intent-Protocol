@@ -863,6 +863,9 @@ pub enum Effects {
         run: Option<String>,
         #[arg(long, default_value_t = 50)]
         limit: i64,
+        /// Explicit read-only provider status observations; never settles or resends an effect.
+        #[arg(long, default_value_t = false)]
+        lookup: bool,
     },
     /// The append-only settlement ledger, newest first
     History {
@@ -3763,6 +3766,8 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
 }
 
 const EFFECT_LEDGER_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+// One explicitly requested bounded page, sequential provider reads only.
+const EFFECT_LOOKUP_BATCH_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn settle_error(code: aip_execution::effect_settlement::SettleError) -> Value {
     use aip_execution::effect_settlement::SettleError as E;
@@ -3787,6 +3792,7 @@ async fn job_effects(config: Config, command: Effects) -> Result<Value, Value> {
         run.as_ref().map(|id| uuid::Uuid::parse_str(id).map(|id| id.to_string()).map_err(|_| error("BAD_JOB_ID", "job id는 UUID여야 함"))).transpose()
     };
     // The provider lookup runs before any transaction, so no row lock is held across a network call.
+    let bulk_lookup = matches!(&command, Effects::List { lookup: true, .. });
     let mut lookup_decision: Option<(settlement::Outcome, u16, Value, Value)> = None;
     let settle_args = match &command {
         Effects::Settle(args) => Some(args.clone()),
@@ -3817,7 +3823,9 @@ async fn job_effects(config: Config, command: Effects) -> Result<Value, Value> {
     let mutating = settle_args.is_some();
     let operation = async {
         // The ledger is installed on first use by a role that may create it; a restricted role needs `provision` first.
-        if db.batch_execute(&settlement::install_sql(&infra)).await.is_err() {
+        // The new observation mode is strictly read-only, even when the
+        // optional settlement ledger has not yet been installed.
+        if !bulk_lookup && db.batch_execute(&settlement::install_sql(&infra)).await.is_err() {
             let _ = db.batch_execute("ROLLBACK").await;
             let present: bool = db
                 .query_one("SELECT to_regclass($1) IS NOT NULL", &[&format!("{infra}.aip_effect_settlements")])
@@ -3831,7 +3839,8 @@ async fn job_effects(config: Config, command: Effects) -> Result<Value, Value> {
                 ));
             }
         }
-        let tx = db.transaction().await.map_err(|_| error("EFFECTS_FAILED", "트랜잭션 시작 실패"))?;
+        let tx = if bulk_lookup { db.build_transaction().read_only(true).start().await } else { db.transaction().await }
+            .map_err(|_| error("EFFECTS_FAILED", "트랜잭션 시작 실패"))?;
         tx.execute("SELECT pg_advisory_xact_lock_shared(1095323725, hashtext($1))", &[&schema])
             .await
             .map_err(|_| error("EFFECTS_FAILED", "배포 잠금 실패"))?;
@@ -3847,7 +3856,7 @@ async fn job_effects(config: Config, command: Effects) -> Result<Value, Value> {
             return Err(error("JOBS_UNAVAILABLE", "이 배포에는 durable job이 없음"));
         }
         let result = match command {
-            Effects::List { run, limit } => {
+            Effects::List { run, limit, .. } => {
                 let effects = settlement::list_unresolved(&tx, &schema, canonical(&run)?.as_deref(), limit).await.map_err(settle_error)?;
                 json!({"ok":true,"effects":effects})
             }
@@ -3922,13 +3931,64 @@ async fn job_effects(config: Config, command: Effects) -> Result<Value, Value> {
         })?;
         Ok(result)
     };
-    tokio::time::timeout(EFFECT_LEDGER_DEADLINE, operation).await.map_err(|_| {
+    let mut result = tokio::time::timeout(EFFECT_LEDGER_DEADLINE, operation).await.map_err(|_| {
         if mutating {
             error("EFFECTS_UNSETTLED", "정산 결과 불명; `effects history`로 확인 필요")
         } else {
             error("EFFECTS_FAILED", "조회 기한 초과")
         }
-    })?
+    })??;
+    // The list transaction (and its deployment lock) has completed before
+    // any potentially slow external observation. This is advisory snapshot
+    // information, not settlement or proof the row is still unresolved.
+    if bulk_lookup {
+        observe_effect_lookups(&config, &mut result).await;
+    }
+    Ok(result)
+}
+
+/// Per-effect observations only. Do not return the provider body, evidence,
+/// arbitrary provider/config error text, or credentials; settlement remains
+/// a separate explicit operator action using the existing validation.
+fn lookup_inconclusive(code: &str) -> Value {
+    json!({"status":"inconclusive","code":code})
+}
+
+async fn observe_effect_lookups(config: &Config, result: &mut Value) {
+    use aip_execution::effect_settlement as settlement;
+    let deadline = tokio::time::Instant::now() + EFFECT_LOOKUP_BATCH_DEADLINE;
+    let Some(effects) = result["effects"].as_array_mut() else { return };
+    for row in effects {
+        let observation = async {
+            if row["settleable"] != true || row["jobState"] != "FAILED"
+                || !row["state"].as_str().is_some_and(|s| settlement::is_unresolved(s, false))
+            {
+                return lookup_inconclusive("EFFECT_NOT_SETTLEABLE");
+            }
+            let (Some(run), Some(key)) = (row["runId"].as_str(), row["effectKey"].as_str()) else {
+                return lookup_inconclusive("EFFECT_NOT_SETTLEABLE");
+            };
+            let Some(endpoint) = settlement::http_effect_endpoint(key) else {
+                return lookup_inconclusive("EFFECT_NOT_SETTLEABLE");
+            };
+            if row["endpoint"].as_str() != Some(endpoint) || refuse_webhook_endpoint(config, endpoint).is_err() {
+                return lookup_inconclusive("EFFECT_NOT_SETTLEABLE");
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return lookup_inconclusive("LOOKUP_INCONCLUSIVE");
+            }
+            match tokio::time::timeout_at(deadline, effect_status_lookup_for(config, endpoint, run, key)).await {
+                Ok(Ok((outcome, status, _, _))) => json!({"status":"conclusive","outcome":outcome.label(),"httpStatus":status}),
+                Ok(Err(failure)) => lookup_inconclusive(match failure["code"].as_str() {
+                    Some("LOOKUP_NOT_DECLARED") => "LOOKUP_NOT_DECLARED",
+                    Some("LOOKUP_INCONCLUSIVE") => "LOOKUP_INCONCLUSIVE",
+                    _ => "LOOKUP_UNAVAILABLE",
+                }),
+                Err(_) => lookup_inconclusive("LOOKUP_INCONCLUSIVE"),
+            }
+        }.await;
+        row["lookup"] = observation;
+    }
 }
 
 /// An operator receipt is the shape of an integration call. An outbound webhook has its own receipt and a stable message id
