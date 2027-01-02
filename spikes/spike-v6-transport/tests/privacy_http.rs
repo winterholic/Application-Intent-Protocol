@@ -390,7 +390,7 @@ async fn try_fixture_with(setup: Setup) -> std::io::Result<Fixture> {
         server_url,
         setup.extensions.then(|| ReadExtensions { lang: WorkerLang::Node, dir: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/audit").into() }),
         ServerOptions::default(),
-        true,
+        setup.extensions,
         auth,
         Some(DeploymentFence::new(schema.clone(), digest).unwrap()),
         None,
