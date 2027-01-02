@@ -2309,6 +2309,27 @@
       "tsModule": "8d263de3d9c7d9d7e72657a7ccd3b8bbec5ee705d7b6ce4eba1c94e59b117cd4"
     }
   },
+  "product/tests/fixtures/ordinary-intake-review-console/app.aip": {
+    "decimal-string-v13": {
+      "all-extensions": "53e78412785dd23e1eb5284fef2bf23efd95ee7b39ad32bddfd86406c5a2c6e1",
+      "apply": "4fe1aee235131854f2d607e0d81ab0ec32fd98758846c7b1b0bf09f73da460b2",
+      "extensions": "53e78412785dd23e1eb5284fef2bf23efd95ee7b39ad32bddfd86406c5a2c6e1",
+      "tsModule": "0c1787349e733241eacf2f0be62fd5fd1797c2039a03a864751562a6358d666d"
+    },
+    "executionDigest": "0085519d5da2232dcec2fdd5601184324a934252e3332e5c60e43758c8c8d622",
+    "legacy": {
+      "all-extensions": "4ffc9be2028dea9e2f52970e3597a8436a3b0c1ec6043b2e766de5a815cabbd0",
+      "apply": "5dececb9e67070e5a414bc9150596495503192362649f3d498411bb586f2c702",
+      "extensions": "4ffc9be2028dea9e2f52970e3597a8436a3b0c1ec6043b2e766de5a815cabbd0",
+      "tsModule": "1a13be7292b788f0c0d186e947426f24e56b1fc4c1ad164ab9c1e81e1716839f"
+    },
+    "safe-number-v13": {
+      "all-extensions": "9b7c6fd210c0a1e8d132fad97f7843bb9cf2f1c05e3eee39df4c9ac1db414b10",
+      "apply": "63ad296d2d789a8d4f6f6f238ac9cb6c6ec7ca2624b6a21995ff177dd085a742",
+      "extensions": "9b7c6fd210c0a1e8d132fad97f7843bb9cf2f1c05e3eee39df4c9ac1db414b10",
+      "tsModule": "9c2e6d8e1c79d83d35bcb191dcc9a6d5cda57421beaf0912eb0fbda38875c415"
+    }
+  },
   "product/tests/fixtures/ordinary-kiln-dispatch/app.aip": {
     "decimal-string-v13": {
       "all-extensions": "7a17db9ce777001d4e1442245b7b9128cac81db7025eb981de7c6107917febdf",

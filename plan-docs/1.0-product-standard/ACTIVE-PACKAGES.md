@@ -75,6 +75,10 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 
 [Verified durable grant equality](evidence/PRODUCT-exact-captured-grant-floor-2027-01-02.md) closes prior result/stream revalidation mismatch when current principal's revocation floor is raised. Actual signed-token floor change and current fresh same-bearer behavior with existing exact write fence, SSE/WS and receipt controls4/4. Local CL-AUTH issuance/authority ownership unchanged, no new public authentication contract.
 
+## Neutral intake review native backend proof
+
+[Verified neutral native list/count/paging and reference visibility](evidence/PRODUCT-neutral-intake-native-review-2027-01-02.md) both wires2/2; exact one new corpus fixture key per three golden files and unblessed4/4, all earlier182 entries unchanged. Actual browser blocked by official CDN; browser test remains private and existing FaceReview adapter/browser/other gates unchanged. No browser or selector retirement claim.
+
 ## Coordination
 
 Refresh actual main and compare exact source branch/current checklist before editing. Reapply only feature deltas, not older whole files; shared service/lib and transport/infrastructure, SDK generics and verification selectors require exact coordinated hunks. Use one pinned retained build and grouped focused native/SDK/DB verification, not repeated installations or redundant evidence. Commit/push meaningful checkpoints; safely integrate verified non-conflicting changes into main without history rewrite. Preserve all existing public/security/compatibility and release boundaries. No new public auth trust/storage decision assumed. Additional key open areas: native stored Int64/Float and structural values (explicit compatibility decisions), first-party auth lifecycle, shared default/policy/reusable workflow, remaining HTTP/file/cache/RT, cleanup/architecture, independent comparative benchmarks and full RC. Each package reports real product capability and actual acceptance, not number of commits or tests.

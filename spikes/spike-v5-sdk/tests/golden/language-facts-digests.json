@@ -439,6 +439,10 @@
     "executionDigest": "8ecd4c5565734fcfa84450dbe304503d88a71dc8f23259e19f46605de5c227c3",
     "sourceSha256": "18c72ec7a308a945f30967c9660916341f8a505a2eaf4c540d2b12dfd2ec6366"
   },
+  "product/tests/fixtures/ordinary-intake-review-console/app.aip": {
+    "executionDigest": "0085519d5da2232dcec2fdd5601184324a934252e3332e5c60e43758c8c8d622",
+    "sourceSha256": "de2fb266241668b804a680c02ee279ef3245ef8c57d206dcb578b95c1815f8dd"
+  },
   "product/tests/fixtures/ordinary-kiln-dispatch/app.aip": {
     "executionDigest": "c5688ce1816960c85f91e2dbf503fe6331eac776f1ba71bbb66486eab0693c48",
     "sourceSha256": "cc27d1a35174f639a313e595ab89d2024e0483d61fc020b0ad8f77be9981bb8a"
