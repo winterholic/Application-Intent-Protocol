@@ -110,7 +110,7 @@ export function bulkFailures<I extends string | number = string | number>(result
   for (let index = 0; index < list.length; index++) {
     const entry = Object.getOwnPropertyDescriptor(list, index)?.value;
     if (entry === null || typeof entry !== "object" || Array.isArray(entry) ||
-        Object.keys(entry).some(key => key !== "target" && key !== "code" && key !== "appCode")) return undefined;
+        Reflect.ownKeys(entry).some(key => key !== "target" && key !== "code" && key !== "appCode")) return undefined;
     const target = ownData(entry, "target"), code = ownData(entry, "code"), appCode = ownData(entry, "appCode");
     // The helper is wire-neutral (string identities remain untouched; a
     // numeric identity must be exactly representable, including legacy

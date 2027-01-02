@@ -80,6 +80,10 @@ test("bulk failure helper rejects malformed numeric/extra own fields without los
   }
   assert.deepEqual(bulkFailures(reply({...entry,code:"WIRE.FUTURE_VALID_CODE"})),[{...entry,code:"WIRE.FUTURE_VALID_CODE"}]);
   assert.equal(bulkFailures(reply({...entry,extra:1})),undefined);
+  const hidden=Object.defineProperty({...entry},"extra",{get(){throw new Error("must not read hidden extra")}});
+  assert.equal(bulkFailures(reply(hidden)),undefined);
+  const symbolic=Object.defineProperty({...entry},Symbol("extra"),{get(){throw new Error("must not read symbol extra")}});
+  assert.equal(bulkFailures(reply(symbolic)),undefined);
   assert.equal(bulkFailures(reply({...entry,appCode:undefined})),undefined);
   assert.equal(bulkFailures(reply(Object.assign([],entry))),undefined);
   assert.equal(bulkFailures(reply({...entry,get extra(){throw new Error("must not read unknown field")}})),undefined);
