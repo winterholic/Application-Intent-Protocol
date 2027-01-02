@@ -36,6 +36,7 @@
 | `access` | `access name = totalOfVisible(R)  \|  access name(a: Actor, c: X.Id) = condition` | 집계·확장 결과를 누구에게 줄지 정하는 guard. guard가 막은 집계는 오류가 아니라 null을 돌려준다(행별 집계는 그 필드가 null, 단독 집계 `/read {aggregate}`는 `WIRE.ACCESS_DENIED`). 값 `0`과 구별되며 숨은 값이 없다는 뜻이 아니라 알려 주지 않는다는 뜻이다 |
 | `limit` | `limit name on R = atMost N where condition` | 조건에 맞는 행 수의 상한. resource가 invariant로 per 필드마다 건다 |
 | `budget` | `budget Name { rows N; depth N; deadline 2s; cost N }` | 이름 붙인 읽기 한도(프리셋). `expose read`가 `budget Name`으로 부른다. rows·depth·deadline·cost 네 값이 모두 필요하고 `cursor` 같은 선택 키도 쓸 수 있다. 이름은 resource·predicate와 따로 센다(같은 철자도 충돌하지 않는다). 컴파일할 때 펼쳐지므로 facts와 공개 계약은 같은 값을 직접 쓴 정의와 한 글자도 다르지 않다 |
+| `error` | `error NOT_READY "Lot is not ready to ship"` | 선언한 업무 거절. 이름은 대문자·숫자·밑줄로 48바이트 이하이고 문장은 200자 이하다. transition과 operation의 `require ... else NAME`이 이름으로 가리키며, 호출자는 `WIRE.RULE_REFUSED`와 `appCode`(이름), `msg`(문장)를 받는다. 선언한 정의에만 새 facts 키가 생기고 기존 정의의 facts와 지문은 그대로다 |
 | `resource` | `resource Name { ... }` | 테이블 하나와 그 테이블을 여는 방식 |
 | `operation` | `operation read\|job\|stream name { input; output; chunk; allow; effect; deadline; implementation; priority; queue; workflow { ... }; native keyed ... }` | resource 없는 연산. 확장 구현을 부르거나, 하나의 typed key로 제한된 native metadata projection을 실행한다. `stream`은 호출자에게 typed chunk를 SSE로 흘리고 마지막에 output 하나(또는 오류) 프레임으로 끝나는 동기 연산이다. main 후보 List·Record·Int64·Float 타입은 operation output에서만 허용(정책 입력은 미지원) |
 
@@ -138,6 +139,7 @@
 | `priority` | `priority low \| normal \| high` | worker가 실행하는 operation job의 claim 순서. 선언한 단계끼리는 엄격하게 높은 것이 먼저이고(낮은 단계는 높은 단계가 비어야 실행된다. 기한 안에 못 돌면 deadline_exceeded), 같은 단계 안에서는 principal(owner)별로 동시에 쥔 job 수가 적은 쪽이 먼저다. 선언하지 않으면 normal. job만 가능하고 read나 workflow에는 쓸 수 없다 |
 | `queue` | `queue payments` | worker가 실행하는 operation job이 속할 이름 있는 queue. 선언하지 않은 job은 `default` queue에 속한다. 어느 queue를 어느 instance가 몇 개까지 동시에 실행할지는 정의가 아니라 서비스 설정(`jobs.pools`)이 정한다. queue 안에서도 priority와 owner 공정 claim이 그대로 적용된다. 소문자로 시작하는 소문자·숫자·밑줄 32자 이하이고 `default`는 선언할 수 없다. job만 가능하고 read나 workflow에는 쓸 수 없다 |
 | `workflow` | `workflow { expire 3 days; failure failFast\|collect; step name { ... }; result { out: source } }` | operation job을 서버가 소유한 그래프로 만든다. 각 step은 독립 durable job이거나 signal을 기다리는 wait다. 부모에는 worker·implementation·access·deadline이 없고(effect none) 각 job step이 자기 선언대로 실행·인가된다. job 입력에는 List(Text|Int|Bool, 1~64)도 쓸 수 있다(allow는 목록 입력을 읽지 못한다) |
+| `require` | `require condition else NAME` | `allow`를 통과한 호출자에게만 선언 순서대로 평가하는 업무 전제 조건. 처음 거짓인 항목이 선언한 `error`를 `WIRE.RULE_REFUSED`로 돌려준다. `allow` 실패는 그대로 `WIRE.ACCESS_DENIED`다. `operation read|job`에만 쓰고 stream·workflow·native keyed에는 쓸 수 없다. 가려진 필드를 읽는 조건은 거절된다 |
 
 ### workflow
 
@@ -180,6 +182,7 @@
 | `expect` | `expect version` | 호출자의 expect에서 모두 제공해야 하는 이전 값. 인가 뒤 잠근 행과 NULL-safe 비교하며 불일치는 WIRE.CONFLICT. version 증감 to와 조합하면 낙관적 잠금 |
 | `allow` | `allow condition` | 누가 부를 수 있는지 |
 | `repeat` | `repeat unchanged \| reject` | 이미 to 상태인 행에 다시 부를 때의 처리 |
+| `require` | `require condition else NAME` | `from`처럼 대상 행이 충족해야 하는 조건이지만 실패하면 선언한 `error`를 `WIRE.RULE_REFUSED`(appCode·msg)로 돌려준다. `allow`와 `from`을 통과한 뒤에만 선언 순서대로 평가하고 처음 거짓인 항목이 이긴다. `from` 실패는 그대로 `WIRE.INVALID_STATE`, `allow` 실패는 `WIRE.FORBIDDEN`이다. 여러 번 쓸 수 있다. 가려진 필드를 읽는 조건은 거절된다 |
 
 ### transition effect
 

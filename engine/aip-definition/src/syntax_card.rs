@@ -36,6 +36,12 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "budget Name { rows N; depth N; deadline 2s; cost N }",
         "이름 붙인 읽기 한도(프리셋). `expose read`가 `budget Name`으로 부른다. rows·depth·deadline·cost 네 값이 모두 필요하고 `cursor` 같은 선택 키도 쓸 수 있다. 이름은 resource·predicate와 따로 센다(같은 철자도 충돌하지 않는다). 컴파일할 때 펼쳐지므로 facts와 공개 계약은 같은 값을 직접 쓴 정의와 한 글자도 다르지 않다",
     ),
+    (
+        "선언",
+        "error",
+        "error NOT_READY \"Lot is not ready to ship\"",
+        "선언한 업무 거절. 이름은 대문자·숫자·밑줄로 48바이트 이하이고 문장은 200자 이하다. transition과 operation의 `require ... else NAME`이 이름으로 가리키며, 호출자는 `WIRE.RULE_REFUSED`와 `appCode`(이름), `msg`(문장)를 받는다. 선언한 정의에만 새 facts 키가 생기고 기존 정의의 facts와 지문은 그대로다",
+    ),
     ("선언", "resource", "resource Name { ... }", "테이블 하나와 그 테이블을 여는 방식"),
     (
         "선언",
@@ -284,6 +290,12 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     ("operation", "effect", "effect none", "native keyed는 read/none만 허용"),
     ("operation", "deadline", "deadline 2s", "native keyed는 2초로 고정. stream은 스트림 전체 기한(최대 10분)"),
     ("operation", "implementation", "implementation \"module.function\"", "worker 실행 구현. native keyed에는 쓸 수 없음"),
+    (
+        "operation",
+        "require",
+        "require condition else NAME",
+        "`allow`를 통과한 호출자에게만 선언 순서대로 평가하는 업무 전제 조건. 처음 거짓인 항목이 선언한 `error`를 `WIRE.RULE_REFUSED`로 돌려준다. `allow` 실패는 그대로 `WIRE.ACCESS_DENIED`다. `operation read|job`에만 쓰고 stream·workflow·native keyed에는 쓸 수 없다. 가려진 필드를 읽는 조건은 거절된다",
+    ),
     ("operation", "internal", "internal", "server 전용 여부. native keyed에는 허용하지 않음"),
     ("operation", "native", "native keyed Resource { key; path; predicate }", "checked SQL 계획. key 하나, Id/Ref 경로와 Bool 서버 predicate만 허용"),
     (
@@ -369,6 +381,12 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     ("transition", "to", "to f = v, g = g + 1", "바뀌는 값. 대입은 쉼표로 구분한다(세미콜론은 `to`와 `from`·`allow` 같은 다른 항목 사이에만 쓴다)"),
     ("transition", "delete", "delete", "대상 행 물리 삭제. to·patch·expect·repeat unchanged와 함께 쓸 수 없다"),
     ("transition", "allow", "allow condition", "누가 부를 수 있는지"),
+    (
+        "transition",
+        "require",
+        "require condition else NAME",
+        "`from`처럼 대상 행이 충족해야 하는 조건이지만 실패하면 선언한 `error`를 `WIRE.RULE_REFUSED`(appCode·msg)로 돌려준다. `allow`와 `from`을 통과한 뒤에만 선언 순서대로 평가하고 처음 거짓인 항목이 이긴다. `from` 실패는 그대로 `WIRE.INVALID_STATE`, `allow` 실패는 `WIRE.FORBIDDEN`이다. 여러 번 쓸 수 있다. 가려진 필드를 읽는 조건은 거절된다",
+    ),
     ("transition", "repeat", "repeat unchanged | reject", "이미 to 상태인 행에 다시 부를 때의 처리"),
     ("transition effect", "create", "create R { f = v }", "같은 트랜잭션에서 행을 만든다. 대상 필드가 `default`를 선언했고 효과가 생략하면 그 기본값(`now`, `actor`, 리터럴)을 쓴 것과 같다"),
     (

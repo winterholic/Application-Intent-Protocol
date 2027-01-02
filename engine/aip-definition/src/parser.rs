@@ -308,6 +308,11 @@ impl Parser {
                             let budget = self.budget_body(sp)?;
                             spec.budgets.push(BudgetPreset { name, budget, span: sp });
                         }
+                        "error" => {
+                            let name = self.ident()?;
+                            let message = self.string()?;
+                            spec.errors.push(ErrorDecl { name, message, span: sp });
+                        }
                         "resource" => spec.resources.push(self.resource(sp)?),
                         "operation" => spec.operations.push(self.extension_with_policy(sp, true)?),
                         other => return Err(Diag::new("DEF.PARSE_UNKNOWN_DECL", format!("알 수 없는 선언 `{other}`"), sp)),
@@ -729,6 +734,7 @@ impl Parser {
                     let mut input = vec![];
                     let mut delete = false;
                     let mut effects = vec![];
+                    let mut requires = vec![];
                     let mut tseen = BTreeSet::new();
                     loop {
                         self.semis();
@@ -742,11 +748,12 @@ impl Parser {
                                 || (matches!(self.peek(), Tok::Ident(s) if s.chars().next().is_some_and(|c| c.is_uppercase()))
                                     && self.pos + 1 < self.toks.len()
                                     && matches!(&self.toks[self.pos + 1].tok, Tok::Ident(w) if w == "where")));
-                        if key != "create" && key != "notify" && key != "update" && !is_delete_effect {
+                        if key != "create" && key != "notify" && key != "update" && key != "require" && !is_delete_effect {
                             once(&mut tseen, &key, ksp, "transition")?;
                         }
                         match key.as_str() {
                             "from" => from = Some(self.expr()?),
+                            "require" => requires.push(self.require(ksp)?),
                             "to" => to = self.assignments()?,
                             "delete" if !is_delete_effect => delete = true,
                             "delete" => {
@@ -854,7 +861,7 @@ impl Parser {
                         }
                     }
                     let (from, allow) = required_transition_parts(&name, from, allow, delete || !to.is_empty() || !patch.is_empty(), sp)?;
-                    r.transitions.push(Transition { name, input, patch, expect, from, to, delete, allow, repeat, effects, span: sp });
+                    r.transitions.push(Transition { name, input, patch, expect, from, to, delete, allow, repeat, effects, requires, span: sp });
                 }
                 "unique" => r.uniques.push((self.ident_list()?, sp)),
                 "check" => {
@@ -1194,6 +1201,15 @@ impl Parser {
         Ok(format!("{name}({fields})"))
     }
 
+    /// `cond else NAME` after the `require` keyword.
+    fn require(&mut self, span: Span) -> R<Require> {
+        let cond = self.expr()?;
+        self.expect_kw("else")?;
+        let error_span = self.span();
+        let error = self.ident()?;
+        Ok(Require { cond, error, error_span, span })
+    }
+
     fn extension(&mut self, span: Span) -> R<Extension> {
         self.extension_with_policy(span, false)
     }
@@ -1219,6 +1235,7 @@ impl Parser {
             priority: None,
             queue: None,
             workflow: None,
+            requires: vec![],
             span,
         };
         let mut xseen = BTreeSet::new();
@@ -1231,9 +1248,12 @@ impl Parser {
             let sp = self.span();
             let key = self.ident()?;
             let block = if operation { "operation" } else { "extension" };
-            once(&mut xseen, &key, sp, block)?;
+            if key != "require" || !operation {
+                once(&mut xseen, &key, sp, block)?;
+            }
             match key.as_str() {
                 "allow" if operation => x.allow = Some(self.expr()?),
+                "require" if operation => x.requires.push(self.require(sp)?),
                 "native" => {
                     if !operation {
                         return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("{block} 안 알 수 없는 키 `native`"), sp));

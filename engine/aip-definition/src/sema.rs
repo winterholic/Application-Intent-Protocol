@@ -7,6 +7,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 #[path = "default_values.rs"]
 mod default_values;
 
+#[path = "refusal.rs"]
+pub mod refusal;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ty {
     Id(String),
@@ -1640,6 +1643,9 @@ impl<'a> Ctx<'a> {
             }
             out.insert("operations".into(), Value::Object(operations));
         }
+        if let Some(errors) = self.error_facts() {
+            out.insert("errors".into(), errors);
+        }
         let mut facts = Value::Object(out);
         crate::isolation::mark(&mut facts);
         facts
@@ -1866,6 +1872,7 @@ impl<'a> Ctx<'a> {
             if let Some(allow) = &allow {
                 self.reject_hidden_input_compare(allow, &r.name, &format!("transition `{}`의 allow", t.name), t.span, false);
             }
+            let requires = self.requires_facts(&t.requires, &r.name, &tsc, &format!("transition `{}`", t.name));
             let mut to = Map::new();
             let mut counters = false;
             for (f, val) in &t.to {
@@ -1969,6 +1976,9 @@ impl<'a> Ctx<'a> {
             // 새 키는 input을 선언한 전이에만 나온다(기존 정의의 facts·지문 불변).
             if !t.input.is_empty() {
                 declaration["input"] = input_json;
+            }
+            if !requires.is_empty() {
+                declaration["requires"] = Value::Array(requires);
             }
             for (key, names) in [("patch", &t.patch), ("expect", &t.expect)] {
                 let mut fields = std::collections::BTreeSet::new();
@@ -3478,6 +3488,7 @@ impl<'a> Ctx<'a> {
     }
 
     fn operation(&mut self, operation: &Extension) -> Option<Value> {
+        self.operation_requires_supported(operation);
         if let Some(native) = &operation.native_keyed {
             return self.native_operation(operation, native);
         }
@@ -3703,6 +3714,10 @@ impl<'a> Ctx<'a> {
             if data_access {
                 value["dependencies"] = json!({"worker":["database"],"authorization":["database","principal","deployment"]});
             }
+        }
+        let requires = self.requires_facts(&operation.requires, "", &scope, &format!("operation `{}`", operation.name));
+        if !requires.is_empty() {
+            value["requires"] = Value::Array(requires);
         }
         value["allow"] = allow?;
         if value["dependencies"].is_null() {

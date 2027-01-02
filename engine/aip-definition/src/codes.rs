@@ -124,7 +124,7 @@ pub fn render_markdown() -> String {
 /// Keys each block accepts, by the block name the parser uses in `DEF.PARSE_UNKNOWN_KEY`.
 /// `tests/diagnostics.rs` checks every key against the parser source.
 pub const BLOCK_KEYS: &[(&str, &[&str])] = &[
-    ("선언", &["enum", "actor", "predicate", "access", "limit", "budget", "resource", "operation"]),
+    ("선언", &["enum", "actor", "predicate", "access", "limit", "budget", "error", "resource", "operation"]),
     ("resource", &["fields", "rows", "field", "expose", "aggregate", "transition", "unique", "check", "invariant", "extension", "docs"]),
     (
         "expose read",
@@ -165,12 +165,13 @@ pub const BLOCK_KEYS: &[(&str, &[&str])] = &[
             "priority",
             "queue",
             "workflow",
+            "require",
         ],
     ),
     ("workflow", &["expire", "failure", "step", "result"]),
     ("workflow step", &["after", "operation", "each", "with", "wait", "payload", "allow"]),
     ("native keyed", &["key", "path", "predicate"]),
-    ("transition", &["from", "to", "delete", "input", "patch", "expect", "allow", "repeat"]),
+    ("transition", &["from", "to", "delete", "input", "patch", "expect", "allow", "repeat", "require"]),
     ("transition effect", &["create", "update", "delete", "notify"]),
     ("expose apply", &["target", "bulk", "targetAccess", "sameScope", "internal"]),
     ("expose create", &["allow", "fields"]),

@@ -70,12 +70,17 @@ fn expr(l: &Lit, sp: Span, what: &str) -> R<Expr> {
 
 pub fn to_spec(root: &Lit, sp: Span) -> R<Spec> {
     let o = obj(root, sp, "define 인자")?;
-    keys(o, &["enums", "actor", "predicates", "access", "limits", "budgets", "resources", "operations"], "define")?;
+    keys(o, &["enums", "actor", "predicates", "access", "limits", "budgets", "resources", "operations", "errors"], "define")?;
     let mut spec = Spec::default();
     if let Some((e, es)) = get(o, "enums") {
         for (n, v, vs) in obj(e, es, "enums")? {
             let variants = strs(v, *vs, "enum 값")?.into_iter().map(|x| x.0).collect();
             spec.enums.push(EnumDecl { name: n.clone(), variants, span: *vs });
+        }
+    }
+    if let Some((e, es)) = get(o, "errors") {
+        for (n, v, vs) in obj(e, es, "errors")? {
+            spec.errors.push(ErrorDecl { name: n.clone(), message: s(v, *vs, "error 메시지")?.to_string(), span: *vs });
         }
     }
     if let Some((a, asp)) = get(o, "actor") {
@@ -424,7 +429,7 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
     if let Some((x, xs)) = get(o, "transitions") {
         for (n, v, vs) in obj(x, xs, "transitions")? {
             let to = obj(v, *vs, "transition")?;
-            keys(to, &["from", "to", "delete", "input", "patch", "expect", "allow", "repeat", "effects"], "transition")?;
+            keys(to, &["from", "to", "delete", "input", "patch", "expect", "allow", "repeat", "effects", "require"], "transition")?;
             let names = |key| get(to, key).map(|(v, vs)| strs(v, vs, key)).transpose().map(|v| v.unwrap_or_default());
             let patch = names("patch")?;
             let assigns = get(to, "to").map(|(v, vs)| parse_assignments_str(s(v, vs, "to")?, inner(vs))).transpose()?.unwrap_or_default();
@@ -455,6 +460,7 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
                     Some((_, span)) => return Err(Diag::new("DEF.H_SHAPE", "effects는 배열", span)),
                     None => vec![],
                 },
+                requires: requires(to)?,
                 span: *vs,
             });
         }
@@ -508,6 +514,22 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
         r.docs = Some(docs);
     }
     Ok(r)
+}
+
+/// `"require": [{"when": "condition", "else": "ERROR_NAME"}]`, in declaration order.
+fn requires(o: Obj) -> R<Vec<Require>> {
+    let Some((items, isp)) = get(o, "require") else { return Ok(vec![]) };
+    let Lit::Arr(items) = items else { return Err(Diag::new("DEF.H_SHAPE", "require는 {when, else} 객체의 배열", isp)) };
+    items
+        .iter()
+        .map(|(item, sp)| {
+            let ro = obj(item, *sp, "require 항목")?;
+            keys(ro, &["when", "else"], "require")?;
+            let (w, ws) = req(ro, "when", *sp, "require")?;
+            let (e, es) = req(ro, "else", *sp, "require")?;
+            Ok(Require { cond: expr(w, ws, "when")?, error: s(e, es, "else")?.to_string(), error_span: es, span: *sp })
+        })
+        .collect()
 }
 
 fn traverse_sort(value: &Lit, span: Span) -> R<(String, bool, Span)> {
@@ -616,7 +638,7 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
     let eo = obj(value, span, "extension")?;
     let mut allowed = vec!["kind", "input", "output", "access", "effect", "deadline", "implementation", "internal"];
     if operation {
-        allowed.extend(["allow", "native", "chunk", "maxChunks", "maxBytes", "priority", "queue", "workflow"]);
+        allowed.extend(["allow", "native", "chunk", "maxChunks", "maxBytes", "priority", "queue", "workflow", "require"]);
     }
     keys(eo, &allowed, "extension")?;
     let mut ext = Extension {
@@ -637,6 +659,7 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
         priority: None,
         queue: None,
         workflow: None,
+        requires: if operation { requires(eo)? } else { vec![] },
         span,
     };
     if let Some((p, ps)) = get(eo, "input") {

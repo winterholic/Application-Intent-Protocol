@@ -430,6 +430,7 @@ resource Comment { fields { id: Id; org: Org; note: Note; body: Text } rows read
             allow: Expr::Bool(true, sp),
             repeat: None,
             effects: vec![],
+            requires: vec![],
             span: sp,
         };
         let idx = s.resources.iter().position(|r| r.name == "Note").unwrap();
@@ -494,6 +495,7 @@ resource Comment { fields { id: Id; org: Org; note: Note; body: Text } rows read
             priority: None,
             queue: None,
             workflow: None,
+            requires: vec![],
             span: sp,
         });
         assert_eq!(validate(&s, &model()), Err(Refusal::UnsupportedWorker("operations".into())));

@@ -11,6 +11,8 @@ pub struct Spec {
     pub operations: Vec<Extension>,
     /// `budget Name { .. }` presets. Expanded away by `preset::expand` before analysis.
     pub budgets: Vec<BudgetPreset>,
+    /// `error NAME "message"`: declared typed business refusals. See `refusal.rs`.
+    pub errors: Vec<ErrorDecl>,
 }
 
 #[derive(Debug, Clone)]
@@ -227,6 +229,8 @@ pub struct Transition {
     pub allow: Expr,
     pub repeat: Option<(String, Span)>,
     pub effects: Vec<Effect>,
+    /// `require cond else NAME` items, in declaration order. Checked only after `allow` passes.
+    pub requires: Vec<Require>,
     pub span: Span,
 }
 
@@ -331,6 +335,8 @@ pub struct Extension {
     pub queue: Option<(String, Span)>,
     /// `workflow { ... }` on an `operation job`: a server-owned graph of independent durable jobs and signal waits.
     pub workflow: Option<Workflow>,
+    /// `require cond else NAME` items of an operation, in declaration order. Checked only after `allow` passes.
+    pub requires: Vec<Require>,
     pub span: Span,
 }
 
@@ -467,4 +473,21 @@ pub enum Expr {
     },
     /// 산술식. 의미 검사는 전이 `to`와 update 효과의 자기 필드 대입만 받는다(덧셈·뺄셈 최대 4항, 곱셈·나눗셈 1항).
     Arith(&'static str, Box<Expr>, Box<Expr>, Span),
+}
+
+/// A top-level `error NAME "message"` declaration: a typed business refusal the server may return as `WIRE.RULE_REFUSED`.
+#[derive(Debug, Clone)]
+pub struct ErrorDecl {
+    pub name: String,
+    pub message: String,
+    pub span: Span,
+}
+
+/// `require cond else NAME`: an extra condition of a transition or operation that carries a declared error.
+#[derive(Debug, Clone)]
+pub struct Require {
+    pub cond: Expr,
+    pub error: String,
+    pub error_span: Span,
+    pub span: Span,
 }
