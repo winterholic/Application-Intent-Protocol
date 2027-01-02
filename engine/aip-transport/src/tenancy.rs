@@ -504,7 +504,10 @@ pub async fn member_tenants(model: &Model, db: &Client, schema: &str, actor: &st
 }
 
 pub(crate) async fn member_tenants_in(
-    model: &Model, db: &impl tokio_postgres::GenericClient, schema: &str, actor: &str,
+    model: &Model,
+    db: &impl tokio_postgres::GenericClient,
+    schema: &str,
+    actor: &str,
 ) -> Result<Vec<(String, bool)>, tokio_postgres::Error> {
     let table = tbl(schema, &model.membership_table);
     let sql = format!(

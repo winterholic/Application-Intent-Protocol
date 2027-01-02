@@ -555,10 +555,7 @@ async fn lock_account(tx: &tokio_postgres::Transaction<'_>, infra: &str, actor_i
 
 async fn lock_open_account(tx: &tokio_postgres::Transaction<'_>, infra: &str, actor_id: i64) -> R<()> {
     lock_account(tx, infra, actor_id).await?;
-    let state = tx
-        .query_opt(&format!("SELECT state FROM {infra}.aip_account_state WHERE actor_id=$1"), &[&actor_id])
-        .await
-        .map_err(db_error)?;
+    let state = tx.query_opt(&format!("SELECT state FROM {infra}.aip_account_state WHERE actor_id=$1"), &[&actor_id]).await.map_err(db_error)?;
     if state.is_some_and(|row| row.get::<_, String>(0) == "CLOSED") {
         return Err("WIRE.UNAUTHENTICATED");
     }
@@ -581,10 +578,7 @@ async fn disable_principals(tx: &tokio_postgres::Transaction<'_>, schema: &str, 
 /// Caller holds the account lock. Closing again is safe, including the
 /// operator retry of requests persisted by older versions.
 async fn close_for_erase(tx: &tokio_postgres::Transaction<'_>, schema: &str, infra: &str, actor_id: i64) -> R<()> {
-    let state = tx
-        .query_opt(&format!("SELECT state FROM {infra}.aip_account_state WHERE actor_id=$1"), &[&actor_id])
-        .await
-        .map_err(db_error)?;
+    let state = tx.query_opt(&format!("SELECT state FROM {infra}.aip_account_state WHERE actor_id=$1"), &[&actor_id]).await.map_err(db_error)?;
     if state.is_some_and(|row| row.get::<_, String>(0) == "CLOSED") {
         // Repeating an existing closure does not raise the floor again. A
         // principal newly enabled outside this lifecycle is still disabled.
@@ -862,10 +856,7 @@ pub async fn request_erase(db: &mut Client, ctx: &EraseContext<'_>, actor_id: i6
     let tx = db.transaction().await.map_err(db_error)?;
     lock_account(&tx, infra, actor_id).await?;
     if let Some(existing) = tx
-        .query_opt(
-            &format!("SELECT id FROM {infra}.aip_erase_requests WHERE actor_id=$1 ORDER BY id DESC LIMIT 1"),
-            &[&actor_id],
-        )
+        .query_opt(&format!("SELECT id FROM {infra}.aip_erase_requests WHERE actor_id=$1 ORDER BY id DESC LIMIT 1"), &[&actor_id])
         .await
         .map_err(db_error)?
     {
