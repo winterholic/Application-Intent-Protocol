@@ -533,6 +533,7 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     infrastructure.realtime.enabled = false;
     configure_optional_read_adapters(&mut infrastructure, config.workers.as_ref(), |name| crate::secrets::var(name).ok()).await?;
     infrastructure.job_policies = triggers::build_job_policies(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
+    infrastructure.job_backoffs = triggers::build_job_backoffs(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
     infrastructure.file_policies = crate::build_file_policies(&config.file_policies)?;
     infrastructure.file_scan = crate::file_scan_config::build(config.file_scan.as_ref())?;
     if let Some(scan) = infrastructure.file_scan.as_mut() {

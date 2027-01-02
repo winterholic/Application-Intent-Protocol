@@ -6,6 +6,7 @@ pub mod application_schema;
 pub mod storage_identity;
 
 pub mod durable_admission;
+pub mod job_backoff;
 pub mod durable_lifecycle;
 /// PostgreSQL pool operation telemetry, independent of transport rendering.
 pub mod pg_pool_telemetry;

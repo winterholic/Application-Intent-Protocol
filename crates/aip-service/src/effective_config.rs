@@ -178,16 +178,27 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
     let capacity = if realtime.enabled { limits.realtime_capacity(realtime.max_connections) } else { 0 };
     let pool_count = config.job_pools.as_ref().map_or(1, |pools| pools.len());
     let default_job_policy = spike_v6_transport::triggers::JobPolicy::default();
-    let job_overrides: Vec<Value> = config.job_policies.iter().enumerate().map(|(index, policy)| {
+    let job_overrides: Vec<Value> = config.job_policies.iter().enumerate().map(|(index, policy)| -> Result<Value, Value> {
         let raw_policy = raw.get("job_policies").and_then(|policies| policies.get(index));
         let runtime = policy.runtime();
-        json!({
+        let mut item = json!({
             "index": index,
             "targetCount": policy.targets().len(),
             "max_attempts": entry(json!(runtime.max_attempts), source(raw_policy.and_then(|policy| policy.get("max_attempts")))),
             "retry_uncaught_errors": entry(json!(runtime.retry_uncaught), source(raw_policy.and_then(|policy| policy.get("retry_uncaught_errors")))),
-        })
-    }).collect();
+        });
+        if let Some(backoff) = policy.runtime_backoff().map_err(|message| super::error("JOB_POLICY_CONFIG", message))? {
+            let raw_backoff = raw_policy.and_then(|policy| policy.get("backoff"));
+            let from = |key| source(raw_backoff.and_then(|value| value.get(key)));
+            item["backoff"] = json!({
+                "initial_ms": entry(json!(backoff.initial_ms()), from("initial_ms")),
+                "max_ms": entry(json!(backoff.max_ms()), from("max_ms")),
+                "multiplier": entry(json!(backoff.multiplier()), from("multiplier")),
+                "jitter": entry(json!(backoff.jitter().as_str()), from("jitter")),
+            });
+        }
+        Ok(item)
+    }).collect::<Result<Vec<_>,_>>()?;
     let mut report = json!({
         "schema": "aip-effective-config/1",
         "scope": "static-config-only",

@@ -128,6 +128,17 @@ pub fn run_budget_ms(timeout_ms: i64, max_attempts: i32, initial_delay_ms: i64) 
     initial_delay_ms.saturating_add(timeout_ms.saturating_mul(i64::from(max_attempts))).saturating_add(retry_budget)
 }
 
+/// Admission snapshots attempts and the absolute budget, not mutable service
+/// retry timing. A later config change cannot extend that absolute budget;
+/// a custom retry that does not fit expires safely.
+pub fn run_budget_ms_with_backoff(timeout_ms: i64, max_attempts: i32, initial_delay_ms: i64, policy: crate::job_backoff::BackoffPolicy) -> i64 {
+    if policy == crate::job_backoff::BackoffPolicy::default() {
+        return run_budget_ms(timeout_ms, max_attempts, initial_delay_ms);
+    }
+    let retry_budget = (1..max_attempts).map(|attempt| policy.wait_cap_ms(attempt)).sum::<i64>();
+    initial_delay_ms.saturating_add(timeout_ms.saturating_mul(i64::from(max_attempts))).saturating_add(retry_budget)
+}
+
 /// Preserve the existing physical owner bounds; widening an indexed column requires a migration.
 #[derive(Clone, Copy, Debug)]
 pub enum MessageOwnerLimit {

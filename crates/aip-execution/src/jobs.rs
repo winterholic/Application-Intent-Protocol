@@ -1,5 +1,5 @@
 use crate::durable_admission::{
-    JOB_MAX_ATTEMPTS as MAX_ATTEMPTS, JOB_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS, prepare_job, prepare_job_output, run_budget_ms, validate_claim,
+    JOB_MAX_ATTEMPTS as MAX_ATTEMPTS, JOB_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS, prepare_job, prepare_job_output, validate_claim,
 };
 use crate::durable_lifecycle::{JOB_STATES as STATES, RunReplay, redrive_budget, redrive_refusal, validate_job_lease, validate_job_status};
 use serde::{Deserialize, Serialize};
@@ -65,8 +65,12 @@ impl Store {
     }
 
     pub async fn enqueue(&self, client: &impl GenericClient, new: NewRun) -> Result<Run, Error> {
+        self.enqueue_with_backoff(client, new, Default::default()).await
+    }
+
+    pub async fn enqueue_with_backoff(&self, client: &impl GenericClient, new: NewRun, policy: crate::job_backoff::BackoffPolicy) -> Result<Run, Error> {
         let input_digest = prepare_job(&new)?.digest;
-        let total_ms = run_budget_ms(new.timeout_ms, new.max_attempts, new.delay_ms);
+        let total_ms = crate::durable_admission::run_budget_ms_with_backoff(new.timeout_ms, new.max_attempts, new.delay_ms, policy);
         let table = self.table();
         let id = Uuid::new_v4();
         let inserted = client
@@ -302,6 +306,50 @@ impl Store {
         }
     }
 
+    /// Opt-in configured retry timing. An admitted run's absolute deadline
+    /// stays unchanged unless the existing explicit retryLater extension
+    /// requests more than its configured non-jittered wait. If the current
+    /// ordinary wait cannot fit, fail rather than queue a born-expired attempt.
+    pub async fn retry_after_state_with_backoff(
+        &self,
+        client: &impl GenericClient,
+        lease: &Lease,
+        error: &str,
+        after_ms: Option<i64>,
+        policy: crate::job_backoff::BackoffPolicy,
+    ) -> Result<Option<&'static str>, Error> {
+        if policy == crate::job_backoff::BackoffPolicy::default() {
+            return self.retry_after_state(client, lease, error, after_ms).await;
+        }
+        let timing = policy.retry_timing(lease.attempt, after_ms)?;
+        let table = self.table();
+        // Lock the existing live attempt before taking the single clock/jitter
+        // sample, so a blocked settlement cannot consume the chosen wait.
+        // The update repeats the existing live fence before persisting.
+        let exhausted = "(attempt>=max_attempts OR run_deadline<=choice.now_at OR choice.now_at+(choice.wait_ms*interval '1 millisecond')>=run_deadline+($9::bigint*interval '1 millisecond'))";
+        let row = client.query_opt(
+            &format!(
+                "WITH locked AS MATERIALIZED (SELECT id AS locked_id FROM {table} WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND attempt=$10 AND state='RUNNING' AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() AND run_deadline>clock_timestamp() FOR UPDATE), \
+                 choice AS MATERIALIZED (SELECT locked_id, clock_timestamp() AS now_at, CASE WHEN $6::bigint IS NOT NULL THEN $6::bigint WHEN $8::boolean THEN floor(random()*($7::bigint+1))::bigint ELSE $7::bigint END AS wait_ms FROM locked) \
+                 UPDATE {table} SET state=CASE WHEN {exhausted} THEN 'FAILED' ELSE 'QUEUED' END, \
+                   next_run_at=CASE WHEN {exhausted} THEN next_run_at ELSE choice.now_at+(choice.wait_ms*interval '1 millisecond') END, \
+                   run_deadline=CASE WHEN {exhausted} THEN run_deadline ELSE run_deadline+($9::bigint*interval '1 millisecond') END, \
+                   error=$5,lease_owner=NULL,lease_until=NULL, \
+                   result_expires_at=CASE WHEN {exhausted} THEN clock_timestamp()+(result_ttl_ms::text||' milliseconds')::interval ELSE NULL END \
+                 FROM choice WHERE id=choice.locked_id AND id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND attempt=$10 AND state='RUNNING' AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() AND run_deadline>clock_timestamp() RETURNING state"
+            ),
+            &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner, &error, &timing.explicit_ms, &timing.cap_ms, &timing.full_jitter, &timing.explicit_extension_ms, &lease.attempt],
+        ).await?;
+        match row {
+            None => Ok(None),
+            Some(row) => match row.try_get::<_, String>(0)?.as_str() {
+                JOB_STATE_QUEUED => Ok(Some(JOB_STATE_QUEUED)),
+                "FAILED" => Ok(Some("FAILED")),
+                _ => Err(Error::Database("unexpected retry state".into())),
+            },
+        }
+    }
+
     pub async fn fail(&self, client: &impl GenericClient, lease: &Lease, code: &str) -> Result<bool, Error> {
         let table = self.table();
         let changed = client
@@ -502,6 +550,10 @@ impl Store {
     /// Only runs whose payload is still retained and that belong to the given deployment qualify,
     /// because a run accepted under another deployment would only fail `WIRE.IMPLEMENTATION_CHANGED`.
     pub async fn redrive(&self, client: &impl GenericClient, id: &str, deployment: &str) -> Result<Redrive, Error> {
+        self.redrive_with_backoff(client, id, deployment, Default::default()).await
+    }
+
+    pub async fn redrive_with_backoff(&self, client: &impl GenericClient, id: &str, deployment: &str, policy: crate::job_backoff::BackoffPolicy) -> Result<Redrive, Error> {
         let id = parse_id(id)?;
         let table = self.table();
         let Some(row) = client
@@ -523,7 +575,10 @@ impl Store {
         if let Some(refusal) = redrive_refusal(&state, &implementation, row.try_get(2)?, &stored_deployment, deployment)? {
             return Ok(refusal);
         }
-        let budget = redrive_budget(row.try_get(3)?, row.try_get(4)?)?;
+        let timeout = row.try_get(3)?;
+        let attempts = row.try_get(4)?;
+        redrive_budget(timeout, attempts)?; // existing persisted-policy validation
+        let budget = crate::durable_admission::run_budget_ms_with_backoff(timeout, attempts, 0, policy);
         let epoch: i64 = row.try_get(5)?;
         let expiry: String = row.try_get(6)?;
         // A GenericClient may be a plain Client, so the SELECT lock alone

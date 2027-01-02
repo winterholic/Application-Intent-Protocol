@@ -19,11 +19,14 @@ fn projection_failure() -> Value {
 
 // A report entry is already a redacted typed value plus a fixed provenance
 // label. Do not recursively compare its inner JSON or raw Config.
-fn safe_value(value: &Value) -> bool {
+fn safe_value(value: &Value, path: &str) -> bool {
+    let jitter_path = path.strip_prefix("/jobPolicy/overrides/").and_then(|rest| rest.strip_suffix("/backoff/jitter"))
+        .is_some_and(|index| !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit()));
     value.is_null()
         || value.is_number()
         || value.is_boolean()
         || value.as_str().is_some_and(|s| matches!(s, "decimal" | "safe" | "local" | "s3" | "gcs_hmac" | "explicit-pools" | "all-queues"))
+        || (jitter_path && value.as_str().is_some_and(|s| matches!(s, "none" | "full")))
 }
 
 fn collect(value: &Value, path: &str, out: &mut Entries) -> Result<(), Value> {
@@ -31,7 +34,7 @@ fn collect(value: &Value, path: &str, out: &mut Entries) -> Result<(), Value> {
         Value::Object(map) if map.contains_key("source") => {
             if map.len() != if map.contains_key("value") { 2 } else { 1 }
                 || !map["source"].as_str().is_some_and(|s| matches!(s, "default" | "explicit" | "explicit-null" | "derived"))
-                || map.get("value").is_some_and(|v| !safe_value(v))
+                || map.get("value").is_some_and(|v| !safe_value(v, path))
             {
                 return Err(projection_failure());
             }
@@ -131,6 +134,40 @@ pub(crate) fn diff(before: &Path, after: &Path) -> Result<Value, Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn selected_job_backoff_diff_preserves_typed_values_and_never_reports_targets() {
+        let report = |backoff: Option<Value>| {
+            let mut policy = json!({"operation":"private_job"});
+            if let Some(backoff)=backoff { policy["backoff"]=backoff; }
+            let original = json!({"schema":"aip_defaults_test","auth":{"issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}},
+                "job_policies":[policy]}).to_string();
+            let config = crate::parse_configuration(&original).unwrap();
+            super::super::report(&config,&original).unwrap()
+        };
+        let omitted=report(None);
+        let old=report(Some(json!({})));
+        let new=report(Some(json!({"initial_ms":200,"jitter":"full"})));
+        let added=compare(&omitted,&new).unwrap().to_string();
+        assert!(added.contains("/jobPolicy/overrides/0/backoff/jitter"));
+        assert!(!added.contains("private_job"));
+        let reverse=compare(&new,&old).unwrap().to_string();
+        assert!(reverse.contains("/jobPolicy/overrides/0/backoff/jitter"));
+        assert!(!reverse.contains("private_job"));
+        let diff=compare(&old,&new).unwrap();
+        let serialized=diff.to_string();
+        assert!(serialized.contains("/jobPolicy/overrides/0/backoff/initial_ms"));
+        assert!(serialized.contains("/jobPolicy/overrides/0/backoff/jitter"));
+        assert!(!serialized.contains("private_job"));
+        assert!(compare(&old,&old).is_ok());
+        let invalid=json!({"schema":"aip-effective-config/1","scope":"static-config-only","fields":{"unexpected":{"value":"full","source":"explicit"}}});
+        assert_eq!(compare(&invalid,&invalid).unwrap_err()["code"],"CONFIG_DIFF_PROJECTION");
+        let mut invalid_jitter=new.clone();
+        invalid_jitter["jobPolicy"]["overrides"][0]["backoff"]["jitter"]["value"]=json!("UNRECOGNIZED_SECRET");
+        let refusal=compare(&omitted,&invalid_jitter).unwrap_err();
+        assert_eq!(refusal["code"],"CONFIG_DIFF_PROJECTION");
+        assert!(!refusal.to_string().contains("UNRECOGNIZED_SECRET"));
+    }
+
     #[test]
     fn unexpected_unredacted_value_refused() {
         let example = json!({"schema":"aip-effective-config/1","scope":"static-config-only","fields":{"unexpected":{"value":"UNRECOGNIZED_SECRET","source":"explicit"}}});

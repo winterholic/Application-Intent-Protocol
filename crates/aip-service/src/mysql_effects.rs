@@ -211,12 +211,10 @@ async fn retry(config: Config, id: String) -> Result<Value, Value> {
                 .await
                 .map_err(|_| failed("배포 정의 조회 실패"))?;
             let deployment = deployment.filter(|value| !value.is_empty()).ok_or_else(|| failed("배포 정의 조회 실패"))?;
-            let locked: Option<String> = tx.exec_first(
-                format!("SELECT id FROM `{schema}`.`aip_jobs` WHERE id=? FOR UPDATE"), (canonical.as_str(),)
+            let operation: Option<String> = tx.exec_first(
+                format!("SELECT operation FROM `{schema}`.`aip_jobs` WHERE id=? FOR UPDATE"), (canonical.as_str(),)
             ).await.map_err(|_| failed("job 잠금 실패"))?;
-            if locked.is_none() {
-                return Err(error("JOB_NOT_FOUND", "job이 없음"));
-            }
+            let Some(operation) = operation else { return Err(error("JOB_NOT_FOUND", "job이 없음")); };
             let unsettled: Option<String> = tx.exec_first(
                 format!("SELECT e.effect_key FROM `{schema}`.`aip_effects` e JOIN `{schema}`.`aip_jobs` j ON j.id=e.run_id WHERE e.run_id=? AND {} LIMIT 1 FOR UPDATE",
                     spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT),
@@ -225,7 +223,9 @@ async fn retry(config: Config, id: String) -> Result<Value, Value> {
             if unsettled.is_some() {
                 return Err(error("WIRE.EFFECT_UNKNOWN", "결과를 모르는 외부 효과가 있어 재처리하지 않음; provider에서 결과를 확인해야 함"));
             }
-            match store.redrive_in_transaction(&mut tx, &canonical, &deployment).await.map_err(|_| failed("job 재처리 실패"))? {
+            let policies = crate::triggers::build_job_backoffs(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
+            let policy = policies.get(&operation).copied().unwrap_or_default();
+            match store.redrive_in_transaction_with_backoff(&mut tx, &canonical, &deployment, policy).await.map_err(|_| failed("job 재처리 실패"))? {
                 aip_execution::Redrive::Queued => Ok(json!({"ok":true,"id":id,"state":"QUEUED"})),
                 aip_execution::Redrive::NotFound => Err(error("JOB_NOT_FOUND", "job이 없음")),
                 aip_execution::Redrive::NotFailed => Err(error("JOB_NOT_FAILED", "FAILED 상태의 job만 재처리할 수 있음")),
@@ -255,6 +255,7 @@ async fn effects(config: Config, command: Effects) -> Result<Value, Value> {
         run.as_ref().map(|id| uuid::Uuid::parse_str(id).map(|id| id.to_string()).map_err(|_| error("BAD_JOB_ID", "job id는 UUID여야 함"))).transpose()
     };
     let mutating = matches!(command, Effects::Settle(_));
+    let bulk_lookup = matches!(&command, Effects::List { lookup: true, .. });
     // Validation, the proof of the effect's kind and the provider lookup all precede the transaction, so no row lock is held
     // across a network call.
     let mut proven: Option<(String, String)> = None;
@@ -289,9 +290,11 @@ async fn effects(config: Config, command: Effects) -> Result<Value, Value> {
     let work = async {
         let (_driver, mut conn) = connect(&config).await?;
         jobs_present(&mut conn, &schema).await?;
-        install_ledger(&mut conn, &schema).await?;
+        if !bulk_lookup {
+            install_ledger(&mut conn, &schema).await?;
+        }
         match command {
-            Effects::List { run, limit } => {
+            Effects::List { run, limit, lookup } => {
                 let run = canonical(&run)?;
                 let rows: Vec<Row> = conn
                     .exec(
@@ -308,9 +311,15 @@ async fn effects(config: Config, command: Effects) -> Result<Value, Value> {
                     .iter()
                     .map(|row| {
                         let job_state = text(row, 4).unwrap_or_default();
-                        json!({"runId":text(row,0),"effectKey":text(row,1),"state":text(row,2),"operation":text(row,3),"jobState":job_state,
+                        let mut entry = json!({"runId":text(row,0),"effectKey":text(row,1),"state":text(row,2),"operation":text(row,3),"jobState":job_state,
                                "endpoint":Value::Null,"settleable":job_state=="FAILED",
-                               "note":"MySQL records a hash of the effect path: settle with --endpoint and --effect-name to prove it is an HTTP effect"})
+                               "note":"MySQL records a hash of the effect path: settle with --endpoint and --effect-name to prove it is an HTTP effect"});
+                        // No endpoint can be inferred from this opaque hash. Never
+                        // guess or fan out to configured integrations for a lookup.
+                        if lookup {
+                            entry["lookup"] = lookup_inconclusive(if entry["jobState"] == "FAILED" { "LOOKUP_UNAVAILABLE" } else { "EFFECT_NOT_SETTLEABLE" });
+                        }
+                        entry
                     })
                     .collect();
                 Ok(json!({"ok":true,"effects":effects}))

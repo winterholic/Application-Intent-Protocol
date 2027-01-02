@@ -206,6 +206,8 @@ pub struct Infrastructure {
     pub triggers: Arc<crate::triggers::Triggers>,
     /// Retry policy by job operation name. Jobs without an entry use `JobPolicy::default()`.
     pub job_policies: std::collections::HashMap<String, crate::triggers::JobPolicy>,
+    /// Optional service-owned timing overrides; omission keeps the existing curve.
+    pub job_backoffs: std::collections::HashMap<String, aip_execution::job_backoff::BackoffPolicy>,
     /// Content policy per managed-file bucket (RT-05). A bucket without an entry accepts any well-formed bytes as before.
     pub file_policies: std::collections::HashMap<String, aip_execution::file_policy::FilePolicy>,
     /// Quarantine and asynchronous scanning of the listed buckets (RT-05). `None`: every bucket behaves as before.
@@ -283,6 +285,7 @@ impl Default for Infrastructure {
             rag_client_index: false,
             triggers: Arc::default(),
             job_policies: Default::default(),
+            job_backoffs: Default::default(),
             file_policies: Default::default(),
             file_scan: None,
             user_oauth: None,
