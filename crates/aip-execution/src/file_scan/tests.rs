@@ -25,9 +25,15 @@ fn only_the_exact_clamd_answers_decide_anything() {
         b"Stream: OK\0",
         &[0xff, 0xfe, 0x00],
         b"stream: O",
+        b"stream: OK",
+        b"stream: Test-Signature FOUND",
     ] {
         assert_eq!(parse_clamd_reply(undecided), Verdict::Unavailable, "{undecided:?}");
     }
+    let mut oversized = b"stream: ".to_vec();
+    oversized.extend(std::iter::repeat_n(b'x', MAX_REPLY));
+    oversized.extend_from_slice(b" FOUND\0");
+    assert_eq!(parse_clamd_reply(&oversized), Verdict::Unavailable, "the first reply itself is bounded");
     // Something after the first terminator is ignored, never read as a second verdict.
     assert_eq!(parse_clamd_reply(b"stream: Eicar FOUND\0stream: OK\0"), Verdict::Infected);
 }
@@ -49,20 +55,27 @@ fn scanner_construction_and_address_vetting_are_strict() {
     let strict = ClamdScanner::new("x", 1, secs, false, false).unwrap();
     let private = ClamdScanner::new("x", 1, secs, false, true).unwrap();
     let loopback = ClamdScanner::new("x", 1, secs, true, false).unwrap();
-    let (local, lan, metadata, public) = (["127.0.0.1", "::1"], ["10.1.2.3", "192.168.0.9", "fd00::1"], ["169.254.169.254", "fe80::1"], ["8.8.8.8"]);
+    let both = ClamdScanner::new("x", 1, secs, true, true).unwrap();
+    let local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
+    let lan = ["10.1.2.3", "192.168.0.9", "fd00::1", "::ffff:10.1.2.3", "::ffff:192.168.0.9"];
+    let metadata = ["169.254.169.254", "fe80::1", "::ffff:169.254.169.254", "::ffff:169.254.1.2"];
+    let public = ["8.8.8.8", "::ffff:8.8.8.8"];
     for ip in local {
         let ip: IpAddr = ip.parse().unwrap();
-        assert_eq!((strict.permitted(ip), private.permitted(ip), loopback.permitted(ip)), (false, false, true), "{ip}");
+        assert_eq!((strict.permitted(ip), private.permitted(ip), loopback.permitted(ip), both.permitted(ip)), (false, false, true, true), "{ip}");
     }
     for ip in lan {
         let ip: IpAddr = ip.parse().unwrap();
-        assert_eq!((strict.permitted(ip), private.permitted(ip), loopback.permitted(ip)), (false, true, false), "{ip}");
+        assert_eq!((strict.permitted(ip), private.permitted(ip), loopback.permitted(ip), both.permitted(ip)), (false, true, false, true), "{ip}");
     }
     for ip in metadata {
         let ip: IpAddr = ip.parse().unwrap();
-        assert!(!strict.permitted(ip) && !private.permitted(ip) && !loopback.permitted(ip), "{ip}: metadata ranges are never a scanner");
+        assert!(!strict.permitted(ip) && !private.permitted(ip) && !loopback.permitted(ip) && !both.permitted(ip), "{ip}: metadata ranges are never a scanner");
     }
-    assert!(strict.permitted("8.8.8.8".parse().unwrap()) && public.len() == 1);
+    for ip in public {
+        let ip: IpAddr = ip.parse().unwrap();
+        assert!(strict.permitted(ip) && private.permitted(ip) && loopback.permitted(ip) && both.permitted(ip), "{ip}");
+    }
 }
 
 /// A stand-in `clamd`: speaks the INSTREAM framing, reports `FOUND` when the payload contains `EICAR-MARKER`, and can be told to
@@ -79,6 +92,8 @@ enum Mode {
     Garbage,
     Error,
     CutOff,
+    UnterminatedClean,
+    UnterminatedFound,
 }
 
 async fn fake_clamd(mode: Mode) -> FakeClamd {
@@ -124,6 +139,12 @@ async fn fake_clamd(mode: Mode) -> FakeClamd {
                         let _ = stream.write_all(b"INSTREAM size limit exceeded. ERROR\0").await;
                     }
                     Mode::CutOff => {}
+                    Mode::UnterminatedClean => {
+                        let _ = stream.write_all(b"stream: OK").await;
+                    }
+                    Mode::UnterminatedFound => {
+                        let _ = stream.write_all(b"stream: Test-Signature FOUND").await;
+                    }
                 }
             });
         }
@@ -154,7 +175,13 @@ async fn clamd_instream_framing_and_verdicts() {
 
 #[tokio::test]
 async fn a_scanner_that_is_down_silent_garbled_or_erroring_decides_nothing() {
-    for (mode, name) in [(Mode::Garbage, "garbage"), (Mode::Error, "error"), (Mode::CutOff, "cut off")] {
+    for (mode, name) in [
+        (Mode::Garbage, "garbage"),
+        (Mode::Error, "error"),
+        (Mode::CutOff, "cut off"),
+        (Mode::UnterminatedClean, "EOF without clean terminator"),
+        (Mode::UnterminatedFound, "EOF without infected terminator"),
+    ] {
         let clamd = fake_clamd(mode).await;
         assert_eq!(scanner_for(clamd.address, Duration::from_secs(2)).scan(b"x").await, Verdict::Unavailable, "{name}");
     }
@@ -226,10 +253,12 @@ impl ScanStore for MemoryStore {
             Ok(out)
         })
     }
-    fn finish<'a>(&'a self, handle: &'a Uuid, accepted: bool, reason: &'a str) -> StoreFuture<'a, bool> {
+    fn finish<'a>(&'a self, handle: &'a Uuid, attempts: u32, accepted: bool, reason: &'a str) -> StoreFuture<'a, bool> {
         Box::pin(async move {
             let mut rows = self.rows.lock().unwrap();
-            let Some(row) = rows.get_mut(handle).filter(|row| row.state == ScanState::Pending) else { return Ok(false) };
+            let Some(row) = rows.get_mut(handle).filter(|row| row.state == ScanState::Pending && row.leased && row.attempts == attempts) else {
+                return Ok(false);
+            };
             row.leased = false;
             row.reason = reason.to_owned();
             if accepted {
@@ -241,15 +270,16 @@ impl ScanStore for MemoryStore {
             Ok(true)
         })
     }
-    fn defer<'a>(&'a self, handle: &'a Uuid, retry_in: Duration) -> StoreFuture<'a, ()> {
+    fn defer<'a>(&'a self, handle: &'a Uuid, attempts: u32, retry_in: Duration) -> StoreFuture<'a, bool> {
         Box::pin(async move {
             let mut rows = self.rows.lock().unwrap();
-            if let Some(row) = rows.get_mut(handle) {
-                row.leased = false;
-                row.due = false;
-            }
+            let Some(row) = rows.get_mut(handle).filter(|row| row.state == ScanState::Pending && row.leased && row.attempts == attempts) else {
+                return Ok(false);
+            };
+            row.leased = false;
+            row.due = false;
             self.retry_in.lock().unwrap().insert(*handle, retry_in);
-            Ok(())
+            Ok(true)
         })
     }
 }
@@ -354,4 +384,81 @@ fn settings_and_states_validate() {
         assert_eq!(ScanState::parse(state.as_str()), Some(state));
     }
     assert_eq!(ScanState::parse("pending"), None);
+}
+
+struct PausedScanner {
+    verdict: Verdict,
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+
+impl Scanner for PausedScanner {
+    fn scan<'a>(&'a self, _bytes: &'a [u8]) -> Pin<Box<dyn Future<Output = Verdict> + Send + 'a>> {
+        Box::pin(async move {
+            self.entered.notify_one();
+            self.release.notified().await;
+            self.verdict
+        })
+    }
+}
+
+#[tokio::test]
+async fn superseded_workers_never_report_a_stale_verdict_or_defer() {
+    for verdict in [Verdict::Clean, Verdict::Infected, Verdict::Unavailable] {
+        let store = Arc::new(MemoryStore::default());
+        let handle = store.add(b"payload", 1);
+        let scanner = Arc::new(PausedScanner { verdict, entered: Default::default(), release: Default::default() });
+        let (observe, seen) = observer();
+        let old = tokio::spawn({
+            let store: Arc<dyn ScanStore> = store.clone();
+            let scanner: Arc<dyn Scanner> = scanner.clone();
+            async move { run_once(&store, &scanner, &ScanSettings::default(), &observe).await }
+        });
+        tokio::time::timeout(Duration::from_secs(1), scanner.entered.notified()).await.unwrap();
+        // Expiry and re-claim are controlled explicitly here; actual DB-clock
+        // and SQL fencing are exercised in both adapter tests.
+        store.rows.lock().unwrap().get_mut(&handle).unwrap().leased = false;
+        let claimed = store.claim(1, Duration::from_secs(120)).await.unwrap().pop().unwrap();
+        assert_eq!(claimed.attempts, 2);
+        scanner.release.notify_one();
+        assert_eq!(old.await.unwrap(), Ok(1));
+        assert!(seen.lock().unwrap().is_empty(), "no successful metric for {verdict:?}");
+        assert_eq!(store.state(&handle), (ScanState::Pending, 7, String::new()));
+        assert!(store.rows.lock().unwrap()[&handle].leased, "new worker's lease remains held");
+        assert!(!store.retry_in.lock().unwrap().contains_key(&handle));
+        assert!(store.finish(&handle, claimed.attempts, false, "infected").await.unwrap());
+        assert_eq!(store.state(&handle), (ScanState::Rejected, 0, "infected".into()));
+    }
+}
+
+struct HangingScanner(AtomicUsize);
+impl Scanner for HangingScanner {
+    fn scan<'a>(&'a self, _bytes: &'a [u8]) -> Pin<Box<dyn Future<Output = Verdict> + Send + 'a>> {
+        Box::pin(async move {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            std::future::pending().await
+        })
+    }
+}
+
+#[tokio::test]
+async fn the_worker_bounds_a_hanging_scanner_by_its_lease_and_keeps_timeout_policy() {
+    let store = Arc::new(MemoryStore::default());
+    let (young, old) = (store.add(b"x", 1), store.add(b"y", 90_000));
+    let hanging = Arc::new(HangingScanner(AtomicUsize::new(0)));
+    let scanner: Arc<dyn Scanner> = hanging.clone();
+    let dyn_store: Arc<dyn ScanStore> = store.clone();
+    let (observe, seen) = observer();
+    // Shortened internal timing for the test, not a valid public config.
+    let settings = ScanSettings { lease: Duration::from_millis(1_250), ..ScanSettings::default() };
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(3), run_once(&dyn_store, &scanner, &settings, &observe)).await.unwrap(),
+        Ok(2)
+    );
+    assert_eq!(hanging.0.load(Ordering::SeqCst), 2);
+    assert_eq!(store.state(&young).0, ScanState::Pending);
+    assert_eq!(store.state(&old), (ScanState::Rejected, 0, "timeout".into()));
+    let mut outcomes = seen.lock().unwrap().clone();
+    outcomes.sort_unstable();
+    assert_eq!(outcomes, ["deferred", "timeout"]);
 }

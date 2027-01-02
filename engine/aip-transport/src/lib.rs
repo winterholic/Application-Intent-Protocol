@@ -1512,6 +1512,12 @@ async fn serve_webhook<R: tokio::io::AsyncRead + Unpin>(
         observe("bad_request");
         return reply_with_status(w, "400 Bad Request", &fail("WIRE.BAD_VALUE"), "").await;
     };
+    // The webhook authenticates its configured service principal, not a subject
+    // chosen by a request header. Verify its signature first; never enqueue a
+    // delegated-looking delivery as an ordinary service job.
+    if headers.iter().any(|(name, _)| name == "x-aip-on-behalf-of") {
+        return reply_with_status(w, "403 Forbidden", &fail("WIRE.FORBIDDEN"), "").await;
+    }
     let key = triggers::webhook_key(&webhook.name, &delivery);
     let input = json!({"body":text});
     // A relational adapter owns its job storage; the PostgreSQL path accepts the job itself.
@@ -1600,6 +1606,11 @@ async fn serve_credentials<R: tokio::io::AsyncRead + Unpin>(
             _ => return reply_with_status(w, "400 Bad Request", &fail("WIRE.BAD_REQUEST"), no_store).await,
         }
     };
+    // Credential adapters authenticate and may mint/revoke credentials in one
+    // call; an unsupported delegation header must never reach that call.
+    if headers.iter().any(|(name, _)| name == "x-aip-on-behalf-of") {
+        return reply_with_status(w, "403 Forbidden", &fail("WIRE.FORBIDDEN"), no_store).await;
+    }
     let cookie = headers.iter().find(|(key, _)| key == "cookie").map(|(_, value)| value.as_str());
     let bearer = headers.iter().find(|(key, _)| key == "authorization").and_then(|(_, value)| value.strip_prefix("Bearer "));
     let reply = adapter.handle(credential_auth::AuthRequest { route: path, body, cookie, bearer }).await;
@@ -2126,6 +2137,9 @@ async fn serve_request(
         if !matches!(method.as_str(), "GET" | "HEAD") || len.is_some_and(|length| length != 0) {
             return reply_with_status(&mut w, "405 Method Not Allowed", &err("WIRE.BAD_REQUEST", "GET/HEAD만"), "allow: GET, HEAD\r\n").await;
         }
+        if on_behalf_of.is_some() {
+            return reply_with_status(&mut w, "403 Forbidden", &err("WIRE.FORBIDDEN", "위임 권한 없음"), "cache-control: no-store\r\n").await;
+        }
         let (status, body) = health::probe(&path, &runtime).await;
         return reply_with_status(&mut w, status, &body, "cache-control: no-store\r\n").await;
     }
@@ -2144,6 +2158,9 @@ async fn serve_request(
         if !current.is_some_and(|current| metrics::token_matches(current, authorization)) {
             return reply_with_status(&mut w, "401 Unauthorized", &err("WIRE.UNAUTHENTICATED", "metrics token 필요"), "www-authenticate: Bearer\r\n")
                 .await;
+        }
+        if on_behalf_of.is_some() {
+            return reply_with_status(&mut w, "403 Forbidden", &err("WIRE.FORBIDDEN", "위임 권한 없음"), "cache-control: no-store\r\n").await;
         }
         return reply_metrics(&mut w, metrics::render()).await;
     }
@@ -2237,6 +2254,9 @@ async fn serve_request(
             if w.origin.is_none() || !cors::allowed_rest_request_headers(request_headers.as_deref(), write) || len.is_some_and(|len| len != 0) {
                 return reply(&mut w, &err("WIRE.BAD_REQUEST", "REST preflight invalid")).await;
             }
+            if on_behalf_of.is_some() {
+                return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
+            }
             let key = if write { ", idempotency-key" } else { "" };
             let extra = format!(
                 "vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers\r\naccess-control-allow-methods: {}\r\naccess-control-allow-headers: authorization, content-type, x-aip-contract, x-aip-sdk, x-aip-tenant{key}\r\n",
@@ -2254,6 +2274,9 @@ async fn serve_request(
         };
         if w.origin.is_none() || !cors::allowed_request_headers(request_headers.as_deref()) || len.is_some_and(|len| len != 0) {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "잘못된 preflight")).await;
+        }
+        if on_behalf_of.is_some() {
+            return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
         }
         // The origin was matched exactly against the allow-list above, so credentials may be allowed for it. Only the cookie routes need that.
         let credentials = if credential_path { "access-control-allow-credentials: true\r\n" } else { "" };
@@ -2287,6 +2310,9 @@ async fn serve_request(
         if len.is_some_and(|length| length != 0) {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "정적 파일 요청 본문은 비어 있어야 함")).await;
         }
+        if on_behalf_of.is_some() {
+            return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
+        }
         let headers: Vec<(&str, &str)> = header_values.iter().map(|(key, value)| (key.as_str(), value.as_str())).collect();
         let mut tap = trace::HeadTap::new(&mut w.writer, &mut w.trace);
         let _ = hosting::serve_with_origin(&mut tap, mount, &method, &path, &headers, w.origin.as_deref()).await;
@@ -2318,6 +2344,9 @@ async fn serve_request(
         }
         if enforce_admission(&mut w, &runtime, session.as_ref(), admission::Route::Objects, deadline).await {
             return;
+        }
+        if on_behalf_of.is_some() {
+            return reply_object(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
         }
         match run_object_transfer(
             runtime.infrastructure.object_transfer_lifetime,
@@ -2447,7 +2476,9 @@ async fn serve_request(
             None => keys.verify_session(token),
             Some(provider) => match tokio::time::timeout_at(
                 deadline,
-                if is_session_route { provider.provision_or_verify_session(token) } else { provider.verify_session(token) },
+                // A delegation header is never accepted on /session. Do not
+                // provision a principal while authenticating such a request.
+                if is_session_route && on_behalf_of.is_none() { provider.provision_or_verify_session(token) } else { provider.verify_session(token) },
             )
             .await
             {
@@ -2523,6 +2554,9 @@ async fn serve_request(
     if path == "/objects/sign" || path == "/objects/confirm" || path.starts_with("/objects/multipart/") {
         if expected_contract.as_deref() != contract_fingerprint.as_deref() || expected_contract.is_none() {
             return reply_object(&mut w, &err("WIRE.CONTRACT_MISMATCH", "object API 계약 지문 필요")).await;
+        }
+        if on_behalf_of.is_some() {
+            return reply_object(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
         }
         budget::set(deadline.checked_sub(budget::REPLY_MARGIN).unwrap_or(deadline));
         let result = object_transport::control(&runtime, &facts, wire, session.as_ref(), &body, &path).await;
@@ -2669,6 +2703,9 @@ async fn serve_request(
         if let Err(error) = spike_v4_worker::validate_stream(&facts, name, &body["input"], wire) {
             return reply(&mut w, &err(error.code, &error.msg)).await;
         }
+        if on_behalf_of.is_some() {
+            return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
+        }
         if runtime.extensions.is_none() {
             return reply(&mut w, &err("WIRE.NOT_FOUND", "operation stream은 서버 worker 설정이 필요함")).await;
         }
@@ -2789,6 +2826,9 @@ async fn serve_request(
         }
     }
     if rag_path {
+        if on_behalf_of.is_some() {
+            return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
+        }
         let Ok(_slot) = runtime.extension_slots.try_acquire() else {
             return reply(&mut w, &err("WIRE.SERVER_BUSY", "RAG 동시 실행 상한")).await;
         };
@@ -2832,6 +2872,12 @@ async fn serve_request(
         return reply(&mut w, &result.to_string()).await;
     }
     if sse || websocket {
+        // SEC-07: subscriptions and realtime endpoints do not honor delegation.
+        // They return before the ordinary request admission gate below, so refuse
+        // the header here instead of silently dropping the named subject.
+        if on_behalf_of.is_some() {
+            return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
+        }
         if !socketio && !runtime.infrastructure.realtime.enabled {
             return reply(&mut w, &err("WIRE.NOT_AVAILABLE", "실시간 전송이 비활성화됨")).await;
         }
@@ -2943,6 +2989,9 @@ async fn serve_request(
     if path == "/session" {
         if !body.as_object().is_some_and(|body| body.is_empty()) {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "session 본문은 빈 객체")).await;
+        }
+        if on_behalf_of.is_some() {
+            return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
         }
         let remaining = session.as_ref().map(auth::Session::remaining_ms);
         if remaining == Some(0) {
@@ -3295,11 +3344,7 @@ async fn serve_request(
     {
         use spike_v3_write::delegation;
         let target: Option<(&str, String, String)> = if path == "/read" {
-            let q = &body["query"];
-            q["read"]
-                .as_str()
-                .or_else(|| q["aggregate"].as_str().and_then(|a| a.split_once('.').map(|x| x.0)))
-                .map(|r| ("read", r.to_string(), delegation::READ_OPERATION.to_string()))
+            durable::read_delegation_resource(&body["query"]).map(|r| ("read", r.to_string(), delegation::READ_OPERATION.to_string()))
         } else if path == "/extension" || write_extension {
             let name = if write_extension { body["request"]["extension"].as_str() } else { body["extension"].as_str() };
             name.and_then(|n| n.split_once('.')).map(|(r, e)| ("extension", r.to_string(), e.to_string()))

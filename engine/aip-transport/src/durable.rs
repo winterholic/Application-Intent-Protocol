@@ -1048,6 +1048,26 @@ pub(crate) async fn validate_principal(rt: &Runtime, _facts: &Value, _wire: IdWi
     Ok(owner(grant))
 }
 
+/// Root resource used by the existing SEC-07 read admission. Keep the same
+/// precedence as direct /read; this does not introduce delegation for reports,
+/// windows, or subscriptions.
+pub(crate) fn read_delegation_resource(query: &Value) -> Option<&str> {
+    query["read"].as_str().or_else(|| query["aggregate"].as_str().and_then(|name| name.split_once('.').map(|pair| pair.0)))
+}
+
+async fn guard_subscription_read(tx: &tokio_postgres::Transaction<'_>, query: &Value, grant: &DurablePrincipal) -> Result<()> {
+    if let Some(resource) = read_delegation_resource(query) {
+        use spike_v3_write::delegation;
+        // A subscription cannot carry a delegation subject (SEC-07).
+        // Match direct read's defensive no-subject admission, rather than
+        // treating the alternate transport as a way around an operator gate.
+        delegation::admission(tx, Some(grant.actor_id), None, "read", resource, delegation::READ_OPERATION)
+            .await
+            .map_err(|error| error.code)?;
+    }
+    Ok(())
+}
+
 /// One run of a data subscription: the read of `query` as the subscriber, with every check a read has. The principal and
 /// the deployment are verified first, so a subscriber who was revoked, or a deployment that changed, ends the
 /// subscription instead of leaving it on a stale view. The result is the rows of the read in the wire's encoding.
@@ -1066,6 +1086,7 @@ pub(crate) async fn read_as_subscriber(
     let now: String = {
         let tx = db.transaction().await.map_err(db_error)?;
         guard(&tx, rt, grant).await?;
+        guard_subscription_read(&tx, query, grant).await?;
         let now = tx.query_one("SELECT clock_timestamp()::text", &[]).await.map_err(db_error)?.try_get(0).map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
         now
@@ -1091,6 +1112,7 @@ pub(crate) async fn read_as_subscriber(
     }
     let tx = db.transaction().await.map_err(db_error)?;
     guard(&tx, rt, grant).await?;
+    guard_subscription_read(&tx, query, grant).await?;
     tx.commit().await.map_err(db_error)?;
     let _ = db.release().await;
     if session.remaining_ms() == 0 {

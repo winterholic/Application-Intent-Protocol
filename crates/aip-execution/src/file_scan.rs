@@ -86,7 +86,8 @@ pub type StoreFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, StoreError>>
 pub struct Claimed {
     pub handle: Uuid,
     pub bytes: Vec<u8>,
-    /// Including this claim.
+    /// Including this claim. Monotonically increasing lease identity: a
+    /// verdict or defer from an older attempt must not affect a newer one.
     pub attempts: u32,
     pub age_seconds: i64,
 }
@@ -94,10 +95,12 @@ pub struct Claimed {
 pub trait ScanStore: Send + Sync {
     /// Takes up to `limit` due `PENDING` rows under a lease of `lease`, and removes scan rows whose file is gone.
     fn claim(&self, limit: usize, lease: Duration) -> StoreFuture<'_, Vec<Claimed>>;
-    /// Records `ACCEPTED`, or `REJECTED` with the stored bytes emptied. `false` when the row was no longer pending.
-    fn finish<'a>(&'a self, handle: &'a Uuid, accepted: bool, reason: &'a str) -> StoreFuture<'a, bool>;
-    /// Releases the lease and schedules the next attempt.
-    fn defer<'a>(&'a self, handle: &'a Uuid, retry_in: Duration) -> StoreFuture<'a, ()>;
+    /// Records `ACCEPTED`, or `REJECTED` with the stored bytes emptied, only
+    /// for the current pending attempt with a live lease. False means no change.
+    fn finish<'a>(&'a self, handle: &'a Uuid, attempts: u32, accepted: bool, reason: &'a str) -> StoreFuture<'a, bool>;
+    /// Releases the current live lease and schedules the next attempt.
+    /// False means no change (expired, reclaimed, deleted or settled).
+    fn defer<'a>(&'a self, handle: &'a Uuid, attempts: u32, retry_in: Duration) -> StoreFuture<'a, bool>;
 }
 
 #[derive(Clone, Debug)]
@@ -163,6 +166,11 @@ pub async fn run_once(
     settings: &ScanSettings,
     observe: &Observer,
 ) -> Result<usize, StoreError> {
+    // Reserve a small part of the existing lease for recording the outcome.
+    // Start the local bound before claim: the DB may set the lease while the
+    // claim transaction is still reading bytes. The DB clock is authoritative
+    // for settlement; this only avoids dispatching a scan too late.
+    let scan_deadline = tokio::time::Instant::now() + settings.lease.saturating_sub(Duration::from_secs(1));
     let claimed = store.claim(settings.batch, settings.lease).await?;
     let count = claimed.len();
     let mut tasks = tokio::task::JoinSet::new();
@@ -170,14 +178,18 @@ pub async fn run_once(
         let (store, scanner, observe) = (store.clone(), scanner.clone(), observe.clone());
         let max_pending = settings.max_pending;
         tasks.spawn(async move {
-            let verdict = if file.bytes.len() > MAX_FILE_BYTES { Verdict::Unavailable } else { scanner.scan(&file.bytes).await };
+            let verdict = if file.bytes.len() > MAX_FILE_BYTES || tokio::time::Instant::now() >= scan_deadline {
+                Verdict::Unavailable
+            } else {
+                tokio::time::timeout_at(scan_deadline, scanner.scan(&file.bytes)).await.unwrap_or(Verdict::Unavailable)
+            };
             let result = match verdict {
-                Verdict::Clean => store.finish(&file.handle, true, "").await.map(|done| done.then_some("accepted")),
-                Verdict::Infected => store.finish(&file.handle, false, "infected").await.map(|done| done.then_some("rejected")),
+                Verdict::Clean => store.finish(&file.handle, file.attempts, true, "").await.map(|done| done.then_some("accepted")),
+                Verdict::Infected => store.finish(&file.handle, file.attempts, false, "infected").await.map(|done| done.then_some("rejected")),
                 Verdict::Unavailable if file.age_seconds >= max_pending.as_secs() as i64 => {
-                    store.finish(&file.handle, false, "timeout").await.map(|done| done.then_some("timeout"))
+                    store.finish(&file.handle, file.attempts, false, "timeout").await.map(|done| done.then_some("timeout"))
                 }
-                Verdict::Unavailable => store.defer(&file.handle, backoff(file.attempts)).await.map(|()| Some("deferred")),
+                Verdict::Unavailable => store.defer(&file.handle, file.attempts, backoff(file.attempts)).await.map(|done| done.then_some("deferred")),
             };
             match result {
                 Ok(Some(outcome)) => observe(outcome),
@@ -227,6 +239,13 @@ impl ClamdScanner {
     }
 
     fn permitted(&self, ip: IpAddr) -> bool {
+        // A mapped IPv4 address names the same endpoint. Apply the absolute
+        // link-local denial and independent loopback policy to that address
+        // before the broader private-network option.
+        let ip = match ip {
+            IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(ip),
+            _ => ip,
+        };
         // Link-local ranges hold cloud metadata services; a scanner is never there.
         let link_local = match ip {
             IpAddr::V4(v4) => v4.is_link_local(),
@@ -270,7 +289,7 @@ impl ClamdScanner {
                 break;
             }
             reply.extend_from_slice(&buffer[..n]);
-            if reply.len() > MAX_REPLY || reply.contains(&0) {
+            if reply.len() > MAX_REPLY || reply.contains(&0) || reply.contains(&b'\n') {
                 break;
             }
         }
@@ -281,7 +300,7 @@ impl ClamdScanner {
 /// `stream: OK` is clean, `stream: <signature> FOUND` infected; everything else (`ERROR`, a size-limit message, an empty or
 /// truncated reply) decides nothing.
 pub fn parse_clamd_reply(reply: &[u8]) -> Verdict {
-    let end = reply.iter().position(|b| *b == 0 || *b == b'\n').unwrap_or(reply.len());
+    let Some(end) = reply.iter().position(|b| *b == 0 || *b == b'\n').filter(|end| *end < MAX_REPLY) else { return Verdict::Unavailable };
     let Ok(line) = std::str::from_utf8(&reply[..end]) else { return Verdict::Unavailable };
     let Some(body) = line.strip_prefix("stream: ") else { return Verdict::Unavailable };
     if body == "OK" {

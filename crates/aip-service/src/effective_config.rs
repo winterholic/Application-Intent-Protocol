@@ -212,7 +212,10 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
 }
 
 mod defaults_contract;
+mod compare;
 mod workload_budgets;
+
+pub(super) use compare::diff;
 
 #[cfg(test)]
 mod tests;

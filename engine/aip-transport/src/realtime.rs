@@ -156,17 +156,43 @@ pub(crate) async fn send_sse_headers(writer: &mut (impl AsyncWriteExt + Unpin), 
 /// Changes closer together than this are answered by one re-run of a data subscription.
 const QUERY_DEBOUNCE: Duration = Duration::from_millis(100);
 
+/// A query's pending commit notification survives cancellation of the select
+/// branch by a heartbeat, an incoming WebSocket frame or a periodic tick.
+struct QueryWake {
+    receiver: tokio::sync::watch::Receiver<u64>,
+    ready_at: Option<tokio::time::Instant>,
+}
+
+impl QueryWake {
+    fn new(receiver: tokio::sync::watch::Receiver<u64>) -> Self {
+        Self { receiver, ready_at: None }
+    }
+}
+
 /// Resolves when a commit of this process signals a change, for a data subscription; never for an event stream.
-async fn wake_signal(wake: &mut Option<tokio::sync::watch::Receiver<u64>>) {
-    if let Some(receiver) = wake.as_mut() {
-        if receiver.changed().await.is_ok() {
-            // A burst of commits costs one re-run: wait a moment, then mark everything seen so far as answered.
-            tokio::time::sleep(QUERY_DEBOUNCE).await;
-            receiver.borrow_and_update();
-            return;
+async fn wake_signal(wake: &mut Option<QueryWake>) {
+    if let Some(wake) = wake.as_mut() {
+        if wake.ready_at.is_none() {
+            if wake.receiver.changed().await.is_err() {
+                return std::future::pending::<()>().await;
+            }
+            // changed() marks the first notification seen. Persist the debounce
+            // deadline before the next await: cancellation must not lose it.
+            wake.ready_at = Some(tokio::time::Instant::now() + QUERY_DEBOUNCE);
         }
+        tokio::time::sleep_until(wake.ready_at.expect("pending debounce")).await;
+        return;
     }
     std::future::pending::<()>().await
+}
+
+/// A selected poll (periodic or signaled) answers the notifications known at
+/// its start. A commit during that read remains unseen for the next poll.
+fn acknowledge_read(wake: &mut Option<QueryWake>) {
+    if let Some(wake) = wake.as_mut() {
+        wake.receiver.borrow_and_update();
+        wake.ready_at = None;
+    }
 }
 
 fn poll_deadline(deadline: tokio::time::Instant) -> tokio::time::Instant {
@@ -214,7 +240,7 @@ where
     let deadline = start + options.max_lifetime;
     let mut cursor = subscription.start();
     let query = subscription.query.is_some();
-    let mut wake = query.then_some(changes);
+    let mut wake = query.then_some(QueryWake::new(changes));
     let mut polling = tokio::time::interval_at(start, if query { options.query_poll_interval } else { options.poll_interval });
     polling.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut heartbeat = tokio::time::interval_at(start + options.heartbeat_interval, options.heartbeat_interval);
@@ -239,6 +265,7 @@ where
         if tokio::time::Instant::now() >= deadline {
             return Ok(());
         }
+        acknowledge_read(&mut wake);
         let read = tokio::time::timeout_at(poll_deadline(deadline), poll(&subscription, &cursor));
         tokio::pin!(read);
         let result = loop {
@@ -606,6 +633,31 @@ where
     close_ws(socket, code).await
 }
 
+/// Recheck the existing result-boundary principal and tenant before returning a
+/// page containing data. The query/event DB lease has been released before this
+/// independent check, so a slow consumer never holds it and a one-slot pool is
+/// not asked for a second simultaneous tenant lease.
+async fn fence_delivery(
+    runtime: &crate::server::Runtime,
+    admitted: &crate::auth::Session,
+    session: &crate::auth::Session,
+    token: &str,
+    batch: EventBatch,
+) -> Result<EventBatch, PollError> {
+    if admitted.remaining_ms() == 0 || session.remaining_ms() == 0 {
+        return Err("WIRE.TOKEN_EXPIRED");
+    }
+    if !batch.events.is_empty() {
+        let deadline = tokio::time::Instant::now() + crate::server::DB_PREFLIGHT_TIMEOUT;
+        crate::recheck_read_principal(runtime, None, Some(admitted), token, deadline).await.map_err(|(code, _)| code)?;
+        crate::recheck_tenant(runtime, deadline).await?;
+        if admitted.remaining_ms() == 0 || session.remaining_ms() == 0 {
+            return Err("WIRE.TOKEN_EXPIRED");
+        }
+    }
+    Ok(batch)
+}
+
 #[allow(clippy::too_many_arguments)] // Explicit authorization and execution context; do not reconstruct it at the callee.
 async fn poll_events(
     runtime: Arc<crate::server::Runtime>,
@@ -640,10 +692,7 @@ async fn poll_events(
     crate::recheck_tenant(&runtime, tokio::time::Instant::now() + crate::server::DB_PREFLIGHT_TIMEOUT).await?;
     if let Some(query) = &subscription.query {
         let batch = poll_query(&runtime, &facts, wire, &session, query, &after).await?;
-        if admitted.remaining_ms() == 0 || session.remaining_ms() == 0 {
-            return Err("WIRE.TOKEN_EXPIRED");
-        }
-        return Ok(batch);
+        return fence_delivery(&runtime, &admitted, &session, &token, batch).await;
     }
     let stream = subscription.stream.as_deref().ok_or("WIRE.BAD_REQUEST")?;
     let response = crate::durable::read_events(&runtime, &facts, wire, &session, stream, &after, 100).await;
@@ -663,7 +712,8 @@ async fn poll_events(
             _ => "WIRE.DB_UNAVAILABLE",
         });
     }
-    decode_event_batch(&response, &after)
+    let batch = decode_event_batch(&response, &after)?;
+    fence_delivery(&runtime, &admitted, &session, &token, batch).await
 }
 
 /// Reject a malformed page before any frame is written. A page cursor is
@@ -747,7 +797,7 @@ where
     let start = tokio::time::Instant::now();
     let mut cursor = subscription.start();
     let query = subscription.query.is_some();
-    let mut wake = query.then_some(changes);
+    let mut wake = query.then_some(QueryWake::new(changes));
     let mut polling = tokio::time::interval_at(start, if query { options.query_poll_interval } else { options.poll_interval });
     polling.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut heartbeat = tokio::time::interval_at(start + options.heartbeat_interval, options.heartbeat_interval);
@@ -777,6 +827,7 @@ where
             best_effort_close(socket, CloseCode::Away, "lifetime limit").await;
             return Ok(());
         }
+        acknowledge_read(&mut wake);
         // A connection close drops the pinned read and its owned DB lease.
         let read = tokio::time::timeout_at(poll_deadline(deadline), poll(&subscription, &cursor, token));
         tokio::pin!(read);
@@ -929,6 +980,32 @@ mod lifecycle_tests {
         assert_eq!(decode_event_batch(&page, "1").unwrap().events.len(), 2);
         let page = json!({"cursor":"9223372036854775807","events":[event("9223372036854775807")]});
         assert_eq!(decode_event_batch(&page, "9223372036854775806").unwrap().cursor, "9223372036854775807");
+    }
+
+    #[tokio::test]
+    async fn cancellation_of_a_debounce_wait_does_not_discard_its_commit() {
+        let (changes, receiver) = tokio::sync::watch::channel(0u64);
+        let mut wake = Some(QueryWake::new(receiver));
+        changes.send(1).unwrap();
+
+        // The first notification is seen, but the select branch is cancelled
+        // for another frame/tick before the debounce deadline.
+        let mut interrupted = Box::pin(wake_signal(&mut wake));
+        assert!(futures_util::poll!(&mut interrupted).is_pending());
+        drop(interrupted);
+        assert!(wake.as_ref().unwrap().ready_at.is_some());
+        tokio::time::timeout(Duration::from_secs(1), wake_signal(&mut wake)).await.unwrap();
+
+        // A periodic read that wins the select may consume an already known
+        // commit. A subsequent commit, during that read, is still unseen.
+        changes.send(2).unwrap();
+        acknowledge_read(&mut wake);
+        assert_eq!(wake.as_ref().unwrap().ready_at, None);
+        assert!(!wake.as_ref().unwrap().receiver.has_changed().unwrap());
+        changes.send(3).unwrap();
+        tokio::time::timeout(Duration::from_secs(1), wake_signal(&mut wake)).await.unwrap();
+        acknowledge_read(&mut wake);
+        assert!(!wake.as_ref().unwrap().receiver.has_changed().unwrap());
     }
 
     #[test]

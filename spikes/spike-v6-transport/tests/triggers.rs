@@ -176,6 +176,18 @@ async fn schedules_and_signed_webhooks_run_jobs_as_the_bound_service_principal()
         let body = r#"{"order":11}"#;
         let headers = vec![("x-hub-signature-256", signed(body)), ("content-type", "application/json".into())];
 
+        // A signed delivery may not silently drop a delegated subject and
+        // enqueue as the configured service principal. Invalid signatures
+        // still take their normal authentication refusal first.
+        let mut delegated_headers = headers.clone();
+        delegated_headers.push(("x-aip-on-behalf-of", "2".into()));
+        let (code, refused) = raw(addr, "/hooks/orders", &delegated_headers, r#"{"order":12}"#).await;
+        assert_eq!((code, refused["code"].as_str()), (401, Some("WIRE.SIGNATURE_INVALID")));
+        let (code, refused) = raw(addr, "/hooks/orders", &delegated_headers, body).await;
+        assert_eq!((code, refused["code"].as_str()), (403, Some("WIRE.FORBIDDEN")));
+        let jobs: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_jobs"), &[]).await.unwrap().get(0);
+        assert_eq!(jobs, 0, "{lang:?}: delegated intake performed no enqueue");
+
         let (code, accepted) = raw(addr, "/hooks/orders", &headers, body).await;
         assert_eq!(code, 202, "{lang:?}: {accepted}");
         let id = accepted["id"].as_str().unwrap().to_string();

@@ -195,6 +195,12 @@ node tools/author-loop/eval.mjs report /absolute/ws-a /absolute/ws-b --markdown
 `node --test product/tests/failure-contract-parity.test.mjs` (빌드된 CLI 및 Python 3 필요)는 `aip diagnostics --area wire --json` 레지스트리가 제공하는 모든 선언 오류의 `code` / `retry`를 실제 TypeScript/Python SDK의 로컬 loopback HTTP 실패 응답을 통해 비교한다. 인증, 인가, 호환성, 한도, 미확정 결과의 대표 코드는 `aip explain-code --json`과도 비교한다. unknown/누락 retry는 지침을 만들지 않으며, synthetic write의 COMMIT_UNKNOWN은 양쪽에서 동일한 key와 요청 ID를 가진 미확정 오류로 유지된다. 이 시험은 레지스트리ㆍSDK 운반 계약의 회귀 검사이며, 실제 runtime 라우트의 해당 코드 발생 가능성, 권한 평가, provider/worker 실행, 배포 호환성 또는 쓰기 재시도 승인 증거가 아니다.
 
 
+## 정적 설정 변경 비교
+
+`aip service config-diff --before service.previous.json --after service.next.json`은 두 개의 완전한 설정 문서를 기존 bounded typed loader로 각각 확인한 뒤, preflight의 기존 redacted effective 설정만 비교한다. 별도 override 문법이나 병합은 하지 않는다. 예를 들어 이전 설정에서 `limits.jobs`를 생략하고 다음 설정에 `"limits":{"jobs":4}`만 추가하면 설정값·출처 및 실제 계산된 `derived.job_slots` 변경을 함께 확인할 수 있다. 이전 값과 기본값을 확인하기 위해 Rust 기본값과 파생식을 따로 읽을 필요가 없다.
+
+`aip-effective-config-diff/1`의 `changes`는 JSON pointer로 정렬되며 추가/제거, 값 변경, 출처 변경을 구분한다. `present:false`는 기존 projection에 해당 값이 없었음을, `present:true, entry.value:null`은 실제 null을 뜻한다. list 항목은 비공개 이름을 연결하거나 공개하지 않으므로 위치(index) 단위만 비교한다. `projectionEqual:true`는 공개 가능한 정적 projection이 같다는 뜻이지 전체 설정, 비밀 값, 대상 서비스, 권한, readiness, 배포 호환성이 같다는 뜻이 아니다. 비밀/비공개 설정의 변경 여부 자체를 비교하거나 digest로 노출하지 않으며 운영 DB나 provider에 접속하지 않는다. 양쪽 문서 오류는 각각 CONFIG_DIFF_BEFORE/CONFIG_DIFF_AFTER로만 보고한다. 기존 preflight를 별도로 실행해야 한다.
+
 ## 인증 설정과 기본값 확인
 
 `aip service preflight FILE --config service.json`은 외부 IdP 설정의 형태를 PostgreSQL·MySQL 서버의 시작 검사와 동일한 규칙으로 확인한다. 설정 오류는 `AUTH_CONFIG`이며 정적 검사가 통과해도 JWKS 파일의 존재·TLS 연결·서명 검증·principal 매핑을 증명하지 않는다. 자동 계정 provisioning은 기본적으로 꺼져 있고, 켠 경우 생략한 세부 정책은 명시한 기본값과 동일하게 해석한다(이메일 검증 요구, 활성 계정 기본값 포함). `effectiveConfig.fields`에서 인증 정책 boolean 및 시간·길이 한도를 확인할 수 있으며 실제 issuer, 키 경로, claim 이름, 계정 필드 및 메일 integration 이름은 공개하지 않는다.
