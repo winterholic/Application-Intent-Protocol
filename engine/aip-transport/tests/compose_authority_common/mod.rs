@@ -34,6 +34,16 @@ resource Ticket {
   transition restricted { from true; allow owner = actor; to touches = touches + 1 }
   expose compose { bulk maxRows 5; sameScope zone; selfRow owner by zone; transitions touch, close, reassign, restricted }
 }
+resource Shelf { fields { id: Id; visible: Bool } rows read when actor != null and visible = true }
+resource Memo {
+  fields { id: Id; owner: Member default actor; shelf: Shelf; label: Text(1..80); reviewed: Bool }
+  unique label
+  rows read when actor != null
+  expose create { allow actor != null; fields owner, shelf, label, reviewed }
+  transition mark { from reviewed = false; allow actor != null; to reviewed = true; repeat unchanged }
+  expose apply mark { target id; bulk maxRows 1 }
+  expose upsert { key label; onConflict mark }
+}
 "#;
 const DB: &str = aip_test_support::test_database_url!();
 
@@ -160,7 +170,7 @@ impl Harness<'_> {
     }
     async fn snapshot(&self) -> String {
         self.db
-            .query_one(&format!("SELECT jsonb_agg(jsonb_build_array(id,owner_id,touches,closed) ORDER BY id)::text FROM {}.ticket", self.schema), &[])
+            .query_one(&format!("SELECT jsonb_build_array((SELECT jsonb_agg(jsonb_build_array(id,owner_id,touches,closed) ORDER BY id) FROM {0}.ticket),(SELECT jsonb_agg(jsonb_build_array(id,owner_id,shelf_id,label,reviewed) ORDER BY id) FROM {0}.memo))::text", self.schema), &[])
             .await
             .unwrap()
             .get(0)
@@ -239,6 +249,7 @@ pub async fn run(wire: IdWire, wire_name: &str) {
     db.batch_execute(&privacy::privacy_ddl(&infra)).await.unwrap();
     db.batch_execute(&format!(
         "INSERT INTO {schema}.member(id) VALUES(1),(2),(3); INSERT INTO {schema}.zone(id) VALUES(1),(2); \
+         INSERT INTO {schema}.shelf(id,visible) VALUES(1,true),(2,false); \
          INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','admin',1),('test','other',2); \
          INSERT INTO {schema}.ticket(id,owner_id,assigned_id,zone_id,touches,closed,visible) VALUES \
          (10,1,2,1,0,false,true),(11,2,2,1,0,false,true),(12,2,2,1,0,false,true), \
@@ -425,5 +436,106 @@ pub async fn run(wire: IdWire, wire_name: &str) {
     }
     consent_gate::require(&db, &consent, "Ticket", "touch", "processing", None, true).await.unwrap();
     assert_eq!(h.apply("requirement-removed", None, compose(wire, true, &[11], vec![transition("touch")])).await["ok"], true);
+    // DATA-05: a caller without the operation grant/consent may not probe
+    // even the readable reference target (Shelf has no public read exposure).
+    // Both create entry points share the same lower-level owner and policy checks.
+    for (upsert, suffix) in [(false, "create"), (true, "upsert")] {
+        for (shelf, label) in [(1, "visible"), (2, "hidden"), (999, "missing")] {
+            let key = format!("ref-no-grant-{suffix}-{label}");
+            h.deny(&key, Some("2"), memo_request(wire, upsert, shelf, Some(2), &key), "WIRE.FORBIDDEN").await;
+        }
+    }
+    delegation::require_operation(&db, &tables, "Memo", delegation::CREATE_OPERATION, true).await.unwrap();
+    for (upsert, suffix) in [(false, "create"), (true, "upsert")] {
+        for (shelf, label) in [(1, "visible"), (2, "hidden"), (999, "missing")] {
+            let key = format!("ref-required-{suffix}-{label}");
+            h.deny(&key, None, memo_request(wire, upsert, shelf, Some(2), &key), "WIRE.FORBIDDEN").await;
+        }
+    }
+    let create_grant = delegation::create_grant(&db, &tables, &NewGrant {
+        grantee_actor: 1, subject: "2", audience: "apply", resource: "Memo", operation: delegation::CREATE_OPERATION,
+        valid_for_secs: 600, not_before_in_secs: 0, created_by: "fixture-operator",
+    }).await.unwrap();
+    delegation::bind_owner(&db, &tables, &facts, "Memo", delegation::CREATE_OPERATION, "owner", false).await.unwrap();
+    for (upsert, suffix) in [(false, "create"), (true, "upsert")] {
+        for (shelf, label) in [(1, "visible"), (2, "hidden"), (999, "missing")] {
+            for (owner, kind) in [(None, "omitted"), (Some(3), "other")] {
+                let key = format!("ref-bound-{suffix}-{label}-{kind}");
+                h.deny(&key, Some("2"), memo_request(wire, upsert, shelf, owner, &key), "WIRE.FORBIDDEN").await;
+            }
+        }
+        for (shelf, label) in [(2, "hidden"), (999, "missing")] {
+            let key = format!("ref-admitted-{suffix}-{label}");
+            h.deny(&key, Some("2"), memo_request(wire, upsert, shelf, Some(2), &key), "WIRE.MISSING_TARGET").await;
+        }
+        let key = format!("ref-delegated-{suffix}");
+        let result = h.apply(&key, Some("2"), memo_request(wire, upsert, 1, Some(2), &key)).await;
+        assert_eq!(result["ok"], true, "{key}: {result}");
+        h.attributed(&key, create_grant, 1).await;
+        assert_eq!(db.query_one(&format!("SELECT owner_id FROM {schema}.memo WHERE label=$1"), &[&key]).await.unwrap().get::<_, i64>(0), 2);
+    }
+    delegation::require_operation(&db, &tables, "Memo", delegation::CREATE_OPERATION, false).await.unwrap();
+    consent_gate::require(&db, &consent, "Memo", delegation::CREATE_OPERATION, "processing", Some("v2"), false).await.unwrap();
+    // Admin withdrew v2 at the end of the prior transition controls.
+    for (upsert, suffix) in [(false, "create"), (true, "upsert")] {
+        for (shelf, label) in [(1, "visible"), (2, "hidden"), (999, "missing")] {
+            let key = format!("ref-no-consent-{suffix}-{label}");
+            h.deny(&key, None, memo_request(wire, upsert, shelf, None, &key), "WIRE.CONSENT_REQUIRED").await;
+            let key = format!("ref-delegate-consent-{suffix}-{label}");
+            h.deny(&key, Some("2"), memo_request(wire, upsert, shelf, Some(2), &key), "WIRE.CONSENT_REQUIRED").await;
+            let key = format!("ref-no-grant-consent-{suffix}-{label}");
+            h.deny(&key, Some("3"), memo_request(wire, upsert, shelf, Some(3), &key), "WIRE.FORBIDDEN").await;
+        }
+    }
+    h.consent("admin", "v2", "give").await;
+    for (upsert, suffix) in [(false, "create"), (true, "upsert")] {
+        for (shelf, label) in [(2, "hidden"), (999, "missing")] {
+            let key = format!("ref-given-{suffix}-{label}");
+            h.deny(&key, None, memo_request(wire, upsert, shelf, None, &key), "WIRE.MISSING_TARGET").await;
+        }
+        let key = format!("ref-default-{suffix}");
+        let req = memo_request(wire, upsert, 1, None, &key);
+        let result = h.apply(&key, None, req.clone()).await;
+        assert_eq!(result["ok"], true, "{key}: {result}");
+        assert_eq!(db.query_one(&format!("SELECT owner_id FROM {schema}.memo WHERE label=$1"), &[&key]).await.unwrap().get::<_, i64>(0), 1);
+        let replay = h.apply(&key, None, req).await;
+        assert_eq!((replay["ok"].as_bool(), replay["replayed"].as_bool()), (Some(true), Some(true)), "{replay}");
+        assert_eq!(h.audit_count(&key).await, 1);
+        assert_eq!(h.receipt_count(&key).await, 1);
+        if upsert {
+            let result = h.apply("ref-upsert-conflict", None, memo_request(wire, true, 1, None, &key)).await;
+            assert_eq!((result["ok"].as_bool(), result["outcome"].as_str()), (Some(true), Some("updated")), "{result}");
+            assert!(db.query_one(&format!("SELECT reviewed FROM {schema}.memo WHERE label=$1"), &[&key]).await.unwrap().get::<_, bool>(0));
+        }
+    }
+    delegation::revoke_grant(&db, &tables, create_grant).await.unwrap();
+    // An already committed old-key replay is exempt, not a new authorization.
+    for (upsert, suffix) in [(false, "create"), (true, "upsert")] {
+        let key = format!("ref-delegated-{suffix}");
+        let before = h.snapshot().await;
+        let replay = h.apply(&key, Some("2"), memo_request(wire, upsert, 1, Some(2), &key)).await;
+        assert_eq!((replay["ok"].as_bool(), replay["replayed"].as_bool()), (Some(true), Some(true)), "{replay}");
+        assert_eq!(h.snapshot().await, before);
+        h.attributed(&key, create_grant, 1).await;
+    }
     server.shutdown().await.unwrap();
+    for (name, oid) in cleanup.0.iter().rev() {
+        let valid: bool = db.query_one("SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname=$1 AND oid=$2 AND nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user))", &[name, oid]).await.unwrap().get(0);
+        assert!(valid, "lost owned fixture schema identity");
+        db.batch_execute(&format!("DROP SCHEMA {name} CASCADE")).await.unwrap();
+        assert!(db.query_one("SELECT to_regnamespace($1) IS NULL", &[name]).await.unwrap().get::<_, bool>(0));
+    }
+    cleanup.0.clear();
+}
+
+fn memo_request(wire: IdWire, upsert: bool, shelf: i64, owner: Option<i64>, label: &str) -> Value {
+    let mut values = json!({"shelf":entity(wire,shelf),"label":label,"reviewed":false});
+    if let Some(owner) = owner {
+        values["owner"] = entity(wire, owner);
+    }
+    if upsert {
+        json!({"upsert":"Memo","values":values,"update":{}})
+    } else {
+        json!({"atomic":[{"create":"Memo","values":values}]})
+    }
 }
