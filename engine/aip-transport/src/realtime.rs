@@ -22,6 +22,15 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const WS_AUTH_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL_TIMEOUT: Duration = crate::server::REQUEST_TIMEOUT;
 const CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
+const WS_WRITE_BUFFER_BYTES: usize = 4 * 1024;
+// Existing event/query SDKs accept text frames up to 256 KiB. The event
+// payload alone may be 64 KiB before the event envelope and RFC 6455 header.
+// Tungstenite requires room for one encoded frame *before* writing it to
+// the socket. Keep the bounded buffer large enough for those existing
+// frames, including the write target and a fixed protocol/control allowance.
+// This is not an inbound frame limit or a new public result-size contract.
+const WS_CLIENT_FRAME_BYTES: usize = 256 * 1024;
+const WS_MAX_WRITE_BUFFER_BYTES: usize = WS_CLIENT_FRAME_BYTES + WS_WRITE_BUFFER_BYTES + 256;
 
 #[derive(Clone, Debug)]
 pub struct RealTimeOptions {
@@ -389,8 +398,8 @@ where
     let mut config = WebSocketConfig::default();
     config.max_message_size = Some(MAX_SUBSCRIPTION_BYTES);
     config.max_frame_size = Some(MAX_SUBSCRIPTION_BYTES);
-    config.max_write_buffer_size = 64 * 1024;
-    config.write_buffer_size = 4 * 1024;
+    config.max_write_buffer_size = WS_MAX_WRITE_BUFFER_BYTES;
+    config.write_buffer_size = WS_WRITE_BUFFER_BYTES;
     let mut socket = WebSocketStream::from_raw_socket(io, tokio_tungstenite::tungstenite::protocol::Role::Server, Some(config)).await;
     let start = tokio::time::Instant::now();
     let mut deadline = start + lifetime_with_token(options.max_lifetime, header_remaining);
