@@ -55,8 +55,8 @@ fi
 if [[ "$mode" != compile ]]; then
   stage 'TypeScript transport unit contracts' node --experimental-strip-types --test \
     product/tests/sdk-source/json-validation.test.ts \
-    spikes/spike-v6-transport/client/session.test.ts \
-    spikes/spike-v6-transport/client/recovery.test.ts \
+    product/tests/sdk-neutral-session-timeline.test.ts \
+    product/tests/sdk-neutral-write-journal.test.ts \
     product/tests/sdk-source/operations.test.ts \
     product/tests/sdk-source/operation-stream.test.ts \
     spikes/spike-v6-transport/client/jobs.test.ts \
@@ -66,9 +66,8 @@ if [[ "$mode" != compile ]]; then
     product/tests/sdk-neutral-aggregate-receipts.test.ts \
     product/tests/sdk-neutral-job-cache.test.ts \
     product/tests/sdk-source/websocket.test.ts \
-    spikes/spike-v6-transport/client/hardening.test.ts \
+    product/tests/sdk-neutral-http-framing.test.ts \
     product/tests/sdk-source/request-id.test.ts \
-    spikes/spike-v6-transport/client/unsettled-codes.test.ts \
     spikes/spike-v6-transport/client/v14-envelope.test.ts \
     spikes/spike-v6-transport/client/bundle-result-ids.test.ts
   stage 'Python injected transport and boundary contracts' python3 -W error::ResourceWarning -m unittest \

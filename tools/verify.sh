@@ -36,18 +36,17 @@ portable_node_tests=(
   product/tests/sdk-neutral-aggregate-receipts.test.ts
   product/tests/sdk-source/grouped-report.test.ts
   product/tests/sdk-source/window.test.ts
-  spikes/spike-v6-transport/client/hardening.test.ts
+  product/tests/sdk-neutral-http-framing.test.ts
   product/tests/sdk-source/request-id.test.ts
-  spikes/spike-v6-transport/client/session.test.ts
+  product/tests/sdk-neutral-session-timeline.test.ts
   product/tests/sdk-neutral-job-cache.test.ts
-  spikes/spike-v6-transport/client/recovery.test.ts
+  product/tests/sdk-neutral-write-journal.test.ts
   product/tests/sdk-source/read-sse-refusal.test.ts
   product/tests/sdk-source/query-websocket.test.ts
   product/tests/sdk-source/operation-stream.test.ts
   product/tests/sdk-source/scalar-validation.test.ts
   product/tests/sdk-source/traverse-many.test.ts
   product/tests/sdk-source/status-wait.test.ts
-  spikes/spike-v6-transport/client/unsettled-codes.test.ts
   product/tests/sdk-parity-matrix.test.mjs
   product/tests/sdk-parity-wire.test.mjs
   product/tests/sdk-accounts.test.ts

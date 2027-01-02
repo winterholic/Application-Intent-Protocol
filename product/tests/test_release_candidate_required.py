@@ -935,11 +935,39 @@ class EntryPointTest(unittest.TestCase):
     def test_verify_sh_runs_the_tests_that_no_gate_ran_before(self):
         text = (ROOT / "tools/verify.sh").read_text()
         for needle in ("spikes/spike-v6-transport/client/uuid.test.ts", "spikes/spike-v6-transport/client/extension-rejection.test.ts",
-                       "spikes/spike-v6-transport/client/bundle-result-ids.test.ts", "spikes/spike-v6-transport/client/unsettled-codes.test.ts",
+                       "spikes/spike-v6-transport/client/bundle-result-ids.test.ts",
+                       "product/tests/sdk-neutral-http-framing.test.ts", "product/tests/sdk-neutral-session-timeline.test.ts",
+                       "product/tests/sdk-neutral-write-journal.test.ts",
                        "product/tests/sdk-type-rejection.test.mjs", "product.tests.python_sdk_contract_test",
                        "discover -s tools -p 'test_*.py'", "discover -s scripts -p 'test_*.py'", "product.tests.test_release_candidate_required",
                        "AIP_BIN=target/debug/aip node --test --test-name-pattern='^(a transition the caller may not make|a create the caller may not make)' product/tests/policy-residual-paths.test.mjs"):
             self.assertIn(needle, text)
+
+        selected = text.split("portable_node_tests=(\n", 1)[1].split("\n)", 1)[0].split()
+        preflight = (ROOT / "tools/verify-contract-preflight.sh").read_text().split()
+        for path in (
+            "product/tests/sdk-neutral-http-framing.test.ts",
+            "product/tests/sdk-neutral-session-timeline.test.ts",
+            "product/tests/sdk-neutral-write-journal.test.ts",
+        ):
+            self.assertEqual(selected.count(path), 1, path)
+            self.assertEqual(preflight.count(path), 1, path)
+        for path in (
+            "spikes/spike-v6-transport/client/hardening.test.ts",
+            "spikes/spike-v6-transport/client/session.test.ts",
+            "spikes/spike-v6-transport/client/recovery.test.ts",
+            "spikes/spike-v6-transport/client/unsettled-codes.test.ts",
+        ):
+            self.assertNotIn(path, selected)
+            self.assertNotIn(path, preflight)
+            self.assertTrue((ROOT / path).is_file(), path)
+        for path in ("product/tests/session-lifecycle.test.mjs", "product/tests/sdk-accounts.test.ts",
+                     "product/tests/sdk-accounts-parity.test.mjs", "product/tests/sdk-accounts-types.test.mjs",
+                     "product/tests/sdk-source/json-validation.test.ts", "product/tests/sdk-neutral-cache-policy.test.ts",
+                     "product/tests/sdk-neutral-aggregate-receipts.test.ts", "product/tests/sdk-source/request-id.test.ts"):
+            self.assertEqual(selected.count(path), 1, path)
+        self.assertNotIn("product/tests/sdk-neutral-protocol-timeline.ts", selected)
+        self.assertNotIn("product/tests/sdk-neutral-protocol-timeline.ts", preflight)
 
         head = (ROOT / "scripts/verify-head.sh").read_text()
         for needle in ("product/tests/semantic-path-parity.test.mjs", "product/tests/semantic-definition-matrix.test.mjs",
