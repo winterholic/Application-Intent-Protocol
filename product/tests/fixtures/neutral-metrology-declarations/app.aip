@@ -36,6 +36,14 @@ resource Technician {
   deadline 4s
   implementation "private_lab.monthly_summary"
  }
+ extension read labSummary {
+  input { }
+  output { summary: Text }
+  access mongo.neutral_history
+  effect none
+  deadline 4s
+  implementation "private_lab.lab_summary"
+ }
  extension write settleLedger {
   input { }
   output { report: Text }
