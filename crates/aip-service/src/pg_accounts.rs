@@ -11,7 +11,7 @@
 //! The reply bodies, status codes, error codes and `Set-Cookie` shape of every route are those of the MySQL compatibility adapter
 //! (`mysql_auth`), so one client serves both. Differences are additive: `signup` needs `accounts.signup = "open"`, and the mailbox routes
 //! also answer callers without a session (password recovery), see `send_email_code`.
-use crate::accounts_config::{AccountsConfig, Signup};
+use crate::accounts_config::{AccountsConfig, SessionMode, Signup};
 use crate::accounts_limit::AuthLimits;
 use crate::diagnostics::error;
 use aip_auth::issuer::LocalIssuer;
@@ -26,6 +26,7 @@ use spike_v2_read::sqlgen::{self, Dialect};
 use spike_v6_transport::auth::{AuthError as TransportError, Authenticator, DurablePrincipal, Session};
 use spike_v6_transport::credential_auth::{AuthReply, AuthRequest, CredentialAuth};
 use spike_v6_transport::pool::{ConnectionPool, PooledConnection};
+use spike_v6_transport::session_cookie::BEARER_PREFIX as SESSION_BEARER;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
@@ -370,7 +371,8 @@ pub(crate) struct AccountsRuntime {
     verifier: AuthenticatorImpl,
     store: PgAuthStore,
     actor: ActorSetup,
-    issuer: LocalIssuer,
+    /// Signs access tokens; absent in `cookie` session mode, which issues none.
+    issuer: Option<LocalIssuer>,
     issuer_name: String,
     schema: String,
     pool: OnceLock<Arc<ConnectionPool>>,
@@ -381,14 +383,20 @@ pub(crate) struct AccountsRuntime {
     cookie_path: String,
     cookie_secure: bool,
     cookie_same_site: String,
+    /// Lifetime of the cookie in the browser: the idle window for a refresh cookie, the absolute window for a session cookie (the server
+    /// decides idleness, so the browser must not drop the cookie before the session's own end).
     refresh_max_age: u32,
+    /// Server-session cookie mode (`accounts.session.mode = "cookie"`), see the transport's `session_cookie`.
+    cookie_mode: bool,
+    /// A use of a session cookie moves the idle horizon only when less than `idle - slide_after` of it is left.
+    slide_after: i64,
     password: (usize, usize),
     name: (usize, usize),
     lockout: (i32, i64),
     hashing: tokio::sync::Semaphore,
     decoy_hash: String,
     /// `kid` of `signing_key_file`: the mark of a token this provider issued. Decided after the signature is verified.
-    own_kid: String,
+    own_kid: Option<String>,
     limits: AuthLimits,
     mail_tasks: Arc<tokio::sync::Semaphore>,
     me: Weak<AccountsRuntime>,
@@ -454,15 +462,22 @@ pub(crate) async fn build(inputs: Inputs<'_>, verifier: AuthenticatorImpl) -> Re
             .with_recovery_limit(mail.recovery_max_failures, mail.recovery_window_secs)
             .map_err(|_| error("ACCOUNTS_CONFIG", "accounts.mail의 복구 실패 한도가 올바르지 않음"))?;
     }
-    let pem = std::fs::read(&config.signing_key_file).map_err(|_| error("ACCOUNTS_CONFIG", "signing_key_file을 읽을 수 없음"))?;
-    let issuer = LocalIssuer::from_pem(&pem, &config.kid, inputs.issuer, inputs.audience, config.session.access_ttl_secs)
-        .map_err(|_| error("ACCOUNTS_CONFIG", "서명 키·kid·access_ttl_secs가 올바르지 않음"))?;
-    // A signing key whose public half is not in `auth.jwks` would mint tokens this very server rejects.
-    let probe = issuer.issue("startup-probe", "startup-probe").map_err(|_| error("ACCOUNTS_CONFIG", "서명 키로 토큰을 만들 수 없음"))?;
-    verifier
-        .verify_token(&probe.token)
-        .await
-        .map_err(|_| error("ACCOUNTS_CONFIG", "signing_key_file의 공개 키가 auth.jwks에 없거나 issuer·audience가 일치하지 않음"))?;
+    let cookie_mode = config.session.mode == SessionMode::Cookie;
+    let issuer = match (&config.signing_key_file, &config.kid) {
+        (Some(file), Some(kid)) if !cookie_mode => {
+            let pem = std::fs::read(file).map_err(|_| error("ACCOUNTS_CONFIG", "signing_key_file을 읽을 수 없음"))?;
+            let issuer = LocalIssuer::from_pem(&pem, kid, inputs.issuer, inputs.audience, config.session.access_ttl())
+                .map_err(|_| error("ACCOUNTS_CONFIG", "서명 키·kid·access_ttl_secs가 올바르지 않음"))?;
+            // A signing key whose public half is not in `auth.jwks` would mint tokens this very server rejects.
+            let probe = issuer.issue("startup-probe", "startup-probe").map_err(|_| error("ACCOUNTS_CONFIG", "서명 키로 토큰을 만들 수 없음"))?;
+            verifier
+                .verify_token(&probe.token)
+                .await
+                .map_err(|_| error("ACCOUNTS_CONFIG", "signing_key_file의 공개 키가 auth.jwks에 없거나 issuer·audience가 일치하지 않음"))?;
+            Some(issuer)
+        }
+        _ => None,
+    };
     let mail = match &config.mail {
         None => None,
         Some(mail) => {
@@ -485,9 +500,10 @@ pub(crate) async fn build(inputs: Inputs<'_>, verifier: AuthenticatorImpl) -> Re
         .map_err(|_| error("ACCOUNTS_CONFIG", "해시 초기화 실패"))?
         .map_err(|_| error("ACCOUNTS_CONFIG", "해시 초기화 실패"))?;
     let cookie = &config.session.cookie;
+    let mode = config.session.mode;
     let runtime = Arc::new_cyclic(|me| AccountsRuntime {
         me: me.clone(),
-        own_kid: config.kid.clone(),
+        own_kid: config.kid.clone().filter(|_| !cookie_mode),
         limits: AuthLimits::new(config.rate_limit.global_per_minute, config.rate_limit.per_email_per_minute),
         mail_tasks: Arc::new(tokio::sync::Semaphore::new(MAX_MAIL_TASKS)),
         verifier,
@@ -500,11 +516,13 @@ pub(crate) async fn build(inputs: Inputs<'_>, verifier: AuthenticatorImpl) -> Re
         mail,
         signup_open: config.signup == Signup::Open,
         api_keys_enabled: config.api_keys.enabled,
-        cookie: cookie.name.clone(),
-        cookie_path: cookie.path.clone(),
+        cookie: cookie.name(mode).to_owned(),
+        cookie_path: cookie.path(mode).to_owned(),
         cookie_secure: cookie.secure,
         cookie_same_site: cookie.same_site.clone(),
-        refresh_max_age: checked.policy.idle_secs,
+        refresh_max_age: if cookie_mode { checked.policy.absolute_secs } else { checked.policy.idle_secs },
+        cookie_mode,
+        slide_after: i64::from(checked.policy.idle_secs / 10).clamp(1, 60),
         password: (config.password.min_chars, config.password.max_chars),
         name: (config.name.min_chars, config.name.max_chars),
         lockout: (i32::try_from(config.login_lockout.max_failures).unwrap_or(i32::MAX), i64::from(config.login_lockout.lock_secs)),
@@ -650,13 +668,33 @@ impl AccountsRuntime {
     }
 
     fn tokens(&self, subject: &str, session: &Issued, status: u16, min_iat: i64) -> Outcome<AuthReply> {
-        let access = self.issuer.issue(subject, &session.family).map_err(|_| Fail::Status(503, "WIRE.DB_UNAVAILABLE", "token_unavailable"))?;
+        let issuer = self.issuer.as_ref().ok_or(Fail::Status(503, "WIRE.DB_UNAVAILABLE", "token_unavailable"))?;
+        let access = issuer.issue(subject, &session.family).map_err(|_| Fail::Status(503, "WIRE.DB_UNAVAILABLE", "token_unavailable"))?;
         if access.issued_at < min_iat {
             return Err(Fail::Status(403, "WIRE.ACCESS_DENIED", "account_disabled"));
         }
         Ok(AuthReply {
             status,
             body: json!({"ok": true, "access_token": access.token, "expires_at": access.expires_at, "token_type": "Bearer"}),
+            set_cookie: Some(self.cookie_value(&session.refresh_token, self.refresh_max_age)),
+        })
+    }
+
+    /// What login and signup answer: the access token and refresh cookie, or in cookie mode the session cookie alone. The session cookie
+    /// carries the credential itself, so the body holds no token, only when the session ends if nothing uses it.
+    async fn started(&self, tx: &Transaction<'_>, subject: &str, session: &Issued, status: u16, min_iat: i64) -> Outcome<AuthReply> {
+        if !self.cookie_mode {
+            return self.tokens(subject, session, status, min_iat);
+        }
+        // Read back through the same check every request goes through, so a login below the principal's revocation floor is refused here
+        // exactly as a token issued below it is.
+        let live = self.store.cookie_session(tx, &session.refresh_token, self.slide_after).await.map_err(db)?.ok_or_else(|| db(()))?;
+        if live.created_at < min_iat {
+            return Err(Fail::Status(403, "WIRE.ACCESS_DENIED", "account_disabled"));
+        }
+        Ok(AuthReply {
+            status,
+            body: json!({"ok": true, "token_type": "Cookie", "expires_at": live.expires_at}),
             set_cookie: Some(self.cookie_value(&session.refresh_token, self.refresh_max_age)),
         })
     }
@@ -723,7 +761,7 @@ impl AccountsRuntime {
                 CreateFail::Database => db(()),
             })?;
         let session = self.store.open(&tx, &subject).await.map_err(db)?;
-        let reply = self.tokens(&subject, &session, 201, 0)?;
+        let reply = self.started(&tx, &subject, &session, 201, 0).await?;
         Self::commit(tx).await?;
         let _ = conn.release().await;
         Ok(reply)
@@ -773,7 +811,7 @@ impl AccountsRuntime {
             return Err(Fail::Status(403, "WIRE.ACCESS_DENIED", "account_disabled"));
         };
         let session = self.store.open(&tx, &account.id).await.map_err(db)?;
-        let reply = self.tokens(&account.id, &session, 200, min_iat)?;
+        let reply = self.started(&tx, &account.id, &session, 200, min_iat).await?;
         Self::commit(tx).await?;
         let _ = conn.release().await;
         Ok(reply)
@@ -836,8 +874,35 @@ impl AccountsRuntime {
         aip_execution::infrastructure_schema(&self.schema).map_or_else(|_| name.to_owned(), |infra| format!("{infra}.{name}"))
     }
 
-    async fn logout(&self, cookie: Option<&str>) -> Outcome<AuthReply> {
+    /// Server-session mode only. The answer to `/auth/reissue`, which has no token to mint: whether the session cookie still names a
+    /// live session (after the same checks a service request makes), and when it ends if it is not used. The use slides the idle window.
+    /// A page that has lost its in-memory state asks this to learn whether the user is still signed in.
+    async fn session_status(&self, request: &AuthRequest<'_>) -> Outcome<AuthReply> {
+        let denied =
+            |reason: &'static str| AuthReply { set_cookie: Some(self.clear_cookie()), ..AuthReply::fail(401, "WIRE.UNAUTHENTICATED", reason) };
         self.throttle_light()?;
+        if !request.session_marker {
+            return Ok(AuthReply::fail(403, "WIRE.FORBIDDEN", "session_header_required"));
+        }
+        self.maybe_purge();
+        let Some(presented) = refresh_cookie(&self.cookie, request.cookie) else { return Ok(denied("session_missing")) };
+        match self.verify_cookie_session(&presented, true).await {
+            Ok((_, _, expires_at)) => {
+                Ok(AuthReply { status: 200, body: json!({"ok": true, "token_type": "Cookie", "expires_at": expires_at}), set_cookie: None })
+            }
+            Err(TransportError::Unavailable) => Err(db(())),
+            Err(_) => Ok(denied("session_ended")),
+        }
+    }
+
+    async fn logout(&self, request: &AuthRequest<'_>) -> Outcome<AuthReply> {
+        let cookie = request.cookie;
+        self.throttle_light()?;
+        // A cookie that authenticates service requests is also a CSRF target here: ending a session is done by the application's own
+        // client, which sends the marker.
+        if self.cookie_mode && !request.session_marker {
+            return Ok(AuthReply::fail(403, "WIRE.FORBIDDEN", "session_header_required"));
+        }
         if let Some(presented) = refresh_cookie(&self.cookie, cookie) {
             let conn = self.conn().await?;
             self.store.revoke_by_token(&*conn, &presented, "logout").await.map_err(db)?;
@@ -1189,6 +1254,9 @@ impl AccountsRuntime {
     /// never by a claim an identity provider may also send: a token signed with `accounts.kid` must carry a live login session, and a
     /// token of any other key, `sid` claim or not, is an external token and takes the external path as before.
     async fn verified(&self, token: &str, shared_pool: bool) -> Result<(Session, Option<String>), TransportError> {
+        if let Some(secret) = self.session_secret(token) {
+            return self.verify_cookie_session(secret, shared_pool).await.map(|(session, family, _)| (session, Some(family)));
+        }
         if let Some((key_id, secret)) = pg_auth::parse_api_key(token) {
             if !self.api_keys_enabled {
                 // The same refusal as a key that does not exist, so a deployment without keys does not look different.
@@ -1216,7 +1284,35 @@ impl AccountsRuntime {
 
     /// Whether the header of an already verified token names the provider's own signing key.
     fn is_own_kid(&self, token: &str) -> bool {
-        token_kid(token).is_some_and(|kid| kid == self.own_kid)
+        self.own_kid.as_deref().is_some_and(|own| token_kid(token).is_some_and(|kid| kid == own))
+    }
+
+    /// The opaque token inside a session bearer (`aips_<64 hex>`). Only a cookie-mode deployment has such bearers; elsewhere the value
+    /// is no credential of this provider and goes the way of any other unrecognised bearer.
+    fn session_secret<'t>(&self, bearer: &'t str) -> Option<&'t str> {
+        let secret = bearer.strip_prefix(SESSION_BEARER).filter(|_| self.cookie_mode)?;
+        (secret.len() == 64 && secret.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))).then_some(secret)
+    }
+
+    /// A server-session cookie as a credential: the live session row (idle and absolute lifetime, revocation, sliding renewal), resolved
+    /// through the unchanged principal lookup like a token or an API key. The principal's `enabled` and `min_iat` are checked by that
+    /// lookup, with the login time of the session as the issue time. Returns the session, its login family and the idle horizon.
+    async fn verify_cookie_session(&self, secret: &str, shared_pool: bool) -> Result<(Session, String, i64), TransportError> {
+        let lookup = self.verifier.lookup(shared_pool).await.map_err(aip_auth::AuthError::into_transport)?;
+        let found = tokio::time::timeout(DB_TIMEOUT, self.store.cookie_session(lookup.client(), secret, self.slide_after)).await;
+        lookup.finish().await;
+        let live = found.map_err(|_| TransportError::Unavailable)?.map_err(|_| TransportError::Unavailable)?;
+        let live = live.ok_or(TransportError::Rejected("auth.session_ended"))?;
+        let claims = VerifiedClaims {
+            issuer: self.issuer_name.clone(),
+            subject: live.subject,
+            issued_at: live.created_at,
+            // The request is served within the horizon; the row, not this value, says when the session ends.
+            expires_at: live.expires_at.min(now_secs() + KEY_SESSION_SECS),
+            claims: HashMap::new(),
+        };
+        let session = self.verifier.session_for_verified_claims(&claims, shared_pool).await.map_err(aip_auth::AuthError::into_transport)?;
+        Ok((session, live.family, live.expires_at))
     }
 
     async fn verify_api_key(&self, key_id: &str, secret: &str, shared_pool: bool) -> Result<Session, TransportError> {
@@ -1255,18 +1351,29 @@ fn verified_login_row(current: &Account, checked: &Account) -> bool {
 }
 
 impl CredentialAuth for AccountsRuntime {
+    fn session_cookie_name(&self) -> Option<&str> {
+        self.cookie_mode.then_some(self.cookie.as_str())
+    }
+
     fn handle<'a>(&'a self, request: AuthRequest<'a>) -> Future<'a, AuthReply> {
         Box::pin(async move {
+            // The routes that act for a logged-in account take its bearer; in cookie mode the marked session cookie stands in for it.
+            let cookie_bearer = (self.cookie_mode && request.bearer.is_none() && request.session_marker)
+                .then(|| refresh_cookie(&self.cookie, request.cookie))
+                .flatten()
+                .map(|token| format!("{SESSION_BEARER}{token}"));
+            let bearer = request.bearer.or(cookie_bearer.as_deref());
             let result = match request.route {
                 "/auth/check-email" => self.check_email(&request.body).await,
                 "/auth/signup" => self.signup(&request.body).await,
                 "/auth/login" => self.login(&request.body).await,
+                "/auth/reissue" if self.cookie_mode => self.session_status(&request).await,
                 "/auth/reissue" => self.reissue(request.cookie).await,
-                "/auth/logout" => self.logout(request.cookie).await,
-                "/auth/email/verification" => self.send_email_code(request.bearer, &request.body).await,
-                "/auth/email/verify" => self.verify_email_code(request.bearer, &request.body).await,
-                "/auth/password/verification" => self.exchange_code_for_reset_token(request.bearer, &request.body).await,
-                "/auth/password" => self.change_password(request.bearer, &request.body).await,
+                "/auth/logout" => self.logout(&request).await,
+                "/auth/email/verification" => self.send_email_code(bearer, &request.body).await,
+                "/auth/email/verify" => self.verify_email_code(bearer, &request.body).await,
+                "/auth/password/verification" => self.exchange_code_for_reset_token(bearer, &request.body).await,
+                "/auth/password" => self.change_password(bearer, &request.body).await,
                 _ => Err(Fail::Status(404, "WIRE.NOT_FOUND", "unknown_route")),
             };
             result.unwrap_or_else(AuthReply::from)
@@ -1289,7 +1396,7 @@ impl Authenticator for AccountsAuthenticator {
     fn provision_or_verify_session<'a>(&'a self, token: &'a str) -> Future<'a, Result<Session, TransportError>> {
         Box::pin(async move {
             // Auto-provisioning is for identity-provider tokens. A token of this provider or an API key never creates a principal.
-            if pg_auth::parse_api_key(token).is_some() || self.0.is_own_token(token).await {
+            if pg_auth::parse_api_key(token).is_some() || self.0.session_secret(token).is_some() || self.0.is_own_token(token).await {
                 return self.0.verified(token, true).await.map(|(session, _)| session);
             }
             self.0.verifier.provision_or_session_for(token).await.map_err(aip_auth::AuthError::into_transport)

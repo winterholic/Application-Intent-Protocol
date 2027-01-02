@@ -273,7 +273,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
         "signing_key_file!",
         "kid!",
     ]),
-    opt_section("accounts").keys(&["actor!", "signing_key_file!", "kid!"]),
+    opt_section("accounts").keys(&["actor!", "signing_key_file", "kid"]),
     opt_section("otlp").keys(&["endpoint!", "timeout_ms"]),
     section("retention"),
     opt_section("privacy"),
@@ -368,12 +368,15 @@ pub(crate) const ENTRIES: &[Entry] = &[
     dflt("accounts.name.min_chars", "2").text("at least 1"),
     dflt("accounts.name.max_chars", "50").text("at least min_chars, at most 200"),
     section("accounts.session"),
-    dflt("accounts.session.access_ttl_secs", "900").range(1, 900),
+    dflt("accounts.session.mode", "\"token\"").text(
+        "token or cookie; cookie is an explicit opt-in to an opaque server-session cookie that authenticates service requests directly, and then signing_key_file, kid and access_ttl_secs must be absent (no access token is issued)",
+    ),
+    dflt("accounts.session.access_ttl_secs", "900").text("1 to 900; token mode only, refused in cookie mode"),
     dflt("accounts.session.refresh_idle_secs", "604800").text("at least 60; not above refresh_absolute_secs"),
     dflt("accounts.session.refresh_absolute_secs", "2592000").text("at least refresh_idle_secs, at most 365 days"),
     section("accounts.session.cookie"),
-    dflt("accounts.session.cookie.name", "\"refresh_token\"").text("ASCII letters, digits, _ and -"),
-    dflt("accounts.session.cookie.path", "\"/auth\"").text("starts with /, no control characters, ; or space"),
+    dflt("accounts.session.cookie.name", "\"refresh_token\"").text("default aip_session in cookie mode; ASCII letters, digits, _ and -"),
+    dflt("accounts.session.cookie.path", "\"/auth\"").text("default / in cookie mode, where nothing else is accepted; starts with /, no control characters, ; or space"),
     dflt("accounts.session.cookie.secure", "true")
         .text("false is accepted only together with insecure_loopback_test")
         .floor(Floor::SafeDefault(Relax::False, "refresh cookie에 Secure 속성이 붙지 않음(loopback 시험 전용)")),

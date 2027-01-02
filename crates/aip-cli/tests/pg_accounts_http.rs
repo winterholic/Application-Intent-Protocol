@@ -44,11 +44,15 @@ struct Reply {
 }
 
 async fn http(address: &str, path: &str, headers: &[(&str, &str)], body: &Value) -> Reply {
-    let text = body.to_string();
+    http_as(address, "POST", path, headers, body).await
+}
+
+async fn http_as(address: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &Value) -> Reply {
+    let text = if method == "POST" { body.to_string() } else { String::new() };
     let extra: String = headers.iter().map(|(name, value)| format!("{name}: {value}\r\n")).collect();
     let mut socket = tokio::net::TcpStream::connect(address).await.expect("connect");
     socket
-        .write_all(format!("POST {path} HTTP/1.1\r\nHost: {address}\r\n{extra}Content-Length: {}\r\n\r\n{text}", text.len()).as_bytes())
+        .write_all(format!("{method} {path} HTTP/1.1\r\nHost: {address}\r\n{extra}Content-Length: {}\r\n\r\n{text}", text.len()).as_bytes())
         .await
         .unwrap();
     let mut response = String::new();
@@ -179,7 +183,12 @@ impl Fixture {
             "rate_limit": {"per_email_per_minute": 1000},
         });
         for (key, value) in accounts.as_object().unwrap() {
-            declaration[key] = value.clone();
+            // A `null` removes a key of the base declaration (the signing key, which cookie mode does not have).
+            if value.is_null() {
+                declaration.as_object_mut().unwrap().remove(key);
+            } else {
+                declaration[key] = value.clone();
+            }
         }
         let config = dir.path().join("service.json");
         std::fs::write(
@@ -387,6 +396,12 @@ fn assert_refused(reply: &Reply, why: &str) {
     if reply.body.get("reason").is_some() {
         assert_eq!(reply.status, 401, "{why}");
     }
+}
+
+/// A service read that was answered as the anonymous caller: it succeeded and saw none of the account's rows.
+fn assert_anonymous(reply: &Reply, why: &str) {
+    assert_eq!((reply.status, &reply.body["ok"]), (200, &json!(true)), "{why}: {}", reply.body);
+    assert_eq!(reply.body["rows"], json!([]), "{why}: the request was not authenticated as the account");
 }
 
 fn without_request_id(reply: &Reply) -> Value {
@@ -1014,5 +1029,394 @@ async fn installing_the_storage_from_several_processes_at_once_succeeds() {
     for output in futures_util::future::join_all(runs).await {
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     }
+    fx.finish().await;
+}
+
+// ---- server-session cookie mode (`accounts.session.mode = "cookie"`) --------------------------------------------------------------------
+
+/// The declaration of a cookie-mode deployment: one key, and the signing material of token mode is not there.
+fn cookie_mode(extra: Value) -> Value {
+    let mut session = json!({"mode": "cookie"});
+    let mut declaration = json!({"signing_key_file": null, "kid": null});
+    if let Some(extra) = extra.as_object() {
+        for (key, value) in extra {
+            if key == "session" {
+                session.as_object_mut().unwrap().extend(value.as_object().unwrap().clone());
+            } else {
+                declaration[key] = value.clone();
+            }
+        }
+    }
+    declaration["session"] = session;
+    declaration
+}
+
+fn session_of(reply: &Reply) -> String {
+    set_cookie(reply)
+        .strip_prefix("aip_session=")
+        .unwrap_or_else(|| panic!("a session cookie: {}", set_cookie(reply)))
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+impl Fixture {
+    /// An `/auth/*` request in cookie mode: the session cookie and the marker header are each optional.
+    async fn session_auth(&self, path: &str, body: Value, cookie: Option<&str>, marker: bool) -> Reply {
+        let cookie = cookie.map(|value| format!("aip_session={value}"));
+        let mut headers = vec![("Content-Type", "application/json"), ("Origin", ORIGIN)];
+        if let Some(cookie) = cookie.as_deref() {
+            headers.push(("Cookie", cookie));
+        }
+        if marker {
+            headers.push(("X-AIP-Session", "1"));
+        }
+        http(&self.address, path, &headers, &body).await
+    }
+
+    /// A read through the normal service path carrying `extra` headers (a cookie, a marker, a bearer) and nothing else as a credential.
+    async fn read_with(&self, extra: &[(&str, &str)]) -> Reply {
+        let mut headers = vec![("x-aip-contract", self.fingerprint.as_str()), ("Origin", ORIGIN)];
+        headers.extend_from_slice(extra);
+        http(&self.address, "/read", &headers, &json!({"query": {"read": "Note", "select": ["id", "body"]}})).await
+    }
+
+    /// A read as the session cookie alone, with the marker header.
+    async fn cookie_notes(&self, cookie: &str) -> Reply {
+        let header = format!("aip_session={cookie}");
+        self.read_with(&[("Cookie", &header), ("X-AIP-Session", "1")]).await
+    }
+
+    async fn actor_of_email(&self, email: &str) -> i64 {
+        self.scalar(&format!(
+            "SELECT actor_id::text FROM {{schema}}.aip_principals WHERE subject = (SELECT id::text FROM {{infra}}.aip_accounts WHERE email_key = '{}')",
+            email.to_lowercase()
+        ))
+        .await
+        .parse()
+        .unwrap()
+    }
+
+    async fn subject_of_email(&self, email: &str) -> String {
+        self.scalar(&format!("SELECT id::text FROM {{infra}}.aip_accounts WHERE email_key = '{}'", email.to_lowercase())).await
+    }
+
+    /// Seconds until the (single) session cookie token's idle horizon, read from the database clock.
+    async fn idle_left(&self) -> i64 {
+        self.scalar("SELECT floor(extract(epoch FROM (expires_at - clock_timestamp())))::bigint::text FROM {infra}.aip_auth_refresh_tokens")
+            .await
+            .parse()
+            .unwrap()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_session_cookie_authenticates_service_requests_only_with_the_session_header() {
+    let fx = Fixture::start(cookie_mode(json!({}))).await;
+    let email = "cookie@example.com";
+    let signup = fx.signup(email).await;
+    assert_eq!(signup.status, 201, "{}", signup.body);
+    // No access token exists in this mode: the reply says when the session ends if it is not used, and the credential is the cookie.
+    let keys: Vec<&String> = signup.body.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["expires_at", "ok", "token_type"], "{}", signup.body);
+    assert_eq!(signup.body["token_type"], "Cookie");
+    let cookie = session_of(&signup);
+    assert_eq!(cookie.len(), 64);
+    let attributes = set_cookie(&signup);
+    assert!(
+        attributes.contains("HttpOnly") && attributes.contains("Secure") && attributes.contains("SameSite=Lax") && attributes.contains("Path=/;"),
+        "{attributes}"
+    );
+    // The browser keeps the cookie for the session's absolute life; the server decides idleness (30 days by default).
+    assert!(attributes.contains("Max-Age=2592000"), "{attributes}");
+    assert!(!signup.body.to_string().contains(&cookie), "the credential is only in the cookie");
+    // Only its digest is stored, in the session tables the refresh mode uses.
+    assert_eq!(
+        fx.scalar(&format!(
+            "SELECT count(*)::text FROM {{infra}}.aip_auth_refresh_tokens WHERE token_hash = sha256('{cookie}'::bytea) AND state = 'ACTIVE'"
+        ))
+        .await,
+        "1"
+    );
+    assert_eq!(fx.scalar("SELECT count(*)::text FROM {infra}.aip_auth_refresh_tokens").await, "1");
+
+    // The cookie alone (with the header) is the credential of the account's own actor: same principal resolution as a token.
+    let me = fx.actor_of_email(email).await;
+    fx.sql("INSERT INTO {schema}.member(id, email, name) VALUES (9001, 'other@example.com', 'Other')").await;
+    fx.note_for(me, "mine").await;
+    fx.note_for(9001, "theirs").await;
+    assert_eq!(bodies(&fx.cookie_notes(&cookie).await), ["mine"]);
+    let subject = fx.subject_of_email(email).await;
+    assert_eq!(bodies(&fx.notes(&fx.external_token(&subject)).await), ["mine"], "the same bound principal is authorized identically by a token");
+
+    // CSRF: a cookie without the header is not a credential. The request is the anonymous one, never the account's.
+    let header = format!("aip_session={cookie}");
+    assert_anonymous(&fx.read_with(&[("Cookie", &header)]).await, "a cookie without the session header");
+    for wrong in ["0", "true", ""] {
+        assert_anonymous(&fx.read_with(&[("Cookie", &header), ("X-AIP-Session", wrong)]).await, "a session header that is not 1");
+    }
+    assert_anonymous(&fx.read_with(&[("X-AIP-Session", "1")]).await, "the header without a cookie");
+    let mut garbled = cookie.clone();
+    garbled.replace_range(0..1, if cookie.starts_with('a') { "b" } else { "a" });
+    assert_refused(&fx.cookie_notes(&garbled).await, "a cookie that names no session");
+    assert_anonymous(&fx.cookie_notes(&cookie.to_uppercase()).await, "a cookie of the wrong form");
+    assert_anonymous(&fx.read_with(&[("Cookie", &format!("{header}; {header}")), ("X-AIP-Session", "1")]).await, "two cookies of the name");
+    // A bearer wins over a cookie; an external token keeps working next to cookie sessions.
+    fx.sql("INSERT INTO {schema}.member(id, email, name) VALUES (9003, 'ext@example.com', 'Ext')").await;
+    fx.note_for(9003, "external").await;
+    fx.cli(&["principal", "bind", "--subject", "idp-user", "--actor", "9003"]).await;
+    let bearer = format!("Bearer {}", fx.external_token("idp-user"));
+    assert_eq!(bodies(&fx.read_with(&[("Authorization", &bearer), ("Cookie", &header), ("X-AIP-Session", "1")]).await), ["external"]);
+
+    // The marker is an intent a page on another origin cannot add without a preflight that only the allowed origins pass.
+    let foreign = http(
+        &fx.address,
+        "/read",
+        &[("x-aip-contract", &fx.fingerprint), ("Origin", "https://evil.example"), ("Cookie", &header), ("X-AIP-Session", "1")],
+        &json!({"query": {"read": "Note", "select": ["id", "body"]}}),
+    )
+    .await;
+    assert_eq!(foreign.body["code"], "WIRE.ORIGIN_NOT_ALLOWED", "{}", foreign.body);
+    let preflight = http_as(
+        &fx.address,
+        "OPTIONS",
+        "/read",
+        &[("Origin", ORIGIN), ("Access-Control-Request-Method", "POST"), ("Access-Control-Request-Headers", "content-type, x-aip-session")],
+        &json!({}),
+    )
+    .await;
+    assert_eq!(preflight.status, 200, "{}", preflight.body);
+    assert!(preflight.headers["access-control-allow-headers"].contains("x-aip-session"), "{:?}", preflight.headers);
+    assert_eq!(preflight.headers["access-control-allow-credentials"], "true");
+    let refused_preflight = http_as(
+        &fx.address,
+        "OPTIONS",
+        "/read",
+        &[("Origin", ORIGIN), ("Access-Control-Request-Method", "POST"), ("Access-Control-Request-Headers", "x-aip-session, x-other")],
+        &json!({}),
+    )
+    .await;
+    assert_eq!(refused_preflight.status, 200);
+    assert_eq!(refused_preflight.body["code"], "WIRE.BAD_REQUEST", "only the one extra header is allowed: {}", refused_preflight.body);
+    // A browser must be told it may send the cookie on the real request too.
+    let allowed = fx.read_with(&[("Cookie", &header), ("X-AIP-Session", "1")]).await;
+    assert_eq!(allowed.headers["access-control-allow-credentials"], "true");
+    assert_eq!(allowed.headers["access-control-allow-origin"], ORIGIN);
+
+    // `/auth/reissue` mints nothing here: it says whether the session is live (and uses it, so the idle window slides).
+    let status = fx.session_auth("/auth/reissue", json!({}), Some(&cookie), true).await;
+    let keys: Vec<&str> = status.body.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!((status.status, keys), (200, vec!["expires_at", "ok", "token_type"]), "{}", status.body);
+    assert_eq!(status.body["token_type"], "Cookie");
+    assert!(!status.headers.contains_key("set-cookie"), "the cookie is not rotated");
+    let unmarked = fx.session_auth("/auth/reissue", json!({}), Some(&cookie), false).await;
+    assert_eq!((unmarked.status, unmarked.body["reason"].as_str()), (403, Some("session_header_required")), "{}", unmarked.body);
+    let dead = fx.session_auth("/auth/reissue", json!({}), Some(&garbled), true).await;
+    assert_eq!((dead.status, dead.body["reason"].as_str()), (401, Some("session_ended")), "{}", dead.body);
+    assert!(set_cookie(&dead).contains("Max-Age=0"), "a dead cookie is cleared: {}", set_cookie(&dead));
+    assert_eq!(fx.session_auth("/auth/reissue", json!({}), None, true).await.body["reason"], "session_missing");
+
+    // A second login is its own session with its own cookie.
+    let login = fx.login(email, PASSWORD).await;
+    assert_eq!((login.status, login.body["token_type"].as_str()), (200, Some("Cookie")), "{}", login.body);
+    let second = session_of(&login);
+    assert_ne!(second, cookie);
+    assert_eq!(bodies(&fx.cookie_notes(&second).await), ["mine"]);
+    fx.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cookie_session_has_a_sliding_idle_life_and_a_fixed_absolute_end() {
+    let fx = Fixture::start(cookie_mode(json!({"session": {"refresh_idle_secs": 3600, "refresh_absolute_secs": 7200}}))).await;
+    let email = "slide@example.com";
+    let signup = fx.signup(email).await;
+    let cookie = session_of(&signup);
+    assert!(set_cookie(&signup).contains("Max-Age=7200"), "{}", set_cookie(&signup));
+    let me = fx.actor_of_email(email).await;
+    fx.note_for(me, "n").await;
+    let left = fx.idle_left().await;
+    assert!((3598..=3600).contains(&left), "the idle window is the configured seconds: {left}");
+    let absolute: i64 = fx
+        .scalar("SELECT extract(epoch FROM (absolute_expires_at - created_at))::bigint::text FROM {infra}.aip_auth_sessions")
+        .await
+        .parse()
+        .unwrap();
+    assert!((7199..=7201).contains(&absolute), "absolute window {absolute}");
+
+    // Use slides the idle horizon forward: an almost-spent window is a full one again after a request.
+    fx.sql("UPDATE {infra}.aip_auth_refresh_tokens SET expires_at = clock_timestamp() + interval '100 seconds'").await;
+    assert_eq!(bodies(&fx.cookie_notes(&cookie).await), ["n"]);
+    let left = fx.idle_left().await;
+    assert!((3598..=3600).contains(&left), "a request renewed the idle window: {left}");
+    // A horizon that is still fresh is left alone: a busy client does not turn every request into a write.
+    fx.sql("UPDATE {infra}.aip_auth_refresh_tokens SET expires_at = clock_timestamp() + interval '3590 seconds'").await;
+    let before = fx.scalar("SELECT expires_at::text FROM {infra}.aip_auth_refresh_tokens").await;
+    assert_eq!(bodies(&fx.cookie_notes(&cookie).await), ["n"]);
+    assert_eq!(fx.scalar("SELECT expires_at::text FROM {infra}.aip_auth_refresh_tokens").await, before, "a fresh horizon is not rewritten");
+    // The status route uses the session as well.
+    fx.sql("UPDATE {infra}.aip_auth_refresh_tokens SET expires_at = clock_timestamp() + interval '100 seconds'").await;
+    assert_eq!(fx.session_auth("/auth/reissue", json!({}), Some(&cookie), true).await.status, 200);
+    assert!(fx.idle_left().await >= 3598);
+
+    // Sliding never goes past the absolute end.
+    fx.sql("UPDATE {infra}.aip_auth_sessions SET absolute_expires_at = clock_timestamp() + interval '600 seconds'").await;
+    fx.sql("UPDATE {infra}.aip_auth_refresh_tokens SET expires_at = clock_timestamp() + interval '30 seconds'").await;
+    assert_eq!(bodies(&fx.cookie_notes(&cookie).await), ["n"]);
+    let left = fx.idle_left().await;
+    assert!((598..=600).contains(&left), "renewed up to, not past, the absolute end: {left}");
+
+    // Idle expiry: a session nobody used for the idle window is over, for service requests and the status route alike.
+    fx.sql("UPDATE {infra}.aip_auth_refresh_tokens SET expires_at = clock_timestamp() - interval '1 second'").await;
+    assert_refused(&fx.cookie_notes(&cookie).await, "idle expiry");
+    assert_eq!(fx.session_auth("/auth/reissue", json!({}), Some(&cookie), true).await.status, 401);
+    // Absolute expiry: a session in constant use still ends.
+    let busy = session_of(&fx.login(email, PASSWORD).await);
+    assert_eq!(bodies(&fx.cookie_notes(&busy).await), ["n"]);
+    fx.sql("UPDATE {infra}.aip_auth_sessions SET absolute_expires_at = clock_timestamp() - interval '1 second' WHERE revoked_at IS NULL").await;
+    assert_refused(&fx.cookie_notes(&busy).await, "absolute expiry");
+    assert_eq!(fx.session_auth("/auth/reissue", json!({}), Some(&busy), true).await.status, 401);
+    fx.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn logout_password_change_reset_and_disabling_end_cookie_sessions_like_token_sessions() {
+    let fx = Fixture::start(cookie_mode(json!({"api_keys": {"enabled": true}}))).await;
+    let email = "ends@example.com";
+    let one = session_of(&fx.signup(email).await);
+    let two = session_of(&fx.login(email, PASSWORD).await);
+    let three = session_of(&fx.login(email, PASSWORD).await);
+    let me = fx.actor_of_email(email).await;
+    fx.note_for(me, "n").await;
+    for cookie in [&one, &two, &three] {
+        assert_eq!(bodies(&fx.cookie_notes(cookie).await), ["n"]);
+    }
+
+    // Logout needs the marker (it is a state change by cookie), ends that session only and clears the cookie.
+    let unmarked = fx.session_auth("/auth/logout", json!({}), Some(&three), false).await;
+    assert_eq!((unmarked.status, unmarked.body["reason"].as_str()), (403, Some("session_header_required")), "{}", unmarked.body);
+    assert_eq!(bodies(&fx.cookie_notes(&three).await), ["n"], "an unmarked logout changed nothing");
+    let out = fx.session_auth("/auth/logout", json!({}), Some(&three), true).await;
+    assert_eq!((out.status, &out.body["ok"]), (200, &json!(true)), "{}", out.body);
+    assert!(set_cookie(&out).starts_with("aip_session=;") && set_cookie(&out).contains("Max-Age=0"), "{}", set_cookie(&out));
+    assert_refused(&fx.cookie_notes(&three).await, "logged out");
+    assert_eq!(fx.session_auth("/auth/reissue", json!({}), Some(&three), true).await.status, 401);
+    assert_eq!(fx.session_auth("/auth/logout", json!({}), Some(&three), true).await.status, 200, "logging out twice is the same answer");
+    assert_eq!(bodies(&fx.cookie_notes(&one).await), ["n"], "the other sessions are untouched");
+
+    // A password change with a session (the cookie stands in for the bearer) ends the others and keeps this one.
+    let ask = fx.session_auth("/auth/email/verification", json!({}), Some(&two), true).await;
+    assert_eq!(ask.status, 200, "{}", ask.body);
+    let code = fx.mailer.code_for(email);
+    assert_eq!(code.len(), 6);
+    let unmarked = fx.session_auth("/auth/email/verification", json!({}), Some(&two), false).await;
+    assert_eq!(
+        (unmarked.status, unmarked.body["reason"].as_str()),
+        (422, Some("email_required")),
+        "an unmarked cookie is no session: {}",
+        unmarked.body
+    );
+    let exchanged = fx.session_auth("/auth/password/verification", json!({"code": code}), Some(&two), true).await;
+    assert_eq!(exchanged.status, 200, "{}", exchanged.body);
+    let token = exchanged.body["reset_token"].as_str().unwrap().to_owned();
+    let changed = fx.session_auth("/auth/password", json!({"reset_token": token, "new_password": "the changed password"}), Some(&two), true).await;
+    assert_eq!(changed.status, 200, "{}", changed.body);
+    assert_refused(&fx.cookie_notes(&one).await, "the other session ended with the password change");
+    assert_eq!(bodies(&fx.cookie_notes(&two).await), ["n"], "the session that changed the password stays");
+    assert_eq!(fx.login(email, PASSWORD).await.status, 401);
+
+    // A reset through the mailbox (no session) ends every session, and the floor in the principal refuses anything older.
+    let kept = session_of(&fx.login(email, "the changed password").await);
+    assert_eq!(bodies(&fx.cookie_notes(&kept).await), ["n"]);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    fx.auth("/auth/email/verification", json!({"email": email}), None, None).await;
+    fx.mailer.wait_for(email, 2).await;
+    let exchanged = fx.auth("/auth/password/verification", json!({"email": email, "code": fx.mailer.code_for(email)}), None, None).await;
+    assert_eq!(exchanged.status, 200, "{}", exchanged.body);
+    let reset = fx
+        .auth(
+            "/auth/password",
+            json!({"email": email, "reset_token": exchanged.body["reset_token"], "new_password": "a brand new password"}),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(reset.status, 200, "{}", reset.body);
+    for (label, cookie) in [("two", &two), ("kept", &kept)] {
+        assert_refused(&fx.cookie_notes(cookie).await, label);
+        assert_eq!(fx.session_auth("/auth/reissue", json!({}), Some(cookie), true).await.status, 401, "{label}");
+    }
+    let after = session_of(&fx.login(email, "a brand new password").await);
+    assert_eq!(bodies(&fx.cookie_notes(&after).await), ["n"]);
+
+    // Disabling the account (or revoking its principal) ends every session at once; enabling does not revive them.
+    let subject = fx.subject_of_email(email).await;
+    let key = fx.cli(&["api-key", "issue", "--subject", &subject]).await["apiKey"].as_str().unwrap().to_owned();
+    assert_eq!(bodies(&fx.notes(&key).await), ["n"]);
+    assert_eq!(fx.cli(&["accounts", "disable", "--email", email]).await["disabled"], true);
+    assert_refused(&fx.cookie_notes(&after).await, "a disabled account's cookie");
+    assert_refused(&fx.notes(&key).await, "and its API key");
+    assert_eq!(fx.session_auth("/auth/reissue", json!({}), Some(&after), true).await.status, 401);
+    assert_eq!(fx.login(email, "a brand new password").await.status, 401, "a disabled account cannot log in");
+    fx.cli(&["accounts", "enable", "--email", email]).await;
+    assert_refused(&fx.cookie_notes(&after).await, "a session that ended stays ended after enabling");
+    let back = session_of(&fx.login(email, "a brand new password").await);
+    assert_eq!(bodies(&fx.cookie_notes(&back).await), ["n"]);
+    // A principal revoked by the operator refuses a cookie whose session row is still live (the per-request principal check).
+    fx.cli(&["principal", "revoke", "--subject", &subject]).await;
+    assert_refused(&fx.cookie_notes(&back).await, "a revoked principal");
+    let revoked = fx.login(email, "a brand new password").await;
+    assert_eq!((revoked.status, &revoked.body["reason"]), (403, &json!("account_disabled")), "{}", revoked.body);
+    fx.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn token_mode_is_unaffected_by_session_cookies_and_the_session_header() {
+    let fx = Fixture::start(json!({})).await;
+    let signup = fx.signup("token@example.com").await;
+    let (access, refresh) = (access_of(&signup), refresh_of(&signup));
+    let me = fx.actor_of(&access).await;
+    fx.note_for(me, "n").await;
+    assert!(set_cookie(&signup).starts_with("refresh_token=") && set_cookie(&signup).contains("Path=/auth"), "{}", set_cookie(&signup));
+
+    // A cookie, even the live refresh token under any name, and the session header are no credential on a service route.
+    for name in ["refresh_token", "aip_session"] {
+        let header = format!("{name}={refresh}");
+        assert_anonymous(&fx.read_with(&[("Cookie", &header), ("X-AIP-Session", "1")]).await, "a cookie is not a credential in token mode");
+    }
+    assert_refused(&fx.notes(&format!("aips_{refresh}")).await, "a session bearer is nothing in token mode");
+    assert_eq!(bodies(&fx.notes(&access).await), ["n"]);
+    // Replies carry no credentials grant on service routes and the preflight does not offer the session header.
+    let plain = fx.notes(&access).await;
+    assert!(!plain.headers.contains_key("access-control-allow-credentials"), "{:?}", plain.headers);
+    let preflight = http_as(
+        &fx.address,
+        "OPTIONS",
+        "/read",
+        &[("Origin", ORIGIN), ("Access-Control-Request-Method", "POST"), ("Access-Control-Request-Headers", "x-aip-session")],
+        &json!({}),
+    )
+    .await;
+    assert_eq!(preflight.body["code"], "WIRE.BAD_REQUEST", "{}", preflight.body);
+    let allowed = http_as(
+        &fx.address,
+        "OPTIONS",
+        "/read",
+        &[("Origin", ORIGIN), ("Access-Control-Request-Method", "POST"), ("Access-Control-Request-Headers", "authorization")],
+        &json!({}),
+    )
+    .await;
+    assert_eq!(allowed.headers["access-control-allow-headers"], "authorization, content-type, x-aip-contract, x-aip-sdk, x-aip-tenant");
+    assert!(!allowed.headers.contains_key("access-control-allow-credentials"));
+    // The refresh routes answer as before, with or without the header.
+    let marked = http(
+        &fx.address,
+        "/auth/reissue",
+        &[("Content-Type", "application/json"), ("Origin", ORIGIN), ("Cookie", &format!("refresh_token={refresh}")), ("X-AIP-Session", "1")],
+        &json!({}),
+    )
+    .await;
+    assert_eq!(marked.status, 200, "{}", marked.body);
+    assert!(marked.body["access_token"].is_string() && marked.body["token_type"] == "Bearer", "{}", marked.body);
     fx.finish().await;
 }

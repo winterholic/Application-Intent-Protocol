@@ -11,8 +11,8 @@
 | PostgreSQL 배포 (`database_adapter` 생략 또는 `postgres`) | 지원. MySQL/MariaDB 배포에서 `accounts`를 쓰면 `ACCOUNTS_UNSUPPORTED`로 거부한다. 그쪽의 비밀번호 로그인은 기존 `credentials` 설정이고, 이 섹션은 그 설정을 읽지도 바꾸지도 않는다 |
 | managed principal(`actor`)과 resource actor(`actor Member`) | 지원. 숫자 id와 uuid id 모두 |
 | external storage 배포 | 지원하지 않음. 서비스가 actor 행을 만들 수 없어 시작할 때 `ACCOUNTS_UNSUPPORTED`로 거부한다 |
-| 세션 쿠키 모드(기본) | 지원: RS256 `at+jwt` access token(900초 이하) + HttpOnly refresh 쿠키 |
-| opaque server-session 쿠키 모드 | 구현하지 않음(아래 "남은 것") |
+| 토큰 세션(`session.mode: "token"`, 기본) | 지원: RS256 `at+jwt` access token(900초 이하) + HttpOnly refresh 쿠키 |
+| 서버 세션 쿠키(`session.mode: "cookie"`, 명시적 선택) | 지원: 불투명 HttpOnly 쿠키 하나가 서비스 요청을 직접 인증한다. access token 없음. 아래 "서버 세션 쿠키 모드" |
 
 ## 동작
 
@@ -51,7 +51,7 @@ argon2id(19 MiB, t=2, p=1, 계정마다 임의 salt). 로그인은 없는 주소
 }
 ```
 
-`actor`, `signing_key_file`, `kid`만 필수다. 나머지는 생략하면 기본값이고, 쓰면 그 값만 바뀐다(부분 재정의). 모르는 키는 모든 단계에서 거부한다. `aip service preflight`의 `effectiveConfig`와 `aip service config-diff`의 `accounts.*` 항목이 실제 적용값과 출처(default/explicit)를 보여 주며, 경로, 키 이름, 비밀은 담지 않는다.
+토큰 모드(기본)는 `actor`, `signing_key_file`, `kid`만 필수다. 쿠키 모드는 `actor`만 필수다. 나머지는 생략하면 기본값이고, 쓰면 그 값만 바뀐다(부분 재정의). 모르는 키는 모든 단계에서 거부한다. `aip service preflight`의 `effectiveConfig`와 `aip service config-diff`의 `accounts.*` 항목이 실제 적용값과 출처(default/explicit)를 보여 주며, 경로, 키 이름, 비밀은 담지 않는다.
 
 | 키 | 기본 | 범위·비고 |
 |---|---|---|
@@ -60,14 +60,39 @@ argon2id(19 MiB, t=2, p=1, 계정마다 임의 salt). 로그인은 없는 주소
 | `default_role` | 없음 | `actor_fields.role`이 있을 때 모든 새 계정의 값. 요청 필드가 아니다 |
 | `password` | 8~128자 | `min_chars`는 8 미만 불가 |
 | `name` | 2~50자 | `display_name`이 있을 때만 |
-| `session.access_ttl_secs` | 900 | 1~900. 외부 JWT 프로필 상한을 넘길 수 없다 |
-| `session.refresh_idle_secs` | 604800 (7일) | 60 이상 |
+| `session.mode` | `token` | `token` 또는 `cookie`. `cookie`는 서버 세션 쿠키 모드(위 절)이고 이때 `signing_key_file`, `kid`, `access_ttl_secs`는 쓸 수 없다 |
+| `session.access_ttl_secs` | 900 | 1~900. 외부 JWT 프로필 상한을 넘길 수 없다. 토큰 모드 전용 |
+| `session.refresh_idle_secs` | 604800 (7일) | 60 이상. 쿠키 모드에서는 세션의 유휴 수명 |
 | `session.refresh_absolute_secs` | 2592000 (30일) | idle 이상, 365일 이하 |
-| `session.cookie` | `refresh_token`, `/auth`, Secure, `SameSite=Lax` | `secure:false`는 `insecure_loopback_test:true`와 함께일 때만. `SameSite=None`은 Secure가 필요하다 |
+| `session.cookie` | `refresh_token`, `/auth`, Secure, `SameSite=Lax`(쿠키 모드: `aip_session`, `/`) | `secure:false`는 `insecure_loopback_test:true`와 함께일 때만. `SameSite=None`은 Secure가 필요하다 |
 | `mail` | 없음 | 없으면 메일 경로는 404. `integration`은 `workers.integrations`의 POST JSON 엔드포인트이고 `{to, template, code, expires_in_secs}`를 받는다. `code_ttl_secs` 300, `reset_ttl_secs` 600, `max_attempts` 5(코드 하나당 틀릴 수 있는 횟수), `resend_interval_secs` 60, `recovery_max_failures` 10과 `recovery_window_secs` 3600(코드를 다시 발급해도 초기화되지 않는 계정 단위 누적 한도) |
 | `rate_limit` | `global_per_minute` 600, `per_email_per_minute` 10 | `/auth/*`는 서비스 자체 rate limit 밖에 있어 이 provider가 따로 제한한다. 해싱·메일·코드 검증을 하는 경로(login, signup, password, email)가 분당 `global_per_minute`를 함께 쓰고, 읽기만 하는 경로(check-email, reissue, logout)는 그 5배를 따로 쓴다. 주소를 본문에 담는 요청은 주소별로도 제한한다. 넘으면 429 `rate_limited` |
 | `api_keys` | `enabled:false`, `max_lifetime_days:365` | 1~3650 |
 | `login_lockout` | 10회, 300초 | |
+
+## 서버 세션 쿠키 모드
+
+`accounts.session.mode: "cookie"`는 기본 토큰 세션 대신 고르는 명시적 선택지다. 로그인하면 서비스가 불투명한 세션 쿠키 하나를 주고, 브라우저(또는 쿠키를 들고 있는 클라이언트)가 그 쿠키만으로 일반 서비스 요청(`/read`, `/apply`, `/operation` 등)을 인증한다. access token도 서명 키도 없다. 토큰 세션이 필요한 앱(모바일, 다른 도메인의 API 호출)은 기본값을 그대로 쓴다.
+
+```json
+"accounts": {
+  "actor": "Member",
+  "session": {"mode": "cookie"},
+  "signup": "open",
+  "actor_fields": {"email": "email", "display_name": "name"}
+}
+```
+
+- **설정.** `signing_key_file`, `kid`, `session.access_ttl_secs`는 토큰 모드에서만 필요하거나 의미가 있다. 쿠키 모드에서 이 셋을 쓰면 시작할 때 거부한다(토큰을 발급하지 않는데 서명 키를 받아 두면 쓰이지 않는 비밀이 남는다). 토큰 모드는 `signing_key_file`과 `kid`를 여전히 요구한다. 쿠키 이름 기본값은 `aip_session`, 경로는 `/`이고 경로는 `/` 외의 값을 거부한다(일반 서비스 경로 전체에 실려야 한다). `Secure`와 `SameSite` 기본값(`Secure`, `Lax`)과 `insecure_loopback_test`는 토큰 모드와 같다. `aip service preflight`의 `effectiveConfig`는 `accounts.session.mode`와 출처를 보여 주고, 쿠키 모드에서는 `access_ttl_secs`를 보여 주지 않는다. 모드를 바꾸면 이미 발급된 세션은 새 모드에서 쓸 수 없으므로(쿠키 세션은 토큰으로, 토큰 세션은 쿠키로 인정되지 않는다) 다시 로그인해야 한다.
+- **쿠키 값.** 256비트 난수(64자리 소문자 16진수). 서버에는 SHA-256 digest만 저장한다(기존 `aip_auth_refresh_tokens`), 세션 행은 기존 `aip_auth_sessions`다. 새 테이블은 없다.
+- **수명.** `refresh_idle_secs`가 유휴 수명이고 사용할 때마다 뒤로 밀린다(슬라이딩). 잦은 요청마다 쓰지 않도록 남은 유휴 시간이 `idle - clamp(idle/10, 1, 60)`초보다 줄었을 때만 기록하고, 절대 수명(`refresh_absolute_secs`)을 넘겨서는 밀리지 않는다. 쿠키 `Max-Age`는 절대 수명이다.
+- **무효화.** 로그아웃, 비밀번호 재설정, 계정 비활성화(`accounts disable`), principal 폐기(`principal revoke`), 세션 직접 폐기는 토큰 모드와 같은 규칙으로 쿠키 세션을 끝낸다. 요청마다 세션 행(폐기, 유휴, 절대 만료)과 principal(`enabled`, `min_iat`)을 다시 확인하고, 그 뒤 principal 해석과 권한 검사는 토큰 모드와 같은 경로(`aip_auth::AuthenticatorImpl`)다. 외부 IdP 토큰은 쿠키 세션 옆에서 그대로 동작한다.
+- **로그인 응답.** `{"ok":true,"token_type":"Cookie","expires_at":<유휴 기간 끝 unix 초>}` + `Set-Cookie: aip_session=<값>; Max-Age=<절대 수명>; Path=/; HttpOnly; Secure; SameSite=Lax`. `access_token` 필드가 없다. 가입도 같다.
+- **`/auth/reissue`.** 토큰을 새로 만들 것이 없으므로 세션 상태 확인이다. 살아 있으면 200 `{"ok":true,"token_type":"Cookie","expires_at":...}`(쿠키는 회전하지 않고 Set-Cookie도 없다, 유휴 기간은 밀린다). 끝났으면 401 `session_ended`와 쿠키를 지우는 Set-Cookie, 쿠키가 없으면 401 `session_missing`이다.
+- **CSRF 방어.** 쿠키는 브라우저가 자동으로 붙이므로, 쿠키만으로는 인증하지 않는다. 요청에 **`X-AIP-Session: 1` 헤더가 정확히 한 번 있어야** 쿠키가 자격 증명으로 인정되고, 없으면 쿠키가 없는 익명 요청으로 처리한다. 다른 사이트의 폼, 링크, `<img>`는 커스텀 헤더를 붙일 수 없고, `fetch`로 붙이면 CORS preflight가 먼저 나가는데 preflight는 `cors.allowed_origins`에 있는 Origin에만 통과하며 기존 Origin 허용 목록이 나머지를 거부한다. `SameSite=Lax`(기본)가 두 번째 방어선이다. 토큰 없는 방식에서 가장 단순하고 견고한 방어로 이것을 골랐다. 별도 CSRF 토큰 발급·회전·저장이 필요 없고, 서버가 상태를 더 들고 있지 않다. 쿠키가 둘 이상이거나 같은 이름의 쿠키가 둘 이상이거나 `Authorization` 헤더가 이미 있거나 `/auth/*` 경로이면 쿠키를 자격 증명으로 쓰지 않는다. `/auth/logout`과 `/auth/reissue`도 쿠키 모드에서는 이 헤더가 필요하다(없으면 403 `session_header_required`). 세션이 있는 메일·비밀번호 경로(`/auth/email/*`, `/auth/password*`)는 쿠키가 bearer를 대신하되 헤더가 있을 때만이고, 없으면 세션 없는 복구 변형으로 처리한다.
+- **CORS.** 쿠키 모드에서 preflight는 `x-aip-session`을 허용 헤더에 더하고 `Access-Control-Allow-Credentials: true`를 준다. 서비스 경로의 실제 응답에도 같은 헤더가 붙는다. 토큰 모드와 다른 배포에서는 응답이 한 바이트도 바뀌지 않는다. 다른 사이트에서 쓰려면 `cors.allowed_origins`에 그 Origin을 넣고 쿠키 `same_site`를 `none`(Secure 필요)으로 둔다. 이때 위의 헤더 검사와 Origin 허용 목록이 CSRF 방어의 전부이니 같은 사이트 배포(`Lax`)를 권한다.
+- **전송 계층 변경.** `engine/aip-transport`의 요청 헤더 해석에 작은 단계가 하나 더해졌다: 위 조건을 만족하는 쿠키를 provider가 알아보는 합성 bearer(`aips_<값>`)로 바꿔 기존 인증 경로에 넘긴다. 쿠키 모드가 꺼져 있으면(기본, MySQL 포함) 이 단계는 실행되지 않는다. 쿠키 모드에서 `Authorization: Bearer aips_<값>`을 직접 보내도 같은 세션으로 인정된다(쿠키 값은 어차피 비밀이다). 토큰 모드에서 `aips_`는 형식이 틀린 bearer일 뿐이다.
+- **한계.** 헤더를 붙일 수 없는 요청은 쿠키로 인증되지 않는다: 브라우저의 `WebSocket`, `EventSource`, 주소창 이동, `<img>`·`<a>`. 이런 경로(실시간 구독, 정적 마운트의 보호된 자원)가 필요한 앱은 토큰 모드를 쓴다. 로그인 없는 정적 자원은 영향이 없다.
 
 ## HTTP 경로
 
@@ -120,7 +145,8 @@ aip service accounts --config service.json show|disable|enable --email E
 
 ## 남은 것, 지원하지 않는 것
 
-- opaque server-session 쿠키 모드는 없다. 기본 모드(access JWT + refresh 쿠키)만 구현했다.
+- 쿠키 모드의 한계: 헤더를 붙일 수 없는 요청(브라우저 WebSocket·EventSource, 주소창 이동)은 쿠키로 인증되지 않는다. 쿠키 모드에는 access token이 없으므로 토큰을 넘겨받아야 하는 별도 전송(WebSocket 구독 등)은 토큰 모드에서만 쓸 수 있다. `Authorization: Bearer aips_<값>` 직접 사용은 동작하지만 문서화된 계약으로 약속하지 않는다.
+- MySQL/MariaDB에는 쿠키 모드가 없다(`accounts`가 없다).
 - external storage 배포, MySQL/MariaDB 배포(`accounts` 섹션).
 - 로그인 중 현재 비밀번호를 입력해 바꾸는 경로. 변경은 메일 코드 → reset 토큰 경로만 있다.
 - 메일 인증 상태를 정책에서 쓰려면 `actor_fields.email_verified`로 actor의 Bool 필드를 매핑해야 한다. 매핑이 없으면 인증 여부는 `aip service accounts show`에서만 보인다.
@@ -128,4 +154,6 @@ aip service accounts --config service.json show|disable|enable --email E
 - 메일 전송은 `workers.integrations` 엔드포인트 호출뿐이다. 전달 확인과 재시도는 메일 제공자의 몫이다.
 - `SUPPORT.md`의 "로그인, 가입, refresh" 행은 이 기능 이전 기준(외부 IdP)으로 적혀 있다. 이 기능을 1.0 보장 범위에 넣을지와 그 행의 재분류는 출시 담당자의 결정이다.
 
-TypeScript와 Python SDK의 계정 클라이언트(`product/SDK.md`)는 같은 실제 서버를 상대로 `product/tests/sdk-accounts-service.test.mjs`가 확인한다: 가입, 로그인, 생성 binding 읽기(계정 자신의 actor), 실제 access token 만료와 재발급 한 번, 서버 쪽 세션 종료, 로그아웃, API 키, 세션 없는 비밀번호 복구(8자리 코드), `signup_closed`·`resend_too_soon`·`too_many_attempts` 같은 새 reason의 typed 오류.
+쿠키 모드는 같은 파일의 네 시험이 확인한다: 쿠키만으로 계정 자신의 actor로 읽기, 헤더 없음·틀린 값·중복 쿠키·대문자 쿠키·토큰 모드 서버의 쿠키는 익명 요청, 헤더 없는 logout·reissue 거부, 슬라이딩 유휴 수명과 고정 절대 종료, 로그아웃·비밀번호 변경·재설정·비활성화가 쿠키 세션을 끝냄, 토큰 모드가 쿠키와 헤더의 영향을 받지 않음. 설정 경계는 `accounts_config` 단위 시험과 `effective_config` 해석 시험이 확인한다.
+
+TypeScript와 Python SDK의 계정 클라이언트(`product/SDK.md`)는 같은 실제 서버를 상대로 `product/tests/sdk-accounts-service.test.mjs`가 확인한다: 가입, 로그인, 생성 binding 읽기(계정 자신의 actor), 실제 access token 만료와 재발급 한 번, 서버 쪽 세션 종료, 로그아웃, API 키, 세션 없는 비밀번호 복구(8자리 코드), `signup_closed`·`resend_too_soon`·`too_many_attempts` 같은 새 reason의 typed 오류. 쿠키 모드(`session: "cookie"`)는 별도 서비스를 띄워 같은 여정을 두 SDK로 돈다: 쿠키만으로 읽기, 상태 확인, 유휴 종료(`session-ended`), 로그아웃, 비밀번호 재설정으로 다른 기기 세션 종료.

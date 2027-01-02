@@ -112,7 +112,7 @@
 | `message_handlers` | empty | refused | replace |  |  |  |
 | `metrics` | off | same-as-omitted | per-key |  |  | `token_env!` |
 | `credentials` | off | same-as-omitted | per-key |  |  | `resource!` `secret_column!` `identifier_field!` `name_field!` `role_field!` `active_field!` `default_role!` `verify_operation!` `hash_operation!` `signing_key_file!` `kid!` |
-| `accounts` | off | same-as-omitted | per-key |  |  | `actor!` `signing_key_file!` `kid!` |
+| `accounts` | off | same-as-omitted | per-key |  |  | `actor!` `signing_key_file` `kid` |
 | `otlp` | off | same-as-omitted | per-key |  |  | `endpoint!` `timeout_ms` |
 | `retention` | default `every key at its default` | refused | per-key |  |  |  |
 | `privacy` | off | same-as-omitted | per-key |  |  |  |
@@ -195,12 +195,13 @@
 | `accounts.name.min_chars` | default `2` | refused | leaf | at least 1 |  |  |
 | `accounts.name.max_chars` | default `50` | refused | leaf | at least min_chars, at most 200 |  |  |
 | `accounts.session` | default `every key at its default` | refused | per-key |  |  |  |
-| `accounts.session.access_ttl_secs` | default `900` | refused | leaf | 1..=900 |  |  |
+| `accounts.session.mode` | default `"token"` | refused | leaf | token or cookie; cookie is an explicit opt-in to an opaque server-session cookie that authenticates service requests directly, and then signing_key_file, kid and access_ttl_secs must be absent (no access token is issued) |  |  |
+| `accounts.session.access_ttl_secs` | default `900` | refused | leaf | 1 to 900; token mode only, refused in cookie mode |  |  |
 | `accounts.session.refresh_idle_secs` | default `604800` | refused | leaf | at least 60; not above refresh_absolute_secs |  |  |
 | `accounts.session.refresh_absolute_secs` | default `2592000` | refused | leaf | at least refresh_idle_secs, at most 365 days |  |  |
 | `accounts.session.cookie` | default `every key at its default` | refused | per-key |  |  |  |
-| `accounts.session.cookie.name` | default `"refresh_token"` | refused | leaf | ASCII letters, digits, _ and - |  |  |
-| `accounts.session.cookie.path` | default `"/auth"` | refused | leaf | starts with /, no control characters, ; or space |  |  |
+| `accounts.session.cookie.name` | default `"refresh_token"` | refused | leaf | default aip_session in cookie mode; ASCII letters, digits, _ and - |  |  |
+| `accounts.session.cookie.path` | default `"/auth"` | refused | leaf | default / in cookie mode, where nothing else is accepted; starts with /, no control characters, ; or space |  |  |
 | `accounts.session.cookie.secure` | default `true` | refused | leaf | false is accepted only together with insecure_loopback_test | 안전 기본값 해제(explicit-false): refresh cookie에 Secure 속성이 붙지 않음(loopback 시험 전용) |  |
 | `accounts.session.cookie.insecure_loopback_test` | default `false` | refused | leaf | only meaningful with secure=false | 안전 기본값 해제(explicit-true): Secure 없는 cookie를 허용하는 loopback 시험 표시가 켜짐 |  |
 | `accounts.session.cookie.same_site` | default `"Lax"` | refused | leaf | None, Lax or Strict; None requires secure | 안전 기본값 해제(explicit-value): SameSite=None: 기본 Lax보다 cross-site 전송 제한이 느슨함(Secure 필요) |  |

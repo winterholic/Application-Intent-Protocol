@@ -82,7 +82,10 @@ pub(crate) const SECTIONS: &[Section] = &[
         cargo: None,
         support: outside("not-classified", "product/ACCOUNTS.md: PostgreSQL 배포의 내장 계정 provider(AUTH-01~04). SUPPORT.md 표의 행이 아니다"),
         infra: |_| {
-            &["PostgreSQL account tables in the infrastructure schema (`aip service provision`)", "signing_key_file whose public key is in auth.jwks"]
+            &[
+                "PostgreSQL account tables in the infrastructure schema (`aip service provision`)",
+                "signing_key_file whose public key is in auth.jwks (token session mode; cookie mode issues no token)",
+            ]
         },
         present: |c| c.accounts.is_some(),
         refusals: &[

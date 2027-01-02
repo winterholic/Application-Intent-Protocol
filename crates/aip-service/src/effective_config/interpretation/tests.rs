@@ -456,6 +456,11 @@ fn accounts_section_is_interpreted_and_its_safety_flags_are_reported() {
     let safe = interpretation(json!({"accounts":{"actor":"User","signing_key_file":"k.pem","kid":"k","session":{"cookie":{"same_site":"Strict"}}}}));
     assert_eq!(safe["safetyDefaultsDisabled"], json!([]));
     assert!(!safe.to_string().contains("k.pem"));
+    // Server-session cookie mode is an explicit choice of one key, not a downgrade: nothing is reported as a disabled safe default.
+    let cookie = interpretation(json!({"accounts":{"actor":"User","session":{"mode":"cookie"}}}));
+    assert_eq!(cookie["keys"]["accounts.session.mode"]["given"], "value");
+    assert_eq!(cookie["keys"]["accounts.session.mode"]["valueSource"], "override");
+    assert_eq!(cookie["safetyDefaultsDisabled"], json!([]));
 }
 
 #[test]

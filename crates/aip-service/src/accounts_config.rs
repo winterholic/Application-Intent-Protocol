@@ -13,15 +13,24 @@ pub const MAX_ABSOLUTE_SECS: u32 = 365 * SECONDS_PER_DAY;
 pub const MIN_IDLE_SECS: u32 = 60;
 pub const MAX_API_KEY_DAYS: u32 = 3650;
 
+/// A key whose absence means something different from any value: present-but-`null` is refused like a value of the wrong type, as it is for
+/// a key with a plain default, so turning an optional key into `Option` does not make `null` a second way to omit it.
+fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AccountsConfig {
     /// The deployment's actor resource (`actor Member` in the definition), or `principal` for a deployment with managed principals.
     pub actor: String,
     /// RSA private key (PKCS#1 or PKCS#8 PEM) and its key id. The matching public key must be in `auth.jwks`; tokens carry the
-    /// `auth.issuer` and `auth.audience` of the service, exactly as an external identity provider's tokens do.
-    pub signing_key_file: PathBuf,
-    pub kid: String,
+    /// `auth.issuer` and `auth.audience` of the service, exactly as an external identity provider's tokens do. Required in the default
+    /// `token` session mode; refused in `cookie` mode, which issues no token and so has nothing to sign.
+    #[serde(default, deserialize_with = "given")]
+    pub signing_key_file: Option<PathBuf>,
+    #[serde(default, deserialize_with = "given")]
+    pub kid: Option<String>,
     /// `closed` (default): `/auth/signup` and `/auth/check-email` refuse, and accounts are created by `aip service accounts create`.
     /// `open`: anyone who can reach the service may register. Public registration is a product decision, not a default.
     #[serde(default)]
@@ -127,10 +136,16 @@ impl Default for NameConfig {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionConfig {
-    /// Access token lifetime. At most 900 (the external JWT profile's ceiling), which this section cannot raise.
-    #[serde(default = "default_access_ttl")]
-    pub access_ttl_secs: u32,
-    /// A refresh token that is not used within this time ends the session (each use issues the next token for this time).
+    /// `token` (default): a short AIP-signed access token plus a rotating HttpOnly refresh cookie. `cookie`: one opaque HttpOnly server
+    /// session cookie that authenticates service requests directly; explicit opt-in, see `session_cookie` in the transport.
+    #[serde(default)]
+    pub mode: SessionMode,
+    /// Access token lifetime (`token` mode only; refused in `cookie` mode). Default and at most 900 (the external JWT profile's
+    /// ceiling), which this section cannot raise.
+    #[serde(default, deserialize_with = "given")]
+    pub access_ttl_secs: Option<u32>,
+    /// A refresh token that is not used within this time ends the session (each use issues the next token for this time). In `cookie`
+    /// mode the same window is the idle lifetime of the session: every use slides it forward.
     #[serde(default = "default_idle_secs")]
     pub refresh_idle_secs: u32,
     /// The session ends this long after login however often it is refreshed.
@@ -140,10 +155,17 @@ pub struct SessionConfig {
     pub cookie: CookieConfig,
 }
 
+impl SessionConfig {
+    pub fn access_ttl(&self) -> u32 {
+        self.access_ttl_secs.unwrap_or_else(default_access_ttl)
+    }
+}
+
 impl Default for SessionConfig {
     fn default() -> Self {
         Self {
-            access_ttl_secs: default_access_ttl(),
+            mode: SessionMode::Token,
+            access_ttl_secs: None,
             refresh_idle_secs: default_idle_secs(),
             refresh_absolute_secs: default_absolute_secs(),
             cookie: CookieConfig::default(),
@@ -151,13 +173,24 @@ impl Default for SessionConfig {
     }
 }
 
+#[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionMode {
+    #[default]
+    Token,
+    Cookie,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CookieConfig {
-    #[serde(default = "default_cookie_name")]
-    pub name: String,
-    #[serde(default = "default_cookie_path")]
-    pub path: String,
+    /// Default `refresh_token` in `token` mode, `aip_session` in `cookie` mode.
+    #[serde(default, deserialize_with = "given")]
+    pub name: Option<String>,
+    /// Default `/auth` (the refresh cookie is only sent to the credential routes) in `token` mode. A `cookie`-mode session cookie is
+    /// sent with every service request, so its path is `/` and nothing else is accepted.
+    #[serde(default, deserialize_with = "given")]
+    pub path: Option<String>,
     /// `false` needs `insecure_loopback_test: true` as well, so a plain-HTTP cookie is always a visible, deliberate test setting.
     #[serde(default = "default_true")]
     pub secure: bool,
@@ -170,7 +203,23 @@ pub struct CookieConfig {
 
 impl Default for CookieConfig {
     fn default() -> Self {
-        Self { name: default_cookie_name(), path: default_cookie_path(), secure: true, insecure_loopback_test: false, same_site: default_same_site() }
+        Self { name: None, path: None, secure: true, insecure_loopback_test: false, same_site: default_same_site() }
+    }
+}
+
+impl CookieConfig {
+    pub fn name(&self, mode: SessionMode) -> &str {
+        self.name.as_deref().unwrap_or(match mode {
+            SessionMode::Token => "refresh_token",
+            SessionMode::Cookie => "aip_session",
+        })
+    }
+
+    pub fn path(&self, mode: SessionMode) -> &str {
+        self.path.as_deref().unwrap_or(match mode {
+            SessionMode::Token => "/auth",
+            SessionMode::Cookie => "/",
+        })
     }
 }
 
@@ -242,12 +291,6 @@ fn default_idle_secs() -> u32 {
 fn default_absolute_secs() -> u32 {
     DEFAULT_ABSOLUTE_DAYS * SECONDS_PER_DAY
 }
-fn default_cookie_name() -> String {
-    "refresh_token".into()
-}
-fn default_cookie_path() -> String {
-    "/auth".into()
-}
 fn default_same_site() -> String {
     "Lax".into()
 }
@@ -306,11 +349,28 @@ impl AccountsConfig {
     /// Every rule a configuration must satisfy on its own: pure, no file, key, database or network. The reasons are fixed labels and
     /// never echo a configured value.
     pub fn check(&self) -> Result<Checked, &'static str> {
-        if self.actor.is_empty() || self.kid.is_empty() || self.signing_key_file.as_os_str().is_empty() {
-            return Err("accounts.actor, signing_key_file, kid는 비어 있을 수 없음");
-        }
         let session = &self.session;
-        if !(1..=aip_auth::issuer::MAX_ACCESS_TTL_SECS).contains(&session.access_ttl_secs) {
+        if self.actor.is_empty() {
+            return Err("accounts.actor는 비어 있을 수 없음");
+        }
+        match session.mode {
+            SessionMode::Token => {
+                if self.kid.as_deref().is_none_or(str::is_empty) || self.signing_key_file.as_ref().is_none_or(|file| file.as_os_str().is_empty()) {
+                    return Err("accounts.signing_key_file과 kid는 token 세션 모드에서 필수이며 비어 있을 수 없음");
+                }
+            }
+            SessionMode::Cookie => {
+                if self.kid.is_some() || self.signing_key_file.is_some() || session.access_ttl_secs.is_some() {
+                    return Err(
+                        "accounts.session.mode=cookie는 access token을 발급하지 않으므로 signing_key_file, kid, session.access_ttl_secs가 없어야 함",
+                    );
+                }
+                if session.cookie.path.as_deref().is_some_and(|path| path != "/") {
+                    return Err("accounts.session.mode=cookie의 cookie.path는 /여야 함: 세션 cookie는 모든 서비스 경로로 전송됨");
+                }
+            }
+        }
+        if !(1..=aip_auth::issuer::MAX_ACCESS_TTL_SECS).contains(&session.access_ttl()) {
             return Err("accounts.session.access_ttl_secs는 1 이상 900 이하여야 함(외부 JWT 프로필 상한을 넘길 수 없음)");
         }
         if session.refresh_idle_secs < MIN_IDLE_SECS || session.refresh_absolute_secs > MAX_ABSOLUTE_SECS {
@@ -320,10 +380,11 @@ impl AccountsConfig {
             .validate()
             .map_err(|_| "accounts.session.refresh_absolute_secs는 refresh_idle_secs 이상이어야 함")?;
         let cookie = &session.cookie;
-        if cookie.name.is_empty()
-            || !cookie.name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-            || !cookie.path.starts_with('/')
-            || cookie.path.bytes().any(|b| b.is_ascii_control() || b == b';' || b == b' ')
+        let (name, path) = (cookie.name(session.mode), cookie.path(session.mode));
+        if name.is_empty()
+            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            || !path.starts_with('/')
+            || path.bytes().any(|b| b.is_ascii_control() || b == b';' || b == b' ')
             || !matches!(cookie.same_site.as_str(), "None" | "Lax" | "Strict")
         {
             return Err("accounts.session.cookie의 이름·경로·same_site가 올바르지 않음");
@@ -411,7 +472,10 @@ pub(crate) fn effective_fields(config: &crate::Config, raw: &Value, fields: &mut
         fields.insert(format!("accounts.{key}"), entry(value, source(at(path))));
     };
     put("signup", json!(if accounts.signup == Signup::Open { "open" } else { "closed" }), &["signup"]);
-    put("session.access_ttl_secs", json!(accounts.session.access_ttl_secs), &["session", "access_ttl_secs"]);
+    put("session.mode", json!(if accounts.session.mode == SessionMode::Cookie { "cookie" } else { "token" }), &["session", "mode"]);
+    if accounts.session.mode == SessionMode::Token {
+        put("session.access_ttl_secs", json!(accounts.session.access_ttl()), &["session", "access_ttl_secs"]);
+    }
     put("session.refresh_idle_secs", json!(accounts.session.refresh_idle_secs), &["session", "refresh_idle_secs"]);
     put("session.refresh_absolute_secs", json!(accounts.session.refresh_absolute_secs), &["session", "refresh_absolute_secs"]);
     put("session.cookie.secure", json!(accounts.session.cookie.secure), &["session", "cookie", "secure"]);
@@ -456,10 +520,12 @@ mod tests {
         let config = parse(json!({})).unwrap();
         let checked = config.check().unwrap();
         assert_eq!(config.signup, Signup::Closed);
-        assert_eq!(config.session.access_ttl_secs, 900);
+        assert_eq!(config.session.access_ttl(), 900);
+        assert_eq!(config.session.mode, SessionMode::Token);
         assert_eq!(checked.policy, SessionPolicy::default());
         assert_eq!((config.session.cookie.secure, config.session.cookie.same_site.as_str()), (true, "Lax"));
-        assert_eq!((config.session.cookie.name.as_str(), config.session.cookie.path.as_str()), ("refresh_token", "/auth"));
+        let (name, path) = (config.session.cookie.name(config.session.mode), config.session.cookie.path(config.session.mode));
+        assert_eq!((name, path), ("refresh_token", "/auth"));
         assert_eq!((config.password.min_chars, config.password.max_chars), (8, 128));
         assert!(config.mail.is_none() && !config.api_keys.enabled);
         assert_eq!((config.login_lockout.max_failures, config.login_lockout.lock_secs), (10, 300));
@@ -473,11 +539,12 @@ mod tests {
         let config = parse(json!({"session": {"refresh_idle_secs": 5400, "refresh_absolute_secs": 5400}})).unwrap();
         let checked = config.check().unwrap();
         assert_eq!(checked.policy, SessionPolicy { idle_secs: 5400, absolute_secs: 5400 });
-        assert_eq!(config.session.access_ttl_secs, 900);
+        assert_eq!(config.session.access_ttl(), 900);
         assert_eq!(config.session.cookie.same_site, "Lax");
         let config = parse(json!({"session": {"cookie": {"name": "sid2"}}})).unwrap();
         config.check().unwrap();
-        assert_eq!((config.session.cookie.name.as_str(), config.session.cookie.path.as_str(), config.session.cookie.secure), ("sid2", "/auth", true));
+        let mode = config.session.mode;
+        assert_eq!((config.session.cookie.name(mode), config.session.cookie.path(mode), config.session.cookie.secure), ("sid2", "/auth", true));
         assert_eq!(config.session.refresh_idle_secs, default_idle_secs());
     }
 
@@ -497,10 +564,16 @@ mod tests {
         ] {
             assert!(parse(extra.clone()).is_err(), "{extra}");
         }
-        for missing in ["actor", "signing_key_file", "kid"] {
+        // `actor` is always required. The signing key and its id are required by `check` in the default token mode (they do not exist
+        // in cookie mode, see below), so a declaration without either is still refused there.
+        let mut base = json!({"actor": "Member", "signing_key_file": "k.pem", "kid": "k1"});
+        base.as_object_mut().unwrap().remove("actor");
+        assert!(serde_json::from_value::<AccountsConfig>(base).is_err());
+        for missing in ["signing_key_file", "kid"] {
             let mut base = json!({"actor": "Member", "signing_key_file": "k.pem", "kid": "k1"});
             base.as_object_mut().unwrap().remove(missing);
-            assert!(serde_json::from_value::<AccountsConfig>(base).is_err(), "{missing}");
+            let config = serde_json::from_value::<AccountsConfig>(base).unwrap();
+            assert!(config.check().is_err(), "{missing}");
         }
     }
 
@@ -529,6 +602,72 @@ mod tests {
         assert!(refused(json!({"mail": {"integration": "m", "recovery_window_secs": 0}})));
         assert!(refused(json!({"rate_limit": {"global_per_minute": 0}})));
         assert!(refused(json!({"rate_limit": {"per_email_per_minute": 0}})));
+    }
+
+    /// `cookie` mode opts in with one key: the defaults that make sense for a server session replace the refresh-cookie ones, and the
+    /// settings that only exist for access tokens are refused instead of silently ignored.
+    #[test]
+    fn cookie_mode_is_one_explicit_key_with_its_own_defaults_and_bounds() {
+        let cookie = |extra: Value| {
+            let mut base = json!({"actor": "Member"});
+            base.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            serde_json::from_value::<AccountsConfig>(base)
+        };
+        let config = cookie(json!({"session": {"mode": "cookie"}})).unwrap();
+        let checked = config.check().unwrap();
+        assert_eq!(config.session.mode, SessionMode::Cookie);
+        assert_eq!(checked.policy, SessionPolicy::default());
+        let (name, path) = (config.session.cookie.name(config.session.mode), config.session.cookie.path(config.session.mode));
+        assert_eq!((name, path), ("aip_session", "/"));
+        assert_eq!((config.session.cookie.secure, config.session.cookie.same_site.as_str()), (true, "Lax"));
+        // Partial override inside cookie mode: idle and absolute lifetimes, cookie name and SameSite.
+        let config = cookie(json!({"session": {"mode": "cookie", "refresh_idle_secs": 3600, "refresh_absolute_secs": 7200,
+                                              "cookie": {"name": "sid", "same_site": "Strict"}}}))
+        .unwrap();
+        let checked = config.check().unwrap();
+        assert_eq!(checked.policy, SessionPolicy { idle_secs: 3600, absolute_secs: 7200 });
+        assert_eq!((config.session.cookie.name(config.session.mode), config.session.cookie.same_site.as_str()), ("sid", "Strict"));
+        // Nothing that belongs to access tokens is accepted, and the cookie is sent to every path.
+        for extra in [
+            json!({"session": {"mode": "cookie"}, "signing_key_file": "k.pem"}),
+            json!({"session": {"mode": "cookie"}, "kid": "k1"}),
+            json!({"session": {"mode": "cookie", "access_ttl_secs": 600}}),
+            json!({"session": {"mode": "cookie", "cookie": {"path": "/auth"}}}),
+            json!({"session": {"mode": "cookie", "refresh_idle_secs": 59}}),
+            json!({"session": {"mode": "cookie", "refresh_idle_secs": 7200, "refresh_absolute_secs": 3600}}),
+            json!({"session": {"mode": "cookie", "cookie": {"secure": false}}}),
+            json!({"session": {"mode": "cookie", "cookie": {"same_site": "none"}}}),
+            json!({"session": {"mode": "cookie", "cookie": {"name": "a b"}}}),
+        ] {
+            assert!(cookie(extra.clone()).map_or(true, |config| config.check().is_err()), "{extra}");
+        }
+        assert!(cookie(json!({"session": {"mode": "cookie", "cookie": {"path": "/"}}})).unwrap().check().is_ok());
+        assert!(cookie(json!({"session": {"mode": "cookie", "cookie": {"same_site": "None"}}})).unwrap().check().is_ok());
+        assert!(cookie(json!({"session": {"mode": "server"}})).is_err());
+        assert!(cookie(json!({"session": {"mode": null}})).is_err());
+        // Token mode keeps needing the signing material.
+        assert!(cookie(json!({})).unwrap().check().is_err());
+    }
+
+    /// The effective configuration names the mode and where it came from, and reports no access-token lifetime for a mode that has none.
+    #[test]
+    fn the_effective_fields_report_the_mode_and_only_the_settings_it_has() {
+        let fields_of = |accounts: Value| {
+            let raw = json!({"schema": "s", "auth": {"issuer": "https://i.example", "audience": "a", "jwks": {"kind": "file", "path": "j.json"}},
+                             "accounts": accounts});
+            let config = crate::parse_configuration(&raw.to_string()).unwrap();
+            let mut fields = serde_json::Map::new();
+            effective_fields(&config, &raw, &mut fields);
+            fields
+        };
+        let token = fields_of(json!({"actor": "Member", "signing_key_file": "k.pem", "kid": "k1"}));
+        assert_eq!(token["accounts.session.mode"], json!({"value": "token", "source": "default"}));
+        assert_eq!(token["accounts.session.access_ttl_secs"], json!({"value": 900, "source": "default"}));
+        let cookie = fields_of(json!({"actor": "Member", "session": {"mode": "cookie", "refresh_idle_secs": 3600, "refresh_absolute_secs": 7200}}));
+        assert_eq!(cookie["accounts.session.mode"], json!({"value": "cookie", "source": "explicit"}));
+        assert_eq!(cookie["accounts.session.refresh_idle_secs"], json!({"value": 3600, "source": "explicit"}));
+        assert_eq!(cookie["accounts.session.cookie.same_site"], json!({"value": "Lax", "source": "default"}));
+        assert!(!cookie.contains_key("accounts.session.access_ttl_secs"));
     }
 
     #[test]

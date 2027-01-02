@@ -1802,11 +1802,11 @@ fn anchor_paths(config: &mut Config, parent: &Path) {
     {
         credentials.signing_key_file = parent.join(&credentials.signing_key_file);
     }
-    if let Some(accounts) = &mut config.accounts
-        && !accounts.signing_key_file.as_os_str().is_empty()
-        && accounts.signing_key_file.is_relative()
+    if let Some(file) = config.accounts.as_mut().and_then(|accounts| accounts.signing_key_file.as_mut())
+        && !file.as_os_str().is_empty()
+        && file.is_relative()
     {
-        accounts.signing_key_file = parent.join(&accounts.signing_key_file);
+        *file = parent.join(&*file);
     }
 }
 
