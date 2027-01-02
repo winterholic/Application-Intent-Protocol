@@ -427,6 +427,8 @@ RC-05: RC-01 RC-02 RC-03 RC-04 BENCH-05 AI-04
 
 - [네이티브 multipart 파일 ingress 실제 검증](evidence/PRODUCT-native-multipart-2027-01-02.md): HTTP-05/FILE-01 부분 수용 증거, IN_PROGRESS. 지원 격리 worker 및 전체 streaming/출시 기준은 유지한다.
 
+- [스트림 입력 검증 및 명시적 compose 작성 카탈로그](evidence/PRODUCT-stream-compose-discovery-2027-01-02.md): 기존 Stream 입력 오류 수정과 현재 선언형 compose 작성 정보의 실제 검증. AI-01/02, SDK/DX의 추가 부분 증거로, DONE 및 정본 분모는 변경하지 않는다.
+
 ## 증거 장부 양식
 
 항목별 증거를 이 문서 또는 evidence/<ID>.md에 기록하고 상태 행에서 링크한다. 아래 필드는 누락하면 DONE 금지.

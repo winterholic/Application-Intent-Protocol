@@ -1,0 +1,12 @@
+# Stream input and explicit compose request discovery — 2027-01-02
+
+Exact verified candidate `89535ea821918181d2763649d3a6659585b2071d`, tree `c049cdeedd39279ba10832587936d7ca4147167f`, current main parent `cceafe525ea308602c39d6585b8e225bea92a96b` ancestry. Final integration adds only this evidence and current map/checklist reference.
+
+- Existing offline stream authoring input validation now dispatches to the existing stream-specific validator, like durable and sync lifetimes, rather than incorrectly calling ordinary-operation validation. Actual valid/invalid file and stdin input in all three lifetimes and both wire modes. No runtime authorization/new stream capability claim.
+- Explicit local compose request catalog reuses actual current codegen descriptors: fixed transitions, patch-only nonempty scalar values, declared item/constant fields, DB-default omission, standalone ID targets, contextual existing prior-created bundle form only, explicit MySQL patch refusal boundary. It is authoring discovery, not adapter/deployment/authorization. Default compiler/binding outputs unchanged against exact current prechange baseline.
+
+Pinned locked incremental CLI actual PASS25.00s, immutable SHA256 `5aba11b7206692096c2fd61948ea4d445bef4b731e389b59f6e7c679e325213e`, archive `libfile_f062d43fad7c8191ac274f836399f22a` SHA `b5484513789174eef846f41c4c040e57753cdca2ccbe5255177abefaec7a29db`, raw build `libfile_7a1a3520b7d481918b2c0ee0a27e3026`. Exact actual focused15/15 PASS, zero failed/skipped: unfiltered author-stdin5 `libfile_f376cf04296c8191b0c14128575130e9` exit0 `libfile_0dabb3d91a308191af84f30ab45a0c14`; compose sidecar9 `libfile_d0e823264ff48191b5411ce1f574d612` exit0 `libfile_186d04d075cc8191801e571cfce69db2`; schema1 `libfile_8324e6f326188191bd6496cbc2de1afd` exit0 `libfile_a91eab60410c819180ff29d000f8c957`. Current baseline exact a59538ae for catalog; no claim of rerunning historical corpus here. Pinned formatter one mechanical Rust file and clean source.
+
+Separately attempted live MySQL8.4.13 from official signed metadata and checksum-verified packages, successful disposable data initialization but actual daemon aborts on current host UNIX socket Operation not permitted, raw `libfile_27935fcf41e8819181104a9214a27cea`. No user DB or fixture account created, no bypass/privileged fallback, owned failed data cleaned. Live MySQL scheduler/workflow and supported Auto remain NOT_RUN on supported host, no release claim.
+
+**RELEASE_BLOCKED**; 103 canonical standards unchanged, no new DONE.
