@@ -13,7 +13,44 @@ ENGINES = [f"spike-v{number}-{name}" for number, name in
            [(1, "fixture"), (2, "read"), (3, "write"), (4, "worker"), (5, "sdk"), (6, "transport"), (11, "dev-checks")]]
 
 
+FORMAL_SDK_SOURCE_TESTS = (
+    "wire-json.test.ts",
+    "json-validation.test.ts",
+    "websocket.test.ts",
+    "aggregate.test.ts",
+    "grouped-report.test.ts",
+    "window.test.ts",
+    "request-id.test.ts",
+    "job-cache.test.ts",
+    "read-sse-refusal.test.ts",
+    "query-websocket.test.ts",
+    "operation-stream.test.ts",
+    "scalar-validation.test.ts",
+    "traverse-many.test.ts",
+    "status-wait.test.ts",
+    "privacy.test.ts",
+    "rag.test.ts",
+    "infrastructure.test.ts",
+    "declarations.test.ts",
+    "operations.test.ts",
+)
+
+
 class RustLintGateTest(unittest.TestCase):
+    def test_formal_sdk_source_regression_ownership(self):
+        formal = ROOT / "product/tests/sdk-source"
+        self.assertEqual({path.name for path in formal.glob("*.test.ts")}, set(FORMAL_SDK_SOURCE_TESTS))
+        for name in FORMAL_SDK_SOURCE_TESTS:
+            with self.subTest(name=name):
+                source = (formal / name).read_text()
+                self.assertNotIn("spikes/", source)
+                self.assertNotIn("spike-v5-sdk/", source)
+                self.assertIn("../../sdk/", source)
+                legacy = ROOT / "spikes/spike-v6-transport/client" / name
+                self.assertEqual(legacy.read_text(),
+                                 "// Historical test entrypoint; the formal product SDK owns the unchanged regression.\n"
+                                 f'import "../../../product/tests/sdk-source/{name}";\n')
+
     def run_gate(self, fail=(), locator_enabled=True, runtime_stop=True, through_sdk=False, fail_python="", rustc_version=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -269,20 +306,23 @@ sys.exit(int(os.environ["{variable}"]))
                 self.assertEqual(result.returncode, expected, result.stderr)
                 calls = [json.loads(line) for line in receipt.read_text().splitlines()]
                 self.assertEqual([call[0] for call in calls], ["node", "python3", "python3", "python3"])
-                self.assertIn("spikes/spike-v6-transport/client/json-validation.test.ts", calls[0])
-                self.assertIn("spikes/spike-v6-transport/client/websocket.test.ts", calls[0])
+                self.assertIn("product/tests/sdk-source/json-validation.test.ts", calls[0])
+                self.assertIn("product/tests/sdk-source/websocket.test.ts", calls[0])
                 self.assertIn("test_data.py", calls[1])
                 self.assertIn("spikes/spike-v4-worker/tests/python_frame_limit.py", calls[2])
-                self.assertIn("spikes/spike-v6-transport/client/aggregate.test.ts", calls[0])
-                self.assertIn("spikes/spike-v6-transport/client/request-id.test.ts", calls[0])
+                self.assertIn("product/tests/sdk-source/aggregate.test.ts", calls[0])
+                self.assertIn("product/tests/sdk-source/request-id.test.ts", calls[0])
                 self.assertIn("product/tests/sdk-parity-wire.test.mjs", calls[0])
+                for name in FORMAL_SDK_SOURCE_TESTS:
+                    self.assertEqual(calls[0].count("product/tests/sdk-source/" + name), 1, name)
+                    self.assertNotIn("spikes/spike-v6-transport/client/" + name, calls[0])
                 self.assertIn("product.tests.python_sdk_test.PythonSdkTest", calls[3])
                 self.assertIn("product.tests.python_sdk_contract_test", calls[3])
                 self.assertIn("product.tests.python_sdk_wire_json_test", calls[3])
                 self.assertIn("product.tests.python_sdk_compatibility_reads_test", calls[3])
                 self.assertIn("spikes/spike-v6-transport/client/jobs.test.ts", calls[0])
-                self.assertIn("spikes/spike-v6-transport/client/infrastructure.test.ts", calls[0])
-                self.assertIn("spikes/spike-v6-transport/client/privacy.test.ts", calls[0])
+                self.assertIn("product/tests/sdk-source/infrastructure.test.ts", calls[0])
+                self.assertIn("product/tests/sdk-source/privacy.test.ts", calls[0])
                 self.assertIn("product.tests.python_sdk_event_ws_test", calls[3])
                 self.assertIn("product.tests.python_sdk_privacy_test", calls[3])
                 self.assertIn("product.tests.python_sdk_infrastructure_test", calls[3])
