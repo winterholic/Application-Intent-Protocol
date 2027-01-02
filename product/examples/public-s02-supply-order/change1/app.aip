@@ -1,0 +1,73 @@
+actor Grower
+resource Grower {
+ fields { id: Id; fixtureOperator: Bool }
+ rows read when true
+}
+resource SupplyStock {
+ fields { id: Id; sku: Text(1..40); unitCents: Int(1..100000); available: Int(0..1000000); reserved: Int(0..1000000); committed: Int(0..1000000) }
+ unique sku
+ rows read when true
+ expose read { select id,sku,unitCents,available,reserved,committed; sort sku,id; budget { rows 50; depth 1; cost 1000; deadline 2s } }
+}
+resource SupplyOrder {
+ fields {
+  id: Id; code: Text(1..40); owner: Grower
+  firstCode: Text(1..40); secondCode: Text(1..40)
+  stockA: SupplyStock; stockB: SupplyStock
+  qtyA: Int(1..1000000); qtyB: Int(1..1000000)
+  unitA: Int(1..100000); unitB: Int(1..100000)
+  totalA: Int(0..100000000000); totalB: Int(0..100000000000)
+  state: Text(1..16)
+  discountA: Int(0..100000000000); discountB: Int(0..100000000000)
+  deductA: Int(1..100000000005); deductB: Int(1..100000000005)
+ }
+ unique code
+ check committedState when state = "reserved" or state = "confirmed" or state = "declined"
+ rows read when owner = actor or actor.fixtureOperator = true
+ expose create {
+  fields code,owner,firstCode,secondCode,stockA,stockB,qtyA,qtyB,unitA,unitB,totalA,totalB,state,discountA,discountB,deductA,deductB
+  allow owner = actor and firstCode != secondCode and unitA = 1 and unitB = 1 and totalA = qtyA and totalB = qtyB and state = "draft" and discountA = 0 and discountB = 0 and deductA = 10 and deductB = 10
+ }
+ transition prepareQuote { from state = "draft"; allow owner = actor; to unitA = this.stockA.unitCents, unitB = this.stockB.unitCents, state = "prepared" }
+ transition quote { from state = "prepared"; allow owner = actor; to totalA = totalA * unitA, totalB = totalB * unitB, state = "quoted" }
+ transition tierNone { from state = "quoted" and qtyA < 5 and qtyB < 5; allow owner = actor; to state = "tiered" }
+ transition tierFirst { from state = "quoted" and qtyA >= 5 and qtyB < 5; allow owner = actor; to deductA = this.totalA, state = "tiered" }
+ transition tierSecond { from state = "quoted" and qtyA < 5 and qtyB >= 5; allow owner = actor; to deductB = this.totalB, state = "tiered" }
+ transition tierBoth { from state = "quoted" and qtyA >= 5 and qtyB >= 5; allow owner = actor; to deductA = this.totalA, deductB = this.totalB, state = "tiered" }
+ transition roundTier { from state = "tiered"; allow owner = actor; to deductA = deductA + 5, deductB = deductB + 5, state = "rounded" }
+ transition scaleTier { from state = "rounded"; allow owner = actor; to deductA = deductA / 10, deductB = deductB / 10, state = "scaled" }
+ transition priceNone { from state = "scaled" and qtyA < 5 and qtyB < 5; allow owner = actor; to state = "priced" }
+ transition priceFirst { from state = "scaled" and qtyA >= 5 and qtyB < 5; allow owner = actor; to totalA = totalA - deductA, discountA = this.deductA, state = "priced" }
+ transition priceSecond { from state = "scaled" and qtyA < 5 and qtyB >= 5; allow owner = actor; to totalB = totalB - deductB, discountB = this.deductB, state = "priced" }
+ transition priceBoth { from state = "scaled" and qtyA >= 5 and qtyB >= 5; allow owner = actor; to totalA = totalA - deductA, discountA = this.deductA, totalB = totalB - deductB, discountB = this.deductB, state = "priced" }
+ transition reserve {
+  from state = "priced"
+  allow owner = actor
+  to state = "reserved"
+  update SupplyStock where id = this.stockA { available = available - this.qtyA; reserved = reserved + this.qtyA }
+  update SupplyStock where id = this.stockB { available = available - this.qtyB; reserved = reserved + this.qtyB }
+ }
+ expose compose { transitions prepareQuote,quote,tierNone,tierFirst,tierSecond,tierBoth,roundTier,scaleTier,priceNone,priceFirst,priceSecond,priceBoth,reserve; bulk maxRows 1 }
+ transition confirm {
+  from state = "reserved"
+  allow actor.fixtureOperator = true
+  to state = "confirmed"
+  update SupplyStock where id = this.stockA { reserved = reserved - this.qtyA; committed = committed + this.qtyA }
+  update SupplyStock where id = this.stockB { reserved = reserved - this.qtyB; committed = committed + this.qtyB }
+ }
+ transition decline {
+  from state = "reserved"
+  allow actor.fixtureOperator = true
+  to state = "declined"
+  update SupplyStock where id = this.stockA { reserved = reserved - this.qtyA; available = available + this.qtyA }
+  update SupplyStock where id = this.stockB { reserved = reserved - this.qtyB; available = available + this.qtyB }
+ }
+ expose apply confirm { target id; bulk maxRows 1 }
+ expose apply decline { target id; bulk maxRows 1 }
+ expose read {
+  select id,code,firstCode,secondCode,stockA,stockB,qtyA,qtyB,unitA,unitB,totalA,totalB,state,discountA,discountB
+  refIds stockA,stockB
+  sort id
+  budget { rows 30; depth 1; cost 1200; deadline 2s }
+ }
+}

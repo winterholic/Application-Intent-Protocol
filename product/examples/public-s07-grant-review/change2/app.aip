@@ -1,0 +1,64 @@
+actor GrantParticipant
+resource GrantParticipant {
+ fields { id: Id; label: Text(1..60); coordinates: Bool }
+ rows read when true
+ expose read { select id,label; sort id; budget { rows 20; depth 1; cost 400; deadline 2s } }
+}
+resource GrantApplication {
+ fields {
+  id: Id; code: Text(1..40); title: Text(1..120)
+  firstReviewer: GrantParticipant; secondReviewer: GrantParticipant; firstDue: Int(1..1000000); secondDue: Int(1..1000000)
+  firstComplete: Bool; secondComplete: Bool; firstResumed: Bool; secondResumed: Bool; completedReviews: Int(0..2); confirmed: Bool
+ }
+ unique code
+ rows read when true
+ expose create {
+  fields code,title,firstReviewer,secondReviewer,firstDue,secondDue,firstComplete,secondComplete,firstResumed,secondResumed,completedReviews,confirmed
+  allow actor.coordinates = true and firstComplete = false and secondComplete = false and firstResumed = false and secondResumed = false and completedReviews = 0 and confirmed = false
+ }
+ transition completeFirst {
+  from firstComplete = false
+  allow firstReviewer = actor
+  to firstComplete = true, completedReviews = completedReviews + 1, confirmed = secondComplete
+  create GrantReview { application = this.id; step = "first"; reviewer = firstReviewer; completionOrder = completedReviews }
+ }
+ transition completeSecond {
+  from secondComplete = false
+  allow secondReviewer = actor
+  to secondComplete = true, completedReviews = completedReviews + 1, confirmed = firstComplete
+  create GrantReview { application = this.id; step = "second"; reviewer = secondReviewer; completionOrder = completedReviews }
+ }
+ expose apply completeFirst { target id; bulk maxRows 1 }
+ expose apply completeSecond { target id; bulk maxRows 1 }
+ transition reassignFirst { from firstComplete = false; allow actor.coordinates = true; patch firstReviewer }
+ transition reassignSecond { from secondComplete = false; allow actor.coordinates = true; patch secondReviewer }
+ expose apply reassignFirst { target id; bulk maxRows 1 }
+ expose apply reassignSecond { target id; bulk maxRows 1 }
+ transition resumeFirst { input { tick: Int(1..1000000) }; from firstComplete = false and firstResumed = false and firstDue <= input.tick; allow actor.coordinates = true; to firstResumed = true }
+ transition resumeSecond { input { tick: Int(1..1000000) }; from secondComplete = false and secondResumed = false and secondDue <= input.tick; allow actor.coordinates = true; to secondResumed = true }
+ expose apply resumeFirst { target id; bulk maxRows 1 }
+ expose apply resumeSecond { target id; bulk maxRows 1 }
+ expose read {
+  select id,code,title,firstReviewer,secondReviewer,firstDue,secondDue,firstComplete,secondComplete,firstResumed,secondResumed,completedReviews,confirmed
+  refIds firstReviewer,secondReviewer
+  filter id.eq
+  sort id
+  traverse firstReviewer { select id,label }
+  traverse secondReviewer { select id,label }
+  budget { rows 30; depth 2; cost 1200; deadline 2s }
+ }
+}
+resource GrantReview {
+ fields { id: Id; application: GrantApplication; step: Text(1..8); reviewer: GrantParticipant; completionOrder: Int(1..2) }
+ unique application,step
+ unique application,completionOrder
+ rows read when true
+ expose read {
+  select id,application,step,reviewer,completionOrder
+  refIds application,reviewer
+  filter application.eq
+  sort completionOrder
+  traverse reviewer { select id,label }
+  budget { rows 60; depth 2; cost 1600; deadline 2s }
+ }
+}
