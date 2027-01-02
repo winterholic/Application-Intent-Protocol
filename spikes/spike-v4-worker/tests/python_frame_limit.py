@@ -130,6 +130,7 @@ export function unicode_rejection(input, ctx) { throw ctx.reject("VALID", "í•œê¸
 export function failure() { throw null; }
 export function unusual() { throw { get code() { throw new Error("getter"); } }; }
 export function retry(input, ctx) { throw ctx.retryLater("again", {afterMs: 2 ** 53}); }
+export function retry_negative(input, ctx) { throw ctx.retryLater("again", {afterMs: -1}); }
 export async function recover(input, ctx) {
   try { await ctx.data.aggregate("A", "count", {value: NaN}); } catch {}
   return await ctx.data.aggregate("A", "count", {});
@@ -153,6 +154,7 @@ class Unusual(Exception):
     def __str__(self): raise RuntimeError("string conversion")
 def unusual(input, ctx): raise Unusual()
 def retry(input, ctx): raise ctx.retry_later("again", after_ms=2 ** 53)
+def retry_negative(input, ctx): raise ctx.retry_later("again", after_ms=-1)
 async def recover(input, ctx):
     try: await ctx.data.aggregate("A", "count", {"value": float("nan")})
     except ValueError: pass
@@ -188,6 +190,11 @@ async def recover(input, ctx):
                         invoke(4, "valid")
                         self.assertEqual(receive(), {"type": "done", "invoke": 4, "output": {"value": None}})
                         invoke(5, "retry")
+                        result = receive()
+                        self.assertEqual(result["error"]["code"], "WIRE.RETRY_LATER")
+                        self.assertNotIn("afterMs", result["error"])
+                        # A negative wait is dropped at the worker, so the server falls back to the default backoff.
+                        invoke(50, "retry_negative")
                         result = receive()
                         self.assertEqual(result["error"]["code"], "WIRE.RETRY_LATER")
                         self.assertNotIn("afterMs", result["error"])

@@ -4,6 +4,11 @@ use crate::durable_admission::{JOB_MAX_ATTEMPTS, JOB_MAX_TIMEOUT_MS, run_budget_
 use crate::workflow::{IMPLEMENTATION, SignalOutcome};
 use crate::{Error, JOB_STATE_QUEUED, Lease, NewRun, Redrive, messages};
 
+/// SQL predicate for an unsettled effect of a job, with fixed aliases e (effect) and j (owning job). It lives here so the store's
+/// own redrive guard and the operator CLI read the same definition. Expired terminal receipts may have been legitimately pruned;
+/// they cannot be redriven. Only exact terminal states qualify for that exception; unrecognized states remain unresolved even after expiry.
+pub const PG_UNSETTLED_EFFECT: &str = "(e.state IS NULL OR e.state NOT IN ('SUCCEEDED','FAILED') OR ((j.result_expires_at IS NULL OR j.result_expires_at>clock_timestamp()) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR jsonb_typeof(e.result->'code') IS DISTINCT FROM 'string' OR length(e.result->>'code')=0 OR e.result->>'code' IN ('WIRE.EFFECT_UNKNOWN','WIRE.COMMIT_UNKNOWN','WIRE.CANCELLATION_UNCONFIRMED')))))";
+
 pub const JOB_STATES: [&str; 6] = [JOB_STATE_QUEUED, "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"];
 
 /// Decoded request fields from an existing job row. Missing/malformed fields

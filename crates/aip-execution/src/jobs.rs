@@ -549,6 +549,27 @@ impl Store {
             .collect()
     }
 
+    /// Whether the run's effect journal holds an unresolved outcome (`PENDING`, `UNKNOWN`, or a terminal row without a usable
+    /// receipt). A schema without the journal table has none.
+    async fn has_unresolved_effect(&self, client: &impl GenericClient, id: &Uuid) -> Result<bool, Error> {
+        let effects = format!("{}.aip_effects", self.schema);
+        if client.query_one("SELECT to_regclass($1) IS NOT NULL", &[&effects]).await?.try_get::<_, bool>(0)? {
+            let pending: i64 = client
+                .query_one(
+                    &format!(
+                        "SELECT count(*) FROM {effects} e JOIN {} j ON j.id=e.run_id WHERE e.run_id=$1 AND {}",
+                        self.table(),
+                        crate::durable_lifecycle::PG_UNSETTLED_EFFECT
+                    ),
+                    &[id],
+                )
+                .await?
+                .try_get(0)?;
+            return Ok(pending > 0);
+        }
+        Ok(false)
+    }
+
     /// Puts a FAILED run back in the queue as the same run, the way an operator redrives a dead
     /// letter. The run keeps its id, key, owner and effect journal, so recorded effects replay instead
     /// of repeating; `lease_epoch` keeps growing so a stale worker of an earlier attempt stays fenced.
@@ -585,6 +606,11 @@ impl Store {
         let implementation: String = row.try_get(7)?;
         if let Some(refusal) = redrive_refusal(&state, &implementation, row.try_get(2)?, &stored_deployment, deployment)? {
             return Ok(refusal);
+        }
+        // Defence in depth: the operator command checks the journal first, but any other caller of this store must not redrive a run
+        // whose provider outcome is unknown. The run row is locked above, so no worker can add an uncertain effect in between.
+        if self.has_unresolved_effect(client, &id).await? {
+            return Ok(Redrive::UnresolvedEffect);
         }
         let timeout = row.try_get(3)?;
         let attempts = row.try_get(4)?;
@@ -656,6 +682,8 @@ pub enum Redrive {
     NotFailed,
     Expired,
     DeploymentChanged,
+    /// The run's effect journal has an outcome nobody knows; redriving would hit the same provider call again.
+    UnresolvedEffect,
 }
 
 #[derive(Clone, Debug)]

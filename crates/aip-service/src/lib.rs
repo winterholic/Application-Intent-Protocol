@@ -3782,6 +3782,9 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                     aip_execution::Redrive::DeploymentChanged => {
                         return Err(error("WIRE.DEPLOYMENT_CHANGED", "다른 배포에서 수락한 job이라 재처리할 수 없음; 새 job으로 제출해야 함"));
                     }
+                    aip_execution::Redrive::UnresolvedEffect => {
+                        return Err(error("WIRE.EFFECT_UNKNOWN", "결과를 모르는 외부 효과가 있어 재처리하지 않음; provider에서 결과를 확인해야 함"));
+                    }
                 }
             }
         };

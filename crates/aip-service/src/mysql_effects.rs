@@ -233,6 +233,7 @@ async fn retry(config: Config, id: String) -> Result<Value, Value> {
                 aip_execution::Redrive::NotFailed => Err(error("JOB_NOT_FAILED", "FAILED 상태의 job만 재처리할 수 있음")),
                 aip_execution::Redrive::Expired => Err(error("JOB_EXPIRED", "입력 보존 기간이 지나 재처리할 수 없음; 새 job으로 제출해야 함")),
                 aip_execution::Redrive::DeploymentChanged => Err(error("WIRE.DEPLOYMENT_CHANGED", "다른 배포에서 수락한 job이라 재처리할 수 없음; 새 job으로 제출해야 함")),
+                aip_execution::Redrive::UnresolvedEffect => Err(error("WIRE.EFFECT_UNKNOWN", "결과를 모르는 외부 효과가 있어 재처리하지 않음; provider에서 결과를 확인해야 함")),
             }
         }.await;
         match result {

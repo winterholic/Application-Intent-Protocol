@@ -235,7 +235,8 @@ async fn native_host_replans_failfast_before_remaining_admissions() {
     );
     f.signal(&prior, "proceed", "gate", json!({"proceed":true})).await;
     f.pass(&prior).await;
-    f.terminal(&prior, Some("WIRE.JOB_FAILED")).await;
+    // The cancelled wait sits before the denied step in declared order; the run still reports the root cause, not a generic code.
+    f.terminal(&prior, Some("WIRE.ACCESS_DENIED")).await;
     let got = f.rows(&prior).await;
     if got != vec![denied("aFirst", 0), skipped("bLater", 0), success("gate"), cancelled("prior"), skipped("zWait", 0)] {
         assert_eq!(got, vec![denied("aFirst", 0), denied("bLater", 0), success("gate"), cancelled("prior"), cancelled("zWait")]);

@@ -324,8 +324,8 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 `class` limit, `retry` never
 
-- 원인: A many-row `update` effect of the transition would change more rows than its declared `maxRows`, so its declared scope cannot be processed; nothing was changed.
-- 수정: Raise `maxRows` in the definition, or reduce the rows that belong to the parent.
+- 원인: A many-row `update` effect of the transition would change more rows than its declared `maxRows`, so its declared scope cannot be processed; nothing was changed. The same code answers a bulk request whose parents would update the same row through one single-row `update` effect (two parents of one batch cannot share a target row); the whole batch is refused and nothing was changed.
+- 수정: Raise `maxRows` in the definition, or reduce the rows that belong to the parent. For two parents that share one target row, send them in separate requests.
 
 ### `WIRE.EFFECT_UNKNOWN`
 

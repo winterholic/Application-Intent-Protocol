@@ -395,14 +395,13 @@ async fn retry_reclaim_failure_and_redrive_bookkeeping_never_resolve_or_drop_an_
     let status = store.status(&db.client, &run.id, OWNER).await.unwrap().unwrap();
     assert_eq!((status.state.as_str(), status.error.as_deref()), ("FAILED", Some("WIRE.EFFECT_UNKNOWN")));
 
-    // The store's own redrive is bookkeeping too: the refusal for unresolved effects belongs to the operator command and is
-    // proved at service level. Whatever the store does, it must leave the journal exactly as it was.
-    assert_eq!(store.redrive(&db.client, &run.id, DEPLOYMENT).await.unwrap(), Redrive::Queued);
-    assert_eq!(db.effects(&run.id).await, snapshot, "a redrive does not touch the journal");
-    let lease = store.claim(&db.client, "w3").await.unwrap().unwrap();
-    assert_eq!((lease.attempt, lease.run_id.to_string()), (1, run.id.clone()));
-    store.retry(&db.client, &lease, "WIRE.WORKER_FAILED").await.unwrap();
-    assert_eq!(db.effects(&run.id).await, snapshot);
+    // The store's own redrive refuses while the journal holds an unresolved outcome, whoever calls it (the operator command checks first
+    // as well). The run stays FAILED and the journal is exactly as it was.
+    assert_eq!(store.redrive(&db.client, &run.id, DEPLOYMENT).await.unwrap(), Redrive::UnresolvedEffect);
+    assert_eq!(db.effects(&run.id).await, snapshot, "a refused redrive does not touch the journal");
+    let status = store.status(&db.client, &run.id, OWNER).await.unwrap().unwrap();
+    assert_eq!((status.state.as_str(), status.attempt), ("FAILED", 3));
+    assert!(store.claim(&db.client, "w3").await.unwrap().is_none(), "a refused redrive queued nothing");
 
     // Payload expiry collects inputs and results, never a journal row that still says the outcome is unknown.
     db.client
@@ -420,4 +419,48 @@ async fn retry_reclaim_failure_and_redrive_bookkeeping_never_resolve_or_drop_an_
     let input: Value =
         db.client.query_one(&format!("SELECT input FROM {}.aip_jobs WHERE id=$1::text::uuid", db.schema), &[&run.id]).await.unwrap().get(0);
     assert_eq!(input, json!({}), "while the job payload itself is gone");
+}
+
+/// The store's redrive guard follows the same journal rules as the operator command (`PG_UNSETTLED_EFFECT`): the same table as
+/// `job_unknown_guarantee_cli` asserts through the CLI, here straight on `Store::redrive` so that no other caller can bypass it.
+#[tokio::test]
+async fn the_store_redrive_refuses_exactly_the_journals_the_operator_command_refuses() {
+    let db = Db::new().await;
+    let store = db.store();
+    let receipt = Some(json!({"status":200,"body":{},"retryAfterSeconds":null}));
+    let cases: [(&str, &str, Option<Value>, bool); 10] = [
+        ("pending", "PENDING", None, true),
+        ("unknown", "UNKNOWN", None, true),
+        ("unknown-with-result", "UNKNOWN", Some(json!({"status":200})), true),
+        ("applied-no-receipt", "SUCCEEDED", None, true),
+        ("failed-no-receipt", "FAILED", None, true),
+        ("failed-effect-unknown", "FAILED", Some(json!({"code":"WIRE.EFFECT_UNKNOWN"})), true),
+        ("failed-commit-unknown", "FAILED", Some(json!({"code":"WIRE.COMMIT_UNKNOWN"})), true),
+        ("applied-receipt", "SUCCEEDED", receipt, false),
+        ("failed-not-sent", "FAILED", Some(json!({"code":"WIRE.CIRCUIT_OPEN","retryableHttp":true})), false),
+        ("failed-auth-refused", "FAILED", Some(json!({"code":"WIRE.INTEGRATION_AUTH_FAILED"})), false),
+    ];
+    for (name, state, result, refused) in cases {
+        let run = store.enqueue(&db.client, new_run(&format!("guard-{name}"), 1)).await.unwrap();
+        db.effect(&run.id, "http.crm:call", state, result).await;
+        let lease = store.claim(&db.client, "w").await.unwrap().unwrap();
+        assert!(store.fail(&db.client, &lease, "WIRE.WORKER_FAILED").await.unwrap());
+        let before = db.effects(&run.id).await;
+        let expected = if refused { Redrive::UnresolvedEffect } else { Redrive::Queued };
+        assert_eq!(store.redrive(&db.client, &run.id, DEPLOYMENT).await.unwrap(), expected, "{name}");
+        assert_eq!(db.effects(&run.id).await, before, "{name}: the journal is never edited");
+        let status = store.status(&db.client, &run.id, OWNER).await.unwrap().unwrap();
+        assert_eq!(status.state, if refused { "FAILED" } else { "QUEUED" }, "{name}");
+        if !refused {
+            // Leave the queue empty for the next case.
+            let lease = store.claim(&db.client, "w").await.unwrap().unwrap();
+            assert!(store.fail(&db.client, &lease, "WIRE.WORKER_FAILED").await.unwrap());
+        }
+    }
+    // A run that was never journalled, and a missing run, behave as before.
+    let plain = store.enqueue(&db.client, new_run("guard-plain", 1)).await.unwrap();
+    let lease = store.claim(&db.client, "w").await.unwrap().unwrap();
+    assert!(store.fail(&db.client, &lease, "WIRE.WORKER_FAILED").await.unwrap());
+    assert_eq!(store.redrive(&db.client, &plain.id, DEPLOYMENT).await.unwrap(), Redrive::Queued);
+    assert_eq!(store.redrive(&db.client, "00000000-0000-4000-8000-000000000000", DEPLOYMENT).await.unwrap(), Redrive::NotFound);
 }

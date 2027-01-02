@@ -65,7 +65,8 @@ async fn native_failfast_refusal_stops_unadmitted_steps_but_collect_and_prior_wa
     h.wait_for_step(&prior,"prior","WAITING",10).await;
     let accepted=h.signal(&server,"approver",&prior,"proceed","gate-signal",json!({"proceed":true})).await;
     assert_eq!(accepted["ok"],true,"{accepted}");
-    let _=failed(&h,&server,&prior,"WIRE.JOB_FAILED").await;
+    // The cancelled wait is declared before the refused step; the run reports the root cause (ACCESS_DENIED), not a generic code.
+    let _=failed(&h,&server,&prior,"WIRE.ACCESS_DENIED").await;
     let got=rows(&h,&prior).await;
     let want=vec![denied("aFirst",0),skipped("bLater",0),success("gate"),cancelled("prior"),skipped("zWait",0)];
     if got!=want {

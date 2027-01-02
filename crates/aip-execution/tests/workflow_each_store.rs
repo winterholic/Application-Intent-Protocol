@@ -500,12 +500,10 @@ async fn fail_fast_stops_the_siblings_at_the_first_failed_item_and_starts_nothin
         assert!(db.jobs().acknowledge_cancel(&db.client, lease).await.unwrap());
     }
     let end = flow.pass().await;
-    // FINDING (recorded as observed, not asserted as intended): `failure_code` reports the first FAILED or CANCELLED instance in
-    // declared order. Here the siblings that the stop itself cancelled (items 0 and 2) carry no code, and item 0 comes before the
-    // failed item 1, so the run reports the generic code and the cause `WIRE.RULE_REFUSED` is only on the step row.
+    // The siblings that the stop itself cancelled (items 0 and 2) carry no code, and item 0 comes before the failed item 1. A FAILED
+    // instance takes precedence over a CANCELLED one, so the run reports the root cause and not a generic code.
     let Some(Finish::Failed(code)) = end.finish.clone() else { panic!("{end:?}") };
-    assert!(code == "WIRE.RULE_REFUSED" || code == "WIRE.JOB_FAILED", "{code}");
-    eprintln!("failFast, failed item 1 with cancelled sibling 0 before it: run error {code}");
+    assert_eq!(code, "WIRE.RULE_REFUSED", "the root-cause failure wins over the cancelled lower-index sibling");
     let (state, error, output) = flow.parent().await;
     assert_eq!((state.as_str(), error.as_deref(), output), ("FAILED", Some(code.as_str()), None));
     assert_eq!(

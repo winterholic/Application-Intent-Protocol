@@ -337,7 +337,7 @@ pub fn retryable_native_journal_result(result: &Value) -> bool {
 /// (owning job). Expired terminal receipts may have been legitimately pruned;
 /// they cannot be redriven. Only exact terminal states qualify for that
 /// exception; unrecognized states remain unresolved even after expiry.
-pub const PG_UNSETTLED_EFFECT: &str = "(e.state IS NULL OR e.state NOT IN ('SUCCEEDED','FAILED') OR ((j.result_expires_at IS NULL OR j.result_expires_at>clock_timestamp()) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR jsonb_typeof(e.result->'code') IS DISTINCT FROM 'string' OR length(e.result->>'code')=0 OR e.result->>'code' IN ('WIRE.EFFECT_UNKNOWN','WIRE.COMMIT_UNKNOWN','WIRE.CANCELLATION_UNCONFIRMED')))))";
+pub const PG_UNSETTLED_EFFECT: &str = aip_execution::durable_lifecycle::PG_UNSETTLED_EFFECT;
 pub const MYSQL_UNSETTLED_EFFECT: &str = "(e.state IS NULL OR CAST(e.state AS BINARY) NOT IN ('SUCCEEDED','FAILED') OR ((j.result_expires_at IS NULL OR j.result_expires_at>UTC_TIMESTAMP(6)) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR COALESCE(JSON_TYPE(JSON_EXTRACT(e.result,'$.code')),'')<>'STRING' OR OCTET_LENGTH(JSON_UNQUOTE(JSON_EXTRACT(e.result,'$.code')))=0 OR CAST(JSON_UNQUOTE(JSON_EXTRACT(e.result,'$.code')) AS BINARY) IN ('WIRE.EFFECT_UNKNOWN','WIRE.COMMIT_UNKNOWN','WIRE.CANCELLATION_UNCONFIRMED')))))";
 
 /// Report the same terminal uncertainty on both relational providers. A

@@ -452,18 +452,22 @@ fn classify(spec: &Spec, step: &StepSpec, insts: &[Inst]) -> Class {
 }
 
 /// The first recorded refusal of a broken step in declared order, `EFFECT_UNKNOWN` first when any outcome is uncertain.
+/// A FAILED instance wins over a CANCELLED one: under `failFast` the siblings that the stop itself cancelled carry no code of
+/// their own and may sit before the failed item, so the run reports the root cause rather than a generic code.
 fn failure_code(spec: &Spec, insts: &[Inst]) -> String {
     if insts.iter().any(|inst| inst.state == State::Unknown) {
         return "WIRE.EFFECT_UNKNOWN".into();
     }
-    for step in &spec.steps {
-        for inst in instances(insts, &step.name) {
-            if matches!(inst.state, State::Failed | State::Cancelled) {
-                return match inst.error.as_deref() {
-                    // A declared refusal keeps its name after a space (`WIRE.RULE_REFUSED NOT_READY`); the run fails with the code alone.
-                    Some(code) if code.starts_with("WIRE.") => code.split(' ').next().unwrap_or(code).to_string(),
-                    _ => "WIRE.JOB_FAILED".into(),
-                };
+    for wanted in [State::Failed, State::Cancelled] {
+        for step in &spec.steps {
+            for inst in instances(insts, &step.name) {
+                if inst.state == wanted {
+                    return match inst.error.as_deref() {
+                        // A declared refusal keeps its name after a space (`WIRE.RULE_REFUSED NOT_READY`); the run fails with the code alone.
+                        Some(code) if code.starts_with("WIRE.") => code.split(' ').next().unwrap_or(code).to_string(),
+                        _ => "WIRE.JOB_FAILED".into(),
+                    };
+                }
             }
         }
     }
@@ -1456,6 +1460,32 @@ mod tests {
             .collect();
         let done = plan(&spec, &json!({"urls":["a","b"]}), &settled, Mode::Run);
         assert_eq!(done.finish, Some(Finish::Failed("WIRE.JOB_FAILED".into())));
+    }
+
+    #[test]
+    fn a_failed_item_names_the_run_error_even_when_a_lower_index_sibling_was_cancelled_by_the_stop() {
+        let spec = spec(true);
+        let failed = Inst { error: Some("WIRE.RULE_REFUSED NOT_READY".into()), ..inst("fetch", 1, Some(3), State::Failed, None) };
+        let insts = vec![
+            inst("fetch", 0, None, State::Cancelled, None),
+            failed,
+            inst("fetch", 2, None, State::Cancelled, None),
+            Inst { job_id: None, ..inst("merge", 0, None, State::Skipped, None) },
+            Inst { job_id: None, ..inst("approval", 0, None, State::Skipped, None) },
+            Inst { job_id: None, ..inst("side", 0, None, State::Skipped, None) },
+        ];
+        assert_eq!(failure_code(&spec, &insts), "WIRE.RULE_REFUSED");
+        let only_cancelled: Vec<Inst> = insts
+            .into_iter()
+            .map(|mut i| {
+                if i.state == State::Failed {
+                    i.state = State::Cancelled;
+                    i.error = None;
+                }
+                i
+            })
+            .collect();
+        assert_eq!(failure_code(&spec, &only_cancelled), "WIRE.JOB_FAILED", "a run that only has cancelled instances keeps the generic code");
     }
 
     #[test]

@@ -718,12 +718,19 @@ async fn an_unknown_effect_is_not_resent_by_recovery_a_forced_redrive_or_a_resta
     assert_eq!(provider.count("POST"), 1, "recovery after a restart did not resend");
     assert_eq!(fixture.journal(&id).await, journal, "the journal still says unknown");
 
-    // A redrive that bypasses the operator command's refusal (the store alone) still cannot resend: the claimed run replays the
-    // unknown journal entry and ends unknown again.
-    assert_eq!(fixture.store.redrive(&*fixture.db, &id, &fixture.deployment()).await.unwrap(), aip_execution::Redrive::Queued);
+    // The store itself now refuses a redrive while the journal holds an unknown effect, so a caller other than the operator command
+    // cannot requeue the run either. The run stays as it was.
+    assert_eq!(fixture.store.redrive(&*fixture.db, &id, &fixture.deployment()).await.unwrap(), aip_execution::Redrive::UnresolvedEffect);
+    assert_eq!(ended(&fixture, &id).await, (state.clone(), error.clone(), attempt, recovered_epoch), "the refused redrive changed nothing");
+    assert_eq!(provider.count("POST"), 1, "a refused redrive sent nothing");
+    assert_eq!(fixture.journal(&id).await, journal);
+
+    // Defence in depth below the refusal: a run requeued by hand (what the old unguarded redrive did) still cannot resend. The claimed
+    // run replays the unknown journal entry and ends unknown again.
+    release(&fixture, &id, "state='QUEUED',attempt=0,error=NULL,lease_owner=NULL,lease_until=NULL,attempt_deadline=NULL,cancel_requested_at=NULL,result_expires_at=NULL,run_deadline=clock_timestamp()+interval '5 minutes'").await;
     let (state, error, attempt, _) = ended(&fixture, &id).await;
     assert_eq!((state.as_str(), error.as_deref(), attempt), ("FAILED", Some("WIRE.EFFECT_UNKNOWN"), 1), "a fresh attempt budget, and unknown again");
-    assert_eq!(provider.count("POST"), 1, "a forced redrive did not resend");
+    assert_eq!(provider.count("POST"), 1, "a requeued run did not resend");
     assert_eq!(fixture.journal(&id).await, journal);
     assert_eq!(fixture.cli(Jobs::Retry { id: id.clone() }).await.unwrap_err()["code"], "WIRE.EFFECT_UNKNOWN");
     server.shutdown().await.unwrap();
