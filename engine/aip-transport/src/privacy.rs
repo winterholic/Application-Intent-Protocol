@@ -383,7 +383,7 @@ pub async fn issue(db: &mut Client, infra: &str, cfg: &PurposeConfig, actor_id: 
     let target = normalize_target(raw_target).ok_or("WIRE.BAD_VALUE")?;
     let subject = subject_of(actor_id);
     let target_digest = digest(&["target", purpose, &target]);
-    let mut tx = db.transaction().await.map_err(db_error)?;
+    let mut tx = account_transaction(db).await.map_err(db_error)?;
     lock_open_account(&tx, infra, actor_id).await?;
     let owner = tx
         .query_opt(&format!("SELECT actor_id FROM {infra}.aip_account_contacts WHERE purpose=$1 AND target_digest=$2"), &[&purpose, &target_digest])
@@ -465,7 +465,7 @@ pub async fn redeem(db: &mut Client, infra: &str, cfg: &PurposeConfig, actor_id:
     let Some(target) = normalize_target(raw_target) else { return Ok(Verdict::Absent) };
     let subject = subject_of(actor_id);
     let target_digest = digest(&["target", purpose, &target]);
-    let tx = db.transaction().await.map_err(db_error)?;
+    let tx = account_transaction(db).await.map_err(db_error)?;
     lock_open_account(&tx, infra, actor_id).await?;
     let row = tx
         .query_opt(
@@ -542,6 +542,15 @@ pub async fn redeem(db: &mut Client, infra: &str, cfg: &PurposeConfig, actor_id:
 // ------------------------------------------------------------------------------------------------------------ account state
 
 pub const STATES: [&str; 4] = ["PENDING", "ACTIVE", "SUSPENDED", "CLOSED"];
+
+/// The advisory-lock statement can wait behind another actor transaction.
+/// With REPEATABLE READ (including a server/session default), that statement
+/// would establish a snapshot before the wait, so later counts or CLOSED
+/// checks could see stale state despite owning the lock. These lifecycle
+/// transactions deliberately use a fresh snapshot for each following query.
+async fn account_transaction(db: &mut Client) -> Result<tokio_postgres::Transaction<'_>, tokio_postgres::Error> {
+    db.build_transaction().isolation_level(tokio_postgres::IsolationLevel::ReadCommitted).start().await
+}
 
 /// The state row may not exist yet. Serialize lifecycle changes and privacy
 /// mutations on this deployment+actor, even for that first state insertion.
@@ -645,7 +654,7 @@ pub async fn set_account_state(db: &mut Client, schema: &str, infra: &str, actor
     if !STATES.contains(&to) || reason.is_empty() || reason.len() > 200 || actor_id <= 0 {
         return Err("invalid account state request".into());
     }
-    let tx = db.transaction().await.map_err(|e| e.to_string())?;
+    let tx = account_transaction(db).await.map_err(|e| e.to_string())?;
     lock_account(&tx, infra, actor_id).await.map_err(str::to_string)?;
     let current: Option<String> = tx
         .query_opt(&format!("SELECT state FROM {infra}.aip_account_state WHERE actor_id=$1 FOR UPDATE"), &[&actor_id])
@@ -867,7 +876,7 @@ fn erase_targets(config: &PrivacyConfig, scope: Option<(&crate::tenancy::Model, 
 /// already-admitted repeat observes the same request, even if it just finished.
 pub async fn request_erase(db: &mut Client, ctx: &EraseContext<'_>, actor_id: i64, owner: &str) -> R<i64> {
     let infra = ctx.infra;
-    let tx = db.transaction().await.map_err(db_error)?;
+    let tx = account_transaction(db).await.map_err(db_error)?;
     lock_account(&tx, infra, actor_id).await?;
     if let Some(existing) = tx
         .query_opt(&format!("SELECT id FROM {infra}.aip_erase_requests WHERE actor_id=$1 ORDER BY id DESC LIMIT 1"), &[&actor_id])
@@ -921,7 +930,7 @@ pub async fn run_erase(db: &mut Client, ctx: &EraseContext<'_>, request_id: i64)
     // Also fence an open request created by an older binary before retrying
     // any remaining physical target. Already-DONE target receipts stay intact.
     {
-        let tx = db.transaction().await.map_err(db_error)?;
+        let tx = account_transaction(db).await.map_err(db_error)?;
         lock_account(&tx, infra, actor_id).await?;
         close_for_erase(&tx, ctx.schema, infra, actor_id).await?;
         tx.commit().await.map_err(db_error)?;
@@ -1166,7 +1175,7 @@ async fn erase_target_in(
     }
     let audit = format!("{infra}.aip_audit");
     let audit_present = exists(&*db, &audit).await?;
-    let tx = db.transaction().await.map_err(db_error)?;
+    let tx = if target == "account" { account_transaction(db).await } else { db.transaction().await }.map_err(db_error)?;
     let note = match target {
         t if t.starts_with("resource:") => {
             let name = &t["resource:".len()..];
@@ -1406,7 +1415,7 @@ impl Handler<'_> {
                 if !c.purposes.get(purpose).is_some_and(|p| p.versions.iter().any(|v| v == version)) {
                     return Err("WIRE.BAD_REQUEST");
                 }
-                let tx = db.transaction().await.map_err(db_error)?;
+                let tx = account_transaction(db).await.map_err(db_error)?;
                 lock_open_account(&tx, infra, self.actor_id).await?;
                 tx.execute(
                     &format!("INSERT INTO {infra}.aip_consent_events(actor_id,purpose,version,action) VALUES($1,$2,$3,$4)"),
@@ -1432,7 +1441,7 @@ impl Handler<'_> {
                 }
                 let id = uuid::Uuid::new_v4().to_string();
                 let ttl = f64::from(e.ttl_secs);
-                let tx = db.transaction().await.map_err(db_error)?;
+                let tx = account_transaction(db).await.map_err(db_error)?;
                 lock_open_account(&tx, infra, self.actor_id).await?;
                 // Several admitted builders can all have observed free space.
                 // Serialize the live count and INSERT, not the expensive reads.

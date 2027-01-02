@@ -1288,6 +1288,15 @@ async fn export_get_rechecks_after_data_retrieval_and_before_delivery() {
 /// contenders waiting on that exact PostgreSQL lock before letting any insert.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_export_builders_cannot_exceed_three_live_artifacts() {
+    export_quota_and_closure_under_isolation("read committed").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_export_builders_use_fresh_state_under_repeatable_read_default() {
+    export_quota_and_closure_under_isolation("repeatable read").await;
+}
+
+async fn export_quota_and_closure_under_isolation(default_isolation: &str) {
     let f = fixture_with(Setup { extensions: false, ..Setup::default() }).await;
     let (schema, infra) = (&f.schema, &f.infra);
     let facts: Value = f.db.query_one(&format!("SELECT facts FROM {schema}.aip_migrate_meta WHERE singleton"), &[]).await.unwrap().get(0);
@@ -1334,6 +1343,14 @@ async fn concurrent_export_builders_cannot_exceed_three_live_artifacts() {
     let mut two = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
     let mut three = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
     let mut separate = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    // Real session defaults on the owned contender connections, not a mock
+    // or a global database setting. The implementation must override these
+    // defaults only for the account-lock lifecycle transactions.
+    for db in [&*one, &*two, &*three, &*separate] {
+        db.query_one("SELECT set_config('default_transaction_isolation',$1,false)", &[&default_isolation]).await.unwrap();
+        let configured: String = db.query_one("SHOW default_transaction_isolation", &[]).await.unwrap().get(0);
+        assert_eq!(configured, default_isolation);
+    }
     let holder: i32 = hold.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
     let pids = vec![
         one.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get::<_, i32>(0),
@@ -1409,11 +1426,50 @@ async fn concurrent_export_builders_cannot_exceed_three_live_artifacts() {
     assert_eq!(post_as(f.addr, "owner", "/privacy/export/get", &f.fp, json!({"id":expired_id}), &[]).await["code"], "WIRE.NOT_FOUND");
     assert_eq!(post_as(f.addr, "other", "/privacy/export/get", &f.fp, json!({"id":control["id"]}), &[]).await["ok"], true);
 
-    // A pre-admitted direct handler still cannot write an export after a real
-    // logical closure, even though this other account has room in its quota.
+    // A pre-admitted direct handler must see a real closure that commits
+    // while its account-lock statement is waiting, even with a REPEATABLE
+    // READ session default. Hold the prior principal lease to make closure
+    // take the account lock but wait on the principal row. Then queue export
+    // persistence behind that exact account lock before releasing the lease.
     let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &runtime.config, objects: None, tenancy: None, actor_ref: "2" };
-    let id = privacy::request_erase(&mut separate, &ctx, 2, &other_owner).await.unwrap();
-    let denied = other.handle(&mut separate, "/privacy/export", &body).await;
+    let closer_pid = pids[0];
+    let export_pid: i32 = separate.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+    let prior = hold.transaction().await.unwrap();
+    prior.query_one(
+        &format!("SELECT actor_id FROM {schema}.aip_principals WHERE issuer='test' AND subject='other' FOR SHARE"), &[]
+    ).await.unwrap();
+    let started = tokio::sync::Notify::new();
+    let close = privacy::request_erase(&mut one, &ctx, 2, &other_owner);
+    let late_export = async {
+        started.notified().await;
+        other.handle(&mut separate, "/privacy/export", &body).await
+    };
+    let finish = async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let blocked: bool = f.db.query_one(
+                    "SELECT $1 = ANY(pg_blocking_pids($2))", &[&holder, &closer_pid]
+                ).await.unwrap().get(0);
+                if blocked { break }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.expect("closure holds account lock and waits for principal lease");
+        started.notify_one();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let waiting: bool = f.db.query_one(
+                    "SELECT EXISTS(SELECT 1 FROM pg_locks w JOIN pg_locks h USING(locktype,database,classid,objid,objsubid) \
+                     WHERE h.pid=$1 AND h.granted AND w.pid=$2 AND NOT w.granted AND w.locktype='advisory')",
+                    &[&closer_pid, &export_pid],
+                ).await.unwrap().get(0);
+                if waiting { break }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.expect("export persistence demonstrably waits behind the closing transaction");
+        prior.commit().await.unwrap();
+    };
+    let (id, denied, ()) = tokio::join!(close, late_export, finish);
+    let id = id.unwrap();
     assert_eq!(denied["code"], "WIRE.UNAUTHENTICATED", "{denied}");
     assert!(denied.get("id").is_none());
     let receipt = privacy::erase_status(&*f.db, infra, id).await.unwrap();
