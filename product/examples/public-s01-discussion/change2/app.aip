@@ -1,0 +1,42 @@
+actor Participant
+resource Participant {
+ fields { id: Id; label: Text(1..60); moderates: Bool }
+ rows read when true
+ transition rename { from true; allow id = actor; patch label }
+ expose apply rename { target id; bulk maxRows 1 }
+ expose read { select id,label; sort id; budget { rows 20; depth 1; cost 500; deadline 2s } }
+}
+resource DiscussionThread {
+ fields { id: Id; code: Text(1..40); author: Participant; title: Text(1..120); state: Text(1..12); resolution: Text(1..12)? }
+ unique code
+ rows read when true
+ expose create { fields code,author,title,state; allow author = actor and state = "open" }
+ transition acceptReport { from state = "open"; allow actor.moderates = true; to state = "resolved", resolution = "accepted" }
+ transition declineReport { from state = "open"; allow actor.moderates = true; to state = "resolved", resolution = "declined" }
+ expose apply acceptReport { target id; bulk maxRows 1 }
+ expose apply declineReport { target id; bulk maxRows 1 }
+ transition archive { from state = "resolved"; allow actor.moderates = true; to state = "archived" }
+ expose apply archive { target id; bulk maxRows 1 }
+ expose read {
+  select id,code,author,title,state,resolution
+  refIds author
+  filter state.eq
+  sort id
+  traverse author { select id,label }
+  budget { rows 30; depth 2; cost 1200; deadline 2s }
+ }
+}
+resource DiscussionReply {
+ fields { id: Id; code: Text(1..40); thread: DiscussionThread; author: Participant; body: Text(1..500) }
+ unique code
+ rows read when true
+ expose create { fields code,thread,author,body; allow author = actor and thread.state = "open" }
+ expose read {
+  select id,code,thread,author,body
+  refIds thread,author
+  filter thread.eq
+  sort id
+  traverse author { select id,label }
+  budget { rows 60; depth 2; cost 2000; deadline 2s }
+ }
+}
