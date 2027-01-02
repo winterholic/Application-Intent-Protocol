@@ -126,7 +126,7 @@
 | OI-P1 | 프로토콜 의미와 전송(HTTP/WebSocket) 분리, 프로토콜 버전 | 10 §3.6 |
 | OI-P3 | 공개 계약의 writes(엔티티 목록)·effects(외부 서비스명)·구현 문구("one database transaction", "transactional outbox")를 클라이언트·AI 에이전트에게 보일지. Capability discovery에는 유용하나 내부 모델을 드러낸다 | 2026-10-02 관찰 |
 | OI-P2 | 계약 버전 공존(구버전 클라이언트를 얼마나 오래 받을지). 판정 자체는 `aip diff`로 구현됨 | 09 OI-12 |
-| OI-X1 | 분산 작업 보장 범위(`on failure` 보상 실행, saga) | 05, 철학 §9 |
+| OI-X1 | 분산 작업 보장 범위(`on failure` 보상 실행, saga) | 05, 철학 §9. **결정됨**(2027-01-02, D-5·D-6 A): step마다 `compensate <op> with {…}`를 선언하고, 실패나 취소로 끝나면 성공한 step을 역순으로 한 번에 하나씩 일반 job으로 되돌린다. 결과를 모르는 step(UNKNOWN)에서는 멈추고 운영자가 정산한 뒤 재개한다. 보상 테이블은 선언한 배포에만 두고 기존 step 상태 제약과 workflow 결과 코드는 바꾸지 않으며 status에 `compensation`이 추가된다. 창시자 결정 [D-5·D-6](../plan-docs/1.0-product-standard/evidence/NEXT-AREAS-founder-decisions-2027-01-02.md), 설계 [CL-SAGA](../plan-docs/1.0-product-standard/evidence/CL-SAGA-compensation-design-2027-01-02.md), 구현 [P1·P2](../plan-docs/1.0-product-standard/evidence/CL-SAGA-P1-P2-2027-01-02.md)·[P3](../plan-docs/1.0-product-standard/evidence/CL-SAGA-P3-2027-01-02.md)(운영자 명령·SDK). 정의 문법(P4)과 MySQL(P5)은 아직 없다 |
 | 09 OI-03~14 | 캐시 분할, repair 문법 문서화, inventory 일반성, 한국어 검색, 정기결제, 대규모 fan-out, 영업일, 낙관적 업데이트, relation 재귀 | `09-verification-log.md` |
 
 ## Rejected

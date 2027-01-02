@@ -19,7 +19,36 @@ export type EnqueueOptions = { readonly key: string; readonly delayMs?: number }
  * Any other failure of a job is a platform code in `error` and carries no reason.
  */
 export type JobRejection = DeepReadonly<{ appCode: string; message: string }>;
-export type JobReceipt = DeepReadonly<{ id: string; status: JobStatus; error?: string; rejection?: JobRejection }>;
+/** One undo step of a workflow's compensation. `PENDING` also covers a step waiting for its turn; `RUNNING` is its compensating job. */
+export type JobCompensationStepState = "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED" | "UNKNOWN" | "SKIPPED" | "WAIVED";
+/**
+ * `job` is the compensating job (null until one exists). `error` (only on `FAILED`) is the failure code. `unknown` (only on
+ * `UNKNOWN`) says whose outcome is unknown: the forward `"step"` or the `"compensation"` job itself. `reason` (only on `SKIPPED`)
+ * says why nothing was undone (`when_false`, `step_failed`, `step_cancelled`, `not_reached`, `settled_not_applied`).
+ * Codes and ids only: never an input or an output.
+ */
+export type JobCompensationStep = DeepReadonly<{
+  step: string;
+  state: JobCompensationStepState;
+  job: string | null;
+  error?: string | null;
+  unknown?: "step" | "compensation";
+  reason?: string | null;
+}>;
+/**
+ * The undo (saga compensation) of a workflow that ended without success, reported beside the workflow's own unchanged `status`
+ * and `error`. Only on a `FAILED` or `CANCELLED` workflow that declares compensation, and only to its owner. `steps` are in
+ * execution order (reverse declaration). `HALTED` means an operator must act (`aip service jobs compensation`): `reason`
+ * `UNKNOWN` (an outcome nobody observed, code `WIRE.EFFECT_UNKNOWN`), `FAILED` (an undo failed, code `WIRE.COMPENSATION_FAILED`)
+ * or `HELD` (the owner's principal can no longer authorize the undo, code `WIRE.UNAUTHENTICATED`).
+ */
+export type JobCompensation = DeepReadonly<{
+  state: "RUNNING" | "HALTED" | "COMPLETED";
+  reason?: "UNKNOWN" | "FAILED" | "HELD";
+  code?: "WIRE.EFFECT_UNKNOWN" | "WIRE.COMPENSATION_FAILED" | "WIRE.UNAUTHENTICATED";
+  steps: readonly JobCompensationStep[];
+}>;
+export type JobReceipt = DeepReadonly<{ id: string; status: JobStatus; error?: string; rejection?: JobRejection; compensation?: JobCompensation }>;
 /** What a workflow signal returned: `replayed` is true when the same key and payload had already been accepted. */
 export type SignalReceipt = DeepReadonly<{ accepted: true; replayed: boolean }>;
 export type SignalPayload = Readonly<Record<string, string | number | boolean | null>>;
@@ -37,7 +66,7 @@ export type OAuthUnlink = DeepReadonly<{ unlinked: boolean; revoked: boolean | n
 export type FileMetadata = DeepReadonly<{ id: string; bucket: string; name: string; mediaType: string; size: number }>;
 /** Metadata is immutable; each download owns a fresh native byte buffer for the caller. */
 export type RetrievedFile = Readonly<{ id: string; bucket: string; name: string; mediaType: string; size: number; bytes: Uint8Array }>;
-type JobRun = { id: string; state?: JobStatus; status?: JobStatus; operation: string; attempt: number; error?: string | null; rejection?: { appCode: string; message: string } };
+type JobRun = { id: string; state?: JobStatus; status?: JobStatus; operation: string; attempt: number; error?: string | null; rejection?: { appCode: string; message: string }; compensation?: JobCompensation };
 
 const MAX_FILE_BYTES = 768 * 1024 - 1024;
 const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -231,7 +260,8 @@ function validateStatus(value: unknown, response: unknown): asserts value is Job
       (job.error != null && (!validText(job.error, 256) || !job.error.trim())) ||
       (status === "SUCCEEDED" && job.error != null) ||
       !Number.isSafeInteger(job.attempt) || (job.attempt as number) < 0 ||
-      (job.rejection !== undefined && !(status === "FAILED" && job.error === "WIRE.EXTENSION_REJECTED" && validRejection(job.rejection)))) {
+      (job.rejection !== undefined && !(status === "FAILED" && job.error === "WIRE.EXTENSION_REJECTED" && validRejection(job.rejection))) ||
+      (job.compensation !== undefined && !((status === "FAILED" || status === "CANCELLED") && validCompensation(job.compensation)))) {
     throw failure("CLIENT.PROTOCOL_ERROR", "job 상태 응답이 잘못되었습니다", response);
   }
 }
@@ -247,12 +277,65 @@ function validRejection(value: unknown): value is { appCode: string; message: st
     !/[\p{Cc}\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E007F}]/u.test(message) && validEventCursor(message);
 }
 
+const COMPENSATION_STATES = new Set(["RUNNING", "HALTED", "COMPLETED"]);
+const COMPENSATION_HALTS: Readonly<Record<string, string>> = { UNKNOWN: "WIRE.EFFECT_UNKNOWN", FAILED: "WIRE.COMPENSATION_FAILED", HELD: "WIRE.UNAUTHENTICATED" };
+const COMPENSATION_STEP_STATES = new Set<string>(["PENDING", "RUNNING", "SUCCEEDED", "FAILED", "UNKNOWN", "SKIPPED", "WAIVED"]);
+const COMPENSATION_DONE = new Set<string>(["SUCCEEDED", "SKIPPED", "WAIVED"]);
+const COMPENSATION_STEP_KEYS = new Set(["step", "state", "job", "error", "unknown", "reason"]);
+const MAX_COMPENSATION_STEPS = 256;
+
+function plainKeys(value: unknown, allowed: ReadonlySet<string>): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) return false;
+  return Object.keys(value).every(key => allowed.has(key));
+}
+
+/** Only known keys and states, ids and codes; the server sends nothing else, so anything else is a protocol error. */
+function validCompensationStep(value: unknown): value is Record<string, unknown> {
+  if (!plainKeys(value, COMPENSATION_STEP_KEYS)) return false;
+  const { step, state, job, error, unknown, reason } = value;
+  return validText(step, 128) && typeof state === "string" && COMPENSATION_STEP_STATES.has(state) &&
+    (job === null || validJobId(job)) &&
+    (error === undefined || (state === "FAILED" && (error === null || validText(error, 256)))) &&
+    (state !== "UNKNOWN" || unknown === "step" || unknown === "compensation") &&
+    (unknown === undefined || state === "UNKNOWN") &&
+    (reason === undefined || (state === "SKIPPED" && (reason === null || validText(reason, 256))));
+}
+
+function validCompensation(value: unknown): value is JobCompensation {
+  if (!plainKeys(value, new Set(["state", "reason", "code", "steps"]))) return false;
+  const { state, reason, code, steps } = value;
+  if (typeof state !== "string" || !COMPENSATION_STATES.has(state) || !Array.isArray(steps) || steps.length > MAX_COMPENSATION_STEPS) return false;
+  // A halt names its reason and the code that goes with it; a run that is not halted names neither.
+  if (state === "HALTED" ? typeof reason !== "string" || COMPENSATION_HALTS[reason] !== code : reason !== undefined || code !== undefined) return false;
+  if (!steps.every(validCompensationStep)) return false;
+  const names = (steps as { step: string }[]).map(step => step.step);
+  if (new Set(names).size !== names.length) return false;
+  return state !== "COMPLETED" || (steps as { state: string }[]).every(step => COMPENSATION_DONE.has(step.state));
+}
+
+function receiptCompensation(value: JobCompensation): JobCompensation {
+  return {
+    state: value.state,
+    ...(value.reason !== undefined ? { reason: value.reason } : {}),
+    ...(value.code !== undefined ? { code: value.code } : {}),
+    steps: value.steps.map(step => ({
+      step: step.step,
+      state: step.state,
+      job: step.job,
+      ...(step.error !== undefined ? { error: step.error } : {}),
+      ...(step.unknown !== undefined ? { unknown: step.unknown } : {}),
+      ...(step.reason !== undefined ? { reason: step.reason } : {}),
+    })),
+  };
+}
+
 function receiptOf(run: JobRun): JobReceipt {
   return deepFreeze({
     id: run.id,
     status: jobStatus(run),
     ...(run.error ? { error: run.error } : {}),
     ...(run.rejection ? { rejection: { appCode: run.rejection.appCode, message: run.rejection.message } } : {}),
+    ...(run.compensation ? { compensation: receiptCompensation(run.compensation) } : {}),
   });
 }
 

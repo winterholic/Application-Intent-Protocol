@@ -710,6 +710,24 @@ operation job summarize {
 - **재배포.** 인스턴스는 수락될 때의 contract·deployment에 고정된다. 정의가 바뀐 배포에서는 인스턴스가 멈춘다. 이미 도는 자식은 끝나서 기록되고 새 step은 시작하지 않으며, 취소와 만료는 그대로 적용된다. 원래 배포로 돌아오면 이어서 진행한다.
 - **재시작.** 상태는 모두 DB에 있다. 서비스가 죽어도 다른 instance 또는 재시작한 instance가 `FOR UPDATE SKIP LOCKED`(MySQL은 같은 의미)로 기한이 된 인스턴스를 잡아 이어 간다. 한 번에 한 instance만 한 workflow를 진행한다. 완료된 자식을 다시 만들지 않고, 도는 자식은 lease 만료 뒤 자기 retry 정책으로 복구된다.
 
+### 실패 후 보상(saga compensation)
+
+> 상태: 런타임·저장·운영자 명령·SDK 타입까지 있다. **정의 문법(`compensate <operation> with {…}`)은 아직 없다**(P4). 그 전에는 어떤 정의도 보상을 만들지 않으며 보상 테이블도 생기지 않는다. 이 절은 창시자 결정 D-5·D-6(OI-X1)으로 확정한 동작이다. 설계와 증거는 `plan-docs/1.0-product-standard/evidence/CL-SAGA-*.md`. MySQL 8.4 twin은 아직 없다. MySQL의 workflow는 보상을 선언하면 시작을 `WIRE.NOT_AVAILABLE`로 거절하고(보상 없이 조용히 도는 일이 없도록), 정의 단계의 기능 게이트는 P4에서 들어온다.
+
+job step은 자기 효과를 되돌리는 operation을 step마다 하나 선언할 수 있다(`compensate <operation> with {…}`; `with`는 `input`·앞 step·자기 자신의 출력만 읽는다). workflow가 성공하지 못하고 끝나면(실패·취소·만료) **성공한 step의 보상을 선언의 역순으로, 한 번에 하나씩, 일반 job으로** 실행한다.
+
+- **부모는 그대로 끝난다.** 보상은 부모가 끝난 뒤의 단계다. 부모의 `state`·`error`(`WIRE.JOB_FAILED`, `WIRE.EFFECT_UNKNOWN`, `deadline_exceeded`)와 step 행은 보상이 없을 때와 같고, 보상은 별도 테이블(`aip_workflow_compensations`)에 있다. 보상이 끝나지 않은 동안 부모의 입력·grant·step 출력은 남는다(결과 보존 기한을 잠시 멈추고 끝나면 원래 기한을 준다).
+- **수락할 때 고정한다.** 선언은 수락 시 행으로 얼려 두므로 그 뒤 재배포해도 보상은 원래 선언대로 간다. 보상 job은 부모와 같은 owner·grant로 수락되고 일반 자식과 같은 검사(계약·`allow`·principal 활성)를 거치며 key는 `wf:<run id>:<step>:c`, 결과는 7일 보존한다.
+- **무엇을 되돌리나.** 성공한 step만 되돌린다. `when`으로 건너뛴 step, 실패·취소·미도달 step은 `SKIPPED`(이유 기록)다. `each` step의 보상은 첫 슬라이스에서 선언할 수 없고(`DEF.UNSUPPORTED`, 알려진 제품 한계), `wait` step은 효과가 없어 보상 대상이 아니다.
+- **불확실한 것은 자동으로 다루지 않는다.** step의 결과를 모르면(미확정 효과가 남은 `UNKNOWN`) 그 뒤에 있는 모든 보상이 멈춘다. 보상 job 자신이 모르는 결과로 끝나도 같다. 서버는 재전송하지도, 추측하지도 않는다. 운영자가 provider에서 확인해 `effects settle`로 기록해야 이어진다.
+- **실패하면 멈춘다.** 보상 job이 끝내 실패하면(자기 `job_policies` 재시도 뒤) 그 자리에서 멈추고 뒤의 보상은 시작하지 않는다(뒤 보상이 앞 보상에 의존할 수 있다). 자동 재개는 없다.
+- **회수된 principal은 덮어쓰지 않는다.** 부모 owner의 principal이 회수되면 보상은 `WIRE.UNAUTHENTICATED`로 보류(hold)된다. 운영자 권한으로 대신 실행하는 경로는 없다(인가 모델 변경이라 별도 결정). 원래 주체를 복구하고 `resume`하거나, 손으로 처리하고 `waive`한다.
+- **사용자가 보상을 취소할 수는 없다.** 보상은 결정 D-5의 안전망이다. 보상 job의 직접 취소는 그 단계를 `FAILED`(`cancelled`)로 멈추고, 운영자의 `waive`가 감사되는 유일한 출구다.
+
+**상태 보기.** `/jobs/status`·`/jobs/cancel`의 `run.compensation`(owner에게만, 끝난 `FAILED`/`CANCELLED` workflow에만, 보상 행이 있을 때만)은 `state`(`RUNNING`·`HALTED`·`COMPLETED`)와 step별 `PENDING`·`RUNNING`·`SUCCEEDED`·`FAILED`(`error`)·`UNKNOWN`(`unknown`: `step` 또는 `compensation`)·`SKIPPED`(`reason`)·`WAIVED`를 실행 순서로 준다. 멈췄다면 `reason`(`UNKNOWN`·`FAILED`·`HELD`)과 `code`(`WIRE.EFFECT_UNKNOWN`·`WIRE.COMPENSATION_FAILED`·`WIRE.UNAUTHENTICATED`)가 있다. 코드와 id만 있고 입력·출력은 없다. 클라이언트의 `wait`는 부모가 끝나면 돌아오므로 보상을 따라가려면 `status`를 계속 읽는다. TypeScript `JobReceipt.compensation`(`JobCompensation`), Python `run["compensation"]`은 받은 값을 다시 검사하며 모르는 키·상태는 `CLIENT.PROTOCOL_ERROR`다.
+
+**운영자 명령.** 멈춘 보상은 `aip service jobs compensation`으로 본다(`docs`: `product/OPERATIONS.md`). `list`·`show`는 읽기 전용이고 `resume`·`waive`는 감사된다. 서버는 어떤 명령에서도 provider를 호출하거나 같은 step에 두 번째 보상 job을 만들지 않는다.
+
 ### 신호 대기 (`wait`)
 
 wait step은 worker를 잡지 않고 DB에 열린 상태로 남는다. 신호는 `POST /jobs/signal`이다.

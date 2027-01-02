@@ -27,7 +27,7 @@ __all__ = [
     "SDK_IDENTITY", "created", "AipProtocolWarning", "connect_compatibility_reads", "CompatibilityReadClient", "connect_compatibility", "CompatibilityClient",
     "ReadWebSocketAdapter", "ReadWebSocketFactory", "EventReconnectPolicy", "EventResumeError",
     "OperationStream", "AsyncOperationStream", "validate_declarations", "DECLARATIONS_VERSION",
-    "JobState", "JobRejection", "JobRun", "RetryGuidance", "WriteFailure", "validate_read_rows",
+    "JobState", "JobRejection", "JobCompensation", "JobCompensationStep", "JobRun", "RetryGuidance", "WriteFailure", "validate_read_rows",
     "create_accounts", "Accounts", "AccountError", "MemoryCookieStore", "RefreshCookie", "RefreshCookieStore",
 ]
 __version__ = "1.0.0"
@@ -220,7 +220,15 @@ JobState = Literal["QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED
 RetryGuidance = Literal["never", "later", "check-first", "reauthenticate"]
 # The business reason of `ctx.reject(code, message)`: only on a FAILED run whose `error` is WIRE.EXTENSION_REJECTED.
 JobRejection = TypedDict("JobRejection", {"appCode": str, "message": str})
-JobRun = TypedDict("JobRun", {"id": str, "operation": str, "state": JobState, "attempt": int, "error": str, "rejection": JobRejection}, total=False)
+# One undo step of a workflow's compensation. `state` is PENDING, RUNNING, SUCCEEDED, FAILED, UNKNOWN, SKIPPED or WAIVED; `job` is the
+# compensating job (None until one exists); `error` (FAILED only) is the failure code; `unknown` (UNKNOWN only) is "step" or "compensation";
+# `reason` (SKIPPED only) says why nothing was undone. Codes and ids only, never an input or an output.
+JobCompensationStep = TypedDict("JobCompensationStep", {"step": str, "state": str, "job": Optional[str], "error": Optional[str], "unknown": str, "reason": Optional[str]}, total=False)
+# The undo (saga compensation) of a workflow that ended without success, beside the workflow's own unchanged state and error. Only on a FAILED or
+# CANCELLED run and only for its owner. `state` is RUNNING, HALTED (an operator must act) or COMPLETED; a halt names its `reason` (UNKNOWN,
+# FAILED or HELD) and the matching `code` (WIRE.EFFECT_UNKNOWN, WIRE.COMPENSATION_FAILED or WIRE.UNAUTHENTICATED). `steps` are in execution order.
+JobCompensation = TypedDict("JobCompensation", {"state": str, "reason": str, "code": str, "steps": list[JobCompensationStep]}, total=False)
+JobRun = TypedDict("JobRun", {"id": str, "operation": str, "state": JobState, "attempt": int, "error": str, "rejection": JobRejection, "compensation": JobCompensation}, total=False)
 
 
 class _WriteFailureBase(TypedDict):
@@ -2138,6 +2146,48 @@ def _valid_rejection(value: Any) -> bool:
             and _REJECT_INVISIBLE.search(message) is None)
 
 
+_COMPENSATION_HALTS = {"UNKNOWN": "WIRE.EFFECT_UNKNOWN", "FAILED": "WIRE.COMPENSATION_FAILED", "HELD": "WIRE.UNAUTHENTICATED"}
+_COMPENSATION_STEP_STATES = frozenset({"PENDING", "RUNNING", "SUCCEEDED", "FAILED", "UNKNOWN", "SKIPPED", "WAIVED"})
+_COMPENSATION_DONE = frozenset({"SUCCEEDED", "SKIPPED", "WAIVED"})
+_COMPENSATION_STEP_KEYS = frozenset({"step", "state", "job", "error", "unknown", "reason"})
+_MAX_COMPENSATION_STEPS = 256
+
+
+def _valid_compensation_step(value: Any) -> bool:
+    if not isinstance(value, dict) or not set(value) <= _COMPENSATION_STEP_KEYS:
+        return False
+    state = value.get("state")
+    job = value.get("job")
+    return (_job_text(value.get("step")) and len(value["step"]) <= 128
+            and isinstance(state, str) and state in _COMPENSATION_STEP_STATES
+            and (job is None or _job_text(job))
+            and ("error" not in value or (state == "FAILED" and (value["error"] is None or (_job_text(value["error"]) and len(value["error"]) <= 256))))
+            and (state != "UNKNOWN" or value.get("unknown") in ("step", "compensation"))
+            and ("unknown" not in value or state == "UNKNOWN")
+            and ("reason" not in value or (state == "SKIPPED" and (value["reason"] is None or (_job_text(value["reason"]) and len(value["reason"]) <= 256)))))
+
+
+def _valid_compensation(value: Any) -> bool:
+    """The `compensation` section of a run's status: known keys and states only, codes and ids only. A halt names its reason and the
+    code that goes with it; a run that is not halted names neither; a completed undo has no open step."""
+    if not isinstance(value, dict) or not set(value) <= {"state", "reason", "code", "steps"}:
+        return False
+    state, reason, code, steps = value.get("state"), value.get("reason"), value.get("code"), value.get("steps")
+    if state not in ("RUNNING", "HALTED", "COMPLETED") or not isinstance(steps, list) or len(steps) > _MAX_COMPENSATION_STEPS:
+        return False
+    if state == "HALTED":
+        if not isinstance(reason, str) or _COMPENSATION_HALTS.get(reason) != code:
+            return False
+    elif "reason" in value or "code" in value:
+        return False
+    if not all(_valid_compensation_step(step) for step in steps):
+        return False
+    names = [step["step"] for step in steps]
+    if len(set(names)) != len(names):
+        return False
+    return state != "COMPLETED" or all(step["state"] in _COMPENSATION_DONE for step in steps)
+
+
 def _job_run(reply: dict[str, Any], expected_id: Optional[str] = None, expected_operation: Optional[str] = None,
              require_state: bool = True, require_typed_receipt: bool = False) -> JobRun:
     run = reply.get("run")
@@ -2155,6 +2205,8 @@ def _job_run(reply: dict[str, Any], expected_id: Optional[str] = None, expected_
             or (state == "SUCCEEDED" and run.get("error") is not None)
             or ("rejection" in run
                 and not (state == "FAILED" and run.get("error") == "WIRE.EXTENSION_REJECTED" and _valid_rejection(run["rejection"])))
+            or ("compensation" in run
+                and not (state in ("FAILED", "CANCELLED") and _valid_compensation(run["compensation"])))
             or ((require_typed_receipt or "attempt" in run)
                 and (type(run.get("attempt")) is not int or not 0 <= run["attempt"] <= (1 << 53) - 1))):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply), _retry(reply))

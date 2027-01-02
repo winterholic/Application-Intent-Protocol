@@ -56,6 +56,7 @@ portable_node_tests=(
   product/tests/sdk-accounts-parity.test.mjs
   product/tests/sdk-accounts-types.test.mjs
   product/tests/sdk-neutral-jobs-direct.test.ts
+  product/tests/job-compensation-sdk.test.mjs
   product/tests/sdk-neutral-job-uuid-framing.test.ts
   product/tests/sdk-source/privacy.test.ts
   product/tests/sdk-source/rag.test.ts

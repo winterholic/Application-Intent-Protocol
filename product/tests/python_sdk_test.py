@@ -1447,6 +1447,59 @@ class PythonSdkTest(unittest.TestCase):
         server.script("/oauth/unlink", {"ok": True, "contractFingerprint": FP, "unlinked": True, "revoked": None})
         self.assertEqual(client.oauth.unlink("acme"), {"unlinked": True, "revoked": None})
 
+    def test_job_status_reads_the_undo_of_a_failed_workflow_strictly(self):
+        """FLOW-02: `run["compensation"]` is additive (an old response is unchanged), carries codes and ids only, and anything outside
+        the server's vocabulary is CLIENT.PROTOCOL_ERROR."""
+        failed = {"id": "j1", "operation": "placeOrder", "state": "FAILED", "attempt": 1, "error": "WIRE.JOB_FAILED"}
+        halted = {"state": "HALTED", "reason": "UNKNOWN", "code": "WIRE.EFFECT_UNKNOWN", "steps": [
+            {"step": "ship", "state": "SUCCEEDED", "job": "u1"},
+            {"step": "charge", "state": "UNKNOWN", "unknown": "step", "job": None},
+            {"step": "reserve", "state": "PENDING", "job": None},
+            {"step": "audit", "state": "SKIPPED", "reason": "when_false", "job": None}]}
+
+        def status(run):
+            server = FakeServer()
+            client = connect("http://aip", "t1", FP, transport=server)
+            server.script("/jobs/status", {"ok": True, "contractFingerprint": FP, "run": run})
+            return client.jobs.status("j1")
+
+        self.assertEqual(status({**failed, "compensation": halted})["compensation"], halted)
+        self.assertNotIn("compensation", status(failed))
+        self.assertEqual(status({"id": "j1", "state": "QUEUED"}), {"id": "j1", "state": "QUEUED"})
+        for reason, code in (("UNKNOWN", "WIRE.EFFECT_UNKNOWN"), ("FAILED", "WIRE.COMPENSATION_FAILED"), ("HELD", "WIRE.UNAUTHENTICATED")):
+            one = {"state": "HALTED", "reason": reason, "code": code,
+                   "steps": [{"step": "charge", "state": "FAILED", "error": "WIRE.JOB_FAILED", "job": "u1"}]}
+            self.assertEqual(status({**failed, "compensation": one})["compensation"]["code"], code)
+        running = {"state": "RUNNING", "steps": [{"step": "ship", "state": "RUNNING", "job": "u1"}]}
+        self.assertEqual(status({**failed, "compensation": running})["compensation"], running)
+        done = {"state": "COMPLETED", "steps": [{"step": "ship", "state": "SUCCEEDED", "job": "u1"}, {"step": "charge", "state": "WAIVED", "job": None}]}
+        self.assertEqual(status({**failed, "state": "CANCELLED", "error": None, "compensation": done})["compensation"], done)
+
+        def step(**extra):
+            return {"step": "charge", "state": "PENDING", "job": None, **extra}
+
+        bad = [
+            {**halted, "state": "PAUSED"}, {**halted, "extra": "stack at /srv/app.js:1"}, {**halted, "steps": "none"},
+            {**halted, "steps": [step(state="DISPATCHED")]}, {**halted, "steps": [step(input={"orderId": 12})]},
+            {**halted, "steps": [step(output={"chargeId": 7})]}, {**halted, "steps": [step(step="")]},
+            {**halted, "steps": [step(), step()]}, {**halted, "steps": [step(error="WIRE.JOB_FAILED")]},
+            {**halted, "steps": [step(unknown="step")]}, {**halted, "steps": [step(state="UNKNOWN")]},
+            {**halted, "steps": [step(state="UNKNOWN", unknown="provider")]}, {**halted, "steps": [step(reason="when_false")]},
+            {**halted, "steps": [None]}, {**halted, "reason": "PAUSED"}, {**halted, "code": "WIRE.COMPENSATION_FAILED"},
+            {key: value for key, value in halted.items() if key != "code"}, {key: value for key, value in halted.items() if key != "reason"},
+            {"state": "RUNNING", "reason": "UNKNOWN", "steps": []}, {"state": "RUNNING", "code": "WIRE.EFFECT_UNKNOWN", "steps": []},
+            {"state": "COMPLETED", "steps": [step()]}, {"steps": []}, None, [], "HALTED",
+            {**halted, "steps": [step(step=f"s{i}") for i in range(257)]},
+        ]
+        for compensation in bad:
+            with self.assertRaises(AipError, msg=repr(compensation)) as raised:
+                status({**failed, "compensation": compensation})
+            self.assertEqual(raised.exception.code, "CLIENT.PROTOCOL_ERROR")
+        for state in ("QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED"):
+            with self.assertRaises(AipError, msg=state) as raised:
+                status({"id": "j1", "state": state, "compensation": running})
+            self.assertEqual(raised.exception.code, "CLIENT.PROTOCOL_ERROR")
+
     def test_job_wait_does_not_poll_again_after_sleep_exhausts_budget(self):
         from unittest.mock import patch
         server = FakeServer()
