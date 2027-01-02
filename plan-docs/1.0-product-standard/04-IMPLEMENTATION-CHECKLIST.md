@@ -137,9 +137,9 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| BIZ-01 | P0 | 조건·분기 | 기존 동작을 typed 조건과 중간 결과로 재사용; 일반 분기에 extension 강제하지 않음 | 두 도메인 및 오류/권한·정적 거부 | BASELINE_REVIEW |
+| BIZ-01 | P0 | 조건·분기 | 기존 동작을 typed 조건과 중간 결과로 재사용; 일반 분기에 extension 강제하지 않음 | 두 도메인 및 오류/권한·정적 거부 | IN_PROGRESS |
 | BIZ-02 | P0 | bounded 반복 | 목록·일괄 처리에 실행 상한 및 실패 의미 | 경계/부분 실패/동시성 검증 | BASELINE_REVIEW |
-| BIZ-03 | P0 | 재사용 업무 규칙 | 읽기·쓰기·job에서 하나의 규칙과 typed 업무 오류 | 규칙 변경 1곳 및 다경로 회귀 | BASELINE_REVIEW |
+| BIZ-03 | P0 | 재사용 업무 규칙 | 읽기·쓰기·job에서 하나의 규칙과 typed 업무 오류 | 규칙 변경 1곳 및 다경로 회귀 | IN_PROGRESS |
 | BIZ-04 | P0 | transaction 경계 | 일반 원자 조합·격리·충돌·재시도 의미 통일; 특수 제어의 필요성 재평가 | 실DB 복합 업무 및 rollback | IN_PROGRESS |
 
 ### FLOW — 업무 워크플로
@@ -213,7 +213,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| EXT-01 | P0 | 안정 ABI·typed ctx | JS/TS/Python 확장 계약·허용 capability·로그·오류 일관성 | 실제 worker/HTTP/SDK 및 negative | BASELINE_REVIEW |
+| EXT-01 | P0 | 안정 ABI·typed ctx | JS/TS/Python 확장 계약·허용 capability·로그·오류 일관성 | 실제 worker/HTTP/SDK 및 negative | IN_PROGRESS |
 | EXT-02 | P0 | 격리 및 수명 | 취소·deadline·자원·데이터 경계 및 실패 시 회수 | 지원 플랫폼 실제 worker 시험 | BASELINE_REVIEW |
 | EXT-03 | P1 | 확장 성능 | 호출당 startup 비용 분석; pool 등 대안은 격리 동등성 전제 | latency/메모리/취소·교차 호출 회귀 | BASELINE_REVIEW |
 | EXT-04 | P1 | 모듈 의존 및 배포 | 패키지 설치·재사용·ABI 업그레이드·지속 job 호환 | clean install 및 구/신 모듈 시험 | IN_PROGRESS |
@@ -434,6 +434,12 @@ RC-05: RC-01 RC-02 RC-03 RC-04 BENCH-05 AI-04
 - [기존 compose 권한·동의 관문 통합 검증](evidence/PRODUCT-compose-operator-authority-candidate-2027-01-02.md): 기존 위임·동의 누락을 실제 두 wire에서 재현 후 수정. SEC-01은 IN_PROGRESS, SEC-02/ARCH-03/BIZ-04의 추가 부분 증거. 전체 경로/Worker/출시 조건은 미완료.
 
 - [현지 소유자 기본 계정 인증 및 budget preset 검증](evidence/CL-AUTH-WP1-native-verification-2027-01-02.md): 현지 감독이 실제 PostgreSQL HTTP 계정 흐름 및 preset/동등성 검증을 기록했다. AUTH-01~04·DEFAULT-02는 IN_PROGRESS의 부분 증거이며, 외부 IdP, 브라우저, opaque session, 전체 보안/운영/RC 게이트와 독립 최종 판정이 남는다. 기존 DONE·정본 분모 유지.
+
+- [로컬 Worker 작성용 타입 실제 검증](evidence/PRODUCT-local-worker-author-contract-WIP-2027-01-02.md): EXT-01·AI-01/02·DX-03 부분 증거. 동일 구현 본문에서 TS 타입 glue13→1, Python28→4, 엄격 타입 검사와 기존 기본 생성 결과 90개 비교에서 차이 없음. 실제 격리 Worker 실행, 전체 ABI/RC는 미완료이며 EXT-01은 IN_PROGRESS.
+
+- [현지 소유자 typed 업무 거부](ACTIVE-PACKAGES.md): 현지 WP4 명세와 구현, 현지 감독 native2/2 및 fixture/golden 근거가 기록되어 BIZ-03은 IN_PROGRESS. Dot의 현재 Auto host 재실행은 설정 단계 제약으로 NOT_RUN, 실제 사용자 정의 rule의 전체 다경로 수용 및 RC 남음.
+
+- [현지 소유자 effect/workflow `when` 구현](ACTIVE-PACKAGES.md): 현지 감독이 effect guard PostgreSQL HTTP2/2와 workflow38 및 native 분기3/3, 기존 fixture 통과를 기록했다. BIZ-01은 IN_PROGRESS, FLOW-01 추가 부분 증거. 조건·분기의 전체 일반 도메인/재시작/실패, 실제 MySQL 및 RC 미완료.
 
 ## 증거 장부 양식
 

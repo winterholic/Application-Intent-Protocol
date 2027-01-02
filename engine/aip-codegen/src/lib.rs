@@ -13,6 +13,7 @@ pub mod public_catalog;
 mod python;
 pub mod refusal_sidecar;
 pub mod window_sidecar;
+pub mod worker_author;
 pub mod write_sidecar;
 pub use python::contract_module_python;
 

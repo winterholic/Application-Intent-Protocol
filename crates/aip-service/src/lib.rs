@@ -22,6 +22,7 @@ mod secrets;
 mod tenancy_cli;
 mod triggers;
 mod user_oauth_config;
+mod worker_author_output;
 use adapter::Adapter;
 use clap::{Subcommand, ValueEnum};
 #[cfg(test)]
@@ -260,6 +261,21 @@ pub enum Command {
         input_stdin: bool,
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
+    },
+    /// Generate private local authoring types for one existing Worker ABI1 member (never a client binding or deployment input).
+    #[command(hide = true)]
+    WorkerAuthor {
+        file: PathBuf,
+        /// The local operation name or Resource.extension name.
+        #[arg(long)]
+        member: String,
+        #[arg(long, value_enum, default_value = "decimal")]
+        wire: Wire,
+        #[arg(long, value_enum, default_value = "ts")]
+        lang: BindingLanguage,
+        /// Fresh .d.ts or .pyi path in a private directory outside the definition directory.
+        #[arg(long)]
+        out: PathBuf,
     },
     /// Generate caller contract bindings for the shared product SDK (declared read/apply/operation/extensions)
     Gen {
@@ -3087,6 +3103,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             let record = read_author_input(input.as_deref(), input_stdin)?;
             explain_extension(&facts, &name, wire, record.as_ref())
         }
+        Command::WorkerAuthor { file, member, wire, lang, out } => worker_author_output::run(&file, &member, &out, wire, lang),
         Command::Gen {
             file,
             wire,
