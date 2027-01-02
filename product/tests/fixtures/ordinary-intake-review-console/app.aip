@@ -1,0 +1,35 @@
+// Independent calibration intake review: count and page agree on explicit
+// reviewer visibility; physical station references do not expose hidden labels.
+actor Inspector
+enum ReviewPhase { WAITING, RESOLVED }
+resource Inspector {
+ fields { id: Id; enabled: Bool }
+ rows read when id = actor
+}
+predicate activeReviewer(who: Inspector) = who.enabled = true
+access reviewIntake(who: Inspector) = activeReviewer(who)
+resource Station {
+ fields { id: Id; keeper: Inspector; label: Text(1..80); available: Bool }
+ rows read when keeper = actor and available = true and activeReviewer(actor)
+ expose read { select id,label; filter id.in; sort id; budget { rows 20; depth 1; cost 500; deadline 2s } }
+}
+resource Intake {
+ fields { id: Id; reviewer: Inspector; station: Station; summary: Text(1..100); phase: ReviewPhase; received: Time }
+ rows read when reviewer = actor and activeReviewer(actor)
+ aggregate total: Int {
+  source Intake
+  sourceAccess reviewIntake(actor)
+  where reviewer = actor and activeReviewer(actor)
+  callerFilter read
+  rowOutput none
+  release count
+ }
+ expose aggregate total
+ expose read {
+  select id,station,summary,phase,received
+  refIds station
+  filter phase.eq,summary.contains,station.eq
+  sort received,id
+  budget { rows 4; depth 1; cost 800; deadline 2s; offset 12 }
+ }
+}

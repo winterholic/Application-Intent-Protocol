@@ -1,0 +1,18 @@
+# CLEAN-02/03 — independent calibration intake admin-style review browser (source WIP)
+
+Exact source base 21055b7910239d76a6f3046ed90f9e27fb68bc05, tree 76f9b0e3393868fb1647c25033710d79714d03a8. Neutral worker-free review console; actual declared filtered aggregate and bounded list with stable newest/ID ordering, independent station visibility and generated SDK browser consumer. No original application model, styling, UI adapter or external gateway copied. Both ID wire profiles. Original FaceReview browser/adapter/Worker/MySQL and required selectors remain unchanged.
+
+## Technical conservation and boundaries
+
+| Historical admin-read adapter assertion class | Independent direct browser/native/SQL assertion |
+|---|---|
+| Total uses same filter as page; page sorted newest, requested page and size, last page has_next false | Native declared `Intake.total` standalone count explicitly shares exact row policy and `callerFilter read`; browser issues exact same filter to bounded list, stable received DESC/id ASC including ties, direct SQL literal count+page oracle; first/last pages and legitimate empty result. |
+| Caller filters retained on both total and page | Existing ordinary enum equality, text contains, reference equality (both wire IDs), fixture rows of other reviewer and alternate phases excluded by exact SQL and browser DOM; recorded generated SDK query payloads match exact expected field names, operators and values. |
+| Bad page/size rejected before any request | Six invalid combinations including fractional/bound/zero plus invalid reference filter; browser clears old rows, code, no service requests or reads, control recovers. |
+| Hidden referenced object preserves own raw ID and missing label | Direct declared `refIds` returns raw station ID; separate policy-filtered Station batch read returns only visible labels. Browser foreign and own unavailable stations render explicit unavailable marker with original ID, different reviewer sees permitted label. No source-derived client lookup or fake label. |
+| Server refusal reaches screen, no fabricated empty success | Legitimate native empty result has page envelope/total0; inactive reviewer exact ACCESS_DENIED, invalid synthetic token exact UNAUTHENTICATED; browser clears rows and page info and no list call after refusal. |
+| Browser read-only response and loading/failure integrity | Immediate old rows cleared while real network pending; direct actual HTTP (no gateway), zero page errors, read-only full SQL snapshot unchanged, exact UTC instant display via browser. |
+
+Existing ordinary observation browser separately covers day/Monday-week/month UTC boundary and private buckets; no duplication or false equivalence for source-specific rolling clipping, system-host figures, Mongo business metrics, private account role/profile details or original status/content/category transformations. Historical exact adapter source and tests remain required. This is a reusable technical validation candidate, not removal of the old selector or app behavior claim.
+
+New declaration is a canonical corpus input; actual normal golden generation must prove all previous expected entries unchanged and exact sole addition before integration. No existing expected golden modified here. Source-only: V8 JS test/panel body syntax checked; native compiler, PG, generated binding, real browser, Python Playwright, residue, current corpus proof all NOT_RUN. Actual run on pinned current CLI/owned test DB with supported browser: `AIP_BROWSER_PYTHON=<supported Playwright venv> node --test product/tests/ordinary-intake-review-console-browser.test.mjs`. No external host or original private data.
