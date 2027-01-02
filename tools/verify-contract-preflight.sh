@@ -59,7 +59,8 @@ if [[ "$mode" != compile ]]; then
     product/tests/sdk-neutral-write-journal.test.ts \
     product/tests/sdk-source/operations.test.ts \
     product/tests/sdk-source/operation-stream.test.ts \
-    spikes/spike-v6-transport/client/jobs.test.ts \
+    product/tests/sdk-neutral-jobs-direct.test.ts \
+    product/tests/sdk-neutral-job-uuid-framing.test.ts \
     product/tests/sdk-source/infrastructure.test.ts \
     product/tests/sdk-source/rag.test.ts \
     product/tests/sdk-source/scalar-validation.test.ts \

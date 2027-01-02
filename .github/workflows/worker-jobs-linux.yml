@@ -159,13 +159,13 @@ jobs:
       - name: Run workflow signal SDK tests with Node and Python
         if: ${{ !cancelled() }}
         run: |
-          node --test spikes/spike-v6-transport/client/jobs.test.ts
+          node --test product/tests/sdk-neutral-jobs-direct.test.ts product/tests/sdk-neutral-job-uuid-framing.test.ts
           python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_test.PythonSdkTest -k signal -v
       - name: RT-02 event socket reconnect, resume, retention expiry and revocation with the TypeScript and Python SDKs against a live service
         if: ${{ !cancelled() }}
         run: |
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test event_resume -- --nocapture
-          node --test product/tests/sdk-source/websocket.test.ts spikes/spike-v6-transport/client/jobs.test.ts
+          node --test product/tests/sdk-source/websocket.test.ts product/tests/sdk-neutral-jobs-direct.test.ts product/tests/sdk-neutral-job-uuid-framing.test.ts
           python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_event_ws_test -v
       - name: RT-05 managed file content policy (type, extension, polyglot and archive attacks; client and job writes)
         if: ${{ !cancelled() }}
