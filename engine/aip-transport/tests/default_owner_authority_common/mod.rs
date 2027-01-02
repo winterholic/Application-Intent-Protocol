@@ -203,6 +203,13 @@ pub async fn run(uuid_actor:bool) {
     let unbound=h.create("other-unbound-omitted",Some(&other_identity),None).await;
     h.assert_created("other-unbound-omitted",Some(&other_identity),Some(other_grant),&own_identity,&unbound).await;
     delegation::bind_owner(&db,&tables,&facts,"Memo",delegation::CREATE_OPERATION,"owner",false).await.unwrap();
+    // Owner binding is only a delegated gate; it must not change the
+    // ordinary caller's approved default and listed-field override.
+    let bound_ordinary=h.create("bound-ordinary-omitted",None,None).await;
+    h.assert_created("bound-ordinary-omitted",None,None,&own_identity,&bound_ordinary).await;
+    let bound_override=h.create("bound-ordinary-override",None,Some(other_wire.clone())).await;
+    h.assert_created("bound-ordinary-override",None,None,&other_identity,&bound_override).await;
+    h.deny("bound-ordinary-null",None,Some(Value::Null),"WIRE.BAD_VALUE").await;
     h.deny("other-null-owner",Some(&other_identity),Some(Value::Null),"WIRE.BAD_VALUE").await;
     h.deny("other-omitted",Some(&other_identity),None,"WIRE.FORBIDDEN").await;
     h.deny("other-wrong-owner",Some(&other_identity),Some(own_wire.clone()),"WIRE.FORBIDDEN").await;
