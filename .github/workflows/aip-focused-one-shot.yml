@@ -1,0 +1,351 @@
+name: AIP focused one-shot d2cc2f0
+# Intentionally private branch only; never merge this workflow.
+on:
+  push:
+    branches: [dot/one-shot-aip-d2cc2f0-0102]
+    paths: [.github/workflows/aip-focused-one-shot.yml]
+permissions:
+  contents: read
+concurrency:
+  group: aip-focused-one-shot-d2cc2f0
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: >-
+      github.repository == 'winterholic/Application-Intent-Protocol' &&
+      github.ref == 'refs/heads/dot/one-shot-aip-d2cc2f0-0102' &&
+      github.event.before == 'd2cc2f0ddd349668bdc7fdd7d65362f089b19f8c' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TERM_COLOR: never
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=5433 dbname=aip_test_ci user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=5433 dbname=postgres user=runner
+      AIP_REQUIRE_PYRIGHT: '1'
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: runner
+          POSTGRES_DB: aip_test_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - '127.0.0.1:5433:5432'
+        options: >-
+          --health-cmd "pg_isready -U runner -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Initialize raw evidence directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/aip-focused-d2cc2f0"
+          printf 'workflow=%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/aip-focused-d2cc2f0/trigger.txt"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: d2cc2f0ddd349668bdc7fdd7d65362f089b19f8c
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+      - name: Focused exact-source verification and raw evidence
+        timeout-minutes: 82
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          E="$RUNNER_TEMP/aip-focused-d2cc2f0"
+          mkdir -p "$E"
+          STATUS="$E/status.tsv"
+          printf 'phase\tstatus\texit\n' > "$STATUS"
+          CAND=d2cc2f0ddd349668bdc7fdd7d65362f089b19f8c
+          BASE=d498533330f820bcd2b44863713ee5a5f4a9a8c3
+          DATA=a9641ff44deb2bb0e5882d9f4eb485d88ccd3902
+          TEST=engine/aip-transport/tests/compose_authority_common/mod.rs
+          WRITE=engine/aip-write/src/lib.rs
+          CONFLICT=engine/aip-write/src/conflict.rs
+          DELEGATION=engine/aip-write/src/delegation.rs
+          export CARGO_TARGET_DIR="$PWD/target" AIP_BIN="$PWD/target/debug/aip"
+          export AIP_TSC="$PWD/product/sdk-toolchain/node_modules/.bin/tsc"
+          export AIP_MYPY="$RUNNER_TEMP/aip-focus-checker/bin/mypy"
+          export AIP_PYRIGHT="$RUNNER_TEMP/aip-focus-pyright/node_modules/.bin/pyright"
+          export AIP_TOOLING_PYTHON="$RUNNER_TEMP/aip-focus-analysis/bin/python"
+          DEADLINE=$((SECONDS+76*60))
+          LAST_RC=0
+          status() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$STATUS"; }
+          skip() { status "$1" NOT_RUN "$2"; printf '%s NOT_RUN: %s\n' "$1" "$2" >> "$E/notes.txt"; }
+          lane() {
+            local label="$1" max="$2"; shift 2
+            local remaining=$((DEADLINE-SECONDS)) free
+            free=$(df -Pk "$PWD" | awk 'NR==2{print $4}')
+            if (( remaining < 60 || free < 2097152 )); then
+              LAST_RC=125; skip "$label" deadline_or_disk; return 0
+            fi
+            if (( max > remaining-20 )); then max=$((remaining-20)); fi
+            printf '%q ' "$@" > "$E/$label.command"; printf '\n' >> "$E/$label.command"
+            set +e
+            timeout --signal=TERM --kill-after=15s "$max" "$@" > "$E/$label.log" 2>&1
+            LAST_RC=$?
+            set -e
+            if (( LAST_RC == 0 )); then
+              case "$label" in
+                security_final|d8b_native_host|d8b_nested_marker|d8b_integration_unit|d8b_config|d8b_retained_config|d8b_worker_marker|ai02_author_kit|python_tool_units|generated_node_python|generated_python|schema_python)
+                  status "$label" COUNT_PENDING 0 ;;
+                *) status "$label" PASS 0 ;;
+              esac
+            else status "$label" FAIL "$LAST_RC"; fi
+            printf '%s exit=%s\n' "$label" "$LAST_RC"
+          }
+          # A successful process with no executed tests is not evidence.
+          prove_count() {
+            local label="$1" kind="$2" min="$3" exact="$4" summaries="$5"; shift 5
+            if (( LAST_RC != 0 )); then return 0; fi
+            if python3 - "$E/$label.log" "$kind" "$min" "$exact" "$summaries" "$@" > "$E/$label.count-proof.txt" 2>&1 <<'PY'
+          import re, sys
+          path, kind, minimum, exact, summaries, *names = sys.argv[1:]
+          text = open(path, encoding="utf-8", errors="replace").read()
+          minimum, exact, summaries = map(int, (minimum, exact, summaries))
+          if kind == "rust":
+              results = re.findall(r"^test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored;", text, re.M)
+              assert len(results) == summaries and all(int(fail) == int(ignored) == 0 and int(passed) > 0 for passed, fail, ignored in results), results
+              count = sum(int(passed) for passed, _, _ in results)
+              for name in names:
+                  assert re.search(r"^test " + re.escape(name) + r" \.\.\. ok$", text, re.M), (name, results)
+          elif kind == "tap":
+              def val(name):
+                  found = re.findall(r"^# " + name + r" (\d+)$", text, re.M)
+                  assert len(found) == 1, (name, found)
+                  return int(found[0])
+              count = val("tests")
+              assert val("pass") == count and all(val(name) == 0 for name in ("fail", "cancelled", "skipped", "todo")), "TAP contains unexecuted or failed cases"
+          elif kind == "python":
+              counts = re.findall(r"^Ran (\d+) tests? in ", text, re.M)
+              assert len(counts) == 1 and re.search(r"^OK$", text, re.M), "unittest contains skip or failure"
+              count = int(counts[0])
+          else:
+              raise AssertionError(kind)
+          assert count >= minimum and (exact == 0 or count == exact), (count, minimum, exact)
+          print(f"{kind}: observed {count} actual passed, no skipped/failed cases; exact selectors: {names}")
+          PY
+            then
+              status "$label" PASS "$LAST_RC"
+            else
+              LAST_RC=1
+              status "$label" FAIL count_or_skip_proof
+            fi
+          }
+          overlay() {
+            local commit="$1" path="$2" wanted="$3" tmp
+            tmp=$(mktemp "$RUNNER_TEMP/aip-overlay.XXXXXX")
+            git show "$commit:$path" > "$tmp"
+            test "$(git hash-object "$tmp")" = "$wanted"
+            cat "$tmp" > "$path"
+            rm -- "$tmp"
+            test "$(git hash-object "$path")" = "$wanted"
+            printf '%s %s %s\n' "$commit" "$wanted" "$path" >> "$E/overlays.txt"
+          }
+          restore() { git restore --source="$CAND" -- "$WRITE" "$CONFLICT" "$DELEGATION" "$TEST"; }
+          trap 'restore || true' EXIT
+          {
+            printf 'workflow=%s\ncandidate=%s\n' "$GITHUB_SHA" "$CAND"
+            git rev-parse HEAD HEAD^{tree}
+            git status --porcelain --untracked-files=no
+            df -h "$PWD"
+          } > "$E/identity.txt"
+          test "$(git rev-parse HEAD)" = "$CAND"
+          test "$(git rev-parse HEAD^{tree})" = dc20b4e1fa90e8745e397e55db7ff3839a835925
+          test "$(git rev-parse "$GITHUB_SHA^")" = "$CAND"
+          test "$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA")" = '.github/workflows/aip-focused-one-shot.yml'
+          git diff --exit-code
+          git diff --cached --exit-code
+          git cat-file -e "$BASE^{commit}"
+          git cat-file -e "$DATA^{commit}"
+          if (( $(df -Pk "$PWD" | awk 'NR==2{print $4}') < 8388608 )); then status disk_preflight FAIL insufficient_space; exit 1; fi
+          lane system_tools 300 bash -c 'sudo apt-get update && sudo apt-get install -y postgresql-client python3-venv'
+          system_ok=$LAST_RC
+          lane rust_pin 240 bash -c 'scripts/rust-toolchain.sh install && scripts/rust-toolchain.sh check && rustc --version && cargo --version'
+          rust_ok=$LAST_RC
+          lane node_version 30 node --version
+          lane python_version 30 python3 --version
+          if (( system_ok == 0 )); then
+            lane pg_ready 30 psql -X -v ON_ERROR_STOP=1 -d "$AIP_TEST_DATABASE_URL" -c 'SELECT current_database(), current_user, version()'
+            pg_ok=$LAST_RC
+            lane pg_admin 30 psql -X -v ON_ERROR_STOP=1 -d "$AIP_TEST_ADMIN_URL" -c 'SELECT current_database(), current_user'
+            if (( LAST_RC != 0 )); then pg_ok=$LAST_RC; fi
+          else
+            pg_ok=1; skip pg_ready system_tools; skip pg_admin system_tools
+          fi
+          fetch_root=1; fetch_transport=1; fetch_worker=1
+          if (( rust_ok == 0 )); then
+            lane fetch_transport 480 cargo fetch --locked --manifest-path spikes/spike-v6-transport/Cargo.toml
+            fetch_transport=$LAST_RC
+          else
+            skip fetch_root rust_pin; skip fetch_transport rust_pin; skip fetch_worker rust_pin
+          fi
+          # Two causal baselines: only the named product files/test fixture are
+          # overlaid. Other source is the current compound candidate.
+          pair() { cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --offline --no-fail-fast --test compose_authority_safe --test compose_authority_decimal -- --nocapture; }
+          export -f pair
+          if (( pg_ok == 0 && fetch_transport == 0 )); then
+            # Highest-priority product change runs first on the clean candidate.
+            git diff --exit-code
+            git diff --cached --exit-code
+            lane d8b_native_host 1920 cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --offline --lib durable::status_retry_tests::answered_status_retry_uses_one_provider_key_and_never_resends_unknown_effect -- --ignored --exact --nocapture
+            prove_count d8b_native_host rust 1 1 1 durable::status_retry_tests::answered_status_retry_uses_one_provider_key_and_never_resends_unknown_effect
+            lane d8b_nested_marker 180 cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --offline --lib durable::status_retry_tests::provider_child_retry_marker_is_only_exact_managed_job_receipt -- --exact
+            prove_count d8b_nested_marker rust 1 1 1 durable::status_retry_tests::provider_child_retry_marker_is_only_exact_managed_job_receipt
+            overlay "$BASE" "$WRITE" 062adce967922aba6dae1d7fad2c81b81519b1fd
+            overlay "$BASE" "$CONFLICT" 64762a512b72efa9f13a7c2ab1cbefea3447038d
+            overlay "$BASE" "$DELEGATION" aa09e2837e34e07fa8c6f264cdb8b888b0c2e127
+            overlay "$DATA" "$TEST" 741c19986f6873a78e33731475b73bb056333d15
+            lane data05_baseline 900 bash -c pair
+            rc=$LAST_RC
+            if (( rc == 101 )) &&
+               [[ $(grep -c 'ref-no-grant-create-hidden' "$E/data05_baseline.log" || true) -ge 2 ]] &&
+               [[ $(grep -c 'test result: FAILED' "$E/data05_baseline.log" || true) -eq 2 ]] &&
+               grep -q 'composition_retains_operator_authority_safe_wire' "$E/data05_baseline.log" &&
+               grep -q 'composition_retains_operator_authority_decimal_wire' "$E/data05_baseline.log" &&
+               grep -q 'WIRE.MISSING_TARGET' "$E/data05_baseline.log" &&
+               grep -q 'WIRE.FORBIDDEN' "$E/data05_baseline.log"; then
+              status data05_causal EXPECTED_NEGATIVE_OBSERVED "$rc"
+            else
+              status data05_causal FAIL "$rc"
+            fi
+            restore
+            overlay "$DATA" "$WRITE" 46443b723a7416111bf2dc0bdf7c6b036b2554c1
+            overlay "$DATA" "$CONFLICT" 39b561adf735d1531b3f2313ae45dd87c84db9e1
+            overlay "$BASE" "$DELEGATION" aa09e2837e34e07fa8c6f264cdb8b888b0c2e127
+            overlay "$CAND" "$TEST" 4490d7ee3c54bb8f1a0d661ab3493b658f692951
+            lane sec07_baseline 900 bash -c pair
+            rc=$LAST_RC
+            if (( rc == 101 )) && python3 - "$E/sec07_baseline.log" >> "$E/sec07_classification.txt" 2>&1 <<'PY'
+          import json, re, sys
+          from collections import Counter
+          text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+          hits = re.findall(r"owner provenance ([^:]+): (\{[^\n]*\}); unchanged=(true|false); receipts=(\d+); audit=(\d+)", text)
+          expect = Counter({"copy-bound-direct": 2, "copy-bound-nested": 2, "created-bound": 2})
+          assert Counter(key for key, *_ in hits) == expect, hits
+          for key, payload, unchanged, receipts, audit in hits:
+              assert json.loads(payload).get("ok") is True and unchanged == "false" and int(receipts) == 1 and int(audit) >= 1, (key, payload, unchanged, receipts, audit)
+          assert text.count("test result: FAILED") == 2
+          assert "computed owner accepted or left residue" in text
+          print("observed intended computed-owner acceptances in both wires; raw log retained")
+          PY
+            then
+              status sec07_causal EXPECTED_NEGATIVE_OBSERVED "$rc"
+            else
+              status sec07_causal FAIL "$rc"
+            fi
+            restore
+            git diff --exit-code
+            git diff --cached --exit-code
+            test "$(git rev-parse HEAD)" = "$CAND"
+            lane security_final 900 bash -c pair
+            prove_count security_final rust 2 2 2 composition_retains_operator_authority_safe_wire composition_retains_operator_authority_decimal_wire
+            lane pg_residue 30 psql -X -v ON_ERROR_STOP=1 -d "$AIP_TEST_DATABASE_URL" -c "DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname LIKE 'aip_compgate_%' OR nspname LIKE 'aip_status_retry_%') THEN RAISE EXCEPTION 'owned test schema residue'; END IF; END \$\$;"
+          else
+            skip data05_causal postgres_or_transport_dependencies; skip sec07_causal postgres_or_transport_dependencies
+            skip security_final postgres_or_transport_dependencies; skip d8b_native_host postgres_or_transport_dependencies
+            skip d8b_nested_marker postgres_or_transport_dependencies; skip pg_residue postgres_or_transport_dependencies
+          fi
+          # One actual CLI link with MySQL feature; no live MySQL/Worker claim.
+          cli_ok=1
+          if (( rust_ok == 0 )); then
+            lane fetch_root 480 cargo fetch --locked
+            fetch_root=$LAST_RC
+          fi
+          if (( fetch_root == 0 )); then
+            lane cli_build_mysql 1500 cargo build --locked --offline -p aip-cli --features mysql --bin aip
+            cli_ok=$LAST_RC
+            if (( cli_ok == 0 )); then
+              lane cli_identity 30 bash -c 'test -x "$AIP_BIN" && sha256sum "$AIP_BIN" && "$AIP_BIN" --version'
+              cli_ok=$LAST_RC
+            else skip cli_identity cli_build; fi
+            lane d8b_integration_unit 480 cargo test --locked --offline -p aip-execution --lib integrations::
+            prove_count d8b_integration_unit rust 1 0 1 integrations::status_retry::tests::selected_completed_response_is_the_only_exact_reopen_marker
+            lane d8b_config 540 cargo test --locked --offline -p aip-service --features mysql --lib managed_config_tests::configured_answered_status_retry_is_strict_and_fences_only_opted_policy -- --exact
+            prove_count d8b_config rust 1 1 1 managed_config_tests::configured_answered_status_retry_is_strict_and_fences_only_opted_policy
+            lane d8b_retained_config 240 cargo test --locked --offline -p aip-service --features mysql --lib effective_config::
+            prove_count d8b_retained_config rust 1 0 1 effective_config::tests::answered_status_retry_provenance_preserves_positions_and_redaction
+          else
+            skip cli_build_mysql root_dependencies; skip cli_identity root_dependencies
+            skip d8b_integration_unit root_dependencies; skip d8b_config root_dependencies; skip d8b_retained_config root_dependencies
+          fi
+          if (( rust_ok == 0 )); then
+            lane fetch_worker 180 cargo fetch --locked --manifest-path spikes/spike-v4-worker/Cargo.toml
+            fetch_worker=$LAST_RC
+          fi
+          if (( fetch_worker == 0 )); then
+            lane d8b_worker_marker 300 cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --offline --lib stable_key_tests::trusted_provider_retry_hint_is_distinct_from_extension_retrylater -- --exact
+            prove_count d8b_worker_marker rust 1 1 1 stable_key_tests::trusted_provider_retry_hint_is_distinct_from_extension_retrylater
+          else skip d8b_worker_marker worker_dependencies; fi
+          if (( cli_ok == 0 )); then
+            lane ai02_author_kit 420 node --test --test-reporter=tap product/tests/author-kit.test.mjs
+            prove_count ai02_author_kit tap 9 9 1
+          else skip ai02_author_kit cli_build_or_identity; fi
+          # Exact relocation source b573512 is covered by a separate targeted runner lane.
+          skip sdk_relocation separate_exact_b573512_lane
+          # Independent Python/tool lanes run even after a Rust failure.
+          lane python_tool_units 240 env -u AIP_MYPY -u AIP_PYRIGHT -u AIP_TOOLING_PYTHON -u AIP_REQUIRE_PYRIGHT python3 -W error::ResourceWarning -m unittest scripts.test_python_typecheck_tools scripts.test_verify_head_tooling product.tests.test_rust_lint_gate product.tests.test_release_candidate_required
+          prove_count python_tool_units python 1 0 1
+          checker_ok=1; analysis_ok=1
+          if (( system_ok == 0 )); then
+            lane checker_install 360 bash -c 'python3 -m venv "$RUNNER_TEMP/aip-focus-checker" && "$RUNNER_TEMP/aip-focus-checker/bin/pip" install --no-cache-dir mypy==2.4.0 setuptools wheel'
+            checker_ok=$LAST_RC
+            lane analysis_install 240 bash -c 'python3 -m venv "$RUNNER_TEMP/aip-focus-analysis" && "$AIP_TOOLING_PYTHON" -m pip install --no-cache-dir jsonschema==4.26.0'
+            analysis_ok=$LAST_RC
+          else skip checker_install system_tools; skip analysis_install system_tools; fi
+          lane pyright_install 300 npm install --prefix "$RUNNER_TEMP/aip-focus-pyright" --no-audit --no-fund --ignore-scripts pyright@1.1.414
+          pyright_ok=$LAST_RC
+          lane ts_install 300 npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund
+          ts_ok=$LAST_RC
+          if (( checker_ok == 0 && pyright_ok == 0 )); then lane checkers_selected 90 python3 scripts/python_typecheck_tools.py check; else skip checkers_selected checker_or_pyright_install; fi
+          if (( analysis_ok == 0 )); then lane analysis_selected 60 "$AIP_TOOLING_PYTHON" scripts/python_typecheck_tools.py analysis; else skip analysis_selected analysis_install; fi
+          if (( cli_ok == 0 && checker_ok == 0 && pyright_ok == 0 && ts_ok == 0 )); then
+            lane generated_node_python 600 env PATH="$RUNNER_TEMP/aip-focus-checker/bin:$PATH" TMPDIR=/tmp node --test --test-reporter=tap product/tests/local-worker-author-contract.test.mjs product/tests/python-type-rejection.test.mjs
+            prove_count generated_node_python tap 1 0 1
+            lane generated_python 540 env PATH="$RUNNER_TEMP/aip-focus-checker/bin:$PATH" "$RUNNER_TEMP/aip-focus-checker/bin/python" -W error::ResourceWarning -m unittest product.tests.python_sdk_test.GeneratedSdkTest product.tests.python_sdk_test.PackageSmokeTest
+            prove_count generated_python python 4 4 1
+          else skip generated_node_python cli_or_checker_or_ts_install; skip generated_python cli_or_checker_or_ts_install; fi
+          if (( cli_ok == 0 && analysis_ok == 0 )); then
+            lane schema_python 240 "$AIP_TOOLING_PYTHON" -W error::ResourceWarning -m unittest product.tests.public_declarations_schema_test
+            prove_count schema_python python 1 0 1
+          else skip schema_python cli_or_analysis_install; fi
+          restore
+          git diff --exit-code
+          git diff --cached --exit-code
+          {
+            git rev-parse HEAD HEAD^{tree}
+            git status --porcelain --untracked-files=no
+            df -h "$PWD"
+          } > "$E/final-identity.txt"
+          # Expected-negative observations are separate from actual PASS.
+          python3 - "$STATUS" <<'PY'
+          import csv, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              rows = {r["phase"]: r["status"] for r in csv.DictReader(f, delimiter="\t")}
+          expected = ("data05_causal", "sec07_causal")
+          required = ("security_final", "d8b_native_host", "d8b_nested_marker", "pg_residue", "cli_build_mysql", "cli_identity",
+                      "d8b_integration_unit", "d8b_config", "d8b_retained_config", "d8b_worker_marker",
+                      "python_tool_units", "checkers_selected", "analysis_selected", "ai02_author_kit",
+                      "generated_node_python", "generated_python", "schema_python")
+          missing = {key: rows.get(key, "NOT_RUN") for key in expected if rows.get(key) != "EXPECTED_NEGATIVE_OBSERVED"}
+          missing.update({key: rows.get(key, "NOT_RUN") for key in required if rows.get(key) != "PASS"})
+          print("Focused lane results:", rows)
+          if missing:
+              print("Unaccepted scoped lanes:", missing)
+              raise SystemExit(1)
+          PY
+      - name: Preserve raw focused evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: aip-focused-d2cc2f0
+          path: ${{ runner.temp }}/aip-focused-d2cc2f0
+          if-no-files-found: error
+          retention-days: 7
