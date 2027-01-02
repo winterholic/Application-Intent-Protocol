@@ -2,12 +2,12 @@
 //! bytes stay frozen; only declared request source/constant alternatives are
 //! projected here. The existing SDK sends the same atomic operation.
 use crate::{
-    aggregate_sidecar::{Language, import_valid, py_type, py_union},
+    aggregate_sidecar::{import_valid, py_type, py_union, Language},
     canonical::{self, Base, WireType},
     compose_constant_fields, compose_sources, create_fields, optional_create_fields,
 };
-use serde_json::{Map, Value, json};
-use spike_v1_fixture::contract_metadata::{IdWire, compose_source_assignable};
+use serde_json::{json, Map, Value};
+use spike_v1_fixture::contract_metadata::{compose_source_assignable, IdWire};
 use std::fmt::Write;
 
 pub const VERSION: &str = "aip-compose-request-sidecar/1";
@@ -240,7 +240,11 @@ pub fn generate(facts: &Value, wire: IdWire, binding_import: &str, sdk_import: &
                             .enumerate()
                             .map(|(field_index, (field, ty))| {
                                 let t = py_type(facts, ty);
-                                if field_index == required_index { format!("{field:?}: {t}") } else { format!("{field:?}: NotRequired[{t}]") }
+                                if field_index == required_index {
+                                    format!("{field:?}: {t}")
+                                } else {
+                                    format!("{field:?}: NotRequired[{t}]")
+                                }
                             })
                             .collect::<Vec<_>>()
                             .join(", ");

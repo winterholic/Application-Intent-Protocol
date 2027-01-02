@@ -131,7 +131,11 @@ impl Cron {
         let day = self.days[date.day() as usize];
         let weekday = self.weekdays[date.weekday().num_days_from_sunday() as usize];
         // Vixie cron: only when neither day field starts with `*` may either one match; otherwise both must.
-        if self.day_restricted && self.weekday_restricted { day || weekday } else { day && weekday }
+        if self.day_restricted && self.weekday_restricted {
+            day || weekday
+        } else {
+            day && weekday
+        }
     }
 
     /// The latest slot at or before `now`. Local times skipped by a DST gap do not fire. In a repeated

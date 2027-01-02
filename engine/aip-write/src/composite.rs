@@ -1,8 +1,8 @@
 //! Common composite-write admission and receipt projection.
 //! Adapters retain their own transaction, locking, capability and policy execution.
-use crate::{BUNDLE_MAX_OPS, BUNDLE_MAX_ROWS, BundleResult, ComposePlan, bad, internal, rej};
-use serde_json::{Value, json};
-use spike_v2_read::id_wire::{IdWire, emit_entity_id};
+use crate::{bad, internal, rej, BundleResult, ComposePlan, BUNDLE_MAX_OPS, BUNDLE_MAX_ROWS};
+use serde_json::{json, Value};
+use spike_v2_read::id_wire::{emit_entity_id, IdWire};
 use spike_v2_read::plan::Reject;
 
 pub(super) fn validate_operation_count(count: usize) -> Result<(), Reject> {
@@ -251,14 +251,13 @@ pub fn encode_result(out: BundleResult, request: &Value, wire: IdWire, tags: Vec
     }
     let mut result = json!({"ok":true,"applied":applied,"created":created,"tags":tags});
     if include_spans {
-        result["ops"] = json!(
-            out.ops
-                .iter()
-                .map(|span| json!({
-                    "kind":span.kind,"applied":[span.applied.start,span.applied.end],"created":[span.created.start,span.created.end]
-                }))
-                .collect::<Vec<_>>()
-        );
+        result["ops"] = json!(out
+            .ops
+            .iter()
+            .map(|span| json!({
+                "kind":span.kind,"applied":[span.applied.start,span.applied.end],"created":[span.created.start,span.created.end]
+            }))
+            .collect::<Vec<_>>());
     }
     Ok(result)
 }

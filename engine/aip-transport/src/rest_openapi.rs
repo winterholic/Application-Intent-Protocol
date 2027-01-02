@@ -1,8 +1,8 @@
 //! Offline OpenAPI 3.1 projection of the configured native REST aliases.
 //! This is a declaration, never an authentication or deployment probe.
-use crate::rest_transport::{RestRoute, validate_facts};
-use serde_json::{Map, Value, json};
-use spike_v2_read::id_wire::{IdWire, MAX_SAFE_ID, id_cast};
+use crate::rest_transport::{validate_facts, RestRoute};
+use serde_json::{json, Map, Value};
+use spike_v2_read::id_wire::{id_cast, IdWire, MAX_SAFE_ID};
 
 fn object(properties: Map<String, Value>, required: Vec<String>) -> Value {
     let mut out = json!({"type":"object","properties":properties,"additionalProperties":false});
@@ -59,7 +59,11 @@ fn value_schema(facts: &Value, descriptor: &Value, wire: IdWire) -> Result<Value
         schema["x-aip-range"] = json!(bounds);
     }
     schema["x-aip-type"] = json!(ty);
-    if ty.ends_with('?') { Ok(json!({"anyOf":[schema,{"type":"null"}],"x-aip-type":ty})) } else { Ok(schema) }
+    if ty.ends_with('?') {
+        Ok(json!({"anyOf":[schema,{"type":"null"}],"x-aip-type":ty}))
+    } else {
+        Ok(schema)
+    }
 }
 
 fn field_object(facts: &Value, resource: &str, names: &Value, wire: IdWire, require_all: bool, create: bool) -> Result<Value, &'static str> {
@@ -245,7 +249,7 @@ pub fn generate(routes: &[RestRoute], facts: &Value, wire: IdWire, tenancy: bool
 mod tests {
     use super::*;
     use crate::rest_transport::{lookup, validate_context};
-    use spike_v1_fixture::{Form, load_str};
+    use spike_v1_fixture::{load_str, Form};
 
     #[test]
     fn native_write_schemas_follow_compiler_fields_and_existing_validators() {

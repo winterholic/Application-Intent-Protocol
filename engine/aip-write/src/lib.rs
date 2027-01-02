@@ -1,11 +1,11 @@
 //! V3-1 단일 표준 전이 쓰기. 대상 판정과 변경을 한 트랜잭션에서 하고, 일부만 바꾼 성공 응답을 만들지 않는다.
-use serde_json::{Map, Value, json};
-use spike_v2_read::id_wire::{EntityId, IdWire, id_array_cast, id_kind, parse_entity_id, parse_typed_id};
+use serde_json::{json, Map, Value};
+use spike_v2_read::id_wire::{id_array_cast, id_kind, parse_entity_id, parse_typed_id, EntityId, IdWire};
 use spike_v2_read::plan::{Caller, Reject};
-use spike_v2_read::sqlgen::{self, Ctx, Env, Handle, table};
+use spike_v2_read::sqlgen::{self, table, Ctx, Env, Handle};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
-use tokio_postgres::{Client, Transaction, types::ToSql};
+use tokio_postgres::{types::ToSql, Client, Transaction};
 
 pub mod composite;
 pub mod conflict;
@@ -145,9 +145,13 @@ pub fn remaining_write_ms(started: std::time::Instant) -> Result<u64, Reject> {
 
 pub async fn refresh_write_timeout(tx: &Transaction<'_>, started: std::time::Instant) -> Result<(), Reject> {
     let ms = remaining_write_ms(started)?;
-    tx.batch_execute(&format!("SET LOCAL statement_timeout = '{ms}ms'"))
-        .await
-        .map_err(|error| if connection_failed(&error) { lost_before_commit() } else { classify_write_error("쓰기 기한 설정", error) })
+    tx.batch_execute(&format!("SET LOCAL statement_timeout = '{ms}ms'")).await.map_err(|error| {
+        if connection_failed(&error) {
+            lost_before_commit()
+        } else {
+            classify_write_error("쓰기 기한 설정", error)
+        }
+    })
 }
 
 #[cfg(test)]
@@ -214,7 +218,11 @@ fn row_lock(facts: &Value, res: &str, transitions: &[&str]) -> &'static str {
             || t["patch"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|f| key.contains(f))
             || t["effects"].as_array().into_iter().flatten().any(|effect| effect.get("update").is_some() || effect.get("delete").is_some())
     });
-    if requires_full_lock { " FOR UPDATE OF t" } else { " FOR NO KEY UPDATE OF t" }
+    if requires_full_lock {
+        " FOR UPDATE OF t"
+    } else {
+        " FOR NO KEY UPDATE OF t"
+    }
 }
 
 fn db_err(stage: &str, e: tokio_postgres::Error) -> Reject {
@@ -277,7 +285,7 @@ mod row_lock_tests {
 
 #[cfg(test)]
 mod scalar_literal_tests {
-    use super::{IdWire, Reject, SERIALIZATION_RETRIES, Src, literal, retry_owned_transaction};
+    use super::{literal, retry_owned_transaction, IdWire, Reject, Src, SERIALIZATION_RETRIES};
     use serde_json::json;
 
     #[test]
@@ -652,7 +660,7 @@ pub fn require_mutated_targets(expected: &[EntityId], selected: &[EntityId]) -> 
 
 #[cfg(test)]
 mod rejudgment_lock_tests {
-    use super::{EntityId, ensure_rejudged_targets_locked, is_retryable, require_mutated_targets, require_visible_targets};
+    use super::{ensure_rejudged_targets_locked, is_retryable, require_mutated_targets, require_visible_targets, EntityId};
 
     #[test]
     fn exact_target_identity_distinguishes_invisible_from_changed_or_duplicate() {
@@ -1070,7 +1078,11 @@ pub fn lost_before_commit() -> Reject {
 
 /// COMMIT 전 단계에서 쓰기 엔진이 오류 원본을 지우고 돌려준 거절이, 연결이 이미 닫힌 뒤의 것이라면 내부 오류가 아니라 연결 끊김이다.
 pub fn before_commit_rejection(tx: &Transaction<'_>, reject: Reject) -> Reject {
-    if reject.code == "WIRE.INTERNAL" && tx.client().is_closed() { lost_before_commit() } else { reject }
+    if reject.code == "WIRE.INTERNAL" && tx.client().is_closed() {
+        lost_before_commit()
+    } else {
+        reject
+    }
 }
 
 /// COMMIT 한 번의 실패를 보낸 시점 기준으로 나눈 것. 모든 COMMIT 경로가 이 분류를 같이 쓴다.
@@ -1175,7 +1187,7 @@ pub fn effect_child_parents(
 
 #[cfg(test)]
 mod effect_pair_tests {
-    use super::{EntityId, effect_child_parents};
+    use super::{effect_child_parents, EntityId};
 
     #[test]
     fn exact_effect_pairs_reject_ambiguous_or_missing_children() {
@@ -2205,7 +2217,11 @@ async fn run_checks(tx: &Transaction<'_>, facts: &Value, caller: &Caller, knobs:
 
 /// 다른 행을 읽는 정책에 의존하는 쓰기는 SERIALIZABLE로 실행한다(O-26). 컴파일 단계가 facts에 `isolation`을 표시한다.
 pub fn isolation_sql(serializable: bool) -> &'static str {
-    if serializable { "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE" } else { "SET TRANSACTION ISOLATION LEVEL READ COMMITTED" }
+    if serializable {
+        "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"
+    } else {
+        "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"
+    }
 }
 
 fn is_serializable(marker: &Value) -> bool {
@@ -2251,7 +2267,11 @@ pub fn compose_needs_serializable(facts: &Value, req: &Value) -> bool {
 }
 
 fn begin_failure(e: tokio_postgres::Error) -> Reject {
-    if connection_failed(&e) { lost_before_commit() } else { internal(e) }
+    if connection_failed(&e) {
+        lost_before_commit()
+    } else {
+        internal(e)
+    }
 }
 
 async fn begin<'a>(db: &'a mut Client, serializable: bool, started: std::time::Instant) -> Result<Transaction<'a>, Reject> {
@@ -3515,7 +3535,11 @@ pub struct ComposePlan<'a> {
 
 impl ComposePlan<'_> {
     pub fn target_count(&self) -> usize {
-        if self.target_created.is_some() { 1 } else { self.ids.len() }
+        if self.target_created.is_some() {
+            1
+        } else {
+            self.ids.len()
+        }
     }
 }
 
@@ -3844,7 +3868,7 @@ mod compose_reauthorization_boundary_tests {
 #[cfg(test)]
 mod named_predicate_cross_path_tests {
     use super::*;
-    use spike_v1_fixture::{Form, load_str};
+    use spike_v1_fixture::{load_str, Form};
     use spike_v2_read::{
         plan::{plan_operation_authorization_in, plan_read_in},
         sqlgen::Dialect,
@@ -3949,7 +3973,7 @@ operation job inspect {
 #[cfg(test)]
 mod keyed_target_access_tests {
     use super::*;
-    use spike_v1_fixture::{Form, load_str};
+    use spike_v1_fixture::{load_str, Form};
 
     fn facts() -> Value {
         load_str(

@@ -141,13 +141,21 @@ fn create_value_type(facts: &Value, ty: &str, wire: IdWire) -> String {
     let nullable = ty.ends_with('?');
     let base = ty.trim_end_matches('?');
     let t = if let Some(target) = base.strip_prefix("Ref<").or_else(|| base.strip_prefix("Id<")).and_then(|x| x.strip_suffix('>')) {
-        if wire == IdWire::Legacy { "string".to_string() } else { format!("Id<\"{target}\">") }
+        if wire == IdWire::Legacy {
+            "string".to_string()
+        } else {
+            format!("Id<\"{target}\">")
+        }
     } else if matches!(base, "Time" | "Url") {
         "never".to_string()
     } else {
         ts_type(facts, base)
     };
-    if nullable && t != "never" { format!("{t} | null") } else { t }
+    if nullable && t != "never" {
+        format!("{t} | null")
+    } else {
+        t
+    }
 }
 
 // Shared member selection for the generated Create/Compose types and local
@@ -184,7 +192,11 @@ fn compose_sources(decl: &Value) -> Vec<(String, &str)> {
 }
 
 fn create_id_output(rf: &Value, resource: &str) -> String {
-    if rf["fields"].get("id").is_some() { format!("Id<\"{resource}\">") } else { "null".to_owned() }
+    if rf["fields"].get("id").is_some() {
+        format!("Id<\"{resource}\">")
+    } else {
+        "null".to_owned()
+    }
 }
 
 fn write_field_descriptors(facts: &Value, rf: &Value, allowed: &[String], wire: IdWire) -> Value {
@@ -291,7 +303,11 @@ pub fn compose_contract_descriptors(facts: &Value, wire: IdWire) -> Value {
 
 fn union_of(items: impl IntoIterator<Item = String>) -> String {
     let items: Vec<String> = items.into_iter().map(|x| format!("\"{x}\"")).collect();
-    if items.is_empty() { "never".into() } else { items.join(" | ") }
+    if items.is_empty() {
+        "never".into()
+    } else {
+        items.join(" | ")
+    }
 }
 
 /// 공개 create(`expose create`)와 compose(`expose compose`)의 타입. 둘 다 없으면 아무것도 내보내지 않아 기존 계약 지문이 그대로다.
@@ -466,11 +482,19 @@ fn field_types(facts: &Value, res: &str) -> Vec<(String, String)> {
                 let a = &rf["aggregates"][name];
                 let guarded = facts["accesses"][a["sourceAccess"]["ref"].as_str().unwrap_or("")]["kind"] == "guard";
                 let t = ts_type(facts, a["ty"].as_str().unwrap());
-                if guarded { format!("{t} | null") } else { t }
+                if guarded {
+                    format!("{t} | null")
+                } else {
+                    t
+                }
             }
             k => {
                 let t = ts_type(facts, rf["fields"][name]["ty"].as_str().unwrap());
-                if may_be_null(k) && !t.ends_with("| null") { format!("{t} | null") } else { t }
+                if may_be_null(k) && !t.ends_with("| null") {
+                    format!("{t} | null")
+                } else {
+                    t
+                }
             }
         };
         out.push((name.clone(), t));
@@ -610,7 +634,11 @@ fn generate_contract(facts: &Value, wire: IdWire) -> String {
         }
         let union = |v: &Value| {
             let items: Vec<String> = v.as_array().into_iter().flatten().map(|x| format!("\"{}\"", x.as_str().unwrap())).collect();
-            if items.is_empty() { "never".to_string() } else { items.join(" | ") }
+            if items.is_empty() {
+                "never".to_string()
+            } else {
+                items.join(" | ")
+            }
         };
         // filter 입력 값 타입은 select 공개 여부와 별개로 facts 필드 타입에서 만든다(F03).
         // 요청의 Id는 숫자와 숫자 문자열을 모두 받는다(F04, 응답 Id는 숫자).
@@ -961,7 +989,11 @@ pub fn aggregate_contract_descriptors(facts: &Value) -> Value {
 }
 
 fn decimal_aggregate_binding_field(facts: &Value) -> &'static str {
-    if decimal_aggregate_descriptors(facts).is_empty() { "" } else { ", decimalAggregateDescriptors: decimalAggregateDescriptors" }
+    if decimal_aggregate_descriptors(facts).is_empty() {
+        ""
+    } else {
+        ", decimalAggregateDescriptors: decimalAggregateDescriptors"
+    }
 }
 
 pub fn contract_ts_with_extensions(facts: &Value, wire: IdWire) -> String {
@@ -993,7 +1025,11 @@ fn push_extension_types(s: &mut String, facts: &Value, wire: IdWire, interface: 
                 let ty = field[1].as_str().unwrap();
                 let base = ty.trim_end_matches('?');
                 let public_type = if wire == IdWire::Legacy && (base.starts_with("Id<") || base.starts_with("Ref<")) {
-                    if ty.ends_with('?') { "string | null".into() } else { "string".into() }
+                    if ty.ends_with('?') {
+                        "string | null".into()
+                    } else {
+                        "string".into()
+                    }
                 } else {
                     ts_type(facts, ty)
                 };

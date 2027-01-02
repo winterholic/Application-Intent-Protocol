@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Applied, OpSpan, compose_plan};
+use crate::{compose_plan, Applied, OpSpan};
 use spike_v2_read::id_wire::EntityId;
 
 fn facts() -> Value {

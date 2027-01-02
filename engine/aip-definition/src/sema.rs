@@ -1,7 +1,7 @@
 use crate::ast::*;
 use crate::diag::{Diag, Span};
 use crate::limits::{MAX_POLICY_EXPANDED_DEPTH, MAX_POLICY_EXPANDED_NODES, MAX_POLICY_PATH_SEGMENTS};
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -55,7 +55,11 @@ impl TT {
             Ty::Ref(r) => format!("Ref<{r}>"),
             Ty::Null => "Null".into(),
         };
-        if self.nullable { format!("{s}?") } else { s }
+        if self.nullable {
+            format!("{s}?")
+        } else {
+            s
+        }
     }
 }
 
@@ -4761,7 +4765,7 @@ impl Ctx<'_> {
 
 #[cfg(test)]
 mod shared_identity_kind_tests {
-    use crate::{Form, load_str};
+    use crate::{load_str, Form};
 
     #[test]
     fn shared_identity_kind_follows_the_root_independent_of_declaration_order() {
@@ -4788,7 +4792,7 @@ mod shared_identity_kind_tests {
 
 #[cfg(test)]
 mod extension_access_duplicate_tests {
-    use crate::{Form, load_str};
+    use crate::{load_str, Form};
 
     // Ordinary neutral declarations retain one aggregate and one transition
     // access without depending on the historical compiler fixture.
@@ -4836,7 +4840,7 @@ resource GreenhouseLedger {
 
 #[cfg(test)]
 mod conditional_effect_input_diagnostic_tests {
-    use crate::{Form, load_str};
+    use crate::{load_str, Form};
 
     const SOURCE: &str = "
 resource Reader { fields { id: Id } }
@@ -4889,7 +4893,7 @@ resource Sample {
 
 #[cfg(test)]
 mod compose_patch_definition_tests {
-    use crate::{Form, load_str};
+    use crate::{load_str, Form};
 
     const PATCH: &str = r#"resource ComposeClerk { fields { id: Id } }
 actor ComposeClerk

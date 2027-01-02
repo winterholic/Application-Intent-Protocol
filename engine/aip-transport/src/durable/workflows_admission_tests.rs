@@ -337,12 +337,12 @@ async fn native_host_replans_failfast_before_remaining_admissions() {
     let poison_rows = f.rows(&poison).await;
     assert_eq!(poison_rows, vec![step("aFan", 0, "PENDING", None, false, false), step("zWait", 0, "PENDING", None, false, false)]);
     assert!(f.jobs(&poison).await.is_empty());
-    assert!(
-        f.db.query_one(&format!("SELECT next_check_at>clock_timestamp() FROM {}.aip_workflows WHERE run_id=$1::text::uuid", f.schema), &[&poison])
-            .await
-            .unwrap()
-            .get::<_, bool>(0)
-    );
+    assert!(f
+        .db
+        .query_one(&format!("SELECT next_check_at>clock_timestamp() FROM {}.aip_workflows WHERE run_id=$1::text::uuid", f.schema), &[&poison])
+        .await
+        .unwrap()
+        .get::<_, bool>(0));
     assert_eq!(f.rows(&healthy).await, vec![denied("aFirst", 0), skipped("bLater", 0), skipped("zWait", 0)]);
     f.db.execute(
         &format!("UPDATE {}.aip_jobs SET grant_data=$2 WHERE id=$1::text::uuid", f.schema),

@@ -1,9 +1,9 @@
 //! Opt-in REST aliases for existing public native operations. This module
 //! translates bounded HTTP input into the existing wire envelope; it does
 //! not authenticate, query, authorize, execute, or create a second engine.
-use serde::{Deserialize, Deserializer, Serialize, de};
-use serde_json::{Map, Value, json};
-use spike_v2_read::id_wire::{IdWire, id_cast, parse_typed_id};
+use serde::{de, Deserialize, Deserializer, Serialize};
+use serde_json::{json, Map, Value};
+use spike_v2_read::id_wire::{id_cast, parse_typed_id, IdWire};
 use std::collections::{BTreeMap, BTreeSet};
 
 const PREFIX: &str = "/rest";

@@ -50,7 +50,11 @@ pub fn reference_target(ty: &str) -> Option<&str> {
 }
 
 pub fn identity_kind(facts: &Value, resource: &str) -> &'static str {
-    if facts["resources"][resource]["idKind"] == "uuid" { "uuid" } else { "bigint" }
+    if facts["resources"][resource]["idKind"] == "uuid" {
+        "uuid"
+    } else {
+        "bigint"
+    }
 }
 pub fn reference_identity_kind(facts: &Value, ty: &str) -> &'static str {
     reference_target(ty).map_or("bigint", |r| identity_kind(facts, r))

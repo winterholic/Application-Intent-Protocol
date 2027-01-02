@@ -65,12 +65,12 @@ pub mod triggers;
 pub mod user_oauth_store;
 pub mod wire_codes;
 pub mod write_extension;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use spike_v2_read::backend::{RelationalWorkerWrite, RelationalWorkerWriteStart};
-use spike_v2_read::id_wire::{IdWire, emit_entity_id};
-use spike_v2_read::plan::{Caller, Reject, plan_read_with_wire};
+use spike_v2_read::id_wire::{emit_entity_id, IdWire};
+use spike_v2_read::plan::{plan_read_with_wire, Caller, Reject};
 use spike_v2_read::{execute, sqlgen};
-use spike_v3_write::{Knobs, apply_in_with_wire, checks_in, classify_write_error};
+use spike_v3_write::{apply_in_with_wire, checks_in, classify_write_error, Knobs};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -527,7 +527,11 @@ fn principal_key(actor: Option<i64>, wire: IdWire) -> String {
     let mut principal = actor.map_or_else(|| "anonymous".to_string(), |id| format!("actor:{id}"));
     // SEC-02: a receipt of one active tenant must never replay under another.
     principal.push_str(&tenancy::namespace());
-    if wire == IdWire::Legacy { principal } else { format!("{principal}:ids:{}", wire.label()) }
+    if wire == IdWire::Legacy {
+        principal
+    } else {
+        format!("{principal}:ids:{}", wire.label())
+    }
 }
 
 // 제어 문자는 DB text에 들어가지 못하거나(NUL) 로그·화면을 오염시키므로 key에서 받지 않는다.
@@ -539,10 +543,13 @@ fn managed_file_id<'a>(mount: &hosting::ManagedFileMount, target: &'a str) -> Re
     let path = target.split_once('?').map_or(target, |(path, _)| path);
     let rest = path.strip_prefix(&mount.prefix).ok_or(())?.strip_prefix('/').ok_or(())?;
     if rest.len() != 36
-        || !rest
-            .bytes()
-            .enumerate()
-            .all(|(index, byte)| if [8, 13, 18, 23].contains(&index) { byte == b'-' } else { byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase() })
+        || !rest.bytes().enumerate().all(|(index, byte)| {
+            if [8, 13, 18, 23].contains(&index) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()
+            }
+        })
     {
         return Err(());
     }
@@ -565,7 +572,7 @@ fn invisible_format(c: char) -> bool {
 /// its structural validators, never run a transaction, worker or authorization.
 /// This deliberately excludes the transport envelope and runtime preparation.
 pub fn public_write_preflight(facts: &Value, req: &Value, wire: IdWire) -> Result<Value, Reject> {
-    use spike_v3_write::{TargetSpec, apply_input, bundle_ops, bundle_plan_with_bound, compose_plan, exposed, keys, parse_target, refuse_internal};
+    use spike_v3_write::{apply_input, bundle_ops, bundle_plan_with_bound, compose_plan, exposed, keys, parse_target, refuse_internal, TargetSpec};
     let knobs = Knobs::default();
     let mut summary = if req.get("upsert").is_some() {
         let upsert = spike_v3_write::conflict::parse_public_upsert(facts, req)?;
@@ -696,7 +703,7 @@ async fn upsert_response(
     knobs: &Knobs,
     wire: IdWire,
 ) -> Result<Value, Reject> {
-    use spike_v3_write::conflict::{UpsertOutcome, upsert_in_with_knobs};
+    use spike_v3_write::conflict::{upsert_in_with_knobs, UpsertOutcome};
     let outcome = upsert_in_with_knobs(tx, facts, spec, candidate, update, caller, wire, knobs).await?;
     let tags = [spec.resource];
     let emit_all = |ids: Vec<spike_v2_read::id_wire::EntityId>| ids.into_iter().map(|id| emit_entity_id(id, wire)).collect::<Result<Vec<_>, _>>();
@@ -1250,7 +1257,11 @@ pub(crate) async fn resolve_tenant(
     }
     let context = tenancy::TenantContext { actor, tenant };
     // Naming the same tenant again (a path that resolved it early) is fine; a different one never replaces the first.
-    if tenancy::current().as_ref() == Some(&context) || tenancy::bind(context) { Ok(()) } else { Err("WIRE.INTERNAL") }
+    if tenancy::current().as_ref() == Some(&context) || tenancy::bind(context) {
+        Ok(())
+    } else {
+        Err("WIRE.INTERNAL")
+    }
 }
 
 /// Whether `actor` holds an active membership of `tenant` right now, answered by the adapter's own database. `Err` is a bounded
@@ -1285,7 +1296,11 @@ pub(crate) async fn tenant_is_member(
 /// relying on the fence alone to return empty answers. A request without an active tenant has nothing to re-check.
 pub(crate) async fn recheck_tenant(runtime: &server::Runtime, deadline: tokio::time::Instant) -> Result<(), &'static str> {
     let Some(context) = tenancy::current() else { return Ok(()) };
-    if tenant_is_member(runtime, &context.actor, &context.tenant, deadline).await? { Ok(()) } else { Err("WIRE.TENANT_FORBIDDEN") }
+    if tenant_is_member(runtime, &context.actor, &context.tenant, deadline).await? {
+        Ok(())
+    } else {
+        Err("WIRE.TENANT_FORBIDDEN")
+    }
 }
 
 /// The named actions of a data request, as the policies spell them: a read resource (`Note`) or aggregate (`Note.total`), a

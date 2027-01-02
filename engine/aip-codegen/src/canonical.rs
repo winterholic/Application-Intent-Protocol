@@ -20,7 +20,7 @@ use super::{
     optional_create_fields, report_fields, window_shape,
 };
 use crate::compatibility::Scope;
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use spike_v1_fixture::contract_metadata::IdWire;
 use spike_v1_fixture::sema::{list_type, record_type};
@@ -243,7 +243,11 @@ impl WireType {
             Base::Json => "unknown /* Json */".into(),
             Base::Other(name) => format!("unknown /* {name} */"),
         };
-        if self.nullable { format!("{t} | null") } else { t }
+        if self.nullable {
+            format!("{t} | null")
+        } else {
+            t
+        }
     }
 
     /// Python projection, or `None` for a type this generator cannot name (unknown resource, undeclared enum, `principal` without a

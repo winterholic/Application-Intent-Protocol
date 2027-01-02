@@ -150,11 +150,9 @@ async fn native_postgres_schedule_catches_up_bounded_slots_via_existing_service_
     assert!(final_keys.starts_with(&first));
     assert_eq!(final_keys.iter().collect::<std::collections::BTreeSet<_>>().len(), final_keys.len());
     assert!((3..=4).contains(&final_keys.len()), "{final_keys:?}");
-    assert!(
-        final_keys
-            .windows(2)
-            .all(|w| w[0].rsplit(':').next().unwrap().parse::<i64>().unwrap() < w[1].rsplit(':').next().unwrap().parse::<i64>().unwrap())
-    );
+    assert!(final_keys
+        .windows(2)
+        .all(|w| w[0].rsplit(':').next().unwrap().parse::<i64>().unwrap() < w[1].rsplit(':').next().unwrap().parse::<i64>().unwrap()));
     let counts =
         db.query_one(&format!("SELECT count(*),count(DISTINCT id),count(*) FILTER(WHERE state='QUEUED') FROM {schema}.aip_jobs"), &[]).await.unwrap();
     for i in 0..3 {

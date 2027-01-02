@@ -1,14 +1,14 @@
 //! Actual native REST aliases and their direct wire equivalents against a
 //! disposable PostgreSQL deployment, no worker or external app gateway.
-use serde_json::{Value, json};
-use spike_v1_fixture::{Form, load_str};
+use serde_json::{json, Value};
+use spike_v1_fixture::{load_str, Form};
 use spike_v2_read::{id_wire::IdWire, sqlgen};
 use spike_v6_transport::{
     admission::{PolicyScope, PolicyUnit, RatePolicy},
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     infrastructure::Infrastructure,
     rest_transport::RestRoute,
-    server::{DeploymentFence, ServerOptions, listen_with_infrastructure},
+    server::{listen_with_infrastructure, DeploymentFence, ServerOptions},
 };
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{
@@ -96,7 +96,11 @@ impl Authenticator for Auth {
                 )
                 .await
                 .map_err(|_| AuthError::Unavailable)?;
-            if row.is_some_and(|row| row.get::<_, bool>(0) && row.get::<_, i64>(1) == grant.min_iat) { Ok(()) } else { Err(AuthError::BadSignature) }
+            if row.is_some_and(|row| row.get::<_, bool>(0) && row.get::<_, i64>(1) == grant.min_iat) {
+                Ok(())
+            } else {
+                Err(AuthError::BadSignature)
+            }
         })
     }
 }
@@ -138,7 +142,11 @@ fn routes() -> Vec<RestRoute> {
     .unwrap()
 }
 fn id(wire: IdWire, n: i64) -> Value {
-    if wire == IdWire::SafeNumber { json!(n) } else { json!(n.to_string()) }
+    if wire == IdWire::SafeNumber {
+        json!(n)
+    } else {
+        json!(n.to_string())
+    }
 }
 fn assert_code(reply: &Reply, code: &str) {
     assert_eq!(reply.body["code"], code, "{:?} {}", reply.body, reply.status);

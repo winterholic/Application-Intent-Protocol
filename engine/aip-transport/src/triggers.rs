@@ -4,7 +4,7 @@
 //! The job then passes the same deployment fence, principal check, operation `allow` and capability
 //! limits as a job a user enqueued, so a trigger never widens what the server may execute.
 use hmac::{Hmac, Mac};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use spike_v2_read::id_wire::IdWire;
 use std::time::Duration;
@@ -374,7 +374,7 @@ pub fn verify(webhook: &Webhook, headers: &[(String, String)], body: &[u8], now_
 /// Like `verify`, also reporting which secret authenticated the request: 0 is the current secret, 1 and up the retired ones.
 /// The delivery identity never depends on the secret, so a provider that switches secrets mid-retry still dedupes.
 pub fn verify_keyed(webhook: &Webhook, headers: &[(String, String)], body: &[u8], now_unix: i64) -> Result<(String, usize), Rejection> {
-    use base64::{Engine, engine::general_purpose::STANDARD};
+    use base64::{engine::general_purpose::STANDARD, Engine};
     if body.len() > webhook.max_body_bytes || webhook.max_body_bytes > MAX_WEBHOOK_BODY {
         return Err(Rejection::Signature);
     }
@@ -475,7 +475,7 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 
 /// Standard Webhooks secrets are distributed as `whsec_<base64>`; other schemes use the raw value.
 pub fn decode_secret(signature: &Signature, raw: &str) -> Option<Vec<u8>> {
-    use base64::{Engine, engine::general_purpose::STANDARD};
+    use base64::{engine::general_purpose::STANDARD, Engine};
     match signature {
         Signature::StandardWebhooks { .. } => STANDARD.decode(raw.strip_prefix("whsec_")?).ok(),
         _ => Some(raw.as_bytes().to_vec()),
@@ -485,7 +485,7 @@ pub fn decode_secret(signature: &Signature, raw: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use base64::{Engine, engine::general_purpose::STANDARD};
+    use base64::{engine::general_purpose::STANDARD, Engine};
 
     fn webhook(signature: Signature) -> Webhook {
         Webhook {
