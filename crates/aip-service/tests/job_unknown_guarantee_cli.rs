@@ -436,7 +436,7 @@ async fn the_operator_sequence_settles_each_unknown_effect_explicitly_and_the_pl
     let id = fixture.failed_run("sequence", "WIRE.EFFECT_UNKNOWN", &[("http.crm:a", "PENDING", None), ("http.crm:b", "UNKNOWN", None)]).await;
     let epoch = fixture.job(&id).await.3;
 
-    let listed = fixture.effects(Effects::List { run: Some(id.clone()), limit: 50 }).await.unwrap();
+    let listed = fixture.effects(Effects::List { run: Some(id.clone()), limit: 50, lookup: false }).await.unwrap();
     let rows = listed["effects"].as_array().unwrap();
     assert_eq!(
         rows.iter()
@@ -734,7 +734,7 @@ async fn an_unknown_effect_is_not_resent_by_recovery_a_forced_redrive_or_a_resta
     assert_eq!(fixture.journal(&id).await, journal);
     assert_eq!(ended(&fixture, &id).await.0, "FAILED");
     assert_eq!(provider.count("POST"), 1);
-    assert_eq!(fixture.effects(Effects::List { run: Some(id.clone()), limit: 5 }).await.unwrap()["effects"][0]["state"], "UNKNOWN");
+    assert_eq!(fixture.effects(Effects::List { run: Some(id.clone()), limit: 5, lookup: false }).await.unwrap()["effects"][0]["state"], "UNKNOWN");
     server.shutdown().await.unwrap();
     task.abort();
 }
