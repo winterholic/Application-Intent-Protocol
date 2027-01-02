@@ -15,8 +15,7 @@ portable_node_tests=(
   product/tests/upgrade-drill.test.mjs
   product/tests/sdk-source/json-validation.test.ts
   product/tests/sdk-source/websocket.test.ts
-  spikes/spike-v5-sdk/sdk/cache.test.ts
-  spikes/spike-v5-sdk/sdk/lifetime.test.ts
+  product/tests/sdk-neutral-cache-policy.test.ts
   product/tests/fixtures/expr-apps/lib/results.test.mjs
   product/tests/fixtures/expr-apps/lib/evidence.test.mjs
   product/tests/fixtures/expr-apps/lib/unit-lifecycle.test.mjs
@@ -34,13 +33,13 @@ portable_node_tests=(
   tools/benchmark_kit/pilots/run-public-draft.test.mjs
   product/tests/declarations-contract-parity.test.mjs
   product/tests/session-lifecycle.test.mjs
-  spikes/spike-v6-transport/client/aggregate.test.ts
+  product/tests/sdk-neutral-aggregate-receipts.test.ts
   product/tests/sdk-source/grouped-report.test.ts
   product/tests/sdk-source/window.test.ts
   spikes/spike-v6-transport/client/hardening.test.ts
   product/tests/sdk-source/request-id.test.ts
   spikes/spike-v6-transport/client/session.test.ts
-  spikes/spike-v6-transport/client/job-cache.test.ts
+  product/tests/sdk-neutral-job-cache.test.ts
   spikes/spike-v6-transport/client/recovery.test.ts
   product/tests/sdk-source/read-sse-refusal.test.ts
   product/tests/sdk-source/query-websocket.test.ts
@@ -264,6 +263,7 @@ node --test \
   product/tests/postgres-paired-fixture-guard.test.mjs \
   product/tests/uuid-external.test.mjs \
   product/tests/ordinary-inspection-adoption-native.test.mjs \
+  product/tests/ordinary-policy-cache-dependency-native.test.mjs \
   product/tests/memoir-folder-rename.test.mjs \
   product/tests/sdk-package.test.mjs \
   product/tests/sdk-compatibility-catalog.test.mjs \

@@ -34,6 +34,20 @@ FORMAL_SDK_SOURCE_TESTS = (
 )
 
 
+NEUTRAL_CACHE_TESTS = (
+    "product/tests/sdk-neutral-cache-policy.test.ts",
+    "product/tests/sdk-neutral-aggregate-receipts.test.ts",
+    "product/tests/sdk-neutral-job-cache.test.ts",
+)
+HISTORICAL_CACHE_TESTS = (
+    "spikes/spike-v5-sdk/sdk/cache.test.ts",
+    "spikes/spike-v5-sdk/sdk/lifetime.test.ts",
+    "spikes/spike-v6-transport/client/aggregate.test.ts",
+    "spikes/spike-v6-transport/client/job-cache.test.ts",
+)
+POLICY_CACHE_NATIVE_TEST = "product/tests/ordinary-policy-cache-dependency-native.test.mjs"
+
+
 class RustLintGateTest(unittest.TestCase):
     def test_formal_sdk_source_regression_ownership(self):
         formal = ROOT / "product/tests/sdk-source"
@@ -48,6 +62,30 @@ class RustLintGateTest(unittest.TestCase):
                 self.assertEqual(legacy.read_text(),
                                  "// Historical test entrypoint; the formal product SDK owns the unchanged regression.\n"
                                  f'import "../../../product/tests/sdk-source/{name}";\n')
+
+    def test_cache_selector_ownership_preserves_historical_generated_fact_gate(self):
+        # The legacy Rust test still generates actual dependency/tag facts and invokes
+        # the historical Node cache and lifetime assertions inside that fixture.
+        for path in HISTORICAL_CACHE_TESTS:
+            self.assertTrue((ROOT / path).is_file(), path)
+        self.assertTrue((ROOT / "spikes/spike-v5-sdk/sdk/cache-fixture.json").is_file())
+        rust = (ROOT / "spikes/spike-v5-sdk/tests/v5_3_cache.rs").read_text()
+        self.assertIn("fn v5_3_cache_runtime()", rust)
+        self.assertIn('/sdk/cache-fixture.json', rust)
+        self.assertIn('.args(["--test", "cache.test.ts", "lifetime.test.ts"])', rust)
+        workflow = (ROOT / ".github/workflows/focused-recovery.yml").read_text()
+        node = next(line.split() for line in workflow.splitlines()
+                    if line.strip().startswith("node --test prototype/tests/read-decoder.test.mjs"))
+        self.assertEqual(node.count(NEUTRAL_CACHE_TESTS[0]), 1)
+        self.assertNotIn(HISTORICAL_CACHE_TESTS[0], node)
+        self.assertNotIn(POLICY_CACHE_NATIVE_TEST, node)
+        self.assertIn("cargo test --manifest-path spikes/spike-v5-sdk/Cargo.toml --locked --target-dir target", workflow)
+        preflight = (ROOT / "tools/verify-contract-preflight.sh").read_text().split()
+        for path in NEUTRAL_CACHE_TESTS[1:]:
+            self.assertEqual(preflight.count(path), 1, path)
+        for path in HISTORICAL_CACHE_TESTS[2:]:
+            self.assertNotIn(path, preflight)
+        self.assertNotIn(POLICY_CACHE_NATIVE_TEST, preflight)
 
     def run_gate(self, fail=(), locator_enabled=True, runtime_stop=True, through_sdk=False, fail_python="", rustc_version=None):
         with tempfile.TemporaryDirectory() as directory:
@@ -253,6 +291,13 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
         node_calls = [call for call in calls if call[0] == "node"]
         self.assertEqual(len(node_calls), 2, node_calls)
         self.assertIn("product/tests/sdk-package.test.mjs", node_calls[0])
+        for path in NEUTRAL_CACHE_TESTS:
+            self.assertEqual(node_calls[0].count(path), 1, path)
+        for path in HISTORICAL_CACHE_TESTS:
+            self.assertNotIn(path, node_calls[0])
+        self.assertEqual(node_calls[0].count(POLICY_CACHE_NATIVE_TEST), 1)
+        self.assertIn(["test", "--manifest-path", "spikes/spike-v5-sdk/Cargo.toml", "--locked",
+                       "--target-dir", "target", "--no-fail-fast"], calls)
         self.assertIn("product/tests/sdk-source/json-validation.test.ts", node_calls[0])
         self.assertNotIn("spikes/spike-v6-transport/client/json-validation.test.ts", node_calls[0])
         self.assertIn("prototype/tests/sdk-package.test.mjs", node_calls[0])
@@ -309,7 +354,11 @@ sys.exit(int(os.environ["{variable}"]))
                 self.assertIn("product/tests/sdk-source/websocket.test.ts", calls[0])
                 self.assertIn("test_data.py", calls[1])
                 self.assertIn("spikes/spike-v4-worker/tests/python_frame_limit.py", calls[2])
-                self.assertIn("spikes/spike-v6-transport/client/aggregate.test.ts", calls[0])
+                for path in NEUTRAL_CACHE_TESTS:
+                    self.assertEqual(calls[0].count(path), 1, path)
+                for path in HISTORICAL_CACHE_TESTS:
+                    self.assertNotIn(path, calls[0])
+                self.assertNotIn(POLICY_CACHE_NATIVE_TEST, calls[0])
                 self.assertIn("product/tests/sdk-source/request-id.test.ts", calls[0])
                 self.assertIn("product/tests/sdk-parity-wire.test.mjs", calls[0])
                 for name in FORMAL_SDK_SOURCE_TESTS:
