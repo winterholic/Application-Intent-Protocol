@@ -1,0 +1,11 @@
+# DATA-05 / existing SEC-07 reference admission and caller-literal owner provenance — actual native proof
+
+Canonical scope: DATA-05, SEC-01/02, existing bound-owner WP3 contract. No new public grammar, authority or reference semantics. Neutral Memo/Shelf and Note/Member fixtures, no named project dependence.
+
+Source candidates: DATA05 `a9641ff44deb2bb0e5882d9f4eb485d88ccd3902` and provenance final `ee9e4313e76ec04e425f9c402abd1c627ee42c0a`. Exact tested compound `d2cc2f0ddd349668bdc7fdd7d65362f089b19f8c` (tree `dc20b4e1fa90e8745e397e55db7ff3839a835925`), [GitHub Actions run 53300694026](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/53300694026) job165065683738. Actual owned PostgreSQL17.12, both native safe and decimal wires. Raw archive artifact18466099380 SHA-256 `bfd62286cc5d54e296d549aa0079299f2e18dfce22c3f8d2032d56b2084cf259`.
+
+- Test-only DATA05 baseline against original create implementation: actual0/2 expected failure, grantless readable target returned WIRE.FORBIDDEN while hidden/missing reference leaked WIRE.MISSING_TARGET; actual causal checks in both wires. Existing grant→caller owner→defaults→consent now precedes reference visibility and preserves original reference value and lock semantics.
+- Test-only SEC07 baseline with DATA05 fix: actual0/2 expected failure, computed/copied owner values passed bound-owner caller-literal gate in direct/nested compose and prior-created atomic references. Existing literal provenance rule now admits only original caller-literal fields; explicit correct same-grant owner, ordinary and unbound copied refs, replay/rollback controls preserved.
+- Final exact two native targets: **2/2 PASS**, no ignored/skip, actual scope includes grant/no grant, consent, hidden/missing/readable reference, owner mismatch/omission, normal default, same-key replay, conflict update, no unintended receipts/audit/rows. Actual owned schema residue check passed; CI disposable PG container cleanup completed.
+
+Independent source isolation: exact four source/test blobs match candidate; no dependency on failed D8b retry or shared Python tooling; local concurrent Saga changes affect no selected paths. Existing other ingress/provider/MySQL/live Worker/RC and full DATA-05 tenant/policy acceptance remain separate. No release claim.

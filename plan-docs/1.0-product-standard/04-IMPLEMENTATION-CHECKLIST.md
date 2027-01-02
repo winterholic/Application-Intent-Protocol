@@ -89,7 +89,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | DATA-02 | P0 | 관계 및 복합 조회 | 다단계 관계, 조건·정렬·페이지 조합의 일반 사례; 정책 가시성 유지 | SQL oracle 및 숨은 데이터 부정 대조 | IN_PROGRESS |
 | DATA-03 | P0 | 계산과 집계 | 조건부 집계, 계산 필드 및 그룹화의 대표 실제 요구 충족 | 값·null·overflow·권한·DB oracle | IN_PROGRESS |
 | DATA-04 | P0 | 내부 전용 create | 공개 create 없이 허용된 업무/extension에서 생성, 공개 경로 거부 | 각 applicable ingress/SDK/job/worker 경로 검증 | BASELINE_REVIEW |
-| DATA-05 | P0 | 참조 사용 정책 | 참조 가능성·읽기 가시성의 의미를 분리하거나 안전한 대안 확정 | 권한 변화, 비가시 대상, 다중 tenant 시험 | BASELINE_REVIEW |
+| DATA-05 | P0 | 참조 사용 정책 | 참조 가능성·읽기 가시성의 의미를 분리하거나 안전한 대안 확정 | 권한 변화, 비가시 대상, 다중 tenant 시험 | IN_PROGRESS |
 | DATA-06 | P0 | 복합 원자 쓰기 | bundle/compose/upsert의 typed 결과·잠금·멱등·실패 계약 | 동시성·rollback·실DB | IN_PROGRESS |
 | DATA-07 | P1 | 시간 및 검색 | 업무 timezone, 기간, 검색 언어·랭킹 등 선언 요구 | DST/경계·검색 oracle | BASELINE_REVIEW |
 | DATA-08 | P1 | bulk 처리 선택 | 원자와 부분 성공의 명시적 계약, 제한·오류·회복 | 실DB 혼합 성공·실패·재시도 | BASELINE_REVIEW |
@@ -202,7 +202,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
 | INT-01 | P0 | 공통 capability/provider | 비밀 참조·typed input/output·timeout·error·budget 분리 | 서로 다른 adapter 및 교체 시 계약 유지 | BASELINE_REVIEW |
-| INT-02 | P0 | HTTP 및 effect | 재시도·멱등·UNKNOWN 대사·취소의 공통 모델 | 실제 통제 provider 및 장애 회복 | BASELINE_REVIEW |
+| INT-02 | P0 | HTTP 및 effect | 재시도·멱등·UNKNOWN 대사·취소의 공통 모델 | 실제 통제 provider 및 장애 회복 | IN_PROGRESS |
 | INT-03 | P1 | 알림·결제 | 공통 SMTP/알림 및 결제 수명 계약，실제 provider 근거 | mock과 실환경 분리, 실패 및 중복 시험 | BASELINE_REVIEW |
 | INT-04 | P1 | broker·model·secret | 메시지/AI/비밀 provider 연결과 제한·비용·실패 의미 | 대표 실provider, 문서·설치 | BASELINE_REVIEW |
 | INT-05 | P2 | 추가 공급자 | 새 공급자를 core 수정 최소화로 추가하는 경계 | adapter conformance 및 비용 평가 | BASELINE_REVIEW |
