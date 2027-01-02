@@ -255,7 +255,8 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
         node_calls = [call for call in calls if call[0] == "node"]
         self.assertEqual(len(node_calls), 2, node_calls)
         self.assertIn("product/tests/sdk-package.test.mjs", node_calls[0])
-        self.assertIn("spikes/spike-v6-transport/client/json-validation.test.ts", node_calls[0])
+        self.assertIn("product/tests/sdk-source/json-validation.test.ts", node_calls[0])
+        self.assertNotIn("spikes/spike-v6-transport/client/json-validation.test.ts", node_calls[0])
         self.assertIn("prototype/tests/sdk-package.test.mjs", node_calls[0])
         # 문서 ```aip 예제 검사는 위에서 빌드한 target/debug/aip로 도는 Verify의 node 단계에 있어야 한다. 빠지면 예제가 낡아도 CI가 모른다.
         self.assertIn("product/tests/doc-aip-examples.test.mjs", node_calls[0])
