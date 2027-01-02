@@ -608,6 +608,12 @@ async fn resume(
                         aip_execution::Redrive::DeploymentChanged => {
                             return Err(error("WIRE.DEPLOYMENT_CHANGED", &format!("다른 배포에서 만든 보상 job이라 재처리할 수 없음; {waive}")));
                         }
+                        aip_execution::Redrive::UnresolvedEffect => {
+                            return Err(error(
+                                "WIRE.EFFECT_UNKNOWN",
+                                "보상 job에 결과를 모르는 효과가 남아 있음; 먼저 `jobs effects settle --run <보상 job>`",
+                            ));
+                        }
                     }
                     if !store.mark(tx, id, &row.step, &[row.state], CompState::Dispatched, None).await.map_err(|_| failed("단계 기록 실패"))? {
                         return Err(changed_under_us());
