@@ -289,6 +289,7 @@ node --test \
   product/tests/author-kit.test.mjs \
   product/tests/dev-fixture.test.mjs \
   product/tests/public-declarations-parity.test.mjs \
+  product/tests/public-declarations-neutral-sdk.test.mjs \
   product/tests/author-loop.test.mjs \
   product/tests/templates.test.mjs \
   product/tests/fresh-checkout.test.mjs \

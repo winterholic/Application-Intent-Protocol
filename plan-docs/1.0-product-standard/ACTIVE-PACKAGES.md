@@ -6,7 +6,7 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 
 | Package / owner | Product outcome and targeted standards | Durable source and ownership boundary |
 | --- | --- | --- |
-| FILTERED-REPORT / definition, read, SDK | Explicit selected ordinary scalar filters before grouped aggregate, row visibility and existing filter authority unchanged; DATA-02/03 | `55a1f3396aaf9741a38488364037807f2cecf46e` core and `87aed5d02c721a1e8b2fc675ff3ebf40fb86ea77` SDK. Compiler/read/codegen/SDK, actual combined native4/4+SDK2/2 and old728 byte parity verified on `53b16b7`; explicit public opt-in DSL founder decision pending, private source only; unopted behavior frozen. |
+| FILTERED-REPORT / definition, read, SDK | Explicit selected ordinary scalar filters before grouped aggregate, row visibility and existing filter authority unchanged; DATA-02/03 | `55a1f3396aaf9741a38488364037807f2cecf46e` core and `87aed5d02c721a1e8b2fc675ff3ebf40fb86ea77` SDK. Compiler/read/codegen/SDK, actual combined native4/4+SDK2/2 and old728 byte parity verified on `53b16b7`; founder explicitly approved opt-in syntax on 2027-01-02; exact current re-anchor under fresh linked verification, no activation yet; unopted behavior frozen. |
 | MULTIPART / native HTTP, files | Explicit opt-in bounded browser FormData to existing canonical file lifecycle; HTTP-05/FILE-01 | [Verified native multipart](evidence/PRODUCT-native-multipart-2027-01-02.md), candidate `57508acc`; same canonical size/policy/owner/quota/quarantine/replay. Synthetic trusted fixture distinct from supported Auto; no full streaming acceptance claim. |
 | AUTHOR-TOOLS / installed DX | Explicit local artifact option includes existing author-kit closure and examples for independent consumer, configured SDK name and original default packaging preserved | [Verified installed delivery](evidence/PRODUCT-installed-delivery-2027-01-02.md), candidate `e48727da`; actual independent relocated offline consumer. No registry publication. |
 | WORKER-STAGE / extension delivery | Fresh verified immutable bundle and prepared local Node lock closure staging/receipt for ESM dependency resolution without npm scripts/network | [Verified prepared Node staging](evidence/PRODUCT-installed-delivery-2027-01-02.md), exact unchanged source. Existing Auto native host separately NOT_PROVEN, no registry provenance claim. EXT-04 partial. |
@@ -15,7 +15,7 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 
 ## Most recent independent product slice
 
-[Verified stream input and compose discovery](evidence/PRODUCT-stream-compose-discovery-2027-01-02.md): valid Stream operation input and explicit local compose catalog reflect actual current generator. Existing default behavior unchanged. New reportFilter grammar decision remains separate.
+[Verified stream input and compose discovery](evidence/PRODUCT-stream-compose-discovery-2027-01-02.md): valid Stream operation input and explicit local compose catalog reflect actual current generator. Existing default behavior unchanged. Approved reportFilter grammar separate candidate under fresh verification.
 
 ## Developer test workflow
 
@@ -23,11 +23,15 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 
 ## Current grouped native proof
 
-[Current ordinary and expressiveness proof](evidence/PRODUCT-native-ordinary-expressiveness-2027-01-02.md): exact current main actual 55 business scenarios + 4 strict TS across four existing application domains, broader installed SDK/PostgreSQL 142/142 across 45 files. No claimed fixed 10-domain comparative or Worker/hosted RC. Pending SDK04 offline selection and realtime existing-policy correction remain separate private candidates.
+[Current ordinary and expressiveness proof](evidence/PRODUCT-native-ordinary-expressiveness-2027-01-02.md): exact current main actual 55 business scenarios + 4 strict TS across four existing application domains, broader installed SDK/PostgreSQL 142/142 across 45 files. No claimed fixed 10-domain comparative or Worker/hosted RC. SDK04 offline selection independently verified below; realtime existing-policy correction remains a private candidate.
 
 ## Existing operator-approved SDK coexistence
 
 [Verified local compatibility client selection](evidence/PRODUCT-compat-client-selection-2027-01-02.md) extracts exact existing TS/Python selections from an already supplied approved manifest, without copying private definition text or other pairs. Existing startup admission and DB preflight remain mandatory. Narrow extensions scope and both directions/wires verified; SDK-04 partial.
+
+## Neutral public declaration verification dependency retired
+
+[Verified independent metrology conservation](evidence/PRODUCT-neutral-public-declaration-conservation-2027-01-02.md) replaces the historical personal-project catalog fixture in the public declaration schema corpus with independently authored technical shapes and frozen required atoms, both wires. Other historical project gates remain unchanged until independent equivalent proof. CLEAN-02 partial.
 
 ## Coordination
 
