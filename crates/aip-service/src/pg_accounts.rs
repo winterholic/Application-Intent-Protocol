@@ -463,6 +463,9 @@ pub(crate) async fn build(inputs: Inputs<'_>, verifier: AuthenticatorImpl) -> Re
             .map_err(|_| error("ACCOUNTS_CONFIG", "accounts.mail의 복구 실패 한도가 올바르지 않음"))?;
     }
     let cookie_mode = config.session.mode == SessionMode::Cookie;
+    if cookie_mode {
+        store = store.with_cookie_sessions();
+    }
     let issuer = match (&config.signing_key_file, &config.kid) {
         (Some(file), Some(kid)) if !cookie_mode => {
             let pem = std::fs::read(file).map_err(|_| error("ACCOUNTS_CONFIG", "signing_key_file을 읽을 수 없음"))?;
@@ -532,19 +535,10 @@ pub(crate) async fn build(inputs: Inputs<'_>, verifier: AuthenticatorImpl) -> Re
     Ok(Built { authenticator: Arc::new(AccountsAuthenticator(runtime.clone())), runtime })
 }
 
-/// The refresh cookie is the only cookie read, and repeated cookies of that name are refused rather than picking a session.
+/// The session cookie (refresh cookie in token mode) is the only cookie read: exactly one cookie of that name, 64 lowercase hex characters.
+/// The transport parses the same cookie with the same function, so what it turns into a session bearer is what this provider would read.
 fn refresh_cookie(name: &str, header: Option<&str>) -> Option<String> {
-    let prefix = format!("{name}=");
-    let mut found = None;
-    for part in header?.split(';').map(str::trim) {
-        if let Some(value) = part.strip_prefix(&prefix) {
-            if found.is_some() || value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return None;
-            }
-            found = Some(value);
-        }
-    }
-    found.map(str::to_owned)
+    spike_v6_transport::session_cookie::cookie_token(name, header?).map(str::to_owned)
 }
 
 fn set_cookie(name: &str, path: &str, secure: bool, same_site: &str, token: &str, max_age: u32) -> String {
@@ -1355,13 +1349,29 @@ impl CredentialAuth for AccountsRuntime {
         self.cookie_mode.then_some(self.cookie.as_str())
     }
 
+    fn session_cookie_clear(&self) -> Option<String> {
+        self.cookie_mode.then(|| self.clear_cookie())
+    }
+
     fn handle<'a>(&'a self, request: AuthRequest<'a>) -> Future<'a, AuthReply> {
         Box::pin(async move {
             // The routes that act for a logged-in account take its bearer; in cookie mode the marked session cookie stands in for it.
-            let cookie_bearer = (self.cookie_mode && request.bearer.is_none() && request.session_marker)
+            let mailbox =
+                matches!(request.route, "/auth/email/verification" | "/auth/email/verify" | "/auth/password/verification" | "/auth/password");
+            let presented = (self.cookie_mode && mailbox && request.bearer.is_none() && request.session_marker)
                 .then(|| refresh_cookie(&self.cookie, request.cookie))
-                .flatten()
-                .map(|token| format!("{SESSION_BEARER}{token}"));
+                .flatten();
+            // A cookie that no longer names a live session (idle or absolute end, logout elsewhere, a password reset) must not lock its holder
+            // out of the routes that work without a session: the request is then the anonymous one, and the dead cookie is cleared.
+            let mut dead_cookie = false;
+            let mut cookie_bearer = None;
+            if let Some(token) = presented {
+                match self.verify_cookie_session(&token, true).await {
+                    Ok(_) => cookie_bearer = Some(format!("{SESSION_BEARER}{token}")),
+                    Err(TransportError::Unavailable) => return AuthReply::from(db(())),
+                    Err(_) => dead_cookie = true,
+                }
+            }
             let bearer = request.bearer.or(cookie_bearer.as_deref());
             let result = match request.route {
                 "/auth/check-email" => self.check_email(&request.body).await,
@@ -1376,7 +1386,11 @@ impl CredentialAuth for AccountsRuntime {
                 "/auth/password" => self.change_password(bearer, &request.body).await,
                 _ => Err(Fail::Status(404, "WIRE.NOT_FOUND", "unknown_route")),
             };
-            result.unwrap_or_else(AuthReply::from)
+            let mut reply = result.unwrap_or_else(AuthReply::from);
+            if dead_cookie && reply.set_cookie.is_none() {
+                reply.set_cookie = Some(self.clear_cookie());
+            }
+            reply
         })
     }
 }

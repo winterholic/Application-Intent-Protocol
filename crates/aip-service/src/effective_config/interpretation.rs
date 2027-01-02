@@ -375,7 +375,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     dflt("accounts.session.refresh_idle_secs", "604800").text("at least 60; not above refresh_absolute_secs"),
     dflt("accounts.session.refresh_absolute_secs", "2592000").text("at least refresh_idle_secs, at most 365 days"),
     section("accounts.session.cookie"),
-    dflt("accounts.session.cookie.name", "\"refresh_token\"").text("default aip_session in cookie mode; ASCII letters, digits, _ and -"),
+    dflt("accounts.session.cookie.name", "\"refresh_token\"").text("default __Host-aip_session in cookie mode (aip_session when secure is off); ASCII letters, digits, _ and -"),
     dflt("accounts.session.cookie.path", "\"/auth\"").text("default / in cookie mode, where nothing else is accepted; starts with /, no control characters, ; or space"),
     dflt("accounts.session.cookie.secure", "true")
         .text("false is accepted only together with insecure_loopback_test")

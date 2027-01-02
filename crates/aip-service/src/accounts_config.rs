@@ -184,7 +184,8 @@ pub enum SessionMode {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CookieConfig {
-    /// Default `refresh_token` in `token` mode, `aip_session` in `cookie` mode.
+    /// Default `refresh_token` in `token` mode. In `cookie` mode `__Host-aip_session`, whose prefix makes a browser accept the cookie only
+    /// with `Secure`, `Path=/` and no `Domain` (so a sibling subdomain cannot plant or replace it); `aip_session` when `secure` is off.
     #[serde(default, deserialize_with = "given")]
     pub name: Option<String>,
     /// Default `/auth` (the refresh cookie is only sent to the credential routes) in `token` mode. A `cookie`-mode session cookie is
@@ -211,6 +212,7 @@ impl CookieConfig {
     pub fn name(&self, mode: SessionMode) -> &str {
         self.name.as_deref().unwrap_or(match mode {
             SessionMode::Token => "refresh_token",
+            SessionMode::Cookie if self.secure => "__Host-aip_session",
             SessionMode::Cookie => "aip_session",
         })
     }
@@ -618,7 +620,7 @@ mod tests {
         assert_eq!(config.session.mode, SessionMode::Cookie);
         assert_eq!(checked.policy, SessionPolicy::default());
         let (name, path) = (config.session.cookie.name(config.session.mode), config.session.cookie.path(config.session.mode));
-        assert_eq!((name, path), ("aip_session", "/"));
+        assert_eq!((name, path), ("__Host-aip_session", "/"));
         assert_eq!((config.session.cookie.secure, config.session.cookie.same_site.as_str()), (true, "Lax"));
         // Partial override inside cookie mode: idle and absolute lifetimes, cookie name and SameSite.
         let config = cookie(json!({"session": {"mode": "cookie", "refresh_idle_secs": 3600, "refresh_absolute_secs": 7200,
@@ -627,6 +629,9 @@ mod tests {
         let checked = config.check().unwrap();
         assert_eq!(checked.policy, SessionPolicy { idle_secs: 3600, absolute_secs: 7200 });
         assert_eq!((config.session.cookie.name(config.session.mode), config.session.cookie.same_site.as_str()), ("sid", "Strict"));
+        // Without `Secure` (a loopback test) the `__Host-` prefix would make browsers drop the cookie, so the plain name stays.
+        let loopback = cookie(json!({"session": {"mode": "cookie", "cookie": {"secure": false, "insecure_loopback_test": true}}})).unwrap();
+        assert_eq!(loopback.session.cookie.name(loopback.session.mode), "aip_session");
         // Nothing that belongs to access tokens is accepted, and the cookie is sent to every path.
         for extra in [
             json!({"session": {"mode": "cookie"}, "signing_key_file": "k.pem"}),

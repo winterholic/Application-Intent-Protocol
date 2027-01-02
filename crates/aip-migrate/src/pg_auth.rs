@@ -32,7 +32,7 @@ fn digest(value: &str) -> Vec<u8> {
     Sha256::digest(value.as_bytes()).to_vec()
 }
 
-/// 244 random bits from two random UUIDs, ASCII hex only.
+/// 244 random bits (two UUIDv4, 122 random bits each), ASCII hex only, 64 characters.
 fn random_hex() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
@@ -224,6 +224,9 @@ pub struct PgAuthStore {
     /// Wrong recovery answers an account accepts in `recovery_window_secs`, however often its code is reissued.
     recovery_max_failures: i32,
     recovery_window_secs: i64,
+    /// Server-session cookie deployment: the session's token is stored under its own digest domain, so the same value is never a refresh token
+    /// (after a switch back to token mode, or presented to `/auth/reissue`), and a refresh token is never a session cookie.
+    cookie_sessions: bool,
 }
 
 impl PgAuthStore {
@@ -241,7 +244,19 @@ impl PgAuthStore {
             max_attempts,
             recovery_max_failures: 10,
             recovery_window_secs: 3600,
+            cookie_sessions: false,
         })
+    }
+
+    /// Stores and looks up session tokens as server-session cookies (`accounts.session.mode = "cookie"`), see `cookie_sessions`.
+    pub fn with_cookie_sessions(mut self) -> Self {
+        self.cookie_sessions = true;
+        self
+    }
+
+    /// The digest a session token is stored under: plain for a refresh token, domain separated for a server-session cookie.
+    fn token_digest(&self, token: &str) -> Vec<u8> {
+        if self.cookie_sessions { digest(&format!("aip-session-cookie:{token}")) } else { digest(token) }
     }
 
     /// The cumulative limit of wrong recovery answers per account and window. Reissuing a code does not reset it.
@@ -403,7 +418,7 @@ impl PgAuthStore {
                     self.t("aip_auth_refresh_tokens"),
                     self.t("aip_auth_sessions")
                 ),
-                &[&digest(&token), &i64::from(self.policy.idle_secs), &family, &subject],
+                &[&self.token_digest(&token), &i64::from(self.policy.idle_secs), &family, &subject],
             )
             .await
             .map_err(dberr)?;
@@ -531,7 +546,7 @@ impl PgAuthStore {
                     self.t("aip_auth_refresh_tokens"),
                     self.t("aip_auth_sessions")
                 ),
-                &[&digest(token), &idle, &slide_after_secs],
+                &[&self.token_digest(token), &idle, &slide_after_secs],
             )
             .await
             .map_err(dberr)?;
@@ -552,7 +567,7 @@ impl PgAuthStore {
                         self.t("aip_auth_refresh_tokens"),
                         self.t("aip_auth_sessions")
                     ),
-                    &[&digest(token), &idle],
+                    &[&self.token_digest(token), &idle],
                 )
                 .await
                 .map_err(dberr)?;
@@ -569,7 +584,10 @@ impl PgAuthStore {
             return Ok(false);
         }
         let family = db
-            .query_opt(&format!("SELECT family::text FROM {} WHERE token_hash = $1", self.t("aip_auth_refresh_tokens")), &[&digest(presented)])
+            .query_opt(
+                &format!("SELECT family::text FROM {} WHERE token_hash = $1", self.t("aip_auth_refresh_tokens")),
+                &[&self.token_digest(presented)],
+            )
             .await
             .map_err(dberr)?;
         match family {
