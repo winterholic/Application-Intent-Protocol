@@ -338,10 +338,12 @@ impl Store {
         hint_ms: Option<i64>,
         policy: crate::job_backoff::BackoffPolicy,
     ) -> Result<Option<&'static str>, Error> {
-        if policy == crate::job_backoff::BackoffPolicy::default() {
-            // No jitter: the policy's wait is its worst case, so the larger of the two is either unchanged or the hint itself.
-            let raised = hint_ms.filter(|hint| after_ms.is_none() && *hint > policy.wait_cap_ms(lease.attempt)).map(|hint| hint.min(3_600_000));
-            return self.retry_after_state(client, lease, error, after_ms.or(raised)).await;
+        // Preserve the legacy default path when the provider has no positive wait
+        // preference, or an explicit worker retryLater takes precedence. A
+        // positive provider hint must use the same locked deadline-fit check
+        // as a configured policy, even when it does not raise the ordinary wait.
+        if policy == crate::job_backoff::BackoffPolicy::default() && (after_ms.is_some() || !hint_ms.is_some_and(|hint| hint > 0)) {
+            return self.retry_after_state(client, lease, error, after_ms).await;
         }
         let timing = policy.retry_timing_with_hint(lease.attempt, after_ms, hint_ms)?;
         let table = self.table();
