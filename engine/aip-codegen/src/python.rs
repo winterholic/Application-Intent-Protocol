@@ -6,7 +6,11 @@ use std::fmt::Write;
 /// A union that is evaluated when the module loads (type aliases, functional TypedDict fields). `A | B` between classes needs Python 3.10,
 /// `Union[A, B]` and `Optional[A]` work on 3.9. Unions inside annotations stay `A | B`: `from __future__ import annotations` keeps those unevaluated.
 fn union(members: &[String]) -> String {
-    if members.len() == 1 { members[0].clone() } else { format!("Union[{}]", members.join(", ")) }
+    if members.len() == 1 {
+        members[0].clone()
+    } else {
+        format!("Union[{}]", members.join(", "))
+    }
 }
 
 pub(super) fn snake(name: &str) -> String {
@@ -132,7 +136,11 @@ fn py_name(raw: &str) -> String {
 }
 
 fn optional(py: String, nullable: bool) -> String {
-    if nullable && !py.starts_with("Optional[") { format!("Optional[{py}]") } else { py }
+    if nullable && !py.starts_with("Optional[") {
+        format!("Optional[{py}]")
+    } else {
+        py
+    }
 }
 
 /// The type a read returns for `name` of `res`: a plain field, a reference id or an aggregate, null-able when a policy can hide it.

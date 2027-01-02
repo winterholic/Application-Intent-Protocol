@@ -1,9 +1,9 @@
 //! Server-owned reporting planner and opt-in request adapter.
 //! Counts only readable rows, unlike the existing explicitly public scalar count.
-use super::{Caller, Dialect, FilterContext, Plan, Reject, compile_filters, deps_of, estimate, internal, keys, out_ty, rej};
+use super::{compile_filters, deps_of, estimate, internal, keys, out_ty, rej, Caller, Dialect, FilterContext, Plan, Reject};
 use crate::id_wire::IdWire;
-use crate::sqlgen::{Ctx, Env, column};
-use serde_json::{Map, Value, json};
+use crate::sqlgen::{column, Ctx, Env};
+use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 
 const MAX_DIMENSIONS: usize = 3;
@@ -346,16 +346,16 @@ resource Metric {
         encrypted["resources"]["Metric"]["fields"]["status"]["encrypted"] = json!({"lookup":"eq"});
         for wire in [IdWire::DecimalString, IdWire::SafeNumber] {
             assert!(plan_read_in(Dialect::Postgres, &full, &query, &caller, wire).is_ok());
-            for (facts, expected) in [
-                (&hidden, "WIRE.FIELD_NOT_EXPOSED"),
-                (&guarded, "WIRE.FIELD_NOT_EXPOSED"),
-                (&encrypted, "WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE"),
-            ] {
-                assert_eq!(facts["resources"]["Metric"]["exposeRead"]["report"]["filter"], full["resources"]["Metric"]["exposeRead"]["report"]["filter"]);
+            for (facts, expected) in
+                [(&hidden, "WIRE.FIELD_NOT_EXPOSED"), (&guarded, "WIRE.FIELD_NOT_EXPOSED"), (&encrypted, "WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE")]
+            {
+                assert_eq!(
+                    facts["resources"]["Metric"]["exposeRead"]["report"]["filter"],
+                    full["resources"]["Metric"]["exposeRead"]["report"]["filter"]
+                );
                 assert_eq!(facts["resources"]["Metric"]["exposeRead"]["filter"], full["resources"]["Metric"]["exposeRead"]["filter"]);
                 assert_eq!(plan_read_in(Dialect::Postgres, facts, &query, &caller, wire).err().unwrap().code, expected);
             }
         }
     }
-
 }

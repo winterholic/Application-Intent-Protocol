@@ -4963,7 +4963,7 @@ resource Journal {
 
 #[cfg(test)]
 mod filtered_report_definition_tests {
-    use crate::{Form, load_str};
+    use crate::{load_str, Form};
     const SOURCE: &str = r#"resource Reporter { fields { id: Id } }
 actor Reporter
 resource Metric {

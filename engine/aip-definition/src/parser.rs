@@ -1,12 +1,16 @@
 use crate::ast::*;
 use crate::diag::{Diag, Span};
-use crate::lexer::{Tok, Token, lex};
-use crate::limits::{MAX_AST_DEPTH, MAX_EXPR_NODES, MAX_EXPRESSION_DEPTH};
+use crate::lexer::{lex, Tok, Token};
+use crate::limits::{MAX_AST_DEPTH, MAX_EXPRESSION_DEPTH, MAX_EXPR_NODES};
 use std::collections::BTreeSet;
 
 /// 블록 안 같은 키를 두 번 쓰면 거부한다. 뒤 값이 앞 값을 조용히 덮어쓰지 않게 한다(F09).
 fn once(seen: &mut BTreeSet<String>, key: &str, sp: Span, what: &str) -> Result<(), Diag> {
-    if seen.insert(key.to_string()) { Ok(()) } else { Err(Diag::new("DEF.DUPLICATE", format!("{what} 안 `{key}` 중복"), sp)) }
+    if seen.insert(key.to_string()) {
+        Ok(())
+    } else {
+        Err(Diag::new("DEF.DUPLICATE", format!("{what} 안 `{key}` 중복"), sp))
+    }
 }
 
 pub struct Parser {
@@ -156,7 +160,11 @@ impl Parser {
         Err(Diag::new("DEF.PARSE_EXPECTED", format!("{what} 필요, `{}` 발견", self.peek().show()), self.span()))
     }
     fn expect_sym(&mut self, s: &str) -> R<()> {
-        if self.eat_sym(s) { Ok(()) } else { self.err(&format!("`{s}`")) }
+        if self.eat_sym(s) {
+            Ok(())
+        } else {
+            self.err(&format!("`{s}`"))
+        }
     }
     fn expect_kw(&mut self, kw: &str) -> R<()> {
         if self.is_kw(kw) {
@@ -167,7 +175,11 @@ impl Parser {
         }
     }
     pub fn expect_eof(&mut self) -> R<()> {
-        if *self.peek() == Tok::Eof { Ok(()) } else { self.err("입력 끝") }
+        if *self.peek() == Tok::Eof {
+            Ok(())
+        } else {
+            self.err("입력 끝")
+        }
     }
     fn ident(&mut self) -> R<String> {
         match self.peek().clone() {
