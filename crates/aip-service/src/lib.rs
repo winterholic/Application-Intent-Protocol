@@ -114,6 +114,13 @@ pub enum Command {
         #[arg(long)]
         config: PathBuf,
     },
+    /// Compare the redacted static effective settings of two local service configurations.
+    ConfigDiff {
+        #[arg(long)]
+        before: PathBuf,
+        #[arg(long)]
+        after: PathBuf,
+    },
     /// Compare two local definitions using normalized execution facts and SDK fingerprints
     Diff {
         file: PathBuf,
@@ -2982,6 +2989,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             Ok(definition_catalog(&facts, wire))
         }
         Command::RestOpenapi { file, config } => rest_openapi::generate(&file, &config),
+        Command::ConfigDiff { before, after } => effective_config::diff(&before, &after),
         Command::CompatPlan { old, new, wire, scope, allow_read, allow_resource_read, allow_write, allow_write_extension, allow_job, out } => {
             compat_plan(CompatRequest {
                 old: &old,
