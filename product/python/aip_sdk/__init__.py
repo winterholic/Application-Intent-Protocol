@@ -23,7 +23,7 @@ import warnings
 from typing import Any, Callable, Generator, Iterator, Literal, Mapping, NoReturn, Optional, Protocol, Sequence, TypedDict, Union, cast
 
 __all__ = [
-    "connect", "Client", "AipError", "ExtensionRejected", "WriteUnsettled", "ScopeConflict", "extension_rejection", "validate_operation_output", "PROTOCOL",
+    "connect", "Client", "AipError", "ExtensionRejected", "RuleRefused", "WriteUnsettled", "ScopeConflict", "extension_rejection", "rule_refusal", "validate_operation_output", "PROTOCOL",
     "SDK_IDENTITY", "created", "AipProtocolWarning", "connect_compatibility_reads", "CompatibilityReadClient", "connect_compatibility", "CompatibilityClient",
     "ReadWebSocketAdapter", "ReadWebSocketFactory", "EventReconnectPolicy", "EventResumeError",
     "OperationStream", "AsyncOperationStream", "validate_declarations", "DECLARATIONS_VERSION",
@@ -121,6 +121,14 @@ class ExtensionRejected(AipError):
         super().__init__("WIRE.EXTENSION_REJECTED", message, request_id, retry, app_code)
 
 
+class RuleRefused(AipError):
+    """A rule the definition declares (`require ... else NAME`) refused the call (WIRE.RULE_REFUSED). Nothing was written.
+    `app_code` is the declared error name and `str(error)` its declared text; both are constants of the definition."""
+
+    def __init__(self, app_code: str, message: str, request_id: Optional[str] = None, retry: Optional[str] = None):
+        super().__init__("WIRE.RULE_REFUSED", message, request_id, retry, app_code)
+
+
 class WriteUnsettled(AipError):
     """The write may or may not have committed. Retry with `client.retry_pending()` or the same key."""
 
@@ -145,12 +153,9 @@ _BUSINESS_TEXT_DENIED = re.compile(
 )
 
 
-def extension_rejection(result: Any) -> Optional[ExtensionRejected]:
-    """The business refusal in the failure result of `write_extension()` (or `apply()`), or None for any other result.
-
-    `/apply` rejections come back as result dicts, so `if (rejected := extension_rejection(result)): ... rejected.app_code`
-    is how a caller reads the code and the text an extension gave with `ctx.reject`."""
-    if not isinstance(result, dict) or result.get("ok") is not False or result.get("code") != "WIRE.EXTENSION_REJECTED":
+def _business_refusal(result: Any, code: str) -> Optional[tuple[str, str, Optional[str], Optional[str]]]:
+    """The validated `(appCode, msg, request id, retry)` of a failure result with this business code, or None."""
+    if not isinstance(result, dict) or result.get("ok") is not False or result.get("code") != code:
         return None
     app_code, text = result.get("appCode"), result.get("msg")
     if not isinstance(app_code, str) or not _BUSINESS_CODE.fullmatch(app_code):
@@ -159,7 +164,26 @@ def extension_rejection(result: Any) -> Optional[ExtensionRejected]:
         return None
     body_id = result.get("requestId")
     safe_id = body_id if isinstance(body_id, str) and _SAFE_REQUEST_ID.fullmatch(body_id) else None
-    return ExtensionRejected(app_code, text, _request_id(result) or safe_id, _retry(result))
+    return app_code, text, _request_id(result) or safe_id, _retry(result)
+
+
+def extension_rejection(result: Any) -> Optional[ExtensionRejected]:
+    """The business refusal in the failure result of `write_extension()` (or `apply()`), or None for any other result.
+
+    `/apply` rejections come back as result dicts, so `if (rejected := extension_rejection(result)): ... rejected.app_code`
+    is how a caller reads the code and the text an extension gave with `ctx.reject`."""
+    found = _business_refusal(result, "WIRE.EXTENSION_REJECTED")
+    return None if found is None else ExtensionRejected(*found)
+
+
+def rule_refusal(result: Any) -> Optional[RuleRefused]:
+    """The declared refusal in the failure result of `apply()`, `bundle()`, `compose()` or `create()`, or None for any other result.
+
+    A definition that says `require cond else NAME` answers a call that fails the condition with `WIRE.RULE_REFUSED`, the declared
+    `appCode` and the declared text: `if (refused := rule_refusal(result)): ... refused.app_code`. An operation call (`operation()`)
+    raises the same `RuleRefused` instead of returning it."""
+    found = _business_refusal(result, "WIRE.RULE_REFUSED")
+    return None if found is None else RuleRefused(*found)
 
 
 JobState = Literal["QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"]
@@ -1388,6 +1412,11 @@ class Client:
 
     def _checked(self, response: Any, expect_contract: bool, *, fingerprint: Any = ...) -> dict[str, Any]:
         if isinstance(response, dict) and response.get("ok") is False and isinstance(response.get("code"), str):
+            if response["code"] == "WIRE.RULE_REFUSED":
+                refusal = rule_refusal(response)
+                if refusal is not None:
+                    raise refusal
+                raise AipError(response["code"], None, _request_id(response), _retry(response))
             if response["code"] == "WIRE.EXTENSION_REJECTED":
                 rejection = extension_rejection(response)
                 if rejection is not None:

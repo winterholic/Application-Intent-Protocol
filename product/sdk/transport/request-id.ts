@@ -59,10 +59,27 @@ export function failure(code: string, message: string, response?: unknown): Requ
   // Never turn arbitrary worker diagnostics or unrelated error messages into appCode.
   const appCode = ownData(response, "appCode");
   const text = ownData(response, "msg");
-  const business = code === "WIRE.EXTENSION_REJECTED" && ownData(response, "ok") === false && ownData(response, "code") === code &&
+  const business = (code === "WIRE.EXTENSION_REJECTED" || code === "WIRE.RULE_REFUSED") && ownData(response, "ok") === false && ownData(response, "code") === code &&
     typeof appCode === "string" && /^[A-Z][A-Z0-9_]{0,47}$/.exec(appCode)?.[0] === appCode &&
     typeof text === "string" && text.trim().length > 0 && [...text].length <= 200 &&
     !/[\p{Cc}\uD800-\uDFFF\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E007F}]/u.test(text);
   return Object.assign(new Error(business ? text : message), { code }, requestIdField(response),
     retry === undefined ? {} : { retry }, business ? { appCode } : {});
+}
+
+export type RuleRefusal = { readonly code: "WIRE.RULE_REFUSED"; readonly appCode: string; readonly message: string; readonly requestId?: string; readonly retry?: RetryGuidance };
+
+/**
+ * The declared refusal in a failure result of `apply`, `bundle`, `compose`, `upsert` or a job enqueue, or `undefined` for any other result.
+ * A definition that says `require cond else NAME` answers a call that fails the condition with `WIRE.RULE_REFUSED`, the declared
+ * `appCode` and the declared text (`message`); nothing was written. An operation call throws the same facts (`error.appCode`) instead.
+ */
+export function ruleRefusal(result: unknown): RuleRefusal | undefined {
+  if (ownData(result, "ok") !== false || ownData(result, "code") !== "WIRE.RULE_REFUSED") return undefined;
+  const appCode = ownData(result, "appCode"), text = ownData(result, "msg");
+  if (typeof appCode !== "string" || !/^[A-Z][A-Z0-9_]{0,47}$/.test(appCode)) return undefined;
+  if (typeof text !== "string" || text.trim().length === 0 || [...text].length > 200 ||
+    /[\p{Cc}\uD800-\uDFFF\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E007F}]/u.test(text)) return undefined;
+  const retry = retryOf(result), requestId = requestIdOf(result);
+  return { code: "WIRE.RULE_REFUSED", appCode, message: text, ...(requestId === undefined ? {} : { requestId }), ...(retry === undefined ? {} : { retry }) };
 }

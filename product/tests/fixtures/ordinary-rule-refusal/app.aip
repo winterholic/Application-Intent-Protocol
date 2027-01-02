@@ -1,0 +1,70 @@
+// BIZ-03: one predicate, three uses. `ready` decides which listings a caller sees, whether a lot may ship and whether a quote or a
+// reservation is accepted. Changing the predicate in this one place changes all three together.
+actor Member
+error NOT_READY "Lot is not ready to ship"
+error NO_CREDIT "Not enough credit"
+predicate ready(l: Int) = l >= 60
+resource Member {
+  fields { id: Id; credit: Int(0..1000) }
+  rows read when id = actor
+}
+resource Listing {
+  fields { id: Id; score: Int(0..1000) }
+  rows read when ready(score)
+  expose read { select id, score; filter id.eq; sort id; budget { rows 20; depth 1; deadline 1s; cost 100 } }
+}
+resource Lot {
+  fields { id: Id; owner: Member; level: Int(0..1000); shipped: Bool }
+  rows read when owner = actor
+  expose read { select id, level, shipped; filter id.eq; sort id; budget { rows 20; depth 1; deadline 1s; cost 100 } }
+  transition ship {
+    allow owner = actor
+    from shipped = false
+    require ready(level) else NOT_READY
+    to shipped = true
+  }
+  expose apply ship { target id; bulk maxRows 1 }
+  transition dispatch {
+    allow owner = actor
+    from shipped = false
+    require ready(level) else NOT_READY
+    to shipped = true
+  }
+  expose apply dispatch { target id; bulk maxRows 1; internal }
+  extension write shipVia {
+    input { lot: Lot.Id }
+    output { code: Text(0..64) }
+    access Lot.ship
+    effect db
+    deadline 3s
+    implementation "r.shipVia"
+  }
+}
+operation read quote {
+  input { level: Int(0..1000) }
+  output { ok: Bool }
+  allow actor.credit > 0
+  require ready(input.level) else NOT_READY
+  effect none
+  deadline 2s
+  implementation "r.quote"
+}
+operation job reserve {
+  input { level: Int(0..1000) }
+  output { ok: Bool }
+  allow actor.credit > 0
+  require ready(input.level) else NOT_READY
+  require input.level < 1000 else NO_CREDIT
+  effect none
+  deadline 5s
+  implementation "r.reserve"
+}
+operation job dispatchLot {
+  input { lot: Lot.Id }
+  output { ok: Bool }
+  allow actor != null
+  access Lot.dispatch
+  effect managed
+  deadline 20s
+  implementation "r.dispatchLot"
+}
