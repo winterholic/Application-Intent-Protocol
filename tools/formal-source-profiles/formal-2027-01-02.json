@@ -1,0 +1,74 @@
+{
+  "format": "aip-build-source-profile-delta/1",
+  "id": "formal-2027-01-02",
+  "base": "legacy-v1",
+  "baseSeals": {
+    "required": {
+      "count": 400,
+      "sha256": "b275552cc423481867634e6ac5769481adc031a825d74c5f82fd557131051030"
+    },
+    "optionalAuthor": {
+      "count": 12,
+      "sha256": "cc5bd019d9a7bae59f03fe6c75ece410a87adbd6939ab28a351f3e4d562b32f3"
+    },
+    "historical": {
+      "count": 112,
+      "sha256": "58b0c221835eb0116aa7e3a4140fc40903246773ca397fded5c32e49cf3bb7a2"
+    }
+  },
+  "add": {
+    "required": [
+      "crates/aip-execution/src/workflow_when.rs",
+      "crates/aip-migrate/src/pg_auth.rs",
+      "crates/aip-service/src/accounts_cli.rs",
+      "crates/aip-service/src/accounts_config.rs",
+      "crates/aip-service/src/accounts_limit.rs",
+      "crates/aip-service/src/effective_config/interpretation.rs",
+      "crates/aip-service/src/effective_config/interpretation/tests.rs",
+      "crates/aip-service/src/pg_accounts.rs",
+      "crates/aip-service/src/worker_author_output.rs",
+      "engine/aip-codegen/src/refusal_sidecar.rs",
+      "engine/aip-codegen/src/worker_author.rs",
+      "engine/aip-definition/src/branch_effect.rs",
+      "engine/aip-definition/src/branch_step.rs",
+      "engine/aip-definition/src/default_values.rs",
+      "engine/aip-definition/src/preset.rs",
+      "engine/aip-definition/src/refusal.rs",
+      "engine/aip-read/src/plan/operation_requires.rs",
+      "engine/aip-transport/src/durable/workflows_when_tests.rs",
+      "engine/aip-transport/src/rule_refusal.rs",
+      "engine/aip-transport/src/session_cookie.rs",
+      "engine/aip-write/src/defaults.rs",
+      "engine/aip-write/src/effect_guard.rs",
+      "engine/aip-write/src/refusal.rs",
+      "product/sdk/transport/accounts.ts"
+    ],
+    "optionalAuthor": [],
+    "historical": []
+  },
+  "remove": {
+    "required": [],
+    "optionalAuthor": [],
+    "historical": []
+  },
+  "seals": {
+    "required": {
+      "count": 424,
+      "sha256": "db3389e8109a208e8d9413fc1a54671b8b731698c3ac1884ed0003b4eea165f3"
+    },
+    "optionalAuthor": {
+      "count": 12,
+      "sha256": "cc5bd019d9a7bae59f03fe6c75ece410a87adbd6939ab28a351f3e4d562b32f3"
+    },
+    "historical": {
+      "count": 112,
+      "sha256": "58b0c221835eb0116aa7e3a4140fc40903246773ca397fded5c32e49cf3bb7a2"
+    }
+  },
+  "verifiedExample": {
+    "sourceCommit": "dfe616f4b93ad22f67bd92b2f73926df4c214720",
+    "sourceTree": "4623cacc62b2f7e81c0e031b49026434a6de51a8",
+    "manifestSha256": "5751ff37692b6bdd0ba66188aa817ca6c3aeb3917781d3c5c0aae725cab973ec",
+    "fullRows": 548
+  }
+}
