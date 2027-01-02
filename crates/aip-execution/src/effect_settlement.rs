@@ -112,20 +112,24 @@ fn validate_document(value: &Value, field: &'static str) -> Result<(), SettleErr
     Ok(())
 }
 
-/// Bounds of the operator's own input; shared by the PostgreSQL and MySQL ledgers.
-pub fn validate(request: &Settlement<'_>) -> Result<(), SettleError> {
-    let operator_ok = !request.operator.trim().is_empty()
-        && request.operator.chars().count() <= MAX_OPERATOR_CHARS
-        && request.operator.chars().all(|c| !c.is_control());
+/// The operator's declared name and the evidence text, with the bounds every operator write shares (the settlement ledger and the
+/// compensation commands). `reason` is checked only when given; a command that requires one passes it.
+pub fn validate_operator_reason(operator: &str, reason: Option<&str>) -> Result<(), SettleError> {
+    let operator_ok = !operator.trim().is_empty() && operator.chars().count() <= MAX_OPERATOR_CHARS && operator.chars().all(|c| !c.is_control());
     if !operator_ok {
         return Err(SettleError::Invalid("operator"));
     }
-    if request.reason.trim().is_empty()
-        || request.reason.chars().count() > MAX_REASON_CHARS
-        || request.reason.chars().any(|c| c.is_control() && c != '\n')
+    if let Some(reason) = reason
+        && (reason.trim().is_empty() || reason.chars().count() > MAX_REASON_CHARS || reason.chars().any(|c| c.is_control() && c != '\n'))
     {
         return Err(SettleError::Invalid("reason"));
     }
+    Ok(())
+}
+
+/// Bounds of the operator's own input; shared by the PostgreSQL and MySQL ledgers.
+pub fn validate(request: &Settlement<'_>) -> Result<(), SettleError> {
+    validate_operator_reason(request.operator, Some(request.reason))?;
     match request.outcome {
         Outcome::Applied => {
             if !request.status.is_some_and(|status| (100..=599).contains(&status)) {

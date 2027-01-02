@@ -114,6 +114,8 @@ pub(crate) async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> 
         Jobs::Effects { command } => effects(config, command).await,
         Jobs::Retry { id } => retry(config, id).await,
         Jobs::List { state, operation, limit } => list(config, state, operation, limit).await,
+        // Saga compensation has no MySQL twin yet (the catalog refuses the declaration there).
+        Jobs::Compensation { .. } => Err(error("COMPENSATION_UNAVAILABLE", "MySQL 배포에는 saga 보상이 없음")),
     }
 }
 

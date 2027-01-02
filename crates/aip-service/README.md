@@ -41,4 +41,4 @@ HTTP listener는 loopback에서 TLS reverse proxy 뒤에 둔다. 제품은 개�
 
 ### 운영 job 조회의 판정 경계
 
-`aip service jobs list`의 `unsettledEffects`는 페이지에 속한 job을 한 번에 조회한다. `redrivable`은 보존된 FAILED 입력·grant 외에 현재 배포 digest와 미확정 효과 부재도 확인한 조회 시점의 판정이다. 이후 상태가 바뀔 수 있으므로 `jobs retry`의 잠금과 재검사를 대체하지 않는다. 조회 실패는 `JOBS_FAILED`, 변경 명령의 불확정 결과는 `JOBS_UNSETTLED`로 구분한다. MySQL 8.4에서도 같은 목록과 판정 계약을 제공한다. MariaDB 서비스 운영 명령 지원까지 의미하지 않는다.
+`aip service jobs list`의 `unsettledEffects`는 페이지에 속한 job을 한 번에 조회한다. `redrivable`은 보존된 FAILED 입력·grant 외에 현재 배포 digest와 미확정 효과 부재도 확인한 조회 시점의 판정이다. 이후 상태가 바뀔 수 있으므로 `jobs retry`의 잠금과 재검사를 대체하지 않는다. 조회 실패는 `JOBS_FAILED`, 변경 명령의 불확정 결과는 `JOBS_UNSETTLED`로 구분한다. MySQL 8.4에서도 같은 목록과 판정 계약을 제공한다. `aip service jobs compensation list|show|resume|waive`(PostgreSQL 전용, `compensation_cli.rs`)는 실패한 workflow의 멈춘 보상을 다루며, 조회 실패는 `COMPENSATION_COMMAND_FAILED`, 쓰기의 불확정 결과는 `COMPENSATION_UNSETTLED`다. 자세한 동작은 `product/OPERATIONS.md`. MariaDB 서비스 운영 명령 지원까지 의미하지 않는다.

@@ -3,6 +3,7 @@ mod adapter;
 mod author_output;
 mod brokers;
 mod compat_inspect;
+mod compensation_cli;
 mod config_json;
 mod delegation;
 mod deployed;
@@ -27,6 +28,7 @@ mod user_oauth_config;
 mod worker_author_output;
 use adapter::Adapter;
 use clap::{Subcommand, ValueEnum};
+pub use compensation_cli::Compensation;
 #[cfg(test)]
 use diagnostics::redact_json_reason;
 use diagnostics::{check_report, definition_rejected, error, error_with_reason, finish, json_error, output_error, report, server_start_error};
@@ -854,6 +856,11 @@ pub enum Jobs {
     Effects {
         #[command(subcommand)]
         command: Effects,
+    },
+    /// Inspect and resume the undo (saga compensation) of a workflow that ended without success (audited, operator-only)
+    Compensation {
+        #[command(subcommand)]
+        command: Compensation,
     },
 }
 
@@ -3352,6 +3359,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
         #[cfg(feature = "mysql")]
         Command::Jobs { config, command } if mysql_selected(&config)? => mysql_effects::jobs(configuration_for_runtime(&config)?, command).await,
         Command::Jobs { config, command: Jobs::Effects { command } } => job_effects(configuration(&config)?, command).await,
+        Command::Jobs { config, command: Jobs::Compensation { command } } => compensation_cli::run(configuration(&config)?, command).await,
         Command::Jobs { config, command } => jobs(configuration(&config)?, command).await,
         Command::Audit { config, command } => audit(configuration(&config)?, command).await,
         Command::Delegation { config, command } => delegation::run(configuration(&config)?, command).await,
@@ -3730,7 +3738,7 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                 }
                 json!({"ok":true,"jobs":out})
             }
-            Jobs::Effects { .. } => return Err(error("JOBS_FAILED", "effects 명령은 별도 경로로 처리됨")),
+            Jobs::Effects { .. } | Jobs::Compensation { .. } => return Err(error("JOBS_FAILED", "effects·compensation 명령은 별도 경로로 처리됨")),
             Jobs::Retry { id } => {
                 // Separate caller validation from database failures. A failed
                 // row lock or redrive statement is not an invalid UUID.
@@ -3948,8 +3956,12 @@ async fn job_effects(config: Config, command: Effects) -> Result<Value, Value> {
                 )
                 .await
                 .map_err(settle_error)?;
-                json!({"ok":true,"settlementId":settled.id,"runId":run,"effectKey":args.key,"outcome":outcome.label(),"priorState":settled.prior_state,
-                       "next":format!("aip service jobs retry --id {run} (nothing was resent)")})
+                let mut printed = json!({"ok":true,"settlementId":settled.id,"runId":run,"effectKey":args.key,"outcome":outcome.label(),"priorState":settled.prior_state,
+                       "next":format!("aip service jobs retry --id {run} (nothing was resent)")});
+                if let Some(workflow) = compensation_owner(&tx, &schema, &run).await {
+                    printed["nextCompensation"] = json!(format!("aip service jobs compensation resume --id {workflow}"));
+                }
+                printed
             }
         };
         tx.commit().await.map_err(|_| {
@@ -3975,6 +3987,20 @@ async fn job_effects(config: Config, command: Effects) -> Result<Value, Value> {
         observe_effect_lookups(&config, &mut result).await;
     }
     Ok(result)
+}
+
+/// The workflow run whose undo (saga compensation) involves this job, as its compensating child or as the forward child of an
+/// unknown step; `None` when the deployment has no compensation table or the job is not part of one. Advice only.
+async fn compensation_owner(tx: &tokio_postgres::Transaction<'_>, schema: &str, job: &str) -> Option<String> {
+    let table = format!("{schema}.{}", aip_execution::workflow_compensate::TABLE);
+    let present: bool = tx.query_one("SELECT to_regclass($1) IS NOT NULL", &[&table]).await.ok()?.try_get(0).ok()?;
+    if !present {
+        return None;
+    }
+    tx.query_opt(&format!("SELECT run_id::text FROM {table} WHERE job_id=$1::text::uuid OR step_job_id=$1::text::uuid LIMIT 1"), &[&job])
+        .await
+        .ok()?
+        .and_then(|row| row.try_get(0).ok())
 }
 
 /// Per-effect observations only. Do not return the provider body, evidence,

@@ -142,8 +142,8 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 `class` outcome, `retry` check-first
 
-- 원인: A write extension failed (or its commit was refused) after it had written to MongoDB or Redis, and at least one of those external writes could not be undone. The relational transaction is rolled back; the named steps may still be in place and the saga log (`saga_transaction_log`, status `failed`) says which.
-- 수정: Read the saga log of the call, undo the named steps by hand or retry the compensation, then send the request again. Never retry blind: the external effect may already exist.
+- 원인: A compensation could not be completed. Either a write extension failed (or its commit was refused) after it had written to MongoDB or Redis and at least one of those external writes could not be undone (the relational transaction is rolled back; the named steps may still be in place and the saga log `saga_transaction_log`, status `failed`, says which), or a workflow's compensation step failed: `run.compensation` of `/jobs/status` reports `HALTED` with this code, the workflow's own state and error are unchanged, and the undo stops at that step until an operator acts.
+- 수정: For an extension write, read the saga log of the call, undo the named steps by hand or retry the compensation, then send the request again. For a workflow, an operator reads `aip service jobs compensation show --id <run>` and then runs `resume` (redrives the same compensating job) or `waive` (records that the undo was handled by hand); do not submit the workflow again to undo it. Never retry blind: the external effect may already exist.
 
 ### `WIRE.CONFLICT`
 

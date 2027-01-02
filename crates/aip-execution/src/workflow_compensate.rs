@@ -723,6 +723,9 @@ impl Store {
             .await?;
         if changed == 1 {
             self.wake(client, run_id).await?;
+            // Waiving the last open row leaves nothing due, so no sweep would ever look at the run again: give the parent its
+            // normal result window back here (a no-op while any row still has work).
+            self.finalize(client, run_id).await?;
         }
         Ok(changed == 1)
     }
@@ -755,10 +758,97 @@ impl Store {
             .await?;
         if changed == 1 {
             self.wake(client, run_id).await?;
+            // `NotApplied` on the last open row ends the undo without any due row: see `waive`.
+            self.finalize(client, run_id).await?;
         }
         Ok(changed == 1)
     }
 
+    /// Runs that still have undo work (a row that is neither finished nor waiting for the run to end), oldest activity first.
+    /// For the operator listing; `limit` bounds the page.
+    pub async fn open_runs(&self, client: &impl GenericClient, limit: i64) -> Result<Vec<String>, Error> {
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT run_id::text FROM {} WHERE state IN ('PENDING','DISPATCHED','FAILED','UNKNOWN','STEP_UNKNOWN') \
+                     GROUP BY run_id ORDER BY min(updated_at),run_id LIMIT $1",
+                    self.table()
+                ),
+                &[&limit],
+            )
+            .await?;
+        rows.iter().map(|row| Ok(row.try_get(0)?)).collect()
+    }
+
+    /// Locks the run's workflow row (waits for a sweeper that holds it) and returns what an operator command needs to know about
+    /// it: the workflow operation, its terminal state, the owner, when it was accepted, and whether its grant and input are
+    /// still retained. `None` when the run is not a workflow.
+    pub async fn lock_run(&self, client: &impl GenericClient, run_id: &str) -> Result<Option<LockedRun>, Error> {
+        self.run_row(client, run_id, " FOR UPDATE OF w").await
+    }
+
+    /// The same facts without the lock, for the read-only operator commands.
+    pub async fn run_info(&self, client: &impl GenericClient, run_id: &str) -> Result<Option<LockedRun>, Error> {
+        self.run_row(client, run_id, "").await
+    }
+
+    async fn run_row(&self, client: &impl GenericClient, run_id: &str, lock: &str) -> Result<Option<LockedRun>, Error> {
+        let id = parse_id(run_id)?;
+        let row = client
+            .query_opt(
+                &format!(
+                    "SELECT w.operation,w.state,j.owner,j.created_at::text, \
+                       jsonb_typeof(j.grant_data)='object' AND j.grant_data<>'{{}}'::jsonb \
+                     FROM {s}.aip_workflows w JOIN {jobs} j ON j.id=w.run_id WHERE w.run_id=$1{lock}",
+                    s = self.schema,
+                    jobs = self.jobs()
+                ),
+                &[&id],
+            )
+            .await?;
+        row.map(|row| {
+            Ok(LockedRun {
+                operation: row.try_get(0)?,
+                state: row.try_get(1)?,
+                owner: row.try_get(2)?,
+                created_at: row.try_get(3)?,
+                payload_live: row.try_get(4)?,
+            })
+        })
+        .transpose()
+    }
+
+    /// A head row that failed before its job existed (the operation was gone, the payload window had ended) goes back to
+    /// `PENDING` so the sweeper dispatches it. Refused for a row that already has a child job: that child is redriven, never
+    /// replaced, so one step never has two compensating jobs.
+    pub async fn retry_dispatch(&self, client: &impl GenericClient, run_id: &str, step: &str) -> Result<bool, Error> {
+        let id = parse_id(run_id)?;
+        let changed = client
+            .execute(
+                &format!(
+                    "UPDATE {} SET state='PENDING',error=NULL,hold=NULL,due_at=clock_timestamp(),updated_at=clock_timestamp() \
+                     WHERE run_id=$1 AND step=$2 AND state='FAILED' AND job_id IS NULL",
+                    self.table()
+                ),
+                &[&id, &step],
+            )
+            .await?;
+        Ok(changed == 1)
+    }
+}
+
+/// The workflow row an operator command holds while it acts on one run's compensation.
+#[derive(Clone, Debug)]
+pub struct LockedRun {
+    pub operation: String,
+    /// The workflow's terminal state (`ACTIVE` while it still runs).
+    pub state: String,
+    pub owner: String,
+    pub created_at: String,
+    pub payload_live: bool,
+}
+
+impl Store {
     /// The `compensation` section of one run's status, for its owner only; `None` when the run has no compensation rows.
     pub async fn status(&self, client: &impl GenericClient, run_id: &str, owner: &str) -> Result<Option<Value>, Error> {
         let id = parse_id(run_id)?;

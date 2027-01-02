@@ -420,6 +420,71 @@ async fn operator_primitives_settle_waive_and_hold_only_what_they_may() {
 }
 
 #[tokio::test]
+async fn settling_or_waiving_the_last_open_row_restores_the_result_window_without_any_sweep() {
+    let db = Db::new().await;
+    let comp = db.comp();
+    let expiry_is_null = |run: String| {
+        let db = &db;
+        async move {
+            db.text(&format!("SELECT (result_expires_at IS NULL)::text FROM {}.aip_jobs WHERE id='{run}'::uuid", db.schema)).await.as_deref()
+                == Some("true")
+        }
+    };
+    // Waive: reserve is the only row with work (charge failed, ship succeeded and nothing else ran).
+    let waived = db.wf().start(&db.client, start("w"), &spec()).await.unwrap().id;
+    fail_run(&db, &waived, &[inst("reserve", State::Succeeded, Some(json!({}))), inst("charge", State::Failed, None)], &BTreeSet::new()).await;
+    assert!(expiry_is_null(waived.clone()).await);
+    assert!(comp.dispatched(&db.client, &waived, "reserve", &uuid_for("w-undo")).await.unwrap());
+    comp.mark(&db.client, &waived, "reserve", &[CompState::Dispatched], CompState::Failed, Some("WIRE.JOB_FAILED")).await.unwrap();
+    assert!(expiry_is_null(waived.clone()).await, "a failed undo keeps the payload");
+    assert!(comp.waive(&db.client, &waived, "reserve", "ops", "by hand").await.unwrap());
+    assert!(!expiry_is_null(waived.clone()).await, "nothing is due after the last waive, so the waive itself gives the window back");
+
+    // NotApplied on the last unknown step ends the undo the same way.
+    let settled = db.wf().start(&db.client, start("s"), &spec()).await.unwrap().id;
+    fail_run(&db, &settled, &[inst("reserve", State::Unknown, None), inst("charge", State::Failed, None)], &BTreeSet::new()).await;
+    assert!(expiry_is_null(settled.clone()).await);
+    assert!(comp.resolve_step_unknown(&db.client, &settled, "reserve", &StepResolution::NotApplied, "ops", "n").await.unwrap());
+    assert!(!expiry_is_null(settled.clone()).await);
+
+    // While another row still has work the window stays closed.
+    let open = db.wf().start(&db.client, start("o"), &spec()).await.unwrap().id;
+    fail_run(&db, &open, &[inst("reserve", State::Succeeded, Some(json!({}))), inst("charge", State::Unknown, None)], &BTreeSet::new()).await;
+    assert!(comp.waive(&db.client, &open, "charge", "ops", "by hand").await.unwrap());
+    assert!(expiry_is_null(open).await, "reserve is still to be undone");
+}
+
+#[tokio::test]
+async fn the_operator_reads_open_runs_without_a_lock_and_a_row_that_never_got_a_job_is_dispatched_again() {
+    let db = Db::new().await;
+    let comp = db.comp();
+    let idle = db.wf().start(&db.client, start("i"), &spec()).await.unwrap().id;
+    let busy = db.wf().start(&db.client, start("b"), &spec()).await.unwrap().id;
+    let quiet = db.wf().start(&db.client, start("q"), &spec()).await.unwrap().id;
+    // A running workflow has only armed rows: it is not an undo yet.
+    assert!(comp.open_runs(&db.client, 10).await.unwrap().is_empty());
+    assert_eq!(comp.run_info(&db.client, &idle).await.unwrap().unwrap().state, "ACTIVE");
+    fail_run(&db, &busy, &[inst("reserve", State::Succeeded, Some(json!({})))], &BTreeSet::new()).await;
+    fail_run(&db, &quiet, &[inst("reserve", State::Failed, None)], &BTreeSet::new()).await;
+    assert_eq!(comp.open_runs(&db.client, 10).await.unwrap(), [busy.clone()], "finished and skipped-only runs are not open");
+    assert!(comp.open_runs(&db.client, 0).await.unwrap().is_empty());
+    let info = comp.lock_run(&db.client, &busy).await.unwrap().unwrap();
+    assert_eq!((info.operation.as_str(), info.state.as_str(), info.owner.as_str(), info.payload_live), ("placeOrder", "FAILED", "owner-1", true));
+    assert!(comp.lock_run(&db.client, &uuid_for("missing")).await.unwrap().is_none());
+
+    // A row that failed before its job existed goes back to PENDING; one that has a job never does.
+    comp.mark(&db.client, &busy, "reserve", &[CompState::Pending], CompState::Failed, Some("WIRE.NOT_EXPOSED")).await.unwrap();
+    assert!(comp.retry_dispatch(&db.client, &busy, "reserve").await.unwrap());
+    let row = comp.rows(&db.client, &busy).await.unwrap().into_iter().find(|row| row.step == "reserve").unwrap();
+    assert_eq!((row.state, row.error), (CompState::Pending, None));
+    assert!(comp.lock_due_run(&db.client).await.unwrap().is_some_and(|due| due.run_id == busy));
+    assert!(!comp.retry_dispatch(&db.client, &busy, "reserve").await.unwrap(), "only a FAILED row");
+    assert!(comp.dispatched(&db.client, &busy, "reserve", &uuid_for("undo")).await.unwrap());
+    comp.mark(&db.client, &busy, "reserve", &[CompState::Dispatched], CompState::Failed, Some("WIRE.JOB_FAILED")).await.unwrap();
+    assert!(!comp.retry_dispatch(&db.client, &busy, "reserve").await.unwrap(), "a row with a job is redriven, never replaced");
+}
+
+#[tokio::test]
 async fn status_is_the_owners_and_only_after_the_run_has_ended() {
     let db = Db::new().await;
     let run = db.wf().start(&db.client, start("st"), &spec()).await.unwrap().id;
