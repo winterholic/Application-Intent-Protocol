@@ -14,6 +14,7 @@ mod python;
 pub mod refusal_sidecar;
 pub mod window_sidecar;
 pub mod write_sidecar;
+pub mod worker_author;
 pub use python::contract_module_python;
 
 // The output guard consumes these same generated headers; keep them in one
