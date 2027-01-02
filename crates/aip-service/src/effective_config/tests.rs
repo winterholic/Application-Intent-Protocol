@@ -132,7 +132,7 @@ fn explicit_job_backoff_reports_only_selected_timing_with_partial_provenance() {
     let old=&effective["jobPolicy"]["overrides"][0];
     assert!(old.get("backoff").is_none());
     let selected=&effective["jobPolicy"]["overrides"][1]["backoff"];
-    assert_eq!(selected,json!({
+    assert_eq!(selected,&json!({
         "initial_ms":{"value":200,"source":"explicit"},
         "max_ms":{"value":30000,"source":"default"},
         "multiplier":{"value":2,"source":"default"},
