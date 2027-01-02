@@ -211,12 +211,10 @@ async fn retry(config: Config, id: String) -> Result<Value, Value> {
                 .await
                 .map_err(|_| failed("배포 정의 조회 실패"))?;
             let deployment = deployment.filter(|value| !value.is_empty()).ok_or_else(|| failed("배포 정의 조회 실패"))?;
-            let locked: Option<String> = tx.exec_first(
-                format!("SELECT id FROM `{schema}`.`aip_jobs` WHERE id=? FOR UPDATE"), (canonical.as_str(),)
+            let operation: Option<String> = tx.exec_first(
+                format!("SELECT operation FROM `{schema}`.`aip_jobs` WHERE id=? FOR UPDATE"), (canonical.as_str(),)
             ).await.map_err(|_| failed("job 잠금 실패"))?;
-            if locked.is_none() {
-                return Err(error("JOB_NOT_FOUND", "job이 없음"));
-            }
+            let Some(operation) = operation else { return Err(error("JOB_NOT_FOUND", "job이 없음")); };
             let unsettled: Option<String> = tx.exec_first(
                 format!("SELECT e.effect_key FROM `{schema}`.`aip_effects` e JOIN `{schema}`.`aip_jobs` j ON j.id=e.run_id WHERE e.run_id=? AND {} LIMIT 1 FOR UPDATE",
                     spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT),
@@ -225,7 +223,9 @@ async fn retry(config: Config, id: String) -> Result<Value, Value> {
             if unsettled.is_some() {
                 return Err(error("WIRE.EFFECT_UNKNOWN", "결과를 모르는 외부 효과가 있어 재처리하지 않음; provider에서 결과를 확인해야 함"));
             }
-            match store.redrive_in_transaction(&mut tx, &canonical, &deployment).await.map_err(|_| failed("job 재처리 실패"))? {
+            let policies = crate::triggers::build_job_backoffs(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
+            let policy = policies.get(&operation).copied().unwrap_or_default();
+            match store.redrive_in_transaction_with_backoff(&mut tx, &canonical, &deployment, policy).await.map_err(|_| failed("job 재처리 실패"))? {
                 aip_execution::Redrive::Queued => Ok(json!({"ok":true,"id":id,"state":"QUEUED"})),
                 aip_execution::Redrive::NotFound => Err(error("JOB_NOT_FOUND", "job이 없음")),
                 aip_execution::Redrive::NotFailed => Err(error("JOB_NOT_FAILED", "FAILED 상태의 job만 재처리할 수 있음")),
