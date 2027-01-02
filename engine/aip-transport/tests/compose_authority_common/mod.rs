@@ -20,7 +20,7 @@ use tokio::{
 };
 
 const SOURCE: &str = r#"
-resource Member { fields { id: Id } rows read when actor != null }
+resource Member { fields { id: Id } rows read when actor != null expose create { fields id; allow actor != null } }
 actor Member
 resource Zone { fields { id: Id } rows read when actor != null }
 resource Ticket {
@@ -32,7 +32,12 @@ resource Ticket {
   expose apply close { target id; bulk maxRows 5 }
   transition reassign { from true; allow actor != null; to owner = assigned }
   transition restricted { from true; allow owner = actor; to touches = touches + 1 }
-  expose compose { bulk maxRows 5; sameScope zone; selfRow owner by zone; transitions touch, close, reassign, restricted }
+  expose compose { bulk maxRows 5; sameScope zone; selfRow owner by zone; transitions touch, close, reassign, restricted; create Note from owner,zone }
+}
+resource Note {
+  fields { id: Id; owner: Member; zone: Zone; label: Text(1..80) }
+  rows read when actor != null
+  expose create { allow actor != null; fields owner,zone,label }
 }
 resource Shelf { fields { id: Id; visible: Bool } rows read when actor != null and visible = true }
 resource Memo {
@@ -170,7 +175,7 @@ impl Harness<'_> {
     }
     async fn snapshot(&self) -> String {
         self.db
-            .query_one(&format!("SELECT jsonb_build_array((SELECT jsonb_agg(jsonb_build_array(id,owner_id,touches,closed) ORDER BY id) FROM {0}.ticket),(SELECT jsonb_agg(jsonb_build_array(id,owner_id,shelf_id,label,reviewed) ORDER BY id) FROM {0}.memo))::text", self.schema), &[])
+            .query_one(&format!("SELECT jsonb_build_array((SELECT jsonb_agg(jsonb_build_array(id,owner_id,touches,closed) ORDER BY id) FROM {0}.ticket),(SELECT jsonb_agg(jsonb_build_array(id,owner_id,shelf_id,label,reviewed) ORDER BY id) FROM {0}.memo),(SELECT jsonb_agg(jsonb_build_array(id,owner_id,zone_id,label) ORDER BY id) FROM {0}.note),(SELECT jsonb_agg(id ORDER BY id) FROM {0}.member))::text", self.schema), &[])
             .await
             .unwrap()
             .get(0)
@@ -518,6 +523,59 @@ pub async fn run(wire: IdWire, wire_name: &str) {
         assert_eq!(h.snapshot().await, before);
         h.attributed(&key, create_grant, 1).await;
     }
+    // Separate SEC-07 provenance audit. Existing source/earlier-created values
+    // still work for ordinary and unbound delegated writes. An operator-bound
+    // create, however, demands an original request literal, not a copied Ref
+    // later converted into Src::Lit. Record both negative observations before
+    // asserting so an unfixed baseline can demonstrate both independent paths.
+    let note_grant = provenance_grant(&db, &tables, "2", "Note").await;
+    for (subject, label) in [(None, "copy-ordinary"), (Some("2"), "copy-unbound")] {
+        let result = h.apply(label, subject, copied_note(wire, false, label)).await;
+        assert_eq!(result["ok"], true, "{label}: {result}");
+        assert_eq!(db.query_one(&format!("SELECT owner_id FROM {schema}.note WHERE label=$1"), &[&label]).await.unwrap().get::<_, i64>(0), 2);
+    }
+    delegation::bind_owner(&db, &tables, &facts, "Note", delegation::CREATE_OPERATION, "owner", false).await.unwrap();
+    let mut outcomes = Vec::new();
+    for (nested, label) in [(false, "copy-bound-direct"), (true, "copy-bound-nested")] {
+        outcomes.push(provenance_observation(&h, label, "2", copied_note(wire, nested, label)).await);
+    }
+    let literal = json!({"atomic":[{"create":"Note","values":{"owner":entity(wire,2),"zone":entity(wire,1),"label":"copy-literal"}}]});
+    let result = h.apply("copy-literal", Some("2"), literal).await;
+    assert_eq!(result["ok"], true, "{result}");
+    h.attributed("copy-literal", note_grant, 1).await;
+    let result = h.apply("copy-bound-ordinary", None, copied_note(wire, true, "copy-bound-ordinary")).await;
+    assert_eq!(result["ok"], true, "{result}");
+
+    consent_gate::require(&db, &consent, "Memo", delegation::CREATE_OPERATION, "processing", None, true).await.unwrap();
+    let member_grant = provenance_grant(&db, &tables, "4", "Member").await;
+    let memo_grant = provenance_grant(&db, &tables, "4", "Memo").await;
+    outcomes.push(provenance_observation(&h, "created-bound", "4", created_owner(wire, 4, "created-bound")).await);
+    // Prove the same grant can use the explicit literal once its target
+    // exists. The unfixed baseline may have inserted it in the observed
+    // negative request; the corrected path must have rolled that INSERT back.
+    if !db.query_one(&format!("SELECT EXISTS(SELECT 1 FROM {schema}.member WHERE id=4)"), &[]).await.unwrap().get::<_, bool>(0) {
+        let result = h.apply("member4-control", None, json!({"atomic":[{"create":"Member","values":{"id":entity(wire,4)}}]})).await;
+        assert_eq!(result["ok"], true, "{result}");
+    }
+    let result = h.apply("created-literal", Some("4"), memo_request(wire, false, 1, Some(4), "created-literal")).await;
+    assert_eq!(result["ok"], true, "{result}");
+    let row = db.query_one(&format!("SELECT actor_id,subject_id,delegation_id FROM {infra}.aip_audit WHERE request_key='created-literal'"), &[]).await.unwrap();
+    assert_eq!((row.get::<_,i64>(0),row.get::<_,String>(1),row.get::<_,i64>(2)), (1,"4".into(),memo_grant));
+    assert!(member_grant > 0);
+    let result = h.apply("created-bound-ordinary", None, created_owner(wire, 5, "created-bound-ordinary")).await;
+    assert_eq!(result["ok"], true, "{result}");
+    delegation::bind_owner(&db, &tables, &facts, "Memo", delegation::CREATE_OPERATION, "owner", true).await.unwrap();
+    provenance_grant(&db, &tables, "6", "Member").await;
+    provenance_grant(&db, &tables, "6", "Memo").await;
+    let result = h.apply("created-unbound", Some("6"), created_owner(wire, 6, "created-unbound")).await;
+    assert_eq!(result["ok"], true, "{result}");
+    for (label, expected) in [("created-bound-ordinary",5i64),("created-unbound",6i64)] {
+        assert_eq!(db.query_one(&format!("SELECT owner_id FROM {schema}.memo WHERE label=$1"), &[&label]).await.unwrap().get::<_,i64>(0), expected);
+    }
+    // Old successful copied request receipts remain replayable after binding.
+    let replay = h.apply("copy-unbound", Some("2"), copied_note(wire, false, "copy-unbound")).await;
+    assert_eq!((replay["ok"].as_bool(), replay["replayed"].as_bool()), (Some(true),Some(true)), "{replay}");
+    assert!(outcomes.iter().all(|(_, ok)| *ok), "computed owner accepted or left residue: {outcomes:?}");
     server.shutdown().await.unwrap();
     for (name, oid) in cleanup.0.iter().rev() {
         let valid: bool = db.query_one("SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname=$1 AND oid=$2 AND nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user))", &[name, oid]).await.unwrap().get(0);
@@ -538,4 +596,35 @@ fn memo_request(wire: IdWire, upsert: bool, shelf: i64, owner: Option<i64>, labe
     } else {
         json!({"atomic":[{"create":"Memo","values":values}]})
     }
+}
+
+async fn provenance_grant(db: &tokio_postgres::Client, tables: &DelegationTables, subject: &str, resource: &str) -> i64 {
+    delegation::create_grant(db, tables, &NewGrant {
+        grantee_actor: 1, subject, audience: "apply", resource, operation: delegation::CREATE_OPERATION,
+        valid_for_secs: 600, not_before_in_secs: 0, created_by: "fixture-operator",
+    }).await.unwrap()
+}
+
+fn copied_note(wire: IdWire, nested: bool, label: &str) -> Value {
+    let op = json!({"compose":"Ticket","targets":{"ids":[entity(wire,11)]},"steps":[
+        {"create":"Note","values":{"owner":{"item":"owner"},"zone":{"item":"zone"},"label":{"const":label}}}
+    ]});
+    if nested { json!({"atomic":[op]}) } else { op }
+}
+
+fn created_owner(wire: IdWire, owner: i64, label: &str) -> Value {
+    json!({"atomic":[
+        {"create":"Member","values":{"id":entity(wire,owner)}},
+        {"create":"Memo","values":{"shelf":entity(wire,1),"label":label,"reviewed":false},"refs":{"owner":{"created":0}}}
+    ]})
+}
+
+async fn provenance_observation(h: &Harness<'_>, key: &str, subject: &str, request: Value) -> (String, bool) {
+    let before = h.snapshot().await;
+    let result = h.apply(key, Some(subject), request).await;
+    let unchanged = h.snapshot().await == before;
+    let receipts = h.receipt_count(key).await;
+    let audit = h.audit_count(key).await;
+    eprintln!("owner provenance {key}: {result}; unchanged={unchanged}; receipts={receipts}; audit={audit}");
+    (key.into(), result["ok"] == false && result["code"] == "WIRE.FORBIDDEN" && result["msg"] == "위임 권한 없음" && unchanged && receipts == 0 && audit == 0)
 }
