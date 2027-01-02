@@ -12,6 +12,7 @@
 use crate::durable_admission::{prepare_workflow, validate_workflow_delay};
 use crate::durable_lifecycle::{RunReplay, signal_not_accepted, signal_replay};
 use crate::jobs::{Error, NewRun, Run, Store as JobStore};
+use crate::workflow_compensate::Compensate;
 use crate::workflow_when::{BYPASS_MARKER, Cond, Verdict};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -95,6 +96,8 @@ pub struct StepSpec {
     pub kind: Kind,
     /// BIZ-01: the step runs only when this holds; `None` for every step of a definition that does not use `when`.
     pub when: Option<Cond>,
+    /// FLOW-02: the undo of this step when the run ends without success; `None` for every step of a definition that does not use it.
+    pub compensate: Option<Compensate>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -105,7 +108,7 @@ pub struct Spec {
     pub result: Vec<(String, Source)>,
 }
 
-fn source(fact: &Value) -> Option<Source> {
+pub(crate) fn source(fact: &Value) -> Option<Source> {
     if let Some(literal) = fact.get("literal") {
         return Some(Source::Literal(literal.clone()));
     }
@@ -216,12 +219,28 @@ impl Spec {
             if reads.iter().any(|read| !visible.contains(*read) || conditional.contains(*read)) {
                 return None;
             }
+            // FLOW-02: a compensation is only ever read for a step that succeeded, so it may read that step's own output even when
+            // the step carries a `when`; an ancestor a `when` may have bypassed is unreadable, and a shape this reader does not
+            // know holds the workflow (fail closed) instead of starting it without its undo.
+            let compensate = match step.get("compensate") {
+                None => None,
+                Some(fact) => {
+                    if !matches!(&kind, Kind::Job { each: None, .. }) {
+                        return None;
+                    }
+                    let compensate = Compensate::from_fact(fact)?;
+                    if compensate.step_reads().any(|read| read != name && (!visible.contains(read) || conditional.contains(read))) {
+                        return None;
+                    }
+                    Some(compensate)
+                }
+            };
             if when.is_some() {
                 conditional.insert(name.clone());
             }
             ancestors.insert(name.clone(), visible);
             prior.insert(name.clone());
-            steps.push(StepSpec { name, after, kind, when });
+            steps.push(StepSpec { name, after, kind, when, compensate });
         }
         let mut result = vec![];
         for (field, fact) in flow["result"].as_object()? {
@@ -236,6 +255,16 @@ impl Spec {
 
     pub fn step(&self, name: &str) -> Option<&StepSpec> {
         self.steps.iter().find(|step| step.name == name)
+    }
+
+    /// Some step declares a compensation: only then does the run arm, and later drain, compensation rows.
+    pub fn has_compensation(&self) -> bool {
+        self.steps.iter().any(|step| step.compensate.is_some())
+    }
+
+    /// The deterministic idempotency key of one compensating child. Distinct from every forward key (`..:<idx>` is numeric).
+    pub fn comp_key(run_id: &str, step: &str) -> String {
+        format!("wf:{run_id}:{step}:c")
     }
 
     /// The deterministic idempotency key of one child job. Server-minted, never accepted from a client.
@@ -768,6 +797,10 @@ impl Store {
                             &[&run_id, &step.name],
                         )
                         .await?;
+                }
+                // The declaration is frozen with the run, so the undo does not depend on which definition is loaded later.
+                if spec.has_compensation() {
+                    crate::workflow_compensate::Store::new(self.schema.clone())?.arm(client, &run_id.to_string(), spec).await?;
                 }
                 run_id
             }
@@ -1535,6 +1568,78 @@ mod tests {
         result_reads["workflow"]["result"] = json!({"qty":{"path":["rush","n"]}});
         assert!(Spec::from_facts(&result_reads).is_none(), "result reads a bypassable output");
         assert!(Spec::from_facts(&branch_facts(true)).is_some());
+    }
+
+    /// FLOW-02: the hand-written shape of a saga. `reserve -> charge -> confirm`, `charge` and `reserve` undo themselves.
+    fn saga_facts() -> Value {
+        json!({"workflow": {"expireMs": 3_600_000, "failure": "failFast", "steps": [
+            {"name":"reserve","after":[],"operation":"reserveStock","with":{"orderId":{"path":["input","orderId"]}},
+             "compensate":{"operation":"releaseStock","with":{"orderId":{"path":["input","orderId"]}}}},
+            {"name":"charge","after":["reserve"],"operation":"chargeCard","with":{"orderId":{"path":["input","orderId"]}},
+             "compensate":{"operation":"refundCard","with":{"chargeId":{"path":["charge","id"]},"orderId":{"path":["input","orderId"]},"hold":{"path":["reserve","holdId"]}}}},
+            {"name":"confirm","after":["charge"],"operation":"confirmOrder","with":{"orderId":{"path":["input","orderId"]}}}
+        ], "result": {"chargeId":{"path":["charge","id"]}}}})
+    }
+
+    #[test]
+    fn compensation_facts_are_read_per_step_and_absent_means_none() {
+        let spec = Spec::from_facts(&saga_facts()).unwrap();
+        assert!(spec.has_compensation());
+        let declared: Vec<_> = spec.steps.iter().map(|step| step.compensate.as_ref().map(|c| c.operation.as_str())).collect();
+        assert_eq!(declared, [Some("releaseStock"), Some("refundCard"), None]);
+        assert_eq!(Spec::comp_key("run", "charge"), "wf:run:charge:c");
+        assert_ne!(Spec::comp_key("run", "charge"), Spec::child_key("run", "charge", 0));
+        // The same workflow without the key is the workflow that existed before the feature.
+        let mut plain = saga_facts();
+        for step in plain["workflow"]["steps"].as_array_mut().unwrap() {
+            step.as_object_mut().unwrap().remove("compensate");
+        }
+        let plain = Spec::from_facts(&plain).unwrap();
+        assert!(!plain.has_compensation());
+        assert!(plain.steps.iter().all(|step| step.compensate.is_none()));
+    }
+
+    #[test]
+    fn compensation_facts_outside_the_supported_shape_hold_the_workflow() {
+        let mut cases: Vec<(&str, Value)> = vec![];
+        let mut with = |label: &'static str, edit: &dyn Fn(&mut Value)| {
+            let mut facts = saga_facts();
+            edit(&mut facts["workflow"]["steps"][1]);
+            cases.push((label, facts));
+        };
+        with("null compensate", &|step| step["compensate"] = Value::Null);
+        with("not an object", &|step| step["compensate"] = json!("refundCard"));
+        with("missing with", &|step| step["compensate"] = json!({"operation":"refundCard"}));
+        with("extra key", &|step| step["compensate"]["extra"] = json!(1));
+        with("empty operation", &|step| step["compensate"]["operation"] = json!(""));
+        with("bad source", &|step| step["compensate"]["with"]["chargeId"] = json!("charge.id"));
+        with("loop variable", &|step| step["compensate"]["with"]["chargeId"] = json!({"path":["url"]}));
+        with("reads a later step", &|step| step["compensate"]["with"]["chargeId"] = json!({"path":["confirm","id"]}));
+        with("reads an unknown step", &|step| step["compensate"]["with"]["chargeId"] = json!({"path":["nothing","id"]}));
+        with("on a wait step", &|step| {
+            *step = json!({"name":"charge","after":["reserve"],"wait":{"signal":"ok","timeoutMs":60_000},"payload":[["approved","Bool",null]],
+                           "compensate":{"operation":"refundCard","with":{}}});
+        });
+        with("on an each step", &|step| {
+            step["each"] = json!({"over":{"path":["input","items"]},"as":"item","max":2,"bound":4});
+        });
+        for (label, facts) in &cases {
+            assert!(Spec::from_facts(facts).is_none(), "{label}");
+        }
+        // A compensation may not read an ancestor that a `when` can bypass (the output may not exist).
+        let mut conditional_ancestor = saga_facts();
+        conditional_ancestor["workflow"]["steps"][0]["when"] = json!({"truth":{"path":["input","flag"]}});
+        assert!(Spec::from_facts(&conditional_ancestor).is_none(), "reads the output of a conditional ancestor");
+        // A step with a `when` may read its own output: the undo only runs for a step that ran.
+        let mut own = saga_facts();
+        own["workflow"]["steps"][1]["when"] = json!({"truth":{"path":["input","flag"]}});
+        own["workflow"]["result"] = json!({});
+        assert!(Spec::from_facts(&own).is_some(), "own output of a conditional step");
+        // Transitive ancestors are readable, siblings are not.
+        let mut sibling = saga_facts();
+        sibling["workflow"]["steps"].as_array_mut().unwrap().push(json!({"name":"audit","after":["reserve"],"operation":"audit","with":{}}));
+        sibling["workflow"]["steps"][1]["compensate"]["with"]["hold"] = json!({"path":["audit","x"]});
+        assert!(Spec::from_facts(&sibling).is_none(), "reads a parallel branch");
     }
 
     #[test]

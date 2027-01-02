@@ -32,6 +32,18 @@ pub fn declares_workflow_storage(facts: &Value) -> bool {
         .is_some_and(|operations| operations.values().any(|operation| operation.get("workflow").is_some_and(|w| !w.is_null())))
 }
 
+/// FLOW-02: some workflow step declares a compensation (`operations.*.workflow.steps[*].compensate`). Only then does the
+/// deployment get the compensation table; every other definition keeps its previous storage shape.
+pub fn declares_compensation_storage(facts: &Value) -> bool {
+    facts["operations"].as_object().is_some_and(|operations| {
+        operations.values().any(|operation| {
+            operation["workflow"]["steps"]
+                .as_array()
+                .is_some_and(|steps| steps.iter().any(|step| step.get("compensate").is_some_and(|c| !c.is_null())))
+        })
+    })
+}
+
 /// Some job holds exactly this capability (`files.uploads`, `messages.orders`, `events.audit`, `http.billing`).
 pub fn job_holds(facts: &Value, capability: &str) -> bool {
     jobs(facts).any(|job| job["access"][capability] == true)
@@ -57,6 +69,17 @@ mod tests {
         assert!(declares_workflow_storage(&workflow));
         assert!(!declares_message_storage(&workflow));
         assert!(!declares_workflow_storage(&json!({"operations": {"shape": {"workflow": null}}})));
+    }
+
+    #[test]
+    fn compensation_storage_is_declared_only_by_a_step_that_uses_it() {
+        let step = |extra: Value| json!({"operations": {"place": {"kind": "job", "workflow": {"steps": [{"name": "a", "operation": "x"}, extra]}}}});
+        assert!(declares_compensation_storage(&step(json!({"name": "b", "operation": "y", "compensate": {"operation": "undo", "with": {}}}))));
+        assert!(!declares_compensation_storage(&step(json!({"name": "b", "operation": "y"}))));
+        assert!(!declares_compensation_storage(&step(json!({"name": "b", "operation": "y", "compensate": null}))));
+        assert!(!declares_compensation_storage(&json!({"operations": {"place": {"kind": "job", "workflow": null}}})));
+        assert!(!declares_compensation_storage(&json!({"operations": {"place": {"kind": "job"}}})));
+        assert!(!declares_compensation_storage(&json!({})));
     }
 
     #[test]

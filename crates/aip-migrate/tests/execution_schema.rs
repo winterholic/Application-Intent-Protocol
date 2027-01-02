@@ -62,3 +62,34 @@ fn execution_owned_ddl_preserves_order_errors_and_historical_schema_bytes() {
         }
     }
 }
+
+// FLOW-02: declaring a compensation adds exactly its own table and indexes to the historical workflow schema. The statements
+// that existed before (same bytes as the historical digest above) stay in the same order; a definition that does not declare
+// it never gets the table.
+#[test]
+fn a_compensation_declaration_adds_only_the_compensation_table_to_the_workflow_schema() {
+    use sha2::{Digest, Sha256};
+    use spike_v2_read::sqlgen::create_ddl_in;
+
+    let source = r#"actor principal operation job count { input {} output { count: Int } allow actor != null effect none deadline 1s implementation "compute.count" }"#;
+    let digest = |ddl: &Vec<String>| format!("{:x}", Sha256::digest(serde_json::to_vec(ddl).unwrap()));
+    let mut facts = load_str(source, Form::A).unwrap().execution;
+    facts["operations"]["count"]["workflow"] = json!({});
+    let historical = create_ddl_in("aip_arch_schema", &facts).unwrap();
+    assert_eq!(digest(&historical), "f9320dcb948223a280580e6ad6c0db4c8b8e28b110664124369ee64ac41eba97");
+    // A workflow with steps that use no compensation (or an explicit null) keeps the historical bytes.
+    facts["operations"]["count"]["workflow"] = json!({"steps": [{"name": "a", "operation": "x", "compensate": null}]});
+    assert_eq!(create_ddl_in("aip_arch_schema", &facts).unwrap(), historical);
+    facts["operations"]["count"]["workflow"] = json!({"steps": [{"name": "a", "operation": "x", "compensate": {"operation": "undo", "with": {}}}]});
+    let with = create_ddl_in("aip_arch_schema", &facts).unwrap();
+    let (added, kept): (Vec<_>, Vec<_>) = with.iter().cloned().partition(|sql| sql.contains("aip_workflow_compensations"));
+    assert_eq!(kept, historical, "every historical statement is unchanged and in its place");
+    assert_eq!(added.len(), 4, "{added:?}");
+    assert!(added[0].starts_with("CREATE TABLE aip_arch_schema.aip_workflow_compensations ("));
+    let first = with.iter().position(|sql| sql.contains("aip_workflow_compensations")).unwrap();
+    assert!(with[first - 1].starts_with("CREATE INDEX aip_workflow_steps_job_idx "), "right after the workflow tables, before the effect journal");
+    // The flag means nothing without the workflow tables it references.
+    let mut no_workflow = load_str(source, Form::A).unwrap().execution;
+    no_workflow["operations"]["count"]["workflow"] = json!(null);
+    assert!(create_ddl_in("aip_arch_schema", &no_workflow).unwrap().iter().all(|sql| !sql.contains("compensations")));
+}

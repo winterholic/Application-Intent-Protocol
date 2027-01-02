@@ -1080,6 +1080,7 @@ fn create_ddl_in_mode(namespace: &str, facts: &Value, legacy_shared_id: bool) ->
             jobs: spike_v1_fixture::jobs::declares_jobs(facts),
             messages: spike_v1_fixture::jobs::declares_message_storage(facts),
             workflows: spike_v1_fixture::jobs::declares_workflow_storage(facts),
+            compensation: spike_v1_fixture::jobs::declares_compensation_storage(facts),
         },
     )?);
     Ok(out)

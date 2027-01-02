@@ -1060,6 +1060,10 @@ impl MysqlJobs {
         }
         let trace = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate).job_value();
         if let Some(spec) = aip_execution::workflow::Spec::from_facts(&self.facts["operations"][name]) {
+            // FLOW-02: compensation is PostgreSQL only until a live MySQL twin exists. Refuse rather than run a saga uncompensated.
+            if spec.has_compensation() {
+                return Err("WIRE.NOT_AVAILABLE");
+            }
             // Defer only the first coordinator pass, never the children or expiry budget.
             aip_execution::durable_admission::validate_workflow_delay(delay, spec.expire_ms).map_err(store_error)?;
             return self

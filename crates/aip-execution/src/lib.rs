@@ -41,6 +41,7 @@ pub mod provider_probe;
 pub mod messages;
 
 pub mod workflow;
+pub mod workflow_compensate;
 pub mod workflow_when;
 
 #[cfg(feature = "external-brokers")]

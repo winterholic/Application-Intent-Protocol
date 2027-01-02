@@ -1,0 +1,114 @@
+{
+  "_comment": "FLOW-02 (CL-SAGA P1): hand-written facts of operations.placeOrder.workflow as the definition compiler must emit them once `compensate <op> with {..}` exists (P4). Equals workflow-saga-base.aip's compiled workflow facts plus the per-step compensate objects; keys only where a step declares one.",
+  "workflow": {
+    "expireMs": 3600000,
+    "failure": "failFast",
+    "result": {
+      "chargeId": {
+        "path": [
+          "charge",
+          "chargeId"
+        ]
+      }
+    },
+    "steps": [
+      {
+        "after": [],
+        "compensate": {
+          "operation": "releaseStock",
+          "with": {
+            "orderId": {
+              "path": [
+                "input",
+                "orderId"
+              ]
+            }
+          }
+        },
+        "name": "reserve",
+        "operation": "reserveStock",
+        "with": {
+          "orderId": {
+            "path": [
+              "input",
+              "orderId"
+            ]
+          }
+        }
+      },
+      {
+        "after": [
+          "reserve"
+        ],
+        "compensate": {
+          "operation": "refundCard",
+          "with": {
+            "chargeId": {
+              "path": [
+                "charge",
+                "chargeId"
+              ]
+            },
+            "orderId": {
+              "path": [
+                "input",
+                "orderId"
+              ]
+            }
+          }
+        },
+        "name": "charge",
+        "operation": "chargeCard",
+        "with": {
+          "orderId": {
+            "path": [
+              "input",
+              "orderId"
+            ]
+          }
+        }
+      },
+      {
+        "after": [
+          "charge"
+        ],
+        "compensate": {
+          "operation": "recallShipment",
+          "with": {
+            "orderId": {
+              "path": [
+                "input",
+                "orderId"
+              ]
+            }
+          }
+        },
+        "name": "ship",
+        "operation": "shipOrder",
+        "with": {
+          "orderId": {
+            "path": [
+              "input",
+              "orderId"
+            ]
+          }
+        }
+      },
+      {
+        "after": [
+          "ship"
+        ],
+        "name": "notify",
+        "operation": "notifyUser",
+        "with": {
+          "orderId": {
+            "path": [
+              "input",
+              "orderId"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

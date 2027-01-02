@@ -1,0 +1,72 @@
+actor principal
+operation job reserveStock {
+  input { orderId: Int }
+  output { holdId: Int }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job releaseStock {
+  input { orderId: Int }
+  output { released: Bool }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job chargeCard {
+  input { orderId: Int }
+  output { chargeId: Int }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job refundCard {
+  input { chargeId: Int; orderId: Int }
+  output { refunded: Bool }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job shipOrder {
+  input { orderId: Int }
+  output { trackingId: Int }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job recallShipment {
+  input { orderId: Int }
+  output { recalled: Bool }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job notifyUser {
+  input { orderId: Int }
+  output { sent: Bool }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job placeOrder {
+  input { orderId: Int }
+  output { chargeId: Int }
+  allow actor != null
+  effect none
+  workflow {
+    expire 1 hours
+    failure failFast
+    step reserve { operation reserveStock; with { orderId: input.orderId } }
+    step charge { after reserve; operation chargeCard; with { orderId: input.orderId } }
+    step ship { after charge; operation shipOrder; with { orderId: input.orderId } }
+    step notify { after ship; operation notifyUser; with { orderId: input.orderId } }
+    result { chargeId: charge.chargeId }
+  }
+}
