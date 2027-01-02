@@ -558,8 +558,6 @@ async fn submit(
         return Err("WIRE.ACCESS_DENIED");
     }
     let caller = authorize(db, facts, name, input, grant.actor_id, wire).await?;
-    // BIZ-03: declared requirements run after `allow`; the refusal's appCode and msg are shaped in `handle`.
-    crate::rule_refusal::check(db, facts, name, input, &caller, wire).await.map_err(crate::rule_refusal::stash)?;
     let s = schema(rt)?;
     // Admission is bounded per principal, independently of HTTP and worker slots.
     let owner = owner(grant);
@@ -591,6 +589,11 @@ async fn submit(
     let replay:bool=db.query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_jobs WHERE owner=$1 AND operation=$2 AND idempotency_key=$3 AND contract_digest=$4 AND deployment_digest=$5)"),&[&owner,&name,&key,&contract,&deployment]).await.map_err(db_error)?.try_get(0).map_err(db_error)?;
     if active < 0 || held < active || total < held || retained < 0 || (replay && total == 0) {
         return Err("WIRE.DB_UNAVAILABLE");
+    }
+    // BIZ-03: declared requirements run after `allow`, and only for a run that does not exist yet: a retry of an admitted request
+    // replays it whatever the business state is now. The refusal's appCode and msg are shaped in `handle`.
+    if !replay {
+        crate::rule_refusal::check(db, facts, name, input, &caller, wire).await.map_err(crate::rule_refusal::stash)?;
     }
     // Trigger traffic is unbounded over time; a retained-history cap would silently stop every trigger
     // sharing the service principal. The active bound still limits concurrent load.
@@ -2700,7 +2703,9 @@ impl Host {
                     reopened_safe_failure = true;
                 } else {
                     let code = result["code"].as_str().ok_or("WIRE.EFFECT_UNKNOWN")?;
-                    if let (true, Some(app_code), Some(message)) = (code == crate::rule_refusal::CODE, result["appCode"].as_str(), result["message"].as_str()) {
+                    if let (true, Some(app_code), Some(message)) =
+                        (code == crate::rule_refusal::CODE, result["appCode"].as_str(), result["message"].as_str())
+                    {
                         self.keep_refusal(app_code, message);
                     }
                     let code = match op {
@@ -2731,6 +2736,15 @@ impl Host {
             }
         }
         if !has_prior {
+            if let Some((_, caller)) = child.as_ref() {
+                // BIZ-03: a child is admitted like a request of the parent's principal, so its declared requirements apply too. The
+                // refusal is journaled like any other business failure, so a replay of this effect key returns the same refusal.
+                if let Err(refused) = crate::rule_refusal::check(&tx, &self.facts, name, &input["input"], caller, self.wire).await {
+                    let outcome = self.refuse_child(tx, &effect_key, &digest, refused).await;
+                    let _ = db.release().await;
+                    return outcome;
+                }
+            }
             let inserted = tx
                 .execute(
                     &format!("INSERT INTO {s}.aip_effects(run_id,effect_key,request_digest,state) VALUES($1,$2,$3,'PENDING') ON CONFLICT DO NOTHING"),
@@ -3102,6 +3116,36 @@ impl Host {
     }
     /// Records a deterministic business rejection so a retried attempt replays it instead of re-running the transition.
     /// Transient failures leave no journal row because the rolled-back transaction changed nothing.
+    /// Journals a declared refusal of a child operation and returns it to the parent's `ctx.jobs` as a typed error.
+    async fn refuse_child(&self, tx: tokio_postgres::Transaction<'_>, effect_key: &str, digest: &str, refused: Reject) -> Result<Value> {
+        let code = refused.code;
+        let mut receipt = json!({"code":code});
+        if code == crate::rule_refusal::CODE {
+            if let Some((app_code, message)) = spike_v3_write::refusal::untag(&refused.msg) {
+                receipt = json!({"code":code,"appCode":app_code,"message":message});
+                self.keep_refusal(app_code, message);
+            }
+        }
+        if code != crate::rule_refusal::CODE {
+            return Err(data_error(code));
+        }
+        let s = schema(&self.rt)?.to_string();
+        let inserted = tx
+            .execute(
+                &format!(
+                    "INSERT INTO {s}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES($1,$2,$3,'FAILED',$4) ON CONFLICT DO NOTHING"
+                ),
+                &[&self.lease.run_id, &effect_key, &digest, &receipt],
+            )
+            .await
+            .map_err(db_error)?;
+        if inserted != 1 {
+            return Err("WIRE.EFFECT_UNKNOWN");
+        }
+        commit_active_effect(tx, &s, &self.lease).await?;
+        Err(nested_error(code))
+    }
+
     async fn reject_data_effect(&self, db: crate::pool::PooledConnection, effect_key: &str, digest: &str, error: Reject) -> Result<Value> {
         drop(db);
         let code = error.code;

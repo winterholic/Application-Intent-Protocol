@@ -68,3 +68,56 @@ operation job dispatchLot {
   deadline 20s
   implementation "r.dispatchLot"
 }
+// A child is admitted like a request of the parent's principal, so its require applies when a job or a workflow step starts it.
+operation job gateJob {
+  input { level: Int(0..1000) }
+  output { ok: Bool }
+  allow actor != null
+  require ready(input.level) else NOT_READY
+  effect none
+  deadline 5s
+  implementation "r.gate"
+}
+operation job callGate {
+  input { level: Int(0..1000) }
+  output { ok: Bool }
+  allow actor != null
+  access jobs.gateJob
+  effect managed
+  deadline 20s
+  implementation "r.callGate"
+}
+operation job catchGate {
+  input { level: Int(0..1000) }
+  output { ok: Bool }
+  allow actor != null
+  access jobs.gateJob
+  effect managed
+  deadline 20s
+  implementation "r.catchGate"
+}
+operation job gateFlow {
+  input { level: Int(0..1000) }
+  output { ok: Bool }
+  allow actor != null
+  effect none
+  workflow {
+    expire 1 hours
+    failure failFast
+    step gate {
+      operation gateJob
+      with { level: input.level }
+    }
+    result { ok: gate.ok }
+  }
+}
+// A requirement that reads the caller's own row: an idempotent retry replays the run it made even after the row no longer satisfies it.
+operation job fundedJob {
+  input { n: Int(0..10) }
+  output { ok: Bool }
+  allow actor.credit > 0
+  require actor.credit >= 3 else NO_CREDIT
+  effect none
+  deadline 5s
+  implementation "r.funded"
+}

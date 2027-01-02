@@ -1563,6 +1563,12 @@ async fn serve_webhook<R: tokio::io::AsyncRead + Unpin>(
             observe("quota");
             reply_with_status(w, "429 Too Many Requests", &fail("WIRE.QUOTA_EXCEEDED"), "retry-after: 60\r\n").await
         }
+        // BIZ-03: the operation's declared `require` refused this delivery. The answer stays the same until the business state
+        // changes, so the provider must not treat it as an outage (no 503, no retry-after).
+        Err("WIRE.RULE_REFUSED") => {
+            observe("bad_request");
+            reply_with_status(w, "422 Unprocessable Entity", &fail("WIRE.RULE_REFUSED"), "").await
+        }
         Err(code) => {
             observe("unavailable");
             reply_with_status(w, "503 Service Unavailable", &fail(code), "retry-after: 30\r\n").await
@@ -3467,7 +3473,7 @@ async fn serve_request(
                 )
                 .await
             };
-            if output["ok"] != true && output["code"] != "WIRE.EXTENSION_REJECTED" {
+            if output["ok"] != true && !matches!(output["code"].as_str(), Some("WIRE.EXTENSION_REJECTED" | "WIRE.RULE_REFUSED")) {
                 return output;
             }
             match recheck_execution_result_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await {

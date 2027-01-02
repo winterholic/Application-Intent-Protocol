@@ -124,7 +124,12 @@ fn absence_policy_advice(execution: &Value) -> Vec<Advisory> {
     let mut out = vec![];
     for (res, rf) in execution["resources"].as_object().into_iter().flatten() {
         for (tr, t) in rf["transitions"].as_object().into_iter().flatten() {
-            if requires_serializable_condition(&t["allow"], predicates) || requires_serializable_condition(&t["from"], predicates) {
+            let require_needs_absence =
+                t["requires"].as_array().into_iter().flatten().any(|r| requires_serializable_condition(&r["cond"], predicates));
+            if requires_serializable_condition(&t["allow"], predicates)
+                || requires_serializable_condition(&t["from"], predicates)
+                || require_needs_absence
+            {
                 out.push(Advisory {
                     code: "DEF.ADVISORY_ABSENCE_POLICY",
                     anchor: format!("transition:{res}.{tr}"),

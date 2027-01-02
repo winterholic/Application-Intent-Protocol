@@ -659,20 +659,27 @@ impl MysqlJobs {
         Ok(caller)
     }
 
-    /// BIZ-03: the `require ... else NAME` items of an operation, evaluated once at admission and only after `allow` passed. A refusal
-    /// keeps its appCode and text for the request handler (`rule_refusal::scoped`); the code alone travels as `&'static str`.
-    async fn check_requirements(&self, tx: &mut Transaction<'static>, operation: &str, input: &Value, caller: &Caller) -> Result<()> {
+    /// BIZ-03: the first failed `require ... else NAME` item of an operation as a tagged refusal, or `None` when it declares none or all hold.
+    /// Evaluated once at admission and only after `allow` passed.
+    async fn requirement_refusal(&self, tx: &mut Transaction<'static>, operation: &str, input: &Value, caller: &Caller) -> Result<Option<Reject>> {
         let Some(requirements) =
             spike_v2_read::plan::plan_operation_requirements_in(sqlgen::Dialect::MySql, &self.facts, operation, input, caller, self.wire)
                 .map_err(|error| error.code)?
         else {
-            return Ok(());
+            return Ok(None);
         };
-        let params: Vec<SqlValue> = requirements.plan.params.iter().map(|value| value.as_ref().map_or(SqlValue::NULL, |text| text.clone().into())).collect();
+        let params: Vec<SqlValue> =
+            requirements.plan.params.iter().map(|value| value.as_ref().map_or(SqlValue::NULL, |text| text.clone().into())).collect();
         let row = tx.exec_first::<mysql_async::Row, _, _>(requirements.plan.sql.clone(), params).await.map_err(db)?.ok_or("WIRE.DB_UNAVAILABLE")?;
         let flag = |i: usize| row.get_opt::<i64, _>(i).and_then(std::result::Result::ok).map(|value| value == 1);
-        match requirements.first_failed(flag) {
-            Some(error) => Err(spike_v6_transport::rule_refusal::stash(spike_v3_write::refusal::declared(&self.facts, error))),
+        Ok(requirements.first_failed(flag).map(|error| spike_v3_write::refusal::declared(&self.facts, error)))
+    }
+
+    /// Top-level admission: a refusal keeps its appCode and text for the request handler (`rule_refusal::scoped`); the code alone travels
+    /// as `&'static str`.
+    async fn check_requirements(&self, tx: &mut Transaction<'static>, operation: &str, input: &Value, caller: &Caller) -> Result<()> {
+        match self.requirement_refusal(tx, operation, input, caller).await? {
+            Some(refusal) => Err(spike_v6_transport::rule_refusal::stash(refusal)),
             None => Ok(()),
         }
     }
@@ -1001,7 +1008,6 @@ impl MysqlJobs {
             }
         }
         let caller = self.authorize(tx, name, input, grant.actor_id).await?;
-        self.check_requirements(tx, name, input, &caller).await?;
         let owner = owner(grant);
         let digest = spike_v1_fixture::digest(&json!(["aip-jobs", self.schema, owner]));
         let bucket = u64::from_str_radix(&digest[..8], 16).map_err(db)? % 1000;
@@ -1017,6 +1023,8 @@ impl MysqlJobs {
         let replay: Option<i64> =
             tx.exec_first(format!("SELECT 1 FROM {} WHERE key_digest=?", self.table("aip_jobs")), (&key_digest,)).await.map_err(db)?;
         if replay.is_none() {
+            // BIZ-03: declared requirements run after `allow` and only for a run that does not exist yet (a retry replays).
+            self.check_requirements(tx, name, input, &caller).await?;
             let counts: Option<(i64, i64, i64, i64)> = tx
                 .exec_first(
                     format!(
@@ -1338,8 +1346,7 @@ impl MysqlJobs {
         if !spike_v6_transport::triggers::message_input_matches(&input, lease) {
             return Ok(false);
         }
-        let caller = self.authorize(tx, operation, &input, grant.actor_id).await?;
-        self.check_requirements(tx, operation, &input, &caller).await?;
+        self.authorize(tx, operation, &input, grant.actor_id).await?;
         if !self.messages()?.ack(tx, lease).await.map_err(message_error)? {
             return Err("WIRE.LEASE_LOST");
         }
@@ -2096,27 +2103,28 @@ impl spike_v4_worker::JobHost for JobHost {
         Box::pin(async move {
             let (result, refusal) = spike_v6_transport::rule_refusal::scoped(async {
                 match self.runtime.otlp.get().cloned() {
-                None => self.dispatch(op, name, input).await,
-                Some(exporter) => {
-                    // Same shape as the PostgreSQL job path: every managed effect except a nested job step is a child span of the step.
-                    let (started, span_id) = (std::time::Instant::now(), spike_v6_transport::otlp::random_span_id());
-                    let result = EFFECT_SPAN.scope(span_id.clone(), self.dispatch(op, name, input)).await;
-                    if op != "jobs" {
-                        let context = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
-                        let declared = spike_v6_transport::job_spans::declared_effect_name(&self.capabilities, op, name);
-                        exporter.export_span(spike_v6_transport::job_spans::effect_span_data(
-                            &context,
-                            span_id,
-                            &self.lease.run_id.to_string(),
-                            op,
-                            declared.as_deref(),
-                            self.depth,
-                            result.as_ref().err().copied(),
-                            started,
-                        ));
+                    None => self.dispatch(op, name, input).await,
+                    Some(exporter) => {
+                        // Same shape as the PostgreSQL job path: every managed effect except a nested job step is a child span of the step.
+                        let (started, span_id) = (std::time::Instant::now(), spike_v6_transport::otlp::random_span_id());
+                        let result = EFFECT_SPAN.scope(span_id.clone(), self.dispatch(op, name, input)).await;
+                        if op != "jobs" {
+                            let context =
+                                aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
+                            let declared = spike_v6_transport::job_spans::declared_effect_name(&self.capabilities, op, name);
+                            exporter.export_span(spike_v6_transport::job_spans::effect_span_data(
+                                &context,
+                                span_id,
+                                &self.lease.run_id.to_string(),
+                                op,
+                                declared.as_deref(),
+                                self.depth,
+                                result.as_ref().err().copied(),
+                                started,
+                            ));
+                        }
+                        result
                     }
-                    result
-                }
                 }
             })
             .await;
@@ -2385,6 +2393,28 @@ impl JobHost {
         if !inserted && prior.is_none() {
             return Err("WIRE.EFFECT_UNKNOWN");
         }
+        if let (true, Some((_, caller))) = (inserted, child.as_ref()) {
+            // BIZ-03: a child is admitted like a request of the parent's principal, so its declared requirements apply too. The refusal is
+            // journaled like any other business failure, so a replay of this effect key returns the same refusal.
+            if let Some(refused) = rt.requirement_refusal(tx, name, &input["input"], caller).await? {
+                let receipt = match spike_v3_write::refusal::untag(&refused.msg) {
+                    Some((app_code, message)) => json!({"code":refused.code,"appCode":app_code,"message":message}),
+                    None => json!({"code":refused.code}),
+                };
+                tx.exec_drop(
+                    format!("UPDATE {} SET state='FAILED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'", rt.table("aip_effects")),
+                    (receipt.to_string(), self.lease.run_id.to_string(), &effect, &digest),
+                )
+                .await
+                .map_err(db)?;
+                if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                    return Err("WIRE.EFFECT_UNKNOWN");
+                }
+                self.commit_active(fenced).await?;
+                let code = spike_v6_transport::rule_refusal::stash(refused);
+                return Err(spike_v6_transport::relational_jobs::nested_error(code));
+            }
+        }
         if let Some((request, state, result)) = prior {
             if request != digest {
                 return Err("WIRE.IDEMPOTENCY_MISMATCH");
@@ -2407,12 +2437,11 @@ impl JobHost {
                     if let (true, Some(app_code), Some(message)) =
                         (code == spike_v6_transport::rule_refusal::CODE, result["appCode"].as_str(), result["message"].as_str())
                     {
-                        if let Some(declared) = spike_v3_write::refusal::untag(&spike_v3_write::refusal::tagged(app_code, message)) {
-                            let _ = spike_v6_transport::rule_refusal::stash(Reject {
-                                code: spike_v6_transport::rule_refusal::CODE,
-                                msg: spike_v3_write::refusal::tagged(declared.0, declared.1),
-                            });
-                        }
+                        // A replay of a journaled declared refusal answers with the same appCode and text.
+                        let _ = spike_v6_transport::rule_refusal::stash(Reject {
+                            code: spike_v6_transport::rule_refusal::CODE,
+                            msg: spike_v3_write::refusal::tagged(app_code, message),
+                        });
                     }
                     let code = if op == "jobs" { spike_v6_transport::relational_jobs::nested_error(code) } else { replay_error(code) };
                     self.commit_active_read(fenced).await?;

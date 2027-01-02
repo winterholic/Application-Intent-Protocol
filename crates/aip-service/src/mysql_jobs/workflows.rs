@@ -190,7 +190,7 @@ impl MysqlJobs {
                 };
                 if let Some(code) = self.workflow_child_refusal(tx, &d.operation, input, due.actor).await? {
                     immediate = true;
-                    store.set_state(tx, &due.run_id, &d.step, d.idx, State::Failed, None, None, Some(code)).await.map_err(store_error)?;
+                    store.set_state(tx, &due.run_id, &d.step, d.idx, State::Failed, None, None, Some(&code)).await.map_err(store_error)?;
                     if fail_fast {
                         break;
                     }
@@ -256,28 +256,28 @@ impl MysqlJobs {
     /// Why a child may not start, or `None` when it may. Every child is authorized under the parent's grant exactly like a
     /// request from that principal would be: the child's own `allow`, its input contract, and the same restriction that keeps a
     /// caller from enqueueing a trigger-only operation. The workflow gains nothing the principal did not have.
-    async fn workflow_child_refusal(
-        &self,
-        tx: &mut Transaction<'static>,
-        operation: &str,
-        input: &Value,
-        actor: i64,
-    ) -> Result<Option<&'static str>> {
+    async fn workflow_child_refusal(&self, tx: &mut Transaction<'static>, operation: &str, input: &Value, actor: i64) -> Result<Option<String>> {
         let op = &self.facts["operations"][operation];
         if op["kind"] != "job" || op.get("workflow").is_some_and(|w| !w.is_null()) {
-            return Ok(Some("WIRE.NOT_EXPOSED"));
+            return Ok(Some("WIRE.NOT_EXPOSED".into()));
         }
         if self.triggers.targets_operation(operation) {
-            return Ok(Some("WIRE.ACCESS_DENIED"));
+            return Ok(Some("WIRE.ACCESS_DENIED".into()));
         }
         if let Err(reject) = spike_v4_worker::validate_job(&self.facts, operation, input, self.wire) {
-            return Ok(Some(reject.code));
+            return Ok(Some(reject.code.into()));
         }
-        match self.authorize(tx, operation, input, actor).await {
-            Ok(_) => Ok(None),
-            Err("WIRE.DB_UNAVAILABLE") => Err("WIRE.DB_UNAVAILABLE"),
-            Err(code) => Ok(Some(code)),
-        }
+        let caller = match self.authorize(tx, operation, input, actor).await {
+            Ok(caller) => caller,
+            Err("WIRE.DB_UNAVAILABLE") => return Err("WIRE.DB_UNAVAILABLE"),
+            Err(code) => return Ok(Some(code.into())),
+        };
+        // BIZ-03: the child's declared requirements, after its `allow`. A declared refusal fails the step as `WIRE.RULE_REFUSED <NAME>`;
+        // the run's own error is the code alone.
+        Ok(self.requirement_refusal(tx, operation, input, &caller).await?.map(|refusal| match spike_v3_write::refusal::untag(&refusal.msg) {
+            Some((app_code, _)) => format!("{} {app_code}", refusal.code),
+            None => refusal.code.into(),
+        }))
     }
 
     /// `POST /jobs/signal`. The addressed workflow is found by id alone (the signer is usually not its owner), so a refusal of

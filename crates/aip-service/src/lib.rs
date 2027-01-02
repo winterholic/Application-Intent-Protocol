@@ -3180,7 +3180,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
                 author_output::ensure_sidecar_output(&out, module, lang)?;
                 write_binding(&file, &out, &content)?;
                 return Ok(
-                    json!({"ok":true,"fingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire.id_wire()),"idWire":wire.id_wire().label(),"ruleRefusalSidecarVersion":VERSION,"scope":"local-definition"}),
+                    json!({"ok":true,"fingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire.id_wire()),"idWire":wire.id_wire().label(),"ruleRefusalSidecarVersion":VERSION,"ruleContractDigest":spike_v5_sdk::refusal_sidecar::digest(&facts),"scope":"local-definition"}),
                 );
             }
             if compose_requests {

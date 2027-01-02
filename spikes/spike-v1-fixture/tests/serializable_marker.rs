@@ -79,3 +79,23 @@ fn an_effect_guard_that_needs_absence_marks_its_transition_serializable() {
     assert_eq!(marker(&f, &["transitions", "effectAbsence", "isolation"]), "serializable");
     assert_eq!(marker(&f, &["transitions", "effectPresent", "isolation"]), Value::Null);
 }
+
+#[test]
+fn a_require_that_needs_a_row_to_be_absent_marks_its_transition_serializable() {
+    // BIZ-03: `require ... else` is judged with `from`, so an absence it reads needs the same isolation as one in `from`.
+    let src = "error FREE \"The room is taken\"\n\
+         resource Member { fields { id: Id; level: Int } }\nactor Member\n\
+         resource Room { fields { id: Id; open: Bool } rows read when true }\n\
+         predicate roomFree(r: Room) = not exists Slot where room = r and taken = true\n\
+         resource Slot {\n  fields { id: Id; room: Room; taken: Bool }\n  rows read when true\n\
+         transition viaRequire { allow true; from taken = false; require roomFree(this.room) else FREE; to taken = true }\n\
+         transition viaDirect { allow true; from taken = false; require not exists Slot where taken = true else FREE; to taken = true }\n\
+         transition presentOnly { allow true; from taken = false; require exists Room where open = true else FREE; to taken = true }\n\
+         transition plain { allow true; from taken = false; to taken = true }\n}\n";
+    let f = load_str(src, Form::A).unwrap_or_else(|e| panic!("{e:?}")).execution;
+    let t = |name: &str| marker(&f, &["transitions", name, "isolation"]);
+    assert_eq!(t("viaRequire"), "serializable");
+    assert_eq!(t("viaDirect"), "serializable");
+    assert_eq!(t("presentOnly"), Value::Null, "a required presence is already protected by FOR SHARE");
+    assert_eq!(t("plain"), Value::Null);
+}

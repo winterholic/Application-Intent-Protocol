@@ -273,7 +273,8 @@ async def place(input, ctx):
 
 - **job.** enqueue 때 operation의 `require`를 검사하며, 거절되면 run이 만들어지지 않는다. job 안의 확장이 `ctx.data.apply`에서 선언된 거절을 받고 잡지 않으면 run은 `FAILED`, `run.error`는 `WIRE.EXTENSION_REJECTED`이고 `run.rejection`에 선언한 `appCode`와 문장이 남는다(기존 `reject_code`·`reject_message` 열을 쓰며 schema는 바뀌지 않는다). 확장이 `catch`하면 `err.code`가 `WIRE.RULE_REFUSED`이고 `appCode`와 문장은 worker에 전달하지 않는다(worker 스크립트 바이트가 job 구현 digest에 들어가므로 바꾸지 않았다).
 - **확장 안의 `ctx.data.apply`가 받는 거절은 호출자 쓰기 확장 경로에서도 `WIRE.EXTENSION_REJECTED`와 같은 `appCode`로 나온다.**
-- `require`는 `operation ... read|job`과 전이에만 쓴다. stream·workflow·native 키 쓰기·resource 확장에는 쓰지 못하고 정의 검사에서 거부한다. 항목당 8개, 정의당 오류 64개까지다. operation의 `require`는 호출(또는 enqueue) 시점에 한 번 평가하며 job 실행 중 재인가 지점에서는 다시 평가하지 않는다.
+- `require`는 `operation ... read|job`과 전이에만 쓴다. stream·workflow·native 키 쓰기·resource 확장에는 쓰지 못하고 정의 검사에서 거부한다. 항목당 8개, 정의당 오류 64개까지다. operation의 `require`는 호출(또는 enqueue) 시점에 한 번 평가하며 job 실행 중 재인가 지점에서는 다시 평가하지 않는다. 멱등 key로 다시 보낸 enqueue는 이미 만든 run을 재생하며 `require`를 다시 평가하지 않는다(run이 아직 없을 때만 평가한다).
+- **자식 admission.** `ctx.jobs.run`으로 시작하는 자식과 workflow step의 자식도 부모 주체의 요청처럼 자식 operation의 `allow` 다음에 자기 `require`를 평가한다. `ctx.jobs.run`은 선언 거절을 받으면 `err.code === "WIRE.RULE_REFUSED"`로 잡을 수 있고(선언 거절은 effect journal에 `appCode`와 문장까지 남아 같은 effect key의 재생이 같은 거절을 낸다), 잡지 않으면 부모 run은 `WIRE.EXTENSION_REJECTED`와 `rejection`으로 끝난다. workflow step은 `WIRE.RULE_REFUSED <NAME>`(step 오류)으로 실패하고 workflow run의 `error`는 코드 `WIRE.RULE_REFUSED`다. 자식 run은 만들어지지 않는다. 웹훅이 받은 배달을 operation의 `require`가 거절하면 공급자에게 `422`로 답하고 재시도 대기는 요구하지 않는다.
 - 타입이 있는 SDK는 [SDK](SDK.md)의 "정의가 선언한 업무 거절"을 본다.
 
 세 부류는 모든 경로에서 서로 다른 결과다. 호출자 응답의 `code`와 `retry`로 구분한다.

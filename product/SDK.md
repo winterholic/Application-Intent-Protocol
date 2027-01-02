@@ -208,7 +208,7 @@ if (refused := rule_refusal(result)):           # 선언한 거절이면 RuleRef
 ```
 
 - job은 enqueue 시점에 `require`를 검사한다. 거절되면 run이 만들어지지 않는다. job 안의 확장이 `ctx.data.apply`에서 거절을 받아 잡지 않으면 호출은 `WIRE.EXTENSION_REJECTED`로 끝나고 같은 `appCode`와 문장이 job 상태의 `rejection`에 남는다.
-- `aip service gen --rule-refusals --binding-import <모듈> --out <파일>`(TypeScript는 `--sdk-import`, Python은 `--lang python`)이 선택형 sidecar를 만든다. 전이와 operation마다 받을 수 있는 선언 코드의 합집합 타입과 `applyRefusal(action, result)`·`operationRefusal(name, error)`(Python은 `apply_refusal`·`operation_refusal`)를 준다. sidecar는 binding의 지문을 검사하고 일반 binding 바이트는 바꾸지 않는다. 선언하지 않은 정의의 facts, 지문, 생성물은 그대로다.
+- `aip service gen --rule-refusals --binding-import <모듈> --out <파일>`(TypeScript는 `--sdk-import`, Python은 `--lang python`)이 선택형 sidecar를 만든다. 전이와 operation마다 받을 수 있는 선언 코드의 합집합 타입과 `applyRefusal(action, result)`·`operationRefusal(name, error)`(Python은 `apply_refusal`·`operation_refusal`)를 준다. sidecar는 binding의 지문을 검사하고 일반 binding 바이트는 바꾸지 않는다. binding 지문은 `error`와 `require`가 바뀌어도 움직이지 않으므로, 낡은 sidecar는 서버의 공개 선언과 비교해 잡는다: `assertRuleContract(await client.declarations())`(Python은 `assert_rule_contract(client.declarations())`)가 다르면 던지고, sidecar의 `ruleContractDigest`(생성 결과 JSON에도 나온다)는 CI에 고정해 둘 수 있다. 선언하지 않은 정의의 facts, 지문, 생성물은 그대로다.
 
 ## 부분 수정의 값 (`patch`)
 

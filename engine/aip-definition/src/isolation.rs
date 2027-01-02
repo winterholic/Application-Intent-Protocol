@@ -79,8 +79,11 @@ pub fn mark(facts: &mut Value) {
                 // BIZ-01: a guard (`when`) on any effect kind is read at the same snapshot as the update's own match and values.
                 reads(&e["when"], &predicates) || (e["update"].is_string() && ["match", "values"].into_iter().any(|key| reads(&e[key], &predicates)))
             });
+            // BIZ-03: a `require ... else` condition is evaluated in the same statement as `from`, so an absence it reads needs the same isolation.
+            let require_needs_absence = t["requires"].as_array().into_iter().flatten().any(|r| reads(&r["cond"], &predicates));
             if reads(&t["allow"], &predicates)
                 || reads(&t["from"], &predicates)
+                || require_needs_absence
                 || effect_needs_absence
                 || targets.into_iter().any(|x| checked.contains(x))
             {

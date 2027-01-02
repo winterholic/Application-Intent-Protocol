@@ -52,7 +52,10 @@ pub(crate) async fn check(db: &impl GenericClient, facts: &Value, name: &str, in
     let plan = &requirements.plan;
     let params: Vec<&(dyn ToSql + Sync)> = plan.params.iter().map(|value| value as _).collect();
     let unavailable = || Reject { code: "WIRE.DB_UNAVAILABLE", msg: "operation 업무 조건 평가 실패".into() };
-    let row = crate::budget::timeout(crate::server::DB_PREFLIGHT_TIMEOUT, db.query_one(&plan.sql, &params)).await.map_err(|_| unavailable())?.map_err(|_| unavailable())?;
+    let row = crate::budget::timeout(crate::server::DB_PREFLIGHT_TIMEOUT, db.query_one(&plan.sql, &params))
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(|_| unavailable())?;
     let mut flags = Vec::with_capacity(requirements.errors.len());
     for i in 0..requirements.errors.len() {
         flags.push(row.try_get::<_, Option<bool>>(i).map_err(|_| unavailable())?);

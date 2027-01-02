@@ -12,6 +12,13 @@ const worker=`
 export function quote(input) { return { ok: true }; }
 export function reserve(input) { return { ok: true }; }
 export async function dispatchLot(input, ctx) { await ctx.data.apply("Lot", "dispatch", [input.lot], "dispatch-" + input.lot); return { ok: true }; }
+export function funded(input) { return { ok: true }; }
+export function gate(input) { return { ok: true }; }
+export async function callGate(input, ctx) { return await ctx.jobs.run("gateJob", { level: input.level }, "child"); }
+export async function catchGate(input, ctx) {
+  try { return await ctx.jobs.run("gateJob", { level: input.level }, "child"); }
+  catch (error) { return { ok: error.code === "WIRE.RULE_REFUSED" }; }
+}
 export async function shipVia(input, ctx) { await ctx.data.apply("Lot", "ship", [input.lot], "shipvia-" + input.lot); return { code: "SHIPPED" }; }
 `;
 const seed="INSERT INTO ${S}.member(id,credit) VALUES (1,5),(2,0);"+
@@ -116,6 +123,47 @@ for(const threshold of [60,50])test("one predicate at "+threshold+" decides row 
    assert.deepEqual(badRun.rejection,{appCode:"NOT_READY",message:"Lot is not ready to ship"});
    assert.equal(f.sql("SELECT reject_code FROM ${S}.aip_jobs WHERE id='"+low2.run.id+"'"),"NOT_READY");
   } else assert.equal(lot(2).shipped,true);
+
+  // 10. A child admitted by a parent job or by a workflow step meets its own `require`: the parent ctx.jobs gets the typed error, a
+  // workflow step fails with the declared name, and the refusal is journaled so that a replay answers the same.
+  const parentLow=await enqueue("alice","callgate-low-"+threshold,"callGate",{level:55});
+  const parentCatch=await enqueue("alice","catchgate-low-"+threshold,"catchGate",{level:55});
+  const parentHigh=await enqueue("alice","callgate-high-"+threshold,"callGate",{level:70});
+  const flowLow=await enqueue("alice","flow-low-"+threshold,"gateFlow",{level:55});
+  const flowHigh=await enqueue("alice","flow-high-"+threshold,"gateFlow",{level:70});
+  for(const r of [parentLow,parentCatch,parentHigh,flowLow,flowHigh])assert.equal(r.ok,true,JSON.stringify(r));
+  const lowRun=await settle(parentLow.run.id),catchRun=await settle(parentCatch.run.id),highRun=await settle(parentHigh.run.id);
+  const flowLowRun=await settle(flowLow.run.id),flowHighRun=await settle(flowHigh.run.id);
+  assert.equal(highRun.state,"SUCCEEDED",JSON.stringify(highRun));
+  assert.equal(flowHighRun.state,"SUCCEEDED",JSON.stringify(flowHighRun));
+  if(strict){
+   assert.equal(lowRun.state,"FAILED",JSON.stringify(lowRun));
+   assert.equal(lowRun.error,"WIRE.EXTENSION_REJECTED");
+   assert.deepEqual(lowRun.rejection,{appCode:"NOT_READY",message:"Lot is not ready to ship"},"the parent ctx.jobs got the typed refusal");
+   assert.equal(catchRun.state,"SUCCEEDED",JSON.stringify(catchRun));
+   const caught=(await f.post("/jobs/result",{id:parentCatch.run.id},{token:"alice"})).body;
+   assert.deepEqual(caught.output??caught.result?.output??caught.run?.output,{ok:true},"the extension can catch WIRE.RULE_REFUSED from ctx.jobs.run: "+JSON.stringify(caught));
+   const journal=JSON.parse(f.sql("SELECT result FROM ${S}.aip_effects WHERE run_id='"+parentLow.run.id+"' AND state='FAILED'"));
+   assert.deepEqual(journal,{code:"WIRE.RULE_REFUSED",appCode:"NOT_READY",message:"Lot is not ready to ship"});
+   assert.equal(f.sql("SELECT count(*) FROM ${S}.aip_jobs WHERE operation='gateJob' AND input->>'level'='55'"),"0","no child run is created for a refused child");
+   assert.equal(flowLowRun.state,"FAILED",JSON.stringify(flowLowRun));
+   assert.equal(flowLowRun.error,"WIRE.RULE_REFUSED");
+   assert.equal(f.sql("SELECT error FROM ${S}.aip_workflow_steps WHERE run_id='"+flowLow.run.id+"' AND step='gate'"),"WIRE.RULE_REFUSED NOT_READY");
+  } else {
+   assert.equal(lowRun.state,"SUCCEEDED",JSON.stringify(lowRun));
+   assert.equal(flowLowRun.state,"SUCCEEDED",JSON.stringify(flowLowRun));
+  }
+
+  // 11. An idempotent retry replays the run it already made, even when the business state no longer satisfies the requirement; a new key
+  // meets the requirement as usual.
+  const funded=await enqueue("alice","funded-"+threshold,"fundedJob",{n:1});
+  assert.equal(funded.ok,true,JSON.stringify(funded));
+  f.sql("UPDATE ${S}.member SET credit=1 WHERE id=1");
+  const replayed=await enqueue("alice","funded-"+threshold,"fundedJob",{n:1});
+  assert.equal(replayed.ok,true,JSON.stringify(replayed));
+  assert.equal(replayed.run.id,funded.run.id,"the retry replays the admitted run");
+  const fresh=await enqueue("alice","funded-new-"+threshold,"fundedJob",{n:1});
+  assert.deepEqual(shape(fresh),{ok:false,code:"WIRE.RULE_REFUSED",appCode:"NO_CREDIT",msg:"Not enough credit"},JSON.stringify(fresh));
 
   // 9. The generated clients see the typed refusal (TypeScript result, Python result and the refusal helper).
   if(strict){

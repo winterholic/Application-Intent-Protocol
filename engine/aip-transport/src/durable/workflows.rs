@@ -188,7 +188,7 @@ async fn advance(
             let refusal = child_refusal(tx, rt, facts, wire, &d.operation, input, due.actor).await?;
             if let Some(code) = refusal {
                 immediate = true;
-                store.set_state(tx, &due.run_id, &d.step, d.idx, State::Failed, None, None, Some(code)).await.map_err(store_error)?;
+                store.set_state(tx, &due.run_id, &d.step, d.idx, State::Failed, None, None, Some(&code)).await.map_err(store_error)?;
                 if fail_fast {
                     break;
                 }
@@ -263,20 +263,30 @@ async fn child_refusal(
     operation: &str,
     input: &Value,
     actor: i64,
-) -> Result<Option<&'static str>> {
+) -> Result<Option<String>> {
     if facts["operations"][operation]["kind"] != "job" || facts["operations"][operation].get("workflow").is_some_and(|w| !w.is_null()) {
-        return Ok(Some("WIRE.NOT_EXPOSED"));
+        return Ok(Some("WIRE.NOT_EXPOSED".into()));
     }
     if rt.infrastructure.triggers.targets_operation(operation) {
-        return Ok(Some("WIRE.ACCESS_DENIED"));
+        return Ok(Some("WIRE.ACCESS_DENIED".into()));
     }
     if let Err(reject) = spike_v4_worker::validate_job(facts, operation, input, wire) {
-        return Ok(Some(reject.code));
+        return Ok(Some(reject.code.into()));
     }
-    match authorize(db, facts, operation, input, actor, wire).await {
-        Ok(_) => Ok(None),
-        Err("WIRE.DB_UNAVAILABLE") => Err("WIRE.DB_UNAVAILABLE"),
-        Err(code) => Ok(Some(code)),
+    let caller = match authorize(db, facts, operation, input, actor, wire).await {
+        Ok(caller) => caller,
+        Err("WIRE.DB_UNAVAILABLE") => return Err("WIRE.DB_UNAVAILABLE"),
+        Err(code) => return Ok(Some(code.into())),
+    };
+    // BIZ-03: the child's declared requirements, after its `allow`. A declared refusal fails the step as `WIRE.RULE_REFUSED <NAME>`:
+    // the run's own error is the code alone (`wf::failure_code`), the step keeps the declared name.
+    match crate::rule_refusal::check(db, facts, operation, input, &caller, wire).await {
+        Ok(()) => Ok(None),
+        Err(reject) if reject.code == crate::rule_refusal::CODE => Ok(Some(match spike_v3_write::refusal::untag(&reject.msg) {
+            Some((app_code, _)) => format!("{} {app_code}", reject.code),
+            None => reject.code.into(),
+        })),
+        Err(reject) => Err(crate::durable::data_error(reject.code)),
     }
 }
 

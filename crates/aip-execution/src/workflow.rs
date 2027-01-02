@@ -415,7 +415,8 @@ fn failure_code(spec: &Spec, insts: &[Inst]) -> String {
         for inst in instances(insts, &step.name) {
             if matches!(inst.state, State::Failed | State::Cancelled) {
                 return match inst.error.as_deref() {
-                    Some(code) if code.starts_with("WIRE.") => code.to_string(),
+                    // A declared refusal keeps its name after a space (`WIRE.RULE_REFUSED NOT_READY`); the run fails with the code alone.
+                    Some(code) if code.starts_with("WIRE.") => code.split(' ').next().unwrap_or(code).to_string(),
                     _ => "WIRE.JOB_FAILED".into(),
                 };
             }
