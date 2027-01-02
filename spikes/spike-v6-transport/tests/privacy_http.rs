@@ -976,6 +976,85 @@ async fn erase_removes_the_accounts_objects_from_the_local_store_and_is_honest_w
     let _ = std::fs::remove_dir_all(dir);
 }
 
+
+
+/// Actual PostgreSQL erase receipts and local storage with a staged upload.
+/// No worker or external provider is required: this is the same request/run
+/// path that the operator's erase retry consumes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn local_busy_erase_target_records_failure_then_retries_after_upload_commit() {
+    struct LocalCleanup(std::path::PathBuf);
+    impl Drop for LocalCleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let _serial = SERIAL.lock().await;
+    let schema = format!("aip_priv_{}", std::process::id());
+    sqlgen::try_set_schema(&schema).unwrap();
+    let infra = aip_execution::infrastructure_schema(&schema).unwrap();
+    let _cleanup = SchemaCleanup(vec![schema.clone(), infra.clone()]);
+    let facts = load_str(include_str!("fixtures/audit.aip"), Form::A).unwrap().execution;
+    aip_migrate::init_with_wire(aip_test_support::test_database_url!(), &schema, &facts, "safe").await.unwrap();
+    let mut db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    db.batch_execute(&format!(
+        "INSERT INTO {schema}.member(id) VALUES(1),(2); \
+         INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','owner',1),('test','other',2); \
+         CREATE SCHEMA IF NOT EXISTS {infra}; {}",
+        spike_v3_write::audit_ddl(&infra)
+    ))
+    .await
+    .unwrap();
+    db.batch_execute(&privacy::privacy_ddl(&infra)).await.unwrap();
+    let path = LocalCleanup(std::env::temp_dir().join(format!("aip-priv-busy-{}", uuid::Uuid::new_v4())));
+    let local = Arc::new(aip_execution::objects::LocalStore::new(aip_execution::objects::LocalConfig::new(&path.0)).unwrap());
+    let storage = spike_v6_transport::infrastructure::ObjectStorage::Local(local.clone());
+    let config: PrivacyConfig = serde_json::from_value(json!({"erase":{"resources":[]}})).unwrap();
+    let ctx = privacy::EraseContext {
+        schema: &schema,
+        infra: &infra,
+        facts: &facts,
+        config: &config,
+        objects: Some(&storage),
+        tenancy: None,
+        actor_ref: "2",
+    };
+    let owner = spike_v1_fixture::digest(&json!(["test","other",2,0]));
+    let other_owner = spike_v1_fixture::digest(&json!(["test","owner",1,0]));
+    let mine = local.for_owner(&owner).unwrap();
+    let theirs = local.for_owner(&other_owner).unwrap();
+    let (existing, _) = mine.put(&b"existing"[..], "text/plain").unwrap();
+    let (untouched, _) = theirs.put(&b"other account"[..], "text/plain").unwrap();
+    let mut pending = mine.begin_upload("text/plain").unwrap();
+    pending.write_chunk(b"already admitted upload").unwrap();
+    let planned = pending.key().clone();
+
+    let id = privacy::request_erase(&mut db, &ctx, 2, &owner).await.unwrap();
+    let first = privacy::run_erase(&mut db, &ctx, id).await.unwrap();
+    let by = targets_of(&json!({"request":first}));
+    assert_eq!(by["objects"], ("FAILED".to_string(), Some("WIRE.ERASE_OBJECTS_FAILED".to_string()), 1), "{by:?}");
+    assert_eq!(first["state"], "FAILED", "the busy target cannot yield a complete receipt");
+    assert!(first["completedAt"].is_null());
+    assert!(mine.stat(&existing).unwrap().is_some(), "the sweep never entered the busy namespace");
+    assert!(mine.stat(&planned).unwrap().is_none(), "staged bytes were not visible");
+
+    // Synthetic local upload that had passed admission before the erase and
+    // holds the real quota lock; finish its existing commit after refusal.
+    // This is not a new authenticated HTTP upload after account closure.
+    let (committed, _) = pending.finish().unwrap();
+    assert_eq!(committed, planned);
+    assert!(mine.stat(&committed).unwrap().is_some());
+    let second = privacy::run_erase(&mut db, &ctx, id).await.unwrap();
+    let by = targets_of(&json!({"request":second}));
+    assert_eq!(by["objects"], ("DONE".to_string(), Some("OBJECTS_REMOVED:2".to_string()), 2), "{by:?}");
+    assert!(mine.stat(&existing).unwrap().is_none());
+    assert!(mine.stat(&committed).unwrap().is_none());
+    assert!(theirs.stat(&untouched).unwrap().is_some());
+    assert_eq!(second["state"], "DONE", "all targets in this isolated fixture completed");
+    assert!(!second["completedAt"].is_null());
+}
+
 /// Live against the TLS MinIO fixture of `scripts/test-minio-object-storage.sh` (ignored otherwise): erase removes every object under the
 /// account's prefix, aborts its unfinished multipart upload, leaves another account's objects, and refuses to call the target done while
 /// a signed upload could still land (`WIRE.ERASE_UPLOADS_IN_FLIGHT`) until that reservation has lapsed.
