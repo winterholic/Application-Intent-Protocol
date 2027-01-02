@@ -594,7 +594,7 @@ impl MysqlJobs {
 
     fn bundle(&self) -> Result<String> {
         let files = spike_v6_transport::relational_jobs::extension_file_digests(&self.workers.dir)?;
-        Ok(spike_v1_fixture::digest(&json!([
+        let mut bundle=json!([
             "aip-mysql-managed-execution/2",
             format!("{:?}", self.workers.lang),
             spike_v4_worker::worker_abi_digest(),
@@ -606,7 +606,13 @@ impl MysqlJobs {
             self.launch.cgroup_root,
             self.launch.resource_limits.map(|limits| json!({"memoryBytes":limits.memory_bytes,"pidsMax":limits.pids_max,
                 "cpuQuotaMicros":limits.cpu_quota_micros,"cpuPeriodMicros":limits.cpu_period_micros}))
-        ])))
+        ]);
+        // D8b is an explicit behavior change. The existing MySQL default bundle
+        // bytes are preserved; only the opted provider retry contract adds a fence.
+        if let Some(broker)=self.broker.as_ref().filter(|broker|broker.has_status_retries()) {
+            bundle.as_array_mut().expect("bundle array").push(json!({"answeredStatusRetryBroker":broker.fingerprint()}));
+        }
+        Ok(spike_v1_fixture::digest(&bundle))
     }
 
     async fn begin(&self, grant: &DurablePrincipal) -> Result<FencedMysqlTransaction> {
@@ -1603,6 +1609,7 @@ impl MysqlJobs {
                 depth: 0,
                 budget: Arc::new(AtomicUsize::new(0)),
                 nested_authorizations: Vec::new(),
+            provider_retry: None,
                 capabilities: self.facts["operations"][&lease.operation]["access"]
                     .as_object()
                     .into_iter()
@@ -2110,10 +2117,13 @@ struct JobHost {
     budget: Arc<AtomicUsize>,
     capabilities: Vec<String>,
     nested_authorizations: Vec<(String, Value)>,
+    /// Set only after the confirmed provider retry marker commit.
+    provider_retry: Option<Option<i64>>,
 }
 impl spike_v4_worker::JobHost for JobHost {
     fn call<'a>(&'a mut self, op: &'a str, name: &'a str, input: &'a Value) -> BackendFuture<'a, std::result::Result<Value, Reject>> {
         Box::pin(async move {
+            self.provider_retry = None;
             let (result, refusal) = spike_v6_transport::rule_refusal::scoped(async {
                 match self.runtime.otlp.get().cloned() {
                     None => self.dispatch(op, name, input).await,
@@ -2142,9 +2152,16 @@ impl spike_v4_worker::JobHost for JobHost {
             })
             .await;
             // BIZ-03: a declarative refusal of ctx.apply keeps its appCode and text for the worker.
-            result.map_err(|code| match refusal {
-                Some(declared) if code == spike_v6_transport::rule_refusal::CODE => declared,
-                _ => Reject { code, msg: "MySQL managed capability 거부".into() },
+            result.map_err(|code| {
+                if code == "WIRE.RETRY_LATER" {
+                    if let Some(hint)=self.provider_retry.take() {
+                        return spike_v4_worker::provider_retry_reject(hint);
+                    }
+                }
+                match refusal {
+                    Some(declared) if code == spike_v6_transport::rule_refusal::CODE => declared,
+                    _ => Reject { code, msg: "MySQL managed capability 거부".into() },
+                }
             })
         })
     }
@@ -2442,9 +2459,11 @@ impl JobHost {
             }
             if state == "FAILED" {
                 let result = decode_effect_receipt(&state, result.as_deref())?;
-                let retryable_http = op == "http" && retryable_http_result(&result, webhook, query);
+                let retryable_http = op == "http" && (retryable_http_result(&result, webhook, query)
+                    || rt.broker.as_ref().is_some_and(|broker| broker.permits_answered_retry_marker(name, &result)));
                 let retryable_external = external && spike_v6_transport::relational_jobs::retryable_native_journal_result(&result);
-                let retryable_nested = op == "jobs" && retryable_nested_result(&rt.facts["operations"][name], &result);
+                let retryable_nested = op == "jobs" && (retryable_nested_result(&rt.facts["operations"][name], &result)
+                    || rt.broker.as_ref().is_some_and(|broker| broker.has_status_retries()) && spike_v6_transport::relational_jobs::retryable_provider_child_journal_result(&rt.facts["operations"][name], &result));
                 if !retryable_http && !retryable_external && !retryable_nested {
                     let code = result["code"].as_str().ok_or("WIRE.EFFECT_UNKNOWN")?;
                     if let (true, Some(app_code), Some(message)) =
@@ -2724,16 +2743,17 @@ impl JobHost {
             self.commit_active(fenced).await?;
             // Err(Some(code)) is a certain not-sent (or safely resendable) outcome; Err(None) is unknown.
             let provider_started = std::time::Instant::now();
+            let mut answered_retry = None;
             let response: std::result::Result<Value, Option<&'static str>> = if let Some(url) = webhook {
                 // Stable across attempts, so the subscriber's dedupe on webhook-id absorbs a resend.
                 let id = format!("msg_{}", spike_v1_fixture::digest(&json!([self.lease.run_id.to_string(), effect])));
                 spike_v6_transport::relational_jobs::webhook_effect_outcome(broker.deliver_webhook(name, url, &input["input"], &id).await, &id)
             } else {
                 let key = spike_v6_transport::relational_jobs::job_http_provider_key(&self.lease.run_id.to_string(), &effect);
-                spike_v6_transport::relational_jobs::http_effect_outcome(
-                    broker.call_as(name, &input["input"], Some(&key), Some(&self.lease.owner)).await,
-                    query,
-                )
+                let response=broker.call_as(name, &input["input"], Some(&key), Some(&self.lease.owner)).await;
+                answered_retry=response.as_ref().ok().and_then(|response|broker.answered_status_retry(name,response));
+                if answered_retry.is_some() { Err(Some("WIRE.RETRY_LATER")) }
+                else { spike_v6_transport::relational_jobs::http_effect_outcome(response,query) }
             };
             if let (Some(exporter), Ok(effect_span)) = (rt.otlp.get(), EFFECT_SPAN.try_with(Clone::clone)) {
                 // An unknown outcome is reported with the same code the effect span will carry.
@@ -2774,9 +2794,10 @@ impl JobHost {
                 Err(Some(code)) => {
                     // Preserve the original request digest even when a repeat is safe.
                     // A later not-sent failure must not erase an earlier uncertain webhook.
+                    let receipt=answered_retry.map_or_else(||json!({"code":code,"retryableHttp":true}),|retry|retry.marker());
                     tx.exec_drop(
                         format!("UPDATE {table} SET state='FAILED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state IN ('PENDING','UNKNOWN')"),
-                        (json!({"code":code,"retryableHttp":true}).to_string(), &run, &effect, &digest),
+                        (receipt.to_string(), &run, &effect, &digest),
                     )
                     .await
                     .map_err(db)?;
@@ -2784,6 +2805,7 @@ impl JobHost {
                         return Err("WIRE.EFFECT_UNKNOWN");
                     }
                     self.commit_active(fenced).await?;
+                    if let Some(retry)=answered_retry { self.provider_retry=Some(retry.after_ms()); }
                     Err(code)
                 }
                 Err(None) => {
@@ -2823,6 +2845,7 @@ impl JobHost {
                 budget: self.budget.clone(),
                 capabilities: caps,
                 nested_authorizations,
+                provider_retry: None,
             };
             let output = match worker {
                 Ok(mut worker) => {
@@ -2850,6 +2873,8 @@ impl JobHost {
             {
                 return Err(code);
             }
+            let provider_retry=output.as_ref().err().and_then(spike_v4_worker::provider_retry_hint);
+            if provider_retry.is_some() && prior_nested_uncertain { return Err("WIRE.EFFECT_UNKNOWN"); }
             let mut fenced = rt.begin(&self.grant).await?;
             let tx = fenced.as_mut().map_err(db)?;
             rt.locked_lease(tx, &self.lease).await?;
@@ -2858,8 +2883,8 @@ impl JobHost {
                 Ok(value) => ("SUCCEEDED", value.clone()),
                 Err(error) => (
                     "FAILED",
-                    nested_retry_marker(operation, error.code, failed_before_invoke, prior_nested_uncertain)
-                        .unwrap_or_else(|| json!({"code":error.code})),
+                    if provider_retry.is_some() { json!({"code":"WIRE.RETRY_LATER","retryableProviderChild":true}) }
+                    else { nested_retry_marker(operation, error.code, failed_before_invoke, prior_nested_uncertain).unwrap_or_else(|| json!({"code":error.code})) },
                 ),
             };
             tx.exec_drop(
@@ -2875,6 +2900,7 @@ impl JobHost {
                 return Err("WIRE.EFFECT_UNKNOWN");
             }
             self.commit_active(fenced).await?;
+            if let Some(hint)=provider_retry { self.provider_retry=Some(hint); return Err("WIRE.RETRY_LATER"); }
             return output.map_err(|error| spike_v6_transport::relational_jobs::nested_error(error.code));
         }
         Err("WIRE.ACCESS_NOT_DECLARED")
@@ -3445,6 +3471,7 @@ operation job knownChild {
             depth: 0,
             budget: Arc::new(AtomicUsize::new(0)),
             nested_authorizations: Vec::new(),
+            provider_retry: None,
             capabilities: vec![
                 "apply.Video.increment".into(),
                 "apply.Video.revise".into(),
@@ -4304,6 +4331,7 @@ operation job notifyJob {
             depth: 0,
             budget: Arc::new(AtomicUsize::new(0)),
             nested_authorizations: Vec::new(),
+            provider_retry: None,
             capabilities: vec!["http.mail".into(), "http.dead".into(), "http.videos".into()],
         };
         let effects = |state: &str| format!("SELECT COUNT(*) FROM `{meta}`.`aip_effects` WHERE state='{state}'");
@@ -4661,6 +4689,7 @@ operation job notifyJob {
                 depth: 0,
                 budget: Arc::new(AtomicUsize::new(0)),
                 nested_authorizations: Vec::new(),
+            provider_retry: None,
                 capabilities: vec!["http.mail".into(), "http.dead".into(), "http.videos".into()],
             });
         }
@@ -4888,6 +4917,7 @@ operation job cacheJob {
             depth: 0,
             budget: Arc::new(AtomicUsize::new(0)),
             nested_authorizations: Vec::new(),
+            provider_retry: None,
             capabilities: vec!["redis.ext:cache:*".into(), "mongo.docs".into()],
         };
         let mut bare_host = JobHost {
@@ -4899,6 +4929,7 @@ operation job cacheJob {
             depth: 0,
             budget: Arc::new(AtomicUsize::new(0)),
             nested_authorizations: Vec::new(),
+            provider_retry: None,
             capabilities: vec!["redis.ext:cache:*".into(), "mongo.docs".into()],
         };
         assert_eq!(bare_host.dispatch("redis", "ext:cache:pool", &json!({"command":"get"})).await.unwrap_err(), "WIRE.NOT_EXPOSED");
