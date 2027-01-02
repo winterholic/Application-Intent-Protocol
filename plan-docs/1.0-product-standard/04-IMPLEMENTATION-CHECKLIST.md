@@ -127,7 +127,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | HTTP-02 | P0 | typed mapping·response | path/query/body/result/status/header 및 표준 오류의 선언 변경 | 실제 HTTP 정상/거부/경계 | IN_PROGRESS |
 | HTTP-03 | P0 | 공통 요청 정책 | CORS/rate limit/trace/검증 및 필요한 제한 hook 재사용 | 교차 route의 정책 차이·우회 없음 | IN_PROGRESS |
 | HTTP-04 | P0 | webhook 응답 모델 | 기존 async 유지, 필요한 sync 응답·실패·중복 정책 선택 | 실제 HTTP 및 durable 경계 | BASELINE_REVIEW |
-| HTTP-05 | P0 | multipart/binary | 파일 입력·메타데이터·제한을 typed contract에 연결 | 실제 streaming/크기/거부 시험 | BASELINE_REVIEW |
+| HTTP-05 | P0 | multipart/binary | 파일 입력·메타데이터·제한을 typed contract에 연결 | 실제 streaming/크기/거부 시험 | IN_PROGRESS |
 | HTTP-06 | P0 | OpenAPI | REST 선언에서 schema 생성하고 실제 wire와 일치 | 계약 검증 및 독립 client 소비 | IN_PROGRESS |
 | HTTP-07 | P2 | 특수 프로토콜 경계 | gRPC 등 별도 요구를 adapter로 수용 가능한 구조 검토 | 설계 및 대표 feasibility, 미지원 명시 | BASELINE_REVIEW |
 
@@ -191,7 +191,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| FILE-01 | P0 | 파일 계약 | 업로드/다운로드·metadata·크기·권한·lifecycle | 실제 저장소 및 HTTP/SDK | BASELINE_REVIEW |
+| FILE-01 | P0 | 파일 계약 | 업로드/다운로드·metadata·크기·권한·lifecycle | 실제 저장소 및 HTTP/SDK | IN_PROGRESS |
 | FILE-02 | P0 | 저장소 선택 | local/object provider 경계, 동일 업무 계약 유지 | provider 선택/오류·권한 대조 | BASELINE_REVIEW |
 | FILE-03 | P1 | 운영 수명 | scan·quota·cleanup·부분 실패의 정책 및 복구 | 실제 provider 또는 명시한 환경 한계 | BASELINE_REVIEW |
 
@@ -424,6 +424,8 @@ RC-05: RC-01 RC-02 RC-03 RC-04 BENCH-05 AI-04
 - [두 번째 제품 기능 통합 검증](evidence/PRODUCT-capability-batch-2-2027-01-02.md): 단일 atomic 신규 생성 대상 조합, 예약 catch-up, 네이티브 REST OpenAPI, 실제 workload 기본값·부분 변경 조회, 공개 호환 후보 조회의 부분 수용 증거. DEFAULT-03, JOB-03, HTTP-06, AI-03, SDK-04는 IN_PROGRESS로 이동한다. 전체 수용·RC 미완료이며 DONE 및 정본 분모를 변경하지 않는다.
 
 - [설치형 작성 도구 및 Node 의존성 배포 실제 검증](evidence/PRODUCT-installed-delivery-2027-01-02.md): EXT-04 부분 수용 증거, IN_PROGRESS. 기본 배포 및 격리/출시 기준은 유지한다.
+
+- [네이티브 multipart 파일 ingress 실제 검증](evidence/PRODUCT-native-multipart-2027-01-02.md): HTTP-05/FILE-01 부분 수용 증거, IN_PROGRESS. 지원 격리 worker 및 전체 streaming/출시 기준은 유지한다.
 
 ## 증거 장부 양식
 
