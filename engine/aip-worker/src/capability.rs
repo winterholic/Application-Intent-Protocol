@@ -17,6 +17,8 @@ mod write;
 pub use legacy_mongo::{write_fields, compress_timeline, TimelineAccumulator, TimelineKey, TIMELINE_COLLECTION, TIMELINE_EMOTIONS, HEALTH_COLLECTION, SERVER_COLLECTION, SESSION_STATS_COLLECTION, USER_STATS_COLLECTION};
 pub(crate) use legacy_mongo::is_virtual_collection;
 pub use write::{EffectOutcome, SAGA_COLLECTION};
+#[cfg(all(test, target_os = "linux"))]
+use legacy_mongo::host_figures;
 #[cfg(test)]
 use legacy_mongo::{round_one_decimal, py_round4, cpu_busy_total, cpu_percent, memory_figures, disk_percent, iso_of, py_float, estimated_watch_seconds, parse_iso_millis};
 

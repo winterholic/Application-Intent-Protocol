@@ -381,7 +381,7 @@ impl MongoDriverCapability {
 }
 
 #[cfg(target_os = "linux")]
-async fn host_figures() -> Value {
+pub(super) async fn host_figures() -> Value {
     let before = tokio::fs::read_to_string("/proc/stat").await.ok().as_deref().and_then(cpu_busy_total);
     tokio::time::sleep(Duration::from_millis(500)).await;
     let after = tokio::fs::read_to_string("/proc/stat").await.ok().as_deref().and_then(cpu_busy_total);
