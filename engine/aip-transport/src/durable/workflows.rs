@@ -350,3 +350,7 @@ pub(super) async fn signal(
 #[cfg(test)]
 #[path = "workflows_admission_tests.rs"]
 mod admission_tests;
+
+#[cfg(test)]
+#[path = "workflows_when_tests.rs"]
+mod when_tests;

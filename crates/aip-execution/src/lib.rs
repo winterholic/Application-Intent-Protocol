@@ -40,6 +40,7 @@ pub mod provider_probe;
 pub mod messages;
 
 pub mod workflow;
+pub mod workflow_when;
 
 #[cfg(feature = "external-brokers")]
 pub mod brokers;

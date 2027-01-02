@@ -12,6 +12,7 @@
 use crate::durable_admission::{prepare_workflow, validate_workflow_delay};
 use crate::durable_lifecycle::{RunReplay, signal_not_accepted, signal_replay};
 use crate::jobs::{Error, NewRun, Run, Store as JobStore};
+use crate::workflow_when::{BYPASS_MARKER, Cond, Verdict};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -92,6 +93,8 @@ pub struct StepSpec {
     pub name: String,
     pub after: Vec<String>,
     pub kind: Kind,
+    /// BIZ-01: the step runs only when this holds; `None` for every step of a definition that does not use `when`.
+    pub when: Option<Cond>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -115,6 +118,13 @@ fn source(fact: &Value) -> Option<Source> {
     }
 }
 
+fn step_of(source: &Source) -> Option<&str> {
+    match source {
+        Source::Step { step, .. } => Some(step),
+        _ => None,
+    }
+}
+
 impl Spec {
     /// Reads the `workflow` facts of one operation. A shape the compiler does not produce is refused, never guessed.
     pub fn from_facts(operation: &Value) -> Option<Spec> {
@@ -132,6 +142,9 @@ impl Spec {
         let mut steps = vec![];
         let mut prior = BTreeSet::new();
         let mut signals = BTreeSet::new();
+        // BIZ-01: steps a `when` may bypass (their outputs are never readable) and every step's transitive `after` ancestors.
+        let mut conditional = BTreeSet::new();
+        let mut ancestors: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut instances = 0usize;
         for step in declarations {
             let name = step["name"].as_str()?.to_string();
@@ -183,12 +196,40 @@ impl Spec {
             if instances > MAX_WORKFLOW_INSTANCES {
                 return None;
             }
+            let when = match step.get("when") {
+                None => None,
+                // A present but unreadable condition holds the workflow (fail closed): never run the step unconditionally.
+                Some(fact) => Some(Cond::from_facts(fact)?),
+            };
+            let mut visible = BTreeSet::new();
+            for dependency in &after {
+                visible.extend(ancestors.get(dependency).into_iter().flatten().cloned());
+                visible.insert(dependency.clone());
+            }
+            let mut reads: Vec<&str> = when.as_ref().map(Cond::step_reads).unwrap_or_default();
+            match &kind {
+                Kind::Job { with, each, .. } => {
+                    reads.extend(with.iter().map(|(_, source)| source).chain(each.iter().map(|each| &each.over)).filter_map(step_of));
+                }
+                Kind::Wait { .. } => {}
+            }
+            if reads.iter().any(|read| !visible.contains(*read) || conditional.contains(*read)) {
+                return None;
+            }
+            if when.is_some() {
+                conditional.insert(name.clone());
+            }
+            ancestors.insert(name.clone(), visible);
             prior.insert(name.clone());
-            steps.push(StepSpec { name, after, kind });
+            steps.push(StepSpec { name, after, kind, when });
         }
         let mut result = vec![];
         for (field, fact) in flow["result"].as_object()? {
-            result.push((field.clone(), source(fact)?));
+            let fact = source(fact)?;
+            if step_of(&fact).is_some_and(|step| conditional.contains(step)) {
+                return None;
+            }
+            result.push((field.clone(), fact));
         }
         Some(Spec { expire_ms, fail_fast, steps, result })
     }
@@ -322,8 +363,16 @@ fn instances<'a>(insts: &'a [Inst], step: &str) -> Vec<&'a Inst> {
     found
 }
 
+/// A step its `when` bypassed: `SKIPPED` with the bypass marker. Unlike a skip caused by a broken ancestor it is done.
+fn bypassed(inst: &Inst) -> bool {
+    inst.state == State::Skipped && inst.error.as_deref() == Some(BYPASS_MARKER)
+}
+
 fn classify(spec: &Spec, step: &StepSpec, insts: &[Inst]) -> Class {
     let found = instances(insts, &step.name);
+    if found.first().is_some_and(|inst| bypassed(inst)) {
+        return Class::Done;
+    }
     let each = matches!(&step.kind, Kind::Job { each: Some(_), .. });
     if each {
         let Some(n) = found.first().and_then(|inst| inst.fan_n) else {
@@ -508,6 +557,23 @@ pub fn plan(spec: &Spec, input: &Value, insts: &[Inst], mode: Mode) -> Plan {
             continue;
         }
         let found = instances(insts, &step.name);
+        // BIZ-01: decided once, before the step first starts (an `each` step that was expanded has started). The inputs are
+        // immutable and the ancestors are done, so a restart reaches the same verdict.
+        if let Some(when) = step.when.as_ref().filter(|_| found.first().is_some_and(|inst| inst.state == State::Pending && inst.fan_n.is_none())) {
+            match when.verdict(&|source| ctx.eval(source, None)) {
+                Verdict::Run => {}
+                Verdict::Bypass => {
+                    plan.mark.push((step.name.clone(), 0, State::Skipped, Some(BYPASS_MARKER.into())));
+                    // Done without an output: the steps after it may start in this same decision.
+                    effective.insert(step.name.as_str(), Class::Done);
+                    continue;
+                }
+                Verdict::Refuse(code) => {
+                    plan.mark.push((step.name.clone(), 0, State::Failed, Some(code.into())));
+                    continue;
+                }
+            }
+        }
         match &step.kind {
             Kind::Wait { .. } => {
                 if let Some(inst) = found.first().filter(|inst| inst.state == State::Pending) {
@@ -1314,6 +1380,160 @@ mod tests {
     #[test]
     fn child_keys_are_deterministic_and_reserved() {
         assert_eq!(Spec::child_key("run", "fetch", 3), "wf:run:fetch:3");
+    }
+
+    // ---- BIZ-01: step `when` ----------------------------------------------------------------------------------------------
+
+    fn branch_facts(fail_fast: bool) -> Value {
+        let express = json!({"compare": {"op": "=", "left": {"path": ["input", "express"]}, "right": {"literal": true}}});
+        let big = json!({"compare": {"op": ">=", "left": {"path": ["reserve", "qty"]}, "right": {"literal": 10}}});
+        json!({"workflow": {"expireMs": 3_600_000, "failure": if fail_fast {"failFast"} else {"collect"}, "steps": [
+            {"name":"reserve","after":[],"operation":"reserveStock","with":{"id":{"path":["input","id"]}}},
+            {"name":"rush","after":["reserve"],"when":{"all":[express, big]},"operation":"expedite","with":{"id":{"path":["input","id"]}}},
+            {"name":"ship","after":["reserve","rush"],"operation":"shipOrder","with":{"n":{"path":["reserve","qty"]}}}
+        ], "result": {"qty":{"path":["reserve","qty"]}}}})
+    }
+
+    fn branch(fail_fast: bool) -> Spec {
+        Spec::from_facts(&branch_facts(fail_fast)).unwrap()
+    }
+
+    fn pending(step: &str) -> Inst {
+        Inst { job_id: None, ..inst(step, 0, None, State::Pending, None) }
+    }
+
+    fn bypass_mark(step: &str) -> (String, i32, State, Option<String>) {
+        (step.into(), 0, State::Skipped, Some("when_false".into()))
+    }
+
+    fn with_step(mut insts: Vec<Inst>, replacement: Inst) -> Vec<Inst> {
+        let at = insts.iter().position(|inst| inst.step == replacement.step && inst.idx == replacement.idx).unwrap();
+        insts[at] = replacement;
+        insts
+    }
+
+    fn branch_fresh() -> Vec<Inst> {
+        vec![pending("reserve"), pending("rush"), pending("ship")]
+    }
+
+    fn bypassed_inst(step: &str) -> Inst {
+        Inst { error: Some("when_false".into()), ..inst(step, 0, None, State::Skipped, None) }
+    }
+
+    #[test]
+    fn a_guard_is_not_asked_before_its_ancestors_are_done() {
+        let spec = branch(true);
+        let input = json!({"id": 1, "express": true});
+        let first = plan(&spec, &input, &branch_fresh(), Mode::Run);
+        assert_eq!(first.dispatch.iter().map(|d| d.step.as_str()).collect::<Vec<_>>(), vec!["reserve"]);
+        assert!(first.mark.is_empty(), "rush waits for reserve, so no verdict yet");
+        let running = with_step(branch_fresh(), inst("reserve", 0, None, State::Dispatched, None));
+        let plan = plan(&spec, &input, &running, Mode::Run);
+        assert!(plan.mark.is_empty() && plan.dispatch.is_empty());
+    }
+
+    #[test]
+    fn a_true_guard_runs_the_step_and_a_false_guard_bypasses_it_in_the_skipped_state() {
+        let spec = branch(true);
+        let done = with_step(branch_fresh(), inst("reserve", 0, None, State::Succeeded, Some(json!({"qty": 12}))));
+        let run = plan(&spec, &json!({"id": 1, "express": true}), &done, Mode::Run);
+        assert!(run.mark.is_empty(), "{run:?}");
+        assert_eq!(run.dispatch.iter().map(|d| d.step.as_str()).collect::<Vec<_>>(), vec!["rush"]);
+        assert!(run.finish.is_none());
+
+        // The input decides.
+        let by_input = plan(&spec, &json!({"id": 1, "express": false}), &done, Mode::Run);
+        assert_eq!(by_input.mark, vec![bypass_mark("rush")]);
+        // An ancestor output decides (qty 5 < 10), even though the input says express.
+        let small = with_step(branch_fresh(), inst("reserve", 0, None, State::Succeeded, Some(json!({"qty": 5}))));
+        let by_output = plan(&spec, &json!({"id": 1, "express": true}), &small, Mode::Run);
+        assert_eq!(by_output.mark, vec![bypass_mark("rush")]);
+        assert!(by_output.finish.is_none(), "the workflow is not finished while ship has not run");
+    }
+
+    #[test]
+    fn a_bypassed_step_is_done_without_output_so_later_steps_run_and_failfast_is_not_tripped() {
+        let spec = branch(true);
+        let input = json!({"id": 1, "express": false});
+        let insts = with_step(with_step(branch_fresh(), inst("reserve", 0, None, State::Succeeded, Some(json!({"qty": 12})))), bypassed_inst("rush"));
+        let next = plan(&spec, &input, &insts, Mode::Run);
+        assert!(next.mark.is_empty(), "a persisted bypass is not decided again: {next:?}");
+        assert_eq!(next.dispatch.iter().map(|d| (d.step.as_str(), d.input.clone())).collect::<Vec<_>>(), vec![("ship", Ok(json!({"n": 12})))]);
+        assert!(next.cancel_jobs.is_empty() && next.finish.is_none());
+        let finished = with_step(insts, inst("ship", 0, None, State::Succeeded, Some(json!({}))));
+        assert_eq!(plan(&spec, &input, &finished, Mode::Run).finish, Some(Finish::Succeeded(json!({"qty": 12}))));
+    }
+
+    #[test]
+    fn a_restart_reaches_the_same_verdict_and_a_skip_without_the_marker_is_still_a_block() {
+        let spec = branch(false);
+        let input = json!({"id": 1, "express": false});
+        let done = with_step(branch_fresh(), inst("reserve", 0, None, State::Succeeded, Some(json!({"qty": 12}))));
+        // The pass that decided the bypass may be replayed from the same rows any number of times, with the same outcome.
+        assert_eq!(plan(&spec, &input, &done, Mode::Run), plan(&spec, &input, &done, Mode::Run));
+        // A step skipped because an ancestor broke carries no marker and keeps blocking its dependents (collect mode).
+        let broken = with_step(
+            with_step(branch_fresh(), inst("reserve", 0, None, State::Succeeded, Some(json!({"qty": 12})))),
+            Inst { error: None, ..inst("rush", 0, None, State::Skipped, None) },
+        );
+        let blocked = plan(&spec, &input, &broken, Mode::Run);
+        assert!(blocked.dispatch.is_empty(), "ship must not start behind a broken (not bypassed) step: {blocked:?}");
+        assert_eq!(blocked.mark, vec![("ship".to_string(), 0, State::Skipped, None)]);
+    }
+
+    #[test]
+    fn a_guard_value_that_does_not_resolve_fails_the_step_instead_of_guessing() {
+        let spec = branch(true);
+        let done = with_step(branch_fresh(), inst("reserve", 0, None, State::Succeeded, Some(json!({"unexpected": 1}))));
+        let refused = plan(&spec, &json!({"id": 1, "express": true}), &done, Mode::Run);
+        assert_eq!(refused.mark, vec![("rush".to_string(), 0, State::Failed, Some("WIRE.BAD_VALUE".to_string()))]);
+        assert!(refused.dispatch.is_empty());
+    }
+
+    #[test]
+    fn an_each_and_a_wait_step_can_be_bypassed_before_they_expand_or_open() {
+        let facts = json!({"workflow": {"expireMs": 3_600_000, "failure": "failFast", "steps": [
+            {"name":"fan","after":[],"when":{"compare":{"op":">","left":{"path":["input","n"]},"right":{"literal":0}}},
+             "operation":"fetchPage","each":{"over":{"path":["input","urls"]},"as":"url","max":2,"bound":4},"with":{"url":{"path":["url"]}}},
+            {"name":"gate","after":[],"when":{"truth":{"path":["input","ask"]}},"wait":{"signal":"ok","timeoutMs":60_000},"payload":[["approved","Bool",null]]}
+        ], "result": {}}});
+        let spec = Spec::from_facts(&facts).unwrap();
+        let insts = vec![pending("fan"), pending("gate")];
+        let off = plan(&spec, &json!({"n": 0, "urls": ["a"], "ask": false}), &insts, Mode::Run);
+        assert_eq!(off.mark, vec![bypass_mark("fan"), bypass_mark("gate")]);
+        assert!(off.expand.is_empty() && off.open_waits.is_empty() && off.dispatch.is_empty());
+        let settled = vec![bypassed_inst("fan"), bypassed_inst("gate")];
+        assert_eq!(plan(&spec, &json!({"n": 0, "urls": ["a"], "ask": false}), &settled, Mode::Run).finish, Some(Finish::Succeeded(json!({}))));
+        let on = plan(&spec, &json!({"n": 1, "urls": ["a"], "ask": true}), &insts, Mode::Run);
+        assert!(on.mark.is_empty());
+        assert_eq!(on.expand, vec![("fan".to_string(), 1)]);
+        assert_eq!(on.open_waits, vec!["gate".to_string()]);
+        // Once an `each` step has expanded it has started: its guard is not asked again.
+        let started = vec![inst("fan", 0, Some(1), State::Pending, None), pending("gate")];
+        let later = plan(&spec, &json!({"n": 0, "urls": ["a"], "ask": true}), &started, Mode::Run);
+        assert!(later.mark.is_empty(), "{later:?}");
+    }
+
+    #[test]
+    fn facts_with_a_condition_this_reader_does_not_know_or_an_illegal_read_hold_the_workflow() {
+        let mut unknown = branch_facts(true);
+        unknown["workflow"]["steps"][1]["when"] = json!({"xor": []});
+        assert!(Spec::from_facts(&unknown).is_none(), "unknown when shape");
+        let mut null_when = branch_facts(true);
+        null_when["workflow"]["steps"][1]["when"] = Value::Null;
+        assert!(Spec::from_facts(&null_when).is_none(), "a present when is never silently dropped");
+        // A guard may read only steps it follows: `ship` is later than `rush`, not an ancestor of it.
+        let mut not_ancestor = branch_facts(true);
+        not_ancestor["workflow"]["steps"][1]["when"] = json!({"compare":{"op":"=","left":{"path":["ship","n"]},"right":{"literal":1}}});
+        assert!(Spec::from_facts(&not_ancestor).is_none(), "non-ancestor read");
+        // Nothing may read the output of a step that can be bypassed.
+        let mut reads_rush = branch_facts(true);
+        reads_rush["workflow"]["steps"][2]["with"] = json!({"n":{"path":["rush","n"]}});
+        assert!(Spec::from_facts(&reads_rush).is_none(), "with reads a bypassable output");
+        let mut result_reads = branch_facts(true);
+        result_reads["workflow"]["result"] = json!({"qty":{"path":["rush","n"]}});
+        assert!(Spec::from_facts(&result_reads).is_none(), "result reads a bypassable output");
+        assert!(Spec::from_facts(&branch_facts(true)).is_some());
     }
 
     #[test]

@@ -1,0 +1,40 @@
+actor principal
+operation job stock {
+  input { n: Int }
+  output { n: Int }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job expedite {
+  input { n: Int }
+  output { n: Int }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job shipOrder {
+  input { n: Int }
+  output { n: Int }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job fulfil {
+  input { n: Int; express: Bool; approver: principal.Id }
+  output { n: Int }
+  allow actor != null
+  effect none
+  workflow {
+    expire 1 hours
+    failure failFast
+    step reserve { operation stock; with { n: input.n } }
+    step rush { after reserve; when input.express = true and reserve.n >= 10; operation expedite; with { n: reserve.n } }
+    step ship { after reserve, rush; operation shipOrder; with { n: reserve.n } }
+    step confirm { after ship; when input.express = true; wait approve timeout 30s; payload { approved: Bool }; allow actor != null and actor.id = input.approver }
+    result { n: reserve.n }
+  }
+}
