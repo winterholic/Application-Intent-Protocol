@@ -53,6 +53,7 @@ pub mod relational_jobs;
 pub mod rest_openapi;
 pub mod rest_transport;
 pub mod rollout;
+mod rule_refusal;
 pub mod schedule;
 pub mod server;
 pub mod shutdown;
@@ -312,6 +313,10 @@ fn grant_write_tags(facts: &Value, grant: &str) -> Vec<String> {
 }
 
 fn err(e: Reject) -> Value {
+    // BIZ-03: a declared refusal carries its `appCode` and declared `msg`, the shape of an extension rejection.
+    if let Some(refused) = spike_v3_write::refusal::wire_failure(&e) {
+        return refused;
+    }
     json!({ "ok": false, "code": e.code, "msg": e.msg })
 }
 

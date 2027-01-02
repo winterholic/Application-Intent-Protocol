@@ -141,6 +141,7 @@ pub(crate) fn data_error(code: &str) -> &'static str {
     match code {
         "WIRE.ACCESS_DENIED" => "WIRE.ACCESS_DENIED",
         "WIRE.EXTENSION_REJECTED" => "WIRE.EXTENSION_REJECTED",
+        "WIRE.RULE_REFUSED" => "WIRE.RULE_REFUSED",
         "WIRE.NOT_FOUND" => "WIRE.NOT_FOUND",
         "WIRE.INVALID_STATE" => "WIRE.INVALID_STATE",
         "WIRE.CHECK_FAILED" => "WIRE.CHECK_FAILED",
@@ -556,7 +557,9 @@ async fn submit(
     if !service && rt.infrastructure.triggers.targets_operation(name) {
         return Err("WIRE.ACCESS_DENIED");
     }
-    authorize(db, facts, name, input, grant.actor_id, wire).await?;
+    let caller = authorize(db, facts, name, input, grant.actor_id, wire).await?;
+    // BIZ-03: declared requirements run after `allow`; the refusal's appCode and msg are shaped in `handle`.
+    crate::rule_refusal::check(db, facts, name, input, &caller, wire).await.map_err(crate::rule_refusal::stash)?;
     let s = schema(rt)?;
     // Admission is bounded per principal, independently of HTTP and worker slots.
     let owner = owner(grant);
@@ -1167,8 +1170,10 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
         })
         .await
     };
-    match tokio::time::timeout(Duration::from_secs(5), operation).await {
+    let (outcome, refusal) = crate::rule_refusal::scoped(tokio::time::timeout(Duration::from_secs(5), operation)).await;
+    match outcome {
         Ok(Ok(response)) => response,
+        Ok(Err(crate::rule_refusal::CODE)) if refusal.is_some() => crate::rule_refusal::failure(&refusal.unwrap()),
         Ok(Err(code)) => json!({"ok":false,"code":code}),
         Err(_) => json!({"ok":false,"code":"WIRE.COMMIT_UNKNOWN"}),
     }
@@ -1894,6 +1899,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
             .collect(),
         nested_authorizations: Vec::new(),
         effect_span_id: String::new(),
+        refusal: Default::default(),
     };
     // The wait `ctx.retryLater(reason, {afterMs})` asked for; the store bounds it.
     let mut retry_after_ms: Option<i64> = None;
@@ -2395,6 +2401,9 @@ struct Host {
     nested_authorizations: Vec<(String, Value)>,
     /// Span id of the managed effect being dispatched, so the provider request inside it can name it as parent.
     effect_span_id: String,
+    /// BIZ-03: the declared `appCode` and text of the last `WIRE.RULE_REFUSED` of a `ctx.apply`. Codes are `&'static str`, so the
+    /// text waits here until `call` builds the `Reject` the worker reads.
+    refusal: std::sync::Mutex<Option<(String, String)>>,
 }
 impl spike_v4_worker::JobHost for Host {
     fn call<'a>(
@@ -2413,7 +2422,13 @@ impl spike_v4_worker::JobHost for Host {
                 let span_id = std::mem::take(&mut self.effect_span_id);
                 export_effect_span(&self.rt, &self.lease, span_id, op, declared.then_some(name), self.depth, result.as_ref().err().copied(), started);
             }
-            result.map_err(|code| Reject { code, msg: "managed capability 호출 거부".into() })
+            result.map_err(|code| {
+                let declared = (code == crate::rule_refusal::CODE).then(|| self.refusal.lock().ok().and_then(|mut slot| slot.take())).flatten();
+                match declared {
+                    Some((app_code, message)) => Reject { code, msg: spike_v3_write::refusal::tagged(&app_code, &message) },
+                    None => Reject { code, msg: "managed capability 호출 거부".into() },
+                }
+            })
         })
     }
     fn job(&self) -> Value {
@@ -2685,6 +2700,9 @@ impl Host {
                     reopened_safe_failure = true;
                 } else {
                     let code = result["code"].as_str().ok_or("WIRE.EFFECT_UNKNOWN")?;
+                    if let (true, Some(app_code), Some(message)) = (code == crate::rule_refusal::CODE, result["appCode"].as_str(), result["message"].as_str()) {
+                        self.keep_refusal(app_code, message);
+                    }
                     let code = match op {
                         "jobs" => nested_error(code),
                         "apply" | "create" => data_error(code),
@@ -2744,7 +2762,7 @@ impl Host {
                     Ok(applied) => applied,
                     Err(e) => {
                         drop(tx);
-                        return self.reject_data_effect(db, &effect_key, &digest, e.code).await;
+                        return self.reject_data_effect(db, &effect_key, &digest, e).await;
                     }
                 };
                 let encode = |ids: Vec<spike_v2_read::id_wire::EntityId>| {
@@ -2772,7 +2790,7 @@ impl Host {
                     Ok(created) => created,
                     Err(e) => {
                         drop(tx);
-                        return self.reject_data_effect(db, &effect_key, &digest, e.code).await;
+                        return self.reject_data_effect(db, &effect_key, &digest, e).await;
                     }
                 };
                 let rows = created
@@ -2957,6 +2975,7 @@ impl Host {
                     capabilities: child_caps,
                     nested_authorizations,
                     effect_span_id: String::new(),
+                    refusal: Default::default(),
                 };
                 let parent = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
                 let child_trace = parent.child(crate::otlp::random_span_id());
@@ -3076,10 +3095,24 @@ impl Host {
 }
 
 impl Host {
+    fn keep_refusal(&self, app_code: &str, message: &str) {
+        if let Ok(mut slot) = self.refusal.lock() {
+            *slot = Some((app_code.to_owned(), message.to_owned()));
+        }
+    }
     /// Records a deterministic business rejection so a retried attempt replays it instead of re-running the transition.
     /// Transient failures leave no journal row because the rolled-back transaction changed nothing.
-    async fn reject_data_effect(&self, db: crate::pool::PooledConnection, effect_key: &str, digest: &str, code: &'static str) -> Result<Value> {
+    async fn reject_data_effect(&self, db: crate::pool::PooledConnection, effect_key: &str, digest: &str, error: Reject) -> Result<Value> {
         drop(db);
+        let code = error.code;
+        // BIZ-03: a declared refusal journals its own appCode and text so that a retried attempt replays the same refusal.
+        let mut receipt = json!({"code":code});
+        if code == crate::rule_refusal::CODE {
+            if let Some((app_code, message)) = spike_v3_write::refusal::untag(&error.msg) {
+                receipt = json!({"code":code,"appCode":app_code,"message":message});
+                self.keep_refusal(app_code, message);
+            }
+        }
         if matches!(code, "WIRE.CONFLICT" | "WIRE.DEADLINE_EXCEEDED" | "WIRE.INTERNAL" | "WIRE.DB_UNAVAILABLE") {
             return Err(if code == "WIRE.CONFLICT" { "WIRE.CONFLICT" } else { "WIRE.DB_UNAVAILABLE" });
         }
@@ -3097,7 +3130,7 @@ impl Host {
                 &format!(
                     "INSERT INTO {s}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES($1,$2,$3,'FAILED',$4) ON CONFLICT DO NOTHING"
                 ),
-                &[&self.lease.run_id, &effect_key, &digest, &json!({"code":code})],
+                &[&self.lease.run_id, &effect_key, &digest, &receipt],
             )
             .await
             .map_err(db_error)?;

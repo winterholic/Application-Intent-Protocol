@@ -62,6 +62,46 @@ pub fn untag(msg: &str) -> Option<(&str, &str)> {
 pub(crate) struct Poison {
     pub(crate) cause: String,
     pub(crate) detail: String,
+    /// BIZ-03: the declared `appCode` and text when the refused call was a declarative refusal (`WIRE.RULE_REFUSED`).
+    pub(crate) refusal: Option<(String, String)>,
+}
+
+impl Poison {
+    /// Records a refused ctx call. The first cause stays the cause; the refusal is the latest declarative one, because an extension that
+    /// lets an error end the call ends it with the error of its last refused call.
+    pub(crate) fn note(slot: &mut Option<Poison>, message: &Value, error: &Reject) {
+        let refusal = declared_refusal(error);
+        let poison = slot.get_or_insert_with(|| Poison { cause: ctx_cause(op_label(message), error), detail: clip_detail(&error.msg), refusal: None });
+        if refusal.is_some() {
+            poison.refusal = refusal;
+        }
+    }
+}
+
+/// The `appCode` and text of a declarative refusal that a ctx call returned (`WIRE.RULE_REFUSED`, tagged `[APPCODE] text`), or `None`.
+pub(crate) fn declared_refusal(error: &Reject) -> Option<(String, String)> {
+    if error.code != "WIRE.RULE_REFUSED" {
+        return None;
+    }
+    let (code, text) = untag(&error.msg)?;
+    (valid_app_code(code) && valid_reject_message(text)).then(|| (code.to_owned(), text.to_owned()))
+}
+
+/// The error of a ctx reply frame. A declarative refusal carries its `appCode` and `message` so that the extension can branch on it
+/// or let it end the call; every other failure carries its code only.
+pub(crate) fn error_frame(error: &Reject) -> Value {
+    match declared_refusal(error) {
+        Some((app_code, message)) => json!({"code": error.code, "appCode": app_code, "message": message}),
+        None => json!({"code": error.code}),
+    }
+}
+
+/// The extension let a declarative refusal of its own ctx call end the invocation uncaught (the worker reports the code of the refused
+/// call): the call fails as `WIRE.EXTENSION_REJECTED` with the `appCode` and text the server delivered, never with worker-supplied
+/// text, so the caller and a job's `rejection` see the same shape as after `ctx.reject`.
+pub(crate) fn refusal_passed_on(poison: Option<&Poison>, ended_with: &Value) -> Option<Reject> {
+    let (app_code, message) = poison?.refusal.as_ref()?;
+    (ended_with["code"].as_str() == Some("WIRE.RULE_REFUSED")).then(|| Reject { code: "WIRE.EXTENSION_REJECTED", msg: tagged(app_code, message) })
 }
 
 pub(crate) fn op_label(message: &Value) -> &'static str {
@@ -462,12 +502,12 @@ pub async fn invoke_write_action(
                 let reply = reply.inspect_err(|error| {
                     if mine {
                         poisoned.get_or_insert(error.code);
-                        poison.get_or_insert_with(|| Poison { cause: ctx_cause(op_label(&message), error), detail: clip_detail(&error.msg) });
+                        Poison::note(&mut poison, &message, error);
                     }
                 });
                 let response = match reply {
                     Ok(value) => json!({"type":"reply","call":message["call"],"value":value}),
-                    Err(error) => json!({"type":"reply","call":message["call"],"error":{"code":error.code}}),
+                    Err(error) => json!({"type":"reply","call":message["call"],"error":error_frame(&error)}),
                 };
                 if let Err(error) = w.send_before(&response, expires).await {
                     break Err(error);
@@ -479,6 +519,9 @@ pub async fn invoke_write_action(
                 }
                 if let Some(refusal) = message.get("error").and_then(abi_refusal) {
                     break Err(refusal);
+                }
+                if let Some(error) = refusal_passed_on(poison.as_ref(), &message["error"]) {
+                    break Err(error);
                 }
                 if let Some(error) = passed_on_refusal(poisoned, message["error"]["code"].as_str()) {
                     break Err(error);
@@ -781,11 +824,11 @@ async fn run_write_in(
                 let reply = reply.map_err(|e| before_commit_rejection(tx, e));
                 if let (Err(e), true) = (&reply, mine) {
                     poisoned.get_or_insert(e.code);
-                    poison.get_or_insert_with(|| Poison { cause: ctx_cause(op_label(&m), e), detail: clip_detail(&e.msg) });
+                    Poison::note(&mut poison, &m, e);
                 }
                 let msg = match reply {
                     Ok(v) => json!({ "type": "reply", "call": m["call"], "value": v }),
-                    Err(e) => json!({ "type": "reply", "call": m["call"], "error": { "code": e.code } }),
+                    Err(e) => json!({ "type": "reply", "call": m["call"], "error": error_frame(&e) }),
                 };
                 if let Err(e) = w.send_before(&msg, expires).await {
                     break Err(e);
@@ -800,6 +843,9 @@ async fn run_write_in(
                 }
                 if poisoned == Some("WIRE.DB_UNAVAILABLE") {
                     break Err(lost_before_commit());
+                }
+                if let Some(error) = refusal_passed_on(poison.as_ref(), &m["error"]) {
+                    break Err(error);
                 }
                 if let Some(error) = passed_on_refusal(poisoned, m["error"]["code"].as_str()) {
                     break Err(error);
@@ -1024,6 +1070,64 @@ mod job_create_tests {
         for bad in [json!({}), json!({"values": "x"}), json!({"values": {}, "key": "k", "extra": 1}), json!({"key": "k"}), json!("x")] {
             assert_eq!(job_create_request("Video", &bad).unwrap_err().code, "WIRE.BAD_VALUE", "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod declarative_refusal_tests {
+    use super::*;
+
+    fn refused(app_code: &str, text: &str) -> Reject {
+        Reject { code: "WIRE.RULE_REFUSED", msg: tagged(app_code, text) }
+    }
+
+    #[test]
+    fn an_uncaught_declarative_refusal_ends_the_call_as_the_declared_rejection() {
+        let mut poison = None;
+        Poison::note(&mut poison, &json!({"op":"apply"}), &refused("NRD", "Lot is not ready to ship"));
+        let ended = refusal_passed_on(poison.as_ref(), &json!({"code":"WIRE.RULE_REFUSED","message":"anything the worker says"})).expect("rejected");
+        assert_eq!((ended.code, ended.msg.as_str()), ("WIRE.EXTENSION_REJECTED", "[NRD] Lot is not ready to ship"));
+        // Worker-supplied text never decides: another end code, or no refusal recorded, leaves the existing handling.
+        assert!(refusal_passed_on(poison.as_ref(), &json!({"code":"WIRE.EXTENSION_ERROR"})).is_none());
+        assert!(refusal_passed_on(None, &json!({"code":"WIRE.RULE_REFUSED"})).is_none());
+        let mut other = None;
+        Poison::note(&mut other, &json!({"op":"apply"}), &Reject { code: "WIRE.CONFLICT", msg: "x".into() });
+        assert!(refusal_passed_on(other.as_ref(), &json!({"code":"WIRE.RULE_REFUSED"})).is_none());
+    }
+
+    #[test]
+    fn the_definition_and_the_worker_accept_the_same_codes_and_texts() {
+        // A declared error must survive the worker layer unchanged, so both validators must agree on the limits.
+        use spike_v1_fixture::sema::refusal::{valid_error_message, valid_error_name};
+        let long_code = "A".repeat(48);
+        let too_long_code = "A".repeat(49);
+        let codes = ["NRD", "A", "A1B", "", "not_ready", "1A", "_A", "A-B", "A B", "NOT READY", "É", long_code.as_str(), too_long_code.as_str()];
+        for code in codes {
+            assert_eq!(valid_error_name(code), valid_app_code(code), "code {code:?}");
+        }
+        let long_text = "가".repeat(200);
+        let too_long_text = "가".repeat(201);
+        let texts = ["Lot is not ready", " ", "", "tab\there", "line\nbreak", "zero\u{200b}width", "bidi\u{202e}", "soft\u{ad}hyphen", long_text.as_str(), too_long_text.as_str()];
+        for text in texts {
+            assert_eq!(valid_error_message(text), valid_reject_message(text), "text {text:?}");
+        }
+    }
+
+    #[test]
+    fn the_latest_refusal_wins_and_the_first_cause_stays() {
+        let mut poison = None;
+        Poison::note(&mut poison, &json!({"op":"apply"}), &refused("ONE", "first"));
+        Poison::note(&mut poison, &json!({"op":"apply"}), &refused("TWO", "second"));
+        let poison = poison.unwrap();
+        assert_eq!(poison.refusal, Some(("TWO".into(), "second".into())));
+        assert_eq!(poison.cause, "ctx.apply.rule_refused");
+    }
+
+    #[test]
+    fn the_reply_frame_carries_the_declared_text_only_for_a_valid_refusal() {
+        assert_eq!(error_frame(&refused("NRD", "Lot")), json!({"code":"WIRE.RULE_REFUSED","appCode":"NRD","message":"Lot"}));
+        assert_eq!(error_frame(&Reject { code: "WIRE.RULE_REFUSED", msg: "[not ok] x".into() }), json!({"code":"WIRE.RULE_REFUSED"}));
+        assert_eq!(error_frame(&Reject { code: "WIRE.CONFLICT", msg: "[A] b".into() }), json!({"code":"WIRE.CONFLICT"}));
     }
 }
 

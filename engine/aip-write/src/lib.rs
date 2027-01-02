@@ -13,6 +13,7 @@ pub mod consent_gate;
 pub mod defaults;
 pub mod delegation;
 pub mod lease;
+pub mod refusal;
 mod sealed;
 pub mod tenant_ctx;
 
@@ -574,6 +575,7 @@ fn judge_query(
     // Explicit `targetAccess allow` (keyed one-row delete only) lets the transition's own allow decide target visibility.
     let vis = if target_access_allow { allow.clone() } else { cx.cond(&rf["rowRead"], &env).map_err(internal)? };
     let from = cx.cond(&t["from"], &env).map_err(internal)?;
+    let requires = refusal::columns(&mut cx, t, &env)?;
     let mut done = vec![];
     for (f, v) in t["to"].as_object().unwrap() {
         let col = column(facts, res, f).unwrap();
@@ -597,7 +599,7 @@ fn judge_query(
         TargetSpec::Ids(ids) => {
             let p = cx.params.bind(Some(id_array(ids)), id_array_cast(facts, res));
             // 행 정책을 WHERE에 둬서 안 보이는 행은 잠그지도 기다리지도 않는다(R2B-11).
-            format!("SELECT t.id, {allow}, {from}, {done}, {scope_sql} FROM {} t WHERE t.id = ANY({p}) AND {vis} ORDER BY t.id{lock}", table(res))
+            format!("SELECT t.id, {allow}, {from}, {done}, {scope_sql}{requires} FROM {} t WHERE t.id = ANY({p}) AND {vis} ORDER BY t.id{lock}", table(res))
         }
         TargetSpec::Where(conds) => {
             let lim = cx.params.bind(Some((bulk + 1).to_string()), "bigint");
@@ -607,7 +609,7 @@ fn judge_query(
                 let p = cx.params.bind(Some(val.clone()), cast);
                 w.push(format!("(t.{col} = {p})"));
             }
-            format!("SELECT t.id, TRUE, {from}, {done}, {scope_sql} FROM {} t WHERE {} ORDER BY t.id LIMIT {lim}{lock}", table(res), w.join(" AND "))
+            format!("SELECT t.id, TRUE, {from}, {done}, {scope_sql}{requires} FROM {} t WHERE {} ORDER BY t.id LIMIT {lim}{lock}", table(res), w.join(" AND "))
         }
     };
     let params = cx.params.values.clone();
@@ -751,6 +753,10 @@ async fn judge(
         if d == Some(true) && t["repeat"] == "unchanged" {
             j.unchanged.push(id);
         } else if f == Some(true) {
+            // BIZ-03: only a caller who passed allow and from may learn which declared requirement failed.
+            if let Some(refused) = refusal::first_refusal(facts, t, |i| r.get::<_, Option<bool>>(refusal::FIRST_COLUMN + i)) {
+                return Err(refused);
+            }
             j.change.push(id);
         } else {
             return rej("WIRE.INVALID_STATE", format!("{id}는 `{tr}` 이전 상태가 아님"));

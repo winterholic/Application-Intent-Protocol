@@ -956,13 +956,12 @@ async fn invoke_contract(
                 if job_host.is_some() && reply.as_ref().is_err_and(|e| fatal_job_host_error(e.code)) {
                     break reply;
                 }
-                if let (true, Err(e)) = (read_extension, &reply) {
-                    poison
-                        .get_or_insert_with(|| write::Poison { cause: write::ctx_cause(write::op_label(&m), e), detail: write::clip_detail(&e.msg) });
+                if let (true, Err(e)) = (read_extension || job_host.is_some(), &reply) {
+                    write::Poison::note(&mut poison, &m, e);
                 }
                 let msg = match reply {
                     Ok(v) => json!({ "type": "reply", "call": m["call"], "value": v }),
-                    Err(e) => json!({ "type": "reply", "call": m["call"], "error": { "code": e.code } }),
+                    Err(e) => json!({ "type": "reply", "call": m["call"], "error": write::error_frame(&e) }),
                 };
                 if let Err(e) = w.send_before(&msg, expires).await {
                     break Err(e);
@@ -979,6 +978,10 @@ async fn invoke_contract(
                     }
                     if e["code"] == "WIRE.EXTENSION_REJECTED" {
                         break Err(write::rejection(e));
+                    }
+                    // BIZ-03: a declarative refusal of the extension's own ctx call that it let end the call.
+                    if let Some(refusal) = write::refusal_passed_on(poison.as_ref(), e) {
+                        break Err(refusal);
                     }
                     // Only a durable job can be retried, so only there does the explicit request keep its code.
                     if job_host.is_some() && e["code"] == "WIRE.RETRY_LATER" {

@@ -10,6 +10,10 @@ use spike_v2_read::id_wire::{encode_rows, IdWire};
 use spike_v2_read::plan::{plan_read_in, Caller, Reject};
 
 fn err(e: Reject) -> Value {
+    // BIZ-03: a declared refusal carries its `appCode` and declared `msg`.
+    if let Some(refused) = spike_v3_write::refusal::wire_failure(&e) {
+        return refused;
+    }
     json!({ "ok": false, "code": e.code, "msg": e.msg })
 }
 

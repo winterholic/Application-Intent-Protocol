@@ -680,6 +680,7 @@ impl Session<'_> {
         let vis = cx.cond(&rf["rowRead"], &env).map_err(internal)?;
         let allow = cx.cond(&t["allow"], &env).map_err(internal)?;
         let from = cx.cond(&t["from"], &env).map_err(internal)?;
+        let requires = spike_v3_write::refusal::columns(&mut cx, t, &env)?;
         let mut done = vec![];
         if let Some(to_map) = t["to"].as_object() {
             for (f, v) in to_map {
@@ -715,7 +716,7 @@ impl Session<'_> {
                 let list = self.ids(&mut cx, res, ids);
                 // The row policy sits in WHERE so an invisible row is neither locked nor waited for.
                 format!(
-                    "SELECT {id_col}, {allow}, {from}, {done}, {scope_sql} FROM {table} t WHERE {id_col} IN {list} AND {vis} ORDER BY {id_col}{lock}"
+                    "SELECT {id_col}, {allow}, {from}, {done}, {scope_sql}{requires} FROM {table} t WHERE {id_col} IN {list} AND {vis} ORDER BY {id_col}{lock}"
                 )
             }
             TargetSpec::Where(conds) => {
@@ -726,7 +727,7 @@ impl Session<'_> {
                 }
                 // A where target is what `from` lets change now; at most the cap plus one is read and locked.
                 format!(
-                    "SELECT {id_col}, TRUE, {from}, {done}, {scope_sql} FROM {table} t WHERE {} ORDER BY {id_col} LIMIT {}{lock}",
+                    "SELECT {id_col}, TRUE, {from}, {done}, {scope_sql}{requires} FROM {table} t WHERE {} ORDER BY {id_col} LIMIT {}{lock}",
                     w.join(" AND "),
                     bulk + 1
                 )
@@ -805,6 +806,12 @@ impl Session<'_> {
             if done == Some(true) && t["repeat"] == "unchanged" {
                 judged.unchanged.push(id);
             } else if from == Some(true) {
+                // BIZ-03: only a caller who passed allow and from may learn which declared requirement failed.
+                if let Some(refused) = spike_v3_write::refusal::first_refusal(self.facts, &t, |i| {
+                    vtruth(row.as_ref(spike_v3_write::refusal::FIRST_COLUMN + i))
+                }) {
+                    return Err(refused);
+                }
                 judged.change.push(id);
             } else {
                 return rej("WIRE.INVALID_STATE", format!("{id}는 `{tr}` 이전 상태가 아님"));
@@ -2826,6 +2833,10 @@ fn validate_conditional_update_effects(facts: &Value, res: &str, tr: &str) -> Re
 use spike_v3_write::composite::{bundle_tags, write_tags};
 
 fn err(e: Reject) -> Value {
+    // BIZ-03: a declared refusal carries its `appCode` and declared `msg`, the shape of an extension rejection.
+    if let Some(refused) = spike_v3_write::refusal::wire_failure(&e) {
+        return refused;
+    }
     json!({ "ok": false, "code": e.code, "msg": e.msg })
 }
 

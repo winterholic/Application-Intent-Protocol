@@ -4,8 +4,11 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
 pub mod grouped_report;
+mod operation_requires;
 mod query_contract;
 mod window;
+
+pub use operation_requires::{plan_operation_requirements, plan_operation_requirements_for, plan_operation_requirements_in, Requirements};
 
 pub use aip_execution::relational_contract::{Caller, Plan, Reject};
 

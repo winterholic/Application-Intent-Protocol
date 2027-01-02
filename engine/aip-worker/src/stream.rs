@@ -186,7 +186,7 @@ pub async fn invoke_stream(
                 }
                 let msg = match reply {
                     Ok(value) => json!({ "type": "reply", "call": m["call"], "value": value }),
-                    Err(error) => json!({ "type": "reply", "call": m["call"], "error": { "code": error.code } }),
+                    Err(error) => json!({ "type": "reply", "call": m["call"], "error": write::error_frame(&error) }),
                 };
                 if let Err(error) = w.send_before(&msg, expires).await {
                     break Err(error);

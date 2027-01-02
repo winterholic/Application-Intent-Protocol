@@ -782,6 +782,13 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: The job result is past its retention.
 - 수정: Queue the job again if the result is still needed.
 
+### `WIRE.RULE_REFUSED`
+
+`class` request, `retry` never
+
+- 원인: A declared business rule of the definition refused the call: a `require condition else NAME` of the transition (or of an `operation read/job`) was false for a row or caller that already passed `allow` (and, for a transition, `from`). The requirements are checked in declaration order and the first false one answers. The answer has the shape of `WIRE.EXTENSION_REJECTED`: `appCode` is the declared error name (upper-case letters, digits and `_`, starts with a letter, at most 48 bytes) and `msg` its declared text (nonempty, at most 200 characters, no control or invisible formatting characters); both are constants of the definition and never carry a row value. A caller who fails `allow` never receives it (`WIRE.FORBIDDEN`, `WIRE.ACCESS_DENIED`, `WIRE.MISSING_TARGET`), and a row in the wrong state stays `WIRE.INVALID_STATE`. Nothing was written: the transaction rolled back and no idempotency record is kept. It is returned only by a definition that declares `error`/`require`, so a client of any other definition never sees it. A declarative refusal of a `ctx.apply` of an extension or a durable job reaches the extension as an error whose `code` is `WIRE.RULE_REFUSED` (it can be caught and branched on); when the extension lets it end the call, the call fails as `WIRE.EXTENSION_REJECTED` with the declared `appCode` and `msg` (a job's status carries them as `rejection`), so a caller sees one shape.
+- 수정: Switch on `appCode` and show or act on `msg`; the same call fails the same way until the rule or the state it reads changes. A generated client offers `ruleRefusal(result)` (TypeScript) and `rule_refusal(result)` (Python) and, with the opt-in refusal sidecar, the declared codes per action.
+
 ### `WIRE.ROWS_EXCEEDED`
 
 `class` limit, `retry` never

@@ -126,6 +126,10 @@ async fn invoke_inner(
     if let Err(error) = authorize(db, facts, name, input, caller, wire).await {
         return json!({"ok":false,"code":error.code});
     }
+    // BIZ-03: declared requirements, only for a caller that passed `allow`.
+    if let Err(error) = crate::rule_refusal::check(&*db, facts, name, input, caller, wire).await {
+        return crate::rule_refusal::failure(&error);
+    }
     let mut worker = match spike_v4_worker::Worker::try_start_configured(config.lang, config.dir.to_str().unwrap(), launch.clone()).await {
         Ok(worker) => worker,
         Err(_) => return json!({"ok":false,"code":"WIRE.WORKER_FAILED"}),
