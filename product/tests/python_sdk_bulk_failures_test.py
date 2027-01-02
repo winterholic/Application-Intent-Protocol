@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
 
-from aip_sdk import BulkFailure, bulk_failures, connect  # noqa: E402
+from aip_sdk import AipError, BulkFailure, bulk_failures, connect, extension_rejection, rule_refusal  # noqa: E402
 
 FP = "a" * 64
 REFUSED = {
@@ -71,6 +71,53 @@ class BulkFailuresTest(unittest.TestCase):
             self.assertIsNone(bulk_failures(result), result if not isinstance(result, dict) else str(result)[:80])
         self.assertEqual(len(bulk_failures(refusal([entry] * 10_000))), 10_000)
         self.assertEqual(bulk_failures(refusal([{"target": 7, "code": "WIRE.MISSING_TARGET"}])), [{"target": 7, "code": "WIRE.MISSING_TARGET"}])
+
+    def test_rule_extension_and_durable_reason_share_business_limits(self):
+        samples = (
+            ("A" * 48, "😀" * 200, True),
+            ("APP_1", "ordinary refusal", True),
+            ("A" * 49, "ordinary", False),
+            ("APP\n", "ordinary", False),
+            ("APP", "😀" * 201, False),
+            ("APP", "\ud800", False),
+            ("APP", "bad\u0085control", False),
+            ("APP", "bad\u202eformat", False),
+            ("APP", "   ", False),
+        )
+        job_id = "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d"
+        server = Server(None)
+        client = connect("http://aip", "t1", FP, transport=server)
+        for app_code, message, valid in samples:
+            row = {"ok": False, "appCode": app_code, "msg": message}
+            returned = rule_refusal(dict(row, code="WIRE.RULE_REFUSED"))
+            extension = extension_rejection(dict(row, code="WIRE.EXTENSION_REJECTED"))
+            reason = {"appCode": app_code, "message": message}
+            server.reply = {"ok": True, "contractFingerprint": FP, "run": {"id": job_id, "operation": "summarize", "state": "FAILED",
+                                                "attempt": 1, "error": "WIRE.EXTENSION_REJECTED", "rejection": reason}}
+            if valid:
+                self.assertEqual((returned.app_code, str(returned)), (app_code, message))
+                self.assertEqual((extension.app_code, str(extension)), (app_code, message))
+                self.assertEqual(client.jobs.status(job_id)["rejection"], reason)
+            else:
+                self.assertIsNone(returned)
+                self.assertIsNone(extension)
+                with self.assertRaises(AipError) as rejected:
+                    client.jobs.status(job_id)
+                self.assertEqual(rejected.exception.code, "CLIENT.PROTOCOL_ERROR")
+
+    def test_bulk_helper_preserves_wire_identity_shape_and_historical_python_integer(self):
+        uuid = "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d"
+        for targets in (["73", uuid], [73, 74]):
+            entries = [{"target": target, "code": "WIRE.MISSING_TARGET"} for target in targets]
+            server = Server({"ok": False, "code": "WIRE.MISSING_TARGET", "failures": entries})
+            client = connect("http://aip", "t1", FP, transport=server)
+            request = {"apply": "Gauge.certify", "target": {"ids": targets}, "report": "all"}
+            result = client.apply(request, key="bulk-shape", retries=0)
+            self.assertEqual(server.applies, [{"request": request, "key": "bulk-shape"}])
+            self.assertEqual(bulk_failures(result), entries)
+        for target in (2**63 - 1, -(2**63), "9223372036854775807", uuid, "historical-opaque"):
+            entries = [{"target": target, "code": "WIRE.FUTURE_VALID_CODE"}]
+            self.assertEqual(bulk_failures({"ok": False, "failures": entries}), entries)
 
 
 if __name__ == "__main__":

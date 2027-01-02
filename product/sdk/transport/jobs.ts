@@ -1,5 +1,5 @@
 import { isCachePreservingJobState, isIdWire, validateRecord, validRequestKey } from "./transport.ts";
-import { failure, retryOf } from "./request-id.ts";
+import { failure, retryOf, validBusinessCode, validBusinessText } from "./request-id.ts";
 import { validContentType } from "./infrastructure.ts";
 import { encodeRequestJson, freezeDataTree, snapshotJsonValue } from "./json-validation.ts";
 import type { DeepReadonly, ExtensionContractShape, IdWireKind, OperationDescriptors, ScalarDescriptor } from "../engine/generic.ts";
@@ -270,11 +270,11 @@ function validateStatus(value: unknown, response: unknown): asserts value is Job
 function validRejection(value: unknown): value is { appCode: string; message: string } {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const keys = Object.keys(value);
-  const { appCode, message } = value as Record<string, unknown>;
-  return keys.length === 2 && keys.includes("appCode") && keys.includes("message") &&
-    typeof appCode === "string" && appCode.length <= 48 && /^[A-Z][A-Z0-9_]*$/.test(appCode) &&
-    typeof message === "string" && message.trim().length > 0 && [...message].length <= 200 &&
-    !/[\p{Cc}\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E007F}]/u.test(message) && validEventCursor(message);
+  if (keys.length !== 2 || !keys.includes("appCode") || !keys.includes("message")) return false;
+  const code = Object.getOwnPropertyDescriptor(value, "appCode");
+  const message = Object.getOwnPropertyDescriptor(value, "message");
+  return code !== undefined && "value" in code && validBusinessCode(code.value) &&
+    message !== undefined && "value" in message && validBusinessText(message.value);
 }
 
 const COMPENSATION_STATES = new Set(["RUNNING", "HALTED", "COMPLETED"]);

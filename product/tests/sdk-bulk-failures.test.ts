@@ -56,3 +56,33 @@ test("bulkFailures answers undefined for everything that is not a well-formed fa
   const accessor = {ok: false, get failures() { throw new Error("must not run"); }};
   assert.equal(bulkFailures(accessor), undefined);
 });
+
+test("bulk failure helper rejects malformed numeric/extra own fields without losing valid wire identities", async () => {
+  const uuid="9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d";
+  for (const targets of [["73", uuid], [73, 74]] as const) {
+    const entries=targets.map(target=>({target,code:"WIRE.MISSING_TARGET"}));
+    const sample={ok:false,code:"WIRE.MISSING_TARGET",failures:entries};
+    const {client,traffic}=timeline(()=>json(sample));
+    const sent={apply:"Gauge.certify",target:{ids:[...targets]},report:"all"} as const;
+    const result=await client.apply(sent,{key:"bulk-shape",retries:0});
+    sameBody(traffic(),sent,"bulk-shape");
+    assert.equal(traffic().length,1);
+    assert.deepEqual(bulkFailures(result),entries);
+    assert.ok(Object.isFrozen(bulkFailures(result)?.[0]));
+  }
+  const reply=(entry:unknown)=>({ok:false,code:"WIRE.MISSING_TARGET",failures:[entry]});
+  const entry={target:"1",code:"WIRE.MISSING_TARGET"};
+  for(const target of [1.5,Number.MAX_SAFE_INTEGER+1,Number.MIN_SAFE_INTEGER-1,NaN,Infinity]){
+    assert.equal(bulkFailures(reply({...entry,target})),undefined);
+  }
+  for(const target of [Number.MAX_SAFE_INTEGER,Number.MIN_SAFE_INTEGER,0,"9223372036854775807",uuid,"historical-opaque"]){
+    assert.deepEqual(bulkFailures(reply({...entry,target})),[{...entry,target}]);
+  }
+  assert.deepEqual(bulkFailures(reply({...entry,code:"WIRE.FUTURE_VALID_CODE"})),[{...entry,code:"WIRE.FUTURE_VALID_CODE"}]);
+  assert.equal(bulkFailures(reply({...entry,extra:1})),undefined);
+  assert.equal(bulkFailures(reply({...entry,appCode:undefined})),undefined);
+  assert.equal(bulkFailures(reply(Object.assign([],entry))),undefined);
+  assert.equal(bulkFailures(reply({...entry,get extra(){throw new Error("must not read unknown field")}})),undefined);
+  assert.equal(bulkFailures(reply({target:1,code:"WIRE.RULE_REFUSED",get appCode(){throw new Error("must not read accessor")}})),undefined);
+  assert.equal(bulkFailures(reply({target:1,code:"WIRE.RULE_REFUSED",appCode:"APP\n"})),undefined);
+});
