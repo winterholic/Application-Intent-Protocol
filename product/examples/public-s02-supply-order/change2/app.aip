@@ -23,6 +23,7 @@ resource SupplyOrder {
   activeA: Bool; activeB: Bool
  }
  unique code
+ check committedState when state = "reserved" or state = "confirmed" or state = "declined"
  rows read when owner = actor or actor.fixtureOperator = true
  expose create {
   fields code,owner,firstCode,secondCode,stockA,stockB,qtyA,qtyB,unitA,unitB,totalA,totalB,state,discountA,discountB,deductA,deductB,activeA,activeB
@@ -30,8 +31,6 @@ resource SupplyOrder {
  }
  transition prepareQuote { from state = "draft"; allow owner = actor; to unitA = this.stockA.unitCents, unitB = this.stockB.unitCents, state = "prepared" }
  transition quote { from state = "prepared"; allow owner = actor; to totalA = totalA * unitA, totalB = totalB * unitB, state = "quoted" }
- expose apply prepareQuote { target id; bulk maxRows 1 }
- expose apply quote { target id; bulk maxRows 1 }
  transition tierNone { from state = "quoted" and qtyA < 5 and qtyB < 5; allow owner = actor; to state = "tiered" }
  transition tierFirst { from state = "quoted" and qtyA >= 5 and qtyB < 5; allow owner = actor; to deductA = this.totalA, state = "tiered" }
  transition tierSecond { from state = "quoted" and qtyA < 5 and qtyB >= 5; allow owner = actor; to deductB = this.totalB, state = "tiered" }
@@ -42,16 +41,6 @@ resource SupplyOrder {
  transition priceFirst { from state = "scaled" and qtyA >= 5 and qtyB < 5; allow owner = actor; to totalA = totalA - deductA, discountA = this.deductA, state = "priced" }
  transition priceSecond { from state = "scaled" and qtyA < 5 and qtyB >= 5; allow owner = actor; to totalB = totalB - deductB, discountB = this.deductB, state = "priced" }
  transition priceBoth { from state = "scaled" and qtyA >= 5 and qtyB >= 5; allow owner = actor; to totalA = totalA - deductA, discountA = this.deductA, totalB = totalB - deductB, discountB = this.deductB, state = "priced" }
- expose apply tierNone { target id; bulk maxRows 1 }
- expose apply tierFirst { target id; bulk maxRows 1 }
- expose apply tierSecond { target id; bulk maxRows 1 }
- expose apply tierBoth { target id; bulk maxRows 1 }
- expose apply roundTier { target id; bulk maxRows 1 }
- expose apply scaleTier { target id; bulk maxRows 1 }
- expose apply priceNone { target id; bulk maxRows 1 }
- expose apply priceFirst { target id; bulk maxRows 1 }
- expose apply priceSecond { target id; bulk maxRows 1 }
- expose apply priceBoth { target id; bulk maxRows 1 }
  transition reserve {
   from state = "priced"
   allow owner = actor
@@ -59,7 +48,6 @@ resource SupplyOrder {
   update SupplyStock where id = this.stockA { available = available - this.qtyA, reserved = reserved + this.qtyA }
   update SupplyStock where id = this.stockB { available = available - this.qtyB, reserved = reserved + this.qtyB }
  }
- expose apply reserve { target id; bulk maxRows 1 }
  expose compose { transitions prepareQuote,quote,tierNone,tierFirst,tierSecond,tierBoth,roundTier,scaleTier,priceNone,priceFirst,priceSecond,priceBoth,reserve; bulk maxRows 1 }
  transition confirm {
   from state = "reserved"

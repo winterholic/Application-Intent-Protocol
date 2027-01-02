@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {after,test} from "node:test";
 import {readFileSync} from "node:fs";
-import {cleanupTemp,startFixture} from "../../test-support/service-fixture.mjs";
+import {binary,cleanupTemp,run,startFixture} from "../../test-support/service-fixture.mjs";
 import {pythonRun,tsClient,sdkEntry} from "../final-support.mjs";
 const phases=["initial","change1","change2"];
 const root=new URL("../../examples/public-s02-supply-order/",import.meta.url);
@@ -15,6 +15,10 @@ for(const [phaseIndex,phase] of phases.entries())for(const wire of ["decimal","s
  try{
   const id=n=>wire==="safe"?Number(n):String(n),tier=phaseIndex>0,cancel=phaseIndex>1;
   const buyer=await tsClient(f,"buyer"),operator=await tsClient(f,"fixture");
+  const declared=JSON.parse(run(binary,["service","catalog",f.appPath,"--wire",wire,"--public"])).declarations.resources.SupplyOrder;
+  assert.deepEqual(Object.keys(declared.apply).sort(),cancel?["cancelA","cancelB","confirm","decline"]:["confirm","decline"]);
+  assert.ok(declared.compose.transitions.includes("prepareQuote")&&declared.compose.transitions.includes("reserve"));
+  for(const name of declared.compose.transitions)assert.ok(!Object.hasOwn(declared.apply,name));
   const query={read:"SupplyOrder",select:["id","code","firstCode","secondCode","stockA","stockB","qtyA","qtyB","unitA","unitB","totalA","totalB","state",...(tier?["discountA","discountB"]:[]),...(cancel?["activeA","activeB"]:[])],sort:[{field:"id",dir:"asc"}]};
   const stockQuery={read:"SupplyStock",select:["id","sku","unitCents","available","reserved","committed"],sort:[{field:"id",dir:"asc"}]};
   const inputs=(code,stockA,qtyA,stockB,qtyB)=>({owner:id(1),code,firstCode:code+"-a",secondCode:code+"-b",stockA:id(stockA),stockB:id(stockB),qtyA,qtyB});
@@ -32,11 +36,17 @@ for(const [phaseIndex,phase] of phases.entries())for(const wire of ["decimal","s
   };
   const original=[[20,0,0],[10,0,0]];
   assert.deepEqual(await observe(original),[]);
-  const fail=async(request,key,expectedStocks,expectedOrders)=>{
+  const fail=async(request,key,expectedStocks,expectedOrders,expectedCode)=>{
    const r=await f.post("/apply",{request,key},{token:"buyer"});
    assert.equal(r.body.ok,false,JSON.stringify(r.body));
+   if(expectedCode!==undefined)assert.equal(r.body.code,expectedCode,JSON.stringify(r.body));
    assert.deepEqual(await observe(expectedStocks),expectedOrders,"ordinary refusal rolls back all reservation/order writes");
   };
+  const partial=placement(inputs("uncommitted",1,2,2,2));
+  await fail(partial.atomic[0],"draft-direct",original,[],"WIRE.CHECK_FAILED");
+  await fail({atomic:[partial.atomic[0]]},"draft-bundle",original,[],"WIRE.CHECK_FAILED");
+  const prefix=structuredClone(partial);prefix.atomic[1].steps=[{transition:"prepareQuote"}];
+  await fail(prefix,"truncated-compose",original,[],"WIRE.CHECK_FAILED");
   await fail(placement(inputs("insufficient-other",1,3,2,11)),"insufficient-other",original,[]);
   await fail(placement(inputs("insufficient-same",1,12,1,9)),"insufficient-same",original,[]);
   if(tier){
@@ -61,6 +71,12 @@ for(const [phaseIndex,phase] of phases.entries())for(const wire of ["decimal","s
   assert.equal(quoted.id,first);assert.equal(quoted.state,"reserved");
   assert.deepEqual([quoted.unitA,quoted.unitB,quoted.totalA,quoted.totalB],[101,7,404,tier?31:35]);
   if(tier)assert.deepEqual([quoted.discountA,quoted.discountB],[0,4]);
+  // The exact compose-only stages are named publicly only in that contract;
+  // direct apply must fail even against a real visible committed order.
+  for(const name of declared.compose.transitions){
+   await fail({apply:"SupplyOrder."+name,target:{ids:[first]}},"standalone-"+name,expected,orders,"WIRE.NOT_EXPOSED");
+  }
+  await fail({compose:"SupplyOrder",targets:{ids:[first]},steps:[{transition:"prepareQuote"}]},"restart-placement",expected,orders,"WIRE.INVALID_STATE");
   const apply=async(client,operation,target,key)=>{
    const r=await client.apply({apply:"SupplyOrder."+operation,target:{ids:[target]}},{key});
    assert.equal(r.ok,true,JSON.stringify(r));return r;

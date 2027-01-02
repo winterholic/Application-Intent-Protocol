@@ -20,6 +20,7 @@ resource SupplyOrder {
   state: Text(1..16)
  }
  unique code
+ check committedState when state = "reserved" or state = "confirmed" or state = "declined"
  rows read when owner = actor or actor.fixtureOperator = true
  expose create {
   fields code,owner,firstCode,secondCode,stockA,stockB,qtyA,qtyB,unitA,unitB,totalA,totalB,state
@@ -27,8 +28,6 @@ resource SupplyOrder {
  }
  transition prepareQuote { from state = "draft"; allow owner = actor; to unitA = this.stockA.unitCents, unitB = this.stockB.unitCents, state = "prepared" }
  transition quote { from state = "prepared"; allow owner = actor; to totalA = totalA * unitA, totalB = totalB * unitB, state = "quoted" }
- expose apply prepareQuote { target id; bulk maxRows 1 }
- expose apply quote { target id; bulk maxRows 1 }
  transition reserve {
   from state = "quoted"
   allow owner = actor
@@ -36,7 +35,6 @@ resource SupplyOrder {
   update SupplyStock where id = this.stockA { available = available - this.qtyA, reserved = reserved + this.qtyA }
   update SupplyStock where id = this.stockB { available = available - this.qtyB, reserved = reserved + this.qtyB }
  }
- expose apply reserve { target id; bulk maxRows 1 }
  expose compose { transitions prepareQuote,quote,reserve; bulk maxRows 1 }
  transition confirm {
   from state = "reserved"
