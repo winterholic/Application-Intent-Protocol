@@ -76,6 +76,22 @@ test("redacted names and hidden changes never compared, optional provider remova
  assert.deepEqual(r.changes,[{path:"/workloadBudgets/otlp/fields/timeout_ms",kind:"value-changed",before:entry(2500,"explicit"),after:entry(3000,"explicit")}]);
  const removed=compare(changed,old);
  assert.ok(removed.changes.every(c=>c.kind==="removed"&&c.after.present===false));
+ const policiesA=write("policies-a.json",{...base,job_policies:[
+  {operation:"BEFORE_PRIVATE_JOB_A"},
+  {operations:["BEFORE_PRIVATE_JOB_B","BEFORE_PRIVATE_JOB_C"],max_attempts:2}
+ ]});
+ const policiesB=write("policies-b.json",{...afterPrivate,job_policies:[
+  {operation:"AFTER_PRIVATE_JOB_A",max_attempts:2},
+  {operations:["AFTER_PRIVATE_JOB_B"],max_attempts:2}
+ ]});
+ r=compare(policiesA,policiesB);
+ const paths=r.changes.map(c=>c.path);
+ assert.ok(paths.includes("/jobPolicy/overrides/0/max_attempts"));
+ assert.deepEqual(r.changes.find(c=>c.path==="/jobPolicy/overrides/1/targetCount"),{
+  path:"/jobPolicy/overrides/1/targetCount",kind:"value-changed",before:entry(2,"derived"),after:entry(1,"derived")
+ });
+ assert.ok(r.changes.every(c=>c.path.startsWith("/jobPolicy/overrides/")));
+
 }));
 test("each full config independently rejects invalid fields, duplicate keys and oversize without leaking",()=>fixture(({write,run})=>{
  const valid=write("valid.json",base);
