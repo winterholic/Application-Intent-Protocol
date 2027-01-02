@@ -260,7 +260,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | OPS-01 | P0 | 배포 및 preflight | 환경·기능·adapter·지원 표·실행 구성 일치 | clean deploy 및 거부 조건 | BASELINE_REVIEW |
 | OPS-02 | P1 | migration 데이터 안전 | 범위 축소·기존 행 검사, backfill·대형 변경·복원 정책 | 실DB interruption/rollback/데이터 대조 | IN_PROGRESS |
 | OPS-03 | P1 | 운영 관측 | 건강·ready·trace·audit·queue·budget·로그와 비밀 경계 | 실제 장애 진단 및 복구 | BASELINE_REVIEW |
-| OPS-04 | P0 | 패키징·업그레이드 | 지원 target의 source/CLI/SDK archive·checksum·provenance/설치 | 비게시 artifact, clean install/upgrade/rollback | BASELINE_REVIEW |
+| OPS-04 | P0 | 패키징·업그레이드 | 지원 target의 source/CLI/SDK archive·checksum·provenance/설치 | 비게시 artifact, clean install/upgrade/rollback | IN_PROGRESS |
 | OPS-05 | P1 | 운영 환경 재현 | 독립 Linux 배포·TLS·지원 macOS sandbox 및 최신 MySQL 실험 범위 검증 | 외부 환경 및 fixed SHA 실행 | BASELINE_REVIEW |
 | OPS-06 | P2 | 추가 DB·플랫폼 | MySQL 확대/Windows 등 요구에 따른 지원 결정 | 별도 호환·격리 검증 | BASELINE_REVIEW |
 

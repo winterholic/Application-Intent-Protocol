@@ -61,6 +61,10 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 
 [Verified max-one-pool result revalidation](evidence/PRODUCT-independent-result-principal-pool-2027-01-02.md) applies the existing bounded independent lookup to native/REST result and completed receipt rechecks instead of self-contending for the only leased business connection. Signed JWT real revoke/result barrier both wires and retained controls6/6. Fresh commit/precommit/expiry contracts and local CL-AUTH ownership unchanged. ARCH-03 partial.
 
+## Current independent delivery and conditional projection proof
+
+[Verified current debug kit and neutral pointer matrix](evidence/PRODUCT-current-package-and-neutral-pointer-matrix-2027-01-02.md): default9/9 and optional author-tools23/23, exact source hashes and real relocated installed SDK consumers both wires; no app/port/source tree in shipped runtime kit. Also new ordinary projection matrix actual4 plus retained2 across actions/wires, preserving all historical ORM-specific behavior gates. OPS-04 and CLEAN-02 partial.
+
 ## Coordination
 
 Refresh actual main and compare exact source branch/current checklist before editing. Reapply only feature deltas, not older whole files; shared service/lib and transport/infrastructure, SDK generics and verification selectors require exact coordinated hunks. Use one pinned retained build and grouped focused native/SDK/DB verification, not repeated installations or redundant evidence. Commit/push meaningful checkpoints; safely integrate verified non-conflicting changes into main without history rewrite. Preserve all existing public/security/compatibility and release boundaries. No new public auth trust/storage decision assumed. Additional key open areas: native stored Int64/Float and structural values (explicit compatibility decisions), first-party auth lifecycle, shared default/policy/reusable workflow, remaining HTTP/file/cache/RT, cleanup/architecture, independent comparative benchmarks and full RC. Each package reports real product capability and actual acceptance, not number of commits or tests.
