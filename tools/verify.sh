@@ -240,6 +240,12 @@ cargo test --manifest-path prototype/Cargo.toml --test cli --locked --target-dir
 # The update smoke executes the product CLI; rebuild before its installed-SDK test.
 aip_verify_stage "product CLI build for SDK contracts"
 cargo build -p aip-cli --locked
+# Worker authoring declarations are private local outputs and require the compiled
+# CLI and installed typecheckers. Use the OS temp parent, not a CI TMPDIR under
+# the source checkout; the command's outside-checkout/no-clobber guard stays active.
+aip_verify_stage "private local Worker author contracts"
+TMPDIR=/tmp AIP_BIN="$PWD/target/debug/aip" AIP_TSC="$PWD/product/sdk-toolchain/node_modules/.bin/tsc" \
+  node --test product/tests/local-worker-author-contract.test.mjs
 # Reuse the prototype CLI just built above, including when its standalone target is absent.
 export AIP_PROTOTYPE_BINARY="$PWD/target/debug/aip-prototype"
 aip_verify_stage "Node SDK, app and transport regression"
