@@ -123,6 +123,7 @@ dependencies = [
  "spike-v2-read",
  "tokio",
  "tokio-postgres",
+ "uuid",
 ]
 
 [[package]]

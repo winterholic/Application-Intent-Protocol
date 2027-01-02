@@ -75,7 +75,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
 | DEFAULT-01 | P0 | 공통 해석 모델 | 생략/명시/null, 병합/교체/상속, 보안 하한을 명시 | 기본/부분 변경/충돌/알 수 없는 키 시험 | IN_PROGRESS |
-| DEFAULT-02 | P0 | 정책 재사용 | 동일 정책을 리소스·동작 간 참조, 불필요한 복제 방지 | 두 도메인 및 다경로 조합 시험 | BASELINE_REVIEW |
+| DEFAULT-02 | P0 | 정책 재사용 | 동일 정책을 리소스·동작 간 참조, 불필요한 복제 방지 | 두 도메인 및 다경로 조합 시험 | IN_PROGRESS |
 | DEFAULT-03 | P0 | 최종 설정 가시성 | default와 override의 최종 의미/출처 조회, 비밀 redaction | CLI machine output 및 docs parity | IN_PROGRESS |
 | DEFAULT-04 | P0 | 기본값 변경 호환 | 기본값의 버전·변경 영향·보안 정책을 검증 | 구·신 설정 동작 차이 및 거부 시험 | IN_PROGRESS |
 
@@ -100,10 +100,10 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| AUTH-01 | P0 | 공통 principal 계약 | JWT/session/API key/IdP의 검증 결과가 동일 업무 주체와 수명·인가에 연결 | 실제 서버 정상/만료/폐기/역할 변경 | BASELINE_REVIEW |
-| AUTH-02 | P0 | 세션 기본 및 변형 | 최소 선언으로 선택; 만료·sliding·저장소·폐기 등 부분 변경; 안전 기본값 | 실제 브라우저/SDK·동시성·보안 정책 회귀 | BASELINE_REVIEW |
-| AUTH-03 | P0 | 토큰·계정 수명 | 가입·로그인·로그아웃·refresh·검증·복구를 공통 처리, 정책만 변경 | 실제 인증 흐름/수명/오류 및 기존 JWT 회귀 | BASELINE_REVIEW |
-| AUTH-04 | P0 | 기계 인증 | API key scope·만료·회전·폐기 또는 공통 provider 계약 | 실제 machine principal 정책 검증 | BASELINE_REVIEW |
+| AUTH-01 | P0 | 공통 principal 계약 | JWT/session/API key/IdP의 검증 결과가 동일 업무 주체와 수명·인가에 연결 | 실제 서버 정상/만료/폐기/역할 변경 | IN_PROGRESS |
+| AUTH-02 | P0 | 세션 기본 및 변형 | 최소 선언으로 선택; 만료·sliding·저장소·폐기 등 부분 변경; 안전 기본값 | 실제 브라우저/SDK·동시성·보안 정책 회귀 | IN_PROGRESS |
+| AUTH-03 | P0 | 토큰·계정 수명 | 가입·로그인·로그아웃·refresh·검증·복구를 공통 처리, 정책만 변경 | 실제 인증 흐름/수명/오류 및 기존 JWT 회귀 | IN_PROGRESS |
+| AUTH-04 | P0 | 기계 인증 | API key scope·만료·회전·폐기 또는 공통 provider 계약 | 실제 machine principal 정책 검증 | IN_PROGRESS |
 | AUTH-05 | P0 | 외부 IdP 및 복합 인증 | 명시적 선택/경로 정책·principal mapping; 앱별 인증 서버 불필요 | 통제된 실제 IdP 및 경로별 인가 동등성 | BASELINE_REVIEW |
 
 ### SEC — 공통 안전성
@@ -112,7 +112,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| SEC-01 | P0 | 권한·역할 재사용 | row/field/operation·RBAC/ABAC 공통 조건 및 fail closed | 전체 applicable 경로의 허용/거부 | BASELINE_REVIEW |
+| SEC-01 | P0 | 권한·역할 재사용 | row/field/operation·RBAC/ABAC 공통 조건 및 fail closed | 전체 applicable 경로의 허용/거부 | IN_PROGRESS |
 | SEC-02 | P0 | tenant 및 주체 수명 | tenant 격리, revoke/위임, 정책 변경 시 모든 surface 일관성 | 실DB 및 다경로 격리 회귀 | IN_PROGRESS |
 | SEC-03 | P0 | 감사·budget·rate limit | 선언형 제한 및 운영 trace, 보안상 민감정보 최소화 | 한도·동시성·감사 로그 검사 | BASELINE_REVIEW |
 | SEC-04 | P1 | privacy·secret·crypto | 암호화/비밀/데이터 수명 기존 기능의 지원 범위와 provider 경계 확장 | 실제 provider 또는 제한 명시, 데이터 수명 회귀 | IN_PROGRESS |
@@ -430,6 +430,10 @@ RC-05: RC-01 RC-02 RC-03 RC-04 BENCH-05 AI-04
 - [스트림 입력 검증 및 명시적 compose 작성 카탈로그](evidence/PRODUCT-stream-compose-discovery-2027-01-02.md): 기존 Stream 입력 오류 수정과 현재 선언형 compose 작성 정보의 실제 검증. AI-01/02, SDK/DX의 추가 부분 증거로, DONE 및 정본 분모는 변경하지 않는다.
 
 - [독립 로컬 개발 fixture 실제 검증](evidence/PRODUCT-owned-dev-fixture-2027-01-02.md): DX-02 부분 수용 증거, IN_PROGRESS. 운영 DB reset 및 출시 권한 아님.
+
+- [기존 compose 권한·동의 관문 통합 검증](evidence/PRODUCT-compose-operator-authority-candidate-2027-01-02.md): 기존 위임·동의 누락을 실제 두 wire에서 재현 후 수정. SEC-01은 IN_PROGRESS, SEC-02/ARCH-03/BIZ-04의 추가 부분 증거. 전체 경로/Worker/출시 조건은 미완료.
+
+- [현지 소유자 기본 계정 인증 및 budget preset 검증](evidence/CL-AUTH-WP1-native-verification-2027-01-02.md): 현지 감독이 실제 PostgreSQL HTTP 계정 흐름 및 preset/동등성 검증을 기록했다. AUTH-01~04·DEFAULT-02는 IN_PROGRESS의 부분 증거이며, 외부 IdP, 브라우저, opaque session, 전체 보안/운영/RC 게이트와 독립 최종 판정이 남는다. 기존 DONE·정본 분모 유지.
 
 ## 증거 장부 양식
 
