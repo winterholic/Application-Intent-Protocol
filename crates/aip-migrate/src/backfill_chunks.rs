@@ -480,7 +480,9 @@ async fn snapshot(db: &impl GenericClient) -> Result<(), Value> {
 }
 
 async fn bounded_write(db: &impl GenericClient) -> Result<(), Value> {
-    db.batch_execute("SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'; SET LOCAL search_path=pg_catalog")
+    // Owner/deployment checks and advisory/row locks require fresh post-wait state.
+    // Keep the read-only planning/status snapshot distinct from this write lane.
+    db.batch_execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'; SET LOCAL search_path=pg_catalog")
         .await
         .map_err(|_| err("DB_BACKFILL", "backfill transaction setup failed"))
 }

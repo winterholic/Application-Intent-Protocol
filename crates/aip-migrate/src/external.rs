@@ -494,7 +494,7 @@ async fn adopt_external_inner(url: &str, schema: &str, facts: &Value, mapping: &
     validate_facts(facts)?;
     let mut db = connect(url).await?;
     let tx = db.transaction().await.map_err(|_| failure("채택 transaction 실패"))?;
-    tx.batch_execute("SET LOCAL statement_timeout='15s'; SET LOCAL lock_timeout='2s'; SET LOCAL search_path=pg_catalog")
+    tx.batch_execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout='15s'; SET LOCAL lock_timeout='2s'; SET LOCAL search_path=pg_catalog")
         .await
         .map_err(|_| failure("채택 기한 설정 실패"))?;
     tx.execute("SELECT pg_advisory_xact_lock(1095323725,hashtext($1))", &[&schema]).await.map_err(|_| failure("채택 잠금 실패"))?;
