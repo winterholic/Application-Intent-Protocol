@@ -124,7 +124,7 @@ aip service compat-inspect --old old.aip --new new.aip --wire decimal
 운영자가 명시적으로 승인한 기존 호환 manifest가 있으면 `compat-client-selection`으로
 클라이언트의 정확한 TS/Python 연결 인자를 만들 수 있다. 별도 허용 목록을 선택하지
 않으며 실제 배포 marker digest는 운영자가 직접 명시해야 한다. 정의 지문/선언 digest와
-실제 marker digest를 혼동하지 않는다. [두 버전 SDK 연결 예제](examples/compat-client-selection/README.md).
+실제 marker digest를 혼동하지 않는다. `extensions` manifest의 경우 TypeScript는 `gen --read-only`, Python 호환 생성자는 `catalog`의 `readOnlyContractFingerprint`를 사용한다(일반 Python 생성 지문과 혼동하지 않음). [두 버전 SDK 연결 예제](examples/compat-client-selection/README.md).
 
 ## 소비자 앱 검증의 계약 일치 조건
 

@@ -25,7 +25,7 @@ function selectionShape(report,entry,wire,marker,serverSide,version){
  const other=serverSide==="old"?"new":"old";
  assert.equal(report.ok,true);assert.equal(report.reportVersion,"aip-compat-client-selection/1");
  assert.equal(report.scope,"local-definition");assert.equal(report.manifestVersion,version);
- assert.equal(report.contractScope,"all-extensions");
+ assert.equal(report.contractScope,entry.scope??"all-extensions");
  assert.equal(report.idWire,wire==="decimal"?"decimal-string-v13":"safe-number-v13");
  assert.equal(report.localFingerprint,entry[other+"Fingerprint"]);
  assert.equal(report.localFactsDigest,entry[other+"FactsDigest"]);
@@ -58,22 +58,34 @@ for(const wire of ["decimal","safe"])test("explicit operator manifest produces e
   const v1args=["compat-plan","--old",old,"--new",newer,"--wire",wire,"--allow-read","inspect"];
   const v2args=[...v1args,"--allow-resource-read","Calibration","--allow-write","Calibration.archive","--allow-write-extension","Calibration.archiveOne","--allow-job","prepareInspectionDigest"];
   const marker="a".repeat(64); // explicit opaque deployment marker, not inferred from either definition
-  const v1before=good(cli(v1args)),v2before=good(cli(v2args));
-  for(const source of [v1before,v2before]){
+  const scopedArgs=[...v1args,"--scope","extensions","--allow-resource-read","Calibration","--allow-write","Calibration.archive"];
+  const v1before=good(cli(v1args)),v2before=good(cli(v2args)),scopedBefore=good(cli(scopedArgs));
+  for(const source of [v1before,v2before,scopedBefore]){
    const m=JSON.parse(source).manifest,entry=m.pairs[0],version=m.manifestVersion;
+   const narrow=entry.scope==="extensions", scopeArgs=narrow?["--scope","extensions"]:[];
+   if(narrow)assert.equal(version,"aip-operation-compatibility/2");
    const raw=JSON.stringify(m);writeFileSync(manifest,raw);
+   if(narrow){
+    const mismatch=call(old,newer,entry.newFingerprint,marker);
+    assert.notEqual(mismatch.status,0);
+    assert.equal(JSON.parse(mismatch.stderr).code,"COMPAT_SELECTION");
+   }
    for(const [local,server,side] of [[old,newer,"new"],[newer,old,"old"]]){
-    const report=JSON.parse(good(call(local,server,entry[side+"Fingerprint"],marker)));
+    const report=JSON.parse(good(call(local,server,entry[side+"Fingerprint"],marker,scopeArgs)));
     selectionShape(report,entry,wire,marker,side,version);
     assert.notEqual(report.serverFactsDigest,report.declaredServerFactsDigest);
     assert.equal(readFileSync(manifest,"utf8"),raw);
    }
    // Existing generated caller + exact new local configuration, with a
    // transport that must never run for a non-approved declared operation.
-   const report=JSON.parse(good(call(newer,old,entry.oldFingerprint,marker)));
+   const report=JSON.parse(good(call(newer,old,entry.oldFingerprint,marker,scopeArgs)));
    const binding=join(dir,"binding.ts"),catalog=join(dir,"catalog.json"),selection=join(dir,"selection.json");
-   if(!existsSync(binding))good(cli(["gen",newer,"--lang","ts","--wire",wire,"--sdk-import",sdk,"--out",binding]));
-   writeFileSync(catalog,good(cli(["catalog",newer,"--wire",wire])));
+   if(!existsSync(binding)||narrow)good(cli(["gen",newer,"--lang","ts","--wire",wire,"--sdk-import",sdk,"--out",binding,...(narrow?["--read-only"]:[])]));
+   const catalogRaw=good(cli(["catalog",newer,"--wire",wire]));
+   const catalogData=JSON.parse(catalogRaw);
+   assert.equal(narrow?catalogData.readOnlyContractFingerprint:catalogData.contractFingerprint,report.localFingerprint);
+   if(narrow)assert.notEqual(catalogData.contractFingerprint,report.localFingerprint);
+   writeFileSync(catalog,catalogRaw);
    writeFileSync(selection,JSON.stringify(report));
    writeFileSync(join(dir,"package.json"),'{"type":"module"}\n');
    writeFileSync(join(dir,"probe.ts"),`import assert from "node:assert/strict";
@@ -92,11 +104,12 @@ assert.equal(calls,0);
 from aip_sdk import connect_compatibility, connect_compatibility_reads, AipError
 with open("selection.json", encoding="utf-8") as f: report = json.load(f)
 with open("catalog.json", encoding="utf-8") as f: catalog = json.load(f)
-assert report["localFingerprint"] == catalog["contractFingerprint"]
+fingerprint = catalog["readOnlyContractFingerprint"] if report["contractScope"] == "extensions" else catalog["contractFingerprint"]
+assert report["localFingerprint"] == fingerprint
 def transport(*args, **kwargs):
     raise AssertionError("unexpected network")
 connect = connect_compatibility_reads if report["connector"] == "connectCompatibilityReads" else connect_compatibility
-client = connect("https://aip.invalid", "fixture", report["localFingerprint"], report["idWire"], catalog["operations"], transport=transport, **report["python"])
+client = connect("https://aip.invalid", "fixture", fingerprint, report["idWire"], catalog["operations"], transport=transport, **report["python"])
 try:
     client.operation("added", {})
 except AipError as exc:
@@ -139,5 +152,6 @@ else:
   }
   assert.equal(good(cli(v1args)),v1before);
   assert.equal(good(cli(v2args)),v2before);
+  assert.equal(good(cli(scopedArgs)),scopedBefore);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
