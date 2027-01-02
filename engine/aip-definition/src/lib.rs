@@ -16,6 +16,7 @@ mod limits;
 pub use limits::render_markdown as render_limits_markdown;
 pub mod parser;
 mod policy_advice;
+pub mod preset;
 pub mod sema;
 mod string_literal;
 pub mod syntax_card;

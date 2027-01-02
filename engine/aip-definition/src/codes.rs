@@ -124,7 +124,7 @@ pub fn render_markdown() -> String {
 /// Keys each block accepts, by the block name the parser uses in `DEF.PARSE_UNKNOWN_KEY`.
 /// `tests/diagnostics.rs` checks every key against the parser source.
 pub const BLOCK_KEYS: &[(&str, &[&str])] = &[
-    ("선언", &["enum", "actor", "predicate", "access", "limit", "resource", "operation"]),
+    ("선언", &["enum", "actor", "predicate", "access", "limit", "budget", "resource", "operation"]),
     ("resource", &["fields", "rows", "field", "expose", "aggregate", "transition", "unique", "check", "invariant", "extension", "docs"]),
     ("expose read", &["select", "refIds", "report", "reportSum", "window", "relationFilter", "relationSort", "filter", "sort", "traverse", "budget"]),
     ("budget", &["rows", "depth", "deadline", "cost", "offset", "cursor", "nullableCursor", "booleanFilter", "windowRows"]),
@@ -620,6 +620,13 @@ pub static REGISTRY: &[Info] = &[
         "",
     ),
     i(
+        "DEF.BUDGET_WIDENS_PRESET",
+        "a budget override larger than its preset",
+        "`budget Name { rows 500 }` in an `expose read` names a top-level `budget Name { .. }` preset and writes a limit over it. A preset is the ceiling a reviewer agreed to, so an override can only narrow `rows`, `depth`, `deadline`, `cost`, `offset` and `windowRows`. A larger value would widen the read without the preset changing.",
+        "Use a value no larger than the preset's, or raise the limit in the preset itself so every read that uses it sees the change, or write the read's own inline `budget { .. }`. Switches (`cursor`, `nullableCursor`, `booleanFilter`) and an `offset` or `windowRows` the preset does not have can be added.",
+        "",
+    ),
+    i(
         "DEF.CURSOR_SORT_NOT_SELECTED",
         "cursor paging needs the sort fields to be selected",
         "A cursor is built from the sort values of the last row.",
@@ -821,4 +828,12 @@ pub static REGISTRY: &[Info] = &[
         "If the count is meant to be public, keep it and treat the number as public. Otherwise drop `public` (a default count applies `rows read`), add the source's `rows read` condition to `where` as an AND term, pass the same `input` to the `sourceAccess` guard so it restricts the values, or release a `sum` over a 0/1 field instead.",
         "",
     ),
+    i(
+        "DEF.ADVISORY_REPEATED_POLICY",
+        "the same policy expression written three times or more (advisory)",
+        "Not an error: the definition is accepted and nothing changes. A compound (`and`/`or`) condition of a `rows read`, a transition `from` or `allow`, or an `expose create allow` is written out identically in three places or more, in one resource or across resources. The order of the `and`/`or` terms and of the two sides of `=` does not matter, a policy that already calls a predicate is not counted, and a policy with `exists` is not judged. Copies drift: one of them gets the tightened rule and the others keep the old one.",
+        "Name the condition once: `predicate live(active: Bool, banned: Bool) = active = true and banned = false`, and write `from live(active, banned)` in each place. If the copies are separate rules that only look alike today, keep them and treat the advisory as read.",
+        "actor Member\npredicate live(active: Bool, banned: Bool) = active = true and banned = false\nresource Member {\n  fields { id: Id; active: Bool; banned: Bool }\n  rows read when true\n  transition close { from live(active, banned); to active = false; allow true }\n  transition ban { from live(active, banned); to banned = true; allow true }\n  transition mute { from live(active, banned); to active = false; allow true }\n}\n",
+    ),
 ];
+

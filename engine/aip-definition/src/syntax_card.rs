@@ -30,6 +30,12 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "집계·확장 결과를 누구에게 줄지 정하는 guard. guard가 막은 집계는 오류가 아니라 null을 돌려준다(행별 집계는 그 필드가 null, 단독 집계 `/read {aggregate}`는 `WIRE.ACCESS_DENIED`). 값 `0`과 구별되며 숨은 값이 없다는 뜻이 아니라 알려 주지 않는다는 뜻이다",
     ),
     ("선언", "limit", "limit name on R = atMost N where condition", "조건에 맞는 행 수의 상한. resource가 invariant로 per 필드마다 건다"),
+    (
+        "선언",
+        "budget",
+        "budget Name { rows N; depth N; deadline 2s; cost N }",
+        "이름 붙인 읽기 한도(프리셋). `expose read`가 `budget Name`으로 부른다. rows·depth·deadline·cost 네 값이 모두 필요하고 `cursor` 같은 선택 키도 쓸 수 있다. 이름은 resource·predicate와 따로 센다(같은 철자도 충돌하지 않는다). 컴파일할 때 펼쳐지므로 facts와 공개 계약은 같은 값을 직접 쓴 정의와 한 글자도 다르지 않다",
+    ),
     ("선언", "resource", "resource Name { ... }", "테이블 하나와 그 테이블을 여는 방식"),
     (
         "선언",
@@ -71,8 +77,8 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     (
         "resource",
         "expose",
-        "expose read {..} | expose apply T {..} | expose create {..} | expose compose {..} | expose upsert {..} | expose aggregate name",
-        "호출자에게 여는 것. 쓰지 않은 것은 열리지 않는다",
+        "expose read {..} | expose apply T {..} | expose apply a, b, c {..} | expose create {..} | expose compose {..} | expose upsert {..} | expose aggregate name",
+        "호출자에게 여는 것. 쓰지 않은 것은 열리지 않는다. `expose apply a, b, c { .. }`는 같은 본문을 가진 `expose apply` 여럿과 같다(모든 전이를 이름으로 적고 `*`는 없다). 없는 전이나 목록 안 중복은 각각 한 항목씩 쓴 것과 같은 오류다",
     ),
     ("resource", "aggregate", "aggregate name: Int { source R; sourceAccess a; groupKey ref; release count }", "행별 또는 단독 집계"),
     (
@@ -170,7 +176,12 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "traverse rel { select a }  |  traverse name via Child.field { select a; limit N }",
         "참조를 따라 포함한다. 대상 resource의 expose select 안에서만. 1:N은 `via Child.field`로 자식 resource와 그 안의 참조 필드를 함께 쓴다(`via field`만 쓰면 `DEF.TRAVERSE_VIA_FORM`)",
     ),
-    ("expose read", "budget", "budget { rows N; depth N; deadline 2s; cost N }", "이 읽기를 루트로 부를 수 있게 하는 한도. 네 값이 모두 필요하다"),
+    (
+        "expose read",
+        "budget",
+        "budget { rows N; depth N; deadline 2s; cost N }  |  budget Name  |  budget Name { rows N }",
+        "이 읽기를 루트로 부를 수 있게 하는 한도. 직접 쓸 때는 네 값이 모두 필요하다. `budget Name`은 같은 이름의 최상위 `budget` 프리셋을 쓰고, 뒤의 블록은 줄이기만 한다: rows·depth·deadline·cost·offset·windowRows를 프리셋보다 크게 쓰면 `DEF.BUDGET_WIDENS_PRESET`이고, cursor 같은 스위치와 프리셋에 없는 offset·windowRows는 더할 수 있다. 없는 프리셋은 `DEF.UNKNOWN_SYMBOL`",
+    ),
     ("budget", "rows", "rows N", "한 번에 돌려줄 최대 행 수. 요청의 `limit`이 이보다 크면 `WIRE.ROWS_EXCEEDED`(잘라서 주지 않는다), 생략하면 이 값"),
     ("budget", "depth", "depth N", "관계 깊이. 루트가 1이고 traverse마다 1 늘어난다"),
     ("budget", "deadline", "deadline 2s", "시간 한도. ms, s, m 단위"),

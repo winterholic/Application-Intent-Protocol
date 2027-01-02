@@ -271,6 +271,8 @@ pub fn require_supported_runtime(facts: &Value) -> Result<(), Diag> {
 }
 
 pub fn analyze(spec: &Spec) -> Result<Output, Vec<Diag>> {
+    let expanded = crate::preset::expand(spec)?;
+    let spec: &Spec = &expanded;
     let mut cx = Ctx {
         spec,
         res: BTreeMap::new(),

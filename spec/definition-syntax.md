@@ -35,6 +35,7 @@
 | `predicate` | `predicate name(p: Type, ...) = condition` | 이름 붙인 재사용 조건. name(args)로 부르고 서로 순환 호출할 수 없다. 같은 resource의 native 정수 Id 참조끼리는 크기를 비교할 수 있으며 UUID·다른 identity namespace는 거부한다 |
 | `access` | `access name = totalOfVisible(R)  \|  access name(a: Actor, c: X.Id) = condition` | 집계·확장 결과를 누구에게 줄지 정하는 guard. guard가 막은 집계는 오류가 아니라 null을 돌려준다(행별 집계는 그 필드가 null, 단독 집계 `/read {aggregate}`는 `WIRE.ACCESS_DENIED`). 값 `0`과 구별되며 숨은 값이 없다는 뜻이 아니라 알려 주지 않는다는 뜻이다 |
 | `limit` | `limit name on R = atMost N where condition` | 조건에 맞는 행 수의 상한. resource가 invariant로 per 필드마다 건다 |
+| `budget` | `budget Name { rows N; depth N; deadline 2s; cost N }` | 이름 붙인 읽기 한도(프리셋). `expose read`가 `budget Name`으로 부른다. rows·depth·deadline·cost 네 값이 모두 필요하고 `cursor` 같은 선택 키도 쓸 수 있다. 이름은 resource·predicate와 따로 센다(같은 철자도 충돌하지 않는다). 컴파일할 때 펼쳐지므로 facts와 공개 계약은 같은 값을 직접 쓴 정의와 한 글자도 다르지 않다 |
 | `resource` | `resource Name { ... }` | 테이블 하나와 그 테이블을 여는 방식 |
 | `operation` | `operation read\|job\|stream name { input; output; chunk; allow; effect; deadline; implementation; priority; queue; workflow { ... }; native keyed ... }` | resource 없는 연산. 확장 구현을 부르거나, 하나의 typed key로 제한된 native metadata projection을 실행한다. `stream`은 호출자에게 typed chunk를 SSE로 흘리고 마지막에 output 하나(또는 오류) 프레임으로 끝나는 동기 연산이다. main 후보 List·Record·Int64·Float 타입은 operation output에서만 허용(정책 입력은 미지원) |
 
@@ -45,7 +46,7 @@
 | `fields` | `fields { id: Id; name: Text(1..100); owner: Member? }` | 열. id: Uuid는 UUID 기본키, id: Member는 Member.id를 공유하는 1:1 기본키/외래 키다. 공유 기본키는 참조 대상의 UUID/숫자 identity와 같은 wire 형식을 쓰며 null일 수 없다. Json은 JSON 값을 읽기 위한 타입이다. 외부 schema의 기본값 필드는 타입 뒤 default database로 선언한다(읽기 nullable은 유지, create 입력은 생략 가능). ?는 null 허용. owner: Member는 외래 키가 있는 참조(조인·traverse 가능). fields 안에서 `X.Id`는 쓸 수 없고 오류다(DEF.ID_FIELD_NEEDS_REFERENCE). 참조 `X`를 쓴다. resource마다 한 번 |
 | `rows` | `rows read when condition` | 호출자가 읽을 수 있는 행. 쓰지 않으면 읽을 수 있는 행이 없다 |
 | `field` | `field name read when condition` | 필드별 읽기 조건. 조건이 거짓인 행에서 select하면 null이고 출력 타입은 nullable이다(열이 필수여도). 이 필드는 filter·sort·집계에 쓸 수 없다 |
-| `expose` | `expose read {..} \| expose apply T {..} \| expose create {..} \| expose compose {..} \| expose upsert {..} \| expose aggregate name` | 호출자에게 여는 것. 쓰지 않은 것은 열리지 않는다 |
+| `expose` | `expose read {..} \| expose apply T {..} \| expose apply a, b, c {..} \| expose create {..} \| expose compose {..} \| expose upsert {..} \| expose aggregate name` | 호출자에게 여는 것. 쓰지 않은 것은 열리지 않는다. `expose apply a, b, c { .. }`는 같은 본문을 가진 `expose apply` 여럿과 같다(모든 전이를 이름으로 적고 `*`는 없다). 없는 전이나 목록 안 중복은 각각 한 항목씩 쓴 것과 같은 오류다 |
 | `aggregate` | `aggregate name: Int { source R; sourceAccess a; groupKey ref; release count }` | 행별 또는 단독 집계 |
 | `transition` | `transition name { from cond; to f = v, g = w; allow cond }  \|  transition name { from cond; delete; allow cond }` | 상태 전이. from·allow는 항상 필수이고 to, patch, delete 중 하나가 필요하다. 숫자는 `f = f + 1`, `f = f - input.qty`, `f = f + this.g`처럼 자기 필드에 양의 항 하나를 적용한다. main 후보로 PostgreSQL에서 Int·Decimal에 양의 Int 곱셈, Int끼리 나눗셈(0 방향 절삭), Decimal을 양의 Int로 정확히 나누는 연산(선언 scale에서 나머지가 있으면 WIRE.BAD_VALUE 및 전체 롤백, 반올림 없음)을 허용한다. 자기 필드에서 시작하는 덧셈·뺄셈은 양의 항 2~4개까지 왼쪽부터 계산하며 각 중간 결과의 물리 숫자 범위를 검증한다. Decimal 나눗셈의 Decimal 항, 복합 곱셈·나눗셈, 오른쪽 중첩 산식은 미지원 |
 | `unique` | `unique a, b` | 유일 제약 |
@@ -68,7 +69,7 @@
 | `filter` | `filter f.op, g.op` | 필터 허용 목록. contains는 리터럴 부분일치이며 MySQL은 column collation, PostgreSQL은 대소문자 구분 비교를 쓴다. like는 SQL LIKE 와일드카드(%·_)를 쓰며 MySQL은 column collation, PostgreSQL은 DB locale에 따른 ILIKE(대소문자 무시, 악센트·문자 폭은 구분)로 비교한다. 연산 eq in isNull gte lte gt lt prefix contains like fullText 중 필드 타입이 지원하는 것. 타입별로 쓸 수 있는 연산은 Int·Decimal·Time·Date가 eq gte lte gt lt, Text가 eq in prefix contains like, Email이 eq in, Url·Bool·Json이 eq, enum이 eq in, 참조가 eq in, Id·Uuid가 eq in gte lte gt lt이다. isNull은 위에 더해 nullable 필드에만 쓸 수 있다(Id·Uuid 제외). fullText는 main 후보로 공개된 비암호화·비보호 Text의 루트 read에서만 PostgreSQL simple 설정으로 모든 검색 토큰을 일치시킨다. 공백 검색어 금지, 최대 200자, filterTree·단독 집계·MySQL·랭킹·자동 색인 미지원. 지원하지 않는 조합은 `DEF.OP_TYPE_MISMATCH`다 |
 | `sort` | `sort a, b` | 정렬 허용 목록. Bool도 false < true로 정렬한다. ASC는 NULL 마지막, DESC는 NULL 처음이며 id로 동률을 정한다. nullable sort는 cursor와 nullableCursor를 함께 선언한 후보 경로에서만 사용할 수 있다. PostgreSQL에서 select에 명시된 행별 숫자 집계도 filter gte/lte/gt/lt 및 sort에 별도 선언할 수 있다. 원본 SQL 숫자 값으로 비교하고 NULL은 범위 비교에서 제외된다. 집계 sort는 cursor와 함께 쓸 수 없으며 MySQL 미지원. 집계 filter는 루트 read만 지원한다. 비용은 기존 추정치와 deadline으로 제한하며 실제 scan 상한은 아니다. |
 | `traverse` | `traverse rel { select a }  \|  traverse name via Child.field { select a; limit N }` | 참조를 따라 포함한다. 대상 resource의 expose select 안에서만. 1:N은 `via Child.field`로 자식 resource와 그 안의 참조 필드를 함께 쓴다(`via field`만 쓰면 `DEF.TRAVERSE_VIA_FORM`) |
-| `budget` | `budget { rows N; depth N; deadline 2s; cost N }` | 이 읽기를 루트로 부를 수 있게 하는 한도. 네 값이 모두 필요하다 |
+| `budget` | `budget { rows N; depth N; deadline 2s; cost N }  \|  budget Name  \|  budget Name { rows N }` | 이 읽기를 루트로 부를 수 있게 하는 한도. 직접 쓸 때는 네 값이 모두 필요하다. `budget Name`은 같은 이름의 최상위 `budget` 프리셋을 쓰고, 뒤의 블록은 줄이기만 한다: rows·depth·deadline·cost·offset·windowRows를 프리셋보다 크게 쓰면 `DEF.BUDGET_WIDENS_PRESET`이고, cursor 같은 스위치와 프리셋에 없는 offset·windowRows는 더할 수 있다. 없는 프리셋은 `DEF.UNKNOWN_SYMBOL` |
 
 ### budget
 

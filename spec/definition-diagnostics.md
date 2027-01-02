@@ -671,6 +671,13 @@ a traverse needs depth 2 or more
 - 원인: The root is depth 1 and each traverse adds one.
 - 수정: Set `depth 2` (or more) in `budget`.
 
+### `DEF.BUDGET_WIDENS_PRESET`
+
+a budget override larger than its preset
+
+- 원인: `budget Name { rows 500 }` in an `expose read` names a top-level `budget Name { .. }` preset and writes a limit over it. A preset is the ceiling a reviewer agreed to, so an override can only narrow `rows`, `depth`, `deadline`, `cost`, `offset` and `windowRows`. A larger value would widen the read without the preset changing.
+- 수정: Use a value no larger than the preset's, or raise the limit in the preset itself so every read that uses it sees the change, or write the read's own inline `budget { .. }`. Switches (`cursor`, `nullableCursor`, `booleanFilter`) and an `offset` or `windowRows` the preset does not have can be added.
+
 ### `DEF.CURSOR_SORT_NOT_SELECTED`
 
 cursor paging needs the sort fields to be selected
@@ -1020,3 +1027,22 @@ an explicit public count whose `where` reads the caller's `input` (advisory)
 
 - 원인: Not an error: the definition is accepted and the response value is unchanged. A public count (`release count public`) does not apply the source's `rows read` policy, so a public count whose `where` compares a field with the caller's `input` (`where amount >= input.n`) counts rows the caller cannot read. The caller chooses the input, so repeated calls with different values (a binary search) reveal the distribution of a field of rows it cannot read. `sum`, `min` and `max` apply `rows read` and are not affected. Not reported when `where` already implies the source's `rows read` policy, when the source's policy is `true`, or when the `sourceAccess` guard receives every `input` that `where` reads (the guard then decides which values the caller may use; its body is not judged here). A count whose `where` has no `input` is a fixed population and gets no advisory unless `where` is missing (DEF.ADVISORY_PUBLIC_COUNT). Reported by every `aip service check`, with or without `--dev-checks`.
 - 수정: If the count is meant to be public, keep it and treat the number as public. Otherwise drop `public` (a default count applies `rows read`), add the source's `rows read` condition to `where` as an AND term, pass the same `input` to the `sourceAccess` guard so it restricts the values, or release a `sum` over a 0/1 field instead.
+
+### `DEF.ADVISORY_REPEATED_POLICY`
+
+the same policy expression written three times or more (advisory)
+
+- 원인: Not an error: the definition is accepted and nothing changes. A compound (`and`/`or`) condition of a `rows read`, a transition `from` or `allow`, or an `expose create allow` is written out identically in three places or more, in one resource or across resources. The order of the `and`/`or` terms and of the two sides of `=` does not matter, a policy that already calls a predicate is not counted, and a policy with `exists` is not judged. Copies drift: one of them gets the tightened rule and the others keep the old one.
+- 수정: Name the condition once: `predicate live(active: Bool, banned: Bool) = active = true and banned = false`, and write `from live(active, banned)` in each place. If the copies are separate rules that only look alike today, keep them and treat the advisory as read.
+
+```aip
+actor Member
+predicate live(active: Bool, banned: Bool) = active = true and banned = false
+resource Member {
+  fields { id: Id; active: Bool; banned: Bool }
+  rows read when true
+  transition close { from live(active, banned); to active = false; allow true }
+  transition ban { from live(active, banned); to banned = true; allow true }
+  transition mute { from live(active, banned); to active = false; allow true }
+}
+```

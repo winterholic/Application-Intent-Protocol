@@ -169,6 +169,14 @@ fn wide_int_range_advice(execution: &Value) -> Vec<Advisory> {
     out
 }
 
+/// The same compound policy written three times or more (DEFAULT-02); the detection lives with the presets it points to.
+fn repeated_policy_advice(execution: &Value) -> Vec<Advisory> {
+    spike_v1_fixture::preset::repeated_policy_advice(execution)
+        .into_iter()
+        .map(|(anchor, msg)| Advisory { code: spike_v1_fixture::preset::REPEATED_POLICY, anchor, msg, span: None })
+        .collect()
+}
+
 pub fn load_checked(src: &str, form: Form, options: &Value) -> Result<Checked, Vec<Diag>> {
     let enabled = dev_checks_enabled(options)?;
     // 개발 조언을 꺼도 실행 계약의 구조·타입 검사는 생략할 수 없다.
@@ -187,6 +195,7 @@ pub fn load_checked(src: &str, form: Form, options: &Value) -> Result<Checked, V
         advisories.extend(unreachable_read_advice(&output.execution));
         advisories.extend(absence_policy_advice(&output.execution));
         advisories.extend(wide_int_range_advice(&output.execution));
+        advisories.extend(repeated_policy_advice(&output.execution));
     }
     Ok(Checked { output, advisories })
 }

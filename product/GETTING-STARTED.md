@@ -121,6 +121,7 @@ resource Checkout {
 - 업무 데이터와 상태를 `resource`, `fields`, `enum`으로 선언하고 호출 주체를 `actor`로 정한다.
 - `rows read`와 `expose read`는 각각 읽기 대상과 공개 필드·필터·정렬을 정한다. 루트 읽기의 `budget`에는 rows, depth, deadline, cost 네 값이 모두 필요하다. 위 숫자는 이 예제의 명시적 선택이지 언어의 기본값이 아니다.
 - `transition`에서 허용한 상태 변화와 `allow`를 표현하고, `expose apply`에서 호출 계약을 공개한다. 대상이 id 하나여도 `bulk maxRows`를 적는다. 이 예제는 한 번에 한 행만 대상으로 한다.
+- 같은 한도나 같은 공개 본문을 여러 번 쓰게 되면 컴파일할 때 펼쳐지는 반복 줄이기 문법을 쓴다. `budget Standard { rows 40; depth 1; deadline 1s; cost 100 }`를 최상위에 한 번 선언하고 각 `expose read`가 `budget Standard`로 부른다. `budget Standard { rows 20 }`처럼 쓴 값은 프리셋을 줄이기만 하며, `rows`·`depth`·`deadline`·`cost`를 프리셋보다 크게 쓰면 `DEF.BUDGET_WIDENS_PRESET`으로 거절된다. `expose apply publish, archive, restore { target id; bulk maxRows 1 }`는 같은 본문의 `expose apply`를 전이마다 쓴 것과 같다(모든 전이를 이름으로 적는다). 두 문법 모두 facts, 실행 digest, 공개 계약, 생성 파일이 직접 펼쳐 쓴 정의와 한 바이트도 다르지 않다. 다섯 작성 형식이 같은 기능을 갖는다(H 형식은 최상위 `budgets`, 읽기의 `"budget": "Standard"` 또는 `{ "use": "Standard", "rows": 20 }`, resource의 `exposeApplyGroups`). 같은 복합 정책식(`and`/`or`)을 세 곳 이상에 그대로 쓰면 `aip service check --dev-checks`가 `DEF.ADVISORY_REPEATED_POLICY`로 `predicate`를 안내한다. 경고일 뿐 정의를 거부하지 않는다.
 
 PostgreSQL에 연결하지 않고 정의와 생성 계약을 확인할 수 있다.
 

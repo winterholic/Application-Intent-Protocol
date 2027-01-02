@@ -9,6 +9,8 @@ pub struct Spec {
     pub limits: Vec<Limit>,
     pub resources: Vec<Resource>,
     pub operations: Vec<Extension>,
+    /// `budget Name { .. }` presets. Expanded away by `preset::expand` before analysis.
+    pub budgets: Vec<BudgetPreset>,
 }
 
 #[derive(Debug, Clone)]
@@ -102,6 +104,22 @@ pub struct Budget {
     pub span: Span,
 }
 
+/// A named read budget declared at the top level; an `expose read` refers to it with `budget Name`.
+#[derive(Debug, Clone)]
+pub struct BudgetPreset {
+    pub name: String,
+    pub budget: Budget,
+    pub span: Span,
+}
+
+/// `budget Name` or `budget Name { rows 50 }` inside an `expose read`. Only the keys written in the block are set.
+#[derive(Debug, Clone)]
+pub struct BudgetRef {
+    pub name: String,
+    pub overrides: Budget,
+    pub span: Span,
+}
+
 /// `window name = fn [field] [partition a, b] order c [asc|desc], .. [rows N preceding | rows unbounded preceding]`.
 /// 모든 작성 형식이 같은 구조로 모인다(문자열 형식은 같은 파서를 쓴다).
 #[derive(Debug, Clone)]
@@ -148,6 +166,8 @@ pub struct ExposeRead {
     pub traverse: Vec<TraverseSelection>,
     pub traverse_many: Vec<TraverseMany>,
     pub budget: Option<Budget>,
+    /// A named preset instead of an inline `budget`; replaced by `budget` in `preset::expand`.
+    pub budget_ref: Option<BudgetRef>,
     pub span: Span,
 }
 
@@ -247,6 +267,13 @@ pub struct ExposeCompose {
     /// 요청자 자신의 행: (actor를 가리키는 필드, 대상과 같아야 하는 범위 필드). 위임처럼 대상과 자기 행에 다른 단계를 쓸 때.
     pub self_row: Option<(String, String, Span)>,
     pub span: Span,
+}
+
+/// `expose apply a, b, c { .. }`: one block shared by several transitions; `preset::expand` turns it into one `ExposeApply` each.
+#[derive(Debug, Clone)]
+pub struct ExposeApplyGroup {
+    pub transitions: Vec<(String, Span)>,
+    pub template: ExposeApply,
 }
 
 #[derive(Debug, Clone)]
@@ -377,6 +404,7 @@ pub struct Resource {
     pub expose_read: Option<ExposeRead>,
     pub expose_aggregates: Vec<(String, Span)>,
     pub expose_apply: Vec<ExposeApply>,
+    pub expose_apply_groups: Vec<ExposeApplyGroup>,
     pub expose_create: Option<ExposeCreate>,
     pub expose_compose: Option<ExposeCompose>,
     pub expose_upsert: Option<ExposeUpsert>,

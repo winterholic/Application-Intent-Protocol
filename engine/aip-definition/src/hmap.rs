@@ -70,7 +70,7 @@ fn expr(l: &Lit, sp: Span, what: &str) -> R<Expr> {
 
 pub fn to_spec(root: &Lit, sp: Span) -> R<Spec> {
     let o = obj(root, sp, "define 인자")?;
-    keys(o, &["enums", "actor", "predicates", "access", "limits", "resources", "operations"], "define")?;
+    keys(o, &["enums", "actor", "predicates", "access", "limits", "budgets", "resources", "operations"], "define")?;
     let mut spec = Spec::default();
     if let Some((e, es)) = get(o, "enums") {
         for (n, v, vs) in obj(e, es, "enums")? {
@@ -129,6 +129,11 @@ pub fn to_spec(root: &Lit, sp: Span) -> R<Spec> {
             });
         }
     }
+    if let Some((b, bs)) = get(o, "budgets") {
+        for (n, v, vs) in obj(b, bs, "budgets")? {
+            spec.budgets.push(BudgetPreset { name: n.clone(), budget: budget_obj(obj(v, *vs, "budget")?, *vs)?, span: *vs });
+        }
+    }
     let (rs, rss) = req(o, "resources", sp, "define")?;
     for (n, v, vs) in obj(rs, rss, "resources")? {
         spec.resources.push(resource(n, v, *vs)?);
@@ -139,6 +144,59 @@ pub fn to_spec(root: &Lit, sp: Span) -> R<Spec> {
         }
     }
     Ok(spec)
+}
+
+/// The keys of a budget object, also the body of a preset (`use` only appears in a read that names one).
+fn budget_obj(bo: Obj, xs: Span) -> R<Budget> {
+    let mut allowed = vec!["rows", "depth", "deadline", "cost", "offset", "cursor", "nullableCursor", "booleanFilter", "windowRows"];
+    if get(bo, "use").is_some() {
+        allowed.push("use");
+    }
+    keys(bo, &allowed, "budget")?;
+    let mut b = Budget { span: xs, ..Default::default() };
+    if let Some((v, vs)) = get(bo, "rows") {
+        b.rows = Some(int(v, vs, "rows")?);
+    }
+    if let Some((v, vs)) = get(bo, "depth") {
+        b.depth = Some(int(v, vs, "depth")?);
+    }
+    if let Some((v, vs)) = get(bo, "deadline") {
+        b.deadline_ms = Some(parse_duration_str(s(v, vs, "deadline")?, inner(vs))?);
+    }
+    if let Some((v, vs)) = get(bo, "cost") {
+        b.cost = Some(int(v, vs, "cost")?);
+    }
+    if let Some((v, vs)) = get(bo, "offset") {
+        b.offset = Some(int(v, vs, "offset")?);
+    }
+    if let Some((v, vs)) = get(bo, "cursor") {
+        b.cursor = boolean(v, vs, "cursor")?;
+    }
+    if let Some((v, vs)) = get(bo, "nullableCursor") {
+        b.nullable_cursor = boolean(v, vs, "nullableCursor")?;
+    }
+    if let Some((v, vs)) = get(bo, "booleanFilter") {
+        b.boolean_filter = boolean(v, vs, "booleanFilter")?;
+    }
+    if let Some((v, vs)) = get(bo, "windowRows") {
+        b.window_rows = Some(int(v, vs, "windowRows")?);
+    }
+    Ok(b)
+}
+
+fn apply_of(transition: String, eo: Obj, span: Span) -> R<ExposeApply> {
+    Ok(ExposeApply {
+        transition,
+        targets: match get(eo, "target") {
+            Some((t, ts)) => strs(t, ts, "target")?,
+            None => vec![],
+        },
+        bulk: get(eo, "bulkMaxRows").map(|(b, bs)| int(b, bs, "bulkMaxRows")).transpose()?,
+        target_access: get(eo, "targetAccess").map(|(v, vs)| s(v, vs, "targetAccess").map(str::to_owned)).transpose()?,
+        same_scope: get(eo, "sameScope").map(|(v, vs)| expr(v, vs, "sameScope")).transpose()?,
+        internal: get(eo, "internal").map(|(v, vs)| boolean(v, vs, "internal")).transpose()?.unwrap_or(false),
+        span,
+    })
 }
 
 fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
@@ -159,6 +217,7 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
             "docs",
             "exposeAggregate",
             "exposeApply",
+            "exposeApplyGroups",
             "exposeCreate",
             "exposeCompose",
             "exposeUpsert",
@@ -263,37 +322,22 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
             }
         }
         if let Some((x, xs)) = get(ro, "budget") {
-            let bo = obj(x, xs, "budget")?;
-            keys(bo, &["rows", "depth", "deadline", "cost", "offset", "cursor", "nullableCursor", "booleanFilter", "windowRows"], "budget")?;
-            let mut b = Budget { span: xs, ..Default::default() };
-            if let Some((v, vs)) = get(bo, "rows") {
-                b.rows = Some(int(v, vs, "rows")?);
+            match x {
+                // `"budget": "Name"` or `{ "use": "Name", "rows": 50 }` refer to a top-level preset.
+                Lit::Str(name) => {
+                    e.budget_ref = Some(BudgetRef { name: name.clone(), overrides: Budget { span: xs, ..Default::default() }, span: xs })
+                }
+                _ => {
+                    let bo = obj(x, xs, "budget")?;
+                    match get(bo, "use") {
+                        Some((u, us)) => {
+                            let name = s(u, us, "use")?.to_string();
+                            e.budget_ref = Some(BudgetRef { name, overrides: budget_obj(bo, xs)?, span: xs });
+                        }
+                        None => e.budget = Some(budget_obj(bo, xs)?),
+                    }
+                }
             }
-            if let Some((v, vs)) = get(bo, "depth") {
-                b.depth = Some(int(v, vs, "depth")?);
-            }
-            if let Some((v, vs)) = get(bo, "deadline") {
-                b.deadline_ms = Some(parse_duration_str(s(v, vs, "deadline")?, inner(vs))?);
-            }
-            if let Some((v, vs)) = get(bo, "cost") {
-                b.cost = Some(int(v, vs, "cost")?);
-            }
-            if let Some((v, vs)) = get(bo, "offset") {
-                b.offset = Some(int(v, vs, "offset")?);
-            }
-            if let Some((v, vs)) = get(bo, "cursor") {
-                b.cursor = boolean(v, vs, "cursor")?;
-            }
-            if let Some((v, vs)) = get(bo, "nullableCursor") {
-                b.nullable_cursor = boolean(v, vs, "nullableCursor")?;
-            }
-            if let Some((v, vs)) = get(bo, "booleanFilter") {
-                b.boolean_filter = boolean(v, vs, "booleanFilter")?;
-            }
-            if let Some((v, vs)) = get(bo, "windowRows") {
-                b.window_rows = Some(int(v, vs, "windowRows")?);
-            }
-            e.budget = Some(b);
         }
         r.expose_read = Some(e);
     }
@@ -301,18 +345,22 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
         for (n, v, vs) in obj(x, xs, "exposeApply")? {
             let eo = obj(v, *vs, "exposeApply")?;
             keys(eo, &["target", "bulkMaxRows", "targetAccess", "sameScope", "internal"], "exposeApply")?;
-            r.expose_apply.push(ExposeApply {
-                transition: n.clone(),
-                targets: match get(eo, "target") {
-                    Some((t, ts)) => strs(t, ts, "target")?,
-                    None => vec![],
-                },
-                bulk: get(eo, "bulkMaxRows").map(|(b, bs)| int(b, bs, "bulkMaxRows")).transpose()?,
-                target_access: get(eo, "targetAccess").map(|(v, vs)| s(v, vs, "targetAccess").map(str::to_owned)).transpose()?,
-                same_scope: get(eo, "sameScope").map(|(v, vs)| expr(v, vs, "sameScope")).transpose()?,
-                internal: get(eo, "internal").map(|(v, vs)| boolean(v, vs, "internal")).transpose()?.unwrap_or(false),
-                span: *vs,
-            });
+            r.expose_apply.push(apply_of(n.clone(), eo, *vs)?);
+        }
+    }
+    // One block for several transitions; `preset::expand` makes it the same as one `exposeApply` entry each.
+    if let Some((x, xs)) = get(o, "exposeApplyGroups") {
+        let Lit::Arr(groups) = x else { return Err(Diag::new("DEF.H_SHAPE", "exposeApplyGroups는 객체 배열이어야 함", xs)) };
+        for (g, gs) in groups {
+            let eo = obj(g, *gs, "exposeApplyGroups")?;
+            keys(eo, &["transitions", "target", "bulkMaxRows", "targetAccess", "sameScope", "internal"], "exposeApplyGroups")?;
+            let (t, ts) = req(eo, "transitions", *gs, "exposeApplyGroups")?;
+            let transitions = strs(t, ts, "transitions")?;
+            if transitions.len() < 2 {
+                return Err(Diag::new("DEF.H_SHAPE", "exposeApplyGroups의 transitions에는 이름 둘 이상 필요(하나면 exposeApply를 씀)", ts));
+            }
+            let template = apply_of(transitions[0].0.clone(), eo, *gs)?;
+            r.expose_apply_groups.push(ExposeApplyGroup { transitions, template });
         }
     }
     if let Some((x, xs)) = get(o, "exposeCreate") {

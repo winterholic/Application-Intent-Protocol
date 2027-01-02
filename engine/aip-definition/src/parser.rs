@@ -303,6 +303,11 @@ impl Parser {
                             let cond = self.expr()?;
                             spec.limits.push(Limit { name, on, at_most, cond, span: sp });
                         }
+                        "budget" => {
+                            let name = self.ident()?;
+                            let budget = self.budget_body(sp)?;
+                            spec.budgets.push(BudgetPreset { name, budget, span: sp });
+                        }
                         "resource" => spec.resources.push(self.resource(sp)?),
                         "operation" => spec.operations.push(self.extension_with_policy(sp, true)?),
                         other => return Err(Diag::new("DEF.PARSE_UNKNOWN_DECL", format!("알 수 없는 선언 `{other}`"), sp)),
@@ -544,7 +549,8 @@ impl Parser {
                 "expose" => {
                     if self.is_kw("apply") {
                         self.next();
-                        let transition = self.ident()?;
+                        let names = self.ident_list()?;
+                        let transition = names[0].0.clone();
                         let mut ea =
                             ExposeApply { transition, targets: vec![], bulk: None, target_access: None, same_scope: None, internal: false, span: sp };
                         let mut aseen = BTreeSet::new();
@@ -569,7 +575,11 @@ impl Parser {
                                 o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("expose apply 안 알 수 없는 키 `{o}`"), ksp)),
                             }
                         }
-                        r.expose_apply.push(ea);
+                        if names.len() > 1 {
+                            r.expose_apply_groups.push(ExposeApplyGroup { transitions: names, template: ea });
+                        } else {
+                            r.expose_apply.push(ea);
+                        }
                     } else if self.is_kw("create") {
                         self.next();
                         if r.expose_create.is_some() {
@@ -937,36 +947,48 @@ impl Parser {
                     e.traverse.push((rel, sel, sp));
                 }
                 "budget" => {
-                    let mut b = Budget { span: sp, ..Default::default() };
-                    let mut bseen = BTreeSet::new();
-                    self.expect_sym("{")?;
-                    loop {
-                        self.semis();
-                        if self.eat_sym("}") {
-                            break;
-                        }
-                        let ksp = self.span();
-                        let key = self.ident()?;
-                        once(&mut bseen, &key, ksp, "budget")?;
-                        match key.as_str() {
-                            "rows" => b.rows = Some(self.int()?),
-                            "depth" => b.depth = Some(self.int()?),
-                            "deadline" => b.deadline_ms = Some(self.dur()?),
-                            "cost" => b.cost = Some(self.int()?),
-                            "offset" => b.offset = Some(self.int()?),
-                            // 값 없는 선언 키. 있으면 켠다.
-                            "cursor" => b.cursor = true,
-                            "nullableCursor" => b.nullable_cursor = true,
-                            "booleanFilter" => b.boolean_filter = true,
-                            "windowRows" => b.window_rows = Some(self.int()?),
-                            o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("budget 안 알 수 없는 키 `{o}`"), sp)),
-                        }
+                    // `budget Name [{ overrides }]` names a top-level preset; `budget { .. }` is the inline form.
+                    if let Tok::Ident(name) = self.peek().clone() {
+                        self.next();
+                        let overrides = if self.is_sym("{") { self.budget_body(sp)? } else { Budget { span: sp, ..Default::default() } };
+                        e.budget_ref = Some(BudgetRef { name, overrides, span: sp });
+                    } else {
+                        e.budget = Some(self.budget_body(sp)?);
                     }
-                    e.budget = Some(b);
                 }
                 o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("expose read 안 알 수 없는 항목 `{o}`"), sp)),
             }
         }
+    }
+
+    /// `{ rows N; depth N; deadline 2s; cost N; .. }`: the block of an inline `budget`, of a top-level preset and of a preset override.
+    fn budget_body(&mut self, sp: Span) -> R<Budget> {
+        let mut b = Budget { span: sp, ..Default::default() };
+        let mut bseen = BTreeSet::new();
+        self.expect_sym("{")?;
+        loop {
+            self.semis();
+            if self.eat_sym("}") {
+                break;
+            }
+            let ksp = self.span();
+            let key = self.ident()?;
+            once(&mut bseen, &key, ksp, "budget")?;
+            match key.as_str() {
+                "rows" => b.rows = Some(self.int()?),
+                "depth" => b.depth = Some(self.int()?),
+                "deadline" => b.deadline_ms = Some(self.dur()?),
+                "cost" => b.cost = Some(self.int()?),
+                "offset" => b.offset = Some(self.int()?),
+                // 값 없는 선언 키. 있으면 켠다.
+                "cursor" => b.cursor = true,
+                "nullableCursor" => b.nullable_cursor = true,
+                "booleanFilter" => b.boolean_filter = true,
+                "windowRows" => b.window_rows = Some(self.int()?),
+                o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("budget 안 알 수 없는 키 `{o}`"), sp)),
+            }
+        }
+        Ok(b)
     }
 
     /// `fn [field] [partition a, b] order c [asc|desc], .. [rows N preceding | rows unbounded preceding]` (`=` 이후부터).
