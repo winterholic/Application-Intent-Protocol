@@ -46,6 +46,7 @@ HISTORICAL_CACHE_TESTS = (
     "spikes/spike-v6-transport/client/job-cache.test.ts",
 )
 POLICY_CACHE_NATIVE_TEST = "product/tests/ordinary-policy-cache-dependency-native.test.mjs"
+WORKER_AUTHOR_TEST = "product/tests/local-worker-author-contract.test.mjs"
 
 
 class RustLintGateTest(unittest.TestCase):
@@ -90,7 +91,7 @@ class RustLintGateTest(unittest.TestCase):
     def run_gate(self, fail=(), locator_enabled=True, runtime_stop=True, through_sdk=False, fail_python="", rustc_version=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name in ("tools", "scripts", "bin", "spikes/spike-0-ts/node_modules/.bin", "product/sdk-toolchain/node_modules/.bin"):
+            for name in ("tools", "scripts", "bin", "checkout-tmp", "spikes/spike-0-ts/node_modules/.bin", "product/sdk-toolchain/node_modules/.bin"):
                 (root / name).mkdir(parents=True)
             for name in ("tools/verify.sh", "scripts/verify-safe-locator.sh", "scripts/rust-toolchain.sh", "rust-toolchain.toml"):
                 shutil.copyfile(ROOT / name, root / name)
@@ -147,6 +148,8 @@ import json, os, sys
 with open(os.environ["SDK_RECEIPT"], "a") as receipt:
     receipt.write(json.dumps(["node", *sys.argv[1:]]) + "\\n")
     receipt.write(json.dumps(["prototype-binary", os.environ.get("AIP_PROTOTYPE_BINARY", "")]) + "\\n")
+    if "product/tests/local-worker-author-contract.test.mjs" in sys.argv[1:]:
+        receipt.write(json.dumps(["worker-author-env", os.environ.get("TMPDIR", ""), os.environ.get("AIP_BIN", ""), os.environ.get("AIP_TSC", "")]) + "\\n")
 ''')
             (root / "spikes/spike-0-ts/node_modules/.bin/tsc").touch(mode=0o755)
             (root / "product/sdk-toolchain/node_modules/.bin/tsc").touch(mode=0o755)
@@ -156,6 +159,10 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
                    "SDK_RECEIPT": str(root / "sdk-receipt"),
                    "AIP_VERIFY_FAILURE_FILE": str(root / "failure"), "AIP_TEST_DATABASE_URL": "fixture"}
             env.pop("AIP_PROTOTYPE_BINARY", None)
+            # Simulate inherited checkout TMPDIR and stale caller-selected tools.
+            # Only the new private author stage must replace these with its own paths.
+            env.update({"TMPDIR": str(root / "checkout-tmp"),
+                        "AIP_BIN": str(root / "stale-aip"), "AIP_TSC": str(root / "stale-tsc")})
             if not locator_enabled:
                 env.pop("AIP_VERIFY_FAILURE_FILE", None)
             result = subprocess.run(["bash", str(root / "tools/verify.sh")], env=env,
@@ -168,6 +175,11 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
                 for call in sdk_calls:
                     if call[0] == "prototype-binary" and call[1]:
                         call[1] = Path(call[1]).relative_to(root).as_posix()
+                    if call[0] == "worker-author-env":
+                        # Reject inherited, stale or relative paths: the actual command must own absolute compiled CLI/toolchain paths.
+                        for index in (2, 3):
+                            self.assertTrue(Path(call[index]).is_absolute(), call)
+                            call[index] = Path(call[index]).relative_to(root).as_posix()
                 calls.extend(sdk_calls)
             return result, calls, (root / "failure").read_text() if locator_enabled else ""
 
@@ -288,7 +300,7 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
     def test_success_runs_both_sdk_packages_with_the_current_shared_target_binary(self):
         result, calls, _ = self.run_gate(runtime_stop=False, through_sdk=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        node_calls = [call for call in calls if call[0] == "node"]
+        node_calls = [call for call in calls if call[0] == "node" and WORKER_AUTHOR_TEST not in call]
         self.assertEqual(len(node_calls), 2, node_calls)
         self.assertIn("product/tests/sdk-package.test.mjs", node_calls[0])
         for path in NEUTRAL_CACHE_TESTS:
@@ -314,12 +326,27 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
         self.assertTrue(any(call[0] == "test" and "prototype/Cargo.toml" in call
                             and call[call.index("--target-dir") + 1] == "target" for call in calls))
 
+    def test_worker_author_private_full_only_selector(self):
+        result, calls, _ = self.run_gate(runtime_stop=False, through_sdk=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        node_calls = [call for call in calls if call[0] == "node"]
+        worker_calls = [call for call in node_calls if WORKER_AUTHOR_TEST in call]
+        self.assertEqual(worker_calls, [["node", "--test", WORKER_AUTHOR_TEST]])
+        self.assertEqual(len(node_calls), 3, node_calls)
+        self.assertEqual(node_calls[0], worker_calls[0])
+        self.assertEqual([call for call in calls if call[0] == "worker-author-env"],
+                         [["worker-author-env", "/tmp", "target/debug/aip",
+                           "product/sdk-toolchain/node_modules/.bin/tsc"]])
+        self.assertIn(["build", "-p", "aip-cli", "--locked"], calls)
+        self.assertIn("private local Worker author contracts", (ROOT / "tools/verify.sh").read_text())
+        # The structural fake process is not a compiled-CLI or typechecker receipt.
+
     def test_node_step_runs_the_external_create_order_regression(self):
         # 이 시험은 빌드된 target/debug/aip와 PostgreSQL이 필요하다(AIP_BIN, AIP_TEST_DATABASE_URL). 둘 다 갖춘 곳은 Verify core의 이 node 단계뿐이라
         # 빠지면 외부 저장소 create가 권한 없는 호출자에게 유일 제약 충돌을 알리는 퇴행(policy.md D13)을 CI가 모른다.
         result, calls, _ = self.run_gate(runtime_stop=False, through_sdk=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        node_calls = [call for call in calls if call[0] == "node"]
+        node_calls = [call for call in calls if call[0] == "node" and WORKER_AUTHOR_TEST not in call]
         self.assertEqual(len(node_calls), 2, node_calls)
         self.assertIn("product/tests/external-create-order.test.mjs", node_calls[0])
 
@@ -359,6 +386,7 @@ sys.exit(int(os.environ["{variable}"]))
                 for path in HISTORICAL_CACHE_TESTS:
                     self.assertNotIn(path, calls[0])
                 self.assertNotIn(POLICY_CACHE_NATIVE_TEST, calls[0])
+                self.assertNotIn(WORKER_AUTHOR_TEST, calls[0])
                 self.assertIn("product/tests/sdk-source/request-id.test.ts", calls[0])
                 self.assertIn("product/tests/sdk-parity-wire.test.mjs", calls[0])
                 for name in FORMAL_SDK_SOURCE_TESTS:
@@ -368,7 +396,9 @@ sys.exit(int(os.environ["{variable}"]))
                 self.assertIn("product.tests.python_sdk_contract_test", calls[3])
                 self.assertIn("product.tests.python_sdk_wire_json_test", calls[3])
                 self.assertIn("product.tests.python_sdk_compatibility_reads_test", calls[3])
-                self.assertIn("spikes/spike-v6-transport/client/jobs.test.ts", calls[0])
+                self.assertEqual(calls[0].count("product/tests/sdk-neutral-jobs-direct.test.ts"), 1)
+                self.assertEqual(calls[0].count("product/tests/sdk-neutral-job-uuid-framing.test.ts"), 1)
+                self.assertNotIn("spikes/spike-v6-transport/client/jobs.test.ts", calls[0])
                 self.assertIn("product/tests/sdk-source/infrastructure.test.ts", calls[0])
                 self.assertIn("product/tests/sdk-source/privacy.test.ts", calls[0])
                 self.assertIn("product.tests.python_sdk_event_ws_test", calls[3])
@@ -382,7 +412,7 @@ sys.exit(int(os.environ["{variable}"]))
         # logic (stored-result preservation, rollback refusal, cleanup ownership) has unit tests that need only Node, so they run on every Verify.
         result, calls, _ = self.run_gate(runtime_stop=False, through_sdk=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        node_calls = [call for call in calls if call[0] == "node"]
+        node_calls = [call for call in calls if call[0] == "node" and WORKER_AUTHOR_TEST not in call]
         self.assertEqual(len(node_calls), 2, node_calls)
         self.assertIn("product/tests/upgrade-drill.test.mjs", node_calls[0])
 

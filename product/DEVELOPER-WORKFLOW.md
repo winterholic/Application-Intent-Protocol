@@ -38,6 +38,17 @@ node product/tools/author-kit.mjs product/examples/calibration-authoring/app.aip
 
 [Calibration 실제 다섯 요청 예제 및 생성 helper 사용법](examples/author-kit/README.md)을 참고한다. `node --test product/tests/author-kit.test.mjs`는 빌드된 CLI로 decimal/safe 결과를 각각 직접 CLI 호출과 비교한다. 기존 서브커맨드·생성 및 native 검수를 대체하지 않는다.
 
+### Worker 구현의 로컬 타입 작성 (선택형, ABI1)
+
+일반 호출자 binding과 별개로, 이미 선언된 Worker member 하나의 입력·출력 및 선언된 접근 범위에 맞는 작성자용 TypeScript `.d.ts` 또는 Python `.pyi`를 생성할 수 있다. AI가 Worker 코드를 작성하기 전에 필요한 경우 선택한다.
+
+```bash
+private=$(mktemp -d /tmp/aip-worker-author.XXXXXX)
+aip service worker-author app.aip --member EXISTING_MEMBER --wire decimal --lang ts --out "$private/member.d.ts"
+```
+
+`EXISTING_MEMBER`는 실제 선언의 operation 이름 또는 `Resource.extension`으로 바꾼다. Python에서는 `--lang python --out "$private/member.pyi"`로 선택한다. 출력은 전용 private 디렉터리(소스 checkout 및 앱 패키지 외부)의 타입 전용 파일이며 일반 author-kit 출력, 클라이언트 SDK, public catalog, 배포 artifact에 포함하지 않는다. DB/Worker를 실행하거나 권한을 늘리지 않는다. 지원 범위, type-only import 및 정확한 CLI 검증: [Worker authoring](WORKER-AUTHORING.md).
+
 ## 작은 피드백 사이클
 
 아래는 저장소 루트에서 실행할 명령이다. 독립 [calibration 작성 예제](examples/calibration-authoring/README.md)는 실제 CLI의 선언 검사·계약 탐색·계획 및 binding 생성을 위한 예이며 worker 구현이나 운영 설정은 포함하지 않는다. 원본 정의를 변경하지 않는 확인부터 실행한다.
