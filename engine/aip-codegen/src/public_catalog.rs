@@ -80,6 +80,9 @@ fn operation_entries(facts: &Value) -> Value {
         if declaration["workflow"].is_object() {
             descriptor["workflow"] = workflow_entry(facts, &declaration["workflow"]);
         }
+        if let Some(errors) = crate::refusal_sidecar::contract_errors(facts, &declaration["requires"]) {
+            descriptor["errors"] = errors;
+        }
         // `dependencies.nativePlan` is an implementation detail of a keyed native operation.
         descriptor["dependencies"] = without(&descriptor["dependencies"], &["nativePlan"]);
     }
@@ -132,7 +135,12 @@ fn resource_entries(facts: &Value, wire: IdWire) -> Value {
         for (name, exposure) in body["exposeApply"].as_object().into_iter().flatten() {
             if exposure["internal"] != true {
                 let input = &apply_inputs[format!("{resource}.{name}")];
-                applies.insert(name.clone(), if input.is_object() { input.clone() } else { json!({}) });
+                let mut entry = if input.is_object() { input.clone() } else { json!({}) };
+                // BIZ-03: the declared refusals of this transition, only when it declares some.
+                if let Some(errors) = crate::refusal_sidecar::contract_errors(facts, &body["transitions"][name.as_str()]["requires"]) {
+                    entry["errors"] = errors;
+                }
+                applies.insert(name.clone(), entry);
             }
         }
         if !applies.is_empty() {

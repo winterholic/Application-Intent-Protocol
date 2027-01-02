@@ -17,10 +17,10 @@ tokio::task_local! {
     static REFUSAL: RefCell<Option<Reject>>;
 }
 
-pub(crate) const CODE: &str = spike_v3_write::refusal::CODE;
+pub const CODE: &str = spike_v3_write::refusal::CODE;
 
 /// Runs `future` with a slot for a declared refusal and returns that refusal next to the result.
-pub(crate) async fn scoped<F: std::future::Future>(future: F) -> (F::Output, Option<Reject>) {
+pub async fn scoped<F: std::future::Future>(future: F) -> (F::Output, Option<Reject>) {
     REFUSAL
         .scope(RefCell::new(None), async {
             let output = future.await;
@@ -31,7 +31,7 @@ pub(crate) async fn scoped<F: std::future::Future>(future: F) -> (F::Output, Opt
 
 /// Keeps a refusal for [`scoped`] and returns its wire code; any other failure keeps its own code. Outside a `scoped` request (a
 /// trigger admits its job without a caller) the code alone travels.
-pub(crate) fn stash(error: Reject) -> &'static str {
+pub fn stash(error: Reject) -> &'static str {
     if error.code != CODE {
         return error.code;
     }
@@ -40,7 +40,7 @@ pub(crate) fn stash(error: Reject) -> &'static str {
 }
 
 /// The response body of a declared refusal.
-pub(crate) fn failure(error: &Reject) -> Value {
+pub fn failure(error: &Reject) -> Value {
     spike_v3_write::refusal::wire_failure(error).unwrap_or_else(|| serde_json::json!({"ok": false, "code": error.code}))
 }
 

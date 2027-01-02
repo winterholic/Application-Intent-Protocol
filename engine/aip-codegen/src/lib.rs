@@ -11,6 +11,7 @@ pub mod compatibility_manifest;
 pub mod compose_sidecar;
 pub mod public_catalog;
 mod python;
+pub mod refusal_sidecar;
 pub mod window_sidecar;
 pub mod write_sidecar;
 pub use python::contract_module_python;

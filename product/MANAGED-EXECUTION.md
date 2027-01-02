@@ -269,6 +269,13 @@ async def place(input, ctx):
 - 코드 버그는 이 경로가 아니다. 예외를 던지면 그대로 `WIRE.EXTENSION_ERROR`이고 응답은 원인을 말하지 않는다(위 절).
 - 범위(2026-12-27 확인): 쓰기 확장(PostgreSQL·MySQL의 `/apply` 확장)과 PostgreSQL의 읽기 operation(`/operation`)은 `WIRE.EXTENSION_REJECTED`와 `appCode`·`msg`를 호출자에게 전달한다. durable job에서는 run이 한 번에 `FAILED`가 되고(재시도 없음) `run.error`가 `WIRE.EXTENSION_REJECTED`다. job의 업무 사유는 status의 `run.rejection`(`{"appCode": "INSUFFICIENT_STOCK", "message": "재고가 부족합니다"}`)으로 전달한다. `run.error`는 계속 플랫폼 코드 `WIRE.EXTENSION_REJECTED`이고, `rejection`은 그 코드로 실패한 run에만, 그리고 결과 보관 기간(`result_ttl`) 안에서만 나타난다. 코드와 문장은 동기 거절과 같은 한도(코드 48바이트 이하, 문장 1~200자, 제어·비가시 서식 문자 없음)를 통과한 값이고, 한도를 벗어난 `ctx.reject`는 `WIRE.EXTENSION_ERROR`가 되며 사유가 없다. 예외 문장, 스택, 경로, worker 출력은 어떤 경로로도 status에 실리지 않는다. 불확실한 effect가 남아 `WIRE.EFFECT_UNKNOWN`으로 바뀐 run, 취소된 run, 중첩 job의 부모 journal에는 사유가 없다. 사유는 `aip_jobs.reject_code`·`reject_message`(PostgreSQL `text`, MySQL `VARCHAR`)에 저장하고 payload 만료와 operator redrive에서 지운다. 이전 릴리스가 만든 PostgreSQL schema는 `aip service migrate`가 두 열을 `ADD COLUMN IF NOT EXISTS`로 더하고, MySQL은 `aip service adopt-external --apply`를 다시 실행하면 더한다([결정 기록](../plan-docs/decisions/EXEC-08-job-rejection-status-2026-12-27-claude.md)). MySQL 어댑터는 동기 읽기 operation(`/operation`)을 아직 지원하지 않고 `WIRE.ADAPTER_UNSUPPORTED`로 거부한다.
 
+**정의가 선언한 거절(`WIRE.RULE_REFUSED`).** 확장 코드 없이 정의의 `error NAME "문장"`과 전이·operation의 `require 조건 else NAME`으로도 같은 업무 거절을 낸다(BIZ-03). 호출자는 `{"ok": false, "code": "WIRE.RULE_REFUSED", "appCode": "NOT_READY", "msg": "문장", "retry": "never"}`를 받는다. 모양은 `WIRE.EXTENSION_REJECTED`와 같고 거절의 출처만 다르다. 평가 순서는 `allow`, `from`, `require`(선언 순서, 처음 거짓인 항목)이다. `allow`를 통과하지 못한 호출자는 기존 `WIRE.FORBIDDEN`·`WIRE.ACCESS_DENIED`·`WIRE.MISSING_TARGET`을 받고 선언한 오류를 볼 수 없다. `from` 실패는 `WIRE.INVALID_STATE`로 남는다. 조건이 거짓이거나 NULL이면 거절한다(닫힌 쪽으로 실패). 거절은 쓴 것을 모두 되돌리고 멱등 기록을 남기지 않는다.
+
+- **job.** enqueue 때 operation의 `require`를 검사하며, 거절되면 run이 만들어지지 않는다. job 안의 확장이 `ctx.data.apply`에서 선언된 거절을 받고 잡지 않으면 run은 `FAILED`, `run.error`는 `WIRE.EXTENSION_REJECTED`이고 `run.rejection`에 선언한 `appCode`와 문장이 남는다(기존 `reject_code`·`reject_message` 열을 쓰며 schema는 바뀌지 않는다). 확장이 `catch`하면 `err.code`가 `WIRE.RULE_REFUSED`이고 `appCode`와 문장은 worker에 전달하지 않는다(worker 스크립트 바이트가 job 구현 digest에 들어가므로 바꾸지 않았다).
+- **확장 안의 `ctx.data.apply`가 받는 거절은 호출자 쓰기 확장 경로에서도 `WIRE.EXTENSION_REJECTED`와 같은 `appCode`로 나온다.**
+- `require`는 `operation ... read|job`과 전이에만 쓴다. stream·workflow·native 키 쓰기·resource 확장에는 쓰지 못하고 정의 검사에서 거부한다. 항목당 8개, 정의당 오류 64개까지다. operation의 `require`는 호출(또는 enqueue) 시점에 한 번 평가하며 job 실행 중 재인가 지점에서는 다시 평가하지 않는다.
+- 타입이 있는 SDK는 [SDK](SDK.md)의 "정의가 선언한 업무 거절"을 본다.
+
 세 부류는 모든 경로에서 서로 다른 결과다. 호출자 응답의 `code`와 `retry`로 구분한다.
 
 | 부류 | 예 | code | retry(동기) | durable job |

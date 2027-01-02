@@ -659,6 +659,24 @@ impl MysqlJobs {
         Ok(caller)
     }
 
+    /// BIZ-03: the `require ... else NAME` items of an operation, evaluated once at admission and only after `allow` passed. A refusal
+    /// keeps its appCode and text for the request handler (`rule_refusal::scoped`); the code alone travels as `&'static str`.
+    async fn check_requirements(&self, tx: &mut Transaction<'static>, operation: &str, input: &Value, caller: &Caller) -> Result<()> {
+        let Some(requirements) =
+            spike_v2_read::plan::plan_operation_requirements_in(sqlgen::Dialect::MySql, &self.facts, operation, input, caller, self.wire)
+                .map_err(|error| error.code)?
+        else {
+            return Ok(());
+        };
+        let params: Vec<SqlValue> = requirements.plan.params.iter().map(|value| value.as_ref().map_or(SqlValue::NULL, |text| text.clone().into())).collect();
+        let row = tx.exec_first::<mysql_async::Row, _, _>(requirements.plan.sql.clone(), params).await.map_err(db)?.ok_or("WIRE.DB_UNAVAILABLE")?;
+        let flag = |i: usize| row.get_opt::<i64, _>(i).and_then(std::result::Result::ok).map(|value| value == 1);
+        match requirements.first_failed(flag) {
+            Some(error) => Err(spike_v6_transport::rule_refusal::stash(spike_v3_write::refusal::declared(&self.facts, error))),
+            None => Ok(()),
+        }
+    }
+
     async fn commit(fenced: FencedMysqlTransaction) -> Result<()> {
         fenced.commit_classified(|| ()).await.map_err(|failure| match failure {
             CommitFailure::Unknown => "WIRE.COMMIT_UNKNOWN",
@@ -982,7 +1000,8 @@ impl MysqlJobs {
                 return Err("WIRE.ACCESS_DENIED");
             }
         }
-        self.authorize(tx, name, input, grant.actor_id).await?;
+        let caller = self.authorize(tx, name, input, grant.actor_id).await?;
+        self.check_requirements(tx, name, input, &caller).await?;
         let owner = owner(grant);
         let digest = spike_v1_fixture::digest(&json!(["aip-jobs", self.schema, owner]));
         let bucket = u64::from_str_radix(&digest[..8], 16).map_err(db)? % 1000;
@@ -1319,7 +1338,8 @@ impl MysqlJobs {
         if !spike_v6_transport::triggers::message_input_matches(&input, lease) {
             return Ok(false);
         }
-        self.authorize(tx, operation, &input, grant.actor_id).await?;
+        let caller = self.authorize(tx, operation, &input, grant.actor_id).await?;
+        self.check_requirements(tx, operation, &input, &caller).await?;
         if !self.messages()?.ack(tx, lease).await.map_err(message_error)? {
             return Err("WIRE.LEASE_LOST");
         }
@@ -1444,8 +1464,10 @@ impl RelationalJobs for MysqlJobs {
         Box::pin(async move {
             // Only DB-local idempotent requests may replay a fully rolled
             // back statement conflict. Authorization and fencing rerun each time.
-            match retry_request(path, || self.request(path, body, grant)).await {
+            let (outcome, refusal) = spike_v6_transport::rule_refusal::scoped(retry_request(path, || self.request(path, body, grant))).await;
+            match outcome {
                 Ok(value) => value,
+                Err(spike_v6_transport::rule_refusal::CODE) if refusal.is_some() => spike_v6_transport::rule_refusal::failure(&refusal.unwrap()),
                 Err(code) => json!({"ok":false,"code":code}),
             }
         })
@@ -2072,7 +2094,8 @@ struct JobHost {
 impl spike_v4_worker::JobHost for JobHost {
     fn call<'a>(&'a mut self, op: &'a str, name: &'a str, input: &'a Value) -> BackendFuture<'a, std::result::Result<Value, Reject>> {
         Box::pin(async move {
-            let result = match self.runtime.otlp.get().cloned() {
+            let (result, refusal) = spike_v6_transport::rule_refusal::scoped(async {
+                match self.runtime.otlp.get().cloned() {
                 None => self.dispatch(op, name, input).await,
                 Some(exporter) => {
                     // Same shape as the PostgreSQL job path: every managed effect except a nested job step is a child span of the step.
@@ -2094,8 +2117,14 @@ impl spike_v4_worker::JobHost for JobHost {
                     }
                     result
                 }
-            };
-            result.map_err(|code| Reject { code, msg: "MySQL managed capability 거부".into() })
+                }
+            })
+            .await;
+            // BIZ-03: a declarative refusal of ctx.apply keeps its appCode and text for the worker.
+            result.map_err(|code| match refusal {
+                Some(declared) if code == spike_v6_transport::rule_refusal::CODE => declared,
+                _ => Reject { code, msg: "MySQL managed capability 거부".into() },
+            })
         })
     }
     fn job(&self) -> Value {
@@ -2375,6 +2404,16 @@ impl JobHost {
                 let retryable_nested = op == "jobs" && retryable_nested_result(&rt.facts["operations"][name], &result);
                 if !retryable_http && !retryable_external && !retryable_nested {
                     let code = result["code"].as_str().ok_or("WIRE.EFFECT_UNKNOWN")?;
+                    if let (true, Some(app_code), Some(message)) =
+                        (code == spike_v6_transport::rule_refusal::CODE, result["appCode"].as_str(), result["message"].as_str())
+                    {
+                        if let Some(declared) = spike_v3_write::refusal::untag(&spike_v3_write::refusal::tagged(app_code, message)) {
+                            let _ = spike_v6_transport::rule_refusal::stash(Reject {
+                                code: spike_v6_transport::rule_refusal::CODE,
+                                msg: spike_v3_write::refusal::tagged(declared.0, declared.1),
+                            });
+                        }
+                    }
                     let code = if op == "jobs" { spike_v6_transport::relational_jobs::nested_error(code) } else { replay_error(code) };
                     self.commit_active_read(fenced).await?;
                     return Err(code);
@@ -2447,7 +2486,11 @@ impl JobHost {
                         return Err(error.code);
                     }
                     tx.query_drop("ROLLBACK TO SAVEPOINT aip_job_effect").await.map_err(db)?;
-                    ("FAILED", json!({"code":error.code}))
+                    // BIZ-03: a declared refusal journals its appCode and text so that a retried attempt replays the same refusal.
+                    match spike_v3_write::refusal::untag(&error.msg).filter(|_| error.code == spike_v6_transport::rule_refusal::CODE) {
+                        Some((app_code, message)) => ("FAILED", json!({"code":error.code,"appCode":app_code,"message":message})),
+                        None => ("FAILED", json!({"code":error.code})),
+                    }
                 }
             };
             tx.exec_drop(
@@ -2463,7 +2506,7 @@ impl JobHost {
                 return Err("WIRE.EFFECT_UNKNOWN");
             }
             self.commit_active(fenced).await?;
-            return output.map_err(|error| error.code);
+            return output.map_err(spike_v6_transport::rule_refusal::stash);
         }
         if op == "events" {
             // The event and its journal row commit together with the lease check, so a retry sees one cursor.

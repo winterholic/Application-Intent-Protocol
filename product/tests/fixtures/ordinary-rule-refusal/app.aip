@@ -1,4 +1,4 @@
-// BIZ-03: one predicate, three uses. `ready` decides which listings a caller sees, whether a lot may ship and whether a quote or a
+// BIZ-03: one predicate, three uses. ready decides which listings a caller sees, whether a lot may ship and whether a quote or a
 // reservation is accepted. Changing the predicate in this one place changes all three together.
 actor Member
 error NOT_READY "Lot is not ready to ship"

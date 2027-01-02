@@ -290,6 +290,9 @@ pub enum Command {
         /// Generate separate local typed compose requests with exact declared source compatibility.
         #[arg(long, conflicts_with_all = ["read_only", "aggregate_requests", "write_requests", "window_requests"], requires = "binding_import", group = "author_sidecar")]
         compose_requests: bool,
+        /// Generate a separate local typed-refusal sidecar: the declared `error` names each transition and operation can refuse with.
+        #[arg(long, conflicts_with_all = ["read_only"], requires = "binding_import", group = "author_sidecar")]
+        rule_refusals: bool,
         /// Import path of the normal full generated binding (required for a local authoring sidecar).
         #[arg(long, requires = "author_sidecar")]
         binding_import: Option<String>,
@@ -3095,6 +3098,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             write_requests,
             window_requests,
             compose_requests,
+            rule_refusals,
             binding_import,
         } => {
             let facts = load(&file, false)?.output.execution;
@@ -3144,6 +3148,22 @@ async fn run_command(command: Command) -> Result<Value, Value> {
                 write_binding(&file, &out, &content)?;
                 return Ok(
                     json!({"ok":true,"fingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire.id_wire()),"idWire":wire.id_wire().label(),"windowSidecarVersion":VERSION,"scope":"local-definition"}),
+                );
+            }
+            if rule_refusals {
+                use spike_v5_sdk::aggregate_sidecar::Language;
+                use spike_v5_sdk::refusal_sidecar::{VERSION, generate};
+                let language = match lang {
+                    BindingLanguage::Ts => Language::Ts,
+                    BindingLanguage::Python => Language::Python,
+                };
+                let module = binding_import.as_deref().ok_or_else(|| error("BAD_SDK_IMPORT", "rule-refusal sidecar binding import is required"))?;
+                let content = generate(&facts, wire.id_wire(), module, &sdk_import, language)
+                    .map_err(|reason| error(if reason == "BAD_REFUSAL_BINDING_IMPORT" { "BAD_SDK_IMPORT" } else { "BINDING_SCOPE" }, reason))?;
+                author_output::ensure_sidecar_output(&out, module, lang)?;
+                write_binding(&file, &out, &content)?;
+                return Ok(
+                    json!({"ok":true,"fingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire.id_wire()),"idWire":wire.id_wire().label(),"ruleRefusalSidecarVersion":VERSION,"scope":"local-definition"}),
                 );
             }
             if compose_requests {

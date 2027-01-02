@@ -144,7 +144,8 @@
         "maxBytes": { "type": "integer", "minimum": 1 },
         "priority": { "enum": ["low", "normal", "high"] },
         "accessKinds": { "type": "array", "items": { "type": "string", "pattern": "^[a-z]+$" }, "uniqueItems": true },
-        "workflow": { "$ref": "#/$defs/workflow" }
+        "workflow": { "$ref": "#/$defs/workflow" },
+        "errors": { "description": "Declared business errors this operation can refuse with (`WIRE.RULE_REFUSED`), name to text. Present only when it declares `require ... else NAME`.", "type": "object", "additionalProperties": { "type": "string" } }
       },
       "allOf": [
         { "if": { "properties": { "lifetime": { "const": "stream" } } }, "then": { "required": ["chunk", "maxChunks", "maxBytes"] }, "else": { "not": { "anyOf": [{ "required": ["chunk"] }, { "required": ["maxChunks"] }] } } },

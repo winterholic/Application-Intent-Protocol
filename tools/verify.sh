@@ -275,6 +275,7 @@ node --test \
   product/tests/aggregate-sidecar.test.mjs \
   product/tests/write-sidecar.test.mjs \
   product/tests/window-sidecar.test.mjs \
+  product/tests/rule-refusal-sidecar.test.mjs \
   product/tests/compose-sidecar.test.mjs \
   product/tests/compose-patch-sdk.test.mjs \
   product/tests/bundle-compose-created-sdk.test.mjs \

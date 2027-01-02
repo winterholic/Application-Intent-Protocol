@@ -187,6 +187,29 @@ if (rejected := extension_rejection(result)):     # 업무 거절이면 Extensio
 - TypeScript의 `WriteExtensionResult` 실패 변형에는 `appCode`와 개발 모드의 `cause`·`detail`이 있고, Python은 실패 결과 dict의 같은 키와 `ExtensionRejected`(`app_code`)·`AipError.app_code`가 있다.
 - 확장이 실패했을 때 원인은 운영에서는 서버 로그 줄의 `cause`(`x-request-id`로 찾는다)에, 개발 모드 서버에서는 응답의 `cause`·`detail`에도 있다. 설정은 [관리형 실행](MANAGED-EXECUTION.md)의 "확장 실패의 원인" 절이다.
 
+**정의가 선언한 업무 거절.** 정의에 `error NOT_READY "문장"`과 전이·operation의 `require 조건 else NOT_READY`가 있으면 조건이 거짓인 호출은 `WIRE.RULE_REFUSED`, 선언한 `appCode`, 선언한 `msg`로 거절된다. 확장 없이 정의만으로 쓰는 업무 규칙이다. `allow`를 통과하지 못한 호출자는 이 거절을 받지 않고 기존 `WIRE.FORBIDDEN`·`WIRE.ACCESS_DENIED`·`WIRE.MISSING_TARGET`을 받는다. `from` 실패는 그대로 `WIRE.INVALID_STATE`다. 쓴 것은 모두 되돌려지고 `retry`는 `never`다.
+
+```ts
+import { ruleRefusal } from "@aip/sdk";
+const result = await client.apply({ apply: "Lot.ship", target: { ids: ["7"] } }, { key: "ship-7" });
+const refused = ruleRefusal(result);            // 선언한 거절이면 { appCode, message }, 아니면 undefined
+if (refused?.appCode === "NOT_READY") showMessage(refused.message);
+// operation 호출은 결과가 아니라 오류를 던진다: catch (error) { error.code === "WIRE.RULE_REFUSED"; error.appCode }
+```
+
+```python
+from aip_sdk import rule_refusal
+
+result = client.apply({"apply": "Lot.ship", "target": {"ids": ["7"]}}, key="ship-7")
+if (refused := rule_refusal(result)):           # 선언한 거절이면 RuleRefused, 아니면 None
+    if refused.app_code == "NOT_READY":
+        show(str(refused))                        # 선언한 문장
+# client.operation(...)은 같은 RuleRefused를 raise한다
+```
+
+- job은 enqueue 시점에 `require`를 검사한다. 거절되면 run이 만들어지지 않는다. job 안의 확장이 `ctx.data.apply`에서 거절을 받아 잡지 않으면 호출은 `WIRE.EXTENSION_REJECTED`로 끝나고 같은 `appCode`와 문장이 job 상태의 `rejection`에 남는다.
+- `aip service gen --rule-refusals --binding-import <모듈> --out <파일>`(TypeScript는 `--sdk-import`, Python은 `--lang python`)이 선택형 sidecar를 만든다. 전이와 operation마다 받을 수 있는 선언 코드의 합집합 타입과 `applyRefusal(action, result)`·`operationRefusal(name, error)`(Python은 `apply_refusal`·`operation_refusal`)를 준다. sidecar는 binding의 지문을 검사하고 일반 binding 바이트는 바꾸지 않는다. 선언하지 않은 정의의 facts, 지문, 생성물은 그대로다.
+
 ## 부분 수정의 값 (`patch`)
 
 `patch`를 선언한 전이에는 **비어 있지 않은 `values` 객체**가 필요하다. 개별 patch 필드는 생략할 수 있지만 전체 객체를 생략하거나 빈 객체를 보내는 것은 no-op을 요청하는 방법이 아니다. 예를 들어 `Checkout.returnEquipment`가 nullable `returnNote`를 patch로 선언했다면:

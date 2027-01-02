@@ -53,7 +53,8 @@ pub mod relational_jobs;
 pub mod rest_openapi;
 pub mod rest_transport;
 pub mod rollout;
-mod rule_refusal;
+#[doc(hidden)]
+pub mod rule_refusal;
 pub mod schedule;
 pub mod server;
 pub mod shutdown;

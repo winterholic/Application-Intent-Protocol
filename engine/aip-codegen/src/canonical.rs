@@ -488,6 +488,9 @@ fn apply_section(facts: &Value, rf: &Value, resource: &str, wire: IdWire) -> Opt
             }
             entry["whereFields"] = Value::Object(values);
         }
+        if let Some(errors) = crate::refusal_sidecar::contract_errors(facts, &transition["requires"]) {
+            entry["errors"] = errors;
+        }
         applies.insert(action.clone(), entry);
     }
     (!applies.is_empty()).then_some(Value::Object(applies))
@@ -600,6 +603,9 @@ fn operations_section(facts: &Value, wire: IdWire) -> Value {
             .collect();
         if !signals.is_empty() {
             entry["signals"] = Value::Object(signals);
+        }
+        if let Some(errors) = crate::refusal_sidecar::contract_errors(facts, &operation["requires"]) {
+            entry["errors"] = errors;
         }
         operations.insert(name.clone(), entry);
     }
